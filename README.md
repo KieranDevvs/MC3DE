@@ -73,9 +73,10 @@ with `GHIDRA_INSTALL_DIR` set:
 | Car assembly (`vp_x.dat:car`) | Done (untextured) | body, glass, stock parts, tyres at wheel positions (79/94; rest are bikes) |
 | Car definition (`vp_*.pck`) details | Partial | LODs and wheel positions found; skeleton, shader-to-texture binding, rims next |
 | Vehicle packs (`resources/vehicle/*.ppf`) | Done | textures (PSMT8/PSMT4, GS TEX0) and slot meshes (tyres) |
-| City texture packs (`.ppf`) | Partial | container done; slot descriptors are in the resident city files |
-| City geometry (`resources/city/*.pck`) | Not started | likely the same compiled-mesh family |
-| Audio (BANKS/STREAMS) | Not started | |
+| City geometry (`resources/city/*.pck`) | Done (untextured) | 1,353 meshes, 651 placed instances (Atlanta) |
+| City textures (`.ppf` in TEXTURE.DAT) | Partial | descriptors found (TEX0 per mip); needs GS memory emulation |
+| Audio: STREAMS.DAT | Done | 2,213 RSTM streams to WAV, mono + stereo |
+| Audio: BANKS.DAT | Mostly | 4,148 sounds split; per-sample rates not decoded |
 | VU1 microcode | Tooling done | `tools/vu/vudis.py`; 22 programs, mesh renderers identified |
 
 ## Phases

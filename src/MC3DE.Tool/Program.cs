@@ -204,5 +204,34 @@ streams.SetAction(r =>
     Console.WriteLine($"Decoded {ok} streams ({skipped} not RSTM). {string.Join(", ", rates.Select(kv => $"{kv.Key}: {kv.Value}"))}");
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, streams };
+// mc3de banks <BANKS.DAT> <out>
+var rateOpt = new Option<int>("--rate") { Description = "Sample rate for exported WAVs (per-sample rates not decoded yet).", DefaultValueFactory = _ => 22050 };
+var banks = new Command("banks", "Split sound banks (BANKS.DAT) into individual WAV sounds.") { archiveArg, outArg, rateOpt, filterOpt };
+banks.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    var outDir = r.GetValue(outArg)!.FullName;
+    int rate = r.GetValue(rateOpt);
+    var filter = r.GetValue(filterOpt);
+    int bankCount = 0, sounds = 0, loops = 0;
+    foreach (var e in archive.Entries.Where(e => e.Name.EndsWith(".bnk", StringComparison.OrdinalIgnoreCase))
+                 .Where(e => filter is null || e.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)))
+    {
+        MC3DE.Formats.Audio.SoundBank bank;
+        try { bank = new MC3DE.Formats.Audio.SoundBank(archive.Read(e)); }
+        catch (InvalidDataException ex) { Console.Error.WriteLine($"{e.Name}: {ex.Message}"); continue; }
+        var dir = Path.Combine(outDir, Path.GetFileNameWithoutExtension(e.Name));
+        Directory.CreateDirectory(dir);
+        foreach (var s in bank.Samples)
+        {
+            MC3DE.Formats.Audio.WavWriter.Write(Path.Combine(dir, $"{s.Index:D3}{(s.Looping ? "_loop" : "")}.wav"), bank.Decode(s), rate);
+            sounds++;
+            if (s.Looping) loops++;
+        }
+        bankCount++;
+    }
+    Console.WriteLine($"{bankCount} banks, {sounds} sounds ({loops} looping) at {rate} Hz");
+});
+
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, streams, banks };
 return root.Parse(args).Invoke();
