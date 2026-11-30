@@ -147,5 +147,37 @@ car.SetAction(r =>
     if (pkg is not null) Console.WriteLine($"{pkg.Entries.Count(e => e.Name.EndsWith(".mesh.pck"))} part meshes");
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car };
+// mc3de ppf <archive> <path.ppf> <out>
+var ppfPathArg = new Argument<string>("ppf") { Description = "Path of a .ppf inside the archive, e.g. resources/vehicle/tire.ppf." };
+var ppf = new Command("ppf", "Export the textures in a streamed pf05 pack to PNG.") { archiveArg, ppfPathArg, outArg };
+ppf.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    string path = r.GetValue(ppfPathArg)!;
+    var entry = archive.Entries.First(e => e.Name.Equals(path, StringComparison.OrdinalIgnoreCase));
+    var pack = new PpfPack(archive.Read(entry));
+    var outDir = Path.Combine(r.GetValue(outArg)!.FullName, Path.GetFileNameWithoutExtension(path));
+    Directory.CreateDirectory(outDir);
+    int ok = 0, unsupported = 0;
+    var formats = new Dictionary<string, int>();
+    for (int s = 0; s < pack.Slots.Count; s++)
+    {
+        foreach (var t in pack.Textures(s))
+        {
+            string fmt = t.Tex0.Psm.ToString();
+            formats[fmt] = formats.GetValueOrDefault(fmt) + 1;
+            try
+            {
+                var rgba = pack.DecodeRgba(t);
+                string name = $"{s:D4}_{t.ObjectOffset:x5}_{t.Name ?? "tex"}_{t.Tex0.Width}x{t.Tex0.Height}.png";
+                MC3DE.Formats.Imaging.PngWriter.Write(Path.Combine(outDir, name), t.Tex0.Width, t.Tex0.Height, rgba);
+                ok++;
+            }
+            catch (NotSupportedException) { unsupported++; }
+        }
+    }
+    Console.WriteLine($"{pack.Slots.Count} slots, {ok} textures exported, {unsupported} unsupported. Formats: {string.Join(", ", formats.Select(kv => $"{kv.Key} {kv.Value}"))}");
+});
+
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf };
 return root.Parse(args).Invoke();

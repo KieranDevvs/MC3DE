@@ -55,6 +55,35 @@ Ported knowledge (from the game's loader, functions around `0x0042B640`-`0x0042D
   runtime-filled header), then implement PS2 GS PSMT8/PSMT4/PSMCT32 unswizzling.
 - Unlike `.tex` in ASSETS.DAT, these are **not** platform-neutral.
 
+## Vehicle pack slots (decoded)
+
+Vehicle packs (`resources/vehicle/*.ppf`: tire, rim, brake, shared_tex, ...) are fully decoded for
+textures (`PpfPack.cs`, `mc3de ppf`). A slot is:
+
+1. a 0x90-byte header;
+2. **texel data**, one block per distinct image, consecutively, in order of first appearance;
+3. a **serialised object area** using the slot's own load address for pointers;
+4. VIF mesh batches (geometry, e.g. tyres).
+
+Objects in the object area:
+
+| Vtable | Layout | Meaning |
+|---|---|---|
+| `0x007A27A8` | `+8` image id, `+12` u16 index bytes/256, `+14` u16 total bytes/256, `+16` u64 **GS TEX0** | texture; objects with the same image id share one image (LOD/state variants) |
+| `0x007A2568` | `+8` ptr name (string follows the entry), `+12` ptr texture object | named texture, e.g. `whl_tir_bfghrch_blk_H`, `whld_rm_cobalt_05_M_b1` |
+
+Texel encoding: PSMT8 and PSMT4 indices are stored **swizzled as PSMCT32** (uploaded as 32-bit for speed;
+`Gs.UnswizzleT8/T4`). The CLUT follows the indices: 256 x RGBA (CSM1 entry order) or 16 x RGBA (linear).
+Alpha is PS2-range (0x80 = opaque). TEX0's TBP0/CBP are 0 on disc (assigned at upload).
+
+Some textures carry detail only in alpha with a black palette (e.g. tyre sidewalls), shaded by the
+shader at runtime.
+
+Results: tire.ppf 294 textures, rim.ppf 881 (699 PSMT8 + 182 PSMT4), all decode.
+
+City packs (`TEXTURE.DAT resources/city/*.ppf`) have **no** object area in their slots: their
+descriptors live in the resident city files. Not decoded yet.
+
 ## Related
 
 - City geometry is in ASSETS.DAT `resources/city/<city>_<time>_<weather>.pck` (~8 MB each) plus
