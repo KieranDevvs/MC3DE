@@ -126,6 +126,21 @@ public sealed class ModelLoader
         var parts = new List<ModelPart>();
 
         var lods = CarDefinition.FindLodDescriptors(data);
+        var shaders = CarDefinition.ReadShaders(data);
+        // Material colours by shader template, as 1x1 textures so the existing texture path renders them.
+        List<string?> Colours(Mesh m) => m.Materials.Select(mat =>
+        {
+            string template = mat.ShaderIndex < shaders.Count ? shaders[mat.ShaderIndex].Template : "unknown";
+            var c = CarDefinition.PreviewColour(template);
+            string key = $"colour:{template}";
+            if (!_slotTextures.ContainsKey(key))
+                _slotTextures[key] = new Texture
+                {
+                    Width = 1, Height = 1, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [],
+                    Rgba = [(byte)(c.X * 255), (byte)(c.Y * 255), (byte)(c.Z * 255), (byte)(c.W * 255)],
+                };
+            return (string?)key;
+        }).ToList();
         var embedded = PckMesh.FindEmbedded(data)
             .Where(h => lods is null || h < lods[1])                         // LOD 0 only
             .Select(h => (Header: h, Mesh: PckMesh.ReadAt(data, h).ToMesh()))
@@ -139,7 +154,7 @@ public sealed class ModelLoader
             float minY = mesh.Vertices.Min(v => v.Position.Y), maxY = mesh.Vertices.Max(v => v.Position.Y);
             if (maxY - minY < 0.001f) { warnings.Add($"0x{header:x}: flat shadow quad hidden"); continue; }
             if (minY < floor) { warnings.Add($"0x{header:x}: bone-local mesh hidden (needs skeleton)"); continue; }
-            parts.Add(new ModelPart($"{definition.Name}@0x{header:x}", mesh, Matrix4x4.Identity, mesh.Materials.Select(_ => (string?)null).ToList()));
+            parts.Add(new ModelPart($"{definition.Name}@0x{header:x}", mesh, Matrix4x4.Identity, Colours(mesh)));
         }
         if (lods is null) warnings.Add("LOD descriptors not found; showing every embedded mesh.");
 
@@ -149,7 +164,7 @@ public sealed class ModelLoader
             if (file.StartsWith("mscp_", StringComparison.OrdinalIgnoreCase)) continue; // engine kits
             if (!file.Contains("_stk_", StringComparison.OrdinalIgnoreCase) && !file.Contains("stock", StringComparison.OrdinalIgnoreCase)) continue;
             var mesh = PckMesh.Read(pkg.Read(e)).ToMesh();
-            parts.Add(new ModelPart(e.Name, mesh, Matrix4x4.Identity, mesh.Materials.Select(_ => (string?)null).ToList()));
+            parts.Add(new ModelPart(e.Name, mesh, Matrix4x4.Identity, Colours(mesh)));
         }
         // Wheels: a stock tyre from the shared tire.ppf at each axle, mirrored for the right-hand side.
         // (Which tyre/rim a car uses by default is not decoded yet; slot 0 is used for all cars.)

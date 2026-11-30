@@ -79,5 +79,109 @@ public static class CarDefinition
         return [];
     }
 
+    /// <summary>
+    /// Shader instances in file order: each ".shadert" template name with the parameter strings that follow it
+    /// (texture names, runtime slots such as __envmap__, colour parameter sets). Assumed to be the car's shader
+    /// list, indexed by material shader index (see docs/formats/car-definition.md).
+    /// </summary>
+    public static IReadOnlyList<(string Template, IReadOnlyList<string> Params)> ReadShaders(byte[] data) =>
+        ReadShaderTable(data) is { Count: > 0 } table ? table.Select(t => (t, (IReadOnlyList<string>)[])).ToList() : ReadShadersByOrder(data);
+
+    /// <summary>Vtable of the shader table header: { vtable, ptr entries, u16 count, u16 capacity, ... }.</summary>
+    public const uint ShaderTableVtable = 0x007A1138;
+
+    /// <summary>
+    /// The car's shader table (material shader index -> template). Entries point at shader instances whose
+    /// template name pointer is at +0x28; a few point at container objects (multi-pass combinations), for
+    /// which the first shader instance after the container is used.
+    /// </summary>
+    public static IReadOnlyList<string>? ReadShaderTable(byte[] data)
+    {
+        if (data.Length < 0x100) return null;
+        uint baseAddr = U32(data, 0);
+        bool Valid(uint p) => p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length - 4;
+        int Reb(uint p) => (int)(p - baseAddr + 0x80);
+        string? TemplateOf(int obj)
+        {
+            if (obj + 0x2C > data.Length) return null;
+            uint p = U32(data, obj + 0x28);
+            if (!Valid(p)) return null;
+            int t = Reb(p), end = Array.IndexOf(data, (byte)0, t);
+            if (end <= t) return null;
+            string s = System.Text.Encoding.ASCII.GetString(data, t, end - t);
+            return s.EndsWith(".shadert", StringComparison.Ordinal) ? s[..^8] : null;
+        }
+
+        for (int o = 0x80; o + 0x10 <= data.Length; o += 16)
+        {
+            if (U32(data, o) != ShaderTableVtable || !Valid(U32(data, o + 4))) continue;
+            int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(o + 8));
+            int table = Reb(U32(data, o + 4));
+            if (count is < 1 or > 256 || table + count * 4 > data.Length) continue;
+            var result = new List<string>(count);
+            for (int i = 0; i < count; i++)
+            {
+                uint p = U32(data, table + i * 4);
+                string? t = null;
+                if (Valid(p))
+                {
+                    int obj = Reb(p);
+                    t = TemplateOf(obj);
+                    for (int k = obj + 16; t is null && k < Math.Min(data.Length - 0x30, obj + 0x100); k += 16)
+                        t = TemplateOf(k);
+                }
+                result.Add(t ?? "unknown");
+            }
+            return result;
+        }
+        return null;
+    }
+
+    private static IReadOnlyList<(string Template, IReadOnlyList<string> Params)> ReadShadersByOrder(byte[] data)
+    {
+        var strings = new List<(int Offset, string Text)>();
+        int start = -1;
+        for (int i = 0x80; i <= data.Length; i++)
+        {
+            bool printable = i < data.Length && data[i] is >= 0x20 and < 0x7F;
+            if (printable && start < 0) start = i;
+            else if (!printable && start >= 0)
+            {
+                if (i - start >= 3) strings.Add((start, System.Text.Encoding.ASCII.GetString(data, start, i - start)));
+                start = -1;
+            }
+        }
+        var shaders = new List<(string, IReadOnlyList<string>)>();
+        for (int k = 0; k < strings.Count; k++)
+        {
+            string s = strings[k].Text;
+            int at = s.IndexOf(".shadert", StringComparison.Ordinal);
+            if (at < 0 || at + 8 != s.Length) continue;
+            // Strip leading bytes that happen to be printable (e.g. ">car_window.shadert").
+            int first = 0;
+            while (first < at && !(char.IsLetter(s[first]) || s[first] == '_')) first++;
+            string template = s[first..at];
+            var args = strings.Skip(k + 1).Take(3).Select(x => x.Text).TakeWhile(x => !x.EndsWith(".shadert", StringComparison.Ordinal)).ToList();
+            shaders.Add((template, args));
+        }
+        return shaders;
+    }
+
+    /// <summary>A preview colour (RGBA 0..1) for a shader template, so cars read correctly without paint/env data.</summary>
+    public static System.Numerics.Vector4 PreviewColour(string template) => template switch
+    {
+        "carpaint" => new(0.65f, 0.08f, 0.08f, 1),                   // default paint; real colour chosen at runtime
+        "chrome" or "aa_chrome" or "masked_chrome" or "exhaust_chrome" or "car_decal_chrome" => new(0.82f, 0.83f, 0.86f, 1),
+        "rubber" => new(0.08f, 0.08f, 0.08f, 1),
+        "black_matte" or "aa_trim" => new(0.12f, 0.12f, 0.13f, 1),
+        "car_window" or "colored_glass" => new(0.10f, 0.14f, 0.20f, 0.55f),
+        "emissive_headlight" or "player_reverselight" => new(1.0f, 0.97f, 0.85f, 1),
+        "emissive_taillight" or "emissive_brakelight" => new(0.85f, 0.05f, 0.05f, 1),
+        "licenseplate" => new(0.92f, 0.92f, 0.88f, 1),
+        "carbon_fiber" => new(0.15f, 0.15f, 0.16f, 1),
+        "drop_shadow" => new(0, 0, 0, 0.35f),
+        _ => new(0.55f, 0.55f, 0.57f, 1),                             // lit_textured, default_shiny, ...
+    };
+
     private static uint U32(byte[] d, int o) => BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(o));
 }

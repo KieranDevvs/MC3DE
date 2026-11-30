@@ -49,6 +49,22 @@ header, then data (texture block and/or VIF batches at the tail). **Nothing insi
 batches**, so the mesh headers must live in a resident `.pck` whose packet pointers are fixed up into the
 slot when it streams in (the executable lists the extensions `pck ppf ppmap ptags` together).
 
+## Shaders and materials
+
+- A material's shader index selects an entry in the **shader table**: a header object (vtable `0x007A1138`:
+  `{ vtable, ptr entries, u16 count, u16 capacity }`) pointing at an array of shader pointers
+  (26 for the Corvette). `CarDefinition.ReadShaderTable`.
+- Each **shader instance** has its own vtable per template and a pointer to the template name
+  (`carpaint.shadert`, `chrome.shadert`, `car_window.shadert`, `rubber.shadert`, `emissive_taillight.shadert`,
+  `licenseplate.shadert`, ...) at **+0x28**. A few entries point at container objects (multi-pass
+  combinations); the first shader instance after the container gives their template.
+- **Texture bindings** are separate objects (vtable `0x007A1260`), one per texture parameter: named
+  textures (`vp_shadow`, `fx_carbon_fiber`, `exh_01`, `vp_<car>_trim`) or runtime slots filled by the game
+  (`__envmap__`, `__decal__`, `__logo__`, `__metalflake__`, `__licenseplate__`, `__specular__`).
+- Player cars are mostly **colour-driven**: `carpaint` takes the paint colour and metal-flake/decal/env maps
+  at runtime; the executable has colour parameters such as `trim_color_r/g/b/a`. The viewer colours each
+  material by template (`CarDefinition.PreviewColour`, default red paint).
+
 ## Wheels
 
 - Wheel centres: named `axleN` records (position = 3 floats 12 bytes before the record's name pointer), or
