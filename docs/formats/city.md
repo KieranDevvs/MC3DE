@@ -31,8 +31,31 @@ City instance objects, vtable `0x0079FF88`:
 - Batches without a +2 upload (UV-only layouts) get that data from earlier in the packet; treated as one strip
   for now. Bridges there are coplanar and not visible at city scale.
 
-## Textures
+## Textures (not decoded yet)
 
-City textures are the TEXTURE.DAT `.ppf` packs, whose slots are raw GS memory images with no objects. The
-TEX0 values that address them are expected in these resident files (shader/material objects); not decoded yet,
-so the city renders untextured.
+City textures are the TEXTURE.DAT `.ppf` packs, whose slots are raw GS memory images with no objects.
+Their descriptors are **city texture objects** in the resident file (type tag `0x007A2320`, ~9,000 TEX0
+values in Atlanta, mostly PSMT8/PSMT4 16-128 px):
+
+```
++0x00 type tag 0x007A2320
++0x04 u8 ?, u8 ?, u16 (e.g. 0x0115)            candidate slot number
++0x08 u32 level-0 id (e.g. 0xA6)               candidate GS block offset in the slot
++0x0C u16 index bytes/256, u16 total bytes/256
++0x10 u64 TEX0 level 0 (TBP0 = 0, assigned at runtime)
++0x18 u32 level-1 id, u16/u16 sizes, +0x20 u64 TEX0 level 1 (next mip)
+```
+
+Reading the slot's bytes after the 0x90 header as individually swizzled textures, at offset 0 or at
+id x 256, gives noise: the slot is one GS upload, so textures must be read through a **GS local-memory
+emulation** (write the slot as PSMCT32 at a base block, read PSMT4/PSMT8 at TBP with TBW). That and the
+exact upload parameters (likely in the 0x90-byte slot header: bytes at +0x0D, +0x14) are the next step.
+
+## Type tags are not code addresses
+
+The "vtable" words at the start of serialised objects (0x0079xxxx-0x007Bxxxx: meshes, shaders, texture
+bindings, city instances...) lie **beyond the main executable's loaded image** (which ends at 0x715D3C), and
+no other code module on the disc is loaded there (`preploadorder.exe` in ASSETS.DAT is a Windows PE build
+tool). They are type tags written by the PC-side packing tool, mapped to the game's own classes by the
+loader at runtime. To find a class's code in Ghidra, locate the loader's type registry rather than
+cross-referencing the tag values.
