@@ -41,6 +41,7 @@ public partial class ModelView : UserControl
         // Text models first, then every compiled part of every car package ("vp_x.dat:part.mesh.pck").
         _paths = loader.ModelPaths
             .Concat(loader.PackagePaths.Select(p => $"{p}:car"))               // whole stock cars
+            .Concat(loader.CityPaths)                                          // whole city files
             .Concat(loader.PackagePaths.SelectMany(loader.PartPaths))         // individual parts
             .Concat(new[] { "resources/vehicle/tire.ppf", "resources/vehicle/rim.ppf" }.Where(loader.Exists).SelectMany(loader.SlotMeshPaths)) // streamed meshes
             .ToList();

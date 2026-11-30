@@ -71,6 +71,7 @@ public sealed class ModelLoader
     {
         int hash = typePath.IndexOf(".ppf#", StringComparison.OrdinalIgnoreCase);
         if (hash > 0) return LoadSlot(typePath[..(hash + 4)], int.Parse(typePath[(hash + 5)..]));
+        if (typePath.EndsWith(".pck:city", StringComparison.OrdinalIgnoreCase)) return LoadCity(typePath[..^5]);
         int colon = typePath.IndexOf(".dat:", StringComparison.OrdinalIgnoreCase);
         if (colon > 0)
         {
@@ -214,6 +215,53 @@ public sealed class ModelLoader
         else warnings.Add("Wheel positions not found.");
 
         return new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings);
+    }
+
+    /// <summary>City instance objects: { vtable, centre x y z, radius, ptr, LOD mesh pointers... }.</summary>
+    public const uint CityInstanceVtable = 0x0079FF88;
+
+    /// <summary>City files that can be loaded whole ("resources/city/x.pck:city").</summary>
+    public IEnumerable<string> CityPaths => _byPath.Keys
+        .Where(k => k.StartsWith("resources/city/", StringComparison.OrdinalIgnoreCase) && k.EndsWith(".pck", StringComparison.OrdinalIgnoreCase))
+        .Order(StringComparer.Ordinal).Select(k => k + ":city");
+
+    /// <summary>
+    /// Loads a city .pck: every city instance (vtable 0x0079FF88) placed at its centre, using its first
+    /// (highest-detail) mesh. Untextured: city textures are GS memory images in TEXTURE.DAT .ppf packs.
+    /// </summary>
+    public Model LoadCity(string path)
+    {
+        var data = ReadFile(path);
+        uint baseAddr = BitConverter.ToUInt32(data, 0);
+        int Reb(uint p) => (int)(p - baseAddr + 0x80);
+        var headers = PckMesh.FindEmbedded(data).ToHashSet();
+        var cache = new Dictionary<int, Mesh?>();
+        var parts = new List<ModelPart>();
+        var warnings = new List<string>();
+        int instances = 0;
+        for (int o = 0x80; o + 0x40 <= data.Length; o += 8)
+        {
+            if (BitConverter.ToUInt32(data, o) != CityInstanceVtable) continue;
+            var centre = new Vector3(BitConverter.ToSingle(data, o + 4), BitConverter.ToSingle(data, o + 8), BitConverter.ToSingle(data, o + 12));
+            if (!float.IsFinite(centre.X) || centre.Length() > 20000) continue;
+            int mesh = -1;
+            for (int f = 0x14; f <= 0x34 && mesh < 0; f += 4)
+            {
+                uint p = BitConverter.ToUInt32(data, o + f);
+                if (p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length && headers.Contains(Reb(p))) mesh = Reb(p);
+            }
+            if (mesh < 0) continue;
+            instances++;
+            if (!cache.TryGetValue(mesh, out var m))
+            {
+                try { m = PckMesh.ReadAt(data, mesh).ToMesh(); } catch (InvalidDataException) { m = null; }
+                cache[mesh] = m;
+            }
+            if (m is null) continue;
+            parts.Add(new ModelPart($"0x{mesh:x}", m, Matrix4x4.CreateTranslation(centre), m.Materials.Select(_ => (string?)null).ToList()));
+        }
+        warnings.Add($"{instances} instances, {cache.Count} meshes");
+        return new Model($"{path}:city", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings);
     }
 
     private readonly Dictionary<string, PpfPack> _ppf = new(StringComparer.OrdinalIgnoreCase);

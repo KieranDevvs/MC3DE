@@ -63,7 +63,8 @@ public sealed class PckMesh
             return (int)off;
         }
 
-        int materialCount = (int)U32(data, header + 0x08);
+        // u16 material count; the upper half is a flag (set on most city meshes).
+        int materialCount = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(header + 0x08));
         int shaderTable = Rebase(U32(data, header + 0x0C));   // u32 0, then materialCount x u16 shader index
         int materialList = Rebase(U32(data, header + 0x10));  // materialCount x { ptr packets, u16 packetCount, pad }
         var materials = new List<PckMaterial>(materialCount);
@@ -74,10 +75,21 @@ public sealed class PckMesh
             int packets = Rebase(U32(data, entry));
             int packetCount = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(entry + 4));
             var batches = new List<PckBatch>();
-            for (int p = 0; p < packetCount; p++)
+            if (IsBatchHeader(U32(data, packets)))
+            {
+                // Direct form (common in city meshes): the material entry is itself the packet record,
+                // pointing straight at the VIF stream; its u16 field is the stream length in quadwords.
+                ReadVif(data, packets, Math.Min(data.Length, packets + packetCount * 16), batches);
+            }
+            else for (int p = 0; p < packetCount; p++)
             {
                 int pk = packets + p * 0x10;
-                int vif = Rebase(U32(data, pk));
+                // The u16 count can exceed the records actually present (city meshes: the first stream follows
+                // the records directly). Stop at the first slot that is not a pointer to a batch.
+                uint target = U32(data, pk);
+                long targetOff = (long)target - addressOfOffsetZero;
+                if (targetOff < 0 || targetOff + 4 > data.Length || !IsBatchHeader(U32(data, (int)targetOff))) break;
+                int vif = Rebase(target);
                 int qwc = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(pk + 4));
                 ReadVif(data, vif, Math.Min(data.Length, vif + qwc * 16), batches);
             }
@@ -95,7 +107,9 @@ public sealed class PckMesh
         Vector3[] normals = [];
         byte[] flags = [];
         bool[] adc = [];
-        int mode = 0;                // STMOD: 0 normal, 1 offset, 2 difference (accumulate)
+        bool[] posAdc = [];
+        int headerAddr = 0;           // VU address of the batch header; per-vertex streams sit at fixed offsets from it
+        int mode = 0;              // STMOD: 0 normal, 1 offset, 2 difference (accumulate)
         Span<int> row = stackalloc int[4];
         int cl = 1, wl = 1;           // STCYCL: when WL > CL, only CL of every WL vectors come from data
         uint mask = 0;                // STMASK: 2 bits per (cycle row, component); 1 = use row register
@@ -127,7 +141,7 @@ public sealed class PckMesh
                     {
                         colours = new Vector4[n];
                         flags = new byte[n];
-                        Span<int> rgba = stackalloc int[4];
+                        var rgba = new int[4];
                         for (int i = 0; i < n; i++)
                         {
                             int src = Math.Min(i % wl, cl - 1) + (i / wl) * cl;
@@ -147,8 +161,9 @@ public sealed class PckMesh
                 switch (cmd)
                 {
                     case 0x6C when n >= 1: // V4-32 header (car parts, tyres)
-                    case 0x60 when n >= 1: // S-32 header (rims): [scale, runtime address]
+                    case 0x60 when n >= 1: // S-32 header (rims, city): [scale, ...]
                         scale = BitConverter.ToSingle(s);
+                        headerAddr = (int)(w & 0x3FF);
                         break;
                     case 0x69: // V3-16 positions
                         positions = new Vector3[n];
@@ -168,6 +183,16 @@ public sealed class PckMesh
                             if (mode == 2) { row[0] += u; row[1] += v; u = row[0]; v = row[1]; }
                             else if (mode == 1) { u += row[0]; v += row[1]; }
                             uvs[i] = new Vector2(u, v) * UvScale;
+                        }
+                        break;
+                    case 0x6E when ((int)(w & 0x3FF) - headerAddr) is 2: // V4-8 at offset 2 (city): normal/light data; ADC = bit 0 of X
+                        normals = new Vector3[n];
+                        adc = new bool[n];
+                        for (int i = 0; i < n; i++)
+                        {
+                            sbyte x = (sbyte)s[i * 4];
+                            adc[i] = (x & 1) != 0;
+                            normals[i] = Vector3.Normalize(new Vector3(x & ~1, (sbyte)s[i * 4 + 1], (sbyte)s[i * 4 + 2]) + new Vector3(1e-6f));
                         }
                         break;
                     case 0x6E: // V4-8 colours (+ attribute byte)
@@ -218,9 +243,10 @@ public sealed class PckMesh
                             colours.Length == n ? colours : Enumerable.Repeat(Vector4.One, n).ToArray(),
                             normals.Length == n ? normals : Enumerable.Repeat(Vector3.UnitY, n).ToArray(),
                             flags.Length == n ? flags : new byte[n],
-                            adc.Length == n ? adc : new bool[n]));
+                            // Car renderers take ADC from the normal; batches without normals (city) from the position.
+                            adc.Length == n ? adc : posAdc.Length == n ? posAdc : new bool[n]));
                     }
-                    positions = []; uvs = []; colours = []; normals = []; flags = []; adc = [];
+                    positions = []; uvs = []; colours = []; normals = []; flags = []; adc = []; posAdc = [];
                     break;
                 case 0x00 or 0x02 or 0x03 or 0x04 or 0x06 or 0x07 or 0x10 or 0x11 or 0x13:
                     break;
@@ -248,16 +274,17 @@ public sealed class PckMesh
         for (int o = 0; o + 4 <= data.Length; o += 4)
         {
             uint w = U32(data, o);
-            if (w is 0x6C020098 or 0x6C0201C5 or 0x60020098 or 0x600201C5) streams.Add(o);
+            if (IsBatchHeader(w)) streams.Add(o);
         }
-        var packetRecords = new HashSet<int>();
+        // Packet records point at streams; material entries point at packet records or (direct form) at streams.
+        var packetRecords = new HashSet<int>(streams);
         for (int o = 0; o + 4 <= data.Length; o += 4)
             if (Valid(U32(data, o)) && streams.Contains(Reb(U32(data, o)))) packetRecords.Add(o);
 
         var headers = new List<int>();
         for (int o = 0; o + 0x14 <= data.Length; o += 4)
         {
-            uint count = U32(data, o + 8);
+            uint count = U32(data, o + 8) & 0xFFFF; // u16 count + u16 flag
             if (count is < 1 or > 64) continue;
             uint shaderTable = U32(data, o + 0xC), list = U32(data, o + 0x10);
             if (!Valid(shaderTable) || !Valid(list)) continue;
@@ -315,6 +342,13 @@ public sealed class PckMesh
             yield return (a, b, c);
         }
     }
+
+    /// <summary>
+    /// First word of a VU batch: cars/tyres UNPACK V4-32 x2, rims S-32 x2 (VU 0x98/0x1C5); city S-32 unsigned
+    /// (VU 0x9E/0x1C5).
+    /// </summary>
+    public static bool IsBatchHeader(uint w) =>
+        w is 0x6C020098 or 0x6C0201C5 or 0x60020098 or 0x600201C5 or 0x6002409E or 0x600241C5;
 
     private static uint U32(byte[] d, int o) => BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(o));
     private static short S16(ReadOnlySpan<byte> s, int o) => BinaryPrimitives.ReadInt16LittleEndian(s[o..]);
