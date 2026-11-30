@@ -3,8 +3,11 @@ using System.Numerics;
 
 namespace MC3DE.Formats.Models;
 
-/// <summary>One VU batch: vertices sent in a single VIF upload, drawn as one triangle strip.</summary>
-public sealed record PckBatch(Vector3[] Positions, Vector2[] Uvs, Vector4[] Colours, Vector3[] Normals, byte[] Flags);
+/// <summary>
+/// One VU batch: vertices sent in a single VIF upload, drawn as triangle strips.
+/// <paramref name="Adc"/> is the GS "don't draw" bit per vertex (true = no triangle ends here; strips start with two).
+/// </summary>
+public sealed record PckBatch(Vector3[] Positions, Vector2[] Uvs, Vector4[] Colours, Vector3[] Normals, byte[] Flags, bool[] Adc);
 
 /// <summary>A material of a compiled mesh: a shader/texture slot index and its VU batches.</summary>
 public sealed record PckMaterial(int ShaderIndex, IReadOnlyList<PckBatch> Batches);
@@ -76,7 +79,8 @@ public sealed class PckMesh
         Vector4[] colours = [];
         Vector3[] normals = [];
         byte[] flags = [];
-        int mode = 0;                 // STMOD: 0 normal, 1 offset, 2 difference (accumulate)
+        bool[] adc = [];
+        int mode = 0;                // STMOD: 0 normal, 1 offset, 2 difference (accumulate)
         Span<int> row = stackalloc int[4];
         int cl = 1, wl = 1;           // STCYCL: when WL > CL, only CL of every WL vectors come from data
         uint mask = 0;                // STMASK: 2 bits per (cycle row, component); 1 = use row register
@@ -159,10 +163,15 @@ public sealed class PckMesh
                             flags[i] = s[i * 4 + 3];
                         }
                         break;
-                    case 0x6A: // V3-8 normals
+                    case 0x6A: // V3-8 normals; the low bit of X is the strip ADC flag (VU1 program: mtir/iand 1 -> W bit 15)
                         normals = new Vector3[n];
+                        adc = new bool[n];
                         for (int i = 0; i < n; i++)
-                            normals[i] = Vector3.Normalize(new Vector3((sbyte)s[i * 3], (sbyte)s[i * 3 + 1], (sbyte)s[i * 3 + 2]) + new Vector3(1e-6f));
+                        {
+                            sbyte x = (sbyte)s[i * 3];
+                            adc[i] = (x & 1) != 0;
+                            normals[i] = Vector3.Normalize(new Vector3(x & ~1, (sbyte)s[i * 3 + 1], (sbyte)s[i * 3 + 2]) + new Vector3(1e-6f));
+                        }
                         break;
                 }
                 pos += size;
@@ -192,9 +201,10 @@ public sealed class PckMesh
                             uvs.Length == n ? uvs : new Vector2[n],
                             colours.Length == n ? colours : Enumerable.Repeat(Vector4.One, n).ToArray(),
                             normals.Length == n ? normals : Enumerable.Repeat(Vector3.UnitY, n).ToArray(),
-                            flags.Length == n ? flags : new byte[n]));
+                            flags.Length == n ? flags : new byte[n],
+                            adc.Length == n ? adc : new bool[n]));
                     }
-                    positions = []; uvs = []; colours = []; normals = []; flags = [];
+                    positions = []; uvs = []; colours = []; normals = []; flags = []; adc = [];
                     break;
                 case 0x00 or 0x02 or 0x03 or 0x04 or 0x06 or 0x07 or 0x10 or 0x11 or 0x13:
                     break;
@@ -226,17 +236,24 @@ public sealed class PckMesh
     }
 
     /// <summary>
-    /// Triangle indices for a batch treated as one continuous strip, skipping degenerate joins.
-    /// INCOMPLETE: real batches contain several strips, and the rule that separates them lives in the
-    /// VU1 microprogram (MSCAL 6). It is not in any per-vertex field tested so far, and backface culling
-    /// does not explain it. Until decoded, rendered parts show long "bridge" slivers. See docs/formats/mesh-pck.md.
+    /// Triangle indices for a batch, as the GS draws it: a strip where a vertex with the ADC flag does not
+    /// complete a triangle. Each strip starts with two ADC vertices; winding alternates from the strip start.
+    /// Degenerate triangles (repeated positions used to turn strips) are skipped.
     /// </summary>
     public static IEnumerable<(int A, int B, int C)> StripTriangles(PckBatch batch)
     {
         var p = batch.Positions;
-        for (int i = 2; i < p.Length; i++)
+        var adc = batch.Adc;
+        int start = 0;
+        for (int i = 0; i < p.Length; i++)
         {
-            var (a, b, c) = (i & 1) == 0 ? (i - 2, i - 1, i) : (i - 1, i - 2, i);
+            if (adc[i])
+            {
+                if (i == 0 || !adc[i - 1]) start = i; // first vertex of a new strip
+                continue;
+            }
+            if (i - start < 2) continue;
+            var (a, b, c) = ((i - start) & 1) == 0 ? (i - 2, i - 1, i) : (i - 1, i - 2, i);
             if (p[a] == p[b] || p[b] == p[c] || p[a] == p[c]) continue;
             yield return (a, b, c);
         }

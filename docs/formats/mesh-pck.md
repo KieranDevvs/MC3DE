@@ -5,7 +5,8 @@ containing `*.mesh.pck` parts: every body panel, bumper, hood, scoop, blower, ex
 usually at three LODs (`lv0/lv1/lv2`), plus `vp_<car>.pck` / `vp_<car>_o.pck` (car definition, not yet
 decoded). 94 packages, **4,135 meshes, 52,803 VU batches, all parse**. Code: `src/MC3DE.Formats/Models/PckMesh.cs`.
 
-Status: **vertices fully decoded; triangle connectivity incomplete** (see the last section).
+Status: **geometry fully decoded** (vertices, materials, strip connectivity). Textures/shader slots
+and part assembly come from the car definition `vp_<car>.pck`, not yet decoded.
 
 ## File layout
 
@@ -35,20 +36,32 @@ Batches of up to ~42 vertices, double-buffered in VU1 memory (addresses 0x98 / 0
 | `STROW` + `STMOD 2` + `UNPACK V2-8` | alternative UVs: signed 8-bit deltas accumulated from the row register |
 | `UNPACK V4-8` (unsigned) | colour RGB (0x80 = 1.0) + a 4-bit per-vertex attribute (values 0-15, **not** alpha, **not** strip flags) |
 | `STCYCL CL=1,WL=n` + `STMASK` + masked `UNPACK V4-8` | constant per-batch colour filled from the row register |
-| `UNPACK V3-8` | normals, signed 8-bit |
+| `UNPACK V3-8` | normals, signed 8-bit; **bit 0 of X = strip ADC flag** |
 | `ITOP`, `MSCAL 6` | run VU1 microprogram at address 6 |
 
-## Open: how vertices form triangles
+## How vertices form triangles (solved)
 
-Each batch reads as a triangle strip (consecutive triples, alternating winding; `i == i-2` duplicates
-turn the strip). But a batch holds **several** strips, and treating it as one produces long bridging
-slivers (e.g. three separate hexagonal valve caps in one 26-vertex batch with no duplicates between them).
+Each batch holds several triangle strips. **The lowest bit of each vertex's 8-bit normal X is the GS ADC
+("don't draw") flag**: a vertex with it set does not complete a triangle. Every strip starts with two
+ADC vertices; winding alternates from the strip start; `i == i-2` duplicates turn a strip.
 
-Ruled out, measured over all 24k triangles of the Corvette:
-- the colour attribute byte (any bit, on vertices i-2..i+1, or changes in value) — no correlation;
-- the low bits of positions or UVs — no correlation;
-- backface culling of bridges — removes only ~6% of them.
+Found by disassembling the VU1 microprogram (`tools/vu/vudis.py`). The mesh renderers are programs
+1, 6-13 and 15-17 (they all read the batch at offsets +2 normals, +0x2C UVs, +0x56 positions,
++0x80 colours); programs 6/7/8/15 share the `MSCAL 6` entry (`b 0x129`). In program 6's vertex loop:
 
-So the restart rule is in the VU1 microprogram run by `MSCAL 6` (in the executable's `.vutext` / DVP
-overlay sections). Next step: write a VU1 microcode disassembler and read that program. The graphics
-phase of the port must reimplement these programs anyway.
+```
+lq.xyz   vf20, 2(vi7)        ; raw normal (V3-8, signed ints)
+mtir     vi10, vf20x         ; normal.x as an integer
+iand     vi10, vi10, vi3     ; vi3 = 1  -> low bit
+isub     vi10, vi0, vi10     ; 0 or -1
+iand     vi10, vi10, vi6     ; vi6 = 0x8000
+mfir.w   vf24, vi10          ; -> W bit 15 of the GIF XYZ = ADC
+```
+
+Verified exactly on a known case (three hexagonal valve caps in one batch: ADC on vertices 0, 1, 9, 10,
+18, 19) and visually on the Corvette rear bumper (clean, no bridging slivers). Earlier measurements had
+ruled out the colour attribute byte and position/UV low bits; normals were the one field not tested.
+
+The colour attribute byte (0-15) is masked with `0xF` and used as an index into a 16-entry table at
+VU address 792 (`lq.w vf2, 792(vi7)`), which scales the vertex colour; likely a per-vertex lighting
+or reflectivity class.
