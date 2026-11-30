@@ -12,12 +12,37 @@ python tools/iso/ps2iso.py extract "<your image>.iso" game
 
 `game/`, `out/` and `ghidra/` are git-ignored because they hold material from the disc.
 
+## Tools
+
+Requires the .NET 10 SDK or later.
+
+```
+dotnet build
+dotnet test                                   # game-data tests skip if game/ is missing
+
+# List or extract any .DAT archive
+dotnet run --project src/MC3DE.Tool -- list    game/ASSETS.DAT --filter vehicle/
+dotnet run --project src/MC3DE.Tool -- extract game/ASSETS.DAT out/assets
+```
+
+Ghidra (12.2 + [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded)),
+with `GHIDRA_INSTALL_DIR` set:
+
+```
+./tools/ghidra/run-headless.ps1 -Import                       # once: import + analyse
+./tools/ghidra/run-headless.ps1 -Script DecompileRefs.java -ScriptArgs 0x619F88,48
+```
+
 ## Layout
 
 | Path | Purpose |
 |---|---|
 | `docs/` | Findings and format notes, one file per phase |
-| `tools/` | Our tools (disc extraction, archive readers, viewers) |
+| `src/MC3DE.Formats` | C# library: game file formats (archives so far) |
+| `src/MC3DE.Tool` | `mc3de` command-line tool |
+| `tests/` | xUnit tests (synthetic + against your extracted disc) |
+| `tools/iso` | Dual-layer PS2 ISO extractor (Python) |
+| `tools/ghidra` | Headless Ghidra runner and scripts |
 | `game/` | Extracted disc (ignored) |
 | `out/` | Anything exported from game data (ignored) |
 | `ghidra/` | Ghidra project for the executable (ignored) |

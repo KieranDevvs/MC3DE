@@ -63,14 +63,26 @@ u32 stored_size   bytes on disc; if != size the data is raw DEFLATE (zlib, no he
 
 - **`DAVE`** (BANKS.DAT): names are plain NUL-terminated ASCII. Fully readable today.
 - **`Dave`** (ASSETS.DAT, TEXTURE.DAT): names are **6-bit packed**, LSB-first, each name byte-aligned,
-  using the alphabet at executable file offset `0x47A009`:
+  using the alphabet at `0x619F88` in the executable:
   `\0 #$()-./?0123456789_abcdefghijklmnopqrstuvwxyz~` (index 0 = end of name).
-  Codes 48-63 are a **prefix back-reference** (code + next 6-bit char = 12-bit value) for shared
-  directory prefixes. Its exact addressing is **not solved yet**; see open questions.
-- Compression: 15,476 of 18,416 ASSETS entries are compressed; 300/300 sampled decompress with raw DEFLATE to the exact `size`.
+  **Solved** from the game's decoder `FUN_004fa0d0` (ported in `DaveNameDecoder.cs`):
+  if the first code is 56 or more, the name starts with the first
+  `N = (code0 - 56) | (code1 & 0x1F) << 3` characters of the **previous directory entry's** name,
+  and its own characters follow from bit 12. Otherwise the codes are the name.
+- Names are sorted (ordinal). Directories have their own entries (ending in `/`, size 0).
+- Compression: 15,476 of 18,416 ASSETS entries are raw DEFLATE; all inflate to the exact `size`.
+- **Duplicates:** 710 ASSETS names appear more than once (1,525 extra copies) with identical content
+  at different offsets, almost certainly placed next to related data to reduce DVD seeks.
 
-Sample decoded names (suffix after the back-reference): `xboxrscdone.txt`, `anim/`,
-`*.anim`, `small.physics`, `*.fonttex`, `corvette_68.dat`, `*.pck`.
+ASSETS.DAT holds 15,100 distinct files (1.5 GB) in 1,791 directories. Top-level folders:
+`anim`, `audio`, `city`, `cutscene`, `flash`, `fonts`, `fx`, `geometry`, `model`, `ped`,
+`physicslib`, `resources`, `rider`, `shaderlib`, `texture`, `tune`, `vehicle`, plus one
+`vp_<car>.dat` per vehicle. Most common types: `.anim`, `.tex`, `.pck`, `.play`, `.ui`, `.carcfg`,
+`.rinf`, `.rac`, `.cs`, `.csv`, `.mesh`, `.td`. Some Xbox leftovers (`*_xbox.gmf`, `xboxrscdone.txt`)
+show the archive is shared with the Xbox build.
+
+TEXTURE.DAT holds per-city, per-time, per-weather texture packs
+(e.g. `resources/city/atlanta_midnight_rainy.ppf`, ~58 MB each).
 
 ### `Hash` container (STREAMS.DAT)
 
@@ -84,8 +96,7 @@ Names are hashes only; the original names (and the hash function) must come from
 
 ## Open questions (carry into Phase 2)
 
-1. **Dave prefix back-references.** Find the decoder in the executable (it references the alphabet at
-   file offset `0x47A009`, virtual address `0x619F89`) and port it. This unlocks the full ASSETS file list.
+1. ~~Dave prefix back-references~~ — solved, see above.
 2. **STREAMS.DAT name hash.** Find the hash function and the name list that feeds it.
 3. Formats inside ASSETS (`.anim`, `.physics`, `.pck`, city `.dat`, models) and TEXTURE (likely PS2 GS texture data).
 4. `.PSS` videos are standard Sony MPEG-2 + ADPCM streams. FFmpeg can likely play them as-is.

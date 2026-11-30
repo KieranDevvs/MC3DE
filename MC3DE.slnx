@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MC3DE.Formats/MC3DE.Formats.csproj" />
+    <Project Path="src/MC3DE.Tool/MC3DE.Tool.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MC3DE.Formats.Tests/MC3DE.Formats.Tests.csproj" />
+  </Folder>
+</Solution>

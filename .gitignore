@@ -31,3 +31,6 @@ obj/
 __pycache__/
 *.pyc
 .venv/
+
+# Logs
+*.log
