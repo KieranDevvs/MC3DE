@@ -151,6 +151,31 @@ public sealed class ModelLoader
             var mesh = PckMesh.Read(pkg.Read(e)).ToMesh();
             parts.Add(new ModelPart(e.Name, mesh, Matrix4x4.Identity, mesh.Materials.Select(_ => (string?)null).ToList()));
         }
+        // Wheels: a stock tyre from the shared tire.ppf at each axle, mirrored for the right-hand side.
+        // (Which tyre/rim a car uses by default is not decoded yet; slot 0 is used for all cars.)
+        var wheels = CarDefinition.FindWheelPositions(data);
+        if (wheels.Count > 0 && Exists("resources/vehicle/tire.ppf"))
+        {
+            var tyre = LoadSlot("resources/vehicle/tire.ppf", 0);
+            if (tyre.Parts.FirstOrDefault() is { } tp)
+            {
+                var b = tp.Mesh.Vertices.Aggregate((Min: new Vector3(float.MaxValue), Max: new Vector3(float.MinValue)),
+                    (acc, v) => (Vector3.Min(acc.Min, v.Position), Vector3.Max(acc.Max, v.Position)));
+                var centre = (b.Min + b.Max) / 2;
+                float diameter = Math.Max(b.Max.Y - b.Min.Y, b.Max.Z - b.Min.Z);
+                foreach (var w in wheels)
+                {
+                    // The shared tyre is a normalised shape; the game scales it per car. The axle height is the
+                    // rolling radius, so scale the tyre's diameter to twice the axle height.
+                    float scale = diameter > 0 ? 2 * w.Y / diameter : 1;
+                    var mirror = w.X > 0 ? Matrix4x4.CreateScale(-1, 1, 1) : Matrix4x4.Identity;
+                    var t = Matrix4x4.CreateTranslation(-centre) * Matrix4x4.CreateScale(scale) * mirror * Matrix4x4.CreateTranslation(w);
+                    parts.Add(tp with { Transform = t });
+                }
+            }
+        }
+        else warnings.Add("Wheel positions not found.");
+
         return new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings);
     }
 
