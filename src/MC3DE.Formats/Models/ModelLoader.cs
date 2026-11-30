@@ -149,12 +149,16 @@ public sealed class ModelLoader
         // bone-local pieces (pop-up headlights, axle), which would otherwise sit at the origin.
         var body = embedded.MaxBy(m => m.Mesh.Vertices.Count);
         float floor = body.Mesh is null ? float.MinValue : body.Mesh.Vertices.Min(v => v.Position.Y) - 0.05f;
+        var meshNames = CarDefinition.MeshNames(data);
         foreach (var (header, mesh) in embedded)
         {
+            string name = meshNames.TryGetValue(header, out var n) ? n : $"0x{header:x}";
             float minY = mesh.Vertices.Min(v => v.Position.Y), maxY = mesh.Vertices.Max(v => v.Position.Y);
-            if (maxY - minY < 0.001f) { warnings.Add($"0x{header:x}: flat shadow quad hidden"); continue; }
-            if (minY < floor) { warnings.Add($"0x{header:x}: bone-local mesh hidden (needs skeleton)"); continue; }
-            parts.Add(new ModelPart($"{definition.Name}@0x{header:x}", mesh, Matrix4x4.Identity, Colours(mesh)));
+            if (maxY - minY < 0.001f) { warnings.Add($"{name}: shadow quad hidden"); continue; }
+            // Suspension parts are modelled relative to their bones and animated with the wheels.
+            if (minY < floor || name.Contains("Suspension", StringComparison.OrdinalIgnoreCase))
+            { warnings.Add($"{name}: suspension part hidden"); continue; }
+            parts.Add(new ModelPart($"{definition.Name}@0x{header:x} {name}", mesh, Matrix4x4.Identity, Colours(mesh)));
         }
         if (lods is null) warnings.Add("LOD descriptors not found; showing every embedded mesh.");
 

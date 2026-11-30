@@ -135,13 +135,14 @@ car.SetAction(r =>
         var e = new { Name = fileName };
         var lods = MC3DE.Formats.Models.CarDefinition.FindLodDescriptors(data);
         Console.WriteLine($"{e.Name}  ({data.Length:N0} bytes)  LOD descriptors: {(lods is null ? "none" : string.Join(", ", lods.Select(l => $"0x{l:x}")))}");
+        var meshNames = MC3DE.Formats.Models.CarDefinition.MeshNames(data);
         foreach (int h in MC3DE.Formats.Models.PckMesh.FindEmbedded(data))
         {
             var m = MC3DE.Formats.Models.PckMesh.ReadAt(data, h).ToMesh();
             var min = new System.Numerics.Vector3(float.MaxValue); var max = new System.Numerics.Vector3(float.MinValue);
             foreach (var v in m.Vertices) { min = System.Numerics.Vector3.Min(min, v.Position); max = System.Numerics.Vector3.Max(max, v.Position); }
             int lod = lods is null ? -1 : h < lods[1] ? 0 : h < lods[2] ? 1 : 2;
-            Console.WriteLine($"  0x{h:x5} lod{lod} mats {m.Materials.Count,2} verts {m.Vertices.Count,5}  min {min:F2}  max {max:F2}");
+            Console.WriteLine($"  0x{h:x5} lod{lod} mats {m.Materials.Count,2} verts {m.Vertices.Count,5}  min {min:F2}  max {max:F2}  {meshNames.GetValueOrDefault(h)}");
         }
     }
     if (pkg is not null) Console.WriteLine($"{pkg.Entries.Count(e => e.Name.EndsWith(".mesh.pck"))} part meshes");

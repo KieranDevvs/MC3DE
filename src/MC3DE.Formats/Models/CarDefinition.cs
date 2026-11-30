@@ -87,6 +87,34 @@ public static class CarDefinition
     public static IReadOnlyList<(string Template, IReadOnlyList<string> Params)> ReadShaders(byte[] data) =>
         ReadShaderTable(data) is { Count: > 0 } table ? table.Select(t => (t, (IReadOnlyList<string>)[])).ToList() : ReadShadersByOrder(data);
 
+    /// <summary>
+    /// Mesh names from the LOD descriptors: each descriptor has a mesh-header pointer array at +8 and a parallel
+    /// array of name pointers at +12 (e.g. "vroot_lodGroup1_HLOD_shell_h.mesh", "vroot_Suspension_Arm_Front_L_Front_L.mesh").
+    /// Returns header offset -> name.
+    /// </summary>
+    public static IReadOnlyDictionary<int, string> MeshNames(byte[] data)
+    {
+        var names = new Dictionary<int, string>();
+        if (FindLodDescriptors(data) is not { } lods) return names;
+        uint baseAddr = U32(data, 0);
+        bool Valid(uint p) => p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length - 4;
+        int Reb(uint p) => (int)(p - baseAddr + 0x80);
+        foreach (int d in lods)
+        {
+            if (d + 16 > data.Length || !Valid(U32(data, d + 8)) || !Valid(U32(data, d + 12))) continue;
+            int meshes = Reb(U32(data, d + 8)), nameList = Reb(U32(data, d + 12));
+            for (int i = 0; i < 256 && meshes + i * 4 + 4 <= data.Length && nameList + i * 4 + 4 <= data.Length; i++)
+            {
+                uint m = U32(data, meshes + i * 4), n = U32(data, nameList + i * 4);
+                if (!Valid(m) || !Valid(n)) break;
+                int s = Reb(n), end = Array.IndexOf(data, (byte)0, s);
+                if (end <= s) break;
+                names[Reb(m)] = System.Text.Encoding.ASCII.GetString(data, s, end - s);
+            }
+        }
+        return names;
+    }
+
     /// <summary>Vtable of the shader table header: { vtable, ptr entries, u16 count, u16 capacity, ... }.</summary>
     public const uint ShaderTableVtable = 0x007A1138;
 
