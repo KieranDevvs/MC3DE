@@ -31,8 +31,18 @@ Code: `src/MC3DE.Formats/Audio/`. Commands: `mc3de streams`, `mc3de banks`.
 dataOffset   PS-ADPCM samples back to back
 ```
 
-Samples are split at frames whose flags byte has bit 0 set (1 = end, 3 = loop end, 7 = end/silent);
-flag 6 marks a loop start and 2 a loop body. 4,148 sounds, 3,360 looping.
+The banks are Sony **989 Sound / SCREAM** banks (`SBlk` version 3; format understanding from vgmstream's
+`bnk_sony.c` notes, implementation independent):
 
-Sample rates: only a handful of standard rates appear in the tables, so per-sample rates are probably stored
-as SPU pitch values. Until decoded, `mc3de banks` writes at a fixed rate (`--rate`, default 22050).
+```
+SBlk +0x16 u16 sounds, +0x18 u16 grains, +0x1A u16 waveforms
+     +0x20 grain table (8 bytes: u16 info, u16 type; 0x0100 = tone, info = tone record offset)
+     +0x34 tone table (0x18-byte records)
+tone +0x02 s8 center note, +0x03 u8 fine (1/128 semitone), +0x10 u32 offset in the data region
+     +0x14 size (0 in v3: the waveform runs to the first PS-ADPCM end-flag frame)
+rate = 48000 * 2^((60 + center + fine/128) / 12)
+```
+
+All 283 banks read through their tone tables: **3,361 sounds** (2,574 looping) with per-sound rates,
+mostly 13-27 kHz. (Splitting at end flags alone over-counted, 4,148, because looped tones contain several
+end-flag frames.)

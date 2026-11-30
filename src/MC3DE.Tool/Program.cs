@@ -224,7 +224,7 @@ banks.SetAction(r =>
         Directory.CreateDirectory(dir);
         foreach (var s in bank.Samples)
         {
-            MC3DE.Formats.Audio.WavWriter.Write(Path.Combine(dir, $"{s.Index:D3}{(s.Looping ? "_loop" : "")}.wav"), bank.Decode(s), rate);
+            MC3DE.Formats.Audio.WavWriter.Write(Path.Combine(dir, $"{s.Index:D3}{(s.Looping ? "_loop" : "")}.wav"), bank.Decode(s), s.SampleRate > 0 ? s.SampleRate : rate);
             sounds++;
             if (s.Looping) loops++;
         }

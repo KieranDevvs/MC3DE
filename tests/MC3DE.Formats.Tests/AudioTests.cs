@@ -30,6 +30,33 @@ public class AudioTests
         Assert.Equal(2, BitConverter.ToInt16(b, 22));
     }
 
+    [Fact]
+    public void Tone_center_note_maps_to_rate()
+    {
+        Assert.Equal(48000, SoundBank.RateFromTone(-60, 0));   // center 0xC4 = 48 kHz
+        Assert.Equal(24000, SoundBank.RateFromTone(-72, 0));   // one octave down
+    }
+
+    [GameFact]
+    public void Banks_read_tones_with_sample_rates()
+    {
+        using var banks = GameArchive.Open(GameData.PathOf("BANKS.DAT"));
+        int sounds = 0, fromTones = 0, bankCount = 0;
+        foreach (var e in banks.Entries.Where(e => e.Name.EndsWith(".bnk")).DistinctBy(e => e.Name))
+        {
+            var bank = new SoundBank(banks.Read(e));
+            bankCount++;
+            if (bank.FromToneTable) fromTones++;
+            foreach (var s in bank.Samples)
+            {
+                sounds++;
+                if (bank.FromToneTable) Assert.InRange(s.SampleRate, 1000, 192000); // SPU2 pitch range (max ~4x 48 kHz)
+            }
+        }
+        Assert.Equal(bankCount, fromTones);
+        Assert.Equal(3361, sounds);
+    }
+
     [GameFact]
     public void Every_stream_is_rstm_and_stereo_channels_correlate()
     {
