@@ -54,5 +54,44 @@ extract.SetAction(r =>
     Console.WriteLine($"Extracted {todo.Count:N0} entries to {outDir}");
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract };
+// mc3de textures <archive> <out>
+var allMipsOpt = new Option<bool>("--all-mips") { Description = "Also write each smaller mip level." };
+var textures = new Command("textures", "Convert every .tex in an archive to PNG.") { archiveArg, outArg, filterOpt, allMipsOpt };
+textures.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    var outDir = r.GetValue(outArg)!.FullName;
+    var filter = r.GetValue(filterOpt);
+    bool allMips = r.GetValue(allMipsOpt);
+    var todo = archive.Entries
+        .Where(e => e.Name.EndsWith(".tex", StringComparison.OrdinalIgnoreCase))
+        .Where(e => filter is null || e.Name.Contains(filter, StringComparison.OrdinalIgnoreCase))
+        .DistinctBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
+        .ToList();
+
+    int failed = 0;
+    Parallel.ForEach(todo, e =>
+    {
+        try
+        {
+            var tex = MC3DE.Formats.Textures.Texture.Read(archive.Read(e));
+            var basePath = Path.Combine(outDir, Path.ChangeExtension(e.Name, null).Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(basePath)!);
+            for (int level = 0; level < (allMips ? tex.Mips.Count : 1); level++)
+            {
+                var (w, h) = tex.MipSize(level);
+                MC3DE.Formats.Imaging.PngWriter.Write(level == 0 ? basePath + ".png" : $"{basePath}.mip{level}.png", w, h, tex.ToRgba(level));
+            }
+        }
+        catch (Exception ex) when (ex is InvalidDataException or NotSupportedException)
+        {
+            Interlocked.Increment(ref failed);
+            Console.Error.WriteLine($"{e.Name}: {ex.Message}");
+        }
+    });
+    Console.WriteLine($"Converted {todo.Count - failed:N0} textures to {outDir}{(failed > 0 ? $", {failed} failed" : "")}");
+    return failed == 0 ? 0 : 1;
+});
+
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures };
 return root.Parse(args).Invoke();

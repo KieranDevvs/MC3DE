@@ -1,0 +1,115 @@
+using System.Buffers.Binary;
+
+namespace MC3DE.Formats.Textures;
+
+/// <summary>Pixel formats seen in .tex files. All are palettized.</summary>
+public enum TexFormat : ushort
+{
+    /// <summary>8-bit indices, 256-colour palette, opaque.</summary>
+    P8 = 1,
+    /// <summary>8-bit indices, 256-colour palette with alpha.</summary>
+    PA8 = 14,
+    /// <summary>4-bit indices, 16-colour palette, opaque.</summary>
+    P4 = 15,
+    /// <summary>4-bit indices, 16-colour palette with alpha.</summary>
+    PA4 = 16,
+}
+
+/// <summary>
+/// A .tex texture from ASSETS.DAT.
+/// <code>
+/// 0x00 u16 width
+/// 0x02 u16 height
+/// 0x04 u16 format       (TexFormat)
+/// 0x06 u16 mipCount     (>= 1)
+/// 0x08 u16 flags        (unknown; usually 1)
+/// 0x0A u32 flags2       (unknown; 0 or 0x00010001, e.g. fonts)
+/// 0x0E palette          16 or 256 x RGBA8 (alpha 0-255, no PS2 CLUT swizzle)
+///      mip levels       linear indices, row-major, largest first; 4-bit packs low nibble first
+/// </code>
+/// The data is stored platform-neutral: no PS2 GS swizzling of pixels or palette.
+/// </summary>
+public sealed class Texture
+{
+    private const int HeaderSize = 14;
+
+    public required int Width { get; init; }
+    public required int Height { get; init; }
+    public required TexFormat Format { get; init; }
+    public required ushort Flags { get; init; }
+    public required uint Flags2 { get; init; }
+
+    /// <summary>Palette as RGBA8, 4 bytes per entry.</summary>
+    public required byte[] Palette { get; init; }
+
+    /// <summary>Raw index data per mip level.</summary>
+    public required IReadOnlyList<byte[]> Mips { get; init; }
+
+    public int BitsPerIndex => Format is TexFormat.P4 or TexFormat.PA4 ? 4 : 8;
+    public bool HasAlpha => Format is TexFormat.PA8 or TexFormat.PA4;
+
+    public (int Width, int Height) MipSize(int level) => (Math.Max(1, Width >> level), Math.Max(1, Height >> level));
+
+    public static Texture Read(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < HeaderSize)
+            throw new InvalidDataException("Texture is shorter than its header.");
+
+        int width = BinaryPrimitives.ReadUInt16LittleEndian(data);
+        int height = BinaryPrimitives.ReadUInt16LittleEndian(data[2..]);
+        ushort formatValue = BinaryPrimitives.ReadUInt16LittleEndian(data[4..]);
+        int mipCount = BinaryPrimitives.ReadUInt16LittleEndian(data[6..]);
+        ushort flags = BinaryPrimitives.ReadUInt16LittleEndian(data[8..]);
+        uint flags2 = BinaryPrimitives.ReadUInt32LittleEndian(data[10..]);
+
+        if (!Enum.IsDefined((TexFormat)formatValue))
+            throw new NotSupportedException($"Unknown texture format {formatValue}.");
+        var format = (TexFormat)formatValue;
+        if (width == 0 || height == 0 || mipCount == 0)
+            throw new InvalidDataException($"Invalid texture dimensions {width}x{height}, {mipCount} mips.");
+
+        int bits = format is TexFormat.P4 or TexFormat.PA4 ? 4 : 8;
+        int paletteBytes = (1 << bits) * 4;
+        int pos = HeaderSize;
+        var palette = Take(data, ref pos, paletteBytes).ToArray();
+
+        var mips = new List<byte[]>(mipCount);
+        for (int level = 0; level < mipCount; level++)
+        {
+            int w = Math.Max(1, width >> level), h = Math.Max(1, height >> level);
+            mips.Add(Take(data, ref pos, (w * h * bits + 7) / 8).ToArray());
+        }
+        if (pos != data.Length)
+            throw new InvalidDataException($"Texture has {data.Length - pos} unexpected trailing bytes.");
+
+        return new Texture
+        {
+            Width = width, Height = height, Format = format, Flags = flags, Flags2 = flags2,
+            Palette = palette, Mips = mips,
+        };
+    }
+
+    /// <summary>Expands a mip level to RGBA8 (4 bytes per pixel, row-major).</summary>
+    public byte[] ToRgba(int level = 0)
+    {
+        var (w, h) = MipSize(level);
+        var indices = Mips[level];
+        var rgba = new byte[w * h * 4];
+        for (int i = 0; i < w * h; i++)
+        {
+            int index = BitsPerIndex == 4 ? (indices[i >> 1] >> ((i & 1) * 4)) & 0xF : indices[i];
+            Buffer.BlockCopy(Palette, index * 4, rgba, i * 4, 4);
+            if (!HasAlpha) rgba[i * 4 + 3] = 255;
+        }
+        return rgba;
+    }
+
+    private static ReadOnlySpan<byte> Take(ReadOnlySpan<byte> data, ref int pos, int count)
+    {
+        if (pos + count > data.Length)
+            throw new InvalidDataException("Texture data is truncated.");
+        var slice = data.Slice(pos, count);
+        pos += count;
+        return slice;
+    }
+}
