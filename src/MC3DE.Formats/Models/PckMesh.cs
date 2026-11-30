@@ -37,20 +37,30 @@ public sealed class PckMesh
 
     public required IReadOnlyList<PckMaterial> Materials { get; init; }
 
+    /// <summary>Reads a standalone *.mesh.pck (mesh header at 0x80).</summary>
     public static PckMesh Read(byte[] data)
     {
         if (data.Length < 0x90) throw new InvalidDataException("Compiled mesh is too short.");
+        return ReadAt(data, 0x80);
+    }
+
+    /// <summary>
+    /// Reads a mesh header at <paramref name="header"/> inside any memory-image file of this family
+    /// (standalone parts, or meshes embedded in a car definition vp_*.pck). Pointers rebase via word 0.
+    /// </summary>
+    public static PckMesh ReadAt(byte[] data, int header)
+    {
         uint baseAddr = U32(data, 0);
         int Rebase(uint ptr)
         {
             long off = (long)ptr - baseAddr + 0x80;
-            if (off < 0x80 || off >= data.Length) throw new InvalidDataException($"Pointer 0x{ptr:X8} is outside the mesh.");
+            if (off < 0x80 || off >= data.Length) throw new InvalidDataException($"Pointer 0x{ptr:X8} is outside the file.");
             return (int)off;
         }
 
-        int materialCount = (int)U32(data, 0x88);
-        int shaderTable = Rebase(U32(data, 0x8C));   // u32 0, then materialCount x u16 shader index
-        int materialList = Rebase(U32(data, 0x90));  // materialCount x { ptr packets, u16 packetCount, pad }
+        int materialCount = (int)U32(data, header + 0x08);
+        int shaderTable = Rebase(U32(data, header + 0x0C));   // u32 0, then materialCount x u16 shader index
+        int materialList = Rebase(U32(data, header + 0x10));  // materialCount x { ptr packets, u16 packetCount, pad }
         var materials = new List<PckMaterial>(materialCount);
         for (int m = 0; m < materialCount; m++)
         {
@@ -212,6 +222,45 @@ public sealed class PckMesh
                     throw new InvalidDataException($"Unknown VIF command 0x{cmd:X2} at 0x{pos - 4:X}.");
             }
         }
+    }
+
+    /// <summary>
+    /// Finds mesh headers embedded in a memory-image file (e.g. the body meshes inside vp_*.pck):
+    /// headers whose material list entries all point at packet records that point at VIF batch streams.
+    /// </summary>
+    public static IReadOnlyList<int> FindEmbedded(byte[] data)
+    {
+        if (data.Length < 0x90) return [];
+        uint baseAddr = U32(data, 0);
+        bool Valid(uint p) => p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length - 8;
+        int Reb(uint p) => (int)(p - baseAddr + 0x80);
+
+        // Batch streams start with UNPACK V4-32 x2 to VU address 0x98 or 0x1C5.
+        var streams = new HashSet<int>();
+        for (int o = 0x80; o + 4 <= data.Length; o += 4)
+        {
+            uint w = U32(data, o);
+            if (w is 0x6C020098 or 0x6C0201C5) streams.Add(o);
+        }
+        var packetRecords = new HashSet<int>();
+        for (int o = 0x80; o + 4 <= data.Length; o += 4)
+            if (Valid(U32(data, o)) && streams.Contains(Reb(U32(data, o)))) packetRecords.Add(o);
+
+        var headers = new List<int>();
+        for (int o = 0x80; o + 0x14 <= data.Length; o += 4)
+        {
+            uint count = U32(data, o + 8);
+            if (count is < 1 or > 64) continue;
+            uint shaderTable = U32(data, o + 0xC), list = U32(data, o + 0x10);
+            if (!Valid(shaderTable) || !Valid(list)) continue;
+            int l = Reb(list);
+            if (l + 8 * count > data.Length) continue;
+            bool ok = true;
+            for (int k = 0; k < count && ok; k++)
+                ok = Valid(U32(data, l + 8 * k)) && packetRecords.Contains(Reb(U32(data, l + 8 * k)));
+            if (ok) headers.Add(o);
+        }
+        return headers;
     }
 
     /// <summary>Converts to the shared <see cref="Mesh"/> shape (one material per shader slot, strips expanded).</summary>

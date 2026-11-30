@@ -50,10 +50,22 @@ public sealed class ModelLoader
         .Where(k => k.StartsWith("vp_", StringComparison.OrdinalIgnoreCase) && k.EndsWith(".dat", StringComparison.OrdinalIgnoreCase))
         .Order(StringComparer.Ordinal);
 
-    /// <summary>Compiled mesh parts in a car package, as loadable paths "vp_x.dat:part.mesh.pck".</summary>
-    public IEnumerable<string> PartPaths(string packagePath) =>
-        Package(packagePath).Entries.Where(e => e.Name.EndsWith(".mesh.pck", StringComparison.OrdinalIgnoreCase))
-            .Select(e => $"{packagePath}:{e.Name}").Distinct();
+    /// <summary>
+    /// Loadable meshes in a car package: each part "vp_x.dat:part.mesh.pck", and each mesh embedded in the
+    /// car definitions (body shell etc.) as "vp_x.dat:vp_x.pck@0x1ba40".
+    /// </summary>
+    public IEnumerable<string> PartPaths(string packagePath)
+    {
+        var pkg = Package(packagePath);
+        foreach (var e in pkg.Entries.DistinctBy(e => e.Name))
+        {
+            if (e.Name.EndsWith(".mesh.pck", StringComparison.OrdinalIgnoreCase))
+                yield return $"{packagePath}:{e.Name}";
+            else if (e.Name.EndsWith(".pck", StringComparison.OrdinalIgnoreCase))
+                foreach (int h in PckMesh.FindEmbedded(pkg.Read(e)))
+                    yield return $"{packagePath}:{e.Name}@0x{h:x}";
+        }
+    }
 
     public Model Load(string typePath, string lod = "high")
     {
@@ -97,8 +109,11 @@ public sealed class ModelLoader
     public Model LoadPart(string packagePath, string partName)
     {
         var pkg = Package(packagePath);
-        var entry = pkg.Entries.First(e => e.Name.Equals(partName, StringComparison.OrdinalIgnoreCase));
-        var mesh = PckMesh.Read(pkg.Read(entry)).ToMesh();
+        int at = partName.IndexOf('@');
+        string file = at < 0 ? partName : partName[..at];
+        var entry = pkg.Entries.First(e => e.Name.Equals(file, StringComparison.OrdinalIgnoreCase));
+        var data = pkg.Read(entry);
+        var mesh = (at < 0 ? PckMesh.Read(data) : PckMesh.ReadAt(data, Convert.ToInt32(partName[(at + 1)..], 16))).ToMesh();
         var part = new ModelPart(partName, mesh, Matrix4x4.Identity, mesh.Materials.Select(_ => (string?)null).ToList());
         var type = new TypeFile { Shaders = [], Lods = [] };
         return new Model($"{packagePath}:{partName}", type, "high", [part], []);
