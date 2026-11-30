@@ -93,5 +93,28 @@ textures.SetAction(r =>
     return failed == 0 ? 0 : 1;
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures };
+// mc3de models <archive> <out>
+var lodOpt = new Option<string>("--lod") { Description = "Detail level: high, med, low or vlow.", DefaultValueFactory = _ => "high" };
+var models = new Command("models", "Export every model (.type) as OBJ + MTL + PNG textures.") { archiveArg, outArg, filterOpt, lodOpt };
+models.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    var loader = new MC3DE.Formats.Models.ModelLoader(archive);
+    var outDir = r.GetValue(outArg)!.FullName;
+    var filter = r.GetValue(filterOpt);
+    var lod = r.GetValue(lodOpt)!;
+    int ok = 0, warnings = 0;
+    foreach (var path in loader.ModelPaths.Where(p => filter is null || p.Contains(filter, StringComparison.OrdinalIgnoreCase)))
+    {
+        var model = loader.Load(path, lod);
+        foreach (var w in model.Warnings) { Console.Error.WriteLine($"{path}: {w}"); warnings++; }
+        if (model.Parts.Count == 0) continue;
+        var dir = Path.Combine(outDir, Path.GetDirectoryName(path.Replace('/', Path.DirectorySeparatorChar))!);
+        MC3DE.Formats.Models.ObjExporter.Export(model, loader, dir, Path.GetFileNameWithoutExtension(path));
+        ok++;
+    }
+    Console.WriteLine($"Exported {ok} models to {outDir}{(warnings > 0 ? $" ({warnings} warnings)" : "")}");
+});
+
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models };
 return root.Parse(args).Invoke();

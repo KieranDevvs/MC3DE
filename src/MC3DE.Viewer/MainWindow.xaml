@@ -1,7 +1,8 @@
 ﻿<Window x:Class="MC3DE.Viewer.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="MC3DE Texture Viewer" Height="800" Width="1280"
+        xmlns:local="clr-namespace:MC3DE.Viewer"
+        Title="MC3DE Viewer" Height="800" Width="1280"
         Background="#1E1E1E" Foreground="#DDD">
     <Window.Resources>
         <!-- Checkerboard so transparency is visible -->
@@ -27,6 +28,8 @@
         <!-- Status bar -->
         <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Margin="8,4" Foreground="#999"/>
 
+        <TabControl x:Name="Tabs" Background="#1E1E1E" BorderThickness="0">
+        <TabItem Header="Textures">
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="380"/>
@@ -71,5 +74,10 @@
                 </ScrollViewer>
             </DockPanel>
         </Grid>
+        </TabItem>
+        <TabItem x:Name="ModelsTab" Header="Models">
+            <local:ModelView x:Name="Models"/>
+        </TabItem>
+        </TabControl>
     </DockPanel>
 </Window>

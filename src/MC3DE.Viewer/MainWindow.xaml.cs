@@ -53,6 +53,16 @@ public partial class MainWindow : Window
                 .ToList();
             ArchiveLabel.Text = path;
             ApplyFilter();
+            Models.SetLoader(new MC3DE.Formats.Models.ModelLoader(_archive));
+
+            // --model <path> opens the Models tab on that model.
+            var args = Environment.GetCommandLineArgs();
+            int i = Array.IndexOf(args, "--model");
+            if (i > 0 && i + 1 < args.Length)
+            {
+                Tabs.SelectedItem = ModelsTab;
+                Models.Select(args[i + 1]);
+            }
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException)
         {

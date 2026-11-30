@@ -27,8 +27,12 @@ dotnet run --project src/MC3DE.Tool -- extract game/ASSETS.DAT out/assets
 # Convert every texture to PNG (add --all-mips for mip levels)
 dotnet run --project src/MC3DE.Tool -- textures game/ASSETS.DAT out/png
 
-# Texture viewer (Windows): opens game/ASSETS.DAT automatically
+# Export every model as OBJ + MTL + PNG textures
+dotnet run --project src/MC3DE.Tool -- models game/ASSETS.DAT out/models
+
+# Viewer (Windows): Textures and Models tabs; opens game/ASSETS.DAT automatically
 dotnet run --project src/MC3DE.Viewer
+dotnet run --project src/MC3DE.Viewer -- --model vehicle/va_cop_t/va_cop_t.type
 ```
 
 Ghidra (12.2 + [ghidra-emotionengine-reloaded](https://github.com/chaoticgd/ghidra-emotionengine-reloaded)),
@@ -45,9 +49,10 @@ with `GHIDRA_INSTALL_DIR` set:
 |---|---|
 | `docs/` | Findings and format notes, one file per phase |
 | `docs/formats/` | One page per decoded file format |
-| `src/MC3DE.Formats` | C# library: game file formats (archives, textures, PNG export) |
+| `src/MC3DE.Formats` | C# library: game file formats (archives, textures, models, PNG/OBJ export) |
 | `src/MC3DE.Tool` | `mc3de` command-line tool |
-| `src/MC3DE.Viewer` | WPF texture viewer |
+| `src/MC3DE.Viewer` | WPF texture and 3D model viewer |
+| `tools/capture-window.ps1` | Screenshot a running window (used to check the viewer) |
 | `tests/` | xUnit tests (synthetic + against your extracted disc) |
 | `tools/iso` | Dual-layer PS2 ISO extractor (Python) |
 | `tools/ghidra` | Headless Ghidra runner and scripts |
