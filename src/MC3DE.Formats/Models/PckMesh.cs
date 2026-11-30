@@ -48,13 +48,18 @@ public sealed class PckMesh
     /// Reads a mesh header at <paramref name="header"/> inside any memory-image file of this family
     /// (standalone parts, or meshes embedded in a car definition vp_*.pck). Pointers rebase via word 0.
     /// </summary>
-    public static PckMesh ReadAt(byte[] data, int header)
+    public static PckMesh ReadAt(byte[] data, int header) => ReadAt(data, header, U32(data, 0) - 0x80);
+
+    /// <summary>
+    /// Reads a mesh header in a memory image whose offset 0 was loaded at <paramref name="addressOfOffsetZero"/>
+    /// (for .pck files: word0 - 0x80; for pf05 slots: the slot's load address).
+    /// </summary>
+    public static PckMesh ReadAt(byte[] data, int header, uint addressOfOffsetZero)
     {
-        uint baseAddr = U32(data, 0);
         int Rebase(uint ptr)
         {
-            long off = (long)ptr - baseAddr + 0x80;
-            if (off < 0x80 || off >= data.Length) throw new InvalidDataException($"Pointer 0x{ptr:X8} is outside the file.");
+            long off = (long)ptr - addressOfOffsetZero;
+            if (off < 0 || off >= data.Length) throw new InvalidDataException($"Pointer 0x{ptr:X8} is outside the file.");
             return (int)off;
         }
 
@@ -228,26 +233,28 @@ public sealed class PckMesh
     /// Finds mesh headers embedded in a memory-image file (e.g. the body meshes inside vp_*.pck):
     /// headers whose material list entries all point at packet records that point at VIF batch streams.
     /// </summary>
-    public static IReadOnlyList<int> FindEmbedded(byte[] data)
+    public static IReadOnlyList<int> FindEmbedded(byte[] data) =>
+        data.Length < 0x90 ? [] : FindEmbedded(data, U32(data, 0) - 0x80);
+
+    /// <summary>As <see cref="FindEmbedded(byte[])"/>, for an image whose offset 0 is at <paramref name="addressOfOffsetZero"/>.</summary>
+    public static IReadOnlyList<int> FindEmbedded(byte[] data, uint addressOfOffsetZero)
     {
-        if (data.Length < 0x90) return [];
-        uint baseAddr = U32(data, 0);
-        bool Valid(uint p) => p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length - 8;
-        int Reb(uint p) => (int)(p - baseAddr + 0x80);
+        bool Valid(uint p) => p >= addressOfOffsetZero && p - addressOfOffsetZero < (uint)data.Length - 8;
+        int Reb(uint p) => (int)(p - addressOfOffsetZero);
 
         // Batch streams start with UNPACK V4-32 x2 to VU address 0x98 or 0x1C5.
         var streams = new HashSet<int>();
-        for (int o = 0x80; o + 4 <= data.Length; o += 4)
+        for (int o = 0; o + 4 <= data.Length; o += 4)
         {
             uint w = U32(data, o);
             if (w is 0x6C020098 or 0x6C0201C5) streams.Add(o);
         }
         var packetRecords = new HashSet<int>();
-        for (int o = 0x80; o + 4 <= data.Length; o += 4)
+        for (int o = 0; o + 4 <= data.Length; o += 4)
             if (Valid(U32(data, o)) && streams.Contains(Reb(U32(data, o)))) packetRecords.Add(o);
 
         var headers = new List<int>();
-        for (int o = 0x80; o + 0x14 <= data.Length; o += 4)
+        for (int o = 0; o + 0x14 <= data.Length; o += 4)
         {
             uint count = U32(data, o + 8);
             if (count is < 1 or > 64) continue;

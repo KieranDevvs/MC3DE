@@ -42,6 +42,7 @@ public partial class ModelView : UserControl
         _paths = loader.ModelPaths
             .Concat(loader.PackagePaths.Select(p => $"{p}:car"))               // whole stock cars
             .Concat(loader.PackagePaths.SelectMany(loader.PartPaths))         // individual parts
+            .Concat(new[] { "resources/vehicle/tire.ppf" }.Where(loader.Exists).SelectMany(loader.SlotMeshPaths)) // streamed meshes
             .ToList();
         ApplyFilter();
     }

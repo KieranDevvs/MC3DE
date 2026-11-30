@@ -69,6 +69,8 @@ public sealed class ModelLoader
 
     public Model Load(string typePath, string lod = "high")
     {
+        int hash = typePath.IndexOf(".ppf#", StringComparison.OrdinalIgnoreCase);
+        if (hash > 0) return LoadSlot(typePath[..(hash + 4)], int.Parse(typePath[(hash + 5)..]));
         int colon = typePath.IndexOf(".dat:", StringComparison.OrdinalIgnoreCase);
         if (colon > 0)
         {
@@ -152,6 +154,57 @@ public sealed class ModelLoader
         return new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings);
     }
 
+    private readonly Dictionary<string, PpfPack> _ppf = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A pf05 pack from the main archive, cached.</summary>
+    public PpfPack Ppf(string path)
+    {
+        lock (_ppf)
+        {
+            if (!_ppf.TryGetValue(path, out var p)) _ppf[path] = p = new PpfPack(ReadFile(path));
+            return p;
+        }
+    }
+
+    /// <summary>Slot-mesh model paths ("resources/vehicle/tire.ppf#12") for packs that contain meshes.</summary>
+    public IEnumerable<string> SlotMeshPaths(string ppfPath)
+    {
+        var pack = Ppf(ppfPath);
+        for (int s = 0; s < pack.Slots.Count; s++)
+            if (pack.Meshes(s).Count > 0) yield return $"{ppfPath}#{s}";
+    }
+
+    /// <summary>
+    /// Loads the highest-detail mesh in a pf05 slot (e.g. a tyre), textured with the slot's first texture.
+    /// Material-to-texture mapping inside slots is not decoded yet; most slots have one main texture.
+    /// </summary>
+    public Model LoadSlot(string ppfPath, int slot)
+    {
+        var pack = Ppf(ppfPath);
+        var meshes = pack.Meshes(slot);
+        var warnings = new List<string>();
+        var parts = new List<ModelPart>();
+        if (meshes.Count == 0) warnings.Add("Slot has no meshes.");
+        else
+        {
+            var mesh = meshes.Select(m => m.Mesh.ToMesh()).MaxBy(m => m.Vertices.Count)!;
+            string? texKey = null;
+            if (pack.Textures(slot).FirstOrDefault() is { } tex)
+            {
+                texKey = $"{ppfPath}#{slot}@{tex.ObjectOffset:x}";
+                _slotTextures[texKey] = new Texture
+                {
+                    Width = tex.Tex0.Width, Height = tex.Tex0.Height, Format = TexFormat.PA8, Flags = 0, Flags2 = 0,
+                    Palette = [], Mips = [], Rgba = pack.DecodeRgba(tex),
+                };
+            }
+            parts.Add(new ModelPart($"{ppfPath}#{slot}", mesh, Matrix4x4.Identity, mesh.Materials.Select(_ => texKey).ToList()));
+        }
+        return new Model($"{ppfPath}#{slot}", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings);
+    }
+
+    private readonly Dictionary<string, Texture> _slotTextures = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Loads one compiled part from a car package (untextured until the car's shader list is decoded).</summary>
     public Model LoadPart(string packagePath, string partName)
     {
@@ -183,7 +236,9 @@ public sealed class ModelLoader
     }
 
     public Texture? LoadTexture(string? path) =>
-        path is not null && Exists(path) ? Texture.Read(ReadFile(path)) : null;
+        path is null ? null
+        : _slotTextures.TryGetValue(path, out var slotTex) ? slotTex
+        : Exists(path) ? Texture.Read(ReadFile(path)) : null;
 
     private static string DirectoryOf(string path)
     {

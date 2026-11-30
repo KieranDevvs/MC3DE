@@ -127,6 +127,33 @@ public sealed class PpfPack
         return rgba;
     }
 
+    /// <summary>
+    /// The address the slot was loaded at when its objects were serialised (pointers inside the slot are
+    /// relative to it), derived from a named entry whose name string follows it. Null if the slot has none.
+    /// </summary>
+    public uint? SlotBase(int slot)
+    {
+        var s = Slot(slot);
+        for (int o = SlotHeader; o + 16 <= s.Length; o += 16)
+            if (BinaryPrimitives.ReadUInt32LittleEndian(s[o..]) == NamedTextureVtable)
+                return BinaryPrimitives.ReadUInt32LittleEndian(s[(o + 8)..]) - (uint)(o + 16);
+        return null;
+    }
+
+    /// <summary>Compiled meshes (e.g. tyres) stored in a slot, as (header offset, mesh).</summary>
+    public IReadOnlyList<(int Header, Models.PckMesh Mesh)> Meshes(int slot)
+    {
+        if (SlotBase(slot) is not { } b) return [];
+        var bytes = Slot(slot).ToArray();
+        var list = new List<(int, Models.PckMesh)>();
+        foreach (int h in Models.PckMesh.FindEmbedded(bytes, b))
+        {
+            try { list.Add((h, Models.PckMesh.ReadAt(bytes, h, b))); }
+            catch (InvalidDataException) { }
+        }
+        return list;
+    }
+
     /// <summary>Named entries (vtable 0x007A2568): { vtable, flags, ptr name, ptr textureObject }, keyed by texture object offset.</summary>
     private static Dictionary<int, string> NamedEntries(ReadOnlySpan<byte> s)
     {

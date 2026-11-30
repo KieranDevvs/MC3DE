@@ -45,6 +45,9 @@ public sealed class Texture
     /// <summary>Raw index data per mip level.</summary>
     public required IReadOnlyList<byte[]> Mips { get; init; }
 
+    /// <summary>Already-decoded RGBA8 for level 0 (textures from other sources, e.g. pf05 slots).</summary>
+    public byte[]? Rgba { get; init; }
+
     public int BitsPerIndex => Format is TexFormat.P4 or TexFormat.PA4 ? 4 : 8;
     public bool HasAlpha => Format is TexFormat.PA8 or TexFormat.PA4;
 
@@ -92,6 +95,7 @@ public sealed class Texture
     /// <summary>Expands a mip level to RGBA8 (4 bytes per pixel, row-major).</summary>
     public byte[] ToRgba(int level = 0)
     {
+        if (Rgba is not null && level == 0) return (byte[])Rgba.Clone();
         var (w, h) = MipSize(level);
         var indices = Mips[level];
         var rgba = new byte[w * h * 4];
