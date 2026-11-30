@@ -70,13 +70,13 @@ with `GHIDRA_INSTALL_DIR` set:
 | Text models (`.type/.mesh/.skel`) | Done | 65 models (fx, traffic cars); OBJ export |
 | Car part meshes (`*.mesh.pck`) | Done | 4,135 parts; strip ADC flag from VU1 microcode |
 | Car body meshes (embedded in `vp_*.pck`) | Done | found by scanning; body renders |
-| Car assembly (`vp_x.dat:car`) | Done (untextured) | body, glass, stock parts, tyres at wheel positions (79/94; rest are bikes) |
-| Car definition (`vp_*.pck`) details | Partial | LODs and wheel positions found; skeleton, shader-to-texture binding, rims next |
+| Car assembly (`vp_x.dat:car`) | Done | body, glass, stock parts; tyre/rim model and size per axle from the stock `.carcfg`; paint is preview colours (runtime) |
+| Car definition (`vp_*.pck`) details | Partial | LODs, shaders, wheel positions; skeleton (suspension parts) next |
 | Vehicle packs (`resources/vehicle/*.ppf`) | Done | textures (PSMT8/PSMT4, GS TEX0) and slot meshes (tyres) |
-| City geometry (`resources/city/*.pck`) | Done (untextured) | 1,353 meshes, 651 placed instances (Atlanta) |
-| City textures (`.ppf` in TEXTURE.DAT) | Done (first version) | 3,049/3,061 decode; materials resolve to base textures; textured city render (layer blending not yet) |
+| City geometry (`resources/city/*.pck`) | Done | 1,353 meshes, 651 placed instances (Atlanta); strip flags from normals or U bit 0, no slivers |
+| City textures and shaders | Done | 3,061 decode; shaders parsed per tag; detail layers baked; window layers approximated (needs a two-UV renderer) |
 | Audio: STREAMS.DAT | Done | 2,213 RSTM streams to WAV, mono + stereo |
-| Audio: BANKS.DAT | Mostly | 4,148 sounds split; per-sample rates not decoded |
+| Audio: BANKS.DAT | Done | 3,361 sounds from SBlk tone tables, per-sound sample rates |
 | VU1 microcode | Tooling done | `tools/vu/vudis.py`; 22 programs, mesh renderers identified |
 
 ## Phases
