@@ -146,7 +146,8 @@ public sealed class PckMesh
 
                 switch (cmd)
                 {
-                    case 0x6C when n >= 1: // V4-32 header
+                    case 0x6C when n >= 1: // V4-32 header (car parts, tyres)
+                    case 0x60 when n >= 1: // S-32 header (rims): [scale, runtime address]
                         scale = BitConverter.ToSingle(s);
                         break;
                     case 0x69: // V3-16 positions
@@ -247,7 +248,7 @@ public sealed class PckMesh
         for (int o = 0; o + 4 <= data.Length; o += 4)
         {
             uint w = U32(data, o);
-            if (w is 0x6C020098 or 0x6C0201C5) streams.Add(o);
+            if (w is 0x6C020098 or 0x6C0201C5 or 0x60020098 or 0x600201C5) streams.Add(o);
         }
         var packetRecords = new HashSet<int>();
         for (int o = 0; o + 4 <= data.Length; o += 4)

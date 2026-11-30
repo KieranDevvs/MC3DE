@@ -163,6 +163,10 @@ public sealed class ModelLoader
                     (acc, v) => (Vector3.Min(acc.Min, v.Position), Vector3.Max(acc.Max, v.Position)));
                 var centre = (b.Min + b.Max) / 2;
                 float diameter = Math.Max(b.Max.Y - b.Min.Y, b.Max.Z - b.Min.Z);
+                // Tyre's inner radius (distance of its innermost vertices from the axle), relative to its outer radius.
+                float outer = diameter / 2;
+                float inner = tp.Mesh.Vertices.Min(v => new Vector2(v.Position.Y - centre.Y, v.Position.Z - centre.Z).Length());
+                var rim = LoadStockRim(carName);
                 foreach (var w in wheels)
                 {
                     // The shared tyre is a normalised shape; the game scales it per car. The axle height is the
@@ -171,7 +175,21 @@ public sealed class ModelLoader
                     var mirror = w.X > 0 ? Matrix4x4.CreateScale(-1, 1, 1) : Matrix4x4.Identity;
                     var t = Matrix4x4.CreateTranslation(-centre) * Matrix4x4.CreateScale(scale) * mirror * Matrix4x4.CreateTranslation(w);
                     parts.Add(tp with { Transform = t });
+
+                    if (rim is { } rp)
+                    {
+                        // Rims are normalised too: size the rim to fill the tyre's inner opening.
+                        var rb = rp.Mesh.Vertices.Aggregate((Min: new Vector3(float.MaxValue), Max: new Vector3(float.MinValue)),
+                            (acc, v) => (Vector3.Min(acc.Min, v.Position), Vector3.Max(acc.Max, v.Position)));
+                        var rc = (rb.Min + rb.Max) / 2;
+                        float rimRadius = Math.Max(rb.Max.Y - rb.Min.Y, rb.Max.Z - rb.Min.Z) / 2;
+                        float target = w.Y * (outer > 0 ? inner / outer : 0.7f);
+                        float rs = rimRadius > 0 ? target / rimRadius : 1;
+                        var rt = Matrix4x4.CreateTranslation(-rc) * Matrix4x4.CreateScale(rs) * mirror * Matrix4x4.CreateTranslation(w);
+                        parts.Add(rp with { Transform = rt });
+                    }
                 }
+                if (rim is null) warnings.Add("No rim found.");
             }
         }
         else warnings.Add("Wheel positions not found.");
@@ -229,6 +247,24 @@ public sealed class ModelLoader
     }
 
     private readonly Dictionary<string, Texture> _slotTextures = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The car's stock rim from rim.ppf: the slot whose texture names mention the car (e.g. "whld_rm_cobalt_05_M"
+    /// for vp_d_cobalt_05). Falls back to slot 1 (a generic rim). The real default is in the car definition; not decoded.
+    /// </summary>
+    private ModelPart? LoadStockRim(string carName)
+    {
+        const string rimPath = "resources/vehicle/rim.ppf";
+        if (!Exists(rimPath)) return null;
+        var pack = Ppf(rimPath);
+        string key = carName.StartsWith("vp_d_", StringComparison.OrdinalIgnoreCase) ? carName[5..]
+                   : carName.StartsWith("vp_", StringComparison.OrdinalIgnoreCase) ? carName[3..] : carName;
+        int slot = 1;
+        for (int s = 0; s < pack.Slots.Count; s++)
+            if (pack.Textures(s).Any(t => t.Name?.Contains(key, StringComparison.OrdinalIgnoreCase) == true) && pack.Meshes(s).Count > 0)
+            { slot = s; break; }
+        return LoadSlot(rimPath, slot).Parts.FirstOrDefault();
+    }
 
     /// <summary>Loads one compiled part from a car package (untextured until the car's shader list is decoded).</summary>
     public Model LoadPart(string packagePath, string partName)

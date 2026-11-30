@@ -49,6 +49,17 @@ header, then data (texture block and/or VIF batches at the tail). **Nothing insi
 batches**, so the mesh headers must live in a resident `.pck` whose packet pointers are fixed up into the
 slot when it streams in (the executable lists the extensions `pck ppf ppmap ptags` together).
 
+## Wheels
+
+- Wheel centres: named `axleN` records (position = 3 floats 12 bytes before the record's name pointer), or
+  the four-triplet wheel block (stride 28). Found for all 79 four-wheel cars; bikes have two wheels.
+- Tyres and rims are **shared, normalised meshes** in `tire.ppf` / `rim.ppf` slots, scaled per car at runtime.
+  The viewer scales the tyre so its diameter is twice the axle height, and the rim to the tyre's inner
+  opening (approximate: the real per-car tyre/rim dimensions are in the car definition, not yet decoded).
+- Rim batches use an `UNPACK S-32` header (`[scale, runtime address]`) instead of `V4-32`; otherwise the
+  same compiled-mesh format.
+- Stock rim: the rim slot whose texture names contain the car ID (e.g. `whld_rm_cobalt_05_M`); else slot 1.
+
 ## Status
 
 - Viewer `vp_<car>.dat:car`: LOD 0 body + glass + stock parts (`_stk_`/`stock`), untextured. Shadow quad

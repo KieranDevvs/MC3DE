@@ -28,9 +28,9 @@ public partial class ModelView : UserControl
     {
         var match = _paths.FirstOrDefault(p => p.Equals(path, StringComparison.OrdinalIgnoreCase));
         if (match is null) { Info.Text = $"Model not found: {path}"; return; }
-        Filter.Text = match; // narrows the list to this model
+        Filter.Text = match; // narrows the list (substring match, so similar names may remain)
         ApplyFilter();
-        ModelList.SelectedItem = match;
+        ModelList.SelectedIndex = ((IList<string>)ModelList.ItemsSource).IndexOf(match);
         ModelList.ScrollIntoView(match);
     }
 
@@ -42,7 +42,7 @@ public partial class ModelView : UserControl
         _paths = loader.ModelPaths
             .Concat(loader.PackagePaths.Select(p => $"{p}:car"))               // whole stock cars
             .Concat(loader.PackagePaths.SelectMany(loader.PartPaths))         // individual parts
-            .Concat(new[] { "resources/vehicle/tire.ppf" }.Where(loader.Exists).SelectMany(loader.SlotMeshPaths)) // streamed meshes
+            .Concat(new[] { "resources/vehicle/tire.ppf", "resources/vehicle/rim.ppf" }.Where(loader.Exists).SelectMany(loader.SlotMeshPaths)) // streamed meshes
             .ToList();
         ApplyFilter();
     }
