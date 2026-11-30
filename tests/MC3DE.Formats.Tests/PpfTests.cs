@@ -23,7 +23,8 @@ public class PpfTests
         Assert.Equal(16, Gs.Csm1(8));
         Assert.Equal(8, Gs.Csm1(16));
         Assert.Equal(0, Gs.Csm1(0));
-        Assert.Equal(56, Gs.Csm1(48));
+        Assert.Equal(40, Gs.Csm1(48)); // 48 = block 32 + 16 -> block 32 + 8
+        Assert.Equal(48, Gs.Csm1(40));
     }
 
     [GameFact]
