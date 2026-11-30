@@ -70,8 +70,10 @@ with `GHIDRA_INSTALL_DIR` set:
 | Text models (`.type/.mesh/.skel`) | Done | 65 models (fx, traffic cars); OBJ export |
 | Car part meshes (`*.mesh.pck`) | Done | 4,135 parts; strip ADC flag from VU1 microcode |
 | Car body meshes (embedded in `vp_*.pck`) | Done | found by scanning; body renders |
-| Car definition (`vp_*.pck`): skeleton, slots, textures, defaults | Next | needed to assemble a textured car |
-| City texture packs (`.ppf`) | Partial | container done; slots are PS2 GS memory images |
+| Car assembly (`vp_x.dat:car`) | Done (untextured) | body, glass, stock parts, tyres at wheel positions (79/94; rest are bikes) |
+| Car definition (`vp_*.pck`) details | Partial | LODs and wheel positions found; skeleton, shader-to-texture binding, rims next |
+| Vehicle packs (`resources/vehicle/*.ppf`) | Done | textures (PSMT8/PSMT4, GS TEX0) and slot meshes (tyres) |
+| City texture packs (`.ppf`) | Partial | container done; slot descriptors are in the resident city files |
 | City geometry (`resources/city/*.pck`) | Not started | likely the same compiled-mesh family |
 | Audio (BANKS/STREAMS) | Not started | |
 | VU1 microcode | Tooling done | `tools/vu/vudis.py`; 22 programs, mesh renderers identified |
