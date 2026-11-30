@@ -69,13 +69,25 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
 
 - Wheel centres: named `axleN` records (position = 3 floats 12 bytes before the record's name pointer), or
   the four-triplet wheel block (stride 28). Found for all 79 four-wheel cars; bikes have two wheels.
-- Tyres and rims are **shared, normalised meshes** in `tire.ppf` / `rim.ppf` slots, scaled per car at runtime.
-  The viewer scales the tyre so its diameter is twice the axle height, and the rim to the tyre's inner
-  opening (approximate: the real per-car tyre/rim dimensions are in the car definition, not yet decoded).
+- Tyres and rims are **shared, normalised meshes** in `tire.ppf` / `rim.ppf` slots (tyres: radius 0.5,
+  width ~0.5), chosen and sized per car by the stock customisation config
+  `tune/vehicle/customdata/<car>.carcfg` (text `CarCfg { Key value }`; `<car>_<n>` / `_dub` are presets;
+  suffix 0 = front axle, 1 = rear):
+
+  | Key | Meaning |
+  |---|---|
+  | `RimSize0/1` | rim diameter, inches (12-28) |
+  | `TireMdlIdx` | tyre model 0-10 (BFG black / white-letter / red-line / white-letter / whitewall / white-stripe, Falken, Nitto, Pirelli x3) |
+  | `TireProfile0/1` | sidewall 0-7; `tire.ppf` slot = `TireMdlIdx * 8 + TireProfile` (inner/outer radius 0.42 .. 0.83) |
+  | `TireWidth0/1` | width index 0-8; *inferred* (205 + 20n) mm (350Z 1/2 = 225/245, matching the real car) |
+  | `RimMdlIdx` | rim model = index among the **non-empty** `rim.ppf` slots (e.g. 136 -> slot 143) |
+
+  The viewer scales the tyre radially to the axle height (rolling radius) and across to the tyre width,
+  sizes the rim to `RimSize`, and seats the rim's outer face flush with the tyre's outer sidewall.
 - Rim batches use an `UNPACK S-32` header (`[scale, runtime address]`) instead of `V4-32`; otherwise the
   same compiled-mesh format.
-- Stock rim: the rim slot whose texture names contain the car ID (e.g. `whld_rm_cobalt_05_M`); else slot 1.
-
+- Without a config, the rim slot whose texture names contain the car ID (e.g. `whld_rm_cobalt_05_M`) is used.
+- `mc3de slots <archive> <ppf>` lists a pack's slots with mesh counts, shape ratios and texture names.
 ## Status
 
 - Viewer `vp_<car>.dat:car`: LOD 0 body + glass + stock parts (`_stk_`/`stock`), untextured. Shadow quad

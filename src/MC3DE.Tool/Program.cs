@@ -1,4 +1,4 @@
-﻿using System.CommandLine;
+using System.CommandLine;
 using MC3DE.Formats.Archives;
 
 var archiveArg = new Argument<FileInfo>("archive") { Description = "Path to a .DAT archive (ASSETS, TEXTURE, STREAMS, BANKS)." };
@@ -269,5 +269,28 @@ citytex.SetAction(r =>
     Console.WriteLine($"{ok} textures exported ({streamed} of them streamed from {(pack is null ? "a missing .ppf" : "the city .ppf")}), {unsupported} failed");
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, streams, banks, citytex };
+// mc3de slots <archive> <path.ppf>
+var slots = new Command("slots", "List the slots in a pf05 pack: index, meshes, texture names.") { archiveArg, ppfPathArg };
+slots.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    string path = r.GetValue(ppfPathArg)!;
+    var pack = new PpfPack(archive.Read(archive.Entries.First(e => e.Name.Equals(path, StringComparison.OrdinalIgnoreCase))));
+    for (int s = 0; s < pack.Slots.Count; s++)
+    {
+        string shape = "";
+        if (pack.Meshes(s).Select(m => m.Mesh.ToMesh()).MaxBy(m => m.Vertices.Count) is { } m)
+        {
+            var min = new System.Numerics.Vector3(float.MaxValue); var max = new System.Numerics.Vector3(float.MinValue);
+            foreach (var v in m.Vertices) { min = System.Numerics.Vector3.Min(min, v.Position); max = System.Numerics.Vector3.Max(max, v.Position); }
+            var c = (min + max) / 2;
+            float outer = Math.Max(max.Y - min.Y, max.Z - min.Z) / 2;
+            float inner = m.Vertices.Min(v => new System.Numerics.Vector2(v.Position.Y - c.Y, v.Position.Z - c.Z).Length());
+            shape = $"r {outer:F3} inner/outer {inner / outer:F2} width {max.X - min.X:F3}";
+        }
+        Console.WriteLine($"{s,4} meshes {pack.Meshes(s).Count,2}  {shape}  {string.Join(" ", pack.Textures(s).Select(t => t.Name ?? "?").Distinct())}");
+    }
+});
+
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, slots, streams, banks, citytex };
 return root.Parse(args).Invoke();

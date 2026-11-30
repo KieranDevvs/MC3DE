@@ -1,3 +1,4 @@
+using MC3DE.Formats.Vehicles;
 using System.Numerics;
 using MC3DE.Formats.Archives;
 using MC3DE.Formats.Textures;
@@ -30,6 +31,9 @@ public sealed class ModelLoader
 
     /// <summary>All .type files: the models available to load.</summary>
     public IEnumerable<string> ModelPaths => _byPath.Keys.Where(k => k.EndsWith(".type", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal);
+
+    /// <summary>Every file path in the archive.</summary>
+    public IEnumerable<string> AllPaths => _byPath.Keys;
 
     public byte[] ReadFile(string path) => _archive.Read(_byPath[path]);
 
@@ -174,45 +178,46 @@ public sealed class ModelLoader
             var mesh = PckMesh.Read(pkg.Read(e)).ToMesh();
             parts.Add(new ModelPart(e.Name, mesh, Matrix4x4.Identity, Colours(mesh)));
         }
-        // Wheels: a stock tyre from the shared tire.ppf at each axle, mirrored for the right-hand side.
-        // (Which tyre/rim a car uses by default is not decoded yet; slot 0 is used for all cars.)
+        // Wheels: tyre and rim from the shared tire.ppf/rim.ppf, chosen and sized by the car's stock .carcfg
+        // (rim diameter, tyre model/profile/width per axle), placed at each axle and mirrored for the right side.
         var wheels = CarDefinition.FindWheelPositions(data);
+        var cfgPath = $"tune/vehicle/customdata/{carName}.carcfg";
+        var cfg = Exists(cfgPath) ? CarConfig.Read(ReadFile(cfgPath)) : null;
+        if (cfg is null) warnings.Add("No .carcfg; wheel sizes estimated from the axle height.");
         if (wheels.Count > 0 && Exists("resources/vehicle/tire.ppf"))
         {
-            var tyre = LoadSlot("resources/vehicle/tire.ppf", 0);
-            if (tyre.Parts.FirstOrDefault() is { } tp)
+            var rim = cfg is null ? LoadStockRim(carName) : LoadRim(cfg.RimModel) ?? LoadStockRim(carName);
+            if (rim is null) warnings.Add("No rim found.");
+            foreach (var w in wheels)
             {
-                var b = tp.Mesh.Vertices.Aggregate((Min: new Vector3(float.MaxValue), Max: new Vector3(float.MinValue)),
-                    (acc, v) => (Vector3.Min(acc.Min, v.Position), Vector3.Max(acc.Max, v.Position)));
+                int axle = w.Z >= 0 ? 0 : 1;                                   // +Z is the front
+                int tyreSlot = cfg?.TyreSlot(axle) ?? 0;
+                if (tyreSlot >= Ppf("resources/vehicle/tire.ppf").Slots.Count) tyreSlot = 0;
+                if (LoadSlot("resources/vehicle/tire.ppf", tyreSlot).Parts.FirstOrDefault() is not { } tp) continue;
+                var b = Bounds(tp.Mesh);
                 var centre = (b.Min + b.Max) / 2;
-                float diameter = Math.Max(b.Max.Y - b.Min.Y, b.Max.Z - b.Min.Z);
-                // Tyre's inner radius (distance of its innermost vertices from the axle), relative to its outer radius.
-                float outer = diameter / 2;
+                float outer = Math.Max(b.Max.Y - b.Min.Y, b.Max.Z - b.Min.Z) / 2;
                 float inner = tp.Mesh.Vertices.Min(v => new Vector2(v.Position.Y - centre.Y, v.Position.Z - centre.Z).Length());
-                var rim = LoadStockRim(carName);
-                foreach (var w in wheels)
-                {
-                    // The shared tyre is a normalised shape; the game scales it per car. The axle height is the
-                    // rolling radius, so scale the tyre's diameter to twice the axle height.
-                    float scale = diameter > 0 ? 2 * w.Y / diameter : 1;
-                    var mirror = w.X > 0 ? Matrix4x4.CreateScale(-1, 1, 1) : Matrix4x4.Identity;
-                    var t = Matrix4x4.CreateTranslation(-centre) * Matrix4x4.CreateScale(scale) * mirror * Matrix4x4.CreateTranslation(w);
-                    parts.Add(tp with { Transform = t });
+                // Tyres are normalised (radius 0.5); the axle height is the rolling radius.
+                float radial = outer > 0 ? w.Y / outer : 1;
+                float widthScale = cfg is not null && b.Max.X > b.Min.X ? cfg.TyreWidth(axle) / (b.Max.X - b.Min.X) : radial;
+                var mirror = w.X > 0 ? Matrix4x4.CreateScale(-1, 1, 1) : Matrix4x4.Identity;
+                var t = Matrix4x4.CreateTranslation(-centre) * Matrix4x4.CreateScale(widthScale, radial, radial) * mirror * Matrix4x4.CreateTranslation(w);
+                parts.Add(tp with { Transform = t });
 
-                    if (rim is { } rp)
-                    {
-                        // Rims are normalised too: size the rim to fill the tyre's inner opening.
-                        var rb = rp.Mesh.Vertices.Aggregate((Min: new Vector3(float.MaxValue), Max: new Vector3(float.MinValue)),
-                            (acc, v) => (Vector3.Min(acc.Min, v.Position), Vector3.Max(acc.Max, v.Position)));
-                        var rc = (rb.Min + rb.Max) / 2;
-                        float rimRadius = Math.Max(rb.Max.Y - rb.Min.Y, rb.Max.Z - rb.Min.Z) / 2;
-                        float target = w.Y * (outer > 0 ? inner / outer : 0.7f);
-                        float rs = rimRadius > 0 ? target / rimRadius : 1;
-                        var rt = Matrix4x4.CreateTranslation(-rc) * Matrix4x4.CreateScale(rs) * mirror * Matrix4x4.CreateTranslation(w);
-                        parts.Add(rp with { Transform = rt });
-                    }
-                }
-                if (rim is null) warnings.Add("No rim found.");
+                if (rim is not { } rp) continue;
+                var rb = Bounds(rp.Mesh);
+                var rc = (rb.Min + rb.Max) / 2;
+                float rimRadius = Math.Max(rb.Max.Y - rb.Min.Y, rb.Max.Z - rb.Min.Z) / 2;
+                // Rim size from the config (inches); without one, fill the tyre's inner opening.
+                float target = cfg?.RimRadius(axle) is > 0 and var r ? r : inner * radial;
+                float rs = rimRadius > 0 ? target / rimRadius : 1;
+                // Seat the rim's outer face flush with the tyre's outer sidewall (not centred in the tyre).
+                // Meshes are modelled for the left side (-X outward); the mirror flips the right side.
+                float tyreOuterX = (b.Min.X - centre.X) * widthScale;
+                float rimOuterX = (rb.Min.X - rc.X) * rs;
+                var seat = Matrix4x4.CreateTranslation(tyreOuterX - rimOuterX, 0, 0);
+                parts.Add(rp with { Transform = Matrix4x4.CreateTranslation(-rc) * Matrix4x4.CreateScale(rs) * seat * mirror * Matrix4x4.CreateTranslation(w) });
             }
         }
         else warnings.Add("Wheel positions not found.");
@@ -367,6 +372,21 @@ public sealed class ModelLoader
     /// The car's stock rim from rim.ppf: the slot whose texture names mention the car (e.g. "whld_rm_cobalt_05_M"
     /// for vp_d_cobalt_05). Falls back to slot 1 (a generic rim). The real default is in the car definition; not decoded.
     /// </summary>
+    /// <summary>A rim by the config's RimMdlIdx: the n-th rim.ppf slot that has meshes (empty slots are skipped).</summary>
+    private ModelPart? LoadRim(int model)
+    {
+        const string rimPath = "resources/vehicle/rim.ppf";
+        if (!Exists(rimPath)) return null;
+        var pack = Ppf(rimPath);
+        for (int s = 0, n = 0; s < pack.Slots.Count; s++)
+            if (pack.Meshes(s).Count > 0 && n++ == model) return LoadSlot(rimPath, s).Parts.FirstOrDefault();
+        return null;
+    }
+
+    private static (Vector3 Min, Vector3 Max) Bounds(Mesh mesh) =>
+        mesh.Vertices.Aggregate((Min: new Vector3(float.MaxValue), Max: new Vector3(float.MinValue)),
+            (acc, v) => (Vector3.Min(acc.Min, v.Position), Vector3.Max(acc.Max, v.Position)));
+
     private ModelPart? LoadStockRim(string carName)
     {
         const string rimPath = "resources/vehicle/rim.ppf";
