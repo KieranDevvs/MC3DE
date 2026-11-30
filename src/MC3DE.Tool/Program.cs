@@ -180,5 +180,29 @@ ppf.SetAction(r =>
     Console.WriteLine($"{pack.Slots.Count} slots, {ok} textures exported, {unsupported} unsupported. Formats: {string.Join(", ", formats.Select(kv => $"{kv.Key} {kv.Value}"))}");
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf };
+// mc3de streams <STREAMS.DAT> <out>
+var limitOpt = new Option<int>("--limit") { Description = "Only the first N streams (0 = all).", DefaultValueFactory = _ => 0 };
+var streams = new Command("streams", "Decode RSTM streams (music/speech) from STREAMS.DAT to WAV.") { archiveArg, outArg, limitOpt };
+streams.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    var outDir = r.GetValue(outArg)!.FullName;
+    Directory.CreateDirectory(outDir);
+    int limit = r.GetValue(limitOpt);
+    var rates = new Dictionary<string, int>();
+    int ok = 0, skipped = 0;
+    foreach (var e in archive.Entries.Take(limit > 0 ? limit : int.MaxValue))
+    {
+        var data = archive.Read(e);
+        if (MC3DE.Formats.Audio.Rstm.TryRead(data) is not { } rstm) { skipped++; continue; }
+        string key = $"{rstm.SampleRate}Hz x{rstm.Channels}";
+        rates[key] = rates.GetValueOrDefault(key) + 1;
+        var pcm = rstm.Decode(data);
+        MC3DE.Formats.Audio.WavWriter.Write(Path.Combine(outDir, $"{e.Index:D4}_{e.Name.TrimStart('#')}.wav"), pcm, rstm.SampleRate, rstm.Channels);
+        ok++;
+    }
+    Console.WriteLine($"Decoded {ok} streams ({skipped} not RSTM). {string.Join(", ", rates.Select(kv => $"{kv.Key}: {kv.Value}"))}");
+});
+
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, streams };
 return root.Parse(args).Invoke();
