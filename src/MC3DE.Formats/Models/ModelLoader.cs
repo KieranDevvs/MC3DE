@@ -70,7 +70,11 @@ public sealed class ModelLoader
     public Model Load(string typePath, string lod = "high")
     {
         int colon = typePath.IndexOf(".dat:", StringComparison.OrdinalIgnoreCase);
-        if (colon > 0) return LoadPart(typePath[..(colon + 4)], typePath[(colon + 5)..]);
+        if (colon > 0)
+        {
+            string pkg = typePath[..(colon + 4)], rest = typePath[(colon + 5)..];
+            return rest == "car" ? LoadCar(pkg) : LoadPart(pkg, rest);
+        }
         var warnings = new List<string>();
         var type = TypeFile.Read(ReadFile(typePath));
         string dir = DirectoryOf(typePath);
@@ -103,6 +107,49 @@ public sealed class ModelLoader
             parts.Add(new ModelPart(meshPath, mesh, transform, textures));
         }
         return new Model(typePath, type, level.Name, parts, warnings);
+    }
+
+    /// <summary>
+    /// Assembles a stock car: the LOD 0 meshes embedded in the car definition (vp_x.pck) plus every stock part
+    /// (names containing "_stk_" or "stock"). Parts are modelled in car space, so no transforms are needed.
+    /// Untextured: car textures are in the pf05 packs under resources/vehicle (not yet decoded).
+    /// </summary>
+    public Model LoadCar(string packagePath)
+    {
+        var pkg = Package(packagePath);
+        string carName = Path.GetFileNameWithoutExtension(packagePath);
+        var definition = pkg.Entries.First(e => e.Name.EndsWith($"/{carName}.pck", StringComparison.OrdinalIgnoreCase));
+        var data = pkg.Read(definition);
+        var warnings = new List<string>();
+        var parts = new List<ModelPart>();
+
+        var lods = CarDefinition.FindLodDescriptors(data);
+        var embedded = PckMesh.FindEmbedded(data)
+            .Where(h => lods is null || h < lods[1])                         // LOD 0 only
+            .Select(h => (Header: h, Mesh: PckMesh.ReadAt(data, h).ToMesh()))
+            .ToList();
+        // Until the skeleton is decoded, skip meshes that are not in car space: the flat drop-shadow quad and
+        // bone-local pieces (pop-up headlights, axle), which would otherwise sit at the origin.
+        var body = embedded.MaxBy(m => m.Mesh.Vertices.Count);
+        float floor = body.Mesh is null ? float.MinValue : body.Mesh.Vertices.Min(v => v.Position.Y) - 0.05f;
+        foreach (var (header, mesh) in embedded)
+        {
+            float minY = mesh.Vertices.Min(v => v.Position.Y), maxY = mesh.Vertices.Max(v => v.Position.Y);
+            if (maxY - minY < 0.001f) { warnings.Add($"0x{header:x}: flat shadow quad hidden"); continue; }
+            if (minY < floor) { warnings.Add($"0x{header:x}: bone-local mesh hidden (needs skeleton)"); continue; }
+            parts.Add(new ModelPart($"{definition.Name}@0x{header:x}", mesh, Matrix4x4.Identity, mesh.Materials.Select(_ => (string?)null).ToList()));
+        }
+        if (lods is null) warnings.Add("LOD descriptors not found; showing every embedded mesh.");
+
+        foreach (var e in pkg.Entries.DistinctBy(e => e.Name).Where(e => e.Name.EndsWith(".mesh.pck", StringComparison.OrdinalIgnoreCase)))
+        {
+            string file = Path.GetFileName(e.Name);
+            if (file.StartsWith("mscp_", StringComparison.OrdinalIgnoreCase)) continue; // engine kits
+            if (!file.Contains("_stk_", StringComparison.OrdinalIgnoreCase) && !file.Contains("stock", StringComparison.OrdinalIgnoreCase)) continue;
+            var mesh = PckMesh.Read(pkg.Read(e)).ToMesh();
+            parts.Add(new ModelPart(e.Name, mesh, Matrix4x4.Identity, mesh.Materials.Select(_ => (string?)null).ToList()));
+        }
+        return new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings);
     }
 
     /// <summary>Loads one compiled part from a car package (untextured until the car's shader list is decoded).</summary>

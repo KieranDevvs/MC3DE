@@ -5,6 +5,10 @@ times x weathers = 268 packs). These hold the city's textures, streamed from DVD
 
 Status: **container and addressing solved; slot contents not yet decoded.**
 
+> Correction (later finding): slots are general streamed resources, not only textures. Vehicle packs
+> (`resources/vehicle/tire.ppf` etc.) contain VIF mesh batches. Their mesh headers live in resident `.pck`
+> files. See `car-definition.md`.
+
 ## Container
 
 ```

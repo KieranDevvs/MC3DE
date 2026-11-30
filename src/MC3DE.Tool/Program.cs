@@ -116,5 +116,36 @@ models.SetAction(r =>
     Console.WriteLine($"Exported {ok} models to {outDir}{(warnings > 0 ? $" ({warnings} warnings)" : "")}");
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models };
+// mc3de car <archive> <vp_x.dat>
+var packageArg = new Argument<string>("package") { Description = "Car package inside the archive, e.g. vp_corvette_68.dat." };
+var car = new Command("car", "Describe a car package: embedded meshes with LOD and bounds, and its parts.") { archiveArg, packageArg };
+car.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    var loader = new MC3DE.Formats.Models.ModelLoader(archive);
+    string pkgPath = r.GetValue(packageArg)!;
+    // A vp_x.dat package (describe its definitions), or any single .pck path in the archive.
+    var pkg = pkgPath.EndsWith(".dat", StringComparison.OrdinalIgnoreCase) ? loader.Package(pkgPath) : null;
+    var files = pkg is not null
+        ? pkg.Entries.Where(e => e.Name.EndsWith(".pck") && !e.Name.EndsWith(".mesh.pck")).DistinctBy(e => e.Name).Select(e => (e.Name, Read: (Func<byte[]>)(() => pkg.Read(e))))
+        : [(pkgPath, () => loader.ReadFile(pkgPath))];
+    foreach (var (fileName, read) in files)
+    {
+        var data = read();
+        var e = new { Name = fileName };
+        var lods = MC3DE.Formats.Models.CarDefinition.FindLodDescriptors(data);
+        Console.WriteLine($"{e.Name}  ({data.Length:N0} bytes)  LOD descriptors: {(lods is null ? "none" : string.Join(", ", lods.Select(l => $"0x{l:x}")))}");
+        foreach (int h in MC3DE.Formats.Models.PckMesh.FindEmbedded(data))
+        {
+            var m = MC3DE.Formats.Models.PckMesh.ReadAt(data, h).ToMesh();
+            var min = new System.Numerics.Vector3(float.MaxValue); var max = new System.Numerics.Vector3(float.MinValue);
+            foreach (var v in m.Vertices) { min = System.Numerics.Vector3.Min(min, v.Position); max = System.Numerics.Vector3.Max(max, v.Position); }
+            int lod = lods is null ? -1 : h < lods[1] ? 0 : h < lods[2] ? 1 : 2;
+            Console.WriteLine($"  0x{h:x5} lod{lod} mats {m.Materials.Count,2} verts {m.Vertices.Count,5}  min {min:F2}  max {max:F2}");
+        }
+    }
+    if (pkg is not null) Console.WriteLine($"{pkg.Entries.Count(e => e.Name.EndsWith(".mesh.pck"))} part meshes");
+});
+
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car };
 return root.Parse(args).Invoke();

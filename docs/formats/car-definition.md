@@ -1,0 +1,57 @@
+# Cars — definitions, garage files and streamed parts
+
+How a player car is put together on disc. Code: `CarDefinition.cs`, `ModelLoader.LoadCar`,
+`mc3de car <archive> <vp_x.dat | path.pck>`.
+
+## Files per car
+
+| File | Where | Content |
+|---|---|---|
+| `vp_<car>.dat` | ASSETS.DAT root | `Dave` archive: the race-time car |
+| &nbsp;&nbsp;`vp_<car>.pck` | inside it | car definition: serialised object graph incl. embedded body meshes |
+| &nbsp;&nbsp;`vp_<car>_o.pck` | inside it | same layout, smaller (likely the opponent/AI variant) |
+| &nbsp;&nbsp;`*.mesh.pck` | inside it | customisation parts (bumpers, hoods, scoops, exhausts...), see `mesh-pck.md` |
+| `vp_<car>_g.pck` | `resources/vehicle/vp_<car>/` | **garage** version: ~130 embedded meshes incl. engine bay and every hood/body variant |
+
+Shared vehicle resources in `resources/vehicle/` are `pf05` streamed packs: `rim.ppf`, `tire.ppf`,
+`brake.ppf`, `exhaust.ppf`, `shared_tex.ppf`, `rider.ppf`, `decal.ppf`/`decal_g.ppf` (+ resident
+`decal.pck`/`decal_g.pck`). Wheels come from these, not from the car package.
+
+## Car definition (`vp_<car>.pck`)
+
+A memory image (word 0 = address of file offset 0x80) holding **serialised C++ objects**. Each object
+starts with its **vtable address** in the game (0x007xxxxx), which identifies its type; 95 types occur in
+the Corvette. Known so far:
+
+| Vtable | Count (Corvette) | Meaning |
+|---|---|---|
+| `0x007A0F98` | 11 | compiled mesh header (same layout as `*.mesh.pck` at 0x80) |
+| `0x007A1260` | 49 | bone/node transform (pointed to by named nodes) |
+| others | | bounding box (0x413C0), physics/tuning (0x49850: 1550 = mass in kg, 4.58 = length m), ... |
+
+- Header at 0x80: flag, 0x2C, pointer to the car object (0xD0, which names the car), then pointers into
+  the file's tail (tuning, physics and other objects).
+- **Car record** (~0x3B00): variant names (`default`, `blower2`, ...), then three **LOD descriptor
+  pointers** followed by switch distances ending in 9999.0 (`CarDefinition.FindLodDescriptors`; found at
+  ~0x3B80 in every car sampled). Embedded meshes before the 2nd descriptor are LOD 0.
+- **Nodes**: ~107 records `{ ptr name, u32 index, ptr data }` with the name string stored next to them:
+  bones (`axle_rear`, `whl_l0`, `hlbone_0`), glow points, kit attachment slots (`spoiler0..10`, `hood0..`).
+- LOD 0 of the Corvette: body (19 materials, car space), glass (2 meshes), a small 2-material piece,
+  the drop-shadow quad (flat), and bone-local pieces (pop-up headlights x2, rear axle) that need the
+  skeleton to place.
+- The 0x6000-0x15000 region is 16-bit tables (likely collision/damage data), not textures.
+- No texture names or GS upload packets: shaders take textures as runtime parameters (`texture %0`).
+
+## Streamed `pf05` slots hold geometry too
+
+`tire.ppf` contains 844 VIF mesh batches, `shared_tex.ppf` 85, `brake.ppf` 54. A slot is a 0x90-byte
+header, then data (texture block and/or VIF batches at the tail). **Nothing inside a slot points at its
+batches**, so the mesh headers must live in a resident `.pck` whose packet pointers are fixed up into the
+slot when it streams in (the executable lists the extensions `pck ppf ppmap ptags` together).
+
+## Status
+
+- Viewer `vp_<car>.dat:car`: LOD 0 body + glass + stock parts (`_stk_`/`stock`), untextured. Shadow quad
+  and bone-local meshes are hidden until the skeleton is decoded.
+- Next: the slot-binding code (pack/slot handles in the streaming system) to tie resident headers to
+  streamed batches; that unlocks wheels, city geometry and all `.ppf` textures.
