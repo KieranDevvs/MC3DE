@@ -7,7 +7,7 @@ namespace MC3DE.Formats.Models;
 /// One VU batch: vertices sent in a single VIF upload, drawn as triangle strips.
 /// <paramref name="Adc"/> is the GS "don't draw" bit per vertex (true = no triangle ends here; strips start with two).
 /// </summary>
-public sealed record PckBatch(Vector3[] Positions, Vector2[] Uvs, Vector4[] Colours, Vector3[] Normals, byte[] Flags, bool[] Adc);
+public sealed record PckBatch(Vector3[] Positions, Vector2[] Uvs, Vector4[] Colours, Vector3[] Normals, byte[] Flags, bool[] Adc, Vector2[]? Uvs2 = null);
 
 /// <summary>A material of a compiled mesh: a shader/texture slot index and its VU batches.</summary>
 public sealed record PckMaterial(int ShaderIndex, IReadOnlyList<PckBatch> Batches);
@@ -109,6 +109,7 @@ public sealed class PckMesh
         bool[] adc = [];
         bool[] posAdc = [];
         bool[] uvAdc = [];
+        Vector2[] uvs2 = [];          // V4-16 second pair (city)
         int headerAddr = 0;           // VU address of the batch header; per-vertex streams sit at fixed offsets from it
         int mode = 0;              // STMOD: 0 normal, 1 offset, 2 difference (accumulate)
         Span<int> row = stackalloc int[4];
@@ -178,12 +179,14 @@ public sealed class PckMesh
                         break;
                     case 0x6D: // V4-16 (city): UV + second UV set; ADC = bit 0 of U (verified on a two-strip batch)
                         uvs = new Vector2[n];
+                        uvs2 = new Vector2[n];
                         uvAdc = new bool[n];
                         for (int i = 0; i < n; i++)
                         {
                             short u = S16(s, i * 8);
                             uvAdc[i] = (u & 1) != 0;
                             uvs[i] = new Vector2(u & ~1, S16(s, i * 8 + 2)) * UvScale;
+                            uvs2[i] = new Vector2(S16(s, i * 8 + 4), S16(s, i * 8 + 6)) * UvScale;
                         }
                         break;
                     case 0x66: // V2-8 UVs, usually delta-coded with STMOD 2
@@ -255,8 +258,10 @@ public sealed class PckMesh
                             normals.Length == n ? normals : Enumerable.Repeat(Vector3.UnitY, n).ToArray(),
                             flags.Length == n ? flags : new byte[n],
                             // Car renderers take ADC from the normal; batches without normals (city) from the position.
-                            adc.Length == n ? adc : uvAdc.Length == n ? uvAdc : posAdc.Length == n ? posAdc : new bool[n]));
+                            adc.Length == n ? adc : uvAdc.Length == n ? uvAdc : posAdc.Length == n ? posAdc : new bool[n],
+                            uvs2.Length == n ? uvs2 : null));
                     }
+                    uvs2 = [];
                     positions = []; uvs = []; colours = []; normals = []; flags = []; adc = []; posAdc = []; uvAdc = [];
                     break;
                 case 0x00 or 0x02 or 0x03 or 0x04 or 0x06 or 0x07 or 0x10 or 0x11 or 0x13:
@@ -321,7 +326,7 @@ public sealed class PckMesh
             {
                 int start = vertices.Count;
                 for (int i = 0; i < batch.Positions.Length; i++)
-                    vertices.Add(new MeshVertex(batch.Positions[i], batch.Normals[i], batch.Colours[i], batch.Uvs[i]));
+                    vertices.Add(new MeshVertex(batch.Positions[i], batch.Normals[i], batch.Colours[i], batch.Uvs[i], batch.Uvs2?[i] ?? batch.Uvs[i]));
                 foreach (var (a, b, c) in StripTriangles(batch))
                     tris.AddRange([start + a, start + b, start + c]);
             }

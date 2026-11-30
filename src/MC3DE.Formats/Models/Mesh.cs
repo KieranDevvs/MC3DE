@@ -9,7 +9,8 @@ namespace MC3DE.Formats.Models;
 public sealed record MeshMaterial(string Name, int ShaderIndex, int[] Triangles);
 
 /// <summary>An expanded vertex (pools already resolved).</summary>
-public record struct MeshVertex(Vector3 Position, Vector3 Normal, Vector4 Colour, Vector2 Uv);
+/// <param name="Uv2">Second UV set (city V4-16 batches); equals <paramref name="Uv"/> when the mesh has none.</param>
+public record struct MeshVertex(Vector3 Position, Vector3 Normal, Vector4 Colour, Vector2 Uv, Vector2 Uv2 = default);
 
 /// <summary>
 /// A .mesh: text format with attribute pools and per-vertex pool indices.

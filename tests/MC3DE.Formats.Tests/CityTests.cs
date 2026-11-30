@@ -41,5 +41,30 @@ public class CityTests
                 if (materials.TextureObject(id) >= 0) resolved++;
             }
         Assert.True(resolved > ids * 0.8, $"{resolved}/{ids} materials resolved");
+
+        // Two-layer shaders: windows (layer via the second UV set) and tiled alpha-only detail.
+        var shaders = Enumerable.Range(0, 1329).Select(materials.Shader).Where(s => s is not null).ToList();
+        var detail = shaders.Where(s => s!.Kind == CityShaderKind.Detail).ToList();
+        var windows = shaders.Where(s => s!.Kind == CityShaderKind.Window).ToList();
+        Assert.True(detail.Count > 50 && windows.Count > 50, $"{detail.Count} detail, {windows.Count} window shaders");
+        Assert.All(detail, s => Assert.InRange(s!.LayerScale.X, 1, 16));
+        Assert.All(detail, s => Assert.True(s!.LayerTexture >= 0));
+        Assert.All(windows, s => Assert.InRange(s!.Tint.X, 0, 1));
+        var byOffset = textures.ToDictionary(t => t.ObjectOffset);
+        var grain = CityTextures.DecodeRgba(data, byOffset[detail[0]!.LayerTexture], pack);
+        Assert.True(Enumerable.Range(0, grain.Length / 4).All(i => grain[4 * i] == 0), "detail layer should be alpha-only");
+    }
+
+    [Fact]
+    public void Detail_bake_tiles_and_darkens()
+    {
+        var baseRgba = Enumerable.Repeat((byte)200, 2 * 2 * 4).ToArray();
+        var detail = new byte[2 * 2 * 4];
+        detail[3] = 255;                                    // texel (0,0) fully dark
+        var (rgba, w, h) = CityShaderBake.Detail(baseRgba, 2, 2, detail, 2, 2, new System.Numerics.Vector2(2, 2));
+        Assert.Equal((4, 4), (w, h));
+        Assert.Equal(0, rgba[0]);                           // tile 1, texel (0,0)
+        Assert.Equal(0, rgba[(0 * 4 + 2) * 4]);             // tile 2 repeats it
+        Assert.Equal(200, rgba[(0 * 4 + 1) * 4]);
     }
 }

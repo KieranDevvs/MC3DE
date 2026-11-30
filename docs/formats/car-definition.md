@@ -77,7 +77,7 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
   | Key | Meaning |
   |---|---|
   | `RimSize0/1` | rim diameter, inches (12-28) |
-  | `TireMdlIdx` | tyre model 0-10 (BFG black / white-letter / red-line / white-letter / whitewall / white-stripe, Falken, Nitto, Pirelli x3) |
+  | `TireMdlIdx` | tyre model 0-10 (`bfghrch_blk/wo/rl/wl/ww/ws`, `falken_blk`, `nitto_blk`, `pirelli_blk/wo/ws`) |
   | `TireProfile0/1` | sidewall 0-7; `tire.ppf` slot = `TireMdlIdx * 8 + TireProfile` (inner/outer radius 0.42 .. 0.83) |
   | `TireWidth0/1` | width index 0-8; *inferred* (205 + 20n) mm (350Z 1/2 = 225/245, matching the real car) |
   | `RimMdlIdx` | rim model = index among the **non-empty** `rim.ppf` slots (e.g. 136 -> slot 143) |

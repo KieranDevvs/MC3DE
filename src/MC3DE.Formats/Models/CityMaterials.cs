@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Numerics;
 using MC3DE.Formats.Textures;
 
 namespace MC3DE.Formats.Models;
@@ -11,9 +12,13 @@ namespace MC3DE.Formats.Models;
 /// entries[materialId] -> shader object for that table's pass, or null
 /// mesh header +0x0C -> u16 material IDs (one per mesh material)
 /// </code>
-/// A material's base texture is the first texture object reachable from its pass objects, in table order:
-/// a field pointing at a texture object (tag 0x007A2320), or at a binding (tag 0x007A20E0) whose +0x0C does.
+/// A material's shader is the entry in the first table that has one; see <see cref="Shader"/> for the per-tag layouts.
 /// </summary>
+public enum CityShaderKind { Simple, Window, Detail }
+
+/// <summary>A parsed city shader: base texture, optional layer texture, layer tint (0..1) and layer UV scale.</summary>
+public sealed record CityShader(CityShaderKind Kind, int BaseTexture, int LayerTexture, Vector4 Tint, Vector2 LayerScale);
+
 public sealed class CityMaterials
 {
     public const uint TableTag = 0x007A1FB8;
@@ -51,27 +56,58 @@ public sealed class CityMaterials
         return ids;
     }
 
-    /// <summary>File offset of the material's base texture object, or -1.</summary>
-    public int TextureObject(int materialId)
+    public const uint SimpleTag = 0x007A1EF8;   // { tag, 0, tex }
+    public const uint TintTag = 0x007A1FC8;     // { tag, flags, tex, [rgba floats, tex2] }
+    public const uint WindowTag = 0x007B2318;   // { tag, flags, base, layer, rgba floats }: windows (base alpha) show the layer
+    public const uint DetailTag = 0x007B22B8;   // { tag, flags, base, detail, su, sv }: alpha-only detail tiled su x sv
+
+    /// <summary>
+    /// The material's shader, parsed by type tag from the first table that has an entry for it. Shader objects are
+    /// small and packed back to back, so fields are read per tag rather than scanned.
+    /// </summary>
+    public CityShader? Shader(int materialId)
     {
         foreach (var (entries, count) in _tables)
         {
             if (materialId >= count) continue;
             uint p = U32(entries + 4 * materialId);
             if (!Valid(p)) continue;
-            int obj = Reb(p);
-            for (int f = 4; f <= 0x40 && obj + f + 4 <= _data.Length; f += 4)
+            int o = Reb(p);
+            uint tag = U32(o);
+            int baseTex = Tex(o + 8);
+            if (baseTex < 0) continue;
+            return tag switch
             {
-                uint q = U32(obj + f);
-                if (!Valid(q)) continue;
-                int target = Reb(q);
-                if (U32(target) == CityTextures.Tag) return target;
-                if (U32(target) == BindingTag && Valid(U32(target + 12)) && U32(Reb(U32(target + 12))) == CityTextures.Tag)
-                    return Reb(U32(target + 12));
-            }
+                WindowTag => new CityShader(CityShaderKind.Window, baseTex, Tex(o + 12), Rgba(o + 0x10), Vector2.One),
+                DetailTag => new CityShader(CityShaderKind.Detail, baseTex, Tex(o + 12), Vector4.One, new Vector2(F(o + 0x10), F(o + 0x14))),
+                _ => new CityShader(CityShaderKind.Simple, baseTex, -1, Vector4.One, Vector2.One),
+            };
         }
+        return null;
+    }
+
+    private Vector4 Rgba(int o)
+    {
+        var c = new Vector4(F(o), F(o + 4), F(o + 8), F(o + 12));
+        return c is { X: >= 0 and <= 255, Y: >= 0 and <= 255, Z: >= 0 and <= 255 } ? c / 255f : Vector4.One;
+    }
+
+    private float F(int o) => BitConverter.Int32BitsToSingle((int)U32(o));
+
+    /// <summary>A texture object reached from a pointer field: directly, or through a binding (+0x0C).</summary>
+    private int Tex(int field)
+    {
+        uint q = U32(field);
+        if (!Valid(q)) return -1;
+        int target = Reb(q);
+        if (U32(target) == CityTextures.Tag) return target;
+        if (U32(target) == BindingTag && Valid(U32(target + 12)) && U32(Reb(U32(target + 12))) == CityTextures.Tag)
+            return Reb(U32(target + 12));
         return -1;
     }
+
+    /// <summary>File offset of the material's base texture object, or -1.</summary>
+    public int TextureObject(int materialId) => Shader(materialId)?.BaseTexture ?? -1;
 
     private uint U32(int o) => o >= 0 && o + 4 <= _data.Length ? BinaryPrimitives.ReadUInt32LittleEndian(_data.AsSpan(o)) : 0;
     private bool Valid(uint p) => p >= _base + 0x80 && p - _base < (uint)_data.Length - 4;

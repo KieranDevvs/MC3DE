@@ -51,12 +51,22 @@ Solved via the game's per-level texture accessor (`FUN_002b7cd0`), which reads a
   `{ tag, ptr entries, u16 count = 1,329, u16 capacity }`). The 18 tables are parallel arrays indexed by
   material ID; each material has entries in only some (variants/partitions, not passes).
 - A city mesh's `+0x0C` points at **u16 material IDs** (global, 0..1,328) — unlike cars, no leading word.
-- Shader objects (tags `0x007A1EF8`, `0x007B2318`, `0x007B22B8`, ...) are **multi-layer**: texture-object
-  pointers at `+0x08, +0x14, +0x20, +0x2C, +0x38` (12-byte stride) plus parameters (e.g. 0.0625, UV tiling
-  4.0/4.0). Layer 0 is the base texture.
-- Viewer: each material uses its base texture. **Approximate**: layer blending and per-layer UV transforms
-  (applied by the city VU program) are not reproduced, so some surfaces look streaked or show a detail layer.
+- Shader objects are small and **packed back to back** (an earlier reading of "texture pointers at a 12-byte
+  stride" was neighbouring 12-byte shaders). Layouts by type tag, Atlanta counts over the 18 tables:
 
+  | Tag | Count | Layout | Meaning |
+  |---|---|---|---|
+  | `0x007A1EF8` | 1,951 | `{ tag, 0, tex }` | single texture |
+  | `0x007A1FC8` | 533 | `{ tag, flags, tex [, rgba f32 x4, tex2] }` | flags `0x2430002` = 12 bytes; `0x3428002` adds a tint |
+  | `0x007B2318` | 1,151 | `{ tag, 0x7808010, base, layer, rgba f32 x4 }` | **window**: base alpha (0/255) masks the panes (RGB black); the layer (lit interiors) uses the mesh's **second UV set** (V4-16 `zw`; distinct from `xy` in 643/687 materials), tinted |
+  | `0x007B22B8` | 434 | `{ tag, 0x7020011, base, detail, su, sv }` | **detail**: a shared 128x128 PSMT4 alpha-only grain (RGB 0, alpha 0-30) tiled `su x sv` (2-16) over the base UVs, blended `Cd * (1 - As)` |
+  | `0x007B21F8` | 18 | `{ tag, 0x14, tex, f32 }` | unknown |
+  | `0x007A1F58` | 18 | named (`water.shader`, `road_reflector.shader`) | special |
+
+  Texture fields point at a texture object or a binding (`0x007A20E0`, texture at `+0x0C`).
+- Viewer (`CityShaderBake`): detail is baked exactly (tiled into an upscaled base, max 512 px). Windows are
+  **approximate**: panes get the layer's mean colour x tint, since WPF can't sample a second UV set per
+  pixel. The port's renderer should sample the layer at `Uv2` through the base alpha mask.
 ## Textures (earlier notes)
 
 City textures are the TEXTURE.DAT `.ppf` packs, whose slots are raw GS memory images with no objects.

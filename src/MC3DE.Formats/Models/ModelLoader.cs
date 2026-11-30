@@ -259,27 +259,38 @@ public sealed class ModelLoader
                 pack = new PpfPack(TextureArchive.Read(pe));
         }
         int texturedMaterials = 0, untexturedMaterials = 0;
+        byte[]? Decode(int obj)
+        {
+            if (obj < 0 || !cityTextures.TryGetValue(obj, out var t)) return null;
+            try { return CityTextures.DecodeRgba(data, t, pack); }
+            catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or NotSupportedException) { return null; }
+        }
+        int bakedLayers = 0;
         string? TextureFor(int materialId)
         {
-            int obj = materials.TextureObject(materialId);
-            if (obj < 0 || !cityTextures.TryGetValue(obj, out var t)) return null;
-            string key = $"{path}#tex{obj:x}";
-            if (!_slotTextures.ContainsKey(key))
+            if (materials.Shader(materialId) is not { } shader) return null;
+            string key = $"{path}#mat{materialId}";
+            if (_slotTextures.ContainsKey(key)) return key;
+            var baseRgba = Decode(shader.BaseTexture);
+            if (baseRgba is null) return null;
+            var bt = cityTextures[shader.BaseTexture].Tex0;
+            int w = bt.Width, h = bt.Height;
+            var layer = Decode(shader.LayerTexture);
+            if (layer is not null && shader.Kind == CityShaderKind.Detail)
             {
-                try
-                {
-                    var rgba = CityTextures.DecodeRgba(data, t, pack);
-                    _slotTextures[key] = new Texture
-                    {
-                        Width = t.Tex0.Width, Height = t.Tex0.Height, Format = TexFormat.PA8, Flags = 0, Flags2 = 0,
-                        Palette = [], Mips = [], Rgba = rgba,
-                    };
-                }
-                catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or NotSupportedException)
-                {
-                    return null;
-                }
+                var lt = cityTextures[shader.LayerTexture].Tex0;
+                (baseRgba, w, h) = CityShaderBake.Detail(baseRgba, w, h, layer, lt.Width, lt.Height, shader.LayerScale);
+                bakedLayers++;
             }
+            else if (layer is not null && shader.Kind == CityShaderKind.Window)
+            {
+                baseRgba = CityShaderBake.Window(baseRgba, layer, shader.Tint);
+                bakedLayers++;
+            }
+            _slotTextures[key] = new Texture
+            {
+                Width = w, Height = h, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = baseRgba,
+            };
             return key;
         }
         var meshTextures = new Dictionary<int, List<string?>>();
@@ -312,7 +323,7 @@ public sealed class ModelLoader
             }
             parts.Add(new ModelPart($"0x{mesh:x}", m, Matrix4x4.CreateTranslation(centre), texList));
         }
-        warnings.Add($"{instances} instances, {cache.Count} meshes, {texturedMaterials} textured / {untexturedMaterials} untextured materials" +
+        warnings.Add($"{instances} instances, {cache.Count} meshes, {texturedMaterials} textured / {untexturedMaterials} untextured materials, {bakedLayers} layers baked" +
                      (pack is null ? " (TEXTURE.DAT .ppf not loaded)" : ""));
         return new Model($"{path}:city", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings);
     }
