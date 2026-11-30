@@ -19,6 +19,7 @@ $repo    = Resolve-Path "$PSScriptRoot/../.."
 $project = Join-Path $repo 'ghidra'
 $elf     = Join-Path $repo 'game/SLES_537.17'
 $scripts = Join-Path $PSScriptRoot 'scripts'
+if (-not $GhidraDir) { $GhidraDir = [Environment]::GetEnvironmentVariable('GHIDRA_INSTALL_DIR', 'User') }
 if (-not $GhidraDir) { throw 'Set GHIDRA_INSTALL_DIR to your Ghidra install.' }
 New-Item -ItemType Directory -Force $project | Out-Null
 
