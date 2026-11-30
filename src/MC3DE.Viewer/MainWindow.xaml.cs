@@ -13,6 +13,7 @@ namespace MC3DE.Viewer;
 public partial class MainWindow : Window
 {
     private IGameArchive? _archive;
+    private IGameArchive? _textureArchive;
     private List<ArchiveEntry> _textures = [];
     private Texture? _current;
     private ArchiveEntry? _currentEntry;
@@ -21,7 +22,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         ZoomLabel.Text = "2x";
-        Closed += (_, _) => _archive?.Dispose();
+        Closed += (_, _) => { _archive?.Dispose(); _textureArchive?.Dispose(); };
         Loaded += (_, _) =>
         {
             var found = FindDefaultArchive();
@@ -53,7 +54,16 @@ public partial class MainWindow : Window
                 .ToList();
             ArchiveLabel.Text = path;
             ApplyFilter();
-            Models.SetLoader(new MC3DE.Formats.Models.ModelLoader(_archive));
+            var loader = new MC3DE.Formats.Models.ModelLoader(_archive);
+            // Streamed city textures live in TEXTURE.DAT next to ASSETS.DAT.
+            string texDat = Path.Combine(Path.GetDirectoryName(path)!, "TEXTURE.DAT");
+            if (File.Exists(texDat))
+            {
+                _textureArchive?.Dispose();
+                _textureArchive = GameArchive.Open(texDat);
+                loader.TextureArchive = _textureArchive;
+            }
+            Models.SetLoader(loader);
 
             // --model <path> opens the Models tab on that model.
             var args = Environment.GetCommandLineArgs();

@@ -233,5 +233,41 @@ banks.SetAction(r =>
     Console.WriteLine($"{bankCount} banks, {sounds} sounds ({loops} looping) at {rate} Hz");
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, streams, banks };
+// mc3de citytex <archive> <path.pck> <out>
+var cityPathArg = new Argument<string>("pck") { Description = "Resident city file in the archive, e.g. resources/city/atlanta_midnight_clear.pck." };
+var citytex = new Command("citytex", "Export resident city textures (level 0) to PNG.") { archiveArg, cityPathArg, outArg, limitOpt };
+citytex.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    string path = r.GetValue(cityPathArg)!;
+    var data = archive.Read(archive.Entries.First(e => e.Name.Equals(path, StringComparison.OrdinalIgnoreCase)));
+    var outDir = Path.Combine(r.GetValue(outArg)!.FullName, Path.GetFileNameWithoutExtension(path));
+    Directory.CreateDirectory(outDir);
+    // The matching streamed pack lives in TEXTURE.DAT next to the ASSETS.DAT argument.
+    PpfPack? pack = null;
+    string texDat = Path.Combine(Path.GetDirectoryName(r.GetValue(archiveArg)!.FullName)!, "TEXTURE.DAT");
+    if (File.Exists(texDat))
+    {
+        using var tex = GameArchive.Open(texDat);
+        string ppfName = Path.ChangeExtension(path, ".ppf");
+        if (tex.Entries.FirstOrDefault(e => e.Name.Equals(ppfName, StringComparison.OrdinalIgnoreCase)) is { } pe)
+            pack = new PpfPack(tex.Read(pe));
+    }
+    int limit = r.GetValue(limitOpt), ok = 0, streamed = 0, unsupported = 0;
+    foreach (var t in MC3DE.Formats.Textures.CityTextures.Find(data).Where(t => t.Level == 0))
+    {
+        if (limit > 0 && ok >= limit) break;
+        if (t.DataOffset < 0) streamed++;
+        try
+        {
+            var rgba = MC3DE.Formats.Textures.CityTextures.DecodeRgba(data, t, pack);
+            MC3DE.Formats.Imaging.PngWriter.Write(Path.Combine(outDir, $"{t.ObjectOffset:x6}_{t.Tex0.Psm}_{t.Tex0.Width}x{t.Tex0.Height}.png"), t.Tex0.Width, t.Tex0.Height, rgba);
+            ok++;
+        }
+        catch (Exception ex) when (ex is NotSupportedException or InvalidDataException or InvalidOperationException) { unsupported++; }
+    }
+    Console.WriteLine($"{ok} textures exported ({streamed} of them streamed from {(pack is null ? "a missing .ppf" : "the city .ppf")}), {unsupported} failed");
+});
+
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, streams, banks, citytex };
 return root.Parse(args).Invoke();

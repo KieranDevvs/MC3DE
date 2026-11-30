@@ -17,6 +17,9 @@ public sealed class ModelLoader
     private readonly Dictionary<string, ArchiveEntry> _byPath;
     private readonly ILookup<string, ArchiveEntry> _byFileName;
 
+    /// <summary>TEXTURE.DAT, for streamed city textures (optional).</summary>
+    public IGameArchive? TextureArchive { get; set; }
+
     public ModelLoader(IGameArchive archive)
     {
         _archive = archive;
@@ -239,6 +242,42 @@ public sealed class ModelLoader
         var parts = new List<ModelPart>();
         var warnings = new List<string>();
         int instances = 0;
+
+        // Textures: material IDs -> texture objects -> level-0 RGBA (resident, or streamed from the city .ppf).
+        var materials = new CityMaterials(data);
+        var cityTextures = CityTextures.Find(data).Where(t => t.Level == 0).ToDictionary(t => t.ObjectOffset);
+        PpfPack? pack = null;
+        if (TextureArchive is not null)
+        {
+            string ppfName = Path.ChangeExtension(path, ".ppf");
+            if (TextureArchive.Entries.FirstOrDefault(e => e.Name.Equals(ppfName, StringComparison.OrdinalIgnoreCase)) is { } pe)
+                pack = new PpfPack(TextureArchive.Read(pe));
+        }
+        int texturedMaterials = 0, untexturedMaterials = 0;
+        string? TextureFor(int materialId)
+        {
+            int obj = materials.TextureObject(materialId);
+            if (obj < 0 || !cityTextures.TryGetValue(obj, out var t)) return null;
+            string key = $"{path}#tex{obj:x}";
+            if (!_slotTextures.ContainsKey(key))
+            {
+                try
+                {
+                    var rgba = CityTextures.DecodeRgba(data, t, pack);
+                    _slotTextures[key] = new Texture
+                    {
+                        Width = t.Tex0.Width, Height = t.Tex0.Height, Format = TexFormat.PA8, Flags = 0, Flags2 = 0,
+                        Palette = [], Mips = [], Rgba = rgba,
+                    };
+                }
+                catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or NotSupportedException)
+                {
+                    return null;
+                }
+            }
+            return key;
+        }
+        var meshTextures = new Dictionary<int, List<string?>>();
         for (int o = 0x80; o + 0x40 <= data.Length; o += 8)
         {
             if (BitConverter.ToUInt32(data, o) != CityInstanceVtable) continue;
@@ -258,9 +297,18 @@ public sealed class ModelLoader
                 cache[mesh] = m;
             }
             if (m is null) continue;
-            parts.Add(new ModelPart($"0x{mesh:x}", m, Matrix4x4.CreateTranslation(centre), m.Materials.Select(_ => (string?)null).ToList()));
+            if (!meshTextures.TryGetValue(mesh, out var texList))
+            {
+                var ids = materials.MaterialIds(mesh);
+                texList = m.Materials.Select((_, k) => k < ids.Count ? TextureFor(ids[k]) : null).ToList();
+                texturedMaterials += texList.Count(t => t is not null);
+                untexturedMaterials += texList.Count(t => t is null);
+                meshTextures[mesh] = texList;
+            }
+            parts.Add(new ModelPart($"0x{mesh:x}", m, Matrix4x4.CreateTranslation(centre), texList));
         }
-        warnings.Add($"{instances} instances, {cache.Count} meshes");
+        warnings.Add($"{instances} instances, {cache.Count} meshes, {texturedMaterials} textured / {untexturedMaterials} untextured materials" +
+                     (pack is null ? " (TEXTURE.DAT .ppf not loaded)" : ""));
         return new Model($"{path}:city", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings);
     }
 

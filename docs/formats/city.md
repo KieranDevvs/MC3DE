@@ -31,7 +31,33 @@ City instance objects, vtable `0x0079FF88`:
 - Batches without a +2 upload (UV-only layouts) get that data from earlier in the packet; treated as one strip
   for now. Bridges there are coplanar and not visible at city scale.
 
-## Textures (not decoded yet)
+## Textures (decoded) and materials
+
+Solved via the game's per-level texture accessor (`FUN_002b7cd0`), which reads a texture object's
+**per-level stream pointers**: `{ resolved, offset, ref }` at `+0x48 + 12*level`, level count byte at
+`+0x86`, TEX0 at `+0x10`; texel data = resolved + **0x90** (a slot-style header precedes each texture).
+
+- Resident levels (`ref` pack bits 0): `resolved` points inside the city .pck (18 in Atlanta).
+- Streamed levels (all `ref` pack = 123, the runtime index of the city pack): data = city `.ppf` slot
+  `ref & 0x7FFFFF` + `offset` + 0x90. Up to four textures per slot (offsets 0, 0x4100, 0x8200, 0xC300...).
+- Texels: PSMT8/PSMT4 swizzled as PSMCT32 (same as vehicle packs), CLUT (32-bit, CSM1) after this level's
+  indices. The object's "total" covers the whole mip chain; level 0 needs only indices + CLUT.
+- Atlanta: 3,061 texture objects, **3,049 decode** (`mc3de citytex`). A minority of multi-level textures
+  are partly scrambled (likely mips sharing one GS upload block); not yet handled.
+
+**Materials** (`CityMaterials.cs`):
+
+- City header `+0x88` = 18 material tables, `+0x8C` -> first table header (tag `0x007A1FB8`:
+  `{ tag, ptr entries, u16 count = 1,329, u16 capacity }`). The 18 tables are parallel arrays indexed by
+  material ID; each material has entries in only some (variants/partitions, not passes).
+- A city mesh's `+0x0C` points at **u16 material IDs** (global, 0..1,328) — unlike cars, no leading word.
+- Shader objects (tags `0x007A1EF8`, `0x007B2318`, `0x007B22B8`, ...) are **multi-layer**: texture-object
+  pointers at `+0x08, +0x14, +0x20, +0x2C, +0x38` (12-byte stride) plus parameters (e.g. 0.0625, UV tiling
+  4.0/4.0). Layer 0 is the base texture.
+- Viewer: each material uses its base texture. **Approximate**: layer blending and per-layer UV transforms
+  (applied by the city VU program) are not reproduced, so some surfaces look streaked or show a detail layer.
+
+## Textures (earlier notes)
 
 City textures are the TEXTURE.DAT `.ppf` packs, whose slots are raw GS memory images with no objects.
 Their descriptors are **city texture objects** in the resident file (type tag `0x007A2320`, ~9,000 TEX0
