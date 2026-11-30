@@ -9,6 +9,9 @@ namespace MC3DE.Formats.Textures;
 /// <param name="StreamRef">Packed stream reference (pack &lt;&lt; 23 | slot) when the level lives in a .ppf slot; 0 if resident.</param>
 public sealed record CityTexture(int ObjectOffset, int Level, Tex0 Tex0, int IndexBytes, int TotalBytes, int DataOffset, uint StreamRef, int StreamOffset)
 {
+    /// <summary>Where the CLUT is: after the last mip level's indices (same encoding as a level location).</summary>
+    public (int DataOffset, uint StreamRef, int StreamOffset) Clut { get; init; }
+
     /// <summary>Slot index in the city's .ppf for streamed levels.</summary>
     public int Slot => (int)(StreamRef & 0x7FFFFF);
     public bool IsStreamed => StreamRef >> 23 != 0;
@@ -36,7 +39,20 @@ public static class CityTextures
         for (int o = 0x80; o + 0x90 <= data.Length; o += 16)
         {
             if (BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(o)) != Tag) continue;
-            int levels = Math.Clamp((int)data[o + 0x86], 1, 2);
+            int allLevels = Math.Clamp((int)data[o + 0x86], 1, 7);
+            int levels = Math.Min(allLevels, 2);
+            // The CLUT follows the LAST mip level's indices (verified: Atlanta object 0x60420, a brick wall,
+            // only decodes with the palette after level 2, which lives in a different slot from level 0).
+            var t0 = new Tex0(BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(o + 0x10)));
+            int last = allLevels - 1;
+            int lastW = Math.Max(1, t0.Width >> last), lastH = Math.Max(1, t0.Height >> last);
+            int lastIndexBytes = Math.Max(16, lastW * lastH * t0.Bpp / 8);
+            uint lastResolved = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(o + 0x48 + 12 * last));
+            int lastOffset = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(o + 0x4C + 12 * last));
+            uint lastRef = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(o + 0x50 + 12 * last));
+            int lastResident = lastRef >> 23 == 0 && lastResolved >= baseAddr && lastResolved - baseAddr < (uint)data.Length
+                ? (int)(lastResolved - baseAddr) + 0x90 + lastIndexBytes : -1;
+            var clut = (lastResident, lastRef, lastOffset + lastIndexBytes);
             for (int k = 0; k < levels; k++)
             {
                 ushort idx = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(o + 0x0C + 0x10 * k));
@@ -49,7 +65,7 @@ public static class CityTextures
                 int dataOffset = -1;
                 if (reference >> 23 == 0 && resolved >= baseAddr && resolved - baseAddr + 0x90 + total * 256 <= (uint)data.Length)
                     dataOffset = (int)(resolved - baseAddr) + 0x90;
-                result.Add(new CityTexture(o, k, tex0, idx * 256, total * 256, dataOffset, reference, streamOffset));
+                result.Add(new CityTexture(o, k, tex0, idx * 256, total * 256, dataOffset, reference, streamOffset) { Clut = clut });
             }
         }
         return result;
@@ -61,23 +77,29 @@ public static class CityTextures
     /// </summary>
     public static byte[] DecodeRgba(byte[] data, CityTexture t, Archives.PpfPack? pack = null)
     {
-        // "Total" covers the whole mip chain; this level needs only its indices plus the CLUT that follows them.
         int clutBytes = t.Tex0.Psm == Psm.T4 ? 64 : t.Tex0.Psm == Psm.T8 ? 1024 : 0;
-        int needed = t.IndexBytes + clutBytes;
-        ReadOnlySpan<byte> s;
-        if (t.DataOffset >= 0) s = data.AsSpan(t.DataOffset, Math.Min(needed, data.Length - t.DataOffset));
-        else if (t.IsStreamed && pack is not null && t.Slot < pack.Slots.Count)
-        {
-            var slot = pack.Slot(t.Slot);
-            int start = t.StreamOffset + 0x90;
-            if (start < 0 || start + needed > slot.Length) throw new InvalidDataException("Streamed texture runs past its slot.");
-            s = slot.Slice(start, needed);
-        }
-        else throw new InvalidOperationException("Streamed texture level needs its .ppf pack.");
-        return Decode(s, t);
+        // Level data: indices only. CLUT: after the last level's indices (possibly another slot).
+        var indices = Locate(data, pack, t.DataOffset, t.StreamRef, t.StreamOffset + 0x90, t.IndexBytes);
+        var clut = clutBytes == 0 ? [] : Locate(data, pack, t.Clut.DataOffset, t.Clut.StreamRef, t.Clut.StreamOffset + 0x90, clutBytes);
+        return Decode(indices, clut, t);
     }
 
-    private static byte[] Decode(ReadOnlySpan<byte> s, CityTexture t)
+    private static ReadOnlySpan<byte> Locate(byte[] data, Archives.PpfPack? pack, int residentOffset, uint reference, int slotOffset, int length)
+    {
+        if (residentOffset >= 0)
+        {
+            if (residentOffset + length > data.Length) throw new InvalidDataException("Resident texture data runs past the file.");
+            return data.AsSpan(residentOffset, length);
+        }
+        if (reference >> 23 == 0 || pack is null) throw new InvalidOperationException("Streamed texture level needs its .ppf pack.");
+        int slotIndex = (int)(reference & 0x7FFFFF);
+        if (slotIndex >= pack.Slots.Count) throw new InvalidDataException("Texture slot out of range.");
+        var slot = pack.Slot(slotIndex);
+        if (slotOffset < 0 || slotOffset + length > slot.Length) throw new InvalidDataException("Streamed texture runs past its slot.");
+        return slot.Slice(slotOffset, length);
+    }
+
+    private static byte[] Decode(ReadOnlySpan<byte> s, ReadOnlySpan<byte> clutData, CityTexture t)
     {
         int w = t.Tex0.Width, h = t.Tex0.Height;
         var rgba = new byte[w * h * 4];
@@ -86,7 +108,7 @@ public static class CityTextures
             case Psm.T8:
             {
                 var idx = Gs.UnswizzleT8(s[..(w * h)], w, h);
-                var clut = s.Slice(t.IndexBytes, 1024);
+                var clut = clutData[..1024];
                 for (int i = 0; i < w * h; i++)
                 {
                     int c = Gs.Csm1(idx[i]) * 4;
@@ -98,7 +120,7 @@ public static class CityTextures
             case Psm.T4:
             {
                 var idx = Gs.UnswizzleT4(s[..(w * h / 2)], w, h);
-                var clut = s.Slice(t.IndexBytes, 64);
+                var clut = clutData[..64];
                 for (int i = 0; i < w * h; i++)
                 {
                     int c = idx[i] * 4;
