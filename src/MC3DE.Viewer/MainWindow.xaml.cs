@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -72,6 +72,11 @@ public partial class MainWindow : Window
             {
                 Tabs.SelectedItem = ModelsTab;
                 Models.Select(args[i + 1]);
+                // --view <zoom> [yaw pitch]: scripted camera, e.g. --view 0.2 2.4 0.3
+                int v = Array.IndexOf(args, "--view");
+                double Arg(int k) => double.Parse(args[k], System.Globalization.CultureInfo.InvariantCulture);
+                if (v > 0 && v + 1 < args.Length)
+                    Models.SetView(Arg(v + 1), v + 3 < args.Length ? Arg(v + 2) : null, v + 3 < args.Length ? Arg(v + 3) : null);
             }
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException)

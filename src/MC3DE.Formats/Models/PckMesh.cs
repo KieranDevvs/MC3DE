@@ -107,7 +107,6 @@ public sealed class PckMesh
         Vector3[] normals = [];
         byte[] flags = [];
         bool[] adc = [];
-        bool[] posAdc = [];
         bool[] uvAdc = [];
         Vector2[] uvs2 = [];          // V4-16 second pair (city)
         int headerAddr = 0;           // VU address of the batch header; per-vertex streams sit at fixed offsets from it
@@ -172,10 +171,15 @@ public sealed class PckMesh
                         for (int i = 0; i < n; i++)
                             positions[i] = new Vector3(S16(s, i * 6), S16(s, i * 6 + 2), S16(s, i * 6 + 4)) * scale;
                         break;
-                    case 0x65: // V2-16 UVs
+                    case 0x65: // V2-16 UVs; in batches without normals (city) bit 0 of U is the ADC flag, as for V4-16
                         uvs = new Vector2[n];
+                        uvAdc = new bool[n];
                         for (int i = 0; i < n; i++)
-                            uvs[i] = new Vector2(S16(s, i * 4), S16(s, i * 4 + 2)) * UvScale;
+                        {
+                            short u = S16(s, i * 4);
+                            uvAdc[i] = (u & 1) != 0;
+                            uvs[i] = new Vector2(u & ~1, S16(s, i * 4 + 2)) * UvScale;
+                        }
                         break;
                     case 0x6D: // V4-16 (city): UV + second UV set; ADC = bit 0 of U (verified on a two-strip batch)
                         uvs = new Vector2[n];
@@ -257,12 +261,13 @@ public sealed class PckMesh
                             colours.Length == n ? colours : Enumerable.Repeat(Vector4.One, n).ToArray(),
                             normals.Length == n ? normals : Enumerable.Repeat(Vector3.UnitY, n).ToArray(),
                             flags.Length == n ? flags : new byte[n],
-                            // Car renderers take ADC from the normal; batches without normals (city) from the position.
-                            adc.Length == n ? adc : uvAdc.Length == n ? uvAdc : posAdc.Length == n ? posAdc : new bool[n],
+                            // ADC: from the normal (cars) or +2 vector (city); else from bit 0 of U (city V2-16/V4-16 UVs).
+                            // Every strip starts with two ADC vertices, so a UV flag stream must begin with a pair.
+                            adc.Length == n ? adc : uvAdc.Length == n && n >= 2 && uvAdc[0] && uvAdc[1] ? uvAdc : new bool[n],
                             uvs2.Length == n ? uvs2 : null));
                     }
                     uvs2 = [];
-                    positions = []; uvs = []; colours = []; normals = []; flags = []; adc = []; posAdc = []; uvAdc = [];
+                    positions = []; uvs = []; colours = []; normals = []; flags = []; adc = []; uvAdc = [];
                     break;
                 case 0x00 or 0x02 or 0x03 or 0x04 or 0x06 or 0x07 or 0x10 or 0x11 or 0x13:
                     break;

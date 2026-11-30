@@ -154,6 +154,15 @@ public partial class ModelView : UserControl
         UpdateCamera();
     }
 
+    /// <summary>Scales the camera distance (e.g. 0.25 = 4x closer) and optionally sets yaw/pitch; for scripted captures.</summary>
+    public void SetView(double zoom, double? yaw = null, double? pitch = null)
+    {
+        _distance *= zoom;
+        if (yaw is { } y) _yaw = y;
+        if (pitch is { } p) _pitch = p;
+        UpdateCamera();
+    }
+
     private void View_MouseWheel(object sender, MouseWheelEventArgs e)
     {
         _distance *= e.Delta > 0 ? 0.88 : 1.14;

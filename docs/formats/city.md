@@ -28,8 +28,10 @@ City instance objects, vtable `0x0079FF88`:
 - Material list entries may point at packet records **or directly at the VIF stream**; packet-record lists
   can be shorter than their count (the first stream follows them). Read records while they point at a batch.
 - Renderer: VU1 programs **0 and 14** (both take ADC from bit 0 of the +2 vector's X, like cars).
-- Batches without a +2 upload (UV-only layouts) get that data from earlier in the packet; treated as one strip
-  for now. Bridges there are coplanar and not visible at city scale.
+- Batches without a +2 upload (UV-only layouts) carry the ADC flag in **bit 0 of U**, for both V2-16 and
+  V4-16 UVs (accepted when the batch starts with an ADC pair, as every strip does). This removed the long
+  sliver triangles: Atlanta 123,676 -> 91,818 triangles; triangles > 6x the batch's median vertex spacing
+  12,994 -> ~1,000 (mostly genuine long road/wall spans).
 
 ## Textures (decoded) and materials
 
