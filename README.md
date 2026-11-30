@@ -60,10 +60,26 @@ with `GHIDRA_INSTALL_DIR` set:
 | `out/` | Anything exported from game data (ignored) |
 | `ghidra/` | Ghidra project for the executable (ignored) |
 
+## Progress
+
+| Area | Status | Notes |
+|---|---|---|
+| Disc (dual-layer ISO) | Done | `docs/phase1-disc-survey.md` |
+| Archives (ASSETS/TEXTURE/BANKS/STREAMS) | Done | names, compression, duplicates; STREAMS names are hashes |
+| `.tex` textures | Done | all 1,718 decode; viewer + PNG export |
+| Text models (`.type/.mesh/.skel`) | Done | 65 models (fx, traffic cars); OBJ export |
+| Car part meshes (`*.mesh.pck`) | Done | 4,135 parts; strip ADC flag from VU1 microcode |
+| Car body meshes (embedded in `vp_*.pck`) | Done | found by scanning; body renders |
+| Car definition (`vp_*.pck`): skeleton, slots, textures, defaults | Next | needed to assemble a textured car |
+| City texture packs (`.ppf`) | Partial | container done; slots are PS2 GS memory images |
+| City geometry (`resources/city/*.pck`) | Not started | likely the same compiled-mesh family |
+| Audio (BANKS/STREAMS) | Not started | |
+| VU1 microcode | Tooling done | `tools/vu/vudis.py`; 22 programs, mesh renderers identified |
+
 ## Phases
 
 1. **Disc survey** — done, see `docs/phase1-disc-survey.md`
-2. Map the code (Ghidra + PS2 plugin)
+2. Map the code (Ghidra + PS2 plugin) — tooling in place (`tools/ghidra`, `tools/vu`)
 3. Choose a port strategy (static recompilation vs decompilation)
 4. Boot natively
 5. Graphics
