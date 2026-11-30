@@ -32,8 +32,33 @@ public sealed class ModelLoader
 
     public bool Exists(string path) => _byPath.ContainsKey(path);
 
+    private readonly Dictionary<string, DaveArchive> _packages = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Opens a nested car package (vp_*.dat) from the main archive, cached.</summary>
+    public DaveArchive Package(string packagePath)
+    {
+        lock (_packages)
+        {
+            if (!_packages.TryGetValue(packagePath, out var pkg))
+                _packages[packagePath] = pkg = DaveArchive.Open(ReadFile(packagePath));
+            return pkg;
+        }
+    }
+
+    /// <summary>Car packages (vp_*.dat) in the main archive.</summary>
+    public IEnumerable<string> PackagePaths => _byPath.Keys
+        .Where(k => k.StartsWith("vp_", StringComparison.OrdinalIgnoreCase) && k.EndsWith(".dat", StringComparison.OrdinalIgnoreCase))
+        .Order(StringComparer.Ordinal);
+
+    /// <summary>Compiled mesh parts in a car package, as loadable paths "vp_x.dat:part.mesh.pck".</summary>
+    public IEnumerable<string> PartPaths(string packagePath) =>
+        Package(packagePath).Entries.Where(e => e.Name.EndsWith(".mesh.pck", StringComparison.OrdinalIgnoreCase))
+            .Select(e => $"{packagePath}:{e.Name}").Distinct();
+
     public Model Load(string typePath, string lod = "high")
     {
+        int colon = typePath.IndexOf(".dat:", StringComparison.OrdinalIgnoreCase);
+        if (colon > 0) return LoadPart(typePath[..(colon + 4)], typePath[(colon + 5)..]);
         var warnings = new List<string>();
         var type = TypeFile.Read(ReadFile(typePath));
         string dir = DirectoryOf(typePath);
@@ -66,6 +91,17 @@ public sealed class ModelLoader
             parts.Add(new ModelPart(meshPath, mesh, transform, textures));
         }
         return new Model(typePath, type, level.Name, parts, warnings);
+    }
+
+    /// <summary>Loads one compiled part from a car package (untextured until the car's shader list is decoded).</summary>
+    public Model LoadPart(string packagePath, string partName)
+    {
+        var pkg = Package(packagePath);
+        var entry = pkg.Entries.First(e => e.Name.Equals(partName, StringComparison.OrdinalIgnoreCase));
+        var mesh = PckMesh.Read(pkg.Read(entry)).ToMesh();
+        var part = new ModelPart(partName, mesh, Matrix4x4.Identity, mesh.Materials.Select(_ => (string?)null).ToList());
+        var type = new TypeFile { Shaders = [], Lods = [] };
+        return new Model($"{packagePath}:{partName}", type, "high", [part], []);
     }
 
     /// <summary>Finds a texture by name: the model's texture/ folder, then shared folders, then anywhere.</summary>

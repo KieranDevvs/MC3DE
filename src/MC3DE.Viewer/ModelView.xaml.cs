@@ -38,7 +38,8 @@ public partial class ModelView : UserControl
     {
         _loader = loader;
         _brushCache.Clear();
-        _paths = loader.ModelPaths.ToList();
+        // Text models first, then every compiled part of every car package ("vp_x.dat:part.mesh.pck").
+        _paths = loader.ModelPaths.Concat(loader.PackagePaths.SelectMany(loader.PartPaths)).ToList();
         ApplyFilter();
     }
 

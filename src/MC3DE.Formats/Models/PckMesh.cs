@@ -1,0 +1,247 @@
+using System.Buffers.Binary;
+using System.Numerics;
+
+namespace MC3DE.Formats.Models;
+
+/// <summary>One VU batch: vertices sent in a single VIF upload, drawn as one triangle strip.</summary>
+public sealed record PckBatch(Vector3[] Positions, Vector2[] Uvs, Vector4[] Colours, Vector3[] Normals, byte[] Flags);
+
+/// <summary>A material of a compiled mesh: a shader/texture slot index and its VU batches.</summary>
+public sealed record PckMaterial(int ShaderIndex, IReadOnlyList<PckBatch> Batches);
+
+/// <summary>
+/// A compiled PS2 mesh (<c>*.mesh.pck</c>): a memory image with absolute pointers, holding VIF packet
+/// streams that upload vertex batches to VU1.
+/// <code>
+/// 0x00 u32 baseAddress   pointer value that corresponds to file offset 0x80
+/// 0x04 u32 ?             (0x16)
+/// 0x08 u32 ?             (1)
+/// 0x0C u32 bodySize      bytes from 0x80 to the end of the last VIF stream
+/// 0x80 mesh header:  u32 ?, u32 ?, u32 materialCount, ptr shaderTable, ptr materialList
+/// shaderTable:       u32 0, materialCount x u16 shader index (into the car's texture/shader list)
+/// materialList:      materialCount x { ptr packets, u16 packetCount, pad }   (8 bytes each)
+/// packet:            ptr vifStream, u16 quadwords, u16 vertexCount          (16 bytes each)
+/// Unused bytes are 0xCD (the build tool's uninitialised memory).
+/// </code>
+/// Each batch in a VIF stream: UNPACK V4-32 x2 (header: [0]=position scale, [1].x=vertex count),
+/// V3-16 positions (x scale), V2-16 UVs (or V2-8 deltas accumulated via STMOD), V4-8 colours
+/// (0x80 = 1.0; 4th byte is a per-vertex attribute, not alpha), V3-8 normals, then MSCAL.
+/// </summary>
+public sealed class PckMesh
+{
+    /// <summary>UV fixed-point scale. Chosen so UVs land in [0,1] on sampled meshes.</summary>
+    public const float UvScale = 1f / 4096f;
+
+    public required IReadOnlyList<PckMaterial> Materials { get; init; }
+
+    public static PckMesh Read(byte[] data)
+    {
+        if (data.Length < 0x90) throw new InvalidDataException("Compiled mesh is too short.");
+        uint baseAddr = U32(data, 0);
+        int Rebase(uint ptr)
+        {
+            long off = (long)ptr - baseAddr + 0x80;
+            if (off < 0x80 || off >= data.Length) throw new InvalidDataException($"Pointer 0x{ptr:X8} is outside the mesh.");
+            return (int)off;
+        }
+
+        int materialCount = (int)U32(data, 0x88);
+        int shaderTable = Rebase(U32(data, 0x8C));   // u32 0, then materialCount x u16 shader index
+        int materialList = Rebase(U32(data, 0x90));  // materialCount x { ptr packets, u16 packetCount, pad }
+        var materials = new List<PckMaterial>(materialCount);
+        for (int m = 0; m < materialCount; m++)
+        {
+            int shader = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(shaderTable + 4 + m * 2));
+            int entry = materialList + m * 8;
+            int packets = Rebase(U32(data, entry));
+            int packetCount = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(entry + 4));
+            var batches = new List<PckBatch>();
+            for (int p = 0; p < packetCount; p++)
+            {
+                int pk = packets + p * 0x10;
+                int vif = Rebase(U32(data, pk));
+                int qwc = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(pk + 4));
+                ReadVif(data, vif, Math.Min(data.Length, vif + qwc * 16), batches);
+            }
+            materials.Add(new PckMaterial(shader, batches));
+        }
+        return new PckMesh { Materials = materials };
+    }
+
+    private static void ReadVif(byte[] d, int pos, int end, List<PckBatch> batches)
+    {
+        float scale = 1f;
+        Vector3[] positions = [];
+        Vector2[] uvs = [];
+        Vector4[] colours = [];
+        Vector3[] normals = [];
+        byte[] flags = [];
+        int mode = 0;                 // STMOD: 0 normal, 1 offset, 2 difference (accumulate)
+        Span<int> row = stackalloc int[4];
+        int cl = 1, wl = 1;           // STCYCL: when WL > CL, only CL of every WL vectors come from data
+        uint mask = 0;                // STMASK: 2 bits per (cycle row, component); 1 = use row register
+
+        while (pos + 4 <= end)
+        {
+            uint w = U32(d, pos);
+            int cmd = (int)(w >> 24) & 0x7F;
+            int num = (int)(w >> 16) & 0xFF;
+            pos += 4;
+
+            if ((cmd & 0x60) == 0x60)
+            {
+                int n = num == 0 ? 256 : num;          // vectors written to VU memory
+                bool masked = (cmd & 0x10) != 0;
+                cmd &= 0x6F;                            // strip the mask bit for format dispatch
+                int vn = ((cmd >> 2) & 3) + 1, vl = cmd & 3;
+                // Filling write (WL > CL): only CL of every WL written vectors are read from the stream.
+                int dataVectors = wl > cl ? (n / wl) * cl + Math.Min(n % wl, cl) : n;
+                int size = vl == 3 ? dataVectors * 2 : dataVectors * vn * (vl switch { 0 => 4, 1 => 2, _ => 1 });
+                size = (size + 3) & ~3;
+                if (pos + size > d.Length) throw new InvalidDataException("VIF unpack runs past the end of the mesh.");
+                var s = d.AsSpan(pos, size);
+
+                if (dataVectors != n || masked)
+                {
+                    // Only seen for constant per-batch colours: expand using the row register.
+                    if (cmd == 0x6E)
+                    {
+                        colours = new Vector4[n];
+                        flags = new byte[n];
+                        Span<int> rgba = stackalloc int[4];
+                        for (int i = 0; i < n; i++)
+                        {
+                            int src = Math.Min(i % wl, cl - 1) + (i / wl) * cl;
+                            for (int k = 0; k < 4; k++)
+                            {
+                                uint bits = (mask >> (Math.Min(i % wl, 3) * 8 + k * 2)) & 3;
+                                rgba[k] = masked && bits == 1 ? row[k] : (src < dataVectors ? s[src * 4 + k] : row[k]);
+                            }
+                            colours[i] = new Vector4(rgba[0], rgba[1], rgba[2], 128) / 128f;
+                            flags[i] = (byte)rgba[3];
+                        }
+                    }
+                    pos += size;
+                    continue;
+                }
+
+                switch (cmd)
+                {
+                    case 0x6C when n >= 1: // V4-32 header
+                        scale = BitConverter.ToSingle(s);
+                        break;
+                    case 0x69: // V3-16 positions
+                        positions = new Vector3[n];
+                        for (int i = 0; i < n; i++)
+                            positions[i] = new Vector3(S16(s, i * 6), S16(s, i * 6 + 2), S16(s, i * 6 + 4)) * scale;
+                        break;
+                    case 0x65: // V2-16 UVs
+                        uvs = new Vector2[n];
+                        for (int i = 0; i < n; i++)
+                            uvs[i] = new Vector2(S16(s, i * 4), S16(s, i * 4 + 2)) * UvScale;
+                        break;
+                    case 0x66: // V2-8 UVs, usually delta-coded with STMOD 2
+                        uvs = new Vector2[n];
+                        for (int i = 0; i < n; i++)
+                        {
+                            int u = (sbyte)s[i * 2], v = (sbyte)s[i * 2 + 1];
+                            if (mode == 2) { row[0] += u; row[1] += v; u = row[0]; v = row[1]; }
+                            else if (mode == 1) { u += row[0]; v += row[1]; }
+                            uvs[i] = new Vector2(u, v) * UvScale;
+                        }
+                        break;
+                    case 0x6E: // V4-8 colours (+ attribute byte)
+                        colours = new Vector4[n];
+                        flags = new byte[n];
+                        for (int i = 0; i < n; i++)
+                        {
+                            colours[i] = new Vector4(s[i * 4], s[i * 4 + 1], s[i * 4 + 2], 128) / 128f;
+                            flags[i] = s[i * 4 + 3];
+                        }
+                        break;
+                    case 0x6A: // V3-8 normals
+                        normals = new Vector3[n];
+                        for (int i = 0; i < n; i++)
+                            normals[i] = Vector3.Normalize(new Vector3((sbyte)s[i * 3], (sbyte)s[i * 3 + 1], (sbyte)s[i * 3 + 2]) + new Vector3(1e-6f));
+                        break;
+                }
+                pos += size;
+                continue;
+            }
+
+            switch (cmd)
+            {
+                case 0x05: mode = (int)(w & 3); break;             // STMOD
+                case 0x01:                                          // STCYCL
+                    cl = (int)(w & 0xFF); wl = (int)((w >> 8) & 0xFF);
+                    if (cl == 0) cl = 1;
+                    if (wl == 0) wl = 1;
+                    break;
+                case 0x30:                                          // STROW
+                    for (int i = 0; i < 4; i++) row[i] = (int)U32(d, pos + i * 4);
+                    pos += 16; break;
+                case 0x31: pos += 16; break;                        // STCOL
+                case 0x20: mask = U32(d, pos); pos += 4; break;     // STMASK
+                case 0x4A: pos += (num == 0 ? 256 : num) * 8; break; // MPG
+                case 0x50 or 0x51: pos += (int)((w & 0xFFFF) == 0 ? 65536 : w & 0xFFFF) * 16; break;
+                case 0x14 or 0x15 or 0x17:                          // MSCAL/MSCALF/MSCNT: batch complete
+                    if (positions.Length > 0)
+                    {
+                        int n = positions.Length;
+                        batches.Add(new PckBatch(positions,
+                            uvs.Length == n ? uvs : new Vector2[n],
+                            colours.Length == n ? colours : Enumerable.Repeat(Vector4.One, n).ToArray(),
+                            normals.Length == n ? normals : Enumerable.Repeat(Vector3.UnitY, n).ToArray(),
+                            flags.Length == n ? flags : new byte[n]));
+                    }
+                    positions = []; uvs = []; colours = []; normals = []; flags = [];
+                    break;
+                case 0x00 or 0x02 or 0x03 or 0x04 or 0x06 or 0x07 or 0x10 or 0x11 or 0x13:
+                    break;
+                default:
+                    throw new InvalidDataException($"Unknown VIF command 0x{cmd:X2} at 0x{pos - 4:X}.");
+            }
+        }
+    }
+
+    /// <summary>Converts to the shared <see cref="Mesh"/> shape (one material per shader slot, strips expanded).</summary>
+    public Mesh ToMesh()
+    {
+        var vertices = new List<MeshVertex>();
+        var materials = new List<MeshMaterial>();
+        foreach (var mat in Materials)
+        {
+            var tris = new List<int>();
+            foreach (var batch in mat.Batches)
+            {
+                int start = vertices.Count;
+                for (int i = 0; i < batch.Positions.Length; i++)
+                    vertices.Add(new MeshVertex(batch.Positions[i], batch.Normals[i], batch.Colours[i], batch.Uvs[i]));
+                foreach (var (a, b, c) in StripTriangles(batch))
+                    tris.AddRange([start + a, start + b, start + c]);
+            }
+            materials.Add(new MeshMaterial($"#{mat.ShaderIndex}", mat.ShaderIndex, [.. tris]));
+        }
+        return new Mesh { Vertices = vertices, Materials = materials };
+    }
+
+    /// <summary>
+    /// Triangle indices for a batch treated as one continuous strip, skipping degenerate joins.
+    /// INCOMPLETE: real batches contain several strips, and the rule that separates them lives in the
+    /// VU1 microprogram (MSCAL 6). It is not in any per-vertex field tested so far, and backface culling
+    /// does not explain it. Until decoded, rendered parts show long "bridge" slivers. See docs/formats/mesh-pck.md.
+    /// </summary>
+    public static IEnumerable<(int A, int B, int C)> StripTriangles(PckBatch batch)
+    {
+        var p = batch.Positions;
+        for (int i = 2; i < p.Length; i++)
+        {
+            var (a, b, c) = (i & 1) == 0 ? (i - 2, i - 1, i) : (i - 1, i - 2, i);
+            if (p[a] == p[b] || p[b] == p[c] || p[a] == p[c]) continue;
+            yield return (a, b, c);
+        }
+    }
+
+    private static uint U32(byte[] d, int o) => BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(o));
+    private static short S16(ReadOnlySpan<byte> s, int o) => BinaryPrimitives.ReadInt16LittleEndian(s[o..]);
+}

@@ -20,6 +20,15 @@ public sealed class DaveArchive : ArchiveFile
     private readonly List<ArchiveEntry> _entries = [];
 
     private DaveArchive(string path) : base(path) { }
+    private DaveArchive(byte[] data) : base(data) { }
+
+    /// <summary>Opens an archive held in memory (e.g. a vp_*.dat read out of ASSETS.DAT).</summary>
+    public static DaveArchive Open(byte[] data)
+    {
+        var a = new DaveArchive(data);
+        try { a.Load(); return a; }
+        catch { a.Dispose(); throw; }
+    }
 
     public override IReadOnlyList<ArchiveEntry> Entries => _entries;
 
