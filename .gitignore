@@ -1,0 +1,33 @@
+# ---------------------------------------------------------------
+# Game data NEVER goes in this repo. You supply your own disc dump.
+# ---------------------------------------------------------------
+*.iso
+*.bin
+*.cue
+*.img
+
+# Files extracted from the disc
+/game/
+
+# Anything our tools export from game data (textures, models, dumps)
+/out/
+
+# Ghidra projects contain the game's code
+/ghidra/
+*.gpr
+*.rep/
+
+# Local scratch
+/scratch/
+
+# .NET / IDE
+bin/
+obj/
+.vs/
+*.user
+.idea/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
