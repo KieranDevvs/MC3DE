@@ -106,6 +106,15 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
     - an intensity +0xB8 = 0.374 in the garage or game mode 1, else 0.15.
 
     `fx_envmapbk_%s_%s` names the per-city / time background. So the paint's third pass reflects a live-rendered
-    surroundings map. Its per-frame render is not traced;
+    surroundings map. Per frame, FUN_00561A50 renders it:
+    - z test / z write / alpha test states, then a clear (FUN_0052A3F8) with the colour at manager +0x28E0..+0x28EC
+      (× 255, alpha halved);
+    - fog off, the identity world matrix 0x6BBB70, z write off, colour mask 0xF;
+    - the city's sky hat (city manager +400 → FUN_0025C1E8, the sky draw) at the camera 0x70000030 with colour
+      (1, 1, 1, 1).
+
+    So the environment map is the clear colour plus the sky dome seen through the wide-FOV camera. FUN_00561F18 then
+    uses the target as a texture (blend raw 0x58, colour mask 7) with FUN_002AE670. Whether more than the sky is
+    drawn into it is not traced;
   - the exact second texgen set;
   - the mem 792 table (GU-12 / R-11).
