@@ -1,13 +1,15 @@
 //! MC3DE engine entry point.
 //!
 //! ```text
-//! Fly:    mc3 <scene.glb> [--cam x,y,z,yaw,pitch]
-//! Drive:  mc3 <city.glb> --collision <collision.glb> --car <car.glb> [--chase <car>_chase1.camtrackcs]
+//! Fly:    mc3 [scene] [--cam x,y,z,yaw,pitch]     scene: a .glb path or a name in the data folder
+//!                                                 (default atlanta_midnight_clear)
+//! Drive:  mc3 [city] --car <vp_name|car.glb> [--collision <collision.glb>] [--chase <car>_chase1.camtrackcs]
+//! Data:   [--data <dir>] engine data (default: MC3_DATA, else the nearest out/engine; see data.rs)
 //!             [--spawn x,z,heading]
 //! Common: [--backend vulkan|dx12|gl|metal] [--size 1280x720] [--shot out.png]
 //!         [--simulate steps --throttle -1..1 --steer -1..1]   headless physics run (with --shot)
 //!         [--script "secs:throttle:steer[:hs[:stick_y]];..."] scripted controls for --simulate (h handbrake, s stunt)
-//!         [--tune <dir>] tune folder (default ../out/assets/tune)   [--switch city,time,weather] (with --shot)
+//!         [--tune <dir>] tune folder (default <data>/../assets/tune)   [--switch city,time,weather] (with --shot)
 //! Variant hotkeys: 1-4 city (Atlanta, Detroit, San Diego, Tokyo), T time of day, Y weather.
 //! Audio: [--audio <dir>] (default <scene dir>/audio, from `mc3de audio`) [--mute]; M next track, N music on/off.
 //! ```
@@ -16,6 +18,7 @@
 
 mod camera;
 mod carsim;
+mod data;
 mod controlmap;
 mod engine_sound;
 mod impact_sound;
@@ -64,6 +67,7 @@ struct Args {
     audio: Option<String>,
     mute: bool,
     sound_check: Option<String>,
+    data: Option<String>,
 }
 
 fn floats(s: &str) -> Result<Vec<f32>> {
@@ -92,6 +96,7 @@ fn parse_args() -> Result<Args> {
         audio: None,
         mute: false,
         sound_check: None,
+        data: None,
     };
     while let Some(a) = args.next() {
         let mut value = || args.next().with_context(|| format!("{a} needs a value"));
@@ -127,6 +132,7 @@ fn parse_args() -> Result<Args> {
             "--audio" => out.audio = Some(value()?),
             "--mute" => out.mute = true,
             "--sound-check" => out.sound_check = Some(value()?),
+            "--data" => out.data = Some(value()?),
             "--size" => {
                 let s = value()?;
                 let (w, h) = s.split_once('x').context("--size WxH")?;
@@ -136,11 +142,29 @@ fn parse_args() -> Result<Args> {
             other => bail!("unexpected argument {other}"),
         }
     }
-    if out.scene.is_empty() {
-        bail!("usage: mc3 <scene.glb> [--collision c.glb --car car.glb] [--backend ..] [--cam ..] [--shot out.png]");
+    // Data folder (E-06): short names resolve inside it; the scene defaults to Atlanta at midnight.
+    let root = data::locate(out.data.as_deref());
+    if let Some(r) = &root {
+        log::info!("game data: {}", r.display());
     }
+    if out.scene.is_empty() {
+        if root.is_none() {
+            bail!("no game data found: run `mc3de setup <iso>` first, or pass --data <dir> (or set MC3_DATA).
+                   usage: mc3 [scene] [--car vp_name] [--collision c.glb] [--data dir] [--backend ..] [--cam ..] [--shot out.png]");
+        }
+        out.scene = "atlanta_midnight_clear".into();
+    }
+    out.scene = data::resolve_glb(root.as_deref(), &out.scene);
+    out.car = out.car.map(|c| data::resolve_glb(root.as_deref(), &c));
+    out.collision = out.collision.map(|c| data::resolve_glb(root.as_deref(), &c));
     if out.car.is_some() && out.collision.is_none() {
-        bail!("--car needs --collision");
+        out.collision = data::collision_for(&out.scene).filter(|c| std::path::Path::new(c).is_file());
+        if out.collision.is_none() {
+            bail!("--car needs --collision (no <city>_collision.glb beside the scene)");
+        }
+    }
+    if out.tune.is_none() {
+        out.tune = root.as_deref().and_then(data::tune_dir).map(|d| d.to_string_lossy().into_owned());
     }
     Ok(out)
 }
@@ -718,8 +742,33 @@ fn load_car_tune(args: &Args) -> Option<crate::carsim::tune::CarTune> {
     }
 }
 
+/// E-08: a panic is logged and written with a backtrace to `mc3-crash.txt` beside the executable (or in the
+/// working directory when that is not writable), then the default hook runs.
+fn install_panic_hook() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let backtrace = std::backtrace::Backtrace::force_capture();
+        let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let report = format!("MC3DE {} crashed (unix time {when})
+{info}
+
+backtrace:
+{backtrace}
+", env!("CARGO_PKG_VERSION"));
+        log::error!("{info}");
+        let beside_exe = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("mc3-crash.txt")));
+        let written = beside_exe.iter().chain([std::path::PathBuf::from("mc3-crash.txt")].iter())
+            .find(|p| std::fs::write(p, &report).is_ok()).cloned();
+        if let Some(p) = written {
+            eprintln!("crash report written to {}", p.display());
+        }
+        default(info);
+    }));
+}
+
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,wgpu_core=warn,wgpu_hal=warn")).init();
+    install_panic_hook();
     let args = parse_args()?;
     if let Some(out) = &args.sound_check {
         let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();

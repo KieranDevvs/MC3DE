@@ -12,7 +12,15 @@ the repo root (it is git-ignored), then run the one-step setup. It checks the di
 dotnet run --project src/MC3DE.Tool -- setup "<your image>.iso"            # --check-only, --game, --out
 ```
 
-A rerun keeps files already extracted. To only extract: `python tools/iso/ps2iso.py extract "<your image>.iso" game`.
+Then run the engine (it finds `out/engine` by itself; `--data <dir>` or `MC3_DATA` point elsewhere):
+
+```
+cd engine
+cargo run --release                                   # Atlanta at midnight, fly camera
+cargo run --release -- tokyo_dusk_rainy --car vp_350z_04   # drive (collision found beside the city)
+```
+
+A rerun of setup keeps files already extracted. To only extract: `python tools/iso/ps2iso.py extract "<your image>.iso" game`.
 
 `game/`, `out/` and `ghidra/` are git-ignored because they hold material from the disc.
 

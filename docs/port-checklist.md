@@ -296,9 +296,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] E-04 Fixed-timestep simulation loop (30/60 Hz sim, decoupled render, interpolation) (partial: 60 Hz physics
       accumulator; no render interpolation yet)
 - [ ] E-05 Asset streaming / background loading (threads), loading screens
-- [ ] E-06 Virtual file system over exported assets; configurable game-data path
+- [x] E-06 Virtual file system over exported assets; configurable game-data path (`data.rs`: `--data`, `MC3_DATA` or
+      the nearest `out/engine`; scene/car/collision by short name; tune folder beside it. Plain folders, no
+      package format yet: P-07)
 - [ ] E-07 Settings file (resolution, window mode, graphics, audio, controls) with in-game options
-- [ ] E-08 Logging, crash reports, panic handling
+- [x] E-08 Logging, crash reports, panic handling (env_logger with `RUST_LOG`; panic hook logs and writes
+      `mc3-crash.txt` with a backtrace beside the executable)
 - [ ] E-09 Debug overlay/console (fps, stats, toggles, teleport, time/weather switch)
 - [ ] E-10 Linux build and test; macOS optional
 - [ ] E-11 Entity/scene model for game objects (ECS or equivalent) chosen and documented
