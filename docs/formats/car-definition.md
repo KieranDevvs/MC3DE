@@ -221,7 +221,8 @@ width for a wheel-arch clearance offset (half the width beyond the car part's +0
   per-record value by 0.33 when up y ≥ 0.9, FUN_002D06A0 / FUN_002D41E8 / FUN_002E0B20 are contact / AI
   selection). The "rider" object of the fall state machine (owner +0x10) is a 76-byte object built at 0x50C1B0
   (FUN_002D29B0, then FUN_002D2A50(obj, owner, pack root +0x20 → its tune)); it times the fall and recovery, it does
-  not balance. Not yet checked: the vehicle-model side caller 0x2F81FC in FUN_002F7F80.
+  not balance. The vehicle-model side caller (0x2F81FC in FUN_002F7F80) only adds 0.0025 (bike) or 0.05 (car) to a draw value
+  at +0x108, nothing physical.
 - Pack root objects (tags): +0x30 vehCamShake (0x7A1CA8), +0x34 / +0x38 the stock / max car-sim tunes (0x7A1BB8),
   +0x3C / +0x40 the stock / max arcade tunes (0x7A1AF0), +0x44 the driver tune (0x7A1C78), +0x48 (0x7A2590); bikes
   also have +0x4C (0x7A1CD8), all zero in the file (runtime state).

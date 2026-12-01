@@ -159,7 +159,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       in the manager's list at 0x2724D4..0x27266C, runs … tachometer +0x2C, +0x30, gear +0x34, speedometer +0x28,
       +0x60, +0x64, local map +0x18 …, and the engine draws them in that order
 - [ ] GU-21 Local map: map zoom mode fixed to auto (3) (FUN_00286368 reads it at *(*(player+0x14)+0)+0x48; its
-      writer is not traced; the options reset FUN_004BC790 sets per-player fields +0x280..+0x2C0 to 1,1,1,2,1,2,0,1); zoom smoothing applied
+      writer is not traced; the options reset FUN_004BC790 sets per-player fields +0x280..+0x2C0 to 1,1,1,2,1,2,0,1;
+      their getters are FUN_004BD980.. (+0x280, +0x288, …); +0x2B0 (getter FUN_004BDA08, default 0) is read by the map
+      code at 0x283B18 / 0x2869BC, where 0 takes the heading-rotation path, so it is not the zoom mode; the MAP action
+      (13) at 0x50DC04 opens the full map, and no MAP_ZOOM_IN / OUT press-edge reader was found); zoom smoothing applied
       once per rendered frame (the game applies it per draw at its frame rate); the 2D border/mask transform
       (FUN_0052E5E0) assumed not to apply to the map quad; Tokyo's rectangle is now read (FUN_002580B0 index 3: the
       city root's +0x238 min / +0x244 max, x −1920..1640, z −1360..1360, exported as `extras.mc3.cityBounds`); icons
