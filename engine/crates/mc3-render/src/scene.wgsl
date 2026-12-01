@@ -4,8 +4,13 @@
 //   detail : base * (1 - layer(uv0 * scale).a)       city_road.shadert, pass 2 normal blend, layer RGB = 0
 // Vertex colours use the PS2 scale (1.0 = neutral), as does texture modulation.
 
+// Per-frame values. Fog follows the city variant's .parfileio (fog_color, fog_start, fog_end, fog_clamp).
 struct Camera {
     view_proj: mat4x4<f32>,
+    sky_view_proj: mat4x4<f32>,  // view without translation: the sky hat follows the camera
+    camera_pos: vec4<f32>,
+    fog_color: vec4<f32>,
+    fog: vec4<f32>,              // start, end, max amount, enabled (0/1)
 };
 
 struct MaterialParams {
@@ -43,6 +48,7 @@ struct VertexOut {
     @location(1) uv0: vec2<f32>,
     @location(2) uv1: vec2<f32>,
     @location(3) normal: vec3<f32>,
+    @location(4) fog: f32,
 };
 
 @vertex
@@ -54,7 +60,28 @@ fn vs_main(v: VertexIn) -> VertexOut {
     out.uv0 = v.uv0;
     out.uv1 = v.uv1;
     out.normal = (model * vec4<f32>(v.normal, 0.0)).xyz;
+    let world = model * vec4<f32>(v.position, 1.0);
+    let dist = distance(world.xyz, camera.camera_pos.xyz);
+    out.fog = clamp((dist - camera.fog.x) / max(camera.fog.y - camera.fog.x, 1.0), 0.0, 1.0) * camera.fog.z * camera.fog.w;
     return out;
+}
+
+@vertex
+fn vs_sky(v: VertexIn) -> VertexOut {
+    let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
+    var out: VertexOut;
+    out.clip = camera.sky_view_proj * model * vec4<f32>(v.position, 1.0);
+    out.clip.z = out.clip.w * 0.99999; // at the far plane: behind everything
+    out.color = v.color;
+    out.uv0 = v.uv0;
+    out.uv1 = v.uv1;
+    out.normal = v.normal;
+    out.fog = 0.0;
+    return out;
+}
+
+fn fogged(in: VertexOut, c: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(mix(c.rgb, camera.fog_color.rgb, in.fog), c.a);
 }
 
 // Fragment entry points, one per GS render pass (city passes from FUN_00256268; see mc3_assets::Pass).
@@ -63,13 +90,14 @@ fn vs_main(v: VertexIn) -> VertexOut {
 @fragment
 fn fs_opaque(in: VertexOut) -> @location(0) vec4<f32> {
     // Pass 0x2 / 0x8: ALPHA = Cs (or ABE off), alpha test ALWAYS.
-    return vec4<f32>(shade(in).rgb, 1.0);
+    return fogged(in, vec4<f32>(shade(in).rgb, 1.0));
 }
 
 @fragment
 fn fs_additive(in: VertexOut) -> @location(0) vec4<f32> {
-    // Pass 0x4: ALPHA 0x48 = Cs * As + Cd (pipeline blend SrcAlpha, One), alpha test ALWAYS.
-    return shade(in);
+    // Pass 0x4: ALPHA 0x48 = Cs * As + Cd (pipeline blend SrcAlpha, One), alpha test ALWAYS. Fog fades the light.
+    let c = shade(in);
+    return vec4<f32>(c.rgb * (1.0 - in.fog), c.a);
 }
 
 @fragment
@@ -79,7 +107,7 @@ fn fs_blend_pass(in: VertexOut) -> @location(0) vec4<f32> {
     if (c.a <= material.alpha_ref) {
         discard;
     }
-    return c;
+    return fogged(in, c);
 }
 
 @fragment
@@ -89,7 +117,7 @@ fn fs_blend_fail(in: VertexOut) -> @location(0) vec4<f32> {
     if (c.a > material.alpha_ref) {
         discard;
     }
-    return c;
+    return fogged(in, c);
 }
 
 fn shade(in: VertexOut) -> vec4<f32> {

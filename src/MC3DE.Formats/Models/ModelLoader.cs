@@ -19,7 +19,8 @@ public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, 
 /// Blend    pass 0x40  ALPHA 0x44 (normal), test GREATER 0x37, AFAIL RGB slot  +0x24 trees, foliage
 /// </code>
 /// </summary>
-public enum CityPass { Opaque, Decal, Additive, Blend }
+/// Sky: the "skyhat" meshes (object 0x7A0148: +4 -> name, +0x0C count, +0x10.. meshes), drawn first around the camera.
+public enum CityPass { Opaque, Decal, Additive, Blend, Sky }
 
 /// <summary>A model assembled from a .type at one LOD level.</summary>
 public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnlyList<ModelPart> Parts, IReadOnlyList<string> Warnings)
@@ -255,6 +256,7 @@ public sealed class ModelLoader
     public const uint CityInstanceVtable = 0x0079FF88;
     public const uint CityPlacementTag = 0x007A00B8;   // placed instance of a shared (0x7A0090) definition
     public const uint CityInstanceDefTag = 0x007A0090;
+    public const uint CitySkyTag = 0x007A0148;
 
     /// <summary>City files that can be loaded whole ("resources/city/x.pck:city").</summary>
     public IEnumerable<string> CityPaths => _byPath.Keys
@@ -339,9 +341,10 @@ public sealed class ModelLoader
             return key;
         }
         var meshTextures = new Dictionary<int, List<string?>>();
+        uint tagDelta = CityTags.Delta(data);
         for (int o = 0x80; o + 0x40 <= data.Length; o += 8)
         {
-            if (BitConverter.ToUInt32(data, o) != CityInstanceVtable) continue;
+            if (BitConverter.ToUInt32(data, o) != CityInstanceVtable + tagDelta) continue;
             var centre = new Vector3(BitConverter.ToSingle(data, o + 4), BitConverter.ToSingle(data, o + 8), BitConverter.ToSingle(data, o + 12));
             if (!float.IsFinite(centre.X) || centre.Length() > 20000) continue;
             // Mesh slots +0x14..+0x24 are separate geometry layers of the block (not LODs), each drawn in its own
@@ -358,12 +361,12 @@ public sealed class ModelLoader
         int placements = 0;
         for (int o = 0x80; o + 0x60 <= data.Length; o += 8)
         {
-            if (BitConverter.ToUInt32(data, o) != CityPlacementTag) continue;
+            if (BitConverter.ToUInt32(data, o) != CityPlacementTag + tagDelta) continue;
             uint defPtr = BitConverter.ToUInt32(data, o + 0x5C);
             if (defPtr < baseAddr + 0x80 || defPtr - baseAddr + 0x80 >= (uint)data.Length) continue;
             int def = Reb(defPtr), obj = -1;
             for (int k = 0; k <= 0x60 && def + k + 0x40 <= data.Length; k += 8)
-                if (BitConverter.ToUInt32(data, def + k) == CityInstanceDefTag) { obj = def + k; break; }
+                if (BitConverter.ToUInt32(data, def + k) == CityInstanceDefTag + tagDelta) { obj = def + k; break; }
             if (obj < 0) continue;
             var defMeshes = MeshSlots(obj);
             if (defMeshes.Count == 0) continue;
@@ -391,6 +394,19 @@ public sealed class ModelLoader
                 if (!list.Exists(x => x.Item1 == Reb(p))) list.Add((Reb(p), pass));
             }
             return list;
+        }
+
+        // Sky hat: { tag 0x7A0148, +4 -> "skyhat", +0x0C u32 count, +0x10 -> meshes[count] } (4-byte aligned).
+        for (int o = 0x80; o + 0x20 <= data.Length; o += 4)
+        {
+            if (BitConverter.ToUInt32(data, o) != CitySkyTag + tagDelta) continue;
+            int count = (int)Math.Min(8, BitConverter.ToUInt32(data, o + 0x0C));
+            for (int k = 0; k < count; k++)
+            {
+                uint p = BitConverter.ToUInt32(data, o + 0x10 + 4 * k);
+                if (p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length && headers.Contains(Reb(p)))
+                    AddPart(Reb(p), Matrix4x4.Identity, CityPass.Sky);
+            }
         }
 
         void AddPart(int mesh, Matrix4x4 transform, CityPass pass)

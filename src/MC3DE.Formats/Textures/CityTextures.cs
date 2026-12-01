@@ -36,9 +36,10 @@ public static class CityTextures
         var result = new List<CityTexture>();
         if (data.Length < 0x100) return result;
         uint baseAddr = BinaryPrimitives.ReadUInt32LittleEndian(data) - 0x80;
+        uint tag = Tag + MC3DE.Formats.Models.CityTags.Delta(data);
         for (int o = 0x80; o + 0x90 <= data.Length; o += 16)
         {
-            if (BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(o)) != Tag) continue;
+            if (BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(o)) != tag) continue;
             int allLevels = Math.Clamp((int)data[o + 0x86], 1, 7);
             int levels = Math.Min(allLevels, 2);
             // The CLUT follows the LAST mip level's indices (verified: Atlanta object 0x60420, a brick wall,

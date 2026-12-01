@@ -12,6 +12,37 @@ use wgpu::util::DeviceExt;
 
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
+/// Per-frame parameters: cameras, fog and the clear colour (city variant from its .parfileio / skyhat tune).
+#[derive(Clone, Copy, Debug)]
+pub struct Frame {
+    pub view_proj: Mat4,
+    /// Projection * view without translation, for the sky hat.
+    pub sky_view_proj: Mat4,
+    pub camera_pos: glam::Vec3,
+    pub fog_color: [f32; 3],
+    pub fog_start: f32,
+    pub fog_end: f32,
+    /// Maximum fog amount (0 = fog off).
+    pub fog_max: f32,
+    pub clear_color: [f32; 3],
+}
+
+impl Frame {
+    pub fn new(view_proj: Mat4, sky_view_proj: Mat4, camera_pos: glam::Vec3) -> Frame {
+        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06] }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct FrameUniform {
+    view_proj: [f32; 16],
+    sky_view_proj: [f32; 16],
+    camera_pos: [f32; 4],
+    fog_color: [f32; 4],
+    fog: [f32; 4],
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct GpuVertex {
@@ -66,6 +97,7 @@ struct GpuModel {
 pub struct ModelId(usize);
 
 struct Pipelines {
+    sky: wgpu::RenderPipeline,
     opaque: wgpu::RenderPipeline,
     additive: wgpu::RenderPipeline,
     blend_pass: wgpu::RenderPipeline,
@@ -91,7 +123,7 @@ impl Renderer {
         });
         let camera_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("camera"),
-            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX)],
+            entries: &[uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
         });
         let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
             binding,
@@ -137,12 +169,12 @@ impl Renderer {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
             alpha: wgpu::BlendComponent::REPLACE,
         };
-        let make = |label: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let make_with = |label: &str, vs: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
                 module: &shader,
-                entry_point: Some("vs_main"),
+                entry_point: Some(vs),
                 compilation_options: Default::default(),
                 buffers: &[
                     Some(wgpu::VertexBufferLayout {
@@ -176,7 +208,9 @@ impl Renderer {
             multiview_mask: None,
             cache: None,
         });
+        let make = |label: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool| make_with(label, "vs_main", entry, blend, depth_write);
         let pipelines = Pipelines {
+            sky: make_with("sky", "vs_sky", "fs_opaque", None, false),
             opaque: make("opaque", "fs_opaque", None, true),
             additive: make("additive", "fs_additive", Some(additive), false),
             blend_pass: make("blend-pass", "fs_blend_pass", Some(normal), true),
@@ -185,7 +219,7 @@ impl Renderer {
 
         let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("camera"),
-            size: 64,
+            size: std::mem::size_of::<FrameUniform>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -308,8 +342,16 @@ impl Renderer {
     }
 
     /// Renders all visible models into `color` (format = `color_format`) with the given depth view.
-    pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, color: &wgpu::TextureView, depth: &wgpu::TextureView, view_proj: Mat4) {
-        queue.write_buffer(&self.camera_buffer, 0, bytemuck::cast_slice(&view_proj.to_cols_array()));
+    pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, color: &wgpu::TextureView, depth: &wgpu::TextureView, frame: &Frame) {
+        let uniform = FrameUniform {
+            view_proj: frame.view_proj.to_cols_array(),
+            sky_view_proj: frame.sky_view_proj.to_cols_array(),
+            camera_pos: frame.camera_pos.extend(1.0).to_array(),
+            fog_color: [frame.fog_color[0], frame.fog_color[1], frame.fog_color[2], 1.0],
+            fog: [frame.fog_start, frame.fog_end, frame.fog_max, (frame.fog_max > 0.0) as u32 as f32],
+        };
+        queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
+        let [cr, cg, cb] = frame.clear_color;
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -319,7 +361,7 @@ impl Renderer {
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.02, g: 0.03, b: 0.06, a: 1.0 }),
+                        load: wgpu::LoadOp::Clear(wgpu::Color { r: cr as f64, g: cg as f64, b: cb as f64, a: 1.0 }),
                         store: wgpu::StoreOp::Store,
                     },
                 })],
@@ -336,7 +378,8 @@ impl Renderer {
             // The game's pass order: 0x2 opaque, 0x4 additive, 0x8 decal, 0x40 blend (FUN_0024A810); non-city
             // models (default state) after the opaque pass.
             let p = &self.pipelines;
-            let steps: [(Pass, &wgpu::RenderPipeline); 6] = [
+            let steps: [(Pass, &wgpu::RenderPipeline); 7] = [
+                (Pass::Sky, &p.sky),
                 (Pass::Opaque, &p.opaque),
                 (Pass::Default, &p.blend_pass),
                 (Pass::Additive, &p.additive),
@@ -403,7 +446,7 @@ pub fn create_depth(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Tex
 }
 
 /// Renders one frame offscreen and returns tightly packed RGBA8 pixels (for screenshots and tests).
-pub fn render_offscreen(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &Renderer, width: u32, height: u32, view_proj: Mat4) -> Result<Vec<u8>> {
+pub fn render_offscreen(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &Renderer, width: u32, height: u32, frame: &Frame) -> Result<Vec<u8>> {
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("offscreen"),
         size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
@@ -415,7 +458,7 @@ pub fn render_offscreen(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &R
         view_formats: &[],
     });
     let depth = create_depth(device, width, height);
-    renderer.render(device, queue, &target.create_view(&Default::default()), &depth, view_proj);
+    renderer.render(device, queue, &target.create_view(&Default::default()), &depth, frame);
 
     let row = (width * 4).div_ceil(256) * 256;
     let readback = device.create_buffer(&wgpu::BufferDescriptor {

@@ -90,7 +90,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-38 Road network / navigation graph (`.graph`), AI tables (`.ait`, `.aib`), `.map`, `.density`
 - [ ] F-39 City streaming layout (what is resident vs streamed; zones; `.cagl`, `.rel`?)
 - [ ] F-40 Global lighting (`global_lighting.gt`, `.gt` 36), HDR tune (`tune/hdr`), colour filters (`.mccolorfilter`)
-- [ ] F-41 Sky domes (`skyhat_*.parfileio`), per-city/time `.parfileio` (246) and `.gma` scene settings
+- [ ] F-41 Sky domes (`skyhat_*.parfileio`), per-city/time `.parfileio` (246) and `.gma` scene settings (partial:
+      sky hat = city object `0x7A0148` with 2 meshes; `.parfileio` fog/light/colour keys read by the engine's tune
+      parser; `.gma` (binary, 768 bytes) not decoded)
 - [ ] F-42 Weather: rain (`.mcrain`), snow (`.snow`), particle fog (`tune/particlefog`), ambient wind
 - [ ] F-43 Trains/trams (`.train`, `.traintype`) and their tracks
 - [ ] F-44 Reflectors and street-light flares (`<city>_reflector.ait`, `.mcspotlight`)
@@ -200,8 +202,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] R-02 City window layer (second UV set, additive through base alpha) — exact
 - [x] R-03 City road detail layer (tiled alpha grain) — exact
 - [x] R-04 Fly camera
-- [ ] R-05 Render whole cities (all geometry from F-32), all four cities (partial: Atlanta midnight/clear with
-      instances + placements; Detroit, San Diego, Tokyo not exported yet)
+- [x] R-05 Render whole cities (all geometry from F-32), all four cities: Atlanta, Detroit, San Diego and Tokyo
+      export and render (Tokyo uses packer tags +0x488, handled by `CityTags.Delta`); water planes still untextured (R-09)
 - [ ] R-06 Frustum culling, LOD selection, PVS/occlusion (F-37), draw-call batching
 - [ ] R-07 Texture mipmaps and anisotropic filtering
 - [ ] R-08 Alpha cutout and alpha-blended materials (foliage, fences, glass, decals) with correct sorting
@@ -213,7 +215,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-11 Car paint (`carpaint`, 3-pass, metal flake, fresnel env-map), chrome, glass, decals, vinyls, carbon fibre
 - [ ] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
 - [ ] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night
-- [ ] R-14 Sky dome, fog (per time/weather), time-of-day colour grading (F-40/41)
+- [ ] R-14 Sky dome, fog (per time/weather), time-of-day colour grading (F-40/41) (partial: sky hat meshes drawn
+      around the camera; distance fog and clear colour from `<variant>.parfileio` / `skyhat_<variant>.parfileio`.
+      Open: fog_clamp meaning (assumed max fog = 1 - clamp), skyhat layer0..7 (always 0; scroll?), the global
+      Brightness/Hue/Saturation/Value filter, lighting parameters)
 - [ ] R-15 Glow/bloom, light flares, starfield (`.mcglow`, `.mcfbglowparams`, `.mcstarfield`)
 - [ ] R-16 Rain, wet roads, snow, particle fog; motion blur / sense-of-speed effect (`.mcsenseofspeed`)
 - [ ] R-17 Drop shadows and car shadows

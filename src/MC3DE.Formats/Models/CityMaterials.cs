@@ -26,19 +26,21 @@ public sealed class CityMaterials
 
     private readonly byte[] _data;
     private readonly uint _base;
+    private readonly uint _delta; // packer type-tag offset of this file (CityTags.Delta)
     private readonly List<(int Entries, int Count)> _tables = [];
 
     public CityMaterials(byte[] data)
     {
         _data = data;
         _base = U32(0) - 0x80;
+        _delta = CityTags.Delta(data);
         int count = (int)U32(0x88);
         if (count is < 1 or > 64 || !Valid(U32(0x8C))) return;
         int first = Reb(U32(0x8C));
         for (int t = 0; t < count; t++)
         {
             int h = first + 16 * t;
-            if (h + 12 > data.Length || U32(h) != TableTag || !Valid(U32(h + 4))) break;
+            if (h + 12 > data.Length || U32(h) != TableTag + _delta || !Valid(U32(h + 4))) break;
             _tables.Add((Reb(U32(h + 4)), BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(h + 8))));
         }
     }
@@ -73,7 +75,7 @@ public sealed class CityMaterials
             uint p = U32(entries + 4 * materialId);
             if (!Valid(p)) continue;
             int o = Reb(p);
-            uint tag = U32(o);
+            uint tag = U32(o) - _delta;
             int baseTex = Tex(o + 8);
             if (baseTex < 0) continue;
             return tag switch
@@ -100,8 +102,8 @@ public sealed class CityMaterials
         uint q = U32(field);
         if (!Valid(q)) return -1;
         int target = Reb(q);
-        if (U32(target) == CityTextures.Tag) return target;
-        if (U32(target) == BindingTag && Valid(U32(target + 12)) && U32(Reb(U32(target + 12))) == CityTextures.Tag)
+        if (U32(target) == CityTextures.Tag + _delta) return target;
+        if (U32(target) == BindingTag + _delta && Valid(U32(target + 12)) && U32(Reb(U32(target + 12))) == CityTextures.Tag + _delta)
             return Reb(U32(target + 12));
         return -1;
     }

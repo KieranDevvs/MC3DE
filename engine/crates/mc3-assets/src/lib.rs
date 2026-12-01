@@ -75,6 +75,8 @@ pub enum Pass {
     Decal,
     /// Pass 0x40: normal blend, alpha test GREATER 0x37, failing texels write colour but not depth (foliage).
     Blend,
+    /// The city's sky hat: drawn first, centred on the camera, no depth write, no fog.
+    Sky,
 }
 
 #[derive(Clone, Debug)]
@@ -187,6 +189,7 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
                 "additive" => Pass::Additive,
                 "decal" => Pass::Decal,
                 "blend" => Pass::Blend,
+                "sky" => Pass::Sky,
                 _ => Pass::Default,
             })
             .unwrap_or_default();

@@ -162,3 +162,15 @@ default (`FUN_0024ABC0`) is ATST GREATER, AREF 0x6E (-> 0x37 = 0.43), blend set 
 The engine follows this exactly per placed part (`extras.mc3.pass` in the glTF, `mc3_assets::Pass`), in the
 game's pass order, emulating AFAIL = RGB only with two draws (texels above AREF write depth, the rest do not).
 Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes, that colour is visible.
+## Sky, fog and variants
+
+- Sky hat: object `0x007A0148` (4-byte aligned; tag shifted like the others in Tokyo) `{ tag, +4 -> "skyhat",
+  +0x0C u32 count (2), +0x10 -> mesh[count] }`; a dome of radius ~100 m and height ~43 m, drawn around the camera
+  (renderer slot 0). `skyhat_<city>_<time>_<weather>.parfileio` gives `m_clearColor`, lightning and `layer0..7`
+  (0 in every variant; meaning open).
+- `<city>_<time>_<weather>.parfileio`: `fog_color`, `fog_start`, `fog_end`, `fog_clamp`, ambient/directional
+  light, glow/flare, reflection and road-shine settings, and a Brightness/Hue/Saturation/Value colour filter.
+- Streamed texture packs: only `<city>_midnight_<weather>.ppf` hold data; dawn/dusk files are missing or stubs, and
+  every variant streams from the midnight pack (`ModelLoader.CityTexturePack`).
+- Tokyo (added in Remix) was packed by a later tool build: every type tag is 0x488 higher (city root 0x007A05C0,
+  textures 0x007A27A8 as in the vehicle packs). `CityTags.Delta` derives the offset from the root tag.

@@ -44,6 +44,7 @@ struct Args {
     simulate: u32,
     throttle: f32,
     steer: f32,
+    tune: Option<String>,
 }
 
 fn floats(s: &str) -> Result<Vec<f32>> {
@@ -65,6 +66,7 @@ fn parse_args() -> Result<Args> {
         simulate: 0,
         throttle: 0.0,
         steer: 0.0,
+        tune: None,
     };
     while let Some(a) = args.next() {
         let mut value = || args.next().with_context(|| format!("{a} needs a value"));
@@ -93,6 +95,7 @@ fn parse_args() -> Result<Args> {
             "--simulate" => out.simulate = value()?.parse()?,
             "--throttle" => out.throttle = value()?.parse()?,
             "--steer" => out.steer = value()?.parse()?,
+            "--tune" => out.tune = Some(value()?),
             "--size" => {
                 let s = value()?;
                 let (w, h) = s.split_once('x').context("--size WxH")?;
@@ -109,6 +112,37 @@ fn parse_args() -> Result<Args> {
         bail!("--car needs --collision");
     }
     Ok(out)
+}
+
+/// Fog and sky colour of a city variant, from tune/<city>_<time>_<weather>.parfileio and skyhat_<...>.parfileio.
+#[derive(Clone, Copy, Debug)]
+struct Environment {
+    fog_color: [f32; 3],
+    fog_start: f32,
+    fog_end: f32,
+    fog_max: f32,
+    clear_color: [f32; 3],
+}
+
+impl Environment {
+    /// `stem` is the city variant name, e.g. "atlanta_midnight_clear". The tune folder defaults to the
+    /// extracted assets (../out/assets/tune) when it exists.
+    fn load(tune_dir: Option<&str>, stem: &str) -> Option<Environment> {
+        let dir = std::path::PathBuf::from(tune_dir.unwrap_or("../out/assets/tune"));
+        let par = Tune::load(dir.join(format!("{stem}.parfileio"))).ok()?;
+        let sky = Tune::load(dir.join(format!("skyhat_{stem}.parfileio"))).ok();
+        let fog = par.vec3("fog_color", Vec3::ZERO);
+        let clear = sky.map(|s| s.vec3("m_clearColor", fog)).unwrap_or(fog);
+        Some(Environment {
+            fog_color: fog.to_array(),
+            fog_start: par.f32("fog_start", 0.0),
+            fog_end: par.f32("fog_end", 1000.0),
+            // fog_clamp read as the minimum GS fog value F (1 = no fog), so the strongest fog is 1 - clamp.
+            // Assumption until the VU fog computation is traced (checklist R-14).
+            fog_max: 1.0 - par.f32("fog_clamp", 1.0).clamp(0.0, 1.0),
+            clear_color: clear.to_array(),
+        })
+    }
 }
 
 fn overview(scene: &Scene) -> FlyCamera {
@@ -129,6 +163,7 @@ struct Game {
     use_chase: bool,
     car_model: Option<ModelId>,
     accumulator: f32,
+    env: Option<Environment>,
 }
 
 impl Game {
@@ -155,7 +190,11 @@ impl Game {
             use_chase: false,
             car_model: None,
             accumulator: 0.0,
+            env: std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|stem| Environment::load(args.tune.as_deref(), stem)),
         };
+        if let Some(env) = &game.env {
+            log::info!("environment: fog {:?} {:.0}..{:.0} m (max {:.2}), sky {:?}", env.fog_color, env.fog_start, env.fog_end, env.fog_max, env.clear_color);
+        }
         if let (Some(collision), Some(car_path)) = (&args.collision, &args.car) {
             let mut world = World::new(&Scene::load(collision)?)?;
             let car_scene = Scene::load(car_path)?;
@@ -205,11 +244,22 @@ impl Game {
         }
     }
 
-    fn view_proj(&self, aspect: f32) -> glam::Mat4 {
-        match (&self.chase, self.use_chase) {
-            (Some(chase), true) => chase.view_proj(aspect),
-            _ => self.fly.view_proj(aspect),
+    fn frame(&self, aspect: f32) -> mc3_render::Frame {
+        let (proj, view, eye) = match (&self.chase, self.use_chase) {
+            (Some(chase), true) => chase.matrices(aspect),
+            _ => self.fly.matrices(aspect),
+        };
+        let mut sky_view = view;
+        sky_view.w_axis = glam::Vec4::W;
+        let mut frame = mc3_render::Frame::new(proj * view, proj * sky_view, eye);
+        if let Some(env) = &self.env {
+            frame.fog_color = env.fog_color;
+            frame.fog_start = env.fog_start;
+            frame.fog_end = env.fog_end;
+            frame.fog_max = env.fog_max;
+            frame.clear_color = env.clear_color;
         }
+        frame
     }
 
     fn status(&self) -> String {
@@ -259,7 +309,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     }
     game.sync(&renderer, &queue);
     let (w, h) = args.size;
-    let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, game.view_proj(w as f32 / h as f32))?;
+    let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, &game.frame(w as f32 / h as f32))?;
     let path = args.shot.as_deref().unwrap();
     image::save_buffer(path, &pixels, w, h, image::ColorType::Rgba8)?;
     println!("{} ({:?}): {} draw calls -> {path}", adapter.get_info().name, adapter.get_info().backend, renderer.draw_calls());
@@ -363,7 +413,7 @@ impl App {
         self.game.sync(&g.renderer, &g.queue);
         let view = frame.texture.create_view(&Default::default());
         let aspect = g.config.width as f32 / g.config.height.max(1) as f32;
-        g.renderer.render(&g.device, &g.queue, &view, &g.depth, self.game.view_proj(aspect));
+        g.renderer.render(&g.device, &g.queue, &view, &g.depth, &self.game.frame(aspect));
         g.queue.present(frame);
     }
 }

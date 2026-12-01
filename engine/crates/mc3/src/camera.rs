@@ -40,8 +40,9 @@ impl FlyCamera {
         Vec3::new(-self.yaw.sin() * self.pitch.cos(), self.pitch.sin(), -self.yaw.cos() * self.pitch.cos())
     }
 
-    pub fn view_proj(&self, aspect: f32) -> Mat4 {
-        perspective_rh(60f32.to_radians(), aspect, 0.5, 20000.0) * look_to_rh(self.position, self.forward(), Vec3::Y)
+    /// (projection, view, eye position)
+    pub fn matrices(&self, aspect: f32) -> (Mat4, Mat4, Vec3) {
+        (perspective_rh(60f32.to_radians(), aspect, 0.5, 20000.0), look_to_rh(self.position, self.forward(), Vec3::Y), self.position)
     }
 }
 
@@ -121,7 +122,8 @@ impl ChaseCamera {
         self.position = self.target + back * distance * pitch.cos() + Vec3::Y * distance * pitch.sin() + Vec3::Y * 0.6;
     }
 
-    pub fn view_proj(&self, aspect: f32) -> Mat4 {
-        perspective_rh(self.fov.to_radians(), aspect, 0.2, 20000.0) * look_to_rh(self.position, self.target - self.position, Vec3::Y)
+    /// (projection, view, eye position)
+    pub fn matrices(&self, aspect: f32) -> (Mat4, Mat4, Vec3) {
+        (perspective_rh(self.fov.to_radians(), aspect, 0.2, 20000.0), look_to_rh(self.position, self.target - self.position, Vec3::Y), self.position)
     }
 }
