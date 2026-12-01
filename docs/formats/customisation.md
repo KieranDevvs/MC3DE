@@ -48,3 +48,23 @@ are in `definitions.rewards` (progress.md).
 
 `tune/audio/city/<city>.colors` (`ColorTable { NumColors n RGB r g b … }`) sits with `.walladata` /
 `.citywallatune` in the audio folder: an audio colour table, tracked with the audio items.
+
+## Paint values (`resources/vehicle/decal.pck`, `decal_g.pck`)
+
+The paint names of `paintjoblist.txt` (and the per-car defaults such as `ciendefault`) are packed objects in
+`decal.pck`, tag 0x007A2CE8, 76 of them, 0x48 bytes each:
+
+| Offset | Field |
+|---|---|
+| +0x00 | tag 0x007A2CE8 |
+| +0x04 | name pointer |
+| +0x0C / +0x10 | flag bytes |
+| +0x14 | pointer to a sub-array (count +0x18 = 2) |
+| +0x1C | pointer to a second sub-array |
+| +0x24 | f32: gloss 1.25 (cien/silver), 0.837 (yellow), 1.4 (blue); meaning not traced |
+| +0x28 | 8 |
+| +0x2C | RGB f32 × 3: yellowgloss (0.355, 0.316, 0.059), bluegloss (0.039, 0.059, 0.226), silvergloss (0.241, 0.262, 0.307) |
+
+These are consumed by the car-paint shader (`shaderlib/carpaint.shadert`, PS2 microcode `carpaint_3pass_dc`, three
+passes: reflection-mapped paint, decal, gloss). That use is not traced (R-11, GU-12).
+
