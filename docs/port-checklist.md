@@ -344,7 +344,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       +0x12E4 / +0x12E8 from the wheel bones' positions). Traced for cars: the parts draw FUN_00304278 draws the rim
       (model +0xCC) with the tyre's wheel matrix after scaling its two radial rows by the profile ratio
       (FUN_002CA708; car-definition.md), so it is centred in the tyre at the tyre's width; the export does this for
-      the 79 cars. Open: the bike branch of that draw (+0xE4 set), so the bike rims stay flush-seated
+      the 79 cars. The bike branch of that draw (+0xE4 set, from 0x30584C): the
+      wheel's joint matrix (already (1, 2y, 2y) from FUN_002F8580) gets its x row × (vehicle +0x11D8 = 0.89) × 4·v
+      for both the tyre (+0xC4 / +0xC8) and the rim (+0xCC), and the rim's radial rows × vehicle +0x11D4 = 0.85
+      for choppers (vehicle class 5, FUN_004B21D0 on model +0x3818) or +0x11D0 = 0.7 otherwise (constants set by
+      the car setup at 0x2C59E8; they match the chopper / street-bike tyres' inner / outer ratios), so the bike rim
+      fills the tyre's opening. Open: v = +0x24 of the object at record +0x40 of model +0xDC → +8 (0x44-byte
+      records by the wheel's bone index; DAT_00708268 when null), so the bike tyre / rim width and the rims stay as
+      exported (tyre width 1, rim flush-seated)
 - [x] GU-32 Camera effects (K-02) gate conditions, traced (camera.md "Camera effects"): car +0x15C bit 2 (special
       modes, 0 in free driving), DAT_006199F0 +4 == 3 (the game state machine's pause), the player +0xEC object
       (+0x2C 0 / +0x30 −1 at start); during a transition the effects apply to the blended transition camera
