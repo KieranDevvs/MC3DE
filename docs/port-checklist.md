@@ -232,9 +232,14 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [x] F-01 `.tex` (1,718): palettised formats, mips, PNG export
 - [x] F-02 pf05 `.ppf` vehicle packs: slot headers, PSMT8/PSMT4 swizzle, CSM1 CLUT, PS2 alpha
 - [x] F-03 City streamed textures (TEXTURE.DAT `.ppf` + per-level stream pointers), 3,061 in Atlanta
-- [ ] F-04 Multi-level city textures with scrambled mips (partial: level 0 correct; ~12 objects wrong)
+- [x] F-04 Multi-level city textures with scrambled mips: level 0 is correct everywhere. `mc3de citytex --all-levels`
+      compares each level 1 with level 0 box-downscaled over the four cities' midnight variants (Atlanta 2,862,
+      Tokyo 3,845, Detroit 3,157, San Diego 2,641; median mean difference 2.9/255). The outliers are either bright
+      signs (content) or **level 1 of small PSMT4 textures (16×16, 32×32)**, which mis-decode because those mips share a
+      GS upload block; that only affects exporting PS2 mips (F-05), since the engine uses level 0
 - [ ] F-05 Mipmaps exported for all textures (or generated) and used by the engine (partial: the engine generates
-      them (R-07); the PS2 mip levels and their LOD settings (TEX1 K/L) are not exported, so a parity mode cannot use them)
+      them (R-07); the PS2 mip levels and their LOD settings (TEX1 K/L) are not exported, so a parity mode cannot use them; small
+      PSMT4 mip levels (≤ 32 px) of city textures need GS local-memory addressing to decode, see F-04)
 - [x] F-06 `.fonttex` (24) font textures and glyph metrics decoded with the loader (FUN_002BC048) and
       draw semantics: header fields, glyph offsets and the `_NNs` outline pages (docs/formats/strings.md)
 - [ ] F-07 `texture/` folder and `vehicle/shared_texture`, `shared_stripes` (vinyls, decals) decoded (partial: every `.tex`

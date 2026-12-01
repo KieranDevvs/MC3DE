@@ -236,7 +236,8 @@ banks.SetAction(r =>
 
 // mc3de citytex <archive> <path.pck> <out>
 var cityPathArg = new Argument<string>("pck") { Description = "Resident city file in the archive, e.g. resources/city/atlanta_midnight_clear.pck." };
-var citytex = new Command("citytex", "Export resident city textures (level 0) to PNG.") { archiveArg, cityPathArg, outArg, limitOpt };
+var allLevelsOpt = new Option<bool>("--all-levels") { Description = "Also export mip level 1 as <name>_L1.png." };
+var citytex = new Command("citytex", "Export resident city textures (level 0) to PNG.") { archiveArg, cityPathArg, outArg, limitOpt, allLevelsOpt };
 citytex.SetAction(r =>
 {
     using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
@@ -255,14 +256,15 @@ citytex.SetAction(r =>
             pack = new PpfPack(tex.Read(pe));
     }
     int limit = r.GetValue(limitOpt), ok = 0, streamed = 0, unsupported = 0;
-    foreach (var t in MC3DE.Formats.Textures.CityTextures.Find(data).Where(t => t.Level == 0))
+    bool allLevels = r.GetValue(allLevelsOpt);
+    foreach (var t in MC3DE.Formats.Textures.CityTextures.Find(data).Where(t => t.Level == 0 || allLevels))
     {
         if (limit > 0 && ok >= limit) break;
         if (t.DataOffset < 0) streamed++;
         try
         {
             var rgba = MC3DE.Formats.Textures.CityTextures.DecodeRgba(data, t, pack);
-            MC3DE.Formats.Imaging.PngWriter.Write(Path.Combine(outDir, $"{t.ObjectOffset:x6}_{t.Tex0.Psm}_{t.Tex0.Width}x{t.Tex0.Height}.png"), t.Tex0.Width, t.Tex0.Height, rgba);
+            MC3DE.Formats.Imaging.PngWriter.Write(Path.Combine(outDir, $"{t.ObjectOffset:x6}_{t.Tex0.Psm}_{t.Tex0.Width}x{t.Tex0.Height}{(t.Level > 0 ? "_L" + t.Level : "")}.png"), t.Tex0.Width, t.Tex0.Height, rgba);
             ok++;
         }
         catch (Exception ex) when (ex is NotSupportedException or InvalidDataException or InvalidOperationException) { unsupported++; }

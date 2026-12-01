@@ -61,8 +61,10 @@ Solved via the game's per-level texture accessor (`FUN_002b7cd0`), which reads a
   `ref & 0x7FFFFF` + `offset` + 0x90. Up to four textures per slot (offsets 0, 0x4100, 0x8200, 0xC300...).
 - Texels: PSMT8/PSMT4 swizzled as PSMCT32 (same as vehicle packs), CLUT (32-bit, CSM1) after this level's
   indices. The object's "total" covers the whole mip chain; level 0 needs only indices + CLUT.
-- Atlanta: 3,061 texture objects, **3,049 decode** (`mc3de citytex`). A minority of multi-level textures
-  are partly scrambled (likely mips sharing one GS upload block); not yet handled.
+- Atlanta: 3,061 texture objects, **3,049 decode** (`mc3de citytex`). Level 0 decodes correctly for every texture
+  (checked against level 1 with `mc3de citytex --all-levels` in all four cities). Only level ≥ 1 of small PSMT4
+  textures (16×16, 32×32) is scrambled, because those mips share one GS upload block and need GS local-memory
+  addressing (F-05).
 
 **Materials** (`CityMaterials.cs`):
 
