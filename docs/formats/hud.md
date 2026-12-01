@@ -113,3 +113,98 @@ stretched to the display.
   any zoom (FUN_00240970 scales the matrix columns by width·k and depth·k): first the outline in RacerOutlineColor
   (`map.hudmapsharedalltypes` +0x90) at PlayerTriangleZoom (+0x28, vt+0x88) × RacerIconBkgZoomMultiplier (+0x1C),
   then the icon in PlayerColor (+0x20) at PlayerTriangleZoom; normal blend, not masked.
+
+## HUD tune field reference (F-92)
+
+Every component registers `PosX` s32 +0x20 / `PosY` s32 +0x24 through the shared base FUN_00279410, then its own
+fields. The table maps each tune file type to the registration functions whose registered names match its keys
+(several shared names such as `Scaling` match more than one class, so a row can list candidates; from a scan of every
+field-registration call, `scratch/regsites.py` / `scratch/hudregs.py`) and lists their fields.
+
+| File type | Registration functions |
+|---|---|
+| `.hudarrow` | FUN_0029cb10 |
+| `.hudchatboxshared` | FUN_002741c8 |
+| `.huddamage` | base only |
+| `.huddamageshared` | FUN_00275d90, FUN_0028c140 |
+| `.huddamagesharedm` | FUN_00275d90 |
+| `.huddamagesharednumviewports` | FUN_00276050, FUN_0027a768 |
+| `.huddropcounter` | base only |
+| `.huddropcountershared` | FUN_00275d90, FUN_0028c140 |
+| `.huddropcountersharednumviewports` | FUN_00274ff8 |
+| `.hudflag` | FUN_00279a18 |
+| `.hudflagshared` | FUN_00279b28 |
+| `.hudgear` | FUN_0027a478 |
+| `.hudgearshared` | FUN_0027a580 |
+| `.hudgearsharednumviewports` | FUN_0027a768, FUN_00276050 |
+| `.hudhud` | not found by the key scan |
+| `.hudindicator` | FUN_0027b130, FUN_0028bfe8 |
+| `.hudlapcounter` | FUN_0027caf0 |
+| `.hudlapcountershared` | FUN_0027cc28, FUN_002928f0 |
+| `.hudlapcountersharednumviewports` | FUN_00274ff8 |
+| `.hudmapglobal` | FUN_00284cf8 |
+| `.hudmapglobalcareer` | not found by the key scan |
+| `.hudmapglobalshared` | FUN_00288b88, FUN_00287a50 |
+| `.hudmaplocal` | FUN_00284cf8 |
+| `.hudmaplocalshared` | FUN_00287a50, FUN_00288b88 |
+| `.hudmapsharedalltypes` | FUN_00285590, FUN_00293df0 |
+| `.hudnitro` | base only |
+| `.hudnitroshared` | not found by the key scan |
+| `.hudnitrosharedm` | not found by the key scan |
+| `.hudnitrosharednumviewports` | FUN_00276050, FUN_0027a768 |
+| `.hudpowerup` | FUN_0028bfe8, FUN_0027b130 |
+| `.hudpowerupshared` | FUN_0028c140, FUN_00275d90 |
+| `.hudrankdisplay` | base only |
+| `.hudrankdisplayshared` | FUN_0027cc28, FUN_002928f0, FUN_00275d90 |
+| `.hudrankdisplaysharednumviewports` | FUN_00274ff8 |
+| `.hudrearviewmirror` | base only |
+| `.hudrearviewmirrorshared` | FUN_00293df0, FUN_00285590 |
+| `.hudspeedometer` | base only |
+| `.hudspeedometershared` | FUN_00275d90, FUN_0028c140 |
+| `.hudspeedometersharednumviewports` | FUN_00276050, FUN_0027a768 |
+| `.hudsplashdynamictext` | FUN_00297608 |
+| `.hudsplashimage` | not found by the key scan |
+| `.hudsplashtext` | not found by the key scan |
+| `.hudsplashtranslatedtext` | FUN_00297608 |
+| `.hudssturbo` | base only |
+| `.hudssturboshared` | FUN_0028cf00, FUN_0028e988 |
+| `.hudssturbosharednumviewports` | FUN_00276050, FUN_0027a768 |
+| `.hudturningindicator` | not found by the key scan |
+| `.hudturningindicatorshared` | not found by the key scan |
+| `.hudzonemeter` | base only |
+| `.hudzonemetershared` | FUN_0029ad18 |
+| `.hudzonemetersharednumviewports` | FUN_00276050, FUN_0027a768 |
+| `.mchudclock` | base only |
+| `.mchudclockshared` | FUN_00275d90, FUN_0028c140 |
+| `.mchudclocksharednumviewports` | FUN_00274ff8 |
+| `.mchudtimer` | base only |
+| `.mchudtimershared` | FUN_0028e988, FUN_0028cf00, FUN_00275d90 |
+| `.mchudtimersharednumviewports` | FUN_00274ff8 |
+| `.mcpopupmgr` | FUN_0029cb10 |
+| `.txt` | not found by the key scan |
+
+- **FUN_0029cb10**: `Offset Scaling X` f32 +0x18; `Offset Scaling Y` f32 +0x1c; `Scale` f32 +0x20; `AmbientLight` vec3 +0x430; `Light1Diffuse` vec4 +0x440; `Light1Dir` vec3 +0x450; `GlowZoom` f32 +0x45c; `GlowPos` vec2 +0x460
+- **FUN_002741c8**: `Left` s32 +0x1c; `Right` s32 +0x20; `Top` s32 +0x14; `Bottom` s32 +0x18; `FadeInLength` f32 +0x24; `OnLength` f32 +0x28; `FadeOutLength` f32 +0x2c; `ScrollRate` f32 +0x30
+- **FUN_00275d90**: `BlinkThreshold` f32 +0x10; `BlinkRate` f32 +0x14; `FirstPiePieceStartAngle` f32 +0x18; `PiePieceAngle` f32 +0x1c; `RegularColor` vec4 +0x20; sub-object at +0x30 (FUN_00275ea0): `<name>.Segment_Witdth`, `<name>.Segment_Height`, `<name>.Segment_X`, `<name>.Segment_Y`, `<name>.Center_X`, `<name>.Center_Y`
+- **FUN_00276050**: `Scaling` f32 +0x10
+- **FUN_00274ff8**: `DescScale` f32 +0x10; `MainScale` f32 +0x14
+- **FUN_00279a18**: `ScreenScale` f32 +0x58
+- **FUN_00279b28**: `RedColor` vec4 +0x30; `BlueColor` vec4 +0x40; sub-object at +0x10 (FUN_00279be0): `<name>.Segment_Width`, `<name>.Segment_Height`, `<name>.Segment_X`, `<name>.Segment_Y`; sub-object at +0x20 (FUN_00279be0): `<name>.Segment_Width`, `<name>.Segment_Height`, `<name>.Segment_X`, `<name>.Segment_Y`
+- **FUN_0027a478**: `NumberPosX` s32 +0x34; `NumberPosY` s32 +0x38
+- **FUN_0027a580**: `RedlineColor` vec4 +0x30; sub-object at +0x10 (FUN_0027a618): `<name>.Segment_Width`, `<name>.Segment_Height`, `<name>.Segment_X`, `<name>.Segment_Y`; sub-object at +0x20 (FUN_0027a618): `<name>.Segment_Width`, `<name>.Segment_Height`, `<name>.Segment_X`, `<name>.Segment_Y`
+- **FUN_0027a768**: `Scaling` f32 +0x10; `NumberScaling` f32 +0x14
+- **FUN_0027b130**: `sizeX` s32 iVar1 + 0x4c; `sizeY` s32 iVar1 + 0x50; `ActivePosX` s32 iVar1 + 0x60; `ActivePosY` s32 iVar1 + 100; `ActiveSizeX` s32 iVar1 + 0x68; `ActiveSizeY` s32 iVar1 + 0x6c; `transTimeLimit` f32 iVar1 + 0x74; `startAlpha` f32 iVar1 + 0x7c; `endAlpha` f32 iVar1 + 0x80; `timeLimit` f32 iVar1 + 0x3c; `delayLimit` f32 iVar1 + 0x44; `timeMultiplier` f32 iVar1 + 0x48
+- **FUN_0027caf0**: `SecondXPos` s32 +0xb0; `SecondYPos` s32 +0xb4
+- **FUN_0027cc28**: `OtherColor` vec4 +0x10; `OffsetX` s32 +0x20; `OffsetY` s32 +0x24; `PulseRate` f32 +0x28
+- **FUN_00284cf8**: `MapScreenSize` s32 +0x40
+- **FUN_00288b88**: `StandardOpacity` f32 +0x10; `TriangleZoom` f32 +0x14; `PlayerTriangleZoom` f32 +0x18; `CircleZoom` f32 +0x1c; `FlagZoom` f32 +0x20; `BackgoundColor` vec4 +0x30
+- **FUN_00287a50**: `MapZoomClose` f32 +0x10; `MapMedium` f32 +0x14; `MapZoomFar` f32 +0x18; `MapZoomAutoClose` f32 +0x1c; `MapZoomAutoFar` f32 +0x20; `TriangleZoom` f32 +0x24; `PlayerTriangleZoom` f32 +0x28; `CircleZoom` f32 +0x2c; `FlagZoom` f32 +0x30; `BorderRadius` f32 +0x34; `BorderScale` f32 +0x38; `LowerZoomThreshold` f32 +0x3c; `UpperZoomThreshold` f32 +0x40; `AutoZoomSmoothing` f32 +0x44; `BackgoundColor` vec3 +0x48; `RegularBorderColor` vec4 +0x60; `CopWarningBorderColor1` vec4 +0x70; `CopWarningBorderColor2` vec4 +0x80; `CopWarningBlinkSpeedModifier` f32 +0x90; `TeamRedBorderColor` vec4 +0xa0; `TeamBlueBorderColor` vec4 +0xb0; sub-object at +0xc0 (FUN_00287d60): `<name>.Segment_Witdth`, `<name>.Segment_Height`, `<name>.Segment_Border_X`, `<name>.Segment_Border_Y`, `<name>.Segment_Mask_X`, `<name>.Segment_Mask_Y`
+- **FUN_00285590**: `CheckpointIconBkgZoomMultiplier` f32 +0x10; `ActiveCheckpointBlinkSpeedModifier` f32 +0x14; `FlagBlinkSpeedModifier` f32 +0x18; `RacerIconBkgZoomMultiplier` f32 +0x1c; `PlayerColor` vec4 +0x20; `OtherHumansColor` vec4 +0x30; `OpponentColor` vec4 +0x40; `CopColor1` vec4 +0x50; `CopColor2` vec4 +0x60; `TeamRedIconColor` vec4 +0x70; `TeamBlueIconColor` vec4 +0x80; `RacerOutlineColor` vec4 +0x90; `FlagColor` vec4 +0xa0; `IconNameColor` vec4 +0xb0; `CruisingHookScale` f32 +0xc0; `CruisingHookScaleMax` f32 +0xc4; `CruisingHookColor` vec4 +0xd0; `CruisingHookColorSelected` vec4 +0xe0; `FillerScale` f32 +0xf0; `FillerScaleMax` f32 +0xf4; `FillerColor` vec4 +0x100; `FillerColorSelected` vec4 +0x110; `TokyoRaceColor` vec4 +0x120; `TokyoRaceSelectedColor` vec4 +0x130; `GarageIconScale` f32 +0x140; `GarageIconScaleMax` f32 +0x144; `GarageColor` vec4 +0x150; `GarageColorSelected` vec4 +0x160; `MoverIconScale` f32 +0x170; `MoverIconScaleMax` f32 +0x174; `MoverColor` vec4 +0x180; `MoverColorSelected` vec4 +400; `TournIconScale` f32 +0x1a0; `TournIconScaleMax` f32 +0x1a4; `TournColor` vec4 +0x1b0; `TournColorSelected` vec4 +0x1c0; `TournTypeRestColor` vec4 +0x1d0; `TournTypeRestColorSelected` vec4 +0x1e0; `TournTypeRestColorWrongCar` vec4 +0x1f0; `TournTypeRestColorWrongCarSelected` vec4 +0x200; `TournClassRestColor` vec4 +0x210; `TournClassRestColorSelected` vec4 +0x220; `TournClassRestColorWrongCar` vec4 +0x230; `TournClassRestColorWrongCarSelected` vec4 +0x240; `SideQuestZoom` f32 +0x250; `SideQuestZoomMax` f32 +0x254; `CultureClassColor` vec4 +0x260; `CultureClassColorSel` vec4 +0x2d0; `SUVClassColor` vec4 +0x270; `SUVClassColorSel` vec4 +0x2e0; `PerfClassColor` vec4 +0x280; `PerfClassColorSel` vec4 +0x2f0; `LuxuryClassColor` vec4 +0x290; `LuxuryClassColorSel` vec4 +0x300; `MuscleClassColor` vec4 +0x2a0; `MuscleClassColorSel` vec4 +0x310; `ChopperClassColor` vec4 +0x2b0; `ChopperClassColorSel` vec4 +800; `SportBikeColor` vec4 +0x2c0; `SportBikeColorSel` vec4 +0x330; `nonCurrentSQ` vec4 +0x340; `nonCurrentSQSelected` vec4 +0x350; `ActiveCheckointColor` vec4 +0x380; `InactiveCheckointColor` vec4 +0x390; `LastCheckpointColor` vec4 +0x3a0; `LastLapCheckpointColor` vec4 +0x3b0; `SecondNextCheckointColor` vec4 +0x3c0; `RegularHeightBkgColor` vec4 +0x3d0; `DifferentHeightBkgColor` vec4 +0x3e0; sub-object at +0x3f0 (FUN_00285ec8): `<name>.Left`, `<name>.Bottom`, `<name>.Width`, `<name>.Height`; sub-object at +0x3f4 (FUN_00285ec8): `<name>.Left`, `<name>.Bottom`, `<name>.Width`, `<name>.Height`; sub-object at +0x3f8 (FUN_00285ec8): `<name>.Left`, `<name>.Bottom`, `<name>.Width`, `<name>.Height`; sub-object at +0x3fc (FUN_00285ec8): `<name>.Left`, `<name>.Bottom`, `<name>.Width`, `<name>.Height`; sub-object at +0x400 (FUN_00285ec8): `<name>.Left`, `<name>.Bottom`, `<name>.Width`, `<name>.Height`
+- **FUN_0028bfe8**: `ScreenSize` s32 +0x38; `ActivePosX` s32 +0x54; `ActivePosY` s32 +0x58
+- **FUN_0028c140**: `RegularColor` vec4 +0x10; `InvertedColor` vec4 +0x20
+- **FUN_00293df0**: `FieldOfView` f32 +0x10; `HeadlightsScaleFactor` f32 +0x1c; `HeadlightsNearClippingDist` f32 +0x14; `FarClippingPlane` f32 +0x18; `YAxisScaleFactor` f32 +0x20; `RegularHeadlightColor` vec4 +0x60; `CopColor1` vec4 +0x70; `CopColor2` vec4 +0x80; sub-object at +0x30 (FUN_00293fb0): `<name>.Segment_Witdth`, `<name>.Segment_Height`, `<name>.Segment_Frame_X`, `<name>.Segment_Frame_Y`, `<name>.Segment_Mask_X`, `<name>.Segment_Mask_Y`; sub-object at +0x48 (FUN_00293fb0): `<name>.Segment_Witdth`, `<name>.Segment_Height`, `<name>.Segment_Frame_X`, `<name>.Segment_Frame_Y`, `<name>.Segment_Mask_X`, `<name>.Segment_Mask_Y`
+- **FUN_00297608**: `BlendColor` vec4 +0x30
+- **FUN_0028cf00**: `LowerHighlightThreshold` f32 +0x30; `UpperHighlightThreshold` f32 +0x34; `HighlightTurboColor` vec4 +0x10; `HighlightBurnoutColor` vec4 +0x20; sub-object at +0x38 (FUN_0028d008): `<name>.Segment_Witdth`, `<name>.Segment_Height`, `<name>.Segment_Background_X`, `<name>.Segment_Background_Y`, `<name>.Segment_TurboBar_X`, `<name>.Segment_TurboBar_Y`, `<name>.BarActualHeightInPixels`, `<name>.BarOffsetFromBottom`; sub-object at +0x58 (FUN_0028d008): `<name>.Segment_Witdth`, `<name>.Segment_Height`, `<name>.Segment_Background_X`, `<name>.Segment_Background_Y`, `<name>.Segment_TurboBar_X`, `<name>.Segment_TurboBar_Y`, `<name>.BarActualHeightInPixels`, `<name>.BarOffsetFromBottom`
+- **FUN_0028e988**: `LowerHighlightThreshold` f32 +0x30; `UpperHighlightThreshold` f32 +0x34; `ExtraTimeFadeOutStart` f32 +0x38; `ExtraTimeFadeOutDone` f32 +0x3c; `RunningOutOfTimeColor` vec4 +0x10; `ExtraTimeColor` vec4 +0x20
+- **FUN_0029ad18**: `ZoneBarColorActive` vec4 +0x10; `FlashRate` f32 +0x20; sub-object at +0x24 (FUN_0029add8): `<name>.Segment_Witdth`, `<name>.Segment_Height`, `<name>.Segment_Background_X`, `<name>.Segment_Background_Y`, `<name>.Segment_TurboBar_X`, `<name>.Segment_TurboBar_Y`, `<name>.Segment_Canister_X`, `<name>.Segment_Canister_Y`, `<name>.BarActualHeightInPixels`, `<name>.BarOffsetFromBottom`
+- **FUN_002928f0**: `OtherColor` vec4 +0x10; `OffsetX` s32 +0x20; `OffsetY` s32 +0x24; `PulseRate` f32 +0x28

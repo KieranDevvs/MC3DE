@@ -312,8 +312,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-92 HUD component tunes (`.hud*`, `.mchud*`: speedometer, map, lap counter, rank, nitro, gear, damage,
       rear-view mirror, splash texts) incl. split-screen `*sharednumviewports` variants (partial: the HUD frame (512x448),
       anchors/safe area, the speedometer, tachometer, gear indicator and the local map's background (border, mask, city map, zoom) are traced
-      and drawn (docs/formats/hud.md, hud.rs, `mc3de hud`); the other
-      components are open)
+      and drawn (docs/formats/hud.md, hud.rs, `mc3de hud`); the field registrations of the other components
+      (arrow / popups, chat box, damage / pie gauges, drop counter, flag, lap counter, rank, maps, indicators, power-ups,
+      rear-view mirror, splash texts, turbo, timer / clock, zone meter) are mapped in hud.md; `.hudhud`,
+      `.hudsplashimage` / `.hudsplashtext`, `.hudturningindicator*`, `.hudnitroshared*` registrations and drawing
+      those components are open)
 - [x] F-93 String tables (`.strtbl` 9) and per-language text (`navtitle*_{en,de,fr,es,it,jp}.txt`), `.csv` (526): `.strtbl`
       decoded and exported per language; navtitle files are localised UI layouts and the csv files plain text, both
       described in docs/formats/strings.md (their use: F-92 HUD layouts, F-94 subtitles, F-74 unlock rules)
