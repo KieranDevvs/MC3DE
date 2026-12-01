@@ -114,5 +114,12 @@ frame +0x48, skeleton +0x4C, animation +0x50, phase +0x54):
   the camera; a loaded actor applies it to its skeleton (FUN_00458C88, then the skeleton's update), a `ref` actor
   hands it to the world's vt+0x34 with its matrix;
 - draw FUN_003146C8: visible, non-`ref` actors through the world's vt+0x2C (model, skeleton, matrix).
-So actor `.anim` frames are skeleton poses (FUN_00458C88 maps the frame's values onto the skeleton; its channel layout
-is not traced).
+So actor `.anim` frames are skeleton poses. FUN_00458C88(frame, skeleton, flag) maps a frame's values onto the
+bones (skeleton definition: u16 bone count, byte 2 = the number of translation values, u16 at +4, byte 3; bone records
+of 0x44 bytes with a flag word at +0x10; pose matrices of 0x40 bytes, Euler angles kept at +0x30):
+- general case: a translation stream starts at value 0 and a rotation stream at value = byte 2. Bone by bone, flags
+  0x80 / 0x100 / 0x200 take the translation x / y / z (into the pose matrix's +0x24 / +0x28 / +0x2C) from the
+  translation stream, flag 1 takes all three rotations, otherwise flags 2 / 4 / 8 take rotation x / y / z (missing
+  axes 0) from the rotation stream; the matrix is built from the XYZ Euler angles by FUN_00240040;
+- fast case (byte 2 = 3, byte 3 = 0, u16 at +4 = 3 × bones): 3 values, then 3 Euler angles per bone; with the flag,
+  the root position comes from FUN_00458FD8 (into bone 0's +0x24..+0x2C).
