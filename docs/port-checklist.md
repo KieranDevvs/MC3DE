@@ -136,7 +136,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-05 Mipmaps exported for all textures (or generated) and used by the engine
 - [x] F-06 `.fonttex` (24) font textures and glyph metrics decoded with the loader (FUN_002BC048) and
       draw semantics: header fields, glyph offsets and the `_NNs` outline pages (docs/formats/strings.md)
-- [ ] F-07 `texture/` folder and `vehicle/shared_texture`, `shared_stripes` (vinyls, decals) decoded
+- [ ] F-07 `texture/` folder and `vehicle/shared_texture`, `shared_stripes` (vinyls, decals) decoded (partial: every `.tex`
+      (1,718, incl. `texture/`) converts; `resources/vehicle/decal.ppf` gives 143 textures from its slots' object
+      areas; `shared_tex.ppf` only 4 of 21 slots: slots 0-16 hold texel data without an object area, presumably
+      the 29 names in `tune/vehicle/customdata/shared_vehicle_textures.txt` described from resident car packs (not
+      traced); vinyl artwork packs are Flash `.pck` files (F-90))
 - [ ] F-08 `psx2icon` memory-card icon (only for a faithful "save icon" look; optional)
 
 ### Models and geometry
