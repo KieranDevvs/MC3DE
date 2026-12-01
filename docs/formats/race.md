@@ -47,6 +47,13 @@ Random races (packed checkpoints DAT_006C2D20, 6 bytes each, set by FUN_003161F0
 b = a + a/3 (a + 5 when a ≥ 15), c = byte 6, position from the road graph (byte 4 / 255 along road ushort 2,
 FUN_00501EB8), +0x128 = 5.0. So b, the marker radius, follows a, which reads as a road half-width.
 
+Leads for the progress logic (not yet followed): `NumOfLaps` is stored at race +0x664 (readers: race setup
+FUN_003D3A68, the race editor FUN_003F8728/FUN_003F9008, FUN_003D1508, FUN_003F24C0, the HUD at 0x27B5A8/0x27C7A8);
+AI routes get their own lap count through FUN_00407C88 (+0x14 laps, +0x16 laps − 1). The HUD lap counter
+(hudLapCounter, draw FUN_0027B860, tunes `lap_counter_*`, fonts spaceout-bold / fe_font) draws from its own state
+(+0x98/+0xA0 lap values, per-lap times +0xC0..) and the race manager at +0xE8 (+0x12E0), filled by an event path
+still to trace.
+
 ## `.rinf`
 
 Race info summary (City, Time, Weather, RaceType, densities, ForcedCar, StartBeaconPosition, OpponentCount, NumLaps,
