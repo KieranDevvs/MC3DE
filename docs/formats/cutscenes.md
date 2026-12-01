@@ -55,9 +55,12 @@ f32 x3             -> anim +0x0C, +0x10, +0x14
 frames x (values [+6] floats [+ vec3])   (FUN_00458840)
 ```
 
-Shipped: 306 files with flags 0 and 10 values, 59 looping (flags 1) with 10, 33 with flags 0 and 20. The cameras'
-10 values hold e.g. position, rotation, 35.0 (likely the field of view), 1.416, and two unused 0xCDCDCDCD words;
-what each value drives is the cutscene player's (not traced). The 21 `.sanim` files use the tag `aniD`, which this
+Shipped: 306 files with flags 0 and 10 values, 59 looping (flags 1) with 10, 33 with flags 0 and 20. Observed
+ranges over every 10-value `cscamera.anim` (not yet tied to the player's code): values 0..2 within ±19 m (a position
+in the scene's frame), value 3 in ±π, value 4 in ±π/2, value 5 in ±π (three Euler angles; the ±π/2 one looks like
+pitch), value 6 in 20..60 (35 typical; likely the vertical field of view in degrees), value 7 in 1.26..1.42, and
+values 8 / 9 always 0xCDCDCDCD (unused fill). The three header floats (e.g. 0.518, −0.360, −13.349 in
+`atl_eor_02`) are not traced either. The 21 `.sanim` files use the tag `aniD`, which this
 loader does not accept.
 
 The `.sanim` files are not used: each of the 21 sits beside an `.anim` of the same name (racestart and test
