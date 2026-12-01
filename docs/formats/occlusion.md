@@ -52,3 +52,14 @@ Despite the name, `city/<city>/<city>_pvs.aib` is not visibility data: it is a s
 the same TSV1 chunk format as `<city>_city.aib` (roadgraph.md; same tags 0x410C, 0x4100, 0x4108, 0x4101, 0x4109,
 0x4107…; San Diego 22,394 vertices against 3,525). The game never opens it: the only `.aib` name it builds is
 `%s_city` (strings at 0x66DF4A.., the road graph loader), and no string contains `_pvs`. It is an unused export.
+
+## `activate` and occluder selection (FUN_0039DC38)
+
+`activate` is read as a float activation distance (geom +0x1C). An occluder is considered for the current frustum
+only when the camera's horizontal (xz) distance to its sphere centre is at most
+(activate, or 40 when activate ≤ 1) × 2.49 (DAT_00618584, initialised data) + the sphere radius; at most 8 occluders
+are kept per frustum (+0x8A0 < 8). The occluder is skipped when its sphere fails the camera test FUN_0039EBC0. Its
+planes: every face that faces the camera (camera − face vertex · face normal ≥ 0) adds its plane (FUN_0039D6D0)
+and toggles its edges in a mask; the edges left set once (silhouette edges, unless both ends are clipped,
+mask 0x555) each add a plane through the camera and that edge, oriented by the face winding. Primitives (flat
+polygons) use their own +0x18 the same way.
