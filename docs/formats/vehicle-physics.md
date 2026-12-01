@@ -630,3 +630,21 @@ FUN_002EE8B8 / FUN_002EEED0 tests either index against **6 = water**: a wheel on
 emitter (up to 10 particles a frame, count from the wheel's speed: (|v|·1.05 − 0.5)·3 with the fraction carried in
 DAT_006162CC), using `tune/vehicle/shallowWaterParticle` / `deepWaterParticle`. The other indices select
 the wheel birth rules (FUN_001F6128 / FUN_001F6230; particles.md, "Wheel surface particles").
+
+## Nitrous (car +0x184; V-05)
+
+Object built by the player-vehicle setup (0x50BF74: FUN_002E08A0(obj, a1 = owner +0xE8 …, owner, tune = pack +0x84 …),
+stored at car +0x184 at 0x50BF7C): +0x04 tune, +0x08 owner, +0x0C player index; state +0x10, +0x14, +0x1C, charge
++0x24 (1 = full), firing byte +0x28, available byte +0x29.
+
+- Can fire (FUN_002E14D0): car +0x14C bit 4 clear, car vt+0x34 (car +0x15C == 0, free driving), +0x29 set, charge
+  ≥ 1 and not already firing (+0x28 == 0). The NITRO action (controls.md §3) then sets flag 0x4, whose consumer
+  FUN_002E1560 fires: FUN_002E12F0 sets +0x28 = 1, +0x10 = 0, charge = 1, owner +0xC → +0x44 = 1, starts the
+  camera shake (FUN_005145E8 with +0x34 / +0x38) for the local player and plays the nitro sounds.
+- Update (FUN_002E0CA8, skipped in game state 5 and when DAT_00619B00 == 5): while firing, charge −= dt / tune +0x08
+  (the burn time); at ≤ +0x40 (0) it stops (FUN_002E12D8). The thrust is F = −f(charge, tune +0x00) · tune +0x04 ·
+  throttle (car +0x70) · (wheels in contact / wheel count), along the body's z row (phInst +0x28..+0x30), added with
+  FUN_0057AFB0; f = FUN_0041CF50 (not decoded yet). The rest of the update (+0x14 → tune +0x30 at |tune +0x30| /
+  tune +0x28 per second, +0x1C = tune +0x3C) drives the visual / audio state.
+- Not traced yet: what sets +0x29 (a nitrous upgrade?) and the recharge, and the tune object's fields / source.
+
