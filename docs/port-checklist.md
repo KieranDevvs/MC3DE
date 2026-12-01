@@ -84,7 +84,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       from its main pack, as a convex hull in model space; bound.vt+0x28(ModelOffset) is traced: FUN_0046BCA8 stores
       it as the bound's CG offset, and FUN_004DAE98 places the instance at body − R·offset, so the geometry stays in
       model space and the rigid body (pivot, velocity and gravity point) is at ModelOffset (z = axle midpoint);
-      carsim sets that as the Rapier centre of mass, and the arcade pivots use r = P − body position), the wheel mounts (the vehicle skeleton's wheel bone positions, the same records the
+      the arcade pivots use r = P − body position. Interim: applying the offset as the Rapier centre of mass made
+      wide cars yaw slightly during straight acceleration and catch wall ends (V-11: Saleen S7, Hummer, Yukon,
+      Fleetline stopped dead near the Atlanta garage spawn; the build before the change drives through), so
+      `CarSim::cg_offset` is held at zero (model-origin pivot) until the cause is found), the wheel mounts (the vehicle skeleton's wheel bone positions, the same records the
       tyre export uses; slot → bone order from the game's naming: the vehicle-model builder FUN_0021F988 fills a
       left array with `whl_l%d` and a right array with `whl_r%d` bone records (0x1C bytes, bone index +8, position
       +0x10), and the skeletons name whl_l0 / whl_r0 front and whl_l1 / whl_r1 rear, so whl0 = left front, whl1 =
@@ -717,10 +720,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (`scratch`-style run of every `vp_*.dat`: export, then 2 s full throttle from the Atlanta garage spawn):
       94 player vehicles; 79 drive with carsim (e.g. Viper 94 km/h, Zonda 116 km/h after 2 s); the 15 two-wheelers
       (Aprilia, Ducatis, Ninja, choppers incl. the WCC and DUB ones, the KWZ cop bike) do not start: the export finds
-      no 4-tyre layout and bikes are not ported (V-09). Open: four wide or low cars (Saleen S7, Hummer, Yukon,
-      Fleetline) stop dead at ~70 km/h where the front wheel drops from sidewalk to road ~17 m from that spawn: the
-      chassis hull hits the curb step (all wheels' ground speed 21.7 → 1 m/s in one frame); not yet investigated
-      whether the hull, the step geometry or Rapier contact is at fault)
+      no 4-tyre layout and bikes are not ported (V-09). Four wide cars (Saleen S7, Hummer, Yukon, Fleetline)
+      stopped dead ~17 m from that spawn: contact dumps showed the hull catching the end face of a wall at x ≈ 310,
+      z ≈ 156.3. Three were a regression from the CG-offset pivot (they yawed during straight acceleration; GU-16)
+      and drive again with it held at zero; the Fleetline still clips that wall end, as it did before the change
+      (open: likely its width plus the spawn heading))
 
 ## 9. World (`W`)
 
