@@ -220,7 +220,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       interim: whether the debris is fogged: the fog switch is
       traced (FUN_0052EE00 sets bit 0x8 of the draw-state word, which VU program 20 tests for per-vertex fog with the
       mem 32 parameters, vu1.md), but the debris draw (FUN_001CEED0's state set-up) does not call it, so it inherits
-      the previous drawer's setting, which is not traced
+      the previous drawer's setting, which is not traced: FUN_001CEED0 is slot +0x14 of the manager's vtable
+      (0x623F48; the manager DAT_00614638 from FUN_001CE4D8) and calls the paper draw FUN_001F1A58 → FUN_001F2A90
+      itself, so the manager runs from a per-pass list of scene objects in registration order; the frame's update
+      block at 0x1A3C78.. (FUN_003920C8, FUN_0038D330, FUN_001F14F8) is the update phase, not the draw
 - [x] GU-27 Particle fog in the engine (`mc3::particlefog`): sprites are view-aligned squares of half-size
       0.25 × `m_particleSize` at the centre's depth, now traced (VU1 program 21, the sprite microprogram started by
       MSCAL 0x0C: clip-space corner offsets from the table FUN_0052C998 builds, ±0.25 × the projection scales × w;
