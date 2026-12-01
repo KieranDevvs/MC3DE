@@ -200,7 +200,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       %2, texgen reflect, `ps2blend Cs Cd As Cd`, basecolor 255,255,255,127, alpharef 127 / rgbonly; (3) texture
       %0 (the diffuse), lighting dir, `ps2blend 0 0 As Cs` (= Cs), alpharef 5 GREATER, failalpha depthonly. The
       `.shadert` parser (FUN_002B0AC0) resolves texture names through the texture dictionary DAT_0070E56C vt+0x0C;
-      `%n` parameters are bound per material instance. Interim: the reflection pass (texgen reflect with texture %2 = none) is
+      `%n` parameters are bound per material instance; a parameter the .type leaves unset is looked up by the name
+      "none" (FUN_002AFC18 → DAT_0070E56C vt+0x0C into the pass +0x08), and no texture of that name ships, so
+      the pass gets whatever the dictionary returns for a missing name (not traced: null or a default). Interim:
+      the reflection pass (texgen reflect with texture %2 = none) is
       not drawn; the interior / ads / people meshes (`train_inside` / `train_people`: alpharef 5, failalpha
       depthonly; `train_ads`: alpha always, rgb only) and `train_shadow` are drawn opaque (R-08/R-09); a `type: box` bound's box as centroid ± size / 2 is now traced (the reader
       FUN_0046D8A0 → FUN_0046DB00 makes the 8 vertices centroid + corner[i] × size; the static initialiser at
