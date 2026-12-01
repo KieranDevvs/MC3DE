@@ -403,7 +403,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       every 0x79FF88 / 0x7A00B8 tag at any 4-byte alignment, and the 7 unresolved placements (null or 0x7A0090-less
       definitions) are elsewhere in the city. So the resident data has no ground for that tile; nor does the garage
       library (`atlanta_midnight_clear_garage_props.pck`: 12 class-1 parts, the garage interior at x 310..330,
-      z 129..155). Open: where the game gets it (or whether the PS2 shows the hole too). Open: load it, and keep the mirrored geometry to a reflection pass)
+      z 129..155). Open: where the game gets it (or whether the PS2 shows the hole too). The
+      mirrored skyline is ordinary geometry in the decal slot (+0x1C, pass 8) far below the streets (e.g. meshes
+      0x57E2F0 / 0x586140, y −208 / −279 to −17), normally hidden by the road through the depth test, so it needs no
+      separate pass; it only shows through the missing tile)
 - [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
 - [ ] F-34 Remaining city shader types (`0x007A1FC8` tint, `0x007B21F8`, `water`, `road_reflector`, texture
       scroll/animation, light shafts, flare light maps, specular)
