@@ -162,9 +162,14 @@ public sealed class ModelLoader
 
         var lods = CarDefinition.FindLodDescriptors(data);
         var shaders = CarDefinition.ReadShaders(data);
-        // Material colours by shader template, as 1x1 textures so the existing texture path renders them.
+        var shaderTextures = CarDefinition.ReadShaderTableFull(data);
+        // A shader's named texture when it is a plain .tex on the disc (shared car textures such as taillights,
+        // grilles, fog lights, carbon fibre); otherwise the template's preview colour (GU-12).
         List<string?> Colours(Mesh m) => m.Materials.Select(mat =>
         {
+            if (shaderTextures is not null && mat.ShaderIndex < shaderTextures.Count && shaderTextures[mat.ShaderIndex].Texture is { } texName
+                && ResolveTexture("vehicle/shared_texture/", texName + ".tex") is { } texPath)
+                return (string?)texPath;
             string template = mat.ShaderIndex < shaders.Count ? shaders[mat.ShaderIndex].Template : "unknown";
             var c = CarDefinition.PreviewColour(template);
             string key = $"colour:{template}";

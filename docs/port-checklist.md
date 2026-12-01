@@ -88,7 +88,8 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [x] GU-10 City blend-pass alpha reference `DAT_00615B3C` = 0xCC in the image (no writer; read at 0x24B9CC and
       0x256984), i.e. AREF 102 of 128 for the foliage pass 0x40
 - [ ] GU-11 Window layer bake in the WPF viewer (mean colour) — viewer only, engine is exact
-- [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics)
+- [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
+      shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull)
 
 ## Done: Hear the Game
 
@@ -139,8 +140,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-07 `texture/` folder and `vehicle/shared_texture`, `shared_stripes` (vinyls, decals) decoded (partial: every `.tex`
       (1,718, incl. `texture/`) converts; `resources/vehicle/decal.ppf` gives 143 textures from its slots' object
       areas; `shared_tex.ppf` only 4 of 21 slots: slots 0-16 hold texel data without an object area, laid out by
-      `psx2icon/shared_tex.xbpmap` (slot, offset, name, size) and described by the car packs' texture objects
-      (TEX0) — joining the two is the next step; vinyl artwork packs are Flash `.pck` files (F-90))
+      `psx2icon/shared_tex.xbpmap` (slot, offset, name, size); the same images are plain `.tex` files in
+      `vehicle/shared_texture/texture/`, which the car export now binds by name; vinyl artwork packs are Flash `.pck` files (F-90))
 - [ ] F-08 `psx2icon` memory-card icon (only for a faithful "save icon" look; optional)
 
 ### Models and geometry

@@ -61,6 +61,13 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
 - **Texture bindings** are separate objects (vtable `0x007A1260`), one per texture parameter: named
   textures (`vp_shadow`, `fx_carbon_fiber`, `exh_01`, `vp_<car>_trim`) or runtime slots filled by the game
   (`__envmap__`, `__decal__`, `__logo__`, `__metalflake__`, `__licenseplate__`, `__specular__`).
+- A shader instance's **+0x10** points at its binding array; its leading entries are texture bindings
+  `{ vtable 0x007A1260, u8 2, u16 1, ptr name, ptr texture }` (tag shifted by the pack's tag set).
+  `CarDefinition.ReadShaderTableFull` reads each shader's first named texture. The texture pointer is either a
+  runtime address (0x016Dxxxx: the shared car textures, `vehicle/shared_texture/texture/<name>.tex` on the disc —
+  taillight `tl1elgte_NN`, `grill_NN`, `fog_light_NN`, `suspension_00`, `fx_carbon_fiber`, `vp_shadow`; the export
+  binds these) or an in-pack object with vtable 0x007A14A0 that is empty on the disc (filled at runtime), e.g.
+  `vp_<car>_trim`, which therefore stays a preview colour. `none` and `window` name no texture.
 - Player cars are mostly **colour-driven**: `carpaint` takes the paint colour and metal-flake/decal/env maps
   at runtime; the executable has colour parameters such as `trim_color_r/g/b/a`. The viewer colours each
   material by template (`CarDefinition.PreviewColour`, default red paint).
