@@ -394,6 +394,43 @@ Each frame, with speed v = car +0xB0 and rigid body b (car +0x68 → +0xC):
 
 Wheel counters: FUN_0025F918 counts wheels in contact (+0x171); FUN_0025F958 counts wheels on the bump stop (+0x172).
 
+## Rigid body (0x57A000-0x57C800; car +0x68 → +0xC)
+
+Layout as read from the accessors:
+
+| Offset | Meaning |
+|---|---|
+| +0x00 | mass |
+| +0x04 | 1/mass |
+| +0x08 / +0x0C / +0x10 | inertia diagonal (body axes) |
+| +0x14 / +0x18 / +0x1C | inverse inertia diagonal |
+| +0x20 | max linear speed |
+| +0x24 | max angular speed |
+| +0x28 | linear momentum |
+| +0x34 | angular momentum |
+| +0x40 | velocity = momentum/mass (FUN_0057C170 / FUN_0057C108) |
+| +0x4C | angular velocity = R·I⁻¹·Rᵀ·L (FUN_0057C2B8, clamped to +0x24; FUN_0057C1D8 sets it from ω) |
+| +0x60 / +0x6C / +0x78 | rotation matrix rows |
+| +0x84 | position (centre of mass) |
+| +0x90 | force accumulator (FUN_0057A728 / FUN_0057A8A0) |
+| +0x9C | torque accumulator (FUN_0057AC30) |
+| +0xA8 / +0xB4 | extra force / torque terms (FUN_0057AF60) |
+| +0xC0..+0xE0 | accumulators folded at the step |
+| +0xE4 | positional push-out |
+| +0xF0 / +0xFC | impulse at a point: linear and r×J (FUN_0057A8F0) |
+| +0x1AC | physics-instance vtable (+0x34 apply impulse, +0x40 point velocity) |
+
+Helpers:
+- FUN_0057AFB0 adds a mass-scaled force: an acceleration.
+- FUN_0057B018 / B0E8 / B080 add a torque about the body's x / y / z axis, scaled by that axis's inertia: an
+  angular acceleration.
+- FUN_0057B000 adds a mass-scaled scalar to +0x94 (the y force).
+- FUN_0057B9C8: velocity at a point, plus the push-out velocity (+0xE4·60) along the contact normal when moving into it.
+- FUN_0057C558 clamps the linear speed to +0x20.
+- FUN_0057C060: step impulse = (F + J_lin)·dt + extra.
+- FUN_0057C610 clears the accumulators.
+- The integrator itself sits behind the instance vtable (+0x1AC) and is not traced yet.
+
 ## vehCarSim wrapper (0x2D4E00-0x2DF000)
 
 The wrapper drives the classes above and adds the arcade handling, whose tune is FUN_002D85A0: Turn*, Lean*,
