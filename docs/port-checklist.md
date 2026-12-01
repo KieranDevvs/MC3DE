@@ -335,7 +335,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       M+0x3828, bone matrix element 10), which the draw (0x2F85F0) uses for the front / rear tyre: the tyre's radius
       is the hub height at the model's own width (the export does this; e.g. the Aprilia 0.573 / 0.617). The setup
       then copies the rear bone's rest matrix over the front one's (FUN_002F6BF8, after the front scale), not
-      followed further. Still interim: the bike rims are seated like the cars' (outer faces flush), not traced
+      followed further. Still interim: the bike rims are seated like the cars' (outer faces flush). Traced so far (the
+      per-wheel matrices in FUN_002F8580): with +0xE4 set, the camber (+0x12EC / +0x12F0) and the tyre offset
+      (+0x12DC / +0x12E0) are forced to 0 and the (1, 2y, 2y) scale multiplies the wheel bone's spin matrix (the
+      rotation by the wheel angle +0x13C) instead of the wheel frame as on cars; the right-side array M+0x3844 is
+      empty on bikes. Open: whether the bike rim is drawn on that scaled bone or as a separate part
 - [x] GU-32 Camera effects (K-02) gate conditions, traced (camera.md "Camera effects"): car +0x15C bit 2 (special
       modes, 0 in free driving), DAT_006199F0 +4 == 3 (the game state machine's pause), the player +0xEC object
       (+0x2C 0 / +0x30 −1 at start); during a transition the effects apply to the blended transition camera
