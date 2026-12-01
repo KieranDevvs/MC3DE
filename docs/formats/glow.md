@@ -93,5 +93,8 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
   old alpha for failing ones (AFAIL RGB only).
 - Material overrides: `colorwrite rgb` (e.g. `doublesided`, water passes 2 / 3, city_specular) keeps the old
   alpha; `colorwrite rgba` (`hdr_object`) writes As; `colorwrite a` (water pass 1) writes only As.
-- Not traced yet: the frame clear value, the sky hat, props, trains, cars, particles and the HUD, so the engine
-  does not draw the glow yet.
+- Frame clear: with the sky hat, the view clears (FUN_0052A3F8 at 0x511890) to `m_clearColor` (FUN_0025C0C0, plus
+  the lightning flash) with **alpha 0** (no alpha byte is packed). The other branch (0x5118A8) clears to
+  DAT_0061C4B0, set by FUN_00257A78 from env +0xA0..+0xAC = `refl_bk_color` with alpha (a·255 + 1) >> 1.
+- Not traced yet: the sky hat, props, trains, cars, particles and the HUD, so the engine does not draw the glow
+  yet.
