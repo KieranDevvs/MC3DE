@@ -122,12 +122,29 @@ pub struct Renderer {
     pub color_format: wgpu::TextureFormat,
     /// MSAA sample count (1 = off); the frame is resolved into the output view.
     pub samples: u32,
+    /// Scene resolution relative to the output (R-22); != 1 renders offscreen and scales in the post pass.
+    pub render_scale: f32,
+    /// FXAA in the post pass.
+    pub fxaa: bool,
+    post_pipeline: wgpu::RenderPipeline,
+    post_layout: wgpu::BindGroupLayout,
+    post_sampler: wgpu::Sampler,
 }
 
-/// Per-size render targets: depth and, with MSAA, the multisampled colour buffer.
+/// Per-size render targets: depth and, with MSAA, the multisampled colour buffer; with a render scale or FXAA, the
+/// scene texture the post pass reads.
 pub struct Targets {
     depth: wgpu::TextureView,
     msaa: Option<wgpu::TextureView>,
+    scene: Option<(wgpu::TextureView, wgpu::BindGroup)>,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct PostUniform {
+    texel: [f32; 2],
+    fxaa: u32,
+    _pad: u32,
 }
 
 impl Renderer {
@@ -285,7 +302,53 @@ impl Renderer {
             anisotropy_clamp: 16,
             ..Default::default()
         });
-        Self { pipelines, camera_buffer, camera_group, material_layout, sampler, white, models: Vec::new(), color_format, samples }
+        let post_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("post.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("post.wgsl").into()),
+        });
+        let post_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("post"),
+            entries: &[
+                texture_entry(0),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                uniform_entry(2, wgpu::ShaderStages::FRAGMENT),
+            ],
+        });
+        let post_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("post"),
+            bind_group_layouts: &[Some(&post_layout)],
+            immediate_size: 0,
+        });
+        let post_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("post"),
+            layout: Some(&post_pipeline_layout),
+            vertex: wgpu::VertexState { module: &post_shader, entry_point: Some("vs_post"), compilation_options: Default::default(), buffers: &[] },
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &post_shader,
+                entry_point: Some("fs_post"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format: color_format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
+        let post_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        Self {
+            pipelines, camera_buffer, camera_group, material_layout, sampler, white, models: Vec::new(), color_format, samples,
+            render_scale: 1.0, fxaa: false, post_pipeline, post_layout, post_sampler,
+        }
     }
 
     /// Uploads a scene. Its instance transforms start as the scene's and can be replaced with [`Self::set_instances`].
@@ -400,7 +463,40 @@ impl Renderer {
     /// Renders all visible models into `color` (format = `color_format`) with the given depth view.
     /// Render targets for a `width` x `height` output.
     pub fn create_targets(&self, device: &wgpu::Device, width: u32, height: u32) -> Targets {
-        let (width, height) = (width.max(1), height.max(1));
+        let post = self.fxaa || (self.render_scale - 1.0).abs() > 1e-3;
+        let scale = if post { self.render_scale.clamp(0.25, 2.0) } else { 1.0 };
+        let width = ((width.max(1) as f32) * scale).round().max(1.0) as u32;
+        let height = ((height.max(1) as f32) * scale).round().max(1.0) as u32;
+        let scene = post.then(|| {
+            let view = device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("scene colour"),
+                    size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: self.color_format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default());
+            let uniform = PostUniform { texel: [1.0 / width as f32, 1.0 / height as f32], fxaa: self.fxaa as u32, _pad: 0 };
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("post"),
+                contents: bytemuck::bytes_of(&uniform),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("post"),
+                layout: &self.post_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.post_sampler) },
+                    wgpu::BindGroupEntry { binding: 2, resource: buffer.as_entire_binding() },
+                ],
+            });
+            (view, group)
+        });
         let msaa = (self.samples > 1).then(|| {
             device
                 .create_texture(&wgpu::TextureDescriptor {
@@ -415,13 +511,14 @@ impl Renderer {
                 })
                 .create_view(&Default::default())
         });
-        Targets { depth: create_depth(device, width, height, self.samples), msaa }
+        Targets { depth: create_depth(device, width, height, self.samples), msaa, scene }
     }
 
     pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, output: &wgpu::TextureView, targets: &Targets, frame: &Frame) {
+        let scene_out = targets.scene.as_ref().map_or(output, |(v, _)| v);
         let (color, resolve_target) = match &targets.msaa {
-            Some(m) => (m, Some(output)),
-            None => (output, None),
+            Some(m) => (m, Some(scene_out)),
+            None => (scene_out, None),
         };
         let depth = &targets.depth;
         let uniform = FrameUniform {
@@ -487,6 +584,24 @@ impl Renderer {
                 pass.set_pipeline(&p.color_filter);
                 pass.draw(0..3, 0..1);
             }
+        }
+        if let Some((_, group)) = &targets.scene {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("post"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: output,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.post_pipeline);
+            pass.set_bind_group(0, group, &[]);
+            pass.draw(0..3, 0..1);
         }
         queue.submit([encoder.finish()]);
     }

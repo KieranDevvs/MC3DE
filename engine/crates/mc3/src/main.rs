@@ -7,7 +7,8 @@
 //! Settings: settings.json in the user config folder (settings.rs); options here override it.
 //! Data:   [--data <dir>] engine data (default: MC3_DATA, else the nearest out/engine; see data.rs)
 //!             [--spawn x,z,heading]
-//! Common: [--backend vulkan|dx12|gl|metal] [--size 1280x720] [--msaa 1|4] [--shot out.png]
+//! Common: [--backend vulkan|dx12|gl|metal] [--size 1280x720] [--msaa 1|4] [--render-scale 0.25..2] [--fxaa]
+//!         [--shot out.png]
 //!         [--simulate steps --throttle -1..1 --steer -1..1]   headless physics run (with --shot)
 //!         [--script "secs:throttle:steer[:hs[:stick_y]];..."] scripted controls for --simulate (h handbrake, s stunt)
 //!         [--tune <dir>] tune folder (default <data>/../assets/tune)   [--switch city,time,weather] (with --shot)
@@ -139,6 +140,8 @@ fn parse_args() -> Result<Args> {
             "--sound-check" => out.sound_check = Some(value()?),
             "--data" => out.data = Some(value()?),
             "--msaa" => out.settings.msaa = value()?.parse()?,
+            "--render-scale" => out.settings.render_scale = value()?.parse()?,
+            "--fxaa" => out.settings.fxaa = true,
             "--size" => {
                 let s = value()?;
                 let (w, h) = s.split_once('x').context("--size WxH")?;
@@ -491,6 +494,8 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: args.backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
     let (adapter, device, queue) = pollster::block_on(gpu(&instance, None))?;
     let mut renderer = Renderer::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, args.settings.msaa_samples());
+    renderer.render_scale = args.settings.render_scale;
+    renderer.fxaa = args.settings.fxaa;
     game.upload(&mut renderer, &device, &queue);
     if let Some(s) = &args.switch {
         let v: Vec<&str> = s.split([',', '_']).collect();
@@ -576,6 +581,8 @@ impl App {
         config.present_mode = if self.args.settings.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
         surface.configure(&device, &config);
         let mut renderer = Renderer::new(&device, &queue, config.format, self.args.settings.msaa_samples());
+        renderer.render_scale = self.args.settings.render_scale;
+        renderer.fxaa = self.args.settings.fxaa;
         self.game.upload(&mut renderer, &device, &queue);
         let targets = renderer.create_targets(&device, config.width, config.height);
         self.gfx = Some(Gfx { window, surface, device, queue, config, targets, renderer });

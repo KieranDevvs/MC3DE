@@ -25,6 +25,10 @@ pub struct Settings {
     pub vsync: bool,
     /// Multisample anti-aliasing: 1 (off, as on the PS2) or 4 (the count every wgpu backend supports).
     pub msaa: u32,
+    /// Scene resolution relative to the window, 0.25..2 (1 = native).
+    pub render_scale: f32,
+    /// FXAA post filter.
+    pub fxaa: bool,
     /// "auto", "vulkan", "dx12", "metal" or "gl".
     pub backend: String,
     /// User volume sliders 0..1, multiplied onto the game's own mixer levels.
@@ -42,6 +46,8 @@ impl Default for Settings {
             window_mode: WindowMode::Windowed,
             vsync: true,
             msaa: 1,
+            render_scale: 1.0,
+            fxaa: false,
             backend: "auto".into(),
             volume_master: 1.0,
             volume_music: 1.0,
@@ -100,6 +106,7 @@ impl Settings {
     fn clamped(mut self) -> Settings {
         self.width = self.width.clamp(320, 16384);
         self.height = self.height.clamp(240, 16384);
+        self.render_scale = if self.render_scale.is_finite() { self.render_scale.clamp(0.25, 2.0) } else { 1.0 };
         for v in [&mut self.volume_master, &mut self.volume_music, &mut self.volume_effects] {
             *v = if v.is_finite() { v.clamp(0.0, 1.0) } else { 1.0 };
         }
