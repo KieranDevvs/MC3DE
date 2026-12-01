@@ -55,12 +55,17 @@ f32 x3             -> anim +0x0C, +0x10, +0x14
 frames x (values [+6] floats [+ vec3])   (FUN_00458840)
 ```
 
-Shipped: 306 files with flags 0 and 10 values, 59 looping (flags 1) with 10, 33 with flags 0 and 20. Observed
-ranges over every 10-value `cscamera.anim` (not yet tied to the player's code): values 0..2 within ±19 m (a position
-in the scene's frame), value 3 in ±π, value 4 in ±π/2, value 5 in ±π (three Euler angles; the ±π/2 one looks like
-pitch), value 6 in 20..60 (35 typical; likely the vertical field of view in degrees), value 7 in 1.26..1.42, and
-values 8 / 9 always 0xCDCDCDCD (unused fill). The three header floats (e.g. 0.518, −0.360, −13.349 in
-`atl_eor_02`) are not traced either. The 21 `.sanim` files use the tag `aniD`, which this
+Shipped: 306 files with flags 0 and 10 values, 59 looping (flags 1) with 10, 33 with flags 0 and 20. The camera's
+values are used by the cutscene camera (FUN_00313390, installed by the `CAMERA` startup event: FUN_00314C30 →
+FUN_00313298 sets scene +0xC's animation and phase):
+- phase += dt / (frames / 30) (30 frames per second), clamped to 0..1; FUN_003136A8 picks the frame;
+- values 0..2: the position; values 3..5: XYZ Euler angles (FUN_00240040, the props' Euler builder); the matrix is
+  multiplied by the scene's transform (scene +0x10BE0, FUN_0023E2B8);
+- value 6 is the **focal length** (mm) and value 7 the **film aperture** (inches): the vertical field of view is
+  2·atan((aperture / 2) / (focal × 0.03937)) in degrees (FUN_0041CBD8 = atan), e.g. 35 mm and 1.417 in give 54.4°
+  (observed ranges 20..60 mm and 1.26..1.42 in); the camera callback (+4) receives (fov, focal, aperture);
+- values 8 / 9 are unused (0xCDCDCDCD fill). The three header floats are not read here.
+The curve path (`.anim` curve data, FUN_00313310) advances the time by dt seconds and evaluates FUN_00313680. The 21 `.sanim` files use the tag `aniD`, which this
 loader does not accept.
 
 The `.sanim` files are not used: each of the 21 sits beside an `.anim` of the same name (racestart and test
