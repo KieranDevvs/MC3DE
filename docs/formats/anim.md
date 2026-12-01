@@ -23,7 +23,10 @@ name { offset x y z  euler … <dof tokens> child bones … }`) lists per bone t
 optionally followed by `lock` / `limit rotmin rotmax` (FUN_0058CDD0); each unlocked rotation / translation adds one
 animation channel (count at bone +0x3E); `scaleX/Y/Z` are read and ignored, `visibility` sets flag 0x2000. A bone
 whose flags end as 0x0E (all three rotations) becomes 0x0F. The pedestrians' 69 channels fit 3 root translations
-plus 22 bones × 3 rotations. The order of the channels inside a bone (token order or flag order) is not confirmed.
+plus 22 bones × 3 rotations. Channel order: bones in skeleton order (depth first, as listed), and inside a bone
+the fixed flag order **transX, transY, transZ, rotX, rotY, rotZ** (only those present) — FUN_0058E118, which pairs
+`…_l` / `…_r` bones for mirroring, counts the channels between two bones in exactly that order to store their channel
+offset difference (bone +0x3A) and partner index (+0x3C).
 
 Root motion (FUN_00456E60): channels 0–2 are the root position; when the header's first / third float
 (+0x0C / +0x14) is at least 0.01 the x / z motion is extracted per frame into a delta table (anim +0x20) instead of
