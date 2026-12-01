@@ -103,3 +103,18 @@ public class EdgeMeshTests
         }
     }
 }
+
+public class PropLoadTests
+{
+    [Fact]
+    public void Single_prop_packs_load_their_mesh()
+    {
+        var archive = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "game", "ASSETS.DAT");
+        if (!File.Exists(archive)) return;
+        using var a = MC3DE.Formats.Archives.GameArchive.Open(archive);
+        var loader = new ModelLoader(a);
+        var m = loader.Load("resources/prop/atlanta_dawn_clear_a_prop_race_arch_01x.pck:prop");
+        var part = Assert.Single(m.Parts);
+        Assert.Equal(244, part.Mesh.Vertices.Count);
+    }
+}

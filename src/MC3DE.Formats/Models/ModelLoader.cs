@@ -108,6 +108,7 @@ public sealed class ModelLoader
         int hash = typePath.IndexOf(".ppf#", StringComparison.OrdinalIgnoreCase);
         if (hash > 0) return LoadSlot(typePath[..(hash + 4)], int.Parse(typePath[(hash + 5)..]));
         if (typePath.EndsWith(".pck:city", StringComparison.OrdinalIgnoreCase)) return LoadCity(typePath[..^5]);
+        if (typePath.EndsWith(".pck:prop", StringComparison.OrdinalIgnoreCase)) return LoadProp(typePath[..^5]);
         if (typePath.EndsWith(".mod", StringComparison.OrdinalIgnoreCase)) return LoadMod(typePath);
         int colon = typePath.IndexOf(".dat:", StringComparison.OrdinalIgnoreCase);
         if (colon > 0)
@@ -162,6 +163,32 @@ public sealed class ModelLoader
         var textures = mod.Materials.Select(m => m.Textures.Count > 0 ? ResolveTexture(DirectoryOf(path), m.Textures[0] + ".tex", warnings) : null).ToList();
         var part = new ModelPart(path, mod.ToMesh(), Matrix4x4.Identity, textures);
         return new Model(path, new TypeFile { Shaders = [], Lods = [] }, "high", [part], warnings);
+    }
+
+    /// <summary>
+    /// A single-prop pack (`resources/prop/<variant>_<name>.pck`, city.md "props"): the root word at 0x80 points at the
+    /// prop type, whose +0xB4 is its compiled mesh (504 of the 630 single-prop packs; the autocross layouts hold
+    /// several placed props and a few packs take their mesh from elsewhere). Untextured for now (F-22): the mesh's
+    /// materials are not resolved yet.
+    /// </summary>
+    public Model LoadProp(string path)
+    {
+        var data = ReadFile(path);
+        uint baseAddr = BitConverter.ToUInt32(data, 0);
+        int Reb(uint p) => (int)(p - baseAddr + 0x80);
+        var warnings = new List<string>();
+        var parts = new List<ModelPart>();
+        int type = Reb(BitConverter.ToUInt32(data, 0x80));
+        var headers = PckMesh.FindEmbedded(data).ToHashSet();
+        int mesh = type >= 0x80 && type + 0xB8 <= data.Length ? Reb(BitConverter.ToUInt32(data, type + 0xB4)) : -1;
+        if (headers.Contains(mesh))
+        {
+            var m = PckMesh.ReadAt(data, mesh).ToMesh();
+            parts.Add(new ModelPart($"{path}@0x{mesh:x}", m, Matrix4x4.Identity, m.Materials.Select(_ => (string?)null).ToList()));
+            warnings.Add("Prop materials are not resolved yet (untextured).");
+        }
+        else warnings.Add(headers.Count == 0 ? "No embedded mesh in this prop pack." : $"Prop type +0xB4 is not a mesh ({headers.Count} meshes: a multi-prop layout pack).");
+        return new Model($"{path}:prop", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings);
     }
 
     public Model LoadCar(string packagePath)

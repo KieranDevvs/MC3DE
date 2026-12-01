@@ -277,11 +277,13 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       peds.md: `<city>_peds.pck` loader / fixup and skeletons, `ped/anim` (anim.md), `tune/creature` = ragdolls
       (ragdoll.md); `.psi` is the memory-card icon (F-08), not pedestrians; the pack's models and sub-objects open)
 - [ ] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants) (partial: prop
-      types and their lights read (`mc3_assets::prop`, city.md). Geometry: 693 of the 702 packs embed compiled meshes
-      that `PckMesh.FindEmbedded` / `ReadAt` decode without error: 8,559 meshes, about 3.0 M vertices, in packs whose
-      mesh records carry tag 0x007A8240 (not the car's 0x007A0F98). The rest (e.g. `a_prop_race_cone_01x`, which
-      names `a_prop_cone`) take their meshes from elsewhere. Open: the prop type's LOD records (`numlods: lod n
-      { alpha | reflect | ground }`) that pick among a type's meshes, and the materials, before an export)
+      types and their lights read (`mc3_assets::prop`, city.md). Geometry: a single-prop pack's root word 0x80 → the
+      prop type, and type +0xB4 → its compiled mesh (object tag 0x007A1E18; 504 of the 630 single-prop packs).
+      `ModelLoader.Load("resources/prop/<pack>.pck:prop")` / `mc3de gltf` export it (e.g. the race arch, 244
+      vertices). The 126 autocross layout packs hold 13–26 meshes of placed props, and 9 packs have none
+      (`a_prop_race_cone_01x` names `a_prop_cone`). The six 0x007A8240 records per type are small parameter blocks
+      (1, 1, 10, 40, 2), not LODs. Open: the materials (type +0xB8 → a 0x007A1FB8 material table, mesh +0x0C → root
+      +8), the layout packs' placements, and the city prop libraries)
 - [x] F-23 FX models (`fx/*`: checkpoint arrows/flares, powerup shield/icecube, shockwave, head models): all 23
       `fx/*.type` models load and export (`mc3de models --filter fx/`, `mc3de gltf`). That is 12–760 faces each:
       agro chunks, checkpoint arrow / flares, CTF flag, headlight cones, opponent icon, reflector stud, shockwaves,
