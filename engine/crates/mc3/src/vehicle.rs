@@ -242,6 +242,7 @@ impl Car {
         sim.step(body, &hits);
         // Interim order (GU-16): the arcade update runs after the core step.
         if let Some(arcade) = &mut self.arcade {
+            arcade.drift(sim, body);
             arcade.turn(sim, body);
         }
     }

@@ -575,3 +575,13 @@ schema and is not read.)
     - The unread FUN_002DCE90 argument is `car` (delay-slot load).
     - The `FUN_003A6100` and `FUN_0041CC00` float arguments were verified from registers.
     - The FUN_0057B080 calls with a missing `b` were verified.
+
+## 5. Inputs traced later
+
+- **car +0x150 (burnout)** is ramped only by FUN_002DDBD8 in the pre-race burnout mode (car +0x15C bit 0): while
+  engine RPM > OptRPM and the countdown (DAT_00619DB8 +0xC) is above −1, it rises by car-tune +0xAC·dt to 1.
+  Otherwise it is zeroed, along with +0x14E and +0x14F. So in free driving it is 0.
+- **car +0x148** = −(driven drivetrain ω, car +0xD0 → +0x30) · (its first wheel's radius +0x10C): the drive-wheel
+  ground speed, written at the top of FUN_002DDBD8.
+- car +0x6C..+0x78 (steer, throttle, brake, handbrake) are written by the same function from the controller and
+  mode flags (car +0x15C, +0x16C).

@@ -51,10 +51,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       mesh is not ported); probe normal factor c = n·up and contact point = probe hit; wheel mounts = model tyre
       centres; steer sign mapping; reverse selection (brake at standstill → reverse, throttle → first); box inertia
       formula for InertiaBox
-- [ ] GU-17 Arcade layer: only branch F (turn assist, Spin180/Reverse180) is ported; not yet: burnout yaw and
-      brake-drift (need the burnout amount car +0x150), drift thrust (car +0x148), lean (stunt input struct), wheelie
-      (its flag depends on an untraced field), burnout wobble, air control (stunt button, car vtable +0x38); the
-      turn-assist yaw offset V +0x20 is 0 (only reset writes it)
+- [ ] GU-17 Arcade layer: ported turn assist, Spin180/Reverse180, brake-drift yaw and drift thrust (burnout car
+      +0x150 is traced: it is the start-line burnout, 0 in free driving, so A1/G/wheelie are inactive there); not yet:
+      lean (stunt input struct), air control (stunt button, car vtable +0x38), the pre-race burnout mode; the
+      controller steer (input +0x18) is stood in for by the car steer; V +0x20 = 0 (only reset writes it)
 - [ ] GU-07 Chase camera: interpretation of AppRot / AppXRot / SS* fields and the +0.6 m height offset
 - [ ] GU-08 Fog: `fog_clamp` read as max fog = 1 - clamp; linear fog curve; additive passes fade with fog
 - [ ] GU-09 Tyre width: index n -> (205 + 20n) mm
