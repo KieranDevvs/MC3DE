@@ -134,3 +134,26 @@ the tune registry removes (tune.md), so they match the file's keys: `Text Scale`
 +0x3C, `RaceInfo Y` int +0x40, `Text Color` vec4 +0x60. Shipped values: 0.54, 20, 0.73, 54, 100, 0, 81,
 (1, 0.788, 0.359, 1). User races are saved to and loaded from the memory card (`SaveRaceEditorData` /
 `LoadRaceEditorData`, X-21 / X-22).
+
+## Checkpoint looks: `tune/checkpoint/*.mccp` (14 files, `mcCP`, fields FUN_003CDC28)
+
+`m_topHeight` +0x10, `m_cpScaleX` +0x14, `m_cpScaleY` +0x18, `m_lightGlowColor` vec4 +0x20, `m_smoke1Color` vec4
++0x30, `m_smoke2Color` vec4 +0x40, `m_innerDiscColor1` vec4 +0x50, `m_innerDiscColor2` vec4 +0x60,
+`m_outerDiscColor1` vec4 +0x70, `m_outerDiscColor2` vec4 +0x80, `m_smokeRate` +0x90, `m_iconScale` +0x94,
+`m_iconHeight` +0x98, `m_iconColor` vec4 +0xA0. The files' `m_lineStartColor` and `m_lightColor` are not
+registered (ignored), and e.g. `cp.mccp` lists `m_outerDiscColor1` twice where `m_outerDiscColor2` was meant, so
+those keep the constructor's values. Files: activecp, bluecp, cp, ctfdropoffcp, ctfpickupcp, fillercp, finalcp,
+finallapcp, greencp, redcp and others (the 14 styles of the marker, FUN_003C9758).
+
+## Cruise race offers: `tune/race/careercruise.race` (`race`, fields FUN_003E9A18)
+
+`RaceActivationRadius` +0x1394 (35 m), `BeaconGlowRadius` +0x1398 (8 m), `MinDelayForFirstRaceActivation` /
+`MaxDelayForFirstRaceActivation` +0x12E0 / +0x12E4, `MinDelayForRaceActivation` / `Max…` +0x12E8 / +0x12EC,
+`MinDelayForOneShotRace` / `Max…` +0x12F0 / +0x12F4, `MinDelayForRaceActivationAfterOneShotRace` +0x12F8,
+`MinDelayForRaceActivationAfterFollow` +0x12FC, `OneShotMinSecondsPerKilometerCareerStart` +0x1300,
+`OneShotMinSecondsPerKilometerCareerComplete` +0x1304, `OneShotRoundUpTime` s32 +0x1308, `OneShotMinTime` +0x130C,
+`OneShotPutAsideDuration` s32 +0x1310 (f32 unless noted).
+
+## `.srac` (3 files, `tune/race/detroit/`)
+
+Each holds only `NumShortcut 0`: the shortcut section of the `.rac` format on its own.
