@@ -72,4 +72,13 @@ Skipped when the game mode (DAT_00619B10 + 0x50) is 2. Per rail:
 - matrix rows x = (n.z, 0, -n.x), y = (0, 1, 0), z = n (start node normal), all scaled by
   0.14 + d × tan(fov / 2) × (0.016 + (0.006 - 0.016) × clamp(d / 400)), at the stud position.
 
+- **Frustum test** (COP2 macro code at 0x1DB5CC..0x1DB62C, decoded by hand): `lqc2` the point vf8 = (x, y, z, w)
+  with w = the test radius term, and the two 4 × 4 matrices at 0x70000790 (vf4..vf7) and 0x700007D0; vf12 =
+  M0 · (x, y, z, 1) and vf13 = M1 · (x, y, z, 1) (`vmulax / vmadday / vmaddaz / vmaddw`); `vclipw.xyz` vf12, vf8w
+  and vf13, vf8w; the clip flags (`cfc2` vi18) are then masked: the point passes when |row · p| ≤ w for each of the
+  six rows used. So the test is six plane-pair slabs of half-width w, not a sphere test; it equals the engine's
+  sphere-vs-frustum test only if those rows are unit plane normals centred on the frustum, which depends on how the
+  viewport set-up (FUN_0052E1C0 / FUN_0052E4E0, from the viewport's +0x10 / +0x50 matrices) fills 0x790 / 0x7D0 —
+  not traced (GU-23).
+
 Engine: `mc3_assets::reflector` reads the file, `mc3::reflectors` places the studs each frame (GU-23).

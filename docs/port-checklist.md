@@ -180,8 +180,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_0046D8A0 → FUN_0046DB00 makes the 8 vertices centroid + corner[i] × size; the static initialiser at
       0x475160 fills the corner table 0x6D9138 with (±0.5, ±0.5, ±0.5) in the order +++, −++, −−+, +−+, ++−, −+−,
       −−−, +−−); train cars are not render-interpolated (E-04)
-- [ ] GU-23 Road reflectors: the PS2 frustum tests (VU `vclip` against matrices at 0x70000790 / 0x700007D0 with the
-      rail half-length / 0.3 as w) done as sphere-vs-frustum tests with those radii; the per-draw colour register
+- [ ] GU-23 Road reflectors: the PS2 frustum tests (COP2 `vclipw.xyz` of M · p against w for the matrices at
+      0x70000790 / 0x700007D0, w from the rail half-length / 0.3; decoded in reflectors.md "Frustum test": six slabs
+      |row · p| ≤ w) done as sphere-vs-frustum tests with those radii, because how the viewport set-up fills those
+      two matrices is not traced; the per-draw colour register
       (DAT_70000080) applied as a per-instance multiplier on the model's vertex colour; tan(fov / 2) taken from the
       engine's projection (the game reads the camera's fov in degrees at camera +0x19C)
 - [x] GU-24 Particles (`mc3::particles`): the `ptx` tile-sequence flag (params +0x90) — resolved: only the
