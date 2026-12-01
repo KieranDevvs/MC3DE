@@ -506,7 +506,7 @@ impl App {
                         (Some(chase), true) => chase.position,
                         _ => self.game.fly.position,
                     };
-                    Some(sound::CarSoundState { speed: c.speed(w), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance: listener.distance(car_pos) })
+                    Some(sound::CarSoundState { speed: c.speed(w), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance: listener.distance(car_pos), drive: c.sound_drive(), wheels: c.sound_wheels() })
                 }
                 _ => None,
             };

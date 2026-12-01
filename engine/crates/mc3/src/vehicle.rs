@@ -349,4 +349,41 @@ impl Car {
         }
         out
     }
+
+    /// Engine-sound inputs from the ported simulation (DriveState fields as the vehAudio code reads them).
+    pub fn sound_drive(&self) -> Option<crate::engine_sound::DriveState> {
+        let sim = self.sim.as_ref()?;
+        let e = &sim.engine;
+        use crate::carsim::engine::RAD_TO_RPM;
+        Some(crate::engine_sound::DriveState {
+            rpm: e.rpm(),
+            idle_rpm: e.omega_idle * RAD_TO_RPM,
+            opt_rpm: e.omega_opt * RAD_TO_RPM,
+            max_rpm: e.omega_max * RAD_TO_RPM,
+            // |engine +0x10| / engine +0x14 (FUN_002D0B20).
+            load: if 0.0 < e.torque_opt { e.torque.abs() / e.torque_opt } else { 0.0 },
+            throttle: sim.inputs.throttle,
+            gear: sim.trans.gear,
+            gear_count: sim.trans.count(),
+            wheelie: false,
+            warble_allowed: true,
+            sim_b0: sim.speed,
+            rev_gate: 0.0,
+        })
+    }
+
+    /// Tyre-sound inputs per wheel (FUN_002D10F0 → FUN_00570B88): skid +0x168, suspension velocity
+    /// +0x158 / (SuspensionExtent + SuspensionLimit), contact +0x171.
+    pub fn sound_wheels(&self) -> Option<[crate::wheel_sound::WheelInput; 4]> {
+        let sim = self.sim.as_ref()?;
+        let mut out = [crate::wheel_sound::WheelInput::default(); 4];
+        for (o, w) in out.iter_mut().zip(&sim.wheels) {
+            *o = crate::wheel_sound::WheelInput {
+                slip: w.skid,
+                suspension: w.susp_vel / (w.tune.suspension_extent + w.tune.suspension_limit),
+                contact: w.on_ground,
+            };
+        }
+        Some(out)
+    }
 }

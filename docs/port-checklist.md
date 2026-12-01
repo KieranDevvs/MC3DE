@@ -30,14 +30,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       data +0x20), exhaust load = throttle (engine +0x10 / +0x14), gear numbering 0 R / 1 N / 2.. forward
 - [ ] GU-15 Cars without a vehAudio record (all vp_d_* variants, SL500, SL55 AMG): how the game picks their engine
       sound is not traced; they currently have no engine sound
-- [ ] GU-03 RPM source: the ported engine and transmission (carsim) with each car's tune now give torque, RPM,
+- [ ] GU-03 RPM source: when the ported car simulation drives the car, the engine sound reads it directly (engine
+      speed, load, gear); otherwise (cars without a tune) the ported engine and transmission (carsim) with each car's tune now give torque, RPM,
       gear ratios, shift points and automatic shifting; interim until the drivetrain solver and tyres are ported: the
       engine is coupled straight to road speed through the gear ratio (wheel radius from the tune, WheelFront +0x04;
       whether custom rims change it at runtime is not traced), and wheels
       are assumed gripping and grounded
-- [ ] GU-04 Skid (audWheel) and collision (audImpact) models traced and ported; interim inputs until vehCarSim and
-      its collision code are ported: per-wheel slip = |lateral speed| / 8, all wheels grounded, no suspension, burnout
-      or surface values; a hit = speed loss > 2.5 m/s in a frame with force 1400 kg x speed lost, never scraping;
+- [ ] GU-04 Skid (audWheel) and collision (audImpact) models traced and ported; with the car simulation the wheel
+      inputs are the traced ones (skid +0x168, suspension velocity, contact); still interim: no burnout or surface
+      values (arcade layer and surfaces not ported), and without a tune slip = |lateral speed| / 8; a hit = speed loss > 2.5 m/s in a frame with force 1400 kg x speed lost, never scraping;
       audImpact fade scale (+0x34) has no traced writer (0)
 - [ ] GU-05 Music: random song from all genres; volume groups (music 0.55, master 0.8)
 - [ ] GU-06 Vehicle handling: the game's car simulation (carsim) now drives cars that have a physics tune: input step,

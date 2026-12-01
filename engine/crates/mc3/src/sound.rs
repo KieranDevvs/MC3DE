@@ -264,8 +264,16 @@ impl EngineSound {
     }
 
     /// `distance`: listener (camera) to car, for attenuation and Doppler.
-    fn update(&mut self, audio: &Audio, speed: f32, throttle: f32, distance: f32, dt: f32) {
-        let drive = self.drivetrain.update(speed, throttle, dt);
+    fn update(&mut self, audio: &Audio, speed: f32, throttle: f32, distance: f32, dt: f32, sim: Option<DriveState>) {
+        // From the ported car simulation when driving it; otherwise the interim coupling.
+        let drive = match sim {
+            Some(d) => {
+                self.drivetrain.rpm = d.rpm;
+                self.drivetrain.gear = d.gear.max(0) as usize;
+                d
+            }
+            None => self.drivetrain.update(speed, throttle, dt),
+        };
         self.model.update(&drive, dt);
         let doppler = engine_sound::doppler(distance, self.previous_distance.unwrap_or(distance), true);
         self.previous_distance = Some(distance);
@@ -475,6 +483,10 @@ pub struct CarSoundState {
     pub throttle: f32,
     /// Distance from the listener (camera) to the car, in metres.
     pub listener_distance: f32,
+    /// Engine/drivetrain state from the ported car simulation, when it drives the car.
+    pub drive: Option<DriveState>,
+    /// Per-wheel tyre inputs from the ported simulation (skid +0x168, suspension, contact +0x171).
+    pub wheels: Option<[WheelInput; 4]>,
 }
 
 /// The car package name for a car argument: "../out/engine/vp_350z_04.glb" -> "vp_350z_04".
@@ -506,13 +518,13 @@ impl GameAudio {
         self.impact_cooldown -= dt;
         let Some(car) = car else { return };
         if let Some(engine) = &mut self.engine {
-            engine.update(&self.audio, car.speed, car.throttle, car.listener_distance, dt);
+            engine.update(&self.audio, car.speed, car.throttle, car.listener_distance, dt, car.drive);
         }
         if let Some(tyres) = &mut self.tyres {
             // Interim wheel inputs until vehCarSim is ported (GU-04): slip from lateral speed, all wheels on the
             // ground, no suspension or burnout values.
             let slip = car.lateral_speed.abs() / 8.0;
-            let wheels = [WheelInput { slip, suspension: 0.0, contact: true }; 4];
+            let wheels = car.wheels.unwrap_or([WheelInput { slip, suspension: 0.0, contact: true }; 4]);
             let x = self.engine.as_ref().map(|e| e.model.x).unwrap_or(0.0);
             tyres.update(&self.audio, &wheels, car.speed.abs(), x, car.listener_distance);
         }
@@ -545,7 +557,7 @@ impl GameAudio {
                 _ => (0.6, 9.0),
             };
             speed = if t < 6.0 { (speed + 7.0 * dt).min(40.0) } else if t < 9.5 { speed - 3.0 * dt } else { 0.0 };
-            game.update(Some(CarSoundState { speed, lateral_speed: lateral, throttle, listener_distance: 6.0 }), dt);
+            game.update(Some(CarSoundState { speed, lateral_speed: lateral, throttle, listener_distance: 6.0, drive: None, wheels: None }), dt);
             pcm.extend(game.audio.render_offline(dt, rate));
         }
         let mut bytes = Vec::with_capacity(44 + pcm.len() * 2);
