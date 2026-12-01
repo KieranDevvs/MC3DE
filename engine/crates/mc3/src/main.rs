@@ -268,10 +268,15 @@ fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: 
     let reset = tune_dir
         .and_then(|d| std::fs::read_to_string(std::path::Path::new(d).join("city").join(format!("{city}.reset"))).ok())
         .and_then(|t| mc3_assets::reset::parse(&t).into_iter().next());
-    let (c, heading) = match reset {
-        Some(r) => (r.position, r.heading),
-        None => (garage_position(tune_dir, city).unwrap_or((lo + hi) * 0.5), 0.0),
-    };
+    if let Some(r) = reset {
+        // FUN_002DCFD8 (the car reset after FUN_0051B618 / FUN_0051B718): a ray from y + 1 down to y − 3; on a hit
+        // the car's origin is the hit point, otherwise it stays at the file's y.
+        let p = r.position;
+        let y = world.ground_height(p.x, p.z, p.y + 1.0).filter(|g| *g >= p.y - 3.0).unwrap_or(p.y);
+        return Ok((p.x, y, p.z, r.heading));
+    }
+    // No `.reset` file: search for ground near the garage (engine fallback, not game behaviour).
+    let (c, heading) = (garage_position(tune_dir, city).unwrap_or((lo + hi) * 0.5), 0.0);
     // Ground within 10 m of the reference height, so a roof (the garage building itself) is skipped.
     let ceiling = c.y + 10.0;
     (0..64)
@@ -407,7 +412,7 @@ impl Game {
                     spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city)?
                 }
             };
-            let car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + 0.6 + args.drop, z), heading, game.car_tune.clone())?;
+            let car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + args.drop, z), heading, game.car_tune.clone())?;
             // The car's first chase camera (<audio>/tune/camera/<vp>_chase1.camtrackcs), unless --chase is given.
             let chase_path = args.chase.clone().map(std::path::PathBuf::from).or_else(|| {
                 let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
@@ -427,7 +432,7 @@ impl Game {
             game.world = Some(world);
             game.car = Some(car);
             game.use_chase = true;
-            log::info!("driving: spawn ({x:.0}, {:.1}, {z:.0})", ground + 0.6);
+            log::info!("driving: spawn ({x:.0}, {ground:.1}, {z:.0})");
         }
         Ok(game)
     }
@@ -582,7 +587,7 @@ impl Game {
             let mut world = World::new(&Scene::load(self.scene_dir.join(format!("{city}_collision.glb")))?)?;
             let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city)?;
             let car_scene = Scene::load(self.car_path.as_deref().context("no car")?)?;
-            let car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1 + 0.6, spot.2), spot.3, self.car_tune.clone())?;
+            let car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1, spot.2), spot.3, self.car_tune.clone())?;
             if let Some(chase) = &mut self.chase {
                 *chase = ChaseCamera::new(chase.tune.clone(), spot.3);
                 chase.update(&car.camera_input(&world), PHYSICS_DT);

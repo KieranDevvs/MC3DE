@@ -124,7 +124,11 @@ radians; name up to 31 characters): positions/headings at world +0x784 (16 bytes
 player's car when the world starts (several players are spread in a grid around it: rows 6 m apart, columns 2.5-3 m
 apart, per player count); race setup code rewrites point 0 (FUN_003D3A68, FUN_003D49D0, FUN_003DFA68).
 FUN_0051B618 places a car at (position, heading): it shifts it along the rotated local z by
-`bound+0x1C × 0.5 - bound+0x28` and sets the yaw. Engine: `mc3_assets::reset`, used for the spawn (GU-19).
+`bound+0x1C × 0.5 - bound+0x28` and sets the yaw. FUN_0051B718 then writes the car's position (+0x80) and Euler
+angles (0, heading, 0) (+0x8C) and calls FUN_002DCFD8. That function casts a ray (mask 0x800) from y + 1 down to
+y − 3. On a hit, the position becomes the hit point. The orientation becomes the basis made from the hit normal
+and the forward (0, 0, 1) rotated by the heading (FUN_00244F20), converted to Euler angles by FUN_0023FB18 with
+order "zxy". Engine: `mc3_assets::reset`, used for the spawn with that height rule (GU-19).
 
 ## Race editor layout: `tune/raceeditor/editor.parfileio` (fields FUN_0031AD88)
 

@@ -113,12 +113,16 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [x] GU-10 City blend-pass alpha reference `DAT_00615B3C` = 0xCC in the image (no writer; read at 0x24B9CC and
       0x256984), i.e. AREF 102 of 128 for the foliage pass 0x40
 - [ ] GU-11 Window layer bake in the WPF viewer (mean colour) — viewer only, engine is exact
-- [ ] GU-19 Free-roam spawn: the car now starts at the city's first `.reset` point ("Garage", position and heading,
-      as FUN_003DC558 places a single player; F-72). Still interim: the height comes from the engine's ground probe
-      (+0.6 m) instead of the file's y with the game's local-z shift (bound +0x1C × 0.5 - +0x28, FUN_0051B618), and
-      the pose's Euler convention (FUN_005611F8) is assumed to match FUN_00244F20's y rotation. Code that later
-      rewrites reset point 0 (race starts, FUN_003D3A68 / FUN_003D49D0 / FUN_003DFA68) and the career's saved
-      `CruiseStartData` (career +0x20, FUN_004C6A08 / FUN_004C7318) are not traced
+- [ ] GU-19 Free-roam spawn: the car starts at the city's first `.reset` point ("Garage", position and heading, as
+      FUN_003DC558 places a single player; F-72). The height is traced: FUN_0051B618 keeps the file's y and
+      FUN_002DCFD8 casts a ray from y + 1 to y − 3, putting the car's origin on the hit point (else the file's y), so
+      the engine's +0.6 m is gone. On that hit the game also aligns the car to the ground normal (basis from the
+      normal and the yaw-rotated forward, converted back to Euler angles by FUN_0023FB18 in "zxy" order), while the
+      engine keeps the car level with the heading only. Still interim:
+      - the local-z shift `obj+0x1C × 0.5 − obj+0x28` (object *(*(car wrapper+0x14)+0x4C)+0xC, not identified) is
+        not applied;
+      - the code that later rewrites reset point 0 (race starts, FUN_003D3A68 / FUN_003D49D0 / FUN_003DFA68) and the
+        career's saved `CruiseStartData` (career +0x20, FUN_004C6A08 / FUN_004C7318) are not traced
 - [x] GU-20 HUD: the tachometer's vehicle-class-6 override is applied (max RPM 12000 when the car's class is
       `sportbike`: FUN_004B21C0 on DAT_006E0170, built by FUN_004B1430 from `tune/vehicle/vehicle.lst` with the class
       name table 0x619A40; `hud::vehicle_classes`). The per-frame draw order is traced: each element's vt+0x30 draw,
