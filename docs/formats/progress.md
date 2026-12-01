@@ -51,12 +51,33 @@ row. Per row: column 0 = reward item type, column 1 = reward id; rows with an em
 pair is converted by the unlocker's vt+0x10 into (type, id) and appended (16-byte entries at +0x04..+0x0C); then
 condition pairs from columns 2/3, 4/5, … are counted up to the first empty type (at most 10) and each converted by
 vt+0x14 into an 8-byte (type, id) array. The rules are then sorted (FUN_005E4150 / FUN_005E4538) and FUN_004D5378
-runs. The reward and condition item types are the ones the file's comment block lists (VP, VP_ARCADE, VAI, H, C,
-NITRO, SST, RACE_C, MONEY, SQ, BO, 2WD, IAC, ZONE, AGRO, ROAR, AI_*, PERF, VISUAL, RAINY_C, CLOUDY_C, GENERIC, task
-types; conditions R, H, C, IR, VP, VAI, CO_MIN, SQ, CPC_MIN, LOGO, FILLER, TCPC_MIN, tasks, GENERIC). Several rows
-for one reward exist in the data (e.g. three for `Chopper_1_part_1`); how rows combine is in the evaluation code,
-not traced yet. Whether `RAINY_C` / `CLOUDY_C` are the career flags 0x14 / 0x15 checked by the cruise weather roll is not
-confirmed (the type-name table of vt+0x10 is not traced).
+runs. Type names (case-insensitive) map to numbers through two tables:
+
+- conditions (0x619E38, converter vt+0x14 = FUN_004D4CB0): 0 `GENERIC`, 1 `R`, 2 `H`, 3 `C`, 4 `IR`, 5 `VP`,
+  6 `VAI`, 7 `CO_MIN`, 8 `CPC_MIN`, 9 `SQ`, 10 `LOGO`, 11 `FILLER`, 12 `TCPC_MIN`; other names are task types;
+- rewards (0x619E70, converter vt+0x10 = FUN_004D49D0): 0 `GENERIC`, 1 `VP`, 2 `VP_ARCADE`, 3 `VAI`, 4 `H`, 5 `C`,
+  6 `RACE_C`, 7 `MONEY`, 8 `SQ`, 9 `PERF`, 10 `VISUAL`, 11 `ZONEAGROROAR` (one name; the file uses it as such,
+  7 rows), 12 `NITRO`, 13 `SST`, 14 `BO`, 15 `2WD`, 16 `IAC`, 17 `AI_NITRO`, 18 `AI_SST`, 19 `AI_BO`,
+  20 `RAINY_C`, 21 `CLOUDY_C`; other names are task types.
+
+**Evaluation**: `IsUnlocked(type, id, default)` (FUN_004D7500) finds the reward's rows in the sorted list; with
+none it returns `default`. Otherwise the rows are tried in order and the first satisfied row unlocks the reward
+(rows are alternatives, OR). A row is satisfied when all its conditions hold (FUN_004D7608, vt+0x20: AND over
+vt+0x18 = FUN_004D50A8 per condition). The cruise weather roll asks for rewards 20 (`RAINY_C`) and 21
+(`CLOUDY_C`) with id 0 (FUN_004D4980 / FUN_004D49A8), so rain and cloud follow their rows in this file.
+Condition tests (FUN_004D50A8, by condition type): `GENERIC` → generic rule FUN_004D4238; `R` and `IR` →
+always true; `H` → the hookman is beaten (FUN_004C8D78), else false when the race number is 99 or the hookman is
+unknown, else hookman progress (+0x0C) ≥ race number; `C` → FUN_004D42E8; `VP` → FUN_004D4548; `VAI` →
+FUN_004D4678; `CO_MIN` → career order (career +0xABD) ≥ id; `CPC_MIN` → (int) career percentage
+(DAT_00619E00 + 0x58) ≥ id; `SQ` → with no race count the side quest is unlocked (FUN_004D4310), else races beaten
+(FUN_004D1160) ≥ count; `LOGO` → R* logos collected (FUN_004C9550) ≥ id; `FILLER` → filler races beaten in the
+city (FUN_004C89B8) ≥ count; `TCPC_MIN` → (int) Tokyo percentage (DAT_00619E00 + 0x5C) ≥ id; any other type is a
+task, true when that task (type, instance) is retired (FUN_004D3AD0 / FUN_004D3C38).
+FUN_004D5378 also indexes every `CO_MIN` condition (rule index, id) into a sorted list at +0x18.
+
+Rows by reward type in the shipped file: 141 GENERIC, 94 VP, 77 RACE_C, 53 Movie, 30 H, 11 TokyoTournament,
+11 PERF, 11 MONEY, 8 Tournament, 8 SQ, 7 ZONEAGROROAR, 6 VAI, 4 VISUAL, … one each of RAINY_C and CLOUDY_C.
+Conditions: 142 H, 124 CO_MIN, 91 SQ, 60 Tournament, 40 TokyoTournament, 20 C, 13 Movie, 12 FILLER, …
 
 ## `tune.sidequests` (fields FUN_004D1418)
 
