@@ -168,7 +168,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       by (2 · width, diameter, diameter) (0x2F864C); `CarConfig.TyreWidth` / `TyreDiameter` in the car export
 - [x] GU-10 City blend-pass alpha reference `DAT_00615B3C` = 0xCC in the image (no writer; read at 0x24B9CC and
       0x256984), i.e. AREF 102 of 128 for the foliage pass 0x40
-- [ ] GU-11 Window layer bake in the WPF viewer (mean colour) — viewer only, engine is exact
+- [x] GU-11 Window layer bake in the WPF viewer: the invented mean-colour layer is gone. WPF 3D meshes carry one
+      UV set and take no custom shaders, so the layer (sampled at the second UVs, × tint × base alpha) cannot be
+      drawn there; the viewer's baked city now keeps the window shader's base pass only (opaque: the base alpha
+      is the pane mask) and reports the omitted layers in its warnings. The engine draws the layer exactly from
+      the unbaked export
 - [x] GU-19 Free-roam spawn: the car starts at the city's first `.reset` point ("Garage", position and heading, as
       FUN_003DC558 places a single player; F-72). The height is traced: FUN_0051B618 keeps the file's y and
       FUN_002DCFD8 casts a ray from y + 1 to y − 3, putting the car's origin on the hit point (else the file's y), so

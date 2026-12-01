@@ -7,10 +7,11 @@ namespace MC3DE.Formats.Models;
 /// <list type="bullet">
 /// <item><b>Detail</b> (exact up to resolution): the layer is an alpha-only PSMT4 grain (RGB 0) tiled
 /// <c>LayerScale</c> times over the base UVs and blended over it as <c>C = Cd * (1 - As)</c>.</item>
-/// <item><b>Window</b> (approximate): shaderlib/city/city_window.shadert pass 2 samples the layer at texsrc 1
-/// (the mesh's second UV set), modulated by WindowTint, blended "destalpha one": <c>C = Cd + Cs * Ad</c>, where
-/// Ad is the base's alpha (1 on window panes). Without per-pixel second UVs, Cs is the layer's mean colour.
-/// A renderer with two UV sets should sample the layer at Uv2 instead.</item>
+/// <item><b>Window</b>: shaderlib/city/city_window.shadert pass 2 samples the layer at texsrc 1 (the mesh's
+/// second UV set), modulated by WindowTint, blended "destalpha one": <c>C = Cd + Cs * Ad</c>, where Ad is the
+/// base's alpha (1 on window panes). That needs the layer at the second UVs per pixel, which one texture cannot
+/// hold, so <see cref="WindowBase"/> keeps only the base pass (its alpha is the pane mask, not coverage) and the
+/// layer is left out; the engine draws it exactly from the unbaked export.</item>
 /// </list>
 /// </summary>
 public static class CityShaderBake
@@ -43,20 +44,11 @@ public static class CityShaderBake
         return (output, w, h);
     }
 
-    public static byte[] Window(byte[] baseRgba, byte[] layer, Vector4 tint)
+    /// <summary>The window shader's base pass alone: the base colour, opaque (its alpha only masks the layer).</summary>
+    public static byte[] WindowBase(byte[] baseRgba)
     {
-        var mean = Vector3.Zero;
-        for (int i = 0; i < layer.Length; i += 4) mean += new Vector3(layer[i], layer[i + 1], layer[i + 2]);
-        mean = mean / Math.Max(1, layer.Length / 4) * new Vector3(tint.X, tint.Y, tint.Z);
         var output = (byte[])baseRgba.Clone();
-        for (int i = 0; i < output.Length; i += 4)
-        {
-            float a = output[i + 3] / 255f;      // destination alpha written by the base pass: 1 = window pane
-            output[i] = (byte)Math.Clamp(output[i] + mean.X * a, 0, 255);
-            output[i + 1] = (byte)Math.Clamp(output[i + 1] + mean.Y * a, 0, 255);
-            output[i + 2] = (byte)Math.Clamp(output[i + 2] + mean.Z * a, 0, 255);
-            output[i + 3] = 255;
-        }
+        for (int i = 3; i < output.Length; i += 4) output[i] = 255;
         return output;
     }
 }

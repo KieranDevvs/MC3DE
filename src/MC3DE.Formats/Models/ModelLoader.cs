@@ -525,7 +525,7 @@ public sealed class ModelLoader
             try { return CityTextures.DecodeRgba(data, t, pack); }
             catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or NotSupportedException) { return null; }
         }
-        int bakedLayers = 0;
+        int bakedLayers = 0, windowLayersOmitted = 0;
         var layers = new Dictionary<string, LayeredMaterial>();
         string? RawTexture(int obj)
         {
@@ -560,10 +560,11 @@ public sealed class ModelLoader
                 (baseRgba, w, h) = CityShaderBake.Detail(baseRgba, w, h, layer, lt.Width, lt.Height, shader.LayerScale);
                 bakedLayers++;
             }
-            else if (layer is not null && shader.Kind == CityShaderKind.Window)
+            else if (shader.Kind == CityShaderKind.Window)
             {
-                baseRgba = CityShaderBake.Window(baseRgba, layer, shader.Tint);
-                bakedLayers++;
+                // The window layer needs the second UV set per pixel; baked output keeps the base pass only.
+                baseRgba = CityShaderBake.WindowBase(baseRgba);
+                windowLayersOmitted++;
             }
             _slotTextures[key] = new Texture
             {
@@ -658,6 +659,7 @@ public sealed class ModelLoader
             parts.Add(new ModelPart($"0x{mesh:x}", m, transform, texList, pass));
         }
         warnings.Add($"{instances} instances, {placements} placements, {cache.Count} meshes, {texturedMaterials} textured / {untexturedMaterials} untextured materials, {bakedLayers} layers baked" +
+                     (windowLayersOmitted > 0 ? $", {windowLayersOmitted} window layers omitted (need the second UV set; the engine draws them)" : "") +
                      (pack is null ? " (TEXTURE.DAT .ppf not loaded)" : ""));
         // The variant's prop library (resources/prop/<variant>_props.pck: street lamps, poles, trees, benches…), placed
         // as the game does (LoadPropLibrary). Drawn in the default (alpha-tested) pass: the props' own render states
