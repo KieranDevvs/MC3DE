@@ -74,5 +74,25 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
   - The reflection coordinates are scaled by `CarPaintEnvScale` (mem 53.x).
   - The clamped term vf5.w = view z × `CarPaintFresnelScale`, clamped to [`FresnelMin`, `FresnelMax`], is a
     **Fresnel factor** stored with each vertex (sq.w 43(vi5)), not fog.
-- Open: how each pass blends (ALPHA / TEST are not in the per-pass quads, so they are set once by FUN_002B2118 /
-  the shader's state), and how the Fresnel value is used (likely as the alpha of a pass) (GU-12 / R-11).
+- **Blend.** The layered shader's state list (shader +0, bytes `id value … FF`, written by FUN_002B1F40 into
+  the state block 0x70000060 + 4·id) is `01 01 03 00 09 07 FF` for carpaint:
+  - block 0x64 = 1;
+  - blend set 0x6C = 0, i.e. ALPHA preset 0 = (Cs − Cd)·As + Cd;
+  - colour mask 0x84 = 7 (RGB written, framebuffer alpha kept).
+
+  All passes share this state; only TEX0 / TEX1 / CLAMP / MIPTBP1 change.
+- **Per-pass vertex data** (unclipped path 0x3E7..0x48F; the clipped path follows the same states):
+  1. Pass 1 (texture 0 = input `color`): the lit colour (lights × mem 42), the reflection UVs scaled by
+     `CarPaintEnvScale`.
+  2. Pass 2 (texture 1 = `lightMap`): only when mem 40.x bit 0 is clear (otherwise two passes). The output UVs are
+     replaced by the vertex's own model UVs (input +128 .xy).
+  3. Pass 3 (texture 2 = `envMap`): colour = (1, 1, 1, a) × mem 42 (the material colour), with
+     a = vertex +44.w × +44.z, the Fresnel term written by the per-vertex loop times the per-batch factor from
+     mem 792. The UVs are the second texgen set (+128 .zw).
+
+  With the normal blend, pass 3 lays the environment map over the paint with the Fresnel term as its opacity.
+- Open:
+  - which car textures fill the three inputs (the 350Z's carpaint instance names `__decal__` and
+    `__metalflake__`);
+  - the exact second texgen set;
+  - the mem 792 table (GU-12 / R-11).
