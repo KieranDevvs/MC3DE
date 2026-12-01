@@ -255,18 +255,18 @@ values below are interim placeholders that keep the engine runnable; each must b
         drew (e.g. vehicles), or from the city's pass-8 state when none did: no single traced state exists. Slots
         and masks of the data-defined renderers FUN_00222BF0, FUN_0024C4D8, FUN_0025C948 and FUN_00466798 are
         not decoded. The engine draws all props with the pass-2/4/0x40 states
-- [ ] GU-34 Exhaust outlets per car: the exhaust effect (FUN_002ED808) takes 9·dt off the flame timer per exhaust
-      locator (car model +0x14 tables +0x1590 / +0x2E94 / +0x2970); the port uses 1 outlet. Any count ≥ 1 gives the
-      same pops (a flame also empties the lift-off meter, which needs about 0.9 s to refill); 0 would allow only one
-      pop. The engine also keeps its own rand() sequence for the draw instead of the game's shared seed. Traced so
-      far: the model's locator slots come from names `b%d_exhaust%d` (0x64AE71) and `carexhaust%d` (0x64AE7F); the
-      car setup (0x2C6A1C..0x2C6ACC) copies carcfg `RearBumperIdx` (+0x21) to model +0x118C, `UseSideExhaust`
-      (+0x30) to +0x11EC and `ExhaustSide` (+0x31) to +0x11E8. FUN_002ED808 uses `carexhaust0/1` (+0x1590) when the
-      model has no variant lists (+0x3194 + +0x1710 = 0), else `b<RearBumperIdx>_exhaust0/1` (+0x2E94) without side
-      exhausts, else the side list +0x2970 (count +0x1710[ExhaustSide]). In the main packs, 7 cars name only
-      `carexhaust0`, most name `b0..b9_exhaust0/1`, and 14 (the bikes, choppers, Cadillac Sixteen, Viper, KWZ cop)
-      name none; many default carcfgs set `UseSideExhaust` 1. Open: where the side lists come from, and whether
-      the 14 really have no outlets (they would then pop only once)
+- [x] GU-34 Exhaust outlets per car: the exhaust effect (FUN_002ED808) takes 9·dt off the flame timer per exhaust
+      outlet. The outlet tables are precompiled in each car pack's vehicle model object (found by its wheel count
+      +0x3814; e.g. the 350Z's at file 0x20D0): `carexhaust0/1` bone indices +0x1590, per rear-bumper variant pairs
+      +0x2E94 (b<n>_exhaust0/1, picked by carcfg `RearBumperIdx` +0x21 → model +0x118C at 0x2C6A1C), side lists
+      +0x2970 with counts +0x1710 (picked by `UseSideExhaust` +0x30 / `ExhaustSide` +0x31), variant count +0x3194;
+      the name strings at 0x64AE71 / 0x64AE7F have no code reference (the packer resolved them). With each car's
+      default carcfg every one of the 94 cars has at least one outlet (75 have 2, 19 have 1), and with n ≥ 1 the
+      flame timer reaches 0 within 1/9 s while the emptied lift-off meter needs about 0.9 s to refill, so the
+      engine's fixed 1 gives the game's pop timing for every car
+- [ ] GU-35 Shared rand(): the game draws from one seed (DAT_006D5558: the exhaust smoke puff and backfire draw in
+      FUN_002ED808, the music pick, the load-screen clip, …) while the engine keeps a separate sequence per system
+      (`sound::GameRand` instances), so the draws are not the game's exact sequence
 - [ ] GU-33 Bike tyre size: the car draw sizes tyres as (2 · width, diameter, diameter) only when the draw object's
       +0x14 → +0xE4 byte is 0, else it uses stored scales (0x2F85F0; car-definition.md "Bikes"). That byte's writer is
       not found (the +0xE4 writers at 0x4A7E10 / 0x4AAA10 / 0x4A8D58 are a UI event object), so the bike export uses
