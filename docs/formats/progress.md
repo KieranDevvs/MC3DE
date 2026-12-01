@@ -1,0 +1,49 @@
+# Career progress data (`tune/progress/`)
+
+Files: `<city>.progress` (4), `flow.progress`, `tasks.progress`, `raceselect.progress`, `dynamicdifficulty.progress`,
+`vehilcesetup.progress`, `autocross.mediator`, `checkpoint.mediator`, `hookmen.mediator`, `definitions.rewards`,
+`definitions.rubberbanding`, `tune.conditions`, `tune.fillerraces`, `tune.knowledgebase`, `tune.racesetup`,
+`tune.rewards`, `tune.sidequests`, `unlockingrules.csv`, and `taskdata/` (task scripts: 47 `movie.*` unlock
+announcements, `careerstart`, `cruiseingivencity`, `movieinnewcity`, `tournament` / `tokyotournament`, …).
+
+## `tune.conditions`: time of day and weather in cruise
+
+A tune object (`conditions`, vtable 0x633E30, constructor FUN_004C12B0: object name `tune`, folder
+`tune/progress`, so `tune/progress/tune.conditions`, loaded by FUN_0055F3D8) owned by the career (+0x28 of DAT_00619E00 + 0x10). Fields
+(FUN_004C17A8), one 0x18-byte record per time of day `t` in the order `dawn`, `midnight`, `dusk` (indices 0, 1, 2),
+at +0x0C + t × 0x18:
+
+| Field | Type | Offset | Default |
+|---|---|---|---|
+| `TODDef_MinDuration_<t>` | f32 | +0x00 | 1 |
+| `TODDef_MaxDuration_<t>` | f32 | +0x04 | 2 |
+| `TODDef_NextTOD_<t>` | u8 | +0x08 | 1 |
+| `TODDef_<t>_<w>_Probability` for w = clear, cloudy, rainy | f32 × 3 | +0x0C | 0.1 each |
+
+Shipped: dawn 1–2.1 events → dusk (2); midnight 4.75–7.375 → dawn (0); dusk 1–2.1 → midnight (1); weather
+probabilities about 0.1 each.
+
+Saved state (career save, FUN_004C13C8 / FUN_004C1458): `TimeOfDay` +0x54 (start 1 = midnight), `Weather` +0x58
+(start 0 = clear), `TODTimeSpend` u8 +0x5C (0), `TODTimeAllocated` u8 +0x5D (3), `AdvanceTriggered` bool +0x5E (0)
+(reset FUN_004C13A8).
+
+**Advance**: FUN_004C14E8 sets `AdvanceTriggered`; the career event handler FUN_004A8948 does so for event 1 (after
+incrementing its event counter +0xE0). When cruise starts in a city (FUN_004C0270), FUN_004C14F8 applies a
+pending advance:
+
+1. `TODTimeSpend += 1`; when it reaches `TODTimeAllocated`: `TimeOfDay = NextTOD[TimeOfDay]`, then
+   `TODTimeAllocated = (u8)(r × (Max - Min) + Min)` for the new time of day, drawn again while it is 0, and
+   `TODTimeSpend = 0`. r = ((seed >> 16) & 0x7FFF) / 32768 from an MSVC LCG (× 0x343FD + 0x269EC3) whose seed
+   lives at owner + 0xAE4.
+2. Weather: with p1, p2 the cloudy and rainy probabilities of the (new) time of day and p0 = 1 - p1 - p2 (the file's
+   clear value is not used), draw r and pick the first w whose cumulative sum exceeds r. Rainy becomes clear when
+   career flag 0x14 is not set (FUN_004D4980; rain not unlocked yet) or the previous weather was rainy; cloudy
+   stays cloudy only when flag 0x15 is set (FUN_004D49A8), else clear.
+3. `AdvanceTriggered = 0`.
+
+The race info for the cruise then takes this time of day and weather (FUN_004C0270 → +0x04 / +0x08).
+
+## Open
+
+The remaining files (career flow, tasks, rewards, rubber-banding, dynamic difficulty, side quests, unlock rules)
+and the event numbering of FUN_004A8948 (F-73, F-74, X-13).
