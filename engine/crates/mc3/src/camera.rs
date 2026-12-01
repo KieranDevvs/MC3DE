@@ -17,6 +17,10 @@ pub fn look_to_rh(eye: Vec3, dir: Vec3, up: Vec3) -> Mat4 {
 }
 
 /// Right-handed perspective projection with a 0..1 depth range (wgpu/D3D/Vulkan convention).
+/// Camera near plane: the root camera constructor FUN_0031EC58 sets +0x8C = 0.5 (with FOV 65 and far 600); the
+/// projection FUN_0031EE38 → FUN_005311F0 passes it as the near distance. The far plane stays large here (GU-07).
+pub const NEAR: f32 = 0.5;
+
 pub fn perspective_rh(fov_y: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
     let h = 1.0 / (fov_y * 0.5).tan();
     let r = far / (near - far);
@@ -61,6 +65,7 @@ pub struct ChaseTune {
     pub offset: Vec3,      // Offset +0x164
     pub collide_type: i32, // CollideType +0x170 (1: pull the rendered camera in front of geometry)
     pub collide_min_dist: f32, // CollideMinDist +0x17C
+    pub collide_fudge: f32, // CollideFudge +0x174 (camTrack constructor FUN_005917F8: 0.1)
     pub min_app_xz: f32,   // MinAppXZPos +0x18C
     pub max_app_xz: f32,   // MaxAppXZPos +0x190
     pub min_app_y: f32,    // MinAppYPos +0x194
@@ -97,6 +102,7 @@ impl ChaseTune {
             look_at: t.f32("LookAt", 1.0),
             offset: t.vec3("Offset", Vec3::new(0.0, 0.0, 4.7)),
             collide_type: t.f32("CollideType", 1.0) as i32,
+            collide_fudge: t.f32("CollideFudge", 0.1),
             collide_min_dist: t.f32("CollideMinDist", 0.0),
             min_app_xz: t.f32("MinAppXZPos", 2.4),
             max_app_xz: t.f32("MaxAppXZPos", 7.0),
@@ -208,6 +214,8 @@ pub struct ChaseCamera {
     /// +0x23C collision distance and +0x238 "has collided" state.
     collide_dist: f32,
     collided: bool,
+    /// The display aspect the projection uses (set by the renderer each frame; 4:3 until then).
+    pub aspect: f32,
 }
 
 /// A sphere sweep for the camera collision: (origin, motion, radius) → fraction of the motion at the first hit.
@@ -230,6 +238,7 @@ impl ChaseCamera {
             pos_vel: Vec3::ZERO,
             ang_vel: (0.0, 0.0),
             fresh: true,
+            aspect: 4.0 / 3.0,
             render_position: Vec3::ZERO,
             collide_dist: 0.0,
             collided: false,
@@ -238,8 +247,8 @@ impl ChaseCamera {
 
     /// FUN_00593620, CollideType 1: sweep a sphere from the look-at to the camera and keep the rendered camera in
     /// front of the first hit, easing the distance in at 0.3 per frame (or at MinAppXZPos/s outward).
-    /// Interim (GU-07): the sweep radius is the game's near-plane extent (viewport +0x13C·|(+0x144, +0x148)|) plus
-    /// +0x174, taken here as 0.2 m·|(tan(fov_x/2), tan(fov_y/2))| at 4:3 with +0x174 = 0.
+    /// The sweep radius is the near-plane extent, viewport +0x13C·|(+0x144, +0x148)| = NEAR·|(t·aspect, t)| with
+    /// t = tan(fov/2), plus CollideFudge (+0x174).
     pub fn collide(&mut self, cast: Option<CameraCast>, dt: f32) {
         self.render_position = self.position;
         let Some(cast) = cast else { return };
@@ -256,7 +265,7 @@ impl ChaseCamera {
             self.collide_dist = len;
         }
         let ty = (self.fov.to_radians() * 0.5).tan();
-        let radius = 0.2 * (ty * ty + (ty * 4.0 / 3.0).powi(2)).sqrt();
+        let radius = NEAR * (ty * ty + (ty * self.aspect).powi(2)).sqrt() + self.tune.collide_fudge;
         let rate = self.tune.min_app_xz;
         let toward = |cur: f32, want: f32| -> f32 {
             if rate <= 0.0 || want <= cur {
@@ -429,7 +438,7 @@ impl ChaseCamera {
 
     /// (projection, view, eye position)
     pub fn matrices(&self, aspect: f32) -> (Mat4, Mat4, Vec3) {
-        (perspective_rh(self.fov.to_radians(), aspect, 0.2, 20000.0), look_to_rh(self.render_position, self.forward(), Vec3::Y), self.render_position)
+        (perspective_rh(self.fov.to_radians(), aspect, NEAR, 20000.0), look_to_rh(self.render_position, self.forward(), Vec3::Y), self.render_position)
     }
 }
 

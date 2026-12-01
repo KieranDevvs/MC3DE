@@ -81,8 +81,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       collision). ReverseOn and MinMaxOn are 0 in all 496 shipped tunes, so those stages never run. The base reset
       (0x591048) sets +0x154 FOV offset = 0 and +0x158 distance scale = 1, and the constructor FUN_005917F8 / reset
       0x591C18 zero +0x1B4 (no other writers). The FOV is vertical with the display aspect (FUN_005311F0 /
-      FUN_00527DE0, camera.md "Projection"). Interim: the collision sweep radius (viewport near-plane extent + +0x174) is a 0.2 m near plane at 4:3; the jolt is
-      not ported (its trigger, +0x150, is set by impacts not traced yet)
+      FUN_00527DE0, camera.md "Projection"). The collision sweep radius is
+      traced (near 0.5 from FUN_0031EC58 · |(tan·aspect, tan)| + CollideFudge, default 0.1). Open: the jolt (its
+      trigger, +0x150, is set by impacts not traced yet) and the far plane (600 in FUN_0031EC58; the engine keeps
+      20 km until the city's own draw-distance handling is traced)
 - [ ] GU-08 Fog: `fog_clamp` read as max fog = 1 - clamp; linear fog curve; additive passes fade with fog
 - [ ] GU-09 Tyre width: index n -> (205 + 20n) mm
 - [x] GU-10 City blend-pass alpha reference `DAT_00615B3C` = 0xCC in the image (no writer; read at 0x24B9CC and

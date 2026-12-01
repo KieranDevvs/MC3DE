@@ -497,6 +497,9 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     renderer.render_scale = args.settings.render_scale;
     renderer.fxaa = args.settings.fxaa;
     game.upload(&mut renderer, &device, &queue);
+    if let Some(chase) = &mut game.chase {
+        chase.aspect = args.size.0 as f32 / args.size.1.max(1) as f32;
+    }
     if let Some(s) = &args.switch {
         let v: Vec<&str> = s.split([',', '_']).collect();
         game.switch(&mut renderer, &device, &queue, v[0], v[1], v[2])?;
@@ -656,6 +659,9 @@ impl App {
         self.game.sync(&g.renderer, &g.queue);
         let view = frame.texture.create_view(&Default::default());
         let aspect = g.config.width as f32 / g.config.height.max(1) as f32;
+        if let Some(chase) = &mut self.game.chase {
+            chase.aspect = aspect;
+        }
         g.renderer.render(&g.device, &g.queue, &view, &g.targets, &self.game.frame(aspect));
         g.queue.present(frame);
     }

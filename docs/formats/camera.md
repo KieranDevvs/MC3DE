@@ -132,8 +132,7 @@ Type 2 only flags a hit at the camera's own position.
 
 ChaseCamera follows the traced free-driving path: sense of speed, hill pitch, goal, approach rates, position and
 angle smoothing and the near/far distance limit, once per physics step. Collision type 1 is ported with a Rapier sphere sweep
-(World::sweep_sphere). Not ported (GU-07): the reverse turn-round, the sweep radius (interim: 0.2 m near plane at
-4:3), MinMax, jolt, the airborne velocity direction, fluid and zone/powerup FOV modifiers. +0x154 (FOV offset) = 0 and +0x158 (distance scale) = 1 are set by the
+(World::sweep_sphere). Not ported (GU-07): the reverse turn-round, MinMax, jolt, the airborne velocity direction, fluid and zone/powerup FOV modifiers. +0x154 (FOV offset) = 0 and +0x158 (distance scale) = 1 are set by the
 base reset at 0x591048, and +0x1B4 (extra pitch) is only ever zeroed (FUN_005917F8, 0x591C18).
 
 ## Projection (FOV is vertical)
@@ -145,3 +144,8 @@ The camera FOV (degrees) reaches the viewport's perspective setup FUN_005311F0(f
 widescreen option, flag at 0x715A34) sets `DAT_0061C318 = (16/9 or 4/3) · DAT_0070E5F8 / DAT_0070E5F4` (frame
 height / width), so the aspect is the display's: widescreen keeps the vertical FOV and widens the horizontal one.
 The engine does the same with the window's aspect (camera.rs `perspective_rh`).
+
+Camera root constructor FUN_0031EC58: FOV +0x88 = 65, near +0x8C = 0.5, far +0x90 = 600, aspect +0x94 = 0 (use
+the viewport's); FUN_0031EE38 passes them to FUN_005311F0 when the camera has a viewport (+0x78). camTrack's
+constructor FUN_005917F8 sets CollideType 1, CollideFudge (+0x174) 0.1, CollideHeight 0.5. The collision radius is
+therefore `0.5 · |(tan(fov/2)·aspect, tan(fov/2))| + CollideFudge` (ported).
