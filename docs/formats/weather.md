@@ -39,3 +39,19 @@ The folders exist on the disc (all 36 variants) but are empty; the code names `t
 `m_windStrength` / gusts above.
 
 Drawing rain and snow is R-16.
+
+## Lightning flash (sky object, `skyhat_<variant>.parfileio`)
+
+The sky hat object (manager +0x190) carries the lightning: `m_clearColor` vec3 +0xB0, `m_lightningStrength` +0xBC,
+`m_boltDirection` / `1` / `2` +0xC0..+0xC8, `m_boltTop` +0xCC, `m_boltBottom` +0xD0, `m_boltDist` +0xD4,
+`m_glowColor` vec3 +0xD8, `offset` vec3 +0xE4 (registration around 0x25C800), plus run-time state: strike time
++0x9C and active flag +0xA8 (cleared by the constructor).
+
+- Flash (FUN_0025BFF8): 0 when not active; otherwise f = `m_lightningStrength` × (cos(40 t) · 0.5 + 0.5) for
+  t = now (DAT_0070E524) − strike time < 0.2356 s (3π/40, a quarter period), and 0 after; it also returns the glow
+  `m_glowColor` × f.
+- Clear colour (FUN_0025C0C0): `m_clearColor` + 0.5 f per channel, capped at 1 (only while active).
+- Fog colour (FUN_00257D78): `fog_color` + 0.1 f per channel, clamped to [0, 1] (city.md, Fog).
+
+What starts a strike (writes +0x9C / +0xA8; every variant's skyhat has the bolt fields, rainy or not) is not found
+yet, so the engine draws no lightning.
