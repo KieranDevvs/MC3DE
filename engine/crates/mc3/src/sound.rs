@@ -572,7 +572,33 @@ pub fn vp_name(car: &str) -> String {
     Path::new(car).file_stem().and_then(|s| s.to_str()).unwrap_or(car).to_lowercase()
 }
 
+/// The game's `rand()` (MSVC-style LCG, seed at 0x6D5558): seed = seed·0x343FD + 0x269EC3, value = (seed >> 16) & 0x7FFF.
+pub struct GameRand(u32);
+
+impl GameRand {
+    pub fn new(seed: u32) -> GameRand {
+        GameRand(seed)
+    }
+    pub fn next(&mut self) -> u32 {
+        self.0 = self.0.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
+        (self.0 >> 16) & 0x7FFF
+    }
+}
+
 impl GameAudio {
+    /// Plays a load-screen clip as the loader at 0x1AC3D0 does: `audio/loadscreen/<rand() % 18 + 1>.raw` at
+    /// 24000 Hz. The volume comes from a sound-manager call (vt+0x28) not traced yet, so full volume is used.
+    pub fn play_loadscreen(&self, root: &Path, rand: &mut GameRand) {
+        let n = rand.next() % 18 + 1;
+        let path = root.join("loadscreen").join(format!("{n}.raw"));
+        match mc3_audio::load_raw_pcm(&path, 24000) {
+            Ok(sound) => {
+                self.audio.play(&sound, mc3_audio::Group::Effects, 1.0, 1.0, 0.0);
+            }
+            Err(e) => log::warn!("load-screen audio: {e:#}"),
+        }
+    }
+
     /// User volume sliders from the settings file.
     pub fn set_user_volumes(&self, master: f32, music: f32, effects: f32) {
         self.audio.set_user_volumes(master, music, effects);
@@ -688,6 +714,13 @@ impl GameAudio {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn game_rand_matches_the_msvc_style_lcg() {
+        let mut r = GameRand::new(1);
+        assert_eq!([r.next(), r.next(), r.next()], [41, 18467, 6334]);
+    }
+
     use super::*;
 
     #[test]

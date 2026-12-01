@@ -205,3 +205,9 @@ The player's voices use the "Player Car Impact" group (0.84). Runtime vtable 0x6
     0.6 + 0.4·(v−5)/95 (DAT_00619350..68).
   - After scraping stops, the loop fades by 0.1 per frame (times the +0x34 scale) and stops at ≤ 0.3.
 - Explosion voice: 15 m / 50 m. Scrape voice: default distances. No Doppler on collision voices.
+## Load-screen clips (`audio/loadscreen/<n>.raw`, 18 files)
+
+Headerless 16-bit signed little-endian mono PCM. The loader at 0x1AC3D0 picks `audio/Loadscreen/%d` with
+n = rand() % 18 + 1 (the game's rand: seed 0x6D5558, seed·0x343FD + 0x269EC3, (seed >> 16) & 0x7FFF), reads the
+`.raw` file and plays it once through FUN_003A15C0 at 24000 Hz, volume from a sound-manager call (vt+0x28, not
+traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while the city loads.

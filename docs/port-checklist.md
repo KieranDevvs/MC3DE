@@ -269,7 +269,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-105 Music: radio stations / playlists (DUB soundtrack), stream name mapping (partial: names mapped (P-04);
       127 songs by genre folder; station/playlist selection rules not decoded)
 - [ ] F-106 Speech: crew/opponent/cop chatter selection rules
-- [ ] F-107 Load-screen audio (`audio/loadscreen`)
+- [x] F-107 Load-screen audio (`audio/loadscreen`): 16-bit mono PCM at 24 kHz, picked by rand() % 18 + 1 (loader
+      0x1AC3D0, docs/formats/audio.md) and played while the city loads; its volume call is not traced (full volume)
 
 ### Video
 - [ ] F-110 PSS movies (`VIDEO/`: Rockstar, intro, SD logo, tutorials, story, rewards) — MPEG-2 + ADPCM demux

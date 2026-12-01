@@ -397,12 +397,14 @@ audio.SetAction(r =>
          (e.Name.StartsWith("tune/vehicle/", StringComparison.OrdinalIgnoreCase) && Path.GetExtension(e.Name).StartsWith(".aud", StringComparison.OrdinalIgnoreCase)) ||
          (e.Name.StartsWith("tune/controller/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".map", StringComparison.OrdinalIgnoreCase)) ||
          e.Name.StartsWith("physicslib/", StringComparison.OrdinalIgnoreCase) ||
+         e.Name.StartsWith("audio/loadscreen/", StringComparison.OrdinalIgnoreCase) ||
          (e.Name.StartsWith("tune/camera/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".camtrackcs", StringComparison.OrdinalIgnoreCase)) ||
          (e.Name.StartsWith("audio/banks/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".td", StringComparison.OrdinalIgnoreCase)))).DistinctBy(e => e.Name))
     {
         // physicslib/ (surface materials, *.physicst + physicslist.txt) is copied for the car simulation.
         string rel = e.Name.StartsWith("audio/banks/", StringComparison.OrdinalIgnoreCase) ? "engines/" + Path.GetFileName(e.Name)
             : e.Name.StartsWith("physicslib/", StringComparison.OrdinalIgnoreCase) ? "physicslib/" + Path.GetFileName(e.Name)
+            : e.Name.StartsWith("audio/loadscreen/", StringComparison.OrdinalIgnoreCase) ? "loadscreen/" + Path.GetFileName(e.Name)
             : e.Name.StartsWith("tune/camera/", StringComparison.OrdinalIgnoreCase) ? "tune/camera/" + Path.GetFileName(e.Name)
             : e.Name.StartsWith("tune/vehicle/", StringComparison.OrdinalIgnoreCase) ? "tune/vehicle/" + Path.GetFileName(e.Name)
             : e.Name.StartsWith("tune/controller/", StringComparison.OrdinalIgnoreCase) ? "tune/controller/" + Path.GetFileName(e.Name)

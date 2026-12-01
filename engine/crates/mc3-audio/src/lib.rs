@@ -26,6 +26,15 @@ impl Sound {
     }
 }
 
+/// Load-screen clips (`audio/loadscreen/<n>.raw`): headerless 16-bit signed little-endian mono PCM, played at
+/// 24000 Hz by the loader at 0x1AC3D0 (FUN_003A15C0 rate argument).
+pub fn load_raw_pcm(path: impl AsRef<Path>, rate: u32) -> Result<Sound> {
+    let path = path.as_ref();
+    let data = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    let pcm: Vec<i16> = data.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+    Ok(Sound { pcm: pcm.into(), channels: 1, rate, loop_start: None })
+}
+
 const FILTERS: [(i32, i32); 5] = [(0, 0), (60, 0), (115, -52), (98, -55), (122, -60)];
 
 /// Decodes PS-ADPCM (16-byte frames: shift/filter, flags, 28 nibbles). Stops at a frame with the end flag

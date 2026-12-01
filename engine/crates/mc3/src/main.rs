@@ -890,18 +890,24 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         return sound::GameAudio::sound_check(&root, args.car.as_deref().unwrap_or("vp_350z_04"), std::path::Path::new(out));
     }
-    let game = Game::load(&args)?;
     if args.shot.is_some() {
+        let game = Game::load(&args)?;
         return screenshot(&args, game);
     }
+    // Audio first, so a load-screen clip plays while the city loads (loader at 0x1AC3D0). The game's rand() seed
+    // has been advanced by many calls by then, so the pick is seeded from the clock here.
+    let scene_dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
     let sound = (!args.mute).then(|| {
-        let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| game.scene_dir.join("audio"));
+        let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| scene_dir.join("audio"));
         let city = std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|s| s.split('_').next()).map(str::to_string);
         let audio = sound::GameAudio::new(&root, args.car.as_deref(), city.as_deref());
         let st = &args.settings;
         audio.set_user_volumes(st.volume_master, st.volume_music, st.volume_effects);
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1);
+        audio.play_loadscreen(&root, &mut sound::GameRand::new(seed));
         audio
     });
+    let game = Game::load(&args)?;
     let keymap = {
         let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
