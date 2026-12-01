@@ -28,6 +28,12 @@ tri a b c             (tris lines; vertex indices)
 e v0 v1 t0 t1         (edges lines; the edge's two vertices and the two triangles sharing it)
 ```
 
+Loading: FUN_00566A70 keeps `model/bound` and `model/bikeshadow` as edge meshes in DAT_00715D10 / DAT_00715D14
+(FUN_0031B060) and the texture `vp_shadow` in DAT_00715D18; FUN_00566B30 releases them. Other models carry their
+own hull: the `.mod` reader FUN_002A5420 loads an optional edge mesh (FUN_0031B0D0) into model +0x6C (e.g. the
+`*_em.mod` / `*.em` pairs in `model/`: checkpoint flags, arrows, bombs). The code that draws these hulls is not
+found yet: no other function reads DAT_00715D10..18 directly, so it goes through the model / car objects.
+
 A closed hull with an edge → triangle adjacency table is the input of a **stencil shadow volume**: the silhouette
 edges (one adjacent triangle facing the light, the other away) are extruded away from the light. So the PS2 car
 shadow is most likely a shadow volume of this hull, not a projected quad; `shaderlib/drop_shadow.shadert`
