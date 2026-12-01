@@ -81,5 +81,32 @@ How the paint is drawn:
 - The car's `carpaint` shader (PS2 microcode `carpaint_3pass_dc`: texgen reflect, modulate2x) samples that
   texture as an environment map. So a paint is a rendered reflection ramp, not a flat colour.
 
-Porting needs FUN_002CE570's drawing (R-11, GU-12).
+**Paint-type table** (0x6BE8E0, 6 × 0x20 bytes, filled by the mcCarPaintJob constructor FUN_002CBA38). It is
+indexed by `m_paintType`. Rows +0x10 / +0x14 are copied to the paint renderer (+8 / +0xC), and +0x18 is the inset of
+the centred sprite FUN_002CE570 draws (256 / 2 − 2 × inset … 256 − that):
+
+| Type | +0x00..+0x0C | +0x10 | +0x14 | +0x18 inset |
+|---|---|---|---|---|
+| 0 | 0.44, 0.55, 2, 1.35 | 2.75 | 1 | 96 |
+| 1 | 0.44, 0.55, 2, 1.35 | 1.38 | 1 | 26 |
+| 2 | 0.44, 0.55, 2, 1.35 | 2 | 1 | 96 |
+| 3 | 0.44, 0.55, 2, 1.35 | 1.38 | 1 | 26 |
+| 4 | 0.44, 0, 0.024, 1 | 2 | 0.5 | 52 |
+| 5 | 0.44, 0.15, 0.725, 1 | 2 | 0.2 | 0 |
+
+The six groups of `paintjoblist.txt`, in file order, are Gloss, Metallic, ColorShift, Pearlescent, Matte and Enamel.
+Whether that order is `m_paintType` is not confirmed.
+
+**FUN_002CE570** draws into the paint texture:
+
+1. The renderer's current texture as a centred sprite (FUN_0052AFB0). Its blend comes from `m_additiveHilight`
+   (ALPHA preset 2, additive, when set; else 0, normal).
+2. With the blend from `m_additivePaint`, and when its last argument is set, the nearest city lights:
+   - FUN_00258B90 finds up to 10 lights around the camera / car point;
+   - FUN_002CDE70 draws each one with colour (1, 1, 1) through the camera matrix (FUN_00242A60);
+   - then FUN_002CD848 draws each of the caller's extra light records (0x18 bytes each).
+
+So the paint is a reflection map of a base sprite plus reflected city lights, redrawn as the car moves. How the
+renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `m_startPos%d`) is the next step
+(R-11, GU-12).
 
