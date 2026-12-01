@@ -34,6 +34,8 @@ pub struct Controls {
     pub cam_up: bool,
     /// LOOKBACK (action 10) held: the reverse camera / the POV looking back (FUN_00515900).
     pub lookback: bool,
+    /// HORN (action 17) held: FUN_002D1A78 on the vehicle audio (controls.md §3, bit 0x40).
+    pub horn: bool,
 }
 
 /// Collision groups: the city (static world), the player car, and placed props. An inactive prop collides only with

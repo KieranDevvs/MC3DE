@@ -89,10 +89,16 @@ public sealed record GearshiftAudio(string BankName, IReadOnlyList<GearshiftSoun
 
 public sealed record GearshiftSound(string Sample, float Volume, float Delay);
 
+/// <summary>
+/// Horn (audHorn, pack tag 0x7B08B8 at vehAudio +0x1C; runtime +0x64, class FUN_0056F7E8): BankName +0x04,
+/// Sample +0x24, Volume +0x44 (audio.md "Horn").
+/// </summary>
+public sealed record HornAudio(string BankName, string Sample, float Volume);
+
 public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadOnlyList<VehicleAudioLevel> Levels, IReadOnlyList<WheelAudio> Wheels, ImpactAudio? Impact, WindAudio? Wind = null, IReadOnlyList<BackfireAudio>? Backfires = null, IReadOnlyList<GearshiftAudio>? Gearshifts = null,
-    IReadOnlyList<EngineAudio>? Turbos = null, int Kind = 0)
+    IReadOnlyList<EngineAudio>? Turbos = null, int Kind = 0, HornAudio? Horn = null)
 {
-    public const uint Tag = 0x007A1A28, EngineAudioTag = 0x007A1DF0, ParamsTag = 0x007A1A80, CurveTag = 0x0079E730, WheelTag = 0x007B0940, ImpactTag = 0x007ADED0, WindTag = 0x007A2440, BackfireTag = 0x007A2498, GearshiftTag = 0x007A1E98;
+    public const uint Tag = 0x007A1A28, EngineAudioTag = 0x007A1DF0, ParamsTag = 0x007A1A80, CurveTag = 0x0079E730, WheelTag = 0x007B0940, ImpactTag = 0x007ADED0, WindTag = 0x007A2440, BackfireTag = 0x007A2498, GearshiftTag = 0x007A1E98, HornTag = 0x007B08B8;
 
     /// <summary>
     /// Reads the record. Packs built with the newer packing tool (most cars) use the tags above; the d_ variants
@@ -176,6 +182,10 @@ public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadO
                 }
                 gearshifts.Add(new GearshiftAudio(Str(data, g + 4, 32), shifts));
             }
+            HornAudio? horn = null;
+            int hn = Ptr(o + 0x1C);
+            if (Is(hn, HornTag + delta))
+                horn = new HornAudio(Str(data, hn + 4, 32), Str(data, hn + 0x24, 32), F(data, hn + 0x44));
             // Turbo engine-audio objects (+0x60[3], FUN_002D23E8: [min(carcfg +0x55, 2)]).
             var turbos = new List<EngineAudio>();
             for (int l = 0; l < 3; l++)
@@ -185,7 +195,7 @@ public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadO
                 turbos.Add(ReadEngine(data, t, Ptr, curveTag));
             }
             return new VehicleAudio(data[o + 0x0C] != 0, ReadCurve(data, Ptr(o + 0x2C), Ptr, curveTag), levels, wheels, impact, wind, backfires, gearshifts,
-                turbos, I32(data, o + 0x10));
+                turbos, I32(data, o + 0x10), horn);
         }
         return null;
     }

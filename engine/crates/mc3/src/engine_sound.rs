@@ -162,6 +162,18 @@ pub struct VehicleAudio {
     /// +0x11 = 0, i.e. not networked and fewer than two local players).
     #[serde(default)]
     pub kind: i32,
+    /// audHorn (vehAudio +0x1C); only the four cop packs name a sample.
+    #[serde(default)]
+    pub horn: Option<HornAudio>,
+}
+
+/// Horn (audHorn, vehAudio +0x1C; audio.md "Horn").
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct HornAudio {
+    pub bank_name: String,
+    pub sample: String,
+    pub volume: f32,
 }
 
 /// Gear-change sounds (audGearshift, vehAudio +0x48; audio.md "Gear shifts").
@@ -886,7 +898,7 @@ mod tests {
                 turbo_max_gain: 0.9, wheelie_pitch_boost: 1.75, idle_rpm_mode: 0, max_rpm_mode: 0, last_gear_rpm_mode: 1,
             },
         };
-        let mut v = VehicleEngineSound::new(VehicleAudio { single_level: true, rev_curve: None, levels: vec![level], wheels: Vec::new(), impact: None, wind: None, backfires: Vec::new(), gearshifts: Vec::new(), turbos: Vec::new(), kind: 0 }, 0);
+        let mut v = VehicleEngineSound::new(VehicleAudio { single_level: true, rev_curve: None, levels: vec![level], wheels: Vec::new(), impact: None, wind: None, backfires: Vec::new(), gearshifts: Vec::new(), turbos: Vec::new(), kind: 0, horn: None }, 0);
         let mut d = drive();
         v.update(&d, GAME_DT);
         d.gear = 3;
@@ -911,7 +923,7 @@ mod tests {
         let level = VehicleAudioLevel { engine: engine(), exhaust: engine(), params };
         let audio = |kind| VehicleAudio {
             single_level: true, rev_curve: None, levels: vec![level.clone()], wheels: Vec::new(), impact: None, wind: None,
-            backfires: Vec::new(), gearshifts: Vec::new(), turbos: vec![engine()], kind,
+            backfires: Vec::new(), gearshifts: Vec::new(), turbos: vec![engine()], kind, horn: None,
         };
         let mut d = drive();
         d.rpm = 3000.0;

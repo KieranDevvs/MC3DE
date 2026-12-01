@@ -650,6 +650,8 @@ pub struct GameAudio {
     backfire: Option<(engine_sound::Backfire, ToneSet, ToneSet)>,
     /// Gear-change sounds (audGearshift): model and one tone set per entry, sharing one voice (+0x1C).
     gearshift: Option<(engine_sound::Gearshift, Vec<ToneSet>, Option<usize>)>,
+    /// Horn (audHorn, runtime vehAudio +0x64): volume and voice.
+    horn: Option<(f32, ToneSet)>,
     /// The game's rand() for the effects (seed 0x6D5558 is shared by every caller; this one is the exhaust's own).
     fx_rand: GameRand,
     music: Music,
@@ -676,6 +678,8 @@ pub struct CarSoundState {
     pub wheels: Option<[WheelInput; 4]>,
     /// The exhaust effect runs: false for the viewed car while the POV view hides its body (FUN_002ED6C8).
     pub exhaust_fx: bool,
+    /// HORN held.
+    pub horn: bool,
 }
 
 /// Exhaust outlets that fire flames (FUN_002ED808 counts the car's exhaust locators): interim 1 (GU-34). The pop timing
@@ -766,9 +770,11 @@ impl GameAudio {
             let tones = g.shifts.iter().map(|s| if s.sample.is_empty() { ToneSet { tones: Vec::new() } } else { banks.tones(&s.sample, &g.bank_name) }).collect();
             (engine_sound::Gearshift::new(g), tones, None)
         });
+        // The horn voice (FUN_0056F8A8: Sample at Volume); an empty sample (90 of 94 packs) gives no sound.
+        let horn = loaded.as_ref().and_then(|(_, va)| va.horn.clone()).filter(|h| !h.sample.is_empty()).map(|h| (h.volume, banks.tones(&h.sample, &h.bank_name)));
         let engine = loaded.map(|(e, _)| e);
         let music = Music::new(root);
-        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, fx_rand: GameRand::new(0), music, last_speed: 0.0, impact_cooldown: 0.0, step_accum: 0.0 }
+        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, fx_rand: GameRand::new(0), music, last_speed: 0.0, impact_cooldown: 0.0, step_accum: 0.0 }
     }
 
     pub fn update(&mut self, car: Option<CarSoundState>, dt: f32) {
@@ -832,6 +838,18 @@ impl GameAudio {
                 None => {}
             }
         }
+        // Horn (FUN_002D1A78 sets +0x0C from the HORN bit; FUN_0056F938 via FUN_002D16B8): held → start when
+        // stopped, released → stop.
+        if let Some((volume, tones)) = &mut self.horn {
+            if car.horn {
+                if !tones.playing(&self.audio) {
+                    tones.stop(&self.audio);
+                    tones.drive(&self.audio, *volume, 1.0, 1.0);
+                }
+            } else if tones.playing(&self.audio) {
+                tones.stop(&self.audio);
+            }
+        }
         // Gear-change sound (FUN_002D1070, gated by DAT_00616234 = 1).
         if let (Some((g, tones, current)), Some(d)) = (&mut self.gearshift, car.drive) {
             if let Some((i, volume)) = g.step(d.gear, crate::engine_sound::GAME_DT) {
@@ -861,7 +879,7 @@ impl GameAudio {
                 _ => (0.6, 9.0),
             };
             speed = if t < 6.0 { (speed + 7.0 * dt).min(40.0) } else if t < 9.5 { speed - 3.0 * dt } else { 0.0 };
-            game.update(Some(CarSoundState { speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, exhaust_fx: true, drive: None, wheels: None }), dt);
+            game.update(Some(CarSoundState { speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, exhaust_fx: true, horn: false, drive: None, wheels: None }), dt);
             pcm.extend(game.audio.render_offline(dt, rate));
         }
         let mut bytes = Vec::with_capacity(44 + pcm.len() * 2);

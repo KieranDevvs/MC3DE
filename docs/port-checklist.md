@@ -746,8 +746,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       tiers (carcfg +0x52.. bytes) stay at stock until V-10 / C-04)
 - [ ] A-05 Tyres/surfaces, wind, impacts, sirens, horns, big-air, powerups, trains (F-104, trains.md) (partial: tyre skids, chirps
       and suspension bumps (audWheel), surface drive loops and surface skid samples from the city collision's
-      surfaces, impacts (audImpact), wind (audWind, vehAudio +0x20: linear in |velocity| between MinSpeed and MaxSpeed);
-      sirens, horns, big-air and powerups open)
+      surfaces, impacts (audImpact), wind (audWind, vehAudio +0x20: linear in |velocity| between MinSpeed and MaxSpeed),
+      horn (audHorn hold/release; only the four cop packs name a sample, audio.md "Horn"); sirens (the cop horn press
+      toggling the +0x78 siren), big-air and powerups open)
 - [ ] A-06 Music: radio stations/playlists, track skipping, front-end music (partial: random in-game tracks, next /
       on-off keys)
 - [ ] A-07 Speech: crew/opponents/cops/tutorial voice-overs with subtitles

@@ -240,6 +240,14 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
     stopped and the name is non-empty; a playing drone stops unless the throttle is below `BackfireThrottle` and the
     RPM above `BackfireCutoffRPM`. FUN_00308D28 records gear changes (+0x14 = 1 up / 2 down, +0x18 gear) and forwards
     the gear to a sound-manager call; neither feeds the backfire.
+- **Horn** (ported): pack vehAudio +0x1C is an audHorn object (tag 0x7B08B8: `BankName` +0x04, `Sample` +0x24,
+  `Volume` +0x44). The setup builds runtime +0x64 (FUN_0056F7E8, vtable 0x635090) from it; FUN_0056F8A8 creates its
+  voice for `Sample` at `Volume`. The HORN action (controls.md §3, bit 0x40) calls FUN_002D1A78(vehAudio, held),
+  which writes the held flag to horn +0x0C; when the car also has a siren (+0x78) and the horn is pressed while not
+  already held, it first toggles the siren's +0x0C byte. Per frame (FUN_002D16B8 → FUN_0056F938) a held horn starts
+  its voice when stopped (following the car) and a released one stops it. 90 of the 94 packs leave `Sample` empty
+  (volume 1.0), so their horn is silent; the four cop packs (`vp_impalass_cop_a/d/s_96`, `vp_kwz_cop_98`) use
+  `Sirens_Helicopt:SIREN`.
 - **Unused vehAudio parts**: no code reads engine-audio `EngineRevSound` (+0x68) or the params' `RevTimeMin` /
   `RevTimeMax` (+0x20 / +0x24): the only params readers are FUN_002D06A0, 2D0838, 2D0B20, 2D0C30, 2D0C98, 2D0CF8 and
   2D14B8. Runtime +0x48 / +0x4C are two plain voices (distances 5 / 40 m, setup end of FUN_002CFB40) that the

@@ -103,6 +103,7 @@ impl Input {
             shift_down: false,
             cam_up: false,
             lookback: action("LOOKBACK", &[]),
+            horn: action("HORN", &[]),
         };
         // SHIFT_UP / SHIFT_DOWN press edges (FUN_0050B3A8) from the keyboard map (E / Q); the pad maps bind none.
         let (up, dn) = (action("SHIFT_UP", &[]), action("SHIFT_DOWN", &[]));
@@ -135,6 +136,7 @@ impl Input {
             c.handbrake |= a("HANDBRAKE") != 0.0;
             c.stunt |= a("WEIGHT_XFER") != 0.0;
             c.lookback |= a("LOOKBACK") != 0.0;
+            c.horn |= a("HORN") != 0.0;
         }
         // Engine debug: triangle (north) resets the car.
         c.reset |= reset_pad;
