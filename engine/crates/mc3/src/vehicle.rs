@@ -723,6 +723,50 @@ impl Car {
         out
     }
 
+    /// Collision-sound hits for this physics step, one per contact pair, as the vehicle's contact callback
+    /// FUN_002D2CC8 (vtable slot 0x6277DC) issues them to the audImpact Hit (FUN_002D1860 → vt+0x18): the force is
+    /// the summed contact impulse on the car (FUN_004A3B30, N·s; here Rapier's normal impulses), ignored at ≤ 30;
+    /// with relative speed s = |v_car − v_other| > 5 m/s the hit is an impact when |cos(v_rel, n)| ≥ 0.6 (0.7 when
+    /// the contact normal's y > 0.5) and a scrape otherwise. n is the impulse direction (pushing the car).
+    /// `v_car` is the car's velocity before the physics step (interim ordering, GU-04).
+    pub fn impacts(&self, world: &World, v_car: Vec3) -> Vec<(f32, bool)> {
+        let mut out = Vec::new();
+        let bodies = &world.physics.bodies;
+        let Some(body) = bodies.get(self.chassis) else { return out };
+        for &col in body.colliders() {
+            for pair in world.physics.contact_pairs_with(col) {
+                if !pair.has_any_active_contact() {
+                    continue;
+                }
+                let sign = if pair.collider1 == col { 1.0 } else { -1.0 };
+                let j: Vec3 = pair.total_impulse() * sign;
+                let force = j.length();
+                if force <= 30.0 {
+                    continue;
+                }
+                let other = if pair.collider1 == col { pair.collider2 } else { pair.collider1 };
+                let v_other = world
+                    .physics
+                    .colliders
+                    .get(other)
+                    .and_then(|c| c.parent())
+                    .and_then(|h| bodies.get(h))
+                    .map(|b| b.linvel())
+                    .unwrap_or(Vec3::ZERO);
+                let rel = v_car - v_other;
+                let s = rel.length();
+                if s <= 5.0 {
+                    continue;
+                }
+                let n = j / force;
+                let thr = if 0.5 < n.y { 0.7 } else { 0.6 };
+                let c = rel.dot(n) / s;
+                out.push((force, !(thr <= c || c <= -thr)));
+            }
+        }
+        out
+    }
+
     /// Engine-sound inputs from the ported simulation (DriveState fields as the vehAudio code reads them).
     pub fn sound_drive(&self) -> Option<crate::engine_sound::DriveState> {
         let sim = self.sim.as_ref()?;

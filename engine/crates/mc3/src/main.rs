@@ -355,6 +355,8 @@ struct Game {
     accumulator: f32,
     /// Shift presses not yet given to a simulation step.
     pending_shift: (bool, bool),
+    /// Collision-sound hits from the physics steps since the last sound update (`Car::impacts`).
+    impacts: Vec<(f32, bool)>,
     /// E-04 render interpolation: the chassis pose and chase camera (position, direction) before the last physics
     /// step; rendering blends them with the current state by accumulator / step.
     prev_pose: Option<(Vec3, glam::Quat)>,
@@ -424,6 +426,7 @@ impl Game {
             car_model: None,
             accumulator: 0.0,
             pending_shift: (false, false),
+            impacts: Vec::new(),
             prev_pose: None,
             prev_cam: None,
             env: std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|stem| Environment::load(args.tune.as_deref(), stem)),
@@ -897,7 +900,9 @@ impl Game {
             // A shift press acts on one simulation step only (the game's edge test runs once per frame).
             step_controls.shift_up = false;
             step_controls.shift_down = false;
+            let v_before = world.physics.bodies[car.chassis].linvel();
             world.physics.step();
+            self.impacts.extend(car.impacts(world, v_before));
             lap(2, &mut self.profile);
             self.accumulator -= PHYSICS_DT;
             if let Some(chase) = &mut self.chase {
@@ -1170,6 +1175,9 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         controls.cam_up &= seg.is_some() && seg != Some(last_segment);
         last_segment = seg.unwrap_or(usize::MAX);
         game.tick(controls, PHYSICS_DT);
+        for (force, scraping) in game.impacts.drain(..) {
+            println!("t={:>5.2}s  impact {:.0} N·s{}", step as f32 * PHYSICS_DT, force, if scraping { " (scrape)" } else { "" });
+        }
         if step % 30 == 0 {
             println!("t={:>5.1}s  {}", step as f32 * PHYSICS_DT, game.status());
         }
@@ -1457,7 +1465,7 @@ impl App {
                         (Some(chase), true) => chase.render_position,
                         _ => self.game.fly.position,
                     };
-                    Some(sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance: listener.distance(car_pos), drive: c.sound_drive(), wheels: c.sound_wheels(), exhaust_fx: !(self.game.use_chase && self.game.chase.as_ref().is_some_and(|ch| ch.pov.is_some())), horn: self.last_controls.horn })
+                    Some(sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance: listener.distance(car_pos), drive: c.sound_drive(), wheels: c.sound_wheels(), exhaust_fx: !(self.game.use_chase && self.game.chase.as_ref().is_some_and(|ch| ch.pov.is_some())), horn: self.last_controls.horn, impacts: std::mem::take(&mut self.game.impacts) })
                 }
                 _ => None,
             };

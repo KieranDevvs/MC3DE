@@ -660,14 +660,15 @@ pub struct GameAudio {
     fx_rand: GameRand,
     music: Music,
     last_speed: f32,
-    impact_cooldown: f32,
+    /// Collision hits waiting for the next 1/60 s sound step.
+    pending_impacts: Vec<(f32, bool)>,
     /// Unstepped time for the per-frame (1/60 s) tyre and impact logic, so it runs at the game's rate whatever the
     /// render frame rate (PC-02).
     step_accum: f32,
 }
 
 /// Per-frame car state the sounds follow.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct CarSoundState {
     pub speed: f32,
     /// |body velocity| (m/s): the wind's speed input (FUN_002D1450).
@@ -684,6 +685,8 @@ pub struct CarSoundState {
     pub exhaust_fx: bool,
     /// HORN held.
     pub horn: bool,
+    /// Collision hits since the last sound update: (force, scraping), from `Car::impacts`.
+    pub impacts: Vec<(f32, bool)>,
 }
 
 /// Exhaust outlets that fire flames (FUN_002ED808 counts the car's exhaust locators): interim 1 (GU-34). The pop timing
@@ -782,17 +785,17 @@ impl GameAudio {
         let siren = loaded.as_ref().and_then(|(_, va)| va.siren.clone()).map(|s| (s, banks.tones(engine_sound::SIREN_SAMPLE, "Sirens_Helicopt"), false));
         let engine = loaded.map(|(e, _)| e);
         let music = Music::new(root);
-        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, fx_rand: GameRand::new(0), music, last_speed: 0.0, impact_cooldown: 0.0, step_accum: 0.0 }
+        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, fx_rand: GameRand::new(0), music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0 }
     }
 
     pub fn update(&mut self, car: Option<CarSoundState>, dt: f32) {
         self.music.update(&self.audio);
-        self.impact_cooldown -= dt;
         let Some(car) = car else { return };
+        self.pending_impacts.extend(car.impacts.iter().copied());
         if let Some(engine) = &mut self.engine {
             engine.update(&self.audio, car.speed, car.throttle, car.listener_distance, dt, car.drive);
         }
-        // The tyre model (FUN_00570A88) and the interim impact test run once per game frame (1/60 s).
+        // The tyre model (FUN_00570A88) and the impact update run once per game frame (1/60 s).
         self.step_accum = (self.step_accum + dt).min(0.25);
         while crate::engine_sound::GAME_DT <= self.step_accum {
             self.step_accum -= crate::engine_sound::GAME_DT;
@@ -811,12 +814,9 @@ impl GameAudio {
             tyres.update(&self.audio, &wheels, car.speed.abs(), x, car.listener_distance);
         }
         if let Some(c) = &mut self.collisions {
-            // Interim collision detection until vehCarSim/collision is ported (GU-04): a sudden loss of speed
-            // (> 2.5 m/s in a frame) is a hit with force = 1400 kg x speed lost; no scraping.
-            let drop = self.last_speed.abs() - car.speed.abs();
-            if drop > 2.5 && self.impact_cooldown <= 0.0 {
-                c.model.hit(1400.0 * drop, false);
-                self.impact_cooldown = 0.3;
+            // Hits from the car's contact pairs (FUN_002D2CC8 → audImpact Hit), then the update (FUN_002D1640).
+            for (force, scraping) in self.pending_impacts.drain(..) {
+                c.model.hit(force, scraping);
             }
             c.update(&self.audio, car.speed.abs(), car.listener_distance);
         }
@@ -896,6 +896,7 @@ impl GameAudio {
         let mut pcm: Vec<f32> = Vec::new();
         let dt = 1.0 / 60.0;
         let mut speed = 0.0f32;
+        let mut hit = false;
         for step in 0..(10 * 60) {
             let t = step as f32 * dt;
             let (throttle, lateral) = match t {
@@ -903,8 +904,11 @@ impl GameAudio {
                 t if t < 8.0 => (0.0, 0.0),
                 _ => (0.6, 9.0),
             };
+            let before = speed;
             speed = if t < 6.0 { (speed + 7.0 * dt).min(40.0) } else if t < 9.5 { speed - 3.0 * dt } else { 0.0 };
-            game.update(Some(CarSoundState { speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, exhaust_fx: true, horn: false, drive: None, wheels: None }), dt);
+            // A scripted wall hit when the car stops at 9.5 s (impulse = 1400 kg × speed lost).
+            let impacts = if 9.5 <= t && !hit { hit = true; vec![(1400.0 * before, false)] } else { Vec::new() };
+            game.update(Some(CarSoundState { speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, exhaust_fx: true, horn: false, drive: None, wheels: None, impacts }), dt);
             pcm.extend(game.audio.render_offline(dt, rate));
         }
         let mut bytes = Vec::with_capacity(44 + pcm.len() * 2);

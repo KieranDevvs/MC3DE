@@ -205,6 +205,15 @@ The player's voices use the "Player Car Impact" group (0.84). Runtime vtable 0x6
     0.6 + 0.4·(v−5)/95 (DAT_00619350..68).
   - After scraping stops, the loop fades by 0.1 per frame (times the +0x34 scale) and stops at ≤ 0.3.
 - Explosion voice: 15 m / 50 m. Scrape voice: default distances. No Doppler on collision voices.
+- Who calls Hit: the vehicle's contact callback FUN_002D2CC8 (vtable slot 0x6277DC; it returns at once when the
+  damage +0x24 has reached its maximum) sums the contact vectors of the collision record (FUN_004A3B30 →
+  FUN_004A2D60: each contact's stored impulse +0x54, or its value × dt when the contact's +0x50 flag is set, signed
+  for the car's side). With force F = |sum| > 30 and relative speed s = |v_car − v_other| (own velocity when the
+  other side has no body) > 5 m/s, n = the averaged contact normal: |cos(v_rel, n)| ≥ 0.6 (0.7 when n.y > 0.5) is
+  an impact, Hit(F, scraping = 0), otherwise a scrape, Hit(F, 1), both through FUN_002D1860, which also raises
+  crew-speech events above 5000 / 20000. FUN_002C4BE8 (the ability strike push) calls it too, with the push
+  impulse. The tier MaxForce values (8000 / 18000 / 30000) are in the same N·s scale: a 60 km/h wall hit is about
+  25000.
 ## Load-screen clips (`audio/loadscreen/<n>.raw`, 18 files)
 
 Headerless 16-bit signed little-endian mono PCM. The loader at 0x1AC3D0 picks `audio/Loadscreen/%d` with

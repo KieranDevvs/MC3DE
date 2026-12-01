@@ -40,8 +40,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       ported; with the car simulation the wheel inputs are the traced ones (skid +0x168, suspension velocity,
       contact, surface sound id and SndFx). Still interim: no burnout (pre-race burnout mode not ported, GU-17); the
       car's fluid state (splash id 6) is taken as dry; the "_LM" surface-bank mode is not used; without a tune slip =
-      |lateral speed| / 8; a hit = speed loss > 2.5 m/s in a frame with force 1400 kg x speed lost, never
-      scraping; audImpact fade scale (+0x34) has no traced writer (0)
+      |lateral speed| / 8; audImpact fade scale (+0x34) has no traced writer (0). Collision hits are now the
+      vehicle contact callback's (FUN_002D2CC8, audio.md "Collision sounds"): one Hit per contact pair with the
+      pair's summed impulse (Rapier's normal impulses stand in for the game's per-contact vectors, FUN_004A3B30 /
+      FUN_004A2D60, friction not included), > 30 N·s, relative speed > 5 m/s, impact vs scrape by the 0.6 / 0.7
+      cone; interim: the relative velocity is taken before the physics step (the game's callback order relative
+      to its solver is not traced), and the callback's other branches (damage, speech, rumble, sparks) are not
+      ported
 - [ ] GU-05 Music: songs now come from the default channel's cruise playlist (`sd.play`, 113 songs) with the game's
       pick rule and the Music group level from `volumegroup.mix` (0.64). Still interim: the master level 0.8 (no game
       source: the game has no master level; its options are SFX / Voice / Music / Player Vehicle floats 0..1 at
