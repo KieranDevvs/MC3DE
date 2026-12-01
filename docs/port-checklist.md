@@ -288,8 +288,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       data, read by `Anim` (all 1,597), anim.md; `.sanim` = the streamed cutscene camera (CAMERA
       command), delta-coded fixed point, read by `SAnim` (all 21, matching their `.anim` twins); channels = the
       skeleton's unlocked DOFs in bone order, trans X/Y/Z then rot X/Y/Z per bone (anim.md); root motion and
-      left/right mirroring traced; pedestrian skeletons located in `<city>_peds.pck` (fit 69 channels), the rider's
-      in `rider.ppf`; reading the compiled bone records and the player still open)
+      left/right mirroring traced; compiled bone records read: pedestrian (22 bones, 69 ch) and rider (34 bones,
+      105 ch) skeletons match their animations exactly; an engine animation player open)
 - [ ] F-51 Cutscenes (`cutscene/`, ~1,150 folders): cameras, actors, timing, audio sync (`.cs`, `.play`?)
 - [x] F-52 Camera tracks (`.camtrackcs` 496: chase cams per car), POV cams (`.campovcs` 94), `tune/camera`:
       chase (ported), POV and `camfx` field registrations traced (camera.md); POV / shake behaviour is X-17

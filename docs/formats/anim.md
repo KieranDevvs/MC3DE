@@ -28,13 +28,17 @@ the fixed flag order **transX, transY, transZ, rotX, rotY, rotZ** (only those pr
 `…_l` / `…_r` bones for mirroring, counts the channels between two bones in exactly that order to store their channel
 offset difference (bone +0x3A) and partner index (+0x3C).
 
-Where the skeletons are: the pedestrians' are compiled into `resources/city/<city>_peds.pck` (memory image; bones
-`mped01_root` / `fped01…` plus 22 named bones: spine_01, spine_02, pelvis, neck, head, clavicle / shoulder / elbow /
-wrist / index01 × l / r, hip / knee / ankle × l / r), which fits the 69-channel pedestrian animations as root
-translation + 22 × 3 rotations; the rider's into `resources/vehicle/rider.ppf` (31 bones: root, spine_01..03, neck,
-head, clavicle / shoulder / elbow / wrist / thumb / index_middle01 / index_middle02 × l / r, jacket_l / r, pelvis,
-hip / knee / ankle / toe × l / r) for the 105-channel rider animations (its per-bone DOF lists are in the compiled
-bone records, not read yet).
+Where the skeletons are, and a check of the mapping: the skeletons are compiled into the packs as arrays of 0x44-byte
+bone records (the run-time bone of FUN_0058CF68): name pointer +0x0C, DOF flags u16 +0x10, a child / parent pointer
++0x18, offset vec3 +0x20, euler +0x2C, index u16 +0x38, mirror partner u8 +0x3C (0xFF none), translation channels
+u8 +0x3D, rotation channels u8 +0x3E.
+
+- Pedestrians, `resources/city/<city>_peds.pck` (e.g. San Diego file 0x4DD40): 22 bones — `mped01_root` (flags
+  0x238E: 3 translations + 3 rotations), spine_01, spine_02, neck, head, clavicle / shoulder / elbow / wrist / index01
+  × l / r (partners 5↔10 … 9↔14), pelvis, hip / knee / ankle × l / r (16↔19 …), each 0x200E (3 rotations): 3 + 66
+  = **69 channels**, the pedestrian animations' count.
+- Rider, `resources/vehicle/rider.ppf`: 70 copies of a 34-bone skeleton with **105 channels**, the rider
+  animations' count.
 
 Root motion (FUN_00456E60): channels 0–2 are the root position; when the header's first / third float
 (+0x0C / +0x14) is at least 0.01 the x / z motion is extracted per frame into a delta table (anim +0x20) instead of
