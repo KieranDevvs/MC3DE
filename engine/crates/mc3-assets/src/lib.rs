@@ -11,6 +11,7 @@ use std::path::Path;
 pub mod bnd;
 pub mod fogpack;
 pub mod occlude;
+pub mod phys;
 pub mod prop;
 pub mod reflector;
 pub mod reset;

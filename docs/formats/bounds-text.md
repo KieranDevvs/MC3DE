@@ -16,3 +16,15 @@ The game's readers switch on `type:` with one keyword table per type (strings at
 
 Materials are `materials: n` followed by n blocks `type: BASE` / `mtl <name> { elasticity: … friction: … }` (the
 physicslib surface syntax); geometry files list the blocks after the vertices.
+
+## Physics archetypes (`.phys`)
+
+36 files, version 100 (`tune/phys/<vehicle>_bound.phys` for the traffic vehicles, `ped.phys`, `ped_ragdoll.phys`,
+`tune/rider/*.phys`). Parsed by `mc3_assets::phys`; every file on the disc reads. Keyword table 0x66D4C0..0x66D5A0:
+- FUN_004D8B20: `version:`, `type:` (`PHYS` or `DAMP`), `boundsource:` (`file <name>` or `local { … }`),
+  `TypeFlags:` +0x10, `IncludeFlags:` +0x14, `PropertyFlags:` +0x18 (u16).
+- FUN_004D9020: `mass:` +0x1C, else `density:` (mass = bound volume (vt+0x5C) × density × 1000), else the volume ×
+  DAT_00619EE0 × 1000; +0x20 = 1 / mass. `angInertia:` +0x24, else `inertiaBox:` (mass / 12 · (y² + z², x² + z²,
+  x² + y²)), else the bound's inertia (vt+0x60) × `inertiaScale:`. `gravityFactor:` +0x3C.
+- FUN_004D95B8 (type `DAMP`): `damping { linearC linearV linearV2 angularC angularV angularV2 }`, vec3s at
+  +0x40 / +0x4C / +0x58 / +0x64 / +0x70 / +0x7C with present flags +0x88..+0x8D.

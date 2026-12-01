@@ -665,8 +665,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 
 ### Physics data
 - [ ] F-60 Vehicle physics tune (`tune/vehicle/*.vehicle`, `.phys` 36, `physicslib/*.physicst` 29 surfaces) (partial: physicst surfaces read and used by the car sim; `.vehicle`/`.phys` open)
-- [ ] F-61 Vehicle bounds (`*_bound.phys`) and collision shapes (partial: player cars' type-3 hull bounds read from
-      their main packs (all 67) and used as the chassis collider; traffic `*_bound.phys` files and other types open)
+- [x] F-61 Vehicle bounds (`*_bound.phys`) and collision shapes: player cars' type-3 hull bounds read from their
+      main packs (all 67) and used as the chassis collider; the traffic vehicles' text bounds (`va_*/bound/*.bnd`:
+      boxes, the 18-wheelers' composites) and physics archetypes (`tune/phys/*_bound.phys`: mass, angInertia, flags,
+      damping) are parsed by `mc3_assets::bnd` / `mc3_assets::phys` (all files on the disc); using them is F-20
 - [x] F-62 Surface types and their sound/particle links (`.sndsurfacesoundlistentry`): surface fields incl.
       ptxindex/ptxthreshold/SndFx traced (vehicle-physics.md); sound links done (A-05); particle indices 0..7 →
       `tune/effects/{dirt,dust,grass,leaf,smoke,snow,splash,rock}.asbirthrule`, trigger and emission traced
