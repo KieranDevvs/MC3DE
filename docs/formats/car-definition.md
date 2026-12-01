@@ -111,3 +111,35 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
   and bone-local meshes are hidden until the skeleton is decoded.
 - Next: the slot-binding code (pack/slot handles in the streaming system) to tie resident headers to
   streamed batches; that unlocks wheels, city geometry and all `.ppf` textures.
+
+## `.carcfg` fields (`CarCfg`, registration FUN_004AFF60; all u8 unless noted)
+
+| Field(s) | Offset |
+|---|---|
+| `Camber0`, `Camber1` (f32) | +0x08, +0x0C |
+| `TireOffset0/1`, `RideHeight0/1`, `TireWidth0/1`, `RimSize0/1`, `TireProfile0/1` | +0x10/11, +0x12/13, +0x14/15, +0x16/17, +0x18/19 |
+| `RimMdlIdx`, `TireMdlIdx`, `BikeTireMdlIdx`, `BrakeMdlIdx` | +0x1C..+0x1F |
+| `FrontBumperIdx`, `RearBumperIdx`, `SideSkirtIdx`, `BodyIdx`, `SpoilerIdx`, `HoodIdx`, `CarbonFiberHood` | +0x20..+0x26 |
+| `BlowerIdx`, `WheelieBarIdx`, `OneShotKitIdx`, `BrushGuardIdx`, `FrontGrillIdx`, `TaillightGeomIdx`, `RiderIdx`, `TaillightMaterialIdx` | +0x27..+0x2E |
+| `ExhaustRear`, `UseSideExhaust`, `ExhaustSide` | +0x2F, +0x30, +0x31 |
+| `letter 1`..`letter 7` (licence plate characters; the files' `letter1` match because spaces are dropped) | +0x32..+0x38 |
+| `LicenseBG` | +0x3A |
+| `PaintType`, `PaintPreset` | +0x3B, +0x3C |
+| `PaintColorX<i>`, `PaintColorY<i>`, `PaintColorA<i>` for i = 0..4 | +0x3D + 3i, +0x3E + 3i, +0x3F + 3i |
+| `ColorShift<i>`, i = 0..4 | +0x4C + i |
+| `NumGradients` | +0x51 |
+| `EngineState0..6`, `TransState0..1`, `SuspensionState0..1`, `BrakeState0`, `TireState0`, `HydraulicsState0..1` (performance upgrades) | +0x52.., +0x59.., +0x5B.., +0x5D, +0x5E, +0x5F.. |
+| `UseCustomLogosFront`, `UseCustomLogosRear` (bool) | +0x61, +0x62 |
+| `CustomFrontMsg1..8`, `CustomRearMsg1..8` | +0x63..+0x6A, +0x6B..+0x72 |
+| `Logos` (s16 × 14) | +0x74 |
+| `Vinyl` (s16) | +0x90 |
+| `CustomWindowFontFront`, `CustomWindowFontRear` | both registered at +0x92: the rear value overwrites the front one |
+| `UseDefaultVinylColor`, `VinylColorA`, `VinylColorB`, `NeonFlashRate`, `UseChromeDecals`, `ChromeDecalColorIdx`, `DecalColorIdx`, `WindowTintIdx`, `NeonIdx` | +0x9C..+0xA4 |
+| `Chrome Color`, `Rim Chrome color`, `Exhaust Chrome Color`, `Rim Insert Color`, `Nitrous Color`, `Caliper Color`, `Hud Color` | +0xA5..+0xAB |
+| `VinylColorAX/AY/AAlpha`, `VinylColorBX/BY/BAlpha` | +0xAC..+0xB1 |
+| `<Part>Custom{X,Y,A}` for ChromeDecal, NormalDecal, Chrome, Rim, Exhaust, RimInsert, Nitrous, Caliper, WindowTint, Neon, Hud | +0xB2..+0xD2 (three bytes each, in that order) |
+| `TypeName` (string, the `vp_` car) | +0xDF |
+| `ProfileName1..13` (characters) | +0xF5..+0x101 |
+
+The colour bytes (X, Y, A) are positions in the garage's colour picker; how they turn into paint is rendering (R-11),
+and the upgrade states feed the car setup / tune selection (vehicle-setup.md).

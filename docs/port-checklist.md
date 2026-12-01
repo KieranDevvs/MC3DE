@@ -299,7 +299,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       prices): catalogues, `.mccarcustom`, garage tunes traced (customisation.md). Re-scoped: upgrade prices live
       in `flash/ms_vp_*.pck` (F-90); `.colors` is an audio colour table (A-05 / F-104)
 - [x] F-79 Stock car config (`.carcfg` 1,086 incl. presets) — wheel fields decoded
-- [ ] F-80 All remaining `.carcfg` fields (paint, vinyls, parts, neon, hydraulics, performance upgrades)
+- [x] F-80 All remaining `.carcfg` fields (paint, vinyls, parts, neon, hydraulics, performance upgrades): every
+      registered field and offset (car-definition.md); note `CustomWindowFontFront/Rear` share one byte
 
 ### UI and text
 - [ ] F-90 Front-end packs (`flash/*.pck`: `bg_*`, `garage`, `legal_*`, `toplevel`, `transition`, rewards,
