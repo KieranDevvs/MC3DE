@@ -208,3 +208,22 @@ field-registration call, `scratch/regsites.py` / `scratch/hudregs.py`) and lists
 - **FUN_0028e988**: `LowerHighlightThreshold` f32 +0x30; `UpperHighlightThreshold` f32 +0x34; `ExtraTimeFadeOutStart` f32 +0x38; `ExtraTimeFadeOutDone` f32 +0x3c; `RunningOutOfTimeColor` vec4 +0x10; `ExtraTimeColor` vec4 +0x20
 - **FUN_0029ad18**: `ZoneBarColorActive` vec4 +0x10; `FlashRate` f32 +0x20; sub-object at +0x24 (FUN_0029add8): `<name>.Segment_Witdth`, `<name>.Segment_Height`, `<name>.Segment_Background_X`, `<name>.Segment_Background_Y`, `<name>.Segment_TurboBar_X`, `<name>.Segment_TurboBar_Y`, `<name>.Segment_Canister_X`, `<name>.Segment_Canister_Y`, `<name>.BarActualHeightInPixels`, `<name>.BarOffsetFromBottom`
 - **FUN_002928f0**: `OtherColor` vec4 +0x10; `OffsetX` s32 +0x20; `OffsetY` s32 +0x24; `PulseRate` f32 +0x28
+
+### Remaining HUD tune types
+
+- `.hudhud` (`hudHud`, per player layout): `anchor.<name>..X|Y.RelativePosBetweenTwoSides` f32 +0 /
+  `.MinDistToSide` s32 +4 / `.MaxDistToCloserSide` s32 +8 per anchor axis (FUN_00272DA0; anchors above).
+- `.hudsplashimage` / `.hudsplashtext` / `.hudsplashtranslatedtext` / `.hudsplashdynamictext`: an `anim` block
+  (FUN_00297F98): `AnimStartOffset` +0x3C, `AnimLength` +0x40, `Height` +0x44 (f32), and four ramps `FadeIn` +0x0C,
+  `FadeOut` +0x18, `ScaleIn` +0x24, `ScaleOut` +0x30, each `StartValue` +0, `EndValue` +4, `AnimLength` +8
+  (FUN_00297B28); plus `BlendColor` (FUN_00297608) for the text types.
+- `.hudnitroshared` (`hudNitroShared`): `SinglePlayer.` / `MultiPlayer.` blocks (FUN_0028B478): `Segment_Width` +0,
+  `Segment_Height` +4, `Segment_NitrBar_X` +8, `Segment_NitroBar_Y` +0xC, `BarOffsetFromBottom` +0x10,
+  `BarActualHeightInPixels` +0x14 (s32; note the code's own spellings). The `.hudnitrosharedm` variant's
+  `Segment_Background_X/Y` keys are not registered and are ignored.
+- `.hudturningindicator` / `.hudturningindicatorshared`: their keys (`left_primary_arrow…`, `FadeInAngle`, …) do not
+  occur in the executable: these files are not read.
+- `tune/hud/hookmanImageMap.txt` (`HookmanImageMapper`, FUN_0028D5D0): `hookmen_count n`, then n × `ImageEntry
+  <texture> <k> <hookman name>…` (texture resolved by FUN_0028DE80; up to k hookman names per entry) — the career map
+  illustrations per hookman. `raceinfotextures.txt` (`num_textures:` / `num_movieTextures:` lists of `navsys_…`
+  textures) belongs to the navigation screens (X-16); its reader is not located by direct address.
