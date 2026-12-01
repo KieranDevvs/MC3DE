@@ -22,7 +22,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.graph` | 4 | 1,978,936 | text | `city/atlanta/atlanta.graph` | Not decoded |
 | `.ui` | 1,116 | 1,641,406 | text | `tune/ui/en/badloginpassword.ui` | Not decoded |
 | `.occlude` | 4 | 1,322,440 | text | `city/atlanta/atlanta.occlude` | Not decoded |
-| `.ipu` | 18 | 1,194,675 | binary | `texture/atlanta_ls.ipu` | Not decoded |
+| `.ipu` | 18 | 1,194,675 | binary | `texture/atlanta_ls.ipu` | Decoded: IPU stills, `Imaging/Ipu.cs`, movies.md |
 | `.csv` | 526 | 861,241 | text | `tune/credits.csv` | Decoded: subtitles, `Text/Subtitles.cs`, strings.md |
 | `.mod` | 39 | 737,145 | text | `model/arrow4.mod` | Not decoded |
 | `.camtrackcs` | 496 | 596,968 | text | `tune/camera/agro.camtrackcs` | Decoded: engine `camera.rs`, camera.md |
@@ -255,4 +255,4 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.forcetosd` | 1 | 45 | text | `tune/progress/taskdata/cruiseingivencity.forcetosd` | Not decoded |
 | `.movie` | 2 | 32 | text | `tune/texmovie/s_anim_lights1.movie` | Not decoded |
 
-248 types, 25 with a reader or traced layout.
+248 types, 26 with a reader or traced layout.

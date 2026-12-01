@@ -1,6 +1,6 @@
 # Movies and still images
 
-Status: **partial** (F-110 / F-111). Formats and lists are identified; the IPU/PSS decode is not written yet.
+Status: IPU stills decoded (`src/MC3DE.Formats/Imaging/Ipu.cs`, `mc3de screens` → PNG); PSS movies (F-110) open.
 
 ## PSS movies (`VIDEO/`)
 
@@ -43,5 +43,5 @@ to the IPU (`ch4 IPU_TO`) and receives w·h·4 bytes (`ch3 IPU_FROM`), sets `IPU
 with the flags from FUN_00526130, and issues one **IDEC** command `0x10010000 | DTD << 24` (quantiser scale code 1,
 DTD from flag bit 2): the IPU decodes the intra macroblocks and colour-converts them to RGB32 in macroblock order
 (16x16 pixels = 0x400 bytes). The game then reorders to rows and keeps RGB (alpha dropped) into a 24-bit texture,
-**flipping vertically**: output row y takes macroblock row (h − 1 − y) / 16 and line 15 − (y mod 16). Afterwards
+**flipping vertically** (textures are stored bottom-up): output row y takes macroblock row (h − 1 − y) / 16 and line 15 − (y mod 16). In macroblock order the image is upright, which is what the PNG export keeps. Afterwards
 it sends `IPU_CMD = 0x40000020` (FDEC 32 bits).

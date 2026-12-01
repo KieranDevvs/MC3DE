@@ -557,6 +557,7 @@ inventory.SetAction(r =>
         [".shadert"] = "Decoded: shader templates, `ModelLoader`, models.md",
         [".parfileio"] = "Partial: city fog/sky fields, city.md",
         [".xbpmap"] = "Decoded: icon layout CSV, ppf.md",
+        [".ipu"] = "Decoded: IPU stills, `Imaging/Ipu.cs`, movies.md",
         [".gt"] = "Decoded: `global_lighting.gt` (ambient + directional), city.md; consumer not traced",
         [".mccolorfilter"] = "Decoded: engine full-screen colour filter, city.md",
         [".txt"] = "Partial: `physicslib/physicslist.txt`, `paintjoblist.txt` (vehicle-physics.md, port-checklist GU-12)",
@@ -605,6 +606,23 @@ hud.SetAction(r =>
     Console.WriteLine($"hud textures: {n} -> {outDir.FullName}");
 });
 
+// mc3de screens <ASSETS.DAT> <out>   IPU stills (texture/*.ipu: loading and legal screens) as PNG
+var screensOut = new Argument<DirectoryInfo>("out") { Description = "Output directory (e.g. out/engine/screens)." };
+var screens = new Command("screens", "Decode the IPU still images (loading and legal screens) to PNG.") { archiveArg, screensOut };
+screens.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    var outDir = r.GetValue(screensOut)!; outDir.Create();
+    int n = 0;
+    foreach (var e in archive.Entries.Where(e => e.Name.EndsWith(".ipu", StringComparison.OrdinalIgnoreCase)).DistinctBy(e => e.Name))
+    {
+        var (w, h, rgba) = MC3DE.Formats.Imaging.Ipu.Decode(archive.Read(e));
+        MC3DE.Formats.Imaging.PngWriter.Write(Path.Combine(outDir.FullName, Path.GetFileNameWithoutExtension(e.Name).ToLowerInvariant() + ".png"), w, h, rgba);
+        n++;
+    }
+    Console.WriteLine($"screens: {n} -> {outDir.FullName}");
+});
+
 // mc3de setup <iso> [--game game] [--out out/engine]   validate the disc, extract it, run every engine export (P-06)
 var isoArg = new Argument<FileInfo>("iso") { Description = "Disc image of Midnight Club 3: DUB Edition Remix, PAL (SLES-53717)." };
 var gameOpt = new Option<DirectoryInfo>("--game") { Description = "Where to extract the disc.", DefaultValueFactory = _ => new DirectoryInfo("game") };
@@ -649,6 +667,7 @@ setup.SetAction(r =>
     rc |= Run("audio", assetsDat, Path.Combine(outDir.FullName, "audio"));
     rc |= Run("strings", assetsDat, Path.Combine(outDir.FullName, "strings"));
     rc |= Run("hud", assetsDat, Path.Combine(outDir.FullName, "hud"));
+    rc |= Run("screens", assetsDat, Path.Combine(outDir.FullName, "screens"));
     // City variant tunes (.parfileio fog/sky, effects/*.mccolorfilter) where the engine looks by default: out/assets/tune.
     rc |= Run("extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "tune/");
     List<string> cars;
@@ -666,7 +685,7 @@ setup.SetAction(r =>
     return rc;
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, slots, streams, banks, citytex, gltf, collision, world, audio, strings, setup, inventory, hud };
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, slots, streams, banks, citytex, gltf, collision, world, audio, strings, setup, inventory, hud, screens };
 rootRef = root;
 return root.Parse(args).Invoke();
 

@@ -285,8 +285,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 
 ### Video
 - [ ] F-110 PSS movies (`VIDEO/`: Rockstar, intro, SD logo, tutorials, story, rewards) — MPEG-2 + ADPCM demux
-- [ ] F-111 In-game texture movies (`tune/texmovie`, `.ipu` 18), movie lists (`ps2movies.txt`, `.movie`)
-      (partial: list, `.movie` and IPU container described in docs/formats/movies.md; the IPU decode is open)
+- [x] F-111 In-game texture movies (`tune/texmovie`, `.ipu` 18), movie lists (`ps2movies.txt`, `.movie`): the movie
+      list and `.movie` tunes are described, and the 18 IPU stills decode exactly as the game's IDEC path
+      (`Imaging/Ipu.cs`, `mc3de screens`, docs/formats/movies.md)
 
 ## 3. Executable reverse engineering (`X`)
 

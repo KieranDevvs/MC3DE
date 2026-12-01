@@ -30,3 +30,20 @@ public class DiscCheckTests
         Assert.Null(DiscCheck.Problem(cnf, name => File.Exists(GameData.PathOf(name)) ? File.ReadAllBytes(GameData.PathOf(name)) : null));
     }
 }
+
+public class IpuTests
+{
+    [GameFact]
+    public void Every_ipu_still_decodes_to_512x448()
+    {
+        using var assets = MC3DE.Formats.Archives.GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var files = assets.Entries.Where(e => e.Name.EndsWith(".ipu")).DistinctBy(e => e.Name).ToList();
+        Assert.Equal(18, files.Count);
+        foreach (var e in files)
+        {
+            var (w, h, rgba) = MC3DE.Formats.Imaging.Ipu.Decode(assets.Read(e));
+            Assert.Equal((512, 448), (w, h));
+            Assert.Equal(512 * 448 * 4, rgba.Length);
+        }
+    }
+}
