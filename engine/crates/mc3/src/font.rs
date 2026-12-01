@@ -88,6 +88,11 @@ impl Font {
     }
 
     /// Sprites for `text` with its top-left line origin at (x, y), scaled by `scale`, tinted `color`.
+    /// Line advance in pixels at scale 1.
+    pub fn line_height(&self) -> f32 {
+        self.line_height
+    }
+
     pub fn layout(&self, text: &str, x: f32, y: f32, scale: f32, color: [f32; 4], out: &mut Vec<Sprite>) {
         self.layout_with(text, x, y, scale, color, None, out);
     }

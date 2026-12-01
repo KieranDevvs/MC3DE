@@ -16,12 +16,14 @@
 //! Audio: [--audio <dir>] (default <scene dir>/audio, from `mc3de audio`) [--mute]; M next track, N music on/off.
 //! ```
 //! Rendering interpolates the car and chase camera between physics steps (E-04).
-//! F3 toggles the debug overlay (fps, car, audio; `--overlay` puts it in a --shot).
+//! F3 toggles the debug overlay (fps, car, audio; `--overlay` puts it in a --shot). Backquote opens the debug
+//! console (console.rs: city / time / weather, tp, reset, music, overlay, help).
 //! Fly controls: WASD move, Q/E down/up, hold right mouse to look, Shift fast, P prints the camera.
 //! Drive controls: see `input.rs`; C toggles chase/fly camera; Esc quits.
 
 mod camera;
 mod camfx;
+mod console;
 mod carsim;
 mod data;
 mod debris;
@@ -792,33 +794,44 @@ impl Game {
         self.prev_cam = None;
     }
 
+    /// The current city's `.reset` points.
+    fn reset_points(&self) -> Vec<mc3_assets::reset::ResetPoint> {
+        let city = self.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
+        self.tune_dir
+            .as_deref()
+            .and_then(|d| std::fs::read_to_string(std::path::Path::new(d).join("city").join(format!("{city}.reset"))).ok())
+            .map(|t| mc3_assets::reset::parse(&t))
+            .unwrap_or_default()
+    }
+
     /// Debug teleport (E-09): to the next `.reset` point of the city, or (`to_camera`) below the fly camera.
     fn teleport(&mut self, to_camera: bool) {
-        let (Some(world), Some(car)) = (&mut self.world, &mut self.car) else { return };
         let (at, heading, name) = if to_camera {
             (self.fly.position, self.fly.yaw, "fly camera".to_string())
         } else {
-            let city = self.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
-            let points = self
-                .tune_dir
-                .as_deref()
-                .and_then(|d| std::fs::read_to_string(std::path::Path::new(d).join("city").join(format!("{city}.reset"))).ok())
-                .map(|t| mc3_assets::reset::parse(&t))
-                .unwrap_or_default();
+            let points = self.reset_points();
             if points.is_empty() {
-                log::warn!("teleport: no reset points for {city}");
+                log::warn!("teleport: no reset points");
                 return;
             }
             self.teleport_index = (self.teleport_index + 1) % points.len();
             let p = &points[self.teleport_index];
             (p.position, p.heading, format!("reset point {} \"{}\"", self.teleport_index, p.name))
         };
+        self.teleport_to(at, heading, &name);
+    }
+
+    /// Puts the car on the ground at `at` (the spawn placement ray, else from 300 m); false when there is none.
+    fn teleport_to(&mut self, at: Vec3, heading: f32, name: &str) -> bool {
+        let (Some(world), Some(car)) = (&mut self.world, &mut self.car) else { return false };
         if car.teleport(world, at, heading) {
             self.prev_pose = None;
             self.accumulator = 0.0;
             log::info!("teleport: {name} ({:.0}, {:.0}, {:.0})", at.x, at.y, at.z);
+            true
         } else {
             log::warn!("teleport: no ground at {name}");
+            false
         }
     }
 
@@ -1328,6 +1341,8 @@ struct App {
     /// F3 debug overlay (E-09) and the smoothed frame rate it shows.
     overlay: bool,
     fps: f32,
+    /// Debug console (E-09, backquote).
+    console: console::Console,
     sound: Option<sound::GameAudio>,
     last_controls: Controls,
     /// Movies still to play, and the one playing (K-04).
@@ -1544,8 +1559,90 @@ impl App {
                 sprites.extend(overlay_sprites(font, self.fps, &self.game.status(), &audio));
             }
         }
+        if self.console.open {
+            if let Some(font) = &g.font {
+                let text = self.console.text();
+                let lines = text.lines().count() as f32;
+                let y = g.config.height as f32 - 8.0 - lines * font.line_height();
+                font.layout(&text, 8.0, y, 1.0, [1.0, 1.0, 0.6, 1.0], &mut sprites);
+            }
+        }
         g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &sprites);
         g.queue.present(frame);
+    }
+}
+
+impl App {
+    /// A key press while the debug console is open (or the backquote that opens it).
+    fn console_key(&mut self, code: KeyCode, text: Option<&str>) {
+        match code {
+            KeyCode::Backquote | KeyCode::Escape => {
+                self.console.open = !self.console.open && code == KeyCode::Backquote;
+                // Keys held when the console opened would otherwise stay pressed for the car.
+                self.keys.clear();
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter => {
+                let line = self.console.submit();
+                match console::parse(&line) {
+                    Ok(cmd) => self.run_command(cmd),
+                    Err(e) if !e.is_empty() => self.console.print(e),
+                    Err(_) => {}
+                }
+            }
+            KeyCode::Backspace => {
+                self.console.line.pop();
+            }
+            _ => {
+                if let Some(t) = text {
+                    self.console.type_text(t);
+                }
+            }
+        }
+    }
+
+    fn run_command(&mut self, cmd: console::Command) {
+        use console::Command;
+        match cmd {
+            Command::Help => self.console.print(console::HELP),
+            Command::Variant { city, time, weather } => {
+                let Some((c, t, w)) = self.game.variant.clone() else {
+                    self.console.print("no city loaded");
+                    return;
+                };
+                let (c, t, w) = (city.unwrap_or(c), time.unwrap_or(t), weather.unwrap_or(w));
+                let Some(g) = &mut self.gfx else { return };
+                match self.game.switch(&mut g.renderer, &g.device, &g.queue, &c, &t, &w) {
+                    Ok(()) => self.console.print(format!("{c} {t} {w}")),
+                    Err(e) => self.console.print(format!("switch failed: {e:#}")),
+                }
+                self.last = Instant::now();
+            }
+            Command::Teleport { x, y, z, heading } => {
+                let ok = self.game.teleport_to(Vec3::new(x, y, z), heading.to_radians(), "console");
+                self.console.print(if ok { format!("car at ({x:.0}, {z:.0})") } else { "no ground there".into() });
+            }
+            Command::Reset(n) => {
+                let points = self.game.reset_points();
+                match points.get(n) {
+                    Some(p) => {
+                        let ok = self.game.teleport_to(p.position, p.heading, &p.name);
+                        self.console.print(if ok { format!("reset point {n} \"{}\"", p.name) } else { "no ground there".into() });
+                    }
+                    None => self.console.print(format!("{} reset points", points.len())),
+                }
+            }
+            Command::MusicNext => {
+                if let Some(s) = &mut self.sound {
+                    s.next_track();
+                }
+            }
+            Command::MusicToggle => {
+                if let Some(s) = &mut self.sound {
+                    s.toggle_music();
+                }
+            }
+            Command::Overlay => self.overlay = !self.overlay,
+        }
     }
 }
 
@@ -1572,6 +1669,11 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
+                    let opening = code == KeyCode::Backquote && !event.repeat;
+                    if self.movie.is_none() && event.state == ElementState::Pressed && (self.console.open || opening) {
+                        self.console_key(code, event.text.as_deref());
+                        return;
+                    }
                     match event.state {
                         _ if self.movie.is_some() => {
                             // Mapped keys feed the movie skip test as pad changes (Input::movie_key: PAUSE = start,
@@ -1755,7 +1857,7 @@ fn main() -> Result<()> {
         let path = root.join("tune").join("controller").join(format!("psx2_controls_automatic_{scheme}.map"));
         controlmap::PadMap::load(&path).map_err(|e| log::warn!("pad map: {e:#}")).ok()
     };
-    let mut app = App { input: input::Input::new(keymap, pad_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

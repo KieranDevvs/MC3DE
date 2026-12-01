@@ -811,14 +811,16 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       Open: in-game options screen (needs R-24))
 - [x] E-08 Logging, crash reports, panic handling (env_logger with `RUST_LOG`; panic hook logs and writes
       `mc3-crash.txt` with a backtrace beside the executable)
-- [ ] E-09 Debug overlay/console (fps, stats, toggles, teleport, time/weather switch) (partial: F3 overlay with fps,
+- [x] E-09 Debug overlay/console (fps, stats, toggles, teleport, time/weather switch) (partial: F3 overlay with fps,
       car state and audio in the game font (`--overlay` for shots); city/time/weather keys 1-4/T/Y exist; teleports: F5 cycles the car through the city's `.reset` points, F6 drops it
       below the fly camera (`Car::teleport`: ray from y + 1 to y − 3 as the spawn placement, else from 300 m;
       ground-aligned, at rest); `--reset-point N` starts at reset point N (headless check). San Diego's OceanBeach
       (y 18.8; collision below it at −3.7) and Hills (y 22; no collision under it) points drop the car, but the game
       never uses points after 0: every reader of the array (world +0x784) is the loader FUN_003D59E0, the free at
       0x3D2C74, the start placement FUN_003DC558 (point 0, "Garage") or race setup rewriting point 0 (0x3D43D4,
-      0x3D55F0, 0x3DFBAC), so points 1+ are unused data that only the engine's debug teleports visit. Open: console)
+      0x3D55F0, 0x3DFBAC), so points 1+ are unused data that only the engine's debug teleports visit. Console: backquote opens a command
+      line in the overlay font (console.rs): `city <name> [time] [weather]`, `time`, `weather`, `tp x y z [heading]`,
+      `reset n`, `music next|toggle`, `overlay`, `help`; keys go to the line while it is open)
 - [ ] E-10 Linux build and test; macOS optional
 - [x] E-11 Entity/scene model for game objects (ECS or equivalent) chosen and documented (`docs/engine/runtime-model.md`:
       owned per-kind subsystems under `Game`, handles into Rapier and renderer models, fixed frame order; no ECS, as the
