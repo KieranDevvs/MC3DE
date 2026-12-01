@@ -327,8 +327,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       flame timer reaches 0 within 1/9 s while the emptied lift-off meter needs about 0.9 s to refill, so the
       engine's fixed 1 gives the game's pop timing for every car
 - [ ] GU-35 Shared rand(): the game draws from one seed (DAT_006D5558: the exhaust smoke puff and backfire draw in
-      FUN_002ED808, the music pick, the load-screen clip, …) while the engine keeps a separate sequence per system
-      (`sound::GameRand` instances), so the draws are not the game's exact sequence
+      FUN_002ED808, the music pick, the load-screen clip, …). Done: the engine's music, sound effects, debris and
+      camera effects now draw from one global seed (`GameRand::shared()`), and the simulation / sound stream
+      DAT_006D5550 (engine warble and vibration, surface bumps) is one global for all cars (`Lcg::default()`), both
+      starting at 1 as the static initialiser 0x41D598 sets them (all other stores are inlined LCG steps, except the
+      random-race generator's frame-counter seed and the replay recorder's save / restore, overview.md). Interim:
+      the load-screen clip pick keeps a private seed from the wall clock, because the frontend's per-frame draws
+      that advance the seed before the first load are not ported; drawn from the shared seed it would be the same
+      clip every launch. The sequence also differs wherever an unported system would have drawn
 - [x] GU-33 Bike tyre size: resolved: the draw object's +0x14 is the vehicle model object M from the car pack, and
       its +0xE4 byte is pack data, 1 on the 15 two-wheelers and 0 on the 79 cars; with it set, the setup FUN_002F6BF8
       stores the scales (1, 2·y, 2·y), y = the wheel bone's rest height (whl_front from M+0x3824, whl_rear from

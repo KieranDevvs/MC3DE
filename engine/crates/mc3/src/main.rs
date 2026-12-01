@@ -451,7 +451,7 @@ impl Game {
             debris_layer: None,
             fog_layers: None,
             layers_dirty: true,
-            debris_rand: sound::GameRand::new(0),
+            debris_rand: sound::GameRand::shared(),
             props: None,
             frame_dt: PHYSICS_DT,
             clock: 0.0,

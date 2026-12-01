@@ -424,15 +424,36 @@ pub struct DriveState {
     pub backfire_chance: f32,
 }
 
+/// The simulation/sound seed DAT_006D5550: one global for every car. Its static initialiser (0x41D598) sets it to 1;
+/// only the replay recorder replaces it (FUN_001BED30 stores rand() & 0x7FFF as the replay's seed, FUN_001BECA0
+/// restores it for playback). All other stores are inlined LCG steps.
+static SIM_SEED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
 /// The game's LCG (MSVC rand formula) on the simulation/sound seed DAT_006D5550: warble jitter, engine vibration,
 /// wheel surface bumps. `sound::GameRand` is the same formula on the `rand()` seed DAT_006D5558 (overview.md).
+/// The default draws from the shared seed; [`Lcg::new`] keeps a private one (tests).
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Lcg(pub u32);
+pub struct Lcg(Option<u32>);
 
 impl Lcg {
+    pub fn new(seed: u32) -> Lcg {
+        Lcg(Some(seed))
+    }
     pub fn next01(&mut self) -> f32 {
-        self.0 = self.0.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
-        ((self.0 >> 16) & 0x7FFF) as f32 * 3.0517578e-05
+        let step = |s: u32| s.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
+        let seed = match &mut self.0 {
+            Some(s) => {
+                *s = step(*s);
+                *s
+            }
+            None => {
+                use std::sync::atomic::Ordering::Relaxed;
+                let s = step(SIM_SEED.load(Relaxed));
+                SIM_SEED.store(s, Relaxed);
+                s
+            }
+        };
+        ((seed >> 16) & 0x7FFF) as f32 * 3.0517578e-05
     }
 }
 
@@ -679,7 +700,7 @@ impl VehicleEngineSound {
             last_gear: 2,
             engine_gain: 1.0,
             exhaust_gain: 1.0,
-            rng: Lcg(0),
+            rng: Lcg::default(),
             turbo,
             turbo_x: 0.0,
         }
@@ -897,7 +918,7 @@ mod tests {
     #[test]
     fn samples_crossfade_between_next_min_and_max() {
         let mut set = EngineVoiceSet::new(engine());
-        let mut rng = Lcg(0);
+        let mut rng = Lcg::new(0);
         // x such that rpm = 2260: inside sample 0's fade-out (1970..2550) and sample 1's range.
         set.set_input((2260.0 - 1000.0) / 3200.0, 2);
         set.update(&drive(), &mut rng, GAME_DT);

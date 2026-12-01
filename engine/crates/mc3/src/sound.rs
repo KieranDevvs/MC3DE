@@ -583,7 +583,7 @@ impl Music {
         log::info!("music: {} songs in {}", playlist.songs.len(), path.display());
         // GU-05: the game's rand() is shared by other systems; music draws from its own copy, seeded with the
         // value FUN_0041D5A4 resets the game's seed to.
-        Music { root: root.to_path_buf(), playlist, rand: GameRand::new(1), current: None, loading: None, enabled: true, title: String::new() }
+        Music { root: root.to_path_buf(), playlist, rand: GameRand::shared(), current: None, loading: None, enabled: true, title: String::new() }
     }
 
     fn song_path(&self, song: &str) -> PathBuf {
@@ -698,16 +698,40 @@ pub fn vp_name(car: &str) -> String {
     Path::new(car).file_stem().and_then(|s| s.to_str()).unwrap_or(car).to_lowercase()
 }
 
+/// The game's single `rand()` seed DAT_006D5558: a .bss word that the static initialiser at 0x41D598 sets to 1.
+/// Every other store is an inlined LCG step (camera shake, debris, particles, exhaust smoke and backfire, music,
+/// load screens, …) except the random-race generator's seed from the frame counter (0x316DC4), so every system
+/// draws from one sequence.
+static SHARED_SEED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
 /// The game's `rand()` (MSVC-style LCG, seed at 0x6D5558): seed = seed·0x343FD + 0x269EC3, value = (seed >> 16) & 0x7FFF.
-pub struct GameRand(u32);
+/// [`GameRand::shared`] draws from the game's one global seed; [`GameRand::new`] keeps a private seed (tests, and
+/// the load-screen pick, see `play_loadscreen`).
+pub struct GameRand(Option<u32>);
 
 impl GameRand {
     pub fn new(seed: u32) -> GameRand {
-        GameRand(seed)
+        GameRand(Some(seed))
+    }
+    /// A handle on the shared seed DAT_006D5558.
+    pub fn shared() -> GameRand {
+        GameRand(None)
     }
     pub fn next(&mut self) -> u32 {
-        self.0 = self.0.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
-        (self.0 >> 16) & 0x7FFF
+        let step = |s: u32| s.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
+        let seed = match &mut self.0 {
+            Some(s) => {
+                *s = step(*s);
+                *s
+            }
+            None => {
+                use std::sync::atomic::Ordering::Relaxed;
+                let s = step(SHARED_SEED.load(Relaxed));
+                SHARED_SEED.store(s, Relaxed);
+                s
+            }
+        };
+        (seed >> 16) & 0x7FFF
     }
 }
 
@@ -785,7 +809,7 @@ impl GameAudio {
         let siren = loaded.as_ref().and_then(|(_, va)| va.siren.clone()).map(|s| (s, banks.tones(engine_sound::SIREN_SAMPLE, "Sirens_Helicopt"), false));
         let engine = loaded.map(|(e, _)| e);
         let music = Music::new(root);
-        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, fx_rand: GameRand::new(0), music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0 }
+        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, fx_rand: GameRand::shared(), music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0 }
     }
 
     pub fn update(&mut self, car: Option<CarSoundState>, dt: f32) {
