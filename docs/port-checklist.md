@@ -42,7 +42,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       car's fluid state (splash id 6) is taken as dry; the "_LM" surface-bank mode is not used; without a tune slip =
       |lateral speed| / 8; a hit = speed loss > 2.5 m/s in a frame with force 1400 kg x speed lost, never
       scraping; audImpact fade scale (+0x34) has no traced writer (0)
-- [ ] GU-05 Music: random song from all genres; volume groups (music 0.55, master 0.8)
+- [ ] GU-05 Music: songs now come from the default channel's cruise playlist (`sd.play`, 113 songs) with the game's
+      pick rule and the Music group level from `volumegroup.mix` (0.64). Still interim: the master level 0.8 (source not
+      traced), music drawing from its own copy of `rand()` (the game shares one seed with other systems), no
+      channel selection / race / race-over playlists (no race flow yet)
 - [ ] GU-06 Vehicle handling: the game's car simulation (carsim) now drives cars that have a physics tune: input step,
       wheel probes, suspension, bristle tyres, drivetrain with limited slip, engine/clutch/shifts, automatic gearbox,
       aero, and the body's own velocity step (implicit suspension damping FUN_0057AA18 → FUN_00579E10 including
@@ -323,8 +326,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       `.audwind`, `.audfire`, `.audpowerup`, `.audeventdata`, `.xmix`/`.mix`, `tune/audio`: all readers traced
       (audio.md); `.audsiren`, `.audpowerup` and `.xmix` are not read by the game; the backfire files'
       `BackfiretriggerRPM` key never matches; behaviour is A-05 / X-18
-- [ ] F-105 Music: radio stations / playlists (DUB soundtrack), stream name mapping (partial: names mapped (P-04);
-      127 songs by genre folder; station/playlist selection rules not decoded)
+- [x] F-105 Music: radio stations / playlists (DUB soundtrack), stream name mapping: names mapped (P-04); channels,
+      per-channel race / race-over / race-over-lose playlists, front end / garage / race editor lists and the song pick
+      rule traced (audio.md) and ported for cruise (`sound::Playlist`, GU-05)
 - [ ] F-106 Speech: crew/opponent/cop chatter selection rules
 - [x] F-107 Load-screen audio (`audio/loadscreen`): 16-bit mono PCM at 24 kHz, picked by rand() % 18 + 1 (loader
       0x1AC3D0, docs/formats/audio.md) and played while the city loads; its volume call is not traced (full volume)

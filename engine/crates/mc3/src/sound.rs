@@ -479,9 +479,79 @@ impl CollisionSound {
     }
 }
 
-/// Background-loaded music: random tracks from `streams/music/**.rstm`.
+/// A playlist's song picker (the game's playlist object, vtable 0x6247B0; pick FUN_00209270 via FUN_00209430).
+#[derive(Clone, Debug)]
+pub struct Playlist {
+    pub songs: Vec<String>,
+    /// +0x08: the last picked index.
+    current: usize,
+    /// +0x0C: unplayed-song bitmask for playlists under 32 songs.
+    unplayed: u32,
+}
+
+impl Playlist {
+    /// `num_songs: n` then one path per line; text from `#` and leading/trailing blanks are dropped
+    /// (FUN_00208AB0).
+    pub fn parse(text: &str) -> Playlist {
+        let mut lines = text.lines();
+        let n: usize = lines
+            .by_ref()
+            .find_map(|l| l.trim().strip_prefix("num_songs:").map(|v| v.trim().parse().unwrap_or(0)))
+            .unwrap_or(0);
+        let songs = lines
+            .filter_map(|l| {
+                let t = l.trim_start();
+                let end = t.find(|c: char| c <= ' ' || c == '#').unwrap_or(t.len());
+                (end > 0).then(|| t[..end].to_owned())
+            })
+            .take(n)
+            .collect();
+        Playlist { songs, current: 0, unplayed: 0 }
+    }
+
+    /// FUN_00209270: 0 or 1 songs → 0; 2 → alternate; under 32 → random unplayed song (refilled when all have
+    /// played); otherwise random, never the current one. Random numbers are the game's `rand()`.
+    pub fn pick(&mut self, rand: &mut GameRand) -> Option<usize> {
+        let n = self.songs.len();
+        if n == 0 {
+            return None;
+        }
+        let i = match n {
+            1 => 0,
+            2 => self.current ^ 1,
+            n if n >= 32 => loop {
+                let i = rand.next() as usize % n;
+                if i != self.current {
+                    break i;
+                }
+            },
+            n => {
+                if self.unplayed == 0 {
+                    self.unplayed = (1u32 << n) - 1;
+                }
+                let i = loop {
+                    let i = rand.next() as usize % n;
+                    if self.unplayed >> i & 1 != 0 {
+                        break i;
+                    }
+                };
+                // FUN_00209430 clears the picked song's bit.
+                self.unplayed ^= 1 << i;
+                i
+            }
+        };
+        self.current = i;
+        Some(i)
+    }
+}
+
+/// Background-loaded music: the cruise playlist of the default music channel (5, "All_Cities", DAT_006144D0),
+/// `tune/audio/playlist/city/<city 0>/music/<city 0>.play` with city 0 = sd (FUN_001AC848); every city's folder
+/// holds the same lists. Songs are `music\<genre>\<name>` → `streams/music/<genre>/<name>.rstm`.
 struct Music {
-    tracks: Vec<PathBuf>,
+    root: PathBuf,
+    playlist: Playlist,
+    rand: GameRand,
     current: Option<VoiceId>,
     loading: Option<Receiver<Result<Sound>>>,
     enabled: bool,
@@ -490,33 +560,41 @@ struct Music {
 
 impl Music {
     fn new(root: &Path) -> Music {
-        let mut tracks = Vec::new();
-        let mut stack = vec![root.join("streams").join("music")];
-        while let Some(dir) = stack.pop() {
-            for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-                let p = entry.path();
-                if p.is_dir() {
-                    // Transitions are short stingers, not songs.
-                    if !p.ends_with("Transitions") {
-                        stack.push(p);
-                    }
-                } else if p.extension().is_some_and(|e| e == "rstm") {
-                    tracks.push(p);
-                }
-            }
+        let path = root.join("tune").join("playlist").join("city").join("sd").join("music").join("sd.play");
+        let playlist = std::fs::read_to_string(&path).map(|t| Playlist::parse(&t)).unwrap_or_else(|_| Playlist::parse(""));
+        log::info!("music: {} songs in {}", playlist.songs.len(), path.display());
+        // GU-05: the game's rand() is shared by other systems; music draws from its own copy, seeded with the
+        // value FUN_0041D5A4 resets the game's seed to.
+        Music { root: root.to_path_buf(), playlist, rand: GameRand::new(1), current: None, loading: None, enabled: true, title: String::new() }
+    }
+
+    fn song_path(&self, song: &str) -> PathBuf {
+        let mut p = self.root.join("streams");
+        for part in song.split(['\\', '/']) {
+            p.push(part);
         }
-        log::info!("music: {} tracks", tracks.len());
-        Music { tracks, current: None, loading: None, enabled: true, title: String::new() }
+        p.set_extension("rstm");
+        p
     }
 
     fn next(&mut self, audio: &Audio) {
         if let Some(v) = self.current.take() {
             audio.stop(v);
         }
-        if self.tracks.is_empty() || !self.enabled {
+        if !self.enabled {
             return;
         }
-        let path = self.tracks[rand::random_range(0..self.tracks.len())].clone();
+        // FUN_00209430 tries twice when a picked stream is missing.
+        let mut path = None;
+        for _ in 0..2 {
+            let Some(i) = self.playlist.pick(&mut self.rand) else { return };
+            let p = self.song_path(&self.playlist.songs[i]);
+            if p.exists() {
+                path = Some(p);
+                break;
+            }
+        }
+        let Some(path) = path else { return };
         self.title = path.file_stem().map(|s| s.to_string_lossy().replace('_', " - ")).unwrap_or_default();
         let (tx, rx) = channel();
         std::thread::spawn(move || {
@@ -610,6 +688,13 @@ impl GameAudio {
 
     /// `city`: the city file prefix ("atlanta", "detroit", "sd", "tokyo"), for the city's surface bank.
     pub fn with(audio: Audio, root: &Path, car: Option<&str>, city: Option<&str>) -> GameAudio {
+        // The Music mixer group's level from `tune/audio/volumegroup.mix` (class `mix`, FUN_004501F0: Volume +0x10);
+        // `volumegroup.xmix` is not read by the game.
+        if let Ok(mix) = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")) {
+            if mix.get("Music.Volume").is_some() {
+                audio.set_group_volume(Group::Music, mix.f32("Music.Volume", 1.0));
+            }
+        }
         let mut banks = Banks::new(root);
         banks.city = city.and_then(|c| c.chars().next()).map(|c| c.to_ascii_lowercase().to_string());
         let loaded = car.and_then(|c| {
@@ -714,6 +799,18 @@ impl GameAudio {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn playlist_picks_like_the_game() {
+        let mut p = Playlist::parse("num_songs: 3\r\nmusic\\A\\x # comment\r\n  music\\B\\y\r\n\r\nmusic\\C\\z\r\n");
+        assert_eq!(p.songs, vec!["music\\A\\x", "music\\B\\y", "music\\C\\z"]);
+        let mut r = GameRand::new(1);
+        let mut seen: Vec<usize> = (0..3).map(|_| p.pick(&mut r).unwrap()).collect();
+        seen.sort();
+        assert_eq!(seen, vec![0, 1, 2], "a bag under 32 songs plays each once");
+        let mut two = Playlist::parse("num_songs: 2\nA\nB\n");
+        assert_eq!((two.pick(&mut r), two.pick(&mut r)), (Some(1), Some(0)));
+    }
 
     #[test]
     fn game_rand_matches_the_msvc_style_lcg() {

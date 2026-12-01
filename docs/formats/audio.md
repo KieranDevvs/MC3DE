@@ -252,3 +252,29 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   block (curve object FUN_00204D28, 0x1C bytes, read through its own loader; layout as the curves above). Records
   are 0x94 bytes: id +0x00, the four names +0x04 / +0x24 / +0x44 / +0x64, the four curves +0x84..+0x90. These ramp
   the volume and pitch of each mix group in and out around an event.
+
+## Music channels and playlists (F-105, FUN_001AC848 and neighbours)
+
+The music manager loads six channels × three situations of playlists (`.play`, FUN_00208AB0: `num_songs: n`, then a
+path per line, `#` starts a comment), for city 0 of the city table (`sd`; every city's `music` folder has identical
+lists):
+
+| Channel (DAT_006144D8 table) | race (+0x20) | race over (+0x28) | race over, lost (+0x30) |
+|---|---|---|---|
+| 0 `Rap` | `rap_race_music` | `rap_raceover_music` | `rap_raceover_lose_music` |
+| 1 `Pop` | `pop_race_music` | `pop_raceover_music` | `pop_raceover_lose_music` |
+| 2 `Techno` | `techno_…` | … | … |
+| 3 `Drum` | `drums_bass_…` | … | … |
+| 4 `Dance` | `dance_hall_…` | … | … |
+| 5 `All_Cities` | `<city>` | `<city>_raceover_music` | `<city>_raceover_lose_music` |
+
+(all under `tune/audio/playlist/city/<city>/music/`); plus `transitions` (stingers), and single lists `garage`,
+`frontend` and `raceeditor` for the current city (FUN_001ADC58 / FUN_001ADD88). The selected channel is
+DAT_006144D0, **5 (`All_Cities`) by default**; its names in the string table are `CM_Music_Channel_<name>`;
+DAT_006144CC = 1 turns music off (`music_Off`).
+
+Song pick (playlist object, vtable 0x6247B0; FUN_00209430 → FUN_00209270): with n songs and the last index at +0x08:
+n = 0 or 1 → 0; n = 2 → the other one; n < 32 → a random song whose bit is set in the unplayed mask (+0x0C, refilled
+with all n bits when empty; the picked bit is cleared); n ≥ 32 → `rand() % n` repeated until it differs from the last.
+`rand()` is the shared game LCG (DAT_006D5558). If the picked stream does not exist the pick is retried once. A path
+`music\<genre>\<name>` is the stream `music/<genre>/<name>.rsm` (hash above).
