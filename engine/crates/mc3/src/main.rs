@@ -231,9 +231,9 @@ impl Environment {
             fog_color: fog.to_array(),
             fog_start: par.f32("fog_start", 0.0),
             fog_end: par.f32("fog_end", 1000.0),
-            // fog_clamp read as the minimum GS fog value F (1 = no fog), so the strongest fog is 1 - clamp.
-            // Assumption until the VU fog computation is traced (checklist R-14).
-            fog_max: 1.0 - par.f32("fog_clamp", 1.0).clamp(0.0, 1.0),
+            // FUN_00257D78 → FUN_002AE4F8 uploads (1 - fog_clamp) * 255 as the lower bound of the GS fog value F
+            // (the upper bound is (1 - threshold) * 255 = 255), so the strongest fog is fog_clamp.
+            fog_max: par.f32("fog_clamp", 1.0).clamp(0.0, 1.0),
             clear_color: clear.to_array(),
             color_filter: color_filter(&dir, stem),
             ambient: par.vec3("mAmbientLight", Vec3::ZERO).to_array(),

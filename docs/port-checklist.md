@@ -89,7 +89,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       traced (near 0.5 from FUN_0031EC58 · |(tan·aspect, tan)| + CollideFudge, default 0.1). Open: the jolt (its
       trigger, +0x150, is set by impacts not traced yet) and the far plane (600 in FUN_0031EC58; the engine keeps
       20 km until the city's own draw-distance handling is traced)
-- [ ] GU-08 Fog: `fog_clamp` read as max fog = 1 - clamp; linear fog curve; additive passes fade with fog
+- [ ] GU-08 Fog (now traced, city.md: FUN_00257D78 / FUN_002AE4F8): linear from `fog_start` to `fog_end`, capped at
+      `fog_clamp` (the earlier 1 − clamp scale was wrong). Still interim: the engine measures distance (the VU
+      probably uses view depth; the microprogram is not traced); additive passes fading with fog; the lightning
+      flash added to the fog colour (FUN_0025BFF8, needs the weather lightning, W-) is not applied
 - [ ] GU-09 Tyre width: index n -> (205 + 20n) mm. Traced so far: carcfg TireWidth0/1 are u8 at +0x14/+0x15
       (registration 0x4B0218); no float width table in the executable (0.205/0.225/205.0 absent); the only
       byte-to-float uses found are the carcfg blend at 0x4CD6C4 (interpolating two configs). The consumer that turns

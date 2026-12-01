@@ -187,6 +187,17 @@ Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes
   every variant streams from the midnight pack (`ModelLoader.CityTexturePack`).
 - Tokyo (added in Remix) was packed by a later tool build: every type tag is 0x488 higher (city root 0x007A05C0,
   textures 0x007A27A8 as in the vehicle packs). `CityTags.Delta` derives the offset from the root tag.
+### Fog (FUN_00257D78 → FUN_002AE4F8)
+
+Each frame the city manager sets the fog from its parFileIO (manager +0x40): colour = `fog_color` + 0.1 × the
+lightning flash (FUN_0025BFF8 on the lightning object at manager +0x190: for 0.2356 s after a strike,
+(cos(40 t) · 0.5 + 0.5) × its strength), clamped to [0, 1]; start = `fog_start`, end = `fog_end`, clamp =
+`fog_clamp` (each lerped towards the `indoor_*` values with weight 0, i.e. not). FUN_002AE4F8 writes the colour to
+GS FOGCOL (register 0x3D) and uploads to VU memory 0x20: end, 255 / (start − end), (1 − clamp) × 255 and
+(1 − threshold) × 255 with threshold 0. So the per-vertex GS fog value is F = clamp((d − end) × 255 / (start − end),
+(1 − fog_clamp) × 255, 255): no fog before `fog_start`, linear to `fog_end`, and at most `fog_clamp` fog. A second
+mode (FUN_00257D78 with a non-zero flag) uses start × (1 − flash), end × `lightfog_scale` and clamp 1.
+
 ## Global lighting and colour filter (F-40)
 
 ### `city/<city>/<time>_<weather>/global_lighting.gt`
