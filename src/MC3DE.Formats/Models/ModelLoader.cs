@@ -590,17 +590,19 @@ public sealed class ModelLoader
     }
 
     /// <summary>
-    /// The streamed texture pack for a city variant. Only the midnight packs carry data (dawn/dusk entries are
-    /// missing, 12-byte stubs or small): every variant streams from <c>&lt;city&gt;_midnight_&lt;weather&gt;.ppf</c>
-    /// (stream references always name pack 123), so fall back to it.
+    /// The streamed texture pack for a city variant: always <c>&lt;city&gt;_midnight_&lt;weather&gt;.ppf</c>.
+    /// Level_Load (0x1A8E70) formats <c>$/resources/city/%s_midnight_%s</c> from the city and weather only and opens
+    /// it as stream pack 123 (FUN_0042E8D8 → FUN_0042CC80, extension <c>ppf</c>); stream references always name pack
+    /// 123. The dawn/dusk files are never streamed (most are stubs; Tokyo's 5.9 MB ones hold only a subset, and using
+    /// them left 3,071 Tokyo dusk materials untextured). The exact file is the fallback only without a midnight pack.
     /// </summary>
     public static ArchiveEntry? CityTexturePack(IGameArchive textures, string cityPath)
     {
         ArchiveEntry? Find(string name) => textures.Entries.FirstOrDefault(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         string exact = Path.ChangeExtension(cityPath, ".ppf").Replace('\\', '/');
-        if (Find(exact) is { } e && e.Size >= 0x1000) return e;
         var m = System.Text.RegularExpressions.Regex.Match(exact, @"^(.*/[a-z]+)_(dawn|dusk|midnight)_([a-z]+)\.ppf$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-        return m.Success ? Find($"{m.Groups[1].Value}_midnight_{m.Groups[3].Value}.ppf") : null;
+        if (m.Success && Find($"{m.Groups[1].Value}_midnight_{m.Groups[3].Value}.ppf") is { } midnight) return midnight;
+        return Find(exact) is { } e && e.Size >= 0x1000 ? e : null;
     }
 
     private readonly Dictionary<string, PpfPack> _ppf = new(StringComparer.OrdinalIgnoreCase);

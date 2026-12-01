@@ -194,8 +194,10 @@ Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes
   contains no `gma` string at all, so the PS2 game never reads them (likely for another platform's build).
 - `<city>_<time>_<weather>.parfileio`: `fog_color`, `fog_start`, `fog_end`, `fog_clamp`, ambient/directional
   light, glow/flare, reflection and road-shine settings, and a Brightness/Hue/Saturation/Value colour filter.
-- Streamed texture packs: only `<city>_midnight_<weather>.ppf` hold data; dawn/dusk files are missing or stubs, and
-  every variant streams from the midnight pack (`ModelLoader.CityTexturePack`).
+- Streamed texture packs: every variant streams from `<city>_midnight_<weather>.ppf`. Level_Load (0x1A8E70) formats
+  `$/resources/city/%s_midnight_%s` from the city and weather only and opens it as stream pack 123 (FUN_0042E8D8 →
+  FUN_0042CC80, extension `ppf`). The dawn/dusk files are never streamed: most are missing or stubs, and Tokyo's
+  (5.9 MB each, against 62 MB for midnight) hold only a subset (`ModelLoader.CityTexturePack`).
 - Tokyo (added in Remix) was packed by a later tool build: every type tag is 0x488 higher (city root 0x007A05C0,
   textures 0x007A27A8 as in the vehicle packs). `CityTags.Delta` derives the offset from the root tag.
 ### Fog (FUN_00257D78 → FUN_002AE4F8)

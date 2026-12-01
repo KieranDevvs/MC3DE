@@ -702,8 +702,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 - [x] W-01 City loading per city/time/weather; switching at runtime (free roam: hotkeys reload the variant's glTF,
       environment and, when driving, collision; ~1.2 s synchronous load. Garage/race flows come with G/C items)
-      Open defect (found by T-05): Tokyo (e.g. tokyo_dusk_rainy) renders many building faces untextured and some
-      textures as noise, while Atlanta is correct; not yet investigated
+      Fixed defect (found by T-05): Tokyo dawn/dusk rendered 3,071 materials untextured because the export used
+      their own 5.9 MB `.ppf` packs; Level_Load (0x1A8E70) always streams `<city>_midnight_<weather>.ppf` as
+      pack 123 (FUN_0042E8D8 → FUN_0042CC80), and the export now does too (6,962 textured / 30 untextured)
 - [ ] W-02 City streaming while driving (resident + streamed sections, texture streaming from `.ppf`)
 - [ ] W-03 Day/night cycle or per-race fixed time; weather states
 - [ ] W-04 Props (race props, destructibles, garage props) placed and interactive (partial: city libraries placed
@@ -826,7 +827,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       compared with references in the git-ignored `out/golden/ref` (game content, never committed; `--update`
       stores them): mean |diff| ≤ 2 and ≤ 1 % of pixels off by > 24. Renders are deterministic (a re-run matches
       exactly). The first Tokyo reference shows a real defect: many buildings untextured and some textures
-      decoding as noise (open, see W-01 note))
+      decoding as noise (fixed, see W-01 note; references refreshed))
 - [ ] T-06 CI: build .NET + Rust on Windows and Linux, run tests that don't need game data (partial:
       `.github/workflows/ci.yml` builds the solution (Windows) or the tool and tests (Linux; the WPF viewer is
       Windows-only) and the engine with `--locked`, then runs both suites. Verified locally in a data-free clone on
