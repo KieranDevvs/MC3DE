@@ -1,0 +1,129 @@
+//! User settings (E-07): `settings.json` in the per-user config folder (`%APPDATA%\MC3DE` on Windows,
+//! `$XDG_CONFIG_HOME/mc3de` or `~/.config/mc3de` elsewhere; `MC3_SETTINGS` overrides the file path). Written with
+//! the defaults on first run; unknown or missing fields fall back to the defaults. Command-line options override it.
+//! These are engine/PC options, not the game's own option screen (its volumes and settings live in the save data,
+//! X-21).
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowMode {
+    #[default]
+    Windowed,
+    /// Borderless full screen on the current monitor.
+    Borderless,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub width: u32,
+    pub height: u32,
+    pub window_mode: WindowMode,
+    pub vsync: bool,
+    /// "auto", "vulkan", "dx12", "metal" or "gl".
+    pub backend: String,
+    /// User volume sliders 0..1, multiplied onto the game's own mixer levels.
+    pub volume_master: f32,
+    pub volume_music: f32,
+    pub volume_effects: f32,
+    pub mute: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            width: 1280,
+            height: 720,
+            window_mode: WindowMode::Windowed,
+            vsync: true,
+            backend: "auto".into(),
+            volume_master: 1.0,
+            volume_music: 1.0,
+            volume_effects: 1.0,
+            mute: false,
+        }
+    }
+}
+
+impl Settings {
+    pub fn path() -> Option<PathBuf> {
+        if let Ok(p) = std::env::var("MC3_SETTINGS") {
+            if !p.is_empty() {
+                return Some(PathBuf::from(p));
+            }
+        }
+        let dir = if cfg!(windows) {
+            PathBuf::from(std::env::var_os("APPDATA")?).join("MC3DE")
+        } else if let Some(x) = std::env::var_os("XDG_CONFIG_HOME") {
+            PathBuf::from(x).join("mc3de")
+        } else {
+            PathBuf::from(std::env::var_os("HOME")?).join(".config").join("mc3de")
+        };
+        Some(dir.join("settings.json"))
+    }
+
+    /// Loads the settings file, creating it with the defaults when it does not exist. A broken file is reported and
+    /// the defaults are used (the file is left as it is).
+    pub fn load() -> Settings {
+        let Some(path) = Self::path() else { return Settings::default() };
+        match std::fs::read_to_string(&path) {
+            Ok(text) => match serde_json::from_str::<Settings>(&text) {
+                Ok(s) => {
+                    log::info!("settings: {}", path.display());
+                    s.clamped()
+                }
+                Err(e) => {
+                    log::warn!("settings {}: {e}; using defaults", path.display());
+                    Settings::default()
+                }
+            },
+            Err(_) => {
+                let s = Settings::default();
+                if let Some(dir) = path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                match serde_json::to_string_pretty(&s).map(|t| std::fs::write(&path, t)) {
+                    Ok(Ok(())) => log::info!("settings: wrote defaults to {}", path.display()),
+                    _ => log::warn!("settings: could not write {}", path.display()),
+                }
+                s
+            }
+        }
+    }
+
+    fn clamped(mut self) -> Settings {
+        self.width = self.width.clamp(320, 16384);
+        self.height = self.height.clamp(240, 16384);
+        for v in [&mut self.volume_master, &mut self.volume_music, &mut self.volume_effects] {
+            *v = if v.is_finite() { v.clamp(0.0, 1.0) } else { 1.0 };
+        }
+        self
+    }
+
+    pub fn backends(&self) -> wgpu::Backends {
+        match self.backend.as_str() {
+            "vulkan" => wgpu::Backends::VULKAN,
+            "dx12" => wgpu::Backends::DX12,
+            "metal" => wgpu::Backends::METAL,
+            "gl" => wgpu::Backends::GL,
+            _ => wgpu::Backends::PRIMARY,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partial_files_keep_defaults_and_values_are_clamped() {
+        let s: Settings = serde_json::from_str(r#"{ "width": 1920, "window_mode": "borderless", "volume_music": 3.0 }"#).unwrap();
+        let s = s.clamped();
+        assert_eq!((s.width, s.height, s.window_mode), (1920, 720, WindowMode::Borderless));
+        assert_eq!(s.volume_music, 1.0);
+        assert!(s.vsync);
+    }
+}

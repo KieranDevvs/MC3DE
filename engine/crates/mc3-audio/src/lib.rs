@@ -180,13 +180,16 @@ struct Mixer {
     master: f32,
     music: f32,
     effects: f32,
+    /// User sliders (settings), multiplied onto the game levels above: master, music, effects.
+    user: [f32; 3],
 }
 
 impl Mixer {
     fn mix(&mut self, out: &mut [f32], channels: usize) {
         out.iter_mut().for_each(|s| *s = 0.0);
         let frames = out.len() / channels;
-        let (master, music, effects, output_rate) = (self.master, self.music, self.effects, self.output_rate);
+        let [um, umu, ue] = self.user;
+        let (master, music, effects, output_rate) = (self.master * um, self.music * umu, self.effects * ue, self.output_rate);
         self.voices.retain_mut(|v| {
             let step = v.sound.rate as f64 / output_rate as f64 * v.pitch as f64;
             let total = v.sound.frames();
@@ -236,7 +239,7 @@ impl Audio {
 
     /// A mixer without an output device; mix with [`Audio::render_offline`].
     pub fn offline() -> Audio {
-        let mixer = Arc::new(Mutex::new(Mixer { voices: Vec::new(), next_id: 1, output_rate: 48000.0, master: 0.8, music: 0.55, effects: 1.0 }));
+        let mixer = Arc::new(Mutex::new(Mixer { voices: Vec::new(), next_id: 1, output_rate: 48000.0, master: 0.8, music: 0.55, effects: 1.0, user: [1.0; 3] }));
         Audio { mixer, _stream: None }
     }
 
@@ -315,6 +318,11 @@ impl Audio {
         }
     }
 
+    /// User volume sliders 0..1 (master, music, effects), on top of the game's mixer levels.
+    pub fn set_user_volumes(&self, master: f32, music: f32, effects: f32) {
+        self.mixer.lock().unwrap().user = [master, music, effects];
+    }
+
     /// Mixes `seconds` of audio offline (no device) into interleaved stereo f32, for tests.
     pub fn render_offline(&self, seconds: f32, rate: u32) -> Vec<f32> {
         let mut m = self.mixer.lock().unwrap();
@@ -346,7 +354,7 @@ mod tests {
 
     #[test]
     fn looping_voice_keeps_playing_and_one_shot_ends() {
-        let audio = Audio { mixer: Arc::new(Mutex::new(Mixer { voices: Vec::new(), next_id: 1, output_rate: 1000.0, master: 1.0, music: 1.0, effects: 1.0 })), _stream: None };
+        let audio = Audio { mixer: Arc::new(Mutex::new(Mixer { voices: Vec::new(), next_id: 1, output_rate: 1000.0, master: 1.0, music: 1.0, effects: 1.0, user: [1.0; 3] })), _stream: None };
         let tone = Sound { pcm: vec![1000i16; 100].into(), channels: 1, rate: 1000, loop_start: Some(0) };
         let once = Sound { loop_start: None, ..tone.clone() };
         let a = audio.play(&tone, Group::Effects, 1.0, 1.0, 0.0);

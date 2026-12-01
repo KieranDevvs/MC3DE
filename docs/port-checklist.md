@@ -305,7 +305,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] E-06 Virtual file system over exported assets; configurable game-data path (`data.rs`: `--data`, `MC3_DATA` or
       the nearest `out/engine`; scene/car/collision by short name; tune folder beside it. Plain folders, no
       package format yet: P-07)
-- [ ] E-07 Settings file (resolution, window mode, graphics, audio, controls) with in-game options
+- [ ] E-07 Settings file (resolution, window mode, graphics, audio, controls) with in-game options (partial:
+      `settings.json` in the user config folder (settings.rs): resolution, windowed/borderless, v-sync, backend,
+      master/music/effects volume, mute; written with defaults on first run. Open: control bindings (the keyboard map
+      comes from `pc_controls_keyboard_only.map`), graphics quality options, in-game options screen (needs R-24))
 - [x] E-08 Logging, crash reports, panic handling (env_logger with `RUST_LOG`; panic hook logs and writes
       `mc3-crash.txt` with a backtrace beside the executable)
 - [ ] E-09 Debug overlay/console (fps, stats, toggles, teleport, time/weather switch)
@@ -346,7 +349,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-19 Skinned meshes (riders, peds, cutscene actors) and car skeleton animation (suspension, wheels spin/steer)
 - [ ] R-20 Damage deformation and detached parts
 - [ ] R-21 Rear-view mirror render, split-screen viewports (2 players)
-- [ ] R-22 Render scale, MSAA/FXAA, widescreen FOV, uncapped frame rate, V-sync options
+- [ ] R-22 Render scale, MSAA/FXAA, widescreen FOV, uncapped frame rate, V-sync options (partial: v-sync on/off
+      and resolution from settings.json (E-07))
 - [ ] R-23 PS2 look parity mode vs enhanced mode (filtering, resolution of effects)
 - [ ] R-24 2D renderer for UI/HUD (sprites, text, vector shapes if the front end needs them)
 - [ ] R-25 Video playback surface (F-110)

@@ -573,6 +573,11 @@ pub fn vp_name(car: &str) -> String {
 }
 
 impl GameAudio {
+    /// User volume sliders from the settings file.
+    pub fn set_user_volumes(&self, master: f32, music: f32, effects: f32) {
+        self.audio.set_user_volumes(master, music, effects);
+    }
+
     pub fn new(root: &Path, car: Option<&str>, city: Option<&str>) -> GameAudio {
         Self::with(Audio::new(), root, car, city)
     }

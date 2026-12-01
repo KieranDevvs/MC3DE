@@ -4,6 +4,7 @@
 //! Fly:    mc3 [scene] [--cam x,y,z,yaw,pitch]     scene: a .glb path or a name in the data folder
 //!                                                 (default atlanta_midnight_clear)
 //! Drive:  mc3 [city] --car <vp_name|car.glb> [--collision <collision.glb>] [--chase <car>_chase1.camtrackcs]
+//! Settings: settings.json in the user config folder (settings.rs); options here override it.
 //! Data:   [--data <dir>] engine data (default: MC3_DATA, else the nearest out/engine; see data.rs)
 //!             [--spawn x,z,heading]
 //! Common: [--backend vulkan|dx12|gl|metal] [--size 1280x720] [--shot out.png]
@@ -19,6 +20,7 @@
 mod camera;
 mod carsim;
 mod data;
+mod settings;
 mod controlmap;
 mod engine_sound;
 mod impact_sound;
@@ -68,6 +70,7 @@ struct Args {
     mute: bool,
     sound_check: Option<String>,
     data: Option<String>,
+    settings: settings::Settings,
 }
 
 fn floats(s: &str) -> Result<Vec<f32>> {
@@ -76,16 +79,17 @@ fn floats(s: &str) -> Result<Vec<f32>> {
 
 fn parse_args() -> Result<Args> {
     let mut args = std::env::args().skip(1);
+    let settings = settings::Settings::load();
     let mut out = Args {
         scene: String::new(),
         collision: None,
         car: None,
         chase: None,
         spawn: None,
-        backends: wgpu::Backends::PRIMARY,
+        backends: settings.backends(),
         camera: None,
         shot: None,
-        size: (1280, 720),
+        size: (settings.width, settings.height),
         simulate: 0,
         drop: 0.0,
     script: None,
@@ -94,9 +98,10 @@ fn parse_args() -> Result<Args> {
         tune: None,
         switch: None,
         audio: None,
-        mute: false,
+        mute: settings.mute,
         sound_check: None,
         data: None,
+        settings,
     };
     while let Some(a) = args.next() {
         let mut value = || args.next().with_context(|| format!("{a} needs a value"));
@@ -555,7 +560,8 @@ impl App {
         let window = Arc::new(event_loop.create_window(
             Window::default_attributes()
                 .with_title("Midnight Club 3: DUB Edition Remix (MC3DE engine)")
-                .with_inner_size(winit::dpi::PhysicalSize::new(self.args.size.0, self.args.size.1)),
+                .with_inner_size(winit::dpi::PhysicalSize::new(self.args.size.0, self.args.size.1))
+                .with_fullscreen((self.args.settings.window_mode == settings::WindowMode::Borderless).then_some(winit::window::Fullscreen::Borderless(None))),
         )?);
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: self.args.backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
         let surface = instance.create_surface(window.clone())?;
@@ -566,7 +572,7 @@ impl App {
         if let Some(f) = surface.get_capabilities(&adapter).formats.into_iter().find(|f| !f.is_srgb()) {
             config.format = f;
         }
-        config.present_mode = wgpu::PresentMode::AutoVsync;
+        config.present_mode = if self.args.settings.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
         surface.configure(&device, &config);
         let mut renderer = Renderer::new(&device, &queue, config.format);
         self.game.upload(&mut renderer, &device, &queue);
@@ -805,7 +811,10 @@ fn main() -> Result<()> {
     let sound = (!args.mute).then(|| {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| game.scene_dir.join("audio"));
         let city = std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|s| s.split('_').next()).map(str::to_string);
-        sound::GameAudio::new(&root, args.car.as_deref(), city.as_deref())
+        let audio = sound::GameAudio::new(&root, args.car.as_deref(), city.as_deref());
+        let st = &args.settings;
+        audio.set_user_volumes(st.volume_master, st.volume_music, st.volume_effects);
+        audio
     });
     let keymap = {
         let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
