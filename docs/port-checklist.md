@@ -209,9 +209,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       `alpharef` is stored raw as render state 5 (0x2B11E4 → FUN_002B04B0(ctx, 5, v)); the pass's state stream
       (id, value) is decoded by FUN_002B1F40 into DAT_70000060[id], so state 5 is the render-state AREF slot
       +0x74, converted to GS as (v + (v >> 7)) >> 1 (city.md): 127 → 63. With alpha 64 both white-textured passes
-      pass the test and blend 50 % (blendset normal / Cs Cd As Cd), the first over the background. Not yet
-      traced: pass 1's default lighting (no `lighting` line; pass 2 says none, pass 3 dir), which decides its
-      colour, so the engine keeps its opaque 22/255 base. Interim:
+      pass the test and blend 50 % (blendset normal / Cs Cd As Cd), the first over the background. `lighting` is render state 1 (none 0 / dir 1 / point 2, 0x2B1250..);
+      pass 1 has no `lighting` line, so it keeps the current state 1. The defaults table 0x615D10 (copied in by
+      FUN_002A4EF0, which the scene renderer calls per object for some slots) has state 1 = 0 (none), but between
+      passes and materials the array DAT_70000060 persists, so pass 1 can inherit `dir` from the previous train
+      car's pass 3. Not yet traced: which reset runs between train-car draws, so the engine keeps its opaque
+      22/255 base. Interim:
       the reflection pass (texgen reflect with texture %2 = none) is
       not drawn; the interior / ads / people meshes (`train_inside` / `train_people`: alpharef 5, failalpha
       depthonly; `train_ads`: alpha always, rgb only) and `train_shadow` are drawn opaque (R-08/R-09); a `type: box` bound's box as centroid ± size / 2 is now traced (the reader
