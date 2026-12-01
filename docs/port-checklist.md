@@ -49,7 +49,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       defaults 2.5 / 0.25, whether the game then creates an axle is not traced), the wrapper's kinematics (airtime car +0x154, aero scale WCC/WD0; the bound friction/elasticity
       blend, which needs owner +0x18 +0x20 and the game's bound, is not ported). Arcade layer ported (rest:
       GU-17). Surfaces ported (city polygon material → physicslib surface → wheel grip, drag, bump, sink;
-      BASE-class materials use the default surface, as the game does). Remaining: upgrades (stock set only: the carcfg +0xDD level needs the garage; also
+      every physicslib file loads as a SURFACE whatever its `type:` line, FUN_003A9628). Remaining: upgrades (stock set only: the carcfg +0xDD level needs the garage; also
       whether custom rims change the wheel radius at runtime). Interim: gravity (m·9.8·BoundGravity) is added to the body force before the step (where the
       game applies it is not traced; BoundGravity goes to the instance via inst.vt+0x44).
       Cars without a tune still use the interim Rapier ray-cast vehicle

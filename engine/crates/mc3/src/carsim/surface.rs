@@ -25,8 +25,9 @@ pub struct Surface {
     pub depth: f32,
     /// `sound:` (the audio surface id).
     pub sound: i32,
-    /// Material class from `type:` (+0x04): 0 BASE, 1 SOUND, 2 SURFACE (the id/name table at 0x65C9E8 / 0x65CAC0).
-    /// Only SURFACE materials read drag/width/height/depth (FUN_003A9088).
+    /// Material class (+0x04): 2 SURFACE for everything in physicslib. The surface manager's loader FUN_003A9628
+    /// builds every file as a SURFACE (FUN_003A8FB0) and FUN_003A3250 skips the file's `type:` value, so a
+    /// "type: BASE" file still reads drag/width/height/depth and its sound.
     pub kind: u32,
 }
 
@@ -38,29 +39,23 @@ impl Surface {
     }
 
     pub fn parse(name: &str, text: &str) -> Surface {
-        let mut s = Surface { name: name.to_string(), ..Default::default() };
-        let mut extra = Surface::default_surface();
+        // FUN_003A9628 starts from a default-constructed SURFACE (FUN_003A8FB0) and loads the file's fields into it.
+        let mut s = Surface::default_surface();
+        s.name = name.to_string();
         for line in text.lines() {
             let mut it = line.split_whitespace();
             let (Some(key), Some(value)) = (it.next(), it.next()) else { continue };
             let f = value.parse::<f32>().unwrap_or(0.0);
             match key {
-                "type:" => s.kind = match value { "SURFACE" => 2, "SOUND" => 1, _ => 0 },
                 "friction:" => s.friction = f,
                 "elasticity:" => s.elasticity = f,
-                "drag:" => extra.drag = f,
-                "width:" => extra.width = f,
-                "height:" => extra.height = f,
-                "depth:" => extra.depth = f,
+                "drag:" => s.drag = f,
+                "width:" => s.width = f,
+                "height:" => s.height = f,
+                "depth:" => s.depth = f,
                 "sound:" => s.sound = value.parse().unwrap_or(-1),
                 _ => {}
             }
-        }
-        // Only the SURFACE class reads these; the others keep constructor values (wheels never use them).
-        if s.kind == 2 {
-            (s.drag, s.width, s.height, s.depth) = (extra.drag, extra.width, extra.height, extra.depth);
-        } else {
-            (s.drag, s.width, s.height, s.depth) = (0.0, 1.0, 0.0, 0.0);
         }
         s
     }
@@ -84,8 +79,7 @@ impl Surfaces {
     }
 
     /// The surface a wheel uses (FUN_00269148): the contact material if it is a SURFACE (+0x04 >= 2), otherwise the
-    /// default surface DAT_0070FA60. So BASE materials (grass, dirt, gravel, sand, snow, water, ...) drive like the
-    /// default surface: their files list drag/width/height/depth, but the BASE loader does not read them.
+    /// default surface DAT_0070FA60. Every physicslib material is a SURFACE, so only a missing material falls back.
     pub fn wheel_surface(&self, index: Option<usize>) -> &Surface {
         static DEFAULT: std::sync::OnceLock<Surface> = std::sync::OnceLock::new();
         match index.and_then(|i| self.list.get(i)) {
@@ -107,14 +101,13 @@ mod tests {
     fn parses_a_surface_block() {
         let s = Surface::parse("grass", "type: BASE\nmtl grass\n{\n\telasticity: 0.000000 \n\tfriction: 0.899997 \n\teffect: 1 \n\tsound: 2 \n\tdrag: 0.000000 \n\twidth: 1.000000 \n\theight: 0.009997 \n\tdepth: 0.000000 \n}\n");
         assert_eq!(s.friction, 0.899997);
-        assert_eq!(s.kind, 0);
-        // A BASE material keeps the constructor's bump values; wheels use the default surface for it.
-        assert_eq!(s.height, 0.0);
+        // "type: BASE" is skipped: the file still loads as a SURFACE with its bump values.
+        assert_eq!((s.kind, s.height, s.width), (2, 0.009997, 1.0));
         assert_eq!(s.sound, 2);
         let road = Surface::parse("road", "type: SURFACE\nmtl road {\n\tfriction: 1.0 \n\twidth: 5.0 \n\theight: 0.05 \n}\n");
         assert_eq!((road.kind, road.width, road.height), (2, 5.0, 0.05));
         let all = Surfaces { list: vec![s, road] };
-        assert_eq!(all.wheel_surface(Some(0)).name, "default");
+        assert_eq!(all.wheel_surface(Some(0)).name, "grass");
         assert_eq!(all.wheel_surface(Some(1)).name, "road");
         assert_eq!(all.wheel_surface(None).friction, 1.0);
     }

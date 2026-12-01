@@ -302,11 +302,14 @@ DAT_00615BB8 = 0.25. The `.physicst` field names are from the loaders (city.md "
 
 FUN_00269148 picks the surface: +0x138 = FUN_004DEFE8(contact) (the bound's material for the hit polygon via the
 bound's vt+0x44, else the default material DAT_00618878), replaced by DAT_0070FA60 when the material's class
-(+0x04) is below 2. Classes: 0 BASE, 1 SOUND, 2 SURFACE (id/name pairs at 0x65C9E8 and 0x65CAC0; the BASE-class
-constructor 0x3A37A0 sets 1 for SOUND, FUN_003A8FB0 sets 2). So BASE files (alley, cobblestone, dirt, grass, gravel,
-interior, metal, railroad, sand, sewer, snow, water, wood, ...) give the wheel the default surface, created by
-FUN_003A8FB0 in the manager (0x3A9530): friction 1, elasticity 0.1, drag 0, width 1, height 0, depth 0. The surface
-update is skipped while the wheel is out of contact.
+(+0x04) is below 2. Classes: 0 BASE, 1 SOUND (constructor 0x3A37A0), 2 SURFACE (FUN_003A8FB0); FUN_003A3140 parses
+`type:` as BASE → 0, SOUND → 1 for other material loaders. The surface manager's loader FUN_003A9628, however, builds
+every physicslib file as a SURFACE: it constructs FUN_003A8FB0, and FUN_003A3250 reads and discards the `type:`
+token before loading the block with the SURFACE reader. So the "type: BASE" files (grass, dirt, gravel, sand, snow,
+water, ...) are SURFACEs with all their fields, and the fallback only applies to a missing material. A file whose
+name already exists (e.g. "default", created by the manager at 0x3A9530 with friction 1, elasticity 0.1, drag 0,
+width 1, height 0, depth 0) is loaded into the existing object. The surface update is skipped while the wheel is
+out of contact.
 
 - The bump phase +0x134 advances by |v|·dt·(rand + 0.618) and wraps at the wavelength, with |v| raised to the power
   1/DAT_00615BB8 above 1.
