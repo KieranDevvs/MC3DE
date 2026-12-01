@@ -617,7 +617,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] R-03 City road detail layer (tiled alpha grain) — exact
 - [x] R-04 Fly camera
 - [x] R-05 Render whole cities (all geometry from F-32), all four cities: Atlanta, Detroit, San Diego and Tokyo
-      export and render (Tokyo uses packer tags +0x488, handled by `CityTags.Delta`); water planes now textured through the named shader's +0x10 texture slot (their reflection and animation are R-09); untextured city materials: Atlanta / Detroit / San Diego 0, Tokyo 5
+      export and render (Tokyo uses packer tags +0x488, handled by `CityTags.Delta`); water planes now textured through the named shader's +0x10 texture slot (their reflection and animation are R-09); untextured city materials: Atlanta / Detroit / San Diego 0, Tokyo 5. The Tokyo 5 are named bindings `none` (e.g. material 257): FUN_002B66F0 maps the name `none` to DAT_0070E5FC, which FUN_002B5CF0 sets from the texture library lookup of `none` (FUN_002B9B88 → FUN_002B7038 loads it by name); no `none` texture exists in ASSETS.DAT or TEXTURE.DAT, and what the failed load yields is not traced, so they keep the export's neutral untextured colour (interim)
 - [ ] R-06 Frustum culling, LOD selection, PVS/occlusion (F-37), draw-call batching
 - [x] R-07 Texture mipmaps and anisotropic filtering (mip chain generated on upload, 2x2 box filter; trilinear,
       16x anisotropic sampler)
