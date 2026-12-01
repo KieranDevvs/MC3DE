@@ -88,11 +88,34 @@ Conditions: 142 H, 124 CO_MIN, 91 SQ, 60 Tournament, 40 TokyoTournament, 20 C, 1
 
 ## Task scripts (`tune/progress/taskdata/<type>.<instance>`)
 
-Block files named `<Type>.<Instance> { … }` with `;` comments: `MovieRaceSequence { NumItems n Movie <path> |
-Race <race> … }`, `Mode`, `AnnounceTutorial`, tournaments (`NameShort`, `NameLong`, `Description`, `Image`,
-`AudioAnnounce`, `Prize`, `Reward`, `Opponents { … }`, `EndingMovieIfWon/IfLost`, `Points { … }`), `CareerStart`
-(`NumOpponents`, `Racers { Racer { Name VehicleType CarConfig } }`), `CruiseInGivenCity` (`City`). The per-type
-readers are not traced yet; their names are the condition / reward task types of `unlockingrules.csv`.
+Loaded per task by FUN_004D17C0: folder `tune/progress/taskdata`, the file named after the task's type and instance;
+the reader expects the header token `<Type>.<Instance>` (format `"%s.%s"`), then `{`, the class's body reader
+(vt+0x48), then `}`. Optional keys are taken when present (FUN_00434160); `;` starts a comment.
+
+Shared blocks:
+- `MovieRaceSequence { NumItems n` then n × (`Movie <path>` | `Race <race name>`) `}` (FUN_004AC9A0).
+- `Opponents { NumItems n` then n × `Opponent { Name <string-table key> }` `}` (FUN_004A9DB8; count u8 +0x44,
+  0x0C-byte entries +0x48).
+- `Points {` integers until `}` (FUN_004A9F40, from +0x4C).
+- `Racers { NumItems n` then `Racer { [Name] [VehicleType] [CarConfig] }` … `}` (FUN_004AD368, 0x0C-byte entries).
+
+Body readers:
+- **Tournament** (FUN_004A9A40): `NameShort` → +0x20, `[NameLong]` → +0x24 (default the short name),
+  `Description` → +0x28, `[Image]` → +0x30, `[AudioAnnounce]` → +0x2C, `[Prize]` → +0x34 (default 0),
+  `[Reward]` → +0x3C, `[Reward2]` → +0x40, `[PerformanceGroup]` → +0xF8 (FUN_004B2A20; unknown = 4),
+  `[VehicleClass]` → +0xFC (FUN_004B29B0; unknown = 11), `Opponents`, `MovieRaceSequence` (+0x10),
+  `[EndingMovieIfLost]` → +0x74, `[EndingMovieIfWon]` → +0x70, `Points`.
+- **CareerStart** (FUN_004AB828): `MovieRaceSequence` (+0x14), `[NumOpponents]` → +0x10, then when the sequence read
+  succeeded `[Racers]` (+0x20).
+- **Movie** and five subclasses (FUN_004AC058, shared by six vtables): `MovieRaceSequence` (+0x10),
+  `[AnnounceTutorial]` → +0x1C = 1, `[PlayBeforeGarage]` → +0x1D = 1, `[Mode Tokyo | Career]` → +0x20 = 0 / 1
+  (default 2; another word hangs the game).
+- **CruiseInGivenCity** (FUN_004AB9E8): `City <name>` → +0x10 (city index, FUN_004B9320).
+
+Files on the disc: 47 `movie.*` (unlock announcements, tutorials, side-quest open/end, `100percentcareer`,
+`100percenttokyo`), `moviefirstordered`, `moviefirstunordered`, `moviehydraulics`, `moviemotorcycle`,
+`movienitrous`, `movieinnewcity` ×2, `careerstart`, `cruiseingivencity` ×2, `tournament` ×8 and
+`tokyotournament` ×11 (the Tokyo clubs and class tournaments).
 
 ## Open
 

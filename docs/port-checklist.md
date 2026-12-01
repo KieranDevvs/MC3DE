@@ -270,8 +270,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       dynamic difficulty)
 - [ ] F-74 Unlock/condition files (`*unlocked`, `100percent*`, side quests, clubs, tutorials, `.conditions`)
       (partial: `tune.conditions` (cruise time-of-day / weather cycle), `unlockingrules.csv` reader and
-      `tune.sidequests` traced, rule evaluation and condition tests traced (progress.md); the task-script readers
-      open)
+      `tune.sidequests` traced, rule evaluation and condition tests, task-script readers (Tournament, CareerStart, Movie,
+      CruiseInGivenCity) traced (progress.md); the TokyoTournament reader open)
 - [x] F-75 Locations (`.loc`, `.locinf`, `.override`) — garages, shops, race starts: readers traced
       (locations.md): per-city race lists with purpose / vehicle-demand weights and the `.locinf` race records, race
       linkages, Hookman encounters, career order; `.override` = road-graph intersection ellipses. Garage and race
