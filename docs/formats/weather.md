@@ -53,5 +53,8 @@ The sky hat object (manager +0x190) carries the lightning: `m_clearColor` vec3 +
 - Clear colour (FUN_0025C0C0): `m_clearColor` + 0.5 f per channel, capped at 1 (only while active).
 - Fog colour (FUN_00257D78): `fog_color` + 0.1 f per channel, clamped to [0, 1] (city.md, Fog).
 
-What starts a strike (writes +0x9C / +0xA8; every variant's skyhat has the bolt fields, rainy or not) is not found
-yet, so the engine draws no lightning.
+The object is the sky hat itself (manager +0x190, fixed up by FUN_0025C948, global DAT_00625224; FUN_0025BD50
+rotates its layers each frame at 1/60 s). FUN_0025BD40 clears the strike (+0xA8 = 0, +0xA0 = +0xA4 = 0; called
+from the city manager reset at 0x257614). What starts a strike (writes +0x9C / +0xA8 = 1) is not found: no sky
+vtable method (0x625268 / 0x625238 / 0x625288) and no leaf store writes them, and DAT_00625224 has no readers;
+every variant's skyhat has the bolt fields, rainy or not. The engine draws no lightning.
