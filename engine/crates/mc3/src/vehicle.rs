@@ -26,6 +26,8 @@ pub struct Controls {
     pub reset: bool,
     /// Manual mode (controller flag 0x4) and the SHIFT_UP / SHIFT_DOWN press edges (controls.md 2.4).
     pub manual: bool,
+    /// The game's Steering Sensitivity option g (DAT_006E0660): −1..1, default 0 (controls.md 1.4).
+    pub sensitivity: f32,
     pub shift_up: bool,
     pub shift_down: bool,
 }
@@ -371,12 +373,13 @@ impl Car {
         // Steering and handbrake shaping (FUN_0050CE60, controls.md §1.3-1.4) with the car's driver tune.
         let drv = sim.tune.driver.clone().unwrap_or_default();
         let approach = |a: f32, b: f32, s: f32| if a < b { (a + s).min(b) } else if b < a { (a - s).max(b) } else { a };
-        // Pad shaping with the steering option g = 0 (DAT_006E0660 not traced, GU-18): dz 0.2 then |s|^2.
+        // Pad shaping with the Steering Sensitivity option g: dz(s, min(0.2, 0.2 − 0.15 g)) then |s|^(2 − g).
         let s_in = controls.steer.clamp(-1.0, 1.0);
+        let g = controls.sensitivity.clamp(-1.0, 1.0);
         let shaped = {
-            let d = 0.2f32;
+            let d = 0.2f32.min(0.2 - g * 0.75 * 0.2);
             let v = if s_in.abs() <= d { 0.0 } else { (s_in - s_in.signum() * d) / (1.0 - d) };
-            (v.signum() * v.abs().powf(2.0)).clamp(-1.0, 1.0)
+            (v.signum() * v.abs().powf(2.0 - g)).clamp(-1.0, 1.0)
         };
         // FUN_0059DB10: speed scale toward SSSValue at SSSThreshold.
         let k = if drv.sss_threshold == 0.0 {

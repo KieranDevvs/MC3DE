@@ -18,12 +18,14 @@ pub struct Input {
     pad_map: Option<PadMap>,
     /// Settings `manual_transmission` (controller flag 0x4).
     manual: bool,
+    /// Steering Sensitivity g.
+    sensitivity: f32,
     /// SHIFT_UP / SHIFT_DOWN held last frame, for the press edges.
     shift_held: (bool, bool),
 }
 
 impl Input {
-    pub fn new(map: Option<KeyboardMap>, pad_map: Option<PadMap>, manual: bool) -> Self {
+    pub fn new(map: Option<KeyboardMap>, pad_map: Option<PadMap>, manual: bool, sensitivity: f32) -> Self {
         let gilrs = match gilrs::Gilrs::new() {
             Ok(g) => {
                 for (_, pad) in g.gamepads() {
@@ -36,7 +38,7 @@ impl Input {
                 None
             }
         };
-        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, manual, shift_held: (false, false) }
+        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, manual, sensitivity, shift_held: (false, false) }
     }
 
     /// The first gamepad's buttons as the game's pad word (DAT_006BB57C): ~(data[2] << 8 | data[3]) of the libpad
@@ -95,6 +97,7 @@ impl Input {
             stick_y: 0.0,
             reset: down(&[KeyCode::KeyR]),
             manual: self.manual,
+            sensitivity: self.sensitivity,
             shift_up: false,
             shift_down: false,
         };

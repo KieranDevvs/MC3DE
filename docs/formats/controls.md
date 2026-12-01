@@ -21,7 +21,7 @@ This is a different global from DAT_00618E20, but it holds the same value.
 | `A(n)` | `FUN_0050B2A0(inp, n)` | Action value (§4). |
 | `Press(n)` / `Rel(n)` | FUN_0050B3A8 / FUN_0050B3E8 | Edge tests (§4). |
 | `dz(x, d)` | FUN_0058EF38 | Dead zone: `x > d ? (x−d)/(1−d) : x < −d ? (x+d)/(1−d) : 0`. |
-| `g` | `C+0x78` | A copy of the global float DAT_006E0660, taken every frame. `C+0x7C` (byte) = (old C+0x78 ≠ DAT_006E0660). **(inference)** It is a user steering-sensitivity option in [0, 1]. |
+| `g` | `C+0x78` | A copy of the global float DAT_006E0660, taken every frame. `C+0x7C` (byte) = (old C+0x78 ≠ DAT_006E0660). It is the **Steering Sensitivity** option (`RO_Wheel_Sensitivity`, "Steering Sensitivity %d" = round(10 g), FUN_0034FF80): options struct 0x6E0398 +0x2C8, stepped by ±0.1 and clamped to [−1, 1] (FUN_0034FD70 → setter FUN_004BBDA8), reset to 0 by FUN_004BC790, copied from a save by FUN_004BC270. |
 | `ffmode` | `C+0x64` | 1 = pad, 2 = force-feedback wheel (§6). Every comparison below is against 2 only, so any other value takes the pad path. |
 
 ### Controller object layout (C)
@@ -453,7 +453,7 @@ drift/Spin180/burnout yaw; +0x74 == 0 for brake-drift) fits a handbrake at +0x78
    This must be settled before porting the reverse rule.
 2. The source of `tune` (C+0x30 = `*(*(x+0x4C)+0x18)` at 0x50BDD4) and the values of +0x0C, +0x10, +0x18, +0x30,
    +0x34 and +0x38. Without them the smoothing, the handbrake ramp and the speed scale cannot be reproduced.
-3. DAT_006E0660 (`g`): which option it is, its range and its default.
+3. ~~DAT_006E0660 (`g`)~~: resolved, Steering Sensitivity, −1..1, default 0 (see §0).
 4. Initial values of C+0x44 (drive state) and C+0x64 (ffmode) in the constructor FUN_0050C9E0 (not decompiled).
 5. Who sets the XOR mask byte [3] of each action (axis inversion?). FUN_0050B428 does not clear it.
 6. Whether the map table base passed to FUN_004BA020 is `0x6F40D8 + p*0x140`, and which code picks a map from the

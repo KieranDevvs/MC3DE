@@ -75,9 +75,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       mode is not ported; the brake-drift uses the car steer for the controller steer
 - [ ] GU-18 Player controller (docs/formats/controls.md): pedals, reverse, steering shaping (speed scale, SteerRate,
       DriftRate) and handbrake ramp follow the traced code with each car's driver tune (pack root +0x98); flag Q
-      (FUN_002C31D8) traced: wheel count == 2, i.e. bikes, false for cars; steering option g (DAT_006E0660) taken as 0; the automatic
-      gearbox is kept (PS2 maps leave SHIFT keys unbound; the PC keyboard map binds them, which in the game's logic
-      would select manual); arcade stick Y (axis 1, air pitch): 0 on the keyboard (no axis-1 keyboard binding
+      (FUN_002C31D8) traced: wheel count == 2, i.e. bikes, false for cars; steering option g (DAT_006E0660) traced:
+      the Steering Sensitivity menu option (FUN_0034FF80 shows round(10 g)), stepped by 0.1 in −1..1 (FUN_0034FD70 →
+      setter FUN_004BBDA8, options +0x2C8 of 0x6E0398), default 0 (options reset FUN_004BC790); settings
+      `steering_sensitivity` −10..10; the gearbox mode is a setting (I-03); arcade stick Y (axis 1, air pitch): 0 on the keyboard (no axis-1 keyboard binding
       traced); on a pad it is the left stick with up = negative, as A(1) reads the DualShock LY byte (0 = up), assuming
       the action's XOR mask byte (controls.md open question 5) is 0
 - [ ] GU-07 Chase camera: the traced camTrackCS path is ported (docs/formats/camera.md: sense of speed, hill pitch,
