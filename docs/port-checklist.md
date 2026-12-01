@@ -47,7 +47,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       its + sign on the linear coupling, speed limits 500 m/s and 4π rad/s; Rapier then only moves and collides
       the body), engine reaction torque, axle anti-roll bars (FUN_0026C190; a missing Axle block uses the data
       defaults 2.5 / 0.25, whether the game then creates an axle is not traced). Arcade layer ported (rest:
-      GU-17). Remaining: surfaces; upgrades (stock set only: the carcfg +0xDD level needs the garage). Interim: gravity (m·9.8·BoundGravity) is added to the body force before the step (where the
+      GU-17). Surfaces ported (city polygon material → physicslib surface → wheel grip, drag, bump, sink;
+      interim order: FUN_002687B0 runs right before the suspension). Remaining: upgrades (stock set only: the carcfg +0xDD level needs the garage). Interim: gravity (m·9.8·BoundGravity) is added to the body force before the step (where the
       game applies it is not traced; BoundGravity goes to the instance via inst.vt+0x44).
       Cars without a tune still use the interim Rapier ray-cast vehicle
 - [ ] GU-16 carsim interim choices: per-frame component order (dispatcher not traced); chassis collider = box from axle height to roof (the game's bound
@@ -150,7 +151,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       36 variants export (`mc3de world`) and switch; per-variant fog/sky applied. Open: lighting parameters, `_fog`
       files, rain/snow)
 - [ ] F-36 City boundary/collision `_bnd` (version 9) and `.bnd` (46) (partial: polygon-soup bounds (types 9/10)
-      decoded and exported for Atlanta; per-polygon surface data, other bound types and `.bnd` files open)
+      decoded and exported for all four cities with per-polygon surfaces; other bound types and `.bnd` files open)
 - [ ] F-37 Visibility: `.occlude`, `<city>_pvs.aib`, `<city>_city.aib`
 - [ ] F-38 Road network / navigation graph (`.graph`), AI tables (`.ait`, `.aib`), `.map`, `.density`
 - [ ] F-39 City streaming layout (what is resident vs streamed; zones; `.cagl`, `.rel`?)
@@ -169,7 +170,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-53 Rider and ped animation sets, ragdoll setup (`ped_ragdoll.phys`, `.rag`)
 
 ### Physics data
-- [ ] F-60 Vehicle physics tune (`tune/vehicle/*.vehicle`, `.phys` 36, `physicslib/*.physicst` 29 surfaces)
+- [ ] F-60 Vehicle physics tune (`tune/vehicle/*.vehicle`, `.phys` 36, `physicslib/*.physicst` 29 surfaces) (partial: physicst surfaces read and used by the car sim; `.vehicle`/`.phys` open)
 - [ ] F-61 Vehicle bounds (`*_bound.phys`) and collision shapes
 - [ ] F-62 Surface types and their sound/particle links (`.sndsurfacesoundlistentry`)
 - [ ] F-63 Special abilities (`.specialability`: Agro, Roar, Zone) and powerups (`.mcpowerup`, `tune/powerup`)

@@ -14,6 +14,8 @@ pub const HZ: f32 = 60.0;
 pub const BOTTOM_RADIUS_FACTOR: f32 = 1.414;
 pub const TOP_MARGIN: f32 = 0.5;
 pub const STEEP: f32 = 0.17;
+/// DAT_00615BB8: the bump shaping power.
+pub const BUMP_POWER: f32 = 0.25;
 pub const RELAX: f32 = 0.1;
 
 /// Linearisation handed to the drivetrain solver: stiffness inside the band, saturation spin, stiffness past it.
@@ -59,6 +61,10 @@ pub struct Wheel {
     pub grip: f32,
     pub surface: f32,
     pub sink: f32,
+    /// +0x12C bump amplitude, +0x130 wavelength, +0x134 bump phase.
+    pub bump_amplitude: f32,
+    pub bump_wavelength: f32,
+    pub bump_phase: f32,
     /// Contact (+0xA0 / +0x171) and frame: +0xC0 lateral axis, +0xCC normal, +0xD8 longitudinal axis, +0xE4 centre.
     pub contact: bool,
     pub on_ground: bool,
@@ -116,6 +122,9 @@ impl Wheel {
             grip: 1.0,
             surface: 0.0,
             sink: 0.0,
+            bump_amplitude: 0.0,
+            bump_wavelength: 1.0,
+            bump_phase: 0.0,
             contact: false,
             on_ground: false,
             bump_stop: false,
@@ -244,6 +253,46 @@ impl Wheel {
 
     /// Contact frame and velocities (first half of FUN_00269148). `axle` is the wheel's steered x axis (world),
     /// `velocity` the body velocity at the contact point minus the ground's.
+    /// FUN_002687B0: copy the contact surface (+0x138) into the wheel and advance its bump. `None` = no surface.
+    /// `rand` is the game's shared LCG (DAT_006D5550).
+    pub fn update_surface(&mut self, surface: Option<&super::surface::Surface>, rand: &mut crate::engine_sound::Lcg) {
+        let Some(sf) = surface else {
+            self.bump = 0.0;
+            self.bump_wavelength = 1.0;
+            self.surface = 0.0;
+            self.grip = 1.0;
+            self.sink = 0.0;
+            self.bump_amplitude = 0.0;
+            return;
+        };
+        let mut v = (self.v_lat * self.v_lat + self.v_long * self.v_long).sqrt();
+        if 1.0 < v && BUMP_POWER != 1.0 {
+            v = v.powf(1.0 / BUMP_POWER);
+        }
+        if 0.0 < sf.height {
+            let mut phase = self.bump_phase + v * DT * (rand.next01() + 0.618);
+            phase = if sf.width == 0.0 { 0.0 } else { phase - (phase / sf.width).trunc() * sf.width };
+            self.bump_phase = phase;
+            let u = (phase / sf.width).powf(BUMP_POWER);
+            self.bump = ((u * 21.99115).sin() + (u * std::f32::consts::TAU).sin()) * 0.5 * sf.height;
+        } else {
+            self.bump_phase = 0.0;
+            self.bump = 0.0;
+        }
+        if v < 5.0 {
+            self.bump *= v * 0.2;
+        }
+        self.surface = sf.drag;
+        self.grip = sf.friction;
+        self.sink = sf.depth;
+        self.bump_amplitude = sf.height;
+        self.bump_wavelength = sf.width;
+        // With no lateral surface drag on the tyre, a draggy surface keeps full grip.
+        if self.tune.surface_drag_coef_lat == 0.0 && 0.0 < sf.drag {
+            self.grip = 1.0;
+        }
+    }
+
     pub fn set_contact(&mut self, normal: Vec3, axle: Vec3, velocity: Vec3) {
         self.normal = normal;
         self.long_axis = axle.cross(normal).normalize_or_zero();

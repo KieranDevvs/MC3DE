@@ -292,11 +292,13 @@ D = SuspensionDampCoef:
 
 | Surface field | Wheel copy |
 |---|---|
-| +0x28 grip | +0x124 (forced to 1 when SurfaceDragCoefLat = 0 and +0x34 > 0) |
-| +0x34 | +0x120 |
-| +0x38 bump wavelength | +0x130 |
-| +0x3C bump amplitude | +0x12C |
-| +0x40 sink | +0x128 |
+| +0x28 friction (grip) | +0x124 (forced to 1 when SurfaceDragCoefLat = 0 and +0x34 > 0) |
+| +0x34 drag | +0x120 |
+| +0x38 width (bump wavelength) | +0x130 |
+| +0x3C height (bump amplitude) | +0x12C |
+| +0x40 depth (sink) | +0x128 |
+
+DAT_00615BB8 = 0.25. The `.physicst` field names are from the loaders (city.md "Collision").
 
 - The bump phase +0x134 advances by |v|·dt·(rand + 0.618) and wraps at the wavelength, with |v| raised to the power
   1/DAT_00615BB8 above 1.

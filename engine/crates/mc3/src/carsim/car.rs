@@ -49,6 +49,11 @@ pub struct CarSim {
     /// Rigid-body accumulators for the suspension damper (body +0xF0 / +0xFC impulse, +0x110 / +0x140 / +0x170
     /// matrices, +0x1A0 flag), filled by the tyre-force step and consumed by [`CarSim::integrate`].
     pub damper: Damper,
+    /// The physics surface list and, per wheel, the surface of this frame's probe hit (set by the caller).
+    pub surfaces: super::surface::Surfaces,
+    pub wheel_surfaces: Vec<Option<usize>>,
+    /// The game's shared LCG (DAT_006D5550), used by the surface bump.
+    pub rand: crate::engine_sound::Lcg,
 }
 
 /// The rigid body's implicit-damping accumulators (FUN_0057AA18). Matrices are in world space.
@@ -146,7 +151,8 @@ impl CarSim {
         };
         let driven = Axle::new(tune.drivetrain.clone(), driven_idx, true);
         let free = free_idx.map(|i| Axle::new(tune.freetrain.clone(), i, false));
-        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, damper: Damper::default() }
+        let surfaces = tune.surfaces.clone();
+        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default() }
     }
 
     /// Rapier mass properties: mass, the centre of mass, and the box inertia of InertiaBox (FUN_00579280 →
@@ -230,7 +236,10 @@ impl CarSim {
         }
 
         // Ground probes and suspension (FUN_0025FEB8 + FUN_00269148 first half).
-        for (w, &hit) in self.wheels.iter_mut().zip(hits) {
+        let surfaces = &self.surfaces.list;
+        let wheel_surfaces = &self.wheel_surfaces;
+        let rand = &mut self.rand;
+        for (i, (w, &hit)) in self.wheels.iter_mut().zip(hits).enumerate() {
             let mount_world = rot * w.mount + pos;
             let top = w.top();
             let len = top + w.bottom();
@@ -245,6 +254,9 @@ impl CarSim {
                     let r = point - pos;
                     let v = lin + ang.cross(r);
                     w.set_contact(normal, axle, v);
+                    // Wheel slot +0x18 (FUN_002687B0): the hit polygon's surface. Interim order (GU-16): before the
+                    // suspension, which uses the bump.
+                    w.update_surface(wheel_surfaces.get(i).copied().flatten().and_then(|s| surfaces.get(s)), rand);
                     // FUN_00269148 (DAT_00615BA4 = 1): c = min(longitudinal axis · wheel z, lateral axis · wheel x);
                     // w = contact normal · body up.
                     let c = w.long_axis.dot(wheel_z).min(w.lat_axis.dot(axle));
@@ -259,6 +271,7 @@ impl CarSim {
                     w.centre = mount_world + normal * (tr - w.radius - squash);
                 }
                 None => {
+                    w.update_surface(None, rand);
                     w.suspend(0.0, 1.0, false);
                     w.centre = mount_world - up * w.radius;
                 }
@@ -318,7 +331,7 @@ impl CarSim {
         if std::env::var_os("MC3_SIMDBG").is_some() {
             let w = &self.wheels;
             eprintln!(
-                "rpm {:.0} gear {} req {} shifting {} st {:.2} clutch {} axle {:.2} thr {:.2} T {:.0} hold {:.2} | loads {:?} | flong {:?} | spin {:?} | vlong {:?} | flat {:?} | vlat {:?} | travel {:?} | contact {:?}",
+                "rpm {:.0} gear {} req {} shifting {} st {:.2} clutch {} axle {:.2} thr {:.2} T {:.0} hold {:.2} | loads {:?} | flong {:?} | spin {:?} | vlong {:?} | flat {:?} | vlat {:?} | travel {:?} | contact {:?} | surf {:?}",
                 self.engine.rpm(), self.trans.gear, self.trans.shift_request, self.engine.shifting, self.engine.shift_timer, self.driven.engaged, self.driven.omega, self.engine.throttle, self.engine.torque, self.hold,
                 w.iter().map(|w| w.load as i32).collect::<Vec<_>>(),
                 w.iter().map(|w| w.f_long as i32).collect::<Vec<_>>(),
@@ -328,6 +341,7 @@ impl CarSim {
                 w.iter().map(|w| (w.v_lat * 10.0).round() / 10.0).collect::<Vec<_>>(),
                 w.iter().map(|w| (w.travel * 100.0).round() / 100.0).collect::<Vec<_>>(),
                 w.iter().map(|w| w.contact).collect::<Vec<_>>(),
+                self.wheel_surfaces.iter().map(|s| s.map(|i| self.surfaces.list[i].name.as_str())).collect::<Vec<_>>(),
             );
         }
     }

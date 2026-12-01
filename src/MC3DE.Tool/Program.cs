@@ -322,21 +322,9 @@ collision.SetAction(r =>
     using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
     string path = $"resources/city/{r.GetValue(cityNameArg)}_bnd.pck";
     var bounds = MC3DE.Formats.Physics.CityBounds.Read(archive.Read(archive.Entries.First(e => e.Name.Equals(path, StringComparison.OrdinalIgnoreCase))));
-    var parts = new List<ModelPart>();
+    var parts = CollisionParts(archive, path, bounds);
     foreach (var b in bounds)
-    {
-        // Flat-shaded: one vertex per triangle corner with the face normal (for viewing; physics uses CityBounds).
-        var verts = new List<MeshVertex>();
-        foreach (var (i, j, k) in b.Triangles())
-        {
-            var n = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.Cross(b.Vertices[j] - b.Vertices[i], b.Vertices[k] - b.Vertices[i]));
-            foreach (int v in new[] { i, j, k }) verts.Add(new MeshVertex(b.Vertices[v], n, System.Numerics.Vector4.One, default));
-        }
-        var tris = Enumerable.Range(0, verts.Count).ToArray();
-        var mesh = new Mesh { Vertices = verts, Materials = [new MeshMaterial($"bound{b.Type}", 0, tris)] };
-        parts.Add(new ModelPart($"{path}#type{b.Type}", mesh, System.Numerics.Matrix4x4.Identity, [null]));
-        Console.WriteLine($"bound type {b.Type}: {b.Vertices.Length} vertices, {b.Polygons.Length} polygons, {tris.Length / 3} triangles, {b.Min} .. {b.Max}");
-    }
+        Console.WriteLine($"bound type {b.Type}: {b.Vertices.Length} vertices, {b.Polygons.Length} polygons, {b.Materials.Length} surfaces, {b.Min} .. {b.Max}");
     var output = r.GetValue(glbArg)!; output.Directory?.Create();
     GltfExporter.Export(new Model($"{path}:collision", new TypeFile { Shaders = [], Lods = [] }, "high", parts, []), new ModelLoader(archive), output.FullName);
     Console.WriteLine($"-> {output.FullName}");
@@ -358,17 +346,7 @@ world.SetAction(r =>
     {
         string bnd = $"resources/city/{city}_bnd.pck";
         var bounds = MC3DE.Formats.Physics.CityBounds.Read(archive.Read(archive.Entries.First(e => e.Name.Equals(bnd, StringComparison.OrdinalIgnoreCase))));
-        var parts = bounds.Select(b =>
-        {
-            var verts = new List<MeshVertex>();
-            foreach (var (i, j, k) in b.Triangles())
-            {
-                var n = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.Cross(b.Vertices[j] - b.Vertices[i], b.Vertices[k] - b.Vertices[i]));
-                foreach (int v in new[] { i, j, k }) verts.Add(new MeshVertex(b.Vertices[v], n, System.Numerics.Vector4.One, default));
-            }
-            var mesh = new Mesh { Vertices = verts, Materials = [new MeshMaterial($"bound{b.Type}", 0, Enumerable.Range(0, verts.Count).ToArray())] };
-            return new ModelPart($"{bnd}#type{b.Type}", mesh, System.Numerics.Matrix4x4.Identity, [null]);
-        }).ToList();
+        var parts = CollisionParts(archive, bnd, bounds);
         GltfExporter.Export(new Model($"{bnd}:collision", new TypeFile { Shaders = [], Lods = [] }, "high", parts, []), new ModelLoader(archive), Path.Combine(outDir.FullName, $"{city}_collision.glb"));
         foreach (var time in times)
             foreach (var weather in weathers)
@@ -418,9 +396,12 @@ audio.SetAction(r =>
         (e.Name.StartsWith("tune/audio/", StringComparison.OrdinalIgnoreCase) ||
          (e.Name.StartsWith("tune/vehicle/", StringComparison.OrdinalIgnoreCase) && Path.GetExtension(e.Name).StartsWith(".aud", StringComparison.OrdinalIgnoreCase)) ||
          (e.Name.StartsWith("tune/controller/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".map", StringComparison.OrdinalIgnoreCase)) ||
+         e.Name.StartsWith("physicslib/", StringComparison.OrdinalIgnoreCase) ||
          (e.Name.StartsWith("audio/banks/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".td", StringComparison.OrdinalIgnoreCase)))).DistinctBy(e => e.Name))
     {
+        // physicslib/ (surface materials, *.physicst + physicslist.txt) is copied for the car simulation.
         string rel = e.Name.StartsWith("audio/banks/", StringComparison.OrdinalIgnoreCase) ? "engines/" + Path.GetFileName(e.Name)
+            : e.Name.StartsWith("physicslib/", StringComparison.OrdinalIgnoreCase) ? "physicslib/" + Path.GetFileName(e.Name)
             : e.Name.StartsWith("tune/vehicle/", StringComparison.OrdinalIgnoreCase) ? "tune/vehicle/" + Path.GetFileName(e.Name)
             : e.Name.StartsWith("tune/controller/", StringComparison.OrdinalIgnoreCase) ? "tune/controller/" + Path.GetFileName(e.Name)
             : "tune/" + e.Name["tune/audio/".Length..];
@@ -481,3 +462,27 @@ audio.SetAction(r =>
 
 var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, slots, streams, banks, citytex, gltf, collision, world, audio };
 return root.Parse(args).Invoke();
+
+// Collision glTF parts: one flat-shaded mesh per (bound, surface), named "<bnd>#type<T>#surface=<name>" with the
+// surface from physicslib/physicslist.txt (the engine reads it from the mesh name).
+static List<ModelPart> CollisionParts(IGameArchive archive, string path, IReadOnlyList<MC3DE.Formats.Physics.BoundGeometry> bounds)
+{
+    var list = archive.Entries.FirstOrDefault(e => e.Name.Equals("physicslib/physicslist.txt", StringComparison.OrdinalIgnoreCase));
+    string[] names = list is null ? [] : System.Text.Encoding.ASCII.GetString(archive.Read(list))
+        .Split((char)10).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+    var parts = new List<ModelPart>();
+    foreach (var b in bounds)
+        foreach (var group in b.TrianglesByMaterial())
+        {
+            var verts = new List<MeshVertex>();
+            foreach (var (i, j, k) in group)
+            {
+                var n = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.Cross(b.Vertices[j] - b.Vertices[i], b.Vertices[k] - b.Vertices[i]));
+                foreach (int v in new[] { i, j, k }) verts.Add(new MeshVertex(b.Vertices[v], n, System.Numerics.Vector4.One, default));
+            }
+            string surface = group.Key < names.Length ? names[group.Key] : $"mtl{group.Key}";
+            var mesh = new Mesh { Vertices = verts, Materials = [new MeshMaterial($"bound{b.Type}", 0, Enumerable.Range(0, verts.Count).ToArray())] };
+            parts.Add(new ModelPart($"{path}#type{b.Type}#surface={surface}", mesh, System.Numerics.Matrix4x4.Identity, [null]));
+        }
+    return parts;
+}

@@ -130,9 +130,22 @@ root  +0x00 u32 vertex count, +0x04 polygon count, +0x0C -> level
 level +0x00 / +0x04 -> instance, +0x08 -> instance[0x40] array, +0x0C count, +0x10 -> bound collection
 instance +0x04 -> archetype; archetype +0x0C -> bound
 bound +0x04 u8 type, +0x08 AABB min, +0x14 max, +0x4C vertex count, +0x50 polygon count,
-      +0x68 -> f32[3] vertices, +0x6C -> polygons, +0x70 -> per-polygon extra (surface/material? not decoded)
-polygon (32 bytes): f32 normal[3], f32 area, u16 vertex[4] (vertex[3] == 0 -> triangle), u16 neighbour[4]
+      +0x68 -> f32[3] vertices, +0x6C -> polygons, +0x70 -> u32 material list (global ids)
+polygon (32 bytes): f32 normal[3], f32 area (low byte = material index), u16 vertex[4] (vertex[3] == 0 ->
+         triangle), u16 neighbour[4]
 ```
+
+**Surfaces.** The low byte of a polygon's area word indexes the bound's material list, whose entries index
+`physicslib/physicslist.txt` (29 names: alley, cobblestone, death, default, dirt, ... wood). The list length is not
+stored next to it (+0x74 = 0x18 in both Atlanta bounds, which hold 15 and 13 ids); the largest polygon index bounds
+it. Checked on Atlanta: `wall` polygons have mean |n.y| 0.16, `road`/`sidewalk`/`grass` 0.99-1.0. Atlanta's main
+bound: wall 8,413, sidewalk 3,915, grass 3,245, road 2,852, dirt 1,105, death 580, interior 476, fwy 337, ...
+The collision export names each mesh `<bnd>#type<T>#surface=<name>`.
+
+The surface files (`physicslib/<name>.physicst`) are read by FUN_003A3668 (base: `elasticity:` +0x2C,
+`friction:` +0x28) and FUN_003A9088 (SURFACE: `drag:` +0x34, `width:` +0x38, `height:` +0x3C, `depth:` +0x40,
+`ptxindex:` +0x44/+0x46, `ptxthreshold:` +0x48/+0x4C, `SndFx:` +0x50). The car wheel copies them in FUN_002687B0
+(vehicle-physics.md "Surface").
 
 Atlanta: type 9 = the whole drivable city (25,395 vertices, 21,617 polygons -> 33,511 triangles); buildings are
 hollow walled blocks. Type 10 = a small low mesh (191 vertices, 98 quads; near y = 0..7).

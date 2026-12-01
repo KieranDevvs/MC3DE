@@ -134,6 +134,9 @@ pub struct CarTune {
     /// The pack's driver tune, attached by the loader (not part of the car-sim block).
     #[serde(skip)]
     pub driver: Option<DriverTune>,
+    /// The physics surface list (physicslib/), attached by the loader.
+    #[serde(skip)]
+    pub surfaces: super::surface::Surfaces,
 }
 
 /// Driver tune (pack root +0x98, FUN_0050F780): the player controller's steering and handbrake shaping.

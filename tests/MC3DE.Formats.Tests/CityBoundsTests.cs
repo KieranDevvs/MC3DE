@@ -28,4 +28,20 @@ public class CityBoundsTests
         }
         Assert.True(agree > n * 0.95, $"{agree}/{n} normals agree");
     }
+
+    [GameFact]
+    public void Atlanta_polygon_surfaces_index_the_physics_material_list()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var bounds = CityBounds.Read(assets.Read(assets.Entries.First(e => e.Name == "resources/city/atlanta_bnd.pck")));
+        var main = bounds.Single(b => b.Type == 9);
+        string[] names = System.Text.Encoding.ASCII.GetString(assets.Read(assets.Entries.First(e => e.Name == "physicslib/physicslist.txt")))
+            .Split((char)10).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+        Assert.Equal(15, main.Materials.Length);
+        Assert.Equal([0u, 24, 25, 17, 1, 21, 8, 4, 22, 11, 2, 26, 18, 7, 9], main.Materials);
+        // Walls stand up, roads lie flat: the low byte of the area word is the surface.
+        float MeanUp(string name) => main.Polygons.Where(p => names[main.MaterialOf(p)] == name).Average(p => MathF.Abs(p.Normal.Y));
+        Assert.True(MeanUp("wall") < 0.3f);
+        Assert.True(MeanUp("road") > 0.95f);
+    }
 }

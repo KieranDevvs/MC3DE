@@ -26,6 +26,9 @@ pub struct Controls {
 
 pub struct World {
     pub physics: PhysicsWorld,
+    /// Surface names of the city colliders: a collider's `user_data` indexes this list (from the collision mesh
+    /// names, `…#surface=<name>`, exported by `mc3de collision`).
+    pub surface_names: Vec<String>,
 }
 
 impl World {
@@ -35,7 +38,20 @@ impl World {
         physics.integration_parameters.dt = 1.0 / 60.0;
         // The game's gravity constant (FUN_0025EE00 static loads: 9.8 · BoundGravity · mass).
         physics.gravity = Vec3::new(0.0, -crate::carsim::car::GRAVITY, 0.0);
+        let mut surface_names: Vec<String> = Vec::new();
         for inst in &collision.instances {
+            let name = &collision.meshes[inst.mesh].name;
+            let surface = name.split("#surface=").nth(1).map(|s| s.split('#').next().unwrap_or(s).to_string());
+            let user_data = match surface {
+                Some(sname) => {
+                    let i = surface_names.iter().position(|n| *n == sname).unwrap_or_else(|| {
+                        surface_names.push(sname);
+                        surface_names.len() - 1
+                    });
+                    i as u128 + 1
+                }
+                None => 0,
+            };
             let mut vertices = Vec::new();
             let mut indices = Vec::new();
             for p in &collision.meshes[inst.mesh].primitives {
@@ -46,12 +62,12 @@ impl World {
             if indices.is_empty() {
                 continue;
             }
-            let collider = ColliderBuilder::trimesh(vertices, indices).context("city trimesh")?.friction(1.0);
+            let collider = ColliderBuilder::trimesh(vertices, indices).context("city trimesh")?.friction(1.0).user_data(user_data);
             physics.insert_collider(collider, None);
         }
         // The broad-phase BVH used by scene queries is built during a step.
         physics.step();
-        Ok(World { physics })
+        Ok(World { physics, surface_names })
     }
 
     /// A 4 km flat ground plane at y = 0, for physics tests.
@@ -61,7 +77,7 @@ impl World {
         physics.gravity = Vec3::new(0.0, -crate::carsim::car::GRAVITY, 0.0);
         physics.insert_collider(ColliderBuilder::cuboid(2000.0, 1.0, 2000.0).translation(Vec3::new(0.0, -1.0, 0.0)).friction(1.0), None);
         physics.step();
-        World { physics }
+        World { physics, surface_names: Vec::new() }
     }
 
     /// Height of the ground below (x, z), casting down from `from_y`.
@@ -384,9 +400,20 @@ impl Car {
         let body = &world.physics.bodies[chassis];
         let probes = sim.probes(body);
         let filter = QueryFilter::exclude_dynamic().exclude_rigid_body(chassis);
-        let hits: Vec<Option<(f32, Vec3)>> = probes
+        let raw: Vec<Option<(ColliderHandle, f32, Vec3)>> = probes
             .iter()
-            .map(|&(o, d, len)| world.physics.cast_ray_and_get_normal(&Ray::new(o, d), len, true, filter).map(|(_, hit)| (hit.time_of_impact, hit.normal)))
+            .map(|&(o, d, len)| world.physics.cast_ray_and_get_normal(&Ray::new(o, d), len, true, filter).map(|(h, hit)| (h, hit.time_of_impact, hit.normal)))
+            .collect();
+        let hits: Vec<Option<(f32, Vec3)>> = raw.iter().map(|h| h.map(|(_, t, n)| (t, n))).collect();
+        // The hit polygon's surface (bound material list → physicslist.txt); none on untagged colliders.
+        sim.wheel_surfaces = raw
+            .iter()
+            .map(|h| {
+                let (handle, _, _) = (*h)?;
+                let tag = world.physics.colliders.get(handle)?.user_data as usize;
+                let name = world.surface_names.get(tag.checked_sub(1)?)?;
+                sim.surfaces.index_of(name)
+            })
             .collect();
         let body = &mut world.physics.bodies[chassis];
         sim.step(body, &hits);
