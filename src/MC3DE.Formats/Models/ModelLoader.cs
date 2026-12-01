@@ -29,6 +29,10 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     public IReadOnlyDictionary<string, LayeredMaterial> Layers { get; init; } = new Dictionary<string, LayeredMaterial>();
     /// <summary>Car placement offset along the local z (metres; <see cref="CarDefinition.ReadSpawnShift"/>), cars only.</summary>
     public float? SpawnShift { get; init; }
+
+    /// <summary>City bounds from the resident city root (+0x238 min, +0x244 max, x/y/z), cities only: FUN_002580B0
+    /// returns them for city index 3 (Tokyo) as the HUD map rectangle; the other cities use built-in tables.</summary>
+    public float[]? CityBounds { get; init; }
 }
 
 /// <summary>A second texture layer for a material: how it combines (see CityShaderBake) and its texture key.</summary>
@@ -590,7 +594,12 @@ public sealed class ModelLoader
             parts.AddRange(props.Parts);
             warnings.Add($"props: {props.Parts.Count} from {library}");
         }
-        return new Model($"{path}:city", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) { Layers = layers };
+        var bounds = Enumerable.Range(0, 6).Select(k => BitConverter.ToSingle(data, 0x80 + 0x238 + 4 * k)).ToArray();
+        return new Model($"{path}:city", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings)
+        {
+            Layers = layers,
+            CityBounds = bounds.All(float.IsFinite) && bounds[0] < bounds[3] && bounds[2] < bounds[5] ? bounds : null,
+        };
     }
 
     /// <summary>

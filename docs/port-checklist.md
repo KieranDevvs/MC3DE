@@ -152,7 +152,8 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-21 Local map: map zoom mode fixed to auto (3) (FUN_00286368 reads it at *(*(player+0x14)+0)+0x48; its
       writer is not traced; the options reset FUN_004BC790 sets per-player fields +0x280..+0x2C0 to 1,1,1,2,1,2,0,1); zoom smoothing applied
       once per rendered frame (the game applies it per draw at its frame rate); the 2D border/mask transform
-      (FUN_0052E5E0) assumed not to apply to the map quad; Tokyo has no rectangle yet (city manager +0x238); icons
+      (FUN_0052E5E0) assumed not to apply to the map quad; Tokyo's rectangle is now read (FUN_002580B0 index 3: the
+      city root's +0x238 min / +0x244 max, x −1920..1640, z −1360..1360, exported as `extras.mc3.cityBounds`); icons
       other than the player arrow (checkpoints, garages, opponents, cops) not drawn: they come from the career
       location list (FUN_0028A7E0, F-75) and race state
 - [ ] GU-22 Trains: cars drawn in the opaque pass (texture alpha ignored) instead of `train.shadert`'s three PS2

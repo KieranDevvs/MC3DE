@@ -29,6 +29,7 @@ SCENES = [
     ("atlanta_drive_4s", ["atlanta_midnight_clear", "--car", "vp_350z_04", "--simulate", "240", "--throttle", "1"]),
     ("detroit_garage_street", ["detroit_midnight_clear", "--car", "vp_350z_04", "--simulate", "30"]),
     ("sd_garage_street", ["sd_dawn_clear", "--car", "vp_350z_04", "--simulate", "30"]),
+    ("tokyo_garage_street", ["tokyo_midnight_clear", "--car", "vp_350z_04", "--simulate", "30"]),
 ]
 MEAN_LIMIT = 2.0
 PIXEL_DELTA = 24

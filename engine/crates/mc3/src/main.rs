@@ -974,7 +974,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
     let fwd = fwd.try_normalize().unwrap_or(Vec3::Z);
     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
     let vehicle = game.car_path.as_deref().and_then(|c| std::path::Path::new(c).file_stem()?.to_str().map(str::to_string)).unwrap_or_default();
-    let mut input = hud::HudInput { speed: c.speed(w), position: (p.x, p.z), forward: (fwd.x, fwd.z), city, vehicle, dt: game.frame_dt, ..Default::default() };
+    let mut input = hud::HudInput { speed: c.speed(w), position: (p.x, p.z), forward: (fwd.x, fwd.z), city, vehicle, dt: game.frame_dt, city_bounds: game.city.city_bounds, ..Default::default() };
     if let Some(s) = &c.sim {
         input.trans_high = s.trans.tune.high;
         input.omega = s.engine.omega;

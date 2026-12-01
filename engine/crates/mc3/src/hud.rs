@@ -244,12 +244,13 @@ impl Gear {
 /// City map rectangles (x min, x max, z min, z max) from FUN_002580B0 by the game's city index
 /// (0 sd, 1 atlanta, 2 detroit; city table at 0x4B7618). Tokyo (3) reads its rectangle from the city manager
 /// (+0x238..+0x24C), not traced (GU-21).
-fn city_rect(city: &str) -> Option<[f32; 4]> {
+fn city_rect(city: &str, bounds: Option<[f32; 6]>) -> Option<[f32; 4]> {
     match city {
         "sd" => Some([-1160.0, 1680.0, -1240.0, 1800.0]),
         "atlanta" => Some([-1360.0, 1080.0, -1360.0, 1160.0]),
         "detroit" => Some([-1800.0, 1480.0, -1400.0, 1720.0]),
-        _ => None,
+        // FUN_002580B0 index 3: the city root's +0x238 min / +0x244 max (x, z).
+        _ => bounds.map(|b| [b[0], b[3], b[2], b[5]]),
     }
 }
 
@@ -353,7 +354,7 @@ impl LocalMap {
     }
 
     fn draw(&self, sx: f32, sy: f32, car: &HudInput, out: &mut Vec<Sprite>) {
-        let Some(rect) = city_rect(&car.city) else { return };
+        let Some(rect) = city_rect(&car.city, car.city_bounds) else { return };
         let Some(map) = self.maps.iter().find(|(c, _)| *c == car.city).map(|(_, t)| *t) else { return };
         // Auto zoom (map zoom mode 3; GU-21): f = clamp((mph - Lower) / (Upper - Lower), 0, 1), then smoothed.
         let (lo, hi) = self.thresholds;
@@ -480,6 +481,8 @@ pub struct HudInput {
     pub position: (f32, f32),
     pub forward: (f32, f32),
     pub city: String,
+    /// The city scene's bounds (`Scene::city_bounds`), Tokyo's map rectangle.
+    pub city_bounds: Option<[f32; 6]>,
     /// The car's vehicle name (`vp_350z_04`), for its class in `vehicle.lst`.
     pub vehicle: String,
     /// Seconds since the last HUD draw (the game draws at 60 Hz; per-draw smoothing is scaled to it).

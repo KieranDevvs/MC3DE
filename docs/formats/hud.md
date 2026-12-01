@@ -101,7 +101,8 @@ stretched to the display.
   FUN_0028D328; `_locked` variants when locked, which the local map never is: vt+0x54 returns 1).
 - City map rectangle (FUN_002854F0 from FUN_002580B0, city index 0 sd, 1 atlanta, 2 detroit, 3 tokyo; table at
   0x4B7618): sd x −1160..1680 z −1240..1800, atlanta x −1360..1080 z −1360..1160, detroit x −1800..1480
-  z −1400..1720; tokyo from the city manager +0x238..+0x24C.
+  z −1400..1720 (built into FUN_002580B0); tokyo (index 3) from the loaded city root: min +0x238, max +0x244 (x, y, z), i.e.
+  x −1920..1640, z −1360..1360 in every Tokyo variant (exported as the city glTF's `extras.mc3.cityBounds`).
 - Zoom (FUN_00286368) by the player's map mode: 0 Close, 1 Medium, 2 Far, 3 auto:
   `f = clamp((speed_mph − Lower) / (Upper − Lower), 0, 1)`, `zoom = (AutoFar·f + AutoClose·(1 − f))·(1 − Smoothing)
   + zoom·Smoothing` per draw.

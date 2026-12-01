@@ -217,6 +217,7 @@ mod tests {
                 name: "lib.pck#prop9.0@0x100".into(),
             }],
             spawn_shift: None,
+            city_bounds: None,
         };
         let mut props = Props::load(&path, &mut world, &city).unwrap();
         assert!(props.update(&world).is_none(), "untouched props keep their placement");
