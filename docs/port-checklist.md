@@ -116,9 +116,9 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-19 Free-roam spawn: the car starts at the city's first `.reset` point ("Garage", position and heading, as
       FUN_003DC558 places a single player; F-72). The height is traced: FUN_0051B618 keeps the file's y and
       FUN_002DCFD8 casts a ray from y + 1 to y − 3, putting the car's origin on the hit point (else the file's y), so
-      the engine's +0.6 m is gone. On that hit the game also aligns the car to the ground normal (basis from the
-      normal and the yaw-rotated forward, converted back to Euler angles by FUN_0023FB18 in "zxy" order), while the
-      engine keeps the car level with the heading only. Still interim:
+      the engine's +0.6 m is gone. On that hit the car is aligned to the ground normal as the game does
+      (`vehicle::ground_aligned`: right = n × forward(heading), forward = right × n; the game round-trips it through
+      Euler angles, FUN_0023FB18 "zxy"). Still interim:
       - (resolved: the local-z shift `obj+0x1C × 0.5 − obj+0x28` uses obj = *(car pack root+0xC), a box with max
         at +0x14 and centre at +0x20, so max.z / 2 − centre.z: 1.004 m for the 350Z. The exporter writes it as
         `extras.mc3.spawnShift` (CarDefinition.ReadSpawnShift), and the spawn applies it before the ground ray.

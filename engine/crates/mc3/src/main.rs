@@ -263,7 +263,7 @@ fn garage_position(tune_dir: Option<&str>, city: &str) -> Option<Vec3> {
 /// game places the player's car there with its heading, FUN_003DC558). Vertically the car is put on the ground
 /// there (GU-19). Without a reset file: the garage position of the career HUD map tune or the city centre, heading 0.
 /// When nothing is under the point, the nearest ground in a 64-point spiral out to 320 m is used.
-fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: &str, shift: Option<f32>) -> Result<(f32, f32, f32, f32)> {
+fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: &str, shift: Option<f32>) -> Result<(f32, f32, f32, f32, Option<Vec3>)> {
     let (lo, hi) = city_scene.bounds();
     let reset = tune_dir
         .and_then(|d| std::fs::read_to_string(std::path::Path::new(d).join("city").join(format!("{city}.reset"))).ok())
@@ -275,8 +275,11 @@ fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: 
         // (0, 0, shift) → (shift·sin h, 0, shift·cos h).
         let s = shift.unwrap_or(0.0);
         let p = r.position + Vec3::new(s * r.heading.sin(), 0.0, s * r.heading.cos());
-        let y = world.ground_height(p.x, p.z, p.y + 1.0).filter(|g| *g >= p.y - 3.0).unwrap_or(p.y);
-        return Ok((p.x, y, p.z, r.heading));
+        // On a hit the car is also aligned to the ground normal (ground_aligned).
+        return Ok(match world.ground_hit(p.x, p.z, p.y + 1.0).filter(|(g, _)| *g >= p.y - 3.0) {
+            Some((y, n)) => (p.x, y, p.z, r.heading, Some(n)),
+            None => (p.x, p.y, p.z, r.heading, None),
+        });
     }
     // No `.reset` file: search for ground near the garage (engine fallback, not game behaviour).
     let (c, heading) = (garage_position(tune_dir, city).unwrap_or((lo + hi) * 0.5), 0.0);
@@ -288,7 +291,7 @@ fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: 
             let r = (i as f32).sqrt() * 40.0;
             (c.x + a.cos() * r, c.z + a.sin() * r)
         })
-        .find_map(|(x, z)| world.ground_height(x, z, ceiling).map(|g| (x, g, z, heading)))
+        .find_map(|(x, z)| world.ground_height(x, z, ceiling).map(|g| (x, g, z, heading, None)))
         .context("no ground near the spawn point")
 }
 
@@ -409,14 +412,14 @@ impl Game {
             let mut world = if collision == "flat" { World::flat() } else { World::new(&Scene::load(collision)?)? };
             let car_scene = Scene::load(car_path)?;
             let shift = car_scene.spawn_shift;
-            let (x, ground, z, heading) = match args.spawn {
-                Some((x, z, heading)) => (x, world.ground_height(x, z, 300.0).context("no ground at the spawn point")?, z, heading),
+            let (x, ground, z, heading, up) = match args.spawn {
+                Some((x, z, heading)) => (x, world.ground_height(x, z, 300.0).context("no ground at the spawn point")?, z, heading, None),
                 None => {
                     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
                     spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, shift)?
                 }
             };
-            let car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + args.drop, z), heading, game.car_tune.clone())?;
+            let car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + args.drop, z), heading, up, game.car_tune.clone())?;
             // The car's first chase camera (<audio>/tune/camera/<vp>_chase1.camtrackcs), unless --chase is given.
             let chase_path = args.chase.clone().map(std::path::PathBuf::from).or_else(|| {
                 let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
@@ -591,7 +594,7 @@ impl Game {
             let mut world = World::new(&Scene::load(self.scene_dir.join(format!("{city}_collision.glb")))?)?;
             let car_scene = Scene::load(self.car_path.as_deref().context("no car")?)?;
             let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city, car_scene.spawn_shift)?;
-            let car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1, spot.2), spot.3, self.car_tune.clone())?;
+            let car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1, spot.2), spot.3, spot.4, self.car_tune.clone())?;
             if let Some(chase) = &mut self.chase {
                 *chase = ChaseCamera::new(chase.tune.clone(), spot.3);
                 chase.update(&car.camera_input(&world), PHYSICS_DT);

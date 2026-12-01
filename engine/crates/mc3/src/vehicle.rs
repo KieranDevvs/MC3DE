@@ -97,6 +97,12 @@ impl World {
     }
 
     /// Height of the ground below (x, z), casting down from `from_y`.
+    /// The first surface below (x, from_y, z): its height and normal.
+    pub fn ground_hit(&self, x: f32, z: f32, from_y: f32) -> Option<(f32, Vec3)> {
+        let ray = Ray::new(Vec3::new(x, from_y, z), -Vec3::Y);
+        self.physics.cast_ray_and_get_normal(&ray, 2000.0, true, QueryFilter::default()).map(|(_, hit)| (from_y - hit.time_of_impact, hit.normal))
+    }
+
     pub fn ground_height(&self, x: f32, z: f32, from_y: f32) -> Option<f32> {
         let ray = Ray::new(Vec3::new(x, from_y, z), -Vec3::Y);
         self.physics.cast_ray(&ray, 2000.0, true, QueryFilter::default()).map(|(_, toi)| from_y - toi)
@@ -109,6 +115,21 @@ struct WheelVisual {
     centre: Vec3,
     front: bool,
 }
+
+/// FUN_002DCFD8's orientation on a ground hit: forward f = (0, 0, 1) turned by the heading (FUN_00244F20), right
+/// r = normalise(n × f), forward f′ = normalise(r × n); the car's local x, y, z map to r, n, f′. With n = +Y this is
+/// the plain heading rotation. (The game stores it as Euler angles via FUN_0023FB18 in "zxy" order.)
+pub fn ground_aligned(heading: f32, up: Option<Vec3>) -> Quat {
+    let Some(n) = up.filter(|n| n.length_squared() > 1e-8) else { return Quat::from_rotation_y(heading) };
+    let f = Vec3::new(heading.sin(), 0.0, heading.cos());
+    let r = n.cross(f).normalize_or_zero();
+    let fp = r.cross(n).normalize_or_zero();
+    if r == Vec3::ZERO || fp == Vec3::ZERO {
+        return Quat::from_rotation_y(heading);
+    }
+    Quat::from_mat3(&glam::Mat3::from_cols(r, n.normalize(), fp))
+}
+
 
 pub struct Car {
     pub chassis: RigidBodyHandle,
@@ -135,7 +156,8 @@ pub struct Car {
 
 impl Car {
     /// Builds the car from its exported scene: body bounds -> chassis box; tyre instances -> wheels.
-    pub fn new(world: &mut World, scene: &Scene, position: Vec3, heading: f32, tune: Option<CarTune>) -> Result<Car> {
+    /// `up`: the ground normal to align to (FUN_002DCFD8), or None to stay level.
+    pub fn new(world: &mut World, scene: &Scene, position: Vec3, heading: f32, up: Option<Vec3>, tune: Option<CarTune>) -> Result<Car> {
         let is_tyre = |name: &str| name.contains("tire.ppf");
         let is_rim = |name: &str| name.contains("rim.ppf");
 
@@ -186,7 +208,7 @@ impl Car {
         let lo = Vec3::new(body_lo.x, axle_y, body_lo.z);
         let half = (body_hi - lo) * 0.5;
         let centre = (body_hi + lo) * 0.5;
-        let rotation = Quat::from_rotation_y(heading);
+        let rotation = ground_aligned(heading, up);
         if let Some(tune) = tune {
             let mounts: Vec<(bool, Vec3)> = wheels.iter().map(|w| (w.front, w.centre)).collect();
             let sim = CarSim::new(tune, &mounts);
@@ -660,5 +682,25 @@ impl Car {
             };
         }
         Some(out)
+    }
+}
+
+#[cfg(test)]
+mod ground_aligned_tests {
+    use super::*;
+
+    #[test]
+    fn flat_ground_is_the_heading_and_slopes_tilt_up() {
+        let h = 0.7;
+        let q = ground_aligned(h, Some(Vec3::Y));
+        assert!(q.angle_between(Quat::from_rotation_y(h)) < 1e-5);
+        let n = Vec3::new(0.2, 1.0, 0.1).normalize();
+        let q = ground_aligned(h, Some(n));
+        assert!((q * Vec3::Y).distance(n) < 1e-5);
+        // Forward stays in the vertical plane of the heading.
+        let f = q * Vec3::Z;
+        let side = Vec3::new(h.cos(), 0.0, -h.sin());
+        assert!(f.dot(n).abs() < 1e-5);
+        assert!((f - side * f.dot(side)).length() > 0.9);
     }
 }
