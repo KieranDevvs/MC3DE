@@ -9,101 +9,101 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.pck` | 1,639 | 1,274,605,408 | binary | `flash/bg_arcade.pck` | Partial: car packs (`CarDefinition`, `VehiclePhysics`, `VehicleAudio`, `VehicleBound`), city packs (`ModelLoader`, `CityBounds`), part meshes (`PckMesh`); car-definition.md, city.md, mesh-pck.md |
 | `.ppf` | 8 | 269,891,584 | binary | `resources/vehicle/brake.ppf` | Decoded: `Archives/PpfPack.cs`, ppf.md |
 | `.dat` | 94 | 93,956,096 | binary | `vp_350z_04.dat` | Decoded: car packages (Dave archives), `Archives/DaveArchive.cs` |
-| `.rac` | 925 | 37,374,047 | text | `tune/race/atlanta/autox/easy/atl_autox_easy_uptown_race01.rac` | Not decoded |
+| `.rac` | 925 | 37,374,047 | text | `tune/race/atlanta/autox/easy/atl_autox_easy_uptown_race01.rac` | Described in race.md |
 | `.anim` | 1,597 | 18,805,692 | binary | `anim/_frame.anim` | Decoded: ANI1 frames, anim.md, `Anim` |
 | `.tex` | 1,718 | 18,010,236 | binary | `city/atlanta/texture/a_shared_particle.tex` | Decoded: `Textures/Texture.cs`, tex.md |
 | `.strtbl` | 9 | 11,177,942 | binary | `fonts/mcloadstrings.strtbl` | Decoded: `Text/StringTable.cs`, strings.md |
 | `.txt` | 51 | 6,764,937 | text | `blank.txt` | Partial: `physicslib/physicslist.txt`, `paintjoblist.txt` (vehicle-physics.md, port-checklist GU-12) |
-| `.aib` | 8 | 5,510,689 | binary | `city/atlanta/atlanta_city.aib` | Not decoded |
+| `.aib` | 8 | 5,510,689 | binary | `city/atlanta/atlanta_city.aib` | Described in occlusion.md, roadgraph.md |
 | `.mesh` | 341 | 5,489,005 | text | `fx/agro_chunk0/agro_chunk.mesh` | Decoded: `Models/Mesh.cs`, models.md |
-| `.raw` | 19 | 4,406,148 | binary | `audio/loadscreen/1.raw` | Not decoded |
+| `.raw` | 19 | 4,406,148 | binary | `audio/loadscreen/1.raw` | Described in audio.md |
 | `.rel` | 3 | 3,702,688 | binary | `dnas.rel` | Not decoded |
 | `.carcfg` | 1,086 | 3,633,384 | text | `tune/vehicle/customdata/hookman_at_worldchamp_1_part_3.carcfg` | Decoded: `Vehicles/CarConfig.cs`, car-definition.md |
-| `.graph` | 4 | 1,978,936 | text | `city/atlanta/atlanta.graph` | Not decoded |
+| `.graph` | 4 | 1,978,936 | text | `city/atlanta/atlanta.graph` | Described in peds.md, roadgraph.md |
 | `.ui` | 1,116 | 1,641,406 | text | `tune/ui/en/badloginpassword.ui` | Not decoded |
 | `.occlude` | 4 | 1,322,440 | text | `city/atlanta/atlanta.occlude` | Decoded: convex occluders, occlusion.md |
 | `.ipu` | 18 | 1,194,675 | binary | `texture/atlanta_ls.ipu` | Decoded: IPU stills, `Imaging/Ipu.cs`, movies.md |
 | `.csv` | 526 | 861,241 | text | `tune/credits.csv` | Decoded: subtitles, `Text/Subtitles.cs`, strings.md |
 | `.mod` | 39 | 737,145 | text | `model/arrow4.mod` | Decoded: text meshes, mod.md, `AgeMod` |
 | `.camtrackcs` | 496 | 596,968 | text | `tune/camera/agro.camtrackcs` | Decoded: engine `camera.rs`, camera.md |
-| `.vehicle` | 41 | 556,646 | text | `tune/traffic/va_18wheeler_sh.vehicle` | Not decoded |
+| `.vehicle` | 41 | 556,646 | text | `tune/traffic/va_18wheeler_sh.vehicle` | Described in traffic.md |
 | `.cs` | 792 | 538,891 | text | `cutscene/atl_eor_02/cast.cs` | Not decoded |
-| `.ait` | 8 | 502,192 | text | `city/atlanta/atlanta_reflector.ait` | Not decoded |
+| `.ait` | 8 | 502,192 | text | `city/atlanta/atlanta_reflector.ait` | Described in particles.md, reflectors.md |
 | `.xbpmap` | 8 | 375,345 | text | `psx2icon/brake.xbpmap` | Decoded: icon layout CSV, ppf.md |
 | `.damage` | 79 | 352,707 | text | `tune/vehicle/customdata/vp_350z_04/vp_350z_04.damage` | Not decoded |
 | `.play` | 1,366 | 292,755 | text | `tune/audio/playlist/city/atlanta/cop/cop_barricade.play` | Decoded: playlists, `Audio/StreamNames.cs`, audio.md |
-| `.rinf` | 927 | 242,178 | text | `tune/race/atlanta/autox/easy/atl_autox_easy_uptown_race01.rinf` | Not decoded |
+| `.rinf` | 927 | 242,178 | text | `tune/race/atlanta/autox/easy/atl_autox_easy_uptown_race01.rinf` | Described in locations.md, race.md |
 | `.parfileio` | 246 | 232,755 | text | `tune/atlanta_dawn_clear.parfileio` | Partial: city fog/sky fields, city.md |
-| `.audeventdata` | 9 | 216,704 | text | `tune/audio/mix/agro.audeventdata` | Not decoded |
-| `.mcgarage` | 96 | 189,497 | text | `tune/garage/vp_350z_04.mcgarage` | Not decoded |
-| `.locinf` | 4 | 165,994 | text | `tune/race/atlanta.locinf` | Not decoded |
+| `.audeventdata` | 9 | 216,704 | text | `tune/audio/mix/agro.audeventdata` | Described in audio.md |
+| `.mcgarage` | 96 | 189,497 | text | `tune/garage/vp_350z_04.mcgarage` | Described in customisation.md |
+| `.locinf` | 4 | 165,994 | text | `tune/race/atlanta.locinf` | Described in locations.md, race.md |
 | `.ian` | 2 | 150,190 | binary | `cutscene/racestart_13l_puffy_2c_1/cast.ian` | Not decoded |
 | `.skel` | 42 | 135,711 | text | `vehicle/va_18wheeler_sh/va_18wheeler_sh.skel` | Decoded: `Models/Skeleton.cs`, models.md |
-| `.autox` | 12 | 126,283 | text | `tune/race/atlanta/autox/easy/atl_autox_easy_uptown_race01.autox` | Not decoded |
+| `.autox` | 12 | 126,283 | text | `tune/race/atlanta/autox/easy/atl_autox_easy_uptown_race01.autox` | Described in race.md |
 | `.exe` | 1 | 98,304 | binary | `preploadorder.exe` | Not decoded |
 | `.shadert` | 145 | 95,609 | text | `shaderlib/aa_chrome.shadert` | Decoded: shader templates, `ModelLoader`, models.md |
-| `.mccarcustom` | 84 | 90,705 | text | `tune/vehicle/customdata/vp_350z_04/default.mccarcustom` | Not decoded |
+| `.mccarcustom` | 84 | 90,705 | text | `tune/vehicle/customdata/vp_350z_04/default.mccarcustom` | Described in customisation.md |
 | `.sanim` | 21 | 89,799 | binary | `cutscene/racestart_13r_tok02_1/cscamera.sanim` | Decoded: delta-coded camera stream, anim.md, `SAnim` |
 | `.psi` | 3 | 84,798 | binary | `psx2icon/iconcopy.psi` | Decoded: PS2 memory-card icon model + RLE texture, psx2icon.md |
 | `.mcglow` | 54 | 83,918 | text | `tune/effects/atlanta_dawn_clear.mcglow` | Not decoded |
-| `.override` | 4 | 76,534 | text | `tune/race/atlanta.override` | Not decoded |
+| `.override` | 4 | 76,534 | text | `tune/race/atlanta.override` | Described in locations.md, race.md, roadgraph.md |
 | `.td` | 284 | 73,107 | text | `audio/banks/ambient_a.td` | Decoded: engine sound tables, audio.md |
-| `.campovcs` | 94 | 67,440 | text | `tune/camera/vp_350z_04_pov.campovcs` | Not decoded |
-| `.loc` | 4 | 67,200 | text | `tune/race/atlanta.loc` | Not decoded |
-| `.walladata` | 4 | 65,584 | binary | `tune/audio/city/atlanta.walladata` | Not decoded |
+| `.campovcs` | 94 | 67,440 | text | `tune/camera/vp_350z_04_pov.campovcs` | Described in camera.md |
+| `.loc` | 4 | 67,200 | text | `tune/race/atlanta.loc` | Described in locations.md |
+| `.walladata` | 4 | 65,584 | binary | `tune/audio/city/atlanta.walladata` | Described in customisation.md |
 | `.type` | 65 | 54,060 | text | `fx/agro_chunk0/agro_chunk0.type` | Decoded: `Models/TypeFile.cs`, models.md |
-| `.ptx` | 40 | 36,146 | text | `tune/effects/ground_particle_leaves_a.ptx` | Not decoded |
+| `.ptx` | 40 | 36,146 | text | `tune/effects/ground_particle_leaves_a.ptx` | Described in particles.md |
 | `.fonttex` | 24 | 34,140 | binary | `fonts/arial12.fonttex` | Decoded: `Text/FontTex.cs`, strings.md |
 | `.map` | 15 | 33,986 | text | `tune/controller/default_controls.map` | Decoded: controller maps, controls.md |
 | `.em` | 5 | 33,957 | text | `model/bikeshadow.em` | Decoded: shadow/bound volumes, mod.md, `EdgeMesh` |
-| `.lst` | 1 | 31,376 | text | `tune/vehicle/vehicle.lst` | Not decoded |
+| `.lst` | 1 | 31,376 | text | `tune/vehicle/vehicle.lst` | Described in abilities.md, hud.md |
 | `.gma` | 40 | 30,720 | binary | `tune/atlanta_dawn_clear.gma` | Decoded: RGB gamma ramps, never read by the game (city.md) |
-| `.mcambientwindow` | 16 | 18,236 | text | `tune/traffic/va_18wheeler_sh.mcambientwindow` | Not decoded |
+| `.mcambientwindow` | 16 | 18,236 | text | `tune/traffic/va_18wheeler_sh.mcambientwindow` | Described in traffic.md |
 | `.bnd` | 46 | 15,983 | text | `fx/agro_chunk0/bound/bound.bnd` | Decoded (`mc3_assets::bnd`, bounds-text.md) |
-| `.rewards` | 2 | 15,957 | text | `tune/progress/definitions.rewards` | Not decoded |
-| `.cal` | 20 | 13,176 | text | `tune/ped/atlanta/fped01.cal` | Not decoded |
-| `.mcfbglowparams` | 39 | 12,483 | text | `tune/hdr/atlanta_dawn_clear_hdrparam0.mcfbglowparams` | Not decoded |
-| `.mcrain` | 18 | 12,456 | text | `tune/effects/atlanta_dawn_rainy.mcrain` | Not decoded |
+| `.rewards` | 2 | 15,957 | text | `tune/progress/definitions.rewards` | Described in customisation.md, progress.md |
+| `.cal` | 20 | 13,176 | text | `tune/ped/atlanta/fped01.cal` | Described in traffic.md |
+| `.mcfbglowparams` | 39 | 12,483 | text | `tune/hdr/atlanta_dawn_clear_hdrparam0.mcfbglowparams` | Described in glow.md |
+| `.mcrain` | 18 | 12,456 | text | `tune/effects/atlanta_dawn_rainy.mcrain` | Described in weather.md |
 | `.mc3feview` | 1 | 12,322 | text | `tune/ui/en/feview.mc3feview` | Not decoded |
-| `.hudsplashdynamictext` | 19 | 12,133 | text | `tune/hud/dynamic/splash_collectable.hudsplashdynamictext` | Not decoded |
-| `.asbirthrule` | 16 | 10,967 | text | `tune/effects/dirt.asbirthrule` | Not decoded |
-| `.density` | 15 | 10,128 | text | `tune/traffic/atlanta/atlanta_dawn.density` | Not decoded |
-| `.mccp` | 14 | 9,281 | text | `tune/checkpoint/activecp.mccp` | Not decoded |
-| `.hudhud` | 3 | 8,836 | text | `tune/hud/dynamic/hud_1_player_game-player_0.hudhud` | Not decoded |
+| `.hudsplashdynamictext` | 19 | 12,133 | text | `tune/hud/dynamic/splash_collectable.hudsplashdynamictext` | Described in hud.md |
+| `.asbirthrule` | 16 | 10,967 | text | `tune/effects/dirt.asbirthrule` | Described in particles.md |
+| `.density` | 15 | 10,128 | text | `tune/traffic/atlanta/atlanta_dawn.density` | Described in traffic.md |
+| `.mccp` | 14 | 9,281 | text | `tune/checkpoint/activecp.mccp` | Described in race.md |
+| `.hudhud` | 3 | 8,836 | text | `tune/hud/dynamic/hud_1_player_game-player_0.hudhud` | Described in hud.md |
 | `.rag` | 5 | 7,596 | text | `tune/creature/fped01.rag` | Decoded: ragdoll setup, ragdoll.md |
-| `.rubberbanding` | 1 | 7,456 | text | `tune/progress/definitions.rubberbanding` | Not decoded |
-| `.snow` | 12 | 7,368 | text | `tune/weather/snow/atlanta_dawn.snow` | Not decoded |
+| `.rubberbanding` | 1 | 7,456 | text | `tune/progress/definitions.rubberbanding` | Described in progress.md |
+| `.snow` | 12 | 7,368 | text | `tune/weather/snow/atlanta_dawn.snow` | Described in weather.md |
 | `.gt` | 36 | 7,083 | text | `city/atlanta/dawn_clear/global_lighting.gt` | Decoded: `global_lighting.gt` (ambient + directional), city.md; consumer not traced |
-| `.mcpowerup` | 10 | 7,050 | text | `tune/powerup/powerup_disrupter.mcpowerup` | Not decoded |
+| `.mcpowerup` | 10 | 7,050 | text | `tune/powerup/powerup_disrupter.mcpowerup` | Described in abilities.md |
 | `.physicst` | 29 | 6,967 | text | `physicslib/alley.physicst` | Decoded: engine `carsim/surface.rs`, vehicle-physics.md |
-| `.mcpowerupmgr` | 1 | 5,412 | text | `tune/powerup/weapons.mcpowerupmgr` | Not decoded |
+| `.mcpowerupmgr` | 1 | 5,412 | text | `tune/powerup/weapons.mcpowerupmgr` | Described in abilities.md, race.md |
 | `.mcstarfield` | 54 | 5,184 | text | `tune/effects/atlanta_dawn_clear.mcstarfield` | Decoded: `m_sizeMod` / `m_colorMod` of the sky's starfield object (FUN_0025CAA0); the starfield is never drawn (F-25) |
 | `.phys` | 36 | 4,858 | text | `tune/phys/ped.phys` | Decoded (`mc3_assets::phys`, bounds-text.md "Physics archetypes") |
 | `.glowcondition` | 13 | 4,476 | text | `tune/effects/atlanta_foggy.glowcondition` | Not decoded |
-| `.train` | 3 | 4,385 | text | `tune/city/detroit.train` | Not decoded |
-| `.progress` | 9 | 4,140 | text | `tune/progress/atlanta.progress` | Not decoded |
-| `.hudmapsharedalltypes` | 1 | 4,128 | text | `tune/hud/dynamic/map.hudmapsharedalltypes` | Not decoded |
-| `.hudarrow` | 13 | 3,937 | text | `tune/hud/dynamic/arrow_1_player_0.hudarrow` | Not decoded |
-| `.hudmapglobalcareer` | 3 | 3,632 | text | `tune/hud/dynamic/map_1_player_game-player_0.hudmapglobalcareer` | Not decoded |
+| `.train` | 3 | 4,385 | text | `tune/city/detroit.train` | Described in trains.md |
+| `.progress` | 9 | 4,140 | text | `tune/progress/atlanta.progress` | Described in progress.md |
+| `.hudmapsharedalltypes` | 1 | 4,128 | text | `tune/hud/dynamic/map.hudmapsharedalltypes` | Described in hud.md |
+| `.hudarrow` | 13 | 3,937 | text | `tune/hud/dynamic/arrow_1_player_0.hudarrow` | Described in hud.md |
+| `.hudmapglobalcareer` | 3 | 3,632 | text | `tune/hud/dynamic/map_1_player_game-player_0.hudmapglobalcareer` | Described in hud.md |
 | `.audwheel` | 4 | 3,533 | text | `tune/vehicle/wheel.audwheel` | Decoded: engine `wheel_sound.rs`, audio.md |
-| `.specialability` | 3 | 3,484 | text | `tune/vehicle/agro.specialability` | Not decoded |
-| `.huddamageshared` | 6 | 3,178 | text | `tune/hud/dynamic/damagemeter.huddamageshared` | Not decoded |
-| `.racesetup` | 1 | 3,162 | text | `tune/progress/tune.racesetup` | Not decoded |
-| `.sndsurfacesoundlistentry` | 13 | 3,140 | text | `tune/audio/cobble.sndsurfacesoundlistentry` | Not decoded |
-| `.hudsplashtranslatedtext` | 5 | 2,995 | text | `tune/hud/dynamic/splash_player_loses.hudsplashtranslatedtext` | Not decoded |
-| `.audbigair` | 3 | 2,593 | text | `tune/vehicle/bigair.audbigair` | Not decoded |
+| `.specialability` | 3 | 3,484 | text | `tune/vehicle/agro.specialability` | Described in abilities.md |
+| `.huddamageshared` | 6 | 3,178 | text | `tune/hud/dynamic/damagemeter.huddamageshared` | Described in hud.md |
+| `.racesetup` | 1 | 3,162 | text | `tune/progress/tune.racesetup` | Described in progress.md |
+| `.sndsurfacesoundlistentry` | 13 | 3,140 | text | `tune/audio/cobble.sndsurfacesoundlistentry` | Described in audio.md, vehicle-physics.md |
+| `.hudsplashtranslatedtext` | 5 | 2,995 | text | `tune/hud/dynamic/splash_player_loses.hudsplashtranslatedtext` | Described in hud.md |
+| `.audbigair` | 3 | 2,593 | text | `tune/vehicle/bigair.audbigair` | Described in audio.md |
 | `.mccolorfilter` | 24 | 2,481 | text | `tune/effects/atlanta_dawn_clear.mccolorfilter` | Decoded: engine full-screen colour filter, city.md |
 | `.data` | 1 | 2,274 | text | `tune/audio/prerace/prerace.data` | Not decoded |
-| `.hudsplashimage` | 4 | 2,144 | text | `tune/hud/dynamic/splash_start_1.hudsplashimage` | Not decoded |
+| `.hudsplashimage` | 4 | 2,144 | text | `tune/hud/dynamic/splash_start_1.hudsplashimage` | Described in hud.md |
 | `.maps` | 4 | 1,711 | text | `tune/controller/default_controls.maps` | Decoded: controller map lists, controls.md |
-| `.sidequests` | 1 | 1,667 | text | `tune/progress/tune.sidequests` | Not decoded |
-| `.citywallatune` | 4 | 1,576 | text | `tune/audio/city/atlanta.citywallatune` | Not decoded |
-| `.audwind` | 1 | 1,410 | text | `tune/vehicle/wind.audwind` | Not decoded |
+| `.sidequests` | 1 | 1,667 | text | `tune/progress/tune.sidequests` | Described in progress.md |
+| `.citywallatune` | 4 | 1,576 | text | `tune/audio/city/atlanta.citywallatune` | Described in customisation.md |
+| `.audwind` | 1 | 1,410 | text | `tune/vehicle/wind.audwind` | Described in audio.md, weather.md |
 | `.tkexoticclub` | 1 | 1,385 | text | `tune/progress/taskdata/tokyotournament.tkexoticclub` | Not decoded |
-| `.camfx` | 1 | 1,356 | text | `tune/camera/default.camfx` | Not decoded |
+| `.camfx` | 1 | 1,356 | text | `tune/camera/default.camfx` | Described in camera.md |
 | `.tkbclass1` | 1 | 1,354 | text | `tune/progress/taskdata/tokyotournament.tkbclass1` | Not decoded |
 | `.tkaclass1` | 1 | 1,351 | text | `tune/progress/taskdata/tokyotournament.tkaclass1` | Not decoded |
-| `.colors` | 4 | 1,344 | text | `tune/audio/city/atlanta.colors` | Not decoded |
+| `.colors` | 4 | 1,344 | text | `tune/audio/city/atlanta.colors` | Described in customisation.md |
 | `.tksuvclub` | 1 | 1,343 | text | `tune/progress/taskdata/tokyotournament.tksuvclub` | Not decoded |
 | `.tksportsbikeclub` | 1 | 1,320 | text | `tune/progress/taskdata/tokyotournament.tksportsbikeclub` | Not decoded |
 | `.tktunerclub` | 1 | 1,319 | text | `tune/progress/taskdata/tokyotournament.tktunerclub` | Not decoded |
@@ -112,87 +112,87 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.tkmuscleclub` | 1 | 1,289 | text | `tune/progress/taskdata/tokyotournament.tkmuscleclub` | Not decoded |
 | `.tkdclass1` | 1 | 1,284 | text | `tune/progress/taskdata/tokyotournament.tkdclass1` | Not decoded |
 | `.tkluxuryclub` | 1 | 1,281 | text | `tune/progress/taskdata/tokyotournament.tkluxuryclub` | Not decoded |
-| `.xmix` | 1 | 1,236 | text | `tune/audio/volumegroup.xmix` | Not decoded |
-| `.mix` | 1 | 1,234 | text | `tune/audio/volumegroup.mix` | Not decoded |
-| `.huddamagesharedm` | 2 | 1,234 | text | `tune/hud/dynamic/damagemeter.huddamagesharedm` | Not decoded |
-| `.audbackfire` | 4 | 1,217 | text | `tune/vehicle/backfireauto.audbackfire` | Not decoded |
+| `.xmix` | 1 | 1,236 | text | `tune/audio/volumegroup.xmix` | Described in audio.md |
+| `.mix` | 1 | 1,234 | text | `tune/audio/volumegroup.mix` | Described in audio.md |
+| `.huddamagesharedm` | 2 | 1,234 | text | `tune/hud/dynamic/damagemeter.huddamagesharedm` | Described in hud.md |
+| `.audbackfire` | 4 | 1,217 | text | `tune/vehicle/backfireauto.audbackfire` | Described in audio.md |
 | `.hudanimatingcursor` | 1 | 1,205 | text | `tune/navanimcurs.hudanimatingcursor` | Not decoded |
-| `.hudnitroshared` | 2 | 1,113 | text | `tune/hud/dynamic/nitro.hudnitroshared` | Not decoded |
+| `.hudnitroshared` | 2 | 1,113 | text | `tune/hud/dynamic/nitro.hudnitroshared` | Described in hud.md |
 | `.atldubtwo` | 1 | 1,073 | text | `tune/progress/taskdata/tournament.atldubtwo` | Not decoded |
 | `.sdautox` | 1 | 1,064 | text | `tune/progress/taskdata/tournament.sdautox` | Not decoded |
-| `.hudpowerup` | 10 | 996 | text | `tune/hud/dynamic/powerup_1_player_game-player_0.hudpowerup` | Not decoded |
+| `.hudpowerup` | 10 | 996 | text | `tune/hud/dynamic/powerup_1_player_game-player_0.hudpowerup` | Described in hud.md |
 | `.detautox` | 1 | 982 | text | `tune/progress/taskdata/tournament.detautox` | Not decoded |
 | `.mciconglobal` | 1 | 980 | text | `tune/vehicle/globaliconparams.mciconglobal` | Not decoded |
 | `.detmuscle` | 1 | 971 | text | `tune/progress/taskdata/tournament.detmuscle` | Not decoded |
-| `.hudmaplocalshared` | 1 | 970 | text | `tune/hud/dynamic/map.hudmaplocalshared` | Not decoded |
-| `.hudmapglobal` | 14 | 969 | text | `tune/hud/dynamic/la_map_3_player_game-player_-1.hudmapglobal` | Not decoded |
+| `.hudmaplocalshared` | 1 | 970 | text | `tune/hud/dynamic/map.hudmaplocalshared` | Described in hud.md |
+| `.hudmapglobal` | 14 | 969 | text | `tune/hud/dynamic/la_map_3_player_game-player_-1.hudmapglobal` | Described in hud.md |
 | `.atldubone` | 1 | 966 | text | `tune/progress/taskdata/tournament.atldubone` | Not decoded |
 | `.sys` | 1 | 964 | binary | `psx2icon/icon.sys` | Decoded: icon.sys (unused leftover; the game builds its own), psx2icon.md |
 | `.sdcompound` | 1 | 963 | text | `tune/progress/taskdata/tournament.sdcompound` | Not decoded |
-| `.reset` | 10 | 946 | text | `tune/city/atlanta.reset` | Not decoded |
+| `.reset` | 10 | 946 | text | `tune/city/atlanta.reset` | Described in race.md |
 | `.sdbalboa` | 1 | 940 | text | `tune/progress/taskdata/tournament.sdbalboa` | Not decoded |
-| `.huddamage` | 20 | 912 | text | `tune/hud/dynamic/damagemeter_1_player_game-player_0.huddamage` | Not decoded |
-| `.mediator` | 3 | 897 | text | `tune/progress/autocross.mediator` | Not decoded |
-| `.fillerraces` | 1 | 864 | text | `tune/progress/tune.fillerraces` | Not decoded |
-| `.hudlapcounter` | 10 | 852 | text | `tune/hud/dynamic/lap_counter_1_player_game-player_0.hudlapcounter` | Not decoded |
-| `.hudssturboshared` | 1 | 823 | text | `tune/hud/dynamic/slipstreamturbo.hudssturboshared` | Not decoded |
+| `.huddamage` | 20 | 912 | text | `tune/hud/dynamic/damagemeter_1_player_game-player_0.huddamage` | Described in hud.md |
+| `.mediator` | 3 | 897 | text | `tune/progress/autocross.mediator` | Described in progress.md |
+| `.fillerraces` | 1 | 864 | text | `tune/progress/tune.fillerraces` | Described in progress.md |
+| `.hudlapcounter` | 10 | 852 | text | `tune/hud/dynamic/lap_counter_1_player_game-player_0.hudlapcounter` | Described in hud.md |
+| `.hudssturboshared` | 1 | 823 | text | `tune/hud/dynamic/slipstreamturbo.hudssturboshared` | Described in hud.md |
 | `.careerstart` | 1 | 797 | text | `tune/progress/taskdata/careerstart.careerstart` | Not decoded |
 | `.sddub` | 1 | 778 | text | `tune/progress/taskdata/tournament.sddub` | Not decoded |
-| `.hudrearviewmirrorshared` | 1 | 760 | text | `tune/hud/dynamic/mirror.hudrearviewmirrorshared` | Not decoded |
-| `.hudmaplocal` | 10 | 750 | text | `tune/hud/dynamic/map_1_player_game-player_0.hudmaplocal` | Not decoded |
-| `.conditions` | 1 | 713 | text | `tune/progress/tune.conditions` | Not decoded |
-| `.hudflag` | 10 | 672 | text | `tune/hud/dynamic/flag_1_player_game-player_0.hudflag` | Not decoded |
-| `.mchudtimer` | 10 | 670 | text | `tune/hud/dynamic/timer_1_player_game-player_0.mchudtimer` | Not decoded |
-| `.hudnitrosharedm` | 1 | 646 | text | `tune/hud/dynamic/nitro.hudnitrosharedm` | Not decoded |
-| `.race` | 1 | 616 | text | `tune/race/careercruise.race` | Not decoded |
+| `.hudrearviewmirrorshared` | 1 | 760 | text | `tune/hud/dynamic/mirror.hudrearviewmirrorshared` | Described in hud.md |
+| `.hudmaplocal` | 10 | 750 | text | `tune/hud/dynamic/map_1_player_game-player_0.hudmaplocal` | Described in hud.md |
+| `.conditions` | 1 | 713 | text | `tune/progress/tune.conditions` | Described in progress.md |
+| `.hudflag` | 10 | 672 | text | `tune/hud/dynamic/flag_1_player_game-player_0.hudflag` | Described in hud.md |
+| `.mchudtimer` | 10 | 670 | text | `tune/hud/dynamic/timer_1_player_game-player_0.mchudtimer` | Described in hud.md |
+| `.hudnitrosharedm` | 1 | 646 | text | `tune/hud/dynamic/nitro.hudnitrosharedm` | Described in hud.md |
+| `.race` | 1 | 616 | text | `tune/race/careercruise.race` | Described in race.md |
 | `.audimpact` | 1 | 610 | text | `tune/vehicle/impact.audimpact` | Fields traced, audio.md (not used yet) |
-| `.garageshared` | 1 | 565 | text | `tune/garage/garage.garageshared` | Not decoded |
-| `.hudzonemetershared` | 1 | 564 | text | `tune/hud/dynamic/slipstreamturbo.hudzonemetershared` | Not decoded |
-| `.hudspeedometer` | 11 | 559 | text | `tune/hud/dynamic/speedometer_1.hudspeedometer` | Not decoded |
-| `.hudgear` | 10 | 536 | text | `tune/hud/dynamic/gear_1_player_game-player_0.hudgear` | Not decoded |
-| `.hudrearviewmirror` | 10 | 535 | text | `tune/hud/dynamic/mirror_1_player_game-player_0.hudrearviewmirror` | Not decoded |
-| `.cagl` | 15 | 520 | text | `tune/ped/atlanta/creatureanimgroup.cagl` | Not decoded |
-| `.hudsplashtext` | 1 | 511 | text | `tune/hud/dynamic/splash_start_go.hudsplashtext` | Not decoded |
-| `.hudrankdisplay` | 10 | 505 | text | `tune/hud/dynamic/rank_display_1_player_game-player_0.hudrankdisplay` | Not decoded |
-| `.huddropcounter` | 10 | 501 | text | `tune/hud/dynamic/drop_counter_1_player_game-player_0.huddropcounter` | Not decoded |
-| `.hudindicator` | 1 | 495 | text | `tune/hud/dynamic/indicator_1_player_game-player_0.hudindicator` | Not decoded |
-| `.hudturningindicator` | 3 | 469 | text | `tune/hud/dynamic/turn_ind_1_player_game-player_0.hudturningindicator` | Not decoded |
-| `.mchudclock` | 10 | 466 | text | `tune/hud/dynamic/timer_1_player_game-player_0.mchudclock` | Not decoded |
-| `.hudssturbo` | 10 | 463 | text | `tune/hud/dynamic/slipstreamturbo_1_player_game-player_0.hudssturbo` | Not decoded |
-| `.hudnitro` | 10 | 446 | text | `tune/hud/dynamic/nitro_1_player_game-player_0.hudnitro` | Not decoded |
-| `.audpowerup` | 1 | 419 | text | `tune/vehicle/powerup.audpowerup` | Not decoded |
-| `.hudflagshared` | 1 | 387 | text | `tune/hud/dynamic/flag.hudflagshared` | Not decoded |
+| `.garageshared` | 1 | 565 | text | `tune/garage/garage.garageshared` | Described in customisation.md |
+| `.hudzonemetershared` | 1 | 564 | text | `tune/hud/dynamic/slipstreamturbo.hudzonemetershared` | Described in hud.md |
+| `.hudspeedometer` | 11 | 559 | text | `tune/hud/dynamic/speedometer_1.hudspeedometer` | Described in hud.md |
+| `.hudgear` | 10 | 536 | text | `tune/hud/dynamic/gear_1_player_game-player_0.hudgear` | Described in hud.md |
+| `.hudrearviewmirror` | 10 | 535 | text | `tune/hud/dynamic/mirror_1_player_game-player_0.hudrearviewmirror` | Described in hud.md |
+| `.cagl` | 15 | 520 | text | `tune/ped/atlanta/creatureanimgroup.cagl` | Described in traffic.md |
+| `.hudsplashtext` | 1 | 511 | text | `tune/hud/dynamic/splash_start_go.hudsplashtext` | Described in hud.md |
+| `.hudrankdisplay` | 10 | 505 | text | `tune/hud/dynamic/rank_display_1_player_game-player_0.hudrankdisplay` | Described in hud.md |
+| `.huddropcounter` | 10 | 501 | text | `tune/hud/dynamic/drop_counter_1_player_game-player_0.huddropcounter` | Described in hud.md |
+| `.hudindicator` | 1 | 495 | text | `tune/hud/dynamic/indicator_1_player_game-player_0.hudindicator` | Described in hud.md |
+| `.hudturningindicator` | 3 | 469 | text | `tune/hud/dynamic/turn_ind_1_player_game-player_0.hudturningindicator` | Described in hud.md |
+| `.mchudclock` | 10 | 466 | text | `tune/hud/dynamic/timer_1_player_game-player_0.mchudclock` | Described in hud.md |
+| `.hudssturbo` | 10 | 463 | text | `tune/hud/dynamic/slipstreamturbo_1_player_game-player_0.hudssturbo` | Described in hud.md |
+| `.hudnitro` | 10 | 446 | text | `tune/hud/dynamic/nitro_1_player_game-player_0.hudnitro` | Described in hud.md |
+| `.audpowerup` | 1 | 419 | text | `tune/vehicle/powerup.audpowerup` | Described in audio.md |
+| `.hudflagshared` | 1 | 387 | text | `tune/hud/dynamic/flag.hudflagshared` | Described in hud.md |
 | `.mcspotlight` | 1 | 340 | text | `tune/vehicle/default.mcspotlight` | Not decoded |
-| `.mcpopupmgr` | 1 | 335 | text | `tune/hud/dynamic/popupmgr.mcpopupmgr` | Not decoded |
-| `.mchudtimershared` | 1 | 335 | text | `tune/hud/dynamic/timer.mchudtimershared` | Not decoded |
-| `.hudspeedometersharednumviewports` | 5 | 327 | text | `tune/hud/dynamic/speedometer.hudspeedometersharednumviewports` | Not decoded |
-| `.timewarper` | 2 | 321 | text | `tune/vehicle/explosion.timewarper` | Not decoded |
-| `.huddamagesharednumviewports` | 5 | 300 | text | `tune/hud/dynamic/damagemeter_views_2.huddamagesharednumviewports` | Not decoded |
-| `.hudgearshared` | 1 | 300 | text | `tune/hud/dynamic/gear.hudgearshared` | Not decoded |
-| `.hudlapcountersharednumviewports` | 3 | 264 | text | `tune/hud/dynamic/lap_counter_views_1.hudlapcountersharednumviewports` | Not decoded |
+| `.mcpopupmgr` | 1 | 335 | text | `tune/hud/dynamic/popupmgr.mcpopupmgr` | Described in hud.md |
+| `.mchudtimershared` | 1 | 335 | text | `tune/hud/dynamic/timer.mchudtimershared` | Described in hud.md |
+| `.hudspeedometersharednumviewports` | 5 | 327 | text | `tune/hud/dynamic/speedometer.hudspeedometersharednumviewports` | Described in hud.md |
+| `.timewarper` | 2 | 321 | text | `tune/vehicle/explosion.timewarper` | Described in abilities.md |
+| `.huddamagesharednumviewports` | 5 | 300 | text | `tune/hud/dynamic/damagemeter_views_2.huddamagesharednumviewports` | Described in hud.md |
+| `.hudgearshared` | 1 | 300 | text | `tune/hud/dynamic/gear.hudgearshared` | Described in hud.md |
+| `.hudlapcountersharednumviewports` | 3 | 264 | text | `tune/hud/dynamic/lap_counter_views_1.hudlapcountersharednumviewports` | Described in hud.md |
 | `.mcsenseofspeed` | 1 | 231 | text | `tune/vehicle/default.mcsenseofspeed` | Not decoded |
-| `.hudgearsharednumviewports` | 3 | 226 | text | `tune/hud/dynamic/gear_views_1.hudgearsharednumviewports` | Not decoded |
-| `.hudspeedometershared` | 1 | 223 | text | `tune/hud/dynamic/speedometer.hudspeedometershared` | Not decoded |
-| `.hudchatboxshared` | 1 | 219 | text | `tune/hud/dynamic/chatbox.hudchatboxshared` | Not decoded |
-| `.hudmapglobalshared` | 1 | 214 | text | `tune/hud/dynamic/map.hudmapglobalshared` | Not decoded |
+| `.hudgearsharednumviewports` | 3 | 226 | text | `tune/hud/dynamic/gear_views_1.hudgearsharednumviewports` | Described in hud.md |
+| `.hudspeedometershared` | 1 | 223 | text | `tune/hud/dynamic/speedometer.hudspeedometershared` | Described in hud.md |
+| `.hudchatboxshared` | 1 | 219 | text | `tune/hud/dynamic/chatbox.hudchatboxshared` | Described in hud.md |
+| `.hudmapglobalshared` | 1 | 214 | text | `tune/hud/dynamic/map.hudmapglobalshared` | Described in hud.md |
 | `.gmf` | 4 | 200 | text | `dcl_font_oldenglish_g_ps2.gmf` | Not decoded |
-| `.audsiren` | 1 | 192 | text | `tune/vehicle/siren.audsiren` | Not decoded |
-| `.hudrankdisplayshared` | 1 | 185 | text | `tune/hud/dynamic/rankdisplay.hudrankdisplayshared` | Not decoded |
-| `.huddropcountersharednumviewports` | 2 | 178 | text | `tune/hud/dynamic/drop_counter_views_2.huddropcountersharednumviewports` | Not decoded |
-| `.hudrankdisplaysharednumviewports` | 2 | 178 | text | `tune/hud/dynamic/rank_display_views_2.hudrankdisplaysharednumviewports` | Not decoded |
-| `.audhorn` | 2 | 172 | text | `tune/vehicle/horn.audhorn` | Not decoded |
-| `.traintype` | 3 | 163 | text | `tune/city/detroit.traintype` | Not decoded |
-| `.hudzonemeter` | 3 | 160 | text | `tune/hud/dynamic/zonebar_1_player_game-player_0.hudzonemeter` | Not decoded |
+| `.audsiren` | 1 | 192 | text | `tune/vehicle/siren.audsiren` | Described in audio.md |
+| `.hudrankdisplayshared` | 1 | 185 | text | `tune/hud/dynamic/rankdisplay.hudrankdisplayshared` | Described in hud.md |
+| `.huddropcountersharednumviewports` | 2 | 178 | text | `tune/hud/dynamic/drop_counter_views_2.huddropcountersharednumviewports` | Described in hud.md |
+| `.hudrankdisplaysharednumviewports` | 2 | 178 | text | `tune/hud/dynamic/rank_display_views_2.hudrankdisplaysharednumviewports` | Described in hud.md |
+| `.audhorn` | 2 | 172 | text | `tune/vehicle/horn.audhorn` | Described in audio.md |
+| `.traintype` | 3 | 163 | text | `tune/city/detroit.traintype` | Described in trains.md |
+| `.hudzonemeter` | 3 | 160 | text | `tune/hud/dynamic/zonebar_1_player_game-player_0.hudzonemeter` | Described in hud.md |
 | `.worldchampbeaten` | 1 | 158 | text | `tune/progress/taskdata/movie.worldchampbeaten` | Not decoded |
-| `.hudturningindicatorshared` | 1 | 154 | text | `tune/hud/dynamic/turn_ind.hudturningindicatorshared` | Not decoded |
-| `.mchudclocksharednumviewports` | 2 | 148 | text | `tune/hud/dynamic/timer_views_2.mchudclocksharednumviewports` | Not decoded |
+| `.hudturningindicatorshared` | 1 | 154 | text | `tune/hud/dynamic/turn_ind.hudturningindicatorshared` | Described in hud.md |
+| `.mchudclocksharednumviewports` | 2 | 148 | text | `tune/hud/dynamic/timer_views_2.mchudclocksharednumviewports` | Described in hud.md |
 | `.luxuryability` | 1 | 141 | text | `tune/progress/taskdata/movie.luxuryability` | Not decoded |
-| `.hudlapcountershared` | 1 | 136 | text | `tune/hud/dynamic/lapcounter.hudlapcountershared` | Not decoded |
+| `.hudlapcountershared` | 1 | 136 | text | `tune/hud/dynamic/lapcounter.hudlapcountershared` | Described in hud.md |
 | `.firstsqunlocked` | 1 | 136 | text | `tune/progress/taskdata/movie.firstsqunlocked` | Not decoded |
-| `.audfire` | 1 | 136 | text | `tune/vehicle/fire.audfire` | Not decoded |
+| `.audfire` | 1 | 136 | text | `tune/vehicle/fire.audfire` | Described in audio.md |
 | `.moverstutorial` | 1 | 135 | text | `tune/progress/taskdata/movie.moverstutorial` | Not decoded |
 | `.tokyoracescomplete` | 1 | 135 | text | `tune/progress/taskdata/movie.tokyoracescomplete` | Not decoded |
-| `.hudpowerupshared` | 1 | 134 | text | `tune/hud/dynamic/powerup.hudpowerupshared` | Not decoded |
+| `.hudpowerupshared` | 1 | 134 | text | `tune/hud/dynamic/powerup.hudpowerupshared` | Described in hud.md |
 | `.rlogocollected` | 1 | 134 | text | `tune/progress/taskdata/movie.rlogocollected` | Not decoded |
 | `.sqperformanceend` | 1 | 134 | text | `tune/progress/taskdata/movie.sqperformanceend` | Not decoded |
 | `.100percentcareer` | 1 | 133 | text | `tune/progress/taskdata/movie.100percentcareer` | Not decoded |
@@ -209,11 +209,11 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.careerintro` | 1 | 129 | text | `tune/progress/taskdata/movie.careerintro` | Not decoded |
 | `.sqluxuryend` | 1 | 128 | text | `tune/progress/taskdata/movie.sqluxuryend` | Not decoded |
 | `.tokyointro` | 1 | 127 | text | `tune/progress/taskdata/movie.tokyointro` | Not decoded |
-| `.mchudtimersharednumviewports` | 2 | 126 | text | `tune/hud/dynamic/timer_views_2.mchudtimersharednumviewports` | Not decoded |
+| `.mchudtimersharednumviewports` | 2 | 126 | text | `tune/hud/dynamic/timer_views_2.mchudtimersharednumviewports` | Described in hud.md |
 | `.firstnitroususe` | 1 | 125 | text | `tune/progress/taskdata/movienitrous.firstnitroususe` | Not decoded |
 | `.customizationtutorial` | 1 | 124 | text | `tune/progress/taskdata/movie.customizationtutorial` | Not decoded |
 | `.sqsuvend` | 1 | 124 | text | `tune/progress/taskdata/movie.sqsuvend` | Not decoded |
-| `.hudssturbosharednumviewports` | 2 | 122 | text | `tune/hud/dynamic/slipstreamturbo_views_2.hudssturbosharednumviewports` | Not decoded |
+| `.hudssturbosharednumviewports` | 2 | 122 | text | `tune/hud/dynamic/slipstreamturbo_views_2.hudssturbosharednumviewports` | Described in hud.md |
 | `.performanceability` | 1 | 122 | text | `tune/progress/taskdata/movie.performanceability` | Not decoded |
 | `.burnouttutorial` | 1 | 120 | text | `tune/progress/taskdata/movie.burnouttutorial` | Not decoded |
 | `.sportbikeability` | 1 | 120 | text | `tune/progress/taskdata/movie.sportbikeability` | Not decoded |
@@ -221,7 +221,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.groupbcarsunlocked` | 1 | 119 | text | `tune/progress/taskdata/movie.groupbcarsunlocked` | Not decoded |
 | `.groupccarsunlocked` | 1 | 119 | text | `tune/progress/taskdata/movie.groupccarsunlocked` | Not decoded |
 | `.groupdcarsunlocked` | 1 | 119 | text | `tune/progress/taskdata/movie.groupdcarsunlocked` | Not decoded |
-| `.hudnitrosharednumviewports` | 2 | 118 | text | `tune/hud/dynamic/nitro_views_2.hudnitrosharednumviewports` | Not decoded |
+| `.hudnitrosharednumviewports` | 2 | 118 | text | `tune/hud/dynamic/nitro_views_2.hudnitrosharednumviewports` | Described in hud.md |
 | `.cultureability` | 1 | 118 | text | `tune/progress/taskdata/movie.cultureability` | Not decoded |
 | `.chopperability` | 1 | 116 | text | `tune/progress/taskdata/movie.chopperability` | Not decoded |
 | `.zoneunlocked` | 1 | 116 | text | `tune/progress/taskdata/movie.zoneunlocked` | Not decoded |
@@ -245,14 +245,14 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.sqmuscleopen` | 1 | 109 | text | `tune/progress/taskdata/movie.sqmuscleopen` | Not decoded |
 | `.navintro` | 1 | 107 | text | `tune/progress/taskdata/movie.navintro` | Not decoded |
 | `.sqsuvopen` | 1 | 103 | text | `tune/progress/taskdata/movie.sqsuvopen` | Not decoded |
-| `.carspacing` | 1 | 93 | text | `tune/carspacing.carspacing` | Not decoded |
-| `.huddropcountershared` | 1 | 85 | text | `tune/hud/dynamic/dropcounter.huddropcountershared` | Not decoded |
-| `.mchudclockshared` | 1 | 81 | text | `tune/hud/dynamic/clock.mchudclockshared` | Not decoded |
-| `.knowledgebase` | 1 | 74 | text | `tune/progress/tune.knowledgebase` | Not decoded |
-| `.hudzonemetersharednumviewports` | 1 | 67 | text | `tune/hud/dynamic/zonebar_views_2.hudzonemetersharednumviewports` | Not decoded |
+| `.carspacing` | 1 | 93 | text | `tune/carspacing.carspacing` | Described in traffic.md |
+| `.huddropcountershared` | 1 | 85 | text | `tune/hud/dynamic/dropcounter.huddropcountershared` | Described in hud.md |
+| `.mchudclockshared` | 1 | 81 | text | `tune/hud/dynamic/clock.mchudclockshared` | Described in hud.md |
+| `.knowledgebase` | 1 | 74 | text | `tune/progress/tune.knowledgebase` | Described in progress.md |
+| `.hudzonemetersharednumviewports` | 1 | 67 | text | `tune/hud/dynamic/zonebar_views_2.hudzonemetersharednumviewports` | Described in hud.md |
 | `.forcetodetroit` | 1 | 55 | text | `tune/progress/taskdata/cruiseingivencity.forcetodetroit` | Not decoded |
-| `.srac` | 3 | 48 | text | `tune/race/detroit/detroit_cruise_easy.srac` | Not decoded |
+| `.srac` | 3 | 48 | text | `tune/race/detroit/detroit_cruise_easy.srac` | Described in race.md |
 | `.forcetosd` | 1 | 45 | text | `tune/progress/taskdata/cruiseingivencity.forcetosd` | Not decoded |
-| `.movie` | 2 | 32 | text | `tune/texmovie/s_anim_lights1.movie` | Not decoded |
+| `.movie` | 2 | 32 | text | `tune/texmovie/s_anim_lights1.movie` | Described in movies.md |
 
 248 types, 26 with a reader or traced layout.
