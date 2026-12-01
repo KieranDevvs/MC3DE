@@ -6,6 +6,7 @@
 //! choices are still interim (GU-04, GU-05).
 
 use crate::engine_sound::{self, DriveState, EngineVoiceSet, VehicleAudio, VehicleEngineSound};
+use crate::impact_sound::{ImpactAudio, ImpactSound};
 use crate::wheel_sound::{WheelAudio, WheelInput, WheelSound};
 use anyhow::{Context, Result};
 use mc3_audio::{Audio, Bank, BankSound, Group, Sound, VoiceId};
@@ -204,7 +205,7 @@ impl InterimDrivetrain {
             gear_count: GEARS.len() as i32 + 2,
             wheelie: false,
             warble_allowed: true,
-            sim_b0: 1.0,
+            sim_b0: speed.abs(),
             rev_gate: 0.0,
         }
     }
@@ -320,6 +321,48 @@ impl TyreSound {
     }
 }
 
+/// "Player Car Impact" mixer group volume (volumegroup.mix; FUN_00205EE0 slot +0x3C, used by FUN_002CFB40).
+const PLAYER_CAR_IMPACT_GROUP_VOLUME: f32 = 0.84;
+
+/// Collision voices (FUN_0044E1E8): one per tier (tier distances), explosion (15 m / 50 m) and scrape
+/// (default 10 m / 100 m). No Doppler on these voices.
+struct CollisionSound {
+    model: ImpactSound,
+    tiers: Vec<ToneSet>,
+    explode: ToneSet,
+    scrape: ToneSet,
+}
+
+impl CollisionSound {
+    fn new(data: ImpactAudio, banks: &mut Banks) -> CollisionSound {
+        // Names without a bank use "Impacts_1" (the Impacts group name + "_1").
+        let tiers = data.tiers.iter().map(|t| banks.tones(&t.sound_name, "Impacts_1")).collect();
+        CollisionSound { tiers, explode: banks.tones(&data.explode_sound, "Impacts_1"), scrape: banks.tones(&data.scrape_sound, "Impacts_1"), model: ImpactSound::new(data) }
+    }
+
+    fn update(&mut self, audio: &Audio, velocity: f32, distance: f32) {
+        let out = self.model.update(velocity);
+        let g = PLAYER_CAR_IMPACT_GROUP_VOLUME;
+        if let Some((i, vol)) = out.impact {
+            let t = &self.model.data.tiers[i];
+            let gain = engine_sound::attenuation(distance, t.near_distance, t.far_distance) * g;
+            self.tiers[i].stop(audio);
+            self.tiers[i].drive(audio, vol, gain, 1.0);
+        }
+        if out.explode {
+            self.explode.stop(audio);
+            self.explode.drive(audio, 1.0, engine_sound::attenuation(distance, 15.0, 50.0) * g, 1.0);
+        }
+        let gain = engine_sound::attenuation(distance, 10.0, 100.0) * g;
+        match out.scrape {
+            // While scraping the loop (re)starts and takes the speed pitch; while fading only its volume changes.
+            Some((vol, Some(pitch))) => self.scrape.drive(audio, vol, gain, pitch),
+            Some((vol, None)) => self.scrape.update(audio, vol, gain, 1.0),
+            None => self.scrape.stop(audio),
+        }
+    }
+}
+
 /// Background-loaded music: random tracks from `streams/music/**.rstm`.
 struct Music {
     tracks: Vec<PathBuf>,
@@ -388,7 +431,7 @@ pub struct GameAudio {
     audio: Audio,
     engine: Option<EngineSound>,
     tyres: Option<TyreSound>,
-    impacts: Vec<Sound>,
+    collisions: Option<CollisionSound>,
     music: Music,
     last_speed: f32,
     impact_cooldown: f32,
@@ -422,10 +465,10 @@ impl GameAudio {
         });
         // Tyre level 0 (vehAudio +0x30[min(cfg +0x5E, 2)]); upgrades are not wired yet.
         let tyres = loaded.as_ref().and_then(|(_, va)| va.wheels.first().cloned()).map(|w| TyreSound::new(w, &mut banks));
+        let collisions = loaded.as_ref().and_then(|(_, va)| va.impact.clone()).map(|i| CollisionSound::new(i, &mut banks));
         let engine = loaded.map(|(e, _)| e);
-        let impacts = Bank::load(root.join("banks").join("impacts_1.mc3bank")).map(|b| b.samples.into_iter().take(24).collect()).unwrap_or_default();
         let music = Music::new(root);
-        GameAudio { audio, engine, tyres, impacts, music, last_speed: 0.0, impact_cooldown: 0.0 }
+        GameAudio { audio, engine, tyres, collisions, music, last_speed: 0.0, impact_cooldown: 0.0 }
     }
 
     pub fn update(&mut self, car: Option<CarSoundState>, dt: f32) {
@@ -443,12 +486,15 @@ impl GameAudio {
             let x = self.engine.as_ref().map(|e| e.model.x).unwrap_or(0.0);
             tyres.update(&self.audio, &wheels, car.speed.abs(), x, car.listener_distance);
         }
-        // Impact: a sudden loss of speed.
-        let drop = self.last_speed.abs() - car.speed.abs();
-        if drop > 2.5 && self.impact_cooldown <= 0.0 && !self.impacts.is_empty() {
-            let s = &self.impacts[rand::random_range(0..self.impacts.len())];
-            self.audio.play(s, Group::Effects, (drop / 10.0).clamp(0.3, 1.0), 1.0, 0.0);
-            self.impact_cooldown = 0.3;
+        if let Some(c) = &mut self.collisions {
+            // Interim collision detection until vehCarSim/collision is ported (GU-04): a sudden loss of speed
+            // (> 2.5 m/s in a frame) is a hit with force = 1400 kg x speed lost; no scraping.
+            let drop = self.last_speed.abs() - car.speed.abs();
+            if drop > 2.5 && self.impact_cooldown <= 0.0 {
+                c.model.hit(1400.0 * drop, false);
+                self.impact_cooldown = 0.3;
+            }
+            c.update(&self.audio, car.speed.abs(), car.listener_distance);
         }
         self.last_speed = car.speed;
     }

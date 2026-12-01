@@ -15,6 +15,7 @@
 
 mod camera;
 mod engine_sound;
+mod impact_sound;
 mod input;
 mod sound;
 mod vehicle;

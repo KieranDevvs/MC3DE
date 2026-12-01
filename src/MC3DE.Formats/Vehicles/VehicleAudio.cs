@@ -57,9 +57,19 @@ public sealed record WheelAudio(
 /// +0x6C[5] Engine, +0x80[5] Exhaust, +0x94[5] params, indexed by upgrade level (FUN_002D23A8).
 /// Pointers in vehicle packs rebase via word 0 (the address of file offset 0x80).
 /// </summary>
-public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadOnlyList<VehicleAudioLevel> Levels, IReadOnlyList<WheelAudio> Wheels)
+/// <summary>One impact tier (0x34 bytes): MinVolume +0, MaxVolume +4, MaxForce +8, Near/FarDistance +0xC/+0x10, SoundName +0x14.</summary>
+public sealed record ImpactTier(string SoundName, float MinVolume, float MaxVolume, float MaxForce, float NearDistance, float FarDistance);
+
+/// <summary>
+/// Collision sounds (audImpact, pack tag 0x7ADED0, registration FUN_0044EC80, runtime vtable 0x632A80):
+/// +0x04 ExplodeSound, +0x24 ScrapeSound, +0x44 → Small/Medium/Large tiers. Tier names without a bank use the
+/// "Impacts_1" bank (FUN_0044E1E8 formats "%s:%s" with the "%s_1" name of the Impacts group).
+/// </summary>
+public sealed record ImpactAudio(string ExplodeSound, string ScrapeSound, IReadOnlyList<ImpactTier> Tiers);
+
+public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadOnlyList<VehicleAudioLevel> Levels, IReadOnlyList<WheelAudio> Wheels, ImpactAudio? Impact)
 {
-    public const uint Tag = 0x007A1A28, EngineAudioTag = 0x007A1DF0, ParamsTag = 0x007A1A80, CurveTag = 0x0079E730, WheelTag = 0x007B0940;
+    public const uint Tag = 0x007A1A28, EngineAudioTag = 0x007A1DF0, ParamsTag = 0x007A1A80, CurveTag = 0x0079E730, WheelTag = 0x007B0940, ImpactTag = 0x007ADED0;
 
     /// <summary>
     /// Reads the record. Packs built with the newer packing tool (most cars) use the tags above; the d_ variants
@@ -99,7 +109,20 @@ public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadO
                 if (!Is(w, WheelTag + delta)) break;
                 wheels.Add(ReadWheel(data, w));
             }
-            return new VehicleAudio(data[o + 0x0C] != 0, ReadCurve(data, Ptr(o + 0x2C), Ptr, curveTag), levels, wheels);
+            ImpactAudio? impact = null;
+            int im = Ptr(o + 0x18);
+            if (Is(im, ImpactTag + delta))
+            {
+                int tiers = Ptr(im + 0x44);
+                var list = new List<ImpactTier>();
+                for (int t = 0; t < 3 && tiers >= 0; t++)
+                {
+                    int r = tiers + t * 0x34;
+                    list.Add(new ImpactTier(Str(data, r + 0x14, 32), F(data, r), F(data, r + 4), F(data, r + 8), F(data, r + 0xC), F(data, r + 0x10)));
+                }
+                impact = new ImpactAudio(Str(data, im + 4, 32), Str(data, im + 0x24, 32), list);
+            }
+            return new VehicleAudio(data[o + 0x0C] != 0, ReadCurve(data, Ptr(o + 0x2C), Ptr, curveTag), levels, wheels, impact);
         }
         return null;
     }

@@ -25,16 +25,17 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [x] GU-02 Engine sound: `.td` index -> SBlk sound -> tone grains decoded (`.mc3bank` v2 sound table)
 - [ ] GU-13 SCREAM mixing: sound/tone volumes multiplied (v/127 each), tone pan mapped as sin(degrees); absolute
       output level (SPU2 voice/master scale) not traced: mixer master 0.8, engine at full throttle clips
-- [ ] GU-14 Engine-sound inputs not traced: warble gate (sim +0x18 >= 4, car +0x5E), sim +0xB0 (reverse warble),
+- [ ] GU-14 Engine-sound inputs not traced: warble gate (sim +0x18 >= 4, car +0x5E) (sim +0xB0 is speed: traced),
       vehicle vtable +0x38 rev gate (interim 0 -> engine gain 1.0), boost ratio = rpm / max rpm (engine +0x1C /
       data +0x20), exhaust load = throttle (engine +0x10 / +0x14), gear numbering 0 R / 1 N / 2.. forward
 - [ ] GU-15 Cars without a vehAudio record (all vp_d_* variants, SL500, SL55 AMG): how the game picks their engine
       sound is not traced; they currently have no engine sound
 - [ ] GU-03 RPM source: simulated 6-speed gearbox (ratios, final drive, wheel radius, shift points); idle/opt/max
       RPM are the 350Z's pack values for every car
-- [ ] GU-04 Skid model traced and ported (audWheel); interim inputs: per-wheel slip = |lateral speed| / 8, all wheels
-      grounded, no suspension/burnout/surface values (vehCarSim not ported). Impacts: first 24 sounds of `Impacts_1`,
-      triggered by speed loss > 2.5 m/s (impact.audimpact not traced yet)
+- [ ] GU-04 Skid (audWheel) and collision (audImpact) models traced and ported; interim inputs until vehCarSim and
+      its collision code are ported: per-wheel slip = |lateral speed| / 8, all wheels grounded, no suspension, burnout
+      or surface values; a hit = speed loss > 2.5 m/s in a frame with force 1400 kg x speed lost, never scraping;
+      audImpact fade scale (+0x34) has no traced writer (0)
 - [ ] GU-05 Music: random song from all genres; volume groups (music 0.55, master 0.8)
 - [ ] GU-06 Vehicle handling: Rapier ray-cast vehicle with generic tuning (mass 1400 kg, forces, grip, steering)
 - [ ] GU-07 Chase camera: interpretation of AppRot / AppXRot / SS* fields and the +0.6 m height offset

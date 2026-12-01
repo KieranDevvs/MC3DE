@@ -144,6 +144,8 @@ pub struct VehicleAudio {
     /// audWheel per tyre upgrade level (vehAudio +0x30[3]).
     #[serde(default)]
     pub wheels: Vec<crate::wheel_sound::WheelAudio>,
+    #[serde(default)]
+    pub impact: Option<crate::impact_sound::ImpactAudio>,
 }
 
 impl VehicleAudio {
@@ -175,7 +177,7 @@ pub struct DriveState {
     pub wheelie: bool,
     /// Warble gate: sim +0x18 >= 4 and car +0x5E == 0 (FUN_002ebee8). Meaning of those fields not traced yet.
     pub warble_allowed: bool,
-    /// sim +0xB0 (reverse-warble period scale, FUN_002eb998). Not traced yet.
+    /// sim +0xB0: vehicle speed in m/s (compared with 1.34112 = 3 mph in FUN_002d16b8); scales the reverse warble.
     pub sim_b0: f32,
     /// Value of the vehicle's vtable +0x38 that gates the throttle gain (FUN_002d0838). Not traced yet; <= 0
     /// makes the game use gain 1.0.
@@ -643,7 +645,7 @@ mod tests {
                 turbo_max_gain: 0.9, wheelie_pitch_boost: 1.75, idle_rpm_mode: 0, max_rpm_mode: 0, last_gear_rpm_mode: 1,
             },
         };
-        let mut v = VehicleEngineSound::new(VehicleAudio { single_level: true, rev_curve: None, levels: vec![level], wheels: Vec::new() }, 0);
+        let mut v = VehicleEngineSound::new(VehicleAudio { single_level: true, rev_curve: None, levels: vec![level], wheels: Vec::new(), impact: None }, 0);
         let mut d = drive();
         v.update(&d, GAME_DT);
         d.gear = 3;

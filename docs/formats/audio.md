@@ -174,3 +174,20 @@ FUN_002D10F0:
   have no entry, so the default samples are used and there is no drive-surface loop.
 - Tyre voices use the default distances (10 m / 100 m, DAT_00619340 / DAT_0061933C) and Doppler without
   the doubling flag.
+
+## Collision sounds (audImpact, traced from SLES_537.17)
+
+The car pack holds an audImpact object (tag 0x7ADED0, vehAudio +0x18; registration FUN_0044EC80; same fields as
+`tune/vehicle/impact.audimpact`): ExplodeSound +0x04, ScrapeSound +0x24, and three 0x34-byte tiers via +0x44
+(MinVolume, MaxVolume, MaxForce, Near/FarDistance, SoundName). Tier names without a bank use `Impacts_1`.
+The player's voices use the "Player Car Impact" group (0.84). Runtime vtable 0x632A80:
+- Hit (FUN_0044E628): stores the force and the scraping flag, and arms an impact.
+- Play (FUN_0044E908): uses the first tier with force < MaxForce, else the last at MaxForce − 1.
+  volume = Min + (Max − Min)·(MaxForce − force)/MaxForce, so harder hits within a tier are quieter. The tier
+  voice restarts.
+- Update (FUN_0044E660), with the car's speed:
+  - An armed impact plays unless scraping. Scraping only continues while speed > 5 m/s.
+  - While scraping, the first frame also plays an impact. Volume = 0.3 + 0.4·clamp((v−5)/45) and pitch =
+    0.6 + 0.4·(v−5)/95 (DAT_00619350..68).
+  - After scraping stops, the loop fades by 0.1 per frame (times the +0x34 scale) and stops at ≤ 0.3.
+- Explosion voice: 15 m / 50 m. Scrape voice: default distances. No Doppler on collision voices.
