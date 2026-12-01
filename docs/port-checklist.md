@@ -268,7 +268,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-25 Glow / flare / starfield objects (`.mcglow` 54, `.mcstarfield` 54, `.mcfbglowparams` 39) (findings: the
       starfield is a packed object (vtable 0x6252A8, fixup FUN_0025CB20) hanging off the sky hat (+0x94; sky fixup
       FUN_0025C948, global DAT_00625224) with its stars inline and a pointer at +0x17C0; the `.mcstarfield` tune
-      sets `m_sizeMod` +0x17C4 and `m_colorMod` +0x17D0 (FUN_0025CAA0); its draw is not found yet. `.mcglow` holds
+      sets `m_sizeMod` +0x17C4 and `m_colorMod` +0x17D0 (FUN_0025CAA0). It is never drawn: the only code that
+      reads sky +0x94 is the fixup (0x25C9FC) and the destructor (0x25BB94), the starfield vtable has no draw method,
+      nothing else reads +0x17C0..+0x17D0, and the sky global DAT_00625224 is only refcounted (0x2574B0). `.mcglow` holds
       the sun and car-light star/glow sizes and colours. Street-light settings are parFileIO `light_glow_intensity`
       +0x78, `light_glow_size` +0x7C, `flare_on` +0x80, `flare_intensiry` +0x84, `flare_size` +0x88,
       `flare_distance` +0x8C (city manager +0x40 + those); their readers are not found yet)
@@ -526,7 +528,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night
 - [ ] R-14 Sky dome, fog (per time/weather), time-of-day colour grading (F-40/41) (partial: sky hat meshes drawn
       around the camera; distance fog and clear colour from `<variant>.parfileio` / `skyhat_<variant>.parfileio`.
-      Open: fog_clamp meaning (assumed max fog = 1 - clamp), skyhat layer0..7 (always 0; scroll?), the global
+      Fog is traced (GU-08: linear, capped at fog_clamp). Open: skyhat layer0..7 (always 0; scroll?), the global
       Brightness/Hue/Saturation/Value filter, lighting parameters; the per-variant mcColorFilter is drawn (F-40))
 - [ ] R-15 Glow/bloom, light flares, starfield (`.mcglow`, `.mcfbglowparams`, `.mcstarfield`)
       (partial: `.mcfbglowparams` fields and blur kernel traced, pass chain outlined in docs/formats/glow.md)

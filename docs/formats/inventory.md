@@ -77,7 +77,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.mcpowerup` | 10 | 7,050 | text | `tune/powerup/powerup_disrupter.mcpowerup` | Not decoded |
 | `.physicst` | 29 | 6,967 | text | `physicslib/alley.physicst` | Decoded: engine `carsim/surface.rs`, vehicle-physics.md |
 | `.mcpowerupmgr` | 1 | 5,412 | text | `tune/powerup/weapons.mcpowerupmgr` | Not decoded |
-| `.mcstarfield` | 54 | 5,184 | text | `tune/effects/atlanta_dawn_clear.mcstarfield` | Not decoded |
+| `.mcstarfield` | 54 | 5,184 | text | `tune/effects/atlanta_dawn_clear.mcstarfield` | Decoded: `m_sizeMod` / `m_colorMod` of the sky's starfield object (FUN_0025CAA0); the starfield is never drawn (F-25) |
 | `.phys` | 36 | 4,858 | text | `tune/phys/ped.phys` | Not decoded |
 | `.glowcondition` | 13 | 4,476 | text | `tune/effects/atlanta_foggy.glowcondition` | Not decoded |
 | `.train` | 3 | 4,385 | text | `tune/city/detroit.train` | Not decoded |
