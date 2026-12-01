@@ -1,0 +1,362 @@
+# MC3DE — PC port checklist
+
+The complete list of work between today and a full native PC port of *Midnight Club 3: DUB Edition Remix*
+(PAL SLES-53717). Tick items (`[x]`) in the same commit that completes them. Every item has an ID (e.g.
+`R-12`) so commits, docs and issues can reference it.
+
+- `[x]` done and verified (tests, a screenshot or a documented finding)
+- `[ ]` not done; `(partial: ...)` notes what exists so far
+- Progress per section: `./tools/port-progress.ps1` (counts the boxes in this file)
+
+**Definition of "complete port":** a player with their own disc runs one setup step, then plays the whole
+game natively on Windows (and ideally Linux): every city, every race and career mode, all cars and
+customisation, the full front end, HUD, audio, music, cutscenes and videos, saves, split-screen, and PC
+controls, at any resolution and frame rate, with no PS2 code or emulation at runtime.
+
+**Architecture (decided):** Rust engine (`engine/`, wgpu: Vulkan/DX12/Metal/GL); .NET tooling (`src/`) reads the
+disc and exports engine assets. No game data or decompiled game code in the repository.
+
+---
+
+## 1. Disc, archives and asset pipeline (`P`)
+
+- [x] P-01 Extract the dual-layer PS2 ISO (layer 1 ISO9660 at L0-16)
+- [x] P-02 DAVE/Dave archives: 6-bit packed names, prefix sharing, raw DEFLATE (ASSETS, TEXTURE, BANKS)
+- [x] P-03 Hash archive (STREAMS.DAT) entries readable
+- [ ] P-04 STREAMS.DAT name hash function found and the name list recovered from the executable
+- [ ] P-05 Inventory every file type in ASSETS.DAT with decode status (generated table in `docs/formats/`)
+- [ ] P-06 One-step setup: `mc3de setup <iso>` that validates the disc (SLES-53717 hash), extracts and exports
+      all engine assets into a game folder
+- [ ] P-07 Engine asset container format decided beyond single `.glb` files (packages/indices for streaming)
+- [ ] P-08 Export is deterministic and incremental (re-run only what changed)
+- [ ] P-09 Support NTSC-U (SLUS) / other regions, or explicitly reject them with a message
+- [ ] P-10 Export runs in a reasonable time for the whole disc (progress reporting, parallelism)
+
+## 2. Asset formats — decode and export (`F`)
+
+### Textures and images
+- [x] F-01 `.tex` (1,718): palettised formats, mips, PNG export
+- [x] F-02 pf05 `.ppf` vehicle packs: slot headers, PSMT8/PSMT4 swizzle, CSM1 CLUT, PS2 alpha
+- [x] F-03 City streamed textures (TEXTURE.DAT `.ppf` + per-level stream pointers), 3,061 in Atlanta
+- [ ] F-04 Multi-level city textures with scrambled mips (partial: level 0 correct; ~12 objects wrong)
+- [ ] F-05 Mipmaps exported for all textures (or generated) and used by the engine
+- [ ] F-06 `.fonttex` (24) font textures and glyph metrics
+- [ ] F-07 `texture/` folder and `vehicle/shared_texture`, `shared_stripes` (vinyls, decals) decoded
+- [ ] F-08 `psx2icon` memory-card icon (only for a faithful "save icon" look; optional)
+
+### Models and geometry
+- [x] F-10 Text models `.type` / `.mesh` / `.skel` (65 models; fx, traffic cars)
+- [x] F-11 Compiled VIF meshes (`*.mesh.pck`, embedded car bodies, city meshes, rims, tyres)
+- [x] F-12 Strip ADC flags (car normals; city +2 vector; bit 0 of U in V2-16/V4-16)
+- [x] F-13 Car definition: shader table, texture bindings, LOD descriptors, mesh names, wheel positions
+- [x] F-14 Stock wheels from `.carcfg` (tyre model/profile/width, rim model/size)
+- [ ] F-15 Car skeleton / bone hierarchy (suspension arms, axles, pop-up lights, doors, hoods)
+- [ ] F-16 Car LOD 1..n meshes and their switch distances
+- [ ] F-17 Car damage model (`.damage`, 79 files; deformation, detachable parts, `huddamage`)
+- [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
+- [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations)
+- [ ] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files
+- [ ] F-21 Pedestrians (`ped/`, `ped/anim`, `.psi`?) and creatures (`tune/creature`)
+- [ ] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants)
+- [ ] F-23 FX models (`fx/*`: checkpoint arrows/flares, powerup shield/icecube, shockwave, head models)
+- [ ] F-24 `geometry/` and `model/` folders identified and decoded
+- [ ] F-25 Glow / flare / starfield objects (`.mcglow` 54, `.mcstarfield` 54, `.mcfbglowparams` 39)
+
+### City (four cities: Atlanta, Detroit, San Diego, Tokyo)
+- [x] F-30 City resident `.pck`: mesh headers, instance table (651 instances in Atlanta), material tables
+- [x] F-31 City shaders parsed per type: simple, window (UV2 layer), detail (tiled alpha grain)
+- [ ] F-32 City geometry not referenced by the instance table (roads, ground, terrain, missing building pieces)
+- [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
+- [ ] F-34 Remaining city shader types (`0x007A1FC8` tint, `0x007B21F8`, `water`, `road_reflector`, texture
+      scroll/animation, light shafts, flare light maps, specular)
+- [ ] F-35 Time-of-day/weather variants: dawn/dusk/midnight x clear/cloudy/rainy, plus `_fog` files
+- [ ] F-36 City boundary/collision `_bnd` (version 9) and `.bnd` (46)
+- [ ] F-37 Visibility: `.occlude`, `<city>_pvs.aib`, `<city>_city.aib`
+- [ ] F-38 Road network / navigation graph (`.graph`), AI tables (`.ait`, `.aib`), `.map`, `.density`
+- [ ] F-39 City streaming layout (what is resident vs streamed; zones; `.cagl`, `.rel`?)
+- [ ] F-40 Global lighting (`global_lighting.gt`, `.gt` 36), HDR tune (`tune/hdr`), colour filters (`.mccolorfilter`)
+- [ ] F-41 Sky domes (`skyhat_*.parfileio`), per-city/time `.parfileio` (246) and `.gma` scene settings
+- [ ] F-42 Weather: rain (`.mcrain`), snow (`.snow`), particle fog (`tune/particlefog`), ambient wind
+- [ ] F-43 Trains/trams (`.train`, `.traintype`) and their tracks
+- [ ] F-44 Reflectors and street-light flares (`<city>_reflector.ait`, `.mcspotlight`)
+
+### Animation and cutscenes
+- [ ] F-50 `.anim` (1,597) and `.sanim` (21) skeletal animation
+- [ ] F-51 Cutscenes (`cutscene/`, ~1,150 folders): cameras, actors, timing, audio sync (`.cs`, `.play`?)
+- [ ] F-52 Camera tracks (`.camtrackcs` 496: chase cams per car), POV cams (`.campovcs` 94), `tune/camera`
+- [ ] F-53 Rider and ped animation sets, ragdoll setup (`ped_ragdoll.phys`, `.rag`)
+
+### Physics data
+- [ ] F-60 Vehicle physics tune (`tune/vehicle/*.vehicle`, `.phys` 36, `physicslib/*.physicst` 29 surfaces)
+- [ ] F-61 Vehicle bounds (`*_bound.phys`) and collision shapes
+- [ ] F-62 Surface types and their sound/particle links (`.sndsurfacesoundlistentry`)
+- [ ] F-63 Special abilities (`.specialability`: Agro, Roar, Zone) and powerups (`.mcpowerup`, `tune/powerup`)
+
+### Gameplay data
+- [ ] F-70 Race definitions (`.rac` 925, `.srac`, `tune/race/*.race`), checkpoints (`tune/checkpoint`)
+- [ ] F-71 Race playback/ghost or AI path data (`.play` 1,366?) identified
+- [ ] F-72 Race info (`.rinf` 927), autocross (`.autox`), resets (`.reset`)
+- [ ] F-73 Career progression (`tune/progress/*.progress`, `flow.progress`, `.mediator`, rewards, rubber-banding,
+      dynamic difficulty)
+- [ ] F-74 Unlock/condition files (`*unlocked`, `100percent*`, side quests, clubs, tutorials, `.conditions`)
+- [ ] F-75 Locations (`.loc`, `.locinf`, `.override`) — garages, shops, race starts
+- [ ] F-76 Traffic tune (`tune/traffic`, `carspacing`), ped tune (`tune/ped`)
+- [ ] F-77 Race editor data (`tune/raceeditor`)
+- [ ] F-78 Customisation tables (`.mccarcustom` 84, `.mcgarage` 96, `.colors`, paint/vinyl/rim/neon catalogues,
+      prices)
+- [x] F-79 Stock car config (`.carcfg` 1,086 incl. presets) — wheel fields decoded
+- [ ] F-80 All remaining `.carcfg` fields (paint, vinyls, parts, neon, hydraulics, performance upgrades)
+
+### UI and text
+- [ ] F-90 Front-end packs (`flash/*.pck`: `bg_*`, `garage`, `legal_*`, `toplevel`, `transition`, rewards,
+      per-car `ds_/ms_/ps_/vs_` cards) — format identified (Flash/SWF-like?) and rendered
+- [ ] F-91 `.ui` (1,116) screen definitions
+- [ ] F-92 HUD component tunes (`.hud*`, `.mchud*`: speedometer, map, lap counter, rank, nitro, gear, damage,
+      rear-view mirror, splash texts) incl. split-screen `*sharednumviewports` variants
+- [ ] F-93 String tables (`.strtbl` 9) and per-language text (`navtitle*_{en,de,fr,es,it,jp}.txt`), `.csv` (526)
+- [ ] F-94 Subtitles (`tune/subtitle`)
+- [ ] F-95 Fonts (`fonts/`, `.fonttex`) incl. Japanese glyphs
+
+### Audio
+- [x] F-100 RSTM streams (2,213; mono/stereo PS-ADPCM)
+- [x] F-101 SBlk v3 sound banks (283 banks, 3,361 sounds, per-sound rates)
+- [ ] F-102 Bank sound/grain semantics beyond tones (volumes, pan, pitch envelopes, random/sequence grains)
+- [ ] F-103 Engine sound tables (`.td` 284 per car) and how RPM/load map to samples/pitch
+- [ ] F-104 Audio tune files: `.audwheel`, `.audbackfire`, `.audbigair`, `.audhorn`, `.audsiren`, `.audimpact`,
+      `.audwind`, `.audfire`, `.audpowerup`, `.audeventdata`, `.xmix`/`.mix`, `tune/audio`
+- [ ] F-105 Music: radio stations / playlists (DUB soundtrack), stream name mapping (needs P-04)
+- [ ] F-106 Speech: crew/opponent/cop chatter selection rules
+- [ ] F-107 Load-screen audio (`audio/loadscreen`)
+
+### Video
+- [ ] F-110 PSS movies (`VIDEO/`: Rockstar, intro, SD logo, tutorials, story, rewards) — MPEG-2 + ADPCM demux
+- [ ] F-111 In-game texture movies (`tune/texmovie`, `.ipu` 18), movie lists (`ps2movies.txt`, `.movie`)
+
+## 3. Executable reverse engineering (`X`)
+
+Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.csv`.
+
+- [x] X-01 Boot path, `Game_Main`, `Game_Loop` state machine, frame timing
+- [x] X-02 Resource loading: `Pck_Load`, fixup context, per-class fixup constructors, fixup managers
+- [x] X-03 Shader class registry (62 type IDs -> base fixup + vtable); `shaderlib` templates located
+- [x] X-04 VU1 microcode disassembly tooling; mesh renderer programs identified
+- [ ] X-05 Main-loop states 1-7 confirmed and named (front end, garage, race, network, loading...)
+- [ ] X-06 Shader type IDs mapped to `.shadert` templates (all 62)
+- [ ] X-07 Geometry/other polymorphic classes (manager 4 byte 0-3, managers 0/1/2/5/7)
+- [ ] X-08 Car physics: integration step, tyre model, suspension, drivetrain, gears, aero, nitrous, damage
+- [ ] X-09 Collision: world vs car, car vs car, car vs props/peds; response and damage
+- [ ] X-10 Special abilities (Agro, Roar, Zone), slipstream, hydraulics, burnouts, two-wheel driving
+- [ ] X-11 AI: opponent driving (racing line, rubber-banding, catch-up), traffic, cops/pursuit, peds
+- [ ] X-12 Race logic: checkpoints, laps, positions, finish, resets, wrong-way, out-of-bounds
+- [ ] X-13 Career/progression state machine, unlock conditions, money/rewards
+- [ ] X-14 Garage/customisation logic and pricing
+- [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted)
+- [ ] X-16 HUD drawing and mini-map/GPS route planning
+- [ ] X-17 Cameras: chase/POV/replay/cutscene camera code
+- [ ] X-18 Audio engine: engine sound synthesis, 3D sound, music/radio, ducking
+- [ ] X-19 Particles (`.ptx` 40) and effects (smoke, sparks, glass, rain, nitrous flames)
+- [ ] X-20 Time of day, weather, lighting/HDR/glow post effects
+- [ ] X-21 Save data layout (memory card) and options
+- [ ] X-22 Replays and photo mode (if present), race editor
+- [ ] X-23 Split-screen and network (DNAS online, LAN) code paths
+- [ ] X-24 Random number generation and other determinism-relevant details
+- [ ] X-25 Text/tune file parser (`AgeText`/"type: a" format) generic rules for all tune types
+
+## 4. Engine — platform layer (`E`)
+
+- [x] E-01 Rust workspace (`mc3-assets`, `mc3-render`, `mc3`)
+- [x] E-02 Window, event loop (winit), multi-API GPU device (wgpu: Vulkan, DX12, GL verified; Metal untested)
+- [x] E-03 Offscreen render-to-PNG (`--shot`) for automated visual checks
+- [ ] E-04 Fixed-timestep simulation loop (30/60 Hz sim, decoupled render, interpolation)
+- [ ] E-05 Asset streaming / background loading (threads), loading screens
+- [ ] E-06 Virtual file system over exported assets; configurable game-data path
+- [ ] E-07 Settings file (resolution, window mode, graphics, audio, controls) with in-game options
+- [ ] E-08 Logging, crash reports, panic handling
+- [ ] E-09 Debug overlay/console (fps, stats, toggles, teleport, time/weather switch)
+- [ ] E-10 Linux build and test; macOS optional
+- [ ] E-11 Entity/scene model for game objects (ECS or equivalent) chosen and documented
+- [ ] E-12 Scripting/data-driven layer for tune files (generic `AgeText` loader in Rust or pre-exported JSON)
+
+## 5. Engine — rendering (`R`)
+
+- [x] R-01 Scene rendering from glTF: instancing, per-material bind groups, depth, no culling (PS2 parity)
+- [x] R-02 City window layer (second UV set, additive through base alpha) — exact
+- [x] R-03 City road detail layer (tiled alpha grain) — exact
+- [x] R-04 Fly camera
+- [ ] R-05 Render whole cities (all geometry from F-32), all four cities
+- [ ] R-06 Frustum culling, LOD selection, PVS/occlusion (F-37), draw-call batching
+- [ ] R-07 Texture mipmaps and anisotropic filtering
+- [ ] R-08 Alpha cutout and alpha-blended materials (foliage, fences, glass, decals) with correct sorting
+- [ ] R-09 All city shader types (F-34): water, reflectors, scrolling/animated textures, light shafts, specular
+- [ ] R-10 Daytime window reflections (`city_window_daytime`: env-map + `city_reflect_ci`)
+- [ ] R-11 Car paint (`carpaint`, 3-pass, metal flake, fresnel env-map), chrome, glass, decals, vinyls, carbon fibre
+- [ ] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
+- [ ] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night
+- [ ] R-14 Sky dome, fog (per time/weather), time-of-day colour grading (F-40/41)
+- [ ] R-15 Glow/bloom, light flares, starfield (`.mcglow`, `.mcfbglowparams`, `.mcstarfield`)
+- [ ] R-16 Rain, wet roads, snow, particle fog; motion blur / sense-of-speed effect (`.mcsenseofspeed`)
+- [ ] R-17 Drop shadows and car shadows
+- [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water)
+- [ ] R-19 Skinned meshes (riders, peds, cutscene actors) and car skeleton animation (suspension, wheels spin/steer)
+- [ ] R-20 Damage deformation and detached parts
+- [ ] R-21 Rear-view mirror render, split-screen viewports (2 players)
+- [ ] R-22 Render scale, MSAA/FXAA, widescreen FOV, uncapped frame rate, V-sync options
+- [ ] R-23 PS2 look parity mode vs enhanced mode (filtering, resolution of effects)
+- [ ] R-24 2D renderer for UI/HUD (sprites, text, vector shapes if the front end needs them)
+- [ ] R-25 Video playback surface (F-110)
+- [ ] R-26 Performance target: 60+ fps at 4K on mid-range GPUs; GPU memory budget
+
+## 6. Engine — audio (`A`)
+
+- [ ] A-01 Audio backend (cpal or equivalent), mixer, voices, 3D positioning, doppler
+- [ ] A-02 PS-ADPCM streaming playback of RSTM music/speech
+- [ ] A-03 Sound-bank playback (one-shots and loops with loop points, per-sound rates)
+- [ ] A-04 Engine sound model per car (F-103), gear shifts, turbo/blow-off, backfire
+- [ ] A-05 Tyres/surfaces, wind, impacts, sirens, horns, big-air, powerups (F-104)
+- [ ] A-06 Music: radio stations/playlists, track skipping, front-end music
+- [ ] A-07 Speech: crew/opponents/cops/tutorial voice-overs with subtitles
+- [ ] A-08 Mixing/ducking rules, volume settings (music/sfx/speech), surround output
+
+## 7. Engine — input and controls (`I`)
+
+- [ ] I-01 Keyboard, mouse, gamepad (XInput/SDL-style), steering wheel input
+- [ ] I-02 Control maps from the game's own files (incl. unused `pc_controls_*.map`: keyboard, mouse, pad, wheel)
+- [ ] I-03 Automatic/manual transmission control schemes (A/B/C/manual from `psx2_controls_*`)
+- [ ] I-04 Rebinding UI, dead zones, sensitivity, force feedback/rumble
+- [ ] I-05 Two local players' input (split-screen)
+- [ ] I-06 Menu navigation by keyboard/mouse/pad with correct button prompts per device
+
+## 8. Vehicles and physics (`V`)
+
+- [ ] V-01 Physics engine decision (port the game's model exactly vs. a library like Rapier for collision only)
+- [ ] V-02 Car dynamics reimplemented from X-08: engine torque curves, gears, clutch, differential, tyres, grip
+- [ ] V-03 Suspension and wheel contact on city collision (F-36)
+- [ ] V-04 Handling parity tests against the PS2 (acceleration times, top speed, drift behaviour)
+- [ ] V-05 Nitrous, slipstream, burnout, wheelies/stoppies (bikes), two-wheel driving, hydraulics
+- [ ] V-06 Special abilities: Agro, Roar, Zone (time slow)
+- [ ] V-07 Collisions with world, traffic, props, peds (no injuries), cops
+- [ ] V-08 Damage (visual and handling where applicable), resets
+- [ ] V-09 Bikes/choppers physics and rider animation/ragdoll
+- [ ] V-10 Performance upgrades affecting physics (engine, tyres, nitrous, suspension, etc.)
+- [ ] V-11 All ~90 player vehicles drivable (cars, SUVs, bikes, choppers) incl. DUB editions
+
+## 9. World (`W`)
+
+- [ ] W-01 City loading per city/time/weather; switching at runtime (garage, free roam, races)
+- [ ] W-02 City streaming while driving (resident + streamed sections, texture streaming from `.ppf`)
+- [ ] W-03 Day/night cycle or per-race fixed time; weather states
+- [ ] W-04 Props (race props, destructibles, garage props) placed and interactive
+- [ ] W-05 Trains/trams moving on tracks
+- [ ] W-06 Ambient life: peds, creatures, ambient wind/fx
+
+## 10. AI (`AI`)
+
+- [ ] AI-01 Road network/navigation from `.graph`/`.ait`/`.aib`
+- [ ] AI-02 Traffic spawning, density, lane following, reactions
+- [ ] AI-03 Opponent racers: racing lines, checkpoints, shortcuts, rubber-banding, difficulty
+- [ ] AI-04 Cops: pursuit, roadblocks, busted/escape logic
+- [ ] AI-05 Peds: walking, dodging cars
+- [ ] AI-06 GPS/route finder for the HUD map and in-world arrows
+
+## 11. Gameplay (`G`)
+
+- [ ] G-01 Free roam (cruise) in each city
+- [ ] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,
+      side quests, capture the flag (and any others found in F-70)
+- [ ] G-03 Checkpoints (visual flares/arrows), lap counting, positions, finish screen
+- [ ] G-04 Career mode: crews/clubs, rivals, city unlocks (Atlanta -> San Diego -> Detroit -> Tokyo), world champ
+- [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking
+- [ ] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks
+- [ ] G-07 Race editor
+- [ ] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
+- [ ] G-09 Pause menu, restart, quit, retries
+- [ ] G-10 Powerups (party/arcade modes: shield, icecube, etc.) if present in Remix single player
+- [ ] G-11 Gameplay parity tests: complete every race in career and arcade
+
+## 12. Garage and customisation (`C`)
+
+- [ ] C-01 Garage scene (`<city>_garage.gma`) and showroom cameras (`.mcgarage` look/camera points)
+- [ ] C-02 Dealerships: buy/sell cars, car classes
+- [ ] C-03 Body parts, rims (incl. spinners), tyres, paint (colours, metallic, pearl), vinyls, decals, neon,
+      window tint, license plate, interior, hydraulics, audio systems (DUB)
+- [ ] C-04 Performance upgrades and tuning
+- [ ] C-05 Applying customisation to rendering and physics; saving per-car configs
+- [ ] C-06 Preset configs (`.carcfg _1.._20`, `_dub`) for arcade/AI cars
+
+## 13. Front end, UI and HUD (`U`)
+
+- [ ] U-01 UI runtime able to show the original front-end packs (F-90) or a faithful reimplementation
+- [ ] U-02 Boot flow: legal screens (per language), Rockstar/intro movies, title screen
+- [ ] U-03 Main menu: career, arcade, network (replace or hide), options, save/load
+- [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
+- [ ] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map, lap/position, timers,
+      damage, rear-view mirror, splash texts, turning indicators, zone meter
+- [ ] U-06 Split-screen HUD variants
+- [ ] U-07 Reward/unlock screens, credits (`credits.csv`), knowledge base
+- [ ] U-08 Loading screens with tips
+- [ ] U-09 Mouse support in menus, PC-friendly options screens (graphics, controls)
+
+## 14. Cameras, cutscenes and video (`K`)
+
+- [ ] K-01 Chase cameras per car (`.camtrackcs` chase1-4, reverse), bumper/POV cameras (`.campovcs`)
+- [ ] K-02 Camera effects (`camfx`), shake, speed FOV
+- [ ] K-03 Story cutscenes played in-engine with audio and subtitles
+- [ ] K-04 PSS video playback (intro, tutorials, story, rewards) — decode MPEG-2 or pre-convert in tooling
+- [ ] K-05 Replays (if present on PS2) and photo/free camera
+
+## 15. Saves and options (`S`)
+
+- [ ] S-01 Save format for career/garage/options (new PC format, versioned)
+- [ ] S-02 Optional import of a PS2 memory-card save (`.ps2`/`.max`/`.psu`) into the PC format
+- [ ] S-03 Autosave and multiple slots
+- [ ] S-04 Options: audio, controls, display, difficulty, units (mph/kmh), language
+
+## 16. Multiplayer (`M`)
+
+- [ ] M-01 Local split-screen (2 players), all supported modes
+- [ ] M-02 Decision on online play (PS2 used DNAS/GameSpy, now dead): drop, LAN only, or new netcode
+- [ ] M-03 If kept: LAN/online lobby, sync model, race modes, powerup modes
+
+## 17. Localisation (`L`)
+
+- [ ] L-01 English, French, German, Spanish, Italian text and UI
+- [ ] L-02 Japanese (fonts, text) if present on the PAL disc
+- [ ] L-03 Localised legal screens and subtitles
+
+## 18. PC-specific improvements (`PC`)
+
+- [ ] PC-01 Any resolution and aspect ratio (incl. ultrawide) with correct HUD layout
+- [ ] PC-02 Uncapped/high frame rate with simulation at a fixed rate (no speed-up bugs)
+- [ ] PC-03 Graphics options: draw distance, LOD bias, shadows, effects quality, PS2-faithful preset
+- [ ] PC-04 Fast loading (no disc seek emulation)
+- [ ] PC-05 Steam Deck / controller-only friendliness
+- [ ] PC-06 Mod-friendly asset overrides (optional)
+
+## 19. Tooling, testing and QA (`T`)
+
+- [x] T-01 .NET format tests against the extracted disc (34 tests; synthetic + game-data facts)
+- [x] T-02 WPF viewer for textures, models, cars, cities
+- [x] T-03 glTF export (`mc3de gltf`) for cars and cities
+- [ ] T-04 Rust tests: asset loading, camera math, tune parsers, physics unit tests
+- [ ] T-05 Golden-image render tests (`--shot` vs stored references, tolerance)
+- [ ] T-06 CI: build .NET + Rust on Windows and Linux, run tests that don't need game data
+- [ ] T-07 Export coverage report: every disc file classified and exported/ignored
+- [ ] T-08 Parity checklist vs. PS2 captures (PCSX2 recordings of key scenes) per area
+- [ ] T-09 Performance profiling and budgets
+- [ ] T-10 Full playthrough QA (career 100%, arcade, split-screen) on Windows and Linux
+
+## 20. Packaging, distribution and legal (`D`)
+
+- [ ] D-01 Distribution model: source + build of the engine/tools; users supply their own disc (no game data shipped)
+- [ ] D-02 Installer/launcher that runs the one-step setup (P-06) and launches the game
+- [ ] D-03 Release builds for Windows (and Linux), versioning, changelog
+- [ ] D-04 License for the project's own code; third-party license notices (Rust crates, .NET packages)
+- [ ] D-05 Clear statement: no Rockstar code or assets in the repository or releases
+
+## 21. Documentation (`DOC`)
+
+- [x] DOC-01 Format docs per decoded format (`docs/formats/`)
+- [x] DOC-02 Engine map (`docs/engine/overview.md`, `symbols.csv`)
+- [x] DOC-03 Engine README with the tooling -> engine asset contract (`engine/README.md`)
+- [ ] DOC-04 Player guide: setup, controls, settings, troubleshooting
+- [ ] DOC-05 Contributor guide: architecture, adding a format, adding an engine system, test data rules

@@ -48,6 +48,7 @@ with `GHIDRA_INSTALL_DIR` set:
 | Path | Purpose |
 |---|---|
 | `docs/` | Findings and format notes, one file per phase |
+| `docs/port-checklist.md` | **Everything left for the complete PC port**, ticked off as work lands (`tools/port-progress.ps1` summarises) |
 | `docs/formats/` | One page per decoded file format |
 | `docs/engine/` | Executable map: boot, main loop, resource loading; `symbols.csv` names for Ghidra |
 | `src/MC3DE.Formats` | C# library: game file formats (archives, textures, models, PNG/OBJ export) |
