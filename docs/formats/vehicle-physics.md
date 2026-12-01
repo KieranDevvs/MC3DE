@@ -548,9 +548,18 @@ Base vehSim (vtable 0x634F38):
    FUN_00261BA0, which calls FUN_00269148 per wheel (contact, surface via wheel vt+0x18, suspension, linearisation).
 5. Every wheel's vt+0x14 (FUN_00269E48 tyre forces).
 6. owner +0x28 vt+0x14: the arcade controller (vtable 0x627850, created by FUN_002D52A8 and stored at
-   owner +0x28 at 0x50C36C), whose slot +0x14 is FUN_002D53E0. Then owner +0x1C vt+0x10 (not identified).
+   owner +0x28 at 0x50C36C), whose slot +0x14 is FUN_002D53E0. Then owner +0x1C vt+0x10 with the owner itself:
+   +0x1C is the owner's own vtable word (vtable 0x6276A0, stored by the constructor at 0x2C2DEC), and slot +0x10
+   is the **owner update FUN_002C35F8**:
+   - FUN_002C34B0 for each 0x54-byte record of the list owner +0x3C (count +0x38); owner +0x40 vt+0x14 when
+     DAT_00614704 is set;
+   - the extra AirGravity force (below; inactive for cars);
+   - owner +0x44 → FUN_0059F9E0, owner +0x48 → FUN_002DAEC8 / FUN_002E1A98 when present;
+   - a rider state machine on the flags at owner +0x15C (bits 2 / 8): it is entered only when FUN_002C31D8 is true
+     (two wheels, i.e. bikes) with the body at < 0.1 and no airtime. On recovery it rebuilds the body matrix upright
+     from DAT_006BBC40 (rows +0x60..+0x8C, position kept) and resets the aero scale to 1. It never runs for cars.
 
-The axle (FUN_0026C190) is not called here, and no other caller was found: its only reference is the vtable slot
+The axle (FUN_0026C190) is not called here (nor by the owner update), and no other caller was found: its only reference is the vtable slot
 0x62550C, and the car's axle-list walkers (FUN_0025D658 destroy, FUN_0025D978 reset, FUN_00260EA8 push-out) use
 other slots. The port runs it after the tyres (GU-16). The rigid body steps later in
 the physics world.
