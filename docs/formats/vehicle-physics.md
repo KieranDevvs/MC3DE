@@ -198,5 +198,47 @@ Runtime (FUN_00261AA8):
 10. **Wheel spin:** wheel +0x188 = ω·split for the first wheel of each pair, ω/split for the second, and ω for an odd
     last wheel.
 
-Next to trace: the wheel/tyre model (FUN_00269148, FUN_00269E48, FUN_002646B8, FUN_00265CE8) and the chassis
-integration (FUN_0025FEB8, FUN_0025EE00).
+## Wheel (partial, in progress)
+
+Field map so far. The meanings are inferred from use in FUN_00269148 and still need confirming against the other
+wheel functions (FUN_00269E48, FUN_002646B8, FUN_00265CE8, FUN_00268xxx):
+
+| Offset | Meaning |
+|---|---|
+| +0x04 | data (FUN_0026B078 fields; the code reads TravelLimit +0x40, TravelExtent +0x44, OptimumSlipPercent +0x64, StaticFric +0x68) |
+| +0x0C | body |
+| +0x10/+0x1C/+0x28 | wheel axes (up, down, lateral) |
+| +0x34 | mount point |
+| +0x48 | ground object |
+| +0x4C | contact point |
+| +0x58 | contact normal |
+| +0x64 | surface |
+| +0xA0 (u8) | in contact |
+| +0xA4 / +0xA8 / +0xAC | contact-point velocity along the contact frame (longitudinal, −lateral, normal) |
+| +0xB0 | lateral slip velocity + radius·spin |
+| +0xC0 / +0xCC / +0xD8 | contact frame (forward, normal, lateral) |
+| +0xE4 | wheel centre |
+| +0x10C | radius |
+| +0x124 | grip factor (scaled by DAT_00615BB0 and StaticFric) |
+| +0x138 | surface pointer (audio surface id at +0x32) |
+| +0x140 | brake input |
+| +0x150 | suspension travel |
+| +0x154 | normal load |
+| +0x158 | suspension velocity |
+| +0x168 | slip (audio, automatic gearbox) |
+| +0x171 (u8) | contact (audio) |
+| +0x184 | reaction torque on the axle |
+| +0x188 | spin ω |
+| +0x190 | slip ratio |
+| +0x1A0 / +0x1A4 | longitudinal damping terms |
+
+**Linearisation** (FUN_00269148(torque, wheel) → k, ω_sat, k′). It runs the contact query (FUN_0057B9C8 body point
+velocity, ground velocity via the ground object) and the suspension solve (FUN_00268338 / FUN_00268280 /
+FUN_00268440). The travel is clamped to [−TravelExtent, TravelLimit]. It then returns:
+- k = r²·(d0 + d1·60), the stiffness of the tyre's longitudinal damping, where r is the radius;
+- or a friction-limited k when the grip limit (load·grip·r²/|v_lat|/OptimumSlipPercent) is lower. Then the saturation
+  speeds bracket the current spin with (1 ± OptimumSlipPercent)·(−v_lat/r).
+Wheels off the ground return k = 0 and an infinite saturation speed.
+
+Next to trace: the rest of the wheel/tyre model (FUN_00269E48 forces, FUN_002646B8, FUN_00265CE8, FUN_00268xxx
+suspension) and the chassis integration (FUN_0025FEB8, FUN_0025EE00).
