@@ -221,7 +221,9 @@ per-light weights +0x48.., colours +0x54 / +0x60 / +0x6C, ambient +0x78). The in
 lights:
 
 - **Slots 0 and 1, point lights**: the light grid (DAT_0070FA4C, created by FUN_00259460 with `fx_glowstar` /
-  `fx_glowcone` / `fxltglow` sprites; cells manager +0x26C × +0x270, origin +0x274 / +0x278) is searched in the
+  `fx_glowcone` / `fxltglow` sprites; cells manager +0x26C × +0x270, origin +0x274 / +0x278; a position's cell is (floor(x / 40) − +0x274,
+  floor(z / 40) − +0x278), index row × +0x26C + column, −1 outside (FUN_00257C78 / FUN_00257B98; cell size
+  DAT_00615B44 = 40.0, initialised data)) is searched in the
   3 × 3 cells around the position (FUN_00258B90 → FUN_00259668) for the n (≥ 2) strongest active lights (flag
   +0x22 bit 0), strength = FUN_00259B80: 0 beyond the light's squared range (def +0xAC), else
   pow(1 − d / range (def +0x14), min(def +0x10, 50)) when that is above 0.001; they are sorted strongest first
