@@ -123,6 +123,7 @@ struct Pipelines {
     city_blend_pass: wgpu::RenderPipeline,
     city_blend_fail: wgpu::RenderPipeline,
     translucent: wgpu::RenderPipeline,
+    overwrite: wgpu::RenderPipeline,
     /// Dynamic quads (the roadside debris draw, FUN_001CEED0 pass 8): TEST ATE, ATST GREATER, AREF 5, AFAIL
     /// FB_ONLY, ZTST GEQUAL; ZBUF write on; ALPHA 0x44 (normal blend); frame alpha masked. Drawn as a passing
     /// pass (blend + depth) and a failing pass (blend only).
@@ -352,6 +353,8 @@ impl Renderer {
             city_blend_pass: make("city-blend-pass", "fs_city_blend_pass", Some(normal), true),
             city_blend_fail: make("city-blend-fail", "fs_city_blend_fail", Some(normal), false),
             translucent: make("translucent", "fs_translucent", Some(normal), true),
+            // City road reflectors: overwrite (no blend), alpha ignored, no z write (the additive slot's).
+            overwrite: make("overwrite", "fs_opaque", None, false),
             // The debris draws with the VU fog bit clear (GU-26): pass 4 ends with FUN_00253F48 setting it off
             // and no pass-8 object before slot 0xB sets it, so these layers are unfogged.
             dynamic: make_with("dynamic", "vs_unfogged", "fs_blend_pass", Some(normal), true),
@@ -712,7 +715,7 @@ impl Renderer {
             // The game's pass order: 0x2 opaque, 0x4 additive, 0x8 decal, 0x40 blend (FUN_0024A810); non-city
             // models (default state) after the opaque pass.
             let p = &self.pipelines;
-            let steps: [(Pass, &wgpu::RenderPipeline); 13] = [
+            let steps: [(Pass, &wgpu::RenderPipeline); 14] = [
                 (Pass::Sky, &p.sky),
                 (Pass::Opaque, &p.opaque),
                 // City water: drawn in the opaque slot with its own blended passes (same state as PropDefault).
@@ -723,6 +726,8 @@ impl Renderer {
                 (Pass::PropDefault, &p.prop_default),
                 (Pass::Prop, &p.prop_pass),
                 (Pass::Card, &p.card_pass),
+                // The additive slot (0x4): road reflectors overwrite, the rest add.
+                (Pass::Overwrite, &p.overwrite),
                 (Pass::Additive, &p.additive),
                 (Pass::Decal, &p.opaque),
                 (Pass::Blend, &p.city_blend_pass),

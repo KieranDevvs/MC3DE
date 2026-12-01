@@ -102,6 +102,9 @@ pub enum Pass {
     /// City water (`water.shadert`): its passes set the defaults state with normal blending (alpha test NOTEQUAL 0,
     /// failing texels discarded, z write, fog), drawn after the opaque pass.
     Water,
+    /// City road reflectors (`shaderlib/city/road_reflector.shadert`): blend Cs (overwrite), alpha test ALWAYS, in the
+    /// additive slot, so no z write; fog on.
+    Overwrite,
 }
 
 #[derive(Clone, Debug)]
@@ -250,6 +253,7 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
                 "propdefault" => Pass::PropDefault,
                 "card" => Pass::Card,
                 "water" => Pass::Water,
+                "overwrite" => Pass::Overwrite,
                 _ => Pass::Default,
             })
             .unwrap_or_default();

@@ -145,6 +145,20 @@ public sealed class CityMaterials
         return new Vector4(c.X / 255f, c.Y / 255f, c.Z / 255f, ((a + 1) >> 1) / 128f);
     }
 
+    /// <summary>A named (class 1) shader's template file name (a string pointer at +0x28), or null.</summary>
+    public string? NamedTemplate(int materialId)
+    {
+        foreach (var (entries, count) in _tables)
+        {
+            if (materialId >= count) continue;
+            uint p = U32(entries + 4 * materialId);
+            if (!Valid(p)) continue;
+            int o = Reb(p);
+            return U32(o) - _delta == NamedTag ? TemplateName(o) : null;
+        }
+        return null;
+    }
+
     /// <summary>A named (class 1) shader's template file name: a string pointer at +0x28.</summary>
     private string? TemplateName(int o)
     {

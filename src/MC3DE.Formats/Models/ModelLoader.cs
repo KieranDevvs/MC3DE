@@ -20,7 +20,7 @@ public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, 
 /// </code>
 /// </summary>
 /// Sky: the "skyhat" meshes (object 0x7A0148: +4 -> name, +0x0C count, +0x10.. meshes), drawn first around the camera.
-public enum CityPass { Opaque, Decal, Additive, Blend, Sky, Prop, Card, PropDefault, Water }
+public enum CityPass { Opaque, Decal, Additive, Blend, Sky, Prop, Card, PropDefault, Water, Overwrite }
 
 /// <summary>A model assembled from a .type at one LOD level.</summary>
 public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnlyList<ModelPart> Parts, IReadOnlyList<string> Warnings)
@@ -536,9 +536,11 @@ public sealed class ModelLoader
         var layers = new Dictionary<string, LayeredMaterial>();
         var tints = new Dictionary<string, Vector4>();
         var waterKeys = new HashSet<string>();
-        var waterPasses = new Dictionary<CityPass, int>();
-        int waterMixed = 0;
-        var waterSplits = new Dictionary<int, (Mesh Water, List<string?> WaterTextures, Mesh Others, List<string?> OthersTextures)>();
+        var overridePasses = new Dictionary<string, CityPass>();
+        var overrideCounts = new Dictionary<string, int>();
+        var namedMeshes = new Dictionary<int, string>();
+        var namedPasses = new Dictionary<string, int>();
+        var overrideSplits = new Dictionary<int, List<(CityPass? Pass, Mesh Mesh, List<string?> Textures)>>();
         string? RawTexture(int obj)
         {
             string key = $"{path}#tex{obj:x}";
@@ -558,7 +560,11 @@ public sealed class ModelLoader
                 if (RawTexture(shader.BaseTexture) is not { } baseKey) return null;
                 _slotTextures[key] = _slotTextures[baseKey];
                 if (shader.Kind == CityShaderKind.Simple && shader.Tint != Vector4.One) tints[key] = shader.Tint;
-                if (shader.Kind == CityShaderKind.Water) waterKeys.Add(key);
+                if (shader.Kind == CityShaderKind.Water) { waterKeys.Add(key); overridePasses[key] = CityPass.Water; }
+                // City road reflectors (shaderlib/city/road_reflector.shadert): their state mask +0x2C = 0x339 sets
+                // cull, blend (ps2blend 0 0 As Cs 0 = Cs: overwrite), alphafunc always, alpharef, basecolor (white) and
+                // colorwrite; depth write and fog stay the slot's (the additive slot: no z write, fog).
+                if (materials.NamedTemplate(materialId) == "road_reflector.shadert") overridePasses[key] = CityPass.Overwrite;
                 if (shader.Kind != CityShaderKind.Simple && RawTexture(shader.LayerTexture) is { } layerKey)
                     layers[key] = new LayeredMaterial(shader.Kind, layerKey, shader.Tint, shader.LayerScale);
                 return key;
@@ -689,39 +695,41 @@ public sealed class ModelLoader
             {
                 var ids = materials.MaterialIds(mesh);
                 texList = m.Materials.Select((_, k) => k < ids.Count ? TextureFor(ids[k]) : null).ToList();
+                foreach (var id in ids)
+                    if (materials.NamedTemplate(id) is { } nt && nt != "water.shadert") namedMeshes[mesh] = nt;
                 texturedMaterials += texList.Count(t => t is not null);
                 untexturedMaterials += texList.Count(t => t is null);
                 meshTextures[mesh] = texList;
             }
-            // Water's own passes set normal blending over the slot's state (city.md "Water"): meshes whose
-            // materials are all water draw in the Water pass (the defaults state), right after the opaque pass.
-            bool IsWater(string? t) => t is not null && waterKeys.Contains(t);
-            if (texList.Count > 0 && texList.All(IsWater))
+            // Materials whose own render states replace the slot's (city.md "Water", "Road reflectors") draw in their
+            // own pass; a mesh mixing them with other materials is split by material.
+            if (namedMeshes.TryGetValue(mesh, out var named)) namedPasses[$"{named} {pass}"] = namedPasses.GetValueOrDefault($"{named} {pass}") + 1;
+            CityPass? Override(string? t) => t is not null && overridePasses.TryGetValue(t, out var op) ? op : null;
+            var groups = Enumerable.Range(0, m.Materials.Count).GroupBy(k => k < texList.Count ? Override(texList[k]) : null).ToList();
+            if (groups.Count == 1 && groups[0].Key is { } only)
             {
-                waterPasses[pass] = waterPasses.GetValueOrDefault(pass) + 1;
-                pass = CityPass.Water;
+                overrideCounts[$"{only} from {pass}"] = overrideCounts.GetValueOrDefault($"{only} from {pass}") + 1;
+                pass = only;
             }
-            else if (texList.Any(IsWater))
+            else if (groups.Count > 1)
             {
-                // Meshes mixing water with other materials: the water materials go to the Water pass, the rest stay.
-                waterMixed++;
-                if (!waterSplits.TryGetValue(mesh, out var split))
+                if (!overrideSplits.TryGetValue(mesh, out var split))
                 {
-                    var w = Enumerable.Range(0, m.Materials.Count).Where(k => k < texList.Count && IsWater(texList[k])).ToList();
-                    var r = Enumerable.Range(0, m.Materials.Count).Where(k => !w.Contains(k)).ToList();
-                    split = (new Mesh { Vertices = m.Vertices, Materials = w.Select(k => m.Materials[k]).ToList() }, w.Select(k => texList[k]).ToList(),
-                             new Mesh { Vertices = m.Vertices, Materials = r.Select(k => m.Materials[k]).ToList() }, r.Select(k => k < texList.Count ? texList[k] : null).ToList());
-                    waterSplits[mesh] = split;
+                    split = groups.Select(g => (g.Key, new Mesh { Vertices = m.Vertices, Materials = g.Select(k => m.Materials[k]).ToList() },
+                        g.Select(k => k < texList.Count ? texList[k] : null).ToList())).ToList();
+                    overrideSplits[mesh] = split;
                 }
-                waterPasses[pass] = waterPasses.GetValueOrDefault(pass) + 1;
-                parts.Add(new ModelPart($"0x{mesh:x}:water", split.Water, transform, split.WaterTextures, CityPass.Water));
-                parts.Add(new ModelPart($"0x{mesh:x}", split.Others, transform, split.OthersTextures, pass));
+                foreach (var (op, sub, subTex) in split)
+                {
+                    if (op is { } o) overrideCounts[$"{o} from {pass} (split)"] = overrideCounts.GetValueOrDefault($"{o} from {pass} (split)") + 1;
+                    parts.Add(new ModelPart(op is null ? $"0x{mesh:x}" : $"0x{mesh:x}:{op}", sub, transform, subTex, op ?? pass));
+                }
                 return;
             }
             parts.Add(new ModelPart($"0x{mesh:x}", m, transform, texList, pass));
         }
-        warnings.Add("water parts (from slot): " + string.Join(", ", waterPasses.Select(kv => $"{kv.Key} {kv.Value}")) +
-                     (waterMixed > 0 ? $"; {waterMixed} of them mixed with other materials (split)" : ""));
+        warnings.Add("named shader parts by pass: " + string.Join(", ", namedPasses.Select(kv => $"{kv.Key}: {kv.Value}")));
+        warnings.Add("override passes: " + string.Join(", ", overrideCounts.Select(kv => $"{kv.Key} {kv.Value}")));
         warnings.Add($"colour-table indices: {lightHistogram.Sum()} vertices, {lightHistogram.Take(8).Sum()} in entries 0-7, top: " +
                      string.Join(" ", lightHistogram.Select((c, i) => (c, i)).OrderByDescending(x => x.c).Take(8).Select(x => $"{x.i}:{x.c}")));
         warnings.Add($"{instances} instances, {placements} placements, {cache.Count} meshes, {texturedMaterials} textured / {untexturedMaterials} untextured materials, {bakedLayers} layers baked" +

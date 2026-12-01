@@ -199,6 +199,14 @@ Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes
   none; no alpha test of their own, so the slot's defaults (NOTEQUAL 0, failing texels discarded, z write, fog).
   The engine draws both blends in one fragment (Pass::Water after the opaque pass; meshes mixing water with other
   materials are split by material).
+- Road reflectors (`shaderlib/city/road_reflector.shadert`, named class-1 shader; 37 records across the four
+  midnight-clear cities; parts in the additive slot: Atlanta 31, Detroit 269, San Diego 41 + 5 opaque): the record's
+  +0x2C is the mask of render states the material sets, 0x339 = cull, blend, alphafunc, alpharef, basecolor and
+  colorwrite (the template's list), and +0x08 → a compiled state block whose fourth word is the base colour
+  (0x80FFFFFF or 0x40FFFFFF: white, alpha 1 or 0.5). The template's `ps2blend 0 0 As Cs 0` is Cs (overwrite) and
+  `alphafunc always`, so these meshes replace the colour behind them instead of adding; depth write and fog are
+  the slot's. The engine draws them in Pass::Overwrite (no blend, no z write) at the start of the additive slot.
+  (The reflector studs use `shaderlib/road_reflector.shadert`, a normal blend; reflectors.md.)
 - `tune/<city>_<time>_<weather>.gma` (36 + 4 `_garage`, 768 bytes): three 256-byte ramps (R, G, B; e.g. sd dusk
   clear starts 0, 0, 1, 2, 3, 5 … and ends at 255): per-variant gamma / colour lookup tables. The executable
   contains no `gma` string at all, so the PS2 game never reads them (likely for another platform's build).
