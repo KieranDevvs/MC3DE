@@ -106,6 +106,27 @@ Whether that order is `m_paintType` is not confirmed.
    - FUN_002CDE70 draws each one with colour (1, 1, 1) through the camera matrix (FUN_00242A60);
    - then FUN_002CD848 draws each of the caller's extra light records (0x18 bytes each).
 
+**Where the colours come from.**
+- The car-draw function FUN_002FD818 calls FUN_002CD310(renderer = obj+0x300, texture = obj+0x2A4, paint job =
+  car config +0x122C). It then sets renderer +0x14 = obj+0x2A8 and calls FUN_002CE830.
+- FUN_002CD310 = FUN_002CD530(renderer, texture, FUN_002CC2A0(paint job, &count), count):
+  - FUN_002CC2A0 builds the gradient stops in the job's +0x14 array (count at +0x10), switching on `m_paintType`:
+
+    | Type | Gradient |
+    |---|---|
+    | 0, 5 | FUN_002CC210(`m_paintColor1`): a solid colour |
+    | 1 | FUN_002CC018(`m_metallicPaintHilightScale`, `m_paintColor1`, `m_mShift`, `m_gradientHighlightSize`) |
+    | 2 | the tune's own stops (`m_numGradients` × {`m_startPos`, `m_color`}) copied |
+    | 3 | FUN_002CC160(`m_paintColor1`, `m_mShift`, size) |
+    | 4 | FUN_002CC018(scale, colour, `m_mShift`, 0) |
+
+  - FUN_002CD530 rewrites the texture's 256-entry palette (CLUT at texture +0x3C / +0x80 / +0x86). For each index
+    i, FUN_002CD2C0 finds the stop k with start_k ≤ i, and t = (i / 255 − start_k / 256) / ((start_{k+1} −
+    start_k) / 256). The colour is lerp(colour_k, colour_{k+1}, t), each channel clamped to [0, 1] and × 255. The
+    alpha is (1 − i / 255) · 128.
+  - Indices without a stop get 0x80FFFF00. When the texture's +0x84 flag is set, the index takes the CSM1
+    swizzle (bits 3 and 4 swapped).
+
 So the paint is a reflection map of a base sprite plus reflected city lights, redrawn as the car moves. How the
 renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `m_startPos%d`) is the next step
 (R-11, GU-12).
