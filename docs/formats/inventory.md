@@ -70,7 +70,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.density` | 15 | 10,128 | text | `tune/traffic/atlanta/atlanta_dawn.density` | Not decoded |
 | `.mccp` | 14 | 9,281 | text | `tune/checkpoint/activecp.mccp` | Not decoded |
 | `.hudhud` | 3 | 8,836 | text | `tune/hud/dynamic/hud_1_player_game-player_0.hudhud` | Not decoded |
-| `.rag` | 5 | 7,596 | text | `tune/creature/fped01.rag` | Not decoded |
+| `.rag` | 5 | 7,596 | text | `tune/creature/fped01.rag` | Decoded: ragdoll setup, ragdoll.md |
 | `.rubberbanding` | 1 | 7,456 | text | `tune/progress/definitions.rubberbanding` | Not decoded |
 | `.snow` | 12 | 7,368 | text | `tune/weather/snow/atlanta_dawn.snow` | Not decoded |
 | `.gt` | 36 | 7,083 | text | `city/atlanta/dawn_clear/global_lighting.gt` | Decoded: `global_lighting.gt` (ambient + directional), city.md; consumer not traced |
