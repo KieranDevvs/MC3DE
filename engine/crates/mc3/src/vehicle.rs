@@ -260,7 +260,7 @@ impl Car {
         let speed = self.speed(world);
         let Some(sim) = &mut self.sim else { return };
         // Pedals and gear selection: the player controller's drive state machine (FUN_0050EC10,
-        // docs/formats/controls.md §2). Q (FUN_002C31D8, meaning unknown) is taken as false (GU-18).
+        // docs/formats/controls.md §2). Q (FUN_002C31D8) = the vehicle has two wheels (a bike): false for cars.
         let dz = |v: f32, d: f32| if v.abs() <= d { 0.0 } else { (v - v.signum() * d) / (1.0 - d) };
         let mut x = dz((controls.throttle - controls.brake).clamp(-1.0, 1.0), 0.4).clamp(-1.0, 1.0);
         if x.abs() < 0.0001 {

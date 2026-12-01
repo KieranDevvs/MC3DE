@@ -183,7 +183,9 @@ Inputs: x (above), and
   M = `*(*(car+4)+0x18)`. This is the same expression as `fwd` in vehicle-arcade.md, so it is positive moving forward
   **(inference, as there)**.
 - `|v|` = car+0xB0.
-- `Q` = FUN_002C31D8(veh) = `*( *(veh+0x4C)+8 ) + 0x3814 == 2`. **Its meaning is unknown.**
+- `Q` = FUN_002C31D8(veh) = `*( *(veh+0x4C)+8 ) + 0x3814 == 2`: the vehicle has two wheels (a bike). +0x3814 is
+  the wheel count of the vehicle model: the wrapper's wheel setup FUN_002DC5B8 allocates that many wheels and uses
+  the bike path (one front, one rear wheel; FUN_002678A8(…, 2)) when it is 2.
 
 State `S` = C+0x44. Locals: `thr` (→ C+0x0C) and `brk` (→ C+0x10) both start at 0. `dir` = −1 if S == 2 on entry,
 else +1.
@@ -437,7 +439,8 @@ drift/Spin180/burnout yaw; +0x74 == 0 for brake-drift) fits a handbrake at +0x78
 
 ## 9. Open questions
 
-1. **Q = FUN_002C31D8(veh)** (`*(*(veh+0x4C)+8)+0x3814 == 2`): what is it? It switches the reverse threshold
+1. **Q = FUN_002C31D8(veh)** (`*(*(veh+0x4C)+8)+0x3814 == 2`): resolved, the vehicle is a bike (two wheels; see
+   vehicle-setup.md §2.7). It switches the reverse threshold
    (6.705 vs 2.235 m/s when automatic), the reverse throttle (−x vs a fixed 0.1) and the reverse→forward threshold
    (−6.705 vs −1.1175). No store to +0x3814 was found by an immediate-offset scan, so it is probably a struct copy.
    This must be settled before porting the reverse rule.

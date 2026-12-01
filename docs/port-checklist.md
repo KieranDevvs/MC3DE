@@ -53,10 +53,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       game applies it is not traced; BoundGravity goes to the instance via inst.vt+0x44).
       Cars without a tune still use the interim Rapier ray-cast vehicle
 - [ ] GU-16 carsim interim choices: chassis collider = box from axle height to roof (the game's bound mesh is not
-      ported); wheel mounts = model tyre centres (wheel +0xF0 source not traced); steer sign mapping; the axle
+      ported); steer sign mapping; the axle
       anti-roll (FUN_0026C190) runs after the tyres (its caller is not in the dispatcher). Resolved: the per-frame
       order (dispatcher FUN_002C3338), the force point (traced wheel centre), the moment reference
-      (origin + R·CenterOfMass)
+      (origin + R·CenterOfMass), the wheel mounts (the vehicle skeleton's wheel bone positions, the same records the
+      tyre export uses; slot → bone order inferred from the layout)
 - [ ] GU-17 Arcade layer: ported turn assist, Spin180/Reverse180, brake-drift, drift thrust, airtime and the
       two-wheel lean (stunt button WEIGHT_XFER, controls.md §3), and air control (H: the player car's vtable is the
       wrapper's 0x6278F8, whose +0x38 returns the airtime car +0x154, so H runs with the stunt button held after
@@ -64,8 +65,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       lean's end test on an unidentified object (car +0x68 → +0x10 → +0x10 < 0) is not ported; the pre-race burnout
       mode is not ported; the brake-drift uses the car steer for the controller steer
 - [ ] GU-18 Player controller (docs/formats/controls.md): pedals, reverse, steering shaping (speed scale, SteerRate,
-      DriftRate) and handbrake ramp follow the traced code with each car's driver tune (pack root +0x98); interim: flag Q
-      (FUN_002C31D8, meaning unknown) taken as false; steering option g (DAT_006E0660) taken as 0; the automatic
+      DriftRate) and handbrake ramp follow the traced code with each car's driver tune (pack root +0x98); flag Q
+      (FUN_002C31D8) traced: wheel count == 2, i.e. bikes, false for cars; steering option g (DAT_006E0660) taken as 0; the automatic
       gearbox is kept (PS2 maps leave SHIFT keys unbound; the PC keyboard map binds them, which in the game's logic
       would select manual); arcade stick Y (axis 1, air pitch): the pad's left stick with up = negative (PS2 axis
       convention, not traced), and 0 on the keyboard (no axis-1 keyboard binding traced)

@@ -2,9 +2,10 @@
 //! transmission and aero, driving a Rapier rigid body (Rapier only integrates the body and resolves its collisions
 //! with the city). See docs/formats/vehicle-physics.md.
 //!
-//! Interim choices (checklist "Known guesses to replace", GU-16): the per-frame order of the components (the game's
-//! dispatcher is not traced); the chassis collider = a box of the tune's Size; the probe-normal factor c = n·up; reverse selection
-//! (brake at a standstill selects reverse, throttle selects first) because the controller code is not traced.
+//! The frame follows the game's dispatcher FUN_002C3338; the body's velocity step is the game's (implicit suspension
+//! damping), and Rapier only moves the body and resolves its collisions. Interim choices (checklist "Known guesses
+//! to replace", GU-16): the chassis collider is a box (the game's bound is not ported); the axle anti-roll runs
+//! after the tyres; gravity is added to the body force before the step (GU-06).
 
 use super::drivetrain::Axle;
 use super::engine::Engine;

@@ -185,6 +185,26 @@ set in the same call.
 - Launch: at 6037/6048 it uses FUN_0026AC98(2.0 / 0.0).
 - vehicle-arcade.md covers the rest.
 
+## 2.7 Wheel creation for the player car (wrapper FUN_002DC5B8, wrapper vtable +0x60)
+
+```
+M = *(owner(car+4)+0x4C) + 8        // the vehicle model
+n = M+0x3814                        // wheel count (2 = bike: FUN_002C31D8 "Q")
+whl0 (car+0xD8) <- M+0x3824, data = tune+0x54 (WheelFront)
+whl1 (car+0xE0) <- M+0x3844 (if set), WheelFront
+whl2 (car+0xDC) <- M+0x3828, data = tune+0x58 (WheelBack)
+whl3 (car+0xE4) <- M+0x3848 (if set), WheelBack
+for each: wheel = FUN_002678A8(alloc 0x1C0, n == 2 ? 2 : 0); FUN_00268038(wheel, car);
+          wheel+0xF0..+0xF8 (static mount) = record+0x10..+0x18; wheel+0x10C = record+0x14 (y)
+then DAT_00615BA3 = 1, DAT_00615BA0 = 0, FUN_0026ABD8(0.5, 1.0, 0, 0)
+```
+The records are skeleton bone records: +0x08 is a bone index into the model's bone array (M+0xDC, used at
+0x2C68C0 / 0x2F7010) and +0x10 the bone position, with the name pointer at +0x1C. That is the layout of the
+"axle0".."axle3" records the tyre export reads (CarDefinition.FindWheelPositions: position 12 bytes before the
+name pointer), so the mounts are those bone positions. Which bone each slot holds is inferred from that layout (no
+store to M+0x3824 was found by an immediate-offset scan). The radius written here is replaced by the wheel reset
+FUN_00267A80 (+0x10C = WheelFront/Back +0x04, +0x110 = +0x08, +0x118 = SuspensionOffset) when the car resets.
+
 ## 3. Wheel placement: FUN_00268D60(wheel) (callers 0x2C33D4, 0x59C074)
 
 ```
