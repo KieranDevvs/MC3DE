@@ -95,6 +95,17 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
   - (resolved) the textures: the 350Z's two carpaint instances (shader objects at file 0x6060 / 0x178C0; layer
     texture array +0x10, count +0x20 = 3) bind, in pass order, `__metalflake__` (the generated paint map,
     customisation.md), `__decal__` (the vinyl / decal texture, texture manager +0x10) and `__envmap__`;
-  - what `__envmap__` resolves to (not one of FUN_003B5C50's special names);
+  - (resolved) `__envmap__` is a run-time render target made by the environment-map manager's setup
+    FUN_00561540 (freed by FUN_00561920):
+    - a 256 × 256 32-bit colour target `EnvMap Color` (registered as `__envmap__`, FUN_002B66A0) and a 16-bit
+      depth target `EnvMap Depth`;
+    - the textures `fx_envmap_glow` and a static backdrop: `fx_static_envmap_garage` in the garage (mode 5), else
+      `fx_static_envmap_night`;
+    - an orthographic −1..1 camera, and a perspective camera with a 100° (garage) or 140° field of view, near 0.25,
+      far 1000, view matrix negated;
+    - an intensity +0xB8 = 0.374 in the garage or game mode 1, else 0.15.
+
+    `fx_envmapbk_%s_%s` names the per-city / time background. So the paint's third pass reflects a live-rendered
+    surroundings map. Its per-frame render is not traced;
   - the exact second texgen set;
   - the mem 792 table (GU-12 / R-11).
