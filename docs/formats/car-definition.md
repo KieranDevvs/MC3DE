@@ -34,6 +34,22 @@ the Corvette. Known so far:
 - **Car record** (~0x3B00): variant names (`default`, `blower2`, ...), then three **LOD descriptor
   pointers** followed by switch distances ending in 9999.0 (`CarDefinition.FindLodDescriptors`; found at
   ~0x3B80 in every car sampled). Embedded meshes before the 2nd descriptor are LOD 0.
+- **The car record is a compiled `lodgroup`** (the `.type` text loader FUN_002A7B50 / FUN_002A7978 fills the same
+  layout, models.md):
+  - L+0x00..0x0C: mesh pointers for `high`, `med`, `low`, `vlow` (0 = `none`).
+  - L+0x10..0x1C: their switch distances.
+  - L+0x30: centre (vec3); L+0x3C: radius.
+  - The 350Z's record (tag 0x007A9420 at file 0x3B70, L = +0x10) has three meshes, no `vlow`, distances
+    20 / 40 / 20 / 9999, centre (0, 0, −0.058) and radius 3.0.
+- **LOD selection** (`.type` vtable 0x626C54, method FUN_002A6018):
+  - The centre is transformed by the object matrix. FUN_00531710 tests the sphere against the view frustum (the
+    near/far planes at +0x13C / +0x140 and the four side planes of the view object) and returns the view depth
+    d = −z (view matrix 0x70000650).
+  - Not visible → level 3. Otherwise d' = d − radius; the level is 0, raised while it is below 3 and d' >
+    dist[level] (dist[0], then dist[1], dist[2]). dist[3] (9999) is never read.
+  - So for the 350Z: high to 20 m, med to 40 m, then level 3 (`vlow`, no mesh), because dist[2] (20) < 40.
+  - Open (F-16): the car draw's own caller of this method, what level 3 draws for a car, and the `low` mesh's
+    use.
 - **Nodes**: ~107 records of 0x18 bytes `{ ptr name, u32 index, u32 0, ptr data, char name[8] }`; the name pointer
   points at the record's own +0x10 when the name fits in 8 bytes, longer names live elsewhere (so a few records
   are followed by their name). In the 350Z: `arm_l0..r1` (indices 3-6), `axle_l0` 8, `whl_l0` 9, `axle_r0` 10,

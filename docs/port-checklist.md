@@ -225,7 +225,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-15 Car skeleton / bone hierarchy (suspension arms, axles, pop-up lights, doors, hoods)
       (partial: node records decoded (car-definition.md: names and indices incl. `drop_shadow` 16); the per-node
       rest transforms and the mesh→node binding are not found yet)
-- [ ] F-16 Car LOD 1..n meshes and their switch distances
+- [ ] F-16 Car LOD 1..n meshes and their switch distances (partial: the car record is a compiled `lodgroup`
+      (4 mesh pointers, 4 distances, centre, radius) and the generic selector FUN_002A6018 is traced
+      (car-definition.md); open: the car's caller, level-3 handling, exporting the med/low meshes)
 - [ ] F-17 Car damage model (`.damage`, 79 files; deformation, detachable parts, `huddamage`)
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations)
@@ -623,7 +625,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 ## 13. Front end, UI and HUD (`U`)
 
 - [ ] U-01 UI runtime able to show the original front-end packs (F-90) or a faithful reimplementation
-- [ ] U-02 Boot flow: legal screens (per language), Rockstar/intro movies, title screen (partial: `--intro` plays
+- [ ] U-02 Boot flow: legal screens (per language), Rockstar/intro movies, title screen (partial: the legal screens are Flash packs `flash/legal_<lang>[_x].pck` (FUN_001AB138,
+      `legal_%s`), so they wait for the Flash UI runtime U-01 / X-15; `--intro` plays
       ROCKSTAR, SDLOGO, MC3INTRO in the boot order)
 - [ ] U-03 Main menu: career, arcade, network (replace or hide), options, save/load
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
