@@ -6,6 +6,7 @@
 //!             [--spawn x,z,heading]
 //! Common: [--backend vulkan|dx12|gl|metal] [--size 1280x720] [--shot out.png]
 //!         [--simulate steps --throttle -1..1 --steer -1..1]   headless physics run (with --shot)
+//!         [--script "secs:throttle:steer[:hs];..."]            scripted controls for --simulate (h handbrake, s stunt)
 //!         [--tune <dir>] tune folder (default ../out/assets/tune)   [--switch city,time,weather] (with --shot)
 //! Variant hotkeys: 1-4 city (Atlanta, Detroit, San Diego, Tokyo), T time of day, Y weather.
 //! Audio: [--audio <dir>] (default <scene dir>/audio, from `mc3de audio`) [--mute]; M next track, N music on/off.
@@ -51,6 +52,9 @@ struct Args {
     shot: Option<String>,
     size: (u32, u32),
     simulate: u32,
+    /// Scripted controls for --simulate: "seconds:throttle:steer[:flags]" segments separated by ";" (flags: h =
+    /// handbrake, s = stunt). Throttle −1..1 (negative = brake).
+    script: Option<String>,
     throttle: f32,
     steer: f32,
     tune: Option<String>,
@@ -77,6 +81,7 @@ fn parse_args() -> Result<Args> {
         shot: None,
         size: (1280, 720),
         simulate: 0,
+    script: None,
         throttle: 0.0,
         steer: 0.0,
         tune: None,
@@ -110,6 +115,7 @@ fn parse_args() -> Result<Args> {
             }
             "--shot" => out.shot = Some(value()?),
             "--simulate" => out.simulate = value()?.parse()?,
+            "--script" => out.script = Some(value()?),
             "--throttle" => out.throttle = value()?.parse()?,
             "--steer" => out.steer = value()?.parse()?,
             "--tune" => out.tune = Some(value()?),
@@ -368,7 +374,10 @@ impl Game {
         match (&self.world, &self.car) {
             (Some(w), Some(c)) => {
                 let p = w.physics.bodies[c.chassis].translation();
-                format!("car at ({:.1}, {:.2}, {:.1}), {:.0} km/h, heading {:.2}", p.x, p.y, p.z, c.speed(w) * 3.6, c.heading(w))
+                let rot = *w.physics.bodies[c.chassis].rotation();
+                let roll = (rot * Vec3::X).y.clamp(-1.0, 1.0).asin();
+                let gear = c.sim.as_ref().map(|s| format!(", gear {}", s.trans.gear - 1)).unwrap_or_default();
+                format!("car at ({:.1}, {:.2}, {:.1}), {:.0} km/h, heading {:.2}, roll {:.2}{gear}", p.x, p.y, p.z, c.speed(w) * 3.6, c.heading(w), roll)
             }
             _ => String::new(),
         }
@@ -400,10 +409,25 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         let v: Vec<&str> = s.split([',', '_']).collect();
         game.switch(&mut renderer, &device, &queue, v[0], v[1], v[2])?;
     }
-    let controls = Controls { throttle: args.throttle.max(0.0), brake: (-args.throttle).max(0.0), steer: args.steer, ..Default::default() };
+    let fixed = Controls { throttle: args.throttle.max(0.0), brake: (-args.throttle).max(0.0), steer: args.steer, ..Default::default() };
+    // Scripted segments: (end time, controls).
+    let mut segments: Vec<(f32, Controls)> = Vec::new();
+    if let Some(script) = &args.script {
+        let mut t = 0.0;
+        for seg in script.split(';').filter(|s| !s.trim().is_empty()) {
+            let f: Vec<&str> = seg.trim().split(':').collect();
+            let num = |i: usize| f.get(i).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
+            let flags = f.get(3).copied().unwrap_or("");
+            t += num(0);
+            let thr = num(1);
+            segments.push((t, Controls { throttle: thr.max(0.0), brake: (-thr).max(0.0), steer: num(2), handbrake: flags.contains('h'), stunt: flags.contains('s'), reset: false }));
+        }
+    }
     for step in 0..args.simulate {
+        let now = step as f32 * PHYSICS_DT;
+        let controls = segments.iter().find(|(end, _)| now < *end).map(|s| s.1).unwrap_or(if segments.is_empty() { fixed } else { Controls::default() });
         game.tick(controls, PHYSICS_DT);
-        if step % 60 == 0 {
+        if step % 30 == 0 {
             println!("t={:>5.1}s  {}", step as f32 * PHYSICS_DT, game.status());
         }
     }
