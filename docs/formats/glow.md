@@ -82,3 +82,16 @@ callers' decompiles drop it), with an 11th "no halving" flag; without it the RGB
 `m_baseAtten`, `m_addSmooth` and `m_vertAlpha` are not read on this path. Porting depends on the frame's alpha:
 which draws write it (colorwrite rgba, e.g. the class-2 `hdr_object`) and its clear value, which are not traced
 across all passes yet.
+
+### Frame alpha (what the glow's step 2 reads)
+
+The GS writes the source alpha As (texture alpha × vertex alpha × base-colour alpha, 1 = 0x80) to the frame's
+alpha wherever the colour mask (render state 0x84, FUN_002AD1D8: FBMSK bytes cleared per bit) includes A; blending
+does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alpha kept).
+- City slots (FUN_00256268 leaves 0x84 at the defaults after the reset): opaque and additive write As; decal writes
+  0 (its base colour 0x00FFFFFF has alpha 0); blend writes As for texels that pass the alpha test and keeps the
+  old alpha for failing ones (AFAIL RGB only).
+- Material overrides: `colorwrite rgb` (e.g. `doublesided`, water passes 2 / 3, city_specular) keeps the old
+  alpha; `colorwrite rgba` (`hdr_object`) writes As; `colorwrite a` (water pass 1) writes only As.
+- Not traced yet: the frame clear value, the sky hat, props, trains, cars, particles and the HUD, so the engine
+  does not draw the glow yet.
