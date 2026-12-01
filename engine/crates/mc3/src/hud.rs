@@ -15,7 +15,7 @@
 
 use anyhow::{Context, Result};
 use mc3_assets::tune::Tune;
-use mc3_render::ui::{Sprite, UiLayer, UiTexture};
+use mc3_render::ui::{Mask, Sprite, UiLayer, UiTexture};
 use std::path::Path;
 
 pub const FRAME_W: f32 = 512.0;
@@ -154,7 +154,7 @@ impl Gauge {
         let s = self.scaling;
         let (px, py) = self.pos;
         let [x, y, w, h] = self.seg_dial;
-        out.push(Sprite { texture, dst: [px * sx, py * sy, w * s * sx, h * s * sy], uv: [x / tw, (y + h) / th, (x + w) / tw, y / th], color: [1.0; 4], corners: None });
+        out.push(Sprite { texture, dst: [px * sx, py * sy, w * s * sx, h * s * sy], uv: [x / tw, (y + h) / th, (x + w) / tw, y / th], color: [1.0; 4], corners: None, mask: None });
         let angle = (self.zero_angle + f * (self.max_angle - self.zero_angle).abs()).to_radians();
         let (sn, cs) = angle.sin_cos();
         let [nx, ny, nw, nh] = self.seg_needle;
@@ -169,7 +169,7 @@ impl Gauge {
             dst: [0.0; 4],
             uv: [nx / tw, (ny + nh) / th, (nx + nw) / tw, ny / th],
             color: self.color,
-            corners: Some([place(nx, ny), place(nx + nw, ny), place(nx, ny + nh), place(nx + nw, ny + nh)]),
+            corners: Some([place(nx, ny), place(nx + nw, ny), place(nx, ny + nh), place(nx + nw, ny + nh)]), mask: None,
         });
     }
 }
@@ -220,7 +220,7 @@ impl Gear {
         let [lx, ly, lw, lh] = self.light;
         let (px, py) = self.pos;
         let (w, h) = ((lw * self.scaling + 0.5).trunc(), (lh * self.scaling + 0.5).trunc());
-        out.push(Sprite { texture: self.texture, dst: [px * sx, py * sy, w * sx, h * sy], uv: [lx / tw, (ly + lh) / th, (lx + lw) / tw, ly / th], color: [1.0; 4], corners: None });
+        out.push(Sprite { texture: self.texture, dst: [px * sx, py * sy, w * sx, h * sy], uv: [lx / tw, (ly + lh) / th, (lx + lw) / tw, ly / th], color: [1.0; 4], corners: None, mask: None });
         let [nx, ny, nw, nh] = self.number;
         let (col, row) = match gear {
             0..=3 => (gear as f32, 0.0),
@@ -236,13 +236,176 @@ impl Gear {
             dst: [qx * sx, qy * sy, w * sx, h * sy],
             uv: [(nx + ox) / tw, (ny + nh + oy) / th, (nx + nw + ox) / tw, (ny + oy) / th],
             color: [1.0; 4],
-            corners: None,
+            corners: None, mask: None,
+        });
+    }
+}
+
+/// City map rectangles (x min, x max, z min, z max) from FUN_002580B0 by the game's city index
+/// (0 sd, 1 atlanta, 2 detroit; city table at 0x4B7618). Tokyo (3) reads its rectangle from the city manager
+/// (+0x238..+0x24C), not traced (GU-21).
+fn city_rect(city: &str) -> Option<[f32; 4]> {
+    match city {
+        "sd" => Some([-1160.0, 1680.0, -1240.0, 1800.0]),
+        "atlanta" => Some([-1360.0, 1080.0, -1360.0, 1160.0]),
+        "detroit" => Some([-1800.0, 1480.0, -1400.0, 1720.0]),
+        _ => None,
+    }
+}
+
+/// The local map (hudMapLocal, vtable 0x625FB0: draw FUN_00286368, view vt+0x78 FUN_002868C8, mask/border
+/// FUN_00286D78, map quad FUN_0027D3F8; constructor FUN_00285FD0 at manager +0x18, anchor 1 "localMap").
+struct LocalMap {
+    pos: (f32, f32),
+    size: f32,
+    pivot: (f32, f32),
+    zoom_auto: (f32, f32),
+    thresholds: (f32, f32),
+    smoothing: f32,
+    background: [f32; 3],
+    border_color: [f32; 4],
+    border_scale: f32,
+    seg: (f32, f32),
+    border_xy: (f32, f32),
+    damage: UiTexture,
+    damage_size: (f32, f32),
+    mask: UiTexture,
+    white: UiTexture,
+    maps: Vec<(String, UiTexture)>,
+    zoom: std::cell::Cell<f32>,
+}
+
+impl LocalMap {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Result<LocalMap> {
+        let dir = tune_dir.join("hud").join("dynamic");
+        let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
+        let hud = tune("hud_1_player_game-player_0.hudhud")?;
+        let inst = tune("map_1_player_game-player_0.hudmaplocal")?;
+        let shared = tune("map.hudmaplocalshared")?;
+        let (ax, ay) = anchor(&hud, "localMap");
+        let v = |t: &Tune, k: &str, n: usize, d: f32| -> Vec<f32> {
+            let mut v: Vec<f32> = t.get(k).map(|x| x.iter().map(|y| y.parse().unwrap_or(d)).collect()).unwrap_or_default();
+            v.resize(n, d);
+            v
+        };
+        let read = |png: &str| -> Result<image::RgbaImage> {
+            let path = hud_dir.join(format!("{png}.png"));
+            Ok(image::open(&path).with_context(|| format!("reading {}", path.display()))?.to_rgba8())
+        };
+        let damage_img = read("hud_map_damage")?;
+        let (dw, dh) = damage_img.dimensions();
+        let td = |k: &str| shared.f32(&format!("TexData.{k}"), 0.0);
+        let (sw, sh) = (td("Segment_Witdth"), td("Segment_Height"));
+        // The mask segment (Segment_Mask_X/Y, here 127/255) runs past the texture edge; the GS repeats the texture,
+        // so its texels are taken with wrap-around into a texture of their own.
+        let (mx, my) = (td("Segment_Mask_X") as i64, td("Segment_Mask_Y") as i64);
+        let mut mask_img = image::RgbaImage::new(sw as u32, sh as u32);
+        for y in 0..sh as i64 {
+            for x in 0..sw as i64 {
+                let px = *damage_img.get_pixel(((mx + x).rem_euclid(dw as i64)) as u32, ((my + y).rem_euclid(dh as i64)) as u32);
+                mask_img.put_pixel(x as u32, y as u32, px);
+            }
+        }
+        let damage = ui.add_texture(device, queue, dw, dh, &damage_img);
+        let mask = ui.add_texture(device, queue, sw as u32, sh as u32, &mask_img);
+        let mut maps = Vec::new();
+        for city in ["sd", "atlanta", "detroit", "tokyo"] {
+            if let Ok(img) = read(&format!("hud_map_{city}")) {
+                let (w, h) = img.dimensions();
+                maps.push((city.to_owned(), ui.add_texture(device, queue, w, h, &img)));
+            }
+        }
+        let pivot = v(&inst, "MapPivotShift", 2, 0.0);
+        let bg = v(&shared, "BackgoundColor", 3, 0.0);
+        let bc = v(&shared, "RegularBorderColor", 4, 1.0);
+        Ok(LocalMap {
+            pos: (ax + inst.f32("PosX", 0.0), ay + inst.f32("PosY", 0.0)),
+            size: inst.f32("MapScreenSize", 128.0),
+            pivot: (pivot[0], pivot[1]),
+            zoom_auto: (shared.f32("MapZoomAutoClose", 1.0), shared.f32("MapZoomAutoFar", 1.0)),
+            thresholds: (shared.f32("LowerZoomThreshold", 0.0), shared.f32("UpperZoomThreshold", 1.0)),
+            smoothing: shared.f32("AutoZoomSmoothing", 0.0),
+            background: [bg[0], bg[1], bg[2]],
+            border_color: [bc[0], bc[1], bc[2], bc[3]],
+            border_scale: shared.f32("BorderScale", 1.0),
+            seg: (sw, sh),
+            border_xy: (td("Segment_Border_X"), td("Segment_Border_Y")),
+            damage,
+            damage_size: (dw as f32, dh as f32),
+            mask,
+            white: ui.white(),
+            maps,
+            zoom: std::cell::Cell::new(shared.f32("MapZoomAutoClose", 1.0)),
+        })
+    }
+
+    fn draw(&self, sx: f32, sy: f32, car: &HudInput, out: &mut Vec<Sprite>) {
+        let Some(rect) = city_rect(&car.city) else { return };
+        let Some(map) = self.maps.iter().find(|(c, _)| *c == car.city).map(|(_, t)| *t) else { return };
+        // Auto zoom (map zoom mode 3; GU-21): f = clamp((mph - Lower) / (Upper - Lower), 0, 1), then smoothed.
+        let (lo, hi) = self.thresholds;
+        let f = ((car.speed * 2.237 - lo) / (hi - lo)).clamp(0.0, 1.0);
+        let target = self.zoom_auto.1 * f + self.zoom_auto.0 * (1.0 - f);
+        let zoom = target * (1.0 - self.smoothing) + self.zoom.get() * self.smoothing;
+        self.zoom.set(zoom);
+        let (fx, fz) = car.forward;
+        let r = self.size * 0.5;
+        let (cx, cy) = (self.pos.0 + r, self.pos.1 + r);
+        let to_screen = |x: f32, y: f32| [(cx + x) * sx, (cy - y) * sy];
+        // FUN_0052E5E0 transform for the border and mask: rows (fz, -fx), (fx, fz), translation = MapPivotShift.
+        let local = |lx: f32, ly: f32| to_screen(lx * fz + ly * fx + self.pivot.0, -lx * fx + ly * fz + self.pivot.1);
+        // Mask UVs for a frame point (inverse of `local`, then the mask quad's UVs: top row first).
+        let mask_uv = |p: [f32; 2]| {
+            let (x, y) = (p[0] / sx - cx - self.pivot.0, -(p[1] / sy - cy) - self.pivot.1);
+            let (lx, ly) = (x * fz - y * fx, x * fx + y * fz);
+            [(lx + r) / (2.0 * r), (r - ly) / (2.0 * r)]
+        };
+        // 1. Border ring: half size MapScreenSize·BorderScale/2, normal blend.
+        let hb = self.size * self.border_scale * 0.5;
+        let (bx, by) = self.border_xy;
+        let (tw, th) = self.damage_size;
+        let (w, h) = self.seg;
+        out.push(Sprite {
+            texture: self.damage,
+            dst: [0.0; 4],
+            uv: [bx / tw, by / th, (bx + w) / tw, (by + h) / th],
+            color: self.border_color,
+            corners: Some([local(-hb, hb), local(hb, hb), local(-hb, -hb), local(hb, -hb)]),
+            mask: None,
+        });
+        // 2. Background inside the mask (FUN_0052A6B8 with BackgoundColor, ALPHA_1 mode 9).
+        let quad = [to_screen(-r, r), to_screen(r, r), to_screen(-r, -r), to_screen(r, -r)];
+        out.push(Sprite {
+            texture: self.white,
+            dst: [0.0; 4],
+            uv: [0.0, 0.0, 1.0, 1.0],
+            color: [self.background[0], self.background[1], self.background[2], 1.0],
+            corners: Some(quad),
+            mask: Some(Mask { texture: self.mask, uv: quad.map(mask_uv), dest_alpha: true }),
+        });
+        // 3. The city map texture as a world quad at y = 0 (FUN_0027D3F8), seen through the view of FUN_002868C8:
+        //    x = zoom·(fz·sW·dx - fx·sD·dz), y = zoom·(fx·sW·dx + fz·sD·dz), sW = size/width, sD = size/depth.
+        let [x0, x1, z0, z1] = rect;
+        let (s_w, s_d) = (self.size / (x1 - x0), self.size / (z1 - z0));
+        let view = |x: f32, z: f32| {
+            let (dx, dz) = (x - car.position.0, z - car.position.1);
+            to_screen(zoom * (fz * s_w * dx - fx * s_d * dz), zoom * (fx * s_w * dx + fz * s_d * dz))
+        };
+        // Corner UVs as FUN_0027D3F8: (x0, z1) → (0, 0), (x1, z1) → (1, 0), (x0, z0) → (0, 1), (x1, z0) → (1, 1).
+        let corners = [view(x0, z1), view(x1, z1), view(x0, z0), view(x1, z0)];
+        out.push(Sprite {
+            texture: map,
+            dst: [0.0; 4],
+            uv: [0.0, 0.0, 1.0, 1.0],
+            color: [1.0; 4],
+            corners: Some(corners),
+            mask: Some(Mask { texture: self.mask, uv: corners.map(mask_uv), dest_alpha: true }),
         });
     }
 }
 
 /// Car values the HUD shows.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct HudInput {
     /// car +0xB0 (m/s).
     pub speed: f32,
@@ -253,12 +416,17 @@ pub struct HudInput {
     pub omega_max: f32,
     /// Transmission gear index (+0x14).
     pub gear: i32,
+    /// Car position (x, z) and forward direction (x, z), and the city file prefix ("atlanta", ...).
+    pub position: (f32, f32),
+    pub forward: (f32, f32),
+    pub city: String,
 }
 
 pub struct Hud {
     speedometer: Option<Gauge>,
     tachometer: Option<Gauge>,
     gear: Option<Gear>,
+    local_map: Option<LocalMap>,
 }
 
 impl Hud {
@@ -268,7 +436,8 @@ impl Hud {
         let tachometer = load(&TACHOMETER);
         let speedometer = load(&SPEEDOMETER);
         let gear = Gear::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("gear: {e:#}")).ok();
-        Hud { speedometer, tachometer, gear }
+        let local_map = LocalMap::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("local map: {e:#}")).ok();
+        Hud { speedometer, tachometer, gear, local_map }
     }
 
     /// Sprites for a `width` x `height` window, in the HUD manager's draw order (tachometer +0x2C after the
@@ -291,6 +460,9 @@ impl Hud {
         }
         if let Some(g) = &self.gear {
             g.draw(sx, sy, car.gear, &mut out);
+        }
+        if let Some(m) = &self.local_map {
+            m.draw(sx, sy, &car, &mut out);
         }
         out
     }

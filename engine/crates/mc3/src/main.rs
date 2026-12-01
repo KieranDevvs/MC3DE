@@ -541,7 +541,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     game.sync(&renderer, &queue);
     let (w, h) = args.size;
     // --overlay draws the debug overlay (E-09) into the screenshot.
-    let mut ui = mc3_render::ui::UiLayer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+    let mut ui = mc3_render::ui::UiLayer::with_white(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
     let mut sprites = load_hud(&mut ui, &device, &queue, &game).map(|hd| hud_sprites(&hd, &game, w, h)).unwrap_or_default();
     if args.overlay {
         sprites.extend(load_overlay_font(&mut ui, &device, &queue, &game.scene_dir).map(|f| overlay_sprites(&f, 0.0, &game.status(), "")).unwrap_or_default());
@@ -578,7 +578,13 @@ fn load_hud(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgp
 /// HUD sprites for the current car: speed (car +0xB0, m/s) and the transmission's High design speed.
 fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_render::ui::Sprite> {
     let (Some(w), Some(c)) = (&game.world, &game.car) else { return Vec::new() };
-    let mut input = hud::HudInput { speed: c.speed(w), ..Default::default() };
+    let body = &w.physics.bodies[c.chassis];
+    let p = body.translation();
+    // FUN_002868C8 normalises the car's forward row in the XZ plane.
+    let fwd = (*body.rotation() * Vec3::Z) * Vec3::new(1.0, 0.0, 1.0);
+    let fwd = fwd.try_normalize().unwrap_or(Vec3::Z);
+    let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
+    let mut input = hud::HudInput { speed: c.speed(w), position: (p.x, p.z), forward: (fwd.x, fwd.z), city, ..Default::default() };
     if let Some(s) = &c.sim {
         input.trans_high = s.trans.tune.high;
         input.omega = s.engine.omega;
@@ -642,7 +648,7 @@ impl App {
         renderer.fxaa = self.args.settings.fxaa;
         self.game.upload(&mut renderer, &device, &queue);
         let targets = renderer.create_targets(&device, config.width, config.height);
-        let mut ui = mc3_render::ui::UiLayer::new(&device, config.format);
+        let mut ui = mc3_render::ui::UiLayer::with_white(&device, &queue, config.format);
         let font = load_overlay_font(&mut ui, &device, &queue, &self.game.scene_dir);
         let hud = load_hud(&mut ui, &device, &queue, &self.game);
         self.gfx = Some(Gfx { window, surface, device, queue, config, targets, renderer, ui, font, hud });

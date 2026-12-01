@@ -102,6 +102,10 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-20 HUD: the tachometer's vehicle-class-6 override (max RPM 12000, FUN_004B21C0 on table DAT_006E0170) is
       not applied (the class table is not exported); speedometer and tachometer are drawn in the manager's setup
       order (+0x28 then +0x2C), the per-frame draw order is not traced
+- [ ] GU-21 Local map: map zoom mode fixed to auto (3) (the player's saved option is not traced); zoom smoothing applied
+      once per rendered frame (the game applies it per draw at its frame rate); the 2D border/mask transform
+      (FUN_0052E5E0) assumed not to apply to the map quad; Tokyo has no rectangle yet (city manager +0x238); icons
+      (player arrow, checkpoints, garages) not drawn
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of
@@ -248,7 +252,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-91 `.ui` (1,116) screen definitions
 - [ ] F-92 HUD component tunes (`.hud*`, `.mchud*`: speedometer, map, lap counter, rank, nitro, gear, damage,
       rear-view mirror, splash texts) incl. split-screen `*sharednumviewports` variants (partial: the HUD frame (512x448),
-      anchors/safe area, the speedometer, tachometer and gear indicator are traced and drawn (docs/formats/hud.md, hud.rs, `mc3de hud`); the other
+      anchors/safe area, the speedometer, tachometer, gear indicator and the local map's background (border, mask, city map, zoom) are traced
+      and drawn (docs/formats/hud.md, hud.rs, `mc3de hud`); the other
       components are open)
 - [x] F-93 String tables (`.strtbl` 9) and per-language text (`navtitle*_{en,de,fr,es,it,jp}.txt`), `.csv` (526): `.strtbl`
       decoded and exported per language; navtitle files are localised UI layouts and the csv files plain text, both

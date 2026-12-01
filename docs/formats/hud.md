@@ -80,3 +80,28 @@ stretched to the display.
 - Digit: gear = transmission +0x14 (0 R, 1 N, 2.. first..); cell offset (columns of NumberTex width, rows of its
   height going up the stored texture): 0-3 → (g, 0), 4-7 → (g − 4, −1), 8 → (3, −2), others (0, 0). Drawn at
   **anchor** + NumberPos (not Pos + NumberPos), size `(int)(NumberTex · NumberScaling)`, V flipped.
+
+## Local map (hudMapLocal, vtable 0x625FB0; constructor FUN_00285FD0 at manager +0x18, anchor 1 "localMap")
+
+- Tunes: `map_<p>_player_game-player_<n>.hudmaplocal` (PosX/PosY, MapScreenSize +0x40 (FUN_00284CF8), MapPivotShift
+  +0x4D0 (default (0, 3.5))); shared `map.hudmaplocalshared` (FUN_00287A50): MapZoomClose/Medium/Far +0x10/+0x14/
+  +0x18, MapZoomAutoClose/AutoFar +0x1C/+0x20, icon zooms +0x24..+0x30, BorderRadius +0x34, BorderScale +0x38,
+  Lower/UpperZoomThreshold +0x3C/+0x40, AutoZoomSmoothing +0x44, BackgoundColor +0x48, RegularBorderColor +0x60,
+  cop/team border colours +0x70..+0xB0, TexData +0xC0 (Witdth, Height, Segment_Border_X/Y, Segment_Mask_X/Y).
+- Textures: `hud_map_damage` (border ring, mask disk, icons) and the city map `hud_map_<city>` (texture manager
+  FUN_0028D328; `_locked` variants when locked, which the local map never is: vt+0x54 returns 1).
+- City map rectangle (FUN_002854F0 from FUN_002580B0, city index 0 sd, 1 atlanta, 2 detroit, 3 tokyo; table at
+  0x4B7618): sd x −1160..1680 z −1240..1800, atlanta x −1360..1080 z −1360..1160, detroit x −1800..1480
+  z −1400..1720; tokyo from the city manager +0x238..+0x24C.
+- Zoom (FUN_00286368) by the player's map mode: 0 Close, 1 Medium, 2 Far, 3 auto:
+  `f = clamp((speed_mph − Lower) / (Upper − Lower), 0, 1)`, `zoom = (AutoFar·f + AutoClose·(1 − f))·(1 − Smoothing)
+  + zoom·Smoothing` per draw.
+- View (vt+0x78 FUN_002868C8): camera matrix Zoom·R(heading)·Rx(π/2)·S·T(car) with S = diag(size/width, 1,
+  size/depth), used through the rigid inverse FUN_002434A0, i.e. for d = world − car:
+  `x = zoom·(fz·sW·dx − fx·sD·dz)`, `y = zoom·(fx·sW·dx + fz·sD·dz)` in an orthographic viewport ±size/2 (y up) at
+  Pos; car-forward is up (a north-up option uses forward (0, 1)).
+- Draw (FUN_00286D78 then FUN_00286368): clear the viewport; the border ring (half size size·BorderScale/2, normal
+  blend, colour RegularBorderColor × 1.0) and the mask disk (half size size/2, written to frame alpha only), both
+  through the 2D transform rows (fz, −fx), (fx, fz) plus MapPivotShift; then the background fill and the map quad
+  (world rectangle at y = 0, UVs (x0, z1) → (0, 0) .. (x1, z0) → (1, 1)) with ALPHA_1 mode 9, i.e. limited to the
+  mask; then the icon passes (FUN_0027D768 kinds 0..5, FUN_0027E7A8, FUN_0027FED0, FUN_00282A10, FUN_0027F160).

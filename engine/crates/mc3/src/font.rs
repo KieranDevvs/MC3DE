@@ -134,7 +134,7 @@ impl Font {
                         dst: [px + centre * scale, py + (g.a + self.baseline) * scale, g.w * scale, g.h * scale],
                         uv: [g.x / pw, g.y / ph, (g.x + g.w) / pw, (g.y + g.h) / ph],
                         color,
-                        corners: None,
+                        corners: None, mask: None,
                     });
                     px += mono.unwrap_or(g.w + g.b + self.spacing) * scale;
                 }

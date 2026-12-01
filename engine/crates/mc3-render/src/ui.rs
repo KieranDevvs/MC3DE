@@ -18,6 +18,24 @@ pub struct Sprite {
     /// Explicit corner positions (top-left, top-right, bottom-left, bottom-right; for rotated quads such as gauge
     /// needles). When set, `dst` is ignored.
     pub corners: Option<[[f32; 2]; 4]>,
+    /// Optional mask (see ui.wgsl).
+    pub mask: Option<Mask>,
+}
+
+/// A mask for a sprite: a texture whose alpha limits the sprite, with UVs per corner (same order as `corners`).
+#[derive(Clone, Copy, Debug)]
+pub struct Mask {
+    pub texture: UiTexture,
+    pub uv: [[f32; 2]; 4],
+    /// GS ALPHA_1 mode 9 behaviour: the result's alpha is the mask's alone (source alpha ignored).
+    pub dest_alpha: bool,
+}
+
+impl Sprite {
+    /// An axis-aligned, unmasked sprite.
+    pub fn new(texture: UiTexture, dst: [f32; 4], uv: [f32; 4], color: [f32; 4]) -> Sprite {
+        Sprite { texture, dst, uv, color, corners: None, mask: None }
+    }
 }
 
 #[repr(C)]
@@ -26,6 +44,8 @@ struct Vertex {
     pos: [f32; 2],
     uv: [f32; 2],
     color: [f32; 4],
+    mask_uv: [f32; 2],
+    mode: f32,
 }
 
 pub struct UiLayer {
@@ -35,6 +55,8 @@ pub struct UiLayer {
     texture_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     textures: Vec<(wgpu::BindGroup, u32, u32)>,
+    /// 1x1 opaque white: the mask of unmasked sprites.
+    white: UiTexture,
 }
 
 impl UiLayer {
@@ -75,10 +97,11 @@ impl UiLayer {
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ui"),
-            bind_group_layouts: &[Some(&screen_layout), Some(&texture_layout)],
+            bind_group_layouts: &[Some(&screen_layout), Some(&texture_layout), Some(&texture_layout)],
             immediate_size: 0,
         });
-        const ATTRS: [wgpu::VertexAttribute; 3] = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4];
+        const ATTRS: [wgpu::VertexAttribute; 5] =
+            wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2, 4 => Float32];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ui"),
             layout: Some(&layout),
@@ -121,7 +144,19 @@ impl UiLayer {
         });
         // Glyphs are drawn at their pixel size: nearest filtering keeps them crisp.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor { ..Default::default() });
-        UiLayer { pipeline, screen_buffer, screen_group, texture_layout, sampler, textures: Vec::new() }
+        UiLayer { pipeline, screen_buffer, screen_group, texture_layout, sampler, textures: Vec::new(), white: UiTexture(0) }
+    }
+
+    /// Creates the layer and its built-in white texture (call once, before adding textures).
+    pub fn with_white(device: &wgpu::Device, queue: &wgpu::Queue, color_format: wgpu::TextureFormat) -> UiLayer {
+        let mut ui = UiLayer::new(device, color_format);
+        ui.white = ui.add_texture(device, queue, 1, 1, &[255, 255, 255, 255]);
+        ui
+    }
+
+    /// The built-in white texture (for untextured fills).
+    pub fn white(&self) -> UiTexture {
+        self.white
     }
 
     /// Uploads an RGBA8 texture for sprites.
@@ -172,8 +207,12 @@ impl UiLayer {
             let [x, y, w, h] = s.dst;
             let [tl, tr, bl, br] = s.corners.unwrap_or([[x, y], [x + w, y], [x, y + h], [x + w, y + h]]);
             let [u0, v0, u1, v1] = s.uv;
-            let v = |p: [f32; 2], u: f32, vv: f32| Vertex { pos: p, uv: [u, vv], color: s.color };
-            vertices.extend_from_slice(&[v(tl, u0, v0), v(tr, u1, v0), v(bl, u0, v1), v(tr, u1, v0), v(br, u1, v1), v(bl, u0, v1)]);
+            let (muv, mode) = match &s.mask {
+                Some(m) => (m.uv, if m.dest_alpha { 1.0 } else { 0.0 }),
+                None => ([[0.5, 0.5]; 4], 0.0),
+            };
+            let v = |p: [f32; 2], u: f32, vv: f32, mi: usize| Vertex { pos: p, uv: [u, vv], color: s.color, mask_uv: muv[mi], mode };
+            vertices.extend_from_slice(&[v(tl, u0, v0, 0), v(tr, u1, v0, 1), v(bl, u0, v1, 2), v(tr, u1, v0, 1), v(br, u1, v1, 3), v(bl, u0, v1, 2)]);
         }
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("ui vertices"),
@@ -198,15 +237,17 @@ impl UiLayer {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.screen_group, &[]);
             pass.set_vertex_buffer(0, buffer.slice(..));
-            // Consecutive sprites with the same texture share one draw.
+            // Consecutive sprites with the same texture and mask share one draw.
+            let key = |s: &Sprite| (s.texture, s.mask.map_or(self.white, |m| m.texture));
             let mut start = 0;
             while start < sprites.len() {
-                let t = sprites[start].texture;
+                let (t, m) = key(&sprites[start]);
                 let mut end = start + 1;
-                while end < sprites.len() && sprites[end].texture == t {
+                while end < sprites.len() && key(&sprites[end]) == (t, m) {
                     end += 1;
                 }
                 pass.set_bind_group(1, &self.textures[t.0].0, &[]);
+                pass.set_bind_group(2, &self.textures[m.0].0, &[]);
                 pass.draw((start * 6) as u32..(end * 6) as u32, 0..1);
                 start = end;
             }
