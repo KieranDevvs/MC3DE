@@ -44,8 +44,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       vehicle contact callback's (FUN_002D2CC8, audio.md "Collision sounds"): one Hit per contact pair with the
       pair's summed impulse (Rapier's normal impulses stand in for the game's per-contact vectors, FUN_004A3B30 /
       FUN_004A2D60, friction not included), > 30 N·s, relative speed > 5 m/s, impact vs scrape by the 0.6 / 0.7
-      cone; interim: the relative velocity is taken before the physics step (the game's callback order relative
-      to its solver is not traced), and the callback's other branches (damage, speech, rumble, sparks) are not
+      cone; interim: the relative velocity is taken before the physics step. Evidence: the callback is slot +0x14 of the
+      vehicle's physics-instance class (vtable 0x6277C8), and contact resolution only accumulates impulses into the
+      bodies (FUN_0057A8F0 → +0xF0 / +0xFC from the resolver FUN_004F44C8) that the body step FUN_00579870 applies
+      later, so a callback between resolution and integration reads pre-impulse velocity; the world update that
+      orders the instance callbacks against the body step is not found yet, and the callback's other branches (damage, speech, rumble, sparks) are not
       ported
 - [ ] GU-05 Music: songs now come from the default channel's cruise playlist (`sd.play`, 113 songs) with the game's
       pick rule and the Music group level from `volumegroup.mix` (0.64). Still interim: the master level 0.8 (no game
