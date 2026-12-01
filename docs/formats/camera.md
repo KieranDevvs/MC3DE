@@ -133,6 +133,15 @@ Type 2 only flags a hit at the camera's own position.
 ChaseCamera follows the traced free-driving path: sense of speed, hill pitch, goal, approach rates, position and
 angle smoothing and the near/far distance limit, once per physics step. Collision type 1 is ported with a Rapier sphere sweep
 (World::sweep_sphere). Not ported (GU-07): the reverse turn-round, the sweep radius (interim: 0.2 m near plane at
-4:3), MinMax, jolt, the airborne velocity direction, fluid, zone/powerup FOV modifiers, and the
-FOV is used as vertical (unconfirmed). +0x154 (FOV offset) = 0 and +0x158 (distance scale) = 1 are set by the
+4:3), MinMax, jolt, the airborne velocity direction, fluid and zone/powerup FOV modifiers. +0x154 (FOV offset) = 0 and +0x158 (distance scale) = 1 are set by the
 base reset at 0x591048, and +0x1B4 (extra pitch) is only ever zeroed (FUN_005917F8, 0x591C18).
+
+## Projection (FOV is vertical)
+
+The camera FOV (degrees) reaches the viewport's perspective setup FUN_005311F0(fov, aspect, near, far, viewport):
+`t = tan(fov · π/360)` (FUN_0041C9E8 = sin/cos), matrix `[0][0] = 1 / (t · aspect)`, `[1][1] = 1 / t`, depth
+`-(far + near)/(far - near)` and `-2·far·near/(far - near)`, so the FOV is **vertical**. With aspect 0 the viewport's
++0x134 is used, set by FUN_00530F30 to `DAT_0061C318 · width / height` of the viewport, and FUN_00527DE0 (the
+widescreen option, flag at 0x715A34) sets `DAT_0061C318 = (16/9 or 4/3) · DAT_0070E5F8 / DAT_0070E5F4` (frame
+height / width), so the aspect is the display's: widescreen keeps the vertical FOV and widens the horizontal one.
+The engine does the same with the window's aspect (camera.rs `perspective_rh`).

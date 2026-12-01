@@ -80,8 +80,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       goal incl. the airborne velocity direction, approach rates, position/angle smoothing, near/far limit,
       collision). ReverseOn and MinMaxOn are 0 in all 496 shipped tunes, so those stages never run. The base reset
       (0x591048) sets +0x154 FOV offset = 0 and +0x158 distance scale = 1, and the constructor FUN_005917F8 / reset
-      0x591C18 zero +0x1B4 (no other writers). Interim: the FOV is applied as vertical;
-      the collision sweep radius (viewport near-plane extent + +0x174) is a 0.2 m near plane at 4:3; the jolt is
+      0x591C18 zero +0x1B4 (no other writers). The FOV is vertical with the display aspect (FUN_005311F0 /
+      FUN_00527DE0, camera.md "Projection"). Interim: the collision sweep radius (viewport near-plane extent + +0x174) is a 0.2 m near plane at 4:3; the jolt is
       not ported (its trigger, +0x150, is set by impacts not traced yet)
 - [ ] GU-08 Fog: `fog_clamp` read as max fog = 1 - clamp; linear fog curve; additive passes fade with fog
 - [ ] GU-09 Tyre width: index n -> (205 + 20n) mm
@@ -349,10 +349,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-19 Skinned meshes (riders, peds, cutscene actors) and car skeleton animation (suspension, wheels spin/steer)
 - [ ] R-20 Damage deformation and detached parts
 - [ ] R-21 Rear-view mirror render, split-screen viewports (2 players)
-- [ ] R-22 Render scale, MSAA/FXAA, widescreen FOV, uncapped frame rate, V-sync options (partial: v-sync on/off
+- [x] R-22 Render scale, MSAA/FXAA, widescreen FOV, uncapped frame rate, V-sync options (partial: v-sync on/off
       (off = uncapped frame rate), resolution, MSAA 1/4 (`msaa`, `--msaa`), render scale 0.25..2 (`render_scale`) and FXAA (`fxaa`) through
-      a post pass (post.wgsl), all in settings.json (E-07); open: widescreen FOV, which waits on the traced camera FOV
-      (GU-07))
+      a post pass (post.wgsl), all in settings.json (E-07); widescreen: the game keeps the vertical FOV and uses the
+      display aspect (16:9 option, FUN_00527DE0), which the engine does with any window aspect)
 - [ ] R-23 PS2 look parity mode vs enhanced mode (filtering, resolution of effects)
 - [ ] R-24 2D renderer for UI/HUD (sprites, text, vector shapes if the front end needs them)
 - [ ] R-25 Video playback surface (F-110)
