@@ -12,7 +12,7 @@ public readonly record struct Glyph(int Char, int Page, byte X, byte Y, byte Wid
 /// <c>_NNs.tex</c> companions).
 /// <code>
 /// f32 version (1.02), then (loader FUN_002BC048 → font +0x28..+0x4C; meanings from the draw at 0x2BCxxx):
-///   [0] line height (a newline adds it)     [1] spacing added to every advance   [2] space width ('' backs up a
+///   [0] line height (a newline adds it)     [1] spacing added to every advance   [2] space width (a backspace backs up a
 ///   quarter of it)  [3] fixed cell width for monospaced drawing (glyphs centred in it; = 2·[2] before v1.01)
 ///   [4] baseline offset added to glyph y    [5] extra height counted in a block's height
 ///   [6..9] outline/shadow margins: when any is non-zero the "_NNs" pages are loaded (v ≥ 1.02 for [4..9])
