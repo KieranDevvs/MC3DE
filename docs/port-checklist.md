@@ -50,7 +50,13 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-04 Skid (audWheel), surface (drive loops, surface skid samples) and collision (audImpact) models traced and
       ported; with the car simulation the wheel inputs are the traced ones (skid +0x168, suspension velocity,
       contact, surface sound id and SndFx). Still interim: no burnout (pre-race burnout mode not ported, GU-17); the
-      car's fluid state (splash id 6) is taken as dry; the "_LM" surface-bank mode is not used; without a tune slip =
+      car's fluid state (splash id 6) is taken as dry (the flag is bit 0 of the car's buoyancy
+      component car +0x0C (FUN_00263378, a 3×3×3 sample grid with the fluid level at +0x320, vtable 0x625410; the
+      player wrapper's derived vtable 0x628188): set by vt+0x18 (0x263598; derived 0x30C668 only while +0x328 ≤ 0,
+      taking the level from the caller's +4 object's +0x10) and cleared by vt+0x1C (0x2635A8) or the reset 0x263468.
+      No caller of slot +0x18 / +0x1C on that object was found (the effects calls at 0x2EF3D4.. use the same slot
+      on an emitter), so deep water is not ported; shallow water already gives id 6 through physicslib
+      `water.physicst` (sound 6)); the "_LM" surface-bank mode is not used; without a tune slip =
       |lateral speed| / 8; audImpact fade scale (+0x34) has no traced writer (0). Collision hits are now the
       vehicle contact callback's (FUN_002D2CC8, audio.md "Collision sounds"): one Hit per contact pair with the
       pair's summed impulse (Rapier's normal impulses stand in for the game's per-contact vectors, FUN_004A3B30 /
