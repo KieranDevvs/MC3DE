@@ -81,6 +81,13 @@ shader at runtime.
 
 Results: tire.ppf 294 textures, rim.ppf 881 (699 PSMT8 + 182 PSMT4), all decode.
 
+`shared_tex.ppf` slots 0-16 have no object area. Their layout is in `psx2icon/shared_tex.xbpmap`, a CSV
+`pageno, offset, name, type, size` (e.g. `0,0,tl1elgte_01,mip0,8448`, `5,4352,grill_04,mip0,4352`,
+`9,768,head_happy_face,drwShaderModel,13968`): slot, byte offset of the image within the slot's data, name, part
+(`mip0..3` texels or a `drwShaderModel`) and size. The car packs reference these by name with their own texture
+objects (e.g. vp_350z_04.pck +0x17CC0: a named-texture record "grill_00" pointing at a texture object with its
+GS TEX0), which give the format and size. Decoding them = the car's TEX0 + the xbpmap location (not done yet).
+
 City packs (`TEXTURE.DAT resources/city/*.ppf`) have **no** object area in their slots: their
 descriptors live in the resident city files. Not decoded yet.
 

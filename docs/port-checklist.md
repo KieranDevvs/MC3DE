@@ -138,9 +138,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       draw semantics: header fields, glyph offsets and the `_NNs` outline pages (docs/formats/strings.md)
 - [ ] F-07 `texture/` folder and `vehicle/shared_texture`, `shared_stripes` (vinyls, decals) decoded (partial: every `.tex`
       (1,718, incl. `texture/`) converts; `resources/vehicle/decal.ppf` gives 143 textures from its slots' object
-      areas; `shared_tex.ppf` only 4 of 21 slots: slots 0-16 hold texel data without an object area, presumably
-      the 29 names in `tune/vehicle/customdata/shared_vehicle_textures.txt` described from resident car packs (not
-      traced); vinyl artwork packs are Flash `.pck` files (F-90))
+      areas; `shared_tex.ppf` only 4 of 21 slots: slots 0-16 hold texel data without an object area, laid out by
+      `psx2icon/shared_tex.xbpmap` (slot, offset, name, size) and described by the car packs' texture objects
+      (TEX0) — joining the two is the next step; vinyl artwork packs are Flash `.pck` files (F-90))
 - [ ] F-08 `psx2icon` memory-card icon (only for a faithful "save icon" look; optional)
 
 ### Models and geometry
