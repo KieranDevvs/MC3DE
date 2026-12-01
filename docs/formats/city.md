@@ -283,8 +283,16 @@ at 0x80 (vtable 0x62DC90): +0x04 → a block of 16 × 0x80 records (FUN_00394698
 dictionary, then 29 class lists: count s32 at +0x10 + 4k and pointer array at +0x84 + 4k, each element fixed up by
 the per-class jump table 0x65BA70 (FUN_0038F118). The elements are placed instances (e.g. class 0: 0x20 bytes:
 next / prev links +0x00 / +0x04, flags +0x08, +0x0C → an object whose word 0 looks like the `proptype_index` (0x62)
-and word 1 → the +0x08 manager, vtable +0x10, +0x14 → position (e.g. (−527, 10.25, −993) in San Diego)). Linking
-instances to their prop types (and so to their lights) is open (F-40).
+and word 1 → the +0x08 manager, vtable +0x10, …). Instance +0x0C is the **prop type**, stored inline in the
+library with the single-pack layout (`proptype_index` +0x00, name +0x08, light count +0x97, definitions +0xB0).
+
+The **lights are pre-built**: each lit instance points to its 0x24-byte light instances (fixed up by FUN_00390610 →
+FUN_0025A368 and added to the light grid there): world position +0x00, next in cell +0x0C, definition +0x1C, cell
+s16 +0x20, flags +0x22 (5 = active). The pointer sits at a per-class offset (from the class fixups in the jump
+table 0x65BA70): class 0 +0x14 (glow cards), 2 +0x2C (lights), 9 / 10 / 23 / 24 +0x18 (the base FUN_0038B840;
+street and traffic lights are class 10), 16 +0x80 (crane), 20 +0xB0 (buoys). City definitions vary in intensity
+(1, 50, 0, 1.9, 2.3…; range always 20). `mc3_assets::prop::library_lights` reads them: all 117 libraries,
+241,938 placed lights over every city / time / weather variant.
 
 ### `tune/effects/<city>_<time>_<weather>.mccolorfilter`
 
