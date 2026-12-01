@@ -105,6 +105,20 @@ pub enum Pass {
     /// City road reflectors (`shaderlib/city/road_reflector.shadert`): blend Cs (overwrite), alpha test ALWAYS, in the
     /// additive slot, so no z write; fog on.
     Overwrite,
+    /// City class-2 template materials (hdr_object / doublesided / double_sided_hdr_object) by mesh slot: their
+    /// states (normal blend, alpha test GREATER 22 of 128, failing texels discarded) over the slot's (city.md
+    /// "Class-2 templates"). Opaque slot: blend, z write.
+    TemplateOpaque,
+    /// Additive slot: blend, no z write.
+    TemplateAdditive,
+    /// Decal slot, doublesided: ABE off (no blend), alpha test, z write.
+    TemplateDecal,
+    /// Decal slot, hdr_object (alphablend 1): blend, z write.
+    TemplateDecalBlend,
+    /// Blend slot: the slot's pass / fail pair (AFAIL RGB only) with AREF 22 instead of 102.
+    TemplateBlend,
+    /// city_window_cutout (opaque / blend slots): (Cd − Cs)·As + Cs, z write where As < 125 / 128, colour only elsewhere.
+    TemplateCutout,
 }
 
 #[derive(Clone, Debug)]
@@ -254,6 +268,12 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
                 "card" => Pass::Card,
                 "water" => Pass::Water,
                 "overwrite" => Pass::Overwrite,
+                "templateopaque" => Pass::TemplateOpaque,
+                "templateadditive" => Pass::TemplateAdditive,
+                "templatedecal" => Pass::TemplateDecal,
+                "templatedecalblend" => Pass::TemplateDecalBlend,
+                "templateblend" => Pass::TemplateBlend,
+                "templatecutout" => Pass::TemplateCutout,
                 _ => Pass::Default,
             })
             .unwrap_or_default();

@@ -207,6 +207,18 @@ Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes
   `alphafunc always`, so these meshes replace the colour behind them instead of adding; depth write and fog are
   the slot's. The engine draws them in Pass::Overwrite (no blend, no z write) at the start of the additive slot.
   (The reflector studs use `shaderlib/road_reflector.shadert`, a normal blend; reflectors.md.)
+- Class-2 templates (tag 0x7A1FC8, template (flags >> 15) & 0x7F; `ModelLoader.TemplatePass`): FUN_002B3B30 applies
+  the template's states over the slot's and restores exactly the template's state mask afterwards. Slot states
+  (FUN_00256268, after the defaults reset; AFAIL KEEP unless set): opaque (pass 2) ABE 1, ALPHA 0x0A (Cs), ATST
+  ALWAYS, z write; additive (4) ABE 1, 0x48, ALWAYS, no z write; decal (8) ABE 0, ALWAYS, z write; blend (0x40)
+  blend set 0 (normal), GREATER AREF 0xCC, AFAIL 3 (RGB only). Templates 5 `hdr_object`, 6 `doublesided`, 7
+  `double_sided_hdr_object` set blendset normal, alpharef 45 (AREF 22) and GREATER (5 also alphablend 1), so in
+  the opaque / additive slots they blend normally with texels at alpha ≤ 22 / 128 discarded (z write per slot),
+  in the decal slot 6 / 7 alpha-test without blending and 5 blends, and in the blend slot the pass / fail pair
+  uses AREF 22. Template 3 `city_window_cutout`: ps2blend Cd Cs As Cs ((Cd − Cs)·As + Cs), alpharef 250
+  (AREF 125), LESS, failalpha RGB only (every texel draws colour, only those below 125 write depth). Counts per
+  slot: the exporter's "class-2 template materials by slot" warning (Tokyo: 4,518 hdr_object parts in the additive
+  slot).
 - `tune/<city>_<time>_<weather>.gma` (36 + 4 `_garage`, 768 bytes): three 256-byte ramps (R, G, B; e.g. sd dusk
   clear starts 0, 0, 1, 2, 3, 5 … and ends at 255): per-variant gamma / colour lookup tables. The executable
   contains no `gma` string at all, so the PS2 game never reads them (likely for another platform's build).

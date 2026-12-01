@@ -868,9 +868,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       Tokyo t5 `hdr_object` 4,518 in the additive slot, 506 opaque; t6 `doublesided` 922 opaque, 753 blend. FUN_002B3B30
       saves and restores exactly the template's state mask (template +8), so a template's states replace the slot's:
       t5 / t6 / t7 make every slot blend normally with alpha test GREATER 22 / 128 (alpharef 45); t5 sets alphablend 1
-      and colorwrite rgba, t6 colorwrite rgb and cull none. Next: confirm the opaque slot's ABE and AFAIL (FUN_00256268)
-      and template 3 (`city_window_cutout`), then per-slot pipeline variants (opaque / additive / decal / blend with
-      AREF 22))
+      and colorwrite rgba, t6 colorwrite rgb and cull none. Ported (city.md "Class-2 templates"): the slot states
+      traced in FUN_00256268 and the per-slot passes Template{Opaque, Additive, Decal, DecalBlend, Blend, Cutout};
+      e.g. Atlanta's overpass railings now cut out and Tokyo's signs no longer add. Interim: template materials draw
+      after their slot's other meshes instead of interleaved in mesh order; city_window_cutout of the blend slot draws
+      with the opaque slot's; template 8 `doublesided_prop` (cull none only) and the sky slot keep the slot state)
 - [ ] R-09 All city shader types (F-34): water, reflectors, scrolling/animated textures, light shafts, specular
 - [ ] R-10 Daytime window reflections (`city_window_daytime`: env-map + `city_reflect_ci`); also `city_specular`
       (from F-34: pass 1 the base texture at basecolor 127, colorwrite rgb, fog; pass 2 `ps2microcode city_reflect_ci`,
@@ -892,7 +894,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       mcColorFilter is drawn (F-40); the `.gma` ramps are never read by the PS2 executable (no `gma` string).
       Moved: the ambient / directional / skylight parameters to R-13; `Brightness` (+0x134) has no reader on the
       lighting object (FUN_00255068's +0x174 read, from the car-light code at 0x3107AC, is on a glow object; R-15))
-- [ ] R-15 Glow/bloom, light flares, starfield (`.mcglow`, `.mcfbglowparams`, `.mcstarfield`) (lead: FUN_00255068,
+- [ ] R-15 Glow/bloom, light flares, starfield (`.mcglow`, `.mcfbglowparams`, `.mcstarfield`) (lead: the class-2
+      `hdr_object` materials write framebuffer alpha (colorwrite rgba) and now draw normal-blended with alpha test
+      GREATER 22 (R-08), so low-alpha light quads (e.g. Tokyo's canopy lights) are discarded in the base pass; whether
+      a later glow pass draws them from destination alpha is not traced; lead: FUN_00255068,
       called from the car-light code at 0x3107AC / 0x31089C / 0x31098C, lerps glow-object fields +0x170 / +0x174 /
       +0x180 / +0x184 and draws through FUN_002541B0 / FUN_00251AA8)
       (partial: `.mcfbglowparams` fields and blur kernel traced, pass chain outlined in docs/formats/glow.md)

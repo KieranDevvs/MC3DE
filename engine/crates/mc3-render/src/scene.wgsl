@@ -176,6 +176,48 @@ fn fs_translucent(in: VertexOut) -> @location(0) vec4<f32> {
 // AREF slot by the instance/placement renderer begin (0x256984) and converted as (v + (v >> 7)) >> 1 = 102 of 128.
 const CITY_BLEND_ALPHA_REF: f32 = 102.0 / 128.0;
 
+// City class-2 templates hdr_object / doublesided / double_sided_hdr_object: alpharef 45 → (45 + (45 >> 7)) >> 1 = 22
+// of 128, alphafunc GREATER (city.md "Class-2 templates").
+const TEMPLATE_ALPHA_REF: f32 = 22.0 / 128.0;
+// city_window_cutout: alpharef 250 → 125 of 128, alphafunc LESS, failalpha RGB only.
+const CUTOUT_ALPHA_REF: f32 = 125.0 / 128.0;
+
+@fragment
+fn fs_template_pass(in: VertexOut) -> @location(0) vec4<f32> {
+    let c = shade(in);
+    if (c.a <= TEMPLATE_ALPHA_REF) {
+        discard;
+    }
+    return fogged(in, c);
+}
+
+@fragment
+fn fs_template_fail(in: VertexOut) -> @location(0) vec4<f32> {
+    let c = shade(in);
+    if (c.a > TEMPLATE_ALPHA_REF) {
+        discard;
+    }
+    return fogged(in, c);
+}
+
+@fragment
+fn fs_cutout_pass(in: VertexOut) -> @location(0) vec4<f32> {
+    let c = shade(in);
+    if (c.a >= CUTOUT_ALPHA_REF) {
+        discard;
+    }
+    return fogged(in, c);
+}
+
+@fragment
+fn fs_cutout_fail(in: VertexOut) -> @location(0) vec4<f32> {
+    let c = shade(in);
+    if (c.a < CUTOUT_ALPHA_REF) {
+        discard;
+    }
+    return fogged(in, c);
+}
+
 @fragment
 fn fs_city_blend_pass(in: VertexOut) -> @location(0) vec4<f32> {
     let c = shade(in);

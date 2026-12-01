@@ -124,6 +124,12 @@ struct Pipelines {
     city_blend_fail: wgpu::RenderPipeline,
     translucent: wgpu::RenderPipeline,
     overwrite: wgpu::RenderPipeline,
+    template_blend_z: wgpu::RenderPipeline,
+    template_blend_noz: wgpu::RenderPipeline,
+    template_test_z: wgpu::RenderPipeline,
+    template_fail: wgpu::RenderPipeline,
+    cutout_pass: wgpu::RenderPipeline,
+    cutout_fail: wgpu::RenderPipeline,
     /// Dynamic quads (the roadside debris draw, FUN_001CEED0 pass 8): TEST ATE, ATST GREATER, AREF 5, AFAIL
     /// FB_ONLY, ZTST GEQUAL; ZBUF write on; ALPHA 0x44 (normal blend); frame alpha masked. Drawn as a passing
     /// pass (blend + depth) and a failing pass (blend only).
@@ -269,6 +275,11 @@ impl Renderer {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
             alpha: wgpu::BlendComponent::REPLACE,
         };
+        // GS ALPHA (Cd − Cs)·As + Cs (city_window_cutout's ps2blend Cd Cs As Cs).
+        let inverse = wgpu::BlendState {
+            color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::OneMinusSrcAlpha, dst_factor: wgpu::BlendFactor::SrcAlpha, operation: wgpu::BlendOperation::Add },
+            alpha: wgpu::BlendComponent::REPLACE,
+        };
         let additive = wgpu::BlendState {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
             alpha: wgpu::BlendComponent::REPLACE,
@@ -355,6 +366,15 @@ impl Renderer {
             translucent: make("translucent", "fs_translucent", Some(normal), true),
             // City road reflectors: overwrite (no blend), alpha ignored, no z write (the additive slot's).
             overwrite: make("overwrite", "fs_opaque", None, false),
+            // City class-2 templates (normal blend, alpha test GREATER 22, failing texels discarded), by slot.
+            template_blend_z: make("template-blend-z", "fs_template_pass", Some(normal), true),
+            template_blend_noz: make("template-blend-noz", "fs_template_pass", Some(normal), false),
+            template_test_z: make("template-test-z", "fs_template_pass", None, true),
+            // Blend slot: failing texels still write colour (AFAIL RGB only), not depth.
+            template_fail: make("template-fail", "fs_template_fail", Some(normal), false),
+            // city_window_cutout: (Cd − Cs)·As + Cs = Cs·(1 − As) + Cd·As.
+            cutout_pass: make("cutout-pass", "fs_cutout_pass", Some(inverse), true),
+            cutout_fail: make("cutout-fail", "fs_cutout_fail", Some(inverse), false),
             // The debris draws with the VU fog bit clear (GU-26): pass 4 ends with FUN_00253F48 setting it off
             // and no pass-8 object before slot 0xB sets it, so these layers are unfogged.
             dynamic: make_with("dynamic", "vs_unfogged", "fs_blend_pass", Some(normal), true),
@@ -715,9 +735,13 @@ impl Renderer {
             // The game's pass order: 0x2 opaque, 0x4 additive, 0x8 decal, 0x40 blend (FUN_0024A810); non-city
             // models (default state) after the opaque pass.
             let p = &self.pipelines;
-            let steps: [(Pass, &wgpu::RenderPipeline); 14] = [
+            let steps: [(Pass, &wgpu::RenderPipeline); 22] = [
                 (Pass::Sky, &p.sky),
                 (Pass::Opaque, &p.opaque),
+                // Class-2 template materials of the opaque slot (and city_window_cutout of the opaque / blend slots).
+                (Pass::TemplateOpaque, &p.template_blend_z),
+                (Pass::TemplateCutout, &p.cutout_pass),
+                (Pass::TemplateCutout, &p.cutout_fail),
                 // City water: drawn in the opaque slot with its own blended passes (same state as PropDefault).
                 (Pass::Water, &p.prop_default),
                 (Pass::Train, &p.train_pass),
@@ -729,9 +753,14 @@ impl Renderer {
                 // The additive slot (0x4): road reflectors overwrite, the rest add.
                 (Pass::Overwrite, &p.overwrite),
                 (Pass::Additive, &p.additive),
+                (Pass::TemplateAdditive, &p.template_blend_noz),
                 (Pass::Decal, &p.opaque),
+                (Pass::TemplateDecal, &p.template_test_z),
+                (Pass::TemplateDecalBlend, &p.template_blend_z),
                 (Pass::Blend, &p.city_blend_pass),
                 (Pass::Blend, &p.city_blend_fail),
+                (Pass::TemplateBlend, &p.template_blend_z),
+                (Pass::TemplateBlend, &p.template_fail),
                 (Pass::Translucent, &p.translucent),
             ];
             for (step, pipeline) in steps {

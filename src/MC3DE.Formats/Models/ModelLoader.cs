@@ -20,7 +20,7 @@ public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, 
 /// </code>
 /// </summary>
 /// Sky: the "skyhat" meshes (object 0x7A0148: +4 -> name, +0x0C count, +0x10.. meshes), drawn first around the camera.
-public enum CityPass { Opaque, Decal, Additive, Blend, Sky, Prop, Card, PropDefault, Water, Overwrite }
+public enum CityPass { Opaque, Decal, Additive, Blend, Sky, Prop, Card, PropDefault, Water, Overwrite, TemplateOpaque, TemplateAdditive, TemplateDecal, TemplateDecalBlend, TemplateBlend, TemplateCutout }
 
 /// <summary>A model assembled from a .type at one LOD level.</summary>
 public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnlyList<ModelPart> Parts, IReadOnlyList<string> Warnings)
@@ -474,6 +474,26 @@ public sealed class ModelLoader
         return new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) { SpawnShift = CarDefinition.ReadSpawnShift(data), DrivingRumble = CarDefinition.ReadDrivingRumble(data) };
     }
 
+    /// <summary>
+    /// The pass a class-2 template material draws in, given its mesh slot (city.md "Class-2 templates"): the template's
+    /// states replace the slot's (FUN_002B3B30 saves and restores exactly the template's state mask). Slot states
+    /// (FUN_00256268; slots 2 / 3 start from the defaults, AFAIL KEEP): opaque ABE 1, Cs, ALWAYS, z write; additive
+    /// ABE 1, add, ALWAYS, no z write; decal ABE 0, ALWAYS, z write; blend normal, GREATER 0xCC, AFAIL RGB only.
+    /// Templates 5 hdr_object / 7 double_sided_hdr_object / 6 doublesided set blendset normal, alpharef 45 (AREF 22) and
+    /// alphafunc GREATER (5 also alphablend 1); template 3 city_window_cutout sets ps2blend Cd Cs As Cs, alpharef 250
+    /// (AREF 125), alphafunc LESS and failalpha RGB only. Null keeps the slot (other templates, or the sky slot).
+    /// </summary>
+    internal static CityPass? TemplatePass(int template, CityPass slot) => (template, slot) switch
+    {
+        (5 or 6 or 7, CityPass.Opaque) => CityPass.TemplateOpaque,
+        (5 or 6 or 7, CityPass.Additive) => CityPass.TemplateAdditive,
+        (5, CityPass.Decal) => CityPass.TemplateDecalBlend,
+        (6 or 7, CityPass.Decal) => CityPass.TemplateDecal,
+        (5 or 6 or 7, CityPass.Blend) => CityPass.TemplateBlend,
+        (3, CityPass.Opaque or CityPass.Blend) => CityPass.TemplateCutout,
+        _ => null,
+    };
+
     /// <summary>The `Class` of a vehicle's `Vehicle { Name … Class … }` block in `vehicle.lst` (upper case), or null.</summary>
     internal static string? VehicleListClass(string text, string name)
     {
@@ -712,7 +732,9 @@ public sealed class ModelLoader
             if (namedMeshes.TryGetValue(mesh, out var named)) namedPasses[$"{named} {pass}"] = namedPasses.GetValueOrDefault($"{named} {pass}") + 1;
             foreach (var t in texList)
                 if (t is not null && templateKeys.TryGetValue(t, out var ti)) templateSlots[$"t{ti} {pass}"] = templateSlots.GetValueOrDefault($"t{ti} {pass}") + 1;
-            CityPass? Override(string? t) => t is not null && overridePasses.TryGetValue(t, out var op) ? op : null;
+            CityPass? Override(string? t) => t is null ? null
+                : overridePasses.TryGetValue(t, out var op) ? op
+                : templateKeys.TryGetValue(t, out var ti) ? TemplatePass(ti, pass) : null;
             var groups = Enumerable.Range(0, m.Materials.Count).GroupBy(k => k < texList.Count ? Override(texList[k]) : null).ToList();
             if (groups.Count == 1 && groups[0].Key is { } only)
             {
