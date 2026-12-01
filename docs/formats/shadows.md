@@ -32,7 +32,9 @@ Loading: FUN_00566A70 keeps `model/bound` and `model/bikeshadow` as edge meshes 
 (FUN_0031B060) and the texture `vp_shadow` in DAT_00715D18; FUN_00566B30 releases them. Other models carry their
 own hull: the `.mod` reader FUN_002A5420 loads an optional edge mesh (FUN_0031B0D0) into model +0x6C (e.g. the
 `*_em.mod` / `*.em` pairs in `model/`: checkpoint flags, arrows, bombs). The code that draws these hulls is not
-found yet: no other function reads DAT_00715D10..18 directly, so it goes through the model / car objects.
+found yet: no other function reads DAT_00715D10..18 directly, and the only direct calls into the edge-mesh code
+(0x31B000..0x31D200) come from the loaders and the parser FUN_0031B4C8 itself, so drawing goes through the
+edge-mesh object's virtual functions, reached from the car / model objects.
 
 A closed hull with an edge → triangle adjacency table is the input of a **stencil shadow volume**: the silhouette
 edges (one adjacent triangle facing the light, the other away) are extruded away from the light. So the PS2 car
