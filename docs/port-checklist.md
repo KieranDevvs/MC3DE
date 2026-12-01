@@ -257,7 +257,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-62 Surface types and their sound/particle links (`.sndsurfacesoundlistentry`)
       (partial: surface fields incl. ptxindex/ptxthreshold/SndFx traced (vehicle-physics.md); sound links done
       (A-05); particle index 6 = water splash traced; the other particle indices wait on the particle system X-19)
-- [ ] F-63 Special abilities (`.specialability`: Agro, Roar, Zone) and powerups (`.mcpowerup`, `tune/powerup`)
+- [x] F-63 Special abilities (`.specialability`: Agro, Roar, Zone) and powerups (`.mcpowerup`, `tune/powerup`):
+      all fields traced incl. the embedded time warper and `.timewarper` (abilities.md); behaviour is X-10
 
 ### Gameplay data
 - [ ] F-70 Race definitions (`.rac` 925, `.srac`, `tune/race/*.race`), checkpoints (`tune/checkpoint`)
