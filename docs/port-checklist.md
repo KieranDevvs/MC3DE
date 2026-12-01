@@ -301,6 +301,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       templates; 33 mapped from instances naming their template, the city census adds the city classes, and the
       other 29 are instantiated by no shipped data (overview.md "Shader classes")
 - [ ] X-07 Geometry/other polymorphic classes (manager 4 byte 0-3, managers 0/1/2/5/7)
+      (partial: manager 4 is texture references, its classes 0-3 traced; manager 2 is the texture library;
+      managers 0/1/3/5 still unnamed)
 - [ ] X-08 Car physics: integration step, tyre model, suspension, drivetrain, gears, aero, nitrous, damage
 - [ ] X-09 Collision: world vs car, car vs car, car vs props/peds; response and damage
 - [ ] X-10 Special abilities (Agro, Roar, Zone), slipstream, hydraulics, burnouts, two-wheel driving

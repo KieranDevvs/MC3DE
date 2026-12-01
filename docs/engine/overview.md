@@ -79,9 +79,9 @@ a file is being fixed up:
 |---|---|---|---|
 | 0 | `0x2A8680` | | |
 | 1 | `0x2AF8F0` | `0x626DD8` | |
-| 2 | `0x2BA110` | | |
+| 2 | `0x2BA110` | | the **texture library** (`DAT_0070E56C`): vt+0x0C looks a texture up by name (`vp_shadow.tex`, `fx_car_neon_glow`), FUN_002B66F0 resolves bindings, FUN_002B5E20 makes runtime textures |
 | 3 | `0x2AF768` | `0x635CB0` | texture-ish objects (`DAT_00615E48` in city fixup) |
-| 4 | `0x596240` | `0x635C70` | polymorphic **geometry** objects: vfn `+0x24` = `0x2BA6C8`, switch on byte `+4` (0..3) |
+| 4 | `0x596240` | `0x635C70` | polymorphic **texture references**: vfn `+0x24` = `0x2BA6C8` (named `Geometry_FixupPoly` in the symbols; it is not geometry), switch on byte `+4`: 0 = image (vtable 0x627280; four 12-byte level slots at +0x48, data pointer +0x78, level count +0x86); 1 = no fixup; 2 = **named binding** (vtable 0x627040: `+8` name, `+0xC` texture, resolved through the texture library; the packed tag 0x007A1260 objects); 3 = **runtime texture** (vtable 0x626FC8: a binding whose texture is made by FUN_002B5E20 from the u16 pair at +0x10, e.g. the car trim texture) |
 | 5 | `0x3B3568` | `0x62E510` | |
 | 6 | `0x3B37C0` | `0x62E528` | polymorphic **shaders**: vfn `+0x14` = `0x3B47B0`, switch on `u32 +4 & 0x7F` |
 | 7 | `0x3B5C28` | | VU1 microcode registry (`FUN_002AEA70(name, program)`) |
