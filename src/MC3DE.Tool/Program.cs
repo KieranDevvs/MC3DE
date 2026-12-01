@@ -583,7 +583,7 @@ setup.SetAction(r =>
         string dest = Path.Combine(game.FullName, e.Path.Replace('/', Path.DirectorySeparatorChar));
         if (File.Exists(dest) && new FileInfo(dest).Length == e.Size) { done += e.Size; continue; }
         Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-        Console.WriteLine($"extract {e.Path} ({e.Size / 1048576.0:N0} MB)");
+        Console.WriteLine($"extract {e.Path} ({e.Size / 1048576.0:N0} MB) [{100.0 * done / Math.Max(1, total):N0}% done]");
         string part = dest + ".part";
         using (var o = File.Create(part)) iso.CopyTo(e, o, n => done += n);
         File.Move(part, dest, overwrite: true);
@@ -593,6 +593,7 @@ setup.SetAction(r =>
     // Engine exports: cities + collision, audio/tunes/car physics, strings, and every car.
     var outDir = r.GetValue(engineOpt)!; outDir.Create();
     string assetsDat = Path.Combine(game.FullName, "ASSETS.DAT");
+    var sw = System.Diagnostics.Stopwatch.StartNew();
     int Run(params string[] a) { Console.WriteLine($"> mc3de {string.Join(' ', a)}"); return rootRef!.Parse(a).Invoke(); }
     int rc = Run("world", assetsDat, outDir.FullName);
     rc |= Run("audio", assetsDat, Path.Combine(outDir.FullName, "audio"));
@@ -603,8 +604,13 @@ setup.SetAction(r =>
     using (var assets = GameArchive.Open(assetsDat))
         cars = assets.Entries.Select(e => Path.GetFileName(e.Name)).Where(n => n.StartsWith("vp_", StringComparison.OrdinalIgnoreCase) && n.EndsWith(".dat", StringComparison.OrdinalIgnoreCase))
             .Select(n => n.ToLowerInvariant()).Distinct().Order().ToList();
-    foreach (var vp in cars)
+    for (int i = 0; i < cars.Count; i++)
+    {
+        string vp = cars[i];
+        Console.WriteLine($"[car {i + 1}/{cars.Count}]");
         rc |= Run("gltf", assetsDat, vp + ":car", Path.Combine(outDir.FullName, Path.GetFileNameWithoutExtension(vp) + ".glb"));
+    }
+    Console.WriteLine($"Exports took {sw.Elapsed.TotalSeconds:N0} s.");
     Console.WriteLine(rc == 0 ? $"Setup complete: run the engine with {Path.Combine(outDir.FullName, "atlanta_midnight_clear.glb")}" : "Setup finished with errors (see above).");
     return rc;
 });

@@ -132,7 +132,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] P-08 Export is deterministic and incremental (re-run only what changed)
 - [x] P-09 Support NTSC-U (SLUS) / other regions, or explicitly reject them with a message (rejected: every
       address and layout is reversed from SLES_537.17, so `DiscCheck` names the region found and stops)
-- [ ] P-10 Export runs in a reasonable time for the whole disc (progress reporting, parallelism)
+- [x] P-10 Export runs in a reasonable time for the whole disc (progress reporting, parallelism): measured on
+      the dev machine, world 55 s (36 variants), audio 4 s, strings and each of the 94 cars under 1 s; the whole
+      setup export step took 69 s; setup prints per-file, per-variant and per-car progress. Parallelism not needed
+      (archives are read through one seekable stream each, so it would need one reader per worker)
 
 ## 2. Asset formats — decode and export (`F`)
 
