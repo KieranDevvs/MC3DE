@@ -41,6 +41,7 @@ struct VertexIn {
     @location(6) m1: vec4<f32>,
     @location(7) m2: vec4<f32>,
     @location(8) m3: vec4<f32>,
+    @location(9) tint: vec4<f32>,
 };
 
 struct VertexOut {
@@ -57,7 +58,7 @@ fn vs_main(v: VertexIn) -> VertexOut {
     let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
     var out: VertexOut;
     out.clip = camera.view_proj * model * vec4<f32>(v.position, 1.0);
-    out.color = v.color;
+    out.color = v.color * v.tint;
     out.uv0 = v.uv0;
     out.uv1 = v.uv1;
     out.normal = (model * vec4<f32>(v.normal, 0.0)).xyz;
@@ -106,6 +107,16 @@ fn fs_blend_pass(in: VertexOut) -> @location(0) vec4<f32> {
     // Pass 0x40 / default: alpha test GREATER AREF; passing texels blend and write depth.
     let c = shade(in);
     if (c.a <= material.alpha_ref) {
+        discard;
+    }
+    return fogged(in, c);
+}
+
+@fragment
+fn fs_translucent(in: VertexOut) -> @location(0) vec4<f32> {
+    // road_reflector.shadert: ps2blend Cs Cd As Cd (normal blend), alpharef 0 (GREATER).
+    let c = shade(in);
+    if (c.a <= 0.0) {
         discard;
     }
     return fogged(in, c);

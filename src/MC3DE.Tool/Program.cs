@@ -673,6 +673,9 @@ setup.SetAction(r =>
     // Trains (F-43): each city's road graph (<city>_city.aib, the tracks), the train vehicles' bounds (car lengths)
     // and their models.
     rc |= Run("extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "_city.aib");
+    // Road reflectors (F-44): the reflector rails and the stud model.
+    rc |= Run("extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "_reflector.ait");
+    rc |= Run("gltf", assetsDat, "fx/fx_reflector/fx_reflector.type", Path.Combine(outDir.FullName, "fx_reflector.glb"));
     List<string> trainTypes;
     using (var assets = GameArchive.Open(assetsDat))
         trainTypes = assets.Entries.Where(e => e.Name.StartsWith("tune/city/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".traintype", StringComparison.OrdinalIgnoreCase))

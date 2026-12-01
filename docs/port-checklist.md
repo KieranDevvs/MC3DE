@@ -109,8 +109,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       location list (FUN_0028A7E0, F-75) and race state
 - [ ] GU-22 Trains: cars drawn in the opaque pass (texture alpha ignored) instead of `train.shadert`'s three PS2
       passes (alpharef 5 with failalpha depthonly over a 22,22,22 rgb-only base pass; the reflection pass's `none`
-      texture handling not traced) (R-08/R-09); a `type: box` bound's box taken as centroid ± size / 2 (the box
-      bound reader is not traced; Tokyo's train uses one); train cars are not render-interpolated (E-04)
+      texture handling not traced) (R-08/R-09); a `type: box` bound's box taken as centroid ± size / 2 (the reader,
+      FUN_0046D8A0 → FUN_0046DB00, makes the 8 vertices centroid + corner[i] × size from a corner table at 0x6D9138
+      filled at run time, initialiser not found; Tokyo's train uses one); train cars are not render-interpolated (E-04)
+- [ ] GU-23 Road reflectors: the PS2 frustum tests (VU `vclip` against matrices at 0x70000790 / 0x700007D0 with the
+      rail half-length / 0.3 as w) done as sphere-vs-frustum tests with those radii; the per-draw colour register
+      (DAT_70000080) applied as a per-instance multiplier on the model's vertex colour; tan(fov / 2) taken from the
+      engine's projection (the game reads the camera's fov in degrees at camera +0x19C)
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of
@@ -227,7 +232,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [x] F-43 Trains/trams (`.train`, `.traintype`) and their tracks: tracks built from the road graph's railway
       roads, placement, run/brake/wait/reverse movement and car poses ported (`mc3::trains`, trains.md); train
       sounds stay with A-05, materials with GU-22
-- [ ] F-44 Reflectors and street-light flares (`<city>_reflector.ait`, `.mcspotlight`)
+- [ ] F-44 Reflectors and street-light flares (`<city>_reflector.ait`, `.mcspotlight`) (partial: road reflectors
+      traced and drawn (reflectors.md, `mc3::reflectors`, GU-23); street-light flares / `.mcspotlight` open)
 
 ### Animation and cutscenes
 - [ ] F-50 `.anim` (1,597) and `.sanim` (21) skeletal animation

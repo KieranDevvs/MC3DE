@@ -8,6 +8,7 @@ use anyhow::{Context, Result, bail};
 use glam::{Mat4, Vec3};
 use std::path::Path;
 
+pub mod reflector;
 pub mod roadgraph;
 pub mod train;
 pub mod tune;
@@ -79,6 +80,8 @@ pub enum Pass {
     Blend,
     /// The city's sky hat: drawn first, centred on the camera, no depth write, no fog.
     Sky,
+    /// Normal blending with alpha test GREATER 0 (`road_reflector.shadert`: alpharef 0), drawn after the city.
+    Translucent,
 }
 
 #[derive(Clone, Debug)]

@@ -31,6 +31,7 @@ mod hud;
 mod impact_sound;
 mod input;
 mod sound;
+mod reflectors;
 mod trains;
 mod vehicle;
 mod wheel_sound;
@@ -196,6 +197,8 @@ struct Environment {
     clear_color: [f32; 3],
     /// Full-screen colour filter from effects/<stem>.mccolorfilter (see [`color_filter`]).
     color_filter: [f32; 4],
+    /// `mAmbientLight` rgb (parFileIO +0xA0), used by the road reflectors.
+    ambient: [f32; 3],
 }
 
 /// `tune/effects/<stem>.mccolorfilter`, the mcColorFilter tune (fields registered by FUN_001DDB78, object built by
@@ -230,6 +233,7 @@ impl Environment {
             fog_max: 1.0 - par.f32("fog_clamp", 1.0).clamp(0.0, 1.0),
             clear_color: clear.to_array(),
             color_filter: color_filter(&dir, stem),
+            ambient: par.vec3("mAmbientLight", Vec3::ZERO).to_array(),
         })
     }
 }
@@ -293,6 +297,8 @@ struct Game {
     car_tune: Option<crate::carsim::tune::CarTune>,
     /// The city's trains (F-43), when it has any and their data is exported.
     trains: Option<trains::CityTrains>,
+    /// The city's road reflectors (F-44): studs, their model (one instance per stud slot) and its renderer id.
+    reflectors: Option<(reflectors::ReflectorField, Scene, Option<ModelId>)>,
 }
 
 const CITIES: [&str; 4] = ["atlanta", "detroit", "sd", "tokyo"];
@@ -336,9 +342,11 @@ impl Game {
             car_path: args.car.clone(),
             car_tune: load_car_tune(args),
             trains: None,
+            reflectors: None,
         };
         if let Some((city, _, _)) = game.variant.clone() {
             game.trains = game.load_trains(&city);
+            game.reflectors = game.load_reflectors(&city).map(|(f, s)| (f, s, None));
         }
         if let Some(env) = &game.env {
             log::info!("environment: fog {:?} {:.0}..{:.0} m (max {:.2}), sky {:?}, colour filter {:?}", env.fog_color, env.fog_start, env.fog_end, env.fog_max, env.clear_color, env.color_filter);
@@ -386,6 +394,43 @@ impl Game {
             self.car_model = Some(renderer.add_model(device, queue, car));
         }
         self.upload_trains(renderer, device, queue);
+        self.upload_reflectors(renderer, device, queue);
+    }
+
+    fn upload_reflectors(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) {
+        if let Some((_, scene, id)) = &mut self.reflectors {
+            *id = Some(renderer.add_model(device, queue, scene));
+        }
+    }
+
+    /// `<assets>/city/<city>/<city>_reflector.ait` and the stud model `<data>/fx_reflector.glb`.
+    fn load_reflectors(&self, city: &str) -> Option<(reflectors::ReflectorField, Scene)> {
+        let assets = std::path::Path::new(self.tune_dir.as_deref()?).parent()?;
+        let path = assets.join("city").join(city).join(format!("{city}_reflector.ait"));
+        let model = self.scene_dir.join("fx_reflector.glb");
+        if !path.exists() || !model.exists() {
+            return None;
+        }
+        let load = || -> Result<(reflectors::ReflectorField, Scene)> {
+            let field = reflectors::ReflectorField::new(mc3_assets::reflector::Reflectors::load(&path)?);
+            let mut scene = Scene::load(&model)?;
+            let mut one = std::mem::take(&mut scene.instances);
+            for i in &mut one {
+                i.pass = mc3_assets::Pass::Translucent;
+            }
+            scene.instances = (0..field.capacity).flat_map(|_| one.iter().cloned()).collect();
+            Ok((field, scene))
+        };
+        match load() {
+            Ok(r) => {
+                log::info!("{city}: {} reflector rails, {} stud slots", r.0.data.rails.len(), r.0.capacity);
+                Some(r)
+            }
+            Err(e) => {
+                log::warn!("{city}: no reflectors: {e:#}");
+                None
+            }
+        }
     }
 
     fn upload_trains(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) {
@@ -449,6 +494,11 @@ impl Game {
             }
             self.trains = self.load_trains(city);
             self.upload_trains(renderer, device, queue);
+            if let Some((_, _, Some(id))) = &self.reflectors {
+                renderer.set_visible(*id, false);
+            }
+            self.reflectors = self.load_reflectors(city).map(|(f, s)| (f, s, None));
+            self.upload_reflectors(renderer, device, queue);
         }
         log::info!("switched to {stem} ({:.1}s)", t.elapsed().as_secs_f32());
         Ok(())
@@ -495,7 +545,18 @@ impl Game {
         (self.accumulator / PHYSICS_DT).clamp(0.0, 1.0)
     }
 
-    fn sync(&self, renderer: &Renderer, queue: &wgpu::Queue) {
+    fn sync(&self, renderer: &Renderer, queue: &wgpu::Queue, aspect: f32) {
+        if let Some((field, scene, Some(id))) = &self.reflectors {
+            let (proj, view, eye) = self.camera_matrices(aspect);
+            let ambient = self.env.map(|e| Vec3::from(e.ambient)).unwrap_or(Vec3::ZERO);
+            let (studs, colors) = field.studs(&reflectors::View { camera: eye, view_proj: proj * view, tan_half_fov: 1.0 / proj.y_axis.y, ambient });
+            // One stud per slot, each slot holding the model's instances.
+            let per = scene.instances.len() / field.capacity.max(1);
+            let base: Vec<glam::Mat4> = scene.instances[..per].iter().map(|i| i.transform).collect();
+            let mats: Vec<glam::Mat4> = studs.iter().flat_map(|m| base.iter().map(move |b| *m * *b)).collect();
+            let cols: Vec<[f32; 4]> = colors.iter().flat_map(|c| std::iter::repeat_n(*c, per)).collect();
+            renderer.set_instances_colored(queue, *id, &mats, &cols);
+        }
         if let Some(t) = &self.trains {
             for (i, m) in t.models.iter().enumerate() {
                 if let Some(id) = m.id {
@@ -518,17 +579,7 @@ impl Game {
     }
 
     fn frame(&self, aspect: f32) -> mc3_render::Frame {
-        let (proj, view, eye) = match (&self.chase, self.use_chase) {
-            (Some(chase), true) => match self.prev_cam {
-                Some((p0, f0)) => {
-                    let a = self.alpha();
-                    let fwd = f0.lerp(chase.forward(), a).try_normalize().unwrap_or(chase.forward());
-                    chase.matrices_at(aspect, p0.lerp(chase.render_position, a), fwd)
-                }
-                None => chase.matrices(aspect),
-            },
-            _ => self.fly.matrices(aspect),
-        };
+        let (proj, view, eye) = self.camera_matrices(aspect);
         let mut sky_view = view;
         sky_view.w_axis = glam::Vec4::W;
         let mut frame = mc3_render::Frame::new(proj * view, proj * sky_view, eye);
@@ -541,6 +592,21 @@ impl Game {
             frame.color_filter = env.color_filter;
         }
         frame
+    }
+
+    /// Projection, view and eye position of the active camera (chase or fly).
+    fn camera_matrices(&self, aspect: f32) -> (glam::Mat4, glam::Mat4, Vec3) {
+        match (&self.chase, self.use_chase) {
+            (Some(chase), true) => match self.prev_cam {
+                Some((p0, f0)) => {
+                    let a = self.alpha();
+                    let fwd = f0.lerp(chase.forward(), a).try_normalize().unwrap_or(chase.forward());
+                    chase.matrices_at(aspect, p0.lerp(chase.render_position, a), fwd)
+                }
+                None => chase.matrices(aspect),
+            },
+            _ => self.fly.matrices(aspect),
+        }
     }
 
     fn status(&self) -> String {
@@ -616,8 +682,8 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     if args.camera.is_some() {
         game.use_chase = false;
     }
-    game.sync(&renderer, &queue);
     let (w, h) = args.size;
+    game.sync(&renderer, &queue, w as f32 / h.max(1) as f32);
     // --overlay draws the debug overlay (E-09) into the screenshot.
     let mut ui = mc3_render::ui::UiLayer::with_white(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
     let mut sprites = load_hud(&mut ui, &device, &queue, &game).map(|hd| hud_sprites(&hd, &game, w, h)).unwrap_or_default();
@@ -800,9 +866,9 @@ impl App {
             }
             _ => return,
         };
-        self.game.sync(&g.renderer, &g.queue);
-        let view = frame.texture.create_view(&Default::default());
         let aspect = g.config.width as f32 / g.config.height.max(1) as f32;
+        self.game.sync(&g.renderer, &g.queue, aspect);
+        let view = frame.texture.create_view(&Default::default());
         if let Some(chase) = &mut self.game.chase {
             chase.aspect = aspect;
         }

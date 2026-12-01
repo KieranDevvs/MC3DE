@@ -110,7 +110,18 @@ struct Pipelines {
     /// The city blend pass (0x40) uses its own reference, DAT_00615B3C.
     city_blend_pass: wgpu::RenderPipeline,
     city_blend_fail: wgpu::RenderPipeline,
+    translucent: wgpu::RenderPipeline,
     color_filter: wgpu::RenderPipeline,
+}
+
+/// Bytes per instance: a 4x4 matrix and an RGBA colour multiplier.
+const INSTANCE_STRIDE: u64 = 80;
+
+fn instance_data(transform: &Mat4, color: [f32; 4]) -> [f32; 20] {
+    let mut d = [0.0; 20];
+    d[..16].copy_from_slice(&transform.to_cols_array());
+    d[16..].copy_from_slice(&color);
+    d
 }
 
 pub struct Renderer {
@@ -193,8 +204,9 @@ impl Renderer {
 
         const VERTEX_ATTRS: [wgpu::VertexAttribute; 5] =
             wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2, 4 => Float32x2];
-        const INSTANCE_ATTRS: [wgpu::VertexAttribute; 4] =
-            wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4];
+        // Instance: model matrix columns, then a colour multiplier (PS2 scale, 1 = neutral).
+        const INSTANCE_ATTRS: [wgpu::VertexAttribute; 5] =
+            wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4];
         // One pipeline per GS render state (city passes from FUN_00256268): fragment entry point (alpha test),
         // blend equation and depth write.
         let normal = wgpu::BlendState {
@@ -219,7 +231,7 @@ impl Renderer {
                         attributes: &VERTEX_ATTRS,
                     }),
                     Some(wgpu::VertexBufferLayout {
-                        array_stride: 64,
+                        array_stride: INSTANCE_STRIDE,
                         step_mode: wgpu::VertexStepMode::Instance,
                         attributes: &INSTANCE_ATTRS,
                     }),
@@ -280,6 +292,7 @@ impl Renderer {
             blend_pass: make("blend-pass", "fs_blend_pass", Some(normal), true),
             city_blend_pass: make("city-blend-pass", "fs_city_blend_pass", Some(normal), true),
             city_blend_fail: make("city-blend-fail", "fs_city_blend_fail", Some(normal), false),
+            translucent: make("translucent", "fs_translucent", Some(normal), true),
             color_filter,
         };
 
@@ -432,10 +445,10 @@ impl Renderer {
             }
             i = j;
         }
-        let matrices: Vec<[f32; 16]> = order.iter().map(|&i| scene.instances[i].transform.to_cols_array()).collect();
+        let matrices: Vec<[f32; 20]> = order.iter().map(|&i| instance_data(&scene.instances[i].transform, [1.0; 4])).collect();
         let instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("instances"),
-            contents: if matrices.is_empty() { &[0u8; 64] } else { bytemuck::cast_slice(&matrices) },
+            contents: if matrices.is_empty() { &[0u8; INSTANCE_STRIDE as usize] } else { bytemuck::cast_slice(&matrices) },
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
         self.models.push(GpuModel { material_groups, primitives, instance_buffer, order, batches, visible: true });
@@ -445,7 +458,16 @@ impl Renderer {
     /// Replaces a model's instance transforms (indexed like the scene's `instances`).
     pub fn set_instances(&self, queue: &wgpu::Queue, model: ModelId, transforms: &[Mat4]) {
         let m = &self.models[model.0];
-        let data: Vec<[f32; 16]> = m.order.iter().map(|&i| transforms[i].to_cols_array()).collect();
+        let data: Vec<[f32; 20]> = m.order.iter().map(|&i| instance_data(&transforms[i], [1.0; 4])).collect();
+        if !data.is_empty() {
+            queue.write_buffer(&m.instance_buffer, 0, bytemuck::cast_slice(&data));
+        }
+    }
+
+    /// Replaces a model's instance transforms and colour multipliers (indexed like the scene's `instances`).
+    pub fn set_instances_colored(&self, queue: &wgpu::Queue, model: ModelId, transforms: &[Mat4], colors: &[[f32; 4]]) {
+        let m = &self.models[model.0];
+        let data: Vec<[f32; 20]> = m.order.iter().map(|&i| instance_data(&transforms[i], colors[i])).collect();
         if !data.is_empty() {
             queue.write_buffer(&m.instance_buffer, 0, bytemuck::cast_slice(&data));
         }
@@ -560,7 +582,7 @@ impl Renderer {
             // The game's pass order: 0x2 opaque, 0x4 additive, 0x8 decal, 0x40 blend (FUN_0024A810); non-city
             // models (default state) after the opaque pass.
             let p = &self.pipelines;
-            let steps: [(Pass, &wgpu::RenderPipeline); 7] = [
+            let steps: [(Pass, &wgpu::RenderPipeline); 8] = [
                 (Pass::Sky, &p.sky),
                 (Pass::Opaque, &p.opaque),
                 (Pass::Default, &p.blend_pass),
@@ -568,6 +590,7 @@ impl Renderer {
                 (Pass::Decal, &p.opaque),
                 (Pass::Blend, &p.city_blend_pass),
                 (Pass::Blend, &p.city_blend_fail),
+                (Pass::Translucent, &p.translucent),
             ];
             for (step, pipeline) in steps {
                 pass.set_pipeline(pipeline);
