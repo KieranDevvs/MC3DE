@@ -26,7 +26,7 @@ the Corvette. Known so far:
 | Vtable | Count (Corvette) | Meaning |
 |---|---|---|
 | `0x007A0F98` | 11 | compiled mesh header (same layout as `*.mesh.pck` at 0x80) |
-| `0x007A1260` | 49 | bone/node transform (pointed to by named nodes) |
+| `0x007A1260` | 49 | shader texture binding `{vtable, u8 2, u16 1, ptr name, ptr texture}` (also what the named node records point at; not a transform) |
 | others | | bounding box (0x413C0), physics/tuning (0x49850: 1550 = mass in kg, 4.58 = length m), ... |
 
 - Header at 0x80: flag, 0x2C, pointer to the car object (0xD0, which names the car), then pointers into
@@ -34,8 +34,12 @@ the Corvette. Known so far:
 - **Car record** (~0x3B00): variant names (`default`, `blower2`, ...), then three **LOD descriptor
   pointers** followed by switch distances ending in 9999.0 (`CarDefinition.FindLodDescriptors`; found at
   ~0x3B80 in every car sampled). Embedded meshes before the 2nd descriptor are LOD 0.
-- **Nodes**: ~107 records `{ ptr name, u32 index, ptr data }` with the name string stored next to them:
-  bones (`axle_rear`, `whl_l0`, `hlbone_0`), glow points, kit attachment slots (`spoiler0..10`, `hood0..`).
+- **Nodes**: ~107 records of 0x18 bytes `{ ptr name, u32 index, u32 0, ptr data, char name[8] }`; the name pointer
+  points at the record's own +0x10 when the name fits in 8 bytes, longer names live elsewhere (so a few records
+  are followed by their name). In the 350Z: `arm_l0..r1` (indices 3-6), `axle_l0` 8, `whl_l0` 9, `axle_r0` 10,
+  `whl_r0` 11, `axle_l1` 12, `whl_l1` 13, `axle_r1` 14, `whl_r1` 15, `drop_shadow` 16, `trunk0` 17,
+  `glow_thirdbrakelight` 18, kit slots `spoiler0..19` (20-39), `hood0..`. The data pointer leads to a vtable
+  0x007A1260 object (a texture binding), so the bone rest transforms are elsewhere (F-15 open).
 - LOD 0 of the Corvette: body (19 materials, car space), glass (2 meshes), a small 2-material piece,
   the drop-shadow quad (flat), and bone-local pieces (pop-up headlights x2, rear axle) that need the
   skeleton to place.

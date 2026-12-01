@@ -181,6 +181,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [x] F-13 Car definition: shader table, texture bindings, LOD descriptors, mesh names, wheel positions
 - [x] F-14 Stock wheels from `.carcfg` (tyre model/profile/width, rim model/size)
 - [ ] F-15 Car skeleton / bone hierarchy (suspension arms, axles, pop-up lights, doors, hoods)
+      (partial: node records decoded (car-definition.md: names and indices incl. `drop_shadow` 16); the per-node
+      rest transforms and the mesh→node binding are not found yet)
 - [ ] F-16 Car LOD 1..n meshes and their switch distances
 - [ ] F-17 Car damage model (`.damage`, 79 files; deformation, detachable parts, `huddamage`)
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
