@@ -863,8 +863,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] G-10 Powerups (party/arcade modes: shield, icecube, etc.) if present in Remix single player
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade
 - [ ] G-12 Cheat codes (partial: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the
-      globals they set (cheats.md); the globals' consumers are traced only for `trythisathome` (DAT_00619D64: the
-      two-wheeler fire/smoke effect and its vehAudio +0x28 loop, audio.md "Cheat-only bike loop"); nothing ported)
+      globals they set and most consumers (cheats.md: unlock bypass, ability override and forced ability, bike fire,
+      rider head index, news preview URL); open: the unlock targets, `ontheroad`, the +0xAC0 counter, the rider-head
+      use, and porting the entry screen and effects)
 
 ## 12. Garage and customisation (`C`)
 

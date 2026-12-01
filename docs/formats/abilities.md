@@ -80,5 +80,23 @@ The player-vehicle setup builds it at 0x50BF38: FUN_002DA4B0(obj, owner +0xE8 sh
   types (≠ 0x10) start the powerup with that index from the list DAT_00618ADC +0x0C (vt+0x10 of its object), keeping
   the pickup position in +0x40.. and the type in +0x3C. So charges come from picking up powerups, not from a meter
   over time. Not traced yet: the `*StrikeIncrease` fields' use while an ability is active, the three abilities'
-  effects (Agro strike force / torque, Roar push, Zone time warp) and which ability a car gets.
+  effects (Agro strike force / torque, Roar push, Zone time warp).
+
+## Which ability a car gets
+
+The vehicle setup at 0x51038C asks three predicates of the car's vehicle-class entry (DAT_006E0170, stride 0x1C, built
+from `tune/vehicle/vehicle.lst`; +0x08 the class index, hud.md) and loads the first that holds into the ability
+object (+0xE4, through FUN_0050FC20) with its index at +0x30:
+
+| Predicate | Holds when (DAT_00619ACC = −1, the default) | Tune | Index |
+|---|---|---|---|
+| FUN_004B2030 | entry +0x0E = 0 and class ∈ {culture 0, performance 2, sportbike 6} | `vehicle\zone` | 0 |
+| FUN_004B2080 | class ∈ {suv 1, luxury 3, copcar 9} and entry +0x0E = 0 | `vehiclegro` | 1 |
+| FUN_004B20D8 | class ∈ {muscle 4, chopper 5} | `vehicleoar` | 2 |
+
+Classes 7 (dirtbike), 8 (atv) and 10 (copbike), and entries with +0x0E ≠ 0 outside muscle/chopper, get none of the
+three. The cheat codes `allin` / `dfens` / `Rjnr` set DAT_00619ACC to 0 / 1 / 2, making only that predicate hold for
+every car (cheats.md). FUN_0050FC20 loads the tune and, when the `hyperagro` cheat flag DAT_0061B1B8 is set and
+DAT_00619B00 ≠ 2, overrides `Force` = (800, 800, −6000) and `PlayerAccel` = 50. Entry +0x0E is not yet tied to a
+`vehicle.lst` field.
 

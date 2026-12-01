@@ -32,5 +32,24 @@ the input character in that residue class (all codes decode to lower-case letter
 | `rqGvtquE` | `getheadm` | DAT_00619D68 = 3 |
 | `xpxHyH` | `mdktjr` | DAT_0061489E = 1 |
 
-The meanings of DAT_00619B1C/1D, DAT_0061B1B8, DAT_00619ACC, DAT_0061624D, the +0xAC0 counter, DAT_00619D68 and
-DAT_0061489E are not traced yet (checklist G-12).
+## What the globals do
+
+- **DAT_00619B1C / DAT_00619B1D** (`roadtrip`, `crosscountry`, `urbansprawl`): FUN_004D43B0 returns "available" at
+  once when 1C is set, and FUN_004D42A8 skips its FUN_004D7500(…, 5, …) check when 1D is set: the unlock tests of
+  the career items (FUN_004D43B0 compares the item's byte +0x11 with progress counters, e.g. +0xABD). Which items
+  they gate (cities, cars, parts) is not named yet.
+- **DAT_0061B1B8** (`hyperagro`): FUN_0050FC20 (special-ability tune load) overrides `Force` = (800, 800, −6000) and
+  `PlayerAccel` = 50 unless DAT_00619B00 = 2 (abilities.md).
+- **DAT_00619ACC** (`allin` 0, `dfens` 1, `Rjnr` 2; default −1): forces every car's special ability to Zone, Agro or
+  Roar (abilities.md "Which ability a car gets").
+- **DAT_0061624D** (`ontheroad`): read once, in FUN_002D2CC8; when set (and not in DAT_00619B00 = 2 with a network
+  session) that function returns before the remainder that follows its force computation. Not identified further.
+- **+0xAC0 counter** (`rimbuk` −1, `kubmir` +1, clamped 0..100000), on the object at DAT_00619E00 +0x0C: not
+  identified.
+- **DAT_00619D68** (`getheadj..m` = 0..3; default −1): FUN_002E53E8 stores it in the rider/driver object's +0xD4
+  (the per-network-player value from FUN_004BD970 is replaced by it for local players); the same function builds
+  `$/rider/%s` paths. Its use of +0xD4 (likely the rider head) is not traced.
+- **DAT_0061489E** (`mdktjr`): FUN_003750A8 builds the online news URL
+  `http://online.rockstargames.com/mc3/<x>/news[_preview].txt`; the flag adds `_preview`. Online services are out
+  of scope for the PC port.
+- **DAT_00619D64** (`trythisathome`): see the table above.
