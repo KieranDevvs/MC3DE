@@ -748,8 +748,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       and suspension bumps (audWheel), surface drive loops and surface skid samples from the city collision's
       surfaces, impacts (audImpact), wind (audWind, vehAudio +0x20: linear in |velocity| between MinSpeed and MaxSpeed),
       horn (audHorn hold/release; only the four cop packs name a sample, audio.md "Horn"); siren (cop packs: the horn press
-      toggles it, audio.md "Siren"; its reverb send is not modelled, the mixer has no reverb); big-air and powerups
-      open)
+      toggles it, audio.md "Siren"; its reverb send is not modelled, the mixer has no reverb). `audBigAir` has no
+      runtime user (audio.md "Cheat-only bike loop"); powerups open)
 - [ ] A-06 Music: radio stations/playlists, track skipping, front-end music (partial: random in-game tracks, next /
       on-off keys)
 - [ ] A-07 Speech: crew/opponents/cops/tutorial voice-overs with subtitles
@@ -862,6 +862,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] G-09 Pause menu, restart, quit, retries
 - [ ] G-10 Powerups (party/arcade modes: shield, icecube, etc.) if present in Remix single player
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade
+- [ ] G-12 Cheat codes (FUN_0034A4B0 compares the entered code with obfuscated strings, e.g. 0x653B31 /
+      0x653B3F, and toggles globals such as DAT_00619D64): decode the code table and each cheat's effect. Known
+      consumer: DAT_00619D64 turns on the two-wheeler fire/smoke effect and its vehAudio +0x28 loop (audio.md
+      "Cheat-only bike loop"), not ported
 
 ## 12. Garage and customisation (`C`)
 

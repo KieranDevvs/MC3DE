@@ -260,6 +260,16 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   the sound manager (FUN_00207FF0 on DAT_00619318, channel 4, kept when not below the stored +0x98 level) and the
   base update (FUN_0044F2D8) starts it when stopped. The port plays the loop with distance attenuation; the reverb
   send is not modelled (no reverb in the mixer).
+- **Cheat-only bike loop** (vehAudio +0x28, not ported): the pack object (tag 0x7B0868, base fields plus `Sample`
+  +0x24 and StartVolume / EndVolume / StartPitch / EndPitch at +0x44..+0x50: the audFire layout; e.g. bank `Wind`,
+  `Wind:WINDNOISE`, 0.1 → 0.95, 0.08 → 1.1) becomes runtime +0x7C (FUN_0056F418, vtable 0x635048) when not
+  networked (FUN_004B7218() = 0). Its update FUN_0056F578 (from FUN_002D16B8) ramps +0x10 by DAT_00618E24 (1/60) ·
+  0.25 per frame up to 1 while the on-flag +0x0C is set, playing the sample at volume and pitch lerped from Start to
+  End; when off it resets the ramp and stops. The only writer of the flag is FUN_002D1C28, called by the car
+  damage-effects update FUN_002EFD98 with on = (cheat flag DAT_00619D64, or for network players their +0x24 byte)
+  and car-sim +0x18 (wheel count) = 2; DAT_00619D64 starts at 0 and only the cheat handler FUN_0034A4B0 toggles it
+  (G-12). The same condition forces that update's smoke/fire effect. No code builds or updates an `audBigAir`
+  object: the big-air tune class has no runtime user.
 - **Unused vehAudio parts**: no code reads engine-audio `EngineRevSound` (+0x68) or the params' `RevTimeMin` /
   `RevTimeMax` (+0x20 / +0x24): the only params readers are FUN_002D06A0, 2D0838, 2D0B20, 2D0C30, 2D0C98, 2D0CF8 and
   2D14B8. Runtime +0x48 / +0x4C are two plain voices (distances 5 / 40 m, setup end of FUN_002CFB40) that the
