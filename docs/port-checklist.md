@@ -770,7 +770,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       is the wheel's contact, the second contact is inert (DAT_00615BC0 = 0); the fall / recover state machine is
       traced (vehicle-physics.md); the bike wheels (whl_l0 / whl_l1 bones) and tyres (tire.ppf 88..97) are located
       (car-definition.md "Bikes"); the export now places a bike's two wheels at its `whl_front` / `whl_rear` nodes
-      with the `biketires` tyre (GU-33 for the size); next: two-wheel cars in the engine (carsim with whl0 / whl2) at owner +0x15C (vehicle-physics.md), the bike arcade paths, the bike export)
+      with the `biketires` tyre (GU-33 for the size). Blocked: what keeps a two-wheeler upright on the ground is not
+      found (car-definition.md "Bikes" lists what was ruled out), so bikes are not run in the engine yet; the
+      conservative choice is to leave them on the "car has 0 tyres" error rather than invent a balance controller at owner +0x15C (vehicle-physics.md), the bike arcade paths, the bike export)
 - [ ] V-10 Performance upgrades affecting physics (engine, tyres, nitrous, suspension, etc.)
 - [ ] V-11 All ~90 player vehicles drivable (cars, SUVs, bikes, choppers) incl. DUB editions (partial: batch test
       (`scratch`-style run of every `vp_*.dat`: export, then 2 s full throttle from the Atlanta garage spawn):

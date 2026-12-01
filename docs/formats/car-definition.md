@@ -219,8 +219,9 @@ width for a wheel-arch clearance offset (half the width beyond the car part's +0
   read those offsets but only lerp the stock / max tunes), the rider tune (`tune/rider`: rider.rag / ragdoll bound and
   phys, the fall ragdoll), and the physics-side callers of the bike test FUN_002C31D8 (FUN_002C34B0 scales a
   per-record value by 0.33 when up y ≥ 0.9, FUN_002D06A0 / FUN_002D41E8 / FUN_002E0B20 are contact / AI
-  selection). Remaining candidates for the balance: the rider object (owner +0x10, its class and update not traced)
-  and the vehicle-model side callers (0x2F81FC in FUN_002F7F80).
+  selection). The "rider" object of the fall state machine (owner +0x10) is a 76-byte object built at 0x50C1B0
+  (FUN_002D29B0, then FUN_002D2A50(obj, owner, pack root +0x20 → its tune)); it times the fall and recovery, it does
+  not balance. Not yet checked: the vehicle-model side caller 0x2F81FC in FUN_002F7F80.
 - Pack root objects (tags): +0x30 vehCamShake (0x7A1CA8), +0x34 / +0x38 the stock / max car-sim tunes (0x7A1BB8),
   +0x3C / +0x40 the stock / max arcade tunes (0x7A1AF0), +0x44 the driver tune (0x7A1C78), +0x48 (0x7A2590); bikes
   also have +0x4C (0x7A1CD8), all zero in the file (runtime state).
