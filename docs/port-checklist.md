@@ -659,7 +659,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       decoded and the pedestrian (22 bones, 69 ch) and rider (34 bones, 105 ch) skeletons match; root motion and
       mirroring traced (anim.md). The player (euler composition, interpolation) is ported with the features that
       animate: pedestrians X-11, rider F-19, cutscenes F-51
-- [ ] F-51 Cutscenes (`cutscene/`, ~1,150 folders): cameras, actors, timing, audio sync (`.cs`, `.play`?)
+- [ ] F-51 Cutscenes (`cutscene/`, ~1,150 folders): cameras, actors, timing, audio sync (`.cs`, `.play`?) (partial: the
+      `cast.cs` / `events.cs` structure and the loader's keywords are documented, cutscenes.md; open: `.anim` / `.sanim` /
+      `.ian` data, playback, audio sync)
 - [x] F-52 Camera tracks (`.camtrackcs` 496: chase cams per car), POV cams (`.campovcs` 94), `tune/camera`:
       chase (ported), POV and `camfx` field registrations traced (camera.md); POV / shake behaviour is X-17
 - [ ] F-53 Rider and ped animation sets, ragdoll setup (`ped_ragdoll.phys`, `.rag`) (partial: `.rag` / `.flex`

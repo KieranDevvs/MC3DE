@@ -27,7 +27,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.mod` | 39 | 737,145 | text | `model/arrow4.mod` | Decoded: text meshes, mod.md, `AgeMod` |
 | `.camtrackcs` | 496 | 596,968 | text | `tune/camera/agro.camtrackcs` | Decoded: engine `camera.rs`, camera.md |
 | `.vehicle` | 41 | 556,646 | text | `tune/traffic/va_18wheeler_sh.vehicle` | Described in traffic.md |
-| `.cs` | 792 | 538,891 | text | `cutscene/atl_eor_02/cast.cs` | Not decoded |
+| `.cs` | 792 | 538,891 | text | `cutscene/atl_eor_02/cast.cs` | Described in cutscenes.md |
 | `.ait` | 8 | 502,192 | text | `city/atlanta/atlanta_reflector.ait` | Described in particles.md, reflectors.md |
 | `.xbpmap` | 8 | 375,345 | text | `psx2icon/brake.xbpmap` | Decoded: icon layout CSV, ppf.md |
 | `.damage` | 79 | 352,707 | text | `tune/vehicle/customdata/vp_350z_04/vp_350z_04.damage` | Described in damage.md |
@@ -37,7 +37,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.audeventdata` | 9 | 216,704 | text | `tune/audio/mix/agro.audeventdata` | Described in audio.md |
 | `.mcgarage` | 96 | 189,497 | text | `tune/garage/vp_350z_04.mcgarage` | Described in customisation.md |
 | `.locinf` | 4 | 165,994 | text | `tune/race/atlanta.locinf` | Described in locations.md, race.md |
-| `.ian` | 2 | 150,190 | binary | `cutscene/racestart_13l_puffy_2c_1/cast.ian` | Not decoded |
+| `.ian` | 2 | 150,190 | binary | `cutscene/racestart_13l_puffy_2c_1/cast.ian` | Described in cutscenes.md |
 | `.skel` | 42 | 135,711 | text | `vehicle/va_18wheeler_sh/va_18wheeler_sh.skel` | Decoded: `Models/Skeleton.cs`, models.md |
 | `.autox` | 12 | 126,283 | text | `tune/race/atlanta/autox/easy/atl_autox_easy_uptown_race01.autox` | Described in race.md |
 | `.exe` | 1 | 98,304 | binary | `preploadorder.exe` | Not decoded |
