@@ -255,6 +255,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 ### UI and text
 - [ ] F-90 Front-end packs (`flash/*.pck`: `bg_*`, `garage`, `legal_*`, `toplevel`, `transition`, rewards,
       per-car `ds_/ms_/ps_/vs_` cards) — format identified (Flash/SWF-like?) and rendered
+      (finding: each pack is a serialised object-graph image (same layout as other `.pck`, stage 640x480 in the root)
+      of a converted Flash movie (`bg_main.swf`, `pause.swf`, … named in the executable) with ActionScript names and
+      UI strings; there is no embedded SWF, so the game runs its own Flash player over these objects (X-15))
 - [ ] F-91 `.ui` (1,116) screen definitions
 - [ ] F-92 HUD component tunes (`.hud*`, `.mchud*`: speedometer, map, lap counter, rank, nitro, gear, damage,
       rear-view mirror, splash texts) incl. split-screen `*sharednumviewports` variants (partial: the HUD frame (512x448),
