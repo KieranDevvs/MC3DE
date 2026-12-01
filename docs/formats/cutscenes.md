@@ -80,8 +80,15 @@ one of two ways chosen by its fourth argument:
 - zero: "LoadCSAnimFrameData" (FUN_00312B88), the cast-wide `cast.ian` (`<name>%s.ian`, read by FUN_003138A8), whose
   entries are handed to the cast's actors (+0xEBD0, stride 0x108) and the rest released.
 Then `events.cs` (FUN_003129B0). Only `racestart_13l_puffy_2c_1` and `racestart_13l_puffy_3c_1` ship a `cast.ian`
-(identical, 75,095 bytes: tag `ianD`, then u32 2, 465 (0x1D1), 115 (0x73), 18, 10, 105, followed by an increasing
-offset table). The `ianD` body (FUN_003138A8) and which callers pass zero are not traced.
+(identical, 75,095 bytes). Which callers pass zero is not traced.
+
+`ianD` (FUN_003138A8 → FUN_00313AA8; `mc3_assets::anim1::parse_ian`, which decodes the shipped files to their exact
+length): `"ianD"`, u32 actors (2), u32 frames (465), u32 values per frame (115), u32 fixed-point shift (18), one u32
+value count per actor (10 = the camera, 105 = the actor), one u32 file offset per frame, then the frames. A frame is a
+2-bit code per value (four per byte, low bits first), then per value: 3 = a new i32, 2 = an i16 delta, 1 = an i8
+delta, 0 = unchanged; deltas are multiplied by the play direction, and the value is the integer / 2^shift. Each actor
+reads its slice of the frame (FUN_003137B0 / FUN_00313568 objects at +0x0C offsets), so the camera's 10 values have
+the `.anim` camera layout (35 mm focal length, 1.26 in aperture, the fill words decoding to −8192).
 
 ## Events (registry FUN_003116F0)
 
