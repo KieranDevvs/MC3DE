@@ -277,7 +277,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       peds.md: `<city>_peds.pck` loader / fixup and skeletons, `ped/anim` (anim.md), `tune/creature` = ragdolls
       (ragdoll.md); `.psi` is the memory-card icon (F-08), not pedestrians; the pack's models and sub-objects open)
 - [ ] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants)
-- [ ] F-23 FX models (`fx/*`: checkpoint arrows/flares, powerup shield/icecube, shockwave, head models)
+- [x] F-23 FX models (`fx/*`: checkpoint arrows/flares, powerup shield/icecube, shockwave, head models): all 23
+      `fx/*.type` models load and export (`mc3de models --filter fx/`, `mc3de gltf`). That is 12–760 faces each:
+      agro chunks, checkpoint arrow / flares, CTF flag, headlight cones, opponent icon, reflector stud, shockwaves,
+      the six novelty heads and the powerup shield / icecube, with 18 textures. Using them belongs to their features
+      (checkpoints G-03, powerups G-10, abilities V-06, headlights R-12)
 - [x] F-24 `geometry/` and `model/` folders identified and decoded: `geometry/` is empty on the disc; `model/*.mod`
       text meshes decoded and parsed (`AgeMod`, all 39; `ModelLoader.Load("model/x.mod")` / `mc3de gltf` export
       them), `.em` shadow / bound volumes parsed (`EdgeMesh`, all 5); mod.md. Using them in the engine belongs to
