@@ -131,3 +131,18 @@ Program 20's entry 0 (0x08) copies mem 33 to mem 34; its draw entry tests mem 34
   0x4000 (0xA7 / 0x59): selects mem 37 instead of mem 36 (clipper) and the fog path's branch at 0x64;
 - bit value 4 (FUN_0052E8A0) is not tested in program 20.
 
+## Program 21: sprites (MSCAL 0x0C, the drawers FUN_0052D098 / FUN_0052CD60)
+
+- Entry 0x02 (0x20..0x36): the view-projection matrix vf1..vf4 = mem 4..7 × rows 12..15.
+- Loop 0x39..0x80, per sprite (counting down from the header at xtop): position and size vf29 = (x, y, z, w) at
+  0(vi5); vi6 = mem 112(vi5).x (rotation index; bit 0x80 negates w, a half turn), vi7 = .y (tile, UV quad at
+  832 + vi7); colour vf28 at 224(vi5) (× 0.5, `ftoi0`).
+- vf27 = M·(x, y, z, 1). The four corners are the corner-table quad at **mem 896 + vi6** = (A.x, A.y, B.x, B.y),
+  with C = −B and D = −A, each × w and added to the clip-space xy (z and w unchanged), then divided by w (Q) and
+  mapped by mem 8 (scale) / mem 9 (offset), `ftoi4`; two xgkicks send the packet at 0x335.
+- **Corner table** (FUN_0052C998(px, py, table) at 0x52CBF0, from the camera projection's [0][0] / [1][1]; uploaded
+  as 128 quads by `UNPACK` 0x6C800380 at 0x52CC5C): for i = 0..127, a = i·π/128, v = 0.25·(sin a − cos a),
+  u = −0.25·(sin a + cos a): entry = (v·px, u·py, −u·px, v·py). At rotation 0 the corners are (±0.25·px, ±0.25·py) × w
+  in clip space: a view-aligned square of **half-size 0.25 × w** at the sprite centre's depth.
+- The particle fog passes w = `m_particleSize` (weather.md), so its sprites have half-size 0.25 × `m_particleSize`.
+

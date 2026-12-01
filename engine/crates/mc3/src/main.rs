@@ -989,7 +989,11 @@ impl Game {
             let visible = |min: Vec3, max: Vec3| sphere_in_frustum(&vp, (min + max) * 0.5, (max - min).length() * 0.5);
             for (add, list) in particlefog::sprites(pack, eye, &view, visible) {
                 for s in list {
-                    let (r, u) = (right * s.radius, up * s.radius);
+                    // VU1 program 21 (MSCAL 0x0C) offsets the clip-space centre by the corner table FUN_0052C998
+                    // builds: (±0.25·P00, ±0.25·P11) × the sprite's w (here m_particleSize) at rotation 0, i.e. a
+                    // view-aligned square of half-size 0.25 × m_particleSize at the centre's depth (vu1.md).
+                    let half = 0.25 * s.radius;
+                    let (r, u) = (right * half, up * half);
                     let c = s.rgba;
                     by_kind[add as usize].push(mc3_render::DynQuad {
                         corners: [s.position - r + u, s.position + r + u, s.position - r - u, s.position + r - u],

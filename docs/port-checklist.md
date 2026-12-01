@@ -200,12 +200,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       traced (FUN_0052EE00 sets bit 0x8 of the draw-state word, which VU program 20 tests for per-vertex fog with the
       mem 32 parameters, vu1.md), but the debris draw (FUN_001CEED0's state set-up) does not call it, so it inherits
       the previous drawer's setting, which is not traced
-- [ ] GU-27 Particle fog in the engine (`mc3::particlefog`): sprites are camera-facing quads whose half-size is
-      `m_particleSize`, drawn without depth write. Traced: the blend mode (0 / 2) and the UVs — the sprite drawers
-      FUN_0052D098 / FUN_0052CD60 take an n × n tile-grid size (UV table DAT_0061C450[n]) and the fog passes 1, so
-      the whole texture. Open: the sprite size convention and Z handling are inside the VU1 microprogram (MSCAL 0x0C)
-      that these drawers start, not traced; the volume box test uses the engine's frustum and no occlusion
-      (F-37 deferred)
+- [ ] GU-27 Particle fog in the engine (`mc3::particlefog`): sprites are view-aligned squares of half-size
+      0.25 × `m_particleSize` at the centre's depth, now traced (VU1 program 21, the sprite microprogram started by
+      MSCAL 0x0C: clip-space corner offsets from the table FUN_0052C998 builds, ±0.25 × the projection scales × w;
+      vu1.md); the blend mode (0 / 2) and the UVs (tile-grid table DAT_0061C450[n], 1 × 1 here) are traced. Open: the
+      volume box test uses the engine's frustum and no occlusion (F-37 deferred)
 - [x] GU-28 Movie skip: the rule is traced (FUN_00364A90, `mc3::movie::should_skip`): pad word changes, the strncmp
       name rules, the 0.5 s and 4 s limits, and boot flag 0x619B07 (1 in the data, cleared by the front-end
       constructor FUN_00362F10). Gamepads use the traced pad word (`Input::pad_buttons`). The keyboard follows the
