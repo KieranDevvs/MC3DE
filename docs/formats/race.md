@@ -187,3 +187,32 @@ Records of 0x90 bytes (plus 0x60-byte AI state, FUN_003D1060 / FUN_003D1690). Pe
 `Shortcut { SourceIntersection i DestinationIntersection j numShortcutNodes n` then n lines `x y z width int f f f`
 `}` (0x18-byte entries at race +0x4C, count +0x50): a hand-made path between two intersections (-1 = race start /
 end).
+
+## Other `.rac` sections (grammar)
+
+Section → parser (FUN_003D49D0 dispatch) and the shape of its data. Numeric columns not named by a keyword are listed
+as they appear; their meaning is with the race logic (X-12) unless a key names them.
+
+| Key (files using it, non-zero) | Parser | Data |
+|---|---|---|
+| `numHelicopters` (0) | FUN_003D6D18 | unused by the shipped races |
+| `numBangers n` (109) | FUN_003D6240 | n lines `<prop model> x y z dx dy dz f f "s" "s" "s" "s"` (race props, e.g. autocross cones `a_prop_autox_…`) |
+| `numControlledAmbients n` (239) | FUN_003D65D8 | `ControlledAmbient { PosDir p d  Properties <va vehicle> i i i i f f i MotionPathType <StartToEndPath>  NumAmbientPathNode m  m × (x y z dx dy dz f) }` |
+| `numControlledTrains n` (101) | FUN_003D6970 | `ControlledTrain { PosDir p d  Properties <speed> }` |
+| `NumTriggers n` (280) | inline | `Trigger { Line x0 y0 z0 x1 y1 z1 i  TriggerBy { PlayerTriggered i OpponentTriggered i ResetProp i }  Randomness f MinTriggered i MaxTriggered i  NumTriggerEvent k  k × Event i i i f i i  LapsActive { from to } }` |
+| `NumTimerTriggers n` (245) | inline | as `Trigger` with `Timer t` in place of `Line` / `TriggerBy` |
+| `numWeatherNodes` (0) | FUN_003D5C88 | `Weather` / `Properties` with `Fog` / `Rain` areas, `Circle` / `Ellipse` shapes (unused by the shipped races) |
+| `NumAmbientRoads n` (309) | FUN_003D87D0 | `AmbientRoads { n × (road f) }` (per-road traffic density) |
+| `NumPedestrianRoads` (0) | — | hangs the parser (debug trap) |
+| `NumClosedRoads n` (269) | FUN_003D89A0 | `ClosedRoads { n × road }` |
+| `NumPowerUps n` (243) | inline | `PowerUp { Position p  Radius f f  Height f  PickupType Powerup\|Flag\|FlagReturn  ResetOnLap i  MysteryPowerUp i  DisableInAIGame i  SpawnInterval f  NumPowerUpTypes k { k powerup names } }` (names as in `weapons.mcpowerupmgr`, abilities.md) |
+| `numControlledModelTypes` (0) | inline | unused |
+| `NumPreRaceCameras n` (266) | FUN_003D8EE0 | `CameraNode { PosDir p d  ExpectNumRacers  NumAnimations k { k × (<anim> <racers> Transform) } }` and `FinishingCameraNode { … }` |
+| `CutSceneList` (175) | FUN_003D8BA0 | `{ numCutSceneNodes k  CutScene <id> { filename <racers> <cutscene> …  Pos p  EndPos p … }  FinishingCutScene … }` |
+| `FinishingGrid n` (235) | FUN_003D9220 | `{ n × RacerData x y z dx dy dz }` (finish positions per rank) |
+| `numSounds n` (5) | FUN_003D93D8 | lines like `FountainAudio x y z dx dy dz inner outer f <bank:sound> f i` |
+| `numAutoCopNodes n` (167) | FUN_003D9E78 | n × `CopImmune x y z radius` |
+| `RoadBlockData` (0) | FUN_003D9788 | `maxRoadblockOpponentCops …` (unused by the shipped races) |
+
+Road numbers in `AmbientRoads` / `ClosedRoads` index the road graph's roads (roadgraph.md) by the counts they
+reach (0..~400, below the road counts 382..717); the consumer is not traced.
