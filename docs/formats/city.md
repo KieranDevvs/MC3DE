@@ -187,3 +187,39 @@ Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes
   every variant streams from the midnight pack (`ModelLoader.CityTexturePack`).
 - Tokyo (added in Remix) was packed by a later tool build: every type tag is 0x488 higher (city root 0x007A05C0,
   textures 0x007A27A8 as in the vehicle packs). `CityTags.Delta` derives the offset from the root tag.
+## Global lighting and colour filter (F-40)
+
+### `city/<city>/<time>_<weather>/global_lighting.gt`
+
+Loaded by FUN_00258DC8 (called from FUN_00257898, the variant switch, with `"city/%s/%s_%s"`) into the city
+manager `DAT_00615B40`:
+
+```
+ambient {
+	color: r g b                      -> +0x1A4..+0x1AC
+}
+directional {
+	color: r g b                      -> +0x1B0..+0x1B8
+	direction: x y z                  -> +0x1BC..+0x1C4 (normalised after loading)
+}
+```
+
+- Blocks may repeat; for each kind the **brightest** colour (largest squared length) wins, and a directional
+  block's `direction` is kept only with the colour that won.
+- Without the file all nine floats are 0.1. A block name other than `ambient`/`directional` hangs the loader
+  (debug trap), so the files hold only those two.
+- Consumer not found yet: no code reads +0x1A4..+0x1C4 through `DAT_00615B40` directly (searched every function that
+  references the global). The city is pre-lit by vertex colours; the light is most likely fed to the car/prop lit
+  shaders through another copy. Not used by the engine until that is traced.
+
+### `tune/effects/<city>_<time>_<weather>.mccolorfilter`
+
+An `mcColorFilter` tune object (vtable 0x6241E0) built once by FUN_001DD868 (stored in `DAT_0061475C`) and loaded
+by the variant name `"%s_%s_%s"`. Fields (FUN_001DDB78): `color_r` +0x30, `color_g` +0x31, `color_b` +0x32,
+`color_a` +0x33 (u8), `m_drawFilter` +0x34 (bool). Constructor defaults: RGB 255, alpha 0, draw 1, so a variant
+without a file draws nothing.
+
+Draw (FUN_001DD9E0, render layer 12): only when `m_drawFilter` and `color_a > 5`. One untextured full-screen sprite
+(0,0 to the frame size) with colour `r | g<<8 | b<<16 | ((a + 1) >> 1) << 24`, i.e. GS alpha 0..128; `ALPHA_1` mode 0
+= 0x44, `(Cs - Cd) * As + Cd`; Z write off (`ZBUF.ZMSK`); frame alpha masked (FUN_0052EF40(1, 0)), restored after.
+The engine draws it after the city passes (`fs_color_filter`).

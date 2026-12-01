@@ -25,11 +25,14 @@ pub struct Frame {
     /// Maximum fog amount (0 = fog off).
     pub fog_max: f32,
     pub clear_color: [f32; 3],
+    /// Full-screen colour filter (`tune/effects/<city>_<time>_<weather>.mccolorfilter`): RGB 0..1 and the blend
+    /// factor (GS As / 128). Alpha 0 = not drawn.
+    pub color_filter: [f32; 4],
 }
 
 impl Frame {
     pub fn new(view_proj: Mat4, sky_view_proj: Mat4, camera_pos: glam::Vec3) -> Frame {
-        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06] }
+        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4] }
     }
 }
 
@@ -41,6 +44,7 @@ struct FrameUniform {
     camera_pos: [f32; 4],
     fog_color: [f32; 4],
     fog: [f32; 4],
+    color_filter: [f32; 4],
 }
 
 #[repr(C)]
@@ -104,6 +108,7 @@ struct Pipelines {
     /// The city blend pass (0x40) uses its own reference, DAT_00615B3C.
     city_blend_pass: wgpu::RenderPipeline,
     city_blend_fail: wgpu::RenderPipeline,
+    color_filter: wgpu::RenderPipeline,
 }
 
 pub struct Renderer {
@@ -211,6 +216,34 @@ impl Renderer {
             cache: None,
         });
         let make = |label: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool| make_with(label, "vs_main", entry, blend, depth_write);
+        let filter_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("color-filter"),
+            bind_group_layouts: &[Some(&camera_layout)],
+            immediate_size: 0,
+        });
+        let color_filter = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("color-filter"),
+            layout: Some(&filter_layout),
+            vertex: wgpu::VertexState { module: &shader, entry_point: Some("vs_fullscreen"), compilation_options: Default::default(), buffers: &[] },
+            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_color_filter"),
+                compilation_options: Default::default(),
+                // FUN_0052EF40(1, 0): frame alpha not written.
+                targets: &[Some(wgpu::ColorTargetState { format: color_format, blend: Some(normal), write_mask: wgpu::ColorWrites::COLOR })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         let pipelines = Pipelines {
             sky: make_with("sky", "vs_sky", "fs_opaque", None, false),
             opaque: make("opaque", "fs_opaque", None, true),
@@ -218,6 +251,7 @@ impl Renderer {
             blend_pass: make("blend-pass", "fs_blend_pass", Some(normal), true),
             city_blend_pass: make("city-blend-pass", "fs_city_blend_pass", Some(normal), true),
             city_blend_fail: make("city-blend-fail", "fs_city_blend_fail", Some(normal), false),
+            color_filter,
         };
 
         let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -359,6 +393,7 @@ impl Renderer {
             camera_pos: frame.camera_pos.extend(1.0).to_array(),
             fog_color: [frame.fog_color[0], frame.fog_color[1], frame.fog_color[2], 1.0],
             fog: [frame.fog_start, frame.fog_end, frame.fog_max, (frame.fog_max > 0.0) as u32 as f32],
+            color_filter: frame.color_filter,
         };
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
         let [cr, cg, cb] = frame.clear_color;
@@ -409,6 +444,10 @@ impl Renderer {
                         pass.draw_indexed(0..prim.index_count, 0, batch.instances.clone());
                     }
                 }
+            }
+            if frame.color_filter[3] > 0.0 {
+                pass.set_pipeline(&p.color_filter);
+                pass.draw(0..3, 0..1);
             }
         }
         queue.submit([encoder.finish()]);

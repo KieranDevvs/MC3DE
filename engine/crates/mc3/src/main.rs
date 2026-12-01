@@ -153,6 +153,22 @@ struct Environment {
     fog_end: f32,
     fog_max: f32,
     clear_color: [f32; 3],
+    /// Full-screen colour filter from effects/<stem>.mccolorfilter (see [`color_filter`]).
+    color_filter: [f32; 4],
+}
+
+/// `tune/effects/<stem>.mccolorfilter`, the mcColorFilter tune (fields registered by FUN_001DDB78, object built by
+/// FUN_001DD868 with the variant name "%s_%s_%s"): u8 color_r/g/b (default 255), u8 color_a (default 0), bool
+/// m_drawFilter (default 1). FUN_001DD9E0 draws it only when m_drawFilter is set and color_a > 5, as one
+/// full-screen sprite with GS alpha (color_a + 1) >> 1 (0..128). Returns RGB 0..1 and As/128; alpha 0 = off.
+fn color_filter(dir: &std::path::Path, stem: &str) -> [f32; 4] {
+    let Ok(t) = Tune::load(dir.join("effects").join(format!("{stem}.mccolorfilter"))) else { return [0.0; 4] };
+    let byte = |k: &str, d: u8| t.get(k).and_then(|v| v.first()).and_then(|s| s.parse::<i64>().ok()).map(|v| v as u8).unwrap_or(d);
+    let a = byte("color_a", 0);
+    if !t.bool("m_drawFilter", true) || a <= 5 {
+        return [0.0; 4];
+    }
+    [byte("color_r", 255) as f32 / 255.0, byte("color_g", 255) as f32 / 255.0, byte("color_b", 255) as f32 / 255.0, ((a as u32 + 1) >> 1) as f32 / 128.0]
 }
 
 impl Environment {
@@ -172,6 +188,7 @@ impl Environment {
             // Assumption until the VU fog computation is traced (checklist R-14).
             fog_max: 1.0 - par.f32("fog_clamp", 1.0).clamp(0.0, 1.0),
             clear_color: clear.to_array(),
+            color_filter: color_filter(&dir, stem),
         })
     }
 }
@@ -244,7 +261,7 @@ impl Game {
             car_tune: load_car_tune(args),
         };
         if let Some(env) = &game.env {
-            log::info!("environment: fog {:?} {:.0}..{:.0} m (max {:.2}), sky {:?}", env.fog_color, env.fog_start, env.fog_end, env.fog_max, env.clear_color);
+            log::info!("environment: fog {:?} {:.0}..{:.0} m (max {:.2}), sky {:?}, colour filter {:?}", env.fog_color, env.fog_start, env.fog_end, env.fog_max, env.clear_color, env.color_filter);
         }
         if let (Some(collision), Some(car_path)) = (&args.collision, &args.car) {
             // "flat": a large ground plane for physics tests (development aid, not game content).
@@ -381,6 +398,7 @@ impl Game {
             frame.fog_end = env.fog_end;
             frame.fog_max = env.fog_max;
             frame.clear_color = env.clear_color;
+            frame.color_filter = env.color_filter;
         }
         frame
     }

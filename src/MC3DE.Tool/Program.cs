@@ -525,6 +525,8 @@ inventory.SetAction(r =>
         [".shadert"] = "Decoded: shader templates, `ModelLoader`, models.md",
         [".parfileio"] = "Partial: city fog/sky fields, city.md",
         [".xbpmap"] = "Decoded: icon layout CSV, ppf.md",
+        [".gt"] = "Decoded: `global_lighting.gt` (ambient + directional), city.md; consumer not traced",
+        [".mccolorfilter"] = "Decoded: engine full-screen colour filter, city.md",
         [".txt"] = "Partial: `physicslib/physicslist.txt`, `paintjoblist.txt` (vehicle-physics.md, port-checklist GU-12)",
     };
     var groups = archive.Entries.Where(e => !e.Name.EndsWith('/')).DistinctBy(e => e.Name)
@@ -595,6 +597,8 @@ setup.SetAction(r =>
     int rc = Run("world", assetsDat, outDir.FullName);
     rc |= Run("audio", assetsDat, Path.Combine(outDir.FullName, "audio"));
     rc |= Run("strings", assetsDat, Path.Combine(outDir.FullName, "strings"));
+    // City variant tunes (.parfileio fog/sky, effects/*.mccolorfilter) where the engine looks by default: out/assets/tune.
+    rc |= Run("extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "tune/");
     List<string> cars;
     using (var assets = GameArchive.Open(assetsDat))
         cars = assets.Entries.Select(e => Path.GetFileName(e.Name)).Where(n => n.StartsWith("vp_", StringComparison.OrdinalIgnoreCase) && n.EndsWith(".dat", StringComparison.OrdinalIgnoreCase))

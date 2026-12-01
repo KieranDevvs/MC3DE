@@ -73,7 +73,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.rag` | 5 | 7,596 | text | `tune/creature/fped01.rag` | Not decoded |
 | `.rubberbanding` | 1 | 7,456 | text | `tune/progress/definitions.rubberbanding` | Not decoded |
 | `.snow` | 12 | 7,368 | text | `tune/weather/snow/atlanta_dawn.snow` | Not decoded |
-| `.gt` | 36 | 7,083 | text | `city/atlanta/dawn_clear/global_lighting.gt` | Not decoded |
+| `.gt` | 36 | 7,083 | text | `city/atlanta/dawn_clear/global_lighting.gt` | Decoded: `global_lighting.gt` (ambient + directional), city.md; consumer not traced |
 | `.mcpowerup` | 10 | 7,050 | text | `tune/powerup/powerup_disrupter.mcpowerup` | Not decoded |
 | `.physicst` | 29 | 6,967 | text | `physicslib/alley.physicst` | Decoded: engine `carsim/surface.rs`, vehicle-physics.md |
 | `.mcpowerupmgr` | 1 | 5,412 | text | `tune/powerup/weapons.mcpowerupmgr` | Not decoded |
@@ -92,7 +92,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.sndsurfacesoundlistentry` | 13 | 3,140 | text | `tune/audio/cobble.sndsurfacesoundlistentry` | Not decoded |
 | `.hudsplashtranslatedtext` | 5 | 2,995 | text | `tune/hud/dynamic/splash_player_loses.hudsplashtranslatedtext` | Not decoded |
 | `.audbigair` | 3 | 2,593 | text | `tune/vehicle/bigair.audbigair` | Not decoded |
-| `.mccolorfilter` | 24 | 2,481 | text | `tune/effects/atlanta_dawn_clear.mccolorfilter` | Not decoded |
+| `.mccolorfilter` | 24 | 2,481 | text | `tune/effects/atlanta_dawn_clear.mccolorfilter` | Decoded: engine full-screen colour filter, city.md |
 | `.data` | 1 | 2,274 | text | `tune/audio/prerace/prerace.data` | Not decoded |
 | `.hudsplashimage` | 4 | 2,144 | text | `tune/hud/dynamic/splash_start_1.hudsplashimage` | Not decoded |
 | `.maps` | 4 | 1,711 | text | `tune/controller/default_controls.maps` | Decoded: controller map lists, controls.md |
@@ -255,4 +255,4 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.forcetosd` | 1 | 45 | text | `tune/progress/taskdata/cruiseingivencity.forcetosd` | Not decoded |
 | `.movie` | 2 | 32 | text | `tune/texmovie/s_anim_lights1.movie` | Not decoded |
 
-248 types, 23 with a reader or traced layout.
+248 types, 25 with a reader or traced layout.

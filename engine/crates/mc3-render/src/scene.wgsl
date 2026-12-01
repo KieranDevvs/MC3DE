@@ -11,6 +11,7 @@ struct Camera {
     camera_pos: vec4<f32>,
     fog_color: vec4<f32>,
     fog: vec4<f32>,              // start, end, max amount, enabled (0/1)
+    color_filter: vec4<f32>,     // mcColorFilter RGB 0..1, alpha = GS As/128 (0 = off)
 };
 
 struct MaterialParams {
@@ -159,4 +160,17 @@ fn shade(in: VertexOut) -> vec4<f32> {
         rgb = rgb * (1.0 - detail_sample.a);
     }
     return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), clamp(alpha, 0.0, 1.0));
+}
+
+// mcColorFilter (FUN_001DD9E0): one full-screen untextured sprite, GS ALPHA_1 0x44 = (Cs - Cd) * As + Cd, no Z write,
+// frame alpha masked. Drawn with a single oversized triangle.
+@vertex
+fn vs_fullscreen(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+}
+
+@fragment
+fn fs_color_filter() -> @location(0) vec4<f32> {
+    return camera.color_filter;
 }

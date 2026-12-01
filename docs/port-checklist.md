@@ -187,6 +187,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-38 Road network / navigation graph (`.graph`), AI tables (`.ait`, `.aib`), `.map`, `.density`
 - [ ] F-39 City streaming layout (what is resident vs streamed; zones; `.cagl`, `.rel`?)
 - [ ] F-40 Global lighting (`global_lighting.gt`, `.gt` 36), HDR tune (`tune/hdr`), colour filters (`.mccolorfilter`)
+      (partial: `.mccolorfilter` traced and drawn by the engine; `global_lighting.gt` parsed (city.md), its consumer
+      not found; `tune/hdr/*.mcfbglowparams` (frame-buffer glow) not started)
 - [ ] F-41 Sky domes (`skyhat_*.parfileio`), per-city/time `.parfileio` (246) and `.gma` scene settings (partial:
       sky hat = city object `0x7A0148` with 2 meshes; `.parfileio` fog/light/colour keys read by the engine's tune
       parser; `.gma` (binary, 768 bytes) not decoded)
@@ -322,7 +324,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-14 Sky dome, fog (per time/weather), time-of-day colour grading (F-40/41) (partial: sky hat meshes drawn
       around the camera; distance fog and clear colour from `<variant>.parfileio` / `skyhat_<variant>.parfileio`.
       Open: fog_clamp meaning (assumed max fog = 1 - clamp), skyhat layer0..7 (always 0; scroll?), the global
-      Brightness/Hue/Saturation/Value filter, lighting parameters)
+      Brightness/Hue/Saturation/Value filter, lighting parameters; the per-variant mcColorFilter is drawn (F-40))
 - [ ] R-15 Glow/bloom, light flares, starfield (`.mcglow`, `.mcfbglowparams`, `.mcstarfield`)
 - [ ] R-16 Rain, wet roads, snow, particle fog; motion blur / sense-of-speed effect (`.mcsenseofspeed`)
 - [ ] R-17 Drop shadows and car shadows
