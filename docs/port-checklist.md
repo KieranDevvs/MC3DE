@@ -48,7 +48,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       integrator), body reaction torque, upgrades (stock set only).
       Cars without a tune still use the interim Rapier ray-cast vehicle
 - [ ] GU-16 carsim interim choices: per-frame component order (dispatcher not traced); chassis collider = box from axle height to roof (the game's bound
-      mesh is not ported); probe normal factor c = n·up and contact point = probe hit; wheel mounts = model tyre
+      mesh is not ported); contact point = probe hit (the game uses hub + n·(travel − r − squash)); wheel mounts = model tyre
       centres; steer sign mapping; reverse selection (brake at standstill → reverse, throttle → first)
 - [ ] GU-17 Arcade layer: ported turn assist, Spin180/Reverse180, brake-drift yaw and drift thrust (burnout car
       +0x150 is traced: it is the start-line burnout, 0 in free driving, so A1/G/wheelie are inactive there); not yet:

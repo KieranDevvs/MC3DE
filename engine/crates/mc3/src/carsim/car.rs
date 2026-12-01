@@ -178,15 +178,19 @@ impl CarSim {
             match hit {
                 Some((dist, normal)) => {
                     let t = dist / len;
-                    let c = normal.dot(up).max(1e-3);
-                    let travel = w.travel_for(t, c).min(w.tune.travel_limit).max(-w.tune.travel_extent);
-                    w.suspend(travel, c, true);
                     let point = origin - up * dist;
                     w.centre = point;
-                    let axle = rot * (Quat::from_rotation_y(w.steer) * Vec3::X);
+                    let steer_rot = rot * Quat::from_rotation_y(w.steer);
+                    let (axle, wheel_z) = (steer_rot * Vec3::X, steer_rot * Vec3::Z);
                     let r = point - com_world;
                     let v = lin + ang.cross(r);
                     w.set_contact(normal, axle, v);
+                    // FUN_00269148 (DAT_00615BA4 = 1): c = min(longitudinal axis · wheel z, lateral axis · wheel x);
+                    // w = contact normal · body up.
+                    let c = w.long_axis.dot(wheel_z).min(w.lat_axis.dot(axle));
+                    let wn = normal.dot(up);
+                    let travel = w.travel_for(t, c).min(w.tune.travel_limit).max(-w.tune.travel_extent);
+                    w.suspend(travel, wn, true);
                 }
                 None => {
                     w.suspend(0.0, 1.0, false);
