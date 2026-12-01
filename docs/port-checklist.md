@@ -105,7 +105,8 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-21 Local map: map zoom mode fixed to auto (3) (the player's saved option is not traced); zoom smoothing applied
       once per rendered frame (the game applies it per draw at its frame rate); the 2D border/mask transform
       (FUN_0052E5E0) assumed not to apply to the map quad; Tokyo has no rectangle yet (city manager +0x238); icons
-      other than the player arrow (checkpoints, garages, opponents, cops) not drawn
+      other than the player arrow (checkpoints, garages, opponents, cops) not drawn: they come from the career
+      location list (FUN_0028A7E0, F-75) and race state
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of
@@ -233,6 +234,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 
 ### Gameplay data
 - [ ] F-70 Race definitions (`.rac` 925, `.srac`, `tune/race/*.race`), checkpoints (`tune/checkpoint`)
+      (partial: `.rac` parser FUN_003D49D0 and the checkpoint record traced, docs/formats/race.md)
 - [ ] F-71 Race playback/ghost or AI path data (`.play` 1,366?) identified
 - [ ] F-72 Race info (`.rinf` 927), autocross (`.autox`), resets (`.reset`)
 - [ ] F-73 Career progression (`tune/progress/*.progress`, `flow.progress`, `.mediator`, rewards, rubber-banding,
