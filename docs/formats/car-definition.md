@@ -141,5 +141,5 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
 | `TypeName` (string, the `vp_` car) | +0xDF |
 | `ProfileName1..13` (characters) | +0xF5..+0x101 |
 
-The colour bytes (X, Y, A) are positions in the garage's colour picker; how they turn into paint is rendering (R-11),
-and the upgrade states feed the car setup / tune selection (vehicle-setup.md).
+How the colour bytes (X, Y, A) become paint colours (R-11) and how the `…State` bytes select upgrades
+(vehicle-setup.md) is not traced here; the descriptions in brackets come from the field names.
