@@ -1,4 +1,5 @@
-//! Road reflectors: `city/<city>/<city>_reflector.ait` (FUN_001DABA8). See docs/formats/reflectors.md.
+//! Road reflectors: `city/<city>/<city>_reflector.ait` (FUN_001DABA8). See docs/formats/reflectors.md. The same
+//! grammar is used by `<city>_trash.ait`, the roadside debris rails (FUN_001CE558, docs/formats/particles.md).
 //!
 //! Token file: `Nodes n { Node i { Position x y z Normal x y z } … } Rails n { Rail i { PedRail i Color c NoTraffic i
 //! LaneWidth f SpeedLimit f Road name StartNode i EndNode i } … }` (then `Roads`, not read by the game).
@@ -28,6 +29,12 @@ pub struct Rail {
     pub centre: Vec3,
     /// Half the straight distance between the nodes.
     pub half_length: f32,
+    /// `LaneWidth` as the trash loader (FUN_001CE558) stores it: one byte, `(int)(w / 10 × 255)`; read back as
+    /// `byte / 256 × 10`.
+    pub lane_width_q: u8,
+    /// `SpeedLimit` as the trash loader stores it: one byte, `(int)(s × 255)`; the debris spawner uses it as a
+    /// density (`byte / 256`).
+    pub speed_limit_q: u8,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -104,9 +111,9 @@ impl Reflectors {
             t.expect("NoTraffic")?;
             t.int()?;
             t.expect("LaneWidth")?;
-            t.float()?;
+            let lane_width_q = (t.float()? / 10.0 * 255.0) as i32 as u8;
             t.expect("SpeedLimit")?;
-            t.float()?;
+            let speed_limit_q = (t.float()? * 255.0) as i32 as u8;
             t.expect("Road")?;
             t.next()?;
             t.expect("StartNode")?;
@@ -128,6 +135,8 @@ impl Reflectors {
                 sloped: (a.position.y - b.position.y).abs() > 0.1,
                 centre: (a.position + b.position) * 0.5,
                 half_length: a.position.distance(b.position) * 0.5,
+                lane_width_q,
+                speed_limit_q,
             });
         }
         Ok(Reflectors { nodes, rails })
@@ -146,5 +155,6 @@ mod tests {
         let rail = r.rails[0];
         assert!(!rail.white && !rail.curved && !rail.sloped);
         assert_eq!((rail.centre, rail.half_length), (Vec3::new(0.0, 0.0, 20.0), 20.0));
+        assert_eq!((rail.lane_width_q, rail.speed_limit_q), (102, 0));
     }
 }

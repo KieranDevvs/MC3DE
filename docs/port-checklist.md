@@ -378,7 +378,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] X-17 Cameras: chase/POV/replay/cutscene camera code
 - [ ] X-18 Audio engine: engine sound synthesis, 3D sound, music/radio, ducking
 - [ ] X-19 Particles (`.ptx` 40) and effects (smoke, sparks, glass, rain, nitrous flames) (partial: `ptx` fields
-      traced (particles.md); emitter update / draw open)
+      traced (particles.md); the roadside debris system (`<city>_trash.ait` rails, paper quads: spawn, wind /
+      torque update, draw) traced (particles.md) and the rail width / density bytes read (mc3-assets reflector.rs);
+      the general `ptx` emitter update / draw and an engine particle renderer open)
 - [ ] X-20 Time of day, weather, lighting/HDR/glow post effects
 - [ ] X-21 Save data layout (memory card) and options
 - [ ] X-22 Replays and photo mode (if present), race editor
