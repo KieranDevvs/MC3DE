@@ -478,10 +478,21 @@ audio.SetAction(r =>
         Console.WriteLine($"vehicle audio: {cars} cars");
     }
 
-    // Banks: "MC3B" u32 version 2, u32 samples, u32 sounds,
+    // Banks: "MC3B" u32 version 3, u32 samples, u32 sounds,
     // samples x { u32 offset, u32 length, u32 rate, u32 flags (1 = loops) },
-    // sounds x { u32 volume (0-127), u32 tones, tones x { u32 sample, u32 volume (0-127), i32 pan (degrees) } },
+    // sounds x { u32 volume (0-127), u32 tones, tones x { u32 sample, i32 volume, i32 pan (degrees), i32 bend down,
+    //   i32 bend up }, u32 grains, grains x { u32 type, u32 data (24 bits), u32 delay (1/240 s), i32 tone, i32 child,
+    //   i32 volume, i32 pan } },
     // then the PS-ADPCM data region (offsets relative to it). Sound indices are the ones .td files use.
+    // SCREAM's rand() (SCREAM.IRX 0x8FBC, an R250 generator) starts from the 250-word table at 0x10FE0 (its seeding
+    // routine 0x8EA8 is never called): exported as scream_rand.bin for the engine's grain sequencer.
+    var irx = Path.Combine(dir, "SYSTEM", "SCREAM.IRX");
+    if (File.Exists(irx))
+    {
+        var irxData = File.ReadAllBytes(irx);
+        File.WriteAllBytes(Path.Combine(outDir, "scream_rand.bin"), irxData.AsSpan(0xA0 + 0x10FE0, 500).ToArray());
+    }
+    else Console.WriteLine($"{irx} not found: no scream_rand.bin");
     using var banksDat = GameArchive.Open(Path.Combine(dir, "BANKS.DAT"));
     int bankCount = 0, sounds = 0;
     Directory.CreateDirectory(Path.Combine(outDir, "banks"));
@@ -491,12 +502,15 @@ audio.SetAction(r =>
         var bank = new MC3DE.Formats.Audio.SoundBank(data);
         using var f = File.Create(Path.Combine(outDir, "banks", Path.GetFileNameWithoutExtension(e.Name).ToLowerInvariant() + ".mc3bank"));
         using var w = new BinaryWriter(f);
-        w.Write("MC3B"u8); w.Write(2); w.Write(bank.Samples.Count); w.Write(bank.Sounds.Count);
+        w.Write("MC3B"u8); w.Write(3); w.Write(bank.Samples.Count); w.Write(bank.Sounds.Count);
         foreach (var s in bank.Samples) { w.Write(s.Offset); w.Write(s.Length); w.Write(s.SampleRate > 0 ? s.SampleRate : 22050); w.Write(s.Looping ? 1 : 0); }
         foreach (var snd in bank.Sounds)
         {
             w.Write(snd.Volume); w.Write(snd.Tones.Count);
-            foreach (var t in snd.Tones) { w.Write(t.Sample); w.Write(t.Volume); w.Write(t.Pan); }
+            foreach (var t in snd.Tones) { w.Write(t.Sample); w.Write(t.Volume); w.Write(t.Pan); w.Write(t.BendDown); w.Write(t.BendUp); }
+            var grains = snd.Grains ?? [];
+            w.Write(grains.Count);
+            foreach (var g in grains) { w.Write(g.Type); w.Write(g.Data); w.Write(g.Delay); w.Write(g.Tone); w.Write(g.Child); w.Write(g.Volume); w.Write(g.Pan); }
         }
         w.Write(data, bank.DataOffset, bank.DataSize);
         bankCount++; sounds += bank.Samples.Count;

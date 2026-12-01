@@ -7,6 +7,8 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+pub mod scream;
+
 /// Decoded PCM. Mono or interleaved stereo.
 #[derive(Clone, Debug)]
 pub struct Sound {
@@ -130,23 +132,38 @@ pub fn load_rstm(path: impl AsRef<Path>) -> Result<Sound> {
     Ok(Sound { pcm: pcm.into(), channels, rate, loop_start: None })
 }
 
-/// One tone grain of a bank sound: a sample at a volume (0-127) and pan (degrees, 0 = centre, 90 = right).
+/// One tone grain of a bank sound: a sample at a volume (0-127) and pan (degrees, 0 = centre, 90 = right). A negative
+/// volume or pan is resolved when the tone starts (registers, random or globals: [`scream::Sequencer`]); `bend_down`
+/// / `bend_up` are the pitch-bend ranges in semitones (tone +0x08 / +0x09).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BankTone {
     pub sample: usize,
-    pub volume: u8,
+    pub volume: i32,
     pub pan: i32,
+    pub bend_down: i32,
+    pub bend_up: i32,
 }
 
-/// A SCREAM sound (the index a `.td` name gives): its volume (0-127) and the tones it starts together.
+/// A SCREAM sound (the index a `.td` name gives): its volume (0-127), its tone grains in program order and its grain
+/// program.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BankSound {
     pub volume: u8,
     pub tones: Vec<BankTone>,
+    pub grains: Vec<scream::Grain>,
 }
 
-/// A sound bank exported as `.mc3bank` (version 2): "MC3B", 2, samples, sounds,
-/// samples x {offset, length, rate, flags}, sounds x {volume, tones, tones x {sample, volume, pan}}, ADPCM data.
+impl BankSound {
+    /// True when the program only starts its tones at once (every grain a tone grain with no delay, no register,
+    /// random or global volume / pan): the sound is its tones played together.
+    pub fn is_simple(&self) -> bool {
+        self.grains.iter().all(|g| matches!(g.kind, 1 | 9) && g.delay == 0) && self.tones.iter().all(|t| t.volume >= 0 && t.pan >= 0)
+    }
+}
+
+/// A sound bank exported as `.mc3bank` (version 3): "MC3B", 3, samples, sounds,
+/// samples x {offset, length, rate, flags}, sounds x {volume, tones, tones x {sample, volume, pan, bend down, bend up},
+/// grains, grains x {type, data, delay, tone, child, volume, pan}}, ADPCM data.
 pub struct Bank {
     /// Decoded tone waveforms.
     pub samples: Vec<Sound>,
@@ -164,7 +181,7 @@ impl Bank {
         let u32_at = |o: usize| -> Result<usize> {
             Ok(u32::from_le_bytes(data.get(o..o + 4).context("truncated .mc3bank")?.try_into().unwrap()) as usize)
         };
-        if u32_at(4)? != 2 {
+        if u32_at(4)? != 3 {
             bail!("{}: .mc3bank version {} (re-export with `mc3de audio`)", path.display(), u32_at(4)?);
         }
         let count = u32_at(8)?;
@@ -174,12 +191,28 @@ impl Bank {
         for _ in 0..sound_count {
             let (volume, tones) = (u32_at(pos)?, u32_at(pos + 4)?);
             pos += 8;
+            let i32_at = |o: usize| -> Result<i32> { Ok(u32_at(o)? as u32 as i32) };
             let mut list = Vec::with_capacity(tones);
             for _ in 0..tones {
-                list.push(BankTone { sample: u32_at(pos)?, volume: u32_at(pos + 4)? as u8, pan: u32_at(pos + 8)? as u32 as i32 });
-                pos += 12;
+                list.push(BankTone { sample: u32_at(pos)?, volume: i32_at(pos + 4)?, pan: i32_at(pos + 8)?, bend_down: i32_at(pos + 12)?, bend_up: i32_at(pos + 16)? });
+                pos += 20;
             }
-            bank_sounds.push(BankSound { volume: volume as u8, tones: list });
+            let grain_count = u32_at(pos)?;
+            pos += 4;
+            let mut grains = Vec::with_capacity(grain_count);
+            for _ in 0..grain_count {
+                grains.push(scream::Grain {
+                    kind: u32_at(pos)? as u8,
+                    data: u32_at(pos + 4)? as u32,
+                    delay: u32_at(pos + 8)? as u16,
+                    tone: i32_at(pos + 12)?,
+                    child: i32_at(pos + 16)?,
+                    volume: i32_at(pos + 20)?,
+                    pan: i32_at(pos + 24)?,
+                });
+                pos += 28;
+            }
+            bank_sounds.push(BankSound { volume: volume as u8, tones: list, grains });
         }
         let body = pos;
         let mut sounds = Vec::with_capacity(count);

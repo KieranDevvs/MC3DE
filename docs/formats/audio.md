@@ -149,7 +149,6 @@ The `vehAudio` record (car pack) has a flag at +0xC. When the flag is 0, the lev
   +0x04 u8 grain count, +0x08 u32 byte offset of the first grain in the grain table. A `.td` index is a sound index.
 - Tone record: +0x01 u8 volume, +0x02 s8 centre note, +0x03 fine, +0x04 s16 pan in degrees (engine pairs use ±5°),
   +0x0A..+0x0D ADSR, +0x10 data offset. Engine sounds are one or two tone grains started together (stereo pairs).
-  Grain type 0x0500 appears only in unused TEST/TEMP sounds.
 - EE → IOP: pitch is sent in cents (1200·log2 p, FUN_003c8a60, command 0x400A); volume as (√v − 1)·5000
   (FUN_003c89f0, command 0x4006). SNDSCRM.IRX rescales it linearly: (x + 5000)·scale/5000 (×1024, ×0x7FFF or ×127
   depending on the command), so the play volume is 127·√v; SCREAM squares voice volumes (below), so the SPU
@@ -183,6 +182,47 @@ The game loads `libsd`, `scream` (SCREAM.IRX, the 989snd library, 62 exports) an
   core 0 and core 1 MVOL 0x3FFF, effect returns EVOL 0. SCREAM's `SetMasterVolume(group, v)` (export 13, 0xE358)
   writes core 1 MVOL = v·0x3FFF / 1024 only for group 16, and SNDSCRM calls it only for groups 0, 12 and 13, so
   the output masters stay at full scale. Core 1 BVOL is set from an EE command (0xF18).
+
+### SCREAM grain sequencer (SCREAM.IRX)
+Traced 2026-12-01 from SCREAM.IRX (text at file offset 0xA0). Ported in `mc3_audio::scream` and run by `sound::ToneSet`.
+
+A bank sound is a program of grains (sound record +0x04 count, +0x08 first). Grain (8 bytes): u32 = data (24 bits)
+| type << 24, u16 delay at +4. The data of tone (1, 9), LFO (4) and child-sound (5) grains is an offset from the
+SBlk +0x34 table base (the bank's record area); for the others its three bytes are arguments b0, b1, b2.
+- Timing: the IOP timer (timrman SetupHardTimer / SetTimerHandler at 0x6A18) fires every USec2SysClock(1 s) / 240,
+  so a tick is 1/240 s (0x6BC8 also returns 240). A sound starts (0x3600) with index 0 and wait = grain 0's delay;
+  each tick (0x3D00) decrements the wait and, at 0, runs grains (0x5784) until one leaves a wait: after a grain,
+  index + 1 and wait = that grain's delay + the handler's return. A return of −1 ends the sound. Past the last grain
+  the sound ends once no voice or child plays (index −1 meanwhile).
+- Handlers (table at 0x10E88, by type): 0, 2, 3 return 0; **1 / 9 tone** (0x3F74): key on the tone record. Its
+  volume +0x01 and pan +0x04 are values, or −1..−4 = the sound's register 0-3, −5 = random (rand & 0x7F,
+  rand % 360), below −5 = global register −v − 6; register pans are scaled ×360/127. **4 LFO** (0x4464: sets up one
+  of the sound's four LFOs from a 16-byte record; the modulation is not traced). **5 child sound** (0x5300): record
+  +0 volume, +4 pan (same encoding; the volume is |v| clamped to 127), +0x0C sound index in the same bank (every
+  shipped one; a negative index names the sound at +0x10). The child gets the parent's volume and pan (0x3600
+  play pair). 6-8 are used by no shipped bank, and 10-19 are errors (0x5754, −1).
+- Control (b0..b2 = data bytes): **0x14** null; **0x15** loop start; **0x16** loop end (back to the nearest loop start
+  before it); **0x17** loop continue (on past the next loop end); **0x18** stop (−1); **0x19** random play (n = b0
+  options of m = b1 grains; r = rand % n, bumped by one, wrapping, if it equals the last pick b2, which is stored back
+  in the grain; play option r's grains, then skip the rest. A random play inside such a block is an error, −1);
+  **0x1A** random delay (returns rand % (data + 1)); **0x1B** random pitch: bend = ((rand % 32767)·65535 / 32767 −
+  32768)·b0 / 100; **0x1C** pitch bend b0 (b0·256 below 0, b0·32767/127 above); **0x1D** bend by b0·32767/127,
+  clamped; **0x1E** reg[b0] = b1; **0x1F** reg[b0] = rand % (b2 − b1 + 1) + b1; **0x20 / 0x21** reg[b0] ± 1, clamped
+  to −128..127; **0x22** test: the next grain runs only if reg[b0] < / = / > b2 for b1 = 0 / 1 / 2 (otherwise it is
+  skipped); **0x23** marker b0; **0x24** go to marker b0; **0x25** go to a random marker in b0..b1; **0x26** wait
+  while any voice plays (one tick at a time); **0x27** play cycle (as random play, options in turn, the counter in
+  b2); **0x28** reg[b1] += b0, clamped; **0x29** key off the sound's voices; **0x2A** kill them; **0x2B** on-stop
+  marker (normal play ends here; a stop (0x3E00) keys the voices off and runs the grains after it); **0x2C**
+  reg[b1] = reg[b0]. A register b ≥ 0 is the sound's (+0x44 + b, set from the play call or 0); b < 0 is global
+  register ~b (32 bytes at 0x10E68).
+- rand (0x8FBC): an R250 generator over 250 u16 words at 0x10FE0, x[i] ^= x[(i + 103) mod 250], returning the new
+  x[i]. Its seeding routine (0x8EA8, an LCG ×0x015A4E35 + 1) is never called, so the sequence starts from the
+  IRX's static table (`mc3de audio` exports it as `scream_rand.bin`).
+- Pitch (0x5E1C → 0xE014): in 1/128 semitones, note 60·128 + fine + modulation + bend·range·128 / 32768 (bend < 0,
+  range = tone +0x08) or / 32767 (range = tone +0x09), relative to the tone's centre note (0xDF74 → SdNote2Pitch).
+- Shipped programs: 2,726 sounds in 283 banks; 791 are more than tones started together (random play 293, random
+  pitch 281, LFO 276, child sounds 347 grains, loops 150, registers / tests / markers in impacts, surfaces and props).
+  Not ported: the LFOs and the voices' ADSR (a key-off ends the voice at once), GU-36.
 
 
 ## Tyre sounds (audWheel, traced from SLES_537.17)

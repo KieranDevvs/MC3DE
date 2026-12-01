@@ -7,15 +7,28 @@ namespace MC3DE.Formats.Audio;
 /// <param name="Looping">True if the sample has loop flags (engines, ambience).</param>
 public sealed record BankSample(int Index, int Offset, int Length, bool Looping, int SampleRate = 0);
 
-/// <summary>One tone grain of a sound: a sample played at the tone's volume (0-127) and pan (degrees, 0 = centre).</summary>
-public sealed record BankTone(int Sample, int Volume, int Pan);
+/// <summary>
+/// One tone grain of a sound: a sample played at the tone's volume (0-127) and pan (degrees, 0 = centre). A negative
+/// volume or pan is not a value: −1..−4 read the sound's registers 0-3, −5 draws a random value (0-127 / 0-359), and
+/// below −5 reads global register −v − 6 (SCREAM.IRX 0x3F74). BendDown / BendUp (tone +0x08 / +0x09) are the pitch-bend
+/// ranges in semitones for a full negative / positive bend (0xE014).
+/// </summary>
+public sealed record BankTone(int Sample, int Volume, int Pan, int BendDown = 0, int BendUp = 0);
 
 /// <summary>
-/// A SCREAM sound (what a .td name indexes): its volume (0-127) and the tone grains it starts together.
-/// Non-tone grains (types other than 0x0100) are not decoded yet and are skipped; in the engine banks they
-/// occur only in unused TEST/TEMP sounds.
+/// One grain of a sound's program (SBlk grain table, 8 bytes: u32 = data (24 bits) | type &lt;&lt; 24, u16 delay in
+/// 1/240 s ticks before the grain runs). <see cref="Tone"/> is the index in <see cref="BankSound.Tones"/> for a tone grain
+/// (type 1 or 9; −1 when its waveform is not found); for a child-sound grain (type 5) <see cref="Child"/> is the sound
+/// index in the same bank and <see cref="Volume"/> / <see cref="Pan"/> its play volume and pan (same encoding as a
+/// tone's). Grain semantics: docs/formats/audio.md "SCREAM grain sequencer".
 /// </summary>
-public sealed record BankSound(int Volume, IReadOnlyList<BankTone> Tones);
+public sealed record BankGrain(int Type, int Data, int Delay, int Tone = -1, int Child = -1, int Volume = 0, int Pan = 0);
+
+/// <summary>
+/// A SCREAM sound (what a .td name indexes): its volume (0-127), its tone grains in program order and the whole grain
+/// program the SCREAM sequencer runs.
+/// </summary>
+public sealed record BankSound(int Volume, IReadOnlyList<BankTone> Tones, IReadOnlyList<BankGrain>? Grains = null);
 
 /// <summary>
 /// A sound-effect bank (.bnk in BANKS.DAT): Sony 989 Sound / SCREAM "SBlk" bank, version 3.
@@ -81,18 +94,35 @@ public sealed class SoundBank
             int grains = _data[r + 4];
             int first = grainTable + BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(r + 8));
             var tones = new List<BankTone>();
+            var program = new List<BankGrain>();
             for (int g = 0; g < grains; g++)
             {
                 int gr = first + g * 8;
                 if (gr + 8 > _data.Length) break;
-                if (BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(gr + 2)) != 0x0100) continue;
-                int tone = toneTable + BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(gr));
-                if (tone + 0x18 > _data.Length) continue;
-                int offset = BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(tone + 0x10));
-                if (!_sampleByOffset.TryGetValue(offset, out int sample)) continue;
-                tones.Add(new BankTone(sample, _data[tone + 1], BinaryPrimitives.ReadInt16LittleEndian(_data.AsSpan(tone + 4))));
+                uint word = BinaryPrimitives.ReadUInt32LittleEndian(_data.AsSpan(gr));
+                int type = (int)(word >> 24), info = (int)(word & 0xFFFFFF);
+                int delay = BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(gr + 4));
+                int rec = toneTable + info;
+                if (type is 1 or 9)
+                {
+                    int index = -1;
+                    if (rec + 0x18 <= _data.Length
+                        && _sampleByOffset.TryGetValue(BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(rec + 0x10)), out int sample))
+                    {
+                        index = tones.Count;
+                        tones.Add(new BankTone(sample, (sbyte)_data[rec + 1], BinaryPrimitives.ReadInt16LittleEndian(_data.AsSpan(rec + 4)),
+                            (sbyte)_data[rec + 8], (sbyte)_data[rec + 9]));
+                    }
+                    program.Add(new BankGrain(type, info, delay, Tone: index));
+                }
+                else if (type == 5 && rec + 0x10 <= _data.Length)
+                    // SCREAM.IRX 0x5300: +0 volume, +4 pan, +0x0C sound index (every shipped one ≥ 0: same bank).
+                    program.Add(new BankGrain(type, info, delay, Child: BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(rec + 0x0C)),
+                        Volume: BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(rec)), Pan: BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(rec + 4))));
+                else
+                    program.Add(new BankGrain(type, info, delay));
             }
-            result.Add(new BankSound(_data[r], tones));
+            result.Add(new BankSound(_data[r], tones, program));
         }
         return result;
     }
@@ -123,7 +153,7 @@ public sealed class SoundBank
             if (g + 4 > _data.Length) break;
             ushort info = BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(g));
             ushort type = BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(g + 2));
-            if (type != 0x0100) continue; // not a tone (silence, random, control...)
+            if (type != 0x0100 && type != 0x0900) continue; // not a tone grain (type byte 1 or 9)
             int tone = toneTable + info;
             if (tone + 0x18 > _data.Length) continue;
             sbyte center = (sbyte)_data[tone + 2];

@@ -54,6 +54,7 @@ public class AudioTests
         var sound = Assert.Single(bank.Sounds);
         Assert.Equal(120, sound.Volume);
         Assert.Equal([new BankTone(0, 110, 5), new BankTone(1, 110, 355)], sound.Tones);
+        Assert.Equal([new BankGrain(1, 0x00, 0, Tone: 0), new BankGrain(1, 0x18, 0, Tone: 1)], sound.Grains!);
     }
 
     [Fact]

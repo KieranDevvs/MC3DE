@@ -12,9 +12,12 @@ use crate::engine_sound::{self, DriveState, EngineVoiceSet, VehicleAudio, Vehicl
 use crate::impact_sound::{ImpactAudio, ImpactSound};
 use crate::wheel_sound::{WheelAudio, WheelInput, WheelSound};
 use anyhow::{Context, Result};
-use mc3_audio::{Audio, Bank, BankSound, Group, Sound, VoiceId};
+use mc3_audio::scream::{self, Event, Program, Sequencer};
+use mc3_audio::{Audio, Bank, Group, Sound, VoiceId};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
 /// The game's audio options at their defaults (options reset FUN_004BC790, audio.md "Audio options"). A sound's
@@ -35,6 +38,15 @@ const PLAYER_CAR_GROUP_VOLUME: f32 = 0.87 * OPTION_PLAYER_VEHICLE;
 struct NamedBank {
     bank: Bank,
     names: HashMap<String, usize>,
+    /// Grain programs by sound index, shared by every play (random-play / play-cycle state lives in the program).
+    programs: HashMap<usize, Arc<Program>>,
+}
+
+/// SCREAM sequencer ticks elapsed (240 per second, [`scream::TICK_RATE`]), advanced by [`GameAudio::update`].
+static SCREAM_TICKS: AtomicU64 = AtomicU64::new(0);
+
+fn scream_now() -> u64 {
+    SCREAM_TICKS.load(Ordering::Relaxed)
 }
 
 impl NamedBank {
@@ -53,7 +65,7 @@ impl NamedBank {
                 }
             }
         }
-        Ok(NamedBank { bank, names })
+        Ok(NamedBank { bank, names, programs: HashMap::new() })
     }
 }
 
@@ -68,6 +80,10 @@ struct Banks {
 
 impl Banks {
     fn new(root: &Path) -> Banks {
+        match std::fs::read(root.join("scream_rand.bin")) {
+            Ok(table) => scream::set_rand_table(&table),
+            Err(e) => log::warn!("scream_rand.bin: {e} (re-export with `mc3de audio`)"),
+        }
         Banks { root: root.to_path_buf(), map: HashMap::new(), city: None }
     }
 
@@ -85,37 +101,211 @@ impl Banks {
         let key = bank_name.to_lowercase();
         let root = self.root.clone();
         let bank = self.map.entry(key).or_insert_with(|| NamedBank::load(&root, bank_name).map_err(|e| log::warn!("bank {bank_name}: {e:#}")).ok());
-        let tones = bank
-            .as_ref()
-            .and_then(|b| b.names.get(&sound_name.to_uppercase()).and_then(|&i| b.bank.sounds.get(i)).map(|snd: &BankSound| (b, snd)))
-            .map(|(b, snd)| {
-                snd.tones
-                    .iter()
-                    .filter_map(|t| {
-                        let sound = b.bank.samples.get(t.sample)?.clone();
-                        // SCREAM (SCREAM.IRX 0xE4A8) multiplies the sound, tone and play volumes (0-127 each)
-                        // linearly and adds their pans (degrees, 0 centre, 90 right) into its pan table; the
-                        // register conversion 0xEDD0 then squares each side (every bank sound is in volume group
-                        // 0, 12 or 13, below 15), so the output amplitude is the square of both.
-                        let scale = (snd.volume as f32 / 127.0 * t.volume as f32 / 127.0).powi(2);
-                        let pan = mc3_audio::pan_gains(t.pan as f32).map(|g| g * g.abs());
-                        Some(ToneVoice { sound, scale, pan, voice: None })
-                    })
-                    .collect()
-            })
-            .unwrap_or_else(|| {
-                if !full.is_empty() {
-                    log::warn!("sound {full}: not found");
-                }
-                Vec::new()
-            });
-        ToneSet { tones }
+        let set = bank.as_mut().and_then(|b| {
+            let i = *b.names.get(&sound_name.to_uppercase())?;
+            Some(build_tone_set(b, i, false, 0))
+        });
+        set.unwrap_or_else(|| {
+            if !full.is_empty() {
+                log::warn!("sound {full}: not found");
+            }
+            ToneSet { tones: Vec::new(), seq: None }
+        })
     }
 }
 
-/// The tones a SCREAM sound starts together, as mixer voices.
+/// Builds the voices of sound `index` of a bank. A sound whose program only starts its tones together is played as
+/// those tones; any other runs the SCREAM grain sequencer (`sequenced`: always for child sounds, whose play volume
+/// and pan come from the parent's grain).
+fn build_tone_set(b: &mut NamedBank, index: usize, sequenced: bool, depth: u32) -> ToneSet {
+    let Some(snd) = b.bank.sounds.get(index).cloned() else { return ToneSet { tones: Vec::new(), seq: None } };
+    if !sequenced && snd.is_simple() {
+        let tones = snd
+            .tones
+            .iter()
+            .filter_map(|t| {
+                let sound = b.bank.samples.get(t.sample)?.clone();
+                // SCREAM (SCREAM.IRX 0xE4A8) multiplies the sound, tone and play volumes (0-127 each)
+                // linearly and adds their pans (degrees, 0 centre, 90 right) into its pan table; the
+                // register conversion 0xEDD0 then squares each side (every bank sound is in volume group
+                // 0, 12 or 13, below 15), so the output amplitude is the square of both.
+                let scale = (snd.volume as f32 / 127.0 * t.volume as f32 / 127.0).powi(2);
+                let pan = mc3_audio::pan_gains(t.pan as f32).map(|g| g * g.abs());
+                Some(ToneVoice { sound, scale, pan, voice: None })
+            })
+            .collect();
+        return ToneSet { tones, seq: None };
+    }
+    let program = b
+        .programs
+        .entry(index)
+        .or_insert_with(|| Arc::new(Program::new(snd.grains.clone(), snd.tones.iter().map(|t| (t.volume, t.pan)).collect())))
+        .clone();
+    let tones = snd.tones.iter().map(|t| SeqTone { sound: b.bank.samples.get(t.sample).cloned(), bend: (t.bend_down, t.bend_up) }).collect();
+    // Child sounds (grain type 5), built once; a cycle of children stops at depth 4.
+    let mut children: Vec<(usize, ToneSet)> = Vec::new();
+    if depth < 4 {
+        for g in snd.grains.iter().filter(|g| g.kind == 5 && g.child >= 0) {
+            let c = g.child as usize;
+            if !children.iter().any(|(k, _)| *k == c) {
+                let child = build_tone_set(b, c, true, depth + 1);
+                children.push((c, child));
+            }
+        }
+    }
+    let seq = Sequenced {
+        program,
+        tones,
+        sound_volume: snd.volume as f32 / 127.0,
+        play_volume: 1.0,
+        pan_offset: 0,
+        children,
+        state: None,
+        last_tick: 0,
+        voices: Vec::new(),
+        level: (0.0, 0.0, 1.0),
+    };
+    ToneSet { tones: Vec::new(), seq: Some(Box::new(seq)) }
+}
+
+/// One tone of a sequenced sound: its waveform and pitch-bend ranges (semitones down, up).
+struct SeqTone {
+    sound: Option<Sound>,
+    bend: (i32, i32),
+}
+
+/// A started tone of a sequenced sound.
+struct SeqVoice {
+    tone: usize,
+    voice: VoiceId,
+    scale: f32,
+    pan: [f32; 2],
+}
+
+/// A sound run by the SCREAM grain sequencer (`mc3_audio::scream`).
+struct Sequenced {
+    program: Arc<Program>,
+    tones: Vec<SeqTone>,
+    /// The bank sound's volume (0-1) and the play volume (0-1; a child's comes from its parent's grain).
+    sound_volume: f32,
+    play_volume: f32,
+    /// Degrees added to every tone's pan (a child's pan from its parent's grain).
+    pan_offset: i32,
+    children: Vec<(usize, ToneSet)>,
+    state: Option<Sequencer>,
+    last_tick: u64,
+    voices: Vec<SeqVoice>,
+    /// The caller's last (volume, gain, pitch).
+    level: (f32, f32, f32),
+}
+
+impl Sequenced {
+    fn running(&self) -> bool {
+        self.state.as_ref().is_some_and(|s| !s.finished())
+    }
+
+    fn kill(&mut self, audio: &Audio) {
+        for v in self.voices.drain(..) {
+            audio.stop(v.voice);
+        }
+        for (_, c) in &mut self.children {
+            c.stop(audio);
+        }
+    }
+
+    fn start(&mut self, audio: &Audio) {
+        self.kill(audio);
+        let mut ev = Vec::new();
+        self.state = Some(Sequencer::start(&self.program, [0; 4], &mut ev));
+        self.last_tick = scream_now();
+        self.handle(audio, &ev);
+    }
+
+    /// The tone's pitch factor for the sound's current bend (0xE014).
+    fn bend_pitch(&self, tone: usize) -> f32 {
+        let bend = self.state.as_ref().map_or(0, |s| s.bend);
+        let (down, up) = self.tones.get(tone).map_or((0, 0), |t| t.bend);
+        scream::bend_factor(bend, down, up)
+    }
+
+    fn handle(&mut self, audio: &Audio, events: &[Event]) {
+        let (volume, gain, pitch) = self.level;
+        for e in events {
+            match *e {
+                Event::KeyOn { tone, volume: v, pan } => {
+                    let Some(sound) = self.tones.get(tone).and_then(|t| t.sound.clone()) else { continue };
+                    // Sound, tone and play volumes multiply and are squared by SCREAM (as for plain tone sets).
+                    let scale = (self.sound_volume * v as f32 / 127.0 * self.play_volume).powi(2);
+                    let pan = mc3_audio::pan_gains((pan + self.pan_offset) as f32).map(|g| g * g.abs());
+                    let voice = audio.play(&sound, Group::Effects, ToneSet::amp(volume, gain, scale), pitch * self.bend_pitch(tone), pan);
+                    self.voices.push(SeqVoice { tone, voice, scale, pan });
+                }
+                // The mixer has no release envelope: a key-off ends the voice (the tones' ADSR is not ported).
+                Event::KeyOffAll | Event::KillAll => {
+                    for v in self.voices.drain(..) {
+                        audio.stop(v.voice);
+                    }
+                }
+                Event::Bend(_) => {
+                    for v in &self.voices {
+                        audio.set(v.voice, ToneSet::amp(volume, gain, v.scale), pitch * self.bend_pitch(v.tone), v.pan);
+                    }
+                }
+                Event::Child { sound, volume: cv, pan } => {
+                    let (offset, play, level) = (self.pan_offset, self.play_volume, self.level);
+                    if let Some((_, c)) = self.children.iter_mut().find(|(k, _)| *k == sound) {
+                        if let Some(cs) = &mut c.seq {
+                            cs.play_volume = play * cv as f32 / 127.0;
+                            cs.pan_offset = offset + pan;
+                            cs.level = level;
+                            cs.start(audio);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Runs the ticks due since the last call (at most one second's), then sets every voice's level.
+    fn advance(&mut self, audio: &Audio, volume: f32, gain: f32, pitch: f32) {
+        self.level = (volume, gain, pitch);
+        let now = scream_now();
+        let due = now.saturating_sub(self.last_tick).min(scream::TICK_RATE as u64);
+        self.last_tick = now;
+        let mut ev = Vec::new();
+        for _ in 0..due {
+            if !self.running() {
+                break;
+            }
+            self.voices.retain(|v| audio.is_playing(v.voice));
+            let active = !self.voices.is_empty() || self.children.iter().any(|(_, c)| c.playing(audio));
+            ev.clear();
+            if let Some(s) = &mut self.state {
+                s.tick(&self.program, active, &mut ev);
+            }
+            self.handle(audio, &ev);
+        }
+        let pitches: Vec<f32> = self.voices.iter().map(|v| pitch * self.bend_pitch(v.tone)).collect();
+        let mut k = 0;
+        self.voices.retain(|v| {
+            let alive = audio.set(v.voice, ToneSet::amp(volume, gain, v.scale), pitches[k], v.pan);
+            k += 1;
+            alive
+        });
+        for (_, c) in &mut self.children {
+            c.update(audio, volume, gain, pitch);
+        }
+    }
+
+    fn playing(&self, audio: &Audio) -> bool {
+        self.running() || self.voices.iter().any(|v| audio.is_playing(v.voice)) || self.children.iter().any(|(_, c)| c.playing(audio))
+    }
+}
+
+/// A SCREAM sound as mixer voices: the tones it starts together, or (`seq`) its grain program run by the sequencer.
 struct ToneSet {
     tones: Vec<ToneVoice>,
+    seq: Option<Box<Sequenced>>,
 }
 
 impl ToneSet {
@@ -127,11 +317,22 @@ impl ToneSet {
     }
 
     fn playing(&self, audio: &Audio) -> bool {
+        if let Some(s) = &self.seq {
+            return s.playing(audio);
+        }
         self.tones.iter().any(|t| t.voice.is_some_and(|v| audio.is_playing(v)))
     }
 
-    /// Updates the voices, starting any that are not playing.
+    /// Updates the voices, starting any that are not playing (a sequenced sound restarts its program once it ended).
     fn drive(&mut self, audio: &Audio, volume: f32, gain: f32, pitch: f32) {
+        if let Some(s) = &mut self.seq {
+            s.level = (volume, gain, pitch);
+            if !s.playing(audio) {
+                s.start(audio);
+            }
+            s.advance(audio, volume, gain, pitch);
+            return;
+        }
         for t in &mut self.tones {
             let amp = Self::amp(volume, gain, t.scale);
             match t.voice {
@@ -141,8 +342,14 @@ impl ToneSet {
         }
     }
 
-    /// Updates playing voices only.
+    /// Updates playing voices only (a sequenced sound keeps running its program).
     fn update(&mut self, audio: &Audio, volume: f32, gain: f32, pitch: f32) {
+        if let Some(s) = &mut self.seq {
+            if s.playing(audio) {
+                s.advance(audio, volume, gain, pitch);
+            }
+            return;
+        }
         for t in &mut self.tones {
             if let Some(v) = t.voice {
                 if !audio.set(v, Self::amp(volume, gain, t.scale), pitch, t.pan) {
@@ -153,6 +360,10 @@ impl ToneSet {
     }
 
     fn stop(&mut self, audio: &Audio) {
+        if let Some(s) = &mut self.seq {
+            s.kill(audio);
+            s.state = None;
+        }
         for t in &mut self.tones {
             if let Some(v) = t.voice.take() {
                 audio.stop(v);
@@ -668,6 +879,8 @@ pub struct GameAudio {
     /// Unstepped time for the per-frame (1/60 s) tyre and impact logic, so it runs at the game's rate whatever the
     /// render frame rate (PC-02).
     step_accum: f32,
+    /// Fraction of a SCREAM tick carried to the next update.
+    scream_accum: f32,
 }
 
 /// Per-frame car state the sounds follow.
@@ -801,7 +1014,7 @@ impl GameAudio {
         });
         // Transmission upgrade level 0 (vehAudio +0x48[min(carcfg +0x5A, 2)], FUN_002D2478).
         let gearshift = loaded.as_ref().and_then(|(_, va)| va.gearshifts.first().cloned()).map(|g| {
-            let tones = g.shifts.iter().map(|s| if s.sample.is_empty() { ToneSet { tones: Vec::new() } } else { banks.tones(&s.sample, &g.bank_name) }).collect();
+            let tones = g.shifts.iter().map(|s| if s.sample.is_empty() { ToneSet { tones: Vec::new(), seq: None } } else { banks.tones(&s.sample, &g.bank_name) }).collect();
             (engine_sound::Gearshift::new(g), tones, None)
         });
         // The horn voice (FUN_0056F8A8: Sample at Volume); an empty sample (90 of 94 packs) gives no sound.
@@ -812,10 +1025,15 @@ impl GameAudio {
         let siren = loaded.as_ref().and_then(|(_, va)| va.siren.clone()).map(|s| (s, banks.tones(engine_sound::SIREN_SAMPLE, "Sirens_Helicopt"), false));
         let engine = loaded.map(|(e, _)| e);
         let music = Music::new(root);
-        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, fx_rand: GameRand::shared(), music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0 }
+        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, fx_rand: GameRand::shared(), music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0 }
     }
 
     pub fn update(&mut self, car: Option<CarSoundState>, dt: f32) {
+        // The SCREAM sequencer clock (240 ticks per second, SCREAM.IRX's IOP timer).
+        self.scream_accum += dt.clamp(0.0, 1.0) * scream::TICK_RATE as f32;
+        let whole = self.scream_accum.floor();
+        self.scream_accum -= whole;
+        SCREAM_TICKS.fetch_add(whole as u64, Ordering::Relaxed);
         self.music.update(&self.audio);
         let Some(car) = car else { return };
         self.pending_impacts.extend(car.impacts.iter().copied());
