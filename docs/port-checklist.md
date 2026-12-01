@@ -158,18 +158,20 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [x] GU-10 City blend-pass alpha reference `DAT_00615B3C` = 0xCC in the image (no writer; read at 0x24B9CC and
       0x256984), i.e. AREF 102 of 128 for the foliage pass 0x40
 - [ ] GU-11 Window layer bake in the WPF viewer (mean colour) — viewer only, engine is exact
-- [ ] GU-19 Free-roam spawn: the car starts at the city's first `.reset` point ("Garage", position and heading, as
+- [x] GU-19 Free-roam spawn: the car starts at the city's first `.reset` point ("Garage", position and heading, as
       FUN_003DC558 places a single player; F-72). The height is traced: FUN_0051B618 keeps the file's y and
       FUN_002DCFD8 casts a ray from y + 1 to y − 3, putting the car's origin on the hit point (else the file's y), so
       the engine's +0.6 m is gone. On that hit the car is aligned to the ground normal as the game does
       (`vehicle::ground_aligned`: right = n × forward(heading), forward = right × n; the game round-trips it through
-      Euler angles, FUN_0023FB18 "zxy"). Still interim:
+      Euler angles, FUN_0023FB18 "zxy"). Resolved:
       - (resolved: the local-z shift `obj+0x1C × 0.5 − obj+0x28` uses obj = *(car pack root+0xC), a box with max
         at +0x14 and centre at +0x20, so max.z / 2 − centre.z: 1.004 m for the 350Z. The exporter writes it as
         `extras.mc3.spawnShift` (CarDefinition.ReadSpawnShift), and the spawn applies it before the ground ray.
         Cars exported before this have no value and use 0 until re-exported.)
-      - the code that later rewrites reset point 0 (race starts, FUN_003D3A68 / FUN_003D49D0 / FUN_003DFA68) and the
-        career's saved `CruiseStartData` (career +0x20, FUN_004C6A08 / FUN_004C7318) are not traced
+      - moved: the rewrites of reset point 0 by race starts (FUN_003D3A68 / FUN_003D49D0 / FUN_003DFA68) go to G-02,
+        and the career's saved `CruiseStartData` (career +0x20; FUN_004C6A08 / FUN_004C7318 are the career profile's
+        load/save serializers) to G-04 / S-01; without a race or a career save the game starts free roam at reset
+        point 0, as the port does
 - [x] GU-20 HUD: the tachometer's vehicle-class-6 override is applied (max RPM 12000 when the car's class is
       `sportbike`: FUN_004B21C0 on DAT_006E0170, built by FUN_004B1430 from `tune/vehicle/vehicle.lst` with the class
       name table 0x619A40; `hud::vehicle_classes`). The per-frame draw order is traced: each element's vt+0x30 draw,
@@ -870,12 +872,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] G-01 Free roam (cruise) in each city
 - [ ] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,
       side quests, capture the flag (and any others found in F-70); includes the start countdown with the cars'
-      pre-race burnout mode (car +0x15C bit 0, FUN_002DDBD8 ramping car +0x150 by car-tune +0xAC · dt;
+      race starts rewriting reset point 0 (FUN_003D3A68 / FUN_003D49D0 / FUN_003DFA68, GU-19); the pre-race burnout mode (car +0x15C bit 0, FUN_002DDBD8 ramping car +0x150 by car-tune +0xAC · dt;
       vehicle-arcade.md §2.1 / §5); the arcade branches that read it are ported (A1 burnout yaw, G burnout wobble and
       the A2 / A3 / C / F burnout gates, `Arcade::burnout`), so only the mode and countdown that write car +0x150
       remain; E (wheelie) needs flag 0x100000, which the player flags 0xF0001 never set
 - [ ] G-03 Checkpoints (visual flares/arrows), lap counting, positions, finish screen
-- [ ] G-04 Career mode: crews/clubs, rivals, city unlocks (Atlanta -> San Diego -> Detroit -> Tokyo), world champ
+- [ ] G-04 Career mode: crews/clubs, rivals, city unlocks (Atlanta -> San Diego -> Detroit -> Tokyo), world champ;
+      the free-roam start from the saved `CruiseStartData` (career +0x20, serializers FUN_004C6A08 / FUN_004C7318;
+      GU-19)
 - [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking
 - [ ] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks
 - [ ] G-07 Race editor
