@@ -223,7 +223,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       the previous drawer's setting, which is not traced: FUN_001CEED0 is slot +0x14 of the manager's vtable
       (0x623F48; the manager DAT_00614638 from FUN_001CE4D8) and calls the paper draw FUN_001F1A58 → FUN_001F2A90
       itself, so the manager runs from a per-pass list of scene objects in registration order; the frame's update
-      block at 0x1A3C78.. (FUN_003920C8, FUN_0038D330, FUN_001F14F8) is the update phase, not the draw
+      block at 0x1A3C78.. (FUN_003920C8, FUN_0038D330, FUN_001F14F8) is the update phase, not the draw. The scene
+      renderer FUN_0024A810 runs pass bits 1, 2, 4, 8, … and, per pass, slots 0..N of DAT_00615B08 (one object per
+      slot, set by FUN_0024A770) whose mask (+0) has the bit, calling vt+0x0C / +0x14 / +0x10; slots ≥ 7 except 8
+      first switch to the render context 0x61C2B8 (FUN_00526D00; no init function, so fog is untouched). The debris
+      manager is slot 0xB with mask 8 (pass 8). Fixed slots: 1 FUN_001DA940, 4 FUN_0038BD68 (city props), 6
+      FUN_0022FF80, 10 FUN_003071A0 (mask 0x594, not pass 8), 12 FUN_001DD868, 13 FUN_001C7CE8, 14 FUN_001DBEC0;
+      the slots of seven pack-loaded objects (FUN_00222BF0, FUN_00230170, FUN_0024C4D8, FUN_00257160, FUN_0025C948,
+      FUN_0038F3A8, FUN_00466798) come from their data. Fog setter census (FUN_0052EE00): 33 calls set 0; set 1 at
+      0x1C2710 (then 0 again), 0x1CCEE0 (slot 14's draw, after the debris), and in the state-default sequences
+      0x1C303C (no caller found) and 0x1D961C (frame level, from 0x511C74); 0x1CD46C / 0x3210E4 pass variables. Left
+      to trace: which pass-8 object draws before slot 0xB and the fog bit it leaves
 - [x] GU-27 Particle fog in the engine (`mc3::particlefog`): sprites are view-aligned squares of half-size
       0.25 × `m_particleSize` at the centre's depth, now traced (VU1 program 21, the sprite microprogram started by
       MSCAL 0x0C: clip-space corner offsets from the table FUN_0052C998 builds, ±0.25 × the projection scales × w;
