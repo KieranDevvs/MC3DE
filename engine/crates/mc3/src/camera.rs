@@ -59,6 +59,8 @@ pub struct ChaseTune {
     pub track_to: Vec3,    // TrackTo +0xA0
     pub look_at: f32,      // LookAt +0xE0
     pub offset: Vec3,      // Offset +0x164
+    pub collide_type: i32, // CollideType +0x170 (1: pull the rendered camera in front of geometry)
+    pub collide_min_dist: f32, // CollideMinDist +0x17C
     pub min_app_xz: f32,   // MinAppXZPos +0x18C
     pub max_app_xz: f32,   // MaxAppXZPos +0x190
     pub min_app_y: f32,    // MinAppYPos +0x194
@@ -94,6 +96,8 @@ impl ChaseTune {
             track_to: t.vec3("TrackTo", Vec3::new(0.0, 1.51, 0.0)),
             look_at: t.f32("LookAt", 1.0),
             offset: t.vec3("Offset", Vec3::new(0.0, 0.0, 4.7)),
+            collide_type: t.f32("CollideType", 1.0) as i32,
+            collide_min_dist: t.f32("CollideMinDist", 0.0),
             min_app_xz: t.f32("MinAppXZPos", 2.4),
             max_app_xz: t.f32("MaxAppXZPos", 7.0),
             min_app_y: t.f32("MinAppYPos", 5.0),
@@ -196,7 +200,15 @@ pub struct ChaseCamera {
     pos_vel: Vec3,
     ang_vel: (f32, f32),
     fresh: bool,
+    /// The rendered position (+0x64, the +0x40 matrix): the tracked one pulled in by collisions (FUN_00593620).
+    pub render_position: Vec3,
+    /// +0x23C collision distance and +0x238 "has collided" state.
+    collide_dist: f32,
+    collided: bool,
 }
+
+/// A sphere sweep for the camera collision: (origin, motion, radius) → fraction of the motion at the first hit.
+pub type CameraCast<'a> = &'a dyn Fn(Vec3, Vec3, f32) -> Option<f32>;
 
 impl ChaseCamera {
     pub fn new(tune: ChaseTune, _heading: f32) -> Self {
@@ -215,7 +227,65 @@ impl ChaseCamera {
             pos_vel: Vec3::ZERO,
             ang_vel: (0.0, 0.0),
             fresh: true,
+            render_position: Vec3::ZERO,
+            collide_dist: 0.0,
+            collided: false,
         }
+    }
+
+    /// FUN_00593620, CollideType 1: sweep a sphere from the look-at to the camera and keep the rendered camera in
+    /// front of the first hit, easing the distance in at 0.3 per frame (or at MinAppXZPos/s outward).
+    /// Interim (GU-07): the sweep radius is the game's near-plane extent (viewport +0x13C·|(+0x144, +0x148)|) plus
+    /// +0x174, taken here as 0.2 m·|(tan(fov_x/2), tan(fov_y/2))| at 4:3 with +0x174 = 0.
+    pub fn collide(&mut self, cast: Option<CameraCast>, dt: f32) {
+        self.render_position = self.position;
+        let Some(cast) = cast else { return };
+        if self.tune.collide_type != 1 && self.tune.collide_type != 3 {
+            return;
+        }
+        let delta = self.position - self.target;
+        let len = delta.length();
+        if len <= 0.0 {
+            return;
+        }
+        let dir = delta / len;
+        if self.collide_dist == 0.0 {
+            self.collide_dist = len;
+        }
+        let ty = (self.fov.to_radians() * 0.5).tan();
+        let radius = 0.2 * (ty * ty + (ty * 4.0 / 3.0).powi(2)).sqrt();
+        let rate = self.tune.min_app_xz;
+        let toward = |cur: f32, want: f32| -> f32 {
+            if rate <= 0.0 || want <= cur {
+                cur + (want - cur) * 0.3
+            } else {
+                (cur + rate * dt).min(want)
+            }
+        };
+        match cast(self.target, delta, radius) {
+            Some(frac) => {
+                self.collided = true;
+                let mut d = frac.clamp(0.0, 1.0) * len;
+                if 0.0 < self.tune.collide_min_dist && d < self.tune.collide_min_dist {
+                    d = self.tune.collide_min_dist;
+                }
+                self.collide_dist = toward(self.collide_dist, d);
+            }
+            None if !self.collided => self.collide_dist = len,
+            None => {
+                self.collide_dist = if rate <= 0.0 {
+                    self.collide_dist + (len - self.collide_dist) * 0.3
+                } else if self.collide_dist < len {
+                    (self.collide_dist + rate * dt).min(len)
+                } else {
+                    (self.collide_dist - rate * dt).max(len)
+                };
+                if (self.collide_dist - len).abs() <= 0.0001 {
+                    self.collided = false;
+                }
+            }
+        }
+        self.render_position = self.target + dir * self.collide_dist;
     }
 
     pub fn update(&mut self, car: &CameraInput, dt: f32) {
@@ -350,7 +420,7 @@ impl ChaseCamera {
 
     /// (projection, view, eye position)
     pub fn matrices(&self, aspect: f32) -> (Mat4, Mat4, Vec3) {
-        (perspective_rh(self.fov.to_radians(), aspect, 0.2, 20000.0), look_to_rh(self.position, self.forward(), Vec3::Y), self.position)
+        (perspective_rh(self.fov.to_radians(), aspect, 0.2, 20000.0), look_to_rh(self.render_position, self.forward(), Vec3::Y), self.render_position)
     }
 }
 
@@ -385,5 +455,27 @@ mod tests {
         assert!((cam.position - cam.target).length() <= tune.dist_max + 1e-3);
         assert_eq!(cam.fov, tune.fov_min);
         assert!(cam.forward().z < 0.0);
+    }
+
+    #[test]
+    fn collision_pulls_the_rendered_camera_in_and_eases_back_out() {
+        let mut cam = ChaseCamera::new(ChaseTune::default(), 0.0);
+        let input = CameraInput { pose: Mat4::IDENTITY, aero_scale: 1.0, model_offset_y: 0.605, ..Default::default() };
+        cam.update(&input, 1.0 / 60.0);
+        let full = (cam.position - cam.target).length();
+        // A wall halfway: the rendered distance eases toward half at 0.3 per frame.
+        let wall = |_o: Vec3, _m: Vec3, _r: f32| Some(0.5);
+        cam.collide(Some(&wall), 1.0 / 60.0);
+        let d1 = (cam.render_position - cam.target).length();
+        assert!((d1 - (full - 0.3 * (full - 0.5 * full))).abs() < 1e-3, "{d1}");
+        for _ in 0..60 {
+            cam.collide(Some(&wall), 1.0 / 60.0);
+        }
+        assert!(((cam.render_position - cam.target).length() - 0.5 * full).abs() < 1e-3);
+        // Clear: it moves back out at MinAppXZPos (2.4 m/s).
+        let clear = |_o: Vec3, _m: Vec3, _r: f32| None;
+        cam.collide(Some(&clear), 1.0 / 60.0);
+        let d2 = (cam.render_position - cam.target).length();
+        assert!((d2 - (0.5 * full + 2.4 / 60.0)).abs() < 1e-3, "{d2}");
     }
 }

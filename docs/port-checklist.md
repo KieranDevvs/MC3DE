@@ -79,7 +79,8 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-07 Chase camera: the traced camTrackCS path is ported (docs/formats/camera.md: sense of speed, hill pitch,
       goal, approach rates, position/angle smoothing, near/far limit). Interim: +0x154 FOV offset 0, +0x158
       distance scale 1, +0x1B4 pitch 0 (no traced writers); the FOV is applied as vertical; not ported yet: the
-      reverse turn-round, collision probes (CollideType/CollideHeight), MinMax, jolt, airborne velocity direction
+      reverse turn-round, MinMax, jolt, airborne velocity direction. Collision type 1 is ported; interim: its sweep
+      radius (the game's viewport near-plane extent + +0x174) is taken as a 0.2 m near plane at 4:3
 - [ ] GU-08 Fog: `fog_clamp` read as max fog = 1 - clamp; linear fog curve; additive passes fade with fog
 - [ ] GU-09 Tyre width: index n -> (205 + 20n) mm
 - [ ] GU-10 City blend-pass alpha reference `DAT_00615B3C` assumed equal to the city default 0x6E
@@ -424,7 +425,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 ## 14. Cameras, cutscenes and video (`K`)
 
 - [ ] K-01 Chase cameras per car (`.camtrackcs` chase1-4, reverse), bumper/POV cameras (`.campovcs`) (partial:
-      chase1 follows the traced camTrackCS update (GU-07); camera switching, POV, collision not yet)
+      chase1 follows the traced camTrackCS update with collision (GU-07); camera switching, POV not yet)
 - [ ] K-02 Camera effects (`camfx`), shake, speed FOV
 - [ ] K-03 Story cutscenes played in-engine with audio and subtitles
 - [ ] K-04 PSS video playback (intro, tutorials, story, rewards) — decode MPEG-2 or pre-convert in tooling

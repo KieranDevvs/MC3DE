@@ -259,6 +259,7 @@ impl Game {
             };
             let mut chase = ChaseCamera::new(tune, heading);
             chase.update(&car.camera_input(&world), PHYSICS_DT);
+            chase.collide(Some(&|o, m, r| world.sweep_sphere(o, m, r, car.chassis)), PHYSICS_DT);
             game.chase = Some(chase);
             game.car_scene = Some(car_scene);
             game.world = Some(world);
@@ -311,6 +312,7 @@ impl Game {
             if let Some(chase) = &mut self.chase {
                 *chase = ChaseCamera::new(chase.tune.clone(), 0.0);
                 chase.update(&car.camera_input(&world), PHYSICS_DT);
+                chase.collide(Some(&|o, m, r| world.sweep_sphere(o, m, r, car.chassis)), PHYSICS_DT);
             }
             self.world = Some(world);
             self.car = Some(car);
@@ -347,6 +349,7 @@ impl Game {
             self.accumulator -= PHYSICS_DT;
             if let Some(chase) = &mut self.chase {
                 chase.update(&car.camera_input(world), PHYSICS_DT);
+                chase.collide(Some(&|o, m, r| world.sweep_sphere(o, m, r, car.chassis)), PHYSICS_DT);
             }
         }
     }
@@ -534,7 +537,7 @@ impl App {
                 (Some(w), Some(c)) => {
                     let car_pos = c.pose(w).w_axis.truncate();
                     let listener = match (&self.game.chase, self.game.use_chase) {
-                        (Some(chase), true) => chase.position,
+                        (Some(chase), true) => chase.render_position,
                         _ => self.game.fly.position,
                     };
                     Some(sound::CarSoundState { speed: c.speed(w), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance: listener.distance(car_pos), drive: c.sound_drive(), wheels: c.sound_wheels() })
@@ -625,8 +628,8 @@ impl ApplicationHandler for App {
                                     self.game.use_chase = !self.game.use_chase;
                                     if !self.game.use_chase {
                                         if let Some(chase) = &self.game.chase {
-                                            let d = (chase.target - chase.position).normalize_or_zero();
-                                            self.game.fly = FlyCamera { position: chase.position, yaw: (-d.x).atan2(-d.z), pitch: d.y.asin() };
+                                            let d = chase.forward();
+                                            self.game.fly = FlyCamera { position: chase.render_position, yaw: (-d.x).atan2(-d.z), pitch: d.y.asin() };
                                         }
                                     }
                                 }

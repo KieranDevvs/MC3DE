@@ -116,9 +116,22 @@ reverse; +0xC0 moves toward it at AppInc/s (rising) or AppDec/s (falling); +0xBC
 - FUN_0023F510(a, M, axis): M ·= axis-angle rotation by a (right-handed, row-vector form as FUN_0023F7B8).
 - Base constructor FUN_00591200: approach rates +0xBC = +0xC0 = 30, +0x80 BlendTime 1.2, ApproachOn = AppAppOn = 1.
 
+**Collision FUN_00593620 (CollideType 1 or 3):** the rendered matrix +0x40 is the tracked one (+0x10) with its
+position pulled toward the look-at:
+- radius = viewport(+0x78) +0x13C · |(+0x144, +0x148)| (near distance times the frustum slopes) + +0x174;
+- a sphere test at the look-at (collision vt+0x68); if it hits with a facing normal the fraction is 0, otherwise a
+  swept sphere from the look-at to the camera (vt+0x6C) gives the fraction of the hit when the normal faces the
+  camera direction (and marks +0x238 bit 0);
+- with a hit, d = fraction·distance, at least CollideMinDist; +0x23C eases to d by 0.3 per frame when moving in
+  (or with MinAppXZPos ≤ 0), otherwise at MinAppXZPos/s; with no hit after one, it eases back to the full
+  distance the same way and clears the state once there;
+- type 3 also probes with four material masks (0x800, 0x1000, 0xC, 0x10) to classify the sides (bits 2-5).
+Type 2 only flags a hit at the camera's own position.
+
 ## Port (engine/crates/mc3/src/camera.rs)
 
 ChaseCamera follows the traced free-driving path: sense of speed, hill pitch, goal, approach rates, position and
-angle smoothing and the near/far distance limit, once per physics step. Not ported (GU-07): the reverse turn-round,
-collision probes, MinMax, jolt, the airborne velocity direction, fluid, zone/powerup FOV modifiers, and the
+angle smoothing and the near/far distance limit, once per physics step. Collision type 1 is ported with a Rapier sphere sweep
+(World::sweep_sphere). Not ported (GU-07): the reverse turn-round, the sweep radius (interim: 0.2 m near plane at
+4:3), MinMax, jolt, the airborne velocity direction, fluid, zone/powerup FOV modifiers, and the
 unwritten +0x154 (FOV offset, 0), +0x158 (distance scale, 1), +0x1B4 (pitch, 0); the FOV is used as vertical.

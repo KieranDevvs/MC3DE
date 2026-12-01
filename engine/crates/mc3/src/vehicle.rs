@@ -72,6 +72,14 @@ impl World {
         Ok(World { physics, surface_names })
     }
 
+    /// Sphere sweep for the chase camera's collision: the fraction of `motion` at the first hit, ignoring `skip`.
+    pub fn sweep_sphere(&self, origin: Vec3, motion: Vec3, radius: f32, skip: RigidBodyHandle) -> Option<f32> {
+        let filter = QueryFilter::exclude_dynamic().exclude_rigid_body(skip);
+        let ball = rapier3d::parry::shape::Ball::new(radius);
+        let options = rapier3d::parry::query::ShapeCastOptions { max_time_of_impact: 1.0, stop_at_penetration: true, ..Default::default() };
+        self.physics.cast_shape(&Pose::from_translation(origin), motion, &ball, options, filter).map(|(_, hit)| hit.time_of_impact)
+    }
+
     /// A 4 km flat ground plane at y = 0, for physics tests.
     pub fn flat() -> World {
         let mut physics = PhysicsWorld::new();
