@@ -211,3 +211,18 @@ Headerless 16-bit signed little-endian mono PCM. The loader at 0x1AC3D0 picks `a
 n = rand() % 18 + 1 (the game's rand: seed 0x6D5558, seed·0x343FD + 0x269EC3, (seed >> 16) & 0x7FFF), reads the
 `.raw` file and plays it once through FUN_003A15C0 at 24000 Hz, volume from a sound-manager call (vt+0x28, not
 traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while the city loads.
+
+## Vehicle audio tunes (F-104)
+
+- `tune/vehicle/backfire*.audbackfire` (`audBackfire`, FUN_00308E00): `UpshiftSoundName` +0x24,
+  `UpshiftVolumeBase` +0x44, `UpshiftVolumeRatio` +0x48, `DownshiftSoundName` +0x4C, `BackfireSoundName` +0x6C,
+  `BackfireThrottle` +0x8C, `BackfireTriggerRPM` +0x90, `BackfireCutoffRPM` +0x94 (strings 32 bytes, others f32).
+  The files spell the trigger key `BackfiretriggerRPM`; the lookup is case-sensitive (tune.md), so that value is
+  never read and the constructor's default stays. (`BankName` is in the files but not registered here.)
+- `tune/vehicle/fire.audfire` (`audFire`, FUN_0056F6F0): `SoundName` +0x24, `StartVolume` +0x44, `EndVolume`
+  +0x48, `StartPitch` +0x4C, `EndPitch` +0x50.
+- Class names of the vehicle audio tunes (table at 0x648A80): `audEngine`, `audExhaust`, `audTurbo`, `audWheel`,
+  `audBackfire`, `audGearshift`, `audSuspension`, `audImpact`, `audBigAir`, `audWind`, `audHorn`, `audFire`,
+  `audSiren`. The siren's field names (`ReverbClosest`, `ReverbFurthest`, `Volume`, `VolumeYelp1`, `VolumeYelp2`,
+  `InRadius`, `OutRadius`, at 0x6662E0) and the horn / big-air / wind / powerup registrations are not referenced
+  by a direct address in the code; their registration is still to be found.

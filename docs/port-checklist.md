@@ -320,7 +320,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-103 Engine sound tables (`.td` 284 per car) and how RPM/load map to samples/pitch (partial: `.td` = 4 RPM
       bands x engine/tail layers -> bank sound index; reference RPMs and crossfade from the game not yet traced)
 - [ ] F-104 Audio tune files: `.audwheel`, `.audbackfire`, `.audbigair`, `.audhorn`, `.audsiren`, `.audimpact`,
-      `.audwind`, `.audfire`, `.audpowerup`, `.audeventdata`, `.xmix`/`.mix`, `tune/audio`
+      `.audwind`, `.audfire`, `.audpowerup`, `.audeventdata`, `.xmix`/`.mix`, `tune/audio` (partial: `.audwheel`,
+      `.audimpact` (A-05), `.audbackfire` (its `BackfiretriggerRPM` key never matches), `.audfire` traced (audio.md);
+      siren / horn / big air / wind / powerup registrations not located)
 - [ ] F-105 Music: radio stations / playlists (DUB soundtrack), stream name mapping (partial: names mapped (P-04);
       127 songs by genre folder; station/playlist selection rules not decoded)
 - [ ] F-106 Speech: crew/opponent/cop chatter selection rules
