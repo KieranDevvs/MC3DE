@@ -91,8 +91,8 @@ object (+0xE4, through FUN_0050FC20) with its index at +0x30:
 | Predicate | Holds when (DAT_00619ACC = −1, the default) | Tune | Index |
 |---|---|---|---|
 | FUN_004B2030 | entry +0x0E = 0 and class ∈ {culture 0, performance 2, sportbike 6} | `vehicle\zone` | 0 |
-| FUN_004B2080 | class ∈ {suv 1, luxury 3, copcar 9} and entry +0x0E = 0 | `vehiclegro` | 1 |
-| FUN_004B20D8 | class ∈ {muscle 4, chopper 5} | `vehicleoar` | 2 |
+| FUN_004B2080 | class ∈ {suv 1, luxury 3, copcar 9} and entry +0x0E = 0 | `vehicle\agro` | 1 |
+| FUN_004B20D8 | class ∈ {muscle 4, chopper 5} | `vehicle\roar` | 2 |
 
 Classes 7 (dirtbike), 8 (atv) and 10 (copbike), and entries with +0x0E ≠ 0 outside muscle/chopper, get none of the
 three. The cheat codes `allin` / `dfens` / `Rjnr` set DAT_00619ACC to 0 / 1 / 2, making only that predicate hold for
