@@ -63,3 +63,14 @@ loader does not accept.
 The `.sanim` files are not used: each of the 21 sits beside an `.anim` of the same name (racestart and test
 scenes), the `sanim` string (0x64BFE9) is referenced by no code and no data pointer, and both animation loaders
 (FUN_00457A38, FUN_005B65D8) accept only the tags `cmp`, `ani`, `ANI1` (and `ANI5` in the first), not `aniD`.
+
+## Cast loading and `cast.ian`
+
+FUN_00312478 (the cast loader) builds `$/cutscene/<name>/` and loads `cast.cs` (FUN_00312718), then the animations in
+one of two ways chosen by its fourth argument:
+- non-zero: "LoadCSAnimCurveData" (FUN_00312CA8), the per-actor `.anim` files (ANI1, above);
+- zero: "LoadCSAnimFrameData" (FUN_00312B88), the cast-wide `cast.ian` (`<name>%s.ian`, read by FUN_003138A8), whose
+  entries are handed to the cast's actors (+0xEBD0, stride 0x108) and the rest released.
+Then `events.cs` (FUN_003129B0). Only `racestart_13l_puffy_2c_1` and `racestart_13l_puffy_3c_1` ship a `cast.ian`
+(identical, 75,095 bytes: tag `ianD`, then u32 2, 465 (0x1D1), 115 (0x73), 18, 10, 105, followed by an increasing
+offset table). The `ianD` body (FUN_003138A8) and which callers pass zero are not traced.
