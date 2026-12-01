@@ -230,7 +230,12 @@ or with an index above 4. FUN_0031F308(manager, cam) is 1 when the camera is cur
   about up (FUN_0023F510; with ReverseOn 0, as in all 94 `_reverse` tunes, it stays as set).
 - **Released:** in manager mode 3 with the reverse camera current, a cut to +0x3C; POV: +0x144 = 0 and +0xD4 = 1;
   otherwise, when the reverse camera is current, its +0x1DC fields are zeroed and the view cuts back to slot 9 +
-  index. Both paths may call FUN_0051C208(player +0x284) (not traced).
+  index. Both paths call FUN_0051C208(player +0x284) when FUN_004B7218() == 0 and DAT_00619B10 +0x50 == 1. Player
+  +0x284 is the slow-motion controller (constructor FUN_0051C100; tune fields `m_rSlowMotionDuration` +0xC,
+  `m_rSlowMotionTimeWarp` +0x10, `m_rRiseScaleTimeWarp` +0x14, `m_rFallScaleTimeWarp` +0x18, defaults 2, 0.239, 2.009,
+  3.009 from FUN_0051C430): FUN_0051C190 starts slow motion (only from the special-camera path at 0x515E3C),
+  FUN_0051C208 eases the time warp from its current value back to 1 at the fall rate (sin ease, FUN_0051C2C8). In
+  free driving the warp is already 1, so the call has no effect.
 - **Cut FUN_0031F088:** sets the manager mode +0x10 = 4 (unless a transition is involved), the current camera +0x30,
   the camera's manager / viewport (FUN_0031EDF8). FUN_0031F2A8 activates the current and transition cameras
   (vt+0x2C) and clears the mode; the base activation FUN_00591B50 sets +0xD4 = 1 (the next update copies the goal:
@@ -262,5 +267,7 @@ AppRot 60, AppApp 0.7, AppRotMin 0.01, AppPosMin 0.25, LookAt 1, CollideType 1, 
   t = 1 − remaining / time is eased by the manager's mode: 1 → 1 − cos(πt/2), 2 → sin(πt/2),
   3 → (1 − cos πt) / 2. Fields +0x88..+0x90 are lerped by the eased t; both cameras' matrices (+0x10.., or +0x40 when
   +0x7C is set) are converted to Euler angles (FUN_0023FB18, order string 0x64C835) and interpolated with ±π
-  wrapping, and the position is blended about the lerped targets (+0x70 → +0x24..+0x2C) using each camera's distance
-  to them. Ported as `camera::blend_views` (the tracked points taken as the chase cameras' look-at targets).
+  wrapping. Each camera's distance d to its tracked point (its target matrix +0x70, position +0x24..+0x2C; the car
+  for the player cameras) gives a pivot d along its view ray (position − z row · d); the pivots (fStack_E0 / D0) and
+  the distances are lerped, FUN_002412B8 builds the matrix from (d, angles) and the pivot is added, so the blend starts
+  and ends exactly on the two cameras. Ported as `camera::blend_views`.

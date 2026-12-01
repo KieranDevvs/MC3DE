@@ -663,9 +663,10 @@ mod tests {
 
 /// The camera transition blend (FUN_0031F508; camera.md "Camera switching"): with `t` the elapsed fraction, eased by
 /// the manager's mode, the two views' Euler angles (`zxy`; yaw and pitch for these roll-free cameras) are lerped with
-/// ±π wrapping, the two cameras' tracked points (+0x70 → +0x24; here each chase camera's look-at target) are lerped
-/// into the pivot, each camera's distance to its own point is lerped, and the camera sits at
-/// pivot + back axis · distance (FUN_002412B8). Views are (position, forward, target). Returns (position, forward).
+/// ±π wrapping. Each camera's distance d to its tracked point (+0x70 → +0x24, the target matrix position: the car)
+/// gives its pivot, the point d along its view ray (position − back axis · d); the pivots and distances are lerped
+/// and the camera sits at pivot + back axis · distance (FUN_002412B8), so t = 0 and 1 give the two cameras exactly.
+/// Views are (position, forward, tracked point). Returns (position, forward).
 pub fn blend_views(from: (Vec3, Vec3, Vec3), to: (Vec3, Vec3, Vec3), t: f32, mode: u8) -> (Vec3, Vec3) {
     let t = t.clamp(0.0, 1.0);
     let e = match mode {
@@ -688,8 +689,11 @@ pub fn blend_views(from: (Vec3, Vec3, Vec3), to: (Vec3, Vec3, Vec3), t: f32, mod
     }
     let (yaw, pitch) = (ya + (yb - ya) * e, pa + (pb - pa) * e);
     let back = Vec3::new(yaw.sin() * pitch.cos(), pitch.sin(), yaw.cos() * pitch.cos());
-    let pivot = from.2.lerp(to.2, e);
-    let d = from.0.distance(from.2) + (to.0.distance(to.2) - from.0.distance(from.2)) * e;
+    let (da, db) = (from.0.distance(from.2), to.0.distance(to.2));
+    let pivot_a = from.0 + from.1.try_normalize().unwrap_or(-Vec3::Z) * da;
+    let pivot_b = to.0 + to.1.try_normalize().unwrap_or(-Vec3::Z) * db;
+    let pivot = pivot_a.lerp(pivot_b, e);
+    let d = da + (db - da) * e;
     (pivot + back * d, -back)
 }
 
@@ -710,6 +714,11 @@ mod blend_tests {
         // Mode 3 is symmetric: halfway in time is halfway in the eased fraction.
         let (_, fh) = blend_views(from, to, 0.5, 3);
         assert!(fh.dot(from.1) > 0.9 && fh.dot(to.1) > 0.9);
+        // Cameras that look above the tracked point (as the chase cameras do) still start and end exactly.
+        let car = pivot - Vec3::new(0.0, 1.5, 0.0);
+        let (from, to) = ((from.0, from.1, car), (to.0, to.1, car));
+        assert!((blend_views(from, to, 0.0, 3).0 - from.0).length() < 1e-4);
+        assert!((blend_views(from, to, 1.0, 3).0 - to.0).length() < 1e-4);
     }
 
     #[test]

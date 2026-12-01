@@ -1029,7 +1029,12 @@ impl Game {
             (Some(chase), true) if self.cam_blend.is_some() => {
                 let (old, left, time) = self.cam_blend.as_ref().unwrap();
                 let t = 1.0 - left / time * old.tune.blend_goal;
-                let (p, f) = camera::blend_views((old.render_position, old.forward(), old.target), (chase.render_position, chase.forward(), chase.target), t, 3);
+                // Both cameras track the car matrix (+0x70): its position is the tracked point.
+                let tracked = match (&self.world, &self.car) {
+                    (Some(w), Some(c)) => w.physics.bodies[c.chassis].translation(),
+                    _ => chase.target,
+                };
+                let (p, f) = camera::blend_views((old.render_position, old.forward(), tracked), (chase.render_position, chase.forward(), tracked), t, 3);
                 chase.matrices_at(aspect, p, f)
             }
             (Some(chase), true) => match self.prev_cam {
