@@ -790,13 +790,14 @@ mod straight_line_tests {
 
     /// Every exported car (out/engine, git-ignored) on flat ground at full throttle for 3 s: prints the heading
     /// drift and speed. A diagnostic for the carsim pivot / moment reference (GU-16); run with
-    /// `cargo test --release straight_line -- --ignored --nocapture`.
+    /// `cargo test --release straight_line -- --ignored --nocapture`. Switches: THR (throttle; the controller's 0.4
+    /// dead zone is not applied here), NO_ARC (no arcade layer), NO_BOUND (box instead of the hull), NO_SURF.
     #[test]
     #[ignore]
     fn straight_line_drift_of_every_car() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine");
         let Ok(entries) = std::fs::read_dir(root.join("audio/vehicles")) else { return };
-        let surfaces = crate::carsim::surface::Surfaces::load(&root.join("audio/physicslib")).ok();
+        let surfaces = if std::env::var("NO_SURF").is_ok() { None } else { crate::carsim::surface::Surfaces::load(&root.join("audio/physicslib")).ok() };
         let mut rows = Vec::new();
         for e in entries.flatten() {
             let p = e.path();
@@ -809,13 +810,16 @@ mod straight_line_tests {
             let mut tune = phys.stock;
             tune.driver = phys.driver;
             tune.bound = phys.bound;
+            if std::env::var("NO_ARC").is_ok() { tune.arcade = None; }
+            if std::env::var("NO_BOUND").is_ok() { tune.bound = None; }
             if let Some(s) = &surfaces {
                 tune.surfaces = s.clone();
             }
             let mut world = World::flat();
             let Ok(mut car) = Car::new(&mut world, &scene, Vec3::new(0.0, 0.5, 0.0), 0.0, None, Some(tune)) else { continue };
             let h0 = car.heading(&world);
-            let controls = Controls { throttle: 1.0, ..Default::default() };
+            let thr: f32 = std::env::var("THR").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
+            let controls = Controls { throttle: thr, ..Default::default() };
             for _ in 0..180 {
                 car.update(&mut world, controls, 1.0 / 60.0);
                 world.physics.step();
