@@ -276,7 +276,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-21 Pedestrians (`ped/`, `ped/anim`, `.psi`?) and creatures (`tune/creature`) (partial: data map in
       peds.md: `<city>_peds.pck` loader / fixup and skeletons, `ped/anim` (anim.md), `tune/creature` = ragdolls
       (ragdoll.md); `.psi` is the memory-card icon (F-08), not pedestrians; the pack's models and sub-objects open)
-- [ ] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants)
+- [ ] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants) (partial: prop
+      types and their lights read (`mc3_assets::prop`, city.md). Geometry: 693 of the 702 packs embed compiled meshes
+      that `PckMesh.FindEmbedded` / `ReadAt` decode without error: 8,559 meshes, about 3.0 M vertices, in packs whose
+      mesh records carry tag 0x007A8240 (not the car's 0x007A0F98). The rest (e.g. `a_prop_race_cone_01x`, which
+      names `a_prop_cone`) take their meshes from elsewhere. Open: the prop type's LOD records (`numlods: lod n
+      { alpha | reflect | ground }`) that pick among a type's meshes, and the materials, before an export)
 - [x] F-23 FX models (`fx/*`: checkpoint arrows/flares, powerup shield/icecube, shockwave, head models): all 23
       `fx/*.type` models load and export (`mc3de models --filter fx/`, `mc3de gltf`). That is 12–760 faces each:
       agro chunks, checkpoint arrow / flares, CTF flag, headlight cones, opponent icon, reflector stud, shockwaves,
