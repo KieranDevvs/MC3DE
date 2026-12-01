@@ -259,8 +259,15 @@ files opened from a `props` folder) reads `prop_template <name> { proptype_index
 … [numstates: n state i { name: lights n { … } }] numparts: n part i { name: offset: type: default | flashing | glass
 … } }` (each light → FUN_00595A60 into its 0xB0-byte definition; count → type +0x97, `hasleds` +0x98,
 `randomscaley` +0x99, sphere +0xA4). No `prop_template` text is on the disc (not in ASSETS.DAT plainly, nor in the
-extracted tree), so the shipped game must build these types another way (FUN_003950A8 / slot +0x28 0x3951C0, not
-traced) — open (F-40).
+extracted tree): the shipped game loads the types already built, as memory images in the prop packs
+(`resources/prop/*.pck`, header word 0 = load address of file offset 0x80, pointers rebased as `ptr − word0 + 0x80`;
+FUN_003950A8 / 0x3951C0 are only the prop type's constructor / destructor). In a pack, a prop type is found by the
+pointer to its name at type +0x08 (e.g. `a_prop_race_flare_01x`: type at 0x90, one light); the light count is the
+byte at +0x97 and +0xB0 points to the 0xB0-byte definitions. Example definition (that flare): +0x00 vtable
+0x7B2140, +0x10 exponent 50, +0x14 range 20, +0x18 vec3 (0.16, −0.02, 0) (local offset, presumably), +0x30
+colour (1, 0.8, 0.8, 1), +0x40 / +0x50 / +0x60 / +0x70 further rgba sets (the `glow` / `cone` / `flare` /
+`reflection` values, order not confirmed), +0x84 100, +0x88 180, +0x94 2, +0xAC range² 400. Reading these from the
+packs into the engine (and the city instance packs' prop types) is open (F-40).
 
 ### `tune/effects/<city>_<time>_<weather>.mccolorfilter`
 
