@@ -171,3 +171,24 @@ Top level (f32): `CamRotRate` +0x0C, `CamRiseUp` +0x10, `CamRiseDn` +0x14, `CamP
 Three nested blocks `Shake`, `Rumble`, `DrivingRumble` (0xA8 bytes apart), each with vec3 `CarRotAmp`,
 `CarRotFreq`, `CarRotRandom`, `RotAmp`, `RotFreq`, `RotRandom`, `TranAmp`, `TranFreq`, `TranRandom` and f32
 `Magnitude`; the blocks' base offset is computed in a loop and not resolved here.
+
+## Camera switching and transitions (K-01)
+
+- **Cameras per player:** FUN_00514668 loads the player's cameras into slots 9..14 as `%s_POV`, `%s_chase1`..`4`,
+  `%s_reverse` (strings at 0x66EF06..), then a few extras. The active camera is slot 9 + index (player +0x48;
+  FUN_00517490); index 0 (POV) also clears car model +0x13C.
+- **CAM_UP** (action 11, press edge FUN_0050B3A8) in FUN_00517638: index i → i − 1, 0 wrapping to 4, clamped to 0..4;
+  FUN_00514608 stores it (and in the profile slot DAT_006F2CD8 + 12·n); then FUN_00517490(−1, player, 3).
+- **FUN_00517490 → FUN_0031F0D8(time, manager, camera, mode 3, 0x6D5588):** the camera manager stores the mode
+  (+0x10), the time (+0x14: the new camera's +0x80 when the argument is ≤ 0) and a 20-byte descriptor (+0x18, copied
+  from BSS 0x6D5588). A switch to the current camera, mode 4, or no transition camera (+0x38) cuts at once
+  (FUN_0031F088). Otherwise the transition camera +0x38 blends from the old (+0xA0) to the new camera (+0xA4)
+  (FUN_0031FFE0 / FUN_00320050; FUN_00320278 reverses a transition midway).
+- **Transition (FUN_003200F8 start, FUN_0031F508 update):** at the start, +0xAC = 0, +0xB0 = the old camera's +0x84,
+  +0xB4 = the time, and the matrix is the old camera's. Each frame both cameras update (vt+0x30); +0xB4 −= dt
+  (FUN_0031EF80); when it reaches 0 (and +0xB0 is 1) the transition ends (FUN_00320098). The fraction
+  t = 1 − remaining / time is eased by the manager's mode: 1 → 1 − cos(πt/2), 2 → sin(πt/2),
+  3 → (1 − cos πt) / 2. Fields +0x88..+0x90 are lerped by the eased t; both cameras' matrices (+0x10.., or +0x40 when
+  +0x7C is set) are converted to Euler angles (FUN_0023FB18, order string 0x64C835) and interpolated with ±π
+  wrapping, and the position is blended about the lerped targets (+0x70 → +0x24..+0x2C) using each camera's distance
+  to them. Not ported yet (the engine cuts).
