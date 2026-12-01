@@ -44,8 +44,9 @@ the input character in that residue class (all codes decode to lower-case letter
   Roar (abilities.md "Which ability a car gets").
 - **DAT_0061624D** (`ontheroad`): read once, in FUN_002D2CC8; when set (and not in DAT_00619B00 = 2 with a network
   session) that function returns before the remainder that follows its force computation. Not identified further.
-- **+0xAC0 counter** (`rimbuk` −1, `kubmir` +1, clamped 0..100000), on the object at DAT_00619E00 +0x0C: not
-  identified.
+- **+0xAC0** (`rimbuk` −1, `kubmir` +1, clamped 0..100000) on the profile object at DAT_00619E00 +0x0C: the
+  player's money. The front-end info panel (0x1AC174) formats it (FUN_003240B0) into the `MyMoney` field right after
+  `ClassClubName`; the garage/shop code (0x32D984.., 0x333C30..) reads and writes the same field.
 - **DAT_00619D68** (`getheadj..m` = 0..3; default −1): FUN_002E53E8 stores it in the rider/driver object's +0xD4
   (the per-network-player value from FUN_004BD970 is replaced by it for local players); the same function builds
   `$/rider/%s` paths. Its use of +0xD4 (likely the rider head) is not traced.

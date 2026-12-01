@@ -864,8 +864,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade
 - [ ] G-12 Cheat codes (partial: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the
       globals they set and most consumers (cheats.md: unlock bypass, ability override and forced ability, bike fire,
-      rider head index, news preview URL); open: the unlock targets, `ontheroad`, the +0xAC0 counter, the rider-head
-      use, and porting the entry screen and effects)
+      rider head index, news preview URL); open: the unlock targets, `ontheroad`, the rider-head use, and porting the
+      entry screen and effects)
 
 ## 12. Garage and customisation (`C`)
 
