@@ -28,6 +28,14 @@ the fixed flag order **transX, transY, transZ, rotX, rotY, rotZ** (only those pr
 `…_l` / `…_r` bones for mirroring, counts the channels between two bones in exactly that order to store their channel
 offset difference (bone +0x3A) and partner index (+0x3C).
 
+Where the skeletons are: the pedestrians' are compiled into `resources/city/<city>_peds.pck` (memory image; bones
+`mped01_root` / `fped01…` plus 22 named bones: spine_01, spine_02, pelvis, neck, head, clavicle / shoulder / elbow /
+wrist / index01 × l / r, hip / knee / ankle × l / r), which fits the 69-channel pedestrian animations as root
+translation + 22 × 3 rotations; the rider's into `resources/vehicle/rider.ppf` (31 bones: root, spine_01..03, neck,
+head, clavicle / shoulder / elbow / wrist / thumb / index_middle01 / index_middle02 × l / r, jacket_l / r, pelvis,
+hip / knee / ankle / toe × l / r) for the 105-channel rider animations (its per-bone DOF lists are in the compiled
+bone records, not read yet).
+
 Root motion (FUN_00456E60): channels 0–2 are the root position; when the header's first / third float
 (+0x0C / +0x14) is at least 0.01 the x / z motion is extracted per frame into a delta table (anim +0x20) instead of
 moving the root.
