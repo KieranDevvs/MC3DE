@@ -713,7 +713,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] V-08 Damage (visual and handling where applicable), resets
 - [ ] V-09 Bikes/choppers physics and rider animation/ragdoll
 - [ ] V-10 Performance upgrades affecting physics (engine, tyres, nitrous, suspension, etc.)
-- [ ] V-11 All ~90 player vehicles drivable (cars, SUVs, bikes, choppers) incl. DUB editions
+- [ ] V-11 All ~90 player vehicles drivable (cars, SUVs, bikes, choppers) incl. DUB editions (partial: batch test
+      (`scratch`-style run of every `vp_*.dat`: export, then 2 s full throttle from the Atlanta garage spawn):
+      94 player vehicles; 79 drive with carsim (e.g. Viper 94 km/h, Zonda 116 km/h after 2 s); the 15 two-wheelers
+      (Aprilia, Ducatis, Ninja, choppers incl. the WCC and DUB ones, the KWZ cop bike) do not start: the export finds
+      no 4-tyre layout and bikes are not ported (V-09). Open: four wide or low cars (Saleen S7, Hummer, Yukon,
+      Fleetline) stop dead at ~70 km/h where the front wheel drops from sidewalk to road ~17 m from that spawn: the
+      chassis hull hits the curb step (all wheels' ground speed 21.7 → 1 m/s in one frame); not yet investigated
+      whether the hull, the step geometry or Rapier contact is at fault)
 
 ## 9. World (`W`)
 
