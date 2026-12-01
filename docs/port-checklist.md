@@ -220,8 +220,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       traced. Its class ID (+0x04 = 0x13) is `city_flarebg` / `city_flarelightmap`, whose PS2 template gives the
       draw state now used (`Pass::Card`): blendset normal, colorwrite rgb, alphafunc less with alpharef 0 and
       failalpha rgbaonly, i.e. every texel writes colour and none writes depth. Still interim: the template's tint
-      (basecolor %3..%6) and UV scrolling (slides / slidet waveforms %1 / %2) are not applied, as their place in
-      the shader object is not traced. The sign arrows and ocean planes use the named class 0x7A1F58 with the same
+      (basecolor %3..%6) and UV scrolling (slides / slidet waveforms %1 / %2) are not applied. Traced so far: class
+      0x13's vtable 0x62F5D0 (set by Shader_FixupPoly case 0x13 after Shader_FixupLayered) is shared with the car
+      caliper shader: its constructor FUN_003B9398 registers `caliperR/G/B/A` (defaults 1, 0.1, 0.1, 1) and keeps
+      their parameter indices in bytes +0x30..+0x33, and its draw FUN_003B94E8 sets the GS constant colour
+      (0x70000080) from the runtime parameter array at those indices (alpha (a·255 + 1) / 2). In packed prop
+      shaders those bytes hold the inline template name instead (`city…`), so the flare's effective tint depends
+      on the runtime parameter array and is not determinable statically; +0x1C points at two waveform records
+      ({0, 1.0, 0x200}) that look like the slides / slidet scrolls (speed 0), unconfirmed. The sign arrows and ocean planes use the named class 0x7A1F58 with the same
       +0x10 texture slot and are textured the same way
 - [ ] GU-30 Prop physics (W-04): the archetypes, bounds and placements are read from the data, but the engine's
       behaviour is interim. Props are plain Rapier bodies that sleep until touched; the general inactive / active
