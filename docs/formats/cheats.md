@@ -49,7 +49,11 @@ the input character in that residue class (all codes decode to lower-case letter
   `ClassClubName`; the garage/shop code (0x32D984.., 0x333C30..) reads and writes the same field.
 - **DAT_00619D68** (`getheadj..m` = 0..3; default −1): FUN_002E53E8 stores it in the rider/driver object's +0xD4
   (the per-network-player value from FUN_004BD970 is replaced by it for local players); the same function builds
-  `$/rider/%s` paths. Its use of +0xD4 (likely the rider head) is not traced.
+  `$/rider/%s` paths. FUN_002E53E8 then uses +0xD4 (when not −1) to pick +0xD0 = entry +0xD4 of the list at
+  (DAT_006160CC +0x3C) → +0x00, beside +0xCC = the rider record (0xC0 bytes each, list +0x40, index from the profile
+  +0x1214). The archive has six head props (`fx/head_bunnyears`, `head_happy_face`, `head_pumpkin`, `head_skull`,
+  `head_snowman`, `head_space_helmet`; `shared_tex.ppf` carries pumpkin, bunnyears and snowman textures), so the
+  four codes put a novelty head on the rider/driver; which list entry is which head is not resolved.
 - **DAT_0061489E** (`mdktjr`): FUN_003750A8 builds the online news URL
   `http://online.rockstargames.com/mc3/<x>/news[_preview].txt`; the flag adds `_preview`. Online services are out
   of scope for the PC port.
