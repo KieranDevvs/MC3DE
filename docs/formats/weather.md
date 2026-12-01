@@ -30,8 +30,26 @@ Velocity, VelocityVar and Flutter are copied into each cube record (+0x04 + …)
 
 ## Particle fog: `tune/particlefog/<city>/<time>_<weather>/`
 
-The folders exist on the disc (all 36 variants) but are empty; the code names `tune/particlefog` and
-`fx_particlefog_particle`, so with no files there is no particle fog to port.
+The tune folders exist on the disc (all 36 variants) but are empty. The particle fog itself ships pre-built in
+**`resources/city/<city>_<time>_<weather>_fog.pck`** (one per variant, ~90 KB), loaded by FUN_001D3708
+(`$/resources/city/%s_%s_%s_fog`, when DAT_00619B10 + 0x10F is set) into DAT_00614688 and fixed up by FUN_001D41A0
+(memory image, pointers rebased as in the other packs):
+
+- root (file 0x80): +0x00 → texture pointer array (count u16 +0x04, each fixed by FUN_0052C838; San Diego: 1),
+  +0x08 → volume pointer array (count s32 +0x10; San Diego dusk clear: 52), +0x14 max draw distance (500), +0x18
+  loaded flag;
+- volume (a `pfog` tune object, vtable 0x623F88, FUN_001D42C8; fields FUN_001D3560): `m_alpha` +0x0C,
+  `m_particleSize` +0x14, `m_additive` bool +0x20, `m_litFog` bool +0x22, `m_fogTint` vec3 +0x24, `m_emissive`
+  +0x30, `m_fogNear` +0x34, `m_fogFar` +0x38; centre +0x64, bounding box +0x70 / +0x80, radii +0x90 / +0x98,
+  enabled +0xA0, culled +0xA1, particle count +0xAC (64), particles +0xB4 (0x18 each: position, packed colour
+  +0x0C, view depth +0x10, next +0x14), +0xB8 the depth-sorted list head (San Diego: alpha 0.112, size 22.2,
+  tint (0.93, 0.94, 1.0), emissive 0.76, near 15.2, far 75);
+- per frame (FUN_001D3E98): a volume is culled when disabled, when the camera's horizontal distance to its
+  centre minus the larger radius is beyond the root's max distance, when its box is outside the view (FUN_0039C400)
+  or when it is occluded (FUN_0039E8E0). Otherwise (FUN_001D3B50) each particle's view depth d gives the alpha:
+  `m_alpha` × (d − near) / (far − near) between near and far; `m_alpha` from far to max − 50; fading to 0 over the
+  last 50 m before max; none nearer than near. Particles with alpha ≥ 0.006 that are not occluded get colour alpha
+  = alpha × 127 and are inserted into the front-to-back list by depth. The draw (FUN_001D3FC8) is not traced yet.
 
 ## Wind
 
