@@ -66,6 +66,11 @@ stretched to the display.
 - Dial by the engine's max RPM (FUN_00262830 = engine +0x40 ωmax · 9.549296): ≤ 7000 `hud_tac_1`, ≤ 9000
   `hud_tac_2`, ≤ 10000 `hud_tac_4`, else `hud_tac_3`; when the car's vehicle class entry (table DAT_006E0170,
   stride 0x1C, index car +0x4C → +4) has +8 == 6, 12000 is used instead (FUN_004B21C0).
+  - FUN_004B1430 builds the table from `tune/vehicle/vehicle.lst` (`Vehicle { Name … Class … }`).
+  - It maps `Class` through the name table at 0x619A40: culture 0, suv 1, performance 2, luxury 3, muscle 4,
+    chopper 5, sportbike 6, dirtbike 7, atv 8, copcar 9, copbike 10.
+  - So the override applies to the six SPORTBIKE vehicles: Ducati 999R / SS1000, Aprilia Mille, Ninja, Monster
+    SR4 and the DUB Ducati.
 - Needle: Zero + (ω/ωmax)·|Max − Zero| (ω = engine +0x08, FUN_002628F8), not clamped; otherwise drawn as the
   speedometer.
 

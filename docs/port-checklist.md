@@ -119,8 +119,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       the pose's Euler convention (FUN_005611F8) is assumed to match FUN_00244F20's y rotation. Code that later
       rewrites reset point 0 (race starts, FUN_003D3A68 / FUN_003D49D0 / FUN_003DFA68) and the career's saved
       `CruiseStartData` (career +0x20, FUN_004C6A08 / FUN_004C7318) are not traced
-- [ ] GU-20 HUD: the tachometer's vehicle-class-6 override (max RPM 12000, FUN_004B21C0 on table DAT_006E0170) is
-      not applied (the class table is not exported); speedometer and tachometer are drawn in the manager's setup
+- [ ] GU-20 HUD: the tachometer's vehicle-class-6 override is applied (max RPM 12000 when the car's class is
+      `sportbike`: FUN_004B21C0 on DAT_006E0170, built by FUN_004B1430 from `tune/vehicle/vehicle.lst` with the class
+      name table 0x619A40; `hud::vehicle_classes`); speedometer and tachometer are drawn in the manager's setup
       order (+0x28 then +0x2C), the per-frame draw order is not traced
 - [ ] GU-21 Local map: map zoom mode fixed to auto (3) (FUN_00286368 reads it at *(*(player+0x14)+0)+0x48; its
       writer is not traced; the options reset FUN_004BC790 sets per-player fields +0x280..+0x2C0 to 1,1,1,2,1,2,0,1); zoom smoothing applied

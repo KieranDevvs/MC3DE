@@ -437,6 +437,31 @@ impl LocalMap {
 }
 
 /// Car values the HUD shows.
+/// The vehicle classes in the order of the executable's name table 0x619A40 (FUN_004B1430 maps `Class` names to
+/// these indices; FUN_004B21C0 tests index 6, `sportbike`).
+pub const VEHICLE_CLASSES: [&str; 11] = ["culture", "suv", "performance", "luxury", "muscle", "chopper", "sportbike", "dirtbike", "atv", "copcar", "copbike"];
+
+/// `tune/vehicle/vehicle.lst` `Vehicle { Name … Class … }` blocks → vehicle name (lower case) → class index.
+pub fn vehicle_classes(text: &str) -> std::collections::HashMap<String, usize> {
+    let mut out = std::collections::HashMap::new();
+    let (mut in_vehicle, mut name) = (false, None::<String>);
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        match (parts.next(), parts.next()) {
+            (Some("Vehicle"), None) => (in_vehicle, name) = (true, None),
+            (Some("Manufacturer"), None) => in_vehicle = false,
+            (Some("Name"), Some(n)) if in_vehicle => name = Some(n.to_ascii_lowercase()),
+            (Some("Class"), Some(c)) if in_vehicle => {
+                if let (Some(n), Some(i)) = (&name, VEHICLE_CLASSES.iter().position(|k| k.eq_ignore_ascii_case(c))) {
+                    out.insert(n.clone(), i);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct HudInput {
     /// car +0xB0 (m/s).
@@ -452,11 +477,15 @@ pub struct HudInput {
     pub position: (f32, f32),
     pub forward: (f32, f32),
     pub city: String,
+    /// The car's vehicle name (`vp_350z_04`), for its class in `vehicle.lst`.
+    pub vehicle: String,
 }
 
 pub struct Hud {
     speedometer: Option<Gauge>,
     tachometer: Option<Gauge>,
+    /// Vehicle name → class index (`tune/vehicle/vehicle.lst`).
+    classes: std::collections::HashMap<String, usize>,
     gear: Option<Gear>,
     local_map: Option<LocalMap>,
 }
@@ -469,7 +498,11 @@ impl Hud {
         let speedometer = load(&SPEEDOMETER);
         let gear = Gear::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("gear: {e:#}")).ok();
         let local_map = LocalMap::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("local map: {e:#}")).ok();
-        Hud { speedometer, tachometer, gear, local_map }
+        let classes = std::fs::read_to_string(tune_dir.join("vehicle").join("vehicle.lst"))
+            .map(|t| vehicle_classes(&t))
+            .map_err(|e| log::warn!("vehicle.lst: {e}"))
+            .unwrap_or_default();
+        Hud { speedometer, tachometer, gear, local_map, classes }
     }
 
     /// Sprites for a `width` x `height` window, in the HUD manager's draw order (tachometer +0x2C after the
@@ -483,9 +516,10 @@ impl Hud {
             g.draw(sx, sy, i, (car.speed * 2.237 * k).min(1.0), &mut out);
         }
         if let Some(g) = &self.tachometer {
-            // FUN_00298A78: dial by max RPM ≤ 7000 → hud_tac_1, ≤ 9000 → _2, ≤ 10000 → _4, else _3 (vehicle class 6
-            // forces 12000; GU-20). The needle fraction is ω/ωmax (FUN_002628F8 / FUN_00262830), unclamped.
-            let max_rpm = car.omega_max * 9.549296;
+            // FUN_00298A78: dial by max RPM ≤ 7000 → hud_tac_1, ≤ 9000 → _2, ≤ 10000 → _4, else _3 (vehicle class 6,
+            // `sportbike`, forces 12000: FUN_004B21C0 on the vehicle.lst table DAT_006E0170). The needle fraction is ω/ωmax (FUN_002628F8 / FUN_00262830), unclamped.
+            let sportbike = self.classes.get(&car.vehicle.to_ascii_lowercase()) == Some(&6);
+            let max_rpm = if sportbike { 12000.0 } else { car.omega_max * 9.549296 };
             let i = if max_rpm <= 7000.0 { 0 } else if max_rpm <= 9000.0 { 1 } else if max_rpm <= 10000.0 { 3 } else { 2 };
             let f = if car.omega_max > 0.0 { car.omega / car.omega_max } else { 0.0 };
             g.draw(sx, sy, i, f, &mut out);
@@ -512,4 +546,29 @@ mod tests {
         assert_eq!(AnchorAxis { frac: 0.829996, min: 0.0, max: 105.0 }.resolve(l, r), 25 + 383);
         assert_eq!(AnchorAxis { frac: 1.0, min: 150.0, max: 150.0 }.resolve(t, b), 22 + 254);
     }
+
+    #[test]
+    fn vehicle_classes_follow_the_name_table() {
+        let t = "Manufacturer
+{
+	Name		Ducati
 }
+Vehicle
+{
+	Name		vp_ducati_999r_04
+	Class		SPORTBIKE
+	Manufacturer	Ducati
+}
+Vehicle
+{
+	Name		vp_350z_04
+	Class		CULTURE
+}
+";
+        let c = vehicle_classes(t);
+        assert_eq!(c.get("vp_ducati_999r_04"), Some(&6));
+        assert_eq!(c.get("vp_350z_04"), Some(&0));
+        assert!(!c.contains_key("ducati"));
+    }
+}
+
