@@ -1,6 +1,7 @@
 //! `ptx` particle emitters (X-19): the per-emitter particle simulation traced in docs/formats/particles.md
 //! ("Emitter runtime"). Spawn FUN_001F4528, update FUN_001F50C8, colour / radius / rotation getters on the `ptx`
-//! vtable 0x6243D0. Drawing is not hooked up yet (no particle renderer); this module is the simulation only.
+//! vtable 0x6243D0; and the `.asbirthrule` system used by the wheel surface effects ("Birth-rule particle system").
+//! Drawing is not hooked up yet (no particle renderer); this module is the simulation only.
 #![allow(dead_code)]
 
 use crate::sound::GameRand;
@@ -271,9 +272,286 @@ impl Emitter {
     }
 }
 
+/// An `asBirthRule` tune (registration 0x450D68, defaults FUN_00450510).
+#[derive(Clone, Debug, PartialEq)]
+pub struct BirthRule {
+    pub position: Vec3,
+    pub position_var: Vec3,
+    pub velocity: Vec3,
+    pub velocity_var: Vec3,
+    pub life: f32,
+    pub life_var: f32,
+    pub mass: f32,
+    pub mass_var: f32,
+    pub radius: f32,
+    pub radius_var: f32,
+    pub d_radius: f32,
+    pub d_radius_var: f32,
+    pub drag: f32,
+    pub drag_var: f32,
+    pub damp: f32,
+    pub damp_var: f32,
+    pub spew_rate: f32,
+    pub spew_time_limit: f32,
+    pub gravity: f32,
+    pub height: f32,
+    pub intensity: f32,
+    /// `Color` as stored (s32 at +0x80): bytes r, g, b, a in memory order.
+    pub color: [u8; 4],
+    pub d_alpha: i32,
+    pub d_alpha_var: i32,
+    pub d_rotation: i32,
+    pub d_rotation_var: i32,
+    pub tex_frame_start: i32,
+    pub tex_frame_end: i32,
+    pub initial_blast: i32,
+    pub birth_flags: u32,
+}
+
+impl Default for BirthRule {
+    fn default() -> BirthRule {
+        BirthRule {
+            position: Vec3::ZERO,
+            position_var: Vec3::ZERO,
+            velocity: Vec3::ZERO,
+            velocity_var: Vec3::ZERO,
+            life: 1.0,
+            life_var: 0.0,
+            mass: 1.0,
+            mass_var: 0.0,
+            radius: 1.0,
+            radius_var: 0.0,
+            d_radius: 0.0,
+            d_radius_var: 0.0,
+            drag: 1.0,
+            drag_var: 0.0,
+            damp: 0.0,
+            damp_var: 0.0,
+            spew_rate: 0.0,
+            spew_time_limit: 0.0,
+            gravity: -9.8,
+            height: 0.0,
+            intensity: 1.0,
+            color: [0xFF; 4],
+            d_alpha: 0,
+            d_alpha_var: 0,
+            d_rotation: 0,
+            d_rotation_var: 0,
+            tex_frame_start: 0,
+            tex_frame_end: 0,
+            initial_blast: 0,
+            birth_flags: 0,
+        }
+    }
+}
+
+/// Birth flags (rule +0xA0, kept per particle).
+pub const BIRTH_BOUNCE: u32 = 2;
+pub const BIRTH_CYCLE_FRAMES: u32 = 4;
+pub const BIRTH_STICK: u32 = 8;
+
+impl BirthRule {
+    pub fn from_tune(t: &Tune) -> BirthRule {
+        let d = BirthRule::default();
+        let int = |k: &str, v: i64| t.get(k).and_then(|s| s.first()).and_then(|s| s.parse().ok()).unwrap_or(v);
+        BirthRule {
+            position: t.vec3("Position", d.position),
+            position_var: t.vec3("PositionVar", d.position_var),
+            velocity: t.vec3("Velocity", d.velocity),
+            velocity_var: t.vec3("VelocityVar", d.velocity_var),
+            life: t.f32("Life", d.life),
+            life_var: t.f32("LifeVar", d.life_var),
+            mass: t.f32("Mass", d.mass),
+            mass_var: t.f32("MassVar", d.mass_var),
+            radius: t.f32("Radius", d.radius),
+            radius_var: t.f32("RadiusVar", d.radius_var),
+            d_radius: t.f32("DRadius", d.d_radius),
+            d_radius_var: t.f32("DRadiusVar", d.d_radius_var),
+            drag: t.f32("Drag", d.drag),
+            drag_var: t.f32("DragVar", d.drag_var),
+            damp: t.f32("Damp", d.damp),
+            damp_var: t.f32("DampVar", d.damp_var),
+            spew_rate: t.f32("SpewRate", d.spew_rate),
+            spew_time_limit: t.f32("SpewTimeLimit", d.spew_time_limit),
+            gravity: t.f32("Gravity", d.gravity),
+            height: t.f32("Height", d.height),
+            intensity: t.f32("Intensity", d.intensity),
+            color: (int("Color", -1) as i32).to_le_bytes(),
+            d_alpha: int("DAlpha", 0) as i32,
+            d_alpha_var: int("DAlphaVar", 0) as i32,
+            d_rotation: int("DRotation", 0) as i32,
+            d_rotation_var: int("DRotationVar", 0) as i32,
+            tex_frame_start: int("TexFrameStart", 0) as i32,
+            tex_frame_end: int("TexFrameEnd", 0) as i32,
+            initial_blast: int("InitialBlast", 0) as i32,
+            birth_flags: int("BirthFlags", 0) as u32,
+        }
+    }
+}
+
+/// One birth-rule particle (the 0x2C record plus its side arrays).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BirthParticle {
+    pub position: Vec3,
+    pub radius: f32,
+    pub velocity: Vec3,
+    pub life: f32,
+    pub inv_mass: f32,
+    pub drag: f32,
+    pub damp: f32,
+    pub gravity: f32,
+    pub d_radius: f32,
+    pub d_alpha: i8,
+    pub d_rotation: i8,
+    pub frame_start: u8,
+    pub frame_end: u8,
+    pub rgba: [u8; 4],
+    pub rotation: u8,
+    pub frame: u8,
+    pub flags: u32,
+    pub height: f32,
+}
+
+/// The birth-rule pool (FUN_00451368): birth FUN_00450628, spawn FUN_00451C88, update FUN_00451648.
+pub struct BirthSystem {
+    pub particles: Vec<BirthParticle>,
+    pub capacity: usize,
+    /// System intensity (+0x60), multiplied into each particle's rgb at spawn.
+    pub intensity: f32,
+    /// Wind (+0x70) added to the velocity for drag.
+    pub wind: Vec3,
+}
+
+/// value + var × (r − 0.5): the birth rule's full-width variation.
+fn vary(rand: &mut GameRand, value: f32, var: f32) -> f32 {
+    value + var * (rand.next() as f32 * (1.0 / 32768.0) - 0.5)
+}
+
+impl BirthSystem {
+    pub fn new(capacity: usize) -> BirthSystem {
+        BirthSystem { particles: Vec::with_capacity(capacity), capacity, intensity: 1.0, wind: Vec3::ZERO }
+    }
+
+    /// FUN_00451C88 → FUN_00450628 for `count` particles (capped by the pool), in the game's rand order.
+    pub fn spawn(&mut self, rule: &BirthRule, count: usize, rand: &mut GameRand) {
+        for _ in 0..count.min(self.capacity - self.particles.len()) {
+            let velocity = Vec3::new(
+                vary(rand, rule.velocity.x, rule.velocity_var.x),
+                vary(rand, rule.velocity.y, rule.velocity_var.y),
+                vary(rand, rule.velocity.z, rule.velocity_var.z),
+            );
+            let inv_mass = 1.0 / vary(rand, rule.mass, rule.mass_var);
+            let life = vary(rand, rule.life, rule.life_var);
+            let drag = vary(rand, rule.drag, rule.drag_var);
+            let damp = vary(rand, rule.damp, rule.damp_var);
+            let frame = if rule.birth_flags & BIRTH_CYCLE_FRAMES == 0 {
+                let range = (rule.tex_frame_end - rule.tex_frame_start + 1).max(1);
+                (rand.next() as i32 % range + rule.tex_frame_start) as u8
+            } else {
+                rule.tex_frame_start as u8
+            };
+            let radius = vary(rand, rule.radius, rule.radius_var);
+            let position = Vec3::new(
+                vary(rand, rule.position.x, rule.position_var.x),
+                vary(rand, rule.position.y, rule.position_var.y),
+                vary(rand, rule.position.z, rule.position_var.z),
+            );
+            let d_radius = vary(rand, rule.d_radius, rule.d_radius_var);
+            let d_alpha = vary(rand, rule.d_alpha as f32, rule.d_alpha_var as f32) as i32 as i8;
+            let d_rotation = vary(rand, rule.d_rotation as f32, rule.d_rotation_var as f32) as i32 as i8;
+            let mut rgba = rule.color;
+            for c in &mut rgba[..3] {
+                *c = (*c as f32 * self.intensity) as i32 as u8;
+            }
+            self.particles.push(BirthParticle {
+                position,
+                radius,
+                velocity,
+                life,
+                inv_mass,
+                drag,
+                damp,
+                gravity: rule.gravity,
+                d_radius,
+                d_alpha,
+                d_rotation,
+                frame_start: rule.tex_frame_start as u8,
+                frame_end: rule.tex_frame_end as u8,
+                rgba,
+                rotation: 0,
+                frame,
+                flags: rule.birth_flags,
+                height: rule.height,
+            });
+        }
+    }
+
+    /// FUN_00451648's per-particle part (spawning from `SpewRate` is left to the caller).
+    pub fn update(&mut self, dt: f32) {
+        let k = dt * 60.0;
+        let wind = self.wind;
+        let mut i = 0;
+        while i < self.particles.len() {
+            let p = &mut self.particles[i];
+            p.life -= dt;
+            if p.life <= 0.0 || p.position.y < -50.0 || p.rgba[3] == 0 {
+                // Removed by moving the last particle into its slot.
+                self.particles.swap_remove(i);
+                continue;
+            }
+            let w = p.velocity + wind;
+            let f = -w.length() * p.drag;
+            p.velocity.x += dt * w.x * f;
+            p.velocity.y += dt * (w.y * f + p.gravity);
+            p.velocity.z += dt * w.z * f;
+            p.position += dt * p.velocity;
+            if p.d_alpha != 0 && p.rgba[3] != 0 {
+                let a = p.rgba[3] as i32 + (p.d_alpha as f32 * k) as i32;
+                p.rgba[3] = if a < 0 { 0 } else { a as u8 };
+            }
+            p.rotation = p.rotation.wrapping_add((p.d_rotation as f32 * k) as i32 as u8);
+            p.radius += p.d_radius * k;
+            if p.flags & BIRTH_STICK != 0 && p.position.y < p.height {
+                p.position.y = p.height;
+                p.gravity = 0.0;
+                p.velocity = Vec3::ZERO;
+                p.life = 0.0;
+            } else if p.flags & BIRTH_BOUNCE != 0 && p.position.y < p.height + p.radius {
+                p.position.y = p.height;
+                if p.velocity.y < 0.0 {
+                    p.velocity.x *= p.damp;
+                    p.velocity.z *= p.damp;
+                    p.velocity.y = -p.velocity.y * p.damp;
+                }
+            }
+            if p.flags & BIRTH_CYCLE_FRAMES != 0 && p.frame_start < p.frame_end {
+                let (s, e) = (p.frame_start as i32, p.frame_end as i32);
+                p.frame = ((p.frame as i8 as i32 - (s - 1)) % (e - s) + s) as u8;
+            }
+            i += 1;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn birth_rule_reads_and_bounces() {
+        let t = Tune::parse("type: a\nasBirthRule {\n  Velocity 0 -2 0 \n  Life 2 \n  Drag 0 \n  Damp 0.5 \n  Radius 0.1 \n  Gravity 0 \n  Color 513250952 \n  BirthFlags 2 \n  Height 0 \n  Position 0 0.05 0 \n}\n");
+        let rule = BirthRule::from_tune(&t);
+        assert_eq!(rule.color, 513250952i32.to_le_bytes());
+        let mut sys = BirthSystem::new(128);
+        sys.spawn(&rule, 1, &mut GameRand::new(7));
+        sys.update(0.1);
+        let p = sys.particles[0];
+        // Fell below height + radius: put at the height and bounced at half speed.
+        assert_eq!(p.position.y, 0.0);
+        assert!((p.velocity.y - 1.0).abs() < 1e-6);
+        sys.update(2.0);
+        assert!(sys.particles.is_empty());
+    }
 
     const SMOKE: &str = "type: a\nptx {\n  TextureName \"\"\t\n  PositionVar 0.1 0.1 0.1 \n  RadiusBirth 0.5 0.5\n  RadiusDeathPercent 3.0 \n  Life 2.0 \n  LifeVar 0.0 \n  Velocity 0 0 0 \n  VelocityVar 0.4 0.4 0.4 \n  VelocityDamping 0.5 0.5 0.5 \n  Gravity 0.4 \n  ColorBirth 1 1 1 0.2 \n  ColorDeath 1 1 1 0 \n  NumInitialParticles 4 \n  Rate 0 \n}\n";
 
