@@ -283,8 +283,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       using them is the traffic/ped AI (X-11)
 - [x] F-77 Race editor data (`tune/raceeditor`): one layout tune, `editor.parfileio` (race.md); the editor itself is
       X-22, saved races X-21
-- [ ] F-78 Customisation tables (`.mccarcustom` 84, `.mcgarage` 96, `.colors`, paint/vinyl/rim/neon catalogues,
-      prices)
+- [x] F-78 Customisation tables (`.mccarcustom` 84, `.mcgarage` 96, `.colors`, paint/vinyl/rim/neon catalogues,
+      prices): catalogues, `.mccarcustom`, garage tunes traced (customisation.md). Re-scoped: upgrade prices live
+      in `flash/ms_vp_*.pck` (F-90); `.colors` is an audio colour table (A-05 / F-104)
 - [x] F-79 Stock car config (`.carcfg` 1,086 incl. presets) — wheel fields decoded
 - [ ] F-80 All remaining `.carcfg` fields (paint, vinyls, parts, neon, hydraulics, performance upgrades)
 
