@@ -371,8 +371,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       shaders those bytes hold the inline template name instead (`city…`), so the flare's effective tint depends
       on the runtime parameter array and is not determinable statically; +0x1C points at two waveform records
       ({0, 1.0, 0x200}) that look like the slides / slidet scrolls; the waveform evaluator is traced (city.md "Shader
-      waveforms": 0x200 is a parameter reference, and an amplitude [0] of 0 makes the result the constant [4]), but
-      the records' alignment and [4] are not confirmed. The sign arrows and ocean planes use the named class 0x7A1F58 with the same
+      waveforms": 0x200 is a parameter reference, and an amplitude [0] of 0 makes the result the constant [4]), and
+      the records are decoded: +0x1C is the parser's 6-pointer container (+0x04 `scales`, +0x08 `slides`, +0x10
+      `slidet`, +0x14 rotation ×2π, per FUN_002B0AC0 / FUN_002AF440), and every card record is `linear` with
+      [1] = 1.0, [2] = parameter ref 0x200 (the second array's index 0), [3] = [4] = 0, so each value is a·P with
+      a = [0]: `slidet` a = 0 everywhere, `slides` a = 0, 0.1, 0.15 or 0.4 (Atlanta midnight props). Open: what
+      P is (the second parameter array FUN_002AF440 receives from the material draw, through FUN_002B1F40's
+      caller; likely a time), so the U scroll is not applied yet. The sign arrows and ocean planes use the named class 0x7A1F58 with the same
       +0x10 texture slot and are textured the same way
 - [ ] GU-30 Prop physics (W-04): the archetypes, bounds and placements are read from the data, but the engine's
       behaviour is interim. Props are plain Rapier bodies that sleep until touched and, while inactive, collide only
