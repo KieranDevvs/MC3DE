@@ -217,6 +217,33 @@ impl Environment {
     }
 }
 
+/// The city's garage position from the PS2 career HUD map tune (`hud/dynamic/ps2map_1_player_game-player_0
+/// .hudmapglobalcareer`, `<city>_garagePos`; San Diego is "san_diego" there).
+fn garage_position(tune_dir: Option<&str>, city: &str) -> Option<Vec3> {
+    let path = std::path::Path::new(tune_dir?).join("hud").join("dynamic").join("ps2map_1_player_game-player_0.hudmapglobalcareer");
+    let tune = Tune::load(path).ok()?;
+    let name = if city == "sd" { "san_diego" } else { city };
+    let key = format!("{name}_garagePos");
+    tune.get(&key).is_some().then(|| tune.vec3(&key, Vec3::ZERO))
+}
+
+/// Where the car starts without --spawn: on the ground nearest the city's garage (GU-19; the city centre when the
+/// tune is missing), searched in a spiral of 64 points out to 320 m, casting down from 10 m above it, heading 0.
+fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: &str) -> Result<(f32, f32, f32)> {
+    let (lo, hi) = city_scene.bounds();
+    let c = garage_position(tune_dir, city).unwrap_or((lo + hi) * 0.5);
+    // Ground within 10 m of the reference height, so a roof (the garage building itself) is skipped.
+    let ceiling = c.y + 10.0;
+    (0..64)
+        .map(|i| {
+            let a = i as f32 * 2.4;
+            let r = (i as f32).sqrt() * 40.0;
+            (c.x + a.cos() * r, c.z + a.sin() * r)
+        })
+        .find_map(|(x, z)| world.ground_height(x, z, ceiling).map(|g| (x, g, z)))
+        .context("no ground near the spawn point")
+}
+
 fn overview(scene: &Scene) -> FlyCamera {
     let (lo, hi) = scene.bounds();
     let centre = (lo + hi) * 0.5;
@@ -291,8 +318,14 @@ impl Game {
             // "flat": a large ground plane for physics tests (development aid, not game content).
             let mut world = if collision == "flat" { World::flat() } else { World::new(&Scene::load(collision)?)? };
             let car_scene = Scene::load(car_path)?;
-            let (x, z, heading) = args.spawn.unwrap_or((-150.0, -50.0, 0.6 + std::f32::consts::PI));
-            let ground = world.ground_height(x, z, 300.0).context("no ground at the spawn point")?;
+            let (x, ground, z, heading) = match args.spawn {
+                Some((x, z, heading)) => (x, world.ground_height(x, z, 300.0).context("no ground at the spawn point")?, z, heading),
+                None => {
+                    let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
+                    let (x, g, z) = spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city)?;
+                    (x, g, z, 0.0)
+                }
+            };
             let car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + 0.6 + args.drop, z), heading, game.car_tune.clone())?;
             // The car's first chase camera (<audio>/tune/camera/<vp>_chase1.camtrackcs), unless --chase is given.
             let chase_path = args.chase.clone().map(std::path::PathBuf::from).or_else(|| {
@@ -344,17 +377,7 @@ impl Game {
         self.variant = Some((city.to_owned(), time.to_owned(), weather.to_owned()));
         if city_changed && self.world.is_some() {
             let mut world = World::new(&Scene::load(self.scene_dir.join(format!("{city}_collision.glb")))?)?;
-            let (lo, hi) = self.city.bounds();
-            let c = (lo + hi) * 0.5;
-            // Spawn on the ground nearest the city centre that the collision has.
-            let spot = (0..64)
-                .map(|i| {
-                    let a = i as f32 * 2.4;
-                    let r = (i as f32).sqrt() * 40.0;
-                    (c.x + a.cos() * r, c.z + a.sin() * r)
-                })
-                .find_map(|(x, z)| world.ground_height(x, z, hi.y + 50.0).filter(|g| *g < c.y + 30.0).map(|g| (x, g, z)))
-                .context("no ground near the city centre")?;
+            let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city)?;
             let car_scene = Scene::load(self.car_path.as_deref().context("no car")?)?;
             let car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1 + 0.6, spot.2), 0.0, self.car_tune.clone())?;
             if let Some(chase) = &mut self.chase {

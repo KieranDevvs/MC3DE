@@ -88,6 +88,10 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [x] GU-10 City blend-pass alpha reference `DAT_00615B3C` = 0xCC in the image (no writer; read at 0x24B9CC and
       0x256984), i.e. AREF 102 of 128 for the foliage pass 0x40
 - [ ] GU-11 Window layer bake in the WPF viewer (mean colour) — viewer only, engine is exact
+- [ ] GU-19 Free-roam spawn: the car starts on the ground nearest the city's garage (`<city>_garagePos` from the
+      PS2 career HUD map tune `hud/dynamic/ps2map_1_player_game-player_0.hudmapglobalcareer`), heading 0, first
+      ground within 10 m of its height in a 64-point spiral. The game's real start placement (leaving the garage,
+      career flow) is not traced (F-75 / X-13)
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of
