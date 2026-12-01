@@ -56,6 +56,7 @@ The keyboard follows the game's own PC keyboard map (`pc_controls_keyboard_only.
 | Shift up / down (manual gearbox only) | E / Q |
 | Reset the car | R |
 | Next camera (CAM_UP: chase1 → bumper POV → chase4 → 3 → 2) | C (the PC map's CAM_UP key) |
+| Look back (LOOKBACK, held) | Numpad 0 (the PC map's LOOKBACK key) |
 
 ### Driving: gamepad
 

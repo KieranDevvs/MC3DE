@@ -208,6 +208,32 @@ Three nested blocks `Shake`, `Rumble`, `DrivingRumble` (0xA8 bytes apart), each 
 `CarRotFreq`, `CarRotRandom`, `RotAmp`, `RotFreq`, `RotRandom`, `TranAmp`, `TranFreq`, `TranRandom` and f32
 `Magnitude`; the blocks' base offset is computed in a loop and not resolved here.
 
+## LOOKBACK (FUN_00515900, K-01)
+
+Called with the player and the LOOKBACK (action 10) state. Player fields: +0x08 the camera manager, +0x24.. the
+camera slots (+0x24 + 4·i = slot 9 + i: POV, chase1..4), +0x38 the reverse camera (`%s_reverse`, slot 14), +0x48 the
+camera index. It returns at once while slot 16 (+0x40) or certain special cameras (+0x4C with +0x2A0 ≥ 8) are active,
+or with an index above 4. FUN_0031F308(manager, cam) is 1 when the camera is current (−1 inside a transition).
+- **Held:** index 0 (POV): POV +0x144 = −1 and +0xD4 = 1 (look back with ReverseOffset, yaw π, snap). Otherwise,
+  unless the reverse camera is already current: when player +0x50 == 1 and the car's vt+0x38 (airtime) > 0 the
+  reverse camera's +0x1DC → +0x14 gets a random yaw ±(22.5° + 45°·r) (LCG DAT_006D5558 · 0x343FD + 0x269EC3),
+  else +0x1DC → +0x10..+0x1C are zeroed; then a cut to the reverse camera (FUN_0031F088).
+- **Released:** in manager mode 3 with the reverse camera current, a cut to +0x3C; POV: +0x144 = 0 and +0xD4 = 1;
+  otherwise, when the reverse camera is current, its +0x1DC fields are zeroed and the view cuts back to slot 9 +
+  index. Both paths may call FUN_0051C208(player +0x284) (not traced).
+- **Cut FUN_0031F088:** sets the manager mode +0x10 = 4 (unless a transition is involved), the current camera +0x30,
+  the camera's manager / viewport (FUN_0031EDF8). FUN_0031F2A8 activates the current and transition cameras
+  (vt+0x2C) and clears the mode; the base activation FUN_00591B50 sets +0xD4 = 1 (the next update copies the goal:
+  a snap), clears the collision state +0x238 / +0x23C and the reverse state; camTrackCS's FUN_0051C770 also sets
+  FOV = SSFovMin and seeds the smoothed speed.
+
+**camTrackCS constructor FUN_0051C580** (over FUN_005917F8 → FUN_00590F40): the values a tune file does not set,
+e.g. the `_reverse` tunes have no SS* fields: BlendTime 0.33, TrackTo (0, 1.5, 0.5), Offset (0, 0.2, 6),
+CollideMinDist 0.5, AppXRot 8, MinAppXZPos 2.4, MaxAppXZPos 7, Min/MaxAppYPos 5, MinSpeed 1, MaxSpeed 20, AppInc 3,
+AppDec 8, HillMin −0.8, HillMax 1.25, HillLerp 0.15, SSSpeedMin 15, SSSpeedMax 55, SSFovMin 40, SSFovMax 60,
+SSDistScale 0.7, SSDistMin 5, SSDistMax 7, SSFilter 0.1; FUN_005917F8: BlendGoal 1, ApproachOn = AppAppOn = 1,
+AppRot 60, AppApp 0.7, AppRotMin 0.01, AppPosMin 0.25, LookAt 1, CollideType 1, CollideFudge 0.1.
+
 ## Camera switching and transitions (K-01)
 
 - **Cameras per player:** FUN_00514668 loads the player's cameras into slots 9..14 as `%s_POV`, `%s_chase1`..`4`,

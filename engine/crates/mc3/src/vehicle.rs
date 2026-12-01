@@ -32,6 +32,8 @@ pub struct Controls {
     pub shift_down: bool,
     /// CAM_UP (action 11) press edge: the next camera (FUN_00517638).
     pub cam_up: bool,
+    /// LOOKBACK (action 10) held: the reverse camera / the POV looking back (FUN_00515900).
+    pub lookback: bool,
 }
 
 /// Collision groups: the city (static world), the player car, and placed props. An inactive prop collides only with

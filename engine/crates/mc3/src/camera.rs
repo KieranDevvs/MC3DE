@@ -92,9 +92,11 @@ pub struct ChaseTune {
 }
 
 impl ChaseTune {
+    /// Fields missing from a file keep the camTrackCS constructor's values (FUN_0051C580 over FUN_005917F8 and
+    /// FUN_00590F40), e.g. the `_reverse` tunes carry no SS* fields.
     pub fn from_tune(t: &Tune) -> Self {
         ChaseTune {
-            blend_time: t.f32("BlendTime", 1.2),
+            blend_time: t.f32("BlendTime", 0.33),
             blend_goal: t.f32("BlendGoal", 1.0),
             approach_on: t.f32("ApproachOn", 1.0) != 0.0,
             app_app_on: t.f32("AppAppOn", 1.0) != 0.0,
@@ -103,12 +105,12 @@ impl ChaseTune {
             app_app: t.f32("AppApp", 0.7),
             app_rot_min: t.f32("AppRotMin", 0.01),
             app_pos_min: t.f32("AppPosMin", 0.25),
-            track_to: t.vec3("TrackTo", Vec3::new(0.0, 1.51, 0.0)),
+            track_to: t.vec3("TrackTo", Vec3::new(0.0, 1.5, 0.5)),
             look_at: t.f32("LookAt", 1.0),
-            offset: t.vec3("Offset", Vec3::new(0.0, 0.0, 4.7)),
+            offset: t.vec3("Offset", Vec3::new(0.0, 0.2, 6.0)),
             collide_type: t.f32("CollideType", 1.0) as i32,
             collide_fudge: t.f32("CollideFudge", 0.1),
-            collide_min_dist: t.f32("CollideMinDist", 0.0),
+            collide_min_dist: t.f32("CollideMinDist", 0.5),
             min_app_xz: t.f32("MinAppXZPos", 2.4),
             max_app_xz: t.f32("MaxAppXZPos", 7.0),
             min_app_y: t.f32("MinAppYPos", 5.0),
@@ -118,16 +120,16 @@ impl ChaseTune {
             app_inc: t.f32("AppInc", 3.0),
             app_dec: t.f32("AppDec", 8.0),
             vert_offset: t.f32("VertOffset", 0.0),
-            hill_min: t.f32("HillMin", 0.3),
-            hill_max: t.f32("HillMax", 2.0),
-            hill_lerp: t.f32("HillLerp", 0.25),
+            hill_min: t.f32("HillMin", -0.8),
+            hill_max: t.f32("HillMax", 1.25),
+            hill_lerp: t.f32("HillLerp", 0.15),
             speed_min: t.f32("SSSpeedMin", 15.0),
             speed_max: t.f32("SSSpeedMax", 55.0),
             fov_min: t.f32("SSFovMin", 40.0),
             fov_max: t.f32("SSFovMax", 60.0),
-            dist_scale: t.f32("SSDistScale", 0.8),
-            dist_min: t.f32("SSDistMin", 3.78),
-            dist_max: t.f32("SSDistMax", 5.65),
+            dist_scale: t.f32("SSDistScale", 0.7),
+            dist_min: t.f32("SSDistMin", 5.0),
+            dist_max: t.f32("SSDistMax", 7.0),
             filter: t.f32("SSFilter", 0.1),
         }
     }
@@ -147,7 +149,6 @@ pub struct PovTune {
     pub pitch_factor: f32,    // PitchFactor +0x1B0
     pub pitch_rate: f32,      // PitchRate +0x1B4 (rad/s; ≤ 0 snaps)
     pub offset: Vec3,         // Offset +0x164 (car space)
-    #[allow(dead_code)]
     pub reverse_offset: Vec3, // ReverseOffset +0x170 (look-back, +0x144 == −1; LOOKBACK not ported)
     pub pitch: f32,           // Pitch +0x190 (initial)
     pub collide_radius: f32,  // CollideRadius +0x198
@@ -263,6 +264,8 @@ pub struct ChaseCamera {
     pub pov: Option<PovTune>,
     pov_pitch: f32,
     pov_frame: (Vec3, Vec3),
+    /// POV +0x144 == −1: looking back (LOOKBACK, FUN_00515900).
+    pub look_back: bool,
 }
 
 /// A sphere sweep for the camera collision: (origin, motion, radius) → fraction of the motion at the first hit.
@@ -292,7 +295,17 @@ impl ChaseCamera {
             pov: None,
             pov_pitch: 0.0,
             pov_frame: (-Vec3::Z, Vec3::Y),
+            look_back: false,
         }
+    }
+
+    /// Activation on a cut (FUN_0031F2A8 → vt+0x2C; base FUN_00591B50): +0xD4 = 1 so the next update copies the goal
+    /// (a snap), the collision state +0x238 / +0x23C is cleared and (camTrackCS FUN_0051C770) the smoothed speed is
+    /// seeded with the car's.
+    pub fn activate(&mut self) {
+        self.fresh = true;
+        self.collided = false;
+        self.collide_dist = 0.0;
     }
 
     /// A POV camera: `tune` from the same `.campovcs` file supplies BlendTime / BlendGoal / TrackTo.
@@ -336,13 +349,20 @@ impl ChaseCamera {
             self.pov_pitch = target;
         }
         self.fov = p.ss_fov;
-        let mut offset = p.offset;
+        // Looking back (+0x144 == −1): ReverseOffset, the pitch negated and the yaw π − +0x18C (+0x18C = 0).
+        let mut offset = if self.look_back { p.reverse_offset } else { p.offset };
         if let Some((front, back)) = car.wheel_z {
-            offset.z = offset.z.max(front).min(back);
+            if !self.look_back {
+                offset.z = offset.z.max(front).min(back);
+            }
         }
         let (x, y, z) = (m.transform_vector3(Vec3::X), m.transform_vector3(Vec3::Y), m.transform_vector3(Vec3::Z));
-        let rot = glam::Quat::from_axis_angle(x.normalize_or_zero(), self.pov_pitch);
-        let (y, z) = (rot * y, rot * z);
+        let pitch = if self.look_back { -self.pov_pitch } else { self.pov_pitch };
+        let rot = glam::Quat::from_axis_angle(x.normalize_or_zero(), pitch);
+        let (y, mut z) = (rot * y, rot * z);
+        if self.look_back {
+            z = glam::Quat::from_axis_angle(y.normalize_or_zero(), std::f32::consts::PI) * z;
+        }
         self.position = m.transform_point3(offset);
         self.target = m.transform_point3(self.tune.track_to);
         self.pov_frame = ((-z).normalize_or_zero(), y.normalize_or_zero());
@@ -712,5 +732,27 @@ mod blend_tests {
         let nose_down = Mat4::from_rotation_x(-0.2);
         cam.update(&CameraInput { pose: nose_down, ..Default::default() }, 1.0 / 60.0);
         assert!((cam.forward() - nose_down.transform_vector3(Vec3::NEG_Z)).length() < 1e-4);
+    }
+
+    #[test]
+    fn pov_looking_back_uses_the_reverse_offset_and_faces_backwards() {
+        let t = Tune::parse("camPovCS {
+  Offset 0 1 -0.4
+  ReverseOffset 0 1.01 0.75
+}
+");
+        let mut cam = ChaseCamera::pov(ChaseTune::from_tune(&t), PovTune::from_tune(&t));
+        cam.look_back = true;
+        cam.update(&CameraInput { pose: Mat4::IDENTITY, wheel_z: Some((-1.3, 0.5)), ..Default::default() }, 1.0 / 60.0);
+        // The wheel clamp applies to Offset only.
+        assert!((cam.position - Vec3::new(0.0, 1.01, 0.75)).length() < 1e-4);
+        assert!((cam.forward() - Vec3::Z).length() < 1e-4);
+    }
+
+    #[test]
+    fn chase_tune_defaults_are_the_camtrackcs_constructor_values() {
+        let t = ChaseTune::from_tune(&Tune::default());
+        assert_eq!((t.blend_time, t.dist_scale, t.dist_min, t.dist_max), (0.33, 0.7, 5.0, 7.0));
+        assert_eq!(t.offset, Vec3::new(0.0, 0.2, 6.0));
     }
 }

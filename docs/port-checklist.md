@@ -849,8 +849,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       Offset (Offset.z within the wheel mounts) on the car's axes turned by the pitch +0x190 (target 0 in free
       driving), FOV SSFov, near 0.1, CollideRadius sphere push-out (Rapier contact against the static world), car
       body hidden (+0x13C). Interim: the tracked point (+0x70 → +0x24) is taken as each chase camera's look-at
-      target; the whole car model is hidden in POV (the 0x2FEF48 path that still runs is not traced); LOOKBACK
-      (FUN_00515900, ReverseOffset), the reverse camera and the POV jolt / jitter are not ported)
+      target; the whole car model is hidden in POV (the 0x2FEF48 path that still runs is not traced). LOOKBACK
+      (FUN_00515900) is ported: held, the POV looks back (ReverseOffset, yaw π) or the view cuts to the `_reverse`
+      camera; released, it cuts back (the chase camera object is kept and re-activated: a one-step snap). Missing tune
+      fields take the traced camTrackCS constructor values (FUN_0051C580). Not ported: the random airborne
+      reverse-camera yaw (player +0x50, not traced who sets it), FUN_0051C208 on release, the POV jolt / jitter)
 - [ ] K-02 Camera effects (`camfx`), shake, speed FOV
 - [ ] K-03 Story cutscenes played in-engine with audio and subtitles
 - [x] K-04 PSS video playback (intro, tutorials, story, rewards) — decode MPEG-2 or pre-convert in tooling:

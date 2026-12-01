@@ -336,6 +336,11 @@ struct Game {
     chase_tunes: Vec<Option<ChaseTune>>,
     /// The car's POV camera (`<vp>_pov.campovcs`, index 0).
     pov_tune: Option<(ChaseTune, PovTune)>,
+    /// The car's reverse camera (`<vp>_reverse.camtrackcs`, slot 14) and, while LOOKBACK cuts to it, the chase
+    /// camera it replaced (the game keeps its camera objects).
+    reverse_tune: Option<ChaseTune>,
+    saved_chase: Option<ChaseCamera>,
+    looking_back: bool,
     cam_index: usize,
     /// A camera transition in progress (FUN_0031F508): the previous camera (still updated), seconds left, total time.
     cam_blend: Option<(ChaseCamera, f32, f32)>,
@@ -403,6 +408,9 @@ impl Game {
             chase: None,
             chase_tunes: Vec::new(),
             pov_tune: None,
+            reverse_tune: None,
+            saved_chase: None,
+            looking_back: false,
             cam_index: 1,
             cam_blend: None,
             use_chase: false,
@@ -482,6 +490,12 @@ impl Game {
                 let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
                 let p = root.join("tune").join("camera").join(format!("{}_pov.campovcs", sound::vp_name(car_path)));
                 Tune::load(&p).ok().map(|t| (ChaseTune::from_tune(&t), PovTune::from_tune(&t)))
+            };
+            game.reverse_tune = {
+                let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+                let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
+                let p = root.join("tune").join("camera").join(format!("{}_reverse.camtrackcs", sound::vp_name(car_path)));
+                Tune::load(&p).ok().map(|t| ChaseTune::from_tune(&t))
             };
             let mut chase = ChaseCamera::new(tune, heading);
             step_camera(&mut chase, &car, &world);
@@ -715,6 +729,38 @@ impl Game {
         log::info!("camera: {}", if index == 0 { "POV".to_owned() } else { format!("chase{index}") });
     }
 
+    /// LOOKBACK held / released (FUN_00515900, for player cameras 0..4): the POV looks back (+0x144 = −1, ReverseOffset)
+    /// or the view cuts (FUN_0031F088, no blend) to the reverse camera; on release the POV looks forward again or the
+    /// view cuts back to the camera of slot 9 + index. A cut activates the new camera (a one-step snap).
+    /// Interim (K-01): the random ±22.5..67.5° reverse-camera yaw (player +0x50 == 1 while airborne) is not ported.
+    fn look_back(&mut self, held: bool) {
+        self.looking_back = held;
+        let Some(chase) = &mut self.chase else { return };
+        if chase.pov.is_some() {
+            chase.look_back = held;
+            chase.activate();
+            return;
+        }
+        if held {
+            let Some(tune) = self.reverse_tune.clone() else { return };
+            let mut rev = ChaseCamera::new(tune, 0.0);
+            rev.aspect = chase.aspect;
+            if let (Some(world), Some(car)) = (&self.world, &self.car) {
+                step_camera(&mut rev, car, world);
+            }
+            self.saved_chase = Some(std::mem::replace(chase, rev));
+        } else if let Some(mut saved) = self.saved_chase.take() {
+            saved.aspect = chase.aspect;
+            saved.activate();
+            if let (Some(world), Some(car)) = (&self.world, &self.car) {
+                step_camera(&mut saved, car, world);
+            }
+            *chase = saved;
+        }
+        self.cam_blend = None;
+        self.prev_cam = None;
+    }
+
     /// Debug teleport (E-09): to the next `.reset` point of the city, or (`to_camera`) below the fly camera.
     fn teleport(&mut self, to_camera: bool) {
         let (Some(world), Some(car)) = (&mut self.world, &mut self.car) else { return };
@@ -780,7 +826,10 @@ impl Game {
     /// Advances the simulation by `dt` seconds of real time in fixed physics steps.
     fn tick(&mut self, controls: Controls, dt: f32) {
         self.frame_dt = dt;
-        if controls.cam_up {
+        if controls.lookback != self.looking_back {
+            self.look_back(controls.lookback);
+        }
+        if controls.cam_up && !self.looking_back {
             self.next_camera();
         }
         let mut mark = Instant::now();
@@ -1050,8 +1099,8 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             let flags = f.get(3).copied().unwrap_or("");
             t += num(0);
             let thr = num(1);
-            // Flags: h handbrake, s stunt, c a CAM_UP press at the segment's first step.
-            segments.push((t, Controls { throttle: thr.max(0.0), brake: (-thr).max(0.0), steer: num(2), handbrake: flags.contains('h'), stunt: flags.contains('s'), stick_y: num(4), cam_up: flags.contains('c'), ..Default::default() }));
+            // Flags: h handbrake, s stunt, c a CAM_UP press at the segment's first step, l LOOKBACK held.
+            segments.push((t, Controls { throttle: thr.max(0.0), brake: (-thr).max(0.0), steer: num(2), handbrake: flags.contains('h'), stunt: flags.contains('s'), stick_y: num(4), cam_up: flags.contains('c'), lookback: flags.contains('l'), ..Default::default() }));
         }
     }
     let mut last_segment = usize::MAX;
