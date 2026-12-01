@@ -34,12 +34,43 @@ pub struct WheelAudio {
 }
 
 /// Per-wheel input (FUN_00570b88): slip (wheel +0x168), suspension value (wheel +0x158 / (SuspensionExtent +
-/// SuspensionLimit)) and ground contact (wheel +0x171).
+/// SuspensionLimit)), ground contact (wheel +0x171), and from the wheel's surface (+0x138): the sound id (+0x32,
+/// −1 with no surface) and the effect byte (+0x50, SndFx).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct WheelInput {
     pub slip: f32,
     pub suspension: f32,
     pub contact: bool,
+    pub sound_id: i32,
+    pub fx: u8,
+}
+
+/// One `.sndsurfacesoundlistentry` (table 0x6663F8, FUN_004504F0): DriveSample +0x0C, SkidSample +0x2C,
+/// PreBurnoutName +0x4C, PostBurnoutName +0x6C, SkidVolume +0x8C.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct SurfaceSoundEntry {
+    pub drive_sample: String,
+    pub skid_sample: String,
+    pub skid_volume: f32,
+    pub pre_burnout: String,
+    pub post_burnout: String,
+}
+
+/// Sound ids 0..12 → entry file names, in the table's order (docs/formats/audio.md "Tyre sounds").
+pub const SURFACE_SOUND_FILES: [&str; 13] =
+    ["dirt", "dust", "grass", "leaf", "smoke", "snow", "splash", "rock", "grate", "wood", "railroad", "cobble", "stairs"];
+
+/// The surface voices' state this frame (FUN_00570638).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SurfaceOutput {
+    /// The drive loop (voice +0x84): sample and volume (+0x74); pitch is +0x78 = 1.0. `None` = stopped.
+    pub drive: Option<(String, f32)>,
+    /// The skid voice's sample from the surface (+0x80, flag +0x43), if it has one.
+    pub skid_sample: Option<String>,
+    /// The post-burnout voice's sample (+0x90).
+    pub post_sample: String,
+    /// +0x68: the largest SndFx byte of the wheels (0 on grass), for effects.
+    pub fx: i32,
 }
 
 /// What the skid voices should do this frame.
@@ -67,11 +98,84 @@ pub struct WheelSound {
     /// +0x50 burnout amount (sim +0x150) and +0x54 its previous value.
     burnout: f32,
     previous_burnout: f32,
+    /// +0x64 current surface sound id, +0x42 the "fx" state it was chosen with, and the chosen samples.
+    surface_id: i32,
+    surface_fx_on: bool,
+    pub surface: SurfaceOutput,
 }
 
 impl WheelSound {
     pub fn new(data: WheelAudio) -> Self {
-        WheelSound { data, two_wheel: 0.0, chirp_pending: false, chirp_suppressed: false, burnout: 0.0, previous_burnout: 0.0 }
+        let post = data.burnout_post_sample.clone();
+        WheelSound {
+            data,
+            two_wheel: 0.0,
+            chirp_pending: false,
+            chirp_suppressed: false,
+            burnout: 0.0,
+            previous_burnout: 0.0,
+            surface_id: i32::MIN,
+            surface_fx_on: false,
+            surface: SurfaceOutput { post_sample: post, ..Default::default() },
+        }
+    }
+
+    /// FUN_00570638 (vtable +0x3C, after the skid and suspension updates). `in_fluid` = FUN_00263588 on the car's
+    /// fluid object (forces id 6, splash); `entries[id]` = the entry for sound id `id`, if any.
+    pub fn update_surface(&mut self, wheels: &[WheelInput], speed: f32, in_fluid: bool, entries: &[Option<SurfaceSoundEntry>]) -> &SurfaceOutput {
+        let d = &self.data;
+        let n = wheels.len().min(4);
+        let fx = wheels[..n].iter().map(|w| w.fx as i32).max().unwrap_or(0);
+        let mut id = wheels[..n].iter().filter(|w| w.contact).map(|w| w.sound_id).max().unwrap_or(-1).max(-1);
+        if in_fluid {
+            id = 6;
+        }
+        let mut volume = if id < 0 {
+            0.0
+        } else {
+            let v = speed * d.surf_vol_multiplier;
+            if 1.0 < v { d.surf_end_vol } else { v * d.surf_end_vol }
+        };
+        let fx_on = !(fx < 1 || id == 2);
+        self.surface.fx = if fx_on { fx } else { 0 };
+        if id != self.surface_id || fx_on != self.surface_fx_on {
+            self.surface_fx_on = fx_on;
+            self.surface_id = id;
+            let burning = 0.0 < self.burnout;
+            let entry = usize::try_from(id).ok().and_then(|i| entries.get(i)).and_then(|e| e.as_ref());
+            let mut drive = None;
+            let mut skid = None;
+            let mut post = d.burnout_post_sample.clone();
+            match entry {
+                None => volume = 0.0,
+                Some(e) => {
+                    if e.drive_sample.is_empty() {
+                        volume = 0.0;
+                    } else {
+                        drive = Some(e.drive_sample.clone());
+                    }
+                    let s = if burning { &e.pre_burnout } else { &e.skid_sample };
+                    if !s.is_empty() {
+                        skid = Some(s.clone());
+                    }
+                    if !burning && !e.post_burnout.is_empty() {
+                        post = e.post_burnout.clone();
+                    }
+                }
+            }
+            self.surface.skid_sample = skid;
+            self.surface.post_sample = post;
+            self.surface.drive = drive.map(|s| (s, volume));
+        }
+        if let Some((_, v)) = &mut self.surface.drive {
+            *v = volume;
+        }
+        if volume == 0.0 {
+            if let Some((_, v)) = &mut self.surface.drive {
+                *v = 0.0;
+            }
+        }
+        &self.surface
     }
 
     /// One frame (FUN_00570a88 order: speed; flags (+0x30); skid (+0x38); suspension (+0x40); then +0x54 = +0x50).
@@ -85,7 +189,12 @@ impl WheelSound {
         let n = wheels.len().min(4);
         let contacts = wheels[..n].iter().filter(|w| w.contact).count();
         let mut s: f32 = wheels[..n].iter().map(|w| (w.slip - 0.5).max(0.0)).sum();
-        let sample = if burning { d.burnout_pre_sample.clone() } else { d.skid_sample.clone() };
+        // The skid voice keeps the surface's skid sample (set by the last surface update) when there is one.
+        let sample = match &self.surface.skid_sample {
+            Some(s) => s.clone(),
+            None if burning => d.burnout_pre_sample.clone(),
+            None => d.skid_sample.clone(),
+        };
         let mut out = SkidOutput { volume: None, pitch: 0.0, sample, layer_may_start: !not_falling, chirp: false, bump: None };
 
         if contacts == 0 {
@@ -190,7 +299,7 @@ mod tests {
     }
 
     fn wheels(slip: f32) -> [WheelInput; 4] {
-        [WheelInput { slip, suspension: 0.0, contact: true }; 4]
+        [WheelInput { slip, suspension: 0.0, contact: true, sound_id: -1, fx: 0 }; 4]
     }
 
     #[test]
@@ -211,6 +320,32 @@ mod tests {
         assert!((out.volume.unwrap() - vol.sqrt()).abs() < 1e-5);
         assert!((out.pitch - (0.8 + 0.2 * (s * 2.0))).abs() < 1e-5);
         assert_eq!(out.sample, "TireSkidsV3:HUD_SKID_CORNERING");
+    }
+
+    #[test]
+    fn surface_drive_loop_follows_the_contact_surface_and_speed() {
+        let mut w = WheelSound::new(data());
+        let mut entries: Vec<Option<SurfaceSoundEntry>> = vec![None; 13];
+        entries[2] = Some(SurfaceSoundEntry {
+            drive_sample: "Surfaces_MC3:TIRES_GRASS".into(),
+            skid_sample: "Surfaces_MC3:TIRES_GRASS_SKID".into(),
+            skid_volume: 1.0,
+            pre_burnout: "Surfaces_MC3:TIRES_GRASS_SKID".into(),
+            post_burnout: "Surfaces_MC3:TIRES_GRASS_SKID".into(),
+        });
+        let grass = WheelInput { slip: 0.0, suspension: 0.0, contact: true, sound_id: 2, fx: 3 };
+        let road = WheelInput { sound_id: -1, ..grass };
+        // 10 m/s · SurfVolMultiplier 0.05 = 0.5 of SurfEndVol 1.0; the grass id suppresses the fx value.
+        let out = w.update_surface(&[grass; 4], 10.0, false, &entries).clone();
+        assert_eq!(out.drive, Some(("Surfaces_MC3:TIRES_GRASS".into(), 0.5)));
+        assert_eq!(out.skid_sample.as_deref(), Some("Surfaces_MC3:TIRES_GRASS_SKID"));
+        assert_eq!(out.fx, 0);
+        // Fast: capped at SurfEndVol. The skid voice now uses the surface sample.
+        assert_eq!(w.update_surface(&[grass; 4], 40.0, false, &entries).drive.as_ref().map(|d| d.1), Some(1.0));
+        assert_eq!(w.update(&[grass; 4], 40.0, 1.0, 0.0, (true, true)).sample, "Surfaces_MC3:TIRES_GRASS_SKID");
+        // Back on the road (no entry): the loop stops and the default skid sample returns.
+        let out = w.update_surface(&[road; 4], 40.0, false, &entries).clone();
+        assert_eq!((out.drive, out.skid_sample), (None, None));
     }
 
     #[test]

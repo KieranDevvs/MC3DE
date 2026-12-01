@@ -169,9 +169,23 @@ FUN_002D10F0:
     The second voice (BurnoutPostSample) starts only while the burnout amount is falling.
 - Suspension (FUN_00570960): the sum of contacted wheels' values above SoftThresholdVelocity plays the soft sound;
   above HardThresholdVelocity it plays the hard one (each only while its voice is idle).
-- Surface (FUN_00570638): ids 0-12 map to the `.sndsurfacesoundlistentry` files in the order dirt, dust, grass,
-  leaf, smoke, snow, splash, rock, grate, wood, railroad, cobble, stairs (table 0x6663F8). Other ids (roads)
-  have no entry, so the default samples are used and there is no drive-surface loop.
+- Surface (FUN_00570638, vtable +0x3C, after the skid and suspension): ids 0-12 map to the
+  `.sndsurfacesoundlistentry` files in the order dirt, dust, grass, leaf, smoke, snow, splash, rock, grate, wood,
+  railroad, cobble, stairs (table 0x6663F8; entry DriveSample +0x0C, SkidSample +0x2C, PreBurnoutName +0x4C,
+  PostBurnoutName +0x6C, SkidVolume +0x8C). Other ids (roads) have no entry, so the default samples are used and
+  there is no drive-surface loop.
+  - Per wheel (FUN_00570B88 record of 12 bytes at +0x0C): slip, suspension, sound id (surface +0x32 byte, −1 with
+    no surface), contact, and the SndFx byte (surface +0x50). (EE three-operand `mult` computes each record.)
+  - id = the largest sound id among contacted wheels; 6 (splash) while the car is in fluid (+0x40, from
+    FUN_00263588 on car +0xC). fx = the largest SndFx (0 when < 1 or id = 2 grass), kept at +0x68.
+  - Drive volume +0x74 = 0 for id < 0, else speed·SurfVolMultiplier·SurfEndVol, capped at SurfEndVol.
+  - On a change of id or fx state: the drive voice (+0x84) takes DriveSample; the skid voice (+0x80) takes the
+    entry's PreBurnoutName during a burnout (+0x44), otherwise SkidSample, and keeps it (flag +0x43) instead of the
+    default; the post-burnout voice (+0x90) takes PostBurnoutName when not burning out.
+  - The drive voice plays at volume +0x74 and pitch +0x78 (1.0) with the car's position; it stops at volume 0.
+    SkidVolume is copied to +0x5C, but the skid update overwrites +0x5C with MasterVolume each frame.
+- Surface bank: the sample names use the bank "Surfaces_MC3"; the game loads it as "Surfaces_MC3_<city>"
+  (FUN_00207E54, sprintf "%s_%s" with the city table's name: a, d, s, t), or "%s_LM" in a mode FUN_00207C30.
 - Tyre voices use the default distances (10 m / 100 m, DAT_00619340 / DAT_0061933C) and Doppler without
   the doubling flag.
 

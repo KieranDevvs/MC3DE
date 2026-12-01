@@ -704,7 +704,8 @@ fn main() -> Result<()> {
     }
     let sound = (!args.mute).then(|| {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| game.scene_dir.join("audio"));
-        sound::GameAudio::new(&root, args.car.as_deref())
+        let city = std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|s| s.split('_').next()).map(str::to_string);
+        sound::GameAudio::new(&root, args.car.as_deref(), city.as_deref())
     });
     let keymap = {
         let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();

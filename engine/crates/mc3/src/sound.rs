@@ -50,16 +50,27 @@ impl NamedBank {
 struct Banks {
     root: PathBuf,
     map: HashMap<String, Option<NamedBank>>,
+    /// The city's bank suffix ("a", "d", "s", "t"): "Surfaces_MC3" loads as "Surfaces_MC3_<city>" (FUN_00207E54:
+    /// sprintf "%s_%s" with the city table's name; the "%s_LM" variant of FUN_00207C30 is not traced and unused).
+    city: Option<String>,
 }
 
 impl Banks {
     fn new(root: &Path) -> Banks {
-        Banks { root: root.to_path_buf(), map: HashMap::new() }
+        Banks { root: root.to_path_buf(), map: HashMap::new(), city: None }
     }
 
     /// The tones of "Bank:SOUND" (or SOUND in `default_bank`).
     fn tones(&mut self, full: &str, default_bank: &str) -> ToneSet {
         let (bank_name, sound_name) = full.split_once(':').unwrap_or((default_bank, full));
+        let city_bank;
+        let bank_name = match &self.city {
+            Some(c) if bank_name.eq_ignore_ascii_case("Surfaces_MC3") => {
+                city_bank = format!("{bank_name}_{c}");
+                city_bank.as_str()
+            }
+            _ => bank_name,
+        };
         let key = bank_name.to_lowercase();
         let root = self.root.clone();
         let bank = self.map.entry(key).or_insert_with(|| NamedBank::load(&root, bank_name).map_err(|e| log::warn!("bank {bank_name}: {e:#}")).ok());
@@ -292,7 +303,13 @@ struct TyreSound {
     model: WheelSound,
     skid: HashMap<String, ToneSet>,
     skid_sample: Option<String>,
-    layer: ToneSet,
+    /// The post-burnout voice (+0x90) per sample name, and the one in use.
+    layers: HashMap<String, ToneSet>,
+    layer_sample: String,
+    /// The drive-surface loop (+0x84) per sample, the one playing, and the surface entries by sound id.
+    drives: HashMap<String, ToneSet>,
+    drive_sample: Option<String>,
+    entries: Vec<Option<crate::wheel_sound::SurfaceSoundEntry>>,
     chirp: ToneSet,
     soft: ToneSet,
     hard: ToneSet,
@@ -303,13 +320,48 @@ const DEFAULT_NEAR: f32 = 10.0;
 const DEFAULT_FAR: f32 = 100.0;
 
 impl TyreSound {
-    fn new(data: WheelAudio, banks: &mut Banks) -> TyreSound {
+    fn new(data: WheelAudio, banks: &mut Banks, root: &Path) -> TyreSound {
         let mut skid = HashMap::new();
         for name in [&data.skid_sample, &data.burnout_pre_sample] {
             skid.insert(name.clone(), banks.tones(name, ""));
         }
+        // The surface table (tune/audio/<name>.sndsurfacesoundlistentry, exported to <audio>/tune/).
+        let entries: Vec<Option<crate::wheel_sound::SurfaceSoundEntry>> = crate::wheel_sound::SURFACE_SOUND_FILES
+            .iter()
+            .map(|n| {
+                let t = mc3_assets::tune::Tune::load(root.join("tune").join(format!("{n}.sndsurfacesoundlistentry"))).ok()?;
+                let s = |k: &str| t.get(k).and_then(|v| v.first().cloned()).unwrap_or_default();
+                Some(crate::wheel_sound::SurfaceSoundEntry {
+                    drive_sample: s("DriveSample"),
+                    skid_sample: s("SkidSample"),
+                    skid_volume: t.f32("SkidVolume", 1.0),
+                    pre_burnout: s("PreBurnoutName"),
+                    post_burnout: s("PostBurnoutName"),
+                })
+            })
+            .collect();
+        let mut drives = HashMap::new();
+        let mut layers = HashMap::new();
+        layers.insert(data.burnout_post_sample.clone(), banks.tones(&data.burnout_post_sample, ""));
+        for e in entries.iter().flatten() {
+            for name in [&e.skid_sample, &e.pre_burnout] {
+                if !name.is_empty() && !skid.contains_key(name) {
+                    skid.insert(name.clone(), banks.tones(name, ""));
+                }
+            }
+            if !e.post_burnout.is_empty() && !layers.contains_key(&e.post_burnout) {
+                layers.insert(e.post_burnout.clone(), banks.tones(&e.post_burnout, ""));
+            }
+            if !e.drive_sample.is_empty() && !drives.contains_key(&e.drive_sample) {
+                drives.insert(e.drive_sample.clone(), banks.tones(&e.drive_sample, ""));
+            }
+        }
         TyreSound {
-            layer: banks.tones(&data.burnout_post_sample, ""),
+            layer_sample: data.burnout_post_sample.clone(),
+            layers,
+            drives,
+            drive_sample: None,
+            entries,
             chirp: banks.tones(&data.tire_chirp_sample, ""),
             soft: banks.tones(&data.suspension_sound_soft, ""),
             hard: banks.tones(&data.suspension_sound_hard, ""),
@@ -346,16 +398,40 @@ impl TyreSound {
                 if let Some(set) = self.skid.get_mut(&out.sample) {
                     set.drive(audio, v, gain, out.pitch * doppler);
                 }
-                if out.layer_may_start && !self.layer.playing(audio) {
-                    self.layer.drive(audio, v, gain, out.pitch * doppler);
-                } else {
-                    self.layer.update(audio, v, gain, out.pitch * doppler);
+                if let Some(layer) = self.layers.get_mut(&self.layer_sample) {
+                    if out.layer_may_start && !layer.playing(audio) {
+                        layer.drive(audio, v, gain, out.pitch * doppler);
+                    } else {
+                        layer.update(audio, v, gain, out.pitch * doppler);
+                    }
                 }
             }
             None => {
                 self.skid.values_mut().for_each(|s| s.stop(audio));
                 self.skid_sample = None;
-                self.layer.stop(audio);
+                self.layers.values_mut().for_each(|s| s.stop(audio));
+            }
+        }
+        // Surface voices (vtable +0x3C, FUN_00570638), after the skid and suspension. The car's fluid state
+        // (FUN_00263588) is not ported: taken as dry (GU-04).
+        let surface = self.model.update_surface(wheels, speed, false, &self.entries).clone();
+        if surface.post_sample != self.layer_sample {
+            if let Some(old) = self.layers.get_mut(&self.layer_sample) {
+                old.stop(audio);
+            }
+            self.layer_sample = surface.post_sample.clone();
+        }
+        let wanted = surface.drive.as_ref().filter(|(_, v)| *v != 0.0).map(|(s, _)| s.clone());
+        if self.drive_sample != wanted {
+            if let Some(old) = self.drive_sample.take().and_then(|s| self.drives.get_mut(&s)) {
+                old.stop(audio);
+            }
+            self.drive_sample = wanted;
+        }
+        if let (Some(name), Some((_, v))) = (&self.drive_sample, &surface.drive) {
+            if let Some(set) = self.drives.get_mut(name) {
+                // Volume +0x74 at pitch +0x78 = 1.0 (FUN_0044A638 / FUN_0044A6A8).
+                set.drive(audio, *v, gain, doppler);
             }
         }
     }
@@ -497,18 +573,20 @@ pub fn vp_name(car: &str) -> String {
 }
 
 impl GameAudio {
-    pub fn new(root: &Path, car: Option<&str>) -> GameAudio {
-        Self::with(Audio::new(), root, car)
+    pub fn new(root: &Path, car: Option<&str>, city: Option<&str>) -> GameAudio {
+        Self::with(Audio::new(), root, car, city)
     }
 
-    pub fn with(audio: Audio, root: &Path, car: Option<&str>) -> GameAudio {
+    /// `city`: the city file prefix ("atlanta", "detroit", "sd", "tokyo"), for the city's surface bank.
+    pub fn with(audio: Audio, root: &Path, car: Option<&str>, city: Option<&str>) -> GameAudio {
         let mut banks = Banks::new(root);
+        banks.city = city.and_then(|c| c.chars().next()).map(|c| c.to_ascii_lowercase().to_string());
         let loaded = car.and_then(|c| {
             let vp = vp_name(c);
             EngineSound::load(&mut banks, root, &vp, 0).map_err(|e| log::warn!("no engine sound: {e:#}")).ok()
         });
         // Tyre level 0 (vehAudio +0x30[min(cfg +0x5E, 2)]); upgrades are not wired yet.
-        let tyres = loaded.as_ref().and_then(|(_, va)| va.wheels.first().cloned()).map(|w| TyreSound::new(w, &mut banks));
+        let tyres = loaded.as_ref().and_then(|(_, va)| va.wheels.first().cloned()).map(|w| TyreSound::new(w, &mut banks, root));
         let collisions = loaded.as_ref().and_then(|(_, va)| va.impact.clone()).map(|i| CollisionSound::new(i, &mut banks));
         let engine = loaded.map(|(e, _)| e);
         let music = Music::new(root);
@@ -526,7 +604,7 @@ impl GameAudio {
             // Interim wheel inputs until vehCarSim is ported (GU-04): slip from lateral speed, all wheels on the
             // ground, no suspension or burnout values.
             let slip = car.lateral_speed.abs() / 8.0;
-            let wheels = car.wheels.unwrap_or([WheelInput { slip, suspension: 0.0, contact: true }; 4]);
+            let wheels = car.wheels.unwrap_or([WheelInput { slip, suspension: 0.0, contact: true, sound_id: -1, fx: 0 }; 4]);
             let x = self.engine.as_ref().map(|e| e.model.x).unwrap_or(0.0);
             tyres.update(&self.audio, &wheels, car.speed.abs(), x, car.listener_distance);
         }
@@ -545,7 +623,7 @@ impl GameAudio {
 
     /// Offline check: scripted run (full throttle 0 -> 40 m/s, lift off, slide, impact) mixed to a 16-bit WAV.
     pub fn sound_check(root: &Path, car: &str, out: &Path) -> Result<()> {
-        let mut game = Self::with(Audio::offline(), root, Some(car));
+        let mut game = Self::with(Audio::offline(), root, Some(car), Some("atlanta"));
         game.music.enabled = false;
         let rate = 44100u32;
         let mut pcm: Vec<f32> = Vec::new();

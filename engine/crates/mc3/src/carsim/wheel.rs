@@ -61,6 +61,9 @@ pub struct Wheel {
     pub grip: f32,
     pub surface: f32,
     pub sink: f32,
+    /// The surface's tyre-sound id (+0x32) and effect byte (+0x50), read by the tyre sounds (FUN_00570B88).
+    pub sound_id: i32,
+    pub sound_fx: u8,
     /// +0x12C bump amplitude, +0x130 wavelength, +0x134 bump phase.
     pub bump_amplitude: f32,
     pub bump_wavelength: f32,
@@ -124,6 +127,8 @@ impl Wheel {
             sink: 0.0,
             bump_amplitude: 0.0,
             bump_wavelength: 1.0,
+            sound_id: -1,
+            sound_fx: 0,
             bump_phase: 0.0,
             contact: false,
             on_ground: false,
@@ -283,6 +288,8 @@ impl Wheel {
             self.bump *= v * 0.2;
         }
         self.surface = sf.drag;
+        self.sound_id = sf.sound;
+        self.sound_fx = sf.sndfx as u8;
         self.grip = sf.friction;
         self.sink = sf.depth;
         self.bump_amplitude = sf.height;

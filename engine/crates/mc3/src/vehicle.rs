@@ -606,6 +606,8 @@ impl Car {
                 slip: w.skid,
                 suspension: w.susp_vel / (w.tune.suspension_extent + w.tune.suspension_limit),
                 contact: w.on_ground,
+                sound_id: w.sound_id,
+                fx: w.sound_fx,
             };
         }
         Some(out)

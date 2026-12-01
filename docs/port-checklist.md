@@ -36,10 +36,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       sound reads its engine speed, load and gear directly. The interim road-speed coupling remains only as a fallback
       for a car without an exported tune. (Whether custom rims change the wheel radius at runtime belongs to the
       upgrades, GU-06.)
-- [ ] GU-04 Skid (audWheel) and collision (audImpact) models traced and ported; with the car simulation the wheel
-      inputs are the traced ones (skid +0x168, suspension velocity, contact); still interim: no burnout or surface
-      values (arcade layer and surfaces not ported), and without a tune slip = |lateral speed| / 8; a hit = speed loss > 2.5 m/s in a frame with force 1400 kg x speed lost, never scraping;
-      audImpact fade scale (+0x34) has no traced writer (0)
+- [ ] GU-04 Skid (audWheel), surface (drive loops, surface skid samples) and collision (audImpact) models traced and
+      ported; with the car simulation the wheel inputs are the traced ones (skid +0x168, suspension velocity,
+      contact, surface sound id and SndFx). Still interim: no burnout (pre-race burnout mode not ported, GU-17); the
+      car's fluid state (splash id 6) is taken as dry; the "_LM" surface-bank mode is not used; without a tune slip =
+      |lateral speed| / 8; a hit = speed loss > 2.5 m/s in a frame with force 1400 kg x speed lost, never
+      scraping; audImpact fade scale (+0x34) has no traced writer (0)
 - [ ] GU-05 Music: random song from all genres; volume groups (music 0.55, master 0.8)
 - [ ] GU-06 Vehicle handling: the game's car simulation (carsim) now drives cars that have a physics tune: input step,
       wheel probes, suspension, bristle tyres, drivetrain with limited slip, engine/clutch/shifts, automatic gearbox,
@@ -321,8 +323,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       model is traced and ported (docs/formats/audio.md) with distance attenuation, Doppler and the Player Car group;
       inputs come from the ported car simulation (GU-03/GU-14); turbo, rev, backfire, gear-shift and wind components
       not ported yet)
-- [ ] A-05 Tyres/surfaces, wind, impacts, sirens, horns, big-air, powerups (F-104) (partial: tyre skid loop by
-      lateral slip, impacts on sudden speed loss)
+- [ ] A-05 Tyres/surfaces, wind, impacts, sirens, horns, big-air, powerups (F-104) (partial: tyre skids, chirps
+      and suspension bumps (audWheel), surface drive loops and surface skid samples from the city collision's
+      surfaces, impacts (audImpact); wind, sirens, horns, big-air and powerups open)
 - [ ] A-06 Music: radio stations/playlists, track skipping, front-end music (partial: random in-game tracks, next /
       on-off keys)
 - [ ] A-07 Speech: crew/opponents/cops/tutorial voice-overs with subtitles
