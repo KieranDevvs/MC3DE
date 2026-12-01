@@ -393,7 +393,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [x] F-31 City shaders parsed per type: simple, window (UV2 layer), detail (tiled alpha grain)
 - [ ] F-32 City geometry not referenced by the instance table (partial: all five mesh slots of `0x79FF88`
       instances and `0x7A0090` placement definitions are drawn (1,350 of 1,353 meshes; they are geometry layers per
-      pass, not LODs); Atlanta shows ground, parks, markings, foliage and lights. Some block interiors still black)
+      pass, not LODs); Atlanta shows ground, parks, markings, foliage and lights. Some block interiors still black. Example found by
+      the golden drive: the road surface around (300..310, ·, 100..125) near the Atlanta garage is missing (collision
+      is there; the clear colour shows through), which exposes an upside-down skyscraper below the road, i.e. the
+      city's mirrored reflection geometry. Open: which unreferenced mesh / streamed section holds that ground, and
+      that the mirrored geometry belongs to a reflection pass, not the main view)
 - [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
 - [ ] F-34 Remaining city shader types (`0x007A1FC8` tint, `0x007B21F8`, `water`, `road_reflector`, texture
       scroll/animation, light shafts, flare light maps, specular)
@@ -891,8 +895,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       contact and kept settling. Fixed with collision groups (inactive props collide only with cars until woken,
       like the game's inactive prop instances): step 0.06 ms, Atlanta 3.99 ms / 251 fps at 1080p (Tokyo 3.43 ms /
       291 fps). Budget at 60 fps (16.7 ms): simulation < 1 ms, render < 8 ms, leaving the rest for audio and
-      streaming. Also seen: a building-like block drawn on the road near the Atlanta garage (in the old reference
-      too; not investigated). Open: profiling on a mid-range GPU (R-26) and per-pass GPU timings)
+      streaming. Also seen: a building-like block on the road near the Atlanta garage: a hole in the road surface
+      showing the mirrored reflection geometry beneath (F-32). Open: profiling on a mid-range GPU (R-26) and per-pass GPU timings)
 - [ ] T-10 Full playthrough QA (career 100%, arcade, split-screen) on Windows and Linux
 
 ## 20. Packaging, distribution and legal (`D`)
