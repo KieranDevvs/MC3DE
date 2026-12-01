@@ -862,10 +862,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] G-09 Pause menu, restart, quit, retries
 - [ ] G-10 Powerups (party/arcade modes: shield, icecube, etc.) if present in Remix single player
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade
-- [ ] G-12 Cheat codes (FUN_0034A4B0 compares the entered code with obfuscated strings, e.g. 0x653B31 /
-      0x653B3F, and toggles globals such as DAT_00619D64): decode the code table and each cheat's effect. Known
-      consumer: DAT_00619D64 turns on the two-wheeler fire/smoke effect and its vehAudio +0x28 loop (audio.md
-      "Cheat-only bike loop"), not ported
+- [ ] G-12 Cheat codes (partial: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the
+      globals they set (cheats.md); the globals' consumers are traced only for `trythisathome` (DAT_00619D64: the
+      two-wheeler fire/smoke effect and its vehAudio +0x28 loop, audio.md "Cheat-only bike loop"); nothing ported)
 
 ## 12. Garage and customisation (`C`)
 
