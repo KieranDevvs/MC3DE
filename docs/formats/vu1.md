@@ -57,5 +57,10 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
     supplies** (texture, blend, test). Mem 40 bit 0 selects a two-pass variant (0x19A).
 - 0x127..0x170: optional fog. When mem 40.z bit 0 / vi4 bit 3 is set, the per-vertex fog is (w − mem 32.x) ×
   32.y, clamped to [32.z, 32.w], and written into the vertices' w (`ftoi4`).
+- Ruled out as the source of mem 768..779:
+  - The `.type` draw FUN_002A64D8 uploads to VU address 0x300 with UNPACK V3-32 (`0x68000300 | 4n << 16`),
+    but that is n 4 × 3 bone matrices (memcpy of n × 0x30 bytes, or FUN_0058EBC0's skinning matrices).
+  - The constant `ori …, 0x300` at 0x3BAACC is a flag mask, not a VIF code.
+  - The pass registers probably use a computed VIF address.
 - Open: which register values the EE uploads to mem 768..779 for the car paint passes (texture, ALPHA, TEST).
   That decides how the paint map (%0), lightMap (%1) and envMap (%2) combine (GU-12 / R-11).
