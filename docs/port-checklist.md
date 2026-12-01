@@ -240,8 +240,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-34 Remaining city shader types (`0x007A1FC8` tint, `0x007B21F8`, `water`, `road_reflector`, texture
       scroll/animation, light shafts, flare light maps, specular)
 - [ ] F-35 Time-of-day/weather variants: dawn/dusk/midnight x clear/cloudy/rainy, plus `_fog` files (partial: all
-      36 variants export (`mc3de world`) and switch; per-variant fog/sky applied; `_fog` packs = pre-built particle-fog volumes, format
-      and fading traced (weather.md). Open: particle-fog draw and engine port, lighting parameters, rain/snow)
+      36 variants export (`mc3de world`) and switch; per-variant fog/sky applied; `_fog` packs = pre-built particle-fog volumes, format,
+      fading and draw traced (weather.md). Open: decoding the pack's swizzled texture and the engine port, lighting parameters, rain/snow)
 - [ ] F-36 City boundary/collision `_bnd` (version 9) and `.bnd` (46) (partial: polygon-soup bounds (types 9/10)
       decoded and exported for all four cities with per-polygon surfaces; other bound types and `.bnd` files open)
 - [x] F-37 Visibility: `.occlude` occluders traced and parsed (`mc3_assets::occlude`, occlusion.md: format,

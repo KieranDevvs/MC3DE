@@ -49,7 +49,15 @@ The tune folders exist on the disc (all 36 variants) but are empty. The particle
   or when it is occluded (FUN_0039E8E0). Otherwise (FUN_001D3B50) each particle's view depth d gives the alpha:
   `m_alpha` × (d − near) / (far − near) between near and far; `m_alpha` from far to max − 50; fading to 0 over the
   last 50 m before max; none nearer than near. Particles with alpha ≥ 0.006 that are not occluded get colour alpha
-  = alpha × 127 and are inserted into the front-to-back list by depth. The draw (FUN_001D3FC8) is not traced yet.
+  = alpha × 127 and are inserted into the front-to-back list by depth.
+- draw (FUN_001D3FC8): texture = root textures[volume +0xA4]; blend mode 0 (ALPHA 0x44, normal) or 2 (0x48,
+  additive) by `m_additive`; then the sprite drawer FUN_0052D098 gets one camera-facing sprite per listed particle,
+  nearest first: position, radius `m_particleSize`, rotation 0, tile 0, the particle's packed colour with the alpha
+  above. `m_fogTint`, `m_emissive` and `m_litFog` are not read by the update or the draw.
+- texture: the pack's one texture object (file 0x1200 in San Diego) is a GS upload chain whose TEX0_1 is
+  0x2000000599304000 (PSMT8, 64 × 64, with a CLUT); its index data is uploaded swizzled, so it cannot be compared
+  byte for byte with `texture/fx_particlefog_particle.tex` (also 64 × 64 PA8, the name is a string in the
+  executable at 0x63CE4D, no direct code reference found). Decoding the pack texture needs a GS swizzle decoder.
 
 ## Wind
 
