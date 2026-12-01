@@ -294,6 +294,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] X-03 Shader class registry (62 type IDs -> base fixup + vtable); `shaderlib` templates located
 - [x] X-04 VU1 microcode disassembly tooling; mesh renderer programs identified
 - [ ] X-05 Main-loop states 1-7 confirmed and named (front end, garage, race, network, loading...)
+      (partial: request queue and states 1-8 traced with their enter/update functions (overview.md): 1 idle, 2 free
+      world, 3 race, 4 PSS movie confirmed; 5-7 described by behaviour, their user-facing names still open)
 - [ ] X-06 Shader type IDs mapped to `.shadert` templates (all 62)
 - [ ] X-07 Geometry/other polymorphic classes (manager 4 byte 0-3, managers 0/1/2/5/7)
 - [ ] X-08 Car physics: integration step, tyre model, suspension, drivetrain, gears, aero, nitrous, damage

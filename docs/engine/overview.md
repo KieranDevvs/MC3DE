@@ -20,15 +20,24 @@ local Ghidra project with `tools/ghidra/apply-names.ps1`. No decompiled code is 
 
 ## Main loop — `Game_Loop` (`0x1A23A8`)
 
-A state machine on the app state object (`DAT_00619958`, field `+4` = state, vtable `+0x0C` = SetState):
+A state machine on the app state object (`DAT_00619958`, created by FUN_001A5180, vtable 0x623808; field `+4` =
+state). **Requests:** vt+0x0C queues a request code (1..0x19) in a 10-entry ring (+0x0C.., read index +0x38, count
++0x3C); vt+0x10 (FUN_001A5340, called each frame at the top of the loop) drains it, dispatching each code to its
+handler (1 → FUN_001A73D0 when in state 2/3/6, 2 → FUN_001A74C8, 3 → FUN_001A7590 in state 2/3, 4 → FUN_001A7670,
+5 → FUN_001A76A0, 6/7 → FUN_001A76C0, 8 → FUN_001A5048, 9 → FUN_001A76E8, 0xA..0x19 → FUN_001A7790..FUN_001A7C80;
+0 and 0xC hang). Handlers enter a **state** through FUN_001A55D0(state), which runs the state's enter function and
+stores the state:
 
-| State | Meaning (guessed from the calls; to confirm) | Per frame |
-|---|---|---|
-| 1 | idle / transition | nothing |
-| 2, 3 | in game (3 = race, frame-timed) | `App_UpdateInput`, `App_UpdateStub`, `App_UpdateWorld`, then `App_Draw`, `App_PostDraw`; optional catch-up sub-steps |
-| 4 | ? (switches to state 0x11 when its object finishes) | |
-| 5 | likely front end | front-end update + draw |
-| 6, 7 | likely garage / showroom screens | update + draw |
+| State | Enter | Per frame in `Game_Loop` | Confirmed behaviour |
+|---|---|---|---|
+| 1 | FUN_001A56D0 | nothing | idle / between states |
+| 2 | FUN_001A5700 | `App_UpdateInput`, `App_UpdateStub`, `App_UpdateWorld`, `App_Draw`, `App_PostDraw`, catch-up steps (+10) | world, entered with FUN_001A3AA8(app, 0) (free driving) |
+| 3 | FUN_001A5918 | as 2, plus a frame-rate limit (sleeps the rest of the step) | world, entered with FUN_001A3AA8(app, 1) and the race session (DAT_00617ADC): the race |
+| 4 | FUN_001A5A28 | the movie object (FUN_00364748) plays; requests 0x11 when it reports done (+0x405) | PSS movie playback (`cdrom1:/video/%s`, `mpeg.Play()` logs) |
+| 5 | FUN_001A6470 | FUN_001A3148: world/cars/city update without input, then draw | non-interactive world (no input read) |
+| 6 | FUN_001A6050 | `App_UpdateInput` + FUN_001A3530: input, race manager (DAT_00618AE0), city, then draw | the city/variant change path: its enter compares the requested city/time/weather with the current one |
+| 7 | FUN_001A5B08 | FUN_001A32B0: car + city update and a bounding box around the car (FUN_0044BDE0), then draw | world around a single car (showroom-like) |
+| 8 | FUN_001A6760 | not handled by `Game_Loop` (its default branch hangs) | selects screen 0 of the screen manager FUN_001A9760 |
 
 - Frame time from the EE `Count` register at 294.912 MHz (`3.390842e-09` s per tick); fades and timers use
   1/30 s steps (`0.033333335`).
