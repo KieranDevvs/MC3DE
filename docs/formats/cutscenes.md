@@ -102,4 +102,17 @@ count +0xC4) through FUN_00313EE0: `ref` (1) or `val` (0) at +0, the kind looked
 name at +0x0C (and, for `val` without a match, a second word at +0x8C), then the entry's own loader (vtable +0x18C,
 slot +0x0C). `Data { … }` entries go to scene +0xC8 (0x10C bytes each, count +0xC0) through their vtable's slot +0x0C;
 `Bookmarks n { … }` reads n integers (as floats) into scene +0x10C18 (count +0x10C10) and FUN_003126A0.
-The actor classes behind `ENTITY` (their vt+0x20 / +0x24 and the per-frame animation of the actors) are not traced.
+Cast entries (FUN_00313E08, vtable 0x628320) create their object (+8) through the table DAT_00711C10[kind · 2 + ref]
+(filled by FUN_003116F0): only `ENTITY` has real creators — FUN_00314720 (`val`: a new actor that loads the entity,
+FUN_00314170) and FUN_00314758 (`ref`: a new actor with +0x40 = 1 bound to an object already in the world, looked up
+by name through the scene world's vt+0x30 → +0x58); every other combination gets a stub, so `LEVEL` entries create
+nothing.
+
+Actors (0x60 bytes, FUN_003140F0, vtable 0x6282D0; matrix at +0x10, ref flag +0x40, visible +0x41, model +0x44,
+frame +0x48, skeleton +0x4C, animation +0x50, phase +0x54):
+- update FUN_00314560: phase += dt / (frames / 30), clamped to 0..1, and FUN_003136A8 picks the frame (+0x48), as for
+  the camera; a loaded actor applies it to its skeleton (FUN_00458C88, then the skeleton's update), a `ref` actor
+  hands it to the world's vt+0x34 with its matrix;
+- draw FUN_003146C8: visible, non-`ref` actors through the world's vt+0x2C (model, skeleton, matrix).
+So actor `.anim` frames are skeleton poses (FUN_00458C88 maps the frame's values onto the skeleton; its channel layout
+is not traced).
