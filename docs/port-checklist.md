@@ -814,7 +814,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] T-03 glTF export (`mc3de gltf`) for cars and cities
 - [ ] T-04 Rust tests: asset loading, camera math, tune parsers, physics unit tests
 - [ ] T-05 Golden-image render tests (`--shot` vs stored references, tolerance)
-- [ ] T-06 CI: build .NET + Rust on Windows and Linux, run tests that don't need game data
+- [ ] T-06 CI: build .NET + Rust on Windows and Linux, run tests that don't need game data (partial:
+      `.github/workflows/ci.yml` builds the solution (Windows) or the tool and tests (Linux; the WPF viewer is
+      Windows-only) and the engine with `--locked`, then runs both suites. Verified locally in a data-free clone on
+      Windows: .NET 40 passed / 25 skipped, engine all passed. Open: the repository has no GitHub remote yet, so the
+      workflow has not run, and the Linux build is untested)
 - [ ] T-07 Export coverage report: every disc file classified and exported/ignored
 - [ ] T-08 Parity checklist vs. PS2 captures (PCSX2 recordings of key scenes) per area
 - [ ] T-09 Performance profiling and budgets

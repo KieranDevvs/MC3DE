@@ -1,0 +1,53 @@
+# Builds the .NET tooling and the Rust engine on Windows and Linux and runs the tests that need no game data.
+# No game data is ever available here: the data-dependent tests skip themselves when game/ or out/ is missing.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  dotnet:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build (whole solution, incl. the WPF viewer)
+        if: runner.os == 'Windows'
+        run: dotnet build MC3DE.slnx -c Release
+      - name: Build (tool and tests; the WPF viewer is Windows-only)
+        if: runner.os != 'Windows'
+        run: |
+          dotnet build src/MC3DE.Tool -c Release
+          dotnet build tests/MC3DE.Formats.Tests -c Release
+      - name: Test
+        run: dotnet test tests/MC3DE.Formats.Tests -c Release --no-build
+
+  engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux system libraries (audio, gamepads, windowing)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      - name: Build
+        run: cargo build --release --locked
+      - name: Test
+        run: cargo test --release --locked
