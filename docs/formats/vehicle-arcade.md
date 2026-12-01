@@ -91,13 +91,16 @@ make +0x28 the z axis (so forward = −z, hence the minus sign) and +0x14 R0.y, 
 **FUN_0059D0E8(V, τ, r) steps:**
 1. `τs = τ ∘ car+0x44` (component-wise, world axes).
 2. `b+0x9C += τs`.
-3. `M3 = FUN_003A7828(b+0x60, b+0x14)`, presumably the world inverse-inertia tensor.
+3. `M3 = FUN_003A7828(b+0x60, b+0x14)`: the world inverse-inertia tensor Rᵀ·diag(I⁻¹)·R (verified: it scales the
+   rotation rows by the inverse inertia diagonal, transposes R with FUN_00240F30 and multiplies with FUN_0023E978).
 4. `α = M3·τs`.
 5. `b+0x90 += mass·(r × α)`.
 
 That linear term is exactly the COM acceleration of a body spinning about the point COM + r. So every
 `FUN_0059D0E8` call below is "apply angular acceleration-like torque τ, pivoting about point P", with
-`r = P − b.pos`. The meaning of `car+0x44` (a per-axis world-space scale vector) is **unknown**.
+`r = P − b.pos`. `car+0x44` is the per-axis ratio of the body's InertiaBox inertia to the inertia of a Size box of
+the same mass (vehicle-setup.md step 6; FUN_003A7B90 is the box inertia m·(y² + z²)/12, …, verified), so arcade
+torques scale with how much heavier the tuned inertia is than the car's bounding box.
 
 **FUN_003A6100(t, x0, v0, x1, v1) steps:**
 - If t ≤ 1e-6 (0x358637BD), return 0.
@@ -548,9 +551,8 @@ schema and is not read.)
 3. **Wheel axis naming.** The user mapping (+0xA4/+0xC0 lateral, +0xA8/+0xD8 longitudinal) conflicts with the
    docs table. The wheelie code supports +0xC0 being across the axle. The wheel corner assignment (which side is
    left) is unknown.
-4. **`car+0x44`**: a per-axis world-space scale on every FUN_0059D0E8 torque. Its meaning is unknown.
-   FUN_003A7828(b+0x60, b+0x14) is assumed to build the world inverse inertia; its exact transpose convention was
-   not checked.
+4. **`car+0x44`** (resolved): InertiaBox inertia / Size-box inertia per axis (setup step 6). FUN_003A7828 is verified
+   to be Rᵀ·diag(I⁻¹)·R with R the body's rotation rows (row vectors), i.e. the world inverse inertia.
 5. **`g`** (resolved): `vcall(*(*(*(car+0x68))+4), +0x38) * -9.8` reads collider → inst → archetype, and vt+0x38
    (FUN_005E4E50) returns the archetype's gravity scale +0x3C, set from BoundGravity (vehicle-setup.md).
 6. **`M = *(obj4+0x18)`** (resolved): the owner's phInst, whose matrix rows are at +0x10 / +0x1C / +0x28 with the

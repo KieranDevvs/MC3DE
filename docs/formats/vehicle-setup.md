@@ -257,9 +257,11 @@ Order of operations (verified against the disassembly 0x25EE00–0x25F5FC):
 3. fluid(car+0xC) slot +0x0C.
 4. drivetrain car+0xD0 slot +0x0C, then car+0xD4 slot +0x0C (each if present).
 5. `FUN_00579280(f12 = Mass(+0x24), f13..f15 = InertiaBox(+0x34..+0x3C), body)`. This sets the body's mass and
-   inertia through the body vtable +0x1C, from FUN_003A7B90's box inertia (inferred).
+   inertia through the body vtable +0x1C, from FUN_003A7B90's box inertia (verified: m·(y² + z²)/12,
+   m·(x² + z²)/12, m·(x² + y²)/12).
 6. `FUN_003A7B90(Mass, Size(+0x28..+0x30), &box)`, then car+0x44..+0x4C = body+0x08..+0x10 (inertia diagonal)
-   divided per axis by box. That is the ratio of the InertiaBox inertia to a Size-box inertia (meaning inferred).
+   divided per axis by box. That is the ratio of the InertiaBox inertia to a Size-box inertia (both through
+   FUN_003A7B90, verified).
 7. bound = owner→+0x18→+4→+0xC (FUN_0025D950):
    - FUN_003A3240(BoundFriction +0x40, bound.vt+0x30(bound, bound.vt+0x2C() − 1));
    - FUN_003A3248(BoundElasticity +0x44, same element);
