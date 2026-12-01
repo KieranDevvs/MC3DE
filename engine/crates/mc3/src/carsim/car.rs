@@ -188,15 +188,12 @@ impl CarSim {
         self.wheels.iter().map(|w| (rot * w.mount + pos + up * w.top(), -up, w.top() + w.bottom())).collect()
     }
 
-    /// One frame. `hits`: per wheel, the probe hit (distance, normal) from [`CarSim::probes`].
-    pub fn step(&mut self, body: &mut RigidBody, hits: &[Option<(f32, Vec3)>]) {
+    /// Frame part 1, the car's own slots in the dispatcher FUN_002C3338: +0x10 kinematics (speed, FUN_00561070)
+    /// and +0x14 the input step (wrapper FUN_002DDBD8 / core 0x25FA68). The wrapper's arcade update runs next.
+    pub fn step_inputs(&mut self, body: &RigidBody) {
         let steer_tune = (self.tune.w94, self.tune.w98, self.tune.w9c);
         let rot: Quat = *body.rotation();
-        let pos: Vec3 = body.translation();
         let lin: Vec3 = body.linvel();
-        let ang: Vec3 = body.angvel();
-        let cog_world = rot * self.cog + pos;
-        let up = rot * Vec3::Y;
         let fwd = rot * -Vec3::Z;
         self.speed = lin.length();
 
@@ -234,9 +231,38 @@ impl CarSim {
             self.engine.boost_timer = 0.0;
             self.trans.block_up = false;
         }
+        self.damper = Damper::default();
+    }
+
+    /// Frame part 2, the rest of FUN_002C3338 in order: engine (+0x14), transmission (automatic gearbox), aero
+    /// (+0x18), wheel placement (FUN_00268D60) and the ground probe (car +0x20), the driven then the free drivetrain
+    /// (each runs FUN_00269148 per wheel: contact, surface, suspension, linearisation), then each wheel's tyre
+    /// forces (FUN_00269E48). `hits`: per wheel, the probe hit (distance, normal) from [`CarSim::probes`].
+    /// Forces accumulate on `body` until [`CarSim::integrate`].
+    pub fn step(&mut self, body: &mut RigidBody, hits: &[Option<(f32, Vec3)>]) {
+        let rot: Quat = *body.rotation();
+        let pos: Vec3 = body.translation();
+        let lin: Vec3 = body.linvel();
+        let ang: Vec3 = body.angvel();
+        let cog_world = rot * self.cog + pos;
+        let up = rot * Vec3::Y;
+
+        // Engine, with its reaction torque (FUN_00262AF0).
+        let reaction = self.engine.step(&mut self.trans, &mut self.driven, DT);
+        if reaction != 0.0 {
+            // FUN_0057B080: roll acceleration about the body z axis, scaled by its inertia.
+            let iz = self.mass_properties().principal_inertia().z;
+            body.add_torque(rot * Vec3::Z * (reaction * iz), true);
+        }
+        // Transmission (FUN_00267230): reads the wheels' skid and contact from the previous frame's tyre forces.
+        let slips: Vec<f32> = self.wheels.iter().map(|w| w.skid).collect();
+        let contacts: Vec<bool> = self.wheels.iter().map(|w| w.on_ground).collect();
+        self.trans.auto_shift(&self.engine, &slips, &contacts, DT);
+        // Aero (FUN_0026B480).
+        self.aero(body, rot, lin, ang);
 
         // Ground probes and suspension (FUN_0025FEB8 + FUN_00269148 first half).
-        let surfaces = &self.surfaces.list;
+        let surfaces = &self.surfaces;
         let wheel_surfaces = &self.wheel_surfaces;
         let rand = &mut self.rand;
         for (i, (w, &hit)) in self.wheels.iter_mut().zip(hits).enumerate() {
@@ -254,9 +280,9 @@ impl CarSim {
                     let r = point - pos;
                     let v = lin + ang.cross(r);
                     w.set_contact(normal, axle, v);
-                    // Wheel slot +0x18 (FUN_002687B0): the hit polygon's surface. Interim order (GU-16): before the
-                    // suspension, which uses the bump.
-                    w.update_surface(wheel_surfaces.get(i).copied().flatten().and_then(|s| surfaces.get(s)), rand);
+                    // Wheel slot +0x18 (FUN_002687B0), called by FUN_00269148 after the contact velocities and before
+                    // the suspension: the hit polygon's surface (FUN_004DEFE8), or the default surface.
+                    w.update_surface(Some(surfaces.wheel_surface(wheel_surfaces.get(i).copied().flatten())), rand);
                     // FUN_00269148 (DAT_00615BA4 = 1): c = min(longitudinal axis · wheel z, lateral axis · wheel x);
                     // w = contact normal · body up.
                     let c = w.long_axis.dot(wheel_z).min(w.lat_axis.dot(axle));
@@ -271,26 +297,17 @@ impl CarSim {
                     w.centre = mount_world + normal * (tr - w.radius - squash);
                 }
                 None => {
-                    w.update_surface(None, rand);
+                    // Out of contact FUN_00269148 skips the surface update (the wheel keeps its last values).
                     w.suspend(0.0, 1.0, false);
                     w.centre = mount_world - up * w.radius;
                 }
             }
         }
 
-        // Engine (clutch, shift), drivetrains, tyres, automatic gearbox.
-        let reaction = self.engine.step(&mut self.trans, &mut self.driven, DT);
+        // Drivetrains, then tyres.
         self.driven.solve(&mut self.wheels, Some(&mut self.engine), Some(&self.trans));
         if let Some(free) = &mut self.free {
             free.solve(&mut self.wheels, None, None);
-        }
-        body.reset_forces(true);
-        body.reset_torques(true);
-        self.damper = Damper::default();
-        if reaction != 0.0 {
-            // FUN_0057B080: roll acceleration about the body z axis, scaled by its inertia.
-            let iz = self.mass_properties().principal_inertia().z;
-            body.add_torque(rot * Vec3::Z * (reaction * iz), true);
         }
         for w in &mut self.wheels {
             // FUN_00269E48 step 1: the suspension damper, integrated implicitly by the body step.
@@ -322,12 +339,6 @@ impl CarSim {
                 body.add_torque(rot * Vec3::Z * (s * iz), true);
             }
         }
-        let slips: Vec<f32> = self.wheels.iter().map(|w| w.skid).collect();
-        let contacts: Vec<bool> = self.wheels.iter().map(|w| w.on_ground).collect();
-        self.trans.auto_shift(&self.engine, &slips, &contacts, DT);
-
-        // Aero (FUN_0026B480).
-        self.aero(body, rot, lin, ang);
         if std::env::var_os("MC3_SIMDBG").is_some() {
             let w = &self.wheels;
             eprintln!(

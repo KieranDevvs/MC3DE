@@ -48,13 +48,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       the body), engine reaction torque, axle anti-roll bars (FUN_0026C190; a missing Axle block uses the data
       defaults 2.5 / 0.25, whether the game then creates an axle is not traced). Arcade layer ported (rest:
       GU-17). Surfaces ported (city polygon material → physicslib surface → wheel grip, drag, bump, sink;
-      interim order: FUN_002687B0 runs right before the suspension). Remaining: upgrades (stock set only: the carcfg +0xDD level needs the garage). Interim: gravity (m·9.8·BoundGravity) is added to the body force before the step (where the
+      BASE-class materials use the default surface, as the game does). Remaining: upgrades (stock set only: the carcfg +0xDD level needs the garage). Interim: gravity (m·9.8·BoundGravity) is added to the body force before the step (where the
       game applies it is not traced; BoundGravity goes to the instance via inst.vt+0x44).
       Cars without a tune still use the interim Rapier ray-cast vehicle
-- [ ] GU-16 carsim interim choices: per-frame component order (dispatcher not traced); chassis collider = box from axle height to roof (the game's bound
-      mesh is not ported); wheel mounts = model tyre centres (wheel +0xF0 source not traced); steer sign mapping.
-      Resolved: the force point is the traced wheel centre (mount + n·(travel − r − squash)); the body rotates
-      about its origin and moments are taken about origin + R·CenterOfMass (see vehicle-physics.md)
+- [ ] GU-16 carsim interim choices: chassis collider = box from axle height to roof (the game's bound mesh is not
+      ported); wheel mounts = model tyre centres (wheel +0xF0 source not traced); steer sign mapping; the axle
+      anti-roll (FUN_0026C190) runs after the tyres (its caller is not in the dispatcher). Resolved: the per-frame
+      order (dispatcher FUN_002C3338), the force point (traced wheel centre), the moment reference
+      (origin + R·CenterOfMass)
 - [ ] GU-17 Arcade layer: ported turn assist, Spin180/Reverse180, brake-drift, drift thrust, airtime and the
       two-wheel lean (stunt button WEIGHT_XFER, controls.md §3). Air control is inactive for cars (its gate reads the
       core car's vtable +0x38, FUN_005E7DD0 = 0.0); burnout-only branches are inactive in free driving. Interim: the

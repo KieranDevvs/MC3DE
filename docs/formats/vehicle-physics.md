@@ -300,6 +300,14 @@ D = SuspensionDampCoef:
 
 DAT_00615BB8 = 0.25. The `.physicst` field names are from the loaders (city.md "Collision").
 
+FUN_00269148 picks the surface: +0x138 = FUN_004DEFE8(contact) (the bound's material for the hit polygon via the
+bound's vt+0x44, else the default material DAT_00618878), replaced by DAT_0070FA60 when the material's class
+(+0x04) is below 2. Classes: 0 BASE, 1 SOUND, 2 SURFACE (id/name pairs at 0x65C9E8 and 0x65CAC0; the BASE-class
+constructor 0x3A37A0 sets 1 for SOUND, FUN_003A8FB0 sets 2). So BASE files (alley, cobblestone, dirt, grass, gravel,
+interior, metal, railroad, sand, sewer, snow, water, wood, ...) give the wheel the default surface, created by
+FUN_003A8FB0 in the manager (0x3A9530): friction 1, elasticity 0.1, drag 0, width 1, height 0, depth 0. The surface
+update is skipped while the wheel is out of contact.
+
 - The bump phase +0x134 advances by |v|·dt·(rand + 0.618) and wraps at the wavelength, with |v| raised to the power
   1/DAT_00615BB8 above 1.
 - Bump = (sin(7πu) + sin(2πu))/2·amplitude, with u = (phase/wavelength)^DAT_00615BB8. It is scaled by |v|/5 below
@@ -524,9 +532,20 @@ Base vehSim (vtable 0x634F38):
 - FUN_00561070 sets speed +0xB0 = |v| and smooths the push-out into +0x38 (×0.8 per frame).
 - FUN_00561010 resets.
 
-The per-frame order across the core and its components is set by the engine's simulation dispatcher. It is not
-traced yet: no direct caller of the component update slots was found. Porting needs an interim order, tracked in
-the checklist.
+**Per-frame order: FUN_002C3338(owner)** (callers 0x1A3DD0, 0x1A3E1C, 0x325760, 0x3336FC, 0x333944, 0x33842C,
+0x3DD854), with car = owner +4:
+1. car vt+0x10 (speed, push-out smoothing), car vt+0x14 (input step; the wrapper's FUN_002DDBD8).
+2. engine (car +0x10) vt+0x14 FUN_00262AF0, transmission (car +0x14) vt+0x14 FUN_00267230, aero (car +8) vt+0x18
+   FUN_0026B480.
+3. FUN_00268D60 for every wheel (placement and probe segments), then car vt+0x20 (ground probe).
+4. The first drivetrain of the list car +0x24 (the driven one) vt+0x14, then car +0xD4 (the free one) if present:
+   FUN_00261BA0, which calls FUN_00269148 per wheel (contact, surface via wheel vt+0x18, suspension, linearisation).
+5. Every wheel's vt+0x14 (FUN_00269E48 tyre forces).
+6. owner +0x28 vt+0x14: the arcade controller (vtable 0x627850, created by FUN_002D52A8 and stored at
+   owner +0x28 at 0x50C36C), whose slot +0x14 is FUN_002D53E0. Then owner +0x1C vt+0x10 (not identified).
+
+The axle (FUN_0026C190) is not called here; the port runs it after the tyres (GU-16). The rigid body steps later in
+the physics world.
 
 ## vehCarSim wrapper (0x2D4E00-0x2DF000)
 

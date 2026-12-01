@@ -398,6 +398,8 @@ impl Car {
         };
         sim.inputs = Inputs { steer: -out, throttle, brake, handbrake: self.handbrake_out };
         let body = &world.physics.bodies[chassis];
+        // Car slots +0x10 / +0x14 of the dispatcher FUN_002C3338.
+        sim.step_inputs(body);
         let probes = sim.probes(body);
         let filter = QueryFilter::exclude_dynamic().exclude_rigid_body(chassis);
         let raw: Vec<Option<(ColliderHandle, f32, Vec3)>> = probes
@@ -417,7 +419,7 @@ impl Car {
             .collect();
         let body = &mut world.physics.bodies[chassis];
         sim.step(body, &hits);
-        // Interim order (GU-16): the arcade update runs after the core step.
+        // The arcade controller (owner +0x28, vtable 0x627850, slot +0x14 = FUN_002D53E0) runs last in FUN_002C3338.
         if let Some(arcade) = &mut self.arcade {
             // FUN_002D53E0 order: A/C (drift), B (airtime), D (lean), F (turn).
             arcade.drift(sim, body);
