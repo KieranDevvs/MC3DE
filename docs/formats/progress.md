@@ -117,6 +117,9 @@ Files on the disc: 47 `movie.*` (unlock announcements, tutorials, side-quest ope
 `movienitrous`, `movieinnewcity` ×2, `careerstart`, `cruiseingivencity` ×2, `tournament` ×8 and
 `tokyotournament` ×11 (the Tokyo clubs and class tournaments).
 
+`tokyotournament.*` files use the Tournament keys, and FUN_004A9A40 is the only code that reads them
+(`NameShort`, `PerformanceGroup`, `Points` are referenced nowhere else), so both task types go through it.
+
 ## Open
 
 The remaining files (career flow, tasks, rewards, rubber-banding, dynamic difficulty, side quests, unlock rules)
