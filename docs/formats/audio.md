@@ -268,8 +268,8 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   End; when off it resets the ramp and stops. The only writer of the flag is FUN_002D1C28, called by the car
   damage-effects update FUN_002EFD98 with on = (cheat flag DAT_00619D64, or for network players their +0x24 byte)
   and car-sim +0x18 (wheel count) = 2; DAT_00619D64 starts at 0 and only the cheat handler FUN_0034A4B0 toggles it
-  (G-12). The same condition forces that update's smoke/fire effect. No code builds or updates an `audBigAir`
-  object: the big-air tune class has no runtime user.
+  (G-12). The same condition forces that update's smoke/fire effect. Neither the vehAudio setup (FUN_002CFB40) nor its update builds or drives an `audBigAir`
+  object; no other runtime user of the big-air tune class was found.
 - **Unused vehAudio parts**: no code reads engine-audio `EngineRevSound` (+0x68) or the params' `RevTimeMin` /
   `RevTimeMax` (+0x20 / +0x24): the only params readers are FUN_002D06A0, 2D0838, 2D0B20, 2D0C30, 2D0C98, 2D0CF8 and
   2D14B8. Runtime +0x48 / +0x4C are two plain voices (distances 5 / 40 m, setup end of FUN_002CFB40) that the
