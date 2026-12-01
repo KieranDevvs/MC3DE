@@ -425,8 +425,30 @@ audio.SetAction(r =>
     }
     Console.WriteLine($"tune/playlist/engine table files: {texts}");
 
-    // Banks: "MC3B" u32 version 1, u32 count, count x { u32 offset, u32 length, u32 rate, u32 flags (1 = loops) },
-    // then the PS-ADPCM data region (offsets relative to it).
+    // Car engine-sound data (vehAudio record of each vp_*.dat's main pack) -> vehicles/<vp_name>.json.
+    {
+        var loader = new MC3DE.Formats.Models.ModelLoader(assets);
+        var json = new System.Text.Json.JsonSerializerOptions { WriteIndented = true };
+        Directory.CreateDirectory(Path.Combine(outDir, "vehicles"));
+        int cars = 0;
+        foreach (var e in assets.Entries.Where(e => Path.GetFileName(e.Name).StartsWith("vp_", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".dat", StringComparison.OrdinalIgnoreCase)).DistinctBy(e => e.Name))
+        {
+            string vp = Path.GetFileNameWithoutExtension(e.Name).ToLowerInvariant();
+            var pkg = loader.Package(e.Name);
+            var main = pkg.Entries.FirstOrDefault(p => Path.GetFileName(p.Name).Equals(vp + ".pck", StringComparison.OrdinalIgnoreCase));
+            if (main is null) continue;
+            var va = MC3DE.Formats.Vehicles.VehicleAudio.Read(pkg.Read(main));
+            if (va is null) { Console.WriteLine($"{vp}: no vehAudio record"); continue; }
+            File.WriteAllText(Path.Combine(outDir, "vehicles", vp + ".json"), System.Text.Json.JsonSerializer.Serialize(va, json));
+            cars++;
+        }
+        Console.WriteLine($"vehicle audio: {cars} cars");
+    }
+
+    // Banks: "MC3B" u32 version 2, u32 samples, u32 sounds,
+    // samples x { u32 offset, u32 length, u32 rate, u32 flags (1 = loops) },
+    // sounds x { u32 volume (0-127), u32 tones, tones x { u32 sample, u32 volume (0-127), i32 pan (degrees) } },
+    // then the PS-ADPCM data region (offsets relative to it). Sound indices are the ones .td files use.
     using var banksDat = GameArchive.Open(Path.Combine(dir, "BANKS.DAT"));
     int bankCount = 0, sounds = 0;
     Directory.CreateDirectory(Path.Combine(outDir, "banks"));
@@ -436,8 +458,13 @@ audio.SetAction(r =>
         var bank = new MC3DE.Formats.Audio.SoundBank(data);
         using var f = File.Create(Path.Combine(outDir, "banks", Path.GetFileNameWithoutExtension(e.Name).ToLowerInvariant() + ".mc3bank"));
         using var w = new BinaryWriter(f);
-        w.Write("MC3B"u8); w.Write(1); w.Write(bank.Samples.Count);
+        w.Write("MC3B"u8); w.Write(2); w.Write(bank.Samples.Count); w.Write(bank.Sounds.Count);
         foreach (var s in bank.Samples) { w.Write(s.Offset); w.Write(s.Length); w.Write(s.SampleRate > 0 ? s.SampleRate : 22050); w.Write(s.Looping ? 1 : 0); }
+        foreach (var snd in bank.Sounds)
+        {
+            w.Write(snd.Volume); w.Write(snd.Tones.Count);
+            foreach (var t in snd.Tones) { w.Write(t.Sample); w.Write(t.Volume); w.Write(t.Pan); }
+        }
         w.Write(data, bank.DataOffset, bank.DataSize);
         bankCount++; sounds += bank.Samples.Count;
     }

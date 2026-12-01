@@ -16,6 +16,33 @@ controls, at any resolution and frame rate, with no PS2 code or emulation at run
 **Architecture (decided):** Rust engine (`engine/`, wgpu: Vulkan/DX12/Metal/GL); .NET tooling (`src/`) reads the
 disc and exports engine assets. No game data or decompiled game code in the repository.
 
+## Known guesses to replace
+
+Rule (2026-12-01): nothing is guessed. Every behaviour and constant is reversed from the executable or data. The
+values below are interim placeholders that keep the engine runnable; each must be traced and replaced.
+
+- [x] GU-01 Engine sound: replaced by the traced model (sample RPM ranges, crossfade, curves, warble, boost, shift gains)
+- [x] GU-02 Engine sound: `.td` index -> SBlk sound -> tone grains decoded (`.mc3bank` v2 sound table)
+- [ ] GU-13 SCREAM mixing: sound/tone volumes multiplied (v/127 each), tone pan mapped as sin(degrees); absolute
+      output level (SPU2 voice/master scale) not traced: mixer master 0.8, engine at full throttle clips
+- [ ] GU-14 Engine-sound inputs not traced: warble gate (sim +0x18 >= 4, car +0x5E), sim +0xB0 (reverse warble),
+      vehicle vtable +0x38 rev gate (interim 0 -> engine gain 1.0), boost ratio = rpm / max rpm (engine +0x1C /
+      data +0x20), exhaust load = throttle (engine +0x10 / +0x14), gear numbering 0 R / 1 N / 2.. forward
+- [ ] GU-15 Cars without a vehAudio record (all vp_d_* variants, SL500, SL55 AMG): how the game picks their engine
+      sound is not traced; they currently have no engine sound
+- [ ] GU-03 RPM source: simulated 6-speed gearbox (ratios, final drive, wheel radius, shift points); idle/opt/max
+      RPM are the 350Z's pack values for every car
+- [ ] GU-04 Skid: bank `TireSkidsV3`, first looping sound, volume/pitch from lateral speed; impacts: first 24 sounds of
+      `Impacts_1`, triggered by speed loss > 2.5 m/s; gear-shift sound bank `GearShift_Z3`
+- [ ] GU-05 Music: random song from all genres; volume groups (music 0.55, master 0.8)
+- [ ] GU-06 Vehicle handling: Rapier ray-cast vehicle with generic tuning (mass 1400 kg, forces, grip, steering)
+- [ ] GU-07 Chase camera: interpretation of AppRot / AppXRot / SS* fields and the +0.6 m height offset
+- [ ] GU-08 Fog: `fog_clamp` read as max fog = 1 - clamp; linear fog curve; additive passes fade with fog
+- [ ] GU-09 Tyre width: index n -> (205 + 20n) mm
+- [ ] GU-10 City blend-pass alpha reference `DAT_00615B3C` assumed equal to the city default 0x6E
+- [ ] GU-11 Window layer bake in the WPF viewer (mean colour) — viewer only, engine is exact
+- [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics)
+
 ## Done: Hear the Game
 
 Engine audio: decoded PS-ADPCM sound banks and music streams, the car's engine sound from its `.td` table,
@@ -247,11 +274,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 ## 6. Engine — audio (`A`)
 
 - [ ] A-01 Audio backend (cpal or equivalent), mixer, voices, 3D positioning, doppler (partial: cpal mixer with
-      volume/pitch/pan/loops and music/effects groups; no 3D positioning or doppler yet)
+      volume/pitch/pan/loops and music/effects groups; engine voices use the game's distance attenuation and Doppler;
+      general 3D positioning/pan not yet)
 - [x] A-02 PS-ADPCM playback of RSTM music/speech (decoded in a background thread, mono and stereo)
 - [x] A-03 Sound-bank playback (one-shots and loops with PS-ADPCM loop points, per-sound rates) via `.mc3bank`
-- [ ] A-04 Engine sound model per car (F-103), gear shifts, turbo/blow-off, backfire (partial: per-car `.td` layers
-      crossfaded and pitched by a simulated 6-speed gearbox, shift sound; no turbo/backfire; game's model not traced)
+- [ ] A-04 Engine sound model per car (F-103), gear shifts, turbo/blow-off, backfire (partial: the game's Engine/Exhaust
+      model is traced and ported (docs/formats/audio.md) with distance attenuation, Doppler and the Player Car group;
+      inputs come from the interim drivetrain (GU-03/GU-14); turbo, rev, backfire, gear-shift and wind components
+      not ported yet)
 - [ ] A-05 Tyres/surfaces, wind, impacts, sirens, horns, big-air, powerups (F-104) (partial: tyre skid loop by
       lateral slip, impacts on sudden speed loss)
 - [ ] A-06 Music: radio stations/playlists, track skipping, front-end music (partial: random in-game tracks, next /

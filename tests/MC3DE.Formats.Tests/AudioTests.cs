@@ -31,6 +31,32 @@ public class AudioTests
     }
 
     [Fact]
+    public void Sound_table_maps_sound_to_its_tone_grains()
+    {
+        // Minimal SBlk v3 bank: one sound (volume 120) with two tone grains panned 5 and 355 degrees.
+        const int sblk = 0x18, data = 0xB0;
+        var b = new byte[data + 32];
+        void U16(int o, int v) => BitConverter.TryWriteBytes(b.AsSpan(o), (ushort)v);
+        void U32(int o, int v) => BitConverter.TryWriteBytes(b.AsSpan(o), v);
+        U32(0, 3); U32(4, 2); U32(8, sblk); U32(16, data); U32(20, 32);
+        "SBlk"u8.CopyTo(b.AsSpan(sblk)); U32(sblk + 4, 3);
+        U16(sblk + 0x16, 1); U16(sblk + 0x18, 2); U32(sblk + 0x1C, 0x40); U32(sblk + 0x20, 0x50); U32(sblk + 0x34, 0x60);
+        b[sblk + 0x40] = 120; b[sblk + 0x44] = 2; U32(sblk + 0x48, 0);          // sound: volume, grains, first grain
+        U16(sblk + 0x50, 0x00); U16(sblk + 0x52, 0x0100);                        // grain 0 -> tone 0
+        U16(sblk + 0x58, 0x18); U16(sblk + 0x5A, 0x0100);                        // grain 1 -> tone 1
+        for (int t = 0; t < 2; t++)
+        {
+            int r = sblk + 0x60 + t * 0x18;
+            b[r + 1] = 110; b[r + 2] = 0xC4; U16(r + 4, t == 0 ? 5 : 355); U32(r + 0x10, t * 16);
+        }
+        b[data + 1] = 1; b[data + 17] = 1;                                       // end flags
+        var bank = new SoundBank(b);
+        var sound = Assert.Single(bank.Sounds);
+        Assert.Equal(120, sound.Volume);
+        Assert.Equal([new BankTone(0, 110, 5), new BankTone(1, 110, 355)], sound.Tones);
+    }
+
+    [Fact]
     public void Tone_center_note_maps_to_rate()
     {
         Assert.Equal(48000, SoundBank.RateFromTone(-60, 0));   // center 0xC4 = 48 kHz

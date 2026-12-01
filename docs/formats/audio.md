@@ -74,6 +74,75 @@ reference RPM of each band and the crossfade are not decoded yet; the engine use
 
 ## Engine export (`mc3de audio`)
 
-`out/engine/audio/`: `streams/<path>.rstm` (raw RSTM, named), `banks/<bank>.mc3bank` ("MC3B", version 1, count,
-{offset, length, rate, flags(1 = loops)}, then the PS-ADPCM data), `engines/*.td`, `tune/**` (playlists, surface and
-mix tunes). The engine decodes PS-ADPCM itself (`mc3-audio`).
+`out/engine/audio/`: `streams/<path>.rstm` (raw RSTM, named), `banks/<bank>.mc3bank` ("MC3B", version 2, samples,
+sounds, samples x {offset, length, rate, flags(1 = loops)}, sounds x {volume, tones, tones x {sample, volume, pan}},
+then the PS-ADPCM data), `engines/*.td`, `vehicles/<vp>.json` (the car pack's vehAudio record), `tune/**`
+(playlists, surface and mix tunes). The engine decodes PS-ADPCM itself (`mc3-audio`).
+
+## Engine sound model (traced from SLES_537.17)
+
+Traced 2026-12-01. These are behaviours, not tuning. Addresses are code in the executable.
+
+### Data (car pack, per upgrade level 0-4)
+The `vehAudio` record (car pack) has a flag at +0xC. When the flag is 0, the level is
+`min(4, cfg[+0x56] + cfg[+0x52])`; when it is set, the level is 0.
+- +0x6C[5] **Engine** objects; +0x80[5] **Exhaust** objects (both use the engine-audio class); +0x94[5] params.
+- Engine-audio object: MinRPMRec +0x24, MaxRPMRec +0x28, NearDist +0x2C, FarDist +0x30,
+  +0x34 sample count, +0x38 → 8 x {Sample[32], MinRPM +0x20, MaxRPM +0x24, MidRPM +0x28} (0x2C each),
+  Warble* +0x3C..+0x58, BoostMixPercent +0x5C, BoostMixRate +0x60, HighPitchCurveEngageGear +0x64 (int),
+  EngineRevSound +0x68, curves +0x88 Volume, +0x8C Pitch, +0x90 HighPitch, +0x94 UpShift, +0x98 DownShift.
+- Curve (`FUN_00204xxx`): MinX +4, MinY +8, MaxX +0xC, MaxY +0x10, count +0x14, segments +0x18 (0x24 each:
+  end X +0x10, y = a·x²+b·x+c with a,b,c at +0x18/+0x1C/+0x20).
+  - `raw(x)`: the first segment with x ≤ end. Past the last segment, x clamps to the last end.
+  - `norm(x)`: clamp01((raw'(x)·MaxY − MinY)/(MaxY − MinY)), where raw' returns 1.0 past the last segment.
+- Params (names matched by how the code uses each field; no direct string references were found):
+  - Exhaust: ExhaustMixBoost +4, ExhaustMixBoostOne +8, ExhaustIdleCutoff +0x38.
+  - Engine gain: EngineVolDefault +0xC, EngineMaxGain +0x10, EnginePostUp/DownShiftMaxGain +0x14/+0x18.
+  - Turbo: TurboApproachRate +0x1C, TurboAttenuationPct +0x44, TurboVolDefault +0x48, TurboMaxGain +0x4C.
+  - Rev time: RevTimeMin/Max +0x20/+0x24.
+  - RPM range: IdealRPMBlend +0x28, IdleRPMMode +0x54, MaxRPMMode +0x58, LastGearRPMMode +0x5C.
+  - Shift timing: ShiftMixDuration +0x2C, PostUp/DownShiftMixDuration +0x30/+0x34.
+  - Smoothing and other: ThrottleApproach +0x3C, NormalizedRPMApproach +0x40, WheeliePitchBoost +0x50.
+
+### Per frame (`FUN_002d0cf8`; dt = DAT_00618e20 = 1/60)
+1. rpm = engine.angVel(+8) × 9.549296. Engine idle/opt/max are at +0x48/+0x40/+0x44, in rad/s.
+2. Target (`FUN_002d06a0`):
+   - lo = IdleRPMMode ? idle : 0.
+   - The mode is MaxRPMMode, or LastGearRPMMode when in the top gear.
+   - hi depends on the mode: 1 → opt·Blend + max·(1−Blend); 2 → opt; otherwise max.
+   - In a wheelie, rpm ×= WheeliePitchBoost.
+   - x = clamp01((rpm−lo)/(hi−lo)).
+3. Smoothed x (+0x18) approaches the target at NormalizedRPMApproach per second.
+4. Both objects get SetShift(state, time) and then SetInput(x) (`FUN_002ebfc8`):
+   - With a shift active, s = raw(Up/DownShiftCurve, t).
+   - Otherwise x = norm(Pitch, or HighPitch when gear ≥ EngageGear, x) + s.
+   - Clamp, then rpmOut = MinRPMRec + x·(MaxRPMRec − MinRPMRec).
+5. Gains:
+   - Engine gain = `FUN_002d0838`: the shift state machine plus smoothed throttle.
+   - Exhaust gain = `FUN_002d0b20`: load = |torque|/maxTorque, with an idle cutoff.
+   - The pitch scale is 1.0 for both.
+6. Sample mix (`FUN_002ebb20`), for each sample i:
+   - Active when Min ≤ rpm < Max; sample 0 also takes rpm below its Min.
+   - It crossfades out linearly from the next sample's MinRPM to its own Max.
+   - Pitch = rpm/MidRPM.
+   - Volume ×= norm(VolumeCurve, x).
+   - Warble (mode from `FUN_002ebee8`) adds random volume/RPM jitter (MSVC LCG) or the reverse sine.
+   - Boost mix approaches BoostMixPercent at BoostMixRate and is reset when rpm/redline > 0.95.
+7. Voice (`FUN_0044b270`):
+   - gain = vol × att × group volume, where att = (1−(d−Near)/(Far−Near))² (pow 2.0, DAT_00619348).
+   - Doppler pitch = 340/(Δd·60·2 + 340), clamped to [0.125, 4] (flags 0x28).
+   - The player car uses group "Player Car" (volumegroup.mix: 0.87).
+
+### SCREAM sounds and the IOP volume path
+- SBlk +0x16 u16 sound count, +0x1C sound table offset (12 bytes per sound): +0x00 u8 volume (0-127),
+  +0x04 u8 grain count, +0x08 u32 byte offset of the first grain in the grain table. A `.td` index is a sound index.
+- Tone record: +0x01 u8 volume, +0x02 s8 centre note, +0x03 fine, +0x04 s16 pan in degrees (engine pairs use ±5°),
+  +0x0A..+0x0D ADSR, +0x10 data offset. Engine sounds are one or two tone grains started together (stereo pairs).
+  Grain type 0x0500 appears only in unused TEST/TEMP sounds.
+- EE → IOP: pitch is sent in cents (1200·log2 p, FUN_003c8a60, command 0x400A); volume as (√v − 1)·5000
+  (FUN_003c89f0, command 0x4006). SNDSCRM.IRX rescales it linearly: (x + 5000)·scale/5000 (×1024, ×0x7FFF or ×127
+  depending on the command), so the SPU amplitude is proportional to √v.
+- `.mc3bank` version 2 carries the sound table (see `mc3de audio`).
+
+Still open: how SCREAM combines sound/tone volume and pan, and absolute output level (GU-13); untraced drivetrain
+inputs (GU-03, GU-14); cars without a vehAudio record (GU-15).

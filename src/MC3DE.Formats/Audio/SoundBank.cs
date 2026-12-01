@@ -7,6 +7,16 @@ namespace MC3DE.Formats.Audio;
 /// <param name="Looping">True if the sample has loop flags (engines, ambience).</param>
 public sealed record BankSample(int Index, int Offset, int Length, bool Looping, int SampleRate = 0);
 
+/// <summary>One tone grain of a sound: a sample played at the tone's volume (0-127) and pan (degrees, 0 = centre).</summary>
+public sealed record BankTone(int Sample, int Volume, int Pan);
+
+/// <summary>
+/// A SCREAM sound (what a .td name indexes): its volume (0-127) and the tone grains it starts together.
+/// Non-tone grains (types other than 0x0100) are not decoded yet and are skipped; in the engine banks they
+/// occur only in unused TEST/TEMP sounds.
+/// </summary>
+public sealed record BankSound(int Volume, IReadOnlyList<BankTone> Tones);
+
 /// <summary>
 /// A sound-effect bank (.bnk in BANKS.DAT): Sony 989 Sound / SCREAM "SBlk" bank, version 3.
 /// <code>
@@ -31,6 +41,11 @@ public sealed class SoundBank
     /// <summary>True when samples (and rates) came from the tone table rather than end-flag splitting.</summary>
     public bool FromToneTable { get; }
 
+    /// <summary>Sounds in table order (the indices .td files use). Empty when the tone table can't be read.</summary>
+    public IReadOnlyList<BankSound> Sounds { get; private set; } = [];
+
+    private readonly Dictionary<int, int> _sampleByOffset = new();
+
     public SoundBank(byte[] data)
     {
         if (data.Length < 0x18 || BinaryPrimitives.ReadUInt32LittleEndian(data) != 3)
@@ -43,6 +58,43 @@ public sealed class SoundBank
         var tones = ReadTones();
         FromToneTable = tones.Count > 0;
         Samples = FromToneTable ? tones : SplitAtEndFlags();
+        if (FromToneTable) Sounds = ReadSounds();
+    }
+
+    /// <summary>
+    /// Sound table (SBlk +0x16 count, +0x1C offset), 12 bytes per sound:
+    /// +0x00 u8 volume, +0x04 u8 grain count, +0x08 u32 byte offset of the first grain in the grain table.
+    /// Tone records: +0x01 u8 volume, +0x04 s16 pan in degrees.
+    /// </summary>
+    private List<BankSound> ReadSounds()
+    {
+        var result = new List<BankSound>();
+        int sblk = BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(8));
+        int count = BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(sblk + 0x16));
+        int soundTable = sblk + BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(sblk + 0x1C));
+        int grainTable = sblk + BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(sblk + 0x20));
+        int toneTable = sblk + BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(sblk + 0x34));
+        for (int i = 0; i < count; i++)
+        {
+            int r = soundTable + i * 12;
+            if (r + 12 > _data.Length) break;
+            int grains = _data[r + 4];
+            int first = grainTable + BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(r + 8));
+            var tones = new List<BankTone>();
+            for (int g = 0; g < grains; g++)
+            {
+                int gr = first + g * 8;
+                if (gr + 8 > _data.Length) break;
+                if (BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(gr + 2)) != 0x0100) continue;
+                int tone = toneTable + BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(gr));
+                if (tone + 0x18 > _data.Length) continue;
+                int offset = BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(tone + 0x10));
+                if (!_sampleByOffset.TryGetValue(offset, out int sample)) continue;
+                tones.Add(new BankTone(sample, _data[tone + 1], BinaryPrimitives.ReadInt16LittleEndian(_data.AsSpan(tone + 4))));
+            }
+            result.Add(new BankSound(_data[r], tones));
+        }
+        return result;
     }
 
     public short[] Decode(BankSample s) => PsAdpcm.Decode(_data.AsSpan(DataOffset + s.Offset, s.Length), stopAtEnd: true);
@@ -79,6 +131,7 @@ public sealed class SoundBank
             int offset = BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(tone + 0x10));
             int size = BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(tone + 0x14));
             if (offset < 0 || offset >= DataSize || !seen.Add(offset)) continue;
+            _sampleByOffset[offset] = result.Count;
             if (size <= 0 || offset + size > DataSize)
             {
                 // Version 3 leaves the size at 0: the waveform runs to the first frame with the end flag.

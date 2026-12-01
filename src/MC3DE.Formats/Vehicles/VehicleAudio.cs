@@ -1,0 +1,134 @@
+using System.Buffers.Binary;
+using System.Text;
+
+namespace MC3DE.Formats.Vehicles;
+
+/// <summary>One piece of a curve: y = A·x² + B·x + C for x up to <see cref="EndX"/>.</summary>
+public sealed record CurveSegment(float EndX, float A, float B, float C);
+
+/// <summary>
+/// A tune curve (pack tag 0x79E730; code FUN_00204xxx in SLES_537.17):
+/// +0x04 MinX, +0x08 MinY, +0x0C MaxX, +0x10 MaxY, +0x14 count, +0x18 → count x 0x24-byte segments
+/// (x0, y0, x1, y1, x2 = end X at +0x10, y2, then a, b, c at +0x18/+0x1C/+0x20).
+/// </summary>
+public sealed record AudioCurve(float MinX, float MinY, float MaxX, float MaxY, IReadOnlyList<CurveSegment> Segments);
+
+/// <summary>An engine-sound sample range: plays between Min and Max RPM, at native pitch at Mid RPM.</summary>
+public sealed record EngineSample(string Name, float MinRpm, float MaxRpm, float MidRpm);
+
+/// <summary>
+/// An engine-audio object (pack tag 0x7A1DF0; registration FUN_0056F1A0 + FUN_002EC328). The Engine and Exhaust
+/// sounds of a car each use one. See docs/formats/audio.md "Engine sound model".
+/// </summary>
+public sealed record EngineAudio(
+    string Bank, float MinRpmRec, float MaxRpmRec, float NearDist, float FarDist, IReadOnlyList<EngineSample> Samples,
+    float WarbleMinRpm, float WarbleMaxRpm, float WarbleMinRpmDelta, float WarbleMinVolDelta, float WarbleMaxRpmDelta,
+    float WarbleMaxVolDelta, float WarbleReverseMaxRpmDelta, float WarbleReversePeriodRate, float BoostMixPercent,
+    float BoostMixRate, int HighPitchCurveEngageGear, string EngineRevSound,
+    AudioCurve? VolumeCurve, AudioCurve? PitchCurve, AudioCurve? HighPitchCurve, AudioCurve? UpShiftCurve, AudioCurve? DownShiftCurve);
+
+/// <summary>
+/// Per-upgrade-level mixing parameters (pack tag 0x7A1A80). The names in SLES_537.17's string table (0x648B03..)
+/// have no direct code references; each is matched to its offset by how vehAudio code (FUN_002D0xxx) uses it.
+/// </summary>
+public sealed record VehicleAudioParams(
+    float ExhaustMixBoost, float ExhaustMixBoostOne, float EngineVolDefault, float EngineMaxGain,
+    float EnginePostUpShiftMaxGain, float EnginePostDownShiftMaxGain, float TurboApproachRate, float RevTimeMin,
+    float RevTimeMax, float IdealRpmBlend, float ShiftMixDuration, float PostUpShiftMixDuration,
+    float PostDownShiftMixDuration, float ExhaustIdleCutoff, float ThrottleApproach, float NormalizedRpmApproach,
+    float TurboAttenuationPct, float TurboVolDefault, float TurboMaxGain, float WheeliePitchBoost,
+    int IdleRpmMode, int MaxRpmMode, int LastGearRpmMode);
+
+public sealed record VehicleAudioLevel(EngineAudio Engine, EngineAudio Exhaust, VehicleAudioParams Params);
+
+/// <summary>
+/// A car's vehAudio record (vehicle pack tag 0x7A1A28): +0x0C u8 "single level" flag, +0x2C rev curve,
+/// +0x6C[5] Engine, +0x80[5] Exhaust, +0x94[5] params, indexed by upgrade level (FUN_002D23A8).
+/// Pointers in vehicle packs rebase via word 0 (the address of file offset 0x80).
+/// </summary>
+public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadOnlyList<VehicleAudioLevel> Levels)
+{
+    public const uint Tag = 0x007A1A28, EngineAudioTag = 0x007A1DF0, ParamsTag = 0x007A1A80, CurveTag = 0x0079E730;
+
+    /// <summary>
+    /// Reads the record. Packs built with the newer packing tool (most cars) use the tags above; the d_ variants
+    /// use the base set, 0x488 lower (see <see cref="Models.CityTags"/>).
+    /// </summary>
+    public static VehicleAudio? Read(byte[] data) => Read(data, 0) ?? Read(data, unchecked((uint)-0x488));
+
+    private static VehicleAudio? Read(byte[] data, uint delta)
+    {
+        if (data.Length < 0x100) return null;
+        uint tag = Tag + delta, engineTag = EngineAudioTag + delta, paramsTag = ParamsTag + delta, curveTag = CurveTag + delta;
+        uint baseAddr = U32(data, 0) - 0x80;
+        int Ptr(int at)
+        {
+            uint p = U32(data, at);
+            long off = (long)p - baseAddr;
+            return p == 0 || off < 0 || off + 4 > data.Length ? -1 : (int)off;
+        }
+        bool Is(int off, uint tag) => off >= 0 && U32(data, off) == tag;
+
+        for (int o = 0x80; o + 0xA8 <= data.Length; o += 4)
+        {
+            if (U32(data, o) != tag) continue;
+            int e0 = Ptr(o + 0x6C), x0 = Ptr(o + 0x80), p0 = Ptr(o + 0x94);
+            if (!Is(e0, engineTag) || !Is(x0, engineTag) || !Is(p0, paramsTag)) continue;
+            var levels = new List<VehicleAudioLevel>();
+            for (int l = 0; l < 5; l++)
+            {
+                int e = Ptr(o + 0x6C + l * 4), x = Ptr(o + 0x80 + l * 4), p = Ptr(o + 0x94 + l * 4);
+                if (!Is(e, engineTag) || !Is(x, engineTag) || !Is(p, paramsTag)) break;
+                levels.Add(new VehicleAudioLevel(ReadEngine(data, e, Ptr, curveTag), ReadEngine(data, x, Ptr, curveTag), ReadParams(data, p)));
+            }
+            return new VehicleAudio(data[o + 0x0C] != 0, ReadCurve(data, Ptr(o + 0x2C), Ptr, curveTag), levels);
+        }
+        return null;
+    }
+
+    private static EngineAudio ReadEngine(byte[] d, int o, Func<int, int> ptr, uint curveTag)
+    {
+        int count = Math.Clamp(I32(d, o + 0x34), 0, 8);
+        int table = ptr(o + 0x38);
+        var samples = new List<EngineSample>();
+        for (int i = 0; i < count && table >= 0; i++)
+        {
+            int s = table + i * 0x2C;
+            samples.Add(new EngineSample(Str(d, s, 32), F(d, s + 0x20), F(d, s + 0x24), F(d, s + 0x28)));
+        }
+        AudioCurve? C(int at) => ReadCurve(d, ptr(o + at), ptr, curveTag);
+        return new EngineAudio(Str(d, o + 4, 32), F(d, o + 0x24), F(d, o + 0x28), F(d, o + 0x2C), F(d, o + 0x30), samples,
+            F(d, o + 0x3C), F(d, o + 0x40), F(d, o + 0x44), F(d, o + 0x48), F(d, o + 0x4C), F(d, o + 0x50), F(d, o + 0x54),
+            F(d, o + 0x58), F(d, o + 0x5C), F(d, o + 0x60), I32(d, o + 0x64), Str(d, o + 0x68, 32),
+            C(0x88), C(0x8C), C(0x90), C(0x94), C(0x98));
+    }
+
+    private static VehicleAudioParams ReadParams(byte[] d, int o) => new(
+        F(d, o + 0x04), F(d, o + 0x08), F(d, o + 0x0C), F(d, o + 0x10), F(d, o + 0x14), F(d, o + 0x18), F(d, o + 0x1C),
+        F(d, o + 0x20), F(d, o + 0x24), F(d, o + 0x28), F(d, o + 0x2C), F(d, o + 0x30), F(d, o + 0x34), F(d, o + 0x38),
+        F(d, o + 0x3C), F(d, o + 0x40), F(d, o + 0x44), F(d, o + 0x48), F(d, o + 0x4C), F(d, o + 0x50),
+        I32(d, o + 0x54), I32(d, o + 0x58), I32(d, o + 0x5C));
+
+    private static AudioCurve? ReadCurve(byte[] d, int o, Func<int, int> ptr, uint curveTag)
+    {
+        if (o < 0 || o + 0x1C > d.Length || U32(d, o) != curveTag) return null;
+        int n = Math.Clamp(I32(d, o + 0x14), 0, 64);
+        int seg = ptr(o + 0x18);
+        var segments = new List<CurveSegment>();
+        for (int i = 0; i < n && seg >= 0 && seg + (i + 1) * 0x24 <= d.Length; i++)
+        {
+            int s = seg + i * 0x24;
+            segments.Add(new CurveSegment(F(d, s + 0x10), F(d, s + 0x18), F(d, s + 0x1C), F(d, s + 0x20)));
+        }
+        return new AudioCurve(F(d, o + 4), F(d, o + 8), F(d, o + 0x0C), F(d, o + 0x10), segments);
+    }
+
+    private static uint U32(byte[] d, int o) => BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(o));
+    private static int I32(byte[] d, int o) => BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(o));
+    private static float F(byte[] d, int o) => BinaryPrimitives.ReadSingleLittleEndian(d.AsSpan(o));
+    private static string Str(byte[] d, int o, int max)
+    {
+        int end = Array.IndexOf(d, (byte)0, o, max);
+        return Encoding.ASCII.GetString(d, o, (end < 0 ? o + max : end) - o);
+    }
+}

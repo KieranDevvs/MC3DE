@@ -14,6 +14,7 @@
 //! Drive controls: see `input.rs`; C toggles chase/fly camera; Esc quits.
 
 mod camera;
+mod engine_sound;
 mod input;
 mod sound;
 mod vehicle;
@@ -494,7 +495,14 @@ impl App {
         }
         if let Some(sound) = &mut self.sound {
             let car = match (&self.game.world, &self.game.car) {
-                (Some(w), Some(c)) => Some(sound::CarSoundState { speed: c.speed(w), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle }),
+                (Some(w), Some(c)) => {
+                    let car_pos = c.pose(w).w_axis.truncate();
+                    let listener = match (&self.game.chase, self.game.use_chase) {
+                        (Some(chase), true) => chase.position,
+                        _ => self.game.fly.position,
+                    };
+                    Some(sound::CarSoundState { speed: c.speed(w), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance: listener.distance(car_pos) })
+                }
                 _ => None,
             };
             sound.update(car, dt);

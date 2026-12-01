@@ -1276,6 +1276,8 @@ dependencies = [
  "pollster",
  "rand",
  "rapier3d",
+ "serde",
+ "serde_json",
  "wgpu",
  "winit",
 ]

@@ -85,24 +85,62 @@ pub fn load_rstm(path: impl AsRef<Path>) -> Result<Sound> {
     Ok(Sound { pcm: pcm.into(), channels, rate, loop_start: None })
 }
 
-/// A sound bank exported as `.mc3bank` ("MC3B", version, count, {offset, length, rate, flags}, ADPCM data).
+/// One tone grain of a bank sound: a sample at a volume (0-127) and pan (degrees, 0 = centre, 90 = right).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BankTone {
+    pub sample: usize,
+    pub volume: u8,
+    pub pan: i32,
+}
+
+/// A SCREAM sound (the index a `.td` name gives): its volume (0-127) and the tones it starts together.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BankSound {
+    pub volume: u8,
+    pub tones: Vec<BankTone>,
+}
+
+/// A sound bank exported as `.mc3bank` (version 2): "MC3B", 2, samples, sounds,
+/// samples x {offset, length, rate, flags}, sounds x {volume, tones, tones x {sample, volume, pan}}, ADPCM data.
 pub struct Bank {
-    pub sounds: Vec<Sound>,
+    /// Decoded tone waveforms.
+    pub samples: Vec<Sound>,
+    /// Sounds in table order; `.td` indices refer to these.
+    pub sounds: Vec<BankSound>,
 }
 
 impl Bank {
     pub fn load(path: impl AsRef<Path>) -> Result<Bank> {
         let path = path.as_ref();
         let data = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-        if data.len() < 12 || &data[..4] != b"MC3B" {
+        if data.len() < 16 || &data[..4] != b"MC3B" {
             bail!("{} is not an .mc3bank", path.display());
         }
-        let u32_at = |o: usize| u32::from_le_bytes(data[o..o + 4].try_into().unwrap()) as usize;
-        let count = u32_at(8);
-        let body = 12 + count * 16;
+        let u32_at = |o: usize| -> Result<usize> {
+            Ok(u32::from_le_bytes(data.get(o..o + 4).context("truncated .mc3bank")?.try_into().unwrap()) as usize)
+        };
+        if u32_at(4)? != 2 {
+            bail!("{}: .mc3bank version {} (re-export with `mc3de audio`)", path.display(), u32_at(4)?);
+        }
+        let count = u32_at(8)?;
+        let sound_count = u32_at(12)?;
+        let mut pos = 16 + count * 16;
+        let mut bank_sounds = Vec::with_capacity(sound_count);
+        for _ in 0..sound_count {
+            let (volume, tones) = (u32_at(pos)?, u32_at(pos + 4)?);
+            pos += 8;
+            let mut list = Vec::with_capacity(tones);
+            for _ in 0..tones {
+                list.push(BankTone { sample: u32_at(pos)?, volume: u32_at(pos + 4)? as u8, pan: u32_at(pos + 8)? as u32 as i32 });
+                pos += 12;
+            }
+            bank_sounds.push(BankSound { volume: volume as u8, tones: list });
+        }
+        let body = pos;
         let mut sounds = Vec::with_capacity(count);
         for i in 0..count {
-            let h = 12 + i * 16;
+            let h = 16 + i * 16;
+            let u32_at = |o: usize| u32_at(o).unwrap_or(0);
             let (offset, length, rate, flags) = (u32_at(h), u32_at(h + 4), u32_at(h + 8), u32_at(h + 12));
             let start = (body + offset).min(data.len());
             let end = (start + length).min(data.len());
@@ -110,7 +148,7 @@ impl Bank {
             let looping = flags & 1 != 0;
             sounds.push(Sound { pcm: pcm.into(), channels: 1, rate: rate as u32, loop_start: if looping { Some(loop_start.unwrap_or(0)) } else { None } });
         }
-        Ok(Bank { sounds })
+        Ok(Bank { samples: sounds, sounds: bank_sounds })
     }
 }
 
