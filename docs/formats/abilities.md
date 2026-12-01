@@ -90,13 +90,16 @@ object (+0xE4, through FUN_0050FC20) with its index at +0x30:
 
 | Predicate | Holds when (DAT_00619ACC = −1, the default) | Tune | Index |
 |---|---|---|---|
-| FUN_004B2030 | entry +0x0E = 0 and class ∈ {culture 0, performance 2, sportbike 6} | `vehicle\zone` | 0 |
-| FUN_004B2080 | class ∈ {suv 1, luxury 3, copcar 9} and entry +0x0E = 0 | `vehicle\agro` | 1 |
+| FUN_004B2030 | `ForceITZ` set (entry +0x0E ≠ 0), or class ∈ {culture 0, performance 2, sportbike 6} | `vehicle\zone` | 0 |
+| FUN_004B2080 | class ∈ {suv 1, luxury 3, copcar 9} and `ForceITZ` not set | `vehicle\agro` | 1 |
 | FUN_004B20D8 | class ∈ {muscle 4, chopper 5} | `vehicle\roar` | 2 |
 
-Classes 7 (dirtbike), 8 (atv) and 10 (copbike), and entries with +0x0E ≠ 0 outside muscle/chopper, get none of the
-three. The cheat codes `allin` / `dfens` / `Rjnr` set DAT_00619ACC to 0 / 1 / 2, making only that predicate hold for
+The predicates are tried in that order, so a `ForceITZ` car always gets Zone; classes 7 (dirtbike), 8 (atv) and 10
+(copbike) without `ForceITZ` get none of the three. The cheat codes `allin` / `dfens` / `Rjnr` set DAT_00619ACC to 0 / 1 / 2, making only that predicate hold for
 every car (cheats.md). FUN_0050FC20 loads the tune and, when the `hyperagro` cheat flag DAT_0061B1B8 is set and
-DAT_00619B00 ≠ 2, overrides `Force` = (800, 800, −6000) and `PlayerAccel` = 50. Entry +0x0E is not yet tied to a
-`vehicle.lst` field.
+DAT_00619B00 ≠ 2, overrides `Force` = (800, 800, −6000) and `PlayerAccel` = 50. Entry fields (FUN_004B22C8, one `Vehicle { … }` block each): `Name`, `Class` → +0x08 (index in the
+0x619A40 table), `Manufacturer` → +0x0C (index in the `Manufacturer` list), `UIOrder` → +0x12 (−1 when absent),
+`AiCORangeStart` / `AiCORangeEnd` (defaults 0 / 0xFF), `PerformanceBase` → +0x15, `PerformanceFull` → +0x18,
+`Group` → +0x04, `TurboCharged` → +0x0D, `ForceITZ` (flag) → +0x0E = 1, `SpecialEdition` (flag) → +0x14 = 1. Three
+LUXURY cars set `ForceITZ` (`vp_sc430_04`, `vp_sl500_04`, `vp_sl55_amg_04`), so they get Zone.
 
