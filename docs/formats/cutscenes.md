@@ -80,7 +80,16 @@ one of two ways chosen by its fourth argument:
 - zero: "LoadCSAnimFrameData" (FUN_00312B88), the cast-wide `cast.ian` (`<name>%s.ian`, read by FUN_003138A8), whose
   entries are handed to the cast's actors (+0xEBD0, stride 0x108) and the rest released.
 Then `events.cs` (FUN_003129B0). Only `racestart_13l_puffy_2c_1` and `racestart_13l_puffy_3c_1` ship a `cast.ian`
-(identical, 75,095 bytes). Which callers pass zero is not traced.
+(identical, 75,095 bytes).
+
+Callers: the scene interface (scene +0x10C20) is read at three places (0x26CCE0, 0x26CFA4, 0x311620); only
+FUN_0026CC48 calls the loader (slot +0x10), with `(scene, name, DAT_006163C8, 0, 1)`: the fourth argument is 0
+(`daddu a3,zero,zero` at 0x26CCF8), so it always takes the `cast.ian` path. FUN_0026CED8 calls slot +0x0C (the actor
+loop, FUN_00312408) and FUN_003115E8 releases the scene list (slot +8 with 3). FUN_0026CC48 itself is called only by
+FUN_003DF450, which loads up to two names (its object +0x6CC and +0x70C, each when non-null) and then clears byte
++0x1B of the scene. So, from these call sites, a cutscene without `cast.ian` fails its animation load (the +0x0C1C
+ok byte is cleared) and the per-actor `.anim` path (LoadCSAnimCurveData) is not reached; whether another, indirect
+caller passes non-zero is not ruled out.
 
 `ianD` (FUN_003138A8 → FUN_00313AA8; `mc3_assets::anim1::parse_ian`, which decodes the shipped files to their exact
 length): `"ianD"`, u32 actors (2), u32 frames (465), u32 values per frame (115), u32 fixed-point shift (18), one u32
