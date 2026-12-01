@@ -131,8 +131,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       these cameras, camera.md)
 - [ ] GU-08 Fog (now traced, city.md: FUN_00257D78 / FUN_002AE4F8): linear from `fog_start` to `fog_end`, capped at
       `fog_clamp` (the earlier 1 − clamp scale was wrong); every city pass has PRMODE FGE (FUN_00256268), so additive
-      lights are fogged towards the fog colour before blending (engine fixed). Still interim: the engine measures distance (the VU
-      probably uses view depth; the microprogram is not traced); the lightning
+      lights are fogged towards the fog colour before blending (engine fixed). The fog distance is now the view depth (clip w), as VU program 14
+      computes it (vu1.md "City fog"); still open: program 0 (the other city renderer) stores the same clip
+      positions but reads no mem 32 fog parameters, so whether / how it fogs is not traced; the lightning
       flash added to the fog colour (FUN_0025BFF8, weather.md "Lightning flash"; the strike trigger is not found) is
       not applied
 - [x] GU-09 Tyre width: traced (car-definition.md "Tyre size"): width = 0.195 + 0.02n m (DAT_00619A18, the `tw_195`..

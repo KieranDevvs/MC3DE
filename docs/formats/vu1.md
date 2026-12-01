@@ -146,3 +146,12 @@ Program 20's entry 0 (0x08) copies mem 33 to mem 34; its draw entry tests mem 34
   in clip space: a view-aligned square of **half-size 0.25 × w** at the sprite centre's depth.
 - The particle fog passes w = `m_particleSize` (weather.md), so its sprites have half-size 0.25 × `m_particleSize`.
 
+## City fog (program 14)
+
+The city renderers store each vertex's clip-space position at mem 109+ with xyz divided by w and **w kept** (program
+14 0x23D / 0x255: `mulq.xyz` then `sq.xyzw … 109(vi8)`). When the batch's flag (vi1 bit 0x8) is set, 0x2BA..0x2E7
+computes per vertex F = clamp((w − mem 32.x) · mem 32.y, mem 32.z, mem 32.w), `ftoi4`, and ORs it into the vertex's
+w word (the GS fog coefficient). So the fog distance is the **view depth** (clip w), not the eye distance; mem 32
+comes from the fog set-up FUN_002AE4F8 (city.md "Fog"). Program 0 stores the same clip positions at mem 109+
+(0x30C / 0x324) but has no mem 32 read; how it fogs (if it does) is not traced.
+
