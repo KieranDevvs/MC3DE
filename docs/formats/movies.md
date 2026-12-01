@@ -34,3 +34,14 @@ PS2 IPU intra-coded images (decoded by the IPU unit; MPEG-1/2 intra macroblocks,
 `char[4] "ipum"`, u32 data size (file size − 8), u16 width, u16 height, u32 frame count, then the IPU bitstream.
 All 18 are 512x448 single frames: the city loading screens `atlanta_ls`, `detroit_ls`, `sd_ls`, `mciii`,
 `ui_loadfrontend`, `ui_loadscreen_raceeditor`, and the legal screens `legal`, `legal_<lang>`, `legal_pal[_<lang>]`.
+
+### How the game decodes an IPU still (FUN_00526460 → FUN_005261A8)
+
+The file is read whole (`texture/<name>.ipu`); with magic `ipum` and frame count 1 it resets the IPU
+(`IPU_CTRL = 0x40000000`, `IPU_CMD = 0`), DMAs the bitstream from file offset 16 (size rounded up to quadwords)
+to the IPU (`ch4 IPU_TO`) and receives w·h·4 bytes (`ch3 IPU_FROM`), sets `IPU_CTRL = (flags & 0xFFFB) << 16`
+with the flags from FUN_00526130, and issues one **IDEC** command `0x10010000 | DTD << 24` (quantiser scale code 1,
+DTD from flag bit 2): the IPU decodes the intra macroblocks and colour-converts them to RGB32 in macroblock order
+(16x16 pixels = 0x400 bytes). The game then reorders to rows and keeps RGB (alpha dropped) into a 24-bit texture,
+**flipping vertically**: output row y takes macroblock row (h − 1 − y) / 16 and line 15 − (y mod 16). Afterwards
+it sends `IPU_CMD = 0x40000020` (FDEC 32 bits).
