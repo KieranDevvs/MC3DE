@@ -55,6 +55,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       +0x150 is traced: it is the start-line burnout, 0 in free driving, so A1/G/wheelie are inactive there); not yet:
       lean (stunt input struct), air control (stunt button, car vtable +0x38), the pre-race burnout mode; the
       controller steer (input +0x18) is stood in for by the car steer; V +0x20 = 0 (only reset writes it)
+- [ ] GU-18 Keyboard steering ramp (3.5/s on, 6/s release) and gamepad dead zone 0.12 are interim until the player
+      controller (FUN_0050CE60) is traced
 - [ ] GU-07 Chase camera: interpretation of AppRot / AppXRot / SS* fields and the +0.6 m height offset
 - [ ] GU-08 Fog: `fog_clamp` read as max fog = 1 - clamp; linear fog curve; additive passes fade with fog
 - [ ] GU-09 Tyre width: index n -> (205 + 20n) mm
@@ -313,6 +315,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] I-01 Keyboard, mouse, gamepad (XInput/SDL-style), steering wheel input (partial: keyboard + gilrs gamepads
       for driving; no wheel/force feedback; menus not yet)
 - [ ] I-02 Control maps from the game's own files (incl. unused `pc_controls_*.map`: keyboard, mouse, pad, wheel)
+      (partial: the PC keyboard map drives gas/brake/steer/handbrake via DirectInput scan codes; pad/mouse/wheel maps,
+      shift/nitro/horn/lookback actions and the controller → car mapping (being traced) not yet)
 - [ ] I-03 Automatic/manual transmission control schemes (A/B/C/manual from `psx2_controls_*`)
 - [ ] I-04 Rebinding UI, dead zones, sensitivity, force feedback/rumble
 - [ ] I-05 Two local players' input (split-screen)

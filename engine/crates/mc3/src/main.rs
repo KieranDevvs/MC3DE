@@ -15,6 +15,7 @@
 
 mod camera;
 mod carsim;
+mod controlmap;
 mod engine_sound;
 mod impact_sound;
 mod input;
@@ -668,7 +669,13 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| game.scene_dir.join("audio"));
         sound::GameAudio::new(&root, args.car.as_deref())
     });
-    let mut app = App { input: input::Input::new(), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, sound, last_controls: Controls::default(), args };
+    let keymap = {
+        let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+        let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
+        let path = root.join("tune").join("controller").join("pc_controls_keyboard_only.map");
+        controlmap::KeyboardMap::load(&path).map_err(|e| log::warn!("keyboard map: {e:#}")).ok()
+    };
+    let mut app = App { input: input::Input::new(keymap), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, sound, last_controls: Controls::default(), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }
