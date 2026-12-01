@@ -141,8 +141,9 @@ impl Wheel {
     }
 
     /// FUN_00267C90: static load from the car weight W and the body-space centre of mass.
-    pub fn static_load(&self, weight: f32, com: Vec3) -> f32 {
-        let z = self.mount.z;
+    /// FUN_00267C90(W, wheel, CoM): z is the mount z minus car +0x58 (the axle midpoint, DAT_00615BA3).
+    pub fn static_load(&self, weight: f32, com: Vec3, mid_z: f32) -> f32 {
+        let z = self.mount.z - mid_z;
         let x = self.mount.x;
         let mut p = weight * (z + com.z).abs() / (z.abs() + z.abs());
         if self.half_width < x.abs() {

@@ -243,7 +243,8 @@ impl Game {
             log::info!("environment: fog {:?} {:.0}..{:.0} m (max {:.2}), sky {:?}", env.fog_color, env.fog_start, env.fog_end, env.fog_max, env.clear_color);
         }
         if let (Some(collision), Some(car_path)) = (&args.collision, &args.car) {
-            let mut world = World::new(&Scene::load(collision)?)?;
+            // "flat": a large ground plane for physics tests (development aid, not game content).
+            let mut world = if collision == "flat" { World::flat() } else { World::new(&Scene::load(collision)?)? };
             let car_scene = Scene::load(car_path)?;
             let (x, z, heading) = args.spawn.unwrap_or((-150.0, -50.0, 0.6 + std::f32::consts::PI));
             let ground = world.ground_height(x, z, 300.0).context("no ground at the spawn point")?;
@@ -376,8 +377,9 @@ impl Game {
                 let p = w.physics.bodies[c.chassis].translation();
                 let rot = *w.physics.bodies[c.chassis].rotation();
                 let roll = (rot * Vec3::X).y.clamp(-1.0, 1.0).asin();
+                let up = (rot * Vec3::Y).y;
                 let gear = c.sim.as_ref().map(|s| format!(", gear {}", s.trans.gear - 1)).unwrap_or_default();
-                format!("car at ({:.1}, {:.2}, {:.1}), {:.0} km/h, heading {:.2}, roll {:.2}{gear}", p.x, p.y, p.z, c.speed(w) * 3.6, c.heading(w), roll)
+                format!("car at ({:.1}, {:.2}, {:.1}), {:.0} km/h, heading {:.2}, roll {:.2}, up {:.2}{gear}", p.x, p.y, p.z, c.speed(w) * 3.6, c.heading(w), roll, up)
             }
             _ => String::new(),
         }

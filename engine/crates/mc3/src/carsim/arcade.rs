@@ -129,7 +129,7 @@ impl Arcade {
         let t = self.tune.clone();
         let rot: Quat = *body.rotation();
         let pos: Vec3 = body.translation();
-        let com_world = rot * sim.com + pos;
+        let com_world = rot * sim.cog + pos;
         let mass = sim.tune.mass;
         let r_axes = Mat3::from_quat(rot);
         let (r0, r2) = (r_axes.col(0), r_axes.col(2));
@@ -138,7 +138,7 @@ impl Arcade {
         let speed = sim.speed;
         let inp = self.inputs;
         let mut new_com = None;
-        let base_com = sim.com - Vec3::X * sim.com_lean_shift;
+        let base_com = sim.cog - Vec3::X * sim.com_lean_shift;
         // Start.
         if self.cooldown == 0 && n != 0 && 0.8 < up_y && inp.flags & 0x80 != 0 && self.lean_state == 0 {
             if t.lean_speed_min < speed {
@@ -228,7 +228,7 @@ impl Arcade {
         let t = self.tune.clone();
         let rot: Quat = *body.rotation();
         let pos: Vec3 = body.translation();
-        let com_world = rot * sim.com + pos;
+        let com_world = rot * sim.cog + pos;
         let lin: Vec3 = body.linvel();
         let mass = sim.tune.mass;
         let inertia = sim.mass_properties().principal_inertia();
@@ -283,7 +283,7 @@ impl Arcade {
         }
         let rot: Quat = *body.rotation();
         let pos: Vec3 = body.translation();
-        let com_world = rot * sim.com + pos;
+        let com_world = rot * sim.cog + pos;
         let lin: Vec3 = body.linvel();
         let ang: Vec3 = body.angvel();
         let mass = sim.tune.mass;

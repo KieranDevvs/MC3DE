@@ -224,7 +224,7 @@ wheel functions (FUN_00269E48, FUN_002646B8, FUN_00265CE8, FUN_00268xxx):
 | +0xA4 / +0xA8 / +0xAC | contact-point velocity along the contact frame (lateral, longitudinal (negative when rolling forward), normal) |
 | +0xB0 | longitudinal slip velocity = +0xA8 + radius·spin |
 | +0xC0 / +0xCC / +0xD8 | contact frame (lateral axis, normal, longitudinal axis) |
-| +0xE4 | wheel centre |
+| +0xE4 | wheel centre: the force point. In contact (FUN_00269148 tail, DAT_00615BA4 = 1) mount +0x34 + normal·(travel − r − squash), travel clamped to [−TravelExtent, TravelLimit], squash = min(0.2r, 0.05·r·load/preload) when positive; otherwise mount − r·(+0x1C) |
 | +0x10C | radius |
 | +0x124 | grip factor (scaled by DAT_00615BB0 and StaticFric) |
 | +0x138 | surface pointer (audio surface id at +0x32) |
@@ -375,14 +375,17 @@ threshold on the contact normal), BB8 = 0.25, BBC = BC0 = 0, BC4 = 0.1.
 
 ## Body frame and centre of mass
 
-- The body reference point is ModelOffset (car +0x50..+0x58, copied from the tune at reset). Its z is replaced by
-  the midpoint of the front and rear axle mounts (FUN_0025EE00 step 1, under DAT_00615BA3, which the wrapper sets).
-- The spawn routine places that point at the ground hit + ModelOffset.
-- The world centre of mass is R·CenterOfMass (car +0x5C) + body position (FUN_0059CF50).
-- Mass and inertia (FUN_00579280): the inertia diagonal is the box inertia of InertiaBox (FUN_003A7B90:
-  m·(y²+z²)/12, m·(x²+z²)/12, m·(x²+y²)/12).
-- So in model space: COM = (ModelOffset.x, ModelOffset.y, axle midpoint z) + CenterOfMass. For the 350Z that is about
-  (0, 0.815, mid + 0.25).
+- The rigid body's position (+0x84) is the instance/model origin: FUN_00268D60 places wheels from either the
+  instance matrix or body +0x60 (the same frame), and the body rotates about this point with the InertiaBox
+  inertia (FUN_00579280: box inertia m·(y²+z²)/12, m·(x²+z²)/12, m·(x²+y²)/12). Gravity acts there.
+- **Moments are taken about origin + R·CenterOfMass** (car +0x5C): the tyre force (FUN_00269E48:
+  arm = wheel centre − instance position − R·CoM), the suspension damper arm, and the arcade forces (FUN_0059CF50:
+  body +0x84 + R·CoM). So CenterOfMass does not move the rotation pivot; it is the reference point for moments.
+  With the 350Z's CoM 0.21 m above the origin (ground level at rest), cornering forces make little roll moment.
+- ModelOffset (car +0x50..+0x58, z replaced by the axle midpoint under DAT_00615BA3 in FUN_0025EE00 step 1) is the
+  collision bound's offset (bound.vt+0x28), the spawn height (FUN_002DD2B8 sets body +0x84 = ground hit +
+  ModelOffset, added in world axes) and the static-load reference (wheel z − car +0x58).
+- The constructor (0x5789CC) sets max linear speed +0x20 = 500 and max angular speed +0x24 = 4π (0x41490FDB).
 
 ## Aero (FUN_0026B480, vtable 0x6254D0)
 
@@ -476,7 +479,16 @@ Helpers:
     +0x110;
   - adds Kᵀ·[r]× to +0x140 and [r]×·K·[r]× to +0x170 (via FUN_0023E810 / FUN_0023DE58 / FUN_00241478).
   FUN_00579E10 then solves velocity and angular velocity implicitly against these matrices: the suspension damper is
-  integrated implicitly within the body step. The port damps explicitly through the load instead (GU-06).
+  integrated implicitly within the body step. With A = (I + (dt/m)·ΣK)⁻¹, D = Σ[r]×·K (+0x140),
+  E = Σ −[r]×·K·[r]× (+0x170), I_w = R·I·Rᵀ and p = dt·(F + J) (FUN_00579CA0 folds the damper impulse J into F):
+  - (I_w + dt·E − (dt²/m)·D·A·Dᵀ)·Δω = D·A·(−dt/m·p) + J_ang + dt·τ, solved by FUN_00241A88;
+  - Δv = A·(p + dt·Dᵀ·Δω)/m. The disassembly (0x57A1E0..0x57A280) adds the coupling term; a consistent backward
+    Euler would subtract it. The port follows the game.
+  - v += Δv, ω += Δω, then L = I_w·ω.
+  - The damper (FUN_00269E48 step 1): K = n⊗n·(+0x15C)·SuspensionDampFactor; J = n·SuspensionDampFactor·(+0x158
+    suspension velocity)·dt·(+0x1A8 k) when travel < SuspensionLimit, else 0.
+- Matrix helpers (verified): FUN_0023E810 a = a·b; FUN_0023EB30 a = a·bᵀ; FUN_002408F8 scale; FUN_00240A88 invert;
+  FUN_0023E1C0 a += s·b; FUN_0023DE58 / FUN_0023DD30 a += b; FUN_00241478 replaces each row x by r × x.
 - FUN_0057A4B8 applies a pending positional push (+0xC0) to the position and +0xD8.
 
 ## Car-sim core vtable (0x625338) and frame order

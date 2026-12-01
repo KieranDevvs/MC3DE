@@ -43,13 +43,16 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-05 Music: random song from all genres; volume groups (music 0.55, master 0.8)
 - [ ] GU-06 Vehicle handling: the game's car simulation (carsim) now drives cars that have a physics tune: input step,
       wheel probes, suspension, bristle tyres, drivetrain with limited slip, engine/clutch/shifts, automatic gearbox,
-      aero, on a Rapier body (mass, inertia, BoundGravity). Arcade turn assist ported (rest: GU-17);
-      surfaces, the implicit suspension damping (FUN_0057AA18 → coupled solve FUN_00579E10, needs our own body
-      integrator), body reaction torque, upgrades (stock set only).
+      aero, and the body's own velocity step (implicit suspension damping FUN_0057AA18 → FUN_00579E10 including
+      its + sign on the linear coupling, speed limits 500 m/s and 4π rad/s; Rapier then only moves and collides
+      the body). Arcade layer ported (rest: GU-17). Remaining: surfaces, body reaction torque, upgrades (stock
+      set only). Interim: gravity (m·9.8·BoundGravity) is added to the body force before the step (where the
+      game applies it is not traced; BoundGravity goes to the instance via inst.vt+0x44).
       Cars without a tune still use the interim Rapier ray-cast vehicle
 - [ ] GU-16 carsim interim choices: per-frame component order (dispatcher not traced); chassis collider = box from axle height to roof (the game's bound
-      mesh is not ported); contact point = probe hit (the game uses hub + n·(travel − r − squash)); wheel mounts = model tyre
-      centres; steer sign mapping
+      mesh is not ported); wheel mounts = model tyre centres (wheel +0xF0 source not traced); steer sign mapping.
+      Resolved: the force point is the traced wheel centre (mount + n·(travel − r − squash)); the body rotates
+      about its origin and moments are taken about origin + R·CenterOfMass (see vehicle-physics.md)
 - [ ] GU-17 Arcade layer: ported turn assist, Spin180/Reverse180, brake-drift, drift thrust, airtime and the
       two-wheel lean (stunt button WEIGHT_XFER, controls.md §3). Air control is inactive for cars (its gate reads the
       core car's vtable +0x38, FUN_005E7DD0 = 0.0); burnout-only branches are inactive in free driving. Interim: the

@@ -39,13 +39,50 @@ pub struct CarSim {
     /// car +0xB0 speed.
     pub speed: f32,
     pub inputs: Inputs,
-    /// Centre of mass in model space: the body reference point (ModelOffset car +0x50, with z replaced by the
-    /// front/rear axle midpoint, FUN_0025EE00 step 1 under DAT_00615BA3 which the wrapper sets) plus the tune's
-    /// CenterOfMass (body space, FUN_0059CF50: world COM = R·CoM + position).
-    pub com: Vec3,
-    /// Lateral COM shift currently applied by the arcade lean (FUN_002DDB98), included in `com`.
+    /// car +0x5C CenterOfMass: the point (body space, from the body origin) that force moments are taken about
+    /// (FUN_00269E48 tyre forces and FUN_0059CF50: arm = point − (position + R·CoM)). The rigid body itself
+    /// rotates about its position, which is the instance/model origin (FUN_00268D60 uses the instance matrix and
+    /// body +0x60 interchangeably), with the InertiaBox inertia; gravity acts there. The arcade lean moves its x.
+    pub cog: Vec3,
+    /// Lateral CoM shift currently applied by the arcade lean (FUN_002DDB98), included in `cog`.
     pub com_lean_shift: f32,
+    /// Rigid-body accumulators for the suspension damper (body +0xF0 / +0xFC impulse, +0x110 / +0x140 / +0x170
+    /// matrices, +0x1A0 flag), filled by the tyre-force step and consumed by [`CarSim::integrate`].
+    pub damper: Damper,
 }
+
+/// The rigid body's implicit-damping accumulators (FUN_0057AA18). Matrices are in world space.
+#[derive(Clone, Debug, Default)]
+pub struct Damper {
+    /// +0x1A0: set when any wheel added a damper this frame (selects the implicit step FUN_00579E10).
+    pub active: bool,
+    /// +0xF0 linear impulse, +0xFC its moment r × J.
+    pub imp_lin: Vec3,
+    pub imp_ang: Vec3,
+    /// +0x110 Σ K, +0x140 Σ [r]×·K, +0x170 Σ −[r]×·K·[r]× (K = n⊗n·stiffness·SuspensionDampFactor).
+    pub k: Mat3,
+    pub d: Mat3,
+    pub e: Mat3,
+}
+
+impl Damper {
+    /// FUN_0057AA18(body, J, point, K, r).
+    pub fn add(&mut self, j: Vec3, k: Mat3, r: Vec3) {
+        self.active = true;
+        self.imp_lin += j;
+        self.imp_ang += r.cross(j);
+        self.k += k;
+        // [r]× with rows (0, −rz, ry), (rz, 0, −rx), (−ry, rx, 0); glam matrices are column-major.
+        let rx = Mat3::from_cols(Vec3::new(0.0, r.z, -r.y), Vec3::new(-r.z, 0.0, r.x), Vec3::new(r.y, -r.x, 0.0));
+        let rk = rx * k;
+        self.d += rk;
+        // FUN_00241478 replaces each row a by r × a, i.e. M·[r]×ᵀ = −M·[r]×.
+        self.e += rk * rx.transpose();
+    }
+}
+
+/// Rigid-body angular speed limit (body +0x24 = 0x41490FDB, set by the constructor at 0x5789DC).
+pub const MAX_ANGULAR_SPEED: f32 = 12.566371;
 
 impl CarSim {
     /// FUN_0025EE00 setup. `mounts`: (front, model-space hub position) for each wheel, in the order the model gives.
@@ -71,9 +108,9 @@ impl CarSim {
             (Some(f), Some(r)) => (f + r) * 0.5,
             _ => mo.z,
         };
-        let com = Vec3::new(mo.x, mo.y, origin_z) + Vec3::from(tune.center_of_mass);
+        let cog = Vec3::from(tune.center_of_mass);
         for w in &mut wheels {
-            let p = w.static_load(weight, com).max(1.0);
+            let p = w.static_load(weight, cog, origin_z).max(1.0);
             w.set_preload(p, gravity);
         }
 
@@ -87,7 +124,7 @@ impl CarSim {
         };
         let driven = Axle::new(tune.drivetrain.clone(), driven_idx, true);
         let free = free_idx.map(|i| Axle::new(tune.freetrain.clone(), i, false));
-        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, speed: 0.0, inputs: Inputs::default(), com, com_lean_shift: 0.0 }
+        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, damper: Damper::default() }
     }
 
     /// Rapier mass properties: mass, the centre of mass, and the box inertia of InertiaBox (FUN_00579280 →
@@ -96,7 +133,7 @@ impl CarSim {
         let m = self.tune.mass;
         let [x, y, z] = self.tune.inertia_box;
         let inertia = Vec3::new(m / 12.0 * (y * y + z * z), m / 12.0 * (x * x + z * z), m / 12.0 * (x * x + y * y));
-        MassProperties::new(self.com, m, inertia)
+        MassProperties::new(Vec3::ZERO, m, inertia)
     }
 
     /// FUN_002DD710: the wrapper's speed-dependent steering factor (car tune +0x94 / +0x98 / +0x9C).
@@ -130,7 +167,7 @@ impl CarSim {
         let pos: Vec3 = body.translation();
         let lin: Vec3 = body.linvel();
         let ang: Vec3 = body.angvel();
-        let com_world = rot * self.com + pos;
+        let cog_world = rot * self.cog + pos;
         let up = rot * Vec3::Y;
         let fwd = rot * -Vec3::Z;
         self.speed = lin.length();
@@ -181,10 +218,9 @@ impl CarSim {
                 Some((dist, normal)) => {
                     let t = dist / len;
                     let point = origin - up * dist;
-                    w.centre = point;
                     let steer_rot = rot * Quat::from_rotation_y(w.steer);
                     let (axle, wheel_z) = (steer_rot * Vec3::X, steer_rot * Vec3::Z);
-                    let r = point - com_world;
+                    let r = point - pos;
                     let v = lin + ang.cross(r);
                     w.set_contact(normal, axle, v);
                     // FUN_00269148 (DAT_00615BA4 = 1): c = min(longitudinal axis · wheel z, lateral axis · wheel x);
@@ -193,6 +229,12 @@ impl CarSim {
                     let wn = normal.dot(up);
                     let travel = w.travel_for(t, c).min(w.tune.travel_limit).max(-w.tune.travel_extent);
                     w.suspend(travel, wn, true);
+                    // Wheel centre +0xE4 (FUN_00269148 tail, DAT_00615BA4 = 1): mount + n·(travel − r − squash),
+                    // squash = min(0.2r, 0.05·r·load/preload) when positive, travel clamped to
+                    // [−TravelExtent, TravelLimit]. This is where the tyre force is applied.
+                    let tr = w.travel.min(w.tune.travel_limit).max(-w.tune.travel_extent);
+                    let squash = (w.radius * 0.05 * w.load / w.preload).min(w.radius * 0.2).max(0.0);
+                    w.centre = mount_world + normal * (tr - w.radius - squash);
                 }
                 None => {
                     w.suspend(0.0, 1.0, false);
@@ -209,10 +251,21 @@ impl CarSim {
         }
         body.reset_forces(true);
         body.reset_torques(true);
+        self.damper = Damper::default();
         for w in &mut self.wheels {
+            // FUN_00269E48 step 1: the suspension damper, integrated implicitly by the body step.
+            let dfac = w.tune.suspension_damp_factor;
+            if w.contact && 0.0 < w.stiff && 0.0 < dfac && 0.5 < w.v_normal.abs() {
+                let n = w.normal;
+                let k = Mat3::from_cols(n * n.x, n * n.y, n * n.z) * (w.stiff * dfac);
+                let j = if w.travel < w.tune.suspension_limit { n * (dfac * w.susp_vel * DT * w.k) } else { Vec3::ZERO };
+                self.damper.add(j, k, w.centre - cog_world);
+            }
             let f = w.tyre_force();
             if f != Vec3::ZERO {
-                body.add_force_at_point(f, w.centre, true);
+                // FUN_0057A8A0 / FUN_0057AC30: the force, and its moment about position + R·CoM.
+                body.add_force(f, true);
+                body.add_torque((w.centre - cog_world).cross(f), true);
             }
             w.angle = (w.angle + w.spin * DT) % std::f32::consts::TAU;
         }
@@ -225,12 +278,15 @@ impl CarSim {
         if std::env::var_os("MC3_SIMDBG").is_some() {
             let w = &self.wheels;
             eprintln!(
-                "rpm {:.0} gear {} req {} shifting {} st {:.2} clutch {} axle {:.2} thr {:.2} T {:.0} hold {:.2} | loads {:?} | flong {:?} | spin {:?} | vlong {:?} | contact {:?}",
+                "rpm {:.0} gear {} req {} shifting {} st {:.2} clutch {} axle {:.2} thr {:.2} T {:.0} hold {:.2} | loads {:?} | flong {:?} | spin {:?} | vlong {:?} | flat {:?} | vlat {:?} | travel {:?} | contact {:?}",
                 self.engine.rpm(), self.trans.gear, self.trans.shift_request, self.engine.shifting, self.engine.shift_timer, self.driven.engaged, self.driven.omega, self.engine.throttle, self.engine.torque, self.hold,
                 w.iter().map(|w| w.load as i32).collect::<Vec<_>>(),
                 w.iter().map(|w| w.f_long as i32).collect::<Vec<_>>(),
                 w.iter().map(|w| (w.spin * 10.0).round() / 10.0).collect::<Vec<_>>(),
                 w.iter().map(|w| (w.v_long * 10.0).round() / 10.0).collect::<Vec<_>>(),
+                w.iter().map(|w| w.f_lat as i32).collect::<Vec<_>>(),
+                w.iter().map(|w| (w.v_lat * 10.0).round() / 10.0).collect::<Vec<_>>(),
+                w.iter().map(|w| (w.travel * 100.0).round() / 100.0).collect::<Vec<_>>(),
                 w.iter().map(|w| w.contact).collect::<Vec<_>>(),
             );
         }
@@ -269,6 +325,51 @@ impl CarSim {
         if 10.0 < v {
             body.add_force(lin * (-a.drag * 0.001 * v * m), true);
         }
+    }
+
+    /// The body's velocity step (FUN_00579870 with FUN_00579CA0 folding the damper impulse into the force): it
+    /// replaces Rapier's force integration, so the chassis has gravity scale 0 and the gravity force
+    /// (m·9.8·BoundGravity) is added here. Rapier then integrates the position and resolves collisions.
+    pub fn integrate(&mut self, body: &mut RigidBody) {
+        let m = self.tune.mass;
+        let inv_m = 1.0 / m;
+        let rot: Quat = *body.rotation();
+        let rm = Mat3::from_quat(rot);
+        let i_body = Mat3::from_diagonal(self.mass_properties().principal_inertia().into());
+        let i_world = rm * i_body * rm.transpose();
+        let force = Vec3::from(body.user_force()) + self.damper.imp_lin + Vec3::new(0.0, -GRAVITY * self.tune.bound_gravity * m, 0.0);
+        let torque = Vec3::from(body.user_torque()) + self.damper.imp_ang;
+        let mut v: Vec3 = body.linvel();
+        let mut w: Vec3 = body.angvel();
+        if self.damper.active {
+            // FUN_00579E10: A = (I + (dt/m)·ΣK)⁻¹; S = I_w + dt·E − (dt²/m)·D·A·Dᵀ; S·Δω = D·A·(−dt/m·p) + dt·τ,
+            // with p = dt·F (F including the damper impulse, FUN_00579CA0).
+            let dt = DT;
+            let a = (self.damper.k * (dt * inv_m) + Mat3::IDENTITY).inverse();
+            let d = self.damper.d;
+            let s = (d * a * d.transpose()) * (-dt * dt * inv_m) + self.damper.e * dt + i_world;
+            let p = force * dt;
+            let rhs = d * (a.transpose() * (p * (-dt * inv_m))) + torque * dt;
+            let dw = s.inverse() * rhs;
+            // As in the disassembly (0x57A1E0..): Δv = A⁻¹·(p + Dᵀ·dt·Δω)/m (the coupling enters with +).
+            let dv = a.transpose() * ((p + d.transpose() * (dw * dt)) * inv_m);
+            v += dv;
+            w += dw;
+        } else {
+            v += force * (DT * inv_m);
+            w += i_world.inverse() * (torque * DT);
+        }
+        // Max linear speed 500 and max angular speed 4π (body constructor 0x5789CC: +0x20 / +0x24).
+        if 500.0 < v.length() {
+            v = v.normalize() * 500.0;
+        }
+        if MAX_ANGULAR_SPEED < w.length() {
+            w = w.normalize() * MAX_ANGULAR_SPEED;
+        }
+        body.reset_forces(true);
+        body.reset_torques(true);
+        body.set_linvel(v, true);
+        body.set_angvel(w, true);
     }
 
     pub fn reset(&mut self) {

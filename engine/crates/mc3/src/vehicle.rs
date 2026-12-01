@@ -54,6 +54,16 @@ impl World {
         Ok(World { physics })
     }
 
+    /// A 4 km flat ground plane at y = 0, for physics tests.
+    pub fn flat() -> World {
+        let mut physics = PhysicsWorld::new();
+        physics.integration_parameters.dt = 1.0 / 60.0;
+        physics.gravity = Vec3::new(0.0, -crate::carsim::car::GRAVITY, 0.0);
+        physics.insert_collider(ColliderBuilder::cuboid(2000.0, 1.0, 2000.0).translation(Vec3::new(0.0, -1.0, 0.0)).friction(1.0), None);
+        physics.step();
+        World { physics }
+    }
+
     /// Height of the ground below (x, z), casting down from `from_y`.
     pub fn ground_height(&self, x: f32, z: f32, from_y: f32) -> Option<f32> {
         let ray = Ray::new(Vec3::new(x, from_y, z), -Vec3::Y);
@@ -155,7 +165,7 @@ impl Car {
             let body = RigidBodyBuilder::dynamic()
                 .pose(Pose::from_parts(position, rotation))
                 .additional_mass_properties(sim.mass_properties())
-                .gravity_scale(sim.tune.bound_gravity)
+                .gravity_scale(0.0)
                 .can_sleep(false)
                 .ccd_enabled(true);
             let chassis = world.physics.insert_body(body);
@@ -386,11 +396,12 @@ impl Car {
             arcade.drift(sim, body);
             arcade.airtime(sim);
             if let Some(com) = arcade.lean(sim, body) {
-                sim.com = com;
-                body.set_additional_mass_properties(sim.mass_properties(), true);
+                sim.cog = com;
             }
             arcade.turn(sim, body);
         }
+        // The body's own velocity step (implicit suspension damping, speed limits); Rapier then moves and collides.
+        sim.integrate(body);
     }
 
     /// Applies controls and advances the vehicle by one physics step (call before `PhysicsWorld::step`).
