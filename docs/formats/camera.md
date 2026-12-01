@@ -73,3 +73,36 @@ CollideType), vtable +0x3C, and a pending snapshot copy (+0x160 → +0x10..+0x3C
 (contact normal z, i.e. the slope along the car), negated when the camera is turned round (or Offset.z < 0);
 a = asin(min(0.9, HillMin·g)) downhill or asin(min(0.9, HillMax·g)) uphill (FUN_0041CAD0); pitch +0x208 =
 (1 − L)·+0x208 ± L·a with L = HillLerp (halved when DAT_0061C31C == 1).
+
+**FUN_00592320 (goal):** with a target matrix M (+0x70: rows +0x00/+0x0C/+0x18, position +0x24):
+- Look-at +0xE4 = M·(TrackTo.x, MO.y, TrackTo.z) (negated x/z while turned round), then y += TrackTo.y − MO.y +
+  VertOffset, where MO.y = car +0x54 (ModelOffset.y). In fluid the look-at stays above the surface + CollideHeight.
+- Direction f = M row 2 (car z); after > 0.5 s airborne at > 10 m/s, f = −velocity direction instead.
+- r = normalise(up × f) (up = DAT_006BBC40 = (0,1,0)); goal position +0x114 = look-at + r·Offset.x +
+  Offset.y·up − (r × up)·Offset.z (Offset = +0x164). +0xF0 = look-at matrix from the goal to the look-at
+  (FUN_002410D8). ApproachOn with the airborne/no-follow flags sets +0x1F0/+0x1EC (snap).
+- Reverse turn (ReverseOn == 1): yaw +0x1DC→+0x14 moves toward ±π (turned) at RevOnApp/s or back to 0 at
+  RevOffApp/s; the hill pitch +0x208 flips sign across the turn. The goal is rotated about the look-at by
+  −(pitch +0x18 + hill + +0x1B4) about r and by the yaw about up (FUN_0023F510).
+- With CollideHeight > 0 and no manual rotation, a swept probe from the look-at to the goal (collision system
+  vt+0x68 / +0x6C, radius CollideHeight) pulls the goal in, limited to ±45°; the goal never drops below the
+  look-at height.
+
+**FUN_00593168 (approach rates, when AppAppOn):** u = clamp01((speed − MinSpeed)/(MaxSpeed − MinSpeed));
+target XZ rate = MaxAppXZPos + (MinAppXZPos − MaxAppXZPos)·u (MinAppXZPos when following is broken), the
+MaxAppXZPos value while the reverse yaw is non-zero, ×aero scale (car +8 → +4) below 1, MinAppXZPos+0x188 in
+reverse; +0xC0 moves toward it at AppInc/s (rising) or AppDec/s (falling); +0xBC (Y rate) = MinAppYPos +
+(MaxAppYPos − MinAppYPos)·u.
+
+**Smoothing FUN_005A1780 → FUN_005A1840 (ApproachOn and +0xD4 == 0; otherwise the goal is copied):**
+- Position x, z approach the goal at rate +0xC0, y at +0xBC (FUN_005A2370(goal, AppPosMin, 0, k·rate, …,
+  state +0x12C..+0x134)), k = FUN_0031EF80().
+- With +0xD8 (the far distance) ≠ 0, FUN_005A2088 adjusts the distance.
+- Rotation: the current (+0x10) and goal (+0xF0) matrices go to Euler angles (FUN_0023FB18, order 0x67691C),
+  unwrapped to within π; LookAt (+0xE0) blends the goal angles toward the angles that look from the current
+  position at the look-at; then each angle approaches at AppRot (+0xB4; AppXRot +0xB8 for the first axis when
+  non-zero) with minimum AppRotMin (+0xC8); FUN_0023FEF0 rebuilds the matrix.
+- vtable +0x3C (FUN_00591060): the jolt, a random shake of JoltAmplitude decaying over JoltDuration.
+
+Next to trace: FUN_005A2370 (the approach), FUN_005A2088 (distance), FUN_0031EF80, the Euler order 0x67691C,
+FUN_00593380 (min/max) and FUN_00593620 (collision); then port into engine/crates/mc3/src/camera.rs.
