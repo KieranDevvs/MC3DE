@@ -389,7 +389,10 @@ threshold on the contact normal), BB8 = 0.25, BBC = BC0 = 0, BC4 = 0.1.
 
 ## Axle (FUN_0026C190, vtable 0x6254F8; AxleFront car +0xF0 = whl0+whl1, AxleBack +0xF4 = whl2+whl3)
 
-Data (FUN_0026C4E0): TorqueCoef +0x00, DampCoef +0x04 (defaults FUN_0026C488: 2.5, 0.25). Setup FUN_0026BE60:
+Data (FUN_0026C4E0): TorqueCoef +0x00, DampCoef +0x04 (defaults FUN_0026C488: 2.5, 0.25). The tune constructors
+(0x2612E0, 0x2E0038) allocate both blocks with the defaults before parsing, and FUN_0025E568 builds axle0 when whl0
+and whl1 exist and axle1 when whl2 and whl3 exist, passing tune +0x6C / +0x70; a tune without Axle blocks gets the
+defaults. Setup FUN_0026BE60:
 +0x58 = TorqueCoef, +0x5C = 2·DampCoef·√TorqueCoef (0 when TorqueCoef ≤ 0).
 
 Per frame, an anti-roll bar:
@@ -547,7 +550,9 @@ Base vehSim (vtable 0x634F38):
 6. owner +0x28 vt+0x14: the arcade controller (vtable 0x627850, created by FUN_002D52A8 and stored at
    owner +0x28 at 0x50C36C), whose slot +0x14 is FUN_002D53E0. Then owner +0x1C vt+0x10 (not identified).
 
-The axle (FUN_0026C190) is not called here; the port runs it after the tyres (GU-16). The rigid body steps later in
+The axle (FUN_0026C190) is not called here, and no other caller was found: its only reference is the vtable slot
+0x62550C, and the car's axle-list walkers (FUN_0025D658 destroy, FUN_0025D978 reset, FUN_00260EA8 push-out) use
+other slots. The port runs it after the tyres (GU-16). The rigid body steps later in
 the physics world.
 
 ## vehCarSim wrapper (0x2D4E00-0x2DF000)

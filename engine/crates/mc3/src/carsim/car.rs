@@ -365,7 +365,8 @@ impl CarSim {
             w.angle = (w.angle + w.spin * DT) % std::f32::consts::TAU;
         }
         // Axles (FUN_0026C190): anti-roll between each axle's left/right wheels (whl0+whl1 AxleFront,
-        // whl2+whl3 AxleBack).
+        // whl2+whl3 AxleBack). Without an Axle block the tune constructor's defaults 2.5 / 0.25 apply (FUN_0026C488);
+        // FUN_0025E568 creates an axle for every complete wheel pair. Where the game calls this is not found (GU-16).
         let iz = self.mass_properties().principal_inertia().z;
         for (pair, tune) in [((0usize, 1usize), &self.tune.axle_front), ((2, 3), &self.tune.axle_back)] {
             if self.wheels.len() <= pair.1 {

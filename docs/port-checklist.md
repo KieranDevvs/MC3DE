@@ -58,8 +58,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       wheel probes, suspension, bristle tyres, drivetrain with limited slip, engine/clutch/shifts, automatic gearbox,
       aero, and the body's own velocity step (implicit suspension damping FUN_0057AA18 → FUN_00579E10 including
       its + sign on the linear coupling, speed limits 500 m/s and 4π rad/s; Rapier then only moves and collides
-      the body), engine reaction torque, axle anti-roll bars (FUN_0026C190; a missing Axle block uses the data
-      defaults 2.5 / 0.25, whether the game then creates an axle is not traced), the wrapper's kinematics (airtime car +0x154, aero scale WCC/WD0; the bound friction/elasticity
+      the body), engine reaction torque, axle anti-roll bars (FUN_0026C190; the tune constructor (0x2612E0 /
+      0x2E0038) always allocates both axle blocks with the defaults 2.5 / 0.25 (FUN_0026C488), and FUN_0025E568
+      creates each axle whenever both wheels of its pair exist, so a car without an Axle block gets default axles,
+      as carsim does), the wrapper's kinematics (airtime car +0x154, aero scale WCC/WD0; the bound friction/elasticity
       blend, which needs owner +0x18 +0x20 and the game's bound, is not ported). Arcade layer ported (rest:
       GU-17). Surfaces ported (city polygon material → physicslib surface → wheel grip, drag, bump, sink;
       every physicslib file loads as a SURFACE whatever its `type:` line, FUN_003A9628). Remaining: upgrades (stock set only: the carcfg +0xDD level needs the garage; also
@@ -69,7 +71,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       as carsim does.
       Cars without a tune still use the interim Rapier ray-cast vehicle
 - [ ] GU-16 carsim interim choices: the axle
-      anti-roll (FUN_0026C190) runs after the tyres (its caller is not in the dispatcher). Resolved: the steer sign (A(0) from
+      anti-roll (FUN_0026C190) runs after the tyres. No caller was found: the only reference is the axle vtable
+      slot 0x62550C (+0x14), no jal targets it, and no loop over the car's axle list (+0x28 / +0x2C) or load of
+      car +0xF0 / +0xF4 calls slot +0x14 (only setup +0x0C, reset +0x10 and the destructor). It may never run on
+      the PS2; the port keeps it until a call is found. Resolved: the steer sign (A(0) from
       the DualShock LX byte, 0 = left, so steer is positive right; FUN_0023F7B8 turns the wheels accordingly), the
       per-frame order (dispatcher FUN_002C3338), the force point (traced wheel centre), the moment reference
       (origin + R·CenterOfMass), the chassis collider (the car's type-3 hull bound
