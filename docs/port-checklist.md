@@ -86,7 +86,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       trigger, +0x150, is set by impacts not traced yet) and the far plane (600 in FUN_0031EC58; the engine keeps
       20 km until the city's own draw-distance handling is traced)
 - [ ] GU-08 Fog: `fog_clamp` read as max fog = 1 - clamp; linear fog curve; additive passes fade with fog
-- [ ] GU-09 Tyre width: index n -> (205 + 20n) mm
+- [ ] GU-09 Tyre width: index n -> (205 + 20n) mm. Traced so far: carcfg TireWidth0/1 are u8 at +0x14/+0x15
+      (registration 0x4B0218); no float width table in the executable (0.205/0.225/205.0 absent); the only
+      byte-to-float uses found are the carcfg blend at 0x4CD6C4 (interpolating two configs). The consumer that turns
+      the index into a tyre scale is not found yet (likely in the tyre part build, with TireMdlIdx +0x1D, TireProfile
+      +0x18)
 - [x] GU-10 City blend-pass alpha reference `DAT_00615B3C` = 0xCC in the image (no writer; read at 0x24B9CC and
       0x256984), i.e. AREF 102 of 128 for the foliage pass 0x40
 - [ ] GU-11 Window layer bake in the WPF viewer (mean colour) — viewer only, engine is exact
