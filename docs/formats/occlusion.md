@@ -45,3 +45,10 @@ same when DAT_0061857E is set. How the planes are built per frame and what `acti
 The occlusion test only removes objects that are hidden anyway, so it changes nothing visible; in the engine it would
 only matter for performance and for the roadside-debris spawner's occluder test (GU-26, no rail is treated as
 occluded). The engine does not run it.
+
+## `<city>_pvs.aib` (not read)
+
+Despite the name, `city/<city>/<city>_pvs.aib` is not visibility data: it is a second, much denser road graph in
+the same TSV1 chunk format as `<city>_city.aib` (roadgraph.md; same tags 0x410C, 0x4100, 0x4108, 0x4101, 0x4109,
+0x4107…; San Diego 22,394 vertices against 3,525). The game never opens it: the only `.aib` name it builds is
+`%s_city` (strings at 0x66DF4A.., the road graph loader), and no string contains `_pvs`. It is an unused export.

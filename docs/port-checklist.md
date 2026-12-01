@@ -242,7 +242,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-37 Visibility: `.occlude`, `<city>_pvs.aib` (`<city>_city.aib` turned out to be the road graph, F-38)
       (partial: `.occlude` format traced and parsed, `mc3_assets::occlude`, occlusion.md; run-time outline (screen
       coverage spans, VU0 plane sets) in occlusion.md; porting it is performance-only (nothing visible changes),
-      so it is deferred; `activate` and `<city>_pvs.aib` open)
+      so it is deferred; `<city>_pvs.aib` is an unused denser road graph the game never opens;
+      `activate` (geom +0x1C, primitive +0x18) open)
 - [ ] F-38 Road network / navigation graph (`.graph`), AI tables (`.ait`, `.aib`), `.map`, `.density` (partial: the
       road graph `<city>_city.aib` (TSV1 chunks: vertices, Hermite-curve edges, roads) decoded and read by the
       engine, roadgraph.md; its 0x24/0x38 records and AI use open; `<city>.graph` is a pedestrian sidewalk graph)
