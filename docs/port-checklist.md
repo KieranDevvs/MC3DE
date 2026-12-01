@@ -726,7 +726,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         never bind them, so settings `manual_transmission` stands in, default automatic.
       - The keyboard map's E / Q press edges call FUN_00267128 / FUN_002671A8 after the car write, and are kept
         while automatic (controls.md 2.4).
-- [ ] I-04 Rebinding UI, dead zones, sensitivity, force feedback/rumble
+- [ ] I-04 Rebinding UI, dead zones, sensitivity, force feedback/rumble (partial: dead zones and sensitivity follow the
+      traced controller code: analog bindings dz 0.1 (FUN_0050B2A0), pedals dz 0.4, steering dz min(0.2, 0.2 − 0.15 g)
+      and |s|^(2 − g) with the `steering_sensitivity` setting g, stick Y dz 0.4 (vehicle.rs, controls.md); the pad
+      scheme is a setting. Open: rebinding UI (needs R-24 menus), force feedback / rumble (the FF gain path
+      FUN_0045D8B0 is noted in controls.md but its triggers are not traced))
 - [ ] I-05 Two local players' input (split-screen)
 - [ ] I-06 Menu navigation by keyboard/mouse/pad with correct button prompts per device
 
@@ -867,7 +871,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (E-04); trains step at 1/60 s; engine sound, debris and particles integrate the real frame time; the
       once-per-game-frame tyre-sound and impact logic now runs from a 1/60 s accumulator (`GameAudio::frame_step`),
       and the HUD map's per-draw auto-zoom smoothing s becomes s^(60·dt), identical at 60 fps)
-- [ ] PC-03 Graphics options: draw distance, LOD bias, shadows, effects quality, PS2-faithful preset
+- [ ] PC-03 Graphics options: draw distance, LOD bias, shadows, effects quality, PS2-faithful preset (partial:
+      `settings.json` has `msaa` (1 = off, as on the PS2, or 4), `render_scale` 0.25 – 2, `fxaa`, `vsync`, window
+      mode and backend, so the defaults are the PS2-faithful look. Open: draw distance and LOD bias (car LODs, F-16),
+      shadows (R-17), effects quality)
 - [x] PC-04 Fast loading (no disc seek emulation) (the engine reads the exported glTF / JSON / WAV files directly,
       with no disc or seek emulation: a cold start with Atlanta, its collision, a car and 4,549 prop bodies to the
       first rendered frame takes 1.7 s on an RTX 4080 SUPER machine; a city/time/weather switch ~1.2 s (W-01))
