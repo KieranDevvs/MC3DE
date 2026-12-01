@@ -31,12 +31,16 @@ public static class CityTextures
 {
     public const uint Tag = 0x007A2320;
 
-    public static IReadOnlyList<CityTexture> Find(byte[] data)
+    public static IReadOnlyList<CityTexture> Find(byte[] data) => Find(data, MC3DE.Formats.Models.CityTags.Delta(data));
+
+    /// <summary>As <see cref="Find(byte[])"/> with an explicit packer tag offset (prop libraries: 0 or Tokyo's 0x488,
+    /// from their material table's tag).</summary>
+    public static IReadOnlyList<CityTexture> Find(byte[] data, uint tagDelta)
     {
         var result = new List<CityTexture>();
         if (data.Length < 0x100) return result;
         uint baseAddr = BinaryPrimitives.ReadUInt32LittleEndian(data) - 0x80;
-        uint tag = Tag + MC3DE.Formats.Models.CityTags.Delta(data);
+        uint tag = Tag + tagDelta;
         for (int o = 0x80; o + 0x90 <= data.Length; o += 16)
         {
             if (BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(o)) != tag) continue;

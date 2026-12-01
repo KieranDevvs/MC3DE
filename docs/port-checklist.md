@@ -170,6 +170,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       constructor FUN_00362F10). Gamepads use the traced pad word (`Input::pad_buttons`). The keyboard follows the
       game's own PC map (`pc_controls_keyboard_only.map`): PAUSE keys (P) are start, POPUP_SELECT keys (Enter) are
       cross, and other mapped keys are plain pad changes (`Input::movie_key`). Volume is 1.0 (FUN_003A0630).
+- [ ] GU-29 City props (F-22) are drawn in the engine's default (alpha-tested, `Pass::Default`) pass: the prop
+      shaders' own render states are not traced
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of
@@ -287,7 +289,13 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       packs (`*_a_prop_autox_*`) have root u16 count = capacity at 0x84 and 0x80 → an array of prop types. Each
       type's mesh is local (centred), and the race's `.rac` places it: `numBangers n`, then per prop `name x y z
       dx dy dz f f "" "" "" ""`, e.g. `a_prop_autox_easy_uptown_r01a_x -416.0 3.1 -664.2 1 0 0 5 0`. `:prop`
-      exports every type as a part. Open: the city prop libraries, and placing the bangers in a race (X-12))
+      exports every type as a part. City prop libraries are decoded and drawn: `<library>.pck:props`
+      (`ModelLoader.LoadPropLibrary`) places every instance of classes 1 / 2 (XYZ Euler at +0x20 via FUN_00240040,
+      position +0x14) and 9 / 10 (4 × 3 matrix at +0x30), from the class vt+0x24 getters. The textures come from the
+      library's shared material table (root +0x0C; Tokyo's tags are shifted by 0x488). Atlanta midnight clear: 5,710
+      props, e.g. street lights, telephone poles, trees, benches, mailboxes. The city export now appends its
+      variant's library, so the engine shows them. Open: classes 16 / 19 / 23 (11 instances), prop collision /
+      breakables (V-07, W-04), and placing the bangers in a race (X-12))
 - [x] F-23 FX models (`fx/*`: checkpoint arrows/flares, powerup shield/icecube, shockwave, head models): all 23
       `fx/*.type` models load and export (`mc3de models --filter fx/`, `mc3de gltf`). That is 12–760 faces each:
       agro chunks, checkpoint arrow / flares, CTF flag, headlight cones, opponent icon, reflector stud, shockwaves,

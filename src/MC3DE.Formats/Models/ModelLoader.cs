@@ -109,6 +109,7 @@ public sealed class ModelLoader
         if (hash > 0) return LoadSlot(typePath[..(hash + 4)], int.Parse(typePath[(hash + 5)..]));
         if (typePath.EndsWith(".pck:city", StringComparison.OrdinalIgnoreCase)) return LoadCity(typePath[..^5]);
         if (typePath.EndsWith(".pck:prop", StringComparison.OrdinalIgnoreCase)) return LoadProp(typePath[..^5]);
+        if (typePath.EndsWith(".pck:props", StringComparison.OrdinalIgnoreCase)) return LoadPropLibrary(typePath[..^6]);
         if (typePath.EndsWith(".mod", StringComparison.OrdinalIgnoreCase)) return LoadMod(typePath);
         int colon = typePath.IndexOf(".dat:", StringComparison.OrdinalIgnoreCase);
         if (colon > 0)
@@ -223,6 +224,92 @@ public sealed class ModelLoader
         }
         if (parts.Count == 0) warnings.Add("No prop mesh in this pack.");
         return new Model($"{path}:prop", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings);
+    }
+
+    /// <summary>
+    /// A city prop library (`resources/prop/<city>_<time>_<weather>[_garage]_props.pck`, city.md): 29 class lists
+    /// of placed instances (count +0x10 + 4k, pointer array +0x84 + 4k from the root at 0x80). Each instance is
+    /// { next, prev, flags, prop type +0x0C, … }, and its world matrix comes from the class's vt+0x24:
+    /// classes 9 / 10 (0x5C32C0) a 4 × 3 matrix inline at +0x30; classes 1 / 2 (FUN_003977C0) the XYZ Euler
+    /// angles at +0x20 (FUN_00240040) and the position at +0x14. Class 0 types are lights without a mesh; classes
+    /// 16 / 19 / 23 are not decoded yet.
+    /// </summary>
+    public Model LoadPropLibrary(string path)
+    {
+        var data = ReadFile(path);
+        uint baseAddr = BitConverter.ToUInt32(data, 0);
+        int Reb(uint p) => (int)(p - baseAddr + 0x80);
+        float F(int o) => BitConverter.ToSingle(data, o);
+        var warnings = new List<string>();
+        var parts = new List<ModelPart>();
+        var headers = PckMesh.FindEmbedded(data).ToHashSet();
+        var meshes = new Dictionary<int, (Mesh Mesh, List<string?> Textures)?>();
+        var libraryMaterials = new CityMaterials(data, Reb(BitConverter.ToUInt32(data, 0x8C)));
+        var textures = CityTextures.Find(data, libraryMaterials.TagDelta).Where(t => t.Level == 0).ToDictionary(t => t.ObjectOffset);
+        (Mesh, List<string?>)? TypeMesh(int type)
+        {
+            if (meshes.TryGetValue(type, out var cached)) return cached;
+            (Mesh, List<string?>)? result = null;
+            int mesh = Reb(BitConverter.ToUInt32(data, type + 0xB4));
+            if (headers.Contains(mesh))
+            {
+                var m = PckMesh.ReadAt(data, mesh).ToMesh();
+                // The library's material table is shared: root +0x0C (type +0xB8 is 0 in libraries).
+                var materials = libraryMaterials;
+                var ids = materials.MaterialIds(mesh);
+                string? TextureFor(int id)
+                {
+                    if (materials.Shader(id) is not { } sh || !textures.TryGetValue(sh.BaseTexture, out var t)) return null;
+                    string key = $"{path}#tex{sh.BaseTexture:x}";
+                    if (!_slotTextures.ContainsKey(key))
+                    {
+                        try { _slotTextures[key] = new Texture { Width = t.Tex0.Width, Height = t.Tex0.Height, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = CityTextures.DecodeRgba(data, t) }; }
+                        catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or NotSupportedException) { return null; }
+                    }
+                    return key;
+                }
+                result = (m, m.Materials.Select((_, k) => k < ids.Count ? TextureFor(ids[k]) : null).ToList());
+            }
+            meshes[type] = result;
+            return result;
+        }
+        int placed = 0, skipped = 0;
+        for (int k = 0; k < 29; k++)
+        {
+            int count = BitConverter.ToInt32(data, 0x80 + 0x10 + 4 * k);
+            if (count <= 0) continue;
+            if (k is not (1 or 2 or 9 or 10)) { if (k != 0) warnings.Add($"class {k}: {count} instances not decoded"); skipped += count; continue; }
+            int array = Reb(BitConverter.ToUInt32(data, 0x80 + 0x84 + 4 * k));
+            for (int i = 0; i < count; i++)
+            {
+                int e = Reb(BitConverter.ToUInt32(data, array + 4 * i));
+                int type = Reb(BitConverter.ToUInt32(data, e + 0x0C));
+                if (type < 0x80 || type + 0xBC > data.Length || TypeMesh(type) is not { } tm) { skipped++; continue; }
+                Matrix4x4 world;
+                if (k is 9 or 10)
+                {
+                    int o = e + 0x30;
+                    world = new Matrix4x4(F(o), F(o + 4), F(o + 8), 0, F(o + 12), F(o + 16), F(o + 20), 0,
+                        F(o + 24), F(o + 28), F(o + 32), 0, F(o + 36), F(o + 40), F(o + 44), 1);
+                }
+                else
+                {
+                    // FUN_00240040: XYZ Euler (row-vector convention), translation at +0x14.
+                    float cx = MathF.Cos(F(e + 0x20)), sx = MathF.Sin(F(e + 0x20));
+                    float cy = MathF.Cos(F(e + 0x24)), sy = MathF.Sin(F(e + 0x24));
+                    float cz = MathF.Cos(F(e + 0x28)), sz = MathF.Sin(F(e + 0x28));
+                    world = new Matrix4x4(cy * cz, cy * sz, -sy, 0,
+                        sx * sy * cz - cx * sz, sx * sy * sz + cx * cz, sx * cy, 0,
+                        cx * sy * cz + sx * sz, cx * sy * sz - sx * cz, cx * cy, 0,
+                        F(e + 0x14), F(e + 0x18), F(e + 0x1C), 1);
+                }
+                int mesh = Reb(BitConverter.ToUInt32(data, type + 0xB4));
+                parts.Add(new ModelPart($"{path}@0x{mesh:x}", tm.Item1, world, tm.Item2));
+                placed++;
+            }
+        }
+        warnings.Add($"{placed} props placed, {skipped} skipped (lights without meshes or undecoded classes).");
+        return new Model($"{path}:props", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings);
     }
 
     public Model LoadCar(string packagePath)
@@ -507,6 +594,16 @@ public sealed class ModelLoader
         }
         warnings.Add($"{instances} instances, {placements} placements, {cache.Count} meshes, {texturedMaterials} textured / {untexturedMaterials} untextured materials, {bakedLayers} layers baked" +
                      (pack is null ? " (TEXTURE.DAT .ppf not loaded)" : ""));
+        // The variant's prop library (resources/prop/<variant>_props.pck: street lamps, poles, trees, benches…), placed
+        // as the game does (LoadPropLibrary). Drawn in the default (alpha-tested) pass: the props' own render states
+        // are not traced (GU-29).
+        string library = $"resources/prop/{Path.GetFileNameWithoutExtension(path)}_props.pck";
+        if (Exists(library))
+        {
+            var props = LoadPropLibrary(library);
+            parts.AddRange(props.Parts);
+            warnings.Add($"props: {props.Parts.Count} from {library}");
+        }
         return new Model($"{path}:city", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) { Layers = layers };
     }
 
