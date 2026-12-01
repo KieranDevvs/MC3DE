@@ -81,6 +81,11 @@ Road kinds in the shipped files: 0, 1, 4, 5 and 3. Kind 3 is the railway: one ro
 
 Engine: `mc3_assets::roadgraph::RoadGraph` reads the vertices, edges and roads and evaluates the curves.
 
+## Intersection overrides
+
+With the graph, FUN_005032F0 reads `tune/race/<city>.override`: ellipse / circle footprints matched to roads
+(locations.md).
+
 ## Open
 
 The 0x24 and 0x38 records, chunk 0x4106, edge fields +0x04..+0x06 and +0x0A..+0x0F, road +0x08 and +0x18, and the

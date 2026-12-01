@@ -269,7 +269,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-73 Career progression (`tune/progress/*.progress`, `flow.progress`, `.mediator`, rewards, rubber-banding,
       dynamic difficulty)
 - [ ] F-74 Unlock/condition files (`*unlocked`, `100percent*`, side quests, clubs, tutorials, `.conditions`)
-- [ ] F-75 Locations (`.loc`, `.locinf`, `.override`) — garages, shops, race starts
+- [x] F-75 Locations (`.loc`, `.locinf`, `.override`) — garages, shops, race starts: readers traced
+      (locations.md): per-city race lists with purpose / vehicle-demand weights and the `.locinf` race records, race
+      linkages, Hookman encounters, career order; `.override` = road-graph intersection ellipses. Garage and race
+      start placement: `.reset` (race.md); shops/garages as map locations come with the career flow (X-13)
 - [ ] F-76 Traffic tune (`tune/traffic`, `carspacing`), ped tune (`tune/ped`)
 - [ ] F-77 Race editor data (`tune/raceeditor`)
 - [ ] F-78 Customisation tables (`.mccarcustom` 84, `.mcgarage` 96, `.colors`, paint/vinyl/rim/neon catalogues,
