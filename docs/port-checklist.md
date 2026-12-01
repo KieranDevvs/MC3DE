@@ -297,10 +297,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       and states 1-8 traced (overview.md): 1 idle, 2 world (free driving and front-end screens over it), 3 race,
       4 PSS movie, 5 post-race / transition, 6 world (re)load from the front end, 7 front end with the car, 8 front-end
       screen 0 (not a loop state)
-- [ ] X-06 Shader type IDs mapped to `.shadert` templates (all 62)
-      (partial: 33 of the 62 IDs mapped from instances that name their template (overview.md); IDs are classes shared
-      by several templates; the other 29 have no instance in the car/prop/fx/model/ped packs or Atlanta midnight; an
-      ID census of all city packs is open)
+- [x] X-06 Shader type IDs mapped to `.shadert` templates (all 62): IDs are shader classes shared by several
+      templates; 33 mapped from instances naming their template, the city census adds the city classes, and the
+      other 29 are instantiated by no shipped data (overview.md "Shader classes")
 - [ ] X-07 Geometry/other polymorphic classes (manager 4 byte 0-3, managers 0/1/2/5/7)
 - [ ] X-08 Car physics: integration step, tyre model, suspension, drivetrain, gears, aero, nitrous, damage
 - [ ] X-09 Collision: world vs car, car vs car, car vs props/peds; response and damage

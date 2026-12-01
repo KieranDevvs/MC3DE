@@ -141,9 +141,13 @@ single-pass lit class; 0x10 serves both `chrome` and `city_window`, two-layer cl
 | 0x40 | sprocket |
 | 0x42 | licenseplate |
 
-No instance in the scanned packs uses 0x05, 0x15, 0x18, 0x1A-0x1F, 0x22, 0x23, 0x27, 0x2B, 0x2D-0x35, 0x37-0x3C or
-0x3F. City shader instances carry only the ID (no template pointer), so the other cities/variants still need an ID
-census.
+City shader instances carry only the ID (no template pointer). A census of every `resources/city/*.pck` (all four
+cities x nine variants, the 18 material tables each) finds only six (type tag, ID) pairs: 0x7A1EF8 / 0 (single
+texture, 71,010), 0x7A1FC8 / 2 (tint; ID 2 is not in the shader switch, manager 4 fixes these up, 33,624),
+0x7B2318 / 0x10 (window, 45,162), 0x7B22B8 / 0x11 (detail, 12,735), 0x7A1F58 / 1 (named water / road reflector,
+666) and 0x7B21F8 / 0x14 (369). So **no shipped data** (cars, garages, props, fx, models, geometry, peds, riders,
+decals, cities) uses 0x05, 0x15, 0x18, 0x1A-0x1F, 0x22, 0x23, 0x27, 0x2B, 0x2D-0x35, 0x37-0x3C or 0x3F: the
+executable keeps cases for shader classes the disc never instantiates.
 
 ### Shader templates — `shaderlib/*.shadert`
 
