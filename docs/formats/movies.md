@@ -45,3 +45,12 @@ DTD from flag bit 2): the IPU decodes the intra macroblocks and colour-converts 
 (16x16 pixels = 0x400 bytes). The game then reorders to rows and keeps RGB (alpha dropped) into a 24-bit texture,
 **flipping vertically** (textures are stored bottom-up): output row y takes macroblock row (h − 1 − y) / 16 and line 15 − (y mod 16). In macroblock order the image is upright, which is what the PNG export keeps. Afterwards
 it sends `IPU_CMD = 0x40000020` (FDEC 32 bits).
+
+### Which screens the game actually shows
+
+The loading screens are **Flash** packs, not these stills: FUN_001AB138 builds the name from the city's letter
+(`loading_generic_<a|d|s|t>`, `loadscreen_garage_…`, `loadscreen_career_%s`, `loadscreen_career_class_%s%d`,
+`loadscreen_career_filler_%s%02d`, `loadscreen_career_tokyo_%s`, `loadscreen_career_tournament_%s`) and loads
+`flash/<name>.pck` (X-15). No code or tune names `atlanta_ls`, `detroit_ls`, `sd_ls`, `mciii`, `ui_loadfrontend` or
+`ui_loadscreen_raceeditor` (the last two still show Midnight Club II art), so those IPU files look like leftovers;
+the legal screens are built from `legal_%s` (0x639294).

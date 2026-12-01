@@ -341,6 +341,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       accumulator; rendering blends the chassis pose (lerp/slerp) and the chase camera between the last two steps
       by accumulator / step
 - [ ] E-05 Asset streaming / background loading (threads), loading screens
+      (findings: the game's loading screens are Flash packs `flash/loading_generic_<city letter>.pck` etc. chosen by
+      FUN_001AB138, so showing them waits on the Flash front end (X-15); the `.ipu` city stills are unreferenced)
 - [x] E-06 Virtual file system over exported assets; configurable game-data path (`data.rs`: `--data`, `MC3_DATA` or
       the nearest `out/engine`; scene/car/collision by short name; tune folder beside it. Plain folders, no
       package format yet: P-07)
