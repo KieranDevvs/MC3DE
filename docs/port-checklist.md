@@ -769,9 +769,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 - [x] V-01 Physics engine decision: **Rapier** for rigid bodies and collision (city triangle mesh); its ray-cast
       vehicle is the interim handling model, replaced by the game's own model from X-08 (V-02)
-- [ ] V-02 Car dynamics reimplemented from X-08: engine torque curves, gears, clutch, differential, tyres, grip
-- [ ] V-03 Suspension and wheel contact on city collision (F-36) (partial: ray-cast suspension on the Atlanta
-      collision mesh; stays on roads, hits walls; tuning is generic, not the car's)
+- [x] V-02 Car dynamics reimplemented from X-08: engine torque curves, gears, clutch, differential, tyres, grip
+      (the game's car simulation, `carsim`: engine / clutch / automatic gearbox, drivetrain with limited slip,
+      bristle tyres, aero, the body's velocity step, the arcade layer; per car from its physics tune; open items
+      live in GU-06 / GU-16 / GU-17; upgrades are V-10, bikes V-09)
+- [x] V-03 Suspension and wheel contact on city collision (F-36): the ported wheel probes (FUN_0025FEB8), suspension
+      (FUN_00269148 / FUN_00268440) and surfaces (physicslib, per polygon material) on every city's collision mesh,
+      with each car's own wheel tune (vehicle-physics.md); bikes' extra probes are traced but bikes are not run (V-09)
 - [ ] V-04 Handling parity tests against the PS2 (acceleration times, top speed, drift behaviour)
 - [ ] V-05 Nitrous, slipstream, burnout, wheelies/stoppies (bikes), two-wheel driving, hydraulics
 - [ ] V-06 Special abilities: Agro, Roar, Zone (time slow)
