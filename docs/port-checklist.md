@@ -894,7 +894,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       mcColorFilter is drawn (F-40); the `.gma` ramps are never read by the PS2 executable (no `gma` string).
       Moved: the ambient / directional / skylight parameters to R-13; `Brightness` (+0x134) has no reader on the
       lighting object (FUN_00255068's +0x174 read, from the car-light code at 0x3107AC, is on a glow object; R-15))
-- [ ] R-15 Glow/bloom, light flares, starfield (`.mcglow`, `.mcfbglowparams`, `.mcstarfield`) (lead: the class-2
+- [ ] R-15 Glow/bloom, light flares, starfield (`.mcglow`, `.mcfbglowparams`, `.mcstarfield`) (frame-buffer glow:
+      the whole GS chain and the frame-alpha sources of the city, sky and props are traced (glow.md); it reads the
+      frame's alpha, which cars write per material template (40 non-city templates write rgba, 35 rgb, 8 a only, 26
+      the default), so the glow port waits on the car shaders (R-11 / GU-12) and the train / particle / HUD alpha;
+      lead: the class-2
       `hdr_object` materials write framebuffer alpha (colorwrite rgba) and now draw normal-blended with alpha test
       GREATER 22 (R-08), so low-alpha light quads (e.g. Tokyo's canopy lights) are discarded in the base pass; whether
       a later glow pass draws them from destination alpha is not traced; lead: FUN_00255068,
