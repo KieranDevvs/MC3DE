@@ -98,7 +98,7 @@ impl Banks {
                         // register conversion 0xEDD0 then squares each side (every bank sound is in volume group
                         // 0, 12 or 13, below 15), so the output amplitude is the square of both.
                         let scale = (snd.volume as f32 / 127.0 * t.volume as f32 / 127.0).powi(2);
-                        let pan = mc3_audio::pan_gains(t.pan as f32).map(|g| g * g);
+                        let pan = mc3_audio::pan_gains(t.pan as f32).map(|g| g * g.abs());
                         Some(ToneVoice { sound, scale, pan, voice: None })
                     })
                     .collect()

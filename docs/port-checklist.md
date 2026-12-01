@@ -23,17 +23,19 @@ values below are interim placeholders that keep the engine runnable; each must b
 
 - [x] GU-01 Engine sound: replaced by the traced model (sample RPM ranges, crossfade, curves, warble, boost, shift gains)
 - [x] GU-02 Engine sound: `.td` index -> SBlk sound -> tone grains decoded (`.mc3bank` v2 sound table)
-- [ ] GU-13 SCREAM mixing (audio.md "SCREAM voice volume and pan"): traced and ported: SCREAM.IRX 0xE4A8 multiplies
+- [x] GU-13 SCREAM mixing (audio.md "SCREAM voice volume and pan"): traced and ported: SCREAM.IRX 0xE4A8 multiplies
       the sound, tone and play volumes linearly (258·v1·v3/127 · v2/127, 32766 at 127/127/127) and adds their pans
       into a table (0x111DC, 16383·(cos, sin)(k/2°), angle = pan + 90, `mc3_audio::pan_gains`), and the register
       conversion 0xEDD0 squares each side for volume groups below 15 (all bank sounds: groups 0 / 12 / 13), the
       caller halving it to the 0x3FFF full scale. With the EE's √v (FUN_003C89F0) the amplitude is
       v · (s_sound · s_tone)² with pan gains cos² / sin² (0.5 each at centre); the SPU2 path adds no attenuation (SNDSCRM init: core 0 / core 1 MVOL 0x3FFF, core 1
       AVOL 0x7FFF, effect returns 0; SCREAM's group-16 master setter, export 13, is never called by SNDSCRM, which
-      sets only groups 0 / 12 / 13), so the mixer master is 1.0 (was 0.8). Interim: SNDSCRM's own group volumes
-      (groups 0 / 12 / 13, squared by 0xEDD0) are taken as unity, since the EE commands that set them are not
-      traced; the rear-half phase inversion of output mode 0 (one channel negated, chosen from the previous
-      volumes' signs) is not ported (the engine's tones are front-panned, ±5°)
+      sets only groups 0 / 12 / 13), so the mixer master is 1.0 (was 0.8). SNDSCRM's group volumes stay at unity:
+      only its command 0x100A sets them ((x + 5000)·1024 / 5000 for groups 0 / 12 / 13) and no EE code sends
+      0x100A. Output mode stays 0 (init; the mode command 0x1013 is never sent), whose rear half negates the
+      smaller side on a new voice and keeps it negated (3 shipped tones pan behind: 180° ×2, 207°); ported in
+      `pan_gains`. The sign smoothing for a voice whose pan moves between front and back (0xE600..0xE6E8) needs
+      positional panning, which belongs to X-18
 - [x] GU-14 Engine-sound inputs traced: warble gate = car wheel count (car +0x18) ≥ 4 and owner +0x5E == 0 (0 for
       the player: the player setup writes 0 at 0x50BCF0, the other vehicle setup 1 at 0x4164B0); rev gate = the
       wrapper's vtable +0x38 = airtime car +0x154; boost ratio = engine boost timer +0x1C / BoostDuration (data +0x20)

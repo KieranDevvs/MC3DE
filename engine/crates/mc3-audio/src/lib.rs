@@ -217,15 +217,21 @@ pub const CENTRE: [f32; 2] = [1.0, 1.0];
 
 /// SCREAM's pan law (SCREAM.IRX 0xE4A8): the angle a = (pan + 90) mod 360 in degrees (0 = centre, 90 = right)
 /// indexes a 180-entry table of 16383·(cos(k/2°), sin(k/2°)) (0x111DC), giving (left, right) =
-/// (cos(a/2), sin(a/2)) for a < 180 and (sin((a − 180)/2), cos((a − 180)/2)) behind (0.707 per side at centre). SCREAM's register
-/// conversion squares these for bank sounds (callers square them: cos² / sin², 0.5 at centre).
-/// Not ported: in output mode 0 (the init default) one rear channel is phase-inverted, chosen from the previous
-/// volumes' signs; mode 1 (mono) gives both sides the full volume.
+/// (cos(a/2), sin(a/2)) for a < 180 and (sin((a − 180)/2), cos((a − 180)/2)) behind (0.707 per side at centre).
+/// Behind, output mode 0 negates one side (0xE770..0xE7BC), chosen from the signs of the voice's previous
+/// volumes: with both previous volumes ≥ 0 (a new voice) the smaller side (left on a tie), and once negated the
+/// same side stays negated, so a fixed pan keeps its first choice. SNDSCRM sets mode 0 at init, and the EE never
+/// sends the mode command 0x1013 (24 → mono, 25 → stereo without the inversion, 27 → mode 0). SCREAM's register
+/// conversion squares these with the sign kept for bank sounds (callers square them: cos² / sin², 0.5 at centre).
 pub fn pan_gains(degrees: f32) -> [f32; 2] {
     let a = (degrees + 90.0).rem_euclid(360.0);
     let (k, behind) = if a < 180.0 { (a, false) } else { (a - 180.0, true) };
     let (c, s) = ((k * 0.5).to_radians().cos(), (k * 0.5).to_radians().sin());
-    if behind { [s, c] } else { [c, s] }
+    if !behind {
+        return [c, s];
+    }
+    let [l, r] = [s, c];
+    if r < l { [l, -r] } else { [-l, r] }
 }
 
 /// Volume group (music / effects), each with its own master volume.
@@ -410,6 +416,10 @@ mod tests {
         assert!(close(pan_gains(89.0), [142.0 / 16383.0, 16382.0 / 16383.0]));
         assert!(close(pan_gains(90.0), [0.0, 1.0]));
         assert!(close(pan_gains(270.0), [1.0, 0.0]));
+        // Behind: one side phase-inverted, the smaller one (left on a tie).
+        assert!(close(pan_gains(180.0), [-11584.0 / 16383.0, 11584.0 / 16383.0]));
+        let g = pan_gains(207.0);
+        assert!(g[0] > 0.0 && g[1] < 0.0 && g[1].abs() < g[0]);
         assert!(close(pan_gains(-5.0), pan_gains(355.0)));
     }
 
