@@ -42,3 +42,7 @@ shadow is most likely a shadow volume of this hull, not a projected quad; `shade
 (texture modulate, colorwrite rgb) and `vp_shadow.tex` may be the darkening pass. Not yet traced: the light
 direction, the extrusion length, how the hull is scaled to each car (both hulls are generic), and the stencil / GS
 state of the passes.
+
+Lead: the car draw FUN_002FD818 ends (0x2FF3AC / 0x2FF430, also in POV where the model passes are skipped) with
+FUN_001D7888(car +0x308, matrix, priority), which inserts the object into a list sorted by priority at
+DAT_006146BC. What that list draws is not traced yet.

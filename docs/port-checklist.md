@@ -837,23 +837,21 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 14. Cameras, cutscenes and video (`K`)
 
-- [ ] K-01 Chase cameras per car (`.camtrackcs` chase1-4, reverse), bumper/POV cameras (`.campovcs`) (partial:
-      chase1 follows the traced camTrackCS update with collision (GU-07); camera switching traced and ported:
-      FUN_00514668 loads the player's cameras into slots 9..14 as POV, chase1..4, reverse (`%s_POV`, `%s_chase1..4`,
-      `%s_reverse`), FUN_00517490 uses slot 9 + index (player +0x48; index 0 = POV also clears car model +0x13C), and
-      a CAM_UP press (FUN_00517638) moves the index i → i − 1 with 0 wrapping to 4. The engine cycles chase1 → 4 →
-      3 → 2 on the map's CAM_UP key. The transition is ported (`camera::blend_views`, FUN_0031F508): over the new camera's BlendTime
-      (350Z 0.33 s), mode 3 easing (1 − cos πt)/2 scaled by the old camera's BlendGoal, yaw / pitch lerped with ±π
-      wrapping, distance and tracked point lerped, camera at point + back axis · distance; the old camera keeps
-      updating; the blend pivots on each camera's view ray at its distance to the car (exact at both ends). The POV camera (`campovcs`, FUN_0051AFD8 → FUN_00591408, camera.md) is ported: camera at car ·
-      Offset (Offset.z within the wheel mounts) on the car's axes turned by the pitch +0x190 (target 0 in free
-      driving), FOV SSFov, near 0.1, CollideRadius sphere push-out (Rapier contact against the static world), car
-      body hidden (+0x13C). Interim: the whole car model is hidden in POV (the 0x2FEF48 path that still runs is not traced). LOOKBACK
-      (FUN_00515900) is ported: held, the POV looks back (ReverseOffset, yaw π) or the view cuts to the `_reverse`
-      camera; released, it cuts back (the chase camera object is kept and re-activated: a one-step snap). Missing tune
-      fields take the traced camTrackCS constructor values (FUN_0051C580). The random airborne reverse-camera
-      yaw is ported (player +0x50 from options +0x288, default 1). The jolt, POVJitterAmp and the slow-motion reset
-      FUN_0051C208 on release are inert in free driving (camera.md))
+- [x] K-01 Chase cameras per car (`.camtrackcs` chase1-4, reverse), bumper/POV cameras (`.campovcs`) (camera.md):
+      chase1..4 follow the traced camTrackCS update with collision (its own open values: GU-07). Switching:
+      FUN_00514668 loads slots 9..14 as POV, chase1..4, reverse; FUN_00517490 uses slot 9 + index (player +0x48); a
+      CAM_UP press (FUN_00517638) moves the index i → i − 1 with 0 wrapping to 4 (chase1 → POV → chase4 → 3 → 2). The
+      transition (`camera::blend_views`, FUN_0031F508) blends over the new camera's BlendTime with mode 3 easing
+      scaled by the old camera's BlendGoal, angles lerped with ±π wrapping, pivoting on each camera's view ray at its
+      distance to the car (exact at both ends); the old camera keeps updating. The POV camera (FUN_0051AFD8 →
+      FUN_00591408): car · Offset (Offset.z within the wheel mounts) on the car's axes turned by the pitch +0x190
+      (target 0 in free driving), FOV SSFov, near 0.1, CollideRadius sphere push-out; index 0 clears car +0x13C, which
+      makes the car draw FUN_002FD818 skip the model passes 0x2FDC48..0x2FEF48 (the engine hides the car model; the
+      tail still sets light / fog state and queues car +0x308 into the sorted list DAT_006146BC via FUN_001D7888, a
+      lead for R-17). LOOKBACK (FUN_00515900): the POV looks back (ReverseOffset, yaw π) or the view cuts to the
+      `_reverse` camera (random ±22.5..67.5° yaw while airborne, player +0x50 from options +0x288 = 1); release cuts
+      back and re-activates the kept camera (FUN_00591B50 snap). Missing tune fields take the camTrackCS constructor
+      values (FUN_0051C580). The jolt, POVJitterAmp and the slow-motion reset FUN_0051C208 are inert in free driving.
 - [ ] K-02 Camera effects (`camfx`), shake, speed FOV
 - [ ] K-03 Story cutscenes played in-engine with audio and subtitles
 - [x] K-04 PSS video playback (intro, tutorials, story, rewards) — decode MPEG-2 or pre-convert in tooling:

@@ -206,7 +206,10 @@ Arcade +0x10 is never written by the ported arcade code (vehicle-arcade.md §3),
 
 **Car body:** selecting index 0 clears the player car's +0x13C (FUN_00517490; other indices set 1). The car draw
 FUN_002FD818 reads it (0x2FD8C4) into a flag that, when 0 for the viewing player, skips the body passes
-(0x2FDC40 → 0x2FEF48).
+(0x2FDC40 → 0x2FEF48). The skipped range 0x2FDC48..0x2FEF48 holds the model draws (FUN_002A4EF0, FUN_002ADC28, the
+paint renderer); the common tail from 0x2FEF48 still runs: occlusion test (FUN_0039E8E0), fog (FUN_00257D78), light
+state, and FUN_001D7888, which inserts car +0x308 with a matrix and a priority into the sorted list DAT_006146BC (not
+traced; a lead for the shadow draw, shadows.md).
 
 ### Camera effects: `tune/camera/default.camfx` (`camFX`, registration at 0x519520, vtable entry 0x634B3C)
 
