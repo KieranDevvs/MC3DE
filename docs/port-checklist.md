@@ -45,8 +45,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       wheel probes, suspension, bristle tyres, drivetrain with limited slip, engine/clutch/shifts, automatic gearbox,
       aero, and the body's own velocity step (implicit suspension damping FUN_0057AA18 → FUN_00579E10 including
       its + sign on the linear coupling, speed limits 500 m/s and 4π rad/s; Rapier then only moves and collides
-      the body). Arcade layer ported (rest: GU-17). Remaining: surfaces, body reaction torque, upgrades (stock
-      set only). Interim: gravity (m·9.8·BoundGravity) is added to the body force before the step (where the
+      the body), engine reaction torque, axle anti-roll bars (FUN_0026C190; a missing Axle block uses the data
+      defaults 2.5 / 0.25, whether the game then creates an axle is not traced). Arcade layer ported (rest:
+      GU-17). Remaining: surfaces; upgrades (stock set only: the carcfg +0xDD level needs the garage). Interim: gravity (m·9.8·BoundGravity) is added to the body force before the step (where the
       game applies it is not traced; BoundGravity goes to the instance via inst.vt+0x44).
       Cars without a tune still use the interim Rapier ray-cast vehicle
 - [ ] GU-16 carsim interim choices: per-frame component order (dispatcher not traced); chassis collider = box from axle height to roof (the game's bound

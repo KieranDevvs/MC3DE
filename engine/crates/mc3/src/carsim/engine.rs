@@ -159,8 +159,9 @@ impl Engine {
     }
 
     /// FUN_00262AF0, the engine's per-frame update, with the transmission and the driven axle.
-    /// Not ported: the vibration angle (visual) and the reaction torque on the body in neutral (FUN_0057B080).
-    pub fn step(&mut self, trans: &mut Transmission, axle: &mut Axle, dt: f32) {
+    /// Not ported: the vibration angle (visual only). Returns the body roll acceleration for FUN_0057B080
+    /// (0x26302C: −AngInertia in neutral or with the trans +0x20 flag set, when ω > 1.25·ωidle; otherwise 0).
+    pub fn step(&mut self, trans: &mut Transmission, axle: &mut Axle, dt: f32) -> f32 {
         // Shift handling.
         let request = trans.shift_request;
         if request != 0 && !self.shifting && self.running {
@@ -231,6 +232,11 @@ impl Engine {
             }
         }
         self.finish(dt);
+        if (trans.gear == 1 || trans.block_up_flag()) && self.omega_idle * 1.25 < self.omega {
+            -self.tune.ang_inertia
+        } else {
+            0.0
+        }
     }
 
     pub fn rpm(&self) -> f32 {

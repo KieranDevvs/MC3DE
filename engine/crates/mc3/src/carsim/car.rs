@@ -81,6 +81,28 @@ impl Damper {
     }
 }
 
+/// FUN_0026C190's roll acceleration for one axle (FUN_0057B080 argument). Setup FUN_0026BE60: +0x58 = TorqueCoef,
+/// +0x5C = 2·DampCoef·√TorqueCoef (0 when TorqueCoef ≤ 0). Data defaults FUN_0026C488: 2.5 / 0.25.
+pub fn axle_roll(l: &Wheel, r: &Wheel, tune: &super::tune::AxleTune) -> f32 {
+    let k = tune.torque_coef;
+    if k == 0.0 {
+        return 0.0;
+    }
+    let c = if 0.0 < k { 2.0 * tune.damp_coef * k.sqrt() } else { 0.0 };
+    // FUN_00268418: travel clamped to [−TravelExtent, TravelLimit] minus the suspension offset +0x118, less the
+    // tyre squash min(0.2r, 0.05·r·load/preload) when positive.
+    let h = |w: &Wheel| {
+        let squash = (w.radius * 0.05 * w.load / w.preload).min(w.radius * 0.2).max(0.0);
+        w.travel.min(w.tune.travel_limit).max(-w.tune.travel_extent) - w.offset - squash
+    };
+    let d = h(l) - h(r);
+    // Applied only towards the wheel that is up and in contact (+0x171).
+    if !((0.01 < d && l.on_ground) || (d < -0.01 && r.on_ground)) {
+        return 0.0;
+    }
+    -((d / (l.tune.suspension_extent + l.tune.suspension_limit)) * k + (l.susp_vel - r.susp_vel) * c)
+}
+
 /// Rigid-body angular speed limit (body +0x24 = 0x41490FDB, set by the constructor at 0x5789DC).
 pub const MAX_ANGULAR_SPEED: f32 = 12.566371;
 
@@ -244,7 +266,7 @@ impl CarSim {
         }
 
         // Engine (clutch, shift), drivetrains, tyres, automatic gearbox.
-        self.engine.step(&mut self.trans, &mut self.driven, DT);
+        let reaction = self.engine.step(&mut self.trans, &mut self.driven, DT);
         self.driven.solve(&mut self.wheels, Some(&mut self.engine), Some(&self.trans));
         if let Some(free) = &mut self.free {
             free.solve(&mut self.wheels, None, None);
@@ -252,6 +274,11 @@ impl CarSim {
         body.reset_forces(true);
         body.reset_torques(true);
         self.damper = Damper::default();
+        if reaction != 0.0 {
+            // FUN_0057B080: roll acceleration about the body z axis, scaled by its inertia.
+            let iz = self.mass_properties().principal_inertia().z;
+            body.add_torque(rot * Vec3::Z * (reaction * iz), true);
+        }
         for w in &mut self.wheels {
             // FUN_00269E48 step 1: the suspension damper, integrated implicitly by the body step.
             let dfac = w.tune.suspension_damp_factor;
@@ -268,6 +295,19 @@ impl CarSim {
                 body.add_torque((w.centre - cog_world).cross(f), true);
             }
             w.angle = (w.angle + w.spin * DT) % std::f32::consts::TAU;
+        }
+        // Axles (FUN_0026C190): anti-roll between each axle's left/right wheels (whl0+whl1 AxleFront,
+        // whl2+whl3 AxleBack).
+        let iz = self.mass_properties().principal_inertia().z;
+        for (pair, tune) in [((0usize, 1usize), &self.tune.axle_front), ((2, 3), &self.tune.axle_back)] {
+            if self.wheels.len() <= pair.1 {
+                continue;
+            }
+            let a = tune.clone().unwrap_or(super::tune::AxleTune { torque_coef: 2.5, damp_coef: 0.25 });
+            let s = axle_roll(&self.wheels[pair.0], &self.wheels[pair.1], &a);
+            if s != 0.0 {
+                body.add_torque(rot * Vec3::Z * (s * iz), true);
+            }
         }
         let slips: Vec<f32> = self.wheels.iter().map(|w| w.skid).collect();
         let contacts: Vec<bool> = self.wheels.iter().map(|w| w.on_ground).collect();

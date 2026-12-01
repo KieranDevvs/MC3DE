@@ -98,8 +98,9 @@ MaxHP + BoostHP·(timer/BoostDuration).
   While engaged, the drivetrain sets ω.
 - **Power:** +0x0C = T·ω/746.
 - **Vibration:** the angle approaches 0.05·AngInertia·T/T_opt at 0.5 rad/s, plus random jitter of ±1° (MSVC LCG).
-- **Reaction torque:** in neutral (gear 1) or with the trans flag set, when ω > 1.25·ωidle, a reaction torque
-  −AngInertia·T goes to the body (FUN_0057B080).
+- **Reaction torque:** in neutral (gear 1) or with the trans flag set, when ω > 1.25·ωidle, FUN_0057B080(−AngInertia,
+  body) adds a roll acceleration −AngInertia·Iz about the body z axis (verified at 0x26302C: Ghidra shows an extra
+  factor that the disassembly does not have).
 - **Boost:** the timer counts down and the boost ends at 0.
 
 ## Transmission
@@ -372,6 +373,19 @@ threshold on the contact normal), BB8 = 0.25, BBC = BC0 = 0, BC4 = 0.1.
 3. Set the position to the hit + the car's offset (car +0x50..+0x58).
 4. Zero the velocity and angular velocity (FUN_0057C108 / FUN_0057C1D8 with the zero vector 0x6BBC20).
 5. If the gear is above neutral, select first gear (2).
+
+## Axle (FUN_0026C190, vtable 0x6254F8; AxleFront car +0xF0 = whl0+whl1, AxleBack +0xF4 = whl2+whl3)
+
+Data (FUN_0026C4E0): TorqueCoef +0x00, DampCoef +0x04 (defaults FUN_0026C488: 2.5, 0.25). Setup FUN_0026BE60:
++0x58 = TorqueCoef, +0x5C = 2·DampCoef·√TorqueCoef (0 when TorqueCoef ≤ 0).
+
+Per frame, an anti-roll bar:
+- h(w) = FUN_00268418(w) − squash: travel clamped to [−TravelExtent, TravelLimit] minus +0x118, minus
+  min(0.2r, 0.05·r·load/preload) when positive. d = h(left) − h(right).
+- If TorqueCoef ≠ 0 and (d > 0.01 with the left wheel in contact (+0x171), or d < −0.01 with the right wheel in
+  contact): FUN_0057B080(−(d/(SuspensionExtent + SuspensionLimit)·TorqueCoef + (v_left − v_right)·(+0x5C)), body),
+  a roll acceleration about the body z axis (×Iz). Limits and extents are read from the left wheel's data.
+- The rest positions the visual axle (+0x10 matrix, camber via FUN_0023F088); it has no physics effect.
 
 ## Body frame and centre of mass
 
