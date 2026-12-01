@@ -23,3 +23,7 @@ and +0xE0 → FUN_00466798. It contains the pedestrian skeletons as 0x44-byte bo
 `mped01_root` / `fped01…`, see anim.md) and the models `mped01`, `mped02`, `fped01`, `fped02` with their textures.
 The sub-objects' roles (model set, spawner, sidewalk data, animation set) are the pedestrian system (X-11) and are
 not traced further yet.
+
+The pedestrian bodies are not in the standard compiled-mesh format: `PckMesh.FindEmbedded` finds only 12 tiny or
+empty meshes in `sd_peds.pck` (nothing drawable), so the skinned body meshes use another layout (sub-object +0x24
+FUN_00469F20 or +0x60 FUN_004663A0 are the likely owners). Not decoded yet.
