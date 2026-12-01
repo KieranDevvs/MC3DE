@@ -127,11 +127,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       probably uses view depth; the microprogram is not traced); the lightning
       flash added to the fog colour (FUN_0025BFF8, weather.md "Lightning flash"; the strike trigger is not found) is
       not applied
-- [ ] GU-09 Tyre width: index n -> (205 + 20n) mm. Traced so far: carcfg TireWidth0/1 are u8 at +0x14/+0x15
-      (registration 0x4B0218); no float width table in the executable (0.205/0.225/205.0 absent); the only
-      byte-to-float uses found are the carcfg blend at 0x4CD6C4 (interpolating two configs). The consumer that turns
-      the index into a tyre scale is not found yet (likely in the tyre part build, with TireMdlIdx +0x1D, TireProfile
-      +0x18)
+- [x] GU-09 Tyre width: traced (car-definition.md "Tyre size"): width = 0.195 + 0.02n m (DAT_00619A18, the `tw_195`..
+      `tw_355` names), diameter = rim diameter / profile ratio (FUN_004AF978), and the car draw scales the tyre model
+      by (2 · width, diameter, diameter) (0x2F864C); `CarConfig.TyreWidth` / `TyreDiameter` in the car export
 - [x] GU-10 City blend-pass alpha reference `DAT_00615B3C` = 0xCC in the image (no writer; read at 0x24B9CC and
       0x256984), i.e. AREF 102 of 128 for the foliage pass 0x40
 - [ ] GU-11 Window layer bake in the WPF viewer (mean colour) — viewer only, engine is exact

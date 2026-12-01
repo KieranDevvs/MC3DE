@@ -8,7 +8,7 @@ namespace MC3DE.Formats.Vehicles;
 /// The unsuffixed file is the stock setup; _1.._20 and _dub are preset variants. Index 0 = front axle, 1 = rear.
 /// <code>
 /// RimSize0/1     rim diameter in inches (12-28)
-/// TireWidth0/1   width index 0-8           (inferred: (205 + 20n) mm; 350Z 1/2 = 225/245 like the real car)
+/// TireWidth0/1   width index 0-8           (0.195 + 0.02n m: DAT_00619A18 via FUN_004AFAB0; names tw_195..tw_355)
 /// TireProfile0/1 sidewall index 0-7        slot within the tyre model; tire.ppf inner/outer 0.42 .. 0.83
 /// TireMdlIdx     tyre model 0-10           tire.ppf slot = TireMdlIdx * 8 + TireProfile
 /// RimMdlIdx      rim model                 index among the non-empty slots of rim.ppf
@@ -43,8 +43,23 @@ public sealed class CarConfig
     /// <summary>Rim radius in metres for an axle (0 = front, 1 = rear).</summary>
     public float RimRadius(int axle) => Int($"RimSize{axle}") * 0.0254f / 2;
 
-    /// <summary>Tyre width in metres for an axle (inferred mapping, see the class remarks).</summary>
-    public float TyreWidth(int axle) => (205 + 20 * Int($"TireWidth{axle}")) / 1000f;
+    /// <summary>Tyre widths in metres by TireWidth index (DAT_00619A18, read by FUN_004AFAB0; the names at 0x669BD8
+    /// are tw_195 .. tw_355).</summary>
+    public static readonly float[] Widths = [0.195f, 0.215f, 0.235f, 0.255f, 0.275f, 0.295f, 0.315f, 0.335f, 0.355f];
+
+    /// <summary>Rim-to-tyre diameter ratio by TireProfile (DAT_00669840).</summary>
+    public static readonly float[] ProfileRatios = [0.4155f, 0.4758f, 0.5389f, 0.6f, 0.66f, 0.725f, 0.782f, 0.83f];
+
+    /// <summary>Tyre width in metres for an axle (vehicle +0x12D4 / +0x12CC, set at 0x2C6770).</summary>
+    public float TyreWidth(int axle) => Widths[Math.Clamp(Int($"TireWidth{axle}"), 0, Widths.Length - 1)];
+
+    /// <summary>
+    /// Tyre outer diameter in metres for an axle (FUN_004AF978): the rim diameter (DAT_00669A10[RimSize − 12],
+    /// i.e. inches · 0.0254) divided by the profile's ratio (DAT_00669840[TireProfile]). The car draw scales the
+    /// tyre model by (2 · width, diameter, diameter) (0x2F864C).
+    /// </summary>
+    public float TyreDiameter(int axle) =>
+        Int($"RimSize{axle}") * 0.0254f / ProfileRatios[Math.Clamp(Int($"TireProfile{axle}"), 0, ProfileRatios.Length - 1)];
 
     /// <summary>tire.ppf slot for an axle.</summary>
     public int TyreSlot(int axle) => Int("TireMdlIdx") * 8 + Int($"TireProfile{axle}");

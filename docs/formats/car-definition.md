@@ -128,7 +128,7 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
   | `RimSize0/1` | rim diameter, inches (12-28) |
   | `TireMdlIdx` | tyre model 0-10 (`bfghrch_blk/wo/rl/wl/ww/ws`, `falken_blk`, `nitto_blk`, `pirelli_blk/wo/ws`) |
   | `TireProfile0/1` | sidewall 0-7; `tire.ppf` slot = `TireMdlIdx * 8 + TireProfile` (inner/outer radius 0.42 .. 0.83) |
-  | `TireWidth0/1` | width index 0-8; *inferred* (205 + 20n) mm (350Z 1/2 = 225/245, matching the real car) |
+  | `TireWidth0/1` | width index 0-8 → 0.195 + 0.02n m (DAT_00619A18 via FUN_004AFAB0; UI names `tw_195`..`tw_355` at 0x669BD8, "195 mm Tire Width"...; 350Z 1/2 = 215/235 mm) |
   | `RimMdlIdx` | rim model = index among the **non-empty** `rim.ppf` slots (e.g. 136 -> slot 143) |
 
   The viewer scales the tyre radially to the axle height (rolling radius) and across to the tyre width,
@@ -175,3 +175,20 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
 
 How the colour bytes (X, Y, A) become paint colours (R-11) and how the `…State` bytes select upgrades
 (vehicle-setup.md) is not traced here; the descriptions in brackets come from the field names.
+
+## Tyre size (GU-09)
+
+The car setup (0x2C6764..0x2C6854) stores per axle, from the carcfg:
+- width (vehicle +0x12D4 front / +0x12CC rear) = DAT_00619A18[TireWidth] (FUN_004AFAB0): 0.195, 0.215, ...,
+  0.355 m;
+- the profile (+0x11B8 / +0x11BC) = TireProfile, or, when it is −1, the profile whose rim/diameter ratio best fits
+  the wheel diameter (FUN_004AF8C0 / FUN_004AF900; no shipped carcfg uses −1);
+- the diameter (+0x12D8 / +0x12D0) = FUN_004AF978(RimSize, profile) = DAT_00669A10[RimSize − 12] /
+  DAT_00669840[profile], i.e. the rim diameter (inches · 0.0254) over the profile's rim-to-tyre ratio (0.4155,
+  0.4758, 0.5389, 0.6, 0.66, 0.725, 0.782, 0.83; the tire.ppf slots' inner / outer ratios).
+
+The car draw (0x2F864C) scales the tyre model by (2 · width, diameter, diameter): the tire.ppf models are 0.5 m
+wide and 1 m across, so the tyre's inner opening lands exactly on the rim (350Z 18" with profile 6: 0.585 m
+across). `CarConfig.TyreWidth` / `TyreDiameter`, used by `ModelLoader` for the car's tyres. FUN_00301398 uses the
+width for a wheel-arch clearance offset (half the width beyond the car part's +0x314 → +0x1C / +0x20 limits).
+

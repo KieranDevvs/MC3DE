@@ -16,7 +16,8 @@ public class CarConfigTests
         Assert.Equal("vp_test", cfg["TypeName"]);
         Assert.Equal(-2.5f, cfg.Float("Camber0"));
         Assert.Equal(18 * 0.0254f / 2, cfg.RimRadius(0), 5);
-        Assert.Equal(0.225f, cfg.TyreWidth(0), 5);
+        Assert.Equal(0.215f, cfg.TyreWidth(0), 5);
+        Assert.Equal(18 * 0.0254f / 0.782f, cfg.TyreDiameter(0), 5);
         Assert.Equal(5 * 8 + 6, cfg.TyreSlot(0));
         Assert.Equal(136, cfg.RimModel);
     }

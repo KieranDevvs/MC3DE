@@ -385,9 +385,10 @@ public sealed class ModelLoader
                 var centre = (b.Min + b.Max) / 2;
                 float outer = Math.Max(b.Max.Y - b.Min.Y, b.Max.Z - b.Min.Z) / 2;
                 float inner = tp.Mesh.Vertices.Min(v => new Vector2(v.Position.Y - centre.Y, v.Position.Z - centre.Z).Length());
-                // Tyres are normalised (radius 0.5); the axle height is the rolling radius.
-                float radial = outer > 0 ? w.Y / outer : 1;
-                float widthScale = cfg is not null && b.Max.X > b.Min.X ? cfg.TyreWidth(axle) / (b.Max.X - b.Min.X) : radial;
+                // The car draw (0x2F864C) scales the tyre model by (2 · width, diameter, diameter) from the config
+                // (CarConfig.TyreWidth / TyreDiameter). Without a config the axle height is taken as the radius.
+                float radial = cfg is not null ? cfg.TyreDiameter(axle) : outer > 0 ? w.Y / outer : 1;
+                float widthScale = cfg is not null ? 2 * cfg.TyreWidth(axle) : radial;
                 var mirror = w.X > 0 ? Matrix4x4.CreateScale(-1, 1, 1) : Matrix4x4.Identity;
                 var t = Matrix4x4.CreateTranslation(-centre) * Matrix4x4.CreateScale(widthScale, radial, radial) * mirror * Matrix4x4.CreateTranslation(w);
                 parts.Add(tp with { Transform = t });
