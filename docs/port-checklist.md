@@ -85,7 +85,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       not ported (its trigger, +0x150, is set by impacts not traced yet)
 - [ ] GU-08 Fog: `fog_clamp` read as max fog = 1 - clamp; linear fog curve; additive passes fade with fog
 - [ ] GU-09 Tyre width: index n -> (205 + 20n) mm
-- [ ] GU-10 City blend-pass alpha reference `DAT_00615B3C` assumed equal to the city default 0x6E
+- [x] GU-10 City blend-pass alpha reference `DAT_00615B3C` = 0xCC in the image (no writer; read at 0x24B9CC and
+      0x256984), i.e. AREF 102 of 128 for the foliage pass 0x40
 - [ ] GU-11 Window layer bake in the WPF viewer (mean colour) — viewer only, engine is exact
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics)
 

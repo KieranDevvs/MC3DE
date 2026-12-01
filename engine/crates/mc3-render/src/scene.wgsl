@@ -110,11 +110,23 @@ fn fs_blend_pass(in: VertexOut) -> @location(0) vec4<f32> {
     return fogged(in, c);
 }
 
+// The city blend pass's alpha reference: DAT_00615B3C = 0xCC (no writer in the image), written to the render-state
+// AREF slot by the instance/placement renderer begin (0x256984) and converted as (v + (v >> 7)) >> 1 = 102 of 128.
+const CITY_BLEND_ALPHA_REF: f32 = 102.0 / 128.0;
+
 @fragment
-fn fs_blend_fail(in: VertexOut) -> @location(0) vec4<f32> {
-    // Pass 0x40 with AFAIL = RGB_ONLY: failing texels still blend colour but write no depth.
+fn fs_city_blend_pass(in: VertexOut) -> @location(0) vec4<f32> {
     let c = shade(in);
-    if (c.a > material.alpha_ref) {
+    if (c.a <= CITY_BLEND_ALPHA_REF) {
+        discard;
+    }
+    return fogged(in, c);
+}
+
+@fragment
+fn fs_city_blend_fail(in: VertexOut) -> @location(0) vec4<f32> {
+    let c = shade(in);
+    if (c.a > CITY_BLEND_ALPHA_REF) {
         discard;
     }
     return fogged(in, c);

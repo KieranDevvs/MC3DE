@@ -101,7 +101,9 @@ struct Pipelines {
     opaque: wgpu::RenderPipeline,
     additive: wgpu::RenderPipeline,
     blend_pass: wgpu::RenderPipeline,
-    blend_fail: wgpu::RenderPipeline,
+    /// The city blend pass (0x40) uses its own reference, DAT_00615B3C.
+    city_blend_pass: wgpu::RenderPipeline,
+    city_blend_fail: wgpu::RenderPipeline,
 }
 
 pub struct Renderer {
@@ -214,7 +216,8 @@ impl Renderer {
             opaque: make("opaque", "fs_opaque", None, true),
             additive: make("additive", "fs_additive", Some(additive), false),
             blend_pass: make("blend-pass", "fs_blend_pass", Some(normal), true),
-            blend_fail: make("blend-fail", "fs_blend_fail", Some(normal), false),
+            city_blend_pass: make("city-blend-pass", "fs_city_blend_pass", Some(normal), true),
+            city_blend_fail: make("city-blend-fail", "fs_city_blend_fail", Some(normal), false),
         };
 
         let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -391,8 +394,8 @@ impl Renderer {
                 (Pass::Default, &p.blend_pass),
                 (Pass::Additive, &p.additive),
                 (Pass::Decal, &p.opaque),
-                (Pass::Blend, &p.blend_pass),
-                (Pass::Blend, &p.blend_fail),
+                (Pass::Blend, &p.city_blend_pass),
+                (Pass::Blend, &p.city_blend_fail),
             ];
             for (step, pipeline) in steps {
                 pass.set_pipeline(pipeline);

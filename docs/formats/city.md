@@ -170,7 +170,7 @@ Render-state block slots decoded so far: `0x60` cull (2/1, flipped for reflectio
 -> (v + (v >> 7)) >> 1), `0x78` z test, `0x7C` z write (0 -> `ZBUF.ZMSK`), `0x84` colour mask, `0x8C` PRMODE ABE
 (blend enable), `0x90` AFAIL, `0x94` PRMODE IIP, `0x80`/`0x98` constant colours, `0x10C` dirty mask. The city
 default (`FUN_0024ABC0`) is ATST GREATER, AREF 0x6E (-> 0x37 = 0.43), blend set 0; the blend pass's reference
-`DAT_00615B3C` is assumed to be the same until traced.
+`DAT_00615B3C` is 0xCC (static, never written; read at 0x24B9CC / 0x256984), i.e. AREF 102 = 0.80.
 
 The engine follows this exactly per placed part (`extras.mc3.pass` in the glTF, `mc3_assets::Pass`), in the
 game's pass order, emulating AFAIL = RGB only with two draws (texels above AREF write depth, the rest do not).
