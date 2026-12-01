@@ -1,0 +1,139 @@
+//! Car physics tune as exported by `mc3de audio` to `vehicles/<vp>.physics.json` (MC3DE.Formats VehiclePhysics).
+//! Field names are the game's tune names.
+#![allow(dead_code)]
+
+use anyhow::{Context, Result};
+use serde::Deserialize;
+use std::path::Path;
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct EngineTune {
+    pub ang_inertia: f32,
+    pub max_horse_power: f32,
+    #[serde(rename = "IdleRPM")]
+    pub idle_rpm: f32,
+    #[serde(rename = "OptRPM")]
+    pub opt_rpm: f32,
+    #[serde(rename = "MaxRPM")]
+    pub max_rpm: f32,
+    #[serde(rename = "EngageRPM")]
+    pub engage_rpm: f32,
+    #[serde(rename = "GCL")]
+    pub gcl: f32,
+    pub gear_change_throttle: f32,
+    pub boost_duration: f32,
+    #[serde(rename = "BoostHP")]
+    pub boost_hp: f32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct TransTune {
+    pub manual_num_gears: i32,
+    pub reverse: f32,
+    pub low: f32,
+    pub high: f32,
+    pub upshift_bias: f32,
+    pub downshift_bias_min: f32,
+    pub downshift_bias_max: f32,
+    pub max_downshifts: i32,
+    pub gear_bias: f32,
+    pub gear_change_time: f32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct DrivetrainTune {
+    pub ang_inertia: f32,
+    pub brake_dynamic_coef: f32,
+    pub brake_static_coef: f32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct WheelTune {
+    pub tire_disp_limit_lat: f32,
+    pub tire_disp_limit_long: f32,
+    pub tire_damp_coef_lat: f32,
+    pub tire_damp_coef_long: f32,
+    pub surface_drag_coef_lat: f32,
+    pub surface_drag_coef_long: f32,
+    pub steering_limit: f32,
+    pub camber_limit: f32,
+    pub wobble_limit: f32,
+    pub axle_limit: f32,
+    pub brake_coef: f32,
+    pub handbrake_coef: f32,
+    pub steering_offset: f32,
+    pub travel_limit: f32,
+    pub travel_extent: f32,
+    pub suspension_offset: f32,
+    pub suspension_limit: f32,
+    pub suspension_extent: f32,
+    pub suspension_clamp: f32,
+    pub suspension_factor: f32,
+    pub suspension_damp_coef: f32,
+    pub suspension_damp_factor: f32,
+    pub optimum_slip_percent: f32,
+    pub static_fric: f32,
+    pub sliding_fric: f32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct AxleTune {
+    pub torque_coef: f32,
+    pub damp_coef: f32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct AeroTune {
+    pub ang_c_damp: [f32; 3],
+    pub ang_vel_damp: [f32; 3],
+    pub ang_vel2_damp: [f32; 3],
+    pub drag: f32,
+    pub down: f32,
+}
+
+/// One car-sim tune set (FUN_00261628 fields plus its sub-blocks).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct CarTune {
+    pub model_offset: [f32; 3],
+    pub center_of_mass: [f32; 3],
+    pub mass: f32,
+    pub size: [f32; 3],
+    pub inertia_box: [f32; 3],
+    pub bound_friction: f32,
+    pub bound_elasticity: f32,
+    pub bound_gravity: f32,
+    pub air_gravity: f32,
+    pub drivetrain_type: i32,
+    pub wheel_front: WheelTune,
+    pub wheel_back: WheelTune,
+    pub engine: EngineTune,
+    pub trans: TransTune,
+    pub drivetrain: DrivetrainTune,
+    pub freetrain: DrivetrainTune,
+    pub axle_front: Option<AxleTune>,
+    pub axle_back: Option<AxleTune>,
+    pub aero: AeroTune,
+    pub arcade: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct CarPhysics {
+    pub stock: CarTune,
+    pub max: CarTune,
+}
+
+impl CarPhysics {
+    pub fn load(path: impl AsRef<Path>) -> Result<CarPhysics> {
+        let path = path.as_ref();
+        let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+    }
+}

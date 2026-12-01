@@ -30,8 +30,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       data +0x20), exhaust load = throttle (engine +0x10 / +0x14), gear numbering 0 R / 1 N / 2.. forward
 - [ ] GU-15 Cars without a vehAudio record (all vp_d_* variants, SL500, SL55 AMG): how the game picks their engine
       sound is not traced; they currently have no engine sound
-- [ ] GU-03 RPM source: simulated 6-speed gearbox (ratios, final drive, wheel radius, shift points); idle/opt/max
-      RPM are the 350Z's pack values for every car
+- [ ] GU-03 RPM source: the ported engine and transmission (carsim) with each car's tune now give torque, RPM,
+      gear ratios, shift points and automatic shifting; interim until the drivetrain solver and tyres are ported: the
+      engine is coupled straight to road speed through the gear ratio with a fixed 0.33 m wheel radius, and wheels
+      are assumed gripping and grounded
 - [ ] GU-04 Skid (audWheel) and collision (audImpact) models traced and ported; interim inputs until vehCarSim and
       its collision code are ported: per-wheel slip = |lateral speed| / 8, all wheels grounded, no suspension, burnout
       or surface values; a hit = speed loss > 2.5 m/s in a frame with force 1400 kg x speed lost, never scraping;

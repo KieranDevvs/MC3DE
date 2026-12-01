@@ -5,6 +5,9 @@
 //! automatic gearbox until the game's drivetrain is ported (checklist GU-03). The skid, impact and music
 //! choices are still interim (GU-04, GU-05).
 
+use crate::carsim::engine::{Engine, RAD_TO_RPM};
+use crate::carsim::transmission::Transmission;
+use crate::carsim::tune::{CarPhysics, CarTune};
 use crate::engine_sound::{self, DriveState, EngineVoiceSet, VehicleAudio, VehicleEngineSound};
 use crate::impact_sound::{ImpactAudio, ImpactSound};
 use crate::wheel_sound::{WheelAudio, WheelInput, WheelSound};
@@ -164,45 +167,70 @@ impl SetVoices {
     }
 }
 
-/// Interim drivetrain for the sound inputs until the game's vehCarSim is ported (GU-03): the 350Z's engine
-/// RPMs from its pack, and an automatic gearbox with placeholder ratios.
+/// Sound inputs from the ported engine and transmission (carsim) with the car's own tune. Interim until the
+/// drivetrain solver and tyres are ported (GU-03): the engine is coupled straight to the road speed through the gear
+/// ratio with a fixed wheel radius, and the wheels are assumed gripping and grounded for the automatic gearbox.
 struct InterimDrivetrain {
-    gear: usize,
-    rpm: f32,
+    engine: Engine,
+    trans: Transmission,
+    pub gear: usize,
+    pub rpm: f32,
 }
 
-const GEARS: [f32; 6] = [3.6, 2.2, 1.55, 1.2, 1.0, 0.82];
-const FINAL_DRIVE: f32 = 3.7;
+/// Interim drive-wheel radius (GU-03) until wheel radii come from the car model.
 const WHEEL_RADIUS: f32 = 0.33;
-const IDLE_RPM: f32 = 1000.0;
-const OPT_RPM: f32 = 6000.0;
-const MAX_RPM: f32 = 6800.0;
 
 impl InterimDrivetrain {
+    fn new(tune: &CarTune) -> InterimDrivetrain {
+        let engine = Engine::new(tune.engine.clone());
+        let trans = Transmission::new(tune.trans.clone(), &engine, Some(WHEEL_RADIUS));
+        InterimDrivetrain { rpm: engine.rpm(), gear: 2, engine, trans }
+    }
+
     fn update(&mut self, speed: f32, throttle: f32, dt: f32) -> DriveState {
-        let wheel_rpm = speed.abs() / WHEEL_RADIUS * 60.0 / std::f32::consts::TAU;
-        let mut target = wheel_rpm * GEARS[self.gear] * FINAL_DRIVE;
-        if target > OPT_RPM && self.gear + 1 < GEARS.len() {
-            self.gear += 1;
-            target = wheel_rpm * GEARS[self.gear] * FINAL_DRIVE;
-        } else if target < 2600.0 && self.gear > 0 {
-            self.gear -= 1;
-            target = wheel_rpm * GEARS[self.gear] * FINAL_DRIVE;
+        let e = &mut self.engine;
+        // Engine shift handling (FUN_00262AF0): a shift request starts the GCL timer (×0.25 for a downshift); the
+        // throttle is GearChangeThrottle until it ends, then the request clears.
+        e.throttle = throttle;
+        if self.trans.shift_request != 0 && !e.shifting {
+            e.shift_timer = if self.trans.shift_request < 1 { e.tune.gcl * 0.25 } else { e.tune.gcl };
+            e.shifting = true;
         }
-        if speed.abs() < 6.0 {
-            target = target.max(IDLE_RPM + throttle * 3000.0);
+        if e.shifting {
+            if 0.0 < e.shift_timer {
+                e.shift_timer = (e.shift_timer - dt).max(0.0);
+                e.throttle = e.tune.gear_change_throttle;
+            }
+            if e.shift_timer == 0.0 {
+                e.shifting = false;
+                self.trans.request(0);
+            }
         }
-        let target = target.clamp(IDLE_RPM, MAX_RPM);
-        self.rpm += (target - self.rpm) * (1.0 - (-dt * 8.0).exp());
+        e.update_torque();
+        // Interim coupling (GU-03): ω = |road ω · ratio|, at least ωidle + (ωengage − ωidle)·throttle (drivetrain step 9),
+        // approached at torque_opt / AngInertia per second (FUN_00261BA0).
+        let ratio = self.trans.ratio();
+        let wheel_omega = speed.abs() / WHEEL_RADIUS;
+        let floor = e.omega_idle + (e.omega_engage - e.omega_idle) * e.throttle;
+        let target = (wheel_omega * ratio).abs().clamp(e.omega_idle * 0.5, e.omega_max).max(floor);
+        let rate = e.torque_opt / e.tune.ang_inertia * dt;
+        e.omega = if e.omega < target { (e.omega + rate).min(target) } else { (e.omega - rate).max(target) };
+        e.finish(dt);
+        let slips = [0.0f32; 4];
+        let contacts = [true; 4];
+        self.trans.auto_shift(&self.engine, &slips, &contacts, dt);
+        let e = &self.engine;
+        self.rpm = e.rpm();
+        self.gear = self.trans.gear.max(0) as usize;
         DriveState {
-            rpm: self.rpm,
-            idle_rpm: IDLE_RPM,
-            opt_rpm: OPT_RPM,
-            max_rpm: MAX_RPM,
-            load: throttle,
+            rpm: e.rpm(),
+            idle_rpm: e.omega_idle * RAD_TO_RPM,
+            opt_rpm: e.omega_opt * RAD_TO_RPM,
+            max_rpm: e.omega_max * RAD_TO_RPM,
+            load: if 0.0 < e.torque_opt { e.torque.abs() / e.torque_opt } else { 0.0 },
             throttle,
-            gear: self.gear as i32 + 2,
-            gear_count: GEARS.len() as i32 + 2,
+            gear: self.trans.gear,
+            gear_count: self.trans.count(),
             wheelie: false,
             warble_allowed: true,
             sim_b0: speed.abs(),
@@ -210,7 +238,6 @@ impl InterimDrivetrain {
         }
     }
 }
-
 pub struct EngineSound {
     model: VehicleEngineSound,
     engine_voices: SetVoices,
@@ -230,7 +257,9 @@ impl EngineSound {
         let engine_voices = SetVoices::new(&model.engine, banks);
         let exhaust_voices = SetVoices::new(&model.exhaust, banks);
         log::info!("engine sound {vp}: engine {} / exhaust {} samples", model.engine.data.samples.len(), model.exhaust.data.samples.len());
-        Ok((EngineSound { model, engine_voices, exhaust_voices, drivetrain: InterimDrivetrain { gear: 0, rpm: IDLE_RPM }, previous_distance: None }, audio))
+        let physics = CarPhysics::load(root.join("vehicles").join(format!("{vp}.physics.json")))?;
+        let drivetrain = InterimDrivetrain::new(&physics.stock);
+        Ok((EngineSound { model, engine_voices, exhaust_voices, drivetrain, previous_distance: None }, audio))
     }
 
     /// `distance`: listener (camera) to car, for attenuation and Doppler.
@@ -554,7 +583,7 @@ impl GameAudio {
     }
 
     pub fn status(&self) -> String {
-        let rpm = self.engine.as_ref().map(|e| format!("{:.0} rpm g{}", e.drivetrain.rpm, e.drivetrain.gear + 1)).unwrap_or_default();
+        let rpm = self.engine.as_ref().map(|e| format!("{:.0} rpm g{}", e.drivetrain.rpm, e.drivetrain.gear as i32 - 1)).unwrap_or_default();
         format!("{rpm}  ♪ {}", if self.music.enabled { self.music.title.as_str() } else { "off" })
     }
 }

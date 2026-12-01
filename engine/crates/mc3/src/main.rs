@@ -14,6 +14,7 @@
 //! Drive controls: see `input.rs`; C toggles chase/fly camera; Esc quits.
 
 mod camera;
+mod carsim;
 mod engine_sound;
 mod impact_sound;
 mod input;
