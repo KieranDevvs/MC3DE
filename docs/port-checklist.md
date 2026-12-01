@@ -603,7 +603,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       microcode
 - [ ] X-08 Car physics: integration step, tyre model, suspension, drivetrain, gears, aero, nitrous, damage
 - [ ] X-09 Collision: world vs car, car vs car, car vs props/peds; response and damage
-- [ ] X-10 Special abilities (Agro, Roar, Zone), slipstream, hydraulics, burnouts, two-wheel driving
+- [ ] X-10 Special abilities (Agro, Roar, Zone), slipstream, hydraulics, burnouts, two-wheel driving (started:
+      the ability object car +0x180, its charges and NITRO activation path are mapped, abilities.md "Run-time object";
+      nitrous / slipstream: vehicle-physics.md "Nitrous"; two-wheel driving: the ported arcade lean)
 - [ ] X-11 AI: opponent driving (racing line, rubber-banding, catch-up), traffic, cops/pursuit, peds
 - [ ] X-12 Race logic: checkpoints, laps, positions, finish, resets, wrong-way, out-of-bounds
 - [ ] X-13 Career/progression state machine, unlock conditions, money/rewards

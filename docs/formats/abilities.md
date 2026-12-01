@@ -64,3 +64,19 @@ files' `m_rSlowMotionDuration`, `m_rSlowMotionTimeWarp`, `m_rRiseScaleTimeWarp`,
   class-name token (tune.md), so they load the same; they have no lightning colours, which keep their defaults.)
 
 Behaviour (gauge fill, strikes, time warp, powerup effects) is X-10.
+
+## Run-time object (car +0x180; X-10)
+
+The player-vehicle setup builds it at 0x50BF38: FUN_002DA4B0(obj, owner +0xE8 short, owner, tune = setup arg +0x50 →
++0x80), stored at car +0x180. Fields: +0x04 tune, +0x08 owner, +0x0C id (short), +0x0E maximum charges, +0x10,
++0x12 **charges** (s16), +0x14, +0x20 busy byte.
+
+- Can fire (FUN_002DA558): charges +0x12 > 0 or the flag DAT_0061624E (an unlimited-charges switch), FUN_002DA4C8 false
+  and +0x20 clear. The NITRO action uses it as the second choice when the nitrous (car +0x184) cannot fire and the
+  nitrous object's +0x28 is clear (controls.md §3: flag 0x8), whose consumer FUN_002DABC0 activates it with
+  FUN_002DA940(obj, 1); activation spends one charge (0x2DA9B4).
+- Charges are reset to 0 by the reset at 0x2DA3E8, set (capped by +0x0E) at 0x2DA45C / 0x2DA4A0, and gain one at
+  0x2DB598 (FUN_0x2DB4xx, where the meter fills; the `*StrikeIncrease` / `SpecialAbilityIncreaseRate` fields feed
+  it). Not traced yet: the meter update, the three abilities' effects (Agro strike force / torque, Roar push, Zone
+  time warp) and which ability a car gets.
+
