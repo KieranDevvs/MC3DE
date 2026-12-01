@@ -407,6 +407,15 @@ public sealed class ModelLoader
                 parts.Add(tp with { Transform = t });
 
                 if (rim is not { } rp) continue;
+                if (cfg is not null && wheels.Count != 2)
+                {
+                    // The car parts draw (FUN_00304278, 0x3046EC / 0x30591C) draws the rim (model +0xCC) with the wheel's
+                    // matrix after multiplying its two radial rows by the profile's rim-to-tyre ratio (FUN_002CA708 →
+                    // DAT_00669840): same centre and width scale as the tyre, diameter × ratio = the rim's own size.
+                    float ratio = CarConfig.ProfileRatios[Math.Clamp(cfg.Int($"TireProfile{axle}"), 0, CarConfig.ProfileRatios.Length - 1)];
+                    parts.Add(rp with { Transform = Matrix4x4.CreateScale(widthScale, radial * ratio, radial * ratio) * mirror * Matrix4x4.CreateTranslation(w) });
+                    continue;
+                }
                 var rb = Bounds(rp.Mesh);
                 var rc = (rb.Min + rb.Max) / 2;
                 float rimRadius = Math.Max(rb.Max.Y - rb.Min.Y, rb.Max.Z - rb.Min.Z) / 2;

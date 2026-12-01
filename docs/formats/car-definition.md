@@ -131,8 +131,12 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
   | `TireWidth0/1` | width index 0-8 → 0.195 + 0.02n m (DAT_00619A18 via FUN_004AFAB0; UI names `tw_195`..`tw_355` at 0x669BD8, "195 mm Tire Width"...; 350Z 1/2 = 215/235 mm) |
   | `RimMdlIdx` | rim model = index among the **non-empty** `rim.ppf` slots (e.g. 136 -> slot 143) |
 
-  The viewer scales the tyre radially to the axle height (rolling radius) and across to the tyre width,
-  sizes the rim to `RimSize`, and seats the rim's outer face flush with the tyre's outer sidewall.
+  The car parts draw (FUN_00304278) draws, per wheel, the tyre (model +0xC4 / +0xC8) with the wheel matrix
+  (scaled (2·width, diameter, diameter), see "Tyre size"), the rim (model +0xCC) with the same matrix after its two
+  radial rows are multiplied by the profile's rim-to-tyre ratio (FUN_002CA708 → DAT_00669840; 0x3046EC left,
+  0x30591C right), and the brake (+0xD0) scaled by min(rim inches, cap) × 0.0254. The rim meshes are normalised like
+  the tyres (radius 0.5, width 0.5, centred), so the rim shares the tyre's centre and width and its diameter is
+  diameter × ratio = `RimSize` inches × 0.0254. The export does this for cars; bikes keep a flush-seated rim (GU-33).
 - Rim batches use an `UNPACK S-32` header (`[scale, runtime address]`) instead of `V4-32`; otherwise the
   same compiled-mesh format.
 - Without a config, the rim slot whose texture names contain the car ID (e.g. `whld_rm_cobalt_05_M`) is used.
