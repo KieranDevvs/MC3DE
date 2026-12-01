@@ -252,6 +252,13 @@ pub struct ChaseCamera {
     yaw: f32,
     pos_vel: Vec3,
     ang_vel: (f32, f32),
+    /// Roll (Euler index 2, approaching the goal's 0 at AppRot) and its approach state; only camera effects move it.
+    roll: f32,
+    roll_vel: f32,
+    /// The rendered view (forward, up): the +0x40 matrix after a collision hit (+0x7C), else +0x10.
+    view: Option<(Vec3, Vec3)>,
+    /// +0x7C: the collision pulled the rendered camera in this step.
+    hit: bool,
     fresh: bool,
     /// The rendered position (+0x64, the +0x40 matrix): the tracked one pulled in by collisions (FUN_00593620).
     pub render_position: Vec3,
@@ -290,6 +297,10 @@ impl ChaseCamera {
             yaw: 0.0,
             pos_vel: Vec3::ZERO,
             ang_vel: (0.0, 0.0),
+            roll: 0.0,
+            roll_vel: 0.0,
+            view: None,
+            hit: false,
             fresh: true,
             aspect: 4.0 / 3.0,
             render_position: Vec3::ZERO,
@@ -394,9 +405,12 @@ impl ChaseCamera {
     /// t = tan(fov/2), plus CollideFudge (+0x174).
     pub fn collide(&mut self, cast: Option<CameraCast>, dt: f32) {
         self.render_position = self.position;
+        self.hit = false;
         if self.pov.is_some() {
             return;
         }
+        let f = self.frame();
+        self.view = Some((-f.z, f.y));
         let Some(cast) = cast else { return };
         if self.tune.collide_type != 1 && self.tune.collide_type != 3 {
             return;
@@ -423,6 +437,7 @@ impl ChaseCamera {
         match cast(self.target, delta, radius) {
             Some(frac) => {
                 self.collided = true;
+                self.hit = true;
                 let mut d = frac.clamp(0.0, 1.0) * len;
                 if 0.0 < self.tune.collide_min_dist && d < self.tune.collide_min_dist {
                     d = self.tune.collide_min_dist;
@@ -451,6 +466,7 @@ impl ChaseCamera {
             self.update_pov(&p, car, dt);
             return;
         }
+        self.view = None;
         let t = self.tune.clone();
         // Sense of speed (FUN_0051C7D0).
         let v = if car.reverse { 0.0 } else { car.speed };
@@ -548,7 +564,7 @@ impl ChaseCamera {
         // Smoothing (FUN_005A1840).
         if !t.approach_on {
             self.position = goal;
-            (self.pitch, self.yaw) = (goal_pitch, goal_yaw);
+            (self.pitch, self.yaw, self.roll) = (goal_pitch, goal_yaw, 0.0);
             return;
         }
         let aa = t.app_app_on.then_some(t.app_app);
@@ -581,13 +597,61 @@ impl ChaseCamera {
         let x_rate = if t.app_x_rot == 0.0 { t.app_rot } else { t.app_x_rot };
         approach(gp, t.app_rot_min, dt * x_rate, aa, &mut self.pitch, &mut self.ang_vel.0);
         approach(gy, t.app_rot_min, dt * t.app_rot, aa, &mut self.yaw, &mut self.ang_vel.1);
+        // Roll (index 2) approaches the goal's 0 at AppRot as well (it is only ever non-zero after camera effects).
+        approach(0.0, t.app_rot_min, dt * t.app_rot, aa, &mut self.roll, &mut self.roll_vel);
         self.yaw = (self.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+    }
+
+    /// The tracked matrix (+0x10) as rows x, y, z (back) and position. Chase: from pitch, yaw and roll with the
+    /// FUN_002410D8 basis (x = normalise(z.z, 0, −z.x), y = z × x) turned by the roll about z.
+    pub fn frame(&self) -> crate::camfx::Frame {
+        if self.pov.is_some() {
+            let (f, up) = self.pov_frame;
+            let z = -f;
+            return crate::camfx::Frame { x: up.cross(z), y: up, z, pos: self.position };
+        }
+        let z = Vec3::new(self.yaw.sin() * self.pitch.cos(), -self.pitch.sin(), self.yaw.cos() * self.pitch.cos());
+        let x0 = Vec3::new(z.z, 0.0, -z.x).normalize_or_zero();
+        let y0 = z.cross(x0);
+        let (s, c) = self.roll.sin_cos();
+        crate::camfx::Frame { x: x0 * c + y0 * s, y: y0 * c - x0 * s, z, pos: self.position }
+    }
+
+    /// Camera effects on the tracked matrix after the camera's step (FUN_00518DD8 at 0x5168FC). The change stays in
+    /// the camera's state (the next step smooths from it). The view shows it unless the collision pulled the
+    /// camera in this step (+0x7C: the +0x40 matrix, computed before the effects, is the rendered one).
+    pub fn apply_fx(&mut self, fx: &mut crate::camfx::CamFx, car: Vec3, rand: &mut crate::sound::GameRand) {
+        let mut f = self.frame();
+        fx.apply(&mut f, car, rand);
+        self.position = f.pos;
+        if self.pov.is_some() {
+            self.pov_frame = ((-f.z).normalize_or_zero(), f.y.normalize_or_zero());
+        } else {
+            self.pitch = (-f.z.y).clamp(-1.0, 1.0).asin();
+            self.yaw = f.z.x.atan2(f.z.z);
+            self.roll = f.x.y.atan2(f.y.y);
+        }
+        if !self.hit {
+            self.render_position = self.position;
+            self.view = Some((-f.z, f.y));
+        }
+    }
+
+    /// The rendered up vector.
+    pub fn up(&self) -> Vec3 {
+        if self.pov.is_some() {
+            return self.pov_frame.1;
+        }
+        self.view.map(|v| v.1).unwrap_or_else(|| self.frame().y)
     }
 
     /// The camera's view direction (−z of the pitch/yaw frame).
     pub fn forward(&self) -> Vec3 {
         if self.pov.is_some() {
             return self.pov_frame.0;
+        }
+        if let Some((f, _)) = self.view {
+            return f;
         }
         let z = Vec3::new(self.yaw.sin() * self.pitch.cos(), -self.pitch.sin(), self.yaw.cos() * self.pitch.cos());
         -z
@@ -600,7 +664,8 @@ impl ChaseCamera {
 
     /// The camera matrices at an explicit position and direction (render interpolation).
     pub fn matrices_at(&self, aspect: f32, position: Vec3, forward: Vec3) -> (Mat4, Mat4, Vec3) {
-        let (near, up) = if self.pov.is_some() { (POV_NEAR, self.pov_frame.1) } else { (NEAR, Vec3::Y) };
+        let near = if self.pov.is_some() { POV_NEAR } else { NEAR };
+        let up = self.up();
         (perspective_rh(self.fov.to_radians(), aspect, near, 20000.0), look_to_rh(position, forward, up), position)
     }
 }

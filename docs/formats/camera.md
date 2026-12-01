@@ -214,9 +214,43 @@ traced; a lead for the shadow draw, shadows.md).
 ### Camera effects: `tune/camera/default.camfx` (`camFX`, registration at 0x519520, vtable entry 0x634B3C)
 
 Top level (f32): `CamRotRate` +0x0C, `CamRiseUp` +0x10, `CamRiseDn` +0x14, `CamPitchUp` +0x18, `CamPitchDn` +0x1C.
-Three nested blocks `Shake`, `Rumble`, `DrivingRumble` (0xA8 bytes apart), each with vec3 `CarRotAmp`,
-`CarRotFreq`, `CarRotRandom`, `RotAmp`, `RotFreq`, `RotRandom`, `TranAmp`, `TranFreq`, `TranRandom` and f32
-`Magnitude`; the blocks' base offset is computed in a loop and not resolved here.
+Three nested blocks of 0xA8 bytes (constructor FUN_00518938, block defaults FUN_005189F8): `Shake` +0x20, `Rumble`
++0xC8, `DrivingRumble` +0x170. Block layout: `CarRotAmp` +0x00, `CarRotFreq` +0x0C, `CarRotRandom` +0x18, phase
++0x24; `RotAmp` +0x30, `RotFreq` +0x3C, `RotRandom` +0x48, phase +0x54; `TranAmp` +0x60, `TranFreq` +0x6C,
+`TranRandom` +0x78, phase +0x84; timer +0x90, `Magnitude` +0x94, scale +0x98, rotation / translation rates +0x9C /
++0xA0, state +0xA4 (0 off, 1 timed, 2 continuous). Defaults: frequencies 50 (car rot), (35, 50, 40) (rot),
+(35, 50, 41) (tran), RotAmp (0, 0, 0.02), TranAmp (0.2, 0.15, 0.2), Magnitude 3, scale 2, rates 1.
+
+**Apply FUN_00518DD8(camfx, camera matrix, car position)**, once per frame from the player update (0x5168FC) on
+the current camera's +0x10 matrix, when car +0x15C bit 2 is clear, player +0x51 is set and the camera manager is not
+in a special state (0x5168A0..0x5168DC). Per block: a timed block counts its timer down by 1/60 and turns off at 0;
+k = Magnitude · scale · timer; if k ≠ 0, FUN_00518B88 runs three oscillators (phase += rate · (1/60) · freq;
+out = (sin(phase) · amp + (2r − 1) · random) · k, one `rand()` per axis):
+- c (car rotation, rate 1), r (rotation, rate +0x9C), t (translation, rate +0xA0);
+- with c ≠ 0 and the camera more than √0.02 m from the car: a frame looking from the camera at the car
+  (FUN_002410D8) is turned by c.x about its own x (FUN_0023F1A0), c.z about its own z (FUN_0023F3F0) and c.y about
+  world y (FUN_0023F0F8); the camera moves to car − distance · that frame's z row, and the camera's rows turn by c.y
+  about world y, −c.z about their z and −c.x about their x (the camera orbits the car);
+- then camera = E(r, t) · camera (FUN_0023E2B8), E from FUN_00240040 (rows (cy·cz, cy·sz, −sy),
+  (sx·sy·cz − cx·sz, sx·sy·sz + cx·cz, sx·cy), (cx·sy·cz + sx·sz, cx·sy·sz − sx·cz, cx·cy)) with position t: the
+  camera turns in its own frame and moves along its own axes.
+
+The change stays in the camera's matrix, so a chase camera smooths from it on the next frame; after a collision hit
+(+0x7C) the rendered +0x40 matrix was computed before the effects.
+
+**Who drives the blocks:**
+- `DrivingRumble`: every frame the player update (0x516460..0x516564) calls FUN_00519488(camfx, 2, k) (state 2,
+  timer 1, rates 1) with, when player +0x51 is set (options +0x288 = 1 or 3; the reset sets 1),
+  u = clamp01(speed / (Trans `High` mph · 0.44704)) and the car's rumble values (scale, low, high) from its pack
+  (owner +0x4C is the pack root, 0x50BC2C; root +0x30 → +0x0C / +0x10 / +0x14; 350Z 1.0 / 0.8 / 0.9; 83 of 94
+  cars use low 0.8, 11 use 0.75): k = 0 for u ≤ low, else clamp01((u − low) / (high − low))² · scale; k = 0 while the
+  airtime (car vt+0x38) exceeds 0.1. Skipped when DAT_006199F0 +4 == 3.
+- `Shake`: FUN_005194C8(duration, scale, camfx) starts a timed shake, replacing a weaker one; only the special
+  cameras call it (0x5145E8 from 0x515E60, with their JoltDuration / JoltAmplitude).
+- `Rumble`: FUN_00519488(camfx, 1, 1.0) from an event handler (0x511214, FUN_005145B8); not in free driving.
+
+Ported as `camfx.rs` (`CamFx::apply`, `driving_rumble_scale`) and `ChaseCamera::apply_fx`; the car's rumble values
+are exported as `extras.mc3.drivingRumble` (`CarDefinition.ReadDrivingRumble`).
 
 ## LOOKBACK (FUN_00515900, K-01)
 

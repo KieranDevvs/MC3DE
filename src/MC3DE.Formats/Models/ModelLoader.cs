@@ -29,6 +29,8 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     public IReadOnlyDictionary<string, LayeredMaterial> Layers { get; init; } = new Dictionary<string, LayeredMaterial>();
     /// <summary>Car placement offset along the local z (metres; <see cref="CarDefinition.ReadSpawnShift"/>), cars only.</summary>
     public float? SpawnShift { get; init; }
+    /// <summary>Driving-rumble scale / low / high (<see cref="CarDefinition.ReadDrivingRumble"/>), cars only.</summary>
+    public float[]? DrivingRumble { get; init; }
 
     /// <summary>City bounds from the resident city root (+0x238 min, +0x244 max, x/y/z), cities only: FUN_002580B0
     /// returns them for city index 3 (Tokyo) as the HUD map rectangle; the other cities use built-in tables.</summary>
@@ -407,7 +409,7 @@ public sealed class ModelLoader
         }
         else warnings.Add("Wheel positions not found.");
 
-        return new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) { SpawnShift = CarDefinition.ReadSpawnShift(data) };
+        return new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) { SpawnShift = CarDefinition.ReadSpawnShift(data), DrivingRumble = CarDefinition.ReadDrivingRumble(data) };
     }
 
     /// <summary>City instance objects: { vtable, centre x y z, radius, ptr, LOD mesh pointers... }.</summary>

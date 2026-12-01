@@ -6,7 +6,7 @@ extension. **read**: the tooling or engine code names the extension (parsed and/
 STREAMS.DAT (audio streams), BANKS.DAT (sound banks) and VIDEO/ (movies) are read whole by the `audio`,
 `banks` and `movies` commands and are not listed here.
 
-Files: 16893; read 14693, documented 2200, unhandled 0.
+Files: 16893; read 14697, documented 2196, unhandled 0.
 
 | Extension | Files | Class | Example |
 |---|---|---|---|
@@ -103,7 +103,7 @@ Files: 16893; read 14693, documented 2200, unhandled 0.
 | `.maps` | 5 | read | `tune/controller/default_controls.maps` |
 | `.audbackfire` | 4 | documented | `tune/vehicle/backfireauto.audbackfire` |
 | `.audwheel` | 4 | read | `tune/vehicle/wheel.audwheel` |
-| `.camfx` | 4 | documented | `tune/camera/default.camfx` |
+| `.camfx` | 4 | read | `tune/camera/default.camfx` |
 | `.citywallatune` | 4 | documented | `tune/audio/city/atlanta.citywallatune` |
 | `.colors` | 4 | read | `tune/audio/city/atlanta.colors` |
 | `.gmf` | 4 | documented | `dcl_font_oldenglish_g_ps2.gmf` |

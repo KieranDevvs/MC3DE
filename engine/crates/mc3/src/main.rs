@@ -21,6 +21,7 @@
 //! Drive controls: see `input.rs`; C toggles chase/fly camera; Esc quits.
 
 mod camera;
+mod camfx;
 mod carsim;
 mod data;
 mod debris;
@@ -339,6 +340,8 @@ struct Game {
     /// The car's reverse camera (`<vp>_reverse.camtrackcs`, slot 14) and, while LOOKBACK cuts to it, the chase
     /// camera it replaced (the game keeps its camera objects).
     reverse_tune: Option<ChaseTune>,
+    /// The player's camera effects (`tune/camera/default.camfx`, K-02).
+    camfx: Option<camfx::CamFx>,
     saved_chase: Option<ChaseCamera>,
     looking_back: bool,
     cam_index: usize,
@@ -409,6 +412,7 @@ impl Game {
             chase_tunes: Vec::new(),
             pov_tune: None,
             reverse_tune: None,
+            camfx: None,
             saved_chase: None,
             looking_back: false,
             cam_index: 1,
@@ -496,6 +500,11 @@ impl Game {
                 let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
                 let p = root.join("tune").join("camera").join(format!("{}_reverse.camtrackcs", sound::vp_name(car_path)));
                 Tune::load(&p).ok().map(|t| ChaseTune::from_tune(&t))
+            };
+            game.camfx = {
+                let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+                let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
+                Tune::load(root.join("tune").join("camera").join("default.camfx")).ok().map(|t| camfx::CamFx::from_tune(&t))
             };
             let mut chase = ChaseCamera::new(tune, heading);
             step_camera(&mut chase, &car, &world);
@@ -890,6 +899,14 @@ impl Game {
             self.accumulator -= PHYSICS_DT;
             if let Some(chase) = &mut self.chase {
                 step_camera(chase, car, world);
+                // Camera effects (player update 0x516460..0x516904): the DrivingRumble scale from the speed, then
+                // the active blocks on the current camera.
+                if let (Some(fx), Some(sim), Some(rumble)) = (&mut self.camfx, car.sim.as_ref(), self.car_scene.as_ref().and_then(|s| s.driving_rumble)) {
+                    let k = camfx::driving_rumble_scale(sim.speed, sim.tune.trans.high, rumble, sim.airtime);
+                    fx.blocks[camfx::DRIVING_RUMBLE].set_continuous(k);
+                    let car_pos = world.physics.bodies[car.chassis].translation();
+                    chase.apply_fx(fx, car_pos, &mut self.debris_rand);
+                }
             }
             // The transition keeps updating the old camera and counts its time down (FUN_0031F508).
             if let Some((old, left, _)) = &mut self.cam_blend {

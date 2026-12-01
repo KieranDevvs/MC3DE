@@ -109,6 +109,9 @@ pub struct Scene {
     pub instances: Vec<Instance>,
     /// Cars: the placement shift along the local z (`extras.mc3.spawnShift`, FUN_0051B618; GltfExporter.cs).
     pub spawn_shift: Option<f32>,
+    /// Cars: the driving-rumble scale, low and high top-speed fractions (`extras.mc3.drivingRumble`, pack root
+    /// +0x30; CarDefinition.cs, camera.md "camFX").
+    pub driving_rumble: Option<[f32; 3]>,
     /// Cities: the resident root's bounds (+0x238 min, +0x244 max; `extras.mc3.cityBounds`), the HUD map rectangle
     /// for Tokyo (FUN_002580B0).
     pub city_bounds: Option<[f32; 6]>,
@@ -173,7 +176,15 @@ impl Scene {
             .and_then(|v| v["mc3"]["cityBounds"].as_array().cloned())
             .filter(|a| a.len() == 6)
             .map(|a| std::array::from_fn(|i| a[i].as_f64().unwrap_or(0.0) as f32));
-        let mut scene = Scene { meshes, materials, textures, instances, spawn_shift, city_bounds };
+        let driving_rumble = doc
+            .as_json()
+            .extras
+            .as_ref()
+            .and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok())
+            .and_then(|v| v["mc3"]["drivingRumble"].as_array().cloned())
+            .filter(|a| a.len() == 3)
+            .map(|a| std::array::from_fn(|i| a[i].as_f64().unwrap_or(0.0) as f32));
+        let mut scene = Scene { meshes, materials, textures, instances, spawn_shift, city_bounds, driving_rumble };
         // Primitives without a material get a shared untextured one.
         if scene.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.material == usize::MAX) {
             let fallback = scene.materials.len();

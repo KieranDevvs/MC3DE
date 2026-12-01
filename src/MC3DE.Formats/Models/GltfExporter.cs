@@ -162,7 +162,12 @@ public static class GltfExporter
             ["accessors"] = accessors,
             ["extras"] = new JsonObject { ["source"] = model.TypePath, ["warnings"] = new JsonArray(model.Warnings.Select(w => (JsonNode)w).ToArray()) },
         };
-        if (model.SpawnShift is float shift) ((JsonObject)root["extras"]!)["mc3"] = new JsonObject { ["spawnShift"] = shift };
+        if (model.SpawnShift is float shift)
+        {
+            var mc3 = new JsonObject { ["spawnShift"] = shift };
+            if (model.DrivingRumble is { } r) mc3["drivingRumble"] = new JsonArray(r.Select(v => (JsonNode)v).ToArray());
+            ((JsonObject)root["extras"]!)["mc3"] = mc3;
+        }
         if (model.CityBounds is { } b)
             ((JsonObject)root["extras"]!)["mc3"] = new JsonObject { ["cityBounds"] = new JsonArray(b.Select(v => (JsonNode)v).ToArray()) };
         if (images.Count > 0) { root["images"] = images; root["textures"] = textures; }
