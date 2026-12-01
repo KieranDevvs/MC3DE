@@ -779,7 +779,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] V-04 Handling parity tests against the PS2 (acceleration times, top speed, drift behaviour)
 - [ ] V-05 Nitrous, slipstream, burnout, wheelies/stoppies (bikes), two-wheel driving, hydraulics (started: the
       nitrous object car +0x184, its fire test, burn and thrust are traced, vehicle-physics.md "Nitrous"; two-wheel
-      driving is the ported arcade lean (GU-17); next: the nitrous availability / recharge and tune, then porting)
+      driving is the ported arcade lean (GU-17); nitrous charges only by drafting another vehicle (FUN_002E0B20), so
+      with no traffic / opponents in the engine yet it can never fire: the port waits for AI-02 / AI-03)
 - [ ] V-06 Special abilities: Agro, Roar, Zone (time slow)
 - [ ] V-07 Collisions with world, traffic, props, peds (no injuries), cops (partial: the car's hull bound against the
       city collision, and library props as bodies the car knocks over (W-04, GU-30); traffic, peds and cops open)

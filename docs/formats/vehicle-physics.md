@@ -646,5 +646,15 @@ stored at car +0x184 at 0x50BF7C): +0x04 tune, +0x08 owner, +0x0C player index; 
   throttle (car +0x70) · (wheels in contact / wheel count), along the body's z row (phInst +0x28..+0x30), added with
   FUN_0057AFB0; f = FUN_0041CF50 (not decoded yet). The rest of the update (+0x14 → tune +0x30 at |tune +0x30| /
   tune +0x28 per second, +0x1C = tune +0x3C) drives the visual / audio state.
-- Not traced yet: what sets +0x29 (a nitrous upgrade?) and the recharge, and the tune object's fields / source.
+- Existence: the setup builds the object only when owner +0xE1 is set (0x50BF44), with tune (setup arg +0x50) +0x84.
+- Charge / recharge (rest of FUN_002E0CA8, when not firing and car +0x14C bit 4 clear), with r = tune +0x10 when not
+  yet available, tune +0x14 when available:
+  - FUN_002E0B20 looks for a vehicle to draft (it walks the vehicle list, factor from FUN_002E08B0); when it finds
+    one, or +0x30 is set: charge += (1 / tune +0x0C + 1 / r) · dt · factor; at ≥ 1 the charge is 1, +0x29
+    (available) = 1 and the hold timer +0x2C = tune +0x18;
+  - otherwise, once the hold timer +0x2C has run out: charge −= dt / r (×11 when the speed is below tune +0x1C mph),
+    and at ≤ 0 the nitrous becomes unavailable (FUN_002E12D8);
+  - +0x30 is only ever cleared (constructor 0x2E0824), and the charge starts at 0 (0x2E0810).
+- So **nitrous charges only by drafting another vehicle**; in free roam with no traffic or opponents it never
+  becomes available.
 
