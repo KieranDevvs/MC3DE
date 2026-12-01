@@ -123,6 +123,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       engine's projection (the game reads the camera's fov in degrees at camera +0x19C)
 - [x] GU-24 Particles (`mc3::particles`): the `ptx` tile-sequence flag (params +0x90) — resolved: only the
       constructor writes it (0), so spawns always pick a random tile in StartTextureTile..EndTextureTile
+- [ ] GU-25 Paper debris (`mc3::particles::PaperSystem`): the spawn matrix 0x6BBB70 (BSS, passed elsewhere as the
+      default world matrix to FUN_0052E0C8; its initialiser not found) is taken as the identity, and the general
+      axis-angle rotation FUN_0023F8B8 is assumed to follow the traced Z case (each basis row rotated)
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of
@@ -385,7 +388,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       torque update, draw) traced (particles.md) and the rail width / density bytes read (mc3-assets reflector.rs);
       the `ptx` emitter runtime (spawn, update, colour / radius / rotation over life, both pools) traced and the
       per-emitter simulation ported (`mc3::particles`); the birth-rule (`.asbirthrule`) system's birth / update /
-      draw traced (particles.md) and its birth / spew / update ported (`mc3::particles`); a particle renderer and the effect triggers open)
+      draw traced (particles.md) and its birth / spew / update ported (`mc3::particles`); the roadside paper system's spawn / update / quad ported (`mc3::particles`, GU-25); a particle renderer and the effect triggers open)
 - [ ] X-20 Time of day, weather, lighting/HDR/glow post effects
 - [ ] X-21 Save data layout (memory card) and options
 - [ ] X-22 Replays and photo mode (if present), race editor

@@ -551,9 +551,222 @@ impl BirthSystem {
     }
 }
 
+/// The roadside-debris paper system (FUN_001F0DC8; docs/formats/particles.md "Roadside debris"): tumbling quads
+/// with four independently moving corners. Fields as in the paper params block.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PaperParams {
+    pub air_direction: Vec3,
+    pub gravity: f32,
+    pub wind_force: f32,
+    pub torque_dampen: f32,
+    pub rand_factor: f32,
+    pub wiggle_rate: f32,
+    pub wiggle_amount: f32,
+}
+
+impl PaperParams {
+    /// Constructor 0x1F0DC8 defaults with FUN_001CE108's overrides for the city trash system (no `trash.fx` exists).
+    pub fn city_trash() -> PaperParams {
+        PaperParams {
+            air_direction: Vec3::Y,
+            gravity: f32::from_bits(0xC085999A),
+            wind_force: f32::from_bits(0x40C3BE77),
+            torque_dampen: f32::from_bits(0x3D851EB8),
+            rand_factor: f32::from_bits(0x419B51EC),
+            wiggle_rate: f32::from_bits(0x4016A7F0),
+            wiggle_amount: f32::from_bits(0x3F1AE148),
+        }
+    }
+}
+
+/// One paper particle (the 0x100 record at +0x10).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Paper {
+    /// Basis rows (row-vector convention: world = local.x·rows[0] + local.y·rows[1] + local.z·rows[2] + centre).
+    pub rows: [Vec3; 3],
+    pub centre: Vec3,
+    pub local: [Vec3; 4],
+    pub world: [Vec3; 4],
+    pub phase: [f32; 4],
+    pub velocity: [Vec3; 4],
+    pub spin: Vec3,
+    pub inv_life: f32,
+    pub age: f32,
+    pub tile: u8,
+    pub rgb: [u8; 3],
+    /// Per-particle damping (the system field +0x90 set from `VelocityDamping.x` at the last spawn).
+    pub damping: f32,
+}
+
+/// rand in [−1, 1]: 2r − 1.
+fn signed(rand: &mut GameRand) -> f32 {
+    let r = rand.next() as f32 * (1.0 / 32768.0);
+    r + r - 1.0
+}
+
+/// FUN_0023F088 (M = M · R(angle, axis), rows convention): each basis row rotated by the axis-angle rotation.
+fn rotate_rows(rows: &mut [Vec3; 3], angle: f32, axis: Vec3) {
+    if angle == 0.0 || axis == Vec3::ZERO {
+        return;
+    }
+    let r = glam::Mat3::from_axis_angle(axis.normalize(), angle);
+    for row in rows.iter_mut() {
+        *row = r * *row;
+    }
+}
+
+pub struct PaperSystem {
+    pub params: PaperParams,
+    pub particles: Vec<Paper>,
+    pub capacity: usize,
+}
+
+impl PaperSystem {
+    pub fn new(params: PaperParams, capacity: usize) -> PaperSystem {
+        PaperSystem { params, particles: Vec::with_capacity(capacity), capacity }
+    }
+
+    /// FUN_001F1780 → FUN_001F1B00: one paper from a `ptx` (size `RadiusBirth`, `PositionVar`, `Velocity`,
+    /// `VelocityVar`, `Life` / `LifeVar`, tiles, damping `VelocityDamping.x`) at `position` with colour `rgb` (0..1).
+    /// The spawn matrix is 0x6BBB70, taken as the identity (GU-25).
+    pub fn spawn(&mut self, ptx: &Ptx, position: Vec3, rgb: Vec3, rand: &mut GameRand) {
+        if self.particles.len() >= self.capacity {
+            return;
+        }
+        let (pv, size) = (ptx.position_var, ptx.radius_birth);
+        let mut centre = Vec3::new(
+            position.x + pv.x * signed(rand),
+            position.y + pv.y * signed(rand),
+            position.z + pv.z * signed(rand),
+        );
+        let local = [
+            Vec3::new(-size.x, size.y, 0.0),
+            Vec3::new(size.x, size.y, 0.0),
+            Vec3::new(-size.x, -size.y, 0.0),
+            Vec3::new(size.x, -size.y, 0.0),
+        ];
+        let r = rand.next() as f32 * (1.0 / 32768.0);
+        let life = (ptx.life + r * (ptx.life_var - -ptx.life_var) + -ptx.life_var).max(0.0);
+        let ax = signed(rand);
+        let az = signed(rand);
+        let angle = signed(rand);
+        let mut rows = [Vec3::X, Vec3::Y, Vec3::Z];
+        rotate_rows(&mut rows, angle, Vec3::new(ax, 0.0, az));
+        centre.x += spread(rand, pv.x);
+        centre.y += spread(rand, pv.y);
+        centre.z += spread(rand, pv.z);
+        let mut phase = [0.0; 4];
+        let mut world = [Vec3::ZERO; 4];
+        let mut velocity = [Vec3::ZERO; 4];
+        for i in 0..4 {
+            phase[i] = rand.next() as f32 * (1.0 / 32768.0) * 6.28 - 3.14;
+            world[i] = local[i].x * rows[0] + local[i].y * rows[1] + local[i].z * rows[2] + centre;
+            velocity[i] = Vec3::new(
+                spread(rand, ptx.velocity_var.x) + ptx.velocity.x,
+                spread(rand, ptx.velocity_var.y) + ptx.velocity.y,
+                spread(rand, ptx.velocity_var.z) + ptx.velocity.z,
+            );
+        }
+        let range = (ptx.end_tile as i32 - ptx.start_tile as i32 + 1).max(1);
+        let tile = (rand.next() as i32 % range + ptx.start_tile as i32) as u8;
+        let rgb = [(rgb.x * 255.0) as i32 as u8, (rgb.y * 255.0) as i32 as u8, (rgb.z * 255.0) as i32 as u8];
+        self.particles.push(Paper {
+            rows,
+            centre,
+            local,
+            world,
+            phase,
+            velocity,
+            spin: Vec3::ZERO,
+            inv_life: 1.0 / life,
+            age: 0.0,
+            tile,
+            rgb,
+            damping: ptx.velocity_damping.x,
+        });
+    }
+
+    /// FUN_001F18A0 / FUN_001F2450.
+    pub fn update(&mut self, dt: f32, rand: &mut GameRand) {
+        let q = self.params.clone();
+        self.particles.retain_mut(|p| {
+            p.age += dt * p.inv_life;
+            if p.age > 1.0 {
+                return false;
+            }
+            let n = p.rows[2];
+            let mut sum = Vec3::ZERO;
+            for v in p.velocity.iter_mut() {
+                v.y += q.gravity * dt;
+                let lift = q.wind_force * (-n.z * q.air_direction.z + -n.y * q.air_direction.y + -n.x * q.air_direction.x);
+                let rx = spread(rand, q.rand_factor);
+                let ry = spread(rand, q.rand_factor);
+                let rz = spread(rand, q.rand_factor);
+                *v += dt * (lift * -n + Vec3::new(rx, ry, rz));
+                *v -= *v * p.damping * dt;
+                sum += *v;
+            }
+            let mut torque = Vec3::ZERO;
+            for i in 0..4 {
+                torque += (p.world[i] - p.centre).cross(p.velocity[i]);
+            }
+            p.spin += dt * q.torque_dampen * torque;
+            rotate_rows(&mut p.rows, p.spin.x, Vec3::X);
+            rotate_rows(&mut p.rows, p.spin.y, Vec3::Y);
+            rotate_rows(&mut p.rows, p.spin.z, Vec3::Z);
+            p.centre += dt * sum * 0.25;
+            if p.centre.y < 0.25 {
+                p.centre.y = 0.25;
+            }
+            for i in 0..4 {
+                p.phase[i] += q.wiggle_rate * dt;
+                let l = p.local[i];
+                p.world[i] = l.x * p.rows[0] + l.y * p.rows[1] + l.z * p.rows[2] + p.centre;
+            }
+            true
+        });
+    }
+
+    /// FUN_001F2A90's vertices: corners with z += sin(phase) · WiggleAmount, and the colour
+    /// c / 2 · (1 + max(0, rows[1].y)) as 0..255 bytes (alpha 0x80 = PS2 opaque).
+    pub fn quad(&self, p: &Paper) -> ([Vec3; 4], [u8; 4]) {
+        let mut v = p.world;
+        for i in 0..4 {
+            v[i].z += p.phase[i].sin() * self.params.wiggle_amount;
+        }
+        let up = p.rows[1].y.max(0.0);
+        let c = |x: u8| (x as f32 * 0.5 * up + x as f32 * 0.5) as i32 as u8;
+        (v, [c(p.rgb[0]), c(p.rgb[1]), c(p.rgb[2]), 0x80])
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paper_spawns_flutters_and_expires() {
+        let leaves = Ptx { radius_birth: Vec2::splat(0.19), life: 4.0, life_var: 0.0, velocity: Vec3::new(0.0, 3.3, 0.0), start_tile: 45, end_tile: 47, ..Ptx::default() };
+        let mut sys = PaperSystem::new(PaperParams::city_trash(), 64);
+        let mut rand = GameRand::new(3);
+        sys.spawn(&leaves, Vec3::new(10.0, 1.0, 5.0), Vec3::splat(0.5), &mut rand);
+        let p = sys.particles[0];
+        assert!((45..=47).contains(&p.tile));
+        assert_eq!(p.rgb, [127; 3]);
+        assert!((p.centre - Vec3::new(10.0, 1.0, 5.0)).length() < 1e-6);
+        for _ in 0..60 {
+            sys.update(1.0 / 60.0, &mut rand);
+        }
+        let p = sys.particles[0];
+        assert!((p.age - 0.25).abs() < 1e-4);
+        assert!(p.centre.y >= 0.25);
+        // Corners stay rigid around the centre.
+        assert!(((p.world[0] - p.world[3]).length() - 2.0 * 0.19 * 2f32.sqrt()).abs() < 1e-3);
+        for _ in 0..200 {
+            sys.update(1.0 / 60.0, &mut rand);
+        }
+        assert!(sys.particles.is_empty());
+    }
 
     #[test]
     fn birth_rule_reads_and_bounces() {
