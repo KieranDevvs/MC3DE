@@ -263,8 +263,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-70 Race definitions (`.rac` 925, `.srac`, `tune/race/*.race`), checkpoints (`tune/checkpoint`)
       (partial: `.rac` parser FUN_003D49D0 and the checkpoint record traced, docs/formats/race.md)
 - [ ] F-71 Race playback/ghost or AI path data (`.play` 1,366?) identified
-- [ ] F-72 Race info (`.rinf` 927), autocross (`.autox`), resets (`.reset`) (partial: `.reset` decoded (FUN_003D59E0,
-      `mc3_assets::reset`) and used for the spawn; `.rinf` and `.autox` open)
+- [x] F-72 Race info (`.rinf` 927), autocross (`.autox`), resets (`.reset`): all three readers traced (race.md);
+      `.reset` parsed by the engine and used for the spawn; using race info and autocross times waits on race logic
+      (X-12); the full race record comes from `.locinf` (F-75)
 - [ ] F-73 Career progression (`tune/progress/*.progress`, `flow.progress`, `.mediator`, rewards, rubber-banding,
       dynamic difficulty)
 - [ ] F-74 Unlock/condition files (`*unlocked`, `100percent*`, side quests, clubs, tutorials, `.conditions`)

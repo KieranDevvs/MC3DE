@@ -54,7 +54,74 @@ AI routes get their own lap count through FUN_00407C88 (+0x14 laps, +0x16 laps �
 (+0x98/+0xA0 lap values, per-lap times +0xC0..) and the race manager at +0xE8 (+0x12E0), filled by an event path
 still to trace.
 
-## `.rinf`
+## `.rinf` (FUN_004BE080 → FUN_004BE178)
 
-Race info summary (City, Time, Weather, RaceType, densities, ForcedCar, StartBeaconPosition, OpponentCount, NumLaps,
-CutSceneBitMask, car type lists); the same fields as the `.locinf` blocks (docs: F-72).
+Loaded from `tune/race/<city>` by the race's name. Keyword matching is case-insensitive (FUN_00432850), so the
+files' `City`/`Time`/… match the reader's lower-case keys.
+
+```
+City atlanta
+Time midnight
+Weather clear
+RaceType autocross
+AmbientDensity 0.000000
+PedDensity 0.000000
+ForcedCar Default
+StartBeaconPosition -413.228821 0.017578 -612.910156
+OpponentCount 1
+NumLaps 3
+CutSceneBitMask 0
+NonCopetitorCarTypes 0 { }
+CopCarTypes 0 { }
+```
+
+This reader keeps only four values: city → +0x00 (index into the 6-entry city table at DAT_00619D4C, 0x4C bytes
+each), time → +0x04 (`dawn`, `midnight`, `dusk` = 0, 1, 2; table 0x619B48), weather → +0x08 (`clear`, `cloudy`,
+`rainy`; 0x619B58), race type → +0x18 (23 names at 0x619C20, below). `AmbientDensity`, `PedDensity`, `ForcedCar`
+and `StartBeaconPosition` are read when present and dropped; the rest of the file is not read. It then sets +0x47
+= 0xFF, +0x48 = 0, +0x14 = 1, and +0x1C = 1 for race types 10, 11, 15 and 20. An unknown name hangs the game
+(debug trap loop).
+
+Race types: 0 `roam`, 1 `find_hook`, 2 `hookman_cruise`, 3 `follow`, 4 `cp_unordered`, 5 `cp_unordered_time_local`,
+6 `cp_unordered_time_global`, 7 `cp_ordered`, 8 `cp_ordered_time_local`, 9 `cp_ordered_time_global`,
+10 `capture_the_flag`, 11 `trial`, 12 `survival`, 13 `tag`, 14 `keepaway`, 15 `bomb_tag`, 16 `lose_the_cops`,
+17 `destroy`, 18 `frenzy`, 19 `last_man_out`, 20 `paint`, 21 `autocross`, 22 `ordered_track`.
+
+The full set of fields is read from the `.locinf` race blocks by FUN_004B8148 (F-75): race type +0x00, ambient /
+ped density +0x04 / +0x08 (through FUN_004B97E0), weather +0x0C (u8), time +0x0D (u8), total cars +0x0E =
+opponents + non-competitors + cops, `OpponentCount` +0x0F (default 0), `NumLaps` +0x10 (default 1),
+`StartBeaconPosition` +0x14 (default (50, 0, 0)), `CutSceneBitMask` +0x27 (default 0), then each
+`NonCopetitorCarTypes` / `CopCarTypes` name resolved to a car index (FUN_004B2A90) and added with flag 0 / 1
+(FUN_004B9B00). Counts in the shipped `.rinf` files: all 927 have the first nine keys, 923 `NumLaps`, 913 the car
+type lists, 265 `CutSceneBitMask`, 14 `CopCount` (not a key either reader knows).
+
+## `.autox` (FUN_003F1CC0)
+
+Autocross target times, `tune/race/<city>/autox/<difficulty>/<race>.autox`, one line per car:
+
+```
+vp_350z_04 0 2 11.133163 23.732971
+vp_350z_04 100 2 9.933182 22.032997
+```
+
+`<car> <level> <count> <times…>`: the car name is resolved to its index (FUN_004B2A90; unknown names are skipped),
+level 0 fills the car's first set and any other value (the files use 100) the second; each time goes through
+FUN_005509B8. Storage: world +0x12F0, 0xA0 bytes per car (DAT_006E0174 cars), first set at +0x00 and second at
++0x50, up to 20 floats each, all preset to 120.0. When a level-100 line has fewer values than `count` and its last
+value is not 120, the first 0x50 bytes are copied over the second set before the remaining values are filled.
+
+## `.reset` (FUN_003D59E0, `tune/city/<city>.reset`)
+
+```
+2
+-152.3 0.2 88.0 270 Garage
+0 0 0 0 Origin
+```
+
+A count, then `x y z heading name` per point (heading in degrees, reduced by 360 while above 360, stored in
+radians; name up to 31 characters): positions/headings at world +0x784 (16 bytes each), names +0x788, count
++0x78C. Without a file: two zeroed points. Point 0 ("Garage") is where FUN_003D2CF0 → FUN_003DC558 places the
+player's car when the world starts (several players are spread in a grid around it: rows 6 m apart, columns 2.5-3 m
+apart, per player count); race setup code rewrites point 0 (FUN_003D3A68, FUN_003D49D0, FUN_003DFA68).
+FUN_0051B618 places a car at (position, heading): it shifts it along the rotated local z by
+`bound+0x1C × 0.5 - bound+0x28` and sets the yaw. Engine: `mc3_assets::reset`, used for the spawn (GU-19).
