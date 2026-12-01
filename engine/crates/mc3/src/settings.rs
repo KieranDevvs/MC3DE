@@ -45,6 +45,11 @@ pub struct Settings {
     /// The game's Steering Sensitivity option, −10..10 as its menu shows it (g = n / 10; FUN_0034FD70 steps g by
     /// 0.1 within −1..1; the options reset FUN_004BC790 sets 0).
     pub steering_sensitivity: i32,
+    /// Keyboard rebinding: action name (as in the game's maps: GAS, BRAKE, STEER_LEFT, STEER_RIGHT, HANDBRAKE,
+    /// SHIFT_UP, SHIFT_DOWN, WEIGHT_XFER, LOOKBACK, HORN, CAM_UP, …) → key names (winit `KeyCode` names such as
+    /// "KeyW", "ArrowUp", "Space", "ShiftLeft"). Each listed action's keys replace the ones from the game's PC map
+    /// (`pc_controls_keyboard_only.map`); unlisted actions keep the map's keys. Empty by default.
+    pub key_bindings: std::collections::BTreeMap<String, Vec<String>>,
 }
 
 impl Default for Settings {
@@ -65,6 +70,7 @@ impl Default for Settings {
             manual_transmission: false,
             pad_scheme: "a".into(),
             steering_sensitivity: 0,
+            key_bindings: Default::default(),
         }
     }
 }
@@ -152,5 +158,11 @@ mod tests {
         assert_eq!((s.width, s.height, s.window_mode), (1920, 720, WindowMode::Borderless));
         assert_eq!(s.volume_music, 1.0);
         assert!(s.vsync);
+    }
+
+    #[test]
+    fn key_bindings_parse() {
+        let s: Settings = serde_json::from_str(r#"{ "key_bindings": { "GAS": ["KeyW", "ArrowUp"] } }"#).unwrap();
+        assert_eq!(s.key_bindings["GAS"], vec!["KeyW".to_string(), "ArrowUp".to_string()]);
     }
 }

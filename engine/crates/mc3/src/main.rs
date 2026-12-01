@@ -1738,7 +1738,14 @@ fn main() -> Result<()> {
         let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         let path = root.join("tune").join("controller").join("pc_controls_keyboard_only.map");
-        controlmap::KeyboardMap::load(&path).map_err(|e| log::warn!("keyboard map: {e:#}")).ok()
+        let mut map = controlmap::KeyboardMap::load(&path).map_err(|e| log::warn!("keyboard map: {e:#}")).ok();
+        if !args.settings.key_bindings.is_empty() {
+            let m = map.get_or_insert_with(Default::default);
+            for problem in m.rebind(&args.settings.key_bindings) {
+                log::warn!("settings key_bindings: {problem}");
+            }
+        }
+        map
     };
     let pad_map = {
         let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();

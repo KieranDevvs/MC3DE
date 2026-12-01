@@ -805,8 +805,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       package format yet: P-07)
 - [ ] E-07 Settings file (resolution, window mode, graphics, audio, controls) with in-game options (partial:
       `settings.json` in the user config folder (settings.rs): resolution, windowed/borderless, v-sync, backend,
-      master/music/effects volume, mute; written with defaults on first run. Open: control bindings (the keyboard map
-      comes from `pc_controls_keyboard_only.map`), graphics quality options, in-game options screen (needs R-24))
+      master/music/effects volume, mute, MSAA / render scale / FXAA, manual gearbox, pad scheme (a / b / c), steering
+      sensitivity, and `key_bindings` (action → winit key names, replacing that action's keys from
+      `pc_controls_keyboard_only.map`; unknown actions or keys are logged); written with defaults on first run.
+      Open: in-game options screen (needs R-24))
 - [x] E-08 Logging, crash reports, panic handling (env_logger with `RUST_LOG`; panic hook logs and writes
       `mc3-crash.txt` with a backtrace beside the executable)
 - [ ] E-09 Debug overlay/console (fps, stats, toggles, teleport, time/weather switch) (partial: F3 overlay with fps,

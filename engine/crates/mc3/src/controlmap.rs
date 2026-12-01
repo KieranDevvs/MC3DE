@@ -128,6 +128,32 @@ impl KeyboardMap {
     pub fn keys(&self, action: &str) -> &[KeyCode] {
         self.actions.get(action).map(Vec::as_slice).unwrap_or(&[])
     }
+
+    /// Applies the settings' `key_bindings`: each listed action's keys replace the map's. Returns the problems
+    /// (unknown actions or key names) for logging; a binding with no valid key leaves the action unbound.
+    pub fn rebind(&mut self, bindings: &std::collections::BTreeMap<String, Vec<String>>) -> Vec<String> {
+        let mut problems = Vec::new();
+        for (action, names) in bindings {
+            if !ACTIONS.contains(&action.as_str()) {
+                problems.push(format!("unknown action {action}"));
+                continue;
+            }
+            let keys = names
+                .iter()
+                .filter_map(|n| key_by_name(n).or_else(|| {
+                    problems.push(format!("{action}: unknown key {n}"));
+                    None
+                }))
+                .collect();
+            self.actions.insert(action.clone(), keys);
+        }
+        problems
+    }
+}
+
+/// A key by its winit `KeyCode` name ("KeyW", "ArrowUp", "Space"), among the keys a DirectInput map can bind.
+pub fn key_by_name(name: &str) -> Option<KeyCode> {
+    (0..256).filter_map(dik).find(|k| format!("{k:?}").eq_ignore_ascii_case(name))
 }
 
 /// The actions in the game's control maps.
@@ -222,6 +248,22 @@ pub const PAD_ACTIONS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rebind_replaces_listed_actions_only() {
+        let mut m = KeyboardMap::default();
+        m.actions.insert("GAS".into(), vec![KeyCode::ArrowUp]);
+        m.actions.insert("BRAKE".into(), vec![KeyCode::ArrowDown]);
+        let mut b = std::collections::BTreeMap::new();
+        b.insert("GAS".to_string(), vec!["KeyW".to_string(), "nope".to_string()]);
+        b.insert("FLY".to_string(), vec!["Space".to_string()]);
+        let problems = m.rebind(&b);
+        assert_eq!(m.keys("GAS"), &[KeyCode::KeyW]);
+        assert_eq!(m.keys("BRAKE"), &[KeyCode::ArrowDown]);
+        assert_eq!(problems.len(), 2);
+        assert_eq!(key_by_name("space"), Some(KeyCode::Space));
+    }
+
 
     #[test]
     fn pc_keyboard_map_binds_arrows_and_space() {
