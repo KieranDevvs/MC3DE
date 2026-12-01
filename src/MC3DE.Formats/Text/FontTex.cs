@@ -2,16 +2,20 @@ using System.Buffers.Binary;
 
 namespace MC3DE.Formats.Text;
 
-/// <summary>One glyph: its character, the rectangle in its texture page, and two signed offsets.</summary>
-/// <param name="OffsetA">i8 at +8 (e.g. −14 for most arial12 glyphs: the top relative to the baseline, inferred).</param>
-/// <param name="OffsetB">i8 at +9 (e.g. −3; meaning not traced).</param>
-public readonly record struct Glyph(int Char, int Page, byte X, byte Y, byte Width, byte Height, sbyte OffsetA, sbyte OffsetB);
+/// <summary>One glyph: its character, the rectangle in its texture page, its vertical offset and advance adjustment.</summary>
+/// <param name="OffsetY">i8: added to the line's y (with the font's BaselineOffset) to place the glyph (FUN_002BCxxx draw).</param>
+/// <param name="AdvanceAdjust">i8: the pen advances by Width + AdvanceAdjust + the font's Spacing.</param>
+public readonly record struct Glyph(int Char, int Page, byte X, byte Y, byte Width, byte Height, sbyte OffsetY, sbyte AdvanceAdjust);
 
 /// <summary>
 /// Bitmap fonts (<c>fonts/*.fonttex</c>, 24 files) with texture pages <c>fonts/texture/&lt;font&gt;_NN.tex</c> (and
 /// <c>_NNs.tex</c> companions).
 /// <code>
-/// f32 1.02, u32 header[10]                     header[0] e.g. 16 for arial12 (size), the rest not traced
+/// f32 version (1.02), then (loader FUN_002BC048 → font +0x28..+0x4C; meanings from the draw at 0x2BCxxx):
+///   [0] line height (a newline adds it)     [1] spacing added to every advance   [2] space width ('' backs up a
+///   quarter of it)  [3] fixed cell width for monospaced drawing (glyphs centred in it; = 2·[2] before v1.01)
+///   [4] baseline offset added to glyph y    [5] extra height counted in a block's height
+///   [6..9] outline/shadow margins: when any is non-zero the "_NNs" pages are loaded (v ≥ 1.02 for [4..9])
 /// u32 glyphCount (+0x2C)
 /// glyphCount x { u32 char, u8 x, u8 y, u8 w, u8 h, i8 a, i8 b }      (10 bytes, sorted by char)
 /// u32 pageCount, u32 pageEnd[pageCount]       cumulative glyph counts: glyphs [pageEnd[k-1], pageEnd[k]) are on page k

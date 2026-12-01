@@ -37,12 +37,15 @@ per language block:
 ## Fonts (`fonts/*.fonttex`, 24) — reader `src/MC3DE.Formats/Text/FontTex.cs`
 
 ```
-f32 1.02, u32 header[10]        header[0] = 16 for arial12, 28 for smallspace (size, inferred); rest not traced
+f32 version 1.02, u32 header[10]   loader FUN_002BC048 → font +0x28..+0x4C:
+   [0] line height, [1] spacing added to each advance, [2] space width, [3] fixed cell width (monospace mode;
+   2·[2] for v < 1.01), [4] baseline offset added to glyph y, [5] extra block height, [6..9] outline margins
 u32 glyphCount (+0x2C)
 glyphCount x { u32 char, u8 x, u8 y, u8 w, u8 h, i8 a, i8 b }     10 bytes each, sorted by char
 u32 pageCount, u32 pageEnd[pageCount]                             cumulative glyph counts per texture page
 ```
-Glyph rectangles are in the page texture `fonts/texture/<font>_NN.tex` (each page also has a `_NNs.tex`
-companion; its role is not traced). `a` is −14 for most arial12 glyphs (inferred: top relative to the baseline);
-`b` is not traced. All 24 fonts parse to exactly their file size. Japanese text uses fonts whose glyph sets are not
+Glyph rectangles are in the page texture `fonts/texture/<font>_NN.tex`; the `_NNs.tex` companion pages are loaded
+only when an outline margin ([6..9]) is non-zero (the outlined/shadow variant). Drawing: x advances by
+w + b + [1]; y = line y + a + [4]; a space advances [2] (or [3] in monospace mode, where glyphs are centred in
+cells of [3]); a newline adds [0]. All 24 fonts parse to exactly their file size. Japanese text uses fonts whose glyph sets are not
 covered here yet (F-95).
