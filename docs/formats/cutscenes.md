@@ -39,3 +39,23 @@ Shipped usage: 396 `CAMERA`, 1,777 `ENTITYPOS` and 1,777 `ENTITYANIM` startup ev
 `Bookmarks` and the fields `Id:`, `NumActors:`, `Visible:`, `Letterbox:`, `MarkScene:`, `ParentActor:`,
 `ParentBone:`, `Offset:`, `Type:`, `Duration:`, `AudioStreamName:`, `ClipNear:` and `ClipFar:`, which the shipped
 files do not use.
+
+## Animations (`.anim`, ANI1)
+
+All 465 `.anim` files under `cutscene/` (the `cscamera.anim` cameras and actor animations) are `ANI1` channel
+animations, read by FUN_00457A38 (which also accepts the tags `cmp`, `ani` and `ANI5`) → FUN_004574B8; parsed by
+`mc3_assets::anim1` (every file's size matches its header exactly):
+
+```
+"ANI1"
+u32 flags          bit 0 loop, bit 7 six extra values per frame, sign bit a vec3 after each frame
+u32 frames         -> anim +4
+u32 values         per frame -> anim +6 (10 or 20 in the shipped files)
+f32 x3             -> anim +0x0C, +0x10, +0x14
+frames x (values [+6] floats [+ vec3])   (FUN_00458840)
+```
+
+Shipped: 306 files with flags 0 and 10 values, 59 looping (flags 1) with 10, 33 with flags 0 and 20. The cameras'
+10 values hold e.g. position, rotation, 35.0 (likely the field of view), 1.416, and two unused 0xCDCDCDCD words;
+what each value drives is the cutscene player's (not traced). The 21 `.sanim` files use the tag `aniD`, which this
+loader does not accept.
