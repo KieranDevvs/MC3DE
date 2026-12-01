@@ -7,7 +7,7 @@
 //! Settings: settings.json in the user config folder (settings.rs); options here override it.
 //! Data:   [--data <dir>] engine data (default: MC3_DATA, else the nearest out/engine; see data.rs)
 //!             [--spawn x,z,heading]
-//! Common: [--backend vulkan|dx12|gl|metal] [--size 1280x720] [--shot out.png]
+//! Common: [--backend vulkan|dx12|gl|metal] [--size 1280x720] [--msaa 1|4] [--shot out.png]
 //!         [--simulate steps --throttle -1..1 --steer -1..1]   headless physics run (with --shot)
 //!         [--script "secs:throttle:steer[:hs[:stick_y]];..."] scripted controls for --simulate (h handbrake, s stunt)
 //!         [--tune <dir>] tune folder (default <data>/../assets/tune)   [--switch city,time,weather] (with --shot)
@@ -138,6 +138,7 @@ fn parse_args() -> Result<Args> {
             "--mute" => out.mute = true,
             "--sound-check" => out.sound_check = Some(value()?),
             "--data" => out.data = Some(value()?),
+            "--msaa" => out.settings.msaa = value()?.parse()?,
             "--size" => {
                 let s = value()?;
                 let (w, h) = s.split_once('x').context("--size WxH")?;
@@ -489,7 +490,7 @@ async fn gpu(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> 
 fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: args.backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
     let (adapter, device, queue) = pollster::block_on(gpu(&instance, None))?;
-    let mut renderer = Renderer::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+    let mut renderer = Renderer::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, args.settings.msaa_samples());
     game.upload(&mut renderer, &device, &queue);
     if let Some(s) = &args.switch {
         let v: Vec<&str> = s.split([',', '_']).collect();
@@ -538,7 +539,7 @@ struct Gfx {
     device: wgpu::Device,
     queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
-    depth: wgpu::TextureView,
+    targets: mc3_render::Targets,
     renderer: Renderer,
 }
 
@@ -574,10 +575,10 @@ impl App {
         }
         config.present_mode = if self.args.settings.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
         surface.configure(&device, &config);
-        let mut renderer = Renderer::new(&device, &queue, config.format);
+        let mut renderer = Renderer::new(&device, &queue, config.format, self.args.settings.msaa_samples());
         self.game.upload(&mut renderer, &device, &queue);
-        let depth = mc3_render::create_depth(&device, config.width, config.height);
-        self.gfx = Some(Gfx { window, surface, device, queue, config, depth, renderer });
+        let targets = renderer.create_targets(&device, config.width, config.height);
+        self.gfx = Some(Gfx { window, surface, device, queue, config, targets, renderer });
         Ok(())
     }
 
@@ -648,7 +649,7 @@ impl App {
         self.game.sync(&g.renderer, &g.queue);
         let view = frame.texture.create_view(&Default::default());
         let aspect = g.config.width as f32 / g.config.height.max(1) as f32;
-        g.renderer.render(&g.device, &g.queue, &view, &g.depth, &self.game.frame(aspect));
+        g.renderer.render(&g.device, &g.queue, &view, &g.targets, &self.game.frame(aspect));
         g.queue.present(frame);
     }
 }
@@ -671,7 +672,7 @@ impl ApplicationHandler for App {
                     g.config.width = size.width.max(1);
                     g.config.height = size.height.max(1);
                     g.surface.configure(&g.device, &g.config);
-                    g.depth = mc3_render::create_depth(&g.device, g.config.width, g.config.height);
+                    g.targets = g.renderer.create_targets(&g.device, g.config.width, g.config.height);
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {

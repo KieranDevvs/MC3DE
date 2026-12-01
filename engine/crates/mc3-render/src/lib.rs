@@ -120,10 +120,20 @@ pub struct Renderer {
     white: wgpu::TextureView,
     models: Vec<GpuModel>,
     pub color_format: wgpu::TextureFormat,
+    /// MSAA sample count (1 = off); the frame is resolved into the output view.
+    pub samples: u32,
+}
+
+/// Per-size render targets: depth and, with MSAA, the multisampled colour buffer.
+pub struct Targets {
+    depth: wgpu::TextureView,
+    msaa: Option<wgpu::TextureView>,
 }
 
 impl Renderer {
-    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, color_format: wgpu::TextureFormat) -> Self {
+    /// `samples`: MSAA sample count (1, 2, 4 or 8; values the adapter does not support for the format fall back
+    /// to the largest supported count below them).
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, color_format: wgpu::TextureFormat, samples: u32) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("scene.wgsl"),
             source: wgpu::ShaderSource::Wgsl(include_str!("scene.wgsl").into()),
@@ -205,7 +215,7 @@ impl Renderer {
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
-            multisample: Default::default(),
+            multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some(entry),
@@ -233,7 +243,7 @@ impl Renderer {
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
-            multisample: Default::default(),
+            multisample: wgpu::MultisampleState { count: samples, ..Default::default() },
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
                 entry_point: Some("fs_color_filter"),
@@ -275,7 +285,7 @@ impl Renderer {
             anisotropy_clamp: 16,
             ..Default::default()
         });
-        Self { pipelines, camera_buffer, camera_group, material_layout, sampler, white, models: Vec::new(), color_format }
+        Self { pipelines, camera_buffer, camera_group, material_layout, sampler, white, models: Vec::new(), color_format, samples }
     }
 
     /// Uploads a scene. Its instance transforms start as the scene's and can be replaced with [`Self::set_instances`].
@@ -388,7 +398,32 @@ impl Renderer {
     }
 
     /// Renders all visible models into `color` (format = `color_format`) with the given depth view.
-    pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, color: &wgpu::TextureView, depth: &wgpu::TextureView, frame: &Frame) {
+    /// Render targets for a `width` x `height` output.
+    pub fn create_targets(&self, device: &wgpu::Device, width: u32, height: u32) -> Targets {
+        let (width, height) = (width.max(1), height.max(1));
+        let msaa = (self.samples > 1).then(|| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("msaa colour"),
+                    size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: self.samples,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: self.color_format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default())
+        });
+        Targets { depth: create_depth(device, width, height, self.samples), msaa }
+    }
+
+    pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, output: &wgpu::TextureView, targets: &Targets, frame: &Frame) {
+        let (color, resolve_target) = match &targets.msaa {
+            Some(m) => (m, Some(output)),
+            None => (output, None),
+        };
+        let depth = &targets.depth;
         let uniform = FrameUniform {
             view_proj: frame.view_proj.to_cols_array(),
             sky_view_proj: frame.sky_view_proj.to_cols_array(),
@@ -406,10 +441,11 @@ impl Renderer {
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: color,
                     depth_slice: None,
-                    resolve_target: None,
+                    resolve_target,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color { r: cr as f64, g: cg as f64, b: cb as f64, a: 1.0 }),
-                        store: wgpu::StoreOp::Store,
+                        // The multisampled buffer is only needed until it is resolved.
+                        store: if resolve_target.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store },
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -524,13 +560,13 @@ mod mip_tests {
     }
 }
 
-pub fn create_depth(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
+fn create_depth(device: &wgpu::Device, width: u32, height: u32, samples: u32) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some("depth"),
             size: wgpu::Extent3d { width: width.max(1), height: height.max(1), depth_or_array_layers: 1 },
             mip_level_count: 1,
-            sample_count: 1,
+            sample_count: samples,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
@@ -551,8 +587,8 @@ pub fn render_offscreen(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &R
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
-    let depth = create_depth(device, width, height);
-    renderer.render(device, queue, &target.create_view(&Default::default()), &depth, frame);
+    let targets = renderer.create_targets(device, width, height);
+    renderer.render(device, queue, &target.create_view(&Default::default()), &targets, frame);
 
     let row = (width * 4).div_ceil(256) * 256;
     let readback = device.create_buffer(&wgpu::BufferDescriptor {

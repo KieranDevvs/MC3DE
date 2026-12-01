@@ -23,6 +23,8 @@ pub struct Settings {
     pub height: u32,
     pub window_mode: WindowMode,
     pub vsync: bool,
+    /// Multisample anti-aliasing: 1 (off, as on the PS2) or 4 (the count every wgpu backend supports).
+    pub msaa: u32,
     /// "auto", "vulkan", "dx12", "metal" or "gl".
     pub backend: String,
     /// User volume sliders 0..1, multiplied onto the game's own mixer levels.
@@ -39,6 +41,7 @@ impl Default for Settings {
             height: 720,
             window_mode: WindowMode::Windowed,
             vsync: true,
+            msaa: 1,
             backend: "auto".into(),
             volume_master: 1.0,
             volume_music: 1.0,
@@ -101,6 +104,11 @@ impl Settings {
             *v = if v.is_finite() { v.clamp(0.0, 1.0) } else { 1.0 };
         }
         self
+    }
+
+    /// The MSAA sample count to use: 4 for any value above 1, else 1.
+    pub fn msaa_samples(&self) -> u32 {
+        if self.msaa > 1 { 4 } else { 1 }
     }
 
     pub fn backends(&self) -> wgpu::Backends {

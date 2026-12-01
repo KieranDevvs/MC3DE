@@ -350,7 +350,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-20 Damage deformation and detached parts
 - [ ] R-21 Rear-view mirror render, split-screen viewports (2 players)
 - [ ] R-22 Render scale, MSAA/FXAA, widescreen FOV, uncapped frame rate, V-sync options (partial: v-sync on/off
-      and resolution from settings.json (E-07))
+      (off = uncapped frame rate), resolution and MSAA 1/4 (`msaa`, `--msaa`) from settings.json (E-07); open: render
+      scale, FXAA, widescreen FOV)
 - [ ] R-23 PS2 look parity mode vs enhanced mode (filtering, resolution of effects)
 - [ ] R-24 2D renderer for UI/HUD (sprites, text, vector shapes if the front end needs them)
 - [ ] R-25 Video playback surface (F-110)
