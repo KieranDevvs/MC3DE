@@ -298,7 +298,11 @@ entry (4-D distance over the table) in the mesh code FUN_002AB0C0. The city rend
 table (dirty flag set, then FUN_002ACF48) right before drawing: slots 2 / 3 at 0x24B334, 0x2562EC and the props at
 0x38BEFC. The exported city colours are direct V4-8 RGBA (+ an attribute byte), not indices. VU memory 768+ is
 shared: program 0 reads 4-quad blocks at 768 + a per-vertex index (vertex w) and combines them like a 3 × 4
-transform, and car programs read a 16-entry .w scale at 792 + (attribute & 0xF) (mesh-pck.md). The VU programs' use of the table and whether
+transform, and car programs read a 16-entry .w scale at 792 + (attribute & 0xF) (mesh-pck.md). Programs 6
+(`noise_cn_lighttexgen_dc`, at 0xA4) and 14 (`city_reflect_ci`, at 0xB4) do the same as program 0: vi8 = the
+position's w word, then rows 768..771 + vi8 transform the position and normal. No program has been found
+reading 768+ one quad per colour index. The table's contents are real colours (Atlanta midnight: entry 0
+(0.369, 0.369, 0.369, 0), 24 (0.922, 0.812, 0.667, 1), 255 white; +0x2C and +0x30 are identical in the file). The VU programs' use of the table and whether
 the exported vertex colours go through it are not traced. `Brightness` (+0x134) has no reader found.
 
 The point lights come from object light definitions (0xB0 bytes each: exponent +0x10, range +0x14, colour +0x30,
