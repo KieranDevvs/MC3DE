@@ -269,7 +269,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-73 Career progression (`tune/progress/*.progress`, `flow.progress`, `.mediator`, rewards, rubber-banding,
       dynamic difficulty)
 - [ ] F-74 Unlock/condition files (`*unlocked`, `100percent*`, side quests, clubs, tutorials, `.conditions`)
-      (partial: `tune.conditions` = cruise time-of-day / weather cycle, traced (progress.md); the rest open)
+      (partial: `tune.conditions` (cruise time-of-day / weather cycle), `unlockingrules.csv` reader and
+      `tune.sidequests` traced (progress.md); rule evaluation and the task-script readers open)
 - [x] F-75 Locations (`.loc`, `.locinf`, `.override`) — garages, shops, race starts: readers traced
       (locations.md): per-city race lists with purpose / vehicle-demand weights and the `.locinf` race records, race
       linkages, Hookman encounters, career order; `.override` = road-graph intersection ellipses. Garage and race

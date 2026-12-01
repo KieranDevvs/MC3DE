@@ -43,6 +43,35 @@ pending advance:
 
 The race info for the cruise then takes this time of day and weather (FUN_004C0270 → +0x04 / +0x08).
 
+## `unlockingrules.csv` (FUN_004D3FC8 → FUN_004D7158)
+
+Read with the generic CSV reader (FUN_0055EC78): the first 23 lines are skipped (the file's comment block, which
+is why it warns not to change the number of comment lines), at most 512 rows (0x200), at most 10 conditions per
+row. Per row: column 0 = reward item type, column 1 = reward id; rows with an empty type or id are skipped. The
+pair is converted by the unlocker's vt+0x10 into (type, id) and appended (16-byte entries at +0x04..+0x0C); then
+condition pairs from columns 2/3, 4/5, … are counted up to the first empty type (at most 10) and each converted by
+vt+0x14 into an 8-byte (type, id) array. The rules are then sorted (FUN_005E4150 / FUN_005E4538) and FUN_004D5378
+runs. The reward and condition item types are the ones the file's comment block lists (VP, VP_ARCADE, VAI, H, C,
+NITRO, SST, RACE_C, MONEY, SQ, BO, 2WD, IAC, ZONE, AGRO, ROAR, AI_*, PERF, VISUAL, RAINY_C, CLOUDY_C, GENERIC, task
+types; conditions R, H, C, IR, VP, VAI, CO_MIN, SQ, CPC_MIN, LOGO, FILLER, TCPC_MIN, tasks, GENERIC). Several rows
+for one reward exist in the data (e.g. three for `Chopper_1_part_1`); how rows combine is in the evaluation code,
+not traced yet. The two weather rewards match the cruise weather checks: career flags 0x14 / 0x15 (above).
+
+## `tune.sidequests` (fields FUN_004D1418)
+
+`SideQuests` tune. For the first three cities of the city table and the seven vehicle classes (`culture`, `suv`,
+`performance`, `luxury`, `muscle`, `chopper`, `sportbike`; table 0x619A40): `RacesTotal_<city>_<class>` u8 at
++0x0C + city × 0x0E + class × 2 and `RacesAtATime_<city>_<class>` u8 at +0x0D + …; then per class
+`COAtBegin_<class>` u8 +0x67 + class × 2 and `COAtEnd_<class>` u8 +0x68 + class × 2 (career-order range).
+
+## Task scripts (`tune/progress/taskdata/<type>.<instance>`)
+
+Block files named `<Type>.<Instance> { … }` with `;` comments: `MovieRaceSequence { NumItems n Movie <path> |
+Race <race> … }`, `Mode`, `AnnounceTutorial`, tournaments (`NameShort`, `NameLong`, `Description`, `Image`,
+`AudioAnnounce`, `Prize`, `Reward`, `Opponents { … }`, `EndingMovieIfWon/IfLost`, `Points { … }`), `CareerStart`
+(`NumOpponents`, `Racers { Racer { Name VehicleType CarConfig } }`), `CruiseInGivenCity` (`City`). The per-type
+readers are not traced yet; their names are the condition / reward task types of `unlockingrules.csv`.
+
 ## Open
 
 The remaining files (career flow, tasks, rewards, rubber-banding, dynamic difficulty, side quests, unlock rules)
