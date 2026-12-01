@@ -26,6 +26,7 @@ SCENES = [
     ("atlanta_midnight_fly", ["atlanta_midnight_clear", "--cam", "-150,15,-50,0.6,0.05"]),
     ("atlanta_dawn_fly", ["atlanta_dawn_clear", "--cam", "-150,15,-50,0.6,0.05"]),
     ("tokyo_dusk_rainy_fly", ["tokyo_dusk_rainy", "--cam", "0,40,0,0.8,-0.2"]),
+    ("tokyo_water", ["tokyo_midnight_clear", "--cam", "560,15,-540,0.8,-0.5"]),
     ("atlanta_drive_4s", ["atlanta_midnight_clear", "--car", "vp_350z_04", "--simulate", "240", "--throttle", "1"]),
     ("detroit_garage_street", ["detroit_midnight_clear", "--car", "vp_350z_04", "--simulate", "30"]),
     ("sd_garage_street", ["sd_dawn_clear", "--car", "vp_350z_04", "--simulate", "30"]),

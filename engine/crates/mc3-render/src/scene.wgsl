@@ -204,7 +204,34 @@ fn fs_city_blend_fail(in: VertexOut) -> @location(0) vec4<f32> {
     return fogged(in, c);
 }
 
+// City water (water.shadert, city.md "Water"): passes 2 and 3 sample the base texture with the texture matrix
+// uv * 0.5 + (frac(slides), frac(slidet)), slides = ±frac(0.013 t) + 0.5 (sawtooth), slidet = frac(0.023 t) + 0.5,
+// each blended (Cs − Cd)·As + Cd with Cs = texture × vertex colour and As = texture alpha × vertex alpha × 100/128
+// (basecolor alpha 200 → (200 + 1) >> 1). Two such blends equal one with colour (c3·a3 + c2·a2·(1 − a3)) / a and
+// a = 1 − (1 − a2)(1 − a3), which is what this returns. Pass 1 writes destination alpha only (not drawn).
+fn water(in: VertexOut) -> vec4<f32> {
+    let t = camera.time.x;
+    let v = 0.5 + fract(0.023 * t);
+    let uv2 = in.uv0 * 0.5 + fract(vec2<f32>(0.5 + fract(0.013 * t), v));
+    let uv3 = in.uv0 * 0.5 + fract(vec2<f32>(0.5 - fract(0.013 * t), v));
+    let s2 = textureSample(base_tex, tex_sampler, uv2);
+    let s3 = textureSample(base_tex, tex_sampler, uv3);
+    let a2 = clamp(s2.a * in.color.a * (100.0 / 128.0), 0.0, 1.0);
+    let a3 = clamp(s3.a * in.color.a * (100.0 / 128.0), 0.0, 1.0);
+    let c2 = s2.rgb * in.color.rgb;
+    let c3 = s3.rgb * in.color.rgb;
+    let a = 1.0 - (1.0 - a2) * (1.0 - a3);
+    if (a <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let premul = c3 * a3 + c2 * a2 * (1.0 - a3);
+    return vec4<f32>(clamp(premul / a, vec3<f32>(0.0), vec3<f32>(1.0)), a);
+}
+
 fn shade(in: VertexOut) -> vec4<f32> {
+    if (material.kind == 3u) {
+        return water(in);
+    }
     let base_sample = textureSample(base_tex, tex_sampler, in.uv0 + fract(material.uv_scroll * camera.time.x));
     let window_sample = textureSample(layer_tex, tex_sampler, in.uv1);
     let detail_sample = textureSample(layer_tex, tex_sampler, in.uv0 * material.scale);

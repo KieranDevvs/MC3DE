@@ -105,6 +105,9 @@ public static class GltfExporter
                         ["layerScale"] = new JsonArray(layer.LayerScale.X, layer.LayerScale.Y),
                     },
                 };
+            // City water (water.shadert passes 2 / 3, drawn by the engine in one fragment).
+            if (key is not null && model.WaterMaterials.Contains(key))
+                mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "water" } };
             // Light cards: scroll uv0 by (frac(u*t), frac(v*t)) with t the game clock in seconds (CityMaterials.CardScroll).
             if (key is not null && model.UvScroll.TryGetValue(key, out var uv))
                 mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "card", ["uvScroll"] = new JsonArray(uv.X, uv.Y) } };

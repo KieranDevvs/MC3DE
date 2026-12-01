@@ -45,6 +45,8 @@ pub enum Layer {
     Window { texture: usize, tint: [f32; 4] },
     /// `city_road`: base * (1 - layer(uv0 * scale).a) (alpha-only detail grain).
     Detail { texture: usize, scale: [f32; 2] },
+    /// `water.shadert`: the base texture twice with scrolling UVs, blended over the scene (scene.wgsl `water`).
+    Water,
 }
 
 #[derive(Clone, Debug)]
@@ -97,6 +99,9 @@ pub enum Pass {
     /// City props without lod flags (game pass 0x20): the render-state defaults (0x615D10: normal blend, alpha test
     /// NOTEQUAL 0 with failing texels discarded, z write) plus the prop begin's fogblend on (GU-29).
     PropDefault,
+    /// City water (`water.shadert`): its passes set the defaults state with normal blending (alpha test NOTEQUAL 0,
+    /// failing texels discarded, z write, fog), drawn after the opaque pass.
+    Water,
 }
 
 #[derive(Clone, Debug)]
@@ -244,6 +249,7 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
                 "prop" => Pass::Prop,
                 "propdefault" => Pass::PropDefault,
                 "card" => Pass::Card,
+                "water" => Pass::Water,
                 _ => Pass::Default,
             })
             .unwrap_or_default();
@@ -261,7 +267,9 @@ fn material(m: gltf::Material) -> Result<Material> {
     let mut uv_scroll = [0.0; 2];
     if let Some(extras) = m.extras() {
         let v: serde_json::Value = serde_json::from_str(extras.get())?;
-        if let Some(mc3) = v.get("mc3").filter(|mc3| mc3["kind"] == "card") {
+        if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "water") {
+            layer = Layer::Water;
+        } else if let Some(mc3) = v.get("mc3").filter(|mc3| mc3["kind"] == "card") {
             let s: Vec<f32> = mc3["uvScroll"].as_array().context("uvScroll")?.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect();
             uv_scroll = [*s.first().context("uvScroll")?, *s.get(1).context("uvScroll")?];
         } else if let Some(mc3) = v.get("mc3") {

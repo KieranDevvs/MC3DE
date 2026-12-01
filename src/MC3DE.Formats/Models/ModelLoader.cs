@@ -20,7 +20,7 @@ public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, 
 /// </code>
 /// </summary>
 /// Sky: the "skyhat" meshes (object 0x7A0148: +4 -> name, +0x0C count, +0x10.. meshes), drawn first around the camera.
-public enum CityPass { Opaque, Decal, Additive, Blend, Sky, Prop, Card, PropDefault }
+public enum CityPass { Opaque, Decal, Additive, Blend, Sky, Prop, Card, PropDefault, Water }
 
 /// <summary>A model assembled from a .type at one LOD level.</summary>
 public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnlyList<ModelPart> Parts, IReadOnlyList<string> Warnings)
@@ -30,6 +30,8 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// <summary>Material colour factors (class-2 `hdr_object` base colour, CityMaterials.TemplateTint), keyed by
     /// material texture key; exported as the material's baseColorFactor.</summary>
     public IReadOnlyDictionary<string, Vector4> Tints { get; init; } = new Dictionary<string, Vector4>();
+    /// <summary>Material keys drawn with the city water shader (`water.shadert`, city.md "Water").</summary>
+    public IReadOnlySet<string> WaterMaterials { get; init; } = new HashSet<string>();
     /// <summary>Light-card UV scroll speeds (per second; CityMaterials.CardScroll), keyed by material texture key.</summary>
     public IReadOnlyDictionary<string, Vector2> UvScroll { get; init; } = new Dictionary<string, Vector2>();
     /// <summary>Car placement offset along the local z (metres; <see cref="CarDefinition.ReadSpawnShift"/>), cars only.</summary>
@@ -533,6 +535,10 @@ public sealed class ModelLoader
         int bakedLayers = 0, windowLayersOmitted = 0;
         var layers = new Dictionary<string, LayeredMaterial>();
         var tints = new Dictionary<string, Vector4>();
+        var waterKeys = new HashSet<string>();
+        var waterPasses = new Dictionary<CityPass, int>();
+        int waterMixed = 0;
+        var waterSplits = new Dictionary<int, (Mesh Water, List<string?> WaterTextures, Mesh Others, List<string?> OthersTextures)>();
         string? RawTexture(int obj)
         {
             string key = $"{path}#tex{obj:x}";
@@ -552,6 +558,7 @@ public sealed class ModelLoader
                 if (RawTexture(shader.BaseTexture) is not { } baseKey) return null;
                 _slotTextures[key] = _slotTextures[baseKey];
                 if (shader.Kind == CityShaderKind.Simple && shader.Tint != Vector4.One) tints[key] = shader.Tint;
+                if (shader.Kind == CityShaderKind.Water) waterKeys.Add(key);
                 if (shader.Kind != CityShaderKind.Simple && RawTexture(shader.LayerTexture) is { } layerKey)
                     layers[key] = new LayeredMaterial(shader.Kind, layerKey, shader.Tint, shader.LayerScale);
                 return key;
@@ -686,8 +693,35 @@ public sealed class ModelLoader
                 untexturedMaterials += texList.Count(t => t is null);
                 meshTextures[mesh] = texList;
             }
+            // Water's own passes set normal blending over the slot's state (city.md "Water"): meshes whose
+            // materials are all water draw in the Water pass (the defaults state), right after the opaque pass.
+            bool IsWater(string? t) => t is not null && waterKeys.Contains(t);
+            if (texList.Count > 0 && texList.All(IsWater))
+            {
+                waterPasses[pass] = waterPasses.GetValueOrDefault(pass) + 1;
+                pass = CityPass.Water;
+            }
+            else if (texList.Any(IsWater))
+            {
+                // Meshes mixing water with other materials: the water materials go to the Water pass, the rest stay.
+                waterMixed++;
+                if (!waterSplits.TryGetValue(mesh, out var split))
+                {
+                    var w = Enumerable.Range(0, m.Materials.Count).Where(k => k < texList.Count && IsWater(texList[k])).ToList();
+                    var r = Enumerable.Range(0, m.Materials.Count).Where(k => !w.Contains(k)).ToList();
+                    split = (new Mesh { Vertices = m.Vertices, Materials = w.Select(k => m.Materials[k]).ToList() }, w.Select(k => texList[k]).ToList(),
+                             new Mesh { Vertices = m.Vertices, Materials = r.Select(k => m.Materials[k]).ToList() }, r.Select(k => k < texList.Count ? texList[k] : null).ToList());
+                    waterSplits[mesh] = split;
+                }
+                waterPasses[pass] = waterPasses.GetValueOrDefault(pass) + 1;
+                parts.Add(new ModelPart($"0x{mesh:x}:water", split.Water, transform, split.WaterTextures, CityPass.Water));
+                parts.Add(new ModelPart($"0x{mesh:x}", split.Others, transform, split.OthersTextures, pass));
+                return;
+            }
             parts.Add(new ModelPart($"0x{mesh:x}", m, transform, texList, pass));
         }
+        warnings.Add("water parts (from slot): " + string.Join(", ", waterPasses.Select(kv => $"{kv.Key} {kv.Value}")) +
+                     (waterMixed > 0 ? $"; {waterMixed} of them mixed with other materials (split)" : ""));
         warnings.Add($"colour-table indices: {lightHistogram.Sum()} vertices, {lightHistogram.Take(8).Sum()} in entries 0-7, top: " +
                      string.Join(" ", lightHistogram.Select((c, i) => (c, i)).OrderByDescending(x => x.c).Take(8).Select(x => $"{x.i}:{x.c}")));
         warnings.Add($"{instances} instances, {placements} placements, {cache.Count} meshes, {texturedMaterials} textured / {untexturedMaterials} untextured materials, {bakedLayers} layers baked" +
@@ -711,6 +745,7 @@ public sealed class ModelLoader
         {
             Layers = layers,
             Tints = tints,
+            WaterMaterials = waterKeys,
             UvScroll = uvScroll,
             CityBounds = bounds.All(float.IsFinite) && bounds[0] < bounds[3] && bounds[2] < bounds[5] ? bounds : null,
         };

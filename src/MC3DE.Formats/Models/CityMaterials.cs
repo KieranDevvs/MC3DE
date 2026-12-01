@@ -14,7 +14,7 @@ namespace MC3DE.Formats.Models;
 /// </code>
 /// A material's shader is the entry in the first table that has one; see <see cref="Shader"/> for the per-tag layouts.
 /// </summary>
-public enum CityShaderKind { Simple, Window, Detail, Card }
+public enum CityShaderKind { Simple, Window, Detail, Card, Water }
 
 /// <summary>A parsed city shader: base texture, optional layer texture, layer tint (0..1) and layer UV scale.</summary>
 public sealed record CityShader(CityShaderKind Kind, int BaseTexture, int LayerTexture, Vector4 Tint, Vector2 LayerScale)
@@ -116,6 +116,7 @@ public sealed class CityMaterials
                 DetailTag => new CityShader(CityShaderKind.Detail, baseTex, Tex(o + 12), Vector4.One, new Vector2(F(o + 0x10), F(o + 0x14))),
                 CardTag => new CityShader(CityShaderKind.Card, baseTex, -1, Vector4.One, Vector2.One) { UvScroll = CardScroll(o).Scroll, UvScrollProblem = CardScroll(o).Problem },
                 TintTag => new CityShader(CityShaderKind.Simple, baseTex, -1, TemplateTint(o), Vector2.One),
+                NamedTag when TemplateName(o) == "water.shadert" => new CityShader(CityShaderKind.Water, baseTex, -1, Vector4.One, Vector2.One),
                 _ => new CityShader(CityShaderKind.Simple, baseTex, -1, Vector4.One, Vector2.One),
             };
         }
@@ -142,6 +143,16 @@ public sealed class CityMaterials
             return Vector4.One;
         int a = (int)c.W;
         return new Vector4(c.X / 255f, c.Y / 255f, c.Z / 255f, ((a + 1) >> 1) / 128f);
+    }
+
+    /// <summary>A named (class 1) shader's template file name: a string pointer at +0x28.</summary>
+    private string? TemplateName(int o)
+    {
+        uint p = U32(o + 0x28);
+        if (!Valid(p)) return null;
+        int s = Reb(p), e = s;
+        while (e < _data.Length && e - s < 64 && _data[e] != 0) e++;
+        return e < _data.Length && e > s ? System.Text.Encoding.ASCII.GetString(_data, s, e - s) : null;
     }
 
     private Vector4 Rgba(int o)

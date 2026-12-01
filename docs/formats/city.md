@@ -190,6 +190,15 @@ Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes
   (0x561EDC mirrored, 0x56354C). In rainy variants the constant colour is (0.5 + 0.5 × flash) × 255. Every pack
   has angles and speeds 0 and every skyhat file `offset` 0, so the sky is static; the export now emits only the
   first mesh.
+- Water (`water.shadert`, named class-1 shader 0x7A1F58 with the template name at +0x28; 7 in Atlanta, 10 Detroit,
+  23 San Diego, 54 Tokyo meshes): the record holds the compiled passes (+0x1C pass 1's texture-matrix container,
+  +0x24 → the next pass record: texture slot +0x08, container +0x14, next +0x1C), matching the template's PS2
+  section. Pass 1: colorwrite a, scales / scalet 0.25, slidet sawtooth 1·frac(0.04 t) + 0.5 (destination alpha
+  only). Passes 2 and 3: alphablend, ps2blend Cs Cd As Cd, colorwrite rgb, basecolor (255, 255, 255, 200), scales /
+  scalet 0.5, slides ±frac(0.013 t) + 0.5, slidet frac(0.023 t) + 0.5 (wrapped into [0, 1] by FUN_002AF440), cull
+  none; no alpha test of their own, so the slot's defaults (NOTEQUAL 0, failing texels discarded, z write, fog).
+  The engine draws both blends in one fragment (Pass::Water after the opaque pass; meshes mixing water with other
+  materials are split by material).
 - `tune/<city>_<time>_<weather>.gma` (36 + 4 `_garage`, 768 bytes): three 256-byte ramps (R, G, B; e.g. sd dusk
   clear starts 0, 0, 1, 2, 3, 5 … and ends at 255): per-variant gamma / colour lookup tables. The executable
   contains no `gma` string at all, so the PS2 game never reads them (likely for another platform's build).

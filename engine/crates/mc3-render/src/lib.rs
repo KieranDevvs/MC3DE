@@ -507,6 +507,7 @@ impl Renderer {
                     Layer::None => (0, None, [1.0; 4], [1.0; 2]),
                     Layer::Window { texture, tint } => (1, Some(texture), tint, [1.0; 2]),
                     Layer::Detail { texture, scale } => (2, Some(texture), [1.0; 4], scale),
+                    Layer::Water => (3, None, [1.0; 4], [1.0; 2]),
                 };
                 let flags = m.base.is_some() as u32;
                 let params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags, alpha_ref: CITY_ALPHA_REF, _pad0: 0.0, uv_scroll: m.uv_scroll, _pad: [0.0; 4] };
@@ -711,9 +712,11 @@ impl Renderer {
             // The game's pass order: 0x2 opaque, 0x4 additive, 0x8 decal, 0x40 blend (FUN_0024A810); non-city
             // models (default state) after the opaque pass.
             let p = &self.pipelines;
-            let steps: [(Pass, &wgpu::RenderPipeline); 12] = [
+            let steps: [(Pass, &wgpu::RenderPipeline); 13] = [
                 (Pass::Sky, &p.sky),
                 (Pass::Opaque, &p.opaque),
+                // City water: drawn in the opaque slot with its own blended passes (same state as PropDefault).
+                (Pass::Water, &p.prop_default),
                 (Pass::Train, &p.train_pass),
                 (Pass::Default, &p.blend_pass),
                 // Game pass 0x20 (flagless props) before 0x40 (props with `alpha`).
