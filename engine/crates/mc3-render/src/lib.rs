@@ -26,7 +26,7 @@ struct MaterialParams {
     tint: [f32; 4],
     scale: [f32; 2],
     kind: u32,
-    has_base: u32,
+    flags: u32,
 }
 
 struct GpuPrimitive {
@@ -39,12 +39,14 @@ struct GpuPrimitive {
 /// Draw call: one primitive for a run of instances (instances of a mesh are contiguous in the instance buffer).
 struct Batch {
     primitive: usize,
+    blended: bool,
     instances: std::ops::Range<u32>,
 }
 
 /// GPU-side scene plus the pipeline that draws it.
 pub struct Renderer {
     pipeline: wgpu::RenderPipeline,
+    blended_pipeline: wgpu::RenderPipeline,
     camera_buffer: wgpu::Buffer,
     camera_group: wgpu::BindGroup,
     material_groups: Vec<wgpu::BindGroup>,
@@ -99,8 +101,9 @@ impl Renderer {
             wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2, 4 => Float32x2];
         const INSTANCE_ATTRS: [wgpu::VertexAttribute; 4] =
             wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("scene"),
+        // Opaque/cutout pass, then a blended pass (decals, road markings) without depth writes.
+        let make_pipeline = |blended: bool| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(if blended { "scene-blended" } else { "scene" }),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
                 module: &shader,
@@ -123,8 +126,8 @@ impl Renderer {
             primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
+                depth_write_enabled: Some(!blended),
+                depth_compare: Some(if blended { wgpu::CompareFunction::LessEqual } else { wgpu::CompareFunction::Less }),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
@@ -135,13 +138,20 @@ impl Renderer {
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: color_format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::ALL,
+                    blend: blended.then_some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::COLOR,
                 })],
             }),
             multiview_mask: None,
             cache: None,
         });
+        let pipeline = make_pipeline(false);
+        let blended_pipeline = make_pipeline(true);
+
+        // Blended materials draw after the opaque pass. Until shader type IDs are mapped to their .shadert blend
+        // modes (checklist X-06), every material is drawn PS2-decal style: alpha test against a low reference,
+        // no blending (road markings have low alpha yet show solid on the PS2).
+        let translucent: Vec<bool> = vec![false; scene.materials.len()];
 
         let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("camera"),
@@ -213,7 +223,19 @@ impl Renderer {
                     Layer::Window { texture, tint } => (1, Some(texture), tint, [1.0; 2]),
                     Layer::Detail { texture, scale } => (2, Some(texture), [1.0; 4], scale),
                 };
-                let params = MaterialParams { base_color: m.base_color, tint, scale, kind, has_base: m.base.is_some() as u32 };
+                // Approximation until per-material GS blend/test state is mapped (checklist X-06/X-07, R-08): alpha is
+                // coverage (alpha test) only for binary-alpha textures with real holes (foliage, fences); otherwise
+                // it is ignored (road markings keep their colour where alpha is 0, e.g. the yellow centre line).
+                let cutout = m.base.and_then(|i| scene.textures.get(i)).is_some_and(|t| {
+                    let n = t.rgba.len() / 4;
+                    let zero = t.rgba.chunks_exact(4).filter(|p| p[3] < 8).count();
+                    let full = t.rgba.chunks_exact(4).filter(|p| p[3] > 247).count();
+                    (zero + full) * 5 >= n * 4 && zero * 20 >= n // mostly 0/255 alpha (soft edges allowed), real holes
+                });
+                let zero_alpha = !cutout;
+                let debug_blend = std::env::var_os("MC3_DEBUG_BLENDED").is_some() && translucent.get(materials_index(m, scene)).copied().unwrap_or(false);
+                let flags = m.base.is_some() as u32 | (zero_alpha as u32) << 1 | (debug_blend as u32) << 2;
+                let params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags };
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: None,
                     contents: bytemuck::bytes_of(&params),
@@ -274,17 +296,18 @@ impl Renderer {
                 j += 1;
             }
             for primitive in mesh_primitives[mesh].clone() {
-                batches.push(Batch { primitive, instances: i as u32..j as u32 });
+                batches.push(Batch { primitive, blended: translucent[primitives[primitive].material], instances: i as u32..j as u32 });
             }
             i = j;
         }
+        batches.sort_by_key(|b| b.blended); // opaque first, blended last (stable: keeps scene order)
         let instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("instances"),
             contents: if matrices.is_empty() { &[0u8; 64] } else { bytemuck::cast_slice(&matrices) },
             usage: wgpu::BufferUsages::VERTEX,
         });
 
-        Ok(Self { pipeline, camera_buffer, camera_group, material_groups, primitives, instance_buffer, batches, color_format })
+        Ok(Self { pipeline, blended_pipeline, camera_buffer, camera_group, material_groups, primitives, instance_buffer, batches, color_format })
     }
 
     /// Renders the scene into `color` (format = `color_format`) with the given depth view.
@@ -322,7 +345,12 @@ impl Renderer {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.camera_group, &[]);
             pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
+            let mut blending = false;
             for batch in &self.batches {
+                if batch.blended && !blending {
+                    pass.set_pipeline(&self.blended_pipeline);
+                    blending = true;
+                }
                 let p = &self.primitives[batch.primitive];
                 pass.set_bind_group(1, &self.material_groups[p.material], &[]);
                 pass.set_vertex_buffer(0, p.vertices.slice(..));
@@ -409,6 +437,10 @@ pub fn render_offscreen(
         }
     }
     Ok(out)
+}
+
+fn materials_index(m: &mc3_assets::Material, scene: &Scene) -> usize {
+    scene.materials.iter().position(|x| std::ptr::eq(x, m)).unwrap_or(usize::MAX)
 }
 
 fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {

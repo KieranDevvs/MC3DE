@@ -33,6 +33,23 @@ City instance objects, vtable `0x0079FF88`:
   sliver triangles: Atlanta 123,676 -> 91,818 triangles; triangles > 6x the batch's median vertex spacing
   12,994 -> ~1,000 (mostly genuine long road/wall spans).
 
+## Placed instances (shared buildings, roads, trees)
+
+Besides the `0x79FF88` instances (world-space bounding centre, LOD meshes at `+0x14..+0x24`), most of the city is
+**placed instances** of shared definitions:
+
+```
+placement (tag 0x7A00B8, 0x60 bytes; 3,608 in Atlanta)
+  +0x08 f32 radius   +0x0C u32 index of this placement for its definition
+  +0x10 3x3 rotation, rows (row-vector convention)   +0x34 translation
+  +0x40 world bounding centre (= local centre * R + T)   +0x50/+0x54 links   +0x5C -> definition
+definition: header, then (normally at +0x28) an object tag 0x7A0090:
+  +0x04 local bounding centre, +0x10 radius, +0x14.. LOD meshes, +0x48 name ("a_inst_low_60s_03x")
+```
+
+231 definitions, 3,601 resolvable placements; mesh vertices are relative to the definition's local centre.
+Every one of the 1,353 mesh headers is referenced from one of these two instance types.
+
 ## Textures (decoded) and materials
 
 Solved via the game's per-level texture accessor (`FUN_002b7cd0`), which reads a texture object's

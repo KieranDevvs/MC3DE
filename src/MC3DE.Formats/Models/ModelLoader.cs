@@ -240,6 +240,8 @@ public sealed class ModelLoader
 
     /// <summary>City instance objects: { vtable, centre x y z, radius, ptr, LOD mesh pointers... }.</summary>
     public const uint CityInstanceVtable = 0x0079FF88;
+    public const uint CityPlacementTag = 0x007A00B8;   // placed instance of a shared (0x7A0090) definition
+    public const uint CityInstanceDefTag = 0x007A0090;
 
     /// <summary>City files that can be loaded whole ("resources/city/x.pck:city").</summary>
     public IEnumerable<string> CityPaths => _byPath.Keys
@@ -338,12 +340,50 @@ public sealed class ModelLoader
             }
             if (mesh < 0) continue;
             instances++;
+            AddPart(mesh, Matrix4x4.CreateTranslation(centre));
+        }
+
+        // Placed instanced buildings: records { tag 0x7A00B8, +0x08 radius, +0x10 3x3 rotation (rows), +0x34
+        // translation, +0x40 world centre, +0x5C -> definition } whose definition holds a 0x7A0090 object
+        // { tag, local centre, radius, +0x14.. LOD meshes, +0x48 name }, normally at definition + 0x28.
+        int placements = 0;
+        for (int o = 0x80; o + 0x60 <= data.Length; o += 8)
+        {
+            if (BitConverter.ToUInt32(data, o) != CityPlacementTag) continue;
+            uint defPtr = BitConverter.ToUInt32(data, o + 0x5C);
+            if (defPtr < baseAddr + 0x80 || defPtr - baseAddr + 0x80 >= (uint)data.Length) continue;
+            int def = Reb(defPtr), obj = -1;
+            for (int k = 0; k <= 0x60 && def + k + 0x40 <= data.Length; k += 8)
+                if (BitConverter.ToUInt32(data, def + k) == CityInstanceDefTag) { obj = def + k; break; }
+            if (obj < 0) continue;
+            int mesh = -1;
+            for (int f = 0x14; f <= 0x34 && mesh < 0; f += 4)
+            {
+                uint p = BitConverter.ToUInt32(data, obj + f);
+                if (p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length && headers.Contains(Reb(p))) mesh = Reb(p);
+            }
+            if (mesh < 0) continue;
+            float F(int k) => BitConverter.ToSingle(data, o + k);
+            var transform = new Matrix4x4(
+                F(0x10), F(0x14), F(0x18), 0,
+                F(0x1C), F(0x20), F(0x24), 0,
+                F(0x28), F(0x2C), F(0x30), 0,
+                F(0x34), F(0x38), F(0x3C), 1);
+            if (!float.IsFinite(transform.M41) || new Vector3(transform.M41, transform.M42, transform.M43).Length() > 20000) continue;
+            // Mesh vertices are relative to the definition's local centre (as for 0x79FF88 instances).
+            var localCentre = new Vector3(BitConverter.ToSingle(data, obj + 4), BitConverter.ToSingle(data, obj + 8), BitConverter.ToSingle(data, obj + 12));
+            placements++;
+            AddPart(mesh, Matrix4x4.CreateTranslation(localCentre) * transform);
+        }
+
+        void AddPart(int mesh, Matrix4x4 transform)
+        {
             if (!cache.TryGetValue(mesh, out var m))
             {
                 try { m = PckMesh.ReadAt(data, mesh).ToMesh(); } catch (InvalidDataException) { m = null; }
                 cache[mesh] = m;
             }
-            if (m is null) continue;
+            if (m is null) return;
             if (!meshTextures.TryGetValue(mesh, out var texList))
             {
                 var ids = materials.MaterialIds(mesh);
@@ -352,9 +392,9 @@ public sealed class ModelLoader
                 untexturedMaterials += texList.Count(t => t is null);
                 meshTextures[mesh] = texList;
             }
-            parts.Add(new ModelPart($"0x{mesh:x}", m, Matrix4x4.CreateTranslation(centre), texList));
+            parts.Add(new ModelPart($"0x{mesh:x}", m, transform, texList));
         }
-        warnings.Add($"{instances} instances, {cache.Count} meshes, {texturedMaterials} textured / {untexturedMaterials} untextured materials, {bakedLayers} layers baked" +
+        warnings.Add($"{instances} instances, {placements} placements, {cache.Count} meshes, {texturedMaterials} textured / {untexturedMaterials} untextured materials, {bakedLayers} layers baked" +
                      (pack is null ? " (TEXTURE.DAT .ppf not loaded)" : ""));
         return new Model($"{path}:city", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) { Layers = layers };
     }

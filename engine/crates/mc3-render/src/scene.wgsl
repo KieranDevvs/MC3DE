@@ -13,7 +13,7 @@ struct MaterialParams {
     tint: vec4<f32>,
     scale: vec2<f32>,
     kind: u32,       // 0 simple, 1 window, 2 detail
-    has_base: u32,
+    flags: u32,      // bit 0: has base texture; bit 1: ignore base alpha (texture alpha is all zero)
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -60,8 +60,17 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let detail_sample = textureSample(layer_tex, tex_sampler, in.uv0 * material.scale);
 
     var base = material.base_color;
-    if (material.has_base != 0u) {
+    if ((material.flags & 1u) != 0u) {
         base = base_sample;
+    }
+    // Single-texture materials: PS2 alpha test with a low reference (foliage, fences, signs, road markings).
+    // Layered materials use base alpha as the window mask instead, so they are never cut.
+    var alpha = 1.0;
+    if (material.kind == 0u && (material.flags & 3u) == 1u) {
+        alpha = base.a * in.color.a;
+        if (alpha < 0.1) {
+            discard;
+        }
     }
     var rgb = base.rgb * in.color.rgb;
     if (material.kind == 1u) {
@@ -69,5 +78,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     } else if (material.kind == 2u) {
         rgb = rgb * (1.0 - detail_sample.a);
     }
-    return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0);
+    if ((material.flags & 4u) != 0u) {
+        rgb = vec3<f32>(1.0, 0.0, 1.0); // debug: blended materials
+    }
+    return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), alpha);
 }

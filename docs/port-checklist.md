@@ -16,6 +16,12 @@ controls, at any resolution and frame rate, with no PS2 code or emulation at run
 **Architecture (decided):** Rust engine (`engine/`, wgpu: Vulkan/DX12/Metal/GL); .NET tooling (`src/`) reads the
 disc and exports engine assets. No game data or decompiled game code in the repository.
 
+## Current milestone: Drive in Atlanta
+
+Free-roam Atlanta with the complete city, a player car on the city collision, keyboard/gamepad driving and
+the game's chase camera. Items: F-32, F-36, F-61 (partial), R-05 (Atlanta), I-01, V-01, V-03, K-01.
+The physics model starts simple (V-02 parity comes from X-08 later).
+
 ---
 
 ## 1. Disc, archives and asset pipeline (`P`)
@@ -65,7 +71,9 @@ disc and exports engine assets. No game data or decompiled game code in the repo
 ### City (four cities: Atlanta, Detroit, San Diego, Tokyo)
 - [x] F-30 City resident `.pck`: mesh headers, instance table (651 instances in Atlanta), material tables
 - [x] F-31 City shaders parsed per type: simple, window (UV2 layer), detail (tiled alpha grain)
-- [ ] F-32 City geometry not referenced by the instance table (roads, ground, terrain, missing building pieces)
+- [ ] F-32 City geometry not referenced by the instance table (partial: placed instances `0x7A00B8` -> `0x7A0090`
+      definitions decoded, 3,601 placements of 231 shared buildings/roads/trees; Atlanta 434,670 triangles. Still
+      missing: some ground patches and floating tower sections; lower LODs unused)
 - [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
 - [ ] F-34 Remaining city shader types (`0x007A1FC8` tint, `0x007B21F8`, `water`, `road_reflector`, texture
       scroll/animation, light shafts, flare light maps, specular)
@@ -187,6 +195,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-06 Frustum culling, LOD selection, PVS/occlusion (F-37), draw-call batching
 - [ ] R-07 Texture mipmaps and anisotropic filtering
 - [ ] R-08 Alpha cutout and alpha-blended materials (foliage, fences, glass, decals) with correct sorting
+      (partial: alpha test vs. ignore-alpha chosen per texture by a heuristic; blended pass exists but unused.
+      Real per-material blend/test state not found in shaders, tables, texture headers or VIF DIRECT packets yet)
 - [ ] R-09 All city shader types (F-34): water, reflectors, scrolling/animated textures, light shafts, specular
 - [ ] R-10 Daytime window reflections (`city_window_daytime`: env-map + `city_reflect_ci`)
 - [ ] R-11 Car paint (`carpaint`, 3-pass, metal flake, fresnel env-map), chrome, glass, decals, vinyls, carbon fibre
@@ -314,8 +324,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 ## 16. Multiplayer (`M`)
 
 - [ ] M-01 Local split-screen (2 players), all supported modes
-- [ ] M-02 Decision on online play (PS2 used DNAS/GameSpy, now dead): drop, LAN only, or new netcode
-- [ ] M-03 If kept: LAN/online lobby, sync model, race modes, powerup modes
+- [x] M-02 Decision on online play: **port as-is, revisit networking after the port is complete** (2026-12-01).
+      Until then the network menu entries are hidden or show "not available".
+- [ ] M-03 Network menus hidden/disabled cleanly (no DNAS/GameSpy calls, no dead-ends in the front end)
+- [ ] M-04 (After the port) Networking revisited: LAN/online lobby, sync model, race and powerup modes
 
 ## 17. Localisation (`L`)
 
