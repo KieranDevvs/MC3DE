@@ -96,4 +96,10 @@ Each event type is registered with a factory (FUN_003119E0): `CAMERA` 0x5BEAC8, 
   execute FUN_00314D68: matrix × scene transform (+0x10BE0) → the actor's vt+0x24 (set its matrix).
 - `ENTITYANIM` (vtable 0x628450): read `Entity:` and `Anim:` (FUN_00312EA8 kind 1); execute FUN_00314C60: the
   actor's vt+0x20(anim) starts it.
+`cast.cs` loading (FUN_00312718): `Version:`, then `Cast n { … }` fills n cast entries (scene +0x86C8, 400 bytes each,
+count +0xC4) through FUN_00313EE0: `ref` (1) or `val` (0) at +0, the kind looked up by FUN_00313D80 in the table at
+0x616450 (only `ENTITY` = 0 and `LEVEL` = 1; any other word hangs the game, so `LIGHTS` cannot be used here), the
+name at +0x0C (and, for `val` without a match, a second word at +0x8C), then the entry's own loader (vtable +0x18C,
+slot +0x0C). `Data { … }` entries go to scene +0xC8 (0x10C bytes each, count +0xC0) through their vtable's slot +0x0C;
+`Bookmarks n { … }` reads n integers (as floats) into scene +0x10C18 (count +0x10C10) and FUN_003126A0.
 The actor classes behind `ENTITY` (their vt+0x20 / +0x24 and the per-frame animation of the actors) are not traced.
