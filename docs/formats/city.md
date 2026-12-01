@@ -136,3 +136,21 @@ polygon (32 bytes): f32 normal[3], f32 area, u16 vertex[4] (vertex[3] == 0 -> tr
 
 Atlanta: type 9 = the whole drivable city (25,395 vertices, 21,617 polygons -> 33,511 triangles); buildings are
 hollow walled blocks. Type 10 = a small low mesh (191 vertices, 98 quads; near y = 0..7).
+## Render state (alpha test and blending)
+
+Single-texture city shaders only bind their texture (`0x2AFDF0`); the GS state comes from the city draw
+setup `FUN_0024ABC0`, which writes the engine's render-state block in scratchpad (`0x70000060..`), turned into
+GS registers by `FUN_002AD1D8`:
+
+| State | Value | GS register |
+|---|---|---|
+| `0x70` alpha test function | 6 | `TEST_1.ATST` = GREATER (ATE = 1, AFAIL = KEEP) |
+| `0x74` alpha reference | 0x6E | `TEST_1.AREF` = (v + (v >> 7)) >> 1 = **0x37** (55/128 = 0.43) |
+| `0x6C` blend set | 0 | `ALPHA_1` = 0x44: (Cs - Cd) * As + Cd (normal alpha blending) |
+| `0x60` cull | 2 / 1 | flipped for mirrored draws (reflections) |
+| `0x84` colour mask | 7 | RGB written |
+
+So texels with alpha <= 0.43 are not drawn and the rest blend by alpha. Some road decals have colour (e.g.
+yellow) in alpha-0 texels; that colour is never visible on the PS2. Other render-state slots seen:
+`0x68`, `0x78`, `0x7C`, `0x88`, `0x8C`, `0x90` (z test/write, AFAIL), `0x80`/`0x98` constant colours,
+`0x10C` dirty mask. Layered shaders (window, detail) set their own per-pass state (see the `.shadert` templates).

@@ -13,7 +13,9 @@ struct MaterialParams {
     tint: vec4<f32>,
     scale: vec2<f32>,
     kind: u32,       // 0 simple, 1 window, 2 detail
-    flags: u32,      // bit 0: has base texture; bit 1: ignore base alpha (texture alpha is all zero)
+    flags: u32,      // bit 0: has base texture
+    alpha_ref: f32,  // GS alpha test reference (ATST GREATER), 0..1 where 1.0 = PS2 alpha 0x80
+    _pad: vec3<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -70,12 +72,14 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let light = max(dot(n, normalize(vec3<f32>(0.4, 1.0, 0.3))), 0.0);
         base = vec4<f32>(base.rgb * (0.35 + 0.65 * abs(light)) * (0.75 + 0.25 * abs(n.y)), base.a);
     }
-    // Single-texture materials: PS2 alpha test with a low reference (foliage, fences, signs, road markings).
-    // Layered materials use base alpha as the window mask instead, so they are never cut.
+    // Single-texture materials use the GS state the city draw sets (FUN_0024ABC0, applied by FUN_002AD1D8):
+    // TEST_1 ATE=1, ATST=GREATER, AREF=0x37 (55/128): texels with alpha <= 0.43 are not drawn;
+    // ALPHA_1 = 0x44: (Cs - Cd) * As + Cd, i.e. normal alpha blending for the rest.
+    // Layered materials use base alpha as the window mask instead (their passes set their own state).
     var alpha = 1.0;
-    if (material.kind == 0u && (material.flags & 3u) == 1u) {
+    if (material.kind == 0u && (material.flags & 1u) != 0u) {
         alpha = base.a * in.color.a;
-        if (alpha < 0.1) {
+        if (alpha <= material.alpha_ref) {
             discard;
         }
     }
@@ -85,8 +89,5 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     } else if (material.kind == 2u) {
         rgb = rgb * (1.0 - detail_sample.a);
     }
-    if ((material.flags & 4u) != 0u) {
-        rgb = vec3<f32>(1.0, 0.0, 1.0); // debug: blended materials
-    }
-    return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), alpha);
+    return vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), clamp(alpha, 0.0, 1.0));
 }

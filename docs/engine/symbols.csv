@@ -28,3 +28,6 @@ address,name,comment
 0x002B29B8,Shader_FixupLayered,
 0x002AEA70,VuProgram_Register,name -> VU1 program
 0x003B5700,VuPrograms_RegisterAll,
+0x0024ABC0,City_SetRenderState,alpha test GREATER 0x37 + normal blend for city materials
+0x002AD1D8,RenderState_Apply,scratchpad render-state block -> GS TEST_1/ALPHA_1/FRAME/ZBUF registers
+0x002AFDF0,Shader_SimpleSetup,binds the texture only

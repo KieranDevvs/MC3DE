@@ -30,7 +30,12 @@ struct MaterialParams {
     scale: [f32; 2],
     kind: u32,
     flags: u32,
+    alpha_ref: f32,
+    _pad: [f32; 7],
 }
+
+/// City GS alpha test reference: AREF 0x37 of 0x80 (TEST_1 set by the city draw, FUN_0024ABC0).
+pub const CITY_ALPHA_REF: f32 = 55.0 / 128.0;
 
 struct GpuPrimitive {
     vertices: wgpu::Buffer,
@@ -114,7 +119,7 @@ impl Renderer {
             wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2, 4 => Float32x2];
         const INSTANCE_ATTRS: [wgpu::VertexAttribute; 4] =
             wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4];
-        // Alpha handling is per material in the shader (alpha test); blended materials are a later item (R-08).
+        // PS2 city state: alpha test in the shader, then (Cs - Cd) * As + Cd blending, depth written for drawn texels.
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("scene"),
             layout: Some(&layout),
@@ -149,7 +154,14 @@ impl Renderer {
                 module: &shader,
                 entry_point: Some("fs_main"),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: color_format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: color_format,
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
+                        alpha: wgpu::BlendComponent::REPLACE,
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
             }),
             multiview_mask: None,
             cache: None,
@@ -191,17 +203,8 @@ impl Renderer {
                     Layer::Window { texture, tint } => (1, Some(texture), tint, [1.0; 2]),
                     Layer::Detail { texture, scale } => (2, Some(texture), [1.0; 4], scale),
                 };
-                // Approximation until per-material GS blend/test state is mapped (checklist X-06/X-07, R-08): alpha
-                // is coverage (alpha test) only for mostly-binary-alpha textures with real holes (foliage, fences);
-                // otherwise it is ignored (road markings keep their colour where alpha is 0).
-                let cutout = m.base.and_then(|i| scene.textures.get(i)).is_some_and(|t| {
-                    let n = t.rgba.len() / 4;
-                    let zero = t.rgba.chunks_exact(4).filter(|p| p[3] < 8).count();
-                    let full = t.rgba.chunks_exact(4).filter(|p| p[3] > 247).count();
-                    (zero + full) * 5 >= n * 4 && zero * 20 >= n
-                });
-                let flags = m.base.is_some() as u32 | (!cutout as u32) << 1;
-                let params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags };
+                let flags = m.base.is_some() as u32;
+                let params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags, alpha_ref: CITY_ALPHA_REF, _pad: [0.0; 7] };
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: None,
                     contents: bytemuck::bytes_of(&params),

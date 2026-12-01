@@ -200,8 +200,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-06 Frustum culling, LOD selection, PVS/occlusion (F-37), draw-call batching
 - [ ] R-07 Texture mipmaps and anisotropic filtering
 - [ ] R-08 Alpha cutout and alpha-blended materials (foliage, fences, glass, decals) with correct sorting
-      (partial: alpha test vs. ignore-alpha chosen per texture by a heuristic; blended pass exists but unused.
-      Real per-material blend/test state not found in shaders, tables, texture headers or VIF DIRECT packets yet)
+      (partial: **city single-texture materials exact**: GS state from FUN_0024ABC0 = alpha test GREATER 0x37 +
+      (Cs-Cd)*As+Cd blending. Open: draw-order parity (engine batches by mesh), car/prop/fx shader states)
 - [ ] R-09 All city shader types (F-34): water, reflectors, scrolling/animated textures, light shafts, specular
 - [ ] R-10 Daytime window reflections (`city_window_daytime`: env-map + `city_reflect_ci`)
 - [ ] R-11 Car paint (`carpaint`, 3-pass, metal flake, fresnel env-map), chrome, glass, decals, vinyls, carbon fibre
