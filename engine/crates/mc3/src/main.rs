@@ -302,6 +302,8 @@ struct Game {
     use_chase: bool,
     car_model: Option<ModelId>,
     accumulator: f32,
+    /// Shift presses not yet given to a simulation step.
+    pending_shift: (bool, bool),
     /// E-04 render interpolation: the chassis pose and chase camera (position, direction) before the last physics
     /// step; rendering blends them with the current state by accumulator / step.
     prev_pose: Option<(Vec3, glam::Quat)>,
@@ -361,6 +363,7 @@ impl Game {
             use_chase: false,
             car_model: None,
             accumulator: 0.0,
+            pending_shift: (false, false),
             prev_pose: None,
             prev_cam: None,
             env: std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|stem| Environment::load(args.tune.as_deref(), stem)),
@@ -644,11 +647,21 @@ impl Game {
         }
         let (Some(world), Some(car)) = (&mut self.world, &mut self.car) else { return };
         self.accumulator = (self.accumulator + dt).min(0.25);
+        // Shift presses wait for the next simulation step, so none is lost on frames without one.
+        self.pending_shift.0 |= controls.shift_up;
+        self.pending_shift.1 |= controls.shift_down;
+        let mut step_controls = Controls { shift_up: self.pending_shift.0, shift_down: self.pending_shift.1, ..controls };
+        if self.accumulator >= PHYSICS_DT {
+            self.pending_shift = (false, false);
+        }
         while self.accumulator >= PHYSICS_DT {
             let body = &world.physics.bodies[car.chassis];
             self.prev_pose = Some((body.translation(), *body.rotation()));
             self.prev_cam = self.chase.as_ref().map(|c| (c.render_position, c.forward()));
-            car.update(world, controls, PHYSICS_DT);
+            car.update(world, step_controls, PHYSICS_DT);
+            // A shift press acts on one simulation step only (the game's edge test runs once per frame).
+            step_controls.shift_up = false;
+            step_controls.shift_down = false;
             world.physics.step();
             self.accumulator -= PHYSICS_DT;
             if let Some(chase) = &mut self.chase {
@@ -851,7 +864,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             let flags = f.get(3).copied().unwrap_or("");
             t += num(0);
             let thr = num(1);
-            segments.push((t, Controls { throttle: thr.max(0.0), brake: (-thr).max(0.0), steer: num(2), handbrake: flags.contains('h'), stunt: flags.contains('s'), stick_y: num(4), reset: false }));
+            segments.push((t, Controls { throttle: thr.max(0.0), brake: (-thr).max(0.0), steer: num(2), handbrake: flags.contains('h'), stunt: flags.contains('s'), stick_y: num(4), ..Default::default() }));
         }
     }
     for step in 0..args.simulate {
@@ -1359,7 +1372,7 @@ fn main() -> Result<()> {
         let path = root.join("tune").join("controller").join("pc_controls_keyboard_only.map");
         controlmap::KeyboardMap::load(&path).map_err(|e| log::warn!("keyboard map: {e:#}")).ok()
     };
-    let mut app = App { input: input::Input::new(keymap), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), args };
+    let mut app = App { input: input::Input::new(keymap, args.settings.manual_transmission), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

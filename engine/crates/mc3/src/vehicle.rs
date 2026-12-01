@@ -24,6 +24,10 @@ pub struct Controls {
     /// Controller axis 1 (up/down), −1 (up) .. 1, for air pitch.
     pub stick_y: f32,
     pub reset: bool,
+    /// Manual mode (controller flag 0x4) and the SHIFT_UP / SHIFT_DOWN press edges (controls.md 2.4).
+    pub manual: bool,
+    pub shift_up: bool,
+    pub shift_down: bool,
 }
 
 pub struct World {
@@ -120,6 +124,8 @@ pub struct Car {
     /// Player-controller drive state (controller +0x44, FUN_0050EC10): 1 forward, 2 reverse, 3 braking forward,
     /// 4 gas while rolling backward.
     drive_state: i32,
+    /// Controller gear flags 0x100 (up) / 0x200 (down): kept while the gearbox is automatic.
+    shift_flags: u32,
     /// Controller steer output (controller +0x18 / +0x58) and handbrake (+0x14), for the traced smoothing.
     steer_out: f32,
     handbrake_out: f32,
@@ -216,6 +222,7 @@ impl Car {
                 steer_angle: 0.0,
                 arcade: sim.tune.arcade.clone().map(crate::carsim::arcade::Arcade::new),
                 drive_state: 1,
+                shift_flags: 0,
                 steer_out: 0.0,
                 handbrake_out: 0.0,
                 sim: Some(sim),
@@ -262,6 +269,7 @@ impl Car {
             sim_visual: Vec::new(),
             arcade: None,
             drive_state: 1,
+            shift_flags: 0,
             steer_out: 0.0,
             handbrake_out: 0.0,
         })
@@ -341,6 +349,12 @@ impl Car {
             dir = if x < 0.0 { -1 } else { 1 };
         }
         self.drive_state = s;
+        // Manual shift flags (controls.md 2.4): read with last frame's mode; untouched while automatic.
+        if !sim.trans.automatic {
+            self.shift_flags = if controls.shift_up { 0x100 } else if controls.shift_down { 0x200 } else { 0 };
+        }
+        // Flag 0x4 (FUN_0050B260) → the gearbox mode, rewritten every frame.
+        sim.trans.automatic = !controls.manual;
         // FUN_002DDB10: flag 0x2 selects reverse (gear 0), flag 0x1 selects first if below it (FUN_002674A8).
         if dir < 0 {
             if sim.trans.gear != 0 {
@@ -424,6 +438,12 @@ impl Car {
             h
         };
         sim.inputs = Inputs { steer: -out, throttle, brake, handbrake: self.handbrake_out };
+        // After the car write: flag 0x100 → FUN_00267128 (up), else 0x200 → FUN_002671A8 (down).
+        if self.shift_flags & 0x100 != 0 {
+            sim.trans.shift_up();
+        } else if self.shift_flags & 0x200 != 0 {
+            sim.trans.shift_down();
+        }
         let body = &world.physics.bodies[chassis];
         // Car slots +0x10 (the wrapper's FUN_002DF0C8) and +0x14 of the dispatcher FUN_002C3338.
         let arcade_blocks = self.arcade.as_ref().map_or(true, |a| a.lean_state != 0);

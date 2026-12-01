@@ -14,10 +14,14 @@ pub struct Input {
     gilrs: Option<gilrs::Gilrs>,
     keyboard_steer: f32,
     map: KeyboardMap,
+    /// Settings `manual_transmission` (controller flag 0x4).
+    manual: bool,
+    /// SHIFT_UP / SHIFT_DOWN held last frame, for the press edges.
+    shift_held: (bool, bool),
 }
 
 impl Input {
-    pub fn new(map: Option<KeyboardMap>) -> Self {
+    pub fn new(map: Option<KeyboardMap>, manual: bool) -> Self {
         let gilrs = match gilrs::Gilrs::new() {
             Ok(g) => {
                 for (_, pad) in g.gamepads() {
@@ -30,7 +34,7 @@ impl Input {
                 None
             }
         };
-        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default() }
+        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), manual, shift_held: (false, false) }
     }
 
     /// The first gamepad's buttons as the game's pad word (DAT_006BB57C): ~(data[2] << 8 | data[3]) of the libpad
@@ -78,7 +82,15 @@ impl Input {
             stunt: action("WEIGHT_XFER", &[]),
             stick_y: 0.0,
             reset: down(&[KeyCode::KeyR]),
+            manual: self.manual,
+            shift_up: false,
+            shift_down: false,
         };
+        // SHIFT_UP / SHIFT_DOWN press edges (FUN_0050B3A8) from the keyboard map (E / Q); the pad maps bind none.
+        let (up, dn) = (action("SHIFT_UP", &[]), action("SHIFT_DOWN", &[]));
+        c.shift_up = up && !self.shift_held.0;
+        c.shift_down = dn && !self.shift_held.1;
+        self.shift_held = (up, dn);
         // Digital steering target; the car's controller smooths it with the driver tune (vehicle.rs).
         let target = (action("STEER_LEFT", &[KeyCode::KeyA, KeyCode::ArrowLeft]) as i32 - action("STEER_RIGHT", &[KeyCode::KeyD, KeyCode::ArrowRight]) as i32) as f32;
         let _ = dt;

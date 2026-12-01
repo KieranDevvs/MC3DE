@@ -227,7 +227,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       rest transforms and the mesh→node binding are not found yet)
 - [ ] F-16 Car LOD 1..n meshes and their switch distances (partial: the car record is a compiled `lodgroup`
       (4 mesh pointers, 4 distances, centre, radius) and the generic selector FUN_002A6018 is traced
-      (car-definition.md); open: the car's caller, level-3 handling, exporting the med/low meshes)
+      (car-definition.md); open: the car's caller, level-3 handling, exporting the med/low meshes. The
+      records' distances are inconsistent across the 94 cars (0.92 m to 400 m, often 20/40/20, never a `vlow` mesh),
+      so cars must select LODs another way)
 - [ ] F-17 Car damage model (`.damage`, 79 files; deformation, detachable parts, `huddamage`)
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations)
@@ -556,8 +558,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (partial: the PC keyboard map drives gas/brake/steer/handbrake via DirectInput scan codes; pad/mouse/wheel maps,
       shift/nitro/horn/lookback actions and the controller → car mapping (being traced) not yet)
 - [ ] I-03 Automatic/manual transmission control schemes (A/B/C/manual from `psx2_controls_*`) (partial: manual is
-      selected when both SHIFT_UP and SHIFT_DOWN are bound (FUN_0050CE60); shift edges call FUN_00267128/FUN_002671A8;
-      not wired yet)
+      selected when both SHIFT_UP and SHIFT_DOWN are bound (FUN_0050CE60); shift edges call FUN_00267128/FUN_002671A8.
+      Wired: settings `manual_transmission` stands for the flag 0x4 binding (the PS2 maps never set it, so the default
+      is automatic), and the keyboard map's SHIFT_UP / SHIFT_DOWN (E / Q) press edges are applied after the car write,
+      kept while automatic (`vehicle.rs`, controls.md 2.4). Open: choosing the A/B/C pad schemes)
 - [ ] I-04 Rebinding UI, dead zones, sensitivity, force feedback/rumble
 - [ ] I-05 Two local players' input (split-screen)
 - [ ] I-06 Menu navigation by keyboard/mouse/pad with correct button prompts per device

@@ -36,6 +36,9 @@ pub struct Settings {
     pub volume_music: f32,
     pub volume_effects: f32,
     pub mute: bool,
+    /// Manual gearbox: the controller then acts as with a map binding both SHIFT_UP and SHIFT_DOWN (flag 0x4,
+    /// FUN_0050B260, controls.md 2.3). The PS2 maps never do, so the default is automatic.
+    pub manual_transmission: bool,
 }
 
 impl Default for Settings {
@@ -53,6 +56,7 @@ impl Default for Settings {
             volume_music: 1.0,
             volume_effects: 1.0,
             mute: false,
+            manual_transmission: false,
         }
     }
 }

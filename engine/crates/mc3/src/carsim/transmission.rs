@@ -268,4 +268,24 @@ mod tests {
         }
         assert_eq!(t.up[7], 6800.0);
     }
+
+    #[test]
+    fn manual_shifts_stay_between_first_and_top() {
+        let e = engine();
+        let mut t = Transmission::new(trans(), &e, Some(0.33));
+        t.automatic = false;
+        t.set_gear(2);
+        for _ in 0..20 {
+            t.shift_up();
+        }
+        assert_eq!(t.gear, t.count() - 1);
+        for _ in 0..20 {
+            t.shift_down();
+        }
+        // FUN_002671A8 manual: only from gear 3 up, so never below first (2).
+        assert_eq!(t.gear, 2);
+        // Automatic: down from first goes to neutral, then reverse; up from reverse to neutral, then first.
+        t.automatic = true;
+        assert_eq!((t.shift_down(), t.shift_down(), t.shift_up(), t.shift_up()), (1, 0, 1, 2));
+    }
 }

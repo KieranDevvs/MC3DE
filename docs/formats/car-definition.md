@@ -55,6 +55,13 @@ the Corvette. Known so far:
   - The on-demand subclass (vtable 0x62E4C0, constructors FUN_003B1740 / FUN_003B1768; select still
     FUN_002A6018 at +0x2C) overrides the draw with FUN_003B1F20. It first raises the level while that mesh
     reports no data (vt+0x18(0) == 0) and the level is below 3, then draws as above.
+  - Survey of all 94 `vp_*.pck` records:
+    - No car has a `vlow` mesh.
+    - The distances vary wildly: 0.92 m (Saleen S7), 1.75 / 7.0 / 1.75 (Cadillac Sixteen), 400 / 800 / 400 (H2),
+      and 9999 everywhere (Gallardo, SL500).
+    - The usual pattern is a / 2a / a.
+    - Taken literally with FUN_002A6018, several cars would never draw their high mesh. So the car path does
+      not use these raw distances this way.
   - Open (F-16): the car draw's call site for select/draw (so whether cars hide past dist[1] + radius as the
     350Z data implies), the record tag 0x007A9420 → class mapping, and the `low` mesh's use.
 - **Nodes**: ~107 records of 0x18 bytes `{ ptr name, u32 index, u32 0, ptr data, char name[8] }`; the name pointer
