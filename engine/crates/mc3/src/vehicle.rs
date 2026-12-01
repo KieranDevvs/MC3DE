@@ -564,8 +564,8 @@ impl Car {
 
     /// World transforms for every instance of the car scene: body parts follow the chassis; wheels also follow
     /// their suspension, steering and spin.
-    pub fn instance_transforms(&self, world: &World) -> Vec<Mat4> {
-        let chassis = self.pose(world);
+    /// With the chassis at `chassis` (the current pose or one interpolated between physics steps).
+    pub fn instance_transforms_with(&self, _world: &World, chassis: Mat4) -> Vec<Mat4> {
         let mut out: Vec<Mat4> = self.rest.iter().map(|t| chassis * *t).collect();
         if let Some(sim) = &self.sim {
             for (i, w) in sim.wheels.iter().enumerate() {

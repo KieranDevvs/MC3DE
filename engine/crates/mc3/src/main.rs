@@ -15,6 +15,7 @@
 //! Variant hotkeys: 1-4 city (Atlanta, Detroit, San Diego, Tokyo), T time of day, Y weather.
 //! Audio: [--audio <dir>] (default <scene dir>/audio, from `mc3de audio`) [--mute]; M next track, N music on/off.
 //! ```
+//! Rendering interpolates the car and chase camera between physics steps (E-04).
 //! F3 toggles the debug overlay (fps, car, audio; `--overlay` puts it in a --shot).
 //! Fly controls: WASD move, Q/E down/up, hold right mouse to look, Shift fast, P prints the camera.
 //! Drive controls: see `input.rs`; C toggles chase/fly camera; Esc quits.
@@ -277,6 +278,10 @@ struct Game {
     use_chase: bool,
     car_model: Option<ModelId>,
     accumulator: f32,
+    /// E-04 render interpolation: the chassis pose and chase camera (position, direction) before the last physics
+    /// step; rendering blends them with the current state by accumulator / step.
+    prev_pose: Option<(Vec3, glam::Quat)>,
+    prev_cam: Option<(Vec3, Vec3)>,
     env: Option<Environment>,
     city_model: Option<ModelId>,
     /// (city, time, weather) parsed from the scene name, e.g. atlanta / midnight / clear; enables switching.
@@ -315,6 +320,8 @@ impl Game {
             use_chase: false,
             car_model: None,
             accumulator: 0.0,
+            prev_pose: None,
+            prev_cam: None,
             env: std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|stem| Environment::load(args.tune.as_deref(), stem)),
             city_model: None,
             variant: std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|stem| {
@@ -430,6 +437,9 @@ impl Game {
         let (Some(world), Some(car)) = (&mut self.world, &mut self.car) else { return };
         self.accumulator = (self.accumulator + dt).min(0.25);
         while self.accumulator >= PHYSICS_DT {
+            let body = &world.physics.bodies[car.chassis];
+            self.prev_pose = Some((body.translation(), *body.rotation()));
+            self.prev_cam = self.chase.as_ref().map(|c| (c.render_position, c.forward()));
             car.update(world, controls, PHYSICS_DT);
             world.physics.step();
             self.accumulator -= PHYSICS_DT;
@@ -440,15 +450,36 @@ impl Game {
         }
     }
 
+    /// Fraction of a physics step since the last one (E-04).
+    fn alpha(&self) -> f32 {
+        (self.accumulator / PHYSICS_DT).clamp(0.0, 1.0)
+    }
+
     fn sync(&self, renderer: &Renderer, queue: &wgpu::Queue) {
         if let (Some(world), Some(car), Some(model)) = (&self.world, &self.car, self.car_model) {
-            renderer.set_instances(queue, model, &car.instance_transforms(world));
+            let body = &world.physics.bodies[car.chassis];
+            let (pos, rot) = (body.translation(), *body.rotation());
+            let chassis = match self.prev_pose {
+                Some((p0, r0)) => {
+                    let a = self.alpha();
+                    glam::Mat4::from_rotation_translation(r0.slerp(rot, a), p0.lerp(pos, a))
+                }
+                None => glam::Mat4::from_rotation_translation(rot, pos),
+            };
+            renderer.set_instances(queue, model, &car.instance_transforms_with(world, chassis));
         }
     }
 
     fn frame(&self, aspect: f32) -> mc3_render::Frame {
         let (proj, view, eye) = match (&self.chase, self.use_chase) {
-            (Some(chase), true) => chase.matrices(aspect),
+            (Some(chase), true) => match self.prev_cam {
+                Some((p0, f0)) => {
+                    let a = self.alpha();
+                    let fwd = f0.lerp(chase.forward(), a).try_normalize().unwrap_or(chase.forward());
+                    chase.matrices_at(aspect, p0.lerp(chase.render_position, a), fwd)
+                }
+                None => chase.matrices(aspect),
+            },
             _ => self.fly.matrices(aspect),
         };
         let mut sky_view = view;

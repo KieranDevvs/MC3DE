@@ -438,7 +438,12 @@ impl ChaseCamera {
 
     /// (projection, view, eye position)
     pub fn matrices(&self, aspect: f32) -> (Mat4, Mat4, Vec3) {
-        (perspective_rh(self.fov.to_radians(), aspect, NEAR, 20000.0), look_to_rh(self.render_position, self.forward(), Vec3::Y), self.render_position)
+        self.matrices_at(aspect, self.render_position, self.forward())
+    }
+
+    /// The camera matrices at an explicit position and direction (render interpolation).
+    pub fn matrices_at(&self, aspect: f32, position: Vec3, forward: Vec3) -> (Mat4, Mat4, Vec3) {
+        (perspective_rh(self.fov.to_radians(), aspect, NEAR, 20000.0), look_to_rh(position, forward, Vec3::Y), position)
     }
 }
 

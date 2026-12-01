@@ -320,8 +320,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] E-01 Rust workspace (`mc3-assets`, `mc3-render`, `mc3`)
 - [x] E-02 Window, event loop (winit), multi-API GPU device (wgpu: Vulkan, DX12, GL verified; Metal untested)
 - [x] E-03 Offscreen render-to-PNG (`--shot`) for automated visual checks
-- [ ] E-04 Fixed-timestep simulation loop (30/60 Hz sim, decoupled render, interpolation) (partial: 60 Hz physics
-      accumulator; no render interpolation yet)
+- [x] E-04 Fixed-timestep simulation loop (30/60 Hz sim, decoupled render, interpolation): 60 Hz physics
+      accumulator; rendering blends the chassis pose (lerp/slerp) and the chase camera between the last two steps
+      by accumulator / step
 - [ ] E-05 Asset streaming / background loading (threads), loading screens
 - [x] E-06 Virtual file system over exported assets; configurable game-data path (`data.rs`: `--data`, `MC3_DATA` or
       the nearest `out/engine`; scene/car/collision by short name; tune folder beside it. Plain folders, no
