@@ -32,6 +32,18 @@ public sealed class ExportStamps
     public bool UpToDate(string output) =>
         !_force && File.Exists(output) && _done.TryGetValue(Path.GetFileName(output), out var s) && s == _stamp;
 
+    /// <summary>True when the step <paramref name="key"/> (a whole command, e.g. `audio`) finished with the current stamp
+    /// and its output folder still exists.</summary>
+    public bool StepUpToDate(string key, string outputDir) =>
+        !_force && Directory.Exists(outputDir) && _done.TryGetValue("step:" + key, out var s) && s == _stamp;
+
+    /// <summary>Records the step <paramref name="key"/> as finished with the current stamp.</summary>
+    public void StepDone(string key)
+    {
+        _done["step:" + key] = _stamp;
+        File.WriteAllText(_file, System.Text.Json.JsonSerializer.Serialize(_done));
+    }
+
     /// <summary>Records <paramref name="output"/> as written with the current stamp (saved immediately, so an
     /// interrupted export keeps what it finished).</summary>
     public void Done(string output)

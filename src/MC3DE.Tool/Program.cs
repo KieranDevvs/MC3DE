@@ -756,17 +756,25 @@ setup.SetAction(r =>
         if (code == 0) stamps.Done(output);
         return code;
     }
-    rc |= Run("audio", assetsDat, Path.Combine(outDir.FullName, "audio"));
-    rc |= Run("strings", assetsDat, Path.Combine(outDir.FullName, "strings"));
-    rc |= Run("hud", assetsDat, Path.Combine(outDir.FullName, "hud"));
-    rc |= Run("screens", assetsDat, Path.Combine(outDir.FullName, "screens"));
+    // Whole commands writing a folder: skipped when they finished with the current stamp and the folder exists.
+    int Step(string key, string folder, params string[] a)
+    {
+        if (stamps.StepUpToDate(key, folder)) { Console.WriteLine($"{key}: up to date"); return 0; }
+        int code = Run(a);
+        if (code == 0) stamps.StepDone(key);
+        return code;
+    }
+    rc |= Step("audio", Path.Combine(outDir.FullName, "audio"), "audio", assetsDat, Path.Combine(outDir.FullName, "audio"));
+    rc |= Step("strings", Path.Combine(outDir.FullName, "strings"), "strings", assetsDat, Path.Combine(outDir.FullName, "strings"));
+    rc |= Step("hud", Path.Combine(outDir.FullName, "hud"), "hud", assetsDat, Path.Combine(outDir.FullName, "hud"));
+    rc |= Step("screens", Path.Combine(outDir.FullName, "screens"), "screens", assetsDat, Path.Combine(outDir.FullName, "screens"));
     // City variant tunes (.parfileio fog/sky, effects/*.mccolorfilter) where the engine looks by default: out/assets/tune.
-    rc |= Run("extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "tune/");
+    rc |= Step("extract tune/", Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "tune/");
     // Trains (F-43): each city's road graph (<city>_city.aib, the tracks), the train vehicles' bounds (car lengths)
     // and their models.
-    rc |= Run("extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "_city.aib");
+    rc |= Step("extract _city.aib", Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "_city.aib");
     // Road reflectors (F-44): the reflector rails and the stud model.
-    rc |= Run("extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "_reflector.ait");
+    rc |= Step("extract _reflector.ait", Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "_reflector.ait");
     rc |= Gltf("fx/fx_reflector/fx_reflector.type", Path.Combine(outDir.FullName, "fx_reflector.glb"));
     List<string> trainTypes;
     using (var assets = GameArchive.Open(assetsDat))
@@ -775,7 +783,7 @@ setup.SetAction(r =>
             .Distinct(StringComparer.OrdinalIgnoreCase).Order().ToList();
     foreach (var t in trainTypes)
     {
-        rc |= Run("extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", $"vehicle/{t}/bound/");
+        rc |= Step($"extract vehicle/{t}/bound/", Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", $"vehicle/{t}/bound/");
         rc |= Gltf($"vehicle/{t}/{t}.type", Path.Combine(outDir.FullName, t + ".glb"));
     }
     List<string> cars;
