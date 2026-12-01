@@ -472,7 +472,29 @@ audio.SetAction(r =>
     Console.WriteLine($"banks: {bankCount} ({sounds} sounds) -> {outDir}");
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, slots, streams, banks, citytex, gltf, collision, world, audio };
+// mc3de strings <ASSETS.DAT> <out>   every fonts/*.strtbl as <table>.<lang>.json ({ key: text })
+var stringsOut = new Argument<DirectoryInfo>("out") { Description = "Output directory." };
+var strings = new Command("strings", "Export the localised string tables (fonts/*.strtbl) as JSON per language.") { archiveArg, stringsOut };
+strings.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    var outDir = r.GetValue(stringsOut)!; outDir.Create();
+    foreach (var e in archive.Entries.Where(e => e.Name.EndsWith(".strtbl", StringComparison.OrdinalIgnoreCase)).DistinctBy(e => e.Name))
+    {
+        var table = MC3DE.Formats.Text.StringTable.Read(archive.Read(e));
+        string name = Path.GetFileNameWithoutExtension(e.Name);
+        for (int l = 0; l < table.Languages.Count; l++)
+        {
+            string code = MC3DE.Formats.Text.StringTable.LanguageCodes[l];
+            if (code is "-" or "jp2" || table.Languages[l].Count == 0) continue;
+            var map = table.Keys.Where(k => table.Get(k, l) is not null).ToDictionary(k => k, k => table.Get(k, l)!);
+            File.WriteAllText(Path.Combine(outDir.FullName, $"{name}.{code}.json"), System.Text.Json.JsonSerializer.Serialize(map, new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        }
+        Console.WriteLine($"{name}: {table.Keys.Count} keys");
+    }
+});
+
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, slots, streams, banks, citytex, gltf, collision, world, audio, strings };
 return root.Parse(args).Invoke();
 
 // Collision glTF parts: one flat-shaded mesh per (bound, surface), named "<bnd>#type<T>#surface=<name>" with the

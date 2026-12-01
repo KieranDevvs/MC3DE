@@ -215,7 +215,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-91 `.ui` (1,116) screen definitions
 - [ ] F-92 HUD component tunes (`.hud*`, `.mchud*`: speedometer, map, lap counter, rank, nitro, gear, damage,
       rear-view mirror, splash texts) incl. split-screen `*sharednumviewports` variants
-- [ ] F-93 String tables (`.strtbl` 9) and per-language text (`navtitle*_{en,de,fr,es,it,jp}.txt`), `.csv` (526)
+- [ ] F-93 String tables (`.strtbl` 9) and per-language text (`navtitle*_{en,de,fr,es,it,jp}.txt`), `.csv` (526) (partial: `.strtbl` decoded and exported per language, docs/formats/strings.md; navtitle txt and csv open)
 - [ ] F-94 Subtitles (`tune/subtitle`)
 - [ ] F-95 Fonts (`fonts/`, `.fonttex`) incl. Japanese glyphs
 
