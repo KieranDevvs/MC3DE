@@ -189,7 +189,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       city root's +0x238 min / +0x244 max, x −1920..1640, z −1360..1360, exported as `extras.mc3.cityBounds`); icons
       other than the player arrow (checkpoints, garages, opponents, cops) come from the career location list
       (FUN_0028A7E0, F-75) and race state, so they move to U-05
-- [ ] GU-22 Trains: the body (`train.shadert`; Detroit `body.mesh`, Tokyo / SD `main.mesh`, chosen by mesh name since
+- [x] GU-22 Trains: the body (`train.shadert`; Detroit `body.mesh`, Tokyo / SD `main.mesh`, chosen by mesh name since
       the export does not carry per-primitive shader indices) now uses a Train pass: the diffuse where its alpha
       passes GREATER 5 of 128 (pass 3: ps2blend 0 0 As Cs = Cs, failalpha depthonly) and the pass-1 base colour
       22,22,22 elsewhere (the .type gives `none` for textures %1 and %2). The base colour scale is traced: the
@@ -224,7 +224,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       depthonly; `train_ads`: alpha always, rgb only) and `train_shadow` are drawn opaque (R-08/R-09); a `type: box` bound's box as centroid ± size / 2 is now traced (the reader
       FUN_0046D8A0 → FUN_0046DB00 makes the 8 vertices centroid + corner[i] × size; the static initialiser at
       0x475160 fills the corner table 0x6D9138 with (±0.5, ±0.5, ±0.5) in the order +++, −++, −−+, +−+, ++−, −+−,
-      −−−, +−−); train cars are not render-interpolated (E-04)
+      −−−, +−−); train cars are not render-interpolated (E-04). Moved: the lit, blended passes 1 / 2 (white
+      `none` textures, directional lighting carried over between cars, the VU lit colour = clamped light dots ×
+      material colour; vu1.md) to R-13, the interior / ads / people / shadow meshes to R-08, and the train cars'
+      render interpolation to W-05; the engine's opaque 22/255 base stays until R-13
 - [ ] GU-23 Road reflectors: the PS2 frustum tests (COP2 `vclipw.xyz` of M · p against w for the matrices at
       0x70000790 / 0x700007D0, w from the rail half-length / 0.3; decoded in reflectors.md "Frustum test": six slabs
       |row · p| ≤ w) done as sphere-vs-frustum tests with those radii, because how the viewport set-up fills those
@@ -759,7 +762,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-06 Frustum culling, LOD selection, PVS/occlusion (F-37; incl. the occluder test FUN_0039E8E0 for debris rails and particle-fog volumes, GU-26 / GU-27), draw-call batching
 - [x] R-07 Texture mipmaps and anisotropic filtering (mip chain generated on upload, 2x2 box filter; trilinear,
       16x anisotropic sampler)
-- [ ] R-08 Alpha cutout and alpha-blended materials (foliage, fences, glass, decals) with correct sorting
+- [ ] R-08 Alpha cutout and alpha-blended materials (foliage, fences, glass, decals) with correct sorting; the trains'
+      `train_inside` / `train_people` (alpharef 5, failalpha depthonly), `train_ads` and `train_shadow` meshes (GU-22)
       (partial: **city exact**: per-pass GS state from the city renderers (opaque, additive, decal, blend with
       AFAIL RGB) applied per mesh slot in the game's pass order. Open: car/prop/fx shader states, blend-pass AREF
       `DAT_00615B3C` traced)
@@ -767,7 +771,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-10 Daytime window reflections (`city_window_daytime`: env-map + `city_reflect_ci`)
 - [ ] R-11 Car paint (`carpaint`, 3-pass, metal flake, fresnel env-map), chrome, glass, decals, vinyls, carbon fibre
 - [ ] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
-- [ ] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night
+- [ ] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night; the trains' lit base and
+      reflection passes (`train.shadert` passes 1 / 2 with white `none` textures and inherited `dir` lighting, GU-22)
 - [ ] R-14 Sky dome, fog (per time/weather), time-of-day colour grading (F-40/41) (partial: sky hat meshes drawn
       around the camera; distance fog and clear colour from `<variant>.parfileio` / `skyhat_<variant>.parfileio`.
       Fog is traced (GU-08: linear, capped at fog_clamp). Open: skyhat layer0..7 (always 0; scroll?), the global
@@ -908,7 +913,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         interior beside the garage door); drawing them belongs with the garage scene, C-01);
       - the 9 single-prop packs without a mesh (`a_prop_race_cone_01x` names `a_prop_cone`, which no other file
         contains))
-- [ ] W-05 Trains/trams moving on tracks
+- [ ] W-05 Trains/trams moving on tracks (incl. render interpolation of the train cars between physics steps, GU-22)
 - [ ] W-06 Ambient life: peds, creatures, ambient wind/fx
 
 ## 10. AI (`AI`)
