@@ -230,9 +230,9 @@ public sealed class ModelLoader
     /// A city prop library (`resources/prop/<city>_<time>_<weather>[_garage]_props.pck`, city.md): 29 class lists
     /// of placed instances (count +0x10 + 4k, pointer array +0x84 + 4k from the root at 0x80). Each instance is
     /// { next, prev, flags, prop type +0x0C, … }, and its world matrix comes from the class's vt+0x24:
-    /// classes 9 / 10 (0x5C32C0) a 4 × 3 matrix inline at +0x30; classes 1 / 2 (FUN_003977C0) the XYZ Euler
-    /// angles at +0x20 (FUN_00240040) and the position at +0x14. Class 0 types are lights without a mesh; classes
-    /// 16 / 19 / 23 are not decoded yet.
+    /// classes 9 / 10 / 23 (0x5C32C0) and 19 (0x5C4300) a 4 × 3 matrix inline at +0x30; classes 1 / 2 / 16
+    /// (FUN_003977C0) the XYZ Euler angles at +0x20 (FUN_00240040) and the position at +0x14. Class 0 types are
+    /// lights without a mesh.
     /// </summary>
     public Model LoadPropLibrary(string path)
     {
@@ -278,7 +278,7 @@ public sealed class ModelLoader
         {
             int count = BitConverter.ToInt32(data, 0x80 + 0x10 + 4 * k);
             if (count <= 0) continue;
-            if (k is not (1 or 2 or 9 or 10)) { if (k != 0) warnings.Add($"class {k}: {count} instances not decoded"); skipped += count; continue; }
+            if (k is not (1 or 2 or 16 or 9 or 10 or 19 or 23)) { if (k != 0) warnings.Add($"class {k}: {count} instances not decoded"); skipped += count; continue; }
             int array = Reb(BitConverter.ToUInt32(data, 0x80 + 0x84 + 4 * k));
             for (int i = 0; i < count; i++)
             {
@@ -286,7 +286,7 @@ public sealed class ModelLoader
                 int type = Reb(BitConverter.ToUInt32(data, e + 0x0C));
                 if (type < 0x80 || type + 0xBC > data.Length || TypeMesh(type) is not { } tm) { skipped++; continue; }
                 Matrix4x4 world;
-                if (k is 9 or 10)
+                if (k is 9 or 10 or 19 or 23)
                 {
                     int o = e + 0x30;
                     world = new Matrix4x4(F(o), F(o + 4), F(o + 8), 0, F(o + 12), F(o + 16), F(o + 20), 0,

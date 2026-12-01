@@ -332,8 +332,15 @@ library with the single-pack layout (`proptype_index` +0x00, name +0x08, light c
 | 10 | 1,886 | 0x70 | as class 9 (tags 0x007A7F68 / 0x007A7EC0) |
 | 16, 19, 23 | 1, 3, 7 | –, 0xB0, 0xC0 | own layouts (tags 0x007A90E8, 0x007A8848 / 0x007A87D8, 0x007A7E48 / 0x007A7DA0) |
 
-The per-class fixups are the jump table at 0x65BA70 (FUN_0038F118). Decoding each class's rotation and drawing the
-library in the engine is open (F-22).
+The per-class fixups are the jump table at 0x65BA70 (FUN_0038F118). Each class's vt+0x24 returns its world matrix:
+
+- classes 1, 2 and 16 (FUN_003977C0): the rotation from the XYZ Euler angles at +0x20 (FUN_00240040, row vectors
+  (cy·cz, cy·sz, −sy), (sx·sy·cz − cx·sz, sx·sy·sz + cx·cz, sx·cy), (cx·sy·cz + sx·sz, cx·sy·sz − sx·cz, cx·cy); the
+  sin/cos helper FUN_0041C688 returns the cosines first), plus the position at +0x14;
+- classes 9, 10, 23 (0x5C32C0) and 19 (0x5C4300): a 4 × 3 matrix inline at +0x30;
+- class 0 (FUN_00391A70): built from its first active light record. Its types have no mesh.
+
+The library's shared material table is at root +0x0C (`ModelLoader.LoadPropLibrary`; the city export appends it).
 
 The **lights are pre-built**: each lit instance points to its 0x24-byte light instances (fixed up by FUN_00390610 →
 FUN_0025A368 and added to the light grid there): world position +0x00, next in cell +0x0C, definition +0x1C, cell

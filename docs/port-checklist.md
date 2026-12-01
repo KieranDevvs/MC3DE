@@ -290,11 +290,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       type's mesh is local (centred), and the race's `.rac` places it: `numBangers n`, then per prop `name x y z
       dx dy dz f f "" "" "" ""`, e.g. `a_prop_autox_easy_uptown_r01a_x -416.0 3.1 -664.2 1 0 0 5 0`. `:prop`
       exports every type as a part. City prop libraries are decoded and drawn: `<library>.pck:props`
-      (`ModelLoader.LoadPropLibrary`) places every instance of classes 1 / 2 (XYZ Euler at +0x20 via FUN_00240040,
-      position +0x14) and 9 / 10 (4 × 3 matrix at +0x30), from the class vt+0x24 getters. The textures come from the
+      (`ModelLoader.LoadPropLibrary`) places every instance of classes 1 / 2 / 16 (XYZ Euler at +0x20 via FUN_00240040,
+      position +0x14) and 9 / 10 / 19 / 23 (4 × 3 matrix at +0x30), from the class vt+0x24 getters. The textures come from the
       library's shared material table (root +0x0C; Tokyo's tags are shifted by 0x488). Atlanta midnight clear: 5,710
       props, e.g. street lights, telephone poles, trees, benches, mailboxes. The city export now appends its
-      variant's library, so the engine shows them. Open: classes 16 / 19 / 23 (11 instances), prop collision /
+      variant's library, so the engine shows them. Open: prop collision /
       breakables (V-07, W-04), and placing the bangers in a race (X-12))
 - [x] F-23 FX models (`fx/*`: checkpoint arrows/flares, powerup shield/icecube, shockwave, head models): all 23
       `fx/*.type` models load and export (`mc3de models --filter fx/`, `mc3de gltf`). That is 12–760 faces each:
