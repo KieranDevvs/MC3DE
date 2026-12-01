@@ -126,11 +126,12 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-25 Paper debris (`mc3::particles::PaperSystem`): the spawn matrix 0x6BBB70 (BSS, passed elsewhere as the
       default world matrix to FUN_0052E0C8; its initialiser not found) is taken as the identity, and the general
       axis-angle rotation FUN_0023F8B8 is assumed to follow the traced Z case (each basis row rotated)
-- [ ] GU-26 Roadside debris in the engine: the draw states are now the traced ones (TEST ATE / GREATER / AREF 5 /
-      AFAIL FB_ONLY, ZTST GEQUAL, Z write on, ALPHA 0x44, frame alpha masked: FUN_0052F360 / FUN_0052ECB8 /
-      FUN_0052EE80 / FUN_0052EF40); still interim: FUN_0052E678(0, …) (clears the fog / clip flags at DAT_00715CA0,
-      meaning not traced) is ignored, so the debris is fogged like the city; and the spawner's frustum tests
-      (FUN_00531710 / FUN_0039E8E0) are not reproduced, so every rail within 200 m spawns
+- [ ] GU-26 Roadside debris in the engine: the draw states are the traced ones (TEST ATE / GREATER / AREF 5 / AFAIL
+      FB_ONLY, ZTST GEQUAL, Z write on, ALPHA 0x44, frame alpha masked; FUN_0052E678(0, …) = VU lighting off, which
+      the engine's unlit vertex colours already match). Still interim: the rail frustum test FUN_00531710 (camera
+      near / far +0x13C / +0x140 and four side planes +0x14C..+0x168) uses the engine's view-projection planes
+      instead of the game camera's; the occluder test FUN_0039E8E0 (plane sets at frustum +0x8A0, true = occluded)
+      waits on the occlusion data (F-37), so no rail is occluded; and whether the debris is fogged is not traced
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of

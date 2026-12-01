@@ -314,6 +314,8 @@ struct Game {
     debris: Option<debris::RoadsideDebris>,
     debris_texture: Option<(u32, u32, Vec<u8>)>,
     debris_rand: sound::GameRand,
+    /// The last rendered view-projection, for the debris spawner's frustum test (FUN_00531710).
+    last_view_proj: Option<glam::Mat4>,
 }
 
 const CITIES: [&str; 4] = ["atlanta", "detroit", "sd", "tokyo"];
@@ -361,6 +363,7 @@ impl Game {
             debris: None,
             debris_texture: None,
             debris_rand: sound::GameRand::new(0),
+            last_view_proj: None,
         };
         if let Some((city, time, weather)) = game.variant.clone() {
             game.trains = game.load_trains(&city);
@@ -591,8 +594,10 @@ impl Game {
                 _ => Vec::new(),
             };
             let player = cars.first().map(|c| c.position).unwrap_or(self.fly.position);
-            // The frustum tests FUN_00531710 / FUN_0039E8E0 are not reproduced (GU-26): every rail in range counts.
-            d.update(dt, player, &cars, |_, _| true, &mut self.debris_rand);
+            // FUN_00531710: the rail's sphere (midpoint, half length) must touch the view frustum (here the engine's
+            // last view-projection, GU-26); the occluder test FUN_0039E8E0 waits on the occlusion data (F-37).
+            let vp = self.last_view_proj;
+            d.update(dt, player, &cars, |c, r| vp.is_none_or(|m| sphere_in_frustum(&m, c, r)), &mut self.debris_rand);
         }
         let (Some(world), Some(car)) = (&mut self.world, &mut self.car) else { return };
         self.accumulator = (self.accumulator + dt).min(0.25);
@@ -616,6 +621,8 @@ impl Game {
     }
 
     fn sync(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue, aspect: f32) {
+        let (proj, view, _) = self.camera_matrices(aspect);
+        self.last_view_proj = Some(proj * view);
         if let Some((w, h, rgba)) = self.debris_texture.take() {
             renderer.set_dynamic_texture(device, queue, w, h, &rgba);
         }
@@ -713,6 +720,17 @@ impl Game {
             _ => String::new(),
         }
     }
+}
+
+/// Sphere against the six clip planes of a view-projection (wgpu depth 0..1): false when wholly outside one.
+fn sphere_in_frustum(m: &glam::Mat4, c: Vec3, r: f32) -> bool {
+    let rows = [m.row(0), m.row(1), m.row(2), m.row(3)];
+    let planes = [rows[3] + rows[0], rows[3] - rows[0], rows[3] + rows[1], rows[3] - rows[1], rows[2], rows[3] - rows[2]];
+    planes.iter().all(|p| {
+        let n = p.truncate();
+        let len = n.length();
+        len == 0.0 || (n.dot(c) + p.w) / len >= -r
+    })
 }
 
 async fn gpu(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> {
@@ -1158,4 +1176,21 @@ fn main() -> Result<()> {
     let mut app = App { input: input::Input::new(keymap), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, sound, last_controls: Controls::default(), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod frustum_tests {
+    use super::*;
+
+    #[test]
+    fn sphere_frustum_test() {
+        let proj = glam::Mat4::perspective_rh(1.0, 1.0, 0.1, 1000.0);
+        let view = glam::Mat4::look_at_rh(Vec3::ZERO, Vec3::new(0.0, 0.0, -1.0), Vec3::Y);
+        let m = proj * view;
+        assert!(sphere_in_frustum(&m, Vec3::new(0.0, 0.0, -50.0), 1.0));
+        assert!(!sphere_in_frustum(&m, Vec3::new(0.0, 0.0, 50.0), 1.0));
+        // Behind, but large enough to reach the near plane.
+        assert!(sphere_in_frustum(&m, Vec3::new(0.0, 0.0, 5.0), 10.0));
+        assert!(!sphere_in_frustum(&m, Vec3::new(500.0, 0.0, -50.0), 1.0));
+    }
 }
