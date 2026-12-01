@@ -83,7 +83,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       (origin + R·CenterOfMass), the chassis collider (the car's type-3 hull bound
       from its main pack, as a convex hull; the bound offset call bound.vt+0x28(ModelOffset) is taken as not moving
       the geometry, since the hull's roof matches Size.y in model space), the wheel mounts (the vehicle skeleton's wheel bone positions, the same records the
-      tyre export uses; slot → bone order inferred from the layout)
+      tyre export uses; slot → bone order from the game's naming: the vehicle-model builder FUN_0021F988 fills a
+      left array with `whl_l%d` and a right array with `whl_r%d` bone records (0x1C bytes, bone index +8, position
+      +0x10), and the skeletons name whl_l0 / whl_r0 front and whl_l1 / whl_r1 rear, so whl0 = left front, whl1 =
+      right front, whl2 = left rear, whl3 = right rear, as carsim orders them; the player model's M+0x3824 /
+      +0x3844 stores themselves were not found)
 - [ ] GU-17 Arcade layer: ported turn assist, Spin180/Reverse180, brake-drift, drift thrust, airtime and the
       two-wheel lean (stunt button WEIGHT_XFER, controls.md §3), and air control (H: the player car's vtable is the
       wrapper's 0x6278F8, whose +0x38 returns the airtime car +0x154, so H runs with the stunt button held after

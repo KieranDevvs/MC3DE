@@ -201,8 +201,13 @@ then DAT_00615BA3 = 1, DAT_00615BA0 = 0, FUN_0026ABD8(0.5, 1.0, 0, 0)
 The records are skeleton bone records: +0x08 is a bone index into the model's bone array (M+0xDC, used at
 0x2C68C0 / 0x2F7010) and +0x10 the bone position, with the name pointer at +0x1C. That is the layout of the
 "axle0".."axle3" records the tyre export reads (CarDefinition.FindWheelPositions: position 12 bytes before the
-name pointer), so the mounts are those bone positions. Which bone each slot holds is inferred from that layout (no
-store to M+0x3824 was found by an immediate-offset scan). The radius written here is replaced by the wheel reset
+name pointer), so the mounts are those bone positions. Which bone each slot holds follows the game's naming: FUN_0021F988 (a vehicle-model
+builder) loops i = 0..4, looks up `whl_l%d` and `whl_r%d` (format strings at 0x6401F8 / 0x640200) and appends a
+0x1C-byte record {+0 index, +8 bone, +0x10 position} to a left array (+0x338) and a right array (+0x34C). The car
+skeletons hold whl_l0 / whl_r0 (front) and whl_l1 / whl_r1 (rear), with whl_0 (x −0.766, z −1.315 on the 350Z) on
+the left of a car facing −Z. So M+0x3824.. is the left array and M+0x3844.. the right one: whl0 left front, whl1
+right front, whl2 left rear, whl3 right rear. The stores to M+0x3824 themselves were not found by an immediate-offset
+scan. The radius written here is replaced by the wheel reset
 FUN_00267A80 (+0x10C = WheelFront/Back +0x04, +0x110 = +0x08, +0x118 = SuspensionOffset) when the car resets.
 
 ## 3. Wheel placement: FUN_00268D60(wheel) (callers 0x2C33D4, 0x59C074)
