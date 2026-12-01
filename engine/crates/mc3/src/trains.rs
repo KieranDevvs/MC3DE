@@ -451,7 +451,8 @@ impl CityTrains {
             .collect();
         log::info!("{city}: {} tracks, {} trains", tracks.len(), trains.len());
         for t in &trains {
-            log::info!("  train on track {}: {} cars, first at {:.1}", t.track, t.cars.len(), t.cars[0].position);
+            let world = t.draw_matrices().next().map(|(_, m)| m.w_axis.truncate()).unwrap_or_default();
+            log::info!("  train on track {}: {} cars, first at {:.1} ({:.0}, {:.0}, {:.0})", t.track, t.cars.len(), t.cars[0].position, world.x, world.y, world.z);
         }
         Ok(Some(CityTrains { graph, tracks, trains, models, clock: 0.0, accumulator: 0.0 }))
     }
