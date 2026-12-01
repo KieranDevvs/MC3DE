@@ -807,7 +807,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       once-per-game-frame tyre-sound and impact logic now runs from a 1/60 s accumulator (`GameAudio::frame_step`),
       and the HUD map's per-draw auto-zoom smoothing s becomes s^(60·dt), identical at 60 fps)
 - [ ] PC-03 Graphics options: draw distance, LOD bias, shadows, effects quality, PS2-faithful preset
-- [ ] PC-04 Fast loading (no disc seek emulation)
+- [x] PC-04 Fast loading (no disc seek emulation) (the engine reads the exported glTF / JSON / WAV files directly,
+      with no disc or seek emulation: a cold start with Atlanta, its collision, a car and 4,549 prop bodies to the
+      first rendered frame takes 1.7 s on an RTX 4080 SUPER machine; a city/time/weather switch ~1.2 s (W-01))
 - [ ] PC-05 Steam Deck / controller-only friendliness
 - [ ] PC-06 Mod-friendly asset overrides (optional)
 
