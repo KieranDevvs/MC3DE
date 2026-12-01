@@ -79,6 +79,9 @@ pub struct Car {
     sim_visual: Vec<usize>,
     /// The arcade layer (turn assist and 180s) on top of the simulation.
     pub arcade: Option<crate::carsim::arcade::Arcade>,
+    /// Player-controller drive state (controller +0x44, FUN_0050EC10): 1 forward, 2 reverse, 3 braking forward,
+    /// 4 gas while rolling backward.
+    drive_state: i32,
 }
 
 impl Car {
@@ -166,6 +169,7 @@ impl Car {
                 spawn: (position, rotation),
                 steer_angle: 0.0,
                 arcade: sim.tune.arcade.clone().map(crate::carsim::arcade::Arcade::new),
+                drive_state: 1,
                 sim: Some(sim),
                 sim_visual,
             });
@@ -209,6 +213,7 @@ impl Car {
             sim: None,
             sim_visual: Vec::new(),
             arcade: None,
+            drive_state: 1,
         })
     }
 
@@ -217,18 +222,84 @@ impl Car {
         let chassis = self.chassis;
         let speed = self.speed(world);
         let Some(sim) = &mut self.sim else { return };
-        // Interim reverse selection (GU-16): the controller code that picks reverse is not traced.
-        let mut throttle = controls.throttle;
-        let mut brake = controls.brake;
-        if 0.05 < controls.brake && speed < 0.5 && controls.throttle < 0.05 && sim.trans.gear != 0 {
-            sim.trans.set_gear(0);
-        } else if 0.05 < controls.throttle && sim.trans.gear == 0 && -0.5 < speed {
+        // Pedals and gear selection: the player controller's drive state machine (FUN_0050EC10,
+        // docs/formats/controls.md §2). Q (FUN_002C31D8, meaning unknown) is taken as false (GU-18).
+        let dz = |v: f32, d: f32| if v.abs() <= d { 0.0 } else { (v - v.signum() * d) / (1.0 - d) };
+        let mut x = dz((controls.throttle - controls.brake).clamp(-1.0, 1.0), 0.4).clamp(-1.0, 1.0);
+        if x.abs() < 0.0001 {
+            x = 0.0;
+        }
+        let v = speed; // forward speed (positive forward)
+        let abs_speed = sim.speed;
+        let (mut thr, mut brk) = (0.0f32, 0.0f32);
+        let mut s = self.drive_state;
+        let mut dir = if s == 2 { -1 } else { 1 };
+        if abs_speed < 4.47 && x == 0.0 {
+            s = 0;
+        }
+        match s {
+            1 => {
+                if x < 0.0 {
+                    brk = -x;
+                    thr = 0.01;
+                    s = 3;
+                } else {
+                    thr = x;
+                }
+            }
+            2 => {
+                if 0.0 < x {
+                    brk = x;
+                    s = 4;
+                } else if x < 0.0 {
+                    thr = -x;
+                }
+            }
+            3 => {
+                if 0.0 < x {
+                    thr = x;
+                    s = 1;
+                } else if x == 0.0 {
+                    thr = 0.01;
+                } else if 6.705 <= v {
+                    brk = -x;
+                    thr = 0.01;
+                } else {
+                    brk = -x;
+                    s = 0;
+                }
+            }
+            4 => {
+                if x < 0.0 {
+                    thr = -x;
+                    s = 2;
+                } else if x == 0.0 {
+                    thr = 0.01;
+                    s = 0;
+                } else if -6.705 < v {
+                    brk = x;
+                    s = 0;
+                } else {
+                    thr = 1.0;
+                    brk = x;
+                }
+            }
+            _ => {}
+        }
+        if s == 0 {
+            s = if x < 0.0 { 2 } else { 1 };
+            dir = if x < 0.0 { -1 } else { 1 };
+        }
+        self.drive_state = s;
+        // FUN_002DDB10: flag 0x2 selects reverse (gear 0), flag 0x1 selects first if below it (FUN_002674A8).
+        if dir < 0 {
+            if sim.trans.gear != 0 {
+                sim.trans.set_gear(0);
+            }
+        } else if sim.trans.gear < 2 {
             sim.trans.set_gear(2);
         }
-        if sim.trans.gear == 0 {
-            std::mem::swap(&mut throttle, &mut brake);
-        }
-        // Steering: the game's steer is positive to the right (a = −steer·SteeringLimit turns the front wheels
+        let (throttle, brake) = (thr, brk);        // Steering: the game's steer is positive to the right (a = −steer·SteeringLimit turns the front wheels
         // about +Y); our controls are +1 = left. The sign mapping is interim (GU-16).
         sim.inputs = Inputs { steer: -controls.steer, throttle, brake, handbrake: if controls.handbrake { 1.0 } else { 0.0 } };
         let body = &world.physics.bodies[chassis];

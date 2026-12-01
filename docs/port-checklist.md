@@ -49,13 +49,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       Cars without a tune still use the interim Rapier ray-cast vehicle
 - [ ] GU-16 carsim interim choices: per-frame component order (dispatcher not traced); chassis collider = box from axle height to roof (the game's bound
       mesh is not ported); contact point = probe hit (the game uses hub + n·(travel − r − squash)); wheel mounts = model tyre
-      centres; steer sign mapping; reverse selection (brake at standstill → reverse, throttle → first)
+      centres; steer sign mapping
 - [ ] GU-17 Arcade layer: ported turn assist, Spin180/Reverse180, brake-drift yaw and drift thrust (burnout car
       +0x150 is traced: it is the start-line burnout, 0 in free driving, so A1/G/wheelie are inactive there); not yet:
       lean (stunt input struct), air control (stunt button, car vtable +0x38), the pre-race burnout mode; the
       controller steer (input +0x18) is stood in for by the car steer; V +0x20 = 0 (only reset writes it)
-- [ ] GU-18 Keyboard steering ramp (3.5/s on, 6/s release) and gamepad dead zone 0.12 are interim until the player
-      controller (FUN_0050CE60) is traced
+- [ ] GU-18 Player controller (docs/formats/controls.md): pedals, reverse and gear selection follow the traced drive
+      state machine; interim: flag Q (FUN_002C31D8, meaning unknown) taken as false; the driver tune (controller +0x30:
+      steer ramps +0x30/+0x38, speed scale +0x0C/+0x10, handbrake ramp +0x34) is not located, so keyboard steering
+      keeps an interim ramp (3.5/s on, 6/s release), the handbrake snaps, and the gamepad dead zone is 0.12; the
+      automatic gearbox is kept (PS2 maps leave SHIFT keys unbound; the PC keyboard map binds them, which in the
+      game's logic would select manual)
 - [ ] GU-07 Chase camera: interpretation of AppRot / AppXRot / SS* fields and the +0.6 m height offset
 - [ ] GU-08 Fog: `fog_clamp` read as max fog = 1 - clamp; linear fog curve; additive passes fade with fog
 - [ ] GU-09 Tyre width: index n -> (205 + 20n) mm
@@ -316,7 +320,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] I-02 Control maps from the game's own files (incl. unused `pc_controls_*.map`: keyboard, mouse, pad, wheel)
       (partial: the PC keyboard map drives gas/brake/steer/handbrake via DirectInput scan codes; pad/mouse/wheel maps,
       shift/nitro/horn/lookback actions and the controller → car mapping (being traced) not yet)
-- [ ] I-03 Automatic/manual transmission control schemes (A/B/C/manual from `psx2_controls_*`)
+- [ ] I-03 Automatic/manual transmission control schemes (A/B/C/manual from `psx2_controls_*`) (partial: manual is
+      selected when both SHIFT_UP and SHIFT_DOWN are bound (FUN_0050CE60); shift edges call FUN_00267128/FUN_002671A8;
+      not wired yet)
 - [ ] I-04 Rebinding UI, dead zones, sensitivity, force feedback/rumble
 - [ ] I-05 Two local players' input (split-screen)
 - [ ] I-06 Menu navigation by keyboard/mouse/pad with correct button prompts per device
