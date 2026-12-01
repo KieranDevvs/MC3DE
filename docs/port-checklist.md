@@ -205,9 +205,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         FUN_00526D00 between them only switches the VU program, so the GS state carries over. The prop
         renderer is slot 4 with mask 0x66 (passes 2, 4, 0x20, 0x40; pass 8 never reaches it).
       - Still interim: pass 0x20 (most props) gets no blend / alpha-test setup in its begin, so it inherits the
-        state left by the renderers before it (pass 0x10 and earlier slots of pass 0x20, e.g. a mask-0x20
-        renderer registered at slot 6 runs after it); their slots and states are not all decoded. The engine
-        draws all props with the pass-2/4/0x40 states
+        state left by the renderers before it. Decoded registrations: city instances / definitions slots 3 / 2
+        with mask 0x4E (from the city pack, passes 2, 4, 8, 0x40), props slot 4 mask 0x66, a mask-0x20 renderer at
+        slot 6 (FUN_0022FF80, after the props), and slot 10 mask 0x594 (FUN_003071A0: passes 4, 0x10, 0x80, 0x100,
+        0x400), a node-list renderer whose begin only swaps the lighting sets (FUN_003071F8) and whose draw
+        FUN_0024A668 calls each node's own draw. So pass-0x20 props start from whatever the last pass-0x10 node
+        drew (e.g. vehicles), or from the city's pass-8 state when none did: no single traced state exists. Slots
+        and masks of the data-defined renderers FUN_00222BF0, FUN_0024C4D8, FUN_0025C948 and FUN_00466798 are
+        not decoded. The engine draws all props with the pass-2/4/0x40 states
 - [ ] GU-30 Prop physics (W-04): the archetypes, bounds and placements are read from the data, but the engine's
       behaviour is interim. Props are plain Rapier bodies that sleep until touched; the general inactive / active
       switch and break thresholds are not traced. Traced: the collision callback FUN_003889D0 re-deactivates
