@@ -123,12 +123,15 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [x] P-03 Hash archive (STREAMS.DAT) entries readable
 - [x] P-04 STREAMS.DAT name hash function found (FUN_004F9298 over the path + ".rsm") and names recovered from the
       playlists: 1,762 of 2,213 (all music, ambiences, engine revs; 451 speech streams unnamed)
-- [ ] P-05 Inventory every file type in ASSETS.DAT with decode status (generated table in `docs/formats/`)
-- [ ] P-06 One-step setup: `mc3de setup <iso>` that validates the disc (SLES-53717 hash), extracts and exports
-      all engine assets into a game folder (partial: `mc3de world` exports every city variant + collision)
+- [x] P-05 Inventory every file type in ASSETS.DAT with decode status (generated table in `docs/formats/`):
+      `mc3de inventory` -> `docs/formats/inventory.md` (248 types, 23 with a reader or traced layout)
+- [x] P-06 One-step setup: `mc3de setup <iso>` that validates the disc (SLES-53717 hash), extracts and exports
+      all engine assets into a game folder (`Ps2Iso` + `DiscCheck`; runs world, audio, strings and every car glTF
+      into `out/engine`; extraction resumes)
 - [ ] P-07 Engine asset container format decided beyond single `.glb` files (packages/indices for streaming)
 - [ ] P-08 Export is deterministic and incremental (re-run only what changed)
-- [ ] P-09 Support NTSC-U (SLUS) / other regions, or explicitly reject them with a message
+- [x] P-09 Support NTSC-U (SLUS) / other regions, or explicitly reject them with a message (rejected: every
+      address and layout is reversed from SLES_537.17, so `DiscCheck` names the region found and stops)
 - [ ] P-10 Export runs in a reasonable time for the whole disc (progress reporting, parallelism)
 
 ## 2. Asset formats — decode and export (`F`)

@@ -4,11 +4,15 @@ A hobby project to see how far a native PC port of *Midnight Club 3: DUB Edition
 working in phases. See `docs/` for findings per phase.
 
 **This repository contains no game data or code.** You need your own disc dump. Place the `.iso` in
-the repo root (it is git-ignored), then extract it:
+the repo root (it is git-ignored), then run the one-step setup. It checks the disc is the PAL release
+(SLES-53717, by the SHA-1 of its executable; other regions and builds are rejected with a message), extracts it to
+`game/` and exports everything the engine loads to `out/engine/` (cities, collision, audio, tunes, strings, every car):
 
 ```
-python tools/iso/ps2iso.py extract "<your image>.iso" game
+dotnet run --project src/MC3DE.Tool -- setup "<your image>.iso"            # --check-only, --game, --out
 ```
+
+A rerun keeps files already extracted. To only extract: `python tools/iso/ps2iso.py extract "<your image>.iso" game`.
 
 `game/`, `out/` and `ghidra/` are git-ignored because they hold material from the disc.
 
