@@ -94,11 +94,12 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [x] GU-10 City blend-pass alpha reference `DAT_00615B3C` = 0xCC in the image (no writer; read at 0x24B9CC and
       0x256984), i.e. AREF 102 of 128 for the foliage pass 0x40
 - [ ] GU-11 Window layer bake in the WPF viewer (mean colour) — viewer only, engine is exact
-- [ ] GU-19 Free-roam spawn: the car starts on the ground nearest the city's garage (`<city>_garagePos` from the
-      PS2 career HUD map tune `hud/dynamic/ps2map_1_player_game-player_0.hudmapglobalcareer`), heading 0, first
-      ground within 10 m of its height in a 64-point spiral. The game's real start placement (leaving the garage,
-      career flow) is not traced (F-75 / X-13). Lead: the career save keeps `CruiseStartData` (20 bytes at career
-      +0x20..+0x33, read/written by FUN_004C6A08 / FUN_004C7318), likely the saved cruise start
+- [ ] GU-19 Free-roam spawn: the car now starts at the city's first `.reset` point ("Garage", position and heading,
+      as FUN_003DC558 places a single player; F-72). Still interim: the height comes from the engine's ground probe
+      (+0.6 m) instead of the file's y with the game's local-z shift (bound +0x1C × 0.5 - +0x28, FUN_0051B618), and
+      the pose's Euler convention (FUN_005611F8) is assumed to match FUN_00244F20's y rotation. Code that later
+      rewrites reset point 0 (race starts, FUN_003D3A68 / FUN_003D49D0 / FUN_003DFA68) and the career's saved
+      `CruiseStartData` (career +0x20, FUN_004C6A08 / FUN_004C7318) are not traced
 - [ ] GU-20 HUD: the tachometer's vehicle-class-6 override (max RPM 12000, FUN_004B21C0 on table DAT_006E0170) is
       not applied (the class table is not exported); speedometer and tachometer are drawn in the manager's setup
       order (+0x28 then +0x2C), the per-frame draw order is not traced
@@ -262,7 +263,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-70 Race definitions (`.rac` 925, `.srac`, `tune/race/*.race`), checkpoints (`tune/checkpoint`)
       (partial: `.rac` parser FUN_003D49D0 and the checkpoint record traced, docs/formats/race.md)
 - [ ] F-71 Race playback/ghost or AI path data (`.play` 1,366?) identified
-- [ ] F-72 Race info (`.rinf` 927), autocross (`.autox`), resets (`.reset`)
+- [ ] F-72 Race info (`.rinf` 927), autocross (`.autox`), resets (`.reset`) (partial: `.reset` decoded (FUN_003D59E0,
+      `mc3_assets::reset`) and used for the spawn; `.rinf` and `.autox` open)
 - [ ] F-73 Career progression (`tune/progress/*.progress`, `flow.progress`, `.mediator`, rewards, rubber-banding,
       dynamic difficulty)
 - [ ] F-74 Unlock/condition files (`*unlocked`, `100percent*`, side quests, clubs, tutorials, `.conditions`)

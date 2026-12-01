@@ -248,11 +248,19 @@ fn garage_position(tune_dir: Option<&str>, city: &str) -> Option<Vec3> {
     tune.get(&key).is_some().then(|| tune.vec3(&key, Vec3::ZERO))
 }
 
-/// Where the car starts without --spawn: on the ground nearest the city's garage (GU-19; the city centre when the
-/// tune is missing), searched in a spiral of 64 points out to 320 m, casting down from 10 m above it, heading 0.
-fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: &str) -> Result<(f32, f32, f32)> {
+/// Where the car starts without --spawn: the city's first reset point (`tune/city/<city>.reset`, "Garage"; the
+/// game places the player's car there with its heading, FUN_003DC558). Vertically the car is put on the ground
+/// there (GU-19). Without a reset file: the garage position of the career HUD map tune or the city centre, heading 0.
+/// When nothing is under the point, the nearest ground in a 64-point spiral out to 320 m is used.
+fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: &str) -> Result<(f32, f32, f32, f32)> {
     let (lo, hi) = city_scene.bounds();
-    let c = garage_position(tune_dir, city).unwrap_or((lo + hi) * 0.5);
+    let reset = tune_dir
+        .and_then(|d| std::fs::read_to_string(std::path::Path::new(d).join("city").join(format!("{city}.reset"))).ok())
+        .and_then(|t| mc3_assets::reset::parse(&t).into_iter().next());
+    let (c, heading) = match reset {
+        Some(r) => (r.position, r.heading),
+        None => (garage_position(tune_dir, city).unwrap_or((lo + hi) * 0.5), 0.0),
+    };
     // Ground within 10 m of the reference height, so a roof (the garage building itself) is skipped.
     let ceiling = c.y + 10.0;
     (0..64)
@@ -261,7 +269,7 @@ fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: 
             let r = (i as f32).sqrt() * 40.0;
             (c.x + a.cos() * r, c.z + a.sin() * r)
         })
-        .find_map(|(x, z)| world.ground_height(x, z, ceiling).map(|g| (x, g, z)))
+        .find_map(|(x, z)| world.ground_height(x, z, ceiling).map(|g| (x, g, z, heading)))
         .context("no ground near the spawn point")
 }
 
@@ -359,8 +367,7 @@ impl Game {
                 Some((x, z, heading)) => (x, world.ground_height(x, z, 300.0).context("no ground at the spawn point")?, z, heading),
                 None => {
                     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
-                    let (x, g, z) = spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city)?;
-                    (x, g, z, 0.0)
+                    spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city)?
                 }
             };
             let car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + 0.6 + args.drop, z), heading, game.car_tune.clone())?;
@@ -474,9 +481,9 @@ impl Game {
             let mut world = World::new(&Scene::load(self.scene_dir.join(format!("{city}_collision.glb")))?)?;
             let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city)?;
             let car_scene = Scene::load(self.car_path.as_deref().context("no car")?)?;
-            let car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1 + 0.6, spot.2), 0.0, self.car_tune.clone())?;
+            let car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1 + 0.6, spot.2), spot.3, self.car_tune.clone())?;
             if let Some(chase) = &mut self.chase {
-                *chase = ChaseCamera::new(chase.tune.clone(), 0.0);
+                *chase = ChaseCamera::new(chase.tune.clone(), spot.3);
                 chase.update(&car.camera_input(&world), PHYSICS_DT);
                 chase.collide(Some(&|o, m, r| world.sweep_sphere(o, m, r, car.chassis)), PHYSICS_DT);
             }
