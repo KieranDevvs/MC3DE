@@ -1,12 +1,32 @@
 # Movies and still images
 
-Status: IPU stills decoded (`src/MC3DE.Formats/Imaging/Ipu.cs`, `mc3de screens` → PNG); PSS movies (F-110) open.
+Status: IPU stills decoded (`src/MC3DE.Formats/Imaging/Ipu.cs`, `mc3de screens` → PNG); PSS movies demuxed and their audio decoded (`Imaging/Pss.cs`,
+`mc3de movies <VIDEO> <out> [--mkv]` → `.m2v` + `.wav`, optionally muxed to `.mkv` by ffmpeg).
 
 ## PSS movies (`VIDEO/`)
 
 Boot movies `ROCKSTAR.PSS`, `SDLOGO.PSS`, `MC3INTRO.PSS` (played in order by the app's request 0x11 handler,
 overview.md) and folders `REWARD/`, `STORY/`, `TOKYOTUT/`, `TUTORIAL/`, opened as `cdrom1:/video/%s` (`%s.pss`).
-PSS = MPEG-2 program stream with PS2 ADPCM audio (F-110).
+PSS is an MPEG-2 program stream (the player is Sony's libmpeg; `mpeg.Play()` → FUN_003A0968). All 106 files
+on the disc are laid out the same way:
+
+- Video is stream 0xE0: MPEG-2 Main profile, 512 × 448, frame-rate code 4 (29.97 fps), 4:2:0.
+- Audio is private stream 1 (0xBD). Every payload begins with a 4-byte sub-stream header `FF A0 00 00`.
+- The first audio payload then carries `SShd` (u32 size 0x18, u32 type 1, u32 rate 12000, u32 channels 2,
+  u32 interleave 0x200, 2 × −1) and `SSbd` (u32 body size), 0x28 bytes in all.
+- FUN_003A29C0 skips 44 bytes on the first packet and 4 on the others. It passes "rate == 12000" to FUN_003A15C0
+  as the ADPCM flag (+5); the raw flag (+6) is always 1.
+- When the ADPCM flag is set, FUN_003A15D8 decodes each 0x100 input bytes as 0x40 L, 0x40 R, 0x40 L, 0x40 R. Each
+  chunk goes through FUN_003A2350, a standard 4-bit IMA ADPCM decoder: high nibble first, index/step tables at
+  0x6185C0 / 0x618600, sample clamped to −0x8000..0x7FFF.
+- The output is 256 samples per channel per block (one 0x400-byte SPU2 block: L then R), played at 48 kHz.
+- Both channel states (sample, index) reset to 0 per movie (FUN_003A1358 → FUN_003A2340).
+- Audio length is therefore body bytes / 48000 per channel (ROCKSTAR: 336,000 B = 7.0 s; video 6.71 s).
+- The 24000 branch (each sample doubled) and the raw PCM branch serve the stream player (FUN_003A15C0 from
+  0x1AC55C), not movies.
+
+Video and audio are written without their PTS: both are taken to start at 0. In the files the first video and
+audio PTS are both about 0.045 s.
 
 ## Movie list `tune/ps2movies.txt`
 

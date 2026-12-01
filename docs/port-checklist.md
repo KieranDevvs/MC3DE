@@ -384,7 +384,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       0x1AC3D0, docs/formats/audio.md) and played while the city loads; its volume call is not traced (full volume)
 
 ### Video
-- [ ] F-110 PSS movies (`VIDEO/`: Rockstar, intro, SD logo, tutorials, story, rewards) — MPEG-2 + ADPCM demux
+- [x] F-110 PSS movies (`VIDEO/`: Rockstar, intro, SD logo, tutorials, story, rewards) — MPEG-2 + ADPCM demux:
+      `Imaging/Pss.cs` + `mc3de movies` (MPEG-2 ES + the game's IMA ADPCM decode, FUN_003A2350, 48 kHz stereo WAV;
+      optional ffmpeg `.mkv` mux); playback in the engine is K-04
 - [x] F-111 In-game texture movies (`tune/texmovie`, `.ipu` 18), movie lists (`ps2movies.txt`, `.movie`): the movie
       list and `.movie` tunes are described, and the 18 IPU stills decode exactly as the game's IDEC path
       (`Imaging/Ipu.cs`, `mc3de screens`, docs/formats/movies.md)
