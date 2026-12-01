@@ -208,7 +208,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       areas; `shared_tex.ppf` only 4 of 21 slots: slots 0-16 hold texel data without an object area, laid out by
       `psx2icon/shared_tex.xbpmap` (slot, offset, name, size); the same images are plain `.tex` files in
       `vehicle/shared_texture/texture/`, which the car export now binds by name; vinyl artwork packs are Flash `.pck` files (F-90))
-- [ ] F-08 `psx2icon` memory-card icon (only for a faithful "save icon" look; optional)
+- [x] F-08 `psx2icon` memory-card icon (only for a faithful "save icon" look; optional): `.psi` model + RLE
+      texture and `icon.sys` (Ps2Icon / Ps2IconSys, psx2icon.md); the game builds its own icon.sys (FUN_001AE1C8)
 
 ### Models and geometry
 - [x] F-10 Text models `.type` / `.mesh` / `.skel` (65 models; fx, traffic cars)

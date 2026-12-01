@@ -44,7 +44,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.shadert` | 145 | 95,609 | text | `shaderlib/aa_chrome.shadert` | Decoded: shader templates, `ModelLoader`, models.md |
 | `.mccarcustom` | 84 | 90,705 | text | `tune/vehicle/customdata/vp_350z_04/default.mccarcustom` | Not decoded |
 | `.sanim` | 21 | 89,799 | binary | `cutscene/racestart_13r_tok02_1/cscamera.sanim` | Decoded: delta-coded camera stream, anim.md, `SAnim` |
-| `.psi` | 3 | 84,798 | binary | `psx2icon/iconcopy.psi` | Not decoded |
+| `.psi` | 3 | 84,798 | binary | `psx2icon/iconcopy.psi` | Decoded: PS2 memory-card icon model + RLE texture, psx2icon.md |
 | `.mcglow` | 54 | 83,918 | text | `tune/effects/atlanta_dawn_clear.mcglow` | Not decoded |
 | `.override` | 4 | 76,534 | text | `tune/race/atlanta.override` | Not decoded |
 | `.td` | 284 | 73,107 | text | `audio/banks/ambient_a.td` | Decoded: engine sound tables, audio.md |
@@ -127,7 +127,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.hudmaplocalshared` | 1 | 970 | text | `tune/hud/dynamic/map.hudmaplocalshared` | Not decoded |
 | `.hudmapglobal` | 14 | 969 | text | `tune/hud/dynamic/la_map_3_player_game-player_-1.hudmapglobal` | Not decoded |
 | `.atldubone` | 1 | 966 | text | `tune/progress/taskdata/tournament.atldubone` | Not decoded |
-| `.sys` | 1 | 964 | binary | `psx2icon/icon.sys` | Not decoded |
+| `.sys` | 1 | 964 | binary | `psx2icon/icon.sys` | Decoded: icon.sys (unused leftover; the game builds its own), psx2icon.md |
 | `.sdcompound` | 1 | 963 | text | `tune/progress/taskdata/tournament.sdcompound` | Not decoded |
 | `.reset` | 10 | 946 | text | `tune/city/atlanta.reset` | Not decoded |
 | `.sdbalboa` | 1 | 940 | text | `tune/progress/taskdata/tournament.sdbalboa` | Not decoded |
