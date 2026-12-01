@@ -320,6 +320,21 @@ next / prev links +0x00 / +0x04, flags +0x08, +0x0C → an object whose word 0 l
 and word 1 → the +0x08 manager, vtable +0x10, …). Instance +0x0C is the **prop type**, stored inline in the
 library with the single-pack layout (`proptype_index` +0x00, name +0x08, light count +0x97, definitions +0xB0).
 
+**Placed instances (Atlanta midnight clear: 7,124 in 8 classes).** Every element begins with { next +0x00, prev
++0x04, flags +0x08, prop type +0x0C (the type's name at +0x08, its mesh at +0xB4) }. Per class:
+
+| Class | Count | Stride | Placement |
+|---|---|---|---|
+| 0 | 1,323 | 0x20 | +0x10 tag 0x007A8A90, +0x14 → { position vec3, unit quaternion (x, y, z, w) at +0x0C (identity in the sample) }; e.g. `a_prop_glow_sm_ylw_x`, `a_prop_light_flashing_sm_red_01x` |
+| 1 | 127 | 0x30 | +0x10 tag 0x007A92A8, position inline at +0x14, then 0x00000000 / 0x80000000 / 0 (a rotation, all zero here) |
+| 2 | 1,124 | 0x40 | +0x10 tag 0x007A91D8, position at +0x14, then (0, 0.76, 0) at +0x20 (a rotation), +0x2C / +0x34 pointers |
+| 9 | 2,653 | 0x70 | +0x10 tag 0x007A8088 → object, +0x20 tag 0x007A7FE0 → object, +0x28 u32 index, +0x30 a 3 × 3 rotation (−0.707, 0, 0.707 …) |
+| 10 | 1,886 | 0x70 | as class 9 (tags 0x007A7F68 / 0x007A7EC0) |
+| 16, 19, 23 | 1, 3, 7 | –, 0xB0, 0xC0 | own layouts (tags 0x007A90E8, 0x007A8848 / 0x007A87D8, 0x007A7E48 / 0x007A7DA0) |
+
+The per-class fixups are the jump table at 0x65BA70 (FUN_0038F118). Decoding each class's rotation and drawing the
+library in the engine is open (F-22).
+
 The **lights are pre-built**: each lit instance points to its 0x24-byte light instances (fixed up by FUN_00390610 →
 FUN_0025A368 and added to the light grid there): world position +0x00, next in cell +0x0C, definition +0x1C, cell
 s16 +0x20, flags +0x22 (5 = active). The pointer sits at a per-class offset (from the class fixups in the jump
