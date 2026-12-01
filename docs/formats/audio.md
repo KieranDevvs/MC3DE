@@ -250,7 +250,8 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   the timer +0x0C takes that entry's delay. FUN_002EC890 then takes dt off the timer (from the change frame on);
   when it drops below 0 and the name is non-empty it stops the voice if playing, sets the sample, pitch 1.0 and the
   entry's volume and plays it, then clears the entry. Its stop request (vehAudio +0x13 and throttle > 1.0) never
-  holds. The packs typically use `GEAR_1` / `GEAR_2` samples with volume 0.25 and delay 0.2.
+  holds. Example (vp_350z_04, tier 0): upshifts `GearShift_Z3:GEAR_1..5` at 0.25 after 0.175–0.225 s,
+  downshifts `GEAR_4..1`, `GEAR_2` at 0.2 after 0.125 s.
 - `tune/vehicle/fire.audfire` (`audFire`, FUN_0056F6F0): `SoundName` +0x24, `StartVolume` +0x44, `EndVolume`
   +0x48, `StartPitch` +0x4C, `EndPitch` +0x50.
 - Shared base of the vehicle audio tunes (FUN_0056FBD8, called first by each class's registration): `BankName`
