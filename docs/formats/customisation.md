@@ -148,6 +148,21 @@ FUN_002CD2C0 returns the first stop k with start_k ≤ i ≤ start_{k+1}.
   texture over it (ALPHA preset 0xE).
 - `carpaint_3pass_dc` samples the target as a reflection (sphere) map with modulate2x.
 
+**Paint types in the data.** `m_paintType` per job: 0 × 16 (the Gloss group), 1 × 22 (Metallic, plus `orangegloss`),
+2 × 7 (ColorShift), 3 × 8 (Pearlescent, plus `whitegloss`), 4 × 12 (Matte), 5 × 11 (Enamel). Every job has
+`m_additiveHilight` 0 and `m_additivePaint` 1.
+
+The sprite rectangle is (x0, y0, x1, y1) = (128 − 2·inset, same, 256 − x0, same): centred, inset 96 → −64..320,
+26 → 76..180, 52 → 24..232.
+
+**Open questions:**
+- Enamel (type 5, inset 0) gets an empty rectangle, so its colour must come from the clear or from the material.
+- The clear draws the `none` texture over the target with ALPHA preset 0xE. There is no `none` texture in the
+  archive, so what the library returns for it is not traced.
+- How `carpaint_3pass_dc` combines the map with the lit vertex colour (modulate2x) is inside the VU1 microcode.
+
+These block a faithful port.
+
 So the paint is a reflection map of a base sprite plus reflected city lights, redrawn as the car moves. How the
 renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `m_startPos%d`) is the next step
 (R-11, GU-12).
