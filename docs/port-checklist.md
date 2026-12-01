@@ -121,6 +121,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       rail half-length / 0.3 as w) done as sphere-vs-frustum tests with those radii; the per-draw colour register
       (DAT_70000080) applied as a per-instance multiplier on the model's vertex colour; tan(fov / 2) taken from the
       engine's projection (the game reads the camera's fov in degrees at camera +0x19C)
+- [ ] GU-24 Particles (`mc3::particles`): the `ptx` tile-sequence flag (params +0x90, derived at load in code not
+      traced) is taken as clear, so spawns always pick a random tile in StartTextureTile..EndTextureTile
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of
@@ -380,7 +382,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] X-19 Particles (`.ptx` 40) and effects (smoke, sparks, glass, rain, nitrous flames) (partial: `ptx` fields
       traced (particles.md); the roadside debris system (`<city>_trash.ait` rails, paper quads: spawn, wind /
       torque update, draw) traced (particles.md) and the rail width / density bytes read (mc3-assets reflector.rs);
-      the general `ptx` emitter update / draw and an engine particle renderer open)
+      the `ptx` emitter runtime (spawn, update, colour / radius / rotation over life, both pools) traced and the
+      per-emitter simulation ported (`mc3::particles`, GU-24); a particle renderer and the effect triggers open)
 - [ ] X-20 Time of day, weather, lighting/HDR/glow post effects
 - [ ] X-21 Save data layout (memory card) and options
 - [ ] X-22 Replays and photo mode (if present), race editor

@@ -39,19 +39,64 @@ A `ptx` tune (`type: a`; params vtable 0x624098, field registration FUN_001EFD40
 
 The parameter set-up code is at 0x1EF7F0..0x1F0F30 (constructor and defaults around FUN_001EF980, texture /
 blend-set binding writing +0x13C at 0x1F0644..0x1F07FC). The emitter / particle update and draw that consume these
-fields are not traced yet (X-19, R-18); until then the meaning of `Type`, `ColorRamp`, `Freq` and the texture tile
-range is only what the names say.
+fields are traced below; `Type`, `ColorRamp`, `Freq` / `FreqVar` and `MinShadowClamp` are not read by the update
+or draw paths found so far.
 
-## Runtime leads (not yet traced in full)
+## Emitter runtime (X-19)
 
-- FUN_001F1780 initialises a particle from an emitter's params: copies `PositionVar` (+0x58), `Velocity` (+0x64),
-  `VelocityVar` (+0x70), `Life` / `LifeVar` (+0x50 / +0x54), `StartTextureTile` / `EndTextureTile` (as bytes) and
-  +0x7C into the particle record, then randomises it (FUN_001F1608).
-- FUN_001F3170 draws an emitter's particles as GS packets in batches of at most 32; the texture tile animates from
-  the start tile by `(age / life) × params+0x8C` when `cycleFrames` (+0x100) is set and start ≠ end, wrapping
-  within the tile range when params+0x90 is 0 (+0x8C / +0x90 are derived at load, not file fields).
-- FUN_001F6230 is a per-car emitter (8 slots, table DAT_00614A28; e.g. exhaust): it accumulates
-  `rate × 1/60` per frame and spawns the whole part (FUN_00451C88), spreading positions along the frame's motion.
+The `ptx` object's virtual getters (vtable 0x6243D0; the cached loader FUN_001EFC68 shares one object per name):
+
+| Slot | Function | Returns |
+|---|---|---|
+| +0x2C | 0x5B9A38 | acceleration (0, `Gravity`, 0) |
+| +0x34 | 0x5B9A58 | `VelocityDamping` (vec3 pointer) |
+| +0x38 | 0x5B9A60 | `RadiusBirth` (vec2 pointer) |
+| +0x40 | FUN_005B9A88 (i) | rotation: `Life` × (1 − i / 128) × `RotateSpeed` |
+| +0x44 / +0x48 | 0x5B9AC0 (t) / 0x5B9B20 (i, t = i / 128) | radius: `RadiusBirth` + (`RadiusBirth` × `RadiusDeathPercent` − `RadiusBirth`) × t |
+| +0x4C | 0x5B9B98 (t) | colour (below), packed |
+| +0x50 | 0x5B9E20 (i) | +0x4C at t = i / 128 |
+
+**Colour at t** (0x5B9B98): with f = `m_fadeInTime`: if f > 0 and t < f, the colour is `ColorBirth` with alpha
+`ColorBirth.a` × t / f; if f > 0 and t ≥ f, lerp(`ColorBirth`, `ColorDeath`, (t − f) / (1 − f)); otherwise
+lerp(`ColorBirth`, `ColorDeath`, t). It is packed as bytes ×255, alpha (a + 1) >> 1, then rgb halved (PS2 0x80 = 1.0).
+
+### Per-emitter particles (instance, records of 0x2C)
+
+Record: free-list links (+0/+2), position +4, velocity +0x10, 1/life +0x1C, age +0x20, rotation +0x24, tile +0x28.
+The emitter holds its params at +0x10, a position at +0x1C and a system velocity at +0x28; FUN_001F5AD0 builds the
+pool.
+
+- **Spawn** (FUN_001F4528, through FUN_001F4C40): life = `Life` + uniform[−`LifeVar`, `LifeVar`] (made positive;
+  if exactly 0, `LifeVar` / 2); position = emitter position + uniform[−`PositionVar`, +`PositionVar`] per axis;
+  velocity = `Velocity` + uniform[−`VelocityVar`, +`VelocityVar`] + the system velocity; rotation =
+  uniform[−`RotateVar`, +`RotateVar`]; tile = `StartTextureTile` + rand mod (end − start + 1) unless the
+  tile-sequence flag (params +0x90, derived) is set, then the start tile. The live count is capped by
+  `NumInitialParticles` (+0x110) and the pool size; params +0x4D (no tune key sets it) would recycle the oldest.
+  FUN_001F49A8 spawns with `PositionVar`, `Velocity` and `VelocityVar` first rotated by a 3 × 3 matrix.
+- **Update** (FUN_001F50C8, per frame dt): if `Rate` ≠ 0, carry += `Rate` × dt and ⌊carry⌋ particles spawn (the
+  fraction is kept). Per particle: age += dt / life; freed when age > 1; otherwise v += (0, `Gravity`, 0) · dt,
+  v *= (1 − `VelocityDamping` · dt) per axis, p += v · dt.
+- **Draw** (FUN_001F5470 state set-up with `BlendSet` (+0x13C) as the alpha mode and the texture at +0x150;
+  FUN_001F5770 batches of up to 32 sprites): per particle i = ⌊age × 128⌋; tile = the stored tile, or with
+  `cycleFrames` and start ≠ end: start + (end − start) × age, wrapped into the range; radius = slot +0x48 (i) when
+  `useDeathPercent` (+0xA8) else `RadiusBirth` + `radiusChangeRate` × dt × age × life; rotation index
+  r = −(rotation × age × 128) wrapped into [0, 128), angle = slot +0x40 (r); colour = slot +0x50 (i).
+
+### Shared particle pool (records of 0x34)
+
+A ring buffer (FUN_001F2FE0) used by world effects: position +0, velocity +0xC, 1/life +0x18, age +0x1C,
+rotation +0x20, params +0x24, packed birth / death colours +0x28 / +0x2C, tile +0x30, settle flag +0x31.
+
+- **Spawn** (FUN_001F3D10; FUN_001F4288 rotates `PositionVar` / `Velocity` / `VelocityVar` by a matrix first):
+  as above but without a system velocity, writing the next ring slot (oldest overwritten).
+- **Update** (FUN_001F3800): age += dt / life; live particles with the settle flag that are within 3 m
+  (horizontally) of a car and between its height and 1 m above stop if moving up and are put at the car's height;
+  then gravity, damping and integration as above. Particles are split into two draw lists by `BlendSet` = 2.
+- **Draw** (FUN_001F3170): the same tile / radius / rotation rules (radius change without the age factor), colour
+  = per-channel lerp of the packed birth and death colours by age (FUN_001F2E28).
+
+FUN_001F6230 is a per-car emitter (8 slots, table DAT_00614A28; e.g. exhaust): it accumulates `rate × 1/60` per
+frame and spawns the whole part (FUN_00451C88), spreading positions along the frame's motion.
 
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)
 

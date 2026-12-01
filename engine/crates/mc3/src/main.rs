@@ -31,6 +31,7 @@ mod hud;
 mod impact_sound;
 mod input;
 mod sound;
+mod particles;
 mod reflectors;
 mod trains;
 mod vehicle;

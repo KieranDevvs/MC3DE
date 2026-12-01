@@ -1,0 +1,270 @@
+//! `ptx` particle emitters (X-19): the per-emitter particle simulation traced in docs/formats/particles.md
+//! ("Emitter runtime"). Spawn FUN_001F4528, update FUN_001F50C8, colour / radius / rotation getters on the `ptx`
+//! vtable 0x6243D0. Drawing is not hooked up yet (no particle renderer); this module is the simulation only.
+#![allow(dead_code)]
+
+use crate::sound::GameRand;
+use glam::{Vec2, Vec3, Vec4};
+use mc3_assets::tune::Tune;
+
+/// The fields of a `ptx` tune the runtime reads (FUN_001EFD40 registration, defaults from FUN_001EF7F0).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ptx {
+    pub life: f32,
+    pub life_var: f32,
+    pub position_var: Vec3,
+    pub velocity: Vec3,
+    pub velocity_var: Vec3,
+    pub velocity_damping: Vec3,
+    pub start_tile: i16,
+    pub end_tile: i16,
+    pub cycle_frames: bool,
+    pub radius_birth: Vec2,
+    pub radius_death_percent: f32,
+    pub radius_change_rate: f32,
+    pub use_death_percent: bool,
+    pub gravity: f32,
+    pub color_birth: Vec4,
+    pub color_death: Vec4,
+    pub rotate_speed: f32,
+    pub rotate_var: f32,
+    pub fade_in_time: f32,
+    pub rate: f32,
+    pub num_initial_particles: i32,
+    pub texture_name: String,
+    pub blend_set: i32,
+}
+
+impl Default for Ptx {
+    /// FUN_001EF7F0's defaults.
+    fn default() -> Ptx {
+        Ptx {
+            life: 1.0,
+            life_var: 0.0,
+            position_var: Vec3::ZERO,
+            velocity: Vec3::ZERO,
+            velocity_var: Vec3::ZERO,
+            velocity_damping: Vec3::ZERO,
+            start_tile: 0,
+            end_tile: 0,
+            cycle_frames: false,
+            radius_birth: Vec2::ONE,
+            radius_death_percent: 1.0,
+            radius_change_rate: 0.0,
+            use_death_percent: true,
+            gravity: -9.8,
+            color_birth: Vec4::ONE,
+            color_death: Vec4::ONE,
+            rotate_speed: 0.0,
+            rotate_var: 0.0,
+            fade_in_time: 0.0,
+            rate: 0.0,
+            num_initial_particles: 0,
+            texture_name: String::new(),
+            blend_set: 0,
+        }
+    }
+}
+
+fn vec2(t: &Tune, key: &str, d: Vec2) -> Vec2 {
+    match t.get(key) {
+        Some([x, y, ..]) => Vec2::new(x.parse().unwrap_or(d.x), y.parse().unwrap_or(d.y)),
+        _ => d,
+    }
+}
+
+fn vec4(t: &Tune, key: &str, d: Vec4) -> Vec4 {
+    match t.get(key) {
+        Some([x, y, z, w, ..]) => Vec4::new(
+            x.parse().unwrap_or(d.x),
+            y.parse().unwrap_or(d.y),
+            z.parse().unwrap_or(d.z),
+            w.parse().unwrap_or(d.w),
+        ),
+        _ => d,
+    }
+}
+
+impl Ptx {
+    pub fn from_tune(t: &Tune) -> Ptx {
+        let d = Ptx::default();
+        let int = |k: &str, v: i32| t.get(k).and_then(|s| s.first()).and_then(|s| s.parse().ok()).unwrap_or(v);
+        Ptx {
+            life: t.f32("Life", d.life),
+            life_var: t.f32("LifeVar", d.life_var),
+            position_var: t.vec3("PositionVar", d.position_var),
+            velocity: t.vec3("Velocity", d.velocity),
+            velocity_var: t.vec3("VelocityVar", d.velocity_var),
+            velocity_damping: t.vec3("VelocityDamping", d.velocity_damping),
+            start_tile: int("StartTextureTile", 0) as i16,
+            end_tile: int("EndTextureTile", 0) as i16,
+            cycle_frames: t.bool("cycleFrames", d.cycle_frames),
+            radius_birth: vec2(t, "RadiusBirth", d.radius_birth),
+            radius_death_percent: t.f32("RadiusDeathPercent", d.radius_death_percent),
+            radius_change_rate: t.f32("radiusChangeRate", d.radius_change_rate),
+            use_death_percent: t.bool("useDeathPercent", d.use_death_percent),
+            gravity: t.f32("Gravity", d.gravity),
+            color_birth: vec4(t, "ColorBirth", d.color_birth),
+            color_death: vec4(t, "ColorDeath", d.color_death),
+            rotate_speed: t.f32("RotateSpeed", d.rotate_speed),
+            rotate_var: t.f32("RotateVar", d.rotate_var),
+            fade_in_time: t.f32("m_fadeInTime", d.fade_in_time),
+            rate: t.f32("Rate", d.rate),
+            num_initial_particles: int("NumInitialParticles", 0),
+            texture_name: t.get("TextureName").and_then(|s| s.first()).map(|s| s.trim_matches('"').to_owned()).unwrap_or_default(),
+            blend_set: int("BlendSet", 0),
+        }
+    }
+
+    /// Colour at life fraction `t` (0x5B9B98), before packing.
+    pub fn color_at(&self, t: f32) -> Vec4 {
+        let f = self.fade_in_time;
+        if f > 0.0 && t < f {
+            let mut c = self.color_birth;
+            c.w *= t / f;
+            c
+        } else if f > 0.0 {
+            self.color_birth.lerp(self.color_death, (t - f) / (1.0 - f))
+        } else {
+            self.color_birth.lerp(self.color_death, t)
+        }
+    }
+
+    /// Radius at life fraction `t` when `useDeathPercent` is set (0x5B9AC0 / 0x5B9B20).
+    pub fn radius_at(&self, t: f32) -> Vec2 {
+        self.radius_birth + (self.radius_birth * self.radius_death_percent - self.radius_birth) * t
+    }
+
+    /// Rotation for the wrapped rotation index `i` in [0, 128) (FUN_005B9A88).
+    pub fn rotation_at(&self, i: i32) -> f32 {
+        self.life * (1.0 - i as f32 / 128.0) * self.rotate_speed
+    }
+}
+
+/// One particle of an emitter (the 0x2C record).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Particle {
+    pub position: Vec3,
+    pub velocity: Vec3,
+    pub inv_life: f32,
+    pub age: f32,
+    pub rotation: f32,
+    pub tile: u8,
+}
+
+/// Uniform in [-v, v] the way the game draws it: `r · (v − (−v)) + (−v)`, r = rand / 32768.
+fn spread(rand: &mut GameRand, v: f32) -> f32 {
+    rand.next() as f32 * (1.0 / 32768.0) * (v - -v) + -v
+}
+
+pub struct Emitter {
+    pub ptx: Ptx,
+    pub position: Vec3,
+    /// System velocity added to every spawn (emitter +0x28).
+    pub velocity: Vec3,
+    pub particles: Vec<Particle>,
+    capacity: usize,
+    carry: f32,
+}
+
+impl Emitter {
+    pub fn new(ptx: Ptx, capacity: usize) -> Emitter {
+        Emitter { ptx, position: Vec3::ZERO, velocity: Vec3::ZERO, particles: Vec::with_capacity(capacity), capacity, carry: 0.0 }
+    }
+
+    /// FUN_001F4528 for each new particle, capped by `NumInitialParticles` and the pool (FUN_001F4C40; the
+    /// recycle-oldest flag +0x4D is never set by a tune, so spawning just stops when full).
+    pub fn spawn(&mut self, count: usize, rand: &mut GameRand) {
+        let cap = (self.ptx.num_initial_particles.max(0) as usize).min(self.capacity);
+        for _ in 0..count {
+            if self.particles.len() >= cap {
+                break;
+            }
+            let p = &self.ptx;
+            let mut life = p.life + spread(rand, p.life_var);
+            if life < 0.0 {
+                life = -life;
+            } else if life == 0.0 {
+                life += p.life_var * 0.5;
+            }
+            let mut position = self.position;
+            position.x += spread(rand, p.position_var.x);
+            position.y += spread(rand, p.position_var.y);
+            position.z += spread(rand, p.position_var.z);
+            let mut velocity = p.velocity;
+            velocity.x += spread(rand, p.velocity_var.x);
+            velocity.y += spread(rand, p.velocity_var.y);
+            velocity.z += spread(rand, p.velocity_var.z);
+            velocity += self.velocity;
+            let rotation = spread(rand, p.rotate_var);
+            // The tile-sequence flag (params +0x90) is derived at load and not traced; random tile in the range.
+            let range = (p.end_tile as i32 - p.start_tile as i32 + 1).max(1);
+            let tile = (rand.next() as i32 % range + p.start_tile as i32) as u8;
+            self.particles.push(Particle { position, velocity, inv_life: 1.0 / life, age: 0.0, rotation, tile });
+        }
+    }
+
+    /// FUN_001F50C8.
+    pub fn update(&mut self, dt: f32, rand: &mut GameRand) {
+        if self.ptx.rate != 0.0 {
+            let n = self.carry + self.ptx.rate * dt;
+            let whole = n as i32;
+            self.carry = n - whole as f32;
+            if whole > 0 {
+                self.spawn(whole as usize, rand);
+            }
+        }
+        let (g, damp) = (self.ptx.gravity, self.ptx.velocity_damping);
+        self.particles.retain_mut(|p| {
+            p.age += dt * p.inv_life;
+            if p.age > 1.0 {
+                return false;
+            }
+            p.velocity.y += g * dt;
+            p.velocity *= Vec3::ONE - damp * dt;
+            p.position += p.velocity * dt;
+            true
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SMOKE: &str = "type: a\nptx {\n  TextureName \"\"\t\n  PositionVar 0.1 0.1 0.1 \n  RadiusBirth 0.5 0.5\n  RadiusDeathPercent 3.0 \n  Life 2.0 \n  LifeVar 0.0 \n  Velocity 0 0 0 \n  VelocityVar 0.4 0.4 0.4 \n  VelocityDamping 0.5 0.5 0.5 \n  Gravity 0.4 \n  ColorBirth 1 1 1 0.2 \n  ColorDeath 1 1 1 0 \n  NumInitialParticles 4 \n  Rate 0 \n}\n";
+
+    #[test]
+    fn reads_ptx_fields() {
+        let p = Ptx::from_tune(&Tune::parse(SMOKE));
+        assert_eq!(p.life, 2.0);
+        assert_eq!(p.radius_birth, Vec2::splat(0.5));
+        assert_eq!(p.num_initial_particles, 4);
+        assert!(p.use_death_percent);
+        assert_eq!(p.radius_at(1.0), Vec2::splat(1.5));
+        assert_eq!(p.color_at(0.5).w, 0.1);
+    }
+
+    #[test]
+    fn fade_in_ramps_alpha_then_lerps() {
+        let p = Ptx { fade_in_time: 0.25, color_birth: Vec4::new(1.0, 1.0, 1.0, 0.8), color_death: Vec4::ZERO, ..Ptx::default() };
+        assert!((p.color_at(0.125).w - 0.4).abs() < 1e-6);
+        assert!((p.color_at(0.625).w - 0.4).abs() < 1e-6);
+    }
+
+    #[test]
+    fn emitter_caps_ages_and_integrates() {
+        let mut rand = GameRand::new(1);
+        let mut e = Emitter::new(Ptx::from_tune(&Tune::parse(SMOKE)), 256);
+        e.spawn(10, &mut rand);
+        assert_eq!(e.particles.len(), 4);
+        let v0 = e.particles[0].velocity;
+        e.update(0.5, &mut rand);
+        let p = e.particles[0];
+        assert!((p.age - 0.25).abs() < 1e-6);
+        assert!((p.velocity.x - v0.x * 0.75).abs() < 1e-6);
+        assert!((p.velocity.y - (v0.y + 0.2) * 0.75).abs() < 1e-6);
+        e.update(1.6, &mut rand);
+        assert!(e.particles.is_empty());
+    }
+}
