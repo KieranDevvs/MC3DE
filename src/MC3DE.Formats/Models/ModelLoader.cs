@@ -27,6 +27,8 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
 {
     /// <summary>Two-layer materials (when layers are not baked), keyed by the part's material texture key.</summary>
     public IReadOnlyDictionary<string, LayeredMaterial> Layers { get; init; } = new Dictionary<string, LayeredMaterial>();
+    /// <summary>Light-card UV scroll speeds (per second; CityMaterials.CardScroll), keyed by material texture key.</summary>
+    public IReadOnlyDictionary<string, Vector2> UvScroll { get; init; } = new Dictionary<string, Vector2>();
     /// <summary>Car placement offset along the local z (metres; <see cref="CarDefinition.ReadSpawnShift"/>), cars only.</summary>
     public float? SpawnShift { get; init; }
     /// <summary>Driving-rumble scale / low / high (<see cref="CarDefinition.ReadDrivingRumble"/>), cars only.</summary>
@@ -250,6 +252,7 @@ public sealed class ModelLoader
         var headers = PckMesh.FindEmbedded(data).ToHashSet();
         var meshes = new Dictionary<int, (Mesh Mesh, List<string?> Textures)?>();
         var cards = new HashSet<int>();
+        var scroll = new Dictionary<string, Vector2>();
         var libraryMaterials = new CityMaterials(data, Reb(BitConverter.ToUInt32(data, 0x8C)));
         var textures = CityTextures.Find(data, libraryMaterials.TagDelta).Where(t => t.Level == 0).ToDictionary(t => t.ObjectOffset);
         (Mesh, List<string?>)? TypeMesh(int type)
@@ -272,7 +275,14 @@ public sealed class ModelLoader
                         try { _slotTextures[key] = new Texture { Width = t.Tex0.Width, Height = t.Tex0.Height, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = CityTextures.DecodeRgba(data, t) }; }
                         catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or NotSupportedException) { return null; }
                     }
-                    return key;
+                    if (sh.UvScrollProblem is { } problem) warnings.Add($"card material {id}: UV waveform not decoded ({problem})");
+                    // Materials are keyed by texture, and cards sharing a texture can scroll at different speeds
+                    // (Detroit: 0.1 and 0.15), so a scrolling card gets its own key for the same texture.
+                    if (sh.Kind != CityShaderKind.Card || sh.UvScroll == Vector2.Zero) return key;
+                    string scrolled = FormattableString.Invariant($"{key}@uv{sh.UvScroll.X:R},{sh.UvScroll.Y:R}");
+                    _slotTextures[scrolled] = _slotTextures[key];
+                    scroll[scrolled] = sh.UvScroll;
+                    return scrolled;
                 }
                 result = (m, m.Materials.Select((_, k) => k < ids.Count ? TextureFor(ids[k]) : null).ToList());
                 // Flare cards (shader class 0x13, city_flarebg / city_flarelightmap: blend normal, alphafunc less 0 with
@@ -305,7 +315,10 @@ public sealed class ModelLoader
             }
         }
         warnings.Add($"{placed} props placed, {skipped} skipped (lights without meshes or undecoded classes).");
-        return new Model($"{path}:props", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings);
+        return new Model($"{path}:props", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings)
+        {
+            UvScroll = scroll,
+        };
     }
 
     public Model LoadCar(string packagePath)
@@ -650,16 +663,20 @@ public sealed class ModelLoader
         // as the game does (LoadPropLibrary). Drawn in the default (alpha-tested) pass: the props' own render states
         // are not traced (GU-29).
         string library = $"resources/prop/{Path.GetFileNameWithoutExtension(path)}_props.pck";
+        IReadOnlyDictionary<string, Vector2> uvScroll = new Dictionary<string, Vector2>();
         if (Exists(library))
         {
             var props = LoadPropLibrary(library);
             parts.AddRange(props.Parts);
+            uvScroll = props.UvScroll;
+            warnings.AddRange(props.Warnings.Where(w => w.Contains("UV")));
             warnings.Add($"props: {props.Parts.Count} from {library}");
         }
         var bounds = Enumerable.Range(0, 6).Select(k => BitConverter.ToSingle(data, 0x80 + 0x238 + 4 * k)).ToArray();
         return new Model($"{path}:city", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings)
         {
             Layers = layers,
+            UvScroll = uvScroll,
             CityBounds = bounds.All(float.IsFinite) && bounds[0] < bounds[3] && bounds[2] < bounds[5] ? bounds : null,
         };
     }

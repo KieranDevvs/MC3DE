@@ -99,6 +99,9 @@ public static class GltfExporter
                         ["layerScale"] = new JsonArray(layer.LayerScale.X, layer.LayerScale.Y),
                     },
                 };
+            // Light cards: scroll uv0 by (frac(u*t), frac(v*t)) with t the game clock in seconds (CityMaterials.CardScroll).
+            if (key is not null && model.UvScroll.TryGetValue(key, out var uv))
+                mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "card", ["uvScroll"] = new JsonArray(uv.X, uv.Y) } };
             materials.Add(mat);
             return materialIndex[k] = materials.Count - 1;
         }

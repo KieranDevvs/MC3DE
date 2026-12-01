@@ -362,8 +362,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       (+0x08 → a 16-byte header with an embedded tint shader holding a second texture, +0x1C UV parameters) are not
       traced. Its class ID (+0x04 = 0x13) is `city_flarebg` / `city_flarelightmap`, whose PS2 template gives the
       draw state now used (`Pass::Card`): blendset normal, colorwrite rgb, alphafunc less with alpharef 0 and
-      failalpha rgbaonly, i.e. every texel writes colour and none writes depth. Still interim: the template's tint
-      (basecolor %3..%6) and UV scrolling (slides / slidet waveforms %1 / %2) are not applied. Traced so far: class
+      failalpha rgbaonly, i.e. every texel writes colour and none writes depth. UV scrolling (slides / slidet
+      waveforms %1 / %2) is ported (below). Still interim: the template's tint (basecolor %3..%6) is not applied. Traced so far: class
       0x13's vtable 0x62F5D0 (set by Shader_FixupPoly case 0x13 after Shader_FixupLayered) is shared with the car
       caliper shader: its constructor FUN_003B9398 registers `caliperR/G/B/A` (defaults 1, 0.1, 0.1, 1) and keeps
       their parameter indices in bytes +0x30..+0x33, and its draw FUN_003B94E8 sets the GS constant colour
@@ -375,9 +375,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       the records are decoded: +0x1C is the parser's 6-pointer container (+0x04 `scales`, +0x08 `slides`, +0x10
       `slidet`, +0x14 rotation ×2π, per FUN_002B0AC0 / FUN_002AF440), and every card record is `linear` with
       [1] = 1.0, [2] = parameter ref 0x200 (the second array's index 0), [3] = [4] = 0, so each value is a·P with
-      a = [0]: `slidet` a = 0 everywhere, `slides` a = 0, 0.1, 0.15 or 0.4 (Atlanta midnight props). Open: what
-      P is (the second parameter array FUN_002AF440 receives from the material draw, through FUN_002B1F40's
-      caller; likely a time), so the U scroll is not applied yet. The sign arrows and ocean planes use the named class 0x7A1F58 with the same
+      a = [0]: `slidet` a = 0 everywhere, `slides` a = 0, 0.1, 0.15, 0.4 or 1.6. P is DAT_0070E528[0], the game
+      clock DAT_0070E524 in seconds (zeroed at 0x4333D0, advanced by the frame time in FUN_00433440, copied at
+      0x1A3870; FUN_002B1F40's callers pass 0x70E528), and FUN_002AF440 adds the values to the texture matrix's
+      U / V translation, wrapped into [0, 1]. Ported: `CityMaterials.CardScroll` exports a·b per card (cards that
+      share a texture but scroll differently get their own material key), `extras.mc3.uvScroll` carries it, and
+      scene.wgsl samples the base at uv0 + fract(scroll · clock) with the engine's accumulated frame-time clock.
+      Tokyo's prop cards do not scroll. The sign arrows and ocean planes use the named class 0x7A1F58 with the same
       +0x10 texture slot and are textured the same way
 - [ ] GU-30 Prop physics (W-04): the archetypes, bounds and placements are read from the data, but the engine's
       behaviour is interim. Props are plain Rapier bodies that sleep until touched and, while inactive, collide only

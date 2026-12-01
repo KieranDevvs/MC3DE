@@ -12,6 +12,7 @@ struct Camera {
     fog_color: vec4<f32>,
     fog: vec4<f32>,              // start, end, max amount, enabled (0/1)
     color_filter: vec4<f32>,     // mcColorFilter RGB 0..1, alpha = GS As/128 (0 = off)
+    time: vec4<f32>,             // x = game clock in seconds (DAT_0070E524)
 };
 
 struct MaterialParams {
@@ -21,7 +22,8 @@ struct MaterialParams {
     kind: u32,       // 0 simple, 1 window, 2 detail
     flags: u32,      // bit 0: has base texture
     alpha_ref: f32,  // GS alpha test reference (ATST GREATER), 0..1 where 1.0 = PS2 alpha 0x80
-    _pad: vec3<f32>,
+    uv_scroll: vec2<f32>,  // light cards: uv0 += fract(uv_scroll * time) (texture matrix, FUN_002AF440)
+    _pad: vec2<f32>,
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -203,7 +205,7 @@ fn fs_city_blend_fail(in: VertexOut) -> @location(0) vec4<f32> {
 }
 
 fn shade(in: VertexOut) -> vec4<f32> {
-    let base_sample = textureSample(base_tex, tex_sampler, in.uv0);
+    let base_sample = textureSample(base_tex, tex_sampler, in.uv0 + fract(material.uv_scroll * camera.time.x));
     let window_sample = textureSample(layer_tex, tex_sampler, in.uv1);
     let detail_sample = textureSample(layer_tex, tex_sampler, in.uv0 * material.scale);
 

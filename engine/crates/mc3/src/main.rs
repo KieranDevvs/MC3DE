@@ -327,6 +327,9 @@ struct Game {
     teleport_index: usize,
     /// Real seconds of the last frame (for per-draw effects the game runs at 60 Hz).
     frame_dt: f32,
+    /// The game clock (DAT_0070E524, seconds): zeroed at boot (0x4333D0) and advanced by each frame's time in
+    /// FUN_00433440; copied into the shader waveform parameters every frame (0x1A3870).
+    clock: f32,
     world: Option<World>,
     /// The variant's prop bodies in `world` (props.rs).
     props: Option<props::Props>,
@@ -451,6 +454,7 @@ impl Game {
             debris_rand: sound::GameRand::new(0),
             props: None,
             frame_dt: PHYSICS_DT,
+            clock: 0.0,
             teleport_index: 0,
             profile: None,
             last_view_proj: None,
@@ -853,6 +857,7 @@ impl Game {
     /// Advances the simulation by `dt` seconds of real time in fixed physics steps.
     fn tick(&mut self, controls: Controls, dt: f32) {
         self.frame_dt = dt;
+        self.clock += dt;
         if controls.lookback != self.looking_back {
             self.look_back(controls.lookback);
         }
@@ -1064,6 +1069,7 @@ impl Game {
             frame.clear_color = env.clear_color;
             frame.color_filter = env.color_filter;
         }
+        frame.time = self.clock;
         frame
     }
 

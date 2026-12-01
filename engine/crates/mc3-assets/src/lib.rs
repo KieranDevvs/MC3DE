@@ -53,6 +53,8 @@ pub struct Material {
     pub base: Option<usize>,
     pub base_color: [f32; 4],
     pub layer: Layer,
+    /// Light-card UV scroll: uv0 += (frac(u * t), frac(v * t)), t the game clock in seconds (`CityMaterials.CardScroll`).
+    pub uv_scroll: [f32; 2],
 }
 
 #[derive(Clone, Debug)]
@@ -193,7 +195,7 @@ impl Scene {
         // Primitives without a material get a shared untextured one.
         if scene.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.material == usize::MAX) {
             let fallback = scene.materials.len();
-            scene.materials.push(Material { name: "fallback".into(), base: None, base_color: [0.63, 0.63, 0.67, 1.0], layer: Layer::None });
+            scene.materials.push(Material { name: "fallback".into(), base: None, base_color: [0.63, 0.63, 0.67, 1.0], layer: Layer::None, uv_scroll: [0.0; 2] });
             for p in scene.meshes.iter_mut().flat_map(|m| &mut m.primitives) {
                 if p.material == usize::MAX {
                     p.material = fallback;
@@ -256,9 +258,13 @@ fn material(m: gltf::Material) -> Result<Material> {
     let pbr = m.pbr_metallic_roughness();
     let base = pbr.base_color_texture().map(|t| t.texture().index());
     let mut layer = Layer::None;
+    let mut uv_scroll = [0.0; 2];
     if let Some(extras) = m.extras() {
         let v: serde_json::Value = serde_json::from_str(extras.get())?;
-        if let Some(mc3) = v.get("mc3") {
+        if let Some(mc3) = v.get("mc3").filter(|mc3| mc3["kind"] == "card") {
+            let s: Vec<f32> = mc3["uvScroll"].as_array().context("uvScroll")?.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect();
+            uv_scroll = [*s.first().context("uvScroll")?, *s.get(1).context("uvScroll")?];
+        } else if let Some(mc3) = v.get("mc3") {
             let texture = mc3["layerTexture"].as_u64().context("layerTexture")? as usize;
             let floats = |key: &str| -> Vec<f32> {
                 mc3[key].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect()).unwrap_or_default()
@@ -276,7 +282,7 @@ fn material(m: gltf::Material) -> Result<Material> {
             };
         }
     }
-    Ok(Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer })
+    Ok(Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer, uv_scroll })
 }
 
 fn to_rgba(img: &gltf::image::Data) -> Result<TextureData> {

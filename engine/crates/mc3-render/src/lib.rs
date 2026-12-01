@@ -30,11 +30,13 @@ pub struct Frame {
     /// Full-screen colour filter (`tune/effects/<city>_<time>_<weather>.mccolorfilter`): RGB 0..1 and the blend
     /// factor (GS As / 128). Alpha 0 = not drawn.
     pub color_filter: [f32; 4],
+    /// Game clock in seconds (DAT_0070E524): drives shader waveforms such as the light-card UV scroll.
+    pub time: f32,
 }
 
 impl Frame {
     pub fn new(view_proj: Mat4, sky_view_proj: Mat4, camera_pos: glam::Vec3) -> Frame {
-        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4] }
+        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0 }
     }
 }
 
@@ -47,6 +49,7 @@ struct FrameUniform {
     fog_color: [f32; 4],
     fog: [f32; 4],
     color_filter: [f32; 4],
+    time: [f32; 4],
 }
 
 #[repr(C)]
@@ -68,7 +71,9 @@ struct MaterialParams {
     kind: u32,
     flags: u32,
     alpha_ref: f32,
-    _pad: [f32; 7],
+    _pad0: f32,
+    uv_scroll: [f32; 2],
+    _pad: [f32; 4],
 }
 
 /// City GS alpha test reference: AREF 0x37 of 0x80 (TEST_1 set by the city draw, FUN_0024ABC0).
@@ -435,7 +440,7 @@ impl Renderer {
     /// 0x80 = 1) for [`DynKind::AlphaTest`].
     pub fn add_dynamic_layer(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, kind: DynKind, alpha_ref: f32, width: u32, height: u32, rgba: &[u8]) -> DynLayerId {
         let view = texture(device, queue, width, height, rgba);
-        let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref, _pad: [0.0; 7] };
+        let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref, _pad0: 0.0, uv_scroll: [0.0; 2], _pad: [0.0; 4] };
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("dynamic-material"),
             contents: bytemuck::bytes_of(&params),
@@ -504,7 +509,7 @@ impl Renderer {
                     Layer::Detail { texture, scale } => (2, Some(texture), [1.0; 4], scale),
                 };
                 let flags = m.base.is_some() as u32;
-                let params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags, alpha_ref: CITY_ALPHA_REF, _pad: [0.0; 7] };
+                let params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags, alpha_ref: CITY_ALPHA_REF, _pad0: 0.0, uv_scroll: m.uv_scroll, _pad: [0.0; 4] };
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: None,
                     contents: bytemuck::bytes_of(&params),
@@ -675,6 +680,7 @@ impl Renderer {
             fog_color: [frame.fog_color[0], frame.fog_color[1], frame.fog_color[2], 1.0],
             fog: [frame.fog_start, frame.fog_end, frame.fog_max, (frame.fog_max > 0.0) as u32 as f32],
             color_filter: frame.color_filter,
+            time: [frame.time, 0.0, 0.0, 0.0],
         };
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
         let [cr, cg, cb] = frame.clear_color;

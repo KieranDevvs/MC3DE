@@ -422,3 +422,10 @@ field is a number, or, when its bits fail the float test (& 0xFF800000 = 0), a p
 material's parameter array [& 0xFF], else the second array [& 0xF]). With p = [1] · [2] + [3]: type 0 keeps p,
 other types take f = p − floor(p) and give sin(2π f) (2), the triangle 2f / 2(1 − f) (3) or f ≥ [4] ? 1 : 0 with
 offset 0 (4); inverse gives 1 − x; the result is [0] · x + [4]. A record with [0] = 0 is therefore the constant [4].
+
+The second array is DAT_0070E528 (FUN_002B1F40's callers pass it); its [0] is the game clock DAT_0070E524 in
+seconds, copied there every frame (0x1A3870). The clock is zeroed at boot (0x4333D0) and advanced by the frame time
+in FUN_00433440. FUN_002AF440 builds the texture matrix from the container { +0 disabled, +4 `scales`, +8 `slides`,
++0x0C `scalet`, +0x10 `slidet`, +0x14 rotation }: rotation × 2π about (0.5, 0.5), then the scales about the centre,
+then `slides` / `slidet` added to the U / V translation, each wrapped into [0, 1]. Light cards (0x7B2258, +0x1C)
+use only linear `slides` with [2] = the clock, so their U scrolls at [0] · [1] texture widths per second.

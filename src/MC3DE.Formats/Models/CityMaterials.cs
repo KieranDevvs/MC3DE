@@ -17,7 +17,13 @@ namespace MC3DE.Formats.Models;
 public enum CityShaderKind { Simple, Window, Detail, Card }
 
 /// <summary>A parsed city shader: base texture, optional layer texture, layer tint (0..1) and layer UV scale.</summary>
-public sealed record CityShader(CityShaderKind Kind, int BaseTexture, int LayerTexture, Vector4 Tint, Vector2 LayerScale);
+public sealed record CityShader(CityShaderKind Kind, int BaseTexture, int LayerTexture, Vector4 Tint, Vector2 LayerScale)
+{
+    /// <summary>Card UV scroll speed (texture widths / heights per second); see <see cref="CityMaterials.CardScroll"/>.</summary>
+    public Vector2 UvScroll { get; init; }
+    /// <summary>Why the card's UV waveforms could not be reduced to a constant scroll, or null.</summary>
+    public string? UvScrollProblem { get; init; }
+}
 
 public sealed class CityMaterials
 {
@@ -80,8 +86,8 @@ public sealed class CityMaterials
     public const uint DetailTag = 0x007B22B8;   // { tag, flags, base, detail, su, sv }: alpha-only detail tiled su x sv
     /// <summary>Light cards, smoke columns, fire (shader 0x007B2258): { tag, flags, +0x08 → a 16-byte header plus an
     /// embedded tint shader (not the visible texture), +0x10 → a texture slot record whose +0 is the texture, …,
-    /// +0x1C → UV parameters }. The +0x10 slot's texture is the card's gradient (e.g. the light cone of
-    /// s_prop_light_card_01x); the meaning of the other fields is not traced (GU-31).</summary>
+    /// +0x1C → the texture-matrix waveforms (<see cref="CardScroll"/>) }. The +0x10 slot's texture is the card's
+    /// gradient (e.g. the light cone of s_prop_light_card_01x); the +0x08 tint is runtime-dependent (GU-31).</summary>
     public const uint CardTag = 0x007B2258;
     /// <summary>Named shaders (class 1: water.shader, road_reflector.shader, sign arrows): texture in the +0x10 slot.</summary>
     public const uint NamedTag = 0x007A1F58;
@@ -108,7 +114,7 @@ public sealed class CityMaterials
             {
                 WindowTag => new CityShader(CityShaderKind.Window, baseTex, Tex(o + 12), Rgba(o + 0x10), Vector2.One),
                 DetailTag => new CityShader(CityShaderKind.Detail, baseTex, Tex(o + 12), Vector4.One, new Vector2(F(o + 0x10), F(o + 0x14))),
-                CardTag => new CityShader(CityShaderKind.Card, baseTex, -1, Vector4.One, Vector2.One),
+                CardTag => new CityShader(CityShaderKind.Card, baseTex, -1, Vector4.One, Vector2.One) { UvScroll = CardScroll(o).Scroll, UvScrollProblem = CardScroll(o).Problem },
                 _ => new CityShader(CityShaderKind.Simple, baseTex, -1, Vector4.One, Vector2.One),
             };
         }
@@ -119,6 +125,40 @@ public sealed class CityMaterials
     {
         var c = new Vector4(F(o), F(o + 4), F(o + 8), F(o + 12));
         return c is { X: >= 0 and <= 255, Y: >= 0 and <= 255, Z: >= 0 and <= 255 } ? c / 255f : Vector4.One;
+    }
+
+    /// <summary>
+    /// A card's UV animation: +0x1C → a texture-matrix container { +0 disabled, +4 scales, +8 slides (U), +0x0C
+    /// scalet, +0x10 slidet (V), +0x14 rotation } applied by FUN_002AF440, which adds the slides / slidet waveform
+    /// values to the U / V translation and wraps each into [0, 1]. Waveform records (0x18 bytes, FUN_002AEB80) are
+    /// { a, b, c, d, e, type byte +0x14, inverse +0x15 } evaluated by FUN_002AEE00 as a·w(b·c + d) + e, where a
+    /// non-float word is a parameter reference (0x200 → DAT_0070E528[0], the game clock in seconds). Every card
+    /// on the disc uses linear slides / slidet with c = the clock and d = e = 0, so the result is a constant scroll
+    /// of a·b per second; anything else is reported as a problem and left static.
+    /// </summary>
+    private (Vector2 Scroll, string? Problem) CardScroll(int o)
+    {
+        uint q = U32(o + 0x1C);
+        if (!Valid(q)) return (Vector2.Zero, null);
+        int c = Reb(q);
+        if (U32(c) != 0) return (Vector2.Zero, null);
+        string? problem = null;
+        if (U32(c + 4) != 0 || U32(c + 0x0C) != 0 || U32(c + 0x14) != 0) problem = "scales / scalet / rotation waveform";
+        float Speed(int slot)
+        {
+            uint r = U32(c + slot);
+            if (r == 0) return 0;
+            if (!Valid(r)) { problem ??= "invalid waveform pointer"; return 0; }
+            int w = Reb(r);
+            if (_data[w + 0x14] != 0 || _data[w + 0x15] != 0 || U32(w + 8) != 0x200 || F(w + 12) != 0 || F(w + 16) != 0)
+            {
+                problem ??= $"waveform type {_data[w + 0x14]} inverse {_data[w + 0x15]} c 0x{U32(w + 8):x}";
+                return 0;
+            }
+            return F(w) * F(w + 4);
+        }
+        var v = new Vector2(Speed(8), Speed(0x10));
+        return (problem is null ? v : Vector2.Zero, problem);
     }
 
     private float F(int o) => BitConverter.Int32BitsToSingle((int)U32(o));
