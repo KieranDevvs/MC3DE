@@ -604,7 +604,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] E-09 Debug overlay/console (fps, stats, toggles, teleport, time/weather switch) (partial: F3 overlay with fps,
       car state and audio in the game font (`--overlay` for shots); city/time/weather keys 1-4/T/Y exist; teleports: F5 cycles the car through the city's `.reset` points, F6 drops it
       below the fly camera (`Car::teleport`: ray from y + 1 to y − 3 as the spawn placement, else from 300 m;
-      ground-aligned, at rest; not exercised headless). Open: console)
+      ground-aligned, at rest); `--reset-point N` starts at reset point N (headless check). Finding: San Diego's
+      OceanBeach (y 18.8) and Hills (y 22) points lie 10 m or more above the exported collision there, so the car
+      falls from them (the placement ray only searches y + 1 .. y − 3); either collision is missing at those spots
+      or the game places them another way (open). Open: console)
 - [ ] E-10 Linux build and test; macOS optional
 - [ ] E-11 Entity/scene model for game objects (ECS or equivalent) chosen and documented
 - [x] E-12 Scripting/data-driven layer for tune files (generic `AgeText` loader in Rust or pre-exported JSON):

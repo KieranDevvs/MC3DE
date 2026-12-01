@@ -65,6 +65,8 @@ struct Args {
     car: Option<String>,
     chase: Option<String>,
     spawn: Option<(f32, f32, f32)>,
+    /// `--reset-point N`: start at reset point N of the city's `.reset` file instead of 0 ("Garage").
+    reset_point: usize,
     backends: wgpu::Backends,
     camera: Option<FlyCamera>,
     shot: Option<String>,
@@ -97,6 +99,7 @@ fn parse_args() -> Result<Args> {
     let mut args = std::env::args().skip(1);
     let settings = settings::Settings::load();
     let mut out = Args {
+        reset_point: 0,
         scene: String::new(),
         collision: None,
         car: None,
@@ -140,6 +143,7 @@ fn parse_args() -> Result<Args> {
             "--collision" => out.collision = Some(value()?),
             "--car" => out.car = Some(value()?),
             "--chase" => out.chase = Some(value()?),
+            "--reset-point" => out.reset_point = value()?.parse()?,
             "--spawn" => {
                 let v = floats(&value()?)?;
                 out.spawn = Some((v[0], v[1], v.get(2).copied().unwrap_or(0.0)));
@@ -264,11 +268,16 @@ fn garage_position(tune_dir: Option<&str>, city: &str) -> Option<Vec3> {
 /// game places the player's car there with its heading, FUN_003DC558). Vertically the car is put on the ground
 /// there (GU-19). Without a reset file: the garage position of the career HUD map tune or the city centre, heading 0.
 /// When nothing is under the point, the nearest ground in a 64-point spiral out to 320 m is used.
-fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: &str, shift: Option<f32>) -> Result<(f32, f32, f32, f32, Option<Vec3>)> {
+fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: &str, shift: Option<f32>, index: usize) -> Result<(f32, f32, f32, f32, Option<Vec3>)> {
     let (lo, hi) = city_scene.bounds();
-    let reset = tune_dir
+    let points = tune_dir
         .and_then(|d| std::fs::read_to_string(std::path::Path::new(d).join("city").join(format!("{city}.reset"))).ok())
-        .and_then(|t| mc3_assets::reset::parse(&t).into_iter().next());
+        .map(|t| mc3_assets::reset::parse(&t))
+        .unwrap_or_default();
+    if index > 0 && index >= points.len() {
+        bail!("--reset-point {index}: {city} has {} reset points", points.len());
+    }
+    let reset = points.into_iter().nth(index);
     if let Some(r) = reset {
         // FUN_002DCFD8 (the car reset after FUN_0051B618 / FUN_0051B718): a ray from y + 1 down to y − 3; on a hit
         // the car's origin is the hit point, otherwise it stays at the file's y.
@@ -426,7 +435,7 @@ impl Game {
                 Some((x, z, heading)) => (x, world.ground_height(x, z, 300.0).context("no ground at the spawn point")?, z, heading, None),
                 None => {
                     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
-                    spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, shift)?
+                    spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, shift, args.reset_point)?
                 }
             };
             let car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + args.drop, z), heading, up, game.car_tune.clone())?;
@@ -606,7 +615,7 @@ impl Game {
             self.props = None;
             let mut world = World::new(&Scene::load(self.scene_dir.join(format!("{city}_collision.glb")))?)?;
             let car_scene = Scene::load(self.car_path.as_deref().context("no car")?)?;
-            let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city, car_scene.spawn_shift)?;
+            let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city, car_scene.spawn_shift, 0)?;
             let car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1, spot.2), spot.3, spot.4, self.car_tune.clone())?;
             if let Some(chase) = &mut self.chase {
                 *chase = ChaseCamera::new(chase.tune.clone(), spot.3);
