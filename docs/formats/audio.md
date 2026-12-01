@@ -234,6 +234,21 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
 - Class names of the vehicle audio tunes (table at 0x648A80): `audEngine`, `audExhaust`, `audTurbo`, `audWheel`,
   `audBackfire`, `audGearshift`, `audSuspension`, `audImpact`, `audBigAir`, `audWind`, `audHorn`, `audFire`,
   `audSiren`. No field registration uses the siren's names (`ReverbClosest`, `ReverbFurthest`, `Volume`,
-  `VolumeYelp1`, `VolumeYelp2`, `InRadius`, `OutRadius`, at 0x6662E0; a scan of every FUN_0055F7C0 call site,
-  `scratch/regsites.py`, finds none), and none uses the powerup sound keys (`ShootingSoundName`, … ): those files
-  are apparently not read through the tune registry.
+  `VolumeYelp1`, `VolumeYelp2`, `InRadius`, `OutRadius`, at 0x6662E0): a scan of every FUN_0055F7C0 call site
+  (`scratch/regsites.py`) and of every address built in code (`scratch/addrrange.py`) finds no use of them, so
+  `siren.audsiren`'s values are never read (the siren sound object near FUN_0044F0F0 uses the bank names
+  `sirens:siren_long` / `_rapid` / `_hilow` and its own constants). `powerup.audpowerup`'s keys
+  (`ShootingSoundName`, `ShootingFadeTime`, …) and the class name `audPowerup` do not occur in the executable at
+  all: that file is not read either.
+
+## Mix groups and event data (`tune/audio`)
+
+- `volumegroup.mix` (class `mix`): one nested block per volume group (`Default`, `Music`, `Speech`, `PlayerCar`,
+  …), each `Volume` f32 +0x10, `MuteOnPause` bool +0x20, `PauseOnSilence` bool +0x21 (FUN_004501F0).
+  `volumegroup.xmix` (different volumes) is not read: no `xmix` string exists in the executable.
+- `tune/audio/mix/<event>.audeventdata` (agro, explosion, frontend, garage, inthezone, postrace, prerace, roar,
+  speech; FUN_0020A618): `NumGroups n`, then n × `GroupID id {` `VolumeCurveIn <name>`, `VolumeCurveOut <name>`,
+  `PitchCurveIn <name>`, `PitchCurveOut <name>` `}`. Each name (32 bytes) is followed, when non-empty, by a curve
+  block (curve object FUN_00204D28, 0x1C bytes, read through its own loader; layout as the curves above). Records
+  are 0x94 bytes: id +0x00, the four names +0x04 / +0x24 / +0x44 / +0x64, the four curves +0x84..+0x90. These ramp
+  the volume and pitch of each mix group in and out around an event.
