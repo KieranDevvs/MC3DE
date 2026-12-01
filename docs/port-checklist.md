@@ -235,7 +235,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-41 Sky domes (`skyhat_*.parfileio`), per-city/time `.parfileio` (246) and `.gma` scene settings (partial:
       sky hat = city object `0x7A0148` with 2 meshes; `.parfileio` fog/light/colour keys read by the engine's tune
       parser; `.gma` (binary, 768 bytes) not decoded)
-- [ ] F-42 Weather: rain (`.mcrain`), snow (`.snow`), particle fog (`tune/particlefog`), ambient wind
+- [x] F-42 Weather: rain (`.mcrain`), snow (`.snow`), particle fog (`tune/particlefog`), ambient wind: rain and
+      snow readers traced (weather.md); the particle fog folders are empty on the disc; wind sound is F-104;
+      drawing is R-16
 - [x] F-43 Trains/trams (`.train`, `.traintype`) and their tracks: tracks built from the road graph's railway
       roads, placement, run/brake/wait/reverse movement and car poses ported (`mc3::trains`, trains.md); train
       sounds stay with A-05, materials with GU-22

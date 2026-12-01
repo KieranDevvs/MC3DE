@@ -1,0 +1,41 @@
+# Weather (F-42)
+
+## Rain: `tune/effects/<city>_<time>_rainy.mcrain` (`mcRain`)
+
+Fields on the rain object (FUN_00566700): `m_color` vec4 +0x10, `m_emitRate` +0x30, `m_emitRadius` +0x34,
+`m_emitSpeed` +0x142C, `m_randVel` vec3 +0x1430, `m_emitRand` vec3 +0x143C, `m_gustRate` s32 +0x144C,
+`m_gustWidth` +0x1450, `m_windDir` +0x145C, `m_windStrength` +0x1460, `m_gustStrength` +0x1468, `m_splashYScale`
++0x1484, `m_splashRate` +0x1488, `m_splashStartSize` +0x148C, `m_splashEndSize` +0x1490, `m_splashSizeRate` +0x1494,
+`m_splashAlphaRate` +0x1498, `m_splashStartAlpha` +0x14A0, `m_cameraVelocityMax` +0x14A8, `m_moveForward` +0x14AC,
+`m_active` bool +0x14CC, `m_length` +0x14D0 (f32 unless noted).
+
+It then registers (FUN_00564790) fields that live in **shared statics** (one set for all rain objects):
+`m_maxParticles` s32 0x623044, `m_life` 0x623048, `m_particleSize` 0x623054, `m_sizeRate1` 0x623058,
+`m_sizeRate2` 0x62305C, `m_startAlpha` 0x623060, `m_endAlpha` 0x623064, `m_dropSize` 0x623068, `m_dropAlpha`
+0x62306C, `m_dropRandVel` 0x623070, `m_emitMod` 0x623074, `m_dropAlphaRate` 0x623078.
+
+## Snow: `tune/weather/snow/<city>_<time>.snow` (FUN_00569B50, from FUN_00511258)
+
+A `Key= value` file read from `$/tune/weather/snow` (extension `snow`). Defaults before reading: 4 (+0x8C), one
+cube, texture name `snowflake` (+0x114). When the first token is `SnowStorm`, the keys are read in this fixed order
+(FUN_004348D0 expects each; `WindPower=` and `SkewScaler=` are optional):
+
+`NumCubes=` (read; the cube count stays 1), `On=` (+0x148 = value is 1), `Amount=` (28 is turned into 20),
+`Stride=` (+0x8C), `XVarence=`, `ZVarence=`, `BirthHeightMod=` (+0x90), `BirthHeightVar=`, `DeathHeightMod=`
+(+0x94), `Velocity=` vec3, `VelocityVar=` vec3, `Flutter=`, `[WindPower=]` (+0x68), `Gravity=` (+0x80), `Wind=`
+vec3 (+0x50), `ExpDampening=` (+0x84), `ProjectMe=` (+0x98), `ThresholdX=` (+0x134), `ThresholdZ=` (+0x138), `Size=`
+(+0xF4), `[SkewScaler=]` (+0xF8, default 0), `S1=` (+0xFC), `S2=` (+0x100), `C1=` (+0x108), `C2=` (+0x10C), `T=`
+(+0x104), `Color=` vec4 (+0xD0), `Texture=` name (+0x114, up to 20 characters). XVarence, ZVarence, BirthHeightVar,
+Velocity, VelocityVar and Flutter are copied into each cube record (+0x04 + …).
+
+## Particle fog: `tune/particlefog/<city>/<time>_<weather>/`
+
+The folders exist on the disc (all 36 variants) but are empty; the code names `tune/particlefog` and
+`fx_particlefog_particle`, so with no files there is no particle fog to port.
+
+## Wind
+
+`tune/vehicle/*.audwind` is the wind sound (audio, F-104 / A-05); the rain's wind is `m_windDir` /
+`m_windStrength` / gusts above.
+
+Drawing rain and snow is R-16.
