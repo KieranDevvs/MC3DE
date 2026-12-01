@@ -263,9 +263,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-60 Vehicle physics tune (`tune/vehicle/*.vehicle`, `.phys` 36, `physicslib/*.physicst` 29 surfaces) (partial: physicst surfaces read and used by the car sim; `.vehicle`/`.phys` open)
 - [ ] F-61 Vehicle bounds (`*_bound.phys`) and collision shapes (partial: player cars' type-3 hull bounds read from
       their main packs (all 67) and used as the chassis collider; traffic `*_bound.phys` files and other types open)
-- [ ] F-62 Surface types and their sound/particle links (`.sndsurfacesoundlistentry`)
-      (partial: surface fields incl. ptxindex/ptxthreshold/SndFx traced (vehicle-physics.md); sound links done
-      (A-05); particle index 6 = water splash traced; the other particle indices wait on the particle system X-19)
+- [x] F-62 Surface types and their sound/particle links (`.sndsurfacesoundlistentry`): surface fields incl.
+      ptxindex/ptxthreshold/SndFx traced (vehicle-physics.md); sound links done (A-05); particle indices 0..7 →
+      `tune/effects/{dirt,dust,grass,leaf,smoke,snow,splash,rock}.asbirthrule`, trigger and emission traced
+      (particles.md); index 6 = water splash path; the birth-rule particle simulation itself is X-19
 - [x] F-63 Special abilities (`.specialability`: Agro, Roar, Zone) and powerups (`.mcpowerup`, `tune/powerup`):
       all fields traced incl. the embedded time warper and `.timewarper` (abilities.md); behaviour is X-10
 

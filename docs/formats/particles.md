@@ -171,3 +171,43 @@ least 0.25; each corner's phase += WiggleRate · dt and its world position = M �
 Draw (pass 8; FUN_001F1A58): a 4-vertex strip per particle, vertex = corner with z += sin(phase) · WiggleAmount,
 UVs of its tile (u0,v0), (u1,v0), (u0,v1), (u1,v1), colour = c/2 · (1 + max(0, matrix row 1 . y)) with alpha 0x80
 (PS2 full), texture = the shared particle sheet.
+
+## Wheel surface particles (`ptxindex`, `.asbirthrule`)
+
+A surface's `ptxindex: a b` (physicst +0x44 / +0x46, vehicle-physics.md) picks one of eight birth rules loaded by
+FUN_001F5C80 into DAT_00614A28 from `tune/effects/<name>.asbirthrule` (both callers pass no suffix, so the
+`x_*.asbirthrule` variants are not read by this path):
+
+| Index | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|---|
+| Rule | `dirt` | `dust` | `grass` | `leaf` | `smoke` | `snow` | `splash` | `rock` |
+
+Index 6 is never emitted here: water uses the splash path in FUN_002EE8B8 (vehicle-physics.md). Indices ≥ 8 are
+ignored.
+
+**Trigger** (FUN_001F6128, per wheel): slot `a` emits when the wheel's slip (+0x168) ≥ `ptxthreshold.x`; slot `b`
+emits when slip > 0 and the suspension travel clamped to [−TravelExtent, TravelLimit] (FUN_002683F0), divided by
+SuspensionLimit (0 when the travel is negative), is ≥ `ptxthreshold.y`.
+
+**Emission** (FUN_001F6230(manager, wheel, index, slot)):
+
+- load factor s from the wheel's normal load N (+0x154), preload p (+0x114) and spring k (+0x1A8):
+  s = N / p × 0.25 + 0.25 when N < p, else min(1, (N − p) / (k × SuspensionLimit) × 0.5 + 0.5);
+- velocity, in the contact frame (lateral +0xC0, normal +0xCC, longitudinal +0xD8):
+  lateral = v_lat + clamp(v_lat, ±V.x), normal = v_n + clamp(|ω| r, ±V.y), longitudinal = −v_long +
+  clamp(−v_slip, ±V.z), with v_lat / v_long / v_n = wheel +0xA4 / +0xA8 / +0xAC, v_slip = +0xB0, ω = +0x188,
+  r = +0x10C and V the rule's `Velocity`;
+- the rule's `Position` = wheel centre (+0xE4) − 2 dt × velocity, plus s × `Radius` in y; `Radius` × s;
+- count: carry[slot] += s × `InitialBlast` × dt (manager +0x8C / +0x90), ⌊carry⌋ particles spawn one by one
+  (FUN_00451C88), the position advancing by velocity × dt / n between them; the rule's `Velocity` and `Radius` are
+  restored afterwards.
+
+`asBirthRule` fields (registration 0x450D68; defaults FUN_00450510: Gravity −9.8, Life / Mass / Radius / Drag 1,
+Intensity 1, Color 0xFFFFFFFF, the rest 0): `Position` vec3 +0x0C, `PositionVar` +0x18, `Velocity` +0x24,
+`VelocityVar` +0x30, `Life` f32 +0x3C, `LifeVar` +0x40, `Mass` +0x44, `MassVar` +0x48, `Radius` +0x4C,
+`RadiusVar` +0x50, `DRadius` +0x54, `DRadiusVar` +0x58, `Drag` +0x5C, `DragVar` +0x60, `Damp` +0x64, `DampVar`
++0x68, `SpewRate` +0x6C, `SpewTimeLimit` +0x70, `Gravity` +0x74, `Height` +0x78, `Intensity` +0x7C, `Color` s32
++0x80 (packed RGBA), `DAlpha` s32 +0x84, `DAlphaVar` +0x88, `DRotation` +0x8C, `DRotationVar` +0x90,
+`TexFrameStart` +0x94, `TexFrameEnd` +0x98, `InitialBlast` +0x9C, `BirthFlags` +0xA0. The particle record is
+0x2C bytes with a packed colour at +0x28 scaled by the system's intensity (+0x60) at spawn; the per-particle
+birth (FUN_00450628) and the update / draw of this system are not traced yet.

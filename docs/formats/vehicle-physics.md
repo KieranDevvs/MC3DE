@@ -593,5 +593,5 @@ suspension) and the chassis integration (FUN_0025FEB8, FUN_0025EE00).
 `.sndsurfacesoundlistentry` (audio.md) and `SndFx` the surface fx state. Particles: the car-effects update
 FUN_002EE8B8 / FUN_002EEED0 tests either index against **6 = water**: a wheel on such a surface emits the splash
 emitter (up to 10 particles a frame, count from the wheel's speed: (|v|·1.05 − 0.5)·3 with the fraction carried in
-DAT_006162CC), using `tune/vehicle/shallowWaterParticle` / `deepWaterParticle`. The other indices go to the
-general particle system (X-19), not traced yet.
+DAT_006162CC), using `tune/vehicle/shallowWaterParticle` / `deepWaterParticle`. The other indices select
+the wheel birth rules (FUN_001F6128 / FUN_001F6230; particles.md, "Wheel surface particles").
