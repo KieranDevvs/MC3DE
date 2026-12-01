@@ -99,6 +99,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       ground within 10 m of its height in a 64-point spiral. The game's real start placement (leaving the garage,
       career flow) is not traced (F-75 / X-13). Lead: the career save keeps `CruiseStartData` (20 bytes at career
       +0x20..+0x33, read/written by FUN_004C6A08 / FUN_004C7318), likely the saved cruise start
+- [ ] GU-20 HUD: the tachometer's vehicle-class-6 override (max RPM 12000, FUN_004B21C0 on table DAT_006E0170) is
+      not applied (the class table is not exported); speedometer and tachometer are drawn in the manager's setup
+      order (+0x28 then +0x2C), the per-frame draw order is not traced
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of
@@ -245,7 +248,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-91 `.ui` (1,116) screen definitions
 - [ ] F-92 HUD component tunes (`.hud*`, `.mchud*`: speedometer, map, lap counter, rank, nitro, gear, damage,
       rear-view mirror, splash texts) incl. split-screen `*sharednumviewports` variants (partial: the HUD frame (512x448),
-      anchors/safe area and the speedometer are traced and drawn (docs/formats/hud.md, hud.rs, `mc3de hud`); the other
+      anchors/safe area, the speedometer and tachometer are traced and drawn (docs/formats/hud.md, hud.rs, `mc3de hud`); the other
       components are open)
 - [x] F-93 String tables (`.strtbl` 9) and per-language text (`navtitle*_{en,de,fr,es,it,jp}.txt`), `.csv` (526): `.strtbl`
       decoded and exported per language; navtitle files are localised UI layouts and the csv files plain text, both

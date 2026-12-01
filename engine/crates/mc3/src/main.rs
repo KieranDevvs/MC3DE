@@ -578,8 +578,13 @@ fn load_hud(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgp
 /// HUD sprites for the current car: speed (car +0xB0, m/s) and the transmission's High design speed.
 fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_render::ui::Sprite> {
     let (Some(w), Some(c)) = (&game.world, &game.car) else { return Vec::new() };
-    let high = c.sim.as_ref().map_or(0.0, |s| s.trans.tune.high);
-    hud.sprites(width as f32, height as f32, c.speed(w), high)
+    let mut input = hud::HudInput { speed: c.speed(w), ..Default::default() };
+    if let Some(s) = &c.sim {
+        input.trans_high = s.trans.tune.high;
+        input.omega = s.engine.omega;
+        input.omega_max = s.engine.omega_max;
+    }
+    hud.sprites(width as f32, height as f32, input)
 }
 
 /// Debug overlay (E-09): frame rate, car state and audio status in the game's arial12 font, top-left.

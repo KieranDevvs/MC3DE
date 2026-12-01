@@ -2,16 +2,16 @@
 //!
 //! The PS2 frame is 512x448 (Game_Main → FUN_004B6AB0 sets display mode 2; FUN_004BF418 → 512x448), and HUD
 //! coordinates are pixels of that frame, so the engine lays the HUD out at 512x448 and stretches it to the window as
-//! the PS2 output is stretched to the display.
+//! the PS2 output is stretched to the display. See docs/formats/hud.md.
 //!
-//! Placement (HUD base class, docs/formats/hud.md): each element has an anchor in `hud_<players>_player_game-
-//! player_<n>.hudhud` (`anchor.<name>..X/Y.{RelativePosBetweenTwoSides, MinDistToSide, MaxDistToCloserSide}`),
-//! resolved by FUN_00272D20 inside the viewport's safe area (FUN_00272880: 1/20 of the frame in from each side),
-//! plus the element's PosX/PosY (FUN_00279378).
+//! Placement: each element has an anchor index given by the HUD manager's setup calls (0x271A00..0x271C14), naming
+//! one record of `hud_<players>_player_game-player_<n>.hudhud` (index table 0x615BE8: 0 speedometer, 1 localMap,
+//! 2 globalMap, 3 rearviewMirror, 4 leftStatsGrp, 5 rightStatsGrp, 6 chat, 7 notify, 8 origin, 9 careerMap),
+//! resolved by FUN_00272D20 inside the safe area (FUN_00272880), plus the element's PosX/PosY (FUN_00279378).
 //!
-//! Speedometer (hudSpeedometer, draw FUN_002947E8, setup FUN_00294448): dial texture `hud_speed_1/2/3` chosen by the
-//! transmission's High design speed (mph, car +0x14 → +4 → +0xC): ≤ 175, ≤ 200, else 250, with k = 1/175, 1/200,
-//! 1/250. Needle angle = ZeroSpeedAngle + min(speed_mps · 2.237 · k, 1) · |MaxSpeedAngle − ZeroSpeedAngle|.
+//! Gauges (dial + rotating needle, hudSpeedometer FUN_002947E8 and the tachometer FUN_00298E28): the dial sprite uses
+//! the dial segment with V from bottom to top; the needle is its segment around its centre of rotation, rotated by
+//! Zero + f·|Max − Zero| degrees and placed at Pos + Center, all lengths times the view Scaling.
 
 use anyhow::{Context, Result};
 use mc3_assets::tune::Tune;
@@ -53,99 +53,108 @@ fn safe_area() -> (i32, i32, i32, i32) {
     (w / 20, w - w / 20, h / 20, h - h / 20)
 }
 
-struct Speedometer {
-    dials: [UiTexture; 3],
-    dial_size: [(f32, f32); 3],
+/// The resolved anchor point of a named hudHud record.
+fn anchor(hud: &Tune, name: &str) -> (f32, f32) {
+    let (l, r, t, b) = safe_area();
+    (AnchorAxis::load(hud, name, "X").resolve(l, r) as f32, AnchorAxis::load(hud, name, "Y").resolve(t, b) as f32)
+}
+
+/// A dial with a needle; `dials` are the alternative dial textures (same layout).
+struct Gauge {
+    dials: Vec<(UiTexture, (f32, f32))>,
     pos: (f32, f32),
     scaling: f32,
     center: (f32, f32),
     zero_angle: f32,
     max_angle: f32,
     color: [f32; 4],
-    seg_speed: [f32; 4],
+    seg_dial: [f32; 4],
     seg_needle: [f32; 4],
     rot_center: (f32, f32),
 }
 
-pub struct Hud {
-    speedometer: Option<Speedometer>,
+/// Field names of one gauge class.
+struct GaugeKeys {
+    inst: &'static str,
+    shared: &'static str,
+    views: &'static str,
+    anchor: &'static str,
+    center: &'static str,
+    zero: &'static str,
+    max: &'static str,
+    color: &'static str,
+    segment: &'static str,
+    textures: &'static [&'static str],
 }
 
-impl Hud {
-    /// `tune_dir`: the extracted tune folder; `hud_dir`: the exported HUD textures (`mc3de hud`).
-    pub fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Hud {
-        let speedometer = Speedometer::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("speedometer: {e:#}")).ok();
-        Hud { speedometer }
-    }
+const SPEEDOMETER: GaugeKeys = GaugeKeys {
+    inst: "speedometer_1_player_game-player_0.hudspeedometer",
+    shared: "speedometer.huddamageshared",
+    views: "speedometer_views_1.hudspeedometersharednumviewports",
+    anchor: "speedometer",
+    center: "Speed_Center",
+    zero: "ZeroSpeedAngle",
+    max: "MaxSpeedAngle",
+    color: "RegularColor",
+    segment: "Segment_Speed",
+    textures: &["hud_speed_1", "hud_speed_2", "hud_speed_3"],
+};
 
-    /// Sprites for a `width` x `height` window. `speed`: car +0xB0 (m/s); `trans_high`: the transmission's High
-    /// design speed (mph).
-    pub fn sprites(&self, width: f32, height: f32, speed: f32, trans_high: f32) -> Vec<Sprite> {
-        let mut out = Vec::new();
-        let (sx, sy) = (width / FRAME_W, height / FRAME_H);
-        if let Some(s) = &self.speedometer {
-            s.draw(sx, sy, speed, trans_high, &mut out);
-        }
-        out
-    }
-}
+/// The tachometer (setup FUN_00298A78, shared object "tachometer" built by FUN_002996E0, anchor 0).
+const TACHOMETER: GaugeKeys = GaugeKeys {
+    inst: "tachometer_1_player_game-player_0.huddamage",
+    shared: "tachometer.huddamageshared",
+    views: "tachometer_views_1.huddamagesharednumviewports",
+    anchor: "speedometer",
+    center: "Tach_Center",
+    zero: "ZeroRpmAngle",
+    max: "MaxRpmAngle",
+    color: "RegularTachColor",
+    segment: "Segment_Tach",
+    textures: &["hud_tac_1", "hud_tac_2", "hud_tac_3", "hud_tac_4"],
+};
 
-impl Speedometer {
-    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Result<Speedometer> {
+impl Gauge {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, keys: &GaugeKeys) -> Result<Gauge> {
         let dir = tune_dir.join("hud").join("dynamic");
         let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
         let hud = tune("hud_1_player_game-player_0.hudhud")?;
-        let inst = tune("speedometer_1_player_game-player_0.hudspeedometer")?;
-        let shared = tune("speedometer.huddamageshared")?;
-        let views = tune("speedometer_views_1.hudspeedometersharednumviewports")?;
-        let (l, r, t, b) = safe_area();
-        let ax = AnchorAxis::load(&hud, "speedometer", "X").resolve(l, r);
-        let ay = AnchorAxis::load(&hud, "speedometer", "Y").resolve(t, b);
-        let mut load = |n: usize| -> Result<(UiTexture, (f32, f32))> {
-            let png = hud_dir.join(format!("hud_speed_{n}.png"));
+        let inst = tune(keys.inst)?;
+        let shared = tune(keys.shared)?;
+        let views = tune(keys.views)?;
+        let (ax, ay) = anchor(&hud, keys.anchor);
+        let mut dials = Vec::new();
+        for name in keys.textures {
+            let png = hud_dir.join(format!("{name}.png"));
             let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
             let (w, h) = img.dimensions();
-            Ok((ui.add_texture(device, queue, w, h, &img), (w as f32, h as f32)))
-        };
-        let (d1, s1) = load(1)?;
-        let (d2, s2) = load(2)?;
-        let (d3, s3) = load(3)?;
-        let c = shared.get("RegularColor").map(|v| v.iter().map(|x| x.parse().unwrap_or(1.0)).collect::<Vec<f32>>()).unwrap_or_default();
+            dials.push((ui.add_texture(device, queue, w, h, &img), (w as f32, h as f32)));
+        }
+        let c: Vec<f32> = shared.get(keys.color).map(|v| v.iter().map(|x| x.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
         let td = |k: &str| shared.f32(&format!("TexData.{k}"), 0.0);
-        Ok(Speedometer {
-            dials: [d1, d2, d3],
-            dial_size: [s1, s2, s3],
-            pos: (ax as f32 + inst.f32("PosX", 0.0), ay as f32 + inst.f32("PosY", 0.0)),
+        let seg = |s: &str| [td(&format!("{s}_X")), td(&format!("{s}_Y")), td(&format!("{s}_Witdth")), td(&format!("{s}_Height"))];
+        Ok(Gauge {
+            dials,
+            pos: (ax + inst.f32("PosX", 0.0), ay + inst.f32("PosY", 0.0)),
             scaling: views.f32("Scaling", 1.0),
-            center: (shared.f32("Speed_Center_X", 0.0), shared.f32("Speed_Center_Y", 0.0)),
-            zero_angle: shared.f32("ZeroSpeedAngle", 0.0),
-            max_angle: shared.f32("MaxSpeedAngle", 0.0),
+            center: (shared.f32(&format!("{}_X", keys.center), 0.0), shared.f32(&format!("{}_Y", keys.center), 0.0)),
+            zero_angle: shared.f32(keys.zero, 0.0),
+            max_angle: shared.f32(keys.max, 0.0),
             color: [c.first().copied().unwrap_or(1.0), c.get(1).copied().unwrap_or(1.0), c.get(2).copied().unwrap_or(1.0), c.get(3).copied().unwrap_or(1.0)],
             // The game's misspelt "Witdth" keys.
-            seg_speed: [td("Segment_Speed_X"), td("Segment_Speed_Y"), td("Segment_Speed_Witdth"), td("Segment_Speed_Height")],
-            seg_needle: [td("Segment_Needle_X"), td("Segment_Needle_Y"), td("Segment_Needle_Witdth"), td("Segment_Needle_Height")],
+            seg_dial: seg(keys.segment),
+            seg_needle: seg("Segment_Needle"),
             rot_center: (td("Needle_Center_Of_Rotation_X"), td("Needle_Center_Of_Rotation_Y")),
         })
     }
 
-    fn draw(&self, sx: f32, sy: f32, speed: f32, trans_high: f32, out: &mut Vec<Sprite>) {
-        let (i, k) = if trans_high <= 175.0 { (0, 1.0 / 175.0) } else if trans_high <= 200.0 { (1, 1.0 / 200.0) } else { (2, 1.0 / 250.0) };
-        let (tw, th) = self.dial_size[i];
+    /// Draws dial `dial` with the needle at fraction `f` of its sweep.
+    fn draw(&self, sx: f32, sy: f32, dial: usize, f: f32, out: &mut Vec<Sprite>) {
+        let (texture, (tw, th)) = self.dials[dial.min(self.dials.len() - 1)];
         let s = self.scaling;
         let (px, py) = self.pos;
-        let to_screen = |x: f32, y: f32| [x * sx, y * sy];
-        // Dial: FUN_0052AFB0 with the texture's V running from the segment's bottom to its top.
-        let [x, y, w, h] = self.seg_speed;
-        out.push(Sprite {
-            texture: self.dials[i],
-            dst: [px * sx, py * sy, w * s * sx, h * s * sy],
-            uv: [x / tw, (y + h) / th, (x + w) / tw, y / th],
-            color: [1.0; 4],
-            corners: None,
-        });
-        // Needle: its segment, relative to the centre of rotation, rotated by the needle angle about the frame z
-        // axis, then placed at Pos + Speed_Center (all lengths times Scaling).
-        let f = (speed * 2.237 * k).min(1.0);
+        let [x, y, w, h] = self.seg_dial;
+        out.push(Sprite { texture, dst: [px * sx, py * sy, w * s * sx, h * s * sy], uv: [x / tw, (y + h) / th, (x + w) / tw, y / th], color: [1.0; 4], corners: None });
         let angle = (self.zero_angle + f * (self.max_angle - self.zero_angle).abs()).to_radians();
         let (sn, cs) = angle.sin_cos();
         let [nx, ny, nw, nh] = self.seg_needle;
@@ -153,15 +162,63 @@ impl Speedometer {
         let (ox, oy) = (px + self.center.0 * s, py + self.center.1 * s);
         let place = |tx: f32, ty: f32| {
             let (dx, dy) = ((tx - cx) * s, (ty - cy) * s);
-            to_screen(ox + dx * cs - dy * sn, oy + dx * sn + dy * cs)
+            [(ox + dx * cs - dy * sn) * sx, (oy + dx * sn + dy * cs) * sy]
         };
         out.push(Sprite {
-            texture: self.dials[i],
+            texture,
             dst: [0.0; 4],
             uv: [nx / tw, (ny + nh) / th, (nx + nw) / tw, ny / th],
             color: self.color,
             corners: Some([place(nx, ny), place(nx + nw, ny), place(nx, ny + nh), place(nx + nw, ny + nh)]),
         });
+    }
+}
+
+/// Car values the HUD shows.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HudInput {
+    /// car +0xB0 (m/s).
+    pub speed: f32,
+    /// The transmission's High design speed (mph): picks the speedometer dial.
+    pub trans_high: f32,
+    /// Engine ω and ωmax (rad/s; engine +0x08 / +0x40).
+    pub omega: f32,
+    pub omega_max: f32,
+}
+
+pub struct Hud {
+    speedometer: Option<Gauge>,
+    tachometer: Option<Gauge>,
+}
+
+impl Hud {
+    /// `tune_dir`: the extracted tune folder; `hud_dir`: the exported HUD textures (`mc3de hud`).
+    pub fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Hud {
+        let mut load = |k: &GaugeKeys| Gauge::load(ui, device, queue, tune_dir, hud_dir, k).map_err(|e| log::warn!("{}: {e:#}", k.anchor)).ok();
+        let tachometer = load(&TACHOMETER);
+        let speedometer = load(&SPEEDOMETER);
+        Hud { speedometer, tachometer }
+    }
+
+    /// Sprites for a `width` x `height` window, in the HUD manager's draw order (tachometer +0x2C after the
+    /// speedometer +0x28 in its list).
+    pub fn sprites(&self, width: f32, height: f32, car: HudInput) -> Vec<Sprite> {
+        let mut out = Vec::new();
+        let (sx, sy) = (width / FRAME_W, height / FRAME_H);
+        if let Some(g) = &self.speedometer {
+            // FUN_00294448: dial by High ≤ 175 / ≤ 200 / else, k = 1/175, 1/200, 1/250; f = min(speed·2.237·k, 1).
+            let (i, k) = if car.trans_high <= 175.0 { (0, 1.0 / 175.0) } else if car.trans_high <= 200.0 { (1, 1.0 / 200.0) } else { (2, 1.0 / 250.0) };
+            g.draw(sx, sy, i, (car.speed * 2.237 * k).min(1.0), &mut out);
+        }
+        if let Some(g) = &self.tachometer {
+            // FUN_00298A78: dial by max RPM ≤ 7000 → hud_tac_1, ≤ 9000 → _2, ≤ 10000 → _4, else _3 (vehicle class 6
+            // forces 12000; GU-20). The needle fraction is ω/ωmax (FUN_002628F8 / FUN_00262830), unclamped.
+            let max_rpm = car.omega_max * 9.549296;
+            let i = if max_rpm <= 7000.0 { 0 } else if max_rpm <= 9000.0 { 1 } else if max_rpm <= 10000.0 { 3 } else { 2 };
+            let f = if car.omega_max > 0.0 { car.omega / car.omega_max } else { 0.0 };
+            g.draw(sx, sy, i, f, &mut out);
+        }
+        out
     }
 }
 

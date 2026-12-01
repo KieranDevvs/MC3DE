@@ -21,7 +21,25 @@
     return lo + v
   ```
 
-## Speedometer (hudSpeedometer, vtable 0x626698)
+## HUD manager and anchors
+
+The HUD manager (constructor at 0x2710B0) allocates the elements into its fields and the setup sequence at
+0x271A00..0x271C14 calls each element's vt+0x48 setup with its anchor index (a3). The index names a hudHud record
+via the table at 0x615BE8: 0 speedometer, 1 localMap, 2 globalMap, 3 rearviewMirror, 4 leftStatsGrp,
+5 rightStatsGrp, 6 chat, 7 notify, 8 origin, 9 careerMap.
+
+| Manager field | Element (constructor) | Anchor |
+|---|---|---|
+| +0x28 | speedometer (FUN_00294278) | 0 |
+| +0x2C | tachometer (FUN_002988D0, setup FUN_00298A78 called directly) | 0 |
+| +0x18, +0x30, +0x60 | (FUN_00285FD0 / FUN_00299B80 / FUN_0028BB48) | 1 |
+| +0x1C | (FUN_00287ED0) | 2 |
+| +0x24 | (FUN_00292A60) | 3 |
+| +0x48, +0x4C, +0x54, +0x5C, +0x64 | | 4 |
+| +0x58 | | 5 |
+| +0x20 / +0x38 / +0x68 / +0x70 | | 9 / 8 / 6 / 7 |
+
+## Speedometer (hudSpeedometer, vtable 0x626690)
 
 - Setup FUN_00294448: the car (+0x440) → transmission (+0x14) → data (+4) → `High` (+0xC, mph) picks the dial
   `hud_speed_1` (High ≤ 175, k = 1/175), `hud_speed_2` (≤ 200, 1/200) or `hud_speed_3` (1/250). Shared tune
@@ -37,3 +55,16 @@
 
 The engine (hud.rs) lays the HUD out in the 512x448 frame and stretches it to the window, as the PS2 output is
 stretched to the display.
+
+## Tachometer (hudDamage; setup FUN_00298A78, draw FUN_00298E28)
+
+- Instance tune `tachometer_<p>_player_game-player_<n>.huddamage` (PosX/PosY), shared `tachometer.huddamageshared`
+  (object built by FUN_002996E0 with the name "tachometer": Tach_Center_X/Y, ZeroRpmAngle, MaxRpmAngle,
+  RegularTachColor, TexData.Segment_Tach_* / Segment_Needle_* / Needle_Center_Of_Rotation_*), scale
+  `tachometer_views_<n>.huddamagesharednumviewports` (0.79 for one view). `tachometerm.huddamageshared` is not loaded
+  by this path.
+- Dial by the engine's max RPM (FUN_00262830 = engine +0x40 ωmax · 9.549296): ≤ 7000 `hud_tac_1`, ≤ 9000
+  `hud_tac_2`, ≤ 10000 `hud_tac_4`, else `hud_tac_3`; when the car's vehicle class entry (table DAT_006E0170,
+  stride 0x1C, index car +0x4C → +4) has +8 == 6, 12000 is used instead (FUN_004B21C0).
+- Needle: Zero + (ω/ωmax)·|Max − Zero| (ω = engine +0x08, FUN_002628F8), not clamped; otherwise drawn as the
+  speedometer.
