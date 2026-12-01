@@ -250,8 +250,17 @@ lights:
 
 The point lights come from object light definitions (0xB0 bytes each: exponent +0x10, range +0x14, colour +0x30,
 squared range +0xAC), instantiated per placed object by FUN_0038F510 (count at type +0x97, definitions at +0xB0;
-called from the object-type constructors around 0x5C32E8..0x5C55E8) and added to the grid with FUN_00259608. Where
-those definitions live in the data is not traced yet (F-40).
+called from the object-type constructors around 0x5C32E8..0x5C55E8) and added to the grid with FUN_00259608.
+
+The definitions belong to **prop templates**. The text loader FUN_00395410 (prop-type vtable 0x62DC80 slot +0x2C;
+files opened from a `props` folder) reads `prop_template <name> { proptype_index: proptype: [numlods: lod n { alpha
+| reflect | ground … }] [sphere: x y z r] numlights: n [hasleds: b] [randomscaley: b] [islit: b] light i { name:
+[type: flashing | directional …] color: r g b glow: r g b cone: a b c flare: a b c reflection: a b c matrix: 4 × vec3 }
+… [numstates: n state i { name: lights n { … } }] numparts: n part i { name: offset: type: default | flashing | glass
+… } }` (each light → FUN_00595A60 into its 0xB0-byte definition; count → type +0x97, `hasleds` +0x98,
+`randomscaley` +0x99, sphere +0xA4). No `prop_template` text is on the disc (not in ASSETS.DAT plainly, nor in the
+extracted tree), so the shipped game must build these types another way (FUN_003950A8 / slot +0x28 0x3951C0, not
+traced) — open (F-40).
 
 ### `tune/effects/<city>_<time>_<weather>.mccolorfilter`
 
