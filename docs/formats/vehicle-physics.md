@@ -240,5 +240,109 @@ FUN_00268440). The travel is clamped to [−TravelExtent, TravelLimit]. It then 
   speeds bracket the current spin with (1 ± OptimumSlipPercent)·(−v_lat/r).
 Wheels off the ground return k = 0 and an infinite saturation speed.
 
+### Wheel data (FUN_0026B078; defaults FUN_0026ACE0; FUN_0026AE18 lerps two sets for upgrades)
+
+TireDispLimitLat +0x0C, TireDispLimitLong +0x10, TireDampCoefLat +0x14, TireDampCoefLong +0x18,
+SurfaceDragCoefLat +0x1C, SurfaceDragCoefLong +0x20, SteeringLimit +0x24, CamberLimit +0x28, WobbleLimit +0x2C,
+AxleLimit +0x30, BrakeCoef +0x34, HandbrakeCoef +0x38, SteeringOffset +0x3C, TravelLimit +0x40, TravelExtent +0x44,
+SuspensionOffset +0x48, SuspensionLimit +0x4C, SuspensionExtent +0x50, SuspensionClamp +0x54, SuspensionFactor +0x58,
+SuspensionDampCoef +0x5C, SuspensionDampFactor +0x60, OptimumSlipPercent +0x64, StaticFric +0x68, SlidingFric +0x6C.
+
+### Static load and spring constants
+
+**Preload** (FUN_00267C90(W, wheel, CoM), applied by FUN_00267D00 / FUN_00267D30, at least 1):
+- Wheel longitudinal position z = wheel +0xF8, minus car +0x58 when DAT_00615BA3 is set. Lateral position x = +0xF0.
+- p = W·|z + CoM.z|/(2|z|). When |x| > wheel +0x110, it is also multiplied by |x + CoM.x|/(2|x|).
+
+**Spring** (FUN_00267D60(p)), with L = SuspensionLimit, E = SuspensionExtent, F = SuspensionFactor,
+D = SuspensionDampCoef:
+- +0x114 preload = p.
+- +0x1A8 k = (F·E + L)·p/(E·(L + E)).
+- +0x1AC k2 = (F − 1)·p/(E·(L + E))/k, the progressive term.
+- +0x1B0 c = 2·D·√(k·p). With |k| ≤ 1e-6 instead: c = 0 and k2 = (F − 1)/(F·E + L).
+
+**Tyre contact constants:** m = p/(9.8·BoundGravity), from car tune +0x48.
+- +0x1A0 longitudinal stiffness = 2p/TireDispLimitLong; +0x1A4 its damping = 2·TireDampCoefLong·√(m·stiffness).
+- +0x198 lateral stiffness = 2p/TireDispLimitLat; +0x19C its damping = 2·TireDampCoefLat·√(m·stiffness).
+
+**Brakes:** +0x144 brake torque = BrakeCoef·p·r·StaticFric; +0x148 handbrake torque = HandbrakeCoef·p·r·StaticFric.
+
+### Suspension solve (FUN_00268440(travel, w, wheel, inContact))
+
+- Travel +0x150; airborne → −TravelExtent. Velocity +0x158 = Δtravel·60.
+- Load +0x154 = p + k·x·(1 + k2·x) + c·v, with x = travel + bump·w. The bump (+0x11C) is from the surface, see below.
+- **Rebound:** a negative load means the wheel unloads. Load = 0, and travel = (c·prev − TravelExtent·k·dt)/(k·dt + c).
+- **Bump stop:** above SuspensionLimit the wheel hits the stop (flag +0x172). When DAT_00615BA2 is set, an extra
+  ground impulse is added (FUN_0057A600·0.25·60). When DAT_00615BA1 is set, the body is pushed. The travel is clamped
+  to SuspensionLimit (or −TravelExtent) and the load recomputed.
+- +0x15C effective stiffness = c + k·dt/w while free.
+- When DAT_00615BA0 is set, the load is capped at SuspensionClamp·p.
+- Ride-height helpers: FUN_00268248 = SuspensionLimit + DAT_00615BAC; FUN_00268260 = TravelExtent + DAT_00615BA8·r.
+  FUN_00268280 / FUN_00268338 give travel bounds from these.
+
+### Surface (FUN_002687B0, the surface at wheel +0x138)
+
+| Surface field | Wheel copy |
+|---|---|
+| +0x28 grip | +0x124 (forced to 1 when SurfaceDragCoefLat = 0 and +0x34 > 0) |
+| +0x34 | +0x120 |
+| +0x38 bump wavelength | +0x130 |
+| +0x3C bump amplitude | +0x12C |
+| +0x40 sink | +0x128 |
+
+- The bump phase +0x134 advances by |v|·dt·(rand + 0.618) and wraps at the wavelength, with |v| raised to the power
+  1/DAT_00615BB8 above 1.
+- Bump = (sin(7πu) + sin(2πu))/2·amplitude, with u = (phase/wavelength)^DAT_00615BB8. It is scaled by |v|/5 below
+  5 m/s.
+- With no surface: grip 1 and everything else 0.
+
+### Tyre forces (FUN_00269E48, per wheel per frame)
+
+Contact-frame velocities (set in FUN_00269148): **v_lat** = +0xA4 along axis A (+0xC0); **v_long** = +0xA8 along axis B
+(+0xD8), with the sign giving rolling; slip velocity **v_slip** = +0xB0 = v_long + r·ω.
+
+1. **Off the ground:** contact flag +0x171 = 0 and all forces 0. Otherwise +0x171 = 1. With SuspensionDampFactor > 0
+   and |normal velocity| > 0.5, a suspension damping impulse goes to the body (FUN_0057AA18).
+2. **Slip ratios** (FUN_00267FC0: a/|b| clamped to ±1, 0 when a = 0):
+   - s_lat (+0x18C) = v_lat/|v_long|;
+   - s_long (+0x190) = v_slip/|v_long|.
+3. **Grip curve** (FUN_00267EF0(s)), with o = OptimumSlipPercent and s taken as |s| (clamped to o when SlidingFric = 0):
+   - μ = grip(+0x124)·StaticFric·s·(2o − s)/o² (+0x1B4 = 1/o²). This parabola peaks at StaticFric when s = o.
+   - For s > o, μ = max(that, grip·SlidingFric).
+   - It also returns the skid value: 0.5·s/o for s ≤ o, else 0.5 + 0.5·(s − o)/(1 − o).
+4. **Bristle model:**
+   - Each direction keeps a displacement: +0x178 longitudinal, +0x174 lateral.
+   - Per frame it moves by v_slip·dt and v_lat·dt (FUN_00269DD0). While inside its limit it sticks: the
+     displacement grows and the rate is the increment. Outside the limit it slides: the displacement relaxes toward
+     the limit by 0.1·|r·ω|·dt (DAT_00615BC4) and the rate is 0.
+   - Limits: μ·load·sign/k_long (or k_lat). Past the optimum slip, a direction whose increment still fits uses full
+     grip. When both slips are past o, both use the smaller μ.
+   - Forces: F_lat (+0x17C) = −k_lat·d_lat − c_lat·rate_lat·60; F_long (+0x180) = −k_long·d_long − c_long·rate_long·60.
+5. **Friction circle:** with Fmax = load·μ, if |F| > Fmax:
+   - when both directions stick (or both slips are within o), F is scaled to Fmax;
+   - otherwise F = −(v_lat, v_slip)·Fmax/|v|.
+6. **Outputs:**
+   - Skid value +0x168: the larger of the two directions' values when both slide; the sliding one's when only one
+     slides; 0 when both stick. This value feeds the audio and the automatic gearbox.
+   - Axle reaction torque +0x184 = F_long·r.
+7. **Surface drag**, with load' = min(load, SuspensionClamp·p) and surface factor q = +0x120:
+   - D_lat = −q·SurfaceDragCoefLat·|v_lat|·v_lat·load';
+   - D_long = −q·SurfaceDragCoefLong·|v_long|·v_long·load'.
+   - The total force is axisA·(F_lat + D_lat) + axisB·(−F_long − D_long·(1 + sink +0x128)) + load·normal(+0xCC).
+     Dynamic ground objects (FUN_004F2218) may modify it.
+   - It is applied at the wheel centre +0xE4 (FUN_0057A8A0), with the matching torque about the body (FUN_0057AC30).
+8. **Camber and axle:**
+   - Camber +0x164 = sign(x)·travel·CamberLimit.
+   - Axle angle +0x13C: with AxleLimit > 0 and in contact, it approaches the ground slope (clamped to ±AxleLimit)
+     at 4 rad/s. Otherwise it is the accumulated spin angle (mod 2π).
+9. **Visual position:** the wheel mount moves −0.1·clamp(d_lat, ±TireDispLimitLat) along +0x10, and along +0x1C by
+   travel − min(0.2r, 0.05·r·load/p) (tyre squash).
+
+**Static weight** (wheel setup ending FUN_00267D60): W = 9.8·BoundGravity·mass (car +0x68 → +0xC), with the centre
+of mass at car +0x5C. +0x1B4 = 1/OptimumSlipPercent².
+
+Constants: DAT_00615BA0..BA4 = 1 (feature flags); BA8 = 1.414, BAC = 0.5, BB0 = 1.0, BB4 = 0.17 (flat-ground
+threshold on the contact normal), BB8 = 0.25, BBC = BC0 = 0, BC4 = 0.1.
+
 Next to trace: the rest of the wheel/tyre model (FUN_00269E48 forces, FUN_002646B8, FUN_00265CE8, FUN_00268xxx
 suspension) and the chassis integration (FUN_0025FEB8, FUN_0025EE00).
