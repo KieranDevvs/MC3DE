@@ -674,7 +674,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       loads the shared `vehicle/shared_texture/vp_shadow.tex` with `model/bound` (`bound.mod`: a generic 38-vertex car
       shape, y 0.34..1.27, plus `bound.em`) and `model/bikeshadow` (`carshadow_x.em` also exists), so the shadow is
       built at runtime from those; `shaderlib/drop_shadow.shadert` (texture modulate, colorwrite rgb) draws it.
-      Open: the `.em` format and how the shadow is projected. FUN_00566EC8 is a 32-segment trail effect, not the
+      The `.em` files are text edge meshes (closed hulls with edge → triangle adjacency, parser 0x31B4E8;
+      docs/formats/shadows.md), the input of a stencil shadow volume. Open: the light direction, extrusion, per-car
+      scaling and the GS / stencil state. FUN_00566EC8 is a 32-segment trail effect, not the
       shadow)
 - [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water)
 - [ ] R-19 Skinned meshes (riders, peds, cutscene actors) and car skeleton animation (suspension, wheels spin/steer)

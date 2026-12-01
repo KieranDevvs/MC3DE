@@ -1,0 +1,36 @@
+# Vehicle shadows (R-17)
+
+The cars have **no drop-shadow mesh** of their own: the only flat mesh in a car pack is `neonglow.mesh`, the neon
+underglow (7 vertices at y 0). Shadows come from shared files loaded by FUN_00566A70 together with the shadow
+texture `vehicle/shared_texture/vp_shadow.tex`:
+
+| File | Content |
+|---|---|
+| `model/bound.mod` + `model/bound.em` | a generic car hull, 26 vertices / 48 triangles (about 1.7 m × 1.2 m × 3.9 m) |
+| `model/carshadow_x.em` | the same hull shape, smaller (about 1.3 m × 1.0 m × 3.0 m) |
+| `model/bikeshadow.em`, `model/bikeshadow_x.em` | bike hulls |
+| `model/ridershadow_x.em` | the rider |
+
+## `.em` edge meshes
+
+Plain text, parsed at 0x31B4E8 (keywords `version:`, `verts:`, `tris:`, `edges:`, `optimized:`, `v`, `tri`, `e`,
+strings at 0x64C63B..0x64C652):
+
+```
+version: 100
+verts: 26
+tris: 48
+edges: 57
+optimized: 1
+
+v x y z flag          (verts lines; model space, y up, cars face −z; flag 0 in the shipped files)
+tri a b c             (tris lines; vertex indices)
+e v0 v1 t0 t1         (edges lines; the edge's two vertices and the two triangles sharing it)
+```
+
+A closed hull with an edge → triangle adjacency table is the input of a **stencil shadow volume**: the silhouette
+edges (one adjacent triangle facing the light, the other away) are extruded away from the light. So the PS2 car
+shadow is most likely a shadow volume of this hull, not a projected quad; `shaderlib/drop_shadow.shadert`
+(texture modulate, colorwrite rgb) and `vp_shadow.tex` may be the darkening pass. Not yet traced: the light
+direction, the extrusion length, how the hull is scaled to each car (both hulls are generic), and the stencil / GS
+state of the passes.
