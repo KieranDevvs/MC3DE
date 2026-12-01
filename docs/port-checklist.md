@@ -134,7 +134,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [x] F-03 City streamed textures (TEXTURE.DAT `.ppf` + per-level stream pointers), 3,061 in Atlanta
 - [ ] F-04 Multi-level city textures with scrambled mips (partial: level 0 correct; ~12 objects wrong)
 - [ ] F-05 Mipmaps exported for all textures (or generated) and used by the engine
-- [ ] F-06 `.fonttex` (24) font textures and glyph metrics
+- [ ] F-06 `.fonttex` (24) font textures and glyph metrics (partial: glyph tables and texture pages decoded, docs/formats/strings.md; header
+      fields, the two glyph offsets and the `_NNs` pages not traced)
 - [ ] F-07 `texture/` folder and `vehicle/shared_texture`, `shared_stripes` (vinyls, decals) decoded
 - [ ] F-08 `psx2icon` memory-card icon (only for a faithful "save icon" look; optional)
 

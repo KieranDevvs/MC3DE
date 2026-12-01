@@ -25,3 +25,21 @@ public class StringTableTests
         Assert.Empty(table.Languages[7]);
     }
 }
+
+public class FontTexTests
+{
+    [GameFact]
+    public void Every_font_parses_and_arial12_has_two_pages()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var fonts = assets.Entries.Where(e => e.Name.EndsWith(".fonttex")).DistinctBy(e => e.Name).ToList();
+        Assert.Equal(24, fonts.Count);
+        foreach (var e in fonts) FontTex.Read(assets.Read(e));
+        var arial = FontTex.Read(assets.Read(fonts.First(e => e.Name == "fonts/arial12.fonttex")));
+        Assert.Equal(171, arial.Glyphs.Count);
+        Assert.Equal(2, arial.PageCount);
+        var bang = arial.Glyphs.First(g => g.Char == '!');
+        Assert.Equal((0, (byte)0, (byte)0, (byte)5, (byte)14), (bang.Page, bang.X, bang.Y, bang.Width, bang.Height));
+        Assert.Equal(1, arial.Glyphs[0x58].Page);
+    }
+}
