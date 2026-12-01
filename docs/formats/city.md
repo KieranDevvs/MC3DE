@@ -196,7 +196,9 @@ lightning flash (FUN_0025BFF8 on the lightning object at manager +0x190: for 0.2
 GS FOGCOL (register 0x3D) and uploads to VU memory 0x20: end, 255 / (start − end), (1 − clamp) × 255 and
 (1 − threshold) × 255 with threshold 0. So the per-vertex GS fog value is F = clamp((d − end) × 255 / (start − end),
 (1 − fog_clamp) × 255, 255): no fog before `fog_start`, linear to `fog_end`, and at most `fog_clamp` fog. A second
-mode (FUN_00257D78 with a non-zero flag) uses start × (1 − flash), end × `lightfog_scale` and clamp 1.
+mode (FUN_00257D78 with a non-zero flag) uses start × (1 − flash), end × `lightfog_scale` and clamp 1. FUN_00256268 sets
+PRMODE FGE = 1 for all city passes (block slot 0x70000068), additive ones included: the GS fogs the source colour
+before blending, so additive lights fade towards FOGCOL × As rather than to black.
 
 ## Global lighting and colour filter (F-40)
 

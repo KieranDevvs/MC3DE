@@ -99,9 +99,9 @@ fn fs_opaque(in: VertexOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_additive(in: VertexOut) -> @location(0) vec4<f32> {
-    // Pass 0x4: ALPHA 0x48 = Cs * As + Cd (pipeline blend SrcAlpha, One), alpha test ALWAYS. Fog fades the light.
-    let c = shade(in);
-    return vec4<f32>(c.rgb * (1.0 - in.fog), c.a);
+    // Pass 0x4: ALPHA 0x48 = Cs * As + Cd (pipeline blend SrcAlpha, One), alpha test ALWAYS. FUN_00256268 sets
+    // PRMODE FGE for every city pass, and the GS fogs the source colour towards FOGCOL before blending.
+    return fogged(in, shade(in));
 }
 
 @fragment
