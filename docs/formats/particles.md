@@ -208,6 +208,40 @@ Intensity 1, Color 0xFFFFFFFF, the rest 0): `Position` vec3 +0x0C, `PositionVar`
 `RadiusVar` +0x50, `DRadius` +0x54, `DRadiusVar` +0x58, `Drag` +0x5C, `DragVar` +0x60, `Damp` +0x64, `DampVar`
 +0x68, `SpewRate` +0x6C, `SpewTimeLimit` +0x70, `Gravity` +0x74, `Height` +0x78, `Intensity` +0x7C, `Color` s32
 +0x80 (packed RGBA), `DAlpha` s32 +0x84, `DAlphaVar` +0x88, `DRotation` +0x8C, `DRotationVar` +0x90,
-`TexFrameStart` +0x94, `TexFrameEnd` +0x98, `InitialBlast` +0x9C, `BirthFlags` +0xA0. The particle record is
-0x2C bytes with a packed colour at +0x28 scaled by the system's intensity (+0x60) at spawn; the per-particle
-birth (FUN_00450628) and the update / draw of this system are not traced yet.
+`TexFrameStart` +0x94, `TexFrameEnd` +0x98, `InitialBlast` +0x9C, `BirthFlags` +0xA0. 
+
+### Birth-rule particle system (FUN_00451368 pool, FUN_00450628 birth, FUN_00451648 update, FUN_00451E50 draw)
+
+The wheel system (FUN_001F5E50) is a pool of 128 particles on the texture `ptx_wheel` (DAT_00614A00) cut into
+32 × 32-pixel tiles (FUN_00451368(…, 0x80, width / 32, height / 32, 4, 0)). Arrays per particle: a 0x2C record
+(velocity +0, life left +0x0C, 1/mass +0x10, drag +0x14, bounce damp +0x18, gravity +0x1C, radius rate +0x20,
+alpha rate s8 +0x24, rotation rate s8 +0x25, frame range +0x26 / +0x27, RGBA +0x28), 8 bytes (flags = `BirthFlags`,
+ground height = `Height`), 16 bytes (position, radius), 2 bytes (rotation, frame) and the packed colour.
+
+**Birth** (every "Var" is a full width: value + Var × (r − 0.5), r = rand / 32768): velocity = `Velocity` ±,
+1/mass = 1 / (`Mass` ±), life = `Life` ±, drag = `Drag` ±, damp = `Damp` ±, frame = `TexFrameStart` when
+`BirthFlags` & 4 else random in `TexFrameStart`..`TexFrameEnd`, radius = `Radius` ±, position = `Position` ±
+`PositionVar` (then transformed by the system's matrix at +0x38 when set, FUN_00451C88), RGBA = `Color` bytes
+(each rgb × the system intensity +0x60 in FUN_00451C88), gravity = `Gravity`, radius rate = `DRadius` ±, alpha rate =
+`DAlpha` ±, rotation 0, rotation rate = `DRotation` ±; an optional birth callback (rule +0xA4). FUN_00451C88 caps
+the count at the pool size.
+
+**Update** (per frame dt, k = 60 dt): the system clock (+0x50) advances; while it is under `SpewTimeLimit` (or the
+limit is 0), `SpewRate` × dt × a distance factor (FUN_00451530: the distance from `Position` to the nearest of the
+listed viewpoints at DAT_006D6F10, mapped linearly between two globals; values not traced) particles spawn, the
+fraction carried. Per particle: life −= dt; removed (swapped with the last) when life ≤ 0, y < −50 or the packed
+alpha is 0. Otherwise with w = v + the system wind (+0x70):
+
+    f    = −|w| · drag
+    v.x += dt · w.x · f;  v.y += dt · (w.y · f + gravity);  v.z += dt · w.z · f
+    p   += dt · v
+
+then alpha += alpha rate · k (stops at 0, only while alpha ≠ 0), rotation += rotation rate · k, radius += radius
+rate · k. Flags: **8** — below the ground height the particle is put on it and stopped (velocity, gravity and life
+zeroed, so it dies next frame); **2** — when y < height + radius it is put at the height and, if falling, bounces
+(v.x, v.z × damp, v.y = −v.y × damp); **4** — the frame steps once per frame through the range,
+frame = (frame − start + 1) mod (end − start) + start.
+
+**Draw** (FUN_00451E50): skipped when the system has a culling sphere (centre +0x40, radius +0x3C > 0.0001) that
+fails the camera test; alpha mode +0x54, the texture, then the VU sprite drawer FUN_0052CD60 with the position /
+radius, rotation / frame and colour arrays. +0x5C clear turns a GS state off around the draw (FUN_0052E8A0(0)).
