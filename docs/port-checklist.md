@@ -177,7 +177,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       name table 0x619A40; `hud::vehicle_classes`). The per-frame draw order is traced: each element's vt+0x30 draw,
       in the manager's list at 0x2724D4..0x27266C, runs … tachometer +0x2C, +0x30, gear +0x34, speedometer +0x28,
       +0x60, +0x64, local map +0x18 …, and the engine draws them in that order
-- [ ] GU-21 Local map: the zoom mode is the player controller's C +0x48 (the map reads *(*(P +0x14)) +0x48 at
+- [x] GU-21 Local map: the zoom mode is the player controller's C +0x48 (the map reads *(*(P +0x14)) +0x48 at
       0x2864AC with P from FUN_00514528, P +0x14 the owner and owner +0 the controller); the controller constructor
       FUN_0050C9E0 sets it to 3 (auto) at 0x50CA7C, so the engine's auto zoom is the traced default; no code that
       changes it in play was found (no MAP_ZOOM_IN / OUT press-edge reader; options +0x2B0, getter FUN_004BDA08,
@@ -187,8 +187,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       and FUN_00286368 reloads the map's own view, map +0x50, with FUN_0052E160 at 0x28668C before the quad and
       icon draws FUN_0027D3F8 / FUN_00282E68); Tokyo's rectangle is now read (FUN_002580B0 index 3: the
       city root's +0x238 min / +0x244 max, x −1920..1640, z −1360..1360, exported as `extras.mc3.cityBounds`); icons
-      other than the player arrow (checkpoints, garages, opponents, cops) not drawn: they come from the career
-      location list (FUN_0028A7E0, F-75) and race state
+      other than the player arrow (checkpoints, garages, opponents, cops) come from the career location list
+      (FUN_0028A7E0, F-75) and race state, so they move to U-05
 - [ ] GU-22 Trains: the body (`train.shadert`; Detroit `body.mesh`, Tokyo / SD `main.mesh`, chosen by mesh name since
       the export does not carry per-primitive shader indices) now uses a Train pass: the diffuse where its alpha
       passes GREATER 5 of 128 (pass 3: ps2blend 0 0 As Cs = Cs, failalpha depthonly) and the pass-1 base colour
@@ -910,7 +910,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       ROCKSTAR, SDLOGO, MC3INTRO in the boot order)
 - [ ] U-03 Main menu: career, arcade, network (replace or hide), options, save/load
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
-- [ ] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map, lap/position, timers,
+- [ ] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
+      player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21), lap/position, timers,
       damage, rear-view mirror, splash texts, turning indicators, zone meter
 - [ ] U-06 Split-screen HUD variants
 - [ ] U-07 Reward/unlock screens, credits (`credits.csv`), knowledge base
