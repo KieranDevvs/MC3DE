@@ -201,7 +201,13 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants)
 - [ ] F-23 FX models (`fx/*`: checkpoint arrows/flares, powerup shield/icecube, shockwave, head models)
 - [ ] F-24 `geometry/` and `model/` folders identified and decoded
-- [ ] F-25 Glow / flare / starfield objects (`.mcglow` 54, `.mcstarfield` 54, `.mcfbglowparams` 39)
+- [ ] F-25 Glow / flare / starfield objects (`.mcglow` 54, `.mcstarfield` 54, `.mcfbglowparams` 39) (findings: the
+      starfield is a packed object (vtable 0x6252A8, fixup FUN_0025CB20) hanging off the sky hat (+0x94; sky fixup
+      FUN_0025C948, global DAT_00625224) with its stars inline and a pointer at +0x17C0; the `.mcstarfield` tune
+      sets `m_sizeMod` +0x17C4 and `m_colorMod` +0x17D0 (FUN_0025CAA0); its draw is not found yet. `.mcglow` holds
+      the sun and car-light star/glow sizes and colours. Street-light settings are parFileIO `light_glow_intensity`
+      +0x78, `light_glow_size` +0x7C, `flare_on` +0x80, `flare_intensiry` +0x84, `flare_size` +0x88,
+      `flare_distance` +0x8C (city manager +0x40 + those); their readers are not found yet)
 
 ### City (four cities: Atlanta, Detroit, San Diego, Tokyo)
 - [x] F-30 City resident `.pck`: mesh headers, instance table (651 instances in Atlanta), material tables
@@ -232,8 +238,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [x] F-43 Trains/trams (`.train`, `.traintype`) and their tracks: tracks built from the road graph's railway
       roads, placement, run/brake/wait/reverse movement and car poses ported (`mc3::trains`, trains.md); train
       sounds stay with A-05, materials with GU-22
-- [ ] F-44 Reflectors and street-light flares (`<city>_reflector.ait`, `.mcspotlight`) (partial: road reflectors
-      traced and drawn (reflectors.md, `mc3::reflectors`, GU-23); street-light flares / `.mcspotlight` open)
+- [x] F-44 Reflectors and street-light flares (`<city>_reflector.ait`, `.mcspotlight`): road reflectors traced and
+      drawn (reflectors.md, `mc3::reflectors`, GU-23). Re-scoped: `.mcspotlight` is the car headlight spotlight tune
+      (`tune/vehicle/default.mcspotlight`, hi-beam fields) → R-12; street-light glows/flares are the city glow objects
+      and parFileIO `light_glow_*` / `flare_*` settings → F-25 / R-15
 
 ### Animation and cutscenes
 - [ ] F-50 `.anim` (1,597) and `.sanim` (21) skeletal animation
