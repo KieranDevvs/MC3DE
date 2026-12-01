@@ -341,8 +341,11 @@ impl Car {
         } else if sim.trans.gear < 2 {
             sim.trans.set_gear(2);
         }
-        let (throttle, brake) = (thr, brk);        // Steering: the game's steer is positive to the right (a = −steer·SteeringLimit turns the front wheels
-        // about +Y); our controls are +1 = left. The sign mapping is interim (GU-16).
+        let (throttle, brake) = (thr, brk);
+        // Steering sign: the game's STEER_AXIS is A(0) = (LX byte − 127.5)/127.5 (controls.md §4.2), and the
+        // DualShock LX byte is 0 at full left, so steer is positive to the right; the wheel angle a = −steer·
+        // SteeringLimit about +Y (FUN_0023F7B8 rows (c,0,−s),(0,1,0),(s,0,c)) then turns the wheels right. Our
+        // controls are +1 = left, hence the negation below.
         // Steering and handbrake shaping (FUN_0050CE60, controls.md §1.3-1.4) with the car's driver tune.
         let drv = sim.tune.driver.clone().unwrap_or_default();
         let approach = |a: f32, b: f32, s: f32| if a < b { (a + s).min(b) } else if b < a { (a - s).max(b) } else { a };

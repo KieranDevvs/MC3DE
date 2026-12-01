@@ -52,9 +52,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       BASE-class materials use the default surface, as the game does). Remaining: upgrades (stock set only: the carcfg +0xDD level needs the garage). Interim: gravity (m·9.8·BoundGravity) is added to the body force before the step (where the
       game applies it is not traced; BoundGravity goes to the instance via inst.vt+0x44).
       Cars without a tune still use the interim Rapier ray-cast vehicle
-- [ ] GU-16 carsim interim choices: steer sign mapping; the axle
-      anti-roll (FUN_0026C190) runs after the tyres (its caller is not in the dispatcher). Resolved: the per-frame
-      order (dispatcher FUN_002C3338), the force point (traced wheel centre), the moment reference
+- [ ] GU-16 carsim interim choices: the axle
+      anti-roll (FUN_0026C190) runs after the tyres (its caller is not in the dispatcher). Resolved: the steer sign (A(0) from
+      the DualShock LX byte, 0 = left, so steer is positive right; FUN_0023F7B8 turns the wheels accordingly), the
+      per-frame order (dispatcher FUN_002C3338), the force point (traced wheel centre), the moment reference
       (origin + R·CenterOfMass), the chassis collider (the car's type-3 hull bound
       from its main pack, as a convex hull; the bound offset call bound.vt+0x28(ModelOffset) is taken as not moving
       the geometry, since the hull's roof matches Size.y in model space), the wheel mounts (the vehicle skeleton's wheel bone positions, the same records the
@@ -69,8 +70,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       DriftRate) and handbrake ramp follow the traced code with each car's driver tune (pack root +0x98); flag Q
       (FUN_002C31D8) traced: wheel count == 2, i.e. bikes, false for cars; steering option g (DAT_006E0660) taken as 0; the automatic
       gearbox is kept (PS2 maps leave SHIFT keys unbound; the PC keyboard map binds them, which in the game's logic
-      would select manual); arcade stick Y (axis 1, air pitch): the pad's left stick with up = negative (PS2 axis
-      convention, not traced), and 0 on the keyboard (no axis-1 keyboard binding traced)
+      would select manual); arcade stick Y (axis 1, air pitch): 0 on the keyboard (no axis-1 keyboard binding
+      traced); on a pad it is the left stick with up = negative, as A(1) reads the DualShock LY byte (0 = up), assuming
+      the action's XOR mask byte (controls.md open question 5) is 0
 - [ ] GU-07 Chase camera: interpretation of AppRot / AppXRot / SS* fields and the +0.6 m height offset
 - [ ] GU-08 Fog: `fog_clamp` read as max fog = 1 - clamp; linear fog curve; additive passes fade with fog
 - [ ] GU-09 Tyre width: index n -> (205 + 20n) mm
