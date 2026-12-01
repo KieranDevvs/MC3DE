@@ -111,8 +111,11 @@ struct Pipelines {
     city_blend_pass: wgpu::RenderPipeline,
     city_blend_fail: wgpu::RenderPipeline,
     translucent: wgpu::RenderPipeline,
-    /// Dynamic quads (particles / debris): normal blend, no depth write.
+    /// Dynamic quads (the roadside debris draw, FUN_001CEED0 pass 8): TEST ATE, ATST GREATER, AREF 5, AFAIL
+    /// FB_ONLY, ZTST GEQUAL; ZBUF write on; ALPHA 0x44 (normal blend); frame alpha masked. Drawn as a passing
+    /// pass (blend + depth) and a failing pass (blend only).
     dynamic: wgpu::RenderPipeline,
+    dynamic_fail: wgpu::RenderPipeline,
     color_filter: wgpu::RenderPipeline,
 }
 
@@ -314,7 +317,8 @@ impl Renderer {
             city_blend_pass: make("city-blend-pass", "fs_city_blend_pass", Some(normal), true),
             city_blend_fail: make("city-blend-fail", "fs_city_blend_fail", Some(normal), false),
             translucent: make("translucent", "fs_translucent", Some(normal), true),
-            dynamic: make("dynamic", "fs_translucent", Some(normal), false),
+            dynamic: make("dynamic", "fs_blend_pass", Some(normal), true),
+            dynamic_fail: make("dynamic-fail", "fs_alpha_fail", Some(normal), false),
             color_filter,
         };
 
@@ -391,7 +395,7 @@ impl Renderer {
     /// Sets the texture of the dynamic-quad layer (RGBA8).
     pub fn set_dynamic_texture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) {
         let view = texture(device, queue, width, height, rgba);
-        let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref: 0.0, _pad: [0.0; 7] };
+        let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref: 5.0 / 128.0, _pad: [0.0; 7] };
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("dynamic-material"),
             contents: bytemuck::bytes_of(&params),
@@ -692,6 +696,8 @@ impl Renderer {
                 pass.set_vertex_buffer(0, v.slice(..));
                 pass.set_vertex_buffer(1, layer.identity.slice(..));
                 pass.set_index_buffer(i.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..layer.index_count, 0, 0..1);
+                pass.set_pipeline(&p.dynamic_fail);
                 pass.draw_indexed(0..layer.index_count, 0, 0..1);
             }
             if frame.color_filter[3] > 0.0 {

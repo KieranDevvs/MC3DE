@@ -126,10 +126,11 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-25 Paper debris (`mc3::particles::PaperSystem`): the spawn matrix 0x6BBB70 (BSS, passed elsewhere as the
       default world matrix to FUN_0052E0C8; its initialiser not found) is taken as the identity, and the general
       axis-angle rotation FUN_0023F8B8 is assumed to follow the traced Z case (each basis row rotated)
-- [ ] GU-26 Roadside debris in the engine: drawn in a dynamic-quad pass with normal blend, no depth write and the
-      alpha > 0 test (the GS states FUN_001CEED0 sets for pass 8 — FUN_0052EEC0(6), FUN_0052EE80(1), FUN_0052EC98(2),
-      FUN_0052ECB8(0, 0x80)… — are not mapped yet); the spawner's frustum tests (FUN_00531710 / FUN_0039E8E0) are
-      not reproduced, so every rail within 200 m spawns
+- [ ] GU-26 Roadside debris in the engine: the draw states are now the traced ones (TEST ATE / GREATER / AREF 5 /
+      AFAIL FB_ONLY, ZTST GEQUAL, Z write on, ALPHA 0x44, frame alpha masked: FUN_0052F360 / FUN_0052ECB8 /
+      FUN_0052EE80 / FUN_0052EF40); still interim: FUN_0052E678(0, …) (clears the fog / clip flags at DAT_00715CA0,
+      meaning not traced) is ignored, so the debris is fogged like the city; and the spawner's frustum tests
+      (FUN_00531710 / FUN_0039E8E0) are not reproduced, so every rail within 200 m spawns
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of

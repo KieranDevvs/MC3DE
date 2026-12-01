@@ -136,6 +136,16 @@ fn fs_city_blend_pass(in: VertexOut) -> @location(0) vec4<f32> {
 }
 
 @fragment
+fn fs_alpha_fail(in: VertexOut) -> @location(0) vec4<f32> {
+    // AFAIL FB_ONLY with the material's reference: texels failing the GREATER test still blend, without depth.
+    let c = shade(in);
+    if (c.a > material.alpha_ref) {
+        discard;
+    }
+    return fogged(in, c);
+}
+
+@fragment
 fn fs_city_blend_fail(in: VertexOut) -> @location(0) vec4<f32> {
     let c = shade(in);
     if (c.a > CITY_BLEND_ALPHA_REF) {
