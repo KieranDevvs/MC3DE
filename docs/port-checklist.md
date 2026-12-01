@@ -29,14 +29,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       the player: the player setup writes 0 at 0x50BCF0, the other vehicle setup 1 at 0x4164B0); rev gate = the
       wrapper's vtable +0x38 = airtime car +0x154; boost ratio = engine boost timer +0x1C / BoostDuration (data +0x20)
       (was rpm / max rpm); exhaust load = |torque| / torque at OptRPM (FUN_002D0B20); gears 0 R / 1 N / 2.. forward
-- [ ] GU-15 Cars without a vehAudio record (all vp_d_* variants, SL500, SL55 AMG): how the game picks their engine
-      sound is not traced; they currently have no engine sound
-- [ ] GU-03 RPM source: when the ported car simulation drives the car, the engine sound reads it directly (engine
-      speed, load, gear); otherwise (cars without a tune) the ported engine and transmission (carsim) with each car's tune now give torque, RPM,
-      gear ratios, shift points and automatic shifting; interim until the drivetrain solver and tyres are ported: the
-      engine is coupled straight to road speed through the gear ratio (wheel radius from the tune, WheelFront +0x04;
-      whether custom rims change it at runtime is not traced), and wheels
-      are assumed gripping and grounded
+- [x] GU-15 Cars without a vehAudio record: none. The vp_d_x packs (tags +0x1308) and the SL500 / SL55 AMG packs
+      (tags +0x200) use other packer builds' tag sets; with them all 94 cars export vehAudio, the car-sim tune and
+      the collision bound (VehicleAudio.TagDeltas)
+- [x] GU-03 RPM source: the ported car simulation drives every car (all 94 have a car-sim tune), and the engine
+      sound reads its engine speed, load and gear directly. The interim road-speed coupling remains only as a fallback
+      for a car without an exported tune. (Whether custom rims change the wheel radius at runtime belongs to the
+      upgrades, GU-06.)
 - [ ] GU-04 Skid (audWheel) and collision (audImpact) models traced and ported; with the car simulation the wheel
       inputs are the traced ones (skid +0x168, suspension velocity, contact); still interim: no burnout or surface
       values (arcade layer and surfaces not ported), and without a tune slip = |lateral speed| / 8; a hit = speed loss > 2.5 m/s in a frame with force 1400 kg x speed lost, never scraping;
@@ -50,7 +49,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       defaults 2.5 / 0.25, whether the game then creates an axle is not traced), the wrapper's kinematics (airtime car +0x154, aero scale WCC/WD0; the bound friction/elasticity
       blend, which needs owner +0x18 +0x20 and the game's bound, is not ported). Arcade layer ported (rest:
       GU-17). Surfaces ported (city polygon material → physicslib surface → wheel grip, drag, bump, sink;
-      BASE-class materials use the default surface, as the game does). Remaining: upgrades (stock set only: the carcfg +0xDD level needs the garage). Interim: gravity (m·9.8·BoundGravity) is added to the body force before the step (where the
+      BASE-class materials use the default surface, as the game does). Remaining: upgrades (stock set only: the carcfg +0xDD level needs the garage; also
+      whether custom rims change the wheel radius at runtime). Interim: gravity (m·9.8·BoundGravity) is added to the body force before the step (where the
       game applies it is not traced; BoundGravity goes to the instance via inst.vt+0x44).
       Cars without a tune still use the interim Rapier ray-cast vehicle
 - [ ] GU-16 carsim interim choices: the axle
@@ -319,7 +319,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] A-03 Sound-bank playback (one-shots and loops with PS-ADPCM loop points, per-sound rates) via `.mc3bank`
 - [ ] A-04 Engine sound model per car (F-103), gear shifts, turbo/blow-off, backfire (partial: the game's Engine/Exhaust
       model is traced and ported (docs/formats/audio.md) with distance attenuation, Doppler and the Player Car group;
-      inputs come from the interim drivetrain (GU-03/GU-14); turbo, rev, backfire, gear-shift and wind components
+      inputs come from the ported car simulation (GU-03/GU-14); turbo, rev, backfire, gear-shift and wind components
       not ported yet)
 - [ ] A-05 Tyres/surfaces, wind, impacts, sirens, horns, big-air, powerups (F-104) (partial: tyre skid loop by
       lateral slip, impacts on sudden speed loss)

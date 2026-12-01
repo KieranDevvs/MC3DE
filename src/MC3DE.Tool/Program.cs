@@ -425,8 +425,8 @@ audio.SetAction(r =>
             var main = pkg.Entries.FirstOrDefault(p => Path.GetFileName(p.Name).Equals(vp + ".pck", StringComparison.OrdinalIgnoreCase));
             if (main is null) continue;
             var va = MC3DE.Formats.Vehicles.VehicleAudio.Read(pkg.Read(main));
-            if (va is null) { Console.WriteLine($"{vp}: no vehAudio record"); continue; }
-            File.WriteAllText(Path.Combine(outDir, "vehicles", vp + ".json"), System.Text.Json.JsonSerializer.Serialize(va, json));
+            if (va is null) Console.WriteLine($"{vp}: no vehAudio record");
+            else File.WriteAllText(Path.Combine(outDir, "vehicles", vp + ".json"), System.Text.Json.JsonSerializer.Serialize(va, json));
             var mainData = pkg.Read(main);
             var physics = MC3DE.Formats.Vehicles.VehiclePhysics.Read(mainData);
             // The collision bound (type-3 hull, model space), for the engine's chassis collider.
@@ -438,7 +438,8 @@ audio.SetAction(r =>
                 };
             else if (physics is not null) Console.WriteLine($"{vp}: no collision bound");
             if (physics is not null) File.WriteAllText(Path.Combine(outDir, "vehicles", vp + ".physics.json"), System.Text.Json.JsonSerializer.Serialize(physics, json));
-            cars++;
+            else Console.WriteLine($"{vp}: no car-sim tune");
+            if (va is not null) cars++;
         }
         Console.WriteLine($"vehicle audio: {cars} cars");
     }

@@ -84,7 +84,8 @@ public static class VehiclePhysics
             return p == 0 || off < 0 || off + 4 > data.Length ? -1 : (int)off;
         }
         // Tags differ by the packer build (CityTags): accept the base set too.
-        bool IsTag(int off, uint tag) => off >= 0 && (U32(data, off) == tag || U32(data, off) == tag - 0x488);
+        // Packer builds shift every tag by one of VehicleAudio.TagDeltas (e.g. vp_d_x car-sim 0x7A2EC0).
+        bool IsTag(int off, uint tag) => off >= 0 && VehicleAudio.TagDeltas.Any(d => U32(data, off) == tag + d);
         int stock = Ptr(0xB4), max = Ptr(0xB8);
         if (!IsTag(stock, CarSimTag) || !IsTag(max, CarSimTag)) return null;
         int arcStock = Ptr(0xBC), arcMax = Ptr(0xC0);

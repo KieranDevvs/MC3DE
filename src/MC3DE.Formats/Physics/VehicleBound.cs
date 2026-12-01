@@ -3,15 +3,15 @@ using System.Buffers.Binary;
 namespace MC3DE.Formats.Physics;
 
 /// <summary>
-/// A car's collision bound in its main pack (vp_x.dat → vp_x.pck): a type-3 polygon bound (tag 0x7AE4B0 in the
-/// vp_x main packs, 0x7AF7B8 in the vp_d_x packs, each also +0x488 for the other packer build), with the city bounds' layout (CityBounds.ReadGeometry):
+/// A car's collision bound in its main pack (vp_x.dat → vp_x.pck): a type-3 polygon bound (tag 0x7AE4B0, shifted
+/// by the pack's packer build as in VehicleAudio.TagDeltas: 0x7AF7B8 in the vp_d_x packs), with the city bounds' layout (CityBounds.ReadGeometry):
 /// e.g. the 350Z's and the Charger's are 14-vertex, 14-face hull from axle height (y 0.3) to the roof, in model space.
 /// Found by its tag (the pack holds two identical copies); the pointer path the game uses (owner → +0x18 → +4 →
 /// +0xC, FUN_0025D950) is resolved at runtime, not in the pack.
 /// </summary>
 public static class VehicleBound
 {
-    public static readonly uint[] Tags = [0x007AE4B0, 0x007AE4B0 + 0x488, 0x007AF7B8, 0x007AF7B8 + 0x488];
+    public static readonly uint[] Tags = Vehicles.VehicleAudio.TagDeltas.Select(d => 0x007AE4B0u + d).ToArray();
 
     public static BoundGeometry? Find(byte[] data)
     {

@@ -75,7 +75,13 @@ public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadO
     /// Reads the record. Packs built with the newer packing tool (most cars) use the tags above; the d_ variants
     /// use the base set, 0x488 lower (see <see cref="Models.CityTags"/>).
     /// </summary>
-    public static VehicleAudio? Read(byte[] data) => Read(data, 0) ?? Read(data, unchecked((uint)-0x488));
+    public static VehicleAudio? Read(byte[] data) => TagDeltas.Select(d => Read(data, d)).FirstOrDefault(v => v is not null);
+
+    /// <summary>
+    /// Tag offsets of the packer builds seen in vp_x.dat main packs, relative to the tags above: most cars 0, the
+    /// base set −0x488, the vp_d_x packs +0x1308, the SL500 / SL55 AMG packs +0x200.
+    /// </summary>
+    public static readonly uint[] TagDeltas = [0, unchecked((uint)-0x488), 0x1308, 0x200];
 
     private static VehicleAudio? Read(byte[] data, uint delta)
     {
