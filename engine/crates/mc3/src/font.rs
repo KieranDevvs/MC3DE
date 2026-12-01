@@ -1,6 +1,8 @@
 //! The game's bitmap fonts (`fonts/*.fonttex`, exported by `mc3de strings` to `<data>/strings/fonts`) and text
 //! layout as the game draws it (docs/formats/strings.md): a glyph is placed at (x, line y + a + baseline) and the pen
 //! advances by w + b + spacing; a space advances the space width; a newline adds the line height.
+//! Fonts with a non-zero outline margin (header [6..9]) also load the `_NNs` pages (black, alpha-only); the draw
+//! routine FUN_002BC8A0 then makes two passes over the same glyph rectangles and positions, the outline page first.
 
 use anyhow::{Context, Result};
 use mc3_render::ui::{Sprite, UiLayer, UiTexture};
@@ -21,6 +23,7 @@ struct Glyph {
 pub struct Font {
     glyphs: Vec<Glyph>,
     pages: Vec<UiTexture>,
+    outline: Vec<UiTexture>,
     page_size: Vec<(f32, f32)>,
     line_height: f32,
     spacing: f32,
@@ -46,16 +49,25 @@ impl Font {
         let page_count = json["pages"].as_u64().unwrap_or(1) as usize;
         let mut pages = Vec::new();
         let mut page_size = Vec::new();
+        let mut outline = Vec::new();
+        let outlined = header.get(6..10).is_some_and(|m| m.iter().any(|v| *v != 0.0));
         for k in 0..page_count {
             let png = dir.join(format!("{name}_{k:02}.png"));
             let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
             let (w, h) = img.dimensions();
             pages.push(ui.add_texture(device, queue, w, h, &img));
             page_size.push((w as f32, h as f32));
+            if outlined {
+                let png = dir.join(format!("{name}_{k:02}s.png"));
+                let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+                let (w, h) = img.dimensions();
+                outline.push(ui.add_texture(device, queue, w, h, &img));
+            }
         }
         Ok(Font {
             glyphs,
             pages,
+            outline,
             page_size,
             line_height: header[0],
             spacing: header[1],
@@ -70,6 +82,13 @@ impl Font {
 
     /// Sprites for `text` with its top-left line origin at (x, y), scaled by `scale`, tinted `color`.
     pub fn layout(&self, text: &str, x: f32, y: f32, scale: f32, color: [f32; 4], out: &mut Vec<Sprite>) {
+        if !self.outline.is_empty() {
+            self.pass(text, x, y, scale, color, &self.outline, out);
+        }
+        self.pass(text, x, y, scale, color, &self.pages, out);
+    }
+
+    fn pass(&self, text: &str, x: f32, y: f32, scale: f32, color: [f32; 4], pages: &[UiTexture], out: &mut Vec<Sprite>) {
         let (mut px, mut py) = (x, y);
         for c in text.chars() {
             match c {
@@ -82,7 +101,7 @@ impl Font {
                     let Some(g) = self.glyph(c as u32) else { continue };
                     let (pw, ph) = self.page_size[g.page];
                     out.push(Sprite {
-                        texture: self.pages[g.page],
+                        texture: pages[g.page],
                         dst: [px, py + (g.a + self.baseline) * scale, g.w * scale, g.h * scale],
                         uv: [g.x / pw, g.y / ph, (g.x + g.w) / pw, (g.y + g.h) / ph],
                         color,

@@ -47,7 +47,9 @@ glyphCount x { u32 char, u8 x, u8 y, u8 w, u8 h, i8 a, i8 b }     10 bytes each,
 u32 pageCount, u32 pageEnd[pageCount]                             cumulative glyph counts per texture page
 ```
 Glyph rectangles are in the page texture `fonts/texture/<font>_NN.tex`; the `_NNs.tex` companion pages are loaded
-only when an outline margin ([6..9]) is non-zero (the outlined/shadow variant). Drawing: x advances by
+only when an outline margin ([6..9]) is non-zero (the outlined/shadow variant). They are black with alpha; the draw
+routine FUN_002BC8A0 then makes two passes (pass count 2 when any margin is set) over the same glyph rectangles and
+positions, the `_NNs` page first, then the main page. Drawing: x advances by
 w + b + [1]; y = line y + a + [4]; a space advances [2] (or [3] in monospace mode, where glyphs are centred in
 cells of [3]); a newline adds [0]. All 24 fonts parse to exactly their file size. Japanese text uses fonts whose glyph sets are not
 covered here yet (F-95).

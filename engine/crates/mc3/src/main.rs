@@ -570,8 +570,7 @@ struct Gfx {
 fn overlay_sprites(font: &font::Font, fps: f32, status: &str, audio: &str) -> Vec<mc3_render::ui::Sprite> {
     let mut out = Vec::new();
     let text = format!("{fps:.0} fps\n{status}\n{audio}");
-    // A one-pixel dark copy under the text keeps it readable on bright scenes.
-    font.layout(&text, 9.0, 9.0, 1.0, [0.0, 0.0, 0.0, 0.8], &mut out);
+    // arial12 has outline pages, drawn under the glyphs by Font::layout.
     font.layout(&text, 8.0, 8.0, 1.0, [1.0, 1.0, 1.0, 1.0], &mut out);
     out
 }
