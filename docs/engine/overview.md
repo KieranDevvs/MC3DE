@@ -102,6 +102,49 @@ base fixup (`0x2AFED0` simple, `0x2B29B8` layered, `0x3C3D08` / `0x3C3D80` / `0x
 
 The upper bits of `+4` are per-instance flags (pass count, layer layout).
 
+**IDs are implementation classes, not templates.** Shader instances in car, garage, prop, fx and model packs keep
+the template name at +0x28 next to the type byte at +4, which gives the mapping below (scanned: every `vp_*` pack,
+props, fx, models, geometry, peds, riders, Atlanta midnight). Several templates share a class (ID 1 is the generic
+single-pass lit class; 0x10 serves both `chrome` and `city_window`, two-layer classes). The `Shader_FixupPoly` switch
+(0x3B47B0) handles exactly 62 IDs: 0, 1, 0x04-0x15, 0x18-0x40, 0x42.
+
+| ID | Templates seen with it |
+|---|---|
+| 0x00 | city single-texture shaders (`city_facade`-style) |
+| 0x01 | black_matte, city_specular, city_specular_prop, garage_car_*, garage_lightmap_subtract*, lit_textured_damage, moon, rider_stealth, road_reflector, water, wheel_inner |
+| 0x04 | carpaint |
+| 0x06 / 0x07 | car_decal / car_decal_chrome |
+| 0x08 | emissive_taillight, player_taillight |
+| 0x09 | emissive_brakelight, player_brakelight |
+| 0x0A | emissive_thirdbrakelight |
+| 0x0B | emissive_reverselight, player_reverselight |
+| 0x0C | emissive_headlight |
+| 0x0D | car_window |
+| 0x0E | colored_glass |
+| 0x0F | drop_shadow |
+| 0x10 | chrome, city_window |
+| 0x11 | exhaust_chrome, city_road |
+| 0x12 | masked_chrome |
+| 0x13 | city_flarebg, city_flarelightmap |
+| 0x14 | (city, template not named in the pack) |
+| 0x19 | more_chrome_wheel_hi_lod |
+| 0x20 | default_shiny |
+| 0x21 | carbon_fiber |
+| 0x24 | rubber |
+| 0x25 / 0x26 | emissive_coplight_pass1 / _pass2 |
+| 0x28 / 0x29 | aa_trim / aa_chrome |
+| 0x2A | lit_textured |
+| 0x2C | lit_textured_bike_forks |
+| 0x36 | rider_chrome |
+| 0x3D | distort |
+| 0x3E | carpaint_novinyl |
+| 0x40 | sprocket |
+| 0x42 | licenseplate |
+
+No instance in the scanned packs uses 0x05, 0x15, 0x18, 0x1A-0x1F, 0x22, 0x23, 0x27, 0x2B, 0x2D-0x35, 0x37-0x3C or
+0x3F. City shader instances carry only the ID (no template pointer), so the other cities/variants still need an ID
+census.
+
 ### Shader templates — `shaderlib/*.shadert`
 
 The executable names a template library, `$/shaderlib` (145 `.shadert` text files in ASSETS.DAT, city ones
@@ -113,7 +156,6 @@ City examples are summarised in `docs/formats/city.md`.
 
 ## Next
 
-- Name the shader IDs from the templates (match pass layouts and microcode names to classes).
 - Map the car/physics update called from `App_UpdateWorld` and the pad manager (input mapping for the port).
 - Follow `City_Fixup` fields to name the remaining city structures (`+0x0C` instance table, `+0x10`, `+0x18`).
 
