@@ -273,6 +273,12 @@ struct LocalMap {
     white: UiTexture,
     maps: Vec<(String, UiTexture)>,
     zoom: std::cell::Cell<f32>,
+    /// PlayerTriangleZoom (map.hudmaplocalshared +0x28, vt+0x88) and, from map.hudmapsharedalltypes,
+    /// RacerIconBkgZoomMultiplier (+0x1C), PlayerColor (+0x20) and RacerOutlineColor (+0x90).
+    player_zoom: f32,
+    outline_mult: f32,
+    player_color: [f32; 4],
+    outline_color: [f32; 4],
 }
 
 impl LocalMap {
@@ -316,6 +322,9 @@ impl LocalMap {
             }
         }
         let pivot = v(&inst, "MapPivotShift", 2, 0.0);
+        let all = tune("map.hudmapsharedalltypes")?;
+        let pc = v(&all, "PlayerColor", 4, 1.0);
+        let oc = v(&all, "RacerOutlineColor", 4, 1.0);
         let bg = v(&shared, "BackgoundColor", 3, 0.0);
         let bc = v(&shared, "RegularBorderColor", 4, 1.0);
         Ok(LocalMap {
@@ -336,6 +345,10 @@ impl LocalMap {
             white: ui.white(),
             maps,
             zoom: std::cell::Cell::new(shared.f32("MapZoomAutoClose", 1.0)),
+            player_zoom: shared.f32("PlayerTriangleZoom", 1.0),
+            outline_mult: all.f32("RacerIconBkgZoomMultiplier", 1.0),
+            player_color: [pc[0], pc[1], pc[2], pc[3]],
+            outline_color: [oc[0], oc[1], oc[2], oc[3]],
         })
     }
 
@@ -351,12 +364,14 @@ impl LocalMap {
         let (fx, fz) = car.forward;
         let r = self.size * 0.5;
         let (cx, cy) = (self.pos.0 + r, self.pos.1 + r);
-        let to_screen = |x: f32, y: f32| [(cx + x) * sx, (cy - y) * sy];
+        // The map viewport's orthographic projection FUN_00531418(left −s/2, right s/2, top s/2, bottom −s/2) and the
+        // viewport's negative y scale make view +y point down the screen.
+        let to_screen = |x: f32, y: f32| [(cx + x) * sx, (cy + y) * sy];
         // FUN_0052E5E0 transform for the border and mask: rows (fz, -fx), (fx, fz), translation = MapPivotShift.
         let local = |lx: f32, ly: f32| to_screen(lx * fz + ly * fx + self.pivot.0, -lx * fx + ly * fz + self.pivot.1);
         // Mask UVs for a frame point (inverse of `local`, then the mask quad's UVs: top row first).
         let mask_uv = |p: [f32; 2]| {
-            let (x, y) = (p[0] / sx - cx - self.pivot.0, -(p[1] / sy - cy) - self.pivot.1);
+            let (x, y) = (p[0] / sx - cx - self.pivot.0, p[1] / sy - cy - self.pivot.1);
             let (lx, ly) = (x * fz - y * fx, x * fx + y * fz);
             [(lx + r) / (2.0 * r), (r - ly) / (2.0 * r)]
         };
@@ -401,6 +416,23 @@ impl LocalMap {
             corners: Some(corners),
             mask: Some(Mask { texture: self.mask, uv: corners.map(mask_uv), dest_alpha: true }),
         });
+        // 4. The player's icon (FUN_0027F160 → FUN_0027F708 → FUN_00283148): an untextured triangle in the car's
+        //    frame, (0, 0, −1.1), (∓0.7, 0, 1.1), scaled so it is `scale` frame pixels per unit whatever the zoom:
+        //    first the outline (RacerOutlineColor, PlayerTriangleZoom × RacerIconBkgZoomMultiplier), then the icon
+        //    (PlayerColor, PlayerTriangleZoom). Heading-up, so it always points up at the map centre.
+        for (scale, color) in [(self.player_zoom * self.outline_mult, self.outline_color), (self.player_zoom, self.player_color)] {
+            let p = |x: f32, y: f32| to_screen(x * scale, y * scale);
+            let tip = p(0.0, -1.1);
+            out.push(Sprite {
+                texture: self.white,
+                dst: [0.0; 4],
+                uv: [0.0, 0.0, 1.0, 1.0],
+                color,
+                // A triangle as a quad with two corners at the tip.
+                corners: Some([tip, tip, p(-0.7, 1.1), p(0.7, 1.1)]),
+                mask: None,
+            });
+        }
     }
 }
 

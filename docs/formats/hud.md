@@ -98,10 +98,18 @@ stretched to the display.
   + zoom·Smoothing` per draw.
 - View (vt+0x78 FUN_002868C8): camera matrix Zoom·R(heading)·Rx(π/2)·S·T(car) with S = diag(size/width, 1,
   size/depth), used through the rigid inverse FUN_002434A0, i.e. for d = world − car:
-  `x = zoom·(fz·sW·dx − fx·sD·dz)`, `y = zoom·(fx·sW·dx + fz·sD·dz)` in an orthographic viewport ±size/2 (y up) at
-  Pos; car-forward is up (a north-up option uses forward (0, 1)).
+  `x = zoom·(fz·sW·dx − fx·sD·dz)`, `y = zoom·(fx·sW·dx + fz·sD·dz)` in an orthographic viewport ±size/2 at Pos.
+  (fx, fz) is the car matrix's row 2 (+Z, the car's rear: the car sim drives along −Z). The projection
+  FUN_00531418(left −s/2, right s/2, top s/2, bottom −s/2) with the viewport's negative y scale puts view +y **down**
+  the screen, so the car's front is up (a north-up option uses (0, 1): −Z, the map's north, up). The border's "N"
+  knob then reads upright, as the other HUD textures stored upside down.
 - Draw (FUN_00286D78 then FUN_00286368): clear the viewport; the border ring (half size size·BorderScale/2, normal
   blend, colour RegularBorderColor × 1.0) and the mask disk (half size size/2, written to frame alpha only), both
   through the 2D transform rows (fz, −fx), (fx, fz) plus MapPivotShift; then the background fill and the map quad
   (world rectangle at y = 0, UVs (x0, z1) → (0, 0) .. (x1, z0) → (1, 1)) with ALPHA_1 mode 9, i.e. limited to the
   mask; then the icon passes (FUN_0027D768 kinds 0..5, FUN_0027E7A8, FUN_0027FED0, FUN_00282A10, FUN_0027F160).
+- Player icon (FUN_0027F160 → FUN_0027F708 → FUN_00283148): an untextured triangle (0, 0, −1.1), (∓0.7, 0, 1.1) in
+  the car's frame, scaled by `scale / (zoom·size)` times the map extent so that it is `scale` frame pixels per unit at
+  any zoom (FUN_00240970 scales the matrix columns by width·k and depth·k): first the outline in RacerOutlineColor
+  (`map.hudmapsharedalltypes` +0x90) at PlayerTriangleZoom (+0x28, vt+0x88) × RacerIconBkgZoomMultiplier (+0x1C),
+  then the icon in PlayerColor (+0x20) at PlayerTriangleZoom; normal blend, not masked.

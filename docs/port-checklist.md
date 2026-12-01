@@ -105,7 +105,7 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-21 Local map: map zoom mode fixed to auto (3) (the player's saved option is not traced); zoom smoothing applied
       once per rendered frame (the game applies it per draw at its frame rate); the 2D border/mask transform
       (FUN_0052E5E0) assumed not to apply to the map quad; Tokyo has no rectangle yet (city manager +0x238); icons
-      (player arrow, checkpoints, garages) not drawn
+      other than the player arrow (checkpoints, garages, opponents, cops) not drawn
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of
