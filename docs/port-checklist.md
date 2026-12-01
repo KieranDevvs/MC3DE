@@ -669,11 +669,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-15 Glow/bloom, light flares, starfield (`.mcglow`, `.mcfbglowparams`, `.mcstarfield`)
       (partial: `.mcfbglowparams` fields and blur kernel traced, pass chain outlined in docs/formats/glow.md)
 - [ ] R-16 Rain, wet roads, snow, particle fog; motion blur / sense-of-speed effect (`.mcsenseofspeed`)
-- [ ] R-17 Drop shadows and car shadows (findings: the car's drop shadow is the flat quad in its model with
-      `shaderlib/drop_shadow.shadert` (texture modulate, colorwrite rgb, no depth write on PS2) and the shared
-      `vehicle/shared_texture/vp_shadow.tex` (loaded by FUN_00566A70 with `model/bound` and `model/bikeshadow`); it
-      hangs off the model's "shadow" bone tag, so it waits on the car skeleton (F-15). FUN_00566EC8 is a 32-segment
-      trail effect, not the shadow)
+- [ ] R-17 Drop shadows and car shadows (findings: the only flat mesh in a car pack is `neonglow.mesh` (the neon
+      underglow, 7 vertices at y 0, R-12), not a shadow, so the drop shadow is not part of the car model. FUN_00566A70
+      loads the shared `vehicle/shared_texture/vp_shadow.tex` with `model/bound` (`bound.mod`: a generic 38-vertex car
+      shape, y 0.34..1.27, plus `bound.em`) and `model/bikeshadow` (`carshadow_x.em` also exists), so the shadow is
+      built at runtime from those; `shaderlib/drop_shadow.shadert` (texture modulate, colorwrite rgb) draws it.
+      Open: the `.em` format and how the shadow is projected. FUN_00566EC8 is a 32-segment trail effect, not the
+      shadow)
 - [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water)
 - [ ] R-19 Skinned meshes (riders, peds, cutscene actors) and car skeleton animation (suspension, wheels spin/steer)
 - [ ] R-20 Damage deformation and detached parts
