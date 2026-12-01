@@ -207,8 +207,24 @@ struct Voice {
     position: f64,
     volume: f32,
     pitch: f32,
-    pan: f32,
+    /// Left / right gains (see [`pan_gains`]; [`CENTRE`] for stereo streams).
+    pan: [f32; 2],
     group: Group,
+}
+
+/// Unity gain on both channels: streams (music, movies, load screens) are stereo files played as they are.
+pub const CENTRE: [f32; 2] = [1.0, 1.0];
+
+/// SCREAM's pan law (SCREAM.IRX 0xE4A8): the angle a = (pan + 90) mod 360 in degrees (0 = centre, 90 = right)
+/// indexes a 180-entry table of 16383·(cos(k/2°), sin(k/2°)) (0x111DC), giving (left, right) =
+/// (cos(a/2), sin(a/2)) for a < 180 and (sin((a − 180)/2), cos((a − 180)/2)) behind, so centre is 0.707 per side.
+/// Not ported: in output mode 0 (the init default) one rear channel is phase-inverted, chosen from the previous
+/// volumes' signs; mode 1 (mono) gives both sides the full volume.
+pub fn pan_gains(degrees: f32) -> [f32; 2] {
+    let a = (degrees + 90.0).rem_euclid(360.0);
+    let (k, behind) = if a < 180.0 { (a, false) } else { (a - 180.0, true) };
+    let (c, s) = ((k * 0.5).to_radians().cos(), (k * 0.5).to_radians().sin());
+    if behind { [s, c] } else { [c, s] }
 }
 
 /// Volume group (music / effects), each with its own master volume.
@@ -240,7 +256,7 @@ impl Mixer {
             let total = v.sound.frames();
             let ch = v.sound.channels as usize;
             let gain = v.volume * master * if v.group == Group::Music { music } else { effects };
-            let (gl, gr) = (gain * (1.0 - v.pan).min(1.0), gain * (1.0 + v.pan).min(1.0));
+            let (gl, gr) = (gain * v.pan[0], gain * v.pan[1]);
             for f in 0..frames {
                 let mut i = v.position as usize;
                 if i + 1 >= total {
@@ -284,7 +300,7 @@ impl Audio {
 
     /// A mixer without an output device; mix with [`Audio::render_offline`].
     pub fn offline() -> Audio {
-        let mixer = Arc::new(Mutex::new(Mixer { voices: Vec::new(), next_id: 1, output_rate: 48000.0, master: 0.8, music: 0.55, effects: 1.0, user: [1.0; 3] }));
+        let mixer = Arc::new(Mutex::new(Mixer { voices: Vec::new(), next_id: 1, output_rate: 48000.0, master: 1.0, music: 0.55, effects: 1.0, user: [1.0; 3] }));
         Audio { mixer, _stream: None }
     }
 
@@ -325,7 +341,7 @@ impl Audio {
         Ok(stream)
     }
 
-    pub fn play(&self, sound: &Sound, group: Group, volume: f32, pitch: f32, pan: f32) -> VoiceId {
+    pub fn play(&self, sound: &Sound, group: Group, volume: f32, pitch: f32, pan: [f32; 2]) -> VoiceId {
         let mut m = self.mixer.lock().unwrap();
         let id = VoiceId(m.next_id);
         m.next_id += 1;
@@ -334,7 +350,7 @@ impl Audio {
     }
 
     /// Updates a voice's volume, pitch and pan; returns false if it has finished.
-    pub fn set(&self, id: VoiceId, volume: f32, pitch: f32, pan: f32) -> bool {
+    pub fn set(&self, id: VoiceId, volume: f32, pitch: f32, pan: [f32; 2]) -> bool {
         let mut m = self.mixer.lock().unwrap();
         match m.voices.iter_mut().find(|v| v.id == id) {
             Some(v) => {
@@ -384,6 +400,19 @@ impl Audio {
 mod tests {
     use super::*;
 
+    /// SCREAM's table entries (0x111DC): k = 0 → (16383, 0), 90 → (11584, 11584), 179 → (142, 16382), / 16383.
+    #[test]
+    fn pan_law_matches_scream_table() {
+        let close = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 1e-3 && (a[1] - b[1]).abs() < 1e-3;
+        assert!(close(pan_gains(-90.0), [1.0, 0.0]));
+        assert!(close(pan_gains(0.0), [11584.0 / 16383.0, 11584.0 / 16383.0]));
+        assert!(close(pan_gains(89.0), [142.0 / 16383.0, 16382.0 / 16383.0]));
+        assert!(close(pan_gains(90.0), [0.0, 1.0]));
+        assert!(close(pan_gains(270.0), [1.0, 0.0]));
+        assert!(close(pan_gains(-5.0), pan_gains(355.0)));
+    }
+
+
     #[test]
     fn adpcm_frame_decodes_with_shift_and_end_flag() {
         // filter 0, shift 0: nibble 1 -> 4096, nibble 0xF -> -4096; end flag stops decoding.
@@ -402,8 +431,8 @@ mod tests {
         let audio = Audio { mixer: Arc::new(Mutex::new(Mixer { voices: Vec::new(), next_id: 1, output_rate: 1000.0, master: 1.0, music: 1.0, effects: 1.0, user: [1.0; 3] })), _stream: None };
         let tone = Sound { pcm: vec![1000i16; 100].into(), channels: 1, rate: 1000, loop_start: Some(0) };
         let once = Sound { loop_start: None, ..tone.clone() };
-        let a = audio.play(&tone, Group::Effects, 1.0, 1.0, 0.0);
-        let b = audio.play(&once, Group::Effects, 1.0, 1.0, 0.0);
+        let a = audio.play(&tone, Group::Effects, 1.0, 1.0, CENTRE);
+        let b = audio.play(&once, Group::Effects, 1.0, 1.0, CENTRE);
         let out = audio.render_offline(0.5, 1000);
         assert!(out.iter().any(|s| *s > 0.0));
         assert!(audio.is_playing(a));

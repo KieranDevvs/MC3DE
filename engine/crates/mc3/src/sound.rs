@@ -93,10 +93,10 @@ impl Banks {
                     .iter()
                     .filter_map(|t| {
                         let sound = b.bank.samples.get(t.sample)?.clone();
-                        // Sound and tone volumes are 0-127; pan is in degrees (0 centre, 90 right).
-                        // Interim: how SCREAM combines these is not traced yet (GU-13).
+                        // SCREAM (SCREAM.IRX 0xE4A8) multiplies the sound, tone and play volumes (0-127 each)
+                        // linearly and adds their pans (degrees, 0 centre, 90 right) into its pan law.
                         let scale = snd.volume as f32 / 127.0 * t.volume as f32 / 127.0;
-                        let pan = (t.pan as f32).to_radians().sin();
+                        let pan = mc3_audio::pan_gains(t.pan as f32);
                         Some(ToneVoice { sound, scale, pan, voice: None })
                     })
                     .collect()
@@ -162,7 +162,7 @@ impl ToneSet {
 struct ToneVoice {
     sound: Sound,
     scale: f32,
-    pan: f32,
+    pan: [f32; 2],
     voice: Option<VoiceId>,
 }
 
@@ -628,7 +628,7 @@ impl Music {
                 match result {
                     Ok(sound) => {
                         log::info!("music: {} ({:.0} s)", self.title, sound.duration());
-                        self.current = Some(audio.play(&sound, Group::Music, 1.0, 1.0, 0.0));
+                        self.current = Some(audio.play(&sound, Group::Music, 1.0, 1.0, mc3_audio::CENTRE));
                     }
                     Err(e) => log::warn!("music: {e:#}"),
                 }
@@ -743,7 +743,7 @@ impl GameAudio {
         let path = root.join("loadscreen").join(format!("{n}.raw"));
         match mc3_audio::load_raw_pcm(&path, 24000) {
             Ok(sound) => {
-                self.audio.play(&sound, mc3_audio::Group::Effects, 1.0, 1.0, 0.0);
+                self.audio.play(&sound, mc3_audio::Group::Effects, 1.0, 1.0, mc3_audio::CENTRE);
             }
             Err(e) => log::warn!("load-screen audio: {e:#}"),
         }
@@ -751,7 +751,7 @@ impl GameAudio {
 
     /// Starts a movie soundtrack (music group: the movie player's own volume path is not traced).
     pub fn play_movie(&self, sound: &mc3_audio::Sound) -> mc3_audio::VoiceId {
-        self.audio.play(sound, mc3_audio::Group::Music, 1.0, 1.0, 0.0)
+        self.audio.play(sound, mc3_audio::Group::Music, 1.0, 1.0, mc3_audio::CENTRE)
     }
 
     pub fn stop_voice(&self, id: mc3_audio::VoiceId) {

@@ -144,8 +144,23 @@ The `vehAudio` record (car pack) has a flag at +0xC. When the flag is 0, the lev
   depending on the command), so the SPU amplitude is proportional to √v.
 - `.mc3bank` version 2 carries the sound table (see `mc3de audio`).
 
-Still open: how SCREAM combines sound/tone volume and pan, and absolute output level (GU-13); untraced drivetrain
-inputs (GU-03, GU-14); cars without a vehAudio record (GU-15).
+### SCREAM voice volume and pan (SCREAM.IRX / SNDSCRM.IRX)
+The game loads `libsd`, `scream` (SCREAM.IRX, the 989snd library, 62 exports) and `sndscrm` (the RPC server; or
+`audvag` for the streaming variant), FUN_0056A440. IRX text starts at file offset 0xA0.
+- Voice volume (SCREAM 0xE4A8, called at 0x43FC and 0x5B80): three (volume, pan) pairs: sound, tone and play.
+  t = 258·v1·v3 / 127, then t·v2 / 127 (32766 at 127 / 127 / 127). Output mode (0x1196C, export 15) 1 = mono:
+  both sides t. Otherwise a = (p1 + p2 + p3 + 90) mod 360 (degrees, 0 centre, 90 right) indexes the table at
+  0x111DC: 180 pairs 16383·(cos(k/2°), sin(k/2°)); a < 180 gives (L, R) = t·table[a] / 16383, behind gives
+  (L, R) = t·(sin, cos)[a − 180] / 16383, and in mode 0 one rear channel is negated (picked from the signs of the
+  voice's previous volumes; mode 2 keeps both positive). SNDSCRM sets mode 0 at init and 1 / 2 / 0 on EE commands.
+- SPU2 levels (SNDSCRM init 0x1170.., the same in AUDVAG): MMIX 0xFC0 / 0xFCC, core 1 AVOL (core 0 input) 0x7FFF,
+  core 0 and core 1 MVOL 0x3FFF, effect returns EVOL 0. SCREAM's `SetMasterVolume(group, v)` (export 13, 0xE358)
+  writes core 1 MVOL = v·0x3FFF / 1024 only for group 16, and SNDSCRM calls it only for groups 0, 12 and 13, so
+  the output masters stay at full scale. Core 1 BVOL is set from an EE command (0xF18).
+
+Still open: the write of a voice's volume pair to VOLL / VOLR (the port takes a full-volume voice as unity) and
+the rear phase inversion (GU-13); untraced drivetrain inputs (GU-03, GU-14); cars without a vehAudio record
+(GU-15).
 
 ## Tyre sounds (audWheel, traced from SLES_537.17)
 
