@@ -206,10 +206,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       names: `none` (and any failed load) becomes an 8 × 8 solid white texture (255,255,255, alpha 0x80) and
       `nonresident` a black one (0,0,0, alpha 0x80). So passes 1 and 2 draw with a white texture: GS modulate
       gives pass 1 the colour 255·22 >> 7 = 43 and alpha 0x80·64 >> 7 = 64, pass 2 white with alpha 64.
-      `alpharef` is stored raw as render state 5 (0x2B11E4 → FUN_002B04B0(ctx, 5, v)); if the draw converts it as
-      the city passes do ((v + (v >> 7)) >> 1 = 63), both passes pass the test and blend 50 % (blendset normal /
-      Cs Cd As Cd), the first over the background. Not yet traced: that conversion for shader passes and pass 1's
-      default lighting, so the engine keeps its opaque 22/255 base. Interim:
+      `alpharef` is stored raw as render state 5 (0x2B11E4 → FUN_002B04B0(ctx, 5, v)); the pass's state stream
+      (id, value) is decoded by FUN_002B1F40 into DAT_70000060[id], so state 5 is the render-state AREF slot
+      +0x74, converted to GS as (v + (v >> 7)) >> 1 (city.md): 127 → 63. With alpha 64 both white-textured passes
+      pass the test and blend 50 % (blendset normal / Cs Cd As Cd), the first over the background. Not yet
+      traced: pass 1's default lighting (no `lighting` line; pass 2 says none, pass 3 dir), which decides its
+      colour, so the engine keeps its opaque 22/255 base. Interim:
       the reflection pass (texgen reflect with texture %2 = none) is
       not drawn; the interior / ads / people meshes (`train_inside` / `train_people`: alpharef 5, failalpha
       depthonly; `train_ads`: alpha always, rgb only) and `train_shadow` are drawn opaque (R-08/R-09); a `type: box` bound's box as centroid ± size / 2 is now traced (the reader
