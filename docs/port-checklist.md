@@ -84,10 +84,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       from its main pack, as a convex hull in model space; bound.vt+0x28(ModelOffset) is traced: FUN_0046BCA8 stores
       it as the bound's CG offset, and FUN_004DAE98 places the instance at body − R·offset, so the geometry stays in
       model space and the rigid body (pivot, velocity and gravity point) is at ModelOffset (z = axle midpoint);
-      the arcade pivots use r = P − body position. Interim: applying the offset as the Rapier centre of mass made
-      wide cars yaw slightly during straight acceleration and catch wall ends (V-11: Saleen S7, Hummer, Yukon,
-      Fleetline stopped dead near the Atlanta garage spawn; the build before the change drives through), so
-      `CarSim::cg_offset` is held at zero (model-origin pivot) until the cause is found), the wheel mounts (the vehicle skeleton's wheel bone positions, the same records the
+      the arcade pivots use r = P − body position; `CarSim::cg_offset` is that pivot and Rapier's centre of mass, and
+      the tyre / damper moments are taken about pivot + R·CenterOfMass (FUN_0057AC30; the earlier stall of the Saleen
+      S7, Hummer and Yukon with the pivot applied came from still taking the moments about model origin + R·CoM).
+      Open: on flat ground at full throttle every car drifts slightly off a straight line (at most 0.03 rad in 3 s;
+      `vehicle::straight_line_tests`, run with --ignored; 0.015 rad with a zero pivot), so some left/right
+      asymmetry remains, source not found (the engine reaction torque roll is a candidate); in the Atlanta garage
+      spawn drive (scratch/allcars.sh) the G35, Viper and Fleetline now catch the nearby wall),
+      the wheel mounts (the vehicle skeleton's wheel bone positions, the same records the
       tyre export uses; slot → bone order from the game's naming: the vehicle-model builder FUN_0021F988 fills a
       left array with `whl_l%d` and a right array with `whl_r%d` bone records (0x1C bytes, bone index +8, position
       +0x10), and the skeletons name whl_l0 / whl_r0 front and whl_l1 / whl_r1 rear, so whl0 = left front, whl1 =

@@ -783,3 +783,50 @@ mod ground_aligned_tests {
         assert!((f - side * f.dot(side)).length() > 0.9);
     }
 }
+
+#[cfg(test)]
+mod straight_line_tests {
+    use super::*;
+
+    /// Every exported car (out/engine, git-ignored) on flat ground at full throttle for 3 s: prints the heading
+    /// drift and speed. A diagnostic for the carsim pivot / moment reference (GU-16); run with
+    /// `cargo test --release straight_line -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn straight_line_drift_of_every_car() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine");
+        let Ok(entries) = std::fs::read_dir(root.join("audio/vehicles")) else { return };
+        let surfaces = crate::carsim::surface::Surfaces::load(&root.join("audio/physicslib")).ok();
+        let mut rows = Vec::new();
+        for e in entries.flatten() {
+            let p = e.path();
+            let name = p.file_name().unwrap().to_string_lossy().trim_end_matches(".physics.json").to_owned();
+            if !p.to_string_lossy().ends_with(".physics.json") {
+                continue;
+            }
+            let Ok(scene) = Scene::load(root.join(format!("{name}.glb"))) else { continue };
+            let Ok(phys) = crate::carsim::tune::CarPhysics::load(&p) else { continue };
+            let mut tune = phys.stock;
+            tune.driver = phys.driver;
+            tune.bound = phys.bound;
+            if let Some(s) = &surfaces {
+                tune.surfaces = s.clone();
+            }
+            let mut world = World::flat();
+            let Ok(mut car) = Car::new(&mut world, &scene, Vec3::new(0.0, 0.5, 0.0), 0.0, None, Some(tune)) else { continue };
+            let h0 = car.heading(&world);
+            let controls = Controls { throttle: 1.0, ..Default::default() };
+            for _ in 0..180 {
+                car.update(&mut world, controls, 1.0 / 60.0);
+                world.physics.step();
+            }
+            let dh = (car.heading(&world) - h0 + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI;
+            let x = world.physics.bodies[car.chassis].translation().x;
+            rows.push((dh.abs(), name, dh, x, car.speed(&world) * 3.6));
+        }
+        rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (_, n, dh, x, v) in &rows {
+            println!("{n:28} heading drift {dh:+.4} rad, lateral {x:+.2} m, {v:.0} km/h");
+        }
+    }
+}

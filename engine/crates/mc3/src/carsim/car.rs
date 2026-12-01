@@ -172,11 +172,8 @@ impl CarSim {
         // collider then places the instance at body +0x84 − R·offset (FUN_004DAE98), so the rigid body (its pivot,
         // velocity point and gravity point) is ModelOffset above the model origin, with z = the axle midpoint
         // (FUN_0025EE00 step 1 under DAT_00615BA3).
-        // Traced pivot (see above), but applied as Rapier's centre of mass it made wide cars yaw during straight
-        // acceleration and catch wall ends (Saleen S7, Hummer, Yukon, Fleetline at the Atlanta garage spawn), which the
-        // model-origin pivot does not; held at zero until that is understood (GU-16).
-        let _traced_cg_offset = Vec3::new(mo.x, mo.y, origin_z);
-        let cg_offset = Vec3::ZERO;
+        // It is Rapier's centre of mass; the tyre and damper moments are taken about it + R·CenterOfMass.
+        let cg_offset = Vec3::new(mo.x, mo.y, origin_z);
         for w in &mut wheels {
             let p = w.static_load(weight, cog, origin_z).max(1.0);
             w.set_preload(p, gravity);
@@ -330,7 +327,8 @@ impl CarSim {
         let pos: Vec3 = body.translation();
         let lin: Vec3 = body.linvel();
         let ang: Vec3 = body.angvel();
-        let cog_world = rot * self.cog + pos;
+        // The moment reference: body +0x84 (the pivot, origin + R·cg_offset) + R·CenterOfMass (FUN_0057AC30).
+        let cog_world = rot * (self.cg_offset + self.cog) + pos;
         let up = rot * Vec3::Y;
 
         // Engine, with its reaction torque (FUN_00262AF0).
