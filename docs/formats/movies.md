@@ -48,6 +48,9 @@ Skipping (FUN_00364A90, every update):
   circle 0x20, cross 0x40, square 0x80, select 0x100, L3 0x200, R3 0x400, start 0x800, up 0x1000, right 0x2000,
   down 0x4000, left 0x8000. This agrees with all the default maps (controls.md 4.4).
 
+On the keyboard the engine uses the game's unused PC map (`pc_controls_keyboard_only.map`). PAUSE (DIK 25, P)
+stands for start, POPUP_SELECT (DIK 28, Enter) for cross, and any other mapped key is a plain pad change.
+
 When playback ends (FUN_003A0B70 returns 3), the movie stops the same way (FUN_00364A38).
 
 Video and audio are written without their PTS: both are taken to start at 0. In the files the first video and

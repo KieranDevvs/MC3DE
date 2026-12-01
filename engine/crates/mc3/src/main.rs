@@ -1196,15 +1196,12 @@ impl ApplicationHandler for App {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     match event.state {
                         _ if self.movie.is_some() => {
-                            // Keys feed the movie skip test as pad changes (GU-28: Enter = start, Space = cross).
-                            if !event.repeat {
+                            // Mapped keys feed the movie skip test as pad changes (Input::movie_key: PAUSE = start,
+                            // POPUP_SELECT = cross, from pc_controls_keyboard_only.map).
+                            if let (false, Some(bits)) = (event.repeat, self.input.movie_key(code)) {
                                 self.movie_keys.changed = true;
                                 if event.state == ElementState::Pressed {
-                                    self.movie_keys.pressed |= match code {
-                                        KeyCode::Enter | KeyCode::NumpadEnter => movie::START,
-                                        KeyCode::Space => movie::CROSS,
-                                        _ => 0,
-                                    };
+                                    self.movie_keys.pressed |= bits;
                                 }
                             }
                         }

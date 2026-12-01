@@ -52,6 +52,20 @@ impl Input {
         .fold(0, |w, (_, bit)| w | bit)
     }
 
+    /// A key's share of the pad word for the movie skip test, from the game's PC keyboard map: PAUSE keys stand
+    /// for start (0x800) and POPUP_SELECT keys for cross (0x40); keys bound to any other action change the word
+    /// without either bit; unbound keys are ignored (None).
+    pub fn movie_key(&self, code: KeyCode) -> Option<u32> {
+        let bound = |a: &str| self.map.keys(a).contains(&code);
+        if bound("PAUSE") {
+            Some(0x800)
+        } else if bound("POPUP_SELECT") {
+            Some(0x40)
+        } else {
+            crate::controlmap::ACTIONS.iter().any(|a| bound(a)).then_some(0)
+        }
+    }
+
     pub fn controls(&mut self, keys: &HashSet<KeyCode>, dt: f32) -> Controls {
         let down = |k: &[KeyCode]| k.iter().any(|k| keys.contains(k));
         let map = &self.map;

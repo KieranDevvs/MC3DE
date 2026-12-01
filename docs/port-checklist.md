@@ -143,11 +143,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       the whole texture. Open: the sprite size convention and Z handling are inside the VU1 microprogram (MSCAL 0x0C)
       that these drawers start, not traced; the volume box test uses the engine's frustum and no occlusion
       (F-37 deferred)
-- [ ] GU-28 Movie skip on the keyboard: Enter stands for start and Space for cross, and any key press or release
-      counts as a pad change. The PS2 has no keyboard, and the PC maps' menu keys are not traced. The skip rule
-      itself is traced (FUN_00364A90, `mc3::movie::should_skip`): pad word changes, the strncmp name rules, the 0.5 s
-      and 4 s limits, and boot flag 0x619B07 (1 in the executable's data, cleared by the front-end constructor
-      FUN_00362F10). Gamepads use the traced pad word (`Input::pad_buttons`). Volume is 1.0 (FUN_003A0630).
+- [x] GU-28 Movie skip: the rule is traced (FUN_00364A90, `mc3::movie::should_skip`): pad word changes, the strncmp
+      name rules, the 0.5 s and 4 s limits, and boot flag 0x619B07 (1 in the data, cleared by the front-end
+      constructor FUN_00362F10). Gamepads use the traced pad word (`Input::pad_buttons`). The keyboard follows the
+      game's own PC map (`pc_controls_keyboard_only.map`): PAUSE keys (P) are start, POPUP_SELECT keys (Enter) are
+      cross, and other mapped keys are plain pad changes (`Input::movie_key`). Volume is 1.0 (FUN_003A0630).
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of
