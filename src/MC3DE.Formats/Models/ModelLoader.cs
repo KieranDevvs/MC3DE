@@ -405,13 +405,12 @@ public sealed class ModelLoader
         for (int o = 0x80; o + 0x20 <= data.Length; o += 4)
         {
             if (BitConverter.ToUInt32(data, o) != CitySkyTag + tagDelta) continue;
-            int count = (int)Math.Min(8, BitConverter.ToUInt32(data, o + 0x0C));
-            for (int k = 0; k < count; k++)
-            {
-                uint p = BitConverter.ToUInt32(data, o + 0x10 + 4 * k);
-                if (p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length && headers.Contains(Reb(p)))
-                    AddPart(Reb(p), Matrix4x4.Identity, CityPass.Sky);
-            }
+            // The main view draws only the first mesh (FUN_0025BF50 -> FUN_0025C1E8 with param_5 = 1 selects object
+            // +0x34 = pack +0x10); the second (+0x38) is the sky for reflections (0x561EDC mirrored, 0x56354C). The
+            // rotation (layer 0 angle, pack +0x30, speed `layer0`) and `offset` are 0 in every variant.
+            uint p = BitConverter.ToUInt32(data, o + 0x10);
+            if (BitConverter.ToUInt32(data, o + 0x0C) > 0 && p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length && headers.Contains(Reb(p)))
+                AddPart(Reb(p), Matrix4x4.Identity, CityPass.Sky);
         }
 
         void AddPart(int mesh, Matrix4x4 transform, CityPass pass)

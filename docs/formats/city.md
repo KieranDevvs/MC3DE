@@ -179,8 +179,14 @@ Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes
 
 - Sky hat: object `0x007A0148` (4-byte aligned; tag shifted like the others in Tokyo) `{ tag, +4 -> "skyhat",
   +0x0C u32 count (2), +0x10 -> mesh[count] }`; a dome of radius ~100 m and height ~43 m, drawn around the camera
-  (renderer slot 0). `skyhat_<city>_<time>_<weather>.parfileio` gives `m_clearColor`, lightning and `layer0..7`
-  (0 in every variant; meaning open).
+  (renderer slot 0). `skyhat_<city>_<time>_<weather>.parfileio` gives `m_clearColor`, lightning (weather.md),
+  `offset` and `layer0..7`. In the game object (pack object = game +0x24): +0x30 mesh count, +0x34 / +0x38 meshes,
+  +0x54 layer angles and +0x74 `layerN` speeds (FUN_0025BD50 adds speed × 1/60 per frame, wrapping at 360), +0xE4
+  `offset`. The draw (FUN_0025C1E8) places the mesh at the camera + `offset`, rotated by layer 0's angle (degrees),
+  and uses the **first mesh only** for the main view (FUN_0025BF50); the second mesh is the reflection sky
+  (0x561EDC mirrored, 0x56354C). In rainy variants the constant colour is (0.5 + 0.5 × flash) × 255. Every pack
+  has angles and speeds 0 and every skyhat file `offset` 0, so the sky is static; the export now emits only the
+  first mesh.
 - `<city>_<time>_<weather>.parfileio`: `fog_color`, `fog_start`, `fog_end`, `fog_clamp`, ambient/directional
   light, glow/flare, reflection and road-shine settings, and a Brightness/Hue/Saturation/Value colour filter.
 - Streamed texture packs: only `<city>_midnight_<weather>.ppf` hold data; dawn/dusk files are missing or stubs, and
