@@ -117,6 +117,10 @@ public sealed class CityMaterials
                 CardTag => new CityShader(CityShaderKind.Card, baseTex, -1, Vector4.One, Vector2.One) { UvScroll = CardScroll(o).Scroll, UvScrollProblem = CardScroll(o).Problem },
                 TintTag => new CityShader(CityShaderKind.Simple, baseTex, -1, TemplateTint(o), Vector2.One),
                 NamedTag when TemplateName(o) == "water.shadert" => new CityShader(CityShaderKind.Water, baseTex, -1, Vector4.One, Vector2.One),
+                // city_texscroll_doublesided: `slides / slidet waveform %1 / %2 linear 1.0 time`, compiled into the
+                // same +0x1C texture-matrix container as the light cards (SD: slidet 1.5 per second).
+                NamedTag when TemplateName(o) == "city_texscroll_doublesided.shadert" =>
+                    new CityShader(CityShaderKind.Simple, baseTex, -1, Vector4.One, Vector2.One) { UvScroll = CardScroll(o).Scroll, UvScrollProblem = CardScroll(o).Problem },
                 _ => new CityShader(CityShaderKind.Simple, baseTex, -1, Vector4.One, Vector2.One),
             };
         }

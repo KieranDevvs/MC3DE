@@ -590,7 +590,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       0x57E2F0 / 0x586140, y −208 / −279 to −17), normally hidden by the road through the depth test, so it needs no
       separate pass; it only shows through the missing tile)
 - [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
-- [ ] F-34 Remaining city shader types (texture scroll/animation, light shafts, flare light maps, specular) (done:
+- [ ] F-34 Remaining city shader types (light shafts, flare light maps, `city_specular` (base at basecolor 127 plus an
+      additive `city_reflect_ci` env-map reflection, alpha %2; 1–2 per city, with R-10)) (done: texture scroll
+      (`city_texscroll_doublesided`, the only scrolling city template: SD, slidet 1.5 / s, via the +0x1C container
+      like the light cards);
       city `road_reflector` (city.md "Road reflectors": state mask +0x2C = 0x339, overwrite, Pass::Overwrite); `water` (city.md "Water": the named class-1 shader `water.shadert`,
       passes 2 / 3 ported in one fragment, Pass::Water; pass 1 writes destination alpha only and is not drawn); `0x007B21F8` is class 0x14 (vtable 0x62F578), the brake-glow shader: setup FUN_003B9780
       registers `brakeTemp` (default 0) in slot byte +0x30, and the draw FUN_003B9848 sets the base colour from it

@@ -538,6 +538,7 @@ public sealed class ModelLoader
         var waterKeys = new HashSet<string>();
         var overridePasses = new Dictionary<string, CityPass>();
         var overrideCounts = new Dictionary<string, int>();
+        var cityScroll = new Dictionary<string, Vector2>();
         var namedMeshes = new Dictionary<int, string>();
         var namedPasses = new Dictionary<string, int>();
         var overrideSplits = new Dictionary<int, List<(CityPass? Pass, Mesh Mesh, List<string?> Textures)>>();
@@ -561,6 +562,8 @@ public sealed class ModelLoader
                 _slotTextures[key] = _slotTextures[baseKey];
                 if (shader.Kind == CityShaderKind.Simple && shader.Tint != Vector4.One) tints[key] = shader.Tint;
                 if (shader.Kind == CityShaderKind.Water) { waterKeys.Add(key); overridePasses[key] = CityPass.Water; }
+                if (shader.UvScroll != Vector2.Zero) cityScroll[key] = shader.UvScroll;
+                if (shader.UvScrollProblem is { } problem) warnings.Add($"material {materialId}: UV waveform not decoded ({problem})");
                 // City road reflectors (shaderlib/city/road_reflector.shadert): their state mask +0x2C = 0x339 sets
                 // cull, blend (ps2blend 0 0 As Cs 0 = Cs: overwrite), alphafunc always, alpharef, basecolor (white) and
                 // colorwrite; depth write and fog stay the slot's (the additive slot: no z write, fog).
@@ -754,7 +757,7 @@ public sealed class ModelLoader
             Layers = layers,
             Tints = tints,
             WaterMaterials = waterKeys,
-            UvScroll = uvScroll,
+            UvScroll = uvScroll.Concat(cityScroll).ToDictionary(),
             CityBounds = bounds.All(float.IsFinite) && bounds[0] < bounds[3] && bounds[2] < bounds[5] ? bounds : null,
         };
     }
