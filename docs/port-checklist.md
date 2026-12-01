@@ -401,8 +401,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       the renderer culls nothing (`cull_mode: None`). The ground tiles there are 30 m squares (instance 0x4C2090
       covers x 280..310, z 125..155) and no instance or placement covers x 280..310, z 95..125 at all; the scan finds
       every 0x79FF88 / 0x7A00B8 tag at any 4-byte alignment, and the 7 unresolved placements (null or 0x7A0090-less
-      definitions) are elsewhere in the city. So the resident data has no ground for that tile. Open: where the game
-      gets it. Open: load it, and keep the mirrored geometry to a reflection pass)
+      definitions) are elsewhere in the city. So the resident data has no ground for that tile; nor does the garage
+      library (`atlanta_midnight_clear_garage_props.pck`: 12 class-1 parts, the garage interior at x 310..330,
+      z 129..155). Open: where the game gets it (or whether the PS2 shows the hole too). Open: load it, and keep the mirrored geometry to a reflection pass)
 - [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
 - [ ] F-34 Remaining city shader types (`0x007A1FC8` tint, `0x007B21F8`, `water`, `road_reflector`, texture
       scroll/animation, light shafts, flare light maps, specular)
@@ -767,7 +768,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       a hit wakes it, and its render instance follows the body. Open:
       - the game's activation and break rules (GU-30);
       - the race bangers from `.rac`;
-      - the garage libraries (`_garage_props`);
+      - the garage libraries (`_garage_props`: they load with `:props` (Atlanta: 12 class-1 parts, the garage
+        interior beside the garage door); drawing them belongs with the garage scene, C-01);
       - the 9 single-prop packs without a mesh (`a_prop_race_cone_01x` names `a_prop_cone`, which no other file
         contains))
 - [ ] W-05 Trains/trams moving on tracks
