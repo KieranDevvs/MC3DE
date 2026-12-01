@@ -197,7 +197,7 @@ impl Emitter {
             velocity.z += spread(rand, p.velocity_var.z);
             velocity += self.velocity;
             let rotation = spread(rand, p.rotate_var);
-            // The tile-sequence flag (params +0x90) is derived at load and not traced; random tile in the range.
+            // The tile-sequence flag (params +0x90) is only ever 0 (constructor), so the tile is random in the range.
             let range = (p.end_tile as i32 - p.start_tile as i32 + 1).max(1);
             let tile = (rand.next() as i32 % range + p.start_tile as i32) as u8;
             self.particles.push(Particle { position, velocity, inv_life: 1.0 / life, age: 0.0, rotation, tile });
@@ -225,6 +225,49 @@ impl Emitter {
             p.position += p.velocity * dt;
             true
         });
+    }
+}
+
+/// What the draw (FUN_001F5770) emits per particle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sprite {
+    pub position: Vec3,
+    pub tile: u8,
+    pub radius: Vec2,
+    pub angle: f32,
+    pub color: Vec4,
+}
+
+impl Emitter {
+    /// FUN_001F5770's per-particle attributes; `dt` is the frame time the game multiplies into the radius change.
+    pub fn sprites(&self, dt: f32) -> Vec<Sprite> {
+        let p = &self.ptx;
+        self.particles
+            .iter()
+            .map(|q| {
+                let i = (q.age * 128.0) as i32;
+                let (start, end) = (p.start_tile as i32, p.end_tile as i32);
+                let tile = if p.cycle_frames && start != end {
+                    let t = (start as f32 + (end - start) as f32 * q.age) as i32;
+                    if t > end { (t - start) % (end - start) + start } else { t }
+                } else {
+                    q.tile as i32
+                };
+                let radius = if p.use_death_percent {
+                    p.radius_at(i as f32 / 128.0)
+                } else {
+                    p.radius_birth + Vec2::splat(p.radius_change_rate * dt * (q.age / q.inv_life))
+                };
+                let mut r = (-(q.rotation * q.age * 128.0)) as i32;
+                if r > 127 {
+                    r -= 128;
+                }
+                if r < 0 {
+                    r += 128;
+                }
+                Sprite { position: q.position, tile: tile as u8, radius, angle: p.rotation_at(r), color: p.color_at(i as f32 / 128.0) }
+            })
+            .collect()
     }
 }
 
@@ -264,6 +307,9 @@ mod tests {
         assert!((p.age - 0.25).abs() < 1e-6);
         assert!((p.velocity.x - v0.x * 0.75).abs() < 1e-6);
         assert!((p.velocity.y - (v0.y + 0.2) * 0.75).abs() < 1e-6);
+        let s = e.sprites(0.5)[0];
+        assert_eq!(s.radius, Vec2::splat(0.5 + 1.0 * 32.0 / 128.0));
+        assert!((s.color.w - 0.2 * (1.0 - 32.0 / 128.0)).abs() < 1e-6);
         e.update(1.6, &mut rand);
         assert!(e.particles.is_empty());
     }

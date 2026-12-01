@@ -70,7 +70,9 @@ pool.
   if exactly 0, `LifeVar` / 2); position = emitter position + uniform[−`PositionVar`, +`PositionVar`] per axis;
   velocity = `Velocity` + uniform[−`VelocityVar`, +`VelocityVar`] + the system velocity; rotation =
   uniform[−`RotateVar`, +`RotateVar`]; tile = `StartTextureTile` + rand mod (end − start + 1) unless the
-  tile-sequence flag (params +0x90, derived) is set, then the start tile. The live count is capped by
+  tile-sequence flag (params +0x90) is set, then the start tile. The constructor (FUN_001EF7F0, 0x1EF8BC) clears
+  +0x90 and sets +0x8C = 30.0; no tune key (the FUN_001EFD40 registrations) and no other ptx code writes either, so
+  spawns always pick a random tile and +0x8C is a fixed 30 tiles per second. The live count is capped by
   `NumInitialParticles` (+0x110) and the pool size; params +0x4D (no tune key sets it) would recycle the oldest.
   FUN_001F49A8 spawns with `PositionVar`, `Velocity` and `VelocityVar` first rotated by a 3 × 3 matrix.
 - **Update** (FUN_001F50C8, per frame dt): if `Rate` ≠ 0, carry += `Rate` × dt and ⌊carry⌋ particles spawn (the
@@ -92,7 +94,9 @@ rotation +0x20, params +0x24, packed birth / death colours +0x28 / +0x2C, tile +
 - **Update** (FUN_001F3800): age += dt / life; live particles with the settle flag that are within 3 m
   (horizontally) of a car and between its height and 1 m above stop if moving up and are put at the car's height;
   then gravity, damping and integration as above. Particles are split into two draw lists by `BlendSet` = 2.
-- **Draw** (FUN_001F3170): the same tile / radius / rotation rules (radius change without the age factor), colour
+- **Draw** (FUN_001F3170, batches of 32): tile with `cycleFrames` and start ≠ end = stored tile + seconds alive ×
+  30 (+0x8C), wrapped into the range (+0x90 is always 0); the same radius / rotation rules (radius change without
+  the age factor), colour
   = per-channel lerp of the packed birth and death colours by age (FUN_001F2E28).
 
 FUN_001F6230 is a per-car emitter (8 slots, table DAT_00614A28; e.g. exhaust): it accumulates `rate × 1/60` per
