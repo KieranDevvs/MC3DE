@@ -192,8 +192,10 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-22 Trains: the body (`train.shadert`; Detroit `body.mesh`, Tokyo / SD `main.mesh`, chosen by mesh name since
       the export does not carry per-primitive shader indices) now uses a Train pass: the diffuse where its alpha
       passes GREATER 5 of 128 (pass 3: ps2blend 0 0 As Cs = Cs, failalpha depthonly) and the pass-1 base colour
-      22,22,22 elsewhere (the .type gives `none` for textures %1 and %2). Interim: the base colour is taken as
-      22/255 (the PS2 basecolor scale is not traced); the reflection pass (texgen reflect with texture %2 = none) is
+      22,22,22 elsewhere (the .type gives `none` for textures %1 and %2). The base colour scale is traced: the
+      `.shadert` parser (0x2B17D4) stores `basecolor` R, G, B as raw bytes and A as (a + 1) >> 1 and emits them as the
+      primitive colour (FUN_002B04B0(ctx, 8, rgba)); an untextured pass writes that colour as is, so 22,22,22 is
+      22/255. Interim: the reflection pass (texgen reflect with texture %2 = none) is
       not drawn; the interior / ads / people meshes (`train_inside` / `train_people`: alpharef 5, failalpha
       depthonly; `train_ads`: alpha always, rgb only) and `train_shadow` are drawn opaque (R-08/R-09); a `type: box` bound's box as centroid ± size / 2 is now traced (the reader
       FUN_0046D8A0 → FUN_0046DB00 makes the 8 vertices centroid + corner[i] × size; the static initialiser at

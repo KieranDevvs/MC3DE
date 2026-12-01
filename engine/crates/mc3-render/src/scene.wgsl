@@ -111,7 +111,7 @@ fn fs_opaque(in: VertexOut) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_train(in: VertexOut) -> @location(0) vec4<f32> {
-    // train.shadert (PS2): pass 1 draws basecolor 22,22,22 (no input texture, rgb only); pass 3 draws the diffuse
+    // train.shadert (PS2): pass 1 draws basecolor 22,22,22 (raw bytes, 0x2B17D4: 22/255) (no input texture, rgb only); pass 3 draws the diffuse
     // with ps2blend 0 0 As Cs 0 (= Cs), alpharef 5 GREATER and failalpha depthonly, so texels at alpha <= 5 of 128
     // keep the base colour. The reflection pass (texture %2, not supplied) is not drawn (GU-22).
     let c = shade(in);
