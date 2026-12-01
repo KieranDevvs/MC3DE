@@ -609,7 +609,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       falls from them (the placement ray only searches y + 1 .. y − 3); either collision is missing at those spots
       or the game places them another way (open). Open: console)
 - [ ] E-10 Linux build and test; macOS optional
-- [ ] E-11 Entity/scene model for game objects (ECS or equivalent) chosen and documented
+- [x] E-11 Entity/scene model for game objects (ECS or equivalent) chosen and documented (`docs/engine/runtime-model.md`:
+      owned per-kind subsystems under `Game`, handles into Rapier and renderer models, fixed frame order; no ECS, as the
+      game itself uses typed managers and update lists)
 - [x] E-12 Scripting/data-driven layer for tune files (generic `AgeText` loader in Rust or pre-exported JSON):
       Rust loader `mc3_assets::tune::Tune` reads the game's "type: a" files with the reader's rules (tune.md:
       case-sensitive keys, nested blocks flattened, unknown keys ignored, defaults from the caller); used by the
