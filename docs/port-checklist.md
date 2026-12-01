@@ -761,8 +761,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       city collision, and library props as bodies the car knocks over (W-04, GU-30); traffic, peds and cops open)
 - [ ] V-08 Damage (visual and handling where applicable), resets
 - [ ] V-09 Bikes/choppers physics and rider animation/ragdoll (started: the bike wheel's extra fore/aft probes
-      along the round tyre profile and their path into a second contact are traced, vehicle-setup.md §2.8; next:
-      FUN_00269148's second-contact selection (0x269214..), the rider state machine at owner +0x15C (vehicle-physics.md), the bike arcade paths, the bike export)
+      along the round tyre profile are traced, vehicle-setup.md §2.8: the nearest of the five probes (remapped t)
+      is the wheel's contact, the second contact is inert (DAT_00615BC0 = 0); next: the rider state machine at owner +0x15C (vehicle-physics.md), the bike arcade paths, the bike export)
 - [ ] V-10 Performance upgrades affecting physics (engine, tyres, nitrous, suspension, etc.)
 - [ ] V-11 All ~90 player vehicles drivable (cars, SUVs, bikes, choppers) incl. DUB editions (partial: batch test
       (`scratch`-style run of every `vp_*.dat`: export, then 2 s full throttle from the Atlanta garage spawn):

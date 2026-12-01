@@ -227,9 +227,15 @@ rec[i] = (1 − h/|−bottom − t|, h/|−bottom − t|, same pair copied to +8
 So a bike wheel samples its contact fore and aft along a circular profile (riding up steps), not sideways. The
 ground probe FUN_0025FEB8 casts these extra probes (vehicle-physics.md "Ground probe"): their hits' t is remapped by
 the +0x40 pairs, and the nearest hit whose normal differs from the main hit's becomes the wheel's second contact
-(+0x74). FUN_00269148 reads that second contact (0x269214..0x269274: the dot products of both contact normals with a
-wheel axis, then the selection from 0x269278); cars have no extra probes, so their second contact stays empty and
-the port's single-contact path is exact for them. Other +0x194 readers: the reset 0x267940 / 0x267964. (The
+(+0x74).
+
+What matters for the ride (FUN_0025FEB8 0x260560..0x26060C): each extra hit's t becomes t·scale + offset with the
+pair of its probe's record (+0x40, 8 bytes per probe), and the hit **replaces the main contact** (+0x48) when the
+main probe found nothing or the remapped t is smaller. So a bike wheel's contact is the nearest of its five probes,
+measured as if from the wheel's lowest point. The second contact is inert: FUN_00269148 uses it only when the main
+contact's normal · body up is below DAT_00615BC0, which is 0.0 with no writer, while a negative value already
+drops the contact. Cars have no extra probes (car +0xC4 counts are 0), so the port's single-contact path is exact
+for them. Other +0x194 readers: the reset 0x267940 / 0x267964. (The
 +0x194 read at 0x2663F0 is in the hitch joint FUN_00265CE8, §5, a different object.)
 
 ## 3. Wheel placement: FUN_00268D60(wheel) (callers 0x2C33D4, 0x59C074)
