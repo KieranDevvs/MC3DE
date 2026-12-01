@@ -29,3 +29,19 @@ The run-time test FUN_0039E8E0(radius, frustum, centre) is "occluded": for each 
 +0x8A0 count, sets of 0x220 bytes at +0x8B0 with a count at +0x9BC), a sphere is occluded when it is on the inner
 side (distance ≤ −radius) of the occluder's front plane and of every silhouette plane; a VU0 microprogram does the
 same when DAT_0061857E is set. How the planes are built per frame and what `activate` controls are not traced yet.
+
+## Run time (outline)
+
+- FUN_0039FF30 projects a point through the camera's view-projection (camera record via FUN_0039D678, rows at
+  +0x140..+0x17C) to GS screen space: x' = x / w · scale + offset − 1792, y' = (y / w · scale + offset − 1824) / 2
+  (the 2048-centred GS window, half-height field), flagging points with |z| > w as clipped.
+- FUN_0039FBA8 keeps per-scanline span lists (depth-sorted `{depth, x0, x1, next}` nodes from a pool) and returns
+  how many pixels of a new span are newly covered: a screen-space coverage estimate used to rank occluders.
+- FUN_003A00E0 gathers, for each frustum (count at +0x8A0 of the culling context, up to 0x1100 bytes each), the
+  selected occluders' plane sets (front plane +0x9B0, then +0x9BC planes of 16 bytes at +0x8B0 per 0x220-byte
+  set), copies them into the VU0 data buffer DAT_006CBCE0 and DMAs them (VIF0) to VU0, where the microprogram run
+  by FUN_0039E8E0 tests spheres against them.
+
+The occlusion test only removes objects that are hidden anyway, so it changes nothing visible; in the engine it would
+only matter for performance and for the roadside-debris spawner's occluder test (GU-26, no rail is treated as
+occluded). The engine does not run it.

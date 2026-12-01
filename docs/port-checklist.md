@@ -240,8 +240,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-36 City boundary/collision `_bnd` (version 9) and `.bnd` (46) (partial: polygon-soup bounds (types 9/10)
       decoded and exported for all four cities with per-polygon surfaces; other bound types and `.bnd` files open)
 - [ ] F-37 Visibility: `.occlude`, `<city>_pvs.aib` (`<city>_city.aib` turned out to be the road graph, F-38)
-      (partial: `.occlude` format traced and parsed, `mc3_assets::occlude`, occlusion.md; per-frame plane building,
-      `activate`, the occlusion test in the engine and `<city>_pvs.aib` open)
+      (partial: `.occlude` format traced and parsed, `mc3_assets::occlude`, occlusion.md; run-time outline (screen
+      coverage spans, VU0 plane sets) in occlusion.md; porting it is performance-only (nothing visible changes),
+      so it is deferred; `activate` and `<city>_pvs.aib` open)
 - [ ] F-38 Road network / navigation graph (`.graph`), AI tables (`.ait`, `.aib`), `.map`, `.density` (partial: the
       road graph `<city>_city.aib` (TSV1 chunks: vertices, Hermite-curve edges, roads) decoded and read by the
       engine, roadgraph.md; its 0x24/0x38 records and AI use open; `<city>.graph` is a pedestrian sidewalk graph)
