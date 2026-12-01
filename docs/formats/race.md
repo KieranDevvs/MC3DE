@@ -214,5 +214,5 @@ as they appear; their meaning is with the race logic (X-12) unless a key names t
 | `numAutoCopNodes n` (167) | FUN_003D9E78 | n × `CopImmune x y z radius` |
 | `RoadBlockData` (0) | FUN_003D9788 | `maxRoadblockOpponentCops …` (unused by the shipped races) |
 
-Road numbers in `AmbientRoads` / `ClosedRoads` index the road graph's roads (roadgraph.md) by the counts they
-reach (0..~400, below the road counts 382..717); the consumer is not traced.
+What the road numbers in `AmbientRoads` / `ClosedRoads` index (road-graph roads, roadgraph.md, are the likely
+target) is not traced; the descriptions in brackets above come from the key names, not from traced code.
