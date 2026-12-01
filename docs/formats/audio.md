@@ -226,7 +226,9 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
 - `tune/vehicle/horn*.audhorn` (`audHorn`, FUN_0056FA00): base, `Sample` +0x24, `Volume` +0x44.
 - `tune/vehicle/wind.audwind` (`audWind`, FUN_005713D0): base, `Sample` +0x24, `MinSpeed` +0x44, `MaxSpeed` +0x48,
   `MaxSpeedVolume` +0x4C. Its `VolumeCurve { MinX MaxX MinY MaxY Series0 {…} … }` block and `audBigAir`'s
-  `Series0..7` are curve objects (nested registries made with FUN_0055F738); their registration is not located.
+  `Series0..7` are curve objects. Curve (FUN_00205040): `MinX` +0x04, `MinY` +0x08, `MaxX` +0x0C, `MaxY` +0x10 (f32), then
+  `Series0`..`Series7` (nested, 0x24 bytes each from the pointer at +0x18): `X0` +0x00, `Y0` +0x04, `X1` +0x08,
+  `Y1` +0x0C, `X2` +0x10, `Y2` +0x14 (three points per segment).
 - FUN_0056F1A0 (base, `MinRPMRec` +0x24, `MaxRPMRec` +0x28, `NearDist` +0x2C, `FarDist` +0x30, then `Range%d`
   blocks with `Sample`, `MinRPM` +0x20, `MaxRPM` +0x24, `MidRPM` +0x28 at +0x38[...]) is an RPM-range sample class.
 - Class names of the vehicle audio tunes (table at 0x648A80): `audEngine`, `audExhaust`, `audTurbo`, `audWheel`,
