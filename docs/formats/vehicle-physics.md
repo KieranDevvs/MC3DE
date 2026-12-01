@@ -357,6 +357,43 @@ threshold on the contact normal), BB8 = 0.25, BBC = BC0 = 0, BC4 = 0.1.
   and whose t < DAT_00641F58 becomes the wheel's second contact (+0x74, 0x2C bytes).
 - Contact records are 0x2C bytes: +0x00 hit, +0x10 normal, +0x1C t, …. Wheel +0xA0 = hit.
 
+## Aero (FUN_0026B480, vtable 0x6254D0)
+
+Data (FUN_0026BC60):
+
+| Offset | Field |
+|---|---|
+| +0x04 | AngCDamp (vec3) |
+| +0x10 | AngVelDamp (vec3) |
+| +0x1C | AngVel2Damp (vec3) |
+| +0x28 | Drag |
+| +0x2C | Down |
+
+Runtime:
+
+| Offset | Meaning |
+|---|---|
+| +0x04 | scale (1.0) |
+| +0x08 | data |
+| +0x0C | car |
+| +0x10 | flags (bit 0 enables) |
+| +0x14 | Drag·0.001 (FUN_0026B450) |
+| +0x18 | Down·0.001 |
+
+Each frame, with speed v = car +0xB0 and rigid body b (car +0x68 → +0xC):
+- **Angular damping** (when scale > 0), per body axis i:
+  - ω_i = ω (b[0x13..0x15]) · body axis i (rows b[0x18..], b[0x1B..], b[0x1E..]).
+  - If |ω_i| > 0.1: τ = −sign(ω_i)·AngCDamp_i − ω_i·AngVelDamp_i − |ω_i|·ω_i·AngVel2Damp_i.
+  - If |ω_i| < |τ|·dt, then τ = −ω_i·60, which stops it in one frame.
+  - Below |ω_i| = 1, τ is scaled by |ω_i|. It is also multiplied by the scale.
+  - Applied about axes x/y/z by FUN_0057B018 / FUN_0057B0E8 / FUN_0057B080.
+- **Downforce** (v > 15): F = −Down·0.001·v²·mass·up, with mass b[0] and the up axis b[0x1B..0x1D]. It is scaled by
+  grounded wheels / wheels. When some wheels are on their bump stop (FUN_0025F958), the scale is
+  1 − bump-stop wheels / wheels instead. Below 1 it also takes the aero scale. Applied by FUN_0057A728.
+- **Drag** (v > 10): F = −Drag·0.001·v·mass·b[0x10..0x12], which is presumably the velocity direction.
+
+Wheel counters: FUN_0025F918 counts wheels in contact (+0x171); FUN_0025F958 counts wheels on the bump stop (+0x172).
+
 ## vehCarSim wrapper (0x2D4E00-0x2DF000)
 
 The wrapper drives the classes above and adds the arcade handling, whose tune is FUN_002D85A0: Turn*, Lean*,
