@@ -208,4 +208,15 @@ width for a wheel-arch clearance offset (half the width beyond the car part's +0
 - Size: the shipped bike carcfgs use TireWidth 0 / 0 (0.195 m). The car draw (0x2F85F0) takes the (2·width,
   diameter, diameter) path only when the draw object's +0x14 → +0xE4 byte is 0; otherwise it uses stored scales
   (+0x1F8.. / +0x204.., x = 1). That byte's writer is not found yet (not the pack root, whose +0xE4 is padding).
+- Physics on two wheels: nothing found so far keeps a bike upright on the ground. The owner update has only the
+  fall / recover state machine (vehicle-physics.md); the car arcade FUN_002D53E0 levels the roll only in the air
+  (H) and runs its two-wheel lean only with four wheels; owner +0x48's update FUN_002E1A98 is an empty function;
+  the Turn* / Lean* names at 0x6499A6.. belong to the upgrade-blend tune (FUN_002E1D60 / FUN_002E1AE8 lerp the
+  arcade and wheel values between the stock and max sets). The bikes' Arcade blocks carry the fields the car arcade
+  never reads (`LeanFactor` +0x44, `LeanAngle` +0x48, `LeanAngleMax` +0x4C, `WheelieRate` +0x78, `NosieAngle` +0x70,
+  ...), so a bike path elsewhere reads them; not found yet (only FUN_002D5360 / FUN_002D53E0 / the owner update call
+  the tune getter FUN_002D5338, so it reads V +4 directly).
+- Pack root objects (tags): +0x30 vehCamShake (0x7A1CA8), +0x34 / +0x38 the stock / max car-sim tunes (0x7A1BB8),
+  +0x3C / +0x40 the stock / max arcade tunes (0x7A1AF0), +0x44 the driver tune (0x7A1C78), +0x48 (0x7A2590); bikes
+  also have +0x4C (0x7A1CD8), all zero in the file (runtime state).
 

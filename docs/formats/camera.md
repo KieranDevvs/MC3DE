@@ -254,7 +254,8 @@ The change stays in the camera's matrix, so a chase camera smooths from it on th
 - `DrivingRumble`: every frame the player update (0x516460..0x516564) calls FUN_00519488(camfx, 2, k) (state 2,
   timer 1, rates 1) with, when player +0x51 is set (options +0x288 = 1 or 3; the reset sets 1),
   u = clamp01(speed / (Trans `High` mph · 0.44704)) and the car's rumble values (scale, low, high) from its pack
-  (owner +0x4C is the pack root, 0x50BC2C; root +0x30 → +0x0C / +0x10 / +0x14; 350Z 1.0 / 0.8 / 0.9; 83 of 94
+  (owner +0x4C is the pack root, 0x50BC2C; root +0x30 is the pack's `vehCamShake` object: `MagnitudeMultiplier`
+  +0x0C, `DrivingRumbleThresholdSpeedPct` +0x10, `DrivingRumbleMaxShakeSpeedPct` +0x14 (names at 0x649AFE..); 350Z 1.0 / 0.8 / 0.9; 83 of 94
   cars use low 0.8, 11 use 0.75): k = 0 for u ≤ low, else clamp01((u − low) / (high − low))² · scale; k = 0 while the
   airtime (car vt+0x38) exceeds 0.1. Skipped when DAT_006199F0 +4 == 3: DAT_006199F0 is the top-level game state
   machine (constructor FUN_001A5180, states 1..8 set by FUN_001A55D0); state 2 runs the game (FUN_001A5700 →
