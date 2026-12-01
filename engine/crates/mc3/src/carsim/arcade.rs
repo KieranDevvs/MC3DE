@@ -291,7 +291,8 @@ impl Arcade {
             let (w1, w3) = (&sim.wheels[2], &sim.wheels[3]);
             let nn = ((w1.normal + w3.normal) * 0.5).normalize_or_zero();
             let p = (w1.centre + w3.centre) * 0.5;
-            // in +0x18 is the controller steer; the car's steer input stands in for it (GU-17).
+            // in +0x18 is the controller's final steer C+0x18, which the controller also writes to car +0x6C
+            // (controls.md step 16), so the car steer is the same value.
             let tau = nn * -(sp * handbrake * steer * ratio * t.drift * mass);
             pivot_torque(sim, body, tau, p - com_world, rot, inertia);
         }

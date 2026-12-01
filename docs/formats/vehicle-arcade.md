@@ -546,7 +546,9 @@ schema and is not read.)
 1. **Driver input names** (resolved): car+0x6C steer, +0x70 throttle, +0x74 brake, +0x78 handbrake, from the core
    input step 0x25FA68 (vehicle-setup.md §2: +0x74 scales BrakeCoef, +0x78 HandbrakeCoef, +0x70 goes to engine
    +0x18). The port uses these names.
-2. **in (V+0x18) fields.** +0x18 vs +0x24 (both steer-like) and the +0x28 flag bits are inferred only.
+2. **in (V+0x18) fields** (resolved): V+0x18 is set from owner +0 (the player controller C) at 0x50C33C, right after
+   the arcade controller is built. Its fields are the controller's (controls.md): +0x18 the final smoothed steer
+   (also copied to car +0x6C), +0x20 / +0x24 the stick Y / X used for lean and air control, +0x28 the action flags.
 3. **Wheel axis naming.** The user mapping (+0xA4/+0xC0 lateral, +0xA8/+0xD8 longitudinal) conflicts with the
    docs table. The wheelie code supports +0xC0 being across the axle. The wheel corner assignment (which side is
    left) is unknown.

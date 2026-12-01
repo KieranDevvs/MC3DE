@@ -90,7 +90,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       0.1 s airborne; obj4 +0x5E (q) is 0 for the player car, see GU-14); burnout-only branches are inactive in free driving. The
       lean's end test car +0x68 → +0x10 → +0x10 < 0 is traced (collider → matrix → up y: upside down) and ported.
       Interim: the pre-race burnout
-      mode is not ported; the brake-drift uses the car steer for the controller steer
+      mode is not ported. Resolved: the brake-drift's controller steer in+0x18 (V+0x18 = owner +0, the controller,
+      stored at 0x50C33C) is C+0x18, which the controller copies to car +0x6C each frame (controls.md step 16), so
+      the port's car steer is the same value outside the wrapper's special modes (car +0x15C flags)
 - [x] GU-18 Player controller (docs/formats/controls.md): pedals, reverse, steering shaping (speed scale, SteerRate,
       DriftRate) and handbrake ramp follow the traced code with each car's driver tune (pack root +0x98); flag Q
       (FUN_002C31D8) traced: wheel count == 2, i.e. bikes, false for cars; steering option g (DAT_006E0660) traced:
