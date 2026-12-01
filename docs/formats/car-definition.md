@@ -215,7 +215,12 @@ width for a wheel-arch clearance offset (half the width beyond the car part's +0
   arcade and wheel values between the stock and max sets). The bikes' Arcade blocks carry the fields the car arcade
   never reads (`LeanFactor` +0x44, `LeanAngle` +0x48, `LeanAngleMax` +0x4C, `WheelieRate` +0x78, `NosieAngle` +0x70,
   ...), so a bike path elsewhere reads them; not found yet (only FUN_002D5360 / FUN_002D53E0 / the owner update call
-  the tune getter FUN_002D5338, so it reads V +4 directly).
+  the tune getter FUN_002D5338, so it reads V +4 directly). Ruled out since: FUN_002D8200 and FUN_002E16CC (they
+  read those offsets but only lerp the stock / max tunes), the rider tune (`tune/rider`: rider.rag / ragdoll bound and
+  phys, the fall ragdoll), and the physics-side callers of the bike test FUN_002C31D8 (FUN_002C34B0 scales a
+  per-record value by 0.33 when up y ≥ 0.9, FUN_002D06A0 / FUN_002D41E8 / FUN_002E0B20 are contact / AI
+  selection). Remaining candidates for the balance: the rider object (owner +0x10, its class and update not traced)
+  and the vehicle-model side callers (0x2F81FC in FUN_002F7F80).
 - Pack root objects (tags): +0x30 vehCamShake (0x7A1CA8), +0x34 / +0x38 the stock / max car-sim tunes (0x7A1BB8),
   +0x3C / +0x40 the stock / max arcade tunes (0x7A1AF0), +0x44 the driver tune (0x7A1C78), +0x48 (0x7A2590); bikes
   also have +0x4C (0x7A1CD8), all zero in the file (runtime state).
