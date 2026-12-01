@@ -31,6 +31,8 @@ the Corvette. Known so far:
 
 - Header at 0x80: flag, 0x2C, pointer to the car object (0xD0, which names the car), then pointers into
   the file's tail (tuning, physics and other objects).
+- Root +0xC points at a box object: min (vec3) at +0x08, max at +0x14, centre at +0x20. FUN_0051B618 places a car
+  shifted along its rotated local z by max.z / 2 − centre.z (350Z 1.004 m; `CarDefinition.ReadSpawnShift`).
 - **Car record** (~0x3B00): variant names (`default`, `blower2`, ...), then three **LOD descriptor
   pointers** followed by switch distances ending in 9999.0 (`CarDefinition.FindLodDescriptors`; found at
   ~0x3B80 in every car sampled). Embedded meshes before the 2nd descriptor are LOD 0.

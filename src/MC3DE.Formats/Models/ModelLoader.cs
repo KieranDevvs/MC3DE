@@ -27,6 +27,8 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
 {
     /// <summary>Two-layer materials (when layers are not baked), keyed by the part's material texture key.</summary>
     public IReadOnlyDictionary<string, LayeredMaterial> Layers { get; init; } = new Dictionary<string, LayeredMaterial>();
+    /// <summary>Car placement offset along the local z (metres; <see cref="CarDefinition.ReadSpawnShift"/>), cars only.</summary>
+    public float? SpawnShift { get; init; }
 }
 
 /// <summary>A second texture layer for a material: how it combines (see CityShaderBake) and its texture key.</summary>
@@ -265,7 +267,7 @@ public sealed class ModelLoader
         }
         else warnings.Add("Wheel positions not found.");
 
-        return new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings);
+        return new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) { SpawnShift = CarDefinition.ReadSpawnShift(data) };
     }
 
     /// <summary>City instance objects: { vtable, centre x y z, radius, ptr, LOD mesh pointers... }.</summary>

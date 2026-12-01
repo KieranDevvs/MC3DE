@@ -103,6 +103,8 @@ pub struct Scene {
     pub materials: Vec<Material>,
     pub textures: Vec<TextureData>,
     pub instances: Vec<Instance>,
+    /// Cars: the placement shift along the local z (`extras.mc3.spawnShift`, FUN_0051B618; GltfExporter.cs).
+    pub spawn_shift: Option<f32>,
 }
 
 impl Scene {
@@ -149,7 +151,14 @@ impl Scene {
             }
         }
 
-        let mut scene = Scene { meshes, materials, textures, instances };
+        let spawn_shift = doc
+            .as_json()
+            .extras
+            .as_ref()
+            .and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok())
+            .and_then(|v| v["mc3"]["spawnShift"].as_f64())
+            .map(|v| v as f32);
+        let mut scene = Scene { meshes, materials, textures, instances, spawn_shift };
         // Primitives without a material get a shared untextured one.
         if scene.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.material == usize::MAX) {
             let fallback = scene.materials.len();

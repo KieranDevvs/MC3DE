@@ -31,6 +31,22 @@ public static class CarDefinition
     }
 
     /// <summary>
+    /// The placement shift FUN_0051B618 applies along the car's rotated local z: <c>obj+0x1C × 0.5 − obj+0x28</c>,
+    /// with obj = *(root+0xC) (root = file offset 0x80). That object is a box: min at +0x08, max at +0x14 and a
+    /// centre at +0x20, so this is max.z / 2 − centre.z (350Z: 2.130 / 2 − 0.061 = 1.004 m).
+    /// </summary>
+    public static float? ReadSpawnShift(byte[] data)
+    {
+        if (data.Length < 0x90) return null;
+        uint baseAddr = U32(data, 0), p = U32(data, 0x8C);
+        if (p < baseAddr) return null;
+        long o = (long)p - baseAddr + 0x80;
+        if (o + 0x2C > data.Length) return null;
+        float v = BitConverter.ToSingle(data, (int)o + 0x1C) * 0.5f - BitConverter.ToSingle(data, (int)o + 0x28);
+        return float.IsFinite(v) ? v : null;
+    }
+
+    /// <summary>
     /// Wheel centres in car space (metres), from the named records "axle0".."axle3" (left front, right front,
     /// left rear, right rear; car faces -Z, left is -X). Each record's position is the three floats stored
     /// 12 bytes before the record's name pointer. Returns fewer entries for bikes or if not found.

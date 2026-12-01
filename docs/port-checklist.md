@@ -119,8 +119,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       the engine's +0.6 m is gone. On that hit the game also aligns the car to the ground normal (basis from the
       normal and the yaw-rotated forward, converted back to Euler angles by FUN_0023FB18 in "zxy" order), while the
       engine keeps the car level with the heading only. Still interim:
-      - the local-z shift `obj+0x1C × 0.5 − obj+0x28` (object *(*(car wrapper+0x14)+0x4C)+0xC, not identified) is
-        not applied;
+      - (resolved: the local-z shift `obj+0x1C × 0.5 − obj+0x28` uses obj = *(car pack root+0xC), a box with max
+        at +0x14 and centre at +0x20, so max.z / 2 − centre.z: 1.004 m for the 350Z. The exporter writes it as
+        `extras.mc3.spawnShift` (CarDefinition.ReadSpawnShift), and the spawn applies it before the ground ray.
+        Cars exported before this have no value and use 0 until re-exported.)
       - the code that later rewrites reset point 0 (race starts, FUN_003D3A68 / FUN_003D49D0 / FUN_003DFA68) and the
         career's saved `CruiseStartData` (career +0x20, FUN_004C6A08 / FUN_004C7318) are not traced
 - [x] GU-20 HUD: the tachometer's vehicle-class-6 override is applied (max RPM 12000 when the car's class is
