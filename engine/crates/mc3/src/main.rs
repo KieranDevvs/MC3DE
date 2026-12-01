@@ -1,114 +1,226 @@
 //! MC3DE engine entry point.
 //!
 //! ```text
-//! mc3 <scene.glb> [--backend vulkan|dx12|gl|metal] [--cam x,y,z,yaw,pitch] [--shot out.png] [--size 1280x720]
+//! Fly:    mc3 <scene.glb> [--cam x,y,z,yaw,pitch]
+//! Drive:  mc3 <city.glb> --collision <collision.glb> --car <car.glb> [--chase <car>_chase1.camtrackcs]
+//!             [--spawn x,z,heading]
+//! Common: [--backend vulkan|dx12|gl|metal] [--size 1280x720] [--shot out.png]
+//!         [--simulate steps --throttle -1..1 --steer -1..1]   headless physics run (with --shot)
 //! ```
-//! Controls: WASD move, Q/E down/up, hold right mouse to look, Shift = fast, Esc = quit, P = print camera.
-//! `--shot` renders one frame offscreen to a PNG and exits (no window).
+//! Fly controls: WASD move, Q/E down/up, hold right mouse to look, Shift fast, P prints the camera.
+//! Drive controls: see `input.rs`; C toggles chase/fly camera; Esc quits.
+
+mod camera;
+mod input;
+mod vehicle;
 
 use anyhow::{Context, Result, bail};
-use glam::{Mat4, Vec3};
-use mc3_assets::Scene;
-use mc3_render::Renderer;
+use camera::{ChaseCamera, ChaseTune, FlyCamera};
+use glam::Vec3;
+use mc3_assets::{Scene, tune::Tune};
+use mc3_render::{ModelId, Renderer};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
+use vehicle::{Car, Controls, World};
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
+const PHYSICS_DT: f32 = 1.0 / 60.0;
+
 struct Args {
     scene: String,
+    collision: Option<String>,
+    car: Option<String>,
+    chase: Option<String>,
+    spawn: Option<(f32, f32, f32)>,
     backends: wgpu::Backends,
     camera: Option<FlyCamera>,
     shot: Option<String>,
     size: (u32, u32),
+    simulate: u32,
+    throttle: f32,
+    steer: f32,
+}
+
+fn floats(s: &str) -> Result<Vec<f32>> {
+    s.split(',').map(|x| x.trim().parse::<f32>().map_err(Into::into)).collect()
 }
 
 fn parse_args() -> Result<Args> {
     let mut args = std::env::args().skip(1);
-    let mut out = Args { scene: String::new(), backends: wgpu::Backends::PRIMARY, camera: None, shot: None, size: (1280, 720) };
+    let mut out = Args {
+        scene: String::new(),
+        collision: None,
+        car: None,
+        chase: None,
+        spawn: None,
+        backends: wgpu::Backends::PRIMARY,
+        camera: None,
+        shot: None,
+        size: (1280, 720),
+        simulate: 0,
+        throttle: 0.0,
+        steer: 0.0,
+    };
     while let Some(a) = args.next() {
+        let mut value = || args.next().with_context(|| format!("{a} needs a value"));
         match a.as_str() {
             "--backend" => {
-                out.backends = match args.next().as_deref() {
-                    Some("vulkan") => wgpu::Backends::VULKAN,
-                    Some("dx12") => wgpu::Backends::DX12,
-                    Some("gl") => wgpu::Backends::GL,
-                    Some("metal") => wgpu::Backends::METAL,
-                    other => bail!("unknown backend {other:?}"),
+                out.backends = match value()?.as_str() {
+                    "vulkan" => wgpu::Backends::VULKAN,
+                    "dx12" => wgpu::Backends::DX12,
+                    "gl" => wgpu::Backends::GL,
+                    "metal" => wgpu::Backends::METAL,
+                    other => bail!("unknown backend {other}"),
                 }
             }
             "--cam" => {
-                let v: Vec<f32> = args.next().context("--cam x,y,z,yaw,pitch")?.split(',').map(str::parse).collect::<Result<_, _>>()?;
+                let v = floats(&value()?)?;
                 out.camera = Some(FlyCamera { position: Vec3::new(v[0], v[1], v[2]), yaw: v[3], pitch: v[4] });
             }
-            "--shot" => out.shot = args.next(),
+            "--collision" => out.collision = Some(value()?),
+            "--car" => out.car = Some(value()?),
+            "--chase" => out.chase = Some(value()?),
+            "--spawn" => {
+                let v = floats(&value()?)?;
+                out.spawn = Some((v[0], v[1], v.get(2).copied().unwrap_or(0.0)));
+            }
+            "--shot" => out.shot = Some(value()?),
+            "--simulate" => out.simulate = value()?.parse()?,
+            "--throttle" => out.throttle = value()?.parse()?,
+            "--steer" => out.steer = value()?.parse()?,
             "--size" => {
-                let s = args.next().context("--size WxH")?;
+                let s = value()?;
                 let (w, h) = s.split_once('x').context("--size WxH")?;
                 out.size = (w.parse()?, h.parse()?);
             }
-            _ if out.scene.is_empty() => out.scene = a,
+            _ if out.scene.is_empty() && !a.starts_with("--") => out.scene = a,
             other => bail!("unexpected argument {other}"),
         }
     }
     if out.scene.is_empty() {
-        bail!("usage: mc3 <scene.glb> [--backend vulkan|dx12|gl] [--cam x,y,z,yaw,pitch] [--shot out.png] [--size WxH]");
+        bail!("usage: mc3 <scene.glb> [--collision c.glb --car car.glb] [--backend ..] [--cam ..] [--shot out.png]");
+    }
+    if out.car.is_some() && out.collision.is_none() {
+        bail!("--car needs --collision");
     }
     Ok(out)
 }
 
-#[derive(Clone, Copy, Debug)]
-struct FlyCamera {
-    position: Vec3,
-    yaw: f32,   // radians, 0 = looking down -Z
-    pitch: f32, // radians, positive = up
+fn overview(scene: &Scene) -> FlyCamera {
+    let (lo, hi) = scene.bounds();
+    let centre = (lo + hi) * 0.5;
+    let extent = (hi - lo).length().max(1.0);
+    FlyCamera { position: centre + Vec3::new(0.0, extent * 0.25, extent * 0.45), yaw: 0.0, pitch: -0.45 }
 }
 
-impl FlyCamera {
-    fn forward(&self) -> Vec3 {
-        Vec3::new(-self.yaw.sin() * self.pitch.cos(), self.pitch.sin(), -self.yaw.cos() * self.pitch.cos())
-    }
-
-    fn view_proj(&self, aspect: f32) -> Mat4 {
-        perspective_rh(60f32.to_radians(), aspect, 0.5, 20000.0) * look_to_rh(self.position, self.forward(), Vec3::Y)
-    }
-
-    /// A starting view: above the scene's centre, looking across it.
-    fn overview(scene: &Scene) -> Self {
-        let (lo, hi) = scene.bounds();
-        let centre = (lo + hi) * 0.5;
-        let extent = (hi - lo).length().max(1.0);
-        FlyCamera { position: centre + Vec3::new(0.0, extent * 0.25, extent * 0.45), yaw: 0.0, pitch: -0.45 }
-    }
+/// Everything the game simulates and draws, independent of the window (used by both window and --shot runs).
+struct Game {
+    city: Scene,
+    car_scene: Option<Scene>,
+    world: Option<World>,
+    car: Option<Car>,
+    chase: Option<ChaseCamera>,
+    fly: FlyCamera,
+    use_chase: bool,
+    car_model: Option<ModelId>,
+    accumulator: f32,
 }
 
-/// Right-handed view matrix looking along `dir`.
-fn look_to_rh(eye: Vec3, dir: Vec3, up: Vec3) -> Mat4 {
-    let f = dir.normalize();
-    let s = f.cross(up).normalize();
-    let u = s.cross(f);
-    Mat4::from_cols(
-        glam::Vec4::new(s.x, u.x, -f.x, 0.0),
-        glam::Vec4::new(s.y, u.y, -f.y, 0.0),
-        glam::Vec4::new(s.z, u.z, -f.z, 0.0),
-        glam::Vec4::new(-s.dot(eye), -u.dot(eye), f.dot(eye), 1.0),
-    )
-}
+impl Game {
+    fn load(args: &Args) -> Result<Game> {
+        let t = Instant::now();
+        let city = Scene::load(&args.scene)?;
+        log::info!(
+            "{}: {} meshes, {} materials, {} textures, {} instances, {} triangles ({:.1}s)",
+            args.scene,
+            city.meshes.len(),
+            city.materials.len(),
+            city.textures.len(),
+            city.instances.len(),
+            city.triangle_count(),
+            t.elapsed().as_secs_f32()
+        );
+        let mut game = Game {
+            fly: args.camera.unwrap_or_else(|| overview(&city)),
+            city,
+            car_scene: None,
+            world: None,
+            car: None,
+            chase: None,
+            use_chase: false,
+            car_model: None,
+            accumulator: 0.0,
+        };
+        if let (Some(collision), Some(car_path)) = (&args.collision, &args.car) {
+            let mut world = World::new(&Scene::load(collision)?)?;
+            let car_scene = Scene::load(car_path)?;
+            let (x, z, heading) = args.spawn.unwrap_or((-150.0, -50.0, 0.6 + std::f32::consts::PI));
+            let ground = world.ground_height(x, z, 300.0).context("no ground at the spawn point")?;
+            let car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + 0.6, z), heading)?;
+            let tune = match &args.chase {
+                Some(p) => ChaseTune::from_tune(&Tune::load(p)?),
+                None => ChaseTune::default(),
+            };
+            let mut chase = ChaseCamera::new(tune, heading);
+            chase.update(car.pose(&world), heading, 0.0, 1.0);
+            game.chase = Some(chase);
+            game.car_scene = Some(car_scene);
+            game.world = Some(world);
+            game.car = Some(car);
+            game.use_chase = true;
+            log::info!("driving: spawn ({x:.0}, {:.1}, {z:.0})", ground + 0.6);
+        }
+        Ok(game)
+    }
 
-/// Right-handed perspective projection with a 0..1 depth range (wgpu/D3D/Vulkan convention).
-fn perspective_rh(fov_y: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
-    let h = 1.0 / (fov_y * 0.5).tan();
-    let r = far / (near - far);
-    Mat4::from_cols(
-        glam::Vec4::new(h / aspect, 0.0, 0.0, 0.0),
-        glam::Vec4::new(0.0, h, 0.0, 0.0),
-        glam::Vec4::new(0.0, 0.0, r, -1.0),
-        glam::Vec4::new(0.0, 0.0, r * near, 0.0),
-    )
+    fn upload(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) {
+        renderer.add_model(device, queue, &self.city);
+        if let Some(car) = &self.car_scene {
+            self.car_model = Some(renderer.add_model(device, queue, car));
+        }
+    }
+
+    /// Advances the simulation by `dt` seconds of real time in fixed physics steps.
+    fn tick(&mut self, controls: Controls, dt: f32) {
+        let (Some(world), Some(car)) = (&mut self.world, &mut self.car) else { return };
+        self.accumulator = (self.accumulator + dt).min(0.25);
+        while self.accumulator >= PHYSICS_DT {
+            car.update(world, controls, PHYSICS_DT);
+            world.physics.step();
+            self.accumulator -= PHYSICS_DT;
+            if let Some(chase) = &mut self.chase {
+                chase.update(car.pose(world), car.heading(world), car.speed(world), PHYSICS_DT);
+            }
+        }
+    }
+
+    fn sync(&self, renderer: &Renderer, queue: &wgpu::Queue) {
+        if let (Some(world), Some(car), Some(model)) = (&self.world, &self.car, self.car_model) {
+            renderer.set_instances(queue, model, &car.instance_transforms(world));
+        }
+    }
+
+    fn view_proj(&self, aspect: f32) -> glam::Mat4 {
+        match (&self.chase, self.use_chase) {
+            (Some(chase), true) => chase.view_proj(aspect),
+            _ => self.fly.view_proj(aspect),
+        }
+    }
+
+    fn status(&self) -> String {
+        match (&self.world, &self.car) {
+            (Some(w), Some(c)) => {
+                let p = w.physics.bodies[c.chassis].translation();
+                format!("car at ({:.1}, {:.2}, {:.1}), {:.0} km/h, heading {:.2}", p.x, p.y, p.z, c.speed(w) * 3.6, c.heading(w))
+            }
+            _ => String::new(),
+        }
+    }
 }
 
 async fn gpu(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> Result<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> {
@@ -127,23 +239,30 @@ async fn gpu(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> 
     Ok((adapter, device, queue))
 }
 
-fn screenshot(args: &Args, scene: &Scene) -> Result<()> {
+fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: args.backends, ..wgpu::InstanceDescriptor::new_without_display_handle() });
     let (adapter, device, queue) = pollster::block_on(gpu(&instance, None))?;
-    let renderer = Renderer::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, scene)?;
-    let camera = args.camera.unwrap_or_else(|| FlyCamera::overview(scene));
+    let mut renderer = Renderer::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
+    game.upload(&mut renderer, &device, &queue);
+    let controls = Controls { throttle: args.throttle.max(0.0), brake: (-args.throttle).max(0.0), steer: args.steer, ..Default::default() };
+    for step in 0..args.simulate {
+        game.tick(controls, PHYSICS_DT);
+        if step % 60 == 0 {
+            println!("t={:>5.1}s  {}", step as f32 * PHYSICS_DT, game.status());
+        }
+    }
+    if args.simulate > 0 {
+        println!("t={:>5.1}s  {}", args.simulate as f32 * PHYSICS_DT, game.status());
+    }
+    if args.camera.is_some() {
+        game.use_chase = false;
+    }
+    game.sync(&renderer, &queue);
     let (w, h) = args.size;
-    let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, camera.view_proj(w as f32 / h as f32))?;
+    let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, game.view_proj(w as f32 / h as f32))?;
     let path = args.shot.as_deref().unwrap();
     image::save_buffer(path, &pixels, w, h, image::ColorType::Rgba8)?;
-    println!(
-        "{} ({:?}): {} instances, {} triangles, {} draw calls -> {path}",
-        adapter.get_info().name,
-        adapter.get_info().backend,
-        scene.instances.len(),
-        scene.triangle_count(),
-        renderer.draw_calls()
-    );
+    println!("{} ({:?}): {} draw calls -> {path}", adapter.get_info().name, adapter.get_info().backend, renderer.draw_calls());
     Ok(())
 }
 
@@ -159,12 +278,13 @@ struct Gfx {
 
 struct App {
     args: Args,
-    scene: Scene,
+    game: Game,
+    input: input::Input,
     gfx: Option<Gfx>,
-    camera: FlyCamera,
     keys: HashSet<KeyCode>,
     looking: bool,
     last: Instant,
+    title_timer: f32,
 }
 
 impl App {
@@ -185,15 +305,9 @@ impl App {
         }
         config.present_mode = wgpu::PresentMode::AutoVsync;
         surface.configure(&device, &config);
-        let renderer = Renderer::new(&device, &queue, config.format, &self.scene)?;
+        let mut renderer = Renderer::new(&device, &queue, config.format);
+        self.game.upload(&mut renderer, &device, &queue);
         let depth = mc3_render::create_depth(&device, config.width, config.height);
-        window.set_title(&format!(
-            "MC3DE engine — {} ({:?}) — {} instances, {} triangles",
-            adapter.get_info().name,
-            adapter.get_info().backend,
-            self.scene.instances.len(),
-            self.scene.triangle_count()
-        ));
         self.gfx = Some(Gfx { window, surface, device, queue, config, depth, renderer });
         Ok(())
     }
@@ -202,23 +316,38 @@ impl App {
         let now = Instant::now();
         let dt = (now - self.last).as_secs_f32().min(0.1);
         self.last = now;
-        let speed = if self.keys.contains(&KeyCode::ShiftLeft) { 400.0 } else { 60.0 } * dt;
-        let forward = self.camera.forward();
-        let right = forward.cross(Vec3::Y).normalize_or_zero();
-        let mut v = Vec3::ZERO;
-        for (key, dir) in [
-            (KeyCode::KeyW, forward),
-            (KeyCode::KeyS, -forward),
-            (KeyCode::KeyD, right),
-            (KeyCode::KeyA, -right),
-            (KeyCode::KeyE, Vec3::Y),
-            (KeyCode::KeyQ, -Vec3::Y),
-        ] {
-            if self.keys.contains(&key) {
-                v += dir;
+        let controls = self.input.controls(&self.keys, dt);
+        if self.game.use_chase {
+            self.game.tick(controls, dt);
+        } else {
+            self.game.tick(Controls::default(), dt);
+            let cam = &mut self.game.fly;
+            let speed = if self.keys.contains(&KeyCode::ShiftLeft) { 400.0 } else { 60.0 } * dt;
+            let forward = cam.forward();
+            let right = forward.cross(Vec3::Y).normalize_or_zero();
+            let mut v = Vec3::ZERO;
+            for (key, dir) in [
+                (KeyCode::KeyW, forward),
+                (KeyCode::KeyS, -forward),
+                (KeyCode::KeyD, right),
+                (KeyCode::KeyA, -right),
+                (KeyCode::KeyE, Vec3::Y),
+                (KeyCode::KeyQ, -Vec3::Y),
+            ] {
+                if self.keys.contains(&key) {
+                    v += dir;
+                }
+            }
+            cam.position += v.normalize_or_zero() * speed;
+        }
+        self.title_timer += dt;
+        if self.title_timer > 0.25 {
+            self.title_timer = 0.0;
+            if let Some(g) = &self.gfx {
+                let status = self.game.status();
+                g.window.set_title(&format!("MC3DE engine — {}", if status.is_empty() { "fly camera".into() } else { status }));
             }
         }
-        self.camera.position += v.normalize_or_zero() * speed;
     }
 
     fn draw(&mut self) {
@@ -231,9 +360,10 @@ impl App {
             }
             _ => return,
         };
+        self.game.sync(&g.renderer, &g.queue);
         let view = frame.texture.create_view(&Default::default());
         let aspect = g.config.width as f32 / g.config.height.max(1) as f32;
-        g.renderer.render(&g.device, &g.queue, &view, &g.depth, self.camera.view_proj(aspect));
+        g.renderer.render(&g.device, &g.queue, &view, &g.depth, self.game.view_proj(aspect));
         g.queue.present(frame);
     }
 }
@@ -263,12 +393,22 @@ impl ApplicationHandler for App {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     match event.state {
                         ElementState::Pressed => {
-                            if code == KeyCode::Escape {
-                                event_loop.exit();
-                            }
-                            if code == KeyCode::KeyP {
-                                let c = self.camera;
-                                println!("--cam {:.1},{:.1},{:.1},{:.3},{:.3}", c.position.x, c.position.y, c.position.z, c.yaw, c.pitch);
+                            match code {
+                                KeyCode::Escape => event_loop.exit(),
+                                KeyCode::KeyP => {
+                                    let c = self.game.fly;
+                                    println!("--cam {:.1},{:.1},{:.1},{:.3},{:.3}", c.position.x, c.position.y, c.position.z, c.yaw, c.pitch);
+                                }
+                                KeyCode::KeyC if self.game.chase.is_some() && !event.repeat => {
+                                    self.game.use_chase = !self.game.use_chase;
+                                    if !self.game.use_chase {
+                                        if let Some(chase) = &self.game.chase {
+                                            let d = (chase.target - chase.position).normalize_or_zero();
+                                            self.game.fly = FlyCamera { position: chase.position, yaw: (-d.x).atan2(-d.z), pitch: d.y.asin() };
+                                        }
+                                    }
+                                }
+                                _ => {}
                             }
                             self.keys.insert(code);
                         }
@@ -289,9 +429,9 @@ impl ApplicationHandler for App {
 
     fn device_event(&mut self, _el: &ActiveEventLoop, _id: winit::event::DeviceId, event: DeviceEvent) {
         if let DeviceEvent::MouseMotion { delta } = event {
-            if self.looking {
-                self.camera.yaw += delta.0 as f32 * 0.003;
-                self.camera.pitch = (self.camera.pitch - delta.1 as f32 * 0.003).clamp(-1.5, 1.5);
+            if self.looking && !self.game.use_chase {
+                self.game.fly.yaw += delta.0 as f32 * 0.003;
+                self.game.fly.pitch = (self.game.fly.pitch - delta.1 as f32 * 0.003).clamp(-1.5, 1.5);
             }
         }
     }
@@ -306,25 +446,11 @@ impl ApplicationHandler for App {
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,wgpu_core=warn,wgpu_hal=warn")).init();
     let args = parse_args()?;
-    let t = Instant::now();
-    let scene = Scene::load(&args.scene)?;
-    log::info!(
-        "{}: {} meshes, {} materials, {} textures, {} instances, {} triangles ({:.1}s)",
-        args.scene,
-        scene.meshes.len(),
-        scene.materials.len(),
-        scene.textures.len(),
-        scene.instances.len(),
-        scene.triangle_count(),
-        t.elapsed().as_secs_f32()
-    );
-    let (lo, hi) = scene.bounds();
-    log::info!("bounds {lo:.0} .. {hi:.0}");
+    let game = Game::load(&args)?;
     if args.shot.is_some() {
-        return screenshot(&args, &scene);
+        return screenshot(&args, game);
     }
-    let camera = args.camera.unwrap_or_else(|| FlyCamera::overview(&scene));
-    let mut app = App { args, scene, gfx: None, camera, keys: HashSet::new(), looking: false, last: Instant::now() };
+    let mut app = App { input: input::Input::new(), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

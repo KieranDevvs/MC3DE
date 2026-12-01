@@ -5,9 +5,11 @@ only loads those.
 
 ```
 engine/
-  crates/mc3-assets   glTF (.glb) scene loading: meshes, materials (+ city layer info), textures, instances
+  crates/mc3-assets   glTF (.glb) scene loading: meshes, materials (+ city layer info), textures, named instances;
+                      `tune` parser for the game's "type: a" text files
   crates/mc3-render   wgpu renderer: Vulkan / DX12 / Metal / OpenGL; city material model in scene.wgsl
-  crates/mc3          the executable: window, input, fly camera, frame loop; --shot for offscreen PNGs
+  crates/mc3          the executable: window, input (keyboard, gilrs gamepads), cameras, vehicle physics (Rapier),
+                      frame loop; --shot for offscreen PNGs, --simulate for headless physics runs
 ```
 
 ## Run
@@ -17,12 +19,25 @@ engine/
 dotnet run --project src/MC3DE.Tool -- gltf game/ASSETS.DAT resources/city/atlanta_midnight_clear.pck:city out/engine/atlanta_midnight_clear.glb
 dotnet run --project src/MC3DE.Tool -- gltf game/ASSETS.DAT vp_350z_04.dat:car out/engine/vp_350z_04.glb
 
-# 2. Run (from engine/)
+dotnet run --project src/MC3DE.Tool -- collision game/ASSETS.DAT atlanta out/engine/atlanta_collision.glb
+
+# 2. Run (from engine/): fly around, or drive
 cargo run -p mc3 --release -- ../out/engine/atlanta_midnight_clear.glb
+cargo run -p mc3 --release -- ../out/engine/atlanta_midnight_clear.glb --collision ../out/engine/atlanta_collision.glb `
+    --car ../out/engine/vp_350z_04.glb --chase ../out/assets/tune/camera/vp_350z_04_chase1.camtrackcs --spawn -150,-50,2.54
+# headless physics check: 4 s at full throttle, then a chase-camera screenshot
+cargo run -p mc3 -- <same args> --simulate 240 --throttle 1 --shot drive.png
 cargo run -p mc3 -- ../out/engine/atlanta_midnight_clear.glb --backend dx12 --cam -150,15,-50,0.6,0.05 --shot shot.png
 ```
 
-Controls: WASD move, Q/E down/up, hold right mouse to look, Shift fast, P prints the camera as `--cam`, Esc quits.
+Fly controls: WASD move, Q/E down/up, hold right mouse to look, Shift fast, P prints the camera as `--cam`, Esc quits.
+Drive controls: W/S or Up/Down throttle and brake/reverse, A/D or Left/Right steer, Space handbrake, R reset, C toggles
+chase/fly camera. Gamepad: right/left trigger, left stick, A handbrake, Y reset.
+
+Driving uses Rapier (rigid bodies, city triangle-mesh collision) with its ray-cast vehicle as the initial handling
+model; the game's own drivetrain and tyre model (checklist X-08, V-02) replaces it later. Cars face **-Z**.
+Physics runs at a fixed 60 Hz; the chase camera reads the game's `camTrackCS` tune (look-at height, approach
+rate, speed-dependent FOV and distance).
 `--backend vulkan|dx12|gl|metal` forces a graphics API (default: best available). wgpu has no DX11 backend;
 DX11-class GPUs run through Vulkan or GL.
 
@@ -41,7 +56,7 @@ DX11-class GPUs run through Vulkan or GL.
 
 ## Status
 
-- Atlanta (midnight, clear): 651 instances, 91,818 triangles, 3,247 draw calls; identical output on Vulkan and
-  DX12, GL works. Window interiors and road detail render as on PS2.
-- Missing: city ground/road and some building pieces (meshes not referenced by the instance table yet),
-  fog, sky, lighting/time of day, cars in the world, physics, input mapping, audio.
+- Atlanta (midnight, clear): 4,252 instances, 434,670 triangles; identical output on Vulkan and DX12, GL works.
+  Window interiors and road detail render as on PS2.
+- Drivable 350Z on the city collision with the chase camera (keyboard and gamepad).
+- Missing: some ground patches, fog, sky, lighting/time of day, real handling model, traffic, HUD, audio.

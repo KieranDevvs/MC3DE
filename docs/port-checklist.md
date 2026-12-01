@@ -19,7 +19,8 @@ disc and exports engine assets. No game data or decompiled game code in the repo
 ## Current milestone: Drive in Atlanta
 
 Free-roam Atlanta with the complete city, a player car on the city collision, keyboard/gamepad driving and
-the game's chase camera. Items: F-32, F-36, F-61 (partial), R-05 (Atlanta), I-01, V-01, V-03, K-01.
+the game's chase camera. **Status: playable first version reached** (drive the 350Z around Atlanta); remaining
+for the milestone: the missing ground patches (F-32) and engine-side car selection/export convenience. Items: F-32, F-36, F-61 (partial), R-05 (Atlanta), I-01, V-01, V-03, K-01.
 The physics model starts simple (V-02 parity comes from X-08 later).
 
 ---
@@ -176,7 +177,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] E-01 Rust workspace (`mc3-assets`, `mc3-render`, `mc3`)
 - [x] E-02 Window, event loop (winit), multi-API GPU device (wgpu: Vulkan, DX12, GL verified; Metal untested)
 - [x] E-03 Offscreen render-to-PNG (`--shot`) for automated visual checks
-- [ ] E-04 Fixed-timestep simulation loop (30/60 Hz sim, decoupled render, interpolation)
+- [ ] E-04 Fixed-timestep simulation loop (30/60 Hz sim, decoupled render, interpolation) (partial: 60 Hz physics
+      accumulator; no render interpolation yet)
 - [ ] E-05 Asset streaming / background loading (threads), loading screens
 - [ ] E-06 Virtual file system over exported assets; configurable game-data path
 - [ ] E-07 Settings file (resolution, window mode, graphics, audio, controls) with in-game options
@@ -185,6 +187,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] E-10 Linux build and test; macOS optional
 - [ ] E-11 Entity/scene model for game objects (ECS or equivalent) chosen and documented
 - [ ] E-12 Scripting/data-driven layer for tune files (generic `AgeText` loader in Rust or pre-exported JSON)
+      (partial: `mc3_assets::tune::Tune` parses "type: a" files; used for the chase camera)
 
 ## 5. Engine — rendering (`R`)
 
@@ -192,7 +195,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] R-02 City window layer (second UV set, additive through base alpha) — exact
 - [x] R-03 City road detail layer (tiled alpha grain) — exact
 - [x] R-04 Fly camera
-- [ ] R-05 Render whole cities (all geometry from F-32), all four cities
+- [ ] R-05 Render whole cities (all geometry from F-32), all four cities (partial: Atlanta midnight/clear with
+      instances + placements; Detroit, San Diego, Tokyo not exported yet)
 - [ ] R-06 Frustum culling, LOD selection, PVS/occlusion (F-37), draw-call batching
 - [ ] R-07 Texture mipmaps and anisotropic filtering
 - [ ] R-08 Alpha cutout and alpha-blended materials (foliage, fences, glass, decals) with correct sorting
@@ -230,7 +234,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 7. Engine — input and controls (`I`)
 
-- [ ] I-01 Keyboard, mouse, gamepad (XInput/SDL-style), steering wheel input
+- [ ] I-01 Keyboard, mouse, gamepad (XInput/SDL-style), steering wheel input (partial: keyboard + gilrs gamepads
+      for driving; no wheel/force feedback; menus not yet)
 - [ ] I-02 Control maps from the game's own files (incl. unused `pc_controls_*.map`: keyboard, mouse, pad, wheel)
 - [ ] I-03 Automatic/manual transmission control schemes (A/B/C/manual from `psx2_controls_*`)
 - [ ] I-04 Rebinding UI, dead zones, sensitivity, force feedback/rumble
@@ -239,9 +244,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 8. Vehicles and physics (`V`)
 
-- [ ] V-01 Physics engine decision (port the game's model exactly vs. a library like Rapier for collision only)
+- [x] V-01 Physics engine decision: **Rapier** for rigid bodies and collision (city triangle mesh); its ray-cast
+      vehicle is the interim handling model, replaced by the game's own model from X-08 (V-02)
 - [ ] V-02 Car dynamics reimplemented from X-08: engine torque curves, gears, clutch, differential, tyres, grip
-- [ ] V-03 Suspension and wheel contact on city collision (F-36)
+- [ ] V-03 Suspension and wheel contact on city collision (F-36) (partial: ray-cast suspension on the Atlanta
+      collision mesh; stays on roads, hits walls; tuning is generic, not the car's)
 - [ ] V-04 Handling parity tests against the PS2 (acceleration times, top speed, drift behaviour)
 - [ ] V-05 Nitrous, slipstream, burnout, wheelies/stoppies (bikes), two-wheel driving, hydraulics
 - [ ] V-06 Special abilities: Agro, Roar, Zone (time slow)
@@ -309,7 +316,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 14. Cameras, cutscenes and video (`K`)
 
-- [ ] K-01 Chase cameras per car (`.camtrackcs` chase1-4, reverse), bumper/POV cameras (`.campovcs`)
+- [ ] K-01 Chase cameras per car (`.camtrackcs` chase1-4, reverse), bumper/POV cameras (`.campovcs`) (partial:
+      chase1 driven by TrackTo, AppRot, AppXRot and the SS* speed fields; camera switching, POV, collision not yet)
 - [ ] K-02 Camera effects (`camfx`), shake, speed FOV
 - [ ] K-03 Story cutscenes played in-engine with audio and subtitles
 - [ ] K-04 PSS video playback (intro, tutorials, story, rewards) — decode MPEG-2 or pre-convert in tooling

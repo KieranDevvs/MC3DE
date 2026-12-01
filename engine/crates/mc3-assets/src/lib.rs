@@ -8,6 +8,8 @@ use anyhow::{Context, Result, bail};
 use glam::{Mat4, Vec3};
 use std::path::Path;
 
+pub mod tune;
+
 /// One vertex as the renderer consumes it. `color` uses the PS2 scale (1.0 = neutral, may exceed 1).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
@@ -59,10 +61,12 @@ pub struct Mesh {
     pub primitives: Vec<Primitive>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Instance {
     pub mesh: usize,
     pub transform: Mat4,
+    /// glTF node name (the tooling writes the source path, e.g. "resources/vehicle/tire.ppf#40").
+    pub name: String,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -156,7 +160,7 @@ impl Scene {
 fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
     let transform = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
     if let Some(mesh) = node.mesh() {
-        out.push(Instance { mesh: mesh.index(), transform });
+        out.push(Instance { mesh: mesh.index(), transform, name: node.name().unwrap_or_default().to_owned() });
     }
     for child in node.children() {
         collect_instances(&child, transform, out);
