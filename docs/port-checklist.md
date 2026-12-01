@@ -213,8 +213,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       pass 1 has no `lighting` line, so it keeps the current state 1. The defaults table 0x615D10 (copied in by
       FUN_002A4EF0, which the scene renderer calls per object for some slots) has state 1 = 0 (none), but between
       passes and materials the array DAT_70000060 persists, so pass 1 can inherit `dir` from the previous train
-      car's pass 3. Not yet traced: which reset runs between train-car draws, so the engine keeps its opaque
-      22/255 base. Interim:
+      car's pass 3. The trains are scene slot 6 (FUN_0022FF80, mask 0x20, vtable 0x624F78: begin FUN_0022FFD8, draw FUN_0024A668
+      walking the node list, each train segment's draw FUN_00213DD0); the scene renderer resets the defaults
+      (FUN_002A4EF0) once before slot 6, and nothing on the segment draw path calls it, so state 1 carries over
+      between cars and materials: pass 1 runs with the lighting the previous pass left (`dir` after any train
+      pass 3), `none` only for the first draw of the slot. Not yet traced: the VU lighting result for a lit base
+      colour, so the engine keeps its opaque 22/255 base. Interim:
       the reflection pass (texgen reflect with texture %2 = none) is
       not drawn; the interior / ads / people meshes (`train_inside` / `train_people`: alpharef 5, failalpha
       depthonly; `train_ads`: alpha always, rgb only) and `train_shadow` are drawn opaque (R-08/R-09); a `type: box` bound's box as centroid ± size / 2 is now traced (the reader
