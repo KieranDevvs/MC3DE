@@ -881,7 +881,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       evidence as read (tooling or engine code names it: 14,599), documented only (2,294) or unhandled (none);
       STREAMS.DAT, BANKS.DAT and VIDEO/ are read whole by `audio`, `banks` and `movies`)
 - [ ] T-08 Parity checklist vs. PS2 captures (PCSX2 recordings of key scenes) per area
-- [ ] T-09 Performance profiling and budgets
+- [ ] T-09 Performance profiling and budgets (partial: `mc3 <scene> --shot x.png --bench N` renders N frames headless
+      (simulation + sync + render, GPU-waited) and prints mean / p95 frame and simulation times. RTX 4080 SUPER,
+      350Z at the garage, 300 frames: Atlanta midnight 10.2 ms mean / 16.6 p95 at 1080p, 10.7 / 16.5 at 4K; Tokyo
+      midnight 7.4 / 16.1 at 1080p, 6.6 / 12.3 at 4K. The GPU is not the limit (4K ≈ 1080p); the 1/60 s simulation
+      step costs 6.1 ms mean / 12.1 p95 in Atlanta (2.5 / 7.3 in Tokyo). Open: break that step down (Rapier step with
+      ~4,500 prop bodies, debris, carsim, chase camera sweeps) and set per-system budgets)
 - [ ] T-10 Full playthrough QA (career 100%, arcade, split-screen) on Windows and Linux
 
 ## 20. Packaging, distribution and legal (`D`)

@@ -87,6 +87,8 @@ struct Args {
     data: Option<String>,
     settings: settings::Settings,
     overlay: bool,
+    /// `--bench N`: after the shot, render N frames headless and report frame times (T-09).
+    bench: u32,
     /// Movies to play before the game (`--movie a,b`, `--intro`), by name under `<data>/movies` or path.
     movies: Vec<String>,
 }
@@ -99,6 +101,7 @@ fn parse_args() -> Result<Args> {
     let mut args = std::env::args().skip(1);
     let settings = settings::Settings::load();
     let mut out = Args {
+        bench: 0,
         reset_point: 0,
         scene: String::new(),
         collision: None,
@@ -164,6 +167,7 @@ fn parse_args() -> Result<Args> {
             "--render-scale" => out.settings.render_scale = value()?.parse()?,
             "--fxaa" => out.settings.fxaa = true,
             "--overlay" => out.overlay = true,
+            "--bench" => out.bench = value()?.parse()?,
             "--movie" => out.movies.extend(value()?.split(',').map(|m| m.trim().to_string()).filter(|m| !m.is_empty())),
             // The boot movies in the order the app's request 0x11 handler plays them (movies.md).
             "--intro" => out.movies.extend(["rockstar", "sdlogo", "mc3intro"].map(String::from)),
@@ -981,6 +985,47 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     let path = args.shot.as_deref().unwrap();
     image::save_buffer(path, &pixels, w, h, image::ColorType::Rgba8)?;
     println!("{} ({:?}): {} draw calls -> {path}", adapter.get_info().name, adapter.get_info().backend, renderer.draw_calls());
+    if 0 < args.bench {
+        bench(args, &mut game, &mut renderer, &device, &queue)?;
+    }
+    Ok(())
+}
+
+/// `--bench N` (T-09): N frames of simulation + sync + render into a reused offscreen target at the shot size, each
+/// waited for on the GPU; prints the mean and 95th-percentile times of the simulation step and of the whole frame.
+fn bench(args: &Args, game: &mut Game, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<()> {
+    let (w, h) = args.size;
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("bench"),
+        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: renderer.color_format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let view = target.create_view(&Default::default());
+    let targets = renderer.create_targets(device, w, h);
+    let controls = Controls { throttle: args.throttle.max(0.0), brake: (-args.throttle).max(0.0), steer: args.steer, ..Default::default() };
+    let (mut sim, mut total) = (Vec::new(), Vec::new());
+    for _ in 0..args.bench {
+        let t0 = Instant::now();
+        game.tick(controls, PHYSICS_DT);
+        let t1 = Instant::now();
+        game.sync(renderer, device, queue, w as f32 / h.max(1) as f32);
+        renderer.render(device, queue, &view, &targets, &game.frame(w as f32 / h as f32));
+        device.poll(wgpu::PollType::wait_indefinitely()).context("device poll")?;
+        sim.push((t1 - t0).as_secs_f64() * 1000.0);
+        total.push(t0.elapsed().as_secs_f64() * 1000.0);
+    }
+    let stats = |v: &mut Vec<f64>| {
+        v.sort_by(f64::total_cmp);
+        (v.iter().sum::<f64>() / v.len() as f64, v[(v.len() * 95 / 100).min(v.len() - 1)])
+    };
+    let ((sm, s95), (tm, t95)) = (stats(&mut sim), stats(&mut total));
+    println!("bench {} frames at {w}x{h}: frame {tm:.2} ms mean / {t95:.2} ms p95 ({:.0} fps), simulation {sm:.2} / {s95:.2} ms, {} draw calls",
+        args.bench, 1000.0 / tm, renderer.draw_calls());
     Ok(())
 }
 
