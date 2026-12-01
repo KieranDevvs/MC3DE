@@ -68,3 +68,15 @@ stretched to the display.
   stride 0x1C, index car +0x4C → +4) has +8 == 6, 12000 is used instead (FUN_004B21C0).
 - Needle: Zero + (ω/ωmax)·|Max − Zero| (ω = engine +0x08, FUN_002628F8), not clamped; otherwise drawn as the
   speedometer.
+
+## Gear indicator (hudGear; constructor FUN_00279CE8 at manager +0x34, anchor 0; setup FUN_00279E78, draw FUN_0027A030)
+
+- Instance `gear_<p>_player_game-player_<n>.hudgear`: PosX/PosY and NumberPosX/NumberPosY (+0x34/+0x38,
+  FUN_0027A478). Shared `gear.hudgearshared` (FUN_0027A580): RedlineColor +0x30, LightTex (+0x10) and NumberTex
+  (+0x20) segments `{Segment_Width, Segment_Height, Segment_X, Segment_Y}`; scale `gear_views_<n>`: Scaling +0x10,
+  NumberScaling +0x14. Texture `hud_tac_1` (the tachometer's first dial texture).
+- Light: one sprite at Pos, size `(int)(LightTex · Scaling + 0.5)`, V flipped. The redline test
+  (ω ≥ FUN_00262818) selects the same texture on every branch, so RedlineColor has no effect here.
+- Digit: gear = transmission +0x14 (0 R, 1 N, 2.. first..); cell offset (columns of NumberTex width, rows of its
+  height going up the stored texture): 0-3 → (g, 0), 4-7 → (g − 4, −1), 8 → (3, −2), others (0, 0). Drawn at
+  **anchor** + NumberPos (not Pos + NumberPos), size `(int)(NumberTex · NumberScaling)`, V flipped.

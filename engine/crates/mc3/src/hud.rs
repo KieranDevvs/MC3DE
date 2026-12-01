@@ -174,6 +174,73 @@ impl Gauge {
     }
 }
 
+/// The gear indicator (hudGear: constructor FUN_00279CE8 at manager +0x34, anchor 0; setup FUN_00279E78, draw
+/// FUN_0027A030). Texture `hud_tac_1`; the light sprite at Pos (LightTex × Scaling, rounded), the gear digit at
+/// anchor + NumberPos (NumberTex × NumberScaling) from a 4-column grid of cells.
+struct Gear {
+    texture: UiTexture,
+    size: (f32, f32),
+    pos: (f32, f32),
+    number_pos: (f32, f32),
+    scaling: f32,
+    number_scaling: f32,
+    light: [f32; 4],
+    number: [f32; 4],
+}
+
+impl Gear {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Result<Gear> {
+        let dir = tune_dir.join("hud").join("dynamic");
+        let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
+        let hud = tune("hud_1_player_game-player_0.hudhud")?;
+        let inst = tune("gear_1_player_game-player_0.hudgear")?;
+        let shared = tune("gear.hudgearshared")?;
+        let views = tune("gear_views_1.hudgearsharednumviewports")?;
+        let (ax, ay) = anchor(&hud, "speedometer");
+        let png = hud_dir.join("hud_tac_1.png");
+        let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let (w, h) = img.dimensions();
+        let seg = |s: &str| ["X", "Y", "Width", "Height"].map(|k| shared.f32(&format!("{s}.Segment_{k}"), 0.0));
+        Ok(Gear {
+            texture: ui.add_texture(device, queue, w, h, &img),
+            size: (w as f32, h as f32),
+            pos: (ax + inst.f32("PosX", 0.0), ay + inst.f32("PosY", 0.0)),
+            number_pos: (ax + inst.f32("NumberPosX", 0.0), ay + inst.f32("NumberPosY", 0.0)),
+            scaling: views.f32("Scaling", 1.0),
+            number_scaling: views.f32("NumberScaling", 1.0),
+            light: seg("LightTex"),
+            number: seg("NumberTex"),
+        })
+    }
+
+    /// `gear`: transmission +0x14 (0 reverse, 1 neutral, 2.. first..). The cell offsets are FUN_0027A030's switch:
+    /// gears 0-3 → columns 0-3 of the first row, 4-7 → the next row up, 8 → column 3 two rows up; others → cell 0.
+    fn draw(&self, sx: f32, sy: f32, gear: i32, out: &mut Vec<Sprite>) {
+        let (tw, th) = self.size;
+        let [lx, ly, lw, lh] = self.light;
+        let (px, py) = self.pos;
+        let (w, h) = ((lw * self.scaling + 0.5).trunc(), (lh * self.scaling + 0.5).trunc());
+        out.push(Sprite { texture: self.texture, dst: [px * sx, py * sy, w * sx, h * sy], uv: [lx / tw, (ly + lh) / th, (lx + lw) / tw, ly / th], color: [1.0; 4], corners: None });
+        let [nx, ny, nw, nh] = self.number;
+        let (col, row) = match gear {
+            0..=3 => (gear as f32, 0.0),
+            4..=7 => ((gear - 4) as f32, -1.0),
+            8 => (3.0, -2.0),
+            _ => (0.0, 0.0),
+        };
+        let (ox, oy) = (col * nw, row * nh);
+        let (qx, qy) = self.number_pos;
+        let (w, h) = ((nw * self.number_scaling).trunc(), (nh * self.number_scaling).trunc());
+        out.push(Sprite {
+            texture: self.texture,
+            dst: [qx * sx, qy * sy, w * sx, h * sy],
+            uv: [(nx + ox) / tw, (ny + nh + oy) / th, (nx + nw + ox) / tw, (ny + oy) / th],
+            color: [1.0; 4],
+            corners: None,
+        });
+    }
+}
+
 /// Car values the HUD shows.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct HudInput {
@@ -184,11 +251,14 @@ pub struct HudInput {
     /// Engine ω and ωmax (rad/s; engine +0x08 / +0x40).
     pub omega: f32,
     pub omega_max: f32,
+    /// Transmission gear index (+0x14).
+    pub gear: i32,
 }
 
 pub struct Hud {
     speedometer: Option<Gauge>,
     tachometer: Option<Gauge>,
+    gear: Option<Gear>,
 }
 
 impl Hud {
@@ -197,7 +267,8 @@ impl Hud {
         let mut load = |k: &GaugeKeys| Gauge::load(ui, device, queue, tune_dir, hud_dir, k).map_err(|e| log::warn!("{}: {e:#}", k.anchor)).ok();
         let tachometer = load(&TACHOMETER);
         let speedometer = load(&SPEEDOMETER);
-        Hud { speedometer, tachometer }
+        let gear = Gear::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("gear: {e:#}")).ok();
+        Hud { speedometer, tachometer, gear }
     }
 
     /// Sprites for a `width` x `height` window, in the HUD manager's draw order (tachometer +0x2C after the
@@ -217,6 +288,9 @@ impl Hud {
             let i = if max_rpm <= 7000.0 { 0 } else if max_rpm <= 9000.0 { 1 } else if max_rpm <= 10000.0 { 3 } else { 2 };
             let f = if car.omega_max > 0.0 { car.omega / car.omega_max } else { 0.0 };
             g.draw(sx, sy, i, f, &mut out);
+        }
+        if let Some(g) = &self.gear {
+            g.draw(sx, sy, car.gear, &mut out);
         }
         out
     }
