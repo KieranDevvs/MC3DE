@@ -89,31 +89,67 @@ impl LightGrid {
         if t > 0.001 && exp.max(0.0) != 0.0 { pow(t, exp) } else { 0.0 }
     }
 
-    /// FUN_00258B90 → FUN_00259668 / FUN_00259838: the `n` strongest active lights in the 3 × 3 cells around `p`,
-    /// strongest first.
+    /// FUN_00258B90 → FUN_00259668 / FUN_00259838: up to `n` active lights from the 3 × 3 cells around `p` (rows
+    /// then columns, each cell's list newest first as FUN_00259608 links it), chosen exactly as the game does:
+    /// with w = 1 − strength, the list fills in visit order; once full, every further light with w ≤ the
+    /// threshold replaces the slot `r`, after which `r` becomes the last slot whose w exceeds the newcomer's and the
+    /// threshold that slot's w. While filling, the replace slot stays 0 and the threshold 1e6 (the "best" tracker
+    /// starts at 0 and never moves for w ≥ 0). Then only the first two positions are selection-sorted (lowest w).
     pub fn strongest(&self, p: Vec3, n: usize) -> Vec<&PlacedLight> {
         let (cx, cz) = cell_of(p);
-        let mut found: Vec<(f32, usize)> = Vec::new();
+        let mut slots: Vec<usize> = Vec::with_capacity(n);
+        let mut w: Vec<f32> = Vec::with_capacity(n);
+        let (mut replace, mut threshold, mut best) = (0usize, f32::from_bits(0x497423F0), 0.0f32);
         for z in cz - 1..=cz + 1 {
             for x in cx - 1..=cx + 1 {
-                for &i in self.cells.get(&(x, z)).into_iter().flatten() {
+                for &i in self.cells.get(&(x, z)).into_iter().flatten().rev() {
                     let l = &self.lights[i];
                     if l.flags & 1 == 0 {
                         continue;
                     }
-                    let weak = 1.0 - Self::strength(l, p);
-                    if found.len() < n {
-                        found.push((weak, i));
-                    } else if let Some(worst) = found.iter_mut().max_by(|a, b| a.0.total_cmp(&b.0))
-                        && weak < worst.0
-                    {
-                        *worst = (weak, i);
+                    let v = 1.0 - Self::strength(l, p);
+                    if !(v <= threshold || slots.len() != n) {
+                        continue;
+                    }
+                    if slots.len() < n {
+                        if v < best {
+                            replace = slots.len();
+                            threshold = v;
+                            best = v;
+                        }
+                        slots.push(i);
+                        w.push(v);
+                    } else {
+                        slots[replace] = i;
+                        w[replace] = v;
+                        for (k, &wk) in w.iter().enumerate() {
+                            if v < wk {
+                                replace = k;
+                            }
+                        }
+                        threshold = w[replace];
+                        best = threshold;
                     }
                 }
             }
         }
-        found.sort_by(|a, b| a.0.total_cmp(&b.0));
-        found.into_iter().map(|(_, i)| &self.lights[i]).collect()
+        // FUN_00259838: two passes of a selection sort whose min index starts at 0 (not i) each pass, so a pass that
+        // finds nothing below w[i] swaps position i with position 0. The game sorts over the requested count; with
+        // fewer lights found the extra weights are stale stack values, so only the found ones are used here.
+        if slots.len() > 1 {
+            for i in 0..2 {
+                let (mut m, mut lowest) = (0, w[i]);
+                for k in i..slots.len() {
+                    if w[k] < lowest {
+                        lowest = w[k];
+                        m = k;
+                    }
+                }
+                w.swap(i, m);
+                slots.swap(i, m);
+            }
+        }
+        slots.into_iter().map(|i| &self.lights[i]).collect()
     }
 
     /// FUN_00258750(intensity, manager, rig, p, n).
@@ -193,7 +229,7 @@ mod tests {
     }
 
     #[test]
-    fn rig_picks_strongest_and_lights_like_the_game() {
+    fn rig_selects_and_lights_like_the_game() {
         let grid = LightGrid::new(vec![light(Vec3::new(10.0, 5.0, 0.0), 1.0), light(Vec3::new(2.0, 5.0, 0.0), 1.0), light(Vec3::new(100.0, 5.0, 0.0), 1.0)]);
         let q = RigParams {
             ambient: Vec3::splat(0.5),
@@ -205,10 +241,11 @@ mod tests {
             global_light_mod: 1.0,
         };
         let rig = grid.rig(&q, Vec3::ZERO, 1.0, 2);
-        // Nearest (2 m) first: colour × (1 − 2/20).
-        assert!((rig.colors[0].x - 0.9).abs() < 1e-5);
-        assert!((rig.colors[1].x - 0.5).abs() < 1e-5);
-        assert_eq!(rig.directions[0], Vec3::new(-2.0, -5.0, 0.0).normalize());
+        // Visit order B (newest in the cell), A; the game's sort pass 1 finds nothing below w[1] and swaps it with
+        // slot 0, so the weaker light A (10 m, colour × (1 − 10/20)) ends up first and B (2 m, × 0.9) second.
+        assert!((rig.colors[0].x - 0.5).abs() < 1e-5);
+        assert!((rig.colors[1].x - 0.9).abs() < 1e-5);
+        assert_eq!(rig.directions[0], Vec3::new(-10.0, -5.0, 0.0).normalize());
         // Ambient: 0.5 + Σ clamp(1 − d²/400) × 0.1 × (1/50) × colour.
         let d1 = 1.0 - (4.0 + 25.0) / 400.0;
         let d2 = 1.0 - (100.0 + 25.0) / 400.0;

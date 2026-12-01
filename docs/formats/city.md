@@ -229,8 +229,13 @@ lights:
   fits). The 3 × 3 search only needs cell columns / rows, so `mc3::lightrig` buckets lights by ⌊x/40⌋, ⌊z/40⌋.) is searched in the
   3 × 3 cells around the position (FUN_00258B90 → FUN_00259668) for the n (≥ 2) strongest active lights (flag
   +0x22 bit 0), strength = FUN_00259B80: 0 beyond the light's squared range (def +0xAC), else
-  pow(1 − d / range (def +0x14), min(def +0x10, 50)) when that is above 0.001; they are sorted strongest first
-  (FUN_00259838). Each filled slot (FUN_00259E88) gets the unit direction from the light to the position and the
+  pow(1 − d / range (def +0x14), min(def +0x10, 50)) when that is above 0.001; then two selection-sort passes
+  (FUN_00259838). The selection is not a plain "n strongest": with w = 1 − strength, lights are visited row by
+  row, column by column, each cell's list newest-first; the list fills in visit order, and once full every light
+  with w ≤ the threshold replaces slot r, after which r becomes the last slot whose w exceeds the newcomer's (the
+  threshold that slot's w); while filling, r stays 0 and the threshold 1e6. The sort's min index restarts at 0
+  each pass, so a pass that finds nothing below w[i] swaps i with slot 0 (e.g. two lights found in order
+  strong, weak end up weak, strong). `mc3::lightrig` reproduces all of this. Each filled slot (FUN_00259E88) gets the unit direction from the light to the position and the
   colour def +0x30.. × pow(1 − min(d_xz, range) / range, def +0x10) × manager +0x168 (= parFileIO +0x128 `m_globalLightMod`), clamped to [0, 1]; an empty
   slot is black with direction (0, 1, 0).
 - **Ambient**: `mAmbientLight` (+0xA0) plus, for each found light at or above the position's height,
