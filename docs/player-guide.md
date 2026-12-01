@@ -82,6 +82,7 @@ that is an engine debug key.
 | T / Y | Cycle time of day / weather |
 | M / N | Next music track / music on-off |
 | F3 | Debug overlay (fps, car state, audio) |
+| F5 / F6 | Debug teleport: next reset point of the city / below the fly camera |
 | P | Print the fly camera as a `--cam` argument |
 | Esc | Quit (during a movie it counts as a skip input) |
 

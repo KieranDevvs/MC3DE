@@ -602,8 +602,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] E-08 Logging, crash reports, panic handling (env_logger with `RUST_LOG`; panic hook logs and writes
       `mc3-crash.txt` with a backtrace beside the executable)
 - [ ] E-09 Debug overlay/console (fps, stats, toggles, teleport, time/weather switch) (partial: F3 overlay with fps,
-      car state and audio in the game font (`--overlay` for shots); city/time/weather keys 1-4/T/Y exist. Open:
-      console, teleport)
+      car state and audio in the game font (`--overlay` for shots); city/time/weather keys 1-4/T/Y exist; teleports: F5 cycles the car through the city's `.reset` points, F6 drops it
+      below the fly camera (`Car::teleport`: ray from y + 1 to y − 3 as the spawn placement, else from 300 m;
+      ground-aligned, at rest; not exercised headless). Open: console)
 - [ ] E-10 Linux build and test; macOS optional
 - [ ] E-11 Entity/scene model for game objects (ECS or equivalent) chosen and documented
 - [x] E-12 Scripting/data-driven layer for tune files (generic `AgeText` loader in Rust or pre-exported JSON):

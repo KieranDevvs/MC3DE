@@ -566,6 +566,25 @@ impl Car {
         self.controller.update_vehicle(dt, queries);
     }
 
+    /// Debug teleport (E-09): places the car at (x, z) with `heading`, on the ground found by a ray from `y` + 1 down
+    /// to `y` − 3 (as the spawn placement FUN_002DCFD8) or, without a hit, from 300 m down; aligned to the ground
+    /// normal, at rest. Returns false when there is no ground.
+    pub fn teleport(&mut self, world: &mut World, at: Vec3, heading: f32) -> bool {
+        let hit = world.ground_hit(at.x, at.z, at.y + 1.0).filter(|(g, _)| *g >= at.y - 3.0).or_else(|| world.ground_hit(at.x, at.z, 300.0));
+        let Some((y, n)) = hit else { return false };
+        let body = &mut world.physics.bodies[self.chassis];
+        body.set_position(Pose::from_parts(Vec3::new(at.x, y, at.z), ground_aligned(heading, Some(n))), true);
+        body.set_linvel(Vec3::ZERO, true);
+        body.set_angvel(Vec3::ZERO, true);
+        if let Some(sim) = &mut self.sim {
+            sim.reset();
+        }
+        if let Some(a) = &mut self.arcade {
+            a.reset();
+        }
+        true
+    }
+
     pub fn reset(&mut self, world: &mut World) {
         let body = &mut world.physics.bodies[self.chassis];
         let (p, r) = self.spawn;

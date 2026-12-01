@@ -307,6 +307,8 @@ fn overview(scene: &Scene) -> FlyCamera {
 struct Game {
     city: Scene,
     car_scene: Option<Scene>,
+    /// Last `.reset` point used by the F5 debug teleport.
+    teleport_index: usize,
     /// Real seconds of the last frame (for per-draw effects the game runs at 60 Hz).
     frame_dt: f32,
     world: Option<World>,
@@ -404,6 +406,7 @@ impl Game {
             debris_rand: sound::GameRand::new(0),
             props: None,
             frame_dt: PHYSICS_DT,
+            teleport_index: 0,
             last_view_proj: None,
         };
         if let Some((city, time, weather)) = game.variant.clone() {
@@ -634,6 +637,36 @@ impl Game {
         self.load_props();
         log::info!("switched to {stem} ({:.1}s)", t.elapsed().as_secs_f32());
         Ok(())
+    }
+
+    /// Debug teleport (E-09): to the next `.reset` point of the city, or (`to_camera`) below the fly camera.
+    fn teleport(&mut self, to_camera: bool) {
+        let (Some(world), Some(car)) = (&mut self.world, &mut self.car) else { return };
+        let (at, heading, name) = if to_camera {
+            (self.fly.position, self.fly.yaw, "fly camera".to_string())
+        } else {
+            let city = self.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
+            let points = self
+                .tune_dir
+                .as_deref()
+                .and_then(|d| std::fs::read_to_string(std::path::Path::new(d).join("city").join(format!("{city}.reset"))).ok())
+                .map(|t| mc3_assets::reset::parse(&t))
+                .unwrap_or_default();
+            if points.is_empty() {
+                log::warn!("teleport: no reset points for {city}");
+                return;
+            }
+            self.teleport_index = (self.teleport_index + 1) % points.len();
+            let p = &points[self.teleport_index];
+            (p.position, p.heading, format!("reset point {} \"{}\"", self.teleport_index, p.name))
+        };
+        if car.teleport(world, at, heading) {
+            self.prev_pose = None;
+            self.accumulator = 0.0;
+            log::info!("teleport: {name} ({:.0}, {:.0}, {:.0})", at.x, at.y, at.z);
+        } else {
+            log::warn!("teleport: no ground at {name}");
+        }
     }
 
     /// Replaces the prop bodies with the current variant's (`<variant>_props_physics.json`), when driving.
@@ -1269,6 +1302,9 @@ impl ApplicationHandler for App {
                             match code {
                                 KeyCode::Escape => event_loop.exit(),
                                 KeyCode::F3 if !event.repeat => self.overlay = !self.overlay,
+                                // Debug teleports (E-09): F5 cycles the car through the city's `.reset` points, F6 drops
+                                // it below the fly camera.
+                                KeyCode::F5 | KeyCode::F6 if !event.repeat => self.game.teleport(code == KeyCode::F6),
                                 KeyCode::KeyP => {
                                     let c = self.game.fly;
                                     println!("--cam {:.1},{:.1},{:.1},{:.3},{:.3}", c.position.x, c.position.y, c.position.z, c.yaw, c.pitch);
