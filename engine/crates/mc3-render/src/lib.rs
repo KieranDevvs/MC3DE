@@ -7,7 +7,7 @@
 use anyhow::{Context, Result};
 use bytemuck::{Pod, Zeroable};
 use glam::Mat4;
-use mc3_assets::{Layer, Scene};
+use mc3_assets::{Layer, Pass, Scene};
 use wgpu::util::DeviceExt;
 
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -47,6 +47,7 @@ struct GpuPrimitive {
 /// Draw call: one primitive for a run of instances (instances of a mesh are contiguous in the instance buffer).
 struct Batch {
     primitive: usize,
+    pass: Pass,
     instances: std::ops::Range<u32>,
 }
 
@@ -64,8 +65,15 @@ struct GpuModel {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ModelId(usize);
 
+struct Pipelines {
+    opaque: wgpu::RenderPipeline,
+    additive: wgpu::RenderPipeline,
+    blend_pass: wgpu::RenderPipeline,
+    blend_fail: wgpu::RenderPipeline,
+}
+
 pub struct Renderer {
-    pipeline: wgpu::RenderPipeline,
+    pipelines: Pipelines,
     camera_buffer: wgpu::Buffer,
     camera_group: wgpu::BindGroup,
     material_layout: wgpu::BindGroupLayout,
@@ -119,9 +127,18 @@ impl Renderer {
             wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2, 4 => Float32x2];
         const INSTANCE_ATTRS: [wgpu::VertexAttribute; 4] =
             wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4];
-        // PS2 city state: alpha test in the shader, then (Cs - Cd) * As + Cd blending, depth written for drawn texels.
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("scene"),
+        // One pipeline per GS render state (city passes from FUN_00256268): fragment entry point (alpha test),
+        // blend equation and depth write.
+        let normal = wgpu::BlendState {
+            color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
+            alpha: wgpu::BlendComponent::REPLACE,
+        };
+        let additive = wgpu::BlendState {
+            color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+            alpha: wgpu::BlendComponent::REPLACE,
+        };
+        let make = |label: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
                 module: &shader,
@@ -144,28 +161,27 @@ impl Renderer {
             primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
+                depth_write_enabled: Some(depth_write),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
             multisample: Default::default(),
             fragment: Some(wgpu::FragmentState {
                 module: &shader,
-                entry_point: Some("fs_main"),
+                entry_point: Some(entry),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: color_format,
-                    blend: Some(wgpu::BlendState {
-                        color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
-                        alpha: wgpu::BlendComponent::REPLACE,
-                    }),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
+                targets: &[Some(wgpu::ColorTargetState { format: color_format, blend, write_mask: wgpu::ColorWrites::ALL })],
             }),
             multiview_mask: None,
             cache: None,
         });
+        let pipelines = Pipelines {
+            opaque: make("opaque", "fs_opaque", None, true),
+            additive: make("additive", "fs_additive", Some(additive), false),
+            blend_pass: make("blend-pass", "fs_blend_pass", Some(normal), true),
+            blend_fail: make("blend-fail", "fs_blend_fail", Some(normal), false),
+        };
 
         let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("camera"),
@@ -186,7 +202,7 @@ impl Renderer {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        Self { pipeline, camera_buffer, camera_group, material_layout, sampler, white, models: Vec::new(), color_format }
+        Self { pipelines, camera_buffer, camera_group, material_layout, sampler, white, models: Vec::new(), color_format }
     }
 
     /// Uploads a scene. Its instance transforms start as the scene's and can be replaced with [`Self::set_instances`].
@@ -252,18 +268,19 @@ impl Renderer {
             }
             mesh_primitives.push(start..primitives.len());
         }
+        // Instances sorted by (pass, mesh): each run of one mesh in one pass is a batch.
         let mut order: Vec<usize> = (0..scene.instances.len()).collect();
-        order.sort_by_key(|&i| scene.instances[i].mesh);
+        order.sort_by_key(|&i| (scene.instances[i].pass, scene.instances[i].mesh));
         let mut batches = Vec::new();
         let mut i = 0;
         while i < order.len() {
-            let mesh = scene.instances[order[i]].mesh;
+            let (mesh, pass) = (scene.instances[order[i]].mesh, scene.instances[order[i]].pass);
             let mut j = i;
-            while j < order.len() && scene.instances[order[j]].mesh == mesh {
+            while j < order.len() && scene.instances[order[j]].mesh == mesh && scene.instances[order[j]].pass == pass {
                 j += 1;
             }
             for primitive in mesh_primitives[mesh].clone() {
-                batches.push(Batch { primitive, instances: i as u32..j as u32 });
+                batches.push(Batch { primitive, pass, instances: i as u32..j as u32 });
             }
             i = j;
         }
@@ -315,16 +332,29 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.camera_group, &[]);
-            for model in self.models.iter().filter(|m| m.visible) {
-                pass.set_vertex_buffer(1, model.instance_buffer.slice(..));
-                for batch in &model.batches {
-                    let p = &model.primitives[batch.primitive];
-                    pass.set_bind_group(1, &model.material_groups[p.material], &[]);
-                    pass.set_vertex_buffer(0, p.vertices.slice(..));
-                    pass.set_index_buffer(p.indices.slice(..), wgpu::IndexFormat::Uint32);
-                    pass.draw_indexed(0..p.index_count, 0, batch.instances.clone());
+            // The game's pass order: 0x2 opaque, 0x4 additive, 0x8 decal, 0x40 blend (FUN_0024A810); non-city
+            // models (default state) after the opaque pass.
+            let p = &self.pipelines;
+            let steps: [(Pass, &wgpu::RenderPipeline); 6] = [
+                (Pass::Opaque, &p.opaque),
+                (Pass::Default, &p.blend_pass),
+                (Pass::Additive, &p.additive),
+                (Pass::Decal, &p.opaque),
+                (Pass::Blend, &p.blend_pass),
+                (Pass::Blend, &p.blend_fail),
+            ];
+            for (step, pipeline) in steps {
+                pass.set_pipeline(pipeline);
+                for model in self.models.iter().filter(|m| m.visible) {
+                    pass.set_vertex_buffer(1, model.instance_buffer.slice(..));
+                    for batch in model.batches.iter().filter(|b| b.pass == step) {
+                        let prim = &model.primitives[batch.primitive];
+                        pass.set_bind_group(1, &model.material_groups[prim.material], &[]);
+                        pass.set_vertex_buffer(0, prim.vertices.slice(..));
+                        pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..prim.index_count, 0, batch.instances.clone());
+                    }
                 }
             }
         }

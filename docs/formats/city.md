@@ -136,21 +136,29 @@ polygon (32 bytes): f32 normal[3], f32 area, u16 vertex[4] (vertex[3] == 0 -> tr
 
 Atlanta: type 9 = the whole drivable city (25,395 vertices, 21,617 polygons -> 33,511 triangles); buildings are
 hollow walled blocks. Type 10 = a small low mesh (191 vertices, 98 quads; near y = 0..7).
-## Render state (alpha test and blending)
+## Render passes and GS state (alpha test, blending)
 
-Single-texture city shaders only bind their texture (`0x2AFDF0`); the GS state comes from the city draw
-setup `FUN_0024ABC0`, which writes the engine's render-state block in scratchpad (`0x70000060..`), turned into
-GS registers by `FUN_002AD1D8`:
+The city draw loop (`FUN_0024A810`) walks render passes as a bitmask (1, 2, 4 ... 0x800) and, per pass, calls
+every registered renderer (18-slot registry `DAT_00615B08`, filled with `FUN_0024A770(slot, renderer)`). The city
+registers an instance renderer (slot 3, 0x10A4 objects) and a placement renderer (slot 2, 0xE19 placements),
+both with pass mask 0x4E. Their begin method (`FUN_00256268`) writes the render-state block in scratchpad
+(`0x70000060..`), which `FUN_002AD1D8` turns into GS registers. Each instance/definition mesh slot is one pass:
 
-| State | Value | GS register |
-|---|---|---|
-| `0x70` alpha test function | 6 | `TEST_1.ATST` = GREATER (ATE = 1, AFAIL = KEEP) |
-| `0x74` alpha reference | 0x6E | `TEST_1.AREF` = (v + (v >> 7)) >> 1 = **0x37** (55/128 = 0.43) |
-| `0x6C` blend set | 0 | `ALPHA_1` = 0x44: (Cs - Cd) * As + Cd (normal alpha blending) |
-| `0x60` cull | 2 / 1 | flipped for mirrored draws (reflections) |
-| `0x84` colour mask | 7 | RGB written |
+| Slot | Content | Pass | `ALPHA_1` | `TEST_1` | Other |
+|---|---|---|---|---|---|
+| +0x14 | buildings, roads | 0x2 | 0x0A: Cs (no blend) | ALWAYS | z write |
+| +0x18 | ground surfaces | 0x2 | 0x0A | ALWAYS | z write |
+| +0x1C | lane lines, markings | 0x8 | 0x0A | ALWAYS | `ABE` off, constant alpha 0 |
+| +0x20 | lamps, glows, light shafts | 0x4 | 0x48: Cs*As + Cd (additive) | ALWAYS | no z write |
+| +0x24 | trees, foliage | 0x40 | 0x44: (Cs - Cd)*As + Cd | GREATER `DAT_00615B3C` | AFAIL = RGB only |
 
-So texels with alpha <= 0.43 are not drawn and the rest blend by alpha. Some road decals have colour (e.g.
-yellow) in alpha-0 texels; that colour is never visible on the PS2. Other render-state slots seen:
-`0x68`, `0x78`, `0x7C`, `0x88`, `0x8C`, `0x90` (z test/write, AFAIL), `0x80`/`0x98` constant colours,
-`0x10C` dirty mask. Layered shaders (window, detail) set their own per-pass state (see the `.shadert` templates).
+Render-state block slots decoded so far: `0x60` cull (2/1, flipped for reflections), `0x68` PRMODE FGE (fog),
+`0x6C` blend set (index -> `ALPHA_1`, or `0x100xx` = raw value `xx`), `0x70` ATST, `0x74` AREF (0..255,
+-> (v + (v >> 7)) >> 1), `0x78` z test, `0x7C` z write (0 -> `ZBUF.ZMSK`), `0x84` colour mask, `0x8C` PRMODE ABE
+(blend enable), `0x90` AFAIL, `0x94` PRMODE IIP, `0x80`/`0x98` constant colours, `0x10C` dirty mask. The city
+default (`FUN_0024ABC0`) is ATST GREATER, AREF 0x6E (-> 0x37 = 0.43), blend set 0; the blend pass's reference
+`DAT_00615B3C` is assumed to be the same until traced.
+
+The engine follows this exactly per placed part (`extras.mc3.pass` in the glTF, `mc3_assets::Pass`), in the
+game's pass order, emulating AFAIL = RGB only with two draws (texels above AREF write depth, the rest do not).
+Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes, that colour is visible.

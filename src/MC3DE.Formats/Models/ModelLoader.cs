@@ -6,7 +6,20 @@ using MC3DE.Formats.Textures;
 namespace MC3DE.Formats.Models;
 
 /// <summary>A mesh part placed in model space, with each material's resolved texture path.</summary>
-public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, IReadOnlyList<string?> MaterialTextures);
+/// <param name="Pass">City render pass (GS state) for the part, or null for the default (see <see cref="CityPass"/>).</param>
+public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, IReadOnlyList<string?> MaterialTextures, CityPass? Pass = null);
+
+/// <summary>
+/// City render passes, from the instance/placement renderers' begin method (FUN_00256268) and the mesh slot each
+/// geometry layer occupies (+0x14..+0x24 in 0x79FF88 instances and 0x7A0090 definitions):
+/// <code>
+/// Opaque   pass 0x2   ALPHA 0x0A (Cs), alpha test ALWAYS, z write      slots +0x14 buildings/roads, +0x18 ground
+/// Decal    pass 0x8   blending off (ABE 0), alpha test ALWAYS          slot  +0x1C lane lines, markings
+/// Additive pass 0x4   ALPHA 0x48 (Cs*As + Cd), ALWAYS, no z write      slot  +0x20 lamps, glows, light shafts
+/// Blend    pass 0x40  ALPHA 0x44 (normal), test GREATER 0x37, AFAIL RGB slot  +0x24 trees, foliage
+/// </code>
+/// </summary>
+public enum CityPass { Opaque, Decal, Additive, Blend }
 
 /// <summary>A model assembled from a .type at one LOD level.</summary>
 public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnlyList<ModelPart> Parts, IReadOnlyList<string> Warnings)
@@ -269,8 +282,7 @@ public sealed class ModelLoader
         PpfPack? pack = null;
         if (TextureArchive is not null)
         {
-            string ppfName = Path.ChangeExtension(path, ".ppf");
-            if (TextureArchive.Entries.FirstOrDefault(e => e.Name.Equals(ppfName, StringComparison.OrdinalIgnoreCase)) is { } pe)
+            if (CityTexturePack(TextureArchive, path) is { } pe)
                 pack = new PpfPack(TextureArchive.Read(pe));
         }
         int texturedMaterials = 0, untexturedMaterials = 0;
@@ -332,15 +344,12 @@ public sealed class ModelLoader
             if (BitConverter.ToUInt32(data, o) != CityInstanceVtable) continue;
             var centre = new Vector3(BitConverter.ToSingle(data, o + 4), BitConverter.ToSingle(data, o + 8), BitConverter.ToSingle(data, o + 12));
             if (!float.IsFinite(centre.X) || centre.Length() > 20000) continue;
-            int mesh = -1;
-            for (int f = 0x14; f <= 0x34 && mesh < 0; f += 4)
-            {
-                uint p = BitConverter.ToUInt32(data, o + f);
-                if (p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length && headers.Contains(Reb(p))) mesh = Reb(p);
-            }
-            if (mesh < 0) continue;
+            // Mesh slots +0x14..+0x24 are separate geometry layers of the block (not LODs), each drawn in its own
+            // render pass (see CityPass). Draw them all.
+            var meshes = MeshSlots(o);
+            if (meshes.Count == 0) continue;
             instances++;
-            AddPart(mesh, Matrix4x4.CreateTranslation(centre));
+            foreach (var (mesh, pass) in meshes) AddPart(mesh, Matrix4x4.CreateTranslation(centre), pass);
         }
 
         // Placed instanced buildings: records { tag 0x7A00B8, +0x08 radius, +0x10 3x3 rotation (rows), +0x34
@@ -356,13 +365,8 @@ public sealed class ModelLoader
             for (int k = 0; k <= 0x60 && def + k + 0x40 <= data.Length; k += 8)
                 if (BitConverter.ToUInt32(data, def + k) == CityInstanceDefTag) { obj = def + k; break; }
             if (obj < 0) continue;
-            int mesh = -1;
-            for (int f = 0x14; f <= 0x34 && mesh < 0; f += 4)
-            {
-                uint p = BitConverter.ToUInt32(data, obj + f);
-                if (p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length && headers.Contains(Reb(p))) mesh = Reb(p);
-            }
-            if (mesh < 0) continue;
+            var defMeshes = MeshSlots(obj);
+            if (defMeshes.Count == 0) continue;
             float F(int k) => BitConverter.ToSingle(data, o + k);
             var transform = new Matrix4x4(
                 F(0x10), F(0x14), F(0x18), 0,
@@ -373,10 +377,23 @@ public sealed class ModelLoader
             // Mesh vertices are relative to the definition's local centre (as for 0x79FF88 instances).
             var localCentre = new Vector3(BitConverter.ToSingle(data, obj + 4), BitConverter.ToSingle(data, obj + 8), BitConverter.ToSingle(data, obj + 12));
             placements++;
-            AddPart(mesh, Matrix4x4.CreateTranslation(localCentre) * transform);
+            foreach (var (mesh, pass) in defMeshes) AddPart(mesh, Matrix4x4.CreateTranslation(localCentre) * transform, pass);
         }
 
-        void AddPart(int mesh, Matrix4x4 transform)
+        List<(int Mesh, CityPass Pass)> MeshSlots(int obj)
+        {
+            var list = new List<(int, CityPass)>();
+            for (int f = 0x14; f <= 0x24; f += 4)
+            {
+                uint p = BitConverter.ToUInt32(data, obj + f);
+                if (p < baseAddr || p - baseAddr + 0x80 >= (uint)data.Length || !headers.Contains(Reb(p))) continue;
+                var pass = f switch { 0x1C => CityPass.Decal, 0x20 => CityPass.Additive, 0x24 => CityPass.Blend, _ => CityPass.Opaque };
+                if (!list.Exists(x => x.Item1 == Reb(p))) list.Add((Reb(p), pass));
+            }
+            return list;
+        }
+
+        void AddPart(int mesh, Matrix4x4 transform, CityPass pass)
         {
             if (!cache.TryGetValue(mesh, out var m))
             {
@@ -392,11 +409,25 @@ public sealed class ModelLoader
                 untexturedMaterials += texList.Count(t => t is null);
                 meshTextures[mesh] = texList;
             }
-            parts.Add(new ModelPart($"0x{mesh:x}", m, transform, texList));
+            parts.Add(new ModelPart($"0x{mesh:x}", m, transform, texList, pass));
         }
         warnings.Add($"{instances} instances, {placements} placements, {cache.Count} meshes, {texturedMaterials} textured / {untexturedMaterials} untextured materials, {bakedLayers} layers baked" +
                      (pack is null ? " (TEXTURE.DAT .ppf not loaded)" : ""));
         return new Model($"{path}:city", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) { Layers = layers };
+    }
+
+    /// <summary>
+    /// The streamed texture pack for a city variant. Only the midnight packs carry data (dawn/dusk entries are
+    /// missing, 12-byte stubs or small): every variant streams from <c>&lt;city&gt;_midnight_&lt;weather&gt;.ppf</c>
+    /// (stream references always name pack 123), so fall back to it.
+    /// </summary>
+    public static ArchiveEntry? CityTexturePack(IGameArchive textures, string cityPath)
+    {
+        ArchiveEntry? Find(string name) => textures.Entries.FirstOrDefault(e => e.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        string exact = Path.ChangeExtension(cityPath, ".ppf").Replace('\\', '/');
+        if (Find(exact) is { } e && e.Size >= 0x1000) return e;
+        var m = System.Text.RegularExpressions.Regex.Match(exact, @"^(.*/[a-z]+)_(dawn|dusk|midnight)_([a-z]+)\.ppf$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return m.Success ? Find($"{m.Groups[1].Value}_midnight_{m.Groups[3].Value}.ppf") : null;
     }
 
     private readonly Dictionary<string, PpfPack> _ppf = new(StringComparer.OrdinalIgnoreCase);

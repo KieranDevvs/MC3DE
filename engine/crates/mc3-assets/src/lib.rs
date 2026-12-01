@@ -61,8 +61,25 @@ pub struct Mesh {
     pub primitives: Vec<Primitive>,
 }
 
+/// GS render pass of a placed part (city: from the mesh slot; see `CityPass` in the .NET tooling).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Pass {
+    /// Non-city models: alpha test 0x37 + normal blending.
+    #[default]
+    Default,
+    /// Pass 0x2: opaque, alpha ignored, z write (buildings, roads, ground).
+    Opaque,
+    /// Pass 0x4: additive Cs*As + Cd, no z write (lamps, glows, light shafts).
+    Additive,
+    /// Pass 0x8: opaque, blending off (lane lines, markings).
+    Decal,
+    /// Pass 0x40: normal blend, alpha test GREATER 0x37, failing texels write colour but not depth (foliage).
+    Blend,
+}
+
 #[derive(Clone, Debug)]
 pub struct Instance {
+    pub pass: Pass,
     pub mesh: usize,
     pub transform: Mat4,
     /// glTF node name (the tooling writes the source path, e.g. "resources/vehicle/tire.ppf#40").
@@ -160,7 +177,20 @@ impl Scene {
 fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
     let transform = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
     if let Some(mesh) = node.mesh() {
-        out.push(Instance { mesh: mesh.index(), transform, name: node.name().unwrap_or_default().to_owned() });
+        let pass = node
+            .extras()
+            .as_ref()
+            .and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok())
+            .and_then(|v| v["mc3"]["pass"].as_str().map(str::to_owned))
+            .map(|p| match p.as_str() {
+                "opaque" => Pass::Opaque,
+                "additive" => Pass::Additive,
+                "decal" => Pass::Decal,
+                "blend" => Pass::Blend,
+                _ => Pass::Default,
+            })
+            .unwrap_or_default();
+        out.push(Instance { mesh: mesh.index(), transform, name: node.name().unwrap_or_default().to_owned(), pass });
     }
     for child in node.children() {
         collect_instances(&child, transform, out);

@@ -16,11 +16,16 @@ controls, at any resolution and frame rate, with no PS2 code or emulation at run
 **Architecture (decided):** Rust engine (`engine/`, wgpu: Vulkan/DX12/Metal/GL); .NET tooling (`src/`) reads the
 disc and exports engine assets. No game data or decompiled game code in the repository.
 
-## Current milestone: Drive in Atlanta
+## Current milestone: The Complete World
+
+All four cities (Atlanta, Detroit, San Diego, Tokyo) rendered completely, with sky, fog and the nine
+time-of-day/weather variants, switchable at runtime. Items: F-32, R-05, F-35, F-41, R-14, W-01.
+
+## Done: Drive in Atlanta
 
 Free-roam Atlanta with the complete city, a player car on the city collision, keyboard/gamepad driving and
 the game's chase camera. **Status: playable first version reached** (drive the 350Z around Atlanta); remaining
-for the milestone: the missing ground patches (F-32) and engine-side car selection/export convenience. Items: F-32, F-36, F-61 (partial), R-05 (Atlanta), I-01, V-01, V-03, K-01.
+for the milestone moved to The Complete World (F-32 ground patches). Items: F-32, F-36, F-61 (partial), R-05 (Atlanta), I-01, V-01, V-03, K-01.
 The physics model starts simple (V-02 parity comes from X-08 later).
 
 ---
@@ -72,9 +77,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 ### City (four cities: Atlanta, Detroit, San Diego, Tokyo)
 - [x] F-30 City resident `.pck`: mesh headers, instance table (651 instances in Atlanta), material tables
 - [x] F-31 City shaders parsed per type: simple, window (UV2 layer), detail (tiled alpha grain)
-- [ ] F-32 City geometry not referenced by the instance table (partial: placed instances `0x7A00B8` -> `0x7A0090`
-      definitions decoded, 3,601 placements of 231 shared buildings/roads/trees; Atlanta 434,670 triangles. Still
-      missing: some ground patches and floating tower sections; lower LODs unused)
+- [ ] F-32 City geometry not referenced by the instance table (partial: all five mesh slots of `0x79FF88`
+      instances and `0x7A0090` placement definitions are drawn (1,350 of 1,353 meshes; they are geometry layers per
+      pass, not LODs); Atlanta shows ground, parks, markings, foliage and lights. Some block interiors still black)
 - [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
 - [ ] F-34 Remaining city shader types (`0x007A1FC8` tint, `0x007B21F8`, `water`, `road_reflector`, texture
       scroll/animation, light shafts, flare light maps, specular)
@@ -200,8 +205,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-06 Frustum culling, LOD selection, PVS/occlusion (F-37), draw-call batching
 - [ ] R-07 Texture mipmaps and anisotropic filtering
 - [ ] R-08 Alpha cutout and alpha-blended materials (foliage, fences, glass, decals) with correct sorting
-      (partial: **city single-texture materials exact**: GS state from FUN_0024ABC0 = alpha test GREATER 0x37 +
-      (Cs-Cd)*As+Cd blending. Open: draw-order parity (engine batches by mesh), car/prop/fx shader states)
+      (partial: **city exact**: per-pass GS state from the city renderers (opaque, additive, decal, blend with
+      AFAIL RGB) applied per mesh slot in the game's pass order. Open: car/prop/fx shader states, blend-pass AREF
+      `DAT_00615B3C` traced)
 - [ ] R-09 All city shader types (F-34): water, reflectors, scrolling/animated textures, light shafts, specular
 - [ ] R-10 Daytime window reflections (`city_window_daytime`: env-map + `city_reflect_ci`)
 - [ ] R-11 Car paint (`carpaint`, 3-pass, metal flake, fresnel env-map), chrome, glass, decals, vinyls, carbon fibre

@@ -14,6 +14,7 @@ namespace MC3DE.Formats.Models;
 /// <c>extras.mc3 = { kind: "window"|"detail", layerTexture, tint[4], layerScale[2] }</c>:
 /// window = <c>base + layer(TEXCOORD_1) * tint * base.a</c>; detail = <c>base * (1 - layer(TEXCOORD_0 * scale).a)</c>.</para>
 /// Nodes may have mirroring (negative determinant) transforms; per glTF, their winding is reversed.
+/// City nodes carry <c>extras.mc3.pass</c> = opaque | decal | additive | blend (see <see cref="CityPass"/>).
 /// </summary>
 public static class GltfExporter
 {
@@ -138,6 +139,8 @@ public static class GltfExporter
             }
             var t = part.Transform;
             var node = new JsonObject { ["mesh"] = mi, ["name"] = part.MeshPath };
+            if (part.Pass is { } pass)
+                node["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["pass"] = pass.ToString().ToLowerInvariant() } };
             if (!t.IsIdentity)
                 node["matrix"] = new JsonArray(t.M11, t.M12, t.M13, t.M14, t.M21, t.M22, t.M23, t.M24,
                                                t.M31, t.M32, t.M33, t.M34, t.M41, t.M42, t.M43, t.M44);

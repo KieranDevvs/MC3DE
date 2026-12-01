@@ -57,8 +57,42 @@ fn vs_main(v: VertexIn) -> VertexOut {
     return out;
 }
 
+// Fragment entry points, one per GS render pass (city passes from FUN_00256268; see mc3_assets::Pass).
+// Blending is configured on the pipeline; these choose the alpha test and the alpha output.
+
 @fragment
-fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+fn fs_opaque(in: VertexOut) -> @location(0) vec4<f32> {
+    // Pass 0x2 / 0x8: ALPHA = Cs (or ABE off), alpha test ALWAYS.
+    return vec4<f32>(shade(in).rgb, 1.0);
+}
+
+@fragment
+fn fs_additive(in: VertexOut) -> @location(0) vec4<f32> {
+    // Pass 0x4: ALPHA 0x48 = Cs * As + Cd (pipeline blend SrcAlpha, One), alpha test ALWAYS.
+    return shade(in);
+}
+
+@fragment
+fn fs_blend_pass(in: VertexOut) -> @location(0) vec4<f32> {
+    // Pass 0x40 / default: alpha test GREATER AREF; passing texels blend and write depth.
+    let c = shade(in);
+    if (c.a <= material.alpha_ref) {
+        discard;
+    }
+    return c;
+}
+
+@fragment
+fn fs_blend_fail(in: VertexOut) -> @location(0) vec4<f32> {
+    // Pass 0x40 with AFAIL = RGB_ONLY: failing texels still blend colour but write no depth.
+    let c = shade(in);
+    if (c.a > material.alpha_ref) {
+        discard;
+    }
+    return c;
+}
+
+fn shade(in: VertexOut) -> vec4<f32> {
     let base_sample = textureSample(base_tex, tex_sampler, in.uv0);
     let window_sample = textureSample(layer_tex, tex_sampler, in.uv1);
     let detail_sample = textureSample(layer_tex, tex_sampler, in.uv0 * material.scale);
@@ -72,16 +106,11 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         let light = max(dot(n, normalize(vec3<f32>(0.4, 1.0, 0.3))), 0.0);
         base = vec4<f32>(base.rgb * (0.35 + 0.65 * abs(light)) * (0.75 + 0.25 * abs(n.y)), base.a);
     }
-    // Single-texture materials use the GS state the city draw sets (FUN_0024ABC0, applied by FUN_002AD1D8):
-    // TEST_1 ATE=1, ATST=GREATER, AREF=0x37 (55/128): texels with alpha <= 0.43 are not drawn;
-    // ALPHA_1 = 0x44: (Cs - Cd) * As + Cd, i.e. normal alpha blending for the rest.
-    // Layered materials use base alpha as the window mask instead (their passes set their own state).
+    // Source alpha As for single-texture materials (texture x vertex alpha; 1.0 = PS2 0x80). Layered materials
+    // use base alpha as the window mask instead (their passes set their own state), so they report 1.
     var alpha = 1.0;
     if (material.kind == 0u && (material.flags & 1u) != 0u) {
         alpha = base.a * in.color.a;
-        if (alpha <= material.alpha_ref) {
-            discard;
-        }
     }
     var rgb = base.rgb * in.color.rgb;
     if (material.kind == 1u) {
