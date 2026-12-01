@@ -55,7 +55,8 @@ runs. The reward and condition item types are the ones the file's comment block 
 NITRO, SST, RACE_C, MONEY, SQ, BO, 2WD, IAC, ZONE, AGRO, ROAR, AI_*, PERF, VISUAL, RAINY_C, CLOUDY_C, GENERIC, task
 types; conditions R, H, C, IR, VP, VAI, CO_MIN, SQ, CPC_MIN, LOGO, FILLER, TCPC_MIN, tasks, GENERIC). Several rows
 for one reward exist in the data (e.g. three for `Chopper_1_part_1`); how rows combine is in the evaluation code,
-not traced yet. The two weather rewards match the cruise weather checks: career flags 0x14 / 0x15 (above).
+not traced yet. Whether `RAINY_C` / `CLOUDY_C` are the career flags 0x14 / 0x15 checked by the cruise weather roll is not
+confirmed (the type-name table of vt+0x10 is not traced).
 
 ## `tune.sidequests` (fields FUN_004D1418)
 
