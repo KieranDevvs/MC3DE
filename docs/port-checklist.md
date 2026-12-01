@@ -118,8 +118,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       (0x591048) sets +0x154 FOV offset = 0 and +0x158 distance scale = 1, and the constructor FUN_005917F8 / reset
       0x591C18 zero +0x1B4 (no other writers). The FOV is vertical with the display aspect (FUN_005311F0 /
       FUN_00527DE0, camera.md "Projection"). The collision sweep radius is
-      traced (near 0.5 from FUN_0031EC58 · |(tan·aspect, tan)| + CollideFudge, default 0.1). Open: the jolt (its
-      trigger, +0x150, is set by impacts not traced yet) and the far plane (600 in FUN_0031EC58; the engine keeps
+      traced (near 0.5 from FUN_0031EC58 · |(tan·aspect, tan)| + CollideFudge, default 0.1). The jolt is inert in
+      play (its timer +0x150 is never started for these cameras, camera.md). Open: the far plane (600 in FUN_0031EC58; the engine keeps
       20 km until the city's own draw-distance handling is traced)
 - [ ] GU-08 Fog (now traced, city.md: FUN_00257D78 / FUN_002AE4F8): linear from `fog_start` to `fog_end`, capped at
       `fog_clamp` (the earlier 1 − clamp scale was wrong); every city pass has PRMODE FGE (FUN_00256268), so additive
@@ -852,8 +852,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       target; the whole car model is hidden in POV (the 0x2FEF48 path that still runs is not traced). LOOKBACK
       (FUN_00515900) is ported: held, the POV looks back (ReverseOffset, yaw π) or the view cuts to the `_reverse`
       camera; released, it cuts back (the chase camera object is kept and re-activated: a one-step snap). Missing tune
-      fields take the traced camTrackCS constructor values (FUN_0051C580). Not ported: the random airborne
-      reverse-camera yaw (player +0x50, not traced who sets it), FUN_0051C208 on release, the POV jolt / jitter)
+      fields take the traced camTrackCS constructor values (FUN_0051C580). The random airborne reverse-camera
+      yaw is ported (player +0x50 from options +0x288, default 1). The jolt and POVJitterAmp are inert in play
+      (camera.md). Not ported: FUN_0051C208 on release)
 - [ ] K-02 Camera effects (`camfx`), shake, speed FOV
 - [ ] K-03 Story cutscenes played in-engine with audio and subtitles
 - [x] K-04 PSS video playback (intro, tutorials, story, rewards) — decode MPEG-2 or pre-convert in tooling:

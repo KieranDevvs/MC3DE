@@ -732,7 +732,9 @@ impl Game {
     /// LOOKBACK held / released (FUN_00515900, for player cameras 0..4): the POV looks back (+0x144 = −1, ReverseOffset)
     /// or the view cuts (FUN_0031F088, no blend) to the reverse camera; on release the POV looks forward again or the
     /// view cuts back to the camera of slot 9 + index. A cut activates the new camera (a one-step snap).
-    /// Interim (K-01): the random ±22.5..67.5° reverse-camera yaw (player +0x50 == 1 while airborne) is not ported.
+    /// While airborne (car vt+0x38 > 0) with player +0x50 == 1, the reverse camera gets a random yaw of
+    /// ±(22.5° + 45°·r) from two `rand()` draws. Player +0x50 = (options +0x288[player] − 1) < 2 (0x515094), and
+    /// the options reset FUN_004BC790 sets +0x288 = 1, so it is on.
     fn look_back(&mut self, held: bool) {
         self.looking_back = held;
         let Some(chase) = &mut self.chase else { return };
@@ -745,6 +747,16 @@ impl Game {
             let Some(tune) = self.reverse_tune.clone() else { return };
             let mut rev = ChaseCamera::new(tune, 0.0);
             rev.aspect = chase.aspect;
+            let airborne = match (&self.world, &self.car) {
+                (Some(world), Some(car)) => 0.0 < car.camera_input(world).airtime,
+                _ => false,
+            };
+            if airborne {
+                let a = self.debris_rand.next() as f32 * 3.0517578e-05;
+                let b = self.debris_rand.next() as f32 * 3.0517578e-05;
+                let yaw = a * 0.7853981 + 0.3926991;
+                rev.manual_yaw = if b + b - 1.0 < 0.0 { -yaw } else { yaw };
+            }
             if let (Some(world), Some(car)) = (&self.world, &self.car) {
                 step_camera(&mut rev, car, world);
             }

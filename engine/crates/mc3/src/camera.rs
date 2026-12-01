@@ -235,7 +235,7 @@ fn unwrap_near(reference: f32, a: f32) -> f32 {
 }
 
 /// The game's chase camera (camTrackCS over the base tracker FUN_00591C30), for free driving. ReverseOn and
-/// MinMaxOn are 0 in every shipped tune, so those stages never run. Not ported: the jolt (needs the impact trigger),
+/// MinMaxOn are 0 in every shipped tune, so those stages never run. The jolt is inert in play (its timer is never started, camera.md). Not ported:
 /// fluid and zone/powerup modifiers (GU-07).
 pub struct ChaseCamera {
     pub tune: ChaseTune,
@@ -266,6 +266,9 @@ pub struct ChaseCamera {
     pov_frame: (Vec3, Vec3),
     /// POV +0x144 == −1: looking back (LOOKBACK, FUN_00515900).
     pub look_back: bool,
+    /// +0x1DC → +0x14: an extra yaw of the goal about the look-at (FUN_00592320, with ReverseOn 0 it is used as set);
+    /// LOOKBACK gives the reverse camera a random one while airborne.
+    pub manual_yaw: f32,
 }
 
 /// A sphere sweep for the camera collision: (origin, motion, radius) → fraction of the motion at the first hit.
@@ -296,6 +299,7 @@ impl ChaseCamera {
             pov_pitch: 0.0,
             pov_frame: (-Vec3::Z, Vec3::Y),
             look_back: false,
+            manual_yaw: 0.0,
         }
     }
 
@@ -500,6 +504,10 @@ impl ChaseCamera {
             if axis != Vec3::ZERO {
                 goal = look + glam::Quat::from_axis_angle(axis, -self.hill) * (goal - look);
             }
+        }
+        // Then by the yaw +0x1DC → +0x14 about up (FUN_0023F510 with DAT_006BBC40 = (0, 1, 0)).
+        if self.manual_yaw != 0.0 {
+            goal = look + glam::Quat::from_rotation_y(self.manual_yaw) * (goal - look);
         }
         if goal.y < look.y {
             goal.y = look.y;
@@ -754,5 +762,24 @@ mod blend_tests {
         let t = ChaseTune::from_tune(&Tune::default());
         assert_eq!((t.blend_time, t.dist_scale, t.dist_min, t.dist_max), (0.33, 0.7, 5.0, 7.0));
         assert_eq!(t.offset, Vec3::new(0.0, 0.2, 6.0));
+    }
+
+    #[test]
+    fn manual_yaw_turns_the_goal_about_the_look_at() {
+        let t = Tune::parse("camTrackCS {
+  ApproachOn 0
+  HillLerp 0
+  TrackTo 0 1.5 0
+  Offset 0 0 6
+}
+");
+        let car = CameraInput { pose: Mat4::IDENTITY, ..Default::default() };
+        let mut cam = ChaseCamera::new(ChaseTune::from_tune(&t), 0.0);
+        cam.update(&car, 1.0 / 60.0);
+        let rel = cam.position - cam.target;
+        cam.manual_yaw = std::f32::consts::FRAC_PI_2;
+        cam.update(&car, 1.0 / 60.0);
+        let turned = glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2) * rel;
+        assert!((cam.position - cam.target - turned).length() < 1e-3, "{:?} vs {:?}", cam.position - cam.target, turned);
     }
 }

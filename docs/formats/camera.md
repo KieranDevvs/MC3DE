@@ -102,7 +102,14 @@ reverse; +0xC0 moves toward it at AppInc/s (rising) or AppDec/s (falling); +0xBC
   unwrapped to within π; LookAt (+0xE0) blends the goal angles toward the angles that look from the current
   position at the look-at; then each angle approaches at AppRot (+0xB4; AppXRot +0xB8 for the first axis when
   non-zero) with minimum AppRotMin (+0xC8); FUN_0023FEF0 rebuilds the matrix.
-- vtable +0x3C (FUN_00591060): the jolt, a random shake of JoltAmplitude decaying over JoltDuration.
+- vtable +0x3C (FUN_00591060): the jolt. While the timer +0x150 > 0: r = rand()/32768,
+  c = cos(πr) (1 at r ≤ 0, −1 at r ≥ 1), and the camera position +0x34 moves by −c · (+0x150 / JoltDuration) ·
+  JoltAmplitude along the goal's x row (+0xF0); the timer drops by 1/60 to 0. Nothing starts it in play: the only
+  writes of +0x150 in the camera classes are zeroes (constructor 0x590F90, activations 0x5913B0 / 0x591C08), and the
+  one setter (0x591058, falling into FUN_00591060) has no caller or table reference. JoltDuration / JoltAmplitude are
+  read elsewhere only by the special cameras (e.g. 0x515E50 passes them to the camFX shake FUN_005194C8). So the
+  jolt is inert for the chase, reverse and POV cameras. `POVJitterAmp` (+0x17C) has no reader in the camera classes
+  either (the +0x17C writes in FUN_00514668 are on the special camera of slot 16).
 
 **Helpers:**
 - FUN_005A2370(target, min, max, rate, cam, &cur, &vel): err = |target − cur|; step = err²/min inside `min`,
@@ -132,7 +139,7 @@ Type 2 only flags a hit at the camera's own position.
 
 ChaseCamera follows the traced free-driving path: sense of speed, hill pitch, goal, approach rates, position and
 angle smoothing and the near/far distance limit, once per physics step. Collision type 1 is ported with a Rapier sphere sweep
-(World::sweep_sphere). Not ported (GU-07): the reverse turn-round, MinMax, jolt, the airborne velocity direction, fluid and zone/powerup FOV modifiers. +0x154 (FOV offset) = 0 and +0x158 (distance scale) = 1 are set by the
+(World::sweep_sphere). Not ported (GU-07): the reverse turn-round, MinMax, the airborne velocity direction, fluid and zone/powerup FOV modifiers. +0x154 (FOV offset) = 0 and +0x158 (distance scale) = 1 are set by the
 base reset at 0x591048, and +0x1B4 (extra pitch) is only ever zeroed (FUN_005917F8, 0x591C18).
 
 ## Projection (FOV is vertical)
@@ -217,7 +224,10 @@ or with an index above 4. FUN_0031F308(manager, cam) is 1 when the camera is cur
 - **Held:** index 0 (POV): POV +0x144 = −1 and +0xD4 = 1 (look back with ReverseOffset, yaw π, snap). Otherwise,
   unless the reverse camera is already current: when player +0x50 == 1 and the car's vt+0x38 (airtime) > 0 the
   reverse camera's +0x1DC → +0x14 gets a random yaw ±(22.5° + 45°·r) (LCG DAT_006D5558 · 0x343FD + 0x269EC3),
-  else +0x1DC → +0x10..+0x1C are zeroed; then a cut to the reverse camera (FUN_0031F088).
+  else +0x1DC → +0x10..+0x1C are zeroed; then a cut to the reverse camera (FUN_0031F088). Player +0x50 =
+  (options 0x6E0398 +0x288[player] − 1) < 2 (0x515094, via FUN_004BD9A0); the options reset FUN_004BC790 sets
+  +0x288 = 1, so the random yaw is on. FUN_00592320 turns the reverse camera's goal about the look-at by that yaw
+  about up (FUN_0023F510; with ReverseOn 0, as in all 94 `_reverse` tunes, it stays as set).
 - **Released:** in manager mode 3 with the reverse camera current, a cut to +0x3C; POV: +0x144 = 0 and +0xD4 = 1;
   otherwise, when the reverse camera is current, its +0x1DC fields are zeroed and the view cuts back to slot 9 +
   index. Both paths may call FUN_0051C208(player +0x284) (not traced).
