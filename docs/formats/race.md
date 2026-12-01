@@ -40,7 +40,12 @@ DAT_007141B0; style 9 for race type 0x14, else 0), 8 marker part states +0x74.. 
 state 1 ramps at 10/s then becomes 3, state 2 ramps at 4/s then 0), defaults +0x6C = 5.0, +0x70 = 300.0, +0xF4 =
 0.3. FUN_003C9E30 drops the marker onto the ground with a vertical ray (±1 m around its y). The race draw
 FUN_003CB6E8 culls the marker with a sphere of radius b over the height c/2 and fades it between 255 and 275 m from
-the camera (65025..75625 m²). The pass test (racer progress) is not traced yet.
+the camera (65025..75625 m²). The pass test (racer progress) is not traced yet: it is not in the marker methods,
+the race draw, the .rac parser, FUN_003DD5F0 / FUN_003E1F88, or the car wrapper's readers of +0x34..+0x48.
+
+Random races (packed checkpoints DAT_006C2D20, 6 bytes each, set by FUN_003161F0 from FUN_003D3A68): a = byte 5,
+b = a + a/3 (a + 5 when a ≥ 15), c = byte 6, position from the road graph (byte 4 / 255 along road ushort 2,
+FUN_00501EB8), +0x128 = 5.0. So b, the marker radius, follows a, which reads as a road half-width.
 
 ## `.rinf`
 
