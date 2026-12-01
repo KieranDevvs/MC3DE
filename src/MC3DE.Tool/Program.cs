@@ -444,6 +444,8 @@ audio.SetAction(r =>
             var va = MC3DE.Formats.Vehicles.VehicleAudio.Read(pkg.Read(main));
             if (va is null) { Console.WriteLine($"{vp}: no vehAudio record"); continue; }
             File.WriteAllText(Path.Combine(outDir, "vehicles", vp + ".json"), System.Text.Json.JsonSerializer.Serialize(va, json));
+            var physics = MC3DE.Formats.Vehicles.VehiclePhysics.Read(pkg.Read(main));
+            if (physics is not null) File.WriteAllText(Path.Combine(outDir, "vehicles", vp + ".physics.json"), System.Text.Json.JsonSerializer.Serialize(physics, json));
             cars++;
         }
         Console.WriteLine($"vehicle audio: {cars} cars");

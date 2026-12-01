@@ -6,6 +6,12 @@ Decompile it all with `./tools/ghidra/run-headless.ps1 -Script DecompileRange.ja
 
 ## Tune data (car pack, registration FUN_00261628)
 
+The pack root has two car-sim tunes (+0xB4 stock, +0xB8 fully upgraded; tag 0x7A1BB8) and two arcade tunes
+(+0xBC / +0xC0; tag 0x7A1AF0). The game blends each pair with t = max(0, (s8)carcfg +0xDD / 100) (FUN_002C2FF0 /
+FUN_002C41EC → FUN_002E2290 → FUN_002E0308 and FUN_002D8200). The engine, transmission, drivetrain and axle blocks
+have no tag; the wheel and aero blocks start with one. mc3de audio exports both sets to ehicles/<vp>.physics.json
+(MC3DE.Formats VehiclePhysics).
+
 | Offset | Field | Type |
 |---|---|---|
 | +0x24 | Mass | float |

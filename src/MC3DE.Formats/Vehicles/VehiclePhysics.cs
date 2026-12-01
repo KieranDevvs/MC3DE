@@ -1,0 +1,131 @@
+using System.Buffers.Binary;
+
+namespace MC3DE.Formats.Vehicles;
+
+/// <summary>
+/// A car's physics tune from its vehicle pack (see docs/formats/vehicle-physics.md). The pack root holds two car-sim
+/// tunes (+0xB4 stock, +0xB8 fully upgraded; tag 0x7A1BB8) and two arcade tunes (+0xBC / +0xC0; tag 0x7A1AF0). The
+/// game blends each pair by max(0, carcfg +0xDD / 100) (FUN_002C2FF0 → FUN_002E2290). Field offsets come from the
+/// tune registrations: car-sim FUN_00261628, engine FUN_00263208, transmission FUN_00267738, drivetrain FUN_002624C0,
+/// wheel FUN_0026B078, axle FUN_0026C4E0, aero FUN_0026BC60, arcade FUN_002D85A0.
+/// Each block is exported as name → value(s), so the engine reads fields by their game names.
+/// </summary>
+public static class VehiclePhysics
+{
+    public const uint CarSimTag = 0x007A1BB8, ArcadeTag = 0x007A1AF0;
+
+    private static readonly (string Name, int Offset, int Count)[] CarSim =
+    [
+        ("ModelOffset", 0x0C, 3), ("CenterOfMass", 0x18, 3), ("Mass", 0x24, 1), ("Size", 0x28, 3), ("InertiaBox", 0x34, 3),
+        ("BoundFriction", 0x40, 1), ("BoundElasticity", 0x44, 1), ("BoundGravity", 0x48, 1), ("AirGravity", 0x4C, 1),
+    ];
+
+    private static readonly (string Name, int Offset, int Count)[] Engine =
+    [
+        ("AngInertia", 0x00, 1), ("MaxHorsePower", 0x04, 1), ("IdleRPM", 0x08, 1), ("OptRPM", 0x0C, 1), ("MaxRPM", 0x10, 1),
+        ("EngageRPM", 0x14, 1), ("GCL", 0x18, 1), ("GearChangeThrottle", 0x1C, 1), ("BoostDuration", 0x20, 1), ("BoostHP", 0x24, 1),
+    ];
+
+    private static readonly (string Name, int Offset, int Count)[] Trans =
+    [
+        ("Reverse", 0x04, 1), ("Low", 0x08, 1), ("High", 0x0C, 1), ("UpshiftBias", 0x10, 1), ("DownshiftBiasMin", 0x14, 1),
+        ("DownshiftBiasMax", 0x18, 1), ("GearBias", 0x20, 1), ("GearChangeTime", 0x24, 1),
+    ];
+
+    private static readonly (string Name, int Offset, int Count)[] Drivetrain =
+        [("AngInertia", 0x00, 1), ("BrakeDynamicCoef", 0x04, 1), ("BrakeStaticCoef", 0x08, 1)];
+
+    private static readonly (string Name, int Offset, int Count)[] Wheel =
+    [
+        ("TireDispLimitLat", 0x0C, 1), ("TireDispLimitLong", 0x10, 1), ("TireDampCoefLat", 0x14, 1), ("TireDampCoefLong", 0x18, 1),
+        ("SurfaceDragCoefLat", 0x1C, 1), ("SurfaceDragCoefLong", 0x20, 1), ("SteeringLimit", 0x24, 1), ("CamberLimit", 0x28, 1),
+        ("WobbleLimit", 0x2C, 1), ("AxleLimit", 0x30, 1), ("BrakeCoef", 0x34, 1), ("HandbrakeCoef", 0x38, 1), ("SteeringOffset", 0x3C, 1),
+        ("TravelLimit", 0x40, 1), ("TravelExtent", 0x44, 1), ("SuspensionOffset", 0x48, 1), ("SuspensionLimit", 0x4C, 1),
+        ("SuspensionExtent", 0x50, 1), ("SuspensionClamp", 0x54, 1), ("SuspensionFactor", 0x58, 1), ("SuspensionDampCoef", 0x5C, 1),
+        ("SuspensionDampFactor", 0x60, 1), ("OptimumSlipPercent", 0x64, 1), ("StaticFric", 0x68, 1), ("SlidingFric", 0x6C, 1),
+    ];
+
+    private static readonly (string Name, int Offset, int Count)[] Axle = [("TorqueCoef", 0x00, 1), ("DampCoef", 0x04, 1)];
+
+    private static readonly (string Name, int Offset, int Count)[] Aero =
+        [("AngCDamp", 0x04, 3), ("AngVelDamp", 0x10, 3), ("AngVel2Damp", 0x1C, 3), ("Drag", 0x28, 1), ("Down", 0x2C, 1)];
+
+    private static readonly (string Name, int Offset, int Count)[] Arcade =
+    [
+        ("Turn", 0x0C, 1), ("Drift", 0x10, 1), ("Spin180", 0x14, 1), ("Reverse180", 0x18, 1), ("Yaw", 0x1C, 1), ("Pitch", 0x20, 1),
+        ("RollTorque", 0x24, 1), ("Lean", 0x28, 1), ("Wheelie", 0x2C, 1), ("TurnFactor", 0x30, 1), ("TurnLimit", 0x38, 1),
+        ("TurnDamp", 0x3C, 1), ("TurnBias", 0x40, 1), ("LeanFactor", 0x44, 1), ("LeanAngle", 0x48, 1), ("LeanAngleMax", 0x4C, 1),
+        ("LeanRate", 0x50, 1), ("LeanLimit", 0x54, 1), ("LeanDamp", 0x58, 1), ("LeanImpulseUp", 0x5C, 1), ("LeanImpulseDn", 0x60, 1),
+        ("LeanSpeedMin", 0x64, 1), ("LeanSteerLimit", 0x68, 1), ("LeanCOG", 0x6C, 1), ("NosieAngle", 0x70, 1), ("WheelieAngle", 0x74, 1),
+        ("WheelieRate", 0x78, 1), ("WheelieLimit", 0x7C, 1), ("WheelieDamp", 0x80, 1), ("RollLimit", 0x84, 1), ("RollDamp", 0x88, 1),
+        ("DriftThrust", 0x8C, 1), ("DriftDecay", 0x90, 1), ("WheelieBoostAcc", 0x94, 1), ("WheelieBoostDuration", 0x98, 1),
+        ("WobbleFrequency", 0x9C, 1), ("WobbleAmplitude", 0xA0, 1), ("BurnoutRate", 0xA4, 1), ("BurnoutLimit", 0xA8, 1),
+        ("BurnoutTurn", 0xAC, 1), ("BurnoutTurnRev", 0xB0, 1), ("BurnoutLean", 0xB4, 1), ("BurnoutGrip", 0xB8, 1),
+        ("ReverseAcc", 0xBC, 1), ("ReverseLimit", 0xC0, 1),
+    ];
+
+    /// <summary>Reads both tune sets ("Stock" and "Max"), or null when the pack has no car-sim tune.</summary>
+    public static Dictionary<string, object>? Read(byte[] data)
+    {
+        if (data.Length < 0xC4) return null;
+        uint baseAddr = U32(data, 0) - 0x80;
+        int Ptr(int at)
+        {
+            if (at < 0 || at + 4 > data.Length) return -1;
+            uint p = U32(data, at);
+            long off = (long)p - baseAddr;
+            return p == 0 || off < 0 || off + 4 > data.Length ? -1 : (int)off;
+        }
+        // Tags differ by the packer build (CityTags): accept the base set too.
+        bool IsTag(int off, uint tag) => off >= 0 && (U32(data, off) == tag || U32(data, off) == tag - 0x488);
+        int stock = Ptr(0xB4), max = Ptr(0xB8);
+        if (!IsTag(stock, CarSimTag) || !IsTag(max, CarSimTag)) return null;
+        int arcStock = Ptr(0xBC), arcMax = Ptr(0xC0);
+
+        Dictionary<string, object> Set(int car, int arcade)
+        {
+            var set = Block(data, car, CarSim);
+            set["DrivetrainType"] = I32(data, car + 0x50);
+            void Sub(string name, int at, (string, int, int)[] fields)
+            {
+                int o = Ptr(car + at);
+                if (o >= 0) set[name] = Block(data, o, fields);
+            }
+            Sub("WheelFront", 0x54, Wheel);
+            Sub("WheelBack", 0x58, Wheel);
+            Sub("Engine", 0x5C, Engine);
+            int t = Ptr(car + 0x60);
+            if (t >= 0)
+            {
+                var trans = Block(data, t, Trans);
+                trans["ManualNumGears"] = I32(data, t);
+                trans["MaxDownshifts"] = I32(data, t + 0x1C);
+                set["Trans"] = trans;
+            }
+            Sub("Drivetrain", 0x64, Drivetrain);
+            Sub("Freetrain", 0x68, Drivetrain);
+            Sub("AxleFront", 0x6C, Axle);
+            Sub("AxleBack", 0x70, Axle);
+            Sub("Aero", 0x74, Aero);
+            if (IsTag(arcade, ArcadeTag)) set["Arcade"] = Block(data, arcade, Arcade);
+            return set;
+        }
+
+        return new Dictionary<string, object> { ["Stock"] = Set(stock, arcStock), ["Max"] = Set(max, arcMax) };
+    }
+
+    private static Dictionary<string, object> Block(byte[] d, int o, (string Name, int Offset, int Count)[] fields)
+    {
+        var map = new Dictionary<string, object>();
+        foreach (var (name, offset, count) in fields)
+        {
+            if (o + offset + 4 * count > d.Length) continue;
+            map[name] = count == 1 ? F(d, o + offset) : Enumerable.Range(0, count).Select(i => F(d, o + offset + 4 * i)).ToArray();
+        }
+        return map;
+    }
+
+    private static uint U32(byte[] d, int o) => BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(o));
+    private static int I32(byte[] d, int o) => BinaryPrimitives.ReadInt32LittleEndian(d.AsSpan(o));
+    private static float F(byte[] d, int o) => BinaryPrimitives.ReadSingleLittleEndian(d.AsSpan(o));
+}
