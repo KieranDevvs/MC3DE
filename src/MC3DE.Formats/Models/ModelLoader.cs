@@ -242,7 +242,9 @@ public sealed class ModelLoader
     /// (FUN_003977C0) the XYZ Euler angles at +0x20 (FUN_00240040) and the position at +0x14. Class 0 types are
     /// lights without a mesh.
     /// </summary>
-    public Model LoadPropLibrary(string path)
+    /// <param name="colourTable">The city's colour table: the prop draw (0x38BEE0) uploads the city object's
+    /// (DAT_00615B40) table, so prop vertices with a +2 light index use it; null leaves them white.</param>
+    public Model LoadPropLibrary(string path, IReadOnlyList<Vector4>? colourTable = null)
     {
         var data = ReadFile(path);
         uint baseAddr = BitConverter.ToUInt32(data, 0);
@@ -262,7 +264,7 @@ public sealed class ModelLoader
             int mesh = Reb(BitConverter.ToUInt32(data, type + 0xB4));
             if (headers.Contains(mesh))
             {
-                var m = PckMesh.ReadAt(data, mesh).ToMesh();
+                var m = PckMesh.ReadAt(data, mesh).ToMesh(colourTable);
                 // The library's material table is shared: root +0x0C (type +0xB8 is 0 in libraries).
                 var materials = libraryMaterials;
                 var ids = materials.MaterialIds(mesh);
@@ -573,6 +575,21 @@ public sealed class ModelLoader
             return key;
         }
         var meshTextures = new Dictionary<int, List<string?>>();
+        var lightHistogram = new long[256];
+        // Vertex colours: the root's colour table recoloured by the variant's Hue / Saturation / Value (city.md
+        // "Colour table"); the variant's lighting parFileIO is tune/<city>_<time>_<weather>.parfileio (FUN_00257898).
+        Vector4[]? colourTable = null;
+        if (CityColourTable.ReadSource(data) is { } source)
+        {
+            string lighting = $"tune/{Path.GetFileNameWithoutExtension(path)}.parfileio";
+            if (Exists(lighting) && CityColourTable.ReadHsv(System.Text.Encoding.ASCII.GetString(ReadFile(lighting))) is { } hsv)
+                colourTable = CityColourTable.Apply(source, hsv.Hue, hsv.Saturation, hsv.Value);
+            else
+            {
+                colourTable = source;
+                warnings.Add($"{lighting}: no Hue / Saturation / Value; colour table used unadjusted");
+            }
+        }
         uint tagDelta = CityTags.Delta(data);
         for (int o = 0x80; o + 0x40 <= data.Length; o += 8)
         {
@@ -644,7 +661,15 @@ public sealed class ModelLoader
         {
             if (!cache.TryGetValue(mesh, out var m))
             {
-                try { m = PckMesh.ReadAt(data, mesh).ToMesh(); } catch (InvalidDataException) { m = null; }
+                try
+                {
+                    var pm = PckMesh.ReadAt(data, mesh);
+                    foreach (var b in pm.Materials.SelectMany(x => x.Batches))
+                        if (b.Light is { } li)
+                            foreach (var w in li) lightHistogram[w]++;
+                    m = pm.ToMesh(colourTable);
+                }
+                catch (InvalidDataException) { m = null; }
                 cache[mesh] = m;
             }
             if (m is null) return;
@@ -658,6 +683,8 @@ public sealed class ModelLoader
             }
             parts.Add(new ModelPart($"0x{mesh:x}", m, transform, texList, pass));
         }
+        warnings.Add($"colour-table indices: {lightHistogram.Sum()} vertices, {lightHistogram.Take(8).Sum()} in entries 0-7, top: " +
+                     string.Join(" ", lightHistogram.Select((c, i) => (c, i)).OrderByDescending(x => x.c).Take(8).Select(x => $"{x.i}:{x.c}")));
         warnings.Add($"{instances} instances, {placements} placements, {cache.Count} meshes, {texturedMaterials} textured / {untexturedMaterials} untextured materials, {bakedLayers} layers baked" +
                      (windowLayersOmitted > 0 ? $", {windowLayersOmitted} window layers omitted (need the second UV set; the engine draws them)" : "") +
                      (pack is null ? " (TEXTURE.DAT .ppf not loaded)" : ""));
@@ -668,7 +695,7 @@ public sealed class ModelLoader
         IReadOnlyDictionary<string, Vector2> uvScroll = new Dictionary<string, Vector2>();
         if (Exists(library))
         {
-            var props = LoadPropLibrary(library);
+            var props = LoadPropLibrary(library, colourTable);
             parts.AddRange(props.Parts);
             uvScroll = props.UvScroll;
             warnings.AddRange(props.Warnings.Where(w => w.Contains("UV")));

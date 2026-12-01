@@ -23,7 +23,8 @@ City instance objects, vtable `0x0079FF88`:
 - Batch header: `UNPACK S-32 x2` (unsigned) to VU **0x9E** / 0x1C5 (`PckMesh.IsBatchHeader`).
 - Per-vertex streams relative to the header address: **+2** V4-8 (normal/light: X bit 0 = ADC, W = index
   into a colour table at VU 896), **+0x32** UVs (V2-16, or V4-16 = UV + second UV set), **+0x62** positions.
-- No per-vertex colours (pre-lit via the +2 W index).
+- No per-vertex colours (pre-lit via the +2 W index: colour = the colour table entry, "Colour table" below;
+  exported by `CityColourTable` since R-14).
 - Mesh header material count is a **u16** (the upper u16 is a flag set on most city meshes).
 - Material list entries may point at packet records **or directly at the VIF stream**; packet-record lists
   can be shorter than their count (the first stream follows them). Read records while they point at a batch.
@@ -302,8 +303,13 @@ transform, and car programs read a 16-entry .w scale at 792 + (attribute & 0xF) 
 (`noise_cn_lighttexgen_dc`, at 0xA4) and 14 (`city_reflect_ci`, at 0xB4) do the same as program 0: vi8 = the
 position's w word, then rows 768..771 + vi8 transform the position and normal. No program has been found
 reading 768+ one quad per colour index. The table's contents are real colours (Atlanta midnight: entry 0
-(0.369, 0.369, 0.369, 0), 24 (0.922, 0.812, 0.667, 1), 255 white; +0x2C and +0x30 are identical in the file). The VU programs' use of the table and whether
-the exported vertex colours go through it are not traced. `Brightness` (+0x134) has no reader found.
+(0.369, 0.369, 0.369, 0), 24 (0.922, 0.812, 0.667, 1), 255 white; +0x2C and +0x30 are identical in the file). Resolved: the city's own batches carry the index in the +2 vector's W byte, and programs 0 / 14 load
+896 + W (0x12F: `lq.xyzw vf16, 896(vi10)`), multiply by mem 42 and convert with `ftoi0`; with the default base
+colour 0x80FFFFFF and DAT_70000114 = 1 (scale 128 / 255, FUN_002AD1D8) mem 42 = (128, 128, 128, 128), so the vertex
+colour is the table entry in PS2 units. The upload puts entries 0..127 at 896 and 128..255 at 768 (DAT_00615E18 = 1),
+and the +2 vector is unpacked signed (V4-8), so 896 + W addresses entry W for every W (W = 255 → −1 → 895 = entry 255). In Atlanta 20,390 vertices carry an index, none in the
+alpha-0 entries 0..7; 255 (white) is the most common. The prop draw uploads the city object's table too.
+`Brightness` (+0x134) has no reader found.
 
 The point lights come from object light definitions (0xB0 bytes each: exponent +0x10, range +0x14, colour +0x30,
 squared range +0xAC), instantiated per placed object by FUN_0038F510 (count at type +0x97, definitions at +0xB0;

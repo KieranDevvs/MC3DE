@@ -7,7 +7,12 @@ namespace MC3DE.Formats.Models;
 /// One VU batch: vertices sent in a single VIF upload, drawn as triangle strips.
 /// <paramref name="Adc"/> is the GS "don't draw" bit per vertex (true = no triangle ends here; strips start with two).
 /// </summary>
-public sealed record PckBatch(Vector3[] Positions, Vector2[] Uvs, Vector4[] Colours, Vector3[] Normals, byte[] Flags, bool[] Adc, Vector2[]? Uvs2 = null);
+public sealed record PckBatch(Vector3[] Positions, Vector2[] Uvs, Vector4[] Colours, Vector3[] Normals, byte[] Flags, bool[] Adc, Vector2[]? Uvs2 = null)
+{
+    /// <summary>City batches: the +2 vector's W byte, an index into the city colour table (VU memory 896 + W,
+    /// read by programs 0 / 14; city.md "Colour table"). Null for batches without the +2 stream.</summary>
+    public byte[]? Light { get; init; }
+}
 
 /// <summary>A material of a compiled mesh: a shader/texture slot index and its VU batches.</summary>
 public sealed record PckMaterial(int ShaderIndex, IReadOnlyList<PckBatch> Batches);
@@ -108,6 +113,7 @@ public sealed class PckMesh
         byte[] flags = [];
         bool[] adc = [];
         bool[] uvAdc = [];
+        byte[] light = [];            // city +2 W: colour table index
         Vector2[] uvs2 = [];          // V4-16 second pair (city)
         int headerAddr = 0;           // VU address of the batch header; per-vertex streams sit at fixed offsets from it
         int mode = 0;              // STMOD: 0 normal, 1 offset, 2 difference (accumulate)
@@ -206,11 +212,13 @@ public sealed class PckMesh
                     case 0x6E when ((int)(w & 0x3FF) - headerAddr) is 2: // V4-8 at offset 2 (city): normal/light data; ADC = bit 0 of X
                         normals = new Vector3[n];
                         adc = new bool[n];
+                        light = new byte[n];
                         for (int i = 0; i < n; i++)
                         {
                             sbyte x = (sbyte)s[i * 4];
                             adc[i] = (x & 1) != 0;
                             normals[i] = Vector3.Normalize(new Vector3(x & ~1, (sbyte)s[i * 4 + 1], (sbyte)s[i * 4 + 2]) + new Vector3(1e-6f));
+                            light[i] = s[i * 4 + 3];
                         }
                         break;
                     case 0x6E: // V4-8 colours (+ attribute byte)
@@ -264,9 +272,10 @@ public sealed class PckMesh
                             // ADC: from the normal (cars) or +2 vector (city); else from bit 0 of U (city V2-16/V4-16 UVs).
                             // Every strip starts with two ADC vertices, so a UV flag stream must begin with a pair.
                             adc.Length == n ? adc : uvAdc.Length == n && n >= 2 && uvAdc[0] && uvAdc[1] ? uvAdc : new bool[n],
-                            uvs2.Length == n ? uvs2 : null));
+                            uvs2.Length == n ? uvs2 : null) { Light = light.Length == n ? light : null });
                     }
                     uvs2 = [];
+                    light = [];
                     positions = []; uvs = []; colours = []; normals = []; flags = []; adc = []; uvAdc = [];
                     break;
                 case 0x00 or 0x02 or 0x03 or 0x04 or 0x06 or 0x07 or 0x10 or 0x11 or 0x13:
@@ -320,7 +329,9 @@ public sealed class PckMesh
     }
 
     /// <summary>Converts to the shared <see cref="Mesh"/> shape (one material per shader slot, strips expanded).</summary>
-    public Mesh ToMesh()
+    /// <param name="colourTable">The city colour table (256 entries, PS2 units where 1 = 0x80): batches with a
+    /// +2 light index take table[index] as their vertex colour, as VU programs 0 / 14 do (896 + W × mem 42 = 128).</param>
+    public Mesh ToMesh(IReadOnlyList<Vector4>? colourTable = null)
     {
         var vertices = new List<MeshVertex>();
         var materials = new List<MeshMaterial>();
@@ -331,7 +342,9 @@ public sealed class PckMesh
             {
                 int start = vertices.Count;
                 for (int i = 0; i < batch.Positions.Length; i++)
-                    vertices.Add(new MeshVertex(batch.Positions[i], batch.Normals[i], batch.Colours[i], batch.Uvs[i], batch.Uvs2?[i] ?? batch.Uvs[i]));
+                    vertices.Add(new MeshVertex(batch.Positions[i], batch.Normals[i],
+                        colourTable is not null && batch.Light is { } light ? colourTable[light[i]] : batch.Colours[i],
+                        batch.Uvs[i], batch.Uvs2?[i] ?? batch.Uvs[i]));
                 foreach (var (a, b, c) in StripTriangles(batch))
                     tris.AddRange([start + a, start + b, start + c]);
             }
