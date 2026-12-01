@@ -92,7 +92,9 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
 
   With the normal blend, pass 3 lays the environment map over the paint with the Fresnel term as its opacity.
 - Open:
-  - which car textures fill the three inputs (the 350Z's carpaint instance names `__decal__` and
-    `__metalflake__`);
+  - (resolved) the textures: the 350Z's two carpaint instances (shader objects at file 0x6060 / 0x178C0; layer
+    texture array +0x10, count +0x20 = 3) bind, in pass order, `__metalflake__` (the generated paint map,
+    customisation.md), `__decal__` (the vinyl / decal texture, texture manager +0x10) and `__envmap__`;
+  - what `__envmap__` resolves to (not one of FUN_003B5C50's special names);
   - the exact second texgen set;
   - the mem 792 table (GU-12 / R-11).
