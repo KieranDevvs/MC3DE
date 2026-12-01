@@ -830,7 +830,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] D-02 Installer/launcher that runs the one-step setup (P-06) and launches the game
 - [ ] D-03 Release builds for Windows (and Linux), versioning, changelog
 - [ ] D-04 License for the project's own code; third-party license notices (Rust crates, .NET packages)
-- [ ] D-05 Clear statement: no Rockstar code or assets in the repository or releases
+- [x] D-05 Clear statement: no Rockstar code or assets in the repository or releases (README "Legal": no code or
+      assets in the repository or any build/release, data extracted from the user's own disc into git-ignored
+      folders, unofficial and unaffiliated, trademarks of their owners; CONTRIBUTING.md rule 1)
 
 ## 21. Documentation (`DOC`)
 

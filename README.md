@@ -110,3 +110,15 @@ with `GHIDRA_INSTALL_DIR` set:
 5. Graphics
 6. Controls, audio, streaming
 7. Polish
+
+## Legal
+
+- This repository, and any build or release made from it, contains **no Rockstar Games code or assets**: no
+  executable code, decompiled code, textures, models, audio, video, text or other data from the game. Everything
+  the engine shows or plays is extracted at setup time from the user's own disc, into git-ignored folders
+  (`game/`, `out/`), and never redistributed.
+- The project's tooling reads the game's file formats and the engine reimplements its behaviour from
+  documented findings (`docs/`); the reverse-engineering notes describe behaviour and data layouts and do not
+  reproduce the original code.
+- MC3DE is an unofficial fan project, not affiliated with or endorsed by Rockstar Games or Take-Two Interactive.
+  *Midnight Club* and *Rockstar Games* are trademarks of their respective owners.
