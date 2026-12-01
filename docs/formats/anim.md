@@ -18,5 +18,12 @@ channels → files): (1, 10) 1,040; (0, 10) 322; (0, 69) 82 (pedestrians, `ped/a
 (1, 6) 57; (0, 105) 33. What each channel drives depends on the animated object's skeleton (F-15 / F-53) and is not
 traced yet.
 
-`.sanim` (21 files, `cutscene/*/cscamera.sanim`) is a different, `ani`-prefixed format for the cutscene cameras
-(F-51); not decoded.
+## `.sanim` (21 files, `cutscene/*/cscamera.sanim`)
+
+The cutscene script's `CAMERA` command (0x3125D0 → FUN_00312B88, path built with the extension `sanim`) streams the
+camera through FUN_003138A8, which reads via its own stream object (FUN_003111A0 open, FUN_00311480 read): magic,
+a count n, then u32 channels (+0x10), u32 (+0x14), u32 (+0x28) and n per-frame u32 values feeding 0x14-byte
+channel blocks (FUN_00458700), followed by streamed frame data (FUN_00311560 seeks past the header). The files
+start `aniD` (e.g. 475, 10, 18, then rising offsets 0x77C, 0x7A7, …); the stream layer (likely compression) is not
+traced, so they are not decoded. Each cutscene folder also carries `cscamera.anim` (ANI1) with the same frame and
+channel counts (e.g. 475 × 10), readable now.
