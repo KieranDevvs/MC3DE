@@ -117,5 +117,8 @@ public class PropLoadTests
         var part = Assert.Single(m.Parts);
         Assert.Equal(244, part.Mesh.Vertices.Count);
         Assert.All(part.MaterialTextures, t => Assert.NotNull(t));
+        var layout = loader.Load("resources/prop/atlanta_dawn_clear_a_prop_autox_easy_uptown_r01.pck:prop");
+        Assert.Equal(13, layout.Parts.Count);
+        Assert.StartsWith("a_prop_autox_easy_uptown_r01a_x", layout.Parts[0].MeshPath);
     }
 }

@@ -167,8 +167,8 @@ public sealed class ModelLoader
 
     /// <summary>
     /// A single-prop pack (`resources/prop/<variant>_<name>.pck`, city.md "props"): the root word at 0x80 points at the
-    /// prop type, whose +0xB4 is its compiled mesh (504 of the 630 single-prop packs; the autocross layouts hold
-    /// several placed props and a few packs take their mesh from elsewhere). Materials resolve like the city's
+    /// prop type, whose +0xB4 is its compiled mesh (504 of the 630 single-prop packs; the 126 race layout packs list
+    /// several types, exported as one part each; a few packs take their mesh from elsewhere). Materials resolve like the city's
     /// (base texture only).
     /// </summary>
     public Model LoadProp(string path)
@@ -178,16 +178,29 @@ public sealed class ModelLoader
         int Reb(uint p) => (int)(p - baseAddr + 0x80);
         var warnings = new List<string>();
         var parts = new List<ModelPart>();
-        int type = Reb(BitConverter.ToUInt32(data, 0x80));
         var headers = PckMesh.FindEmbedded(data).ToHashSet();
-        int mesh = type >= 0x80 && type + 0xB8 <= data.Length ? Reb(BitConverter.ToUInt32(data, type + 0xB4)) : -1;
-        if (headers.Contains(mesh))
+        var textures = CityTextures.Find(data).Where(t => t.Level == 0).ToDictionary(t => t.ObjectOffset);
+        // Root at 0x80: a single prop type, or (race layout packs) u16 count / capacity at 0x84 and 0x80 → an array
+        // of prop-type pointers; their placements are the race's `numBangers` lines (.rac).
+        ushort count = BitConverter.ToUInt16(data, 0x84), capacity = BitConverter.ToUInt16(data, 0x86);
+        var types = new List<int>();
+        if (count > 0 && count == capacity && count < 256)
         {
+            int array = Reb(BitConverter.ToUInt32(data, 0x80));
+            for (int i = 0; i < count; i++) types.Add(Reb(BitConverter.ToUInt32(data, array + 4 * i)));
+        }
+        else types.Add(Reb(BitConverter.ToUInt32(data, 0x80)));
+        foreach (int type in types)
+        {
+            if (type < 0x80 || type + 0xBC > data.Length) continue;
+            string name = Reb(BitConverter.ToUInt32(data, type + 8)) is int n && n >= 0x80 && n < data.Length
+                ? System.Text.Encoding.ASCII.GetString(data, n, Array.IndexOf(data, (byte)0, n) - n) : $"0x{type:x}";
+            int mesh = Reb(BitConverter.ToUInt32(data, type + 0xB4));
+            if (!headers.Contains(mesh)) { warnings.Add($"{name}: no embedded mesh at type +0xB4."); continue; }
             var m = PckMesh.ReadAt(data, mesh).ToMesh();
             // Materials as in the city (mesh +0x0C → u16 material IDs; type +0xB8 → the material table); the base
             // texture of each (layers not applied); prop textures are resident in the pack.
             var materials = new CityMaterials(data, Reb(BitConverter.ToUInt32(data, type + 0xB8)));
-            var textures = CityTextures.Find(data).Where(t => t.Level == 0).ToDictionary(t => t.ObjectOffset);
             var ids = materials.MaterialIds(mesh);
             string? TextureFor(int id)
             {
@@ -203,12 +216,12 @@ public sealed class ModelLoader
                 }
                 return key;
             }
-            var texList = m.Materials.Select((mat, k) => k < ids.Count ? TextureFor(ids[k]) : null).ToList();
-            parts.Add(new ModelPart($"{path}@0x{mesh:x}", m, Matrix4x4.Identity, texList));
+            var texList = m.Materials.Select((_, k) => k < ids.Count ? TextureFor(ids[k]) : null).ToList();
+            parts.Add(new ModelPart($"{name}@0x{mesh:x}", m, Matrix4x4.Identity, texList));
             int missing = texList.Count(x => x is null);
-            if (missing > 0) warnings.Add($"{missing} of {texList.Count} prop materials untextured.");
+            if (missing > 0) warnings.Add($"{name}: {missing} of {texList.Count} materials untextured.");
         }
-        else warnings.Add(headers.Count == 0 ? "No embedded mesh in this prop pack." : $"Prop type +0xB4 is not a mesh ({headers.Count} meshes: a multi-prop layout pack).");
+        if (parts.Count == 0) warnings.Add("No prop mesh in this pack.");
         return new Model($"{path}:prop", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings);
     }
 

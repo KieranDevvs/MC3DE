@@ -283,8 +283,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       vertices). The 126 autocross layout packs hold 13–26 meshes of placed props, and 9 packs have none
       (`a_prop_race_cone_01x` names `a_prop_cone`). The six 0x007A8240 records per type are small parameter blocks
       (1, 1, 10, 40, 2), not LODs. Materials resolve like the city's (mesh +0x0C → u16 material IDs at root +8; type
-      +0xB8 → a 0x007A1FB8 material table of city-style shaders; textures resident), so props export textured. Open:
-      the layout packs' placements and the city prop libraries)
+      +0xB8 → a 0x007A1FB8 material table of city-style shaders; textures resident), so props export textured. The 126 race layout
+      packs (`*_a_prop_autox_*`) have root u16 count = capacity at 0x84 and 0x80 → an array of prop types. Each
+      type's mesh is local (centred), and the race's `.rac` places it: `numBangers n`, then per prop `name x y z
+      dx dy dz f f "" "" "" ""`, e.g. `a_prop_autox_easy_uptown_r01a_x -416.0 3.1 -664.2 1 0 0 5 0`. `:prop`
+      exports every type as a part. Open: the city prop libraries, and placing the bangers in a race (X-12))
 - [x] F-23 FX models (`fx/*`: checkpoint arrows/flares, powerup shield/icecube, shockwave, head models): all 23
       `fx/*.type` models load and export (`mc3de models --filter fx/`, `mc3de gltf`). That is 12–760 faces each:
       agro chunks, checkpoint arrow / flares, CTF flag, headlight cones, opponent icon, reflector stud, shockwaves,

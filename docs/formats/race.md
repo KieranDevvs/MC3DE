@@ -220,3 +220,14 @@ as they appear; their meaning is with the race logic (X-12) unless a key names t
 
 What the road numbers in `AmbientRoads` / `ClosedRoads` index (road-graph roads, roadgraph.md, are the likely
 target) is not traced; the descriptions in brackets above come from the key names, not from traced code.
+
+## Race props ("bangers") in `.rac`
+
+`numBangers n` is followed by n lines of `<prop type name> x y z  dx dy dz  f1 f2  "" "" "" ""`. For example, in
+`atl_autox_easy_uptown_race01.rac`: `a_prop_autox_easy_uptown_r01a_x -416.014 3.100 -664.242  1 0 0  5 0`.
+
+The names are prop types in the race's layout pack `resources/prop/<variant>_a_prop_autox_<…>_r01.pck`. Its root
+holds a u16 count / capacity at 0x84 and an array of type pointers at 0x80. Each type's mesh (type +0xB4) is local
+to the placement. `ModelLoader.LoadProp` exports the types; the meaning of f1 (5.0) and f2 (0) and of the strings
+is not traced.
+
