@@ -560,9 +560,22 @@ Base vehSim (vtable 0x634F38):
      DAT_00614704 is set;
    - the extra AirGravity force (below; inactive for cars);
    - owner +0x44 → FUN_0059F9E0, owner +0x48 → FUN_002DAEC8 / FUN_002E1A98 when present;
-   - a rider state machine on the flags at owner +0x15C (bits 2 / 8): it is entered only when FUN_002C31D8 is true
-     (two wheels, i.e. bikes) with the body at < 0.1 and no airtime. On recovery it rebuilds the body matrix upright
-     from DAT_006BBC40 (rows +0x60..+0x8C, position kept) and resets the aero scale to 1. It never runs for cars.
+   - a rider state machine on the car's mode flags (car +0x15C, bits 2 and 8; FUN_002DD890 sets, FUN_002DD860
+     clears), owner +0x10 being the rider object (+0x0C its tune, +0x24 a value compared with tune +0x0C, +0x2C a
+     timer):
+     - **Fall** (neither flag set): when car vt+0x34 (car +0x15C == 0), rider +0x24 < tune +0x0C, two wheels
+       (FUN_002C31D8), the body's up y (owner +0x18 → +0x20) < 0.1 and the airtime (car vt+0x38) ≤ 0, and car +0x15C
+       bit 2 clear: set flag 8, call owner +0x20 vt+0x18(0) and start the timer rider +0x2C = tune +0x2C.
+     - **Recover** (flag 8, timer ≤ 0): clear flag 8, notify owner +0x20 (vt+0x0C), +0x24 (vt+0x14) and +0x28
+       (vt+0x10), set owner +0x5C = 1, reset the player's camera state (FUN_0051C150 on player +0x284, the +0xEC
+       object) when owner +0x5E == 0; then rebuild the body upright: x = normalise(d × up), y = up = DAT_006BBC40,
+       z = x × up with d = car +0x160..+0x168, rows written to body +0x60..+0x80, position (+0x84..) kept;
+       FUN_002DD6E8(car) and the aero scale (car +8 → +4) = 1.
+     - **Flag 2** (set elsewhere, e.g. from the game state): when the timer runs out, clear flags 2 | 8, rider vt+0x0C
+       and the same notifications, owner +0x44 → FUN_002DADE8, and the same upright rebuild unless the car is in
+       fluid (FUN_00263588).
+     It never runs for cars (the fall needs two wheels). Not traced yet: the rider object's class and what +0x24 /
+     the timer count, and car +0x160 (the heading the bike recovers to).
 
 The axle (FUN_0026C190) is not called here (nor by the owner update), and no other caller was found: its only reference is the vtable slot
 0x62550C, and the car's axle-list walkers (FUN_0025D658 destroy, FUN_0025D978 reset, FUN_00260EA8 push-out) use
