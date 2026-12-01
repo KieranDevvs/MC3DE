@@ -55,5 +55,16 @@ keeps parameter blocks at +0xE0 + index·0x240 (current index +0xDC; block +0x30
 4. **Composite**: mode 7 (Cs + Cd), the blurred buffer stretched over the screen from (3, 3) (FUN_0052AFB0 with the
    viewport size − 3), or a prebuilt packet (0x68BFC0) when +0xC2 is set.
 
-Open: the flags +0xC0..+0xC4 (which path runs), the 8 × 8 texture's colour, the packet contents, and where
-`m_baseAtten` / `m_addSmooth` apply.
+**Which path runs:** the glow object's constructor (0x1C8E8C..0x1C8EC4) sets +0xC0..+0xC6 (and +0xC9, +0xD4) to 1
+and nothing else in the glow code writes them, so the **prebuilt-packet path** is the one the game uses for the copy
+(+0xC1), both blurs (+0xC0 / +0xC3 / +0xC4) and the composite (+0xC2). Its blur packets (FUN_001C8318 horizontal,
+FUN_001C8608 vertical) use the same blend modes as above, but:
+- tap offsets are in 1 / 16 pixels (int(x · 16)), so half-texel taps fall between texels;
+- each tap's sprite colour is c = int(w · `m_horizAlpha` · 255) & 0xFF as grey with alpha 0x80 (0x1C8430..0x1C8498;
+  the vertical builder at 0x1C8720 reads the same +0x34), and the sprite writer FUN_001C8000 halves the RGB, so a
+  tap contributes texture × (c / 2) / 128 ≈ texture × w · `m_horizAlpha`;
+- each tap is drawn as eight 16-texel column strips (FUN_001C8170 sets the scissor per strip).
+Nothing in the glow code reads parameter block +0x38, so `m_vertAlpha` appears unused on the PS2.
+
+Open: the copy / threshold / composite packets (0x68BD40, 0x68BAC0, 0x68BFC0) and their builders, the 8 × 8
+texture's colour (the threshold), and where `m_baseAtten` / `m_addSmooth` apply.
