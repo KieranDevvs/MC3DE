@@ -79,7 +79,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.mcpowerupmgr` | 1 | 5,412 | text | `tune/powerup/weapons.mcpowerupmgr` | Described in abilities.md, race.md |
 | `.mcstarfield` | 54 | 5,184 | text | `tune/effects/atlanta_dawn_clear.mcstarfield` | Decoded: `m_sizeMod` / `m_colorMod` of the sky's starfield object (FUN_0025CAA0); the starfield is never drawn (F-25) |
 | `.phys` | 36 | 4,858 | text | `tune/phys/ped.phys` | Decoded (`mc3_assets::phys`, bounds-text.md "Physics archetypes") |
-| `.glowcondition` | 13 | 4,476 | text | `tune/effects/atlanta_foggy.glowcondition` | Not decoded |
+| `.glowcondition` | 13 | 4,476 | text | `tune/effects/atlanta_foggy.glowcondition` | Described in small-tunes.md |
 | `.train` | 3 | 4,385 | text | `tune/city/detroit.train` | Described in trains.md |
 | `.progress` | 9 | 4,140 | text | `tune/progress/atlanta.progress` | Described in progress.md |
 | `.hudmapsharedalltypes` | 1 | 4,128 | text | `tune/hud/dynamic/map.hudmapsharedalltypes` | Described in hud.md |
@@ -99,45 +99,45 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.sidequests` | 1 | 1,667 | text | `tune/progress/tune.sidequests` | Described in progress.md |
 | `.citywallatune` | 4 | 1,576 | text | `tune/audio/city/atlanta.citywallatune` | Described in customisation.md |
 | `.audwind` | 1 | 1,410 | text | `tune/vehicle/wind.audwind` | Described in audio.md, weather.md |
-| `.tkexoticclub` | 1 | 1,385 | text | `tune/progress/taskdata/tokyotournament.tkexoticclub` | Not decoded |
+| `.tkexoticclub` | 1 | 1,385 | text | `tune/progress/taskdata/tokyotournament.tkexoticclub` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
 | `.camfx` | 1 | 1,356 | text | `tune/camera/default.camfx` | Described in camera.md |
-| `.tkbclass1` | 1 | 1,354 | text | `tune/progress/taskdata/tokyotournament.tkbclass1` | Not decoded |
-| `.tkaclass1` | 1 | 1,351 | text | `tune/progress/taskdata/tokyotournament.tkaclass1` | Not decoded |
+| `.tkbclass1` | 1 | 1,354 | text | `tune/progress/taskdata/tokyotournament.tkbclass1` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.tkaclass1` | 1 | 1,351 | text | `tune/progress/taskdata/tokyotournament.tkaclass1` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
 | `.colors` | 4 | 1,344 | text | `tune/audio/city/atlanta.colors` | Described in customisation.md |
-| `.tksuvclub` | 1 | 1,343 | text | `tune/progress/taskdata/tokyotournament.tksuvclub` | Not decoded |
-| `.tksportsbikeclub` | 1 | 1,320 | text | `tune/progress/taskdata/tokyotournament.tksportsbikeclub` | Not decoded |
-| `.tktunerclub` | 1 | 1,319 | text | `tune/progress/taskdata/tokyotournament.tktunerclub` | Not decoded |
-| `.tkchopperclub` | 1 | 1,306 | text | `tune/progress/taskdata/tokyotournament.tkchopperclub` | Not decoded |
-| `.tkcclass1` | 1 | 1,297 | text | `tune/progress/taskdata/tokyotournament.tkcclass1` | Not decoded |
-| `.tkmuscleclub` | 1 | 1,289 | text | `tune/progress/taskdata/tokyotournament.tkmuscleclub` | Not decoded |
-| `.tkdclass1` | 1 | 1,284 | text | `tune/progress/taskdata/tokyotournament.tkdclass1` | Not decoded |
-| `.tkluxuryclub` | 1 | 1,281 | text | `tune/progress/taskdata/tokyotournament.tkluxuryclub` | Not decoded |
+| `.tksuvclub` | 1 | 1,343 | text | `tune/progress/taskdata/tokyotournament.tksuvclub` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.tksportsbikeclub` | 1 | 1,320 | text | `tune/progress/taskdata/tokyotournament.tksportsbikeclub` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.tktunerclub` | 1 | 1,319 | text | `tune/progress/taskdata/tokyotournament.tktunerclub` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.tkchopperclub` | 1 | 1,306 | text | `tune/progress/taskdata/tokyotournament.tkchopperclub` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.tkcclass1` | 1 | 1,297 | text | `tune/progress/taskdata/tokyotournament.tkcclass1` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.tkmuscleclub` | 1 | 1,289 | text | `tune/progress/taskdata/tokyotournament.tkmuscleclub` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.tkdclass1` | 1 | 1,284 | text | `tune/progress/taskdata/tokyotournament.tkdclass1` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.tkluxuryclub` | 1 | 1,281 | text | `tune/progress/taskdata/tokyotournament.tkluxuryclub` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
 | `.xmix` | 1 | 1,236 | text | `tune/audio/volumegroup.xmix` | Described in audio.md |
 | `.mix` | 1 | 1,234 | text | `tune/audio/volumegroup.mix` | Described in audio.md |
 | `.huddamagesharedm` | 2 | 1,234 | text | `tune/hud/dynamic/damagemeter.huddamagesharedm` | Described in hud.md |
 | `.audbackfire` | 4 | 1,217 | text | `tune/vehicle/backfireauto.audbackfire` | Described in audio.md |
-| `.hudanimatingcursor` | 1 | 1,205 | text | `tune/navanimcurs.hudanimatingcursor` | Not decoded |
+| `.hudanimatingcursor` | 1 | 1,205 | text | `tune/navanimcurs.hudanimatingcursor` | Described in small-tunes.md |
 | `.hudnitroshared` | 2 | 1,113 | text | `tune/hud/dynamic/nitro.hudnitroshared` | Described in hud.md |
-| `.atldubtwo` | 1 | 1,073 | text | `tune/progress/taskdata/tournament.atldubtwo` | Not decoded |
-| `.sdautox` | 1 | 1,064 | text | `tune/progress/taskdata/tournament.sdautox` | Not decoded |
+| `.atldubtwo` | 1 | 1,073 | text | `tune/progress/taskdata/tournament.atldubtwo` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.sdautox` | 1 | 1,064 | text | `tune/progress/taskdata/tournament.sdautox` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
 | `.hudpowerup` | 10 | 996 | text | `tune/hud/dynamic/powerup_1_player_game-player_0.hudpowerup` | Described in hud.md |
-| `.detautox` | 1 | 982 | text | `tune/progress/taskdata/tournament.detautox` | Not decoded |
-| `.mciconglobal` | 1 | 980 | text | `tune/vehicle/globaliconparams.mciconglobal` | Not decoded |
-| `.detmuscle` | 1 | 971 | text | `tune/progress/taskdata/tournament.detmuscle` | Not decoded |
+| `.detautox` | 1 | 982 | text | `tune/progress/taskdata/tournament.detautox` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.mciconglobal` | 1 | 980 | text | `tune/vehicle/globaliconparams.mciconglobal` | Described in small-tunes.md |
+| `.detmuscle` | 1 | 971 | text | `tune/progress/taskdata/tournament.detmuscle` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
 | `.hudmaplocalshared` | 1 | 970 | text | `tune/hud/dynamic/map.hudmaplocalshared` | Described in hud.md |
 | `.hudmapglobal` | 14 | 969 | text | `tune/hud/dynamic/la_map_3_player_game-player_-1.hudmapglobal` | Described in hud.md |
-| `.atldubone` | 1 | 966 | text | `tune/progress/taskdata/tournament.atldubone` | Not decoded |
+| `.atldubone` | 1 | 966 | text | `tune/progress/taskdata/tournament.atldubone` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
 | `.sys` | 1 | 964 | binary | `psx2icon/icon.sys` | Decoded: icon.sys (unused leftover; the game builds its own), psx2icon.md |
-| `.sdcompound` | 1 | 963 | text | `tune/progress/taskdata/tournament.sdcompound` | Not decoded |
+| `.sdcompound` | 1 | 963 | text | `tune/progress/taskdata/tournament.sdcompound` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
 | `.reset` | 10 | 946 | text | `tune/city/atlanta.reset` | Described in race.md |
-| `.sdbalboa` | 1 | 940 | text | `tune/progress/taskdata/tournament.sdbalboa` | Not decoded |
+| `.sdbalboa` | 1 | 940 | text | `tune/progress/taskdata/tournament.sdbalboa` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
 | `.huddamage` | 20 | 912 | text | `tune/hud/dynamic/damagemeter_1_player_game-player_0.huddamage` | Described in hud.md |
 | `.mediator` | 3 | 897 | text | `tune/progress/autocross.mediator` | Described in progress.md |
 | `.fillerraces` | 1 | 864 | text | `tune/progress/tune.fillerraces` | Described in progress.md |
 | `.hudlapcounter` | 10 | 852 | text | `tune/hud/dynamic/lap_counter_1_player_game-player_0.hudlapcounter` | Described in hud.md |
 | `.hudssturboshared` | 1 | 823 | text | `tune/hud/dynamic/slipstreamturbo.hudssturboshared` | Described in hud.md |
-| `.careerstart` | 1 | 797 | text | `tune/progress/taskdata/careerstart.careerstart` | Not decoded |
-| `.sddub` | 1 | 778 | text | `tune/progress/taskdata/tournament.sddub` | Not decoded |
+| `.careerstart` | 1 | 797 | text | `tune/progress/taskdata/careerstart.careerstart` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.sddub` | 1 | 778 | text | `tune/progress/taskdata/tournament.sddub` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
 | `.hudrearviewmirrorshared` | 1 | 760 | text | `tune/hud/dynamic/mirror.hudrearviewmirrorshared` | Described in hud.md |
 | `.hudmaplocal` | 10 | 750 | text | `tune/hud/dynamic/map_1_player_game-player_0.hudmaplocal` | Described in hud.md |
 | `.conditions` | 1 | 713 | text | `tune/progress/tune.conditions` | Described in progress.md |
@@ -162,7 +162,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.hudnitro` | 10 | 446 | text | `tune/hud/dynamic/nitro_1_player_game-player_0.hudnitro` | Described in hud.md |
 | `.audpowerup` | 1 | 419 | text | `tune/vehicle/powerup.audpowerup` | Described in audio.md |
 | `.hudflagshared` | 1 | 387 | text | `tune/hud/dynamic/flag.hudflagshared` | Described in hud.md |
-| `.mcspotlight` | 1 | 340 | text | `tune/vehicle/default.mcspotlight` | Not decoded |
+| `.mcspotlight` | 1 | 340 | text | `tune/vehicle/default.mcspotlight` | Described in small-tunes.md |
 | `.mcpopupmgr` | 1 | 335 | text | `tune/hud/dynamic/popupmgr.mcpopupmgr` | Described in hud.md |
 | `.mchudtimershared` | 1 | 335 | text | `tune/hud/dynamic/timer.mchudtimershared` | Described in hud.md |
 | `.hudspeedometersharednumviewports` | 5 | 327 | text | `tune/hud/dynamic/speedometer.hudspeedometersharednumviewports` | Described in hud.md |
@@ -170,7 +170,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.huddamagesharednumviewports` | 5 | 300 | text | `tune/hud/dynamic/damagemeter_views_2.huddamagesharednumviewports` | Described in hud.md |
 | `.hudgearshared` | 1 | 300 | text | `tune/hud/dynamic/gear.hudgearshared` | Described in hud.md |
 | `.hudlapcountersharednumviewports` | 3 | 264 | text | `tune/hud/dynamic/lap_counter_views_1.hudlapcountersharednumviewports` | Described in hud.md |
-| `.mcsenseofspeed` | 1 | 231 | text | `tune/vehicle/default.mcsenseofspeed` | Not decoded |
+| `.mcsenseofspeed` | 1 | 231 | text | `tune/vehicle/default.mcsenseofspeed` | Described in small-tunes.md |
 | `.hudgearsharednumviewports` | 3 | 226 | text | `tune/hud/dynamic/gear_views_1.hudgearsharednumviewports` | Described in hud.md |
 | `.hudspeedometershared` | 1 | 223 | text | `tune/hud/dynamic/speedometer.hudspeedometershared` | Described in hud.md |
 | `.hudchatboxshared` | 1 | 219 | text | `tune/hud/dynamic/chatbox.hudchatboxshared` | Described in hud.md |
@@ -183,76 +183,76 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.audhorn` | 2 | 172 | text | `tune/vehicle/horn.audhorn` | Described in audio.md |
 | `.traintype` | 3 | 163 | text | `tune/city/detroit.traintype` | Described in trains.md |
 | `.hudzonemeter` | 3 | 160 | text | `tune/hud/dynamic/zonebar_1_player_game-player_0.hudzonemeter` | Described in hud.md |
-| `.worldchampbeaten` | 1 | 158 | text | `tune/progress/taskdata/movie.worldchampbeaten` | Not decoded |
+| `.worldchampbeaten` | 1 | 158 | text | `tune/progress/taskdata/movie.worldchampbeaten` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
 | `.hudturningindicatorshared` | 1 | 154 | text | `tune/hud/dynamic/turn_ind.hudturningindicatorshared` | Described in hud.md |
 | `.mchudclocksharednumviewports` | 2 | 148 | text | `tune/hud/dynamic/timer_views_2.mchudclocksharednumviewports` | Described in hud.md |
-| `.luxuryability` | 1 | 141 | text | `tune/progress/taskdata/movie.luxuryability` | Not decoded |
+| `.luxuryability` | 1 | 141 | text | `tune/progress/taskdata/movie.luxuryability` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
 | `.hudlapcountershared` | 1 | 136 | text | `tune/hud/dynamic/lapcounter.hudlapcountershared` | Described in hud.md |
-| `.firstsqunlocked` | 1 | 136 | text | `tune/progress/taskdata/movie.firstsqunlocked` | Not decoded |
+| `.firstsqunlocked` | 1 | 136 | text | `tune/progress/taskdata/movie.firstsqunlocked` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
 | `.audfire` | 1 | 136 | text | `tune/vehicle/fire.audfire` | Described in audio.md |
-| `.moverstutorial` | 1 | 135 | text | `tune/progress/taskdata/movie.moverstutorial` | Not decoded |
-| `.tokyoracescomplete` | 1 | 135 | text | `tune/progress/taskdata/movie.tokyoracescomplete` | Not decoded |
+| `.moverstutorial` | 1 | 135 | text | `tune/progress/taskdata/movie.moverstutorial` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.tokyoracescomplete` | 1 | 135 | text | `tune/progress/taskdata/movie.tokyoracescomplete` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
 | `.hudpowerupshared` | 1 | 134 | text | `tune/hud/dynamic/powerup.hudpowerupshared` | Described in hud.md |
-| `.rlogocollected` | 1 | 134 | text | `tune/progress/taskdata/movie.rlogocollected` | Not decoded |
-| `.sqperformanceend` | 1 | 134 | text | `tune/progress/taskdata/movie.sqperformanceend` | Not decoded |
-| `.100percentcareer` | 1 | 133 | text | `tune/progress/taskdata/movie.100percentcareer` | Not decoded |
-| `.firstunordered` | 1 | 133 | text | `tune/progress/taskdata/moviefirstunordered.firstunordered` | Not decoded |
-| `.firsthydraulicsuse` | 1 | 133 | text | `tune/progress/taskdata/moviehydraulics.firsthydraulicsuse` | Not decoded |
-| `.atlanta` | 1 | 133 | text | `tune/progress/taskdata/movieinnewcity.atlanta` | Not decoded |
-| `.detroit` | 1 | 133 | text | `tune/progress/taskdata/movieinnewcity.detroit` | Not decoded |
-| `.100percenttokyo` | 1 | 132 | text | `tune/progress/taskdata/movie.100percenttokyo` | Not decoded |
-| `.sqcultureend` | 1 | 132 | text | `tune/progress/taskdata/movie.sqcultureend` | Not decoded |
-| `.sqsportbikeend` | 1 | 132 | text | `tune/progress/taskdata/movie.sqsportbikeend` | Not decoded |
-| `.firstmotorcycleuse` | 1 | 132 | text | `tune/progress/taskdata/moviemotorcycle.firstmotorcycleuse` | Not decoded |
-| `.sqchopperend` | 1 | 131 | text | `tune/progress/taskdata/movie.sqchopperend` | Not decoded |
-| `.sqmuscleend` | 1 | 130 | text | `tune/progress/taskdata/movie.sqmuscleend` | Not decoded |
-| `.careerintro` | 1 | 129 | text | `tune/progress/taskdata/movie.careerintro` | Not decoded |
-| `.sqluxuryend` | 1 | 128 | text | `tune/progress/taskdata/movie.sqluxuryend` | Not decoded |
-| `.tokyointro` | 1 | 127 | text | `tune/progress/taskdata/movie.tokyointro` | Not decoded |
+| `.rlogocollected` | 1 | 134 | text | `tune/progress/taskdata/movie.rlogocollected` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.sqperformanceend` | 1 | 134 | text | `tune/progress/taskdata/movie.sqperformanceend` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.100percentcareer` | 1 | 133 | text | `tune/progress/taskdata/movie.100percentcareer` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.firstunordered` | 1 | 133 | text | `tune/progress/taskdata/moviefirstunordered.firstunordered` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.firsthydraulicsuse` | 1 | 133 | text | `tune/progress/taskdata/moviehydraulics.firsthydraulicsuse` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.atlanta` | 1 | 133 | text | `tune/progress/taskdata/movieinnewcity.atlanta` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.detroit` | 1 | 133 | text | `tune/progress/taskdata/movieinnewcity.detroit` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.100percenttokyo` | 1 | 132 | text | `tune/progress/taskdata/movie.100percenttokyo` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.sqcultureend` | 1 | 132 | text | `tune/progress/taskdata/movie.sqcultureend` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.sqsportbikeend` | 1 | 132 | text | `tune/progress/taskdata/movie.sqsportbikeend` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.firstmotorcycleuse` | 1 | 132 | text | `tune/progress/taskdata/moviemotorcycle.firstmotorcycleuse` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.sqchopperend` | 1 | 131 | text | `tune/progress/taskdata/movie.sqchopperend` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.sqmuscleend` | 1 | 130 | text | `tune/progress/taskdata/movie.sqmuscleend` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.careerintro` | 1 | 129 | text | `tune/progress/taskdata/movie.careerintro` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.sqluxuryend` | 1 | 128 | text | `tune/progress/taskdata/movie.sqluxuryend` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.tokyointro` | 1 | 127 | text | `tune/progress/taskdata/movie.tokyointro` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
 | `.mchudtimersharednumviewports` | 2 | 126 | text | `tune/hud/dynamic/timer_views_2.mchudtimersharednumviewports` | Described in hud.md |
-| `.firstnitroususe` | 1 | 125 | text | `tune/progress/taskdata/movienitrous.firstnitroususe` | Not decoded |
-| `.customizationtutorial` | 1 | 124 | text | `tune/progress/taskdata/movie.customizationtutorial` | Not decoded |
-| `.sqsuvend` | 1 | 124 | text | `tune/progress/taskdata/movie.sqsuvend` | Not decoded |
+| `.firstnitroususe` | 1 | 125 | text | `tune/progress/taskdata/movienitrous.firstnitroususe` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.customizationtutorial` | 1 | 124 | text | `tune/progress/taskdata/movie.customizationtutorial` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.sqsuvend` | 1 | 124 | text | `tune/progress/taskdata/movie.sqsuvend` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
 | `.hudssturbosharednumviewports` | 2 | 122 | text | `tune/hud/dynamic/slipstreamturbo_views_2.hudssturbosharednumviewports` | Described in hud.md |
-| `.performanceability` | 1 | 122 | text | `tune/progress/taskdata/movie.performanceability` | Not decoded |
-| `.burnouttutorial` | 1 | 120 | text | `tune/progress/taskdata/movie.burnouttutorial` | Not decoded |
-| `.sportbikeability` | 1 | 120 | text | `tune/progress/taskdata/movie.sportbikeability` | Not decoded |
-| `.usercamtutorial` | 1 | 120 | text | `tune/progress/taskdata/movie.usercamtutorial` | Not decoded |
-| `.groupbcarsunlocked` | 1 | 119 | text | `tune/progress/taskdata/movie.groupbcarsunlocked` | Not decoded |
-| `.groupccarsunlocked` | 1 | 119 | text | `tune/progress/taskdata/movie.groupccarsunlocked` | Not decoded |
-| `.groupdcarsunlocked` | 1 | 119 | text | `tune/progress/taskdata/movie.groupdcarsunlocked` | Not decoded |
+| `.performanceability` | 1 | 122 | text | `tune/progress/taskdata/movie.performanceability` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.burnouttutorial` | 1 | 120 | text | `tune/progress/taskdata/movie.burnouttutorial` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.sportbikeability` | 1 | 120 | text | `tune/progress/taskdata/movie.sportbikeability` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.usercamtutorial` | 1 | 120 | text | `tune/progress/taskdata/movie.usercamtutorial` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.groupbcarsunlocked` | 1 | 119 | text | `tune/progress/taskdata/movie.groupbcarsunlocked` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.groupccarsunlocked` | 1 | 119 | text | `tune/progress/taskdata/movie.groupccarsunlocked` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.groupdcarsunlocked` | 1 | 119 | text | `tune/progress/taskdata/movie.groupdcarsunlocked` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
 | `.hudnitrosharednumviewports` | 2 | 118 | text | `tune/hud/dynamic/nitro_views_2.hudnitrosharednumviewports` | Described in hud.md |
-| `.cultureability` | 1 | 118 | text | `tune/progress/taskdata/movie.cultureability` | Not decoded |
-| `.chopperability` | 1 | 116 | text | `tune/progress/taskdata/movie.chopperability` | Not decoded |
-| `.zoneunlocked` | 1 | 116 | text | `tune/progress/taskdata/movie.zoneunlocked` | Not decoded |
-| `.muscleability` | 1 | 115 | text | `tune/progress/taskdata/movie.muscleability` | Not decoded |
-| `.agrounlocked` | 1 | 114 | text | `tune/progress/taskdata/movie.agrounlocked` | Not decoded |
-| `.roarunlocked` | 1 | 114 | text | `tune/progress/taskdata/movie.roarunlocked` | Not decoded |
-| `.sqperformanceopen` | 1 | 114 | text | `tune/progress/taskdata/movie.sqperformanceopen` | Not decoded |
-| `.tokyonavintro` | 1 | 114 | text | `tune/progress/taskdata/movie.tokyonavintro` | Not decoded |
-| `.worldchampunlocked` | 1 | 114 | text | `tune/progress/taskdata/movie.worldchampunlocked` | Not decoded |
-| `.sqchopperchallenge` | 1 | 112 | text | `tune/progress/taskdata/movie.sqchopperchallenge` | Not decoded |
-| `.sqsportbikeopen` | 1 | 112 | text | `tune/progress/taskdata/movie.sqsportbikeopen` | Not decoded |
-| `.ssttutorial` | 1 | 112 | text | `tune/progress/taskdata/movie.ssttutorial` | Not decoded |
-| `.suvability` | 1 | 112 | text | `tune/progress/taskdata/movie.suvability` | Not decoded |
-| `.atlantaunlocked` | 1 | 111 | text | `tune/progress/taskdata/movie.atlantaunlocked` | Not decoded |
-| `.detroitunlocked` | 1 | 111 | text | `tune/progress/taskdata/movie.detroitunlocked` | Not decoded |
-| `.sqchopperopen` | 1 | 110 | text | `tune/progress/taskdata/movie.sqchopperopen` | Not decoded |
-| `.orderedtutorial` | 1 | 110 | text | `tune/progress/taskdata/moviefirstordered.orderedtutorial` | Not decoded |
-| `.cuevito` | 1 | 109 | text | `tune/progress/taskdata/movie.cuevito` | Not decoded |
-| `.sqcultureopen` | 1 | 109 | text | `tune/progress/taskdata/movie.sqcultureopen` | Not decoded |
-| `.sqluxuryopen` | 1 | 109 | text | `tune/progress/taskdata/movie.sqluxuryopen` | Not decoded |
-| `.sqmuscleopen` | 1 | 109 | text | `tune/progress/taskdata/movie.sqmuscleopen` | Not decoded |
-| `.navintro` | 1 | 107 | text | `tune/progress/taskdata/movie.navintro` | Not decoded |
-| `.sqsuvopen` | 1 | 103 | text | `tune/progress/taskdata/movie.sqsuvopen` | Not decoded |
+| `.cultureability` | 1 | 118 | text | `tune/progress/taskdata/movie.cultureability` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.chopperability` | 1 | 116 | text | `tune/progress/taskdata/movie.chopperability` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.zoneunlocked` | 1 | 116 | text | `tune/progress/taskdata/movie.zoneunlocked` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.muscleability` | 1 | 115 | text | `tune/progress/taskdata/movie.muscleability` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.agrounlocked` | 1 | 114 | text | `tune/progress/taskdata/movie.agrounlocked` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.roarunlocked` | 1 | 114 | text | `tune/progress/taskdata/movie.roarunlocked` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.sqperformanceopen` | 1 | 114 | text | `tune/progress/taskdata/movie.sqperformanceopen` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.tokyonavintro` | 1 | 114 | text | `tune/progress/taskdata/movie.tokyonavintro` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.worldchampunlocked` | 1 | 114 | text | `tune/progress/taskdata/movie.worldchampunlocked` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.sqchopperchallenge` | 1 | 112 | text | `tune/progress/taskdata/movie.sqchopperchallenge` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.sqsportbikeopen` | 1 | 112 | text | `tune/progress/taskdata/movie.sqsportbikeopen` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.ssttutorial` | 1 | 112 | text | `tune/progress/taskdata/movie.ssttutorial` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.suvability` | 1 | 112 | text | `tune/progress/taskdata/movie.suvability` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.atlantaunlocked` | 1 | 111 | text | `tune/progress/taskdata/movie.atlantaunlocked` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.detroitunlocked` | 1 | 111 | text | `tune/progress/taskdata/movie.detroitunlocked` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.sqchopperopen` | 1 | 110 | text | `tune/progress/taskdata/movie.sqchopperopen` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.orderedtutorial` | 1 | 110 | text | `tune/progress/taskdata/moviefirstordered.orderedtutorial` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.cuevito` | 1 | 109 | text | `tune/progress/taskdata/movie.cuevito` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.sqcultureopen` | 1 | 109 | text | `tune/progress/taskdata/movie.sqcultureopen` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.sqluxuryopen` | 1 | 109 | text | `tune/progress/taskdata/movie.sqluxuryopen` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.sqmuscleopen` | 1 | 109 | text | `tune/progress/taskdata/movie.sqmuscleopen` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.navintro` | 1 | 107 | text | `tune/progress/taskdata/movie.navintro` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
+| `.sqsuvopen` | 1 | 103 | text | `tune/progress/taskdata/movie.sqsuvopen` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
 | `.carspacing` | 1 | 93 | text | `tune/carspacing.carspacing` | Described in traffic.md |
 | `.huddropcountershared` | 1 | 85 | text | `tune/hud/dynamic/dropcounter.huddropcountershared` | Described in hud.md |
 | `.mchudclockshared` | 1 | 81 | text | `tune/hud/dynamic/clock.mchudclockshared` | Described in hud.md |
 | `.knowledgebase` | 1 | 74 | text | `tune/progress/tune.knowledgebase` | Described in progress.md |
 | `.hudzonemetersharednumviewports` | 1 | 67 | text | `tune/hud/dynamic/zonebar_views_2.hudzonemetersharednumviewports` | Described in hud.md |
-| `.forcetodetroit` | 1 | 55 | text | `tune/progress/taskdata/cruiseingivencity.forcetodetroit` | Not decoded |
+| `.forcetodetroit` | 1 | 55 | text | `tune/progress/taskdata/cruiseingivencity.forcetodetroit` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
 | `.srac` | 3 | 48 | text | `tune/race/detroit/detroit_cruise_easy.srac` | Described in race.md |
-| `.forcetosd` | 1 | 45 | text | `tune/progress/taskdata/cruiseingivencity.forcetosd` | Not decoded |
+| `.forcetosd` | 1 | 45 | text | `tune/progress/taskdata/cruiseingivencity.forcetosd` | Described in progress.md ("Task scripts": `taskdata/<type>.<instance>`) |
 | `.movie` | 2 | 32 | text | `tune/texmovie/s_anim_lights1.movie` | Described in movies.md |
 
 248 types, 26 with a reader or traced layout.
