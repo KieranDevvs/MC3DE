@@ -583,3 +583,15 @@ Next to trace: the arcade update FUN_002D53E0, the rigid-body integration it cal
 force and torque accumulators, FUN_0057B080 torque), Aero (FUN_0026B480) and steering. After that:
 the rest of the wheel/tyre model (FUN_00269E48 forces, FUN_002646B8, FUN_00265CE8, FUN_00268xxx
 suspension) and the chassis integration (FUN_0025FEB8, FUN_0025EE00).
+
+## Surface files: particle and sound fields (F-62)
+
+`physicslib/*.physicst` (parser FUN_003A9088 on top of the base FUN_003A3810; writer FUN_003A9230): `drag` +0x34,
+`width` +0x38, `height` +0x3C, `depth` +0x40, **`ptxindex: a b`** two u16 particle-type indices +0x44 / +0x46,
+**`ptxthreshold: x y`** two floats +0x48 / +0x4C, `SndFx` u16 +0x50 (the base parser reads `elasticity`, `friction`,
+`effect`, `sound` (+0x32)). The wheel keeps its surface at +0x138. Sound: `sound` selects the
+`.sndsurfacesoundlistentry` (audio.md) and `SndFx` the surface fx state. Particles: the car-effects update
+FUN_002EE8B8 / FUN_002EEED0 tests either index against **6 = water**: a wheel on such a surface emits the splash
+emitter (up to 10 particles a frame, count from the wheel's speed: (|v|·1.05 − 0.5)·3 with the fraction carried in
+DAT_006162CC), using `tune/vehicle/shallowWaterParticle` / `deepWaterParticle`. The other indices go to the
+general particle system (X-19), not traced yet.
