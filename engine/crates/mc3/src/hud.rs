@@ -505,16 +505,11 @@ impl Hud {
         Hud { speedometer, tachometer, gear, local_map, classes }
     }
 
-    /// Sprites for a `width` x `height` window, in the HUD manager's draw order (tachometer +0x2C after the
-    /// speedometer +0x28 in its list).
+    /// Sprites for a `width` x `height` window, in the HUD manager's per-frame draw order (each element's vt+0x30,
+    /// called at 0x272560..0x2725E4): tachometer +0x2C, gear +0x34, speedometer +0x28, then the local map +0x18.
     pub fn sprites(&self, width: f32, height: f32, car: HudInput) -> Vec<Sprite> {
         let mut out = Vec::new();
         let (sx, sy) = (width / FRAME_W, height / FRAME_H);
-        if let Some(g) = &self.speedometer {
-            // FUN_00294448: dial by High ≤ 175 / ≤ 200 / else, k = 1/175, 1/200, 1/250; f = min(speed·2.237·k, 1).
-            let (i, k) = if car.trans_high <= 175.0 { (0, 1.0 / 175.0) } else if car.trans_high <= 200.0 { (1, 1.0 / 200.0) } else { (2, 1.0 / 250.0) };
-            g.draw(sx, sy, i, (car.speed * 2.237 * k).min(1.0), &mut out);
-        }
         if let Some(g) = &self.tachometer {
             // FUN_00298A78: dial by max RPM ≤ 7000 → hud_tac_1, ≤ 9000 → _2, ≤ 10000 → _4, else _3 (vehicle class 6,
             // `sportbike`, forces 12000: FUN_004B21C0 on the vehicle.lst table DAT_006E0170). The needle fraction is ω/ωmax (FUN_002628F8 / FUN_00262830), unclamped.
@@ -526,6 +521,11 @@ impl Hud {
         }
         if let Some(g) = &self.gear {
             g.draw(sx, sy, car.gear, &mut out);
+        }
+        if let Some(g) = &self.speedometer {
+            // FUN_00294448: dial by High ≤ 175 / ≤ 200 / else, k = 1/175, 1/200, 1/250; f = min(speed·2.237·k, 1).
+            let (i, k) = if car.trans_high <= 175.0 { (0, 1.0 / 175.0) } else if car.trans_high <= 200.0 { (1, 1.0 / 200.0) } else { (2, 1.0 / 250.0) };
+            g.draw(sx, sy, i, (car.speed * 2.237 * k).min(1.0), &mut out);
         }
         if let Some(m) = &self.local_map {
             m.draw(sx, sy, &car, &mut out);
