@@ -129,13 +129,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       1600 for chase1..4; reverse tunes 0.5 / 1600; POV 0.1 / 1600), also used for the collision sweep radius
       (near · |(tan·aspect, tan)| + CollideFudge). The jolt is inert in play (its timer +0x150 is never started for
       these cameras, camera.md)
-- [ ] GU-08 Fog (now traced, city.md: FUN_00257D78 / FUN_002AE4F8): linear from `fog_start` to `fog_end`, capped at
+- [x] GU-08 Fog (now traced, city.md: FUN_00257D78 / FUN_002AE4F8): linear from `fog_start` to `fog_end`, capped at
       `fog_clamp` (the earlier 1 − clamp scale was wrong); every city pass has PRMODE FGE (FUN_00256268), so additive
       lights are fogged towards the fog colour before blending (engine fixed). The fog distance is now the view depth (clip w), as VU program 14
-      computes it (vu1.md "City fog"); still open: program 0 (the other city renderer) stores the same clip
-      positions but reads no mem 32 fog parameters, so whether / how it fogs is not traced; the lightning
-      flash added to the fog colour (FUN_0025BFF8, weather.md "Lightning flash"; the strike trigger is not found) is
-      not applied
+      and program 0 compute it (vu1.md "City fog"). The lightning flash added to the fog colour (FUN_0025BFF8) is
+      always 0 in the shipped game: the sky hat's active flag +0xA8 is only ever cleared (FUN_0025BD40, the reset)
+      and nothing stores a strike time at +0x9C (weather.md "Lightning flash"), so leaving it out is exact
 - [x] GU-09 Tyre width: traced (car-definition.md "Tyre size"): width = 0.195 + 0.02n m (DAT_00619A18, the `tw_195`..
       `tw_355` names), diameter = rim diameter / profile ratio (FUN_004AF978), and the car draw scales the tyre model
       by (2 · width, diameter, diameter) (0x2F864C); `CarConfig.TyreWidth` / `TyreDiameter` in the car export

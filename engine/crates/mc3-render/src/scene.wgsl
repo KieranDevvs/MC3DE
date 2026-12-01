@@ -63,7 +63,7 @@ fn vs_main(v: VertexIn) -> VertexOut {
     out.uv1 = v.uv1;
     out.normal = (model * vec4<f32>(v.normal, 0.0)).xyz;
     // FUN_002AE4F8 / VU: F = clamp((d - end) * 255 / (start - end), (1 - fog_clamp) * 255, 255), fog = 1 - F / 255:
-    // linear from start to end, capped at fog_clamp. d is the view depth: the city program 14 takes each
+    // linear from start to end, capped at fog_clamp. d is the view depth: the city programs 0 / 14 take each
     // vertex's clip-space w (stored at VU mem 109+, 0x23D) through mem 32 (vu1.md "City fog").
     let depth = out.clip.w;
     out.fog = min(clamp((depth - camera.fog.x) / max(camera.fog.y - camera.fog.x, 1.0), 0.0, 1.0), camera.fog.z) * camera.fog.w;

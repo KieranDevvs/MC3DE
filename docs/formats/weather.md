@@ -79,6 +79,9 @@ The sky hat object (manager +0x190) carries the lightning: `m_clearColor` vec3 +
   `m_glowColor` × f.
 - Clear colour (FUN_0025C0C0): `m_clearColor` + 0.5 f per channel, capped at 1 (only while active).
 - Fog colour (FUN_00257D78): `fog_color` + 0.1 f per channel, clamped to [0, 1] (city.md, Fog).
+- **Never triggered:** the only write of the active flag +0xA8 is the clear in FUN_0025BD40 (a reset that also zeroes
+  +0xA0 / +0xA4), and no code in the sky object range (0x25A000..0x25D000) stores the strike time +0x9C, so f is
+  always 0 in the shipped game.
 
 The object is the sky hat itself (manager +0x190, fixed up by FUN_0025C948, global DAT_00625224; FUN_0025BD50
 rotates its layers each frame at 1/60 s). FUN_0025BD40 clears the strike (+0xA8 = 0, +0xA0 = +0xA4 = 0; called
