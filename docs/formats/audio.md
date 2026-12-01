@@ -240,6 +240,15 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
     stopped and the name is non-empty; a playing drone stops unless the throttle is below `BackfireThrottle` and the
     RPM above `BackfireCutoffRPM`. FUN_00308D28 records gear changes (+0x14 = 1 up / 2 down, +0x18 gear) and forwards
     the gear to a sound-manager call; neither feeds the backfire.
+- **Unused vehAudio parts**: no code reads engine-audio `EngineRevSound` (+0x68) or the params' `RevTimeMin` /
+  `RevTimeMax` (+0x20 / +0x24): the only params readers are FUN_002D06A0, 2D0838, 2D0B20, 2D0C30, 2D0C98, 2D0CF8 and
+  2D14B8. Runtime +0x48 / +0x4C are two plain voices (distances 5 / 40 m, setup end of FUN_002CFB40) that the
+  special-ability code plays by name: FUN_002D1AE0 (+0x48, from FUN_002DB190 with the ability's `PlayerFiring`
+  string +0x3D) and FUN_002D1B50 (+0x4C, stopping +0x48 first); FUN_002D13B8 only moves them with the car. The
+  +0x40 object (FUN_0044FE78 with two entries from DAT_006B50C0 +0x18 / +0xE0) is started by FUN_002D16B8 only when
+  +0x44 ≥ 0 (entry +0x44 − 1), and stopped once the car has passed and then dropped below 1.34112 m/s; the
+  constructor, the reset FUN_002D0508 and FUN_002D16B8 itself write −1, and no other writer was found, so it never
+  plays.
 - **Turbo** (ported, `VehicleEngineSound::turbo`): vehAudio +0x60[3] are engine-audio objects (FUN_002D23E8 picks
   [min(carcfg +0x55, 2)]); the setup (0x2CFED8) builds runtime +0x58 (FUN_002EB580, the engine-audio set class) only
   when the chosen object has samples (+0x34 ≠ 0). Per frame FUN_002D14B8 (DAT_0061623B = 1): the set's input +0x1C

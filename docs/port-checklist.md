@@ -736,12 +736,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       general 3D positioning/pan not yet)
 - [x] A-02 PS-ADPCM playback of RSTM music/speech (decoded in a background thread, mono and stereo)
 - [x] A-03 Sound-bank playback (one-shots and loops with PS-ADPCM loop points, per-sound rates) via `.mc3bank`
-- [ ] A-04 Engine sound model per car (F-103), gear shifts, turbo/blow-off, backfire (partial: the game's Engine/Exhaust
+- [x] A-04 Engine sound model per car (F-103), gear shifts, turbo/blow-off, backfire (the game's Engine/Exhaust
       model is traced and ported (docs/formats/audio.md) with distance attenuation, Doppler and the Player Car group;
       inputs come from the ported car simulation (GU-03/GU-14); backfire pops ported (exhaust-flame trigger from engine
       braking after a full lift-off meter, per-car chance car-sim +0xC0; audio.md "Backfire") and gear-change
-      sounds (audGearshift, audio.md "Gear shifts") and the turbo layer (audio.md "Turbo") ported; the rev component
-      (vehAudio +0x40 / +0x48 / +0x4C, FUN_002D13B8) not ported yet)
+      sounds (audGearshift, audio.md "Gear shifts") and the turbo layer (audio.md "Turbo", also the game's only
+      blower/turbo sound) ported. `EngineRevSound` and `RevTimeMin/Max` have no reader; vehAudio +0x48 / +0x4C are the
+      special-ability voices (A-05) and the +0x40 sequence never starts (audio.md "Unused vehAudio parts"). Upgrade
+      tiers (carcfg +0x52.. bytes) stay at stock until V-10 / C-04)
 - [ ] A-05 Tyres/surfaces, wind, impacts, sirens, horns, big-air, powerups, trains (F-104, trains.md) (partial: tyre skids, chirps
       and suspension bumps (audWheel), surface drive loops and surface skid samples from the city collision's
       surfaces, impacts (audImpact), wind (audWind, vehAudio +0x20: linear in |velocity| between MinSpeed and MaxSpeed);
