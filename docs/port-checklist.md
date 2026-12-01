@@ -396,8 +396,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       pass, not LODs); Atlanta shows ground, parks, markings, foliage and lights. Some block interiors still black. Example found by
       the golden drive: the road surface around (300..310, ·, 100..125) near the Atlanta garage is missing (collision
       is there; the clear colour shows through), which exposes an upside-down skyscraper below the road, i.e. the
-      city's mirrored reflection geometry. Open: which unreferenced mesh / streamed section holds that ground, and
-      that the mirrored geometry belongs to a reflection pass, not the main view)
+      city's mirrored reflection geometry. Every embedded mesh of the resident pack is drawn except two
+      (0xFA3A0, a 100 m dome: the second sky-hat mesh; 0x4D2490, 20 vertices), so that ground is not in the resident
+      file: likely streamed geometry (F-39). Open: load it, and keep the mirrored geometry to a reflection pass)
 - [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
 - [ ] F-34 Remaining city shader types (`0x007A1FC8` tint, `0x007B21F8`, `water`, `road_reflector`, texture
       scroll/animation, light shafts, flare light maps, specular)
