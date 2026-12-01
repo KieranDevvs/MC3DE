@@ -70,7 +70,18 @@ NUMSOUNDS 8
 ```
 
 Four RPM bands (idle, low, mid, high), each with an engine (on load) and a tail (exhaust / off load) loop. The
-reference RPM of each band and the crossfade are not decoded yet; the engine uses 900 / 2500 / 4500 / 6500.
+`.td` holds only the names: each band's MinRPM / MaxRPM / MidRPM (pitch reference) come from the car pack's vehAudio
+samples (`<bank>:<NAME>`, "Engine sound model" below), which also gives the crossfade (sample mix, step 6).
+
+Reader FUN_004481C0 (`TD_FILE` ≥ 3.0, `NUMSOUNDS n`, then n × name (≤ 31 chars), sound index, flag): each entry is a
+0x1C-byte object (vtable 0x6327A8) with the index at +0x08, the bank at +0x0C, the flag at +0x10 (read by vtable
+slot +0x1C, FUN_0044AA28 turns it into a bool) and the `<bank>:<name>` hash at +0x14. The flag keeps a sound alive
+while it is silent: when a playing sound's volume falls below 0.005, a flagged one releases its voice
+(FUN_0044A4D8) and starts it again once the volume rises past 0.005 (FUN_0044A1E8; FUN_0044ACA0, FUN_0044B1B0,
+FUN_0044B8D8, FUN_0058BA40), while an unflagged one stops / is marked finished (+0x6C = 1). Before playing a flagged
+sound, FUN_0044CEC8 also sends IOP command 0x4003 with the bank handle (FUN_003C89C0; its IOP side is not traced).
+In the shipped tables the engine, tail, drive and skid loops carry 1 and horns and one-shots mostly 0 (2,080 vs 646
+entries).
 
 ## Engine export (`mc3de audio`)
 
