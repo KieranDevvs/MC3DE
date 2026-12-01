@@ -411,3 +411,14 @@ The texture dictionary's lookup (vtable 0x6271B8, slot +0x0C = FUN_002B9B88) cre
 (FUN_002B7038). It does not load `none` or `nonresident` from disk: `nonresident` becomes an 8 × 8 black texture
 (alpha 0x80) and `none`, like any name whose load fails, an 8 × 8 solid white one (255, 255, 255, alpha 0x80). Shader
 texture parameters a `.type` leaves unset are looked up as `none` (FUN_002AFC18), so such passes draw with white.
+
+## Shader waveforms (`scales` / `scalet` / `slides` / `slidet`)
+
+The `.shadert` parser (FUN_002B0AC0) reads each of these as a 0x18-byte record (FUN_002AEB80): `constant v` gives
+type 5 with v at [4]; `waveform [inverse] <linear|sawtooth|sin|triangle|square> a b c d e` gives [0] = a, [1..4] =
+b..e, the type byte +0x14 (linear 0, sawtooth 1, sin 2, triangle 3, square 4; sawtooth also for unknown names) and
+the inverse flag +0x15. The evaluator FUN_002AEE00(record, params, params2) returns [4] for type 5; otherwise each
+field is a number, or, when its bits fail the float test (& 0xFF800000 = 0), a parameter reference (bit 0x100: the
+material's parameter array [& 0xFF], else the second array [& 0xF]). With p = [1] · [2] + [3]: type 0 keeps p,
+other types take f = p − floor(p) and give sin(2π f) (2), the triangle 2f / 2(1 − f) (3) or f ≥ [4] ? 1 : 0 with
+offset 0 (4); inverse gives 1 − x; the result is [0] · x + [4]. A record with [0] = 0 is therefore the constant [4].
