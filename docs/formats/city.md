@@ -350,6 +350,30 @@ street and traffic lights are class 10), 16 +0x80 (crane), 20 +0xB0 (buoys). Cit
 (1, 50, 0, 1.9, 2.3…; range always 20). `mc3_assets::prop::library_lights` reads them: all 117 libraries,
 241,938 placed lights over every city / time / weather variant.
 
+### Prop physics
+
+A prop type's `+0xBC` points to its physics archetype (0 for lights, glows, cards and other non-colliding types):
+
+```
+archetype +0x00 u32 kind (1; 3 for street lights, poles, trees), +0x04 tag 0x7B08E0 / 0x7A24B8, +0x0C -> bound,
+          +0x10 type flags 0x402, +0x14 include flags 0xFFFFFFFF, +0x1C mass, +0x20 1 / mass,
+          +0x24 angular inertia (vec3), +0x30 its inverse, +0x3C 2.0
+bound     +0x04 u8 type (switch FUN_0046CB28), +0x08 AABB min, +0x14 max, +0x20 centroid offset, +0x2C CG offset,
+          +0x38 radius
+  type 1  capsule (FUN_0047AA98): +0x4C radius, +0x50 cylinder length along Y, +0x54 material (global id)
+  type 2  box (FUN_0046D808): the polygon layout with 8 vertices and 6 quads inline (+0x80 / +0xE0); +0x70 = size
+  type 3  convex hull (FUN_004789B8): the polygon layout of the city bounds (tag 0x7AF330)
+  type 16 composite (FUN_004785F8): +0x4C u16 count, +0x50 flags (bit 2: fix up the children), +0x54 -> bound*[n],
+          +0x5C -> 4 x 3 row-vector matrices (48 bytes) placing each child; +0x60 / +0x64 point to the same array
+```
+
+Checks: a capsule's AABB half-height is length / 2 + radius (street light `a_prop_stlt_02x`: 0.15 / 7.0, the child
+at y 3.5 so the composite spans 0 – 7.15); a composite's AABB is the union of its placed children; the capsules'
+material 14 is `prop` in `physicslist.txt`. Atlanta midnight: 69 archetypes on 4,549 placed instances; e.g. trash
+can 50 (inertia 18.7, 4.08, 18.7), vending machine 100, bus stop 150, street lights 50 – 100. Most are a composite
+holding one capsule or box. `mc3de propphysics` (and `mc3de world`, per variant) writes
+`<variant>_props_physics.json`; `mc3::props` turns it into bodies.
+
 ### `tune/effects/<city>_<time>_<weather>.mccolorfilter`
 
 An `mcColorFilter` tune object (vtable 0x6241E0) built once by FUN_001DD868 (stored in `DAT_0061475C`) and loaded

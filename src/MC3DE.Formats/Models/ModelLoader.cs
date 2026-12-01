@@ -239,7 +239,6 @@ public sealed class ModelLoader
         var data = ReadFile(path);
         uint baseAddr = BitConverter.ToUInt32(data, 0);
         int Reb(uint p) => (int)(p - baseAddr + 0x80);
-        float F(int o) => BitConverter.ToSingle(data, o);
         var warnings = new List<string>();
         var parts = new List<ModelPart>();
         var headers = PckMesh.FindEmbedded(data).ToHashSet();
@@ -285,26 +284,9 @@ public sealed class ModelLoader
                 int e = Reb(BitConverter.ToUInt32(data, array + 4 * i));
                 int type = Reb(BitConverter.ToUInt32(data, e + 0x0C));
                 if (type < 0x80 || type + 0xBC > data.Length || TypeMesh(type) is not { } tm) { skipped++; continue; }
-                Matrix4x4 world;
-                if (k is 9 or 10 or 19 or 23)
-                {
-                    int o = e + 0x30;
-                    world = new Matrix4x4(F(o), F(o + 4), F(o + 8), 0, F(o + 12), F(o + 16), F(o + 20), 0,
-                        F(o + 24), F(o + 28), F(o + 32), 0, F(o + 36), F(o + 40), F(o + 44), 1);
-                }
-                else
-                {
-                    // FUN_00240040: XYZ Euler (row-vector convention), translation at +0x14.
-                    float cx = MathF.Cos(F(e + 0x20)), sx = MathF.Sin(F(e + 0x20));
-                    float cy = MathF.Cos(F(e + 0x24)), sy = MathF.Sin(F(e + 0x24));
-                    float cz = MathF.Cos(F(e + 0x28)), sz = MathF.Sin(F(e + 0x28));
-                    world = new Matrix4x4(cy * cz, cy * sz, -sy, 0,
-                        sx * sy * cz - cx * sz, sx * sy * sz + cx * cz, sx * cy, 0,
-                        cx * sy * cz + sx * sz, cx * sy * sz - sx * cz, cx * cy, 0,
-                        F(e + 0x14), F(e + 0x18), F(e + 0x1C), 1);
-                }
+                var world = MC3DE.Formats.Physics.PropPhysics.InstanceWorld(data, e, k)!.Value;
                 int mesh = Reb(BitConverter.ToUInt32(data, type + 0xB4));
-                parts.Add(new ModelPart($"{path}@0x{mesh:x}", tm.Item1, world, tm.Item2, CityPass.Prop));
+                parts.Add(new ModelPart($"{path}#prop{k}.{i}@0x{mesh:x}", tm.Item1, world, tm.Item2, CityPass.Prop));
                 placed++;
             }
         }

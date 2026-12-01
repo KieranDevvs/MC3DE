@@ -78,6 +78,15 @@ impl World {
         Ok(World { physics, surface_names })
     }
 
+    /// A collider `user_data` for a surface name (1 + its index in `surface_names`, added when new).
+    pub fn surface_index(&mut self, name: &str) -> u128 {
+        let i = self.surface_names.iter().position(|n| n == name).unwrap_or_else(|| {
+            self.surface_names.push(name.to_owned());
+            self.surface_names.len() - 1
+        });
+        i as u128 + 1
+    }
+
     /// Sphere sweep for the chase camera's collision: the fraction of `motion` at the first hit, ignoring `skip`.
     pub fn sweep_sphere(&self, origin: Vec3, motion: Vec3, radius: f32, skip: RigidBodyHandle) -> Option<f32> {
         let filter = QueryFilter::exclude_dynamic().exclude_rigid_body(skip);

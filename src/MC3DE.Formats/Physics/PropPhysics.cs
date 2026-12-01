@@ -1,0 +1,149 @@
+using System.Buffers.Binary;
+using System.Numerics;
+
+namespace MC3DE.Formats.Physics;
+
+/// <summary>One collision shape of a prop archetype, in the prop's local frame.</summary>
+/// <param name="Type">Bound type byte (+0x04): 1 capsule, 2 box, 3 convex hull.</param>
+/// <param name="Local">Placement in the prop frame (a composite child's 4 × 3 matrix; identity otherwise).</param>
+/// <param name="Geometry">Polygon data for boxes and hulls.</param>
+/// <param name="Radius">Capsule radius (+0x4C).</param>
+/// <param name="Length">Capsule cylinder length along local Y (+0x50); the end caps add the radius on each side.</param>
+/// <param name="Material">Capsule material (+0x54, a global physicslist.txt id); null for polygon bounds, whose
+/// polygons carry their own (<see cref="BoundGeometry.MaterialOf"/>).</param>
+public sealed record PropShape(int Type, Matrix4x4 Local, BoundGeometry? Geometry, float Radius, float Length, uint? Material);
+
+/// <summary>A prop type's physics archetype (type +0xBC): mass, inertia and its shapes.</summary>
+/// <param name="Offset">The top bound's +0x20 vector (the AABB-centre-like offset; the engine uses it as the centre of
+/// mass, GU-30).</param>
+public sealed record PropArchetype(string Name, int Kind, float Mass, Vector3 Inertia, Vector3 Offset, IReadOnlyList<PropShape> Shapes);
+
+/// <summary>A placed library instance with a physics archetype.</summary>
+/// <param name="Index">Position in its class list; with the class, the key of the city scene's render instance
+/// (<c>…#prop&lt;class&gt;.&lt;index&gt;@…</c>, ModelLoader.LoadPropLibrary).</param>
+public sealed record PropBody(int Archetype, int Class, int Index, Matrix4x4 World);
+
+/// <summary>
+/// Prop collision and mass data (city.md "Prop physics").
+/// <code>
+/// prop type +0xBC -> archetype: +0x00 u32 kind (1, or 3 for street lights, poles, trees), +0x04 tag (0x7B08E0 /
+///   0x7A24B8), +0x0C -> bound, +0x10 type flags 0x402, +0x14 include flags 0xFFFFFFFF, +0x1C mass, +0x20 1 / mass,
+///   +0x24 angular inertia vec3, +0x30 its inverse, +0x3C 2.0
+/// bound (switch FUN_0046CB28 on the byte at +0x04): +0x08 AABB min, +0x14 max, +0x20 centroid offset, +0x38 radius
+///   type 1 capsule (FUN_0047AA98): +0x4C radius, +0x50 cylinder length along Y, +0x54 material id
+///   type 2 box (FUN_0046D808): polygon layout (8 vertices, 6 quads inline at +0x80 / +0xE0); +0x70 the box size
+///   type 3 convex hull (FUN_004789B8): polygon layout as the city bounds (CityBounds.ReadGeometry)
+///   type 16 composite (FUN_004785F8): +0x4C u16 count, +0x50 flags, +0x54 -> bound*[count],
+///          +0x5C -> 4 × 3 matrices (48 bytes, row vectors) placing each child (+0x60 / +0x64 the same array here)
+/// </code>
+/// Only classes with an archetype collide: 9, 10, 19 and 23 in the libraries (street furniture, lights, trees,
+/// signs). Light cards, glows and wall lights (classes 0, 1, 2) have none.
+/// </summary>
+public static class PropPhysics
+{
+    /// <summary>Reads a prop type's archetype, or null when it has none.</summary>
+    public static PropArchetype? ReadArchetype(byte[] data, int type, Func<uint, int> Reb, string name)
+    {
+        uint w = U32(data, type + 0xBC);
+        if (w == 0) return null;
+        int a = Reb(w);
+        if (a < 0x80 || a + 0x40 > data.Length) return null;
+        int bound = Reb(U32(data, a + 0x0C));
+        if (bound < 0x80 || bound + 0x80 > data.Length) return null;
+        var shapes = new List<PropShape>();
+        AddShapes(data, bound, Matrix4x4.Identity, Reb, shapes, 0);
+        return new PropArchetype(name, (int)U32(data, a), F(data, a + 0x1C), V3(data, a + 0x24), V3(data, bound + 0x20), shapes);
+    }
+
+    private static void AddShapes(byte[] data, int bound, Matrix4x4 local, Func<uint, int> Reb, List<PropShape> shapes, int depth)
+    {
+        switch (data[bound + 4])
+        {
+            case 1:
+                shapes.Add(new PropShape(1, local, null, F(data, bound + 0x4C), F(data, bound + 0x50), U32(data, bound + 0x54)));
+                break;
+            case 2:
+            case 3:
+                if (CityBounds.ReadGeometry(data, bound, Reb) is { } g)
+                    shapes.Add(new PropShape(g.Type, local, data[bound + 4] == 2 ? g with { Materials = [] } : g, 0, 0, null));
+                break;
+            case 16 when depth == 0:
+                int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(bound + 0x4C));
+                int array = Reb(U32(data, bound + 0x54)), matrices = Reb(U32(data, bound + 0x5C));
+                for (int i = 0; i < count; i++)
+                {
+                    int child = Reb(U32(data, array + 4 * i));
+                    if (child < 0x80 || child + 0x80 > data.Length) continue;
+                    int m = matrices + 48 * i;
+                    var childLocal = new Matrix4x4(F(data, m), F(data, m + 4), F(data, m + 8), 0, F(data, m + 12), F(data, m + 16), F(data, m + 20), 0,
+                        F(data, m + 24), F(data, m + 28), F(data, m + 32), 0, F(data, m + 36), F(data, m + 40), F(data, m + 44), 1);
+                    AddShapes(data, child, childLocal * local, Reb, shapes, depth + 1);
+                }
+                break;
+        }
+    }
+
+    /// <summary>
+    /// World matrix of a placed library instance (class vt+0x24): classes 9 / 10 / 23 (0x5C32C0) and 19 (0x5C4300)
+    /// a 4 × 3 matrix inline at +0x30; classes 1 / 2 / 16 (FUN_003977C0) the XYZ Euler angles at +0x20
+    /// (FUN_00240040, row vectors) and the position at +0x14. Null for other classes.
+    /// </summary>
+    public static Matrix4x4? InstanceWorld(byte[] data, int e, int cls)
+    {
+        if (cls is 9 or 10 or 19 or 23)
+        {
+            int o = e + 0x30;
+            return new Matrix4x4(F(data, o), F(data, o + 4), F(data, o + 8), 0, F(data, o + 12), F(data, o + 16), F(data, o + 20), 0,
+                F(data, o + 24), F(data, o + 28), F(data, o + 32), 0, F(data, o + 36), F(data, o + 40), F(data, o + 44), 1);
+        }
+        if (cls is 1 or 2 or 16)
+        {
+            float cx = MathF.Cos(F(data, e + 0x20)), sx = MathF.Sin(F(data, e + 0x20));
+            float cy = MathF.Cos(F(data, e + 0x24)), sy = MathF.Sin(F(data, e + 0x24));
+            float cz = MathF.Cos(F(data, e + 0x28)), sz = MathF.Sin(F(data, e + 0x28));
+            return new Matrix4x4(cy * cz, cy * sz, -sy, 0,
+                sx * sy * cz - cx * sz, sx * sy * sz + cx * cz, sx * cy, 0,
+                cx * sy * cz + sx * sz, cx * sy * sz - sx * cz, cx * cy, 0,
+                F(data, e + 0x14), F(data, e + 0x18), F(data, e + 0x1C), 1);
+        }
+        return null;
+    }
+
+    /// <summary>Every placed library instance whose prop type has an archetype, with the archetypes they use.</summary>
+    public static (IReadOnlyList<PropArchetype> Archetypes, IReadOnlyList<PropBody> Bodies) ReadLibrary(byte[] data)
+    {
+        uint baseAddr = U32(data, 0);
+        int Reb(uint p) => (int)(p - baseAddr + 0x80);
+        var archetypes = new List<PropArchetype>();
+        var byType = new Dictionary<int, int>();
+        var bodies = new List<PropBody>();
+        for (int k = 0; k < 29; k++)
+        {
+            int count = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(0x90 + 4 * k));
+            if (count <= 0) continue;
+            int array = Reb(U32(data, 0x80 + 0x84 + 4 * k));
+            for (int i = 0; i < count; i++)
+            {
+                int e = Reb(U32(data, array + 4 * i));
+                int type = Reb(U32(data, e + 0x0C));
+                if (type < 0x80 || type + 0xC0 > data.Length) continue;
+                if (!byType.TryGetValue(type, out int index))
+                {
+                    int n = Reb(U32(data, type + 8));
+                    string name = n >= 0x80 && n < data.Length ? System.Text.Encoding.ASCII.GetString(data, n, Array.IndexOf(data, (byte)0, n) - n) : $"0x{type:x}";
+                    var arch = ReadArchetype(data, type, Reb, name);
+                    index = arch is null ? -1 : archetypes.Count;
+                    if (arch is not null) archetypes.Add(arch);
+                    byType[type] = index;
+                }
+                if (index < 0 || InstanceWorld(data, e, k) is not { } world) continue;
+                bodies.Add(new PropBody(index, k, i, world));
+            }
+        }
+        return (archetypes, bodies);
+    }
+
+    private static uint U32(byte[] d, int o) => BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(o));
+    private static float F(byte[] d, int o) => BitConverter.ToSingle(d, o);
+    private static Vector3 V3(byte[] d, int o) => new(F(d, o), F(d, o + 4), F(d, o + 8));
+}

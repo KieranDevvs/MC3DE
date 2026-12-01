@@ -332,6 +332,18 @@ collision.SetAction(r =>
     Console.WriteLine($"-> {output.FullName}");
 });
 
+
+// mc3de propphysics <archive> <variant> <out.json>   e.g. atlanta_midnight_clear
+var variantArg = new Argument<string>("variant") { Description = "City variant: <city>_<time>_<weather>." };
+var jsonArg = new Argument<FileInfo>("out") { Description = "Output JSON." };
+var propPhysics = new Command("propphysics", "Export a prop library's physics archetypes and placed bodies (city.md \"Prop physics\") as JSON.") { archiveArg, variantArg, jsonArg };
+propPhysics.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    var output = r.GetValue(jsonArg)!; output.Directory?.Create();
+    Console.WriteLine(WritePropPhysics(archive, r.GetValue(variantArg)!, output.FullName));
+});
+
 // mc3de world <ASSETS.DAT> <out>   every city x time x weather (+ collision) as engine glTF
 var worldOut = new Argument<DirectoryInfo>("out") { Description = "Output directory for the engine assets." };
 var world = new Command("world", "Export all four cities in every time/weather variant, plus collision, for the engine.") { archiveArg, worldOut };
@@ -359,6 +371,7 @@ world.SetAction(r =>
                 var loader = new ModelLoader(archive) { BakeCityLayers = false, TextureArchive = tex };
                 var model = loader.Load($"{path}:city");
                 GltfExporter.Export(model, loader, Path.Combine(outDir.FullName, $"{name}.glb"));
+                WritePropPhysics(archive, name, Path.Combine(outDir.FullName, $"{name}_props_physics.json"));
                 done++;
                 Console.WriteLine($"[{done}/{total}] {name}: {model.Parts.Count} parts");
             }
@@ -756,9 +769,54 @@ setup.SetAction(r =>
     return rc;
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, slots, streams, banks, citytex, gltf, collision, world, audio, strings, setup, inventory, hud, screens, movies };
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, slots, streams, banks, citytex, gltf, collision, propPhysics, world, audio, strings, setup, inventory, hud, screens, movies };
 rootRef = root;
 return root.Parse(args).Invoke();
+
+// Prop physics JSON for the engine (mc3::props): { archetypes: [{ name, kind, mass, inertia[3], offset[3], shapes: [{ type,
+// matrix[16] (row vectors, prop frame), radius, length (capsules), vertices[[3]] (boxes / hulls), surface }] }],
+// bodies: [{ archetype, class, index, matrix[16] }] }; a body's render instance is the city
+// node named …#prop<class>.<index>@…. A polygon shape's surface is its most common polygon material.
+static string WritePropPhysics(IGameArchive archive, string variant, string outPath)
+{
+    string path = $"resources/prop/{variant}_props.pck";
+    var entry = archive.Entries.FirstOrDefault(e => e.Name.Equals(path, StringComparison.OrdinalIgnoreCase));
+    if (entry is null) return $"{variant}: no prop library";
+    var list = archive.Entries.FirstOrDefault(e => e.Name.Equals("physicslib/physicslist.txt", StringComparison.OrdinalIgnoreCase));
+    string[] names = list is null ? [] : System.Text.Encoding.ASCII.GetString(archive.Read(list))
+        .Split((char)10).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+    string? Surface(uint? id) => id is uint i && i < names.Length ? names[i] : null;
+    var (archetypes, bodies) = MC3DE.Formats.Physics.PropPhysics.ReadLibrary(archive.Read(entry));
+    static System.Text.Json.Nodes.JsonArray M(System.Numerics.Matrix4x4 m) => new(
+        m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24, m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44);
+    var arch = new System.Text.Json.Nodes.JsonArray();
+    foreach (var a in archetypes)
+    {
+        var shapes = new System.Text.Json.Nodes.JsonArray();
+        foreach (var sh in a.Shapes)
+        {
+            var o = new System.Text.Json.Nodes.JsonObject { ["type"] = sh.Type, ["matrix"] = M(sh.Local) };
+            if (sh.Type == 1) { o["radius"] = sh.Radius; o["length"] = sh.Length; o["surface"] = Surface(sh.Material); }
+            else if (sh.Geometry is { } g)
+            {
+                o["vertices"] = new System.Text.Json.Nodes.JsonArray(g.Vertices.Select(v => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonArray(v.X, v.Y, v.Z)).ToArray());
+                if (g.Materials.Length > 0 && g.Polygons.Length > 0)
+                    o["surface"] = Surface(g.Polygons.GroupBy(g.MaterialOf).OrderByDescending(x => x.Count()).First().Key);
+            }
+            shapes.Add(o);
+        }
+        arch.Add(new System.Text.Json.Nodes.JsonObject
+        {
+            ["name"] = a.Name, ["kind"] = a.Kind, ["mass"] = a.Mass,
+            ["inertia"] = new System.Text.Json.Nodes.JsonArray(a.Inertia.X, a.Inertia.Y, a.Inertia.Z),
+            ["offset"] = new System.Text.Json.Nodes.JsonArray(a.Offset.X, a.Offset.Y, a.Offset.Z), ["shapes"] = shapes,
+        });
+    }
+    var body = new System.Text.Json.Nodes.JsonArray(bodies.Select(b => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+        { ["archetype"] = b.Archetype, ["class"] = b.Class, ["index"] = b.Index, ["matrix"] = M(b.World) }).ToArray());
+    File.WriteAllText(outPath, new System.Text.Json.Nodes.JsonObject { ["archetypes"] = arch, ["bodies"] = body }.ToJsonString());
+    return $"{variant}: {archetypes.Count} archetypes, {bodies.Count} bodies -> {outPath}";
+}
 
 // Collision glTF parts: one flat-shaded mesh per (bound, surface), named "<bnd>#type<T>#surface=<name>" with the
 // surface from physicslib/physicslist.txt (the engine reads it from the mesh name).

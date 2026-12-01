@@ -121,4 +121,26 @@ public class PropLoadTests
         Assert.Equal(13, layout.Parts.Count);
         Assert.StartsWith("a_prop_autox_easy_uptown_r01a_x", layout.Parts[0].MeshPath);
     }
+    [Fact]
+    public void Library_props_have_physics_archetypes()
+    {
+        var archive = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "game", "ASSETS.DAT");
+        if (!File.Exists(archive)) return;
+        using var a = MC3DE.Formats.Archives.GameArchive.Open(archive);
+        var data = a.Read(a.Entries.First(e => e.Name.Equals("resources/prop/atlanta_midnight_clear_props.pck", StringComparison.OrdinalIgnoreCase)));
+        var (archetypes, bodies) = MC3DE.Formats.Physics.PropPhysics.ReadLibrary(data);
+        var trash = archetypes.Single(x => x.Name == "a_prop_trashcan_01x");
+        Assert.Equal(50f, trash.Mass);
+        Assert.Equal(18.71f, trash.Inertia.X, 0.01f);
+        Assert.Equal(46, bodies.Count(b => archetypes[b.Archetype] == trash));
+        Assert.All(bodies, b => Assert.Contains(b.Class, new[] { 9, 10, 19, 23 }));
+        // Capsules: the bound's AABB half-height is half the cylinder length plus the radius.
+        var pole = archetypes.Single(x => x.Name == "a_prop_stlt_02x");
+        var cap = Assert.Single(pole.Shapes);
+        Assert.Equal(1, cap.Type);
+        Assert.Equal(0.15f, cap.Radius, 0.001f);
+        Assert.Equal(7.0f, cap.Length, 0.01f);
+        Assert.Equal(3.5f, cap.Local.M42, 0.001f);
+        Assert.All(archetypes, x => Assert.NotEmpty(x.Shapes));
+    }
 }

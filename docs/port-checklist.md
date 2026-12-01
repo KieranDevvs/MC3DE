@@ -176,6 +176,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Pass 8: raw ALPHA 0x01, ATST ALWAYS, AREF 0.
       - Still interim: which pass each prop draws in (its type's lod flags `alpha` / `reflect` / `ground` are not
         traced), so ground props that the game draws in pass 8 get the pass-2 states
+- [ ] GU-30 Prop physics (W-04): the archetypes, bounds and placements are read from the data, but the engine's
+      behaviour is interim. Props are plain Rapier bodies that sleep until touched; the game's inactive / active
+      switch and break thresholds are not traced. The centre of mass is the bound's centroid offset (+0x20; the
+      +0x2C CG offset is 0 on composites). Friction 1.0 and no restitution are used, not the `prop` surface's
+      physicst values. Box bounds (type 2) have no material list, so their surface is unknown (left default)
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of
@@ -647,7 +652,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] V-04 Handling parity tests against the PS2 (acceleration times, top speed, drift behaviour)
 - [ ] V-05 Nitrous, slipstream, burnout, wheelies/stoppies (bikes), two-wheel driving, hydraulics
 - [ ] V-06 Special abilities: Agro, Roar, Zone (time slow)
-- [ ] V-07 Collisions with world, traffic, props, peds (no injuries), cops
+- [ ] V-07 Collisions with world, traffic, props, peds (no injuries), cops (partial: the car's hull bound against the
+      city collision, and library props as bodies the car knocks over (W-04, GU-30); traffic, peds and cops open)
 - [ ] V-08 Damage (visual and handling where applicable), resets
 - [ ] V-09 Bikes/choppers physics and rider animation/ragdoll
 - [ ] V-10 Performance upgrades affecting physics (engine, tyres, nitrous, suspension, etc.)
@@ -660,8 +666,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] W-02 City streaming while driving (resident + streamed sections, texture streaming from `.ppf`)
 - [ ] W-03 Day/night cycle or per-race fixed time; weather states
 - [ ] W-04 Props (race props, destructibles, garage props) placed and interactive (partial: city libraries placed
-      and drawn (F-22). Open:
-      - collision and breakables;
+      and drawn (F-22). Prop physics read (city.md "Prop physics", `PropPhysics`, `mc3::props`): each library prop
+      with an archetype (classes 9 / 10 / 19 / 23: furniture, lights, poles, trees, signs; 4,549 in Atlanta midnight)
+      is a sleeping Rapier body with the archetype's mass and inertia and its capsule / box / hull / composite bound;
+      a hit wakes it, and its render instance follows the body. Open:
+      - the game's activation and break rules (GU-30);
       - the race bangers from `.rac`;
       - the garage libraries (`_garage_props`);
       - the 9 single-prop packs without a mesh (`a_prop_race_cone_01x` names `a_prop_cone`, which no other file

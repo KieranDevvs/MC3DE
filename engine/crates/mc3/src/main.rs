@@ -36,6 +36,7 @@ mod movie;
 mod sound;
 mod particlefog;
 mod particles;
+mod props;
 mod reflectors;
 mod trains;
 mod vehicle;
@@ -307,6 +308,8 @@ struct Game {
     city: Scene,
     car_scene: Option<Scene>,
     world: Option<World>,
+    /// The variant's prop bodies in `world` (props.rs).
+    props: Option<props::Props>,
     car: Option<Car>,
     chase: Option<ChaseCamera>,
     fly: FlyCamera,
@@ -397,6 +400,7 @@ impl Game {
             fog_layers: None,
             layers_dirty: true,
             debris_rand: sound::GameRand::new(0),
+            props: None,
             last_view_proj: None,
         };
         if let Some((city, time, weather)) = game.variant.clone() {
@@ -439,6 +443,7 @@ impl Game {
             game.world = Some(world);
             game.car = Some(car);
             game.use_chase = true;
+            game.load_props();
             log::info!("driving: spawn ({x:.0}, {ground:.1}, {z:.0})");
         }
         Ok(game)
@@ -591,6 +596,8 @@ impl Game {
         let city_changed = self.variant.as_ref().is_none_or(|v| v.0 != city);
         self.variant = Some((city.to_owned(), time.to_owned(), weather.to_owned()));
         if city_changed && self.world.is_some() {
+            // The bodies go with the old world.
+            self.props = None;
             let mut world = World::new(&Scene::load(self.scene_dir.join(format!("{city}_collision.glb")))?)?;
             let car_scene = Scene::load(self.car_path.as_deref().context("no car")?)?;
             let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city, car_scene.spawn_shift)?;
@@ -621,8 +628,26 @@ impl Game {
             self.upload_reflectors(renderer, device, queue);
         }
         self.load_debris(city, time, weather);
+        self.load_props();
         log::info!("switched to {stem} ({:.1}s)", t.elapsed().as_secs_f32());
         Ok(())
+    }
+
+    /// Replaces the prop bodies with the current variant's (`<variant>_props_physics.json`), when driving.
+    fn load_props(&mut self) {
+        if let (Some(old), Some(world)) = (self.props.take(), &mut self.world) {
+            old.remove(world);
+        }
+        let (Some(world), Some((c, t, w))) = (&mut self.world, &self.variant) else { return };
+        let path = self.scene_dir.join(format!("{c}_{t}_{w}_props_physics.json"));
+        if !path.exists() {
+            log::warn!("{} not exported (run mc3de world): props have no collision", path.display());
+            return;
+        }
+        match props::Props::load(&path, world, &self.city) {
+            Ok(p) => self.props = Some(p),
+            Err(e) => log::warn!("props: {e:#}"),
+        }
     }
 
     /// Next variant for a hotkey: 1-4 city, T time of day, Y weather.
@@ -756,6 +781,11 @@ impl Game {
             let mats: Vec<glam::Mat4> = studs.iter().flat_map(|m| base.iter().map(move |b| *m * *b)).collect();
             let cols: Vec<[f32; 4]> = colors.iter().flat_map(|c| std::iter::repeat_n(*c, per)).collect();
             renderer.set_instances_colored(queue, *id, &mats, &cols);
+        }
+        if let (Some(props), Some(world), Some(id)) = (&mut self.props, &self.world, self.city_model)
+            && let Some(transforms) = props.update(world)
+        {
+            renderer.set_instances(queue, id, &transforms);
         }
         if let Some(t) = &self.trains {
             for (i, m) in t.models.iter().enumerate() {

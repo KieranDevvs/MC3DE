@@ -21,9 +21,11 @@ dotnet run --project src/MC3DE.Tool -- gltf game/ASSETS.DAT resources/city/atlan
 dotnet run --project src/MC3DE.Tool -- gltf game/ASSETS.DAT vp_350z_04.dat:car out/engine/vp_350z_04.glb
 
 dotnet run --project src/MC3DE.Tool -- collision game/ASSETS.DAT atlanta out/engine/atlanta_collision.glb
+# prop bodies (mass, inertia, bounds) for one variant; `world` writes them for every variant
+dotnet run --project src/MC3DE.Tool -- propphysics game/ASSETS.DAT atlanta_midnight_clear out/engine/atlanta_midnight_clear_props_physics.json
 # audio: named music/speech streams, sound banks, engine tables (~1 GB) into out/engine/audio
 dotnet run --project src/MC3DE.Tool -- audio game/ASSETS.DAT out/engine/audio
-# or everything: all 4 cities x 3 times x 3 weathers (+ collision), ~1.2 GB
+# or everything: all 4 cities x 3 times x 3 weathers (+ collision and prop physics), ~1.2 GB
 dotnet run --project src/MC3DE.Tool -- world game/ASSETS.DAT out/engine
 
 # 2. Run (from engine/): fly around, or drive
