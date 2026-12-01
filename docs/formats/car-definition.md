@@ -192,3 +192,18 @@ wide and 1 m across, so the tyre's inner opening lands exactly on the rim (350Z 
 across). `CarConfig.TyreWidth` / `TyreDiameter`, used by `ModelLoader` for the car's tyres. FUN_00301398 uses the
 width for a wheel-arch clearance offset (half the width beyond the car part's +0x314 → +0x1C / +0x20 limits).
 
+### Bikes (V-09)
+
+- Wheels: the bike skeletons have only the left bone array, `whl_l0` (front) and `whl_l1` (rear) (FUN_0021F988),
+  so the wheel creation FUN_002DC5B8 fills whl0 (car +0xD8) from M+0x3824 and whl2 (+0xDC) from M+0x3828; whl1 / whl3
+  stay empty and the wheel count M+0x3814 is 2. The bone records have the same layout as the cars' `axleN` records
+  (position 12 bytes before the name pointer).
+- Tyres: the catalog's `biketires` list (customwheels.txt: `whl_tire_streetbike_a`..`e`, `whl_tire_chopper_a`..`e`)
+  is tire.ppf slots 88..97, chosen by BikeTireMdlIdx (carcfg +0x1E; part getter FUN_004AF280 case 7 with the bike
+  flag reads list +0x30). Their models are normalised like the car tyres (radius 0.5, width 0.57); the street-bike
+  tyres have inner / outer 0.69, the chopper ones 0.85.
+- Rims: the bike rims are in the `rims` list (`whl_rm_aprilia_mille_04`, `whl_rm_ducati_*`, ...) like the cars'.
+- Size: the shipped bike carcfgs use TireWidth 0 / 0 (0.195 m). The car draw (0x2F85F0) takes the (2·width,
+  diameter, diameter) path only when the draw object's +0x14 → +0xE4 byte is 0; otherwise it uses stored scales
+  (+0x1F8.. / +0x204.., x = 1). That byte's writer is not found yet (not the pack root, whose +0xE4 is padding).
+

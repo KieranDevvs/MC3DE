@@ -762,7 +762,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] V-08 Damage (visual and handling where applicable), resets
 - [ ] V-09 Bikes/choppers physics and rider animation/ragdoll (started: the bike wheel's extra fore/aft probes
       along the round tyre profile are traced, vehicle-setup.md §2.8: the nearest of the five probes (remapped t)
-      is the wheel's contact, the second contact is inert (DAT_00615BC0 = 0); next: the rider state machine at owner +0x15C (vehicle-physics.md), the bike arcade paths, the bike export)
+      is the wheel's contact, the second contact is inert (DAT_00615BC0 = 0); the fall / recover state machine is
+      traced (vehicle-physics.md); the bike wheels (whl_l0 / whl_l1 bones) and tyres (tire.ppf 88..97) are located
+      (car-definition.md "Bikes"); next: the tyre-scale flag at the draw object +0x14 → +0xE4, the bike export at owner +0x15C (vehicle-physics.md), the bike arcade paths, the bike export)
 - [ ] V-10 Performance upgrades affecting physics (engine, tyres, nitrous, suspension, etc.)
 - [ ] V-11 All ~90 player vehicles drivable (cars, SUVs, bikes, choppers) incl. DUB editions (partial: batch test
       (`scratch`-style run of every `vp_*.dat`: export, then 2 s full throttle from the Atlanta garage spawn):
