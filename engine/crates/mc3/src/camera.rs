@@ -53,6 +53,8 @@ impl FlyCamera {
 /// Chase camera tune (`camTrackCS`, docs/formats/camera.md): the fields the traced free-driving path uses.
 #[derive(Clone, Debug)]
 pub struct ChaseTune {
+    pub blend_time: f32,   // BlendTime +0x80 (base default 1.2): a switch to this camera blends over it (K-01)
+    pub blend_goal: f32,   // BlendGoal +0x84 (1.0)
     pub approach_on: bool, // ApproachOn +0xAC
     pub app_app_on: bool,  // AppAppOn +0xB0
     pub app_rot: f32,      // AppRot +0xB4
@@ -91,6 +93,8 @@ pub struct ChaseTune {
 impl ChaseTune {
     pub fn from_tune(t: &Tune) -> Self {
         ChaseTune {
+            blend_time: t.f32("BlendTime", 1.2),
+            blend_goal: t.f32("BlendGoal", 1.0),
             approach_on: t.f32("ApproachOn", 1.0) != 0.0,
             app_app_on: t.f32("AppAppOn", 1.0) != 0.0,
             app_rot: t.f32("AppRot", 60.0),
@@ -500,5 +504,57 @@ mod tests {
         cam.collide(Some(&clear), 1.0 / 60.0);
         let d2 = (cam.render_position - cam.target).length();
         assert!((d2 - (0.5 * full + 2.4 / 60.0)).abs() < 1e-3, "{d2}");
+    }
+}
+
+/// The camera transition blend (FUN_0031F508; camera.md "Camera switching"): with `t` the elapsed fraction, eased by
+/// the manager's mode, the two views' Euler angles (`zxy`; yaw and pitch for these roll-free cameras) are lerped with
+/// ±π wrapping, the two cameras' tracked points (+0x70 → +0x24; here each chase camera's look-at target) are lerped
+/// into the pivot, each camera's distance to its own point is lerped, and the camera sits at
+/// pivot + back axis · distance (FUN_002412B8). Views are (position, forward, target). Returns (position, forward).
+pub fn blend_views(from: (Vec3, Vec3, Vec3), to: (Vec3, Vec3, Vec3), t: f32, mode: u8) -> (Vec3, Vec3) {
+    let t = t.clamp(0.0, 1.0);
+    let e = match mode {
+        1 => 1.0 - (t * std::f32::consts::FRAC_PI_2).cos(),
+        2 => (t * std::f32::consts::FRAC_PI_2).sin(),
+        3 => (1.0 - (t * std::f32::consts::PI).cos()) * 0.5,
+        _ => t,
+    };
+    let angles = |f: Vec3| {
+        let f = f.try_normalize().unwrap_or(-Vec3::Z);
+        // Back axis b = −f; yaw about +y and pitch of the back axis.
+        ((-f.x).atan2(-f.z), (-f.y).clamp(-1.0, 1.0).asin())
+    };
+    let (ya, pa) = angles(from.1);
+    let (mut yb, pb) = angles(to.1);
+    if std::f32::consts::PI < yb - ya {
+        yb -= std::f32::consts::TAU;
+    } else if yb - ya < -std::f32::consts::PI {
+        yb += std::f32::consts::TAU;
+    }
+    let (yaw, pitch) = (ya + (yb - ya) * e, pa + (pb - pa) * e);
+    let back = Vec3::new(yaw.sin() * pitch.cos(), pitch.sin(), yaw.cos() * pitch.cos());
+    let pivot = from.2.lerp(to.2, e);
+    let d = from.0.distance(from.2) + (to.0.distance(to.2) - from.0.distance(from.2)) * e;
+    (pivot + back * d, -back)
+}
+
+#[cfg(test)]
+mod blend_tests {
+    use super::*;
+
+    #[test]
+    fn blend_ends_at_the_new_view_direction_and_distance() {
+        let pivot = Vec3::new(10.0, 0.0, 5.0);
+        let from = (pivot + Vec3::new(0.0, 2.0, 6.0), Vec3::new(0.0, -2.0, -6.0).normalize(), pivot);
+        let to = (pivot + Vec3::new(3.0, 1.0, 4.0), Vec3::new(-3.0, -1.0, -4.0).normalize(), pivot);
+        let (p, f) = blend_views(from, to, 1.0, 3);
+        assert!((f - to.1).length() < 1e-4, "{f:?}");
+        assert!((p - to.0).length() < 1e-4);
+        let (p0, f0) = blend_views(from, to, 0.0, 3);
+        assert!((f0 - from.1).length() < 1e-4 && (p0 - from.0).length() < 1e-4);
+        // Mode 3 is symmetric: halfway in time is halfway in the eased fraction.
+        let (_, fh) = blend_views(from, to, 0.5, 3);
+        assert!(fh.dot(from.1) > 0.9 && fh.dot(to.1) > 0.9);
     }
 }

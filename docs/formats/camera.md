@@ -191,4 +191,4 @@ Three nested blocks `Shake`, `Rumble`, `DrivingRumble` (0xA8 bytes apart), each 
   3 → (1 − cos πt) / 2. Fields +0x88..+0x90 are lerped by the eased t; both cameras' matrices (+0x10.., or +0x40 when
   +0x7C is set) are converted to Euler angles (FUN_0023FB18, order string 0x64C835) and interpolated with ±π
   wrapping, and the position is blended about the lerped targets (+0x70 → +0x24..+0x2C) using each camera's distance
-  to them. Not ported yet (the engine cuts).
+  to them. Ported as `camera::blend_views` (the tracked points taken as the chase cameras' look-at targets).

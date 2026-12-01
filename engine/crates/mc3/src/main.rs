@@ -335,6 +335,8 @@ struct Game {
     /// 0 POV, 1..4 chase1..4; FUN_00517490 uses camera slot 9 + index).
     chase_tunes: Vec<Option<ChaseTune>>,
     cam_index: usize,
+    /// A camera transition in progress (FUN_0031F508): the previous camera (still updated), seconds left, total time.
+    cam_blend: Option<(ChaseCamera, f32, f32)>,
     fly: FlyCamera,
     use_chase: bool,
     car_model: Option<ModelId>,
@@ -399,6 +401,7 @@ impl Game {
             chase: None,
             chase_tunes: Vec::new(),
             cam_index: 1,
+            cam_blend: None,
             use_chase: false,
             car_model: None,
             accumulator: 0.0,
@@ -682,10 +685,14 @@ impl Game {
         let Some(tune) = self.chase_tunes.get(index - 1).cloned().flatten() else { return };
         self.cam_index = index;
         let aspect = chase.aspect;
-        *chase = ChaseCamera::new(tune, car.heading(world));
-        chase.aspect = aspect;
-        chase.update(&car.camera_input(world), PHYSICS_DT);
-        chase.collide(Some(&|o, m, r| world.sweep_sphere(o, m, r, car.chassis)), PHYSICS_DT);
+        let time = tune.blend_time;
+        let mut next = ChaseCamera::new(tune, car.heading(world));
+        next.aspect = aspect;
+        next.update(&car.camera_input(world), PHYSICS_DT);
+        next.collide(Some(&|o, m, r| world.sweep_sphere(o, m, r, car.chassis)), PHYSICS_DT);
+        let old = std::mem::replace(chase, next);
+        // FUN_0031F0D8: no time → cut; otherwise blend from the old camera over the new one's BlendTime.
+        self.cam_blend = (0.0 < time).then_some((old, time, time));
         self.prev_cam = None;
         log::info!("camera: chase{index}");
     }
@@ -805,6 +812,15 @@ impl Game {
             if let Some(chase) = &mut self.chase {
                 chase.update(&car.camera_input(world), PHYSICS_DT);
                 chase.collide(Some(&|o, m, r| world.sweep_sphere(o, m, r, car.chassis)), PHYSICS_DT);
+            }
+            // The transition keeps updating the old camera and counts its time down (FUN_0031F508).
+            if let Some((old, left, _)) = &mut self.cam_blend {
+                old.update(&car.camera_input(world), PHYSICS_DT);
+                old.collide(Some(&|o, m, r| world.sweep_sphere(o, m, r, car.chassis)), PHYSICS_DT);
+                *left -= PHYSICS_DT;
+            }
+            if self.cam_blend.as_ref().is_some_and(|b| b.1 <= 0.0) {
+                self.cam_blend = None;
             }
             lap(3, &mut self.profile);
         }
@@ -929,6 +945,12 @@ impl Game {
     /// Projection, view and eye position of the active camera (chase or fly).
     fn camera_matrices(&self, aspect: f32) -> (glam::Mat4, glam::Mat4, Vec3) {
         match (&self.chase, self.use_chase) {
+            (Some(chase), true) if self.cam_blend.is_some() => {
+                let (old, left, time) = self.cam_blend.as_ref().unwrap();
+                let t = 1.0 - left / time * old.tune.blend_goal;
+                let (p, f) = camera::blend_views((old.render_position, old.forward(), old.target), (chase.render_position, chase.forward(), chase.target), t, 3);
+                chase.matrices_at(aspect, p, f)
+            }
             (Some(chase), true) => match self.prev_cam {
                 Some((p0, f0)) => {
                     let a = self.alpha();
