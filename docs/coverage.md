@@ -6,7 +6,7 @@ extension. **read**: the tooling or engine code names the extension (parsed and/
 STREAMS.DAT (audio streams), BANKS.DAT (sound banks) and VIDEO/ (movies) are read whole by the `audio`,
 `banks` and `movies` commands and are not listed here.
 
-Files: 16894; read 14599, documented 2294, unhandled 1.
+Files: 16893; read 14599, documented 2294, unhandled 0.
 
 | Extension | Files | Class | Example |
 |---|---|---|---|
@@ -167,7 +167,6 @@ Files: 16894; read 14599, documented 2294, unhandled 1.
 | `.timewarper` | 2 | documented | `tune/vehicle/explosion.timewarper` |
 | `.tkexoticclub` | 2 | documented | `tune/progress/taskdata/tokyotournament.tkexoticclub` |
 | `.tokyointro` | 2 | documented | `tune/progress/taskdata/movie.tokyointro` |
-| (none) | 1 | unhandled | `bytes` |
 | `.100percentcareer` | 1 | documented | `tune/progress/taskdata/movie.100percentcareer` |
 | `.100percenttokyo` | 1 | documented | `tune/progress/taskdata/movie.100percenttokyo` |
 | `.agrounlocked` | 1 | documented | `tune/progress/taskdata/movie.agrounlocked` |

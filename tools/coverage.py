@@ -24,7 +24,7 @@ def listing(archive):
     names = []
     for line in out.splitlines():
         parts = line.split()
-        if len(parts) >= 3 and parts[0].isdigit():
+        if len(parts) >= 3 and parts[0].isdigit() and parts[-1] != "bytes":  # skip the totals line
             names.append(parts[-1])
     return names
 
