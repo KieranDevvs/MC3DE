@@ -195,7 +195,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       22,22,22 elsewhere (the .type gives `none` for textures %1 and %2). The base colour scale is traced: the
       `.shadert` parser (0x2B17D4) stores `basecolor` R, G, B as raw bytes and A as (a + 1) >> 1 and emits them as the
       primitive colour (FUN_002B04B0(ctx, 8, rgba)); an untextured pass writes that colour as is, so 22,22,22 is
-      22/255. Interim: the reflection pass (texgen reflect with texture %2 = none) is
+      22/255. The PS2 section of `train.shadert` has three passes: (1) texture %1, alpharef 127 GREATER, failalpha
+      rgbonly, basecolor 22,22,22,127 (alpha 64, so the test fails and only RGB is written, no depth); (2) texture
+      %2, texgen reflect, `ps2blend Cs Cd As Cd`, basecolor 255,255,255,127, alpharef 127 / rgbonly; (3) texture
+      %0 (the diffuse), lighting dir, `ps2blend 0 0 As Cs` (= Cs), alpharef 5 GREATER, failalpha depthonly. The
+      `.shadert` parser (FUN_002B0AC0) resolves texture names through the texture dictionary DAT_0070E56C vt+0x0C;
+      `%n` parameters are bound per material instance. Interim: the reflection pass (texgen reflect with texture %2 = none) is
       not drawn; the interior / ads / people meshes (`train_inside` / `train_people`: alpharef 5, failalpha
       depthonly; `train_ads`: alpha always, rgb only) and `train_shadow` are drawn opaque (R-08/R-09); a `type: box` bound's box as centroid ± size / 2 is now traced (the reader
       FUN_0046D8A0 → FUN_0046DB00 makes the 8 vertices centroid + corner[i] × size; the static initialiser at
