@@ -59,3 +59,7 @@ Shipped: 306 files with flags 0 and 10 values, 59 looping (flags 1) with 10, 33 
 10 values hold e.g. position, rotation, 35.0 (likely the field of view), 1.416, and two unused 0xCDCDCDCD words;
 what each value drives is the cutscene player's (not traced). The 21 `.sanim` files use the tag `aniD`, which this
 loader does not accept.
+
+The `.sanim` files are not used: each of the 21 sits beside an `.anim` of the same name (racestart and test
+scenes), the `sanim` string (0x64BFE9) is referenced by no code and no data pointer, and both animation loaders
+(FUN_00457A38, FUN_005B65D8) accept only the tags `cmp`, `ani`, `ANI1` (and `ANI5` in the first), not `aniD`.

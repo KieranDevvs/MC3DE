@@ -661,7 +661,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       animate: pedestrians X-11, rider F-19, cutscenes F-51
 - [ ] F-51 Cutscenes (`cutscene/`, ~1,150 folders): cameras, actors, timing, audio sync (`.cs`, `.play`?) (partial: the
       `cast.cs` / `events.cs` structure and the loader's keywords are documented, cutscenes.md; the 465 `.anim` files are ANI1
-      channel animations parsed by `mc3_assets::anim1`; open: the channels' meaning, `.sanim` (`aniD`) /
+      channel animations parsed by `mc3_assets::anim1`; the 21 `.sanim` (`aniD`) duplicates are unused; open: the channels' meaning,
       `.ian` data, playback, audio sync)
 - [x] F-52 Camera tracks (`.camtrackcs` 496: chase cams per car), POV cams (`.campovcs` 94), `tune/camera`:
       chase (ported), POV and `camfx` field registrations traced (camera.md); POV / shake behaviour is X-17
