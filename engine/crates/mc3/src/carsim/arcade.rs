@@ -28,12 +28,32 @@ pub struct ArcadeTune {
     pub turn_bias: f32,
     pub drift_thrust: f32,
     pub drift_decay: f32,
+    pub lean: f32,
+    pub lean_angle: f32,
+    pub lean_rate: f32,
+    pub lean_limit: f32,
+    pub lean_damp: f32,
+    pub lean_impulse_up: f32,
+    pub lean_impulse_dn: f32,
+    pub lean_speed_min: f32,
+    pub lean_steer_limit: f32,
+    #[serde(rename = "LeanCOG")]
+    pub lean_cog: f32,
+}
+
+/// Controller values the arcade layer reads (vehCarSim +0x18 → input struct): +0x24 stick X, +0x28 flags
+/// (0x1 stunt held = WEIGHT_XFER, 0x80 lean trigger).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ArcadeInputs {
+    pub flags: u32,
+    pub stick_x: f32,
 }
 
 /// Feature flags (vehCarSim +0x14): base init FUN_0059CEE8 sets 0x70001; the player-car path (0x50C32C) adds
 /// 0x80000 and keeps 0x10000.
 pub const FLAG_SPIN180: u32 = 0x10000;
 pub const FLAG_DRIFT: u32 = 0x20000;
+pub const FLAG_LEAN: u32 = 0x80000;
 pub const PLAYER_FLAGS: u32 = 0x70001 | 0x80000;
 
 #[derive(Clone, Debug)]
@@ -46,11 +66,32 @@ pub struct Arcade {
     pub prev_error: f32,
     pub envelope: f32,
     pub burnout_yaw: f32,
+    /// V +0x12 lean state (0, ±1, ±99), V +0x48 cooldown frames, V +0x28 lean target roll, V +0x2C previous lean
+    /// error, V +0x44 airtime.
+    pub lean_state: i32,
+    pub cooldown: i32,
+    pub lean_target: f32,
+    pub lean_prev: f32,
+    pub airtime: f32,
+    pub inputs: ArcadeInputs,
 }
 
 impl Arcade {
     pub fn new(tune: ArcadeTune) -> Arcade {
-        let mut a = Arcade { tune, flags: PLAYER_FLAGS, yaw_offset: 0.0, prev_error: 0.0, envelope: 0.0, burnout_yaw: 0.0 };
+        let mut a = Arcade {
+            tune,
+            flags: PLAYER_FLAGS,
+            yaw_offset: 0.0,
+            prev_error: 0.0,
+            envelope: 0.0,
+            burnout_yaw: 0.0,
+            lean_state: 0,
+            cooldown: 0,
+            lean_target: 0.0,
+            lean_prev: 0.0,
+            airtime: 0.0,
+            inputs: ArcadeInputs::default(),
+        };
         a.reset();
         a
     }
@@ -61,6 +102,122 @@ impl Arcade {
         self.prev_error = 0.0;
         self.envelope = if self.tune.drift_decay == 0.0 { 1.0 } else { 0.0 };
         self.burnout_yaw = 0.0;
+        self.lean_state = 0;
+        self.cooldown = 0;
+        self.lean_target = 0.0;
+        self.lean_prev = 0.0;
+        self.airtime = 0.0;
+    }
+
+    /// Branch B: airtime (V +0x44) and landing cooldown.
+    pub fn airtime(&mut self, sim: &CarSim) {
+        let n = sim.wheels.iter().filter(|w| w.on_ground).count();
+        if n == 0 {
+            self.airtime += super::wheel::DT;
+        } else if 0.0 < self.airtime {
+            self.airtime = 0.0;
+            self.cooldown = 30;
+        }
+    }
+
+    /// Branch D: two-wheel lean (flag 0x80000, four wheels). `com` is the sim's COM (model space); returns the new
+    /// model-space COM when the lean moves it.
+    pub fn lean(&mut self, sim: &mut CarSim, body: &mut RigidBody) -> Option<Vec3> {
+        if self.flags & FLAG_LEAN == 0 || sim.wheels.len() != 4 {
+            return None;
+        }
+        let t = self.tune.clone();
+        let rot: Quat = *body.rotation();
+        let pos: Vec3 = body.translation();
+        let com_world = rot * sim.com + pos;
+        let mass = sim.tune.mass;
+        let r_axes = Mat3::from_quat(rot);
+        let (r0, r2) = (r_axes.col(0), r_axes.col(2));
+        let up_y = r_axes.col(1).y;
+        let n = sim.wheels.iter().filter(|w| w.on_ground).count();
+        let speed = sim.speed;
+        let inp = self.inputs;
+        let mut new_com = None;
+        let base_com = sim.com - Vec3::X * sim.com_lean_shift;
+        // Start.
+        if self.cooldown == 0 && n != 0 && 0.8 < up_y && inp.flags & 0x80 != 0 && self.lean_state == 0 {
+            if t.lean_speed_min < speed {
+                self.lean_state = if inp.stick_x < 0.0 { -1 } else if 0.0 < inp.stick_x { 1 } else { 0 };
+                if self.lean_state != 0 {
+                    let side = self.lean_state as f32;
+                    let shift = side * t.lean_cog * sim.tune.size[0] * 0.5;
+                    sim.com_lean_shift = shift;
+                    new_com = Some(base_com + Vec3::X * shift);
+                    body.apply_torque_impulse(r2 * (-side * t.lean_impulse_up * mass * (1.0 / 30.0)), true);
+                    // The game overwrites the front wheels' SteeringLimit and does not restore it here.
+                    for w in sim.wheels.iter_mut().filter(|w| w.front) {
+                        w.tune.steering_limit = t.lean_steer_limit;
+                    }
+                    self.cooldown = 30;
+                }
+                self.lean_prev = 0.0;
+            } else {
+                self.lean_prev = 0.0;
+            }
+            self.lean_target = r0.y.clamp(-1.0, 1.0).asin();
+        }
+        if 0 < self.cooldown {
+            self.cooldown -= 1;
+        }
+        if self.lean_state == 0 {
+            return new_com;
+        }
+        let side = self.lean_state.signum() as f32;
+        let mut end = false;
+        // End A: the stunt button released, or a ±99 state.
+        if !(inp.flags & 1 != 0 && self.lean_state.abs() != 99) {
+            if n != 0 {
+                body.apply_torque_impulse(r2 * (side * t.lean_impulse_dn * mass / 30.0), true);
+            }
+            end = true;
+        } else if speed < t.lean_speed_min || (self.cooldown == 0 && n == 0 && 1.0 < self.airtime) {
+            // End B (the unidentified object test car +0x68 → +0x10 → +0x10 < 0 is not ported, GU-17).
+            if n != 0 {
+                let inertia = sim.mass_properties().principal_inertia();
+                body.add_torque(r2 * (side * t.lean_impulse_dn * inertia.z), true);
+            }
+            end = true;
+        }
+        if end {
+            self.lean_state = 0;
+            self.cooldown = 10;
+            sim.com_lean_shift = 0.0;
+            self.lean_prev = 0.0;
+            self.lean_target = 0.0;
+            return Some(base_com);
+        }
+        if 0.0 < t.lean {
+            let (a, b, wa, wb) = if self.lean_state < 0 { (2, 0, &sim.wheels[2], &sim.wheels[0]) } else { (3, 1, &sim.wheels[3], &sim.wheels[1]) };
+            let _ = (a, b);
+            let nsum = wa.normal + wb.normal;
+            let p = (wa.centre + wb.centre) * 0.5;
+            let wheelbase = sim.wheels[2].mount.z - sim.wheels[0].mount.z;
+            let ax = (wa.centre - wb.centre) / wheelbase;
+            let tgt = -(self.lean_state as f32) * t.lean_angle;
+            let step = t.lean_rate * super::wheel::DT;
+            self.lean_target = if self.lean_target < tgt { (self.lean_target + step).min(tgt) } else { (self.lean_target - step).max(tgt) };
+            let mut e = r0.y.clamp(-1.0, 1.0).asin() - self.lean_target;
+            let de = if self.lean_prev != 0.0 { (e - self.lean_prev) * 60.0 } else { 0.0 };
+            self.lean_prev = e;
+            let mut k = t.lean;
+            if 0.0 < t.lean_limit {
+                e = e.clamp(-t.lean_limit, t.lean_limit);
+                k = t.lean / t.lean_limit;
+            }
+            let sq = if 0.0 < k { k.sqrt() } else { 0.0 };
+            let mag = -(k * e + 2.0 * t.lean_damp * sq * de) * mass;
+            let inertia = sim.mass_properties().principal_inertia();
+            pivot_torque(sim, body, ax * mag, p - com_world, rot, inertia);
+            if nsum.y < 0.9 {
+                self.lean_state = if self.lean_state < 0 { -99 } else { 99 };
+            }
+        }
+        new_com
     }
 
     /// Branches A2 / A3 (flag 0x20000) and C (drift thrust) of FUN_002D53E0, with burnout = 0.

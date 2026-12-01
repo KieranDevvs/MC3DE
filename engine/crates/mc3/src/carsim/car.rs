@@ -43,6 +43,8 @@ pub struct CarSim {
     /// front/rear axle midpoint, FUN_0025EE00 step 1 under DAT_00615BA3 which the wrapper sets) plus the tune's
     /// CenterOfMass (body space, FUN_0059CF50: world COM = R·CoM + position).
     pub com: Vec3,
+    /// Lateral COM shift currently applied by the arcade lean (FUN_002DDB98), included in `com`.
+    pub com_lean_shift: f32,
 }
 
 impl CarSim {
@@ -85,7 +87,7 @@ impl CarSim {
         };
         let driven = Axle::new(tune.drivetrain.clone(), driven_idx, true);
         let free = free_idx.map(|i| Axle::new(tune.freetrain.clone(), i, false));
-        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, speed: 0.0, inputs: Inputs::default(), com }
+        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, speed: 0.0, inputs: Inputs::default(), com, com_lean_shift: 0.0 }
     }
 
     /// Rapier mass properties: mass, the centre of mass, and the box inertia of InertiaBox (FUN_00579280 →

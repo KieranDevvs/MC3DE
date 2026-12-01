@@ -585,3 +585,8 @@ schema and is not read.)
   ground speed, written at the top of FUN_002DDBD8.
 - car +0x6C..+0x78 (steer, throttle, brake, handbrake) are written by the same function from the controller and
   mode flags (car +0x15C, +0x16C).
+- **Air control (H) is inactive for cars.** Its gate needs `vcall(car, +0x38)() > thr`. For the core car sim
+  (vtable 0x625338) that slot is FUN_005E7DD0, which returns 0.0, so the test never passes. Another vehicle class
+  may override the slot.
+- **Lean inputs** (controls.md §3): flag 0x1 = WEIGHT_XFER held; flag 0x80 = with it held, the shaped steer crosses
+  ±0.75; in+0x24 = the steer axis with a 0.2 dead zone, ramped at SteerRate.

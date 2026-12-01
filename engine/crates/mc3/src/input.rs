@@ -42,6 +42,7 @@ impl Input {
             brake: action("BRAKE", &[KeyCode::KeyS, KeyCode::ArrowDown]) as u8 as f32,
             steer: 0.0,
             handbrake: action("HANDBRAKE", &[KeyCode::Space]),
+            stunt: action("WEIGHT_XFER", &[]),
             reset: down(&[KeyCode::KeyR]),
         };
         // Digital steering target; the car's controller smooths it with the driver tune (vehicle.rs).

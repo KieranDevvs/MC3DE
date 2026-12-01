@@ -19,6 +19,8 @@ pub struct Controls {
     pub brake: f32,
     pub steer: f32,
     pub handbrake: bool,
+    /// The stunt/lean button (WEIGHT_XFER, controls.md §3 flag 0x1).
+    pub stunt: bool,
     pub reset: bool,
 }
 
@@ -329,6 +331,28 @@ impl Car {
             (drv.sss_value - 1.0) * w + 1.0
         };
         let prev = self.steer_out;
+        // Arcade input flags (controls.md §3) in the game's steer sign (+ = right): 0x1 stunt held, 0x80 lean
+        // trigger when the shaped steer crosses ±0.75 with the stunt held; stick X (§1.5) while 0x81 is set.
+        let (g_shaped, g_prev) = (-shaped, -prev);
+        let mut aflags = 0u32;
+        if controls.stunt {
+            aflags |= 1;
+            let th = 0.75;
+            if (th < g_shaped && g_prev <= th) || (g_shaped < -th && -th <= g_prev) {
+                aflags |= 0x80;
+            }
+        }
+        let stick_x = if aflags & 0x81 == 0 {
+            0.0
+        } else {
+            let raw = -s_in;
+            let x = if raw.abs() <= 0.2 { 0.0 } else { (raw - raw.signum() * 0.2) / 0.8 };
+            let prev_x = self.arcade.as_ref().map(|a| a.inputs.stick_x).unwrap_or(0.0);
+            if 0.0 < drv.steer_rate && aflags & 0x80 == 0 { approach(prev_x, x, drv.steer_rate * crate::carsim::wheel::DT) } else { x }
+        };
+        if let Some(a) = &mut self.arcade {
+            a.inputs = crate::carsim::arcade::ArcadeInputs { flags: aflags, stick_x };
+        }
         let mut out = if 0.0 < drv.drift_rate && 0.95 < shaped && k * 0.9 < prev {
             approach(prev, shaped, drv.drift_rate * crate::carsim::wheel::DT)
         } else if 0.0 < drv.drift_rate && shaped < -0.95 && prev < -k * 0.9 {
@@ -358,7 +382,13 @@ impl Car {
         sim.step(body, &hits);
         // Interim order (GU-16): the arcade update runs after the core step.
         if let Some(arcade) = &mut self.arcade {
+            // FUN_002D53E0 order: A/C (drift), B (airtime), D (lean), F (turn).
             arcade.drift(sim, body);
+            arcade.airtime(sim);
+            if let Some(com) = arcade.lean(sim, body) {
+                sim.com = com;
+                body.set_additional_mass_properties(sim.mass_properties(), true);
+            }
             arcade.turn(sim, body);
         }
     }
