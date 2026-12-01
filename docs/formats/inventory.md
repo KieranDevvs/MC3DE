@@ -45,7 +45,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.mccarcustom` | 84 | 90,705 | text | `tune/vehicle/customdata/vp_350z_04/default.mccarcustom` | Described in customisation.md |
 | `.sanim` | 21 | 89,799 | binary | `cutscene/racestart_13r_tok02_1/cscamera.sanim` | Decoded: delta-coded camera stream, anim.md, `SAnim` |
 | `.psi` | 3 | 84,798 | binary | `psx2icon/iconcopy.psi` | Decoded: PS2 memory-card icon model + RLE texture, psx2icon.md |
-| `.mcglow` | 54 | 83,918 | text | `tune/effects/atlanta_dawn_clear.mcglow` | Not decoded |
+| `.mcglow` | 54 | 83,918 | text | `tune/effects/atlanta_dawn_clear.mcglow` | Described in glow.md |
 | `.override` | 4 | 76,534 | text | `tune/race/atlanta.override` | Described in locations.md, race.md, roadgraph.md |
 | `.td` | 284 | 73,107 | text | `audio/banks/ambient_a.td` | Decoded: engine sound tables, audio.md |
 | `.campovcs` | 94 | 67,440 | text | `tune/camera/vp_350z_04_pov.campovcs` | Described in camera.md |

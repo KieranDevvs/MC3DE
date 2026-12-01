@@ -101,3 +101,57 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
 - Props (begin FUN_0038BE98): 0x84 is not set, so the defaults' 0xF stands and props write As.
 - Not traced yet: trains, cars (the car shaders' colorwrite), particles and the HUD (whether it draws before or after
   the glow), so the engine does not draw the glow yet.
+
+## Sun and car-light glows: `tune/effects/<city>_<time>_<weather>.mcglow`
+
+54 files, an `mcGlow` tune (registration FUN_0024D8B4 area, 43 fields): the sun disc (two colours with alpha, two
+sizes, elevation and rotation, `m_numDownSamples`) and the star / glow sprite sizes and colours of the car lights
+for the player, ambient traffic (`…Ambient`) and opponents (`…Opponent`, with separate alphas). The files' four
+`m_ambientHeadlightColors_<n>` lines are not read: the name does not occur in the executable. Drawing them belongs
+to R-12 (car lights) and R-15 (sun / flares).
+
+| Field | Type | Offset |
+|---|---|---|
+| `sm_distMod` | f32 | +0x2B8 |
+| `sm_fov` | f32 | +0x2B0 |
+| `sm_currentBrightVal` | f32 | +0x20 |
+| `sm_currentFoggyVal` | f32 | +0x1C |
+| `m_sunColor1` | vec4 | +0x70 |
+| `m_sunColor2` | vec4 | +0x80 |
+| `m_sunSize1` | f32 | +0x90 |
+| `m_sunSize2` | f32 | +0x94 |
+| `m_sunElevation` | f32 | +0x9C |
+| `m_sunRot` | f32 | +0x98 |
+| `m_numDownSamples` | int | +0xA0 |
+| `m_tailLightStarSize` | f32 | +0x148 |
+| `m_tailLightGlowSize` | f32 | +0x14C |
+| `m_brakeLightStarSize` | f32 | +0x150 |
+| `m_brakeLightGlowSize` | f32 | +0x154 |
+| `m_tailLightStarSizeAmbient` | f32 | +0x1DC |
+| `m_tailLightGlowSizeAmbient` | f32 | +0x1D8 |
+| `m_brakeLightStarSizeAmbient` | f32 | +0x1E4 |
+| `m_brakeLightGlowSizeAmbient` | f32 | +0x1E0 |
+| `m_headLightStarSize` | f32 | +0x158 |
+| `m_headLightGlowSize` | f32 | +0x15C |
+| `m_headLightColor` | vec4 | +0x250 |
+| `m_tailLightStarSizeOpponent` | f32 | +0x168 |
+| `m_tailLightGlowSizeOpponent` | f32 | +0x16C |
+| `m_tailLightGlowAlphaOpponent` | f32 | +0x170 |
+| `m_tailLightStarAlphaOpponent` | f32 | +0x174 |
+| `m_brakeLightStarSizeOpponent` | f32 | +0x178 |
+| `m_brakeLightGlowSizeOpponent` | f32 | +0x17C |
+| `m_brakeLightGlowAlphaOpponent` | f32 | +0x180 |
+| `m_brakeLightStarAlphaOpponent` | f32 | +0x184 |
+| `m_headLightStarSizeAmbient` | f32 | +0x1D0 |
+| `m_headLightGlowSizeAmbient` | f32 | +0x1D4 |
+| `m_turnSignalStarSize` | f32 | +0x160 |
+| `m_turnSignalGlowSize` | f32 | +0x164 |
+| `m_tailLightGlowColor` | vec4 | +0x210 |
+| `m_tailLightStarColor` | vec4 | +0x220 |
+| `m_brakeLightStarColor` | vec4 | +0x270 |
+| `m_brakeLightGlowColor` | vec4 | +0x260 |
+| `m_tailLightGlowColorAmbient` | vec4 | +0x230 |
+| `m_tailLightStarColorAmbient` | vec4 | +0x240 |
+| `m_brakeLightStarColorAmbient` | vec4 | +0x290 |
+| `m_brakeLightGlowColorAmbient` | vec4 | +0x280 |
+| `m_turnSignalColor` | vec4 | +0x2A0 |
