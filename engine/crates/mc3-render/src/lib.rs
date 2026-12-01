@@ -271,6 +271,8 @@ impl Renderer {
             address_mode_v: wgpu::AddressMode::Repeat,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            anisotropy_clamp: 16,
             ..Default::default()
         });
         Self { pipelines, camera_buffer, camera_group, material_layout, sampler, white, models: Vec::new(), color_format }
@@ -458,15 +460,43 @@ impl Renderer {
     }
 }
 
+/// The mip chain of an RGBA8 image, level 0 first: each level is a 2x2 box filter of the previous one (odd sizes
+/// clamp the last row/column). The exported glTF textures carry level 0 only; the PS2 mips are not exported (F-05).
+fn mip_chain(width: u32, height: u32, rgba: &[u8]) -> (u32, Vec<u8>) {
+    let mut data = rgba.to_vec();
+    let (mut w, mut h) = (width, height);
+    let mut prev = rgba.to_vec();
+    let mut levels = 1;
+    while w > 1 || h > 1 {
+        let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
+        let mut next = vec![0u8; (nw * nh * 4) as usize];
+        for y in 0..nh {
+            for x in 0..nw {
+                for c in 0..4 {
+                    let px = |sx: u32, sy: u32| prev[((sy.min(h - 1) * w + sx.min(w - 1)) * 4 + c) as usize] as u32;
+                    let sum = px(2 * x, 2 * y) + px(2 * x + 1, 2 * y) + px(2 * x, 2 * y + 1) + px(2 * x + 1, 2 * y + 1);
+                    next[((y * nw + x) * 4 + c) as usize] = ((sum + 2) / 4) as u8;
+                }
+            }
+        }
+        data.extend_from_slice(&next);
+        prev = next;
+        (w, h) = (nw, nh);
+        levels += 1;
+    }
+    (levels, data)
+}
+
 fn texture(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) -> wgpu::TextureView {
     // Rgba8Unorm: no sRGB conversion (the PS2 output is not gamma-managed either).
+    let (mip_level_count, data) = mip_chain(width, height, rgba);
     device
         .create_texture_with_data(
             queue,
             &wgpu::TextureDescriptor {
                 label: None,
                 size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
-                mip_level_count: 1,
+                mip_level_count,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Rgba8Unorm,
@@ -474,9 +504,24 @@ fn texture(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, 
                 view_formats: &[],
             },
             wgpu::util::TextureDataOrder::LayerMajor,
-            rgba,
+            &data,
         )
         .create_view(&Default::default())
+}
+
+#[cfg(test)]
+mod mip_tests {
+    #[test]
+    fn mip_chain_halves_down_to_one_pixel() {
+        let img: Vec<u8> = [[0u8, 0, 0, 255], [255, 255, 255, 255], [255, 255, 255, 255], [0, 0, 0, 255], [10, 10, 10, 10], [20, 20, 20, 20]]
+            .concat();
+        let (levels, data) = super::mip_chain(3, 2, &img);
+        assert_eq!(levels, 2);
+        assert_eq!(data.len(), (6 + 1) * 4);
+        // 2x2 box of the top-left block (black, white / black, 10): RGB (0 + 255 + 0 + 10) / 4 rounds to 66,
+        // alpha (3 * 255 + 10) / 4 to 194.
+        assert_eq!(&data[24..28], &[66, 66, 66, 194]);
+    }
 }
 
 pub fn create_depth(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {

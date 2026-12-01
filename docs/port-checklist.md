@@ -91,7 +91,8 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-19 Free-roam spawn: the car starts on the ground nearest the city's garage (`<city>_garagePos` from the
       PS2 career HUD map tune `hud/dynamic/ps2map_1_player_game-player_0.hudmapglobalcareer`), heading 0, first
       ground within 10 m of its height in a 64-point spiral. The game's real start placement (leaving the garage,
-      career flow) is not traced (F-75 / X-13)
+      career flow) is not traced (F-75 / X-13). Lead: the career save keeps `CruiseStartData` (20 bytes at career
+      +0x20..+0x33, read/written by FUN_004C6A08 / FUN_004C7318), likely the saved cruise start
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of
@@ -148,7 +149,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [x] F-02 pf05 `.ppf` vehicle packs: slot headers, PSMT8/PSMT4 swizzle, CSM1 CLUT, PS2 alpha
 - [x] F-03 City streamed textures (TEXTURE.DAT `.ppf` + per-level stream pointers), 3,061 in Atlanta
 - [ ] F-04 Multi-level city textures with scrambled mips (partial: level 0 correct; ~12 objects wrong)
-- [ ] F-05 Mipmaps exported for all textures (or generated) and used by the engine
+- [ ] F-05 Mipmaps exported for all textures (or generated) and used by the engine (partial: the engine generates
+      them (R-07); the PS2 mip levels and their LOD settings (TEX1 K/L) are not exported, so a parity mode cannot use them)
 - [x] F-06 `.fonttex` (24) font textures and glyph metrics decoded with the loader (FUN_002BC048) and
       draw semantics: header fields, glyph offsets and the `_NNs` outline pages (docs/formats/strings.md)
 - [ ] F-07 `texture/` folder and `vehicle/shared_texture`, `shared_stripes` (vinyls, decals) decoded (partial: every `.tex`
@@ -321,7 +323,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] R-05 Render whole cities (all geometry from F-32), all four cities: Atlanta, Detroit, San Diego and Tokyo
       export and render (Tokyo uses packer tags +0x488, handled by `CityTags.Delta`); water planes still untextured (R-09)
 - [ ] R-06 Frustum culling, LOD selection, PVS/occlusion (F-37), draw-call batching
-- [ ] R-07 Texture mipmaps and anisotropic filtering
+- [x] R-07 Texture mipmaps and anisotropic filtering (mip chain generated on upload, 2x2 box filter; trilinear,
+      16x anisotropic sampler)
 - [ ] R-08 Alpha cutout and alpha-blended materials (foliage, fences, glass, decals) with correct sorting
       (partial: **city exact**: per-pass GS state from the city renderers (opaque, additive, decal, blend with
       AFAIL RGB) applied per mesh slot in the game's pass order. Open: car/prop/fx shader states, blend-pass AREF
