@@ -740,7 +740,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       model is traced and ported (docs/formats/audio.md) with distance attenuation, Doppler and the Player Car group;
       inputs come from the ported car simulation (GU-03/GU-14); backfire pops ported (exhaust-flame trigger from engine
       braking after a full lift-off meter, per-car chance car-sim +0xC0; audio.md "Backfire") and gear-change
-      sounds (audGearshift, audio.md "Gear shifts") ported; turbo and rev components not ported yet)
+      sounds (audGearshift, audio.md "Gear shifts") and the turbo layer (audio.md "Turbo") ported; the rev component
+      (vehAudio +0x40 / +0x48 / +0x4C, FUN_002D13B8) not ported yet)
 - [ ] A-05 Tyres/surfaces, wind, impacts, sirens, horns, big-air, powerups, trains (F-104, trains.md) (partial: tyre skids, chirps
       and suspension bumps (audWheel), surface drive loops and surface skid samples from the city collision's
       surfaces, impacts (audImpact), wind (audWind, vehAudio +0x20: linear in |velocity| between MinSpeed and MaxSpeed);

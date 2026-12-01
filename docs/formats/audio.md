@@ -240,6 +240,17 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
     stopped and the name is non-empty; a playing drone stops unless the throttle is below `BackfireThrottle` and the
     RPM above `BackfireCutoffRPM`. FUN_00308D28 records gear changes (+0x14 = 1 up / 2 down, +0x18 gear) and forwards
     the gear to a sound-manager call; neither feeds the backfire.
+- **Turbo** (ported, `VehicleEngineSound::turbo`): vehAudio +0x60[3] are engine-audio objects (FUN_002D23E8 picks
+  [min(carcfg +0x55, 2)]); the setup (0x2CFED8) builds runtime +0x58 (FUN_002EB580, the engine-audio set class) only
+  when the chosen object has samples (+0x34 ≠ 0). Per frame FUN_002D14B8 (DAT_0061623B = 1): the set's input +0x1C
+  approaches the normalised RPM (+0x18) at `TurboApproachRate`/s and is capped at 1; its master volume is 0 in shift
+  states 1 / 2, else (`TurboVolDefault` + (`TurboMaxGain` − `TurboVolDefault`) · smoothed throttle +0x3C) · exhaust
+  gain +0x38; pitch scale 1, shift state and phase as for the engine (FUN_002EC108); then the usual set update. When
+  vehAudio +0x13 is set — record +0x10 = 5 (the vehicle-class int: 0..10 across the packs, 5 on the eight chopper
+  packs) and +0x11 = 0 (FUN_002CF530: 0 unless networked or two local players) — FUN_002D0C98 ducks the engine and
+  exhaust by 1 − level · smoothed throttle · `TurboAttenuationPct`, the level (FUN_0056EE88, set +0x10) being the
+  summed volume of the set's playing samples (FUN_0056ED58: those above 0.005). 72 packs carry a turbo in some tier,
+  13 at tier 0 (placeholder `TURBO_BLANK` / `NO_SFX` samples).
 - **Gear shifts** (ported, `engine_sound::Gearshift`): vehAudio +0x48[3] holds audGearshift objects (tag 0x7A1E98;
   FUN_002D2478 picks [min(carcfg +0x5A, 2)], [0] for single-level records): `BankName` +0x04, then ten 0x28-byte
   entries from +0x24 (sample name 32 bytes, volume +0x20, delay +0x24 in seconds). The setup (0x2CFCD4, only when

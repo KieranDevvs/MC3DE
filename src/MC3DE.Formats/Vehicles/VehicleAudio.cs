@@ -89,7 +89,8 @@ public sealed record GearshiftAudio(string BankName, IReadOnlyList<GearshiftSoun
 
 public sealed record GearshiftSound(string Sample, float Volume, float Delay);
 
-public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadOnlyList<VehicleAudioLevel> Levels, IReadOnlyList<WheelAudio> Wheels, ImpactAudio? Impact, WindAudio? Wind = null, IReadOnlyList<BackfireAudio>? Backfires = null, IReadOnlyList<GearshiftAudio>? Gearshifts = null)
+public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadOnlyList<VehicleAudioLevel> Levels, IReadOnlyList<WheelAudio> Wheels, ImpactAudio? Impact, WindAudio? Wind = null, IReadOnlyList<BackfireAudio>? Backfires = null, IReadOnlyList<GearshiftAudio>? Gearshifts = null,
+    IReadOnlyList<EngineAudio>? Turbos = null, int Kind = 0)
 {
     public const uint Tag = 0x007A1A28, EngineAudioTag = 0x007A1DF0, ParamsTag = 0x007A1A80, CurveTag = 0x0079E730, WheelTag = 0x007B0940, ImpactTag = 0x007ADED0, WindTag = 0x007A2440, BackfireTag = 0x007A2498, GearshiftTag = 0x007A1E98;
 
@@ -175,7 +176,16 @@ public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadO
                 }
                 gearshifts.Add(new GearshiftAudio(Str(data, g + 4, 32), shifts));
             }
-            return new VehicleAudio(data[o + 0x0C] != 0, ReadCurve(data, Ptr(o + 0x2C), Ptr, curveTag), levels, wheels, impact, wind, backfires, gearshifts);
+            // Turbo engine-audio objects (+0x60[3], FUN_002D23E8: [min(carcfg +0x55, 2)]).
+            var turbos = new List<EngineAudio>();
+            for (int l = 0; l < 3; l++)
+            {
+                int t = Ptr(o + 0x60 + l * 4);
+                if (!Is(t, engineTag)) break;
+                turbos.Add(ReadEngine(data, t, Ptr, curveTag));
+            }
+            return new VehicleAudio(data[o + 0x0C] != 0, ReadCurve(data, Ptr(o + 0x2C), Ptr, curveTag), levels, wheels, impact, wind, backfires, gearshifts,
+                turbos, I32(data, o + 0x10));
         }
         return null;
     }

@@ -269,6 +269,7 @@ pub struct EngineSound {
     model: VehicleEngineSound,
     engine_voices: SetVoices,
     exhaust_voices: SetVoices,
+    turbo_voices: Option<SetVoices>,
     drivetrain: InterimDrivetrain,
     previous_distance: Option<f32>,
 }
@@ -283,10 +284,11 @@ impl EngineSound {
         let model = VehicleEngineSound::new(audio.clone(), upgrade);
         let engine_voices = SetVoices::new(&model.engine, banks);
         let exhaust_voices = SetVoices::new(&model.exhaust, banks);
+        let turbo_voices = model.turbo.as_ref().map(|t| SetVoices::new(t, banks));
         log::info!("engine sound {vp}: engine {} / exhaust {} samples", model.engine.data.samples.len(), model.exhaust.data.samples.len());
         let physics = CarPhysics::load(root.join("vehicles").join(format!("{vp}.physics.json")))?;
         let drivetrain = InterimDrivetrain::new(&physics.stock);
-        Ok((EngineSound { model, engine_voices, exhaust_voices, drivetrain, previous_distance: None }, audio))
+        Ok((EngineSound { model, engine_voices, exhaust_voices, turbo_voices, drivetrain, previous_distance: None }, audio))
     }
 
     /// `distance`: listener (camera) to car, for attenuation and Doppler.
@@ -307,6 +309,9 @@ impl EngineSound {
         let (ea, xa) = (att(&self.model.engine), att(&self.model.exhaust));
         self.engine_voices.apply(audio, &self.model.engine, ea * PLAYER_CAR_GROUP_VOLUME, doppler);
         self.exhaust_voices.apply(audio, &self.model.exhaust, xa * PLAYER_CAR_GROUP_VOLUME, doppler);
+        if let (Some(v), Some(t)) = (&mut self.turbo_voices, &self.model.turbo) {
+            v.apply(audio, t, att(t) * PLAYER_CAR_GROUP_VOLUME, doppler);
+        }
     }
 }
 /// Tyre voices (audWheel, FUN_0056fe18): skid (+0x80), post-burnout layer (+0x90), chirp (+0x7C) and the

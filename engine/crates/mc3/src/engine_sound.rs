@@ -155,6 +155,13 @@ pub struct VehicleAudio {
     /// audGearshift per transmission upgrade level (vehAudio +0x48[3]).
     #[serde(default)]
     pub gearshifts: Vec<GearshiftAudio>,
+    /// Turbo engine-audio objects per turbo upgrade level (vehAudio +0x60[3]).
+    #[serde(default)]
+    pub turbos: Vec<EngineAudio>,
+    /// Record +0x10: 5 makes the turbo duck the engine and exhaust (vehAudio +0x13, set by the setup at 0x2CFF28 when
+    /// +0x11 = 0, i.e. not networked and fewer than two local players).
+    #[serde(default)]
+    pub kind: i32,
 }
 
 /// Gear-change sounds (audGearshift, vehAudio +0x48; audio.md "Gear shifts").
@@ -614,11 +621,16 @@ pub struct VehicleEngineSound {
     pub engine_gain: f32,
     pub exhaust_gain: f32,
     pub rng: Lcg,
+    /// vehAudio +0x58 turbo (FUN_002EB580), created when its object has samples; +0x1C its smoothed input.
+    pub turbo: Option<EngineVoiceSet>,
+    turbo_x: f32,
 }
 
 impl VehicleEngineSound {
     pub fn new(audio: VehicleAudio, upgrade: usize) -> Self {
         let level = audio.level(upgrade).clone();
+        // Turbo level 0 (FUN_002D23E8 with carcfg +0x55 = 0; upgrades are not wired yet).
+        let turbo = audio.turbos.first().filter(|t| !t.samples.is_empty()).cloned().map(EngineVoiceSet::new);
         VehicleEngineSound {
             engine: EngineVoiceSet::new(level.engine),
             exhaust: EngineVoiceSet::new(level.exhaust),
@@ -633,6 +645,8 @@ impl VehicleEngineSound {
             engine_gain: 1.0,
             exhaust_gain: 1.0,
             rng: Lcg(0),
+            turbo,
+            turbo_x: 0.0,
         }
     }
 
@@ -749,9 +763,36 @@ impl VehicleEngineSound {
         }
         self.exhaust_gain = self.exhaust_gain(drive);
         self.engine_gain = self.engine_gain(drive, dt);
-        self.engine.master = self.engine_gain;
-        self.exhaust.master = self.exhaust_gain;
         let mut rng = self.rng;
+        let mut duck = 1.0;
+        if self.turbo.is_some() {
+            // FUN_002D14B8 (DAT_0061623B = 1): the input approaches the normalised RPM at TurboApproachRate (capped
+            // at 1); the gain is 0 during a shift (states 1 / 2), else
+            // (TurboVolDefault + (TurboMaxGain − TurboVolDefault) · smoothed throttle) · exhaust gain.
+            let target = self.x;
+            Self::approach(&mut self.turbo_x, target, p.turbo_approach_rate, dt);
+            self.turbo_x = self.turbo_x.min(1.0);
+            let gain = if matches!(self.shift_state, 1 | 2) {
+                0.0
+            } else {
+                (p.turbo_vol_default + (p.turbo_max_gain - p.turbo_vol_default) * self.throttle) * self.exhaust_gain
+            };
+            let (state, x, gear) = (self.shift_state, self.turbo_x, drive.gear);
+            let turbo = self.turbo.as_mut().unwrap();
+            turbo.set_shift(state, t);
+            turbo.set_input(x, gear);
+            turbo.pitch_scale = 1.0;
+            turbo.master = gain;
+            turbo.update(drive, &mut rng, dt);
+            // FUN_002D0C98: 1 − level · smoothed throttle · TurboAttenuationPct, where the level (FUN_0056EE88 =
+            // set +0x10) is the summed volume of its playing samples (FUN_0056ED58: those above 0.005).
+            if self.audio.kind == 5 {
+                let level: f32 = turbo.mix.iter().map(|m| m.volume).filter(|&v| 0.005 < v).sum();
+                duck = 1.0 - level * self.throttle * p.turbo_attenuation_pct;
+            }
+        }
+        self.engine.master = self.engine_gain * duck;
+        self.exhaust.master = self.exhaust_gain * duck;
         self.engine.update(drive, &mut rng, dt);
         self.exhaust.update(drive, &mut rng, dt);
         self.rng = rng;
@@ -845,7 +886,7 @@ mod tests {
                 turbo_max_gain: 0.9, wheelie_pitch_boost: 1.75, idle_rpm_mode: 0, max_rpm_mode: 0, last_gear_rpm_mode: 1,
             },
         };
-        let mut v = VehicleEngineSound::new(VehicleAudio { single_level: true, rev_curve: None, levels: vec![level], wheels: Vec::new(), impact: None, wind: None, backfires: Vec::new(), gearshifts: Vec::new() }, 0);
+        let mut v = VehicleEngineSound::new(VehicleAudio { single_level: true, rev_curve: None, levels: vec![level], wheels: Vec::new(), impact: None, wind: None, backfires: Vec::new(), gearshifts: Vec::new(), turbos: Vec::new(), kind: 0 }, 0);
         let mut d = drive();
         v.update(&d, GAME_DT);
         d.gear = 3;
@@ -855,6 +896,40 @@ mod tests {
             v.update(&d, GAME_DT);
         }
         assert_eq!(v.shift_state, 3);
+    }
+
+    #[test]
+    fn turbo_follows_the_exhaust_gain_and_ducks_kind_5_engines() {
+        let params = VehicleAudioParams {
+            exhaust_mix_boost: 0.15, exhaust_mix_boost_one: 0.9, engine_vol_default: 0.7, engine_max_gain: 0.93,
+            engine_post_up_shift_max_gain: 0.85, engine_post_down_shift_max_gain: 0.93, turbo_approach_rate: 0.65,
+            rev_time_min: 0.4, rev_time_max: 1.0, ideal_rpm_blend: 0.095, shift_mix_duration: 0.1,
+            post_up_shift_mix_duration: 0.8, post_down_shift_mix_duration: 0.8, exhaust_idle_cutoff: 1000.0,
+            throttle_approach: 2.0, normalized_rpm_approach: 15.0, turbo_attenuation_pct: 0.5, turbo_vol_default: 0.4,
+            turbo_max_gain: 0.9, wheelie_pitch_boost: 1.75, idle_rpm_mode: 0, max_rpm_mode: 0, last_gear_rpm_mode: 1,
+        };
+        let level = VehicleAudioLevel { engine: engine(), exhaust: engine(), params };
+        let audio = |kind| VehicleAudio {
+            single_level: true, rev_curve: None, levels: vec![level.clone()], wheels: Vec::new(), impact: None, wind: None,
+            backfires: Vec::new(), gearshifts: Vec::new(), turbos: vec![engine()], kind,
+        };
+        let mut d = drive();
+        d.rpm = 3000.0;
+        d.throttle = 1.0;
+        let (mut plain, mut ducked) = (VehicleEngineSound::new(audio(0), 0), VehicleEngineSound::new(audio(5), 0));
+        for _ in 0..30 {
+            plain.update(&d, GAME_DT);
+            ducked.update(&d, GAME_DT);
+        }
+        let t = plain.turbo.as_ref().unwrap();
+        let expect = (0.4 + 0.5 * plain.throttle) * plain.exhaust_gain;
+        assert!((t.master - expect).abs() < 1e-5);
+        assert!(0.0 < plain.turbo_x && plain.turbo_x <= plain.x + 1e-6);
+        assert_eq!(plain.engine.master, plain.engine_gain);
+        let level: f32 = ducked.turbo.as_ref().unwrap().mix.iter().map(|m| m.volume).filter(|&v| 0.005 < v).sum();
+        assert!(0.0 < level);
+        let duck = 1.0 - level * ducked.throttle * 0.5;
+        assert!((ducked.engine.master - ducked.engine_gain * duck).abs() < 1e-5);
     }
 }
 
