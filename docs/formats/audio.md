@@ -338,3 +338,24 @@ Cop pools (FUN_001B9468, table 0x63B1F0): `cop_entering_pursuit`, `cop_request_b
 `cop_whacky`, `cop_warning`, `cop_loses_player`, `cop_barricade`, `cop_damage_out`, `cop_detain` at +0x98 + 4k, and
 the `heli_…` versions 0x24 later (no helicopter `whacky`, `damage_out`, `detain`). Which game code raises each event
 id belongs to the systems that own them (pursuit / AI X-11, race X-12, career X-13).
+
+## Audio options (options struct 0x6E0398, +0x2D4..+0x2E0)
+
+| Address | Menu line (FUN_00384390) | Default (FUN_004BC790) |
+|---|---|---|
+| DAT_006E066C | `CM_SFX_Volume_%d` | 0.8 |
+| DAT_006E0670 | `CM_Voice_Volume_%d` | 1.0 |
+| DAT_006E0674 | `CM_Music_Volume_%d` | 1.0 |
+| DAT_006E0678 | `CM_Player_Vehicle_Volume_%d` | 0.6 |
+
+- The defaults go through FUN_004BD288, which clamps to [0, 1] and rounds to tenths: (int)(v·10 + 0.5) · 0.1.
+- The menu shows (int)(v·10 + 0.3).
+- FUN_003D8678 applies the options:
+  - SFX goes to every group of the sound manager DAT_0061B170 (FUN_005017E8 / FUN_005041F0, then FUN_00502BB8).
+  - Voice goes to FUN_0045E180.
+  - Some game modes replace each with a per-mode value: FUN_004B9820 for SFX, unless *(DAT_00619B10+0xC) == 4
+    or mode +0x18 is 0x15 / 0x12; FUN_004B9918 for Voice.
+- FUN_00208090 treats a sound as audible only when its option is above 0.005; it checks Music, or SFX, per the
+  sound's +0x71 flag.
+- Where Music and Player Vehicle are applied is not traced yet.
+

@@ -45,7 +45,12 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-05 Music: songs now come from the default channel's cruise playlist (`sd.play`, 113 songs) with the game's
       pick rule and the Music group level from `volumegroup.mix` (0.64). Still interim: the master level 0.8 (no game
       source: the game has no master level; its options are SFX / Voice / Music / Player Vehicle floats 0..1 at
-      DAT_006E066C / 0670 / 0674 / 0678 shown in tenths (FUN_00384390), defaults not traced), music drawing from its own copy of `rand()` (the game shares one seed with other systems), no
+      SFX DAT_006E066C, Voice 0670, Music 0674, Player Vehicle 0678
+      (labels from FUN_00384390), defaults traced in the options reset FUN_004BC790: SFX 0.8, Voice 1.0, Music 1.0,
+      Player Vehicle 0.6, each clamped and rounded to tenths by FUN_004BD288. FUN_003D8678 applies SFX to every
+      group of the sound manager DAT_0061B170 (FUN_005041F0) and Voice to FUN_0045E180, with per-game-mode
+      overrides FUN_004B9820 / FUN_004B9918. The Music and Player Vehicle consumers are not traced yet, so the
+      options are not applied in the engine), music drawing from its own copy of `rand()` (the game shares one seed with other systems), no
       channel selection / race / race-over playlists (no race flow yet)
 - [ ] GU-06 Vehicle handling: the game's car simulation (carsim) now drives cars that have a physics tune: input step,
       wheel probes, suspension, bristle tyres, drivetrain with limited slip, engine/clutch/shifts, automatic gearbox,
