@@ -455,7 +455,8 @@ drift/Spin180/burnout yaw; +0x74 == 0 for brake-drift) fits a handbrake at +0x78
    +0x34 and +0x38. Without them the smoothing, the handbrake ramp and the speed scale cannot be reproduced.
 3. ~~DAT_006E0660 (`g`)~~: resolved, Steering Sensitivity, −1..1, default 0 (see §0).
 4. Initial values of C+0x44 (drive state) and C+0x64 (ffmode) in the constructor FUN_0050C9E0 (not decompiled).
-5. Who sets the XOR mask byte [3] of each action (axis inversion?). FUN_0050B428 does not clear it.
+5. ~~XOR mask byte [3]~~: zeroed with the rest of the 40×4 action array by the binding constructor FUN_0050AF78
+   (allocates 160 bytes at 0x50AFC0); no other writer in the controller code, so it is 0.
 6. Whether the map table base passed to FUN_004BA020 is `0x6F40D8 + p*0x140`, and which code picks a map from the
    `.maps` list for player p.
 7. The bit layout of the pad button word DAT_006BB57C (physical button per KEY bit), and of the stick bytes

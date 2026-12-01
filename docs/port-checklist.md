@@ -73,14 +73,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       0.1 s airborne; obj4 +0x5E (q) is 0 for the player car, see GU-14); burnout-only branches are inactive in free driving. Interim: the
       lean's end test on an unidentified object (car +0x68 → +0x10 → +0x10 < 0) is not ported; the pre-race burnout
       mode is not ported; the brake-drift uses the car steer for the controller steer
-- [ ] GU-18 Player controller (docs/formats/controls.md): pedals, reverse, steering shaping (speed scale, SteerRate,
+- [x] GU-18 Player controller (docs/formats/controls.md): pedals, reverse, steering shaping (speed scale, SteerRate,
       DriftRate) and handbrake ramp follow the traced code with each car's driver tune (pack root +0x98); flag Q
       (FUN_002C31D8) traced: wheel count == 2, i.e. bikes, false for cars; steering option g (DAT_006E0660) traced:
       the Steering Sensitivity menu option (FUN_0034FF80 shows round(10 g)), stepped by 0.1 in −1..1 (FUN_0034FD70 →
       setter FUN_004BBDA8, options +0x2C8 of 0x6E0398), default 0 (options reset FUN_004BC790); settings
-      `steering_sensitivity` −10..10; the gearbox mode is a setting (I-03); arcade stick Y (axis 1, air pitch): 0 on the keyboard (no axis-1 keyboard binding
-      traced); on a pad it is the left stick with up = negative, as A(1) reads the DualShock LY byte (0 = up), assuming
-      the action's XOR mask byte (controls.md open question 5) is 0
+      `steering_sensitivity` −10..10; the gearbox mode is a setting (I-03); arcade stick Y (axis 1, air pitch): the PC
+      keyboard map binds STEER_AXIS_UP_DN to (0, 0), so A(1) is digital 0 on the keyboard. On a pad it is the left
+      stick through the PS2 map (DVC 9 KEY 1, up = negative). The action XOR mask byte is 0: only the binding
+      constructor FUN_0050AF78 writes it (it zeroes all four bytes of the 40 actions), and nothing in the
+      controller code writes it again
 - [ ] GU-07 Chase camera: the traced camTrackCS path is ported (docs/formats/camera.md: sense of speed, hill pitch,
       goal incl. the airborne velocity direction, approach rates, position/angle smoothing, near/far limit,
       collision). ReverseOn and MinMaxOn are 0 in all 496 shipped tunes, so those stages never run. The base reset
