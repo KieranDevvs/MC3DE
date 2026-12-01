@@ -1,6 +1,7 @@
-# Ragdolls: `tune/creature/*.rag` (+ optional `.flex`) (F-53)
+# Ragdolls: `tune/creature/*.rag`, `tune/rider/rider.rag` (+ optional `.flex`) (F-53)
 
-Four files: `ped.rag`, `mped01.rag`, `fped01.rag`, `p_fstarter.rag` (60 lines each). Read by FUN_00446958 (opened
+Five files: the pedestrians' `ped.rag`, `mped01.rag`, `fped01.rag`, `p_fstarter.rag` (60 lines each) and the
+bike rider's `tune/rider/rider.rag` (12 links: 7 ball and 5 elbow joints, nothing fixed, `icsBone: root`). Read by FUN_00446958 (opened
 with extension `rag`; the companion `flex` file is optional), bone names resolved against the creature's skeleton
 (FUN_0058DEC8 → bone index at bone +0x38).
 
