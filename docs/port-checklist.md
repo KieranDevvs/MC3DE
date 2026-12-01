@@ -702,6 +702,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 - [x] W-01 City loading per city/time/weather; switching at runtime (free roam: hotkeys reload the variant's glTF,
       environment and, when driving, collision; ~1.2 s synchronous load. Garage/race flows come with G/C items)
+      Open defect (found by T-05): Tokyo (e.g. tokyo_dusk_rainy) renders many building faces untextured and some
+      textures as noise, while Atlanta is correct; not yet investigated
 - [ ] W-02 City streaming while driving (resident + streamed sections, texture streaming from `.ppf`)
 - [ ] W-03 Day/night cycle or per-race fixed time; weather states
 - [ ] W-04 Props (race props, destructibles, garage props) placed and interactive (partial: city libraries placed
@@ -819,7 +821,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] T-02 WPF viewer for textures, models, cars, cities
 - [x] T-03 glTF export (`mc3de gltf`) for cars and cities
 - [ ] T-04 Rust tests: asset loading, camera math, tune parsers, physics unit tests
-- [ ] T-05 Golden-image render tests (`--shot` vs stored references, tolerance)
+- [x] T-05 Golden-image render tests (`--shot` vs stored references, tolerance) (`tools/golden.py`: four fixed scenes
+      (Atlanta midnight / dawn fly cameras, Tokyo dusk rainy, a 4 s headless drive) rendered with `--shot` and
+      compared with references in the git-ignored `out/golden/ref` (game content, never committed; `--update`
+      stores them): mean |diff| ≤ 2 and ≤ 1 % of pixels off by > 24. Renders are deterministic (a re-run matches
+      exactly). The first Tokyo reference shows a real defect: many buildings untextured and some textures
+      decoding as noise (open, see W-01 note))
 - [ ] T-06 CI: build .NET + Rust on Windows and Linux, run tests that don't need game data (partial:
       `.github/workflows/ci.yml` builds the solution (Windows) or the tool and tests (Linux; the WPF viewer is
       Windows-only) and the engine with `--locked`, then runs both suites. Verified locally in a data-free clone on
