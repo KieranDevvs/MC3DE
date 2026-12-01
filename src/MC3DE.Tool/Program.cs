@@ -1,3 +1,4 @@
+using MC3DE.Tool;
 using MC3DE.Formats.Models;
 using System.CommandLine;
 using MC3DE.Formats.Archives;
@@ -346,7 +347,8 @@ propPhysics.SetAction(r =>
 
 // mc3de world <ASSETS.DAT> <out>   every city x time x weather (+ collision) as engine glTF
 var worldOut = new Argument<DirectoryInfo>("out") { Description = "Output directory for the engine assets." };
-var world = new Command("world", "Export all four cities in every time/weather variant, plus collision, for the engine.") { archiveArg, worldOut };
+var forceOpt = new Option<bool>("--force") { Description = "Re-export everything, ignoring the up-to-date stamps." };
+var world = new Command("world", "Export all four cities in every time/weather variant, plus collision, for the engine.") { archiveArg, worldOut, forceOpt };
 world.SetAction(r =>
 {
     string archivePath = r.GetValue(archiveArg)!.FullName;
@@ -354,25 +356,38 @@ world.SetAction(r =>
     string texDat = Path.Combine(Path.GetDirectoryName(archivePath)!, "TEXTURE.DAT");
     using var tex = File.Exists(texDat) ? GameArchive.Open(texDat) : null;
     var outDir = r.GetValue(worldOut)!; outDir.Create();
+    // Incremental export (P-08): the output is a pure function of the archives and the tool build (the export is
+    // deterministic: a re-run is byte-identical), so a variant is skipped when its files exist and were written by
+    // the same tool build from the same archives.
+    var stamps = new ExportStamps(Path.Combine(outDir.FullName, ".export-stamps.json"), archivePath, texDat, r.GetValue(forceOpt));
     string[] cities = ["atlanta", "detroit", "sd", "tokyo"], times = ["dawn", "dusk", "midnight"], weathers = ["clear", "cloudy", "rainy"];
     int total = cities.Length * times.Length * weathers.Length, done = 0;
     foreach (var city in cities)
     {
         string bnd = $"resources/city/{city}_bnd.pck";
-        var bounds = MC3DE.Formats.Physics.CityBounds.Read(archive.Read(archive.Entries.First(e => e.Name.Equals(bnd, StringComparison.OrdinalIgnoreCase))));
-        var parts = CollisionParts(archive, bnd, bounds);
-        GltfExporter.Export(new Model($"{bnd}:collision", new TypeFile { Shaders = [], Lods = [] }, "high", parts, []), new ModelLoader(archive), Path.Combine(outDir.FullName, $"{city}_collision.glb"));
+        string collisionOut = Path.Combine(outDir.FullName, $"{city}_collision.glb");
+        if (!stamps.UpToDate(collisionOut))
+        {
+            var bounds = MC3DE.Formats.Physics.CityBounds.Read(archive.Read(archive.Entries.First(e => e.Name.Equals(bnd, StringComparison.OrdinalIgnoreCase))));
+            var parts = CollisionParts(archive, bnd, bounds);
+            GltfExporter.Export(new Model($"{bnd}:collision", new TypeFile { Shaders = [], Lods = [] }, "high", parts, []), new ModelLoader(archive), collisionOut);
+            stamps.Done(collisionOut);
+        }
         foreach (var time in times)
             foreach (var weather in weathers)
             {
                 string name = $"{city}_{time}_{weather}";
                 string path = $"resources/city/{name}.pck";
                 if (!archive.Entries.Any(e => e.Name.Equals(path, StringComparison.OrdinalIgnoreCase))) { Console.WriteLine($"{name}: not on the disc"); done++; continue; }
+                string glb = Path.Combine(outDir.FullName, $"{name}.glb"), physics = Path.Combine(outDir.FullName, $"{name}_props_physics.json");
+                done++;
+                if (stamps.UpToDate(glb) && stamps.UpToDate(physics)) { Console.WriteLine($"[{done}/{total}] {name}: up to date"); continue; }
                 var loader = new ModelLoader(archive) { BakeCityLayers = false, TextureArchive = tex };
                 var model = loader.Load($"{path}:city");
-                GltfExporter.Export(model, loader, Path.Combine(outDir.FullName, $"{name}.glb"));
-                WritePropPhysics(archive, name, Path.Combine(outDir.FullName, $"{name}_props_physics.json"));
-                done++;
+                GltfExporter.Export(model, loader, glb);
+                WritePropPhysics(archive, name, physics);
+                stamps.Done(glb);
+                stamps.Done(physics);
                 Console.WriteLine($"[{done}/{total}] {name}: {model.Parts.Count} parts");
             }
     }
@@ -732,6 +747,15 @@ setup.SetAction(r =>
     var sw = System.Diagnostics.Stopwatch.StartNew();
     int Run(params string[] a) { Console.WriteLine($"> mc3de {string.Join(' ', a)}"); return rootRef!.Parse(a).Invoke(); }
     int rc = Run("world", assetsDat, outDir.FullName);
+    // Model exports are skipped when already written by this tool build from this disc (P-08, ExportStamps).
+    var stamps = new ExportStamps(Path.Combine(outDir.FullName, ".export-stamps.json"), assetsDat, Path.Combine(game.FullName, "TEXTURE.DAT"), false);
+    int Gltf(string model, string output)
+    {
+        if (stamps.UpToDate(output)) { Console.WriteLine($"{Path.GetFileName(output)}: up to date"); return 0; }
+        int code = Run("gltf", assetsDat, model, output);
+        if (code == 0) stamps.Done(output);
+        return code;
+    }
     rc |= Run("audio", assetsDat, Path.Combine(outDir.FullName, "audio"));
     rc |= Run("strings", assetsDat, Path.Combine(outDir.FullName, "strings"));
     rc |= Run("hud", assetsDat, Path.Combine(outDir.FullName, "hud"));
@@ -743,7 +767,7 @@ setup.SetAction(r =>
     rc |= Run("extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "_city.aib");
     // Road reflectors (F-44): the reflector rails and the stud model.
     rc |= Run("extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "_reflector.ait");
-    rc |= Run("gltf", assetsDat, "fx/fx_reflector/fx_reflector.type", Path.Combine(outDir.FullName, "fx_reflector.glb"));
+    rc |= Gltf("fx/fx_reflector/fx_reflector.type", Path.Combine(outDir.FullName, "fx_reflector.glb"));
     List<string> trainTypes;
     using (var assets = GameArchive.Open(assetsDat))
         trainTypes = assets.Entries.Where(e => e.Name.StartsWith("tune/city/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".traintype", StringComparison.OrdinalIgnoreCase))
@@ -752,7 +776,7 @@ setup.SetAction(r =>
     foreach (var t in trainTypes)
     {
         rc |= Run("extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", $"vehicle/{t}/bound/");
-        rc |= Run("gltf", assetsDat, $"vehicle/{t}/{t}.type", Path.Combine(outDir.FullName, t + ".glb"));
+        rc |= Gltf($"vehicle/{t}/{t}.type", Path.Combine(outDir.FullName, t + ".glb"));
     }
     List<string> cars;
     using (var assets = GameArchive.Open(assetsDat))
@@ -762,7 +786,7 @@ setup.SetAction(r =>
     {
         string vp = cars[i];
         Console.WriteLine($"[car {i + 1}/{cars.Count}]");
-        rc |= Run("gltf", assetsDat, vp + ":car", Path.Combine(outDir.FullName, Path.GetFileNameWithoutExtension(vp) + ".glb"));
+        rc |= Gltf(vp + ":car", Path.Combine(outDir.FullName, Path.GetFileNameWithoutExtension(vp) + ".glb"));
     }
     Console.WriteLine($"Exports took {sw.Elapsed.TotalSeconds:N0} s.");
     Console.WriteLine(rc == 0 ? $"Setup complete: run the engine with {Path.Combine(outDir.FullName, "atlanta_midnight_clear.glb")}" : "Setup finished with errors (see above).");

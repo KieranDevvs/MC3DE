@@ -288,7 +288,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       all engine assets into a game folder (`Ps2Iso` + `DiscCheck`; runs world, audio, strings and every car glTF
       into `out/engine`; extraction resumes)
 - [ ] P-07 Engine asset container format decided beyond single `.glb` files (packages/indices for streaming)
-- [ ] P-08 Export is deterministic and incremental (re-run only what changed)
+- [ ] P-08 Export is deterministic and incremental (re-run only what changed) (partial: deterministic, verified by a
+      second full `world` export into another folder: all 76 files byte-identical. Incremental: `ExportStamps`
+      (`.export-stamps.json` per output folder, stamp = tool build module ids + archive sizes and timestamps) skips
+      `world` variants and collision (68 s → 0.6 s on a re-run) and `setup`'s model exports (cars, trains, reflector)
+      that are up to date; `--force` re-exports. Open: `audio`, `strings`, `hud`, `screens` and the `extract` steps
+      still re-run every time)
 - [x] P-09 Support NTSC-U (SLUS) / other regions, or explicitly reject them with a message (rejected: every
       address and layout is reversed from SLES_537.17, so `DiscCheck` names the region found and stops)
 - [x] P-10 Export runs in a reasonable time for the whole disc (progress reporting, parallelism): measured on
