@@ -87,6 +87,10 @@ public static class VehiclePhysics
         {
             var set = Block(data, car, CarSim);
             set["DrivetrainType"] = I32(data, car + 0x50);
+            // Wrapper (vehCarSim) fields +0x94..+0xDC, blended by FUN_002E0308; their tune names are not registered in
+            // the decompiled code, so they are exported by offset ("W94" = +0x94). +0x94/+0x98/+0x9C drive the
+            // speed-dependent steering factor (FUN_002DD710).
+            for (int off = 0x94; off <= 0xDC; off += 4) set[$"W{off:X2}"] = F(data, car + off);
             void Sub(string name, int at, (string, int, int)[] fields)
             {
                 int o = Ptr(car + at);

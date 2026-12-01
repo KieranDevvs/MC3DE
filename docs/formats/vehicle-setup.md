@@ -520,3 +520,14 @@ by line.
 - **Q6.** What are the runtime values of the BSS vectors DAT_006BBC20/30/40/50?
 - **Q7.** The wrapper's FUN_0026AC00 calls for whl1 and whl3..5 are mangled in the decompile. Confirm their
   arguments in asm (0x2DE15C–0x2DE1D4).
+
+## Speed-dependent steering (FUN_002DD710, wrapper)
+
+The steer factor uses car-tune fields +0x94 (factor at speed), +0x98 (start speed) and +0x9C (end speed), with
+v = |body velocity · body row 2|:
+- If +0x9C ≤ 0, or v < +0x98: 1.
+- If v ≥ +0x9C: +0x94.
+- Otherwise: 1 + (+0x94 − 1)·sin(π/2·u), with u = (v − +0x98)/(+0x9C − +0x98).
+
+350Z: 0.72, 5 m/s, 50 m/s. These field names are not registered in the decompiled code, so the export calls them
+`W94`, `W98`, `W9C`, and so on.
