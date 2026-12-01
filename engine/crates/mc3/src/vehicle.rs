@@ -112,6 +112,24 @@ impl World {
         self.physics.cast_shape(&Pose::from_translation(origin), motion, &ball, options, filter).map(|(_, hit)| hit.time_of_impact)
     }
 
+    /// The deepest overlap of a sphere with the static world (the camera's sphere test, collision vt+0x68):
+    /// (normal pointing out of the surface toward the centre, depth).
+    pub fn sphere_contact(&self, centre: Vec3, radius: f32, skip: RigidBodyHandle) -> Option<(Vec3, f32)> {
+        let filter = QueryFilter::exclude_dynamic().exclude_rigid_body(skip);
+        let ball = rapier3d::parry::shape::Ball::new(radius);
+        let pose = Pose::from_translation(centre);
+        let mut best: Option<(Vec3, f32)> = None;
+        for (_, co) in self.physics.intersect_shape(pose, &ball, filter) {
+            if let Ok(Some(c)) = rapier3d::parry::query::contact(&pose, &ball, co.position(), co.shape(), 0.0) {
+                let depth = -c.dist;
+                if 0.0 < depth && best.is_none_or(|b| b.1 < depth) {
+                    best = Some((Vec3::from(c.normal2), depth));
+                }
+            }
+        }
+        best
+    }
+
     /// A 4 km flat ground plane at y = 0, for physics tests.
     pub fn flat() -> World {
         let mut physics = PhysicsWorld::new();
@@ -654,6 +672,8 @@ impl Car {
                 wheel_slopes: sim.wheels.iter().filter(|w| w.on_ground).map(|w| w.long_axis.y).collect(),
                 velocity: body.linvel(),
                 airtime: sim.airtime,
+                wheel_z: sim.wheels.first().zip(sim.wheels.last()).map(|(a, b)| (a.mount.z, b.mount.z)),
+                arcade_hold: false,
             },
             None => crate::camera::CameraInput { pose: self.pose(world), speed: body.linvel().length(), aero_scale: 1.0, ..Default::default() },
         }

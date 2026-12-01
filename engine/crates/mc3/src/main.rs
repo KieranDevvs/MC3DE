@@ -43,7 +43,7 @@ mod vehicle;
 mod wheel_sound;
 
 use anyhow::{Context, Result, bail};
-use camera::{ChaseCamera, ChaseTune, FlyCamera};
+use camera::{ChaseCamera, ChaseTune, FlyCamera, PovTune};
 use glam::Vec3;
 use mc3_assets::{Scene, tune::Tune};
 use mc3_render::{ModelId, Renderer};
@@ -334,6 +334,8 @@ struct Game {
     /// The car's chase camera tunes (`<vp>_chase1..4.camtrackcs`) and the selected camera index (player +0x48:
     /// 0 POV, 1..4 chase1..4; FUN_00517490 uses camera slot 9 + index).
     chase_tunes: Vec<Option<ChaseTune>>,
+    /// The car's POV camera (`<vp>_pov.campovcs`, index 0).
+    pov_tune: Option<(ChaseTune, PovTune)>,
     cam_index: usize,
     /// A camera transition in progress (FUN_0031F508): the previous camera (still updated), seconds left, total time.
     cam_blend: Option<(ChaseCamera, f32, f32)>,
@@ -400,6 +402,7 @@ impl Game {
             car: None,
             chase: None,
             chase_tunes: Vec::new(),
+            pov_tune: None,
             cam_index: 1,
             cam_blend: None,
             use_chase: false,
@@ -474,9 +477,14 @@ impl Game {
                     Tune::load(&p).ok().map(|t| ChaseTune::from_tune(&t))
                 })
                 .collect();
+            game.pov_tune = {
+                let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+                let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
+                let p = root.join("tune").join("camera").join(format!("{}_pov.campovcs", sound::vp_name(car_path)));
+                Tune::load(&p).ok().map(|t| (ChaseTune::from_tune(&t), PovTune::from_tune(&t)))
+            };
             let mut chase = ChaseCamera::new(tune, heading);
-            chase.update(&car.camera_input(&world), PHYSICS_DT);
-            chase.collide(Some(&|o, m, r| world.sweep_sphere(o, m, r, car.chassis)), PHYSICS_DT);
+            step_camera(&mut chase, &car, &world);
             game.chase = Some(chase);
             game.car_scene = Some(car_scene);
             game.world = Some(world);
@@ -642,9 +650,11 @@ impl Game {
             let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city, car_scene.spawn_shift, 0)?;
             let car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1, spot.2), spot.3, spot.4, self.car_tune.clone())?;
             if let Some(chase) = &mut self.chase {
-                *chase = ChaseCamera::new(chase.tune.clone(), spot.3);
-                chase.update(&car.camera_input(&world), PHYSICS_DT);
-                chase.collide(Some(&|o, m, r| world.sweep_sphere(o, m, r, car.chassis)), PHYSICS_DT);
+                *chase = match chase.pov.clone() {
+                    Some(pov) => ChaseCamera::pov(chase.tune.clone(), pov),
+                    None => ChaseCamera::new(chase.tune.clone(), spot.3),
+                };
+                step_camera(chase, &car, &world);
             }
             self.world = Some(world);
             self.car = Some(car);
@@ -672,29 +682,37 @@ impl Game {
         Ok(())
     }
 
-    /// CAM_UP (FUN_00517638): index i → i − 1, 0 wrapping to 4, clamped to 0..4, then the camera of slot 9 + index.
-    /// Interim (K-01): the POV camera (index 0, `campovcs`) is not ported and is skipped, and the switch cuts instead
-    /// of blending over the camera's +0x80 time (FUN_0031F0D8).
+    /// CAM_UP (FUN_00517638): index i → i − 1, 0 wrapping to 4, clamped to 0..4, then the camera of slot 9 + index
+    /// (0 = POV, 1..4 = chase1..4), blended over the new camera's BlendTime (FUN_0031F0D8). A camera whose tune
+    /// file is missing is skipped.
     fn next_camera(&mut self) {
         let (Some(world), Some(car), Some(chase)) = (&self.world, &self.car, &mut self.chase) else { return };
         let step = |i: usize| if i == 0 { 4 } else { (i - 1).min(4) };
-        let mut index = step(self.cam_index);
-        if index == 0 {
+        let mut index = self.cam_index;
+        let next = loop {
             index = step(index);
-        }
-        let Some(tune) = self.chase_tunes.get(index - 1).cloned().flatten() else { return };
+            if index == self.cam_index {
+                return;
+            }
+            let cam = if index == 0 {
+                self.pov_tune.clone().map(|(t, p)| ChaseCamera::pov(t, p))
+            } else {
+                self.chase_tunes.get(index - 1).cloned().flatten().map(|t| ChaseCamera::new(t, car.heading(world)))
+            };
+            if let Some(cam) = cam {
+                break cam;
+            }
+        };
         self.cam_index = index;
-        let aspect = chase.aspect;
-        let time = tune.blend_time;
-        let mut next = ChaseCamera::new(tune, car.heading(world));
-        next.aspect = aspect;
-        next.update(&car.camera_input(world), PHYSICS_DT);
-        next.collide(Some(&|o, m, r| world.sweep_sphere(o, m, r, car.chassis)), PHYSICS_DT);
+        let mut next = next;
+        next.aspect = chase.aspect;
+        let time = next.tune.blend_time;
+        step_camera(&mut next, car, world);
         let old = std::mem::replace(chase, next);
         // FUN_0031F0D8: no time → cut; otherwise blend from the old camera over the new one's BlendTime.
         self.cam_blend = (0.0 < time).then_some((old, time, time));
         self.prev_cam = None;
-        log::info!("camera: chase{index}");
+        log::info!("camera: {}", if index == 0 { "POV".to_owned() } else { format!("chase{index}") });
     }
 
     /// Debug teleport (E-09): to the next `.reset` point of the city, or (`to_camera`) below the fly camera.
@@ -810,13 +828,11 @@ impl Game {
             lap(2, &mut self.profile);
             self.accumulator -= PHYSICS_DT;
             if let Some(chase) = &mut self.chase {
-                chase.update(&car.camera_input(world), PHYSICS_DT);
-                chase.collide(Some(&|o, m, r| world.sweep_sphere(o, m, r, car.chassis)), PHYSICS_DT);
+                step_camera(chase, car, world);
             }
             // The transition keeps updating the old camera and counts its time down (FUN_0031F508).
             if let Some((old, left, _)) = &mut self.cam_blend {
-                old.update(&car.camera_input(world), PHYSICS_DT);
-                old.collide(Some(&|o, m, r| world.sweep_sphere(o, m, r, car.chassis)), PHYSICS_DT);
+                step_camera(old, car, world);
                 *left -= PHYSICS_DT;
             }
             if self.cam_blend.as_ref().is_some_and(|b| b.1 <= 0.0) {
@@ -911,6 +927,10 @@ impl Game {
                     renderer.set_instances(queue, id, &t.instance_transforms(i));
                 }
             }
+        }
+        if let Some(model) = self.car_model {
+            let pov = self.use_chase && self.chase.as_ref().is_some_and(|c| c.pov.is_some());
+            renderer.set_visible(model, !pov);
         }
         if let (Some(world), Some(car), Some(model)) = (&self.world, &self.car, self.car_model) {
             let body = &world.physics.bodies[car.chassis];
@@ -1626,4 +1646,12 @@ mod frustum_tests {
         assert!(sphere_in_frustum(&m, Vec3::new(0.0, 0.0, 5.0), 10.0));
         assert!(!sphere_in_frustum(&m, Vec3::new(500.0, 0.0, -50.0), 1.0));
     }
+}
+
+/// One camera step after a physics step: the camera's update, the POV sphere push-out (FUN_00591408) and the chase
+/// collision (FUN_00593620).
+fn step_camera(cam: &mut ChaseCamera, car: &Car, world: &World) {
+    cam.update(&car.camera_input(world), PHYSICS_DT);
+    cam.push_out(&|c, r| world.sphere_contact(c, r, car.chassis));
+    cam.collide(Some(&|o, m, r| world.sweep_sphere(o, m, r, car.chassis)), PHYSICS_DT);
 }

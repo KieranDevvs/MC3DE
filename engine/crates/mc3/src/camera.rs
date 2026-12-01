@@ -1,4 +1,5 @@
-//! Cameras: free fly camera and the game's chase camera (`tune/camera/<car>_chase<n>.camtrackcs`).
+//! Cameras: free fly camera, the game's chase camera (`tune/camera/<car>_chase<n>.camtrackcs`) and its POV camera
+//! (`tune/camera/<car>_pov.campovcs`).
 
 use glam::{Mat4, Vec3, Vec4};
 use mc3_assets::tune::Tune;
@@ -138,6 +139,39 @@ impl Default for ChaseTune {
     }
 }
 
+/// POV camera tune (`camPovCS`, docs/formats/camera.md): FUN_0051B178 registers SSFov / PitchFactor / PitchRate,
+/// FUN_005916D0 the base POV fields. BlendTime / BlendGoal / TrackTo come through the shared ChaseTune fields.
+#[derive(Clone, Debug)]
+pub struct PovTune {
+    pub ss_fov: f32,          // SSFov +0x1B8 (0 → the camera FOV +0x88, FUN_0051AF28)
+    pub pitch_factor: f32,    // PitchFactor +0x1B0
+    pub pitch_rate: f32,      // PitchRate +0x1B4 (rad/s; ≤ 0 snaps)
+    pub offset: Vec3,         // Offset +0x164 (car space)
+    #[allow(dead_code)]
+    pub reverse_offset: Vec3, // ReverseOffset +0x170 (look-back, +0x144 == −1; LOOKBACK not ported)
+    pub pitch: f32,           // Pitch +0x190 (initial)
+    pub collide_radius: f32,  // CollideRadius +0x198
+}
+
+impl PovTune {
+    pub fn from_tune(t: &Tune) -> Self {
+        let fov = t.f32("CameraFOV", 65.0);
+        let ss = t.f32("SSFov", 0.0);
+        PovTune {
+            ss_fov: if ss == 0.0 { fov } else { ss },
+            pitch_factor: t.f32("PitchFactor", 0.0),
+            pitch_rate: t.f32("PitchRate", 0.0),
+            offset: t.vec3("Offset", Vec3::ZERO),
+            reverse_offset: t.vec3("ReverseOffset", Vec3::ZERO),
+            pitch: t.f32("Pitch", 0.0),
+            collide_radius: t.f32("CollideRadius", 0.0),
+        }
+    }
+}
+
+/// The POV camera's near plane: its post-load FUN_005917E0 sets +0x8C = 0.1 (overriding CameraNear).
+pub const POV_NEAR: f32 = 0.1;
+
 /// What the chase camera reads from the car each frame.
 #[derive(Clone, Debug, Default)]
 pub struct CameraInput {
@@ -156,6 +190,11 @@ pub struct CameraInput {
     /// Body velocity (body +0x40) and the car's vtable +0x38 (the player wrapper's airtime, car +0x154).
     pub velocity: Vec3,
     pub airtime: f32,
+    /// Static mount z (+0xF8) of the first and last wheel: FUN_0051AF28 keeps the POV Offset.z between them.
+    pub wheel_z: Option<(f32, f32)>,
+    /// Arcade controller (owner +0x28) +0x10 ≠ 0. Nothing in the ported code sets it (vehicle-arcade.md §3), so the
+    /// POV pitch target is 0 in free driving.
+    pub arcade_hold: bool,
 }
 
 /// FUN_005A2370: move `cur` toward `target` by |error|·rate (quadratic inside `min`), with AppApp smoothing of
@@ -220,6 +259,10 @@ pub struct ChaseCamera {
     collided: bool,
     /// The display aspect the projection uses (set by the renderer each frame; 4:3 until then).
     pub aspect: f32,
+    /// A POV camera (camPovCS) instead of a chase camera, with its pitch +0x190 and view frame (forward, up).
+    pub pov: Option<PovTune>,
+    pov_pitch: f32,
+    pov_frame: (Vec3, Vec3),
 }
 
 /// A sphere sweep for the camera collision: (origin, motion, radius) → fraction of the motion at the first hit.
@@ -246,6 +289,78 @@ impl ChaseCamera {
             render_position: Vec3::ZERO,
             collide_dist: 0.0,
             collided: false,
+            pov: None,
+            pov_pitch: 0.0,
+            pov_frame: (-Vec3::Z, Vec3::Y),
+        }
+    }
+
+    /// A POV camera: `tune` from the same `.campovcs` file supplies BlendTime / BlendGoal / TrackTo.
+    pub fn pov(tune: ChaseTune, pov: PovTune) -> Self {
+        let mut c = ChaseCamera::new(tune, 0.0);
+        c.fov = pov.ss_fov;
+        c.pov_pitch = pov.pitch;
+        c.pov = Some(pov);
+        c
+    }
+
+    /// The POV update (FUN_0051AFD8 → FUN_005913C8 → FUN_00591408), with ApproachOn 0 (all 94 shipped tunes), so
+    /// FUN_005A1780 copies the goal:
+    /// - pitch target: with the arcade hold flag, s = asin(mean contacted-wheel slope +0xDC) clamped to ±30°, the
+    ///   car pitch p = asin(car z.y) and target = p + (s − p)·PitchFactor; otherwise 0. +0x190 approaches it at
+    ///   PitchRate rad/s (stopping at the target, or set directly when PitchRate ≤ 0);
+    /// - FOV +0x88 = SSFov (+ zone / powerup terms, 0 in free driving, + +0x154 = 0);
+    /// - goal = car matrix with the position at car · Offset (Offset.z kept between the first and last wheel mount
+    ///   z, FUN_0051AF28), its rows turned (FUN_0023F088, right-handed, rotation part only) by the pitch about the
+    ///   car x axis; the yaw terms +0x18C / +0x194 are 0 without LOOKBACK;
+    /// - look-at +0xE4 = car · TrackTo.
+    fn update_pov(&mut self, p: &PovTune, car: &CameraInput, dt: f32) {
+        let m = car.pose;
+        let target = if car.arcade_hold {
+            let n = car.wheel_slopes.len();
+            let s = if n == 0 { 0.0 } else { car.wheel_slopes.iter().sum::<f32>() / n as f32 };
+            let s = s.clamp(-1.0, 1.0).asin().min(0.5235988).max(-0.5235988);
+            let pitch = m.transform_vector3(Vec3::Z).normalize_or_zero().y.clamp(-1.0, 1.0).asin();
+            pitch + (s - pitch) * p.pitch_factor
+        } else {
+            0.0
+        };
+        if 0.0 < p.pitch_rate {
+            let step = p.pitch_rate * dt;
+            if self.pov_pitch < target {
+                self.pov_pitch = (self.pov_pitch + step).min(target);
+            } else if target < self.pov_pitch {
+                self.pov_pitch = (self.pov_pitch - step).max(target);
+            }
+        } else {
+            self.pov_pitch = target;
+        }
+        self.fov = p.ss_fov;
+        let mut offset = p.offset;
+        if let Some((front, back)) = car.wheel_z {
+            offset.z = offset.z.max(front).min(back);
+        }
+        let (x, y, z) = (m.transform_vector3(Vec3::X), m.transform_vector3(Vec3::Y), m.transform_vector3(Vec3::Z));
+        let rot = glam::Quat::from_axis_angle(x.normalize_or_zero(), self.pov_pitch);
+        let (y, z) = (rot * y, rot * z);
+        self.position = m.transform_point3(offset);
+        self.target = m.transform_point3(self.tune.track_to);
+        self.pov_frame = ((-z).normalize_or_zero(), y.normalize_or_zero());
+        self.render_position = self.position;
+        self.fresh = false;
+    }
+
+    /// FUN_00591408's tail: a sphere of CollideRadius at the camera (collision vt+0x68, all masks, the car's own
+    /// instance skipped); on a hit the camera moves out by depth along the normal, its y taken as |n.y|.
+    /// `contact(centre, radius)` → (normal toward the centre, depth). Chase cameras do nothing here.
+    pub fn push_out(&mut self, contact: &dyn Fn(Vec3, f32) -> Option<(Vec3, f32)>) {
+        let Some(p) = &self.pov else { return };
+        if p.collide_radius <= 0.0 {
+            return;
+        }
+        if let Some((n, depth)) = contact(self.position, p.collide_radius) {
+            self.position += Vec3::new(n.x, n.y.abs(), n.z) * depth;
+            self.render_position = self.position;
         }
     }
 
@@ -255,6 +370,9 @@ impl ChaseCamera {
     /// t = tan(fov/2), plus CollideFudge (+0x174).
     pub fn collide(&mut self, cast: Option<CameraCast>, dt: f32) {
         self.render_position = self.position;
+        if self.pov.is_some() {
+            return;
+        }
         let Some(cast) = cast else { return };
         if self.tune.collide_type != 1 && self.tune.collide_type != 3 {
             return;
@@ -305,6 +423,10 @@ impl ChaseCamera {
     }
 
     pub fn update(&mut self, car: &CameraInput, dt: f32) {
+        if let Some(p) = self.pov.clone() {
+            self.update_pov(&p, car, dt);
+            return;
+        }
         let t = self.tune.clone();
         // Sense of speed (FUN_0051C7D0).
         let v = if car.reverse { 0.0 } else { car.speed };
@@ -436,6 +558,9 @@ impl ChaseCamera {
 
     /// The camera's view direction (−z of the pitch/yaw frame).
     pub fn forward(&self) -> Vec3 {
+        if self.pov.is_some() {
+            return self.pov_frame.0;
+        }
         let z = Vec3::new(self.yaw.sin() * self.pitch.cos(), -self.pitch.sin(), self.yaw.cos() * self.pitch.cos());
         -z
     }
@@ -447,7 +572,8 @@ impl ChaseCamera {
 
     /// The camera matrices at an explicit position and direction (render interpolation).
     pub fn matrices_at(&self, aspect: f32, position: Vec3, forward: Vec3) -> (Mat4, Mat4, Vec3) {
-        (perspective_rh(self.fov.to_radians(), aspect, NEAR, 20000.0), look_to_rh(position, forward, Vec3::Y), position)
+        let (near, up) = if self.pov.is_some() { (POV_NEAR, self.pov_frame.1) } else { (NEAR, Vec3::Y) };
+        (perspective_rh(self.fov.to_radians(), aspect, near, 20000.0), look_to_rh(position, forward, up), position)
     }
 }
 
@@ -556,5 +682,35 @@ mod blend_tests {
         // Mode 3 is symmetric: halfway in time is halfway in the eased fraction.
         let (_, fh) = blend_views(from, to, 0.5, 3);
         assert!(fh.dot(from.1) > 0.9 && fh.dot(to.1) > 0.9);
+    }
+
+    #[test]
+    fn pov_sits_at_the_offset_looking_down_the_car_and_is_pushed_up_out_of_geometry() {
+        let t = Tune::parse("camPovCS {
+  SSFov 50
+  PitchRate 0.2
+  Offset 0 1 -0.4
+  CollideRadius 1
+}
+");
+        let mut cam = ChaseCamera::pov(ChaseTune::from_tune(&t), PovTune::from_tune(&t));
+        // A car at (10, 0, 5) turned 90° left: its forward (−z) is world −x, so Offset.z −0.4 is 0.4 m ahead.
+        let pose = Mat4::from_rotation_translation(glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2), Vec3::new(10.0, 0.0, 5.0));
+        let car = CameraInput { pose, wheel_z: Some((-1.3, 1.3)), ..Default::default() };
+        cam.update(&car, 1.0 / 60.0);
+        assert!((cam.position - Vec3::new(9.6, 1.0, 5.0)).length() < 1e-4, "{:?}", cam.position);
+        assert!((cam.forward() - Vec3::NEG_X).length() < 1e-4);
+        assert_eq!(cam.fov, 50.0);
+        // Offset.z is kept between the wheel mounts.
+        let car2 = CameraInput { wheel_z: Some((-0.2, 1.3)), ..car.clone() };
+        cam.update(&car2, 1.0 / 60.0);
+        assert!((cam.position.x - 9.8).abs() < 1e-4);
+        // Push-out: the normal's y is taken as |y|.
+        cam.push_out(&|_, r| { assert_eq!(r, 1.0); Some((Vec3::new(0.0, -1.0, 0.0), 0.25)) });
+        assert!((cam.position.y - 1.25).abs() < 1e-4);
+        // The pitch target is 0 without the arcade hold, so a pitched car keeps the camera on the car's axes.
+        let nose_down = Mat4::from_rotation_x(-0.2);
+        cam.update(&CameraInput { pose: nose_down, ..Default::default() }, 1.0 / 60.0);
+        assert!((cam.forward() - nose_down.transform_vector3(Vec3::NEG_Z)).length() < 1e-4);
     }
 }

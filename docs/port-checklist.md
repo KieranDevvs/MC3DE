@@ -845,8 +845,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       3 → 2 on the map's CAM_UP key. The transition is ported (`camera::blend_views`, FUN_0031F508): over the new camera's BlendTime
       (350Z 0.33 s), mode 3 easing (1 − cos πt)/2 scaled by the old camera's BlendGoal, yaw / pitch lerped with ±π
       wrapping, distance and tracked point lerped, camera at point + back axis · distance; the old camera keeps
-      updating. Interim: the tracked point (+0x70 → +0x24) is taken as each chase camera's look-at target; POV is
-      skipped (not ported); LOOKBACK (FUN_00515900) and the reverse camera are not ported)
+      updating. The POV camera (`campovcs`, FUN_0051AFD8 → FUN_00591408, camera.md) is ported: camera at car ·
+      Offset (Offset.z within the wheel mounts) on the car's axes turned by the pitch +0x190 (target 0 in free
+      driving), FOV SSFov, near 0.1, CollideRadius sphere push-out (Rapier contact against the static world), car
+      body hidden (+0x13C). Interim: the tracked point (+0x70 → +0x24) is taken as each chase camera's look-at
+      target; the whole car model is hidden in POV (the 0x2FEF48 path that still runs is not traced); LOOKBACK
+      (FUN_00515900, ReverseOffset), the reverse camera and the POV jolt / jitter are not ported)
 - [ ] K-02 Camera effects (`camfx`), shake, speed FOV
 - [ ] K-03 Story cutscenes played in-engine with audio and subtitles
 - [x] K-04 PSS video playback (intro, tutorials, story, rewards) — decode MPEG-2 or pre-convert in tooling:

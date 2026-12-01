@@ -163,7 +163,43 @@ cameras: `TrackTo` vec3 +0xA0, `ApproachOn` int +0xAC, `AppAppOn` int +0xB0, `Ap
 FUN_0051B178 registers `SSFov` +0x1B8, `PitchFactor` +0x1B0, `PitchRate` +0x1B4 (on the POV object) and calls
 FUN_005916D0, which adds (after the two base registrations above) `Offset` vec3 +0x164, `ReverseOffset` vec3 +0x170,
 `Pitch` +0x190, `POVJitterAmp` +0x17C, `JoltDuration` +0x14C, `JoltAmplitude` +0x148, `CollideRadius` +0x198
-(f32 unless noted). The POV camera's update is not traced (X-17).
+(f32 unless noted).
+
+**Class:** vtable 0x634BB8 (constructor FUN_0051AEF8 over the POV base FUN_00591350 / vtable 0x6359D0, itself over
+FUN_00590FA8 / 0x635988); slots: registration +0x14 FUN_0051B178, post-load +0x18 FUN_0051AF28, activation +0x2C
+FUN_0051AFD0, update +0x30 FUN_0051AFD8. The base constructor FUN_00591200 sets the sphere mask +0x19C = 0xFFFFFFFF and
+the byte +0x1A0 = 15.
+
+**Post-load FUN_0051AF28:** FUN_005917E0 sets the near plane +0x8C = 0.1 (CameraNear is overridden); SSFov = 0 takes
+the camera FOV +0x88; Offset.z (+0x16C) is clamped between the first and the last wheel's static mount z (+0xF8).
+
+**Update FUN_0051AFD8** (owner = +0x140, car = owner +4):
+```
+if arcade controller (owner +0x28) and its +0x10 (s16) != 0:
+    s = asin(mean +0xDC of the wheels in contact (+0x171))          (FUN_0041CAD0 = asin)
+    s = min(s, 30°);  p = asin(car matrix z.y)                       (+0x70 → +0x1C)
+    target = p + (max(s, −30°) − p) · PitchFactor
+else target = 0
+Pitch +0x190 approaches target at PitchRate rad/s (·DAT_00618E20 = 1/60), stopping on it; PitchRate ≤ 0 sets it.
+FOV +0x88 = SSFov (+ zone +0x184 → +0x14, + powerup +0x180 → +0x18) + +0x154
+then FUN_005913C8: FUN_00591408, vtable +0x3C (jolt), clear +0xD4.
+```
+Arcade +0x10 is never written by the ported arcade code (vehicle-arcade.md §3), so in free driving the target is 0.
+
+**FUN_00591408 (POV base):**
+- goal +0xF0 = identity with position Offset (+0x164; ReverseOffset +0x170 while looking back, +0x144 == −1),
+  multiplied by the target matrix +0x70 (FUN_0023E2B8): the position is car · Offset, the axes the car's;
+- if the pitch (negated looking back) ≠ 0, the goal's rotation part is turned about its own x row by it
+  (FUN_0023F088 = FUN_0023F578 axis-angle, right-handed, then FUN_0023E810, 3 × 3 only); then the yaw (+0x18C, or
+  π − +0x18C looking back; +0x194 overrides when ≠ 0) about its y row;
+- look-at +0xE4 = car · TrackTo (+0xA0);
+- FUN_005A1780: with ApproachOn = 0 (all 94 shipped tunes) the goal is copied;
+- collision: a sphere of CollideRadius (+0x198) at the camera position (+0x34) through the collision system
+  vt+0x68 (mask +0x19C, the car's own instance skipped); on a hit the position moves by depth · (n.x, |n.y|, n.z).
+
+**Car body:** selecting index 0 clears the player car's +0x13C (FUN_00517490; other indices set 1). The car draw
+FUN_002FD818 reads it (0x2FD8C4) into a flag that, when 0 for the viewing player, skips the body passes
+(0x2FDC40 → 0x2FEF48).
 
 ### Camera effects: `tune/camera/default.camfx` (`camFX`, registration at 0x519520, vtable entry 0x634B3C)
 

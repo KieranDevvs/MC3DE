@@ -428,7 +428,7 @@ audio.SetAction(r =>
          (e.Name.StartsWith("tune/controller/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".map", StringComparison.OrdinalIgnoreCase)) ||
          e.Name.StartsWith("physicslib/", StringComparison.OrdinalIgnoreCase) ||
          e.Name.StartsWith("audio/loadscreen/", StringComparison.OrdinalIgnoreCase) ||
-         (e.Name.StartsWith("tune/camera/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".camtrackcs", StringComparison.OrdinalIgnoreCase)) ||
+         (e.Name.StartsWith("tune/camera/", StringComparison.OrdinalIgnoreCase) && (e.Name.EndsWith(".camtrackcs", StringComparison.OrdinalIgnoreCase) || e.Name.EndsWith(".campovcs", StringComparison.OrdinalIgnoreCase))) ||
          (e.Name.StartsWith("audio/banks/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".td", StringComparison.OrdinalIgnoreCase)))).DistinctBy(e => e.Name))
     {
         // physicslib/ (surface materials, *.physicst + physicslist.txt) is copied for the car simulation.
@@ -577,6 +577,7 @@ inventory.SetAction(r =>
         [".fonttex"] = "Decoded: `Text/FontTex.cs`, strings.md",
         [".csv"] = "Decoded: subtitles, `Text/Subtitles.cs`, strings.md",
         [".camtrackcs"] = "Decoded: engine `camera.rs`, camera.md",
+        [".campovcs"] = "Decoded: engine `camera.rs` (POV camera), camera.md",
         [".physicst"] = "Decoded: engine `carsim/surface.rs`, vehicle-physics.md",
         [".td"] = "Decoded: engine sound tables, audio.md",
         [".play"] = "Decoded: playlists, `Audio/StreamNames.cs`, audio.md",

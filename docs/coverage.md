@@ -6,7 +6,7 @@ extension. **read**: the tooling or engine code names the extension (parsed and/
 STREAMS.DAT (audio streams), BANKS.DAT (sound banks) and VIDEO/ (movies) are read whole by the `audio`,
 `banks` and `movies` commands and are not listed here.
 
-Files: 16893; read 14599, documented 2294, unhandled 0.
+Files: 16893; read 14693, documented 2200, unhandled 0.
 
 | Extension | Files | Class | Example |
 |---|---|---|---|
@@ -27,7 +27,7 @@ Files: 16893; read 14599, documented 2294, unhandled 0.
 | `.ian` | 245 | documented | `cutscene/racestart_13l_puffy_2c_1/cast.ian` |
 | `.shadert` | 157 | read | `shaderlib/aa_chrome.shadert` |
 | `.mcgarage` | 97 | read | `tune/garage/vp_350z_04.mcgarage` |
-| `.campovcs` | 94 | documented | `tune/camera/vp_350z_04_pov.campovcs` |
+| `.campovcs` | 94 | read | `tune/camera/vp_350z_04_pov.campovcs` |
 | `.dat` | 94 | read | `vp_350z_04.dat` |
 | `.mcglow` | 90 | documented | `tune/effects/atlanta_dawn_clear.mcglow` |
 | `.mccarcustom` | 84 | documented | `tune/vehicle/customdata/vp_350z_04/default.mccarcustom` |

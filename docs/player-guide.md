@@ -55,7 +55,7 @@ The keyboard follows the game's own PC keyboard map (`pc_controls_keyboard_only.
 | Stunt / lean (WEIGHT_XFER) | Left Shift |
 | Shift up / down (manual gearbox only) | E / Q |
 | Reset the car | R |
-| Next chase camera (CAM_UP) | C (the PC map's CAM_UP key) |
+| Next camera (CAM_UP: chase1 → bumper POV → chase4 → 3 → 2) | C (the PC map's CAM_UP key) |
 
 ### Driving: gamepad
 
