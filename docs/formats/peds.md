@@ -27,3 +27,16 @@ not traced further yet.
 The pedestrian bodies are not in the standard compiled-mesh format: `PckMesh.FindEmbedded` finds only 12 tiny or
 empty meshes in `sd_peds.pck` (nothing drawable), so the skinned body meshes use another layout (sub-object +0x24
 FUN_00469F20 or +0x60 FUN_004663A0 are the likely owners). Not decoded yet.
+
+Sub-objects traced so far:
+
+- +0x60 (FUN_004663A0): two arrays of **0x1A0-byte pedestrian instances** (pointer +0x00 / count u16 +0x04 and
+  +0x08 / +0x0C, each fixed by FUN_00461D88), a pointer array +0x10 (count u16 +0x14) and +0x18 → FUN_0046B710. An
+  instance (vtables 0x632CA8 / 0x632C80 / 0x632C58) embeds an object light rig at +0x30 (cleared with FUN_002A68F0 /
+  FUN_002A69E0, city.md "Object light rig"), sub-objects at +0xD0 (FUN_00469460, five pointers), +0xD8
+  (FUN_004637F0), +0xDC (FUN_00465688), +0xE0 (FUN_00463E90), +0xD4 (FUN_004693F8: type 1 / 2 → FUN_00469550 /
+  FUN_00469588), pointers +0xC8 / +0xCC / +0x158 / +0x164, and +0x168 FUN_00461D50; +0xC0 = 0 / 1 picks one of
+  two constant pairs (0x66739C / 0x6673A4, likely male / female).
+- +0x24 (FUN_00469F20): six pointers and +0x04 → FUN_00500CB0 (vtable 0x634958 object).
+- +0x88 (FUN_00463268): two arrays of 0x28-byte records (FUN_004631E8).
+- +0x98 (FUN_004651B8): 0x1C-byte records (FUN_00465148).
