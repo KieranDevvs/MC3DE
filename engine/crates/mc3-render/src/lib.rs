@@ -116,6 +116,9 @@ struct Pipelines {
     /// pass (blend + depth) and a failing pass (blend only).
     dynamic: wgpu::RenderPipeline,
     dynamic_fail: wgpu::RenderPipeline,
+    /// Dynamic sprites without alpha test and depth write (particle fog), normal / additive blend.
+    sprite_blend: wgpu::RenderPipeline,
+    sprite_additive: wgpu::RenderPipeline,
     color_filter: wgpu::RenderPipeline,
 }
 
@@ -128,8 +131,24 @@ pub struct DynQuad {
     pub color: [f32; 4],
 }
 
-/// The dynamic-quad layer: one texture and a vertex / index buffer rebuilt each frame.
+/// How a dynamic layer is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DynKind {
+    /// Alpha test GREATER `alpha_ref` with AFAIL FB_ONLY and depth write (the roadside debris).
+    AlphaTest,
+    /// Normal blend, no depth write.
+    Blend,
+    /// Additive blend (Cs·As + Cd), no depth write.
+    Additive,
+}
+
+/// Handle to a dynamic-quad layer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DynLayerId(usize);
+
+/// A dynamic-quad layer: one texture and a vertex / index buffer rebuilt each frame.
 struct DynLayer {
+    kind: DynKind,
     group: wgpu::BindGroup,
     identity: wgpu::Buffer,
     vertices: Option<wgpu::Buffer>,
@@ -165,7 +184,7 @@ pub struct Renderer {
     post_pipeline: wgpu::RenderPipeline,
     post_layout: wgpu::BindGroupLayout,
     post_sampler: wgpu::Sampler,
-    dynamic: Option<DynLayer>,
+    dynamic: Vec<DynLayer>,
 }
 
 /// Per-size render targets: depth and, with MSAA, the multisampled colour buffer; with a render scale or FXAA, the
@@ -319,6 +338,8 @@ impl Renderer {
             translucent: make("translucent", "fs_translucent", Some(normal), true),
             dynamic: make("dynamic", "fs_blend_pass", Some(normal), true),
             dynamic_fail: make("dynamic-fail", "fs_alpha_fail", Some(normal), false),
+            sprite_blend: make("sprite-blend", "fs_translucent", Some(normal), false),
+            sprite_additive: make("sprite-additive", "fs_additive", Some(additive), false),
             color_filter,
         };
 
@@ -388,14 +409,20 @@ impl Renderer {
         });
         Self {
             pipelines, camera_buffer, camera_group, material_layout, sampler, white, models: Vec::new(), color_format, samples,
-            render_scale: 1.0, fxaa: false, post_pipeline, post_layout, post_sampler, dynamic: None,
+            render_scale: 1.0, fxaa: false, post_pipeline, post_layout, post_sampler, dynamic: Vec::new(),
         }
     }
 
-    /// Sets the texture of the dynamic-quad layer (RGBA8).
-    pub fn set_dynamic_texture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) {
+    /// Removes every dynamic layer (e.g. on a city switch).
+    pub fn clear_dynamic_layers(&mut self) {
+        self.dynamic.clear();
+    }
+
+    /// Adds a dynamic-quad layer with its texture (RGBA8); `alpha_ref` is the alpha-test reference (0..1, PS2
+    /// 0x80 = 1) for [`DynKind::AlphaTest`].
+    pub fn add_dynamic_layer(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, kind: DynKind, alpha_ref: f32, width: u32, height: u32, rgba: &[u8]) -> DynLayerId {
         let view = texture(device, queue, width, height, rgba);
-        let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref: 5.0 / 128.0, _pad: [0.0; 7] };
+        let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref, _pad: [0.0; 7] };
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("dynamic-material"),
             contents: bytemuck::bytes_of(&params),
@@ -416,12 +443,13 @@ impl Renderer {
             contents: bytemuck::cast_slice(&instance_data(&Mat4::IDENTITY, [1.0; 4])),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        self.dynamic = Some(DynLayer { group, identity, vertices: None, indices: None, index_count: 0 });
+        self.dynamic.push(DynLayer { kind, group, identity, vertices: None, indices: None, index_count: 0 });
+        DynLayerId(self.dynamic.len() - 1)
     }
 
-    /// Replaces this frame's dynamic quads (no-op until a texture is set).
-    pub fn set_dynamic_quads(&mut self, device: &wgpu::Device, quads: &[DynQuad]) {
-        let Some(layer) = &mut self.dynamic else { return };
+    /// Replaces this frame's quads of a dynamic layer.
+    pub fn set_dynamic_quads(&mut self, device: &wgpu::Device, layer: DynLayerId, quads: &[DynQuad]) {
+        let Some(layer) = self.dynamic.get_mut(layer.0) else { return };
         layer.index_count = 0;
         if quads.is_empty() {
             return;
@@ -687,18 +715,31 @@ impl Renderer {
                     }
                 }
             }
-            if let Some(layer) = &self.dynamic
-                && let (Some(v), Some(i)) = (&layer.vertices, &layer.indices)
-                && layer.index_count > 0
-            {
-                pass.set_pipeline(&p.dynamic);
+            for layer in &self.dynamic {
+                let (Some(v), Some(i)) = (&layer.vertices, &layer.indices) else { continue };
+                if layer.index_count == 0 {
+                    continue;
+                }
                 pass.set_bind_group(1, &layer.group, &[]);
                 pass.set_vertex_buffer(0, v.slice(..));
                 pass.set_vertex_buffer(1, layer.identity.slice(..));
                 pass.set_index_buffer(i.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..layer.index_count, 0, 0..1);
-                pass.set_pipeline(&p.dynamic_fail);
-                pass.draw_indexed(0..layer.index_count, 0, 0..1);
+                match layer.kind {
+                    DynKind::AlphaTest => {
+                        pass.set_pipeline(&p.dynamic);
+                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
+                        pass.set_pipeline(&p.dynamic_fail);
+                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
+                    }
+                    DynKind::Blend => {
+                        pass.set_pipeline(&p.sprite_blend);
+                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
+                    }
+                    DynKind::Additive => {
+                        pass.set_pipeline(&p.sprite_additive);
+                        pass.draw_indexed(0..layer.index_count, 0, 0..1);
+                    }
+                }
             }
             if frame.color_filter[3] > 0.0 {
                 pass.set_pipeline(&p.color_filter);

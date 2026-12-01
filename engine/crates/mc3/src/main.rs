@@ -33,6 +33,7 @@ mod impact_sound;
 mod input;
 mod lightrig;
 mod sound;
+mod particlefog;
 mod particles;
 mod reflectors;
 mod trains;
@@ -313,6 +314,13 @@ struct Game {
     /// The roadside debris (X-19) and its texture (`<c>_shared_particle`, uploaded once per city).
     debris: Option<debris::RoadsideDebris>,
     debris_texture: Option<(u32, u32, Vec<u8>)>,
+    /// The variant's particle fog (F-35, `resources/city/<variant>_fog.pck`) and its texture `fx_particlefog_particle`.
+    fog: Option<mc3_assets::fogpack::FogPack>,
+    fog_texture: Option<(u32, u32, Vec<u8>)>,
+    /// Renderer dynamic layers (debris; fog normal / additive), rebuilt when `layers_dirty`.
+    debris_layer: Option<mc3_render::DynLayerId>,
+    fog_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
+    layers_dirty: bool,
     debris_rand: sound::GameRand,
     /// The last rendered view-projection, for the debris spawner's frustum test (FUN_00531710).
     last_view_proj: Option<glam::Mat4>,
@@ -362,6 +370,11 @@ impl Game {
             reflectors: None,
             debris: None,
             debris_texture: None,
+            fog: None,
+            fog_texture: None,
+            debris_layer: None,
+            fog_layers: None,
+            layers_dirty: true,
             debris_rand: sound::GameRand::new(0),
             last_view_proj: None,
         };
@@ -460,6 +473,8 @@ impl Game {
     fn load_debris(&mut self, city: &str, time: &str, weather: &str) {
         self.debris = None;
         self.debris_texture = None;
+        self.layers_dirty = true;
+        self.load_fog(city, time, weather);
         let Some(assets) = self.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent().map(|p| p.to_path_buf())) else { return };
         let c = city.chars().next().unwrap_or('s');
         let stem = format!("{city}_{time}_{weather}");
@@ -492,6 +507,27 @@ impl Game {
                 self.debris_texture = Some(tex);
             }
             Err(e) => log::warn!("{city}: no roadside debris: {e:#}"),
+        }
+    }
+
+    /// The particle fog (FUN_001D3708): `resources/city/<variant>_fog.pck` and `<png>/texture/fx_particlefog_particle.png`.
+    fn load_fog(&mut self, city: &str, time: &str, weather: &str) {
+        self.fog = None;
+        self.fog_texture = None;
+        let Some(assets) = self.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent().map(|p| p.to_path_buf())) else { return };
+        let load = || -> Result<(mc3_assets::fogpack::FogPack, (u32, u32, Vec<u8>))> {
+            let pack = mc3_assets::fogpack::FogPack::parse(&std::fs::read(assets.join("resources").join("city").join(format!("{city}_{time}_{weather}_fog.pck")))?)?;
+            let png = assets.parent().context("no out folder")?.join("png").join("texture").join("fx_particlefog_particle.png");
+            let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+            Ok((pack, (img.width(), img.height(), img.into_raw())))
+        };
+        match load() {
+            Ok((pack, tex)) => {
+                log::info!("{city}: {} particle-fog volumes", pack.volumes.len());
+                self.fog = Some(pack);
+                self.fog_texture = Some(tex);
+            }
+            Err(e) => log::warn!("{city}: no particle fog: {e:#}"),
         }
     }
 
@@ -623,8 +659,18 @@ impl Game {
     fn sync(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue, aspect: f32) {
         let (proj, view, _) = self.camera_matrices(aspect);
         self.last_view_proj = Some(proj * view);
-        if let Some((w, h, rgba)) = self.debris_texture.take() {
-            renderer.set_dynamic_texture(device, queue, w, h, &rgba);
+        if self.layers_dirty {
+            renderer.clear_dynamic_layers();
+            self.debris_layer = self.debris_texture.as_ref().map(|(w, h, rgba)| {
+                renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::AlphaTest, 5.0 / 128.0, *w, *h, rgba)
+            });
+            self.fog_layers = self.fog_texture.as_ref().map(|(w, h, rgba)| {
+                (
+                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba),
+                    renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba),
+                )
+            });
+            self.layers_dirty = false;
         }
         // FUN_001F2A90: one strip per paper, UVs of its tile in the 8 × 8 sheet, colour in the PS2 scale.
         let quads: Vec<mc3_render::DynQuad> = self.debris.as_ref().map_or_else(Vec::new, |d| {
@@ -643,7 +689,31 @@ impl Game {
                 })
                 .collect()
         });
-        renderer.set_dynamic_quads(device, &quads);
+        if let Some(id) = self.debris_layer {
+            renderer.set_dynamic_quads(device, id, &quads);
+        }
+        // FUN_001D3FC8: camera-facing sprites (radius `m_particleSize`, frame 0), nearest first, normal or additive.
+        if let (Some(pack), Some((normal, additive))) = (&self.fog, self.fog_layers) {
+            let (proj, view, eye) = self.camera_matrices(aspect);
+            let vp = proj * view;
+            let inv = view.inverse();
+            let (right, up) = (inv.x_axis.truncate(), inv.y_axis.truncate());
+            let mut by_kind: [Vec<mc3_render::DynQuad>; 2] = [Vec::new(), Vec::new()];
+            let visible = |min: Vec3, max: Vec3| sphere_in_frustum(&vp, (min + max) * 0.5, (max - min).length() * 0.5);
+            for (add, list) in particlefog::sprites(pack, eye, &view, visible) {
+                for s in list {
+                    let (r, u) = (right * s.radius, up * s.radius);
+                    let c = s.rgba;
+                    by_kind[add as usize].push(mc3_render::DynQuad {
+                        corners: [s.position - r + u, s.position + r + u, s.position - r - u, s.position + r - u],
+                        uv: [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]],
+                        color: [c[0] as f32 / 128.0, c[1] as f32 / 128.0, c[2] as f32 / 128.0, c[3] as f32 / 128.0],
+                    });
+                }
+            }
+            renderer.set_dynamic_quads(device, normal, &by_kind[0]);
+            renderer.set_dynamic_quads(device, additive, &by_kind[1]);
+        }
         if let Some((field, scene, Some(id))) = &self.reflectors {
             let (proj, view, eye) = self.camera_matrices(aspect);
             let ambient = self.env.map(|e| Vec3::from(e.ambient)).unwrap_or(Vec3::ZERO);

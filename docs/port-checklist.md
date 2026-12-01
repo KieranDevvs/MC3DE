@@ -137,6 +137,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       near / far +0x13C / +0x140 and four side planes +0x14C..+0x168) uses the engine's view-projection planes
       instead of the game camera's; the occluder test FUN_0039E8E0 (plane sets at frustum +0x8A0, true = occluded)
       waits on the occlusion data (F-37), so no rail is occluded; and whether the debris is fogged is not traced
+- [ ] GU-27 Particle fog in the engine (`mc3::particlefog`): sprites are drawn as camera-facing quads whose
+      half-size is `m_particleSize`, full texture UVs, without depth write (the blend mode 0 / 2 is traced; the sprite
+      drawer FUN_0052D098's size convention and Z state are not); the volume box test uses the engine's frustum and
+      no occlusion (F-37 deferred)
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of
@@ -241,7 +245,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       scroll/animation, light shafts, flare light maps, specular)
 - [ ] F-35 Time-of-day/weather variants: dawn/dusk/midnight x clear/cloudy/rainy, plus `_fog` files (partial: all
       36 variants export (`mc3de world`) and switch; per-variant fog/sky applied; `_fog` packs = pre-built particle-fog volumes, format,
-      fading and draw traced (weather.md). The texture is `fx_particlefog_particle`. Open: the engine port, lighting parameters, rain/snow)
+      fading and draw traced (weather.md). The texture is `fx_particlefog_particle`; read (`mc3_assets::fogpack`, all 36 packs) and drawn
+      in the engine (`mc3::particlefog`, GU-27). Open: lighting parameters, rain/snow)
 - [ ] F-36 City boundary/collision `_bnd` (version 9) and `.bnd` (46) (partial: polygon-soup bounds (types 9/10)
       decoded and exported for all four cities with per-polygon surfaces; other bound types and `.bnd` files open)
 - [x] F-37 Visibility: `.occlude` occluders traced and parsed (`mc3_assets::occlude`, occlusion.md: format,
