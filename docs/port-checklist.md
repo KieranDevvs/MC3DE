@@ -224,7 +224,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations)
 - [ ] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files
-- [ ] F-21 Pedestrians (`ped/`, `ped/anim`, `.psi`?) and creatures (`tune/creature`)
+- [ ] F-21 Pedestrians (`ped/`, `ped/anim`, `.psi`?) and creatures (`tune/creature`) (partial: data map in
+      peds.md: `<city>_peds.pck` loader / fixup and skeletons, `ped/anim` (anim.md), `tune/creature` = ragdolls
+      (ragdoll.md); `.psi` is the memory-card icon (F-08), not pedestrians; the pack's models and sub-objects open)
 - [ ] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants)
 - [ ] F-23 FX models (`fx/*`: checkpoint arrows/flares, powerup shield/icecube, shockwave, head models)
 - [x] F-24 `geometry/` and `model/` folders identified and decoded: `geometry/` is empty on the disc; `model/*.mod`
