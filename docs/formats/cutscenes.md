@@ -82,3 +82,18 @@ one of two ways chosen by its fourth argument:
 Then `events.cs` (FUN_003129B0). Only `racestart_13l_puffy_2c_1` and `racestart_13l_puffy_3c_1` ship a `cast.ian`
 (identical, 75,095 bytes: tag `ianD`, then u32 2, 465 (0x1D1), 115 (0x73), 18, 10, 105, followed by an increasing
 offset table). The `ianD` body (FUN_003138A8) and which callers pass zero are not traced.
+
+## Events (registry FUN_003116F0)
+
+Each event type is registered with a factory (FUN_003119E0): `CAMERA` 0x5BEAC8, `ENTITYANIM` 0x5BEB18, `ENTITYPOS`
+0x5BEB60, `SETVISIBILITY` 0x5BEE10, `MODIFYSCENE` 0x5BEE58, `ENDSCENE` 0x5BEBF8, `EMITPARTICLES` 0x5BEC38, `GENERIC`
+0x5BEA88, `FADEIN` 0x5BEC98, `FADEOUT` 0x5BECE0, and three more (0x5BEDC8, 0x5BED28, 0x5BED68). Event objects keep a
+"done" byte at +4 that the execute method (vtable +0x0C) sets; vtable +0x10 reads the event's fields.
+- `CAMERA` (vtable 0x628468): read `Anim:` (the cast's camera animation, FUN_00312EA8 kind 2) and an optional
+  value stored at scene +0x10BCC; execute FUN_00314C30 → FUN_00313298: scene camera (+0x0C) animation = it, phase 0.
+- `ENTITYPOS` (vtable 0x628438): read `Entity:` (FUN_00312DF8), `Position:` → +0x44 (the matrix's position row) and
+  `Orientation:` (a vec3 read by the tokenizer's vt+0x60) → FUN_00240040 → the matrix at +0x20 (identity first);
+  execute FUN_00314D68: matrix × scene transform (+0x10BE0) → the actor's vt+0x24 (set its matrix).
+- `ENTITYANIM` (vtable 0x628450): read `Entity:` and `Anim:` (FUN_00312EA8 kind 1); execute FUN_00314C60: the
+  actor's vt+0x20(anim) starts it.
+The actor classes behind `ENTITY` (their vt+0x20 / +0x24 and the per-frame animation of the actors) are not traced.
