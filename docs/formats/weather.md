@@ -54,10 +54,9 @@ The tune folders exist on the disc (all 36 variants) but are empty. The particle
   additive) by `m_additive`; then the sprite drawer FUN_0052D098 gets one camera-facing sprite per listed particle,
   nearest first: position, radius `m_particleSize`, rotation 0, tile 0, the particle's packed colour with the alpha
   above. `m_fogTint`, `m_emissive` and `m_litFog` are not read by the update or the draw.
-- texture: the pack's one texture object (file 0x1200 in San Diego) is a GS upload chain whose TEX0_1 is
-  0x2000000599304000 (PSMT8, 64 × 64, with a CLUT); its index data is uploaded swizzled, so it cannot be compared
-  byte for byte with `texture/fx_particlefog_particle.tex` (also 64 × 64 PA8, the name is a string in the
-  executable at 0x63CE4D, no direct code reference found). Decoding the pack texture needs a GS swizzle decoder.
+- texture: the pack's one texture object (file 0x1200 in San Diego: a GS upload chain, TEX0_1 0x2000000599304000 =
+  PSMT8 64 × 64 with a CT32 CLUT) carries the name `fx_particlefog_particle` (file 0x16B0) and is bound by name
+  through the texture dictionary (FUN_0052C838), i.e. it is `texture/fx_particlefog_particle.tex` (64 × 64 PA8).
 
 ## Wind
 
