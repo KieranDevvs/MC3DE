@@ -64,7 +64,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.cal` | 20 | 13,176 | text | `tune/ped/atlanta/fped01.cal` | Described in traffic.md |
 | `.mcfbglowparams` | 39 | 12,483 | text | `tune/hdr/atlanta_dawn_clear_hdrparam0.mcfbglowparams` | Described in glow.md |
 | `.mcrain` | 18 | 12,456 | text | `tune/effects/atlanta_dawn_rainy.mcrain` | Described in weather.md |
-| `.mc3feview` | 1 | 12,322 | text | `tune/ui/en/feview.mc3feview` | Not decoded |
+| `.mc3feview` | 1 | 12,322 | text | `tune/ui/en/feview.mc3feview` | Described in small-tunes.md |
 | `.hudsplashdynamictext` | 19 | 12,133 | text | `tune/hud/dynamic/splash_collectable.hudsplashdynamictext` | Described in hud.md |
 | `.asbirthrule` | 16 | 10,967 | text | `tune/effects/dirt.asbirthrule` | Described in particles.md |
 | `.density` | 15 | 10,128 | text | `tune/traffic/atlanta/atlanta_dawn.density` | Described in traffic.md |
@@ -93,7 +93,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.hudsplashtranslatedtext` | 5 | 2,995 | text | `tune/hud/dynamic/splash_player_loses.hudsplashtranslatedtext` | Described in hud.md |
 | `.audbigair` | 3 | 2,593 | text | `tune/vehicle/bigair.audbigair` | Described in audio.md |
 | `.mccolorfilter` | 24 | 2,481 | text | `tune/effects/atlanta_dawn_clear.mccolorfilter` | Decoded: engine full-screen colour filter, city.md |
-| `.data` | 1 | 2,274 | text | `tune/audio/prerace/prerace.data` | Not decoded |
+| `.data` | 1 | 2,274 | text | `tune/audio/prerace/prerace.data` | Described in small-tunes.md |
 | `.hudsplashimage` | 4 | 2,144 | text | `tune/hud/dynamic/splash_start_1.hudsplashimage` | Described in hud.md |
 | `.maps` | 4 | 1,711 | text | `tune/controller/default_controls.maps` | Decoded: controller map lists, controls.md |
 | `.sidequests` | 1 | 1,667 | text | `tune/progress/tune.sidequests` | Described in progress.md |
@@ -175,7 +175,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.hudspeedometershared` | 1 | 223 | text | `tune/hud/dynamic/speedometer.hudspeedometershared` | Described in hud.md |
 | `.hudchatboxshared` | 1 | 219 | text | `tune/hud/dynamic/chatbox.hudchatboxshared` | Described in hud.md |
 | `.hudmapglobalshared` | 1 | 214 | text | `tune/hud/dynamic/map.hudmapglobalshared` | Described in hud.md |
-| `.gmf` | 4 | 200 | text | `dcl_font_oldenglish_g_ps2.gmf` | Not decoded |
+| `.gmf` | 4 | 200 | text | `dcl_font_oldenglish_g_ps2.gmf` | Described in small-tunes.md |
 | `.audsiren` | 1 | 192 | text | `tune/vehicle/siren.audsiren` | Described in audio.md |
 | `.hudrankdisplayshared` | 1 | 185 | text | `tune/hud/dynamic/rankdisplay.hudrankdisplayshared` | Described in hud.md |
 | `.huddropcountersharednumviewports` | 2 | 178 | text | `tune/hud/dynamic/drop_counter_views_2.huddropcountersharednumviewports` | Described in hud.md |

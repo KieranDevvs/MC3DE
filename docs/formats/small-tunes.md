@@ -59,3 +59,16 @@ Five indexed sets (names formatted with `%d`, i = 0..4): `m_laserStartColor<i>` 
 
 - `tune/navanimcurs.hudanimatingcursor` (`hudAnimatingCursor { movingArrow.timeLimit … }`): neither the class
   name nor its field names occur in the executable.
+- `tune/ui/en/feview.mc3feview` (`mc3FeView { MenuTransitions … sdMainMenuTL … }`): the class name occurs only in
+  class-name lists (0x63806B, 0x638AED, 0x63C341) with no code loading it, and none of the field names occur, so the
+  values are not read.
+- `dcl_font_oldenglish{,_g}_{ps2,xbox}.gmf` (4 files): `InputData { PagefileId: 1 NumItems: 0 }` stubs; none of
+  `gmf`, `InputData` or `PagefileId` occurs in the executable.
+
+## Pre-race audio curves: `tune/audio/prerace/prerace.data` (FUN_00206380)
+
+Opened once (folder `tune/audio/prerace`, name `prerace`, extension `data`; count kept at DAT_00615714): `NumCurves
+n`, then n × `Curve` objects of the sound-curve class (`MinX MaxX MinY MaxY Series0..3 { X0 Y0 X1 Y1 X2 Y2 }`, the
+same class as the vehicle sound Volume / Pitch blocks, traffic.md), each built by FUN_00204D28 into
+DAT_0070F118[i] with a wrapper (FUN_00204950) in DAT_0070F158[i]. The shipped file has 3 curves (e.g. curve 0
+rises 0 → 0.35 → 1 over x 0..0.4, then falls 1 → 0.9 → 0 over 0.4..1). Their use (the pre-race stream fade) is X-18.
