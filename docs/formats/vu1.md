@@ -47,5 +47,15 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
     0.2 × the view position (`mulai` I = 0.2). The result goes through the texture matrix at mem 16..18
     (vf14..vf16) and is divided by Q. This is the `texgen reflect` with the shader's scale / slide.
   - A fog / alpha term vf5.w = (view z) × mem 53.w, clamped to [mem 53.y, mem 53.z].
-- Then 0x10F..0x46C emits the three passes (the `xgkick`s at 0x176..0x1E4, 0x1E9, 0x264 / 0x266 and the later
-  group). Which textures and colours each pass uses is still open (GU-12 / R-11).
+- **Passes (0x120..0x1E9):** a state machine on mem 58.w.
+  - Pass 0 kicks the batch's GIF packet (mem 0x23..).
+  - Each following pass builds a 2-quad GIF tag at mem 808/809, then an A+D packet of the four GS register quads
+    the EE uploaded: pass 1 from mem 768..771, pass 2 from 772..775, pass 3 from 776..779.
+  - It then branches to 0x35B / 0x310 / 0x2C5. Those resend the batch's triangles, clipping any that cross a plane
+    (`fcor` tests, the clipper routine at 0x1EA) and reusing the vertex data computed above.
+  - So **the three passes share the lit colour and texture coordinates and differ only in the GS registers the EE
+    supplies** (texture, blend, test). Mem 40 bit 0 selects a two-pass variant (0x19A).
+- 0x127..0x170: optional fog. When mem 40.z bit 0 / vi4 bit 3 is set, the per-vertex fog is (w − mem 32.x) ×
+  32.y, clamped to [32.z, 32.w], and written into the vertices' w (`ftoi4`).
+- Open: which register values the EE uploads to mem 768..779 for the car paint passes (texture, ALPHA, TEST).
+  That decides how the paint map (%0), lightMap (%1) and envMap (%2) combine (GU-12 / R-11).
