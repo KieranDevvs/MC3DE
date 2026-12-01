@@ -273,8 +273,18 @@ template's `matrix:` +0x18 / +0x24 (FUN_00595A60; the position and, presumably, 
 +0xA0, `flare_size` +0xA4 (1); after loading +0xAC = range² (FUN_00595DA8). The example flare has intensity 50,
 range 20, +0x18 = (0.16, −0.02, 0), colour (1, 0.8, 0.8). Instances (FUN_00259938, 0x24 bytes): definition +0x1C,
 grid cell +0x20, flags +0x22 = 5 (bit 0 active), plus bit 1 with probability 1/50 (rand % 50 == 0); FUN_00259A10
-places it. Reading these from the
-packs into the engine (and the city instance packs' prop types) is open (F-40).
+places it. The single-prop packs (585 of the 702 in `resources/prop`: word 0x80 → the
+type; 144 have lights, 531 lights, all intensity 50 / range 20) are read by `mc3_assets::prop::PropType`.
+
+The other 117 are the city libraries `resources/prop/<city>_<time>_<weather>[_garage]_props.pck`, loaded by
+FUN_00391DC0 (`$/resources/prop/%s_%s_%s_props`, `_garage_props` in the garage) and fixed up by FUN_00394240: root
+at 0x80 (vtable 0x62DC90): +0x04 → a block of 16 × 0x80 records (FUN_00394698), +0x08 → a placement manager
+(FUN_0038F3A8; +0x28 an array of one pointer per light-grid cell, manager +0x268 cells), +0x0C → texture
+dictionary, then 29 class lists: count s32 at +0x10 + 4k and pointer array at +0x84 + 4k, each element fixed up by
+the per-class jump table 0x65BA70 (FUN_0038F118). The elements are placed instances (e.g. class 0: 0x20 bytes:
+next / prev links +0x00 / +0x04, flags +0x08, +0x0C → an object whose word 0 looks like the `proptype_index` (0x62)
+and word 1 → the +0x08 manager, vtable +0x10, +0x14 → position (e.g. (−527, 10.25, −993) in San Diego)). Linking
+instances to their prop types (and so to their lights) is open (F-40).
 
 ### `tune/effects/<city>_<time>_<weather>.mccolorfilter`
 
