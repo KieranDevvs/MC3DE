@@ -357,11 +357,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       the load-screen clip pick keeps a private seed from the wall clock, because the frontend's per-frame draws
       that advance the seed before the first load are not ported; drawn from the shared seed it would be the same
       clip every launch. The sequence also differs wherever an unported system would have drawn
-- [ ] GU-36 SCREAM envelopes: the grain sequencer and its LFOs are ported (F-102; LFOs traced 2026-12-01, audio.md);
-      the tones' ADSR (tone +0x0A..+0x0D) is not applied, so a key-off or stop ends a voice at once instead of
-      releasing it. A sound's stop is immediate (the on-stop-marker section, 0x3E00, is not run). Child sounds take
-      the parent's play volume × the grain's volume and the parent's pan + the grain's pan (the 0x3600 play pair; the
-      parent volume passed on the stack at 0x5534 is not traced further).
+- [ ] GU-36 SCREAM stop and child-sound details: the grain sequencer, LFOs, the tones' SPU2 envelopes (ADSR1 /
+      ADSR2 from tone +0x0A / +0x0C) and the on-stop section are ported (F-102, audio.md). Interim: every engine stop
+      is SCREAM's non-immediate stop (0xB068 with flag 0: on-stop section, else key-off into the release); which flag
+      the EE's stop commands pass through SNDSCRM is not traced. Child sounds take the parent's play volume × the
+      grain's volume and the parent's pan + the grain's pan (the 0x3600 play pair; the parent volume passed on the
+      stack at 0x5534 is not traced further).
 - [x] GU-33 Bike tyre size: resolved: the draw object's +0x14 is the vehicle model object M from the car pack, and
       its +0xE4 byte is pack data, 1 on the 15 two-wheelers and 0 on the 79 cars; with it set, the setup FUN_002F6BF8
       stores the scales (1, 2·y, 2·y), y = the wheel bone's rest height (whl_front from M+0x3824, whl_rear from
@@ -747,7 +748,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [x] F-101 SBlk v3 sound banks (283 banks, 3,361 sounds, per-sound rates)
 - [x] F-102 Bank sound/grain semantics beyond tones: the SCREAM grain sequencer (240 Hz ticks, every handler of the
       table at 0x10E88, R250 rand, register / random tone fields, pitch bend ranges) is traced (audio.md "SCREAM grain
-      sequencer") and ported (`mc3_audio::scream`, bank export v4 with grain programs and LFO records); ADSR is GU-36
+      sequencer") and ported (`mc3_audio::scream`, bank export v5 with grain programs, LFO records and tone ADSR); stop details GU-36
 - [x] F-103 Engine sound tables (`.td` 284 per car) and how RPM/load map to samples/pitch: `.td` = names → bank sound
       index + a keep-alive-when-silent flag (FUN_004481C0, audio.md); the band RPMs (Min/Max/Mid) and crossfade come
       from the vehAudio samples and are ported (`engine_sound`, FUN_002EBB20)

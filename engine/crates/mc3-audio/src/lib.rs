@@ -142,6 +142,8 @@ pub struct BankTone {
     pub pan: i32,
     pub bend_down: i32,
     pub bend_up: i32,
+    /// The SPU2 envelope the tone keys on with.
+    pub adsr: Adsr,
 }
 
 /// A SCREAM sound (the index a `.td` name gives): its volume (0-127), its tone grains in program order and its grain
@@ -161,8 +163,9 @@ impl BankSound {
     }
 }
 
-/// A sound bank exported as `.mc3bank` (version 4): "MC3B", 4, samples, sounds,
-/// samples x {offset, length, rate, flags}, sounds x {volume, tones, tones x {sample, volume, pan, bend down, bend up},
+/// A sound bank exported as `.mc3bank` (version 5): "MC3B", 5, samples, sounds,
+/// samples x {offset, length, rate, flags}, sounds x {volume, tones, tones x {sample, volume, pan, bend down, bend up,
+/// ADSR1, ADSR2},
 /// grains, grains x {type, data, delay, tone, child, volume, pan, extra}}, ADPCM data.
 pub struct Bank {
     /// Decoded tone waveforms.
@@ -181,7 +184,7 @@ impl Bank {
         let u32_at = |o: usize| -> Result<usize> {
             Ok(u32::from_le_bytes(data.get(o..o + 4).context("truncated .mc3bank")?.try_into().unwrap()) as usize)
         };
-        if u32_at(4)? != 4 {
+        if u32_at(4)? != 5 {
             bail!("{}: .mc3bank version {} (re-export with `mc3de audio`)", path.display(), u32_at(4)?);
         }
         let count = u32_at(8)?;
@@ -194,8 +197,8 @@ impl Bank {
             let i32_at = |o: usize| -> Result<i32> { Ok(u32_at(o)? as u32 as i32) };
             let mut list = Vec::with_capacity(tones);
             for _ in 0..tones {
-                list.push(BankTone { sample: u32_at(pos)?, volume: i32_at(pos + 4)?, pan: i32_at(pos + 8)?, bend_down: i32_at(pos + 12)?, bend_up: i32_at(pos + 16)? });
-                pos += 20;
+                list.push(BankTone { sample: u32_at(pos)?, volume: i32_at(pos + 4)?, pan: i32_at(pos + 8)?, bend_down: i32_at(pos + 12)?, bend_up: i32_at(pos + 16)?, adsr: Adsr { adsr1: u32_at(pos + 20)? as u16, adsr2: u32_at(pos + 24)? as u16 } });
+                pos += 28;
             }
             let grain_count = u32_at(pos)?;
             pos += 4;
@@ -244,7 +247,115 @@ struct Voice {
     /// Left / right gains (see [`pan_gains`]; [`CENTRE`] for stereo streams).
     pan: [f32; 2],
     group: Group,
+    /// The SPU2 envelope of a bank tone (none for streams).
+    envelope: Option<Envelope>,
 }
+
+/// An SPU2 voice envelope: the ADSR1 / ADSR2 registers SCREAM writes from the tone record (+0x0A, +0x0C; libsd
+/// SetParam 0x300 / 0x400 at SCREAM.IRX 0xCF80). The envelope is the sound chip's (the PS1 SPU's, kept by the SPU2;
+/// layout and stepping as documented by psx-spx "SPU ADSR"): it steps once per 48 kHz output sample.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Adsr {
+    pub adsr1: u16,
+    pub adsr2: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    Attack,
+    Decay,
+    Sustain,
+    Release,
+    Off,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Envelope {
+    adsr: Adsr,
+    phase: Phase,
+    level: i32,
+    wait: u32,
+    /// SPU samples (48 kHz) owed to the envelope by the mixer's output rate.
+    owed: f64,
+}
+
+/// SPU2 output rate: the envelope steps once per sample at this rate.
+const SPU_RATE: f64 = 48000.0;
+
+impl Envelope {
+    fn new(adsr: Adsr) -> Envelope {
+        Envelope { adsr, phase: Phase::Attack, level: 0, wait: 0, owed: 0.0 }
+    }
+
+    /// (exponential, decrease, rate) for the phase; rate = shift << 2 | step bits.
+    fn params(&self) -> (bool, bool, u32) {
+        let (a1, a2) = (self.adsr.adsr1 as u32, self.adsr.adsr2 as u32);
+        match self.phase {
+            Phase::Attack => (a1 & 0x8000 != 0, false, (a1 >> 8) & 0x7F),
+            Phase::Decay => (true, true, ((a1 >> 4) & 0xF) << 2),
+            Phase::Sustain => (a2 & 0x8000 != 0, a2 & 0x4000 != 0, (a2 >> 6) & 0x7F),
+            Phase::Release | Phase::Off => (a2 & 0x20 != 0, true, (a2 & 0x1F) << 2),
+        }
+    }
+
+    fn sustain_level(&self) -> i32 {
+        ((self.adsr.adsr1 as i32 & 0xF) + 1) * 0x800
+    }
+
+    /// One SPU sample: wait 1 << max(0, shift − 11) samples (×4 for an exponential rise above 0x6000), then add
+    /// step << max(0, 11 − shift) (step +7..+4 rising, −8..−5 falling; scaled by level / 0x8000 when exponential and
+    /// falling), saturating to 0..0x7FFF.
+    fn tick(&mut self) {
+        if self.phase == Phase::Off {
+            return;
+        }
+        let (exp, dec, rate) = self.params();
+        let shift = (rate >> 2) as i32;
+        let bits = (rate & 3) as i32;
+        let mut cycles = 1u32 << (shift - 11).max(0);
+        let mut step = if dec { -8 + bits } else { 7 - bits } << (11 - shift).max(0);
+        if exp && !dec && self.level > 0x6000 {
+            cycles *= 4;
+        }
+        if exp && dec {
+            step = step * self.level / 0x8000;
+        }
+        self.wait += 1;
+        if self.wait < cycles {
+            return;
+        }
+        self.wait = 0;
+        self.level = (self.level + step).clamp(0, 0x7FFF);
+        // The checks run in order after the step, so a full attack with a full sustain level goes straight on.
+        if self.phase == Phase::Attack && self.level >= 0x7FFF {
+            self.phase = Phase::Decay;
+        }
+        if self.phase == Phase::Decay && self.level <= self.sustain_level() {
+            self.phase = Phase::Sustain;
+        }
+        if self.phase == Phase::Release && self.level == 0 {
+            self.phase = Phase::Off;
+        }
+    }
+
+    fn key_off(&mut self) {
+        if self.phase != Phase::Off {
+            self.phase = Phase::Release;
+            self.wait = 0;
+        }
+    }
+
+    /// Advances by one output frame at `output_rate`; returns the gain (level / 0x7FFF) or None once off.
+    fn frame(&mut self, output_rate: f64) -> Option<f32> {
+        self.owed += SPU_RATE / output_rate;
+        while self.owed >= 1.0 {
+            self.owed -= 1.0;
+            self.tick();
+        }
+        (self.phase != Phase::Off).then_some(self.level as f32 / 32767.0)
+    }
+}
+
 
 /// Unity gain on both channels: streams (music, movies, load screens) are stereo files played as they are.
 pub const CENTRE: [f32; 2] = [1.0, 1.0];
@@ -299,6 +410,13 @@ impl Mixer {
             let gain = v.volume * master * if v.group == Group::Music { music } else { effects };
             let (gl, gr) = (gain * v.pan[0], gain * v.pan[1]);
             for f in 0..frames {
+                let env = match &mut v.envelope {
+                    Some(e) => match e.frame(output_rate as f64) {
+                        Some(g) => g,
+                        None => return false,
+                    },
+                    None => 1.0,
+                };
                 let mut i = v.position as usize;
                 if i + 1 >= total {
                     match v.sound.loop_start {
@@ -313,9 +431,9 @@ impl Mixer {
                 let sample = |frame: usize, c: usize| v.sound.pcm[frame * ch + c.min(ch - 1)] as f32 / 32768.0;
                 let l = sample(i, 0) * (1.0 - t) + sample(i + 1, 0) * t;
                 let r = sample(i, 1) * (1.0 - t) + sample(i + 1, 1) * t;
-                out[f * channels] += l * gl;
+                out[f * channels] += l * gl * env;
                 if channels > 1 {
-                    out[f * channels + 1] += r * gr;
+                    out[f * channels + 1] += r * gr * env;
                 }
                 v.position += step;
             }
@@ -383,11 +501,28 @@ impl Audio {
     }
 
     pub fn play(&self, sound: &Sound, group: Group, volume: f32, pitch: f32, pan: [f32; 2]) -> VoiceId {
+        self.play_with(sound, group, volume, pitch, pan, None)
+    }
+
+    /// Plays with an SPU2 envelope (bank tones): attack from 0 at key-on, release at [`Audio::key_off`].
+    pub fn play_with(&self, sound: &Sound, group: Group, volume: f32, pitch: f32, pan: [f32; 2], adsr: Option<Adsr>) -> VoiceId {
         let mut m = self.mixer.lock().unwrap();
         let id = VoiceId(m.next_id);
         m.next_id += 1;
-        m.voices.push(Voice { id, sound: sound.clone(), position: 0.0, volume, pitch, pan, group });
+        m.voices.push(Voice { id, sound: sound.clone(), position: 0.0, volume, pitch, pan, group, envelope: adsr.map(Envelope::new) });
         id
+    }
+
+    /// Keys a voice off: an enveloped voice enters its release and ends at level 0; any other stops.
+    pub fn key_off(&self, id: VoiceId) {
+        let mut m = self.mixer.lock().unwrap();
+        let Some(k) = m.voices.iter().position(|v| v.id == id) else { return };
+        match &mut m.voices[k].envelope {
+            Some(e) => e.key_off(),
+            None => {
+                m.voices.remove(k);
+            }
+        }
     }
 
     /// Updates a voice's volume, pitch and pan; returns false if it has finished.
@@ -482,5 +617,45 @@ mod tests {
         assert!(out.iter().any(|s| *s > 0.0));
         assert!(audio.is_playing(a));
         assert!(!audio.is_playing(b));
+    }
+
+    #[test]
+    fn envelope_attacks_sustains_and_releases() {
+        // A common shipped envelope: ADSR1 0x80FF (exponential attack, rate 0: +7 << 11 per sample, every 4th sample
+        // above 0x6000; sustain level full), ADSR2 0x9FC8 (sustain held: rate 0x7F; linear release, rate 8·4 = 32:
+        // −8 << 3 = −64 per sample).
+        let mut e = Envelope::new(Adsr { adsr1: 0x80FF, adsr2: 0x9FC8 });
+        let mut n = 0;
+        while e.phase == Phase::Attack {
+            e.tick();
+            n += 1;
+        }
+        assert_eq!(e.phase, Phase::Sustain);
+        assert_eq!(n, 6, "14336, 28672 (> 0x6000), then one step of 4 samples to 0x7FFF");
+        for _ in 0..1000 {
+            e.tick();
+        }
+        assert_eq!(e.phase, Phase::Sustain);
+        assert_eq!(e.level, 0x7FFF);
+        e.key_off();
+        let mut n = 0;
+        while e.phase != Phase::Off {
+            e.tick();
+            n += 1;
+        }
+        assert_eq!(n, 512, "0x7FFF / 64 samples, ~10.7 ms");
+    }
+
+    #[test]
+    fn exponential_attack_slows_above_0x6000() {
+        // ADSR1 0xA8FF: exponential attack, shift 10, step +7 → +14 per sample, then a quarter of the rate above 0x6000.
+        let mut e = Envelope::new(Adsr { adsr1: 0xA8FF, adsr2: 0x9FC8 });
+        let mut n = 0;
+        while e.phase == Phase::Attack {
+            e.tick();
+            n += 1;
+        }
+        // 1,756 steps to pass 0x6000 (24,584), then 585 steps of 4 samples to 0x7FFF: 4,096 samples (85 ms).
+        assert_eq!(n, 1756 + 585 * 4);
     }
 }

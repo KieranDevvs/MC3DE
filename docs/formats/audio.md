@@ -222,7 +222,17 @@ SBlk +0x34 table base (the bank's record area); for the others its three bytes a
   range = tone +0x08) or / 32767 (range = tone +0x09), relative to the tone's centre note (0xDF74 → SdNote2Pitch).
 - Shipped programs: 2,726 sounds in 283 banks; 791 are more than tones started together (random play 293, random
   pitch 281, LFO 276, child sounds 347 grains, loops 150, registers / tests / markers in impacts, surfaces and props).
-  Not ported: the voices' ADSR (a key-off ends the voice at once) and the stop section, GU-36.
+- Envelopes: at key-on SCREAM writes tone +0x0A / +0x0C to the voice's ADSR1 / ADSR2 (libsd SetParam 0x300 /
+  0x400 at 0xCF80). The envelope itself is the sound chip's (the PS1 SPU's, kept by the SPU2; psx-spx "SPU ADSR"):
+  one step per 48 kHz sample; attack rate ADSR1 bits 14-8 (+ bit 15 exponential), decay rate bits 7-4 ×4
+  (exponential), sustain level (bits 3-0 + 1)·0x800, sustain rate ADSR2 bits 12-6 (bit 15 exponential, bit 14
+  falling), release rate bits 4-0 ×4 (bit 5 exponential); a rate r waits 1 << max(0, r/4 − 11) samples (×4 for an
+  exponential rise above 0x6000) and adds (7 − r%4 rising, −8 + r%4 falling) << max(0, 11 − r/4) (× level / 0x8000
+  falling exponentially). Common shipped pairs: 0xA8FF / 0x9FC8 (2,333 tones: 85 ms exponential attack, held
+  sustain, 10.7 ms linear release), 0x80FF / 0x9FCE.
+- Stop (0xB068): a stop that is not immediate runs 0x3E00: with an on-stop marker the voices key off and every grain
+  after it runs at once (waits ignored), the sound living on while voices play; otherwise the voices key off
+  (0xD744) into their release. An immediate stop kills them (0xD8A4). Ported (`Sequencer::stop`, `Audio::key_off`).
 - LFOs (traced and ported, `Sequencer::modulation`): a sound has four (handler +0x54 + 0x30·k); SCREAM runs at most
   10 at once (0x1C0C). Record (16 bytes, grain type 4): +0 LFO index, +1 target, +2 setting (the LFO a target 5 / 6
   acts on), +3 shape, +4 u16 square duty, +6 u16 depth (1024 = full), +8 flags (bit 0 invert, bit 1 random start

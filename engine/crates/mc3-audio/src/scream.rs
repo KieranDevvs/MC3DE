@@ -430,41 +430,66 @@ impl Sequencer {
 
     /// Runs grains while they are due (0x5784, looped by its callers while the wait is 0).
     fn run(&mut self, program: &Program, mut voices: bool, out: &mut Vec<Event>) {
+        while self.step(program, &mut voices, out) && self.wait <= 0 {}
+    }
+
+    /// One pass of the dispatcher (0x5784): runs grain `index`, then moves on and loads the next grain's wait.
+    /// Returns false once the sound ended or ran past its last grain.
+    fn step(&mut self, program: &Program, voices: &mut bool, out: &mut Vec<Event>) -> bool {
         let n = program.grains.len() as i32;
-        loop {
-            let before = out.len();
-            let ret = self.exec(program, voices, out);
-            if out[before..].iter().any(|e| matches!(e, Event::KeyOn { .. } | Event::Child { .. })) {
-                voices = true;
-            }
-            if out[before..].iter().any(|e| matches!(e, Event::KeyOffAll | Event::KillAll)) {
-                voices = false;
-            }
-            if ret < 0 {
-                self.finished = true;
-                return;
-            }
-            if self.in_block {
-                self.block_left -= 1;
-                if self.block_left == 0 {
-                    self.index += self.block_skip;
-                    self.in_block = false;
-                }
-            }
-            self.index += 1;
-            if self.index > n - 1 {
-                if voices {
-                    self.index = -1;
-                } else {
-                    self.finished = true;
-                }
-                return;
-            }
-            self.wait = program.grains[self.index as usize].delay as i32 + ret;
-            if self.wait > 0 {
-                return;
+        let before = out.len();
+        let ret = self.exec(program, *voices, out);
+        if out[before..].iter().any(|e| matches!(e, Event::KeyOn { .. } | Event::Child { .. })) {
+            *voices = true;
+        }
+        if out[before..].iter().any(|e| matches!(e, Event::KeyOffAll | Event::KillAll)) {
+            *voices = false;
+        }
+        if ret < 0 {
+            self.finished = true;
+            return false;
+        }
+        if self.in_block {
+            self.block_left -= 1;
+            if self.block_left == 0 {
+                self.index += self.block_skip;
+                self.in_block = false;
             }
         }
+        self.index += 1;
+        if self.index > n - 1 {
+            if *voices {
+                self.index = -1;
+            } else {
+                self.finished = true;
+            }
+            return false;
+        }
+        self.wait = program.grains[self.index as usize].delay as i32 + ret;
+        true
+    }
+
+    /// A stop that is not immediate (0xB068 → 0x3E00). With an on-stop marker (grain 0x2B) the sound's voices are
+    /// keyed off and every grain after the marker runs at once, waits ignored; the sound then lives on while voices
+    /// play (returns true). Without a marker, or with no voice left, the sound ends (false) and the caller keys its
+    /// voices off into their release (0xD744).
+    pub fn stop(&mut self, program: &Program, out: &mut Vec<Event>) -> bool {
+        let marker = program.grains.iter().position(|g| g.kind == 0x2B);
+        if let (Some(m), false) = (marker, self.finished) {
+            out.push(Event::KeyOffAll);
+            self.index = m as i32 + 1;
+            let mut voices = false;
+            if self.index < program.grains.len() as i32 {
+                while self.step(program, &mut voices, out) {}
+            }
+            if voices && !self.finished {
+                self.index = -1;
+                return true;
+            }
+        }
+        self.finished = true;
+        self.stop_lfos();
+        false
     }
 
     fn reg(&self, r: i8) -> i8 {
@@ -911,5 +936,25 @@ mod tests {
     fn cosine_table_matches_the_irx() {
         let mut l = Lfo { shape: 1, ..Lfo::default() };
         assert_eq!((l.wave(0), l.wave(1), l.wave(512), l.wave(1024)), (32767, 32766, 0, -32767));
+    }
+
+    #[test]
+    fn stop_runs_the_section_after_the_on_stop_marker() {
+        // tone 0 (looping, say), on-stop marker, then tone 1 (a tail) after 50 ticks: normal play never reaches it.
+        let p = Program::new(vec![tone(0, 0), grain(0x2B, 0, 0), tone(1, 50)], vec![(100, 0); 2]);
+        let mut ev = Vec::new();
+        let mut s = Sequencer::start(&p, [0; 4], &mut ev);
+        assert_eq!(keyons(&ev), vec![0]);
+        ev.clear();
+        s.tick(&p, true, &mut ev);
+        assert!(ev.is_empty());
+        assert!(s.stop(&p, &mut ev));
+        assert_eq!(ev[0], Event::KeyOffAll);
+        assert_eq!(keyons(&ev), vec![1]);
+        // Without a marker a stop just ends the sound.
+        let q = Program::new(vec![tone(0, 0)], vec![(100, 0)]);
+        let mut t = Sequencer::start(&q, [0; 4], &mut ev);
+        assert!(!t.stop(&q, &mut ev));
+        assert!(t.finished());
     }
 }

@@ -11,9 +11,10 @@ public sealed record BankSample(int Index, int Offset, int Length, bool Looping,
 /// One tone grain of a sound: a sample played at the tone's volume (0-127) and pan (degrees, 0 = centre). A negative
 /// volume or pan is not a value: −1..−4 read the sound's registers 0-3, −5 draws a random value (0-127 / 0-359), and
 /// below −5 reads global register −v − 6 (SCREAM.IRX 0x3F74). BendDown / BendUp (tone +0x08 / +0x09) are the pitch-bend
-/// ranges in semitones for a full negative / positive bend (0xE014).
+/// ranges in semitones for a full negative / positive bend (0xE014). Adsr1 / Adsr2 (tone +0x0A / +0x0C) are the SPU2
+/// voice envelope registers SCREAM writes at key-on (0xCF80).
 /// </summary>
-public sealed record BankTone(int Sample, int Volume, int Pan, int BendDown = 0, int BendUp = 0);
+public sealed record BankTone(int Sample, int Volume, int Pan, int BendDown = 0, int BendUp = 0, int Adsr1 = 0, int Adsr2 = 0);
 
 /// <summary>
 /// One grain of a sound's program (SBlk grain table, 8 bytes: u32 = data (24 bits) | type &lt;&lt; 24, u16 delay in
@@ -112,7 +113,8 @@ public sealed class SoundBank
                     {
                         index = tones.Count;
                         tones.Add(new BankTone(sample, (sbyte)_data[rec + 1], BinaryPrimitives.ReadInt16LittleEndian(_data.AsSpan(rec + 4)),
-                            (sbyte)_data[rec + 8], (sbyte)_data[rec + 9]));
+                            (sbyte)_data[rec + 8], (sbyte)_data[rec + 9],
+                            BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(rec + 0x0A)), BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(rec + 0x0C))));
                     }
                     program.Add(new BankGrain(type, info, delay, Tone: index));
                 }

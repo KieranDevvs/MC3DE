@@ -13,7 +13,7 @@ use crate::impact_sound::{ImpactAudio, ImpactSound};
 use crate::wheel_sound::{WheelAudio, WheelInput, WheelSound};
 use anyhow::{Context, Result};
 use mc3_audio::scream::{self, Event, Program, Sequencer};
-use mc3_audio::{Audio, Bank, Group, Sound, VoiceId};
+use mc3_audio::{Adsr, Audio, Bank, Group, Sound, VoiceId};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -131,7 +131,7 @@ fn build_tone_set(b: &mut NamedBank, index: usize, sequenced: bool, depth: u32) 
                 // 0, 12 or 13, below 15), so the output amplitude is the square of both.
                 let scale = (snd.volume as f32 / 127.0 * t.volume as f32 / 127.0).powi(2);
                 let pan = mc3_audio::pan_gains(t.pan as f32).map(|g| g * g.abs());
-                Some(ToneVoice { sound, scale, pan, voice: None })
+                Some(ToneVoice { sound, scale, pan, adsr: t.adsr, voice: None })
             })
             .collect();
         return ToneSet { tones, seq: None };
@@ -141,7 +141,7 @@ fn build_tone_set(b: &mut NamedBank, index: usize, sequenced: bool, depth: u32) 
         .entry(index)
         .or_insert_with(|| Arc::new(Program::new(snd.grains.clone(), snd.tones.iter().map(|t| (t.volume, t.pan)).collect()).with_volume(snd.volume as i32)))
         .clone();
-    let tones = snd.tones.iter().map(|t| SeqTone { sound: b.bank.samples.get(t.sample).cloned(), bend: (t.bend_down, t.bend_up) }).collect();
+    let tones = snd.tones.iter().map(|t| SeqTone { sound: b.bank.samples.get(t.sample).cloned(), bend: (t.bend_down, t.bend_up), adsr: t.adsr }).collect();
     // Child sounds (grain type 5), built once; a cycle of children stops at depth 4.
     let mut children: Vec<(usize, ToneSet)> = Vec::new();
     if depth < 4 {
@@ -172,6 +172,7 @@ fn build_tone_set(b: &mut NamedBank, index: usize, sequenced: bool, depth: u32) 
 struct SeqTone {
     sound: Option<Sound>,
     bend: (i32, i32),
+    adsr: Adsr,
 }
 
 /// A started tone of a sequenced sound.
@@ -208,6 +209,25 @@ impl Sequenced {
     fn kill(&mut self, audio: &Audio) {
         for v in self.voices.drain(..) {
             audio.stop(v.voice);
+        }
+        for (_, c) in &mut self.children {
+            c.stop(audio);
+        }
+    }
+
+    /// A sound stop (0xB068, not immediate): the on-stop section if the program has one, else the voices release.
+    fn release(&mut self, audio: &Audio) {
+        let mut ev = Vec::new();
+        let alive = match &mut self.state {
+            Some(s) if !s.finished() => s.stop(&self.program, &mut ev),
+            _ => false,
+        };
+        self.handle(audio, &ev);
+        if !alive {
+            for v in self.voices.drain(..) {
+                audio.key_off(v.voice);
+            }
+            self.state = None;
         }
         for (_, c) in &mut self.children {
             c.stop(audio);
@@ -261,13 +281,19 @@ impl Sequenced {
         for e in events {
             match *e {
                 Event::KeyOn { tone, volume: v, pan } => {
-                    let Some(sound) = self.tones.get(tone).and_then(|t| t.sound.clone()) else { continue };
+                    let Some((sound, adsr)) = self.tones.get(tone).and_then(|t| Some((t.sound.clone()?, t.adsr))) else { continue };
                     let amp = ToneSet::amp(volume, gain, self.voice_scale(v));
-                    let voice = audio.play(&sound, Group::Effects, amp, pitch * self.bend_pitch(tone), self.voice_pan(pan));
+                    let voice = audio.play_with(&sound, Group::Effects, amp, pitch * self.bend_pitch(tone), self.voice_pan(pan), Some(adsr));
                     self.voices.push(SeqVoice { tone, voice, volume: v, pan });
                 }
-                // The mixer has no release envelope: a key-off ends the voice (the tones' ADSR is not ported).
-                Event::KeyOffAll | Event::KillAll => {
+                // Key-off (0xD744): the voices release on their own and no longer count as the sound's (+0x18 / +0x1C
+                // cleared); kill (0xD8A4) stops them.
+                Event::KeyOffAll => {
+                    for v in self.voices.drain(..) {
+                        audio.key_off(v.voice);
+                    }
+                }
+                Event::KillAll => {
                     for v in self.voices.drain(..) {
                         audio.stop(v.voice);
                     }
@@ -353,7 +379,7 @@ impl ToneSet {
             let amp = Self::amp(volume, gain, t.scale);
             match t.voice {
                 Some(v) if audio.set(v, amp, pitch, t.pan) => {}
-                _ => t.voice = Some(audio.play(&t.sound, Group::Effects, amp, pitch, t.pan)),
+                _ => t.voice = Some(audio.play_with(&t.sound, Group::Effects, amp, pitch, t.pan, Some(t.adsr))),
             }
         }
     }
@@ -375,7 +401,23 @@ impl ToneSet {
         }
     }
 
+    /// Stops the sound as SCREAM's stop does (0xB068, not immediate): voices key off into their ADSR release (and
+    /// keep sounding untracked); a sequenced sound first runs its on-stop section.
     fn stop(&mut self, audio: &Audio) {
+        if let Some(s) = &mut self.seq {
+            s.release(audio);
+            return;
+        }
+        for t in &mut self.tones {
+            if let Some(v) = t.voice.take() {
+                audio.key_off(v);
+            }
+        }
+    }
+
+    /// Stops at once (an immediate stop: 0xD8A4).
+    #[allow(dead_code)]
+    fn kill(&mut self, audio: &Audio) {
         if let Some(s) = &mut self.seq {
             s.kill(audio);
             s.state = None;
@@ -393,6 +435,8 @@ struct ToneVoice {
     sound: Sound,
     scale: f32,
     pan: [f32; 2],
+    /// The SPU2 envelope it keys on with (tone +0x0A / +0x0C).
+    adsr: Adsr,
     voice: Option<VoiceId>,
 }
 
