@@ -236,6 +236,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         drew (e.g. vehicles), or from the city's pass-8 state when none did: no single traced state exists. Slots
         and masks of the data-defined renderers FUN_00222BF0, FUN_0024C4D8, FUN_0025C948 and FUN_00466798 are
         not decoded. The engine draws all props with the pass-2/4/0x40 states
+- [ ] GU-34 Exhaust outlets per car: the exhaust effect (FUN_002ED808) takes 9·dt off the flame timer per exhaust
+      locator (car model +0x14 tables +0x1590 / +0x2E94 / +0x2970); the port uses 1 outlet. Any count ≥ 1 gives the
+      same pops (a flame also empties the lift-off meter, which needs about 0.9 s to refill); 0 would allow only one
+      pop. The engine also keeps its own rand() sequence for the draw instead of the game's shared seed
 - [ ] GU-33 Bike tyre size: the car draw sizes tyres as (2 · width, diameter, diameter) only when the draw object's
       +0x14 → +0xE4 byte is 0, else it uses stored scales (0x2F85F0; car-definition.md "Bikes"). That byte's writer is
       not found (the +0xE4 writers at 0x4A7E10 / 0x4AAA10 / 0x4A8D58 are a UI event object), so the bike export uses
@@ -734,8 +738,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] A-03 Sound-bank playback (one-shots and loops with PS-ADPCM loop points, per-sound rates) via `.mc3bank`
 - [ ] A-04 Engine sound model per car (F-103), gear shifts, turbo/blow-off, backfire (partial: the game's Engine/Exhaust
       model is traced and ported (docs/formats/audio.md) with distance attenuation, Doppler and the Player Car group;
-      inputs come from the ported car simulation (GU-03/GU-14); turbo, rev, backfire, gear-shift and wind components
-      not ported yet)
+      inputs come from the ported car simulation (GU-03/GU-14); backfire pops ported (exhaust-flame trigger from engine
+      braking after a full lift-off meter, per-car chance car-sim +0xC0; audio.md "Backfire"); turbo, rev and
+      gear-shift (vehAudio +0x48, audGearshift `GEAR_1` / `GEAR_2`) components not ported yet)
 - [ ] A-05 Tyres/surfaces, wind, impacts, sirens, horns, big-air, powerups, trains (F-104, trains.md) (partial: tyre skids, chirps
       and suspension bumps (audWheel), surface drive loops and surface skid samples from the city collision's
       surfaces, impacts (audImpact), wind (audWind, vehAudio +0x20: linear in |velocity| between MinSpeed and MaxSpeed);

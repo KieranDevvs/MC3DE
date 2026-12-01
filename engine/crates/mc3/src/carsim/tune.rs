@@ -132,6 +132,10 @@ pub struct CarTune {
     pub w9c: f32,
     /// +0xCC aero scale set on landing after more than 0.25 s in the air, +0xD0 aero scale while airborne,
     /// +0xD4 bound elasticity while airborne (wrapper kinematics FUN_002DF0C8).
+    /// +0xC0 backfire chance: the per-frame probability that a lift-off fires the exhaust flame and its pop
+    /// (FUN_002ED808 compares rand()/32768 with it). The packs hold 0 to 0.15.
+    #[serde(rename = "WC0", default)]
+    pub wc0: f32,
     #[serde(rename = "WCC", default)]
     pub wcc: f32,
     #[serde(rename = "WD0", default)]

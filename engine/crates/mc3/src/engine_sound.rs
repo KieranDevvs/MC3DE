@@ -149,6 +149,97 @@ pub struct VehicleAudio {
     /// audWind (vehAudio +0x20).
     #[serde(default)]
     pub wind: Option<WindAudio>,
+    /// audBackfire per engine upgrade level (vehAudio +0x54[3]).
+    #[serde(default)]
+    pub backfires: Vec<BackfireAudio>,
+}
+
+/// Exhaust pop / backfire tune (audBackfire, vehAudio +0x54; audio.md "Backfire").
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct BackfireAudio {
+    pub bank_name: String,
+    pub upshift_sound_name: String,
+    pub upshift_volume_base: f32,
+    pub upshift_volume_ratio: f32,
+    pub downshift_sound_name: String,
+    pub backfire_sound_name: String,
+    pub backfire_throttle: f32,
+    #[serde(rename = "BackfireTriggerRpm")]
+    pub backfire_trigger_rpm: f32,
+    #[serde(rename = "BackfireCutoffRpm")]
+    pub backfire_cutoff_rpm: f32,
+}
+
+/// What the backfire object (FUN_00308B28) does to its two voices this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BackfireOut {
+    /// Start the pop (`UpshiftSoundName`) at this volume.
+    pub pop: Option<f32>,
+    /// The `BackfireSoundName` voice: Some(true) start if stopped, Some(false) stop, None leave as is.
+    pub drone: Option<bool>,
+}
+
+/// The exhaust-flame trigger (FUN_002ED808, the car's exhaust effect, run per frame from FUN_002ED6C8) and the
+/// backfire voices (FUN_00308B28 via FUN_002D0FE0).
+#[derive(Clone, Debug)]
+pub struct Backfire {
+    pub data: BackfireAudio,
+    /// Effect +0x7C: the lift-off meter, +0x78 the flame timer (1 on a flame, −9/s per exhaust outlet).
+    pub meter: f32,
+    pub flame: f32,
+    /// vehAudio +0x16: a flame fired since the last audio update.
+    pub pending: bool,
+}
+
+/// Effect +0x80 / +0x84: the meter's fall and rise rates (constructor at 0x2ECF80; no other writer).
+const BACKFIRE_METER_FALL: f32 = 1.0;
+const BACKFIRE_METER_RISE: f32 = 1.0;
+
+impl Backfire {
+    pub fn new(data: BackfireAudio) -> Self {
+        Backfire { data, meter: 0.0, flame: 0.0, pending: false }
+    }
+
+    /// One game frame of the flame trigger. `ratio` = engine torque / torque at OptRPM (engine +0x10 / +0x14, signed),
+    /// `chance` = car-sim tune +0xC0, `roll` = the game's rand() for the draw (only consumed when the meter is full and
+    /// the engine is braking), `outlets` = the exhaust locators that fire flames.
+    pub fn flame_step(&mut self, ratio: f32, chance: f32, outlets: u32, dt: f32, roll: &mut dyn FnMut() -> u32) {
+        if 0.0 < ratio {
+            self.meter += ratio * dt * BACKFIRE_METER_RISE;
+        } else {
+            self.meter -= BACKFIRE_METER_FALL * dt;
+        }
+        self.meter = self.meter.clamp(0.0, 1.0);
+        let fire = 0.9 <= self.meter && ratio < -0.5 && ((roll() & 0x7FFF) as f32 * (1.0 / 32768.0)) < chance;
+        if fire && self.flame <= 0.0 {
+            self.meter = 0.0;
+            self.flame = 1.0;
+            self.pending = true;
+        }
+        if self.flame != 0.0 {
+            self.flame -= dt * 9.0 * outlets as f32;
+        }
+    }
+
+    /// FUN_00308B28(throttle = sim +0x70, rpm = vehAudio +0x20, flag = vehAudio +0x16, voice playing state). The
+    /// stop request from FUN_002D1830 needs the smoothed throttle above DAT_00616240 = 1.0, which it never reaches.
+    pub fn audio_step(&mut self, throttle: f32, rpm: f32, drone_playing: bool) -> BackfireOut {
+        let d = &self.data;
+        let mut out = BackfireOut::default();
+        if std::mem::take(&mut self.pending) {
+            out.pop = Some(d.upshift_volume_ratio * d.upshift_volume_base);
+        }
+        let lifted = throttle < d.backfire_throttle;
+        if lifted && d.backfire_trigger_rpm < rpm {
+            if !drone_playing && !d.backfire_sound_name.is_empty() {
+                out.drone = Some(true);
+            }
+        } else if drone_playing && !(lifted && d.backfire_cutoff_rpm < rpm) {
+            out.drone = Some(false);
+        }
+        out
+    }
 }
 
 /// Wind noise (audWind, vehAudio +0x20; audio.md "Wind").
@@ -209,6 +300,10 @@ pub struct DriveState {
     /// Engine boost timer (engine +0x1C) and BoostDuration (engine data +0x20): FUN_002EBB20's boost ratio.
     pub boost_timer: f32,
     pub boost_duration: f32,
+    /// Engine torque / torque at OptRPM, signed (engine +0x10 / +0x14): the exhaust flame's lift-off input.
+    pub torque_ratio: f32,
+    /// Car-sim tune +0xC0: the backfire chance per frame.
+    pub backfire_chance: f32,
 }
 
 /// The game's LCG (MSVC rand formula) on the simulation/sound seed DAT_006D5550: warble jitter, engine vibration,
@@ -644,7 +739,7 @@ mod tests {
     }
 
     fn drive() -> DriveState {
-        DriveState { rpm: 1000.0, idle_rpm: 1000.0, opt_rpm: 6000.0, max_rpm: 6800.0, load: 0.0, throttle: 0.0, gear: 2, gear_count: 8, wheelie: false, warble_allowed: false, sim_b0: 0.0, rev_gate: 0.0, boost_timer: 0.0, boost_duration: 1.0 }
+        DriveState { rpm: 1000.0, idle_rpm: 1000.0, opt_rpm: 6000.0, max_rpm: 6800.0, load: 0.0, throttle: 0.0, gear: 2, gear_count: 8, wheelie: false, warble_allowed: false, sim_b0: 0.0, rev_gate: 0.0, boost_timer: 0.0, boost_duration: 1.0, torque_ratio: 0.0, backfire_chance: 0.0 }
     }
 
     #[test]
@@ -674,7 +769,7 @@ mod tests {
                 turbo_max_gain: 0.9, wheelie_pitch_boost: 1.75, idle_rpm_mode: 0, max_rpm_mode: 0, last_gear_rpm_mode: 1,
             },
         };
-        let mut v = VehicleEngineSound::new(VehicleAudio { single_level: true, rev_curve: None, levels: vec![level], wheels: Vec::new(), impact: None, wind: None }, 0);
+        let mut v = VehicleEngineSound::new(VehicleAudio { single_level: true, rev_curve: None, levels: vec![level], wheels: Vec::new(), impact: None, wind: None, backfires: Vec::new() }, 0);
         let mut d = drive();
         v.update(&d, GAME_DT);
         d.gear = 3;
@@ -690,6 +785,62 @@ mod tests {
 #[cfg(test)]
 mod wind_tests {
     use super::*;
+
+    fn backfire() -> Backfire {
+        Backfire::new(BackfireAudio {
+            bank_name: "Backfires".into(),
+            upshift_sound_name: "Backfires:BACKFIRE".into(),
+            upshift_volume_base: 0.8,
+            upshift_volume_ratio: 1.0,
+            downshift_sound_name: "Backfires:BACKFIRE".into(),
+            backfire_sound_name: String::new(),
+            backfire_throttle: 0.1,
+            backfire_trigger_rpm: 1500.0,
+            backfire_cutoff_rpm: 1000.0,
+        })
+    }
+
+    #[test]
+    fn backfire_needs_a_full_meter_then_engine_braking() {
+        let dt = 1.0 / 60.0;
+        let mut b = backfire();
+        let mut rolls = 0;
+        let mut roll = || {
+            rolls += 1;
+            0u32
+        };
+        // Engine braking with an empty meter: no draw, no flame.
+        b.flame_step(-1.0, 1.0, 1, dt, &mut roll);
+        assert!(!b.pending);
+        // Full throttle at torque ratio 1 fills the meter at 1/s.
+        for _ in 0..60 {
+            b.flame_step(1.0, 1.0, 1, dt, &mut roll);
+        }
+        assert!(b.meter >= 0.99);
+        b.flame_step(-1.0, 1.0, 1, dt, &mut roll);
+        assert!(b.pending && b.meter == 0.0);
+        assert!((b.flame - (1.0 - 9.0 * dt)).abs() < 1e-6);
+        assert_eq!(b.audio_step(0.0, 3000.0, false), BackfireOut { pop: Some(0.8), drone: None });
+        assert_eq!(b.audio_step(0.0, 3000.0, false), BackfireOut::default());
+    }
+
+    #[test]
+    fn backfire_chance_zero_never_fires() {
+        let mut b = backfire();
+        b.meter = 1.0;
+        b.flame_step(-1.0, 0.0, 1, 1.0 / 60.0, &mut || 0);
+        assert!(!b.pending);
+    }
+
+    #[test]
+    fn backfire_drone_starts_on_lift_and_stops_below_cutoff() {
+        let mut b = backfire();
+        b.data.backfire_sound_name = "Backfires:BACKFIRE".into();
+        assert_eq!(b.audio_step(0.0, 2000.0, false).drone, Some(true));
+        assert_eq!(b.audio_step(0.0, 1200.0, true).drone, None);
+        assert_eq!(b.audio_step(0.0, 900.0, true).drone, Some(false));
+        assert_eq!(b.audio_step(0.5, 3000.0, true).drone, Some(false));
+    }
 
     #[test]
     fn wind_is_silent_below_min_speed_and_linear_up_to_max() {

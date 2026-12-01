@@ -743,6 +743,8 @@ impl Car {
             rev_gate: sim.airtime,
             boost_timer: e.boost_timer,
             boost_duration: e.tune.boost_duration,
+            torque_ratio: if 0.0 < e.torque_opt { e.torque / e.torque_opt } else { 0.0 },
+            backfire_chance: sim.tune.wc0,
         })
     }
 

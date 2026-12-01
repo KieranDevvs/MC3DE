@@ -219,6 +219,27 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   `BackfireThrottle` +0x8C, `BackfireTriggerRPM` +0x90, `BackfireCutoffRPM` +0x94 (strings 32 bytes, others f32).
   The files spell the trigger key `BackfiretriggerRPM`; the lookup is case-sensitive (tune.md), so that value is
   never read and the constructor's default stays. `BankName` comes from the shared base registration below.
+- **Backfire** (ported, `engine_sound::Backfire`): each car pack's vehAudio +0x54[3] holds audBackfire objects (tag
+  0x7A2498); FUN_002D2448 picks [min(carcfg +0x53, 2)] ([0] for single-level records) and the setup (0x2CFD20,
+  FUN_00308988 / FUN_00308A68) gives the runtime object two voices, +0x0C (pop) and +0x10 (drone). Every pack holds
+  `Backfires:BACKFIRE` at 0.8 × 1.0 with an empty `BackfireSoundName`, BackfireThrottle 0.1, trigger 1500 and cutoff
+  1000 RPM (the packs carry 1500 although the tune files misspell the key). The pop is not tied to gear changes: it is
+  fired by the exhaust-flame effect.
+  - Exhaust effect FUN_002ED808 (per frame from FUN_002ED6C8, which skips it for the viewed car while its body is
+    hidden, car model +0x13C = 0 in the POV view): with r = engine +0x10 / +0x14 (torque / torque at OptRPM,
+    signed) the meter +0x7C rises by r·dt·(+0x84) when r > 0 and falls by (+0x80)·dt otherwise, clamped to [0, 1]
+    (+0x80 = +0x84 = 1.0, constructor 0x2ECF80). When meter ≥ 0.9, r < −0.5 and rand()/32768 < car-sim tune +0xC0
+    (`WC0`: 0, 0.05, 0.1 or 0.15 per pack; constructor default 1.0) — or the effect's +0x90 byte is set — and the
+    flame timer +0x78 is ≤ 0: meter = 0, timer = 1 and vehAudio +0x16 = 1. While the timer is non-zero each exhaust
+    outlet draws a flame and takes 9·dt off it. One rand() for the smoke puff precedes the draw every frame.
+  - FUN_002D0FE0 (gated by DAT_0061623D = 1) passes FUN_00308B28 the throttle (sim +0x70), vehAudio +0x20 (engine
+    RPM, FUN_002628F8; 1.0 only when +0x10 and DAT_0061624C, which is 0), the +0x16 flag (then cleared) and
+    FUN_002D1830 (+0x13 set and the smoothed throttle +0x3C > DAT_00616240 = 1.0: never). With the flag it sets the
+    pop voice to `UpshiftSoundName` at `UpshiftVolumeRatio` · `UpshiftVolumeBase` and plays it. Below
+    `BackfireThrottle` and above `BackfireTriggerRPM` it starts `BackfireSoundName` on +0x10 when that voice is
+    stopped and the name is non-empty; a playing drone stops unless the throttle is below `BackfireThrottle` and the
+    RPM above `BackfireCutoffRPM`. FUN_00308D28 records gear changes (+0x14 = 1 up / 2 down, +0x18 gear) and forwards
+    the gear to a sound-manager call; neither feeds the backfire.
 - `tune/vehicle/fire.audfire` (`audFire`, FUN_0056F6F0): `SoundName` +0x24, `StartVolume` +0x44, `EndVolume`
   +0x48, `StartPitch` +0x4C, `EndPitch` +0x50.
 - Shared base of the vehicle audio tunes (FUN_0056FBD8, called first by each class's registration): `BankName`

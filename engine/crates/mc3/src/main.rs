@@ -1457,7 +1457,7 @@ impl App {
                         (Some(chase), true) => chase.render_position,
                         _ => self.game.fly.position,
                     };
-                    Some(sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance: listener.distance(car_pos), drive: c.sound_drive(), wheels: c.sound_wheels() })
+                    Some(sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance: listener.distance(car_pos), drive: c.sound_drive(), wheels: c.sound_wheels(), exhaust_fx: !(self.game.use_chase && self.game.chase.as_ref().is_some_and(|ch| ch.pov.is_some())) })
                 }
                 _ => None,
             };

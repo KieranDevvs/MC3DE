@@ -73,9 +73,16 @@ public sealed record ImpactAudio(string ExplodeSound, string ScrapeSound, IReadO
 /// </summary>
 public sealed record WindAudio(string BankName, string Sample, float MinSpeed, float MaxSpeed, float MaxSpeedVolume);
 
-public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadOnlyList<VehicleAudioLevel> Levels, IReadOnlyList<WheelAudio> Wheels, ImpactAudio? Impact, WindAudio? Wind = null)
+/// <summary>
+/// Exhaust pop / backfire (audBackfire, pack tag 0x7A2498 at vehAudio +0x54[3], chosen by FUN_002D2448 as
+/// [min(carcfg +0x53, 2)], or [0] for single-level records; audio.md "Backfire"). Strings are 32 bytes, the rest f32.
+/// </summary>
+public sealed record BackfireAudio(string BankName, string UpshiftSoundName, float UpshiftVolumeBase, float UpshiftVolumeRatio,
+    string DownshiftSoundName, string BackfireSoundName, float BackfireThrottle, float BackfireTriggerRpm, float BackfireCutoffRpm);
+
+public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadOnlyList<VehicleAudioLevel> Levels, IReadOnlyList<WheelAudio> Wheels, ImpactAudio? Impact, WindAudio? Wind = null, IReadOnlyList<BackfireAudio>? Backfires = null)
 {
-    public const uint Tag = 0x007A1A28, EngineAudioTag = 0x007A1DF0, ParamsTag = 0x007A1A80, CurveTag = 0x0079E730, WheelTag = 0x007B0940, ImpactTag = 0x007ADED0, WindTag = 0x007A2440;
+    public const uint Tag = 0x007A1A28, EngineAudioTag = 0x007A1DF0, ParamsTag = 0x007A1A80, CurveTag = 0x0079E730, WheelTag = 0x007B0940, ImpactTag = 0x007ADED0, WindTag = 0x007A2440, BackfireTag = 0x007A2498;
 
     /// <summary>
     /// Reads the record. Packs built with the newer packing tool (most cars) use the tags above; the d_ variants
@@ -138,7 +145,15 @@ public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadO
             int wd = Ptr(o + 0x20);
             if (Is(wd, WindTag + delta))
                 wind = new WindAudio(Str(data, wd + 4, 32), Str(data, wd + 0x24, 32), F(data, wd + 0x44), F(data, wd + 0x48), F(data, wd + 0x4C));
-            return new VehicleAudio(data[o + 0x0C] != 0, ReadCurve(data, Ptr(o + 0x2C), Ptr, curveTag), levels, wheels, impact, wind);
+            var backfires = new List<BackfireAudio>();
+            for (int l = 0; l < 3; l++)
+            {
+                int b = Ptr(o + 0x54 + l * 4);
+                if (!Is(b, BackfireTag + delta)) break;
+                backfires.Add(new BackfireAudio(Str(data, b + 4, 32), Str(data, b + 0x24, 32), F(data, b + 0x44), F(data, b + 0x48),
+                    Str(data, b + 0x4C, 32), Str(data, b + 0x6C, 32), F(data, b + 0x8C), F(data, b + 0x90), F(data, b + 0x94)));
+            }
+            return new VehicleAudio(data[o + 0x0C] != 0, ReadCurve(data, Ptr(o + 0x2C), Ptr, curveTag), levels, wheels, impact, wind, backfires);
         }
         return null;
     }

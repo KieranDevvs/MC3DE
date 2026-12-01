@@ -260,6 +260,8 @@ impl InterimDrivetrain {
             rev_gate: 0.0,
             boost_timer: 0.0,
             boost_duration: 1.0,
+            torque_ratio: if 0.0 < e.torque_opt { e.torque / e.torque_opt } else { 0.0 },
+            backfire_chance: 0.0,
         }
     }
 }
@@ -639,6 +641,10 @@ pub struct GameAudio {
     collisions: Option<CollisionSound>,
     /// Wind noise (audWind) and its loop.
     wind: Option<(engine_sound::WindAudio, ToneSet)>,
+    /// Exhaust pop (audBackfire): model, pop voices, drone voices.
+    backfire: Option<(engine_sound::Backfire, ToneSet, ToneSet)>,
+    /// The game's rand() for the effects (seed 0x6D5558 is shared by every caller; this one is the exhaust's own).
+    fx_rand: GameRand,
     music: Music,
     last_speed: f32,
     impact_cooldown: f32,
@@ -661,7 +667,13 @@ pub struct CarSoundState {
     pub drive: Option<DriveState>,
     /// Per-wheel tyre inputs from the ported simulation (skid +0x168, suspension, contact +0x171).
     pub wheels: Option<[WheelInput; 4]>,
+    /// The exhaust effect runs: false for the viewed car while the POV view hides its body (FUN_002ED6C8).
+    pub exhaust_fx: bool,
 }
+
+/// Exhaust outlets that fire flames (FUN_002ED808 counts the car's exhaust locators): interim 1 (GU-34). The pop timing
+/// does not depend on it while it is at least 1, since a flame also empties the lift-off meter (about 0.9 s to refill).
+const EXHAUST_OUTLETS: u32 = 1;
 
 /// The car package name for a car argument: "../out/engine/vp_350z_04.glb" -> "vp_350z_04".
 pub fn vp_name(car: &str) -> String {
@@ -735,9 +747,16 @@ impl GameAudio {
             let tones = banks.tones(&w.sample, &w.bank_name);
             (w, tones)
         });
+        // Engine upgrade level 0 (vehAudio +0x54[min(carcfg +0x53, 2)], FUN_002D2448); upgrades are not wired yet.
+        let backfire = loaded.as_ref().and_then(|(_, va)| va.backfires.first().cloned()).map(|b| {
+            let pop = banks.tones(&b.upshift_sound_name, &b.bank_name);
+            // Every pack and tune file leaves BackfireSoundName empty, so this voice never starts.
+            let drone = banks.tones(&b.backfire_sound_name, &b.bank_name);
+            (engine_sound::Backfire::new(b), pop, drone)
+        });
         let engine = loaded.map(|(e, _)| e);
         let music = Music::new(root);
-        GameAudio { audio, engine, tyres, collisions, wind, music, last_speed: 0.0, impact_cooldown: 0.0, step_accum: 0.0 }
+        GameAudio { audio, engine, tyres, collisions, wind, backfire, fx_rand: GameRand::new(0), music, last_speed: 0.0, impact_cooldown: 0.0, step_accum: 0.0 }
     }
 
     pub fn update(&mut self, car: Option<CarSoundState>, dt: f32) {
@@ -782,6 +801,25 @@ impl GameAudio {
                 None => tones.stop(&self.audio),
             }
         }
+        // Exhaust flame (FUN_002ED808; skipped for the viewed car while its body is hidden in the POV view,
+        // FUN_002ED6C8) and the backfire voices (FUN_002D0FE0 → FUN_00308B28).
+        if let (Some((b, pop, drone)), Some(d)) = (&mut self.backfire, car.drive) {
+            if car.exhaust_fx {
+                let rand = &mut self.fx_rand;
+                rand.next(); // the smoke puff draw that precedes the trigger each frame
+                b.flame_step(d.torque_ratio, d.backfire_chance, EXHAUST_OUTLETS, crate::engine_sound::GAME_DT, &mut || rand.next());
+            }
+            let out = b.audio_step(d.throttle, d.rpm, drone.playing(&self.audio));
+            if let Some(v) = out.pop {
+                pop.stop(&self.audio);
+                pop.drive(&self.audio, v, 1.0, 1.0);
+            }
+            match out.drone {
+                Some(true) => drone.drive(&self.audio, 1.0, 1.0, 1.0),
+                Some(false) => drone.stop(&self.audio),
+                None => {}
+            }
+        }
         self.last_speed = car.speed;
     }
 
@@ -801,7 +839,7 @@ impl GameAudio {
                 _ => (0.6, 9.0),
             };
             speed = if t < 6.0 { (speed + 7.0 * dt).min(40.0) } else if t < 9.5 { speed - 3.0 * dt } else { 0.0 };
-            game.update(Some(CarSoundState { speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, drive: None, wheels: None }), dt);
+            game.update(Some(CarSoundState { speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, exhaust_fx: true, drive: None, wheels: None }), dt);
             pcm.extend(game.audio.render_offline(dt, rate));
         }
         let mut bytes = Vec::with_capacity(44 + pcm.len() * 2);
