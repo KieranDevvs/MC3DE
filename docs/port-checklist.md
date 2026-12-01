@@ -56,7 +56,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       taking the level from the caller's +4 object's +0x10) and cleared by vt+0x1C (0x2635A8) or the reset 0x263468.
       No caller of slot +0x18 / +0x1C on that object was found (the effects calls at 0x2EF3D4.. use the same slot
       on an emitter), so deep water is not ported; shallow water already gives id 6 through physicslib
-      `water.physicst` (sound 6)); audImpact fade scale (+0x34) has no traced writer (0). Collision hits are now the
+      `water.physicst` (sound 6)). The audImpact fade scale +0x34 is traced as 0: its only writer is the
+      constructor (sw zero at 0x44E108) and the runtime vtable 0x632A80 has no setter, so the scrape fade plays
+      at volume 0 until it stops, as ported. Collision hits are now the
       vehicle contact callback's (FUN_002D2CC8, audio.md "Collision sounds"): one Hit per contact pair with the
       pair's summed impulse (Rapier's normal impulses stand in for the game's per-contact vectors, FUN_004A3B30 /
       FUN_004A2D60, friction not included), > 30 N·s, relative speed > 5 m/s, impact vs scrape by the 0.6 / 0.7

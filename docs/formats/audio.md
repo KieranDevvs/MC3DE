@@ -233,7 +233,8 @@ The player's voices use the "Player Car Impact" group (0.84). Runtime vtable 0x6
   - An armed impact plays unless scraping. Scraping only continues while speed > 5 m/s.
   - While scraping, the first frame also plays an impact. Volume = 0.3 + 0.4·clamp((v−5)/45) and pitch =
     0.6 + 0.4·(v−5)/95 (DAT_00619350..68).
-  - After scraping stops, the loop fades by 0.1 per frame (times the +0x34 scale) and stops at ≤ 0.3.
+  - After scraping stops, the loop fades by 0.1 per frame (volume = fade × the +0x34 scale) and stops at ≤ 0.3.
+    +0x34 is only written by the constructor (0 at 0x44E108; no vtable setter), so the fade is silent.
 - Explosion voice: 15 m / 50 m. Scrape voice: default distances. No Doppler on collision voices.
 - Who calls Hit: the vehicle's contact callback FUN_002D2CC8 (vtable slot 0x6277DC; it returns at once when the
   damage +0x24 has reached its maximum) sums the contact vectors of the collision record (FUN_004A3B30 →
