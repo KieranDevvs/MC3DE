@@ -79,7 +79,7 @@ Solved via the game's per-level texture accessor (`FUN_002b7cd0`), which reads a
   | Tag | Count | Layout | Meaning |
   |---|---|---|---|
   | `0x007A1EF8` | 1,951 | `{ tag, 0, tex }` | single texture |
-  | `0x007A1FC8` | 533 | `{ tag, flags, tex [, rgba f32 x4, tex2] }` | flags `0x2430002` = 12 bytes; `0x3428002` adds a tint |
+  | `0x007A1FC8` | 533 | `{ tag, flags, tex [, rgba f32 x4] }` | class 2, template (flags >> 15) & 0x7F: `0x2430002` = 6 `doublesided`; `0x3428002` = 5 `hdr_object` with `basecolor` = the RGBA (0..255; tint rgb / 255, alpha ((a + 1) >> 1) / 128) |
   | `0x007B2318` | 1,151 | `{ tag, 0x7808010, base, layer, rgba f32 x4 }` | **window**: base alpha (0/255) masks the panes (RGB black); the layer (lit interiors) uses the mesh's **second UV set** (V4-16 `zw`; distinct from `xy` in 643/687 materials), tinted |
   | `0x007B22B8` | 434 | `{ tag, 0x7020011, base, detail, su, sv }` | **detail**: a shared 128x128 PSMT4 alpha-only grain (RGB 0, alpha 0-30) tiled `su x sv` (2-16) over the base UVs, blended `Cd * (1 - As)` |
   | `0x007B21F8` | 18 | `{ tag, 0x14, tex, f32 }` | unknown |

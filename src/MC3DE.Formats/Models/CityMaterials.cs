@@ -115,10 +115,33 @@ public sealed class CityMaterials
                 WindowTag => new CityShader(CityShaderKind.Window, baseTex, Tex(o + 12), Rgba(o + 0x10), Vector2.One),
                 DetailTag => new CityShader(CityShaderKind.Detail, baseTex, Tex(o + 12), Vector4.One, new Vector2(F(o + 0x10), F(o + 0x14))),
                 CardTag => new CityShader(CityShaderKind.Card, baseTex, -1, Vector4.One, Vector2.One) { UvScroll = CardScroll(o).Scroll, UvScrollProblem = CardScroll(o).Problem },
+                TintTag => new CityShader(CityShaderKind.Simple, baseTex, -1, TemplateTint(o), Vector2.One),
                 _ => new CityShader(CityShaderKind.Simple, baseTex, -1, Vector4.One, Vector2.One),
             };
         }
         return null;
+    }
+
+    /// <summary>
+    /// Class 2 shaders (tag 0x7A1FC8) are template-driven: the draw FUN_002B3AE0 / FUN_002B3B30 runs template
+    /// DAT_0070FB60[(flags &gt;&gt; 15) &amp; 0x7F] with the words from +8 as its % parameters ((flags &gt;&gt; 22) &amp; 7 of them,
+    /// the texture ones flagged by flags &gt;&gt; 25). The table is loaded by FUN_002B43E8 from 0x3B34B4: 0 city_facade,
+    /// 1 city_window, 2 city_window_daytime, 3 city_window_cutout, 4 city_road, 5 hdr_object, 6 doublesided,
+    /// 7 double_sided_hdr_object, 8 doublesided_prop. `hdr_object` / `double_sided_hdr_object` set `basecolor %1 %2
+    /// %3 %4` from the RGBA floats at +12 (0..255): the GS base colour mem 42 = rgb × 128 / 255 and alpha
+    /// (a + 1) &gt;&gt; 1, which the city programs multiply into the vertex colour, so the tint in PS2 units is
+    /// (rgb / 255, ((a + 1) &gt;&gt; 1) / 128). The other templates use basecolor 255 (no tint).
+    /// </summary>
+    private Vector4 TemplateTint(int o)
+    {
+        uint flags = U32(o + 4);
+        int template = (int)(flags >> 15) & 0x7F, count = (int)(flags >> 22) & 7;
+        if (template is not (5 or 7) || count < 5) return Vector4.One;
+        var c = new Vector4(F(o + 12), F(o + 16), F(o + 20), F(o + 24));
+        if (!float.IsFinite(c.X + c.Y + c.Z + c.W) || c.X is < 0 or > 255 || c.Y is < 0 or > 255 || c.Z is < 0 or > 255 || c.W is < 0 or > 255)
+            return Vector4.One;
+        int a = (int)c.W;
+        return new Vector4(c.X / 255f, c.Y / 255f, c.Z / 255f, ((a + 1) >> 1) / 128f);
     }
 
     private Vector4 Rgba(int o)

@@ -211,7 +211,9 @@ fn shade(in: VertexOut) -> vec4<f32> {
 
     var base = material.base_color;
     if ((material.flags & 1u) != 0u) {
-        base = base_sample;
+        // Textured: the material's colour factor (glTF baseColorFactor; 1 unless the shader sets a base colour,
+        // e.g. the city's class-2 `hdr_object` tint) multiplies the texture, as the GS base colour does.
+        base = base_sample * material.base_color;
     } else {
         // Untextured (debug/collision): simple directional shading so shapes read.
         let n = normalize(in.normal);

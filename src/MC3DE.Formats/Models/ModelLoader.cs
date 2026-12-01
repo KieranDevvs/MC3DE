@@ -27,6 +27,9 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
 {
     /// <summary>Two-layer materials (when layers are not baked), keyed by the part's material texture key.</summary>
     public IReadOnlyDictionary<string, LayeredMaterial> Layers { get; init; } = new Dictionary<string, LayeredMaterial>();
+    /// <summary>Material colour factors (class-2 `hdr_object` base colour, CityMaterials.TemplateTint), keyed by
+    /// material texture key; exported as the material's baseColorFactor.</summary>
+    public IReadOnlyDictionary<string, Vector4> Tints { get; init; } = new Dictionary<string, Vector4>();
     /// <summary>Light-card UV scroll speeds (per second; CityMaterials.CardScroll), keyed by material texture key.</summary>
     public IReadOnlyDictionary<string, Vector2> UvScroll { get; init; } = new Dictionary<string, Vector2>();
     /// <summary>Car placement offset along the local z (metres; <see cref="CarDefinition.ReadSpawnShift"/>), cars only.</summary>
@@ -529,6 +532,7 @@ public sealed class ModelLoader
         }
         int bakedLayers = 0, windowLayersOmitted = 0;
         var layers = new Dictionary<string, LayeredMaterial>();
+        var tints = new Dictionary<string, Vector4>();
         string? RawTexture(int obj)
         {
             string key = $"{path}#tex{obj:x}";
@@ -547,6 +551,7 @@ public sealed class ModelLoader
             {
                 if (RawTexture(shader.BaseTexture) is not { } baseKey) return null;
                 _slotTextures[key] = _slotTextures[baseKey];
+                if (shader.Kind == CityShaderKind.Simple && shader.Tint != Vector4.One) tints[key] = shader.Tint;
                 if (shader.Kind != CityShaderKind.Simple && RawTexture(shader.LayerTexture) is { } layerKey)
                     layers[key] = new LayeredMaterial(shader.Kind, layerKey, shader.Tint, shader.LayerScale);
                 return key;
@@ -705,6 +710,7 @@ public sealed class ModelLoader
         return new Model($"{path}:city", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings)
         {
             Layers = layers,
+            Tints = tints,
             UvScroll = uvScroll,
             CityBounds = bounds.All(float.IsFinite) && bounds[0] < bounds[3] && bounds[2] < bounds[5] ? bounds : null,
         };

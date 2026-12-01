@@ -80,7 +80,13 @@ public static class GltfExporter
             string k = key ?? "";
             if (materialIndex.TryGetValue(k, out var existing)) return existing;
             var pbr = new JsonObject { ["metallicFactor"] = 0.0, ["roughnessFactor"] = 1.0 };
-            if (TextureFor(key) is { } t) pbr["baseColorTexture"] = new JsonObject { ["index"] = t };
+            if (TextureFor(key) is { } t)
+            {
+                pbr["baseColorTexture"] = new JsonObject { ["index"] = t };
+                // Material colour factor (PS2 units, 1 = 0x80): the class-2 hdr_object base colour.
+                if (key is not null && model.Tints.TryGetValue(key, out var tint))
+                    pbr["baseColorFactor"] = new JsonArray(tint.X, tint.Y, tint.Z, tint.W);
+            }
             else pbr["baseColorFactor"] = new JsonArray(0.63, 0.63, 0.67, 1.0);
             var mat = new JsonObject
             {
