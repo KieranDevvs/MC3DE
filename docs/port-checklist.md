@@ -132,9 +132,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       location list (FUN_0028A7E0, F-75) and race state
 - [ ] GU-22 Trains: cars drawn in the opaque pass (texture alpha ignored) instead of `train.shadert`'s three PS2
       passes (alpharef 5 with failalpha depthonly over a 22,22,22 rgb-only base pass; the reflection pass's `none`
-      texture handling not traced) (R-08/R-09); a `type: box` bound's box taken as centroid ± size / 2 (the reader,
-      FUN_0046D8A0 → FUN_0046DB00, makes the 8 vertices centroid + corner[i] × size from a corner table at 0x6D9138
-      filled at run time, initialiser not found; Tokyo's train uses one); train cars are not render-interpolated (E-04)
+      texture handling not traced) (R-08/R-09); a `type: box` bound's box as centroid ± size / 2 is now traced (the reader
+      FUN_0046D8A0 → FUN_0046DB00 makes the 8 vertices centroid + corner[i] × size; the static initialiser at
+      0x475160 fills the corner table 0x6D9138 with (±0.5, ±0.5, ±0.5) in the order +++, −++, −−+, +−+, ++−, −+−,
+      −−−, +−−); train cars are not render-interpolated (E-04)
 - [ ] GU-23 Road reflectors: the PS2 frustum tests (VU `vclip` against matrices at 0x70000790 / 0x700007D0 with the
       rail half-length / 0.3 as w) done as sphere-vs-frustum tests with those radii; the per-draw colour register
       (DAT_70000080) applied as a per-instance multiplier on the model's vertex colour; tan(fov / 2) taken from the

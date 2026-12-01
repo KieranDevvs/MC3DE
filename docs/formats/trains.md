@@ -17,6 +17,9 @@ TrainType
 Each type is a 0x100-byte record (FUN_0022FB28 / FUN_0022FC50): the vehicle `vehicle\<name>` (skeleton: up to three
 bone matrices kept at +0x40), the name at +0xD0, and its `bound` object (+0x2C). Half the bound box's x and z
 extents are stored at +0xF4 and +0xF0.
+A `type: box` bound (Tokyo's train uses one) is read by FUN_0046D8A0 → FUN_0046DB00 as 8 vertices
+centroid + corner[i] × size. The corner table 0x6D9138 is filled by the static initialiser at 0x475160 with
+(±0.5, ±0.5, ±0.5) in the order +++, −++, −−+, +−+, ++−, −+−, −−−, +−−, so the box is centroid ± size / 2.
 
 ## Trains: `tune/city/<city>.train` (FUN_0022F020 → FUN_00232730)
 
