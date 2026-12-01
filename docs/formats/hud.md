@@ -115,7 +115,9 @@ stretched to the display.
   knob then reads upright, as the other HUD textures stored upside down.
 - Draw (FUN_00286D78 then FUN_00286368): clear the viewport; the border ring (half size size·BorderScale/2, normal
   blend, colour RegularBorderColor × 1.0) and the mask disk (half size size/2, written to frame alpha only), both
-  through the 2D transform rows (fz, −fx), (fx, fz) plus MapPivotShift; then the background fill and the map quad
+  through the 2D transform rows (fz, −fx), (fx, fz) plus MapPivotShift (FUN_0052E5E0 installs it as the camera
+  matrix); FUN_00286368 then reloads the map's view (map +0x50, FUN_0052E160 at 0x28668C) for the background fill
+  and the map quad
   (world rectangle at y = 0, UVs (x0, z1) → (0, 0) .. (x1, z0) → (1, 1)) with ALPHA_1 mode 9, i.e. limited to the
   mask; then the icon passes (FUN_0027D768 kinds 0..5, FUN_0027E7A8, FUN_0027FED0, FUN_00282A10, FUN_0027F160).
 - Player icon (FUN_0027F160 → FUN_0027F708 → FUN_00283148): an untextured triangle (0, 0, −1.1), (∓0.7, 0, 1.1) in

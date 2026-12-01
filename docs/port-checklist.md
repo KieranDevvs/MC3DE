@@ -163,8 +163,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_0050C9E0 sets it to 3 (auto) at 0x50CA7C, so the engine's auto zoom is the traced default; no code that
       changes it in play was found (no MAP_ZOOM_IN / OUT press-edge reader; options +0x2B0, getter FUN_004BDA08,
       default 0, selects the map's heading-rotation path at 0x283B18 / 0x2869BC); zoom smoothing applied at
-      the game's 60 Hz per-draw rate (s^(60·dt), hud.rs); open: the 2D border/mask transform
-      (FUN_0052E5E0) assumed not to apply to the map quad; Tokyo's rectangle is now read (FUN_002580B0 index 3: the
+      the game's 60 Hz per-draw rate (s^(60·dt), hud.rs); the 2D border/mask transform does
+      not reach the map quad (traced: FUN_0052E5E0 loads it as the camera matrix for the border draw FUN_00286D78,
+      and FUN_00286368 reloads the map's own view, map +0x50, with FUN_0052E160 at 0x28668C before the quad and
+      icon draws FUN_0027D3F8 / FUN_00282E68); Tokyo's rectangle is now read (FUN_002580B0 index 3: the
       city root's +0x238 min / +0x244 max, x −1920..1640, z −1360..1360, exported as `extras.mc3.cityBounds`); icons
       other than the player arrow (checkpoints, garages, opponents, cops) not drawn: they come from the career
       location list (FUN_0028A7E0, F-75) and race state
