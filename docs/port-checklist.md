@@ -365,7 +365,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-24 2D renderer for UI/HUD (sprites, text, vector shapes if the front end needs them) (partial: sprite layer
       `mc3-render/src/ui.rs` and the game fonts with the traced glyph layout (`font.rs`; `mc3de strings` exports
       `strings/fonts/<font>.json` + page PNGs). Outline pages (`_NNs`, black + alpha) drawn first over the same glyph
-      rectangles, as FUN_002BC8A0's two passes. Open: monospace mode, vector shapes / Flash front end (X-15))
+      rectangles, as FUN_002BC8A0's two passes. Monospace mode (cell = widest w + b, glyphs centred) and the
+      blank/backspace rules ported. Open: vector shapes / Flash front end (X-15))
 - [ ] R-25 Video playback surface (F-110)
 - [ ] R-26 Performance target: 60+ fps at 4K on mid-range GPUs; GPU memory budget
 

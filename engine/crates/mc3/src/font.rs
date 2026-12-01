@@ -29,10 +29,14 @@ pub struct Font {
     spacing: f32,
     space: f32,
     baseline: f32,
+    /// Monospace cell: the loader FUN_002BC048 replaces header [3] (+0x34) with the largest w + b of all glyphs.
+    cell: f32,
 }
 
+const BACKSPACE: char = '\u{8}';
+
 impl Font {
-    /// Loads `<dir>/<name>.json` and its pages `<name>_NN.png`.
+    /// Loads `<dir>/<name>.json` and its pages `<name>_NN.png` (and `_NNs.png` when the font is outlined).
     pub fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, dir: &Path, name: &str) -> Result<Font> {
         let path = dir.join(format!("{name}.json"));
         let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?)?;
@@ -47,24 +51,26 @@ impl Font {
             })
             .collect();
         let page_count = json["pages"].as_u64().unwrap_or(1) as usize;
+        let outlined = header.get(6..10).is_some_and(|m| m.iter().any(|v| *v != 0.0));
         let mut pages = Vec::new();
         let mut page_size = Vec::new();
         let mut outline = Vec::new();
-        let outlined = header.get(6..10).is_some_and(|m| m.iter().any(|v| *v != 0.0));
-        for k in 0..page_count {
-            let png = dir.join(format!("{name}_{k:02}.png"));
+        let mut load_page = |file: String| -> Result<(UiTexture, (f32, f32))> {
+            let png = dir.join(file);
             let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
             let (w, h) = img.dimensions();
-            pages.push(ui.add_texture(device, queue, w, h, &img));
-            page_size.push((w as f32, h as f32));
+            Ok((ui.add_texture(device, queue, w, h, &img), (w as f32, h as f32)))
+        };
+        for k in 0..page_count {
+            let (tex, size) = load_page(format!("{name}_{k:02}.png"))?;
+            pages.push(tex);
+            page_size.push(size);
             if outlined {
-                let png = dir.join(format!("{name}_{k:02}s.png"));
-                let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
-                let (w, h) = img.dimensions();
-                outline.push(ui.add_texture(device, queue, w, h, &img));
+                outline.push(load_page(format!("{name}_{k:02}s.png"))?.0);
             }
         }
         Ok(Font {
+            cell: glyphs.iter().map(|g| g.w + g.b).fold(0.0, f32::max),
             glyphs,
             pages,
             outline,
@@ -82,31 +88,52 @@ impl Font {
 
     /// Sprites for `text` with its top-left line origin at (x, y), scaled by `scale`, tinted `color`.
     pub fn layout(&self, text: &str, x: f32, y: f32, scale: f32, color: [f32; 4], out: &mut Vec<Sprite>) {
-        if !self.outline.is_empty() {
-            self.pass(text, x, y, scale, color, &self.outline, out);
-        }
-        self.pass(text, x, y, scale, color, &self.pages, out);
+        self.layout_with(text, x, y, scale, color, None, out);
     }
 
-    fn pass(&self, text: &str, x: f32, y: f32, scale: f32, color: [f32; 4], pages: &[UiTexture], out: &mut Vec<Sprite>) {
+    /// As [`Self::layout`] in the draw routine's monospace mode (text box flag bit 7): every character takes one
+    /// cell (`cell`, or the font's widest w + b when None; a text box may override it at +0x24) and glyphs are
+    /// centred in it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn layout_mono(&self, text: &str, x: f32, y: f32, scale: f32, color: [f32; 4], cell: Option<f32>, out: &mut Vec<Sprite>) {
+        self.layout_with(text, x, y, scale, color, Some(cell.unwrap_or(self.cell)), out);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn layout_with(&self, text: &str, x: f32, y: f32, scale: f32, color: [f32; 4], mono: Option<f32>, out: &mut Vec<Sprite>) {
+        if !self.outline.is_empty() {
+            self.pass(text, x, y, scale, color, mono, &self.outline, out);
+        }
+        self.pass(text, x, y, scale, color, mono, &self.pages, out);
+    }
+
+    /// One pass of FUN_002BC8A0's layout: newline adds the line height; space advances the space width (the cell in
+    /// monospace); backspace backs up a quarter of the space width (truncated toward zero); any other
+    /// character without a glyph (CR, no-break space, unknown) advances like a space.
+    #[allow(clippy::too_many_arguments)]
+    fn pass(&self, text: &str, x: f32, y: f32, scale: f32, color: [f32; 4], mono: Option<f32>, pages: &[UiTexture], out: &mut Vec<Sprite>) {
         let (mut px, mut py) = (x, y);
+        let blank = mono.unwrap_or(self.space);
         for c in text.chars() {
-            match c {
-                '\n' => {
+            let glyph = if c == '\n' || c == ' ' || c == BACKSPACE { None } else { self.glyph(c as u32) };
+            match (c, glyph) {
+                ('\n', _) => {
                     px = x;
                     py += self.line_height * scale;
                 }
-                ' ' => px += self.space * scale,
-                _ => {
-                    let Some(g) = self.glyph(c as u32) else { continue };
+                // Monospace backspace reads a text-box field not traced yet; the proportional rule is used.
+                (BACKSPACE, _) => px -= (((self.space as i32) / 4) as f32) * scale,
+                (_, None) => px += blank * scale,
+                (_, Some(g)) => {
                     let (pw, ph) = self.page_size[g.page];
+                    let centre = mono.map_or(0.0, |cell| ((cell - (g.w + g.b)) as i32) as f32 * 0.5);
                     out.push(Sprite {
                         texture: pages[g.page],
-                        dst: [px, py + (g.a + self.baseline) * scale, g.w * scale, g.h * scale],
+                        dst: [px + centre * scale, py + (g.a + self.baseline) * scale, g.w * scale, g.h * scale],
                         uv: [g.x / pw, g.y / ph, (g.x + g.w) / pw, (g.y + g.h) / ph],
                         color,
                     });
-                    px += (g.w + g.b + self.spacing) * scale;
+                    px += mono.unwrap_or(g.w + g.b + self.spacing) * scale;
                 }
             }
         }
