@@ -20,10 +20,14 @@ traced yet.
 
 ## `.sanim` (21 files, `cutscene/*/cscamera.sanim`)
 
-The cutscene script's `CAMERA` command (0x3125D0 → FUN_00312B88, path built with the extension `sanim`) streams the
-camera through FUN_003138A8, which reads via its own stream object (FUN_003111A0 open, FUN_00311480 read): magic,
-a count n, then u32 channels (+0x10), u32 (+0x14), u32 (+0x28) and n per-frame u32 values feeding 0x14-byte
-channel blocks (FUN_00458700), followed by streamed frame data (FUN_00311560 seeks past the header). The files
-start `aniD` (e.g. 475, 10, 18, then rising offsets 0x77C, 0x7A7, …); the stream layer (likely compression) is not
-traced, so they are not decoded. Each cutscene folder also carries `cscamera.anim` (ANI1) with the same frame and
-channel counts (e.g. 475 × 10), readable now.
+The cutscene script's `CAMERA` command (0x3125D0 → FUN_00312B88, extension `sanim`) streams the camera through
+FUN_003138A8; the stream object (FUN_003111A0 / FUN_00311480) is a plain ring buffer (no compression). Layout
+(`MC3DE.Formats.Animation.SAnim`, all 21 decode and match their `cscamera.anim` twins on the 8 used channels; the
+last two are unset 0xCDCDCDCD filler in the `.anim`):
+
+```
+"aniD"  u32 frames  u32 values (10)  u32 shift (18)  u32 frameOffset[frames]
+frame (FUN_00313AA8): ceil(values / 4) code bytes, 2 bits per value, low bits first; then per value:
+      0 unchanged, 1 s8 delta, 2 s16 delta, 3 absolute s32 (deltas × the play direction ±1)
+value = int / 2^shift
+```

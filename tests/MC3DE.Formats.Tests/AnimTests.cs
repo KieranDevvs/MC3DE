@@ -29,3 +29,46 @@ public class AnimTests
             Anim.Read(File.ReadAllBytes(f));
     }
 }
+
+public class SAnimTests
+{
+    [Fact]
+    public void Decodes_absolute_and_delta_values()
+    {
+        // 1 frame... two frames of 2 values, shift 1: frame 0 absolute (4, -2) -> (2, -1); frame 1 s8 +2, unchanged.
+        var d = new List<byte>();
+        d.AddRange("aniD"u8.ToArray());
+        foreach (int v in new[] { 2, 2, 1, 0, 0 }) d.AddRange(BitConverter.GetBytes(v));
+        int f0 = d.Count;
+        d.Add(0b1111);
+        d.AddRange(BitConverter.GetBytes(4));
+        d.AddRange(BitConverter.GetBytes(-2));
+        int f1 = d.Count;
+        d.Add(0b0001);
+        d.Add(2);
+        var bytes = d.ToArray();
+        BitConverter.GetBytes(f0).CopyTo(bytes, 16);
+        BitConverter.GetBytes(f1).CopyTo(bytes, 20);
+        var frames = SAnim.Read(bytes);
+        Assert.Equal([2f, -1f], frames[0]);
+        Assert.Equal([3f, -1f], frames[1]);
+    }
+
+    [Fact]
+    public void Extracted_sanims_match_their_anim_twins()
+    {
+        var dir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "out", "assets", "cutscene");
+        if (!Directory.Exists(dir)) return;
+        foreach (var s in Directory.EnumerateFiles(dir, "*.sanim", SearchOption.AllDirectories))
+        {
+            var twin = Path.ChangeExtension(s, ".anim");
+            var frames = SAnim.Read(File.ReadAllBytes(s));
+            if (!File.Exists(twin)) continue;
+            var anim = Anim.Read(File.ReadAllBytes(twin));
+            Assert.Equal(anim.Frames.Length, frames.Length);
+            for (int f = 0; f < frames.Length; f++)
+                for (int c = 0; c < 8; c++)
+                    Assert.True(Math.Abs(anim.Frames[f][c] - frames[f][c]) < 1e-3f, $"{s} frame {f} channel {c}");
+        }
+    }
+}

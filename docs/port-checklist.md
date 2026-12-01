@@ -286,7 +286,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 ### Animation and cutscenes
 - [ ] F-50 `.anim` (1,597) and `.sanim` (21) skeletal animation (partial: `.anim` = ANI1 frame-major channel
       data, read by `Anim` (all 1,597), anim.md; `.sanim` = the streamed cutscene camera (CAMERA
-      command; each also has an ANI1 `cscamera.anim`), its stream layer not decoded; channel-to-bone mapping open)
+      command), delta-coded fixed point, read by `SAnim` (all 21, matching their `.anim` twins); channel-to-bone
+      mapping open)
 - [ ] F-51 Cutscenes (`cutscene/`, ~1,150 folders): cameras, actors, timing, audio sync (`.cs`, `.play`?)
 - [x] F-52 Camera tracks (`.camtrackcs` 496: chase cams per car), POV cams (`.campovcs` 94), `tune/camera`:
       chase (ported), POV and `camfx` field registrations traced (camera.md); POV / shake behaviour is X-17

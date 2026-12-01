@@ -43,7 +43,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.exe` | 1 | 98,304 | binary | `preploadorder.exe` | Not decoded |
 | `.shadert` | 145 | 95,609 | text | `shaderlib/aa_chrome.shadert` | Decoded: shader templates, `ModelLoader`, models.md |
 | `.mccarcustom` | 84 | 90,705 | text | `tune/vehicle/customdata/vp_350z_04/default.mccarcustom` | Not decoded |
-| `.sanim` | 21 | 89,799 | binary | `cutscene/racestart_13r_tok02_1/cscamera.sanim` | Not decoded |
+| `.sanim` | 21 | 89,799 | binary | `cutscene/racestart_13r_tok02_1/cscamera.sanim` | Decoded: delta-coded camera stream, anim.md, `SAnim` |
 | `.psi` | 3 | 84,798 | binary | `psx2icon/iconcopy.psi` | Not decoded |
 | `.mcglow` | 54 | 83,918 | text | `tune/effects/atlanta_dawn_clear.mcglow` | Not decoded |
 | `.override` | 4 | 76,534 | text | `tune/race/atlanta.override` | Not decoded |
