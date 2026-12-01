@@ -177,7 +177,8 @@ Records of 0x90 bytes (plus 0x60-byte AI state, FUN_003D1060 / FUN_003D1690). Pe
   `CarFrictionHandling` +0x84, `FrictionMultiplier` +0x88, `SlidingFrictionFactor` +0x8C.
 - `Route { … }` (FUN_00408050 on the AI route object +0x50): `[RedoStartCutOnLap n]`, `[NumOfLaps n]` (the route's
   lap count is then set from the race's, race +0x664), `numWaypoints n` and n × `Waypoint <intersection> <int> f f f
-  f` (0x58-byte records; the intersection id is a road-graph intersection of `.override`, locations.md),
+  f` (0x58-byte records; the first number is an intersection id: the shipped values match the ids in `.override`,
+  whose reader drops them, so how the route resolves them is still to trace),
   `numEdges n` and n × `edge <from> <to> <weight> <flag>` (waypoint indices, -1 = start / end).
 - then `[PreRacePath …]` (FUN_003D1238).
 
