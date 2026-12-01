@@ -531,6 +531,22 @@ impl Car {
         f.x.atan2(f.z)
     }
 
+    /// The chase camera's per-frame inputs (docs/formats/camera.md).
+    pub fn camera_input(&self, world: &World) -> crate::camera::CameraInput {
+        let body = &world.physics.bodies[self.chassis];
+        match &self.sim {
+            Some(sim) => crate::camera::CameraInput {
+                pose: self.pose(world),
+                speed: sim.speed,
+                reverse: sim.trans.gear == 0,
+                model_offset_y: sim.tune.model_offset[1],
+                aero_scale: sim.aero_scale,
+                wheel_slopes: sim.wheels.iter().filter(|w| w.on_ground).map(|w| w.long_axis.y).collect(),
+            },
+            None => crate::camera::CameraInput { pose: self.pose(world), speed: body.linvel().length(), aero_scale: 1.0, ..Default::default() },
+        }
+    }
+
     pub fn pose(&self, world: &World) -> Mat4 {
         let body = &world.physics.bodies[self.chassis];
         Mat4::from_rotation_translation(*body.rotation(), body.translation())

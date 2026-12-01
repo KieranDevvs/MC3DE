@@ -104,5 +104,21 @@ reverse; +0xC0 moves toward it at AppInc/s (rising) or AppDec/s (falling); +0xBC
   non-zero) with minimum AppRotMin (+0xC8); FUN_0023FEF0 rebuilds the matrix.
 - vtable +0x3C (FUN_00591060): the jolt, a random shake of JoltAmplitude decaying over JoltDuration.
 
-Next to trace: FUN_005A2370 (the approach), FUN_005A2088 (distance), FUN_0031EF80, the Euler order 0x67691C,
-FUN_00593380 (min/max) and FUN_00593620 (collision); then port into engine/crates/mc3/src/camera.rs.
+**Helpers:**
+- FUN_005A2370(target, min, max, rate, cam, &cur, &vel): err = |target − cur|; step = err²/min inside `min`,
+  capped at `max` when non-zero; with AppAppOn, vel += (step − vel)·AppApp (reset to 0 if it went negative) and
+  step = vel; cur moves toward target by step·rate without overshooting. So rates are per-second gains on the error.
+- FUN_0031EF80 = dt (DAT_00618E20 = 1/60; DAT_00618E54 = 1/60 too in another mode).
+- FUN_005A2088: if |pos − look-at| > far (+0xD8) it is set to far; then if < near (+0xDC) it is set to near.
+- Euler order 0x67691C = "zxy": FUN_0023FB18 gives (asin(−z.y), atan2(z.x, z.z), atan2(x.y, y.y)) of the matrix
+  rows; index 0 (pitch) approaches at AppXRot, 1 (yaw) and 2 (roll) at AppRot.
+- FUN_002410D8(M, d): z = −d normalised, x = normalise(z.z, 0, −z.x), y = z × x (the camera looks down −z).
+- FUN_0023F510(a, M, axis): M ·= axis-angle rotation by a (right-handed, row-vector form as FUN_0023F7B8).
+- Base constructor FUN_00591200: approach rates +0xBC = +0xC0 = 30, +0x80 BlendTime 1.2, ApproachOn = AppAppOn = 1.
+
+## Port (engine/crates/mc3/src/camera.rs)
+
+ChaseCamera follows the traced free-driving path: sense of speed, hill pitch, goal, approach rates, position and
+angle smoothing and the near/far distance limit, once per physics step. Not ported (GU-07): the reverse turn-round,
+collision probes, MinMax, jolt, the airborne velocity direction, fluid, zone/powerup FOV modifiers, and the
+unwritten +0x154 (FOV offset, 0), +0x158 (distance scale, 1), +0x1B4 (pitch, 0); the FOV is used as vertical.

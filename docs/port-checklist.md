@@ -76,9 +76,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       would select manual); arcade stick Y (axis 1, air pitch): 0 on the keyboard (no axis-1 keyboard binding
       traced); on a pad it is the left stick with up = negative, as A(1) reads the DualShock LY byte (0 = up), assuming
       the action's XOR mask byte (controls.md open question 5) is 0
-- [ ] GU-07 Chase camera: interpretation of AppRot / AppXRot / SS* fields and the +0.6 m height offset
-      (tracing: docs/formats/camera.md has the field offsets, the sense-of-speed slot FUN_0051C7D0 and the base
-      tracker's first stages; the approach FUN_00592320, min/max and collision stages are next)
+- [ ] GU-07 Chase camera: the traced camTrackCS path is ported (docs/formats/camera.md: sense of speed, hill pitch,
+      goal, approach rates, position/angle smoothing, near/far limit). Interim: +0x154 FOV offset 0, +0x158
+      distance scale 1, +0x1B4 pitch 0 (no traced writers); the FOV is applied as vertical; not ported yet: the
+      reverse turn-round, collision probes (CollideType/CollideHeight), MinMax, jolt, airborne velocity direction
 - [ ] GU-08 Fog: `fog_clamp` read as max fog = 1 - clamp; linear fog curve; additive passes fade with fog
 - [ ] GU-09 Tyre width: index n -> (205 + 20n) mm
 - [ ] GU-10 City blend-pass alpha reference `DAT_00615B3C` assumed equal to the city default 0x6E
@@ -423,7 +424,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 ## 14. Cameras, cutscenes and video (`K`)
 
 - [ ] K-01 Chase cameras per car (`.camtrackcs` chase1-4, reverse), bumper/POV cameras (`.campovcs`) (partial:
-      chase1 driven by TrackTo, AppRot, AppXRot and the SS* speed fields; camera switching, POV, collision not yet)
+      chase1 follows the traced camTrackCS update (GU-07); camera switching, POV, collision not yet)
 - [ ] K-02 Camera effects (`camfx`), shake, speed FOV
 - [ ] K-03 Story cutscenes played in-engine with audio and subtitles
 - [ ] K-04 PSS video playback (intro, tutorials, story, rewards) — decode MPEG-2 or pre-convert in tooling

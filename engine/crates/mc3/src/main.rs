@@ -258,7 +258,7 @@ impl Game {
                 None => ChaseTune::default(),
             };
             let mut chase = ChaseCamera::new(tune, heading);
-            chase.update(car.pose(&world), heading, 0.0, 1.0);
+            chase.update(&car.camera_input(&world), PHYSICS_DT);
             game.chase = Some(chase);
             game.car_scene = Some(car_scene);
             game.world = Some(world);
@@ -310,7 +310,7 @@ impl Game {
             let car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1 + 0.6, spot.2), 0.0, self.car_tune.clone())?;
             if let Some(chase) = &mut self.chase {
                 *chase = ChaseCamera::new(chase.tune.clone(), 0.0);
-                chase.update(car.pose(&world), 0.0, 0.0, 1.0);
+                chase.update(&car.camera_input(&world), PHYSICS_DT);
             }
             self.world = Some(world);
             self.car = Some(car);
@@ -346,7 +346,7 @@ impl Game {
             world.physics.step();
             self.accumulator -= PHYSICS_DT;
             if let Some(chase) = &mut self.chase {
-                chase.update(car.pose(world), car.heading(world), car.speed(world), PHYSICS_DT);
+                chase.update(&car.camera_input(world), PHYSICS_DT);
             }
         }
     }
