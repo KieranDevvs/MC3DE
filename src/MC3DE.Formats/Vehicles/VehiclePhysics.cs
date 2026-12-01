@@ -37,6 +37,7 @@ public static class VehiclePhysics
 
     private static readonly (string Name, int Offset, int Count)[] Wheel =
     [
+        ("Radius", 0x04, 1), ("HalfWidth", 0x08, 1), // unregistered; copied to wheel +0x10C / +0x110 by the wheel reset FUN_00267A80
         ("TireDispLimitLat", 0x0C, 1), ("TireDispLimitLong", 0x10, 1), ("TireDampCoefLat", 0x14, 1), ("TireDampCoefLong", 0x18, 1),
         ("SurfaceDragCoefLat", 0x1C, 1), ("SurfaceDragCoefLong", 0x20, 1), ("SteeringLimit", 0x24, 1), ("CamberLimit", 0x28, 1),
         ("WobbleLimit", 0x2C, 1), ("AxleLimit", 0x30, 1), ("BrakeCoef", 0x34, 1), ("HandbrakeCoef", 0x38, 1), ("SteeringOffset", 0x3C, 1),

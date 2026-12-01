@@ -53,6 +53,9 @@ pub struct DrivetrainTune {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct WheelTune {
+    /// Unregistered +0x04 / +0x08: radius and the lateral threshold copied to wheel +0x10C / +0x110 (FUN_00267A80).
+    pub radius: f32,
+    pub half_width: f32,
     pub tire_disp_limit_lat: f32,
     pub tire_disp_limit_long: f32,
     pub tire_damp_coef_lat: f32,

@@ -169,22 +169,23 @@ impl SetVoices {
 
 /// Sound inputs from the ported engine and transmission (carsim) with the car's own tune. Interim until the
 /// drivetrain solver and tyres are ported (GU-03): the engine is coupled straight to the road speed through the gear
-/// ratio with a fixed wheel radius, and the wheels are assumed gripping and grounded for the automatic gearbox.
+/// ratio, and the wheels are assumed gripping and grounded for the automatic gearbox.
 struct InterimDrivetrain {
     engine: Engine,
     trans: Transmission,
     pub gear: usize,
     pub rpm: f32,
+    radius: f32,
 }
 
-/// Interim drive-wheel radius (GU-03) until wheel radii come from the car model.
-const WHEEL_RADIUS: f32 = 0.33;
 
 impl InterimDrivetrain {
     fn new(tune: &CarTune) -> InterimDrivetrain {
         let engine = Engine::new(tune.engine.clone());
-        let trans = Transmission::new(tune.trans.clone(), &engine, Some(WHEEL_RADIUS));
-        InterimDrivetrain { rpm: engine.rpm(), gear: 2, engine, trans }
+        // The ratios use the first wheel's radius (FUN_00266CD8 → wheel +0x10C, from WheelFront +0x04).
+        let radius = tune.wheel_front.radius;
+        let trans = Transmission::new(tune.trans.clone(), &engine, Some(radius));
+        InterimDrivetrain { rpm: engine.rpm(), gear: 2, engine, trans, radius }
     }
 
     fn update(&mut self, speed: f32, throttle: f32, dt: f32) -> DriveState {
@@ -210,7 +211,7 @@ impl InterimDrivetrain {
         // Interim coupling (GU-03): ω = |road ω · ratio|, at least ωidle + (ωengage − ωidle)·throttle (drivetrain step 9),
         // approached at torque_opt / AngInertia per second (FUN_00261BA0).
         let ratio = self.trans.ratio();
-        let wheel_omega = speed.abs() / WHEEL_RADIUS;
+        let wheel_omega = speed.abs() / self.radius;
         let floor = e.omega_idle + (e.omega_engage - e.omega_idle) * e.throttle;
         let target = (wheel_omega * ratio).abs().clamp(e.omega_idle * 0.5, e.omega_max).max(floor);
         let rate = e.torque_opt / e.tune.ang_inertia * dt;

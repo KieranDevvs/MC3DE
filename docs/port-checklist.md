@@ -32,7 +32,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       sound is not traced; they currently have no engine sound
 - [ ] GU-03 RPM source: the ported engine and transmission (carsim) with each car's tune now give torque, RPM,
       gear ratios, shift points and automatic shifting; interim until the drivetrain solver and tyres are ported: the
-      engine is coupled straight to road speed through the gear ratio with a fixed 0.33 m wheel radius, and wheels
+      engine is coupled straight to road speed through the gear ratio (wheel radius from the tune, WheelFront +0x04;
+      whether custom rims change it at runtime is not traced), and wheels
       are assumed gripping and grounded
 - [ ] GU-04 Skid (audWheel) and collision (audImpact) models traced and ported; interim inputs until vehCarSim and
       its collision code are ported: per-wheel slip = |lateral speed| / 8, all wheels grounded, no suspension, burnout
