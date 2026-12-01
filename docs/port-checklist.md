@@ -216,8 +216,13 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-31 Light-card shader 0x007B2258 (light cards, smoke columns, fire; found by the golden renders: they were
       exported untextured and drawn as dark quads): its base texture is taken from the +0x10 slot record's +0
       (the card gradient, e.g. the light cone of s_prop_light_card_01x; `CityMaterials.CardTag`). The other fields
-      (+0x08 → a 16-byte header with an embedded tint shader holding a second texture, +0x1C UV parameters) and
-      the class's draw code are not traced, so blending and UV animation follow the generic prop pass
+      (+0x08 → a 16-byte header with an embedded tint shader holding a second texture, +0x1C UV parameters) are not
+      traced. Its class ID (+0x04 = 0x13) is `city_flarebg` / `city_flarelightmap`, whose PS2 template gives the
+      draw state now used (`Pass::Card`): blendset normal, colorwrite rgb, alphafunc less with alpharef 0 and
+      failalpha rgbaonly, i.e. every texel writes colour and none writes depth. Still interim: the template's tint
+      (basecolor %3..%6) and UV scrolling (slides / slidet waveforms %1 / %2) are not applied, as their place in
+      the shader object is not traced. The sign arrows and ocean planes use the named class 0x7A1F58 with the same
+      +0x10 texture slot and are textured the same way
 - [ ] GU-30 Prop physics (W-04): the archetypes, bounds and placements are read from the data, but the engine's
       behaviour is interim. Props are plain Rapier bodies that sleep until touched; the general inactive / active
       switch and break thresholds are not traced. Traced: the collision callback FUN_003889D0 re-deactivates
@@ -605,7 +610,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] R-03 City road detail layer (tiled alpha grain) — exact
 - [x] R-04 Fly camera
 - [x] R-05 Render whole cities (all geometry from F-32), all four cities: Atlanta, Detroit, San Diego and Tokyo
-      export and render (Tokyo uses packer tags +0x488, handled by `CityTags.Delta`); water planes still untextured (R-09)
+      export and render (Tokyo uses packer tags +0x488, handled by `CityTags.Delta`); water planes now textured through the named shader's +0x10 texture slot (their reflection and animation are R-09); untextured city materials: Atlanta / Detroit / San Diego 0, Tokyo 5
 - [ ] R-06 Frustum culling, LOD selection, PVS/occlusion (F-37), draw-call batching
 - [x] R-07 Texture mipmaps and anisotropic filtering (mip chain generated on upload, 2x2 box filter; trilinear,
       16x anisotropic sampler)

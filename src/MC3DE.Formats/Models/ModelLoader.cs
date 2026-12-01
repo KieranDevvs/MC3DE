@@ -20,7 +20,7 @@ public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, 
 /// </code>
 /// </summary>
 /// Sky: the "skyhat" meshes (object 0x7A0148: +4 -> name, +0x0C count, +0x10.. meshes), drawn first around the camera.
-public enum CityPass { Opaque, Decal, Additive, Blend, Sky, Prop }
+public enum CityPass { Opaque, Decal, Additive, Blend, Sky, Prop, Card }
 
 /// <summary>A model assembled from a .type at one LOD level.</summary>
 public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnlyList<ModelPart> Parts, IReadOnlyList<string> Warnings)
@@ -243,6 +243,7 @@ public sealed class ModelLoader
         var parts = new List<ModelPart>();
         var headers = PckMesh.FindEmbedded(data).ToHashSet();
         var meshes = new Dictionary<int, (Mesh Mesh, List<string?> Textures)?>();
+        var cards = new HashSet<int>();
         var libraryMaterials = new CityMaterials(data, Reb(BitConverter.ToUInt32(data, 0x8C)));
         var textures = CityTextures.Find(data, libraryMaterials.TagDelta).Where(t => t.Level == 0).ToDictionary(t => t.ObjectOffset);
         (Mesh, List<string?>)? TypeMesh(int type)
@@ -268,6 +269,9 @@ public sealed class ModelLoader
                     return key;
                 }
                 result = (m, m.Materials.Select((_, k) => k < ids.Count ? TextureFor(ids[k]) : null).ToList());
+                // Flare cards (shader class 0x13, city_flarebg / city_flarelightmap: blend normal, alphafunc less 0 with
+                // failalpha rgbaonly, so colour without depth) draw in their own pass.
+                if (ids.Count > 0 && ids.All(id => materials.Shader(id)?.Kind == CityShaderKind.Card)) cards.Add(type);
             }
             meshes[type] = result;
             return result;
@@ -286,7 +290,7 @@ public sealed class ModelLoader
                 if (type < 0x80 || type + 0xBC > data.Length || TypeMesh(type) is not { } tm) { skipped++; continue; }
                 var world = MC3DE.Formats.Physics.PropPhysics.InstanceWorld(data, e, k)!.Value;
                 int mesh = Reb(BitConverter.ToUInt32(data, type + 0xB4));
-                parts.Add(new ModelPart($"{path}#prop{k}.{i}@0x{mesh:x}", tm.Item1, world, tm.Item2, CityPass.Prop));
+                parts.Add(new ModelPart($"{path}#prop{k}.{i}@0x{mesh:x}", tm.Item1, world, tm.Item2, cards.Contains(type) ? CityPass.Card : CityPass.Prop));
                 placed++;
             }
         }

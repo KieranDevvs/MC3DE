@@ -14,7 +14,7 @@ namespace MC3DE.Formats.Models;
 /// </code>
 /// A material's shader is the entry in the first table that has one; see <see cref="Shader"/> for the per-tag layouts.
 /// </summary>
-public enum CityShaderKind { Simple, Window, Detail }
+public enum CityShaderKind { Simple, Window, Detail, Card }
 
 /// <summary>A parsed city shader: base texture, optional layer texture, layer tint (0..1) and layer UV scale.</summary>
 public sealed record CityShader(CityShaderKind Kind, int BaseTexture, int LayerTexture, Vector4 Tint, Vector2 LayerScale);
@@ -83,6 +83,8 @@ public sealed class CityMaterials
     /// +0x1C → UV parameters }. The +0x10 slot's texture is the card's gradient (e.g. the light cone of
     /// s_prop_light_card_01x); the meaning of the other fields is not traced (GU-31).</summary>
     public const uint CardTag = 0x007B2258;
+    /// <summary>Named shaders (class 1: water.shader, road_reflector.shader, sign arrows): texture in the +0x10 slot.</summary>
+    public const uint NamedTag = 0x007A1F58;
 
     /// <summary>
     /// The material's shader, parsed by type tag from the first table that has an entry for it. Shader objects are
@@ -98,12 +100,15 @@ public sealed class CityMaterials
             int o = Reb(p);
             uint tag = U32(o) - _delta;
             int baseTex = Tex(o + 8);
-            if (tag == CardTag && Valid(U32(o + 0x10))) baseTex = Tex(Reb(U32(o + 0x10)));
+            // Card (0x7B2258) and named (0x7A1F58: water, road reflector, sign arrows) shaders keep the texture in the
+            // +0x10 slot record (+0).
+            if ((tag == CardTag || tag == NamedTag) && baseTex < 0 && Valid(U32(o + 0x10))) baseTex = Tex(Reb(U32(o + 0x10)));
             if (baseTex < 0) continue;
             return tag switch
             {
                 WindowTag => new CityShader(CityShaderKind.Window, baseTex, Tex(o + 12), Rgba(o + 0x10), Vector2.One),
                 DetailTag => new CityShader(CityShaderKind.Detail, baseTex, Tex(o + 12), Vector4.One, new Vector2(F(o + 0x10), F(o + 0x14))),
+                CardTag => new CityShader(CityShaderKind.Card, baseTex, -1, Vector4.One, Vector2.One),
                 _ => new CityShader(CityShaderKind.Simple, baseTex, -1, Vector4.One, Vector2.One),
             };
         }

@@ -88,6 +88,8 @@ pub enum Pass {
     Translucent,
     /// City prop libraries (FUN_0038BE98, passes 2 / 4 / 0x40): normal blend, alpha test GREATER AREF 0x2D, fog.
     Prop,
+    /// Prop flare cards (light cards, smoke, fire; shader class 0x13 `city_flarebg`): normal blend, no depth write.
+    Card,
 }
 
 #[derive(Clone, Debug)]
@@ -211,6 +213,7 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
                 "blend" => Pass::Blend,
                 "sky" => Pass::Sky,
                 "prop" => Pass::Prop,
+                "card" => Pass::Card,
                 _ => Pass::Default,
             })
             .unwrap_or_default();

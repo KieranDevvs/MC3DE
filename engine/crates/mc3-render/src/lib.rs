@@ -109,6 +109,8 @@ struct Pipelines {
     blend_pass: wgpu::RenderPipeline,
     /// City props: alpha test GREATER AREF 0x2D (FUN_0038BE98).
     prop_pass: wgpu::RenderPipeline,
+    /// Flare cards (`city_flarebg.shadert`: blendset normal, alphafunc less 0 + failalpha rgbaonly = colour, no depth).
+    card_pass: wgpu::RenderPipeline,
     /// The city blend pass (0x40) uses its own reference, DAT_00615B3C.
     city_blend_pass: wgpu::RenderPipeline,
     city_blend_fail: wgpu::RenderPipeline,
@@ -336,6 +338,7 @@ impl Renderer {
             additive: make("additive", "fs_additive", Some(additive), false),
             blend_pass: make("blend-pass", "fs_blend_pass", Some(normal), true),
             prop_pass: make("prop-pass", "fs_prop_pass", Some(normal), true),
+            card_pass: make("card-pass", "fs_translucent", Some(normal), false),
             city_blend_pass: make("city-blend-pass", "fs_city_blend_pass", Some(normal), true),
             city_blend_fail: make("city-blend-fail", "fs_city_blend_fail", Some(normal), false),
             translucent: make("translucent", "fs_translucent", Some(normal), true),
@@ -695,11 +698,12 @@ impl Renderer {
             // The game's pass order: 0x2 opaque, 0x4 additive, 0x8 decal, 0x40 blend (FUN_0024A810); non-city
             // models (default state) after the opaque pass.
             let p = &self.pipelines;
-            let steps: [(Pass, &wgpu::RenderPipeline); 9] = [
+            let steps: [(Pass, &wgpu::RenderPipeline); 10] = [
                 (Pass::Sky, &p.sky),
                 (Pass::Opaque, &p.opaque),
                 (Pass::Default, &p.blend_pass),
                 (Pass::Prop, &p.prop_pass),
+                (Pass::Card, &p.card_pass),
                 (Pass::Additive, &p.additive),
                 (Pass::Decal, &p.opaque),
                 (Pass::Blend, &p.city_blend_pass),
