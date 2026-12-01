@@ -689,7 +689,7 @@ pub struct CarSoundState {
     pub impacts: Vec<(f32, bool)>,
 }
 
-/// Exhaust outlets that fire flames (FUN_002ED808 counts the car's exhaust locators): interim 1 (GU-34: exact for every car). The pop timing
+/// Exhaust outlets that fire flames (FUN_002ED808 counts the car's exhaust locators): every car has 1 or 2 (GU-34). The pop timing
 /// does not depend on it while it is at least 1, since a flame also empties the lift-off meter (about 0.9 s to refill).
 const EXHAUST_OUTLETS: u32 = 1;
 
