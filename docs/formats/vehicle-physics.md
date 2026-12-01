@@ -191,7 +191,8 @@ Runtime (FUN_00261AA8):
 4. **Inertia:** coupled to the engine, I = engine AngInertia·ratio² + 0.02; otherwise 25.0.
 5. **Tyre linearisation:** each wheel is linearised by FUN_00269148(torque, wheel) → (k_i, ω_sat_i, k'_i).
 6. **Limited slip:** when DAT_00615B5C (1.25) > 1 and there are 2+ wheels, the left/right split (+0x34) follows the
-   wheel torque difference. It is bounded by a speed-dependent limit: 1.25 at standstill falling to 1.03
+   wheel torque difference: split′ = split + Σ(reaction₀ − reaction₁)/(ω·(Σk + AngInertia)), per the disassembly at
+   0x261F9C (Ghidra's C shows a reused variable instead of ω). It is bounded by a speed-dependent limit: 1.25 at standstill falling to 1.03
    (DAT_00615B60) at |ω| ≥ 50 (DAT_00615B64). It is smoothed by 0.9/0.1 and rescales the paired wheels'
    coefficients.
 7. **Implicit step:** ω' = ω + (−total)/(I + Σk·dt)·dt, iterated. Each wheel whose saturation speed is crossed is

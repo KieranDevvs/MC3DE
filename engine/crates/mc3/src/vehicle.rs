@@ -1,8 +1,11 @@
 //! Physics world (city collision) and the player car.
 //!
-//! Initial handling model: Rapier's ray-cast vehicle (V-01 decision: Rapier for rigid bodies and collision).
-//! The game's own drivetrain/tyre model (checklist X-08 / V-02) replaces the force and grip logic later.
+//! Handling: the game's own car simulation (carsim, ported from SLES_537.17) when the car's physics tune is
+//! available (`vehicles/<vp>.physics.json`); otherwise the interim Rapier ray-cast vehicle. Rapier integrates the
+//! body and resolves collisions with the city in both cases.
 
+use crate::carsim::car::{CarSim, Inputs};
+use crate::carsim::tune::CarTune;
 use anyhow::{Context, Result, bail};
 use glam::{Mat4, Quat, Vec3};
 use mc3_assets::Scene;
@@ -28,6 +31,8 @@ impl World {
     pub fn new(collision: &Scene) -> Result<World> {
         let mut physics = PhysicsWorld::new();
         physics.integration_parameters.dt = 1.0 / 60.0;
+        // The game's gravity constant (FUN_0025EE00 static loads: 9.8 · BoundGravity · mass).
+        physics.gravity = Vec3::new(0.0, -crate::carsim::car::GRAVITY, 0.0);
         for inst in &collision.instances {
             let mut vertices = Vec::new();
             let mut indices = Vec::new();
@@ -69,11 +74,14 @@ pub struct Car {
     rest: Vec<Mat4>,
     spawn: (Vec3, Quat),
     pub steer_angle: f32,
+    /// The ported game simulation, and for each of its wheels the visual wheel index.
+    pub sim: Option<CarSim>,
+    sim_visual: Vec<usize>,
 }
 
 impl Car {
     /// Builds the car from its exported scene: body bounds -> chassis box; tyre instances -> wheels.
-    pub fn new(world: &mut World, scene: &Scene, position: Vec3, heading: f32) -> Result<Car> {
+    pub fn new(world: &mut World, scene: &Scene, position: Vec3, heading: f32, tune: Option<CarTune>) -> Result<Car> {
         let is_tyre = |name: &str| name.contains("tire.ppf");
         let is_rim = |name: &str| name.contains("rim.ppf");
 
@@ -125,6 +133,40 @@ impl Car {
         let half = (body_hi - lo) * 0.5;
         let centre = (body_hi + lo) * 0.5;
         let rotation = Quat::from_rotation_y(heading);
+        if let Some(tune) = tune {
+            let mounts: Vec<(bool, Vec3)> = wheels.iter().map(|w| (w.front, w.centre)).collect();
+            let sim = CarSim::new(tune, &mounts);
+            let sim_visual = sim.wheels.iter().map(|sw| wheels.iter().position(|v| v.centre == sw.mount).unwrap_or(0)).collect();
+            // Interim (GU-16): the game collides the body with its bound mesh (not ported); use a box over the body
+            // from axle height to the roof, so the wheels, not the box, carry the car.
+            let axle_y = wheels.iter().map(|w| w.centre.y).sum::<f32>() / wheels.len() as f32;
+            let box_lo = Vec3::new(body_lo.x, axle_y, body_lo.z);
+            let size = (body_hi - box_lo) * 0.5;
+            let body = RigidBodyBuilder::dynamic()
+                .pose(Pose::from_parts(position, rotation))
+                .additional_mass_properties(sim.mass_properties())
+                .gravity_scale(sim.tune.bound_gravity)
+                .can_sleep(false)
+                .ccd_enabled(true);
+            let chassis = world.physics.insert_body(body);
+            let collider = ColliderBuilder::cuboid(size.x, size.y, size.z)
+                .translation((body_hi + box_lo) * 0.5)
+                .density(0.0)
+                .friction(sim.tune.bound_friction)
+                .restitution(sim.tune.bound_elasticity);
+            world.physics.insert_collider(collider, Some(chassis));
+            let controller = DynamicRayCastVehicleController::new(chassis);
+            return Ok(Car {
+                chassis,
+                controller,
+                wheels,
+                rest: scene.instances.iter().map(|i| i.transform).collect(),
+                spawn: (position, rotation),
+                steer_angle: 0.0,
+                sim: Some(sim),
+                sim_visual,
+            });
+        }
         let body = RigidBodyBuilder::dynamic()
             .pose(Pose::from_parts(position, rotation))
             .linear_damping(0.05)
@@ -161,13 +203,49 @@ impl Car {
             rest: scene.instances.iter().map(|i| i.transform).collect(),
             spawn: (position, rotation),
             steer_angle: 0.0,
+            sim: None,
+            sim_visual: Vec::new(),
         })
+    }
+
+    /// One frame of the ported simulation.
+    fn update_sim(&mut self, world: &mut World, controls: Controls) {
+        let chassis = self.chassis;
+        let speed = self.speed(world);
+        let Some(sim) = &mut self.sim else { return };
+        // Interim reverse selection (GU-16): the controller code that picks reverse is not traced.
+        let mut throttle = controls.throttle;
+        let mut brake = controls.brake;
+        if 0.05 < controls.brake && speed < 0.5 && controls.throttle < 0.05 && sim.trans.gear != 0 {
+            sim.trans.set_gear(0);
+        } else if 0.05 < controls.throttle && sim.trans.gear == 0 && -0.5 < speed {
+            sim.trans.set_gear(2);
+        }
+        if sim.trans.gear == 0 {
+            std::mem::swap(&mut throttle, &mut brake);
+        }
+        // Steering: the game's steer is positive to the right (a = −steer·SteeringLimit turns the front wheels
+        // about +Y); our controls are +1 = left. The sign mapping is interim (GU-16).
+        sim.inputs = Inputs { steer: -controls.steer, throttle, brake, handbrake: if controls.handbrake { 1.0 } else { 0.0 } };
+        let body = &world.physics.bodies[chassis];
+        let probes = sim.probes(body);
+        let filter = QueryFilter::exclude_dynamic().exclude_rigid_body(chassis);
+        let hits: Vec<Option<(f32, Vec3)>> = probes
+            .iter()
+            .map(|&(o, d, len)| world.physics.cast_ray_and_get_normal(&Ray::new(o, d), len, true, filter).map(|(_, hit)| (hit.time_of_impact, hit.normal)))
+            .collect();
+        let body = &mut world.physics.bodies[chassis];
+        sim.step(body, &hits);
     }
 
     /// Applies controls and advances the vehicle by one physics step (call before `PhysicsWorld::step`).
     pub fn update(&mut self, world: &mut World, controls: Controls, dt: f32) {
         if controls.reset {
             self.reset(world);
+        }
+        if self.sim.is_some() {
+            self.update_sim(world, controls);
+            return;
         }
         let speed = self.speed(world);
         // Speed-sensitive steering with a rate limit, like most arcade racers.
@@ -211,6 +289,9 @@ impl Car {
         body.set_position(Pose::from_parts(pos, if here.y > -50.0 { Quat::from_rotation_y(yaw) } else { r }), true);
         body.set_linvel(Vec3::ZERO, true);
         body.set_angvel(Vec3::ZERO, true);
+        if let Some(sim) = &mut self.sim {
+            sim.reset();
+        }
     }
 
     /// Forward speed in m/s (negative when reversing).
@@ -240,6 +321,20 @@ impl Car {
     pub fn instance_transforms(&self, world: &World) -> Vec<Mat4> {
         let chassis = self.pose(world);
         let mut out: Vec<Mat4> = self.rest.iter().map(|t| chassis * *t).collect();
+        if let Some(sim) = &self.sim {
+            for (i, w) in sim.wheels.iter().enumerate() {
+                let visual = &self.wheels[self.sim_visual[i]];
+                // Hub moves with the suspension travel (+0x150, positive = compressed); steer about +Y; spin about x.
+                let local = Mat4::from_translation(visual.centre + Vec3::Y * w.travel)
+                    * Mat4::from_rotation_y(w.steer)
+                    * Mat4::from_rotation_x(w.angle)
+                    * Mat4::from_translation(-visual.centre);
+                for &part in &visual.parts {
+                    out[part] = chassis * local * self.rest[part];
+                }
+            }
+            return out;
+        }
         for (i, wheel) in self.controller.wheels().iter().enumerate() {
             let visual = &self.wheels[i];
             let rest_len = wheel.suspension_rest_length;

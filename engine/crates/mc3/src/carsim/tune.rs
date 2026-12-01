@@ -123,6 +123,13 @@ pub struct CarTune {
     pub axle_front: Option<AxleTune>,
     pub axle_back: Option<AxleTune>,
     pub aero: AeroTune,
+    /// Wrapper fields by offset (names not registered): +0x94 / +0x98 / +0x9C speed-dependent steering (FUN_002DD710).
+    #[serde(rename = "W94", default)]
+    pub w94: f32,
+    #[serde(rename = "W98", default)]
+    pub w98: f32,
+    #[serde(rename = "W9C", default)]
+    pub w9c: f32,
     pub arcade: Option<serde_json::Map<String, serde_json::Value>>,
 }
 

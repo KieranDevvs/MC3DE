@@ -190,6 +190,7 @@ struct Game {
     scene_dir: std::path::PathBuf,
     tune_dir: Option<String>,
     car_path: Option<String>,
+    car_tune: Option<crate::carsim::tune::CarTune>,
 }
 
 const CITIES: [&str; 4] = ["atlanta", "detroit", "sd", "tokyo"];
@@ -229,6 +230,7 @@ impl Game {
             scene_dir: std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default(),
             tune_dir: args.tune.clone(),
             car_path: args.car.clone(),
+            car_tune: load_car_tune(args),
         };
         if let Some(env) = &game.env {
             log::info!("environment: fog {:?} {:.0}..{:.0} m (max {:.2}), sky {:?}", env.fog_color, env.fog_start, env.fog_end, env.fog_max, env.clear_color);
@@ -238,7 +240,7 @@ impl Game {
             let car_scene = Scene::load(car_path)?;
             let (x, z, heading) = args.spawn.unwrap_or((-150.0, -50.0, 0.6 + std::f32::consts::PI));
             let ground = world.ground_height(x, z, 300.0).context("no ground at the spawn point")?;
-            let car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + 0.6, z), heading)?;
+            let car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + 0.6, z), heading, game.car_tune.clone())?;
             let tune = match &args.chase {
                 Some(p) => ChaseTune::from_tune(&Tune::load(p)?),
                 None => ChaseTune::default(),
@@ -293,7 +295,7 @@ impl Game {
                 .find_map(|(x, z)| world.ground_height(x, z, hi.y + 50.0).filter(|g| *g < c.y + 30.0).map(|g| (x, g, z)))
                 .context("no ground near the city centre")?;
             let car_scene = Scene::load(self.car_path.as_deref().context("no car")?)?;
-            let car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1 + 0.6, spot.2), 0.0)?;
+            let car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1 + 0.6, spot.2), 0.0, self.car_tune.clone())?;
             if let Some(chase) = &mut self.chase {
                 *chase = ChaseCamera::new(chase.tune.clone(), 0.0);
                 chase.update(car.pose(&world), 0.0, 0.0, 1.0);
@@ -628,6 +630,24 @@ impl ApplicationHandler for App {
     fn about_to_wait(&mut self, _el: &ActiveEventLoop) {
         if let Some(g) = &self.gfx {
             g.window.request_redraw();
+        }
+    }
+}
+
+/// The car's physics tune (`<audio>/vehicles/<vp>.physics.json`, stock set), if exported.
+fn load_car_tune(args: &Args) -> Option<crate::carsim::tune::CarTune> {
+    let car = args.car.as_deref()?;
+    let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
+    let path = root.join("vehicles").join(format!("{}.physics.json", sound::vp_name(car)));
+    match crate::carsim::tune::CarPhysics::load(&path) {
+        Ok(p) => {
+            log::info!("car physics: {}", path.display());
+            Some(p.stock)
+        }
+        Err(e) => {
+            log::warn!("car physics unavailable ({e:#}); using the interim Rapier vehicle");
+            None
         }
     }
 }

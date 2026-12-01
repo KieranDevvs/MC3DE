@@ -40,7 +40,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       or surface values; a hit = speed loss > 2.5 m/s in a frame with force 1400 kg x speed lost, never scraping;
       audImpact fade scale (+0x34) has no traced writer (0)
 - [ ] GU-05 Music: random song from all genres; volume groups (music 0.55, master 0.8)
-- [ ] GU-06 Vehicle handling: Rapier ray-cast vehicle with generic tuning (mass 1400 kg, forces, grip, steering)
+- [ ] GU-06 Vehicle handling: the game's car simulation (carsim) now drives cars that have a physics tune: input step,
+      wheel probes, suspension, bristle tyres, drivetrain with limited slip, engine/clutch/shifts, automatic gearbox,
+      aero, on a Rapier body (mass, inertia, BoundGravity). Not ported yet: the arcade layer (vehicle-arcade.md),
+      surfaces, the suspension damping impulse (FUN_0057AA18), body reaction torque, upgrades (stock set only).
+      Cars without a tune still use the interim Rapier ray-cast vehicle
+- [ ] GU-16 carsim interim choices: per-frame component order (dispatcher not traced); body origin = model origin with
+      the tune CenterOfMass as local centre of mass; chassis collider = box from axle height to roof (the game's bound
+      mesh is not ported); probe normal factor c = n·up and contact point = probe hit; wheel mounts = model tyre
+      centres; steer sign mapping; reverse selection (brake at standstill → reverse, throttle → first); box inertia
+      formula for InertiaBox
 - [ ] GU-07 Chase camera: interpretation of AppRot / AppXRot / SS* fields and the +0.6 m height offset
 - [ ] GU-08 Fog: `fog_clamp` read as max fog = 1 - clamp; linear fog curve; additive passes fade with fog
 - [ ] GU-09 Tyre width: index n -> (205 + 20n) mm

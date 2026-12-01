@@ -95,7 +95,8 @@ impl Axle {
                     dsum += wheels[self.wheels[i]].reaction - wheels[self.wheels[i + 1]].reaction;
                     i += 2;
                 }
-                let mut s = old + dsum / (inv * (sumk + self.tune.ang_inertia));
+                // As in the disassembly (0x261F9C): divided by ω·(Σk + I). Ghidra shows a reused variable here.
+                let mut s = old + dsum / (self.omega * (sumk + self.tune.ang_inertia));
                 let mut clamped = lim;
                 if s <= lim {
                     clamped = s;
