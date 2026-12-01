@@ -240,7 +240,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-39 City streaming layout (what is resident vs streamed; zones; `.cagl`, `.rel`?)
 - [ ] F-40 Global lighting (`global_lighting.gt`, `.gt` 36), HDR tune (`tune/hdr`), colour filters (`.mccolorfilter`)
       (partial: `.mccolorfilter` traced and drawn by the engine; `global_lighting.gt` parsed (city.md), its consumer
-      not found; `tune/hdr/*.mcfbglowparams` frame-buffer glow tracked under R-15, glow.md)
+      not found; the object light rig (parFileIO ambient / sun + the two strongest city point lights, FUN_00258750)
+      and all parFileIO field offsets traced (city.md); where the point-light definitions live is open; `tune/hdr/*.mcfbglowparams` frame-buffer glow tracked under R-15, glow.md)
 - [ ] F-41 Sky domes (`skyhat_*.parfileio`), per-city/time `.parfileio` (246) and `.gma` scene settings (partial:
       sky hat = city object `0x7A0148` with 2 meshes; `.parfileio` fog/light/colour keys read by the engine's tune
       parser; `.gma` (binary, 768 bytes) not decoded)

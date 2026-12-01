@@ -122,8 +122,8 @@ start / end node (12 bits each), bit 0x1000 = `Color yellow` (selects the **leav
 **trash**), bit 0x2000 = the end normals' dot is in (0.01, 0.99) (FUN_001CEA40), `LaneWidth` as a byte
 `(int)(w / 10 × 255)`, `SpeedLimit` as a byte `(int)(s × 255)` (used as a density), and one byte of spawn carry.
 
-Node colours (FUN_001CEBE8): the city light grid (DAT_00615B40, FUN_00258750) is sampled at the node and the colour
-is 0.15 × (three directional terms) + 0.4 × (the fourth); every node at load, then one node per frame round-robin.
+Node colours (FUN_001CEBE8): the object light rig (city.md, "Object light rig") is built at the node and the
+colour is 0.15 × (the three light colours) + 0.4 × ambient; every node at load, then one node per frame round-robin.
 
 ### Spawning (FUN_001CEED0, update pass 1)
 

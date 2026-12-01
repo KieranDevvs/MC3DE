@@ -212,6 +212,47 @@ directional {
   references the global). The city is pre-lit by vertex colours; the light is most likely fed to the car/prop lit
   shaders through another copy. Not used by the engine until that is traced.
 
+### Object light rig (FUN_00258750)
+
+Dynamic objects are lit by a rig of three lights plus ambient, built by FUN_00258750(intensity, city manager
+DAT_00615B40, rig, position, n) (rig cleared by FUN_002A68F0 / FUN_002A69E0: directions +0x00 / +0x0C / +0x18,
+per-light weights +0x48.., colours +0x54 / +0x60 / +0x6C, ambient +0x78). The inputs are the variant's `parFileIO`
+(embedded at manager +0x40; registration 0x25CC40.., offsets below are parFileIO-relative) and the city's point
+lights:
+
+- **Slots 0 and 1, point lights**: the light grid (DAT_0070FA4C, created by FUN_00259460 with `fx_glowstar` /
+  `fx_glowcone` / `fxltglow` sprites; cells manager +0x26C × +0x270, origin +0x274 / +0x278) is searched in the
+  3 × 3 cells around the position (FUN_00258B90 → FUN_00259668) for the n (≥ 2) strongest active lights (flag
+  +0x22 bit 0), strength = FUN_00259B80: 0 beyond the light's squared range (def +0xAC), else
+  pow(1 − d / range (def +0x14), min(def +0x10, 50)) when that is above 0.001; they are sorted strongest first
+  (FUN_00259838). Each filled slot (FUN_00259E88) gets the unit direction from the light to the position and the
+  colour def +0x30.. × pow(1 − min(d_xz, range) / range, def +0x10) × manager +0x168, clamped to [0, 1]; an empty
+  slot is black with direction (0, 1, 0).
+- **Ambient**: `mAmbientLight` (+0xA0) plus, for each found light at or above the position's height,
+  clamp(1 − d² / `mAmbientTweakRadius`², 0, 1) × `mAmbientTweakConstant` × (def +0x10 / 50) × the light's
+  colour; times the intensity, clamped to 1.
+- **Slot 2, the sun** (FUN_00258A88): direction = −(1, 0, 0) rotated by `mDirectionalElevation` then
+  `mDirectionalRot` (degrees; FUN_0025D1E0), colour = `mDirectionalLightColor` (+0xB0) × intensity, clamped to
+  [0, 1].
+
+`parFileIO` fields (type, offset): `fog_color` vec3 +0x0C, `fog_start` +0x18, `fog_end` +0x1C, `fog_threshold`
++0x20, `fog_clamp` +0x24, `lightfog_scale` +0x28, `indoor_fog_color` vec3 +0x2C, `indoor_fog_start` +0x38,
+`indoor_fog_end` +0x3C, `indoor_fog_threshold` +0x40, `indoor_fog_clamp` +0x44, `mAmbientTweakConstant` +0x48,
+`mAmbientTweakRadius` +0x4C, `mAmbientVehicleModifier` +0x50, `refl_bk_color` vec4 +0x60, `refl_dist` +0x70,
+`light_glow_intensity` +0x78, `light_glow_size` +0x7C, `flare_on` bool +0x80, `flare_intensiry` +0x84,
+`flare_size` +0x88, `flare_distance` +0x8C, `mAmbientLight` vec4 +0xA0, `mDirectionalLightColor` vec4 +0xB0,
+`mDirectionalRot` +0xC0, `mDirectionalElevation` +0xC4, `m_skylightRot` +0xCC, `m_skylightElevation` +0xD0,
+`m_drawSkylightPos` bool +0xD4, `m_skylightColor` vec4 +0xE0, `m_useSkylight` bool +0xF0, `m_staticLightYOffset`
++0xF4, `m_staticLightColor` vec3 +0xF8, `m_ambientScale` +0x104, `m_roadShiniess` +0x108,
+`m_reflectedObjectColorMod` vec4 +0x110, `m_reflectionWidthMod` +0x120, `m_reflectionHeightMod` +0x124,
+`m_globalLightMod` +0x128, `mLightAttenuation` +0x12C, `mLightFalloff` +0x130, `Brightness` +0x134, `Hue` +0x138,
+`Saturation` +0x13C, `Value` +0x140 (all f32 unless noted).
+
+The point lights come from object light definitions (0xB0 bytes each: exponent +0x10, range +0x14, colour +0x30,
+squared range +0xAC), instantiated per placed object by FUN_0038F510 (count at type +0x97, definitions at +0xB0;
+called from the object-type constructors around 0x5C32E8..0x5C55E8) and added to the grid with FUN_00259608. Where
+those definitions live in the data is not traced yet (F-40).
+
 ### `tune/effects/<city>_<time>_<weather>.mccolorfilter`
 
 An `mcColorFilter` tune object (vtable 0x6241E0) built once by FUN_001DD868 (stored in `DAT_0061475C`) and loaded
