@@ -313,7 +313,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] X-22 Replays and photo mode (if present), race editor
 - [ ] X-23 Split-screen and network (DNAS online, LAN) code paths
 - [ ] X-24 Random number generation and other determinism-relevant details
-- [ ] X-25 Text/tune file parser (`AgeText`/"type: a" format) generic rules for all tune types
+- [x] X-25 Text/tune file parser (`AgeText`/"type: a" format) generic rules for all tune types: field registry
+      FUN_0055F7C0 (types 0 string .. 9 vec4, 10 nested), text reader FUN_0055FC78 (case-sensitive names, unknown
+      fields skipped by line or block, missing fields keep constructor defaults), docs/formats/tune.md
 
 ## 4. Engine — platform layer (`E`)
 
