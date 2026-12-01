@@ -161,9 +161,9 @@ impl BankSound {
     }
 }
 
-/// A sound bank exported as `.mc3bank` (version 3): "MC3B", 3, samples, sounds,
+/// A sound bank exported as `.mc3bank` (version 4): "MC3B", 4, samples, sounds,
 /// samples x {offset, length, rate, flags}, sounds x {volume, tones, tones x {sample, volume, pan, bend down, bend up},
-/// grains, grains x {type, data, delay, tone, child, volume, pan}}, ADPCM data.
+/// grains, grains x {type, data, delay, tone, child, volume, pan, extra}}, ADPCM data.
 pub struct Bank {
     /// Decoded tone waveforms.
     pub samples: Vec<Sound>,
@@ -181,7 +181,7 @@ impl Bank {
         let u32_at = |o: usize| -> Result<usize> {
             Ok(u32::from_le_bytes(data.get(o..o + 4).context("truncated .mc3bank")?.try_into().unwrap()) as usize)
         };
-        if u32_at(4)? != 3 {
+        if u32_at(4)? != 4 {
             bail!("{}: .mc3bank version {} (re-export with `mc3de audio`)", path.display(), u32_at(4)?);
         }
         let count = u32_at(8)?;
@@ -209,8 +209,9 @@ impl Bank {
                     child: i32_at(pos + 16)?,
                     volume: i32_at(pos + 20)?,
                     pan: i32_at(pos + 24)?,
+                    extra: i32_at(pos + 28)?,
                 });
-                pos += 28;
+                pos += 32;
             }
             bank_sounds.push(BankSound { volume: volume as u8, tones: list, grains });
         }

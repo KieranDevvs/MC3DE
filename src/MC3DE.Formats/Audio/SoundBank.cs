@@ -20,9 +20,10 @@ public sealed record BankTone(int Sample, int Volume, int Pan, int BendDown = 0,
 /// 1/240 s ticks before the grain runs). <see cref="Tone"/> is the index in <see cref="BankSound.Tones"/> for a tone grain
 /// (type 1 or 9; −1 when its waveform is not found); for a child-sound grain (type 5) <see cref="Child"/> is the sound
 /// index in the same bank and <see cref="Volume"/> / <see cref="Pan"/> its play volume and pan (same encoding as a
-/// tone's). Grain semantics: docs/formats/audio.md "SCREAM grain sequencer".
+/// tone's); for an LFO grain (type 4) Child, Volume, Pan and Extra hold the 16-byte LFO record as four little-endian
+/// words. Grain semantics: docs/formats/audio.md "SCREAM grain sequencer".
 /// </summary>
-public sealed record BankGrain(int Type, int Data, int Delay, int Tone = -1, int Child = -1, int Volume = 0, int Pan = 0);
+public sealed record BankGrain(int Type, int Data, int Delay, int Tone = -1, int Child = -1, int Volume = 0, int Pan = 0, int Extra = 0);
 
 /// <summary>
 /// A SCREAM sound (what a .td name indexes): its volume (0-127), its tone grains in program order and the whole grain
@@ -119,6 +120,12 @@ public sealed class SoundBank
                     // SCREAM.IRX 0x5300: +0 volume, +4 pan, +0x0C sound index (every shipped one ≥ 0: same bank).
                     program.Add(new BankGrain(type, info, delay, Child: BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(rec + 0x0C)),
                         Volume: BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(rec)), Pan: BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(rec + 4))));
+                else if (type == 4 && rec + 0x10 <= _data.Length)
+                {
+                    // SCREAM.IRX 0x4464: the LFO record (index, target, setting, shape, duty, depth, flags, phase, step).
+                    int W(int k) => BinaryPrimitives.ReadInt32LittleEndian(_data.AsSpan(rec + 4 * k));
+                    program.Add(new BankGrain(type, info, delay, Child: W(0), Volume: W(1), Pan: W(2), Extra: W(3)));
+                }
                 else
                     program.Add(new BankGrain(type, info, delay));
             }

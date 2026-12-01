@@ -222,7 +222,20 @@ SBlk +0x34 table base (the bank's record area); for the others its three bytes a
   range = tone +0x08) or / 32767 (range = tone +0x09), relative to the tone's centre note (0xDF74 → SdNote2Pitch).
 - Shipped programs: 2,726 sounds in 283 banks; 791 are more than tones started together (random play 293, random
   pitch 281, LFO 276, child sounds 347 grains, loops 150, registers / tests / markers in impacts, surfaces and props).
-  Not ported: the LFOs and the voices' ADSR (a key-off ends the voice at once), GU-36.
+  Not ported: the voices' ADSR (a key-off ends the voice at once) and the stop section, GU-36.
+- LFOs (traced and ported, `Sequencer::modulation`): a sound has four (handler +0x54 + 0x30·k); SCREAM runs at most
+  10 at once (0x1C0C). Record (16 bytes, grain type 4): +0 LFO index, +1 target, +2 setting (the LFO a target 5 / 6
+  acts on), +3 shape, +4 u16 square duty, +6 u16 depth (1024 = full), +8 flags (bit 0 invert, bit 1 random start
+  phase), +0x0A u16 start phase, +0x0C u32 step; target 0 stops the LFO. Each tick (0x2108, in the timer routine
+  0xBEE0 right after the grains) and once at setup: x = phase >> 16 (0..2047), phase += 2·step (27-bit wrap), wave
+  by shape (table 0x10E50): 1 = trunc(32767·cos(2πx/2048)) (the table at 0xFE48 is exactly this), 2 = ±32767 by
+  duty, 3 = triangle from 0 (peak at 512, trough at 1536), 4 = saw (x·32767/1023, then −32767 + (x − 1024)·32767/1024),
+  5 = sample-and-hold (a new value each half). Targets (scale from 0x21A4): 1 volume: play volume +=
+  ((w − 32767)·(sound volume·depth >> 10)) >> 16 (only lowers it); 2 pan += w·(depth·45 >> 8) >> 15 degrees;
+  3 pitch += w·(depth·381 >> 6) >> 15 (1/128 semitones); 4 bend += w·(depth·32767 >> 10) >> 15; 5 the other LFO's
+  step = base + ((((base >> 8)·depth >> 10)·w >> 15) << 8); 6 the other's depth = base + ((base·depth >> 10)·w >> 15).
+  Shipped: 276 LFO grains, e.g. the bike engines (Cycle_*: LFO 0 a 10 Hz triangle on LFO 1's rate, LFO 1 an 18 Hz
+  triangle on volume).
 
 
 ## Tyre sounds (audWheel, traced from SLES_537.17)

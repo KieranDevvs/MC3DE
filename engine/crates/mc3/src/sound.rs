@@ -139,7 +139,7 @@ fn build_tone_set(b: &mut NamedBank, index: usize, sequenced: bool, depth: u32) 
     let program = b
         .programs
         .entry(index)
-        .or_insert_with(|| Arc::new(Program::new(snd.grains.clone(), snd.tones.iter().map(|t| (t.volume, t.pan)).collect())))
+        .or_insert_with(|| Arc::new(Program::new(snd.grains.clone(), snd.tones.iter().map(|t| (t.volume, t.pan)).collect()).with_volume(snd.volume as i32)))
         .clone();
     let tones = snd.tones.iter().map(|t| SeqTone { sound: b.bank.samples.get(t.sample).cloned(), bend: (t.bend_down, t.bend_up) }).collect();
     // Child sounds (grain type 5), built once; a cycle of children stops at depth 4.
@@ -178,8 +178,9 @@ struct SeqTone {
 struct SeqVoice {
     tone: usize,
     voice: VoiceId,
-    scale: f32,
-    pan: [f32; 2],
+    /// The tone's resolved volume (0-127) and pan (degrees).
+    volume: u8,
+    pan: i32,
 }
 
 /// A sound run by the SCREAM grain sequencer (`mc3_audio::scream`).
@@ -221,11 +222,38 @@ impl Sequenced {
         self.handle(audio, &ev);
     }
 
-    /// The tone's pitch factor for the sound's current bend (0xE014).
+    /// The tone's pitch factor for the sound's bend and LFO pitch modulation (0x5E1C → 0xE014).
     fn bend_pitch(&self, tone: usize) -> f32 {
-        let bend = self.state.as_ref().map_or(0, |s| s.bend);
+        let (bend, pitch) = self.state.as_ref().map_or((0, 0), |s| (s.effective_bend(), s.modulation.pitch));
         let (down, up) = self.tones.get(tone).map_or((0, 0), |t| t.bend);
-        scream::bend_factor(bend, down, up)
+        scream::bend_factor(bend, down, up) * 2f32.powf(pitch as f32 / (128.0 * 12.0))
+    }
+
+    /// A voice's amplitude scale: sound, tone and play volumes multiplied and squared by SCREAM (as for plain tone
+    /// sets); a volume LFO adds to the play volume (handler +0x30, in 0-127 units).
+    fn voice_scale(&self, tone_volume: u8) -> f32 {
+        let lfo = self.state.as_ref().map_or(0, |s| s.modulation.volume);
+        let play = ((127.0 * self.play_volume).round() + lfo as f32).clamp(0.0, 127.0) / 127.0;
+        (self.sound_volume * tone_volume as f32 / 127.0 * play).powi(2)
+    }
+
+    /// A voice's pan gains: the tone's pan + the parent grain's + a pan LFO's.
+    fn voice_pan(&self, pan: i32) -> [f32; 2] {
+        let lfo = self.state.as_ref().map_or(0, |s| s.modulation.pan);
+        mc3_audio::pan_gains((pan + self.pan_offset + lfo) as f32).map(|g| g * g.abs())
+    }
+
+    /// Sets every voice's level from the caller's level and the sound's state; drops voices that ended.
+    fn refresh(&mut self, audio: &Audio) {
+        let (volume, gain, pitch) = self.level;
+        let levels: Vec<(f32, f32, [f32; 2])> =
+            self.voices.iter().map(|v| (ToneSet::amp(volume, gain, self.voice_scale(v.volume)), pitch * self.bend_pitch(v.tone), self.voice_pan(v.pan))).collect();
+        let mut k = 0;
+        self.voices.retain(|v| {
+            let (a, p, g) = levels[k];
+            k += 1;
+            audio.set(v.voice, a, p, g)
+        });
     }
 
     fn handle(&mut self, audio: &Audio, events: &[Event]) {
@@ -234,11 +262,9 @@ impl Sequenced {
             match *e {
                 Event::KeyOn { tone, volume: v, pan } => {
                     let Some(sound) = self.tones.get(tone).and_then(|t| t.sound.clone()) else { continue };
-                    // Sound, tone and play volumes multiply and are squared by SCREAM (as for plain tone sets).
-                    let scale = (self.sound_volume * v as f32 / 127.0 * self.play_volume).powi(2);
-                    let pan = mc3_audio::pan_gains((pan + self.pan_offset) as f32).map(|g| g * g.abs());
-                    let voice = audio.play(&sound, Group::Effects, ToneSet::amp(volume, gain, scale), pitch * self.bend_pitch(tone), pan);
-                    self.voices.push(SeqVoice { tone, voice, scale, pan });
+                    let amp = ToneSet::amp(volume, gain, self.voice_scale(v));
+                    let voice = audio.play(&sound, Group::Effects, amp, pitch * self.bend_pitch(tone), self.voice_pan(pan));
+                    self.voices.push(SeqVoice { tone, voice, volume: v, pan });
                 }
                 // The mixer has no release envelope: a key-off ends the voice (the tones' ADSR is not ported).
                 Event::KeyOffAll | Event::KillAll => {
@@ -246,11 +272,7 @@ impl Sequenced {
                         audio.stop(v.voice);
                     }
                 }
-                Event::Bend(_) => {
-                    for v in &self.voices {
-                        audio.set(v.voice, ToneSet::amp(volume, gain, v.scale), pitch * self.bend_pitch(v.tone), v.pan);
-                    }
-                }
+                Event::Bend(_) | Event::Modulate => self.refresh(audio),
                 Event::Child { sound, volume: cv, pan } => {
                     let (offset, play, level) = (self.pan_offset, self.play_volume, self.level);
                     if let Some((_, c)) = self.children.iter_mut().find(|(k, _)| *k == sound) {
@@ -285,13 +307,7 @@ impl Sequenced {
             }
             self.handle(audio, &ev);
         }
-        let pitches: Vec<f32> = self.voices.iter().map(|v| pitch * self.bend_pitch(v.tone)).collect();
-        let mut k = 0;
-        self.voices.retain(|v| {
-            let alive = audio.set(v.voice, ToneSet::amp(volume, gain, v.scale), pitches[k], v.pan);
-            k += 1;
-            alive
-        });
+        self.refresh(audio);
         for (_, c) in &mut self.children {
             c.update(audio, volume, gain, pitch);
         }

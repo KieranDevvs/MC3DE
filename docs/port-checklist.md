@@ -357,9 +357,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       the load-screen clip pick keeps a private seed from the wall clock, because the frontend's per-frame draws
       that advance the seed before the first load are not ported; drawn from the shared seed it would be the same
       clip every launch. The sequence also differs wherever an unported system would have drawn
-- [ ] GU-36 SCREAM LFOs and envelopes: the grain sequencer is ported (F-102), but LFO grains (type 4, 276 in
-      shipped banks, e.g. the bike engines) only set up modulation whose per-tick effect is not traced, so they do
-      nothing; the tones' ADSR (tone +0x0A..+0x0D) is not applied, so a key-off or stop ends a voice at once instead of
+- [ ] GU-36 SCREAM envelopes: the grain sequencer and its LFOs are ported (F-102; LFOs traced 2026-12-01, audio.md);
+      the tones' ADSR (tone +0x0A..+0x0D) is not applied, so a key-off or stop ends a voice at once instead of
       releasing it. A sound's stop is immediate (the on-stop-marker section, 0x3E00, is not run). Child sounds take
       the parent's play volume × the grain's volume and the parent's pan + the grain's pan (the 0x3600 play pair; the
       parent volume passed on the stack at 0x5534 is not traced further).
@@ -748,7 +747,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [x] F-101 SBlk v3 sound banks (283 banks, 3,361 sounds, per-sound rates)
 - [x] F-102 Bank sound/grain semantics beyond tones: the SCREAM grain sequencer (240 Hz ticks, every handler of the
       table at 0x10E88, R250 rand, register / random tone fields, pitch bend ranges) is traced (audio.md "SCREAM grain
-      sequencer") and ported (`mc3_audio::scream`, bank export v3 with grain programs); LFOs and ADSR are GU-36
+      sequencer") and ported (`mc3_audio::scream`, bank export v4 with grain programs and LFO records); ADSR is GU-36
 - [x] F-103 Engine sound tables (`.td` 284 per car) and how RPM/load map to samples/pitch: `.td` = names → bank sound
       index + a keep-alive-when-silent flag (FUN_004481C0, audio.md); the band RPMs (Min/Max/Mid) and crossfade come
       from the vehAudio samples and are ported (`engine_sound`, FUN_002EBB20)
