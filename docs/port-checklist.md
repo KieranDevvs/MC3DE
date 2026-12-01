@@ -276,7 +276,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [x] F-76 Traffic tune (`tune/traffic`, `carspacing`), ped tune (`tune/ped`): `.density`, ambient `.vehicle`,
       `.mcambientwindow`, ped `.cal` / `.cagl` readers traced (traffic.md); `carspacing` has no reader in the game;
       using them is the traffic/ped AI (X-11)
-- [ ] F-77 Race editor data (`tune/raceeditor`)
+- [x] F-77 Race editor data (`tune/raceeditor`): one layout tune, `editor.parfileio` (race.md); the editor itself is
+      X-22, saved races X-21
 - [ ] F-78 Customisation tables (`.mccarcustom` 84, `.mcgarage` 96, `.colors`, paint/vinyl/rim/neon catalogues,
       prices)
 - [x] F-79 Stock car config (`.carcfg` 1,086 incl. presets) — wheel fields decoded

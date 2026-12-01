@@ -125,3 +125,12 @@ player's car when the world starts (several players are spread in a grid around 
 apart, per player count); race setup code rewrites point 0 (FUN_003D3A68, FUN_003D49D0, FUN_003DFA68).
 FUN_0051B618 places a car at (position, heading): it shifts it along the rotated local z by
 `bound+0x1C × 0.5 - bound+0x28` and sets the yaw. Engine: `mc3_assets::reset`, used for the spawn (GU-19).
+
+## Race editor layout: `tune/raceeditor/editor.parfileio` (fields FUN_0031AD88)
+
+The only race-editor data on the disc: text layout for the editor's menus. Registered names contain spaces, which
+the tune registry removes (tune.md), so they match the file's keys: `Text Scale` → `TextScale` f32 +0x4C,
+`Line Height` int +0x54, `Help Text Scale` f32 +0x50, `X Pos` int +0x44, `Y Pos` int +0x48, `RaceInfoHeight` int
++0x3C, `RaceInfo Y` int +0x40, `Text Color` vec4 +0x60. Shipped values: 0.54, 20, 0.73, 54, 100, 0, 81,
+(1, 0.788, 0.359, 1). User races are saved to and loaded from the memory card (`SaveRaceEditorData` /
+`LoadRaceEditorData`, X-21 / X-22).
