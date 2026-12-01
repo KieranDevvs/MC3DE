@@ -361,7 +361,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] X-16 HUD drawing and mini-map/GPS route planning
 - [ ] X-17 Cameras: chase/POV/replay/cutscene camera code
 - [ ] X-18 Audio engine: engine sound synthesis, 3D sound, music/radio, ducking
-- [ ] X-19 Particles (`.ptx` 40) and effects (smoke, sparks, glass, rain, nitrous flames)
+- [ ] X-19 Particles (`.ptx` 40) and effects (smoke, sparks, glass, rain, nitrous flames) (partial: `ptx` fields
+      traced (particles.md); emitter update / draw open)
 - [ ] X-20 Time of day, weather, lighting/HDR/glow post effects
 - [ ] X-21 Save data layout (memory card) and options
 - [ ] X-22 Replays and photo mode (if present), race editor
