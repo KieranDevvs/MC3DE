@@ -86,6 +86,8 @@ pub enum Pass {
     Sky,
     /// Normal blending with alpha test GREATER 0 (`road_reflector.shadert`: alpharef 0), drawn after the city.
     Translucent,
+    /// City prop libraries (FUN_0038BE98, passes 2 / 4 / 0x40): normal blend, alpha test GREATER AREF 0x2D, fog.
+    Prop,
 }
 
 #[derive(Clone, Debug)]
@@ -208,6 +210,7 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
                 "decal" => Pass::Decal,
                 "blend" => Pass::Blend,
                 "sky" => Pass::Sky,
+                "prop" => Pass::Prop,
                 _ => Pass::Default,
             })
             .unwrap_or_default();

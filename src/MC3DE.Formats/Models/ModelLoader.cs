@@ -20,7 +20,7 @@ public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, 
 /// </code>
 /// </summary>
 /// Sky: the "skyhat" meshes (object 0x7A0148: +4 -> name, +0x0C count, +0x10.. meshes), drawn first around the camera.
-public enum CityPass { Opaque, Decal, Additive, Blend, Sky }
+public enum CityPass { Opaque, Decal, Additive, Blend, Sky, Prop }
 
 /// <summary>A model assembled from a .type at one LOD level.</summary>
 public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnlyList<ModelPart> Parts, IReadOnlyList<string> Warnings)
@@ -304,7 +304,7 @@ public sealed class ModelLoader
                         F(e + 0x14), F(e + 0x18), F(e + 0x1C), 1);
                 }
                 int mesh = Reb(BitConverter.ToUInt32(data, type + 0xB4));
-                parts.Add(new ModelPart($"{path}@0x{mesh:x}", tm.Item1, world, tm.Item2));
+                parts.Add(new ModelPart($"{path}@0x{mesh:x}", tm.Item1, world, tm.Item2, CityPass.Prop));
                 placed++;
             }
         }

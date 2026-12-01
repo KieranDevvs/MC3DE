@@ -170,8 +170,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       constructor FUN_00362F10). Gamepads use the traced pad word (`Input::pad_buttons`). The keyboard follows the
       game's own PC map (`pc_controls_keyboard_only.map`): PAUSE keys (P) are start, POPUP_SELECT keys (Enter) are
       cross, and other mapped keys are plain pad changes (`Input::movie_key`). Volume is 1.0 (FUN_003A0630).
-- [ ] GU-29 City props (F-22) are drawn in the engine's default (alpha-tested, `Pass::Default`) pass: the prop
-      shaders' own render states are not traced
+- [ ] GU-29 City props (F-22): the prop renderer's begin FUN_0038BE98 is traced.
+      - Passes 2 / 4 / 0x40: blend set 0 (normal), ATST GREATER, AREF 0x2D (22/128), fog on. The engine draws props
+        in its own `Pass::Prop` (`fs_prop_pass`) after the opaque pass.
+      - Pass 8: raw ALPHA 0x01, ATST ALWAYS, AREF 0.
+      - Still interim: which pass each prop draws in (its type's lod flags `alpha` / `reflect` / `ground` are not
+        traced), so ground props that the game draws in pass 8 get the pass-2 states
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of

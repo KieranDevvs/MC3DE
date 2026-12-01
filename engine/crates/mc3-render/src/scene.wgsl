@@ -115,6 +115,17 @@ fn fs_blend_pass(in: VertexOut) -> @location(0) vec4<f32> {
 }
 
 @fragment
+fn fs_prop_pass(in: VertexOut) -> @location(0) vec4<f32> {
+    // City prop renderer begin (FUN_0038BE98), passes 2 / 4 / 0x40: blend set 0 (normal), ATST GREATER, AREF 0x2D
+    // -> (0x2D + (0x2D >> 7)) >> 1 = 22 of 128, fog on.
+    let c = shade(in);
+    if (c.a <= 22.0 / 128.0) {
+        discard;
+    }
+    return fogged(in, c);
+}
+
+@fragment
 fn fs_translucent(in: VertexOut) -> @location(0) vec4<f32> {
     // road_reflector.shadert: ps2blend Cs Cd As Cd (normal blend), alpharef 0 (GREATER).
     let c = shade(in);
