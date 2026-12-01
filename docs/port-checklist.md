@@ -196,7 +196,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       the engine's unlit vertex colours already match). Still interim: the rail frustum test FUN_00531710 (camera
       near / far +0x13C / +0x140 and four side planes +0x14C..+0x168) uses the engine's view-projection planes
       instead of the game camera's; the occluder test FUN_0039E8E0 (plane sets at frustum +0x8A0, true = occluded)
-      waits on the occlusion data (F-37), so no rail is occluded; and whether the debris is fogged is not traced
+      waits on the occlusion data (F-37), so no rail is occluded; and whether the debris is fogged: the fog switch is
+      traced (FUN_0052EE00 sets bit 0x8 of the draw-state word, which VU program 20 tests for per-vertex fog with the
+      mem 32 parameters, vu1.md), but the debris draw (FUN_001CEED0's state set-up) does not call it, so it inherits
+      the previous drawer's setting, which is not traced
 - [ ] GU-27 Particle fog in the engine (`mc3::particlefog`): sprites are camera-facing quads whose half-size is
       `m_particleSize`, drawn without depth write. Traced: the blend mode (0 / 2) and the UVs — the sprite drawers
       FUN_0052D098 / FUN_0052CD60 take an n × n tile-grid size (UV table DAT_0061C450[n]) and the fog passes 1, so

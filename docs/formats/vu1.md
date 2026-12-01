@@ -118,3 +118,16 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
     drawn into it is not traced;
   - the exact second texgen set;
   - the mem 792 table (GU-12 / R-11).
+
+## Program 20: the immediate-mode renderer's state word and fog
+
+The EE draw-state API (FUN_0052EC98.., state in DAT_00715CA0..DAT_00715CBC) uploads its flag word with FUN_0052F3F8:
+`UNPACK V4-32` 0x6C014021 → VU mem 33 = (DAT_00715CA4, DAT_00715CA0, DAT_00715CBC, DAT_00715CB8 as 0 / 1 / value|3).
+Program 20's entry 0 (0x08) copies mem 33 to mem 34; its draw entry tests mem 34.x:
+- bit 0x8 (set / cleared by **FUN_0052EE00(on)**, 0x52EE1C / 0x52EE38): **per-vertex fog** (0x57..0x9F): for each
+  vertex, w = clamp((w − mem 32.x) · mem 32.y, mem 32.z, 255) (`maxz`, `minii` I = 255), `ftoi4`, merged into the
+  vertex's w word; mem 32 holds the fog parameters;
+- 0x30 (0x24): the alternative path at 0x17E; 0x2 (0x38): scale the batch's xy by mem 34.w before the kick;
+  0x4000 (0xA7 / 0x59): selects mem 37 instead of mem 36 (clipper) and the fog path's branch at 0x64;
+- bit value 4 (FUN_0052E8A0) is not tested in program 20.
+
