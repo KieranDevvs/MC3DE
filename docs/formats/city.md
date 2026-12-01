@@ -284,6 +284,19 @@ lights:
 `m_globalLightMod` +0x128, `mLightAttenuation` +0x12C, `mLightFalloff` +0x130, `Brightness` +0x134, `Hue` +0x138,
 `Saturation` +0x13C, `Value` +0x140 (all f32 unless noted).
 
+### Colour table (Hue / Saturation / Value)
+
+The city root's +0x30 points at 256 source colours (vec4) and +0x2C at 256 destination colours. City_Fixup and
+the variant reload FUN_00257898 call FUN_00257720, which for each entry converts RGB to HSV (FUN_00244BD0), scales
+H, S and V by the variant's `Hue`, `Saturation` and `Value` (parFileIO +0x138 / +0x13C / +0x140; the lighting block
+sits at env +0x40, read through DAT_00615B40 +0x178..+0x180), clamps each to ≤ 1, converts back (FUN_00244CE8),
+lifts c·(1 − k) + k with k = DAT_006146F8 (0.0 in the image, no writer, so no change) and stores the destination
+(alpha copied). City_Fixup publishes the destination as DAT_0070FA40 with a dirty flag DAT_0070FA3C; the mesh draw
+FUN_002A98C8 then uploads it (FUN_002ACF48: 256 quads to VU memory DAT_00615D98 = 0x300, when DAT_00615D00 = 1,
+never written; DAT_00615E18 = 1 splits it into two 128-quad halves), and FUN_002ACE18 picks a colour's nearest
+entry (4-D distance over the table) in the mesh code FUN_002AB0C0. The VU programs' use of the table and whether
+the exported vertex colours go through it are not traced. `Brightness` (+0x134) has no reader found.
+
 The point lights come from object light definitions (0xB0 bytes each: exponent +0x10, range +0x14, colour +0x30,
 squared range +0xAC), instantiated per placed object by FUN_0038F510 (count at type +0x97, definitions at +0xB0;
 called from the object-type constructors around 0x5C32E8..0x5C55E8) and added to the grid with FUN_00259608.

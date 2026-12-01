@@ -856,8 +856,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       reflection passes (`train.shadert` passes 1 / 2 with white `none` textures and inherited `dir` lighting, GU-22)
 - [ ] R-14 Sky dome, fog (per time/weather), time-of-day colour grading (F-40/41) (partial: sky hat meshes drawn
       around the camera; distance fog and clear colour from `<variant>.parfileio` / `skyhat_<variant>.parfileio`.
-      Fog is traced (GU-08: linear, capped at fog_clamp). Open: skyhat layer0..7 (always 0; scroll?), the global
-      Brightness/Hue/Saturation/Value filter, lighting parameters; the per-variant mcColorFilter is drawn (F-40))
+      Fog is traced (GU-08: linear, capped at fog_clamp). Hue / Saturation / Value are not a screen filter: they
+      recolour the city's 256-entry colour table at load (FUN_00257720, city.md "Colour table"); Brightness has no
+      reader found. Open: applying that table (its VU-side lookup and whether the exported vertex colours are
+      table-mapped are not traced), skyhat layer0..7 (always 0; scroll?), lighting parameters; the per-variant mcColorFilter is drawn (F-40))
 - [ ] R-15 Glow/bloom, light flares, starfield (`.mcglow`, `.mcfbglowparams`, `.mcstarfield`)
       (partial: `.mcfbglowparams` fields and blur kernel traced, pass chain outlined in docs/formats/glow.md)
 - [ ] R-16 Rain, wet roads, snow, particle fog; motion blur / sense-of-speed effect (`.mcsenseofspeed`)
