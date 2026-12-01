@@ -62,6 +62,39 @@ impl MovieFile {
     }
 }
 
+/// Pad input since the last update: whether the button word changed at all (press or release), and which buttons
+/// were newly pressed.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SkipInput {
+    pub changed: bool,
+    pub pressed: u32,
+}
+
+pub const START: u32 = 0x800;
+pub const CROSS: u32 = 0x40;
+
+/// FUN_00364A90's skip test. `elapsed` is the movie's clock (+0x408, 1/60 s per update). `boot` is the flag at
+/// 0x619B07: 1 in the executable's data, cleared only by the front-end screen constructor FUN_00362F10, so it is set
+/// for the boot movies. With `boot` set, `rockstar` cannot be skipped, `sdlogo` skips on any pad change after 4 s
+/// and `mc3intro` on any change after 0.5 s. Otherwise a new start or cross press skips after 0.5 s (strncmp
+/// prefixes of 8 / 6 / 8 characters, as in the game).
+pub fn should_skip(name: &str, boot: bool, elapsed: f32, input: SkipInput) -> bool {
+    if !input.changed {
+        return false;
+    }
+    let is = |p: &str| name.len() >= p.len() && name[..p.len()].eq_ignore_ascii_case(p);
+    if boot && is("rockstar") {
+        return false;
+    }
+    if boot && is("sdlogo") {
+        return elapsed > 4.0;
+    }
+    if is("mc3intro") {
+        return elapsed > 0.5;
+    }
+    input.pressed & (START | CROSS) != 0 && elapsed > 0.5
+}
+
 /// The 4:3 picture rectangle (x, y, w, h) centred in a `width` × `height` window.
 pub fn picture_rect(width: f32, height: f32) -> [f32; 4] {
     let (w, h) = if width * 3.0 > height * 4.0 { (height * 4.0 / 3.0, height) } else { (width, width * 3.0 / 4.0) };
@@ -78,6 +111,21 @@ pub fn resolve(name: &str, movies_dir: &Path) -> (PathBuf, PathBuf) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skip_rules_follow_fun_00364a90() {
+        let any = SkipInput { changed: true, pressed: 0 };
+        let start = SkipInput { changed: true, pressed: START };
+        assert!(!should_skip("rockstar", true, 10.0, start));
+        assert!(should_skip("rockstar", false, 1.0, start));
+        assert!(!should_skip("sdlogo", true, 3.9, any));
+        assert!(should_skip("sdlogo", true, 4.1, any));
+        assert!(should_skip("mc3intro", true, 0.6, any));
+        assert!(!should_skip("mc3intro", true, 0.4, any));
+        assert!(!should_skip("story/sgameint", true, 2.0, any));
+        assert!(should_skip("story/sgameint", true, 2.0, SkipInput { changed: true, pressed: CROSS }));
+        assert!(!should_skip("t180", false, 0.4, start));
+    }
 
     #[test]
     fn picture_is_4_3_and_centred() {

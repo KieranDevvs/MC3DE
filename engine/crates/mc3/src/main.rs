@@ -955,6 +955,9 @@ struct App {
     /// Movies still to play, and the one playing (K-04).
     movie_queue: std::collections::VecDeque<String>,
     movie: Option<Playing>,
+    /// Pad word last update and the keyboard's share of the skip input (FUN_00364A90).
+    movie_prev_pad: u32,
+    movie_keys: movie::SkipInput,
 }
 
 /// The movie on screen: its frames, the texture they are uploaded to, the clock and the soundtrack voice.
@@ -964,6 +967,8 @@ struct Playing {
     start: Instant,
     shown: Option<usize>,
     voice: Option<mc3_audio::VoiceId>,
+    /// The name the skip rule compares (file stem: `rockstar`, `sdlogo`, `mc3intro`, ...).
+    name: String,
 }
 
 impl App {
@@ -1020,7 +1025,8 @@ impl App {
                 _ => None,
             };
             log::info!("movie {name}: {} frames, {:.1} s", file.frames(), file.duration());
-            self.movie = Some(Playing { file, texture, start: Instant::now(), shown: None, voice });
+            let stem = mjv.file_stem().and_then(|s| s.to_str()).unwrap_or(&name).to_string();
+            self.movie = Some(Playing { file, texture, start: Instant::now(), shown: None, voice, name: stem });
         }
         true
     }
@@ -1037,6 +1043,18 @@ impl App {
 
     fn update(&mut self) {
         if self.movie_active() {
+            // FUN_00364A90: the pad word against last update's, plus the keyboard (Enter = start, Space = cross).
+            let pad = self.input.pad_buttons();
+            let mut input = std::mem::take(&mut self.movie_keys);
+            input.changed |= pad != self.movie_prev_pad;
+            input.pressed |= (pad ^ self.movie_prev_pad) & pad;
+            self.movie_prev_pad = pad;
+            // The front end never runs before these movies, so the boot flag 0x619B07 is still 1.
+            if let Some(p) = &self.movie {
+                if movie::should_skip(&p.name, true, p.start.elapsed().as_secs_f32(), input) {
+                    self.end_movie();
+                }
+            }
             return;
         }
         let now = Instant::now();
@@ -1177,10 +1195,17 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     match event.state {
-                        ElementState::Pressed if self.movie.is_some() => {
-                            // Interim (GU-28): any key skips the movie; the game's skip input is not traced.
+                        _ if self.movie.is_some() => {
+                            // Keys feed the movie skip test as pad changes (GU-28: Enter = start, Space = cross).
                             if !event.repeat {
-                                self.end_movie();
+                                self.movie_keys.changed = true;
+                                if event.state == ElementState::Pressed {
+                                    self.movie_keys.pressed |= match code {
+                                        KeyCode::Enter | KeyCode::NumpadEnter => movie::START,
+                                        KeyCode::Space => movie::CROSS,
+                                        _ => 0,
+                                    };
+                                }
                             }
                         }
                         ElementState::Pressed => {
@@ -1337,7 +1362,7 @@ fn main() -> Result<()> {
         let path = root.join("tune").join("controller").join("pc_controls_keyboard_only.map");
         controlmap::KeyboardMap::load(&path).map_err(|e| log::warn!("keyboard map: {e:#}")).ok()
     };
-    let mut app = App { input: input::Input::new(keymap), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), movie: None, args };
+    let mut app = App { input: input::Input::new(keymap), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

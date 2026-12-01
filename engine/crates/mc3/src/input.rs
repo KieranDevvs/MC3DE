@@ -33,6 +33,25 @@ impl Input {
         Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default() }
     }
 
+    /// The first gamepad's buttons as the game's pad word (DAT_006BB57C): ~(data[2] << 8 | data[3]) of the libpad
+    /// report, so L2 1, R2 2, L1 4, R1 8, triangle 0x10, circle 0x20, cross 0x40, square 0x80, select 0x100,
+    /// L3 0x200, R3 0x400, start 0x800, up 0x1000, right 0x2000, down 0x4000, left 0x8000. The layout agrees with
+    /// every default map (controls.md 4.4: GAS 64 = cross, BRAKE 128 = square, HORN 1024 = R3, IN_ZONE 512 = L3).
+    pub fn pad_buttons(&mut self) -> u32 {
+        let Some(g) = &mut self.gilrs else { return 0 };
+        while g.next_event().is_some() {}
+        let Some((_, pad)) = g.gamepads().next() else { return 0 };
+        use gilrs::Button::*;
+        [
+            (LeftTrigger2, 1), (RightTrigger2, 2), (LeftTrigger, 4), (RightTrigger, 8), (North, 0x10), (East, 0x20),
+            (South, 0x40), (West, 0x80), (Select, 0x100), (LeftThumb, 0x200), (RightThumb, 0x400), (Start, 0x800),
+            (DPadUp, 0x1000), (DPadRight, 0x2000), (DPadDown, 0x4000), (DPadLeft, 0x8000),
+        ]
+        .into_iter()
+        .filter(|(b, _)| pad.is_pressed(*b))
+        .fold(0, |w, (_, bit)| w | bit)
+    }
+
     pub fn controls(&mut self, keys: &HashSet<KeyCode>, dt: f32) -> Controls {
         let down = |k: &[KeyCode]| k.iter().any(|k| keys.contains(k));
         let map = &self.map;

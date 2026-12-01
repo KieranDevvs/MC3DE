@@ -30,8 +30,25 @@ For the engine, `--engine` also turns each video into `.mjv` (our format, `Imagi
 baseline JPEG (ffmpeg's MPEG-2 decode, `-q:v 2`). The `.m2v` is then deleted. The engine (`mc3::movie`) plays
 `<data>/movies/<name>.mjv` with `<name>.wav`, shown 4:3 on black at the stream's frame rate.
 
-The player loads subtitle text alongside each movie. FUN_00364758 opens `%s.txt` and `%s_h.txt` (`_tut` names
-reduced first) under the `moviepath` folder into two text objects. These are not shown yet (GU-28).
+FUN_00364758 also binds two textures as the movie's render targets (FUN_005A0070): `%s` and `%s_h`. The name has
+its `.txt` / `.pss` extension stripped and, when DAT_006E066A is 0, `_tut` appended. These are the
+`texture/movie_*.tex` entries, which let a movie play on a menu card. There are no movie subtitles.
+
+Skipping (FUN_00364A90, every update):
+
+- The movie clock +0x408 advances 1/60 s per update.
+- Nothing happens unless the pad word DAT_006BB588 (last frame) differs from DAT_006BB57C (now).
+- With boot flag 0x619B07 set (1 in the executable's data, cleared only by the front-end screen constructor
+  FUN_00362F10, so set for the boot movies):
+  - a name starting `rockstar` (strncmp 8) is never skipped;
+  - `sdlogo` (6) skips after 4 s on any change.
+- `mc3intro` (8) skips after 0.5 s on any change.
+- Every other movie skips after 0.5 s on a newly pressed start (0x800) or cross (0x40).
+- The pad word is ~(data[2] << 8 | data[3]) of the libpad report: L2 1, R2 2, L1 4, R1 8, triangle 0x10,
+  circle 0x20, cross 0x40, square 0x80, select 0x100, L3 0x200, R3 0x400, start 0x800, up 0x1000, right 0x2000,
+  down 0x4000, left 0x8000. This agrees with all the default maps (controls.md 4.4).
+
+When playback ends (FUN_003A0B70 returns 3), the movie stops the same way (FUN_00364A38).
 
 Video and audio are written without their PTS: both are taken to start at 0. In the files the first video and
 audio PTS are both about 0.045 s.

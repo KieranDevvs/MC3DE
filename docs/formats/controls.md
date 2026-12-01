@@ -383,7 +383,8 @@ STEER_AXIS 9/0 and STEER_AXIS_UP_DN 9/1 (left stick), GAS 6/64, BRAKE 6/128, RED
 HANDBRAKE 6/8, WEIGHT_XFER 6/4, NITRO 6/2, LOOKBACK 6/1, HEADLIGHTS 6/32, HORN 6/1024, HYDRAULICS 6/16384,
 IN_ZONE 6/512, SHIFT_* 0/0. Map B changes HANDBRAKE to 512 and IN_ZONE to 8. Map C uses GAS 8, BRAKE 4,
 HANDBRAKE 64, WEIGHT_XFER 32, NITRO 128, LOOKBACK 16 and has no REDUNDANT_GAS. The bit → physical button mapping
-of `DAT_006BB57C` was not traced (open question).
+of `DAT_006BB57C` is ~(data[2] << 8 | data[3]) of the libpad report (movies.md: start 0x800, cross 0x40, …),
+which fits these maps (GAS cross, BRAKE square, HANDBRAKE R1, HORN R3, IN_ZONE L3).
 
 ## 5. Summary: which actions feed which car value
 
