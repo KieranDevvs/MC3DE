@@ -33,5 +33,19 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
 - 0x0C..0x21 transforms the 4 × 4 matrix at VU memory 4..7 by the rows at 12..15 and stores the result at 20..23.
 - The body has `xgkick` at 0x28, then four at 0x176..0x1E4 (one per batch), then 0x1E9, 0x264, 0x266, 0x417,
   0x419, 0x43D, 0x44E and 0x46C. Each `xitop` reads the batch count.
-- Not traced further. This is the open part of GU-12 / R-11: how the paint map, the lit vertex colour and the
-  three passes combine.
+- **Batch setup (0x2B..0x7B):** reads the batch header (xitop vi5), checks bit 0 of mem 40.w, and culls the batch
+  sphere against clip planes (mem 43..50, `clipw`, flag mask 0x555) and the extra planes listed at mem 832/833.
+- **Positions (0x7C..0x9F):** integer vertex positions at +128 (itof0) − 127.5, scaled by the per-batch w (mem
+  792 + index & 0xF), plus the offsets at +86 scaled by vf1.x. This is a morph/skin offset, written to +84.
+- **Per-vertex loop (0xA5..0x10E, pipelined body 0xDA..0x104):**
+  - The normal (+2, itof0, × 1/128 via vf17.z) goes through mem 24..26 (vf7..vf9). Its three components are
+    clamped at 0 (`maxx`): three directional-light dot products.
+  - Colour = those dots through mem 28..31 (vf10..vf13: light colours plus ambient), clamped to ≤ 1 (`miniw`),
+    × mem 42 (vf18, the material colour), converted with `ftoi0`, stored at 0(vi7).
+  - Position: model → clip by mem 20..23 (vf1..vf4), `clipw` flags gathered, divided by Q, `ftoi4` to screen.
+  - Texture coordinates: view normal (mem 1..3 applied to the normal) × mem 53.x (vf19.x), plus w terms, plus
+    0.2 × the view position (`mulai` I = 0.2). The result goes through the texture matrix at mem 16..18
+    (vf14..vf16) and is divided by Q. This is the `texgen reflect` with the shader's scale / slide.
+  - A fog / alpha term vf5.w = (view z) × mem 53.w, clamped to [mem 53.y, mem 53.z].
+- Then 0x10F..0x46C emits the three passes (the `xgkick`s at 0x176..0x1E4, 0x1E9, 0x264 / 0x266 and the later
+  group). Which textures and colours each pass uses is still open (GU-12 / R-11).
