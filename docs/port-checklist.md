@@ -82,7 +82,7 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-16 carsim interim choices: the axle
       anti-roll (FUN_0026C190) runs after the tyres. No caller was found: the only reference is the axle vtable
       slot 0x62550C (+0x14), no jal targets it, and no loop over the car's axle list (+0x28 / +0x2C) or load of
-      car +0xF0 / +0xF4 calls slot +0x14 (only setup +0x0C, reset +0x10 and the destructor). It may never run on
+      car +0xF0 / +0xF4 calls slot +0x14 (only setup +0x0C, reset +0x10 and the destructor). Re-checked 2026-12-01: FUN_0026C190's address appears only at 0x62550C; no other vtable shares the axle's slots (0x26BDB8 / 0x26BE60 / 0x26BE10 occur once each); the slot +0x14 calls in the car-sim range 0x25D000–0x26E000 act on other components or refcounted objects; and every +0x14 call on an object loaded from +0xF0 / +0xF4 elsewhere is in UI code (0x34E800..0x37D294) or FUN_005BF380, which walks +0x130..+0xEC of an object whose vtable sits at 0x628968, not the car sim. It may never run on
       the PS2; the port keeps it until a call is found. Resolved: the steer sign (A(0) from
       the DualShock LX byte, 0 = left, so steer is positive right; FUN_0023F7B8 turns the wheels accordingly), the
       per-frame order (dispatcher FUN_002C3338), the force point (traced wheel centre), the moment reference
