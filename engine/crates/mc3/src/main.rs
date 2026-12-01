@@ -15,6 +15,7 @@
 //! Variant hotkeys: 1-4 city (Atlanta, Detroit, San Diego, Tokyo), T time of day, Y weather.
 //! Audio: [--audio <dir>] (default <scene dir>/audio, from `mc3de audio`) [--mute]; M next track, N music on/off.
 //! ```
+//! F3 toggles the debug overlay (fps, car, audio; `--overlay` puts it in a --shot).
 //! Fly controls: WASD move, Q/E down/up, hold right mouse to look, Shift fast, P prints the camera.
 //! Drive controls: see `input.rs`; C toggles chase/fly camera; Esc quits.
 
@@ -24,6 +25,7 @@ mod data;
 mod settings;
 mod controlmap;
 mod engine_sound;
+mod font;
 mod impact_sound;
 mod input;
 mod sound;
@@ -72,6 +74,7 @@ struct Args {
     sound_check: Option<String>,
     data: Option<String>,
     settings: settings::Settings,
+    overlay: bool,
 }
 
 fn floats(s: &str) -> Result<Vec<f32>> {
@@ -103,6 +106,7 @@ fn parse_args() -> Result<Args> {
         sound_check: None,
         data: None,
         settings,
+        overlay: false,
     };
     while let Some(a) = args.next() {
         let mut value = || args.next().with_context(|| format!("{a} needs a value"));
@@ -142,6 +146,7 @@ fn parse_args() -> Result<Args> {
             "--msaa" => out.settings.msaa = value()?.parse()?,
             "--render-scale" => out.settings.render_scale = value()?.parse()?,
             "--fxaa" => out.settings.fxaa = true,
+            "--overlay" => out.overlay = true,
             "--size" => {
                 let s = value()?;
                 let (w, h) = s.split_once('x').context("--size WxH")?;
@@ -534,7 +539,14 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     }
     game.sync(&renderer, &queue);
     let (w, h) = args.size;
-    let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, &game.frame(w as f32 / h as f32))?;
+    // --overlay draws the debug overlay (E-09) into the screenshot.
+    let mut ui = mc3_render::ui::UiLayer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
+    let sprites = if args.overlay {
+        load_overlay_font(&mut ui, &device, &queue, &game.scene_dir).map(|f| overlay_sprites(&f, 0.0, &game.status(), "")).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, &game.frame(w as f32 / h as f32), Some((&ui, &sprites)))?;
     let path = args.shot.as_deref().unwrap();
     image::save_buffer(path, &pixels, w, h, image::ColorType::Rgba8)?;
     println!("{} ({:?}): {} draw calls -> {path}", adapter.get_info().name, adapter.get_info().backend, renderer.draw_calls());
@@ -549,6 +561,24 @@ struct Gfx {
     config: wgpu::SurfaceConfiguration,
     targets: mc3_render::Targets,
     renderer: Renderer,
+    ui: mc3_render::ui::UiLayer,
+    /// The debug overlay font (E-09), when the exported fonts are present.
+    font: Option<font::Font>,
+}
+
+/// Debug overlay (E-09): frame rate, car state and audio status in the game's arial12 font, top-left.
+fn overlay_sprites(font: &font::Font, fps: f32, status: &str, audio: &str) -> Vec<mc3_render::ui::Sprite> {
+    let mut out = Vec::new();
+    let text = format!("{fps:.0} fps\n{status}\n{audio}");
+    // A one-pixel dark copy under the text keeps it readable on bright scenes.
+    font.layout(&text, 9.0, 9.0, 1.0, [0.0, 0.0, 0.0, 0.8], &mut out);
+    font.layout(&text, 8.0, 8.0, 1.0, [1.0, 1.0, 1.0, 1.0], &mut out);
+    out
+}
+
+fn load_overlay_font(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, data_dir: &std::path::Path) -> Option<font::Font> {
+    let dir = data_dir.join("strings").join("fonts");
+    font::Font::load(ui, device, queue, &dir, "arial12").map_err(|e| log::warn!("overlay font: {e:#}")).ok()
 }
 
 struct App {
@@ -560,6 +590,9 @@ struct App {
     looking: bool,
     last: Instant,
     title_timer: f32,
+    /// F3 debug overlay (E-09) and the smoothed frame rate it shows.
+    overlay: bool,
+    fps: f32,
     sound: Option<sound::GameAudio>,
     last_controls: Controls,
 }
@@ -588,7 +621,9 @@ impl App {
         renderer.fxaa = self.args.settings.fxaa;
         self.game.upload(&mut renderer, &device, &queue);
         let targets = renderer.create_targets(&device, config.width, config.height);
-        self.gfx = Some(Gfx { window, surface, device, queue, config, targets, renderer });
+        let mut ui = mc3_render::ui::UiLayer::new(&device, config.format);
+        let font = load_overlay_font(&mut ui, &device, &queue, &self.game.scene_dir);
+        self.gfx = Some(Gfx { window, surface, device, queue, config, targets, renderer, ui, font });
         Ok(())
     }
 
@@ -635,6 +670,9 @@ impl App {
             };
             sound.update(car, dt);
         }
+        if dt > 0.0 {
+            self.fps += (1.0 / dt - self.fps) * 0.1;
+        }
         self.title_timer += dt;
         if self.title_timer > 0.25 {
             self.title_timer = 0.0;
@@ -663,6 +701,13 @@ impl App {
             chase.aspect = aspect;
         }
         g.renderer.render(&g.device, &g.queue, &view, &g.targets, &self.game.frame(aspect));
+        if self.overlay {
+            if let Some(font) = &g.font {
+                let audio = self.sound.as_ref().map(|s| s.status()).unwrap_or_default();
+                let sprites = overlay_sprites(font, self.fps, &self.game.status(), &audio);
+                g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &sprites);
+            }
+        }
         g.queue.present(frame);
     }
 }
@@ -694,6 +739,7 @@ impl ApplicationHandler for App {
                         ElementState::Pressed => {
                             match code {
                                 KeyCode::Escape => event_loop.exit(),
+                                KeyCode::F3 if !event.repeat => self.overlay = !self.overlay,
                                 KeyCode::KeyP => {
                                     let c = self.game.fly;
                                     println!("--cam {:.1},{:.1},{:.1},{:.3},{:.3}", c.position.x, c.position.y, c.position.z, c.yaw, c.pitch);
@@ -836,7 +882,7 @@ fn main() -> Result<()> {
         let path = root.join("tune").join("controller").join("pc_controls_keyboard_only.map");
         controlmap::KeyboardMap::load(&path).map_err(|e| log::warn!("keyboard map: {e:#}")).ok()
     };
-    let mut app = App { input: input::Input::new(keymap), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, sound, last_controls: Controls::default(), args };
+    let mut app = App { input: input::Input::new(keymap), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, sound, last_controls: Controls::default(), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

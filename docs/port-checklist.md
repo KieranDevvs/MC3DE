@@ -317,7 +317,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       comes from `pc_controls_keyboard_only.map`), graphics quality options, in-game options screen (needs R-24))
 - [x] E-08 Logging, crash reports, panic handling (env_logger with `RUST_LOG`; panic hook logs and writes
       `mc3-crash.txt` with a backtrace beside the executable)
-- [ ] E-09 Debug overlay/console (fps, stats, toggles, teleport, time/weather switch)
+- [ ] E-09 Debug overlay/console (fps, stats, toggles, teleport, time/weather switch) (partial: F3 overlay with fps,
+      car state and audio in the game font (`--overlay` for shots); city/time/weather keys 1-4/T/Y exist. Open:
+      console, teleport)
 - [ ] E-10 Linux build and test; macOS optional
 - [ ] E-11 Entity/scene model for game objects (ECS or equivalent) chosen and documented
 - [ ] E-12 Scripting/data-driven layer for tune files (generic `AgeText` loader in Rust or pre-exported JSON)
@@ -360,7 +362,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       a post pass (post.wgsl), all in settings.json (E-07); widescreen: the game keeps the vertical FOV and uses the
       display aspect (16:9 option, FUN_00527DE0), which the engine does with any window aspect)
 - [ ] R-23 PS2 look parity mode vs enhanced mode (filtering, resolution of effects)
-- [ ] R-24 2D renderer for UI/HUD (sprites, text, vector shapes if the front end needs them)
+- [ ] R-24 2D renderer for UI/HUD (sprites, text, vector shapes if the front end needs them) (partial: sprite layer
+      `mc3-render/src/ui.rs` and the game fonts with the traced glyph layout (`font.rs`; `mc3de strings` exports
+      `strings/fonts/<font>.json` + page PNGs). Open: outline pages (`_NNs`), monospace mode, vector shapes / Flash
+      front end (X-15))
 - [ ] R-25 Video playback surface (F-110)
 - [ ] R-26 Performance target: 60+ fps at 4K on mid-range GPUs; GPU memory budget
 

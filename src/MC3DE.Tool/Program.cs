@@ -474,7 +474,7 @@ audio.SetAction(r =>
 
 // mc3de strings <ASSETS.DAT> <out>   every fonts/*.strtbl as <table>.<lang>.json ({ key: text })
 var stringsOut = new Argument<DirectoryInfo>("out") { Description = "Output directory." };
-var strings = new Command("strings", "Export the localised string tables (fonts/*.strtbl) as JSON per language.") { archiveArg, stringsOut };
+var strings = new Command("strings", "Export the localised string tables (fonts/*.strtbl) as JSON per language, and the fonts.") { archiveArg, stringsOut };
 strings.SetAction(r =>
 {
     using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
@@ -492,6 +492,36 @@ strings.SetAction(r =>
         }
         Console.WriteLine($"{name}: {table.Keys.Count} keys");
     }
+    // Fonts (fonttex glyph metrics + texture pages, docs/formats/strings.md) for the engine's 2D renderer:
+    // fonts/<font>.json and fonts/<font>_NN.png (and _NNs.png outline pages).
+    var fontDir = Path.Combine(outDir.FullName, "fonts");
+    Directory.CreateDirectory(fontDir);
+    int fonts = 0, pages = 0;
+    foreach (var e in archive.Entries.Where(e => e.Name.StartsWith("fonts/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".fonttex", StringComparison.OrdinalIgnoreCase)).DistinctBy(e => e.Name))
+    {
+        var font = MC3DE.Formats.Text.FontTex.Read(archive.Read(e));
+        string name = Path.GetFileNameWithoutExtension(e.Name).ToLowerInvariant();
+        var json = new
+        {
+            version = font.Version,
+            header = font.Header,
+            pages = font.PageCount,
+            glyphs = font.Glyphs.Select(g => new[] { g.Char, g.Page, g.X, g.Y, g.Width, g.Height, g.OffsetY, g.AdvanceAdjust }).ToArray(),
+        };
+        File.WriteAllText(Path.Combine(fontDir, name + ".json"), System.Text.Json.JsonSerializer.Serialize(json));
+        fonts++;
+        for (int k = 0; k < font.PageCount; k++)
+            foreach (var suffix in new[] { "", "s" })
+            {
+                var tex = archive.Entries.FirstOrDefault(t => t.Name.Equals($"fonts/texture/{name}_{k:D2}{suffix}.tex", StringComparison.OrdinalIgnoreCase));
+                if (tex is null) continue;
+                var t = MC3DE.Formats.Textures.Texture.Read(archive.Read(tex));
+                var (w, h) = t.MipSize(0);
+                MC3DE.Formats.Imaging.PngWriter.Write(Path.Combine(fontDir, $"{name}_{k:D2}{suffix}.png"), w, h, t.ToRgba(0));
+                pages++;
+            }
+    }
+    Console.WriteLine($"fonts: {fonts} ({pages} pages) -> {fontDir}");
 });
 
 // mc3de inventory <ASSETS.DAT> <out.md>   every file type with count, size, text/binary and decode status (P-05)
