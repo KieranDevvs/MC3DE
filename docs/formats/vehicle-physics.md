@@ -379,6 +379,8 @@ threshold on the contact normal), BB8 = 0.25, BBC = BC0 = 0, BC4 = 0.1.
   the midpoint of the front and rear axle mounts (FUN_0025EE00 step 1, under DAT_00615BA3, which the wrapper sets).
 - The spawn routine places that point at the ground hit + ModelOffset.
 - The world centre of mass is R·CenterOfMass (car +0x5C) + body position (FUN_0059CF50).
+- Mass and inertia (FUN_00579280): the inertia diagonal is the box inertia of InertiaBox (FUN_003A7B90:
+  m·(y²+z²)/12, m·(x²+z²)/12, m·(x²+y²)/12).
 - So in model space: COM = (ModelOffset.x, ModelOffset.y, axle midpoint z) + CenterOfMass. For the 350Z that is about
   (0, 0.815, mid + 0.25).
 

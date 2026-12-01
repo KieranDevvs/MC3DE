@@ -88,8 +88,8 @@ impl CarSim {
         CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, speed: 0.0, inputs: Inputs::default(), com }
     }
 
-    /// Rapier mass properties: mass, the tune's CenterOfMass, and box inertia of InertiaBox (FUN_00579280 /
-    /// FUN_003A7B90; the box formula m/12·(b² + c²) is the standard one, its use here inferred).
+    /// Rapier mass properties: mass, the centre of mass, and the box inertia of InertiaBox (FUN_00579280 →
+    /// FUN_003A7B90: m·(y²+z²)/12, m·(x²+z²)/12, m·(x²+y²)/12, verified in the disassembly).
     pub fn mass_properties(&self) -> MassProperties {
         let m = self.tune.mass;
         let [x, y, z] = self.tune.inertia_box;
