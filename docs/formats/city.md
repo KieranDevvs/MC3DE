@@ -358,6 +358,7 @@ A prop type's `+0xBC` points to its physics archetype (0 for lights, glows, card
 archetype +0x00 u32 kind (1; 3 for street lights, poles, trees), +0x04 tag 0x7B08E0 / 0x7A24B8, +0x0C -> bound,
           +0x10 type flags 0x402, +0x14 include flags 0xFFFFFFFF, +0x1C mass, +0x20 1 / mass,
           +0x24 angular inertia (vec3), +0x30 its inverse, +0x3C 2.0
+          kind 3 also: +0x90 s16 30, +0x92 s16 (1: trees and `breakwin`), +0x94 f32 (0.2 lights, -1 trees)
 bound     +0x04 u8 type (switch FUN_0046CB28), +0x08 AABB min, +0x14 max, +0x20 centroid offset, +0x2C CG offset,
           +0x38 radius
   type 1  capsule (FUN_0047AA98): +0x4C radius, +0x50 cylinder length along Y, +0x54 material (global id)
@@ -373,6 +374,15 @@ material 14 is `prop` in `physicslist.txt`. Atlanta midnight: 69 archetypes on 4
 can 50 (inertia 18.7, 4.08, 18.7), vending machine 100, bus stop 150, street lights 50 – 100. Most are a composite
 holding one capsule or box. `mc3de propphysics` (and `mc3de world`, per variant) writes
 `<variant>_props_physics.json`; `mc3::props` turns it into bodies.
+
+Collision callbacks (prop instance sub-object at +0x20, vtables 0x62CAE8 class 9 / 0x62C9D8 class 10; entries 18 – 20
+call FUN_003888C0 / FUN_003889D0 / FUN_00389FD0 on the instance):
+- FUN_003888C0 (contact pre-process): while the instance state +0x2F is 0 and the archetype is kind 3 with
+  +0x94 ≥ 0, writes +0x94 into each contact of the list.
+- FUN_003889D0 (after a hit): for prop types with +0x4D in 9 – 12 or 23 – 26 it applies the impulse to the
+  instance's sub-parts (+0x14, count +0x2E) and accumulates it at +0x54; types with +0x4C set play the break
+  effects past the speed at (type +0x38 / +0x48) +0x0C. Finally a kind-3 archetype with +0x92 == 1 sets state 2
+  and is handed back to the level as inactive (level vt+0x20): trees never get knocked over.
 
 ### `tune/effects/<city>_<time>_<weather>.mccolorfilter`
 

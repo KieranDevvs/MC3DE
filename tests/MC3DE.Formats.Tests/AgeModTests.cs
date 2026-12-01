@@ -142,5 +142,9 @@ public class PropLoadTests
         Assert.Equal(7.0f, cap.Length, 0.01f);
         Assert.Equal(3.5f, cap.Local.M42, 0.001f);
         Assert.All(archetypes, x => Assert.NotEmpty(x.Shapes));
+        // Trees stay put (kind 3, +0x92 == 1); street lights (kind 3, +0x92 == 0) can be knocked over.
+        Assert.True(archetypes.Single(x => x.Name == "a_prop_alpha_tree_01x").StaysPut);
+        Assert.False(pole.StaysPut);
+        Assert.False(trash.StaysPut);
     }
 }

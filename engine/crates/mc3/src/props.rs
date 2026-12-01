@@ -26,6 +26,9 @@ struct Archetype {
     #[allow(dead_code)]
     name: String,
     mass: f32,
+    /// Trees: the game re-deactivates them on contact (FUN_003889D0), so they never move.
+    #[serde(default)]
+    fixed: bool,
     inertia: [f32; 3],
     #[serde(default)]
     offset: [f32; 3],
@@ -119,7 +122,7 @@ impl Props {
             let placement = matrix(&b.matrix);
             let (t, r) = pose_of(placement);
             let inertia = Vec3::from(arch.inertia);
-            let body = RigidBodyBuilder::dynamic()
+            let body = if arch.fixed { RigidBodyBuilder::fixed() } else { RigidBodyBuilder::dynamic() }
                 .pose(Pose::from_parts(t, r))
                 .additional_mass_properties(MassProperties::new(Vec3::from(arch.offset), arch.mass, inertia))
                 .sleeping(true);

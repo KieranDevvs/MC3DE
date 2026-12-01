@@ -16,7 +16,10 @@ public sealed record PropShape(int Type, Matrix4x4 Local, BoundGeometry? Geometr
 /// <summary>A prop type's physics archetype (type +0xBC): mass, inertia and its shapes.</summary>
 /// <param name="Offset">The top bound's +0x20 vector (the AABB-centre-like offset; the engine uses it as the centre of
 /// mass, GU-30).</param>
-public sealed record PropArchetype(string Name, int Kind, float Mass, Vector3 Inertia, Vector3 Offset, IReadOnlyList<PropShape> Shapes);
+/// <param name="StaysPut">Kind-3 archetypes whose s16 at +0x92 is 1 (trees): the collision callback FUN_003889D0 sets
+/// the instance's state +0x2F to 2 and hands it back to the level as inactive (level vt+0x20), so they are never
+/// knocked over.</param>
+public sealed record PropArchetype(string Name, int Kind, float Mass, Vector3 Inertia, Vector3 Offset, IReadOnlyList<PropShape> Shapes, bool StaysPut = false);
 
 /// <summary>A placed library instance with a physics archetype.</summary>
 /// <param name="Index">Position in its class list; with the class, the key of the city scene's render instance
@@ -28,7 +31,9 @@ public sealed record PropBody(int Archetype, int Class, int Index, Matrix4x4 Wor
 /// <code>
 /// prop type +0xBC -> archetype: +0x00 u32 kind (1, or 3 for street lights, poles, trees), +0x04 tag (0x7B08E0 /
 ///   0x7A24B8), +0x0C -> bound, +0x10 type flags 0x402, +0x14 include flags 0xFFFFFFFF, +0x1C mass, +0x20 1 / mass,
-///   +0x24 angular inertia vec3, +0x30 its inverse, +0x3C 2.0
+///   +0x24 angular inertia vec3, +0x30 its inverse, +0x3C 2.0; kind 3 also +0x90 s16 30, +0x92 s16 (1 = trees:
+///   re-deactivated when hit, FUN_003889D0), +0x94 f32 (0.2 lights, −1 trees; FUN_003888C0 writes it into each
+///   contact while the instance is untouched)
 /// bound (switch FUN_0046CB28 on the byte at +0x04): +0x08 AABB min, +0x14 max, +0x20 centroid offset, +0x38 radius
 ///   type 1 capsule (FUN_0047AA98): +0x4C radius, +0x50 cylinder length along Y, +0x54 material id
 ///   type 2 box (FUN_0046D808): polygon layout (8 vertices, 6 quads inline at +0x80 / +0xE0); +0x70 the box size
@@ -52,7 +57,9 @@ public static class PropPhysics
         if (bound < 0x80 || bound + 0x80 > data.Length) return null;
         var shapes = new List<PropShape>();
         AddShapes(data, bound, Matrix4x4.Identity, Reb, shapes, 0);
-        return new PropArchetype(name, (int)U32(data, a), F(data, a + 0x1C), V3(data, a + 0x24), V3(data, bound + 0x20), shapes);
+        int kind = (int)U32(data, a);
+        bool staysPut = kind == 3 && a + 0x94 <= data.Length && BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(a + 0x92)) == 1;
+        return new PropArchetype(name, kind, F(data, a + 0x1C), V3(data, a + 0x24), V3(data, bound + 0x20), shapes, staysPut);
     }
 
     private static void AddShapes(byte[] data, int bound, Matrix4x4 local, Func<uint, int> Reb, List<PropShape> shapes, int depth)
