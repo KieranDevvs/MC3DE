@@ -121,6 +121,38 @@ public static class CarDefinition
     }
 
     /// <summary>
+    /// A two-wheeler's per-wheel width value v (front, rear) the parts draw FUN_00304278 multiplies into the tyre and rim
+    /// width (x row × 0.89 × 4v): the vehicle model object (pack root +0x08) → wheel bone record (+0x3824 / +0x3828, bone
+    /// index +8) → model +0xDC → +8 (0x44-byte records by bone index) → record +0x40 → +0x24. Null when any link is
+    /// missing (the game then reads DAT_00708268).
+    /// </summary>
+    public static (float Front, float Rear)? ReadBikeWheelWidths(byte[] data)
+    {
+        if (data.Length < 0x90) return null;
+        uint baseAddr = U32(data, 0);
+        int Ptr(int at)
+        {
+            if (at < 0 || at + 4 > data.Length) return -1;
+            uint p = U32(data, at);
+            long o = (long)p - baseAddr + 0x80;
+            return p == 0 || o < 0x80 || o + 4 > data.Length ? -1 : (int)o;
+        }
+        int m = Ptr(0x88);
+        if (m < 0 || m + 0x3830 > data.Length || BitConverter.ToInt32(data, m + 0x3814) != 2) return null;
+        int dc = Ptr(m + 0xDC), arr = dc < 0 ? -1 : Ptr(dc + 8);
+        float? V(int key)
+        {
+            int bone = Ptr(m + key);
+            if (bone < 0 || arr < 0) return null;
+            int obj = Ptr(arr + BitConverter.ToInt32(data, bone + 8) * 0x44 + 0x40);
+            if (obj < 0 || obj + 0x28 > data.Length) return null;
+            float v = BitConverter.ToSingle(data, obj + 0x24);
+            return float.IsFinite(v) && v > 0 ? v : null;
+        }
+        return V(0x3824) is { } f && V(0x3828) is { } r ? (f, r) : null;
+    }
+
+    /// <summary>
     /// Fallback for cars without "axleN" names: the wheel block is four (x, y, z) triplets 28 bytes apart,
     /// ordered left/right front then left/right rear (x mirrored per axle, equal heights, axles at -Z and +Z).
     /// </summary>

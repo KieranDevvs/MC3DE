@@ -329,13 +329,13 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-35 Shared rand(): the game draws from one seed (DAT_006D5558: the exhaust smoke puff and backfire draw in
       FUN_002ED808, the music pick, the load-screen clip, …) while the engine keeps a separate sequence per system
       (`sound::GameRand` instances), so the draws are not the game's exact sequence
-- [ ] GU-33 Bike tyre size: resolved: the draw object's +0x14 is the vehicle model object M from the car pack, and
+- [x] GU-33 Bike tyre size: resolved: the draw object's +0x14 is the vehicle model object M from the car pack, and
       its +0xE4 byte is pack data, 1 on the 15 two-wheelers and 0 on the 79 cars; with it set, the setup FUN_002F6BF8
       stores the scales (1, 2·y, 2·y), y = the wheel bone's rest height (whl_front from M+0x3824, whl_rear from
       M+0x3828, bone matrix element 10), which the draw (0x2F85F0) uses for the front / rear tyre: the tyre's radius
       is the hub height at the model's own width (the export does this; e.g. the Aprilia 0.573 / 0.617). The setup
       then copies the rear bone's rest matrix over the front one's (FUN_002F6BF8, after the front scale), not
-      followed further. Still interim: the bike rims are seated like the cars' (outer faces flush). Traced so far (the
+      followed further. Bike rims and widths traced (the
       per-wheel matrices in FUN_002F8580): with +0xE4 set, the camber (+0x12EC / +0x12F0) and the tyre offset
       (+0x12DC / +0x12E0) are forced to 0 and the (1, 2y, 2y) scale multiplies the wheel bone's spin matrix (the
       rotation by the wheel angle +0x13C) instead of the wheel frame as on cars; the right-side array M+0x3844 is
@@ -349,9 +349,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       for both the tyre (+0xC4 / +0xC8) and the rim (+0xCC), and the rim's radial rows × vehicle +0x11D4 = 0.85
       for choppers (vehicle class 5, FUN_004B21D0 on model +0x3818) or +0x11D0 = 0.7 otherwise (constants set by
       the car setup at 0x2C59E8; they match the chopper / street-bike tyres' inner / outer ratios), so the bike rim
-      fills the tyre's opening. Open: v = +0x24 of the object at record +0x40 of model +0xDC → +8 (0x44-byte
-      records by the wheel's bone index; DAT_00708268 when null), so the bike tyre / rim width and the rims stay as
-      exported (tyre width 1, rim flush-seated)
+      fills the tyre's opening. v = +0x24 of the object at record +0x40 of model +0xDC → +8 (0x44-byte records by the
+      wheel's bone index; the model is pack root +0x08), read by `CarDefinition.ReadBikeWheelWidths` (Aprilia front
+      0.08, rear 0.11). The export now builds bike tyres and rims this way (the bike list is front, rear; class from
+      `vehicle.lst`)
 - [x] GU-32 Camera effects (K-02) gate conditions, traced (camera.md "Camera effects"): car +0x15C bit 2 (special
       modes, 0 in free driving), DAT_006199F0 +4 == 3 (the game state machine's pause), the player +0xEC object
       (+0x2C 0 / +0x30 −1 at start); during a transition the effects apply to the blended transition camera

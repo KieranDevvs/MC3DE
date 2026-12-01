@@ -372,6 +372,9 @@ public sealed class ModelLoader
         // Wheels: tyre and rim from the shared tire.ppf/rim.ppf, chosen and sized by the car's stock .carcfg
         // (rim diameter, tyre model/profile/width per axle), placed at each axle and mirrored for the right side.
         var wheels = CarDefinition.FindWheelPositions(data);
+        var bikeWidths = CarDefinition.ReadBikeWheelWidths(data);
+        // Vehicle class 5 (chopper, `tune/vehicle/vehicle.lst`) selects the bike rim's radial scale 0.85, else 0.7.
+        bool chopper = Exists("tune/vehicle/vehicle.lst") && VehicleListClass(System.Text.Encoding.Latin1.GetString(ReadFile("tune/vehicle/vehicle.lst")), carName) == "CHOPPER";
         var cfgPath = $"tune/vehicle/customdata/{carName}.carcfg";
         var cfg = Exists(cfgPath) ? CarConfig.Read(ReadFile(cfgPath)) : null;
         if (cfg is null) warnings.Add("No .carcfg; wheel sizes estimated from the axle height.");
@@ -381,7 +384,8 @@ public sealed class ModelLoader
             if (rim is null) warnings.Add("No rim found.");
             foreach (var w in wheels)
             {
-                int axle = w.Z >= 0 ? 0 : 1;                                   // +Z is the front
+                // +Z is the front on cars; a bike's list is (front, rear) from FindBikeWheels (its front sits at −Z).
+                int axle = wheels.Count == 2 ? wheels.ToList().IndexOf(w) : w.Z >= 0 ? 0 : 1;
                 int tyreSlot = wheels.Count == 2 ? cfg?.BikeTyreSlot ?? 88 : cfg?.TyreSlot(axle) ?? 0;
                 if (tyreSlot >= Ppf("resources/vehicle/tire.ppf").Slots.Count) tyreSlot = 0;
                 var tslot = LoadSlot("resources/vehicle/tire.ppf", tyreSlot);
@@ -394,7 +398,15 @@ public sealed class ModelLoader
                 // (CarConfig.TyreWidth / TyreDiameter). Without a config the axle height is taken as the radius.
                 float radial = cfg is not null ? cfg.TyreDiameter(axle) : outer > 0 ? w.Y / outer : 1;
                 float widthScale = cfg is not null ? 2 * cfg.TyreWidth(axle) : radial;
-                if (wheels.Count == 2)
+                if (wheels.Count == 2 && bikeWidths is { } bw)
+                {
+                    // Bikes: the parts draw (FUN_00304278, +0xE4 set) multiplies the joint's x row by the car setup's
+                    // constant 0.89 (vehicle +0x11D8, 0x2C59F0) × 4v for both tyre and rim, and the joint is (1, 2y, 2y)
+                    // (FUN_002F6BF8): the tyre's radius is the hub height.
+                    radial = 2 * w.Y;
+                    widthScale = 0.89f * 4 * (axle == 0 ? bw.Front : bw.Rear);
+                }
+                else if (wheels.Count == 2)
                 {
                     // Bikes: the vehicle model's +0xE4 byte is 1 (0 on every car), so the draw (0x2F85F0) uses the scales
                     // the setup FUN_002F6BF8 stores: (1, 2·y, 2·y) with y the wheel bone's rest height (whl_front from
@@ -407,6 +419,13 @@ public sealed class ModelLoader
                 parts.Add(tp with { Transform = t });
 
                 if (rim is not { } rp) continue;
+                if (wheels.Count == 2 && bikeWidths is not null)
+                {
+                    // Bike rim: the tyre's matrix with its radial rows × vehicle +0x11D4 = 0.85 (chopper) or +0x11D0 = 0.7.
+                    float rr = radial * (chopper ? 0.85f : 0.7f);
+                    parts.Add(rp with { Transform = Matrix4x4.CreateScale(widthScale, rr, rr) * mirror * Matrix4x4.CreateTranslation(w) });
+                    continue;
+                }
                 if (cfg is not null && wheels.Count != 2)
                 {
                     // The car parts draw (FUN_00304278, 0x3046EC / 0x30591C) draws the rim (model +0xCC) with the wheel's
@@ -433,6 +452,22 @@ public sealed class ModelLoader
         else warnings.Add("Wheel positions not found.");
 
         return new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) { SpawnShift = CarDefinition.ReadSpawnShift(data), DrivingRumble = CarDefinition.ReadDrivingRumble(data) };
+    }
+
+    /// <summary>The `Class` of a vehicle's `Vehicle { Name … Class … }` block in `vehicle.lst` (upper case), or null.</summary>
+    internal static string? VehicleListClass(string text, string name)
+    {
+        int at = text.IndexOf(name, StringComparison.OrdinalIgnoreCase);
+        while (at >= 0)
+        {
+            int end = text.IndexOf('}', at);
+            string block = end < 0 ? text[at..] : text[at..end];
+            var line = block.Split((char)10).Select(l => l.Trim()).FirstOrDefault(l => l.StartsWith("Class", StringComparison.Ordinal));
+            if (line is not null && text[..at].TrimEnd().EndsWith("Name", StringComparison.Ordinal))
+                return line["Class".Length..].Trim().ToUpperInvariant();
+            at = text.IndexOf(name, at + name.Length, StringComparison.OrdinalIgnoreCase);
+        }
+        return null;
     }
 
     /// <summary>City instance objects: { vtable, centre x y z, radius, ptr, LOD mesh pointers... }.</summary>

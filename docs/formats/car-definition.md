@@ -136,7 +136,10 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
   radial rows are multiplied by the profile's rim-to-tyre ratio (FUN_002CA708 → DAT_00669840; 0x3046EC left,
   0x30591C right), and the brake (+0xD0) scaled by min(rim inches, cap) × 0.0254. The rim meshes are normalised like
   the tyres (radius 0.5, width 0.5, centred), so the rim shares the tyre's centre and width and its diameter is
-  diameter × ratio = `RimSize` inches × 0.0254. The export does this for cars; bikes keep a flush-seated rim (GU-33).
+  diameter × ratio = `RimSize` inches × 0.0254. The export does this for cars. On bikes (+0xE4 set) the same draw multiplies the joint's x row by 0.89 × 4v for tyre
+  and rim (v = +0x24 of the object at record +0x40 of model +0xDC → +8, by the wheel's bone index; model = pack root
+  +0x08) and the rim's radial rows by 0.85 (chopper, class 5) or 0.7, constants the car setup stores at vehicle
+  +0x11D0..+0x11D8 (0x2C59E8).
 - Rim batches use an `UNPACK S-32` header (`[scale, runtime address]`) instead of `V4-32`; otherwise the
   same compiled-mesh format.
 - Without a config, the rim slot whose texture names contain the car ID (e.g. `whld_rm_cobalt_05_M`) is used.
