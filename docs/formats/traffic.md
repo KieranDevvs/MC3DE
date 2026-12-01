@@ -35,9 +35,40 @@ Columns are therefore `pool size` + one weight per area (7 areas in Atlanta: `a_
 `a_mt`, `a_ug`, `a_we`). Vehicles listed before `Large` are present with zero weights (special vehicles: cops,
 ambulances, trucks used by other systems).
 
+## Ambient vehicle tune: `tune/traffic/<va>.vehicle` (fields FUN_00221BC0)
+
+A `vehicle` tune per traffic vehicle. Fields (all f32 unless noted): `CenterOfSim` +0x68, `CenterOfGravity` +0x6C,
+`TireGrip` +0x70, `SuspensionTension` +0x74, `SuspensionDamping` +0x78, `SuspensionTravel` +0x7C, `TireTension`
++0x80, `TireDamping` +0x84, `TireStretch` +0x88, `SpeedCoeff` +0x8C, `ImpulseLimit` +0x90, `CollideFriction` +0x94,
+`CollideElasticity` +0x98, `DrawDistance` +0x1F8, `BodyColorTune` 8 × vec3 +0x1FC. Sound blocks `SoundDrive`
+(+0x9C), `SoundWhoosh` (+0xD8), `SoundMusic` (+0x114, plus `SoundMusicChance` +0x18C), `SoundSqueal` (+0x150),
+each `{ SoundName (string, 32) Flag (int) MinVelocity MaxVelocity InnerRadius OuterRadius Volume {…} Pitch {…} }`
+(Volume / Pitch are curve objects registered by their own class: `MinX MaxX MinY MaxY Series0 { X0 Y0 … }`).
+Then `SoundHornLoop` (string) +0x190, `SoundHornVolume` +0x1B0, `SoundHornInnerRadius` +0x1B4,
+`SoundHornOuterRadius` +0x1B8, `SoundHornRolloff` +0x1BC, `SoundSkid` (string) +0x1C0, `SoundSkidPitchScale`
++0x1E0, `SoundSkidPitchMin` +0x1E4, `SoundSkidPitchMax` +0x1E8, `SoundSkidVolumeScale` +0x1EC,
+`SoundSkidVolumeMin` +0x1F0, `SoundSkidVolumeMax` +0x1F4, and an `ImpactSound` block (when +0x6AC is set,
+FUN_0044EC80; the audImpact layout in audio.md).
+
+## Lit windows: `tune/traffic/<va>.mcambientwindow` (fields FUN_00220F90)
+
+`m_numWindows` (int) +0x34, `m_numChunks` (int) +0x38, `m_forceChunkColor` (bool) +0x14, `m_chunkColor` (vec4)
++0x20; four windows (0x60 bytes each in the array at +0x0C): `m_windows_<i>_pos` vec3 +0x40, `_width` +0x00,
+`_height` +0x04, `_rot` vec3 +0x4C; four chunks (0x50 bytes each, array +0x10): `m_chunks_<i>_mdlidx` int +0x48,
+`_pos` vec3 +0x30, `_rot` vec3 +0x3C.
+
+## Pedestrian animation lists (`tune/ped/<city>/`)
+
+- `.cal` (FUN_00462110; a missing file hangs the game): a header line, then one row per animation: type name
+  (resolved by FUN_00462068 to the animation slot: `walk`, `fastWalk`, `run`, `dive`, `idle`, …), animation file,
+  then `Transformed`, `Loop`, `Lateral` as words; each flag is set when the word is not `no` (FUN_00462BF8).
+- `.cagl` (FUN_00462608): `AnimationGroup` then one `.cal` name per line, each loaded in turn (FUN_00462018).
+
+## `carspacing.carspacing`
+
+`CarSpacing { spacing … CameraOffsetScale … }`: neither the class nor its field names occur in the executable,
+so the game does not read this file.
+
 ## Open
 
-`tune/traffic/<va>.vehicle` (ambient vehicle physics and sounds, 41 files), `.mcambientwindow` (lit window quads,
-16 files), `carspacing.carspacing` (`spacing`, `CameraOffsetScale`), and the pedestrian animation lists
-`tune/ped/<city>/*.cal` (columns AnimationType, Animation File, Transformed, Loop, Lateral) and `*.cagl`
-(`AnimationGroup` + `.cal` names); the traffic spawner that uses the densities (X-11).
+The traffic spawner and ped system that use these (X-11).

@@ -273,8 +273,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (locations.md): per-city race lists with purpose / vehicle-demand weights and the `.locinf` race records, race
       linkages, Hookman encounters, career order; `.override` = road-graph intersection ellipses. Garage and race
       start placement: `.reset` (race.md); shops/garages as map locations come with the career flow (X-13)
-- [ ] F-76 Traffic tune (`tune/traffic`, `carspacing`), ped tune (`tune/ped`) (partial: `.density` traffic mix
-      traced (traffic.md); ambient `.vehicle`, `.mcambientwindow`, `carspacing`, ped `.cal` / `.cagl` open)
+- [x] F-76 Traffic tune (`tune/traffic`, `carspacing`), ped tune (`tune/ped`): `.density`, ambient `.vehicle`,
+      `.mcambientwindow`, ped `.cal` / `.cagl` readers traced (traffic.md); `carspacing` has no reader in the game;
+      using them is the traffic/ped AI (X-11)
 - [ ] F-77 Race editor data (`tune/raceeditor`)
 - [ ] F-78 Customisation tables (`.mccarcustom` 84, `.mcgarage` 96, `.colors`, paint/vinyl/rim/neon catalogues,
       prices)
