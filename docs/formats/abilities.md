@@ -76,7 +76,9 @@ The player-vehicle setup builds it at 0x50BF38: FUN_002DA4B0(obj, owner +0xE8 sh
   nitrous object's +0x28 is clear (controls.md §3: flag 0x8), whose consumer FUN_002DABC0 activates it with
   FUN_002DA940(obj, 1); activation spends one charge (0x2DA9B4).
 - Charges are reset to 0 by the reset at 0x2DA3E8, set (capped by +0x0E) at 0x2DA45C / 0x2DA4A0, and gain one at
-  0x2DB598 (FUN_0x2DB4xx, where the meter fills; the `*StrikeIncrease` / `SpecialAbilityIncreaseRate` fields feed
-  it). Not traced yet: the meter update, the three abilities' effects (Agro strike force / torque, Roar push, Zone
-  time warp) and which ability a car gets.
+  0x2DB598 in **FUN_002DB538, the powerup pickup**: type 0 adds one ability charge (when below +0x0E); the other
+  types (≠ 0x10) start the powerup with that index from the list DAT_00618ADC +0x0C (vt+0x10 of its object), keeping
+  the pickup position in +0x40.. and the type in +0x3C. So charges come from picking up powerups, not from a meter
+  over time. Not traced yet: the `*StrikeIncrease` fields' use while an ability is active, the three abilities'
+  effects (Agro strike force / torque, Roar push, Zone time warp) and which ability a car gets.
 

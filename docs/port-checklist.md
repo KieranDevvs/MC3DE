@@ -605,6 +605,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] X-09 Collision: world vs car, car vs car, car vs props/peds; response and damage
 - [ ] X-10 Special abilities (Agro, Roar, Zone), slipstream, hydraulics, burnouts, two-wheel driving (started:
       the ability object car +0x180, its charges and NITRO activation path are mapped, abilities.md "Run-time object";
+      charges come only from powerup pickups (FUN_002DB538 type 0), so abilities wait on the pickups (F-63 placement);
       nitrous / slipstream: vehicle-physics.md "Nitrous"; two-wheel driving: the ported arcade lean)
 - [ ] X-11 AI: opponent driving (racing line, rubber-banding, catch-up), traffic, cops/pursuit, peds
 - [ ] X-12 Race logic: checkpoints, laps, positions, finish, resets, wrong-way, out-of-bounds
