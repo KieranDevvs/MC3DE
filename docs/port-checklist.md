@@ -397,8 +397,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       the golden drive: the road surface around (300..310, ·, 100..125) near the Atlanta garage is missing (collision
       is there; the clear colour shows through), which exposes an upside-down skyscraper below the road, i.e. the
       city's mirrored reflection geometry. Every embedded mesh of the resident pack is drawn except two
-      (0xFA3A0, a 100 m dome: the second sky-hat mesh; 0x4D2490, 20 vertices), so that ground is not in the resident
-      file: likely streamed geometry (F-39). Open: load it, and keep the mirrored geometry to a reflection pass)
+      (0xFA3A0, a 100 m dome: the second sky-hat mesh; 0x4D2490, 20 vertices), and the `.ppf` packs carry no geometry (F-39):
+      open whether that ground is culled, wound the other way or drawn in an unhandled pass. Open: load it, and keep the mirrored geometry to a reflection pass)
 - [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
 - [ ] F-34 Remaining city shader types (`0x007A1FC8` tint, `0x007B21F8`, `water`, `road_reflector`, texture
       scroll/animation, light shafts, flare light maps, specular)
@@ -415,7 +415,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-38 Road network / navigation graph (`.graph`), AI tables (`.ait`, `.aib`), `.map`, `.density` (partial: the
       road graph `<city>_city.aib` (TSV1 chunks: vertices, Hermite-curve edges, roads) decoded and read by the
       engine, roadgraph.md; its 0x24/0x38 records and AI use open; `<city>.graph` is a pedestrian sidewalk graph)
-- [ ] F-39 City streaming layout (what is resident vs streamed; zones; `.cagl`, `.rel`?)
+- [ ] F-39 City streaming layout (what is resident vs streamed; zones; `.cagl`, `.rel`?) (finding: the city `.ppf`
+      stream packs hold texture levels only, no mesh (0x7A1E18), instance or definition tags (checked in
+      atlanta_midnight_clear.ppf, 58 MB); all 1,353 resident mesh headers are referenced by instances / placements.
+      So the Atlanta road hole of F-32 is not explained by streamed geometry either: next candidates are culling or
+      winding of that ground mesh, or a pass that draws it)
 - [ ] F-40 Global lighting (`global_lighting.gt`, `.gt` 36), HDR tune (`tune/hdr`), colour filters (`.mccolorfilter`)
       (partial: `.mccolorfilter` traced and drawn by the engine; `global_lighting.gt` parsed (city.md), its consumer
       not found; the object light rig (parFileIO ambient / sun + the two strongest city point lights, FUN_00258750)
