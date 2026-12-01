@@ -29,6 +29,7 @@ pub struct Font {
     spacing: f32,
     space: f32,
     baseline: f32,
+    #[allow(dead_code)]
     /// Monospace cell: the loader FUN_002BC048 replaces header [3] (+0x34) with the largest w + b of all glyphs.
     cell: f32,
 }
@@ -94,7 +95,8 @@ impl Font {
     /// As [`Self::layout`] in the draw routine's monospace mode (text box flag bit 7): every character takes one
     /// cell (`cell`, or the font's widest w + b when None; a text box may override it at +0x24) and glyphs are
     /// centred in it.
-    #[allow(clippy::too_many_arguments)]
+    /// Not called yet: the HUD/front end that uses monospace boxes is not ported (F-92, X-15).
+    #[allow(clippy::too_many_arguments, dead_code)]
     pub fn layout_mono(&self, text: &str, x: f32, y: f32, scale: f32, color: [f32; 4], cell: Option<f32>, out: &mut Vec<Sprite>) {
         self.layout_with(text, x, y, scale, color, Some(cell.unwrap_or(self.cell)), out);
     }
