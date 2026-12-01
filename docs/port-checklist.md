@@ -232,7 +232,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       matrices at 0x70000790 / 0x700007D0, w from the rail half-length / 0.3) are sphere-vs-frustum tests against
       the camera's own six planes (FUN_005318D0 builds the matrices from the viewport's unit plane normals and the
       view matrix; the flag mask culls on any row > w; reflectors.md "Frustum test"), which is what the engine
-      does with the same FOV / aspect / near / far. Still interim: the per-draw colour register
+      does with the same FOV / aspect / near / far. Still interim: the per-draw colour register (DAT_70000080 is
+      render state 8, the slot `basecolor` writes; the documented VU programs multiply it into the vertex colour as
+      the material colour, vu1.md mem 42, but the reflector draw's own program is not confirmed)
       (DAT_70000080) applied as a per-instance multiplier on the model's vertex colour. Resolved: tan(fov / 2) — the
       game reads the viewport's +0x19C, which FUN_005311F0 stores from the same FOV it builds the projection from,
       and the engine takes 1 / proj[1][1] of the projection built from the traced camera FOV, so it is the same value
