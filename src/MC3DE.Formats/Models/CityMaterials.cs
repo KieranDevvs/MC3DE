@@ -21,6 +21,8 @@ public sealed record CityShader(CityShaderKind Kind, int BaseTexture, int LayerT
 {
     /// <summary>Card UV scroll speed (texture widths / heights per second); see <see cref="CityMaterials.CardScroll"/>.</summary>
     public Vector2 UvScroll { get; init; }
+    /// <summary>Class-2 shaders (tag 0x7A1FC8): the template index (flags &gt;&gt; 15) &amp; 0x7F, else -1.</summary>
+    public int Template { get; init; } = -1;
     /// <summary>Why the card's UV waveforms could not be reduced to a constant scroll, or null.</summary>
     public string? UvScrollProblem { get; init; }
 }
@@ -115,7 +117,7 @@ public sealed class CityMaterials
                 WindowTag => new CityShader(CityShaderKind.Window, baseTex, Tex(o + 12), Rgba(o + 0x10), Vector2.One),
                 DetailTag => new CityShader(CityShaderKind.Detail, baseTex, Tex(o + 12), Vector4.One, new Vector2(F(o + 0x10), F(o + 0x14))),
                 CardTag => new CityShader(CityShaderKind.Card, baseTex, -1, Vector4.One, Vector2.One) { UvScroll = CardScroll(o).Scroll, UvScrollProblem = CardScroll(o).Problem },
-                TintTag => new CityShader(CityShaderKind.Simple, baseTex, -1, TemplateTint(o), Vector2.One),
+                TintTag => new CityShader(CityShaderKind.Simple, baseTex, -1, TemplateTint(o), Vector2.One) { Template = (int)(U32(o + 4) >> 15) & 0x7F },
                 NamedTag when TemplateName(o) == "water.shadert" => new CityShader(CityShaderKind.Water, baseTex, -1, Vector4.One, Vector2.One),
                 // city_texscroll_doublesided: `slides / slidet waveform %1 / %2 linear 1.0 time`, compiled into the
                 // same +0x1C texture-matrix container as the light cards (SD: slidet 1.5 per second).

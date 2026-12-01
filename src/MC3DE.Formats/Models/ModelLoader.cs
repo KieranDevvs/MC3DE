@@ -539,6 +539,8 @@ public sealed class ModelLoader
         var overridePasses = new Dictionary<string, CityPass>();
         var overrideCounts = new Dictionary<string, int>();
         var cityScroll = new Dictionary<string, Vector2>();
+        var templateKeys = new Dictionary<string, int>();
+        var templateSlots = new Dictionary<string, int>();
         var namedMeshes = new Dictionary<int, string>();
         var namedPasses = new Dictionary<string, int>();
         var overrideSplits = new Dictionary<int, List<(CityPass? Pass, Mesh Mesh, List<string?> Textures)>>();
@@ -563,6 +565,7 @@ public sealed class ModelLoader
                 if (shader.Kind == CityShaderKind.Simple && shader.Tint != Vector4.One) tints[key] = shader.Tint;
                 if (shader.Kind == CityShaderKind.Water) { waterKeys.Add(key); overridePasses[key] = CityPass.Water; }
                 if (shader.UvScroll != Vector2.Zero) cityScroll[key] = shader.UvScroll;
+                if (shader.Template >= 0) templateKeys[key] = shader.Template;
                 if (shader.UvScrollProblem is { } problem) warnings.Add($"material {materialId}: UV waveform not decoded ({problem})");
                 // City road reflectors (shaderlib/city/road_reflector.shadert): their state mask +0x2C = 0x339 sets
                 // cull, blend (ps2blend 0 0 As Cs 0 = Cs: overwrite), alphafunc always, alpharef, basecolor (white) and
@@ -707,6 +710,8 @@ public sealed class ModelLoader
             // Materials whose own render states replace the slot's (city.md "Water", "Road reflectors") draw in their
             // own pass; a mesh mixing them with other materials is split by material.
             if (namedMeshes.TryGetValue(mesh, out var named)) namedPasses[$"{named} {pass}"] = namedPasses.GetValueOrDefault($"{named} {pass}") + 1;
+            foreach (var t in texList)
+                if (t is not null && templateKeys.TryGetValue(t, out var ti)) templateSlots[$"t{ti} {pass}"] = templateSlots.GetValueOrDefault($"t{ti} {pass}") + 1;
             CityPass? Override(string? t) => t is not null && overridePasses.TryGetValue(t, out var op) ? op : null;
             var groups = Enumerable.Range(0, m.Materials.Count).GroupBy(k => k < texList.Count ? Override(texList[k]) : null).ToList();
             if (groups.Count == 1 && groups[0].Key is { } only)
@@ -732,6 +737,7 @@ public sealed class ModelLoader
             parts.Add(new ModelPart($"0x{mesh:x}", m, transform, texList, pass));
         }
         warnings.Add("named shader parts by pass: " + string.Join(", ", namedPasses.Select(kv => $"{kv.Key}: {kv.Value}")));
+        warnings.Add("class-2 template materials by slot (per part): " + string.Join(", ", templateSlots.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key} {kv.Value}")));
         warnings.Add("override passes: " + string.Join(", ", overrideCounts.Select(kv => $"{kv.Key} {kv.Value}")));
         warnings.Add($"colour-table indices: {lightHistogram.Sum()} vertices, {lightHistogram.Take(8).Sum()} in entries 0-7, top: " +
                      string.Join(" ", lightHistogram.Select((c, i) => (c, i)).OrderByDescending(x => x.c).Take(8).Select(x => $"{x.i}:{x.c}")));

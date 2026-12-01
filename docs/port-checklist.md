@@ -863,7 +863,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (partial: **city exact**: per-pass GS state from the city renderers (opaque, additive, decal, blend with
       AFAIL RGB) applied per mesh slot in the game's pass order. Open: car/prop/fx shader states, and the city class-2
       templates' own states (from F-34: `hdr_object` alphablend 1 / alpharef 45 GREATER / colorwrite rgba,
-      `doublesided` cull none / colorwrite rgb / alpharef 45 GREATER), blend-pass AREF `DAT_00615B3C` traced)
+      `doublesided` cull none / colorwrite rgb / alpharef 45 GREATER), blend-pass AREF `DAT_00615B3C` traced). Class-2
+      scope (export warning "class-2 template materials by slot"): every city has hundreds to thousands of parts, e.g.
+      Tokyo t5 `hdr_object` 4,518 in the additive slot, 506 opaque; t6 `doublesided` 922 opaque, 753 blend. FUN_002B3B30
+      saves and restores exactly the template's state mask (template +8), so a template's states replace the slot's:
+      t5 / t6 / t7 make every slot blend normally with alpha test GREATER 22 / 128 (alpharef 45); t5 sets alphablend 1
+      and colorwrite rgba, t6 colorwrite rgb and cull none. Next: confirm the opaque slot's ABE and AFAIL (FUN_00256268)
+      and template 3 (`city_window_cutout`), then per-slot pipeline variants (opaque / additive / decal / blend with
+      AREF 22))
 - [ ] R-09 All city shader types (F-34): water, reflectors, scrolling/animated textures, light shafts, specular
 - [ ] R-10 Daytime window reflections (`city_window_daytime`: env-map + `city_reflect_ci`); also `city_specular`
       (from F-34: pass 1 the base texture at basecolor 127, colorwrite rgb, fog; pass 2 `ps2microcode city_reflect_ci`,
