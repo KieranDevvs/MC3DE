@@ -559,12 +559,16 @@ schema and is not read.)
 8. **`*(*(car+0x68)+0x10)+0x10 < 0`** in lean end B (resolved): the body's up y < 0, see end B.
 9. **`car+0x148`** (drift thrust multiplier) and **`*(*(car+0xD0)+0x18)`** (the wheel whose grip scales burnout and
    drift thrust): unknown.
-10. **`cfg = car+0xB4`**: +0x50 is an int drive layout (1/3 → rear pair used for the burnout), +0x28 is a float
-    used as a half-width-like COM shift factor, and +0x54 is a data block with +0x24/+0x64. Their names are
-    inferred.
-11. **`obj4`**: +0x5D, +0x5E (bytes) and +0x50→+0x54→+0x24 (LeanSteerLimit target).
-    - It is unclear whether `*(obj4+0x50)` and `*(car+0xB4)` are the same object.
-    - Nothing in this function restores the steering limit after a lean.
+10. **`cfg = car+0xB4`** (resolved): the car-sim tune (vehicle-physics.md table): +0x50 DrivetrainType, +0x28 Size.x
+    (so the lean COM shift is LeanCOG · width / 2), +0x54 → WheelFront data, whose +0x24 is SteeringLimit and +0x64
+    OptimumSlipPercent.
+11. **`obj4`** (the owner): +0x5D, +0x5E (bytes) and +0x50→+0x54→+0x24 (LeanSteerLimit target).
+    - Owner +0x50 is the car tune object: the owner constructor (0x2C2DC8) allocates 0xE0 bytes and builds it with
+      FUN_002DFE50, which runs the base car-tune constructor FUN_002610A8 (the one that allocates the axle and
+      wheel blocks) and then sets the wrapper fields (vtable 0x6278C8). Owner +0x54 is the arcade tune
+      (FUN_002D7F98, 0xC4 bytes). So +0x50→+0x54→+0x24 is WheelFront.SteeringLimit of the car's tune.
+    - The owner-level update at 0x2C4188 writes it too: for non-bikes (FUN_002C31D8 false) with the arcade's lean
+      state V+0x12 ≠ 0, SteeringLimit = LeanSteerLimit each frame. No code restoring it was found.
 12. **DAT_00618E50 / DAT_00618E54** are 1.0 and 1/60 in the image but may be rewritten at runtime (time scale and
     dt?). They are not confirmed.
 13. **Stats calls** in the lean (FUN_0051A050 / FUN_00513718 / FUN_004BEFD0 with "gm2W"/"nm2W") are assumed to be
