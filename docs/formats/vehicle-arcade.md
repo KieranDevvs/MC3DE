@@ -108,17 +108,16 @@ torques scale with how much heavier the tuned inertia is than the car's bounding
 - If (v0+v1) ≠ 0 and 0 < 2d/(v0+v1) < t, return (v1² − v0²)/(2d).
 - Otherwise return 2(d − v0·h)/h².
 
-### Driver inputs (car+0x6C..+0x78): meaning from use only
+### Driver inputs (car+0x6C..+0x78)
 
-| Local | Field | How it is used | Likely meaning |
+| Local | Field | How it is used here | Meaning (from the core input step, vehicle-setup.md §2) |
 |---|---|---|---|
-| — | car+0x6C | Multiplied by sign(fwd), by `cfg+0x54→+0x24` (SteeringLimit if that is wheel data) and by the turn tunes | **steering** |
-| fVar27 (f29) | car+0x70 | Multiplies the drift thrust, the wheelie target angle and the wobble | **throttle-like** |
-| fVar24 (f25) | car+0x74 | Must be 0 for brake-drift and > 0 for Spin180 | **handbrake-like** |
-| fVar28 (f28) | car+0x78 | Must be > 0 for burnout yaw, drift, Spin180 and Reverse180. Must be == 0 for the wheelie and wobble. It is the drift-thrust envelope target. | **brake-like** |
+| — | car+0x6C | Multiplied by sign(fwd), by WheelFront SteeringLimit (`cfg+0x54→+0x24`) and by the turn tunes | **steering** |
+| fVar27 (f29) | car+0x70 | Multiplies the drift thrust, the wheelie target angle and the wobble | **throttle** (written to engine +0x18) |
+| fVar24 (f25) | car+0x74 | Must be 0 for brake-drift and > 0 for Spin180 | **brake** (scales the wheels' BrakeCoef torque +0x144) |
+| fVar28 (f28) | car+0x78 | Must be > 0 for burnout yaw, drift, Spin180 and Reverse180; == 0 for the wheelie and wobble; the drift-thrust envelope target | **handbrake** (scales HandbrakeCoef torque +0x148) |
 
-These names are **uncertain**. They differ from the briefing's guess (0x70 steer, 0x74 brake, 0x78 throttle), and
-car+0x6C, not 0x70, behaves as steering. Confirm against the input-writing code.
+So the drift needs the handbrake without the brake, and Spin180 needs both.
 
 `in+0x18` behaves as a steer value in [−1, 1] (signs pick the wheels; `1 − |x|`). `in+0x24` and `in+0x20` behave
 as stick X / stick Y (air yaw / air pitch; the sign of +0x24 picks the lean side). `in+0x28` holds flags: bit 0x1
@@ -544,9 +543,9 @@ schema and is not read.)
 
 ## 4. Open questions and unresolved points
 
-1. **Driver input names.** car+0x6C acts as steering. car+0x70, +0x74 and +0x78 act as throttle, handbrake and
-   brake respectively (§0). This contradicts the briefing's guess and needs confirming from the code that writes
-   them.
+1. **Driver input names** (resolved): car+0x6C steer, +0x70 throttle, +0x74 brake, +0x78 handbrake, from the core
+   input step 0x25FA68 (vehicle-setup.md §2: +0x74 scales BrakeCoef, +0x78 HandbrakeCoef, +0x70 goes to engine
+   +0x18). The port uses these names.
 2. **in (V+0x18) fields.** +0x18 vs +0x24 (both steer-like) and the +0x28 flag bits are inferred only.
 3. **Wheel axis naming.** The user mapping (+0xA4/+0xC0 lateral, +0xA8/+0xD8 longitudinal) conflicts with the
    docs table. The wheelie code supports +0xC0 being across the axle. The wheel corner assignment (which side is
