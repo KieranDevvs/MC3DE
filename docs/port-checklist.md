@@ -43,8 +43,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       |lateral speed| / 8; a hit = speed loss > 2.5 m/s in a frame with force 1400 kg x speed lost, never
       scraping; audImpact fade scale (+0x34) has no traced writer (0)
 - [ ] GU-05 Music: songs now come from the default channel's cruise playlist (`sd.play`, 113 songs) with the game's
-      pick rule and the Music group level from `volumegroup.mix` (0.64). Still interim: the master level 0.8 (source not
-      traced), music drawing from its own copy of `rand()` (the game shares one seed with other systems), no
+      pick rule and the Music group level from `volumegroup.mix` (0.64). Still interim: the master level 0.8 (no game
+      source: the game has no master level; its options are SFX / Voice / Music / Player Vehicle floats 0..1 at
+      DAT_006E066C / 0670 / 0674 / 0678 shown in tenths (FUN_00384390), defaults not traced), music drawing from its own copy of `rand()` (the game shares one seed with other systems), no
       channel selection / race / race-over playlists (no race flow yet)
 - [ ] GU-06 Vehicle handling: the game's car simulation (carsim) now drives cars that have a physics tune: input step,
       wheel probes, suspension, bristle tyres, drivetrain with limited slip, engine/clutch/shifts, automatic gearbox,
@@ -269,7 +270,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 ### Gameplay data
 - [ ] F-70 Race definitions (`.rac` 925, `.srac`, `tune/race/*.race`), checkpoints (`tune/checkpoint`)
       (partial: `.rac` parser FUN_003D49D0 and the checkpoint record traced, docs/formats/race.md)
-- [ ] F-71 Race playback/ghost or AI path data (`.play` 1,366?) identified
+- [x] F-71 Race playback/ghost or AI path data (`.play` 1,366?) identified: the 1,366 `.play` files are audio
+      playlists (`num_songs:` lists, audio.md); no ghost data exists (no `ghost` string in the executable, replays are
+      recorded at run time, X-22); AI paths are the `Route` / `CarAiInfo` blocks inside each `.rac` (F-70)
 - [x] F-72 Race info (`.rinf` 927), autocross (`.autox`), resets (`.reset`): all three readers traced (race.md);
       `.reset` parsed by the engine and used for the spawn; using race info and autocross times waits on race logic
       (X-12); the full race record comes from `.locinf` (F-75)
