@@ -221,7 +221,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       described in docs/formats/strings.md (their use: F-92 HUD layouts, F-94 subtitles, F-74 unlock rules)
 - [x] F-94 Subtitles (`tune/subtitle`): 524 csv tracks parsed as FUN_005A0070 does (timing, control rows,
       five languages, thought flag; docs/formats/strings.md). Drawing them belongs to the HUD/cutscene work
-- [ ] F-95 Fonts (`fonts/`, `.fonttex`) incl. Japanese glyphs
+- [x] F-95 Fonts (`fonts/`, `.fonttex`) incl. Japanese glyphs: the 24 fonts are decoded (F-06); Japanese would load
+      from `fontsj` (language 6, 0x4B7278), which the PAL disc does not contain, so there are no Japanese glyphs to port
 
 ### Audio
 - [x] F-100 RSTM streams (2,213; mono/stereo PS-ADPCM)

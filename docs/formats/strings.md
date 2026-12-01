@@ -5,7 +5,9 @@ Nine files: `mcstrings01/02/04/08` (+ `_pal` copies with near-identical text) an
 
 ```
 u32 n (10)              language slots
-u32 offset[n]           0 en, 1 es, 2 fr, 3 de, 4 it, 5 jp, 6 jp (same block as 5), 7..9 = end of file (empty)
+u32 offset[n]           the game's language order (names at 0x647DEA): 0 English, 1 Spanish, 2 French, 3 German,
+                        4 Italian, 5 Portuguese (points at the Japanese block), 6 Japanese, 7 Chinese, 8 Korean,
+                        9 Norwegian (7..9 = end of file, empty)
 u32 0x200, u32 keyCount
 keyCount x { u32 len, char[len], NUL }                       string ids, e.g. "Accept", "you win"
 per language block:
@@ -62,3 +64,9 @@ Parsed by FUN_005A0070 (path `tune/subtitle/<name>.csv`): a header line, then ro
 - Other rows are lines (32-byte records at +0xC): start, end (both + the correction), the five texts, and
   thought = (column 6 == "TRUE"), which selects the "Thought Color" over the "Talk Color" (widget settings; their
   values are not in the subtitle files).
+
+## Japanese text
+
+The font folder is chosen at 0x4B7278: `fontsj` when the language global DAT_00619AF8 is 6 (Japanese), otherwise
+`fonts`. The PAL disc has no `fontsj` folder (no archive entry matches), and the `fonts/*.fonttex` glyph sets end
+at U+3007 (〇), so this build cannot draw Japanese text even though the string tables carry it.

@@ -486,7 +486,7 @@ strings.SetAction(r =>
         for (int l = 0; l < table.Languages.Count; l++)
         {
             string code = MC3DE.Formats.Text.StringTable.LanguageCodes[l];
-            if (code is "-" or "jp2" || table.Languages[l].Count == 0) continue;
+            if (code is "pt" || table.Languages[l].Count == 0) continue;   // pt shares the jp block
             var map = table.Keys.Where(k => table.Get(k, l) is not null).ToDictionary(k => k, k => table.Get(k, l)!);
             File.WriteAllText(Path.Combine(outDir.FullName, $"{name}.{code}.json"), System.Text.Json.JsonSerializer.Serialize(map, new System.Text.Json.JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
         }

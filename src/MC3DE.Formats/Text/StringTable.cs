@@ -12,8 +12,8 @@ public sealed record LocalisedString(string Text, string Font, ushort Style, flo
 /// <summary>
 /// String tables (<c>fonts/*.strtbl</c>, 9 files: mcstrings01/02/04/08 and their _pal copies, mcloadstrings).
 /// <code>
-/// u32 n (10)                                 language slots: 0 en, 1 es, 2 fr, 3 de, 4 it, 5 jp, 6 jp (same block),
-/// u32 offset[n]                              7..9 point at the end of the file (no strings)
+/// u32 n (10)                                 language slots: 0 en, 1 es, 2 fr, 3 de, 4 it, 5 pt (= the jp block),
+/// u32 offset[n]                              6 jp; 7..9 (zh, ko, no) point at the end of the file (no strings)
 /// u32 0x200, u32 keyCount, keyCount x { u32 len, char[len], NUL }   the string ids
 /// per language block: u32 count, count x { u32 hash, u16 style, u32 fontLen, char[fontLen],
 ///                                           u32 textLen, char16[textLen] (incl. NUL), f32, f32, u16 }
@@ -22,7 +22,10 @@ public sealed record LocalisedString(string Text, string Font, ushort Style, flo
 /// </summary>
 public sealed class StringTable
 {
-    public static readonly string[] LanguageCodes = ["en", "es", "fr", "de", "it", "jp", "jp2", "-", "-", "-"];
+    /// <summary>The game's language order (names listed at 0x647DEA): English, Spanish, French, German, Italian,
+    /// Portuguese, Japanese, Chinese, Korean, Norwegian. The Portuguese slot shares the Japanese block; the last three
+    /// are empty.</summary>
+    public static readonly string[] LanguageCodes = ["en", "es", "fr", "de", "it", "pt", "jp", "zh", "ko", "no"];
 
     public IReadOnlyList<string> Keys { get; }
     /// <summary>Per language slot: hash → string (empty for slots without a block).</summary>
