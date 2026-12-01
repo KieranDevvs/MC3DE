@@ -214,18 +214,20 @@ values below are interim placeholders that keep the engine runnable; each must b
       Applied to the rows (v·M), that is glam's `from_axis_angle(axis.normalize(), a) · row`, as ported
 - [ ] GU-26 Roadside debris in the engine: the draw states are the traced ones (TEST ATE / GREATER / AREF 5 / AFAIL
       FB_ONLY, ZTST GEQUAL, Z write on, ALPHA 0x44, frame alpha masked; FUN_0052E678(0, …) = VU lighting off, which
-      the engine's unlit vertex colours already match). Still interim: the rail frustum test FUN_00531710 (camera
-      near / far +0x13C / +0x140 and four side planes +0x14C..+0x168) uses the engine's view-projection planes
-      instead of the game camera's; the occluder test FUN_0039E8E0 (plane sets at frustum +0x8A0, true = occluded)
-      waits on the occlusion data (F-37), so no rail is occluded; and whether the debris is fogged: the fog switch is
+      the engine's unlit vertex colours already match). The rail frustum test FUN_00531710 (camera near / far
+      +0x13C / +0x140 and four side planes +0x14C..+0x168) uses the chase camera's view-projection, built from the
+      game camera's near / far / FOV (GU-27), and the occluder test FUN_0039E8E0 belongs to R-06 / F-37. Still
+      interim: whether the debris is fogged: the fog switch is
       traced (FUN_0052EE00 sets bit 0x8 of the draw-state word, which VU program 20 tests for per-vertex fog with the
       mem 32 parameters, vu1.md), but the debris draw (FUN_001CEED0's state set-up) does not call it, so it inherits
       the previous drawer's setting, which is not traced
-- [ ] GU-27 Particle fog in the engine (`mc3::particlefog`): sprites are view-aligned squares of half-size
+- [x] GU-27 Particle fog in the engine (`mc3::particlefog`): sprites are view-aligned squares of half-size
       0.25 × `m_particleSize` at the centre's depth, now traced (VU1 program 21, the sprite microprogram started by
       MSCAL 0x0C: clip-space corner offsets from the table FUN_0052C998 builds, ±0.25 × the projection scales × w;
-      vu1.md); the blend mode (0 / 2) and the UVs (tile-grid table DAT_0061C450[n], 1 × 1 here) are traced. Open: the
-      volume box test uses the engine's frustum and no occlusion (F-37 deferred)
+      vu1.md); the blend mode (0 / 2) and the UVs (tile-grid table DAT_0061C450[n], 1 × 1 here) are traced. The volume box
+      test uses the chase camera's view-projection, whose near / far / FOV are the game camera's (CameraNear 1.0,
+      CameraFar 1600, ChaseCamera::matrices), so its planes are the game's apart from the PC aspect ratio (PC-01);
+      the occluder test (FUN_0039E8E0) belongs to R-06 / F-37
 - [x] GU-28 Movie skip: the rule is traced (FUN_00364A90, `mc3::movie::should_skip`): pad word changes, the strncmp
       name rules, the 0.5 s and 4 s limits, and boot flag 0x619B07 (1 in the data, cleared by the front-end
       constructor FUN_00362F10). Gamepads use the traced pad word (`Input::pad_buttons`). The keyboard follows the
@@ -711,7 +713,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] R-04 Fly camera
 - [x] R-05 Render whole cities (all geometry from F-32), all four cities: Atlanta, Detroit, San Diego and Tokyo
       export and render (Tokyo uses packer tags +0x488, handled by `CityTags.Delta`); water planes now textured through the named shader's +0x10 texture slot (their reflection and animation are R-09); untextured city materials: Atlanta / Detroit / San Diego 0, Tokyo 5. The Tokyo 5 are named bindings `none` (e.g. material 257): FUN_002B66F0 maps the name `none` to DAT_0070E5FC, which FUN_002B5CF0 sets from the texture library lookup of `none` (FUN_002B9B88 → FUN_002B7038 loads it by name); no `none` texture exists in ASSETS.DAT or TEXTURE.DAT, and what the failed load yields is not traced, so they keep the export's neutral untextured colour (interim)
-- [ ] R-06 Frustum culling, LOD selection, PVS/occlusion (F-37), draw-call batching
+- [ ] R-06 Frustum culling, LOD selection, PVS/occlusion (F-37; incl. the occluder test FUN_0039E8E0 for debris rails and particle-fog volumes, GU-26 / GU-27), draw-call batching
 - [x] R-07 Texture mipmaps and anisotropic filtering (mip chain generated on upload, 2x2 box filter; trilinear,
       16x anisotropic sampler)
 - [ ] R-08 Alpha cutout and alpha-blended materials (foliage, fences, glass, decals) with correct sorting
