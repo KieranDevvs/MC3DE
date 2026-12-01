@@ -198,9 +198,16 @@ values below are interim placeholders that keep the engine runnable; each must b
         in pass 0x40 when alpha, 4 when reflect, 2 when ground, and 0x20 when none is set (lights: pass 4 glows and
         0x200 via the type's light count +0x97). Atlanta midnight: 2,726 placed instances with `alpha`, every
         other one flagless; no library type sets reflect or ground.
-      - Still interim: pass 0x20 (most props) gets no blend / alpha-test setup in the begin FUN_0038BE98 (only fog
-        and the world matrix), so its state is inherited from the previous pass, and the order of the prop passes
-        in the frame is not traced; the engine draws all props with the pass-2/4/0x40 states
+      - Frame order traced (FUN_0024A810): FUN_0024ABC0 sets the default state once (ATST GREATER, AREF 0x6E,
+        blend set 0, z test 2, z write 1, cull 2, colour mask 7); then passes 1, 2, 4 … 0x800 in increasing
+        order, and in each pass every registered renderer (slot table DAT_00615B08, 18 slots, FUN_0024A770)
+        whose mask (+0) has the pass bit runs begin vt+0xC, draw vt+0x14, end vt+0x10 in slot order.
+        FUN_00526D00 between them only switches the VU program, so the GS state carries over. The prop
+        renderer is slot 4 with mask 0x66 (passes 2, 4, 0x20, 0x40; pass 8 never reaches it).
+      - Still interim: pass 0x20 (most props) gets no blend / alpha-test setup in its begin, so it inherits the
+        state left by the renderers before it (pass 0x10 and earlier slots of pass 0x20, e.g. a mask-0x20
+        renderer registered at slot 6 runs after it); their slots and states are not all decoded. The engine
+        draws all props with the pass-2/4/0x40 states
 - [ ] GU-30 Prop physics (W-04): the archetypes, bounds and placements are read from the data, but the engine's
       behaviour is interim. Props are plain Rapier bodies that sleep until touched; the general inactive / active
       switch and break thresholds are not traced. Traced: the collision callback FUN_003889D0 re-deactivates
