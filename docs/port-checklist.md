@@ -137,10 +137,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       near / far +0x13C / +0x140 and four side planes +0x14C..+0x168) uses the engine's view-projection planes
       instead of the game camera's; the occluder test FUN_0039E8E0 (plane sets at frustum +0x8A0, true = occluded)
       waits on the occlusion data (F-37), so no rail is occluded; and whether the debris is fogged is not traced
-- [ ] GU-27 Particle fog in the engine (`mc3::particlefog`): sprites are drawn as camera-facing quads whose
-      half-size is `m_particleSize`, full texture UVs, without depth write (the blend mode 0 / 2 is traced; the sprite
-      drawer FUN_0052D098's size convention and Z state are not); the volume box test uses the engine's frustum and
-      no occlusion (F-37 deferred)
+- [ ] GU-27 Particle fog in the engine (`mc3::particlefog`): sprites are camera-facing quads whose half-size is
+      `m_particleSize`, drawn without depth write. Traced: the blend mode (0 / 2) and the UVs — the sprite drawers
+      FUN_0052D098 / FUN_0052CD60 take an n × n tile-grid size (UV table DAT_0061C450[n]) and the fog passes 1, so
+      the whole texture. Open: the sprite size convention and Z handling are inside the VU1 microprogram (MSCAL 0x0C)
+      that these drawers start, not traced; the volume box test uses the engine's frustum and no occlusion
+      (F-37 deferred)
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of

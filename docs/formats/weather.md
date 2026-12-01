@@ -53,7 +53,9 @@ The tune folders exist on the disc (all 36 variants) but are empty. The particle
 - draw (FUN_001D3FC8): texture = root textures[volume +0xA4]; blend mode 0 (ALPHA 0x44, normal) or 2 (0x48,
   additive) by `m_additive`; then the sprite drawer FUN_0052D098 gets one camera-facing sprite per listed particle,
   nearest first: position, radius `m_particleSize`, rotation 0, tile 0, the particle's packed colour with the alpha
-  above. `m_fogTint`, `m_emissive` and `m_litFog` are not read by the update or the draw.
+  above. `m_fogTint`, `m_emissive` and `m_litFog` are not read by the update or the draw. FUN_0052D098 only uploads the sprite
+  arrays (positions / radii, rotation / tile, colours) to VU1 and runs the microprogram at 0x0C; its first argument
+  is the tile grid (1 × 1 here, UV table DAT_0061C450[n]).
 - texture: the pack's one texture object (file 0x1200 in San Diego: a GS upload chain, TEX0_1 0x2000000599304000 =
   PSMT8 64 × 64 with a CT32 CLUT) carries the name `fx_particlefog_particle` (file 0x16B0) and is bound by name
   through the texture dictionary (FUN_0052C838), i.e. it is `texture/fx_particlefog_particle.tex` (64 × 64 PA8).
