@@ -17,8 +17,19 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 
-/// "Player Car" mixer group volume (tune/audio/volumegroup.mix, FUN_00205ee0 slot +0x18).
-const PLAYER_CAR_GROUP_VOLUME: f32 = 0.87;
+/// The game's audio options at their defaults (options reset FUN_004BC790, audio.md "Audio options"). A sound's
+/// volume getter FUN_00208678 multiplies by option[category] for its mixer group's category (< 4): 0 SFX, 1 Voice,
+/// 2 Music, 3 Player Vehicle. FUN_00205EE0 gives "Player Car" and "Player Car Impact" category 3, "Speech" 1,
+/// "Music" 2 and every other group 0.
+/// SFX (category 0) has no engine consumer yet: the engine plays no category-0 group sounds.
+#[allow(dead_code)]
+const OPTION_SFX: f32 = 0.8;
+const OPTION_MUSIC: f32 = 1.0;
+const OPTION_PLAYER_VEHICLE: f32 = 0.6;
+
+/// "Player Car" mixer group volume (tune/audio/volumegroup.mix, FUN_00205ee0 slot +0x18) × the Player Vehicle
+/// option (category 3).
+const PLAYER_CAR_GROUP_VOLUME: f32 = 0.87 * OPTION_PLAYER_VEHICLE;
 
 /// A bank plus its `.td` name table.
 struct NamedBank {
@@ -438,7 +449,7 @@ impl TyreSound {
 }
 
 /// "Player Car Impact" mixer group volume (volumegroup.mix; FUN_00205EE0 slot +0x3C, used by FUN_002CFB40).
-const PLAYER_CAR_IMPACT_GROUP_VOLUME: f32 = 0.84;
+const PLAYER_CAR_IMPACT_GROUP_VOLUME: f32 = 0.84 * OPTION_PLAYER_VEHICLE;
 
 /// Collision voices (FUN_0044E1E8): one per tier (tier distances), explosion (15 m / 50 m) and scrape
 /// (default 10 m / 100 m). No Doppler on these voices.
@@ -701,7 +712,7 @@ impl GameAudio {
         // `volumegroup.xmix` is not read by the game.
         if let Ok(mix) = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")) {
             if mix.get("Music.Volume").is_some() {
-                audio.set_group_volume(Group::Music, mix.f32("Music.Volume", 1.0));
+                audio.set_group_volume(Group::Music, mix.f32("Music.Volume", 1.0) * OPTION_MUSIC);
             }
         }
         let mut banks = Banks::new(root);

@@ -357,5 +357,16 @@ id belongs to the systems that own them (pursuit / AI X-11, race X-12, career X-
     or mode +0x18 is 0x15 / 0x12; FUN_004B9918 for Voice.
 - FUN_00208090 treats a sound as audible only when its option is above 0.005; it checks Music, or SFX, per the
   sound's +0x71 flag.
-- Where Music and Player Vehicle are applied is not traced yet.
+- Per sound: FUN_004BBE80 copies the four values to 0x6F2CC0 (dirty flag 0x6F2CD0). FUN_002087E8 then refreshes
+  every sound (FUN_0044DDE0 → vt+0x28). The getter FUN_00208678 returns the base volume (FUN_0044DD28) ×
+  copy[category] when the sound's category (+0x30, set by the group constructor FUN_002085F8 argument a3) is < 4.
+- Group categories (FUN_00205EE0):
+
+  | Category | Option | Groups |
+  |---|---|---|
+  | 3 | Player Vehicle | Player Car, Player Car Impact |
+  | 2 | Music | Music |
+  | 1 | Voice | Speech |
+  | 0 | SFX | Prop Whoosh Bys, Powerups, Pause, CityWalla, Traffic, Ambient Effects, Hud And Checkpoints, Impacts, Car Impacts, Opponent Car, Default |
+
 

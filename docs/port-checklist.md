@@ -49,8 +49,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       (labels from FUN_00384390), defaults traced in the options reset FUN_004BC790: SFX 0.8, Voice 1.0, Music 1.0,
       Player Vehicle 0.6, each clamped and rounded to tenths by FUN_004BD288. FUN_003D8678 applies SFX to every
       group of the sound manager DAT_0061B170 (FUN_005041F0) and Voice to FUN_0045E180, with per-game-mode
-      overrides FUN_004B9820 / FUN_004B9918. The Music and Player Vehicle consumers are not traced yet, so the
-      options are not applied in the engine), music drawing from its own copy of `rand()` (the game shares one seed with other systems), no
+      overrides FUN_004B9820 / FUN_004B9918. Each sound's volume getter FUN_00208678 multiplies by
+      option[category] (the copy at 0x6F2CC0 made by FUN_004BBE80); FUN_00205EE0 gives "Player Car" / "Player Car
+      Impact" category 3, "Speech" 1, "Music" 2, and the rest 0. The engine applies the defaults: player-car sounds
+      × 0.6, music × 1.0. SFX has no engine consumer yet), music drawing from its own copy of `rand()` (the game shares one seed with other systems), no
       channel selection / race / race-over playlists (no race flow yet)
 - [ ] GU-06 Vehicle handling: the game's car simulation (carsim) now drives cars that have a physics tune: input step,
       wheel probes, suspension, bristle tyres, drivetrain with limited slip, engine/clutch/shifts, automatic gearbox,
