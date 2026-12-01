@@ -168,8 +168,8 @@ public sealed class ModelLoader
     /// <summary>
     /// A single-prop pack (`resources/prop/<variant>_<name>.pck`, city.md "props"): the root word at 0x80 points at the
     /// prop type, whose +0xB4 is its compiled mesh (504 of the 630 single-prop packs; the autocross layouts hold
-    /// several placed props and a few packs take their mesh from elsewhere). Untextured for now (F-22): the mesh's
-    /// materials are not resolved yet.
+    /// several placed props and a few packs take their mesh from elsewhere). Materials resolve like the city's
+    /// (base texture only).
     /// </summary>
     public Model LoadProp(string path)
     {
@@ -184,8 +184,29 @@ public sealed class ModelLoader
         if (headers.Contains(mesh))
         {
             var m = PckMesh.ReadAt(data, mesh).ToMesh();
-            parts.Add(new ModelPart($"{path}@0x{mesh:x}", m, Matrix4x4.Identity, m.Materials.Select(_ => (string?)null).ToList()));
-            warnings.Add("Prop materials are not resolved yet (untextured).");
+            // Materials as in the city (mesh +0x0C → u16 material IDs; type +0xB8 → the material table); the base
+            // texture of each (layers not applied); prop textures are resident in the pack.
+            var materials = new CityMaterials(data, Reb(BitConverter.ToUInt32(data, type + 0xB8)));
+            var textures = CityTextures.Find(data).Where(t => t.Level == 0).ToDictionary(t => t.ObjectOffset);
+            var ids = materials.MaterialIds(mesh);
+            string? TextureFor(int id)
+            {
+                if (materials.Shader(id) is not { } sh || !textures.TryGetValue(sh.BaseTexture, out var t)) return null;
+                string key = $"{path}#tex{sh.BaseTexture:x}";
+                if (!_slotTextures.ContainsKey(key))
+                {
+                    try
+                    {
+                        _slotTextures[key] = new Texture { Width = t.Tex0.Width, Height = t.Tex0.Height, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = CityTextures.DecodeRgba(data, t) };
+                    }
+                    catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or NotSupportedException) { return null; }
+                }
+                return key;
+            }
+            var texList = m.Materials.Select((mat, k) => k < ids.Count ? TextureFor(ids[k]) : null).ToList();
+            parts.Add(new ModelPart($"{path}@0x{mesh:x}", m, Matrix4x4.Identity, texList));
+            int missing = texList.Count(x => x is null);
+            if (missing > 0) warnings.Add($"{missing} of {texList.Count} prop materials untextured.");
         }
         else warnings.Add(headers.Count == 0 ? "No embedded mesh in this prop pack." : $"Prop type +0xB4 is not a mesh ({headers.Count} meshes: a multi-prop layout pack).");
         return new Model($"{path}:prop", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings);

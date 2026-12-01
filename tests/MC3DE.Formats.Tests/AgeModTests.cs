@@ -116,5 +116,6 @@ public class PropLoadTests
         var m = loader.Load("resources/prop/atlanta_dawn_clear_a_prop_race_arch_01x.pck:prop");
         var part = Assert.Single(m.Parts);
         Assert.Equal(244, part.Mesh.Vertices.Count);
+        Assert.All(part.MaterialTextures, t => Assert.NotNull(t));
     }
 }

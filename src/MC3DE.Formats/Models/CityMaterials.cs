@@ -45,6 +45,17 @@ public sealed class CityMaterials
         }
     }
 
+    /// <summary>A single material table at <paramref name="tableHeader"/> (prop packs: the prop type's +0xB8), with
+    /// the unshifted type tags of the non-Tokyo packer.</summary>
+    public CityMaterials(byte[] data, int tableHeader)
+    {
+        _data = data;
+        _base = U32(0) - 0x80;
+        _delta = 0;
+        if (tableHeader < 0x80 || tableHeader + 12 > data.Length || U32(tableHeader) != TableTag || !Valid(U32(tableHeader + 4))) return;
+        _tables.Add((Reb(U32(tableHeader + 4)), BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(tableHeader + 8))));
+    }
+
     public int TableCount => _tables.Count;
 
     /// <summary>The material IDs of a city mesh (u16 array at the mesh header's +0x0C).</summary>
