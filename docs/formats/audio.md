@@ -19,7 +19,18 @@ Code: `src/MC3DE.Formats/Audio/`. Commands: `mc3de streams`, `mc3de banks`.
 
 - 1,840 mono 18 kHz (speech), 373 stereo (18/24/32 kHz; music and longer cues).
 - Stereo interleave verified by left/right correlation: ~0.99 at 16 bytes, ~0 at any other block size.
-- Stream names are hashes; the hash function and name list (from the executable) are still to be found.
+- **Stream names**: the archive stores a 32-bit hash per stream. The game hashes the path plus `.rsm` on the EE
+  (`FUN_004F9298`) and binary-searches the 12-byte entries (`FUN_004F9318`), then sends offset/size to the IOP
+  streamer (`AUDVAG.IRX`):
+
+  ```
+  h = 0; i = 1
+  for each byte c: c = upper(c); if c == '\' then c = '/'; h = rotl(h, 1) + c * i; i++
+  ```
+
+  Paths come from the playlists `tune/audio/playlist/**.play` ("num_songs: n", then one path per line, e.g.
+  `music\Techno\PlumpDJs_TheRubOff`): 1,762 of 2,213 streams named (`StreamNames.cs`): music 135 (127 songs +
+  transitions), speech 1,535, ambiences 85, engine revs 7. 451 remain unnamed (speech not in any playlist).
 
 ## BANKS.DAT — sound effects
 
@@ -46,3 +57,23 @@ rate = 48000 * 2^((60 + center + fine/128) / 12)
 All 283 banks read through their tone tables: **3,361 sounds** (2,574 looping) with per-sound rates,
 mostly 13-27 kHz. (Splitting at end flags alone over-counted, 4,148, because looped tones contain several
 end-flag frames.)
+
+## Engine sounds (`audio/banks/<bank>.td`)
+
+Text tables mapping layer names to sound indices in the car's engine bank (`E_<car>.bnk`, variants `E_<car>1..9`):
+
+```
+TD_FILE 3.0
+NUMSOUNDS 8
+	HIGH_ENGINE 0 1   HIGH_TAIL 1 1   IDLE_ENGINE 2 1   IDLE_TAIL 3 1
+	LOW_ENGINE 4 1    LOW_TAIL 5 1    MID_ENGINE 6 1    MID_TAIL 7 1
+```
+
+Four RPM bands (idle, low, mid, high), each with an engine (on load) and a tail (exhaust / off load) loop. The
+reference RPM of each band and the crossfade are not decoded yet; the engine uses 900 / 2500 / 4500 / 6500.
+
+## Engine export (`mc3de audio`)
+
+`out/engine/audio/`: `streams/<path>.rstm` (raw RSTM, named), `banks/<bank>.mc3bank` ("MC3B", version 1, count,
+{offset, length, rate, flags(1 = loops)}, then the PS-ADPCM data), `engines/*.td`, `tune/**` (playlists, surface and
+mix tunes). The engine decodes PS-ADPCM itself (`mc3-audio`).

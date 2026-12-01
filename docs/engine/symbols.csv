@@ -35,3 +35,7 @@ address,name,comment
 0x0024A770,Renderer_Register,slot -> renderer (DAT_00615B08)
 0x00256268,CityPlacements_BeginPass,per-pass GS state (opaque/additive/decal/blend)
 0x00256A60,CityPlacements_DrawPass,draws objects whose pass flags match
+0x004F9298,Stream_HashName,rotl(h,1) + upper(c)*i over path + .rsm
+0x004F9318,StreamArchive_Find,binary search of the 12-byte Hash entries
+0x003C8E10,Stream_Locate,name -> offset/size (archive or DAVE)
+0x00208AB0,Playlist_Load,.play files (num_songs + paths)

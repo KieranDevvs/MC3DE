@@ -37,6 +37,24 @@ public class AudioTests
         Assert.Equal(24000, SoundBank.RateFromTone(-72, 0));   // one octave down
     }
 
+    [Fact]
+    public void Stream_hash_matches_the_game()
+    {
+        // FUN_004F9298: rotl(h, 1) + upper(c) * i, with '\' -> '/'; case and separators do not matter.
+        Assert.Equal(StreamNames.Hash(@"music\Techno\PlumpDJs_TheRubOff.rsm"), StreamNames.Hash("MUSIC/techno/plumpdjs_therubOFF.RSM"));
+        Assert.Equal(0x01c83791u, StreamNames.Hash(@"music\Techno\PlumpDJs_TheRubOff.rsm"));
+    }
+
+    [GameFact]
+    public void Playlists_name_most_streams()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        using var streams = HashArchive.Open(GameData.PathOf("STREAMS.DAT"));
+        var names = StreamNames.FromPlaylists(assets);
+        int named = streams.NameHashes.Count(names.ContainsKey);
+        Assert.True(named >= 1762, $"only {named} of {streams.NameHashes.Count} streams named");
+    }
+
     [GameFact]
     public void Banks_read_tones_with_sample_rates()
     {

@@ -8,6 +8,7 @@ engine/
   crates/mc3-assets   glTF (.glb) scene loading: meshes, materials (+ city layer info), textures, named instances;
                       `tune` parser for the game's "type: a" text files
   crates/mc3-render   wgpu renderer: Vulkan / DX12 / Metal / OpenGL; city material model in scene.wgsl
+  crates/mc3-audio    PS-ADPCM / RSTM / .mc3bank decoding and a cpal mixer (volume, pitch, pan, loop points)
   crates/mc3          the executable: window, input (keyboard, gilrs gamepads), cameras, vehicle physics (Rapier),
                       frame loop; --shot for offscreen PNGs, --simulate for headless physics runs
 ```
@@ -20,6 +21,8 @@ dotnet run --project src/MC3DE.Tool -- gltf game/ASSETS.DAT resources/city/atlan
 dotnet run --project src/MC3DE.Tool -- gltf game/ASSETS.DAT vp_350z_04.dat:car out/engine/vp_350z_04.glb
 
 dotnet run --project src/MC3DE.Tool -- collision game/ASSETS.DAT atlanta out/engine/atlanta_collision.glb
+# audio: named music/speech streams, sound banks, engine tables (~1 GB) into out/engine/audio
+dotnet run --project src/MC3DE.Tool -- audio game/ASSETS.DAT out/engine/audio
 # or everything: all 4 cities x 3 times x 3 weathers (+ collision), ~1.2 GB
 dotnet run --project src/MC3DE.Tool -- world game/ASSETS.DAT out/engine
 
@@ -35,6 +38,8 @@ cargo run -p mc3 -- ../out/engine/atlanta_midnight_clear.glb --backend dx12 --ca
 Fly controls: WASD move, Q/E down/up, hold right mouse to look, Shift fast, P prints the camera as `--cam`, Esc quits.
 City variants: 1-4 switch city (Atlanta, Detroit, San Diego, Tokyo), T cycles time of day, Y cycles weather (needs
 the variants exported with `mc3de world`; fog and sky colour come from `out/assets/tune`).
+Audio: car engine (the car's `.td` layers, pitched by a simulated gearbox), tyre skids, impacts, gear shifts and random
+music tracks; M next track, N music on/off, `--mute` to disable, `--sound-check out.wav` renders a scripted run offline.
 Drive controls: W/S or Up/Down throttle and brake/reverse, A/D or Left/Right steer, Space handbrake, R reset, C toggles
 chase/fly camera. Gamepad: right/left trigger, left stick, A handbrake, Y reset.
 

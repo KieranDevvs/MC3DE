@@ -11,8 +11,10 @@ glam = "0.33"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 log = "0.4.35"
 mc3-assets = { version = "0.1.0", path = "../mc3-assets" }
+mc3-audio = { version = "0.1.0", path = "../mc3-audio" }
 mc3-render = { version = "0.1.0", path = "../mc3-render" }
 pollster = "1.0.3"
+rand = "0.10.4"
 rapier3d = "0.36.1"
 wgpu = "30.0.2"
 winit = "0.30.13"

@@ -1,0 +1,321 @@
+//! MC3DE audio: PS-ADPCM decoding (sound banks and RSTM streams exported by `mc3de audio`) and a software
+//! mixer on cpal (WASAPI / ALSA / CoreAudio). Voices have volume, pitch (playback-rate multiplier) and pan;
+//! looping sounds restart at their PS-ADPCM loop-start frame, as on the PS2 SPU2.
+
+use anyhow::{Context, Result, bail};
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+/// Decoded PCM. Mono or interleaved stereo.
+#[derive(Clone, Debug)]
+pub struct Sound {
+    pub pcm: Arc<[i16]>,
+    pub channels: u16,
+    pub rate: u32,
+    /// Frame (per-channel sample index) to restart from when looping.
+    pub loop_start: Option<usize>,
+}
+
+impl Sound {
+    pub fn frames(&self) -> usize {
+        self.pcm.len() / self.channels as usize
+    }
+    pub fn duration(&self) -> f32 {
+        self.frames() as f32 / self.rate as f32
+    }
+}
+
+const FILTERS: [(i32, i32); 5] = [(0, 0), (60, 0), (115, -52), (98, -55), (122, -60)];
+
+/// Decodes PS-ADPCM (16-byte frames: shift/filter, flags, 28 nibbles). Stops at a frame with the end flag
+/// (flags bit 0). Returns the samples and the loop-start sample (flags bit 2), if any.
+pub fn decode_adpcm(data: &[u8]) -> (Vec<i16>, Option<usize>) {
+    let mut out = Vec::with_capacity(data.len() / 16 * 28);
+    let (mut s1, mut s2) = (0i32, 0i32);
+    let mut loop_start = None;
+    for frame in data.chunks_exact(16) {
+        let shift = (frame[0] & 0x0F) as i32;
+        let filter = ((frame[0] >> 4) as usize).min(4);
+        let flags = frame[1];
+        if flags & 4 != 0 && loop_start.is_none() {
+            loop_start = Some(out.len());
+        }
+        let (f0, f1) = FILTERS[filter];
+        for &byte in &frame[2..] {
+            for nibble in [byte & 0x0F, byte >> 4] {
+                let mut s = ((nibble as i32) << 28 >> 28) << (12 - shift.min(12));
+                s += (s1 * f0 + s2 * f1 + 32) >> 6;
+                let s = s.clamp(-32768, 32767);
+                out.push(s as i16);
+                s2 = s1;
+                s1 = s;
+            }
+        }
+        if flags & 1 != 0 {
+            break;
+        }
+    }
+    (out, loop_start)
+}
+
+/// An RSTM stream (music, speech): "RSTM", 0x08 rate, 0x0C channels, 0x18 data size, 0x1C interleave
+/// (16 bytes per channel), PS-ADPCM from 0x800.
+pub fn load_rstm(path: impl AsRef<Path>) -> Result<Sound> {
+    let path = path.as_ref();
+    let data = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    if data.len() < 0x800 || &data[..4] != b"RSTM" {
+        bail!("{} is not an RSTM stream", path.display());
+    }
+    let u32_at = |o: usize| u32::from_le_bytes(data[o..o + 4].try_into().unwrap());
+    let rate = u32_at(8);
+    let channels = u32_at(12).clamp(1, 2) as u16;
+    let size = (u32_at(0x18) as usize).min(data.len() - 0x800);
+    let body = &data[0x800..0x800 + size];
+    let pcm = if channels == 1 {
+        decode_adpcm(body).0
+    } else {
+        // Frames alternate left/right every 16 bytes.
+        let left: Vec<u8> = body.chunks_exact(32).flat_map(|c| c[..16].to_vec()).collect();
+        let right: Vec<u8> = body.chunks_exact(32).flat_map(|c| c[16..].to_vec()).collect();
+        let (l, _) = decode_adpcm(&left);
+        let (r, _) = decode_adpcm(&right);
+        l.iter().zip(r.iter()).flat_map(|(&a, &b)| [a, b]).collect()
+    };
+    Ok(Sound { pcm: pcm.into(), channels, rate, loop_start: None })
+}
+
+/// A sound bank exported as `.mc3bank` ("MC3B", version, count, {offset, length, rate, flags}, ADPCM data).
+pub struct Bank {
+    pub sounds: Vec<Sound>,
+}
+
+impl Bank {
+    pub fn load(path: impl AsRef<Path>) -> Result<Bank> {
+        let path = path.as_ref();
+        let data = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        if data.len() < 12 || &data[..4] != b"MC3B" {
+            bail!("{} is not an .mc3bank", path.display());
+        }
+        let u32_at = |o: usize| u32::from_le_bytes(data[o..o + 4].try_into().unwrap()) as usize;
+        let count = u32_at(8);
+        let body = 12 + count * 16;
+        let mut sounds = Vec::with_capacity(count);
+        for i in 0..count {
+            let h = 12 + i * 16;
+            let (offset, length, rate, flags) = (u32_at(h), u32_at(h + 4), u32_at(h + 8), u32_at(h + 12));
+            let start = (body + offset).min(data.len());
+            let end = (start + length).min(data.len());
+            let (pcm, loop_start) = decode_adpcm(&data[start..end]);
+            let looping = flags & 1 != 0;
+            sounds.push(Sound { pcm: pcm.into(), channels: 1, rate: rate as u32, loop_start: if looping { Some(loop_start.unwrap_or(0)) } else { None } });
+        }
+        Ok(Bank { sounds })
+    }
+}
+
+/// Handle to a playing voice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct VoiceId(u64);
+
+struct Voice {
+    id: VoiceId,
+    sound: Sound,
+    position: f64,
+    volume: f32,
+    pitch: f32,
+    pan: f32,
+    group: Group,
+}
+
+/// Volume group (music / effects), each with its own master volume.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Effects,
+    Music,
+}
+
+struct Mixer {
+    voices: Vec<Voice>,
+    next_id: u64,
+    output_rate: f32,
+    master: f32,
+    music: f32,
+    effects: f32,
+}
+
+impl Mixer {
+    fn mix(&mut self, out: &mut [f32], channels: usize) {
+        out.iter_mut().for_each(|s| *s = 0.0);
+        let frames = out.len() / channels;
+        let (master, music, effects, output_rate) = (self.master, self.music, self.effects, self.output_rate);
+        self.voices.retain_mut(|v| {
+            let step = v.sound.rate as f64 / output_rate as f64 * v.pitch as f64;
+            let total = v.sound.frames();
+            let ch = v.sound.channels as usize;
+            let gain = v.volume * master * if v.group == Group::Music { music } else { effects };
+            let (gl, gr) = (gain * (1.0 - v.pan).min(1.0), gain * (1.0 + v.pan).min(1.0));
+            for f in 0..frames {
+                let mut i = v.position as usize;
+                if i + 1 >= total {
+                    match v.sound.loop_start {
+                        Some(start) if start + 1 < total => {
+                            v.position = start as f64 + (v.position - (total - 1) as f64).max(0.0);
+                            i = v.position as usize;
+                        }
+                        _ => return false,
+                    }
+                }
+                let t = (v.position - i as f64) as f32;
+                let sample = |frame: usize, c: usize| v.sound.pcm[frame * ch + c.min(ch - 1)] as f32 / 32768.0;
+                let l = sample(i, 0) * (1.0 - t) + sample(i + 1, 0) * t;
+                let r = sample(i, 1) * (1.0 - t) + sample(i + 1, 1) * t;
+                out[f * channels] += l * gl;
+                if channels > 1 {
+                    out[f * channels + 1] += r * gr;
+                }
+                v.position += step;
+            }
+            true
+        });
+        out.iter_mut().for_each(|s| *s = s.clamp(-1.0, 1.0));
+    }
+}
+
+/// The audio device and mixer. Cheap to clone handles are not needed: own one per game.
+pub struct Audio {
+    mixer: Arc<Mutex<Mixer>>,
+    _stream: Option<cpal::Stream>,
+}
+
+impl Audio {
+    /// Opens the default output device. Without one (headless runs), returns a silent mixer.
+    pub fn new() -> Audio {
+        let audio = Self::offline();
+        let stream = Self::open(audio.mixer.clone()).map_err(|e| log::warn!("audio disabled: {e:#}")).ok();
+        Audio { _stream: stream, ..audio }
+    }
+
+    /// A mixer without an output device; mix with [`Audio::render_offline`].
+    pub fn offline() -> Audio {
+        let mixer = Arc::new(Mutex::new(Mixer { voices: Vec::new(), next_id: 1, output_rate: 48000.0, master: 0.8, music: 0.55, effects: 1.0 }));
+        Audio { mixer, _stream: None }
+    }
+
+    fn open(mixer: Arc<Mutex<Mixer>>) -> Result<cpal::Stream> {
+        let host = cpal::default_host();
+        let device = host.default_output_device().context("no audio output device")?;
+        let supported = device.default_output_config()?;
+        let config = supported.config();
+        let channels = config.channels as usize;
+        mixer.lock().unwrap().output_rate = config.sample_rate as f32;
+        let m = mixer.clone();
+        let stream = match supported.sample_format() {
+            cpal::SampleFormat::F32 => device.build_output_stream::<f32, _, _>(
+                config,
+                move |out: &mut [f32], _| m.lock().unwrap().mix(out, channels),
+                |e| log::error!("audio stream: {e}"),
+                None,
+            )?,
+            cpal::SampleFormat::I16 => {
+                let mut buf = Vec::new();
+                device.build_output_stream::<i16, _, _>(
+                    config,
+                    move |out: &mut [i16], _| {
+                        buf.resize(out.len(), 0.0);
+                        m.lock().unwrap().mix(&mut buf, channels);
+                        for (o, s) in out.iter_mut().zip(&buf) {
+                            *o = (s * 32767.0) as i16;
+                        }
+                    },
+                    |e| log::error!("audio stream: {e}"),
+                    None,
+                )?
+            }
+            other => bail!("unsupported output sample format {other:?}"),
+        };
+        stream.play()?;
+        log::info!("audio: {} Hz, {} channels", config.sample_rate, channels);
+        Ok(stream)
+    }
+
+    pub fn play(&self, sound: &Sound, group: Group, volume: f32, pitch: f32, pan: f32) -> VoiceId {
+        let mut m = self.mixer.lock().unwrap();
+        let id = VoiceId(m.next_id);
+        m.next_id += 1;
+        m.voices.push(Voice { id, sound: sound.clone(), position: 0.0, volume, pitch, pan, group });
+        id
+    }
+
+    /// Updates a voice's volume, pitch and pan; returns false if it has finished.
+    pub fn set(&self, id: VoiceId, volume: f32, pitch: f32, pan: f32) -> bool {
+        let mut m = self.mixer.lock().unwrap();
+        match m.voices.iter_mut().find(|v| v.id == id) {
+            Some(v) => {
+                v.volume = volume;
+                v.pitch = pitch;
+                v.pan = pan;
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn is_playing(&self, id: VoiceId) -> bool {
+        self.mixer.lock().unwrap().voices.iter().any(|v| v.id == id)
+    }
+
+    pub fn stop(&self, id: VoiceId) {
+        self.mixer.lock().unwrap().voices.retain(|v| v.id != id);
+    }
+
+    pub fn set_group_volume(&self, group: Group, volume: f32) {
+        let mut m = self.mixer.lock().unwrap();
+        match group {
+            Group::Music => m.music = volume,
+            Group::Effects => m.effects = volume,
+        }
+    }
+
+    /// Mixes `seconds` of audio offline (no device) into interleaved stereo f32, for tests.
+    pub fn render_offline(&self, seconds: f32, rate: u32) -> Vec<f32> {
+        let mut m = self.mixer.lock().unwrap();
+        let saved = m.output_rate;
+        m.output_rate = rate as f32;
+        let mut out = vec![0.0; (seconds * rate as f32) as usize * 2];
+        m.mix(&mut out, 2);
+        m.output_rate = saved;
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adpcm_frame_decodes_with_shift_and_end_flag() {
+        // filter 0, shift 0: nibble 1 -> 4096, nibble 0xF -> -4096; end flag stops decoding.
+        let mut data = vec![0u8; 32];
+        data[1] = 1; // end flag on the first frame
+        data[2] = 0xF1;
+        let (pcm, loop_start) = decode_adpcm(&data);
+        assert_eq!(pcm.len(), 28);
+        assert_eq!(pcm[0], 4096);
+        assert_eq!(pcm[1], -4096);
+        assert_eq!(loop_start, None);
+    }
+
+    #[test]
+    fn looping_voice_keeps_playing_and_one_shot_ends() {
+        let audio = Audio { mixer: Arc::new(Mutex::new(Mixer { voices: Vec::new(), next_id: 1, output_rate: 1000.0, master: 1.0, music: 1.0, effects: 1.0 })), _stream: None };
+        let tone = Sound { pcm: vec![1000i16; 100].into(), channels: 1, rate: 1000, loop_start: Some(0) };
+        let once = Sound { loop_start: None, ..tone.clone() };
+        let a = audio.play(&tone, Group::Effects, 1.0, 1.0, 0.0);
+        let b = audio.play(&once, Group::Effects, 1.0, 1.0, 0.0);
+        let out = audio.render_offline(0.5, 1000);
+        assert!(out.iter().any(|s| *s > 0.0));
+        assert!(audio.is_playing(a));
+        assert!(!audio.is_playing(b));
+    }
+}

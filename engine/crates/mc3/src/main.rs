@@ -8,12 +8,14 @@
 //!         [--simulate steps --throttle -1..1 --steer -1..1]   headless physics run (with --shot)
 //!         [--tune <dir>] tune folder (default ../out/assets/tune)   [--switch city,time,weather] (with --shot)
 //! Variant hotkeys: 1-4 city (Atlanta, Detroit, San Diego, Tokyo), T time of day, Y weather.
+//! Audio: [--audio <dir>] (default <scene dir>/audio, from `mc3de audio`) [--mute]; M next track, N music on/off.
 //! ```
 //! Fly controls: WASD move, Q/E down/up, hold right mouse to look, Shift fast, P prints the camera.
 //! Drive controls: see `input.rs`; C toggles chase/fly camera; Esc quits.
 
 mod camera;
 mod input;
+mod sound;
 mod vehicle;
 
 use anyhow::{Context, Result, bail};
@@ -48,6 +50,9 @@ struct Args {
     steer: f32,
     tune: Option<String>,
     switch: Option<String>,
+    audio: Option<String>,
+    mute: bool,
+    sound_check: Option<String>,
 }
 
 fn floats(s: &str) -> Result<Vec<f32>> {
@@ -71,6 +76,9 @@ fn parse_args() -> Result<Args> {
         steer: 0.0,
         tune: None,
         switch: None,
+        audio: None,
+        mute: false,
+        sound_check: None,
     };
     while let Some(a) = args.next() {
         let mut value = || args.next().with_context(|| format!("{a} needs a value"));
@@ -101,6 +109,9 @@ fn parse_args() -> Result<Args> {
             "--steer" => out.steer = value()?.parse()?,
             "--tune" => out.tune = Some(value()?),
             "--switch" => out.switch = Some(value()?),
+            "--audio" => out.audio = Some(value()?),
+            "--mute" => out.mute = true,
+            "--sound-check" => out.sound_check = Some(value()?),
             "--size" => {
                 let s = value()?;
                 let (w, h) = s.split_once('x').context("--size WxH")?;
@@ -423,6 +434,8 @@ struct App {
     looking: bool,
     last: Instant,
     title_timer: f32,
+    sound: Option<sound::GameAudio>,
+    last_controls: Controls,
 }
 
 impl App {
@@ -455,6 +468,7 @@ impl App {
         let dt = (now - self.last).as_secs_f32().min(0.1);
         self.last = now;
         let controls = self.input.controls(&self.keys, dt);
+        self.last_controls = controls;
         if self.game.use_chase {
             self.game.tick(controls, dt);
         } else {
@@ -478,12 +492,20 @@ impl App {
             }
             cam.position += v.normalize_or_zero() * speed;
         }
+        if let Some(sound) = &mut self.sound {
+            let car = match (&self.game.world, &self.game.car) {
+                (Some(w), Some(c)) => Some(sound::CarSoundState { speed: c.speed(w), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle }),
+                _ => None,
+            };
+            sound.update(car, dt);
+        }
         self.title_timer += dt;
         if self.title_timer > 0.25 {
             self.title_timer = 0.0;
             if let Some(g) = &self.gfx {
                 let status = self.game.status();
-                g.window.set_title(&format!("MC3DE engine — {}", if status.is_empty() { "fly camera".into() } else { status }));
+                let audio = self.sound.as_ref().map(|s| s.status()).unwrap_or_default();
+                g.window.set_title(&format!("MC3DE engine — {}  {audio}", if status.is_empty() { "fly camera".into() } else { status }));
             }
         }
     }
@@ -545,6 +567,16 @@ impl ApplicationHandler for App {
                                         self.last = Instant::now();
                                     }
                                 }
+                                KeyCode::KeyM if !event.repeat => {
+                                    if let Some(s) = &mut self.sound {
+                                        s.next_track();
+                                    }
+                                }
+                                KeyCode::KeyN if !event.repeat => {
+                                    if let Some(s) = &mut self.sound {
+                                        s.toggle_music();
+                                    }
+                                }
                                 KeyCode::KeyC if self.game.chase.is_some() && !event.repeat => {
                                     self.game.use_chase = !self.game.use_chase;
                                     if !self.game.use_chase {
@@ -592,11 +624,20 @@ impl ApplicationHandler for App {
 fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,wgpu_core=warn,wgpu_hal=warn")).init();
     let args = parse_args()?;
+    if let Some(out) = &args.sound_check {
+        let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+        let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
+        return sound::GameAudio::sound_check(&root, args.car.as_deref().unwrap_or("vp_350z_04"), std::path::Path::new(out));
+    }
     let game = Game::load(&args)?;
     if args.shot.is_some() {
         return screenshot(&args, game);
     }
-    let mut app = App { input: input::Input::new(), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, args };
+    let sound = (!args.mute).then(|| {
+        let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| game.scene_dir.join("audio"));
+        sound::GameAudio::new(&root, args.car.as_deref())
+    });
+    let mut app = App { input: input::Input::new(), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, sound, last_controls: Controls::default(), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

@@ -219,6 +219,12 @@ impl Car {
         body.linvel().dot(body.rotation() * -Vec3::Z)
     }
 
+    /// Sideways speed in m/s (positive = sliding to the car's right); drives the skid sound.
+    pub fn lateral_speed(&self, world: &World) -> f32 {
+        let body = &world.physics.bodies[self.chassis];
+        body.linvel().dot(body.rotation() * Vec3::X)
+    }
+
     pub fn heading(&self, world: &World) -> f32 {
         let f = world.physics.bodies[self.chassis].rotation() * -Vec3::Z;
         f.x.atan2(f.z)

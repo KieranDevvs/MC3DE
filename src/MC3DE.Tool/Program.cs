@@ -385,5 +385,64 @@ world.SetAction(r =>
     }
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, slots, streams, banks, citytex, gltf, collision, world };
+// mc3de audio <ASSETS.DAT> <out>   streams (named), sound banks, playlists and engine tables for the engine
+var audioOut = new Argument<DirectoryInfo>("out") { Description = "Output directory (e.g. out/engine/audio)." };
+var audio = new Command("audio", "Export audio for the engine: named RSTM streams, .mc3bank sound banks, playlists, engine .td tables.") { archiveArg, audioOut };
+audio.SetAction(r =>
+{
+    string assetsPath = r.GetValue(archiveArg)!.FullName, dir = Path.GetDirectoryName(assetsPath)!;
+    var outDir = r.GetValue(audioOut)!.FullName;
+    using var assets = GameArchive.Open(assetsPath);
+    var names = MC3DE.Formats.Audio.StreamNames.FromPlaylists(assets);
+
+    // Streams: raw RSTM (ADPCM stays compressed), at their playlist path; unnamed ones by hash.
+    using (var streamsDat = MC3DE.Formats.Archives.HashArchive.Open(Path.Combine(dir, "STREAMS.DAT")))
+    {
+        int named = 0;
+        for (int i = 0; i < streamsDat.Entries.Count; i++)
+        {
+            uint hash = streamsDat.NameHashes[i];
+            string rel = names.TryGetValue(hash, out var p) ? p.Replace('\\', '/') + ".rstm" : $"_unnamed/{hash:x8}.rstm";
+            if (names.ContainsKey(hash)) named++;
+            string file = Path.Combine(outDir, "streams", rel);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllBytes(file, streamsDat.Read(streamsDat.Entries[i]));
+        }
+        Console.WriteLine($"streams: {streamsDat.Entries.Count} ({named} named)");
+    }
+
+    // Playlists and engine sound tables, as text.
+    int texts = 0;
+    foreach (var e in assets.Entries.Where(e => !e.Name.EndsWith('/') &&
+        (e.Name.StartsWith("tune/audio/", StringComparison.OrdinalIgnoreCase)) ||
+        (e.Name.StartsWith("audio/banks/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".td", StringComparison.OrdinalIgnoreCase))))
+    {
+        string rel = e.Name.StartsWith("audio/banks/", StringComparison.OrdinalIgnoreCase) ? "engines/" + Path.GetFileName(e.Name) : "tune/" + e.Name["tune/audio/".Length..];
+        string file = Path.Combine(outDir, rel);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllBytes(file, assets.Read(e));
+        texts++;
+    }
+    Console.WriteLine($"tune/playlist/engine table files: {texts}");
+
+    // Banks: "MC3B" u32 version 1, u32 count, count x { u32 offset, u32 length, u32 rate, u32 flags (1 = loops) },
+    // then the PS-ADPCM data region (offsets relative to it).
+    using var banksDat = GameArchive.Open(Path.Combine(dir, "BANKS.DAT"));
+    int bankCount = 0, sounds = 0;
+    Directory.CreateDirectory(Path.Combine(outDir, "banks"));
+    foreach (var e in banksDat.Entries.Where(e => e.Name.EndsWith(".bnk", StringComparison.OrdinalIgnoreCase)).DistinctBy(e => e.Name))
+    {
+        var data = banksDat.Read(e);
+        var bank = new MC3DE.Formats.Audio.SoundBank(data);
+        using var f = File.Create(Path.Combine(outDir, "banks", Path.GetFileNameWithoutExtension(e.Name).ToLowerInvariant() + ".mc3bank"));
+        using var w = new BinaryWriter(f);
+        w.Write("MC3B"u8); w.Write(1); w.Write(bank.Samples.Count);
+        foreach (var s in bank.Samples) { w.Write(s.Offset); w.Write(s.Length); w.Write(s.SampleRate > 0 ? s.SampleRate : 22050); w.Write(s.Looping ? 1 : 0); }
+        w.Write(data, bank.DataOffset, bank.DataSize);
+        bankCount++; sounds += bank.Samples.Count;
+    }
+    Console.WriteLine($"banks: {bankCount} ({sounds} sounds) -> {outDir}");
+});
+
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, slots, streams, banks, citytex, gltf, collision, world, audio };
 return root.Parse(args).Invoke();

@@ -16,6 +16,12 @@ controls, at any resolution and frame rate, with no PS2 code or emulation at run
 **Architecture (decided):** Rust engine (`engine/`, wgpu: Vulkan/DX12/Metal/GL); .NET tooling (`src/`) reads the
 disc and exports engine assets. No game data or decompiled game code in the repository.
 
+## Done: Hear the Game
+
+Engine audio: decoded PS-ADPCM sound banks and music streams, the car's engine sound from its `.td` table,
+skids, impacts, gear shifts and in-game music, with the STREAMS.DAT name hash solved. Items: P-04, A-01..A-06,
+F-103, F-105 (partial where the game's own rules are not yet traced).
+
 ## Done: The Complete World
 
 All four cities (Atlanta, Detroit, San Diego, Tokyo) rendered completely, with sky, fog and the nine
@@ -36,7 +42,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [x] P-01 Extract the dual-layer PS2 ISO (layer 1 ISO9660 at L0-16)
 - [x] P-02 DAVE/Dave archives: 6-bit packed names, prefix sharing, raw DEFLATE (ASSETS, TEXTURE, BANKS)
 - [x] P-03 Hash archive (STREAMS.DAT) entries readable
-- [ ] P-04 STREAMS.DAT name hash function found and the name list recovered from the executable
+- [x] P-04 STREAMS.DAT name hash function found (FUN_004F9298 over the path + ".rsm") and names recovered from the
+      playlists: 1,762 of 2,213 (all music, ambiences, engine revs; 451 speech streams unnamed)
 - [ ] P-05 Inventory every file type in ASSETS.DAT with decode status (generated table in `docs/formats/`)
 - [ ] P-06 One-step setup: `mc3de setup <iso>` that validates the disc (SLES-53717 hash), extracts and exports
       all engine assets into a game folder (partial: `mc3de world` exports every city variant + collision)
@@ -141,10 +148,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [x] F-100 RSTM streams (2,213; mono/stereo PS-ADPCM)
 - [x] F-101 SBlk v3 sound banks (283 banks, 3,361 sounds, per-sound rates)
 - [ ] F-102 Bank sound/grain semantics beyond tones (volumes, pan, pitch envelopes, random/sequence grains)
-- [ ] F-103 Engine sound tables (`.td` 284 per car) and how RPM/load map to samples/pitch
+- [ ] F-103 Engine sound tables (`.td` 284 per car) and how RPM/load map to samples/pitch (partial: `.td` = 4 RPM
+      bands x engine/tail layers -> bank sound index; reference RPMs and crossfade from the game not yet traced)
 - [ ] F-104 Audio tune files: `.audwheel`, `.audbackfire`, `.audbigair`, `.audhorn`, `.audsiren`, `.audimpact`,
       `.audwind`, `.audfire`, `.audpowerup`, `.audeventdata`, `.xmix`/`.mix`, `tune/audio`
-- [ ] F-105 Music: radio stations / playlists (DUB soundtrack), stream name mapping (needs P-04)
+- [ ] F-105 Music: radio stations / playlists (DUB soundtrack), stream name mapping (partial: names mapped (P-04);
+      127 songs by genre folder; station/playlist selection rules not decoded)
 - [ ] F-106 Speech: crew/opponent/cop chatter selection rules
 - [ ] F-107 Load-screen audio (`audio/loadscreen`)
 
@@ -237,12 +246,16 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 6. Engine — audio (`A`)
 
-- [ ] A-01 Audio backend (cpal or equivalent), mixer, voices, 3D positioning, doppler
-- [ ] A-02 PS-ADPCM streaming playback of RSTM music/speech
-- [ ] A-03 Sound-bank playback (one-shots and loops with loop points, per-sound rates)
-- [ ] A-04 Engine sound model per car (F-103), gear shifts, turbo/blow-off, backfire
-- [ ] A-05 Tyres/surfaces, wind, impacts, sirens, horns, big-air, powerups (F-104)
-- [ ] A-06 Music: radio stations/playlists, track skipping, front-end music
+- [ ] A-01 Audio backend (cpal or equivalent), mixer, voices, 3D positioning, doppler (partial: cpal mixer with
+      volume/pitch/pan/loops and music/effects groups; no 3D positioning or doppler yet)
+- [x] A-02 PS-ADPCM playback of RSTM music/speech (decoded in a background thread, mono and stereo)
+- [x] A-03 Sound-bank playback (one-shots and loops with PS-ADPCM loop points, per-sound rates) via `.mc3bank`
+- [ ] A-04 Engine sound model per car (F-103), gear shifts, turbo/blow-off, backfire (partial: per-car `.td` layers
+      crossfaded and pitched by a simulated 6-speed gearbox, shift sound; no turbo/backfire; game's model not traced)
+- [ ] A-05 Tyres/surfaces, wind, impacts, sirens, horns, big-air, powerups (F-104) (partial: tyre skid loop by
+      lateral slip, impacts on sudden speed loss)
+- [ ] A-06 Music: radio stations/playlists, track skipping, front-end music (partial: random in-game tracks, next /
+      on-off keys)
 - [ ] A-07 Speech: crew/opponents/cops/tutorial voice-overs with subtitles
 - [ ] A-08 Mixing/ducking rules, volume settings (music/sfx/speech), surround output
 
