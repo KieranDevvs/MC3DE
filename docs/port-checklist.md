@@ -81,8 +81,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       the DualShock LX byte, 0 = left, so steer is positive right; FUN_0023F7B8 turns the wheels accordingly), the
       per-frame order (dispatcher FUN_002C3338), the force point (traced wheel centre), the moment reference
       (origin + R·CenterOfMass), the chassis collider (the car's type-3 hull bound
-      from its main pack, as a convex hull; the bound offset call bound.vt+0x28(ModelOffset) is taken as not moving
-      the geometry, since the hull's roof matches Size.y in model space), the wheel mounts (the vehicle skeleton's wheel bone positions, the same records the
+      from its main pack, as a convex hull in model space; bound.vt+0x28(ModelOffset) is traced: FUN_0046BCA8 stores
+      it as the bound's CG offset, and FUN_004DAE98 places the instance at body − R·offset, so the geometry stays in
+      model space and the rigid body (pivot, velocity and gravity point) is at ModelOffset (z = axle midpoint);
+      carsim sets that as the Rapier centre of mass, and the arcade pivots use r = P − body position), the wheel mounts (the vehicle skeleton's wheel bone positions, the same records the
       tyre export uses; slot → bone order from the game's naming: the vehicle-model builder FUN_0021F988 fills a
       left array with `whl_l%d` and a right array with `whl_r%d` bone records (0x1C bytes, bone index +8, position
       +0x10), and the skeletons name whl_l0 / whl_r0 front and whl_l1 / whl_r1 rear, so whl0 = left front, whl1 =

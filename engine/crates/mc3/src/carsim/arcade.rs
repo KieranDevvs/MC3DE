@@ -173,8 +173,9 @@ impl Arcade {
         }
         let t = self.tune.clone();
         let rot: Quat = *body.rotation();
-        let pos: Vec3 = body.translation();
-        let com_world = rot * sim.cog + pos;
+        // b.pos (body +0x84): the rigid body sits at the model origin + R·cg_offset (CarSim::cg_offset); every
+        // FUN_0059D0E8 call passes r = P − b.pos (carsim2.c, e.g. pfVar2[0x21..0x23]).
+        let com_world = sim.body_pos(body);
         let mass = sim.tune.mass;
         let r_axes = Mat3::from_quat(rot);
         let (r0, r2) = (r_axes.col(0), r_axes.col(2));
@@ -276,8 +277,9 @@ impl Arcade {
         }
         let t = self.tune.clone();
         let rot: Quat = *body.rotation();
-        let pos: Vec3 = body.translation();
-        let com_world = rot * sim.cog + pos;
+        // b.pos (body +0x84): the rigid body sits at the model origin + R·cg_offset (CarSim::cg_offset); every
+        // FUN_0059D0E8 call passes r = P − b.pos (carsim2.c, e.g. pfVar2[0x21..0x23]).
+        let com_world = sim.body_pos(body);
         let lin: Vec3 = body.linvel();
         let mass = sim.tune.mass;
         let inertia = sim.mass_properties().principal_inertia();
@@ -332,8 +334,9 @@ impl Arcade {
             return;
         }
         let rot: Quat = *body.rotation();
-        let pos: Vec3 = body.translation();
-        let com_world = rot * sim.cog + pos;
+        // b.pos (body +0x84): the rigid body sits at the model origin + R·cg_offset (CarSim::cg_offset); every
+        // FUN_0059D0E8 call passes r = P − b.pos (carsim2.c, e.g. pfVar2[0x21..0x23]).
+        let com_world = sim.body_pos(body);
         let lin: Vec3 = body.linvel();
         let ang: Vec3 = body.angvel();
         let mass = sim.tune.mass;

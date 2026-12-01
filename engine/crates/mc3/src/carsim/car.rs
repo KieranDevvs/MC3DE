@@ -56,6 +56,8 @@ pub struct CarSim {
     /// The game's shared LCG (DAT_006D5550), used by the surface bump.
     pub rand: crate::engine_sound::Lcg,
     /// car +0x154: time airborne (the wrapper's vtable +0x38 returns it; −1 on the landing frame).
+    /// The bound's CG offset in model space: (ModelOffset x, y, axle-midpoint z); the rigid body's position.
+    pub cg_offset: Vec3,
     pub airtime: f32,
     /// aero (car +8) +0x04: the aero scale (1.0 at reset, FUN_0026B418).
     pub aero_scale: f32,
@@ -166,6 +168,11 @@ impl CarSim {
             _ => mo.z,
         };
         let cog = Vec3::from(tune.center_of_mass);
+        // The bound's CG offset (bound.vt+0x28 = FUN_0046BCA8 stores car +0x50 at bound +0x2C and sets byte +7): the
+        // collider then places the instance at body +0x84 − R·offset (FUN_004DAE98), so the rigid body (its pivot,
+        // velocity point and gravity point) is ModelOffset above the model origin, with z = the axle midpoint
+        // (FUN_0025EE00 step 1 under DAT_00615BA3).
+        let cg_offset = Vec3::new(mo.x, mo.y, origin_z);
         for w in &mut wheels {
             let p = w.static_load(weight, cog, origin_z).max(1.0);
             w.set_preload(p, gravity);
@@ -182,7 +189,7 @@ impl CarSim {
         let driven = Axle::new(tune.drivetrain.clone(), driven_idx, true);
         let free = free_idx.map(|i| Axle::new(tune.freetrain.clone(), i, false));
         let surfaces = tune.surfaces.clone();
-        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, aero_scale: 1.0 }
+        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, aero_scale: 1.0, cg_offset }
     }
 
     /// Rapier mass properties: mass, the centre of mass, and the box inertia of InertiaBox (FUN_00579280 →
@@ -191,7 +198,12 @@ impl CarSim {
         let m = self.tune.mass;
         let [x, y, z] = self.tune.inertia_box;
         let inertia = Vec3::new(m / 12.0 * (y * y + z * z), m / 12.0 * (x * x + z * z), m / 12.0 * (x * x + y * y));
-        MassProperties::new(Vec3::ZERO, m, inertia)
+        MassProperties::new(self.cg_offset, m, inertia)
+    }
+
+    /// The rigid body's position (body +0x84) for a Rapier body whose frame is the model origin.
+    pub fn body_pos(&self, body: &RigidBody) -> Vec3 {
+        body.translation() + *body.rotation() * self.cg_offset
     }
 
     /// FUN_002DD710: the wrapper's speed-dependent steering factor (car tune +0x94 / +0x98 / +0x9C).
@@ -347,7 +359,8 @@ impl CarSim {
                     let point = origin - up * dist;
                     let steer_rot = rot * Quat::from_rotation_y(w.steer);
                     let (axle, wheel_z) = (steer_rot * Vec3::X, steer_rot * Vec3::Z);
-                    let r = point - pos;
+                    // Point velocity about the body position (FUN_0057B868: v + ω × (p − body +0x84)).
+                    let r = point - (pos + rot * self.cg_offset);
                     let v = lin + ang.cross(r);
                     w.set_contact(normal, axle, v);
                     // Wheel slot +0x18 (FUN_002687B0), called by FUN_00269148 after the contact velocities and before

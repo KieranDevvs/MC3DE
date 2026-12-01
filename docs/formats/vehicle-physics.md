@@ -405,12 +405,17 @@ Per frame, an anti-roll bar:
 
 ## Body frame and centre of mass
 
-- The rigid body's position (+0x84) is the instance/model origin: FUN_00268D60 places wheels from either the
-  instance matrix or body +0x60 (the same frame), and the body rotates about this point with the InertiaBox
-  inertia (FUN_00579280: box inertia m·(y²+z²)/12, m·(x²+z²)/12, m·(x²+y²)/12). Gravity acts there.
-- **Moments are taken about origin + R·CenterOfMass** (car +0x5C): the tyre force (FUN_00269E48:
-  arm = wheel centre − instance position − R·CoM), the suspension damper arm, and the arcade forces (FUN_0059CF50:
-  body +0x84 + R·CoM). So CenterOfMass does not move the rotation pivot; it is the reference point for moments.
+- The rigid body's position (+0x84) is **not** the model origin: setup step 7 passes ModelOffset to the hull
+  bound's vt+0x28 (FUN_0046BCA8), which stores it as the bound's CG offset (+0x2C) and sets its flag byte +7; the
+  collider then writes the instance (model) matrix as body +0x84 − R·offset (FUN_004DAE98). So the body sits at
+  model origin + R·(ModelOffset.x, ModelOffset.y, axle-midpoint z), about 0.6 m up on the 350Z, and it rotates
+  about that point with the InertiaBox inertia (FUN_00579280: box inertia m·(y²+z²)/12, m·(x²+z²)/12,
+  m·(x²+y²)/12). Gravity acts there, and point velocities are taken about it (FUN_0057B868: v + ω × (p − +0x84)).
+  The rotation is shared, so FUN_00268D60 can place wheels from the instance matrix or body +0x60.
+- **Tyre moments are taken about the instance origin + R·CenterOfMass** (car +0x5C): the tyre force (FUN_00269E48:
+  arm = wheel centre − instance position (owner +0x18 +0x34) − R·CoM) and the suspension damper arm. The arcade
+  forces use the body position instead: FUN_0059CF50 about body +0x84 + R·CoM, and FUN_0059D0E8 with r = P − body
+  +0x84. So CenterOfMass does not move the rotation pivot; it is the reference point for moments.
   With the 350Z's CoM 0.21 m above the origin (ground level at rest), cornering forces make little roll moment.
 - ModelOffset (car +0x50..+0x58, z replaced by the axle midpoint under DAT_00615BA3 in FUN_0025EE00 step 1) is the
   collision bound's offset (bound.vt+0x28), the spawn height (FUN_002DD2B8 sets body +0x84 = ground hit +
