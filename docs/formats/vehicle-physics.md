@@ -456,7 +456,16 @@ Helpers:
      (FUN_0023F168; skipped below 1e-6), the instance re-orthonormalises (vtable +0x50), and ω is recomputed from L.
   7. The accumulators are cleared (FUN_0057C610).
 - With +0x1A0 set, the step instead uses a coupled implicit solve (FUN_00579E10, inertia-tensor maths in
-  FUN_0023xxxx / FUN_0024xxxx), used for constrained bodies. It is not needed for a free car.
+  FUN_0023xxxx / FUN_0024xxxx). **A free car does reach this path:** the tyre-force step's suspension damping
+  (FUN_00269E48 step 1, when SuspensionDampFactor > 0 and |v_normal| > 0.5) calls **FUN_0057AA18(body, J, P, K,
+  r)**. That call:
+  - sets +0x1A0 = 1;
+  - adds the impulse J to +0xF0 and r × J to +0xFC (r = P − position when not given), and sets +0x108 = 1;
+  - accumulates the 3×3 damping matrix K = n⊗n · (+0x15C effective stiffness) · SuspensionDampFactor into
+    +0x110;
+  - adds Kᵀ·[r]× to +0x140 and [r]×·K·[r]× to +0x170 (via FUN_0023E810 / FUN_0023DE58 / FUN_00241478).
+  FUN_00579E10 then solves velocity and angular velocity implicitly against these matrices: the suspension damper is
+  integrated implicitly within the body step. The port damps explicitly through the load instead (GU-06).
 - FUN_0057A4B8 applies a pending positional push (+0xC0) to the position and +0xD8.
 
 ## Car-sim core vtable (0x625338) and frame order
