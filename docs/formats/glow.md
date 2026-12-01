@@ -1,7 +1,6 @@
 # Frame-buffer glow (`tune/hdr/*.mcfbglowparams`)
 
-Status: **partial**. The tune fields, the blur-kernel build and the GS blend modes of the pass chain are traced; which
-of two code paths runs and the threshold colour are not, so the engine does not draw the glow yet (R-15).
+Status: **chain traced** (below); not drawn by the engine yet: it needs the frame-alpha writes of every pass (R-15).
 
 ## File
 
@@ -66,5 +65,20 @@ FUN_001C8608 vertical) use the same blend modes as above, but:
 - each tap is drawn as eight 16-texel column strips (FUN_001C8170 sets the scissor per strip).
 Nothing in the glow code reads parameter block +0x38, so `m_vertAlpha` appears unused on the PS2.
 
-Open: the copy / threshold / composite packets (0x68BD40, 0x68BAC0, 0x68BFC0) and their builders, the 8 × 8
-texture's colour (the threshold), and where `m_baseAtten` / `m_addSmooth` apply.
+### The whole chain (PS2 units: colour 0..1 = 0..255, alpha and vertex colour 1 = 0x80)
+
+The copy, threshold and composite sprites pass their colour as FUN_0052AFB0 / FUN_001C8000's 9th argument (the
+callers' decompiles drop it), with an 11th "no halving" flag; without it the RGB is halved (0x7F7F7F).
+1. Frame → work buffer +8 (256 × 256), copy (mode 0xE), colour 0x80FFFFFF halved: ≈ the frame, alpha kept
+   (FUN_0052EF40(1, 1) writes alpha). Packet 0x68BD40 (FUN_001C88E0, which halves the same way).
+2. +8 → +0x1C with `ALPHA_1` 0x88 (Cs·As) when `m_useFbAlpha`: B = colour · 127 / 128 · frame alpha. Packet 0x68BAC0.
+3. Threshold (0x1C95D0..0x1C9658): an untextured full-buffer sprite (FUN_0052EFC0(0)) of colour
+   (int(m_minLevels.rgb · 255), alpha 0x80, not halved) with 0x81 = (Cd − Cs)·As: B = max(B − m_minLevels, 0).
+4. Untextured sprite with 0x7F00000069 = Cd·127 / 128 + Cd: B = min(B · (1 + 127 / 128), 1).
+5. Horizontal blur into +0x20, then vertical into +0x1C (packets above): Σ over kept taps of B(p + x_tap), x in
+   1 / 16 px, each × (int(w · m_horizAlpha · 255) / 2) / 128, the first a copy and the rest added (clamped).
+6. Composite (packet 0x68BFC0, FUN_001C81E8): colour 0x80FFFFFF **not** halved, so the buffer × 255 / 128 (≈ 2),
+   added to the frame (Cs + Cd), stretched from the buffer's (3, 3) inset to the screen.
+`m_baseAtten`, `m_addSmooth` and `m_vertAlpha` are not read on this path. Porting depends on the frame's alpha:
+which draws write it (colorwrite rgba, e.g. the class-2 `hdr_object`) and its clear value, which are not traced
+across all passes yet.
