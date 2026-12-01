@@ -1,7 +1,7 @@
 # Frame-buffer glow (`tune/hdr/*.mcfbglowparams`)
 
-Status: **partial**. The tune fields and the blur-kernel build are traced; the GS pass chain is only mapped in
-outline (below), so the engine does not draw the glow yet (R-15).
+Status: **partial**. The tune fields, the blur-kernel build and the GS blend modes of the pass chain are traced; which
+of two code paths runs and the threshold colour are not, so the engine does not draw the glow yet (R-15).
 
 ## File
 
@@ -33,16 +33,27 @@ w = sum over g < m_numGaussians of amp_g * exp(-radius_scale_g * x^2 / h^2)
 (FUN_0041CE18 is `expf`, by range reduction on ln 2 and a Taylor series.) Taps with `w > 0.01` are kept as
 `{x, 0, w}` (12 bytes each) from +0x60, with the count at +0x4C.
 
-## Pass chain (outline only)
+## Pass chain (FUN_001CD4E8, when glow object +0xC6 is set)
 
-- The per-viewport glow state keeps an array of parameter blocks at +0xE0 + index·0x240, with the current index
-  at +0xDC and the work-buffer size (256) at +0xD8.
-- FUN_001C9398 copies the frame into a 256×256 work buffer (`ALPHA_1` 0xE = copy), then applies two 8×8-texel
-  sprites with `ALPHA_1` 0x81 and 0x7F00000069. These are the `m_minLevels` threshold step, but which value goes
-  in which register is not traced.
-- FUN_001CD4E8 then blurs horizontally into one buffer and vertically into another. For each kept tap it draws a
-  sprite offset by `x` texels: the first with copy (`ALPHA_1` mode 0xE), the rest additive (mode 7 = 0x8000000068,
-  `Cs·FIX/128 + Cd` with FIX 0x80). The tap weight `w` is not referenced in this path; where it modulates the
-  sprites (vertex colour or the GS-packet builders FUN_001C8318 / FUN_001C8608) is still open.
-- Last, a full-screen sprite composites the result with mode 7 (additive). `m_horizAlpha`, `m_vertAlpha`,
-  `m_baseAtten`, `m_addSmooth` and `m_useFbAlpha` are not yet tied to a register.
+GS `ALPHA_1` values decode as A | B << 2 | C << 4 | D << 6 | FIX << 32 (A / B / D: 0 Cs, 1 Cd, 2 zero; C: 0 As,
+1 Ad, 2 FIX). Sprites are drawn with FUN_0052AFB0 (texture rectangle → target rectangle); the per-viewport state
+keeps parameter blocks at +0xE0 + index·0x240 (current index +0xDC; block +0x30 = `m_useFbAlpha`, +0x4C tap count,
++0x60 taps), the work-buffer size (256) at +0xD8 and textures at +0x18 / +0x1C / +0x20 and DAT_006F4864.
+
+1. **Copy** (FUN_001C9398): the frame into the 256 × 256 work buffer with `ALPHA_1` 0x0A = Cs, or **0x88 = Cs·As
+   when `m_useFbAlpha`** is set: the glow source is the frame colour times the frame's alpha, which the materials
+   that write alpha set (e.g. the city's class-2 `hdr_object`, colorwrite rgba; city.md "Class-2 templates").
+2. **Threshold**: an 8 × 8-texel sprite of the texture DAT_006F4864 over the buffer with 0x81 = (Cd − Cs)·As
+   (subtract, clamped at 0), then the same with 0x7F00000069 = Cd·127/128 + Cd (about × 2). That the 8 × 8 texture
+   holds `m_minLevels` is not traced yet.
+3. **Blur**: horizontally into one buffer, then vertically into another. With the glow object's +0xC0 clear (or
+   +0xC3 / +0xC4 clear for each direction), each kept tap draws the source shifted by int(x) texels with the sprite
+   colour 0x80FFFFFF (FUN_0052F5A8): the first as a copy (mode 0xE), the rest additively (mode 7 = 0x8000000068 =
+   Cs + Cd). The tap weights are **not** used on this path: it is an unweighted sum of the kept taps (those with
+   w > 0.01). With those flags set, prebuilt GS packets are sent instead (FUN_001C7F58 with 0x690080 / 0x68CE00),
+   whose contents (and so the weights, `m_horizAlpha`, `m_vertAlpha`) are not traced.
+4. **Composite**: mode 7 (Cs + Cd), the blurred buffer stretched over the screen from (3, 3) (FUN_0052AFB0 with the
+   viewport size − 3), or a prebuilt packet (0x68BFC0) when +0xC2 is set.
+
+Open: the flags +0xC0..+0xC4 (which path runs), the 8 × 8 texture's colour, the packet contents, and where
+`m_baseAtten` / `m_addSmooth` apply.
