@@ -96,5 +96,8 @@ does not apply to alpha. Mask 0xF = RGBA (the defaults table), 7 = RGB only (alp
 - Frame clear: with the sky hat, the view clears (FUN_0052A3F8 at 0x511890) to `m_clearColor` (FUN_0025C0C0, plus
   the lightning flash) with **alpha 0** (no alpha byte is packed). The other branch (0x5118A8) clears to
   DAT_0061C4B0, set by FUN_00257A78 from env +0xA0..+0xAC = `refl_bk_color` with alpha (a·255 + 1) >> 1.
-- Not traced yet: the sky hat, props, trains, cars, particles and the HUD, so the engine does not draw the glow
-  yet.
+- Sky hat (FUN_0025C1E8): colour mask 0xF and constant colour 0x98 = the caller's colour (the main view passes
+  (1, 1, 1, 1): alpha (255 + 1) >> 1 = 0x80), so the sky writes its texture alpha.
+- Props (begin FUN_0038BE98): 0x84 is not set, so the defaults' 0xF stands and props write As.
+- Not traced yet: trains, cars (the car shaders' colorwrite), particles and the HUD (whether it draws before or after
+  the glow), so the engine does not draw the glow yet.
