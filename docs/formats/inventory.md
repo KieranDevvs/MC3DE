@@ -57,7 +57,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.map` | 15 | 33,986 | text | `tune/controller/default_controls.map` | Decoded: controller maps, controls.md |
 | `.em` | 5 | 33,957 | text | `model/bikeshadow.em` | Not decoded |
 | `.lst` | 1 | 31,376 | text | `tune/vehicle/vehicle.lst` | Not decoded |
-| `.gma` | 40 | 30,720 | binary | `tune/atlanta_dawn_clear.gma` | Not decoded |
+| `.gma` | 40 | 30,720 | binary | `tune/atlanta_dawn_clear.gma` | Decoded: RGB gamma ramps, never read by the game (city.md) |
 | `.mcambientwindow` | 16 | 18,236 | text | `tune/traffic/va_18wheeler_sh.mcambientwindow` | Not decoded |
 | `.bnd` | 46 | 15,983 | text | `fx/agro_chunk0/bound/bound.bnd` | Not decoded |
 | `.rewards` | 2 | 15,957 | text | `tune/progress/definitions.rewards` | Not decoded |

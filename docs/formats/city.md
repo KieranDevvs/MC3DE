@@ -187,6 +187,9 @@ Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes
   (0x561EDC mirrored, 0x56354C). In rainy variants the constant colour is (0.5 + 0.5 × flash) × 255. Every pack
   has angles and speeds 0 and every skyhat file `offset` 0, so the sky is static; the export now emits only the
   first mesh.
+- `tune/<city>_<time>_<weather>.gma` (36 + 4 `_garage`, 768 bytes): three 256-byte ramps (R, G, B; e.g. sd dusk
+  clear starts 0, 0, 1, 2, 3, 5 … and ends at 255): per-variant gamma / colour lookup tables. The executable
+  contains no `gma` string at all, so the PS2 game never reads them (likely for another platform's build).
 - `<city>_<time>_<weather>.parfileio`: `fog_color`, `fog_start`, `fog_end`, `fog_clamp`, ambient/directional
   light, glow/flare, reflection and road-shine settings, and a Brightness/Hue/Saturation/Value colour filter.
 - Streamed texture packs: only `<city>_midnight_<weather>.ppf` hold data; dawn/dusk files are missing or stubs, and

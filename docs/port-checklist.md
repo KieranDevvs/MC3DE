@@ -258,10 +258,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       and all parFileIO field offsets traced (city.md); the city's placed point lights read from the
       `resources/prop` libraries (`mc3_assets::prop`, city.md); the light rig ported (`mc3::lightrig`: strongest-two search, slot colours,
       ambient tweak, sun, debris node colour); applying it to car / prop shading is open; `tune/hdr/*.mcfbglowparams` frame-buffer glow tracked under R-15, glow.md)
-- [ ] F-41 Sky domes (`skyhat_*.parfileio`), per-city/time `.parfileio` (246) and `.gma` scene settings (partial:
-      sky hat traced (city.md: layer angles / speeds, `offset`, first mesh for the main view, second for
-      reflections; static in every variant; the export now emits only the main mesh); `.parfileio` fog/light/colour
-      keys read by the engine's tune parser; `.gma` (binary, 768 bytes) not decoded)
+- [x] F-41 Sky domes (`skyhat_*.parfileio`), per-city/time `.parfileio` (246) and `.gma` scene settings: sky hat
+      traced (city.md: layer angles / speeds, `offset`, first mesh for the main view, second for reflections;
+      static in every variant; the export emits only the main mesh); `.parfileio` fields mapped (city.md) and read
+      by the engine; `.gma` are RGB gamma ramps the PS2 game never reads (no `gma` string in the executable)
 - [x] F-42 Weather: rain (`.mcrain`), snow (`.snow`), particle fog (`tune/particlefog`), ambient wind: rain and
       snow readers traced (weather.md); the particle fog folders are empty on the disc; wind sound is F-104;
       drawing is R-16
