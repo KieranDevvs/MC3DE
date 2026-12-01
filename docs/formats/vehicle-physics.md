@@ -429,7 +429,19 @@ Helpers:
 - FUN_0057C558 clamps the linear speed to +0x20.
 - FUN_0057C060: step impulse = (F + J_lin)·dt + extra.
 - FUN_0057C610 clears the accumulators.
-- The integrator itself sits behind the instance vtable (+0x1AC) and is not traced yet.
+- **Step** (FUN_00579870(dt, body); called from 0x579C7C). In the normal path (+0x1A0 = 0), semi-implicit Euler on
+  momentum:
+  1. Linear momentum: p += J_lin (+0xA8), then p += dt·F (+0x90); v = p/m.
+  2. Angular momentum: L += J_ang (+0xB4), then L += dt·τ (+0x9C).
+  3. The speed is clamped to max (FUN_0057C558).
+  4. Position: x += dt·v + push (+0xC0).
+  5. ω = R·I⁻¹·Rᵀ·L, clamped to max angular speed (FUN_0057C2B8).
+  6. Orientation (FUN_0057A318 / FUN_0057A560): θ = pending (+0xCC) + dt·ω. R is rotated by |θ| about θ/|θ|
+     (FUN_0023F168; skipped below 1e-6), the instance re-orthonormalises (vtable +0x50), and ω is recomputed from L.
+  7. The accumulators are cleared (FUN_0057C610).
+- With +0x1A0 set, the step instead uses a coupled implicit solve (FUN_00579E10, inertia-tensor maths in
+  FUN_0023xxxx / FUN_0024xxxx), used for constrained bodies. It is not needed for a free car.
+- FUN_0057A4B8 applies a pending positional push (+0xC0) to the position and +0xD8.
 
 ## vehCarSim wrapper (0x2D4E00-0x2DF000)
 
