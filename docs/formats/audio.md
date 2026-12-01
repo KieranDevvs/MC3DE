@@ -230,7 +230,14 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   min((s − MinSpeed) / (MaxSpeed − MinSpeed), 1) · `MaxSpeedVolume` (FUN_0044A638, started when stopped); at or
   below it the loop stops. The `VolumeCurve` is evaluated (FUN_0044BD40) but the result is not used. Vehicle
   audio record layout (vp pack, tag 0x7A1A28): +0x18 audImpact, +0x1C / +0x3C.. suspension hydraulics sounds, +0x20
-  audWind, +0x28 audBigAir (tag 0x7B0868), +0x30 audWheel ×3, +0x48 gearshift ×3, +0x54 backfire ×3.
+  audWind, +0x28 an object of tag 0x7B0868 (bank `Wind`, sample `Wind:WINDNOISE`, floats 0.1, 0.95, 0.08, 1.1, 25,
+  1.0, 1.2 from +0x44; class not identified: the `bigair*.audbigair` files hold only a curve), +0x30 audWheel ×3,
+  +0x48 gearshift ×3, +0x54 backfire ×3.
+- The vehicle-audio update FUN_002D0CF8 (per frame) drives its run-time objects: engine / exhaust (+0x50 / +0x54,
+  FUN_002EC108), tyres FUN_002D10F0 (+0x5C audWheel), FUN_002D13B8 (+0x48), wind FUN_002D1450 (+0x74), hydraulics
+  FUN_002D1698 → FUN_00307928 (+0x70; car +0x188 / +0x18C), impacts FUN_002D1640 (+0x60), backfire FUN_002D0FE0
+  (+0x6C, FUN_00308B28), and FUN_002D16B8 (+0x40 / +0x64 / +0x78 / +0x7C: +0x78 only follows the position,
+  FUN_0044F090). No per-frame big-air update is among them.
 - `tune/vehicle/wind.audwind` (`audWind`, FUN_005713D0): base, `Sample` +0x24, `MinSpeed` +0x44, `MaxSpeed` +0x48,
   `MaxSpeedVolume` +0x4C. Its `VolumeCurve { MinX MaxX MinY MaxY Series0 {…} … }` block and `audBigAir`'s
   `Series0..7` are curve objects. Curve (FUN_00205040): `MinX` +0x04, `MinY` +0x08, `MaxX` +0x0C, `MaxY` +0x10 (f32), then
