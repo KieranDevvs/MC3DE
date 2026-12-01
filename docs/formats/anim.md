@@ -15,8 +15,19 @@ Loader FUN_00457A38 opens `<name>.anim` and switches on the first word: `cmp\0` 
 
 The loader then packs the frames into its run-time form (FUN_00458520 → FUN_00459278). Shipped variants (flags,
 channels → files): (1, 10) 1,040; (0, 10) 322; (0, 69) 82 (pedestrians, `ped/anim`: 3 + 22 × 3); (0, 20) 63;
-(1, 6) 57; (0, 105) 33. What each channel drives depends on the animated object's skeleton (F-15 / F-53) and is not
-traced yet.
+(1, 6) 57; (0, 105) 33.
+
+**Channels map onto the skeleton's degrees of freedom.** The `.skel` text (version 104; parser FUN_0058CF68, `bone
+name { offset x y z  euler … <dof tokens> child bones … }`) lists per bone the tokens `rotX` (flag 0x02 / 0x10),
+`rotY` (0x04 / 0x20), `rotZ` (0x08 / 0x40), `transX` (0x80 / 0x400), `transY` (0x100 / 0x800), `transZ`, each
+optionally followed by `lock` / `limit rotmin rotmax` (FUN_0058CDD0); each unlocked rotation / translation adds one
+animation channel (count at bone +0x3E); `scaleX/Y/Z` are read and ignored, `visibility` sets flag 0x2000. A bone
+whose flags end as 0x0E (all three rotations) becomes 0x0F. The pedestrians' 69 channels fit 3 root translations
+plus 22 bones × 3 rotations. The order of the channels inside a bone (token order or flag order) is not confirmed.
+
+Root motion (FUN_00456E60): channels 0–2 are the root position; when the header's first / third float
+(+0x0C / +0x14) is at least 0.01 the x / z motion is extracted per frame into a delta table (anim +0x20) instead of
+moving the root.
 
 ## `.sanim` (21 files, `cutscene/*/cscamera.sanim`)
 
