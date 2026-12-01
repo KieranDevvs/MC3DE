@@ -52,9 +52,9 @@ Runtime fields (constructor FUN_002625A8, reset FUN_00262740, setup FUN_00262688
 | +0x0C | power (hp) = torque·ω/746 |
 | +0x10 | torque |
 | +0x14 | torque at OptRPM (computed at setup) |
-| +0x18 | effective throttle |
+| +0x18 | throttle (written from car +0x70 by the input step at 0x25FA68) |
 | +0x1C | boost timer |
-| +0x20 | throttle input |
+| +0x20 | power scale (1.0 at reset) |
 | +0x28 | vibration angle |
 | +0x2C | shifting flag |
 | +0x2E | running flag |
@@ -341,7 +341,7 @@ Contact-frame velocities (set in FUN_00269148): **v_lat** = +0xA4 along axis A (
 **Static weight** (wheel setup ending FUN_00267D60): W = 9.8·BoundGravity·mass (car +0x68 → +0xC), with the centre
 of mass at car +0x5C. +0x1B4 = 1/OptimumSlipPercent².
 
-Constants: DAT_00615BA0..BA4 = 1 (feature flags); BA8 = 1.414, BAC = 0.5, BB0 = 1.0, BB4 = 0.17 (flat-ground
+Constants: DAT_00615BA0..BA4 = 1, 0, 0, 0, 1 (feature flags; the wrapper sets BA3 = 1 and BA0 = 0 at runtime); BA8 = 1.414, BAC = 0.5, BB0 = 1.0, BB4 = 0.17 (flat-ground
 threshold on the contact normal), BB8 = 0.25, BBC = BC0 = 0, BC4 = 0.1.
 
 ### Ground probe (FUN_0025FEB8, car-sim vtable 0x625358, called from 0x2DDBC0)
@@ -456,8 +456,8 @@ Helpers:
 
 The wrapper drives the classes above and adds the arcade handling, whose tune is FUN_002D85A0: Turn*, Lean*,
 Wheelie*, Drift*, Burnout*, Wobble*, Reverse*, Spin180/Reverse180, Yaw/Pitch/RollTorque. The main update is
-FUN_002D53E0 (57 KB of C); it is documented in [vehicle-arcade.md](vehicle-arcade.md). Driver inputs: car +0x6C steer,
-+0x70 throttle, +0x74 handbrake, +0x78 brake (inferred from use; the input writer is not traced yet). FUN_002DDBD8 (26 KB) and FUN_002DD2B8 / FUN_002DCFD8 / FUN_002DC5B8 / FUN_002DC910 are
+FUN_002D53E0 (57 KB of C); it is documented in [vehicle-arcade.md](vehicle-arcade.md). Driver inputs (core input step at 0x25FA68,
+see [vehicle-setup.md](vehicle-setup.md)): car +0x6C steer, +0x70 throttle, +0x74 brake, +0x78 handbrake. FUN_002DDBD8 (26 KB) and FUN_002DD2B8 / FUN_002DCFD8 / FUN_002DC5B8 / FUN_002DC910 are
 the other large ones. Dump: DecompileRange.java 0x2d4e00,0x2df000.
 
 Next to trace: the arcade update FUN_002D53E0, the rigid-body integration it calls (FUN_0057A8A0 / FUN_0057AC30
