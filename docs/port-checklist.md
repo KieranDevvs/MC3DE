@@ -300,15 +300,18 @@ values below are interim placeholders that keep the engine runnable; each must b
         whose mask (+0) has the pass bit runs begin vt+0xC, draw vt+0x14, end vt+0x10 in slot order.
         FUN_00526D00 between them only switches the VU program, so the GS state carries over. The prop
         renderer is slot 4 with mask 0x66 (passes 2, 4, 0x20, 0x40; pass 8 never reaches it).
-      - Still interim: pass 0x20 (most props) gets no blend / alpha-test setup in its begin, so it inherits the
-        state left by the renderers before it. Decoded registrations: city instances / definitions slots 3 / 2
-        with mask 0x4E (from the city pack, passes 2, 4, 8, 0x40), props slot 4 mask 0x66, a mask-0x20 renderer at
-        slot 6 (FUN_0022FF80, after the props), and slot 10 mask 0x594 (FUN_003071A0: passes 4, 0x10, 0x80, 0x100,
-        0x400), a node-list renderer whose begin only swaps the lighting sets (FUN_003071F8) and whose draw
-        FUN_0024A668 calls each node's own draw. So pass-0x20 props start from whatever the last pass-0x10 node
-        drew (e.g. vehicles), or from the city's pass-8 state when none did: no single traced state exists. Slots
-        and masks of the data-defined renderers FUN_00222BF0, FUN_0024C4D8, FUN_0025C948 and FUN_00466798 are
-        not decoded. The engine draws all props with the pass-2/4/0x40 states
+      - Still interim: pass 0x20 (most props) gets no blend / alpha-test setup in its begin. Corrected: it does not
+        inherit from earlier renderers. The scene renderer calls FUN_002A4EF0 before every object in slots 0 and
+        2..6 (slot 4 included) in every pass, which copies the render-state defaults table 0x615D10 into
+        DAT_70000060 (and forces a full resend). The state ids, from the `.shadert` keywords (FUN_002B0AC0 →
+        FUN_002B04B0): 0 cull, 1 lighting, 2 fogblend, 3 blend set, 4 alphafunc (GS ATST codes: never 0, less 2,
+        equal 4, …, notequal 7), 5 alpharef, 6 depthfunc, 7 depthwrite, 8 basecolor, 9 colorwrite, 10
+        destalphatest, 11 alphablend, 12 failalpha, 13 smoothshade. Table values: cull 0, lighting 0 (none),
+        fogblend 0, blend set 0 (normal), alphafunc 7 (NOTEQUAL) with alpharef 0, depthfunc 2, depthwrite 1,
+        basecolor 0x80FFFFFF, colorwrite 0xF, destalphatest 0, alphablend 1, failalpha 0, smoothshade 1. So a
+        pass-0x20 prop draws with these, overridden by whatever its material's shader stream sets (the
+        once-per-frame FUN_0024ABC0 values, ATST GREATER / AREF 0x6E, do not survive to slot 4). Open: what
+        fogblend 0 and failalpha 0 select, before the engine can draw pass 0x20 with these states. The engine draws all props with the pass-2/4/0x40 states
 - [x] GU-34 Exhaust outlets per car: the exhaust effect (FUN_002ED808) takes 9·dt off the flame timer per exhaust
       outlet. The outlet tables are precompiled in each car pack's vehicle model object (found by its wheel count
       +0x3814; e.g. the 350Z's at file 0x20D0): `carexhaust0/1` bone indices +0x1590, per rear-bumper variant pairs
