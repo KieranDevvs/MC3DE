@@ -205,9 +205,12 @@ width for a wheel-arch clearance offset (half the width beyond the car part's +0
   flag reads list +0x30). Their models are normalised like the car tyres (radius 0.5, width 0.57); the street-bike
   tyres have inner / outer 0.69, the chopper ones 0.85.
 - Rims: the bike rims are in the `rims` list (`whl_rm_aprilia_mille_04`, `whl_rm_ducati_*`, ...) like the cars'.
-- Size: the shipped bike carcfgs use TireWidth 0 / 0 (0.195 m). The car draw (0x2F85F0) takes the (2·width,
-  diameter, diameter) path only when the draw object's +0x14 → +0xE4 byte is 0; otherwise it uses stored scales
-  (+0x1F8.. / +0x204.., x = 1). That byte's writer is not found yet (not the pack root, whose +0xE4 is padding).
+- Size: the car draw (0x2F85F0) takes the (2·width, diameter, diameter) path only when the draw object's +0x14 → +0xE4
+  byte is 0. +0x14 is the vehicle model object (the one holding the wheel bones +0x3824 / +0x3828 and the exhaust
+  tables), stored in the car pack, and +0xE4 is 1 exactly on the two-wheelers. Then the draw copies the scales the
+  setup FUN_002F6BF8 stored at +0x1FC.. / +0x208.. into +0x1E4 / +0x1F0 with x = 1: front (1, 2·y, 2·y), rear
+  (1, 2·y, 2·y), y = the wheel bone's rest-matrix element 10 (its height), so the tyre's radius is the hub height at
+  the tyre model's own width. The shipped bike carcfgs' TireWidth / RimSize / TireProfile do not size bike tyres.
 - Physics on two wheels: nothing found so far keeps a bike upright on the ground. The owner update has only the
   fall / recover state machine (vehicle-physics.md); the car arcade FUN_002D53E0 levels the roll only in the air
   (H) and runs its two-wheel lean only with four wheels; owner +0x48's update FUN_002E1A98 is an empty function;

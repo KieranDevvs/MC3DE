@@ -394,6 +394,14 @@ public sealed class ModelLoader
                 // (CarConfig.TyreWidth / TyreDiameter). Without a config the axle height is taken as the radius.
                 float radial = cfg is not null ? cfg.TyreDiameter(axle) : outer > 0 ? w.Y / outer : 1;
                 float widthScale = cfg is not null ? 2 * cfg.TyreWidth(axle) : radial;
+                if (wheels.Count == 2)
+                {
+                    // Bikes: the vehicle model's +0xE4 byte is 1 (0 on every car), so the draw (0x2F85F0) uses the scales
+                    // the setup FUN_002F6BF8 stores: (1, 2·y, 2·y) with y the wheel bone's rest height (whl_front from
+                    // M+0x3824, whl_rear from M+0x3828; matrix element 10), i.e. the tyre's radius is the hub height.
+                    radial = 2 * w.Y;
+                    widthScale = 1;
+                }
                 var mirror = w.X > 0 ? Matrix4x4.CreateScale(-1, 1, 1) : Matrix4x4.Identity;
                 var t = Matrix4x4.CreateTranslation(-centre) * Matrix4x4.CreateScale(widthScale, radial, radial) * mirror * Matrix4x4.CreateTranslation(w);
                 parts.Add(tp with { Transform = t });

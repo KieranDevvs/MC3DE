@@ -329,11 +329,13 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-35 Shared rand(): the game draws from one seed (DAT_006D5558: the exhaust smoke puff and backfire draw in
       FUN_002ED808, the music pick, the load-screen clip, …) while the engine keeps a separate sequence per system
       (`sound::GameRand` instances), so the draws are not the game's exact sequence
-- [ ] GU-33 Bike tyre size: the car draw sizes tyres as (2 · width, diameter, diameter) only when the draw object's
-      +0x14 → +0xE4 byte is 0, else it uses stored scales (0x2F85F0; car-definition.md "Bikes"). That byte's writer is
-      not found (the +0xE4 writers at 0x4A7E10 / 0x4AAA10 / 0x4A8D58 are a UI event object), so the bike export uses
-      the cars' path (width 0.195 m from TireWidth 0, diameter from RimSize / TireProfile); the bike rims are seated
-      like the cars' (outer faces flush), not traced for bikes
+- [ ] GU-33 Bike tyre size: resolved: the draw object's +0x14 is the vehicle model object M from the car pack, and
+      its +0xE4 byte is pack data, 1 on the 15 two-wheelers and 0 on the 79 cars; with it set, the setup FUN_002F6BF8
+      stores the scales (1, 2·y, 2·y), y = the wheel bone's rest height (whl_front from M+0x3824, whl_rear from
+      M+0x3828, bone matrix element 10), which the draw (0x2F85F0) uses for the front / rear tyre: the tyre's radius
+      is the hub height at the model's own width (the export does this; e.g. the Aprilia 0.573 / 0.617). The setup
+      then copies the rear bone's rest matrix over the front one's (FUN_002F6BF8, after the front scale), not
+      followed further. Still interim: the bike rims are seated like the cars' (outer faces flush), not traced
 - [x] GU-32 Camera effects (K-02) gate conditions, traced (camera.md "Camera effects"): car +0x15C bit 2 (special
       modes, 0 in free driving), DAT_006199F0 +4 == 3 (the game state machine's pause), the player +0xEC object
       (+0x2C 0 / +0x30 −1 at start); during a transition the effects apply to the blended transition camera
