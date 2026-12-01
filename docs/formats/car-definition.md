@@ -48,8 +48,15 @@ the Corvette. Known so far:
   - Not visible → level 3. Otherwise d' = d − radius; the level is 0, raised while it is below 3 and d' >
     dist[level] (dist[0], then dist[1], dist[2]). dist[3] (9999) is never read.
   - So for the 350Z: high to 20 m, med to 40 m, then level 3 (`vlow`, no mesh), because dist[2] (20) < 40.
-  - Open (F-16): the car draw's own caller of this method, what level 3 draws for a car, and the `low` mesh's
-    use.
+  - Draw (generic `.type` vtable 0x626C60 +0x24, FUN_002A6468 → FUN_002A80B8 → FUN_002A7DC0):
+    - If the requested level's mesh is null, it draws nothing (−1). So a `vlow none` level 3 hides the model.
+    - If the mesh is there but not ready (vt+0x14), it uses the nearest ready level: first higher detail, then
+      lower.
+  - The on-demand subclass (vtable 0x62E4C0, constructors FUN_003B1740 / FUN_003B1768; select still
+    FUN_002A6018 at +0x2C) overrides the draw with FUN_003B1F20. It first raises the level while that mesh
+    reports no data (vt+0x18(0) == 0) and the level is below 3, then draws as above.
+  - Open (F-16): the car draw's call site for select/draw (so whether cars hide past dist[1] + radius as the
+    350Z data implies), the record tag 0x007A9420 → class mapping, and the `low` mesh's use.
 - **Nodes**: ~107 records of 0x18 bytes `{ ptr name, u32 index, u32 0, ptr data, char name[8] }`; the name pointer
   points at the record's own +0x10 when the name fits in 8 bytes, longer names live elsewhere (so a few records
   are followed by their name). In the 350Z: `arm_l0..r1` (indices 3-6), `axle_l0` 8, `whl_l0` 9, `axle_r0` 10,
