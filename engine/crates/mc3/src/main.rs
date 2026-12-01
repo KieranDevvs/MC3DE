@@ -310,6 +310,10 @@ struct Game {
     trains: Option<trains::CityTrains>,
     /// The city's road reflectors (F-44): studs, their model (one instance per stud slot) and its renderer id.
     reflectors: Option<(reflectors::ReflectorField, Scene, Option<ModelId>)>,
+    /// The roadside debris (X-19) and its texture (`<c>_shared_particle`, uploaded once per city).
+    debris: Option<debris::RoadsideDebris>,
+    debris_texture: Option<(u32, u32, Vec<u8>)>,
+    debris_rand: sound::GameRand,
 }
 
 const CITIES: [&str; 4] = ["atlanta", "detroit", "sd", "tokyo"];
@@ -354,10 +358,14 @@ impl Game {
             car_tune: load_car_tune(args),
             trains: None,
             reflectors: None,
+            debris: None,
+            debris_texture: None,
+            debris_rand: sound::GameRand::new(0),
         };
-        if let Some((city, _, _)) = game.variant.clone() {
+        if let Some((city, time, weather)) = game.variant.clone() {
             game.trains = game.load_trains(&city);
             game.reflectors = game.load_reflectors(&city).map(|(f, s)| (f, s, None));
+            game.load_debris(&city, &time, &weather);
         }
         if let Some(env) = &game.env {
             log::info!("environment: fog {:?} {:.0}..{:.0} m (max {:.2}), sky {:?}, colour filter {:?}", env.fog_color, env.fog_start, env.fog_end, env.fog_max, env.clear_color, env.color_filter);
@@ -443,6 +451,47 @@ impl Game {
         }
     }
 
+    /// The roadside debris (FUN_001CE108): `city/<city>/<city>_trash.ait`, `tune/effects/ground_particle_{trash,
+    /// leaves}_<c>.ptx`, the node colours from the light rig over `resources/prop/<stem>_props.pck` and the variant's
+    /// parFileIO, and the texture `<png>/city/<city>/texture/<c>_shared_particle.png`.
+    fn load_debris(&mut self, city: &str, time: &str, weather: &str) {
+        self.debris = None;
+        self.debris_texture = None;
+        let Some(assets) = self.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent().map(|p| p.to_path_buf())) else { return };
+        let c = city.chars().next().unwrap_or('s');
+        let stem = format!("{city}_{time}_{weather}");
+        let load = || -> Result<(debris::RoadsideDebris, (u32, u32, Vec<u8>))> {
+            let rails = mc3_assets::reflector::Reflectors::load(assets.join("city").join(city).join(format!("{city}_trash.ait")))?;
+            let ptx = |kind: &str| -> Result<particles::Ptx> {
+                Ok(particles::Ptx::from_tune(&Tune::load(assets.join("tune").join("effects").join(format!("ground_particle_{kind}_{c}.ptx")))?))
+            };
+            let mut d = debris::RoadsideDebris::new(rails, ptx("trash")?, ptx("leaves")?);
+            let par = Tune::load(assets.join("tune").join(format!("{stem}.parfileio")))?;
+            let params = lightrig::RigParams {
+                ambient: par.vec3("mAmbientLight", Vec3::ZERO),
+                sun_color: par.vec3("mDirectionalLightColor", Vec3::ZERO),
+                sun_rot: par.f32("mDirectionalRot", 0.0),
+                sun_elevation: par.f32("mDirectionalElevation", 0.0),
+                tweak_constant: par.f32("mAmbientTweakConstant", 0.0),
+                tweak_radius: par.f32("mAmbientTweakRadius", 1.0),
+                global_light_mod: par.f32("m_globalLightMod", 1.0),
+            };
+            let lights = mc3_assets::prop::library_lights(&std::fs::read(assets.join("resources").join("prop").join(format!("{stem}_props.pck")))?)?;
+            d.light_nodes(&lightrig::LightGrid::new(lights), &params);
+            let png = assets.parent().context("no out folder")?.join("png").join("city").join(city).join("texture").join(format!("{c}_shared_particle.png"));
+            let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+            Ok((d, (img.width(), img.height(), img.into_raw())))
+        };
+        match load() {
+            Ok((d, tex)) => {
+                log::info!("{city}: {} debris rails", d.rails.rails.len());
+                self.debris = Some(d);
+                self.debris_texture = Some(tex);
+            }
+            Err(e) => log::warn!("{city}: no roadside debris: {e:#}"),
+        }
+    }
+
     fn upload_trains(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) {
         if let Some(t) = &mut self.trains {
             for m in &mut t.models {
@@ -510,6 +559,7 @@ impl Game {
             self.reflectors = self.load_reflectors(city).map(|(f, s)| (f, s, None));
             self.upload_reflectors(renderer, device, queue);
         }
+        self.load_debris(city, time, weather);
         log::info!("switched to {stem} ({:.1}s)", t.elapsed().as_secs_f32());
         Ok(())
     }
@@ -534,6 +584,16 @@ impl Game {
         if let Some(t) = &mut self.trains {
             t.tick(dt);
         }
+        if let Some(d) = &mut self.debris {
+            // The player car drives the range test and kicks debris up; without one, the fly camera's position.
+            let cars: Vec<debris::Car> = match (&self.world, &self.car) {
+                (Some(w), Some(c)) => vec![debris::Car { position: w.physics.bodies[c.chassis].translation(), speed: c.speed(w) }],
+                _ => Vec::new(),
+            };
+            let player = cars.first().map(|c| c.position).unwrap_or(self.fly.position);
+            // The frustum tests FUN_00531710 / FUN_0039E8E0 are not reproduced (GU-26): every rail in range counts.
+            d.update(dt, player, &cars, |_, _| true, &mut self.debris_rand);
+        }
         let (Some(world), Some(car)) = (&mut self.world, &mut self.car) else { return };
         self.accumulator = (self.accumulator + dt).min(0.25);
         while self.accumulator >= PHYSICS_DT {
@@ -555,7 +615,28 @@ impl Game {
         (self.accumulator / PHYSICS_DT).clamp(0.0, 1.0)
     }
 
-    fn sync(&self, renderer: &Renderer, queue: &wgpu::Queue, aspect: f32) {
+    fn sync(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue, aspect: f32) {
+        if let Some((w, h, rgba)) = self.debris_texture.take() {
+            renderer.set_dynamic_texture(device, queue, w, h, &rgba);
+        }
+        // FUN_001F2A90: one strip per paper, UVs of its tile in the 8 × 8 sheet, colour in the PS2 scale.
+        let quads: Vec<mc3_render::DynQuad> = self.debris.as_ref().map_or_else(Vec::new, |d| {
+            d.papers
+                .particles
+                .iter()
+                .map(|p| {
+                    let (corners, c) = d.papers.quad(p);
+                    let (col, row) = ((p.tile % 8) as f32, (p.tile / 8) as f32);
+                    let (u0, v0, u1, v1) = (col / 8.0, row / 8.0, (col + 1.0) / 8.0, (row + 1.0) / 8.0);
+                    mc3_render::DynQuad {
+                        corners,
+                        uv: [[u0, v0], [u1, v0], [u0, v1], [u1, v1]],
+                        color: [c[0] as f32 / 128.0, c[1] as f32 / 128.0, c[2] as f32 / 128.0, c[3] as f32 / 128.0],
+                    }
+                })
+                .collect()
+        });
+        renderer.set_dynamic_quads(device, &quads);
         if let Some((field, scene, Some(id))) = &self.reflectors {
             let (proj, view, eye) = self.camera_matrices(aspect);
             let ambient = self.env.map(|e| Vec3::from(e.ambient)).unwrap_or(Vec3::ZERO);
@@ -693,7 +774,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         game.use_chase = false;
     }
     let (w, h) = args.size;
-    game.sync(&renderer, &queue, w as f32 / h.max(1) as f32);
+    game.sync(&mut renderer, &device, &queue, w as f32 / h.max(1) as f32);
     // --overlay draws the debug overlay (E-09) into the screenshot.
     let mut ui = mc3_render::ui::UiLayer::with_white(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
     let mut sprites = load_hud(&mut ui, &device, &queue, &game).map(|hd| hud_sprites(&hd, &game, w, h)).unwrap_or_default();
@@ -877,7 +958,7 @@ impl App {
             _ => return,
         };
         let aspect = g.config.width as f32 / g.config.height.max(1) as f32;
-        self.game.sync(&g.renderer, &g.queue, aspect);
+        self.game.sync(&mut g.renderer, &g.device, &g.queue, aspect);
         let view = frame.texture.create_view(&Default::default());
         if let Some(chase) = &mut self.game.chase {
             chase.aspect = aspect;

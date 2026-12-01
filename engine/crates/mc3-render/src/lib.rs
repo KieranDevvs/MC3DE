@@ -6,7 +6,7 @@
 
 use anyhow::{Context, Result};
 use bytemuck::{Pod, Zeroable};
-use glam::Mat4;
+use glam::{Mat4, Vec3};
 use mc3_assets::{Layer, Pass, Scene};
 use wgpu::util::DeviceExt;
 
@@ -111,7 +111,27 @@ struct Pipelines {
     city_blend_pass: wgpu::RenderPipeline,
     city_blend_fail: wgpu::RenderPipeline,
     translucent: wgpu::RenderPipeline,
+    /// Dynamic quads (particles / debris): normal blend, no depth write.
+    dynamic: wgpu::RenderPipeline,
     color_filter: wgpu::RenderPipeline,
+}
+
+/// One textured, vertex-coloured quad drawn as the strip 0-1-2-3 (corners in the PS2 strip order).
+#[derive(Clone, Copy, Debug)]
+pub struct DynQuad {
+    pub corners: [Vec3; 4],
+    pub uv: [[f32; 2]; 4],
+    /// PS2 scale (1.0 = 0x80, neutral).
+    pub color: [f32; 4],
+}
+
+/// The dynamic-quad layer: one texture and a vertex / index buffer rebuilt each frame.
+struct DynLayer {
+    group: wgpu::BindGroup,
+    identity: wgpu::Buffer,
+    vertices: Option<wgpu::Buffer>,
+    indices: Option<wgpu::Buffer>,
+    index_count: u32,
 }
 
 /// Bytes per instance: a 4x4 matrix and an RGBA colour multiplier.
@@ -142,6 +162,7 @@ pub struct Renderer {
     post_pipeline: wgpu::RenderPipeline,
     post_layout: wgpu::BindGroupLayout,
     post_sampler: wgpu::Sampler,
+    dynamic: Option<DynLayer>,
 }
 
 /// Per-size render targets: depth and, with MSAA, the multisampled colour buffer; with a render scale or FXAA, the
@@ -293,6 +314,7 @@ impl Renderer {
             city_blend_pass: make("city-blend-pass", "fs_city_blend_pass", Some(normal), true),
             city_blend_fail: make("city-blend-fail", "fs_city_blend_fail", Some(normal), false),
             translucent: make("translucent", "fs_translucent", Some(normal), true),
+            dynamic: make("dynamic", "fs_translucent", Some(normal), false),
             color_filter,
         };
 
@@ -362,8 +384,64 @@ impl Renderer {
         });
         Self {
             pipelines, camera_buffer, camera_group, material_layout, sampler, white, models: Vec::new(), color_format, samples,
-            render_scale: 1.0, fxaa: false, post_pipeline, post_layout, post_sampler,
+            render_scale: 1.0, fxaa: false, post_pipeline, post_layout, post_sampler, dynamic: None,
         }
+    }
+
+    /// Sets the texture of the dynamic-quad layer (RGBA8).
+    pub fn set_dynamic_texture(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) {
+        let view = texture(device, queue, width, height, rgba);
+        let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref: 0.0, _pad: [0.0; 7] };
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("dynamic-material"),
+            contents: bytemuck::bytes_of(&params),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("dynamic"),
+            layout: &self.material_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&self.white) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+            ],
+        });
+        let identity = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("dynamic-instance"),
+            contents: bytemuck::cast_slice(&instance_data(&Mat4::IDENTITY, [1.0; 4])),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        self.dynamic = Some(DynLayer { group, identity, vertices: None, indices: None, index_count: 0 });
+    }
+
+    /// Replaces this frame's dynamic quads (no-op until a texture is set).
+    pub fn set_dynamic_quads(&mut self, device: &wgpu::Device, quads: &[DynQuad]) {
+        let Some(layer) = &mut self.dynamic else { return };
+        layer.index_count = 0;
+        if quads.is_empty() {
+            return;
+        }
+        let mut vertices = Vec::with_capacity(quads.len() * 4);
+        let mut indices = Vec::with_capacity(quads.len() * 6);
+        for q in quads {
+            let base = vertices.len() as u32;
+            for k in 0..4 {
+                vertices.push(GpuVertex { position: q.corners[k].to_array(), normal: [0.0, 1.0, 0.0], color: q.color, uv0: q.uv[k], uv1: [0.0; 2] });
+            }
+            indices.extend_from_slice(&[base, base + 1, base + 2, base + 2, base + 1, base + 3]);
+        }
+        layer.vertices = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("dynamic-vertices"),
+            contents: bytemuck::cast_slice(&vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        }));
+        layer.indices = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("dynamic-indices"),
+            contents: bytemuck::cast_slice(&indices),
+            usage: wgpu::BufferUsages::INDEX,
+        }));
+        layer.index_count = indices.len() as u32;
     }
 
     /// Uploads a scene. Its instance transforms start as the scene's and can be replaced with [`Self::set_instances`].
@@ -604,6 +682,17 @@ impl Renderer {
                         pass.draw_indexed(0..prim.index_count, 0, batch.instances.clone());
                     }
                 }
+            }
+            if let Some(layer) = &self.dynamic
+                && let (Some(v), Some(i)) = (&layer.vertices, &layer.indices)
+                && layer.index_count > 0
+            {
+                pass.set_pipeline(&p.dynamic);
+                pass.set_bind_group(1, &layer.group, &[]);
+                pass.set_vertex_buffer(0, v.slice(..));
+                pass.set_vertex_buffer(1, layer.identity.slice(..));
+                pass.set_index_buffer(i.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..layer.index_count, 0, 0..1);
             }
             if frame.color_filter[3] > 0.0 {
                 pass.set_pipeline(&p.color_filter);
