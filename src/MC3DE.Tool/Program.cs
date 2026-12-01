@@ -314,7 +314,7 @@ gltf.SetAction(r =>
     output.Directory?.Create();
     GltfExporter.Export(model, loader, output.FullName);
     Console.WriteLine($"{name}: {model.Parts.Count} parts, {model.Layers.Count} layered materials -> {output.FullName} ({new FileInfo(output.FullName).Length / 1024:N0} KB)");
-    foreach (var w in model.Warnings.Take(5)) Console.WriteLine($"  {w}");
+    foreach (var w in model.Warnings.Take(10)) Console.WriteLine($"  {w}");
 });
 
 // mc3de collision <archive> <city> <out.glb>   e.g. atlanta

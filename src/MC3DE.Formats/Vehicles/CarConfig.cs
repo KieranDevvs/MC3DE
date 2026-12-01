@@ -64,5 +64,9 @@ public sealed class CarConfig
     /// <summary>tire.ppf slot for an axle.</summary>
     public int TyreSlot(int axle) => Int("TireMdlIdx") * 8 + Int($"TireProfile{axle}");
 
+    /// <summary>tire.ppf slot of a two-wheeler's tyre: the catalog's `biketires` list (whl_tire_streetbike_a..e,
+    /// whl_tire_chopper_a..e) follows the 11 car tyre models × 8 profiles, so slot 88 + BikeTireMdlIdx.</summary>
+    public int BikeTyreSlot => 88 + Int("BikeTireMdlIdx");
+
     public int RimModel => Int("RimMdlIdx");
 }

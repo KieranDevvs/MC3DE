@@ -223,6 +223,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         drew (e.g. vehicles), or from the city's pass-8 state when none did: no single traced state exists. Slots
         and masks of the data-defined renderers FUN_00222BF0, FUN_0024C4D8, FUN_0025C948 and FUN_00466798 are
         not decoded. The engine draws all props with the pass-2/4/0x40 states
+- [ ] GU-33 Bike tyre size: the car draw sizes tyres as (2 · width, diameter, diameter) only when the draw object's
+      +0x14 → +0xE4 byte is 0, else it uses stored scales (0x2F85F0; car-definition.md "Bikes"). That byte's writer is
+      not found (the +0xE4 writers at 0x4A7E10 / 0x4AAA10 / 0x4A8D58 are a UI event object), so the bike export uses
+      the cars' path (width 0.195 m from TireWidth 0, diameter from RimSize / TireProfile); the bike rims are seated
+      like the cars' (outer faces flush), not traced for bikes
 - [x] GU-32 Camera effects (K-02) gate conditions, traced (camera.md "Camera effects"): car +0x15C bit 2 (special
       modes, 0 in free driving), DAT_006199F0 +4 == 3 (the game state machine's pause), the player +0xEC object
       (+0x2C 0 / +0x30 −1 at start); during a transition the effects apply to the blended transition camera
@@ -764,7 +769,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       along the round tyre profile are traced, vehicle-setup.md §2.8: the nearest of the five probes (remapped t)
       is the wheel's contact, the second contact is inert (DAT_00615BC0 = 0); the fall / recover state machine is
       traced (vehicle-physics.md); the bike wheels (whl_l0 / whl_l1 bones) and tyres (tire.ppf 88..97) are located
-      (car-definition.md "Bikes"); next: the tyre-scale flag at the draw object +0x14 → +0xE4, the bike export at owner +0x15C (vehicle-physics.md), the bike arcade paths, the bike export)
+      (car-definition.md "Bikes"); the export now places a bike's two wheels at its `whl_front` / `whl_rear` nodes
+      with the `biketires` tyre (GU-33 for the size); next: two-wheel cars in the engine (carsim with whl0 / whl2) at owner +0x15C (vehicle-physics.md), the bike arcade paths, the bike export)
 - [ ] V-10 Performance upgrades affecting physics (engine, tyres, nitrous, suspension, etc.)
 - [ ] V-11 All ~90 player vehicles drivable (cars, SUVs, bikes, choppers) incl. DUB editions (partial: batch test
       (`scratch`-style run of every `vp_*.dat`: export, then 2 s full throttle from the Atlanta garage spawn):

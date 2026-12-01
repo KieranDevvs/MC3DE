@@ -378,9 +378,10 @@ public sealed class ModelLoader
             foreach (var w in wheels)
             {
                 int axle = w.Z >= 0 ? 0 : 1;                                   // +Z is the front
-                int tyreSlot = cfg?.TyreSlot(axle) ?? 0;
+                int tyreSlot = wheels.Count == 2 ? cfg?.BikeTyreSlot ?? 88 : cfg?.TyreSlot(axle) ?? 0;
                 if (tyreSlot >= Ppf("resources/vehicle/tire.ppf").Slots.Count) tyreSlot = 0;
-                if (LoadSlot("resources/vehicle/tire.ppf", tyreSlot).Parts.FirstOrDefault() is not { } tp) continue;
+                var tslot = LoadSlot("resources/vehicle/tire.ppf", tyreSlot);
+                if (tslot.Parts.FirstOrDefault() is not { } tp) continue;
                 var b = Bounds(tp.Mesh);
                 var centre = (b.Min + b.Max) / 2;
                 float outer = Math.Max(b.Max.Y - b.Min.Y, b.Max.Z - b.Min.Z) / 2;
