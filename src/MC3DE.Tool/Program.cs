@@ -314,5 +314,33 @@ gltf.SetAction(r =>
     foreach (var w in model.Warnings.Take(5)) Console.WriteLine($"  {w}");
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, slots, streams, banks, citytex, gltf };
+// mc3de collision <archive> <city> <out.glb>   e.g. atlanta
+var cityNameArg = new Argument<string>("city") { Description = "City name: atlanta, detroit, sd, tokyo." };
+var collision = new Command("collision", "Export a city's collision mesh (<city>_bnd.pck) as glTF for the engine.") { archiveArg, cityNameArg, glbArg };
+collision.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    string path = $"resources/city/{r.GetValue(cityNameArg)}_bnd.pck";
+    var bounds = MC3DE.Formats.Physics.CityBounds.Read(archive.Read(archive.Entries.First(e => e.Name.Equals(path, StringComparison.OrdinalIgnoreCase))));
+    var parts = new List<ModelPart>();
+    foreach (var b in bounds)
+    {
+        // Flat-shaded: one vertex per triangle corner with the face normal (for viewing; physics uses CityBounds).
+        var verts = new List<MeshVertex>();
+        foreach (var (i, j, k) in b.Triangles())
+        {
+            var n = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.Cross(b.Vertices[j] - b.Vertices[i], b.Vertices[k] - b.Vertices[i]));
+            foreach (int v in new[] { i, j, k }) verts.Add(new MeshVertex(b.Vertices[v], n, System.Numerics.Vector4.One, default));
+        }
+        var tris = Enumerable.Range(0, verts.Count).ToArray();
+        var mesh = new Mesh { Vertices = verts, Materials = [new MeshMaterial($"bound{b.Type}", 0, tris)] };
+        parts.Add(new ModelPart($"{path}#type{b.Type}", mesh, System.Numerics.Matrix4x4.Identity, [null]));
+        Console.WriteLine($"bound type {b.Type}: {b.Vertices.Length} vertices, {b.Polygons.Length} polygons, {tris.Length / 3} triangles, {b.Min} .. {b.Max}");
+    }
+    var output = r.GetValue(glbArg)!; output.Directory?.Create();
+    GltfExporter.Export(new Model($"{path}:collision", new TypeFile { Shaders = [], Lods = [] }, "high", parts, []), new ModelLoader(archive), output.FullName);
+    Console.WriteLine($"-> {output.FullName}");
+});
+
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, slots, streams, banks, citytex, gltf, collision };
 return root.Parse(args).Invoke();

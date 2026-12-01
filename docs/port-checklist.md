@@ -78,7 +78,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-34 Remaining city shader types (`0x007A1FC8` tint, `0x007B21F8`, `water`, `road_reflector`, texture
       scroll/animation, light shafts, flare light maps, specular)
 - [ ] F-35 Time-of-day/weather variants: dawn/dusk/midnight x clear/cloudy/rainy, plus `_fog` files
-- [ ] F-36 City boundary/collision `_bnd` (version 9) and `.bnd` (46)
+- [ ] F-36 City boundary/collision `_bnd` (version 9) and `.bnd` (46) (partial: polygon-soup bounds (types 9/10)
+      decoded and exported for Atlanta; per-polygon surface data, other bound types and `.bnd` files open)
 - [ ] F-37 Visibility: `.occlude`, `<city>_pvs.aib`, `<city>_city.aib`
 - [ ] F-38 Road network / navigation graph (`.graph`), AI tables (`.ait`, `.aib`), `.map`, `.density`
 - [ ] F-39 City streaming layout (what is resident vs streamed; zones; `.cagl`, `.rel`?)

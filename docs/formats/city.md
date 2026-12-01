@@ -118,3 +118,21 @@ no other code module on the disc is loaded there (`preploadorder.exe` in ASSETS.
 tool). They are type tags written by the PC-side packing tool, mapped to the game's own classes by the
 loader at runtime. To find a class's code in Ghidra, locate the loader's type registry rather than
 cross-referencing the tag values.
+
+## Collision (`<city>_bnd.pck`)
+
+Pck version 9, root fixup `FUN_002C2988`; a Rockstar physics-library layout (instances -> archetypes -> bounds,
+bound type byte at `+4` dispatched by `FUN_0046CB28`). Reader: `src/MC3DE.Formats/Physics/CityBounds.cs`;
+export: `mc3de collision <archive> atlanta out.glb`.
+
+```
+root  +0x00 u32 vertex count, +0x04 polygon count, +0x0C -> level
+level +0x00 / +0x04 -> instance, +0x08 -> instance[0x40] array, +0x0C count, +0x10 -> bound collection
+instance +0x04 -> archetype; archetype +0x0C -> bound
+bound +0x04 u8 type, +0x08 AABB min, +0x14 max, +0x4C vertex count, +0x50 polygon count,
+      +0x68 -> f32[3] vertices, +0x6C -> polygons, +0x70 -> per-polygon extra (surface/material? not decoded)
+polygon (32 bytes): f32 normal[3], f32 area, u16 vertex[4] (vertex[3] == 0 -> triangle), u16 neighbour[4]
+```
+
+Atlanta: type 9 = the whole drivable city (25,395 vertices, 21,617 polygons -> 33,511 triangles); buildings are
+hollow walled blocks. Type 10 = a small low mesh (191 vertices, 98 quads; near y = 0..7).

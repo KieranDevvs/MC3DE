@@ -40,6 +40,7 @@ struct VertexOut {
     @location(0) color: vec4<f32>,
     @location(1) uv0: vec2<f32>,
     @location(2) uv1: vec2<f32>,
+    @location(3) normal: vec3<f32>,
 };
 
 @vertex
@@ -50,6 +51,7 @@ fn vs_main(v: VertexIn) -> VertexOut {
     out.color = v.color;
     out.uv0 = v.uv0;
     out.uv1 = v.uv1;
+    out.normal = (model * vec4<f32>(v.normal, 0.0)).xyz;
     return out;
 }
 
@@ -62,6 +64,11 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     var base = material.base_color;
     if ((material.flags & 1u) != 0u) {
         base = base_sample;
+    } else {
+        // Untextured (debug/collision): simple directional shading so shapes read.
+        let n = normalize(in.normal);
+        let light = max(dot(n, normalize(vec3<f32>(0.4, 1.0, 0.3))), 0.0);
+        base = vec4<f32>(base.rgb * (0.35 + 0.65 * abs(light)) * (0.75 + 0.25 * abs(n.y)), base.a);
     }
     // Single-texture materials: PS2 alpha test with a low reference (foliage, fences, signs, road markings).
     // Layered materials use base alpha as the window mask instead, so they are never cut.
