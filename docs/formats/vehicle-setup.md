@@ -525,7 +525,9 @@ by line.
    - The hold brake and launch override +0x140 with k·p·r·StaticFric.
    - How the drivetrain consumes +0x140 is in the doc (FUN_00261BA0).
 4. **Wheel placement:** §3.
-5. **Gravity:** BoundGravity goes to the physics instance at setup (inst.vt+0x44), and the trailer hitch load uses
+5. **Gravity:** BoundGravity goes to the physics archetype at setup (vt+0x44 FUN_005E4E20 stores it at +0x3C;
+   getter vt+0x38 FUN_005E4E50). Each frame the collider's vt+0x1C (FUN_004DB7C8) applies it:
+   FUN_0057B000(scale · −9.8, body) adds mass · scale · −9.8 to the force accumulator y (+0x94), and the trailer hitch load uses
    inst.vt+0x38. AirGravity is unused here. There is no sub-stepping in these functions. Flags:
    - car+0xCC hold-brake level;
    - trans+0x20 drive disengage;

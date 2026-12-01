@@ -29,10 +29,17 @@ struct Archetype {
     /// Trees: the game re-deactivates them on contact (FUN_003889D0), so they never move.
     #[serde(default)]
     fixed: bool,
+    /// Archetype +0x3C: the collider's gravity force is mass · scale · −9.8 (FUN_004DB7C8).
+    #[serde(default = "one")]
+    gravity: f32,
     inertia: [f32; 3],
     #[serde(default)]
     offset: [f32; 3],
     shapes: Vec<Shape>,
+}
+
+fn one() -> f32 {
+    1.0
 }
 
 #[derive(Deserialize)]
@@ -124,6 +131,7 @@ impl Props {
             let inertia = Vec3::from(arch.inertia);
             let body = if arch.fixed { RigidBodyBuilder::fixed() } else { RigidBodyBuilder::dynamic() }
                 .pose(Pose::from_parts(t, r))
+                .gravity_scale(arch.gravity)
                 .additional_mass_properties(MassProperties::new(Vec3::from(arch.offset), arch.mass, inertia))
                 .sleeping(true);
             let handle = world.physics.insert_body(body);

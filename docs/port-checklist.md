@@ -63,8 +63,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       blend, which needs owner +0x18 +0x20 and the game's bound, is not ported). Arcade layer ported (rest:
       GU-17). Surfaces ported (city polygon material → physicslib surface → wheel grip, drag, bump, sink;
       every physicslib file loads as a SURFACE whatever its `type:` line, FUN_003A9628). Remaining: upgrades (stock set only: the carcfg +0xDD level needs the garage; also
-      whether custom rims change the wheel radius at runtime). Interim: gravity (m·9.8·BoundGravity) is added to the body force before the step (where the
-      game applies it is not traced; BoundGravity goes to the instance via inst.vt+0x44).
+      whether custom rims change the wheel radius at runtime). Gravity traced: the collider's vt+0x1C (FUN_004DB7C8, vtables 0x6344A8 / 0x624CD8) adds
+      mass · scale · −9.8 to the body's force accumulator +0x94 (FUN_0057B000), the one the car forces use, with
+      the scale from archetype +0x3C (getter vt+0x38 FUN_005E4E50, setter vt+0x44 FUN_005E4E20 ← BoundGravity),
+      as carsim does.
       Cars without a tune still use the interim Rapier ray-cast vehicle
 - [ ] GU-16 carsim interim choices: the axle
       anti-roll (FUN_0026C190) runs after the tyres (its caller is not in the dispatcher). Resolved: the steer sign (A(0) from
@@ -180,7 +182,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       behaviour is interim. Props are plain Rapier bodies that sleep until touched; the general inactive / active
       switch and break thresholds are not traced. Traced: the collision callback FUN_003889D0 re-deactivates
       kind-3 archetypes whose s16 +0x92 is 1 (trees, `breakwin`), so those are fixed bodies; friction 1.0 and
-      elasticity 0 match `physicslib/prop.physicst`. Still interim: the centre of mass is the bound's centroid
+      elasticity 0 match `physicslib/prop.physicst`; gravity is the archetype's +0x3C scale (2.0, FUN_004DB7C8). Still interim: the centre of mass is the bound's centroid
       offset (+0x20; the +0x2C CG offset is 0 on composites), Rapier's contact combine rules, FUN_003888C0's
       per-contact value (+0x94: 0.2 for lights) is not applied, and box bounds (type 2) have no material list
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to

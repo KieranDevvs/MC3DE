@@ -146,5 +146,6 @@ public class PropLoadTests
         Assert.True(archetypes.Single(x => x.Name == "a_prop_alpha_tree_01x").StaysPut);
         Assert.False(pole.StaysPut);
         Assert.False(trash.StaysPut);
+        Assert.Equal(2f, trash.GravityScale);
     }
 }

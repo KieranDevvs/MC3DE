@@ -357,7 +357,7 @@ A prop type's `+0xBC` points to its physics archetype (0 for lights, glows, card
 ```
 archetype +0x00 u32 kind (1; 3 for street lights, poles, trees), +0x04 tag 0x7B08E0 / 0x7A24B8, +0x0C -> bound,
           +0x10 type flags 0x402, +0x14 include flags 0xFFFFFFFF, +0x1C mass, +0x20 1 / mass,
-          +0x24 angular inertia (vec3), +0x30 its inverse, +0x3C 2.0
+          +0x24 angular inertia (vec3), +0x30 its inverse, +0x3C gravity scale 2.0 (FUN_004DB7C8)
           kind 3 also: +0x90 s16 30, +0x92 s16 (1: trees and `breakwin`), +0x94 f32 (0.2 lights, -1 trees)
 bound     +0x04 u8 type (switch FUN_0046CB28), +0x08 AABB min, +0x14 max, +0x20 centroid offset, +0x2C CG offset,
           +0x38 radius
