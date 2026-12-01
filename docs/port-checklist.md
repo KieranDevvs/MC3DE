@@ -193,8 +193,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Passes 2 / 4 / 0x40: blend set 0 (normal), ATST GREATER, AREF 0x2D (22/128), fog on. The engine draws props
         in its own `Pass::Prop` (`fs_prop_pass`) after the opaque pass.
       - Pass 8: raw ALPHA 0x01, ATST ALWAYS, AREF 0.
-      - Still interim: which pass each prop draws in (its type's lod flags `alpha` / `reflect` / `ground` are not
-        traced), so ground props that the game draws in pass 8 get the pass-2 states
+      - The pass of each prop's mesh is traced (FUN_00396DA8, the per-prop draw): the template parser FUN_00395410
+        stores the lod flags `alpha` +0x94, `reflect` +0x95 and `ground` +0x96 in the prop type, and the mesh draws
+        in pass 0x40 when alpha, 4 when reflect, 2 when ground, and 0x20 when none is set (lights: pass 4 glows and
+        0x200 via the type's light count +0x97). Atlanta midnight: 2,726 placed instances with `alpha`, every
+        other one flagless; no library type sets reflect or ground.
+      - Still interim: pass 0x20 (most props) gets no blend / alpha-test setup in the begin FUN_0038BE98 (only fog
+        and the world matrix), so its state is inherited from the previous pass, and the order of the prop passes
+        in the frame is not traced; the engine draws all props with the pass-2/4/0x40 states
 - [ ] GU-30 Prop physics (W-04): the archetypes, bounds and placements are read from the data, but the engine's
       behaviour is interim. Props are plain Rapier bodies that sleep until touched; the general inactive / active
       switch and break thresholds are not traced. Traced: the collision callback FUN_003889D0 re-deactivates

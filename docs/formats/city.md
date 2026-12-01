@@ -340,6 +340,13 @@ The per-class fixups are the jump table at 0x65BA70 (FUN_0038F118). Each class's
 - classes 9, 10, 23 (0x5C32C0) and 19 (0x5C4300): a 4 × 3 matrix inline at +0x30;
 - class 0 (FUN_00391A70): built from its first active light record. Its types have no mesh.
 
+**Prop passes.** The prop template parser FUN_00395410 (keys `lod`, `alpha`, `reflect`, `ground`) stores three
+lod flags in the prop type: +0x94 alpha, +0x95 reflect, +0x96 ground. The per-prop draw FUN_00396DA8 (called by the
+class vt FUN_0038EC00 with the pass) draws the type's mesh (+0xB4) in pass 0x40 for alpha, 4 for reflect, 2 for
+ground and 0x20 when none is set; lit types (+0x97 lights) also draw glows in pass 4 (FUN_0025A1A8) and lights in
+pass 0x200 (FUN_00259FA0). +0x99 animates the matrix's second row scale. The begin FUN_0038BE98 sets blend set 0,
+ATST GREATER, AREF 0x2D for passes 2, 4 and 0x40, a raw ALPHA 0x01 for pass 8, and only fog for the rest.
+
 The library's shared material table is at root +0x0C (`ModelLoader.LoadPropLibrary`; the city export appends it).
 
 The **lights are pre-built**: each lit instance points to its 0x24-byte light instances (fixed up by FUN_00390610 →
