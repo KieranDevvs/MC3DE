@@ -246,7 +246,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (1,718, incl. `texture/`) converts; `resources/vehicle/decal.ppf` gives 143 textures from its slots' object
       areas; `shared_tex.ppf` only 4 of 21 slots: slots 0-16 hold texel data without an object area, laid out by
       `psx2icon/shared_tex.xbpmap` (slot, offset, name, size); the same images are plain `.tex` files in
-      `vehicle/shared_texture/texture/`, which the car export now binds by name; vinyl artwork packs are Flash `.pck` files (F-90))
+      `vehicle/shared_texture/texture/`, which the car export now binds by name; vinyl artwork packs are Flash `.pck` files (F-90).
+      Census of the 42 xbpmap entries:
+      - 4 are byte-identical to their `.tex` texels;
+      - 23 have a `.tex` twin whose bytes differ (the slot copy is presumably GS-swizzled);
+      - 13 are `head_*` FX head entries whose textures live under `fx/`;
+      - `wingswest_logo_00` (288 bytes) and `sinal_light_00` exist only in the slots, format not identified)
 - [x] F-08 `psx2icon` memory-card icon (only for a faithful "save icon" look; optional): `.psi` model + RLE
       texture and `icon.sys` (Ps2Icon / Ps2IconSys, psx2icon.md); the game builds its own icon.sys (FUN_001AE1C8)
 
