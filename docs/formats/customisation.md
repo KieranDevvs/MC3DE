@@ -51,20 +51,35 @@ are in `definitions.rewards` (progress.md).
 
 ## Paint values (`resources/vehicle/decal.pck`, `decal_g.pck`)
 
-The paint names of `paintjoblist.txt` (and the per-car defaults such as `ciendefault`) are packed objects in
-`decal.pck`, tag 0x007A2CE8, 76 of them, 0x48 bytes each:
+Each paint name of `paintjoblist.txt` (plus per-car defaults such as `ciendefault`) is a packed **`mcCarPaintJob`**
+tune in `decal.pck`. There are 76 objects, tag 0x007A2CE8, 0x48 bytes each. FUN_002CBE30 registers the fields
+(FUN_002CBCE0 copies them):
 
-| Offset | Field |
-|---|---|
-| +0x00 | tag 0x007A2CE8 |
-| +0x04 | name pointer |
-| +0x0C / +0x10 | flag bytes |
-| +0x14 | pointer to a sub-array (count +0x18 = 2) |
-| +0x1C | pointer to a second sub-array |
-| +0x24 | f32: gloss 1.25 (cien/silver), 0.837 (yellow), 1.4 (blue); meaning not traced |
-| +0x28 | 8 |
-| +0x2C | RGB f32 × 3: yellowgloss (0.355, 0.316, 0.059), bluegloss (0.039, 0.059, 0.226), silvergloss (0.241, 0.262, 0.307) |
+| Offset | Field | Type |
+|---|---|---|
+| +0x04 | name pointer | |
+| +0x14 | second array, 8 × 0x10 (copied, not registered) | |
+| +0x18 | `m_numGradients` (2 in the shipped paints) | int |
+| +0x1C | pointer to 8 × { `m_startPos%d` int +0, `m_color%d` vec3 +4 } (stride 0x10) | |
+| +0x20 | `m_paintType` | int |
+| +0x24 | `m_metallicPaintHilightScale` (1.25 / 0.837 / 1.4) | f32 |
+| +0x28 | `m_gradientHighlightSize` (8) | int |
+| +0x2C | `m_paintColor1`: yellowgloss (0.355, 0.316, 0.059), bluegloss (0.039, 0.059, 0.226) | vec3 |
+| +0x38 | `m_mShift` | vec3 |
+| +0x44 / +0x45 | `m_additiveHilight` / `m_additivePaint` | byte |
 
-These are consumed by the car-paint shader (`shaderlib/carpaint.shadert`, PS2 microcode `carpaint_3pass_dc`, three
-passes: reflection-mapped paint, decal, gloss). That use is not traced (R-11, GU-12).
+How the paint is drawn:
+
+- FUN_002CD0E0 creates a 256 × 256 32-bit texture called `paint` (texture library vt+0x14) and registers it under
+  the shader input name `__metalflake__` (FUN_002B66A0). It also looks up `none`.
+- FUN_002CE830 renders the paint job into that texture. It uses an orthographic −1..1 view
+  (FUN_00530F30 / FUN_00531418) with the view matrix negated, and binds the paint target (vt+0x70 / +0x74).
+  - It clears through the `none` texture and draws the paint-type textures from the table DAT_006BE8F0 / 0x6BE8F4
+    indexed by `m_paintType`.
+  - FUN_002CE570 then draws the gradients and highlight.
+  - FUN_002F4550 copies a screen rectangle into the target in another path.
+- The car's `carpaint` shader (PS2 microcode `carpaint_3pass_dc`: texgen reflect, modulate2x) samples that
+  texture as an environment map. So a paint is a rendered reflection ramp, not a flat colour.
+
+Porting needs FUN_002CE570's drawing (R-11, GU-12).
 

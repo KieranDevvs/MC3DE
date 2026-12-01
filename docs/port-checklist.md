@@ -174,12 +174,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of
       `tune/vehicle/customdata/paintjobs/paintjoblist.txt` (Gloss, Metallic, ColorShift, Pearlescent, Matte, Enamel;
-      e.g. the 350Z's 1/4 = Metallic "coppermetallic"). The paint values are in `resources/vehicle/decal.pck` (and
-      `decal_g.pck`): 76 packed objects with tag 0x007A2CE8, 0x48 bytes each (name pointer +0x04, two sub-arrays
-      +0x14/+0x1C with count 2 at +0x18, a scalar +0x24 (e.g. 1.25 / 0.837 / 1.4), 8 at +0x28, RGB +0x2C..+0x34, e.g.
-      yellowgloss (0.355, 0.316, 0.059), bluegloss (0.039, 0.059, 0.226)); the paint-shop Flash packs only list the
-      names. How the values feed the `carpaint_3pass_dc` VU microcode (carpaint.shadert) is not traced, so paint stays
-      a preview colour (R-11)
+      e.g. the 350Z's 1/4 = Metallic "coppermetallic"). The paints are packed `mcCarPaintJob` tunes in `resources/vehicle/decal.pck`
+      (fields FUN_002CBE30, customisation.md: m_paintColor1, gradients, m_paintType, …). The game renders the
+      selected paint into the 256² texture `__metalflake__` (FUN_002CD0E0 / FUN_002CE830 → FUN_002CE570), which
+      `carpaint_3pass_dc` samples with reflection texgen. FUN_002CE570 is not ported, so paint stays a preview
+      colour (R-11)
 
 ## Done: Hear the Game
 
