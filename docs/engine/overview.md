@@ -34,10 +34,10 @@ stores the state:
 | 2 | FUN_001A5700 | `App_UpdateInput`, `App_UpdateStub`, `App_UpdateWorld`, `App_Draw`, `App_PostDraw`, catch-up steps (+10) | world, entered with FUN_001A3AA8(app, 0) (free driving) |
 | 3 | FUN_001A5918 | as 2, plus a frame-rate limit (sleeps the rest of the step) | world, entered with FUN_001A3AA8(app, 1) and the race session (DAT_00617ADC): the race |
 | 4 | FUN_001A5A28 | the movie object (FUN_00364748) plays; requests 0x11 when it reports done (+0x405) | PSS movie playback (`cdrom1:/video/%s`, `mpeg.Play()` logs) |
-| 5 | FUN_001A6470 | FUN_001A3148: world/cars/city update without input, then draw | non-interactive world (no input read) |
-| 6 | FUN_001A6050 | `App_UpdateInput` + FUN_001A3530: input, race manager (DAT_00618AE0), city, then draw | the city/variant change path: its enter compares the requested city/time/weather with the current one |
-| 7 | FUN_001A5B08 | FUN_001A32B0: car + city update and a bounding box around the car (FUN_0044BDE0), then draw | world around a single car (showroom-like) |
-| 8 | FUN_001A6760 | not handled by `Game_Loop` (its default branch hangs) | selects screen 0 of the screen manager FUN_001A9760 |
+| 5 | FUN_001A6470 | FUN_001A3148: world/cars/city update without input, then draw | **post-race / transition**: requested (0x12) by the race-end path ("Racers at end of race (ChooseGarage)", FUN_00353F38) and by the career code after a movie (0x4C0158); no input |
+| 6 | FUN_001A6050 | `App_UpdateInput` + FUN_001A3530: input, race manager (DAT_00618AE0), city, then draw | **world (re)load from the front end**: requested (0x15) by front-end code (0x358384, 0x35C138); its enter compares the requested city/time/weather with the loaded one |
+| 7 | FUN_001A5B08 | FUN_001A32B0: car + city update and a bounding box around the car (FUN_0044BDE0), then draw | **front end**: request 0x16 follows the boot movies (0x11 handler: rockstar → sdlogo → mc3intro → 0x16); the menus with the player's car shown (0x14 also enters it) |
+| 8 | FUN_001A6760 | not handled by `Game_Loop` (its default branch hangs) | selects front-end screen 0 (request 0x19, from 0x3F18F0); unused on PS2 as a loop state |
 
 - Frame time from the EE `Count` register at 294.912 MHz (`3.390842e-09` s per tick); fades and timers use
   1/30 s steps (`0.033333335`).
@@ -141,3 +141,8 @@ Both start at 0 (BSS) and FUN at 0x41D5A4 resets both to 1. The random-race gene
 frame counter DAT_00618E3C (0x316DC4), so a generated race follows from the frame it was made on; nothing seeds
 from a clock. The engine keeps the two streams separate (`engine_sound::Lcg` for the simulation stream,
 `sound::GameRand` for `rand()`).
+
+Request codes → states (handlers FUN_001A73D0..FUN_001A7C80): 0x0E → 3; 0x10 → 4 (movie); 0x11 → after a movie:
+next of rockstar / sdlogo / mc3intro, then 0x16; 0x12 → 5; 0x14, 0x16 → 7; 0x15 → 6; 0x19 → 8; 6, 7 → 2;
+9 / 0xA / 0xB / 0xD → front-end screen 3 / 1 / 2 / 0 then state 2; 0x0F re-requests 1; 1-5 pause/resume flags
+(+8 .. +10) and car/audio pause; 0x13 closes screen 4 and continues by game mode (DAT_00619B00).
