@@ -611,11 +611,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       36 variants export (`mc3de world`) and switch; per-variant fog/sky applied; `_fog` packs = pre-built particle-fog volumes, format,
       fading and draw traced (weather.md). The texture is `fx_particlefog_particle`; read (`mc3_assets::fogpack`, all 36 packs) and drawn
       in the engine (`mc3::particlefog`, GU-27). Open: lighting parameters, rain/snow)
-- [ ] F-36 City boundary/collision `_bnd` (version 9) and `.bnd` (46) (partial: polygon-soup bounds (types 9/10)
+- [x] F-36 City boundary/collision `_bnd` (version 9) and `.bnd` (46) (polygon-soup bounds (types 9/10)
       decoded and exported for all four cities with per-polygon surfaces; the 46 text `.bnd` files (traffic-vehicle
       boxes, agro chunks, the rider ragdoll, the 18-wheelers' composites) are parsed by `mc3_assets::bnd`
-      (bounds-text.md: box, hotdog, geometry, composite, from the readers' keyword tables); open: the city `_bnd`
-      bound types other than 9 / 10, and using the traffic bounds (F-20))
+      (bounds-text.md: box, hotdog, geometry, composite, from the readers' keyword tables). Every city `_bnd` holds
+      exactly two bounds, one of type 9 and one of type 10 (checked in all four), so the city collision is complete;
+      using the traffic bounds belongs to F-20)
 - [x] F-37 Visibility: `.occlude` occluders traced and parsed (`mc3_assets::occlude`, occlusion.md: format,
       activation distance, silhouette planes, run-time outline); `<city>_pvs.aib` is an unused road graph the game
       never opens. Running the occlusion test in the engine is performance-only (nothing visible changes) and is

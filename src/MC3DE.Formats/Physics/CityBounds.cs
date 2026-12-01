@@ -77,7 +77,7 @@ public static class CityBounds
             int arch = Reb(U32(data, inst + 4));
             int bound = arch < 0 ? -1 : Reb(U32(data, arch + 0x0C));
             if (bound < 0 || !seen.Add(bound)) continue;
-            if (data[bound + 4] is not (9 or 10)) continue;   // other bound types (spheres, boxes, composites) not seen in cities yet
+            if (data[bound + 4] is not (9 or 10)) continue;   // every city file holds exactly one type-9 and one type-10 bound
             if (ReadGeometry(data, bound, Reb) is { } g) bounds.Add(g);
         }
         return bounds;

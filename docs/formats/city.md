@@ -151,7 +151,8 @@ The surface files (`physicslib/<name>.physicst`) are read by FUN_003A3668 (base:
 (vehicle-physics.md "Surface").
 
 Atlanta: type 9 = the whole drivable city (25,395 vertices, 21,617 polygons -> 33,511 triangles); buildings are
-hollow walled blocks. Type 10 = a small low mesh (191 vertices, 98 quads; near y = 0..7).
+hollow walled blocks. Type 10 = a small low mesh (191 vertices, 98 quads; near y = 0..7). All four cities hold exactly
+these two bounds (one type 9, one type 10) and no other bound types.
 ## Render passes and GS state (alpha test, blending)
 
 The city draw loop (`FUN_0024A810`) walks render passes as a bitmask (1, 2, 4 ... 0x800) and, per pass, calls
