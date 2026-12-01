@@ -264,6 +264,11 @@ Order of operations (verified against the disassembly 0x25EE00–0x25F5FC):
    - FUN_003A3248(BoundElasticity +0x44, same element);
    - bound.vt+0x28(bound, car+0x50 ModelOffset).
    Reading these as the last material's friction and elasticity, and the bound offset, is inferred.
+   The bound itself is the car's **type-3 polygon bound** in its main pack (vp_x.pck: tag 0x7AE4B0; the vp_d_x packs
+   use 0x7AF7B8; word1 = 0x01010203), with the city bounds' layout (+0x08 AABB, +0x4C vertex count, +0x50 polygon
+   count, +0x68 vertices, +0x6C 32-byte polygons, +0x70 materials; city.md "Collision"). The 350Z's: 14 vertices,
+   14 faces, a convex hull from y 0.328 (axle height) to 1.304 (= Size.y) in model space. Each pack holds two
+   identical copies. Read by VehicleBound.cs; exported as "Bound" in vehicles/<vp>.physics.json.
 8. Physics instance inst = owner→+0x18→+4:
    - **inst.vt+0x44(f12 = BoundGravity(+0x48), inst)**: the gravity scale goes to the instance (inferred meaning);
    - inst.vt+0x3C(f12 = body mass, inst);

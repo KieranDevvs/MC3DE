@@ -175,8 +175,7 @@ impl Car {
             let mounts: Vec<(bool, Vec3)> = wheels.iter().map(|w| (w.front, w.centre)).collect();
             let sim = CarSim::new(tune, &mounts);
             let sim_visual = sim.wheels.iter().map(|sw| wheels.iter().position(|v| v.centre == sw.mount).unwrap_or(0)).collect();
-            // Interim (GU-16): the game collides the body with its bound mesh (not ported); use a box over the body
-            // from axle height to the roof, so the wheels, not the box, carry the car.
+            // Fallback when the pack has no bound: a box over the body from axle height to the roof.
             let axle_y = wheels.iter().map(|w| w.centre.y).sum::<f32>() / wheels.len() as f32;
             let box_lo = Vec3::new(body_lo.x, axle_y, body_lo.z);
             let size = (body_hi - box_lo) * 0.5;
@@ -187,8 +186,14 @@ impl Car {
                 .can_sleep(false)
                 .ccd_enabled(true);
             let chassis = world.physics.insert_body(body);
-            let collider = ColliderBuilder::cuboid(size.x, size.y, size.z)
-                .translation((body_hi + box_lo) * 0.5)
+            // The game's bound: the car's type-3 hull (VehicleBound), convex, in model space. Without one, the
+            // interim box (GU-16).
+            let hull = sim.tune.bound.as_ref().and_then(|b| {
+                let pts: Vec<Vec3> = b.vertices.iter().map(|v| Vec3::from(*v)).collect();
+                ColliderBuilder::convex_hull(&pts)
+            });
+            let collider = hull
+                .unwrap_or_else(|| ColliderBuilder::cuboid(size.x, size.y, size.z).translation((body_hi + box_lo) * 0.5))
                 .density(0.0)
                 .friction(sim.tune.bound_friction)
                 .restitution(sim.tune.bound_elasticity);

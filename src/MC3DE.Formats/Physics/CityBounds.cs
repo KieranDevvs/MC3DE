@@ -77,11 +77,20 @@ public static class CityBounds
             int arch = Reb(U32(data, inst + 4));
             int bound = arch < 0 ? -1 : Reb(U32(data, arch + 0x0C));
             if (bound < 0 || !seen.Add(bound)) continue;
+            if (data[bound + 4] is not (9 or 10)) continue;   // other bound types (spheres, boxes, composites) not seen in cities yet
+            if (ReadGeometry(data, bound, Reb) is { } g) bounds.Add(g);
+        }
+        return bounds;
+    }
+
+    /// <summary>A polygon bound (types 3, 9, 10 share the layout) at <paramref name="bound"/>.</summary>
+    public static BoundGeometry? ReadGeometry(byte[] data, int bound, Func<uint, int> Reb)
+    {
+        {
             int type = data[bound + 4];
-            if (type is not (9 or 10)) continue;   // other bound types (spheres, boxes, composites) not seen in cities yet
             int nv = (int)U32(data, bound + 0x4C), np = (int)U32(data, bound + 0x50);
             int vp = Reb(U32(data, bound + 0x68)), pp = Reb(U32(data, bound + 0x6C));
-            if (vp < 0 || pp < 0 || vp + nv * 12 > data.Length || pp + np * 32 > data.Length) continue;
+            if (vp < 0 || pp < 0 || vp + nv * 12 > data.Length || pp + np * 32 > data.Length) return null;
             var vertices = new Vector3[nv];
             for (int i = 0; i < nv; i++) vertices[i] = V3(data, vp + 12 * i);
             var polygons = new BoundPolygon[np];
@@ -97,9 +106,8 @@ public static class CityBounds
             int nm = polygons.Length == 0 ? 0 : polygons.Max(p => p.Material) + 1;
             var materials = new uint[mp < 0 || mp + 4 * nm > data.Length ? 0 : nm];
             for (int i = 0; i < materials.Length; i++) materials[i] = U32(data, mp + 4 * i);
-            bounds.Add(new BoundGeometry(type, V3(data, bound + 8), V3(data, bound + 0x14), vertices, polygons, materials));
+            return new BoundGeometry(type, V3(data, bound + 8), V3(data, bound + 0x14), vertices, polygons, materials);
         }
-        return bounds;
     }
 
     private static uint U32(byte[] d, int o) => BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(o));

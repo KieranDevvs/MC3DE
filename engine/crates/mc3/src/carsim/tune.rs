@@ -142,6 +142,9 @@ pub struct CarTune {
     /// The pack's driver tune, attached by the loader (not part of the car-sim block).
     #[serde(skip)]
     pub driver: Option<DriverTune>,
+    /// The collision bound, attached by the loader.
+    #[serde(skip)]
+    pub bound: Option<BoundTune>,
     /// The physics surface list (physicslib/), attached by the loader.
     #[serde(skip)]
     pub surfaces: super::surface::Surfaces,
@@ -167,6 +170,16 @@ pub struct CarPhysics {
     pub max: CarTune,
     #[serde(default)]
     pub driver: Option<DriverTune>,
+    #[serde(default)]
+    pub bound: Option<BoundTune>,
+}
+
+/// The car's collision bound (type-3 polygon hull from the main pack, model space; VehicleBound.cs).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct BoundTune {
+    pub vertices: Vec<[f32; 3]>,
+    pub polygons: Vec<Vec<u32>>,
 }
 
 impl CarPhysics {

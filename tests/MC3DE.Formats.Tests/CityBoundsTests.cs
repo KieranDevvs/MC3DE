@@ -44,4 +44,21 @@ public class CityBoundsTests
         Assert.True(MeanUp("wall") < 0.3f);
         Assert.True(MeanUp("road") > 0.95f);
     }
+
+    [GameFact]
+    public void Car_main_pack_holds_a_type3_hull_bound_up_to_the_roof()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new MC3DE.Formats.Models.ModelLoader(assets);
+        var pkg = loader.Package("vp_350z_04.dat");
+        var main = pkg.Entries.First(e => Path.GetFileName(e.Name).Equals("vp_350z_04.pck", StringComparison.OrdinalIgnoreCase));
+        var bound = VehicleBound.Find(pkg.Read(main));
+        Assert.NotNull(bound);
+        Assert.Equal(3, bound!.Type);
+        Assert.Equal(14, bound.Vertices.Length);
+        Assert.Equal(14, bound.Polygons.Length);
+        // Model space: from axle height to the tune's Size.y roof (1.304 m).
+        Assert.InRange(bound.Vertices.Max(v => v.Y), 1.30f, 1.31f);
+        Assert.InRange(bound.Vertices.Min(v => v.Y), 0.32f, 0.33f);
+    }
 }

@@ -52,11 +52,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       BASE-class materials use the default surface, as the game does). Remaining: upgrades (stock set only: the carcfg +0xDD level needs the garage). Interim: gravity (m·9.8·BoundGravity) is added to the body force before the step (where the
       game applies it is not traced; BoundGravity goes to the instance via inst.vt+0x44).
       Cars without a tune still use the interim Rapier ray-cast vehicle
-- [ ] GU-16 carsim interim choices: chassis collider = box from axle height to roof (the game's bound mesh is not
-      ported); steer sign mapping; the axle
+- [ ] GU-16 carsim interim choices: steer sign mapping; the axle
       anti-roll (FUN_0026C190) runs after the tyres (its caller is not in the dispatcher). Resolved: the per-frame
       order (dispatcher FUN_002C3338), the force point (traced wheel centre), the moment reference
-      (origin + R·CenterOfMass), the wheel mounts (the vehicle skeleton's wheel bone positions, the same records the
+      (origin + R·CenterOfMass), the chassis collider (the car's type-3 hull bound
+      from its main pack, as a convex hull; the bound offset call bound.vt+0x28(ModelOffset) is taken as not moving
+      the geometry, since the hull's roof matches Size.y in model space), the wheel mounts (the vehicle skeleton's wheel bone positions, the same records the
       tyre export uses; slot → bone order inferred from the layout)
 - [ ] GU-17 Arcade layer: ported turn assist, Spin180/Reverse180, brake-drift, drift thrust, airtime and the
       two-wheel lean (stunt button WEIGHT_XFER, controls.md §3), and air control (H: the player car's vtable is the
@@ -176,7 +177,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 
 ### Physics data
 - [ ] F-60 Vehicle physics tune (`tune/vehicle/*.vehicle`, `.phys` 36, `physicslib/*.physicst` 29 surfaces) (partial: physicst surfaces read and used by the car sim; `.vehicle`/`.phys` open)
-- [ ] F-61 Vehicle bounds (`*_bound.phys`) and collision shapes
+- [ ] F-61 Vehicle bounds (`*_bound.phys`) and collision shapes (partial: player cars' type-3 hull bounds read from
+      their main packs (all 67) and used as the chassis collider; traffic `*_bound.phys` files and other types open)
 - [ ] F-62 Surface types and their sound/particle links (`.sndsurfacesoundlistentry`)
 - [ ] F-63 Special abilities (`.specialability`: Agro, Roar, Zone) and powerups (`.mcpowerup`, `tune/powerup`)
 

@@ -676,6 +676,7 @@ fn load_car_tune(args: &Args) -> Option<crate::carsim::tune::CarTune> {
             log::info!("car physics: {}", path.display());
             let mut tune = p.stock;
             tune.driver = p.driver;
+            tune.bound = p.bound;
             match crate::carsim::surface::Surfaces::load(&root.join("physicslib")) {
                 Ok(s) => tune.surfaces = s,
                 Err(e) => log::warn!("physics surfaces unavailable ({e:#}); wheels use grip 1 everywhere"),
