@@ -30,7 +30,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.cs` | 792 | 538,891 | text | `cutscene/atl_eor_02/cast.cs` | Not decoded |
 | `.ait` | 8 | 502,192 | text | `city/atlanta/atlanta_reflector.ait` | Described in particles.md, reflectors.md |
 | `.xbpmap` | 8 | 375,345 | text | `psx2icon/brake.xbpmap` | Decoded: icon layout CSV, ppf.md |
-| `.damage` | 79 | 352,707 | text | `tune/vehicle/customdata/vp_350z_04/vp_350z_04.damage` | Not decoded |
+| `.damage` | 79 | 352,707 | text | `tune/vehicle/customdata/vp_350z_04/vp_350z_04.damage` | Described in damage.md |
 | `.play` | 1,366 | 292,755 | text | `tune/audio/playlist/city/atlanta/cop/cop_barricade.play` | Decoded: playlists, `Audio/StreamNames.cs`, audio.md |
 | `.rinf` | 927 | 242,178 | text | `tune/race/atlanta/autox/easy/atl_autox_easy_uptown_race01.rinf` | Described in locations.md, race.md |
 | `.parfileio` | 246 | 232,755 | text | `tune/atlanta_dawn_clear.parfileio` | Partial: city fog/sky fields, city.md |

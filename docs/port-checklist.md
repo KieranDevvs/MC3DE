@@ -527,7 +527,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (car-definition.md); open: the car's caller, level-3 handling, exporting the med/low meshes. The
       records' distances are inconsistent across the 94 cars (0.92 m to 400 m, often 20/40/20, never a `vlow` mesh),
       so cars must select LODs another way)
-- [ ] F-17 Car damage model (`.damage`, 79 files; deformation, detachable parts, `huddamage`)
+- [ ] F-17 Car damage model (`.damage`, 79 files; deformation, detachable parts, `huddamage`) (partial: the `.damage`
+      zone files are traced and parsed (damage.md, `mc3_assets::damage`: body zones with face-normal / UV sub-zones and
+      bounds, window zones); open: how hits select zones and what they draw, deformation, detachable parts)
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations)
 - [ ] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files
