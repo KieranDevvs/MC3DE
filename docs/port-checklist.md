@@ -87,8 +87,9 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-17 Arcade layer: ported turn assist, Spin180/Reverse180, brake-drift, drift thrust, airtime and the
       two-wheel lean (stunt button WEIGHT_XFER, controls.md §3), and air control (H: the player car's vtable is the
       wrapper's 0x6278F8, whose +0x38 returns the airtime car +0x154, so H runs with the stunt button held after
-      0.1 s airborne; obj4 +0x5E (q) is 0 for the player car, see GU-14); burnout-only branches are inactive in free driving. Interim: the
-      lean's end test on an unidentified object (car +0x68 → +0x10 → +0x10 < 0) is not ported; the pre-race burnout
+      0.1 s airborne; obj4 +0x5E (q) is 0 for the player car, see GU-14); burnout-only branches are inactive in free driving. The
+      lean's end test car +0x68 → +0x10 → +0x10 < 0 is traced (collider → matrix → up y: upside down) and ported.
+      Interim: the pre-race burnout
       mode is not ported; the brake-drift uses the car steer for the controller steer
 - [x] GU-18 Player controller (docs/formats/controls.md): pedals, reverse, steering shaping (speed scale, SteerRate,
       DriftRate) and handbrake ramp follow the traced code with each car's driver tune (pack root +0x98); flag Q

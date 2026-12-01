@@ -220,8 +220,12 @@ impl Arcade {
                 body.apply_torque_impulse(r2 * (side * t.lean_impulse_dn * mass / 30.0), true);
             }
             end = true;
-        } else if speed < t.lean_speed_min || (self.cooldown == 0 && n == 0 && 1.0 < self.airtime) {
-            // End B (the unidentified object test car +0x68 → +0x10 → +0x10 < 0 is not ported, GU-17).
+        } else if speed < t.lean_speed_min
+            || (self.cooldown == 0 && (body.rotation() * glam::Vec3::Y).y < 0.0)
+            || (self.cooldown == 0 && n == 0 && 1.0 < self.airtime)
+        {
+            // End B. car +0x68 is the collider (+0 inst, +0xC body, +0x10 → its 4 × 3 matrix, FUN_004DB030), so
+            // *(*(car+0x68)+0x10)+0x10 < 0 is the matrix's up row y: the car is upside down.
             if n != 0 {
                 let inertia = sim.mass_properties().principal_inertia();
                 body.add_torque(r2 * (side * t.lean_impulse_dn * inertia.z), true);

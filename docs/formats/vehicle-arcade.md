@@ -303,7 +303,9 @@ If all hold:
    - Set `V+0x2C = 0` and `V+0x28 = 0`, then leave D.
 3. Otherwise, *end B*. It triggers if any of these holds:
    - `car+0xB0 < T.LeanSpeedMin`
-   - `V+0x48 == 0 && *(*(car+0x68)+0x10)+0x10 < 0`. This is an unknown object, not the body.
+   - `V+0x48 == 0 && *(*(car+0x68)+0x10)+0x10 < 0`: car +0x68 is the collider (+0 inst, +0xC body, +0x10 → the
+     4 × 3 matrix FUN_004DB030 copies into the inst), and +0x10 in that matrix is the up row's y: the car is upside
+     down.
    - `V+0x48 == 0 && n == 0 && V+0x44 > 1.0`
    
    When it triggers:
@@ -549,12 +551,12 @@ schema and is not read.)
 4. **`car+0x44`**: a per-axis world-space scale on every FUN_0059D0E8 torque. Its meaning is unknown.
    FUN_003A7828(b+0x60, b+0x14) is assumed to build the world inverse inertia; its exact transpose convention was
    not checked.
-5. **`g`**: from `vcall(*(*(*(car+0x68))+4), +0x38) * -9.8`. The object and the meaning of the vfunc (a gravity
-   scale?) are unknown.
-6. **`M = *(obj4+0x18)`**: the layout (rows at +0x10/+0x1C/+0x28?) is inferred from +0x28..+0x30 giving forward
-   speed and +0x14 giving a roll sine. Not verified.
+5. **`g`** (resolved): `vcall(*(*(*(car+0x68))+4), +0x38) * -9.8` reads collider → inst → archetype, and vt+0x38
+   (FUN_005E4E50) returns the archetype's gravity scale +0x3C, set from BoundGravity (vehicle-setup.md).
+6. **`M = *(obj4+0x18)`** (resolved): the owner's phInst, whose matrix rows are at +0x10 / +0x1C / +0x28 with the
+   position at +0x34 (FUN_004DB030 copies the collider's matrix there).
 7. **The car vfunc +0x38** (`**car` vtable) is used in G (≤ 0) and H (> 0.1). It is probably airtime. Unknown.
-8. **`*(*(car+0x68)+0x10)+0x10 < 0`** in lean end B: an unknown object/field.
+8. **`*(*(car+0x68)+0x10)+0x10 < 0`** in lean end B (resolved): the body's up y < 0, see end B.
 9. **`car+0x148`** (drift thrust multiplier) and **`*(*(car+0xD0)+0x18)`** (the wheel whose grip scales burnout and
    drift thrust): unknown.
 10. **`cfg = car+0xB4`**: +0x50 is an int drive layout (1/3 → rear pair used for the burnout), +0x28 is a float
