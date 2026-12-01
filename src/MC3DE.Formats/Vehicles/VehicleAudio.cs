@@ -95,10 +95,17 @@ public sealed record GearshiftSound(string Sample, float Volume, float Delay);
 /// </summary>
 public sealed record HornAudio(string BankName, string Sample, float Volume);
 
+/// <summary>
+/// Siren (pack tag 0x79ED70 at vehAudio +0x24; runtime +0x78, class FUN_00209A80): Volume +0x04, ReverbClosest +0x10,
+/// ReverbFurthest +0x14, NearDist +0x18, FarDist +0x1C (+0x08 / +0x0C unread). The sample comes from the city table at
+/// 0x615740 (`Sirens_Helicopt:SIREN` in all four); audio.md "Siren".
+/// </summary>
+public sealed record SirenAudio(float Volume, float ReverbClosest, float ReverbFurthest, float NearDist, float FarDist);
+
 public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadOnlyList<VehicleAudioLevel> Levels, IReadOnlyList<WheelAudio> Wheels, ImpactAudio? Impact, WindAudio? Wind = null, IReadOnlyList<BackfireAudio>? Backfires = null, IReadOnlyList<GearshiftAudio>? Gearshifts = null,
-    IReadOnlyList<EngineAudio>? Turbos = null, int Kind = 0, HornAudio? Horn = null)
+    IReadOnlyList<EngineAudio>? Turbos = null, int Kind = 0, HornAudio? Horn = null, SirenAudio? Siren = null)
 {
-    public const uint Tag = 0x007A1A28, EngineAudioTag = 0x007A1DF0, ParamsTag = 0x007A1A80, CurveTag = 0x0079E730, WheelTag = 0x007B0940, ImpactTag = 0x007ADED0, WindTag = 0x007A2440, BackfireTag = 0x007A2498, GearshiftTag = 0x007A1E98, HornTag = 0x007B08B8;
+    public const uint Tag = 0x007A1A28, EngineAudioTag = 0x007A1DF0, ParamsTag = 0x007A1A80, CurveTag = 0x0079E730, WheelTag = 0x007B0940, ImpactTag = 0x007ADED0, WindTag = 0x007A2440, BackfireTag = 0x007A2498, GearshiftTag = 0x007A1E98, HornTag = 0x007B08B8, SirenTag = 0x0079ED70;
 
     /// <summary>
     /// Reads the record. Packs built with the newer packing tool (most cars) use the tags above; the d_ variants
@@ -186,6 +193,10 @@ public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadO
             int hn = Ptr(o + 0x1C);
             if (Is(hn, HornTag + delta))
                 horn = new HornAudio(Str(data, hn + 4, 32), Str(data, hn + 0x24, 32), F(data, hn + 0x44));
+            SirenAudio? siren = null;
+            int sn = Ptr(o + 0x24);
+            if (Is(sn, SirenTag + delta))
+                siren = new SirenAudio(F(data, sn + 4), F(data, sn + 0x10), F(data, sn + 0x14), F(data, sn + 0x18), F(data, sn + 0x1C));
             // Turbo engine-audio objects (+0x60[3], FUN_002D23E8: [min(carcfg +0x55, 2)]).
             var turbos = new List<EngineAudio>();
             for (int l = 0; l < 3; l++)
@@ -195,7 +206,7 @@ public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadO
                 turbos.Add(ReadEngine(data, t, Ptr, curveTag));
             }
             return new VehicleAudio(data[o + 0x0C] != 0, ReadCurve(data, Ptr(o + 0x2C), Ptr, curveTag), levels, wheels, impact, wind, backfires, gearshifts,
-                turbos, I32(data, o + 0x10), horn);
+                turbos, I32(data, o + 0x10), horn, siren);
         }
         return null;
     }

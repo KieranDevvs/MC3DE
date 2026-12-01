@@ -165,6 +165,9 @@ pub struct VehicleAudio {
     /// audHorn (vehAudio +0x1C); only the four cop packs name a sample.
     #[serde(default)]
     pub horn: Option<HornAudio>,
+    /// Siren (vehAudio +0x24): the five cop packs.
+    #[serde(default)]
+    pub siren: Option<SirenAudio>,
 }
 
 /// Horn (audHorn, vehAudio +0x1C; audio.md "Horn").
@@ -174,6 +177,26 @@ pub struct HornAudio {
     pub bank_name: String,
     pub sample: String,
     pub volume: f32,
+}
+
+/// Siren (vehAudio +0x24; audio.md "Siren").
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SirenAudio {
+    pub volume: f32,
+    pub reverb_closest: f32,
+    pub reverb_furthest: f32,
+    pub near_dist: f32,
+    pub far_dist: f32,
+}
+
+/// The siren sample: the city table at 0x615740 names it for all four cities (FUN_00209A80 picks entry *DAT_00619B10).
+pub const SIREN_SAMPLE: &str = "Sirens_Helicopt:SIREN";
+
+/// Horn and siren switching (FUN_002D1A78): returns the siren's new on-flag. A horn press (held now, not held at the
+/// last call) toggles the siren, but only when the car has a horn object; the horn flag itself follows `held`.
+pub fn horn_siren(held: bool, was_held: bool, has_horn: bool, siren_on: bool) -> bool {
+    if has_horn && held && !was_held { !siren_on } else { siren_on }
 }
 
 /// Gear-change sounds (audGearshift, vehAudio +0x48; audio.md "Gear shifts").
@@ -898,7 +921,7 @@ mod tests {
                 turbo_max_gain: 0.9, wheelie_pitch_boost: 1.75, idle_rpm_mode: 0, max_rpm_mode: 0, last_gear_rpm_mode: 1,
             },
         };
-        let mut v = VehicleEngineSound::new(VehicleAudio { single_level: true, rev_curve: None, levels: vec![level], wheels: Vec::new(), impact: None, wind: None, backfires: Vec::new(), gearshifts: Vec::new(), turbos: Vec::new(), kind: 0, horn: None }, 0);
+        let mut v = VehicleEngineSound::new(VehicleAudio { single_level: true, rev_curve: None, levels: vec![level], wheels: Vec::new(), impact: None, wind: None, backfires: Vec::new(), gearshifts: Vec::new(), turbos: Vec::new(), kind: 0, horn: None, siren: None }, 0);
         let mut d = drive();
         v.update(&d, GAME_DT);
         d.gear = 3;
@@ -923,7 +946,7 @@ mod tests {
         let level = VehicleAudioLevel { engine: engine(), exhaust: engine(), params };
         let audio = |kind| VehicleAudio {
             single_level: true, rev_curve: None, levels: vec![level.clone()], wheels: Vec::new(), impact: None, wind: None,
-            backfires: Vec::new(), gearshifts: Vec::new(), turbos: vec![engine()], kind, horn: None,
+            backfires: Vec::new(), gearshifts: Vec::new(), turbos: vec![engine()], kind, horn: None, siren: None,
         };
         let mut d = drive();
         d.rpm = 3000.0;
@@ -1004,6 +1027,14 @@ mod wind_tests {
         assert_eq!(Gearshift::entry(6, 7), 5);
         assert_eq!(Gearshift::entry(7, 6), 4);
         assert_eq!(Gearshift::entry(8, 7), -1);
+    }
+
+    #[test]
+    fn horn_press_toggles_the_siren_only_with_a_horn() {
+        assert!(horn_siren(true, false, true, false));
+        assert!(horn_siren(true, true, true, true), "holding does not toggle again");
+        assert!(!horn_siren(true, false, true, true));
+        assert!(!horn_siren(true, false, false, false), "no horn object: FUN_002D1A78 returns early");
     }
 
     #[test]

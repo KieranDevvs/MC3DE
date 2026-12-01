@@ -652,6 +652,10 @@ pub struct GameAudio {
     gearshift: Option<(engine_sound::Gearshift, Vec<ToneSet>, Option<usize>)>,
     /// Horn (audHorn, runtime vehAudio +0x64): volume and voice.
     horn: Option<(f32, ToneSet)>,
+    /// Siren (runtime vehAudio +0x78): data, voice, on-flag (+0x0C), and the horn's held flag at the last frame.
+    siren: Option<(engine_sound::SirenAudio, ToneSet, bool)>,
+    horn_held: bool,
+    has_horn: bool,
     /// The game's rand() for the effects (seed 0x6D5558 is shared by every caller; this one is the exhaust's own).
     fx_rand: GameRand,
     music: Music,
@@ -772,9 +776,13 @@ impl GameAudio {
         });
         // The horn voice (FUN_0056F8A8: Sample at Volume); an empty sample (90 of 94 packs) gives no sound.
         let horn = loaded.as_ref().and_then(|(_, va)| va.horn.clone()).filter(|h| !h.sample.is_empty()).map(|h| (h.volume, banks.tones(&h.sample, &h.bank_name)));
+        // A horn object exists in every pack (+0x64 is built when +0x1C is set), even with an empty sample.
+        let has_horn = loaded.as_ref().is_some_and(|(_, va)| va.horn.is_some());
+        // The siren (FUN_00209A80 / FUN_0044F0F0): starts off; volume +0x04, distances +0x18 / +0x1C.
+        let siren = loaded.as_ref().and_then(|(_, va)| va.siren.clone()).map(|s| (s, banks.tones(engine_sound::SIREN_SAMPLE, "Sirens_Helicopt"), false));
         let engine = loaded.map(|(e, _)| e);
         let music = Music::new(root);
-        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, fx_rand: GameRand::new(0), music, last_speed: 0.0, impact_cooldown: 0.0, step_accum: 0.0 }
+        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, fx_rand: GameRand::new(0), music, last_speed: 0.0, impact_cooldown: 0.0, step_accum: 0.0 }
     }
 
     pub fn update(&mut self, car: Option<CarSoundState>, dt: f32) {
@@ -838,6 +846,23 @@ impl GameAudio {
                 None => {}
             }
         }
+        // Siren (FUN_002D1A78 toggle; FUN_00209C20 per frame from FUN_002D16B8): on → start when stopped, off → stop.
+        // Its per-frame reverb level (ReverbFurthest + (ReverbClosest − ReverbFurthest) · voice +0x60, capped at 1,
+        // sent to the sound manager's channel 4) is not modelled: the mixer has no reverb.
+        if let Some((s, tones, on)) = &mut self.siren {
+            *on = engine_sound::horn_siren(car.horn, self.horn_held, self.has_horn, *on);
+            if *on {
+                let gain = engine_sound::attenuation(car.listener_distance, s.near_dist, s.far_dist);
+                if tones.playing(&self.audio) {
+                    tones.update(&self.audio, s.volume, gain, 1.0);
+                } else {
+                    tones.drive(&self.audio, s.volume, gain, 1.0);
+                }
+            } else if tones.playing(&self.audio) {
+                tones.stop(&self.audio);
+            }
+        }
+        self.horn_held = car.horn;
         // Horn (FUN_002D1A78 sets +0x0C from the HORN bit; FUN_0056F938 via FUN_002D16B8): held → start when
         // stopped, released → stop.
         if let Some((volume, tones)) = &mut self.horn {

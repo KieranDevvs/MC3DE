@@ -248,6 +248,18 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   its voice when stopped (following the car) and a released one stops it. 90 of the 94 packs leave `Sample` empty
   (volume 1.0), so their horn is silent; the four cop packs (`vp_impalass_cop_a/d/s_96`, `vp_kwz_cop_98`) use
   `Sirens_Helicopt:SIREN`.
+- **Siren** (ported without reverb): pack vehAudio +0x24 (tag 0x79ED70, five cop packs incl. `vp_d_tokyo_cop_01`)
+  holds Volume +0x04, ReverbClosest +0x10, ReverbFurthest +0x14, NearDist +0x18, FarDist +0x1C (cop values 1.0, 0.2,
+  0.8, 30, 125); +0x08 / +0x0C are not read. The setup (0x2CFDC0) builds runtime +0x78 with FUN_00209A80(city index
+  *DAT_00619B10): the sample comes from the table at 0x615740 (5-word entries: bank, count, name, …), whose four
+  city entries all name `Sirens_Helicopt:SIREN` with count 1. FUN_0044F0F0 creates the voice (flags 0x108, volume
+  +0x04, distances +0x18 / +0x1C) and the on-flag +0x0C starts at 0. FUN_002D1A78 toggles it on a horn press (held
+  now, horn +0x0C clear) when the car has a horn object (`vp_d_tokyo_cop_01` has none, so its siren never starts).
+  Per frame (FUN_002D16B8: FUN_0044F090 moves it, then vt+0x10 = FUN_00209C20) a switched-off siren stops; a
+  switched-on one that is playing sends min(1, ReverbFurthest + (ReverbClosest − ReverbFurthest) · voice +0x60) to
+  the sound manager (FUN_00207FF0 on DAT_00619318, channel 4, kept when not below the stored +0x98 level) and the
+  base update (FUN_0044F2D8) starts it when stopped. The port plays the loop with distance attenuation; the reverb
+  send is not modelled (no reverb in the mixer).
 - **Unused vehAudio parts**: no code reads engine-audio `EngineRevSound` (+0x68) or the params' `RevTimeMin` /
   `RevTimeMax` (+0x20 / +0x24): the only params readers are FUN_002D06A0, 2D0838, 2D0B20, 2D0C30, 2D0C98, 2D0CF8 and
   2D14B8. Runtime +0x48 / +0x4C are two plain voices (distances 5 / 40 m, setup end of FUN_002CFB40) that the
