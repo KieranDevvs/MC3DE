@@ -294,7 +294,11 @@ lifts c·(1 − k) + k with k = DAT_006146F8 (0.0 in the image, no writer, so no
 (alpha copied). City_Fixup publishes the destination as DAT_0070FA40 with a dirty flag DAT_0070FA3C; the mesh draw
 FUN_002A98C8 then uploads it (FUN_002ACF48: 256 quads to VU memory DAT_00615D98 = 0x300, when DAT_00615D00 = 1,
 never written; DAT_00615E18 = 1 splits it into two 128-quad halves), and FUN_002ACE18 picks a colour's nearest
-entry (4-D distance over the table) in the mesh code FUN_002AB0C0. The VU programs' use of the table and whether
+entry (4-D distance over the table) in the mesh code FUN_002AB0C0. The city renderers re-upload the root's +0x2C
+table (dirty flag set, then FUN_002ACF48) right before drawing: slots 2 / 3 at 0x24B334, 0x2562EC and the props at
+0x38BEFC. The exported city colours are direct V4-8 RGBA (+ an attribute byte), not indices. VU memory 768+ is
+shared: program 0 reads 4-quad blocks at 768 + a per-vertex index (vertex w) and combines them like a 3 × 4
+transform, and car programs read a 16-entry .w scale at 792 + (attribute & 0xF) (mesh-pck.md). The VU programs' use of the table and whether
 the exported vertex colours go through it are not traced. `Brightness` (+0x134) has no reader found.
 
 The point lights come from object light definitions (0xB0 bytes each: exponent +0x10, range +0x14, colour +0x30,
