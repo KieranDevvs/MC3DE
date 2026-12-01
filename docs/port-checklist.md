@@ -300,9 +300,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] X-06 Shader type IDs mapped to `.shadert` templates (all 62): IDs are shader classes shared by several
       templates; 33 mapped from instances naming their template, the city census adds the city classes, and the
       other 29 are instantiated by no shipped data (overview.md "Shader classes")
-- [ ] X-07 Geometry/other polymorphic classes (manager 4 byte 0-3, managers 0/1/2/5/7)
-      (partial: manager 4 is texture references, its classes 0-3 traced; manager 2 is the texture library;
-      managers 0/1/3/5 still unnamed)
+- [x] X-07 Geometry/other polymorphic classes (manager 4 byte 0-3, managers 0/1/2/5/7): all eight fixup managers
+      have their role (overview.md): 0 base resource loader, 1 simple shaders (IDs 0-2, incl. city tint) + texture
+      dictionaries, 2 texture library, 3 second shader-class table, 4 texture references (classes 0-3: image, none,
+      named binding, runtime texture; not geometry), 5 on-demand file references, 6 shaders (62 classes), 7 VU
+      microcode
 - [ ] X-08 Car physics: integration step, tyre model, suspension, drivetrain, gears, aero, nitrous, damage
 - [ ] X-09 Collision: world vs car, car vs car, car vs props/peds; response and damage
 - [ ] X-10 Special abilities (Agro, Roar, Zone), slipstream, hydraulics, burnouts, two-wheel driving

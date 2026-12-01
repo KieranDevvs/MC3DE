@@ -77,12 +77,12 @@ a file is being fixed up:
 
 | Slot | Constructor | Vtable | Role (as used) |
 |---|---|---|---|
-| 0 | `0x2A8680` | | |
-| 1 | `0x2AF8F0` | `0x626DD8` | |
+| 0 | `0x2A8680` | `0x626D80` | **base resource manager** (`DAT_0070E578`): vt+0x0C FUN_002A86C8 loads a resource by name, vt+0x10 FUN_002A9E78 relocates a pointer and fixes the object up (FUN_002A9CC8); manager 5 derives from it |
+| 1 | `0x2AF8F0` | `0x626DD8` | **simple shaders + texture dictionaries** (`DAT_00615E48`, used by the city fixup): vt+0x14 FUN_002AF998 switches on `+4 & 0x7F`: 0 = `Shader_FixupSimple`, 1 = `Shader_FixupLayered`, 2 = FUN_002B5B08 (the city **tint** shaders, tag 0x007A1FC8, ID 2); vt+0x18 = `TexDict_Fixup` |
 | 2 | `0x2BA110` | | the **texture library** (`DAT_0070E56C`): vt+0x0C looks a texture up by name (`vp_shadow.tex`, `fx_car_neon_glow`), FUN_002B66F0 resolves bindings, FUN_002B5E20 makes runtime textures |
-| 3 | `0x2AF768` | `0x635CB0` | texture-ish objects (`DAT_00615E48` in city fixup) |
+| 3 | `0x2AF768` | `0x635CB0` | a second **shader-class table** (same base as 1): vt+0x14 FUN_00597E28 dispatches IDs below 21 through a jump table (base fixup `0x2AFED0`); vt+0x18 = `TexDict_Fixup` |
 | 4 | `0x596240` | `0x635C70` | polymorphic **texture references**: vfn `+0x24` = `0x2BA6C8` (named `Geometry_FixupPoly` in the symbols; it is not geometry), switch on byte `+4`: 0 = image (vtable 0x627280; four 12-byte level slots at +0x48, data pointer +0x78, level count +0x86); 1 = no fixup; 2 = **named binding** (vtable 0x627040: `+8` name, `+0xC` texture, resolved through the texture library; the packed tag 0x007A1260 objects); 3 = **runtime texture** (vtable 0x626FC8: a binding whose texture is made by FUN_002B5E20 from the u16 pair at +0x10, e.g. the car trim texture) |
-| 5 | `0x3B3568` | `0x62E510` | |
+| 5 | `0x3B3568` | `0x62E510` | **on-demand file references** (`DAT_0061893C`, derives from 0): vt+0x0C FUN_003B35E8 loads `<dir>/<name>` with `Pck_LoadFile(…, 0x16)` when its bitset allows the index (special name `__wheelMod__` uses the given path), pushes a fixup context and fixes the file up (FUN_002A9DD0); otherwise falls back to the base loader |
 | 6 | `0x3B37C0` | `0x62E528` | polymorphic **shaders**: vfn `+0x14` = `0x3B47B0`, switch on `u32 +4 & 0x7F` |
 | 7 | `0x3B5C28` | | VU1 microcode registry (`FUN_002AEA70(name, program)`) |
 
@@ -95,7 +95,7 @@ base fixup (`0x2AFED0` simple, `0x2B29B8` layered, `0x3C3D08` / `0x3C3D80` / `0x
 | ID | Seen as (`+4`) | Base fixup | Vtable | Template (by pass layout) |
 |---|---|---|---|---|
 | 0x00 | `0x00000000` | `0x2AFED0` | base | single texture (`city_facade`-style) |
-| (0x02) | `0x02430002` / `0x03428002` | not in the shader switch (cases 2/3 hang); likely fixed up by manager 4 (byte 2 -> `0x2B6DC0`) | | |
+| 0x02 | `0x02430002` / `0x03428002` | not in the manager-6 switch; fixed up by **manager 1** (ID 2 → FUN_002B5B08) | | tint |
 | 0x10 | `0x07808010` | `0x2B29B8` | `0x62F310` | `city_window` (base + window layer on texsrc 1) |
 | 0x11 | `0x07020011` | `0x2B29B8` | `0x62F2B8` | `city_road` (base + scaled detail layer) |
 | 0x14 | `0x00000014` | `0x2B29B8` | `0x62F578` | |
@@ -143,7 +143,7 @@ single-pass lit class; 0x10 serves both `chrome` and `city_window`, two-layer cl
 
 City shader instances carry only the ID (no template pointer). A census of every `resources/city/*.pck` (all four
 cities x nine variants, the 18 material tables each) finds only six (type tag, ID) pairs: 0x7A1EF8 / 0 (single
-texture, 71,010), 0x7A1FC8 / 2 (tint; ID 2 is not in the shader switch, manager 4 fixes these up, 33,624),
+texture, 71,010), 0x7A1FC8 / 2 (tint; ID 2 is not in the manager-6 switch, manager 1 fixes these up, 33,624),
 0x7B2318 / 0x10 (window, 45,162), 0x7B22B8 / 0x11 (detail, 12,735), 0x7A1F58 / 1 (named water / road reflector,
 666) and 0x7B21F8 / 0x14 (369). So **no shipped data** (cars, garages, props, fx, models, geometry, peds, riders,
 decals, cities) uses 0x05, 0x15, 0x18, 0x1A-0x1F, 0x22, 0x23, 0x27, 0x2B, 0x2D-0x35, 0x37-0x3C or 0x3F: the
