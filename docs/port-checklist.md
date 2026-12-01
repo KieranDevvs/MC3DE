@@ -232,8 +232,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       0x70000790 / 0x700007D0, w from the rail half-length / 0.3; decoded in reflectors.md "Frustum test": six slabs
       |row · p| ≤ w) done as sphere-vs-frustum tests with those radii, because how the viewport set-up fills those
       two matrices is not traced; the per-draw colour register
-      (DAT_70000080) applied as a per-instance multiplier on the model's vertex colour; tan(fov / 2) taken from the
-      engine's projection (the game reads the camera's fov in degrees at camera +0x19C)
+      (DAT_70000080) applied as a per-instance multiplier on the model's vertex colour. Resolved: tan(fov / 2) — the
+      game reads the viewport's +0x19C, which FUN_005311F0 stores from the same FOV it builds the projection from,
+      and the engine takes 1 / proj[1][1] of the projection built from the traced camera FOV, so it is the same value
 - [x] GU-24 Particles (`mc3::particles`): the `ptx` tile-sequence flag (params +0x90) — resolved: only the
       constructor writes it (0), so spawns always pick a random tile in StartTextureTile..EndTextureTile
 - [x] GU-25 Paper debris (`mc3::particles::PaperSystem`): the spawn matrix 0x6BBB70 is the identity (the static
