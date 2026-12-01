@@ -677,6 +677,15 @@ impl GameAudio {
         }
     }
 
+    /// Starts a movie soundtrack (music group: the movie player's own volume path is not traced).
+    pub fn play_movie(&self, sound: &mc3_audio::Sound) -> mc3_audio::VoiceId {
+        self.audio.play(sound, mc3_audio::Group::Music, 1.0, 1.0, 0.0)
+    }
+
+    pub fn stop_voice(&self, id: mc3_audio::VoiceId) {
+        self.audio.stop(id);
+    }
+
     /// User volume sliders from the settings file.
     pub fn set_user_volumes(&self, master: f32, music: f32, effects: f32) {
         self.audio.set_user_volumes(master, music, effects);

@@ -143,6 +143,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       the whole texture. Open: the sprite size convention and Z handling are inside the VU1 microprogram (MSCAL 0x0C)
       that these drawers start, not traced; the volume box test uses the engine's frustum and no occlusion
       (F-37 deferred)
+- [ ] GU-28 Movie playback (`mc3::movie`): any key press skips the current movie and pads do not skip. The game's
+      skip input (its movie state machine around FUN_00364758) is not traced. The movie subtitles (`%s` / `%s_h`
+      `.txt` under `moviepath`, the `_tut` variants, two text objects loaded by FUN_00364758) are not shown.
+      Traced: volume 1.0 (FUN_003A0630).
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of
@@ -519,7 +523,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `strings/fonts/<font>.json` + page PNGs). Outline pages (`_NNs`, black + alpha) drawn first over the same glyph
       rectangles, as FUN_002BC8A0's two passes. Monospace mode (cell = widest w + b, glyphs centred) and the
       blank/backspace rules ported. Open: vector shapes / Flash front end (X-15))
-- [ ] R-25 Video playback surface (F-110)
+- [x] R-25 Video playback surface (F-110): `UiLayer::add_dynamic_texture` / `update_texture`; frames drawn 4:3 on black
 - [ ] R-26 Performance target: 60+ fps at 4K on mid-range GPUs; GPU memory budget
 
 ## 6. Engine — audio (`A`)
@@ -618,7 +622,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 ## 13. Front end, UI and HUD (`U`)
 
 - [ ] U-01 UI runtime able to show the original front-end packs (F-90) or a faithful reimplementation
-- [ ] U-02 Boot flow: legal screens (per language), Rockstar/intro movies, title screen
+- [ ] U-02 Boot flow: legal screens (per language), Rockstar/intro movies, title screen (partial: `--intro` plays
+      ROCKSTAR, SDLOGO, MC3INTRO in the boot order)
 - [ ] U-03 Main menu: career, arcade, network (replace or hide), options, save/load
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
 - [ ] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map, lap/position, timers,
@@ -634,7 +639,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       chase1 follows the traced camTrackCS update with collision (GU-07); camera switching, POV not yet)
 - [ ] K-02 Camera effects (`camfx`), shake, speed FOV
 - [ ] K-03 Story cutscenes played in-engine with audio and subtitles
-- [ ] K-04 PSS video playback (intro, tutorials, story, rewards) — decode MPEG-2 or pre-convert in tooling
+- [x] K-04 PSS video playback (intro, tutorials, story, rewards) — decode MPEG-2 or pre-convert in tooling:
+      `mc3de movies <VIDEO> out/engine/movies --engine` pre-converts with ffmpeg to `.mjv` (JPEG frames) + `.wav`
+      (the game's IMA decode); the engine plays them with `--movie name[,name]` / `--intro` (`mc3::movie`, GU-28)
 - [ ] K-05 Replays (if present on PS2) and photo/free camera
 
 ## 15. Saves and options (`S`)

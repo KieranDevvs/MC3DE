@@ -32,6 +32,7 @@ mod hud;
 mod impact_sound;
 mod input;
 mod lightrig;
+mod movie;
 mod sound;
 mod particlefog;
 mod particles;
@@ -83,6 +84,8 @@ struct Args {
     data: Option<String>,
     settings: settings::Settings,
     overlay: bool,
+    /// Movies to play before the game (`--movie a,b`, `--intro`), by name under `<data>/movies` or path.
+    movies: Vec<String>,
 }
 
 fn floats(s: &str) -> Result<Vec<f32>> {
@@ -115,6 +118,7 @@ fn parse_args() -> Result<Args> {
         data: None,
         settings,
         overlay: false,
+        movies: Vec::new(),
     };
     while let Some(a) = args.next() {
         let mut value = || args.next().with_context(|| format!("{a} needs a value"));
@@ -155,6 +159,9 @@ fn parse_args() -> Result<Args> {
             "--render-scale" => out.settings.render_scale = value()?.parse()?,
             "--fxaa" => out.settings.fxaa = true,
             "--overlay" => out.overlay = true,
+            "--movie" => out.movies.extend(value()?.split(',').map(|m| m.trim().to_string()).filter(|m| !m.is_empty())),
+            // The boot movies in the order the app's request 0x11 handler plays them (movies.md).
+            "--intro" => out.movies.extend(["rockstar", "sdlogo", "mc3intro"].map(String::from)),
             "--size" => {
                 let s = value()?;
                 let (w, h) = s.split_once('x').context("--size WxH")?;
@@ -945,6 +952,18 @@ struct App {
     fps: f32,
     sound: Option<sound::GameAudio>,
     last_controls: Controls,
+    /// Movies still to play, and the one playing (K-04).
+    movie_queue: std::collections::VecDeque<String>,
+    movie: Option<Playing>,
+}
+
+/// The movie on screen: its frames, the texture they are uploaded to, the clock and the soundtrack voice.
+struct Playing {
+    file: movie::MovieFile,
+    texture: mc3_render::ui::UiTexture,
+    start: Instant,
+    shown: Option<usize>,
+    voice: Option<mc3_audio::VoiceId>,
 }
 
 impl App {
@@ -978,7 +997,48 @@ impl App {
         Ok(())
     }
 
+    /// Starts the next queued movie when none is playing; returns true while a movie is on screen.
+    fn movie_active(&mut self) -> bool {
+        while self.movie.is_none() {
+            let Some(name) = self.movie_queue.pop_front() else { return false };
+            let Some(g) = &mut self.gfx else { self.movie_queue.push_front(name); return true };
+            let (mjv, wav) = movie::resolve(&name, &self.game.scene_dir.join("movies"));
+            let file = match movie::MovieFile::open(&mjv) {
+                Ok(f) => f,
+                Err(e) => {
+                    log::warn!("movie {name}: {e:#} (export with `mc3de movies <VIDEO> <data>/movies --engine`)");
+                    continue;
+                }
+            };
+            let texture = g.ui.add_dynamic_texture(&g.device, file.width, file.height);
+            let voice = match (&self.sound, mc3_audio::load_wav(&wav)) {
+                (Some(s), Ok(snd)) => Some(s.play_movie(&snd)),
+                (_, Err(e)) => {
+                    log::warn!("movie {name} soundtrack: {e:#}");
+                    None
+                }
+                _ => None,
+            };
+            log::info!("movie {name}: {} frames, {:.1} s", file.frames(), file.duration());
+            self.movie = Some(Playing { file, texture, start: Instant::now(), shown: None, voice });
+        }
+        true
+    }
+
+    /// Ends the current movie (it finished, or the player skipped it).
+    fn end_movie(&mut self) {
+        if let Some(p) = self.movie.take() {
+            if let (Some(s), Some(v)) = (&self.sound, p.voice) {
+                s.stop_voice(v);
+            }
+        }
+        self.last = Instant::now();
+    }
+
     fn update(&mut self) {
+        if self.movie_active() {
+            return;
+        }
         let now = Instant::now();
         let dt = (now - self.last).as_secs_f32().min(0.1);
         self.last = now;
@@ -1045,6 +1105,32 @@ impl App {
             }
             _ => return,
         };
+        if let Some(p) = &mut self.movie {
+            let view = frame.texture.create_view(&Default::default());
+            match p.file.frame_at(p.start.elapsed().as_secs_f64()) {
+                Some(i) => {
+                    if p.shown != Some(i) {
+                        match p.file.decode(i) {
+                            Ok(rgba) => g.ui.update_texture(&g.queue, p.texture, &rgba),
+                            Err(e) => log::warn!("movie frame {i}: {e:#}"),
+                        }
+                        p.shown = Some(i);
+                    }
+                    let (w, h) = (g.config.width as f32, g.config.height as f32);
+                    let sprites = [
+                        mc3_render::ui::Sprite::new(g.ui.white(), [0.0, 0.0, w, h], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]),
+                        mc3_render::ui::Sprite::new(p.texture, movie::picture_rect(w, h), [0.0, 0.0, 1.0, 1.0], [1.0; 4]),
+                    ];
+                    g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &sprites);
+                    g.queue.present(frame);
+                }
+                None => {
+                    drop(frame);
+                    self.end_movie();
+                }
+            }
+            return;
+        }
         let aspect = g.config.width as f32 / g.config.height.max(1) as f32;
         self.game.sync(&mut g.renderer, &g.device, &g.queue, aspect);
         let view = frame.texture.create_view(&Default::default());
@@ -1091,6 +1177,12 @@ impl ApplicationHandler for App {
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     match event.state {
+                        ElementState::Pressed if self.movie.is_some() => {
+                            // Interim (GU-28): any key skips the movie; the game's skip input is not traced.
+                            if !event.repeat {
+                                self.end_movie();
+                            }
+                        }
                         ElementState::Pressed => {
                             match code {
                                 KeyCode::Escape => event_loop.exit(),
@@ -1233,7 +1325,9 @@ fn main() -> Result<()> {
         let st = &args.settings;
         audio.set_user_volumes(st.volume_master, st.volume_music, st.volume_effects);
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1);
-        audio.play_loadscreen(&root, &mut sound::GameRand::new(seed));
+        if args.movies.is_empty() {
+            audio.play_loadscreen(&root, &mut sound::GameRand::new(seed));
+        }
         audio
     });
     let game = Game::load(&args)?;
@@ -1243,7 +1337,7 @@ fn main() -> Result<()> {
         let path = root.join("tune").join("controller").join("pc_controls_keyboard_only.map");
         controlmap::KeyboardMap::load(&path).map_err(|e| log::warn!("keyboard map: {e:#}")).ok()
     };
-    let mut app = App { input: input::Input::new(keymap), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, sound, last_controls: Controls::default(), args };
+    let mut app = App { input: input::Input::new(keymap), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), movie: None, args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

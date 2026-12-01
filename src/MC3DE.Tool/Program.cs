@@ -627,7 +627,8 @@ screens.SetAction(r =>
 var videoArg = new Argument<DirectoryInfo>("video") { Description = "The disc's VIDEO folder." };
 var moviesOut = new Argument<DirectoryInfo>("out") { Description = "Output directory (e.g. out/engine/movies)." };
 var mkvOpt = new Option<bool>("--mkv") { Description = "Also mux each movie into .mkv with ffmpeg (stream copy, no re-encode)." };
-var movies = new Command("movies", "Demux the PSS movies: MPEG-2 elementary video and the decoded ADPCM audio as WAV.") { videoArg, moviesOut, mkvOpt };
+var mjvOpt = new Option<bool>("--engine") { Description = "Also write the engine's frame file (.mjv: every frame as JPEG, decoded by ffmpeg) and drop the .m2v." };
+var movies = new Command("movies", "Demux the PSS movies: MPEG-2 elementary video and the decoded ADPCM audio as WAV.") { videoArg, moviesOut, mkvOpt, mjvOpt };
 movies.SetAction(r =>
 {
     var src = r.GetValue(videoArg)!;
@@ -644,10 +645,25 @@ movies.SetAction(r =>
         var pcm = MC3DE.Formats.Imaging.Pss.DecodeAudio(m);
         MC3DE.Formats.Audio.WavWriter.Write(stem + ".wav", pcm, MC3DE.Formats.Imaging.Pss.AudioRate, 2);
         Console.WriteLine($"{rel}: video {m.Video.Length / 1048576.0:N1} MB, audio {pcm.Length / 2.0 / MC3DE.Formats.Imaging.Pss.AudioRate:N2} s");
-        if (r.GetValue(mkvOpt))
+        // The raw .m2v carries no timestamps: give ffmpeg the sequence header's frame rate (code 4 = 29.97 on the disc).
+        var (fpsNum, fpsDen) = (m.Video[7] & 15) switch { 1 => (24000, 1001), 2 => (24, 1), 3 => (25, 1), 4 => (30000, 1001), 5 => (30, 1), 6 => (50, 1), 7 => (60000, 1001), _ => (60, 1) };
+        string fps = $"{fpsNum}/{fpsDen}";
+        if (r.GetValue(mjvOpt))
         {
-            // The raw .m2v carries no timestamps: give ffmpeg the sequence header's frame rate (code 4 = 29.97 on the disc).
-            string fps = (m.Video[7] & 15) switch { 1 => "24000/1001", 2 => "24", 3 => "25", 4 => "30000/1001", 5 => "30", 6 => "50", 7 => "60000/1001", _ => "60" };
+            var psi = new System.Diagnostics.ProcessStartInfo("ffmpeg") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+            foreach (var a in new[] { "-loglevel", "error", "-r", fps, "-i", stem + ".m2v", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "2", "-" }) psi.ArgumentList.Add(a);
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            var errTask = p.StandardError.ReadToEndAsync();
+            var jpeg = new MemoryStream();
+            p.StandardOutput.BaseStream.CopyTo(jpeg);
+            p.WaitForExit();
+            if (p.ExitCode != 0) { Console.Error.WriteLine($"ffmpeg failed for {rel}: {errTask.Result}"); rc = 1; continue; }
+            int w = (m.Video[4] << 4) | (m.Video[5] >> 4), h = ((m.Video[5] & 15) << 8) | m.Video[6];
+            using (var o = File.Create(stem + ".mjv")) MC3DE.Formats.Imaging.MovieFrames.Write(o, w, h, fpsNum, fpsDen, jpeg.ToArray());
+            File.Delete(stem + ".m2v");
+        }
+        if (r.GetValue(mkvOpt) && File.Exists(stem + ".m2v"))
+        {
             var psi = new System.Diagnostics.ProcessStartInfo("ffmpeg") { RedirectStandardError = true, UseShellExecute = false };
             foreach (var a in new[] { "-y", "-loglevel", "error", "-fflags", "+genpts", "-r", fps, "-i", stem + ".m2v", "-i", stem + ".wav", "-c", "copy", stem + ".mkv" }) psi.ArgumentList.Add(a);
             using var p = System.Diagnostics.Process.Start(psi)!;

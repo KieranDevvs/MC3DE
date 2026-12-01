@@ -55,6 +55,8 @@ pub struct UiLayer {
     texture_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     textures: Vec<(wgpu::BindGroup, u32, u32)>,
+    /// Textures that can be rewritten each frame (movie frames), by texture index.
+    dynamic: Vec<(usize, wgpu::Texture)>,
     /// 1x1 opaque white: the mask of unmasked sprites.
     white: UiTexture,
 }
@@ -144,7 +146,8 @@ impl UiLayer {
         });
         // Glyphs are drawn at their pixel size: nearest filtering keeps them crisp.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor { ..Default::default() });
-        UiLayer { pipeline, screen_buffer, screen_group, texture_layout, sampler, textures: Vec::new(), white: UiTexture(0) }
+        UiLayer { pipeline, screen_buffer, screen_group, texture_layout, sampler, textures: Vec::new(),
+            dynamic: Vec::new(), white: UiTexture(0) }
     }
 
     /// Creates the layer and its built-in white texture (call once, before adding textures).
@@ -188,6 +191,44 @@ impl UiLayer {
         });
         self.textures.push((group, width, height));
         UiTexture(self.textures.len() - 1)
+    }
+
+    /// A texture whose pixels can be replaced with `update_texture` (movie frames, R-25).
+    pub fn add_dynamic_texture(&mut self, device: &wgpu::Device, width: u32, height: u32) -> UiTexture {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("ui dynamic texture"),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ui dynamic texture"),
+            layout: &self.texture_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+            ],
+        });
+        self.textures.push((group, width, height));
+        self.dynamic.push((self.textures.len() - 1, texture));
+        UiTexture(self.textures.len() - 1)
+    }
+
+    /// Replaces a dynamic texture's RGBA8 pixels (ignored for textures not made by `add_dynamic_texture`).
+    pub fn update_texture(&self, queue: &wgpu::Queue, t: UiTexture, rgba: &[u8]) {
+        let Some((_, texture)) = self.dynamic.iter().find(|(i, _)| *i == t.0) else { return };
+        let (_, w, h) = self.textures[t.0];
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            rgba,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * w), rows_per_image: Some(h) },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
     }
 
     /// Size of a registered texture in pixels.

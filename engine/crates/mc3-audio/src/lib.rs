@@ -35,6 +35,42 @@ pub fn load_raw_pcm(path: impl AsRef<Path>, rate: u32) -> Result<Sound> {
     Ok(Sound { pcm: pcm.into(), channels: 1, rate, loop_start: None })
 }
 
+/// 16-bit PCM WAV (the movie soundtracks written by `mc3de movies`): walks the RIFF chunks for `fmt ` and `data`.
+pub fn load_wav(path: impl AsRef<Path>) -> Result<Sound> {
+    let path = path.as_ref();
+    let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    parse_wav(&d).with_context(|| format!("parsing {}", path.display()))
+}
+
+pub fn parse_wav(d: &[u8]) -> Result<Sound> {
+    if d.len() < 12 || &d[..4] != b"RIFF" || &d[8..12] != b"WAVE" {
+        bail!("not a WAV file");
+    }
+    let (mut channels, mut rate, mut bits) = (0u16, 0u32, 0u16);
+    let mut o = 12;
+    while o + 8 <= d.len() {
+        let id = &d[o..o + 4];
+        let len = u32::from_le_bytes(d[o + 4..o + 8].try_into().unwrap()) as usize;
+        let body = d.get(o + 8..o + 8 + len).context("truncated chunk")?;
+        if id == b"fmt " {
+            if u16::from_le_bytes([body[0], body[1]]) != 1 {
+                bail!("only PCM WAV is supported");
+            }
+            channels = u16::from_le_bytes([body[2], body[3]]);
+            rate = u32::from_le_bytes(body[4..8].try_into().unwrap());
+            bits = u16::from_le_bytes([body[14], body[15]]);
+        } else if id == b"data" {
+            if bits != 16 || channels == 0 {
+                bail!("only 16-bit PCM WAV is supported");
+            }
+            let pcm: Vec<i16> = body.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+            return Ok(Sound { pcm: pcm.into(), channels, rate, loop_start: None });
+        }
+        o += 8 + len + (len & 1);
+    }
+    bail!("no data chunk")
+}
+
 const FILTERS: [(i32, i32); 5] = [(0, 0), (60, 0), (115, -52), (98, -55), (122, -60)];
 
 /// Decodes PS-ADPCM (16-byte frames: shift/filter, flags, 28 nibbles). Stops at a frame with the end flag

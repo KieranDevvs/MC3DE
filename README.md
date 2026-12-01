@@ -18,7 +18,11 @@ Then run the engine (it finds `out/engine` by itself; `--data <dir>` or `MC3_DAT
 cd engine
 cargo run --release                                   # Atlanta at midnight, fly camera
 cargo run --release -- tokyo_dusk_rainy --car vp_350z_04   # drive (collision found beside the city)
+cargo run --release -- --intro                        # boot movies first (needs the movie export below)
 ```
+
+Movies need ffmpeg on the PATH and are not part of setup (several GB):
+`dotnet run --project src/MC3DE.Tool -- movies game/VIDEO out/engine/movies --engine`.
 
 A rerun of setup keeps files already extracted. To only extract: `python tools/iso/ps2iso.py extract "<your image>.iso" game`.
 

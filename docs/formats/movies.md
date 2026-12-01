@@ -25,6 +25,14 @@ on the disc are laid out the same way:
 - The 24000 branch (each sample doubled) and the raw PCM branch serve the stream player (FUN_003A15C0 from
   0x1AC55C), not movies.
 
+For the engine, `--engine` also turns each video into `.mjv` (our format, `Imaging/MovieFrames.cs`). It holds
+"MJV1", width, height, fps numerator and denominator, frame count, u64 frame offsets[n + 1], and the frames as
+baseline JPEG (ffmpeg's MPEG-2 decode, `-q:v 2`). The `.m2v` is then deleted. The engine (`mc3::movie`) plays
+`<data>/movies/<name>.mjv` with `<name>.wav`, shown 4:3 on black at the stream's frame rate.
+
+The player loads subtitle text alongside each movie. FUN_00364758 opens `%s.txt` and `%s_h.txt` (`_tut` names
+reduced first) under the `moviepath` folder into two text objects. These are not shown yet (GU-28).
+
 Video and audio are written without their PTS: both are taken to start at 0. In the files the first video and
 audio PTS are both about 0.045 s.
 
