@@ -5,7 +5,7 @@
 //! Steering is smoothed per car by the traced controller logic in vehicle.rs (driver tune SteerRate etc.).
 //! gamepad   right trigger throttle, left trigger brake/reverse, left stick steer, A/South handbrake, Y/North reset
 
-use crate::controlmap::KeyboardMap;
+use crate::controlmap::{KeyboardMap, PadMap, PadState};
 use crate::vehicle::Controls;
 use std::collections::HashSet;
 use winit::keyboard::KeyCode;
@@ -14,6 +14,8 @@ pub struct Input {
     gilrs: Option<gilrs::Gilrs>,
     keyboard_steer: f32,
     map: KeyboardMap,
+    /// The PS2 pad map the gamepad goes through (None: the map file was not found).
+    pad_map: Option<PadMap>,
     /// Settings `manual_transmission` (controller flag 0x4).
     manual: bool,
     /// SHIFT_UP / SHIFT_DOWN held last frame, for the press edges.
@@ -21,7 +23,7 @@ pub struct Input {
 }
 
 impl Input {
-    pub fn new(map: Option<KeyboardMap>, manual: bool) -> Self {
+    pub fn new(map: Option<KeyboardMap>, pad_map: Option<PadMap>, manual: bool) -> Self {
         let gilrs = match gilrs::Gilrs::new() {
             Ok(g) => {
                 for (_, pad) in g.gamepads() {
@@ -34,7 +36,7 @@ impl Input {
                 None
             }
         };
-        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), manual, shift_held: (false, false) }
+        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, manual, shift_held: (false, false) }
     }
 
     /// The first gamepad's buttons as the game's pad word (DAT_006BB57C): ~(data[2] << 8 | data[3]) of the libpad
@@ -42,18 +44,28 @@ impl Input {
     /// L3 0x200, R3 0x400, start 0x800, up 0x1000, right 0x2000, down 0x4000, left 0x8000. The layout agrees with
     /// every default map (controls.md 4.4: GAS 64 = cross, BRAKE 128 = square, HORN 1024 = R3, IN_ZONE 512 = L3).
     pub fn pad_buttons(&mut self) -> u32 {
-        let Some(g) = &mut self.gilrs else { return 0 };
+        self.pad_state().map_or(0, |p| p.buttons)
+    }
+
+    /// The first gamepad as the game sees a pad: button word and stick bytes (0 = left / up, 255 = right / down).
+    pub fn pad_state(&mut self) -> Option<PadState> {
+        let g = self.gilrs.as_mut()?;
         while g.next_event().is_some() {}
-        let Some((_, pad)) = g.gamepads().next() else { return 0 };
+        let (_, pad) = g.gamepads().next()?;
+        use gilrs::Axis;
         use gilrs::Button::*;
-        [
+        let buttons = [
             (LeftTrigger2, 1), (RightTrigger2, 2), (LeftTrigger, 4), (RightTrigger, 8), (North, 0x10), (East, 0x20),
             (South, 0x40), (West, 0x80), (Select, 0x100), (LeftThumb, 0x200), (RightThumb, 0x400), (Start, 0x800),
             (DPadUp, 0x1000), (DPadRight, 0x2000), (DPadDown, 0x4000), (DPadLeft, 0x8000),
         ]
         .into_iter()
         .filter(|(b, _)| pad.is_pressed(*b))
-        .fold(0, |w, (_, bit)| w | bit)
+        .fold(0, |w, (_, bit)| w | bit);
+        // gilrs axes are −1..1 with up positive; PS2 stick bytes are 0..255 with up = 0.
+        let x = |a: Axis| ((pad.value(a) + 1.0) * 127.5).round().clamp(0.0, 255.0) as u8;
+        let y = |a: Axis| ((1.0 - pad.value(a)) * 127.5).round().clamp(0.0, 255.0) as u8;
+        Some(PadState { buttons, sticks: [x(Axis::LeftStickX), y(Axis::LeftStickY), x(Axis::RightStickX), y(Axis::RightStickY)] })
     }
 
     /// A key's share of the pad word for the movie skip test, from the game's PC keyboard map: PAUSE keys stand
@@ -97,25 +109,24 @@ impl Input {
         self.keyboard_steer = target;
         c.steer = target;
 
-        if let Some(g) = &mut self.gilrs {
-            while g.next_event().is_some() {}
-            if let Some((_, pad)) = g.gamepads().next() {
-                use gilrs::{Axis, Button};
-                let trigger = |b: Button| pad.button_data(b).map(|d| d.value()).unwrap_or(0.0);
-                let stick = pad.value(Axis::LeftStickX);
-                // Analog actions get a 0.1 dead zone (FUN_0050B2A0).
-                let stick = if stick.abs() <= 0.1 { 0.0 } else { (stick - stick.signum() * 0.1) / 0.9 };
-                c.throttle = c.throttle.max(trigger(Button::RightTrigger2));
-                c.brake = c.brake.max(trigger(Button::LeftTrigger2));
-                if stick != 0.0 {
-                    c.steer = -stick;
-                }
-                // Axis 1 with the PS2 convention (up = negative); gilrs reports up as positive.
-                c.stick_y = -pad.value(Axis::LeftStickY);
-                c.handbrake |= pad.is_pressed(Button::South);
-                c.reset |= pad.is_pressed(Button::North);
+        // The pad through the chosen PS2 map (settings `pad_scheme`, psx2_controls_automatic_<a|b|c>.map), as
+        // FUN_0050CE60 reads it: x = GAS − BRAKE − REDUNDANT_GAS, steer = −STEER_AXIS (ours is +1 = left).
+        let reset_pad = self.gilrs.as_mut().and_then(|g| g.gamepads().next().map(|(_, p)| p.is_pressed(gilrs::Button::North))).unwrap_or(false);
+        if let (Some(pad), Some(m)) = (self.pad_state(), self.pad_map.clone()) {
+            let a = |n: &str| m.value(n, &pad);
+            let x = a("GAS") - a("BRAKE") - a("REDUNDANT_FUCKING_GAS_FOR_DESIGNERS");
+            c.throttle = c.throttle.max(x.max(0.0));
+            c.brake = c.brake.max((-x).max(0.0));
+            let s = a("STEER_AXIS");
+            if s != 0.0 {
+                c.steer = -s;
             }
+            c.stick_y = a("STEER_AXIS_UP_DN");
+            c.handbrake |= a("HANDBRAKE") != 0.0;
+            c.stunt |= a("WEIGHT_XFER") != 0.0;
         }
+        // Engine debug: triangle (north) resets the car.
+        c.reset |= reset_pad;
         c
     }
 }

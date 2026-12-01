@@ -555,13 +555,17 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] I-01 Keyboard, mouse, gamepad (XInput/SDL-style), steering wheel input (partial: keyboard + gilrs gamepads
       for driving; no wheel/force feedback; menus not yet)
 - [ ] I-02 Control maps from the game's own files (incl. unused `pc_controls_*.map`: keyboard, mouse, pad, wheel)
-      (partial: the PC keyboard map drives gas/brake/steer/handbrake via DirectInput scan codes; pad/mouse/wheel maps,
+      (partial: the PC keyboard map drives gas/brake/steer/handbrake/shifts via DirectInput scan codes; gamepads use
+      the PS2 pad maps A/B/C (I-03); the PC pad/mouse/wheel maps,
       shift/nitro/horn/lookback actions and the controller → car mapping (being traced) not yet)
-- [ ] I-03 Automatic/manual transmission control schemes (A/B/C/manual from `psx2_controls_*`) (partial: manual is
-      selected when both SHIFT_UP and SHIFT_DOWN are bound (FUN_0050CE60); shift edges call FUN_00267128/FUN_002671A8.
-      Wired: settings `manual_transmission` stands for the flag 0x4 binding (the PS2 maps never set it, so the default
-      is automatic), and the keyboard map's SHIFT_UP / SHIFT_DOWN (E / Q) press edges are applied after the car write,
-      kept while automatic (`vehicle.rs`, controls.md 2.4). Open: choosing the A/B/C pad schemes)
+- [x] I-03 Automatic/manual transmission control schemes (A/B/C/manual from `psx2_controls_*`):
+      - Gamepads go through the chosen PS2 map (settings `pad_scheme` a/b/c, default A, the first entry in
+        psx2_controls.maps). `controlmap::PadMap` evaluates DVC 6/7/9 as the poll FUN_00234D08 and A(i)
+        FUN_0050B2A0 do (controls.md 4.2). x = GAS − BRAKE − REDUNDANT_GAS, steer = STEER_AXIS.
+      - Manual is selected when both SHIFT_UP and SHIFT_DOWN are bound (flag 0x4, FUN_0050B260). The PS2 maps
+        never bind them, so settings `manual_transmission` stands in, default automatic.
+      - The keyboard map's E / Q press edges call FUN_00267128 / FUN_002671A8 after the car write, and are kept
+        while automatic (controls.md 2.4).
 - [ ] I-04 Rebinding UI, dead zones, sensitivity, force feedback/rumble
 - [ ] I-05 Two local players' input (split-screen)
 - [ ] I-06 Menu navigation by keyboard/mouse/pad with correct button prompts per device

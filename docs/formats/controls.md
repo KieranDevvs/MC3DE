@@ -370,6 +370,12 @@ idle. No shipped PS2 map does that.
 **Press(i)** (FUN_0050B3A8) = `(b0^b3) ≥ 128 && (b1^b3) < 128`. **Rel(i)** (FUN_0050B3E8) = `(b0^b3) < 128 &&
 (b1^b3) ≥ 128`.
 
+### 4.2.1 In the engine
+
+`mc3::controlmap::PadMap` implements the poll and A(i) above for DVC 6, 7 and 9, including the KEY 4..11 stick
+thresholds. `Input::pad_state` builds the button word in the traced layout from gilrs, plus the stick bytes:
+0..255, with 0 = left / up. The pad map is `psx2_controls_automatic_<settings.pad_scheme>.map`.
+
 ### 4.3 Lookback filter (in FUN_0050B088, after the poll)
 
 If `A(10)` (LOOKBACK) ≠ 0: for every action i outside 22..25 whose (DVC, KEY) equals the binding of CAM_PAN_LEFT,

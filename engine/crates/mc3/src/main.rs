@@ -1372,7 +1372,15 @@ fn main() -> Result<()> {
         let path = root.join("tune").join("controller").join("pc_controls_keyboard_only.map");
         controlmap::KeyboardMap::load(&path).map_err(|e| log::warn!("keyboard map: {e:#}")).ok()
     };
-    let mut app = App { input: input::Input::new(keymap, args.settings.manual_transmission), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), args };
+    let pad_map = {
+        let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+        let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
+        let scheme = args.settings.pad_scheme.to_ascii_lowercase();
+        let scheme = if matches!(scheme.as_str(), "a" | "b" | "c") { scheme } else { "a".into() };
+        let path = root.join("tune").join("controller").join(format!("psx2_controls_automatic_{scheme}.map"));
+        controlmap::PadMap::load(&path).map_err(|e| log::warn!("pad map: {e:#}")).ok()
+    };
+    let mut app = App { input: input::Input::new(keymap, pad_map, args.settings.manual_transmission), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }
