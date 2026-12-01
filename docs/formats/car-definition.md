@@ -40,6 +40,12 @@ the Corvette. Known so far:
   `whl_r0` 11, `axle_l1` 12, `whl_l1` 13, `axle_r1` 14, `whl_r1` 15, `drop_shadow` 16, `trunk0` 17,
   `glow_thirdbrakelight` 18, kit slots `spoiler0..19` (20-39), `hood0..`. The data pointer leads to a vtable
   0x007A1260 object (a texture binding), so the bone rest transforms are elsewhere (F-15 open).
+- **Wheel mounts**: four 0x1C-byte records `{ u32, u32, u32, f32 x, y, z, u32 }` in wheel order front-left,
+  front-right, rear-left, rear-right (350Z at 0x57D4: (7, 8, 2, −0.766, 0.324, −1.315, 1), (9, 10, 3, …, 2),
+  (11, 12, 4, …, 3), (13, 14, 5, …, 1)); cars with `axle0..3` names carry a name pointer after the position. These
+  are what `FindWheelPositions` / `FindWheelBlock` read and what the wheel setup copies into wheel +0xF0 (vehicle-
+  setup.md §2). The three leading integers look like node indices (the 350Z's wheel/axle nodes run 8..15) but are
+  offset by one from the node records, so their meaning is not settled.
 - LOD 0 of the Corvette: body (19 materials, car space), glass (2 meshes), a small 2-material piece,
   the drop-shadow quad (flat), and bone-local pieces (pop-up headlights x2, rear axle) that need the
   skeleton to place.
