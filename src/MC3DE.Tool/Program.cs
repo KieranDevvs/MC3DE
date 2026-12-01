@@ -342,5 +342,48 @@ collision.SetAction(r =>
     Console.WriteLine($"-> {output.FullName}");
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, slots, streams, banks, citytex, gltf, collision };
+// mc3de world <ASSETS.DAT> <out>   every city x time x weather (+ collision) as engine glTF
+var worldOut = new Argument<DirectoryInfo>("out") { Description = "Output directory for the engine assets." };
+var world = new Command("world", "Export all four cities in every time/weather variant, plus collision, for the engine.") { archiveArg, worldOut };
+world.SetAction(r =>
+{
+    string archivePath = r.GetValue(archiveArg)!.FullName;
+    using var archive = GameArchive.Open(archivePath);
+    string texDat = Path.Combine(Path.GetDirectoryName(archivePath)!, "TEXTURE.DAT");
+    using var tex = File.Exists(texDat) ? GameArchive.Open(texDat) : null;
+    var outDir = r.GetValue(worldOut)!; outDir.Create();
+    string[] cities = ["atlanta", "detroit", "sd", "tokyo"], times = ["dawn", "dusk", "midnight"], weathers = ["clear", "cloudy", "rainy"];
+    int total = cities.Length * times.Length * weathers.Length, done = 0;
+    foreach (var city in cities)
+    {
+        string bnd = $"resources/city/{city}_bnd.pck";
+        var bounds = MC3DE.Formats.Physics.CityBounds.Read(archive.Read(archive.Entries.First(e => e.Name.Equals(bnd, StringComparison.OrdinalIgnoreCase))));
+        var parts = bounds.Select(b =>
+        {
+            var verts = new List<MeshVertex>();
+            foreach (var (i, j, k) in b.Triangles())
+            {
+                var n = System.Numerics.Vector3.Normalize(System.Numerics.Vector3.Cross(b.Vertices[j] - b.Vertices[i], b.Vertices[k] - b.Vertices[i]));
+                foreach (int v in new[] { i, j, k }) verts.Add(new MeshVertex(b.Vertices[v], n, System.Numerics.Vector4.One, default));
+            }
+            var mesh = new Mesh { Vertices = verts, Materials = [new MeshMaterial($"bound{b.Type}", 0, Enumerable.Range(0, verts.Count).ToArray())] };
+            return new ModelPart($"{bnd}#type{b.Type}", mesh, System.Numerics.Matrix4x4.Identity, [null]);
+        }).ToList();
+        GltfExporter.Export(new Model($"{bnd}:collision", new TypeFile { Shaders = [], Lods = [] }, "high", parts, []), new ModelLoader(archive), Path.Combine(outDir.FullName, $"{city}_collision.glb"));
+        foreach (var time in times)
+            foreach (var weather in weathers)
+            {
+                string name = $"{city}_{time}_{weather}";
+                string path = $"resources/city/{name}.pck";
+                if (!archive.Entries.Any(e => e.Name.Equals(path, StringComparison.OrdinalIgnoreCase))) { Console.WriteLine($"{name}: not on the disc"); done++; continue; }
+                var loader = new ModelLoader(archive) { BakeCityLayers = false, TextureArchive = tex };
+                var model = loader.Load($"{path}:city");
+                GltfExporter.Export(model, loader, Path.Combine(outDir.FullName, $"{name}.glb"));
+                done++;
+                Console.WriteLine($"[{done}/{total}] {name}: {model.Parts.Count} parts");
+            }
+    }
+});
+
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, slots, streams, banks, citytex, gltf, collision, world };
 return root.Parse(args).Invoke();

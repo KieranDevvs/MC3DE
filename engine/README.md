@@ -20,6 +20,8 @@ dotnet run --project src/MC3DE.Tool -- gltf game/ASSETS.DAT resources/city/atlan
 dotnet run --project src/MC3DE.Tool -- gltf game/ASSETS.DAT vp_350z_04.dat:car out/engine/vp_350z_04.glb
 
 dotnet run --project src/MC3DE.Tool -- collision game/ASSETS.DAT atlanta out/engine/atlanta_collision.glb
+# or everything: all 4 cities x 3 times x 3 weathers (+ collision), ~1.2 GB
+dotnet run --project src/MC3DE.Tool -- world game/ASSETS.DAT out/engine
 
 # 2. Run (from engine/): fly around, or drive
 cargo run -p mc3 --release -- ../out/engine/atlanta_midnight_clear.glb
@@ -31,6 +33,8 @@ cargo run -p mc3 -- ../out/engine/atlanta_midnight_clear.glb --backend dx12 --ca
 ```
 
 Fly controls: WASD move, Q/E down/up, hold right mouse to look, Shift fast, P prints the camera as `--cam`, Esc quits.
+City variants: 1-4 switch city (Atlanta, Detroit, San Diego, Tokyo), T cycles time of day, Y cycles weather (needs
+the variants exported with `mc3de world`; fog and sky colour come from `out/assets/tune`).
 Drive controls: W/S or Up/Down throttle and brake/reverse, A/D or Left/Right steer, Space handbrake, R reset, C toggles
 chase/fly camera. Gamepad: right/left trigger, left stick, A handbrake, Y reset.
 
@@ -56,7 +60,8 @@ DX11-class GPUs run through Vulkan or GL.
 
 ## Status
 
-- Atlanta (midnight, clear): 4,252 instances, 434,670 triangles; identical output on Vulkan and DX12, GL works.
-  Window interiors and road detail render as on PS2.
+- All four cities in all nine time/weather variants, switchable at runtime; every city mesh layer drawn with the
+  GS state of its render pass (opaque, additive lights, decals, alpha-tested foliage); sky hat and distance fog.
+  Identical output on Vulkan and DX12, GL works.
 - Drivable 350Z on the city collision with the chase camera (keyboard and gamepad).
 - Missing: some ground patches, fog, sky, lighting/time of day, real handling model, traffic, HUD, audio.

@@ -6,6 +6,8 @@
 //!             [--spawn x,z,heading]
 //! Common: [--backend vulkan|dx12|gl|metal] [--size 1280x720] [--shot out.png]
 //!         [--simulate steps --throttle -1..1 --steer -1..1]   headless physics run (with --shot)
+//!         [--tune <dir>] tune folder (default ../out/assets/tune)   [--switch city,time,weather] (with --shot)
+//! Variant hotkeys: 1-4 city (Atlanta, Detroit, San Diego, Tokyo), T time of day, Y weather.
 //! ```
 //! Fly controls: WASD move, Q/E down/up, hold right mouse to look, Shift fast, P prints the camera.
 //! Drive controls: see `input.rs`; C toggles chase/fly camera; Esc quits.
@@ -45,6 +47,7 @@ struct Args {
     throttle: f32,
     steer: f32,
     tune: Option<String>,
+    switch: Option<String>,
 }
 
 fn floats(s: &str) -> Result<Vec<f32>> {
@@ -67,6 +70,7 @@ fn parse_args() -> Result<Args> {
         throttle: 0.0,
         steer: 0.0,
         tune: None,
+        switch: None,
     };
     while let Some(a) = args.next() {
         let mut value = || args.next().with_context(|| format!("{a} needs a value"));
@@ -96,6 +100,7 @@ fn parse_args() -> Result<Args> {
             "--throttle" => out.throttle = value()?.parse()?,
             "--steer" => out.steer = value()?.parse()?,
             "--tune" => out.tune = Some(value()?),
+            "--switch" => out.switch = Some(value()?),
             "--size" => {
                 let s = value()?;
                 let (w, h) = s.split_once('x').context("--size WxH")?;
@@ -164,7 +169,17 @@ struct Game {
     car_model: Option<ModelId>,
     accumulator: f32,
     env: Option<Environment>,
+    city_model: Option<ModelId>,
+    /// (city, time, weather) parsed from the scene name, e.g. atlanta / midnight / clear; enables switching.
+    variant: Option<(String, String, String)>,
+    scene_dir: std::path::PathBuf,
+    tune_dir: Option<String>,
+    car_path: Option<String>,
 }
+
+const CITIES: [&str; 4] = ["atlanta", "detroit", "sd", "tokyo"];
+const TIMES: [&str; 3] = ["dawn", "dusk", "midnight"];
+const WEATHERS: [&str; 3] = ["clear", "cloudy", "rainy"];
 
 impl Game {
     fn load(args: &Args) -> Result<Game> {
@@ -191,6 +206,14 @@ impl Game {
             car_model: None,
             accumulator: 0.0,
             env: std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|stem| Environment::load(args.tune.as_deref(), stem)),
+            city_model: None,
+            variant: std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|stem| {
+                let parts: Vec<&str> = stem.split('_').collect();
+                (parts.len() == 3 && CITIES.contains(&parts[0])).then(|| (parts[0].to_owned(), parts[1].to_owned(), parts[2].to_owned()))
+            }),
+            scene_dir: std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default(),
+            tune_dir: args.tune.clone(),
+            car_path: args.car.clone(),
         };
         if let Some(env) = &game.env {
             log::info!("environment: fog {:?} {:.0}..{:.0} m (max {:.2}), sky {:?}", env.fog_color, env.fog_start, env.fog_end, env.fog_max, env.clear_color);
@@ -218,10 +241,71 @@ impl Game {
     }
 
     fn upload(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) {
-        renderer.add_model(device, queue, &self.city);
+        self.city_model = Some(renderer.add_model(device, queue, &self.city));
         if let Some(car) = &self.car_scene {
             self.car_model = Some(renderer.add_model(device, queue, car));
         }
+    }
+
+    /// Switches to another city variant (W-01): loads `<city>_<time>_<weather>.glb` from the scene folder and its
+    /// environment; when driving and the city changes, also its collision, respawning the car on the new city.
+    fn switch(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue, city: &str, time: &str, weather: &str) -> Result<()> {
+        let stem = format!("{city}_{time}_{weather}");
+        let path = self.scene_dir.join(format!("{stem}.glb"));
+        if !path.exists() {
+            log::warn!("{} not exported (run mc3de world)", path.display());
+            return Ok(());
+        }
+        let t = Instant::now();
+        self.city = Scene::load(&path)?;
+        if let Some(id) = self.city_model {
+            renderer.replace_model(device, queue, id, &self.city);
+        }
+        self.env = Environment::load(self.tune_dir.as_deref(), &stem);
+        let city_changed = self.variant.as_ref().is_none_or(|v| v.0 != city);
+        self.variant = Some((city.to_owned(), time.to_owned(), weather.to_owned()));
+        if city_changed && self.world.is_some() {
+            let mut world = World::new(&Scene::load(self.scene_dir.join(format!("{city}_collision.glb")))?)?;
+            let (lo, hi) = self.city.bounds();
+            let c = (lo + hi) * 0.5;
+            // Spawn on the ground nearest the city centre that the collision has.
+            let spot = (0..64)
+                .map(|i| {
+                    let a = i as f32 * 2.4;
+                    let r = (i as f32).sqrt() * 40.0;
+                    (c.x + a.cos() * r, c.z + a.sin() * r)
+                })
+                .find_map(|(x, z)| world.ground_height(x, z, hi.y + 50.0).filter(|g| *g < c.y + 30.0).map(|g| (x, g, z)))
+                .context("no ground near the city centre")?;
+            let car_scene = Scene::load(self.car_path.as_deref().context("no car")?)?;
+            let car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1 + 0.6, spot.2), 0.0)?;
+            if let Some(chase) = &mut self.chase {
+                *chase = ChaseCamera::new(chase.tune.clone(), 0.0);
+                chase.update(car.pose(&world), 0.0, 0.0, 1.0);
+            }
+            self.world = Some(world);
+            self.car = Some(car);
+            self.accumulator = 0.0;
+        } else if city_changed {
+            self.fly = overview(&self.city);
+        }
+        log::info!("switched to {stem} ({:.1}s)", t.elapsed().as_secs_f32());
+        Ok(())
+    }
+
+    /// Next variant for a hotkey: 1-4 city, T time of day, Y weather.
+    fn next_variant(&self, key: KeyCode) -> Option<(String, String, String)> {
+        let (c, t, w) = self.variant.clone()?;
+        let cycle = |list: &[&str], cur: &str| list[(list.iter().position(|x| *x == cur).unwrap_or(0) + 1) % list.len()].to_owned();
+        Some(match key {
+            KeyCode::Digit1 => ("atlanta".into(), t, w),
+            KeyCode::Digit2 => ("detroit".into(), t, w),
+            KeyCode::Digit3 => ("sd".into(), t, w),
+            KeyCode::Digit4 => ("tokyo".into(), t, w),
+            KeyCode::KeyT => (c, cycle(&TIMES, &t), w),
+            KeyCode::KeyY => (c.clone(), t, cycle(&WEATHERS, &w)),
+            _ => return None,
+        })
     }
 
     /// Advances the simulation by `dt` seconds of real time in fixed physics steps.
@@ -294,6 +378,10 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     let (adapter, device, queue) = pollster::block_on(gpu(&instance, None))?;
     let mut renderer = Renderer::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
     game.upload(&mut renderer, &device, &queue);
+    if let Some(s) = &args.switch {
+        let v: Vec<&str> = s.split([',', '_']).collect();
+        game.switch(&mut renderer, &device, &queue, v[0], v[1], v[2])?;
+    }
     let controls = Controls { throttle: args.throttle.max(0.0), brake: (-args.throttle).max(0.0), steer: args.steer, ..Default::default() };
     for step in 0..args.simulate {
         game.tick(controls, PHYSICS_DT);
@@ -448,6 +536,14 @@ impl ApplicationHandler for App {
                                 KeyCode::KeyP => {
                                     let c = self.game.fly;
                                     println!("--cam {:.1},{:.1},{:.1},{:.3},{:.3}", c.position.x, c.position.y, c.position.z, c.yaw, c.pitch);
+                                }
+                                KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3 | KeyCode::Digit4 | KeyCode::KeyT | KeyCode::KeyY if !event.repeat => {
+                                    if let (Some((c, t, w)), Some(g)) = (self.game.next_variant(code), &mut self.gfx) {
+                                        if let Err(e) = self.game.switch(&mut g.renderer, &g.device, &g.queue, &c, &t, &w) {
+                                            log::error!("switch failed: {e:#}");
+                                        }
+                                        self.last = Instant::now();
+                                    }
                                 }
                                 KeyCode::KeyC if self.game.chase.is_some() && !event.repeat => {
                                     self.game.use_chase = !self.game.use_chase;

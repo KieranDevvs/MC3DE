@@ -337,6 +337,13 @@ impl Renderer {
         }
     }
 
+    /// Replaces a model's contents with another scene (e.g. switching city variant), keeping its id.
+    pub fn replace_model(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, model: ModelId, scene: &Scene) {
+        self.add_model(device, queue, scene);
+        let built = self.models.pop().expect("model just added");
+        self.models[model.0] = built;
+    }
+
     pub fn set_visible(&mut self, model: ModelId, visible: bool) {
         self.models[model.0].visible = visible;
     }

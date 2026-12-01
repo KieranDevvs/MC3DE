@@ -16,10 +16,11 @@ controls, at any resolution and frame rate, with no PS2 code or emulation at run
 **Architecture (decided):** Rust engine (`engine/`, wgpu: Vulkan/DX12/Metal/GL); .NET tooling (`src/`) reads the
 disc and exports engine assets. No game data or decompiled game code in the repository.
 
-## Current milestone: The Complete World
+## Done: The Complete World
 
 All four cities (Atlanta, Detroit, San Diego, Tokyo) rendered completely, with sky, fog and the nine
-time-of-day/weather variants, switchable at runtime. Items: F-32, R-05, F-35, F-41, R-14, W-01.
+time-of-day/weather variants, switchable at runtime. Items: F-32, R-05, F-35, F-41, R-14, W-01. **Reached**;
+leftovers tracked in their items: water shader (R-09), colour filter and lighting (R-14), a few black blocks (F-32).
 
 ## Done: Drive in Atlanta
 
@@ -38,7 +39,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] P-04 STREAMS.DAT name hash function found and the name list recovered from the executable
 - [ ] P-05 Inventory every file type in ASSETS.DAT with decode status (generated table in `docs/formats/`)
 - [ ] P-06 One-step setup: `mc3de setup <iso>` that validates the disc (SLES-53717 hash), extracts and exports
-      all engine assets into a game folder
+      all engine assets into a game folder (partial: `mc3de world` exports every city variant + collision)
 - [ ] P-07 Engine asset container format decided beyond single `.glb` files (packages/indices for streaming)
 - [ ] P-08 Export is deterministic and incremental (re-run only what changed)
 - [ ] P-09 Support NTSC-U (SLUS) / other regions, or explicitly reject them with a message
@@ -83,7 +84,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
 - [ ] F-34 Remaining city shader types (`0x007A1FC8` tint, `0x007B21F8`, `water`, `road_reflector`, texture
       scroll/animation, light shafts, flare light maps, specular)
-- [ ] F-35 Time-of-day/weather variants: dawn/dusk/midnight x clear/cloudy/rainy, plus `_fog` files
+- [ ] F-35 Time-of-day/weather variants: dawn/dusk/midnight x clear/cloudy/rainy, plus `_fog` files (partial: all
+      36 variants export (`mc3de world`) and switch; per-variant fog/sky applied. Open: lighting parameters, `_fog`
+      files, rain/snow)
 - [ ] F-36 City boundary/collision `_bnd` (version 9) and `.bnd` (46) (partial: polygon-soup bounds (types 9/10)
       decoded and exported for Atlanta; per-polygon surface data, other bound types and `.bnd` files open)
 - [ ] F-37 Visibility: `.occlude`, `<city>_pvs.aib`, `<city>_city.aib`
@@ -271,7 +274,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 9. World (`W`)
 
-- [ ] W-01 City loading per city/time/weather; switching at runtime (garage, free roam, races)
+- [x] W-01 City loading per city/time/weather; switching at runtime (free roam: hotkeys reload the variant's glTF,
+      environment and, when driving, collision; ~1.2 s synchronous load. Garage/race flows come with G/C items)
 - [ ] W-02 City streaming while driving (resident + streamed sections, texture streaming from `.ppf`)
 - [ ] W-03 Day/night cycle or per-race fixed time; weather states
 - [ ] W-04 Props (race props, destructibles, garage props) placed and interactive
