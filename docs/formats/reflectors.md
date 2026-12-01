@@ -77,8 +77,15 @@ Skipped when the game mode (DAT_00619B10 + 0x50) is 2. Per rail:
   M0 · (x, y, z, 1) and vf13 = M1 · (x, y, z, 1) (`vmulax / vmadday / vmaddaz / vmaddw`); `vclipw.xyz` vf12, vf8w
   and vf13, vf8w; the clip flags (`cfc2` vi18) are then masked: the point passes when |row · p| ≤ w for each of the
   six rows used. So the test is six plane-pair slabs of half-width w, not a sphere test; it equals the engine's
-  sphere-vs-frustum test only if those rows are unit plane normals centred on the frustum, which depends on how the
-  viewport set-up (FUN_0052E1C0 / FUN_0052E4E0, from the viewport's +0x10 / +0x50 matrices) fills 0x790 / 0x7D0 —
-  not traced (GU-23).
+  sphere-vs-frustum test only if those rows are unit plane normals centred on the frustum. Traced: FUN_005318D0
+  (called by the frame at 0x1A1918 / 0x1A1D4C / 0x1A201C) writes 0x790 = A₀ · V and 0x7D0 = A₁ · V (FUN_002433F8,
+  4 × 4 product) with V the view matrix at 0x70000650 and A built from the viewport's planes, which the perspective
+  set-up FUN_005311F0 stores as unit normals: θ = atan(tan(fov / 2) · aspect), +0x14C..+0x158 = (−cos θ, −sin θ,
+  cos θ, −sin θ), φ = fov / 2, +0x15C..+0x168 = (−cos φ, −sin φ, cos φ, −sin φ), near +0x13C, far +0x140. In view
+  space q: M0 rows = (−q.x cos θ + q.z sin θ, q.x cos θ + q.z sin θ, q.z + near), M1 rows = (−q.y cos φ + q.z sin φ,
+  q.y cos φ + q.z sin φ, −q.z − far): the signed distances outside the left, right, near, bottom, top and far
+  planes. The flag mask (0x1DB630): any "+" flag (0x555, a row > w) culls; all "−" flags (0xAAA, every row < −w)
+  is fully inside; otherwise partial. So it is exactly a sphere-vs-frustum test of radius w against the camera's
+  own planes, as the engine does.
 
 Engine: `mc3_assets::reflector` reads the file, `mc3::reflectors` places the studs each frame (GU-23).
