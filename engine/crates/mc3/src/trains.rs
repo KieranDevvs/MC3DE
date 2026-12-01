@@ -438,9 +438,11 @@ impl CityTrains {
             .map(|(m, (_, mut scene))| {
                 let base: Vec<Mat4> = scene.instances.iter().map(|i| i.transform).collect();
                 let mut one = std::mem::take(&mut scene.instances);
-                // GU-22: drawn opaque (alpha ignored) until train.shadert's passes (alpharef 5, failalpha) are emulated.
+                // train.shadert's base and diffuse passes for the body (Detroit `body.mesh`, Tokyo / SD `main.mesh`);
+                // the interior, ads, people and shadow meshes use other shaders and stay opaque (GU-22).
                 for i in &mut one {
-                    i.pass = mc3_assets::Pass::Opaque;
+                    let body = i.name.ends_with("/body.mesh") || i.name.ends_with("/main.mesh");
+                    i.pass = if body { mc3_assets::Pass::Train } else { mc3_assets::Pass::Opaque };
                 }
                 let cars = trains.iter().flat_map(|t| &t.cars).filter(|c| c.model == m).count();
                 scene.instances = (0..cars).flat_map(|_| one.iter().cloned()).collect();

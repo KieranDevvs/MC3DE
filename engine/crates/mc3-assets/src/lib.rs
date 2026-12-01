@@ -90,6 +90,8 @@ pub enum Pass {
     Prop,
     /// Prop flare cards (light cards, smoke, fire; shader class 0x13 `city_flarebg`): normal blend, no depth write.
     Card,
+    /// Train cars (`train.shadert`): the diffuse where its alpha passes GREATER 5, the 22,22,22 base pass elsewhere.
+    Train,
 }
 
 #[derive(Clone, Debug)]

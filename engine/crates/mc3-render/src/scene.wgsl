@@ -98,6 +98,18 @@ fn fs_opaque(in: VertexOut) -> @location(0) vec4<f32> {
 }
 
 @fragment
+fn fs_train(in: VertexOut) -> @location(0) vec4<f32> {
+    // train.shadert (PS2): pass 1 draws basecolor 22,22,22 (no input texture, rgb only); pass 3 draws the diffuse
+    // with ps2blend 0 0 As Cs 0 (= Cs), alpharef 5 GREATER and failalpha depthonly, so texels at alpha <= 5 of 128
+    // keep the base colour. The reflection pass (texture %2, not supplied) is not drawn (GU-22).
+    let c = shade(in);
+    if (c.a > 5.0 / 128.0) {
+        return fogged(in, vec4<f32>(c.rgb, 1.0));
+    }
+    return fogged(in, vec4<f32>(vec3<f32>(22.0 / 255.0), 1.0));
+}
+
+@fragment
 fn fs_additive(in: VertexOut) -> @location(0) vec4<f32> {
     // Pass 0x4: ALPHA 0x48 = Cs * As + Cd (pipeline blend SrcAlpha, One), alpha test ALWAYS. FUN_00256268 sets
     // PRMODE FGE for every city pass, and the GS fogs the source colour towards FOGCOL before blending.

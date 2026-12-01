@@ -170,9 +170,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       city root's +0x238 min / +0x244 max, x −1920..1640, z −1360..1360, exported as `extras.mc3.cityBounds`); icons
       other than the player arrow (checkpoints, garages, opponents, cops) not drawn: they come from the career
       location list (FUN_0028A7E0, F-75) and race state
-- [ ] GU-22 Trains: cars drawn in the opaque pass (texture alpha ignored) instead of `train.shadert`'s three PS2
-      passes (alpharef 5 with failalpha depthonly over a 22,22,22 rgb-only base pass; the reflection pass's `none`
-      texture handling not traced) (R-08/R-09); a `type: box` bound's box as centroid ± size / 2 is now traced (the reader
+- [ ] GU-22 Trains: the body (`train.shadert`; Detroit `body.mesh`, Tokyo / SD `main.mesh`, chosen by mesh name since
+      the export does not carry per-primitive shader indices) now uses a Train pass: the diffuse where its alpha
+      passes GREATER 5 of 128 (pass 3: ps2blend 0 0 As Cs = Cs, failalpha depthonly) and the pass-1 base colour
+      22,22,22 elsewhere (the .type gives `none` for textures %1 and %2). Interim: the base colour is taken as
+      22/255 (the PS2 basecolor scale is not traced); the reflection pass (texgen reflect with texture %2 = none) is
+      not drawn; the interior / ads / people meshes (`train_inside` / `train_people`: alpharef 5, failalpha
+      depthonly; `train_ads`: alpha always, rgb only) and `train_shadow` are drawn opaque (R-08/R-09); a `type: box` bound's box as centroid ± size / 2 is now traced (the reader
       FUN_0046D8A0 → FUN_0046DB00 makes the 8 vertices centroid + corner[i] × size; the static initialiser at
       0x475160 fills the corner table 0x6D9138 with (±0.5, ±0.5, ±0.5) in the order +++, −++, −−+, +−+, ++−, −+−,
       −−−, +−−); train cars are not render-interpolated (E-04)
