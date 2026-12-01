@@ -150,6 +150,17 @@ fn fs_prop_pass(in: VertexOut) -> @location(0) vec4<f32> {
 }
 
 @fragment
+fn fs_prop_default(in: VertexOut) -> @location(0) vec4<f32> {
+    // Props in pass 0x20 (no lod flags): the state defaults table 0x615D10 restored before the prop renderer
+    // (FUN_002A4EF0): ATST NOTEQUAL, AREF 0, AFAIL KEEP; blend set 0; z write; fogblend on from FUN_0038BE98.
+    let c = shade(in);
+    if (c.a <= 0.0) {
+        discard;
+    }
+    return fogged(in, c);
+}
+
+@fragment
 fn fs_translucent(in: VertexOut) -> @location(0) vec4<f32> {
     // road_reflector.shadert: ps2blend Cs Cd As Cd (normal blend), alpharef 0 (GREATER).
     let c = shade(in);

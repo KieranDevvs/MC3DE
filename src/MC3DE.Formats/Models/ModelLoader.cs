@@ -20,7 +20,7 @@ public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, 
 /// </code>
 /// </summary>
 /// Sky: the "skyhat" meshes (object 0x7A0148: +4 -> name, +0x0C count, +0x10.. meshes), drawn first around the camera.
-public enum CityPass { Opaque, Decal, Additive, Blend, Sky, Prop, Card }
+public enum CityPass { Opaque, Decal, Additive, Blend, Sky, Prop, Card, PropDefault }
 
 /// <summary>A model assembled from a .type at one LOD level.</summary>
 public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnlyList<ModelPart> Parts, IReadOnlyList<string> Warnings)
@@ -296,7 +296,11 @@ public sealed class ModelLoader
                 if (type < 0x80 || type + 0xBC > data.Length || TypeMesh(type) is not { } tm) { skipped++; continue; }
                 var world = MC3DE.Formats.Physics.PropPhysics.InstanceWorld(data, e, k)!.Value;
                 int mesh = Reb(BitConverter.ToUInt32(data, type + 0xB4));
-                parts.Add(new ModelPart($"{path}#prop{k}.{i}@0x{mesh:x}", tm.Item1, world, tm.Item2, cards.Contains(type) ? CityPass.Card : CityPass.Prop));
+                // The prop type's lod flags (FUN_00395410): `alpha` +0x94 → pass 0x40, `reflect` +0x95 → 4, `ground`
+                // +0x96 → 2, none → pass 0x20, which starts from the render-state defaults (GU-29).
+                bool flagged = data[type + 0x94] != 0 || data[type + 0x95] != 0 || data[type + 0x96] != 0;
+                var pass = cards.Contains(type) ? CityPass.Card : flagged ? CityPass.Prop : CityPass.PropDefault;
+                parts.Add(new ModelPart($"{path}#prop{k}.{i}@0x{mesh:x}", tm.Item1, world, tm.Item2, pass));
                 placed++;
             }
         }

@@ -92,6 +92,9 @@ pub enum Pass {
     Card,
     /// Train cars (`train.shadert`): the diffuse where its alpha passes GREATER 5, the 22,22,22 base pass elsewhere.
     Train,
+    /// City props without lod flags (game pass 0x20): the render-state defaults (0x615D10: normal blend, alpha test
+    /// NOTEQUAL 0 with failing texels discarded, z write) plus the prop begin's fogblend on (GU-29).
+    PropDefault,
 }
 
 #[derive(Clone, Debug)]
@@ -237,6 +240,7 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
                 "blend" => Pass::Blend,
                 "sky" => Pass::Sky,
                 "prop" => Pass::Prop,
+                "propdefault" => Pass::PropDefault,
                 "card" => Pass::Card,
                 _ => Pass::Default,
             })

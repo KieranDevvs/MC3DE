@@ -109,6 +109,7 @@ struct Pipelines {
     blend_pass: wgpu::RenderPipeline,
     /// City props: alpha test GREATER AREF 0x2D (FUN_0038BE98).
     prop_pass: wgpu::RenderPipeline,
+    prop_default: wgpu::RenderPipeline,
     /// Flare cards (`city_flarebg.shadert`: blendset normal, alphafunc less 0 + failalpha rgbaonly = colour, no depth).
     card_pass: wgpu::RenderPipeline,
     /// `train.shadert` (GU-22): base pass, then the diffuse with alpharef 5 / failalpha depthonly.
@@ -340,6 +341,7 @@ impl Renderer {
             additive: make("additive", "fs_additive", Some(additive), false),
             blend_pass: make("blend-pass", "fs_blend_pass", Some(normal), true),
             prop_pass: make("prop-pass", "fs_prop_pass", Some(normal), true),
+            prop_default: make("prop-default", "fs_prop_default", Some(normal), true),
             card_pass: make("card-pass", "fs_translucent", Some(normal), false),
             train_pass: make("train-pass", "fs_train", None, true),
             city_blend_pass: make("city-blend-pass", "fs_city_blend_pass", Some(normal), true),
@@ -703,11 +705,13 @@ impl Renderer {
             // The game's pass order: 0x2 opaque, 0x4 additive, 0x8 decal, 0x40 blend (FUN_0024A810); non-city
             // models (default state) after the opaque pass.
             let p = &self.pipelines;
-            let steps: [(Pass, &wgpu::RenderPipeline); 11] = [
+            let steps: [(Pass, &wgpu::RenderPipeline); 12] = [
                 (Pass::Sky, &p.sky),
                 (Pass::Opaque, &p.opaque),
                 (Pass::Train, &p.train_pass),
                 (Pass::Default, &p.blend_pass),
+                // Game pass 0x20 (flagless props) before 0x40 (props with `alpha`).
+                (Pass::PropDefault, &p.prop_default),
                 (Pass::Prop, &p.prop_pass),
                 (Pass::Card, &p.card_pass),
                 (Pass::Additive, &p.additive),

@@ -285,15 +285,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       constructor FUN_00362F10). Gamepads use the traced pad word (`Input::pad_buttons`). The keyboard follows the
       game's own PC map (`pc_controls_keyboard_only.map`): PAUSE keys (P) are start, POPUP_SELECT keys (Enter) are
       cross, and other mapped keys are plain pad changes (`Input::movie_key`). Volume is 1.0 (FUN_003A0630).
-- [ ] GU-29 City props (F-22): the prop renderer's begin FUN_0038BE98 is traced.
+- [x] GU-29 City props (F-22): the prop renderer's begin FUN_0038BE98 is traced.
       - Passes 2 / 4 / 0x40: blend set 0 (normal), ATST GREATER, AREF 0x2D (22/128), fog on. The engine draws props
         in its own `Pass::Prop` (`fs_prop_pass`) after the opaque pass.
       - Pass 8: raw ALPHA 0x01, ATST ALWAYS, AREF 0.
       - The pass of each prop's mesh is traced (FUN_00396DA8, the per-prop draw): the template parser FUN_00395410
         stores the lod flags `alpha` +0x94, `reflect` +0x95 and `ground` +0x96 in the prop type, and the mesh draws
         in pass 0x40 when alpha, 4 when reflect, 2 when ground, and 0x20 when none is set (lights: pass 4 glows and
-        0x200 via the type's light count +0x97). Atlanta midnight: 2,726 placed instances with `alpha`, every
-        other one flagless; no library type sets reflect or ground.
+        0x200 via the type's light count +0x97). Atlanta midnight (decoded classes): 1,726 placed instances with `alpha`
+        (163 of them flare cards), 4,075 flagless; no library type sets reflect or ground.
       - Frame order traced (FUN_0024A810): FUN_0024ABC0 sets the default state once (ATST GREATER, AREF 0x6E,
         blend set 0, z test 2, z write 1, cull 2, colour mask 7); then passes 1, 2, 4 … 0x800 in increasing
         order, and in each pass every registered renderer (slot table DAT_00615B08, 18 slots, FUN_0024A770)
@@ -310,8 +310,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         fogblend 0, blend set 0 (normal), alphafunc 7 (NOTEQUAL) with alpharef 0, depthfunc 2, depthwrite 1,
         basecolor 0x80FFFFFF, colorwrite 0xF, destalphatest 0, alphablend 1, failalpha 0, smoothshade 1. So a
         pass-0x20 prop draws with these, overridden by whatever its material's shader stream sets (the
-        once-per-frame FUN_0024ABC0 values, ATST GREATER / AREF 0x6E, do not survive to slot 4). Open: what
-        fogblend 0 and failalpha 0 select, before the engine can draw pass 0x20 with these states. The engine draws all props with the pass-2/4/0x40 states
+        once-per-frame FUN_0024ABC0 values, ATST GREATER / AREF 0x6E, do not survive to slot 4). Decoded:
+        fogblend is GS PRMODE FGE (state apply FUN_002AD1D8 packs id 13 << 3 | id 2 << 5 | id 11 << 6 into
+        PRMODE 0x1B) and the prop begin sets id 2 = 1 unconditionally before its per-pass switch, so pass 0x20 is
+        fogged; failalpha 0 is `keep` (keep / rgbaonly / depthonly / rgbonly = 0..3). Ported: flagless prop types
+        export as `propdefault` (`Pass::PropDefault`, `fs_prop_default`: alpha ≠ 0 passes, failing texels dropped,
+        normal blend, z write, fog), drawn before the flagged props; flagged props keep the begin's pass-2/4/0x40
+        states (`Pass::Prop`). State changes made by individual material classes belong to R-09 / F-34
 - [x] GU-34 Exhaust outlets per car: the exhaust effect (FUN_002ED808) takes 9·dt off the flame timer per exhaust
       outlet. The outlet tables are precompiled in each car pack's vehicle model object (found by its wheel count
       +0x3814; e.g. the 350Z's at file 0x20D0): `carexhaust0/1` bone indices +0x1590, per rear-bumper variant pairs
