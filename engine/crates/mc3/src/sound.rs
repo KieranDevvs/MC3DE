@@ -833,8 +833,8 @@ impl GameAudio {
     /// One 1/60 s game frame of the tyre sounds and the interim collision sounds.
     fn frame_step(&mut self, car: &CarSoundState) {
         if let Some(tyres) = &mut self.tyres {
-            // Interim wheel inputs until vehCarSim is ported (GU-04): slip from lateral speed, all wheels on the
-            // ground, no suspension or burnout values.
+            // The carsim's wheel inputs; the fallback (slip from lateral speed, all wheels down) only serves a car
+            // without a car-sim tune, and all 94 game cars have one (GU-03).
             let slip = car.lateral_speed.abs() / 8.0;
             let wheels = car.wheels.unwrap_or([WheelInput { slip, suspension: 0.0, contact: true, sound_id: -1, fx: 0 }; 4]);
             let x = self.engine.as_ref().map(|e| e.model.x).unwrap_or(0.0);

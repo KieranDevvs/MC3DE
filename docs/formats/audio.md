@@ -212,7 +212,10 @@ FUN_002D10F0:
   - The drive voice plays at volume +0x74 and pitch +0x78 (1.0) with the car's position; it stops at volume 0.
     SkidVolume is copied to +0x5C, but the skid update overwrites +0x5C with MasterVolume each frame.
 - Surface bank: the sample names use the bank "Surfaces_MC3"; the game loads it as "Surfaces_MC3_<city>"
-  (FUN_00207E54, sprintf "%s_%s" with the city table's name: a, d, s, t), or "%s_LM" in a mode FUN_00207C30.
+  (FUN_00207E54, sprintf "%s_%s" with the city table's name: a, d, s, t), or "%s_LM" when FUN_00207C30 is true:
+  more than one local player (session DAT_00619B10 +0x50 ≥ 2) or the network-game flag +0x108 (set only from a
+  network session packet, FUN_001B4890 via the pending session 0x619B14). Single-player free roam uses the city
+  bank, as the engine does.
 - Tyre voices use the default distances (10 m / 100 m, DAT_00619340 / DAT_0061933C) and Doppler without
   the doubling flag.
 
