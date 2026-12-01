@@ -127,6 +127,27 @@ Whether that order is `m_paintType` is not confirmed.
   - Indices without a stop get 0x80FFFF00. When the texture's +0x84 flag is set, the index takes the CSM1
     swizzle (bits 3 and 4 swapped).
 
+**Gradient builders.** FUN_002CC2A0 first zeroes the job's +0x28, so stop 0 sits at index 0. Every builder makes
+two stops: stop 0 at index 0, and stop 1 at index 255 with colour `m_paintColor1`. Stop 0's colour is:
+
+- types 0 / 5 (FUN_002CC210): 0.85 × `m_paintColor1`;
+- types 1 / 4 (FUN_002CC018): normalise(`m_paintColor1`) × `m_metallicPaintHilightScale`, each channel capped
+  at 1;
+- type 3 (FUN_002CC160): `m_mShift`, each channel capped at 1;
+- type 2: the tune's own stops.
+
+FUN_002CD2C0 returns the first stop k with start_k ≤ i ≤ start_{k+1}.
+
+**Base image** (FUN_002F6E80 region of the car-draw setup; obj+0x2A4 = obj+0x2A8):
+- A 64 × 64 8-bit indexed image (FUN_00523138(64, 64, 5, 0)), with its CLUT first filled with 0xFF bytes.
+- FUN_002CD360 writes each pixel as index = 255 · clamp(√((|w/2 − x| / (w/2))² + (|h/2 − y| / (h/2))²), 0, 1):
+  a radial ramp, 0 at the centre and 255 at the edge (and beyond, in the corners).
+- With the palette above, the sprite is stop 0's colour, opaque (alpha 128), at the centre, and fades to
+  `m_paintColor1` at alpha 0 at the rim.
+- FUN_002CE570 draws it centred in the 256² paint target. First the target is cleared by drawing the `none`
+  texture over it (ALPHA preset 0xE).
+- `carpaint_3pass_dc` samples the target as a reflection (sphere) map with modulate2x.
+
 So the paint is a reflection map of a base sprite plus reflected city lights, redrawn as the car moves. How the
 renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `m_startPos%d`) is the next step
 (R-11, GU-12).
