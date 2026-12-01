@@ -43,3 +43,22 @@ public class FontTexTests
         Assert.Equal(1, arial.Glyphs[0x58].Page);
     }
 }
+
+public class SubtitleTests
+{
+    [GameFact]
+    public void Story_intro_subtitles_parse_with_position_and_size()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var track = SubtitleTrack.Read(assets.Read(assets.Entries.First(e => e.Name == "tune/subtitle/story/saponint.csv")));
+        Assert.Equal((0.085f, 0.8f), track.Position);
+        Assert.Equal((0.85f, 0.15f), track.Size);
+        var first = track.Lines[0];
+        Assert.Equal((9.5f, 15f), (first.Start, first.End));
+        Assert.StartsWith("I been working on her for months.", first.Text[0]);
+        Assert.False(first.Thought);
+        // Every subtitle file parses.
+        foreach (var e in assets.Entries.Where(e => e.Name.StartsWith("tune/subtitle/") && e.Name.EndsWith(".csv")).DistinctBy(e => e.Name))
+            SubtitleTrack.Read(assets.Read(e));
+    }
+}

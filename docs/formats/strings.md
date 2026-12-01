@@ -49,3 +49,16 @@ only when an outline margin ([6..9]) is non-zero (the outlined/shadow variant). 
 w + b + [1]; y = line y + a + [4]; a space advances [2] (or [3] in monospace mode, where glyphs are centred in
 cells of [3]); a newline adds [0]. All 24 fonts parse to exactly their file size. Japanese text uses fonts whose glyph sets are not
 covered here yet (F-95).
+
+## Subtitles (`tune/subtitle/*/*.csv`, 524) — reader `src/MC3DE.Formats/Text/Subtitles.cs`
+
+Parsed by FUN_005A0070 (path `tune/subtitle/<name>.csv`): a header line, then rows of eight columns
+`Time Code, English, French, German, Italian, Spanish, thought, end time` (Windows-1252, quoted fields).
+- Times are seconds; a time containing ':' must be 11 characters and reads the two digits after the first ':' as
+  minutes plus the rest (its ':' taken as '.') as seconds.
+- Control rows, by their English column: `time correction` adds its time to all later rows; `position` sets the
+  text box position (+0x358/+0x35C = time and end columns, e.g. 0.085, 0.8); `size` its size (+0x360/+0x364,
+  e.g. 0.85, 0.15). Both are screen fractions.
+- Other rows are lines (32-byte records at +0xC): start, end (both + the correction), the five texts, and
+  thought = (column 6 == "TRUE"), which selects the "Thought Color" over the "Talk Color" (widget settings; their
+  values are not in the subtitle files).

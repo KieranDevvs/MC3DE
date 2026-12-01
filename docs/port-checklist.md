@@ -219,7 +219,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [x] F-93 String tables (`.strtbl` 9) and per-language text (`navtitle*_{en,de,fr,es,it,jp}.txt`), `.csv` (526): `.strtbl`
       decoded and exported per language; navtitle files are localised UI layouts and the csv files plain text, both
       described in docs/formats/strings.md (their use: F-92 HUD layouts, F-94 subtitles, F-74 unlock rules)
-- [ ] F-94 Subtitles (`tune/subtitle`)
+- [x] F-94 Subtitles (`tune/subtitle`): 524 csv tracks parsed as FUN_005A0070 does (timing, control rows,
+      five languages, thought flag; docs/formats/strings.md). Drawing them belongs to the HUD/cutscene work
 - [ ] F-95 Fonts (`fonts/`, `.fonttex`) incl. Japanese glyphs
 
 ### Audio
