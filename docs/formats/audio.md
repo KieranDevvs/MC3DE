@@ -284,7 +284,8 @@ with all n bits when empty; the picked bit is cleared); n ≥ 32 → `rand() % n
 Speech lines are streams named by playlists like the music (`speech\<group>\<line>`). The garage / results speech
 manager (FUN_001B89B0) builds nine playlist objects (one per situation, at +0x14 + i × 4); each is loaded from several
 `.play` files appended into one pool (vt+0x10 appends), and a pool left empty is freed. Inputs: the current city
-`<c>` (the city table name), whether the city is Tokyo (city index 3: **no narrator lines** are added there), the
+`<c>` (the city table name), whether the city index (DAT_00619B10) is 3 (**no narrator lines** are added then; the city table starts sd, atlanta,
+detroit, so index 3 is presumably Tokyo, not confirmed), the
 player car's vehicle class (DAT_006E0170 + class × 0x1C, +0x08: 0 tuner, 1 SUV, 2 super, 3 luxury, 4 muscle,
 5 chopper, 6 sport bike) and whether that class is a bike (FUN_004B2188).
 
@@ -300,7 +301,7 @@ player car's vehicle class (DAT_006E0170 + class × 0x1C, +0x08: 0 tuner, 1 SUV,
 | 7 | mechanic `unlock_paint` |
 | 8 | mechanic `unlock_parts` |
 
-(Narrator entries are skipped in Tokyo throughout.) Each pool then picks lines with the playlist rule above
+(Narrator entries are skipped for city 3 throughout.) Each pool then picks lines with the playlist rule above
 (music section). Other speech pools: pedestrian reactions from a table at 0x63B028 (`city/<c>/ped/ped_male_drastic`,
 `…_high`, `…_slight`, `ambient_hit`, …, with a `_quick` variant; FUN_001B95B8), pre-race chatter `prerace/generic`,
 `prerace/chopper`, `prerace/muscle` (FUN_001B8790), `narrator/prerace_<race or hookman>`, and the cop radio lists
