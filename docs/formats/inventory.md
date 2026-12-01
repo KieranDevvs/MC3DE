@@ -21,7 +21,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.carcfg` | 1,086 | 3,633,384 | text | `tune/vehicle/customdata/hookman_at_worldchamp_1_part_3.carcfg` | Decoded: `Vehicles/CarConfig.cs`, car-definition.md |
 | `.graph` | 4 | 1,978,936 | text | `city/atlanta/atlanta.graph` | Not decoded |
 | `.ui` | 1,116 | 1,641,406 | text | `tune/ui/en/badloginpassword.ui` | Not decoded |
-| `.occlude` | 4 | 1,322,440 | text | `city/atlanta/atlanta.occlude` | Not decoded |
+| `.occlude` | 4 | 1,322,440 | text | `city/atlanta/atlanta.occlude` | Decoded: convex occluders, occlusion.md |
 | `.ipu` | 18 | 1,194,675 | binary | `texture/atlanta_ls.ipu` | Decoded: IPU stills, `Imaging/Ipu.cs`, movies.md |
 | `.csv` | 526 | 861,241 | text | `tune/credits.csv` | Decoded: subtitles, `Text/Subtitles.cs`, strings.md |
 | `.mod` | 39 | 737,145 | text | `model/arrow4.mod` | Not decoded |
