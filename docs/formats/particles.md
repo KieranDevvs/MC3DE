@@ -228,7 +228,8 @@ the count at the pool size.
 
 **Update** (per frame dt, k = 60 dt): the system clock (+0x50) advances; while it is under `SpewTimeLimit` (or the
 limit is 0), `SpewRate` × dt × a distance factor (FUN_00451530: the distance from `Position` to the nearest of the
-listed viewpoints at DAT_006D6F10, mapped linearly between two globals; values not traced) particles spawn, the
+listed viewpoints at DAT_006D6F10 mapped from 50 to 1000 m onto DAT_00715518..DAT_0071551C; FUN_00451158 sets
+both ends to 1.0 and the list count to 0 and nothing else writes them, so the factor is always 1) particles spawn, the
 fraction carried. Per particle: life −= dt; removed (swapped with the last) when life ≤ 0, y < −50 or the packed
 alpha is 0. Otherwise with w = v + the system wind (+0x70):
 

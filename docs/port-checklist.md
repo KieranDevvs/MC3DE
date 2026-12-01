@@ -385,7 +385,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       torque update, draw) traced (particles.md) and the rail width / density bytes read (mc3-assets reflector.rs);
       the `ptx` emitter runtime (spawn, update, colour / radius / rotation over life, both pools) traced and the
       per-emitter simulation ported (`mc3::particles`); the birth-rule (`.asbirthrule`) system's birth / update /
-      draw traced (particles.md) and its birth / update ported (`mc3::particles`); a particle renderer and the effect triggers open)
+      draw traced (particles.md) and its birth / spew / update ported (`mc3::particles`); a particle renderer and the effect triggers open)
 - [ ] X-20 Time of day, weather, lighting/HDR/glow post effects
 - [ ] X-21 Save data layout (memory card) and options
 - [ ] X-22 Replays and photo mode (if present), race editor

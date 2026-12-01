@@ -420,6 +420,9 @@ pub struct BirthSystem {
     pub intensity: f32,
     /// Wind (+0x70) added to the velocity for drag.
     pub wind: Vec3,
+    /// System clock (+0x50) and spew carry (+0x68).
+    pub time: f32,
+    spew_carry: f32,
 }
 
 /// value + var × (r − 0.5): the birth rule's full-width variation.
@@ -429,7 +432,7 @@ fn vary(rand: &mut GameRand, value: f32, var: f32) -> f32 {
 
 impl BirthSystem {
     pub fn new(capacity: usize) -> BirthSystem {
-        BirthSystem { particles: Vec::with_capacity(capacity), capacity, intensity: 1.0, wind: Vec3::ZERO }
+        BirthSystem { particles: Vec::with_capacity(capacity), capacity, intensity: 1.0, wind: Vec3::ZERO, time: 0.0, spew_carry: 0.0 }
     }
 
     /// FUN_00451C88 → FUN_00450628 for `count` particles (capped by the pool), in the game's rand order.
@@ -486,7 +489,22 @@ impl BirthSystem {
         }
     }
 
-    /// FUN_00451648's per-particle part (spawning from `SpewRate` is left to the caller).
+    /// FUN_00451648's spew: the clock advances and, until `SpewTimeLimit` (0 = forever), `SpewRate` × dt × the
+    /// distance factor particles spawn with the fraction carried. The factor (FUN_00451530) is always 1: its two
+    /// ends (DAT_00715518 / 1C) are both set to 1.0 by FUN_00451158 and nothing else writes them.
+    pub fn spew(&mut self, rule: &BirthRule, dt: f32, rand: &mut GameRand) {
+        self.time += dt;
+        if rule.spew_time_limit != 0.0 && rule.spew_time_limit <= self.time {
+            return;
+        }
+        let n = rule.spew_rate * dt + self.spew_carry;
+        self.spew_carry = n - (n as i32) as f32;
+        if n >= 1.0 {
+            self.spawn(rule, n as usize, rand);
+        }
+    }
+
+    /// FUN_00451648's per-particle part (call `spew` first for a spewing rule).
     pub fn update(&mut self, dt: f32) {
         let k = dt * 60.0;
         let wind = self.wind;
@@ -551,6 +569,12 @@ mod tests {
         assert!((p.velocity.y - 1.0).abs() < 1e-6);
         sys.update(2.0);
         assert!(sys.particles.is_empty());
+        let spewer = BirthRule { spew_rate: 30.0, spew_time_limit: 0.1, ..BirthRule::default() };
+        let mut rand = GameRand::new(1);
+        sys.spew(&spewer, 0.05, &mut rand);
+        assert_eq!(sys.particles.len(), 1);
+        sys.spew(&spewer, 0.05, &mut rand);
+        assert_eq!(sys.particles.len(), 1);
     }
 
     const SMOKE: &str = "type: a\nptx {\n  TextureName \"\"\t\n  PositionVar 0.1 0.1 0.1 \n  RadiusBirth 0.5 0.5\n  RadiusDeathPercent 3.0 \n  Life 2.0 \n  LifeVar 0.0 \n  Velocity 0 0 0 \n  VelocityVar 0.4 0.4 0.4 \n  VelocityDamping 0.5 0.5 0.5 \n  Gravity 0.4 \n  ColorBirth 1 1 1 0.2 \n  ColorDeath 1 1 1 0 \n  NumInitialParticles 4 \n  Rate 0 \n}\n";
