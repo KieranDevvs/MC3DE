@@ -357,6 +357,15 @@ threshold on the contact normal), BB8 = 0.25, BBC = BC0 = 0, BC4 = 0.1.
   and whose t < DAT_00641F58 becomes the wheel's second contact (+0x74, 0x2C bytes).
 - Contact records are 0x2C bytes: +0x00 hit, +0x10 normal, +0x1C t, …. Wheel +0xA0 = hit.
 
+## Spawn / reset on ground (FUN_002DD2B8)
+
+1. Ray-cast from 1 m above to 3 m below the requested position (collision system vtable +0x60, mask 0x800).
+2. Build the body frame from the hit normal: up = normal, with the right and forward axes from cross products with
+   the requested heading. With no hit, up = DAT_006BBC40 (world up).
+3. Set the position to the hit + the car's offset (car +0x50..+0x58).
+4. Zero the velocity and angular velocity (FUN_0057C108 / FUN_0057C1D8 with the zero vector 0x6BBC20).
+5. If the gear is above neutral, select first gear (2).
+
 ## Aero (FUN_0026B480, vtable 0x6254D0)
 
 Data (FUN_0026BC60):
