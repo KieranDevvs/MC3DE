@@ -555,10 +555,10 @@ schema and is not read.)
    (FUN_005E4E50) returns the archetype's gravity scale +0x3C, set from BoundGravity (vehicle-setup.md).
 6. **`M = *(obj4+0x18)`** (resolved): the owner's phInst, whose matrix rows are at +0x10 / +0x1C / +0x28 with the
    position at +0x34 (FUN_004DB030 copies the collider's matrix there).
-7. **The car vfunc +0x38** (`**car` vtable) is used in G (≤ 0) and H (> 0.1). It is probably airtime. Unknown.
+7. **The car vfunc +0x38** (resolved, §5): the wrapper's slot +0x38 (0x5BE2F0) returns the airtime car +0x154.
 8. **`*(*(car+0x68)+0x10)+0x10 < 0`** in lean end B (resolved): the body's up y < 0, see end B.
-9. **`car+0x148`** (drift thrust multiplier) and **`*(*(car+0xD0)+0x18)`** (the wheel whose grip scales burnout and
-   drift thrust): unknown.
+9. **`car+0x148`** (resolved, §5): the drive-wheel ground speed. **`*(*(car+0xD0)+0x18)`** (resolved): car +0xD0 is
+   the driven drivetrain and +0x18 its wheel array (vehicle-physics.md "Drivetrain"), so this is its first wheel.
 10. **`cfg = car+0xB4`** (resolved): the car-sim tune (vehicle-physics.md table): +0x50 DrivetrainType, +0x28 Size.x
     (so the lean COM shift is LeanCOG · width / 2), +0x54 → WheelFront data, whose +0x24 is SteeringLimit and +0x64
     OptimumSlipPercent.
@@ -569,8 +569,12 @@ schema and is not read.)
       (FUN_002D7F98, 0xC4 bytes). So +0x50→+0x54→+0x24 is WheelFront.SteeringLimit of the car's tune.
     - The owner-level update at 0x2C4188 writes it too: for non-bikes (FUN_002C31D8 false) with the arcade's lean
       state V+0x12 ≠ 0, SteeringLimit = LeanSteerLimit each frame. No code restoring it was found.
-12. **DAT_00618E50 / DAT_00618E54** are 1.0 and 1/60 in the image but may be rewritten at runtime (time scale and
-    dt?). They are not confirmed.
+12. **DAT_00618E50 / DAT_00618E54** (resolved): the frame timer. FUN_004333D0 initialises E50 = 1, E54 = E20 = 1/60,
+    E28 = 60. Each frame App_UpdateWorld (0x1A3780) sets E50 = the global time scale DAT_00614434 clamped to
+    [0, 1] and quantised to 1/65535, then FUN_00433440 measures the frame time E54 from the EE Count register
+    (×3.390842e-9 s), rounds it up to 1/60, 1/30, 1/20 or 1/15 when the flag 0x618E4E is set, clamps it to
+    [E38, E34], and sets dt E20 = E54 · E50 (or the fixed step E30 when set), clamped the same way, and E28 = 1/dt.
+    So E50 is the time scale (1 in normal play, lower in slow motion) and the 0.1·E50 thresholds shrink with it.
 13. **Stats calls** in the lean (FUN_0051A050 / FUN_00513718 / FUN_004BEFD0 with "gm2W"/"nm2W") are assumed to be
     non-physics.
 14. **Null derefs**: F, G and parts of E/A2 dereference W3 without a check. Either all users of those features
