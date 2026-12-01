@@ -142,9 +142,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       engine's projection (the game reads the camera's fov in degrees at camera +0x19C)
 - [x] GU-24 Particles (`mc3::particles`): the `ptx` tile-sequence flag (params +0x90) — resolved: only the
       constructor writes it (0), so spawns always pick a random tile in StartTextureTile..EndTextureTile
-- [ ] GU-25 Paper debris (`mc3::particles::PaperSystem`): the spawn matrix 0x6BBB70 (BSS, passed elsewhere as the
-      default world matrix to FUN_0052E0C8; its initialiser not found) is taken as the identity, and the general
-      axis-angle rotation FUN_0023F8B8 is assumed to follow the traced Z case (each basis row rotated)
+- [x] GU-25 Paper debris (`mc3::particles::PaperSystem`): the spawn matrix 0x6BBB70 is the identity (the static
+      initialiser at 0x242898, called by 0x242948, writes the 4×3 identity at 0x6BBB70 and 0x6BBBA0). The general
+      axis-angle rotation is traced: the wrapper ending at 0x23F730 normalises the axis (rsqrt) and calls
+      FUN_0023F8B8, which builds the Rodrigues matrix with rows (t·x² + c, t·xy + s·z, t·xz − s·y), … (t = 1 − c).
+      Applied to the rows (v·M), that is glam's `from_axis_angle(axis.normalize(), a) · row`, as ported
 - [ ] GU-26 Roadside debris in the engine: the draw states are the traced ones (TEST ATE / GREATER / AREF 5 / AFAIL
       FB_ONLY, ZTST GEQUAL, Z write on, ALPHA 0x44, frame alpha masked; FUN_0052E678(0, …) = VU lighting off, which
       the engine's unlit vertex colours already match). Still interim: the rail frustum test FUN_00531710 (camera

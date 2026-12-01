@@ -232,7 +232,8 @@ Helpers, verified in the disassembly:
   - a == 0 → identity.
   - An axis lying on a coordinate axis goes to the per-axis routines 0x23F838 / 0x23F7B8 / 0x23F738, with the angle
     negated for a negative axis.
-  - Otherwise the axis is normalised (rsqrt) and passed to 0x23F8B8 (general axis-angle; not decoded).
+  - Otherwise the axis is normalised (rsqrt) and passed to 0x23F8B8, the general axis-angle (Rodrigues) matrix: rows (t·x² + c, t·xy + s·z, t·xz − s·y),
+  (t·xy − s·z, t·y² + c, t·yz + s·x), (t·xz + s·y, t·yz − s·x, t·z² + c), with c = cos a, s = sin a, t = 1 − c.
 - **wheel+0xFC** is therefore the steering axis, and **+0x100** is its y component.
 
 Answer to item 4:

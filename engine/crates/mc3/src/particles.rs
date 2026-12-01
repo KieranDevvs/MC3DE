@@ -628,7 +628,7 @@ impl PaperSystem {
 
     /// FUN_001F1780 → FUN_001F1B00: one paper from a `ptx` (size `RadiusBirth`, `PositionVar`, `Velocity`,
     /// `VelocityVar`, `Life` / `LifeVar`, tiles, damping `VelocityDamping.x`) at `position` with colour `rgb` (0..1).
-    /// The spawn matrix is 0x6BBB70, taken as the identity (GU-25).
+    /// The spawn matrix 0x6BBB70 is the identity (static initialiser 0x242898).
     pub fn spawn(&mut self, ptx: &Ptx, position: Vec3, rgb: Vec3, rand: &mut GameRand) {
         if self.particles.len() >= self.capacity {
             return;
