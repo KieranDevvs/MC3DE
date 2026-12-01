@@ -107,6 +107,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       (FUN_0052E5E0) assumed not to apply to the map quad; Tokyo has no rectangle yet (city manager +0x238); icons
       other than the player arrow (checkpoints, garages, opponents, cops) not drawn: they come from the career
       location list (FUN_0028A7E0, F-75) and race state
+- [ ] GU-22 Trains: cars drawn in the opaque pass (texture alpha ignored) instead of `train.shadert`'s three PS2
+      passes (alpharef 5 with failalpha depthonly over a 22,22,22 rgb-only base pass; the reflection pass's `none`
+      texture handling not traced) (R-08/R-09); a `type: box` bound's box taken as centroid ± size / 2 (the box
+      bound reader is not traced; Tokyo's train uses one); train cars are not render-interpolated (E-04)
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
       shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
       carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of
@@ -208,8 +212,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       files, rain/snow)
 - [ ] F-36 City boundary/collision `_bnd` (version 9) and `.bnd` (46) (partial: polygon-soup bounds (types 9/10)
       decoded and exported for all four cities with per-polygon surfaces; other bound types and `.bnd` files open)
-- [ ] F-37 Visibility: `.occlude`, `<city>_pvs.aib`, `<city>_city.aib`
-- [ ] F-38 Road network / navigation graph (`.graph`), AI tables (`.ait`, `.aib`), `.map`, `.density`
+- [ ] F-37 Visibility: `.occlude`, `<city>_pvs.aib` (`<city>_city.aib` turned out to be the road graph, F-38)
+- [ ] F-38 Road network / navigation graph (`.graph`), AI tables (`.ait`, `.aib`), `.map`, `.density` (partial: the
+      road graph `<city>_city.aib` (TSV1 chunks: vertices, Hermite-curve edges, roads) decoded and read by the
+      engine, roadgraph.md; its 0x24/0x38 records and AI use open; `<city>.graph` is a pedestrian sidewalk graph)
 - [ ] F-39 City streaming layout (what is resident vs streamed; zones; `.cagl`, `.rel`?)
 - [ ] F-40 Global lighting (`global_lighting.gt`, `.gt` 36), HDR tune (`tune/hdr`), colour filters (`.mccolorfilter`)
       (partial: `.mccolorfilter` traced and drawn by the engine; `global_lighting.gt` parsed (city.md), its consumer
@@ -218,7 +224,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       sky hat = city object `0x7A0148` with 2 meshes; `.parfileio` fog/light/colour keys read by the engine's tune
       parser; `.gma` (binary, 768 bytes) not decoded)
 - [ ] F-42 Weather: rain (`.mcrain`), snow (`.snow`), particle fog (`tune/particlefog`), ambient wind
-- [ ] F-43 Trains/trams (`.train`, `.traintype`) and their tracks
+- [x] F-43 Trains/trams (`.train`, `.traintype`) and their tracks: tracks built from the road graph's railway
+      roads, placement, run/brake/wait/reverse movement and car poses ported (`mc3::trains`, trains.md); train
+      sounds stay with A-05, materials with GU-22
 - [ ] F-44 Reflectors and street-light flares (`<city>_reflector.ait`, `.mcspotlight`)
 
 ### Animation and cutscenes
@@ -423,7 +431,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       model is traced and ported (docs/formats/audio.md) with distance attenuation, Doppler and the Player Car group;
       inputs come from the ported car simulation (GU-03/GU-14); turbo, rev, backfire, gear-shift and wind components
       not ported yet)
-- [ ] A-05 Tyres/surfaces, wind, impacts, sirens, horns, big-air, powerups (F-104) (partial: tyre skids, chirps
+- [ ] A-05 Tyres/surfaces, wind, impacts, sirens, horns, big-air, powerups, trains (F-104, trains.md) (partial: tyre skids, chirps
       and suspension bumps (audWheel), surface drive loops and surface skid samples from the city collision's
       surfaces, impacts (audImpact); wind, sirens, horns, big-air and powerups open)
 - [ ] A-06 Music: radio stations/playlists, track skipping, front-end music (partial: random in-game tracks, next /

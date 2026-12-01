@@ -8,6 +8,8 @@ use anyhow::{Context, Result, bail};
 use glam::{Mat4, Vec3};
 use std::path::Path;
 
+pub mod roadgraph;
+pub mod train;
 pub mod tune;
 
 /// One vertex as the renderer consumes it. `color` uses the PS2 scale (1.0 = neutral, may exceed 1).

@@ -670,6 +670,19 @@ setup.SetAction(r =>
     rc |= Run("screens", assetsDat, Path.Combine(outDir.FullName, "screens"));
     // City variant tunes (.parfileio fog/sky, effects/*.mccolorfilter) where the engine looks by default: out/assets/tune.
     rc |= Run("extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "tune/");
+    // Trains (F-43): each city's road graph (<city>_city.aib, the tracks), the train vehicles' bounds (car lengths)
+    // and their models.
+    rc |= Run("extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "_city.aib");
+    List<string> trainTypes;
+    using (var assets = GameArchive.Open(assetsDat))
+        trainTypes = assets.Entries.Where(e => e.Name.StartsWith("tune/city/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".traintype", StringComparison.OrdinalIgnoreCase))
+            .SelectMany(e => System.Text.Encoding.ASCII.GetString(assets.Read(e)).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Where(w => w.StartsWith('"')).Select(w => w.Trim('"')))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order().ToList();
+    foreach (var t in trainTypes)
+    {
+        rc |= Run("extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", $"vehicle/{t}/bound/");
+        rc |= Run("gltf", assetsDat, $"vehicle/{t}/{t}.type", Path.Combine(outDir.FullName, t + ".glb"));
+    }
     List<string> cars;
     using (var assets = GameArchive.Open(assetsDat))
         cars = assets.Entries.Select(e => Path.GetFileName(e.Name)).Where(n => n.StartsWith("vp_", StringComparison.OrdinalIgnoreCase) && n.EndsWith(".dat", StringComparison.OrdinalIgnoreCase))

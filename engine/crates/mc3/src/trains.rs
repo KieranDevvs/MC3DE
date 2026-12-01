@@ -1,0 +1,574 @@
+//! Trains (F-43): tracks built from the road graph's railway roads, and trains that run along them, brake to a
+//! stop at the end of the line, wait, and run back. See docs/formats/trains.md for the addresses.
+
+use glam::{Mat4, Vec3, Vec4};
+use mc3_assets::roadgraph::RoadGraph;
+use mc3_assets::train::TrainDef;
+
+/// Gap between consecutive cars, metres (DAT_006157A4; car spacing = 2 × half-length + this, FUN_00213BD0).
+pub const CAR_GAP: f32 = 0.73;
+/// Fixed step the train update uses whatever the frame time (DAT_00618E20, FUN_00233568).
+pub const STEP: f32 = 1.0 / 60.0;
+/// Stop margin: braking aims to stop this far from the end of the line, and the train counts as stopped within
+/// twice this (DAT_00615864).
+const STOP_MARGIN: f32 = 1.5;
+/// Below this speed the train does not move (FUN_00233568).
+const MIN_MOVE_SPEED: f32 = 0.05;
+/// Vertical tolerance when matching a position to a track edge (DAT_0061B17C).
+const HEIGHT_TOLERANCE: f32 = 10.0;
+
+/// A track: a chain of road-graph edges (FUN_0022F700). Point i's previous and next points are i - 1 and i + 1.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Track {
+    pub edges: Vec<u16>,
+}
+
+/// Builds the train tracks (FUN_00232CF8): for each railway road (kind 3) with fewer than two linked roads, every
+/// edge that starts a run (FUN_00232C58) starts a track, which follows each end vertex's first outgoing edge
+/// until a dead end or back to the start.
+pub fn build_tracks(g: &RoadGraph) -> Vec<Track> {
+    let next = |e: u16| g.first_edge_from(g.edges[e as usize].to);
+    // FUN_00503FD0: the vertex has outgoing edges and is not the end of any edge of its first outgoing edge's road.
+    let starts_run = |v: u16| {
+        let Some(first) = g.first_edge_from(v) else { return false };
+        let road = &g.roads[g.edges[first as usize].road as usize];
+        !road.edges.iter().any(|&e| g.edges[e as usize].to == v)
+    };
+    // FUN_00232BF8: following the track from `e` reaches an edge of road `target`.
+    let reaches = |start: u16, target: u16| {
+        let mut e = start;
+        loop {
+            if g.edges[e as usize].road == target {
+                return true;
+            }
+            match next(e) {
+                Some(n) if n != start => e = n,
+                _ => return false,
+            }
+        }
+    };
+    let mut starts = Vec::new();
+    for road in &g.roads {
+        if road.kind != 3 || road.links.len() >= 2 {
+            continue;
+        }
+        for &e in &road.edges {
+            let edge = &g.edges[e as usize];
+            let own = &g.roads[edge.road as usize];
+            if starts_run(edge.from) && (own.links.len() != 1 || reaches(e, own.links[0])) {
+                starts.push(e);
+            }
+        }
+    }
+    starts
+        .into_iter()
+        .map(|s| {
+            let mut edges = vec![s];
+            let mut e = next(s);
+            while let Some(n) = e {
+                if n == s {
+                    break;
+                }
+                edges.push(n);
+                e = next(n);
+            }
+            Track { edges }
+        })
+        .collect()
+}
+
+/// Distance from `p` to the segment a-b as the track search measures it (FUN_005027E8 with both ends clamped):
+/// beyond an end, the horizontal distance to that end; along the segment, the horizontal distance to the line
+/// (with the direction normalised in 3D). Points more than 10 m above or below count as infinitely far.
+fn segment_distance(a: Vec3, b: Vec3, p: Vec3) -> f32 {
+    let d = b - a;
+    let dd = d.length_squared();
+    let t = if dd == 0.0 { 0.0 } else { -((a - p).dot(d)) / dd };
+    let flat = |q: Vec3| ((q.x - p.x).powi(2) + (q.z - p.z).powi(2)).sqrt();
+    if t < 0.0 {
+        if (p.y - a.y).abs() < HEIGHT_TOLERANCE {
+            return flat(a);
+        }
+    } else if t > 1.0 {
+        if (p.y - b.y).abs() < HEIGHT_TOLERANCE {
+            return flat(b);
+        }
+    } else if (p.y - (a.y + d.y * t)).abs() <= HEIGHT_TOLERANCE {
+        let inv = if dd > 0.0 { 1.0 / dd.sqrt() } else { 0.0 };
+        return (d.z * inv * (p.x - a.x) - d.x * inv * (p.z - a.z)).abs();
+    }
+    f32::MAX
+}
+
+/// A position along a track (0x24 bytes in the game: t, dt/dmetre, the curve's a and b, the track point).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cursor {
+    pub point: usize,
+    pub t: f32,
+    rate: f32,
+}
+
+/// Result of [`Cursor::advance`] (FUN_00234118).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Advance {
+    /// Ran off the end of the track; clamped there.
+    End,
+    /// Stayed on the same edge.
+    Same,
+    /// Moved onto the neighbouring edge.
+    Moved,
+    /// Moved onto the last edge in that direction.
+    MovedToLast,
+}
+
+impl Cursor {
+    /// FUN_00233F68: t per metre is 1 / edge length.
+    fn new(g: &RoadGraph, track: &Track, point: usize, t: f32) -> Cursor {
+        Cursor { point, t, rate: 1.0 / g.edges[track.edges[point] as usize].length() }
+    }
+
+    /// Moves `dist` metres along the track (negative = backwards), treating t as proportional to distance.
+    pub fn advance(&mut self, g: &RoadGraph, track: &Track, dist: f32) -> Advance {
+        let rate = self.rate;
+        let t = self.t + dist * rate;
+        self.t = t;
+        if t > 1.0 {
+            if self.point + 1 >= track.edges.len() {
+                self.t = 1.0;
+                return Advance::End;
+            }
+            self.point += 1;
+            self.rate = 1.0 / g.edges[track.edges[self.point] as usize].length();
+            self.t = ((t - 1.0) / rate) * self.rate;
+            if self.point + 1 >= track.edges.len() { Advance::MovedToLast } else { Advance::Moved }
+        } else if t < 0.0 {
+            if self.point == 0 {
+                self.t = 0.0;
+                return Advance::End;
+            }
+            self.point -= 1;
+            self.rate = 1.0 / g.edges[track.edges[self.point] as usize].length();
+            self.t = (t / rate) * self.rate + 1.0;
+            if self.point == 0 { Advance::MovedToLast } else { Advance::Moved }
+        } else {
+            Advance::Same
+        }
+    }
+
+    pub fn position(&self, g: &RoadGraph, track: &Track) -> Vec3 {
+        g.edge_point(track.edges[self.point], self.t)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    /// Stopped at the end of the line, waiting (0).
+    Waiting,
+    /// Accelerating / cruising (1).
+    Running,
+    /// Braking for the end of the line (2).
+    Braking,
+}
+
+/// One car of a train.
+#[derive(Clone, Debug)]
+pub struct Car {
+    /// Index into the caller's list of train models.
+    pub model: usize,
+    /// Half the model's bound length (z), FUN_0022FC50 / FUN_00213538.
+    pub half_length: f32,
+    pub reverse_draw: bool,
+    pub position: Vec3,
+    /// Pose of the car's origin (the front of the model, which extends along -z).
+    pub matrix: Mat4,
+}
+
+/// A train and its track follower (0x64-byte follower, FUN_00233218 defaults).
+#[derive(Clone, Debug)]
+pub struct Train {
+    pub track: usize,
+    pub cars: Vec<Car>,
+    /// +0x08
+    pub speed: f32,
+    /// +0x0C, the `.train` Speed.
+    pub max_speed: f32,
+    /// +0x10, 3 m/s².
+    pub accel_rate: f32,
+    /// +0x14
+    pub accel: f32,
+    /// +0x18
+    pub state: State,
+    /// +0x1C: moving towards the end of the track (true) or its start.
+    pub forward: bool,
+    /// +0x20, the end of the line it is braking for.
+    pub target: Vec3,
+    /// +0x2C, 100 m.
+    pub brake_distance: f32,
+    /// +0x30, time the wait ends.
+    pub wait_until: f32,
+    /// +0x34, 4 s.
+    pub wait_time: f32,
+    cursors: Vec<Cursor>,
+    tail: Cursor,
+}
+
+impl Train {
+    /// Places a train (FUN_00231D98 → FUN_00233BB0): the first car at the track point nearest `def.position`,
+    /// the others behind it towards the end of the track. `half_lengths[m]` is model m's half-length.
+    pub fn new(g: &RoadGraph, tracks: &[Track], def: &TrainDef, models: &[String], half_lengths: &[f32], now: f32) -> Option<Train> {
+        let track = tracks.get(def.track)?;
+        let cars = def
+            .segments
+            .iter()
+            .map(|s| {
+                let model = models.iter().position(|m| m.eq_ignore_ascii_case(&s.model))?;
+                Some(Car { model, half_length: half_lengths[model], reverse_draw: s.reverse_draw, position: Vec3::ZERO, matrix: Mat4::IDENTITY })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let mut train = Train {
+            track: def.track,
+            cars,
+            speed: 0.0,
+            max_speed: def.speed,
+            accel_rate: 3.0,
+            accel: 3.0,
+            state: State::Running,
+            forward: true,
+            target: Vec3::ZERO,
+            brake_distance: 100.0,
+            wait_until: 0.0,
+            wait_time: 4.0,
+            cursors: Vec::new(),
+            tail: Cursor { point: 0, t: 0.0, rate: 1.0 },
+        };
+        // FUN_0022F8F0: nearest edge by straight-segment distance (ties go to the later edge; default the last).
+        let mut best = f32::MAX;
+        let mut point = track.edges.len() - 1;
+        for (i, &e) in track.edges.iter().enumerate() {
+            let edge = &g.edges[e as usize];
+            let d = segment_distance(g.vertices[edge.from as usize].position, g.vertices[edge.to as usize].position, def.position);
+            if d <= best {
+                best = d;
+                point = i;
+            }
+        }
+        let mut t = g.nearest_t(track.edges[point], def.position);
+        let mut dist = 0.0;
+        for car in &train.cars {
+            let mut c = Cursor::new(g, track, point, t);
+            c.advance(g, track, dist);
+            dist = car.half_length * 2.0 + CAR_GAP;
+            point = c.point;
+            t = c.t;
+            train.cursors.push(c);
+        }
+        let mut tail = Cursor::new(g, track, point, t);
+        tail.advance(g, track, dist - CAR_GAP);
+        train.tail = tail;
+        train.move_by(g, tracks, 0.0, now);
+        Some(train)
+    }
+
+    /// FUN_00233CE0
+    fn set_state(&mut self, state: State, now: f32) {
+        if self.state == state {
+            return;
+        }
+        self.state = state;
+        match state {
+            State::Running => {
+                self.speed = 0.0;
+                self.accel = self.accel_rate;
+            }
+            State::Waiting => {
+                self.accel = 0.0;
+                self.speed = 0.0;
+                self.wait_until = self.wait_time + now;
+            }
+            State::Braking => {}
+        }
+    }
+
+    fn lead(&self) -> usize {
+        if self.forward { self.cars.len() - 1 } else { 0 }
+    }
+
+    /// Per-frame update (FUN_002333C0); `now` is the game clock in seconds.
+    pub fn update(&mut self, g: &RoadGraph, tracks: &[Track], now: f32) {
+        let track = &tracks[self.track];
+        if self.state == State::Braking {
+            let d = self.cars[self.lead()].position.distance(self.target);
+            if d < self.brake_distance {
+                self.accel = -(self.speed * self.speed) / ((d - STOP_MARGIN) + (d - STOP_MARGIN));
+            }
+            if d < STOP_MARGIN + STOP_MARGIN {
+                self.set_state(State::Waiting, now);
+            }
+        }
+        if self.state == State::Waiting {
+            if self.wait_until < now {
+                let p = self.cursors[self.lead()].point;
+                let more = if self.forward { p + 1 < track.edges.len() } else { p > 0 };
+                if !more {
+                    self.forward = !self.forward;
+                }
+                self.set_state(State::Running, now);
+            }
+        } else {
+            // FUN_00233568 / FUN_00233D40
+            self.speed = (self.speed + self.accel * STEP).clamp(0.0, self.max_speed);
+            if self.speed >= MIN_MOVE_SPEED {
+                self.move_by(g, tracks, STEP, now);
+            }
+        }
+    }
+
+    /// FUN_002335D0 / FUN_00233640: moves every car `speed × dt` metres and updates the poses; stops the train
+    /// (waiting) when a car runs off the end of the track.
+    fn move_by(&mut self, g: &RoadGraph, tracks: &[Track], dt: f32, now: f32) {
+        let track = &tracks[self.track];
+        let mut step = self.speed * dt;
+        if !self.forward {
+            step = -step;
+        }
+        let mut ok = true;
+        for i in 0..self.cursors.len() {
+            let r = self.cursors[i].advance(g, track, step);
+            if r == Advance::End {
+                ok = false;
+            } else if self.state != State::Braking {
+                let p = self.cursors[i].point;
+                let more = if self.forward { p + 1 < track.edges.len() } else { p > 0 };
+                if !more || r == Advance::MovedToLast {
+                    let edge = &g.edges[track.edges[p] as usize];
+                    let v = if self.forward { edge.to } else { edge.from };
+                    self.target = g.vertices[v as usize].position;
+                    self.set_state(State::Braking, now);
+                }
+            }
+        }
+        self.tail.advance(g, track, step);
+        if !ok {
+            self.speed = 0.0;
+            self.set_state(State::Waiting, now);
+            return;
+        }
+        // FUN_002337B8 / FUN_00233858
+        for (car, c) in self.cars.iter_mut().zip(&self.cursors) {
+            car.position = c.position(g, track);
+        }
+        let tail = self.tail.position(g, track);
+        for i in 0..self.cars.len() {
+            let behind = self.cars.get(i + 1).map(|c| c.position).unwrap_or(tail);
+            let car = &mut self.cars[i];
+            car.matrix = basis_from_direction(behind - car.position, car.position);
+        }
+    }
+
+    /// Draw matrices of the cars: ReverseDraw cars are turned 180° about y and moved back by their bound's full
+    /// length so they cover the same stretch of track (FUN_00213F88).
+    pub fn draw_matrices(&self) -> impl Iterator<Item = (usize, Mat4)> + '_ {
+        self.cars.iter().map(|car| {
+            let m = if car.reverse_draw {
+                car.matrix * Mat4::from_translation(Vec3::new(0.0, 0.0, -2.0 * car.half_length)) * Mat4::from_rotation_y(std::f32::consts::PI)
+            } else {
+                car.matrix
+            };
+            (car.model, m)
+        })
+    }
+}
+
+/// A train type's model, with its instances repeated once per car that uses it.
+pub struct TrainModel {
+    pub scene: mc3_assets::Scene,
+    /// The model's own instance transforms (one car's worth).
+    base: Vec<Mat4>,
+    pub id: Option<mc3_render::ModelId>,
+}
+
+/// A city's trains: road graph, tracks, trains and their models.
+pub struct CityTrains {
+    pub graph: RoadGraph,
+    pub tracks: Vec<Track>,
+    pub trains: Vec<Train>,
+    pub models: Vec<TrainModel>,
+    /// Game clock (DAT_0070E524) as far as the trains are concerned.
+    pub clock: f32,
+    accumulator: f32,
+}
+
+impl CityTrains {
+    /// Loads `<assets>/city/<city>/<city>_city.aib`, `<tune>/city/<city>.train(type)`, each train type's
+    /// `<data>/<name>.glb` and `<assets>/vehicle/<name>/bound/bound.bnd`. None when the city has no trains.
+    pub fn load(assets: &std::path::Path, data: &std::path::Path, city: &str) -> anyhow::Result<Option<CityTrains>> {
+        use anyhow::Context;
+        let tune = assets.join("tune").join("city");
+        let (train_path, type_path) = (tune.join(format!("{city}.train")), tune.join(format!("{city}.traintype")));
+        if !train_path.exists() || !type_path.exists() {
+            return Ok(None);
+        }
+        let graph = RoadGraph::load(assets.join("city").join(city).join(format!("{city}_city.aib")))?;
+        let tracks = build_tracks(&graph);
+        let names = mc3_assets::train::parse_train_types(&std::fs::read_to_string(&type_path)?)?;
+        let defs = mc3_assets::train::load_trains(&train_path)?;
+        let mut half_lengths = Vec::new();
+        let mut scenes = Vec::new();
+        for name in &names {
+            let bnd = assets.join("vehicle").join(name).join("bound").join("bound.bnd");
+            let text = std::fs::read_to_string(&bnd).with_context(|| format!("reading {}", bnd.display()))?;
+            let (lo, hi) = mc3_assets::train::bound_box(&text).context("bound without vertices")?;
+            half_lengths.push((hi.z - lo.z) * 0.5);
+            scenes.push(mc3_assets::Scene::load(data.join(format!("{name}.glb")))?);
+        }
+        let trains: Vec<Train> = defs
+            .iter()
+            .filter_map(|d| {
+                let t = Train::new(&graph, &tracks, d, &names, &half_lengths, 0.0);
+                if t.is_none() {
+                    log::warn!("{city}: train on track {} not placed ({} tracks)", d.track, tracks.len());
+                }
+                t
+            })
+            .collect();
+        let models = names
+            .iter()
+            .zip(scenes)
+            .enumerate()
+            .map(|(m, (_, mut scene))| {
+                let base: Vec<Mat4> = scene.instances.iter().map(|i| i.transform).collect();
+                let mut one = std::mem::take(&mut scene.instances);
+                // GU-22: drawn opaque (alpha ignored) until train.shadert's passes (alpharef 5, failalpha) are emulated.
+                for i in &mut one {
+                    i.pass = mc3_assets::Pass::Opaque;
+                }
+                let cars = trains.iter().flat_map(|t| &t.cars).filter(|c| c.model == m).count();
+                scene.instances = (0..cars).flat_map(|_| one.iter().cloned()).collect();
+                TrainModel { scene, base, id: None }
+            })
+            .collect();
+        log::info!("{city}: {} tracks, {} trains", tracks.len(), trains.len());
+        for t in &trains {
+            log::info!("  train on track {}: {} cars, first at {:.1}", t.track, t.cars.len(), t.cars[0].position);
+        }
+        Ok(Some(CityTrains { graph, tracks, trains, models, clock: 0.0, accumulator: 0.0 }))
+    }
+
+    /// Runs the per-frame train update at the game's 60 Hz frame rate.
+    pub fn tick(&mut self, dt: f32) {
+        self.accumulator = (self.accumulator + dt).min(0.25);
+        while self.accumulator >= STEP {
+            self.accumulator -= STEP;
+            self.clock += STEP;
+            for t in &mut self.trains {
+                t.update(&self.graph, &self.tracks, self.clock);
+            }
+        }
+    }
+
+    /// Instance transforms per model (indexed like `models[m].scene.instances`).
+    pub fn instance_transforms(&self, model: usize) -> Vec<Mat4> {
+        let base = &self.models[model].base;
+        self.trains
+            .iter()
+            .flat_map(|t| t.draw_matrices())
+            .filter(|(m, _)| *m == model)
+            .flat_map(|(_, car)| base.iter().map(move |b| car * *b))
+            .collect()
+    }
+}
+
+/// FUN_002410D8: an orientation whose z axis is -`dir` (normalised), x axis horizontal, y = z × x, at `origin`.
+fn basis_from_direction(dir: Vec3, origin: Vec3) -> Mat4 {
+    let z = (-dir).try_normalize().unwrap_or(Vec3::ZERO);
+    let (x, y) = if z.x == 0.0 && z.z == 0.0 {
+        let x = Vec3::new(-z.y, 0.0, 0.0);
+        (x, Vec3::new(0.0, 0.0, z.x * 0.0 - z.y * x.x))
+    } else {
+        let x = Vec3::new(z.z, 0.0, -z.x).try_normalize().unwrap_or(Vec3::X);
+        (x, z.cross(x))
+    };
+    Mat4::from_cols(x.extend(0.0), y.extend(0.0), z.extend(0.0), Vec4::new(origin.x, origin.y, origin.z, 1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mc3_assets::roadgraph::{GraphEdge, GraphVertex, Road};
+    use mc3_assets::train::TrainSegment;
+
+    /// A straight 300 m railway along +x made of three 100 m edges.
+    fn line() -> RoadGraph {
+        let vertices = (0..4)
+            .map(|i| GraphVertex { position: Vec3::new(i as f32 * 100.0, 0.0, 0.0), tangent: Vec3::X, first_edge: i, edge_count: (i < 3) as u8, flags: 0 })
+            .collect();
+        let edges = (0..3)
+            .map(|i| GraphEdge { from: i, to: i + 1, unknown_04: [0; 2], length_dm: 1000, unknown_0a: [0; 3], road: 0, flags: 0 })
+            .collect();
+        let roads = vec![Road { name: "rr".into(), kind: 3, unknown_08: [0.0; 2], unknown_18: 0.0, edges: vec![0, 1, 2], links: vec![] }];
+        RoadGraph { vertices, edges, roads, ..Default::default() }
+    }
+
+    fn def(x: f32) -> TrainDef {
+        let seg = |rev| TrainSegment {
+            model: "va_train".into(),
+            audio: None,
+            audio_inner_radius: None,
+            audio_outer_radius: None,
+            horn_audio: None,
+            horn_inner_radius: None,
+            horn_outer_radius: None,
+            reverse_draw: rev,
+        };
+        TrainDef { track: 0, segments: vec![seg(true), seg(false)], position: Vec3::new(x, 0.0, 0.0), speed: 30.0 }
+    }
+
+    #[test]
+    fn builds_one_track_from_the_open_end() {
+        let tracks = build_tracks(&line());
+        assert_eq!(tracks, vec![Track { edges: vec![0, 1, 2] }]);
+    }
+
+    #[test]
+    fn cars_are_spaced_by_their_length_and_face_back_along_the_track() {
+        let g = line();
+        let tracks = build_tracks(&g);
+        let t = Train::new(&g, &tracks, &def(50.0), &["va_train".into()], &[6.5], 0.0).unwrap();
+        assert!((t.cars[0].position.x - 50.0).abs() < 0.2);
+        assert!((t.cars[1].position.x - t.cars[0].position.x - 13.73).abs() < 1e-3);
+        // z axis points from the car behind towards this one: -x here.
+        assert!((t.cars[0].matrix.z_axis.truncate() - Vec3::NEG_X).length() < 1e-5);
+        assert!((t.cars[0].matrix.x_axis.truncate() - Vec3::Z).length() < 1e-5);
+        // The reversed car still spans the same stretch: its model's front (z = 0) lands where the rear was.
+        let (_, m) = t.draw_matrices().next().unwrap();
+        assert!((m.transform_point3(Vec3::ZERO) - t.cars[0].matrix.transform_point3(Vec3::new(0.0, 0.0, -13.0))).length() < 1e-3);
+    }
+
+    #[test]
+    fn runs_to_the_end_brakes_waits_and_reverses() {
+        let g = line();
+        let tracks = build_tracks(&g);
+        let mut t = Train::new(&g, &tracks, &def(50.0), &["va_train".into()], &[6.5], 0.0).unwrap();
+        let mut now = 0.0;
+        let mut saw_braking = false;
+        let mut stop_time = None;
+        for _ in 0..60 * 120 {
+            now += STEP;
+            t.update(&g, &tracks, now);
+            assert!(t.speed <= 30.0);
+            saw_braking |= t.state == State::Braking;
+            if t.state == State::Waiting && stop_time.is_none() {
+                stop_time = Some(now);
+                // Stopped short of the end of the line.
+                assert!(t.cars[1].position.x < 300.0 && t.cars[1].position.x > 290.0, "{}", t.cars[1].position.x);
+            }
+            if !t.forward {
+                break;
+            }
+        }
+        assert!(saw_braking);
+        let stop = stop_time.expect("train never stopped");
+        assert!(!t.forward, "train did not turn round");
+        assert!(now - stop >= 4.0 && now - stop < 4.0 + 2.0 * STEP);
+    }
+}

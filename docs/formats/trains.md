@@ -1,0 +1,119 @@
+# Trains and trams
+
+Detroit (People Mover), San Diego (trolley) and Tokyo (wharf line) have trains; Atlanta has none. The world loader
+(FUN_0021A9F8) creates the train manager (0x28 bytes, FUN_0022EEE0) and loads `tune/city/<city>.train`
+(FUN_0022F020), which first builds the tracks and loads the train types (FUN_00232270).
+
+## Train types: `tune/city/<city>.traintype` (FUN_002323E0)
+
+```
+NumTrainTypes 1
+TrainType
+{
+	"va_train_detroit"
+}
+```
+
+Each type is a 0x100-byte record (FUN_0022FB28 / FUN_0022FC50): the vehicle `vehicle\<name>` (skeleton: up to three
+bone matrices kept at +0x40), the name at +0xD0, and its `bound` object (+0x2C). Half the bound box's x and z
+extents are stored at +0xF4 and +0xF0.
+
+## Trains: `tune/city/<city>.train` (FUN_0022F020 → FUN_00232730)
+
+```
+NumTrains 1
+Train
+{
+	NumTrainSegments 4
+	TrackNumber 0
+	TrainSegment
+	{
+		ModelType "va_train_detroit"
+		Audio "TRAIN"
+		AudioInnerRadius 20.0000
+		AudioOuterRadius 110.0000
+		HornAudio "TRAIN_HORN"
+		HornAudioInnerRadius 20.0000
+		HornAudioOuterRadius 110.0000
+		ReverseDraw
+	}
+	...
+	Properties
+	{
+		Position 501.4 7.1 344.3
+		Speed 30.0f
+	}
+}
+```
+
+Keywords are read in this fixed order (FUN_00232878, FUN_002327C0). Inside a `TrainSegment` only `ModelType` is
+required; each optional field is taken when the next token matches it (FUN_00434160), in the order shown.
+`ModelType` names a train type (FUN_00232B58: matched against +0xD0). The audio fields go to the segment's sound
+(FUN_00214680 / 147A0 / 147C8 / 14710 / 147F0 / 14818). `ReverseDraw` sets segment +0x70. The first and last
+segments get +0x71 = 1. `Speed` reads like `atof` (`30.0f` = 30).
+
+A train (0x34 bytes, FUN_00231840) holds its segments (0x80 bytes each, FUN_002133E8) and a track follower
+(0x64 bytes, FUN_00233218).
+
+## Tracks (FUN_00232CF8)
+
+Tracks come from the road graph (roadgraph.md), not from the train files. For every road of kind 3 (railway) with
+fewer than two linked roads, each of its edges whose start vertex begins a run (FUN_00232C58 / FUN_00503FD0: the
+vertex has outgoing edges, and no edge of its first outgoing edge's road ends at it; with exactly one linked road,
+the path from the edge must also reach that road, FUN_00232BF8) starts a track. The track follows the end
+vertex's first outgoing edge until a dead end or back to the start edge (FUN_0022F700); point i's previous and
+next points are i - 1 and i + 1 (16 bytes each: edge pointer, edge index, previous, next).
+
+| City | Tracks (edges each) | Trains |
+|---|---|---|
+| detroit | 2 (65, 65) | 1 × 4 cars on track 0 |
+| sd | 2 (44, 44) | 2 × 3 cars, tracks 0 and 1 |
+| tokyo | 4 (19, 16, 16, 19) | 4 × 3 cars, tracks 0..3 |
+
+`TrackNumber` indexes this list (FUN_002330F8).
+
+## Placement (FUN_00231D98 → FUN_00233BB0)
+
+`Position` is matched to the track: the point whose edge's straight segment is nearest (FUN_0022F8F0 with
+FUN_005027E8: beyond an end, the horizontal distance to that end; along the segment, the horizontal distance to
+the line; ± 10 m vertical tolerance, DAT_0061B17C; ties go to the later point), then the nearest curve parameter
+on it (FUN_005021D8). Car 0 is placed there; each following car is placed `2 × half-length + 0.73` m
+(FUN_00213BD0; half-length = segment +0x3C, half the z extent of the vehicle's bound box; 0.73 = DAT_006157A4)
+further along the track, and a tail cursor `2 × half-length` past the last car.
+
+A cursor (0x24 bytes) is the curve parameter t, dt per metre = 1 / edge length (+0x04), the curve coefficients
+and the track point. Moving d metres adds `d / L` to t (FUN_00234118); past 1 (or below 0) it moves to the next
+(previous) point, carrying the remainder over in metres; at the end of the track it clamps and reports it.
+
+## Movement (FUN_00231F70 per frame → FUN_002333C0)
+
+Follower fields: speed +0x08, top speed +0x0C (20, then `Speed`), acceleration rate +0x10 (3 m/s²), current
+acceleration +0x14, state +0x18, direction +0x1C (1 = towards the end of the track), braking target +0x20, braking
+distance +0x2C (100 m), wait end time +0x30, wait time +0x34 (4 s). The clock is DAT_0070E524.
+
+- **Running (1)**: speed += acceleration × 1/60 (a constant, DAT_00618E20), clamped to 0..top speed
+  (FUN_00233D40); when the speed is at least 0.05 every cursor moves speed × 1/60 m (backwards when the direction
+  is 0). When a car reaches the last edge in its direction, the end vertex of that edge (start vertex when going
+  backwards) becomes the target and the state becomes **braking (2)**.
+- **Braking (2)**: the lead car is the last car going forwards, the first going backwards. Within 100 m of the
+  target the acceleration becomes `-v² / (2 (d - 1.5))` (stop 1.5 m short, DAT_00615864); within 3 m the state
+  becomes **waiting (0)**: speed and acceleration 0, wait until now + 4 s.
+- **Waiting (0)**: when the wait is over, if the lead car's track point has no neighbour in the current
+  direction, the direction flips; state running (speed 0, acceleration = rate).
+- A cursor running off the end of the track stops the train (speed 0, waiting).
+
+After moving, each car's position is its cursor's point (FUN_002337B8) and its orientation has z = the direction
+from the next car (the tail cursor for the last car) to this one, x horizontal, y = z × x (FUN_00233858 →
+FUN_002410D8). Car models have their origin at the front and extend along -z.
+
+`ReverseDraw` cars are drawn rotated 180° about y and moved back by twice the type's +0xF0 (the bound's full
+length) so the model covers the same stretch of track (FUN_00213F88).
+
+## Engine
+
+`mc3_assets::train` (file parsing, bound boxes), `mc3::trains` (tracks, placement, movement, car matrices);
+`mc3de setup` extracts the road graphs and train bounds and exports each train type as `<name>.glb`.
+
+Open: train sounds (`Audio`, `HornAudio`; FUN_00233AD8 passes 1.2 × speed (DAT_00615860) to each segment's sound
+each frame), segment +0x71 (end cars), the per-frame segment calls FUN_00214840 / FUN_00213C08, collision with the
+player's car, and the train materials (GU-22).

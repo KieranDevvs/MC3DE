@@ -31,6 +31,7 @@ mod hud;
 mod impact_sound;
 mod input;
 mod sound;
+mod trains;
 mod vehicle;
 mod wheel_sound;
 
@@ -290,6 +291,8 @@ struct Game {
     tune_dir: Option<String>,
     car_path: Option<String>,
     car_tune: Option<crate::carsim::tune::CarTune>,
+    /// The city's trains (F-43), when it has any and their data is exported.
+    trains: Option<trains::CityTrains>,
 }
 
 const CITIES: [&str; 4] = ["atlanta", "detroit", "sd", "tokyo"];
@@ -332,7 +335,11 @@ impl Game {
             tune_dir: args.tune.clone(),
             car_path: args.car.clone(),
             car_tune: load_car_tune(args),
+            trains: None,
         };
+        if let Some((city, _, _)) = game.variant.clone() {
+            game.trains = game.load_trains(&city);
+        }
         if let Some(env) = &game.env {
             log::info!("environment: fog {:?} {:.0}..{:.0} m (max {:.2}), sky {:?}, colour filter {:?}", env.fog_color, env.fog_start, env.fog_end, env.fog_max, env.clear_color, env.color_filter);
         }
@@ -378,6 +385,27 @@ impl Game {
         if let Some(car) = &self.car_scene {
             self.car_model = Some(renderer.add_model(device, queue, car));
         }
+        self.upload_trains(renderer, device, queue);
+    }
+
+    fn upload_trains(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) {
+        if let Some(t) = &mut self.trains {
+            for m in &mut t.models {
+                m.id = Some(renderer.add_model(device, queue, &m.scene));
+            }
+        }
+    }
+
+    /// The city's trains from the extracted assets (`<tune>/..`) and the train models in the scene folder.
+    fn load_trains(&self, city: &str) -> Option<trains::CityTrains> {
+        let assets = std::path::Path::new(self.tune_dir.as_deref()?).parent()?;
+        match trains::CityTrains::load(assets, &self.scene_dir, city) {
+            Ok(t) => t,
+            Err(e) => {
+                log::warn!("{city}: no trains: {e:#}");
+                None
+            }
+        }
     }
 
     /// Switches to another city variant (W-01): loads `<city>_<time>_<weather>.glb` from the scene folder and its
@@ -413,6 +441,15 @@ impl Game {
         } else if city_changed {
             self.fly = overview(&self.city);
         }
+        if city_changed {
+            for m in self.trains.iter().flat_map(|t| &t.models) {
+                if let Some(id) = m.id {
+                    renderer.set_visible(id, false);
+                }
+            }
+            self.trains = self.load_trains(city);
+            self.upload_trains(renderer, device, queue);
+        }
         log::info!("switched to {stem} ({:.1}s)", t.elapsed().as_secs_f32());
         Ok(())
     }
@@ -434,6 +471,9 @@ impl Game {
 
     /// Advances the simulation by `dt` seconds of real time in fixed physics steps.
     fn tick(&mut self, controls: Controls, dt: f32) {
+        if let Some(t) = &mut self.trains {
+            t.tick(dt);
+        }
         let (Some(world), Some(car)) = (&mut self.world, &mut self.car) else { return };
         self.accumulator = (self.accumulator + dt).min(0.25);
         while self.accumulator >= PHYSICS_DT {
@@ -456,6 +496,13 @@ impl Game {
     }
 
     fn sync(&self, renderer: &Renderer, queue: &wgpu::Queue) {
+        if let Some(t) = &self.trains {
+            for (i, m) in t.models.iter().enumerate() {
+                if let Some(id) = m.id {
+                    renderer.set_instances(queue, id, &t.instance_transforms(i));
+                }
+            }
+        }
         if let (Some(world), Some(car), Some(model)) = (&self.world, &self.car, self.car_model) {
             let body = &world.physics.bodies[car.chassis];
             let (pos, rot) = (body.translation(), *body.rotation());
