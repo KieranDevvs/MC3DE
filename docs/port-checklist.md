@@ -105,13 +105,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       +0x10), and the skeletons name whl_l0 / whl_r0 front and whl_l1 / whl_r1 rear, so whl0 = left front, whl1 =
       right front, whl2 = left rear, whl3 = right rear, as carsim orders them; the player model's M+0x3824 /
       +0x3844 stores themselves were not found)
-- [ ] GU-17 Arcade layer: ported turn assist, Spin180/Reverse180, brake-drift, drift thrust, airtime and the
+- [x] GU-17 Arcade layer: ported turn assist, Spin180/Reverse180, brake-drift, drift thrust, airtime and the
       two-wheel lean (stunt button WEIGHT_XFER, controls.md §3), and air control (H: the player car's vtable is the
       wrapper's 0x6278F8, whose +0x38 returns the airtime car +0x154, so H runs with the stunt button held after
       0.1 s airborne; obj4 +0x5E (q) is 0 for the player car, see GU-14); burnout-only branches are inactive in free driving. The
       lean's end test car +0x68 → +0x10 → +0x10 < 0 is traced (collider → matrix → up y: upside down) and ported.
-      Interim: the pre-race burnout
-      mode is not ported. Resolved: the brake-drift's controller steer in+0x18 (V+0x18 = owner +0, the controller,
+      The pre-race burnout mode (car +0x15C bit 0) is part of the race start: only FUN_002DDBD8 ramps car +0x150,
+      and only in that mode with RPM > OptRPM while the countdown (DAT_00619DB8 +0xC) is above −1; otherwise it
+      zeroes +0x150 / +0x14E / +0x14F, so in free driving the burnout branches are inactive exactly as in the port.
+      The mode itself moves to G-02 (race start). Resolved: the brake-drift's controller steer in+0x18 (V+0x18 = owner +0, the controller,
       stored at 0x50C33C) is C+0x18, which the controller copies to car +0x6C each frame (controls.md step 16), so
       the port's car steer is the same value outside the wrapper's special modes (car +0x15C flags)
 - [x] GU-18 Player controller (docs/formats/controls.md): pedals, reverse, steering shaping (speed scale, SteerRate,
@@ -856,7 +858,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 - [ ] G-01 Free roam (cruise) in each city
 - [ ] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,
-      side quests, capture the flag (and any others found in F-70)
+      side quests, capture the flag (and any others found in F-70); includes the start countdown with the cars'
+      pre-race burnout mode (car +0x15C bit 0, FUN_002DDBD8 ramping car +0x150 by car-tune +0xAC · dt;
+      vehicle-arcade.md §2.1 / §5), whose arcade branches are already ported (GU-17)
 - [ ] G-03 Checkpoints (visual flares/arrows), lap counting, positions, finish screen
 - [ ] G-04 Career mode: crews/clubs, rivals, city unlocks (Atlanta -> San Diego -> Detroit -> Tokyo), world champ
 - [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking
