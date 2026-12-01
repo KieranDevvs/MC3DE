@@ -492,7 +492,7 @@ fn slip(a: f32, b: f32) -> f32 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::super::tune::WheelTune;
     use super::*;
 

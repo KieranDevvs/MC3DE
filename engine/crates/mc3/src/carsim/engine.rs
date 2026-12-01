@@ -1,5 +1,7 @@
 //! Engine (SLES_537.17 FUN_00262xxx; docs/formats/vehicle-physics.md "Engine").
 
+use super::drivetrain::Axle;
+use super::transmission::Transmission;
 use super::tune::EngineTune;
 
 /// rpm → rad/s (0.10471976) and back (9.549296).
@@ -156,13 +158,88 @@ impl Engine {
         }
     }
 
+    /// FUN_00262AF0, the engine's per-frame update, with the transmission and the driven axle.
+    /// Not ported: the vibration angle (visual) and the reaction torque on the body in neutral (FUN_0057B080).
+    pub fn step(&mut self, trans: &mut Transmission, axle: &mut Axle, dt: f32) {
+        // Shift handling.
+        let request = trans.shift_request;
+        if request != 0 && !self.shifting && self.running {
+            self.shift_timer = if request < 1 { self.tune.gcl * 0.25 } else { self.tune.gcl };
+            self.shifting = true;
+        }
+        if self.shifting {
+            if 0.0 < self.shift_timer {
+                self.shift_timer -= dt;
+                self.throttle = self.tune.gear_change_throttle;
+                if self.shift_timer < 0.0 {
+                    self.shift_timer = 0.0;
+                }
+            }
+            if self.shift_timer == 0.0 {
+                self.shifting = false;
+                trans.request(0);
+            } else if 0 < trans.shift_request && 2 < trans.gear {
+                // An upshift ends early once the engine has dropped to the new gear's speed.
+                if self.omega < (-axle.omega * trans.ratio()).abs() {
+                    self.shifting = false;
+                    self.shift_timer = 0.0;
+                    trans.request(0);
+                }
+            }
+        }
+        self.update_torque();
+
+        // Clutch.
+        let ratio = trans.ratio();
+        let mut engage = false;
+        let mut disengage = false;
+        if ratio == 0.0 || !self.running || trans.block_up_flag() {
+            disengage = true;
+        } else {
+            let mut check = true;
+            if (axle.omega * ratio).abs() < self.omega_idle * 0.75 {
+                let v = match trans.gear {
+                    2 | 0 => Some(self.throttle),
+                    _ => None,
+                };
+                if let Some(v) = v {
+                    if v < 0.1 {
+                        disengage = true;
+                        check = false;
+                    }
+                }
+            }
+            if check && !trans.block_up_flag() && !((axle.omega * ratio).abs() <= self.omega_idle * 1.25 && self.throttle <= 0.0) && !axle.engaged {
+                engage = true;
+            }
+        }
+        if disengage {
+            axle.engaged = false;
+        } else if engage {
+            axle.engaged = true;
+        }
+
+        if !axle.engaged || trans.block_up_flag() {
+            self.free_rev(dt);
+        } else {
+            // While engaged the clutch-engage speed decays to 0 at EngageRPM per second.
+            let rate = self.tune.engage_rpm * RPM_TO_RAD * dt;
+            if self.omega_engage < 0.0 {
+                self.omega_engage = (self.omega_engage + rate).min(0.0);
+            } else if 0.0 < self.omega_engage {
+                self.omega_engage = (self.omega_engage - rate).max(0.0);
+            }
+        }
+        self.finish(dt);
+    }
+
     pub fn rpm(&self) -> f32 {
         self.omega * RAD_TO_RPM
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     pub fn tune_350z() -> EngineTune {

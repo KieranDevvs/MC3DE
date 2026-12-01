@@ -7,3 +7,4 @@ pub mod engine;
 pub mod transmission;
 pub mod tune;
 pub mod wheel;
+pub mod drivetrain;
