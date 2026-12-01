@@ -130,6 +130,14 @@ pub struct CarTune {
     pub w98: f32,
     #[serde(rename = "W9C", default)]
     pub w9c: f32,
+    /// +0xCC aero scale set on landing after more than 0.25 s in the air, +0xD0 aero scale while airborne,
+    /// +0xD4 bound elasticity while airborne (wrapper kinematics FUN_002DF0C8).
+    #[serde(rename = "WCC", default)]
+    pub wcc: f32,
+    #[serde(rename = "WD0", default)]
+    pub wd0: f32,
+    #[serde(rename = "WD4", default)]
+    pub wd4: f32,
     pub arcade: Option<super::arcade::ArcadeTune>,
     /// The pack's driver tune, attached by the loader (not part of the car-sim block).
     #[serde(skip)]

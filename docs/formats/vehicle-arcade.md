@@ -585,8 +585,10 @@ schema and is not read.)
   ground speed, written at the top of FUN_002DDBD8.
 - car +0x6C..+0x78 (steer, throttle, brake, handbrake) are written by the same function from the controller and
   mode flags (car +0x15C, +0x16C).
-- **Air control (H) is inactive for cars.** Its gate needs `vcall(car, +0x38)() > thr`. For the core car sim
-  (vtable 0x625338) that slot is FUN_005E7DD0, which returns 0.0, so the test never passes. Another vehicle class
-  may override the slot.
+- **Air control (H) is active for the player car.** Its gate needs `vcall(car, +0x38)() > thr`. The core car sim
+  (vtable 0x625338) has FUN_005E7DD0 (0.0) there, but the player car is a vehCarSim wrapper (vtable 0x6278F8), whose
+  slot +0x38 is 0x5BE2F0: `return car+0x154`, the airtime kept by the wrapper's kinematics FUN_002DF0C8
+  (vehicle-physics.md). So with the stunt button held, after 0.1 s in the air the stick yaws and pitches the car
+  and the roll is levelled. (An earlier version of this note read the core vtable and called H inactive.)
 - **Lean inputs** (controls.md §3): flag 0x1 = WEIGHT_XFER held; flag 0x80 = with it held, the shaped steer crosses
   ±0.75; in+0x24 = the steer axis with a 0.2 dead zone, ramped at SteerRate.

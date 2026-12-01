@@ -549,6 +549,27 @@ the physics world.
 
 ## vehCarSim wrapper (0x2D4E00-0x2DF000)
 
+**Wrapper vtable 0x6278F8** (the player car): +0x10 FUN_002DF0C8 kinematics, +0x14 FUN_002DDBD8 input/arcade
+inputs, +0x20 FUN_002DDBB8 probe, +0x30 0x5611D0 (returns 1), +0x34 0x5BE2E0 (`car+0x15C == 0`), +0x38 0x5BE2F0
+(returns car +0x154, the airtime), +0x64 FUN_002DCEA8 setup. FUN_002DCE90(car) = car +0xB4 (the car-sim tune),
+FUN_002DCEA0(car) = car +4 (the owner).
+
+**Kinematics FUN_002DF0C8** (first in the frame):
+- Bound material: friction = (BoundFriction − 1)·g + 1, elasticity = (BoundElasticity − 0.25)·g + 0.25, or tune
+  +0xD4 (WD4) while airtime > 0.25 or the aero scale > 1; g = max(owner +0x18 → +0x20, 0) (unidentified).
+- CoM y/z (car +0x60/+0x64) ramp toward the tune's at 2·target per second (FUN_002DDB98).
+- **Airtime car +0x154:** while no wheel is in contact (FUN_0025F918) and no hitch is attached it grows by dt. On
+  touching down with airtime > 0 (stats keys "air..." recorded above 0.5 s): when it exceeded 0.25 the aero scale
+  (car +8 → +4) = tune +0xCC (WCC); airtime = −1 for that frame, and the transmission's time-since-shift (+0x1C) is
+  cleared. Otherwise airtime = 0 and the position is stored.
+- car +0x158: time spent at ≤ 10 m/s with no input.
+- **Aero scale:** unless in fluid (car +0xC, FUN_00263588), with the arcade controller idle (V +0x10 = V +0x12 = 0)
+  and (airtime > 0.25 or g < 0) it is set to tune +0xD0 (WD0); otherwise it returns to 1 at 2 per second. The aero
+  multiplies its angular damping by the scale when ≠ 1, and its downforce by the scale when < 1.
+- With burnout car +0x150 > 0: engine ω ≥ burnout·ωopt. Then the core kinematics FUN_00260E88.
+- **Extra gravity** in the owner update FUN_002C35F8: FUN_0057B000(AirGravity·−9.8, body) only when car vt+0x30
+  returns 0; it returns 1 (0x5611D0), so AirGravity has no effect on cars.
+
 The wrapper drives the classes above and adds the arcade handling, whose tune is FUN_002D85A0: Turn*, Lean*,
 Wheelie*, Drift*, Burnout*, Wobble*, Reverse*, Spin180/Reverse180, Yaw/Pitch/RollTorque. The main update is
 FUN_002D53E0 (57 KB of C); it is documented in [vehicle-arcade.md](vehicle-arcade.md). Driver inputs (core input step at 0x25FA68,

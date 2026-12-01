@@ -39,6 +39,11 @@ pub struct ArcadeTune {
     pub lean_steer_limit: f32,
     #[serde(rename = "LeanCOG")]
     pub lean_cog: f32,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub roll_torque: f32,
+    pub roll_limit: f32,
+    pub roll_damp: f32,
 }
 
 /// Controller values the arcade layer reads (vehCarSim +0x18 → input struct): +0x24 stick X, +0x28 flags
@@ -47,6 +52,8 @@ pub struct ArcadeTune {
 pub struct ArcadeInputs {
     pub flags: u32,
     pub stick_x: f32,
+    /// +0x20 stick Y (air pitch).
+    pub stick_y: f32,
 }
 
 /// Feature flags (vehCarSim +0x14): base init FUN_0059CEE8 sets 0x70001; the player-car path (0x50C32C) adds
@@ -73,6 +80,8 @@ pub struct Arcade {
     pub lean_target: f32,
     pub lean_prev: f32,
     pub airtime: f32,
+    /// V +0x40 air-control previous roll angle.
+    pub air_roll: f32,
     pub inputs: ArcadeInputs,
 }
 
@@ -90,6 +99,7 @@ impl Arcade {
             lean_target: 0.0,
             lean_prev: 0.0,
             airtime: 0.0,
+            air_roll: 0.0,
             inputs: ArcadeInputs::default(),
         };
         a.reset();
@@ -117,6 +127,41 @@ impl Arcade {
         } else if 0.0 < self.airtime {
             self.airtime = 0.0;
             self.cooldown = 30;
+        }
+    }
+
+    /// Branch H, air control (vehicle-arcade.md §2.10), gate `(car+0x14C & 1) == 0 && (V+0x14 & 0x40000)`. Active
+    /// with the stunt button held once the car has been airborne for more than 0.1 s (the wrapper's vtable +0x38 is
+    /// car +0x154, the airtime; `q` = obj4 +0x5E is taken as 0, so the threshold is 0.1·DAT_00618E50 = 0.1), with
+    /// no lean in progress: yaw from stick X, pitch from stick Y, and the roll levelled by a PD controller.
+    pub fn air_control(&mut self, sim: &CarSim, body: &mut RigidBody) {
+        if self.flags & 0x40000 == 0 {
+            return;
+        }
+        let t = &self.tune;
+        let rot: Quat = *body.rotation();
+        let r = Mat3::from_quat(rot);
+        let roll_now = r.col(0).y.clamp(-1.0, 1.0).asin();
+        let inp = self.inputs;
+        // V+0x10 is never written by the ported code (0).
+        if inp.flags & 1 != 0 && 0.1 < sim.airtime && self.lean_state == 0 && (0.0 < t.yaw || 0.0 < t.pitch || 0.0 < t.roll_torque) {
+            let inertia = sim.mass_properties().principal_inertia();
+            // FUN_0057B0E8: yaw about R1 (×Iy); FUN_0057B018: pitch about R0 (×Ix).
+            body.add_torque(r.col(1) * (-t.yaw * inp.stick_x * inertia.y), true);
+            body.add_torque(r.col(0) * (t.pitch * inp.stick_y * inertia.x), true);
+            let d = (roll_now - self.air_roll) * 60.0;
+            self.air_roll = roll_now;
+            let (mut roll, mut k) = (roll_now, t.roll_torque);
+            if 0.0 < t.roll_limit {
+                roll = roll.clamp(-t.roll_limit, t.roll_limit);
+                k = t.roll_torque / t.roll_limit;
+            }
+            let sq = if 0.0 < k { k.sqrt() } else { 0.0 };
+            let tq = k * roll + 2.0 * t.roll_damp * sq * d;
+            // FUN_0057B080: roll about R2 (×Iz).
+            body.add_torque(r.col(2) * (-tq * inertia.z), true);
+        } else {
+            self.air_roll = roll_now;
         }
     }
 

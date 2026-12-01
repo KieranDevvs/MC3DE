@@ -43,6 +43,7 @@ impl Input {
             steer: 0.0,
             handbrake: action("HANDBRAKE", &[KeyCode::Space]),
             stunt: action("WEIGHT_XFER", &[]),
+            stick_y: 0.0,
             reset: down(&[KeyCode::KeyR]),
         };
         // Digital steering target; the car's controller smooths it with the driver tune (vehicle.rs).
@@ -64,6 +65,8 @@ impl Input {
                 if stick != 0.0 {
                     c.steer = -stick;
                 }
+                // Axis 1 with the PS2 convention (up = negative); gilrs reports up as positive.
+                c.stick_y = -pad.value(Axis::LeftStickY);
                 c.handbrake |= pad.is_pressed(Button::South);
                 c.reset |= pad.is_pressed(Button::North);
             }

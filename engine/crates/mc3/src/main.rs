@@ -6,7 +6,7 @@
 //!             [--spawn x,z,heading]
 //! Common: [--backend vulkan|dx12|gl|metal] [--size 1280x720] [--shot out.png]
 //!         [--simulate steps --throttle -1..1 --steer -1..1]   headless physics run (with --shot)
-//!         [--script "secs:throttle:steer[:hs];..."]            scripted controls for --simulate (h handbrake, s stunt)
+//!         [--script "secs:throttle:steer[:hs[:stick_y]];..."] scripted controls for --simulate (h handbrake, s stunt)
 //!         [--tune <dir>] tune folder (default ../out/assets/tune)   [--switch city,time,weather] (with --shot)
 //! Variant hotkeys: 1-4 city (Atlanta, Detroit, San Diego, Tokyo), T time of day, Y weather.
 //! Audio: [--audio <dir>] (default <scene dir>/audio, from `mc3de audio`) [--mute]; M next track, N music on/off.
@@ -52,6 +52,8 @@ struct Args {
     shot: Option<String>,
     size: (u32, u32),
     simulate: u32,
+    /// Extra spawn height for physics tests (m).
+    drop: f32,
     /// Scripted controls for --simulate: "seconds:throttle:steer[:flags]" segments separated by ";" (flags: h =
     /// handbrake, s = stunt). Throttle −1..1 (negative = brake).
     script: Option<String>,
@@ -81,6 +83,7 @@ fn parse_args() -> Result<Args> {
         shot: None,
         size: (1280, 720),
         simulate: 0,
+        drop: 0.0,
     script: None,
         throttle: 0.0,
         steer: 0.0,
@@ -115,6 +118,7 @@ fn parse_args() -> Result<Args> {
             }
             "--shot" => out.shot = Some(value()?),
             "--simulate" => out.simulate = value()?.parse()?,
+            "--drop" => out.drop = value()?.parse()?,
             "--script" => out.script = Some(value()?),
             "--throttle" => out.throttle = value()?.parse()?,
             "--steer" => out.steer = value()?.parse()?,
@@ -248,7 +252,7 @@ impl Game {
             let car_scene = Scene::load(car_path)?;
             let (x, z, heading) = args.spawn.unwrap_or((-150.0, -50.0, 0.6 + std::f32::consts::PI));
             let ground = world.ground_height(x, z, 300.0).context("no ground at the spawn point")?;
-            let car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + 0.6, z), heading, game.car_tune.clone())?;
+            let car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + 0.6 + args.drop, z), heading, game.car_tune.clone())?;
             let tune = match &args.chase {
                 Some(p) => ChaseTune::from_tune(&Tune::load(p)?),
                 None => ChaseTune::default(),
@@ -422,7 +426,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             let flags = f.get(3).copied().unwrap_or("");
             t += num(0);
             let thr = num(1);
-            segments.push((t, Controls { throttle: thr.max(0.0), brake: (-thr).max(0.0), steer: num(2), handbrake: flags.contains('h'), stunt: flags.contains('s'), reset: false }));
+            segments.push((t, Controls { throttle: thr.max(0.0), brake: (-thr).max(0.0), steer: num(2), handbrake: flags.contains('h'), stunt: flags.contains('s'), stick_y: num(4), reset: false }));
         }
     }
     for step in 0..args.simulate {

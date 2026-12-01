@@ -46,7 +46,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       aero, and the body's own velocity step (implicit suspension damping FUN_0057AA18 → FUN_00579E10 including
       its + sign on the linear coupling, speed limits 500 m/s and 4π rad/s; Rapier then only moves and collides
       the body), engine reaction torque, axle anti-roll bars (FUN_0026C190; a missing Axle block uses the data
-      defaults 2.5 / 0.25, whether the game then creates an axle is not traced). Arcade layer ported (rest:
+      defaults 2.5 / 0.25, whether the game then creates an axle is not traced), the wrapper's kinematics (airtime car +0x154, aero scale WCC/WD0; the bound friction/elasticity
+      blend, which needs owner +0x18 +0x20 and the game's bound, is not ported). Arcade layer ported (rest:
       GU-17). Surfaces ported (city polygon material → physicslib surface → wheel grip, drag, bump, sink;
       BASE-class materials use the default surface, as the game does). Remaining: upgrades (stock set only: the carcfg +0xDD level needs the garage). Interim: gravity (m·9.8·BoundGravity) is added to the body force before the step (where the
       game applies it is not traced; BoundGravity goes to the instance via inst.vt+0x44).
@@ -57,15 +58,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       order (dispatcher FUN_002C3338), the force point (traced wheel centre), the moment reference
       (origin + R·CenterOfMass)
 - [ ] GU-17 Arcade layer: ported turn assist, Spin180/Reverse180, brake-drift, drift thrust, airtime and the
-      two-wheel lean (stunt button WEIGHT_XFER, controls.md §3). Air control is inactive for cars (its gate reads the
-      core car's vtable +0x38, FUN_005E7DD0 = 0.0); burnout-only branches are inactive in free driving. Interim: the
+      two-wheel lean (stunt button WEIGHT_XFER, controls.md §3), and air control (H: the player car's vtable is the
+      wrapper's 0x6278F8, whose +0x38 returns the airtime car +0x154, so H runs with the stunt button held after
+      0.1 s airborne; obj4 +0x5E (q) taken as 0); burnout-only branches are inactive in free driving. Interim: the
       lean's end test on an unidentified object (car +0x68 → +0x10 → +0x10 < 0) is not ported; the pre-race burnout
       mode is not ported; the brake-drift uses the car steer for the controller steer
 - [ ] GU-18 Player controller (docs/formats/controls.md): pedals, reverse, steering shaping (speed scale, SteerRate,
       DriftRate) and handbrake ramp follow the traced code with each car's driver tune (pack root +0x98); interim: flag Q
       (FUN_002C31D8, meaning unknown) taken as false; steering option g (DAT_006E0660) taken as 0; the automatic
       gearbox is kept (PS2 maps leave SHIFT keys unbound; the PC keyboard map binds them, which in the game's logic
-      would select manual)
+      would select manual); arcade stick Y (axis 1, air pitch): the pad's left stick with up = negative (PS2 axis
+      convention, not traced), and 0 on the keyboard (no axis-1 keyboard binding traced)
 - [ ] GU-07 Chase camera: interpretation of AppRot / AppXRot / SS* fields and the +0.6 m height offset
 - [ ] GU-08 Fog: `fog_clamp` read as max fog = 1 - clamp; linear fog curve; additive passes fade with fog
 - [ ] GU-09 Tyre width: index n -> (205 + 20n) mm

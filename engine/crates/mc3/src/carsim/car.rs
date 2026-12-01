@@ -54,6 +54,10 @@ pub struct CarSim {
     pub wheel_surfaces: Vec<Option<usize>>,
     /// The game's shared LCG (DAT_006D5550), used by the surface bump.
     pub rand: crate::engine_sound::Lcg,
+    /// car +0x154: time airborne (the wrapper's vtable +0x38 returns it; −1 on the landing frame).
+    pub airtime: f32,
+    /// aero (car +8) +0x04: the aero scale (1.0 at reset, FUN_0026B418).
+    pub aero_scale: f32,
 }
 
 /// The rigid body's implicit-damping accumulators (FUN_0057AA18). Matrices are in world space.
@@ -152,7 +156,7 @@ impl CarSim {
         let driven = Axle::new(tune.drivetrain.clone(), driven_idx, true);
         let free = free_idx.map(|i| Axle::new(tune.freetrain.clone(), i, false));
         let surfaces = tune.surfaces.clone();
-        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default() }
+        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, aero_scale: 1.0 }
     }
 
     /// Rapier mass properties: mass, the centre of mass, and the box inertia of InertiaBox (FUN_00579280 →
@@ -186,6 +190,39 @@ impl CarSim {
         let pos: Vec3 = body.translation();
         let up = rot * Vec3::Y;
         self.wheels.iter().map(|w| (rot * w.mount + pos + up * w.top(), -up, w.top() + w.bottom())).collect()
+    }
+
+    /// The wrapper's vtable +0x10 (FUN_002DF0C8), first in the frame. Ported: the airtime (car +0x154) and the aero
+    /// scale. `arcade_blocks`: the arcade controller is absent or busy (V+0x12 lean or V+0x10 nonzero).
+    /// Not ported: the bound friction/elasticity blend (needs owner +0x18 +0x20, unidentified, and the game's
+    /// bound), the CoM y/z ramp (a no-op unless something moves them), stats, the burnout engine floor.
+    pub fn wrapper_kinematics(&mut self, arcade_blocks: bool) {
+        // Airtime: counts while no wheel touches (+0x171 from the last tyre step, FUN_0025F918).
+        let n = self.wheels.iter().filter(|w| w.on_ground).count();
+        if n == 0 {
+            self.airtime += DT;
+        } else if 0.0 < self.airtime {
+            if 0.25 < self.airtime {
+                self.aero_scale = self.tune.wcc;
+            }
+            self.airtime = -1.0;
+        } else {
+            self.airtime = 0.0;
+        }
+        // vtable +0x38 == −1 (the landing frame): the transmission's time since the last shift is cleared.
+        if self.airtime == -1.0 {
+            self.trans.timer = 0.0;
+        }
+        // Aero scale: WD0 while the car has been airborne for over 0.25 s (and the arcade is idle), otherwise it
+        // returns to 1 at 2 per second. The fluid (car +0xC, FUN_00263588) and owner +0x18 +0x20 < 0 cases are
+        // taken as inactive.
+        if !arcade_blocks && 0.25 < self.airtime {
+            self.aero_scale = self.tune.wd0;
+        } else if self.aero_scale < 1.0 {
+            self.aero_scale = (self.aero_scale + DT + DT).min(1.0);
+        } else if 1.0 < self.aero_scale {
+            self.aero_scale = (self.aero_scale - (DT + DT)).max(1.0);
+        }
     }
 
     /// Frame part 1, the car's own slots in the dispatcher FUN_002C3338: +0x10 kinematics (speed, FUN_00561070)
@@ -375,6 +412,9 @@ impl CarSim {
                 if w.abs() < 1.0 {
                     t *= w.abs();
                 }
+                if self.aero_scale != 1.0 {
+                    t *= self.aero_scale;
+                }
                 torque += axis * (t * inertia[i]);
             }
         }
@@ -385,6 +425,7 @@ impl CarSim {
             let stops = self.wheels.iter().filter(|w| w.bump_stop).count() as f32;
             let scale = if stops == 0.0 { self.wheels.iter().filter(|w| w.on_ground).count() as f32 / n } else { 1.0 - stops / n };
             let up = rot * Vec3::Y;
+            let scale = if self.aero_scale < 1.0 { scale * self.aero_scale } else { scale };
             body.add_force(up * (-a.down * 0.001 * v * v * m * scale), true);
         }
         if 10.0 < v {

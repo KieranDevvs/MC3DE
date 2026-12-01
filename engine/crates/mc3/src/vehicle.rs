@@ -21,6 +21,8 @@ pub struct Controls {
     pub handbrake: bool,
     /// The stunt/lean button (WEIGHT_XFER, controls.md §3 flag 0x1).
     pub stunt: bool,
+    /// Controller axis 1 (up/down), −1 (up) .. 1, for air pitch.
+    pub stick_y: f32,
     pub reset: bool,
 }
 
@@ -377,7 +379,16 @@ impl Car {
             if 0.0 < drv.steer_rate && aflags & 0x80 == 0 { approach(prev_x, x, drv.steer_rate * crate::carsim::wheel::DT) } else { x }
         };
         if let Some(a) = &mut self.arcade {
-            a.inputs = crate::carsim::arcade::ArcadeInputs { flags: aflags, stick_x };
+            // Stick Y (controls.md §1.5: dz(A(1), 0.4), ramped like X). Interim (GU-18): from the pad's left stick
+            // (up = negative, the PS2 axis convention); the keyboard has no axis 1 binding traced, so 0.
+            let stick_y = if aflags & 0x81 == 0 {
+                0.0
+            } else {
+                let raw = controls.stick_y;
+                let y = if raw.abs() <= 0.4 { 0.0 } else { (raw - raw.signum() * 0.4) / 0.6 };
+                if 0.0 < drv.steer_rate && aflags & 0x80 == 0 { approach(a.inputs.stick_y, y, drv.steer_rate * crate::carsim::wheel::DT) } else { y }
+            };
+            a.inputs = crate::carsim::arcade::ArcadeInputs { flags: aflags, stick_x, stick_y };
         }
         let mut out = if 0.0 < drv.drift_rate && 0.95 < shaped && k * 0.9 < prev {
             approach(prev, shaped, drv.drift_rate * crate::carsim::wheel::DT)
@@ -398,7 +409,9 @@ impl Car {
         };
         sim.inputs = Inputs { steer: -out, throttle, brake, handbrake: self.handbrake_out };
         let body = &world.physics.bodies[chassis];
-        // Car slots +0x10 / +0x14 of the dispatcher FUN_002C3338.
+        // Car slots +0x10 (the wrapper's FUN_002DF0C8) and +0x14 of the dispatcher FUN_002C3338.
+        let arcade_blocks = self.arcade.as_ref().map_or(true, |a| a.lean_state != 0);
+        sim.wrapper_kinematics(arcade_blocks);
         sim.step_inputs(body);
         let probes = sim.probes(body);
         let filter = QueryFilter::exclude_dynamic().exclude_rigid_body(chassis);
@@ -428,6 +441,7 @@ impl Car {
                 sim.cog = com;
             }
             arcade.turn(sim, body);
+            arcade.air_control(sim, body);
         }
         // The body's own velocity step (implicit suspension damping, speed limits); Rapier then moves and collides.
         sim.integrate(body);
