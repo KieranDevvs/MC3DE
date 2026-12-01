@@ -30,6 +30,8 @@ pub struct Controls {
     pub sensitivity: f32,
     pub shift_up: bool,
     pub shift_down: bool,
+    /// CAM_UP (action 11) press edge: the next camera (FUN_00517638).
+    pub cam_up: bool,
 }
 
 /// Collision groups: the city (static world), the player car, and placed props. An inactive prop collides only with

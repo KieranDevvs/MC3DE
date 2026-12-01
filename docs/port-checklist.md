@@ -838,7 +838,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 ## 14. Cameras, cutscenes and video (`K`)
 
 - [ ] K-01 Chase cameras per car (`.camtrackcs` chase1-4, reverse), bumper/POV cameras (`.campovcs`) (partial:
-      chase1 follows the traced camTrackCS update with collision (GU-07); camera switching, POV not yet)
+      chase1 follows the traced camTrackCS update with collision (GU-07); camera switching traced and ported:
+      FUN_00514668 loads the player's cameras into slots 9..14 as POV, chase1..4, reverse (`%s_POV`, `%s_chase1..4`,
+      `%s_reverse`), FUN_00517490 uses slot 9 + index (player +0x48; index 0 = POV also clears car model +0x13C), and
+      a CAM_UP press (FUN_00517638) moves the index i → i − 1 with 0 wrapping to 4. The engine cycles chase1 → 4 →
+      3 → 2 on the map's CAM_UP key. Interim: POV is skipped (not ported), the switch cuts instead of blending
+      (FUN_0031F0D8, the camera's +0x80 time), LOOKBACK (FUN_00515900) and the reverse camera are not ported)
 - [ ] K-02 Camera effects (`camfx`), shake, speed FOV
 - [ ] K-03 Story cutscenes played in-engine with audio and subtitles
 - [x] K-04 PSS video playback (intro, tutorials, story, rewards) — decode MPEG-2 or pre-convert in tooling:

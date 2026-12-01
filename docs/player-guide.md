@@ -55,6 +55,7 @@ The keyboard follows the game's own PC keyboard map (`pc_controls_keyboard_only.
 | Stunt / lean (WEIGHT_XFER) | Left Shift |
 | Shift up / down (manual gearbox only) | E / Q |
 | Reset the car | R |
+| Next chase camera (CAM_UP) | C (the PC map's CAM_UP key) |
 
 ### Driving: gamepad
 
@@ -76,7 +77,7 @@ that is an engine debug key.
 
 | Key | Action |
 |---|---|
-| C | Chase / fly camera |
+| F2 | Chase / fly camera (C is the game's CAM_UP key) |
 | WASD, Q / E, right mouse, Shift | Fly camera: move, down / up, look, fast |
 | 1 – 4 | Atlanta, Detroit, San Diego, Tokyo |
 | T / Y | Cycle time of day / weather |

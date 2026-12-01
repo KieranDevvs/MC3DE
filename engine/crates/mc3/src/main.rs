@@ -331,6 +331,10 @@ struct Game {
     props: Option<props::Props>,
     car: Option<Car>,
     chase: Option<ChaseCamera>,
+    /// The car's chase camera tunes (`<vp>_chase1..4.camtrackcs`) and the selected camera index (player +0x48:
+    /// 0 POV, 1..4 chase1..4; FUN_00517490 uses camera slot 9 + index).
+    chase_tunes: Vec<Option<ChaseTune>>,
+    cam_index: usize,
     fly: FlyCamera,
     use_chase: bool,
     car_model: Option<ModelId>,
@@ -393,6 +397,8 @@ impl Game {
             world: None,
             car: None,
             chase: None,
+            chase_tunes: Vec::new(),
+            cam_index: 1,
             use_chase: false,
             car_model: None,
             accumulator: 0.0,
@@ -457,6 +463,14 @@ impl Game {
                 Some(p) => ChaseTune::from_tune(&Tune::load(&p)?),
                 None => ChaseTune::default(),
             };
+            game.chase_tunes = (1..=4)
+                .map(|n| {
+                    let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+                    let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
+                    let p = root.join("tune").join("camera").join(format!("{}_chase{n}.camtrackcs", sound::vp_name(car_path)));
+                    Tune::load(&p).ok().map(|t| ChaseTune::from_tune(&t))
+                })
+                .collect();
             let mut chase = ChaseCamera::new(tune, heading);
             chase.update(&car.camera_input(&world), PHYSICS_DT);
             chase.collide(Some(&|o, m, r| world.sweep_sphere(o, m, r, car.chassis)), PHYSICS_DT);
@@ -655,6 +669,27 @@ impl Game {
         Ok(())
     }
 
+    /// CAM_UP (FUN_00517638): index i → i − 1, 0 wrapping to 4, clamped to 0..4, then the camera of slot 9 + index.
+    /// Interim (K-01): the POV camera (index 0, `campovcs`) is not ported and is skipped, and the switch cuts instead
+    /// of blending over the camera's +0x80 time (FUN_0031F0D8).
+    fn next_camera(&mut self) {
+        let (Some(world), Some(car), Some(chase)) = (&self.world, &self.car, &mut self.chase) else { return };
+        let step = |i: usize| if i == 0 { 4 } else { (i - 1).min(4) };
+        let mut index = step(self.cam_index);
+        if index == 0 {
+            index = step(index);
+        }
+        let Some(tune) = self.chase_tunes.get(index - 1).cloned().flatten() else { return };
+        self.cam_index = index;
+        let aspect = chase.aspect;
+        *chase = ChaseCamera::new(tune, car.heading(world));
+        chase.aspect = aspect;
+        chase.update(&car.camera_input(world), PHYSICS_DT);
+        chase.collide(Some(&|o, m, r| world.sweep_sphere(o, m, r, car.chassis)), PHYSICS_DT);
+        self.prev_cam = None;
+        log::info!("camera: chase{index}");
+    }
+
     /// Debug teleport (E-09): to the next `.reset` point of the city, or (`to_camera`) below the fly camera.
     fn teleport(&mut self, to_camera: bool) {
         let (Some(world), Some(car)) = (&mut self.world, &mut self.car) else { return };
@@ -720,6 +755,9 @@ impl Game {
     /// Advances the simulation by `dt` seconds of real time in fixed physics steps.
     fn tick(&mut self, controls: Controls, dt: f32) {
         self.frame_dt = dt;
+        if controls.cam_up {
+            self.next_camera();
+        }
         let mut mark = Instant::now();
         let mut lap = |slot: usize, profile: &mut Option<[f64; 4]>| {
             if let Some(p) = profile {
@@ -970,12 +1008,17 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             let flags = f.get(3).copied().unwrap_or("");
             t += num(0);
             let thr = num(1);
-            segments.push((t, Controls { throttle: thr.max(0.0), brake: (-thr).max(0.0), steer: num(2), handbrake: flags.contains('h'), stunt: flags.contains('s'), stick_y: num(4), ..Default::default() }));
+            // Flags: h handbrake, s stunt, c a CAM_UP press at the segment's first step.
+            segments.push((t, Controls { throttle: thr.max(0.0), brake: (-thr).max(0.0), steer: num(2), handbrake: flags.contains('h'), stunt: flags.contains('s'), stick_y: num(4), cam_up: flags.contains('c'), ..Default::default() }));
         }
     }
+    let mut last_segment = usize::MAX;
     for step in 0..args.simulate {
         let now = step as f32 * PHYSICS_DT;
-        let controls = segments.iter().find(|(end, _)| now < *end).map(|s| s.1).unwrap_or(if segments.is_empty() { fixed } else { Controls::default() });
+        let seg = segments.iter().position(|(end, _)| now < *end);
+        let mut controls = seg.map(|i| segments[i].1).unwrap_or(if segments.is_empty() { fixed } else { Controls::default() });
+        controls.cam_up &= seg.is_some() && seg != Some(last_segment);
+        last_segment = seg.unwrap_or(usize::MAX);
         game.tick(controls, PHYSICS_DT);
         if step % 30 == 0 {
             println!("t={:>5.1}s  {}", step as f32 * PHYSICS_DT, game.status());
@@ -1405,7 +1448,7 @@ impl ApplicationHandler for App {
                                         s.toggle_music();
                                     }
                                 }
-                                KeyCode::KeyC if self.game.chase.is_some() && !event.repeat => {
+                                KeyCode::F2 if self.game.chase.is_some() && !event.repeat => {
                                     self.game.use_chase = !self.game.use_chase;
                                     if !self.game.use_chase {
                                         if let Some(chase) = &self.game.chase {
