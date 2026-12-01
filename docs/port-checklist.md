@@ -278,7 +278,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-21 Pedestrians (`ped/`, `ped/anim`, `.psi`?) and creatures (`tune/creature`) (partial: data map in
       peds.md: `<city>_peds.pck` loader / fixup and skeletons, `ped/anim` (anim.md), `tune/creature` = ragdolls
       (ragdoll.md); `.psi` is the memory-card icon (F-08), not pedestrians; the pack's models and sub-objects open)
-- [ ] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants) (partial: prop
+- [x] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants) (partial: prop
       types and their lights read (`mc3_assets::prop`, city.md). Geometry: a single-prop pack's root word 0x80 → the
       prop type, and type +0xB4 → its compiled mesh (object tag 0x007A1E18; 504 of the 630 single-prop packs).
       `ModelLoader.Load("resources/prop/<pack>.pck:prop")` / `mc3de gltf` export it (e.g. the race arch, 244
@@ -294,8 +294,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       position +0x14) and 9 / 10 / 19 / 23 (4 × 3 matrix at +0x30), from the class vt+0x24 getters. The textures come from the
       library's shared material table (root +0x0C; Tokyo's tags are shifted by 0x488). Atlanta midnight clear: 5,710
       props, e.g. street lights, telephone poles, trees, benches, mailboxes. The city export now appends its
-      variant's library, so the engine shows them. Open: prop collision /
-      breakables (V-07, W-04), and placing the bangers in a race (X-12))
+      variant's library, so the engine shows them. Interaction and race placement moved to W-04 / V-07 / X-12)
 - [x] F-23 FX models (`fx/*`: checkpoint arrows/flares, powerup shield/icecube, shockwave, head models): all 23
       `fx/*.type` models load and export (`mc3de models --filter fx/`, `mc3de gltf`). That is 12–760 faces each:
       agro chunks, checkpoint arrow / flares, CTF flag, headlight cones, opponent icon, reflector stud, shockwaves,
@@ -656,7 +655,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       environment and, when driving, collision; ~1.2 s synchronous load. Garage/race flows come with G/C items)
 - [ ] W-02 City streaming while driving (resident + streamed sections, texture streaming from `.ppf`)
 - [ ] W-03 Day/night cycle or per-race fixed time; weather states
-- [ ] W-04 Props (race props, destructibles, garage props) placed and interactive
+- [ ] W-04 Props (race props, destructibles, garage props) placed and interactive (partial: city libraries placed
+      and drawn (F-22). Open:
+      - collision and breakables;
+      - the race bangers from `.rac`;
+      - the garage libraries (`_garage_props`);
+      - the 9 single-prop packs without a mesh (`a_prop_race_cone_01x` names `a_prop_cone`, which no other file
+        contains))
 - [ ] W-05 Trains/trams moving on tracks
 - [ ] W-06 Ambient life: peds, creatures, ambient wind/fx
 
