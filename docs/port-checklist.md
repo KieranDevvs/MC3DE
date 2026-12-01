@@ -396,8 +396,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       caliper shader: its constructor FUN_003B9398 registers `caliperR/G/B/A` (defaults 1, 0.1, 0.1, 1) and keeps
       their parameter indices in bytes +0x30..+0x33, and its draw FUN_003B94E8 sets the GS constant colour
       (0x70000080) from the runtime parameter array at those indices (alpha (a·255 + 1) / 2). In packed prop
-      shaders those bytes hold the inline template name instead (`city…`), so the flare's effective tint depends
-      on the runtime parameter array and is not determinable statically; +0x1C points at two waveform records
+      shaders those bytes hold the inline template name instead (`city…`: 0x63 0x69 0x74 0x79, checked in the
+      Atlanta midnight props, so slots 99 / 105 / 116 / 121), and the parameter registry (FUN_002B3290 /
+      FUN_002B31E8) is a per-shader-type list, so those slots lie past any 4-entry caliper list. The draw is vtable
+      slot +0x3C, called by the wrappers FUN_002AFC88 / FUN_002AFCF0 with the caller's parameter array as a1 and
+      0x70E528 as a2; the prop renderer reaches them through function pointers, not followed. So the flare's
+      effective tint depends on that runtime array and is not determinable statically; +0x1C points at two waveform records
       ({0, 1.0, 0x200}) that look like the slides / slidet scrolls; the waveform evaluator is traced (city.md "Shader
       waveforms": 0x200 is a parameter reference, and an amplitude [0] of 0 makes the result the constant [4]), and
       the records are decoded: +0x1C is the parser's 6-pointer container (+0x04 `scales`, +0x08 `slides`, +0x10
