@@ -8,6 +8,7 @@ use anyhow::{Context, Result, bail};
 use glam::{Mat4, Vec3};
 use std::path::Path;
 
+pub mod bnd;
 pub mod fogpack;
 pub mod occlude;
 pub mod prop;
