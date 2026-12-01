@@ -65,7 +65,7 @@ mod tests {
         assert_eq!(a.frames, vec![vec![10.0, 11.0], vec![20.0, 21.0]]);
     }
 
-    /// Against the extracted data when present (`out/assets`, git-ignored): every cutscene `.anim` that starts with
+    /// Against the extracted data when present (`out/assets`, git-ignored): every cutscene `.anim` (all 465) is
     /// `ANI1` and has exactly the bytes its header describes.
     #[test]
     fn every_cutscene_anim_parses() {
