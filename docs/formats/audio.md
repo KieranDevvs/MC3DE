@@ -141,7 +141,8 @@ The `vehAudio` record (car pack) has a flag at +0xC. When the flag is 0, the lev
   Grain type 0x0500 appears only in unused TEST/TEMP sounds.
 - EE → IOP: pitch is sent in cents (1200·log2 p, FUN_003c8a60, command 0x400A); volume as (√v − 1)·5000
   (FUN_003c89f0, command 0x4006). SNDSCRM.IRX rescales it linearly: (x + 5000)·scale/5000 (×1024, ×0x7FFF or ×127
-  depending on the command), so the SPU amplitude is proportional to √v.
+  depending on the command), so the play volume is 127·√v; SCREAM squares voice volumes (below), so the SPU
+  amplitude is proportional to v.
 - `.mc3bank` version 2 carries the sound table (see `mc3de audio`).
 
 ### SCREAM voice volume and pan (SCREAM.IRX / SNDSCRM.IRX)
@@ -153,13 +154,21 @@ The game loads `libsd`, `scream` (SCREAM.IRX, the 989snd library, 62 exports) an
   0x111DC: 180 pairs 16383·(cos(k/2°), sin(k/2°)); a < 180 gives (L, R) = t·table[a] / 16383, behind gives
   (L, R) = t·(sin, cos)[a − 180] / 16383, and in mode 0 one rear channel is negated (picked from the signs of the
   voice's previous volumes; mode 2 keeps both positive). SNDSCRM sets mode 0 at init and 1 / 2 / 0 on EE commands.
+- Register conversion (0xEDD0, called for VOLL and VOLR at 0x5BA4 / 0x5BC0; the register code is
+  (voice / 24) | (voice % 24) << 1, + 0x100 for R): for a volume group below 15 (the playing sound's +0x17, copied
+  from the SBlk sound record's byte +1), x = min(side, 32766) · (group volume 0x1186C[g] · duck 0x118EC[g] >> 16)
+  / 1024 (both arrays start at unity, 1024 and 0x10000), then x² / 32767 with x's sign; groups ≥ 15 pass the
+  value through. The caller halves it, so a full voice is 0x3FFF, the register's full scale. Every shipped bank
+  sound is in group 0 (2,175), 12 (248) or 13 (303), so the output amplitude per side is
+  (s_sound · s_tone · √v · table)²: v · (s_sound · s_tone)² with pan gains cos² / sin² (0.5 each at centre).
+  SNDSCRM's group-volume calls (groups 0 / 12 / 13) apply on top of this, squared; their EE commands are not
+  traced.
 - SPU2 levels (SNDSCRM init 0x1170.., the same in AUDVAG): MMIX 0xFC0 / 0xFCC, core 1 AVOL (core 0 input) 0x7FFF,
   core 0 and core 1 MVOL 0x3FFF, effect returns EVOL 0. SCREAM's `SetMasterVolume(group, v)` (export 13, 0xE358)
   writes core 1 MVOL = v·0x3FFF / 1024 only for group 16, and SNDSCRM calls it only for groups 0, 12 and 13, so
   the output masters stay at full scale. Core 1 BVOL is set from an EE command (0xF18).
 
-Still open: the write of a voice's volume pair to VOLL / VOLR (the port takes a full-volume voice as unity) and
-the rear phase inversion (GU-13); untraced drivetrain inputs (GU-03, GU-14); cars without a vehAudio record
+Still open: the rear phase inversion and the EE commands behind SNDSCRM's group volumes (GU-13); untraced drivetrain inputs (GU-03, GU-14); cars without a vehAudio record
 (GU-15).
 
 ## Tyre sounds (audWheel, traced from SLES_537.17)

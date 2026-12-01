@@ -25,12 +25,14 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [x] GU-02 Engine sound: `.td` index -> SBlk sound -> tone grains decoded (`.mc3bank` v2 sound table)
 - [ ] GU-13 SCREAM mixing (audio.md "SCREAM voice volume and pan"): traced and ported: SCREAM.IRX 0xE4A8 multiplies
       the sound, tone and play volumes linearly (258·v1·v3/127 · v2/127, 32766 at 127/127/127) and adds their pans
-      into a constant-power law (table 0x111DC, 16383·(cos, sin)(k/2°), angle = pan + 90; centre 0.707 per side,
-      `mc3_audio::pan_gains`); the SPU2 path adds no attenuation (SNDSCRM init: core 0 / core 1 MVOL 0x3FFF, core 1
+      into a table (0x111DC, 16383·(cos, sin)(k/2°), angle = pan + 90, `mc3_audio::pan_gains`), and the register
+      conversion 0xEDD0 squares each side for volume groups below 15 (all bank sounds: groups 0 / 12 / 13), the
+      caller halving it to the 0x3FFF full scale. With the EE's √v (FUN_003C89F0) the amplitude is
+      v · (s_sound · s_tone)² with pan gains cos² / sin² (0.5 each at centre); the SPU2 path adds no attenuation (SNDSCRM init: core 0 / core 1 MVOL 0x3FFF, core 1
       AVOL 0x7FFF, effect returns 0; SCREAM's group-16 master setter, export 13, is never called by SNDSCRM, which
-      sets only groups 0 / 12 / 13), so the mixer master is 1.0 (was 0.8). Interim: a full-volume voice (32766 in
-      the voice record +0x20 / +0x22) is taken as unity gain, since the write to the VOLL / VOLR registers is not
-      followed; the rear-half phase inversion of output mode 0 (one channel negated, chosen from the previous
+      sets only groups 0 / 12 / 13), so the mixer master is 1.0 (was 0.8). Interim: SNDSCRM's own group volumes
+      (groups 0 / 12 / 13, squared by 0xEDD0) are taken as unity, since the EE commands that set them are not
+      traced; the rear-half phase inversion of output mode 0 (one channel negated, chosen from the previous
       volumes' signs) is not ported (the engine's tones are front-panned, ±5°)
 - [x] GU-14 Engine-sound inputs traced: warble gate = car wheel count (car +0x18) ≥ 4 and owner +0x5E == 0 (0 for
       the player: the player setup writes 0 at 0x50BCF0, the other vehicle setup 1 at 0x4164B0); rev gate = the

@@ -217,7 +217,8 @@ pub const CENTRE: [f32; 2] = [1.0, 1.0];
 
 /// SCREAM's pan law (SCREAM.IRX 0xE4A8): the angle a = (pan + 90) mod 360 in degrees (0 = centre, 90 = right)
 /// indexes a 180-entry table of 16383·(cos(k/2°), sin(k/2°)) (0x111DC), giving (left, right) =
-/// (cos(a/2), sin(a/2)) for a < 180 and (sin((a − 180)/2), cos((a − 180)/2)) behind, so centre is 0.707 per side.
+/// (cos(a/2), sin(a/2)) for a < 180 and (sin((a − 180)/2), cos((a − 180)/2)) behind (0.707 per side at centre). SCREAM's register
+/// conversion squares these for bank sounds (callers square them: cos² / sin², 0.5 at centre).
 /// Not ported: in output mode 0 (the init default) one rear channel is phase-inverted, chosen from the previous
 /// volumes' signs; mode 1 (mono) gives both sides the full volume.
 pub fn pan_gains(degrees: f32) -> [f32; 2] {

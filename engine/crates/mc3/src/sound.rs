@@ -94,9 +94,11 @@ impl Banks {
                     .filter_map(|t| {
                         let sound = b.bank.samples.get(t.sample)?.clone();
                         // SCREAM (SCREAM.IRX 0xE4A8) multiplies the sound, tone and play volumes (0-127 each)
-                        // linearly and adds their pans (degrees, 0 centre, 90 right) into its pan law.
-                        let scale = snd.volume as f32 / 127.0 * t.volume as f32 / 127.0;
-                        let pan = mc3_audio::pan_gains(t.pan as f32);
+                        // linearly and adds their pans (degrees, 0 centre, 90 right) into its pan table; the
+                        // register conversion 0xEDD0 then squares each side (every bank sound is in volume group
+                        // 0, 12 or 13, below 15), so the output amplitude is the square of both.
+                        let scale = (snd.volume as f32 / 127.0 * t.volume as f32 / 127.0).powi(2);
+                        let pan = mc3_audio::pan_gains(t.pan as f32).map(|g| g * g);
                         Some(ToneVoice { sound, scale, pan, voice: None })
                     })
                     .collect()
@@ -117,10 +119,11 @@ struct ToneSet {
 }
 
 impl ToneSet {
-    /// Amplitude for a voice volume: the IOP receives (√v − 1)·5000 and rescales it linearly, so amplitude ∝ √v,
-    /// with v = voice volume (clamped to [0, 1], FUN_0044a638) · attenuation · group volume.
+    /// Amplitude for a voice volume v = voice volume (clamped to [0, 1], FUN_0044a638) · attenuation · group
+    /// volume: the EE sends (√v − 1)·5000, SNDSCRM rescales it to the play volume 127·√v, and SCREAM squares the
+    /// voice volume (0xEDD0), so the amplitude is linear in v (times the squared sound / tone scale).
     fn amp(volume: f32, gain: f32, scale: f32) -> f32 {
-        (volume.clamp(0.0, 1.0) * gain).max(0.0).sqrt() * scale
+        (volume.clamp(0.0, 1.0) * gain).max(0.0) * scale
     }
 
     fn playing(&self, audio: &Audio) -> bool {
@@ -176,8 +179,8 @@ impl SetVoices {
         SetVoices { samples: set.data.samples.iter().map(|s| banks.tones(&s.name, &set.data.bank)).collect() }
     }
 
-    /// FUN_0056ed58 + voice update: start/stop at the 0.005 threshold, then volume (√ of the linear
-    /// volume, as the IOP receives (√v − 1)·5000 and rescales it linearly) and pitch (× Doppler).
+    /// FUN_0056ed58 + voice update: start/stop at the 0.005 threshold, then volume (sent as √v and squared again
+    /// by SCREAM, so the amplitude is linear in v; `ToneSet::amp`) and pitch (× Doppler).
     fn apply(&mut self, audio: &Audio, set: &EngineVoiceSet, gain: f32, doppler: f32) {
         for (tones, mix) in self.samples.iter_mut().zip(&set.mix) {
             if 0.005 < mix.volume {
