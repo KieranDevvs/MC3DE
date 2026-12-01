@@ -78,8 +78,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       the action's XOR mask byte (controls.md open question 5) is 0
 - [ ] GU-07 Chase camera: the traced camTrackCS path is ported (docs/formats/camera.md: sense of speed, hill pitch,
       goal incl. the airborne velocity direction, approach rates, position/angle smoothing, near/far limit,
-      collision). ReverseOn and MinMaxOn are 0 in all 496 shipped tunes, so those stages never run. Interim: +0x154
-      FOV offset 0, +0x158 distance scale 1, +0x1B4 pitch 0 (no traced writers); the FOV is applied as vertical;
+      collision). ReverseOn and MinMaxOn are 0 in all 496 shipped tunes, so those stages never run. The base reset
+      (0x591048) sets +0x154 FOV offset = 0 and +0x158 distance scale = 1, and the constructor FUN_005917F8 / reset
+      0x591C18 zero +0x1B4 (no other writers). Interim: the FOV is applied as vertical;
       the collision sweep radius (viewport near-plane extent + +0x174) is a 0.2 m near plane at 4:3; the jolt is
       not ported (its trigger, +0x150, is set by impacts not traced yet)
 - [ ] GU-08 Fog: `fog_clamp` read as max fog = 1 - clamp; linear fog curve; additive passes fade with fog

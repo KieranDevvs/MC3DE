@@ -306,7 +306,7 @@ impl ChaseCamera {
             k = (1.0 - c) * 0.5;
         }
         let d = (t.dist_scale - 1.0) * k + 1.0;
-        // Interim (GU-07): the FOV offset +0x154 and distance scale +0x158 have no traced writer; 0 and 1.
+        // FOV offset +0x154 = 0 and distance scale +0x158 = 1 (base reset 0x591048; no other writers).
         self.fov = t.fov_min + (t.fov_max - t.fov_min) * k;
         let (far, near) = (t.dist_max * d, t.dist_min * d);
 
@@ -338,7 +338,8 @@ impl ChaseCamera {
         let r = up.cross(f).normalize_or_zero();
         let mut goal = look + r * t.offset.x + up * t.offset.y - up.cross(r) * t.offset.z;
         // The goal is turned about the look-at by −(hill pitch) about up × the goal matrix's z axis (FUN_0023F510,
-        // right-handed). The other pitch terms (+0x1DC → +0x18 and +0x1B4) are 0 here (no traced writer, GU-07).
+        // right-handed). The other pitch terms (+0x1DC → +0x18 and +0x1B4) are 0 (+0x1B4 is only ever zeroed, by
+        // FUN_005917F8 and the reset at 0x591C18).
         if self.hill != 0.0 {
             let axis = up.cross((goal - look).normalize_or_zero()).normalize_or_zero();
             if axis != Vec3::ZERO {

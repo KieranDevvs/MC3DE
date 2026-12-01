@@ -134,4 +134,5 @@ ChaseCamera follows the traced free-driving path: sense of speed, hill pitch, go
 angle smoothing and the near/far distance limit, once per physics step. Collision type 1 is ported with a Rapier sphere sweep
 (World::sweep_sphere). Not ported (GU-07): the reverse turn-round, the sweep radius (interim: 0.2 m near plane at
 4:3), MinMax, jolt, the airborne velocity direction, fluid, zone/powerup FOV modifiers, and the
-unwritten +0x154 (FOV offset, 0), +0x158 (distance scale, 1), +0x1B4 (pitch, 0); the FOV is used as vertical.
+FOV is used as vertical (unconfirmed). +0x154 (FOV offset) = 0 and +0x158 (distance scale) = 1 are set by the
+base reset at 0x591048, and +0x1B4 (extra pitch) is only ever zeroed (FUN_005917F8, 0x591C18).
