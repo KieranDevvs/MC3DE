@@ -334,7 +334,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [x] F-105 Music: radio stations / playlists (DUB soundtrack), stream name mapping: names mapped (P-04); channels,
       per-channel race / race-over / race-over-lose playlists, front end / garage / race editor lists and the song pick
       rule traced (audio.md) and ported for cruise (`sound::Playlist`, GU-05)
-- [ ] F-106 Speech: crew/opponent/cop chatter selection rules
+- [ ] F-106 Speech: crew/opponent/cop chatter selection rules (partial: the garage / results mechanic + narrator
+      pools traced (audio.md); when cop, ped and pre-race lines are triggered is open)
 - [x] F-107 Load-screen audio (`audio/loadscreen`): 16-bit mono PCM at 24 kHz, picked by rand() % 18 + 1 (loader
       0x1AC3D0, docs/formats/audio.md) and played while the city loads; its volume call is not traced (full volume)
 

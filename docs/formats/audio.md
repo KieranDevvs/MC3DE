@@ -278,3 +278,31 @@ n = 0 or 1 → 0; n = 2 → the other one; n < 32 → a random song whose bit is
 with all n bits when empty; the picked bit is cleared); n ≥ 32 → `rand() % n` repeated until it differs from the last.
 `rand()` is the shared game LCG (DAT_006D5558). If the picked stream does not exist the pick is retried once. A path
 `music\<genre>\<name>` is the stream `music/<genre>/<name>.rsm` (hash above).
+
+## Speech playlists (F-106)
+
+Speech lines are streams named by playlists like the music (`speech\<group>\<line>`). The garage / results speech
+manager (FUN_001B89B0) builds nine playlist objects (one per situation, at +0x14 + i × 4); each is loaded from several
+`.play` files appended into one pool (vt+0x10 appends), and a pool left empty is freed. Inputs: the current city
+`<c>` (the city table name), whether the city is Tokyo (city index 3: **no narrator lines** are added there), the
+player car's vehicle class (DAT_006E0170 + class × 0x1C, +0x08: 0 tuner, 1 SUV, 2 super, 3 luxury, 4 muscle,
+5 chopper, 6 sport bike) and whether that class is a bike (FUN_004B2188).
+
+| Situation | Playlists added (`city/<c>/mechanic/…`, `narrator/…`) |
+|---|---|
+| 0 upgrade | mechanic `upgrade_gen`, narrator `upgrade_gen`; per class narrator + mechanic `upgrade_suv` / `_super` / `_luxury` / `_muscle` / `_chopper` / `_sportbike` (class 0 adds none); then bike: mechanic `upgrade_bike`, else narrator + mechanic `upgrade_car` |
+| 1 cruise, can upgrade | mechanic + narrator `cruise_gen_canupgrade`; not a bike: mechanic `cruise_car_canupgrade` |
+| 2 lost (positive) | mechanic `lose_gen_positive`; not a bike: mechanic `lose_car` |
+| 3 lost (negative) | mechanic `lose_gen_negative`; not a bike: mechanic `lose_car` |
+| 4 lost, can upgrade | mechanic `lose_gen_canupgrade`, `lose_gen_stock`; not a bike: `lose_car`, `lose_car_canupgrade` |
+| 5 won | mechanic `win_gen`; narrator `win_gen` + per class `win_tuner` / `win_suv` / `win_super` / `win_luxury` / `win_muscle` / `win_chopper` / `win_bikes`; not a bike: mechanic `win_car` |
+| 6 | mechanic `unlock_performance_parts` |
+| 7 | mechanic `unlock_paint` |
+| 8 | mechanic `unlock_parts` |
+
+(Narrator entries are skipped in Tokyo throughout.) Each pool then picks lines with the playlist rule above
+(music section). Other speech pools: pedestrian reactions from a table at 0x63B028 (`city/<c>/ped/ped_male_drastic`,
+`…_high`, `…_slight`, `ambient_hit`, …, with a `_quick` variant; FUN_001B95B8), pre-race chatter `prerace/generic`,
+`prerace/chopper`, `prerace/muscle` (FUN_001B8790), `narrator/prerace_<race or hookman>`, and the cop radio lists
+`city/<c>/cop/cop_*` (`warning`, `entering_pursuit`, `request_backup`, …). When each of these is triggered is still
+to trace.
