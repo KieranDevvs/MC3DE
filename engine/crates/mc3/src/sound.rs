@@ -236,6 +236,8 @@ impl InterimDrivetrain {
             warble_allowed: true,
             sim_b0: speed.abs(),
             rev_gate: 0.0,
+            boost_timer: 0.0,
+            boost_duration: 1.0,
         }
     }
 }

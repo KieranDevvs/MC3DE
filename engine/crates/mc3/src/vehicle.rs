@@ -585,10 +585,14 @@ impl Car {
             throttle: sim.inputs.throttle,
             gear: sim.trans.gear,
             gear_count: sim.trans.count(),
+            // FUN_002C31D8 (Q) is "two wheels": a car never takes the wheelie pitch boost.
             wheelie: false,
             warble_allowed: true,
             sim_b0: sim.speed,
-            rev_gate: 0.0,
+            // The wrapper's vtable +0x38 (0x5BE2F0) returns car +0x154, the airtime.
+            rev_gate: sim.airtime,
+            boost_timer: e.boost_timer,
+            boost_duration: e.tune.boost_duration,
         })
     }
 

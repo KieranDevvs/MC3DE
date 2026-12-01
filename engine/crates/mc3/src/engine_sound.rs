@@ -175,13 +175,17 @@ pub struct DriveState {
     pub gear_count: i32,
     /// Wheelie (FUN_002c31d8 + wheel contact count): RPM × WheeliePitchBoost.
     pub wheelie: bool,
-    /// Warble gate: sim +0x18 >= 4 and car +0x5E == 0 (FUN_002ebee8). Meaning of those fields not traced yet.
+    /// Warble gate (FUN_002ebee8): the car's wheel count (car +0x18) >= 4 and owner +0x5E == 0 (0 for the player,
+    /// written by the player setup at 0x50BCF0; the other vehicle setup at 0x4164B0 writes 1).
     pub warble_allowed: bool,
     /// sim +0xB0: vehicle speed in m/s (compared with 1.34112 = 3 mph in FUN_002d16b8); scales the reverse warble.
     pub sim_b0: f32,
-    /// Value of the vehicle's vtable +0x38 that gates the throttle gain (FUN_002d0838). Not traced yet; <= 0
-    /// makes the game use gain 1.0.
+    /// The vehicle's vtable +0x38 that gates the throttle gain (FUN_002d0838): for the player car (wrapper vtable
+    /// 0x6278F8, slot 0x5BE2F0) the airtime car +0x154. <= 0 (on the ground) makes the game use gain 1.0.
     pub rev_gate: f32,
+    /// Engine boost timer (engine +0x1C) and BoostDuration (engine data +0x20): FUN_002EBB20's boost ratio.
+    pub boost_timer: f32,
+    pub boost_duration: f32,
 }
 
 /// Game's shared LCG (MSVC rand) used for warble jitter (DAT_006d5550).
@@ -322,7 +326,8 @@ impl EngineVoiceSet {
         self.warble_rpm(mode, drive, rng);
         let n = self.data.samples.len();
         let mut carry = 0.0f32;
-        let ratio = drive.rpm / drive.max_rpm;
+        // FUN_002EBB20: ratio = engine +0x1C / data +0x20 (the boost timer over BoostDuration).
+        let ratio = if drive.boost_duration != 0.0 { drive.boost_timer / drive.boost_duration } else { 0.0 };
         for i in 0..n {
             let smp = &self.data.samples[i];
             let next_min = if i + 1 < n { self.data.samples[i + 1].min_rpm } else { 100000.0 };
@@ -357,7 +362,7 @@ impl EngineVoiceSet {
                 let lo = vol - delta;
                 vol = (rng.next01() * ((vol + delta) - lo) + lo).min(1.0).max(0.0);
             }
-            // Boost mix: approaches BoostMixPercent; reset near the redline.
+            // Boost mix: approaches BoostMixPercent; reset when a boost has just started (ratio > 0.95).
             if 0.95 < ratio {
                 self.boost_mix = 0.0;
             }
@@ -368,7 +373,7 @@ impl EngineVoiceSet {
             } else if target < self.boost_mix {
                 self.boost_mix = (self.boost_mix - step).max(target);
             }
-            if 0.0 < vol && drive.rpm < drive.max_rpm - dt {
+            if 0.0 < vol && drive.boost_timer < drive.boost_duration - dt {
                 vol = (vol + self.boost_mix * (vol + (1.0 - vol) * ratio)).min(1.0).max(0.0);
             }
             self.mix[i].volume = vol;
@@ -615,7 +620,7 @@ mod tests {
     }
 
     fn drive() -> DriveState {
-        DriveState { rpm: 1000.0, idle_rpm: 1000.0, opt_rpm: 6000.0, max_rpm: 6800.0, load: 0.0, throttle: 0.0, gear: 2, gear_count: 8, wheelie: false, warble_allowed: false, sim_b0: 0.0, rev_gate: 0.0 }
+        DriveState { rpm: 1000.0, idle_rpm: 1000.0, opt_rpm: 6000.0, max_rpm: 6800.0, load: 0.0, throttle: 0.0, gear: 2, gear_count: 8, wheelie: false, warble_allowed: false, sim_b0: 0.0, rev_gate: 0.0, boost_timer: 0.0, boost_duration: 1.0 }
     }
 
     #[test]

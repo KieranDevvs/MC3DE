@@ -489,8 +489,10 @@ else:  V+0x40 = asinf(M+0x14)
 ```
 
 The Yaw and Pitch gains are not clamped, and they ignore RollLimit. The roll derivative has no zero-guard. The
-`1/DAT_00618E50` scaling applies only when `q` is false (and `thr` is 0 when `q` is true). What `q` means is
-unknown (perhaps a replay or network flag).
+`1/DAT_00618E50` scaling applies only when `q` is false (and `thr` is 0 when `q` is true). `q` = obj4 +0x5E:
+the owner constructor (0x2C2E38) clears it, the player-vehicle setup writes 0 (0x50BCF0) and the other vehicle
+setup, which also creates its own arcade controller (0x416C4C), writes 1 (0x4164B0). So it marks a non-player
+(AI) vehicle; for the player car q = 0.
 
 ## 3. vehCarSim (V) fields touched by this function
 

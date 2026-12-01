@@ -25,9 +25,10 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [x] GU-02 Engine sound: `.td` index -> SBlk sound -> tone grains decoded (`.mc3bank` v2 sound table)
 - [ ] GU-13 SCREAM mixing: sound/tone volumes multiplied (v/127 each), tone pan mapped as sin(degrees); absolute
       output level (SPU2 voice/master scale) not traced: mixer master 0.8, engine at full throttle clips
-- [ ] GU-14 Engine-sound inputs not traced: warble gate (sim +0x18 >= 4, car +0x5E) (sim +0xB0 is speed: traced),
-      vehicle vtable +0x38 rev gate (interim 0 -> engine gain 1.0), boost ratio = rpm / max rpm (engine +0x1C /
-      data +0x20), exhaust load = throttle (engine +0x10 / +0x14), gear numbering 0 R / 1 N / 2.. forward
+- [x] GU-14 Engine-sound inputs traced: warble gate = car wheel count (car +0x18) ≥ 4 and owner +0x5E == 0 (0 for
+      the player: the player setup writes 0 at 0x50BCF0, the other vehicle setup 1 at 0x4164B0); rev gate = the
+      wrapper's vtable +0x38 = airtime car +0x154; boost ratio = engine boost timer +0x1C / BoostDuration (data +0x20)
+      (was rpm / max rpm); exhaust load = |torque| / torque at OptRPM (FUN_002D0B20); gears 0 R / 1 N / 2.. forward
 - [ ] GU-15 Cars without a vehAudio record (all vp_d_* variants, SL500, SL55 AMG): how the game picks their engine
       sound is not traced; they currently have no engine sound
 - [ ] GU-03 RPM source: when the ported car simulation drives the car, the engine sound reads it directly (engine
@@ -63,7 +64,7 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-17 Arcade layer: ported turn assist, Spin180/Reverse180, brake-drift, drift thrust, airtime and the
       two-wheel lean (stunt button WEIGHT_XFER, controls.md §3), and air control (H: the player car's vtable is the
       wrapper's 0x6278F8, whose +0x38 returns the airtime car +0x154, so H runs with the stunt button held after
-      0.1 s airborne; obj4 +0x5E (q) taken as 0); burnout-only branches are inactive in free driving. Interim: the
+      0.1 s airborne; obj4 +0x5E (q) is 0 for the player car, see GU-14); burnout-only branches are inactive in free driving. Interim: the
       lean's end test on an unidentified object (car +0x68 → +0x10 → +0x10 < 0) is not ported; the pre-race burnout
       mode is not ported; the brake-drift uses the car steer for the controller steer
 - [ ] GU-18 Player controller (docs/formats/controls.md): pedals, reverse, steering shaping (speed scale, SteerRate,

@@ -132,7 +132,7 @@ impl Arcade {
 
     /// Branch H, air control (vehicle-arcade.md §2.10), gate `(car+0x14C & 1) == 0 && (V+0x14 & 0x40000)`. Active
     /// with the stunt button held once the car has been airborne for more than 0.1 s (the wrapper's vtable +0x38 is
-    /// car +0x154, the airtime; `q` = obj4 +0x5E is taken as 0, so the threshold is 0.1·DAT_00618E50 = 0.1), with
+    /// car +0x154, the airtime; `q` = obj4 +0x5E is 0 for the player car (0x50BCF0), so the threshold is 0.1·DAT_00618E50 = 0.1), with
     /// no lean in progress: yaw from stick X, pitch from stick Y, and the roll levelled by a PD controller.
     pub fn air_control(&mut self, sim: &CarSim, body: &mut RigidBody) {
         if self.flags & 0x40000 == 0 {
