@@ -217,10 +217,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         drew (e.g. vehicles), or from the city's pass-8 state when none did: no single traced state exists. Slots
         and masks of the data-defined renderers FUN_00222BF0, FUN_0024C4D8, FUN_0025C948 and FUN_00466798 are
         not decoded. The engine draws all props with the pass-2/4/0x40 states
-- [ ] GU-32 Camera effects (K-02): the apply at 0x5168FC is gated on car +0x15C bit 2 clear and the camera manager
-      state (0x5168A0..0x5168DC), and the DrivingRumble set on DAT_006199F0 +4 ≠ 3; these are taken as "free
-      driving" (apply, set) without tracing what the flags mean. During a transition the effects go to the new
-      camera (the game's current camera +0x30 during a blend is not traced).
+- [x] GU-32 Camera effects (K-02) gate conditions, traced (camera.md "Camera effects"): car +0x15C bit 2 (special
+      modes, 0 in free driving), DAT_006199F0 +4 == 3 (the game state machine's pause), the player +0xEC object
+      (+0x2C 0 / +0x30 −1 at start); during a transition the effects apply to the blended transition camera
 - [ ] GU-31 Light-card shader 0x007B2258 (light cards, smoke columns, fire; found by the golden renders: they were
       exported untextured and drawn as dark quads): its base texture is taken from the +0x10 slot record's +0
       (the card gradient, e.g. the light cone of s_prop_light_card_01x; `CityMaterials.CardTag`). The other fields
@@ -861,7 +860,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       speed-based scale from the car pack's rumble values (exported as `drivingRumble`), applied to the active camera
       (a chase camera smooths from the shaken state; roll added to the chase camera, approaching 0 at AppRot). The
       timed Shake start (FUN_005194C8) is ported for the special cameras; Rumble only starts from an event handler.
-      The speed FOV is the chase cameras' sense of speed (K-01). Untraced gate conditions: GU-32
+      The speed FOV is the chase cameras' sense of speed (K-01). Gate conditions: GU-32
 - [ ] K-03 Story cutscenes played in-engine with audio and subtitles
 - [x] K-04 PSS video playback (intro, tutorials, story, rewards) — decode MPEG-2 or pre-convert in tooling:
       `mc3de movies <VIDEO> out/engine/movies --engine` pre-converts with ffmpeg to `.mjv` (JPEG frames) + `.wav`

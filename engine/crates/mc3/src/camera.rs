@@ -664,8 +664,12 @@ impl ChaseCamera {
 
     /// The camera matrices at an explicit position and direction (render interpolation).
     pub fn matrices_at(&self, aspect: f32, position: Vec3, forward: Vec3) -> (Mat4, Mat4, Vec3) {
+        self.matrices_with_up(aspect, position, forward, self.up())
+    }
+
+    /// The camera matrices for an explicit view frame (the transition camera).
+    pub fn matrices_with_up(&self, aspect: f32, position: Vec3, forward: Vec3, up: Vec3) -> (Mat4, Mat4, Vec3) {
         let near = if self.pov.is_some() { POV_NEAR } else { NEAR };
-        let up = self.up();
         (perspective_rh(self.fov.to_radians(), aspect, near, 20000.0), look_to_rh(position, forward, up), position)
     }
 }

@@ -222,8 +222,14 @@ Three nested blocks of 0xA8 bytes (constructor FUN_00518938, block defaults FUN_
 (35, 50, 41) (tran), RotAmp (0, 0, 0.02), TranAmp (0.2, 0.15, 0.2), Magnitude 3, scale 2, rates 1.
 
 **Apply FUN_00518DD8(camfx, camera matrix, car position)**, once per frame from the player update (0x5168FC) on
-the current camera's +0x10 matrix, when car +0x15C bit 2 is clear, player +0x51 is set and the camera manager is not
-in a special state (0x5168A0..0x5168DC). Per block: a timed block counts its timer down by 1/60 and turns off at 0;
+the current camera's +0x10 matrix (manager +0x30; during a transition that is the transition camera, FUN_0031F308,
+whose matrix FUN_0031F508 rebuilds from the two cameras every frame), when:
+- car +0x15C bit 2 is clear: car +0x15C holds the special-mode flags (FUN_002DD890 sets / FUN_002DD860 clears them;
+  reset to 0 at 0x2DBF54 / 0x2DC164); bit 2 is set only from game-state code (0x3CFC50, 0x3DD7EC, 0x3E061C, 0x3E30B8,
+  0x3E3B64, 0x3EC56C, 0x3F818C), and free driving keeps the flags 0 (controls.md: car vt+0x34 = `car+0x15C == 0`);
+- player +0x51 is set;
+- not (player +0xEC object +0x30 == 0 and its +0x2C == 3): the object (FUN_005100F0) starts with +0x2C = 0 and
+  +0x30 = −1. Per block: a timed block counts its timer down by 1/60 and turns off at 0;
 k = Magnitude · scale · timer; if k ≠ 0, FUN_00518B88 runs three oscillators (phase += rate · (1/60) · freq;
 out = (sin(phase) · amp + (2r − 1) · random) · k, one `rand()` per axis):
 - c (car rotation, rate 1), r (rotation, rate +0x9C), t (translation, rate +0xA0);
@@ -244,12 +250,15 @@ The change stays in the camera's matrix, so a chase camera smooths from it on th
   u = clamp01(speed / (Trans `High` mph · 0.44704)) and the car's rumble values (scale, low, high) from its pack
   (owner +0x4C is the pack root, 0x50BC2C; root +0x30 → +0x0C / +0x10 / +0x14; 350Z 1.0 / 0.8 / 0.9; 83 of 94
   cars use low 0.8, 11 use 0.75): k = 0 for u ≤ low, else clamp01((u − low) / (high − low))² · scale; k = 0 while the
-  airtime (car vt+0x38) exceeds 0.1. Skipped when DAT_006199F0 +4 == 3.
+  airtime (car vt+0x38) exceeds 0.1. Skipped when DAT_006199F0 +4 == 3: DAT_006199F0 is the top-level game state
+  machine (constructor FUN_001A5180, states 1..8 set by FUN_001A55D0); state 2 runs the game (FUN_001A5700 →
+  FUN_001A6798(1)), state 3 is the pause (FUN_001A5918 → FUN_001A6798(0)).
 - `Shake`: FUN_005194C8(duration, scale, camfx) starts a timed shake, replacing a weaker one; only the special
   cameras call it (0x5145E8 from 0x515E60, with their JoltDuration / JoltAmplitude).
 - `Rumble`: FUN_00519488(camfx, 1, 1.0) from an event handler (0x511214, FUN_005145B8); not in free driving.
 
-Ported as `camfx.rs` (`CamFx::apply`, `driving_rumble_scale`) and `ChaseCamera::apply_fx`; the car's rumble values
+Ported as `camfx.rs` (`CamFx::apply`, `driving_rumble_scale`), `ChaseCamera::apply_fx` and, during a transition,
+on the blended view (main.rs); the car's rumble values
 are exported as `extras.mc3.drivingRumble` (`CarDefinition.ReadDrivingRumble`).
 
 ## LOOKBACK (FUN_00515900, K-01)

@@ -347,6 +347,8 @@ struct Game {
     cam_index: usize,
     /// A camera transition in progress (FUN_0031F508): the previous camera (still updated), seconds left, total time.
     cam_blend: Option<(ChaseCamera, f32, f32)>,
+    /// The transition camera's view after this step's camera effects (position, forward, up).
+    blend_view: Option<(Vec3, Vec3, Vec3)>,
     fly: FlyCamera,
     use_chase: bool,
     car_model: Option<ModelId>,
@@ -417,6 +419,7 @@ impl Game {
             looking_back: false,
             cam_index: 1,
             cam_blend: None,
+            blend_view: None,
             use_chase: false,
             car_model: None,
             accumulator: 0.0,
@@ -899,14 +902,6 @@ impl Game {
             self.accumulator -= PHYSICS_DT;
             if let Some(chase) = &mut self.chase {
                 step_camera(chase, car, world);
-                // Camera effects (player update 0x516460..0x516904): the DrivingRumble scale from the speed, then
-                // the active blocks on the current camera.
-                if let (Some(fx), Some(sim), Some(rumble)) = (&mut self.camfx, car.sim.as_ref(), self.car_scene.as_ref().and_then(|s| s.driving_rumble)) {
-                    let k = camfx::driving_rumble_scale(sim.speed, sim.tune.trans.high, rumble, sim.airtime);
-                    fx.blocks[camfx::DRIVING_RUMBLE].set_continuous(k);
-                    let car_pos = world.physics.bodies[car.chassis].translation();
-                    chase.apply_fx(fx, car_pos, &mut self.debris_rand);
-                }
             }
             // The transition keeps updating the old camera and counts its time down (FUN_0031F508).
             if let Some((old, left, _)) = &mut self.cam_blend {
@@ -915,6 +910,29 @@ impl Game {
             }
             if self.cam_blend.as_ref().is_some_and(|b| b.1 <= 0.0) {
                 self.cam_blend = None;
+            }
+            // Camera effects (player update 0x516460..0x516904): the DrivingRumble scale from the speed, then the
+            // active blocks on the camera manager's current camera: the chase / POV camera, or during a
+            // transition the transition camera, whose matrix is rebuilt from the two cameras every frame.
+            self.blend_view = None;
+            if let (Some(chase), Some(fx), Some(sim), Some(rumble)) =
+                (&mut self.chase, &mut self.camfx, car.sim.as_ref(), self.car_scene.as_ref().and_then(|s| s.driving_rumble))
+            {
+                let k = camfx::driving_rumble_scale(sim.speed, sim.tune.trans.high, rumble, sim.airtime);
+                fx.blocks[camfx::DRIVING_RUMBLE].set_continuous(k);
+                let car_pos = world.physics.bodies[car.chassis].translation();
+                match &self.cam_blend {
+                    Some((old, left, time)) => {
+                        let t = 1.0 - left / time * old.tune.blend_goal;
+                        let (p, f) = camera::blend_views((old.render_position, old.forward(), car_pos), (chase.render_position, chase.forward(), car_pos), t, 3);
+                        let z = -f;
+                        let x = Vec3::new(z.z, 0.0, -z.x).normalize_or_zero();
+                        let mut frame = camfx::Frame { x, y: z.cross(x), z, pos: p };
+                        fx.apply(&mut frame, car_pos, &mut self.debris_rand);
+                        self.blend_view = Some((frame.pos, -frame.z, frame.y));
+                    }
+                    None => chase.apply_fx(fx, car_pos, &mut self.debris_rand),
+                }
             }
             lap(3, &mut self.profile);
         }
@@ -1051,6 +1069,9 @@ impl Game {
                     (Some(w), Some(c)) => w.physics.bodies[c.chassis].translation(),
                     _ => chase.target,
                 };
+                if let Some((p, f, up)) = self.blend_view {
+                    return chase.matrices_with_up(aspect, p, f, up);
+                }
                 let (p, f) = camera::blend_views((old.render_position, old.forward(), tracked), (chase.render_position, chase.forward(), tracked), t, 3);
                 chase.matrices_at(aspect, p, f)
             }
