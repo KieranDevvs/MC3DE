@@ -201,8 +201,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       %0 (the diffuse), lighting dir, `ps2blend 0 0 As Cs` (= Cs), alpharef 5 GREATER, failalpha depthonly. The
       `.shadert` parser (FUN_002B0AC0) resolves texture names through the texture dictionary DAT_0070E56C vt+0x0C;
       `%n` parameters are bound per material instance; a parameter the .type leaves unset is looked up by the name
-      "none" (FUN_002AFC18 → DAT_0070E56C vt+0x0C into the pass +0x08), and no texture of that name ships, so
-      the pass gets whatever the dictionary returns for a missing name (not traced: null or a default). Interim:
+      "none" (FUN_002AFC18 → DAT_0070E56C vt+0x0C into the pass +0x08), and the dictionary lookup (vt+0x0C =
+      FUN_002B9B88, vtable 0x6271B8) creates a texture object FUN_002B7038(name) on a miss, which special-cases the
+      names: `none` (and any failed load) becomes an 8 × 8 solid white texture (255,255,255, alpha 0x80) and
+      `nonresident` a black one (0,0,0, alpha 0x80). So passes 1 and 2 draw with a white texture: GS modulate
+      gives pass 1 the colour 255·22 >> 7 = 43 and alpha 0x80·64 >> 7 = 64, pass 2 white with alpha 64.
+      `alpharef` is stored raw as render state 5 (0x2B11E4 → FUN_002B04B0(ctx, 5, v)); if the draw converts it as
+      the city passes do ((v + (v >> 7)) >> 1 = 63), both passes pass the test and blend 50 % (blendset normal /
+      Cs Cd As Cd), the first over the background. Not yet traced: that conversion for shader passes and pass 1's
+      default lighting, so the engine keeps its opaque 22/255 base. Interim:
       the reflection pass (texgen reflect with texture %2 = none) is
       not drawn; the interior / ads / people meshes (`train_inside` / `train_people`: alpharef 5, failalpha
       depthonly; `train_ads`: alpha always, rgb only) and `train_shadow` are drawn opaque (R-08/R-09); a `type: box` bound's box as centroid ± size / 2 is now traced (the reader

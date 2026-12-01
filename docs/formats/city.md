@@ -404,3 +404,10 @@ Draw (FUN_001DD9E0, render layer 12): only when `m_drawFilter` and `color_a > 5`
 (0,0 to the frame size) with colour `r | g<<8 | b<<16 | ((a + 1) >> 1) << 24`, i.e. GS alpha 0..128; `ALPHA_1` mode 0
 = 0x44, `(Cs - Cd) * As + Cd`; Z write off (`ZBUF.ZMSK`); frame alpha masked (FUN_0052EF40(1, 0)), restored after.
 The engine draws it after the city passes (`fs_color_filter`).
+
+## Texture names `none` / `nonresident`
+
+The texture dictionary's lookup (vtable 0x6271B8, slot +0x0C = FUN_002B9B88) creates a texture object on a miss
+(FUN_002B7038). It does not load `none` or `nonresident` from disk: `nonresident` becomes an 8 × 8 black texture
+(alpha 0x80) and `none`, like any name whose load fails, an 8 × 8 solid white one (255, 255, 255, alpha 0x80). Shader
+texture parameters a `.type` leaves unset are looked up as `none` (FUN_002AFC18), so such passes draw with white.
