@@ -398,7 +398,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       is there; the clear colour shows through), which exposes an upside-down skyscraper below the road, i.e. the
       city's mirrored reflection geometry. Every embedded mesh of the resident pack is drawn except two
       (0xFA3A0, a 100 m dome: the second sky-hat mesh; 0x4D2490, 20 vertices), and the `.ppf` packs carry no geometry (F-39):
-      open whether that ground is culled, wound the other way or drawn in an unhandled pass. Open: load it, and keep the mirrored geometry to a reflection pass)
+      the renderer culls nothing (`cull_mode: None`). The ground tiles there are 30 m squares (instance 0x4C2090
+      covers x 280..310, z 125..155) and no instance or placement covers x 280..310, z 95..125 at all; the scan finds
+      every 0x79FF88 / 0x7A00B8 tag at any 4-byte alignment, and the 7 unresolved placements (null or 0x7A0090-less
+      definitions) are elsewhere in the city. So the resident data has no ground for that tile. Open: where the game
+      gets it. Open: load it, and keep the mirrored geometry to a reflection pass)
 - [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
 - [ ] F-34 Remaining city shader types (`0x007A1FC8` tint, `0x007B21F8`, `water`, `road_reflector`, texture
       scroll/animation, light shafts, flare light maps, specular)
