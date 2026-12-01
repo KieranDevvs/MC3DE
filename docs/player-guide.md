@@ -1,0 +1,127 @@
+# MC3DE player guide
+
+MC3DE runs *Midnight Club 3: DUB Edition Remix* content natively on PC from **your own PAL disc**
+(SLES-53717). No game data ships with the project. This guide covers setup, controls, settings and troubleshooting.
+The port is unfinished: you can drive around the cities, but there is no career, race or front end yet
+(`docs/port-checklist.md` tracks what is done).
+
+## 1. Setup
+
+Requirements:
+- the .NET 10 SDK;
+- a Rust toolchain (stable, edition 2024);
+- a GPU with Vulkan, DX12, Metal or OpenGL;
+- about 10 GB free for the extracted disc and the exports;
+- ffmpeg on the PATH, only for the movies.
+
+1. Dump your disc to an `.iso` and put it in the repository root. It is git-ignored.
+2. Run the one-step setup:
+
+   ```
+   dotnet run --project src/MC3DE.Tool -- setup "<your image>.iso"
+   ```
+
+   It checks that the disc is the PAL release, extracts it to `game/`, and exports everything the engine loads to
+   `out/engine/` (cities, collision, audio, tunes, strings, cars). Other regions or builds are rejected with a
+   message. `--check-only` only validates the disc. A rerun keeps the files already extracted.
+3. Optional: the movies (several GB):
+
+   ```
+   dotnet run --project src/MC3DE.Tool -- movies game/VIDEO out/engine/movies --engine
+   ```
+
+4. Run the engine:
+
+   ```
+   cd engine
+   cargo run --release                                        # Atlanta at midnight, fly camera
+   cargo run --release -- tokyo_dusk_rainy --car vp_350z_04   # drive a car in Tokyo
+   cargo run --release -- --intro                             # the boot movies first
+   ```
+
+The engine finds `out/engine` by itself; `--data <dir>` or the `MC3_DATA` variable point elsewhere.
+
+## 2. Controls
+
+### Driving: keyboard
+
+The keyboard follows the game's own PC keyboard map (`pc_controls_keyboard_only.map`), plus WASD:
+
+| Action | Keys |
+|---|---|
+| Throttle / brake (reverse when stopped) | Up / Down, or W / S |
+| Steer | Left / Right, or A / D |
+| Handbrake | Space |
+| Stunt / lean (WEIGHT_XFER) | Left Shift |
+| Shift up / down (manual gearbox only) | E / Q |
+| Reset the car | R |
+
+### Driving: gamepad
+
+Gamepads use the PS2 control schemes A, B and C (`pad_scheme` setting, default A), as on the console:
+
+| Action | Scheme A | Scheme B | Scheme C |
+|---|---|---|---|
+| Gas | Cross | Cross | R1 |
+| Brake / reverse | Square | Square | L1 |
+| Extra throttle | Right stick up | Right stick up | — |
+| Steer | Left stick | Left stick | Left stick |
+| Handbrake | R1 | L3 | Cross |
+| Stunt / lean | L1 | L1 | Circle |
+
+With an Xbox-style pad, Cross is A, Square is X, Circle is B and Triangle is Y. Triangle (Y) also resets the car;
+that is an engine debug key.
+
+### Other keys
+
+| Key | Action |
+|---|---|
+| C | Chase / fly camera |
+| WASD, Q / E, right mouse, Shift | Fly camera: move, down / up, look, fast |
+| 1 – 4 | Atlanta, Detroit, San Diego, Tokyo |
+| T / Y | Cycle time of day / weather |
+| M / N | Next music track / music on-off |
+| F3 | Debug overlay (fps, car state, audio) |
+| P | Print the fly camera as a `--cam` argument |
+| Esc | Quit (during a movie it counts as a skip input) |
+
+Movies follow the game's skip rules:
+- The Rockstar logo cannot be skipped.
+- The SD logo skips on any input after 4 s.
+- The intro skips on any input after 0.5 s.
+- Other movies skip on Start or Cross after 0.5 s. On the keyboard these are P and Enter.
+
+## 3. Settings
+
+`settings.json` is in `%APPDATA%\MC3DE` on Windows, and in `$XDG_CONFIG_HOME/mc3de` or `~/.config/mc3de` elsewhere.
+The `MC3_SETTINGS` variable overrides the path. The file is written with the defaults on the first run; delete it to
+reset. Command-line options override it.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `width`, `height` | 1280, 720 | Window size |
+| `window_mode` | `windowed` | `windowed` or `borderless` |
+| `vsync` | true | Vertical sync |
+| `msaa` | 1 | 1 (off, as on the PS2) or 4 |
+| `render_scale` | 1.0 | Scene resolution, 0.25 – 2 |
+| `fxaa` | false | FXAA post filter |
+| `backend` | `auto` | `vulkan`, `dx12`, `metal` or `gl` |
+| `volume_master`, `volume_music`, `volume_effects` | 1.0 | Volume sliders on top of the game's own mix |
+| `mute` | false | No audio |
+| `manual_transmission` | false | Manual gearbox (the PS2 is always automatic) |
+| `pad_scheme` | `a` | PS2 control scheme for gamepads: `a`, `b` or `c` |
+| `steering_sensitivity` | 0 | The game's Steering Sensitivity option, −10 – 10 |
+
+## 4. Troubleshooting
+
+- **Setup rejects the disc**: only the PAL SLES-53717 disc is supported (checked by the SHA-1 of its executable).
+  The message says what did not match. Re-dump the disc if it should be that release.
+- **Black screen or no adapter**: try another backend with `--backend dx12`, `--backend vulkan` or `--backend gl`.
+  The engine has no DX11 backend; DX11-class GPUs run through Vulkan or GL.
+- **No sound**: check `mute` in the settings and the default output device. Without an output device the engine runs
+  silently.
+- **A movie does not play**: export it with the `movies` command above. The log names the missing file.
+- **Gamepad ignored**: the engine uses the first pad gilrs finds. Unknown pads get a default mapping, which the log
+  mentions.
+- **Crash**: a report with a backtrace is written to `mc3-crash.txt` beside the executable, or to the working
+  directory. Please include it when reporting a problem.

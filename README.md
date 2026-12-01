@@ -1,7 +1,8 @@
 # MC3DE
 
 A hobby project to see how far a native PC port of *Midnight Club 3: DUB Edition Remix* (PS2) can get,
-working in phases. See `docs/` for findings per phase.
+working in phases. See `docs/` for findings per phase, `docs/player-guide.md` for controls and settings, and
+`CONTRIBUTING.md` for how the project is put together.
 
 **This repository contains no game data or code.** You need your own disc dump. Place the `.iso` in
 the repo root (it is git-ignored), then run the one-step setup. It checks the disc is the PAL release

@@ -40,11 +40,12 @@ City variants: 1-4 switch city (Atlanta, Detroit, San Diego, Tokyo), T cycles ti
 the variants exported with `mc3de world`; fog and sky colour come from `out/assets/tune`).
 Audio: car engine (the car's `.td` layers, pitched by a simulated gearbox), tyre skids, impacts, gear shifts and random
 music tracks; M next track, N music on/off, `--mute` to disable, `--sound-check out.wav` renders a scripted run offline.
-Drive controls: W/S or Up/Down throttle and brake/reverse, A/D or Left/Right steer, Space handbrake, R reset, C toggles
-chase/fly camera. Gamepad: right/left trigger, left stick, A handbrake, Y reset.
+Drive controls (the game's PC keyboard map plus WASD): W/S or Up/Down throttle and brake/reverse, A/D or Left/Right steer,
+Space handbrake, Left Shift stunt, E/Q shift (manual gearbox setting), R reset, C toggles chase/fly camera. Gamepads go
+through the PS2 control scheme A/B/C (`pad_scheme`); Triangle/Y resets. See `docs/player-guide.md` for every key and setting.
 
-Driving uses Rapier (rigid bodies, city triangle-mesh collision) with its ray-cast vehicle as the initial handling
-model; the game's own drivetrain and tyre model (checklist X-08, V-02) replaces it later. Cars face **-Z**.
+Cars with a physics tune drive on the game's own simulation (`mc3::carsim`, checklist GU-06); Rapier moves and
+collides the body (city triangle-mesh collision). Cars face **-Z**.
 Physics runs at a fixed 60 Hz; the chase camera reads the game's `camTrackCS` tune (look-at height, approach
 rate, speed-dependent FOV and distance).
 `--backend vulkan|dx12|gl|metal` forces a graphics API (default: best available). wgpu has no DX11 backend;

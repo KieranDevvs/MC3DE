@@ -122,7 +122,8 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-20 HUD: the tachometer's vehicle-class-6 override (max RPM 12000, FUN_004B21C0 on table DAT_006E0170) is
       not applied (the class table is not exported); speedometer and tachometer are drawn in the manager's setup
       order (+0x28 then +0x2C), the per-frame draw order is not traced
-- [ ] GU-21 Local map: map zoom mode fixed to auto (3) (the player's saved option is not traced); zoom smoothing applied
+- [ ] GU-21 Local map: map zoom mode fixed to auto (3) (FUN_00286368 reads it at *(*(player+0x14)+0)+0x48; its
+      writer is not traced; the options reset FUN_004BC790 sets per-player fields +0x280..+0x2C0 to 1,1,1,2,1,2,0,1); zoom smoothing applied
       once per rendered frame (the game applies it per draw at its frame rate); the 2D border/mask transform
       (FUN_0052E5E0) assumed not to apply to the map quad; Tokyo has no rectangle yet (city manager +0x238); icons
       other than the player arrow (checkpoints, garages, opponents, cops) not drawn: they come from the career
@@ -722,5 +723,6 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] DOC-01 Format docs per decoded format (`docs/formats/`)
 - [x] DOC-02 Engine map (`docs/engine/overview.md`, `symbols.csv`)
 - [x] DOC-03 Engine README with the tooling -> engine asset contract (`engine/README.md`)
-- [ ] DOC-04 Player guide: setup, controls, settings, troubleshooting
-- [ ] DOC-05 Contributor guide: architecture, adding a format, adding an engine system, test data rules
+- [x] DOC-04 Player guide: setup, controls, settings, troubleshooting (`docs/player-guide.md`)
+- [x] DOC-05 Contributor guide: architecture, adding a format, adding an engine system, test data rules
+      (`CONTRIBUTING.md`)
