@@ -263,10 +263,17 @@ extracted tree): the shipped game loads the types already built, as memory image
 (`resources/prop/*.pck`, header word 0 = load address of file offset 0x80, pointers rebased as `ptr − word0 + 0x80`;
 FUN_003950A8 / 0x3951C0 are only the prop type's constructor / destructor). In a pack, a prop type is found by the
 pointer to its name at type +0x08 (e.g. `a_prop_race_flare_01x`: type at 0x90, one light); the light count is the
-byte at +0x97 and +0xB0 points to the 0xB0-byte definitions. Example definition (that flare): +0x00 vtable
-0x7B2140, +0x10 exponent 50, +0x14 range 20, +0x18 vec3 (0.16, −0.02, 0) (local offset, presumably), +0x30
-colour (1, 0.8, 0.8, 1), +0x40 / +0x50 / +0x60 / +0x70 further rgba sets (the `glow` / `cone` / `flare` /
-`reflection` values, order not confirmed), +0x84 100, +0x88 180, +0x94 2, +0xAC range² 400. Reading these from the
+byte at +0x97 and +0xB0 points to the 0xB0-byte definitions. The definition is a tune object (vtable 0x635A60, constructor FUN_005958E8, registration FUN_00595B18; on
+the disc it comes pre-built inside the pack): `type` s32 +0x0C, `intensity` f32 +0x10 (the strength exponent and
+ambient weight above; default 50), range f32 +0x14 (not a tune key: always the constructor's 20), two vec3 from the
+template's `matrix:` +0x18 / +0x24 (FUN_00595A60; the position and, presumably, the direction), `color` vec4 +0x30,
+`glow_color` +0x40, `cone_color` +0x50, `flare_color` +0x60, `reflection_color` +0x70, `draw_glow` bool +0x81,
+`draw_cone` +0x82, `draw_flare` +0x83, `decay_rate` +0x84 (100), `spot_angle` +0x88 (180), `spot_dropoff` +0x8C
+(1), `glow_offset` +0x90, `cone_size` +0x94 (2), `cone_intensity` +0x98 (1), `cone_offset` +0x9C, `flare_offset`
++0xA0, `flare_size` +0xA4 (1); after loading +0xAC = range² (FUN_00595DA8). The example flare has intensity 50,
+range 20, +0x18 = (0.16, −0.02, 0), colour (1, 0.8, 0.8). Instances (FUN_00259938, 0x24 bytes): definition +0x1C,
+grid cell +0x20, flags +0x22 = 5 (bit 0 active), plus bit 1 with probability 1/50 (rand % 50 == 0); FUN_00259A10
+places it. Reading these from the
 packs into the engine (and the city instance packs' prop types) is open (F-40).
 
 ### `tune/effects/<city>_<time>_<weather>.mccolorfilter`
