@@ -590,8 +590,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       0x57E2F0 / 0x586140, y −208 / −279 to −17), normally hidden by the road through the depth test, so it needs no
       separate pass; it only shows through the missing tile)
 - [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
-- [ ] F-34 Remaining city shader types (`0x007B21F8`, `water`, `road_reflector`, texture scroll/animation, light
-      shafts, flare light maps, specular) (done: `0x007A1FC8` is class 2, template-driven: template
+- [ ] F-34 Remaining city shader types (`water`, `road_reflector`, texture scroll/animation, light shafts, flare light
+      maps, specular) (done: `0x007B21F8` is class 0x14 (vtable 0x62F578), the brake-glow shader: setup FUN_003B9780
+      registers `brakeTemp` (default 0) in slot byte +0x30, and the draw FUN_003B9848 sets the base colour from it
+      (white at 0, then towards (1, 0.6, 0.5) and (1, 0.8, 0.6)) and uploads the light set with the ambient lerped by
+      brakeTemp² (FUN_002AE1D0, R-13); in packed city shaders the slot points into the caller's runtime array (as for
+      the light cards, GU-31), and at the registered 0 it is a plain textured draw, as exported; `0x007A1FC8` is class 2, template-driven: template
       (flags >> 15) & 0x7F from the table FUN_002B43E8 fills (0 city_facade … 5 hdr_object, 6 doublesided,
       7 double_sided_hdr_object, 8 doublesided_prop); `hdr_object`'s `basecolor %1..%4` tint is exported as the
       material colour factor (`CityMaterials.TemplateTint`). Open for class 2: hdr_object's alphablend / alpharef 45
