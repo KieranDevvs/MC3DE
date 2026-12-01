@@ -312,7 +312,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] X-21 Save data layout (memory card) and options
 - [ ] X-22 Replays and photo mode (if present), race editor
 - [ ] X-23 Split-screen and network (DNAS online, LAN) code paths
-- [ ] X-24 Random number generation and other determinism-relevant details
+- [x] X-24 Random number generation and other determinism-relevant details: one MSVC LCG on two seed words
+      (0x6D5550 simulation/sound, 0x6D5558 rand()), reset to 1 at 0x41D5A4, random races seeded from the frame
+      counter; frame step FUN_00433440 capped at 1/60 s with replay record/playback (docs/engine/overview.md)
 - [x] X-25 Text/tune file parser (`AgeText`/"type: a" format) generic rules for all tune types: field registry
       FUN_0055F7C0 (types 0 string .. 9 vec4, 10 nested), text reader FUN_0055FC78 (case-sensitive names, unknown
       fields skipped by line or block, missing fields keep constructor defaults), docs/formats/tune.md

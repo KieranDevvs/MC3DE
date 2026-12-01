@@ -107,3 +107,28 @@ City examples are summarised in `docs/formats/city.md`.
 - Name the shader IDs from the templates (match pass layouts and microcode names to classes).
 - Map the car/physics update called from `App_UpdateWorld` and the pad manager (input mapping for the port).
 - Follow `City_Fixup` fields to name the remaining city structures (`+0x0C` instance table, `+0x10`, `+0x18`).
+
+## Frame time and randomness (X-24)
+
+**Frame step (FUN_00433440, once per frame):** measured = (Count − last) · 3.390842e-09 s (EE Count at 294.912 MHz).
+With the quantise flag DAT_00618E4E (off by default) it is rounded up to 1/60, 1/30, 1/20 or 1/15 s. It is clamped
+to [DAT_00618E38 = 0.0001, DAT_00618E34 = 0.1] and scaled by DAT_00618E50 (1.0). The simulation step
+DAT_00618E20 is that value, except that it is capped at the fixed step DAT_00618E30 = 1/60 s (a shorter frame keeps
+its own length and sets DAT_00618E40); the state-2/3 main loop adds catch-up sub-steps for the remainder. Game time
+DAT_0070E524 accumulates the step, DAT_00618E28 = 1/step, and DAT_00618E3C counts frames. When the replay flags
+are set, the step is recorded (FUN_00430350) or played back (FUN_0042FE60) so replays reproduce the same steps
+(DAT_00618E4D stores it as a 16-bit fraction of a second). The engine's 60 Hz fixed-step accumulator (E-04) gives
+the same 1/60 s steps.
+
+**Random numbers:** one generator, the MSVC `rand()` LCG `seed = seed·0x343FD + 0x269EC3`,
+value `(seed >> 16) & 0x7FFF`, inlined everywhere, on two independent seed words:
+
+| Seed | Used by |
+|---|---|
+| DAT_006D5550 | simulation and sound: engine vibration jitter (0x262F64), wheel surface bumps (0x268860), car wrapper (0x2C4CDC..), audio warble, effects (56 readers) |
+| DAT_006D5558 | `rand()`: load-screen clip (0x1AC3D0), race and menu choices (67 readers) |
+
+Both start at 0 (BSS) and FUN at 0x41D5A4 resets both to 1. The random-race generator seeds DAT_006D5558 with the
+frame counter DAT_00618E3C (0x316DC4), so a generated race follows from the frame it was made on; nothing seeds
+from a clock. The engine keeps the two streams separate (`engine_sound::Lcg` for the simulation stream,
+`sound::GameRand` for `rand()`).

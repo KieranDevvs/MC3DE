@@ -188,7 +188,8 @@ pub struct DriveState {
     pub boost_duration: f32,
 }
 
-/// Game's shared LCG (MSVC rand) used for warble jitter (DAT_006d5550).
+/// The game's LCG (MSVC rand formula) on the simulation/sound seed DAT_006D5550: warble jitter, engine vibration,
+/// wheel surface bumps. `sound::GameRand` is the same formula on the `rand()` seed DAT_006D5558 (overview.md).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Lcg(pub u32);
 
