@@ -643,6 +643,8 @@ pub struct GameAudio {
     wind: Option<(engine_sound::WindAudio, ToneSet)>,
     /// Exhaust pop (audBackfire): model, pop voices, drone voices.
     backfire: Option<(engine_sound::Backfire, ToneSet, ToneSet)>,
+    /// Gear-change sounds (audGearshift): model and one tone set per entry, sharing one voice (+0x1C).
+    gearshift: Option<(engine_sound::Gearshift, Vec<ToneSet>, Option<usize>)>,
     /// The game's rand() for the effects (seed 0x6D5558 is shared by every caller; this one is the exhaust's own).
     fx_rand: GameRand,
     music: Music,
@@ -754,9 +756,14 @@ impl GameAudio {
             let drone = banks.tones(&b.backfire_sound_name, &b.bank_name);
             (engine_sound::Backfire::new(b), pop, drone)
         });
+        // Transmission upgrade level 0 (vehAudio +0x48[min(carcfg +0x5A, 2)], FUN_002D2478).
+        let gearshift = loaded.as_ref().and_then(|(_, va)| va.gearshifts.first().cloned()).map(|g| {
+            let tones = g.shifts.iter().map(|s| if s.sample.is_empty() { ToneSet { tones: Vec::new() } } else { banks.tones(&s.sample, &g.bank_name) }).collect();
+            (engine_sound::Gearshift::new(g), tones, None)
+        });
         let engine = loaded.map(|(e, _)| e);
         let music = Music::new(root);
-        GameAudio { audio, engine, tyres, collisions, wind, backfire, fx_rand: GameRand::new(0), music, last_speed: 0.0, impact_cooldown: 0.0, step_accum: 0.0 }
+        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, fx_rand: GameRand::new(0), music, last_speed: 0.0, impact_cooldown: 0.0, step_accum: 0.0 }
     }
 
     pub fn update(&mut self, car: Option<CarSoundState>, dt: f32) {
@@ -818,6 +825,16 @@ impl GameAudio {
                 Some(true) => drone.drive(&self.audio, 1.0, 1.0, 1.0),
                 Some(false) => drone.stop(&self.audio),
                 None => {}
+            }
+        }
+        // Gear-change sound (FUN_002D1070, gated by DAT_00616234 = 1).
+        if let (Some((g, tones, current)), Some(d)) = (&mut self.gearshift, car.drive) {
+            if let Some((i, volume)) = g.step(d.gear, crate::engine_sound::GAME_DT) {
+                if let Some(c) = current.take() {
+                    tones[c].stop(&self.audio);
+                }
+                tones[i].drive(&self.audio, volume, 1.0, 1.0);
+                *current = Some(i);
             }
         }
         self.last_speed = car.speed;

@@ -80,9 +80,18 @@ public sealed record WindAudio(string BankName, string Sample, float MinSpeed, f
 public sealed record BackfireAudio(string BankName, string UpshiftSoundName, float UpshiftVolumeBase, float UpshiftVolumeRatio,
     string DownshiftSoundName, string BackfireSoundName, float BackfireThrottle, float BackfireTriggerRpm, float BackfireCutoffRpm);
 
-public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadOnlyList<VehicleAudioLevel> Levels, IReadOnlyList<WheelAudio> Wheels, ImpactAudio? Impact, WindAudio? Wind = null, IReadOnlyList<BackfireAudio>? Backfires = null)
+/// <summary>
+/// Gear-change sounds (audGearshift, pack tag 0x7A1E98 at vehAudio +0x48[3], chosen by FUN_002D2478 as
+/// [min(carcfg +0x5A, 2)]): BankName +0x04, then ten 0x28-byte shifts from +0x24 (Sample 32 bytes, Volume +0x20,
+/// Delay +0x24): upshifts into game gears 3..7, then downshifts into gears 6..2 (audio.md "Gear shifts").
+/// </summary>
+public sealed record GearshiftAudio(string BankName, IReadOnlyList<GearshiftSound> Shifts);
+
+public sealed record GearshiftSound(string Sample, float Volume, float Delay);
+
+public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadOnlyList<VehicleAudioLevel> Levels, IReadOnlyList<WheelAudio> Wheels, ImpactAudio? Impact, WindAudio? Wind = null, IReadOnlyList<BackfireAudio>? Backfires = null, IReadOnlyList<GearshiftAudio>? Gearshifts = null)
 {
-    public const uint Tag = 0x007A1A28, EngineAudioTag = 0x007A1DF0, ParamsTag = 0x007A1A80, CurveTag = 0x0079E730, WheelTag = 0x007B0940, ImpactTag = 0x007ADED0, WindTag = 0x007A2440, BackfireTag = 0x007A2498;
+    public const uint Tag = 0x007A1A28, EngineAudioTag = 0x007A1DF0, ParamsTag = 0x007A1A80, CurveTag = 0x0079E730, WheelTag = 0x007B0940, ImpactTag = 0x007ADED0, WindTag = 0x007A2440, BackfireTag = 0x007A2498, GearshiftTag = 0x007A1E98;
 
     /// <summary>
     /// Reads the record. Packs built with the newer packing tool (most cars) use the tags above; the d_ variants
@@ -153,7 +162,20 @@ public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadO
                 backfires.Add(new BackfireAudio(Str(data, b + 4, 32), Str(data, b + 0x24, 32), F(data, b + 0x44), F(data, b + 0x48),
                     Str(data, b + 0x4C, 32), Str(data, b + 0x6C, 32), F(data, b + 0x8C), F(data, b + 0x90), F(data, b + 0x94)));
             }
-            return new VehicleAudio(data[o + 0x0C] != 0, ReadCurve(data, Ptr(o + 0x2C), Ptr, curveTag), levels, wheels, impact, wind, backfires);
+            var gearshifts = new List<GearshiftAudio>();
+            for (int l = 0; l < 3; l++)
+            {
+                int g = Ptr(o + 0x48 + l * 4);
+                if (!Is(g, GearshiftTag + delta) || g + 0x24 + 10 * 0x28 > data.Length) break;
+                var shifts = new List<GearshiftSound>();
+                for (int i = 0; i < 10; i++)
+                {
+                    int r = g + 0x24 + i * 0x28;
+                    shifts.Add(new GearshiftSound(Str(data, r, 32), F(data, r + 0x20), F(data, r + 0x24)));
+                }
+                gearshifts.Add(new GearshiftAudio(Str(data, g + 4, 32), shifts));
+            }
+            return new VehicleAudio(data[o + 0x0C] != 0, ReadCurve(data, Ptr(o + 0x2C), Ptr, curveTag), levels, wheels, impact, wind, backfires, gearshifts);
         }
         return null;
     }

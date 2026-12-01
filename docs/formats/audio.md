@@ -240,6 +240,17 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
     stopped and the name is non-empty; a playing drone stops unless the throttle is below `BackfireThrottle` and the
     RPM above `BackfireCutoffRPM`. FUN_00308D28 records gear changes (+0x14 = 1 up / 2 down, +0x18 gear) and forwards
     the gear to a sound-manager call; neither feeds the backfire.
+- **Gear shifts** (ported, `engine_sound::Gearshift`): vehAudio +0x48[3] holds audGearshift objects (tag 0x7A1E98;
+  FUN_002D2478 picks [min(carcfg +0x5A, 2)], [0] for single-level records): `BankName` +0x04, then ten 0x28-byte
+  entries from +0x24 (sample name 32 bytes, volume +0x20, delay +0x24 in seconds). The setup (0x2CFCD4, only when
+  DAT_00619B10[0x14] = 1, as for the backfire) builds runtime vehAudio +0x68 (FUN_002EC740: +0x10 entry = −1, +0x14
+  last gear = 1, one voice +0x1C; FUN_002EC840 sets its group and voice flag 8). Per frame FUN_002D1070 (gated by
+  DAT_00616234 = 1) passes the gear (sim +0x04 → +0x14 trans → +0x14) to FUN_002ECA08: on a change into gear g ≥ 2,
+  an upshift into g = 3..7 picks entry g − 3 and a downshift into g = 6..2 picks entry 11 − g (anything else −1);
+  the timer +0x0C takes that entry's delay. FUN_002EC890 then takes dt off the timer (from the change frame on);
+  when it drops below 0 and the name is non-empty it stops the voice if playing, sets the sample, pitch 1.0 and the
+  entry's volume and plays it, then clears the entry. Its stop request (vehAudio +0x13 and throttle > 1.0) never
+  holds. The packs typically use `GEAR_1` / `GEAR_2` samples with volume 0.25 and delay 0.2.
 - `tune/vehicle/fire.audfire` (`audFire`, FUN_0056F6F0): `SoundName` +0x24, `StartVolume` +0x44, `EndVolume`
   +0x48, `StartPitch` +0x4C, `EndPitch` +0x50.
 - Shared base of the vehicle audio tunes (FUN_0056FBD8, called first by each class's registration): `BankName`

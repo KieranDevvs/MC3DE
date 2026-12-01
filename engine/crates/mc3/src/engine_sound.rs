@@ -152,6 +152,82 @@ pub struct VehicleAudio {
     /// audBackfire per engine upgrade level (vehAudio +0x54[3]).
     #[serde(default)]
     pub backfires: Vec<BackfireAudio>,
+    /// audGearshift per transmission upgrade level (vehAudio +0x48[3]).
+    #[serde(default)]
+    pub gearshifts: Vec<GearshiftAudio>,
+}
+
+/// Gear-change sounds (audGearshift, vehAudio +0x48; audio.md "Gear shifts").
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct GearshiftAudio {
+    pub bank_name: String,
+    /// Upshifts into game gears 3..7 (entries 0..4), then downshifts into gears 6..2 (entries 5..9).
+    pub shifts: Vec<GearshiftSound>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct GearshiftSound {
+    pub sample: String,
+    pub volume: f32,
+    pub delay: f32,
+}
+
+/// The gear-shift object (runtime vehAudio +0x68, FUN_002EC740): FUN_002ECA08 picks a sound on a gear change and
+/// FUN_002EC890 plays it after its delay.
+#[derive(Clone, Debug)]
+pub struct Gearshift {
+    pub data: GearshiftAudio,
+    /// +0x0C delay timer, +0x10 pending entry (−1 none), +0x14 last gear (constructor 1).
+    timer: f32,
+    pending: i32,
+    last_gear: i32,
+}
+
+impl Gearshift {
+    pub fn new(data: GearshiftAudio) -> Self {
+        Gearshift { data, timer: 0.0, pending: -1, last_gear: 1 }
+    }
+
+    /// FUN_002ECA08: the entry for a change into `gear` (game numbering, 2 = first), or −1.
+    fn entry(gear: i32, last: i32) -> i32 {
+        if last < gear {
+            match gear {
+                3..=7 => gear - 3,
+                _ => -1,
+            }
+        } else {
+            match gear {
+                2..=6 => 11 - gear,
+                _ => -1,
+            }
+        }
+    }
+
+    /// One frame: FUN_002ECA08(gear) then FUN_002EC890. Returns (entry, volume) of a sound to start (pitch 1.0; a
+    /// playing one is stopped first). The stop request (vehAudio +0x13 and throttle > DAT_00616240 = 1.0) never holds.
+    pub fn step(&mut self, gear: i32, dt: f32) -> Option<(usize, f32)> {
+        if gear != self.last_gear && 2 <= gear {
+            self.pending = Self::entry(gear, self.last_gear);
+            self.timer = match self.data.shifts.get(self.pending.max(0) as usize) {
+                Some(s) if 0 <= self.pending => s.delay,
+                _ => 0.0,
+            };
+        }
+        self.last_gear = gear;
+        if self.pending < 0 {
+            return None;
+        }
+        self.timer -= dt;
+        if 0.0 <= self.timer {
+            return None;
+        }
+        let i = self.pending as usize;
+        self.pending = -1;
+        self.timer = 0.0;
+        self.data.shifts.get(i).filter(|s| !s.sample.is_empty()).map(|s| (i, s.volume))
+    }
 }
 
 /// Exhaust pop / backfire tune (audBackfire, vehAudio +0x54; audio.md "Backfire").
@@ -769,7 +845,7 @@ mod tests {
                 turbo_max_gain: 0.9, wheelie_pitch_boost: 1.75, idle_rpm_mode: 0, max_rpm_mode: 0, last_gear_rpm_mode: 1,
             },
         };
-        let mut v = VehicleEngineSound::new(VehicleAudio { single_level: true, rev_curve: None, levels: vec![level], wheels: Vec::new(), impact: None, wind: None, backfires: Vec::new() }, 0);
+        let mut v = VehicleEngineSound::new(VehicleAudio { single_level: true, rev_curve: None, levels: vec![level], wheels: Vec::new(), impact: None, wind: None, backfires: Vec::new(), gearshifts: Vec::new() }, 0);
         let mut d = drive();
         v.update(&d, GAME_DT);
         d.gear = 3;
@@ -822,6 +898,25 @@ mod wind_tests {
         assert!((b.flame - (1.0 - 9.0 * dt)).abs() < 1e-6);
         assert_eq!(b.audio_step(0.0, 3000.0, false), BackfireOut { pop: Some(0.8), drone: None });
         assert_eq!(b.audio_step(0.0, 3000.0, false), BackfireOut::default());
+    }
+
+    #[test]
+    fn gearshift_picks_up_and_down_entries_after_the_delay() {
+        let shifts = (0..10).map(|i| GearshiftSound { sample: format!("G:{i}"), volume: 0.1 * i as f32, delay: 0.04 }).collect();
+        let mut g = Gearshift::new(GearshiftAudio { bank_name: "G".into(), shifts });
+        let dt = 1.0 / 60.0;
+        // Neutral to first: no entry for gear 2 going up.
+        assert_eq!(g.step(2, dt), None);
+        // Into second: entry 0 after its 0.04 s delay (decremented from the change frame on).
+        assert_eq!(g.step(3, dt), None);
+        assert_eq!(g.step(3, dt), None);
+        assert_eq!(g.step(3, dt), Some((0, 0.0)));
+        assert_eq!(g.step(3, dt), None);
+        // Down into gear 2 plays entry 9; into 6 plays entry 5.
+        assert_eq!(Gearshift::entry(2, 3), 9);
+        assert_eq!(Gearshift::entry(6, 7), 5);
+        assert_eq!(Gearshift::entry(7, 6), 4);
+        assert_eq!(Gearshift::entry(8, 7), -1);
     }
 
     #[test]
