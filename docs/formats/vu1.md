@@ -57,10 +57,22 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
     supplies** (texture, blend, test). Mem 40 bit 0 selects a two-pass variant (0x19A).
 - 0x127..0x170: optional fog. When mem 40.z bit 0 / vi4 bit 3 is set, the per-vertex fog is (w − mem 32.x) ×
   32.y, clamped to [32.z, 32.w], and written into the vertices' w (`ftoi4`).
-- Ruled out as the source of mem 768..779:
-  - The `.type` draw FUN_002A64D8 uploads to VU address 0x300 with UNPACK V3-32 (`0x68000300 | 4n << 16`),
-    but that is n 4 × 3 bone matrices (memcpy of n × 0x30 bytes, or FUN_0058EBC0's skinning matrices).
-  - The constant `ori …, 0x300` at 0x3BAACC is a flag mask, not a VIF code.
-  - The pass registers probably use a computed VIF address.
-- Open: which register values the EE uploads to mem 768..779 for the car paint passes (texture, ALPHA, TEST).
-  That decides how the paint map (%0), lightMap (%1) and envMap (%2) combine (GU-12 / R-11).
+- **EE side: the carpaint shader class** (shader type 4, vtable 0x62E968, fixed up by `Shader_FixupLayered`).
+  - The setup method +0x24 FUN_003B6790 registers four named parameters, with defaults:
+    `CarPaintEnvScale` 0, `CarPaintFresnelMin` 0.2, `CarPaintFresnelMax` 0.9, `CarPaintFresnelScale` 0.99. It
+    keeps their slots in bytes +0x30..+0x33.
+  - The draw setup +0x3C FUN_003B68D8 writes, for each texture of each layer (texture +4 kind 0 or 1), four A+D
+    quads: TEX0_1 (reg 6) = texture +0x90 (kind 1: +0x38), TEX1_1 (0x14) = +0x88 (+0x28), CLAMP_1 (8) = byte
+    +0x85 (+0x30), MIPTBP1_1 (0x34) = +0x98 (kind 1: CLAMP again).
+  - Twelve quads are uploaded with `UNPACK V4-32` 0x6C0C4300 to **VU mem 0x300 = 768..779** (TOPS-relative):
+    one set per pass. So **pass n uses texture n of the shader**; only the texture changes.
+  - Parameters → **mem 53** (0x6C014035): (EnvScale, FresnelMin, FresnelMax, FresnelScale) from the instance's
+    parameter array.
+  - Flags → mem 40 (DAT_0061632C, DAT_00616313).
+  - Eight quads at 0x6BEB80 → mem 43..50: the batch clip planes used at 0x4C.
+- Rereading the per-vertex loop with these names:
+  - The reflection coordinates are scaled by `CarPaintEnvScale` (mem 53.x).
+  - The clamped term vf5.w = view z × `CarPaintFresnelScale`, clamped to [`FresnelMin`, `FresnelMax`], is a
+    **Fresnel factor** stored with each vertex (sq.w 43(vi5)), not fog.
+- Open: how each pass blends (ALPHA / TEST are not in the per-pass quads, so they are set once by FUN_002B2118 /
+  the shader's state), and how the Fresnel value is used (likely as the alpha of a pass) (GU-12 / R-11).

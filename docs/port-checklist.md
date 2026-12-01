@@ -180,8 +180,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       `carpaint_3pass_dc` samples with reflection texgen. The static part is fully traced (customisation.md):
       a 64² radial index ramp whose CLUT is the job's two-stop gradient, drawn centred with the type's inset. The
       reflected city lights are drawn on top. Not ported: the clear (`none` is an image-less texture, FUN_002B7038),
-      enamel's empty sprite and the VU microcode's combine are untraced (`carpaint_3pass_dc` = VU1 program 13, vu1.md), so paint
-      stays a preview colour (R-11)
+      enamel's empty sprite and the VU microcode's combine are untraced (`carpaint_3pass_dc` = VU1 program 13, vu1.md: pass n draws
+      texture n with the same lit colour and env-scaled reflection UVs; a Fresnel term from CarPaintFresnel*; the
+      blend per pass is open), so paint stays a preview colour (R-11)
 
 ## Done: Hear the Game
 
