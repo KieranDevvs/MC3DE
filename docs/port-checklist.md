@@ -266,9 +266,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [x] F-72 Race info (`.rinf` 927), autocross (`.autox`), resets (`.reset`): all three readers traced (race.md);
       `.reset` parsed by the engine and used for the spawn; using race info and autocross times waits on race logic
       (X-12); the full race record comes from `.locinf` (F-75)
-- [ ] F-73 Career progression (`tune/progress/*.progress`, `flow.progress`, `.mediator`, rewards, rubber-banding,
-      dynamic difficulty) (partial: all career tunes, `<city>.progress` and `tasks.progress` readers traced
-      (progress.md); `definitions.rewards` / `definitions.rubberbanding` readers open)
+- [x] F-73 Career progression (`tune/progress/*.progress`, `flow.progress`, `.mediator`, rewards, rubber-banding,
+      dynamic difficulty): every file's reader traced (progress.md); the career logic using them is X-13, rubber
+      banding at run time X-11
 - [x] F-74 Unlock/condition files (`*unlocked`, `100percent*`, side quests, clubs, tutorials, `.conditions`):
       `tune.conditions` (cruise time-of-day / weather), `unlockingrules.csv` (type tables, OR-of-AND evaluation,
       condition tests), `tune.sidequests` and the task scripts (Tournament / TokyoTournament clubs, CareerStart,

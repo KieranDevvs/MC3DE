@@ -166,10 +166,21 @@ All `type: a` tunes (tune.md); fields with their registration function and offse
 - `tasks.progress` (FUN_004D2A68 → FUN_004D2B10): `Tasks { <type> <instance> … }`: pairs whose type the task
   registry knows (FUN_004D3980) are added (instance name +0x44 list, lookup tables +0x2C / +0x38 / +0x14, count
   u16 +0x52); unknown types are skipped.
-- `definitions.rewards` (`MoneyRewards { Set <name> { <career order> <low> <high> … } … }` and more) and
-  `definitions.rubberbanding` (`<flow> { Set { CareerOrder n RubberBand { ThrottleLimit MinDist MaxDist
-  MinThrottle BehindMaxThrottle MinSpeed BehindMinDist BehindMaxDist AheadDistOffsets {…} … } } }`): readers
-  not traced yet.
+- `definitions.rewards` (folder `tune/progress`, name `definitions`; FUN_004CF338):
+  - `MoneyRewards { Set <name> { <career order> <low> <high> … } … }` (FUN_004CF3F8): sets of 16 bytes at +0x0C,
+    each a list of 12-byte (s32 career order, f32 low, f32 high) rows.
+  - `Rounding { <dollar amount> <round to multiple of> … }`.
+  - `IndividualRewards { Item <name> { StringTableId <key> UnlockingId <id> [SubType vehicle | …] … } … }`
+    (FUN_004CF848): string key +0x0C, unlocking id +0x10 (registered with the unlocker, FUN_004D4158), subtype
+    +0x14 (0 = none, 1 = `vehicle`, then `vehicleparts`, `vehiclepaint`, `vehicleperformance`); a vehicle item
+    adds `CashValue` s32 +0x18 and `ConfigFile` +0x1C.
+- `definitions.rubberbanding` (FUN_004D01F8 → FUN_004D02A0): up to four flow blocks `<flow> { Set { CareerOrder n
+  RubberBand { … } } … }` (flows named in the file: `MainFlow`, `SideQuests`, `FillerRaces`,
+  `FollowAndRaceToStart`). In a `RubberBand` every key is optional but they must come in this order:
+  `ThrottleLimit`, `MinDist`, `MaxDist`, `MinThrottle`, `BehindMaxThrottle`, `MinSpeed`, `BehindMinDist`,
+  `BehindMaxDist`, `AheadDistOffsets { ≤ 8 values }`, `BehindDistOffsets { ≤ 8 values }`,
+  `OutsideTrafficThresholdSpeed`, `OutsideTrafficPenalty` (the file's comment block explains each). Each set is a
+  0x6C-byte record (career order u8 first), appended per flow and then sorted.
 
 ## Open
 
