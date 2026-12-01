@@ -637,6 +637,8 @@ pub struct GameAudio {
     engine: Option<EngineSound>,
     tyres: Option<TyreSound>,
     collisions: Option<CollisionSound>,
+    /// Wind noise (audWind) and its loop.
+    wind: Option<(engine_sound::WindAudio, ToneSet)>,
     music: Music,
     last_speed: f32,
     impact_cooldown: f32,
@@ -649,6 +651,8 @@ pub struct GameAudio {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CarSoundState {
     pub speed: f32,
+    /// |body velocity| (m/s): the wind's speed input (FUN_002D1450).
+    pub body_speed: f32,
     pub lateral_speed: f32,
     pub throttle: f32,
     /// Distance from the listener (camera) to the car, in metres.
@@ -727,9 +731,13 @@ impl GameAudio {
         // Tyre level 0 (vehAudio +0x30[min(cfg +0x5E, 2)]); upgrades are not wired yet.
         let tyres = loaded.as_ref().and_then(|(_, va)| va.wheels.first().cloned()).map(|w| TyreSound::new(w, &mut banks, root));
         let collisions = loaded.as_ref().and_then(|(_, va)| va.impact.clone()).map(|i| CollisionSound::new(i, &mut banks));
+        let wind = loaded.as_ref().and_then(|(_, va)| va.wind.clone()).map(|w| {
+            let tones = banks.tones(&w.sample, &w.bank_name);
+            (w, tones)
+        });
         let engine = loaded.map(|(e, _)| e);
         let music = Music::new(root);
-        GameAudio { audio, engine, tyres, collisions, music, last_speed: 0.0, impact_cooldown: 0.0, step_accum: 0.0 }
+        GameAudio { audio, engine, tyres, collisions, wind, music, last_speed: 0.0, impact_cooldown: 0.0, step_accum: 0.0 }
     }
 
     pub fn update(&mut self, car: Option<CarSoundState>, dt: f32) {
@@ -767,6 +775,13 @@ impl GameAudio {
             }
             c.update(&self.audio, car.speed.abs(), car.listener_distance);
         }
+        // Wind (FUN_00571298 via FUN_002D1450, once per frame).
+        if let Some((w, tones)) = &mut self.wind {
+            match w.volume(car.body_speed) {
+                Some(v) => tones.drive(&self.audio, v, 1.0, 1.0),
+                None => tones.stop(&self.audio),
+            }
+        }
         self.last_speed = car.speed;
     }
 
@@ -786,7 +801,7 @@ impl GameAudio {
                 _ => (0.6, 9.0),
             };
             speed = if t < 6.0 { (speed + 7.0 * dt).min(40.0) } else if t < 9.5 { speed - 3.0 * dt } else { 0.0 };
-            game.update(Some(CarSoundState { speed, lateral_speed: lateral, throttle, listener_distance: 6.0, drive: None, wheels: None }), dt);
+            game.update(Some(CarSoundState { speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, drive: None, wheels: None }), dt);
             pcm.extend(game.audio.render_offline(dt, rate));
         }
         let mut bytes = Vec::with_capacity(44 + pcm.len() * 2);

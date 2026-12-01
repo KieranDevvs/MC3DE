@@ -146,6 +146,29 @@ pub struct VehicleAudio {
     pub wheels: Vec<crate::wheel_sound::WheelAudio>,
     #[serde(default)]
     pub impact: Option<crate::impact_sound::ImpactAudio>,
+    /// audWind (vehAudio +0x20).
+    #[serde(default)]
+    pub wind: Option<WindAudio>,
+}
+
+/// Wind noise (audWind, vehAudio +0x20; audio.md "Wind").
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct WindAudio {
+    pub bank_name: String,
+    pub sample: String,
+    pub min_speed: f32,
+    pub max_speed: f32,
+    pub max_speed_volume: f32,
+}
+
+impl WindAudio {
+    /// FUN_00571298: with s = |body velocity| (m/s, FUN_002D1450), the loop plays above MinSpeed at
+    /// min((s − MinSpeed) / (MaxSpeed − MinSpeed), 1) · MaxSpeedVolume and stops at or below it. The `VolumeCurve`
+    /// block is evaluated (FUN_0044BD40) but its result is not used.
+    pub fn volume(&self, speed: f32) -> Option<f32> {
+        (self.min_speed < speed).then(|| ((speed - self.min_speed) / (self.max_speed - self.min_speed)).min(1.0) * self.max_speed_volume)
+    }
 }
 
 impl VehicleAudio {
@@ -651,7 +674,7 @@ mod tests {
                 turbo_max_gain: 0.9, wheelie_pitch_boost: 1.75, idle_rpm_mode: 0, max_rpm_mode: 0, last_gear_rpm_mode: 1,
             },
         };
-        let mut v = VehicleEngineSound::new(VehicleAudio { single_level: true, rev_curve: None, levels: vec![level], wheels: Vec::new(), impact: None }, 0);
+        let mut v = VehicleEngineSound::new(VehicleAudio { single_level: true, rev_curve: None, levels: vec![level], wheels: Vec::new(), impact: None, wind: None }, 0);
         let mut d = drive();
         v.update(&d, GAME_DT);
         d.gear = 3;
@@ -661,5 +684,18 @@ mod tests {
             v.update(&d, GAME_DT);
         }
         assert_eq!(v.shift_state, 3);
+    }
+}
+
+#[cfg(test)]
+mod wind_tests {
+    use super::*;
+
+    #[test]
+    fn wind_is_silent_below_min_speed_and_linear_up_to_max() {
+        let w = WindAudio { bank_name: "Wind".into(), sample: "Wind:WINDNOISE".into(), min_speed: 25.0, max_speed: 190.0, max_speed_volume: 1.0 };
+        assert_eq!(w.volume(25.0), None);
+        assert!((w.volume(107.5).unwrap() - 0.5).abs() < 1e-5);
+        assert_eq!(w.volume(300.0), Some(1.0));
     }
 }

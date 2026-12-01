@@ -67,9 +67,15 @@ public sealed record ImpactTier(string SoundName, float MinVolume, float MaxVolu
 /// </summary>
 public sealed record ImpactAudio(string ExplodeSound, string ScrapeSound, IReadOnlyList<ImpactTier> Tiers);
 
-public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadOnlyList<VehicleAudioLevel> Levels, IReadOnlyList<WheelAudio> Wheels, ImpactAudio? Impact)
+/// <summary>
+/// Wind noise (audWind, pack tag 0x7A2440 at vehAudio +0x20; registration FUN_005713D0, runtime vtable 0x635170):
+/// BankName +0x04, Sample +0x24, MinSpeed +0x44, MaxSpeed +0x48, MaxSpeedVolume +0x4C (m/s; audio.md "Wind").
+/// </summary>
+public sealed record WindAudio(string BankName, string Sample, float MinSpeed, float MaxSpeed, float MaxSpeedVolume);
+
+public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadOnlyList<VehicleAudioLevel> Levels, IReadOnlyList<WheelAudio> Wheels, ImpactAudio? Impact, WindAudio? Wind = null)
 {
-    public const uint Tag = 0x007A1A28, EngineAudioTag = 0x007A1DF0, ParamsTag = 0x007A1A80, CurveTag = 0x0079E730, WheelTag = 0x007B0940, ImpactTag = 0x007ADED0;
+    public const uint Tag = 0x007A1A28, EngineAudioTag = 0x007A1DF0, ParamsTag = 0x007A1A80, CurveTag = 0x0079E730, WheelTag = 0x007B0940, ImpactTag = 0x007ADED0, WindTag = 0x007A2440;
 
     /// <summary>
     /// Reads the record. Packs built with the newer packing tool (most cars) use the tags above; the d_ variants
@@ -128,7 +134,11 @@ public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadO
                 }
                 impact = new ImpactAudio(Str(data, im + 4, 32), Str(data, im + 0x24, 32), list);
             }
-            return new VehicleAudio(data[o + 0x0C] != 0, ReadCurve(data, Ptr(o + 0x2C), Ptr, curveTag), levels, wheels, impact);
+            WindAudio? wind = null;
+            int wd = Ptr(o + 0x20);
+            if (Is(wd, WindTag + delta))
+                wind = new WindAudio(Str(data, wd + 4, 32), Str(data, wd + 0x24, 32), F(data, wd + 0x44), F(data, wd + 0x48), F(data, wd + 0x4C));
+            return new VehicleAudio(data[o + 0x0C] != 0, ReadCurve(data, Ptr(o + 0x2C), Ptr, curveTag), levels, wheels, impact, wind);
         }
         return null;
     }

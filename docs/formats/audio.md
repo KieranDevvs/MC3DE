@@ -224,6 +224,13 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
 - Shared base of the vehicle audio tunes (FUN_0056FBD8, called first by each class's registration): `BankName`
   string +0x04.
 - `tune/vehicle/horn*.audhorn` (`audHorn`, FUN_0056FA00): base, `Sample` +0x24, `Volume` +0x44.
+- **Wind** (ported, `engine_sound::WindAudio`): each car pack's vehAudio +0x20 is an audWind object (tag 0x7A2440,
+  runtime vtable 0x635170). Per frame FUN_002D1450 sets its speed to |body velocity| (m/s; car → +0x68 collider →
+  +0x0C body, +0x40) and calls the update FUN_00571298: above `MinSpeed` the loop plays at
+  min((s − MinSpeed) / (MaxSpeed − MinSpeed), 1) · `MaxSpeedVolume` (FUN_0044A638, started when stopped); at or
+  below it the loop stops. The `VolumeCurve` is evaluated (FUN_0044BD40) but the result is not used. Vehicle
+  audio record layout (vp pack, tag 0x7A1A28): +0x18 audImpact, +0x1C / +0x3C.. suspension hydraulics sounds, +0x20
+  audWind, +0x28 audBigAir (tag 0x7B0868), +0x30 audWheel ×3, +0x48 gearshift ×3, +0x54 backfire ×3.
 - `tune/vehicle/wind.audwind` (`audWind`, FUN_005713D0): base, `Sample` +0x24, `MinSpeed` +0x44, `MaxSpeed` +0x48,
   `MaxSpeedVolume` +0x4C. Its `VolumeCurve { MinX MaxX MinY MaxY Series0 {…} … }` block and `audBigAir`'s
   `Series0..7` are curve objects. Curve (FUN_00205040): `MinX` +0x04, `MinY` +0x08, `MaxX` +0x0C, `MaxY` +0x10 (f32), then
