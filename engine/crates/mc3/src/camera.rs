@@ -18,9 +18,8 @@ pub fn look_to_rh(eye: Vec3, dir: Vec3, up: Vec3) -> Mat4 {
 }
 
 /// Right-handed perspective projection with a 0..1 depth range (wgpu/D3D/Vulkan convention).
-/// Camera near plane: the root camera constructor FUN_0031EC58 sets +0x8C = 0.5 (with FOV 65 and far 600); the
-/// projection FUN_0031EE38 → FUN_005311F0 passes it as the near distance. The far plane stays large here (GU-07).
-pub const NEAR: f32 = 0.5;
+/// The player cameras pass their own near / far (+0x8C / +0x90) to it: the root constructor FUN_0031EC58 sets 0.5 /
+/// 600, the tracker constructors FUN_005917F8 (chase) and FUN_00591200 (POV base) 1.0 / 1600, then the tune files.
 
 pub fn perspective_rh(fov_y: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
     let h = 1.0 / (fov_y * 0.5).tan();
@@ -56,6 +55,8 @@ impl FlyCamera {
 pub struct ChaseTune {
     pub blend_time: f32,   // BlendTime +0x80 (base default 1.2): a switch to this camera blends over it (K-01)
     pub blend_goal: f32,   // BlendGoal +0x84 (1.0)
+    pub camera_near: f32,  // CameraNear +0x8C (FUN_005917F8: 1.0; the POV post-load forces 0.1)
+    pub camera_far: f32,   // CameraFar +0x90 (FUN_005917F8 / FUN_00591200: 1600)
     pub approach_on: bool, // ApproachOn +0xAC
     pub app_app_on: bool,  // AppAppOn +0xB0
     pub app_rot: f32,      // AppRot +0xB4
@@ -98,6 +99,8 @@ impl ChaseTune {
         ChaseTune {
             blend_time: t.f32("BlendTime", 0.33),
             blend_goal: t.f32("BlendGoal", 1.0),
+            camera_near: t.f32("CameraNear", 1.0),
+            camera_far: t.f32("CameraFar", 1600.0),
             approach_on: t.f32("ApproachOn", 1.0) != 0.0,
             app_app_on: t.f32("AppAppOn", 1.0) != 0.0,
             app_rot: t.f32("AppRot", 60.0),
@@ -401,7 +404,7 @@ impl ChaseCamera {
 
     /// FUN_00593620, CollideType 1: sweep a sphere from the look-at to the camera and keep the rendered camera in
     /// front of the first hit, easing the distance in at 0.3 per frame (or at MinAppXZPos/s outward).
-    /// The sweep radius is the near-plane extent, viewport +0x13C·|(+0x144, +0x148)| = NEAR·|(t·aspect, t)| with
+    /// The sweep radius is the near-plane extent, viewport +0x13C·|(+0x144, +0x148)| = near·|(t·aspect, t)| with
     /// t = tan(fov/2), plus CollideFudge (+0x174).
     pub fn collide(&mut self, cast: Option<CameraCast>, dt: f32) {
         self.render_position = self.position;
@@ -425,7 +428,7 @@ impl ChaseCamera {
             self.collide_dist = len;
         }
         let ty = (self.fov.to_radians() * 0.5).tan();
-        let radius = NEAR * (ty * ty + (ty * self.aspect).powi(2)).sqrt() + self.tune.collide_fudge;
+        let radius = self.tune.camera_near * (ty * ty + (ty * self.aspect).powi(2)).sqrt() + self.tune.collide_fudge;
         let rate = self.tune.min_app_xz;
         let toward = |cur: f32, want: f32| -> f32 {
             if rate <= 0.0 || want <= cur {
@@ -669,8 +672,9 @@ impl ChaseCamera {
 
     /// The camera matrices for an explicit view frame (the transition camera).
     pub fn matrices_with_up(&self, aspect: f32, position: Vec3, forward: Vec3, up: Vec3) -> (Mat4, Mat4, Vec3) {
-        let near = if self.pov.is_some() { POV_NEAR } else { NEAR };
-        (perspective_rh(self.fov.to_radians(), aspect, near, 20000.0), look_to_rh(position, forward, up), position)
+        // The camera's near / far (+0x8C / +0x90) go to the projection (FUN_0031EE38 → FUN_005311F0).
+        let near = if self.pov.is_some() { POV_NEAR } else { self.tune.camera_near };
+        (perspective_rh(self.fov.to_radians(), aspect, near, self.tune.camera_far), look_to_rh(position, forward, up), position)
     }
 }
 

@@ -152,6 +152,12 @@ widescreen option, flag at 0x715A34) sets `DAT_0061C318 = (16/9 or 4/3) · DAT_0
 height / width), so the aspect is the display's: widescreen keeps the vertical FOV and widens the horizontal one.
 The engine does the same with the window's aspect (camera.rs `perspective_rh`).
 
+The tracker constructors override the root values: FUN_005917F8 (camTrack base) sets FOV +0x88 = 60, near +0x8C =
+1.0, far +0x90 = 1600; FUN_00591200 (POV base) FOV 60, near 3.0, far 1600. The chase tunes set no CameraNear /
+CameraFar, so chase1..4 use near 1.0 and far 1600; the `_reverse` tunes set 0.5 / 1600 and the POV tunes 0.1 / 1600
+(the POV post-load forces near 0.1). Ported: `ChaseTune::camera_near` / `camera_far` in the projection and the
+collision sweep radius.
+
 Camera root constructor FUN_0031EC58: FOV +0x88 = 65, near +0x8C = 0.5, far +0x90 = 600, aspect +0x94 = 0 (use
 the viewport's); FUN_0031EE38 passes them to FUN_005311F0 when the camera has a viewport (+0x78). camTrack's
 constructor FUN_005917F8 sets CollideType 1, CollideFudge (+0x174) 0.1, CollideHeight 0.5. The collision radius is

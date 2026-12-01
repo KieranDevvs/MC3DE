@@ -112,15 +112,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       stick through the PS2 map (DVC 9 KEY 1, up = negative). The action XOR mask byte is 0: only the binding
       constructor FUN_0050AF78 writes it (it zeroes all four bytes of the 40 actions), and nothing in the
       controller code writes it again
-- [ ] GU-07 Chase camera: the traced camTrackCS path is ported (docs/formats/camera.md: sense of speed, hill pitch,
+- [x] GU-07 Chase camera: the traced camTrackCS path is ported (docs/formats/camera.md: sense of speed, hill pitch,
       goal incl. the airborne velocity direction, approach rates, position/angle smoothing, near/far limit,
       collision). ReverseOn and MinMaxOn are 0 in all 496 shipped tunes, so those stages never run. The base reset
       (0x591048) sets +0x154 FOV offset = 0 and +0x158 distance scale = 1, and the constructor FUN_005917F8 / reset
       0x591C18 zero +0x1B4 (no other writers). The FOV is vertical with the display aspect (FUN_005311F0 /
-      FUN_00527DE0, camera.md "Projection"). The collision sweep radius is
-      traced (near 0.5 from FUN_0031EC58 · |(tan·aspect, tan)| + CollideFudge, default 0.1). The jolt is inert in
-      play (its timer +0x150 is never started for these cameras, camera.md). Open: the far plane (600 in FUN_0031EC58; the engine keeps
-      20 km until the city's own draw-distance handling is traced)
+      FUN_00527DE0, camera.md "Projection"). Near / far planes: the camera's own +0x8C / +0x90 (FUN_005917F8: 1.0 /
+      1600 for chase1..4; reverse tunes 0.5 / 1600; POV 0.1 / 1600), also used for the collision sweep radius
+      (near · |(tan·aspect, tan)| + CollideFudge). The jolt is inert in play (its timer +0x150 is never started for
+      these cameras, camera.md)
 - [ ] GU-08 Fog (now traced, city.md: FUN_00257D78 / FUN_002AE4F8): linear from `fog_start` to `fog_end`, capped at
       `fog_clamp` (the earlier 1 − clamp scale was wrong); every city pass has PRMODE FGE (FUN_00256268), so additive
       lights are fogged towards the fog colour before blending (engine fixed). Still interim: the engine measures distance (the VU
