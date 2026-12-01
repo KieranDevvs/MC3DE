@@ -66,6 +66,10 @@ Solved via the game's per-level texture accessor (`FUN_002b7cd0`), which reads a
   | `0x007A1F58` | 18 | named (`water.shader`, `road_reflector.shader`) | special |
 
   Texture fields point at a texture object or a binding (`0x007A20E0`, texture at `+0x0C`).
+- The passes are spelled out in `shaderlib/city/*.shadert` (see `docs/engine/overview.md`): `city_window`
+  pass 2 = window texture at texsrc 1 x `WindowTint`, blend `destalpha one` (additive through the base's
+  alpha); `city_window_daytime` pass 2 = reflection env-map (`texgen reflect`, VU `city_reflect_ci`) added
+  the same way; `city_road` pass 2 = detail scaled `scales/scalet`, normal blend; `city_facade` writes alpha.
 - Viewer (`CityShaderBake`): detail is baked exactly (tiled into an upscaled base, max 512 px). Windows are
   **approximate**: panes get the layer's mean colour x tint, since WPF can't sample a second UV set per
   pixel. The port's renderer should sample the layer at `Uv2` through the base alpha mask.

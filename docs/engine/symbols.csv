@@ -1,0 +1,30 @@
+address,name,comment
+0x001A0008,entry,crt0: BSS clear and thread setup
+0x00398320,main,scratchpad clear; argc/argv
+0x001A0CF0,App_Main,memory arena and allocator hooks
+0x003AFBA0,Arena_Init,size-class pools
+0x001A0DB0,Game_Main,init / loop / shutdown
+0x001A1148,App_Create,app object (0x2C bytes)
+0x001A12D0,App_Init,
+0x001A23A8,Game_Loop,state machine on DAT_00619958+4
+0x001A28A8,App_UpdateInput,pad manager poll and race session update
+0x001A3140,App_UpdateStub,empty
+0x001A3780,App_UpdateWorld,subsystem updates
+0x001A2998,App_Draw,fades overlays front end HUD
+0x001A2938,App_PostDraw,
+0x001A8E70,Level_Load,city / bnd / props
+0x001A92A8,Level_LoadBoundary,<city>_bnd (version 9)
+0x0042E7C0,Pck_LoadFile,
+0x00430CA8,Pck_Load,0x80-byte header; version check; read in place
+0x0042E618,Mem_AllocAligned,
+0x00259440,City_FixupThunk,
+0x00259110,City_Fixup,root of the city .pck
+0x002B35B0,TexDict_Fixup,
+0x003B2EF8,Resource_ManagersCreate,
+0x003B2F30,Resource_InitManagers,creates the eight fixup managers
+0x002BA6C8,Geometry_FixupPoly,switch on byte +4 (0..3)
+0x003B47B0,Shader_FixupPoly,switch on (u32 +4) & 0x7F
+0x002AFED0,Shader_FixupSimple,
+0x002B29B8,Shader_FixupLayered,
+0x002AEA70,VuProgram_Register,name -> VU1 program
+0x003B5700,VuPrograms_RegisterAll,

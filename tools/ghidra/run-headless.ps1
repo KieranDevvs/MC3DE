@@ -10,6 +10,7 @@
 #>
 param(
     [switch]$Import,
+    [switch]$Write,          # save script changes (e.g. names) instead of opening read-only
     [string]$Script,
     [string[]]$ScriptArgs = @(),
     [string]$GhidraDir = $env:GHIDRA_INSTALL_DIR
@@ -27,7 +28,8 @@ $cmd = @("$GhidraDir/support/analyzeHeadless.bat", $project, 'MC3')
 if ($Import) {
     $cmd += @('-import', $elf, '-processor', 'r5900:LE:32:default', '-overwrite')
 } else {
-    $cmd += @('-process', 'SLES_537.17', '-noanalysis', '-readOnly')
+    $cmd += @('-process', 'SLES_537.17', '-noanalysis')
+    if (-not $Write) { $cmd += '-readOnly' }
 }
 if ($Script) { $cmd += @('-scriptPath', $scripts, '-postScript', $Script) + $ScriptArgs }
 

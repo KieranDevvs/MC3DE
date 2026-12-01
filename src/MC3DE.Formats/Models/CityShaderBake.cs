@@ -7,9 +7,10 @@ namespace MC3DE.Formats.Models;
 /// <list type="bullet">
 /// <item><b>Detail</b> (exact up to resolution): the layer is an alpha-only PSMT4 grain (RGB 0) tiled
 /// <c>LayerScale</c> times over the base UVs and blended over it as <c>C = Cd * (1 - As)</c>.</item>
-/// <item><b>Window</b> (approximate): the layer uses the mesh's second UV set and shows through the base's
-/// alpha mask (window panes, RGB black). Without per-pixel second UVs, the panes get the layer's mean colour
-/// times the tint. A renderer with two UV sets should sample the layer at Uv2 instead.</item>
+/// <item><b>Window</b> (approximate): shaderlib/city/city_window.shadert pass 2 samples the layer at texsrc 1
+/// (the mesh's second UV set), modulated by WindowTint, blended "destalpha one": <c>C = Cd + Cs * Ad</c>, where
+/// Ad is the base's alpha (1 on window panes). Without per-pixel second UVs, Cs is the layer's mean colour.
+/// A renderer with two UV sets should sample the layer at Uv2 instead.</item>
 /// </list>
 /// </summary>
 public static class CityShaderBake
@@ -50,10 +51,10 @@ public static class CityShaderBake
         var output = (byte[])baseRgba.Clone();
         for (int i = 0; i < output.Length; i += 4)
         {
-            float a = output[i + 3] / 255f;      // 1 = window pane
-            output[i] = (byte)Math.Clamp(output[i] * (1 - a) + mean.X * a, 0, 255);
-            output[i + 1] = (byte)Math.Clamp(output[i + 1] * (1 - a) + mean.Y * a, 0, 255);
-            output[i + 2] = (byte)Math.Clamp(output[i + 2] * (1 - a) + mean.Z * a, 0, 255);
+            float a = output[i + 3] / 255f;      // destination alpha written by the base pass: 1 = window pane
+            output[i] = (byte)Math.Clamp(output[i] + mean.X * a, 0, 255);
+            output[i + 1] = (byte)Math.Clamp(output[i + 1] + mean.Y * a, 0, 255);
+            output[i + 2] = (byte)Math.Clamp(output[i + 2] + mean.Z * a, 0, 255);
             output[i + 3] = 255;
         }
         return output;

@@ -49,6 +49,7 @@ with `GHIDRA_INSTALL_DIR` set:
 |---|---|
 | `docs/` | Findings and format notes, one file per phase |
 | `docs/formats/` | One page per decoded file format |
+| `docs/engine/` | Executable map: boot, main loop, resource loading; `symbols.csv` names for Ghidra |
 | `src/MC3DE.Formats` | C# library: game file formats (archives, textures, models, PNG/OBJ export) |
 | `src/MC3DE.Tool` | `mc3de` command-line tool |
 | `src/MC3DE.Viewer` | WPF texture and 3D model viewer |
@@ -78,6 +79,7 @@ with `GHIDRA_INSTALL_DIR` set:
 | Audio: STREAMS.DAT | Done | 2,213 RSTM streams to WAV, mono + stereo |
 | Audio: BANKS.DAT | Done | 3,361 sounds from SBlk tone tables, per-sound sample rates |
 | VU1 microcode | Tooling done | `tools/vu/vudis.py`; 22 programs, mesh renderers identified |
+| Engine map | First pass | boot, main loop states, level load, in-place resource fixup, shader class IDs, `shaderlib` templates (`docs/engine/overview.md`) |
 
 ## Phases
 
