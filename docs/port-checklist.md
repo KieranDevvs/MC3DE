@@ -590,21 +590,23 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       0x57E2F0 / 0x586140, y −208 / −279 to −17), normally hidden by the road through the depth test, so it needs no
       separate pass; it only shows through the missing tile)
 - [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
-- [ ] F-34 Remaining city shader types (light shafts, flare light maps, `city_specular` (base at basecolor 127 plus an
-      additive `city_reflect_ci` env-map reflection, alpha %2; 1–2 per city, with R-10)) (done: texture scroll
-      (`city_texscroll_doublesided`: SD, slidet 1.5 / s, via the +0x1C container like the light cards; of the city
-      templates with waveforms, `city_texscroll` is used by no city pack, the flare cards are done (GU-31) and light
-      shafts, `city_specular` and `city_window_daytime` stay open here / in R-10);
-      city `road_reflector` (city.md "Road reflectors": state mask +0x2C = 0x339, overwrite, Pass::Overwrite); `water` (city.md "Water": the named class-1 shader `water.shadert`,
-      passes 2 / 3 ported in one fragment, Pass::Water; pass 1 writes destination alpha only and is not drawn); `0x007B21F8` is class 0x14 (vtable 0x62F578), the brake-glow shader: setup FUN_003B9780
-      registers `brakeTemp` (default 0) in slot byte +0x30, and the draw FUN_003B9848 sets the base colour from it
-      (white at 0, then towards (1, 0.6, 0.5) and (1, 0.8, 0.6)) and uploads the light set with the ambient lerped by
-      brakeTemp² (FUN_002AE1D0, R-13); in packed city shaders the slot points into the caller's runtime array (as for
-      the light cards, GU-31), and at the registered 0 it is a plain textured draw, as exported; `0x007A1FC8` is class 2, template-driven: template
-      (flags >> 15) & 0x7F from the table FUN_002B43E8 fills (0 city_facade … 5 hdr_object, 6 doublesided,
-      7 double_sided_hdr_object, 8 doublesided_prop); `hdr_object`'s `basecolor %1..%4` tint is exported as the
-      material colour factor (`CityMaterials.TemplateTint`). Open for class 2: hdr_object's alphablend / alpharef 45
-      and doublesided's cull none / colorwrite rgb state, R-08 / R-09; the light-card UV scroll is done, GU-31)
+- [x] F-34 Remaining city shader types: `0x007A1FC8` is class 2, template-driven: template (flags >> 15) & 0x7F from
+      the table FUN_002B43E8 fills (0 city_facade … 5 hdr_object, 6 doublesided, 7 double_sided_hdr_object,
+      8 doublesided_prop); `hdr_object`'s `basecolor %1..%4` tint is exported as the material colour factor
+      (`CityMaterials.TemplateTint`). `0x007B21F8` is class 0x14 (vtable 0x62F578), the brake-glow shader: setup
+      FUN_003B9780 registers `brakeTemp` (default 0) in slot byte +0x30, and the draw FUN_003B9848 sets the base colour
+      from it (white at 0, then towards (1, 0.6, 0.5) and (1, 0.8, 0.6)) and uploads the light set with the ambient
+      lerped by brakeTemp² (FUN_002AE1D0, R-13); in packed city shaders the slot points into the caller's runtime array
+      (as for the light cards, GU-31), and at the registered 0 it is a plain textured draw, as exported. `water`
+      (city.md "Water": the named class-1 shader `water.shadert`, passes 2 / 3 ported in one fragment, Pass::Water;
+      pass 1 writes destination alpha only and is not drawn). City `road_reflector` (city.md "Road reflectors": state
+      mask +0x2C = 0x339, overwrite, Pass::Overwrite). Texture scroll: `city_texscroll_doublesided` (SD, slidet 1.5 / s,
+      via the +0x1C container like the light cards); `city_texscroll` is used by no city pack. Light shafts: the
+      additive mesh slot (+0x20, city.md pass table), ported; the `city_lightshaft` template is referenced by no
+      exported asset. Flare light maps: the class 0x13 cards (`city_flarebg` / `city_flarelightmap`, GU-31).
+      Moved: `city_specular` (base at basecolor 127 plus an additive `city_reflect_ci` env-map reflection, alpha %2;
+      27 named instances) to R-10; class 2's own render states (hdr_object alphablend / alpharef 45, doublesided
+      cull none / colorwrite rgb) to R-08
 - [ ] F-35 Time-of-day/weather variants: dawn/dusk/midnight x clear/cloudy/rainy, plus `_fog` files (partial: all
       36 variants export (`mc3de world`) and switch; per-variant fog/sky applied; `_fog` packs = pre-built particle-fog volumes, format,
       fading and draw traced (weather.md). The texture is `fx_particlefog_particle`; read (`mc3_assets::fogpack`, all 36 packs) and drawn
@@ -859,10 +861,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-08 Alpha cutout and alpha-blended materials (foliage, fences, glass, decals) with correct sorting; the trains'
       `train_inside` / `train_people` (alpharef 5, failalpha depthonly), `train_ads` and `train_shadow` meshes (GU-22)
       (partial: **city exact**: per-pass GS state from the city renderers (opaque, additive, decal, blend with
-      AFAIL RGB) applied per mesh slot in the game's pass order. Open: car/prop/fx shader states, blend-pass AREF
-      `DAT_00615B3C` traced)
+      AFAIL RGB) applied per mesh slot in the game's pass order. Open: car/prop/fx shader states, and the city class-2
+      templates' own states (from F-34: `hdr_object` alphablend 1 / alpharef 45 GREATER / colorwrite rgba,
+      `doublesided` cull none / colorwrite rgb / alpharef 45 GREATER), blend-pass AREF `DAT_00615B3C` traced)
 - [ ] R-09 All city shader types (F-34): water, reflectors, scrolling/animated textures, light shafts, specular
-- [ ] R-10 Daytime window reflections (`city_window_daytime`: env-map + `city_reflect_ci`)
+- [ ] R-10 Daytime window reflections (`city_window_daytime`: env-map + `city_reflect_ci`); also `city_specular`
+      (from F-34: pass 1 the base texture at basecolor 127, colorwrite rgb, fog; pass 2 `ps2microcode city_reflect_ci`,
+      texgen reflect with scales / scalet 0.75 and slides / slidet 0.5, ps2blend Cs 0 As Cd (additive), basecolor alpha
+      %2, no fog; 27 named instances in the city packs)
 - [ ] R-11 Car paint (`carpaint`, 3-pass, metal flake, fresnel env-map), chrome, glass, decals, vinyls, carbon fibre
 - [ ] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
 - [ ] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night; the trains' lit base and
