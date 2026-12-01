@@ -213,6 +213,11 @@ values below are interim placeholders that keep the engine runnable; each must b
         drew (e.g. vehicles), or from the city's pass-8 state when none did: no single traced state exists. Slots
         and masks of the data-defined renderers FUN_00222BF0, FUN_0024C4D8, FUN_0025C948 and FUN_00466798 are
         not decoded. The engine draws all props with the pass-2/4/0x40 states
+- [ ] GU-31 Light-card shader 0x007B2258 (light cards, smoke columns, fire; found by the golden renders: they were
+      exported untextured and drawn as dark quads): its base texture is taken from the +0x10 slot record's +0
+      (the card gradient, e.g. the light cone of s_prop_light_card_01x; `CityMaterials.CardTag`). The other fields
+      (+0x08 → a 16-byte header with an embedded tint shader holding a second texture, +0x1C UV parameters) and
+      the class's draw code are not traced, so blending and UV animation follow the generic prop pass
 - [ ] GU-30 Prop physics (W-04): the archetypes, bounds and placements are read from the data, but the engine's
       behaviour is interim. Props are plain Rapier bodies that sleep until touched; the general inactive / active
       switch and break thresholds are not traced. Traced: the collision callback FUN_003889D0 re-deactivates

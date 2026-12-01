@@ -78,6 +78,11 @@ public sealed class CityMaterials
     public const uint TintTag = 0x007A1FC8;     // { tag, flags, tex, [rgba floats, tex2] }
     public const uint WindowTag = 0x007B2318;   // { tag, flags, base, layer, rgba floats }: windows (base alpha) show the layer
     public const uint DetailTag = 0x007B22B8;   // { tag, flags, base, detail, su, sv }: alpha-only detail tiled su x sv
+    /// <summary>Light cards, smoke columns, fire (shader 0x007B2258): { tag, flags, +0x08 → a 16-byte header plus an
+    /// embedded tint shader (not the visible texture), +0x10 → a texture slot record whose +0 is the texture, …,
+    /// +0x1C → UV parameters }. The +0x10 slot's texture is the card's gradient (e.g. the light cone of
+    /// s_prop_light_card_01x); the meaning of the other fields is not traced (GU-31).</summary>
+    public const uint CardTag = 0x007B2258;
 
     /// <summary>
     /// The material's shader, parsed by type tag from the first table that has an entry for it. Shader objects are
@@ -93,6 +98,7 @@ public sealed class CityMaterials
             int o = Reb(p);
             uint tag = U32(o) - _delta;
             int baseTex = Tex(o + 8);
+            if (tag == CardTag && Valid(U32(o + 0x10))) baseTex = Tex(Reb(U32(o + 0x10)));
             if (baseTex < 0) continue;
             return tag switch
             {
