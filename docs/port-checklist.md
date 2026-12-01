@@ -54,7 +54,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       Impact" category 3, "Speech" 1, "Music" 2, and the rest 0. The engine applies the defaults: player-car sounds
       × 0.6, music × 1.0. SFX has no engine consumer yet), music drawing from its own copy of `rand()` (the game shares one seed with other systems), no
       channel selection / race / race-over playlists (no race flow yet)
-- [ ] GU-06 Vehicle handling: the game's car simulation (carsim) now drives cars that have a physics tune: input step,
+- [x] GU-06 Vehicle handling: the game's car simulation (carsim) now drives cars that have a physics tune: input step,
       wheel probes, suspension, bristle tyres, drivetrain with limited slip, engine/clutch/shifts, automatic gearbox,
       aero, and the body's own velocity step (implicit suspension damping FUN_0057AA18 → FUN_00579E10 including
       its + sign on the linear coupling, speed limits 500 m/s and 4π rad/s; Rapier then only moves and collides
@@ -67,14 +67,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       elasticity while airborne > 0.25 s or aero scale > 1, set on the chassis collider each frame; WD0 also
       applies while upside down). Arcade layer ported (rest:
       GU-17). Surfaces ported (city polygon material → physicslib surface → wheel grip, drag, bump, sink;
-      every physicslib file loads as a SURFACE whatever its `type:` line, FUN_003A9628). Remaining: upgrades (stock set only: the carcfg +0xDD level needs the garage). Custom rims and tyres do not
+      every physicslib file loads as a SURFACE whatever its `type:` line, FUN_003A9628). Upgrades: the blend level carcfg +0xDD starts at 0xFF (−1) in the carcfg reset FUN_004ADC38, so t = max(0, −1 / 100)
+      = 0 and an un-upgraded car uses the stock tunes, as the port does; its other writers are the race-opponent
+      `ModValue` (FUN_003D6E88 via setter FUN_004ADD20), the AI performance scaling (0x3F67E4) and front-end copies
+      (0x3D48D0, 0x3D78C0, 0x3E87F8), so upgraded blends belong to V-10 / C-04. Custom rims and tyres do not
       change the physics wheel: the wheel reset FUN_00267A80 sets the radius +0x10C from the tune's WheelFront /
       WheelBack +0x04 (vehicle-setup.md §2.7), while the carcfg sizes only the drawn tyre (car-definition.md "Tyre
       size"). Gravity traced: the collider's vt+0x1C (FUN_004DB7C8, vtables 0x6344A8 / 0x624CD8) adds
       mass · scale · −9.8 to the body's force accumulator +0x94 (FUN_0057B000), the one the car forces use, with
       the scale from archetype +0x3C (getter vt+0x38 FUN_005E4E50, setter vt+0x44 FUN_005E4E20 ← BoundGravity),
       as carsim does.
-      Cars without a tune still use the interim Rapier ray-cast vehicle
+      All 94 cars have a car-sim tune (GU-03), so the Rapier ray-cast fallback for tune-less cars is never used
+      for game cars
 - [ ] GU-16 carsim interim choices: the axle
       anti-roll (FUN_0026C190) runs after the tyres. No caller was found: the only reference is the axle vtable
       slot 0x62550C (+0x14), no jal targets it, and no loop over the car's axle list (+0x28 / +0x2C) or load of
