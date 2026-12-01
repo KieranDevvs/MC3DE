@@ -224,8 +224,13 @@ probe 2i+1: (0, t,  z) → (0, h − bottom,  z)
 probe 2i+2: (0, t, −z) → (0, h − bottom, −z)
 rec[i] = (1 − h/|−bottom − t|, h/|−bottom − t|, same pair copied to +8)
 ```
-So a bike wheel samples its contact fore and aft along a circular profile (riding up steps), not sideways. Readers
-of +0x194 not traced yet: FUN_00265CE8 (0x2663F0; contact selection) and 0x267940 / 0x267964 (reset).
+So a bike wheel samples its contact fore and aft along a circular profile (riding up steps), not sideways. The
+ground probe FUN_0025FEB8 casts these extra probes (vehicle-physics.md "Ground probe"): their hits' t is remapped by
+the +0x40 pairs, and the nearest hit whose normal differs from the main hit's becomes the wheel's second contact
+(+0x74). FUN_00269148 reads that second contact (0x269214..0x269274: the dot products of both contact normals with a
+wheel axis, then the selection from 0x269278); cars have no extra probes, so their second contact stays empty and
+the port's single-contact path is exact for them. Other +0x194 readers: the reset 0x267940 / 0x267964. (The
++0x194 read at 0x2663F0 is in the hitch joint FUN_00265CE8, §5, a different object.)
 
 ## 3. Wheel placement: FUN_00268D60(wheel) (callers 0x2C33D4, 0x59C074)
 
