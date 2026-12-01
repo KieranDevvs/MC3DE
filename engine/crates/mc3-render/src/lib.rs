@@ -345,8 +345,10 @@ impl Renderer {
             city_blend_pass: make("city-blend-pass", "fs_city_blend_pass", Some(normal), true),
             city_blend_fail: make("city-blend-fail", "fs_city_blend_fail", Some(normal), false),
             translucent: make("translucent", "fs_translucent", Some(normal), true),
-            dynamic: make("dynamic", "fs_blend_pass", Some(normal), true),
-            dynamic_fail: make("dynamic-fail", "fs_alpha_fail", Some(normal), false),
+            // The debris draws with the VU fog bit clear (GU-26): pass 4 ends with FUN_00253F48 setting it off
+            // and no pass-8 object before slot 0xB sets it, so these layers are unfogged.
+            dynamic: make_with("dynamic", "vs_unfogged", "fs_blend_pass", Some(normal), true),
+            dynamic_fail: make_with("dynamic-fail", "vs_unfogged", "fs_alpha_fail", Some(normal), false),
             sprite_blend: make("sprite-blend", "fs_translucent", Some(normal), false),
             sprite_additive: make("sprite-additive", "fs_additive", Some(additive), false),
             color_filter,

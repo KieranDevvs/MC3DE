@@ -55,6 +55,10 @@ struct VertexOut {
 
 @vertex
 fn vs_main(v: VertexIn) -> VertexOut {
+    return scene_vertex(v);
+}
+
+fn scene_vertex(v: VertexIn) -> VertexOut {
     let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
     var out: VertexOut;
     out.clip = camera.view_proj * model * vec4<f32>(v.position, 1.0);
@@ -67,6 +71,14 @@ fn vs_main(v: VertexIn) -> VertexOut {
     // vertex's clip-space w (stored at VU mem 109+, 0x23D) through mem 32 (vu1.md "City fog").
     let depth = out.clip.w;
     out.fog = min(clamp((depth - camera.fog.x) / max(camera.fog.y - camera.fog.x, 1.0), 0.0, 1.0), camera.fog.z) * camera.fog.w;
+    return out;
+}
+
+// vs_main without fog: draws made with the VU fog bit (draw-state word bit 0x8, FUN_0052EE00) clear.
+@vertex
+fn vs_unfogged(v: VertexIn) -> VertexOut {
+    var out = scene_vertex(v);
+    out.fog = 0.0;
     return out;
 }
 

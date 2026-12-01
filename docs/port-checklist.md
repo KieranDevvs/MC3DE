@@ -212,12 +212,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       axis-angle rotation is traced: the wrapper ending at 0x23F730 normalises the axis (rsqrt) and calls
       FUN_0023F8B8, which builds the Rodrigues matrix with rows (t·x² + c, t·xy + s·z, t·xz − s·y), … (t = 1 − c).
       Applied to the rows (v·M), that is glam's `from_axis_angle(axis.normalize(), a) · row`, as ported
-- [ ] GU-26 Roadside debris in the engine: the draw states are the traced ones (TEST ATE / GREATER / AREF 5 / AFAIL
+- [x] GU-26 Roadside debris in the engine: the draw states are the traced ones (TEST ATE / GREATER / AREF 5 / AFAIL
       FB_ONLY, ZTST GEQUAL, Z write on, ALPHA 0x44, frame alpha masked; FUN_0052E678(0, …) = VU lighting off, which
       the engine's unlit vertex colours already match). The rail frustum test FUN_00531710 (camera near / far
       +0x13C / +0x140 and four side planes +0x14C..+0x168) uses the chase camera's view-projection, built from the
-      game camera's near / far / FOV (GU-27), and the occluder test FUN_0039E8E0 belongs to R-06 / F-37. Still
-      interim: whether the debris is fogged: the fog switch is
+      game camera's near / far / FOV (GU-27), and the occluder test FUN_0039E8E0 belongs to R-06 / F-37. Fog (resolved below): the fog switch is
       traced (FUN_0052EE00 sets bit 0x8 of the draw-state word, which VU program 20 tests for per-vertex fog with the
       mem 32 parameters, vu1.md), but the debris draw (FUN_001CEED0's state set-up) does not call it, so it inherits
       the previous drawer's setting, which is not traced: FUN_001CEED0 is slot +0x14 of the manager's vtable
@@ -232,8 +231,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       the slots of seven pack-loaded objects (FUN_00222BF0, FUN_00230170, FUN_0024C4D8, FUN_00257160, FUN_0025C948,
       FUN_0038F3A8, FUN_00466798) come from their data. Fog setter census (FUN_0052EE00): 33 calls set 0; set 1 at
       0x1C2710 (then 0 again), 0x1CCEE0 (slot 14's draw, after the debris), and in the state-default sequences
-      0x1C303C (no caller found) and 0x1D961C (frame level, from 0x511C74); 0x1CD46C / 0x3210E4 pass variables. Left
-      to trace: which pass-8 object draws before slot 0xB and the fog bit it leaves
+      0x1C303C (no caller found) and 0x1D961C (frame level, from 0x511C74); 0x1CD46C / 0x3210E4 pass variables. Resolved:
+      pass 4 ends, when DAT_00615B10 is set (the object FUN_0024CE10 creates at game init, 0x1A90FC), with
+      FUN_00253F48, which sets the fog bit off; pass 8 then runs slot 1 (FUN_001DA940, draw FUN_001DBD08 →
+      FUN_001DB4A8 / FUN_001DB370), slot 2 (city +0x198, vtable 0x6251E8: FUN_00256268 / FUN_00256A60) and slot 3
+      (city +0x194, vtable 0x6250F0: FUN_0024B2B0 / FUN_0024BAA8; city root slots read from the pack with the file
+      offset p − 0x6800000 + 0x80), none of which calls FUN_0052EE00 (nor do the other data-slot classes' code
+      ranges), so the debris draws with fog off; the engine's debris layers use `vs_unfogged`
 - [x] GU-27 Particle fog in the engine (`mc3::particlefog`): sprites are view-aligned squares of half-size
       0.25 × `m_particleSize` at the centre's depth, now traced (VU1 program 21, the sprite microprogram started by
       MSCAL 0x0C: clip-space corner offsets from the table FUN_0052C998 builds, ±0.25 × the projection scales × w;
