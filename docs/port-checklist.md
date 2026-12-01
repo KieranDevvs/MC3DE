@@ -89,7 +89,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       0x256984), i.e. AREF 102 of 128 for the foliage pass 0x40
 - [ ] GU-11 Window layer bake in the WPF viewer (mean colour) — viewer only, engine is exact
 - [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
-      shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull)
+      shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
+      carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of
+      `tune/vehicle/customdata/paintjobs/paintjoblist.txt` (Gloss, Metallic, ColorShift, Pearlescent, Matte, Enamel;
+      e.g. the 350Z's 1/4 = Metallic "coppermetallic"); the colour values for those names are only in the per-car
+      paint-shop Flash packs (`flash/ps_vp_<car>.pck`, F-90), so paint stays a preview colour until those decode
 
 ## Done: Hear the Game
 
