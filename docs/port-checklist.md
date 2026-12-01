@@ -269,8 +269,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 
 ### Gameplay data
 - [ ] F-70 Race definitions (`.rac` 925, `.srac`, `tune/race/*.race`), checkpoints (`tune/checkpoint`) (partial: `.rac`
-      parser and checkpoint records, `.mccp`, `careercruise.race` and `.srac` traced (race.md); the `.rac` sub-sections
-      (opponents, routes / `CarAiInfo`, shortcuts, triggers, …) open)
+      parser and checkpoint records, `.mccp`, `careercruise.race` and `.srac` traced (race.md); opponents (routes,
+      personalities, `CarAiInfo`, rubber bands) and shortcuts traced; helicopters, bangers, controlled ambients /
+      trains, triggers, weather nodes, roads, power-ups, pre-race cameras, cut scenes, finishing grid, sounds, cop
+      nodes and road blocks open)
 - [x] F-71 Race playback/ghost or AI path data (`.play` 1,366?) identified: the 1,366 `.play` files are audio
       playlists (`num_songs:` lists, audio.md); no ghost data exists (no `ghost` string in the executable, replays are
       recorded at run time, X-22); AI paths are the `Route` / `CarAiInfo` blocks inside each `.rac` (F-70)

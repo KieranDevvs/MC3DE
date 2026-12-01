@@ -157,3 +157,32 @@ finallapcp, greencp, redcp and others (the 14 styles of the marker, FUN_003C9758
 ## `.srac` (3 files, `tune/race/detroit/`)
 
 Each holds only `NumShortcut 0`: the shortcut section of the `.rac` format on its own.
+
+## `.rac` opponents (`numopponents`, FUN_003D6E88)
+
+Records of 0x90 bytes (plus 0x60-byte AI state, FUN_003D1060 / FUN_003D1690). Per `Opponent { … }`:
+
+- `CarType <vp>` (car index FUN_004B2A90), `PosDir x y z dx dy dz` (heading from atan2(-dx, -dz)), then optional keys
+  in this order: `DisabledAtStart`, `RemoveAtEnd`, `RespawnCop`, `CopBehaveRam`, `CopBehaveNudge`, `CopBehaveBlock`,
+  `CopBehaveAlongside`, `AttackPlayersOnly`, `InitialSpeed`, `NonCompetitorAI`, `ThrottleLimit`, `ModValue`.
+- `[NumUsedRubberBand n]` then `RubberBand { [RubberBandMinDist] [RubberBandMaxDist] [RubberBandMinThrottle]
+  [RubberBandBehindMaxThrottle] [RubberBandMinSpeed] [RubberBandBehindMinDist] [RubberBandBehindMaxDist]
+  [OutsideTrafficThresholdSpeed] [OutsideTrafficPenalty] }`.
+- `numPersonality n` + `Personality { … }` (FUN_003D7B30), bytes on the opponent: `AvoidSST` +0x5B, `UseSST` +0x5C,
+  `RamsPlayer` +0x58, `FishtailPlayer` +0x59, `BlockPlayer` +0x5A, `AttackCops` +0x5E; `UseBadPowerups`, `UseNitro`,
+  `UseGoodPowerups` and `UseBurnoutStart` are read and dropped (the latter sets +0x61 = 0xFC); `UseEarlyStart` f32
+  +0x64.
+- `[NumCarAiInfo n]` + `CarAiInfo { … }` (FUN_003D7910), f32 on the record: `TurnConst` +0x70,
+  `HandbrakeEarlyTime` +0x74, `HandbrakeSteerMultiplier` +0x78, `MaxBrakeDeceleration` +0x7C, `SteerScalar` +0x80,
+  `CarFrictionHandling` +0x84, `FrictionMultiplier` +0x88, `SlidingFrictionFactor` +0x8C.
+- `Route { … }` (FUN_00408050 on the AI route object +0x50): `[RedoStartCutOnLap n]`, `[NumOfLaps n]` (the route's
+  lap count is then set from the race's, race +0x664), `numWaypoints n` and n × `Waypoint <intersection> <int> f f f
+  f` (0x58-byte records; the intersection id is a road-graph intersection of `.override`, locations.md),
+  `numEdges n` and n × `edge <from> <to> <weight> <flag>` (waypoint indices, -1 = start / end).
+- then `[PreRacePath …]` (FUN_003D1238).
+
+## Shortcuts (`NumShortcut`, FUN_003D8288; also the whole of `.srac`)
+
+`Shortcut { SourceIntersection i DestinationIntersection j numShortcutNodes n` then n lines `x y z width int f f f`
+`}` (0x18-byte entries at race +0x4C, count +0x50): a hand-made path between two intersections (-1 = race start /
+end).
