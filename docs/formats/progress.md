@@ -120,6 +120,57 @@ Files on the disc: 47 `movie.*` (unlock announcements, tutorials, side-quest ope
 `tokyotournament.*` files use the Tournament keys, and FUN_004A9A40 is the only code that reads them
 (`NameShort`, `PerformanceGroup`, `Points` are referenced nowhere else), so both task types go through it.
 
+## Career tunes (F-73)
+
+All `type: a` tunes (tune.md); fields with their registration function and offsets.
+
+- `flow.progress` (`progress`, FUN_004C5388): `MinRatioToBestEval` f32 +0x2C, `HookmanThreshold` f32 +0x30,
+  `MaxNumberOfDelayedRaces` s32 +0x34, `RaceDelayedProbability` f32 +0x38, `DelayPriorityBoostForCurrentCity` s32
+  +0x3C, `CruiseAndFollowProbability` f32 +0x40, `CruiseAndRaceToStartProbability` f32 +0x44,
+  `CareerOrderStopperWindowFactor` f32 +0x78, `TargetNumberForRacesInCOWindow` s32 +0x7C, and
+  `HookmenDoneTarget_<city>` f32 per city.
+- `vehilcesetup.progress` (FUN_004D6FC8): `MinRatioToBestEval` f32 +0x14.
+- `raceselect.progress` (FUN_004CC7B0): `MinimalDistanceBetweenRaceStartPositions` f32 +0x20 (80 m).
+- `dynamicdifficulty.progress` (FUN_004C25B8): `HighestCareerDifficulty` f32 +0x10, `LowestCareerDifficulty` f32
+  +0x14, `TargetRetriesAtCareerStart` +0x18, `TargetRetriesAtCareerEnd` +0x1C, `SkillMultiplierAtZeroRetries`
+  +0x20, `SkillMultiplierAtTwiceTheRetries` +0x24, `SkillMultiplierRetryCap` +0x28 (f32), `SkillFadeInStart`
+  +0x2C, `SkillFadeInEnd` +0x30 (s32), `SkillMultiplierAtCareerStart` f32 +0x34,
+  `CareerMaxSkillApplicabilityAtStart` f32 +0x38, `CareerSkillFadeInStart` +0x3C, `CareerSkillFadeInEnd` +0x40
+  (s32), `TokyoMaxSkillApplicabilityAtStart` f32 +0x44, `TokyoSkillFadeInStart` +0x48, `TokyoSkillFadeInEnd` +0x4C
+  (s32).
+- `*.mediator` (`mediator`, FUN_003F69F8; `checkpoint.mediator` also FUN_003F7058): `SpeedToDifficultyFudgeFactor`
+  +0x10, `RubberBandingDifficultyIncreaseMapping` +0x14, `RubberBandingDifficultyDecreaseMapping` +0x18,
+  `LowestAllowedRubberBanding` +0x1C, `HighestAllowedRubberBanding` +0x20, `LowestAheadMultiplier` +0x24,
+  `LowestBehindMultiplier` +0x28, `LowestMaxThrottleMultiplier` +0x2C, `FailSafeFadeInStart` +0x30,
+  `FailSafeFadeInDuration` +0x34, `FailSafeFadeInStartLowerCap` +0x38 (all f32); checkpoint:
+  `MinDistanceAheadForNoPenalty` f32 +0x48.
+- `tune.fillerraces` (`FillerRaces`, FUN_004C3648): `OneShotProbability` f32 +0x18; for d in `Easy`, `RatherEasy`,
+  `Normal`, `Hard` (table 0x619E08): `<d>_MinRaces` s32 +0x1C + d × 0x0C, `<d>_MinPercentage` f32 +0x20 + …,
+  `<d>_RelativeDifficulty` f32 +0x24 + …; the same with a `Tokyo_` prefix at +0x4C / +0x50 / +0x54 + d × 0x0C.
+- `tune.racesetup` (`racesetup`, FUN_004CDBD0): for each flow f in `MainFlow`, `SideQuests`, `FillerRaces`,
+  `TokyoRaces` (table 0x619E18; 0x34 bytes each): `<f>_CopsAndRaceStarter` bool +0x84 + f × 0x34, then `<f>_Start`
+  at +0x88 and `<f>_End` at +0xA0, each (FUN_004CDD90) `_ProbabilityOfCops` f32 +0x00,
+  `_ProbabilityOfRaceStarter` f32 +0x04, `_EmphasizeVehicleTypeVariety` f32 +0x08, `_MinVehicleTypes` u8 +0x0C,
+  `_MaxVehicleTypes` u8 +0x0D, `_EmphasizeHighOpponentNumber` f32 +0x10, `_MinOpponentNumber` u8 +0x14,
+  `_MaxOpponentNumber` u8 +0x15; then `COLimitFor_<n>_AINitros` s32 +0x154 + (n - 1) × 4 for n = 1..4.
+- `tune.rewards` (`rewards`, FUN_004CFBF8): `DefaultRangeModifier` vec2 +0x40, `OneShotRangeModifier` vec2 +0x48,
+  `ReductionPer100COLower` +0x160, `ReductionForHalvedDifficulty` +0x164, `ReductionCapForLowerDifficulty` +0x168,
+  `MoneyMultiplierForRank_<n>` f32 per rank.
+- `tune.knowledgebase` (`knowledgebase`, FUN_004C96A8): `MoneyAtCareerStart` s32 +0xAC4 (22000), `NumTokyoRaces`
+  s32 +0xC94 (34).
+
+## Block files
+
+- `<city>.progress` (FUN_004C4D20 → FUN_004C4E38): `RacesAvailable { <career order> <count> … }`: each pair
+  stored as two bytes (FUN_004C5568) in the city's list (+0x48 + city × 0x0C) and sorted (comparator 0x4C5578).
+- `tasks.progress` (FUN_004D2A68 → FUN_004D2B10): `Tasks { <type> <instance> … }`: pairs whose type the task
+  registry knows (FUN_004D3980) are added (instance name +0x44 list, lookup tables +0x2C / +0x38 / +0x14, count
+  u16 +0x52); unknown types are skipped.
+- `definitions.rewards` (`MoneyRewards { Set <name> { <career order> <low> <high> … } … }` and more) and
+  `definitions.rubberbanding` (`<flow> { Set { CareerOrder n RubberBand { ThrottleLimit MinDist MaxDist
+  MinThrottle BehindMaxThrottle MinSpeed BehindMinDist BehindMaxDist AheadDistOffsets {…} … } } }`): readers
+  not traced yet.
+
 ## Open
 
 The remaining files (career flow, tasks, rewards, rubber-banding, dynamic difficulty, side quests, unlock rules)
