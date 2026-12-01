@@ -407,7 +407,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] E-12 Scripting/data-driven layer for tune files (generic `AgeText` loader in Rust or pre-exported JSON):
       Rust loader `mc3_assets::tune::Tune` reads the game's "type: a" files with the reader's rules (tune.md:
       case-sensitive keys, nested blocks flattened, unknown keys ignored, defaults from the caller); used by the
-      camera, environment, colour filter, HUD, car sim and train/reset/reflector readers. "type: b" (binary) has no
+      chase camera, environment / colour filter, HUD, control map and sound tunes (block files such as `.train`,
+      `.reset`, `.ait` have their own token readers). "type: b" (binary) has no
       shipped files
 
 ## 5. Engine — rendering (`R`)
