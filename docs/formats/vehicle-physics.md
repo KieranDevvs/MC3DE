@@ -344,5 +344,27 @@ of mass at car +0x5C. +0x1B4 = 1/OptimumSlipPercent².
 Constants: DAT_00615BA0..BA4 = 1 (feature flags); BA8 = 1.414, BAC = 0.5, BB0 = 1.0, BB4 = 0.17 (flat-ground
 threshold on the contact normal), BB8 = 0.25, BBC = BC0 = 0, BC4 = 0.1.
 
-Next to trace: the rest of the wheel/tyre model (FUN_00269E48 forces, FUN_002646B8, FUN_00265CE8, FUN_00268xxx
+### Ground probe (FUN_0025FEB8, car-sim vtable 0x625358, called from 0x2DDBC0)
+
+- Each wheel's contact record (+0x48) is cleared. The car's +0x13C state must be 1, otherwise FUN_002608F8 runs.
+- **Main probes:** all wheels' main probe segments (wheel +0x44, 0x18 bytes: start xyz, end xyz in wheel space) go
+  in one batch, along with the body matrix and CoM, to the collision system: DAT_00619EEC vtable +100, with filters
+  car +0x12C / +0xBC / +0xC0.
+- **Extra probes:** wheels with extra probes (car +0xC4[i] pairs) are transformed by the wheel matrix (offset by
+  +0x108 when wheel +0x170 is set) and queried the same way. Each hit's t is remapped by the wheel's
+  (scale, offset) pairs (+0x40) and the nearest kept.
+- **Second contact:** the nearest extra hit whose normal differs from the main hit's (|1 − n·n′| > DAT_00615BC0 = 0)
+  and whose t < DAT_00641F58 becomes the wheel's second contact (+0x74, 0x2C bytes).
+- Contact records are 0x2C bytes: +0x00 hit, +0x10 normal, +0x1C t, …. Wheel +0xA0 = hit.
+
+## vehCarSim wrapper (0x2D4E00-0x2DF000)
+
+The wrapper drives the classes above and adds the arcade handling, whose tune is FUN_002D85A0: Turn*, Lean*,
+Wheelie*, Drift*, Burnout*, Wobble*, Reverse*, Spin180/Reverse180, Yaw/Pitch/RollTorque. The main update is
+FUN_002D53E0 (57 KB of C). FUN_002DDBD8 (26 KB) and FUN_002DD2B8 / FUN_002DCFD8 / FUN_002DC5B8 / FUN_002DC910 are
+the other large ones. Dump: DecompileRange.java 0x2d4e00,0x2df000.
+
+Next to trace: the arcade update FUN_002D53E0, the rigid-body integration it calls (FUN_0057A8A0 / FUN_0057AC30
+force and torque accumulators, FUN_0057B080 torque), Aero (FUN_0026B480) and steering. After that:
+the rest of the wheel/tyre model (FUN_00269E48 forces, FUN_002646B8, FUN_00265CE8, FUN_00268xxx
 suspension) and the chassis integration (FUN_0025FEB8, FUN_0025EE00).
