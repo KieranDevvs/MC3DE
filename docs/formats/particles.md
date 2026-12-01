@@ -139,6 +139,8 @@ camera test (FUN_0039E8E0). Then a frame is built from the rail direction z and 
 - **Ambient**: n = L · W · D · dt · 0.015 + carry (carry kept in the rail's byte as the fraction × 255); ⌊n⌋
   particles spawn at M + x̂ · (u − ½) · W + ẑ · (v − ½) · L (u, v uniform), with the nearer node's colour.
 
+Ported as `mc3::debris::RoadsideDebris` (the pause / DAT_00619B10 + 0x50 = 2 skip is left to the caller).
+
 ### Paper particle (spawn FUN_001F1780 → FUN_001F1B00, update FUN_001F2450, draw FUN_001F2A90)
 
 From the selected `ptx` at spawn: size (half-extents) = `RadiusBirth`, `PositionVar`, `Velocity`, `VelocityVar`,

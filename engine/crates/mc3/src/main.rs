@@ -23,6 +23,7 @@
 mod camera;
 mod carsim;
 mod data;
+mod debris;
 mod settings;
 mod controlmap;
 mod engine_sound;
