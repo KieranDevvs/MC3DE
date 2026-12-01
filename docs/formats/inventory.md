@@ -55,7 +55,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.ptx` | 40 | 36,146 | text | `tune/effects/ground_particle_leaves_a.ptx` | Not decoded |
 | `.fonttex` | 24 | 34,140 | binary | `fonts/arial12.fonttex` | Decoded: `Text/FontTex.cs`, strings.md |
 | `.map` | 15 | 33,986 | text | `tune/controller/default_controls.map` | Decoded: controller maps, controls.md |
-| `.em` | 5 | 33,957 | text | `model/bikeshadow.em` | Format documented (shadow/bound volumes), mod.md |
+| `.em` | 5 | 33,957 | text | `model/bikeshadow.em` | Decoded: shadow/bound volumes, mod.md, `EdgeMesh` |
 | `.lst` | 1 | 31,376 | text | `tune/vehicle/vehicle.lst` | Not decoded |
 | `.gma` | 40 | 30,720 | binary | `tune/atlanta_dawn_clear.gma` | Decoded: RGB gamma ramps, never read by the game (city.md) |
 | `.mcambientwindow` | 16 | 18,236 | text | `tune/traffic/va_18wheeler_sh.mcambientwindow` | Not decoded |

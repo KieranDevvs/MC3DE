@@ -227,8 +227,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-21 Pedestrians (`ped/`, `ped/anim`, `.psi`?) and creatures (`tune/creature`)
 - [ ] F-22 Props (`resources/prop/*.pck`: race props, garage props, per time/weather variants)
 - [ ] F-23 FX models (`fx/*`: checkpoint arrows/flares, powerup shield/icecube, shockwave, head models)
-- [ ] F-24 `geometry/` and `model/` folders identified and decoded (partial: `geometry/` is empty; `.mod` decoded and parsed (`AgeMod`,
-      mod.md, all 39), `.em` grammar documented; glTF export of the meshes and an `.em` parser open)
+- [x] F-24 `geometry/` and `model/` folders identified and decoded: `geometry/` is empty on the disc; `model/*.mod`
+      text meshes decoded and parsed (`AgeMod`, all 39; `ModelLoader.Load("model/x.mod")` / `mc3de gltf` export
+      them), `.em` shadow / bound volumes parsed (`EdgeMesh`, all 5); mod.md. Using them in the engine belongs to
+      their features (HUD arrows X-16, helicopter X-11, shadows R-)
 - [ ] F-25 Glow / flare / starfield objects (`.mcglow` 54, `.mcstarfield` 54, `.mcfbglowparams` 39) (findings: the
       starfield is a packed object (vtable 0x6252A8, fixup FUN_0025CB20) hanging off the sky hat (+0x94; sky fixup
       FUN_0025C948, global DAT_00625224) with its stars inline and a pointer at +0x17C0; the `.mcstarfield` tune

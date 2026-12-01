@@ -106,6 +106,7 @@ public sealed class ModelLoader
         int hash = typePath.IndexOf(".ppf#", StringComparison.OrdinalIgnoreCase);
         if (hash > 0) return LoadSlot(typePath[..(hash + 4)], int.Parse(typePath[(hash + 5)..]));
         if (typePath.EndsWith(".pck:city", StringComparison.OrdinalIgnoreCase)) return LoadCity(typePath[..^5]);
+        if (typePath.EndsWith(".mod", StringComparison.OrdinalIgnoreCase)) return LoadMod(typePath);
         int colon = typePath.IndexOf(".dat:", StringComparison.OrdinalIgnoreCase);
         if (colon > 0)
         {
@@ -151,6 +152,16 @@ public sealed class ModelLoader
     /// (names containing "_stk_" or "stock"). Parts are modelled in car space, so no transforms are needed.
     /// Untextured: car textures are in the pf05 packs under resources/vehicle (not yet decoded).
     /// </summary>
+    /// <summary>A `model/*.mod` text mesh (mod.md): one part, textures resolved by name.</summary>
+    public Model LoadMod(string path)
+    {
+        var mod = AgeMod.Parse(System.Text.Encoding.Latin1.GetString(ReadFile(path)));
+        var warnings = new List<string>();
+        var textures = mod.Materials.Select(m => m.Textures.Count > 0 ? ResolveTexture(DirectoryOf(path), m.Textures[0] + ".tex", warnings) : null).ToList();
+        var part = new ModelPart(path, mod.ToMesh(), Matrix4x4.Identity, textures);
+        return new Model(path, new TypeFile { Shaders = [], Lods = [] }, "high", [part], warnings);
+    }
+
     public Model LoadCar(string packagePath)
     {
         var pkg = Package(packagePath);

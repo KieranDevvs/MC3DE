@@ -155,6 +155,37 @@ public sealed class AgeMod
         return m;
     }
 
+    /// <summary>
+    /// Expands the packets into a <see cref="Mesh"/>: one vertex per adjunct, one material group per `mtl` (its
+    /// first texture name as the material name). Missing normals / colours / UVs default to (0, 1, 0) / white / 0;
+    /// colours keep the file's 0..1 scale.
+    /// </summary>
+    public Mesh ToMesh()
+    {
+        var vertices = new List<MeshVertex>();
+        var materials = new List<MeshMaterial>();
+        for (int mi = 0; mi < Materials.Count; mi++)
+        {
+            var mat = Materials[mi];
+            var tris = new List<int>();
+            foreach (var pk in mat.Packets)
+            {
+                int first = vertices.Count;
+                foreach (var a in pk.Adjuncts)
+                {
+                    T At<T>(List<T> list, int i, T fallback) => i >= 0 && i < list.Count ? list[i] : fallback;
+                    var uv = At(Tex1, a[3], Vector2.Zero);
+                    vertices.Add(new MeshVertex(At(Positions, a[0], Vector3.Zero), At(Normals, a[1], Vector3.UnitY),
+                        At(Colors, a[2], Vector4.One), uv, At(Tex2, a[4], uv)));
+                }
+                foreach (var (x, y, z) in pk.Triangles)
+                    if (x != y && y != z && x != z) tris.AddRange([first + x, first + y, first + z]);
+            }
+            materials.Add(new MeshMaterial(mat.Name, mi, [.. tris]));
+        }
+        return new Mesh { Vertices = vertices, Materials = materials };
+    }
+
     static List<string> Tokenize(string text)
     {
         var list = new List<string>();

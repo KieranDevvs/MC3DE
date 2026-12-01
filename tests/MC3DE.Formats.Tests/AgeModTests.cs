@@ -78,3 +78,28 @@ mtxn 1
         }
     }
 }
+
+public class EdgeMeshTests
+{
+    [Fact]
+    public void Parses_vertices_triangles_and_edges()
+    {
+        var m = EdgeMesh.Parse("version: 100 \nverts: 3 \ntris: 1 \nedges: 1 \noptimized: 1 \n\nv 0 0 0 0\nv 1 0 0 0\nv 0 1 0 0\ntri 0 1 2 \ne 0 1 0 0 \n");
+        Assert.Equal(3, m.Vertices.Count);
+        Assert.Equal((0, 1, 2), Assert.Single(m.Triangles));
+        Assert.Equal((0, 1, 0, 0), Assert.Single(m.Edges));
+        Assert.True(m.Optimized);
+    }
+
+    [Fact]
+    public void Every_extracted_em_parses()
+    {
+        var dir = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "out", "assets", "model");
+        if (!Directory.Exists(dir)) return;
+        foreach (var f in Directory.GetFiles(dir, "*.em"))
+        {
+            var m = EdgeMesh.Parse(File.ReadAllText(f));
+            Assert.All(m.Edges, e => Assert.True(e.A < m.Vertices.Count && e.FaceA < m.Triangles.Count, f));
+        }
+    }
+}

@@ -34,10 +34,14 @@ mtxv n / mtxn n               (trailing counts)
 
 ```
 version: 100   verts: n  tris: n  edges: n  optimized: 0|1
-v x y z                      × verts
-tri count i j k              (count is 3)
+v x y z m                    × verts (m: 0 in every file, presumably a matrix index)
+tri i j k
 e a b c d                    × edges (vertex pair and the two adjacent triangles)
 ```
 
 Closed edge-connected meshes: the shadow / bound volumes (`carshadow_x`, `bikeshadow_x`, `ridershadow_x`, `bound`),
-the edges with their two faces as a shadow-volume extruder needs. Not parsed by the tools yet.
+the edges with their two faces as a shadow-volume extruder needs. Parsed by `MC3DE.Formats.Models.EdgeMesh`.
+
+`ModelLoader.Load("model/x.mod")` turns a `.mod` into a model (one vertex per adjunct, one material group per
+`mtl`, textures resolved by name), so `mc3de gltf <ASSETS.DAT> model/heli.mod out.glb` exports it; textures named
+after city-resident ones (`l_shared_*` on the helicopter) are not found by name.
