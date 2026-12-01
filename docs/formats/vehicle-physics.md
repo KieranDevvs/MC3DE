@@ -214,9 +214,9 @@ wheel functions (FUN_00269E48, FUN_002646B8, FUN_00265CE8, FUN_00268xxx):
 | +0x58 | contact normal |
 | +0x64 | surface |
 | +0xA0 (u8) | in contact |
-| +0xA4 / +0xA8 / +0xAC | contact-point velocity along the contact frame (longitudinal, −lateral, normal) |
-| +0xB0 | lateral slip velocity + radius·spin |
-| +0xC0 / +0xCC / +0xD8 | contact frame (forward, normal, lateral) |
+| +0xA4 / +0xA8 / +0xAC | contact-point velocity along the contact frame (lateral, longitudinal (negative when rolling forward), normal) |
+| +0xB0 | longitudinal slip velocity = +0xA8 + radius·spin |
+| +0xC0 / +0xCC / +0xD8 | contact frame (lateral axis, normal, longitudinal axis) |
 | +0xE4 | wheel centre |
 | +0x10C | radius |
 | +0x124 | grip factor (scaled by DAT_00615BB0 and StaticFric) |
@@ -435,7 +435,8 @@ Helpers:
 
 The wrapper drives the classes above and adds the arcade handling, whose tune is FUN_002D85A0: Turn*, Lean*,
 Wheelie*, Drift*, Burnout*, Wobble*, Reverse*, Spin180/Reverse180, Yaw/Pitch/RollTorque. The main update is
-FUN_002D53E0 (57 KB of C). FUN_002DDBD8 (26 KB) and FUN_002DD2B8 / FUN_002DCFD8 / FUN_002DC5B8 / FUN_002DC910 are
+FUN_002D53E0 (57 KB of C); it is documented in [vehicle-arcade.md](vehicle-arcade.md). Driver inputs: car +0x6C steer,
++0x70 throttle, +0x74 handbrake, +0x78 brake (inferred from use; the input writer is not traced yet). FUN_002DDBD8 (26 KB) and FUN_002DD2B8 / FUN_002DCFD8 / FUN_002DC5B8 / FUN_002DC910 are
 the other large ones. Dump: DecompileRange.java 0x2d4e00,0x2df000.
 
 Next to trace: the arcade update FUN_002D53E0, the rigid-body integration it calls (FUN_0057A8A0 / FUN_0057AC30

@@ -1,0 +1,577 @@
+<!-- Traced from SLES_537.17 (FUN_002D53E0) by reading the Ghidra output and EE disassembly. Spot-checked: asinf helper, input fields. -->
+# FUN_002D53E0: vehCarSim arcade-handling update
+
+These notes come from `scratch/arcade.c` (the Ghidra C). Every float that looked ambiguous was checked against
+the EE disassembly (`python scratch/eedis.py 0x2d53e0 0x2d7f80`). Where a statement is an inference, it says so.
+
+## 0. Conventions and helper semantics
+
+### Names used below
+
+| Name | Expression | Notes |
+|---|---|---|
+| `V` | param_1 (iVar12) | the vehCarSim object |
+| `T` | `FUN_002d5338(V)` | This is just `*(V+4)`, the arcade tune (FUN_002D85A0 schema). |
+| `car` | `*(V+8)` | the car simulation |
+| `in` | `*(V+0x18)` | Input/controller struct. The fields used are +0x18, +0x20, +0x24 and +0x28 (flags). |
+| `b` | `*(car+0x68)+0xC` (pfVar2 / s5) | the rigid body |
+| `cfg` | `*(car+0xB4)` (`FUN_002dce90(car)` returns `car+0xB4`) | car config object, see §3 |
+| `obj4` | `*(car+4)` (`FUN_002dcea0(car)` returns `*(car+4)`) | see §3 |
+| `W0` | `*(car+0xD8)`, `W1` = `*(car+0xDC)`, `W2` = `*(car+0xE0)`, `W3` = `*(car+0xE4)` | the four wheels |
+| `n` | `FUN_0025f918(car)` (iVar6, s6) | Number of wheels whose +0x171 contact byte is set (verified by disassembly). |
+| `N` | `car+0x18` | wheel count |
+| `ratio` | `(float)n / (float)N` | contact ratio |
+| `dir` | `FUN_0025fa00(car)` | From the transmission gear (`*(car+0x14)+0x14`): gear ≥ 2 → +1, gear 1 → 0, gear 0 → −1 (verified). |
+| `dt` | `DAT_00618E20` | = 1/60 (0x3C888889) |
+| `HZ` | `DAT_00618E28` | = 60.0 |
+
+**Wheel roles.** The roles below are inferred from use, and the left/right assignment is uncertain:
+- W1 (`+0xDC`) and W3 (`+0xE4`) are the rear pair. The wheelie pivots on them, and `W3 == 0` is tested as if a
+  2-wheeled vehicle has only W0 and W1.
+- W0 (`+0xD8`) and W2 (`+0xE0`) are the front pair.
+- W0 and W1 are one side, and W2 and W3 are the other side. The lean code uses {W1, W0} for `V+0x12 < 0` and
+  {W3, W2} for `V+0x12 > 0`.
+
+**Wheel fields** (per the tyre-force trace): +0xA4 lateral contact velocity; +0xC0 axis paired with +0xA4 (lateral axis); +0xCC
+contact normal; +0xD8 axis paired with +0xA8 (longitudinal axis), so +0xDC is that axis's **y** component; +0xE4
+wheel centre; +0xF8 longitudinal position (docs: "wheel longitudinal position z = wheel +0xF8"); +0x124 grip; +0x168
+skid; +0x171 contact; +0x184 axle reaction torque.
+
+**Note:** the table in `docs/formats/vehicle-physics.md` swaps these: it calls +0xA4 longitudinal and +0xC0
+forward. The wheelie code (§2.6) uses +0xC0 as the axis across the rear axle, since it substitutes the normalised
+`W3.centre − W1.centre`. That supports this mapping (+0xC0 lateral). See open questions.
+
+**Body** (`b`, from `docs/formats/vehicle-physics.md`, consistent with the accessors below):
+
+| Offset | Meaning |
+|---|---|
+| `b[0]` | mass |
+| `b[1]` (+4) | 1/mass |
+| `b[2..4]` (+8/+0xC/+0x10) | inertia diagonal Ix, Iy, Iz |
+| +0x14 | inverse inertia diagonal |
+| `b[0x10..0x12]` (+0x40) | linear velocity |
+| +0x4C..+0x54 | angular velocity (world) |
+| `b[0x18..0x1A]` (+0x60) | rotation row R0, read here as the body x axis ("right") |
+| `b[0x1B..0x1D]` (+0x6C) | row R1, the y axis ("up") |
+| `b[0x1E..0x20]` (+0x78) | row R2, the z axis |
+| `b[0x21..0x23]` (+0x84) | position (centre of mass) |
+| +0x90 | force accumulator |
+| +0x9C | torque accumulator |
+| +0xA8 / +0xB4 | extra force / extra torque terms |
+
+FUN_0059CF50 confirms that the rows are the body axes in world space: world = l.x·R0 + l.y·R1 + l.z·R2 + pos.
+
+`fwd` (fVar26) is computed at the top as `-(b.vel · M[+0x28..+0x30])`, where `M = *(obj4 + 0x18)`. It is used
+everywhere as a signed forward speed (m/s). M is probably a transform with rows at +0x10/+0x1C/+0x28. That would
+make +0x28 the z axis (so forward = −z, hence the minus sign) and +0x14 R0.y, as used by the air roll. This is
+**uncertain**.
+
+### Helper functions (all checked by disassembly)
+
+| Function | Semantics |
+|---|---|
+| `FUN_0057A728(b, F)` | `b+0x90 += F` (force at the COM). |
+| `FUN_0057AFB0(b, a)` | `b+0x90 += b.mass·a` (an acceleration). |
+| `FUN_0057AC30(b, τ)` | `b+0x9C += τ`. |
+| `FUN_0057B018(s, b)` | `b+0x9C += s·Ix·R0`: angular acceleration about the body x axis (pitch). |
+| `FUN_0057B0E8(s, b)` | `b+0x9C += s·Iy·R1`: about the body y axis (yaw). |
+| `FUN_0057B080(s, b)` | `b+0x9C += s·Iz·R2`: about the body z axis (roll). Ghidra drops the `b` argument at the two lean-end calls, but the disassembly passes `a0 = b`. |
+| `FUN_0057AF60(b, v)` | `b+0xB4 += v`, with no scaling. Per the docs, the "extra" term is added to the step impulse without dt, so it acts as an **angular impulse**. |
+| `FUN_0057BF70(t, b, out)` | `out = b+0x90`, plus `t·(b+0xA8)` when t > 0. It is called here with t = 0 (f12 = 0, verified), so it reads the current accumulated force. |
+| `FUN_0059CF50(V, F, P)` | Force at a world point: `b+0x90 += F`, `b+0x9C += (P − worldCOM) × F`. worldCOM = R·(car+0x5C) + pos. |
+| `FUN_0059D0E8(V, τ, r)` | **Torque about a pivot.** See the steps below. |
+| `FUN_0041CF50(x, y)` | powf |
+| `FUN_0041C8B0` | sinf |
+| `FUN_0041CAD0(x)` | **asinf**: `atan2(x, sqrt(1−x²))`, or ±π/2 when 1−x² ≤ 0 (verified). |
+| `FUN_0041CC00(y, x)` | **atan2f(y, x)** (verified: the ±π/2 special cases, then y/x). |
+| `FUN_003A6100(t, x0, v0, x1, v1)` | Kinematic acceleration solve. See the steps below. |
+| `FUN_002DDB98(car, v)` | `car+0x5C..+0x64 = v`: sets the centre-of-mass offset. |
+| `FUN_00267580(trans)` | `*(*(trans+4))`: the gear count, so `count − 1` is top gear. |
+
+**FUN_0059D0E8(V, τ, r) steps:**
+1. `τs = τ ∘ car+0x44` (component-wise, world axes).
+2. `b+0x9C += τs`.
+3. `M3 = FUN_003A7828(b+0x60, b+0x14)`, presumably the world inverse-inertia tensor.
+4. `α = M3·τs`.
+5. `b+0x90 += mass·(r × α)`.
+
+That linear term is exactly the COM acceleration of a body spinning about the point COM + r. So every
+`FUN_0059D0E8` call below is "apply angular acceleration-like torque τ, pivoting about point P", with
+`r = P − b.pos`. The meaning of `car+0x44` (a per-axis world-space scale vector) is **unknown**.
+
+**FUN_003A6100(t, x0, v0, x1, v1) steps:**
+- If t ≤ 1e-6 (0x358637BD), return 0.
+- Otherwise let d = x1 − x0 and h = t/2.
+- If (v0+v1) ≠ 0 and 0 < 2d/(v0+v1) < t, return (v1² − v0²)/(2d).
+- Otherwise return 2(d − v0·h)/h².
+
+### Driver inputs (car+0x6C..+0x78): meaning from use only
+
+| Local | Field | How it is used | Likely meaning |
+|---|---|---|---|
+| — | car+0x6C | Multiplied by sign(fwd), by `cfg+0x54→+0x24` (SteeringLimit if that is wheel data) and by the turn tunes | **steering** |
+| fVar27 (f29) | car+0x70 | Multiplies the drift thrust, the wheelie target angle and the wobble | **throttle-like** |
+| fVar24 (f25) | car+0x74 | Must be 0 for brake-drift and > 0 for Spin180 | **handbrake-like** |
+| fVar28 (f28) | car+0x78 | Must be > 0 for burnout yaw, drift, Spin180 and Reverse180. Must be == 0 for the wheelie and wobble. It is the drift-thrust envelope target. | **brake-like** |
+
+These names are **uncertain**. They differ from the briefing's guess (0x70 steer, 0x74 brake, 0x78 throttle), and
+car+0x6C, not 0x70, behaves as steering. Confirm against the input-writing code.
+
+`in+0x18` behaves as a steer value in [−1, 1] (signs pick the wheels; `1 − |x|`). `in+0x24` and `in+0x20` behave
+as stick X / stick Y (air yaw / air pitch; the sign of +0x24 picks the lean side). `in+0x28` holds flags: bit 0x1
+is a held modifier/stunt button and bit 0x80 triggers the lean. All of these are **uncertain** names.
+
+## 1. Top-level outline (in order)
+
+```
+prologue:
+  g     = vcall(*(*(*(car+0x68))+4), +0x38)() * -9.8      (fVar15, f27; 0xC11CCCCD = -9.8)
+  n     = FUN_0025f918(car)
+  in74  = car+0x74 ; in78 = car+0x78 ; in70 = car+0x70
+  fwd   = -(b.vel · M[+0x28..+0x30]),  M = *(obj4+0x18)
+
+A. if (V+0x14 & 0x20000)                       -- burnout yaw / brake-drift
+     A1. burnout yaw   if T.BurnoutTurn>0 && in78>0 && car+0x150>0 && n==N
+     A2. brake-drift   (taken via LAB_002d5c90) if T.BurnoutTurn<=0 || in78<=0 || car+0x150<=0
+         (when BurnoutTurn>0, in78>0, burnout>0 but n!=N: neither A1 nor A2)
+     A3. if car+0x150 == 0:  V+0x38 = -b.angVel.y   (b+0x50)
+B. airtime / landing (always):
+     if n==0: V+0x44 += DAT_00618E54            (DAT_00618E54 = 1/60 in the image)
+     else if V+0x44 > 0: V+0x44 = 0; (short)V+0x48 = 30
+C. if (V+0x14 & 0x20000) && T.DriftThrust>0 && car+0x150==0   -- drift thrust + axle torque damping
+D. if (car+0x14C & 2) == 0 && (V+0x14 & 0x80000) && N==4    -- LEAN (two-wheel driving)
+E. if (V+0x14 & 0x100000)                                     -- WHEELIE (active iff car+0x150>0 && in78==0)
+F. if T.Turn > 0                                              -- yaw: Spin180 / Reverse180 (needs 0x10000) or turn assist
+G. if car+0x150 > 0 && T.WobbleAmplitude != 0                 -- burnout wobble
+H. if (car+0x14C & 1)==0 && (V+0x14 & 0x40000)                -- AIR CONTROL (yaw/pitch/roll)
+     else return early (H is last, so the effect is only skipping H)
+```
+
+**Bitmask summary for V+0x14:**
+
+| Bit | Enables |
+|---|---|
+| 0x10000 | Spin180 / Reverse180 in place of turn assist (inside F) |
+| 0x20000 | burnout yaw, brake-drift and drift thrust (A and C) |
+| 0x40000 | air control (H) |
+| 0x80000 | lean / two-wheel stunt (D) |
+| 0x100000 | wheelie (E) |
+
+`car+0x14C` (u16) bit 1 skips D (the jump goes straight to E). Bit 0 skips H. Their meaning is unknown.
+
+## 2. Feature branches in detail
+
+### 2.1 A1: burnout yaw (flag 0x20000)
+
+Gate: `T.BurnoutTurn(+0xAC) > 0 && in78 > 0 && car+0x150 > 0 && n == N` (all wheels in contact).
+
+```
+s      = car+0x150 * powf(engine.omega(+0x8) / engine.optOmega(+0x44), 0.5) * in+0x18     (fVar18)
+turnK  = (dir < 0 ? T.BurnoutTurnRev(+0xB0) : T.BurnoutTurn(+0xAC))
+grip   = (*(*(car+0xD0)+0x18))+0x124     -- grip of the wheel referenced by car+0xD0 → +0x18 (which wheel: uncertain)
+drive  = *(cfg+0x50)                     -- int; 1 or 3 → rear pair (W1/W3), else front pair (W0/W2)
+```
+
+Wheel selection for drive ∈ {1, 3}:
+- `Nsum = W1.CC + W3.CC`.
+- s < 0 → use W3: P = W3.centre(+0xE4), A = W3.+0xC0, vlat = W3.+0xA4.
+- s > 0 → use W1, with the same fields.
+- s == 0 → the averages of W1 and W3 (P, A and vlat each ×0.5).
+- Then `W1.skid(+0x168) = 0` and `W3.skid = 0`.
+
+Wheel selection for any other drive value:
+- First `s = s + s`, which doubles it. This doubled s is used everywhere below, including the lean term and the
+  sign tests.
+- `Nsum = W0.CC + W2.CC`.
+- s > 0 → W2; s < 0 → W0; s == 0 → the averages.
+- Then `W0.skid = 0` and `W2.skid = 0`.
+
+The sign→side mapping is opposite between the two pairs: on the rear pair s > 0 picks W1, on the front pair it
+picks W2.
+
+Then:
+
+```
+Nh     = Nsum * 0.5                         (NOT normalised)
+r      = P - b.pos
+wN     = -(b.angVel(+0x4C..+0x54) · Nh)     (fVar23)
+target = (float)dir * T.BurnoutLimit(+0xA8) * s      (fVar21)
+if sign(target) != sign(V+0x38): V+0x38 = 0          (sign() returns -1/0/+1)
+V+0x38 moves toward target by T.BurnoutRate(+0xA4)*dt, clamped so it does not overshoot
+τ      = Nh * ( -((V+0x38 - wN) * turnK * grip * b.mass) )
+FUN_0059D0E8(V, τ, r)                                 -- yaw about the normal, pivoting at the selected wheel
+if T.BurnoutLean(+0xB4) != 0:  FUN_0057B080(s * T.BurnoutLean, b)   -- roll accel about R2 (×Iz)
+a      = FUN_003A6100(1 - T.BurnoutGrip(+0xB8), vlat*dt, vlat, 0, 0)
+         -- registers verified: f12=1-grip, f13=vlat*dt, f14=vlat, f15=0, f16=0
+         -- so d = -vlat*dt, h = (1-BurnoutGrip)/2. The first branch can never be taken, since 2d/(v0+v1) = -2dt < 0.
+         -- a = 2*(-vlat*dt - vlat*h)/h²     (0 if 1-BurnoutGrip <= 1e-6)
+F      = A * (a * car+0x150 * b.mass)
+FUN_0057A728(b, F)                                     -- lateral force at the COM
+```
+
+In the disassembly, `turnK·grip` is multiplied first into f24. Ghidra reorders this, but the product is the same.
+
+### 2.2 A2: brake-drift yaw (flag 0x20000, LAB_002d5c90)
+
+Gate: reached when A1's first two tests fail, then requires
+`T.Drift(+0x10) > 0 && in78 > 0 && in74 == 0 && fwd > 10`.
+
+```
+sp     = (fwd < 25) ? fwd*fwd*0.04 : fwd        (0x3D23D70A = 0.04; continuous at 25)
+steer  = in+0x18
+if W3 == 0:  Nn = W1.CC;           P = W1.centre
+else:        Nn = normalise((W1.CC + W3.CC)*0.5);  P = (W1.centre + W3.centre)*0.5
+τ      = Nn * ( -(sp * in78 * steer * ratio * T.Drift * b.mass) )
+FUN_0059D0E8(V, τ, P - b.pos)                   -- yaw about the rear contact normal, pivot = rear axle
+```
+
+### 2.3 A3: burnout yaw-rate reset
+
+Still inside flag 0x20000: `if car+0x150 == 0: V+0x38 = -b.angVel.y` (b+0x50).
+
+This seeds the ramp state with the current yaw rate, using world y, not the contact normal.
+
+### 2.4 B: airtime and landing cooldown (unconditional)
+
+```
+if n == 0:              V+0x44 += DAT_00618E54        (1/60 initial value; separate global from DAT_00618E20)
+else if V+0x44 > 0:     V+0x44 = 0;  (short)V+0x48 = 30
+```
+
+### 2.5 C: drift thrust and axle-torque damping (flag 0x20000)
+
+Gate: `T.DriftThrust(+0x8C) > 0 && car+0x150 == 0`.
+
+```
+bk = max(in78, 0)                                  (fVar18)
+envelope V+0x1C:
+   if bk > V+0x1C:      V+0x1C = bk                (instant rise)
+   else if bk < V+0x1C: V+0x1C -= T.DriftDecay(+0x90)*dt, clamped to >= bk
+   (a rising-ramp branch exists in the C but is unreachable)
+if V+0x1C > 0:
+   vhat = normalise(b.vel)                          (0 vector if |v| = 0)
+   c    = clamp(|vhat · R0|, 0, 1)                  (min.s/max.s, verified)
+   k    = (c <= 0) ? 0 : (c >= 1) ? 1 : sinf(c * π * 0.5)
+   m    = V+0x1C * T.DriftThrust * car+0x148 * ratio * k * in70 * grip
+          grip = (*(*(car+0xD0)+0x18))+0x124
+   if transmission.gear(+0x14) == FUN_00267580(trans) - 1:  m *= 0.5     -- top gear halves it
+   FUN_0057AFB0(b, R2 * -m)                         -- acceleration along -R2 (forward if forward = -z)
+for every wheel i < N:  wheel(+0x184) *= (1 - bk*0.5)                       -- axle reaction torque scaled
+```
+
+The wheel loop runs whenever the gate holds, even if `V+0x1C == 0`. The meaning of `car+0x148` is unknown. In the
+wheel docs, +0x148 is handbrake torque on a *wheel*; car+0x148 is a different struct.
+
+### 2.6 D: lean / two-wheel driving (flag 0x80000)
+
+Gate: `(car+0x14C & 2) == 0 && (V+0x14 & 0x80000) && N == 4`.
+
+The code copies b+0x60..+0x8C. The only value used from it is `up_y = b+0x70` (R1.y).
+
+**Start** (all must hold):
+- `(short)V+0x48 == 0`, n ≠ 0, `up_y > 0.8` (0x3F4CCCCD), car+0x150 == 0
+- `in+0x28 & 0x80`
+- `(short)V+0x12 == 0`
+
+If all hold:
+- If `car+0xB0 > T.LeanSpeedMin(+0x64)`:
+  - Set `V+0x12 = -1` if `in+0x24 < 0`, or `+1` if `in+0x24 > 0`. When it is exactly 0, V+0x12 stays 0.
+  - If V+0x12 == −1:
+    - Set the COM offset (FUN_002DDB98) to `( -T.LeanCOG(+0x6C) * cfg+0x28 * 0.5, car+0x60, car+0x64 )`.
+    - Apply the angular impulse `FUN_0057AF60(b, R2 * (T.LeanImpulseUp(+0x5C) * b.mass * (1/30)))`. The constant
+      0x3D088889 is 0.033333335; the call is skipped if b == 0.
+  - If V+0x12 == +1: the COM x is `+T.LeanCOG * cfg+0x28 * 0.5`, and the impulse is
+    `R2 * (-T.LeanImpulseUp * b.mass / 30)`.
+  - If V+0x12 is still 0: set `V+0x2C = 0` and skip to the roll capture.
+  - For ±1, also:
+    - `*( *(obj4+0x50) + 0x54 ) + 0x24 = T.LeanSteerLimit(+0x68)`. This overwrites a float in some data block,
+      probably SteeringLimit (+0x24) of a wheel data block. It is **not restored** in this function.
+    - `V+0x48 = 30` and `V+0x2C = 0`.
+- Otherwise (speed too low): `V+0x2C = 0`.
+- Roll capture (LAB_002d6648): `V+0x28 = asinf(R0.y)` (b+0x64), the current roll.
+
+**Every frame in D:** `if (short)V+0x48 > 0: V+0x48 -= 1`.
+
+**Active** (`V+0x12 != 0`):
+
+1. *End A.* The lean ends unless `(in+0x28 & 1) && V+0x12 != ±99`. When it ends:
+   - If n ≠ 0, apply the impulse `FUN_0057AF60(b, R2 * (∓T.LeanImpulseDn(+0x60) * b.mass / 30))`. It is
+     −LeanImpulseDn for V+0x12 < 0 and + for > 0.
+   - Then `V+0x12 = 0` and `V+0x48 = 10`.
+2. If V+0x12 == 0 now (LAB_002d68b0):
+   - Set the COM offset to `(0, car+0x60, car+0x64)`. Its x is forced to 0, not restored to the original value.
+   - Set `V+0x2C = 0` and `V+0x28 = 0`, then leave D.
+3. Otherwise, *end B*. It triggers if any of these holds:
+   - `car+0xB0 < T.LeanSpeedMin`
+   - `V+0x48 == 0 && *(*(car+0x68)+0x10)+0x10 < 0`. This is an unknown object, not the body.
+   - `V+0x48 == 0 && n == 0 && V+0x44 > 1.0`
+   
+   When it triggers:
+   - If n ≠ 0, apply `FUN_0057B080(∓T.LeanImpulseDn, b)`. This is a roll *angular acceleration* (×Iz), not an
+     impulse: −LeanImpulseDn for V+0x12 == −1, otherwise +.
+   - Then `V+0x12 = 0`, `V+0x48 = 10`, and go to step 2.
+4. If `T.Lean(+0x28) > 0`, apply the lean torque below.
+
+**Step 4 (lean torque).** The stats call:
+- If `obj4+0x5E == 0`, call `FUN_0051a050(DAT_0061B1E0, obj4+0x5D)` and then FUN_00513718.
+- If that result is non-zero, record `car+0xB0*dt` twice via FUN_004BEFD0 and `DAT_00619DF8` vtable +0x24.
+- The two keys are the strings "gm2W" (0x648F7B) and "nm2W" (0x648F80).
+- This is probably stats accumulation (distance on two wheels). That is **uncertain** and has no physics effect.
+
+Hinge line (default `Nsum = (0, 1, 0)`):
+
+| | V+0x12 < 0 | V+0x12 > 0 |
+|---|---|---|
+| Nsum | `W1.CC + W0.CC` (not halved) | `W3.CC + W2.CC` |
+| P | `(W1.centre + W0.centre) * 0.5` | `(W3.centre + W2.centre) * 0.5` |
+| ax | `(W1.centre - W0.centre) / (W1.+0xF8 - W0.+0xF8)` | `(W3.centre - W2.centre) / (W1.+0xF8 - W0.+0xF8)` |
+
+For V+0x12 > 0 the divisor is the W1/W0 wheelbase, not W3/W2.
+
+```
+tgt   = -(float)V+0x12 * T.LeanAngle(+0x48)
+V+0x28 moves toward tgt by T.LeanRate(+0x50)*dt, no overshoot
+e     = asinf(R0.y) - V+0x28
+de    = (V+0x2C != 0) ? (e - V+0x2C) * 60 : 0
+V+0x2C = e
+k     = T.Lean(+0x28)
+if T.LeanLimit(+0x54) > 0:  e = clamp(e, -LeanLimit, +LeanLimit);  k = T.Lean / T.LeanLimit
+sq    = (k > 0) ? sqrt(k) : 0
+mag   = -(k*e + 2*T.LeanDamp(+0x58)*sq*de) * b.mass
+FUN_0059D0E8(V, ax * mag, P - b.pos)          -- roll about the wheel line on the grounded side
+if Nsum.y < 0.9 (0x3F666666):  V+0x12 = (V+0x12 < 0) ? -99 : 99   -- ends via End A next frame
+```
+
+### 2.7 E: wheelie (flag 0x100000)
+
+Reached from D's exit, or directly when car+0x14C bit 1 is set.
+
+**Inactive** (`car+0x150 <= 0 || in78 != 0`): `V+0x34 = asinf(R2.y)` (b+0x7C).
+
+**Active** (`car+0x150 > 0 && in78 == 0`, i.e. burnout built up and then in78 released).
+
+Axis `A` and slope `sl`:
+
+| Rear wheels in contact | A | sl |
+|---|---|---|
+| W1 and W3 both (W3 ≠ 0) | `normalise(W3.centre - W1.centre)` | `(W3.+0xDC + W1.+0xDC)*0.5` |
+| only W1 (or W3 == 0) | `W1.+0xC0` | `W1.+0xDC` |
+| only W3 | `W3.+0xC0` | `W3.+0xDC` |
+| neither | `(0,0,0)` | `0` |
+
+Then:
+
+```
+nrm   = A × R1                         (verified: z = A.x*R1.y - A.y*R1.x, etc.)
+th    = in70 * T.WheelieAngle(+0x74)
+t1    = -th * atan2(car+0xB0², -g)     (g = vcall*-9.8, so -g = +9.8*scale; verified f12 = v², f13 = -g)
+acc   = (b+0x90 force accumulator, via FUN_0057BF70 with t=0) * b[1](1/mass)
+t2    = 0
+if (acc · nrm) < 0:  t2 = atan2(acc·nrm, -g) * th
+e     = (R2.y - sl) - sinf(t1*0.75 + t2*0.25)          (0x3F400000 / 0x3E800000)
+de    = (e - V+0x34) * 60          -- no zero test here, unlike lean/turn
+V+0x34 = e
+k     = T.Wheelie(+0x2C)
+if T.WheelieLimit(+0x7C) > 0:  e = clamp(e, ±WheelieLimit);  k = T.Wheelie / T.WheelieLimit
+sq    = (k > 0) ? sqrt(k) : 0
+mag   = (k*e + 2*T.WheelieDamp(+0x80)*sq*de) * b.mass        (positive sign, unlike lean)
+P     = (W3 != 0) ? (W1.centre + W3.centre)*0.5 : W1.centre
+FUN_0059D0E8(V, A * mag, P - b.pos)          -- pitch about the rear axle line, pivot at the rear axle
+```
+
+Points to note:
+- `e` mixes a sine (R2.y) with a slope sine and the sine of an angle. It is a sine-space error.
+- V+0x34 holds asinf(pitch) while inactive and a sine difference while active. On the first active frame, `de` is
+  computed against the asin value.
+- With no rear contact, A = 0, so the torque is zero, but V+0x34 still updates.
+- WheelieRate (+0x78), WheelieBoostAcc (+0x94) and WheelieBoostDuration (+0x98) are **not read** in this function.
+
+### 2.8 F: yaw torques (gate `T.Turn(+0xC) > 0`)
+
+Common setup. It dereferences W3 without a null check.
+
+```
+P  = (W1.centre + W3.centre)*0.5;   r = P - b.pos
+Nn = normalise((W1.CC + W3.CC)*0.5)
+τ  = (0,0,0)
+```
+
+The branches, in priority order:
+
+1. **Spin180**: when `(V+0x14 & 0x10000) && in74 > 0 && in78 > 0 && car+0x150 == 0`.
+   ```
+   m = car+0x6C;  if |fwd| < 25: m *= |fwd|*0.04
+   m = m * ratio * T.Spin180(+0x14) * b[3](Iy, body+0xC)
+   V+0x24 = 0
+   τ = Nn * (-m)
+   ```
+2. **Reverse180**: tested next, at LAB_002d7574. It needs `(V+0x14 & 0x10000) && in78 > 0`, and either
+   car+0x150 == 0 or in70 == 0.
+   - If none of that holds, go to turn assist.
+   - If transmission gear == 0 and `fwd < -5`:
+     ```
+     m = -car+0x6C;  if |fwd| < 10: m *= |fwd|*0.1
+     τ = Nn * ( -(m * ratio * T.Reverse180(+0x18) * Iy) )
+     ```
+   - In every case of this branch: `V+0x24 = 0`. τ stays zero when the gear is not reverse or `fwd >= -5`.
+3. **Turn assist** (LAB_002d7688):
+   - **T.TurnFactor(+0x30) <= 0 (simple):**
+     ```
+     m = car+0x6C * sign(fwd)            (sign: +1/0/-1)
+     if |fwd| <= 0: m = 0;  else if |fwd| < 5: m *= |fwd|*0.2
+     m = m * ratio * wheel[0].grip(**(car+0x1C)+0x124) * T.Turn * b.mass
+     τ = Nn * (-m)
+     ```
+   - **T.TurnFactor > 0 (yaw-rate servo):**
+     ```
+     wN   = b.angVel(+0x4C) · Nn
+     d    = *(cfg+0x54)            -- probably wheel data: +0x24 SteeringLimit, +0x64 OptimumSlipPercent (uncertain)
+     dAng = car+0x6C * (1 - d+0x64) * d+0x24
+     L    = W1.+0xF8 - W0.+0xF8     (wheelbase)
+     e    = ( T.TurnFactor * ((-T.TurnBias(+0x40) * fwd * dAng) / L)
+              + (1 - T.TurnFactor) * wN + V+0x20 ) - wN
+     de   = (V+0x24 != 0) ? (e - V+0x24)*60 : 0
+     V+0x24 = e
+     k    = T.Turn
+     if T.TurnLimit(+0x38) > 0:  e = clamp(e, ±TurnLimit);  k = T.Turn / T.TurnLimit
+     sq   = (k > 0) ? sqrt(k) : 0
+     m    = k*e + 2*T.TurnDamp(+0x3C)*sq*de
+     if |fwd| < 10: m *= |fwd|*0.1
+     m   *= ratio * wheel[0].grip * b.mass
+     τ    = Nn * m             (no negation in this path)
+     ```
+
+Then `FUN_0059D0E8(V, τ, r)` is always called within F, even with τ = 0.
+
+Unit oddity: Spin180 and Reverse180 scale by `Iy` (b+0xC), but turn assist, drift and burnout scale by `mass`
+(b+0). All of them then pass through the same pivot-torque helper.
+
+### 2.9 G: burnout wobble (gate `car+0x150 > 0 && T.WobbleAmplitude(+0xA0) != 0`)
+
+```
+V+0x3C += dt
+V+0x3C  = (T.WobbleFrequency(+0x9C) == 0) ? 0
+          : V+0x3C - (float)(int)(V+0x3C / Freq) * Freq       (truncating fmod; Freq is really a period)
+if in78 == 0 && dir >= 1:
+   amp = (V+0x3C <= Freq*0.5) ? T.WobbleAmplitude : -T.WobbleAmplitude     (square wave)
+   w   = amp * in70 * (1 - |in+0x18|) * powf(car+0x150, 0.35)               (0x3EB33333 = 0.35)
+   if fwd < 10:  w *= fwd*0.1       -- NO abs (verified): sign flips if fwd < 0
+   if vcall(car vtable +0x38)() <= 0  &&  (in+0x28 & 1) == 0:
+       Lat = average of W1.+0xC0 / W3.+0xC0 over rear wheels in contact (one → that one, none → 0)
+       F   = Lat * (w * b.mass)
+       P   = (W1.centre + W3.centre) * 0.5        (W3 not null-checked)
+       FUN_0059CF50(V, F, P)                     -- lateral force at the rear-axle midpoint
+```
+
+The car vfunc +0x38 is also compared with a threshold in H, where it must exceed ~0.1. It is probably time
+airborne, so here "≤ 0" would mean grounded. **Uncertain.**
+
+### 2.10 H: air control (gate `(car+0x14C & 1) == 0 && (V+0x14 & 0x40000)`; otherwise return)
+
+```
+q    = (obj4+0x5E != 0)                          (bVar3; byte)
+thr  = (q ? 0 : 0.1) * DAT_00618E50              (DAT_00618E50 = 1.0 in the image)
+if (in+0x28 & 1) && vcall(car,+0x38)() > thr && (short)V+0x12 == 0 && (short)V+0x10 == 0
+   && (T.Yaw(+0x1C) > 0 || T.Pitch(+0x20) > 0 || T.RollTorque(+0x24) > 0):
+     y = T.Yaw, p = T.Pitch;  if !q: y *= 1/DAT_00618E50, p *= 1/DAT_00618E50
+     FUN_0057B0E8(-y * in+0x24, b)               -- yaw accel about R1 (×Iy)
+     FUN_0057B018( p * in+0x20, b)               -- pitch accel about R0 (×Ix)
+     roll = asinf(M+0x14)                        (M = *(obj4+0x18); probably R0.y of that transform)
+     d    = (roll - V+0x40) * 60;   V+0x40 = roll
+     k    = T.RollTorque
+     if T.RollLimit(+0x84) > 0: roll = clamp(roll, ±RollLimit); k = T.RollTorque / T.RollLimit
+     sq   = (k > 0) ? sqrt(k) : 0
+     t    = k*roll + 2*T.RollDamp(+0x88)*sq*d
+     if q: t *= 5
+     FUN_0057B080(-t, b)                         -- roll self-levelling about R2 (×Iz)
+     return
+else:  V+0x40 = asinf(M+0x14)
+```
+
+The Yaw and Pitch gains are not clamped, and they ignore RollLimit. The roll derivative has no zero-guard. The
+`1/DAT_00618E50` scaling applies only when `q` is false (and `thr` is 0 when `q` is true). What `q` means is
+unknown (perhaps a replay or network flag).
+
+## 3. vehCarSim (V) fields touched by this function
+
+| Offset | Type | Access | Inferred meaning |
+|---|---|---|---|
+| +0x04 | ptr | R (via FUN_002D5338) | arcade tune (FUN_002D85A0 layout) |
+| +0x08 | ptr | R | car simulation |
+| +0x10 | s16 | R | Blocks air control when ≠ 0. Not written here; zeroed by FUN_002D5360. |
+| +0x12 | s16 | R/W | Lean state: 0 off, −1/+1 leaning (side from the sign of in+0x24), −99/+99 "lost contact, end next frame". |
+| +0x14 | u32 | R | Feature flags (§1). |
+| +0x18 | ptr | R | Input struct: +0x18 steer, +0x20 stick Y, +0x24 stick X, +0x28 flags (bit 0 = held modifier, bit 0x80 = lean trigger). |
+| +0x1C | f32 | R/W | Drift-thrust envelope (instant rise to max(in78,0), decays at DriftDecay/s). FUN_002D5360 sets it to 1.0 if DriftDecay == 0, else 0. |
+| +0x20 | f32 | R | Yaw-rate offset added to the turn-assist target. Not written here; zeroed by the reset. |
+| +0x24 | f32 | R/W | Turn-assist previous error; zeroed by Spin180 and Reverse180. |
+| +0x28 | f32 | R/W | Lean ramped target roll angle. Set to asinf(R0.y) at the start check, 0 at lean end. |
+| +0x2C | f32 | R/W | Lean previous roll error (0 = no derivative yet). |
+| +0x34 | f32 | R/W | Wheelie previous error (asinf(R2.y) while inactive). |
+| +0x38 | f32 | R/W | Burnout ramped yaw-rate target; = −angVel.y whenever burnout == 0 (with 0x20000 set). |
+| +0x3C | f32 | R/W | Wobble phase timer (wraps at WobbleFrequency). |
+| +0x40 | f32 | R/W | Air-control previous roll angle (asinf(M+0x14)). |
+| +0x44 | f32 | R/W | Airtime: accumulates while n == 0, zeroed on landing. |
+| +0x48 | s16 | R/W | Cooldown frames: 30 on landing (after airtime > 0) and on lean start, 10 on lean end; decremented in D only. |
+
+Not touched by this function: +0x0C, +0x16, +0x30, +0x4A and up. The reset FUN_002D5360 also zeroes +0x30.
+
+**Other structures written:**
+- `car+0x5C..+0x64`: COM offset, via FUN_002DDB98. This is the lean COM shift; on exit x is set to 0.
+- `W*.+0x168 = 0`: skid, on the burnout wheels.
+- `wheel.+0x184` is scaled by `(1 − 0.5·max(in78, 0))`.
+- `*(*(obj4+0x50)+0x54)+0x24 = LeanSteerLimit`.
+- The body accumulators +0x90, +0x9C and +0xB4.
+
+**Tune fields read** (all named via `tune_schema.json`): Turn +0xC, Drift +0x10, Spin180 +0x14, Reverse180 +0x18,
+Yaw +0x1C, Pitch +0x20, RollTorque +0x24, Lean +0x28, Wheelie +0x2C, TurnFactor +0x30, TurnLimit +0x38, TurnDamp
++0x3C, TurnBias +0x40, LeanAngle +0x48, LeanRate +0x50, LeanLimit +0x54, LeanDamp +0x58, LeanImpulseUp +0x5C,
+LeanImpulseDn +0x60, LeanSpeedMin +0x64, LeanSteerLimit +0x68, LeanCOG +0x6C, WheelieAngle +0x74, WheelieLimit +0x7C,
+WheelieDamp +0x80, RollLimit +0x84, RollDamp +0x88, DriftThrust +0x8C, DriftDecay +0x90, WobbleFrequency +0x9C,
+WobbleAmplitude +0xA0, BurnoutRate +0xA4, BurnoutLimit +0xA8, BurnoutTurn +0xAC, BurnoutTurnRev +0xB0, BurnoutLean
++0xB4, BurnoutGrip +0xB8.
+
+**Tune fields not read here:** LeanFactor +0x44, LeanAngleMax +0x4C, NosieAngle +0x70, WheelieRate +0x78,
+WheelieBoostAcc +0x94, WheelieBoostDuration +0x98, ReverseAcc +0xBC, ReverseLimit +0xC0. (+0x34 is not in the
+schema and is not read.)
+
+## 4. Open questions and unresolved points
+
+1. **Driver input names.** car+0x6C acts as steering. car+0x70, +0x74 and +0x78 act as throttle, handbrake and
+   brake respectively (§0). This contradicts the briefing's guess and needs confirming from the code that writes
+   them.
+2. **in (V+0x18) fields.** +0x18 vs +0x24 (both steer-like) and the +0x28 flag bits are inferred only.
+3. **Wheel axis naming.** The user mapping (+0xA4/+0xC0 lateral, +0xA8/+0xD8 longitudinal) conflicts with the
+   docs table. The wheelie code supports +0xC0 being across the axle. The wheel corner assignment (which side is
+   left) is unknown.
+4. **`car+0x44`**: a per-axis world-space scale on every FUN_0059D0E8 torque. Its meaning is unknown.
+   FUN_003A7828(b+0x60, b+0x14) is assumed to build the world inverse inertia; its exact transpose convention was
+   not checked.
+5. **`g`**: from `vcall(*(*(*(car+0x68))+4), +0x38) * -9.8`. The object and the meaning of the vfunc (a gravity
+   scale?) are unknown.
+6. **`M = *(obj4+0x18)`**: the layout (rows at +0x10/+0x1C/+0x28?) is inferred from +0x28..+0x30 giving forward
+   speed and +0x14 giving a roll sine. Not verified.
+7. **The car vfunc +0x38** (`**car` vtable) is used in G (≤ 0) and H (> 0.1). It is probably airtime. Unknown.
+8. **`*(*(car+0x68)+0x10)+0x10 < 0`** in lean end B: an unknown object/field.
+9. **`car+0x148`** (drift thrust multiplier) and **`*(*(car+0xD0)+0x18)`** (the wheel whose grip scales burnout and
+   drift thrust): unknown.
+10. **`cfg = car+0xB4`**: +0x50 is an int drive layout (1/3 → rear pair used for the burnout), +0x28 is a float
+    used as a half-width-like COM shift factor, and +0x54 is a data block with +0x24/+0x64. Their names are
+    inferred.
+11. **`obj4`**: +0x5D, +0x5E (bytes) and +0x50→+0x54→+0x24 (LeanSteerLimit target).
+    - It is unclear whether `*(obj4+0x50)` and `*(car+0xB4)` are the same object.
+    - Nothing in this function restores the steering limit after a lean.
+12. **DAT_00618E50 / DAT_00618E54** are 1.0 and 1/60 in the image but may be rewritten at runtime (time scale and
+    dt?). They are not confirmed.
+13. **Stats calls** in the lean (FUN_0051A050 / FUN_00513718 / FUN_004BEFD0 with "gm2W"/"nm2W") are assumed to be
+    non-physics.
+14. **Null derefs**: F, G and parts of E/A2 dereference W3 without a check. Either all users of those features
+    have 4 wheels, or the tune disables them. This is not verified.
+15. **Halving inconsistency.** In D the two lean normals are summed but not halved, so the `< 0.9` test is on the
+    sum of y components. In A1, Nsum is halved but not normalised. Both are exactly as the code does it, not
+    decompiler artefacts (checked).
+16. **Ghidra artefacts** (none changed the maths after checking):
+    - The float clamp idioms `(int)x*(x<a) | (int)a*(x>=a)` are min.s/max.s.
+    - The unread FUN_002DCE90 argument is `car` (delay-slot load).
+    - The `FUN_003A6100` and `FUN_0041CC00` float arguments were verified from registers.
+    - The FUN_0057B080 calls with a missing `b` were verified.
