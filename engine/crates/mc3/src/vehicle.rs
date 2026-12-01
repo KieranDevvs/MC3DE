@@ -562,6 +562,7 @@ impl Car {
                 sim.cog = com;
             }
             arcade.turn(sim, body);
+            arcade.wobble(sim, body);
             arcade.air_control(sim, body);
         }
         // The body's own velocity step (implicit suspension damping, speed limits); Rapier then moves and collides.

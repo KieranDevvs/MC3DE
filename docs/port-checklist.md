@@ -113,7 +113,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       The pre-race burnout mode (car +0x15C bit 0) is part of the race start: only FUN_002DDBD8 ramps car +0x150,
       and only in that mode with RPM > OptRPM while the countdown (DAT_00619DB8 +0xC) is above −1; otherwise it
       zeroes +0x150 / +0x14E / +0x14F, so in free driving the burnout branches are inactive exactly as in the port.
-      The mode and the burnout-only branches (A1, E wheelie, G) move to G-02 (race start). Resolved: the brake-drift's controller steer in+0x18 (V+0x18 = owner +0, the controller,
+      The mode moves to G-02 (race start); the burnout-only branches A1 and G are ported. Resolved: the brake-drift's controller steer in+0x18 (V+0x18 = owner +0, the controller,
       stored at 0x50C33C) is C+0x18, which the controller copies to car +0x6C each frame (controls.md step 16), so
       the port's car steer is the same value outside the wrapper's special modes (car +0x15C flags)
 - [x] GU-18 Player controller (docs/formats/controls.md): pedals, reverse, steering shaping (speed scale, SteerRate,
@@ -860,8 +860,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,
       side quests, capture the flag (and any others found in F-70); includes the start countdown with the cars'
       pre-race burnout mode (car +0x15C bit 0, FUN_002DDBD8 ramping car +0x150 by car-tune +0xAC · dt;
-      vehicle-arcade.md §2.1 / §5) and the arcade branches that only run with burnout > 0, not ported yet: A1 burnout
-      yaw, E wheelie and G burnout wobble (carsim/arcade.rs assumes burnout = 0)
+      vehicle-arcade.md §2.1 / §5); the arcade branches that read it are ported (A1 burnout yaw, G burnout wobble and
+      the A2 / A3 / C / F burnout gates, `Arcade::burnout`), so only the mode and countdown that write car +0x150
+      remain; E (wheelie) needs flag 0x100000, which the player flags 0xF0001 never set
 - [ ] G-03 Checkpoints (visual flares/arrows), lap counting, positions, finish screen
 - [ ] G-04 Career mode: crews/clubs, rivals, city unlocks (Atlanta -> San Diego -> Detroit -> Tokyo), world champ
 - [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking

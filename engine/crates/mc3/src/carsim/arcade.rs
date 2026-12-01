@@ -1,13 +1,12 @@
 //! The vehCarSim arcade layer (FUN_002D53E0; docs/formats/vehicle-arcade.md).
 //!
-//! Ported: A2 brake-drift yaw, A3 yaw seed, C drift thrust, F turn assist (simple and yaw-rate servo;
-//! Spin180 / Reverse180) and the pivot-torque helper FUN_0059D0E8.
+//! Ported: A1 burnout yaw, A2 brake-drift yaw, A3 yaw seed, B airtime, C drift thrust, D lean, F turn assist (simple
+//! and yaw-rate servo; Spin180 / Reverse180), G burnout wobble, H air control and the pivot-torque helper FUN_0059D0E8.
 //!
-//! car +0x150 (burnout) is the start-line burnout: FUN_002DDBD8 only ramps it in the pre-race burnout mode
-//! (car +0x15C bit 0) and zeroes it otherwise, so it is 0 in free driving and the burnout-only branches (A1, G, and
-//! E's wheelie, which needs burnout > 0) do nothing there. car +0x148 = −(driven axle ω)·(its first wheel's radius)
-//! (FUN_002DDBD8). Not ported yet (GU-17): D (lean; needs the stunt input struct), H (air control; needs the stunt
-//! button and the car's vtable +0x38 value), and the pre-race burnout mode.
+//! car +0x150 (burnout, `Arcade::burnout`) is the start-line burnout: FUN_002DDBD8 only ramps it in the pre-race
+//! burnout mode (car +0x15C bit 0) and zeroes it otherwise, so it stays 0 until the race start (G-02) writes it, and
+//! A1 / G do nothing in free driving. E (wheelie, flag 0x100000) is not ported: the player flags (0xF0001) never set
+//! that bit. car +0x148 = −(driven axle ω)·(its first wheel's radius) (FUN_002DDBD8).
 
 use super::car::CarSim;
 use glam::{Mat3, Quat, Vec3};
@@ -44,6 +43,41 @@ pub struct ArcadeTune {
     pub roll_torque: f32,
     pub roll_limit: f32,
     pub roll_damp: f32,
+    pub burnout_rate: f32,
+    pub burnout_limit: f32,
+    pub burnout_turn: f32,
+    pub burnout_turn_rev: f32,
+    pub burnout_lean: f32,
+    pub burnout_grip: f32,
+    pub wobble_frequency: f32,
+    pub wobble_amplitude: f32,
+}
+
+/// FUN_003A6100(t, x0, v0, x1, v1): the kinematic acceleration solve (vehicle-arcade.md).
+pub fn accel_solve(t: f32, x0: f32, v0: f32, x1: f32, v1: f32) -> f32 {
+    if t <= 1e-6 {
+        return 0.0;
+    }
+    let d = x1 - x0;
+    let h = t * 0.5;
+    if v0 + v1 != 0.0 {
+        let q = 2.0 * d / (v0 + v1);
+        if 0.0 < q && q < t {
+            return (v1 * v1 - v0 * v0) / (2.0 * d);
+        }
+    }
+    2.0 * (d - v0 * h) / (h * h)
+}
+
+/// FUN_0025FA00: the drive direction from the transmission gear (≥ 2 → +1, 1 → 0, 0 → −1).
+fn drive_dir(gear: i32) -> f32 {
+    if 2 <= gear {
+        1.0
+    } else if gear == 1 {
+        0.0
+    } else {
+        -1.0
+    }
 }
 
 /// Controller values the arcade layer reads (vehCarSim +0x18 → input struct): +0x24 stick X, +0x28 flags
@@ -82,6 +116,10 @@ pub struct Arcade {
     pub airtime: f32,
     /// V +0x40 air-control previous roll angle.
     pub air_roll: f32,
+    /// car +0x150 burnout amount (0..1): written only in the pre-race burnout mode (FUN_002DDBD8, G-02); V +0x3C
+    /// wobble phase.
+    pub burnout: f32,
+    pub wobble_phase: f32,
     pub inputs: ArcadeInputs,
 }
 
@@ -100,6 +138,8 @@ impl Arcade {
             lean_prev: 0.0,
             airtime: 0.0,
             air_roll: 0.0,
+            burnout: 0.0,
+            wobble_phase: 0.0,
             inputs: ArcadeInputs::default(),
         };
         a.reset();
@@ -270,7 +310,7 @@ impl Arcade {
         new_com
     }
 
-    /// Branches A2 / A3 (flag 0x20000) and C (drift thrust) of FUN_002D53E0, with burnout = 0.
+    /// Branches A1 / A2 / A3 (flag 0x20000) and C (drift thrust) of FUN_002D53E0.
     pub fn drift(&mut self, sim: &mut CarSim, body: &mut RigidBody) {
         if self.flags & FLAG_DRIFT == 0 || sim.wheels.len() < 4 {
             return;
@@ -287,8 +327,14 @@ impl Arcade {
         let n = sim.wheels.iter().filter(|w| w.on_ground).count() as f32;
         let ratio = n / sim.wheels.len() as f32;
         let (brake, handbrake, throttle, steer) = (sim.inputs.brake, sim.inputs.handbrake, sim.inputs.throttle, sim.inputs.steer);
-        // A2 brake-drift yaw (BurnoutTurn > 0 && handbrake > 0 && burnout > 0 is A1; with burnout 0 we land here).
-        if 0.0 < t.drift && 0.0 < handbrake && brake == 0.0 && 10.0 < fwd {
+        let burnout = self.burnout;
+        let all_down = n as usize == sim.wheels.len();
+        let a1_gate = 0.0 < t.burnout_turn && 0.0 < handbrake && 0.0 < burnout;
+        if a1_gate && all_down {
+            self.burnout_yaw_step(sim, body, &t, rot, com_world, mass, inertia, steer);
+        }
+        // A2 brake-drift yaw: taken when A1's first tests fail (BurnoutTurn ≤ 0, handbrake ≤ 0 or burnout ≤ 0).
+        if !a1_gate && 0.0 < t.drift && 0.0 < handbrake && brake == 0.0 && 10.0 < fwd {
             let sp = if fwd < 25.0 { fwd * fwd * 0.04 } else { fwd };
             let (w1, w3) = (&sim.wheels[2], &sim.wheels[3]);
             let nn = ((w1.normal + w3.normal) * 0.5).normalize_or_zero();
@@ -299,9 +345,11 @@ impl Arcade {
             pivot_torque(sim, body, tau, p - com_world, rot, inertia);
         }
         // A3: burnout = 0 → seed the burnout yaw target with −ω.y.
-        self.burnout_yaw = -body.angvel().y;
+        if burnout == 0.0 {
+            self.burnout_yaw = -body.angvel().y;
+        }
         // C: drift thrust (DriftThrust > 0 && burnout == 0).
-        if 0.0 < t.drift_thrust {
+        if 0.0 < t.drift_thrust && burnout == 0.0 {
             let bk = handbrake.max(0.0);
             if self.envelope < bk {
                 self.envelope = bk;
@@ -324,6 +372,90 @@ impl Arcade {
             for w in &mut sim.wheels {
                 w.reaction *= 1.0 - bk * 0.5;
             }
+        }
+    }
+
+    /// A1 (vehicle-arcade.md §2.1): yaw about the contact normal pivoting at the driven-side wheel, the optional roll
+    /// (FUN_0057B080) and the lateral grip force at the COM (FUN_003A6100 → FUN_0057A728).
+    #[allow(clippy::too_many_arguments)]
+    fn burnout_yaw_step(&mut self, sim: &mut CarSim, body: &mut RigidBody, t: &ArcadeTune, rot: Quat, com_world: Vec3, mass: f32, inertia: Vec3, steer: f32) {
+        let e = &sim.engine;
+        let ratio = if 0.0 < e.omega_opt { e.omega / e.omega_opt } else { 0.0 };
+        let mut s = self.burnout * ratio.max(0.0).powf(0.5) * steer;
+        let dir = drive_dir(sim.trans.gear);
+        let turn_k = if dir < 0.0 { t.burnout_turn_rev } else { t.burnout_turn };
+        let grip = sim.wheels[sim.driven.wheels[0]].grip;
+        // cfg +0x50 DrivetrainType 1 or 3 → the rear pair (game W1 / W3 = wheels 2 / 3), else the front pair
+        // (W0 / W2 = wheels 0 / 1) with s doubled; the sign picks the opposite side on each pair.
+        let rear = matches!(sim.tune.drivetrain_type, 1 | 3);
+        let (lo, hi) = if rear { (3usize, 2usize) } else { (0usize, 1usize) };
+        if !rear {
+            s += s;
+        }
+        let (wl, wh) = (&sim.wheels[lo], &sim.wheels[hi]);
+        let nsum = wl.normal + wh.normal;
+        let (p, a, vlat) = if 0.0 < s {
+            (wh.centre, wh.lat_axis, wh.v_lat)
+        } else if s < 0.0 {
+            (wl.centre, wl.lat_axis, wl.v_lat)
+        } else {
+            ((wl.centre + wh.centre) * 0.5, (wl.lat_axis + wh.lat_axis) * 0.5, (wl.v_lat + wh.v_lat) * 0.5)
+        };
+        sim.wheels[lo].skid = 0.0;
+        sim.wheels[hi].skid = 0.0;
+        let nh = nsum * 0.5;
+        let r = p - com_world;
+        let wn = -body.angvel().dot(nh);
+        let target = dir * t.burnout_limit * s;
+        let sg = |x: f32| if 0.0 < x { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 };
+        if sg(target) != sg(self.burnout_yaw) {
+            self.burnout_yaw = 0.0;
+        }
+        let step = t.burnout_rate * super::wheel::DT;
+        self.burnout_yaw = if self.burnout_yaw < target { (self.burnout_yaw + step).min(target) } else { (self.burnout_yaw - step).max(target) };
+        let tau = nh * -((self.burnout_yaw - wn) * turn_k * grip * mass);
+        pivot_torque(sim, body, tau, r, rot, inertia);
+        if t.burnout_lean != 0.0 {
+            body.add_torque(rot * Vec3::Z * (s * t.burnout_lean * inertia.z), true);
+        }
+        let acc = accel_solve(1.0 - t.burnout_grip, vlat * super::wheel::DT, vlat, 0.0, 0.0);
+        body.add_force(a * (acc * self.burnout * mass), true);
+    }
+
+    /// Branch G of FUN_002D53E0 (vehicle-arcade.md §2.9): the burnout wobble, a square-wave lateral force at the rear
+    /// axle midpoint (FUN_0059CF50), only while burnout > 0.
+    pub fn wobble(&mut self, sim: &CarSim, body: &mut RigidBody) {
+        let t = &self.tune;
+        if self.burnout <= 0.0 || t.wobble_amplitude == 0.0 || sim.wheels.len() < 4 {
+            return;
+        }
+        let freq = t.wobble_frequency;
+        self.wobble_phase += super::wheel::DT;
+        self.wobble_phase = if freq == 0.0 { 0.0 } else { self.wobble_phase - (self.wobble_phase / freq).trunc() * freq };
+        let dir = drive_dir(sim.trans.gear);
+        if sim.inputs.handbrake != 0.0 || dir < 1.0 {
+            return;
+        }
+        let rot: Quat = *body.rotation();
+        let fwd = -body.linvel().dot(rot * Vec3::Z);
+        let amp = if self.wobble_phase <= freq * 0.5 { t.wobble_amplitude } else { -t.wobble_amplitude };
+        let mut w = amp * sim.inputs.throttle * (1.0 - sim.inputs.steer.abs()) * self.burnout.powf(0.35);
+        if fwd < 10.0 {
+            w *= fwd * 0.1;
+        }
+        // The wrapper's vtable +0x38 is the airtime car +0x154; the stunt flag is in +0x28 bit 0.
+        if sim.airtime <= 0.0 && self.inputs.flags & 1 == 0 {
+            let (w1, w3) = (&sim.wheels[2], &sim.wheels[3]);
+            let lat = match (w1.on_ground, w3.on_ground) {
+                (true, true) => (w1.lat_axis + w3.lat_axis) * 0.5,
+                (true, false) => w1.lat_axis,
+                (false, true) => w3.lat_axis,
+                _ => Vec3::ZERO,
+            };
+            let f = lat * (w * sim.tune.mass);
+            let p = (w1.centre + w3.centre) * 0.5;
+            body.add_force(f, true);
+            body.add_torque((p - sim.cog_world(body)).cross(f), true);
         }
     }
 
@@ -352,7 +484,7 @@ impl Arcade {
         let nn = ((w1.normal + w3.normal) * 0.5).normalize_or_zero();
         let steer = sim.inputs.steer; // car +0x6C
         let (brake, handbrake, throttle) = (sim.inputs.brake, sim.inputs.handbrake, sim.inputs.throttle);
-        let burnout = 0.0; // car +0x150, not ported (GU-17)
+        let burnout = self.burnout; // car +0x150
         let spin_flag = self.flags & FLAG_SPIN180 != 0;
         let mut tau = Vec3::ZERO;
         if spin_flag && 0.0 < brake && 0.0 < handbrake && burnout == 0.0 {
@@ -419,4 +551,26 @@ pub fn pivot_torque(sim: &CarSim, body: &mut RigidBody, tau: Vec3, r: Vec3, rot:
     let inv_world = rm * Mat3::from_diagonal(Vec3::ONE / inertia) * rm.transpose();
     let alpha = inv_world * ts;
     body.add_force(r.cross(alpha) * sim.tune.mass, true);
+}
+
+#[cfg(test)]
+mod burnout_tests {
+    use super::*;
+
+    #[test]
+    fn accel_solve_matches_the_traced_steps() {
+        assert_eq!(accel_solve(0.0, 0.0, 1.0, 0.0, 0.0), 0.0);
+        // A1's call: t = 1 − BurnoutGrip, x0 = vlat·dt, v0 = vlat, x1 = v1 = 0 → 2(−vlat·dt − vlat·h)/h².
+        let (vlat, dt, t) = (2.0f32, 1.0 / 60.0, 0.5f32);
+        let h = t * 0.5;
+        let expect = 2.0 * (-vlat * dt - vlat * h) / (h * h);
+        assert!((accel_solve(t, vlat * dt, vlat, 0.0, 0.0) - expect).abs() < 1e-5);
+    }
+
+    #[test]
+    fn drive_dir_follows_the_gear() {
+        assert_eq!(drive_dir(0), -1.0);
+        assert_eq!(drive_dir(1), 0.0);
+        assert_eq!(drive_dir(5), 1.0);
+    }
 }

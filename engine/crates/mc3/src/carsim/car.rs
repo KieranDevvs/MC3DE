@@ -202,6 +202,11 @@ impl CarSim {
         MassProperties::new(self.cg_offset, m, inertia)
     }
 
+    /// The moment reference (FUN_0057AC30 / FUN_0059CF50): body +0x84 + R·CenterOfMass.
+    pub fn cog_world(&self, body: &RigidBody) -> Vec3 {
+        *body.rotation() * (self.cg_offset + self.cog) + body.translation()
+    }
+
     /// The rigid body's position (body +0x84) for a Rapier body whose frame is the model origin.
     pub fn body_pos(&self, body: &RigidBody) -> Vec3 {
         body.translation() + *body.rotation() * self.cg_offset
