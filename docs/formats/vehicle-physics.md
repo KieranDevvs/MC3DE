@@ -573,7 +573,10 @@ FUN_002DCEA0(car) = car +4 (the owner).
 
 **Kinematics FUN_002DF0C8** (first in the frame):
 - Bound material: friction = (BoundFriction − 1)·g + 1, elasticity = (BoundElasticity − 0.25)·g + 0.25, or tune
-  +0xD4 (WD4) while airtime > 0.25 or the aero scale > 1; g = max(owner +0x18 → +0x20, 0) (unidentified).
+  +0xD4 (WD4) for the elasticity only, while airtime > 0.25 or the aero scale > 1; g = max(owner +0x18 → +0x20, 0).
+  Owner +0x18 is the phInst: its matrix is at +0x10 (rows of 12 bytes, copied there by the collider's FUN_004DB030),
+  so +0x20 is the up row's y, i.e. how upright the car is. The values go to the bound material owner +0x4C → +0x10
+  (FUN_003A3240 friction, FUN_003A3248 elasticity). `carsim::car::bound_material`.
 - CoM y/z (car +0x60/+0x64) ramp toward the tune's at 2·target per second (FUN_002DDB98).
 - **Airtime car +0x154:** while no wheel is in contact (FUN_0025F918) and no hitch is attached it grows by dt. On
   touching down with airtime > 0 (stats keys "air..." recorded above 0.5 s): when it exceeded 0.25 the aero scale
@@ -581,7 +584,7 @@ FUN_002DCEA0(car) = car +4 (the owner).
   cleared. Otherwise airtime = 0 and the position is stored.
 - car +0x158: time spent at ≤ 10 m/s with no input.
 - **Aero scale:** unless in fluid (car +0xC, FUN_00263588), with the arcade controller idle (V +0x10 = V +0x12 = 0)
-  and (airtime > 0.25 or g < 0) it is set to tune +0xD0 (WD0); otherwise it returns to 1 at 2 per second. The aero
+  and (airtime > 0.25 or up y < 0, i.e. upside down) it is set to tune +0xD0 (WD0); otherwise it returns to 1 at 2 per second. The aero
   multiplies its angular damping by the scale when ≠ 1, and its downforce by the scale when < 1.
 - With burnout car +0x150 > 0: engine ω ≥ burnout·ωopt. Then the core kinematics FUN_00260E88.
 - **Extra gravity** in the owner update FUN_002C35F8: FUN_0057B000(AirGravity·−9.8, body) only when car vt+0x30

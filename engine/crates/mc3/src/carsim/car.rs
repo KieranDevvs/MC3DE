@@ -91,6 +91,31 @@ impl Damper {
     }
 }
 
+/// FUN_002DF0C8's bound material: friction (BoundFriction − 1)·g + 1 and elasticity (BoundElasticity − 0.25)·g + 0.25
+/// with g = max(up y, 0); the elasticity is WD4 (tune +0xD4) while airtime > 0.25 or the aero scale > 1.
+pub fn bound_material(friction: f32, elasticity: f32, wd4: f32, airtime: f32, aero_scale: f32, up_y: f32) -> (f32, f32) {
+    let g = up_y.max(0.0);
+    let e = if 0.25 < airtime || 1.0 < aero_scale { wd4 } else { (elasticity - 0.25) * g + 0.25 };
+    ((friction - 1.0) * g + 1.0, e)
+}
+
+#[cfg(test)]
+mod bound_material_tests {
+    use super::bound_material;
+
+    #[test]
+    fn upright_uses_the_tune_and_upside_down_the_defaults() {
+        let (f, e) = bound_material(0.3, 0.1, 0.5, 0.0, 1.0, 1.0);
+        assert!((f - 0.3).abs() < 1e-6 && (e - 0.1).abs() < 1e-6);
+        assert_eq!(bound_material(0.3, 0.1, 0.5, 0.0, 1.0, -0.7), (1.0, 0.25));
+        let (f, e) = bound_material(0.3, 0.1, 0.5, 0.0, 1.0, 0.5);
+        assert!((f - 0.65).abs() < 1e-6 && (e - 0.175).abs() < 1e-6);
+        // Airborne for over 0.25 s, or a raised aero scale: WD4 elasticity, friction still blended.
+        assert_eq!(bound_material(0.3, 0.1, 0.5, 0.3, 1.0, 1.0), (0.3, 0.5));
+        assert_eq!(bound_material(0.3, 0.1, 0.5, 0.0, 1.5, 1.0), (0.3, 0.5));
+    }
+}
+
 /// FUN_0026C190's roll acceleration for one axle (FUN_0057B080 argument). Setup FUN_0026BE60: +0x58 = TorqueCoef,
 /// +0x5C = 2·DampCoef·√TorqueCoef (0 when TorqueCoef ≤ 0). Data defaults FUN_0026C488: 2.5 / 0.25.
 pub fn axle_roll(l: &Wheel, r: &Wheel, tune: &super::tune::AxleTune) -> f32 {
@@ -195,9 +220,15 @@ impl CarSim {
 
     /// The wrapper's vtable +0x10 (FUN_002DF0C8), first in the frame. Ported: the airtime (car +0x154) and the aero
     /// scale. `arcade_blocks`: the arcade controller is absent or busy (V+0x12 lean or V+0x10 nonzero).
-    /// Not ported: the bound friction/elasticity blend (needs owner +0x18 +0x20, unidentified, and the game's
-    /// bound), the CoM y/z ramp (a no-op unless something moves them), stats, the burnout engine floor.
-    pub fn wrapper_kinematics(&mut self, arcade_blocks: bool) {
+    /// `up_y` is owner +0x18 +0x20: the phInst matrix (+0x10, rows of 12 bytes; FUN_004DB030 copies it) row 1 y,
+    /// i.e. the body's up vector y. Returns the bound material's (friction, elasticity) for this frame (written to
+    /// owner +0x4C → +0x10 by FUN_003A3240 / FUN_003A3248). Not ported: the CoM y/z ramp (a no-op unless something
+    /// moves them), stats, the burnout engine floor.
+    pub fn wrapper_kinematics(&mut self, arcade_blocks: bool, up_y: f32) -> (f32, f32) {
+        // Bound material: blended from the tune's toward (1, 0.25) as the car tips over; elasticity is WD4 while
+        // airborne for over 0.25 s (vtable +0x38 = the airtime before this frame's update) or the aero scale is > 1.
+        let (friction, elasticity) =
+            bound_material(self.tune.bound_friction, self.tune.bound_elasticity, self.tune.wd4, self.airtime, self.aero_scale, up_y);
         // Airtime: counts while no wheel touches (+0x171 from the last tyre step, FUN_0025F918).
         let n = self.wheels.iter().filter(|w| w.on_ground).count();
         if n == 0 {
@@ -215,15 +246,16 @@ impl CarSim {
             self.trans.timer = 0.0;
         }
         // Aero scale: WD0 while the car has been airborne for over 0.25 s (and the arcade is idle), otherwise it
-        // returns to 1 at 2 per second. The fluid (car +0xC, FUN_00263588) and owner +0x18 +0x20 < 0 cases are
-        // taken as inactive.
-        if !arcade_blocks && 0.25 < self.airtime {
+        // returns to 1 at 2 per second; also while upside down (owner +0x18 +0x20 = up y < 0). The fluid case (car
+        // +0xC, FUN_00263588) is taken as inactive (no fluid volumes in free roam).
+        if !arcade_blocks && (0.25 < self.airtime || up_y < 0.0) {
             self.aero_scale = self.tune.wd0;
         } else if self.aero_scale < 1.0 {
             self.aero_scale = (self.aero_scale + DT + DT).min(1.0);
         } else if 1.0 < self.aero_scale {
             self.aero_scale = (self.aero_scale - (DT + DT)).max(1.0);
         }
+        (friction, elasticity)
     }
 
     /// Frame part 1, the car's own slots in the dispatcher FUN_002C3338: +0x10 kinematics (speed, FUN_00561070)

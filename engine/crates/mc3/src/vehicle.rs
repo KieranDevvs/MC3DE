@@ -481,7 +481,16 @@ impl Car {
         let body = &world.physics.bodies[chassis];
         // Car slots +0x10 (the wrapper's FUN_002DF0C8) and +0x14 of the dispatcher FUN_002C3338.
         let arcade_blocks = self.arcade.as_ref().map_or(true, |a| a.lean_state != 0);
-        sim.wrapper_kinematics(arcade_blocks);
+        let up_y = (body.rotation() * Vec3::Y).y;
+        let (friction, elasticity) = sim.wrapper_kinematics(arcade_blocks, up_y);
+        let colliders: Vec<ColliderHandle> = body.colliders().to_vec();
+        for h in colliders {
+            if let Some(c) = world.physics.colliders.get_mut(h) {
+                c.set_friction(friction);
+                c.set_restitution(elasticity);
+            }
+        }
+        let body = &world.physics.bodies[chassis];
         sim.step_inputs(body);
         let probes = sim.probes(body);
         let filter = QueryFilter::exclude_dynamic().exclude_rigid_body(chassis);

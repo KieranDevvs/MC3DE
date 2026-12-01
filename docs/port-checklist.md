@@ -61,8 +61,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       the body), engine reaction torque, axle anti-roll bars (FUN_0026C190; the tune constructor (0x2612E0 /
       0x2E0038) always allocates both axle blocks with the defaults 2.5 / 0.25 (FUN_0026C488), and FUN_0025E568
       creates each axle whenever both wheels of its pair exist, so a car without an Axle block gets default axles,
-      as carsim does), the wrapper's kinematics (airtime car +0x154, aero scale WCC/WD0; the bound friction/elasticity
-      blend, which needs owner +0x18 +0x20 and the game's bound, is not ported). Arcade layer ported (rest:
+      as carsim does), the wrapper's kinematics (airtime car +0x154, aero scale WCC/WD0; and the bound friction/elasticity
+      blend: owner +0x18 is the phInst, whose matrix starts at +0x10 (FUN_004DB030), so +0x20 is the body's up y;
+      friction (BoundFriction − 1)·g + 1, elasticity (BoundElasticity − 0.25)·g + 0.25 with g = max(up y, 0), WD4
+      elasticity while airborne > 0.25 s or aero scale > 1, set on the chassis collider each frame; WD0 also
+      applies while upside down). Arcade layer ported (rest:
       GU-17). Surfaces ported (city polygon material → physicslib surface → wheel grip, drag, bump, sink;
       every physicslib file loads as a SURFACE whatever its `type:` line, FUN_003A9628). Remaining: upgrades (stock set only: the carcfg +0xDD level needs the garage; also
       whether custom rims change the wheel radius at runtime). Gravity traced: the collider's vt+0x1C (FUN_004DB7C8, vtables 0x6344A8 / 0x624CD8) adds
