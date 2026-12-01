@@ -210,6 +210,23 @@ right front, whl2 left rear, whl3 right rear. The stores to M+0x3824 themselves 
 scan. The radius written here is replaced by the wheel reset
 FUN_00267A80 (+0x10C = WheelFront/Back +0x04, +0x110 = +0x08, +0x118 = SuspensionOffset) when the car resets.
 
+## 2.8 Bike wheels: extra probes (FUN_002678A8 mode, FUN_00268A68)
+
+FUN_002678A8(wheel, n) stores n at wheel +0x194 (2 for a two-wheeler, else 0), allocates (2n + 1) probe records of
+0x18 bytes at +0x44 (the first is the ordinary probe written by FUN_00268D60) and n 16-byte records at +0x40.
+FUN_00268A68 lays out the extra probes in the wheel frame (x = 0, i.e. in the wheel plane), for i = 0..n−1 with
+r = radius +0x10C, top / bottom = FUN_00268248 / FUN_00268260 and k = 0.5 (n = 1), 0.75 (n = 2), else 1:
+```
+z  = r · (k − i/n)                     // along the wheel: 0.75r and 0.25r for a bike
+h  = r − sqrt(max(r² − z², 0))         // the round tyre profile's lift at z
+t  = top, or (r − h) + r·DAT_00615BBC when that is smaller (DAT_00615BBC > 0.0001)
+probe 2i+1: (0, t,  z) → (0, h − bottom,  z)
+probe 2i+2: (0, t, −z) → (0, h − bottom, −z)
+rec[i] = (1 − h/|−bottom − t|, h/|−bottom − t|, same pair copied to +8)
+```
+So a bike wheel samples its contact fore and aft along a circular profile (riding up steps), not sideways. Readers
+of +0x194 not traced yet: FUN_00265CE8 (0x2663F0; contact selection) and 0x267940 / 0x267964 (reset).
+
 ## 3. Wheel placement: FUN_00268D60(wheel) (callers 0x2C33D4, 0x59C074)
 
 ```

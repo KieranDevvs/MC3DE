@@ -760,17 +760,17 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] V-07 Collisions with world, traffic, props, peds (no injuries), cops (partial: the car's hull bound against the
       city collision, and library props as bodies the car knocks over (W-04, GU-30); traffic, peds and cops open)
 - [ ] V-08 Damage (visual and handling where applicable), resets
-- [ ] V-09 Bikes/choppers physics and rider animation/ragdoll
+- [ ] V-09 Bikes/choppers physics and rider animation/ragdoll (started: the bike wheel's extra fore/aft probes
+      along the round tyre profile are traced, vehicle-setup.md §2.8; next: the contact selection FUN_00265CE8, the
+      rider state machine at owner +0x15C (vehicle-physics.md), the bike arcade paths, the bike export)
 - [ ] V-10 Performance upgrades affecting physics (engine, tyres, nitrous, suspension, etc.)
 - [ ] V-11 All ~90 player vehicles drivable (cars, SUVs, bikes, choppers) incl. DUB editions (partial: batch test
       (`scratch`-style run of every `vp_*.dat`: export, then 2 s full throttle from the Atlanta garage spawn):
       94 player vehicles; 79 drive with carsim (e.g. Viper 94 km/h, Zonda 116 km/h after 2 s); the 15 two-wheelers
       (Aprilia, Ducatis, Ninja, choppers incl. the WCC and DUB ones, the KWZ cop bike) do not start: the export finds
-      no 4-tyre layout and bikes are not ported (V-09). Four wide cars (Saleen S7, Hummer, Yukon, Fleetline)
-      stopped dead ~17 m from that spawn: contact dumps showed the hull catching the end face of a wall at x ≈ 310,
-      z ≈ 156.3. Three were a regression from the CG-offset pivot (they yawed during straight acceleration; GU-16)
-      and drive again with it held at zero; the Fleetline still clips that wall end, as it did before the change
-      (open: likely its width plus the spawn heading))
+      no 4-tyre layout and bikes are not ported (V-09). With the traced CG pivot and moment reference (GU-16) the
+      S7, Hummer and Yukon drive through; the G35, Viper and Fleetline catch the wall end at x ≈ 310, z ≈ 156 near
+      that spawn (the drive is sensitive to small heading changes))
 
 ## 9. World (`W`)
 
