@@ -218,11 +218,20 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   `UpshiftVolumeBase` +0x44, `UpshiftVolumeRatio` +0x48, `DownshiftSoundName` +0x4C, `BackfireSoundName` +0x6C,
   `BackfireThrottle` +0x8C, `BackfireTriggerRPM` +0x90, `BackfireCutoffRPM` +0x94 (strings 32 bytes, others f32).
   The files spell the trigger key `BackfiretriggerRPM`; the lookup is case-sensitive (tune.md), so that value is
-  never read and the constructor's default stays. (`BankName` is in the files but not registered here.)
+  never read and the constructor's default stays. `BankName` comes from the shared base registration below.
 - `tune/vehicle/fire.audfire` (`audFire`, FUN_0056F6F0): `SoundName` +0x24, `StartVolume` +0x44, `EndVolume`
   +0x48, `StartPitch` +0x4C, `EndPitch` +0x50.
+- Shared base of the vehicle audio tunes (FUN_0056FBD8, called first by each class's registration): `BankName`
+  string +0x04.
+- `tune/vehicle/horn*.audhorn` (`audHorn`, FUN_0056FA00): base, `Sample` +0x24, `Volume` +0x44.
+- `tune/vehicle/wind.audwind` (`audWind`, FUN_005713D0): base, `Sample` +0x24, `MinSpeed` +0x44, `MaxSpeed` +0x48,
+  `MaxSpeedVolume` +0x4C. Its `VolumeCurve { MinX MaxX MinY MaxY Series0 {…} … }` block and `audBigAir`'s
+  `Series0..7` are curve objects (nested registries made with FUN_0055F738); their registration is not located.
+- FUN_0056F1A0 (base, `MinRPMRec` +0x24, `MaxRPMRec` +0x28, `NearDist` +0x2C, `FarDist` +0x30, then `Range%d`
+  blocks with `Sample`, `MinRPM` +0x20, `MaxRPM` +0x24, `MidRPM` +0x28 at +0x38[...]) is an RPM-range sample class.
 - Class names of the vehicle audio tunes (table at 0x648A80): `audEngine`, `audExhaust`, `audTurbo`, `audWheel`,
   `audBackfire`, `audGearshift`, `audSuspension`, `audImpact`, `audBigAir`, `audWind`, `audHorn`, `audFire`,
-  `audSiren`. The siren's field names (`ReverbClosest`, `ReverbFurthest`, `Volume`, `VolumeYelp1`, `VolumeYelp2`,
-  `InRadius`, `OutRadius`, at 0x6662E0) and the horn / big-air / wind / powerup registrations are not referenced
-  by a direct address in the code; their registration is still to be found.
+  `audSiren`. No field registration uses the siren's names (`ReverbClosest`, `ReverbFurthest`, `Volume`,
+  `VolumeYelp1`, `VolumeYelp2`, `InRadius`, `OutRadius`, at 0x6662E0; a scan of every FUN_0055F7C0 call site,
+  `scratch/regsites.py`, finds none), and none uses the powerup sound keys (`ShootingSoundName`, … ): those files
+  are apparently not read through the tune registry.

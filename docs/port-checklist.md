@@ -322,7 +322,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-104 Audio tune files: `.audwheel`, `.audbackfire`, `.audbigair`, `.audhorn`, `.audsiren`, `.audimpact`,
       `.audwind`, `.audfire`, `.audpowerup`, `.audeventdata`, `.xmix`/`.mix`, `tune/audio` (partial: `.audwheel`,
       `.audimpact` (A-05), `.audbackfire` (its `BackfiretriggerRPM` key never matches), `.audfire` traced (audio.md);
-      siren / horn / big air / wind / powerup registrations not located)
+      `.audhorn`, `.audwind` traced; curve blocks (`VolumeCurve`, big-air `Series`) and the siren / powerup readers
+      (their keys are registered nowhere) open)
 - [ ] F-105 Music: radio stations / playlists (DUB soundtrack), stream name mapping (partial: names mapped (P-04);
       127 songs by genre folder; station/playlist selection rules not decoded)
 - [ ] F-106 Speech: crew/opponent/cop chatter selection rules
