@@ -10,7 +10,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.ppf` | 8 | 269,891,584 | binary | `resources/vehicle/brake.ppf` | Decoded: `Archives/PpfPack.cs`, ppf.md |
 | `.dat` | 94 | 93,956,096 | binary | `vp_350z_04.dat` | Decoded: car packages (Dave archives), `Archives/DaveArchive.cs` |
 | `.rac` | 925 | 37,374,047 | text | `tune/race/atlanta/autox/easy/atl_autox_easy_uptown_race01.rac` | Not decoded |
-| `.anim` | 1,597 | 18,805,692 | binary | `anim/_frame.anim` | Not decoded |
+| `.anim` | 1,597 | 18,805,692 | binary | `anim/_frame.anim` | Decoded: ANI1 frames, anim.md, `Anim` |
 | `.tex` | 1,718 | 18,010,236 | binary | `city/atlanta/texture/a_shared_particle.tex` | Decoded: `Textures/Texture.cs`, tex.md |
 | `.strtbl` | 9 | 11,177,942 | binary | `fonts/mcloadstrings.strtbl` | Decoded: `Text/StringTable.cs`, strings.md |
 | `.txt` | 51 | 6,764,937 | text | `blank.txt` | Partial: `physicslib/physicslist.txt`, `paintjoblist.txt` (vehicle-physics.md, port-checklist GU-12) |
