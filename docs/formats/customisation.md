@@ -157,8 +157,14 @@ The sprite rectangle is (x0, y0, x1, y1) = (128 − 2·inset, same, 256 − x0, 
 
 **Open questions:**
 - Enamel (type 5, inset 0) gets an empty rectangle, so its colour must come from the clear or from the material.
-- The clear draws the `none` texture over the target with ALPHA preset 0xE. There is no `none` texture in the
-  archive, so what the library returns for it is not traced.
+- The clear draws the `none` texture over the target with ALPHA preset 0xE. `none` is a real name in the texture
+  manager:
+  - its lookup (FUN_003B5C50) special-cases only `__static_envmap__`, `__rider_skin_specular__`, `__metalflake__`,
+    `__decal__`, `__logo__` and `__licenseplate__`;
+  - everything else goes to FUN_002B9B88 → FUN_002B7038, which skips loading an image for `none` and
+    `nonresident`.
+  - So the clear draws with an image-less texture, and its result depends on how the GS binding treats that
+    (vt+0x2C), which is not traced.
 - How `carpaint_3pass_dc` combines the map with the lit vertex colour (modulate2x) is inside the VU1 microcode.
 
 These block a faithful port.

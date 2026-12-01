@@ -179,7 +179,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       selected paint into the 256² texture `__metalflake__` (FUN_002CD0E0 / FUN_002CE830 → FUN_002CE570), which
       `carpaint_3pass_dc` samples with reflection texgen. The static part is fully traced (customisation.md):
       a 64² radial index ramp whose CLUT is the job's two-stop gradient, drawn centred with the type's inset. The
-      reflected city lights are drawn on top. Not ported: the clear (`none` texture, absent from the archive),
+      reflected city lights are drawn on top. Not ported: the clear (`none` is an image-less texture, FUN_002B7038),
       enamel's empty sprite and the VU microcode's combine are untraced, so paint stays a preview colour (R-11)
 
 ## Done: Hear the Game
