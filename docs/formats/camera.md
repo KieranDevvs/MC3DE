@@ -149,3 +149,25 @@ Camera root constructor FUN_0031EC58: FOV +0x88 = 65, near +0x8C = 0.5, far +0x9
 the viewport's); FUN_0031EE38 passes them to FUN_005311F0 when the camera has a viewport (+0x78). camTrack's
 constructor FUN_005917F8 sets CollideType 1, CollideFudge (+0x174) 0.1, CollideHeight 0.5. The collision radius is
 therefore `0.5 · |(tan(fov/2)·aspect, tan(fov/2))| + CollideFudge` (ported).
+
+## Other camera tunes (F-52)
+
+Registration chain of the camera classes: FUN_0031EE70 (all cameras: `BlendTime` +0x80, `BlendGoal` +0x84,
+`CameraFOV` +0x88, `CameraNear` +0x8C, `CameraFar` +0x90, `IgnoreTimeWarp` bool +0x98) → FUN_005A24A0 (approach
+cameras: `TrackTo` vec3 +0xA0, `ApproachOn` int +0xAC, `AppAppOn` int +0xB0, `AppRot` +0xB4, `AppXRot` +0xB8,
+`AppYPos` +0xBC, `AppXZPos` +0xC0, `AppApp` +0xC4, `AppRotMin` +0xC8, `AppPosMin` +0xCC, `LookAbove` +0xD0,
+`MaxDist` +0xD8, `MinDist` +0xDC, `LookAt` +0xE0) → the class's own fields (camTrackCS above).
+
+### POV camera: `tune/camera/<car>_pov.campovcs` (94 files, `camPovCS`)
+
+FUN_0051B178 registers `SSFov` +0x1B8, `PitchFactor` +0x1B0, `PitchRate` +0x1B4 (on the POV object) and calls
+FUN_005916D0, which adds (after the two base registrations above) `Offset` vec3 +0x164, `ReverseOffset` vec3 +0x170,
+`Pitch` +0x190, `POVJitterAmp` +0x17C, `JoltDuration` +0x14C, `JoltAmplitude` +0x148, `CollideRadius` +0x198
+(f32 unless noted). The POV camera's update is not traced (X-17).
+
+### Camera effects: `tune/camera/default.camfx` (`camFX`, registration at 0x519520, vtable entry 0x634B3C)
+
+Top level (f32): `CamRotRate` +0x0C, `CamRiseUp` +0x10, `CamRiseDn` +0x14, `CamPitchUp` +0x18, `CamPitchDn` +0x1C.
+Three nested blocks `Shake`, `Rumble`, `DrivingRumble` (0xA8 bytes apart), each with vec3 `CarRotAmp`,
+`CarRotFreq`, `CarRotRandom`, `RotAmp`, `RotFreq`, `RotRandom`, `TranAmp`, `TranFreq`, `TranRandom` and f32
+`Magnitude`; the blocks' base offset is computed in a loop and not resolved here.
