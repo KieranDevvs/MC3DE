@@ -275,3 +275,31 @@ fn to_rgba(img: &gltf::image::Data) -> Result<TextureData> {
     debug_assert_eq!(rgba.len(), px * 4);
     Ok(TextureData { width: img.width, height: img.height, rgba })
 }
+
+#[cfg(test)]
+mod data_tests {
+    use super::*;
+
+    fn engine_dir() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine")
+    }
+
+    /// Against the exported data when present: a car scene with its spawn shift and a city scene with its bounds.
+    #[test]
+    fn exported_car_and_city_scenes_load() {
+        let car = engine_dir().join("vp_350z_04.glb");
+        if car.exists() {
+            let s = Scene::load(&car).unwrap();
+            assert!(!s.instances.is_empty() && !s.meshes.is_empty());
+            assert!(s.spawn_shift.is_some());
+            assert!(s.city_bounds.is_none());
+        }
+        let city = engine_dir().join("tokyo_midnight_clear.glb");
+        if city.exists() {
+            let s = Scene::load(&city).unwrap();
+            assert!(s.instances.len() > 1000);
+            assert_eq!(s.city_bounds, Some([-1920.0, -218.84996, -1360.0, 1640.0, 514.95447, 1360.0]));
+            assert!(s.instances.iter().any(|i| i.pass == Pass::Card));
+        }
+    }
+}

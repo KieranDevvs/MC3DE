@@ -860,7 +860,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] T-01 .NET format tests against the extracted disc (34 tests; synthetic + game-data facts)
 - [x] T-02 WPF viewer for textures, models, cars, cities
 - [x] T-03 glTF export (`mc3de gltf`) for cars and cities
-- [ ] T-04 Rust tests: asset loading, camera math, tune parsers, physics unit tests
+- [x] T-04 Rust tests: asset loading, camera math, tune parsers, physics unit tests (75 engine tests: asset loading
+      (glTF scenes incl. car spawn shift and Tokyo city bounds, prop libraries, reset points, fog packs, occluders,
+      reflectors), camera (chase approach, collision easing), tune parsers (every exported car physics tune, surfaces,
+      control maps, settings), physics (wheel grip, engine, gearbox, drivetrain, bound material blend, prop wake-up);
+      data-dependent tests skip without the export, as checked in a data-free clone (T-06))
 - [x] T-05 Golden-image render tests (`--shot` vs stored references, tolerance) (`tools/golden.py`: four fixed scenes
       (Atlanta midnight / dawn fly cameras, Tokyo dusk rainy, a 4 s headless drive) rendered with `--shot` and
       compared with references in the git-ignored `out/golden/ref` (game content, never committed; `--update`

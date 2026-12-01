@@ -189,3 +189,28 @@ impl CarPhysics {
         serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The exported tunes (out/engine/audio/vehicles, git-ignored): every car's physics file parses, with plausible
+    /// masses and a torque curve. Skipped without the export.
+    #[test]
+    fn every_exported_car_tune_parses() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/audio/vehicles");
+        let Ok(entries) = std::fs::read_dir(&dir) else { return };
+        let mut n = 0;
+        for e in entries.flatten() {
+            let p = e.path();
+            if !p.to_string_lossy().ends_with(".physics.json") {
+                continue;
+            }
+            let t = CarPhysics::load(&p).unwrap_or_else(|e| panic!("{e:#}"));
+            assert!((50.0..20000.0).contains(&t.stock.mass), "{}: mass {}", p.display(), t.stock.mass);
+            assert!(t.stock.size.iter().all(|&s| 0.0 < s), "{}: size {:?}", p.display(), t.stock.size);
+            n += 1;
+        }
+        assert!(n == 0 || 80 <= n, "only {n} tunes");
+    }
+}
