@@ -413,11 +413,15 @@ audio.SetAction(r =>
 
     // Playlists and engine sound tables, as text.
     int texts = 0;
+    // Also the vehicle audio tunes (tune/vehicle/*.aud*: wheel skids, impacts, big air, wind) -> tune/vehicle/.
     foreach (var e in assets.Entries.Where(e => !e.Name.EndsWith('/') &&
-        (e.Name.StartsWith("tune/audio/", StringComparison.OrdinalIgnoreCase)) ||
-        (e.Name.StartsWith("audio/banks/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".td", StringComparison.OrdinalIgnoreCase))))
+        (e.Name.StartsWith("tune/audio/", StringComparison.OrdinalIgnoreCase) ||
+         (e.Name.StartsWith("tune/vehicle/", StringComparison.OrdinalIgnoreCase) && Path.GetExtension(e.Name).StartsWith(".aud", StringComparison.OrdinalIgnoreCase)) ||
+         (e.Name.StartsWith("audio/banks/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".td", StringComparison.OrdinalIgnoreCase)))).DistinctBy(e => e.Name))
     {
-        string rel = e.Name.StartsWith("audio/banks/", StringComparison.OrdinalIgnoreCase) ? "engines/" + Path.GetFileName(e.Name) : "tune/" + e.Name["tune/audio/".Length..];
+        string rel = e.Name.StartsWith("audio/banks/", StringComparison.OrdinalIgnoreCase) ? "engines/" + Path.GetFileName(e.Name)
+            : e.Name.StartsWith("tune/vehicle/", StringComparison.OrdinalIgnoreCase) ? "tune/vehicle/" + Path.GetFileName(e.Name)
+            : "tune/" + e.Name["tune/audio/".Length..];
         string file = Path.Combine(outDir, rel);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllBytes(file, assets.Read(e));

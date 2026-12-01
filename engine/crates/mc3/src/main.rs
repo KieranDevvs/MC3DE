@@ -18,6 +18,7 @@ mod engine_sound;
 mod input;
 mod sound;
 mod vehicle;
+mod wheel_sound;
 
 use anyhow::{Context, Result, bail};
 use camera::{ChaseCamera, ChaseTune, FlyCamera};

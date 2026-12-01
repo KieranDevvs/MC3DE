@@ -42,13 +42,24 @@ public sealed record VehicleAudioParams(
 public sealed record VehicleAudioLevel(EngineAudio Engine, EngineAudio Exhaust, VehicleAudioParams Params);
 
 /// <summary>
+/// Tyre sounds (audWheel, pack tag 0x7B0940; registration FUN_00570D70, runtime vtable 0x635110). Same fields as
+/// tune/vehicle/wheel.audwheel. Picked by tyre upgrade level (vehAudio +0x30[3], FUN_002D2418).
+/// </summary>
+public sealed record WheelAudio(
+    string SkidSample, string TireChirpSample, string BurnoutPreSample, string BurnoutPostSample,
+    float MasterVolume, float SkidStartPitch, float SkidEndPitch, float[] SquealEnvelope, float SquealFrequencyMultiplier,
+    float ThresholdRpm, float ThresholdSpeed, float SkidTwoWheelPitch, float SkidTwoWheelVolume,
+    string SuspensionSoundHard, string SuspensionSoundSoft, float SoftThresholdVelocity, float HardThresholdVelocity,
+    float SurfStartVol, float SurfEndVol, float SurfStartPitch, float SurfEndPitch, float SurfFreqMultiplier, float SurfVolMultiplier);
+
+/// <summary>
 /// A car's vehAudio record (vehicle pack tag 0x7A1A28): +0x0C u8 "single level" flag, +0x2C rev curve,
 /// +0x6C[5] Engine, +0x80[5] Exhaust, +0x94[5] params, indexed by upgrade level (FUN_002D23A8).
 /// Pointers in vehicle packs rebase via word 0 (the address of file offset 0x80).
 /// </summary>
-public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadOnlyList<VehicleAudioLevel> Levels)
+public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadOnlyList<VehicleAudioLevel> Levels, IReadOnlyList<WheelAudio> Wheels)
 {
-    public const uint Tag = 0x007A1A28, EngineAudioTag = 0x007A1DF0, ParamsTag = 0x007A1A80, CurveTag = 0x0079E730;
+    public const uint Tag = 0x007A1A28, EngineAudioTag = 0x007A1DF0, ParamsTag = 0x007A1A80, CurveTag = 0x0079E730, WheelTag = 0x007B0940;
 
     /// <summary>
     /// Reads the record. Packs built with the newer packing tool (most cars) use the tags above; the d_ variants
@@ -81,7 +92,14 @@ public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadO
                 if (!Is(e, engineTag) || !Is(x, engineTag) || !Is(p, paramsTag)) break;
                 levels.Add(new VehicleAudioLevel(ReadEngine(data, e, Ptr, curveTag), ReadEngine(data, x, Ptr, curveTag), ReadParams(data, p)));
             }
-            return new VehicleAudio(data[o + 0x0C] != 0, ReadCurve(data, Ptr(o + 0x2C), Ptr, curveTag), levels);
+            var wheels = new List<WheelAudio>();
+            for (int l = 0; l < 3; l++)
+            {
+                int w = Ptr(o + 0x30 + l * 4);
+                if (!Is(w, WheelTag + delta)) break;
+                wheels.Add(ReadWheel(data, w));
+            }
+            return new VehicleAudio(data[o + 0x0C] != 0, ReadCurve(data, Ptr(o + 0x2C), Ptr, curveTag), levels, wheels);
         }
         return null;
     }
@@ -102,6 +120,13 @@ public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadO
             F(d, o + 0x58), F(d, o + 0x5C), F(d, o + 0x60), I32(d, o + 0x64), Str(d, o + 0x68, 32),
             C(0x88), C(0x8C), C(0x90), C(0x94), C(0x98));
     }
+
+    private static WheelAudio ReadWheel(byte[] d, int o) => new(
+        Str(d, o + 0x24, 32), Str(d, o + 0x44, 32), Str(d, o + 0x64, 32), Str(d, o + 0x84, 32),
+        F(d, o + 0xA4), F(d, o + 0xA8), F(d, o + 0xAC), [F(d, o + 0xB0), F(d, o + 0xB4), F(d, o + 0xB8), F(d, o + 0xBC)],
+        F(d, o + 0xC0), F(d, o + 0xC4), F(d, o + 0xC8), F(d, o + 0xCC), F(d, o + 0xD0),
+        Str(d, o + 0xD4, 32), Str(d, o + 0xF4, 32), F(d, o + 0x114), F(d, o + 0x118),
+        F(d, o + 0x11C), F(d, o + 0x120), F(d, o + 0x124), F(d, o + 0x128), F(d, o + 0x12C), F(d, o + 0x130));
 
     private static VehicleAudioParams ReadParams(byte[] d, int o) => new(
         F(d, o + 0x04), F(d, o + 0x08), F(d, o + 0x0C), F(d, o + 0x10), F(d, o + 0x14), F(d, o + 0x18), F(d, o + 0x1C),

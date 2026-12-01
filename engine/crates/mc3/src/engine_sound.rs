@@ -141,6 +141,9 @@ pub struct VehicleAudio {
     pub single_level: bool,
     pub rev_curve: Option<Curve>,
     pub levels: Vec<VehicleAudioLevel>,
+    /// audWheel per tyre upgrade level (vehAudio +0x30[3]).
+    #[serde(default)]
+    pub wheels: Vec<crate::wheel_sound::WheelAudio>,
 }
 
 impl VehicleAudio {
@@ -384,9 +387,10 @@ pub fn attenuation(distance: f32, near: f32, far: f32) -> f32 {
     }
 }
 
-/// Doppler pitch for voices with flags 0x28 (FUN_0044b270): 340 / (Δdistance·60·2 + 340), clamped [0.125, 4].
-pub fn doppler(distance: f32, previous_distance: f32) -> f32 {
-    let k = 60.0 * 1.0 * 2.0; // DAT_00618e28 · DAT_00619344, doubled by flag 0x20
+/// Doppler pitch for voices with flag 0x08 (FUN_0044b270): 340 / (Δdistance·60·k + 340), clamped [0.125, 4];
+/// k = 2 with flag 0x20 (engine voices), 1 otherwise (tyre voices).
+pub fn doppler(distance: f32, previous_distance: f32, doubled: bool) -> f32 {
+    let k = 60.0 * 1.0 * if doubled { 2.0 } else { 1.0 }; // DAT_00618e28 · DAT_00619344
     (340.0 / ((distance - previous_distance) * k + 340.0)).clamp(0.125, 4.0)
 }
 
@@ -639,7 +643,7 @@ mod tests {
                 turbo_max_gain: 0.9, wheelie_pitch_boost: 1.75, idle_rpm_mode: 0, max_rpm_mode: 0, last_gear_rpm_mode: 1,
             },
         };
-        let mut v = VehicleEngineSound::new(VehicleAudio { single_level: true, rev_curve: None, levels: vec![level] }, 0);
+        let mut v = VehicleEngineSound::new(VehicleAudio { single_level: true, rev_curve: None, levels: vec![level], wheels: Vec::new() }, 0);
         let mut d = drive();
         v.update(&d, GAME_DT);
         d.gear = 3;

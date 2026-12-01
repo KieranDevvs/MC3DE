@@ -6,6 +6,7 @@
 //! choices are still interim (GU-04, GU-05).
 
 use crate::engine_sound::{self, DriveState, EngineVoiceSet, VehicleAudio, VehicleEngineSound};
+use crate::wheel_sound::{WheelAudio, WheelInput, WheelSound};
 use anyhow::{Context, Result};
 use mc3_audio::{Audio, Bank, BankSound, Group, Sound, VoiceId};
 use std::collections::HashMap;
@@ -41,6 +42,96 @@ impl NamedBank {
     }
 }
 
+/// Banks loaded on demand, by name.
+struct Banks {
+    root: PathBuf,
+    map: HashMap<String, Option<NamedBank>>,
+}
+
+impl Banks {
+    fn new(root: &Path) -> Banks {
+        Banks { root: root.to_path_buf(), map: HashMap::new() }
+    }
+
+    /// The tones of "Bank:SOUND" (or SOUND in `default_bank`).
+    fn tones(&mut self, full: &str, default_bank: &str) -> ToneSet {
+        let (bank_name, sound_name) = full.split_once(':').unwrap_or((default_bank, full));
+        let key = bank_name.to_lowercase();
+        let root = self.root.clone();
+        let bank = self.map.entry(key).or_insert_with(|| NamedBank::load(&root, bank_name).map_err(|e| log::warn!("bank {bank_name}: {e:#}")).ok());
+        let tones = bank
+            .as_ref()
+            .and_then(|b| b.names.get(&sound_name.to_uppercase()).and_then(|&i| b.bank.sounds.get(i)).map(|snd: &BankSound| (b, snd)))
+            .map(|(b, snd)| {
+                snd.tones
+                    .iter()
+                    .filter_map(|t| {
+                        let sound = b.bank.samples.get(t.sample)?.clone();
+                        // Sound and tone volumes are 0-127; pan is in degrees (0 centre, 90 right).
+                        // Interim: how SCREAM combines these is not traced yet (GU-13).
+                        let scale = snd.volume as f32 / 127.0 * t.volume as f32 / 127.0;
+                        let pan = (t.pan as f32).to_radians().sin();
+                        Some(ToneVoice { sound, scale, pan, voice: None })
+                    })
+                    .collect()
+            })
+            .unwrap_or_else(|| {
+                if !full.is_empty() {
+                    log::warn!("sound {full}: not found");
+                }
+                Vec::new()
+            });
+        ToneSet { tones }
+    }
+}
+
+/// The tones a SCREAM sound starts together, as mixer voices.
+struct ToneSet {
+    tones: Vec<ToneVoice>,
+}
+
+impl ToneSet {
+    /// Amplitude for a voice volume: the IOP receives (√v − 1)·5000 and rescales it linearly, so amplitude ∝ √v,
+    /// with v = voice volume (clamped to [0, 1], FUN_0044a638) · attenuation · group volume.
+    fn amp(volume: f32, gain: f32, scale: f32) -> f32 {
+        (volume.clamp(0.0, 1.0) * gain).max(0.0).sqrt() * scale
+    }
+
+    fn playing(&self, audio: &Audio) -> bool {
+        self.tones.iter().any(|t| t.voice.is_some_and(|v| audio.is_playing(v)))
+    }
+
+    /// Updates the voices, starting any that are not playing.
+    fn drive(&mut self, audio: &Audio, volume: f32, gain: f32, pitch: f32) {
+        for t in &mut self.tones {
+            let amp = Self::amp(volume, gain, t.scale);
+            match t.voice {
+                Some(v) if audio.set(v, amp, pitch, t.pan) => {}
+                _ => t.voice = Some(audio.play(&t.sound, Group::Effects, amp, pitch, t.pan)),
+            }
+        }
+    }
+
+    /// Updates playing voices only.
+    fn update(&mut self, audio: &Audio, volume: f32, gain: f32, pitch: f32) {
+        for t in &mut self.tones {
+            if let Some(v) = t.voice {
+                if !audio.set(v, Self::amp(volume, gain, t.scale), pitch, t.pan) {
+                    t.voice = None;
+                }
+            }
+        }
+    }
+
+    fn stop(&mut self, audio: &Audio) {
+        for t in &mut self.tones {
+            if let Some(v) = t.voice.take() {
+                audio.stop(v);
+            }
+        }
+    }
+}
+
 /// One playing tone of a sample: the mixer voice and its SCREAM sound/tone volume and pan.
 struct ToneVoice {
     sound: Sound,
@@ -51,63 +142,22 @@ struct ToneVoice {
 
 /// Mixer voices for one engine-audio object (Engine or Exhaust): per sample, the tones of its bank sound.
 struct SetVoices {
-    samples: Vec<Vec<ToneVoice>>,
+    samples: Vec<ToneSet>,
 }
 
 impl SetVoices {
-    fn new(set: &EngineVoiceSet, banks: &mut HashMap<String, NamedBank>, root: &Path) -> SetVoices {
-        let mut samples = Vec::new();
-        for s in &set.data.samples {
-            let (bank_name, sound_name) = s.name.split_once(':').unwrap_or((set.data.bank.as_str(), s.name.as_str()));
-            let key = bank_name.to_lowercase();
-            if !banks.contains_key(&key) {
-                match NamedBank::load(root, bank_name) {
-                    Ok(b) => {
-                        banks.insert(key.clone(), b);
-                    }
-                    Err(e) => log::warn!("engine bank {bank_name}: {e:#}"),
-                }
-            }
-            let tones = banks
-                .get(&key)
-                .and_then(|b| b.names.get(&sound_name.to_uppercase()).and_then(|&i| b.bank.sounds.get(i)).map(|snd: &BankSound| (b, snd)))
-                .map(|(b, snd)| {
-                    snd.tones
-                        .iter()
-                        .filter_map(|t| {
-                            let sound = b.bank.samples.get(t.sample)?.clone();
-                            // Sound and tone volumes are 0-127; pan is in degrees (0 centre, 90 right).
-                            // Interim: how SCREAM combines these is not traced yet (GU-02).
-                            let scale = snd.volume as f32 / 127.0 * t.volume as f32 / 127.0;
-                            let pan = (t.pan as f32).to_radians().sin();
-                            Some(ToneVoice { sound, scale, pan, voice: None })
-                        })
-                        .collect()
-                })
-                .unwrap_or_else(|| {
-                    log::warn!("engine sound {}: not in its bank", s.name);
-                    Vec::new()
-                });
-            samples.push(tones);
-        }
-        SetVoices { samples }
+    fn new(set: &EngineVoiceSet, banks: &mut Banks) -> SetVoices {
+        SetVoices { samples: set.data.samples.iter().map(|s| banks.tones(&s.name, &set.data.bank)).collect() }
     }
 
     /// FUN_0056ed58 + voice update: start/stop at the 0.005 threshold, then volume (√ of the linear
     /// volume, as the IOP receives (√v − 1)·5000 and rescales it linearly) and pitch (× Doppler).
     fn apply(&mut self, audio: &Audio, set: &EngineVoiceSet, gain: f32, doppler: f32) {
         for (tones, mix) in self.samples.iter_mut().zip(&set.mix) {
-            for t in tones.iter_mut() {
-                if 0.005 < mix.volume {
-                    let amp = (mix.volume.clamp(0.0, 1.0) * gain).max(0.0).sqrt() * t.scale;
-                    let pitch = mix.pitch * doppler;
-                    match t.voice {
-                        Some(v) if audio.set(v, amp, pitch, t.pan) => {}
-                        _ => t.voice = Some(audio.play(&t.sound, Group::Effects, amp, pitch, t.pan)),
-                    }
-                } else if let Some(v) = t.voice.take() {
-                    audio.stop(v);
-                }
+            if 0.005 < mix.volume {
+                tones.drive(audio, mix.volume, gain, mix.pitch * doppler);
+            } else {
+                tones.stop(audio);
             }
         }
     }
@@ -170,24 +220,23 @@ pub struct EngineSound {
 
 impl EngineSound {
     /// Loads `vehicles/<vp>.json` (the car's vehAudio record) and the banks its samples name.
-    fn load(root: &Path, vp: &str, upgrade: usize) -> Result<EngineSound> {
+    fn load(banks: &mut Banks, root: &Path, vp: &str, upgrade: usize) -> Result<(EngineSound, VehicleAudio)> {
         let path = root.join("vehicles").join(format!("{vp}.json"));
         let json = std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
         let audio: VehicleAudio = serde_json::from_str(&json).with_context(|| format!("parsing {}", path.display()))?;
         anyhow::ensure!(!audio.levels.is_empty(), "{vp}: no vehAudio levels");
-        let model = VehicleEngineSound::new(audio, upgrade);
-        let mut banks = HashMap::new();
-        let engine_voices = SetVoices::new(&model.engine, &mut banks, root);
-        let exhaust_voices = SetVoices::new(&model.exhaust, &mut banks, root);
+        let model = VehicleEngineSound::new(audio.clone(), upgrade);
+        let engine_voices = SetVoices::new(&model.engine, banks);
+        let exhaust_voices = SetVoices::new(&model.exhaust, banks);
         log::info!("engine sound {vp}: engine {} / exhaust {} samples", model.engine.data.samples.len(), model.exhaust.data.samples.len());
-        Ok(EngineSound { model, engine_voices, exhaust_voices, drivetrain: InterimDrivetrain { gear: 0, rpm: IDLE_RPM }, previous_distance: None })
+        Ok((EngineSound { model, engine_voices, exhaust_voices, drivetrain: InterimDrivetrain { gear: 0, rpm: IDLE_RPM }, previous_distance: None }, audio))
     }
 
     /// `distance`: listener (camera) to car, for attenuation and Doppler.
     fn update(&mut self, audio: &Audio, speed: f32, throttle: f32, distance: f32, dt: f32) {
         let drive = self.drivetrain.update(speed, throttle, dt);
         self.model.update(&drive, dt);
-        let doppler = engine_sound::doppler(distance, self.previous_distance.unwrap_or(distance));
+        let doppler = engine_sound::doppler(distance, self.previous_distance.unwrap_or(distance), true);
         self.previous_distance = Some(distance);
         let att = |set: &EngineVoiceSet| engine_sound::attenuation(distance, set.data.near_dist, set.data.far_dist);
         let (ea, xa) = (att(&self.model.engine), att(&self.model.exhaust));
@@ -195,6 +244,82 @@ impl EngineSound {
         self.exhaust_voices.apply(audio, &self.model.exhaust, xa * PLAYER_CAR_GROUP_VOLUME, doppler);
     }
 }
+/// Tyre voices (audWheel, FUN_0056fe18): skid (+0x80), post-burnout layer (+0x90), chirp (+0x7C) and the
+/// soft/hard suspension one-shots (+0x88/+0x8C). They use the default distances (DAT_00619340 = 10 m,
+/// DAT_0061933C = 100 m) and Doppler without the doubling flag.
+struct TyreSound {
+    model: WheelSound,
+    skid: HashMap<String, ToneSet>,
+    skid_sample: Option<String>,
+    layer: ToneSet,
+    chirp: ToneSet,
+    soft: ToneSet,
+    hard: ToneSet,
+    previous_distance: Option<f32>,
+}
+
+const DEFAULT_NEAR: f32 = 10.0;
+const DEFAULT_FAR: f32 = 100.0;
+
+impl TyreSound {
+    fn new(data: WheelAudio, banks: &mut Banks) -> TyreSound {
+        let mut skid = HashMap::new();
+        for name in [&data.skid_sample, &data.burnout_pre_sample] {
+            skid.insert(name.clone(), banks.tones(name, ""));
+        }
+        TyreSound {
+            layer: banks.tones(&data.burnout_post_sample, ""),
+            chirp: banks.tones(&data.tire_chirp_sample, ""),
+            soft: banks.tones(&data.suspension_sound_soft, ""),
+            hard: banks.tones(&data.suspension_sound_hard, ""),
+            model: WheelSound::new(data),
+            skid,
+            skid_sample: None,
+            previous_distance: None,
+        }
+    }
+
+    fn update(&mut self, audio: &Audio, wheels: &[WheelInput], speed: f32, x: f32, distance: f32) {
+        let ready = (!self.soft.playing(audio), !self.hard.playing(audio));
+        let out = self.model.update(wheels, speed, x, 0.0, ready);
+        let gain = engine_sound::attenuation(distance, DEFAULT_NEAR, DEFAULT_FAR) * PLAYER_CAR_GROUP_VOLUME;
+        let doppler = engine_sound::doppler(distance, self.previous_distance.unwrap_or(distance), false);
+        self.previous_distance = Some(distance);
+        if out.chirp {
+            self.chirp.stop(audio);
+            self.chirp.drive(audio, 1.0, gain, doppler);
+        }
+        match out.bump.as_deref() {
+            Some(n) if n == self.model.data.suspension_sound_soft => self.soft.drive(audio, 1.0, gain, doppler),
+            Some(_) => self.hard.drive(audio, 1.0, gain, doppler),
+            None => {}
+        }
+        match out.volume {
+            Some(v) => {
+                if self.skid_sample.as_deref() != Some(out.sample.as_str()) {
+                    if let Some(old) = self.skid_sample.take().and_then(|s| self.skid.get_mut(&s)) {
+                        old.stop(audio);
+                    }
+                    self.skid_sample = Some(out.sample.clone());
+                }
+                if let Some(set) = self.skid.get_mut(&out.sample) {
+                    set.drive(audio, v, gain, out.pitch * doppler);
+                }
+                if out.layer_may_start && !self.layer.playing(audio) {
+                    self.layer.drive(audio, v, gain, out.pitch * doppler);
+                } else {
+                    self.layer.update(audio, v, gain, out.pitch * doppler);
+                }
+            }
+            None => {
+                self.skid.values_mut().for_each(|s| s.stop(audio));
+                self.skid_sample = None;
+                self.layer.stop(audio);
+            }
+        }
+    }
+}
+
 /// Background-loaded music: random tracks from `streams/music/**.rstm`.
 struct Music {
     tracks: Vec<PathBuf>,
@@ -262,7 +387,7 @@ impl Music {
 pub struct GameAudio {
     audio: Audio,
     engine: Option<EngineSound>,
-    skid: Option<VoiceId>,
+    tyres: Option<TyreSound>,
     impacts: Vec<Sound>,
     music: Music,
     last_speed: f32,
@@ -290,18 +415,17 @@ impl GameAudio {
     }
 
     pub fn with(audio: Audio, root: &Path, car: Option<&str>) -> GameAudio {
-        let engine = car.and_then(|c| {
+        let mut banks = Banks::new(root);
+        let loaded = car.and_then(|c| {
             let vp = vp_name(c);
-            EngineSound::load(root, &vp, 0).map_err(|e| log::warn!("no engine sound: {e:#}")).ok()
+            EngineSound::load(&mut banks, root, &vp, 0).map_err(|e| log::warn!("no engine sound: {e:#}")).ok()
         });
-        let skid = Bank::load(root.join("banks").join("tireskidsv3.mc3bank"))
-            .ok()
-            .and_then(|b| b.samples.into_iter().find(|s| s.loop_start.is_some()))
-            .filter(|_| car.is_some())
-            .map(|s| audio.play(&s, Group::Effects, 0.0, 1.0, 0.0));
+        // Tyre level 0 (vehAudio +0x30[min(cfg +0x5E, 2)]); upgrades are not wired yet.
+        let tyres = loaded.as_ref().and_then(|(_, va)| va.wheels.first().cloned()).map(|w| TyreSound::new(w, &mut banks));
+        let engine = loaded.map(|(e, _)| e);
         let impacts = Bank::load(root.join("banks").join("impacts_1.mc3bank")).map(|b| b.samples.into_iter().take(24).collect()).unwrap_or_default();
         let music = Music::new(root);
-        GameAudio { audio, engine, skid, impacts, music, last_speed: 0.0, impact_cooldown: 0.0 }
+        GameAudio { audio, engine, tyres, impacts, music, last_speed: 0.0, impact_cooldown: 0.0 }
     }
 
     pub fn update(&mut self, car: Option<CarSoundState>, dt: f32) {
@@ -311,9 +435,13 @@ impl GameAudio {
         if let Some(engine) = &mut self.engine {
             engine.update(&self.audio, car.speed, car.throttle, car.listener_distance, dt);
         }
-        if let Some(skid) = self.skid {
-            let slip = ((car.lateral_speed.abs() - 2.0) / 8.0).clamp(0.0, 1.0);
-            self.audio.set(skid, slip * 0.8, 0.9 + slip * 0.2, 0.0);
+        if let Some(tyres) = &mut self.tyres {
+            // Interim wheel inputs until vehCarSim is ported (GU-04): slip from lateral speed, all wheels on the
+            // ground, no suspension or burnout values.
+            let slip = car.lateral_speed.abs() / 8.0;
+            let wheels = [WheelInput { slip, suspension: 0.0, contact: true }; 4];
+            let x = self.engine.as_ref().map(|e| e.model.x).unwrap_or(0.0);
+            tyres.update(&self.audio, &wheels, car.speed.abs(), x, car.listener_distance);
         }
         // Impact: a sudden loss of speed.
         let drop = self.last_speed.abs() - car.speed.abs();

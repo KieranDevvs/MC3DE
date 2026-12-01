@@ -32,8 +32,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       sound is not traced; they currently have no engine sound
 - [ ] GU-03 RPM source: simulated 6-speed gearbox (ratios, final drive, wheel radius, shift points); idle/opt/max
       RPM are the 350Z's pack values for every car
-- [ ] GU-04 Skid: bank `TireSkidsV3`, first looping sound, volume/pitch from lateral speed; impacts: first 24 sounds of
-      `Impacts_1`, triggered by speed loss > 2.5 m/s; gear-shift sound bank `GearShift_Z3`
+- [ ] GU-04 Skid model traced and ported (audWheel); interim inputs: per-wheel slip = |lateral speed| / 8, all wheels
+      grounded, no suspension/burnout/surface values (vehCarSim not ported). Impacts: first 24 sounds of `Impacts_1`,
+      triggered by speed loss > 2.5 m/s (impact.audimpact not traced yet)
 - [ ] GU-05 Music: random song from all genres; volume groups (music 0.55, master 0.8)
 - [ ] GU-06 Vehicle handling: Rapier ray-cast vehicle with generic tuning (mass 1400 kg, forces, grip, steering)
 - [ ] GU-07 Chase camera: interpretation of AppRot / AppXRot / SS* fields and the +0.6 m height offset

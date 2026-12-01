@@ -146,3 +146,31 @@ The `vehAudio` record (car pack) has a flag at +0xC. When the flag is 0, the lev
 
 Still open: how SCREAM combines sound/tone volume and pan, and absolute output level (GU-13); untraced drivetrain
 inputs (GU-03, GU-14); cars without a vehAudio record (GU-15).
+
+## Tyre sounds (audWheel, traced from SLES_537.17)
+
+Data is embedded in the car pack: three audWheel objects (tag 0x7B0940; same fields as
+`tune/vehicle/wheel.audwheel`, registration FUN_00570D70), picked by tyre upgrade from vehAudio +0x30
+(`min(cfg+0x5E, 2)`). Runtime vtable 0x635110. The per-frame update is FUN_00570A88, fed by vehAudio
+FUN_002D10F0:
+- Per wheel (FUN_00570B88): slip = wheel +0x168, suspension = wheel +0x158 / (SuspensionExtent + SuspensionLimit),
+  contact = wheel +0x171, surface id = surface +0x32. Speed = |velocity| (FUN_00570BE8).
+- Other inputs: burnout amount (sim +0x150) and the engine sound's smoothed normalised RPM (vehAudio +0x18).
+- Skid (FUN_005700F0):
+  - s = Σ max(0, slip − 0.5) · 1.33 / wheels. With no wheel on the ground, both skid voices stop.
+  - Two-wheel timer: with exactly 2 of 4 wheels in contact it rises at 4/s up to 2; reaching 2 arms a chirp.
+    Otherwise it falls at 4/s and plays the armed chirp.
+  - Gate: silent when RPM x < ThresholdRPM and speed·2.237 (mph) < ThresholdSpeed.
+  - Burnout: s = max(s, b > 0.5 ? b − 0.375 : b·0.25).
+  - vol = SquealEnvelope[i] + (Env[i+1] − Env[i])·(s·6 − i) with i = ⌊3s⌋ (Env[3] for i ≥ 3).
+  - pitch = SkidStartPitch + (End − Start)·clamp01(s·SquealFrequencyMultiplier).
+  - While the two-wheel timer runs, both blend toward SkidTwoWheelPitch/Volume by k = t (or 2 − t).
+  - Voice volume = √(vol·MasterVolume). The sample is BurnoutPreSample during a burnout, otherwise SkidSample.
+    The second voice (BurnoutPostSample) starts only while the burnout amount is falling.
+- Suspension (FUN_00570960): the sum of contacted wheels' values above SoftThresholdVelocity plays the soft sound;
+  above HardThresholdVelocity it plays the hard one (each only while its voice is idle).
+- Surface (FUN_00570638): ids 0-12 map to the `.sndsurfacesoundlistentry` files in the order dirt, dust, grass,
+  leaf, smoke, snow, splash, rock, grate, wood, railroad, cobble, stairs (table 0x6663F8). Other ids (roads)
+  have no entry, so the default samples are used and there is no drive-surface loop.
+- Tyre voices use the default distances (10 m / 100 m, DAT_00619340 / DAT_0061933C) and Doppler without
+  the doubling flag.
