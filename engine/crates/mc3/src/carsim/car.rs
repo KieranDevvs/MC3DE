@@ -3,8 +3,7 @@
 //! with the city). See docs/formats/vehicle-physics.md.
 //!
 //! Interim choices (checklist "Known guesses to replace", GU-16): the per-frame order of the components (the game's
-//! dispatcher is not traced); the body origin = the model origin with the tune's CenterOfMass as the local centre
-//! of mass; the chassis collider = a box of the tune's Size; the probe-normal factor c = n·up; reverse selection
+//! dispatcher is not traced); the chassis collider = a box of the tune's Size; the probe-normal factor c = n·up; reverse selection
 //! (brake at a standstill selects reverse, throttle selects first) because the controller code is not traced.
 
 use super::drivetrain::Axle;
@@ -40,6 +39,10 @@ pub struct CarSim {
     /// car +0xB0 speed.
     pub speed: f32,
     pub inputs: Inputs,
+    /// Centre of mass in model space: the body reference point (ModelOffset car +0x50, with z replaced by the
+    /// front/rear axle midpoint, FUN_0025EE00 step 1 under DAT_00615BA3 which the wrapper sets) plus the tune's
+    /// CenterOfMass (body space, FUN_0059CF50: world COM = R·CoM + position).
+    pub com: Vec3,
 }
 
 impl CarSim {
@@ -60,7 +63,13 @@ impl CarSim {
         // Static loads and spring constants (FUN_00267B90 → FUN_00267C90 / FUN_00267D60).
         let gravity = GRAVITY * tune.bound_gravity;
         let weight = gravity * tune.mass;
-        let com = Vec3::from(tune.center_of_mass);
+        let mo = Vec3::from(tune.model_offset);
+        let (zf, zr) = (front.first().map(|m| m.z), rear.first().map(|m| m.z));
+        let origin_z = match (zf, zr) {
+            (Some(f), Some(r)) => (f + r) * 0.5,
+            _ => mo.z,
+        };
+        let com = Vec3::new(mo.x, mo.y, origin_z) + Vec3::from(tune.center_of_mass);
         for w in &mut wheels {
             let p = w.static_load(weight, com).max(1.0);
             w.set_preload(p, gravity);
@@ -76,7 +85,7 @@ impl CarSim {
         };
         let driven = Axle::new(tune.drivetrain.clone(), driven_idx, true);
         let free = free_idx.map(|i| Axle::new(tune.freetrain.clone(), i, false));
-        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, speed: 0.0, inputs: Inputs::default() }
+        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, speed: 0.0, inputs: Inputs::default(), com }
     }
 
     /// Rapier mass properties: mass, the tune's CenterOfMass, and box inertia of InertiaBox (FUN_00579280 /
@@ -85,7 +94,7 @@ impl CarSim {
         let m = self.tune.mass;
         let [x, y, z] = self.tune.inertia_box;
         let inertia = Vec3::new(m / 12.0 * (y * y + z * z), m / 12.0 * (x * x + z * z), m / 12.0 * (x * x + y * y));
-        MassProperties::new(Vec3::from(self.tune.center_of_mass), m, inertia)
+        MassProperties::new(self.com, m, inertia)
     }
 
     /// FUN_002DD710: the wrapper's speed-dependent steering factor (car tune +0x94 / +0x98 / +0x9C).
@@ -119,7 +128,7 @@ impl CarSim {
         let pos: Vec3 = body.translation();
         let lin: Vec3 = body.linvel();
         let ang: Vec3 = body.angvel();
-        let com_world = rot * Vec3::from(self.tune.center_of_mass) + pos;
+        let com_world = rot * self.com + pos;
         let up = rot * Vec3::Y;
         let fwd = rot * -Vec3::Z;
         self.speed = lin.length();

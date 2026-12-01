@@ -47,8 +47,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       surfaces, the implicit suspension damping (FUN_0057AA18 → coupled solve FUN_00579E10, needs our own body
       integrator), body reaction torque, upgrades (stock set only).
       Cars without a tune still use the interim Rapier ray-cast vehicle
-- [ ] GU-16 carsim interim choices: per-frame component order (dispatcher not traced); body origin = model origin with
-      the tune CenterOfMass as local centre of mass; chassis collider = box from axle height to roof (the game's bound
+- [ ] GU-16 carsim interim choices: per-frame component order (dispatcher not traced); chassis collider = box from axle height to roof (the game's bound
       mesh is not ported); probe normal factor c = n·up and contact point = probe hit; wheel mounts = model tyre
       centres; steer sign mapping; reverse selection (brake at standstill → reverse, throttle → first); box inertia
       formula for InertiaBox

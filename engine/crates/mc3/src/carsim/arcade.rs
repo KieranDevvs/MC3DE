@@ -71,7 +71,7 @@ impl Arcade {
         let t = self.tune.clone();
         let rot: Quat = *body.rotation();
         let pos: Vec3 = body.translation();
-        let com_world = rot * Vec3::from(sim.tune.center_of_mass) + pos;
+        let com_world = rot * sim.com + pos;
         let lin: Vec3 = body.linvel();
         let mass = sim.tune.mass;
         let inertia = sim.mass_properties().principal_inertia();
@@ -126,7 +126,7 @@ impl Arcade {
         }
         let rot: Quat = *body.rotation();
         let pos: Vec3 = body.translation();
-        let com_world = rot * Vec3::from(sim.tune.center_of_mass) + pos;
+        let com_world = rot * sim.com + pos;
         let lin: Vec3 = body.linvel();
         let ang: Vec3 = body.angvel();
         let mass = sim.tune.mass;

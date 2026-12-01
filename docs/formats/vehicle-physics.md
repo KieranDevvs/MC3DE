@@ -373,6 +373,15 @@ threshold on the contact normal), BB8 = 0.25, BBC = BC0 = 0, BC4 = 0.1.
 4. Zero the velocity and angular velocity (FUN_0057C108 / FUN_0057C1D8 with the zero vector 0x6BBC20).
 5. If the gear is above neutral, select first gear (2).
 
+## Body frame and centre of mass
+
+- The body reference point is ModelOffset (car +0x50..+0x58, copied from the tune at reset). Its z is replaced by
+  the midpoint of the front and rear axle mounts (FUN_0025EE00 step 1, under DAT_00615BA3, which the wrapper sets).
+- The spawn routine places that point at the ground hit + ModelOffset.
+- The world centre of mass is R·CenterOfMass (car +0x5C) + body position (FUN_0059CF50).
+- So in model space: COM = (ModelOffset.x, ModelOffset.y, axle midpoint z) + CenterOfMass. For the 350Z that is about
+  (0, 0.815, mid + 0.25).
+
 ## Aero (FUN_0026B480, vtable 0x6254D0)
 
 Data (FUN_0026BC60):
