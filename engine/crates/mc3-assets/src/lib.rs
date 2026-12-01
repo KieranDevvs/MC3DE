@@ -1,0 +1,205 @@
+//! Engine assets: loads the glTF files written by the .NET tooling (`mc3de gltf`) into plain
+//! engine-side data. No GPU types here; the renderer uploads these.
+//!
+//! The tooling writes `extras.mc3` on two-layer materials (see `GltfExporter.cs`):
+//! `{ kind: "window" | "detail", layerTexture, tint[4], layerScale[2] }`.
+
+use anyhow::{Context, Result, bail};
+use glam::{Mat4, Vec3};
+use std::path::Path;
+
+/// One vertex as the renderer consumes it. `color` uses the PS2 scale (1.0 = neutral, may exceed 1).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Vertex {
+    pub position: [f32; 3],
+    pub normal: [f32; 3],
+    pub color: [f32; 4],
+    pub uv0: [f32; 2],
+    pub uv1: [f32; 2],
+}
+
+#[derive(Clone, Debug)]
+pub struct TextureData {
+    pub width: u32,
+    pub height: u32,
+    /// RGBA8, rows top to bottom.
+    pub rgba: Vec<u8>,
+}
+
+/// How a material's optional second layer combines with the base (from shaderlib/city/*.shadert).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Layer {
+    /// Single texture.
+    None,
+    /// `city_window`: base + layer(uv1) * tint * base.a (additive through the base pass's alpha).
+    Window { texture: usize, tint: [f32; 4] },
+    /// `city_road`: base * (1 - layer(uv0 * scale).a) (alpha-only detail grain).
+    Detail { texture: usize, scale: [f32; 2] },
+}
+
+#[derive(Clone, Debug)]
+pub struct Material {
+    pub name: String,
+    pub base: Option<usize>,
+    pub base_color: [f32; 4],
+    pub layer: Layer,
+}
+
+#[derive(Clone, Debug)]
+pub struct Primitive {
+    pub vertices: Vec<Vertex>,
+    pub indices: Vec<u32>,
+    pub material: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct Mesh {
+    pub name: String,
+    pub primitives: Vec<Primitive>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Instance {
+    pub mesh: usize,
+    pub transform: Mat4,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Scene {
+    pub meshes: Vec<Mesh>,
+    pub materials: Vec<Material>,
+    pub textures: Vec<TextureData>,
+    pub instances: Vec<Instance>,
+}
+
+impl Scene {
+    pub fn load(path: impl AsRef<Path>) -> Result<Scene> {
+        let path = path.as_ref();
+        let (doc, buffers, images) =
+            gltf::import(path).with_context(|| format!("loading {}", path.display()))?;
+
+        let textures = doc
+            .textures()
+            .map(|t| to_rgba(&images[t.source().index()]))
+            .collect::<Result<Vec<_>>>()?;
+
+        let materials = doc.materials().map(material).collect::<Result<Vec<_>>>()?;
+
+        let mut meshes = Vec::new();
+        for mesh in doc.meshes() {
+            let mut primitives = Vec::new();
+            for prim in mesh.primitives() {
+                let reader = prim.reader(|b| Some(&buffers[b.index()]));
+                let positions: Vec<[f32; 3]> = reader.read_positions().context("POSITION")?.collect();
+                let n = positions.len();
+                let normals: Vec<[f32; 3]> = reader.read_normals().map(|r| r.collect()).unwrap_or(vec![[0.0, 1.0, 0.0]; n]);
+                let colors: Vec<[f32; 4]> = reader.read_colors(0).map(|r| r.into_rgba_f32().collect()).unwrap_or(vec![[1.0; 4]; n]);
+                let uv0: Vec<[f32; 2]> = reader.read_tex_coords(0).map(|r| r.into_f32().collect()).unwrap_or(vec![[0.0; 2]; n]);
+                let uv1: Vec<[f32; 2]> = reader.read_tex_coords(1).map(|r| r.into_f32().collect()).unwrap_or_else(|| uv0.clone());
+                let vertices = (0..n)
+                    .map(|i| Vertex { position: positions[i], normal: normals[i], color: colors[i], uv0: uv0[i], uv1: uv1[i] })
+                    .collect();
+                let indices = match reader.read_indices() {
+                    Some(r) => r.into_u32().collect(),
+                    None => (0..n as u32).collect(),
+                };
+                let material = prim.material().index().unwrap_or(usize::MAX);
+                primitives.push(Primitive { vertices, indices, material });
+            }
+            meshes.push(Mesh { name: mesh.name().unwrap_or_default().to_owned(), primitives });
+        }
+
+        let mut instances = Vec::new();
+        for scene in doc.scenes() {
+            for node in scene.nodes() {
+                collect_instances(&node, Mat4::IDENTITY, &mut instances);
+            }
+        }
+
+        let mut scene = Scene { meshes, materials, textures, instances };
+        // Primitives without a material get a shared untextured one.
+        if scene.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.material == usize::MAX) {
+            let fallback = scene.materials.len();
+            scene.materials.push(Material { name: "fallback".into(), base: None, base_color: [0.63, 0.63, 0.67, 1.0], layer: Layer::None });
+            for p in scene.meshes.iter_mut().flat_map(|m| &mut m.primitives) {
+                if p.material == usize::MAX {
+                    p.material = fallback;
+                }
+            }
+        }
+        Ok(scene)
+    }
+
+    /// World-space bounds of all instances (min, max).
+    pub fn bounds(&self) -> (Vec3, Vec3) {
+        let mut lo = Vec3::splat(f32::MAX);
+        let mut hi = Vec3::splat(f32::MIN);
+        for inst in &self.instances {
+            for p in self.meshes[inst.mesh].primitives.iter().flat_map(|p| &p.vertices) {
+                let w = inst.transform.transform_point3(Vec3::from(p.position));
+                lo = lo.min(w);
+                hi = hi.max(w);
+            }
+        }
+        (lo, hi)
+    }
+
+    pub fn triangle_count(&self) -> usize {
+        self.instances
+            .iter()
+            .map(|i| self.meshes[i.mesh].primitives.iter().map(|p| p.indices.len() / 3).sum::<usize>())
+            .sum()
+    }
+}
+
+fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
+    let transform = parent * Mat4::from_cols_array_2d(&node.transform().matrix());
+    if let Some(mesh) = node.mesh() {
+        out.push(Instance { mesh: mesh.index(), transform });
+    }
+    for child in node.children() {
+        collect_instances(&child, transform, out);
+    }
+}
+
+fn material(m: gltf::Material) -> Result<Material> {
+    let pbr = m.pbr_metallic_roughness();
+    let base = pbr.base_color_texture().map(|t| t.texture().index());
+    let mut layer = Layer::None;
+    if let Some(extras) = m.extras() {
+        let v: serde_json::Value = serde_json::from_str(extras.get())?;
+        if let Some(mc3) = v.get("mc3") {
+            let texture = mc3["layerTexture"].as_u64().context("layerTexture")? as usize;
+            let floats = |key: &str| -> Vec<f32> {
+                mc3[key].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect()).unwrap_or_default()
+            };
+            layer = match mc3["kind"].as_str() {
+                Some("window") => {
+                    let t = floats("tint");
+                    Layer::Window { texture, tint: [t[0], t[1], t[2], t.get(3).copied().unwrap_or(1.0)] }
+                }
+                Some("detail") => {
+                    let s = floats("layerScale");
+                    Layer::Detail { texture, scale: [s[0], s[1]] }
+                }
+                other => bail!("unknown mc3 layer kind {other:?}"),
+            };
+        }
+    }
+    Ok(Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer })
+}
+
+fn to_rgba(img: &gltf::image::Data) -> Result<TextureData> {
+    use gltf::image::Format;
+    let px = (img.width * img.height) as usize;
+    let rgba = match img.format {
+        Format::R8G8B8A8 => img.pixels.clone(),
+        Format::R8G8B8 => img.pixels.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect(),
+        Format::R8 => img.pixels.iter().flat_map(|&g| [g, g, g, 255]).collect(),
+        Format::R8G8 => img.pixels.chunks_exact(2).flat_map(|c| [c[0], c[0], c[0], c[1]]).collect(),
+        other => bail!("unsupported image format {other:?}"),
+    };
+    debug_assert_eq!(rgba.len(), px * 4);
+    Ok(TextureData { width: img.width, height: img.height, rgba })
+}

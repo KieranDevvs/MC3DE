@@ -34,3 +34,6 @@ __pycache__/
 
 # Logs
 *.log
+
+# Rust engine build output
+engine/target/

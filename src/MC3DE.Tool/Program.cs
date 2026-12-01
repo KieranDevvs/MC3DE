@@ -1,3 +1,4 @@
+using MC3DE.Formats.Models;
 using System.CommandLine;
 using MC3DE.Formats.Archives;
 
@@ -292,5 +293,26 @@ slots.SetAction(r =>
     }
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, slots, streams, banks, citytex };
+// mc3de gltf <archive> <model> <out.glb>
+var modelArg = new Argument<string>("model") { Description = "Model to export: a .type path, 'vp_x.dat:car', or 'resources/city/<name>.pck:city'." };
+var glbArg = new Argument<FileInfo>("out") { Description = "Output .glb file." };
+var gltf = new Command("gltf", "Export a model, car or city as binary glTF (.glb) for the engine.") { archiveArg, modelArg, glbArg };
+gltf.SetAction(r =>
+{
+    string archivePath = r.GetValue(archiveArg)!.FullName;
+    using var archive = GameArchive.Open(archivePath);
+    var loader = new ModelLoader(archive) { BakeCityLayers = false };
+    string texDat = Path.Combine(Path.GetDirectoryName(archivePath)!, "TEXTURE.DAT");
+    using var tex = File.Exists(texDat) ? GameArchive.Open(texDat) : null;
+    loader.TextureArchive = tex;
+    string name = r.GetValue(modelArg)!;
+    var model = loader.Load(name);
+    var output = r.GetValue(glbArg)!;
+    output.Directory?.Create();
+    GltfExporter.Export(model, loader, output.FullName);
+    Console.WriteLine($"{name}: {model.Parts.Count} parts, {model.Layers.Count} layered materials -> {output.FullName} ({new FileInfo(output.FullName).Length / 1024:N0} KB)");
+    foreach (var w in model.Warnings.Take(5)) Console.WriteLine($"  {w}");
+});
+
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, slots, streams, banks, citytex, gltf };
 return root.Parse(args).Invoke();

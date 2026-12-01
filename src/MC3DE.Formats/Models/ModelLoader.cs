@@ -9,7 +9,14 @@ namespace MC3DE.Formats.Models;
 public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, IReadOnlyList<string?> MaterialTextures);
 
 /// <summary>A model assembled from a .type at one LOD level.</summary>
-public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnlyList<ModelPart> Parts, IReadOnlyList<string> Warnings);
+public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnlyList<ModelPart> Parts, IReadOnlyList<string> Warnings)
+{
+    /// <summary>Two-layer materials (when layers are not baked), keyed by the part's material texture key.</summary>
+    public IReadOnlyDictionary<string, LayeredMaterial> Layers { get; init; } = new Dictionary<string, LayeredMaterial>();
+}
+
+/// <summary>A second texture layer for a material: how it combines (see CityShaderBake) and its texture key.</summary>
+public sealed record LayeredMaterial(CityShaderKind Kind, string LayerTexture, Vector4 Tint, Vector2 LayerScale);
 
 /// <summary>Builds models from ASSETS.DAT: resolves meshes, skeleton bones and textures by name.</summary>
 public sealed class ModelLoader
@@ -17,6 +24,12 @@ public sealed class ModelLoader
     private readonly IGameArchive _archive;
     private readonly Dictionary<string, ArchiveEntry> _byPath;
     private readonly ILookup<string, ArchiveEntry> _byFileName;
+
+    /// <summary>
+    /// Bake two-layer city shaders into one texture (for renderers without multi-texturing, e.g. the WPF viewer).
+    /// When false, materials keep the base texture and <see cref="Model.Layers"/> describes the layer.
+    /// </summary>
+    public bool BakeCityLayers { get; set; } = true;
 
     /// <summary>TEXTURE.DAT, for streamed city textures (optional).</summary>
     public IGameArchive? TextureArchive { get; set; }
@@ -266,11 +279,29 @@ public sealed class ModelLoader
             catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or NotSupportedException) { return null; }
         }
         int bakedLayers = 0;
+        var layers = new Dictionary<string, LayeredMaterial>();
+        string? RawTexture(int obj)
+        {
+            string key = $"{path}#tex{obj:x}";
+            if (_slotTextures.ContainsKey(key)) return key;
+            if (Decode(obj) is not { } rgba) return null;
+            var t = cityTextures[obj].Tex0;
+            _slotTextures[key] = new Texture { Width = t.Width, Height = t.Height, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = rgba };
+            return key;
+        }
         string? TextureFor(int materialId)
         {
             if (materials.Shader(materialId) is not { } shader) return null;
             string key = $"{path}#mat{materialId}";
             if (_slotTextures.ContainsKey(key)) return key;
+            if (!BakeCityLayers)
+            {
+                if (RawTexture(shader.BaseTexture) is not { } baseKey) return null;
+                _slotTextures[key] = _slotTextures[baseKey];
+                if (shader.Kind != CityShaderKind.Simple && RawTexture(shader.LayerTexture) is { } layerKey)
+                    layers[key] = new LayeredMaterial(shader.Kind, layerKey, shader.Tint, shader.LayerScale);
+                return key;
+            }
             var baseRgba = Decode(shader.BaseTexture);
             if (baseRgba is null) return null;
             var bt = cityTextures[shader.BaseTexture].Tex0;
@@ -325,7 +356,7 @@ public sealed class ModelLoader
         }
         warnings.Add($"{instances} instances, {cache.Count} meshes, {texturedMaterials} textured / {untexturedMaterials} untextured materials, {bakedLayers} layers baked" +
                      (pack is null ? " (TEXTURE.DAT .ppf not loaded)" : ""));
-        return new Model($"{path}:city", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings);
+        return new Model($"{path}:city", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) { Layers = layers };
     }
 
     private readonly Dictionary<string, PpfPack> _ppf = new(StringComparer.OrdinalIgnoreCase);

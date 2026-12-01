@@ -1,0 +1,10 @@
+[workspace]
+resolver = "3"
+members = ["crates/mc3-assets", "crates/mc3-render", "crates/mc3"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+
+[profile.dev.package."*"]
+opt-level = 2   # keep dependencies (image decoding, wgpu) fast in debug builds

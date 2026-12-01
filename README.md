@@ -53,6 +53,7 @@ with `GHIDRA_INSTALL_DIR` set:
 | `src/MC3DE.Formats` | C# library: game file formats (archives, textures, models, PNG/OBJ export) |
 | `src/MC3DE.Tool` | `mc3de` command-line tool |
 | `src/MC3DE.Viewer` | WPF texture and 3D model viewer |
+| `engine/` | The game engine (Rust, wgpu: Vulkan/DX12/Metal/GL); loads glTF exported by the tooling |
 | `tools/capture-window.ps1` | Screenshot a running window (used to check the viewer) |
 | `tests/` | xUnit tests (synthetic + against your extracted disc) |
 | `tools/iso` | Dual-layer PS2 ISO extractor (Python) |
@@ -79,6 +80,7 @@ with `GHIDRA_INSTALL_DIR` set:
 | Audio: STREAMS.DAT | Done | 2,213 RSTM streams to WAV, mono + stereo |
 | Audio: BANKS.DAT | Done | 3,361 sounds from SBlk tone tables, per-sound sample rates |
 | VU1 microcode | Tooling done | `tools/vu/vudis.py`; 22 programs, mesh renderers identified |
+| Engine runtime (`engine/`) | Started | Rust + wgpu; renders Atlanta with exact city window/detail layers; fly camera |
 | Engine map | First pass | boot, main loop states, level load, in-place resource fixup, shader class IDs, `shaderlib` templates (`docs/engine/overview.md`) |
 
 ## Phases

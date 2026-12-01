@@ -1,0 +1,180 @@
+using System.Buffers.Binary;
+using System.Numerics;
+using System.Text;
+using System.Text.Json.Nodes;
+using MC3DE.Formats.Imaging;
+
+namespace MC3DE.Formats.Models;
+
+/// <summary>
+/// Writes a <see cref="Model"/> as binary glTF 2.0 (.glb) for the engine: one glTF mesh per unique mesh, one node
+/// per part (instancing), PNG textures embedded. Vertex attributes: POSITION, NORMAL, COLOR_0 (float4, PS2 scale:
+/// 1.0 = neutral, may exceed 1), TEXCOORD_0, TEXCOORD_1 (second UV set; equals TEXCOORD_0 when absent).
+/// <para>Materials are unlit (KHR_materials_unlit). A two-layer material carries
+/// <c>extras.mc3 = { kind: "window"|"detail", layerTexture, tint[4], layerScale[2] }</c>:
+/// window = <c>base + layer(TEXCOORD_1) * tint * base.a</c>; detail = <c>base * (1 - layer(TEXCOORD_0 * scale).a)</c>.</para>
+/// Nodes may have mirroring (negative determinant) transforms; per glTF, their winding is reversed.
+/// </summary>
+public static class GltfExporter
+{
+    public static void Export(Model model, ModelLoader loader, string path)
+    {
+        var bin = new MemoryStream();
+        var bufferViews = new JsonArray();
+        var accessors = new JsonArray();
+        var images = new JsonArray();
+        var textures = new JsonArray();
+        var materials = new JsonArray();
+        var meshes = new JsonArray();
+        var nodes = new JsonArray();
+
+        int View(ReadOnlySpan<byte> data, int? target = null)
+        {
+            while (bin.Length % 4 != 0) bin.WriteByte(0);
+            var view = new JsonObject { ["buffer"] = 0, ["byteOffset"] = bin.Length, ["byteLength"] = data.Length };
+            if (target is { } t) view["target"] = t;
+            bin.Write(data);
+            bufferViews.Add(view);
+            return bufferViews.Count - 1;
+        }
+
+        int Accessor(int view, int componentType, int count, string type, JsonArray? min = null, JsonArray? max = null)
+        {
+            var a = new JsonObject { ["bufferView"] = view, ["componentType"] = componentType, ["count"] = count, ["type"] = type };
+            if (min is not null) { a["min"] = min; a["max"] = max; }
+            accessors.Add(a);
+            return accessors.Count - 1;
+        }
+
+        int Floats<T>(T[] values, string type, bool bounds = false) where T : struct
+        {
+            var bytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(values.AsSpan());
+            JsonArray? min = null, max = null;
+            if (bounds && values is Vector3[] v3 && v3.Length > 0)
+            {
+                var lo = v3.Aggregate(Vector3.Min); var hi = v3.Aggregate(Vector3.Max);
+                min = [lo.X, lo.Y, lo.Z]; max = [hi.X, hi.Y, hi.Z];
+            }
+            return Accessor(View(bytes, 34962), 5126, values.Length, type, min, max);
+        }
+
+        // Textures (deduplicated by key) and materials (one per distinct texture key, plus untextured).
+        var textureIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        int? TextureFor(string? key)
+        {
+            if (key is null) return null;
+            if (textureIndex.TryGetValue(key, out var existing)) return existing;
+            var tex = loader.LoadTexture(key);
+            if (tex is null) return null;
+            using var png = new MemoryStream();
+            PngWriter.Write(png, tex.Width, tex.Height, tex.ToRgba());
+            images.Add(new JsonObject { ["bufferView"] = View(png.ToArray()), ["mimeType"] = "image/png", ["name"] = key });
+            textures.Add(new JsonObject { ["sampler"] = 0, ["source"] = images.Count - 1 });
+            return textureIndex[key] = textures.Count - 1;
+        }
+
+        var materialIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        int MaterialFor(string? key)
+        {
+            string k = key ?? "";
+            if (materialIndex.TryGetValue(k, out var existing)) return existing;
+            var pbr = new JsonObject { ["metallicFactor"] = 0.0, ["roughnessFactor"] = 1.0 };
+            if (TextureFor(key) is { } t) pbr["baseColorTexture"] = new JsonObject { ["index"] = t };
+            else pbr["baseColorFactor"] = new JsonArray(0.63, 0.63, 0.67, 1.0);
+            var mat = new JsonObject
+            {
+                ["name"] = k.Length > 0 ? k : "untextured",
+                ["pbrMetallicRoughness"] = pbr,
+                ["extensions"] = new JsonObject { ["KHR_materials_unlit"] = new JsonObject() },
+            };
+            if (key is not null && model.Layers.TryGetValue(key, out var layer) && TextureFor(layer.LayerTexture) is { } lt)
+                mat["extras"] = new JsonObject
+                {
+                    ["mc3"] = new JsonObject
+                    {
+                        ["kind"] = layer.Kind == CityShaderKind.Window ? "window" : "detail",
+                        ["layerTexture"] = lt,
+                        ["tint"] = new JsonArray(layer.Tint.X, layer.Tint.Y, layer.Tint.Z, layer.Tint.W),
+                        ["layerScale"] = new JsonArray(layer.LayerScale.X, layer.LayerScale.Y),
+                    },
+                };
+            materials.Add(mat);
+            return materialIndex[k] = materials.Count - 1;
+        }
+
+        // Meshes: unique by (mesh instance, its material texture list).
+        var meshIndex = new Dictionary<(Mesh, string), int>();
+        foreach (var part in model.Parts)
+        {
+            var key = (part.Mesh, string.Join("|", part.MaterialTextures));
+            if (!meshIndex.TryGetValue(key, out int mi))
+            {
+                var m = part.Mesh;
+                var attributes = new JsonObject
+                {
+                    ["POSITION"] = Floats(m.Vertices.Select(v => v.Position).ToArray(), "VEC3", bounds: true),
+                    ["NORMAL"] = Floats(m.Vertices.Select(v => SafeNormal(v.Normal)).ToArray(), "VEC3"),
+                    ["COLOR_0"] = Floats(m.Vertices.Select(v => v.Colour).ToArray(), "VEC4"),
+                    ["TEXCOORD_0"] = Floats(m.Vertices.Select(v => v.Uv).ToArray(), "VEC2"),
+                    ["TEXCOORD_1"] = Floats(m.Vertices.Select(v => v.Uv2 == default ? v.Uv : v.Uv2).ToArray(), "VEC2"),
+                };
+                var primitives = new JsonArray();
+                for (int k = 0; k < m.Materials.Count; k++)
+                {
+                    var tris = m.Materials[k].Triangles;
+                    if (tris.Length == 0) continue;
+                    var idx = new byte[tris.Length * 4];
+                    for (int i = 0; i < tris.Length; i++) BinaryPrimitives.WriteInt32LittleEndian(idx.AsSpan(i * 4), tris[i]);
+                    primitives.Add(new JsonObject
+                    {
+                        ["attributes"] = attributes.DeepClone(),
+                        ["indices"] = Accessor(View(idx, 34963), 5125, tris.Length, "SCALAR"),
+                        ["material"] = MaterialFor(k < part.MaterialTextures.Count ? part.MaterialTextures[k] : null),
+                    });
+                }
+                if (primitives.Count == 0) continue;
+                meshes.Add(new JsonObject { ["name"] = part.MeshPath, ["primitives"] = primitives });
+                mi = meshIndex[key] = meshes.Count - 1;
+            }
+            var t = part.Transform;
+            var node = new JsonObject { ["mesh"] = mi, ["name"] = part.MeshPath };
+            if (!t.IsIdentity)
+                node["matrix"] = new JsonArray(t.M11, t.M12, t.M13, t.M14, t.M21, t.M22, t.M23, t.M24,
+                                               t.M31, t.M32, t.M33, t.M34, t.M41, t.M42, t.M43, t.M44);
+            nodes.Add(node);
+        }
+
+        var root = new JsonObject
+        {
+            ["asset"] = new JsonObject { ["version"] = "2.0", ["generator"] = "MC3DE tooling" },
+            ["extensionsUsed"] = new JsonArray("KHR_materials_unlit"),
+            ["scene"] = 0,
+            ["scenes"] = new JsonArray(new JsonObject { ["nodes"] = new JsonArray(Enumerable.Range(0, nodes.Count).Select(i => (JsonNode)i).ToArray()) }),
+            ["nodes"] = nodes,
+            ["meshes"] = meshes,
+            ["materials"] = materials,
+            ["samplers"] = new JsonArray(new JsonObject { ["magFilter"] = 9729, ["minFilter"] = 9729, ["wrapS"] = 10497, ["wrapT"] = 10497 }),
+            ["buffers"] = new JsonArray(new JsonObject { ["byteLength"] = bin.Length }),
+            ["bufferViews"] = bufferViews,
+            ["accessors"] = accessors,
+            ["extras"] = new JsonObject { ["source"] = model.TypePath, ["warnings"] = new JsonArray(model.Warnings.Select(w => (JsonNode)w).ToArray()) },
+        };
+        if (images.Count > 0) { root["images"] = images; root["textures"] = textures; }
+        WriteGlb(path, Encoding.UTF8.GetBytes(root.ToJsonString()), bin);
+    }
+
+    private static Vector3 SafeNormal(Vector3 n) => float.IsFinite(n.X) && n.LengthSquared() > 1e-8f ? Vector3.Normalize(n) : Vector3.UnitY;
+
+    private static void WriteGlb(string path, byte[] json, MemoryStream bin)
+    {
+        int jsonLen = (json.Length + 3) & ~3, binLen = (int)((bin.Length + 3) & ~3);
+        using var f = File.Create(path);
+        var w = new byte[4];
+        void U32(uint v) { BinaryPrimitives.WriteUInt32LittleEndian(w, v); f.Write(w); }
+        U32(0x46546C67); U32(2); U32((uint)(12 + 8 + jsonLen + 8 + binLen));
+        U32((uint)jsonLen); U32(0x4E4F534A);
+        f.Write(json); for (int i = json.Length; i < jsonLen; i++) f.WriteByte(0x20);
+        U32((uint)binLen); U32(0x004E4942);
+        bin.Position = 0; bin.CopyTo(f); for (long i = bin.Length; i < binLen; i++) f.WriteByte(0);
+    }
+}
