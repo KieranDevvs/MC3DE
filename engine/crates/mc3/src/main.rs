@@ -253,8 +253,15 @@ impl Game {
             let (x, z, heading) = args.spawn.unwrap_or((-150.0, -50.0, 0.6 + std::f32::consts::PI));
             let ground = world.ground_height(x, z, 300.0).context("no ground at the spawn point")?;
             let car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + 0.6 + args.drop, z), heading, game.car_tune.clone())?;
-            let tune = match &args.chase {
-                Some(p) => ChaseTune::from_tune(&Tune::load(p)?),
+            // The car's first chase camera (<audio>/tune/camera/<vp>_chase1.camtrackcs), unless --chase is given.
+            let chase_path = args.chase.clone().map(std::path::PathBuf::from).or_else(|| {
+                let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+                let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
+                let p = root.join("tune").join("camera").join(format!("{}_chase1.camtrackcs", sound::vp_name(car_path)));
+                p.exists().then_some(p)
+            });
+            let tune = match chase_path {
+                Some(p) => ChaseTune::from_tune(&Tune::load(&p)?),
                 None => ChaseTune::default(),
             };
             let mut chase = ChaseCamera::new(tune, heading);

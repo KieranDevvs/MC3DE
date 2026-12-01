@@ -77,10 +77,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       traced); on a pad it is the left stick with up = negative, as A(1) reads the DualShock LY byte (0 = up), assuming
       the action's XOR mask byte (controls.md open question 5) is 0
 - [ ] GU-07 Chase camera: the traced camTrackCS path is ported (docs/formats/camera.md: sense of speed, hill pitch,
-      goal, approach rates, position/angle smoothing, near/far limit). Interim: +0x154 FOV offset 0, +0x158
-      distance scale 1, +0x1B4 pitch 0 (no traced writers); the FOV is applied as vertical; not ported yet: the
-      reverse turn-round, MinMax, jolt, airborne velocity direction. Collision type 1 is ported; interim: its sweep
-      radius (the game's viewport near-plane extent + +0x174) is taken as a 0.2 m near plane at 4:3
+      goal incl. the airborne velocity direction, approach rates, position/angle smoothing, near/far limit,
+      collision). ReverseOn and MinMaxOn are 0 in all 496 shipped tunes, so those stages never run. Interim: +0x154
+      FOV offset 0, +0x158 distance scale 1, +0x1B4 pitch 0 (no traced writers); the FOV is applied as vertical;
+      the collision sweep radius (viewport near-plane extent + +0x174) is a 0.2 m near plane at 4:3; the jolt is
+      not ported (its trigger, +0x150, is set by impacts not traced yet)
 - [ ] GU-08 Fog: `fog_clamp` read as max fog = 1 - clamp; linear fog curve; additive passes fade with fog
 - [ ] GU-09 Tyre width: index n -> (205 + 20n) mm
 - [ ] GU-10 City blend-pass alpha reference `DAT_00615B3C` assumed equal to the city default 0x6E

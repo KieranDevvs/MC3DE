@@ -550,6 +550,8 @@ impl Car {
                 model_offset_y: sim.tune.model_offset[1],
                 aero_scale: sim.aero_scale,
                 wheel_slopes: sim.wheels.iter().filter(|w| w.on_ground).map(|w| w.long_axis.y).collect(),
+                velocity: body.linvel(),
+                airtime: sim.airtime,
             },
             None => crate::camera::CameraInput { pose: self.pose(world), speed: body.linvel().length(), aero_scale: 1.0, ..Default::default() },
         }

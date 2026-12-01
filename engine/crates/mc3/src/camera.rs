@@ -143,6 +143,9 @@ pub struct CameraInput {
     pub aero_scale: f32,
     /// Per wheel in contact: its contact frame's longitudinal axis y (+0xDC), the slope along the car.
     pub wheel_slopes: Vec<f32>,
+    /// Body velocity (body +0x40) and the car's vtable +0x38 (the player wrapper's airtime, car +0x154).
+    pub velocity: Vec3,
+    pub airtime: f32,
 }
 
 /// FUN_005A2370: move `cur` toward `target` by |error|·rate (quadratic inside `min`), with AppApp smoothing of
@@ -181,9 +184,9 @@ fn unwrap_near(reference: f32, a: f32) -> f32 {
     }
 }
 
-/// The game's chase camera (camTrackCS over the base tracker FUN_00591C30), for free driving. Not ported: the
-/// reverse turn-round (ReverseOn), the collision probes (CollideType / CollideHeight), MinMax, the jolt, airborne
-/// velocity-following, fluid and zone/powerup modifiers (GU-07).
+/// The game's chase camera (camTrackCS over the base tracker FUN_00591C30), for free driving. ReverseOn and
+/// MinMaxOn are 0 in every shipped tune, so those stages never run. Not ported: the jolt (needs the impact trigger),
+/// fluid and zone/powerup modifiers (GU-07).
 pub struct ChaseCamera {
     pub tune: ChaseTune,
     pub position: Vec3,
@@ -326,7 +329,12 @@ impl ChaseCamera {
         let up = Vec3::Y;
         let look = m.transform_point3(Vec3::new(t.track_to.x, car.model_offset_y, t.track_to.z))
             + up * (t.track_to.y - car.model_offset_y + t.vert_offset);
-        let f = m.transform_vector3(Vec3::Z).normalize_or_zero();
+        // After more than 0.5 s airborne at over 10 m/s the camera lines up with the velocity instead.
+        let f = if 0.5 < car.airtime && 10.0 < car.speed {
+            (-car.velocity).normalize_or_zero()
+        } else {
+            m.transform_vector3(Vec3::Z).normalize_or_zero()
+        };
         let r = up.cross(f).normalize_or_zero();
         let mut goal = look + r * t.offset.x + up * t.offset.y - up.cross(r) * t.offset.z;
         // The goal is turned about the look-at by −(hill pitch) about up × the goal matrix's z axis (FUN_0023F510,
