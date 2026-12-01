@@ -307,3 +307,34 @@ player car's vehicle class (DAT_006E0170 + class × 0x1C, +0x08: 0 tuner, 1 SUV,
 `prerace/chopper`, `prerace/muscle` (FUN_001B8790), `narrator/prerace_<race or hookman>`, and the cop radio lists
 `city/<c>/cop/cop_*` (`warning`, `entering_pursuit`, `request_backup`, …). When each of these is triggered is still
 to trace.
+
+### Speech triggers
+
+Game events reach the speech manager through FUN_001A4C18 (only when speech is enabled, DAT_00619318 + 4), by event
+id; each handler plays one pool with FUN_001BABF8 (whose first two arguments set priority / delay):
+
+| Event | Handler | Pool |
+|---|---|---|
+| 0x07 | FUN_001BA000 | class-dependent line |
+| 0x1F | FUN_001BA428 | garage pool +0x28 (`win…`) |
+| 0x24 | FUN_001BA158 | pedestrian reaction: only when the player's speed is between 10 and 125 mph (DAT_00614504 / 08); pool +0x38 + 4 × (speed > 85 mph, DAT_0061450C) + 0x20 × (argument) |
+| 0x25 | FUN_001BA368 | cop `detain` (+0xB8) |
+| 0x26 | FUN_001BA398 | cop / heli `warning` (+0xA8, +0x24 for the helicopter) |
+| 0x27 | FUN_001BA298 | cop / heli `request_backup` |
+| 0x28 | FUN_001BA310 | sets flag +0x101 (no line) |
+| 0x29 | FUN_001BA250 | cop / heli `entering_pursuit` (+0x98) |
+| 0x2A | FUN_001BA320 | cop / heli `loses_player` (+0xAC) |
+| 0x2B | FUN_001BA3E0 | cop / heli `barricade` (+0xB0) |
+| 0x2F, 0x30 | FUN_001BA690 | garage pool +0x34 (`unlock_parts`) |
+| 0x31 | FUN_001BA618 | garage pool +0x30 (`unlock_paint`) |
+| 0x32 | FUN_001BA780 | win / race-result lines |
+| 0x33 | FUN_001BA708 | garage pool +0x14 (`upgrade…`) |
+| 0x34 | FUN_001BA4D0 | pre-race lines (pool list +0x10) |
+| 0x35 | FUN_001B8938 | narrator pool +0xE0 |
+| 0x08, 0x0B | — | no-ops |
+| 0x09 | FUN_001BABE0 | sets flag +0x08 |
+
+Cop pools (FUN_001B9468, table 0x63B1F0): `cop_entering_pursuit`, `cop_request_backup`, `cop_responding_to_call`,
+`cop_whacky`, `cop_warning`, `cop_loses_player`, `cop_barricade`, `cop_damage_out`, `cop_detain` at +0x98 + 4k, and
+the `heli_…` versions 0x24 later (no helicopter `whacky`, `damage_out`, `detain`). Which game code raises each event
+id belongs to the systems that own them (pursuit / AI X-11, race X-12, career X-13).
