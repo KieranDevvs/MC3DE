@@ -15,6 +15,9 @@ pub struct Sprite {
     pub dst: [f32; 4],
     pub uv: [f32; 4],
     pub color: [f32; 4],
+    /// Explicit corner positions (top-left, top-right, bottom-left, bottom-right; for rotated quads such as gauge
+    /// needles). When set, `dst` is ignored.
+    pub corners: Option<[[f32; 2]; 4]>,
 }
 
 #[repr(C)]
@@ -167,9 +170,10 @@ impl UiLayer {
         let mut vertices = Vec::with_capacity(sprites.len() * 6);
         for s in sprites {
             let [x, y, w, h] = s.dst;
+            let [tl, tr, bl, br] = s.corners.unwrap_or([[x, y], [x + w, y], [x, y + h], [x + w, y + h]]);
             let [u0, v0, u1, v1] = s.uv;
-            let v = |px: f32, py: f32, u: f32, vv: f32| Vertex { pos: [px, py], uv: [u, vv], color: s.color };
-            vertices.extend_from_slice(&[v(x, y, u0, v0), v(x + w, y, u1, v0), v(x, y + h, u0, v1), v(x + w, y, u1, v0), v(x + w, y + h, u1, v1), v(x, y + h, u0, v1)]);
+            let v = |p: [f32; 2], u: f32, vv: f32| Vertex { pos: p, uv: [u, vv], color: s.color };
+            vertices.extend_from_slice(&[v(tl, u0, v0), v(tr, u1, v0), v(bl, u0, v1), v(tr, u1, v0), v(br, u1, v1), v(bl, u0, v1)]);
         }
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("ui vertices"),

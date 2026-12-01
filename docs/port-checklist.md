@@ -244,7 +244,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       per-car `ds_/ms_/ps_/vs_` cards) — format identified (Flash/SWF-like?) and rendered
 - [ ] F-91 `.ui` (1,116) screen definitions
 - [ ] F-92 HUD component tunes (`.hud*`, `.mchud*`: speedometer, map, lap counter, rank, nitro, gear, damage,
-      rear-view mirror, splash texts) incl. split-screen `*sharednumviewports` variants
+      rear-view mirror, splash texts) incl. split-screen `*sharednumviewports` variants (partial: the HUD frame (512x448),
+      anchors/safe area and the speedometer are traced and drawn (docs/formats/hud.md, hud.rs, `mc3de hud`); the other
+      components are open)
 - [x] F-93 String tables (`.strtbl` 9) and per-language text (`navtitle*_{en,de,fr,es,it,jp}.txt`), `.csv` (526): `.strtbl`
       decoded and exported per language; navtitle files are localised UI layouts and the csv files plain text, both
       described in docs/formats/strings.md (their use: F-92 HUD layouts, F-94 subtitles, F-74 unlock rules)

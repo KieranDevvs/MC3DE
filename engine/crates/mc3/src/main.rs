@@ -26,6 +26,7 @@ mod settings;
 mod controlmap;
 mod engine_sound;
 mod font;
+mod hud;
 mod impact_sound;
 mod input;
 mod sound;
@@ -541,11 +542,10 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     let (w, h) = args.size;
     // --overlay draws the debug overlay (E-09) into the screenshot.
     let mut ui = mc3_render::ui::UiLayer::new(&device, wgpu::TextureFormat::Rgba8Unorm);
-    let sprites = if args.overlay {
-        load_overlay_font(&mut ui, &device, &queue, &game.scene_dir).map(|f| overlay_sprites(&f, 0.0, &game.status(), "")).unwrap_or_default()
-    } else {
-        Vec::new()
-    };
+    let mut sprites = load_hud(&mut ui, &device, &queue, &game).map(|hd| hud_sprites(&hd, &game, w, h)).unwrap_or_default();
+    if args.overlay {
+        sprites.extend(load_overlay_font(&mut ui, &device, &queue, &game.scene_dir).map(|f| overlay_sprites(&f, 0.0, &game.status(), "")).unwrap_or_default());
+    }
     let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, &game.frame(w as f32 / h as f32), Some((&ui, &sprites)))?;
     let path = args.shot.as_deref().unwrap();
     image::save_buffer(path, &pixels, w, h, image::ColorType::Rgba8)?;
@@ -564,6 +564,22 @@ struct Gfx {
     ui: mc3_render::ui::UiLayer,
     /// The debug overlay font (E-09), when the exported fonts are present.
     font: Option<font::Font>,
+    /// The in-race HUD (F-92), when driving.
+    hud: Option<hud::Hud>,
+}
+
+/// The HUD when driving: needs the tune folder and the exported HUD textures (`<data>/hud`).
+fn load_hud(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, game: &Game) -> Option<hud::Hud> {
+    game.car.as_ref()?;
+    let tune = std::path::PathBuf::from(game.tune_dir.as_deref()?);
+    Some(hud::Hud::load(ui, device, queue, &tune, &game.scene_dir.join("hud")))
+}
+
+/// HUD sprites for the current car: speed (car +0xB0, m/s) and the transmission's High design speed.
+fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_render::ui::Sprite> {
+    let (Some(w), Some(c)) = (&game.world, &game.car) else { return Vec::new() };
+    let high = c.sim.as_ref().map_or(0.0, |s| s.trans.tune.high);
+    hud.sprites(width as f32, height as f32, c.speed(w), high)
 }
 
 /// Debug overlay (E-09): frame rate, car state and audio status in the game's arial12 font, top-left.
@@ -622,7 +638,8 @@ impl App {
         let targets = renderer.create_targets(&device, config.width, config.height);
         let mut ui = mc3_render::ui::UiLayer::new(&device, config.format);
         let font = load_overlay_font(&mut ui, &device, &queue, &self.game.scene_dir);
-        self.gfx = Some(Gfx { window, surface, device, queue, config, targets, renderer, ui, font });
+        let hud = load_hud(&mut ui, &device, &queue, &self.game);
+        self.gfx = Some(Gfx { window, surface, device, queue, config, targets, renderer, ui, font, hud });
         Ok(())
     }
 
@@ -700,13 +717,17 @@ impl App {
             chase.aspect = aspect;
         }
         g.renderer.render(&g.device, &g.queue, &view, &g.targets, &self.game.frame(aspect));
+        let mut sprites = Vec::new();
+        if let Some(hud) = &g.hud {
+            sprites.extend(hud_sprites(hud, &self.game, g.config.width, g.config.height));
+        }
         if self.overlay {
             if let Some(font) = &g.font {
                 let audio = self.sound.as_ref().map(|s| s.status()).unwrap_or_default();
-                let sprites = overlay_sprites(font, self.fps, &self.game.status(), &audio);
-                g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &sprites);
+                sprites.extend(overlay_sprites(font, self.fps, &self.game.status(), &audio));
             }
         }
+        g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &sprites);
         g.queue.present(frame);
     }
 }
