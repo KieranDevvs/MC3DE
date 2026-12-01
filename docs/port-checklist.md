@@ -819,7 +819,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       Windows-only) and the engine with `--locked`, then runs both suites. Verified locally in a data-free clone on
       Windows: .NET 40 passed / 25 skipped, engine all passed. Open: the repository has no GitHub remote yet, so the
       workflow has not run, and the Linux build is untested)
-- [ ] T-07 Export coverage report: every disc file classified and exported/ignored
+- [x] T-07 Export coverage report: every disc file classified and exported/ignored (`tools/coverage.py` →
+      `docs/coverage.md`: all 16,894 files of ASSETS.DAT and TEXTURE.DAT by extension, classed from repository
+      evidence as read (tooling or engine code names it: 14,599), documented only (2,294) or unhandled (1);
+      STREAMS.DAT, BANKS.DAT and VIDEO/ are read whole by `audio`, `banks` and `movies`)
 - [ ] T-08 Parity checklist vs. PS2 captures (PCSX2 recordings of key scenes) per area
 - [ ] T-09 Performance profiling and budgets
 - [ ] T-10 Full playthrough QA (career 100%, arcade, split-screen) on Windows and Linux
