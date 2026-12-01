@@ -24,7 +24,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.occlude` | 4 | 1,322,440 | text | `city/atlanta/atlanta.occlude` | Decoded: convex occluders, occlusion.md |
 | `.ipu` | 18 | 1,194,675 | binary | `texture/atlanta_ls.ipu` | Decoded: IPU stills, `Imaging/Ipu.cs`, movies.md |
 | `.csv` | 526 | 861,241 | text | `tune/credits.csv` | Decoded: subtitles, `Text/Subtitles.cs`, strings.md |
-| `.mod` | 39 | 737,145 | text | `model/arrow4.mod` | Not decoded |
+| `.mod` | 39 | 737,145 | text | `model/arrow4.mod` | Decoded: text meshes, mod.md, `AgeMod` |
 | `.camtrackcs` | 496 | 596,968 | text | `tune/camera/agro.camtrackcs` | Decoded: engine `camera.rs`, camera.md |
 | `.vehicle` | 41 | 556,646 | text | `tune/traffic/va_18wheeler_sh.vehicle` | Not decoded |
 | `.cs` | 792 | 538,891 | text | `cutscene/atl_eor_02/cast.cs` | Not decoded |
@@ -55,7 +55,7 @@ printable ASCII (most tune files are the game's `name: value` text format).
 | `.ptx` | 40 | 36,146 | text | `tune/effects/ground_particle_leaves_a.ptx` | Not decoded |
 | `.fonttex` | 24 | 34,140 | binary | `fonts/arial12.fonttex` | Decoded: `Text/FontTex.cs`, strings.md |
 | `.map` | 15 | 33,986 | text | `tune/controller/default_controls.map` | Decoded: controller maps, controls.md |
-| `.em` | 5 | 33,957 | text | `model/bikeshadow.em` | Not decoded |
+| `.em` | 5 | 33,957 | text | `model/bikeshadow.em` | Format documented (shadow/bound volumes), mod.md |
 | `.lst` | 1 | 31,376 | text | `tune/vehicle/vehicle.lst` | Not decoded |
 | `.gma` | 40 | 30,720 | binary | `tune/atlanta_dawn_clear.gma` | Decoded: RGB gamma ramps, never read by the game (city.md) |
 | `.mcambientwindow` | 16 | 18,236 | text | `tune/traffic/va_18wheeler_sh.mcambientwindow` | Not decoded |
