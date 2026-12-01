@@ -452,6 +452,27 @@ Helpers:
   FUN_0023xxxx / FUN_0024xxxx), used for constrained bodies. It is not needed for a free car.
 - FUN_0057A4B8 applies a pending positional push (+0xC0) to the position and +0xD8.
 
+## Car-sim core vtable (0x625338) and frame order
+
+| Slot | Function |
+|---|---|
+| +0x08 | FUN_0025D658 (destroy) |
+| +0x0C | FUN_0025D978 (reset: FUN_00561010 clears inputs and speed, then zero velocity) |
+| +0x10 | FUN_00260E88 |
+| +0x14 | input step (0x25FA68) |
+| +0x18 | FUN_00260EA8 (applies the body push-out to wheels and attachments) |
+| +0x1C | FUN_00260CB8 (wheel matrices into the model) |
+| +0x20 | ground probe FUN_0025FEB8 |
+| +0x64 | setup FUN_0025EE00 |
+
+Base vehSim (vtable 0x634F38):
+- FUN_00561070 sets speed +0xB0 = |v| and smooths the push-out into +0x38 (×0.8 per frame).
+- FUN_00561010 resets.
+
+The per-frame order across the core and its components is set by the engine's simulation dispatcher. It is not
+traced yet: no direct caller of the component update slots was found. Porting needs an interim order, tracked in
+the checklist.
+
 ## vehCarSim wrapper (0x2D4E00-0x2DF000)
 
 The wrapper drives the classes above and adds the arcade handling, whose tune is FUN_002D85A0: Turn*, Lean*,
