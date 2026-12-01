@@ -77,6 +77,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       traced); on a pad it is the left stick with up = negative, as A(1) reads the DualShock LY byte (0 = up), assuming
       the action's XOR mask byte (controls.md open question 5) is 0
 - [ ] GU-07 Chase camera: interpretation of AppRot / AppXRot / SS* fields and the +0.6 m height offset
+      (tracing: docs/formats/camera.md has the field offsets, the sense-of-speed slot FUN_0051C7D0 and the base
+      tracker's first stages; the approach FUN_00592320, min/max and collision stages are next)
 - [ ] GU-08 Fog: `fog_clamp` read as max fog = 1 - clamp; linear fog curve; additive passes fade with fog
 - [ ] GU-09 Tyre width: index n -> (205 + 20n) mm
 - [ ] GU-10 City blend-pass alpha reference `DAT_00615B3C` assumed equal to the city default 0x6E
