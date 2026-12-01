@@ -30,6 +30,7 @@ mod font;
 mod hud;
 mod impact_sound;
 mod input;
+mod lightrig;
 mod sound;
 mod particles;
 mod reflectors;

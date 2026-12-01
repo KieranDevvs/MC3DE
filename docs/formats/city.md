@@ -223,12 +223,15 @@ lights:
 - **Slots 0 and 1, point lights**: the light grid (DAT_0070FA4C, created by FUN_00259460 with `fx_glowstar` /
   `fx_glowcone` / `fxltglow` sprites; cells manager +0x26C × +0x270, origin +0x274 / +0x278; a position's cell is (floor(x / 40) − +0x274,
   floor(z / 40) − +0x278), index row × +0x26C + column, −1 outside (FUN_00257C78 / FUN_00257B98; cell size
-  DAT_00615B44 = 40.0, initialised data)) is searched in the
+  DAT_00615B44 = 40.0, initialised data). The grid size and origin are manager fields whose writer is not
+  traced, but they are fixed by the placed lights' stored cells: San Diego width 71, origin (−29, −30) cells;
+  Atlanta 64, (−33, −34); Detroit 96, (−58, −35); Tokyo 90, (−48, −34) (every light of the dusk/clear libraries
+  fits). The 3 × 3 search only needs cell columns / rows, so `mc3::lightrig` buckets lights by ⌊x/40⌋, ⌊z/40⌋.) is searched in the
   3 × 3 cells around the position (FUN_00258B90 → FUN_00259668) for the n (≥ 2) strongest active lights (flag
   +0x22 bit 0), strength = FUN_00259B80: 0 beyond the light's squared range (def +0xAC), else
   pow(1 − d / range (def +0x14), min(def +0x10, 50)) when that is above 0.001; they are sorted strongest first
   (FUN_00259838). Each filled slot (FUN_00259E88) gets the unit direction from the light to the position and the
-  colour def +0x30.. × pow(1 − min(d_xz, range) / range, def +0x10) × manager +0x168, clamped to [0, 1]; an empty
+  colour def +0x30.. × pow(1 − min(d_xz, range) / range, def +0x10) × manager +0x168 (= parFileIO +0x128 `m_globalLightMod`), clamped to [0, 1]; an empty
   slot is black with direction (0, 1, 0).
 - **Ambient**: `mAmbientLight` (+0xA0) plus, for each found light at or above the position's height,
   clamp(1 − d² / `mAmbientTweakRadius`², 0, 1) × `mAmbientTweakConstant` × (def +0x10 / 50) × the light's
