@@ -130,6 +130,10 @@ y − 3. On a hit, the position becomes the hit point. The orientation becomes t
 and the forward (0, 0, 1) rotated by the heading (FUN_00244F20), converted to Euler angles by FUN_0023FB18 with
 order "zxy". Engine: `mc3_assets::reset`, used for the spawn with that height rule (GU-19).
 
+Only point 0 is ever read: the array's readers are the loader, the free (0x3D2C74), FUN_003DC558 (point 0) and the
+race setups writing point 0 (0x3D43D4, 0x3D55F0, 0x3DFBAC). Points 1+ (e.g. San Diego's OceanBeach, Airport, Hills,
+Downtown, Origin) are unused by the game; some lie above empty space (Hills has no collision under it).
+
 ## Race editor layout: `tune/raceeditor/editor.parfileio` (fields FUN_0031AD88)
 
 The only race-editor data on the disc: text layout for the editor's menus. Registered names contain spaces, which
