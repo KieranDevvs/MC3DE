@@ -32,6 +32,17 @@ pub struct Controls {
     pub shift_down: bool,
 }
 
+/// Collision groups: the city (static world), the player car, and placed props. An inactive prop collides only with
+/// cars, as the game's inactive prop instances do (they are not simulated until hit); once woken it collides with
+/// everything (`props.rs`).
+pub const GROUP_CITY: Group = Group::GROUP_1;
+pub const GROUP_CAR: Group = Group::GROUP_2;
+pub const GROUP_PROP: Group = Group::GROUP_3;
+
+pub fn groups(memberships: Group, filter: Group) -> InteractionGroups {
+    InteractionGroups::new(memberships, filter, InteractionTestMode::And)
+}
+
 pub struct World {
     pub physics: PhysicsWorld,
     /// Surface names of the city colliders: a collider's `user_data` indexes this list (from the collision mesh
@@ -70,7 +81,11 @@ impl World {
             if indices.is_empty() {
                 continue;
             }
-            let collider = ColliderBuilder::trimesh(vertices, indices).context("city trimesh")?.friction(1.0).user_data(user_data);
+            let collider = ColliderBuilder::trimesh(vertices, indices)
+                .context("city trimesh")?
+                .friction(1.0)
+                .user_data(user_data)
+                .collision_groups(groups(GROUP_CITY, Group::ALL));
             physics.insert_collider(collider, None);
         }
         // The broad-phase BVH used by scene queries is built during a step.
@@ -100,7 +115,10 @@ impl World {
         let mut physics = PhysicsWorld::new();
         physics.integration_parameters.dt = 1.0 / 60.0;
         physics.gravity = Vec3::new(0.0, -crate::carsim::car::GRAVITY, 0.0);
-        physics.insert_collider(ColliderBuilder::cuboid(2000.0, 1.0, 2000.0).translation(Vec3::new(0.0, -1.0, 0.0)).friction(1.0), None);
+        physics.insert_collider(
+            ColliderBuilder::cuboid(2000.0, 1.0, 2000.0).translation(Vec3::new(0.0, -1.0, 0.0)).friction(1.0).collision_groups(groups(GROUP_CITY, Group::ALL)),
+            None,
+        );
         physics.step();
         World { physics, surface_names: Vec::new() }
     }
@@ -244,7 +262,7 @@ impl Car {
                 .density(0.0)
                 .friction(sim.tune.bound_friction)
                 .restitution(sim.tune.bound_elasticity);
-            world.physics.insert_collider(collider, Some(chassis));
+            world.physics.insert_collider(collider.collision_groups(groups(GROUP_CAR, Group::ALL)), Some(chassis));
             let controller = DynamicRayCastVehicleController::new(chassis);
             return Ok(Car {
                 chassis,
@@ -270,7 +288,7 @@ impl Car {
             .ccd_enabled(true);
         let chassis = world.physics.insert_body(body);
         let collider = ColliderBuilder::cuboid(half.x, half.y, half.z).translation(centre).mass(1400.0).friction(0.3);
-        world.physics.insert_collider(collider, Some(chassis));
+        world.physics.insert_collider(collider.collision_groups(groups(GROUP_CAR, Group::ALL)), Some(chassis));
 
         let mut controller = DynamicRayCastVehicleController::new(chassis);
         controller.index_up_axis = 1;

@@ -138,7 +138,9 @@ impl Props {
             for shape in &arch.shapes {
                 let Some(c) = collider(shape) else { continue };
                 let surface = shape.surface.as_deref().map(|s| world.surface_index(s)).unwrap_or(0);
-                world.physics.insert_collider(c.density(0.0).friction(1.0).user_data(surface), Some(handle));
+                // Inactive: collides only with cars until woken (see `update`).
+                let c = c.density(0.0).friction(1.0).user_data(surface).collision_groups(crate::vehicle::groups(crate::vehicle::GROUP_PROP, crate::vehicle::GROUP_CAR));
+                world.physics.insert_collider(c, Some(handle));
             }
             bodies.push(Body { handle, placement_inv: placement.inverse(), instances: by_key.remove(&(b.class, b.index)).unwrap_or_default(), moved: false });
         }
@@ -155,11 +157,21 @@ impl Props {
 
     /// The city's instance transforms with every prop that has moved at its body's pose, or None while none has.
     /// A prop that was knocked over keeps its pose after it falls asleep again.
-    pub fn update(&mut self, world: &World) -> Option<Vec<Mat4>> {
+    pub fn update(&mut self, world: &mut World) -> Option<Vec<Mat4>> {
         let mut out: Option<Vec<Mat4>> = None;
         for b in &mut self.bodies {
             let body = &world.physics.bodies[b.handle];
-            b.moved |= !body.is_sleeping();
+            if !b.moved && !body.is_sleeping() {
+                // First wake-up (the car hit it): from now on it collides with the world and other props too.
+                b.moved = true;
+                let colliders: Vec<ColliderHandle> = body.colliders().to_vec();
+                for h in colliders {
+                    if let Some(c) = world.physics.colliders.get_mut(h) {
+                        c.set_collision_groups(crate::vehicle::groups(crate::vehicle::GROUP_PROP, Group::ALL));
+                    }
+                }
+            }
+            let body = &world.physics.bodies[b.handle];
             if !b.moved {
                 continue;
             }
@@ -220,14 +232,14 @@ mod tests {
             city_bounds: None,
         };
         let mut props = Props::load(&path, &mut world, &city).unwrap();
-        assert!(props.update(&world).is_none(), "untouched props keep their placement");
+        assert!(props.update(&mut world).is_none(), "untouched props keep their placement");
         // A 1,000 kg ball rolling into it at 10 m/s.
         let ball = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(Vec3::new(8.0, 0.5, 0.0)).linvel(Vec3::new(10.0, 0.0, 0.0)));
         world.physics.insert_collider(ColliderBuilder::ball(0.5).mass(1000.0), Some(ball));
         for _ in 0..30 {
             world.physics.step();
         }
-        let moved = props.update(&world).expect("the hit prop moves");
+        let moved = props.update(&mut world).expect("the hit prop moves");
         assert!(moved[0].w_axis.x > 10.5, "instance followed the body: {:?}", moved[0].w_axis);
         props.remove(&mut world);
     }

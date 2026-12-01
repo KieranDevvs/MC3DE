@@ -234,7 +234,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       ({0, 1.0, 0x200}) that look like the slides / slidet scrolls (speed 0), unconfirmed. The sign arrows and ocean planes use the named class 0x7A1F58 with the same
       +0x10 texture slot and are textured the same way
 - [ ] GU-30 Prop physics (W-04): the archetypes, bounds and placements are read from the data, but the engine's
-      behaviour is interim. Props are plain Rapier bodies that sleep until touched; the general inactive / active
+      behaviour is interim. Props are plain Rapier bodies that sleep until touched and, while inactive, collide only
+      with cars (collision groups; woken props collide with everything); the general inactive / active
       switch and break thresholds are not traced. Traced: the collision callback FUN_003889D0 re-deactivates
       kind-3 archetypes whose s16 +0x92 is 1 (trees, `breakwin`), so those are fixed bodies; friction 1.0 and
       elasticity 0 match `physicslib/prop.physicst`; gravity is the archetype's +0x3C scale (2.0, FUN_004DB7C8). Still interim: the centre of mass is the bound's centroid
@@ -885,8 +886,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (simulation + sync + render, GPU-waited) and prints mean / p95 frame and simulation times. RTX 4080 SUPER,
       350Z at the garage, 300 frames: Atlanta midnight 10.2 ms mean / 16.6 p95 at 1080p, 10.7 / 16.5 at 4K; Tokyo
       midnight 7.4 / 16.1 at 1080p, 6.6 / 12.3 at 4K. The GPU is not the limit (4K ≈ 1080p); the 1/60 s simulation
-      step costs 6.1 ms mean / 12.1 p95 in Atlanta (2.5 / 7.3 in Tokyo). Open: break that step down (Rapier step with
-      ~4,500 prop bodies, debris, carsim, chase camera sweeps) and set per-system budgets)
+      step cost 6.1 ms mean / 12.1 p95 in Atlanta: the bench's breakdown (trains + debris, car, physics step, chase
+      camera) put it all in the Rapier step, because ~830 of the 3,809 "sleeping" prop bodies woke on their ground
+      contact and kept settling. Fixed with collision groups (inactive props collide only with cars until woken,
+      like the game's inactive prop instances): step 0.06 ms, Atlanta 3.99 ms / 251 fps at 1080p (Tokyo 3.43 ms /
+      291 fps). Budget at 60 fps (16.7 ms): simulation < 1 ms, render < 8 ms, leaving the rest for audio and
+      streaming. Also seen: a building-like block drawn on the road near the Atlanta garage (in the old reference
+      too; not investigated). Open: profiling on a mid-range GPU (R-26) and per-pass GPU timings)
 - [ ] T-10 Full playthrough QA (career 100%, arcade, split-screen) on Windows and Linux
 
 ## 20. Packaging, distribution and legal (`D`)

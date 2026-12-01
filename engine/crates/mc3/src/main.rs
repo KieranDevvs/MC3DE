@@ -320,6 +320,8 @@ fn overview(scene: &Scene) -> FlyCamera {
 struct Game {
     city: Scene,
     car_scene: Option<Scene>,
+    /// `--bench` profile (T-09): accumulated milliseconds of trains + debris, car update, physics step, chase camera.
+    profile: Option<[f64; 4]>,
     /// Last `.reset` point used by the F5 debug teleport.
     teleport_index: usize,
     /// Real seconds of the last frame (for per-draw effects the game runs at 60 Hz).
@@ -420,6 +422,7 @@ impl Game {
             props: None,
             frame_dt: PHYSICS_DT,
             teleport_index: 0,
+            profile: None,
             last_view_proj: None,
         };
         if let Some((city, time, weather)) = game.variant.clone() {
@@ -717,6 +720,13 @@ impl Game {
     /// Advances the simulation by `dt` seconds of real time in fixed physics steps.
     fn tick(&mut self, controls: Controls, dt: f32) {
         self.frame_dt = dt;
+        let mut mark = Instant::now();
+        let mut lap = |slot: usize, profile: &mut Option<[f64; 4]>| {
+            if let Some(p) = profile {
+                p[slot] += mark.elapsed().as_secs_f64() * 1000.0;
+            }
+            mark = Instant::now();
+        };
         if let Some(t) = &mut self.trains {
             t.tick(dt);
         }
@@ -732,6 +742,7 @@ impl Game {
             let vp = self.last_view_proj;
             d.update(dt, player, &cars, |c, r| vp.is_none_or(|m| sphere_in_frustum(&m, c, r)), &mut self.debris_rand);
         }
+        lap(0, &mut self.profile);
         let (Some(world), Some(car)) = (&mut self.world, &mut self.car) else { return };
         self.accumulator = (self.accumulator + dt).min(0.25);
         // Shift presses wait for the next simulation step, so none is lost on frames without one.
@@ -746,15 +757,18 @@ impl Game {
             self.prev_pose = Some((body.translation(), *body.rotation()));
             self.prev_cam = self.chase.as_ref().map(|c| (c.render_position, c.forward()));
             car.update(world, step_controls, PHYSICS_DT);
+            lap(1, &mut self.profile);
             // A shift press acts on one simulation step only (the game's edge test runs once per frame).
             step_controls.shift_up = false;
             step_controls.shift_down = false;
             world.physics.step();
+            lap(2, &mut self.profile);
             self.accumulator -= PHYSICS_DT;
             if let Some(chase) = &mut self.chase {
                 chase.update(&car.camera_input(world), PHYSICS_DT);
                 chase.collide(Some(&|o, m, r| world.sweep_sphere(o, m, r, car.chassis)), PHYSICS_DT);
             }
+            lap(3, &mut self.profile);
         }
     }
 
@@ -832,7 +846,7 @@ impl Game {
             let cols: Vec<[f32; 4]> = colors.iter().flat_map(|c| std::iter::repeat_n(*c, per)).collect();
             renderer.set_instances_colored(queue, *id, &mats, &cols);
         }
-        if let (Some(props), Some(world), Some(id)) = (&mut self.props, &self.world, self.city_model)
+        if let (Some(props), Some(world), Some(id)) = (&mut self.props, &mut self.world, self.city_model)
             && let Some(transforms) = props.update(world)
         {
             renderer.set_instances(queue, id, &transforms);
@@ -1009,6 +1023,7 @@ fn bench(args: &Args, game: &mut Game, renderer: &mut Renderer, device: &wgpu::D
     let targets = renderer.create_targets(device, w, h);
     let controls = Controls { throttle: args.throttle.max(0.0), brake: (-args.throttle).max(0.0), steer: args.steer, ..Default::default() };
     let (mut sim, mut total) = (Vec::new(), Vec::new());
+    game.profile = Some([0.0; 4]);
     for _ in 0..args.bench {
         let t0 = Instant::now();
         game.tick(controls, PHYSICS_DT);
@@ -1026,6 +1041,15 @@ fn bench(args: &Args, game: &mut Game, renderer: &mut Renderer, device: &wgpu::D
     let ((sm, s95), (tm, t95)) = (stats(&mut sim), stats(&mut total));
     println!("bench {} frames at {w}x{h}: frame {tm:.2} ms mean / {t95:.2} ms p95 ({:.0} fps), simulation {sm:.2} / {s95:.2} ms, {} draw calls",
         args.bench, 1000.0 / tm, renderer.draw_calls());
+    if let Some(w) = &game.world {
+        let awake = w.physics.bodies.iter().filter(|(_, b)| b.is_dynamic() && !b.is_sleeping()).count();
+        let dynamic = w.physics.bodies.iter().filter(|(_, b)| b.is_dynamic()).count();
+        println!("  bodies: {dynamic} dynamic, {awake} awake after the run");
+    }
+    if let Some(p) = game.profile.take() {
+        let n = args.bench as f64;
+        println!("  per frame: trains + debris {:.2} ms, car {:.2} ms, physics step {:.2} ms, chase camera {:.2} ms", p[0] / n, p[1] / n, p[2] / n, p[3] / n);
+    }
     Ok(())
 }
 
