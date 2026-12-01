@@ -48,7 +48,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       vehicle's physics-instance class (vtable 0x6277C8), and contact resolution only accumulates impulses into the
       bodies (FUN_0057A8F0 → +0xF0 / +0xFC from the resolver FUN_004F44C8) that the body step FUN_00579870 applies
       later, so a callback between resolution and integration reads pre-impulse velocity; the world update that
-      orders the instance callbacks against the body step is not found yet, and the callback's other branches (damage, speech, rumble, sparks) are not
+      orders the instance callbacks against the body step is not found yet (the step FUN_00579870 is reached only
+      through body vtable slot +0x10 (0x6352D0, 0x635328; FUN_0057D870 at 0x6353B0 wraps it), and the collision
+      module's +0x20C0 / +0x20C4 readers (0x4A1AF8.., 0x42AD24..0x42E9E0) lead to the manager at DAT_0070E574,
+      not to the dispatch), and the callback's other branches (damage, speech, rumble, sparks) are not
       ported
 - [ ] GU-05 Music: songs now come from the default channel's cruise playlist (`sd.play`, 113 songs) with the game's
       pick rule and the Music group level from `volumegroup.mix` (0.64). Still interim: the master level 0.8 (no game
