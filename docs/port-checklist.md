@@ -43,7 +43,7 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-05 Music: random song from all genres; volume groups (music 0.55, master 0.8)
 - [ ] GU-06 Vehicle handling: the game's car simulation (carsim) now drives cars that have a physics tune: input step,
       wheel probes, suspension, bristle tyres, drivetrain with limited slip, engine/clutch/shifts, automatic gearbox,
-      aero, on a Rapier body (mass, inertia, BoundGravity). Not ported yet: the arcade layer (vehicle-arcade.md),
+      aero, on a Rapier body (mass, inertia, BoundGravity). Arcade turn assist ported (rest: GU-17);
       surfaces, the suspension damping impulse (FUN_0057AA18), body reaction torque, upgrades (stock set only).
       Cars without a tune still use the interim Rapier ray-cast vehicle
 - [ ] GU-16 carsim interim choices: per-frame component order (dispatcher not traced); body origin = model origin with
@@ -51,6 +51,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       mesh is not ported); probe normal factor c = n·up and contact point = probe hit; wheel mounts = model tyre
       centres; steer sign mapping; reverse selection (brake at standstill → reverse, throttle → first); box inertia
       formula for InertiaBox
+- [ ] GU-17 Arcade layer: only branch F (turn assist, Spin180/Reverse180) is ported; not yet: burnout yaw and
+      brake-drift (need the burnout amount car +0x150), drift thrust (car +0x148), lean (stunt input struct), wheelie
+      (its flag depends on an untraced field), burnout wobble, air control (stunt button, car vtable +0x38); the
+      turn-assist yaw offset V +0x20 is 0 (only reset writes it)
 - [ ] GU-07 Chase camera: interpretation of AppRot / AppXRot / SS* fields and the +0.6 m height offset
 - [ ] GU-08 Fog: `fog_clamp` read as max fog = 1 - clamp; linear fog curve; additive passes fade with fog
 - [ ] GU-09 Tyre width: index n -> (205 + 20n) mm

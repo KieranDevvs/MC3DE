@@ -77,6 +77,8 @@ pub struct Car {
     /// The ported game simulation, and for each of its wheels the visual wheel index.
     pub sim: Option<CarSim>,
     sim_visual: Vec<usize>,
+    /// The arcade layer (turn assist and 180s) on top of the simulation.
+    pub arcade: Option<crate::carsim::arcade::Arcade>,
 }
 
 impl Car {
@@ -163,6 +165,7 @@ impl Car {
                 rest: scene.instances.iter().map(|i| i.transform).collect(),
                 spawn: (position, rotation),
                 steer_angle: 0.0,
+                arcade: sim.tune.arcade.clone().map(crate::carsim::arcade::Arcade::new),
                 sim: Some(sim),
                 sim_visual,
             });
@@ -205,6 +208,7 @@ impl Car {
             steer_angle: 0.0,
             sim: None,
             sim_visual: Vec::new(),
+            arcade: None,
         })
     }
 
@@ -236,6 +240,10 @@ impl Car {
             .collect();
         let body = &mut world.physics.bodies[chassis];
         sim.step(body, &hits);
+        // Interim order (GU-16): the arcade update runs after the core step.
+        if let Some(arcade) = &mut self.arcade {
+            arcade.turn(sim, body);
+        }
     }
 
     /// Applies controls and advances the vehicle by one physics step (call before `PhysicsWorld::step`).
@@ -291,6 +299,9 @@ impl Car {
         body.set_angvel(Vec3::ZERO, true);
         if let Some(sim) = &mut self.sim {
             sim.reset();
+        }
+        if let Some(a) = &mut self.arcade {
+            a.reset();
         }
     }
 

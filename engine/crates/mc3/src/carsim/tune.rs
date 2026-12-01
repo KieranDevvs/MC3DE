@@ -130,7 +130,7 @@ pub struct CarTune {
     pub w98: f32,
     #[serde(rename = "W9C", default)]
     pub w9c: f32,
-    pub arcade: Option<serde_json::Map<String, serde_json::Value>>,
+    pub arcade: Option<super::arcade::ArcadeTune>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
