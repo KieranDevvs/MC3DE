@@ -67,8 +67,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       elasticity while airborne > 0.25 s or aero scale > 1, set on the chassis collider each frame; WD0 also
       applies while upside down). Arcade layer ported (rest:
       GU-17). Surfaces ported (city polygon material → physicslib surface → wheel grip, drag, bump, sink;
-      every physicslib file loads as a SURFACE whatever its `type:` line, FUN_003A9628). Remaining: upgrades (stock set only: the carcfg +0xDD level needs the garage; also
-      whether custom rims change the wheel radius at runtime). Gravity traced: the collider's vt+0x1C (FUN_004DB7C8, vtables 0x6344A8 / 0x624CD8) adds
+      every physicslib file loads as a SURFACE whatever its `type:` line, FUN_003A9628). Remaining: upgrades (stock set only: the carcfg +0xDD level needs the garage). Custom rims and tyres do not
+      change the physics wheel: the wheel reset FUN_00267A80 sets the radius +0x10C from the tune's WheelFront /
+      WheelBack +0x04 (vehicle-setup.md §2.7), while the carcfg sizes only the drawn tyre (car-definition.md "Tyre
+      size"). Gravity traced: the collider's vt+0x1C (FUN_004DB7C8, vtables 0x6344A8 / 0x624CD8) adds
       mass · scale · −9.8 to the body's force accumulator +0x94 (FUN_0057B000), the one the car forces use, with
       the scale from archetype +0x3C (getter vt+0x38 FUN_005E4E50, setter vt+0x44 FUN_005E4E20 ← BoundGravity),
       as carsim does.
