@@ -2,7 +2,7 @@
 //!
 //! Keyboard: the game's PC keyboard map (`tune/controller/pc_controls_keyboard_only.map`, see controlmap.rs) when
 //! exported: Up gas, Down brake, Left/Right steer, Space handbrake. W/S/A/D and R (reset) stay as extras.
-//! The digital-steering ramp below is interim (GU-18) until the controller code is traced.
+//! Steering is smoothed per car by the traced controller logic in vehicle.rs (driver tune SteerRate etc.).
 //! gamepad   right trigger throttle, left trigger brake/reverse, left stick steer, A/South handbrake, Y/North reset
 
 use crate::controlmap::KeyboardMap;
@@ -44,11 +44,11 @@ impl Input {
             handbrake: action("HANDBRAKE", &[KeyCode::Space]),
             reset: down(&[KeyCode::KeyR]),
         };
-        // Keyboard steering ramps like an analogue stick (interim rates, GU-18).
+        // Digital steering target; the car's controller smooths it with the driver tune (vehicle.rs).
         let target = (action("STEER_LEFT", &[KeyCode::KeyA, KeyCode::ArrowLeft]) as i32 - action("STEER_RIGHT", &[KeyCode::KeyD, KeyCode::ArrowRight]) as i32) as f32;
-        let rate = if target == 0.0 { 6.0 } else { 3.5 };
-        self.keyboard_steer += (target - self.keyboard_steer).clamp(-rate * dt, rate * dt);
-        c.steer = self.keyboard_steer;
+        let _ = dt;
+        self.keyboard_steer = target;
+        c.steer = target;
 
         if let Some(g) = &mut self.gilrs {
             while g.next_event().is_some() {}
@@ -56,7 +56,8 @@ impl Input {
                 use gilrs::{Axis, Button};
                 let trigger = |b: Button| pad.button_data(b).map(|d| d.value()).unwrap_or(0.0);
                 let stick = pad.value(Axis::LeftStickX);
-                let stick = if stick.abs() < 0.12 { 0.0 } else { stick };
+                // Analog actions get a 0.1 dead zone (FUN_0050B2A0).
+                let stick = if stick.abs() <= 0.1 { 0.0 } else { (stick - stick.signum() * 0.1) / 0.9 };
                 c.throttle = c.throttle.max(trigger(Button::RightTrigger2));
                 c.brake = c.brake.max(trigger(Button::LeftTrigger2));
                 if stick != 0.0 {

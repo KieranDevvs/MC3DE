@@ -644,7 +644,9 @@ fn load_car_tune(args: &Args) -> Option<crate::carsim::tune::CarTune> {
     match crate::carsim::tune::CarPhysics::load(&path) {
         Ok(p) => {
             log::info!("car physics: {}", path.display());
-            Some(p.stock)
+            let mut tune = p.stock;
+            tune.driver = p.driver;
+            Some(tune)
         }
         Err(e) => {
             log::warn!("car physics unavailable ({e:#}); using the interim Rapier vehicle");

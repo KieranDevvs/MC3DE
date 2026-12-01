@@ -82,6 +82,9 @@ pub struct Car {
     /// Player-controller drive state (controller +0x44, FUN_0050EC10): 1 forward, 2 reverse, 3 braking forward,
     /// 4 gas while rolling backward.
     drive_state: i32,
+    /// Controller steer output (controller +0x18 / +0x58) and handbrake (+0x14), for the traced smoothing.
+    steer_out: f32,
+    handbrake_out: f32,
 }
 
 impl Car {
@@ -170,6 +173,8 @@ impl Car {
                 steer_angle: 0.0,
                 arcade: sim.tune.arcade.clone().map(crate::carsim::arcade::Arcade::new),
                 drive_state: 1,
+                steer_out: 0.0,
+                handbrake_out: 0.0,
                 sim: Some(sim),
                 sim_visual,
             });
@@ -214,6 +219,8 @@ impl Car {
             sim_visual: Vec::new(),
             arcade: None,
             drive_state: 1,
+            steer_out: 0.0,
+            handbrake_out: 0.0,
         })
     }
 
@@ -301,7 +308,45 @@ impl Car {
         }
         let (throttle, brake) = (thr, brk);        // Steering: the game's steer is positive to the right (a = −steer·SteeringLimit turns the front wheels
         // about +Y); our controls are +1 = left. The sign mapping is interim (GU-16).
-        sim.inputs = Inputs { steer: -controls.steer, throttle, brake, handbrake: if controls.handbrake { 1.0 } else { 0.0 } };
+        // Steering and handbrake shaping (FUN_0050CE60, controls.md §1.3-1.4) with the car's driver tune.
+        let drv = sim.tune.driver.clone().unwrap_or_default();
+        let approach = |a: f32, b: f32, s: f32| if a < b { (a + s).min(b) } else if b < a { (a - s).max(b) } else { a };
+        // Pad shaping with the steering option g = 0 (DAT_006E0660 not traced, GU-18): dz 0.2 then |s|^2.
+        let s_in = controls.steer.clamp(-1.0, 1.0);
+        let shaped = {
+            let d = 0.2f32;
+            let v = if s_in.abs() <= d { 0.0 } else { (s_in - s_in.signum() * d) / (1.0 - d) };
+            (v.signum() * v.abs().powf(2.0)).clamp(-1.0, 1.0)
+        };
+        // FUN_0059DB10: speed scale toward SSSValue at SSSThreshold.
+        let k = if drv.sss_threshold == 0.0 {
+            1.0
+        } else if drv.sss_threshold <= abs_speed {
+            drv.sss_value
+        } else {
+            let u = abs_speed / drv.sss_threshold;
+            let w = if u <= 0.0 { 0.0 } else { (u * std::f32::consts::FRAC_PI_2).sin() };
+            (drv.sss_value - 1.0) * w + 1.0
+        };
+        let prev = self.steer_out;
+        let mut out = if 0.0 < drv.drift_rate && 0.95 < shaped && k * 0.9 < prev {
+            approach(prev, shaped, drv.drift_rate * crate::carsim::wheel::DT)
+        } else if 0.0 < drv.drift_rate && shaped < -0.95 && prev < -k * 0.9 {
+            approach(prev, shaped, drv.drift_rate * crate::carsim::wheel::DT)
+        } else if drv.steer_rate <= 0.0 {
+            shaped * k
+        } else {
+            approach(prev, shaped * k, drv.steer_rate * crate::carsim::wheel::DT)
+        };
+        out = out.clamp(-1.0, 1.0);
+        self.steer_out = out;
+        let h = if controls.handbrake { 1.0 } else { 0.0 };
+        self.handbrake_out = if 0.0 < drv.handbrake_rate && self.handbrake_out < h {
+            (self.handbrake_out + drv.handbrake_rate * crate::carsim::wheel::DT).min(h)
+        } else {
+            h
+        };
+        sim.inputs = Inputs { steer: -out, throttle, brake, handbrake: self.handbrake_out };
         let body = &world.physics.bodies[chassis];
         let probes = sim.probes(body);
         let filter = QueryFilter::exclude_dynamic().exclude_rigid_body(chassis);

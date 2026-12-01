@@ -54,12 +54,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       +0x150 is traced: it is the start-line burnout, 0 in free driving, so A1/G/wheelie are inactive there); not yet:
       lean (stunt input struct), air control (stunt button, car vtable +0x38), the pre-race burnout mode; the
       controller steer (input +0x18) is stood in for by the car steer; V +0x20 = 0 (only reset writes it)
-- [ ] GU-18 Player controller (docs/formats/controls.md): pedals, reverse and gear selection follow the traced drive
-      state machine; interim: flag Q (FUN_002C31D8, meaning unknown) taken as false; the driver tune (controller +0x30:
-      steer ramps +0x30/+0x38, speed scale +0x0C/+0x10, handbrake ramp +0x34) is not located, so keyboard steering
-      keeps an interim ramp (3.5/s on, 6/s release), the handbrake snaps, and the gamepad dead zone is 0.12; the
-      automatic gearbox is kept (PS2 maps leave SHIFT keys unbound; the PC keyboard map binds them, which in the
-      game's logic would select manual)
+- [ ] GU-18 Player controller (docs/formats/controls.md): pedals, reverse, steering shaping (speed scale, SteerRate,
+      DriftRate) and handbrake ramp follow the traced code with each car's driver tune (pack root +0x98); interim: flag Q
+      (FUN_002C31D8, meaning unknown) taken as false; steering option g (DAT_006E0660) taken as 0; the automatic
+      gearbox is kept (PS2 maps leave SHIFT keys unbound; the PC keyboard map binds them, which in the game's logic
+      would select manual)
 - [ ] GU-07 Chase camera: interpretation of AppRot / AppXRot / SS* fields and the +0.6 m height offset
 - [ ] GU-08 Fog: `fog_clamp` read as max fog = 1 - clamp; linear fog curve; additive passes fade with fog
 - [ ] GU-09 Tyre width: index n -> (205 + 20n) mm

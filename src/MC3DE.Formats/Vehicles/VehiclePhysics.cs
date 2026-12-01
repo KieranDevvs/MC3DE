@@ -12,7 +12,13 @@ namespace MC3DE.Formats.Vehicles;
 /// </summary>
 public static class VehiclePhysics
 {
-    public const uint CarSimTag = 0x007A1BB8, ArcadeTag = 0x007A1AF0;
+    public const uint CarSimTag = 0x007A1BB8, ArcadeTag = 0x007A1AF0, DriverTag = 0x007B0178;
+
+    private static readonly (string Name, int Offset, int Count)[] Driver =
+    [
+        ("SSSThreshold", 0x0C, 1), ("SSSValue", 0x10, 1), ("WheelRange", 0x18, 1), ("FrtWhlAmpDiv", 0x1C, 1),
+        ("FrtWhlAmpExp", 0x20, 1), ("SteerRate", 0x30, 1), ("HandbrakeRate", 0x34, 1), ("DriftRate", 0x38, 1),
+    ];
 
     private static readonly (string Name, int Offset, int Count)[] CarSim =
     [
@@ -116,7 +122,12 @@ public static class VehiclePhysics
             return set;
         }
 
-        return new Dictionary<string, object> { ["Stock"] = Set(stock, arcStock), ["Max"] = Set(max, arcMax) };
+        var result = new Dictionary<string, object> { ["Stock"] = Set(stock, arcStock), ["Max"] = Set(max, arcMax) };
+        // Driver tune (pack root +0x98, tag 0x7B0178; registration FUN_0050F780): read by the player controller
+        // (controller +0x30) for steering and handbrake shaping.
+        int drv = Ptr(0x98);
+        if (IsTag(drv, DriverTag)) result["Driver"] = Block(data, drv, Driver);
+        return result;
     }
 
     private static Dictionary<string, object> Block(byte[] d, int o, (string Name, int Offset, int Count)[] fields)

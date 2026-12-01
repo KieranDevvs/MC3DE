@@ -131,6 +131,22 @@ pub struct CarTune {
     #[serde(rename = "W9C", default)]
     pub w9c: f32,
     pub arcade: Option<super::arcade::ArcadeTune>,
+    /// The pack's driver tune, attached by the loader (not part of the car-sim block).
+    #[serde(skip)]
+    pub driver: Option<DriverTune>,
+}
+
+/// Driver tune (pack root +0x98, FUN_0050F780): the player controller's steering and handbrake shaping.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct DriverTune {
+    #[serde(rename = "SSSThreshold")]
+    pub sss_threshold: f32,
+    #[serde(rename = "SSSValue")]
+    pub sss_value: f32,
+    pub steer_rate: f32,
+    pub handbrake_rate: f32,
+    pub drift_rate: f32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -138,6 +154,8 @@ pub struct CarTune {
 pub struct CarPhysics {
     pub stock: CarTune,
     pub max: CarTune,
+    #[serde(default)]
+    pub driver: Option<DriverTune>,
 }
 
 impl CarPhysics {
