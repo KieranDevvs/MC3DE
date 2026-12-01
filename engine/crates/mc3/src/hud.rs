@@ -359,7 +359,10 @@ impl LocalMap {
         let (lo, hi) = self.thresholds;
         let f = ((car.speed * 2.237 - lo) / (hi - lo)).clamp(0.0, 1.0);
         let target = self.zoom_auto.1 * f + self.zoom_auto.0 * (1.0 - f);
-        let zoom = target * (1.0 - self.smoothing) + self.zoom.get() * self.smoothing;
+        // The game applies zoom = target·(1 − s) + zoom·s once per 1/60 s draw; s^(60·dt) gives the same
+        // convergence at any frame rate (and exactly that at 60 fps) (PC-02).
+        let s = if 0.0 < car.dt { self.smoothing.powf(car.dt * 60.0) } else { self.smoothing };
+        let zoom = target * (1.0 - s) + self.zoom.get() * s;
         self.zoom.set(zoom);
         let (fx, fz) = car.forward;
         let r = self.size * 0.5;
@@ -479,6 +482,8 @@ pub struct HudInput {
     pub city: String,
     /// The car's vehicle name (`vp_350z_04`), for its class in `vehicle.lst`.
     pub vehicle: String,
+    /// Seconds since the last HUD draw (the game draws at 60 Hz; per-draw smoothing is scaled to it).
+    pub dt: f32,
 }
 
 pub struct Hud {

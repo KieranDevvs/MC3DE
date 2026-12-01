@@ -801,7 +801,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 ## 18. PC-specific improvements (`PC`)
 
 - [ ] PC-01 Any resolution and aspect ratio (incl. ultrawide) with correct HUD layout
-- [ ] PC-02 Uncapped/high frame rate with simulation at a fixed rate (no speed-up bugs)
+- [x] PC-02 Uncapped/high frame rate with simulation at a fixed rate (no speed-up bugs) (vsync off =
+      `AutoNoVsync`, uncapped; the car, chase camera and props step at a fixed 1/60 s with render interpolation
+      (E-04); trains step at 1/60 s; engine sound, debris and particles integrate the real frame time; the
+      once-per-game-frame tyre-sound and impact logic now runs from a 1/60 s accumulator (`GameAudio::frame_step`),
+      and the HUD map's per-draw auto-zoom smoothing s becomes s^(60·dt), identical at 60 fps)
 - [ ] PC-03 Graphics options: draw distance, LOD bias, shadows, effects quality, PS2-faithful preset
 - [ ] PC-04 Fast loading (no disc seek emulation)
 - [ ] PC-05 Steam Deck / controller-only friendliness

@@ -640,6 +640,9 @@ pub struct GameAudio {
     music: Music,
     last_speed: f32,
     impact_cooldown: f32,
+    /// Unstepped time for the per-frame (1/60 s) tyre and impact logic, so it runs at the game's rate whatever the
+    /// render frame rate (PC-02).
+    step_accum: f32,
 }
 
 /// Per-frame car state the sounds follow.
@@ -726,7 +729,7 @@ impl GameAudio {
         let collisions = loaded.as_ref().and_then(|(_, va)| va.impact.clone()).map(|i| CollisionSound::new(i, &mut banks));
         let engine = loaded.map(|(e, _)| e);
         let music = Music::new(root);
-        GameAudio { audio, engine, tyres, collisions, music, last_speed: 0.0, impact_cooldown: 0.0 }
+        GameAudio { audio, engine, tyres, collisions, music, last_speed: 0.0, impact_cooldown: 0.0, step_accum: 0.0 }
     }
 
     pub fn update(&mut self, car: Option<CarSoundState>, dt: f32) {
@@ -736,6 +739,16 @@ impl GameAudio {
         if let Some(engine) = &mut self.engine {
             engine.update(&self.audio, car.speed, car.throttle, car.listener_distance, dt, car.drive);
         }
+        // The tyre model (FUN_00570A88) and the interim impact test run once per game frame (1/60 s).
+        self.step_accum = (self.step_accum + dt).min(0.25);
+        while crate::engine_sound::GAME_DT <= self.step_accum {
+            self.step_accum -= crate::engine_sound::GAME_DT;
+            self.frame_step(&car);
+        }
+    }
+
+    /// One 1/60 s game frame of the tyre sounds and the interim collision sounds.
+    fn frame_step(&mut self, car: &CarSoundState) {
         if let Some(tyres) = &mut self.tyres {
             // Interim wheel inputs until vehCarSim is ported (GU-04): slip from lateral speed, all wheels on the
             // ground, no suspension or burnout values.
