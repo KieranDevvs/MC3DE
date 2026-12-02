@@ -275,6 +275,12 @@ zeroed, so it dies next frame); **2** — when y < height + radius it is put at 
 (v.x, v.z × damp, v.y = −v.y × damp); **4** — the frame steps once per frame through the range,
 frame = (frame − start + 1) mod (end − start) + start.
 
+The wheel system's alpha mode (+0x54) is only ever 0 (0x4505D4 / 0x451208), i.e. FUN_0052ECB8(0): normal blend.
+Its texture is `ptx_wheel` (the name at 0x63E58B through DAT_00614A00, loaded by FUN_00521ED0(name, 1, 0)); no
+`ptx_wheel` texture was found in the extracted assets (not in `texture/`, `fx/` or the resource packs), so the
+draw is not ported yet. The default surface (FUN_003A8FB0, 0x3A9020..0x3A9038) has `ptxindex` −1 / −1 and
+`ptxthreshold` 0.25 / 0.5.
+
 **Draw** (FUN_00451E50): skipped when the system has a culling sphere (centre +0x40, radius +0x3C > 0.0001) that
 fails the camera test; alpha mode +0x54, the texture, then the VU sprite drawer FUN_0052CD60 with the position /
 radius, rotation / frame and colour arrays. +0x5C clear turns a GS state off around the draw (FUN_0052E8A0(0)).
