@@ -65,6 +65,13 @@ FUN_00313298 sets scene +0xC's animation and phase):
   2·atan((aperture / 2) / (focal × 0.03937)) in degrees (FUN_0041CBD8 = atan), e.g. 35 mm and 1.417 in give 54.4°
   (observed ranges 20..60 mm and 1.26..1.42 in); the camera callback (+4) receives (fov, focal, aperture);
 - values 8 / 9 are unused (0xCDCDCDCD fill). The three header floats are not read here.
+- **Where a cutscene is placed** (scene +0x10BE0, a 3 × 4 matrix, identity at construction FUN_00311CF8): FUN_0026CD48
+  (owner, position, direction) stores the position at +0x10C04 and builds the rotation with FUN_002410D8 from the
+  direction (the frame z = −normalize(direction), x = normalize(z.z, 0, −z.x), y = z × x, as the paint camera's
+  look-at, customisation.md). Its callers are the race's cutscene starts: FUN_003DF4D8 plays the race's intro
+  cutscene (race object +0x6CC, placed at +0x6B4 with direction +0x6C0) and FUN_003DF7B0 the outro (+0x70C at
+  +0x6F4 / +0x700, then it resets traffic FUN_0021DC60, peds FUN_0045E7C8 / FUN_0045EB20 and FUN_00402170). Where
+  the race fills +0x6B4.. from (race data) is not traced; free-roam cutscenes keep the identity.
 The curve path (`.anim` curve data, FUN_00313310) advances the time by dt seconds and evaluates FUN_00313680. The 21 `.sanim` files use the tag `aniD`, which this
 loader does not accept.
 
