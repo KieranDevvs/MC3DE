@@ -57,7 +57,7 @@ Counts in the shipped files:
 | +0x04 | u16 | the speed in 0.1 m/s (traffic target speed, FUN_00223C80; traffic.md "Cruise"): every freeway edge 290 (29 m/s = 65 mph), ordinary road edges mostly 201 (45 mph), turning edges inside intersections lower (Atlanta: 122-125); 44..290 overall |
 | +0x06 | u16 | 0 in every shipped edge; at run time the traffic count × 10 (the spawner requires +0x06 × 0.1 < length × road +0x20, traffic.md) |
 | +0x08 | s16 | length in decimetres (× 0.1 = metres) |
-| +0x0A | u16 | 40 in every shipped edge |
+| +0x0A | u16 | 40 in every shipped edge: the lane width × 10 (traffic lane changes probe +0x0A × 0.1 = 4.0 m to the side, FUN_0021D678; traffic.md "Lane changes") |
 | +0x0C | u16 | the adjacent lane on the left: an edge ~5 m away running the same way (0xFFFF = none) |
 | +0x0E | u16 | the adjacent lane on the right (0xFFFF = none); the two links are mutual for 86% of links |
 | +0x10 | u16 | road |

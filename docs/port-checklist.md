@@ -661,7 +661,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       routing block (a 50 m road grid and an intersection next-hop table, every pair routable), the signal cycle (single /
       paired approaches, Detroit's drawbridge hold) and the edges' adjacent-lane links (+0x0C left, +0x0E right);
       the road centre (+0x08) and the route planner (FUN_00505B48, `RoadGraph::plan_route`); edge +0x04 = speed in
-      0.1 m/s and +0x06 = run-time car count (traffic.md); open: +0x0A / flags and road +0x18, and the AI's use (X-11); `<city>.graph` is a pedestrian sidewalk graph)
+      0.1 m/s and +0x06 = run-time car count (traffic.md); +0x0A = lane width × 10 (traffic.md "Lane changes"); open: the flags and road +0x18, and the AI's use (X-11); `<city>.graph` is a pedestrian sidewalk graph)
 - [ ] F-39 City streaming layout (what is resident vs streamed; zones; `.cagl`, `.rel`?) (finding: the city `.ppf`
       stream packs hold texture levels only, no mesh (0x7A1E18), instance or definition tags (checked in
       atlanta_midnight_clear.ppf, 58 MB); all 1,353 resident mesh headers are referenced by instances / placements.
@@ -1127,7 +1127,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the area-weighted pool pick, edge placement (flags, kinds 4 / 5, 0.08 cars per metre, positions every 10 m,
       50 m clearance), the car start (2 mph, ±5 m/s per slot), the next edge by free capacity, cruise to the edge
       speed (6 / −4 mph/s, 100 mph cap), stops at held vertices, braking −v² / 2g with the 3 m margin, edge advance;
-      the signal cycle (FUN_005073F8) holds the stop vertices. Open: lane changes (+0x158), signals' reaction
+      the signal cycle (FUN_005073F8) holds the stop vertices. Open: lane changes (decision and attempt traced, traffic.md "Lane changes"; the transition curve FUN_0022A590 and the engine port open), signals' reaction
       details (FUN_002297B8 / FUN_002251B0), update levels, the GU-38 interim values)
 - [ ] AI-03 Opponent racers: racing lines, checkpoints, shortcuts, rubber-banding, difficulty
 - [ ] AI-04 Cops: pursuit, roadblocks, busted/escape logic

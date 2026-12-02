@@ -217,6 +217,24 @@ active-car limit is 1000 with one player (in effect the pools, 33–51 cars) and
 0 None, 1 Low, 2 Medium, 3 High, 4 Default; `.rinf` race files carry `AmbientDensity` (parsed at 0x4B8244); how
 they reach the spawner is not traced.
 
+## Lane changes (traced 2026-12-02)
+
+**Decision FUN_0021D268** (on the manager's round-robin share, +0xA8 = 0.1 of the cars per frame): a car on the
+graph with update level < 3, on an edge without flag 0x10 that has a left (+0x0C) or right (+0x0E) lane, probes
+40 m ahead along its heading; FUN_0021D878(80², …) returns an object blocking that point (or none). The car must
+change when it is blocked, or when the road is kind 4 / 5 and the edge has a left lane but no right one (a merge).
+Then the target parameter is t' = t + (30 + 20 · rand + SpeedFactor · v · manager +0x198 (0.333)) · +0x100 (rand from
+DAT_006D5550); only when t' < 1, and for a blocker only when the car's velocity² exceeds the blocker's by at least
+100, the left lane is tried (+π/2, edge +0x0C) and then the right (−π/2, +0x0E).
+**Attempt FUN_0021D678(angle, t', …):** the probe point is the car's position + the heading rotated by the angle
+(FUN_00244F20) × the edge's **+0x0A × 0.1 = 4.0 m (the lane width)**; FUN_00501BD8 finds the edge nearest that
+point; FUN_0021D878((6 · pool +0x270)², …) must find nothing there (the target edge and the next one from its end
+vertex); then FUN_0021AF18 sets **+0x158 = 2 (left) or 3 (right)** and counts the change (manager +0x110), and
+FUN_0022A428 leaves the old edge, takes the new one, picks its next edge (FUN_00224D70; none → the car is removed),
+builds a transition from the car's point / heading to the new edge's point and tangent at t' (FUN_0022A590), and
+sets +0x104 = t', +0xFC = 0. While +0x158 is 2 / 3 the advance (FUN_00225C98) runs along the transition (scaled by
++0x140) and lands on the new edge at +0x104. Open: FUN_0022A590's curve and +0x140, FUN_0021D878.
+
 ## Update levels (traced 2026-12-02)
 
 DAT_006157C4 is a 12-byte holder (constructor FUN_0021DE70) whose +8 is the traffic manager (the game loops call
