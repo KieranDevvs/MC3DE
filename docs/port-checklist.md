@@ -394,8 +394,10 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-47 Finish slide rolls the car: the finish mode (car +0x15C bit 2, ported from FUN_002DDBD8: full brake, no
       throttle, handbrake = forward speed / speed, full steering lock in the finish steering's sign) rolls the
       350Z over from 92 km/h in the engine (a one-checkpoint test race on Detroit's `dt_circuit_hard_allin` start).
-      The inputs are traced; whether the game's car sim keeps the car upright there (tyre, roll damping or the
-      arcade layer) needs a comparison with the PS2
+      The inputs are traced, and the same happens with the pad (full lock, handbrake and brake from 95 km/h on the
+      same road, `--script "3.2:1:0;6:-1:1:h"`): 12° of roll within 0.3 s, then the hull scrapes the road and the
+      car trips. So it is the car sim's roll response to a locked-rear slide, not the finish mode; whether the PS2
+      keeps the car upright there (tyre, roll damping or the arcade layer) needs a comparison with the game
 - [x] GU-46 Pre-race camera as the view: resolved 2026-12-02. The pre-race start (race vtable +0xD4 FUN_003DF0F0 →
       FUN_003DF1E0 → FUN_00518830) makes it each player's camera; it plays in the pre-race and stays the view until
       the `CameraTransition` point (race +0x740: 0 `EndOfPreRaceCamera` (924 races), its end, in the state 2
