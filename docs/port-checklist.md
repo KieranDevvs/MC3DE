@@ -392,8 +392,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       manager, rig, car, 3) (0x22B7E8). The engine computes it each frame (`Frame::car_rig`) and lights the carpaint
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
 - [ ] GU-45 Race clock: the pre-race / countdown / racing clock is traced and ported (`race::RaceClock`, race.md
-      "Race clock"). Still interim: the pre-race cameras' length (vtable +0xD8 FUN_003DF158, `NumPreRaceCameras` not
-      ported) counts as 0, `AudioDelayCountdown`'s speech-length countdown is ignored, and the start-line mode's
+      "Race clock"), including the pre-race camera's length (the `CameraNode` entry for the racer count,
+      `anim/<name>.anim` frames / 30, used when there is no intro cutscene; its camera playback is not ported). Still
+      interim: `AudioDelayCountdown`'s speech-length countdown is ignored, and the start-line mode's
       +0x14C bit 2 (the burnout-start ability locked) is taken as clear, like the other ability bits, until the
       career's unlocks are ported (X-13). Also ported: the player's input-off flag (FUN_0051A700 → FUN_00514240:
       player +0x78; while set FUN_00513B58 skips the control update FUN_00517638, so the pad writes nothing; set in

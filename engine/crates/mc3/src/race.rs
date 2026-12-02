@@ -48,12 +48,12 @@ pub struct RaceClock {
 }
 
 impl RaceClock {
-    /// State 2 enter (FUN_003EDB50): pre-race = max(`BeforeCountDownLength` (default 0.5), the intro cutscene's
-    /// length (FUN_003DF628: its camera animation's frames / 30, FUN_00312000), the pre-race cameras' length (vtable
-    /// +0xD8 FUN_003DF158; not ported, GU-45)), timer 0, clock = −(pre-race + countdown).
-    pub fn new(race: &Race, cutscene_length: f32) -> RaceClock {
+    /// State 2 enter (FUN_003EDB50): pre-race = max(`BeforeCountDownLength` (default 0.5), the pre-race camera's
+    /// length (vtable +0xD8 FUN_003DF158: its animation's frames / 30, FUN_003F1A38), the intro cutscene's length
+    /// (FUN_003DF628: its camera animation's frames / 30, FUN_00312000)), timer 0, clock = −(pre-race + countdown).
+    pub fn new(race: &Race, camera_length: f32, cutscene_length: f32) -> RaceClock {
         let countdown = race.countdown.unwrap_or(3.0);
-        let pre_race = race.before_countdown.unwrap_or(0.5).max(cutscene_length);
+        let pre_race = race.before_countdown.unwrap_or(0.5).max(camera_length).max(cutscene_length);
         RaceClock { state: 2, timer: 0.0, time: -(pre_race + countdown), pre_race, countdown }
     }
 
@@ -283,7 +283,7 @@ mod tests {
     #[test]
     fn clock_runs_pre_race_countdown_then_race() {
         let r = Race { before_countdown: Some(0.5), countdown: Some(3.0), ..Default::default() };
-        let mut c = RaceClock::new(&r, 0.0);
+        let mut c = RaceClock::new(&r, 0.0, 0.0);
         assert_eq!(c.time, -3.5);
         let mut go = None;
         for f in 1..=400 {
@@ -295,7 +295,8 @@ mod tests {
         assert_eq!(go, Some(30 + 181));
         assert_eq!(c.state, 4);
         // A longer intro cutscene stretches the pre-race.
-        assert_eq!(RaceClock::new(&r, 15.5).pre_race, 15.5);
+        assert_eq!(RaceClock::new(&r, 0.0, 15.5).pre_race, 15.5);
+        assert_eq!(RaceClock::new(&r, 1.0, 0.0).pre_race, 1.0);
     }
 
     #[test]

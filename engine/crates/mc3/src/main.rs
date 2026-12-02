@@ -611,7 +611,22 @@ impl Game {
         }
         // The race state's clock: the pre-race lasts at least the intro cutscene (its camera frames / 30).
         let intro_length = game.cutscene.as_ref().map_or(0.0, |c| c.camera_length());
-        game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, intro_length)));
+        // Without an intro cutscene the race builds its pre-race camera (race +0x730, FUN_003D49D0) from the
+        // `CameraNode` entry for the racer count: `anim/<name>.anim`, its length = frames / 30 (FUN_003F1A38).
+        let camera_length = match (&race, &game.cutscene) {
+            (Some(r), None) => {
+                let classes = std::fs::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
+                let racers = mc3_assets::race::racer_count(r, |c| classes.get(c).copied());
+                r.pre_race_camera
+                    .as_ref()
+                    .and_then(|n| n.pick(racers))
+                    .and_then(|(name, _, _)| std::fs::read(tune_root.parent().unwrap_or(&tune_root).join("anim").join(format!("{}.anim", name.to_ascii_lowercase()))).ok())
+                    .and_then(|b| mc3_assets::anim1::parse(&b).ok())
+                    .map_or(0.0, |a| a.frames.len() as f32 / 30.0)
+            }
+            _ => 0.0,
+        };
+        game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, camera_length, intro_length)));
         if let Some(name) = &args.cutscene {
             let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
             let dir = tune_dir.parent().unwrap_or(tune_dir).join("cutscene").join(name);

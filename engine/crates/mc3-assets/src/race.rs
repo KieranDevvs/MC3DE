@@ -96,6 +96,27 @@ impl CutSceneNode {
     }
 }
 
+/// One `CameraNode` / `FinishingCameraNode` (`NumPreRaceCameras`, FUN_003D8EE0 → FUN_003D9000): `PosDir`, whether
+/// `ExpectNumRacers` is present, and the `NumAnimations` entries `<anim> <racers> [Transform]`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CameraNode {
+    pub position: Vec3,
+    pub direction: Vec3,
+    pub expect_racers: bool,
+    pub anims: Vec<(String, i32, bool)>,
+}
+
+impl CameraNode {
+    /// FUN_003D9000: with `ExpectNumRacers`, every entry whose racer count equals the race's is stored (the last one
+    /// wins) through FUN_003E0118 with the normalised direction; without it no entry matches (the count read is 0).
+    pub fn pick(&self, racers: i32) -> Option<&(String, i32, bool)> {
+        if !self.expect_racers {
+            return None;
+        }
+        self.anims.iter().filter(|a| a.1 == racers).last()
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Race {
     pub race_type: String,
@@ -111,6 +132,9 @@ pub struct Race {
     /// `CutSceneList`: the `CutScene` (intro) and `FinishingCutScene` (outro) nodes.
     pub intro: Option<CutSceneNode>,
     pub outro: Option<CutSceneNode>,
+    /// `NumPreRaceCameras`: the `CameraNode` (race +0x694) and `FinishingCameraNode` (+0x6D4, direction negated).
+    pub pre_race_camera: Option<CameraNode>,
+    pub finishing_camera: Option<CameraNode>,
 }
 
 impl Race {
@@ -159,6 +183,29 @@ pub fn parse(text: &str) -> Result<Race> {
                 let car = n.child("CarType").and_then(|c| c.args.first().cloned()).unwrap_or_default();
                 let (position, direction) = n.child("PosDir").and_then(Node::vec3s).unwrap_or_default();
                 race.opponents.push(Opponent { car, position, direction });
+            }
+            "cameranode" | "finishingcameranode" => {
+                let mut node = CameraNode::default();
+                for c in &n.children {
+                    match c.key.as_str() {
+                        "PosDir" => (node.position, node.direction) = c.vec3s().unwrap_or_default(),
+                        "ExpectNumRacers" => node.expect_racers = true,
+                        "NumAnimations" => {
+                            for a in &c.children {
+                                let racers = a.args.first().and_then(|r| r.parse().ok()).unwrap_or(0);
+                                let transform = a.args.iter().any(|w| w == "Transform");
+                                node.anims.push((a.key.clone(), racers, transform));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                if n.key.eq_ignore_ascii_case("CameraNode") {
+                    race.pre_race_camera = Some(node);
+                } else {
+                    node.direction = -node.direction;
+                    race.finishing_camera = Some(node);
+                }
             }
             "cutscenelist" => {
                 for c in &n.children {
@@ -214,7 +261,7 @@ mod tests {
             return;
         }
         let mut stack = vec![root];
-        let (mut n, mut with_start) = (0, 0);
+        let (mut n, mut with_start, mut with_camera) = (0, 0, 0);
         while let Some(d) = stack.pop() {
             for e in std::fs::read_dir(&d).unwrap().flatten() {
                 let p = e.path();
@@ -225,10 +272,12 @@ mod tests {
                     let r = parse(&text).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
                     n += 1;
                     with_start += r.player.is_some() as usize;
+                    with_camera += r.pre_race_camera.as_ref().is_some_and(|c| c.pick(1).is_some()) as usize;
                 }
             }
         }
         assert_eq!(n, 925);
+        assert!(with_camera >= 261, "{with_camera}");
         assert!(with_start > 900, "{with_start}");
     }
 }
