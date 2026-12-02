@@ -2459,6 +2459,7 @@ impl App {
                             listener_distance: hear.distance(p),
                             listener_pan: sound::listener_pan(pan_origin, hear, right, p),
                             drive: o.car.sound_drive(),
+                            wheels: o.car.sound_wheels(),
                         }
                     })
                     .collect();

@@ -679,6 +679,8 @@ struct TyreSound {
     soft: ToneSet,
     hard: ToneSet,
     previous_distance: Option<f32>,
+    /// The mixer group's volume (Player Car or Opponent Car).
+    group_volume: f32,
 }
 
 const DEFAULT_NEAR: f32 = 10.0;
@@ -734,13 +736,30 @@ impl TyreSound {
             skid,
             skid_sample: None,
             previous_distance: None,
+            group_volume: PLAYER_CAR_GROUP_VOLUME,
+        }
+    }
+
+    /// Moves every tone set to mixer group `mix` with the group's volume.
+    fn set_group(&mut self, mix: u8, volume: f32) {
+        self.group_volume = volume;
+        let sets = self.skid.values_mut().chain(self.layers.values_mut()).chain(self.drives.values_mut());
+        for t in sets.chain([&mut self.chirp, &mut self.soft, &mut self.hard]) {
+            t.mix = mix;
+        }
+    }
+
+    fn stop(&mut self, audio: &Audio) {
+        let sets = self.skid.values_mut().chain(self.layers.values_mut()).chain(self.drives.values_mut());
+        for t in sets.chain([&mut self.chirp, &mut self.soft, &mut self.hard]) {
+            t.stop(audio);
         }
     }
 
     fn update(&mut self, audio: &Audio, wheels: &[WheelInput], speed: f32, x: f32, distance: f32) {
         let ready = (!self.soft.playing(audio), !self.hard.playing(audio));
         let out = self.model.update(wheels, speed, x, 0.0, ready);
-        let gain = engine_sound::attenuation(distance, DEFAULT_NEAR, DEFAULT_FAR) * PLAYER_CAR_GROUP_VOLUME;
+        let gain = engine_sound::attenuation(distance, DEFAULT_NEAR, DEFAULT_FAR) * self.group_volume;
         let doppler = engine_sound::doppler(distance, self.previous_distance.unwrap_or(distance), false);
         self.previous_distance = Some(distance);
         if out.chirp {
@@ -1031,8 +1050,15 @@ pub struct GameAudio {
     mix_events: Vec<crate::audio_mix::MixEvent>,
     /// The mix groups' last applied (volume, pitch).
     mix_state: [(f32, f32); 14],
-    /// The opponents' engine sounds (Opponent Car group), by opponent.
-    opponent_engines: Vec<Option<EngineSound>>,
+    /// The opponents' car sounds (Opponent Car group), by opponent.
+    opponent_engines: Vec<OpponentSound>,
+}
+
+/// One opponent's vehicle sounds: engine / exhaust / turbo and tyres (the same vehAudio objects as the player's).
+struct OpponentSound {
+    engine: Option<EngineSound>,
+    tyres: Option<TyreSound>,
+    step_accum: f32,
 }
 
 /// One opponent's per-frame sound inputs.
@@ -1043,6 +1069,7 @@ pub struct OpponentSoundState {
     pub listener_distance: f32,
     pub listener_pan: f32,
     pub drive: Option<DriveState>,
+    pub wheels: Option<[WheelInput; 4]>,
 }
 
 /// Per-frame car state the sounds follow.
@@ -1226,28 +1253,49 @@ impl GameAudio {
     /// Loads an opponent's engine sound (`vehicles/<vp>.json`, stock tier) in the Opponent Car group.
     pub fn add_opponent(&mut self, vp: &str) {
         let root = self.banks.root.clone();
-        let e = EngineSound::load(&mut self.banks, &root, vp, 0).map_err(|e| log::warn!("opponent {vp}: no engine sound: {e:#}")).ok().map(|(mut e, _)| {
+        let loaded = EngineSound::load(&mut self.banks, &root, vp, 0).map_err(|e| log::warn!("opponent {vp}: no engine sound: {e:#}")).ok();
+        let tyres = loaded.as_ref().and_then(|(_, va)| va.wheels.first().cloned()).map(|w| {
+            let mut t = TyreSound::new(w, &mut self.banks, &root);
+            t.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
+            t
+        });
+        let engine = loaded.map(|(mut e, _)| {
             e.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
             e
         });
-        self.opponent_engines.push(e);
+        self.opponent_engines.push(OpponentSound { engine, tyres, step_accum: 0.0 });
     }
 
     /// Drives each opponent's engine voices from its car sim, attenuated, Doppler-shifted and panned from the
     /// listener like the player's (the same vehAudio update; its voices start with the opponent's pan).
     pub fn update_opponents(&mut self, states: &[OpponentSoundState], dt: f32) {
-        for (e, st) in self.opponent_engines.iter_mut().zip(states) {
-            let Some(e) = e else { continue };
+        for (o, st) in self.opponent_engines.iter_mut().zip(states) {
             PLAY_PAN.with(|c| c.set(play_pan_degrees(st.listener_pan)));
-            e.update(&self.audio, st.speed, st.throttle, st.listener_distance, dt, st.drive);
+            if let Some(e) = &mut o.engine {
+                e.update(&self.audio, st.speed, st.throttle, st.listener_distance, dt, st.drive);
+            }
+            // The tyre model runs once per 1/60 s game frame, as the player's.
+            o.step_accum = (o.step_accum + dt).min(0.25);
+            while crate::engine_sound::GAME_DT <= o.step_accum {
+                o.step_accum -= crate::engine_sound::GAME_DT;
+                if let (Some(t), Some(wheels)) = (&mut o.tyres, &st.wheels) {
+                    let x = o.engine.as_ref().map(|e| e.model.x).unwrap_or(0.0);
+                    t.update(&self.audio, wheels, st.speed.abs(), x, st.listener_distance);
+                }
+            }
         }
         PLAY_PAN.with(|c| c.set(0));
     }
 
     /// Stops every opponent engine voice (no opponents any more).
     pub fn clear_opponents(&mut self) {
-        for e in self.opponent_engines.iter_mut().flatten() {
-            e.stop(&self.audio);
+        for o in &mut self.opponent_engines {
+            if let Some(e) = &mut o.engine {
+                e.stop(&self.audio);
+            }
+            if let Some(t) = &mut o.tyres {
+                t.stop(&self.audio);
+            }
         }
         self.opponent_engines.clear();
     }
