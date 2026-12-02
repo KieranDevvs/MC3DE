@@ -192,7 +192,9 @@ Groups are drawn only above 0.01. The groups are filled at setup by FUN_0030EF58
 - fadeB = +0x148, the brake light level (FUN_002F82D8): while the car's input +0x74 (brake) is above 0.001 it rises
   by (1 − fadeB) · 0.3 per frame (+0x150 = 0.3, set at construction; ≥ 0.99 snaps to 1), otherwise it decays by
   fadeB · 0.3 (< 0.01 snaps to 0). +0x14C is the reverse-light level, rising the same way while the vehicle's
-  (+0x14) → +0x14 is 0 (the object is not identified; reverse gear is the likely meaning). So the brake flares' alpha (fadeA + fadeB) / 2 is half with the lights on and full when braking. FUN_00255CD8(a1, a2, car +0x108, 0, mcGlow DAT_00615B10, count, matrices, colours,
+  (+0x14) → +0x14 is 0 (the object is not identified; reverse gear is the likely meaning). So the brake flares' alpha (fadeA + fadeB) / 2 is half with the lights on and full when braking.
+
+FUN_00255CD8(a1, a2, car +0x108, 0, mcGlow DAT_00615B10, count, matrices, colours,
 1) emits one record per light: the bone matrix, the colour with alpha × (city +0x148 + (1 − city +0x148) · 0) (the
 fourth argument is 0 here), the sizes, the distance to the glow manager's eye (mcGlow +0xD4..+0xDC), flags 0x10 /
 1, then FUN_002541B0 and FUN_00251AA8(mcGlow, record, 0x80, 1) add and draw it.
