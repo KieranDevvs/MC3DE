@@ -102,6 +102,28 @@ rotation +0x20, params +0x24, packed birth / death colours +0x28 / +0x2C, tile +
 FUN_001F6230 is a per-car emitter (8 slots, table DAT_00614A28; e.g. exhaust): it accumulates `rate × 1/60` per
 frame and spawns the whole part (FUN_00451C88), spreading positions along the frame's motion.
 
+## Car exhaust effect (car +0x214; per frame FUN_002ED6C8 → FUN_002ED808; traced 2026-12-02)
+
+Four `ptx` emitters on the effect object: +0x2C exhaust smoke, +0x30 backfire flame, +0x34 nitro (`tune/vehicle/
+exhaustNitro`), +0x38 nitro puff (`tune/vehicle/exhaustNitroPuff`) (names at 0x64A744 / 0x64A75E). The outlets are the
+car's exhaust bone matrices (car +0xD0 skeleton +8, 0x30 bytes each; indices from the vehicle model's tables, GU-34),
+each a 3×3 rotation + position in car space; a spawn moves the emitter to car matrix × outlet position (+0x64), turns
+its velocity (+0x70) into the outlet's frame, calls the emitter's spawn vt+0x18(count) and restores both.
+
+- **Smoke** (+0x2C): carry +0x74 += dt·30 · (1 − min(|body v| / 5, 1)) · rand/32768; each time it passes 1 (minus 1)
+  one particle per outlet. So the smoke fades out above 5 m/s.
+- **Backfire flame** (+0x30): the lift-off meter / flame timer of `engine_sound::Backfire` (+0x7C / +0x78, flag +0x90
+  forces a flame); while the timer is > 0, ⌊timer·30·dt·30⌋ particles per outlet, the timer losing 9·dt per outlet.
+- **Nitro** (+0x34): while +0x92 (set by the nitro's FUN_002ED7D0, cleared by FUN_002ED800) or +0x93, the intensity
+  +0x88 = 1; while it is > 0, ⌊(intensity·5)·dt·30⌋ particles per outlet with the emitter colour (+0xB0) = the
+  effect's colour argument (param 2 of FUN_002ED6C8: the nitrous colour), then intensity −= 4.5·dt (clamped 0..1).
+- **Nitro puff** (+0x38): +0x91 (set by FUN_002ED7D0 / FUN_002ED7F0 at the nitro's start and end) sets the puff
+  +0x8C = 1 and clears; while it is > 0, ⌊(puff·30)·dt·30⌋ particles per outlet, then puff −= 9·dt.
+
+The rest of FUN_002ED6C8 (FUN_002EF7C0 / FUN_002EEED0 when DAT_00614704 is set, FUN_002EE8B8, FUN_002EFD98,
+FUN_002F0880) is not traced. Not ported: the emitters need the exhaust bone positions in the engine (F-15) and a
+particle renderer (R-18).
+
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)
 
 A per-city manager (FUN_001CE108, created by FUN_001CE4D8 into DAT_00614638) kicks up paper / leaf quads along
