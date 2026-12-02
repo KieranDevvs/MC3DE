@@ -476,8 +476,10 @@ public static class CarDefinition
             int at = s.IndexOf(".shadert", StringComparison.Ordinal);
             if (at < 0 || at + 8 != s.Length) continue;
             // Strip leading bytes that happen to be printable (e.g. ">car_window.shadert").
-            int first = 0;
-            while (first < at && !(char.IsLetter(s[first]) || s[first] == '_')) first++;
+            // Template names are identifiers: take the run of letters, digits and '_' before ".shadert" (bytes before the
+            // string can be printable, e.g. "L>car_decal.shadert").
+            int first = at;
+            while (first > 0 && (char.IsAsciiLetterOrDigit(s[first - 1]) || s[first - 1] == '_')) first--;
             string template = s[first..at];
             var args = strings.Skip(k + 1).Take(3).Select(x => x.Text).TakeWhile(x => !x.EndsWith(".shadert", StringComparison.Ordinal)).ToList();
             shaders.Add((template, args));

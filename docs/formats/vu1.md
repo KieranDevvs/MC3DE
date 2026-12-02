@@ -168,7 +168,10 @@ Programs 6 (`noise_cn_lighttexgen_dc`: `chrome`, `aa_trim`, `brake_caliper`, …
 (0x9F..0x127; 6 and 7 differ only in the branch to the pass section, 0x316 / 0x32A vs 0x30B), so the same skinning and
 rig lighting; their pass sections differ (texgen, point lights). Programs 9–12, 16 and 17 have different loops. Program 10
 (`specular2_dc`: `car_window`, the emissive lights) is laid out like program 13 (morph stage, unskinned position,
-texgen with mem 53) and colours the same way: clamp(Σ dots · mem 28..30 + mem 31, ≤ 1) × mem 42, no vertex colour.
+texgen with mem 53) and colours the same way: clamp(Σ dots · mem 28..30 + mem 31, ≤ 1) × mem 42, no vertex colour. So do
+9 (`skinned_fresnel`), 11 (`texgen_fresnel_dc`), 12 (`carbon_fiber_dc`), 16 (`distort_dc`) and 17 (`light_texgen_dc`):
+each clamps the rig sum with `miniw` and multiplies by (1, 1, 1, 1) (vf19 from `maxw vf19, vf0, vf0w`) and mem 42.
+So every named program 6–17 colours its vertices with the object rig × mem 42; none uses a vertex colour.
 
 ## `city_reflect_ci` (program 14): `texgen reflect`
 

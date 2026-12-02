@@ -578,7 +578,9 @@ public sealed class ModelLoader
             DrivingRumble = CarDefinition.ReadDrivingRumble(data),
             LodRule = CarDefinition.ReadLodDistances(data) is { } dist && CarDefinition.ReadLodSphere(data) is { } sphere ? [.. dist, .. sphere] : null,
             RigLit = keyPasses
-                .Where(kv => kv.Value.Count == 1 && kv.Value.First().Program is "cpv_distort_vtx_dc" or "noise_cn_lighttexgen_dc" or "noise_cn_pointlight_dc" or "noise_pointlight_dc" or "specular2_dc")
+                .Where(kv => kv.Value.Count == 1 && kv.Value.First().Program is "cpv_distort_vtx_dc" or "noise_cn_lighttexgen_dc" or "noise_cn_pointlight_dc"
+                    or "noise_pointlight_dc" or "specular2_dc" or "carbon_fiber_dc" or "distort_dc" or "skinned_fresnel" or "texgen_fresnel_dc"
+                    or "light_texgen_dc")
                 .ToDictionary(kv => kv.Key, kv =>
                 {
                     var p = kv.Value.First();
