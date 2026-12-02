@@ -106,6 +106,9 @@ struct Args {
     cutscene: Option<String>,
     /// `--cutscene-at x,y,z,dx,dy,dz`: the scene's placement (a race's `Pos` and `EndPos` − `Pos`).
     cutscene_at: Option<(Vec3, Vec3)>,
+    /// `--race PATH`: a `.rac` race (path, or a name searched under `tune/race`): the player starts at its
+    /// `PlayerPosDir` and its intro cutscene plays (X-12, partial).
+    race: Option<String>,
 }
 
 fn floats(s: &str) -> Result<Vec<f32>> {
@@ -145,6 +148,7 @@ fn parse_args() -> Result<Args> {
         movies: Vec::new(),
         cutscene: None,
         cutscene_at: None,
+        race: None,
     };
     while let Some(a) = args.next() {
         let mut value = || args.next().with_context(|| format!("{a} needs a value"));
@@ -166,6 +170,7 @@ fn parse_args() -> Result<Args> {
             "--car" => out.car = Some(value()?),
             "--vinyl" => out.vinyl = Some(value()?.parse()?),
             "--cutscene" => out.cutscene = Some(value()?),
+            "--race" => out.race = Some(value()?),
             "--cutscene-at" => {
                 let v = floats(&value()?)?;
                 if v.len() != 6 {
@@ -301,7 +306,33 @@ fn garage_position(tune_dir: Option<&str>, city: &str) -> Option<Vec3> {
 /// game places the player's car there with its heading, FUN_003DC558). Vertically the car is put on the ground
 /// there (GU-19). Without a reset file: the garage position of the career HUD map tune or the city centre, heading 0.
 /// When nothing is under the point, the nearest ground in a 64-point spiral out to 320 m is used.
-fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: &str, shift: Option<f32>, index: usize) -> Result<(f32, f32, f32, f32, Option<Vec3>)> {
+/// A `.rac` by path, or by file name (with or without `.rac`) anywhere under `<tune>/race`.
+fn load_race(tune: &std::path::Path, name: &str) -> Result<mc3_assets::race::Race> {
+    let direct = std::path::Path::new(name);
+    let path = if direct.is_file() {
+        direct.to_path_buf()
+    } else {
+        let file = if name.ends_with(".rac") { name.to_ascii_lowercase() } else { format!("{}.rac", name.to_ascii_lowercase()) };
+        let mut stack = vec![tune.join("race")];
+        let mut found = None;
+        while let (None, Some(d)) = (&found, stack.pop()) {
+            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.file_name().is_some_and(|f| f.to_string_lossy().eq_ignore_ascii_case(&file)) {
+                    found = Some(p);
+                }
+            }
+        }
+        found.with_context(|| format!("race {name} not found under {}", tune.join("race").display()))?
+    };
+    let text = String::from_utf8_lossy(&std::fs::read(&path)?).into_owned();
+    mc3_assets::race::parse(&text).with_context(|| path.display().to_string())
+}
+
+/// `race_start`: a race's rewrite of reset point 0 (FUN_003D49D0: `PlayerPosDir`).
+fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: &str, shift: Option<f32>, index: usize, race_start: Option<&mc3_assets::reset::ResetPoint>) -> Result<(f32, f32, f32, f32, Option<Vec3>)> {
     let (lo, hi) = city_scene.bounds();
     let points = tune_dir
         .and_then(|d| std::fs::read_to_string(std::path::Path::new(d).join("city").join(format!("{city}.reset"))).ok())
@@ -310,7 +341,10 @@ fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: 
     if index > 0 && index >= points.len() {
         bail!("--reset-point {index}: {city} has {} reset points", points.len());
     }
-    let reset = points.into_iter().nth(index);
+    let reset = match race_start {
+        Some(r) if index == 0 => Some(r.clone()),
+        _ => points.into_iter().nth(index),
+    };
     if let Some(r) = reset {
         // FUN_002DCFD8 (the car reset after FUN_0051B618 / FUN_0051B718): a ray from y + 1 down to y − 3; on a hit
         // the car's origin is the hit point, otherwise it stays at the file's y.
@@ -548,6 +582,29 @@ impl Game {
             profile: None,
             last_view_proj: None,
         };
+        let tune_root = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
+        let race = args.race.as_deref().map(|r| load_race(&tune_root, r)).transpose()?;
+        let race_start = race.as_ref().and_then(|r| r.start()).map(|(position, heading)| mc3_assets::reset::ResetPoint { position, heading, name: String::new() });
+        if let (Some(race), None) = (&race, &args.cutscene) {
+            // FUN_003DF450 → FUN_0026CC48: the intro picked for the racer count (FUN_003D8A88), loaded from its
+            // `cast.ian` (the only path the game takes), placed by FUN_0026CD48.
+            let classes = std::fs::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
+            let racers = mc3_assets::race::racer_count(race, |c| classes.get(c).copied());
+            match race.intro.as_ref().and_then(|n| n.pick(racers)) {
+                Some((name, pos, dir)) => {
+                    let dir_path = tune_root.parent().unwrap_or(&tune_root).join("cutscene").join(name.to_ascii_lowercase());
+                    match cutscene::Cutscene::load(&dir_path, false) {
+                        Ok(mut cs) => {
+                            cs.place(pos, dir);
+                            log::info!("race intro cutscene {name} ({racers} racers)");
+                            game.cutscene = Some(cs);
+                        }
+                        Err(e) => log::info!("race intro cutscene {name}: not played ({e:#})"),
+                    }
+                }
+                None => log::info!("race: no intro cutscene for {racers} racers"),
+            }
+        }
         if let Some(name) = &args.cutscene {
             let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
             let dir = tune_dir.parent().unwrap_or(tune_dir).join("cutscene").join(name);
@@ -581,7 +638,7 @@ impl Game {
                 Some((x, z, heading)) => (x, world.ground_height(x, z, 300.0).context("no ground at the spawn point")?, z, heading, None),
                 None => {
                     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
-                    spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, shift, args.reset_point)?
+                    spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, shift, args.reset_point, race_start.as_ref())?
                 }
             };
             let car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + args.drop, z), heading, up, game.car_tune.clone())?;
@@ -845,7 +902,7 @@ impl Game {
             self.props = None;
             let mut world = World::new(&Scene::load(self.scene_dir.join(format!("{city}_collision.glb")))?)?;
             let car_scene = Scene::load(self.car_path.as_deref().context("no car")?)?;
-            let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city, car_scene.spawn_shift, 0)?;
+            let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city, car_scene.spawn_shift, 0, None)?;
             let car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1, spot.2), spot.3, spot.4, self.car_tune.clone())?;
             if let Some(chase) = &mut self.chase {
                 *chase = match chase.pov.clone() {

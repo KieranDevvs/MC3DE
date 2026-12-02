@@ -391,6 +391,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       255 / 128. The player car's rig is FUN_00258750(`mAmbientVehicleModifier` (manager +0x90 = parFileIO +0x50),
       manager, rig, car, 3) (0x22B7E8). The engine computes it each frame (`Frame::car_rig`) and lights the carpaint
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
+- [ ] GU-44 Racer count for one player: FUN_003D8A88 counts the local players (DAT_00619B10 +0x4C) whose byte
+      +0x13A (player stride 0x2C) is 0, plus the opponents not of vehicle class 9 (`copcar`). `race::racer_count`
+      assumes one local player with that byte 0; who sets +0x4C / +0x13A (the front end's player setup) is not traced
 - [x] GU-43 Cutscene camera near / far: resolved 2026-12-02. The scene camera's callback is FUN_0026C550 (stored at
       0x26D028): it copies the 4 × 3 matrix into the cutscene manager's camera (DAT_00615BC8 +4, a root camera
       FUN_0031EC58 with near 0.5 and far 600; its vtable 0x625568 overrides only stubs) and sets FOV +0x88 =
@@ -748,8 +751,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       `CutSceneList`: the entry for the race's racer count, at `Pos` facing `EndPos`),
       audio sync; ported: `mc3_assets::cutscene` parses every `cast.cs` / `events.cs`, `mc3::cutscene` plays the scene
       clock, events (startup, timed, the parked `ENDSCENE`, `GENERIC` strings) and the camera (cast.ian frames or the
-      quantized ANI1 curves, nearest frame, placement), `--cutscene NAME --cutscene-at p,d`; actors' skeleton poses,
-      the race hook open; the camera's clip planes and FOV scale, GU-43)
+      quantized ANI1 curves, nearest frame, placement), `--cutscene NAME --cutscene-at p,d`, and the race intro
+      (`--race`); actors' skeleton poses open; the camera's clip planes and FOV scale, GU-43)
 - [x] F-52 Camera tracks (`.camtrackcs` 496: chase cams per car), POV cams (`.campovcs` 94), `tune/camera`:
       chase (ported), POV and `camfx` field registrations traced (camera.md); POV / shake behaviour is X-17
 - [ ] F-53 Rider and ped animation sets, ragdoll setup (`ped_ragdoll.phys`, `.rag`) (partial: `.rag` / `.flex`
@@ -883,7 +886,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       nitrous / slipstream: vehicle-physics.md "Nitrous"; two-wheel driving: the ported arcade lean)
 - [ ] X-11 AI: opponent driving (racing line, rubber-banding, catch-up), traffic, cops/pursuit, peds
 - [ ] X-12 Race logic: checkpoints, laps, positions, finish, resets, wrong-way, out-of-bounds (started: the random-race
-      checkpoint generator FUN_003167B0 is traced and ported (`RoadGraph::random_race`, race.md "Random races"))
+      checkpoint generator FUN_003167B0 is traced and ported (`RoadGraph::random_race`, race.md "Random races"); every
+      shipped `.rac` is read by `mc3_assets::race` (block tree, header, player start, checkpoints, opponents, cutscene
+      list) and `--race NAME` starts the player at `PlayerPosDir` (reset point 0, heading atan2(−dx, −dz)) and plays
+      the intro cutscene for the racer count)
 - [ ] X-13 Career/progression state machine, unlock conditions, money/rewards
 - [ ] X-14 Garage/customisation logic and pricing
 - [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted)

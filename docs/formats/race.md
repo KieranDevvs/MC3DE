@@ -9,6 +9,9 @@ Text, `Key values` per line. Header keys, in parser order: `RaceType`, `RaceStar
 (race-state DAT_00619DB8 +0x18), `CountDownLength` (+0x1C), `FinishedLength` (+0x20), `DontShowCountdown`
 (+0x24 = !present), `AudioDelayCountdown` (+0x25), `CameraTransition` (`EndOfPreRaceCamera` 0 / `CountDownStart` 1 /
 a third value 2; anything else hangs the parser), `FollowMaxDistance`, `FollowCountdown`, `RaceSpecificParams`.
+The race start writes reset point 0 (world +0x784) from `PlayerPosDir` (or the `MultiPlayer` entry with more than
+one player): the position and heading atan2(−dx, −dz) (FUN_0041CC00), and the car is placed there as at any reset.
+Ported: `mc3_assets::race` (every shipped `.rac` parses), the engine's `--race`.
 Then a loop over sections: `numopponents` (FUN_003D6E88), `numHelicopters`, `numcheckpoints` (FUN_003D5E38),
 `numBangers`, `numControlledAmbients`, `numControlledTrains`, `PlayerPosDir` (two vec3: position, direction),
 `MultiPlayer { PosDir ... }`, `NumShortcut` (FUN_003D8288), `NumTriggers`, `NumTimerTriggers`, `numWeatherNodes`,
@@ -226,7 +229,7 @@ as they appear; their meaning is with the race logic (X-12) unless a key names t
 | `NumPowerUps n` (243) | inline | `PowerUp { Position p  Radius f f  Height f  PickupType Powerup\|Flag\|FlagReturn  ResetOnLap i  MysteryPowerUp i  DisableInAIGame i  SpawnInterval f  NumPowerUpTypes k { k powerup names } }` (names as in `weapons.mcpowerupmgr`, abilities.md) |
 | `numControlledModelTypes` (0) | inline | unused |
 | `NumPreRaceCameras n` (266) | FUN_003D8EE0 | `CameraNode { PosDir p d  ExpectNumRacers  NumAnimations k { k × (<anim> <racers> Transform) } }` and `FinishingCameraNode { … }` |
-| `CutSceneList` (175) | FUN_003D8BA0 | `{ numCutSceneNodes k  CutScene <id> { filename <racers> <cutscene> …  Pos p  EndPos p … }  FinishingCutScene … }`: per node the entry whose `<racers>` equals the race's racer count (FUN_003D8A88); placed at `Pos`, facing normalize(`EndPos` − `Pos`) (negated for `FinishingCutScene`), cutscenes.md |
+| `CutSceneList` (175) | FUN_003D8BA0 | `{ numCutSceneNodes k  CutScene <id> { filename <racers> <cutscene> …  Pos p  EndPos p … }  FinishingCutScene … }`: per node the entry whose `<racers>` equals the race's racer count (FUN_003D8A88: the local players of DAT_00619B10 +0x4C whose byte +0x13A is 0, plus the opponents whose car's vehicle class is not 9 `copcar`; no matching entry, no cutscene); placed at `Pos`, facing normalize(`EndPos` − `Pos`) (negated for `FinishingCutScene`), cutscenes.md |
 | `FinishingGrid n` (235) | FUN_003D9220 | `{ n × RacerData x y z dx dy dz }` (finish positions per rank) |
 | `numSounds n` (5) | FUN_003D93D8 | lines like `FountainAudio x y z dx dy dz inner outer f <bank:sound> f i` |
 | `numAutoCopNodes n` (167) | FUN_003D9E78 | n × `CopImmune x y z radius` |

@@ -1,0 +1,228 @@
+//! Race definitions (`tune/race/<city>/<type>/<difficulty>/*.rac`, race.md; parser FUN_003D49D0).
+//!
+//! The file is lines of `Key values`, some followed by a `{ … }` block. [`parse_tree`] reads that shape for every
+//! section; [`Race`] extracts the parts the engine uses so far: the header, the player start, checkpoints,
+//! opponents and the cutscene list.
+
+use anyhow::{Result, bail};
+use glam::Vec3;
+
+/// One line (`key` and its words) and its `{ … }` block, if any.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Node {
+    pub key: String,
+    pub args: Vec<String>,
+    pub children: Vec<Node>,
+}
+
+impl Node {
+    pub fn child(&self, key: &str) -> Option<&Node> {
+        self.children.iter().find(|n| n.key.eq_ignore_ascii_case(key))
+    }
+
+    fn floats(&self) -> Vec<f32> {
+        self.args.iter().filter_map(|a| a.parse().ok()).collect()
+    }
+
+    fn vec3s(&self) -> Option<(Vec3, Vec3)> {
+        match self.floats()[..] {
+            [x, y, z, dx, dy, dz, ..] => Some((Vec3::new(x, y, z), Vec3::new(dx, dy, dz))),
+            _ => None,
+        }
+    }
+}
+
+/// Reads the line / block structure (`;` starts a comment).
+pub fn parse_tree(text: &str) -> Result<Vec<Node>> {
+    let mut stack: Vec<Vec<Node>> = vec![Vec::new()];
+    for (no, line) in text.lines().enumerate() {
+        let line = line.split(';').next().unwrap_or("");
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let Some(&first) = words.first() else { continue };
+        match first {
+            "{" => {
+                if stack.last().is_none_or(|l| l.is_empty()) {
+                    bail!("line {}: a block without a key", no + 1);
+                }
+                stack.push(Vec::new());
+            }
+            "}" => {
+                if stack.len() < 2 {
+                    bail!("line {}: unmatched }}", no + 1);
+                }
+                let children = stack.pop().unwrap();
+                stack.last_mut().unwrap().last_mut().unwrap().children = children;
+            }
+            _ => {
+                // `Key { … }` on one line keeps the brace as the start of the block.
+                let opens = words.last() == Some(&"{") && words.len() > 1;
+                let args = words[1..words.len() - opens as usize].iter().map(|s| s.to_string()).collect();
+                stack.last_mut().unwrap().push(Node { key: first.to_string(), args, children: Vec::new() });
+                if opens {
+                    stack.push(Vec::new());
+                }
+            }
+        }
+    }
+    if stack.len() != 1 {
+        bail!("unclosed block");
+    }
+    Ok(stack.pop().unwrap())
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Opponent {
+    /// `CarType <vp>`.
+    pub car: String,
+    pub position: Vec3,
+    pub direction: Vec3,
+}
+
+/// One `CutScene` / `FinishingCutScene` node (FUN_003D8CC8).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CutSceneNode {
+    /// `filename <racers> <cutscene>` entries.
+    pub files: Vec<(i32, String)>,
+    pub pos: Vec3,
+    pub end_pos: Vec3,
+}
+
+impl CutSceneNode {
+    /// FUN_003D8CC8: the first entry whose racer count equals `racers` (none: no cutscene), placed at `Pos` facing
+    /// normalize(`EndPos` − `Pos`) (0 for a zero length).
+    pub fn pick(&self, racers: i32) -> Option<(&str, Vec3, Vec3)> {
+        let (_, name) = self.files.iter().find(|(n, _)| *n == racers)?;
+        Some((name.as_str(), self.pos, (self.end_pos - self.pos).normalize_or_zero()))
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Race {
+    pub race_type: String,
+    pub laps: Option<i32>,
+    /// `PlayerPosDir`: position and direction.
+    pub player: Option<(Vec3, Vec3)>,
+    /// `Checkpoint x y z a b c d …`: the seven numbers.
+    pub checkpoints: Vec<[f32; 7]>,
+    pub opponents: Vec<Opponent>,
+    /// `CutSceneList`: the `CutScene` (intro) and `FinishingCutScene` (outro) nodes.
+    pub intro: Option<CutSceneNode>,
+    pub outro: Option<CutSceneNode>,
+}
+
+impl Race {
+    /// The reset point the race start writes (FUN_003D49D0): the `PlayerPosDir` position and heading
+    /// atan2(−dx, −dz) (FUN_0041CC00).
+    pub fn start(&self) -> Option<(Vec3, f32)> {
+        self.player.map(|(p, d)| (p, (-d.x).atan2(-d.z)))
+    }
+}
+
+fn cutscene_node(n: &Node) -> CutSceneNode {
+    let mut out = CutSceneNode::default();
+    for c in &n.children {
+        let f = c.floats();
+        match c.key.as_str() {
+            "filename" if c.args.len() >= 2 => {
+                if let Ok(r) = c.args[0].parse() {
+                    out.files.push((r, c.args[1].clone()));
+                }
+            }
+            "Pos" if f.len() >= 3 => out.pos = Vec3::new(f[0], f[1], f[2]),
+            "EndPos" if f.len() >= 3 => out.end_pos = Vec3::new(f[0], f[1], f[2]),
+            _ => {}
+        }
+    }
+    out
+}
+
+pub fn parse(text: &str) -> Result<Race> {
+    let tree = parse_tree(text)?;
+    let mut race = Race::default();
+    for n in &tree {
+        match n.key.to_ascii_lowercase().as_str() {
+            "racetype" => race.race_type = n.args.first().cloned().unwrap_or_default(),
+            "numoflaps" => race.laps = n.args.first().and_then(|a| a.parse().ok()),
+            "playerposdir" => race.player = n.vec3s(),
+            "checkpoint" => {
+                let f = n.floats();
+                if f.len() >= 7 {
+                    race.checkpoints.push(f[..7].try_into().unwrap());
+                }
+            }
+            "opponent" => {
+                let car = n.child("CarType").and_then(|c| c.args.first().cloned()).unwrap_or_default();
+                let (position, direction) = n.child("PosDir").and_then(Node::vec3s).unwrap_or_default();
+                race.opponents.push(Opponent { car, position, direction });
+            }
+            "cutscenelist" => {
+                for c in &n.children {
+                    match c.key.as_str() {
+                        "CutScene" => race.intro = Some(cutscene_node(c)),
+                        "FinishingCutScene" => race.outro = Some(cutscene_node(c)),
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(race)
+}
+
+/// FUN_003D8A88 in a one-player game: the local players (one; DAT_00619B10 +0x4C counts them and the per-player byte
+/// +0x13A must be 0, GU-44) plus each opponent whose car is not of vehicle class 9 (`copcar`) or is unknown.
+pub fn racer_count(race: &Race, class_of: impl Fn(&str) -> Option<usize>) -> i32 {
+    1 + race.opponents.iter().filter(|o| class_of(&o.car.to_ascii_lowercase()) != Some(9)).count() as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAMPLE: &str = "RaceType cp_ordered\nNumOfLaps 2 \nPlayerPosDir 1.0\t0.0\t2.0  -1.0\t0.0\t0.0 \nnumCheckpoints 1 \n\nCheckpoint 5 0 6  7.4  32.9  500.0  0.0  Arrow 4.0  0  Type Normal \nnumOpponents 1 \n\nOpponent\n{\n\tCarType vp_saleens7_04\n\tPosDir 3 0 4  0 0 1 \n\tRoute\n\t{\n\t\tnumWaypoints 0\n\t}\n}\nCutSceneList\n{\n\tnumCutSceneNodes 2\n\tCutScene 5\n\t{\n\t\tfilename 2 a_2c\n\t\tfilename 3 a_3c\n\t\tPos 10 0 0\n\t\tEndPos 5 0 0\n\t}\n\tFinishingCutScene 7\n\t{\n\t\tfilename 2 b\n\t\tPos 0 0 0\n\t\tEndPos 0 0 0\n\t}\n}\n";
+
+    #[test]
+    fn parses_a_race() {
+        let r = parse(SAMPLE).unwrap();
+        assert_eq!(r.race_type, "cp_ordered");
+        assert_eq!(r.laps, Some(2));
+        let (p, h) = r.start().unwrap();
+        assert_eq!(p, Vec3::new(1.0, 0.0, 2.0));
+        assert!((h - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        assert_eq!(r.checkpoints.len(), 1);
+        assert_eq!(r.opponents[0].car, "vp_saleens7_04");
+        assert_eq!(r.opponents[0].position, Vec3::new(3.0, 0.0, 4.0));
+        let intro = r.intro.as_ref().unwrap();
+        assert_eq!(intro.pick(3), Some(("a_3c", Vec3::new(10.0, 0.0, 0.0), -Vec3::X)));
+        assert_eq!(intro.pick(4), None);
+        assert_eq!(racer_count(&r, |_| Some(0)), 2);
+        assert_eq!(racer_count(&r, |_| Some(9)), 1);
+    }
+
+    /// Every shipped `.rac` parses (data present only).
+    #[test]
+    fn shipped_races_parse() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/race");
+        if !root.is_dir() {
+            return;
+        }
+        let mut stack = vec![root];
+        let (mut n, mut with_start) = (0, 0);
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|x| x == "rac") {
+                    let text = String::from_utf8_lossy(&std::fs::read(&p).unwrap()).into_owned();
+                    let r = parse(&text).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+                    n += 1;
+                    with_start += r.player.is_some() as usize;
+                }
+            }
+        }
+        assert_eq!(n, 925);
+        assert!(with_start > 900, "{with_start}");
+    }
+}

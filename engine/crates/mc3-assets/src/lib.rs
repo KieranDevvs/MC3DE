@@ -20,6 +20,7 @@ pub mod occlude;
 pub mod phys;
 pub mod prop;
 pub mod reflector;
+pub mod race;
 pub mod reset;
 pub mod roadgraph;
 pub mod sidewalk;
