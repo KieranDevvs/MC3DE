@@ -81,6 +81,12 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
   - colour mask 0x84 = 7 (RGB written, framebuffer alpha kept).
 
   All passes share this state; only TEX0 / TEX1 / CLAMP / MIPTBP1 change.
+- **The two texgen sets, exactly** (0xA5..0xD9, one vertex): clip = M(20..23)·position; n = normal / 128;
+  n_c = (x, y, w) of the clip matrix applied to (n, 0) (columns vf1..vf3, `mulax.xyw`), and n_c.z := 1.
+  Set 1 (pass 1) = `CarPaintEnvScale` · clip.xy + n_c.xy; set 2 (pass 3) = 0.2 · clip.xy + n_c.xy (I = 0.2).
+  Both go through the texture matrix (mem 16..18, × (x, y, 1)) and × Q = 1 / clip.w, so the GS reconstructs the
+  matrix result perspective-correct: the positions are **not** divided by w. The Fresnel term is
+  clamp((n_c.w + 1) · FresnelScale, FresnelMin, FresnelMax) (`addz.w`, `mulw.w`, `maxy.w`, `miniz.w`).
 - **Per-pass vertex data** (unclipped path 0x3E7..0x48F; the clipped path follows the same states):
   1. Pass 1 (texture 0 = input `color`): the lit colour (lights × mem 42), the reflection UVs scaled by
      `CarPaintEnvScale`.

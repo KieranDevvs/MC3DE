@@ -59,9 +59,11 @@ pub enum Layer {
     /// `city_specular`: base * tint.rgb plus the layer sampled by `texgen reflect` (VU `city_reflect_ci`), added
     /// at alpha * tint.a (scene.wgsl `specular`).
     Specular { texture: usize, tint: [f32; 4] },
-    /// `carpaint`: the paint, then pass 2 the car's vinyl texture (`__decal__`, model UVs, modulate2x with the lit
-    /// colour, normal blend by its alpha; vu1.md program 13). None until a vinyl is applied.
-    CarPaint { vinyl: Option<usize> },
+    /// `carpaint` (vu1.md program 13): pass 1 the paint map (`__metalflake__`, texgen reflect, modulate2x), pass 2 the
+    /// car's vinyl texture (`__decal__`, model UVs, modulate2x with the lit colour, normal blend by its alpha);
+    /// `params` = (CarPaintEnvScale, FresnelMin, FresnelMax, FresnelScale). Without either texture the material
+    /// draws its preview colour.
+    CarPaint { paint: Option<usize>, vinyl: Option<usize>, params: [f32; 4] },
 }
 
 #[derive(Clone, Debug)]
@@ -328,7 +330,8 @@ fn material(m: gltf::Material) -> Result<Material> {
         if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "water") {
             layer = Layer::Water;
         } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "carpaint") {
-            layer = Layer::CarPaint { vinyl: None };
+            // The carpaint shader class defaults (FUN_003B6790); the car's own values replace them.
+            layer = Layer::CarPaint { paint: None, vinyl: None, params: [0.0, 0.2, 0.9, 0.99] };
         } else if let Some(mc3) = v.get("mc3").filter(|mc3| mc3["kind"] == "card") {
             let s: Vec<f32> = mc3["uvScroll"].as_array().context("uvScroll")?.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect();
             uv_scroll = [*s.first().context("uvScroll")?, *s.get(1).context("uvScroll")?];

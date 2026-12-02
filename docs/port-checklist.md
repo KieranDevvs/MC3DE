@@ -371,6 +371,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       images match their `.tex` texels byte for byte; the other 23 are not yet shown to be the same image (slot sizes such
       as 8,448 for a 128x128 P8 `.tex` mean the slot copy is stored differently: the decal.pck texture objects' GS
       fields are needed to decode it and compare).
+- [ ] GU-40 Car paint shader parameters: the engine uses the carpaint class defaults (FUN_003B6790: CarPaintEnvScale
+      0, FresnelMin 0.2, FresnelMax 0.9, FresnelScale 0.99). The car packs carry their own named parameter records
+      (e.g. vp_350z_04.pck 0x61F4..0x6278: {ptr, ptr, f32} beside each name; most cars read EnvScale 1.0 with the value
+      taken before the name), but the record layout is not traced (reading the value before vs after the name gives
+      different results on 8+ cars), so they are not applied.
 - [x] GU-37 Reflect texgen V sign: resolved 2026-12-02. Program 14's clip space is mem 4..7 × 12..15, the same
       view-projection program 21 offsets in clip xy by the projection's [0][0] / [1][1] (corner table, vu1.md); the
       projection FUN_005311F0 is GL-style with [1][1] = +1 / tan (camera.md), so clip y is up as in the engine's NDC and
@@ -980,8 +985,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       map, pass 3 Fresnel env map; carpaint is still the GU-12 preview colour; the paint map's composition is now
       fully traced, customisation.md "Resolved": flat `m_paintColor1`, the centred ramp sprite at half alpha, then the
       additive city lights; `mc3_assets::paint` reads the 76 jobs, selects the car's from `PaintType` / `PaintPreset`
-      (or custom wheel colours) and builds the map without the lights; open: drawing it (texgen reflect, modulate2x),
-      the reflected city lights and the Fresnel env-map pass), chrome, glass, decals, carbon fibre)
+      (or custom wheel colours) and builds the map without the lights. The engine draws it: carpaint pass 1 samples
+      the map at the program-13 texgen (CarPaintEnvScale · clip.xy + clip-space normal.xy, slide 0.5), modulate2x
+      with the lit colour (scene.wgsl kind 5; the stock 350Z is `coppermetallic`); parameters GU-40. Open: the
+      reflected city lights in the map and the pass-3 Fresnel env map), chrome, glass, decals, carbon fibre)
 - [ ] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
       (partial: the light flares FUN_00310BE8 (four groups of `glow_*` bones, colours, fades, sizes; glow.md "Car light
       flares") and the neon underglow FUN_002FFD08 (shadows.md) are traced; open: the glow manager's sprite draw,

@@ -532,17 +532,22 @@ impl Renderer {
                     Layer::Detail { texture, scale } => (2, Some(texture), [1.0; 4], scale),
                     Layer::Water => (3, None, [1.0; 4], [1.0; 2]),
                     Layer::Specular { texture, tint } => (4, Some(texture), tint, [1.0; 2]),
-                    Layer::CarPaint { vinyl: Some(texture) } => (5, Some(texture), [1.0; 4], [1.0; 2]),
-                    Layer::CarPaint { vinyl: None } => (0, None, [1.0; 4], [1.0; 2]),
+                    Layer::CarPaint { paint: None, vinyl: None, .. } => (0, None, [1.0; 4], [1.0; 2]),
+                    Layer::CarPaint { vinyl, params, .. } => (5, vinyl, params, [1.0; 2]),
                 };
-                let flags = m.base.is_some() as u32;
+                // Car paint: bit 1 the paint map replaces the base texture, bit 2 a vinyl is bound.
+                let (base, paint_flags) = match m.layer {
+                    Layer::CarPaint { paint, vinyl, .. } => (paint.or(m.base), (paint.is_some() as u32) << 1 | (vinyl.is_some() as u32) << 2),
+                    _ => (m.base, 0),
+                };
+                let flags = base.is_some() as u32 | paint_flags;
                 let params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags, alpha_ref: CITY_ALPHA_REF, _pad0: 0.0, uv_scroll: m.uv_scroll, _pad: [0.0; 4] };
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: None,
                     contents: bytemuck::bytes_of(&params),
                     usage: wgpu::BufferUsages::UNIFORM,
                 });
-                let base_view = m.base.and_then(|i| views.get(i)).unwrap_or(&self.white);
+                let base_view = base.and_then(|i| views.get(i)).unwrap_or(&self.white);
                 let layer_view = layer.and_then(|i| views.get(i)).unwrap_or(&self.white);
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: None,

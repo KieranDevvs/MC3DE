@@ -329,12 +329,27 @@ fn overview(scene: &Scene) -> FlyCamera {
     FlyCamera { position: centre + Vec3::new(0.0, extent * 0.25, extent * 0.45), yaw: 0.0, pitch: -0.45 }
 }
 
-/// Binds the chosen vinyl to the car's paint materials: the clean vinyl from `resources/vehicle/decal.pck` + `.ppf`,
-/// its CLUT recoloured (FUN_002CA068) with the chosen colours, as the car's `__decal__` texture (vinyl.md).
-fn apply_vinyl(scene: &mut Scene, assets: &std::path::Path, choice: &mc3_assets::vinyl::CarVinyl) -> Result<()> {
+/// Binds the car's paint to its carpaint materials: the paint map (`__metalflake__`) of the `.carcfg`'s paint job
+/// (customisation.md, `mc3_assets::paint`; without the reflected city lights) and the chosen vinyl, the clean vinyl
+/// from `resources/vehicle/decal.pck` + `.ppf` with its CLUT recoloured (FUN_002CA068), as `__decal__` (vinyl.md).
+fn apply_car_paint(scene: &mut Scene, assets: &std::path::Path, cfg: Option<&Tune>, choice: Option<&mc3_assets::vinyl::CarVinyl>) -> Result<()> {
     use mc3_assets::vinyl;
     let dir = assets.join("resources").join("vehicle");
     let packs = vinyl::VinylPacks::new(std::fs::read(dir.join("decal.pck"))?, std::fs::read(dir.join("decal.ppf"))?)?;
+    if let Some(cfg) = cfg {
+        let job = mc3_assets::paint::PaintJob::from_carcfg(cfg, &mc3_assets::paint::PaintJob::groups(&packs)?)?;
+        let map = mc3_assets::paint::paint_map(&job);
+        let n = mc3_assets::paint::MAP_SIZE as u32;
+        scene.textures.push(mc3_assets::TextureData { width: n, height: n, rgba: map.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2], 255]).collect() });
+        let t = scene.textures.len() - 1;
+        for m in &mut scene.materials {
+            if let mc3_assets::Layer::CarPaint { paint, .. } = &mut m.layer {
+                *paint = Some(t);
+            }
+        }
+        log::info!("paint job {} (type {})", job.name, job.paint_type);
+    }
+    let Some(choice) = choice else { return Ok(()) };
     let image = packs.clean(choice.index)?.context("no such vinyl")?;
     let info = packs.info(choice.index)?.context("no vinyl info")?;
     anyhow::ensure!(image.width > 0, "empty vinyl");
@@ -344,7 +359,7 @@ fn apply_vinyl(scene: &mut Scene, assets: &std::path::Path, choice: &mc3_assets:
     let t = scene.textures.len() - 1;
     let mut bound = 0;
     for m in &mut scene.materials {
-        if let mc3_assets::Layer::CarPaint { vinyl } = &mut m.layer {
+        if let mc3_assets::Layer::CarPaint { vinyl, .. } = &mut m.layer {
             *vinyl = Some(t);
             bound += 1;
         }
@@ -562,16 +577,13 @@ impl Game {
             let mut car_scene = car_scene;
             // The vinyl: `--vinyl N` in its default colours, else the car's stock `.carcfg` choice.
             let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
+            let cfg = Tune::load(tune_dir.join("vehicle").join("customdata").join(format!("{}.carcfg", args.carcfg.clone().unwrap_or_else(|| sound::vp_name(car_path))))).ok();
             let choice = match args.vinyl {
                 Some(index) => Some(mc3_assets::vinyl::CarVinyl { index, use_default_colors: true, a: (0, 0, 0, 0), b: (0, 0, 0, 0) }),
-                None => Tune::load(tune_dir.join("vehicle").join("customdata").join(format!("{}.carcfg", args.carcfg.clone().unwrap_or_else(|| sound::vp_name(car_path)))))
-                    .ok()
-                    .map(|cfg| mc3_assets::vinyl::CarVinyl::from_carcfg(&cfg)),
+                None => cfg.as_ref().map(mc3_assets::vinyl::CarVinyl::from_carcfg),
             };
-            if let Some(choice) = choice.filter(|c| c.index > 0)
-                && let Err(e) = apply_vinyl(&mut car_scene, tune_dir.parent().unwrap_or(tune_dir), &choice)
-            {
-                log::warn!("vinyl {}: {e:#}", choice.index);
+            if let Err(e) = apply_car_paint(&mut car_scene, tune_dir.parent().unwrap_or(tune_dir), cfg.as_ref(), choice.filter(|c| c.index > 0).as_ref()) {
+                log::warn!("car paint: {e:#}");
             }
             game.car_scene = Some(car_scene);
             game.world = Some(world);

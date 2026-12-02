@@ -55,6 +55,10 @@ struct VertexOut {
     @location(3) normal: vec3<f32>,
     @location(4) fog: f32,
     @location(5) reflect_uv: vec2<f32>,
+    // carpaint_3pass_dc texgen inputs (vu1.md program 13): the vertex's clip x, y (not divided by w) and its
+    // normal through the clip matrix (x, y, w).
+    @location(6) clip_xy: vec2<f32>,
+    @location(7) clip_n: vec3<f32>,
 };
 
 // The unfogged part of the colour (specular's reflection pass has fogblend 0); `fogged` adds it after the fog.
@@ -79,6 +83,8 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
     // perspective-correct, as the program writes STQ with Q = 1 / w. Clip y is up in both (GU-37).
     let clip_n = camera.view_proj * vec4<f32>(out.normal, 0.0);
     out.reflect_uv = 0.75 * (out.clip.xy / out.clip.w + clip_n.xy) + 0.5;
+    out.clip_xy = out.clip.xy;
+    out.clip_n = clip_n.xyw;
     // FUN_002AE4F8 / VU: F = clamp((d - end) * 255 / (start - end), (1 - fog_clamp) * 255, 255), fog = 1 - F / 255:
     // linear from start to end, capped at fog_clamp. d is the view depth: the city programs 0 / 14 take each
     // vertex's clip-space w (stored at VU mem 109+, 0x23D) through mem 32 (vu1.md "City fog").
@@ -315,11 +321,22 @@ fn shade(in: VertexOut) -> vec4<f32> {
         unfogged_add = r.rgb * in.color.rgb * clamp(r.a * in.color.a * material.tint.a, 0.0, 1.0);
     }
     if (material.kind == 5u) {
-        // carpaint pass 2: the vinyl (`__decal__`) on the model UVs, modulate2x with the lit vertex colour, blended
-        // (Cs − Cd)·As + Cd with As = vinyl alpha × vertex alpha.
-        let v = textureSample(layer_tex, tex_sampler, in.uv0);
-        let vinyl = clamp(v.rgb * 2.0 * in.color.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
-        rgb = mix(rgb, vinyl, clamp(v.a * in.color.a, 0.0, 1.0));
+        // carpaint_3pass_dc (vu1.md program 13). Pass 1, when the car has its paint map (flags bit 1): the map
+        // (`__metalflake__`) at the texgen (u, v) = CarPaintEnvScale · clip.xy + (clip-space normal).xy through the
+        // texture matrix (scale 1, slide 0.5), modulate2x with the lit colour. tint = (EnvScale, FresnelMin,
+        // FresnelMax, FresnelScale).
+        if ((material.flags & 2u) != 0u) {
+            let uv = material.tint.x * in.clip_xy + in.clip_n.xy + 0.5;
+            let paint = textureSample(base_tex, tex_sampler, uv);
+            rgb = clamp(paint.rgb * 2.0 * in.color.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+        }
+        // Pass 2 (flags bit 2): the vinyl (`__decal__`) on the model UVs, modulate2x with the lit vertex colour,
+        // blended (Cs − Cd)·As + Cd with As = vinyl alpha × vertex alpha.
+        if ((material.flags & 4u) != 0u) {
+            let v = textureSample(layer_tex, tex_sampler, in.uv0);
+            let vinyl = clamp(v.rgb * 2.0 * in.color.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+            rgb = mix(rgb, vinyl, clamp(v.a * in.color.a, 0.0, 1.0));
+        }
     }
     if (material.kind == 1u) {
         rgb = rgb + window_sample.rgb * material.tint.rgb * base.a;
