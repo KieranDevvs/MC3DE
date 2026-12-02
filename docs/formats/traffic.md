@@ -178,8 +178,9 @@ usable one in order. A refused edge (flag 0x20, or 0x2 without +0xB4) cannot sta
 
 **Per-frame update.** FUN_0021C240 (twice per frame, over the slot array and the +0x20 list) runs FUN_0021D268 on a
 round-robin share (+0xA8 × count) of the cars, FUN_0021C8E8 (Roar), and FUN_0022EBA0: cars with update level
-+0xBD < 2 tick every frame; level 2 and levels 3–4 tick in two round-robin groups, at most manager +0x13C (and the
-second limit) cars each per frame, each with its own elapsed time (clock − +0xCC). The level (FUN_00224358 →
++0xBD < 2 tick every frame; level 2 and levels 3–4 tick in two round-robin groups, at most manager +0x84 (the pool total)
+and +0x88 (half of it) cars per frame (0x21C544: FUN_0021C4A0 passes them as FUN_0021C240's stack arguments, which
+the wrapper FUN_0022E8C8 hands on as FUN_0022EBA0's 8th / 9th; the cursor becomes one past the last car ticked), each with its own elapsed time (clock − +0xCC). The level (FUN_00224358 →
 FUN_0021B1E8) is the band of the car's minimum squared x-z distance to the views (graph +0x5C list) against four
 thresholds at DAT_006157C4 +8 → +0x158 / +0x15C / +0x160 / +0x164 (0 nearest .. 4).
 

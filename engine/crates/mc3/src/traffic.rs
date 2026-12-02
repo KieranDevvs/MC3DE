@@ -287,14 +287,15 @@ impl CityTraffic {
     }
 
     /// FUN_0022EBA0: cars of level 0–1 tick every frame; level 2 and levels 3–4 tick in two round-robin groups of at
-    /// most total / 30 + 1 (+0x13C) cars per frame, each with its own elapsed time; then the level is re-measured
-    /// (FUN_00224358). GU-38: the second group's limit is taken equal to the first.
+    /// most the pool total (+0x84) and half of it (+0x88) cars per frame (FUN_0021C4A0 sets both from +0x12C), each
+    /// with its own elapsed time; then the level is re-measured (FUN_00224358). A group visits at most every car once
+    /// from its cursor (+0x8C / +0x90), and the cursor moves to one past the last car it ticked (or stays when none).
     fn update_cars(&mut self, view: Vec3, centre: Vec3) {
         let n = self.cars.len();
         if n == 0 {
             return;
         }
-        let per_frame = n / 30 + 1;
+        let limits = [n, n / 2];
         let tick = |me: &mut Self, i: usize| {
             let dt = (me.clock - me.cars[i].last).max(STEP);
             me.cars[i].last = me.clock;
@@ -311,19 +312,19 @@ impl CityTraffic {
             }
         }
         for (g, wanted) in [(0usize, 2u8..=2u8), (1usize, 3u8..=4u8)] {
-            let mut done = 0;
-            let mut k = self.cursors[g];
-            for _ in 0..n {
-                k = (k + 1) % n;
+            let (mut done, mut visited) = (0, 0);
+            let mut k = self.cursors[g] % n;
+            let mut last = k;
+            while visited < n && done < limits[g] {
                 if self.cars[k].active && wanted.contains(&self.cars[k].level) {
                     tick(self, k);
                     done += 1;
-                    if done >= per_frame {
-                        break;
-                    }
+                    last = k;
                 }
+                k = (k + 1) % n;
+                visited += 1;
             }
-            self.cursors[g] = k;
+            self.cursors[g] = (last + 1) % n;
         }
     }
 
