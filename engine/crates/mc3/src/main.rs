@@ -1227,7 +1227,8 @@ impl Game {
                 car.finish_steer = None;
             }
             // Input off from the pre-race until the countdown's timer passes 0.5 s (FUN_003ED650).
-            car.input_off = clock.state == 2 || (clock.state == 3 && clock.timer <= 0.5);
+            // State 7 enter (FUN_003EE598) turns input off again for the results.
+            car.input_off = clock.state == 2 || (clock.state == 3 && clock.timer <= 0.5) || clock.state == 7;
             // The race update (vtable +0x40, with the checkpoint tests) runs every unpaused frame in every race state
             // (FUN_003EAFA0).
             let p = world.physics.bodies[car.chassis].translation();
