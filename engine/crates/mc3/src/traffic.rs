@@ -78,7 +78,7 @@ pub struct TrafficModel {
     /// +0x264 / +0x268.
     half_width: f32,
     half_length: f32,
-    /// The `.vehicle` tune's `SpeedCoeff` (pool +0x8C); 1 without a tune (Tokyo's va_bus_t, GU-38).
+    /// `SpeedCoeff` (pool +0x8C) from the packed manager (`<city>_traffic.pck`), else the `.vehicle` tune.
     speed_coeff: f32,
     /// Pool size (density column 1) and the first slot of the pool.
     size: usize,
@@ -209,6 +209,10 @@ impl CityTraffic {
                 density.areas.iter().position(|a| a.eq_ignore_ascii_case(&prefix)).unwrap_or(0)
             })
             .collect();
+        let packed = std::fs::read(assets.join("resources").join("city").join(format!("{city}_traffic.pck")))
+            .ok()
+            .and_then(|b| mc3_assets::traffic::packed_speed_coeffs(&b).ok())
+            .unwrap_or_default();
         let mut rand = Lcg::default();
         let mut models = Vec::new();
         let mut cars = Vec::new();
@@ -233,11 +237,13 @@ impl CityTraffic {
             // and the cement truck have one, GU-38).
             let skel = assets.join("vehicle").join(&row.name).join(format!("{}.skel", row.name));
             let axle = std::fs::read_to_string(&skel).ok().and_then(|t| bone_offset(&t, "whl_l0")).map_or(0.0, |o| -o.z);
+            // The packed pool's SpeedCoeff (+0x8C, the value the game runs with; Tokyo's va_bus_t has no .vehicle file
+            // but its pool holds 1.0), else the tune file's.
             let tune = assets.join("tune").join("traffic").join(format!("{}.vehicle", row.name));
-            let speed_coeff = std::fs::read(&tune)
-                .ok()
-                .and_then(|t| VehicleTune::parse(&String::from_utf8_lossy(&t)).ok())
-                .map_or(1.0, |t| t.speed_coeff);
+            let speed_coeff = packed.iter().find(|(n, _)| n.eq_ignore_ascii_case(&row.name)).map(|p| p.1).or_else(|| {
+                std::fs::read(&tune).ok().and_then(|t| VehicleTune::parse(&String::from_utf8_lossy(&t)).ok()).map(|t| t.speed_coeff)
+            });
+            let Some(speed_coeff) = speed_coeff else { anyhow::bail!("{}: no packed pool and no tune", row.name) };
             let size = row.pool_size as usize;
             let base: Vec<Mat4> = scene.instances.iter().map(|i| i.transform).collect();
             let one = std::mem::take(&mut scene.instances);

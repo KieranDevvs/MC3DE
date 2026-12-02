@@ -32,7 +32,10 @@ FUN_00230D20):
    positive), giving per-area probabilities.
 
 Read by `mc3_assets::traffic::Density` (all 12 city files). Every density vehicle has a `.vehicle` tune except
-Tokyo's `va_bus_t` (pool 3); what the game does without the tune is not traced.
+Tokyo's `va_bus_t` (pool 3). The game does not read the tunes at run time: the manager is packed (below), and
+Tokyo's packed `va_bus_t` pool (array index 11) holds its tune fields, e.g. `SpeedCoeff` 1.0 at pool +0x8C (+0x8C
+matches the tune files elsewhere: `va_odessey_sh` 0.9). The pool array is root +0x30 with a u16 count at +0x34,
+indexed by density row (null for pool size 0); the pool's name pointer is at +0x30.
 
 Columns are therefore `pool size` + one weight per area (7 areas in Atlanta: `a_bh`, `a_dt`, `a_fwy`, `a_lf`,
 `a_mt`, `a_ug`, `a_we`). Vehicles listed before `Large` are present with zero weights (special vehicles: cops,

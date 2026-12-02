@@ -300,6 +300,31 @@ impl Density {
     }
 }
 
+/// The packed traffic manager (`resources/city/<city>_traffic.pck`, traffic.md "The manager is packed data"): each
+/// pool's name (pool +0x30 → string) and its `SpeedCoeff` (pool +0x8C), as the game runs with them. The pool array is
+/// root +0x30 (u16 count +0x34), indexed by density row, null for rows with pool size 0.
+pub fn packed_speed_coeffs(pck: &[u8]) -> anyhow::Result<Vec<(String, f32)>> {
+    use anyhow::Context;
+    let u32_at = |o: usize| -> anyhow::Result<u32> { Ok(u32::from_le_bytes(pck.get(o..o + 4).context("read past the end")?.try_into()?)) };
+    let base = u32_at(0)? - 0x80;
+    let at = |p: u32| -> anyhow::Result<usize> { Ok(p.checked_sub(base).context("bad pointer")? as usize) };
+    let arr = at(u32_at(0x80 + 0x30)?)?;
+    let n = u16::from_le_bytes(pck.get(0x80 + 0x34..0x80 + 0x36).context("no pool count")?.try_into()?) as usize;
+    let mut out = Vec::new();
+    for k in 0..n {
+        let p = u32_at(arr + 4 * k)?;
+        if p == 0 {
+            continue;
+        }
+        let p = at(p)?;
+        let name_at = at(u32_at(p + 0x30)?)?;
+        let t = pck.get(name_at..).context("name past the end")?;
+        let name = String::from_utf8_lossy(&t[..t.iter().position(|&c| c == 0).context("unterminated name")?]).into_owned();
+        out.push((name, f32::from_bits(u32_at(p + 0x8C)?)));
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -347,6 +372,14 @@ mcAmbientWindow {
             }
         }
         assert_eq!(n, 16);
+    }
+
+    #[test]
+    fn packed_pools_carry_speed_coeff() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/city/tokyo_traffic.pck");
+        let Ok(pck) = std::fs::read(path) else { return };
+        let pools = packed_speed_coeffs(&pck).unwrap();
+        assert_eq!(pools, [("va_bus_t".to_string(), 1.0), ("va_civic_sh".to_string(), 1.0), ("va_tacoma_sh".to_string(), 1.0)]);
     }
 
     /// Every shipped `.vehicle` and `.density` file parses; every density row but Tokyo's va_bus_t names a vehicle with
