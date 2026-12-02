@@ -564,7 +564,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       `extras.mc3.lodRule`) and the engine switches levels each frame by the traced rule (`vehicle::lod_level`))
 - [ ] F-17 Car damage model (`.damage`, 79 files; deformation, detachable parts, `huddamage`) (partial: the `.damage`
       zone files are traced and parsed (damage.md, `mc3_assets::damage`: body zones with face-normal / UV sub-zones and
-      bounds, window zones); open: how hits select zones and what they draw, deformation, detachable parts)
+      bounds, window zones). The damage model is traced and ported (`mc3::carsim::damage`, damage.md "Damage model"):
+      zone selection from collision contact points, the hit spread table, the 0.75 scratch draw threshold, window
+      breaking and full-damage groups. Open: the damaged texture the zone copy reads (table 0x6160CC +8), wiring it
+      into the car draw and collisions (needs the carsim collision path, X-09), deformation and detachable parts)
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:

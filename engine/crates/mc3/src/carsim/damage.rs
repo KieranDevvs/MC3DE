@@ -1,0 +1,251 @@
+//! Car body damage state (damage.md "Damage model"): per-zone dent / scratch amounts, the spread of a hit to the
+//! neighbouring zones (FUN_002C7958), zone selection from the contact points of a collision (FUN_002D2CC8 at
+//! 0x2D3F38..0x2D4190), the window-break rule (FUN_002C7648 / FUN_002C78F8) and the "damage these zones fully"
+//! helpers (FUN_002C7770 / FUN_002C7818). The zones come from the car's `.damage` file (`mc3_assets::damage`).
+//! Drawing a damaged zone (FUN_002C8858: copying the damaged texture's texels inside the zone's sub-zone UV
+//! rectangles into the car texture) is reported through [`DamageState::take_pending`]; the source texture is open.
+
+use glam::Vec3;
+use mc3_assets::damage::Damage;
+
+/// Spread factors of a hit (FUN_002C7958): for each hit zone, `(target zone, factor, scratch too)`; the dent
+/// (and, when flagged, the scratch) amount of the hit, already scaled by 0.5 / 0.35, times the factor is added to the
+/// target and clamped to 1.
+const SPREAD: &[(usize, &[(usize, f32, bool)])] = &[
+    (0, &[(2, 0.4, true), (1, 0.75, true)]),
+    (1, &[(3, 0.4, true), (0, 0.75, true)]),
+    (6, &[(7, 0.6, true), (4, 0.4, true), (8, 0.2, true), (13, 0.2, true), (14, 0.2, true)]),
+    (7, &[(6, 0.6, true), (8, 0.6, true), (13, 0.2, true), (14, 0.2, true), (15, 0.2, true)]),
+    (8, &[(7, 0.6, true), (5, 0.4, true), (6, 0.2, true), (14, 0.2, true), (15, 0.2, true)]),
+    (9, &[(2, 0.33, false), (10, 0.6, true), (11, 0.4, true), (12, 0.2, true)]),
+    (10, &[(3, 0.33, false), (9, 0.6, true), (12, 0.4, true), (11, 0.2, true)]),
+    (11, &[(4, 0.33, false), (9, 0.6, true), (13, 0.4, true), (14, 0.4, true), (10, 0.2, true), (12, 0.2, true), (15, 0.2, true)]),
+    (12, &[(5, 0.33, false), (10, 0.6, true), (15, 0.4, true), (14, 0.4, true), (9, 0.2, true), (11, 0.2, true), (13, 0.2, true)]),
+    (14, &[(7, 0.2, false), (6, 0.1, false), (8, 0.1, false), (13, 0.6, true), (15, 0.6, true)]),
+];
+/// Hits on zones 9..12 scale the amounts by 0x6160F0 / 0x6160F4 (0.5, 0.5) after the zone's own share.
+const SIDE_SCALE: (f32, f32) = (0.5, 0.5);
+/// After a hit, zones 2..5 keep at least 0x6160F8 (0.4) × the dent of zones 9..12.
+const FLOOR: f32 = 0.4;
+const FLOOR_PAIRS: [(usize, usize); 4] = [(2, 9), (3, 10), (4, 11), (5, 12)];
+/// A zone is queued for drawing once its scratch amount reaches 0.75.
+const DRAW_THRESHOLD: f32 = 0.75;
+/// Zone groups at 0x616100 (FUN_002C7770 damages one group fully, FUN_002C7818 all of them).
+pub const GROUPS: [&[usize]; 6] = [&[0, 1], &[1, 3, 5, 8], &[0, 2, 4, 6], &[6, 7, 8, 13, 14, 15], &[9, 10, 11, 12, 14], &[]];
+/// Window `r` breaks when the dents of the zones in row `r` of 0x616190 sum to more than 3 (FUN_002C7648).
+pub const WINDOW_ZONES: [&[usize]; 6] = [&[0, 1, 9, 10], &[1, 3, 5, 10, 12, 15], &[0, 2, 4, 9, 11, 13], &[13, 14, 15, 6, 7, 8], &[], &[]];
+const WINDOW_SUM: f32 = 3.0;
+
+/// One body zone: the `zonebounds` sphere (bounds record +0x20 centre, +0x2C radius) and its amounts (+0x18 dent,
+/// +0x1C scratch).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ZoneState {
+    pub centre: Vec3,
+    pub radius: f32,
+    pub dent: f32,
+    pub scratch: f32,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct DamageState {
+    pub zones: Vec<ZoneState>,
+    /// Car +0x2710 + zone: queued for drawing; +0x2700 + zone: drawn. At least one entry (a car without zones queues
+    /// entry 0, which FUN_002C8858 draws as the whole texture).
+    pub pending: Vec<bool>,
+    pub applied: Vec<bool>,
+    /// Car +0x31F4 + window: queued to break; +0x31E4 + window: broken.
+    pub windows_pending: Vec<bool>,
+    pub windows_broken: Vec<bool>,
+}
+
+impl DamageState {
+    pub fn new(damage: &Damage) -> DamageState {
+        let zones: Vec<ZoneState> = damage
+            .zones
+            .iter()
+            .map(|z| {
+                let (centre, radius) = z.sphere().unwrap_or((Vec3::ZERO, 0.0));
+                ZoneState { centre, radius, ..Default::default() }
+            })
+            .collect();
+        let n = zones.len().max(1);
+        let w = damage.window_zones.len();
+        DamageState { zones, pending: vec![false; n], applied: vec![false; n], windows_pending: vec![false; w], windows_broken: vec![false; w] }
+    }
+
+    /// FUN_002C7730: a zone's dent amount (0 out of range).
+    pub fn dent(&self, zone: usize) -> f32 {
+        self.zones.get(zone).map_or(0.0, |z| z.dent)
+    }
+
+    fn add(&mut self, zone: usize, dent: f32, scratch: f32) {
+        if let Some(z) = self.zones.get_mut(zone) {
+            z.dent = (z.dent + dent).min(1.0);
+            z.scratch = (z.scratch + scratch).min(1.0);
+        }
+    }
+
+    /// FUN_002C7958: hit `zone` with dent / scratch amounts.
+    pub fn hit(&mut self, zone: usize, dent: f32, scratch: f32) {
+        let (mut a, mut b) = (dent * 0.5, scratch * 0.35);
+        if self.zones.is_empty() {
+            self.pending[0] = true;
+            return;
+        }
+        if zone >= self.zones.len() {
+            return;
+        }
+        self.add(zone, a, b);
+        if let Some((_, targets)) = SPREAD.iter().find(|(z, _)| *z == zone) {
+            if (9..=12).contains(&zone) {
+                a *= SIDE_SCALE.0;
+                b *= SIDE_SCALE.1;
+            }
+            for &(t, f, both) in *targets {
+                self.add(t, a * f, if both { b * f } else { 0.0 });
+            }
+        }
+        for (lo, hi) in FLOOR_PAIRS {
+            let floor = self.dent(hi) * FLOOR;
+            if let Some(z) = self.zones.get_mut(lo)
+                && z.dent < floor
+            {
+                z.dent = floor;
+            }
+        }
+        if self.zones[zone].scratch >= DRAW_THRESHOLD && !self.applied[zone] {
+            self.pending[zone] = true;
+        }
+    }
+
+    /// The collision path (FUN_002D2CC8, 0x2D3F38..0x2D4190): `points` are the contact points in car space,
+    /// `before` / `after` the car's damage fraction (object +0x28 / its type +0x0C) around the response
+    /// (FUN_002D41E8), `scratch` the impact's |Δ(v²)| / 10000. Every zone whose sphere holds a point is hit; the
+    /// dent starts as `after − before` and, for a zone less dented than `after`, becomes
+    /// (after − dent) × (0.5 below a fraction of 0.5, else the fraction), carried on to the following zones.
+    pub fn contact(&mut self, points: &[Vec3], before: f32, after: f32, scratch: f32) {
+        let mut dent = after - before;
+        for &p in points {
+            for k in 0..self.zones.len() {
+                let z = self.zones[k];
+                if p.distance(z.centre) < z.radius {
+                    if z.dent < after {
+                        dent = (after - z.dent) * if after < 0.5 { 0.5 } else { after };
+                    }
+                    self.hit(k, dent, scratch);
+                }
+            }
+        }
+    }
+
+    /// FUN_002C7648 / FUN_002C78F8: queue window `r` to break when its zones' dents sum past 3.
+    pub fn check_windows(&mut self) {
+        for (r, zones) in WINDOW_ZONES.iter().enumerate() {
+            let sum: f32 = zones.iter().map(|&z| self.dent(z)).sum();
+            if sum > WINDOW_SUM {
+                self.break_window(r);
+            }
+        }
+    }
+
+    /// FUN_002C78F8.
+    pub fn break_window(&mut self, r: usize) {
+        if self.zones.is_empty() && self.windows_broken.is_empty() {
+            self.pending[0] = true;
+            return;
+        }
+        if r < self.windows_broken.len() && !self.windows_broken[r] && !self.windows_pending[r] {
+            self.windows_pending[r] = true;
+        }
+    }
+
+    /// FUN_002C7770: every not yet drawn zone of `group` takes a full hit (1, 1).
+    pub fn damage_group(&mut self, group: usize) {
+        for &z in GROUPS.get(group).copied().unwrap_or(&[]) {
+            if !self.applied.get(z).copied().unwrap_or(true) {
+                self.hit(z, 1.0, 1.0);
+            }
+        }
+    }
+
+    /// FUN_002C7818: every group.
+    pub fn damage_all(&mut self) {
+        for g in 0..GROUPS.len() {
+            self.damage_group(g);
+        }
+    }
+
+    /// FUN_002C8858: the zones queued for drawing, now marked drawn.
+    pub fn take_pending(&mut self) -> Vec<usize> {
+        let mut out = Vec::new();
+        for k in 0..self.pending.len() {
+            if self.pending[k] {
+                self.pending[k] = false;
+                self.applied[k] = true;
+                out.push(k);
+            }
+        }
+        out
+    }
+
+    /// Any window broken (the car update FUN_002FC880 switches the window shader's parameters).
+    pub fn any_window_broken(&self) -> bool {
+        self.windows_broken.iter().any(|&b| b)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn z350() -> Option<DamageState> {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/vehicle/customdata/vp_350z_04/vp_350z_04.damage");
+        let text = std::fs::read_to_string(p).ok()?;
+        Some(DamageState::new(&mc3_assets::damage::parse(&text).unwrap()))
+    }
+
+    #[test]
+    fn a_hit_spreads_to_its_neighbours() {
+        let Some(mut d) = z350() else { return };
+        d.hit(0, 1.0, 1.0);
+        assert_eq!(d.zones[0].dent, 0.5);
+        assert!((d.zones[0].scratch - 0.35).abs() < 1e-6);
+        assert!((d.zones[1].dent - 0.375).abs() < 1e-6);
+        assert!((d.zones[2].dent - 0.2).abs() < 1e-6);
+        assert!(!d.pending[0]);
+        // Scratch reaches 0.75 on the third hit (0.35 × 3, clamped): only the hit zone is queued, once.
+        d.hit(0, 1.0, 1.0);
+        d.hit(0, 1.0, 1.0);
+        assert_eq!(d.take_pending(), vec![0]);
+        d.hit(0, 1.0, 1.0);
+        assert!(d.take_pending().is_empty());
+    }
+
+    #[test]
+    fn side_hits_scale_their_spread_and_lift_the_floor() {
+        let Some(mut d) = z350() else { return };
+        d.hit(9, 1.0, 1.0);
+        assert_eq!(d.zones[9].dent, 0.5);
+        assert!((d.zones[10].dent - 0.15).abs() < 1e-6);
+        // Zone 2 gets 0.25 × 0.33 from the spread, then the floor 0.4 × zone 9's 0.5.
+        assert!((d.zones[2].dent - 0.2).abs() < 1e-6);
+        assert_eq!(d.zones[2].scratch, 0.0);
+    }
+
+    #[test]
+    fn windows_break_when_their_zones_are_dented() {
+        let Some(mut d) = z350() else { return };
+        d.damage_all();
+        d.check_windows();
+        assert_eq!(&d.windows_pending[..4], &[true; 4]);
+        assert!(!d.windows_pending[4]);
+    }
+
+    #[test]
+    fn contacts_hit_the_zones_around_them() {
+        let Some(mut d) = z350() else { return };
+        let c = d.zones[6].centre;
+        d.contact(&[c], 0.0, 0.2, 0.0);
+        assert!(d.zones[6].dent > 0.0);
+    }
+}

@@ -22,5 +22,51 @@ zone 0 / num_subzones / sub-zones as above; each window sub-zone also gets a UV 
 ```
 
 The 350Z: 16 body zones (front, sides, rear … each split by face direction) and 5 window zones; the UV rectangles
-lie in a 0..1 damage-texture space. How hits select zones and what the UV regions draw (dents, scratches, broken
-glass) is the damage model, F-17 / R-20.
+lie in a 0..1 damage-texture space.
+
+## Damage model (ported: `mc3::carsim::damage`)
+
+Car state: bounds record (0x40 bytes from +0x2300) +0x18 **dent** and +0x1C **scratch** amounts (0..1), +0x20 centre,
++0x2C radius; +0x2710 + zone "queued to draw", +0x2700 + zone "drawn"; +0x31F4 + window "queued to break",
++0x31E4 + window "broken"; +0x1820 the zone being hit.
+
+**Zone selection** (collision response FUN_002D2CC8, 0x2D3F38..0x2D4190). With `before` = object +0x28 / its type
++0x0C read before the response FUN_002D41E8 and `after` the same ratio after it, and `scratch` = |Δ(v²)| / 10000 of
+the impact (0x2D39F4; 0 when that branch is not taken), each contact point (contact list +0x20, stride 0x80) is
+taken into car space (the inverse of the car matrix, FUN_00240B20) and every zone whose sphere holds it is hit.
+The dent amount starts as `after − before`; for a zone whose dent is below `after` it becomes
+`(after − dent) × (after < 0.5 ? 0.5 : after)`, and that value carries over to the next zones and points.
+
+**A hit** (FUN_002C7958, zone k, amounts a, b): a ×= 0.5, b ×= 0.35; zone k gains (a, b); for k in 9..12 both are
+then scaled by 0x6160F0 / 0x6160F4 (0.5, 0.5); the neighbours gain a fraction (clamped to 1 like every add):
+
+| hit | neighbours (factor; † dent only) |
+|---|---|
+| 0 | 2 ×0.4, 1 ×0.75 |
+| 1 | 3 ×0.4, 0 ×0.75 |
+| 6 | 7 ×0.6, 4 ×0.4, 8 / 13 / 14 ×0.2 |
+| 7 | 6 / 8 ×0.6, 13 / 14 / 15 ×0.2 |
+| 8 | 7 ×0.6, 5 ×0.4, 6 / 14 / 15 ×0.2 |
+| 9 | 2 ×0.33†, 10 ×0.6, 11 ×0.4, 12 ×0.2 |
+| 10 | 3 ×0.33†, 9 ×0.6, 12 ×0.4, 11 ×0.2 |
+| 11 | 4 ×0.33†, 9 ×0.6, 13 / 14 ×0.4, 10 / 12 / 15 ×0.2 |
+| 12 | 5 ×0.33†, 10 ×0.6, 15 / 14 ×0.4, 9 / 11 / 13 ×0.2 |
+| 14 | 7 ×0.2†, 6 / 8 ×0.1†, 13 / 15 ×0.6 |
+
+Then zones 2..5 keep a dent of at least 0x6160F8 (0.4) × that of zones 9..12, and zone k is queued to draw when its
+scratch reaches 0.75 and it is not drawn yet. A car without zones queues entry 0 instead.
+
+**Windows** (FUN_002C7648 → FUN_002C7600 / FUN_002C78F8): window r is queued to break when the dents of the zones in
+row r of 0x616190 — {0 1 9 10}, {1 3 5 10 12 15}, {0 2 4 9 11 13}, {13 14 15 6 7 8}, {}, {} — sum to more than 3.
+The car update FUN_002FC880 sets the window shader parameters from +0x13A0 / +0x13B0 when no window is broken and a
+fixed set (FUN_002F79E8 1, the +0x13A0 colour with its saturation capped by 0x616324, …) when one is.
+
+**Full damage**: FUN_002C7770 hits every undrawn zone of group +0x1824 with (1, 1), FUN_002C7818 every group; the
+groups at 0x616100 are {0 1}, {1 3 5 8}, {0 2 4 6}, {6 7 8 13 14 15}, {9 10 11 12 14}, {}.
+
+**Drawing** (FUN_002C8858, from the car update FUN_002C87E0): for each queued zone, the texels inside every
+sub-zone's UV rectangle (u0·W .. (u1 + 0.5/W)·W, likewise v) are copied from a damaged texture — entry
+car +0x1204 (+0x1228 when +0x1224 is set) of the table at 0x6160CC +8 — into the car's texture (+0x1808, locked
+through its vtable +0x60 / +0x64); a car without zones copies the whole texture. The zone is then marked drawn.
+When +0x1223 or +0x1224 is set the queued zones are marked drawn without copying. Open: which texture that table
+entry is (the damaged body image), and deformation / detachable parts (none found in these functions).

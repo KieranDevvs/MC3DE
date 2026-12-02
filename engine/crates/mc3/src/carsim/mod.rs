@@ -11,3 +11,4 @@ pub mod drivetrain;
 pub mod car;
 pub mod arcade;
 pub mod surface;
+pub mod damage;
