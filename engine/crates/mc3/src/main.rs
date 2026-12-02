@@ -536,6 +536,7 @@ struct Game {
     exhaust: Option<exhaust::ExhaustFx>,
     exhaust_texture: Option<(u32, u32, Vec<u8>)>,
     exhaust_layer: Option<mc3_render::DynLayerId>,
+    exhaust_smoke_layer: Option<mc3_render::DynLayerId>,
     nitro_was_firing: bool,
     debris_texture: Option<(u32, u32, Vec<u8>)>,
     /// The variant's particle fog (F-35, `resources/city/<variant>_fog.pck`) and its texture `fx_particlefog_particle`.
@@ -629,6 +630,7 @@ impl Game {
             exhaust: None,
             exhaust_texture: None,
             exhaust_layer: None,
+            exhaust_smoke_layer: None,
             nitro_was_firing: false,
             debris_texture: None,
             fog: None,
@@ -852,7 +854,7 @@ impl Game {
                 let ptx = |n: &str| -> Result<particles::Ptx> { Ok(particles::Ptx::from_tune(&Tune::load(tune_dir.join("vehicle").join(n))?)) };
                 let png = assets.parent().context("no out folder")?.join("png").join("texture").join("fx_carparticles_4x4.png");
                 let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
-                let fx = exhaust::ExhaustFx::new(outlets, ptx("exhaustnitro.ptx")?, ptx("exhaustnitropuff.ptx")?);
+                let fx = exhaust::ExhaustFx::new(outlets, ptx("exhaustsmoke.ptx")?, ptx("exhaustbackfire.ptx")?, ptx("exhaustnitro.ptx")?, ptx("exhaustnitropuff.ptx")?);
                 Ok(Some((fx, (img.width(), img.height(), img.into_raw()))))
             };
             match load_exhaust() {
@@ -1539,6 +1541,10 @@ impl Game {
                     renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba),
                 )
             });
+            // The smoke has BlendSet 0 (FUN_0052ECB8(0): (Cs − Cd)·As + Cd).
+            self.exhaust_smoke_layer = self.exhaust_texture.as_ref().map(|(w, h, rgba)| {
+                renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba)
+            });
             self.exhaust_layer = self.exhaust_texture.as_ref().map(|(w, h, rgba)| {
                 // BlendSet 2 → FUN_0052ECB8(2): Cs·As + Cd.
                 renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba)
@@ -1670,6 +1676,10 @@ impl Game {
             let inv = view.inverse();
             let tris = fx.triangles(self.frame_dt, inv.x_axis.truncate(), inv.y_axis.truncate());
             renderer.set_dynamic_triangles(device, layer, &tris);
+            if let Some(smoke) = self.exhaust_smoke_layer {
+                let tris = fx.smoke_triangles(self.frame_dt, inv.x_axis.truncate(), inv.y_axis.truncate());
+                renderer.set_dynamic_triangles(device, smoke, &tris);
+            }
         }
         // The neon underglow (FUN_002FFD08), from the car's matrix, its hull AABB and its left wheel hubs.
         if let (Some(n), Some((glow_layer, centre_layer)), Some(world), Some(car)) = (&self.neon, self.neon_layers, &self.world, &self.car) {
@@ -2205,11 +2215,15 @@ impl App {
                         (Some(chase), true) => chase.render_position,
                         _ => self.game.fly.position,
                     };
-                    Some(sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance: listener.distance(car_pos), drive: c.sound_drive(), wheels: c.sound_wheels(), exhaust_fx: !(self.game.use_chase && self.game.chase.as_ref().is_some_and(|ch| ch.pov.is_some())), horn: self.last_controls.horn, impacts: std::mem::take(&mut self.game.impacts) })
+                    Some(sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance: listener.distance(car_pos), drive: c.sound_drive(), wheels: c.sound_wheels(), exhaust_fx: !(self.game.use_chase && self.game.chase.as_ref().is_some_and(|ch| ch.pov.is_some())), horn: self.last_controls.horn, impacts: std::mem::take(&mut self.game.impacts), exhaust_outlets: self.game.exhaust.as_ref().map_or(1, |fx| fx.outlets.len() as u32) })
                 }
                 _ => None,
             };
             sound.update(car, dt);
+            // The flame timer drives the exhaust effect's flame particles from the next frame (GU-53).
+            if let Some(fx) = &mut self.game.exhaust {
+                fx.flame = sound.backfire_flame();
+            }
         }
         if dt > 0.0 {
             self.fps += (1.0 / dt - self.fps) * 0.1;

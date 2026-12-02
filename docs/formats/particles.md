@@ -125,7 +125,9 @@ FUN_002F0880) is not traced. Every car-effect emitter uses `fx_carparticles_4x4`
 FUN_001EFAB8(emitter, texture, 4, 4)); `exhaustNitro` has `BlendSet` 2 (FUN_0052ECB8(2): additive). The outlet
 tags are named node records `{ ptr name, bone + 1, ptr }` in the car's geometry pack (350Z: `b0_exhaust0/1` → bones
 114 / 115 `exst0/1` at (±0.40, 0.257, 2.098), turned π about y; the exporter writes every tag's rest frame to
-`extras.mc3.exhaust`). Ported: the nitro and nitro-puff emitters (`exhaust.rs`; GU-53).
+`extras.mc3.exhaust`). Smoke and flames turn only the tune's Velocity (+0x64) into the outlet frame and add the
+body velocity; the nitro emitters also turn VelocityVar (+0x70). Ported: all four emitters (`exhaust.rs`; GU-53),
+the flame count per outlet now taken from the car's outlets for the backfire timer too.
 
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)
 

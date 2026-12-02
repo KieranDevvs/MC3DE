@@ -2,7 +2,11 @@
 //! at the car's exhaust outlets (the `b<n>_exhaust<k>` / `carexhaust<k>` bone frames) and drawn as additive
 //! camera-facing sprites from `fx_carparticles_4x4` (4 × 4 tiles; FUN_002ED250 binds it to every car-effect emitter).
 //!
-//! Not ported: the smoke and backfire-flame emitters, the outlet tables' side-exhaust selection (`UseSideExhaust`),
+//! The smoke (`exhaustSmoke`, BlendSet 0, normal blend) and backfire-flame (`exhaustBackfire`, BlendSet 2) emitters
+//! run from the same frame: the smoke from a random carry that fades out with speed, the flames from the flame timer
+//! the backfire trigger keeps (`engine_sound::Backfire`, read one frame late, GU-53).
+//!
+//! Not ported: the outlet tables' side-exhaust selection (`UseSideExhaust`),
 //! the nitrous colour (the emitter's colour argument; GU-53) and the VU sprite program's exact quad (GU-53).
 
 use crate::particles::{Emitter, Ptx, Sprite};
@@ -19,6 +23,11 @@ pub struct Outlet {
 
 pub struct ExhaustFx {
     pub outlets: Vec<Outlet>,
+    pub smoke: Emitter,
+    pub flames: Emitter,
+    /// Effect +0x74: the smoke carry; +0x78 the flame timer at the start of this frame's spawn loop.
+    pub smoke_carry: f32,
+    pub flame: f32,
     pub nitro: Emitter,
     pub puff: Emitter,
     /// Effect +0x88 / +0x8C.
@@ -45,14 +54,27 @@ impl ExhaustFx {
         if b.is_empty() { pick("carexhaust".into()) } else { b }
     }
 
-    pub fn new(outlets: Vec<Outlet>, nitro: Ptx, puff: Ptx) -> ExhaustFx {
-        ExhaustFx { outlets, nitro: Emitter::new(nitro, 512), puff: Emitter::new(puff, 512), intensity: 0.0, puff_amount: 0.0, firing: false, edge: false }
+    pub fn new(outlets: Vec<Outlet>, smoke: Ptx, flames: Ptx, nitro: Ptx, puff: Ptx) -> ExhaustFx {
+        ExhaustFx {
+            outlets,
+            smoke: Emitter::new(smoke, 512),
+            flames: Emitter::new(flames, 512),
+            smoke_carry: 0.0,
+            flame: 0.0,
+            nitro: Emitter::new(nitro, 512),
+            puff: Emitter::new(puff, 512),
+            intensity: 0.0,
+            puff_amount: 0.0,
+            firing: false,
+            edge: false,
+        }
     }
 
     /// One frame (FUN_002ED808's nitro part). `car`: the car's model → world matrix; `body_velocity`: body +0x40.
     pub fn update(&mut self, car: Mat4, body_velocity: Vec3, dt: f32, rand: &mut GameRand) {
         let rot = Mat3::from_mat4(car);
-        let spawn = |e: &mut Emitter, outlet: &Outlet, count: usize, rand: &mut GameRand| {
+        // `turn_var`: the nitro emitters also turn VelocityVar (+0x70); smoke and flames only Velocity (+0x64).
+        let spawn = |e: &mut Emitter, outlet: &Outlet, count: usize, turn_var: bool, rand: &mut GameRand| {
             if count == 0 {
                 return;
             }
@@ -61,19 +83,39 @@ impl ExhaustFx {
             let r = rot * Mat3::from_cols(outlet.rows[0], outlet.rows[1], outlet.rows[2]);
             let (v, var) = (e.ptx.velocity, e.ptx.velocity_var);
             e.ptx.velocity = r * v + body_velocity;
-            e.ptx.velocity_var = r * var;
+            if turn_var {
+                e.ptx.velocity_var = r * var;
+            }
             e.position = car.transform_point3(outlet.position);
             e.spawn(count, rand);
             e.ptx.velocity = v;
             e.ptx.velocity_var = var;
         };
+        // Smoke: carry += dt·30·(1 − min(|v| / 5, 1))·rand; past 1, one particle per outlet (only Velocity turned).
+        let k = 1.0 - (body_velocity.length() / 5.0).min(1.0);
+        self.smoke_carry += dt * 30.0 * k * (rand.next() & 0x7FFF) as f32 * (1.0 / 32768.0);
+        if 1.0 < self.smoke_carry {
+            self.smoke_carry -= 1.0;
+            for o in self.outlets.clone() {
+                spawn(&mut self.smoke, &o, 1, false, rand);
+            }
+        }
+        // Backfire flames: per outlet ⌊timer·30·dt·30⌋ particles, the timer losing 9·dt after each outlet.
+        let mut t = self.flame;
+        if t != 0.0 {
+            for o in self.outlets.clone() {
+                let count = ((t * 30.0) * dt * 30.0).max(0.0) as usize;
+                spawn(&mut self.flames, &o, count, false, rand);
+                t -= dt * 9.0;
+            }
+        }
         if self.firing {
             self.intensity = 1.0;
         }
         if self.intensity != 0.0 {
             let count = ((self.intensity * 5.0) * dt * 30.0) as usize;
             for o in self.outlets.clone() {
-                spawn(&mut self.nitro, &o, count, rand);
+                spawn(&mut self.nitro, &o, count, true, rand);
             }
             self.intensity = (self.intensity - dt * 4.5).clamp(0.0, 1.0);
         }
@@ -84,18 +126,27 @@ impl ExhaustFx {
         if self.puff_amount != 0.0 {
             let count = ((self.puff_amount * 30.0) * dt * 30.0) as usize;
             for o in self.outlets.clone() {
-                spawn(&mut self.puff, &o, count, rand);
+                spawn(&mut self.puff, &o, count, true, rand);
             }
             self.puff_amount = (self.puff_amount - dt * 9.0).clamp(0.0, 1.0);
         }
+        self.smoke.update(dt, rand);
+        self.flames.update(dt, rand);
         self.nitro.update(dt, rand);
         self.puff.update(dt, rand);
     }
 
-    /// The live sprites of both emitters as billboards.
+    /// The smoke's sprites (normal blend).
+    pub fn smoke_triangles(&self, dt: f32, right: Vec3, up: Vec3) -> Vec<DynTri> {
+        let mut out = Vec::new();
+        billboards(&self.smoke.sprites(dt), right, up, 4, 4, &mut out);
+        out
+    }
+
+    /// The additive emitters' sprites (flames, nitro, nitro puff).
     pub fn triangles(&self, dt: f32, right: Vec3, up: Vec3) -> Vec<DynTri> {
         let mut out = Vec::new();
-        for e in [&self.nitro, &self.puff] {
+        for e in [&self.flames, &self.nitro, &self.puff] {
             billboards(&e.sprites(dt), right, up, 4, 4, &mut out);
         }
         out
@@ -117,5 +168,49 @@ pub fn billboards(sprites: &[Sprite], right: Vec3, up: Vec3, cols: u32, rows: u3
         let c = crate::markers::gs_half(Vec4::new(s.color.x, s.color.y, s.color.z, 0.0), s.color.w);
         out.push(DynTri { corners: [p[0], p[1], p[2]], uv: [uv[0], uv[1], uv[2]], colors: [c; 3] });
         out.push(DynTri { corners: [p[2], p[1], p[3]], uv: [uv[2], uv[1], uv[3]], colors: [c; 3] });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mc3_assets::tune::Tune;
+
+    fn ptx(name: &str) -> Option<Ptx> {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/vehicle").join(name);
+        Tune::load(p).ok().map(|t| Ptx::from_tune(&t))
+    }
+
+    #[test]
+    fn exhaust_emitters_follow_the_traced_rules() {
+        let (Some(s), Some(f), Some(n), Some(p)) = (ptx("exhaustsmoke.ptx"), ptx("exhaustbackfire.ptx"), ptx("exhaustnitro.ptx"), ptx("exhaustnitropuff.ptx")) else { return };
+        let tags = vec![("b0_exhaust0".to_string(), [-1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0, -0.4, 0.26, 2.1]), ("b0_exhaust1".to_string(), [-1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0, 0.4, 0.26, 2.1])];
+        let outlets = ExhaustFx::outlets_for(&tags, 0);
+        assert_eq!(outlets.len(), 2);
+        let mut fx = ExhaustFx::new(outlets, s, f, n, p);
+        let mut rand = GameRand::new(1);
+        // Idle: smoke builds up (about 15 per second per outlet on average).
+        for _ in 0..60 {
+            fx.update(Mat4::IDENTITY, Vec3::ZERO, 1.0 / 60.0, &mut rand);
+        }
+        assert!(!fx.smoke.particles.is_empty());
+        assert!(fx.flames.particles.is_empty() && fx.nitro.particles.is_empty());
+        // Above 5 m/s no new smoke.
+        let before = fx.smoke_carry;
+        fx.update(Mat4::IDENTITY, Vec3::new(0.0, 0.0, -10.0), 1.0 / 60.0, &mut rand);
+        assert_eq!(fx.smoke_carry, before);
+        // A flame (timer 1): ⌊1·30·(1/60)·30⌋ = 15 particles at the first outlet, fewer at the second.
+        fx.flame = 1.0;
+        fx.update(Mat4::IDENTITY, Vec3::ZERO, 1.0 / 60.0, &mut rand);
+        assert!(fx.flames.particles.len() >= 15);
+        // Nitro: ⌊5·(1/60)·30⌋ = 2 per outlet, and a puff of 15 per outlet on the edge.
+        fx.firing = true;
+        fx.edge = true;
+        fx.update(Mat4::IDENTITY, Vec3::ZERO, 1.0 / 60.0, &mut rand);
+        assert_eq!(fx.nitro.particles.len(), 4);
+        // (Particles whose random life is very short are freed in the same update.)
+        assert!((20..=30).contains(&fx.puff.particles.len()), "{}", fx.puff.particles.len());
+        // The outlet turned π about y sends the tune's −z velocity backwards (+z).
+        assert!(fx.nitro.particles.iter().all(|q| q.velocity.z > 0.0));
     }
 }

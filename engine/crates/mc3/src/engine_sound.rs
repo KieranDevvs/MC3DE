@@ -308,6 +308,8 @@ pub struct Backfire {
     pub flame: f32,
     /// vehAudio +0x16: a flame fired since the last audio update.
     pub pending: bool,
+    /// The flame timer the effect's spawn loop starts from this frame (before its per-outlet decrements).
+    pub flame_drawn: f32,
 }
 
 /// Effect +0x80 / +0x84: the meter's fall and rise rates (constructor at 0x2ECF80; no other writer).
@@ -316,7 +318,7 @@ const BACKFIRE_METER_RISE: f32 = 1.0;
 
 impl Backfire {
     pub fn new(data: BackfireAudio) -> Self {
-        Backfire { data, meter: 0.0, flame: 0.0, pending: false }
+        Backfire { data, meter: 0.0, flame: 0.0, pending: false, flame_drawn: 0.0 }
     }
 
     /// One game frame of the flame trigger. `ratio` = engine torque / torque at OptRPM (engine +0x10 / +0x14, signed),
@@ -335,6 +337,7 @@ impl Backfire {
             self.flame = 1.0;
             self.pending = true;
         }
+        self.flame_drawn = self.flame;
         if self.flame != 0.0 {
             self.flame -= dt * 9.0 * outlets as f32;
         }

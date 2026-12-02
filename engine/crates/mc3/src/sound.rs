@@ -968,6 +968,8 @@ pub struct CarSoundState {
     pub wheels: Option<[WheelInput; 4]>,
     /// The exhaust effect runs: false for the viewed car while the POV view hides its body (FUN_002ED6C8).
     pub exhaust_fx: bool,
+    /// The car's exhaust outlets (GU-34; the exhaust effect's loop count), at least 1.
+    pub exhaust_outlets: u32,
     /// HORN held.
     pub horn: bool,
     /// Collision hits since the last sound update: (force, scraping), from `Car::impacts`.
@@ -1097,6 +1099,11 @@ impl GameAudio {
         GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, fx_rand: GameRand::shared(), music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0 }
     }
 
+    /// The exhaust flame timer this frame's spawn loop starts from (FUN_002ED808 +0x78), for the flame particles.
+    pub fn backfire_flame(&self) -> f32 {
+        self.backfire.as_ref().map_or(0.0, |(b, _, _)| b.flame_drawn)
+    }
+
     pub fn update(&mut self, car: Option<CarSoundState>, dt: f32) {
         // The SCREAM sequencer clock (240 ticks per second, SCREAM.IRX's IOP timer).
         self.scream_accum += dt.clamp(0.0, 1.0) * scream::TICK_RATE as f32;
@@ -1147,7 +1154,7 @@ impl GameAudio {
             if car.exhaust_fx {
                 let rand = &mut self.fx_rand;
                 rand.next(); // the smoke puff draw that precedes the trigger each frame
-                b.flame_step(d.torque_ratio, d.backfire_chance, EXHAUST_OUTLETS, crate::engine_sound::GAME_DT, &mut || rand.next());
+                b.flame_step(d.torque_ratio, d.backfire_chance, car.exhaust_outlets.max(EXHAUST_OUTLETS), crate::engine_sound::GAME_DT, &mut || rand.next());
             }
             let out = b.audio_step(d.throttle, d.rpm, drone.playing(&self.audio));
             if let Some(v) = out.pop {
@@ -1222,7 +1229,7 @@ impl GameAudio {
             speed = if t < 6.0 { (speed + 7.0 * dt).min(40.0) } else if t < 9.5 { speed - 3.0 * dt } else { 0.0 };
             // A scripted wall hit when the car stops at 9.5 s (impulse = 1400 kg × speed lost).
             let impacts = if 9.5 <= t && !hit { hit = true; vec![(1400.0 * before, false)] } else { Vec::new() };
-            game.update(Some(CarSoundState { speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, exhaust_fx: true, horn: false, drive: None, wheels: None, impacts }), dt);
+            game.update(Some(CarSoundState { speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, exhaust_fx: true, exhaust_outlets: 1, horn: false, drive: None, wheels: None, impacts }), dt);
             pcm.extend(game.audio.render_offline(dt, rate));
         }
         let mut bytes = Vec::with_capacity(44 + pcm.len() * 2);
