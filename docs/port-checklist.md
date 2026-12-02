@@ -1119,7 +1119,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 10. AI (`AI`)
 
-- [ ] AI-01 Road network/navigation from `.graph`/`.ait`/`.aib`
+- [x] AI-01 Road network/navigation from `.graph`/`.ait`/`.aib`: the `<city>_city.aib` road graph is decoded and drives
+      the engine's navigation (`mc3_assets::roadgraph`: curves, lanes, signals, routing and `plan_route`, the nearest-edge
+      search; used by the traffic (AI-02), the trains and the route planner); the `.ait` files are the reflector and
+      trash rails (reflectors.md, particles.md, ported); `<city>.graph` is the pedestrian sidewalk graph (vertex /
+      normal arrays, 491 `GraphNode` polygons of type sidewalk / corner / alcove / wall with their `Connection` edges
+      and one user float each in Atlanta) and goes with the pedestrians (AI-05; its reader is not located: the keyword
+      strings at 0x6672C4.. have no direct references). Remaining road-graph fields: F-38
 - [ ] AI-02 Traffic spawning, density, lane following, reactions (partial 2026-12-02: traced (traffic.md) and ported
       in `mc3::traffic`: pools per density row with each `.vehicle` `SpeedCoeff`, the road area from the name prefix,
       the area-weighted pool pick, edge placement (flags, kinds 4 / 5, 0.08 cars per metre, positions every 10 m,
