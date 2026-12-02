@@ -1234,7 +1234,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       with the `biketires` tyre (GU-33 for the size). Blocked: what keeps a two-wheeler upright on the ground is not
       found (car-definition.md "Bikes" lists what was ruled out), so bikes are not run in the engine yet; the
       conservative choice is to leave them on the "car has 0 tyres" error rather than invent a balance controller at owner +0x15C (vehicle-physics.md), the bike arcade paths, the bike export)
-- [ ] V-10 Performance upgrades affecting physics (engine, tyres, nitrous, suspension, etc.)
+- [ ] V-10 Performance upgrades affecting physics (engine, tyres, nitrous, suspension, etc.) (finding 2026-12-02:
+      the stock / max tune blend t = max(0, (s8)carcfg +0xDD / 100) is not a carcfg key; +0xDD is written only by the
+      carcfg reset FUN_004ADC38 (0xFF → t = 0), the carcfg copy FUN_004ADD90 and the setter FUN_004ADD20, whose five
+      callers are the race opponent set-up (`ModValue`, 0x3D48D0 / 0x3D7330 / 0x3D78C0) and the AI scaling (0x3E87F8 /
+      0x3F67E4), so the player car always drives the stock tunes, as ported; how the garage's performance parts
+      change the player's physics is not traced)
 - [ ] V-11 All ~90 player vehicles drivable (cars, SUVs, bikes, choppers) incl. DUB editions (partial: batch test
       (`scratch`-style run of every `vp_*.dat`: export, then 2 s full throttle from the Atlanta garage spawn):
       94 player vehicles; 79 drive with carsim (e.g. Viper 94 km/h, Zonda 116 km/h after 2 s); the 15 two-wheelers
