@@ -951,7 +951,7 @@ impl Game {
                                 if route.is_none() {
                                     log::warn!("opponent {vp}: no route; heading for the checkpoints");
                                 }
-                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), progress, rubber_band, route });
+                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -1639,8 +1639,13 @@ impl Game {
             step_controls.shift_up = false;
             step_controls.shift_down = false;
             let v_before = world.physics.bodies[car.chassis].linvel();
+            let opp_before: Vec<Vec3> = self.opponents.iter().map(|o| world.physics.bodies[o.car.chassis].linvel()).collect();
             world.physics.step();
             self.impacts.extend(car.impacts(world, v_before));
+            for (o, v) in self.opponents.iter_mut().zip(opp_before) {
+                let hits = o.car.impacts(world, v);
+                o.impacts.extend(hits);
+            }
             car.collide(world, v_before);
             lap(2, &mut self.profile);
             self.accumulator -= PHYSICS_DT;
@@ -2450,7 +2455,7 @@ impl App {
                 let states: Vec<sound::OpponentSoundState> = self
                     .game
                     .opponents
-                    .iter()
+                    .iter_mut()
                     .map(|o| {
                         let p = o.car.pose(w).w_axis.truncate();
                         sound::OpponentSoundState {
@@ -2460,6 +2465,7 @@ impl App {
                             listener_pan: sound::listener_pan(pan_origin, hear, right, p),
                             drive: o.car.sound_drive(),
                             wheels: o.car.sound_wheels(),
+                            impacts: std::mem::take(&mut o.impacts),
                         }
                     })
                     .collect();
@@ -2772,6 +2778,8 @@ struct OpponentCar {
     driver: ai_driver::Driver,
     /// The vehicle pack name (`vp_…`), for its sounds.
     vp: String,
+    /// Contact hits since the sound last took them (force, scraping).
+    impacts: Vec<(f32, bool)>,
     /// The racer's own checkpoint record (the AI tests, wide flag set) and rubber band.
     progress: race::RaceProgress,
     rubber_band: ai_driver::RubberBand,

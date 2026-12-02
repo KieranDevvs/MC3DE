@@ -831,6 +831,8 @@ struct CollisionSound {
     tiers: Vec<ToneSet>,
     explode: ToneSet,
     scrape: ToneSet,
+    /// The mixer group's volume (Player Car Impact for the player, the car's group otherwise).
+    group_volume: f32,
 }
 
 impl CollisionSound {
@@ -843,12 +845,27 @@ impl CollisionSound {
             t
         };
         let tiers = data.tiers.iter().map(|t| mixed(banks.tones(&t.sound_name, "Impacts_1"))).collect();
-        CollisionSound { tiers, explode: mixed(banks.tones(&data.explode_sound, "Impacts_1")), scrape: mixed(banks.tones(&data.scrape_sound, "Impacts_1")), model: ImpactSound::new(data) }
+        CollisionSound { tiers, explode: mixed(banks.tones(&data.explode_sound, "Impacts_1")), scrape: mixed(banks.tones(&data.scrape_sound, "Impacts_1")), model: ImpactSound::new(data), group_volume: PLAYER_CAR_IMPACT_GROUP_VOLUME }
+    }
+
+    /// FUN_002CFB40: with the audio object's +0x10 set (the AI's FUN_002CF530(obj, 1, 1, 0)) the impact object takes the
+    /// car's own group instead of manager +0x3C.
+    fn set_group(&mut self, mix: u8, volume: f32) {
+        self.group_volume = volume;
+        for t in self.tiers.iter_mut().chain([&mut self.explode, &mut self.scrape]) {
+            t.mix = mix;
+        }
+    }
+
+    fn stop(&mut self, audio: &Audio) {
+        for t in self.tiers.iter_mut().chain([&mut self.explode, &mut self.scrape]) {
+            t.stop(audio);
+        }
     }
 
     fn update(&mut self, audio: &Audio, velocity: f32, distance: f32) {
         let out = self.model.update(velocity);
-        let g = PLAYER_CAR_IMPACT_GROUP_VOLUME;
+        let g = self.group_volume;
         if let Some((i, vol)) = out.impact {
             let t = &self.model.data.tiers[i];
             let gain = engine_sound::attenuation(distance, t.near_distance, t.far_distance) * g;
@@ -1058,11 +1075,14 @@ pub struct GameAudio {
 struct OpponentSound {
     engine: Option<EngineSound>,
     tyres: Option<TyreSound>,
+    collisions: Option<CollisionSound>,
     step_accum: f32,
+    /// Hits waiting for the next game frame.
+    pending: Vec<(f32, bool)>,
 }
 
 /// One opponent's per-frame sound inputs.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct OpponentSoundState {
     pub speed: f32,
     pub throttle: f32,
@@ -1070,6 +1090,8 @@ pub struct OpponentSoundState {
     pub listener_pan: f32,
     pub drive: Option<DriveState>,
     pub wheels: Option<[WheelInput; 4]>,
+    /// Contact hits since the last update (force, scraping), as the player's.
+    pub impacts: Vec<(f32, bool)>,
 }
 
 /// Per-frame car state the sounds follow.
@@ -1259,11 +1281,16 @@ impl GameAudio {
             t.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
             t
         });
+        let collisions = loaded.as_ref().and_then(|(_, va)| va.impact.clone()).map(|i| {
+            let mut c = CollisionSound::new(i, &mut self.banks);
+            c.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
+            c
+        });
         let engine = loaded.map(|(mut e, _)| {
             e.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
             e
         });
-        self.opponent_engines.push(OpponentSound { engine, tyres, step_accum: 0.0 });
+        self.opponent_engines.push(OpponentSound { engine, tyres, collisions, step_accum: 0.0, pending: Vec::new() });
     }
 
     /// Drives each opponent's engine voices from its car sim, attenuated, Doppler-shifted and panned from the
@@ -1276,11 +1303,19 @@ impl GameAudio {
             }
             // The tyre model runs once per 1/60 s game frame, as the player's.
             o.step_accum = (o.step_accum + dt).min(0.25);
+            o.pending.extend(st.impacts.iter().copied());
             while crate::engine_sound::GAME_DT <= o.step_accum {
                 o.step_accum -= crate::engine_sound::GAME_DT;
                 if let (Some(t), Some(wheels)) = (&mut o.tyres, &st.wheels) {
                     let x = o.engine.as_ref().map(|e| e.model.x).unwrap_or(0.0);
                     t.update(&self.audio, wheels, st.speed.abs(), x, st.listener_distance);
+                }
+                if let Some(c) = &mut o.collisions {
+                    // The hits go to the first game frame, as the player's pending impacts.
+                    for (force, scraping) in o.pending.drain(..) {
+                        c.model.hit(force, scraping);
+                    }
+                    c.update(&self.audio, st.speed.abs(), st.listener_distance);
                 }
             }
         }
@@ -1295,6 +1330,9 @@ impl GameAudio {
             }
             if let Some(t) = &mut o.tyres {
                 t.stop(&self.audio);
+            }
+            if let Some(c) = &mut o.collisions {
+                c.stop(&self.audio);
             }
         }
         self.opponent_engines.clear();
