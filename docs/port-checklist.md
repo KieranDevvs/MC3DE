@@ -391,9 +391,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       255 / 128. The player car's rig is FUN_00258750(`mAmbientVehicleModifier` (manager +0x90 = parFileIO +0x50),
       manager, rig, car, 3) (0x22B7E8). The engine computes it each frame (`Frame::car_rig`) and lights the carpaint
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
-- [ ] GU-43 Cutscene camera near / far: the engine's cutscene camera (F-51) uses the chase tune's camera near / far
-      (0.5 / 20000 without one). FUN_00313390 hands the camera callback (+4) only (fov, focal, aperture); which
-      camera object receives it and its clip planes (the unused `ClipNear:` / `ClipFar:` fields) is not traced
+- [x] GU-43 Cutscene camera near / far: resolved 2026-12-02. The scene camera's callback is FUN_0026C550 (stored at
+      0x26D028): it copies the 4 × 3 matrix into the cutscene manager's camera (DAT_00615BC8 +4, a root camera
+      FUN_0031EC58 with near 0.5 and far 600; its vtable 0x625568 overrides only stubs) and sets FOV +0x88 =
+      fov × 0.734867. The engine uses those (`cutscene::CAMERA_*`)
 - [x] GU-37 Reflect texgen V sign: resolved 2026-12-02. Program 14's clip space is mem 4..7 × 12..15, the same
       view-projection program 21 offsets in clip xy by the projection's [0][0] / [1][1] (corner table, vu1.md); the
       projection FUN_005311F0 is GL-style with [1][1] = +1 / tan (camera.md), so clip y is up as in the engine's NDC and
@@ -748,7 +749,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       audio sync; ported: `mc3_assets::cutscene` parses every `cast.cs` / `events.cs`, `mc3::cutscene` plays the scene
       clock, events (startup, timed, the parked `ENDSCENE`, `GENERIC` strings) and the camera (cast.ian frames or the
       quantized ANI1 curves, nearest frame, placement), `--cutscene NAME --cutscene-at p,d`; actors' skeleton poses,
-      the race hook and near / far (GU-43) open)
+      the race hook open; the camera's clip planes and FOV scale, GU-43)
 - [x] F-52 Camera tracks (`.camtrackcs` 496: chase cams per car), POV cams (`.campovcs` 94), `tune/camera`:
       chase (ported), POV and `camfx` field registrations traced (camera.md); POV / shake behaviour is X-17
 - [ ] F-53 Rider and ped animation sets, ragdoll setup (`ped_ragdoll.phys`, `.rag`) (partial: `.rag` / `.flex`

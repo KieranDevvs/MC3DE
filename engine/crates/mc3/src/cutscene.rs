@@ -39,14 +39,23 @@ impl Frames {
     }
 }
 
-/// The cutscene camera's output: world position, rotation rows (x, y, z; it looks along −z) and vertical field of
-/// view in degrees.
+/// The cutscene camera's output: world position, rotation rows (x, y, z; it looks along −z) and the field of view
+/// FUN_00313390 computes (degrees). The receiver FUN_0026C550 (installed at 0x26D028 as the scene camera's callback)
+/// copies the matrix into the cutscene manager's camera (DAT_00615BC8 +4, a root camera FUN_0026D0D0 →
+/// FUN_0031EC58: near 0.5, far 600, its vtable 0x625568 overriding only stubs) and sets its FOV +0x88 =
+/// fov · 0.734867, the vertical FOV of the projection (`CAMERA_FOV_SCALE`, camera.md).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CameraView {
     pub position: Vec3,
     pub rows: [Vec3; 3],
     pub fov: f32,
 }
+
+/// FUN_0026C550: camera FOV +0x88 = the cutscene fov × this.
+pub const CAMERA_FOV_SCALE: f32 = 0.734867;
+/// The cutscene manager's camera (FUN_0031EC58 root values): near +0x8C, far +0x90.
+pub const CAMERA_NEAR: f32 = 0.5;
+pub const CAMERA_FAR: f32 = 600.0;
 
 pub struct Cutscene {
     pub name: String,

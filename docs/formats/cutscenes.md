@@ -65,6 +65,10 @@ FUN_00313298 sets scene +0xC's animation and phase):
   2·atan((aperture / 2) / (focal × 0.03937)) in degrees (FUN_0041CBD8 = atan), e.g. 35 mm and 1.417 in give 54.4°
   (observed ranges 20..60 mm and 1.26..1.42 in); the camera callback (+4) receives (fov, focal, aperture);
 - values 8 / 9 are unused (0xCDCDCDCD fill). The three header floats are not read here.
+- the callback is FUN_0026C550 (installed at 0x26D028 when the manager creates the scene): while the manager
+  (DAT_00615BC8) is active (+0x18) it copies the 4 × 3 matrix (rotation rows and position) into the manager's camera
+  (+4, FUN_0026D0D0: a root camera FUN_0031EC58 — near 0.5, far 600 — whose vtable 0x625568 differs from the root's
+  0x6284F8 only in stubs) and sets its FOV +0x88 = fov × 0.734867, which the projection uses as the vertical FOV.
 - **Where a cutscene is placed** (scene +0x10BE0, a 3 × 4 matrix, identity at construction FUN_00311CF8): FUN_0026CD48
   (owner, position, direction) stores the position at +0x10C04 and builds the rotation with FUN_002410D8 from the
   direction (the frame z = −normalize(direction), x = normalize(z.z, 0, −z.x), y = z × x, as the paint camera's

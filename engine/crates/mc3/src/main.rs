@@ -1309,10 +1309,10 @@ impl Game {
 
     /// Projection, view and eye position of the active camera (chase or fly).
     fn camera_matrices(&self, aspect: f32) -> (glam::Mat4, glam::Mat4, Vec3) {
-        // The cutscene camera looks along its −z row with its y row up; near / far: the chase tune's (GU-43).
+        // The cutscene manager's camera (FUN_0026C550): looks along its −z row with its y row up.
         if let Some(v) = self.cutscene.as_ref().and_then(|c| c.view) {
-            let (near, far) = self.chase.as_ref().map_or((0.5, 20000.0), |c| (c.tune.camera_near, c.tune.camera_far));
-            return (camera::perspective_rh(v.fov.to_radians(), aspect, near, far), camera::look_to_rh(v.position, -v.rows[2], v.rows[1]), v.position);
+            let fov = (v.fov * cutscene::CAMERA_FOV_SCALE).to_radians();
+            return (camera::perspective_rh(fov, aspect, cutscene::CAMERA_NEAR, cutscene::CAMERA_FAR), camera::look_to_rh(v.position, -v.rows[2], v.rows[1]), v.position);
         }
         match (&self.chase, self.use_chase) {
             (Some(chase), true) if self.cam_blend.is_some() => {
