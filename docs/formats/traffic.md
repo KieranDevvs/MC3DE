@@ -151,6 +151,20 @@ when a distance is below pool +0x270 + the object's radius (its +0x20 vt+0x14) +
 (FUN_00220BB8(pool +0x5C, slot)), and FUN_00224748(t, car, edge, byte) puts it on the edge; returns its index
 (FUN_0022D970) or −1.
 
+**Car start FUN_00224748(t, car, edge, byte)** (fields of the 0x230-byte traffic car): +0x108 = the edge; the next
+edge (+0x10C) is chosen by FUN_00224D70 (start refused when there is none); +0x17A = 0 with probability 0.6, else
+1 + `rand % 3` (both from the shared rand DAT_006D5558); FUN_00223A90 / FUN_00224FC8 set up the car for the edge and
+pool; +0xFC = t, +0xD4 / +0xE0 = the point and tangent at t (FUN_0022A940), +0x100 = 1 / |tangent| (so t advances by
+distance × +0x100 / length), +0xE0 normalised; FUN_00224418 builds the pose: forward (+0x58) = −tangent, side / up
+from it, position (+0x64) = the point − tangent × pool +0x298; the car goes into the object grid (FUN_004FF8F0) and
+the pool's in-use list (FUN_00220D10); flags cleared, +0xCC = the clock DAT_0070E524, **+0x178 = byte % 8** (one of
+the eight `BodyColorTune` colours), +0xC4 = 0, +0xEC = DAT_006B9EBC × 4, then FUN_00224A38.
+
+**Next edge FUN_00224D70:** among the end vertex's outgoing edges (FUN_00501840), skipping flag 0x20 (and flag 0x2
+unless car +0xB4 is set), the one with the highest **free capacity** length × 0.1 × road +0x20 (FUN_005041C8) −
+edge +0x06 × 0.1 (threshold −FLT_MAX); a single outgoing edge is taken as is; when all are skipped, the first
+usable one in order. A refused edge (flag 0x20, or 0x2 without +0xB4) cannot start a car.
+
 **Limits.** DAT_00619B10 is the session: +0x50 the local player count, +0x108 the network-game flag
 (FUN_004B7218, audio.md / camera.md), +0x08 a mode (2 selects the +0x70 / +0x7C entries; not identified). So the
 active-car limit is 1000 with one player (in effect the pools, 33–51 cars) and 56 with two; 76 / 50 in mode 2;
@@ -160,7 +174,7 @@ they reach the spawner is not traced.
 
 ## Open
 
-Session +0x08, how the race density option / `AmbientDensity` scale the spawner, the car AI after spawning
-(FUN_00224748, the slot state machine FUN_00230330: states 1 → 2 / 3, 3 → 4 / 6,
+Session +0x08, how the race density option / `AmbientDensity` scale the spawner, the per-frame driving (speed, lane
+changes, signals, avoidance; DAT_006B9EBC; the slot state machine FUN_00230330: states 1 → 2 / 3, 3 → 4 / 6,
 6 → 7 / 9), the engine port of the spawner (AI-02) and the ped system (X-11); `va_bus_t`'s missing tune; the ambient shaders'
 rendering (R-13).
