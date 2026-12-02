@@ -1,0 +1,277 @@
+//! Car paint (customisation.md "Paint values"): the `mcCarPaintJob` tunes of `resources/vehicle/decal.pck`
+//! (vtable 0x7A2CE8, 0x48 bytes), the car's choice from its `.carcfg`, and the 256 × 256 paint map the carpaint
+//! shader samples (FUN_002CE830 without the reflected city lights).
+//!
+//! Job layout: +0x04 name, +0x18 `m_numGradients`, +0x1C → 8 × { `m_startPos` i32, `m_color` vec3 } (stride 0x10),
+//! +0x20 `m_paintType`, +0x24 `m_metallicPaintHilightScale`, +0x28 `m_gradientHighlightSize`, +0x2C
+//! `m_paintColor1`, +0x38 `m_mShift`, +0x44 / +0x45 `m_additiveHilight` / `m_additivePaint`. Root +0x48..+0x5C point
+//! at the six job arrays by `PaintType`, root +0x60..+0x74 their counts (FUN_002CC4A0 / FUN_002CBA10).
+
+use crate::vinyl::{VinylPacks, color_wheel};
+use anyhow::{Context, Result, ensure};
+
+const BASE: u32 = 0x0680_0000 - 0x80;
+pub const PAINT_JOB_VTABLE: u32 = 0x007A_2CE8;
+/// The paint map's size (DAT_00616224 / DAT_00616228, FUN_002CD0E0).
+pub const MAP_SIZE: usize = 256;
+/// The base ramp image's size (FUN_00523138(64, 64, 5, 0), FUN_002F6E80).
+pub const RAMP_SIZE: usize = 64;
+/// The paint-type table's sprite inset (0x6BE8E0 +0x18 per type, filled by FUN_002CBA38).
+pub const INSET: [i32; 6] = [96, 26, 96, 26, 52, 0];
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PaintJob {
+    pub name: String,
+    /// (`m_startPos`, `m_color`) for `m_numGradients` stops.
+    pub gradients: Vec<(i32, [f32; 3])>,
+    pub paint_type: i32,
+    pub hilight_scale: f32,
+    pub highlight_size: i32,
+    pub color1: [f32; 3],
+    pub m_shift: [f32; 3],
+    pub additive_hilight: bool,
+    pub additive_paint: bool,
+}
+
+impl Default for PaintJob {
+    /// The constructor FUN_002CBA38's values.
+    fn default() -> PaintJob {
+        PaintJob {
+            name: String::new(),
+            gradients: vec![(0, [0.0; 3]); 3],
+            paint_type: 0,
+            hilight_scale: 1.25,
+            highlight_size: 8,
+            color1: [0.3, 0.0, 0.0],
+            m_shift: [0.0; 3],
+            additive_hilight: false,
+            additive_paint: true,
+        }
+    }
+}
+
+fn u32_at(b: &[u8], o: usize) -> Result<u32> {
+    Ok(u32::from_le_bytes(b.get(o..o + 4).context("read past the end")?.try_into()?))
+}
+fn f32_at(b: &[u8], o: usize) -> Result<f32> {
+    Ok(f32::from_bits(u32_at(b, o)?))
+}
+fn vec3(b: &[u8], o: usize) -> Result<[f32; 3]> {
+    Ok([f32_at(b, o)?, f32_at(b, o + 4)?, f32_at(b, o + 8)?])
+}
+
+impl PaintJob {
+    fn read(pck: &[u8], o: usize) -> Result<PaintJob> {
+        ensure!(u32_at(pck, o)? == PAINT_JOB_VTABLE, "not a paint job at {o:#x}");
+        let name_at = (u32_at(pck, o + 4)? - BASE) as usize;
+        let t = pck.get(name_at..).context("name past the end")?;
+        let name = String::from_utf8_lossy(&t[..t.iter().position(|&c| c == 0).context("unterminated name")?]).into_owned();
+        let n = u32_at(pck, o + 0x18)? as usize;
+        ensure!(n <= 8, "{name}: {n} gradients");
+        let stops = (u32_at(pck, o + 0x1C)? - BASE) as usize;
+        let gradients = (0..n).map(|k| Ok((u32_at(pck, stops + k * 16)? as i32, vec3(pck, stops + k * 16 + 4)?))).collect::<Result<_>>()?;
+        Ok(PaintJob {
+            name,
+            gradients,
+            paint_type: u32_at(pck, o + 0x20)? as i32,
+            hilight_scale: f32_at(pck, o + 0x24)?,
+            highlight_size: u32_at(pck, o + 0x28)? as i32,
+            color1: vec3(pck, o + 0x2C)?,
+            m_shift: vec3(pck, o + 0x38)?,
+            additive_hilight: pck[o + 0x44] != 0,
+            additive_paint: pck[o + 0x45] != 0,
+        })
+    }
+
+    /// The six preset groups (root +0x48 + 4·type, counts at root +0x60 + 4·type).
+    pub fn groups(packs: &VinylPacks) -> Result<Vec<Vec<PaintJob>>> {
+        let pck = packs.pck();
+        (0..6)
+            .map(|t| {
+                let arr = (u32_at(pck, 0x80 + 0x48 + t * 4)? - BASE) as usize;
+                let n = u32_at(pck, 0x80 + 0x60 + t * 4)? as usize;
+                (0..n).map(|k| PaintJob::read(pck, arr + k * 0x48)).collect()
+            })
+            .collect()
+    }
+
+    /// The car's paint from its `.carcfg` (0x2C6BF0..0x2C6D90 and FUN_002C8C90): `PaintType` (+0x3B) and
+    /// `PaintPreset` (+0x3C) pick `groups[type][preset]` (both clamped); preset 255 (−1) is custom: the constructor
+    /// defaults with `m_paintType` = type, `m_paintColor1` = the colour wheel (FUN_00326D88 with value −1) at
+    /// (`PaintColorX0`, `Y0`); type 2 takes `NumGradients` stops, stop k at `ColorShift<k>` with colour
+    /// wheel(`PaintColorX<k>`, `Y<k>`, −1); type 3's `m_mShift` = wheel(`X1`, `Y1`, −1); type 1's highlight scale =
+    /// `PaintColorA0` / 80.
+    pub fn from_carcfg(cfg: &crate::tune::Tune, groups: &[Vec<PaintJob>]) -> Result<PaintJob> {
+        let int = |k: &str| cfg.get(k).and_then(|v| v.first()).and_then(|s| s.parse::<i32>().ok()).unwrap_or(0);
+        let ptype = int("PaintType");
+        let preset = int("PaintPreset") as u8 as i8;
+        if preset != -1 {
+            let t = ptype.clamp(0, 6) as usize;
+            let group = groups.get(t).context("paint type out of range")?;
+            ensure!(!group.is_empty(), "empty paint group {t}");
+            return Ok(group[(preset as i32).clamp(0, group.len() as i32 - 1) as usize].clone());
+        }
+        let wheel = |x: &str, y: &str| color_wheel(int(x) as f32, int(y) as f32, -1.0, false);
+        let mut job = PaintJob { paint_type: ptype, color1: wheel("PaintColorX0", "PaintColorY0"), ..PaintJob::default() };
+        match ptype {
+            // 0x2C6C70..0x2C6CFC.
+            2 => {
+                job.gradients = (0..int("NumGradients").clamp(0, 5))
+                    .map(|k| (int(&format!("ColorShift{k}")), wheel(&format!("PaintColorX{k}"), &format!("PaintColorY{k}"))))
+                    .collect()
+            }
+            3 => job.m_shift = wheel("PaintColorX1", "PaintColorY1"),
+            1 => job.hilight_scale = int("PaintColorA0") as f32 / 80.0,
+            _ => {}
+        }
+        Ok(job)
+    }
+
+    /// FUN_002CC2A0: the gradient stops (start index, colour).
+    pub fn stops(&self) -> Vec<(i32, [f32; 3])> {
+        let cap = |c: [f32; 3]| c.map(|x| if x > 1.0 { 1.0 } else { x });
+        match self.paint_type {
+            0 | 5 => vec![(0, self.color1.map(|x| x * 0.85)), (255, self.color1)],
+            1 | 4 => {
+                let [r, g, b] = self.color1;
+                let l = r * r + g * g + b * b;
+                let k = if l > 0.0 { 1.0 / l.sqrt() } else { 0.0 };
+                vec![(0, cap([r * k * self.hilight_scale, g * k * self.hilight_scale, b * k * self.hilight_scale])), (255, self.color1)]
+            }
+            2 => self.gradients.clone(),
+            3 => vec![(0, cap(self.m_shift)), (255, self.color1)],
+            _ => Vec::new(),
+        }
+    }
+
+    /// FUN_002CD530: the base image's 256-entry palette (RGBA, PS2 alpha 0..128).
+    pub fn palette(&self) -> Vec<[u8; 4]> {
+        let stops = self.stops();
+        (0..256)
+            .map(|i| {
+                // FUN_002CD2C0: the first stop k with start_k <= i <= start_k+1.
+                let Some(k) = (0..stops.len().saturating_sub(1)).find(|&k| stops[k].0 <= i && i <= stops[k + 1].0) else {
+                    return [0, 0xFF, 0xFF, 0x80];
+                };
+                let ((s0, c0), (s1, c1)) = (stops[k], stops[k + 1]);
+                let t = (i as f32 / 255.0 - s0 as f32 * 0.003_906_25) * (1.0 / ((s1 - s0) as f32 * 0.003_906_25));
+                let ch = |j: usize| ((c0[j] + (c1[j] - c0[j]) * t).min(1.0).max(0.0) * 255.0) as i32 as u8;
+                [ch(0), ch(1), ch(2), ((1.0 - i as f32 / 255.0) * 128.0) as i32 as u8]
+            })
+            .collect()
+    }
+}
+
+/// FUN_002CD360: the 64 × 64 radial ramp of palette indices (0 at the centre, 255 at the rim and beyond).
+pub fn ramp() -> Vec<u8> {
+    let h = (RAMP_SIZE / 2) as i32;
+    let mut out = vec![0u8; RAMP_SIZE * RAMP_SIZE];
+    for y in 0..RAMP_SIZE as i32 {
+        for x in 0..RAMP_SIZE as i32 {
+            let (fx, fy) = ((h - x).abs() as f32 / h as f32, (h - y).abs() as f32 / h as f32);
+            let r = (fx * fx + fy * fy).max(0.0).sqrt().clamp(0.0, 1.0);
+            out[(y * RAMP_SIZE as i32 + x) as usize] = (r * 255.0) as i32 as u8;
+        }
+    }
+    out
+}
+
+/// GS modulate of a texel channel by a vertex channel (1 = 0x80).
+fn modulate(t: f32, v: u8) -> f32 {
+    (t * v as f32 / 128.0).min(255.0)
+}
+
+/// The paint map (FUN_002CE830 steps 2–4, customisation.md "Resolved"): RGBA8 in PS2 units (alpha 0x80 = 1).
+/// Step 3 fills every pixel with the ramp's texel (0, 0) × 0x7F; step 4 draws the ramp as a centred sprite (inset
+/// from the paint type, UVs over the whole image, bilinear: TEX1 MMAG = 1) with vertex colour (0x7F, 0x7F, 0x7F, 0x40),
+/// normal blend (Cs − Cd)·As + Cd (additive Cs·As + Cd with `m_additiveHilight`). The reflected city lights
+/// (FUN_002CDE70, additive) are not included.
+pub fn paint_map(job: &PaintJob) -> Vec<u8> {
+    let pal = job.palette();
+    let img = ramp();
+    let n = MAP_SIZE;
+    let corner = pal[img[0] as usize];
+    let mut out = Vec::with_capacity(n * n * 4);
+    for _ in 0..n * n {
+        out.extend_from_slice(&[modulate(corner[0] as f32, 0x7F) as u8, modulate(corner[1] as f32, 0x7F) as u8, modulate(corner[2] as f32, 0x7F) as u8, 0x80]);
+    }
+    let inset = INSET.get(job.paint_type as usize).copied().unwrap_or(0);
+    let x0 = n as i32 / 2 - 2 * inset;
+    let x1 = n as i32 - x0;
+    if x1 <= x0 {
+        return out;
+    }
+    let texel = |x: i32, y: i32| pal[img[(y.clamp(0, 63) * 64 + x.clamp(0, 63)) as usize] as usize].map(|c| c as f32);
+    for py in x0.max(0)..x1.min(n as i32) {
+        for px in x0.max(0)..x1.min(n as i32) {
+            // Pixel centre → texel space, bilinear between texel centres.
+            let u = (px - x0) as f32 + 0.5;
+            let v = (py - x0) as f32 + 0.5;
+            let (u, v) = (u * 64.0 / (x1 - x0) as f32 - 0.5, v * 64.0 / (x1 - x0) as f32 - 0.5);
+            let (iu, iv) = (u.floor() as i32, v.floor() as i32);
+            let (fu, fv) = (u - iu as f32, v - iv as f32);
+            let (a, b, c, d) = (texel(iu, iv), texel(iu + 1, iv), texel(iu, iv + 1), texel(iu + 1, iv + 1));
+            let t: [f32; 4] = std::array::from_fn(|k| (a[k] * (1.0 - fu) + b[k] * fu) * (1.0 - fv) + (c[k] * (1.0 - fu) + d[k] * fu) * fv);
+            let cs = [modulate(t[0], 0x7F), modulate(t[1], 0x7F), modulate(t[2], 0x7F)];
+            let a_s = modulate(t[3], 0x40) / 128.0;
+            let o = (py as usize * n + px as usize) * 4;
+            for k in 0..3 {
+                let cd = out[o + k] as f32;
+                let r = if job.additive_hilight { cs[k] * a_s + cd } else { (cs[k] - cd) * a_s + cd };
+                out[o + k] = r.clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn packs() -> Option<VinylPacks> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/vehicle");
+        Some(VinylPacks::new(std::fs::read(dir.join("decal.pck")).ok()?, std::fs::read(dir.join("decal.ppf")).ok()?).unwrap())
+    }
+
+    #[test]
+    fn paint_groups_read() {
+        let Some(p) = packs() else { return };
+        let g = PaintJob::groups(&p).unwrap();
+        assert_eq!(g.iter().map(|g| g.len()).collect::<Vec<_>>(), [16, 22, 7, 7, 12, 12]);
+        let yellow = g.iter().flatten().find(|j| j.name == "yellowgloss").unwrap();
+        assert_eq!(yellow.paint_type, 0);
+        assert!((yellow.color1[0] - 0.355).abs() < 1e-3);
+        assert!(g.iter().flatten().all(|j| j.additive_paint));
+        let additive: Vec<_> = g.iter().flatten().filter(|j| j.additive_hilight).map(|j| j.name.as_str()).collect();
+        assert_eq!(additive, ["redgreenpearl", "tealorangeprl"]);
+    }
+
+    #[test]
+    fn stock_350z_paint_is_a_metallic_preset() {
+        let Some(p) = packs() else { return };
+        let g = PaintJob::groups(&p).unwrap();
+        let cfg = crate::tune::Tune::parse("type: a\nCarCfg {\n  PaintType 1 \n  PaintPreset 4 \n}\n");
+        let job = PaintJob::from_carcfg(&cfg, &g).unwrap();
+        assert_eq!(job, g[1][4]);
+        let custom = PaintJob::from_carcfg(&crate::tune::Tune::parse("type: a\nCarCfg {\n  PaintType 1 \n  PaintPreset 255 \n  PaintColorA0 100 \n}\n"), &g).unwrap();
+        assert_eq!((custom.paint_type, custom.hilight_scale), (1, 1.25));
+    }
+
+    #[test]
+    fn palette_ramps_from_stop_0_to_paint_colour() {
+        let job = PaintJob { color1: [1.0, 0.5, 0.0], ..PaintJob::default() };
+        let p = job.palette();
+        assert_eq!(p[0], [216, 108, 0, 128]);
+        assert_eq!(p[255], [255, 127, 0, 0]);
+        // Enamel draws no sprite: the map is the flat paint colour × 0x7F / 0x80.
+        let m = paint_map(&PaintJob { paint_type: 5, ..job.clone() });
+        assert_eq!(&m[..4], &[253, 126, 0, 128]);
+        assert_eq!(&m[(128 * 256 + 128) * 4..][..4], &[253, 126, 0, 128]);
+        // Gloss: the centre blends half of stop 0's colour in.
+        let g = paint_map(&job);
+        assert!(g[(128 * 256 + 128) * 4] < 253 && g[(128 * 256 + 128) * 4] > 220, "{:?}", &g[(128 * 256 + 128) * 4..][..4]);
+        assert_eq!(ramp()[0], 255);
+        assert_eq!(ramp()[32 * 64 + 32], 0);
+    }
+}

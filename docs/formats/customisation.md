@@ -150,7 +150,7 @@ FUN_002CD2C0 returns the first stop k with start_k ≤ i ≤ start_{k+1}.
 
 **Paint types in the data.** `m_paintType` per job: 0 × 16 (the Gloss group), 1 × 22 (Metallic, plus `orangegloss`),
 2 × 7 (ColorShift), 3 × 8 (Pearlescent, plus `whitegloss`), 4 × 12 (Matte), 5 × 11 (Enamel). Every job has
-`m_additiveHilight` 0 and `m_additivePaint` 1.
+`m_additivePaint` 1, and `m_additiveHilight` 0 except the pearls `redgreenpearl` and `tealorangeprl` (1).
 
 The sprite rectangle is (x0, y0, x1, y1) = (128 − 2·inset, same, 256 − x0, same): centred, inset 96 → −64..320,
 26 → 76..180, 52 → 24..232.
@@ -206,11 +206,21 @@ texture upload path, not traced.
   grey = renderer +0x20 × 255 (halved to 0x7F) with alpha ((renderer +0x1C × 255) + 1) >> 1; the renderer
   constructor FUN_002CD000 sets +0x1C = 0.5 and +0x20 = 1.0 and nothing else writes them, so the vertex colour is
   (0x7F, 0x7F, 0x7F, 0x40). With MODULATE the sprite is the ramp colour at alpha ramp_alpha × 0.5 (stop 0's colour
-  at 0.5 in the centre, fading to 0 at the rim), drawn with `m_additiveHilight`'s preset (0 for every job: normal
-  blend (Cs − Cd)·As + Cd).
+  at 0.5 in the centre, fading to 0 at the rim), drawn with `m_additiveHilight`'s preset (0, normal blend (Cs − Cd)·As + Cd,
+  for all but two pearls, which add Cs·As + Cd).
 - So the paint map before the lights is: `m_paintColor1` everywhere, with the centred sprite blending in up to 50 %
   of the gradient's stop-0 colour (the highlight) towards the middle. Enamel (inset 0, an empty sprite) is the flat
   `m_paintColor1`. Then, with `m_additivePaint` (1 for every job: additive), the nearby city lights are added.
+
+**Selection (0x2C6BF0..0x2C6D90, FUN_002C8C90; ported in `mc3_assets::paint`).** The car embeds its job at
++0x122C. `PaintType` (cfg +0x3B) → car +0x1218 and the job's `m_paintType`; `PaintPreset` (+0x3C, signed) → car
++0x121C. A preset ≥ 0 copies job `groups[type][preset]` (FUN_002CBCE0; both clamped, type 0..6, preset to the
+group's count − 1) from the six arrays at decal.pck root +0x48..+0x5C (counts at root +0x60..+0x74: 16, 22, 7, 7,
+12, 12; FUN_002CC4A0 / FUN_002CBA10). Preset −1 (255) keeps the constructor's job (FUN_002CBA38: colour (0.3, 0, 0),
+highlight scale 1.25, size 8, three stops, `m_additivePaint` 1) and sets `m_paintColor1` = colour wheel
+(`PaintColorX0`, `Y0`, value −1); type 2: `NumGradients` stops, stop k = (`ColorShift<k>`, wheel(`X<k>`, `Y<k>`,
+−1)); type 3: `m_mShift` = wheel(`X1`, `Y1`, −1); type 1: `m_metallicPaintHilightScale` = `PaintColorA0` / 80.
+The paint target size DAT_00616224 / 28 is 256 × 256 (FUN_002CD0E0); the base image's TEX1 has MMAG = 1 (bilinear).
 
 So the paint is a reflection map of a base sprite plus reflected city lights, redrawn as the car moves. How the
 renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `m_startPos%d`) is the next step

@@ -14,6 +14,7 @@ pub mod damage;
 pub mod fogpack;
 pub mod glow;
 pub mod vinyl;
+pub mod paint;
 pub mod occlude;
 pub mod phys;
 pub mod prop;

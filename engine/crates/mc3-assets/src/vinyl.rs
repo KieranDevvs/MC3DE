@@ -62,6 +62,11 @@ impl VinylPacks {
         Ok(((u32_at(&self.pck, arr)? - BASE) as usize, u16_at(&self.pck, arr + 4)?))
     }
 
+    /// The decal.pck memory image.
+    pub fn pck(&self) -> &[u8] {
+        &self.pck
+    }
+
     /// Number of vinyls (the clean table's count).
     pub fn count(&self) -> Result<usize> {
         Ok(self.table(0x0C)?.1)

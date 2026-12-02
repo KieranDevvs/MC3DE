@@ -979,7 +979,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       custom wheel colours). Open: the paint itself (pass 1 metal-flake
       map, pass 3 Fresnel env map; carpaint is still the GU-12 preview colour; the paint map's composition is now
       fully traced, customisation.md "Resolved": flat `m_paintColor1`, the centred ramp sprite at half alpha, then the
-      additive city lights), chrome, glass, decals, carbon fibre)
+      additive city lights; `mc3_assets::paint` reads the 76 jobs, selects the car's from `PaintType` / `PaintPreset`
+      (or custom wheel colours) and builds the map without the lights; open: drawing it (texgen reflect, modulate2x),
+      the reflected city lights and the Fresnel env-map pass), chrome, glass, decals, carbon fibre)
 - [ ] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
       (partial: the light flares FUN_00310BE8 (four groups of `glow_*` bones, colours, fades, sizes; glow.md "Car light
       flares") and the neon underglow FUN_002FFD08 (shadows.md) are traced; open: the glow manager's sprite draw,
