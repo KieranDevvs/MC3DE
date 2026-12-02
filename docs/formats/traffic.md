@@ -297,6 +297,13 @@ half length, from FUN_0025D950 (radius 1 without a vehicle). Ported: the bound's
 `vehicles/<vp>.physics.json` (350Z: 0.905, 2.130, radius 2.259) and the traffic sees the player car as an obstacle
 and in the spawn clearance.
 
+**Other grid objects.** FUN_004FF8F0 also inserts the **train segments** (FUN_00213538; the grid object is the segment's
++0x14 sub-object, its vtable 0x624BA8 at segment +0x20): vt+0x20 = 0x5BA500 returns **type 5**, so traffic treats
+trains as obstacles (only type 3 is skipped, type 4 conditionally); vt+0x14 → FUN_002148C0 writes (train type +0xF4,
+train type +0xF0) and returns the segment's radius (vt+0x14 of segment +0x10). The objects inserted at 0x4036BC
+(FUN_00403450), 0x45F6DC (FUN_0045F538) and 0x460ACC (FUN_00460988) are not identified. Not ported yet: trains and
+those objects as traffic obstacles.
+
 ## Spawn road lists (the graph's +0x5C object, traced 2026-12-02)
 
 The object (constructor FUN_004FFB80, vtable 0x634930) holds 8 **view regions** at +0x10 (0xC each, constructor
