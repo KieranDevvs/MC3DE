@@ -2,7 +2,8 @@
 //!
 //! Ported: the marker states (FUN_003C9C98 activation, the draw's fade-in for the racer's next checkpoint, the pass
 //! fade-out, FUN_003C9D80 ramps), the distance fade, the billboard frame and the flare / flare-top / short-flare
-//! placement and scale, and the ground discs. Not yet: the smoke particles and the arrow icon.
+//! placement and scale, the ground discs and the arrow icon. Not yet: the smoke particles, the icon's UV scroll and the
+//! occluder tests (FUN_0039E8E0).
 
 use glam::{Mat4, Vec3, Vec4};
 use mc3_assets::tune::Tune;
@@ -235,4 +236,39 @@ pub fn discs(style: &Style, centre: Vec3, inner: f32, outer: f32, k: f32, f: f32
         out.push(mc3_render::DynTri { corners: [b, a2, b2], uv, colors: [o1, o2, o2] });
     }
     out
+}
+
+/// FUN_002410D8: rows from a direction d: z = −normalize(d), x = normalize(z.z, 0, −z.x) (for a vertical d,
+/// x = (−z.y, 0, 0)), y = z × x.
+pub fn look_rows(d: Vec3) -> [Vec3; 3] {
+    let z = -d.normalize_or_zero();
+    if z.x == 0.0 && z.z == 0.0 {
+        let x = Vec3::new(-z.y, 0.0, 0.0);
+        return [x, z.cross(x), z];
+    }
+    let x = Vec3::new(z.z, 0.0, -z.x).normalize_or_zero();
+    [x, z.cross(x), z]
+}
+
+/// FUN_003CB6E8's icon (`checkpoint_arrow`) at the marker: the look-at rows toward `target` (the next checkpoint's
+/// marker, marker +0x38, or checkpoint 0's position for the last one), spun by the game time t with M = M·R(axis, a)
+/// (FUN_0023F088): −t about its z row, or for unordered races −6t about its y row then −4t about its z row; scaled
+/// by `m_iconScale` (FUN_002408F8).
+pub fn arrow(style: &Style, pos: Vec3, target: Vec3, t: f32, unordered: bool) -> Mat4 {
+    let mut r = look_rows(target - pos);
+    let spin = |r: &mut [Vec3; 3], axis: Vec3, a: f32| {
+        let q = glam::Quat::from_axis_angle(axis.normalize_or_zero(), a);
+        *r = r.map(|v| q * v);
+    };
+    if unordered {
+        let y = r[1];
+        spin(&mut r, y, -t * 6.0);
+        let z = r[2];
+        spin(&mut r, z, -t * 4.0);
+    } else {
+        let z = r[2];
+        spin(&mut r, z, -t);
+    }
+    let s = style.icon_scale;
+    Mat4::from_cols((r[0] * s).extend(0.0), (r[1] * s).extend(0.0), (r[2] * s).extend(0.0), pos.extend(1.0))
 }

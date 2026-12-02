@@ -402,7 +402,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       visible in the engine. Also interim: the flare height and inner disc radius are marker +0x70 / +0x6C at their
       constructor values 300 / 5 (no writer found), and the discs sit at the checkpoint position (the game uses the
       marker's ground-dropped matrix +0xC0, FUN_003C9E30, not ported). The discs' vertex colours are traced
-      ((c·255 & 0xFE) / 2, alpha (a·255 + 1) / 2) and drawn with normal blend
+      ((c·255 & 0xFE) / 2, alpha (a·255 + 1) / 2) and drawn with normal blend. The icon takes `m_iconColor` the same way (black at 0.36 alpha in `cp.mccp`, so
+      it is nearly invisible)
 - [x] GU-47 Finish slide rolls the car: resolved 2026-12-02 (the tyre / damper moment reference, GU-16, is now the
       traced instance position + R·CoM; the 350Z's full-lock handbrake slide from 95 km/h and the finish slide now spin
       flat, roll < 0.1 rad). Before: the finish mode (car +0x15C bit 2, ported from FUN_002DDBD8: full brake, no
@@ -937,7 +938,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       per checkpoint, the countdown and the time-out) is ported; the checkpoint respawn point (a `RespawnAllowed` checkpoint, every
       shipped one, stores car +0x80 / +0x8C, used by the engine's reset) is ported; the game's in-play reset trigger
       is not traced (the player reset FUN_00513758 is only reachable through player vtable +0x24); the checkpoint markers' fade states and flare
-      models and ground discs are ported (`markers.rs`; smoke and arrow open, GU-48); the HUD, positions and the race-type lap overrides are open; the racer finish FUN_003F4D10 is
+      models, ground discs and arrow icon are ported (`markers.rs`; smoke, the icon's UV
+      scroll and the occluder tests open, GU-48); the HUD, positions and the race-type lap overrides are open; the racer finish FUN_003F4D10 is
       ported for the player: the finish mode (vehicle-arcade.md) and race state 6)
 - [ ] X-13 Career/progression state machine, unlock conditions, money/rewards
 - [ ] X-14 Garage/customisation logic and pricing

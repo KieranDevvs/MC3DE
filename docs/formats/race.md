@@ -286,9 +286,11 @@ Marker fields used (checkpoint record +0x10 = marker): position +0x24..+0x2C (= 
   `m_topHeight` (+0x10)·h/43.
 - Smoke: one particle per frame (FUN_00255458) at the marker plus a random 0..0.1 along its x row, colour
   `m_innerDiscColor1`·3 (+0x50) through FUN_00245410, size 0.4 + 0.2·rand.
-- Icon (`checkpoint_arrow`): for the racer's next checkpoint (and the CTF types), above the marker (+0x128 of a
-  linked object when set): pointing at the next checkpoint (z = direction to it, FUN_002410D8) and spun by the game
-  time (−t, or −6t / −4t for unordered races) — or facing the camera for the remaining case; scaled by
+- Icon (`checkpoint_arrow`): drawn unless the race type is 21 / 22, or type 1 outside unordered races, or this is
+  the last checkpoint (no next marker, marker +0x38 = 0) of the final lap; at the marker position (+0x128 of a
+  linked CTF object added to y): pointing at the next checkpoint (marker +0x38 is the next checkpoint's marker, set by
+  FUN_003DA000; the last one aims at checkpoint 0 (z = direction to it, FUN_002410D8) and spun by the game
+  time (−t, or −6t / −4t for unordered races)); scaled by
   `m_iconScale` (+0x94) (half for linked objects); occluder-tested (FUN_0039E8E0, radius 2.2); colour `m_iconColor`
   (+0xA0..+0xAC) × alpha min(a, 1) (1 when not linked) × f, drawn with a quarter-scale UV scroll of 0.2·t.
 - Discs (when f > 0.003 and the base sphere passes the occluder test): at y + 0.1 around the marker, a 33-vertex

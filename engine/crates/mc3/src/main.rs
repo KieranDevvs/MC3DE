@@ -658,7 +658,7 @@ impl Game {
             let name = markers::STYLE_NAMES[if kind == 20 { 9 } else { 0 }];
             game.marker_style = Tune::load(tune_root.join("checkpoint").join(format!("{name}.mccp"))).map(|t| markers::Style::from_tune(&t)).unwrap_or_default();
             game.marker_parts = vec![markers::Part { state: 1, timer: 0.0 }; r.checkpoints.len()];
-            for m in ["checkpoint_flare", "checkpoint_flaretop", "checkpoint_flare_short"] {
+            for m in ["checkpoint_flare", "checkpoint_flaretop", "checkpoint_flare_short", "checkpoint_arrow"] {
                 match Scene::load(game.scene_dir.join(format!("{m}.glb"))) {
                     Ok(mut scene) => {
                         let one: Vec<_> = std::mem::take(&mut scene.instances).into_iter().map(|mut i| {
@@ -1461,8 +1461,8 @@ impl Game {
         if let Some((progress, _)) = &self.race {
             let camera = view.inverse().w_axis.truncate();
             let n = progress.checkpoints.len();
-            let mut mats = vec![vec![glam::Mat4::ZERO; n]; 3];
-            let mut cols = vec![vec![[0.0f32; 4]; n]; 3];
+            let mut mats = vec![vec![glam::Mat4::ZERO; n]; 4];
+            let mut cols = vec![vec![[0.0f32; 4]; n]; 4];
             let mut discs = Vec::new();
             for (k, cp) in progress.checkpoints.iter().enumerate() {
                 let Some(part) = self.marker_parts.get(k) else { continue };
@@ -1471,6 +1471,20 @@ impl Game {
                 }
                 let f = markers::distance_fade(cp.position.distance_squared(camera));
                 let p = markers::place(&self.marker_style, cp.position, markers::FLARE_HEIGHT, camera, part.alpha());
+                // The icon (FUN_003CB6E8): not for race types 21 / 22, nor on the last checkpoint of the final lap;
+                // aimed at the next checkpoint (checkpoint 0 for the last); colour `m_iconColor` × a', a' =
+                // clamp(icon alpha, 0, 1) (1 on the last checkpoint) × f; alpha × the part alpha (GU-48).
+                let kind = progress.race_type;
+                let last = k + 1 == n;
+                let final_lap = progress.racer.passed + 1 >= n && progress.racer.laps_left < 2;
+                let shown = !(kind == 21 || kind == 22) && (!last || !final_lap) && (progress.unordered() || kind != 1);
+                if shown && 0.0 < f {
+                    let target = if last { progress.checkpoints[0].position } else { progress.checkpoints[k + 1].position };
+                    let ic = self.marker_style.icon_color;
+                    let a = if last { 1.0 } else { ic.w.clamp(0.0, 1.0) } * f;
+                    mats[3][k] = markers::arrow(&self.marker_style, cp.position, target, self.clock, progress.unordered());
+                    cols[3][k] = [ic.x * a * 255.0 / 128.0, ic.y * a * 255.0 / 128.0, ic.z * a * 255.0 / 128.0, ic.w * a * part.alpha()];
+                }
                 if 0.003 < f {
                     discs.extend(markers::discs(&self.marker_style, cp.position, markers::INNER_RADIUS, cp.radius, part.alpha().clamp(0.0, 1.0), f));
                 }
