@@ -70,8 +70,12 @@ FUN_00313298 sets scene +0xC's animation and phase):
   direction (the frame z = −normalize(direction), x = normalize(z.z, 0, −z.x), y = z × x, as the paint camera's
   look-at, customisation.md). Its callers are the race's cutscene starts: FUN_003DF4D8 plays the race's intro
   cutscene (race object +0x6CC, placed at +0x6B4 with direction +0x6C0) and FUN_003DF7B0 the outro (+0x70C at
-  +0x6F4 / +0x700, then it resets traffic FUN_0021DC60, peds FUN_0045E7C8 / FUN_0045EB20 and FUN_00402170). Where
-  the race fills +0x6B4.. from (race data) is not traced; free-roam cutscenes keep the identity.
+  +0x6F4 / +0x700, then it resets traffic FUN_0021DC60, peds FUN_0045E7C8 / FUN_0045EB20 and FUN_00402170). The
+  race fills them from its `.rac` `CutSceneList` (FUN_003D8BA0, race.md): the `CutScene` node → +0x6B4 and the
+  `FinishingCutScene` node → +0x6F4. Each node (FUN_003D8CC8) lists `filename <racers> <cutscene>` entries and takes
+  the one whose racer count equals the race's (FUN_003D8A88), plus `Pos` p and `EndPos` q; FUN_003E0118 stores
+  position = p, direction = normalize(q − p) and the cutscene name; the finishing node's direction is then negated
+  (+0x700..+0x708). Free-roam cutscenes keep the identity.
 The curve path (`.anim` curve data, FUN_00313310) advances the time by dt seconds and evaluates FUN_00313680. The 21 `.sanim` files use the tag `aniD`, which this
 loader does not accept.
 

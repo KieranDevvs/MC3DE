@@ -740,7 +740,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       whether any caller reaches the per-actor `.anim` path (the one traced caller, FUN_003DF450 → FUN_0026CC48, passes
       0 and loads `cast.ian`, decoded by `parse_ian`), the engine's
       playback (the camera, actor, event and skeleton-pose logic is traced, cutscenes.md; the scene placement: race
-      object +0x6B4 / +0x6C0 (intro) or +0x6F4 / +0x700 (outro) via FUN_0026CD48, their source in the race data open),
+      object +0x6B4 / +0x6C0 (intro) or +0x6F4 / +0x700 (outro) via FUN_0026CD48, filled from the `.rac`
+      `CutSceneList`: the entry for the race's racer count, at `Pos` facing `EndPos`),
       audio sync)
 - [x] F-52 Camera tracks (`.camtrackcs` 496: chase cams per car), POV cams (`.campovcs` 94), `tune/camera`:
       chase (ported), POV and `camfx` field registrations traced (camera.md); POV / shake behaviour is X-17
