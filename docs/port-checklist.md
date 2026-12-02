@@ -406,8 +406,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       placement; the AI driver (FUN_00417300 / FUN_00417C10), corner speed (FUN_00404778), curve (FUN_00418870),
       the AI checkpoint tests (wide flag), distance remaining (FUN_003F5870) and the rubber band (FUN_003DC158 lead,
       FUN_003FA988 throttle cap from the `.rac` `ThrottleLimit` / `RubberBand`) are ported (opponent-ai.md).
-      Interim: the racer's goal is its next checkpoint (passed toward the one after) instead of the path object's
-      navigator / behaviours (+0xA4, +0x170: road following, shortcuts); no obstacle avoidance (FUN_00406028 /
+      The route walk, route planner (intersections, linking roads lane by lane, shortcuts) and the route behaviour's
+      waypoint window are ported (`ai_route.rs`). Interim: the racer's goal is the window's first waypoint (at the
+      car's height, passed toward the second) instead of the navigator's corridor / spline (FUN_00408FE0); the
+      planner keeps 32 waypoints queued instead of its three segment slots; `RedoStartCutOnLap`, the other
+      behaviours (stop, pre-race path, personality, stuck) and the route-less fallback (the next checkpoint) are not
+      the game's; no obstacle avoidance (FUN_00406028 /
       FUN_00404FE8) or blocked test (FUN_00403938); no +0xD4 / +0xD8 speed scale; the start time +0x7C is the go
       (record `UseEarlyStart` not applied); the lap length race +0x12CC (writer not found) is the closed checkpoint
       loop; the race's ahead / behind tables (+0x764 / +0x744) are 0 and the progress counts +0x10 not tracked;
@@ -1348,8 +1352,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] AI-03 Opponent racers: racing lines, checkpoints, shortcuts, rubber-banding, difficulty
       (progress: the race's `Opponent` entries spawn on the grid as car-sim cars with their own models and are
       driven by the ported AI driver toward the checkpoints, opponent-ai.md, GU-54; rubber band ported; the
-      behaviours, waypoint window and navigator are traced in outline (opponent-ai.md); next: the route planner
-      FUN_00419FC0 / FUN_0041A8E0, then the corridor and spline classes)
+      behaviours, waypoint window and navigator are traced in outline (opponent-ai.md); the route walk, planner and
+      window are ported; next: the corridor and spline classes)
 - [ ] AI-04 Cops: pursuit, roadblocks, busted/escape logic
 - [ ] AI-05 Peds: walking, dodging cars
 - [x] AI-06 GPS/route finder for the HUD map and in-world arrows: the PS2 game has no GPS route (hud.md "No GPS

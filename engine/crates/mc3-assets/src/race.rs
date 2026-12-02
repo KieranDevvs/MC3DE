@@ -32,6 +32,36 @@ impl Node {
     }
 }
 
+/// FUN_00408050: `[RedoStartCutOnLap n] [NumOfLaps n] numWaypoints n` + n `Waypoint` lines, `numEdges m` + m
+/// `edge from to weight flag` lines (from −1 = the start node, to −1 = the end node; at most eight per node).
+fn parse_route(b: &Node) -> Route {
+    let int = |k: &str| b.child(k).and_then(|c| c.args.first()).and_then(|v| v.parse::<f32>().ok()).map(|v| v as i32);
+    let mut route = Route { redo_start_cut: int("RedoStartCutOnLap").is_some_and(|v| v > 0), laps: int("NumOfLaps").unwrap_or(1), nodes: Vec::new() };
+    for c in b.children.iter().filter(|c| c.key.eq_ignore_ascii_case("Waypoint")) {
+        let f = c.floats();
+        let g = |i: usize| f.get(i).copied().unwrap_or(-1.0);
+        let scale = if g(4) < 0.01 { 1.0 } else { g(4) * 0.01 };
+        let speed = if g(5) < 0.01 { 1.0 } else { g(5) * 0.44704 };
+        route.nodes.push(RouteNode { road: g(0) as i32 as u16, flag: g(1) != 0.0, a: g(2), b: g(3), scale, speed, edges: Vec::new() });
+    }
+    let n = route.nodes.len();
+    route.nodes.push(RouteNode::default());
+    route.nodes.push(RouteNode::default());
+    for c in b.children.iter().filter(|c| c.key.eq_ignore_ascii_case("edge")) {
+        let f = c.floats();
+        let from = f.first().map_or(n, |&v| if v < 0.0 { n } else { v as usize });
+        let to = f.get(1).map_or(n + 1, |&v| if v < 0.0 { n + 1 } else { v as usize });
+        let weight = f.get(2).copied().unwrap_or(1.0);
+        let flag = f.get(3).map_or(-1, |&v| v as i16);
+        if let Some(node) = route.nodes.get_mut(from) {
+            if node.edges.len() < 8 {
+                node.edges.push((weight, flag, to as u16));
+            }
+        }
+    }
+    route
+}
+
 /// Reads the line / block structure (`;` starts a comment).
 pub fn parse_tree(text: &str) -> Result<Vec<Node>> {
     let mut stack: Vec<Vec<Node>> = vec![Vec::new()];
@@ -81,6 +111,63 @@ pub struct Opponent {
     /// The `RubberBand` block (read when `NumUsedRubberBand` ≠ 0), record +0x14..+0x34: −1 = unset (the racer then
     /// takes the defaults DAT_00662828..).
     pub rubber_band: RubberBand,
+    /// The opponent's `Route { … }` (record +0x50, FUN_00408050).
+    pub route: Route,
+}
+
+/// A hand-made path between two intersections (FUN_003D17F0): `SourceIntersection` (+0x00), `DestinationIntersection`
+/// (+0x04), `numShortcutNodes` (+0x08) lines `x y z width int f f f` (0x20 bytes each).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shortcut {
+    pub source: i32,
+    pub destination: i32,
+    pub nodes: Vec<ShortcutNode>,
+}
+
+/// A shortcut node: +0x04 x, +0x08 z (the y is dropped), +0x0C width, +0x00 the int > 0, +0x10 / +0x14 the next two
+/// numbers, +0x18 the last · 0.01 (1 below 0.01).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ShortcutNode {
+    pub x: f32,
+    pub z: f32,
+    pub width: f32,
+    pub flag: bool,
+    pub f10: f32,
+    pub f14: f32,
+    pub scale: f32,
+}
+
+/// An opponent route (FUN_00408050, 0x30-byte object): `numWaypoints` nodes (0x58 bytes each) plus a start node
+/// (index n, edges from −1) and an end node (n + 1, edges to −1), joined by weighted `edge`s.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Route {
+    /// `RedoStartCutOnLap` (+0x2C: > 0), `NumOfLaps` (+0x14, default 1; the race's laps replace it, race +0x664).
+    pub redo_start_cut: bool,
+    pub laps: i32,
+    pub nodes: Vec<RouteNode>,
+}
+
+/// One route node: `Waypoint <intersection> <flag> a b scale speed`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RouteNode {
+    /// +0x00 the intersection (a road index), +0x02 the flag.
+    pub road: u16,
+    pub flag: bool,
+    /// +0x04, +0x08.
+    pub a: f32,
+    pub b: f32,
+    /// +0x0C: the value · 0.01, or 1 below 0.01; +0x10: mph · 0.44704, or 1 below 0.01.
+    pub scale: f32,
+    pub speed: f32,
+    /// +0x18: up to eight (weight, flag (−1 = 0xFFFF), target node) edges.
+    pub edges: Vec<(f32, i16, u16)>,
+}
+
+impl Route {
+    /// The start node (n) and end node (n + 1).
+    pub fn start(&self) -> usize {
+        self.nodes.len().saturating_sub(2)
+    }
 }
 
 /// `RubberBand { … }` (FUN_003D6E88; record offsets, −1 when absent).
@@ -175,6 +262,8 @@ pub struct Race {
     /// Each checkpoint's `RespawnAllowed n` (+0x131, default 1; no shipped race sets it).
     pub checkpoint_respawn: Vec<bool>,
     pub opponents: Vec<Opponent>,
+    /// `NumShortcut` + `Shortcut { … }` (FUN_003D8288; race +0x4C, 0x18 bytes each).
+    pub shortcuts: Vec<Shortcut>,
     /// `CutSceneList`: the `CutScene` (intro) and `FinishingCutScene` (outro) nodes.
     pub intro: Option<CutSceneNode>,
     pub outro: Option<CutSceneNode>,
@@ -262,7 +351,24 @@ pub fn parse(text: &str) -> Result<Race> {
                         set(&mut rubber_band.outside_traffic_penalty, "OutsideTrafficPenalty");
                     }
                 }
-                race.opponents.push(Opponent { car, position, direction, throttle_limit, rubber_band });
+                let route = n.child("Route").map(parse_route).unwrap_or_default();
+                race.opponents.push(Opponent { car, position, direction, throttle_limit, rubber_band, route });
+            }
+            "shortcut" => {
+                let int = |k: &str| n.child(k).and_then(|c| c.args.first()).and_then(|v| v.parse::<f32>().ok()).map_or(-1, |v| v as i32);
+                let nodes = n
+                    .children
+                    .iter()
+                    .filter(|c| c.key.parse::<f32>().is_ok())
+                    .map(|c| {
+                        let mut f = vec![c.key.parse::<f32>().unwrap_or(0.0)];
+                        f.extend(c.floats());
+                        let g = |i: usize| f.get(i).copied().unwrap_or(0.0);
+                        let scale = if g(7) * 0.01 < 0.01 { 1.0 } else { g(7) * 0.01 };
+                        ShortcutNode { x: g(0), z: g(2), width: g(3), flag: g(4) > 0.0, f10: g(5), f14: g(6), scale }
+                    })
+                    .collect();
+                race.shortcuts.push(Shortcut { source: int("SourceIntersection"), destination: int("DestinationIntersection"), nodes });
             }
             "cameranode" | "finishingcameranode" => {
                 let mut node = CameraNode::default();

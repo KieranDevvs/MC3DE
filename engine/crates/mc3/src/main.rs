@@ -23,6 +23,7 @@
 
 mod ability;
 mod ai_driver;
+mod ai_route;
 mod audio_mix;
 mod camera;
 mod camfx;
@@ -477,6 +478,10 @@ struct Game {
     car_model: Option<ModelId>,
     /// The race's opponent cars: car, model scene and its renderer model.
     opponents: Vec<OpponentCar>,
+    /// The city road graph for the opponents' routes (`<assets>/city/<city>/<city>_city.aib`).
+    ai_graph: Option<mc3_assets::roadgraph::RoadGraph>,
+    /// The AI's random draws (the shared LCG DAT_006D5550: x · 0x343FD + 0x269EC3, (x >> 16) & 0x7FFF).
+    ai_rand: u32,
     accumulator: f32,
     /// Shift presses not yet given to a simulation step.
     pending_shift: (bool, bool),
@@ -598,6 +603,8 @@ impl Game {
             use_chase: false,
             car_model: None,
             opponents: Vec::new(),
+            ai_graph: None,
+            ai_rand: 0,
             accumulator: 0.0,
             pending_shift: (false, false),
             impacts: Vec::new(),
@@ -908,6 +915,13 @@ impl Game {
             // placement (FUN_0051B618 / FUN_0051B718, race.md): their own models and car sims. Their driving AI (AI-03) is
             // not ported, so they hold the brake (GU-54).
             if let Some(r) = &race {
+                let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
+                if let Some(assets) = game.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent()) {
+                    match mc3_assets::roadgraph::RoadGraph::load(assets.join("city").join(&city).join(format!("{city}_city.aib"))) {
+                        Ok(g) => game.ai_graph = Some(g),
+                        Err(e) => log::warn!("opponent routes: {e:#}"),
+                    }
+                }
                 let scene_dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
                 let audio_root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| scene_dir.join("audio"));
                 for o in &r.opponents {
@@ -927,7 +941,13 @@ impl Game {
                                 let mut progress = race::RaceProgress::new(r);
                                 progress.wide = true;
                                 let rubber_band = ai_driver::RubberBand::from_record(o.throttle_limit, &o.rubber_band);
-                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), progress, rubber_band });
+                                // The race's laps replace the route's (race +0x664).
+                                let laps = r.laps.unwrap_or(1);
+                                let route = game.ai_graph.as_ref().and_then(|g| ai_route::AiRoute::new(o.route.clone(), laps, r.shortcuts.clone(), g));
+                                if route.is_none() {
+                                    log::warn!("opponent {vp}: no route; heading for the checkpoints");
+                                }
+                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), progress, rubber_band, route });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -1579,7 +1599,12 @@ impl Game {
                 let l = lap_length(&o.progress);
                 let mine = o.progress.update_remaining(l);
                 let lead = player_remaining.map_or(f32::MAX, |p| p - mine);
-                let ai = if held || o.progress.racer.finished.is_some() { None } else { o.drive(world, lead, PHYSICS_DT) };
+                let seed = &mut self.ai_rand;
+                let mut rand = || {
+                    *seed = seed.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
+                    ((*seed >> 16) & 0x7FFF) as f32 * (1.0 / 32768.0)
+                };
+                let ai = if held || o.progress.racer.finished.is_some() { None } else { o.drive(world, self.ai_graph.as_ref(), &mut rand, lead, PHYSICS_DT) };
                 let c = match ai {
                     Some(out) => Controls { ai: Some(out), ..Default::default() },
                     // Held (FUN_004031D0) or finished: the brakes on through the AI inputs (the player's brake input would
@@ -2686,6 +2711,8 @@ struct OpponentCar {
     /// The racer's own checkpoint record (the AI tests, wide flag set) and rubber band.
     progress: race::RaceProgress,
     rubber_band: ai_driver::RubberBand,
+    /// The race route (`ai_route.rs`); None falls back to the checkpoints.
+    route: Option<ai_route::AiRoute>,
 }
 
 impl OpponentCar {
@@ -2693,19 +2720,38 @@ impl OpponentCar {
     /// checkpoint of its own record (the AI checkpoint tests with the wide flag), passed toward the one after. The
     /// target speed is the racer's corner speed (FUN_00404778) for the curve's start direction (FUN_00418870),
     /// without the +0xD4 / +0xD8 scale; the throttle cap is the rubber band (FUN_003FA988) for `lead`.
-    fn drive(&mut self, world: &vehicle::World, lead: f32, dt: f32) -> Option<ai_driver::Output> {
+    fn drive(&mut self, world: &vehicle::World, graph: Option<&mc3_assets::roadgraph::RoadGraph>, rand: &mut dyn FnMut() -> f32, lead: f32, dt: f32) -> Option<ai_driver::Output> {
         let sim = self.car.sim.as_ref()?;
         let tune = sim.tune.ai.unwrap_or_default();
-        let n = self.progress.checkpoints.len();
-        let k = self.progress.racer.next?;
-        if n == 0 {
-            return None;
-        }
         let pose = self.car.pose(world);
         let pos = pose.w_axis.truncate();
-        let at = self.progress.checkpoints[k].position;
-        let after = self.progress.checkpoints[(k + 1) % n].position;
-        let dir = Vec3::new(after.x - at.x, 0.0, after.z - at.z).normalize_or_zero();
+        // The goal: the route window's first waypoint (at the car's height), passed toward the second; without a
+        // route, the next checkpoint toward the one after.
+        let routed = match (&mut self.route, graph) {
+            (Some(route), Some(g)) => route.update(g, pos, rand).map(|(w0, w1)| {
+                let at = w0.position(pos.y);
+                let dir = match w1 {
+                    Some(w1) => Vec3::new(w1.x - w0.x, 0.0, w1.z - w0.z).normalize_or_zero(),
+                    None => (at - pos).with_y(0.0).normalize_or_zero(),
+                };
+                (at, dir)
+            }),
+            _ => None,
+        };
+        let (at, dir) = match routed {
+            Some(g) => g,
+            None => {
+                let n = self.progress.checkpoints.len();
+                let k = self.progress.racer.next?;
+                if n == 0 {
+                    return None;
+                }
+                let at = self.progress.checkpoints[k].position;
+                let after = self.progress.checkpoints[(k + 1) % n].position;
+                (at, Vec3::new(after.x - at.x, 0.0, after.z - at.z).normalize_or_zero())
+            }
+        };
+        let k = self.progress.racer.next.unwrap_or(0);
         let body = &world.physics.bodies[self.car.chassis];
         let view = ai_driver::CarView {
             pos,

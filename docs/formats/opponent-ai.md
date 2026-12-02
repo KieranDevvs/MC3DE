@@ -173,6 +173,42 @@ handles a racer that falls behind every player (a respawn through path vt+0x40, 
 The route planner (0x160 bytes, FUN_0040EEA8 on the base FUN_00419FC0, vtable 0x631218 at +0x158) holds the `.rac`
 `Route` (record +0x50, FUN_00408050) and is not traced yet.
 
+**Route walk** (the `.rac` `Route`, record +0x50; FUN_00408050 reads it into a 0x30-byte object with n + 2 nodes
+of 0x58 bytes):
+- Node fields: +0x00 the intersection (a road index), +0x02 the flag, +0x04 / +0x08 two floats, +0x0C the scale
+  (value · 0.01, or 1 below 0.01), +0x10 the speed (mph · 0.44704, or 1 below 0.01), +0x14 the edge count, and from
+  +0x18 up to eight edges of (f32 weight, s16 flag, u16 target).
+- Edges from −1 start at node n; edges to −1 end at node n + 1. The route's laps (+0x14) are replaced by the race's.
+- Reset FUN_00407D80: the current node is n when that has edges, else node 0; laps left (+0x16) = laps − 1.
+- Next FUN_00408AE0: r is a draw from the shared LCG (DAT_00618B98 = −1, so the draw is used).
+  - A node with no edges, or with laps left and only an edge to the end, starts the next lap: laps left − 1, then
+    the start node's single target, or else node 0. When node 0 is the same intersection as the current node, the
+    choice is made again from node 0.
+  - Otherwise the edge is chosen by subtracting the weights from r until r ≤ 0, or the last edge is taken.
+  - The taken edge's flag is the index of a race `Shortcut`, −1 for none.
+
+**Route planner** (FUN_0040F040 → FUN_0041A258 → FUN_0041B3F0):
+- Each route step produces segments (0x2C bytes): the shortcut (type 2) when the edge had a flag; the road linking
+  the previous intersection to this one when there is one; then the intersection itself.
+- The linking road is FUN_00506D00: the roads linked to the first intersection whose own links include the second
+  (at most eight); the planner's vt+0x14 (0x5C8268) takes the first.
+- Each segment emits waypoints into a 200-entry ring (+0x154) through FUN_0041A9C8. A waypoint within 8 m of the
+  previous one is dropped. One more than 1000 m away first gets a midpoint, with radius the smaller of the two, the
+  previous one's scale and speed, and the new one's kind.
+- Intersection (road kind 1 / 5, FUN_0041B5A8): one waypoint at the road's centre +0x08, with radius and half width
+  road +0x18 / +0x1C and direction road +0x10 / +0x14.
+- Road (kind 0 / 4, FUN_0041C098 → FUN_0041BC90 → FUN_0041B760):
+  - The junction sets are the vertices shared by an edge of the previous road and an edge of this one, and likewise
+    with the next road (FUN_0041B0D0: vertex 0 excluded, at most 12).
+  - The road's vertices are flagged (vertex +0x1B bit 4, FUN_0041ABF0). Lanes are walked depth-first along
+    outgoing edges through flagged vertices (FUN_0041B248, at most 32 deep): from each entry vertex to the exit set,
+    and from each exit vertex to the entry set, reversed.
+  - For each step of the shortest lanes, one waypoint at the average of those lanes' vertices. Its radius is
+    max(5, spread / 2 + 5), where spread is the diagonal of their x / z bounds; it gets the route node's scale and
+    speed and kind 1.
+- Shortcut (FUN_0041B648): nodes 1.. of the `Shortcut` (FUN_003D17F0: +0x04 x, +0x08 z, +0x0C width = the radius,
+  +0x00 the stop flag, +0x18 scale), kind 2.
+
 **Waypoint record** (0x24 bytes, reset FUN_0040F318): +0x00 x, +0x04 z, +0x08 / +0x0C the direction (x, z), +0x10 the
 reach radius, +0x14 the half width, +0x18 (1.0), +0x20 a stop flag (ends the reach scan), +0x21 the kind (2 =
 widened; others narrowed by 0.75).
