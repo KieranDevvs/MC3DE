@@ -1,8 +1,8 @@
 //! Tyre surface particles (particles.md "Wheel surface particles"): each wheel in contact emits from its surface's
 //! `ptxindex` birth rules (FUN_001F6128 trigger, FUN_001F6230 emission) into one 128-particle birth-rule system
-//! (FUN_001F5E50), drawn with normal blend (system +0x54 = 0). Its texture `ptx_wheel` is not on the disc, so the
-//! lookup returns the renderer's fallback (DAT_006F4864, FUN_00529118: 8 × 8 texels of (255, 255, 255, 128)): plain
-//! white, so each sprite shows its colour alone (GS modulate: bytes / 128).
+//! (FUN_001F5E50), drawn with normal blend (system +0x54 = 0). Its texture is the one the player setup passes
+//! (0x50C8E0: the car-effects library +8 = FUN_00392908 = the city's `<c>_shared_particle` sheet, DAT_00617F70), cut
+//! into 32 × 32-pixel tiles; `ptx_wheel` (not on the disc) is only the fallback when none is passed.
 
 use crate::carsim::wheel::Wheel;
 use crate::particles::{BirthRule, BirthSystem};
@@ -81,8 +81,10 @@ impl WheelFx {
     }
 
     /// Camera-facing quads (GU-53 shape; the VU drawer FUN_0052CD60 is not traced): ±radius, turned by rotation / 256
-    /// of a turn, colour = the packed bytes / 128 on the white fallback texture.
-    pub fn triangles(&self, right: Vec3, up: Vec3) -> Vec<DynTri> {
+    /// of a turn, the frame's 32-pixel tile of the `sheet` (width, height), colour = the packed bytes / 128 (PS2 scale).
+    pub fn triangles(&self, right: Vec3, up: Vec3, sheet: (u32, u32)) -> Vec<DynTri> {
+        let (cols, rows) = ((sheet.0 / 32).max(1), (sheet.1 / 32).max(1));
+        let (tw, th) = (1.0 / cols as f32, 1.0 / rows as f32);
         let mut out = Vec::with_capacity(self.system.particles.len() * 2);
         for p in &self.system.particles {
             let a = p.rotation as f32 * (std::f32::consts::TAU / 256.0);
@@ -90,7 +92,8 @@ impl WheelFx {
             let (r, u) = ((right * cs + up * sn) * p.radius, (up * cs - right * sn) * p.radius);
             let q = [p.position - r + u, p.position + r + u, p.position - r - u, p.position + r - u];
             let c = p.rgba.map(|b| b as f32 / 128.0);
-            let uv = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
+            let (tc, tr) = ((p.frame as u32 % cols) as f32, (p.frame as u32 / cols % rows) as f32);
+            let uv = [[tc * tw, tr * th], [(tc + 1.0) * tw, tr * th], [tc * tw, (tr + 1.0) * th], [(tc + 1.0) * tw, (tr + 1.0) * th]];
             out.push(DynTri { corners: [q[0], q[1], q[2]], uv: [uv[0], uv[1], uv[2]], colors: [c; 3] });
             out.push(DynTri { corners: [q[2], q[1], q[3]], uv: [uv[2], uv[1], uv[3]], colors: [c; 3] });
         }
@@ -132,7 +135,7 @@ mod tests {
         let n = fx.system.particles.len();
         assert!((22..=25).contains(&n), "{n}");
         // The smoke colour bytes (0x63B4D7B4: r 0xB4, g 0xD7, b 0xB4, a 0x63) → / 128.
-        let t = fx.triangles(Vec3::X, Vec3::Y);
+        let t = fx.triangles(Vec3::X, Vec3::Y, (256, 256));
         assert_eq!(t.len(), n * 2);
     }
 }

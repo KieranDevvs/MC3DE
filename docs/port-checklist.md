@@ -1169,7 +1169,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water) (started: the car exhaust effect is traced, particles.md
       "Car exhaust effect", and its smoke, backfire-flame, nitro and nitro-puff emitters are drawn as additive sprites at the exhaust outlets
       exported from the bone tags, `exhaust.rs`, GU-53; the tyre surface particles (`ptxindex` birth rules) are
-      ported and drawn on the fallback white texture, `wheel_fx.rs`)
+      ported and drawn on the city's shared particle sheet, `wheel_fx.rs`; the damaged-engine smoke at the
+      `engine_smk_0` bone is ported, particles.md "Damaged-engine smoke")
 - [ ] R-19 Skinned meshes (riders, peds, cutscene actors) and car skeleton animation (suspension, wheels spin/steer)
 - [ ] R-20 Damage deformation and detached parts
 - [ ] R-21 Rear-view mirror render, split-screen viewports (2 players)

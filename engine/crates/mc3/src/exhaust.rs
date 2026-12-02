@@ -24,8 +24,68 @@ pub struct Outlet {
     pub position: Vec3,
 }
 
+/// The damaged-engine smoke (FUN_002EFD98, per-car effect +0x20 = the library's `engineSmoke` instance): puffs at
+/// the `engine_smk_<k>` bone while the damage is above 7/11 of MaxDamage, 3 s on and 3.5 s off (DAT_006162C4 /
+/// DAT_006162C8).
+pub struct EngineSmoke {
+    pub emitter: Emitter,
+    /// The bone position in car space (model table +0x3154; effect byte +0x94 picks entry 0 / 1, taken as 0).
+    pub position: Vec3,
+    /// Effect +0x6C (starts at 3.0) and the spawn carry +0x64.
+    pub timer: f32,
+    pub carry: f32,
+}
+
+impl EngineSmoke {
+    pub fn new(ptx: Ptx, position: Vec3) -> EngineSmoke {
+        EngineSmoke { emitter: Emitter::new(ptx, 512), position, timer: 3.0, carry: 0.0 }
+    }
+
+    /// One frame. `damage`: damage object +0x24 / MaxDamage; `speed`: car +0xB0.
+    pub fn update(&mut self, car: Mat4, body_velocity: Vec3, speed: f32, damage: f32, dt: f32, rand: &mut GameRand) {
+        // Above 9/11 the game also stalls the engine (FUN_00263588; not ported). The damage object's +0x46 (its
+        // "damage out" state) suppresses the smoke; it is never set by the ported response, so it reads as clear.
+        let mut on = 7.0 / 11.0 < damage;
+        if on {
+            self.timer -= dt;
+        }
+        if self.timer < -3.5 {
+            self.timer = 3.0;
+        }
+        if self.timer < 0.0 {
+            on = false;
+        }
+        if on {
+            let step = body_velocity * dt;
+            let r = self.emitter.ptx.radius_birth.x.max(0.05);
+            let f = (speed * dt / r).max(1.0);
+            let mut n = f as i32;
+            self.carry += f - n as f32;
+            if 1.0 < self.carry {
+                n += self.carry as i32;
+                self.carry -= (self.carry as i32) as f32;
+            }
+            // The tune's Life × (5 − f) below 5 particles a frame, its Velocity plus the body's, restored afterwards.
+            let (life, vel) = (self.emitter.ptx.life, self.emitter.ptx.velocity);
+            if f < 5.0 {
+                self.emitter.ptx.life = life * (5.0 - f);
+            }
+            self.emitter.ptx.velocity = vel + body_velocity;
+            let p = car.transform_point3(self.position);
+            for i in 0..n {
+                self.emitter.position = p - step * (i as f32 / n as f32);
+                self.emitter.spawn(1, rand);
+            }
+            self.emitter.ptx.life = life;
+            self.emitter.ptx.velocity = vel;
+        }
+        self.emitter.update(dt, rand);
+    }
+}
+
 pub struct ExhaustFx {
     pub outlets: Vec<Outlet>,
+    pub engine_smoke: Option<EngineSmoke>,
     pub smoke: Emitter,
     pub flames: Emitter,
     /// Effect +0x74: the smoke carry; +0x78 the flame timer at the start of this frame's spawn loop.
@@ -66,6 +126,7 @@ impl ExhaustFx {
     pub fn new(outlets: Vec<Outlet>, smoke: Ptx, flames: Ptx, nitro: Ptx, puff: Ptx) -> ExhaustFx {
         ExhaustFx {
             outlets,
+            engine_smoke: None,
             smoke: Emitter::new(smoke, 512),
             flames: Emitter::new(flames, 512),
             smoke_carry: 0.0,
@@ -149,6 +210,9 @@ impl ExhaustFx {
     pub fn smoke_triangles(&self, dt: f32, right: Vec3, up: Vec3) -> Vec<DynTri> {
         let mut out = Vec::new();
         billboards(&self.smoke.sprites(dt), right, up, 4, 4, &mut out);
+        if let Some(e) = &self.engine_smoke {
+            billboards(&e.emitter.sprites(dt), right, up, 4, 4, &mut out);
+        }
         out
     }
 

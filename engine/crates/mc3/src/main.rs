@@ -880,6 +880,12 @@ impl Game {
             game.layers_dirty = true;
             match load_exhaust() {
                 Ok(Some((mut fx, tex))) => {
+                    // The damaged-engine smoke at the `engine_smk_0` bone (FUN_002EFD98).
+                    if let Some((_, m)) = car_scene.exhaust.iter().find(|(n, _)| n == "engine_smk_0") {
+                        if let Ok(t) = Tune::load(tune_dir.join("vehicle").join("enginesmoke.ptx")) {
+                            fx.engine_smoke = Some(exhaust::EngineSmoke::new(particles::Ptx::from_tune(&t), Vec3::new(m[9], m[10], m[11])));
+                        }
+                    }
                     match nitrous_color() {
                         Ok(Some(c)) => fx.set_nitro_color(c),
                         Ok(None) => {}
@@ -1343,6 +1349,10 @@ impl Game {
             self.nitro_was_firing = firing;
             let v = world.physics.bodies[car.chassis].linvel();
             fx.update(car.pose(world), v, dt, &mut self.debris_rand);
+            if let Some(e) = &mut fx.engine_smoke {
+                let damage = car.health.as_ref().map_or(0.0, |h| h.fraction());
+                e.update(car.pose(world), v, car.speed(world), damage, dt, &mut self.debris_rand);
+            }
         }
         if controls.cam_up && !self.looking_back {
             self.next_camera();
@@ -1573,10 +1583,11 @@ impl Game {
                     renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba),
                 )
             });
-            // The tyre particles: normal blend on the fallback texture DAT_006F4864 (8 × 8 of 255, 255, 255, 0x80).
-            self.wheel_fx_layer = self.wheel_fx.as_ref().map(|_| {
-                renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, 8, 8, &[255u8; 8 * 8 * 4])
-            });
+            // The tyre particles: normal blend on the city's shared particle sheet (the debris texture).
+            self.wheel_fx_layer = match (&self.wheel_fx, &self.debris_texture) {
+                (Some(_), Some((w, h, rgba))) => Some(renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba)),
+                _ => None,
+            };
             // The smoke has BlendSet 0 (FUN_0052ECB8(0): (Cs − Cd)·As + Cd).
             self.exhaust_smoke_layer = self.exhaust_texture.as_ref().map(|(w, h, rgba)| {
                 renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba)
@@ -1709,7 +1720,8 @@ impl Game {
         }
         if let (Some(fx), Some(layer)) = (&self.wheel_fx, self.wheel_fx_layer) {
             let inv = view.inverse();
-            renderer.set_dynamic_triangles(device, layer, &fx.triangles(inv.x_axis.truncate(), inv.y_axis.truncate()));
+            let sheet = self.debris_texture.as_ref().map_or((256, 256), |(w, h, _)| (*w, *h));
+            renderer.set_dynamic_triangles(device, layer, &fx.triangles(inv.x_axis.truncate(), inv.y_axis.truncate(), sheet));
         }
         // The exhaust nitro sprites, facing the camera (the view's right / up rows).
         if let (Some(fx), Some(layer)) = (&self.exhaust, self.exhaust_layer) {

@@ -370,7 +370,7 @@ public static class CarDefinition
         uint baseAddr = BinaryPrimitives.ReadUInt32LittleEndian(data) - 0x80;
         var names = new Dictionary<uint, string>();
         foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
-                     System.Text.Encoding.Latin1.GetString(data), @"(?<![a-z0-9_])(carexhaust\d|b\d+_exhaust\d)\x00"))
+                     System.Text.Encoding.Latin1.GetString(data), @"(?<![a-z0-9_])(carexhaust\d|b\d+_exhaust\d|engine_smk_\d|engine_fire_(?:left|right)|turbo_smoke\d)\x00"))
             names[baseAddr + (uint)m.Index] = m.Groups[1].Value;
         for (int o = 0; o + 8 <= data.Length; o += 4)
         {

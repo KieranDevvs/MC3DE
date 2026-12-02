@@ -454,7 +454,8 @@ public sealed class ModelLoader
         var meshNames = CarDefinition.MeshNames(data);
         // Bone-bound meshes are modelled in their bone's space: place them with the skeleton's rest pose.
         var meshBones = CarDefinition.MeshBones(data);
-        var pose = CarDefinition.ReadSkeleton(data) is { } skeleton ? CarDefinition.RestPose(skeleton) : null;
+        var bones = CarDefinition.ReadSkeleton(data);
+        var pose = bones is { } skeleton ? CarDefinition.RestPose(skeleton) : null;
         foreach (var (header, mesh) in embedded)
         {
             string name = meshNames.TryGetValue(header, out var n) ? n : $"0x{header:x}";
@@ -581,8 +582,12 @@ public sealed class ModelLoader
         return new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) {
             SpawnShift = CarDefinition.ReadSpawnShift(data),
             DrivingRumble = CarDefinition.ReadDrivingRumble(data),
+            // Effect locators: the exhaust tags, plus the engine-smoke bones `engine_smk_<k>` (the model table +0x3154
+            // holds their bone indices; particles.md "Engine smoke").
             Exhausts = pose is null ? null : CarDefinition.ReadExhaustTags(data).Where(t => t.Value < pose.Length)
-                .ToDictionary(t => t.Key, t => pose[t.Value]),
+                .Select(t => (t.Key, Bone: t.Value))
+                .Concat(bones!.Select((b, i) => (Key: b.Name, Bone: i)).Where(b => System.Text.RegularExpressions.Regex.IsMatch(b.Key, "^engine_smk_[0-9]$")))
+                .GroupBy(t => t.Key).ToDictionary(g => g.Key, g => pose[g.First().Bone]),
             LodRule = CarDefinition.ReadLodDistances(data) is { } dist && CarDefinition.ReadLodSphere(data) is { } sphere ? [.. dist, .. sphere] : null,
             Morph = keyPasses.Where(kv => kv.Value.Count == 1 && kv.Value.First().Program == "specular2_dc").Select(kv => kv.Key)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase),

@@ -132,6 +132,20 @@ car +0x304 → +0x1340 (FUN_002C6648), set at 0x2C70EC..0x2C7164 from the runtim
 (`NitrousColor`): −1 → FUN_00326D88(byte +40, +41, 1, unclamped) with alpha byte +42 / 100 (`NitrousCustomX/Y/A`),
 else that entry of the decal.pck root +0x80 list (FUN_002CC410); it becomes the nitro emitter's `ColorBirth` RGB.
 
+## Damaged-engine smoke (FUN_002EFD98, per frame from FUN_002ED6C8)
+
+The per-car effect object (constructor 0x2ECF80) holds emitter instances of the car-effects library (FUN_002ED250,
+DAT_006162C0): +0x2C exhaust smoke, +0x30 backfire (library +0x58), +0x34 nitro, +0x38 nitro puff, +0x1C engine fire
+(library +0x4C), +0x20 engine smoke (+0x50), +0x24 engine sparks (+0x54), +0x28 (+0x48). Engine smoke: on while the
+damage object's +0x24 is above 0.6363636 × MaxDamage (above 0.8181818 FUN_00263588 also stalls the engine) and its
++0x46 is clear; then the timer +0x6C (3.0 from DAT_006162C4) falls by dt, wraps from below −3.5 (DAT_006162C8) back
+to 3.0, and smoke only spawns while it is ≥ 0 (3 s on, 3.5 s off). Count per frame: f = max(speed·dt / max(the tune's
+RadiusBirth.x, 0.05), 1), ⌊f⌋ plus a carried fraction (+0x64); below 5, the tune's Life is scaled by (5 − f); the
+tune's Velocity gets the body velocity added; the particles spawn at the engine bone `engine_smk_<k>` (model table
++0x3154 / +0x3158 picked by effect byte +0x94; −1 → car +0xC4 + (0, 2, 0)), stepped back along the frame's motion.
+The fire / sparks branch (car +0x18 = 2, the wreck) also drives an engine light (library instance +0x160..+0x178).
+Ported: the smoke (`exhaust::EngineSmoke`); not the stall, fire, sparks or light.
+
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)
 
 A per-city manager (FUN_001CE108, created by FUN_001CE4D8 into DAT_00614638) kicks up paper / leaf quads along
@@ -276,15 +290,14 @@ zeroed, so it dies next frame); **2** — when y < height + radius it is put at 
 frame = (frame − start + 1) mod (end − start) + start.
 
 The wheel system's alpha mode (+0x54) is only ever 0 (0x4505D4 / 0x451208), i.e. FUN_0052ECB8(0): normal blend.
-Its texture is `ptx_wheel` (the name at 0x63E58B through DAT_00614A00, loaded by FUN_00521ED0(name, 1, 0)); no
-`ptx_wheel` texture was found in the extracted assets (not in `texture/`, `fx/` or the resource packs) nor in the
-ASSETS.DAT listing. FUN_00521ED0 returns the renderer's fallback texture DAT_006F4864 when a name resolves to
-nothing (after the cache FUN_0042DDA0 and the loaders FUN_005221C8 / PTR_FUN_0061C2B0), so the wheel particles
-are drawn with that fallback, created at renderer start-up by FUN_00529118: an 8 × 8 texture (FUN_00523138) whose
-64 texels are all (255, 255, 255, 0x80), i.e. plain white at full alpha, so each sprite shows its packed colour alone
-(GS modulate: bytes / 128). Ported (`wheel_fx.rs`): the trigger, emission, update and the draw (GU-53 for the sprite
-shape; rotation taken as rotation / 256 of a turn). The default surface (FUN_003A8FB0, 0x3A9020..0x3A9038) has `ptxindex` −1 / −1 and
-`ptxthreshold` 0.25 / 0.5.
+**Texture (corrected 2026-12-02):** the player setup at 0x50C8A8 builds the system (vtable 0x624490) and calls its
+slot +0x10 (FUN_001F5F70) with the car-effects library's (DAT_006162C0) +8 entry, FUN_00392908 = DAT_00617F70: the
+city's shared particle sheet `<c>_shared_particle` (sd / atlanta / detroit / tokyo by the session's city, loaded at
+0x3927A0), cut into 32 × 32-pixel tiles. The name `ptx_wheel` (0x63E58B, FUN_001F5E50) is only the fallback when no
+texture is passed (it is not on the disc and would resolve to the renderer's fallback DAT_006F4864, FUN_00529118:
+8 × 8 texels of (255, 255, 255, 0x80)). The default surface (FUN_003A8FB0, 0x3A9020..0x3A9038) has `ptxindex`
+−1 / −1 and `ptxthreshold` 0.25 / 0.5. Ported (`wheel_fx.rs`; GU-53 for the sprite shape, rotation as rotation /
+256 of a turn).
 
 **Draw** (FUN_00451E50): skipped when the system has a culling sphere (centre +0x40, radius +0x3C > 0.0001) that
 fails the camera test; alpha mode +0x54, the texture, then the VU sprite drawer FUN_0052CD60 with the position /
