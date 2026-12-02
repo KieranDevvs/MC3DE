@@ -203,8 +203,15 @@ defaults 2 and 10), +0x9C intensity, +0x98 size scale, +0xA0 distance, +0xA4 dir
     with `fx_starpattern`, the corners built from the camera axes (scratchpad 0x70000610..0x70000628, position
     0x70000630) rotated by DAT_00615B2C / 30 / 34, size +0x340 × the frame scale and +0x378; colour = colour 0
     (+0x2D0) × the frame tint × intensity, halved per component for the GS.
-  The frame parameter block's contents (FUN_0024CB38 / FUN_00250870) and the exact corner / UV assignment are the
-  remaining steps before a port.
+  The frame parameter block is a `glowCondition` tune (vtable 0x625160, 0xD0 bytes; FUN_0024CA78 defaults,
+  registration FUN_0024CC98): `softGlowMultiply` vec4 +0x20 and `softGlowScale` +0x30 (pass 1's tint and size scale),
+  `starMultiply` +0x50 and `starScale` +0x60 (pass 2's), `coneMultiply` +0x80 / `coneScale` +0x90 and
+  `stripeMultiply` +0xB0 / `stripeScale` +0xC0 (defaults 1, offsets zero). FUN_00250870 builds it each frame by
+  blending (FUN_00250F50: per-field lerp, FUN_00250938) the two conditions the manager names at +0x1C / +0x20 with the
+  weights +0x10 / +0x14 / +0x18. The conditions are `tune/effects/<city>_{bright,foggy,midnight_clear}.glowcondition`
+  (13 files: no `sd_bright`), e.g. Atlanta midnight clear: softGlow 1.5 × (1, 1, 1, 0.54), star 1.0 × (1, 1, 1,
+  0.63), cone 1.0 × (1, 1, 1, 0.46), stripe 1 × 1. Open before a port: which conditions / weights the manager uses
+  per variant and the exact corner / UV assignment of the star quads.
 Not traced: the manager's sprite draw
 (texture, size law, occlusion), the lights object's construction (which `glow_*` tags fill which group) and the two
 fades (headlights / tail lights on, braking).
