@@ -65,8 +65,22 @@ fixed set (FUN_002F79E8 1, the +0x13A0 colour with its saturation capped by 0x61
 groups at 0x616100 are {0 1}, {1 3 5 8}, {0 2 4 6}, {6 7 8 13 14 15}, {9 10 11 12 14}, {}.
 
 **Drawing** (FUN_002C8858, from the car update FUN_002C87E0): for each queued zone, the texels inside every
-sub-zone's UV rectangle (u0·W .. (u1 + 0.5/W)·W, likewise v) are copied from a damaged texture — entry
-car +0x1204 (+0x1228 when +0x1224 is set) of the table at 0x6160CC +8 — into the car's texture (+0x1808, locked
-through its vtable +0x60 / +0x64); a car without zones copies the whole texture. The zone is then marked drawn.
-When +0x1223 or +0x1224 is set the queued zones are marked drawn without copying. Open: which texture that table
-entry is (the damaged body image), and deformation / detachable parts (none found in these functions).
+sub-zone's UV rectangle (u0·W .. (u1 + 0.5/W)·W, likewise v) are copied from the **damaged vinyl** into the car's
+**vinyl texture** (+0x1808, locked through its vtable +0x60 / +0x64); a car without zones copies the whole texture.
+The zone is then marked drawn. When +0x1223 or +0x1224 is set the queued zones are marked drawn without copying.
+
+The textures: DAT_006160CC is the root object of `$/resources/vehicle/decal.pck` (`decal_g.pck` in game mode 5),
+loaded by FUN_002CADB0 with the other shared vehicle packs (`exhaust`, `tire`, `brake`, `rim`, `rider`,
+`shared_tex`). Root +0x0C and +0x08 are two parallel tables of 2,569 (0xA09) vinyl records, indexed by the car's
+vinyl (+0x1204, set by FUN_002C7518 from the car's customisation; +0x1228 replaces it when +0x1224, the cop flag, is
+set: `vnyl_stock_tokyo_cop_01_small` / `vnyl_stock_sdcop_01_small` looked up by name, else 1416 / 2563 / 0).
+Record +4 → texture, +0x20 its image (+4 palette object with 256 RGBA entries at +8, +0xC texels).
+- +0x0C, the clean vinyl: FUN_002CA498 streams it in (FUN_002CB7C0), keeps its palette at car +0x13E0, writes it
+  with alpha cleared into the vinyl texture's CLUT and decodes the texels into it (FUN_003B2890); FUN_002CA068
+  then recolours that CLUT from the car's vinyl colours (+0x13C0.., or the record's own +0x10.. when +0x1208).
+- +0x08, the damaged vinyl (streamed by FUN_003B2708): the source of the zone copy above, so damage swaps the vinyl's
+  texel indices for the damaged variant's inside the hit zones, keeping the recoloured palette.
+
+The vinyl texture is 256 × 256 PSMT8 (128 × 128 when +0x1223, 8 × 8 when the car has no vinyl, +0x1221 = 0),
+created by FUN_00523138 in the car constructor (0x2C5C3C / 0x2C5CE8). Not found in these functions: deformation and
+detachable parts.

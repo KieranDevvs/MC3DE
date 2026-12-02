@@ -566,8 +566,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       zone files are traced and parsed (damage.md, `mc3_assets::damage`: body zones with face-normal / UV sub-zones and
       bounds, window zones). The damage model is traced and ported (`mc3::carsim::damage`, damage.md "Damage model"):
       zone selection from collision contact points, the hit spread table, the 0.75 scratch draw threshold, window
-      breaking and full-damage groups. Open: the damaged texture the zone copy reads (table 0x6160CC +8), wiring it
-      into the car draw and collisions (needs the carsim collision path, X-09), deformation and detachable parts)
+      breaking and full-damage groups. The zone copy writes the damaged vinyl (decal.pck root +8, parallel
+      to the clean vinyls at +0xC) into the car's vinyl texture, so drawing damage needs the vinyl decode (R-11 / C-03).
+      Open: that, wiring into collisions (needs the carsim collision path, X-09), deformation and detachable parts)
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
