@@ -246,3 +246,25 @@ field-registration call, `scratch/regsites.py` / `scratch/hudregs.py`) and lists
   <texture> <k> <hookman name>…` (texture resolved by FUN_0028DE80; up to k hookman names per entry) — the career map
   illustrations per hookman. `raceinfotextures.txt` (`num_textures:` / `num_movieTextures:` lists of `navsys_…`
   textures) belongs to the navigation screens (X-16); its reader is not located by direct address.
+
+## Lap counter (hudLapCounter, update FUN_0027C7A8, draw FUN_0027B860)
+
+Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (`PosX`, `PosY`, `SecondXPos`,
+`SecondYPos`) and the shared `lapcounter.hudlapcountershared` (`OtherColor`, `OffsetX` −177, `OffsetY` −28,
+`PulseRate` 15). Fonts `spaceout-bold` (+0x90) and `fe_font_01_pal` (+0x94); strings through the localisation table
+(FUN_002BE4C0 on 0x6BE860).
+- Setup FUN_0027B5A8: +0x98 = race laps (+0x664), current lap +0xA0 = +0xA4 = 1, best lap +0xBC = −1, the lap-time
+  history +0xC0..+0xD0 cleared, +0xD4 = the number of history rows (1; for race type 21 the lap count capped at 5),
+  +0x9C = shown (cleared for race types 0..3, 10, 11, 15, 18, and for others with one lap; type 21 always shown).
+- Update FUN_0027C7A8: +0xA0 = laps − (racer +0x14 − 1) while laps remain; a new lap shifts the history (+0xC0 ←
+  …) and starts the pulse +0xE4 = π; +0xC0 = the race clock − the lap start (racer +0x18) while racing, else the
+  last lap time (+0x20); +0xDC / +0xE0 = the racer's best lap (+0x60 of the record) and a 3 s show timer when it
+  changes.
+- Draw (normal races): the running lap time (FUN_0027C3E0: `%c%i:%02i:%02i` minutes:seconds:hundredths, sign
+  `+`/`-` when signed, green (0.2, 1, 0) for negative / red (1, 0, 0.2) for positive deltas, capped at 99:59:99),
+  then `LAP` in `spaceout-bold` at (+0x10, +0x14), the lap number `%d` in `fe_font_01_pal` with the element colour
+  (+0x40..+0x4C) scaled by the pulse, and ` /%d` (laps) offset by the shared `OffsetX` / `OffsetY` plus the
+  previous text's width; then the best-lap flash (+0xDC for +0xE0 s). Race type 21 (autocross) draws `LAP TIMES`
+  and a list of +0xD4 rows instead, each the lap time history entry coloured green when it beat the race record
+  (race +0x12E0) and red otherwise, the newest row pulsing (scale 0.75..1 by +0xE4/π).
+- Not ported yet (X-16 / X-12).
