@@ -550,7 +550,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       bounds, window zones); open: how hits select zones and what they draw, deformation, detachable parts)
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations)
-- [ ] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files
+- [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
+      all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
+      the 41 `.vehicle` tunes, 16 `.mcambientwindow` files and 12 city `.density` files (constructor defaults for the
+      absent fields traced, traffic.md). Their use (spawner AI-02) and the ambient shaders' lit, deforming draw
+      (R-13 / R-20) are separate items; Tokyo's `va_bus_t` has no tune (traffic.md "Open")
 - [ ] F-21 Pedestrians (`ped/`, `ped/anim`, `.psi`?) and creatures (`tune/creature`) (partial: data map in
       peds.md: `<city>_peds.pck` loader / fixup and skeletons, `ped/anim` (anim.md), `tune/creature` = ragdolls
       (ragdoll.md); `.psi` is the memory-card icon (F-08), not pedestrians; the pack's models and sub-objects open)

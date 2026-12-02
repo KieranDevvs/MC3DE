@@ -802,6 +802,18 @@ setup.SetAction(r =>
         rc |= Step($"extract vehicle/{t}/bound/", Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", $"vehicle/{t}/bound/");
         rc |= Gltf($"vehicle/{t}/{t}.type", Path.Combine(outDir.FullName, t + ".glb"));
     }
+    // Traffic and special vehicles (F-20): every other `vehicle/va_<x>/va_<x>.type` model with its bound; their tunes
+    // (tune/traffic/*.vehicle, .mcambientwindow, .density) come with the tune/ extract above.
+    List<string> trafficTypes;
+    using (var assets = GameArchive.Open(assetsDat))
+        trafficTypes = assets.Entries.Select(e => e.Name.ToLowerInvariant())
+            .Where(n => n.StartsWith("vehicle/va_") && n.EndsWith(".type") && Path.GetFileNameWithoutExtension(n) == n.Split('/')[1])
+            .Select(n => n.Split('/')[1]).Distinct().Except(trainTypes, StringComparer.OrdinalIgnoreCase).Order().ToList();
+    foreach (var t in trafficTypes)
+    {
+        rc |= Step($"extract vehicle/{t}/bound/", Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", $"vehicle/{t}/bound/");
+        rc |= Gltf($"vehicle/{t}/{t}.type", Path.Combine(outDir.FullName, t + ".glb"));
+    }
     List<string> cars;
     using (var assets = GameArchive.Open(assetsDat))
         cars = assets.Entries.Select(e => Path.GetFileName(e.Name)).Where(n => n.StartsWith("vp_", StringComparison.OrdinalIgnoreCase) && n.EndsWith(".dat", StringComparison.OrdinalIgnoreCase))

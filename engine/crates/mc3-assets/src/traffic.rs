@@ -1,0 +1,385 @@
+//! Traffic data (docs/formats/traffic.md): the per-vehicle tunes `tune/traffic/<va>.vehicle` (fields registered by
+//! FUN_00221BC0), their lit windows `<va>.mcambientwindow` (FUN_00220F90) and the spawn weights
+//! `tune/traffic/<city>/<city>_<time>.density` (FUN_00230DE8).
+
+use crate::tune::Tune;
+use anyhow::{bail, Context, Result};
+use glam::Vec3;
+
+/// A curve object of a sound block (`Volume` / `Pitch`): the axis ranges and up to four series of (x, y) points
+/// (`Series<i> { X0 Y0 X1 Y1 … }`; unused series hold −1).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Curve {
+    pub min_x: f32,
+    pub max_x: f32,
+    pub min_y: f32,
+    pub max_y: f32,
+    pub series: Vec<Vec<(f32, f32)>>,
+}
+
+/// A looping vehicle sound (`SoundDrive` +0x9C, `SoundWhoosh` +0xD8, `SoundMusic` +0x114, `SoundSqueal` +0x150).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SoundBlock {
+    pub name: String,
+    pub flag: i32,
+    pub min_velocity: f32,
+    pub max_velocity: f32,
+    pub inner_radius: f32,
+    pub outer_radius: f32,
+    pub volume: Curve,
+    pub pitch: Curve,
+}
+
+/// `tune/traffic/<va>.vehicle` (the `vehicle` tune; offsets in the game object in the field docs).
+#[derive(Clone, Debug, PartialEq)]
+pub struct VehicleTune {
+    /// +0x68
+    pub center_of_sim: f32,
+    /// +0x6C
+    pub center_of_gravity: f32,
+    /// +0x70
+    pub tire_grip: f32,
+    /// +0x74 / +0x78 / +0x7C
+    pub suspension_tension: f32,
+    pub suspension_damping: f32,
+    pub suspension_travel: f32,
+    /// +0x80 / +0x84 / +0x88
+    pub tire_tension: f32,
+    pub tire_damping: f32,
+    pub tire_stretch: f32,
+    /// +0x8C
+    pub speed_coeff: f32,
+    /// +0x90
+    pub impulse_limit: f32,
+    /// +0x94 / +0x98
+    pub collide_friction: f32,
+    pub collide_elasticity: f32,
+    /// +0x1F8
+    pub draw_distance: f32,
+    /// +0x1FC: 8 colour multipliers.
+    pub body_color_tune: [Vec3; 8],
+    pub sound_drive: SoundBlock,
+    pub sound_whoosh: SoundBlock,
+    pub sound_music: SoundBlock,
+    /// +0x18C (written inside the `SoundMusic` block)
+    pub sound_music_chance: f32,
+    pub sound_squeal: SoundBlock,
+    /// +0x190 .. +0x1BC
+    pub horn_loop: String,
+    pub horn_volume: f32,
+    pub horn_inner_radius: f32,
+    pub horn_outer_radius: f32,
+    pub horn_rolloff: f32,
+    /// +0x1C0 .. +0x1F4
+    pub skid: String,
+    pub skid_pitch_scale: f32,
+    pub skid_pitch_min: f32,
+    pub skid_pitch_max: f32,
+    pub skid_volume_scale: f32,
+    pub skid_volume_min: f32,
+    pub skid_volume_max: f32,
+}
+
+fn num(t: &Tune, key: &str) -> Result<f32> {
+    t.get(key).and_then(|v| v.first()).and_then(|s| s.trim_end_matches('f').parse().ok()).with_context(|| format!("missing or bad {key}"))
+}
+
+fn text(t: &Tune, key: &str) -> Result<String> {
+    Ok(t.get(key).and_then(|v| v.first()).with_context(|| format!("missing {key}"))?.clone())
+}
+
+fn curve(t: &Tune, prefix: &str) -> Result<Curve> {
+    let mut series = Vec::new();
+    for s in 0..4 {
+        let mut points = Vec::new();
+        for i in 0.. {
+            let (Some(x), Some(y)) = (t.get(&format!("{prefix}.Series{s}.X{i}")), t.get(&format!("{prefix}.Series{s}.Y{i}"))) else { break };
+            let x: f32 = x.first().and_then(|v| v.parse().ok()).with_context(|| format!("{prefix}.Series{s}.X{i}"))?;
+            let y: f32 = y.first().and_then(|v| v.parse().ok()).with_context(|| format!("{prefix}.Series{s}.Y{i}"))?;
+            points.push((x, y));
+        }
+        if points.is_empty() {
+            break;
+        }
+        series.push(points);
+    }
+    Ok(Curve {
+        min_x: num(t, &format!("{prefix}.MinX"))?,
+        max_x: num(t, &format!("{prefix}.MaxX"))?,
+        min_y: num(t, &format!("{prefix}.MinY"))?,
+        max_y: num(t, &format!("{prefix}.MaxY"))?,
+        series,
+    })
+}
+
+fn sound(t: &Tune, block: &str) -> Result<SoundBlock> {
+    Ok(SoundBlock {
+        name: text(t, &format!("{block}.SoundName"))?,
+        flag: num(t, &format!("{block}.Flag"))? as i32,
+        min_velocity: num(t, &format!("{block}.MinVelocity"))?,
+        max_velocity: num(t, &format!("{block}.MaxVelocity"))?,
+        inner_radius: num(t, &format!("{block}.InnerRadius"))?,
+        outer_radius: num(t, &format!("{block}.OuterRadius"))?,
+        volume: curve(t, &format!("{block}.Volume"))?,
+        pitch: curve(t, &format!("{block}.Pitch"))?,
+    })
+}
+
+impl VehicleTune {
+    pub fn parse(src: &str) -> Result<VehicleTune> {
+        let t = Tune::parse(src);
+        if t.kind != "vehicle" {
+            bail!("not a vehicle tune ({})", t.kind);
+        }
+        let colours: Vec<f32> = t.get("BodyColorTune").context("missing BodyColorTune")?.iter().filter_map(|s| s.parse().ok()).collect();
+        if colours.len() != 24 {
+            bail!("BodyColorTune has {} values, expected 24", colours.len());
+        }
+        Ok(VehicleTune {
+            center_of_sim: num(&t, "CenterOfSim")?,
+            center_of_gravity: num(&t, "CenterOfGravity")?,
+            tire_grip: num(&t, "TireGrip")?,
+            suspension_tension: num(&t, "SuspensionTension")?,
+            suspension_damping: num(&t, "SuspensionDamping")?,
+            suspension_travel: num(&t, "SuspensionTravel")?,
+            tire_tension: num(&t, "TireTension")?,
+            tire_damping: num(&t, "TireDamping")?,
+            tire_stretch: num(&t, "TireStretch")?,
+            speed_coeff: num(&t, "SpeedCoeff")?,
+            impulse_limit: num(&t, "ImpulseLimit")?,
+            collide_friction: num(&t, "CollideFriction")?,
+            collide_elasticity: num(&t, "CollideElasticity")?,
+            // Absent in va_mailtruck_sh: the constructor (0x21ECC0) zeroes +0x1F8.
+            draw_distance: t.f32("DrawDistance", 0.0),
+            body_color_tune: std::array::from_fn(|i| Vec3::new(colours[3 * i], colours[3 * i + 1], colours[3 * i + 2])),
+            sound_drive: sound(&t, "SoundDrive")?,
+            sound_whoosh: sound(&t, "SoundWhoosh")?,
+            sound_music: sound(&t, "SoundMusic")?,
+            sound_music_chance: num(&t, "SoundMusic.SoundMusicChance")?,
+            sound_squeal: sound(&t, "SoundSqueal")?,
+            horn_loop: text(&t, "SoundHornLoop")?,
+            horn_volume: num(&t, "SoundHornVolume")?,
+            horn_inner_radius: num(&t, "SoundHornInnerRadius")?,
+            horn_outer_radius: num(&t, "SoundHornOuterRadius")?,
+            horn_rolloff: num(&t, "SoundHornRolloff")?,
+            skid: text(&t, "SoundSkid")?,
+            skid_pitch_scale: num(&t, "SoundSkidPitchScale")?,
+            skid_pitch_min: num(&t, "SoundSkidPitchMin")?,
+            skid_pitch_max: num(&t, "SoundSkidPitchMax")?,
+            skid_volume_scale: num(&t, "SoundSkidVolumeScale")?,
+            skid_volume_min: num(&t, "SoundSkidVolumeMin")?,
+            skid_volume_max: num(&t, "SoundSkidVolumeMax")?,
+        })
+    }
+}
+
+/// A lit window quad of an ambient vehicle (`m_windows_<i>_*`, 0x60 bytes each in the array at +0x0C).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AmbientWindowQuad {
+    /// +0x40
+    pub pos: Vec3,
+    /// +0x00 / +0x04
+    pub width: f32,
+    pub height: f32,
+    /// +0x4C: Euler angles (radians)
+    pub rot: Vec3,
+}
+
+/// A chunk of an ambient vehicle's window set (`m_chunks_<i>_*`, 0x50 bytes each in the array at +0x10).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AmbientWindowChunk {
+    /// +0x48
+    pub model_index: i32,
+    /// +0x30 / +0x3C
+    pub pos: Vec3,
+    pub rot: Vec3,
+}
+
+/// `tune/traffic/<va>.mcambientwindow` (fields FUN_00220F90). Missing fields keep the constructor's values
+/// (0x220DD0): no windows or chunks, `m_forceChunkColor` 0, `m_chunkColor` (1, 1, 1, 1), windows 1 × 1 at the
+/// origin, chunks model 0 at the origin. Four slots each; only the first `m_numWindows` / `m_numChunks` are kept.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AmbientWindows {
+    pub windows: Vec<AmbientWindowQuad>,
+    pub chunks: Vec<AmbientWindowChunk>,
+    /// +0x14
+    pub force_chunk_color: bool,
+    /// +0x20
+    pub chunk_color: [f32; 4],
+}
+
+impl AmbientWindows {
+    pub fn parse(src: &str) -> Result<AmbientWindows> {
+        let t = Tune::parse(src);
+        if t.kind != "mcAmbientWindow" {
+            bail!("not an mcAmbientWindow tune ({})", t.kind);
+        }
+        let count = |key: &str| (t.f32(key, 0.0) as i32).clamp(0, 4) as usize;
+        let windows = (0..count("m_numWindows"))
+            .map(|i| AmbientWindowQuad {
+                pos: t.vec3(&format!("m_windows_{i}_pos"), Vec3::ZERO),
+                width: t.f32(&format!("m_windows_{i}_width"), 1.0),
+                height: t.f32(&format!("m_windows_{i}_height"), 1.0),
+                rot: t.vec3(&format!("m_windows_{i}_rot"), Vec3::ZERO),
+            })
+            .collect();
+        let chunks = (0..count("m_numChunks"))
+            .map(|i| AmbientWindowChunk {
+                model_index: t.f32(&format!("m_chunks_{i}_mdlidx"), 0.0) as i32,
+                pos: t.vec3(&format!("m_chunks_{i}_pos"), Vec3::ZERO),
+                rot: t.vec3(&format!("m_chunks_{i}_rot"), Vec3::ZERO),
+            })
+            .collect();
+        let chunk_color = match t.get("m_chunkColor") {
+            Some(v) if v.len() >= 4 => std::array::from_fn(|i| v[i].parse().unwrap_or(1.0)),
+            _ => [1.0; 4],
+        };
+        Ok(AmbientWindows { windows, chunks, force_chunk_color: t.bool("m_forceChunkColor", false), chunk_color })
+    }
+}
+
+/// One vehicle row of a density file: the name (+0x04), the pool size (+0x00) and, per area, the spawn probability
+/// (the row's weight divided by the area's weight sum, FUN_00230810; 0 when the sum is 0).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DensityVehicle {
+    pub name: String,
+    pub pool_size: i32,
+    pub weights: Vec<f32>,
+}
+
+/// `tune/traffic/<city>/<city>_<time>.density`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Density {
+    pub city: String,
+    pub time: String,
+    /// The city's area names, in the column order of the `Pool_Size` header.
+    pub areas: Vec<String>,
+    pub vehicles: Vec<DensityVehicle>,
+    /// The number of vehicle rows before the `Large` marker (+0x18) and before `Small` (+0x1C).
+    pub large_start: usize,
+    pub small_start: usize,
+}
+
+impl Density {
+    pub fn parse(src: &str) -> Result<Density> {
+        let mut city = None;
+        let mut time = None;
+        let mut areas = None;
+        let mut vehicles = Vec::new();
+        let (mut large_start, mut small_start) = (0, 0);
+        for line in src.lines() {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let Some(&first) = words.first() else { continue };
+            match first {
+                "City" => city = words.get(1).map(|s| s.to_string()),
+                "Time" => time = words.get(1).map(|s| s.to_string()),
+                "Pool_Size" => areas = Some(words[1..].iter().map(|s| s.to_string()).collect::<Vec<_>>()),
+                "Large" => large_start = vehicles.len(),
+                "Small" => small_start = vehicles.len(),
+                name => {
+                    let areas = areas.as_ref().context("vehicle row before the Pool_Size header")?;
+                    let pool_size: i32 = words.get(1).and_then(|s| s.parse().ok()).with_context(|| format!("{name}: pool size"))?;
+                    let weights: Vec<f32> = words[2..].iter().take(areas.len()).map(|s| s.parse().unwrap_or(0.0)).collect();
+                    if weights.len() != areas.len() {
+                        bail!("{name}: {} weights for {} areas", weights.len(), areas.len());
+                    }
+                    vehicles.push(DensityVehicle { name: name.to_owned(), pool_size, weights });
+                }
+            }
+        }
+        let areas = areas.context("no Pool_Size header")?;
+        for a in 0..areas.len() {
+            let sum: f32 = vehicles.iter().map(|v| v.weights[a]).sum();
+            if sum > 0.0 {
+                for v in &mut vehicles {
+                    v.weights[a] /= sum;
+                }
+            }
+        }
+        Ok(Density { city: city.context("no City line")?, time: time.context("no Time line")?, areas, vehicles, large_start, small_start })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    fn traffic_dir() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/traffic")
+    }
+
+    #[test]
+    fn parses_density_and_normalises_per_area() {
+        let d = Density::parse("City\tatlanta\t\t\nTime\tMidnight\n\nPool_Size\ta_bh\ta_dt\n\nva_cop_a\t0\t0\t0\nLarge\nva_citybus_a\t3\t3\t1\nSmall\nva_civic_sh\t20\t1\t3").unwrap();
+        assert_eq!((d.city.as_str(), d.time.as_str()), ("atlanta", "Midnight"));
+        assert_eq!(d.areas, ["a_bh", "a_dt"]);
+        assert_eq!((d.large_start, d.small_start), (1, 2));
+        assert_eq!(d.vehicles[1].pool_size, 3);
+        assert_eq!(d.vehicles[1].weights, [0.75, 0.25]);
+        assert_eq!(d.vehicles[2].weights, [0.25, 0.75]);
+        assert_eq!(d.vehicles[0].weights, [0.0, 0.0]);
+    }
+
+    #[test]
+    fn parses_ambient_windows_with_constructor_defaults() {
+        let w = AmbientWindows::parse("type: a
+mcAmbientWindow {
+  m_numWindows 1 
+  m_windows_0_pos -1.3	2.2	0.0 
+  m_windows_0_width 5.0 
+  m_windows_1_width 9.0 
+}
+").unwrap();
+        assert_eq!(w.windows.len(), 1);
+        assert_eq!(w.windows[0].width, 5.0);
+        assert_eq!(w.windows[0].height, 1.0);
+        assert!(w.chunks.is_empty() && !w.force_chunk_color);
+        assert_eq!(w.chunk_color, [1.0; 4]);
+        let Ok(entries) = std::fs::read_dir(traffic_dir()) else { return };
+        let mut n = 0;
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.extension().is_some_and(|x| x == "mcambientwindow") {
+                let w = AmbientWindows::parse(&String::from_utf8_lossy(&std::fs::read(&p).unwrap())).unwrap();
+                assert!(!w.windows.is_empty(), "{}", p.display());
+                n += 1;
+            }
+        }
+        assert_eq!(n, 16);
+    }
+
+    /// Every shipped `.vehicle` and `.density` file parses; every density row but Tokyo's va_bus_t names a vehicle with
+    /// a tune.
+    #[test]
+    fn all_traffic_files_parse() {
+        let dir = traffic_dir();
+        let Ok(entries) = std::fs::read_dir(&dir) else { return };
+        let mut names = std::collections::HashSet::new();
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.extension().is_some_and(|x| x == "vehicle") {
+                let t = VehicleTune::parse(&String::from_utf8_lossy(&std::fs::read(&p).unwrap())).unwrap_or_else(|err| panic!("{}: {err:#}", p.display()));
+                assert!(!t.sound_drive.name.is_empty() && !t.sound_drive.volume.series.is_empty(), "{}", p.display());
+                names.insert(p.file_stem().unwrap().to_string_lossy().to_lowercase());
+            }
+        }
+        assert_eq!(names.len(), 41);
+        for city in ["atlanta", "detroit", "sd", "tokyo"] {
+            for time in ["dawn", "dusk", "midnight"] {
+                let p = dir.join(city).join(format!("{city}_{time}.density"));
+                let d = Density::parse(&String::from_utf8_lossy(&std::fs::read(&p).unwrap())).unwrap_or_else(|err| panic!("{}: {err:#}", p.display()));
+                assert_eq!(d.city, city);
+                assert!(!d.areas.is_empty() && d.small_start >= d.large_start);
+                // Tokyo's va_bus_t is the one density vehicle without a tune file (traffic.md "Open").
+                for v in &d.vehicles {
+                    assert!(names.contains(&v.name.to_lowercase()) || v.name == "va_bus_t", "{city}_{time}: {} has no .vehicle", v.name);
+                }
+                for a in 0..d.areas.len() {
+                    let sum: f32 = d.vehicles.iter().map(|v| v.weights[a]).sum();
+                    assert!(sum == 0.0 || (sum - 1.0).abs() < 1e-4, "{city}_{time} area {a}: {sum}");
+                }
+            }
+        }
+    }
+}
