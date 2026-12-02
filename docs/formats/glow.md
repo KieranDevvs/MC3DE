@@ -216,8 +216,14 @@ defaults 2 and 10), +0x9C intensity, +0x98 size scale, +0xA0 distance, +0xA4 dir
   1). Per frame FUN_00250870 blends A = lerp(midnight, foggy, `sm_currentFoggyVal` +0x1C) and B = lerp(midnight,
   bright, `sm_currentBrightVal` +0x20) and averages them (FUN_00250938: (A + B) / 2 per field). The weights come from
   the variant's `.mcglow` (e.g. Atlanta midnight clear foggy 0.5, Detroit dawn clear 0.25, San Diego dusk rainy 1.5 —
-  past 1, so the lerp extrapolates; bright 0 in these). Open before a port: the exact corner / UV assignment of the
-  star quads.
+  past 1, so the lerp extrapolates; bright 0 in these).
+  Star geometry (pass 2): each glow draws two 6-vertex triangle strips (one per axis pair), centre C = entry +0x334
+  with +0x35C added to y: C, C − A, C + B, C + A, C − B, C − A with UVs (0, ½), (1, ½), (0, 1), (1, ½), (0, 0),
+  (1, ½); A = an axis × (+0x340 · `starScale`), B = a second axis × +0x378 (written to 0x6BDA38 / 0x6BDA48), the two
+  axis pairs being the camera axes (scratchpad 0x70000610..) carried through DAT_00615B2C / 30 / 34. The centre vertex
+  has the colour with its alpha, the outer five the same RGB with alpha 0 (GS colours halved), so each star fades
+  from its centre. Further passes use `fx_glowstar` +0x13C (and the cone / stripe textures) the same way; the
+  matrices DAT_00615B2C..34 and those passes are what remains before a port.
 Not traced: the manager's sprite draw
 (texture, size law, occlusion), the lights object's construction (which `glow_*` tags fill which group) and the two
 fades (headlights / tail lights on, braking).
