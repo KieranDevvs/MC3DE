@@ -89,6 +89,8 @@ struct Args {
     mute: bool,
     sound_check: Option<String>,
     data: Option<String>,
+    /// `--vinyl N`: the car's vinyl (decal.pck index), drawn in its default colours (vinyl.md).
+    vinyl: Option<usize>,
     settings: settings::Settings,
     overlay: bool,
     /// `--bench N`: after the shot, render N frames headless and report frame times (T-09).
@@ -127,6 +129,7 @@ fn parse_args() -> Result<Args> {
         mute: settings.mute,
         sound_check: None,
         data: None,
+        vinyl: None,
         settings,
         overlay: false,
         movies: Vec::new(),
@@ -149,6 +152,7 @@ fn parse_args() -> Result<Args> {
             }
             "--collision" => out.collision = Some(value()?),
             "--car" => out.car = Some(value()?),
+            "--vinyl" => out.vinyl = Some(value()?.parse()?),
             "--chase" => out.chase = Some(value()?),
             "--reset-point" => out.reset_point = value()?.parse()?,
             "--spawn" => {
@@ -318,6 +322,30 @@ fn overview(scene: &Scene) -> FlyCamera {
     let centre = (lo + hi) * 0.5;
     let extent = (hi - lo).length().max(1.0);
     FlyCamera { position: centre + Vec3::new(0.0, extent * 0.25, extent * 0.45), yaw: 0.0, pitch: -0.45 }
+}
+
+/// Binds vinyl `index` to the car's paint materials: the clean vinyl from `resources/vehicle/decal.pck` + `.ppf`,
+/// its CLUT recoloured (FUN_002CA068) with the vinyl's default colours (`UseDefaultVinylColor`), as the car's
+/// `__decal__` texture (vinyl.md).
+fn apply_vinyl(scene: &mut Scene, assets: &std::path::Path, index: usize) -> Result<()> {
+    use mc3_assets::vinyl;
+    let dir = assets.join("resources").join("vehicle");
+    let packs = vinyl::VinylPacks::new(std::fs::read(dir.join("decal.pck"))?, std::fs::read(dir.join("decal.ppf"))?)?;
+    let image = packs.clean(index)?.context("no such vinyl")?;
+    let info = packs.info(index)?.context("no vinyl info")?;
+    anyhow::ensure!(image.width > 0, "empty vinyl");
+    let image = vinyl::VinylImage { palette: vinyl::recolour(&image.palette, info.keep_palette, info.color_a, info.color_b), ..image };
+    scene.textures.push(mc3_assets::TextureData { width: image.width as u32, height: image.height as u32, rgba: image.rgba() });
+    let t = scene.textures.len() - 1;
+    let mut bound = 0;
+    for m in &mut scene.materials {
+        if let mc3_assets::Layer::CarPaint { vinyl } = &mut m.layer {
+            *vinyl = Some(t);
+            bound += 1;
+        }
+    }
+    anyhow::ensure!(bound > 0, "the car has no carpaint material (re-export it)");
+    Ok(())
 }
 
 /// Everything the game simulates and draws, independent of the window (used by both window and --shot runs).
@@ -526,6 +554,13 @@ impl Game {
             let mut chase = ChaseCamera::new(tune, heading);
             step_camera(&mut chase, &car, &world);
             game.chase = Some(chase);
+            let mut car_scene = car_scene;
+            if let Some(index) = args.vinyl {
+                let assets = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune")).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+                if let Err(e) = apply_vinyl(&mut car_scene, &assets, index) {
+                    log::warn!("vinyl {index}: {e:#}");
+                }
+            }
             game.car_scene = Some(car_scene);
             game.world = Some(world);
             game.car = Some(car);

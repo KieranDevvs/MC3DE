@@ -971,7 +971,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       images are decoded, `mc3_assets::vinyl` / vinyl.md: all 2,569 clean vinyls (RLE, FUN_003B2890) and 2,276 damaged
       variants from `decal.pck` + `decal.ppf`, the per-vinyl info (default colours), the colour lists
       (`calipercolors` for the vinyl colours), the palette recolour FUN_002CA068 (`vinyl::recolour`) and
-      the custom-colour wheel FUN_00326D88 (`vinyl::color_wheel`); open: drawing the vinyl on the body)
+      the custom-colour wheel FUN_00326D88 (`vinyl::color_wheel`). The vinyl is drawn on the body:
+      car exports tag `carpaint` materials (`extras.mc3.kind`), and `mc3 --car … --vinyl N` binds the recoloured vinyl
+      (default colours) as carpaint pass 2 (`__decal__`: model UVs, modulate2x with the lit colour, blended by its
+      alpha; scene.wgsl kind 5). Open: the car's own `.carcfg` vinyl and colours, the paint itself (pass 1 metal-flake
+      map, pass 3 Fresnel env map; carpaint is still the GU-12 preview colour), chrome, glass, decals, carbon fibre)
 - [ ] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
       (partial: the light flares FUN_00310BE8 (four groups of `glow_*` bones, colours, fades, sizes; glow.md "Car light
       flares") and the neon underglow FUN_002FFD08 (shadows.md) are traced; open: the glow manager's sprite draw,

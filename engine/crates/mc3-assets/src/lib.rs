@@ -58,6 +58,9 @@ pub enum Layer {
     /// `city_specular`: base * tint.rgb plus the layer sampled by `texgen reflect` (VU `city_reflect_ci`), added
     /// at alpha * tint.a (scene.wgsl `specular`).
     Specular { texture: usize, tint: [f32; 4] },
+    /// `carpaint`: the paint, then pass 2 the car's vinyl texture (`__decal__`, model UVs, modulate2x with the lit
+    /// colour, normal blend by its alpha; vu1.md program 13). None until a vinyl is applied.
+    CarPaint { vinyl: Option<usize> },
 }
 
 #[derive(Clone, Debug)]
@@ -323,6 +326,8 @@ fn material(m: gltf::Material) -> Result<Material> {
         let v: serde_json::Value = serde_json::from_str(extras.get())?;
         if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "water") {
             layer = Layer::Water;
+        } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "carpaint") {
+            layer = Layer::CarPaint { vinyl: None };
         } else if let Some(mc3) = v.get("mc3").filter(|mc3| mc3["kind"] == "card") {
             let s: Vec<f32> = mc3["uvScroll"].as_array().context("uvScroll")?.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect();
             uv_scroll = [*s.first().context("uvScroll")?, *s.get(1).context("uvScroll")?];

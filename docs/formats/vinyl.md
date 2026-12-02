@@ -65,3 +65,7 @@ radius' square-cornered ring (r / ((1 − k)·0.42 + 1)) and scales the colour b
 The car's vinyl texture (+0x1808, 256 × 256 PSMT8, 128 × 128 for small, 8 × 8 without a vinyl) receives the clean
 indices; its CLUT is the palette with alpha cleared, recoloured by FUN_002CA068 from the car's vinyl colours; damage
 copies damaged indices into the hit zones (damage.md). Drawing the vinyl on the body is R-11.
+
+In the port, car exports tag `carpaint` materials (`extras.mc3.kind = "carpaint"`); `mc3 --car <vp> --vinyl N`
+decodes vinyl N, recolours it with its default colours and binds it as the paint's second pass (scene.wgsl kind 5:
+vinyl × 2 × lit colour, blended by vinyl alpha × vertex alpha), following carpaint_3pass_dc pass 2 (vu1.md).

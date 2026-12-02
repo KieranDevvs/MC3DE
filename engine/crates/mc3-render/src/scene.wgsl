@@ -20,7 +20,7 @@ struct MaterialParams {
     base_color: vec4<f32>,
     tint: vec4<f32>,
     scale: vec2<f32>,
-    kind: u32,       // 0 simple, 1 window, 2 detail, 3 water, 4 specular
+    kind: u32,       // 0 simple, 1 window, 2 detail, 3 water, 4 specular, 5 carpaint + vinyl
     flags: u32,      // bit 0: has base texture
     alpha_ref: f32,  // GS alpha test reference (ATST GREATER), 0..1 where 1.0 = PS2 alpha 0x80
     uv_scroll: vec2<f32>,  // light cards: uv0 += fract(uv_scroll * time) (texture matrix, FUN_002AF440)
@@ -313,6 +313,13 @@ fn shade(in: VertexOut) -> vec4<f32> {
         let r = textureSample(layer_tex, tex_sampler, in.reflect_uv);
         rgb = rgb * material.tint.rgb;
         unfogged_add = r.rgb * in.color.rgb * clamp(r.a * in.color.a * material.tint.a, 0.0, 1.0);
+    }
+    if (material.kind == 5u) {
+        // carpaint pass 2: the vinyl (`__decal__`) on the model UVs, modulate2x with the lit vertex colour, blended
+        // (Cs − Cd)·As + Cd with As = vinyl alpha × vertex alpha.
+        let v = textureSample(layer_tex, tex_sampler, in.uv0);
+        let vinyl = clamp(v.rgb * 2.0 * in.color.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+        rgb = mix(rgb, vinyl, clamp(v.a * in.color.a, 0.0, 1.0));
     }
     if (material.kind == 1u) {
         rgb = rgb + window_sample.rgb * material.tint.rgb * base.a;
