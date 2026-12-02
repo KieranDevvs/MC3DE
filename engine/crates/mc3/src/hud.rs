@@ -217,6 +217,113 @@ impl NitroBar {
     }
 }
 
+/// The special-ability bar (hudZoneMeter, manager +0x30, anchor 1; setup FUN_00299DE0, draw FUN_0029A6E0): three
+/// `hud_turbo_nitrobars` sprites from the `slipstreamturbo` shared tune's `ZoneBarTexData` (W, H, background /
+/// turbo / canister texel origins, BarOffsetFromBottom O (+0x20), BarActualHeightInPixels B (+0x24)) at Pos and the
+/// view scale s (no `zonebar_views_1`: 1.0): the background in colour 0x26FFFFFF; the fill, ⌊B · min(shown, 1)⌋ pixels
+/// up from O + B; the canisters, (min(charges, 5) + the value while active) · H / 5 pixels when the tune's
+/// `MaxAvailableCharges` > 0. Fill and canisters take the element colour (the HUD colour) or, while active,
+/// `ZoneBarColorActive` with alpha A·(cos(clock·FlashRate) + 1)·0.35 + 0.3. Drawn with one local player and an
+/// ability index 0..2.
+struct ZoneBar {
+    texture: UiTexture,
+    size: (f32, f32),
+    pos: (f32, f32),
+    scale: f32,
+    active_color: [f32; 4],
+    flash_rate: f32,
+    /// W, H, BgX, BgY, TurboX, TurboY, CanX, CanY, O, B.
+    tex: [f32; 10],
+}
+
+impl ZoneBar {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Result<ZoneBar> {
+        let dir = tune_dir.join("hud").join("dynamic");
+        let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
+        let hud = tune("hud_1_player_game-player_0.hudhud")?;
+        let inst = tune("zonebar_1_player_game-player_0.hudzonemeter")?;
+        // FUN_0029AC80 loads the shared object by the name `slipstreamturbo` (0x646931).
+        let shared = tune("slipstreamturbo.hudzonemetershared")?;
+        let scale = Tune::load(dir.join("zonebar_views_1.hudzonemetersharednumviewports")).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
+        let png = hud_dir.join("hud_turbo_nitrobars.png");
+        let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let (w, h) = img.dimensions();
+        let (ax, ay) = anchor(&hud, "localMap");
+        let c: Vec<f32> = shared.get("ZoneBarColorActive").map(|v| v.iter().map(|x| x.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
+        let k = |n: &str| shared.f32(&format!("ZoneBarTexData.{n}"), 0.0);
+        Ok(ZoneBar {
+            texture: ui.add_texture(device, queue, w, h, &img),
+            size: (w as f32, h as f32),
+            pos: (ax + inst.f32("PosX", 0.0), ay + inst.f32("PosY", 0.0)),
+            scale,
+            active_color: [c.first().copied().unwrap_or(1.0), c.get(1).copied().unwrap_or(1.0), c.get(2).copied().unwrap_or(1.0), c.get(3).copied().unwrap_or(1.0)],
+            flash_rate: shared.f32("FlashRate", 6.0),
+            tex: [
+                k("Segment_Witdth"), k("Segment_Height"), k("Segment_Background_X"), k("Segment_Background_Y"), k("Segment_TurboBar_X"),
+                k("Segment_TurboBar_Y"), k("Segment_Canister_X"), k("Segment_Canister_Y"), k("BarOffsetFromBottom"), k("BarActualHeightInPixels"),
+            ],
+        })
+    }
+
+    fn draw(&self, sx: f32, sy: f32, a: &AbilityHud, hud_color: [f32; 4], clock: f32, out: &mut Vec<Sprite>) {
+        if !(0..3).contains(&a.index) {
+            return;
+        }
+        let [w, h, bx, by, tx, ty, cx, cy, o, b] = self.tex;
+        let (tw, th) = self.size;
+        let (px, py) = (self.pos.0.trunc(), self.pos.1.trunc());
+        let s = self.scale;
+        let half = |v: f32| (((v * 255.0) as i32 & 0xFF) + 1 >> 1) as f32;
+        // The element colour: alpha stored halved (FUN_00271E30 → vt+0x3C), halved again by the sprite.
+        let mut color = [hud_color[0], hud_color[1], hud_color[2], ((half(hud_color[3]) as i32 + 1) >> 1) as f32 / 128.0];
+        if a.state == 3 {
+            let c = self.active_color;
+            let alpha = c[3] * ((clock * self.flash_rate).cos() + 1.0) * 0.35 + 0.3;
+            color = [c[0], c[1], c[2], half(alpha) / 128.0];
+        }
+        let mut quad = |y0: f32, y1: f32, u0: f32, v0: f32, u1: f32, v1: f32, c: [f32; 4]| {
+            out.push(Sprite {
+                texture: self.texture,
+                dst: [px * sx, y0.trunc() * sy, (w * s).trunc() * sx, (y1.trunc() - y0.trunc()) * sy],
+                uv: [u0 / tw, v0 / th, u1 / tw, v1 / th],
+                color: c,
+                corners: None,
+                mask: None,
+            });
+        };
+        // The background (colour 0x26FFFFFF: rgb 0xFF, alpha 0x26 on the 0x80 scale).
+        quad(py, py + h * s, bx + w, by + h, bx, by, [255.0 / 128.0, 255.0 / 128.0, 255.0 / 128.0, 38.0 / 128.0]);
+        let fill = (b * a.shown.clamp(0.0, 1.0)) as i32 as f32;
+        quad(py + (o + b - fill) * s, py + (o + b) * s, tx + w, o + ty + fill, tx, o + ty, color);
+        if 0 < a.max_charges {
+            let mut n = a.charges.min(5) as f32;
+            if a.state == 3 {
+                n += a.value;
+            }
+            let f = n * (h / 5.0);
+            quad(py + (o + b - f) * s, py + (o + b) * s, cx + w, o + cy + f, cx, o + cy, color);
+        }
+    }
+}
+
+/// The ability component the bar reads (player +0xEC: +0x08 charges, +0x0C shown, +0x10 value, +0x2C state, +0x30
+/// index; the tune's `MaxAvailableCharges` at +0xF0).
+#[derive(Clone, Copy, Debug)]
+pub struct AbilityHud {
+    pub index: i32,
+    pub state: u8,
+    pub shown: f32,
+    pub value: f32,
+    pub charges: i32,
+    pub max_charges: i32,
+}
+
+impl Default for AbilityHud {
+    fn default() -> Self {
+        AbilityHud { index: -1, state: 0, shown: 0.0, value: 0.0, charges: 0, max_charges: 0 }
+    }
+}
+
 /// The nitro state the bar reads (car +0x180).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NitroHud {
@@ -647,6 +754,7 @@ pub struct HudInput {
     /// The nitro (car +0x180) and the HUD colour (FUN_00271E30: the carcfg's `HudColor`).
     pub nitro: NitroHud,
     pub hud_color: [f32; 4],
+    pub ability: AbilityHud,
 }
 
 pub struct Hud {
@@ -658,6 +766,7 @@ pub struct Hud {
     local_map: Option<LocalMap>,
     damage_ring: Option<DamageRing>,
     nitro_bar: Option<NitroBar>,
+    zone_bar: Option<ZoneBar>,
 }
 
 impl Hud {
@@ -674,7 +783,8 @@ impl Hud {
             .unwrap_or_default();
         let damage_ring = DamageRing::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("damage meter: {e:#}")).ok();
         let nitro_bar = NitroBar::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("nitro bar: {e:#}")).ok();
-        Hud { speedometer, tachometer, gear, local_map, classes, damage_ring, nitro_bar }
+        let zone_bar = ZoneBar::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("zone bar: {e:#}")).ok();
+        Hud { speedometer, tachometer, gear, local_map, classes, damage_ring, nitro_bar, zone_bar }
     }
 
     /// Sprites for a `width` x `height` window, in the HUD manager's per-frame draw order (each element's vt+0x30,
@@ -698,6 +808,10 @@ impl Hud {
             let i = if max_rpm <= 7000.0 { 0 } else if max_rpm <= 9000.0 { 1 } else if max_rpm <= 10000.0 { 3 } else { 2 };
             let f = if car.omega_max > 0.0 { car.omega / car.omega_max } else { 0.0 };
             g.draw(sx, sy, i, f, &mut out);
+        }
+        // +0x30: the ability bar.
+        if let Some(z) = &self.zone_bar {
+            z.draw(sx, sy, &car.ability, car.hud_color, car.clock, &mut out);
         }
         if let Some(g) = &self.gear {
             g.draw(sx, sy, car.gear, &mut out);

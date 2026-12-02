@@ -110,12 +110,12 @@ along the car matrix's third row (+0x28..+0x30). The value +0x18 (read by the pl
 moves towards T+0x10 at T+0x10 / T+0x14 per second while active and back to +0x14 at T+0x10 / T+0x18 per second
 otherwise. The tune class behind T (setup arg +0x50 → +0x80) is not identified yet.
 
-**HUD (`hudZoneMeter`, FUN_00299DE0 setup, FUN_0029A630 update).** One player, not FUN_004B7218: the player record
-(FUN_00514528(viewport)) +0x11C selects Zone 0 / Agro 1 / Roar 2 (Flash clips `Hud_In_The_Zone`, `Hud_Agro`,
-`Hud_Roar` on the HUD movie DAT_00619318) and +0x118 == 3 is the active state; Agro / Roar also need +0xFC > 0. The
-bar's frames come from DAT_006B50C0 +0xFC / +0x100 / +0x104 (Zone) and [0] / [1] / [2] (Agro). Its views tune is
-`ZoneBar_views_<n>` (`ZoneBarColorActive`, `ZoneBarTexData`). The gauge fill (the `specialAbility` rates) and the
-writers of player +0x118 are not found yet: the HUD depends on the Flash player (F-90 / X-15).
+**HUD (`hudZoneMeter`; corrected 2026-12-02).** DAT_00619318 is the sound / speech manager (audio.md), so the
+setup FUN_00299DE0 and the update FUN_0029A630 (one player, not FUN_004B7218) play sounds, not clips: by player
++0x11C (Zone 0 / Agro 1 / Roar 2) the loops `Hud_In_The_Zone` / `Hud_Agro` / `Hud_Roar` (FUN_002081A8) and, on
+entering and leaving the active state (+0x118 == 3; Agro / Roar also need +0xFC > 0), two streams named from
+DAT_006B50C0 entries (FUN_00449B58 objects +0x54 / +0x58) with FUN_00206880 / FUN_002068D8 on the manager. The bar
+itself is drawn by FUN_0029A6E0 (hud.md "Ability bar"; ported).
 
 ## Gauge (player +0xEC; traced 2026-12-02, ported `mc3::ability`)
 

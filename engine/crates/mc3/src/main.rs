@@ -2119,6 +2119,9 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
         input.nitro = hud::NitroHud { max_held: n.max_held, charges: n.charges, burn: n.active.then_some(n.timer) };
     }
     input.hud_color = game.hud_color;
+    if let Some(g) = &game.ability {
+        input.ability = hud::AbilityHud { index: g.kind as i32, state: g.state, shown: g.shown, value: g.value, charges: g.charges, max_charges: g.tune.max_charges };
+    }
     input.clock = game.clock;
     hud.sprites(width as f32, height as f32, input)
 }

@@ -959,8 +959,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       keys (player +0x118 / +0x11C / +0xFC, Flash clips) are traced, abilities.md; the gauge (player +0xEC: fill by speed /
       drift / strikes, charges, IN_ZONE activation, time warper, camera blend) is traced and ported (`mc3::ability`,
       abilities.md "Gauge"; GU-52), with Zone's time warp slowing the game step ("Time scale"); open: the Agro strike
-      mode and Roar shockwave / push, strike sources,
-      the HUD clips;
+      mode and Roar shockwave / push, strike sources (the ability bar is ported, hud.md "Ability bar"; its HUD loops
+      are sounds, not Flash),
+      the HUD sounds;
       nitrous / slipstream: vehicle-physics.md "Nitrous"; two-wheel driving: the ported arcade lean)
 - [ ] X-11 AI: opponent driving (racing line, rubber-banding, catch-up), traffic, cops/pursuit, peds
 - [ ] X-12 Race logic: checkpoints, laps, positions, finish, resets, wrong-way, out-of-bounds (started: the random-race

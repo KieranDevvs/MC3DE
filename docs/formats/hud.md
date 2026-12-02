@@ -92,6 +92,22 @@ stretched to the display.
   alpha HudCustomA / 100 · 0.5 + 0.5; team races override it (red 0.7 / 0.3 / 0.3, blue 0.21 / 0.35 / 0.75). The
   alpha goes to the element as (a·255 + 1) >> 1 and to the sprite halved again. Ported (`hud.rs` `NitroBar`).
 
+## Ability bar (hudZoneMeter, manager +0x30, vtable 0x626A20; setup FUN_00299DE0, draw FUN_0029A6E0)
+
+- Instance `zonebar_<p>_player_game-player_<n>.hudzonemeter` (PosX/PosY, anchor 1 = localMap); shared object
+  DAT_006269FC built by FUN_0029AC80 under the name `slipstreamturbo` (0x646931), so `slipstreamturbo.hudzonemetershared`
+  (FUN_0029AD18: `ZoneBarColorActive` +0x10, `FlashRate` +0x20 (default 6), `ZoneBarTexData` +0x24: W, H, Background
+  X / Y, TurboBar X / Y, Canister X / Y, BarOffsetFromBottom +0x20, BarActualHeightInPixels +0x24; `ZoneBarColor` is
+  not registered); views `ZoneBar_views_<n>` (+0x10; no `_views_1`); texture `hud_turbo_nitrobars`.
+- Drawn when not FUN_004B7218, one local player, visible and the ability index (player +0x11C) in 0..2. Three sprites
+  (FUN_0052AFB0, x Pos.x .. Pos.x + W·s, V flipped like the other dials): the background (texels Background .. + W × H,
+  colour 0x26FFFFFF); the fill ⌊B · clamp(player +0xF8, 0, 1)⌋ pixels: y Pos.y + (O + B − fill)·s .. Pos.y + (O + B)·s,
+  v TurboBar.y + O + fill .. TurboBar.y + O; when the tune's `MaxAvailableCharges` (player +0x1DC) > 0 the canisters
+  (min(charges +0xF4, 5), plus the value +0xFC while active) · H / 5 pixels the same way from Canister. Fill and
+  canisters use the element colour +0x40 (the HUD colour), or while active (+0x118 == 3) `ZoneBarColorActive` with
+  alpha A·(cos(clock·FlashRate) + 1)·0.35 + 0.3, packed rgb ×255 and alpha (a·255 + 1) >> 1. Ported (`hud.rs`
+  `ZoneBar`).
+
 ## Tachometer (hudDamage; setup FUN_00298A78, draw FUN_00298E28)
 
 - Instance tune `tachometer_<p>_player_game-player_<n>.huddamage` (PosX/PosY), shared `tachometer.huddamageshared`
