@@ -596,6 +596,15 @@ schema and is not read.)
 - **car +0x150 (burnout)** is ramped only by FUN_002DDBD8 in the pre-race burnout mode (car +0x15C bit 0): while
   engine RPM > OptRPM and the countdown (DAT_00619DB8 +0xC) is above −1, it rises by car-tune +0xAC·dt to 1.
   Otherwise it is zeroed, along with +0x14E and +0x14F. So in free driving it is 0.
+- **Start-line mode (car +0x15C bit 0)**, set by the race's pre-race / countdown (FUN_0051A7A8 → FUN_002DD890(car,
+  1)) and cleared at "go": after the controller has written +0x6C..+0x78, and unless car vt+0x34 is non-zero,
+  FUN_002DDBD8 overrides them (decompile lines for 0x2DDD2C..0x2DDF74): without the +0x14C bit 2, when +0x70 > 0,
+  +0x78 > 0 and the clock (DAT_00619DB8 +0xC) > −3 it selects first gear (FUN_002674A8) and sets +0x78 = 1;
+  otherwise, when burnout +0x150 = 0, +0x78 = 0 or the clock ≤ −3, it selects neutral (FUN_00267488 → gear 1) and
+  sets +0x74 = 1, else first gear, +0x70 = 0, +0x74 = 1. +0x6C = 0 unless car +0x18 == 2. Then the burnout ramp
+  above (engine ω FUN_002628F8 > its tune +0x0C, clock > −1, +0x14E < 1: +0x14E = −1, +0x150 += tune +0xAC·dt ≤ 1).
+  Not ported yet (GU-45): what +0x74 / +0x78 mean in this path (the controller's direction flags +0x16C bits 0 / 1
+  also write +0x74) needs the rest of this function read.
 - **car +0x148** = −(driven drivetrain ω, car +0xD0 → +0x30) · (its first wheel's radius +0x10C): the drive-wheel
   ground speed, written at the top of FUN_002DDBD8.
 - car +0x6C..+0x78 (steer, throttle, brake, handbrake) are written by the same function from the controller and

@@ -397,7 +397,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       before "go": the pre-race sets the player's input-off flag (FUN_0051A700(…, 0, 1) → FUN_00514240: player +0x78
       = 1) and the car's mode 1 (FUN_0051A7A8(…, 1) → FUN_002DD890: car +0x15C = 1, the start-line burnout mode,
       plus FUN_00510200 on player +0xEC); the countdown re-enables input at timer > 0.5 and "go" (FUN_003EDF18)
-      clears the mode (FUN_0051A7A8(…, 0)); what mode 1 does in the car sim is not ported. The checkpoint tests run
+      clears the mode (FUN_0051A7A8(…, 0)); mode 1's input overrides in FUN_002DDBD8 are partly read
+      (vehicle-arcade.md "Start-line mode") and not ported. The checkpoint tests run
       every unpaused frame in every state (FUN_003EAFA0 → race vtable +0x40), as ported
 - [x] GU-44 Racer count for one player: resolved 2026-12-02. FUN_003D8A88 counts the local players (DAT_00619B10
       +0x4C) whose byte +0x13A (player stride 0x2C from +0x114, so player +0x26) is 0, plus the opponents not of
