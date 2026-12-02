@@ -66,11 +66,23 @@ fn gs(c: Vec3, a: f32) -> [f32; 4] {
     crate::markers::gs_half(c.extend(0.0), a)
 }
 
-/// FUN_002FFD08 mode 1 then mode 0x10. `rot` / `origin`: the car's instance matrix (model origin); `bmin` / `bmax`:
-/// the hull bound's AABB (car-sim +0x08 / +0x14); `front` / `rear`: the left front and rear wheel hubs (+0xD8 /
-/// +0xDC → +0x34); `time`: the game time. The draw alpha is clamp((1 − p)·1.2·clamp(1.2·u, 0, 1), 0, 1) with u the
-/// up rows' dot product (1 for the same matrix) and p the routine's first argument, taken as 0 (GU-50).
-pub fn geometry(neon: &Neon, rot: Mat3, origin: Vec3, bmin: Vec3, bmax: Vec3, front: Vec3, rear: Vec3, time: f32) -> Geometry {
+/// The car draw object's ground frame (FUN_002F7F80, +0xE0 / +0x110): a ray from the car's position + 0.5 to − 3.0
+/// (world probe DAT_00619EEC +0x18 vt+0x60). On a hit: up = the hit normal, x = up × the car's z row, z = x × up, at
+/// the hit point + 0.05 in y, and p = the hit fraction along the ray; on a miss the frame is hidden (y = −10000) and
+/// p = 1. Returns (rows, position, p).
+pub fn ground_frame(car_rot: Mat3, hit: Option<(Vec3, Vec3, f32)>) -> Option<(Mat3, Vec3, f32)> {
+    let (point, normal, t) = hit?;
+    let x = normal.cross(car_rot.z_axis);
+    let z = x.cross(normal);
+    Some((Mat3::from_cols(x, normal, z), point + Vec3::new(0.0, 0.05, 0.0), t))
+}
+
+/// FUN_002FFD08 mode 1 then mode 0x10. `rot` / `origin`: the routine's matrix, the car draw object's ground frame
+/// (`ground_frame`); `car_up`: the car body's up row; `p`: the frame's hit fraction (+0x110); `bmin` / `bmax`: the hull
+/// bound's AABB (car-sim +0x08 / +0x14); `front` / `rear`: the left front and rear wheel hubs (+0xD8 / +0xDC → +0x34);
+/// `time`: the game time. The draw alpha is clamp((1 − p)·1.2·clamp(1.2·(frame up · car up), 0, 1), 0, 1).
+#[allow(clippy::too_many_arguments)]
+pub fn geometry(neon: &Neon, rot: Mat3, origin: Vec3, car_up: Vec3, p: f32, bmin: Vec3, bmax: Vec3, front: Vec3, rear: Vec3, time: f32) -> Geometry {
     let rows = [rot.x_axis, rot.y_axis, rot.z_axis];
     let c = (bmin + bmax) * 0.5;
     let base = Frame { rows, pos: rows[0] * c.x + rows[2] * c.z + origin };
@@ -104,7 +116,8 @@ pub fn geometry(neon: &Neon, rot: Mat3, origin: Vec3, bmin: Vec3, bmax: Vec3, fr
 
     let pulse = if neon.flash_rate != 0.0 { (time * neon.flash_rate * std::f32::consts::PI * 2.0).sin() * 0.5 + 0.5 } else { 1.0 };
     let rgb = neon.color.truncate() * pulse;
-    let alpha = 1.2f32.clamp(0.0, 1.0);
+    let u = (rot.y_axis.dot(car_up) * 1.2).clamp(0.0, 1.0);
+    let alpha = ((1.0 - p) * 1.2 * u).clamp(0.0, 1.0);
     let corners = [Vec3::new(-0.375, 0.0, -0.5), Vec3::new(0.375, 0.0, -0.5), Vec3::new(-0.5, 0.0, 0.25), Vec3::new(0.5, 0.0, 0.25)];
     let uv = [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]];
     let mut glow = Vec::new();
@@ -135,7 +148,7 @@ mod tests {
         assert_eq!(Neon::from_carcfg(&Tune::parse("type: a\nc {\n NeonIdx 0\n}\n"), &list), None);
         let n = Neon::from_carcfg(&Tune::parse("type: a\nc {\n NeonIdx 1\n NeonFlashRate 0\n}\n"), &list).unwrap();
         assert_eq!(n.color, Vec4::new(1.0, 0.0, 0.0, 1.0));
-        let g = geometry(&n, Mat3::IDENTITY, Vec3::ZERO, Vec3::new(-1.0, 0.0, -2.0), Vec3::new(1.0, 1.0, 2.0), Vec3::new(-1.0, 0.3, -1.4), Vec3::new(-1.0, 0.3, 1.4), 0.0);
+        let g = geometry(&n, Mat3::IDENTITY, Vec3::ZERO, Vec3::Y, 0.0, Vec3::new(-1.0, 0.0, -2.0), Vec3::new(1.0, 1.0, 2.0), Vec3::new(-1.0, 0.3, -1.4), Vec3::new(-1.0, 0.3, 1.4), 0.0);
         assert_eq!((g.glow.len(), g.centre.len()), (8, 4));
         // Side 0 (turned +π/2) sits on the +x side, 1 m out.
         let xs: Vec<f32> = g.glow[0].corners.iter().map(|p| p.x).collect();

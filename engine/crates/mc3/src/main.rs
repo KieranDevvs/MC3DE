@@ -1597,7 +1597,8 @@ impl Game {
                 renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba)
             });
             self.neon_layers = (self.neon_textures.len() == 2).then(|| {
-                let mut l = |t: &(u32, u32, Vec<u8>)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, t.0, t.1, &t.2);
+                // FUN_002FFD08 draws with FUN_0052ECB8(2, 0x80): GS ALPHA 0x48, Cs·As + Cd (additive).
+                let mut l = |t: &(u32, u32, Vec<u8>)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, t.0, t.1, &t.2);
                 let a = l(&self.neon_textures[0]);
                 (a, l(&self.neon_textures[1]))
             });
@@ -1745,9 +1746,24 @@ impl Game {
                 }
                 if !verts.is_empty() && 3 <= sim.wheels.len() {
                     let rot = glam::Mat3::from_quat(*body.rotation());
-                    let g = neon::geometry(n, rot, body.translation(), lo, hi, sim.wheels[0].centre, sim.wheels[2].centre, self.clock);
-                    renderer.set_dynamic_triangles(device, glow_layer, &g.glow);
-                    renderer.set_dynamic_triangles(device, centre_layer, &g.centre);
+                    // FUN_002F7F80's ground probe: from the car's position + 0.5 down 3.5 m, the car itself skipped.
+                    let from = body.translation() + Vec3::new(0.0, 0.5, 0.0);
+                    let filter = rapier3d::prelude::QueryFilter::default().exclude_rigid_body(car.chassis);
+                    let hit = world
+                        .physics
+                        .cast_ray_and_get_normal(&rapier3d::prelude::Ray::new(from, -Vec3::Y), 3.5, true, filter)
+                        .map(|(_, h)| (from - Vec3::Y * h.time_of_impact, h.normal, h.time_of_impact / 3.5));
+                    match neon::ground_frame(rot, hit) {
+                        Some((frame, pos, p)) => {
+                            let g = neon::geometry(n, frame, pos, rot.y_axis, p, lo, hi, sim.wheels[0].centre, sim.wheels[2].centre, self.clock);
+                            renderer.set_dynamic_triangles(device, glow_layer, &g.glow);
+                            renderer.set_dynamic_triangles(device, centre_layer, &g.centre);
+                        }
+                        None => {
+                            renderer.set_dynamic_triangles(device, glow_layer, &[]);
+                            renderer.set_dynamic_triangles(device, centre_layer, &[]);
+                        }
+                    }
                 }
             }
         }

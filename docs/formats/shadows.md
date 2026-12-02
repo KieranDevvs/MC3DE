@@ -98,7 +98,10 @@ DAT_006146BC. What that list draws is not traced yet.
   byte +49, byte +50, 1) (`vinyl::color_wheel`) with alpha (+0x139C) 1; any other index → on, flash rate, colour =
   the vec4 at index·16 of FUN_002CC430() → `decal.pck` root +0x90, the `neoncolors` list (11 entries,
   `VinylPacks::color_list(0x90)`). Ported as `mc3::neon` (placement interim, GU-50). The routine's matrix and
-  alpha input are the car draw object's +0xE0 and +0x110 (0x2FDC0C..).
+  alpha input are the car draw object's +0xE0 and +0x110 (0x2FDC0C..). Those are the draw object's ground frame (FUN_002F7F80): a world probe
+  from the car's position + 0.5 to − 3.0; on a hit up = the hit normal, x = up × the car's z row, z = x × up, at the
+  hit point + 0.05, and +0x110 = the hit fraction (on a miss y = −10000 and 1.0). The draw blend is FUN_0052ECB8(2):
+  additive. Ported (`neon::ground_frame`).
 
 - **States (2026-12-02).** FUN_003B8F90 writes the GS state shadow directly (city.md "Compiled render states":
   DAT_70000060[id]): state 3 (blend) = 0x10048 (raw ALPHA 0x48, additive) when `isAdditive` is non-zero, else 0 =

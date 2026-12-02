@@ -412,12 +412,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       +0x28 record's +0x12 / +0x10 flags and argument 7 are clear; a dynamic other body with zero mass in the engine
       (props without a physics archetype) counts as static (scale 1); the scratch uses the contact point speeds after
       the step; the window check runs after each contact instead of once per frame (same result).
-- [ ] GU-50 Neon underglow placement (`neon.rs`, R-12): the colour, pulse, side / centre layout and textures are
-      traced and drawn (normal blend, as FUN_0052ECB8(2, 0x80)), but the routine's matrix is the car draw object's
-      +0xE0 and its alpha input the object's +0x110 (both passed at 0x2FDC0C..0x2FDC30): the port uses the car's
-      instance matrix (model origin) and 0. With the engine's suspension the model origin rests about 2 cm below
-      the road, so the strips are hidden under it; what +0xE0 / +0x110 hold and the pass's depth state
-      (FUN_0052EF40(1, 1)) are not traced
+- [x] GU-50 Neon underglow placement (`neon.rs`, R-12): resolved 2026-12-02. The routine's matrix +0xE0 and input
+      +0x110 are the car draw object's ground frame (FUN_002F7F80): a probe from the car's position + 0.5 down to
+      − 3.0, up = the hit normal, at the hit point + 0.05, +0x110 = the hit fraction (miss: hidden, 1.0); the port
+      casts the same ray (the car skipped). The blend FUN_0052ECB8(2, 0x80) is preset 2, additive (the port had
+      normal blend); FUN_0052EF40(1, 1) is the frame-buffer write mask (RGB and alpha written), not a depth state
 - [ ] GU-48 Checkpoint marker colours: the flares are traced: their templates (`cp_flarebg`, `cp_flaretop`) comment
       `basecolor` out, so mem 42 = state 8 (DAT_70000080 = `m_smoke1Color`) × state 0x0E (DAT_70000098, alpha = the
       part alpha), rgb × 255/256 × 128/255 (`modulate`), alpha a8·k8 >> 7 (`markers::mem42`); the default style's
