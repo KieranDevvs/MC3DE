@@ -23,5 +23,13 @@ files are written elsewhere (not found yet). Other `mc0:` users: FUN_001F7380 (t
 string 0x63E634) and 0x371A58; FUN_004B67A0 reads the boot path's region letter (SLU → 0, SLE → 2, SLP → 3,
 DAT_00619AF4); the product code `SLES-53717` is at 0x669FD8.
 
+**The card module** (0x236E20.., strings 0x640BC0..): it loads the IOP modules `mcman` / `mcserv`, names the
+slots "Memory Card Slot 1 / 2", and addresses files as `%d:%d:/%s/` (port, slot, directory) with `/%s/%s`. A save
+directory holds `icon.sys` (magic `PS2D`) and the icon `%s.ico`, made from `psx2icon` `.psi` (psx2icon.md); `/*`
+lists a card. FUN_00236E20 is one step of its state machine (DAT_00615A48): 0x82 → 0x83 formats `/<dir>/icon.sys`
+into 0x70F850 and checks it with FUN_002376A8; if absent (result ≠ 1) 0x84 checks `/<dir>` (0x640C38); the outcome
+goes to DAT_0070F840 (1 found, −999 / other errors). The directory name comes from PTR_DAT_00615A4C, empty in the
+file (0x640BC6) and set at run time (not traced).
+
 Open: the manager's state machine and its job handlers (the card file names, the career buffer at manager +0x29454 and its layout, any
 checksum), the options block, and the race-editor save.
