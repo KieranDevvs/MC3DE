@@ -232,6 +232,42 @@ FUN_005B3EB0, vtable 0x630F48) plans through it (vt+0x2C), and its result goal (
 by 0.18 / d within 6 m (FUN_004092B8 → vt+0x1C). A second spline +0xB04 handles leaving the corridor (+0x384,
 +0xB0A). Not traced yet: the corridor and spline classes (0x5A8000..0x5B4000).
 
+**Corridor and spline classes** (0x5AA938..0x5B6000: 81 functions; port pending, GU-54):
+- The navigator holds two corridors at +0x388 / +0x744 (FUN_005AA938; vtable 0x636518, secondary 0x636500). Each
+  keeps 0x10-byte cells of two edge points (left x / z, right x / z, FUN_005A8CD0) from +0x10, the cell count at
+  +0x08 and the current cell at +0x0C. Side flags are +0x387 / +0x389; +0x398.. / +0x3A4.. / +0x3B0.. hold frames.
+- The splines are at +0xB00 / +0xB04 (FUN_005B3EB0; vtable 0x630F48 over the base 0x636710 / 0x636740), each with
+  its corridor at +0.
+
+Spline methods:
+
+| Slot | Function | Role |
+| --- | --- | --- |
+| vt+0x2C | FUN_005B4028 → FUN_005B3A48 | stores the position (+0x28), the levelled unit direction (+0x34), the speed (+0x40) and +0x44 / +0x48 / +0x50 |
+| vt+0x18 | FUN_005B55F8 | the per-frame plan (below) |
+| vt+0x1C | FUN_005B3D50 | the side push from nearby cars |
+| vt+0x28 | FUN_0040A0C0 | turns a curvature into the goal (FUN_005B23F0) |
+
+**Plan FUN_005B55F8:**
+1. The corridor's current cell (vt+0x0C) and whether it is valid (vt+0x8C).
+2. The car's cross point and width in the current cell (FUN_005AA570 → vt+0x78 FUN_005AFE98). FUN_005AFE98 finds the
+   cell (FUN_005A9260) and interpolates the cell midpoints (FUN_005A93F8).
+3. The distance to the next cell's edge midpoint (vt+0x38 FUN_005AC078).
+4. The wall curvature limits ahead (vt+0x54 FUN_005ACCE8, with the constant 0.006666… = 1/150 as the minimum
+   radius's reciprocal):
+   - it uses the side frames and the cells' 10 % / 90 % points;
+   - circle fits FUN_005B19D0 on each wall give the turn needed to stay inside;
+   - a centring term applies when the car is off the midline by more than half the cell width;
+   - a heading term applies when the car's direction differs from the cell's by more than 0.7.
+   It returns a left and a right curvature bound.
+5. Corridor slots vt+0x70 (FUN_005AF020), vt+0x4C (FUN_005AC1A0), vt+0x44 (FUN_005AEFE0), vt+0x5C (FUN_005AD728),
+   vt+0x60 (FUN_005AF8A0) and vt+0x6C, plus the circle / line intersection FUN_005B36F0, pick a target arc.
+6. FUN_005B5DC0 chooses between seven arc strategies (FUN_005B4CF0, FUN_005B4D50, FUN_005B50B0, FUN_005B52A0,
+   FUN_005B5320, FUN_005B5358, FUN_005B53D0) by the flags +0x5F / +0x7C / +0x9C / +0xB0.
+7. The chosen curvature goes through vt+0x28: FUN_0040A0C0 caps it by speed (FUN_0040A270: ±16, ±8 below
+   26.8224 m/s, ±5.33 below 17.8816 m/s). FUN_005B23F0 then places the goal on that circle, |angle| =
+   min(|curvature| · π, 18) along the arc, and FUN_0040A018 stores it in the spline's goal record +0xFC.
+
 ## Rubber band
 
 **Lead FUN_003DC158** (race, per frame, unless the race type is FUN_004B9F28's):
