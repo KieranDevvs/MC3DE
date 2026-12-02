@@ -499,6 +499,14 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   The engine mixer keeps a mix group per voice (music 0, effects 2 by default; impacts 11, ability sounds 6) and
   scales its volume and pitch by the group's factors; the `InTheZone` / `Agro` / `Roar` events are started and ended
   by the ability meter. The other six events and the remaining groups' sounds are not wired yet.
+- **Event slots and triggers** (FUN_00206880 start / FUN_002068D8 stop by index): 0 `InTheZone`, 1 `Agro`, 2 `Roar`
+  (the ability meter); 3 `PreRace` (FUN_002D0170(x, on), which also sets DAT_0061624C: on from FUN_004031D0, off
+  from FUN_00403450, both called per opponent racer by the opponent AI FUN_00402248); 4 `PostRace` (started by the
+  music manager's race-over handler FUN_001AD350 on audio event 10, sent from the results code FUN_004A7B60; it also
+  switches to the race-over playlist, won +0x28 / lost +0x30, and nothing stops the event); 5 `Frontend` (0x1A6024,
+  0x207928 / 0x2079D4); 6 `Garage` (0x207768 / 0x2078B8, 0x3256C0 / 0x325900); 7 `Speech` (the speech code 0x1B8974..
+  0x1BAB98, stopped at 0x1B9BA0); 8 `Explosion` (0x5166C8 / 0x5166F0, player code). These wait on the opponent AI,
+  the results UI, the front end, speech and the wreck.
 
 ## Music channels and playlists (F-105, FUN_001AC848 and neighbours)
 

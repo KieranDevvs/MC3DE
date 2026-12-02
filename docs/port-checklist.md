@@ -1218,8 +1218,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_00205EE0 builds named mix events (FUN_00209D30) driven by `tune/audio/mix/*.audeventdata` curves; the
       abilities start / end `InTheZone`, `Agro`, `Roar`; the events' files, curves, state machine and per-group
       factors are traced and ported, `mc3::audio_mix`, audio.md "Mix events"; the mixer now has the 14 groups and
-      the ability events run (player car 2, impacts 11, HUD 6, music 0); open: the other six events (explosion,
-      frontend, garage, prerace, postrace, speech) and the remaining groups' sounds)
+      the ability events run (player car 2, impacts 11, HUD 6, music 0); open: the other six events, whose
+      triggers are traced but live in unported systems (PreRace: opponent AI; PostRace: the results screen; Frontend /
+      Garage: the front end; Speech; Explosion: the wreck; audio.md "Event slots"), and the remaining groups' sounds)
 
 ## 7. Engine — input and controls (`I`)
 
