@@ -1016,7 +1016,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night (partial: the `lighting
       dir` upload is traced and the player car's carpaint is lit by its rig, GU-42; program 15 `cpv_distort_vtx_dc`, the
       `lit_textured` / chrome / trim program, is two-bone skinned with the same rig lighting and no vertex colour (its
-      +128 stream is skin weights), vu1.md; car materials used only by program-15 templates (the template's first
+      +128 stream is skin weights), vu1.md; car materials used only by program-15 / program-6 (`noise_cn_lighttexgen_dc`, the same vertex loop) templates (the template's first
       `ps2microcode` in its PS2 section) are exported as `extras.mc3.kind = "rig"` (`Model.RigLit`) and lit by the rig
       in the engine (colour = texture × rig × 255 / 128, alpha = texture); other car / ped shaders not yet applied); the trains' lit base and
       reflection passes (`train.shadert` passes 1 / 2 with white `none` textures and inherited `dir` lighting, GU-22);

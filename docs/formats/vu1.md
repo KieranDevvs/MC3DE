@@ -163,6 +163,10 @@ scale, header +0.x) is the position and +86.w the first bone index; the bone mat
 × (1, 1, 1, 1) (vf19) × mem 42. Who uploads the bone matrices (VU 768..) for car parts, and the remaining passes,
 are not traced yet.
 
+Program 6 (`noise_cn_lighttexgen_dc`: `chrome`, `aa_trim`, `brake_caliper`, …) has the identical vertex loop
+(0x9F..0x127 differ only in the branch to the pass section, 0x30B vs 0x316), so the same skinning and rig lighting;
+its passes add the texgen.
+
 ## `city_reflect_ci` (program 14): `texgen reflect`
 
 - The batch entry (0x06 → 0x104) branches on mem 34.x: bits 0x30 set run the reflect loop at 0x115..0x166; otherwise

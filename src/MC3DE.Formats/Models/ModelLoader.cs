@@ -31,8 +31,9 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// <summary>Material colour factors (class-2 `hdr_object` base colour, CityMaterials.TemplateTint), keyed by
     /// material texture key; exported as the material's baseColorFactor.</summary>
     public IReadOnlyDictionary<string, Vector4> Tints { get; init; } = new Dictionary<string, Vector4>();
-    /// <summary>Cars: material keys drawn only by templates running VU program 15 (`cpv_distort_vtx_dc`), whose colour is
-    /// the `lighting dir` rig × the material colour, not a vertex colour (vu1.md program 15).</summary>
+    /// <summary>Cars: material keys drawn only by templates running VU program 15 (`cpv_distort_vtx_dc`) or 6
+    /// (`noise_cn_lighttexgen_dc`, the same vertex loop), whose colour is the `lighting dir` rig × the material colour,
+    /// not a vertex colour (vu1.md program 15).</summary>
     public IReadOnlySet<string> RigLit { get; init; } = new HashSet<string>();
     /// <summary>Material keys drawn with the city water shader (`water.shadert`, city.md "Water").</summary>
     public IReadOnlySet<string> WaterMaterials { get; init; } = new HashSet<string>();
@@ -565,7 +566,7 @@ public sealed class ModelLoader
             SpawnShift = CarDefinition.ReadSpawnShift(data),
             DrivingRumble = CarDefinition.ReadDrivingRumble(data),
             LodRule = CarDefinition.ReadLodDistances(data) is { } dist && CarDefinition.ReadLodSphere(data) is { } sphere ? [.. dist, .. sphere] : null,
-            RigLit = keyPrograms.Where(kv => kv.Value.Count > 0 && kv.Value.All(p => p == "cpv_distort_vtx_dc")).Select(kv => kv.Key).ToHashSet(StringComparer.OrdinalIgnoreCase),
+            RigLit = keyPrograms.Where(kv => kv.Value.Count > 0 && kv.Value.All(p => p is "cpv_distort_vtx_dc" or "noise_cn_lighttexgen_dc")).Select(kv => kv.Key).ToHashSet(StringComparer.OrdinalIgnoreCase),
         };
     }
 
