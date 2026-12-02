@@ -343,8 +343,8 @@ impl CityTraffic {
     }
 
     /// FUN_0021D678: the point one lane width (edge +0x0A × 0.1) to the side must be free within (6 · radius)² of
-    /// traffic sharing the lane's edges; then FUN_0022A428 moves the car onto the lane with a transition.
-    /// GU-38: the clearance uses the lane edge itself, not FUN_00501BD8's nearest edge to the probe point.
+    /// traffic sharing the edges of FUN_00501BD8's nearest edge to that point (and the first edge from its end vertex);
+    /// then FUN_0022A428 moves the car onto the lane link with a transition.
     fn try_lane(&mut self, i: usize, angle: f32, lane: u16, target: f32) {
         let c = &self.cars[i];
         let width = self.graph.edges[c.edge as usize].unknown_0a[0] as i16 as f32 * 0.1;
@@ -354,8 +354,14 @@ impl CityTraffic {
         let here = self.graph.edge_point(c.edge, c.t);
         let probe = here + side * width;
         let r = 6.0 * self.models[c.pool].radius;
+        let Some(near) = self.graph.nearest_edge(probe) else { return };
+        let near_next = self.graph.first_edge_from(self.graph.edges[near as usize].to);
+        if self.blocker(i, r * r, probe, near, near_next).is_some() {
+            return;
+        }
+        // FUN_0022A428: no next edge for the lane removes the car.
         let lane_next = self.next_edge(lane);
-        if self.blocker(i, r * r, probe, lane, lane_next).is_some() || lane_next.is_none() {
+        if lane_next.is_none() {
             return;
         }
         let p1 = self.graph.edge_point(lane, target);

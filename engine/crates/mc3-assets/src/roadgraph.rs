@@ -475,6 +475,39 @@ impl RoadGraph {
         Ok(g)
     }
 
+    /// The edge nearest to `p` (FUN_00501BD8): over the edges of the roads listed for p's routing cell (at most 32
+    /// roads, FUN_00504B38), each edge taken as the straight segment between its vertices: before the start or past
+    /// the end, the squared 3-D distance to that vertex; otherwise the squared x-z cross product of p − start with
+    /// (end − start) / the edge's stored length (+0x08 × 0.1). The smallest wins (first on ties). None without
+    /// candidates.
+    pub fn nearest_edge(&self, p: Vec3) -> Option<u16> {
+        let mut best = f32::MAX;
+        let mut found = None;
+        for &road in self.routing.roads_near(p).iter().take(32) {
+            let Some(r) = self.roads.get(road as usize) else { continue };
+            for &edge in &r.edges {
+                let e = &self.edges[edge as usize];
+                let a = self.vertices[e.from as usize].position;
+                let b = self.vertices[e.to as usize].position;
+                let d = b - a;
+                let d2 = if d.x * (p.x - a.x) + d.z * (p.z - a.z) < 0.0 {
+                    (p - a).length_squared()
+                } else if d.x * (p.x - b.x) + d.z * (p.z - b.z) > 0.0 {
+                    (p - b).length_squared()
+                } else {
+                    let inv = 1.0 / e.length();
+                    let c = d.z * inv * (p.x - a.x) - d.x * inv * (p.z - a.z);
+                    c * c
+                };
+                if d2 < best {
+                    best = d2;
+                    found = Some(edge);
+                }
+            }
+        }
+        found
+    }
+
     /// The first edge leaving a vertex, None at a dead end (FUN_00501840).
     pub fn first_edge_from(&self, vertex: u16) -> Option<u16> {
         let v = &self.vertices[vertex as usize];
@@ -758,5 +791,21 @@ mod tests {
         }
         // Consecutive checkpoints differ (each walks at least two hops unless every link is blocked).
         assert!(race.windows(2).any(|w| w[0].edge != w[1].edge));
+    }
+
+    /// The nearest-edge search finds, for the midpoint of an edge, an edge whose curve passes within a few metres.
+    #[test]
+    fn nearest_edge_finds_edges_at_their_midpoints() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/city/atlanta/atlanta_city.aib");
+        let Ok(g) = RoadGraph::load(&path) else { return };
+        let mut found = 0;
+        for edge in (0..g.edges.len() as u16).step_by(97) {
+            let p = g.edge_point(edge, 0.5);
+            let Some(n) = g.nearest_edge(p) else { continue };
+            let q = g.edge_point(n, g.nearest_t(n, p));
+            assert!(q.distance(p) < 10.0, "edge {edge}: nearest {n} is {} m away", q.distance(p));
+            found += 1;
+        }
+        assert!(found > 20);
     }
 }

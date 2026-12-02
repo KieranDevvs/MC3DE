@@ -238,8 +238,10 @@ L = |P0 − P1| (+0x140); the start tangent is the heading × 0.5 L, or, when he
 tangent rotated by 2.356 rad (FUN_00244F20) × 0.707 L; the end tangent is the new tangent × L; coefficients +0x128 /
 +0x134 as for the edges. **Clearance FUN_0021D878(r², manager, car, point, edge, next):** a traffic car (type 2) other
 than the asker within r of the point blocks when its chain (edge, next edge, then the single exit of each end vertex,
-5 entries) shares an edge with the chain of (edge, next). Ported in `mc3::traffic` (GU-38: the lane edge stands in
-for the nearest-edge search).
+5 entries) shares an edge with the chain of (edge, next). Ported in `mc3::traffic`, with the nearest-edge search FUN_00501BD8
+(`RoadGraph::nearest_edge`: the routing cell's roads, at most 32; each edge as the straight segment between its
+vertices, distance to the end vertex beyond either end, else the x-z cross product with (end − start) / the stored
+length).
 
 ## Update levels (traced 2026-12-02)
 

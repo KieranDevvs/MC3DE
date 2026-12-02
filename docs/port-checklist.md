@@ -366,7 +366,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       view test of FUN_0021BC88 not ported); the run-time edge count is one per car (edge +0x06 counts × 10 in the
       game's test); the t carry-over at an edge end is in metres (+0x140 not traced); the heading is the curve
       tangent (the trailing-point heading of FUN_00225C98 not ported); va_bus_t's missing tune uses SpeedCoeff 1;
-      update levels ported (manager +0x158..+0x164: 50 / 100 / 200 / 225 m, traffic.md "Update levels") with the second round-robin group limited like the first (its limit argument not pinned down); the pair-mode signal group that starts green; the lane-change clearance uses the lane edge instead of FUN_00501BD8's nearest edge to the probe point
+      update levels ported (manager +0x158..+0x164: 50 / 100 / 200 / 225 m, traffic.md "Update levels") with the second round-robin group limited like the first (its limit argument not pinned down); the pair-mode signal group that starts green
 - [x] GU-37 Reflect texgen V sign: resolved 2026-12-02. Program 14's clip space is mem 4..7 × 12..15, the same
       view-projection program 21 offsets in clip xy by the projection's [0][0] / [1][1] (corner table, vu1.md); the
       projection FUN_005311F0 is GL-style with [1][1] = +1 / tan (camera.md), so clip y is up as in the engine's NDC and
