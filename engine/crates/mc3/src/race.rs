@@ -339,3 +339,109 @@ mod tests {
         assert_eq!(p.update(3.0, Vec3::new(-100.0, 0.0, 0.0)), vec![Event::Checkpoint(2), Event::Finished(3.0)]);
     }
 }
+
+/// The pre-race camera player (race +0x730; class vtable 0x6305E0 on a root camera: FOV +0x88 = 40, near 0.5,
+/// far 600). FUN_003F0ED0 starts it (state 1, time 0); FUN_003F17A8 samples and advances it each frame until the
+/// time passes frames − 1 (FUN_003F07D0), then it is done (state 2).
+pub struct PreRaceCamera {
+    anim: mc3_assets::anim1::Anim,
+    frames: Vec<Vec<f32>>,
+    /// +0x160: rotation from the `PosDir` heading, position (FUN_003F1950).
+    placement: ([Vec3; 3], Vec3),
+    transform: bool,
+    /// Entry +4: the time in frames.
+    pub time: f32,
+}
+
+/// Camera FOV (+0x88, FUN_003F08C8) and the root camera's near / far (FUN_0031EC58).
+pub const PRE_RACE_FOV: f32 = 40.0;
+
+impl PreRaceCamera {
+    /// FUN_003F0C90 / FUN_003F1950: the animation (quantized at load), and the placement: identity turned about
+    /// world y by atan2(−dx, −dz) (FUN_0023F0F8), at `position`.
+    pub fn new(anim: mc3_assets::anim1::Anim, position: Vec3, direction: Vec3, transform: bool) -> PreRaceCamera {
+        let q = glam::Quat::from_rotation_y((-direction.x).atan2(-direction.z));
+        let frames = anim.quantized_frames();
+        PreRaceCamera { anim, frames, placement: ([q * Vec3::X, q * Vec3::Y, q * Vec3::Z], position), transform, time: 0.0 }
+    }
+
+    pub fn length(&self) -> f32 {
+        self.anim.frames.len() as f32 / 30.0
+    }
+
+    pub fn done(&self) -> bool {
+        (self.frames.len() as f32 - 1.0) < self.time
+    }
+
+    fn pose(&self, k: usize) -> (Vec3, glam::Quat) {
+        let v = &self.frames[k.min(self.frames.len() - 1)];
+        let r = crate::camfx::euler_rows(Vec3::new(v[3], v[4], v[5]));
+        (Vec3::new(v[0], v[1], v[2]), glam::Quat::from_mat3(&glam::Mat3::from_cols(r[0], r[1], r[2])))
+    }
+
+    /// FUN_003F17A8 / FUN_003F1000: at time t, frame trunc(t) (FUN_003F13D0: the position filter's weights are
+    /// (0, 1, 0), FUN_003F05F8, so the middle frame alone); when frame trunc(t) + 1 exists and is within 1 m and 20°
+    /// (2·acos|q0·q1| < 0.349) of it, position lerp and rotation slerp by the fraction. The matrix (rows, position)
+    /// is multiplied by the placement when the entry has `Transform`; then t += dt·30 (FUN_003F0888). Returns the
+    /// view (position, rows) or None once done.
+    pub fn update(&mut self, dt: f32) -> Option<(Vec3, [Vec3; 3])> {
+        if self.done() || self.frames.is_empty() {
+            return None;
+        }
+        let t = self.time;
+        let i = t as usize;
+        let frac = t - i as f32;
+        let (p0, q0) = self.pose(i);
+        let (mut p, mut q) = (p0, q0);
+        if ((t + 1.0) as usize) < self.frames.len() && (t + 1.0) < self.frames.len() as f32 {
+            let (p1, q1) = self.pose(i + 1);
+            let d = p0.distance(p1);
+            let dot = q0.dot(q1);
+            let angle = if -1.0 < dot && dot < 1.0 { dot.abs().acos() * 2.0 } else { 0.0 };
+            if d < 1.0 && angle < 0.349_065_84 {
+                p = p0 + (p1 - p0) * frac;
+                let q1 = if q0.dot(q1) < 0.0 { -q1 } else { q1 };
+                q = q0.slerp(q1, frac);
+            }
+        }
+        let m = glam::Mat3::from_quat(q);
+        let mut rows = [m.x_axis, m.y_axis, m.z_axis];
+        let mut pos = p;
+        if self.transform {
+            let (pr, pt) = self.placement;
+            let mul = |r: Vec3| r.x * pr[0] + r.y * pr[1] + r.z * pr[2];
+            rows = rows.map(mul);
+            pos = mul(pos) + pt;
+        }
+        self.time += dt * 30.0;
+        Some((pos, rows))
+    }
+}
+
+#[cfg(test)]
+mod camera_tests {
+    use super::*;
+
+    #[test]
+    fn pre_race_camera_plays_its_frames_then_stops() {
+        let anim = mc3_assets::anim1::Anim {
+            flags: 0,
+            header: [0.0; 3],
+            values_per_frame: 10,
+            frames: (0..30).map(|k| vec![k as f32 * 0.1, 1.0, 0.0, 0.0, 0.0, 0.0, 35.0, 1.4, 0.0, 0.0]).collect(),
+        };
+        let mut cam = PreRaceCamera::new(anim, Vec3::new(10.0, 0.0, 0.0), -Vec3::Z, true);
+        assert_eq!(cam.length(), 1.0);
+        let (p, rows) = cam.update(1.0 / 60.0).unwrap();
+        assert!((p - Vec3::new(10.0, 1.0, 0.0)).length() < 1e-3, "{p:?}");
+        assert!((rows[2] - Vec3::Z).length() < 1e-5);
+        // Half a frame later the position is interpolated.
+        let (p, _) = cam.update(1.0 / 60.0).unwrap();
+        assert!((p.x - 10.05).abs() < 1e-3, "{p:?}");
+        let mut n = 2;
+        while cam.update(1.0 / 60.0).is_some() {
+            n += 1;
+        }
+        assert_eq!(n, 59);
+    }
+}

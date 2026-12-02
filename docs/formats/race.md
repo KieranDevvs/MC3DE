@@ -58,6 +58,16 @@ each state's enter function and zeroes +0x10.
   entry, / 30); timer 0; with `AudioDelayCountdown` the countdown is at least 0.5; clock = −(+0x18 + +0x1C).
   Update FUN_003ED320: timer += dt, clock = min(clock + dt, −countdown); once timer ≥ +0x18 (and no cutscene or
   camera is still playing) → state 3.
+- Pre-race camera player (race +0x730, class vtable 0x6305E0 on a root camera: FOV +0x88 = 40, near 0.5, far 600;
+  ported as `race::PreRaceCamera`): FUN_003F0ED0 starts it (+0x1A0 = 1, entry times 0); FUN_003DF068 (race
+  vtable +0xD0, from the state 2 update) runs FUN_003F17A8 per player: for each entry not past frames − 1
+  (FUN_003F07D0), FUN_003F1000 samples time t (in frames) — frame trunc(t) through FUN_003F13D0, whose 3-tap
+  position filter has the weights (0, 1, 0) (FUN_003F05F8 → FUN_003F05D0, normalised), with the rotation from the
+  frame's Euler angles as a quaternion; when frame trunc(t) + 1 exists within 1 m and 20° (2·acos|q0·q1|) the
+  position is lerped and the rotation slerped by the fraction; the result goes back to Euler angles (FUN_003F0598)
+  → the camera matrix (FUN_00240040, position), times the placement +0x160 when the entry has `Transform`
+  (FUN_003F1950: identity turned about y by atan2(−dx, −dz), at `PosDir`); then t += dt·30 (FUN_003F0888, not
+  while paused). When every entry is done the player's state becomes 2.
 - State 3 (countdown) enter FUN_003EDD08: timer 0, clock = −countdown (with `AudioDelayCountdown`, −(the speech
   length − 1.2) when that is longer); event 0xC at clock −3. Update FUN_003ED650: clock += dt; at timer > 0.5
   FUN_0051A700(…, 1, 1); crossing −3 / −2 / −1 the cars' light signal (FUN_00296758 2 / 1 / 0); crossing 0 →

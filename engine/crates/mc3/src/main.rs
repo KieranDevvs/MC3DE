@@ -499,6 +499,9 @@ struct Game {
     cutscene: Option<cutscene::Cutscene>,
     /// The `--race` progress and its clock (DAT_00619DB8).
     race: Option<(race::RaceProgress, race::RaceClock)>,
+    /// The race's pre-race camera (race +0x730) and its current view (position, rows).
+    pre_race_cam: Option<race::PreRaceCamera>,
+    pre_race_view: Option<(Vec3, [Vec3; 3])>,
     debris_texture: Option<(u32, u32, Vec<u8>)>,
     /// The variant's particle fog (F-35, `resources/city/<variant>_fog.pck`) and its texture `fx_particlefog_particle`.
     fog: Option<mc3_assets::fogpack::FogPack>,
@@ -572,6 +575,8 @@ impl Game {
             car_paint: None,
             cutscene: None,
             race: None,
+            pre_race_cam: None,
+            pre_race_view: None,
             debris_texture: None,
             fog: None,
             fog_texture: None,
@@ -613,19 +618,21 @@ impl Game {
         let intro_length = game.cutscene.as_ref().map_or(0.0, |c| c.camera_length());
         // Without an intro cutscene the race builds its pre-race camera (race +0x730, FUN_003D49D0) from the
         // `CameraNode` entry for the racer count: `anim/<name>.anim`, its length = frames / 30 (FUN_003F1A38).
-        let camera_length = match (&race, &game.cutscene) {
+        game.pre_race_cam = match (&race, &game.cutscene) {
             (Some(r), None) => {
                 let classes = std::fs::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
                 let racers = mc3_assets::race::racer_count(r, |c| classes.get(c).copied());
-                r.pre_race_camera
-                    .as_ref()
-                    .and_then(|n| n.pick(racers))
-                    .and_then(|(name, _, _)| std::fs::read(tune_root.parent().unwrap_or(&tune_root).join("anim").join(format!("{}.anim", name.to_ascii_lowercase()))).ok())
-                    .and_then(|b| mc3_assets::anim1::parse(&b).ok())
-                    .map_or(0.0, |a| a.frames.len() as f32 / 30.0)
+                r.pre_race_camera.as_ref().and_then(|n| {
+                    let (name, _, transform) = n.pick(racers)?;
+                    let bytes = std::fs::read(tune_root.parent().unwrap_or(&tune_root).join("anim").join(format!("{}.anim", name.to_ascii_lowercase()))).ok()?;
+                    let anim = mc3_assets::anim1::parse(&bytes).ok()?;
+                    log::info!("race: pre-race camera {name}");
+                    Some(race::PreRaceCamera::new(anim, n.position, n.direction.normalize_or_zero(), *transform))
+                })
             }
-            _ => 0.0,
+            _ => None,
         };
+        let camera_length = game.pre_race_cam.as_ref().map_or(0.0, |c| c.length());
         game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, camera_length, intro_length)));
         if let Some(name) = &args.cutscene {
             let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
@@ -1141,6 +1148,13 @@ impl Game {
             if clock.update(dt.min(PHYSICS_DT)) {
                 log::info!("race: go");
             }
+            // The pre-race camera plays during the pre-race (FUN_003DF068, started by FUN_003F0ED0).
+            self.pre_race_view = None;
+            if clock.state == 2 {
+                if let Some(cam) = &mut self.pre_race_cam {
+                    self.pre_race_view = cam.update(dt.min(PHYSICS_DT));
+                }
+            }
             // Pre-race and countdown hold the car in the start-line mode (FUN_0051A7A8 → FUN_002DD890).
             car.start_line = (clock.state < 4).then_some(clock.time);
             // Input off from the pre-race until the countdown's timer passes 0.5 s (FUN_003ED650).
@@ -1403,6 +1417,10 @@ impl Game {
 
     /// Projection, view and eye position of the active camera (chase or fly).
     fn camera_matrices(&self, aspect: f32) -> (glam::Mat4, glam::Mat4, Vec3) {
+        // The pre-race camera (a root camera: FOV 40, near 0.5, far 600) while it plays.
+        if let Some((p, rows)) = self.pre_race_view {
+            return (camera::perspective_rh(race::PRE_RACE_FOV.to_radians(), aspect, cutscene::CAMERA_NEAR, cutscene::CAMERA_FAR), camera::look_to_rh(p, -rows[2], rows[1]), p);
+        }
         // The cutscene manager's camera (FUN_0026C550): looks along its −z row with its y row up.
         if let Some(v) = self.cutscene.as_ref().and_then(|c| c.view) {
             let fov = (v.fov * cutscene::CAMERA_FOV_SCALE).to_radians();
