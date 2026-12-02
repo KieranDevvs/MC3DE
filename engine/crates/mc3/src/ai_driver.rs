@@ -146,6 +146,13 @@ impl Driver {
         }
     }
 
+    /// FUN_004032A8: the throttle cap +0x114 = the path's +0x28 when ≥ 0.
+    pub fn set_cap(&mut self, cap: f32) {
+        if 0.0 <= cap {
+            self.cap = cap;
+        }
+    }
+
     /// FUN_00418C90: whether the goal lies outside the car's turning circles (radius (3 + 0.1·speed) · scale, about
     /// the rear axle); false sends the car into reverse.
     fn reachable(&self, car: &CarView, goal: Vec3) -> bool {
@@ -282,6 +289,59 @@ impl Driver {
     }
 }
 
+/// The racer path's rubber band (path +0x24 throttle limit, +0x7C..+0x94; set from the `.rac` record by FUN_00402700,
+/// each value falling back to DAT_00662828.. when the record's is negative).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RubberBand {
+    /// +0x24 (`ThrottleLimit`, FUN_003FA2D8).
+    pub throttle_limit: f32,
+    /// +0x7C (default 223.69 m/s, i.e. off).
+    pub min_speed: f32,
+    /// +0x80 / +0x84 / +0x88 (defaults 10000, 11000, 0.7).
+    pub min_dist: f32,
+    pub max_dist: f32,
+    pub min_throttle: f32,
+    /// +0x8C / +0x90 / +0x94 (defaults 10000, 11000, 1).
+    pub behind_min_dist: f32,
+    pub behind_max_dist: f32,
+    pub behind_max_throttle: f32,
+}
+
+impl RubberBand {
+    pub fn from_record(throttle_limit: f32, r: &mc3_assets::race::RubberBand) -> RubberBand {
+        let or = |v: f32, d: f32| if 0.0 <= v { v } else { d };
+        RubberBand {
+            throttle_limit,
+            min_speed: or(r.min_speed, 223.69),
+            min_dist: or(r.min_dist, 10000.0),
+            max_dist: or(r.max_dist, 11000.0),
+            min_throttle: or(r.min_throttle, 0.7),
+            behind_min_dist: or(r.behind_min_dist, 10000.0),
+            behind_max_dist: or(r.behind_max_dist, 11000.0),
+            behind_max_throttle: or(r.behind_max_throttle, 1.0),
+        }
+    }
+
+    /// FUN_003FA988's throttle cap (path +0x28) from the racer's speed (+0xE8) and its lead d (path +0x20, from
+    /// FUN_003DC158: the nearest unfinished player's distance remaining minus the racer's; > 0 = the racer leads).
+    /// At or below the minimum speed the cap is 1. Leading: min(T, T + (MinThrottle − T)·u), u = clamp((d − MinDist) /
+    /// (MaxDist − MinDist)); trailing: min(1, T + (BehindMaxThrottle − T)·u), u = clamp((−BehindMinDist − d) /
+    /// (BehindMaxDist − BehindMinDist)).
+    pub fn cap(&self, speed: f32, lead: f32) -> f32 {
+        let t = self.throttle_limit;
+        if speed <= self.min_speed {
+            return 1.0;
+        }
+        if 0.0 < lead {
+            let u = ((lead - self.min_dist) / (self.max_dist - self.min_dist)).clamp(0.0, 1.0);
+            t.min(t + (self.min_throttle - t) * u)
+        } else {
+            let u = ((-self.behind_min_dist - lead) / (self.behind_max_dist - self.behind_min_dist)).clamp(0.0, 1.0);
+            (t + (self.behind_max_throttle - t) * u).min(1.0)
+        }
+    }
+}
+
 fn approach(v: f32, target: f32, step: f32) -> f32 {
     if v < target {
         (v + step).min(target)
@@ -359,6 +419,25 @@ mod tests {
     fn view(speed: f32) -> CarView {
         // Facing −z (the z row is +z), moving forward.
         CarView { pos: Vec3::ZERO, x_row: Vec3::X, z_row: Vec3::Z, velocity: Vec3::new(0.0, 0.0, -speed), speed, rear_wheel_z: 1.3 }
+    }
+
+    #[test]
+    fn rubber_band_caps_a_leader() {
+        let rec = mc3_assets::race::RubberBand {
+            min_dist: 25.0,
+            max_dist: 75.0,
+            min_throttle: 0.6,
+            min_speed: 70.0 * 0.44704,
+            behind_min_dist: 10.0,
+            behind_max_dist: 25.0,
+            behind_max_throttle: 1.0,
+            ..Default::default()
+        };
+        let b = RubberBand::from_record(1.0, &rec);
+        assert_eq!(b.cap(10.0, 100.0), 1.0, "slow: no cap");
+        assert!((b.cap(40.0, 50.0) - 0.8).abs() < 1e-5);
+        assert!((b.cap(40.0, 200.0) - 0.6).abs() < 1e-5);
+        assert_eq!(b.cap(40.0, -30.0), 1.0);
     }
 
     #[test]

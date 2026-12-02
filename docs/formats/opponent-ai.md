@@ -74,6 +74,79 @@ Racer fields:
   - the points, from + P(i/11) + (0, 0.5, 0);
   - optionally the tangents, normalise(3s² a + 2s b).
 
+## Racer creation and path classes (FUN_00402700)
+
+FUN_00402700(racer, slot, record) builds the vehicle record (FUN_004161F0 / FUN_00416250), places the car
+(FUN_0051B618 with the record's `PosDir` +0x40), creates the mode object +0x74 (FUN_0040F350) and picks the path
+object +0x78 by the race type (DAT_00618AE0 +4 → +0x10) and the record's type byte +0x00:
+
+| Condition | Constructor | Path vtable | racer +0x84 |
+| --- | --- | --- | --- |
+| race type 15 | FUN_0040FED0 | 0x631240 | 5 |
+| race type 10 / 11 | FUN_004131B8 | 0x631358 | 4 |
+| race type 20 | FUN_00414460 | 0x6313D0 | 6 |
+| session flag DAT_00619B10 +0x48 | FUN_00415CF8 | 0x6314E8 | 7 |
+| record type 0 (a racer) | FUN_00414918 (+ FUN_003FC768: the personality bytes +0x58..) | 0x631470 | 1 |
+| record type 1 | FUN_003FDB60 | 0x630E28 | 1 |
+| record type 2 (a cop car, FUN_004B2178) | FUN_00411000 | 0x6312E0 | 3 |
+| otherwise | FUN_003F99E8 (the base) | 0x630DB0 | 0 |
+
+The opponent parser FUN_003D6E88 sets the type byte to 0, or 2 when the car is a cop car (and, in a session with
+DAT_00619B10 +0x14 = 0, drops such records). Record type 0 racers also take their start time +0x7C from the
+record's `UseEarlyStart` (+0x64).
+
+All path classes share FUN_003FA988 as vt+0x14 (the per-frame update, below); the racer type uses FUN_00414BF0 as
+vt+0x44 (FUN_003FC3D8 when vt+0x34, then FUN_003FC940) and FUN_00414B28 as the hold (vt+0x18). The base constructor
+FUN_003F99E8 allocates the navigator +0xA4 (0xB28 bytes, FUN_00408D20), the waypoint list +0xA0 (0x104 bytes) and
+nine behaviour objects +0x17C..+0x19C (FUN_0040CE78, FUN_0040E0E0, FUN_0040E500, FUN_0040CF88, FUN_0040DCA8,
+FUN_0040B788, FUN_0040A470, FUN_0040B738, FUN_0040B490); the current behaviour +0x170 starts as the first. Not traced
+yet: the navigator and the behaviours (the goal itself).
+
+**Path settings from the record** (FUN_00402700; each one falls back to a default when the record's value is
+negative, which is its reset value, FUN_003D1148):
+
+| Path | Record (`.rac` key) | Default |
+| --- | --- | --- |
+| +0x24 | +0x0C `ThrottleLimit` (FUN_003FA2D8) | 1 (the record's reset value) |
+| +0x7C | +0x20 `RubberBandMinSpeed` (mph · 0.44704) | DAT_00662840 = 223.69 |
+| +0x80 / +0x84 | +0x14 / +0x18 `RubberBandMinDist` / `MaxDist` | 10000 / 11000 |
+| +0x88 | +0x1C `RubberBandMinThrottle` | 0.7 |
+| +0x8C / +0x90 | +0x24 / +0x28 `RubberBandBehindMinDist` / `MaxDist` | 10000 / 11000 |
+| +0x94 | +0x2C `RubberBandBehindMaxThrottle` | 1 |
+| +0x98 | +0x30 `OutsideTrafficThresholdSpeed` | 1 |
+| +0x9C | +0x34 `OutsideTrafficPenalty` | (kept) |
+
+The `RubberBand` block is read only when `NumUsedRubberBand` is non-zero. A difficulty preset (FUN_003F6018, through
+FUN_004CFE50 when one is found) can rewrite these and the race's ahead / behind tables (+0x764 / +0x744, eight
+floats each, FUN_003DC390 / FUN_003DC378).
+
+## Rubber band
+
+**Lead FUN_003DC158** (race, per frame, unless the race type is FUN_004B9F28's):
+- p = the smallest racer progress +0x10 over the active local players;
+- for each AI racer: n = clamp(|its +0x10 − p|, 1, 8);
+- d = the minimum over the active, unfinished (record +0 = 0) players of (player +0x38 − racer +0x38), starting from
+  FLT_MAX;
+- path +0x1C = d;
+- path +0x20 = d + race +0x764[n − 1] when p < the racer's +0x10, else d − race +0x744[n − 1].
+
+So d > 0 means the racer leads.
+
+**Distance remaining FUN_003F5870** (race vtable, per racer record):
+- A finished record (+0 set) with a next checkpoint gets 0.
+- Otherwise, when the next checkpoint changed or +0x38 < 0, +0x3C is recomputed as:
+  - ordered races: the sum of the x / z checkpoint legs from the next checkpoint to the last (FUN_003F5AA8);
+  - unordered races: FUN_003F5B58;
+  - otherwise 0;
+  - plus max(laps left − 1, 0) · race +0x12CC.
+- Then +0x38 = +0x3C + √(+0x34).
+
+**Throttle cap** (FUN_003FA988, path +0x28 → driver +0x114 through FUN_004032A8):
+- With T = +0x24 and the racer's speed (+0xE8) above +0x7C:
+  - leading (d > 0): cap = min(T, T + (+0x88 − T)·u), with u = clamp((d − +0x80) / (+0x84 − +0x80), 0, 1);
+  - trailing: cap = min(1, T + (+0x94 − T)·u), with u = clamp((−+0x8C − d) / (+0x90 − +0x8C), 0, 1).
+- Otherwise the cap is 1.
+
 ## AI driver (vtable 0x631590)
 
 The constructor FUN_00416D38 sets +0x30 (the vehicle record) and +0x34 (the car).

@@ -76,6 +76,46 @@ pub struct Opponent {
     pub car: String,
     pub position: Vec3,
     pub direction: Vec3,
+    /// `ThrottleLimit` (record +0x0C, default 1).
+    pub throttle_limit: f32,
+    /// The `RubberBand` block (read when `NumUsedRubberBand` ≠ 0), record +0x14..+0x34: −1 = unset (the racer then
+    /// takes the defaults DAT_00662828..).
+    pub rubber_band: RubberBand,
+}
+
+/// `RubberBand { … }` (FUN_003D6E88; record offsets, −1 when absent).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RubberBand {
+    /// +0x14 `RubberBandMinDist`, +0x18 `RubberBandMaxDist`, +0x1C `RubberBandMinThrottle`.
+    pub min_dist: f32,
+    pub max_dist: f32,
+    pub min_throttle: f32,
+    /// +0x20 `RubberBandMinSpeed` (mph · 0.44704).
+    pub min_speed: f32,
+    /// +0x24 `RubberBandBehindMinDist`, +0x28 `RubberBandBehindMaxDist`, +0x2C `RubberBandBehindMaxThrottle`.
+    pub behind_min_dist: f32,
+    pub behind_max_dist: f32,
+    pub behind_max_throttle: f32,
+    /// +0x30 `OutsideTrafficThresholdSpeed`, +0x34 `OutsideTrafficPenalty`.
+    pub outside_traffic_speed: f32,
+    pub outside_traffic_penalty: f32,
+}
+
+impl Default for RubberBand {
+    /// FUN_003D1148: all −1.
+    fn default() -> Self {
+        RubberBand {
+            min_dist: -1.0,
+            max_dist: -1.0,
+            min_throttle: -1.0,
+            min_speed: -1.0,
+            behind_min_dist: -1.0,
+            behind_max_dist: -1.0,
+            behind_max_throttle: -1.0,
+            outside_traffic_speed: -1.0,
+            outside_traffic_penalty: -1.0,
+        }
+    }
 }
 
 /// One `CutScene` / `FinishingCutScene` node (FUN_003D8CC8).
@@ -198,7 +238,31 @@ pub fn parse(text: &str) -> Result<Race> {
             "opponent" => {
                 let car = n.child("CarType").and_then(|c| c.args.first().cloned()).unwrap_or_default();
                 let (position, direction) = n.child("PosDir").and_then(Node::vec3s).unwrap_or_default();
-                race.opponents.push(Opponent { car, position, direction });
+                let num = |c: &Node| c.floats().first().copied();
+                let throttle_limit = n.child("ThrottleLimit").and_then(num).unwrap_or(1.0);
+                let mut rubber_band = RubberBand::default();
+                if n.child("NumUsedRubberBand").and_then(num).is_some_and(|v| v != 0.0) {
+                    if let Some(b) = n.child("RubberBand") {
+                        let get = |k: &str| b.child(k).and_then(num);
+                        let set = |slot: &mut f32, k: &str| {
+                            if let Some(v) = get(k) {
+                                *slot = v;
+                            }
+                        };
+                        set(&mut rubber_band.min_dist, "RubberBandMinDist");
+                        set(&mut rubber_band.max_dist, "RubberBandMaxDist");
+                        set(&mut rubber_band.min_throttle, "RubberBandMinThrottle");
+                        set(&mut rubber_band.behind_max_throttle, "RubberBandBehindMaxThrottle");
+                        if let Some(v) = get("RubberBandMinSpeed") {
+                            rubber_band.min_speed = v * 0.44704;
+                        }
+                        set(&mut rubber_band.behind_min_dist, "RubberBandBehindMinDist");
+                        set(&mut rubber_band.behind_max_dist, "RubberBandBehindMaxDist");
+                        set(&mut rubber_band.outside_traffic_speed, "OutsideTrafficThresholdSpeed");
+                        set(&mut rubber_band.outside_traffic_penalty, "OutsideTrafficPenalty");
+                    }
+                }
+                race.opponents.push(Opponent { car, position, direction, throttle_limit, rubber_band });
             }
             "cameranode" | "finishingcameranode" => {
                 let mut node = CameraNode::default();

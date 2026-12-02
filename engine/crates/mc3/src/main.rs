@@ -924,7 +924,10 @@ impl Game {
                         Ok((x, y, z, h, up)) => match Car::new(&mut world, &scene, Vec3::new(x, y, z), h, up, car_tune_at(&audio_root, &vp)) {
                             Ok(c) => {
                                 log::info!("opponent {vp} at ({x:.0}, {y:.1}, {z:.0})");
-                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), next: 0 });
+                                let mut progress = race::RaceProgress::new(r);
+                                progress.wide = true;
+                                let rubber_band = ai_driver::RubberBand::from_record(o.throttle_limit, &o.rubber_band);
+                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), progress, rubber_band });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -1559,13 +1562,29 @@ impl Game {
             // The opponents (FUN_00402248): held (FUN_004031D0) while the race is in its pre-race / countdown states
             // (2 / 3) before the racer's start time (+0x7C, taken as the go time 0, GU-54), driven by the AI after.
             let held = self.race.as_ref().is_some_and(|(_, c)| (c.state == 2 || c.state == 3) && c.time <= 0.0);
-            let checkpoints: Vec<Vec3> = self.race.as_ref().map(|(p, _)| p.checkpoints.iter().map(|c| c.position).collect()).unwrap_or_default();
-            let radii: Vec<f32> = self.race.as_ref().map(|(p, _)| p.checkpoints.iter().map(|c| c.radius).collect()).unwrap_or_default();
+            // FUN_003DC158: each racer's lead = the nearest unfinished player's distance remaining (FUN_003F5870) minus
+            // its own (the table terms race +0x744 / +0x764 are taken as 0, GU-54).
+            let player_remaining = match &mut self.race {
+                Some((p, _)) if p.racer.finished.is_none() => {
+                    let l = lap_length(p);
+                    Some(p.update_remaining(l))
+                }
+                _ => None,
+            };
+            let time = self.race.as_ref().map_or(0.0, |(_, c)| c.time);
             for o in &mut self.opponents {
-                let ai = if held { None } else { o.drive(world, &checkpoints, &radii, PHYSICS_DT) };
+                // The AI checkpoint tests (FUN_003F4590 / FUN_003F47D8) at the car's matrix position.
+                let at = o.car.pose(world).w_axis.truncate();
+                o.progress.update(time, at);
+                let l = lap_length(&o.progress);
+                let mine = o.progress.update_remaining(l);
+                let lead = player_remaining.map_or(f32::MAX, |p| p - mine);
+                let ai = if held || o.progress.racer.finished.is_some() { None } else { o.drive(world, lead, PHYSICS_DT) };
                 let c = match ai {
                     Some(out) => Controls { ai: Some(out), ..Default::default() },
-                    None => Controls { brake: 1.0, ..Default::default() },
+                    // Held (FUN_004031D0) or finished: the brakes on through the AI inputs (the player's brake input would
+                    // select reverse, FUN_0050EC10).
+                    None => Controls { ai: Some(ai_driver::Output { brake: 1.0, handbrake: 1.0, ..Default::default() }), ..Default::default() },
                 };
                 o.car.update(world, c, PHYSICS_DT);
             }
@@ -2664,31 +2683,29 @@ struct OpponentCar {
     scene: Scene,
     model: Option<ModelId>,
     driver: ai_driver::Driver,
-    next: usize,
+    /// The racer's own checkpoint record (the AI tests, wide flag set) and rubber band.
+    progress: race::RaceProgress,
+    rubber_band: ai_driver::RubberBand,
 }
 
 impl OpponentCar {
-    /// One AI step. Interim (GU-54): the racer's goal (the path object +0x78's point, FUN_004033E0) is the next race
-    /// checkpoint, passed toward the one after; it advances inside the checkpoint's radius. The target speed is the
-    /// racer's corner speed (FUN_00404778) for the curve's start direction (FUN_00418870), without the rubber-band
-    /// scale (+0xD4 / +0xD8).
-    fn drive(&mut self, world: &vehicle::World, checkpoints: &[Vec3], radii: &[f32], dt: f32) -> Option<ai_driver::Output> {
+    /// One AI step. Interim (GU-54): the racer's goal (the path object +0x78's point, FUN_004033E0) is the next
+    /// checkpoint of its own record (the AI checkpoint tests with the wide flag), passed toward the one after. The
+    /// target speed is the racer's corner speed (FUN_00404778) for the curve's start direction (FUN_00418870),
+    /// without the +0xD4 / +0xD8 scale; the throttle cap is the rubber band (FUN_003FA988) for `lead`.
+    fn drive(&mut self, world: &vehicle::World, lead: f32, dt: f32) -> Option<ai_driver::Output> {
         let sim = self.car.sim.as_ref()?;
         let tune = sim.tune.ai.unwrap_or_default();
-        if checkpoints.is_empty() {
+        let n = self.progress.checkpoints.len();
+        let k = self.progress.racer.next?;
+        if n == 0 {
             return None;
         }
         let pose = self.car.pose(world);
         let pos = pose.w_axis.truncate();
-        let n = checkpoints.len();
-        let k = self.next % n;
-        let d = checkpoints[k] - pos;
-        if (d.x * d.x + d.z * d.z).sqrt() < radii.get(k).copied().unwrap_or(5.0).max(1.0) {
-            self.next = (k + 1) % n;
-        }
-        let k = self.next % n;
-        let after = checkpoints[(k + 1) % n];
-        let dir = Vec3::new(after.x - checkpoints[k].x, 0.0, after.z - checkpoints[k].z).normalize_or_zero();
+        let at = self.progress.checkpoints[k].position;
+        let after = self.progress.checkpoints[(k + 1) % n].position;
+        let dir = Vec3::new(after.x - at.x, 0.0, after.z - at.z).normalize_or_zero();
         let body = &world.physics.bodies[self.car.chassis];
         let view = ai_driver::CarView {
             pos,
@@ -2698,13 +2715,26 @@ impl OpponentCar {
             speed: sim.speed,
             rear_wheel_z: sim.wheels.get(2).map_or(0.0, |w| w.mount.z),
         };
-        self.driver.goal = ai_driver::Goal { pos: checkpoints[k], dir, ..Default::default() };
-        let (tangent, _) = ai_driver::curve(pos, checkpoints[k], dir);
+        self.driver.goal = ai_driver::Goal { pos: at, dir, ..Default::default() };
+        let (tangent, _) = ai_driver::curve(pos, at, dir);
         self.driver.target_speed = ai_driver::corner_speed(view.z_row, tangent, &tune);
+        self.driver.set_cap(self.rubber_band.cap(view.velocity.length(), lead));
         let out = self.driver.update(&view, &tune, dt);
-        log::debug!("opponent at ({:.0}, {:.0}) v {:.1} → cp {k} target {:.1}: {out:?}", pos.x, pos.z, view.velocity.length(), self.driver.target_speed);
+        log::debug!("opponent at ({:.0}, {:.0}) v {:.1} -> cp {k} target {:.1} lead {lead:.0}: {out:?}", pos.x, pos.z, view.velocity.length(), self.driver.target_speed);
         Some(out)
     }
+}
+
+/// The lap length the remaining-distance metric adds per extra lap (race +0x12CC). Interim (GU-54): its writer is not
+/// found, so the closed checkpoint loop's length (x / z legs, last back to first) stands in.
+fn lap_length(progress: &race::RaceProgress) -> f32 {
+    let c = &progress.checkpoints;
+    (0..c.len())
+        .map(|k| {
+            let (a, b) = (c[k].position, c[(k + 1) % c.len()].position);
+            ((a.x - b.x).powi(2) + (a.z - b.z).powi(2)).sqrt()
+        })
+        .sum()
 }
 
 fn load_car_tune(args: &Args) -> Option<crate::carsim::tune::CarTune> {

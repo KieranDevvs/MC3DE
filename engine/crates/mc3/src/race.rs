@@ -170,6 +170,13 @@ pub struct RaceProgress {
     pub bonuses: Vec<f32>,
     pub respawn_allowed: Vec<bool>,
     pub racer: Racer,
+    /// The AI opponents' tests pass the wide flag (race.md: e = 4.5 for non-last checkpoints); the player's do not.
+    pub wide: bool,
+    /// FUN_003F5870's record fields: +0x3C the distance from the next checkpoint to the finish, +0x38 the distance
+    /// remaining (+0x3C + √(+0x34)), and the next checkpoint they were computed for (−1 forces a recompute).
+    pub to_finish: f32,
+    pub remaining: f32,
+    remaining_for: Option<Option<usize>>,
 }
 
 impl RaceProgress {
@@ -202,6 +209,10 @@ impl RaceProgress {
                 time_left: race.start_time,
                 timed_out: false,
             },
+            wide: false,
+            to_finish: 0.0,
+            remaining: -1.0,
+            remaining_for: None,
         }
     }
 
@@ -227,6 +238,37 @@ impl RaceProgress {
     /// +0x690, FUN_003F3100: local or global): time left −= dt; at 0 an unfinished racer times out (race vtable
     /// +0x12C FUN_003DE548: +2 = 1, not winning, time 0, finished through vtable +0x6C), a finished one keeps 0. The
     /// event 0xD at every 5 s boundary (the countdown voice) is not modelled.
+    /// FUN_003F5870 (race vtable slot, per racer): the distance left to the finish. Recomputed when the next
+    /// checkpoint changed or the value is negative: ordered races sum the checkpoint legs from the next one to the
+    /// last (FUN_003F5AA8, x / z); unordered races use FUN_003F5B58 (not traced: 0, GU-54); others 0; plus
+    /// max(laps left − 1, 0) · the lap length (race +0x12CC, `lap_length`). A finished racer with a next checkpoint
+    /// reads 0. Then remaining = that + √(distance² to the next).
+    pub fn update_remaining(&mut self, lap_length: f32) -> f32 {
+        if self.racer.finished.is_some() && self.racer.next.is_some() {
+            self.to_finish = 0.0;
+            self.remaining = 0.0;
+            return 0.0;
+        }
+        if self.remaining_for != Some(self.racer.next) || self.remaining < 0.0 {
+            let base = if self.ordered() {
+                let n = self.checkpoints.len();
+                let from = self.racer.next.unwrap_or(n);
+                (from..n.saturating_sub(1))
+                    .map(|k| {
+                        let (a, b) = (self.checkpoints[k].position, self.checkpoints[k + 1].position);
+                        ((a.x - b.x).powi(2) + (a.z - b.z).powi(2)).sqrt()
+                    })
+                    .sum()
+            } else {
+                0.0
+            };
+            self.to_finish = base + (self.racer.laps_left - 1).max(0) as f32 * lap_length;
+            self.remaining_for = Some(self.racer.next);
+        }
+        self.remaining = self.to_finish + self.racer.next_d2.max(0.0).sqrt();
+        self.remaining
+    }
+
     pub fn tick_time(&mut self, state: u8, dt: f32, time: f32) -> Option<Event> {
         if !(self.time_local() || self.time_global()) || !(state == 4 || state == 5) {
             return None;
@@ -257,7 +299,7 @@ impl RaceProgress {
         if self.ordered() {
             // FUN_003F4180: the next checkpoint (< 64) when not yet passed and hit.
             if let Some(k) = self.racer.next.filter(|&k| k < 64 && n > 0) {
-                if self.racer.bits & (1 << k) == 0 && hit(&self.checkpoints[k], car, false, k == n - 1).0 {
+                if self.racer.bits & (1 << k) == 0 && hit(&self.checkpoints[k], car, self.wide, k == n - 1).0 {
                     self.pass(time, k, &mut events);
                 }
             }
@@ -280,7 +322,7 @@ impl RaceProgress {
             let mut k = lo;
             while k <= hi {
                 if self.racer.bits & (1 << k) == 0 {
-                    let (h, d2) = hit(&self.checkpoints[k], car, false, k == n - 1);
+                    let (h, d2) = hit(&self.checkpoints[k], car, self.wide, k == n - 1);
                     if h {
                         self.pass(time, k, &mut events);
                         if self.racer.finished.is_some() {

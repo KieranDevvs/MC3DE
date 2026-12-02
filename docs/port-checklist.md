@@ -403,11 +403,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       flame particles start from the audio side's flame timer (`Backfire::flame_drawn`) one frame late, and the
       smoke's random draw is an extra draw on the shared seed next to the audio's.
 - [ ] GU-54 Opponent racers (`main.rs`, `ai_driver.rs`, AI-03): the `.rac` opponents spawn through the traced reset
-      placement, and the AI driver (FUN_00417300 / FUN_00417C10), corner speed (FUN_00404778) and curve
-      (FUN_00418870) are ported (opponent-ai.md). Interim: the racer's goal is the next race checkpoint (passed toward
-      the one after, advanced inside its radius) instead of the path object (+0x78: road following, shortcuts,
-      FUN_004033E0); no obstacle avoidance (FUN_00406028 / FUN_00404FE8) or blocked test (FUN_00403938); no
-      rubber-band speed scale (+0xD4 / +0xD8); the racer start time +0x7C is taken as the go (clock 0); the stock
+      placement; the AI driver (FUN_00417300 / FUN_00417C10), corner speed (FUN_00404778), curve (FUN_00418870),
+      the AI checkpoint tests (wide flag), distance remaining (FUN_003F5870) and the rubber band (FUN_003DC158 lead,
+      FUN_003FA988 throttle cap from the `.rac` `ThrottleLimit` / `RubberBand`) are ported (opponent-ai.md).
+      Interim: the racer's goal is its next checkpoint (passed toward the one after) instead of the path object's
+      navigator / behaviours (+0xA4, +0x170: road following, shortcuts); no obstacle avoidance (FUN_00406028 /
+      FUN_00404FE8) or blocked test (FUN_00403938); no +0xD4 / +0xD8 speed scale; the start time +0x7C is the go
+      (record `UseEarlyStart` not applied); the lap length race +0x12CC (writer not found) is the closed checkpoint
+      loop; the race's ahead / behind tables (+0x764 / +0x744) are 0 and the progress counts +0x10 not tracked;
+      unordered races' FUN_003F5B58 is 0; cop-car records (type 2) race like racers instead of the cop path class
+      (or being dropped when DAT_00619B10 +0x14 = 0); a held or finished racer brakes with the handbrake on; the stock
       tune (no difficulty scaling, paint or upgrades); no nitro / turbo use, slide value or forced modes.
 - [ ] GU-52 Ability gauge timing (`mc3::ability`, X-10): the update runs once per rendered frame before the frame's
       physics steps (the game's player update order against the car step is not traced); the warp scale now slows the
