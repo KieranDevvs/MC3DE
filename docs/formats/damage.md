@@ -81,6 +81,12 @@ Record +4 → texture, +0x20 its image (+4 palette object with 256 RGBA entries 
 - +0x08, the damaged vinyl (streamed by FUN_003B2708): the source of the zone copy above, so damage swaps the vinyl's
   texel indices for the damaged variant's inside the hit zones, keeping the recoloured palette.
 
+**Deformation (traced 2026-12-02).** The player car's draw FUN_002FD2E8 uploads VU mem 792..807 (vu1.md, program 13):
+entry k = (0, 0, 1, min(dent_k · 1.25, 1) / 255) for zone k (dent from FUN_002C7730). The carpaint program adds each
+vertex's morph offset (input +86) × the `.w` of entry (input +128.w & 0xF) to its position, so every vertex carries
+its damage zone and a dent vector, and the body deforms in proportion to the zone's dent. The offsets' scale and
+the mesh streams that carry them (+86 / +128.w) are not yet exported (F-17).
+
 The vinyl texture is 256 × 256 PSMT8 (128 × 128 when +0x1223, 8 × 8 when the car has no vinyl, +0x1221 = 0),
 created by FUN_00523138 in the car constructor (0x2C5C3C / 0x2C5CE8). Not found in these functions: deformation and
 detachable parts.

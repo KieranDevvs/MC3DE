@@ -126,7 +126,16 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
     uses the target as a texture (blend raw 0x58, colour mask 7) with FUN_002AE670. Whether more than the sky is
     drawn into it is not traced;
   - the exact second texgen set;
-  - the mem 792 table (GU-12 / R-11).
+  - (resolved) the mem 792 table: 16 quads uploaded by `UNPACK` 0x6C104318 (absolute address 0x318) before a
+    model draw, indexed per vertex by input +128.w & 0xF (the damage zone, damage.md). `.w` scales the vertex's
+    morph offsets (+86) and `.z` is the pass-3 Fresnel factor. The writers:
+    - FUN_002FD2E8 (the player car draw, from 0x2FD7A4 / 0x306C34): entry k = (0, 0, 1, min(dent_k · 1.25, 1) / 255)
+      with dent_k the damage zone's dent (FUN_002C7730): **the car deforms by its damage, and pass 3 is fully on**;
+    - FUN_002F4410(v) (0x2E9CE0): every entry (0, 0, 1, v / 255);
+    - FUN_00303270 (0x3045A8): (0, 0, 1, 0), no morph;
+    - FUN_0022ABD0 (per car in the loop at 0x1C9C78): `.w` = byte +0x157 · 3.5 (capped at 255) / 255 / 255 (1.25 /
+      255 when the byte is negative; entry 1 only when the byte is 0x80), `.z` = 0; FUN_0022ADA0 then zeroes them.
+    Each is preceded by `UNPACK` 0x6C014034 → mem 52 = (0, 1, 0, 0).
 
 ## `city_reflect_ci` (program 14): `texgen reflect`
 

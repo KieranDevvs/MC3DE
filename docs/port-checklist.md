@@ -580,7 +580,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       breaking and full-damage groups. The zone copy writes the damaged vinyl (decal.pck root +8, parallel
       to the clean vinyls at +0xC; both decoded, vinyl.md) into the car's vinyl texture, so drawing damage needs the
       vinyl drawn on the body (R-11).
-      Open: that, wiring into collisions (needs the carsim collision path, X-09), deformation and detachable parts)
+      Deformation is traced: the carpaint VU program adds per-vertex morph offsets (+86) × the dent of the vertex's zone
+      (+128.w & 0xF) × 1.25 / 255 (FUN_002FD2E8 → VU mem 792, damage.md "Deformation"). Open: exporting those mesh
+      streams and drawing the deformation, wiring into collisions (needs the carsim collision path, X-09), detachable
+      parts)
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
