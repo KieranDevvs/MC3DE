@@ -119,6 +119,19 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
   - the exact second texgen set;
   - the mem 792 table (GU-12 / R-11).
 
+## `city_reflect_ci` (program 14): `texgen reflect`
+
+- The batch entry (0x06 → 0x104) branches on mem 34.x: bits 0x30 set run the reflect loop at 0x115..0x166; otherwise
+  bit 2 → 0x213, bit 4 → 0x451, bit 1 → 0x1C6, else 0x176 (stored UVs at +50, `itof12`, through the texture
+  matrix, as program 0).
+- Reflect loop, per vertex: the normal (+2, `itof0`, × 1/128 with I) goes through the xy rows of mem 20..22 (the
+  model → clip matrix the entry at 0x0C builds from 4..7 × 12..15, without the w row), giving n.xy; the position
+  (+98 × the batch scale) goes through mem 20..23 to clip; (u, v) = clip.xy / clip.w (`mulq`, then `mulai` with
+  I = 1) + n.xy (`maddw`). (u, v, 1) goes through the texture matrix at mem 16..18 and × Q = 1 / w, so the GS
+  interpolates it perspective-correct. The colour is the colour-table entry (896 + W) × mem 42, as in program 0.
+- With `city_specular`'s `scales / scalet 0.75` and `slides / slidet 0.5` the matrix (FUN_002AF440) is
+  s = 0.75 u + 0.5, t = 0.75 v + 0.5: a scale with its slide set skips the centring (+0.5 − 0.5 · scale).
+
 ## Program 20: the immediate-mode renderer's state word and fog
 
 The EE draw-state API (FUN_0052EC98.., state in DAT_00715CA0..DAT_00715CBC) uploads its flag word with FUN_0052F3F8:

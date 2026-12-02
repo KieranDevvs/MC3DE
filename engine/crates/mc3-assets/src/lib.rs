@@ -51,6 +51,9 @@ pub enum Layer {
     Detail { texture: usize, scale: [f32; 2] },
     /// `water.shadert`: the base texture twice with scrolling UVs, blended over the scene (scene.wgsl `water`).
     Water,
+    /// `city_specular`: base * tint.rgb plus the layer sampled by `texgen reflect` (VU `city_reflect_ci`), added
+    /// at alpha * tint.a (scene.wgsl `specular`).
+    Specular { texture: usize, tint: [f32; 4] },
 }
 
 #[derive(Clone, Debug)]
@@ -328,6 +331,10 @@ fn material(m: gltf::Material) -> Result<Material> {
                 Some("window") => {
                     let t = floats("tint");
                     Layer::Window { texture, tint: [t[0], t[1], t[2], t.get(3).copied().unwrap_or(1.0)] }
+                }
+                Some("specular") => {
+                    let t = floats("tint");
+                    Layer::Specular { texture, tint: [t[0], t[1], t[2], t.get(3).copied().unwrap_or(1.0)] }
                 }
                 Some("detail") => {
                     let s = floats("layerScale");

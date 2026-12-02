@@ -2,6 +2,7 @@
 //   simple : base
 //   window : base + layer(uv1) * tint * base.a        city_window.shadert, pass 2 blend "destalpha one"
 //   detail : base * (1 - layer(uv0 * scale).a)       city_road.shadert, pass 2 normal blend, layer RGB = 0
+//   specular: base * tint.rgb + layer(reflect uv) * As  city_specular.shadert, pass 2 "ps2blend Cs 0 As Cd", no fog
 // Vertex colours use the PS2 scale (1.0 = neutral), as does texture modulation.
 
 // Per-frame values. Fog follows the city variant's .parfileio (fog_color, fog_start, fog_end, fog_clamp).
@@ -19,7 +20,7 @@ struct MaterialParams {
     base_color: vec4<f32>,
     tint: vec4<f32>,
     scale: vec2<f32>,
-    kind: u32,       // 0 simple, 1 window, 2 detail
+    kind: u32,       // 0 simple, 1 window, 2 detail, 3 water, 4 specular
     flags: u32,      // bit 0: has base texture
     alpha_ref: f32,  // GS alpha test reference (ATST GREATER), 0..1 where 1.0 = PS2 alpha 0x80
     uv_scroll: vec2<f32>,  // light cards: uv0 += fract(uv_scroll * time) (texture matrix, FUN_002AF440)
@@ -53,7 +54,11 @@ struct VertexOut {
     @location(2) uv1: vec2<f32>,
     @location(3) normal: vec3<f32>,
     @location(4) fog: f32,
+    @location(5) reflect_uv: vec2<f32>,
 };
+
+// The unfogged part of the colour (specular's reflection pass has fogblend 0); `fogged` adds it after the fog.
+var<private> unfogged_add: vec3<f32>;
 
 @vertex
 fn vs_main(v: VertexIn) -> VertexOut {
@@ -68,6 +73,12 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
     out.uv0 = v.uv0;
     out.uv1 = v.uv1;
     out.normal = (model * vec4<f32>(v.normal, 0.0)).xyz;
+    // `texgen reflect` (VU program 14 city_reflect_ci, 0x115..0x166, vu1.md): (u, v) = the vertex's clip x / w, y / w
+    // plus the clip-space x, y of its normal (model -> clip without w), through the texture matrix (FUN_002AF440:
+    // scales 0.75 with slides set -> no centring, slides 0.5): s = 0.75 u + 0.5, t = 0.75 v + 0.5. Interpolated
+    // perspective-correct, as the program writes STQ with Q = 1 / w. Clip y is up in both (GU-37).
+    let clip_n = camera.view_proj * vec4<f32>(out.normal, 0.0);
+    out.reflect_uv = 0.75 * (out.clip.xy / out.clip.w + clip_n.xy) + 0.5;
     // FUN_002AE4F8 / VU: F = clamp((d - end) * 255 / (start - end), (1 - fog_clamp) * 255, 255), fog = 1 - F / 255:
     // linear from start to end, capped at fog_clamp. d is the view depth: the city programs 0 / 14 take each
     // vertex's clip-space w (stored at VU mem 109+, 0x23D) through mem 32 (vu1.md "City fog").
@@ -99,7 +110,7 @@ fn vs_sky(v: VertexIn) -> VertexOut {
 }
 
 fn fogged(in: VertexOut, c: vec4<f32>) -> vec4<f32> {
-    return vec4<f32>(mix(c.rgb, camera.fog_color.rgb, in.fog), c.a);
+    return vec4<f32>(min(mix(c.rgb, camera.fog_color.rgb, in.fog) + unfogged_add, vec3<f32>(1.0)), c.a);
 }
 
 // Fragment entry points, one per GS render pass (city passes from FUN_00256268; see mc3_assets::Pass).
@@ -296,6 +307,13 @@ fn shade(in: VertexOut) -> vec4<f32> {
         alpha = base.a * in.color.a;
     }
     var rgb = base.rgb * in.color.rgb;
+    if (material.kind == 4u) {
+        // city_specular: pass 1 base x vertex colour at basecolor 127 (tint.rgb = 127 / 255); pass 2 the reflection
+        // texture x vertex colour, added (Cs − 0)·As + Cd with As = texture alpha x vertex alpha x 100 / 128 (tint.a).
+        let r = textureSample(layer_tex, tex_sampler, in.reflect_uv);
+        rgb = rgb * material.tint.rgb;
+        unfogged_add = r.rgb * in.color.rgb * clamp(r.a * in.color.a * material.tint.a, 0.0, 1.0);
+    }
     if (material.kind == 1u) {
         rgb = rgb + window_sample.rgb * material.tint.rgb * base.a;
     } else if (material.kind == 2u) {

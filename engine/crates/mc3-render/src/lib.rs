@@ -531,6 +531,7 @@ impl Renderer {
                     Layer::Window { texture, tint } => (1, Some(texture), tint, [1.0; 2]),
                     Layer::Detail { texture, scale } => (2, Some(texture), [1.0; 4], scale),
                     Layer::Water => (3, None, [1.0; 4], [1.0; 2]),
+                    Layer::Specular { texture, tint } => (4, Some(texture), tint, [1.0; 2]),
                 };
                 let flags = m.base.is_some() as u32;
                 let params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags, alpha_ref: CITY_ALPHA_REF, _pad0: 0.0, uv_scroll: m.uv_scroll, _pad: [0.0; 4] };

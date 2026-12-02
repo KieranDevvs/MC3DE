@@ -55,6 +55,29 @@ public class CityTests
         Assert.True(Enumerable.Range(0, grain.Length / 4).All(i => grain[4 * i] == 0), "detail layer should be alpha-only");
     }
 
+    /// <summary>
+    /// Each of Atlanta, Detroit and San Diego has one `city_specular` named shader (the only class-2 template the
+    /// packs never use is `city_window_daytime`): its SpecularMap comes from the second pass record, and the compiled
+    /// states carry the template's base colours (pass 1 `c8` 7F 7F 7F 00, pass 2 `c8` FF FF FF 64: specularity
+    /// 200 → (200 + 1) &gt;&gt; 1 = 100), which the exporter's tint (127 / 255, 100 / 128) encodes.
+    /// </summary>
+    [GameFact]
+    public void Specular_shaders_have_their_reflection_map()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        foreach (var city in new[] { "atlanta", "detroit", "sd" })
+        {
+            var data = assets.Read(assets.Entries.First(e => e.Name == $"resources/city/{city}_midnight_clear.pck"));
+            var materials = new CityMaterials(data);
+            var specular = Enumerable.Range(0, 4096).Select(materials.Shader).Where(s => s?.Kind == CityShaderKind.Specular).Distinct().ToList();
+            var s = Assert.Single(specular)!;
+            Assert.True(s.LayerTexture >= 0 && s.LayerTexture != s.BaseTexture, city);
+            Assert.Equal(100 / 128f, s.Tint.W);
+            byte[] pass1 = [0xC8, 0x7F, 0x7F, 0x7F, 0x00], pass2 = [0xC8, 0xFF, 0xFF, 0xFF, 0x64];
+            Assert.True(data.AsSpan().IndexOf(pass1) >= 0 && data.AsSpan().IndexOf(pass2) >= 0, city);
+        }
+    }
+
     [Fact]
     public void Detail_bake_tiles_and_darkens()
     {

@@ -200,6 +200,15 @@ Some road decals have colour in alpha-0 texels: drawn in the opaque/decal passes
   none; no alpha test of their own, so the slot's defaults (NOTEQUAL 0, failing texels discarded, z write, fog).
   The engine draws both blends in one fragment (Pass::Water after the opaque pass; meshes mixing water with other
   materials are split by material).
+- Specular (`city_specular.shadert`, named class-1 shader; one record each in Atlanta, Detroit and San Diego, none in
+  Tokyo): pass 1 the base texture (slot +0x10) at basecolor 127 (vertex colour × 127 / 255), colorwrite rgb, fog;
+  pass 2 (+0x24 → the next pass record: state +0x00, texture slot +0x08 = the SpecularMap, container +0x14 with
+  scales / scalet 0.75 and slides / slidet 0.5) runs `city_reflect_ci` (vu1.md: s, t = 0.75 · (clip x, y / w +
+  clip-space normal x, y) + 0.5), blended (Cs − 0)·As + Cd, no fog, basecolor (255, 255, 255, 100): specularity 200
+  → (200 + 1) >> 1. The compiled state bytes carry both colours (`c8 7f 7f 7f 00` and `c8 ff ff ff 64`). The engine
+  draws both passes in one fragment (scene.wgsl kind 4, the reflection added after the fog). The class-2 template 2
+  `city_window_daytime` (the same reflection over windows) is used by no city pack: every window shader (0x7B2318,
+  flags 0x7808010) runs template 1 `city_window`.
 - Road reflectors (`shaderlib/city/road_reflector.shadert`, named class-1 shader; 37 records across the four
   midnight-clear cities; parts in the additive slot: Atlanta 31, Detroit 269, San Diego 41 + 5 opaque): the record's
   +0x2C is the mask of render states the material sets, 0x339 = cull, blend, alphafunc, alpharef, basecolor and

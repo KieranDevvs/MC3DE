@@ -357,6 +357,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       the load-screen clip pick keeps a private seed from the wall clock, because the frontend's per-frame draws
       that advance the seed before the first load are not ported; drawn from the shared seed it would be the same
       clip every launch. The sequence also differs wherever an unported system would have drawn
+- [x] GU-37 Reflect texgen V sign: resolved 2026-12-02. Program 14's clip space is mem 4..7 × 12..15, the same
+      view-projection program 21 offsets in clip xy by the projection's [0][0] / [1][1] (corner table, vu1.md); the
+      projection FUN_005311F0 is GL-style with [1][1] = +1 / tan (camera.md), so clip y is up as in the engine's NDC and
+      the flip to GS screen rows is in the mem 8 / 9 screen mapping. Texture t grows downward in both (the export keeps
+      the PS2 row order), so the engine uses the formula unchanged
 - [x] GU-36 SCREAM stop and child-sound details: resolved 2026-12-01. The EE's sound stop (FUN_0044CFC8 → command
       0x4005, FUN_003C8990) reaches SNDSCRM 0x50BC → SCREAM export 24 (0x94F0) → StopSound 0xB068(handler, 1, 0):
       not immediate, so the on-stop section runs or the voices release (as ported; 0x4004 is export 23, continue).
@@ -912,10 +917,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       after their slot's other meshes instead of interleaved in mesh order; city_window_cutout of the blend slot draws
       with the opaque slot's; template 8 `doublesided_prop` (cull none only) and the sky slot keep the slot state)
 - [ ] R-09 All city shader types (F-34): water, reflectors, scrolling/animated textures, light shafts, specular
-- [ ] R-10 Daytime window reflections (`city_window_daytime`: env-map + `city_reflect_ci`); also `city_specular`
-      (from F-34: pass 1 the base texture at basecolor 127, colorwrite rgb, fog; pass 2 `ps2microcode city_reflect_ci`,
-      texgen reflect with scales / scalet 0.75 and slides / slidet 0.5, ps2blend Cs 0 As Cd (additive), basecolor alpha
-      %2, no fog; 27 named instances in the city packs)
+- [x] R-10 Daytime window reflections and `city_specular`: no city pack uses template 2 `city_window_daytime`
+      (every window shader runs template 1 `city_window`, already ported), so the reflection is `city_specular` only
+      (one named shader each in Atlanta, Detroit and San Diego; city.md "Specular"). Its texgen is reversed from VU
+      program 14's reflect loop (vu1.md: 0.75 · (clip x, y / w + clip-space normal x, y) + 0.5) and ported: the
+      exporter emits kind `specular` (SpecularMap from the second pass record, tint 127 / 255 and 100 / 128), and
+      scene.wgsl draws base × 127 / 255 plus the reflection × As after the fog (pass 2 fogblend 0); V sign GU-37
 - [ ] R-11 Car paint (`carpaint`, 3-pass, metal flake, fresnel env-map), chrome, glass, decals, vinyls, carbon fibre
 - [ ] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
       (partial: the light flares FUN_00310BE8 (four groups of `glow_*` bones, colours, fades, sizes; glow.md "Car light

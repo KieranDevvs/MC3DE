@@ -14,7 +14,7 @@ namespace MC3DE.Formats.Models;
 /// </code>
 /// A material's shader is the entry in the first table that has one; see <see cref="Shader"/> for the per-tag layouts.
 /// </summary>
-public enum CityShaderKind { Simple, Window, Detail, Card, Water }
+public enum CityShaderKind { Simple, Window, Detail, Card, Water, Specular }
 
 /// <summary>A parsed city shader: base texture, optional layer texture, layer tint (0..1) and layer UV scale.</summary>
 public sealed record CityShader(CityShaderKind Kind, int BaseTexture, int LayerTexture, Vector4 Tint, Vector2 LayerScale)
@@ -119,6 +119,11 @@ public sealed class CityMaterials
                 CardTag => new CityShader(CityShaderKind.Card, baseTex, -1, Vector4.One, Vector2.One) { UvScroll = CardScroll(o).Scroll, UvScrollProblem = CardScroll(o).Problem },
                 TintTag => new CityShader(CityShaderKind.Simple, baseTex, -1, TemplateTint(o), Vector2.One) { Template = (int)(U32(o + 4) >> 15) & 0x7F },
                 NamedTag when TemplateName(o) == "water.shadert" => new CityShader(CityShaderKind.Water, baseTex, -1, Vector4.One, Vector2.One),
+                // city_specular (city.md "Specular"): pass 1 the base at basecolor 127, pass 2 the SpecularMap from the
+                // next pass record (+0x24 → texture slot +0x08) with `texgen reflect`, added at basecolor alpha
+                // (specularity 200 + 1) >> 1 = 100. Tint = (pass 1 colour scale 127 / 255, pass 2 alpha 100 / 128).
+                NamedTag when TemplateName(o) == "city_specular.shadert" =>
+                    new CityShader(CityShaderKind.Specular, baseTex, SpecularMap(o), new Vector4(127 / 255f, 127 / 255f, 127 / 255f, 100 / 128f), Vector2.One),
                 // city_texscroll_doublesided: `slides / slidet waveform %1 / %2 linear 1.0 time`, compiled into the
                 // same +0x1C texture-matrix container as the light cards (SD: slidet 1.5 per second).
                 NamedTag when TemplateName(o) == "city_texscroll_doublesided.shadert" =>
@@ -149,6 +154,15 @@ public sealed class CityMaterials
             return Vector4.One;
         int a = (int)c.W;
         return new Vector4(c.X / 255f, c.Y / 255f, c.Z / 255f, ((a + 1) >> 1) / 128f);
+    }
+
+    /// <summary>A named shader's second-pass texture: +0x24 → the next pass record, whose +0x08 is its texture slot.</summary>
+    private int SpecularMap(int o)
+    {
+        uint next = U32(o + 0x24);
+        if (!Valid(next)) return -1;
+        uint slot = U32(Reb(next) + 8);
+        return Valid(slot) ? Tex(Reb(slot)) : -1;
     }
 
     /// <summary>A named (class 1) shader's template file name (a string pointer at +0x28), or null.</summary>
