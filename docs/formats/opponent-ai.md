@@ -1,0 +1,198 @@
+# Opponent racers (AI-03), traced from SLES_537.17
+
+## Race loop
+
+**FUN_00402248** runs every frame over the racer list `{count, ?, racers (0x470 bytes each), cursor}`.
+
+- In race states 2 and 3 (pre-race and countdown; DAT_00619DB8 +4), a racer whose start time (+0x7C) is below the race clock (+0xC) is released: FUN_002DD890(car, 0) clears car +0x15C, and the racer update FUN_00403450 runs.
+- A racer that is not yet due runs the hold FUN_004031D0 instead. It copies the path goal and takes the driver's target speed from the path's +0xE4 / +0xE8.
+- In every other state, the racer update runs.
+- The cursor +0xC cycles over the racers.
+
+## Racer update FUN_00403450
+
+Racer fields:
+
+| Field | Meaning |
+| --- | --- |
+| +0x24 | the vehicle record: +0 the AI driver, +4 the car, +0x18 the car's matrix |
+| +0x74 | the mode object |
+| +0x78 | the path object (vtable); its +0xA8 is the goal record, +0xE4 / +0xE8 the speed scale / floor |
+| +0x98 | the racer's copy of the goal record |
+| +0xD4 / +0xD8 | the target-speed scale and floor |
+| +0xDC | velocity |
+| +0xEC | smoothed heading |
+
+1. Below the city's kill height (DAT_0061B170 +0x58 → +4, minus 10), the path's vt+0x40 (respawn) runs instead.
+2. Velocity and heading:
+   - Velocity +0xDC = (matrix position − previous) · DAT_00618E28, and +0xE8 is its length.
+   - Heading +0xEC is the car's −z row, levelled, turned by −(car +0x6C)·π/4 (FUN_00244F20), then moved 1 % toward the velocity.
+3. Bookkeeping:
+   - mode update (FUN_0040F3E8);
+   - lap counting (FUN_004033A0: the path's segment +0x160 changes);
+   - the obstacle grid (FUN_004FF8F0).
+4. Mode 0 (normal):
+   - The path advances (vt+0x44, +0x14, +0x48) and its goal is copied (FUN_004033E0).
+   - Obstacles are collected and sorted (FUN_00406028): up to 24 grid members within a speed-scaled sweep (FUN_004FE270).
+   - The curve FUN_00418870 from the car to the goal gives a start direction and 12 points (+0x104).
+   - The target speed is FUN_00404778 of that start direction.
+   - Unless the path is special (FUN_003FC560), the goal may be moved round obstacles (FUN_00404FE8). The speed then becomes min(√(v² + 1.78816·moved), FUN_00404778 of the new curve).
+   - Then speed = v·(+0xD4). It is (+0xD8) instead when +0xD4 ≤ 0, or when +0xD8 < v and v·(+0xD4) < +0xD8.
+   - The blocked test FUN_00403938 sets goal +0x29. It looks for other racers and players within 10 m ahead that head the same way (alignment ≥ 0.8).
+5. Other modes (FUN_00403FE0):
+   - mode 1: FUN_004042F8;
+   - mode 2: the goal is 5 m behind the car;
+   - modes 3 / 4: the car is re-oriented;
+   - otherwise the goal is the car itself, with target speed 0.
+6. **FUN_004032A8(speed, racer, goal)** hands the goal and speed to the AI driver (FUN_004171E0: goal → driver +0x38, speed → +0x74). It also passes the path's flags:
+
+   | Flag | Meaning |
+   | --- | --- |
+   | +0x119 | nitro |
+   | +0x11A | turbo |
+   | +0x11B | not traced |
+   | +0x11C | launch |
+   | +0x11E | stop |
+   | +0x11F, +0x120 | not traced |
+   | +0x124, +0x128 | values for the forced modes |
+   | +0x11D | not traced |
+
+   The throttle cap +0x114 = path +0x28 when that is ≥ 0.
+
+**Corner speed FUN_00404778:**
+- θ = acos(min(|ĥ·t|, 0.99999)), where ĥ is the car's levelled z row and t is the curve's start direction.
+- R = |18 / θ| / 5.34.
+- v = coefficient · √R · 0.44704 (FUN_00404700). The coefficient is AI tune +0x04, or 0.5 when that is ≤ 0.
+- v is at most 111.76 m/s. When the path's +0xB0 / +0xB8 are set, it is also at most FUN_00404648's limits for the curvatures +0xB4 / +0xBC (a quadratic that uses tune +0x10).
+
+**Curve FUN_00418870(from, to, dir):**
+- L = |to − from| and n = (to − from)/L.
+- For L > 1, the end tangent is T = dir · (k·e·e^−k + 0.25) · 1.25 · L, with k = 0.02 L.
+- With a = −2L·n + T and b = 3L·n − T, the curve is P(s) = a s³ + b s². So P(1) = to − from and P'(1) = T.
+- Outputs:
+  - the start direction, normalise((0.01 a + b)·10⁻⁴);
+  - the points, from + P(i/11) + (0, 0.5, 0);
+  - optionally the tangents, normalise(3s² a + 2s b).
+
+## AI driver (vtable 0x631590)
+
+The constructor FUN_00416D38 sets +0x30 (the vehicle record) and +0x34 (the car).
+
+The reset FUN_00416DC8 sets:
+
+| Field | Reset value |
+| --- | --- |
+| state +0x2C | 1 |
+| throttle +0x0C | 0 |
+| brake +0x10 | 0 |
+| handbrake +0x14 | 1 |
+| steer +0x18 | 0 |
+| timer +0x108 | 0 |
+| timer +0x10C | 1.666 |
+| slide +0x110 | 0 |
+| throttle cap +0x114 | 1 |
+| +0x118 (steering exponent on) | 1 |
+| +0x144 | 1 |
+
+**Update FUN_00417300:**
+1. The forced modes come first:
+   - +0x11C: throttle 1, handbrake 1, steer +0x128, state 2.
+   - +0x11E: brake 1, throttle +0x124, state 1.
+2. Otherwise FUN_00417C10 runs.
+3. On a state change the gear is set by FUN_0025F998(car, state − 1): −1 selects reverse (FUN_00267468), 1 selects first (FUN_002674A8).
+4. The car inputs are written: +0x70 = min(throttle, cap), +0x6C = steer, +0x78 = handbrake, +0x74 = brake.
+5. A blocked goal (+0x61) gives throttle 0 and brake 0.5.
+6. The nitro / turbo flags fire FUN_002E1560 / FUN_002DABC0 at full throttle, when steering is ≤ 0.01 (0.05 for the second).
+7. For cars (not bikes), the slide +0x110 decays toward 0 at DAT_00618C08 = 2 per second.
+
+**FUN_00417C10** uses these inputs:
+- speed = |position change| · DAT_00618E28;
+- vz = velocity · z row;
+- d = |goal − position|;
+- g = the xz part of (goal − position)/d.
+
+S is the steering curve FUN_00417B28, described after the cases. The cases:
+
+- **d < 1:** brake 1. Below 8.9408 m/s, state 1.
+- **Goal inside the turning circles** (FUN_00418C90 false), or +0x10C ≤ 0.666: +0x144 = 1.1.
+  - Still rolling forward (vz ≤ −0.44704): steer = S(asin(−(g.z·z.x − g.x·z.z))), state 2 → 1, brake 1.
+  - Otherwise: steer = S(asin(g.z·z.x − g.x·z.z)). In state 0 both timers grow; in any other state the state becomes 0 and the timers restart. Throttle is 0.5 once +0x108 > 0.
+- **Otherwise (normal driving):** +0x144 = 1 and state 2. The timer +0x108 restarts on entering state 2 and grows after that.
+  - Rolling back faster than 0.89408 m/s: brake 1.
+  - Otherwise the curve to the goal (points → +0x78) gives t, and steer = S(asin(−(t.z·z.x − t.x·z.z))).
+  - With the target speed v: stop² = v² + 20·0.89408·d and go² = v² + 2·0.89408·d (DAT_00618C24 / C20).
+    - Above √stop²: brake = clamp((speed − √stop²)·0.2, 0, 1), or 1 when stop² ≤ 0.
+    - Below √go², once +0x108 > 0: throttle = 1 when go² ≤ 0 or v > 24.5872, else clamp((√go² − speed)·0.666, 0, 1).
+    - Between the two: coast.
+  - Handbrake turn: steer ·= tune +0x0C (clamped), handbrake 1, brake 0. All of these must hold:
+    - not a bike;
+    - speed > 31.2928;
+    - goal +0x38 > 10;
+    - |z · goal +0x2C| < 0.91;
+    - the steer's sign is against the turn still to make;
+    - |steer| > 0.1.
+
+**S = FUN_00417B28**(speed, θ, 1, tune, +0x118):
+1. min(tune +0x14 · |θ|, 1).
+2. Above 13.4112 m/s, raised to the power tune +0x18 (FUN_0041CF50 pow).
+3. Given the sign of θ.
+4. Multiplied by a factor that goes from 0.7 to 1.5 as speed goes from 20 to 85 m/s (FUN_005B2580).
+
+**Rate limits** (DAT_00618C30..C44):
+- Steering at ≥ 27 m/s moves toward the target at 4 per second when easing off (steer·(steer − target) < 0), else at 6 per second. Below 27 m/s it is set directly.
+- With the slide > 0.1, steering returns to 0 at 5 per second. Above 0.5, car +8 → +4 = 0.7.
+- Brake rises at 2 and falls at 30 per second; handbrake moves at 10, throttle at 35.
+- +0x13C forces brake 1, handbrake 1, steer +0x140.
+
+**Turning circles FUN_00418C90:**
+- w = the rear wheel's longitudinal position (car +0xDC → +0xF8).
+- r = (3 + 0.1·car +0xB0)·(+0x144), and o = √(r² − w²).
+- p = goal − position − z·w (xz).
+- Goal ahead (p·z < 0): reachable when it is outside both circles of radius r centred at ±x·o.
+- Goal behind: reachable when |p| > r + o.
+
+The globals DAT_00618C04..C50 are constants (nothing writes them):
+
+| Address | Value |
+| --- | --- |
+| C04 | 10 |
+| C08 | 2 |
+| C0C | 0.7 |
+| C10 | 1300 |
+| C14 | 3 |
+| C18 | 0.1 |
+| C1C | 1.1 |
+| C20 | 2 |
+| C24 | 20 |
+| C28 | 1 |
+| C2C | 0.95 |
+| C30 | 4 |
+| C34 | 6 |
+| C38 | 2 |
+| C3C | 30 |
+| C40 | 10 |
+| C44 | 35 |
+| C48 | 0 (off) |
+| C4C | 0 (off; would scale throttle by steering) |
+| C50 | 0 (off; would scale brake by steering) |
+
+## AI tune (car-sim tune +0x90)
+
+The block has tag 0x7A2540 and ten floats at +0x04..+0x28. Its keywords are not matched to offsets, so the fields are exported as `A04`..`A28`.
+
+| Offset | Meaning | 350Z | Jetta |
+| --- | --- | --- | --- |
+| +0x04 | corner speed coefficient | 14 | 16 |
+| +0x08 | not traced | 0 | 0 |
+| +0x0C | handbrake-turn steering scale | 1 | 1 |
+| +0x10 | FUN_00404648's rate | 20 | 15 |
+| +0x14 | steering gain | 16 | 15.5 |
+| +0x18 | steering exponent | 1 | 1 |
+| +0x1C | not traced | 0.7 | 0.7 |
+| +0x20 | not traced | 1.1 | 1.1 |
+| +0x24 | not traced | 0.85 | 0.85 |
+| +0x28 | bike steering threshold | 0.5 | 0.5 |
+
+The global AI tune `tune/ai/global` is not shipped in ASSETS.DAT. Its keywords are `PassingMargin`, `ObstructionMargin`, `MaxRecursion`, `MinTurnSpeed`, `MaxTurnSpeed` and `MaxLinearSpeed`.
+
+Engine: `engine/crates/mc3/src/ai_driver.rs`. The racer's goal is still an interim (GU-54).

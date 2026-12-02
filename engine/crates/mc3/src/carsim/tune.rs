@@ -149,6 +149,9 @@ pub struct CarTune {
     #[serde(rename = "WD4", default)]
     pub wd4: f32,
     pub arcade: Option<super::arcade::ArcadeTune>,
+    /// The AI driving tune (+0x90, `ai_driver.rs`).
+    #[serde(rename = "Ai", default)]
+    pub ai: Option<crate::ai_driver::AiTune>,
     /// The pack's driver tune, attached by the loader (not part of the car-sim block).
     #[serde(skip)]
     pub driver: Option<DriverTune>,

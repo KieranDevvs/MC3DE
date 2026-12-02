@@ -107,6 +107,7 @@ impl Input {
             horn: action("HORN", &[]),
             in_zone: false,
             nitro: action("NITRO", &[]),
+            ai: None,
         };
         // SHIFT_UP / SHIFT_DOWN press edges (FUN_0050B3A8) from the keyboard map (E / Q); the pad maps bind none.
         let (up, dn) = (action("SHIFT_UP", &[]), action("SHIFT_DOWN", &[]));

@@ -1,0 +1,415 @@
+//! The AI driver controller (AI-03; vtable 0x631590, constructor FUN_00416D38, reset FUN_00416DC8, update
+//! FUN_00417300 → FUN_00417C10): turns a goal (a point, the direction to pass it in and a target speed, written by
+//! the opponent racer FUN_004032A8) into the car's steer / throttle / brake / handbrake (car +0x6C..+0x78) and the
+//! gear choice (FUN_0025F998). The racer side (goal choice, FUN_00403450) and its target speed (FUN_00404778,
+//! FUN_00418870) are here too.
+//!
+//! Not ported: bikes (FUN_002C31D8 true), the collision slide value +0x110 (raised by FUN_00416EB8), the forced
+//! modes of FUN_00417300 (+0x11C launch, +0x11E stop, +0x13C override), the nitro / turbo use (+0x119 / +0x11A) and
+//! the arcade outputs +0x20 / +0x24 / +0x28.
+
+use glam::Vec3;
+
+/// The car-sim tune's AI block (+0x90, tag 0x7A2540), fields by offset.
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct AiTune {
+    /// +0x04: the corner speed coefficient (FUN_00404700; ≤ 0 → 0.5).
+    #[serde(rename = "A04")]
+    pub a04: f32,
+    #[serde(rename = "A08")]
+    pub a08: f32,
+    /// +0x0C: the steering scale while handbrake-sliding (FUN_00417C10).
+    #[serde(rename = "A0C")]
+    pub a0c: f32,
+    /// +0x10: FUN_00404648's deceleration (≤ 0 → 0.5).
+    #[serde(rename = "A10")]
+    pub a10: f32,
+    /// +0x14: the steering gain on the heading error (FUN_00417B28).
+    #[serde(rename = "A14")]
+    pub a14: f32,
+    /// +0x18: the steering exponent above 13.4112 m/s (FUN_00417B28, FUN_0041CF50 pow).
+    #[serde(rename = "A18")]
+    pub a18: f32,
+    #[serde(rename = "A1C")]
+    pub a1c: f32,
+    #[serde(rename = "A20")]
+    pub a20: f32,
+    #[serde(rename = "A24")]
+    pub a24: f32,
+    /// +0x28: the bike controller's steering threshold (FUN_00417300).
+    #[serde(rename = "A28")]
+    pub a28: f32,
+}
+
+/// The driver globals (DAT_00618C04..C50; only read, never written).
+const SLIDE_DECAY: f32 = 2.0; // DAT_00618C08
+const TURN_BASE: f32 = 3.0; // DAT_00618C14
+const TURN_PER_SPEED: f32 = 0.1; // DAT_00618C18
+const TURN_SCALE_REVERSE: f32 = 1.1; // DAT_00618C1C
+const COAST_DIST: f32 = 2.0; // DAT_00618C20
+const BRAKE_DIST: f32 = 20.0; // DAT_00618C24
+const STEER_MAX: f32 = 1.0; // DAT_00618C28
+const STEER_RATE_IN: f32 = 4.0; // DAT_00618C30
+const STEER_RATE_OUT: f32 = 6.0; // DAT_00618C34
+const BRAKE_RATE_UP: f32 = 2.0; // DAT_00618C38
+const BRAKE_RATE_DOWN: f32 = 30.0; // DAT_00618C3C
+const HANDBRAKE_RATE: f32 = 10.0; // DAT_00618C40
+const THROTTLE_RATE: f32 = 35.0; // DAT_00618C44
+
+/// The goal record (controller +0x38, 0x3C bytes, copied by FUN_0040FAF8).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Goal {
+    /// +0x00: the point.
+    pub pos: Vec3,
+    /// +0x0C: the direction to pass it in (the curve's end tangent, FUN_00418870).
+    pub dir: Vec3,
+    /// +0x29: blocked (FUN_00403938): no throttle, half brake.
+    pub blocked: bool,
+    /// +0x2C..+0x34 and +0x38: the road's direction ahead and its length; the handbrake turn needs the car more
+    /// than ~24° off it with more than 10 m of it left.
+    pub road_dir: Vec3,
+    pub road_len: f32,
+}
+
+/// What the controller reads of the car (vehicle +0x68 → +0x10 matrix, +0xB0 speed, whl2 +0xF8).
+#[derive(Clone, Copy, Debug)]
+pub struct CarView {
+    pub pos: Vec3,
+    pub x_row: Vec3,
+    pub z_row: Vec3,
+    /// The matrix position's change per second.
+    pub velocity: Vec3,
+    /// car +0xB0.
+    pub speed: f32,
+    /// The rear wheel's longitudinal position (car +0xDC → +0xF8).
+    pub rear_wheel_z: f32,
+}
+
+/// The controller's outputs for the car.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Output {
+    /// car +0x6C, the game's sign (+ = right).
+    pub steer: f32,
+    pub throttle: f32,
+    pub brake: f32,
+    pub handbrake: f32,
+    /// FUN_0025F998(car, state − 1) on a state change: −1 reverse (FUN_00267468), 1 forward (FUN_002674A8).
+    pub gear: i8,
+}
+
+#[derive(Clone, Debug)]
+pub struct Driver {
+    /// +0x0C throttle, +0x10 brake, +0x14 handbrake, +0x18 steer.
+    pub throttle: f32,
+    pub brake: f32,
+    pub handbrake: f32,
+    pub steer: f32,
+    /// +0x2C: 0 reversing, 1 stopped, 2 driving.
+    pub state: i16,
+    /// +0x74: the target speed (FUN_004171E0).
+    pub target_speed: f32,
+    pub goal: Goal,
+    /// +0x108 / +0x10C timers, +0x110 slide, +0x114 throttle cap, +0x118 steering exponent on, +0x144 the turning
+    /// circle scale.
+    t108: f32,
+    t10c: f32,
+    slide: f32,
+    cap: f32,
+    pow: bool,
+    circle_scale: f32,
+}
+
+impl Default for Driver {
+    fn default() -> Self {
+        Driver::new()
+    }
+}
+
+impl Driver {
+    /// FUN_00416DC8.
+    pub fn new() -> Driver {
+        Driver {
+            throttle: 0.0,
+            brake: 0.0,
+            handbrake: 1.0,
+            steer: 0.0,
+            state: 1,
+            target_speed: 0.0,
+            goal: Goal::default(),
+            t108: 0.0,
+            t10c: 1.666,
+            slide: 0.0,
+            cap: 1.0,
+            pow: true,
+            circle_scale: 1.0,
+        }
+    }
+
+    /// FUN_00418C90: whether the goal lies outside the car's turning circles (radius (3 + 0.1·speed) · scale, about
+    /// the rear axle); false sends the car into reverse.
+    fn reachable(&self, car: &CarView, goal: Vec3) -> bool {
+        let w = car.rear_wheel_z;
+        let r = (TURN_BASE + TURN_PER_SPEED * car.speed) * self.circle_scale;
+        let r2 = r * r;
+        let off = (r2 - w * w).max(0.0).sqrt();
+        let px = (goal.x - car.pos.x) - car.z_row.x * w;
+        let pz = (goal.z - car.pos.z) - car.z_row.z * w;
+        if px * car.z_row.x + pz * car.z_row.z < 0.0 {
+            let (ax, az) = (px - car.x_row.x * off, pz - car.x_row.z * off);
+            let (bx, bz) = (px + car.x_row.x * off, pz + car.x_row.z * off);
+            r2 < ax * ax + az * az && r2 < bx * bx + bz * bz
+        } else {
+            (r + off) * (r + off) < px * px + pz * pz
+        }
+    }
+
+    /// FUN_00417300 (car part) with FUN_00417C10, once a frame.
+    pub fn update(&mut self, car: &CarView, tune: &AiTune, dt: f32) -> Output {
+        let old_state = self.state;
+        self.steer_and_pedals(car, tune, dt);
+        let gear = if self.state != old_state { (self.state - 1).signum() as i8 } else { 0 };
+        let mut out = Output { steer: self.steer, throttle: self.throttle.min(self.cap), brake: self.brake, handbrake: self.handbrake, gear };
+        if self.goal.blocked {
+            out.throttle = 0.0;
+            out.brake = 0.5;
+        }
+        // Cars (not bikes): the slide value decays at DAT_00618C08 per second.
+        if self.slide < 0.0 {
+            self.slide = (self.slide + SLIDE_DECAY * dt).min(0.0);
+        } else if 0.0 < self.slide {
+            self.slide = (self.slide - SLIDE_DECAY * dt).max(0.0);
+        }
+        out
+    }
+
+    /// FUN_00417C10.
+    fn steer_and_pedals(&mut self, car: &CarView, tune: &AiTune, dt: f32) {
+        let speed = car.velocity.length();
+        let vz = car.velocity.dot(car.z_row);
+        let to_goal = self.goal.pos - car.pos;
+        let dist = to_goal.length();
+        let (gx, gz) = if 1e-6 < dist { (to_goal.x / dist, to_goal.z / dist) } else { (to_goal.x, to_goal.z) };
+        let (mut target_steer, mut brake, mut throttle, mut handbrake) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        let mut state = self.state;
+        if dist < 1.0 {
+            brake = 1.0;
+            if speed < 8.9408 {
+                state = 1;
+            }
+        } else if !self.reachable(car, self.goal.pos) || self.t10c <= 0.666 {
+            // Reverse out: steer the other way while backing up.
+            self.circle_scale = TURN_SCALE_REVERSE;
+            if vz <= -0.44704 {
+                // Still rolling forward: brake first.
+                let c = -(gz * car.z_row.x - gx * car.z_row.z);
+                target_steer = steer_curve(speed, asin(c.clamp(-1.0, 1.0)), STEER_MAX, tune, self.pow);
+                if 1 < state {
+                    self.t108 = 0.0;
+                    state = 1;
+                }
+                brake = 1.0;
+            } else {
+                let c = gz * car.z_row.x - gx * car.z_row.z;
+                target_steer = steer_curve(speed, asin(c.clamp(-1.0, 1.0)), STEER_MAX, tune, self.pow);
+                if state < 1 {
+                    self.t10c += dt;
+                    self.t108 += dt;
+                } else {
+                    state = 0;
+                    self.t108 = 0.0;
+                    self.t10c = 0.0;
+                }
+                if 0.0 < self.t108 {
+                    throttle = 0.5;
+                }
+            }
+        } else {
+            self.circle_scale = 1.0;
+            if state < 2 {
+                state = 2;
+                self.t108 = 0.0;
+            } else {
+                self.t108 += dt;
+            }
+            if vz <= 0.89408 {
+                let (tangent, _) = curve(car.pos, self.goal.pos, self.goal.dir);
+                let c = -(tangent.z * car.z_row.x - tangent.x * car.z_row.z);
+                target_steer = steer_curve(speed, asin(c.clamp(-1.0, 1.0)), STEER_MAX, tune, self.pow);
+                let v = self.target_speed;
+                let stop2 = v * v + BRAKE_DIST * 0.89408 * dist;
+                let go2 = v * v + COAST_DIST * 0.89408 * dist;
+                if stop2 < speed * speed {
+                    let b = if 0.0 < stop2 { (speed - stop2.sqrt()) * 0.2 } else { 1.0 };
+                    brake = b.clamp(0.0, 1.0);
+                } else if speed * speed < go2 && 0.0 < self.t108 {
+                    let t = if go2 <= 0.0 || 24.5872 < v { 1.0 } else { (go2.sqrt() - speed) * 0.666 };
+                    throttle = t.clamp(0.0, 1.0);
+                }
+                // The handbrake turn: fast, well off the road ahead, steering against the turn still to make.
+                let road = self.goal.road_dir;
+                let cross = road.x * car.z_row.z - road.z * car.z_row.x;
+                if 31.292799 < speed
+                    && 10.0 < self.goal.road_len
+                    && car.z_row.dot(road).abs() < 0.91
+                    && (target_steer < 0.0) != (-cross < 0.0)
+                    && 0.1 < target_steer.abs()
+                {
+                    target_steer = (target_steer * tune.a0c).clamp(-1.0, 1.0);
+                    handbrake = 1.0;
+                    brake = 0.0;
+                }
+            } else {
+                brake = 1.0;
+            }
+        }
+        // Steering: rate-limited at speed (DAT_00618C30 toward zero, DAT_00618C34 away), direct below 27 m/s.
+        if 27.0 <= speed {
+            let s = self.steer;
+            let rate = if s * (s - target_steer) < 0.0 { STEER_RATE_IN } else { STEER_RATE_OUT };
+            self.steer = approach(s, target_steer, rate * dt);
+        } else {
+            self.steer = target_steer;
+        }
+        if 0.1 < self.slide {
+            self.steer = approach(self.steer, 0.0, 5.0 * dt);
+        }
+        let brake_rate = if self.brake < brake { BRAKE_RATE_UP } else { BRAKE_RATE_DOWN };
+        self.brake = approach(self.brake, brake, brake_rate * dt);
+        self.handbrake = approach(self.handbrake, handbrake, HANDBRAKE_RATE * dt);
+        self.throttle = approach(self.throttle, throttle, THROTTLE_RATE * dt);
+        self.state = state;
+    }
+}
+
+fn approach(v: f32, target: f32, step: f32) -> f32 {
+    if v < target {
+        (v + step).min(target)
+    } else if target < v {
+        (v - step).max(target)
+    } else {
+        v
+    }
+}
+
+/// FUN_0041CAD0: asin through atan2.
+fn asin(x: f32) -> f32 {
+    x.asin()
+}
+
+/// FUN_00417B28: the steering for a heading error θ: min(gain·|θ|, max), raised to the tune's exponent above
+/// 13.4112 m/s, signed, then scaled by 0.7 → 1.5 over 20 → 85 m/s (FUN_005B2580).
+pub fn steer_curve(speed: f32, theta: f32, max: f32, tune: &AiTune, pow: bool) -> f32 {
+    let mut s = (tune.a14 * theta.abs()).min(max).max(0.0);
+    if pow && 13.4112 < speed {
+        s = if tune.a18 == 0.0 { 1.0 } else if s == 0.0 { 0.0 } else { s.powf(tune.a18) };
+    }
+    s *= if 0.0 < theta { 1.0 } else if theta < 0.0 { -1.0 } else { 0.0 };
+    let u = ((speed - 20.0) / (85.0 - 20.0)).clamp(0.0, 1.0);
+    s * (0.7 + (1.5 - 0.7) * u)
+}
+
+/// FUN_00418870: the cubic from `from` to `to` arriving along `dir` (its end tangent scaled by
+/// (k·e·e^−k + 0.25) · 1.25 · L with k = 0.02 L): returns the start direction (unit) and the 12 points (from + P(i/11)
+/// + (0, 0.5, 0)).
+pub fn curve(from: Vec3, to: Vec3, dir: Vec3) -> (Vec3, [Vec3; 12]) {
+    let mut n = to - from;
+    let len = n.length();
+    let mut t = Vec3::ZERO;
+    if 1.0 < len {
+        n /= len;
+        let k = len * 0.02;
+        t = dir * ((k * std::f32::consts::E * (-k).exp() + 0.25) * 1.25 * len);
+    }
+    let a = n * (-2.0 * len) + t;
+    let b = n * (3.0 * len) - t;
+    let mut tangent = (a * 0.01 + b) * 0.0001;
+    let l2 = tangent.length_squared();
+    if 1e-12 < l2 {
+        tangent /= l2.sqrt();
+    }
+    let mut pts = [from + Vec3::new(0.0, 0.5, 0.0); 12];
+    for (i, p) in pts.iter_mut().enumerate().skip(1) {
+        let s = i as f32 / 11.0;
+        *p = from + (a * s + b) * (s * s) + Vec3::new(0.0, 0.5, 0.0);
+    }
+    (tangent, pts)
+}
+
+/// FUN_00404778 with FUN_00404700: the speed for a heading change θ = acos(|car z (xz) · tangent|):
+/// coefficient · √(|18 / θ| / 5.34) mph → m/s, at most 111.76 m/s.
+pub fn corner_speed(z_row: Vec3, tangent: Vec3, tune: &AiTune) -> f32 {
+    let h = Vec3::new(z_row.x, 0.0, z_row.z).normalize_or_zero();
+    let c = (h.x * tangent.x + h.z * tangent.z).abs().clamp(-0.99999, 0.99999);
+    let theta = c.acos();
+    let r = (18.0 / theta).abs() / 5.34;
+    let coef = if tune.a04 <= 0.0 { 0.5 } else { tune.a04 };
+    let v = if 0.0 < r { coef * r.sqrt() } else { 0.0 } * 0.44704;
+    v.min(111.759995)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tune() -> AiTune {
+        AiTune { a04: 16.0, a0c: 1.0, a10: 15.0, a14: 15.5, a18: 1.0, a1c: 0.7, a20: 1.1, a24: 0.85, a28: 0.5, ..Default::default() }
+    }
+
+    fn view(speed: f32) -> CarView {
+        // Facing −z (the z row is +z), moving forward.
+        CarView { pos: Vec3::ZERO, x_row: Vec3::X, z_row: Vec3::Z, velocity: Vec3::new(0.0, 0.0, -speed), speed, rear_wheel_z: 1.3 }
+    }
+
+    #[test]
+    fn curve_ends_at_goal() {
+        let (t, p) = curve(Vec3::ZERO, Vec3::new(0.0, 0.0, -50.0), Vec3::new(0.0, 0.0, -1.0));
+        assert!((p[11] - Vec3::new(0.0, 0.5, -50.0)).length() < 1e-3, "{:?}", p[11]);
+        assert!(t.z < -0.99, "{t}");
+    }
+
+    #[test]
+    fn drives_and_steers_toward_the_goal() {
+        let mut d = Driver::new();
+        d.goal = Goal { pos: Vec3::new(20.0, 0.0, -100.0), dir: Vec3::new(0.0, 0.0, -1.0), ..Default::default() };
+        d.target_speed = 30.0;
+        let mut out = Output::default();
+        for _ in 0..30 {
+            out = d.update(&view(5.0), &tune(), 1.0 / 60.0);
+        }
+        assert_eq!(d.state, 2);
+        assert!(out.throttle > 0.9, "{out:?}");
+        assert_eq!(out.brake, 0.0);
+        // The goal is to the right (+x): positive steer (the game's sign).
+        assert!(out.steer > 0.0, "{out:?}");
+    }
+
+    #[test]
+    fn brakes_when_too_fast_for_the_goal() {
+        let mut d = Driver::new();
+        d.goal = Goal { pos: Vec3::new(0.0, 0.0, -30.0), dir: Vec3::new(1.0, 0.0, 0.0), ..Default::default() };
+        d.target_speed = 5.0;
+        let mut out = Output::default();
+        for _ in 0..60 {
+            out = d.update(&view(40.0), &tune(), 1.0 / 60.0);
+        }
+        assert!(out.brake > 0.9 && out.throttle == 0.0, "{out:?}");
+    }
+
+    #[test]
+    fn reverses_from_a_goal_behind() {
+        let mut d = Driver::new();
+        d.t10c = 0.0;
+        d.goal = Goal { pos: Vec3::new(0.0, 0.0, 3.0), dir: Vec3::Z, ..Default::default() };
+        let out = d.update(&view(0.0), &tune(), 1.0 / 60.0);
+        assert_eq!((d.state, out.gear), (0, -1));
+    }
+
+    #[test]
+    fn corner_speed_is_capped_when_straight() {
+        let v = corner_speed(Vec3::Z, Vec3::new(0.0, 0.0, -1.0), &tune());
+        assert!((v - 111.76).abs() < 0.01, "{v}");
+        let v90 = corner_speed(Vec3::Z, Vec3::X, &tune());
+        assert!(v90 < 20.0, "{v90}");
+    }
+}

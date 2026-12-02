@@ -30,6 +30,8 @@ pub struct Controls {
     pub sensitivity: f32,
     pub shift_up: bool,
     pub shift_down: bool,
+    /// The AI driver's outputs (FUN_00417300 writes car +0x6C..+0x78 directly, bypassing the player controller).
+    pub ai: Option<crate::ai_driver::Output>,
     /// CAM_UP (action 11) press edge: the next camera (FUN_00517638).
     pub cam_up: bool,
     /// LOOKBACK (action 10) held: the reverse camera / the POV looking back (FUN_00515900).
@@ -440,6 +442,18 @@ impl Car {
         let Some(sim) = &mut self.sim else { return };
         'controller: {
             if self.input_off {
+                break 'controller;
+            }
+            if let Some(ai) = controls.ai {
+                // FUN_0025F998: −1 → reverse (FUN_00267468), 1 → first unless already forward (FUN_002674A8).
+                if ai.gear < 0 {
+                    if sim.trans.gear != 0 {
+                        sim.trans.set_gear(0);
+                    }
+                } else if 0 < ai.gear && sim.trans.gear < 2 {
+                    sim.trans.set_gear(2);
+                }
+                sim.inputs = Inputs { steer: ai.steer, throttle: ai.throttle, brake: ai.brake, handbrake: ai.handbrake };
                 break 'controller;
             }
             // Pedals and gear selection: the player controller's drive state machine (FUN_0050EC10,

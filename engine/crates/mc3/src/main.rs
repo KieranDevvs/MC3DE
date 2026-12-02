@@ -22,6 +22,7 @@
 //! Drive controls: see `input.rs`; C toggles chase/fly camera; Esc quits.
 
 mod ability;
+mod ai_driver;
 mod audio_mix;
 mod camera;
 mod camfx;
@@ -475,7 +476,7 @@ struct Game {
     use_chase: bool,
     car_model: Option<ModelId>,
     /// The race's opponent cars: car, model scene and its renderer model.
-    opponents: Vec<(Car, Scene, Option<ModelId>)>,
+    opponents: Vec<OpponentCar>,
     accumulator: f32,
     /// Shift presses not yet given to a simulation step.
     pending_shift: (bool, bool),
@@ -923,7 +924,7 @@ impl Game {
                         Ok((x, y, z, h, up)) => match Car::new(&mut world, &scene, Vec3::new(x, y, z), h, up, car_tune_at(&audio_root, &vp)) {
                             Ok(c) => {
                                 log::info!("opponent {vp} at ({x:.0}, {y:.1}, {z:.0})");
-                                game.opponents.push((c, scene, None));
+                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), next: 0 });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -943,8 +944,8 @@ impl Game {
 
     fn upload(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) {
         self.city_model = Some(renderer.add_model(device, queue, &self.city));
-        for (_, scene, model) in &mut self.opponents {
-            *model = Some(renderer.add_model(device, queue, scene));
+        for o in &mut self.opponents {
+            o.model = Some(renderer.add_model(device, queue, &o.scene));
         }
         if let Some(car) = &self.car_scene {
             let id = renderer.add_model(device, queue, car);
@@ -1555,9 +1556,18 @@ impl Game {
             self.prev_cam = self.chase.as_ref().map(|c| (c.render_position, c.forward()));
             car.nitro_step(world, step_controls.nitro, PHYSICS_DT);
             car.update(world, step_controls, PHYSICS_DT);
-            // The opponents (no AI yet: full brake, GU-54).
-            for (o, _, _) in &mut self.opponents {
-                o.update(world, Controls { brake: 1.0, ..Default::default() }, PHYSICS_DT);
+            // The opponents (FUN_00402248): held (FUN_004031D0) while the race is in its pre-race / countdown states
+            // (2 / 3) before the racer's start time (+0x7C, taken as the go time 0, GU-54), driven by the AI after.
+            let held = self.race.as_ref().is_some_and(|(_, c)| (c.state == 2 || c.state == 3) && c.time <= 0.0);
+            let checkpoints: Vec<Vec3> = self.race.as_ref().map(|(p, _)| p.checkpoints.iter().map(|c| c.position).collect()).unwrap_or_default();
+            let radii: Vec<f32> = self.race.as_ref().map(|(p, _)| p.checkpoints.iter().map(|c| c.radius).collect()).unwrap_or_default();
+            for o in &mut self.opponents {
+                let ai = if held { None } else { o.drive(world, &checkpoints, &radii, PHYSICS_DT) };
+                let c = match ai {
+                    Some(out) => Controls { ai: Some(out), ..Default::default() },
+                    None => Controls { brake: 1.0, ..Default::default() },
+                };
+                o.car.update(world, c, PHYSICS_DT);
             }
             lap(1, &mut self.profile);
             // A shift press acts on one simulation step only (the game's edge test runs once per frame).
@@ -1836,7 +1846,7 @@ impl Game {
             renderer.set_visible(model, !pov);
         }
         if let Some(world) = &self.world {
-            for (o, _, model) in &self.opponents {
+            for OpponentCar { car: o, model, .. } in &self.opponents {
                 if let Some(model) = model {
                     let body = &world.physics.bodies[o.chassis];
                     let m = glam::Mat4::from_rotation_translation(*body.rotation(), body.translation());
@@ -2645,6 +2655,55 @@ fn car_zones(tune_dir: Option<&str>, car_path: &str) -> Option<crate::carsim::da
             log::warn!("{}: {e:#}", path.display());
             None
         }
+    }
+}
+
+/// A race opponent: its car, model and AI driver (`ai_driver.rs`), and the checkpoint it heads for.
+struct OpponentCar {
+    car: Car,
+    scene: Scene,
+    model: Option<ModelId>,
+    driver: ai_driver::Driver,
+    next: usize,
+}
+
+impl OpponentCar {
+    /// One AI step. Interim (GU-54): the racer's goal (the path object +0x78's point, FUN_004033E0) is the next race
+    /// checkpoint, passed toward the one after; it advances inside the checkpoint's radius. The target speed is the
+    /// racer's corner speed (FUN_00404778) for the curve's start direction (FUN_00418870), without the rubber-band
+    /// scale (+0xD4 / +0xD8).
+    fn drive(&mut self, world: &vehicle::World, checkpoints: &[Vec3], radii: &[f32], dt: f32) -> Option<ai_driver::Output> {
+        let sim = self.car.sim.as_ref()?;
+        let tune = sim.tune.ai.unwrap_or_default();
+        if checkpoints.is_empty() {
+            return None;
+        }
+        let pose = self.car.pose(world);
+        let pos = pose.w_axis.truncate();
+        let n = checkpoints.len();
+        let k = self.next % n;
+        let d = checkpoints[k] - pos;
+        if (d.x * d.x + d.z * d.z).sqrt() < radii.get(k).copied().unwrap_or(5.0).max(1.0) {
+            self.next = (k + 1) % n;
+        }
+        let k = self.next % n;
+        let after = checkpoints[(k + 1) % n];
+        let dir = Vec3::new(after.x - checkpoints[k].x, 0.0, after.z - checkpoints[k].z).normalize_or_zero();
+        let body = &world.physics.bodies[self.car.chassis];
+        let view = ai_driver::CarView {
+            pos,
+            x_row: pose.x_axis.truncate().normalize_or_zero(),
+            z_row: pose.z_axis.truncate().normalize_or_zero(),
+            velocity: body.linvel(),
+            speed: sim.speed,
+            rear_wheel_z: sim.wheels.get(2).map_or(0.0, |w| w.mount.z),
+        };
+        self.driver.goal = ai_driver::Goal { pos: checkpoints[k], dir, ..Default::default() };
+        let (tangent, _) = ai_driver::curve(pos, checkpoints[k], dir);
+        self.driver.target_speed = ai_driver::corner_speed(view.z_row, tangent, &tune);
+        let out = self.driver.update(&view, &tune, dt);
+        log::debug!("opponent at ({:.0}, {:.0}) v {:.1} → cp {k} target {:.1}: {out:?}", pos.x, pos.z, view.velocity.length(), self.driver.target_speed);
+        Some(out)
     }
 }
 

@@ -138,6 +138,17 @@ public static class VehiclePhysics
                     ["NitroBoostTime"] = F(data, n + 0x0C), ["NitroFOV"] = F(data, n + 0x10),
                     ["N14"] = F(data, n + 0x14), ["N18"] = F(data, n + 0x18),
                 };
+            // The AI driving tune (car-sim tune +0x90, tag 0x7A2540, ten floats): its keywords are not matched to offsets,
+            // so the fields go out by offset ("A04" = +0x04). Readers: the opponent racer FUN_00404700 (+0x04 corner
+            // speed), FUN_00404648 (+0x10), the AI driver FUN_00417B28 (+0x14 steer gain, +0x18 steer exponent),
+            // FUN_00417C10 (+0x0C slide steer) and FUN_00417300 (+0x28).
+            int ai = Ptr(car + 0x90);
+            if (ai >= 0)
+            {
+                var block = new Dictionary<string, object>();
+                for (int off = 0x04; off <= 0x28; off += 4) block[$"A{off:X2}"] = F(data, ai + off);
+                set["Ai"] = block;
+            }
             if (IsTag(arcade, ArcadeTag)) set["Arcade"] = Block(data, arcade, Arcade);
             return set;
         }
