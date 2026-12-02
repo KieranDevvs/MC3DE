@@ -412,12 +412,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       planner keeps 32 waypoints queued instead of its three segment slots; `RedoStartCutOnLap`, the other
       behaviours (stop, pre-race path, personality, stuck) and the route-less fallback (the next checkpoint) are not
       the game's; no obstacle avoidance (FUN_00406028 /
-      FUN_00404FE8) or blocked test (FUN_00403938); no +0xD4 / +0xD8 speed scale; the start time +0x7C is the go
+      FUN_00404FE8) or blocked test (FUN_00403938); no +0xD4 / +0xD8 speed scale; a stall at the Bucktown shortcut (151 → 106, near (−752, −723)) from the interim goal; the start time +0x7C is the go
       (record `UseEarlyStart` not applied); the lap length race +0x12CC (writer not found) is the closed checkpoint
       loop; the race's ahead / behind tables (+0x764 / +0x744) are 0 and the progress counts +0x10 not tracked;
       unordered races' FUN_003F5B58 is 0; cop-car records (type 2) race like racers instead of the cop path class
-      (or being dropped when DAT_00619B10 +0x14 = 0); a held or finished racer brakes with the handbrake on; the stock
-      tune (no difficulty scaling, paint or upgrades); no nitro / turbo use, slide value or forced modes.
+      (or being dropped when DAT_00619B10 +0x14 = 0); a held or finished racer brakes with the handbrake on; the `ModValue`
+      tune blend is ported (no paint or other carcfg parts); no nitro / turbo use, slide value or forced modes.
 - [ ] GU-52 Ability gauge timing (`mc3::ability`, X-10): the update runs once per rendered frame before the frame's
       physics steps (the game's player update order against the car step is not traced); the warp scale now slows the
       engine's clock and physics as App_UpdateWorld does, but the game's 1/60 s cap and catch-up sub-steps are the
@@ -1296,7 +1296,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the stock / max tune blend t = max(0, (s8)carcfg +0xDD / 100) is not a carcfg key; +0xDD is written only by the
       carcfg reset FUN_004ADC38 (0xFF → t = 0), the carcfg copy FUN_004ADD90 and the setter FUN_004ADD20, whose five
       callers are the race opponent set-up (`ModValue`, 0x3D48D0 / 0x3D7330 / 0x3D78C0) and the AI scaling (0x3E87F8 /
-      0x3F67E4), so the player car always drives the stock tunes, as ported. The garage's part levels are the carcfg
+      0x3F67E4), so the player car always drives the stock tunes, as ported. The blend itself is traced and ported
+      (`carsim::tune::blend_tune`, vehicle-physics.md) and the opponents' `ModValue` uses it. The garage's part levels are the carcfg
       bytes `EngineState0..6` (+0x52..+0x58), `TransState0..1` (+0x59..), `SuspensionState0..1`, `BrakeState0`,
       `TireState0` (+0x5E) (registered at 0x4B0F80..); their only readers found are the audio lookups FUN_002D22F8..
       FUN_002D2448 (e.g. min(EngineState0 + EngineState4, 4) indexes tables at +0x6C / +0x80 / +0x94; called from the

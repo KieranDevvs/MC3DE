@@ -12,6 +12,20 @@ FUN_002C41EC → FUN_002E2290 → FUN_002E0308 and FUN_002D8200). The engine, tr
 have no tag; the wheel and aero blocks start with one. mc3de audio exports both sets to ehicles/<vp>.physics.json
 (MC3DE.Formats VehiclePhysics).
 
+**The blend** (FUN_002E2290 → FUN_002E0308 for the car-sim tune, FUN_002D8200 for the arcade tune) writes the
+car's own copy as stock + (max − stock) · t, field by field:
+- the car: ModelOffset, CenterOfMass (FUN_00561280) and Mass .. AirGravity, with DrivetrainType an int lerped and
+  truncated (FUN_00261370);
+- the wrapper: +0x94..+0xD4 lerped; +0xD8 / +0xDC copied from stock;
+- whole blocks lerped: Engine (FUN_00263110), Drivetrain / Freetrain (FUN_00262470), the axles (FUN_0026C4A8), Aero
+  (vt+0x0C FUN_0026BAC8), the nitro (+0x80, FUN_002DAC58; NitrosMax an s16, truncated), the slipstream turbo
+  (+0x84, FUN_002E16C8), +0x88 (FUN_002CF488), +0x8C (FUN_002D9DB0) and the AI tune (+0x90, FUN_0030C4C0);
+- Trans (FUN_00267618): every field, with ManualNumGears (+0x00) and MaxDownshifts (+0x1C) as ints (cvt.w.s);
+- the wheels (FUN_0026AE18): +0x0C..+0x6C; Radius / HalfWidth (+0x04 / +0x08) are not blended;
+- Arcade (FUN_002D8200): +0x30..+0xC0; Turn .. Wheelie (+0x0C..+0x2C) are not blended.
+
+Ported as `carsim::tune::blend_tune` (on the exported JSON). Opponents use their `.rac` `ModValue`.
+
 | Offset | Field | Type |
 |---|---|---|
 | +0x24 | Mass | float |

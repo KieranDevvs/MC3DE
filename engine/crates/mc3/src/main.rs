@@ -935,7 +935,7 @@ impl Game {
                     let start = mc3_assets::reset::ResetPoint { position: o.position, heading, name: String::new() };
                     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
                     match spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, scene.spawn_shift, 0, Some(&start)) {
-                        Ok((x, y, z, h, up)) => match Car::new(&mut world, &scene, Vec3::new(x, y, z), h, up, car_tune_at(&audio_root, &vp)) {
+                        Ok((x, y, z, h, up)) => match Car::new(&mut world, &scene, Vec3::new(x, y, z), h, up, car_tune_upgraded(&audio_root, &vp, o.upgrade)) {
                             Ok(c) => {
                                 log::info!("opponent {vp} at ({x:.0}, {y:.1}, {z:.0})");
                                 let mut progress = race::RaceProgress::new(r);
@@ -2793,8 +2793,13 @@ fn load_car_tune(args: &Args) -> Option<crate::carsim::tune::CarTune> {
 /// A vehicle's stock car-sim tune from `<audio>/vehicles/<vp>.physics.json` (with its driver, bound and damage
 /// tunes and the surface list).
 fn car_tune_at(root: &std::path::Path, vp: &str) -> Option<crate::carsim::tune::CarTune> {
+    car_tune_upgraded(root, vp, 0.0)
+}
+
+/// The tune blended toward the fully upgraded one at `t` (FUN_002E2290; carcfg +0xDD / 100).
+fn car_tune_upgraded(root: &std::path::Path, vp: &str, t: f32) -> Option<crate::carsim::tune::CarTune> {
     let path = root.join("vehicles").join(format!("{vp}.physics.json"));
-    match crate::carsim::tune::CarPhysics::load(&path) {
+    match crate::carsim::tune::CarPhysics::load_blended(&path, t) {
         Ok(p) => {
             log::info!("car physics: {}", path.display());
             let mut tune = p.stock;

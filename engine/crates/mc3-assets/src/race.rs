@@ -108,6 +108,9 @@ pub struct Opponent {
     pub direction: Vec3,
     /// `ThrottleLimit` (record +0x0C, default 1).
     pub throttle_limit: f32,
+    /// `ModValue` (FUN_004ADD20 on the car's config: +0xDD = the value as a byte); the tune blend fraction
+    /// max(0, (s8)value / 100) (0 without the key: the config reset leaves +0xDD = 0xFF, i.e. −1).
+    pub upgrade: f32,
     /// The `RubberBand` block (read when `NumUsedRubberBand` ≠ 0), record +0x14..+0x34: −1 = unset (the racer then
     /// takes the defaults DAT_00662828..).
     pub rubber_band: RubberBand,
@@ -329,6 +332,7 @@ pub fn parse(text: &str) -> Result<Race> {
                 let (position, direction) = n.child("PosDir").and_then(Node::vec3s).unwrap_or_default();
                 let num = |c: &Node| c.floats().first().copied();
                 let throttle_limit = n.child("ThrottleLimit").and_then(num).unwrap_or(1.0);
+                let upgrade = n.child("ModValue").and_then(num).map_or(0.0, |v| ((v as i32 as u8 as i8) as f32 / 100.0).max(0.0));
                 let mut rubber_band = RubberBand::default();
                 if n.child("NumUsedRubberBand").and_then(num).is_some_and(|v| v != 0.0) {
                     if let Some(b) = n.child("RubberBand") {
@@ -352,7 +356,7 @@ pub fn parse(text: &str) -> Result<Race> {
                     }
                 }
                 let route = n.child("Route").map(parse_route).unwrap_or_default();
-                race.opponents.push(Opponent { car, position, direction, throttle_limit, rubber_band, route });
+                race.opponents.push(Opponent { car, position, direction, throttle_limit, upgrade, rubber_band, route });
             }
             "shortcut" => {
                 let int = |k: &str| n.child(k).and_then(|c| c.args.first()).and_then(|v| v.parse::<f32>().ok()).map_or(-1, |v| v as i32);

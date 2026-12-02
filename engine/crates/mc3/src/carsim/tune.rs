@@ -235,10 +235,92 @@ pub struct BoundTune {
 
 impl CarPhysics {
     pub fn load(path: impl AsRef<Path>) -> Result<CarPhysics> {
+        Self::load_blended(path, 0.0)
+    }
+
+    /// Loads the file with `stock` replaced by the stock / fully-upgraded blend at `t` (FUN_002E2290: t = max(0,
+    /// carcfg +0xDD / 100), the upgrade fraction; see [`blend_tune`]).
+    pub fn load_blended(path: impl AsRef<Path>, t: f32) -> Result<CarPhysics> {
         let path = path.as_ref();
         let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-        serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))
+        let mut v: serde_json::Value = serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+        if 0.0 < t {
+            if let (Some(stock), Some(max)) = (v.get("Stock").cloned(), v.get("Max").cloned()) {
+                v["Stock"] = blend_tune(&stock, &max, t);
+            }
+        }
+        serde_json::from_value(v).with_context(|| format!("parsing {}", path.display()))
     }
+}
+
+/// a + (b − a)·t, as the blends compute it.
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+/// The traced blend of two exported tune sets (stock, max) at t (FUN_002E0308 and the per-block functions; the
+/// keys are the exporter's, VehiclePhysics.cs):
+/// - the car: `ModelOffset`, `CenterOfMass` (FUN_00561280), `Mass` .. `AirGravity` and `DrivetrainType` (an int,
+///   truncated; FUN_00261370);
+/// - the wrapper `W94` .. `WD4` lerped, `WD8` / `WDC` copied from stock (FUN_002E0308);
+/// - `Engine` (FUN_00263110), `Drivetrain` / `Freetrain` (FUN_00262470), `AxleFront` / `AxleBack` (FUN_0026C4A8),
+///   `Aero` (vt+0x0C, FUN_0026BAC8), `Nitro` (FUN_002DAC58: `NitrosMax` truncated) and `Ai` (FUN_0030C4C0): every
+///   field;
+/// - `Trans` (FUN_00267618): every field, `ManualNumGears` and `MaxDownshifts` as truncated ints;
+/// - `WheelFront` / `WheelBack` (FUN_0026AE18): every field but `Radius` and `HalfWidth` (+0x04 / +0x08, kept);
+/// - `Arcade` (FUN_002D8200): +0x30 `TurnFactor` onward; `Turn` .. `Wheelie` (+0x0C..+0x2C) kept.
+///
+/// Anything else is kept from stock.
+pub fn blend_tune(stock: &serde_json::Value, max: &serde_json::Value, t: f32) -> serde_json::Value {
+    use serde_json::Value;
+    fn num(v: &Value, t: f32, other: &Value, int: bool) -> Value {
+        match (v, other) {
+            (Value::Number(a), Value::Number(b)) => {
+                let (a, b) = (a.as_f64().unwrap_or(0.0) as f32, b.as_f64().unwrap_or(0.0) as f32);
+                let r = lerp(a, b, t);
+                if int { Value::from(r.trunc() as i64) } else { Value::from(r as f64) }
+            }
+            (Value::Array(a), Value::Array(b)) if a.len() == b.len() => Value::Array(a.iter().zip(b).map(|(x, y)| num(x, t, y, int)).collect()),
+            _ => v.clone(),
+        }
+    }
+    let mut out = stock.clone();
+    let keys = |skip: &[&str], ints: &[&str], block: &str, out: &mut Value| {
+        let (Some(Value::Object(s)), Some(Value::Object(m))) = (stock.get(block), max.get(block)) else { return };
+        let mut o = s.clone();
+        for (k, v) in s {
+            if skip.contains(&k.as_str()) {
+                continue;
+            }
+            if let Some(mv) = m.get(k) {
+                o.insert(k.clone(), num(v, t, mv, ints.contains(&k.as_str())));
+            }
+        }
+        out[block] = Value::Object(o);
+    };
+    // The car and wrapper fields at the top level.
+    if let (Value::Object(s), Value::Object(m)) = (stock, max) {
+        for (k, v) in s {
+            let lerped = matches!(
+                k.as_str(),
+                "ModelOffset" | "CenterOfMass" | "Mass" | "Size" | "InertiaBox" | "BoundFriction" | "BoundElasticity" | "BoundGravity" | "AirGravity" | "DrivetrainType"
+            ) || (k.starts_with('W') && k.len() == 3 && u32::from_str_radix(&k[1..], 16).is_ok_and(|o| (0x94..=0xD4).contains(&o)));
+            if lerped {
+                if let Some(mv) = m.get(k) {
+                    out[k] = num(v, t, mv, k == "DrivetrainType");
+                }
+            }
+        }
+    }
+    for b in ["Engine", "Drivetrain", "Freetrain", "AxleFront", "AxleBack", "Aero", "Ai"] {
+        keys(&[], &[], b, &mut out);
+    }
+    keys(&[], &["NitrosMax"], "Nitro", &mut out);
+    keys(&[], &["ManualNumGears", "MaxDownshifts"], "Trans", &mut out);
+    keys(&["Radius", "HalfWidth"], &[], "WheelFront", &mut out);
+    keys(&["Radius", "HalfWidth"], &[], "WheelBack", &mut out);
+    keys(&["Turn", "Drift", "Spin180", "Reverse180", "Yaw", "Pitch", "RollTorque", "Lean", "Wheelie"], &[], "Arcade", &mut out);
+    out
 }
 
 #[cfg(test)]
@@ -247,6 +329,27 @@ mod tests {
 
     /// The exported tunes (out/engine/audio/vehicles, git-ignored): every car's physics file parses, with plausible
     /// masses and a torque curve. Skipped without the export.
+    #[test]
+    fn blend_lerps_traced_fields() {
+        let stock = serde_json::json!({"Mass": 1000.0, "DrivetrainType": 0, "WD8": 1.0, "W94": 0.0,
+            "WheelFront": {"Radius": 0.3, "SteeringLimit": 0.5}, "Trans": {"ManualNumGears": 5, "High": 1.0},
+            "Arcade": {"Turn": 1.0, "TurnFactor": 2.0}});
+        let max = serde_json::json!({"Mass": 2000.0, "DrivetrainType": 3, "WD8": 9.0, "W94": 4.0,
+            "WheelFront": {"Radius": 0.4, "SteeringLimit": 1.5}, "Trans": {"ManualNumGears": 6, "High": 3.0},
+            "Arcade": {"Turn": 5.0, "TurnFactor": 4.0}});
+        let b = blend_tune(&stock, &max, 0.5);
+        assert_eq!(b["Mass"], 1500.0);
+        assert_eq!(b["DrivetrainType"], 1);
+        assert_eq!(b["WD8"], 1.0);
+        assert_eq!(b["W94"], 2.0);
+        assert_eq!(b["WheelFront"]["Radius"].as_f64().unwrap() as f32, 0.3);
+        assert_eq!(b["WheelFront"]["SteeringLimit"], 1.0);
+        assert_eq!(b["Trans"]["ManualNumGears"], 5);
+        assert_eq!(b["Trans"]["High"], 2.0);
+        assert_eq!(b["Arcade"]["Turn"], 1.0);
+        assert_eq!(b["Arcade"]["TurnFactor"], 3.0);
+    }
+
     #[test]
     fn every_exported_car_tune_parses() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine/audio/vehicles");
