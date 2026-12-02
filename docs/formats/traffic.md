@@ -307,8 +307,10 @@ update levels measure the distance to the views' positions. The radii come from 
 translation), so circles 1 / 2 are 1.5 · +8 ahead (local −z). The per-frame update FUN_00502D98 → FUN_004FFFF8 sets
 view 0 with +8 = 50 (0x317EA4, also 0x5122C0; 75 m ahead). FUN_00502D78 → FUN_004FFE88 sets every view's radii:
 145 / 175 / 210, 125 / 175 / 310 or 55 / 105 / 120 at 0x33CE34.. (by the session's city index when a mode's +4 is 7),
-45 / 95 / 100 and 135 / 175 / 210 at 0x348F9C / 0x348FCC. Open: which matrix the view uses and which preset applies
-in free roam.
+45 / 95 / 100 and 135 / 175 / 210 at 0x348F9C / 0x348FCC. The player's update (0x512274..0x5122C0) puts the player object in
+the grid and sets view `player +116` with the car's matrix (FUN_0051B808) and +8 = the vehicle's speed (+0x14 → +4 →
++0xB0, m/s; 50 without a vehicle), so the spawn / despawn circles lie 1.5 s of travel ahead of the car. Open: which
+radius preset applies in free roam.
 
 ## Pool sizes (FUN_0021F988, traced 2026-12-02)
 
