@@ -81,6 +81,18 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
   - colour mask 0x84 = 7 (RGB written, framebuffer alpha kept).
 
   All passes share this state; only TEX0 / TEX1 / CLAMP / MIPTBP1 change.
+- **Lighting (`lighting dir`, traced 2026-12-02).** The object light rig (FUN_00258750, city.md: directions
+  +0x00 / +0x0C / +0x18, colours +0x54 / +0x60 / +0x6C, ambient +0x78) is set with FUN_002AE2F8(rig): it keeps the
+  directions at 0x6BE4F8.. and uploads mem 28..31 = (colour 0, 0), (colour 1, 0), (colour 2, 0), (ambient, 1)
+  (`UNPACK` 0x6C04001C; FUN_002AE1D0 re-uploads saved colours with another ambient). Per model, FUN_002ADC28(model
+  matrix, rows r0..r2) uploads mem 24..26 with quad j = (−d0·r_j, −d1·r_j, −d2·r_j, 0) / 128 (`UNPACK` 0x6C030018),
+  so with the integer normal n the program's dot k is −d_k · (n · M) / 128 = −d_k · n_world, clamped at 0; the colour
+  is clamp(Σ dot_k · colour_k + ambient, ≤ 1) × mem 42. Mem 42 (state replay FUN_002AD1D8, 0x2AD948..0x2ADAC0) is
+  the product of state 8 (`basecolor`, 0x70000080) and state 0x0E (0x70000098, the instance colour; 0x80FFFFFF
+  means neutral): rgb · rgb >> 8, alpha · alpha >> 7, each rgb × 1.0 when state 0x2D (0x70000114) is 2, else ×
+  128 / 255 (so 0xFF → 128 = PS2 1.0). The `texcombine` keywords parse (FUN_002AFFE0 at 0x2B0C98) as decal 0,
+  modulate 1, modulate2x 2, add 3, window 4 into shader byte +18; whether that byte is state 0x2D, and its value
+  while carpaint draws (its state list 01 01 03 00 09 07 FF sets no 0x2D), is open (GU-42).
 - **Parameter values:** every car pack's registry nodes ({next, name, value}, FUN_002B3290) hold the class defaults
   (EnvScale 0, FresnelMin 0.2, FresnelMax 0.9, FresnelScale 0.99), so pass 1's texgen is the clip-space normal
   alone, a sphere map.

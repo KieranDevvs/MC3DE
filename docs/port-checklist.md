@@ -386,8 +386,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       in program 13 the damage morph data: xyz = dent direction biased by 127.5, w low 4 bits = damage zone (vu1.md
       "mem 792"). The program's colour is instead the `lighting dir` rig: the normal through mem 24..26 (three
       directions), each dot clamped at 0, through mem 28..31 (colours + ambient), clamped ≤ 1, × mem 42 (material
-      colour). The engine still multiplies the carpaint passes by that stream / 128 (≈ 1, neutral) as the lit colour;
-      the EE upload of mem 24..31 / 42 for `lighting dir` shaders is not traced (R-13), so the rig is not applied.
+      colour). The engine still multiplies the carpaint passes by that stream / 128 (≈ 1, neutral) as the lit colour,
+      and by 2 for `modulate2x`. Traced since: the rig upload (FUN_002AE2F8 → mem 28..31, FUN_002ADC28 → mem 24..26)
+      and mem 42 = basecolor × instance colour × (1.0 if state 0x2D == 2 else 128 / 255) (vu1.md "Lighting"). Open:
+      state 0x2D's value for carpaint (so whether the factor is 2 or 1), then applying the rig in the engine.
 - [x] GU-37 Reflect texgen V sign: resolved 2026-12-02. Program 14's clip space is mem 4..7 × 12..15, the same
       view-projection program 21 offsets in clip xy by the projection's [0][0] / [1][1] (corner table, vu1.md); the
       projection FUN_005311F0 is GL-style with [1][1] = +1 / tan (camera.md), so clip y is up as in the engine's NDC and
