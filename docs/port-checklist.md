@@ -969,7 +969,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       scene.wgsl draws base × 127 / 255 plus the reflection × As after the fog (pass 2 fogblend 0); V sign GU-37
 - [ ] R-11 Car paint (`carpaint`, 3-pass, metal flake, fresnel env-map), chrome, glass, decals, vinyls, carbon fibre (partial: the vinyl
       images are decoded, `mc3_assets::vinyl` / vinyl.md: all 2,569 clean vinyls (RLE, FUN_003B2890) and 2,276 damaged
-      variants from `decal.pck` + `decal.ppf`; open: the recolouring (FUN_002CA068) and drawing them on the body)
+      variants from `decal.pck` + `decal.ppf`, the per-vinyl info (default colours), the colour lists
+      (`calipercolors` for the vinyl colours) and the palette recolour FUN_002CA068 (`vinyl::recolour`); open: the
+      custom-colour wheel conversion FUN_00326D88 and drawing the vinyl on the body)
 - [ ] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
       (partial: the light flares FUN_00310BE8 (four groups of `glow_*` bones, colours, fades, sizes; glow.md "Car light
       flares") and the neon underglow FUN_002FFD08 (shadows.md) are traced; open: the glow manager's sprite draw,

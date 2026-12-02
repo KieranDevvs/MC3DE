@@ -10,6 +10,13 @@
 //!   index, and the escape value is followed by a count of further copies of it;
 //! - damaged (fixup FUN_00524010): a texture object (u16 width +0, height +2, +0x0C → width × height raw indices,
 //!   +0x10 → its own palette); FUN_002C8858 copies only its indices into the car's vinyl texture.
+//!
+//! The clean object's +0x08 → the vinyl's info (vtable 0x7A2CB8, FUN_002CC440): +0x0C "keep the palette" flag,
+//! +0x10 / +0x20 the default colours A / B (RGBA floats). The car's vinyl palette is recoloured by FUN_002CA068
+//! ([`recolour`]). Root +0x7C..+0x90 are named colour lists (vtable 0x7A30B8: +0x04 → RGBA floats, +0x08 name,
+//! +0x48 → name pointers, +0x4C count): `chromecolors`, `wheelinserts`, `calipercolors`, `opaquecolors`,
+//! `windowcolors`, `neoncolors`; the vinyl colours `VinylColorA` / `VinylColorB` index `calipercolors`
+//! (root +0x84, FUN_002CC400).
 
 use anyhow::{Context, Result, bail, ensure};
 
@@ -128,6 +135,85 @@ impl VinylPacks {
     }
 }
 
+/// A vinyl's info record.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VinylInfo {
+    /// +0x0C: the palette is used as stored (no recolouring).
+    pub keep_palette: bool,
+    pub color_a: [f32; 4],
+    pub color_b: [f32; 4],
+}
+
+/// A named colour list of the root.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ColorList {
+    pub name: String,
+    pub colors: Vec<([f32; 4], String)>,
+}
+
+/// Root fields of the colour lists.
+pub const COLOR_LISTS: [usize; 6] = [0x7C, 0x80, 0x84, 0x88, 0x8C, 0x90];
+/// The vinyl colours' list (`calipercolors`).
+pub const VINYL_COLORS: usize = 0x84;
+
+fn f32s(b: &[u8], o: usize) -> Result<[f32; 4]> {
+    let mut c = [0.0; 4];
+    for (k, v) in c.iter_mut().enumerate() {
+        *v = f32::from_bits(u32_at(b, o + k * 4)?);
+    }
+    Ok(c)
+}
+
+fn cstr(b: &[u8], o: usize) -> Result<String> {
+    let t = b.get(o..).context("string past the end")?;
+    let end = t.iter().position(|&c| c == 0).context("unterminated string")?;
+    Ok(String::from_utf8_lossy(&t[..end]).into_owned())
+}
+
+impl VinylPacks {
+    /// The colour list at root `field` (one of [`COLOR_LISTS`]).
+    pub fn color_list(&self, field: usize) -> Result<ColorList> {
+        let o = (u32_at(&self.pck, 0x80 + field)? - BASE) as usize;
+        ensure!(u32_at(&self.pck, o)? == 0x007A_30B8, "root +{field:#x} is not a colour list");
+        let colors = (u32_at(&self.pck, o + 4)? - BASE) as usize;
+        let names = (u32_at(&self.pck, o + 0x48)? - BASE) as usize;
+        let n = u32_at(&self.pck, o + 0x4C)? as usize;
+        let colors = (0..n)
+            .map(|i| Ok((f32s(&self.pck, colors + i * 16)?, cstr(&self.pck, (u32_at(&self.pck, names + i * 4)? - BASE) as usize)?)))
+            .collect::<Result<_>>()?;
+        Ok(ColorList { name: cstr(&self.pck, o + 8)?, colors })
+    }
+
+    /// Vinyl `index`'s info record (None for an empty handle).
+    pub fn info(&self, index: usize) -> Result<Option<VinylInfo>> {
+        let Some(res) = self.resource(0x0C, index)? else { return Ok(None) };
+        let base = u32_at(res, 0)?;
+        let o = (u32_at(res, 0x28)?.checked_sub(base).context("bad pointer")? + 0x20) as usize;
+        ensure!(u32_at(res, o)? == 0x007A_2CB8, "vinyl {index}: not an info record");
+        Ok(Some(VinylInfo { keep_palette: res[o + 0x0C] != 0, color_a: f32s(res, o + 0x10)?, color_b: f32s(res, o + 0x20)? }))
+    }
+}
+
+/// FUN_002CA068: the car's vinyl CLUT from the stored palette and the two vinyl colours (car +0x13C0 / +0x13D0,
+/// or the info's defaults when `UseDefaultVinylColor`). Per entry (r, g, b, a): s = r / 255 weights colour A,
+/// t = g / 255 colour B, each channel c = clamp(A·s + B·t), and w = b / 255 pulls it to grey:
+/// rgb = (c + (0.5 − c)·w)·255, alpha = (c + (1 − c)·w) · a. With `keep_palette` the entries are copied unchanged.
+pub fn recolour(palette: &[[u8; 4]], keep_palette: bool, a: [f32; 4], b: [f32; 4]) -> Vec<[u8; 4]> {
+    if keep_palette {
+        return palette.to_vec();
+    }
+    palette
+        .iter()
+        .map(|p| {
+            let (s, t, w) = (p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0);
+            let c = |k: usize| (a[k] * s + b[k] * t).clamp(0.0, 1.0);
+            let rgb = |k: usize| ((c(k) + (0.5 - c(k)) * w) * 255.0) as i32 as u8;
+            let alpha = ((c(3) + (1.0 - c(3)) * w) * p[3] as f32 * 0.0078125 * 128.0) as i32 as u8;
+            [rgb(0), rgb(1), rgb(2), alpha]
+        })
+        .collect()
+}
+
 fn palette(res: &[u8], o: usize) -> Result<Vec<[u8; 4]>> {
     let p = res.get(o..o + 0x400).context("palette past the end")?;
     Ok(p.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect())
@@ -179,5 +265,29 @@ mod tests {
         }
         println!("{clean} clean, {damaged} damaged of {n}");
         assert_eq!(clean, n);
+        for i in 0..n {
+            p.info(i).unwrap_or_else(|e| panic!("info {i}: {e:#}")).unwrap();
+        }
+    }
+
+    #[test]
+    fn colour_lists_read() {
+        let Some(p) = packs() else { return };
+        let names: Vec<_> = COLOR_LISTS.iter().map(|&f| p.color_list(f).unwrap()).map(|l| (l.name, l.colors.len())).collect();
+        assert_eq!(names[2], ("calipercolors".to_string(), 17));
+        assert_eq!(names[5], ("neoncolors".to_string(), 11));
+        let calipers = p.color_list(VINYL_COLORS).unwrap();
+        assert_eq!(calipers.colors[1], ([1.0, 1.0, 1.0, 1.0], "white".to_string()));
+    }
+
+    #[test]
+    fn recolour_weights_the_two_colours() {
+        let a = [1.0, 0.0, 0.0, 1.0];
+        let b = [0.0, 0.0, 1.0, 1.0];
+        // Pure A, pure B, then A pulled fully to grey; alpha scales the stored alpha.
+        let p = recolour(&[[255, 0, 0, 128], [0, 255, 0, 64], [255, 0, 255, 128]], false, a, b);
+        assert_eq!(p[0], [255, 0, 0, 128]);
+        assert_eq!(p[1], [0, 0, 255, 64]);
+        assert_eq!(p[2], [127, 127, 127, 128]);
     }
 }

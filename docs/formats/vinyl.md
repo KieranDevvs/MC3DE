@@ -32,6 +32,25 @@ reads on past the stream if it ends early (some vinyls' last row comes from the 
 palette. The damage copy (FUN_002C8858) takes only its indices, drawn through the car's recoloured clean palette:
 the same artwork plus scratch marks.
 
+## Info record and colours
+
+The clean object's +0x08 → the vinyl's info (vtable 0x7A2CB8, returned by FUN_002CC440): +0x0C a "keep the palette"
+flag, +0x10 / +0x20 the default colours A / B (RGBA floats; vinyl 1: (0.231, 0.134, 0, 1) and (1, 0.693, 0.357, 1)).
+
+Root +0x7C..+0x90 are named colour lists (vtable 0x7A30B8: +0x04 → RGBA floats, +0x08 name, +0x48 → name
+pointers, +0x4C count): `chromecolors` (11), `wheelinserts` (11), `calipercolors` (17), `opaquecolors` (11),
+`windowcolors` (5), `neoncolors` (11).
+
+The car's vinyl colours (car +0x13C0 A, +0x13D0 B) are set at 0x2C6DF8..0x2C6EE8 from the `.carcfg` block at +0x9C
+(car-definition.md): `VinylColorA` / `VinylColorB` index `calipercolors` (root +0x84, FUN_002CC400); −1 means a
+custom colour from `VinylColorAX` / `AY` through the colour-wheel conversion FUN_00326D88 (x, y, 1), with alpha
+`VinylColorAAlpha` / 100 (likewise B). `UseDefaultVinylColor` → car +0x1208 selects the info's defaults instead.
+
+**Recolour** (FUN_002CA068, `mc3_assets::vinyl::recolour`): unless the info's flag is set, each stored palette entry
+(r, g, b, a) becomes, with s = r/255, t = g/255, w = b/255 and per channel c = clamp(A·s + B·t, 0, 1):
+rgb = (c + (0.5 − c)·w)·255 and alpha = (c + (1 − c)·w)·a. So red weights colour A, green colour B and blue blends
+toward neutral grey (0.5, full brightness on the PS2); with the flag the stored palette is used as is.
+
 ## Use
 
 The car's vinyl texture (+0x1808, 256 × 256 PSMT8, 128 × 128 for small, 8 × 8 without a vinyl) receives the clean
