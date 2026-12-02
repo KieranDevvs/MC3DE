@@ -475,8 +475,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       The paint itself is ported (R-11: paint jobs, the `__metalflake__` map with its reflected lights, the vinyl
       `__decal__`), and every lit template is now coloured by the rig (R-13). Still a preview colour: materials whose
       first texture is the car's own `vp_<car>_trim` (rubber, the emissive lights, trim parts: an in-pack texture
-      object, vtable 0x7A14A0, whose TEX0 (e.g. 0x2000000621310000: 256 × 256 PSMT8) is set but whose texels are filled
-      at run time, not traced) and those binding `none` / `window` or only runtime slots. `mc3de car <archive>
+      object, vtable 0x7A14A0, whose TEX0 (e.g. 0x2000000621310000: 256 × 256 PSMT8) is set; its texels stream through a
+      record beside the name (vp_350z_04.pck 0x6A08: {ptr 0x068069B0, handle 0x8000030E}; `_o` 0x800004FC, `_g`
+      0x8000014D). A handle is pack << 23 | priority << 16 | slot (FUN_0042ABA0); pack 256 is not one of the
+      packs registered through FUN_0042E8D8 → FUN_0042CC80 (decal 1, exhaust 2, tire 3, brake 4, rim 5, rider 6,
+      shared_tex 7, 52, 123), so its source is not traced) and those binding `none` / `window` or only runtime slots. `mc3de car <archive>
       <vp>.dat` now lists each shader's template and first texture.
 
 ## Done: Hear the Game
