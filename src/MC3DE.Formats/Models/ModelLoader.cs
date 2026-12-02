@@ -371,9 +371,10 @@ public sealed class ModelLoader
         {
             string name = meshNames.TryGetValue(header, out var n) ? n : $"0x{header:x}";
             float minY = mesh.Vertices.Min(v => v.Position.Y), maxY = mesh.Vertices.Max(v => v.Position.Y);
-            // The only flat mesh in the car packs is the neon underglow (`neonglow.mesh`, R-12); the drop shadow is not a
-            // car mesh (R-17).
-            if (maxY - minY < 0.001f) { warnings.Add($"{name}: flat underglow quad hidden"); continue; }
+            // The only flat mesh in the car packs is `neonglow.mesh`: a 7-vertex ground quad larger than the car, very
+            // likely the drop shadow / underglow drawn with the car's `drop_shadow` material and posed on the ground
+            // by the `drop_shadow` node (shadows.md, R-17); hidden until that draw is ported.
+            if (maxY - minY < 0.001f) { warnings.Add($"{name}: flat ground quad hidden (R-17)"); continue; }
             // Suspension parts are modelled relative to their bones and animated with the wheels.
             if (minY < floor || name.Contains("Suspension", StringComparison.OrdinalIgnoreCase))
             { warnings.Add($"{name}: suspension part hidden"); continue; }

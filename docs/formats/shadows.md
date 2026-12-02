@@ -1,8 +1,8 @@
 # Vehicle shadows (R-17)
 
-The cars have **no drop-shadow mesh** of their own: the only flat mesh in a car pack is `neonglow.mesh`, the neon
-underglow (7 vertices at y 0). Shadows come from shared files loaded by FUN_00566A70 together with the shadow
-texture `vehicle/shared_texture/vp_shadow.tex`:
+Shared files loaded by FUN_00566A70 together with the texture `vehicle/shared_texture/vp_shadow.tex` (below, the
+hulls are not drawn by any code found); the car's ground shadow is the car-mesh quad posed by the `drop_shadow` node
+(section "Car drop shadow"):
 
 | File | Content |
 |---|---|
@@ -46,3 +46,31 @@ state of the passes.
 Lead: the car draw FUN_002FD818 ends (0x2FF3AC / 0x2FF430, also in POV where the model passes are skipped) with
 FUN_001D7888(car +0x308, matrix, priority), which inserts the object into a list sorted by priority at
 DAT_006146BC. What that list draws is not traced yet.
+
+## Car drop shadow (traced 2026-12-02)
+
+- **Node.** Every car's skeleton has a `drop_shadow` node (350Z index 16). The model setup FUN_0021F98C stores its index
+  at model +0x360 and sets / clears its bits in the masks +0x2B0 / +0x2B8 / +0x2C8. Each frame the car pose
+  FUN_0022AEC8 casts a ray down through the collision world (DAT_00619EEC vt+0x18 → +0x60; hit point and normal kept
+  at car +0x18C.., hit flag +0x17B) and builds the node's world matrix: up = the ground normal, the other axes from
+  the car's heading (+0x58..+0x60), position = (car x, ground y + 0.05, car z). The node's local matrix is that ×
+  the inverse car matrix (FUN_00240B20 / FUN_0023E2B8), written into the pose (+0xB0, +0x2A8) and pushed with vt+0x20.
+- **Mesh.** The only flat mesh in a car pack is `neonglow.mesh`, 7 vertices at y 0 with UVs that run v ≈ 0.99 at the
+  ends to 0.01 across the middle (350Z: x ±1.437, z −2.688..2.571; Aprilia: ±0.407, −1.328..1.346), i.e. a ground
+  quad larger than the car. Its material index does not decode with the current batch reader (25924 / 24640), so
+  the link to the `drop_shadow` material and node is inferred, not read.
+- **Material.** Every car's shader table has a `drop_shadow` entry (350Z index 2) binding `vp_shadow` (64², white
+  with an alpha falloff; `vp_shadow_ambient` is the black variant the traffic packs carry). `drop_shadow.shadert`
+  (PS2): no lighting, texture modulate, colorwrite rgb. Its shader class (vtable 0x62F730, constructor FUN_003B8DC8)
+  registers `shadowR` 1, `shadowG` 0, `shadowB` 0, `shadowA` 1 and `isAdditive` 0 (parameter indices in +0x30..+0x34);
+  its draw FUN_003B8F90 sets the GS constant colour from the runtime parameter array (alpha (a·255 + 1) / 2) and the
+  blend to additive (0x48 with 0x10000) when `isAdditive` is non-zero, else blend state 0. The runtime values come
+  from the caller's parameter array (as for the caliper class, GU-31), whose writer is not found: no code references
+  the car pack's `shadowR..isAdditive` names directly.
+- **Neon is separate.** The neon underglow is FUN_002FFD08: its update (mode 1) builds four side matrices from the car's
+  bounds and the neon colour (car +0x304 → +0x1390..+0x1398, pulsed by +0x138C · clock), and its draw (mode 0x10)
+  emits four `fx_car_neon_glow` trapezoids ((±0.375, 0, −0.5) to (±0.5, 0, 0.25)) and one centre quad (±1, 0, ±1)
+  textured with `vp_shadow` (DAT_00616338, loaded by FUN_002FFBF0) in the neon colour at half alpha.
+
+Open (R-17): the batch material reader for `neonglow.mesh`, the runtime `shadowRGBA` / `isAdditive` values and who sets
+them, and the blend state 0's meaning for this class.
