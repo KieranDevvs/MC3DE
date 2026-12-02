@@ -73,8 +73,8 @@ The next edge along a path is the end vertex's first outgoing edge (FUN_00501840
 
 ### Road (0x34 in memory)
 
-File record (FUN_005042F8): `s16 n`, name (`n + 1` bytes, with its zero), `u8 kind` → +0x01, 8 bytes → +0x08,
-`f32` → +0x18 (copied to +0x1C), `s16 count` → +0x04 (byte) then that many u16 edge indices → +0x2C, `s16 count`
+File record (FUN_005042F8): `s16 n`, name (`n + 1` bytes, with its zero), `u8 kind` → +0x01, the road's centre (x, z) → +0x08 (it matches the centroid of the road's edge starts),
+`f32` → +0x18 (copied to +0x1C; 18-23 for Atlanta's intersections, larger for roads; not read by the planner), `s16 count` → +0x04 (byte) then that many u16 edge indices → +0x2C, `s16 count`
 → +0x03 (byte) then that many u16 linked-road indices → +0x30. +0x20 is set to 0.08 (FUN_005041F0). +0x00 is
 looked up from the name's first two `_`-separated parts in a table (FUN_00504668 → FUN_004B79C0; 0 when not
 found).
@@ -150,6 +150,16 @@ cities (Atlanta 154, Detroit 185, San Diego 148, Tokyo 277; grids 46×47, 55×43
 
 Engine: `RoadGraph::signals`, `controllers` and `routing` (`Routing::roads_near`, `next`, `route`).
 
+### Route planning (FUN_00505B48)
+
+The planner between two roads (graph object DAT_0061B170; callers at 0x506388, 0x5064D8, 0x506888, 0x506B68,
+0x506CA0, not identified yet): an end that is an intersection road (kind 1 or 5) is used as it is; otherwise each of
+the road's links (+0x30, count +0x03) that is an intersection is tried, every start / end pair going through
+FUN_005059A8: follow the next-hop table from the start until the end or the buffer length (an 0xFFFF hop drops the
+pair), and keep the path if its length is below the best so far (the caller's initial best, then strict). With a
+heading (position, direction) and a non-intersection start, a start intersection whose centre (road +0x08) lies
+ahead (x/z dot product above 0.707107) scores 2 less, any other 2 more. Ported as `RoadGraph::plan_route`.
+
 ## Intersection overrides
 
 With the graph, FUN_005032F0 reads `tune/race/<city>.override`: ellipse / circle footprints matched to roads
@@ -157,5 +167,5 @@ With the graph, FUN_005032F0 reads `tune/race/<city>.override`: ellipse / circle
 
 ## Open
 
-The readers of edge +0x04 (speed-like), +0x06, +0x0A and the flags, road +0x08 and +0x18, signal +0x18 (empty in the
+The readers of edge +0x04 (speed-like), +0x06, +0x0A and the flags, road +0x18, the planner's callers, signal +0x18 (empty in the
 data), and the AI's use of the graph, lanes and routing (X-11).

@@ -65,7 +65,8 @@ pub struct Road {
     pub name: String,
     /// +0x01 road kind: 3 = railway (FUN_00232CF8 builds train tracks from these).
     pub kind: u8,
-    /// +0x08, two floats.
+    /// +0x08 the road's centre (x, z): it matches the centroid of the road's edge starts; the route planner
+    /// (FUN_00505B48) measures directions to it.
     pub unknown_08: [f32; 2],
     /// +0x18 (copied to +0x1C).
     pub unknown_18: f32,
@@ -215,6 +216,67 @@ fn vec3_at(b: &[u8], o: usize) -> Vec3 {
 }
 
 impl RoadGraph {
+    /// True for an intersection road (kind 1 or 5): the roads the routing table connects.
+    pub fn is_intersection(&self, road: u16) -> bool {
+        self.roads.get(road as usize).is_some_and(|r| r.kind == 1 || r.kind == 5)
+    }
+
+    /// The GPS / AI route between two roads (FUN_00505B48), as a list of intersections, at most `max_len` long.
+    /// An end that is an intersection is used as it is; any other end is replaced by each of its linked
+    /// intersections (road +0x30) that are themselves intersections, and every start / end pair is tried
+    /// (FUN_005059A8: follow the next-hop table; a pair with no route is skipped; a path reaching `max_len` stops
+    /// there). The shortest path wins, the first found on a tie. With `heading` = (position, direction), a start
+    /// intersection replacing a non-intersection start counts 2 fewer when it lies ahead of the position (the x/z
+    /// direction to its centre has a dot product above 0.707107 with the direction) and 2 more otherwise.
+    pub fn plan_route(&self, from: u16, to: u16, heading: Option<(Vec3, Vec3)>, max_len: usize) -> Option<Vec<u16>> {
+        let ends = |road: u16| -> Vec<u16> {
+            if self.is_intersection(road) {
+                vec![road]
+            } else {
+                self.roads.get(road as usize).map_or(Vec::new(), |r| r.links.iter().copied().filter(|&l| self.is_intersection(l)).collect())
+            }
+        };
+        let starts = ends(from);
+        let goals = ends(to);
+        let biased = !self.is_intersection(from);
+        let mut best: Option<(i64, Vec<u16>)> = None;
+        for &s in &starts {
+            let bias = match heading {
+                Some((pos, dir)) if biased => {
+                    let c = self.roads[s as usize].unknown_08;
+                    let (dx, dz) = (c[0] - pos.x, c[1] - pos.z);
+                    let len = (dx * dx + dz * dz).sqrt();
+                    let inv = if len > 0.0 { 1.0 / len } else { 0.0 };
+                    if dir.x * dx * inv + dir.z * dz * inv > 0.707107 { -2 } else { 2 }
+                }
+                _ => 0,
+            };
+            for &g in &goals {
+                let Some(path) = self.routing_path(s, g, max_len) else { continue };
+                let score = path.len() as i64 + bias;
+                if best.as_ref().is_none_or(|(b, _)| score < *b) {
+                    best = Some((score, path));
+                }
+            }
+        }
+        best.map(|(_, p)| p)
+    }
+
+    /// FUN_005059A8: the intersections from `start` towards `end` by the next-hop table, stopping at `end` or at
+    /// `max_len` entries; None when the table has no hop (0xFFFF).
+    fn routing_path(&self, start: u16, end: u16, max_len: usize) -> Option<Vec<u16>> {
+        let mut path = vec![start];
+        let mut k = start;
+        while path.len() < max_len && k != end {
+            k = self.routing.next(k, end)?;
+            if k == 0xFFFF {
+                return None;
+            }
+            path.push(k);
+        }
+        Some(path)
+    }
+
     pub fn load(path: impl AsRef<Path>) -> Result<RoadGraph> {
         let path = path.as_ref();
         let data = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
@@ -572,5 +634,24 @@ mod tests {
             let near = r.roads_near(g.signals[0].position);
             assert!(near.contains(&g.signals[0].road), "{city}: {near:?}");
         }
+    }
+
+    /// The planner routes between ordinary roads through their linked intersections, ending at an intersection
+    /// linked to the destination road.
+    #[test]
+    fn plans_routes_between_roads() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/city/atlanta/atlanta_city.aib");
+        let Ok(g) = RoadGraph::load(&path) else { return };
+        let n = g.routing.intersections as u16;
+        let (from, to) = (n, n + 120);
+        assert!(!g.is_intersection(from) && !g.is_intersection(to));
+        let route = g.plan_route(from, to, None, 64).expect("a route");
+        assert!(g.roads[from as usize].links.contains(&route[0]));
+        assert!(g.roads[to as usize].links.contains(route.last().unwrap()));
+        for w in route.windows(2) {
+            assert_eq!(g.routing.next(w[0], *route.last().unwrap()), Some(w[1]));
+        }
+        // Between two intersections the route is the table's chain.
+        assert_eq!(g.plan_route(0, 5, None, 64), g.routing.route(0, 5));
     }
 }
