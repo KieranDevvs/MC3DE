@@ -169,6 +169,24 @@ The sprite rectangle is (x0, y0, x1, y1) = (128 − 2·inset, same, 256 − x0, 
 
 These block a faithful port.
 
+**The target's set-up in FUN_002CE830 (traced 2026-12-02).** The immediate-mode blend FUN_0052ECB8(preset, fix)
+maps presets to GS ALPHA values: 0 0x44 (Cs − Cd)·As + Cd, 1 0x01, 2 0x48 Cs·As + Cd (additive), 3 0x88, 4 0x02,
+5 0x89, 6 0x8A, 7 0x80_00000068, 8 / 0x10 fix<<32 | 0x68, 9 0x54, 0xA 0x11, 0xB 0x58, 0xC 0x09, 0xD 0x80_00000062,
+**0xE 0x80_000000A8 = Cs · FIX/128 with FIX 0x80 (overwrite)**, 0xF fix<<32 | 0x64, 0x11 0x08, 0x12 0x52, 0x13 0x81.
+(The shader state 3 "blend set" is a different, 7-entry table in FUN_002AD1D8: 0 0x44, 1 0x80_00000068,
+2 0x80_00000062, 3 0x81, 4 0x58, 5 0x80_000000A8, 6 0x54; with bit 0x10000 the value is the raw ALPHA low byte plus
+FIX from bits 8..15.) The frame-buffer mask FUN_0052EF40(rgb, alpha) sets FBMSK 0xFFFFFF unless `rgb`, | 0xFF000000
+unless `alpha`. The sequence:
+1. the paint camera (orthographic −1..1, view negated) and the paint target bound (renderer vt+0x70);
+2. preset 0xE (overwrite), the `none` texture bound, FBMSK(0, 1): **alpha only**, then a full-target sprite
+   FUN_0052AFB0(0, 0, w, h, …) with colour 0x80000000 (RGB 0, alpha 0x80; the sprite halves RGB unless its last
+   flag is set) — so the "clear" sets the target's alpha to 0x80 and leaves its RGB as it was;
+3. FBMSK(1, 0): RGB written, alpha kept; when the renderer's byte +1 is set, the renderer's texture (+0x14, the base
+   ramp image) is drawn over the whole target with the same sprite call (still preset 0xE);
+4. preset 2 (additive), then FUN_002CE570 (the centred base sprite and the lights, above).
+Still open: what sets the renderer's byte +1, how an untextured / image-less bind and the sprite's TEX0 function
+(modulate with the halved black vertex colour, or decal) combine in steps 2–3, and so the target's RGB before step 4.
+
 So the paint is a reflection map of a base sprite plus reflected city lights, redrawn as the car moves. How the
 renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `m_startPos%d`) is the next step
 (R-11, GU-12).
