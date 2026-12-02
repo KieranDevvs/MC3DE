@@ -504,6 +504,8 @@ struct Game {
     car_dents: [f32; 16],
     /// The player's special-ability gauge (player +0xEC), by the car's vehicle class.
     ability: Option<ability::Gauge>,
+    /// The HUD colour (FUN_00271E30): the carcfg's `HudColor` from decal.pck root +0x84, or the custom wheel colour.
+    hud_color: [f32; 4],
     /// DAT_00614434, the time warp applied to the next frame's step.
     time_scale: f32,
     /// The car's paint job, its paint map without lights (PS2 units) and the map's texture index in the car scene.
@@ -603,6 +605,7 @@ impl Game {
             car_dents: [args.dent.unwrap_or(0.0); 16],
             ability: args.car.as_deref().and_then(|c| load_ability(args.tune.as_deref(), c)),
             time_scale: 1.0,
+            hud_color: [1.0; 4],
             car_paint: None,
             cutscene: None,
             race: None,
@@ -800,6 +803,24 @@ impl Game {
                 let shadow = read(png.join("vehicle").join("shared_texture").join("texture").join("vp_shadow.png"))?;
                 Ok(Some((n, vec![glow, shadow])))
             };
+            // The HUD colour (FUN_00271E30): `HudColor` −1 / 255 → the colour wheel at (HudCustomX, HudCustomY) with
+            // value 1 and alpha HudCustomA / 100 · 0.5 + 0.5; otherwise that entry of the decal.pck root +0x84 list.
+            let load_hud_color = || -> Result<Option<[f32; 4]>> {
+                let Some(cfg) = cfg.as_ref() else { return Ok(None) };
+                let idx = cfg.f32("HudColor", 0.0) as i32;
+                if idx == 255 || idx == -1 {
+                    let c = mc3_assets::vinyl::color_wheel(cfg.f32("HudCustomX", 128.0), cfg.f32("HudCustomY", 128.0), 1.0, true);
+                    return Ok(Some([c[0], c[1], c[2], cfg.f32("HudCustomA", 100.0) / 100.0 * 0.5 + 0.5]));
+                }
+                let dir = assets.join("resources").join("vehicle");
+                let packs = mc3_assets::vinyl::VinylPacks::new(std::fs::read(dir.join("decal.pck"))?, std::fs::read(dir.join("decal.ppf"))?)?;
+                Ok(packs.color_list(0x84)?.colors.get(idx as usize).map(|c| c.0))
+            };
+            match load_hud_color() {
+                Ok(Some(c)) => game.hud_color = c,
+                Ok(None) => {}
+                Err(e) => log::warn!("hud colour: {e:#}"),
+            }
             match load_neon() {
                 Ok(Some((n, tex))) => {
                     log::info!("neon: {:?}", n);
@@ -1950,6 +1971,10 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
         input.gear = s.trans.gear as i32;
     }
     input.damage = c.health.as_ref().map_or(0.0, |h| h.fraction());
+    if let Some(n) = &c.nitro {
+        input.nitro = hud::NitroHud { max_held: n.max_held, charges: n.charges, burn: n.active.then_some(n.timer) };
+    }
+    input.hud_color = game.hud_color;
     input.clock = game.clock;
     hud.sprites(width as f32, height as f32, input)
 }

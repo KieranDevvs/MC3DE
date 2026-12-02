@@ -155,6 +155,78 @@ impl DamageRing {
     }
 }
 
+/// The nitro bar (hudNitro, manager +0x44, anchor 0; setup FUN_0028AE88, draw FUN_0028B018): one `hud_turbo_nitrobars`
+/// sprite whose height shows f = min(charges, 5) plus the burn left while firing (nitro +0x12 / +0x1C), drawn when the
+/// nitro has ever held a charge (+0x0E > 0) and car +0x14C bit 3 is clear. With the `SinglePlayer` block of
+/// `nitro.hudnitroshared` (W, H, X, Y, BarOffsetFromBottom O, BarActualHeightInPixels B) and the view scale s (no
+/// `nitro_views_1` file: the constructor's 1.0, FUN_0028B5E8): screen x Pos.x .. Pos.x + W, y Pos.y + (O − f·B)·s ..
+/// Pos.y + O·s; texels u X .. X + W, v Y + O + f·B (top) .. Y + O (bottom). Its colour is the HUD colour the manager
+/// hands every element (FUN_00271E30 → vt+0x3C): RGB as given, alpha halved twice on the way to the sprite.
+struct NitroBar {
+    texture: UiTexture,
+    size: (f32, f32),
+    pos: (f32, f32),
+    scale: f32,
+    /// W, H, X, Y, O, B.
+    seg: [f32; 6],
+}
+
+impl NitroBar {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Result<NitroBar> {
+        let dir = tune_dir.join("hud").join("dynamic");
+        let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
+        let hud = tune("hud_1_player_game-player_0.hudhud")?;
+        let inst = tune("nitro_1_player_game-player_0.hudnitro")?;
+        let shared = tune("nitro.hudnitroshared")?;
+        let scale = Tune::load(dir.join("nitro_views_1.hudnitrosharednumviewports")).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
+        let png = hud_dir.join("hud_turbo_nitrobars.png");
+        let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let (w, h) = img.dimensions();
+        let (ax, ay) = anchor(&hud, "speedometer");
+        let k = |n: &str| shared.f32(&format!("SinglePlayer.{n}"), 0.0);
+        Ok(NitroBar {
+            texture: ui.add_texture(device, queue, w, h, &img),
+            size: (w as f32, h as f32),
+            pos: (ax + inst.f32("PosX", 0.0), ay + inst.f32("PosY", 0.0)),
+            scale,
+            seg: [k("Segment_Width"), k("Segment_Height"), k("Segment_NitrBar_X"), k("Segment_NitroBar_Y"), k("BarOffsetFromBottom"), k("BarActualHeightInPixels")],
+        })
+    }
+
+    fn draw(&self, sx: f32, sy: f32, nitro: &NitroHud, hud_color: [f32; 4], out: &mut Vec<Sprite>) {
+        if nitro.max_held <= 0 {
+            return;
+        }
+        let f = nitro.charges.min(5) as f32 + nitro.burn.unwrap_or(0.0);
+        let [w, _h, x, y, o, b] = self.seg;
+        let (tw, th) = self.size;
+        let (px, py) = (self.pos.0.trunc(), self.pos.1.trunc());
+        let s = self.scale;
+        let (y0, y1) = ((py + (o - f * b) * s).trunc(), (py + o * s).trunc());
+        // Alpha: byte (a·255 + 1) >> 1 (FUN_00271E30), / 255 (vt+0x3C), then the sprite's (a·255 + 1) >> 1 of 0x80.
+        let a1 = (((hud_color[3] * 255.0) as i32 & 0xFF) + 1) >> 1;
+        let a3 = (a1 + 1) >> 1;
+        out.push(Sprite {
+            texture: self.texture,
+            dst: [px * sx, y0 * sy, w * sx, (y1 - y0) * sy],
+            uv: [x / tw, (y + o + f * b) / th, (x + w) / tw, (y + o) / th],
+            color: [hud_color[0], hud_color[1], hud_color[2], a3 as f32 / 128.0],
+            corners: None,
+            mask: None,
+        });
+    }
+}
+
+/// The nitro state the bar reads (car +0x180).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NitroHud {
+    /// +0x0E, +0x12.
+    pub max_held: i32,
+    pub charges: i32,
+    /// +0x1C while firing.
+    pub burn: Option<f32>,
+}
+
 /// Field names of one gauge class.
 struct GaugeKeys {
     inst: &'static str,
@@ -572,6 +644,9 @@ pub struct HudInput {
     /// The car's damage fraction (damage object +0x24 / vehDamage MaxDamage) and the game clock, for the damage meter.
     pub damage: f32,
     pub clock: f32,
+    /// The nitro (car +0x180) and the HUD colour (FUN_00271E30: the carcfg's `HudColor`).
+    pub nitro: NitroHud,
+    pub hud_color: [f32; 4],
 }
 
 pub struct Hud {
@@ -582,6 +657,7 @@ pub struct Hud {
     gear: Option<Gear>,
     local_map: Option<LocalMap>,
     damage_ring: Option<DamageRing>,
+    nitro_bar: Option<NitroBar>,
 }
 
 impl Hud {
@@ -597,7 +673,8 @@ impl Hud {
             .map_err(|e| log::warn!("vehicle.lst: {e}"))
             .unwrap_or_default();
         let damage_ring = DamageRing::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("damage meter: {e:#}")).ok();
-        Hud { speedometer, tachometer, gear, local_map, classes, damage_ring }
+        let nitro_bar = NitroBar::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("nitro bar: {e:#}")).ok();
+        Hud { speedometer, tachometer, gear, local_map, classes, damage_ring, nitro_bar }
     }
 
     /// Sprites for a `width` x `height` window, in the HUD manager's per-frame draw order (each element's vt+0x30,
@@ -608,6 +685,10 @@ impl Hud {
         // The per-frame draw starts with the damage meter (+0x3C at 0x2724AC), before +0x24 and the +0x40.. list.
         if let Some(r) = &self.damage_ring {
             r.draw(sx, sy, car.damage, car.clock, &mut out);
+        }
+        // +0x24, +0x40 (not ported), then the nitro bar +0x44.
+        if let Some(n) = &self.nitro_bar {
+            n.draw(sx, sy, &car.nitro, car.hud_color, &mut out);
         }
         if let Some(g) = &self.tachometer {
             // FUN_00298A78: dial by max RPM ≤ 7000 → hud_tac_1, ≤ 9000 → _2, ≤ 10000 → _4, else _3 (vehicle class 6,

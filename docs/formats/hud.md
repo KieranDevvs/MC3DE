@@ -77,6 +77,21 @@ stretched to the display.
   transformed by T(−Center·scale) · R(angle) · T(Pos) (FUN_0023F838 rows (c, s, 0), (−s, c, 0)). Normal alpha blend.
   Ported (`hud.rs` `DamageRing`).
 
+## Nitro bar (hudNitro, manager +0x44, vtable 0x626188; setup FUN_0028AE88, draw FUN_0028B018)
+
+- Instance `nitro_<p>_player_game-player_<n>.hudnitro` (PosX/PosY, anchor 0), shared `nitro.hudnitroshared` (the
+  `SinglePlayer.` block at shared +0x10 for one view, `MultiPlayer.` at +0x28: W, H, X, Y, BarOffsetFromBottom O,
+  BarActualHeightInPixels B), view scale `nitro_views_<n>` (+0x10; no `_views_1`, so 1.0 from FUN_0028B5E8),
+  texture `hud_turbo_nitrobars` (256×256: three arcs and two icons; the single-player region is the third arc).
+- Drawn when car +0x14C bit 3 is clear and the nitro (car +0x180) has held a charge (+0x0E > 0): f = min(+0x12, 5),
+  plus the burn +0x1C while firing (+0x20). One sprite (FUN_0052AFB0): x Pos.x .. Pos.x + W, y Pos.y + (O − f·B)·s ..
+  Pos.y + O·s, u X .. X + W, v Y + O + f·B .. Y + O. Bytes +0x30 / +0x31 track the last count for a flash (no draw).
+- Colour: the element colour +0x40, set through vt+0x3C (FUN_0028AF50: bytes / 255) by the manager's colour pass
+  FUN_00271E30 for every element: the HUD colour, the car config's `HudColor` (+0xAB) entry of the decal.pck root
+  +0x84 colour list (FUN_002CC400), or for −1 the colour wheel FUN_00326D88(HudCustomX, HudCustomY, 1, clamp) with
+  alpha HudCustomA / 100 · 0.5 + 0.5; team races override it (red 0.7 / 0.3 / 0.3, blue 0.21 / 0.35 / 0.75). The
+  alpha goes to the element as (a·255 + 1) >> 1 and to the sprite halved again. Ported (`hud.rs` `NitroBar`).
+
 ## Tachometer (hudDamage; setup FUN_00298A78, draw FUN_00298E28)
 
 - Instance tune `tachometer_<p>_player_game-player_<n>.huddamage` (PosX/PosY), shared `tachometer.huddamageshared`

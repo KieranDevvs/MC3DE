@@ -1241,7 +1241,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] V-05 Nitrous, slipstream, burnout, wheelies/stoppies (bikes), two-wheel driving, hydraulics (started: the
       nitro is car +0x180 (`vehZone`, tune = car-sim tune +0x80, NitrosMax charges refilled by the car reset) and is
       ported (`carsim::nitro`: NITRO fires a charge, the push along the car for NitroBoostTime, the chase camera's
-      FOV add; abilities.md "Run-time object"); the car +0x184 object traced in vehicle-physics.md "Nitrous" is the
+      FOV add; abilities.md "Run-time object"; its HUD bar and the HUD colour are ported, hud.md "Nitro bar"); the car +0x184 object traced in vehicle-physics.md "Nitrous" is the
       slipstream turbo, which charges only by drafting another vehicle (FUN_002E0B20) and waits for AI-02 / AI-03;
       two-wheel driving is the ported arcade lean (GU-17))
 - [ ] V-06 Special abilities: Agro, Roar, Zone (time slow)
