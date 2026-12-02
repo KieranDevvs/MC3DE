@@ -28,8 +28,13 @@ slots "Memory Card Slot 1 / 2", and addresses files as `%d:%d:/%s/` (port, slot,
 directory holds `icon.sys` (magic `PS2D`) and the icon `%s.ico`, made from `psx2icon` `.psi` (psx2icon.md); `/*`
 lists a card. FUN_00236E20 is one step of its state machine (DAT_00615A48): 0x82 → 0x83 formats `/<dir>/icon.sys`
 into 0x70F850 and checks it with FUN_002376A8; if absent (result ≠ 1) 0x84 checks `/<dir>` (0x640C38); the outcome
-goes to DAT_0070F840 (1 found, −999 / other errors). The directory name comes from PTR_DAT_00615A4C, empty in the
-file (0x640BC6) and set at run time (not traced).
+goes to DAT_0070F840 (1 found, −999 / other errors). The directory name comes from PTR_DAT_00615A4C, set by FUN_00235778
+(callers: the GetDir entry's name +0x20, 0x1AFE38; the manager's name buffer +0x293E0, 0x1B03C8; and FUN_001AFF48,
+which copies a name there with `%s`). **Save directory names** (FUN_001AFF90, 0x63A2B3 `%s%s%s`): the region
+prefix (FUN_004B69C0 on DAT_00619AF4: `BA` US, `BE` Europe, `BI` Japan) + the product code (FUN_004B6830:
+`SLUS-21355`, `SLES-53717`, `SLPM-21029`) + a run-time name (DAT_006E0680, the same string the career log path uses;
+the profile name, not traced), at most 32 characters: e.g. `BESLES-53717<name>` on this PAL disc. The front end also
+sets the fixed name `startsaving` (0x654CAA, 0x34FF34).
 
 Open: the manager's state machine and its job handlers (the card file names, the career buffer at manager +0x29454 and its layout, any
 checksum), the options block, and the race-editor save.
