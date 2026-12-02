@@ -75,7 +75,26 @@ Total 0x18AD4 = 101,076 bytes. The states around it: 0x65 → card info (0x66 or
     FUN_004C1458(+0x28) = `TimeOfDay` (+0x54), `Weather` (+0x58), `TODTimeSpend` (byte +0x5C),
     `TODTimeAllocated` (byte +0x5D), `AdvanceTriggered` (byte +0x5E) (writers FUN_005D3970 / 0x5D3A60 / 0x5D3428
     / 0x5D0988, the time-of-day state of progress.md "tune.conditions").
-  The rest of the tree (FUN_004C7318, FUN_004D0D00 and below) is not enumerated yet.
+  Writer sizes (the value's bytes; cores 0x5D1B88.. advance by these): u32 = FUN_005D1C50 / 0x5D75E8 / 0x5D3250 /
+  0x5DE300, u16 = FUN_005D22D0 / 0x5D87D8, u8 = FUN_005D3428 / 0x5D0988 / 0x5D3CD0, string (20 bytes) = FUN_005D7610 /
+  0x5D7720. The order (names are labels only):
+  - **FUN_004C7318(career +0x0C)**: `CurrentCareerCity` u32 (+0x50), `CurrentStrictlyCareerCity` u32 (+0x54),
+    `NumOpenRaces` u32 + the open races, `NumPutAsideRaces` u32 + races, `NumHistoricRaces` u32 + races,
+    `NumPreviousRacesCareer` u32 + {`City` u8, `RaceIdx` u16} per race (FUN_004C9788, ring of 30 at +0x928),
+    `NumPreviousRacesTokyo` u32 + the same (ring of 40 at +0x9AC), `NumLongTermRaceInfos` u32 (always 0x280) + entries,
+    `NumOpenHookmen` u32 + entries, `NumLongTermHookmanInfos` u32 (0x28) + 40 × `Beaten` u8, `CurrentCareerOrder` u8
+    (+0xABD), `NumberOfWonRaces` u16 (+0xA70), `NumberOfSkippedRaces` u16 (+0xA72), `NumFillerRacesWon` u32 + entries,
+    `Seed` u32 (+0xAE4), `UniqueRaceIdCounter` u16 (+0xAE8), **`Money` u32 (+0xAC0)**, `AnnounceRace` u8 (+0xC8E),
+    `NumberOfTournamentsBeaten` u32 (0), `AutoXTutorialPlayed` u8 (+0xC8F), `TournamentTutorialPlayed` u8 (+0xC90),
+    the play time (FUN_004BEFD0 on DAT_00614438 / 3600), `NumStats` u32 + per stat FUN_004BF350 {`eId` u32, `sId`
+    u16, `t` u8 (bits 0..2 of +8), `a` u8 (bits 3..5), `v` u32 (+0xC)}, `Collects` u32, `NumCarConfigNames` u32 (12) +
+    12 × `CarConfig` string, `CruiseStartData` string, then FUN_004D2870 (the task flow: `FlowCtrlType` / `FlowCtrlName`
+    strings ×2, `NumRetiredTasks` u32 + {`Type`, `Name`}, `NumRunningTasks` u32 + {`Type`, `Name`}).
+  - **FUN_004D0D00(career +0x10 → +0x20)**: `NumCities` u32 (3), `NumCarClasses` u32 (7), then per city and class
+    `NumRacesBeaten` u8, `NumRacesOpen` u8, `COLastRace` u8 (+0x3C + 7·class).
+  - then `LastPlayerVehicle` / `LastPlayerPerformanceModValue` and the time-of-day fields above.
+  Not yet expanded: the race records inside the open / put-aside / historic / long-term / filler loops and the
+  hookman entries (their writers are called through helpers outside this pass).
 
 Open: the manager's state machine and its job handlers (the card file names, the career buffer at manager +0x29454 and its layout, any
 checksum), the options block, and the race-editor save.
