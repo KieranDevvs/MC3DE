@@ -1,0 +1,138 @@
+//! Tyre surface particles (particles.md "Wheel surface particles"): each wheel in contact emits from its surface's
+//! `ptxindex` birth rules (FUN_001F6128 trigger, FUN_001F6230 emission) into one 128-particle birth-rule system
+//! (FUN_001F5E50), drawn with normal blend (system +0x54 = 0). Its texture `ptx_wheel` is not on the disc, so the
+//! lookup returns the renderer's fallback (DAT_006F4864, FUN_00529118: 8 × 8 texels of (255, 255, 255, 128)): plain
+//! white, so each sprite shows its colour alone (GS modulate: bytes / 128).
+
+use crate::carsim::wheel::Wheel;
+use crate::particles::{BirthRule, BirthSystem};
+use crate::sound::GameRand;
+use glam::Vec3;
+use mc3_assets::tune::Tune;
+use mc3_render::DynTri;
+use std::path::Path;
+
+/// The rules by `ptxindex` (FUN_001F5C80, DAT_00614A28).
+pub const RULES: [&str; 8] = ["dirt", "dust", "grass", "leaf", "smoke", "snow", "splash", "rock"];
+
+pub struct WheelFx {
+    pub rules: Vec<Option<BirthRule>>,
+    pub system: BirthSystem,
+    /// Manager +0x8C / +0x90: the per-slot spawn carry (shared by the wheels).
+    pub carry: [f32; 2],
+}
+
+impl WheelFx {
+    pub fn load(effects: &Path) -> WheelFx {
+        let rules = RULES.iter().map(|n| Tune::load(effects.join(format!("{n}.asbirthrule"))).ok().map(|t| BirthRule::from_tune(&t))).collect();
+        WheelFx { rules, system: BirthSystem::new(128), carry: [0.0; 2] }
+    }
+
+    /// One frame: the trigger per wheel and slot, then the system update.
+    pub fn update(&mut self, wheels: &[Wheel], dt: f32, rand: &mut GameRand) {
+        for w in wheels {
+            if !w.on_ground {
+                continue;
+            }
+            // FUN_001F6128: slot 0 on slip ≥ ptxthreshold.x; slot 1 on slip > 0 and the clamped travel / limit ≥ .y.
+            let t = &w.tune;
+            let travel = w.travel.clamp(-t.travel_extent, t.travel_limit);
+            let ratio = if travel < 0.0 || t.suspension_limit == 0.0 { 0.0 } else { travel / t.suspension_limit };
+            if w.ptx_threshold[0] <= w.skid {
+                self.emit(w, w.ptx_index[0], 0, dt, rand);
+            }
+            if 0.0 < w.skid && w.ptx_threshold[1] <= ratio {
+                self.emit(w, w.ptx_index[1], 1, dt, rand);
+            }
+        }
+        self.system.update(dt);
+    }
+
+    /// FUN_001F6230(manager, wheel, index, slot).
+    fn emit(&mut self, w: &Wheel, index: i16, slot: usize, dt: f32, rand: &mut GameRand) {
+        // Index 6 (splash) goes through the water path instead; ≥ 8 or −1: nothing.
+        if !(0..8).contains(&index) || index == 6 {
+            return;
+        }
+        let Some(rule) = self.rules[index as usize].as_ref() else { return };
+        let (n, p, k, l) = (w.load, w.preload, w.k, w.tune.suspension_limit);
+        let s = if n < p { n / p * 0.25 + 0.25 } else { ((n - p) / (k * l) * 0.5 + 0.5).min(1.0) };
+        let clamp = |v: f32, lim: f32| v.max(-lim.abs()).min(lim.abs());
+        let v = rule.velocity;
+        let lat = w.v_lat + clamp(w.v_lat, v.x);
+        let normal = w.v_normal + clamp(w.spin.abs() * w.radius, v.y);
+        let long = -w.v_long + clamp(-w.v_slip, v.z);
+        let velocity = w.lat_axis * lat + w.normal * normal + w.long_axis * long;
+        let mut position = w.centre - velocity * (2.0 * dt) + Vec3::new(0.0, s * rule.radius, 0.0);
+        self.carry[slot] += s * rule.initial_blast as f32 * dt;
+        let count = self.carry[slot] as i32;
+        self.carry[slot] -= count as f32;
+        if count <= 0 {
+            return;
+        }
+        let mut r = rule.clone();
+        r.velocity = velocity;
+        r.radius = rule.radius * s;
+        for _ in 0..count {
+            r.position = position;
+            self.system.spawn(&r, 1, rand);
+            position += velocity * dt / count as f32;
+        }
+    }
+
+    /// Camera-facing quads (GU-53 shape; the VU drawer FUN_0052CD60 is not traced): ±radius, turned by rotation / 256
+    /// of a turn, colour = the packed bytes / 128 on the white fallback texture.
+    pub fn triangles(&self, right: Vec3, up: Vec3) -> Vec<DynTri> {
+        let mut out = Vec::with_capacity(self.system.particles.len() * 2);
+        for p in &self.system.particles {
+            let a = p.rotation as f32 * (std::f32::consts::TAU / 256.0);
+            let (sn, cs) = a.sin_cos();
+            let (r, u) = ((right * cs + up * sn) * p.radius, (up * cs - right * sn) * p.radius);
+            let q = [p.position - r + u, p.position + r + u, p.position - r - u, p.position + r - u];
+            let c = p.rgba.map(|b| b as f32 / 128.0);
+            let uv = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]];
+            out.push(DynTri { corners: [q[0], q[1], q[2]], uv: [uv[0], uv[1], uv[2]], colors: [c; 3] });
+            out.push(DynTri { corners: [q[2], q[1], q[3]], uv: [uv[2], uv[1], uv[3]], colors: [c; 3] });
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skidding_wheel_emits_its_surface_rule() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/effects");
+        let mut fx = WheelFx::load(&dir);
+        if fx.rules[4].is_none() {
+            return;
+        }
+        let mut w = Wheel::new(crate::carsim::wheel::tests::tune(), false, Vec3::ZERO);
+        w.on_ground = true;
+        // Half the preload: s = 0.5 · 0.25 + 0.25 = 0.375.
+        w.preload = 1000.0;
+        w.load = 500.0;
+        w.ptx_index = [4, -1];
+        w.ptx_threshold = [0.5, 0.5];
+        w.lat_axis = Vec3::X;
+        w.normal = Vec3::Y;
+        w.long_axis = Vec3::Z;
+        let mut rand = GameRand::new(1);
+        // Below the threshold: nothing.
+        w.skid = 0.4;
+        fx.update(std::slice::from_ref(&w), 1.0 / 60.0, &mut rand);
+        assert!(fx.system.particles.is_empty());
+        // Skidding: 0.375 · 64 (smoke `InitialBlast`) = 24 particles a second.
+        w.skid = 1.0;
+        for _ in 0..60 {
+            fx.update(std::slice::from_ref(&w), 1.0 / 60.0, &mut rand);
+        }
+        let n = fx.system.particles.len();
+        assert!((22..=25).contains(&n), "{n}");
+        // The smoke colour bytes (0x63B4D7B4: r 0xB4, g 0xD7, b 0xB4, a 0x63) → / 128.
+        let t = fx.triangles(Vec3::X, Vec3::Y);
+        assert_eq!(t.len(), n * 2);
+    }
+}

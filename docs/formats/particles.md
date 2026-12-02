@@ -280,8 +280,10 @@ Its texture is `ptx_wheel` (the name at 0x63E58B through DAT_00614A00, loaded by
 `ptx_wheel` texture was found in the extracted assets (not in `texture/`, `fx/` or the resource packs) nor in the
 ASSETS.DAT listing. FUN_00521ED0 returns the renderer's fallback texture DAT_006F4864 when a name resolves to
 nothing (after the cache FUN_0042DDA0 and the loaders FUN_005221C8 / PTR_FUN_0061C2B0), so the wheel particles
-are drawn with that fallback; what it holds (created at renderer start-up) is not traced, so the draw is not ported
-yet. The default surface (FUN_003A8FB0, 0x3A9020..0x3A9038) has `ptxindex` −1 / −1 and
+are drawn with that fallback, created at renderer start-up by FUN_00529118: an 8 × 8 texture (FUN_00523138) whose
+64 texels are all (255, 255, 255, 0x80), i.e. plain white at full alpha, so each sprite shows its packed colour alone
+(GS modulate: bytes / 128). Ported (`wheel_fx.rs`): the trigger, emission, update and the draw (GU-53 for the sprite
+shape; rotation taken as rotation / 256 of a turn). The default surface (FUN_003A8FB0, 0x3A9020..0x3A9038) has `ptxindex` −1 / −1 and
 `ptxthreshold` 0.25 / 0.5.
 
 **Draw** (FUN_00451E50): skipped when the system has a culling sphere (centre +0x40, radius +0x3C > 0.0001) that

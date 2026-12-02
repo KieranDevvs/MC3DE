@@ -397,7 +397,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
 - [ ] GU-53 Exhaust nitro sprites (`exhaust.rs`, R-18): the emitters, outlets, spawn counts and texture are traced;
       interim: the VU sprite program (FUN_0031E7D8 / FUN_0031EA20) is not traced, so each sprite is a camera-facing
-      quad of ±radius.x × ±radius.y turned by its angle in the view plane; the colour slot (+0x50) is drawn GS-halved
+      quad of ±radius.x × ±radius.y turned by its angle in the view plane (the tyre particles' VU drawer
+      FUN_0052CD60 likewise, with ±radius and rotation / 256 of a turn); the colour slot (+0x50) is drawn GS-halved
       like the other immediate-mode draws; side exhausts (`UseSideExhaust`) are not selected; the
       flame particles start from the audio side's flame timer (`Backfire::flame_drawn`) one frame late, and the
       smoke's random draw is an extra draw on the shared seed next to the audio's.
@@ -1167,7 +1168,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_00566EC8 is a 32-segment trail effect, not the shadow)
 - [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water) (started: the car exhaust effect is traced, particles.md
       "Car exhaust effect", and its smoke, backfire-flame, nitro and nitro-puff emitters are drawn as additive sprites at the exhaust outlets
-      exported from the bone tags, `exhaust.rs`, GU-53)
+      exported from the bone tags, `exhaust.rs`, GU-53; the tyre surface particles (`ptxindex` birth rules) are
+      ported and drawn on the fallback white texture, `wheel_fx.rs`)
 - [ ] R-19 Skinned meshes (riders, peds, cutscene actors) and car skeleton animation (suspension, wheels spin/steer)
 - [ ] R-20 Damage deformation and detached parts
 - [ ] R-21 Rear-view mirror render, split-screen viewports (2 players)

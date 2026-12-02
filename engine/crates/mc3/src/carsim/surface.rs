@@ -27,6 +27,10 @@ pub struct Surface {
     pub sound: i32,
     /// `SndFx:` (+0x50; its low byte is the tyre-sound effect value).
     pub sndfx: i32,
+    /// `ptxindex:` (+0x44 / +0x46): the wheel particle birth rules for slip and suspension (−1 none).
+    pub ptx_index: [i16; 2],
+    /// `ptxthreshold:` (+0x48 / +0x4C).
+    pub ptx_threshold: [f32; 2],
     /// Material class (+0x04): 2 SURFACE for everything in physicslib. The surface manager's loader FUN_003A9628
     /// builds every file as a SURFACE (FUN_003A8FB0) and FUN_003A3250 skips the file's `type:` value, so a
     /// "type: BASE" file still reads drag/width/height/depth and its sound.
@@ -37,7 +41,7 @@ impl Surface {
     /// The default surface (FUN_003A8FB0, created with the material manager: DAT_00618878 / DAT_0070FA60):
     /// friction 1, elasticity 0.1, drag 0, width 1, height 0, depth 0.
     pub fn default_surface() -> Surface {
-        Surface { name: "default".into(), friction: 1.0, elasticity: 0.1, drag: 0.0, width: 1.0, height: 0.0, depth: 0.0, sound: -1, sndfx: 0, kind: 2 }
+        Surface { name: "default".into(), friction: 1.0, elasticity: 0.1, drag: 0.0, width: 1.0, height: 0.0, depth: 0.0, sound: -1, sndfx: 0, ptx_index: [-1, -1], ptx_threshold: [0.25, 0.5], kind: 2 }
     }
 
     pub fn parse(name: &str, text: &str) -> Surface {
@@ -57,6 +61,8 @@ impl Surface {
                 "depth:" => s.depth = f,
                 "sound:" => s.sound = value.parse().unwrap_or(-1),
                 "SndFx:" => s.sndfx = value.parse().unwrap_or(0),
+                "ptxindex:" => s.ptx_index = [value.parse().unwrap_or(-1), it.next().and_then(|v| v.parse().ok()).unwrap_or(-1)],
+                "ptxthreshold:" => s.ptx_threshold = [f, it.next().and_then(|v| v.parse().ok()).unwrap_or(0.0)],
                 _ => {}
             }
         }

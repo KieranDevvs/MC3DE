@@ -28,6 +28,7 @@ mod cutscene;
 mod markers;
 mod neon;
 mod exhaust;
+mod wheel_fx;
 mod race;
 mod console;
 mod carsim;
@@ -538,6 +539,9 @@ struct Game {
     exhaust_layer: Option<mc3_render::DynLayerId>,
     exhaust_smoke_layer: Option<mc3_render::DynLayerId>,
     nitro_was_firing: bool,
+    /// The tyre surface particles (FUN_001F5E50) and their layer (the white fallback texture).
+    wheel_fx: Option<wheel_fx::WheelFx>,
+    wheel_fx_layer: Option<mc3_render::DynLayerId>,
     debris_texture: Option<(u32, u32, Vec<u8>)>,
     /// The variant's particle fog (F-35, `resources/city/<variant>_fog.pck`) and its texture `fx_particlefog_particle`.
     fog: Option<mc3_assets::fogpack::FogPack>,
@@ -632,6 +636,8 @@ impl Game {
             exhaust_layer: None,
             exhaust_smoke_layer: None,
             nitro_was_firing: false,
+            wheel_fx: None,
+            wheel_fx_layer: None,
             debris_texture: None,
             fog: None,
             fog_texture: None,
@@ -870,6 +876,8 @@ impl Game {
                 let packs = mc3_assets::vinyl::VinylPacks::new(std::fs::read(dir.join("decal.pck"))?, std::fs::read(dir.join("decal.ppf"))?)?;
                 Ok(packs.color_list(0x80)?.colors.get(idx as usize).map(|c| [c.0[0], c.0[1], c.0[2]]))
             };
+            game.wheel_fx = Some(wheel_fx::WheelFx::load(&assets.join("tune").join("effects")));
+            game.layers_dirty = true;
             match load_exhaust() {
                 Ok(Some((mut fx, tex))) => {
                     match nitrous_color() {
@@ -1319,6 +1327,12 @@ impl Game {
             // look-back warpers (`tune/vehicle/{explosion,lookback}.timewarper`) are not ported, so they stay at 1.
             self.time_scale = g.warper.scale.min(1.0);
         }
+        // The tyre surface particles (FUN_001F6128 per wheel, then the system update).
+        if let (Some(fx), Some(car)) = (&mut self.wheel_fx, &self.car) {
+            if let Some(sim) = &car.sim {
+                fx.update(&sim.wheels, dt, &mut self.debris_rand);
+            }
+        }
         // The exhaust effect (FUN_002ED6C8 per frame): the nitro sets +0x92 while firing and +0x91 on its start and end.
         if let (Some(fx), Some(world), Some(car)) = (&mut self.exhaust, &self.world, &self.car) {
             let firing = car.nitro.as_ref().is_some_and(|n| n.active);
@@ -1559,6 +1573,10 @@ impl Game {
                     renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba),
                 )
             });
+            // The tyre particles: normal blend on the fallback texture DAT_006F4864 (8 × 8 of 255, 255, 255, 0x80).
+            self.wheel_fx_layer = self.wheel_fx.as_ref().map(|_| {
+                renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, 8, 8, &[255u8; 8 * 8 * 4])
+            });
             // The smoke has BlendSet 0 (FUN_0052ECB8(0): (Cs − Cd)·As + Cd).
             self.exhaust_smoke_layer = self.exhaust_texture.as_ref().map(|(w, h, rgba)| {
                 renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba)
@@ -1688,6 +1706,10 @@ impl Game {
             if let Some(layer) = self.marker_layer {
                 renderer.set_dynamic_triangles(device, layer, &discs);
             }
+        }
+        if let (Some(fx), Some(layer)) = (&self.wheel_fx, self.wheel_fx_layer) {
+            let inv = view.inverse();
+            renderer.set_dynamic_triangles(device, layer, &fx.triangles(inv.x_axis.truncate(), inv.y_axis.truncate()));
         }
         // The exhaust nitro sprites, facing the camera (the view's right / up rows).
         if let (Some(fx), Some(layer)) = (&self.exhaust, self.exhaust_layer) {
