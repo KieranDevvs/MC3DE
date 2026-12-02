@@ -1,0 +1,575 @@
+//! Ambient traffic (AI-02; docs/formats/traffic.md): pools per density row, the area-weighted spawner, the signal
+//! cycle that holds the stop vertices, and the per-car driving (cruise, braking, edge advance). Interim values that
+//! the executable does not give yet are listed under GU-38 in docs/port-checklist.md.
+
+use crate::engine_sound::Lcg;
+use glam::{Mat4, Vec3, Vec4};
+use mc3_assets::roadgraph::RoadGraph;
+use mc3_assets::traffic::{Density, VehicleTune};
+use std::path::Path;
+
+/// The game's frame step (the traffic code runs once per 60 Hz frame).
+const STEP: f32 = 1.0 / 60.0;
+/// Driving constants copied by the traffic init (0x22DB30) from 0x6157EC..0x61580C (traffic.md "Driving constants").
+const GAP_MARGIN: f32 = 3.0; // DAT_006B9EB0
+const STOP_MARGIN: f32 = 1.0; // DAT_006B9EB4
+const STOP_SPEED: f32 = 0.22352; // DAT_006B9EBC (0.5 mph)
+const MAX_SPEED: f32 = 44.704; // DAT_006B9EC0 (100 mph)
+const ACCEL: f32 = 2.68224; // DAT_006B9EC4 (6 mph/s)
+const BRAKE_THRESHOLD: f32 = -1.78816; // DAT_006B9EC8 (−4 mph/s)
+const MAX_DECEL: f32 = -35.7632; // DAT_006B9ECC (−80 mph/s)
+const STOP_RANGE: f32 = 20.0; // 0x6157F8
+/// The packed manager's fields (`<city>_traffic.pck`, identical in all four cities).
+const SPAWN_STEP_M: f32 = 10.0; // +0x60
+const ACTIVE_LIMIT_ONE_PLAYER: usize = 1000; // +0x68
+const SPAWN_ATTEMPTS: usize = 2; // +0x9C
+const CLEARANCE: f32 = 50.0; // +0xA4
+/// Road +0x20 (FUN_005041F0): cars per metre of edge.
+const ROAD_DENSITY: f32 = 0.08;
+
+/// GU-38 interim values (not yet traced): the near-view road list of the graph's +0x5C object is taken as the roads
+/// of the routing cells within this radius of the focus, and cars beyond the despawn radius are removed.
+const SPAWN_RADIUS: f32 = 200.0;
+const DESPAWN_RADIUS: f32 = 400.0;
+
+pub struct TrafficModel {
+    pub name: String,
+    pub scene: mc3_assets::Scene,
+    base: Vec<Mat4>,
+    pub id: Option<mc3_render::ModelId>,
+    /// GU-38: the pool's +0x260 / +0x268 / +0x270 / +0x298 lengths are not decoded; half the bound's length stands
+    /// in for all of them.
+    half_length: f32,
+    /// The `.vehicle` tune's `SpeedCoeff` (pool +0x8C); 1 without a tune (Tokyo's va_bus_t, GU-38).
+    speed_coeff: f32,
+    /// Pool size (density column 1) and the first slot of the pool.
+    size: usize,
+    first_slot: usize,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Car {
+    active: bool,
+    pool: usize,
+    edge: u16,
+    next: Option<u16>,
+    /// Curve parameter on the edge (+0xFC).
+    t: f32,
+    /// Speed, m/s (+0xEC).
+    speed: f32,
+    /// +0xC8: drawn once per slot (sim LCG / 32768).
+    offset: f32,
+    position: Vec3,
+    heading: Vec3,
+}
+
+/// A signal controller's run-time state (0x38 in memory; FUN_005071B0 reset, FUN_005073F8 update).
+#[derive(Clone, Debug)]
+struct Controller {
+    timer: f32,
+    /// +0x10: true when the stage that ends next is green.
+    green_ends: bool,
+    /// +0x08: the current approach (single mode).
+    current: usize,
+    /// +0x26: −1 one approach at a time (1 or 5 signals), else 1 / 2 (which group is green).
+    mode: i8,
+}
+
+pub struct CityTraffic {
+    pub graph: RoadGraph,
+    pub models: Vec<TrafficModel>,
+    density: Density,
+    /// Each road's area index (road byte +0x00: the name's first two `_` parts in the city's area list, else 0).
+    road_area: Vec<usize>,
+    cars: Vec<Car>,
+    /// Edge +0x06 at run time: the cars on each edge.
+    edge_cars: Vec<u16>,
+    signal_state: Vec<u8>,
+    controllers: Vec<Controller>,
+    held: Vec<bool>,
+    rand: Lcg,
+    accumulator: f32,
+}
+
+impl CityTraffic {
+    /// Loads `<assets>/city/<city>/<city>_city.aib`, `<assets>/tune/traffic/<city>/<city>_<time>.density`, each
+    /// pooled vehicle's `<data>/<va>.glb`, bound and `.vehicle` tune. None when the city has no density file.
+    pub fn load(assets: &Path, data: &Path, city: &str, time: &str) -> anyhow::Result<Option<CityTraffic>> {
+        use anyhow::Context;
+        let density_path = assets.join("tune").join("traffic").join(city).join(format!("{city}_{time}.density"));
+        if !density_path.exists() {
+            return Ok(None);
+        }
+        let density = Density::parse(&String::from_utf8_lossy(&std::fs::read(&density_path)?))?;
+        let graph = RoadGraph::load(assets.join("city").join(city).join(format!("{city}_city.aib")))?;
+        let road_area = graph
+            .roads
+            .iter()
+            .map(|r| {
+                let prefix: String = r.name.splitn(3, '_').take(2).collect::<Vec<_>>().join("_");
+                density.areas.iter().position(|a| a.eq_ignore_ascii_case(&prefix)).unwrap_or(0)
+            })
+            .collect();
+        let mut rand = Lcg::default();
+        let mut models = Vec::new();
+        let mut cars = Vec::new();
+        for row in density.vehicles.iter().filter(|v| v.pool_size > 0) {
+            let glb = data.join(format!("{}.glb", row.name));
+            let Ok(mut scene) = mc3_assets::Scene::load(&glb) else {
+                log::warn!("traffic: no model {}", glb.display());
+                continue;
+            };
+            // The bound file is named by the model's `.type` (`bound.bnd`, `root_bound_bound.bnd`, …): the folder's
+            // first `.bnd`.
+            let dir = assets.join("vehicle").join(&row.name).join("bound");
+            let bnd = std::fs::read_dir(&dir)
+                .with_context(|| format!("reading {}", dir.display()))?
+                .flatten()
+                .map(|e| e.path())
+                .find(|p| p.extension().is_some_and(|x| x == "bnd"))
+                .with_context(|| format!("no .bnd in {}", dir.display()))?;
+            let text = std::fs::read_to_string(&bnd).with_context(|| format!("reading {}", bnd.display()))?;
+            let (lo, hi) = mc3_assets::train::bound_box(&text).context("bound without vertices")?;
+            let tune = assets.join("tune").join("traffic").join(format!("{}.vehicle", row.name));
+            let speed_coeff = std::fs::read(&tune)
+                .ok()
+                .and_then(|t| VehicleTune::parse(&String::from_utf8_lossy(&t)).ok())
+                .map_or(1.0, |t| t.speed_coeff);
+            let size = row.pool_size as usize;
+            let base: Vec<Mat4> = scene.instances.iter().map(|i| i.transform).collect();
+            let one = std::mem::take(&mut scene.instances);
+            scene.instances = (0..size).flat_map(|_| one.iter().cloned()).collect();
+            let first_slot = cars.len();
+            let pool = models.len();
+            // The slot constructor (FUN_002234A8) draws +0xC8 once per slot.
+            cars.extend((0..size).map(|_| Car { pool, offset: rand.next01(), ..Default::default() }));
+            models.push(TrafficModel { name: row.name.clone(), scene, base, id: None, half_length: (hi.z - lo.z) * 0.5, speed_coeff, size, first_slot });
+        }
+        let edge_cars = vec![0; graph.edges.len()];
+        let signal_state = graph.signals.iter().map(|s| s.state).collect();
+        let controllers = graph
+            .controllers
+            .iter()
+            .map(|c| Controller { timer: -1000.0, green_ends: true, current: 0, mode: if matches!(c.signals.len(), 1 | 5) { -1 } else { 1 } })
+            .collect();
+        let held = vec![false; graph.vertices.len()];
+        log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
+        Ok(Some(CityTraffic { graph, models, density, road_area, cars, edge_cars, signal_state, controllers, held, rand, accumulator: 0.0 }))
+    }
+
+    /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
+    /// car's position, an obstacle for spawning.
+    pub fn tick(&mut self, dt: f32, focus: Vec3, player: Option<Vec3>) {
+        self.accumulator = (self.accumulator + dt).min(0.25);
+        while self.accumulator >= STEP {
+            self.accumulator -= STEP;
+            self.update_signals(STEP);
+            self.spawn(focus, player);
+            for i in 0..self.cars.len() {
+                if self.cars[i].active {
+                    self.drive(i, STEP, focus);
+                }
+            }
+        }
+    }
+
+    /// FUN_005073F8 per controller, then the held vertices (FUN_00502658: a signal's vertices while its state has a
+    /// bit of 0x0B).
+    fn update_signals(&mut self, dt: f32) {
+        use mc3_assets::roadgraph::signal_state::{AMBER, GREEN, RED, RED_HOLD};
+        for (c, ctl) in self.controllers.iter_mut().zip(&self.graph.controllers) {
+            c.timer -= dt;
+            if c.timer > 0.0 || ctl.green < 0.0 || ctl.signals.is_empty() {
+                continue;
+            }
+            let sig = |k: usize| ctl.signals[k] as usize;
+            let n = ctl.signals.len();
+            if c.mode < 0 {
+                if c.green_ends {
+                    for k in 0..n {
+                        self.signal_state[sig(k)] = if k == c.current { AMBER } else { RED_HOLD };
+                    }
+                    c.timer = ctl.amber;
+                } else {
+                    c.current = (c.current + 1) % n;
+                    for k in 0..n {
+                        self.signal_state[sig(k)] = if k == c.current { GREEN } else { RED };
+                    }
+                    c.timer = ctl.green;
+                }
+            } else {
+                // Groups: signals 0 and 1 against the rest (2 signals: 0 against 1); mode 1 = the first group green.
+                let in_first = |k: usize| if n == 2 { k == 0 } else { k < 2 };
+                let first_green = c.mode == 1;
+                if c.green_ends {
+                    for k in 0..n {
+                        self.signal_state[sig(k)] = if in_first(k) == first_green { AMBER } else { RED_HOLD };
+                    }
+                    c.timer = ctl.amber;
+                } else {
+                    c.mode = if first_green { 2 } else { 1 };
+                    for k in 0..n {
+                        self.signal_state[sig(k)] = if in_first(k) == !first_green { GREEN } else { RED };
+                    }
+                    c.timer = ctl.green;
+                }
+            }
+            c.green_ends = !c.green_ends;
+        }
+        self.held.iter_mut().for_each(|h| *h = false);
+        for (s, state) in self.graph.signals.iter().zip(&self.signal_state) {
+            if state & (RED | AMBER | RED_HOLD) != 0 {
+                for &v in &s.vertices {
+                    if let Some(h) = self.held.get_mut(v as usize) {
+                        *h = true;
+                    }
+                }
+            }
+        }
+    }
+
+    fn active_count(&self) -> usize {
+        self.cars.iter().filter(|c| c.active).count()
+    }
+
+    /// FUN_0021C4A0 / FUN_0021B6C8: while the active cars are under the limit, up to +0x9C roads near the focus are
+    /// tried, each with an area-weighted pool (FUN_0021AFE0) and a placement on the road (FUN_0021B980).
+    fn spawn(&mut self, focus: Vec3, player: Option<Vec3>) {
+        if self.active_count() >= ACTIVE_LIMIT_ONE_PLAYER || self.models.is_empty() {
+            return;
+        }
+        let roads = self.near_roads(focus);
+        if roads.is_empty() {
+            return;
+        }
+        let start = self.rand.next() as usize % roads.len();
+        let mut attempts = 0;
+        for k in 0..roads.len() {
+            if attempts >= SPAWN_ATTEMPTS {
+                break;
+            }
+            let road = roads[(start + k) % roads.len()];
+            let Some(pool) = self.pick_pool(self.road_area[road as usize]) else { return };
+            attempts += 1;
+            self.place_on_road(pool, road, focus, player);
+        }
+    }
+
+    /// GU-38: the roads of the routing cells within SPAWN_RADIUS of the focus.
+    fn near_roads(&self, focus: Vec3) -> Vec<u16> {
+        let r = &self.graph.routing;
+        let step = r.cell_size.max(1) as f32;
+        let n = (SPAWN_RADIUS / step).ceil() as i32;
+        let mut roads: Vec<u16> = Vec::new();
+        for dz in -n..=n {
+            for dx in -n..=n {
+                let p = focus + Vec3::new(dx as f32 * step, 0.0, dz as f32 * step);
+                for &road in r.roads_near(p) {
+                    if !roads.contains(&road) && (road as usize) < self.graph.roads.len() && self.graph.roads[road as usize].kind != 3 {
+                        roads.push(road);
+                    }
+                }
+            }
+        }
+        roads
+    }
+
+    /// FUN_0021B070 then FUN_0021AFE0's fallback.
+    fn pick_pool(&self, area: usize) -> Option<usize> {
+        let active = self.active_count();
+        let in_use = |p: usize| (0..self.models[p].size).filter(|&i| self.cars[self.models[p].first_slot + i].active).count();
+        let mut best: Option<(f32, usize)> = None;
+        for (p, m) in self.models.iter().enumerate() {
+            let w = self.density.vehicles.iter().find(|v| v.name == m.name).and_then(|v| v.weights.get(area)).copied().unwrap_or(0.0);
+            if w <= 0.0 || m.size == 0 {
+                continue;
+            }
+            let share = if active > 0 { in_use(p) as f32 / active as f32 } else { 0.0 };
+            let score = w - share;
+            if best.is_none_or(|(b, _)| score > b) {
+                best = Some((score, p));
+            }
+        }
+        if let Some((_, p)) = best
+            && in_use(p) < self.models[p].size
+        {
+            return Some(p);
+        }
+        (0..self.models.len()).filter(|&p| in_use(p) < self.models[p].size).max_by_key(|&p| self.models[p].size - in_use(p))
+    }
+
+    /// FUN_0021B980 / FUN_0021BC88 / FUN_0021B308 / FUN_0021C6B0.
+    fn place_on_road(&mut self, pool: usize, road: u16, focus: Vec3, player: Option<Vec3>) -> bool {
+        let r = &self.graph.roads[road as usize];
+        let n = r.edges.len();
+        if n == 0 {
+            return false;
+        }
+        let first = self.rand.next() as usize % (n + 1);
+        for k in 0..n {
+            let edge = r.edges[(first + k) % n];
+            let e = &self.graph.edges[edge as usize];
+            if e.flags & 2 != 0 {
+                continue;
+            }
+            if (r.kind == 4 || r.kind == 5) && e.right_lane().is_none() && e.left_lane().is_some() {
+                continue;
+            }
+            if self.edge_cars[edge as usize] as f32 >= e.length() * ROAD_DENSITY {
+                continue;
+            }
+            let half = self.models[pool].half_length;
+            let tries = ((e.length() / SPAWN_STEP_M) + 1.0) as usize;
+            let step = 0.8 / tries as f32;
+            let mut t = (self.rand.next01()).max(0.1);
+            for _ in 0..tries.min(16) {
+                t += step;
+                if t > 0.9 {
+                    t = 0.1;
+                }
+                let p = self.graph.edge_point(edge, t);
+                if p.distance(focus) > SPAWN_RADIUS {
+                    continue;
+                }
+                let blocked = player.is_some_and(|q| p.distance(q) < half + CLEARANCE)
+                    || self.cars.iter().any(|c| c.active && c.position.distance(p) < half + self.models[c.pool].half_length + CLEARANCE.min(2.0 * half));
+                if blocked {
+                    continue;
+                }
+                return self.start(pool, edge, t);
+            }
+        }
+        false
+    }
+
+    /// FUN_00224748: a free car of the pool onto the edge at t; refused when the edge has no next edge.
+    fn start(&mut self, pool: usize, edge: u16, t: f32) -> bool {
+        let m = &self.models[pool];
+        let Some(slot) = (m.first_slot..m.first_slot + m.size).find(|&i| !self.cars[i].active) else { return false };
+        let Some(next) = self.next_edge(edge) else { return false };
+        let c = &mut self.cars[slot];
+        c.active = true;
+        c.edge = edge;
+        c.next = Some(next);
+        c.t = t;
+        c.speed = STOP_SPEED * 4.0;
+        self.edge_cars[edge as usize] += 1;
+        self.pose(slot);
+        true
+    }
+
+    /// FUN_00224D70: the outgoing edge of the end vertex with the most free capacity.
+    fn next_edge(&self, edge: u16) -> Option<u16> {
+        let e = &self.graph.edges[edge as usize];
+        let v = &self.graph.vertices[e.to as usize];
+        let range = v.first_edge..v.first_edge + v.edge_count as u16;
+        if v.edge_count == 1 {
+            return Some(v.first_edge);
+        }
+        let usable = |k: u16| self.graph.edges[k as usize].flags & 0x22 == 0;
+        range
+            .clone()
+            .filter(|&k| usable(k))
+            .max_by(|&a, &b| {
+                let free = |k: u16| self.graph.edges[k as usize].length() * ROAD_DENSITY - self.edge_cars[k as usize] as f32;
+                free(a).total_cmp(&free(b))
+            })
+            .or_else(|| range.clone().find(|&k| self.graph.edges[k as usize].flags & 0x20 == 0))
+    }
+
+    fn tangent(&self, edge: u16, t: f32) -> Vec3 {
+        let (a, b) = self.graph.edge_coefficients(edge);
+        let e = &self.graph.edges[edge as usize];
+        let c = self.graph.vertices[e.from as usize].tangent * e.length();
+        t * (3.0 * t * a + 2.0 * b) + c
+    }
+
+    /// FUN_00224418: forward = −tangent; position = the curve point − tangent × pool +0x298 (GU-38: half length).
+    fn pose(&mut self, i: usize) {
+        let (edge, t, pool) = (self.cars[i].edge, self.cars[i].t, self.cars[i].pool);
+        let dir = self.tangent(edge, t).try_normalize().unwrap_or(Vec3::Z);
+        let p = self.graph.edge_point(edge, t);
+        let half = self.models[pool].half_length;
+        let c = &mut self.cars[i];
+        c.heading = dir;
+        c.position = p - dir * half;
+    }
+
+    fn remove(&mut self, i: usize) {
+        let e = self.cars[i].edge as usize;
+        self.edge_cars[e] = self.edge_cars[e].saturating_sub(1);
+        self.cars[i].active = false;
+    }
+
+    /// FUN_00226C80: braking behind the car ahead (FUN_00225750), cruise / stop lines (FUN_00225A08), advance
+    /// (FUN_00225C98) and pose.
+    fn drive(&mut self, i: usize, dt: f32, focus: Vec3) {
+        if self.cars[i].position.distance(focus) > DESPAWN_RADIUS {
+            self.remove(i);
+            return;
+        }
+        let (edge, next, pool) = (self.cars[i].edge, self.cars[i].next, self.cars[i].pool);
+        let half = self.models[pool].half_length;
+        let mut braking = false;
+        // GU-38: the obstacle is the nearest traffic car ahead on the same or the next edge (FUN_002251B0 untraced).
+        let pos = self.cars[i].position;
+        let head = self.cars[i].heading;
+        let obstacle = self
+            .cars
+            .iter()
+            .enumerate()
+            .filter(|(j, c)| *j != i && c.active && (c.edge == edge || Some(c.edge) == next) && (c.position - pos).dot(head) > 0.0)
+            .map(|(_, c)| (c.position.distance_squared(pos), self.models[c.pool].half_length))
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((d2, r)) = obstacle {
+            let v = self.cars[i].speed;
+            if v > 0.0 {
+                let g = d2.sqrt() - half - r - GAP_MARGIN;
+                let mut a = if g > 1.0 { -0.5 * v * v / g } else { MAX_DECEL };
+                if a < BRAKE_THRESHOLD {
+                    a = a.max(MAX_DECEL);
+                    braking = true;
+                    let c = &mut self.cars[i];
+                    c.speed += a * dt;
+                    if c.speed < STOP_SPEED {
+                        c.speed = 0.0;
+                    }
+                }
+            }
+        }
+        if !braking {
+            self.cruise(i, dt);
+        }
+        self.advance(i, dt);
+    }
+
+    fn cruise(&mut self, i: usize, dt: f32) {
+        let c = &self.cars[i];
+        let e = &self.graph.edges[c.edge as usize];
+        let road = &self.graph.roads[e.road as usize];
+        let half = self.models[c.pool].half_length;
+        if road.kind != 1 && road.kind != 5 {
+            let stop = if self.held[e.to as usize] {
+                Some(e.to)
+            } else {
+                c.next.filter(|&n| self.graph.edges[n as usize].road == e.road && self.held[self.graph.edges[n as usize].to as usize]).map(|n| self.graph.edges[n as usize].to)
+            };
+            if let Some(v) = stop {
+                let vp = self.graph.vertices[v as usize].position;
+                let d = Vec3::new(vp.x - c.position.x, 0.0, vp.z - c.position.z).length();
+                let gap = d - half - STOP_MARGIN;
+                if gap > 0.0 && gap < STOP_RANGE {
+                    let a = -0.5 * c.speed * c.speed / gap;
+                    if a >= MAX_DECEL {
+                        let c = &mut self.cars[i];
+                        c.speed += a * dt;
+                        if c.speed < STOP_SPEED {
+                            c.speed = 0.0;
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+        // FUN_00223C80 × FUN_00223D40: the edge speeds lerped by t, ± 5 m/s per car, × SpeedCoeff.
+        let speed_of = |k: u16| self.graph.edges[k as usize].unknown_04[0] as i16 as f32 * 0.1;
+        let base = match c.next {
+            Some(n) => (1.0 - c.t) * speed_of(c.edge) + c.t * speed_of(n),
+            None => speed_of(c.edge),
+        };
+        let target = (base + c.offset * 10.0 - 5.0) * self.models[c.pool].speed_coeff;
+        let c = &mut self.cars[i];
+        if c.speed < target - 0.44704 {
+            c.speed = (c.speed + ACCEL * dt).min(MAX_SPEED);
+        } else if c.speed > target {
+            c.speed = (c.speed + BRAKE_THRESHOLD * dt).max(0.0);
+        }
+    }
+
+    fn advance(&mut self, i: usize, dt: f32) {
+        if self.cars[i].speed == 0.0 {
+            return;
+        }
+        let (edge, t) = (self.cars[i].edge, self.cars[i].t);
+        let dist = self.cars[i].speed * dt;
+        let mut nt = t + dist / self.tangent(edge, t).length().max(1e-3);
+        if nt >= 1.0 {
+            let Some(next) = self.cars[i].next else {
+                self.remove(i);
+                return;
+            };
+            // The remainder carries onto the next edge in metres (GU-38: +0x140's scale).
+            let rest = (nt - 1.0) * self.graph.edges[edge as usize].length();
+            self.edge_cars[edge as usize] = self.edge_cars[edge as usize].saturating_sub(1);
+            self.edge_cars[next as usize] += 1;
+            nt = rest / self.graph.edges[next as usize].length().max(1e-3);
+            let after = self.next_edge(next);
+            let c = &mut self.cars[i];
+            c.edge = next;
+            c.next = after;
+            if after.is_none() {
+                self.remove(i);
+                return;
+            }
+        }
+        self.cars[i].t = nt.min(1.0);
+        self.pose(i);
+    }
+
+    /// Instance transforms per model (inactive slots collapse to zero).
+    pub fn instance_transforms(&self, model: usize) -> Vec<Mat4> {
+        let m = &self.models[model];
+        (m.first_slot..m.first_slot + m.size)
+            .flat_map(|i| {
+                let c = &self.cars[i];
+                let world = if c.active { basis(c.heading, c.position) } else { Mat4::ZERO };
+                m.base.iter().map(move |b| if c.active { world * *b } else { Mat4::ZERO })
+            })
+            .collect()
+    }
+
+    pub fn active_cars(&self) -> usize {
+        self.active_count()
+    }
+}
+
+/// FUN_002410D8 (as the trains): z axis = −`dir`, x horizontal, y = z × x.
+fn basis(dir: Vec3, origin: Vec3) -> Mat4 {
+    let z = (-dir).try_normalize().unwrap_or(Vec3::Z);
+    let x = Vec3::new(z.z, 0.0, -z.x).try_normalize().unwrap_or(Vec3::X);
+    let y = z.cross(x);
+    Mat4::from_cols(x.extend(0.0), y.extend(0.0), z.extend(0.0), Vec4::new(origin.x, origin.y, origin.z, 1.0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Atlanta midnight: traffic spawns around a road position and keeps to the road graph.
+    #[test]
+    fn atlanta_traffic_spawns_and_drives() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
+        let loaded = CityTraffic::load(&root.join("assets"), &root.join("engine"), "atlanta", "midnight");
+        if let Err(e) = &loaded {
+            panic!("{e:#}");
+        }
+        let Ok(Some(mut t)) = loaded else { return };
+        assert!(!t.models.is_empty());
+        let focus = t.graph.edge_point(t.graph.roads.iter().find(|r| r.kind == 0 && !r.edges.is_empty()).unwrap().edges[0], 0.5);
+        for _ in 0..600 {
+            t.tick(STEP, focus, None);
+        }
+        eprintln!("active {} of {}", t.active_cars(), t.cars.len());
+        for c in t.cars.iter().filter(|c| c.active).take(5) {
+            eprintln!("  edge {} t {:.2} v {:.1} at {:?} focus {:?}", c.edge, c.t, c.speed, c.position, focus);
+        }
+        assert!(t.active_cars() > 0, "no traffic spawned");
+        for c in t.cars.iter().filter(|c| c.active) {
+            assert!(c.t >= 0.0 && c.t <= 1.0);
+            assert!(c.speed >= 0.0 && c.speed <= MAX_SPEED);
+            assert!(c.position.is_finite());
+        }
+        let moving = t.cars.iter().filter(|c| c.active && c.speed > 1.0).count();
+        assert!(moving > 0, "traffic does not move");
+    }
+}

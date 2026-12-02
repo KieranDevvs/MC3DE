@@ -439,6 +439,11 @@ impl Lcg {
     pub fn new(seed: u32) -> Lcg {
         Lcg(Some(seed))
     }
+    /// One step: `(seed >> 16) & 0x7FFF` (the game's `rand % n` draws on this seed).
+    pub fn next(&mut self) -> u32 {
+        (self.next01() * 32768.0) as u32
+    }
+
     pub fn next01(&mut self) -> f32 {
         let step = |s: u32| s.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
         let seed = match &mut self.0 {

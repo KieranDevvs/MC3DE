@@ -41,6 +41,7 @@ mod particlefog;
 mod particles;
 mod props;
 mod reflectors;
+mod traffic;
 mod trains;
 mod vehicle;
 mod wheel_sound;
@@ -376,6 +377,8 @@ struct Game {
     car_tune: Option<crate::carsim::tune::CarTune>,
     /// The city's trains (F-43), when it has any and their data is exported.
     trains: Option<trains::CityTrains>,
+    /// The variant's ambient traffic (AI-02), when its density file and models are exported.
+    traffic: Option<traffic::CityTraffic>,
     /// The city's road reflectors (F-44): studs, their model (one instance per stud slot) and its renderer id.
     reflectors: Option<(reflectors::ReflectorField, Scene, Option<ModelId>)>,
     /// The roadside debris (X-19) and its texture (`<c>_shared_particle`, uploaded once per city).
@@ -445,6 +448,7 @@ impl Game {
             car_path: args.car.clone(),
             car_tune: load_car_tune(args),
             trains: None,
+            traffic: None,
             reflectors: None,
             debris: None,
             debris_texture: None,
@@ -463,6 +467,7 @@ impl Game {
         };
         if let Some((city, time, weather)) = game.variant.clone() {
             game.trains = game.load_trains(&city);
+            game.traffic = game.load_traffic(&city, &time);
             game.reflectors = game.load_reflectors(&city).map(|(f, s)| (f, s, None));
             game.load_debris(&city, &time, &weather);
         }
@@ -537,6 +542,7 @@ impl Game {
             self.car_model = Some(renderer.add_model(device, queue, car));
         }
         self.upload_trains(renderer, device, queue);
+        self.upload_traffic(renderer, device, queue);
         self.upload_reflectors(renderer, device, queue);
     }
 
@@ -648,6 +654,27 @@ impl Game {
         }
     }
 
+    fn upload_traffic(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) {
+        if let Some(t) = &mut self.traffic {
+            for m in &mut t.models {
+                m.id = Some(renderer.add_model(device, queue, &m.scene));
+                log::debug!("traffic model {} uploaded: {} instances", m.name, m.scene.instances.len());
+            }
+        }
+    }
+
+    /// The variant's traffic from the extracted assets (`<tune>/..`) and the `va_*` models in the scene folder.
+    fn load_traffic(&self, city: &str, time: &str) -> Option<traffic::CityTraffic> {
+        let assets = std::path::Path::new(self.tune_dir.as_deref()?).parent()?;
+        match traffic::CityTraffic::load(assets, &self.scene_dir, city, time) {
+            Ok(t) => t,
+            Err(e) => {
+                log::warn!("{city}: no traffic: {e:#}");
+                None
+            }
+        }
+    }
+
     /// The city's trains from the extracted assets (`<tune>/..`) and the train models in the scene folder.
     fn load_trains(&self, city: &str) -> Option<trains::CityTrains> {
         let assets = std::path::Path::new(self.tune_dir.as_deref()?).parent()?;
@@ -677,6 +704,14 @@ impl Game {
         self.env = Environment::load(self.tune_dir.as_deref(), &stem);
         let city_changed = self.variant.as_ref().is_none_or(|v| v.0 != city);
         self.variant = Some((city.to_owned(), time.to_owned(), weather.to_owned()));
+        // Traffic follows the city and time of day (the density file is per city and time).
+        for m in self.traffic.iter().flat_map(|t| &t.models) {
+            if let Some(id) = m.id {
+                renderer.set_visible(id, false);
+            }
+        }
+        self.traffic = self.load_traffic(city, time);
+        self.upload_traffic(renderer, device, queue);
         if city_changed && self.world.is_some() {
             // The bodies go with the old world.
             self.props = None;
@@ -887,6 +922,13 @@ impl Game {
         if let Some(t) = &mut self.trains {
             t.tick(dt);
         }
+        if let Some(t) = &mut self.traffic {
+            let car = match (&self.world, &self.car) {
+                (Some(w), Some(c)) => Some(w.physics.bodies[c.chassis].translation()),
+                _ => None,
+            };
+            t.tick(dt, car.unwrap_or(self.fly.position), car);
+        }
         if let Some(d) = &mut self.debris {
             // The player car drives the range test and kicks debris up; without one, the fly camera's position.
             let cars: Vec<debris::Car> = match (&self.world, &self.car) {
@@ -1051,6 +1093,13 @@ impl Game {
                 }
             }
         }
+        if let Some(t) = &self.traffic {
+            for (i, m) in t.models.iter().enumerate() {
+                if let Some(id) = m.id {
+                    renderer.set_instances(queue, id, &t.instance_transforms(i));
+                }
+            }
+        }
         if let Some(model) = self.car_model {
             let pov = self.use_chase && self.chase.as_ref().is_some_and(|c| c.pov.is_some());
             renderer.set_visible(model, !pov);
@@ -1120,6 +1169,11 @@ impl Game {
     }
 
     fn status(&self) -> String {
+        let traffic = self.traffic.as_ref().map(|t| format!(", traffic {}", t.active_cars())).unwrap_or_default();
+        self.car_status() + &traffic
+    }
+
+    fn car_status(&self) -> String {
         match (&self.world, &self.car) {
             (Some(w), Some(c)) => {
                 let p = w.physics.bodies[c.chassis].translation();

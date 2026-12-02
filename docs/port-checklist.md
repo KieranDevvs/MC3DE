@@ -357,6 +357,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       the load-screen clip pick keeps a private seed from the wall clock, because the frontend's per-frame draws
       that advance the seed before the first load are not ported; drawn from the shared seed it would be the same
       clip every launch. The sequence also differs wherever an unported system would have drawn
+- [ ] GU-38 Traffic port interim values (`mc3::traffic`): the pool's +0x260 / +0x268 / +0x270 / +0x298 lengths are not
+      decoded (half the bound's length stands in); the near-view road list (graph +0x5C object) is the routing cells
+      within 200 m of the focus, and cars beyond 400 m are removed (the game's despawn rule is not traced); the
+      obstacle is the nearest traffic car ahead on the same or next edge (FUN_002251B0 untraced); spawn clearance
+      is straight-line to the player and other cars (the along-edge measure and FUN_0023D898 sweep not ported; the
+      view test of FUN_0021BC88 not ported); the run-time edge count is one per car (edge +0x06 counts × 10 in the
+      game's test); the t carry-over at an edge end is in metres (+0x140 not traced); the heading is the curve
+      tangent (the trailing-point heading of FUN_00225C98 not ported); va_bus_t's missing tune uses SpeedCoeff 1;
+      every car updates each frame (no update levels); the pair-mode signal group that starts green
 - [x] GU-37 Reflect texgen V sign: resolved 2026-12-02. Program 14's clip space is mem 4..7 × 12..15, the same
       view-projection program 21 offsets in clip xy by the projection's [0][0] / [1][1] (corner table, vu1.md); the
       projection FUN_005311F0 is GL-style with [1][1] = +1 / tan (camera.md), so clip y is up as in the engine's NDC and
@@ -1112,10 +1121,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 ## 10. AI (`AI`)
 
 - [ ] AI-01 Road network/navigation from `.graph`/`.ait`/`.aib`
-- [ ] AI-02 Traffic spawning, density, lane following, reactions (started 2026-12-02: the traffic manager is the
-      packed root of `<city>_traffic.pck` (limits, pools per density row, slots); the per-frame spawner, the
-      area-weighted pool pick and the road / edge placement are traced (traffic.md "Per-frame spawning"); open: the
-      option / split-screen inputs, placement FUN_0021B308, the car AI after spawning, the engine port)
+- [ ] AI-02 Traffic spawning, density, lane following, reactions (partial 2026-12-02: traced (traffic.md) and ported
+      in `mc3::traffic`: pools per density row with each `.vehicle` `SpeedCoeff`, the road area from the name prefix,
+      the area-weighted pool pick, edge placement (flags, kinds 4 / 5, 0.08 cars per metre, positions every 10 m,
+      50 m clearance), the car start (2 mph, ±5 m/s per slot), the next edge by free capacity, cruise to the edge
+      speed (6 / −4 mph/s, 100 mph cap), stops at held vertices, braking −v² / 2g with the 3 m margin, edge advance;
+      the signal cycle (FUN_005073F8) holds the stop vertices. Open: lane changes (+0x158), signals' reaction
+      details (FUN_002297B8 / FUN_002251B0), update levels, the GU-38 interim values)
 - [ ] AI-03 Opponent racers: racing lines, checkpoints, shortcuts, rubber-banding, difficulty
 - [ ] AI-04 Cops: pursuit, roadblocks, busted/escape logic
 - [ ] AI-05 Peds: walking, dodging cars

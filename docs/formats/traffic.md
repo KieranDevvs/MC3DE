@@ -217,6 +217,12 @@ active-car limit is 1000 with one player (in effect the pools, 33–51 cars) and
 0 None, 1 Low, 2 Medium, 3 High, 4 Default; `.rinf` race files carry `AmbientDensity` (parsed at 0x4B8244); how
 they reach the spawner is not traced.
 
+## Engine
+
+`mc3::traffic::CityTraffic` loads the variant's density, the pooled `va_*` models, bounds and tunes, runs the signal
+cycle and the spawner / driving above at 60 Hz around the player car (or the fly camera), and draws each pool as one
+model with a slot per car. Interim choices: GU-38.
+
 ## Open
 
 Session +0x08, how the race density option / `AmbientDensity` scale the spawner, the per-frame driving (speed, lane
