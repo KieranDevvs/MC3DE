@@ -257,6 +257,16 @@ registered (ignored), and e.g. `cp.mccp` lists `m_outerDiscColor1` twice where `
 those keep the constructor's values. Files: activecp, bluecp, cp, ctfdropoffcp, ctfpickupcp, fillercp, finalcp,
 finallapcp, greencp, redcp and others (the 14 styles of the marker, FUN_003C9758).
 
+## Marker assets (FUN_003C9758)
+
+The race-marker loader (called from 0x1AA210) loads six `.type` models with the asset path `fx/<name>` and stores
+them: `checkpoint_arrow` → DAT_00711C00, `ctf_flag` → DAT_00711C0C, `fx_opponent_icon` → DAT_00711C04, then (with
+FUN_002A4DE0(1, 0)) `checkpoint_flare` → DAT_00618A84, `checkpoint_flaretop` → DAT_00618A88 and
+`checkpoint_flare_short` → DAT_00618A8C. It fills a 32-entry circle table at DAT_006D4D30 (DAT_00618A90 = 32): entry
+k = (1, 0, 0) turned about y by 2π·k/31 (FUN_00244F20), used for the marker discs, and loads the 14 `mcCP` style
+tunes (`tune/checkpoint/<name>.mccp`, names from the table at 0x618A98) into DAT_007141B0. `mc3de setup` exports the six
+models to `<data>/<name>.glb`. The draw that uses them (FUN_003CB6E8) is not ported yet.
+
 ## Cruise race offers: `tune/race/careercruise.race` (`race`, fields FUN_003E9A18)
 
 `RaceActivationRadius` +0x1394 (35 m), `BeaconGlowRadius` +0x1398 (8 m), `MinDelayForFirstRaceActivation` /

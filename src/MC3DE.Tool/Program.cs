@@ -799,6 +799,9 @@ setup.SetAction(r =>
     // Road reflectors (F-44): the reflector rails and the stud model.
     rc |= Step("extract _reflector.ait", Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", "_reflector.ait");
     rc |= Gltf("fx/fx_reflector/fx_reflector.type", Path.Combine(outDir.FullName, "fx_reflector.glb"));
+    // Race markers (X-12): the models FUN_003C9758 loads for the checkpoints, the CTF flag and the opponent icon.
+    foreach (var fx in new[] { "checkpoint_arrow", "ctf_flag", "fx_opponent_icon", "checkpoint_flare", "checkpoint_flaretop", "checkpoint_flare_short" })
+        rc |= Gltf($"fx/{fx}/{fx}.type", Path.Combine(outDir.FullName, fx + ".glb"));
     List<string> trainTypes;
     using (var assets = GameArchive.Open(assetsDat))
         trainTypes = assets.Entries.Where(e => e.Name.StartsWith("tune/city/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".traintype", StringComparison.OrdinalIgnoreCase))
