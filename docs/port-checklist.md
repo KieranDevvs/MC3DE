@@ -1217,7 +1217,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] A-07 Speech: crew/opponents/cops/tutorial voice-overs with subtitles
 - [ ] A-08 Mixing/ducking rules, volume settings (music/sfx/speech), surround output (finding 2026-12-02: the sound manager
       FUN_00205EE0 builds named mix events (FUN_00209D30) driven by `tune/audio/mix/*.audeventdata` curves; the
-      abilities start / end `InTheZone`, `Agro`, `Roar`)
+      abilities start / end `InTheZone`, `Agro`, `Roar`; the events' files, curves, state machine and per-group
+      factors are traced and ported, `mc3::audio_mix`, audio.md "Mix events"; open: the engine mixer's 14 groups and
+      which group each sound plays in)
 
 ## 7. Engine — input and controls (`I`)
 

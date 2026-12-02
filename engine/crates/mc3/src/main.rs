@@ -22,6 +22,7 @@
 //! Drive controls: see `input.rs`; C toggles chase/fly camera; Esc quits.
 
 mod ability;
+mod audio_mix;
 mod camera;
 mod camfx;
 mod cutscene;

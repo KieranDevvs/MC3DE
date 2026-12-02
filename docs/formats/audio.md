@@ -473,6 +473,27 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   are 0x94 bytes: id +0x00, the four names +0x04 / +0x24 / +0x44 / +0x64, the four curves +0x84..+0x90. These ramp
   the volume and pitch of each mix group in and out around an event.
 
+### Mix events (traced 2026-12-02; ported as `mc3::audio_mix`, not yet applied to the mixer)
+
+- **Groups** (sound manager FUN_00205EE0, objects FUN_002085F8 at +0x10 + 4·i): 0 `Music`, 1 `Speech`, 2 `Player Car`,
+  3 `Opponent Car`, 4 `Car Impacts`, 5 `Impacts`, 6 `Hud And Checkpoints`, 7 `Ambient Effects`, 8 `Traffic`,
+  9 `CityWalla`, 10 `Pause`, 11 `Player Car Impact`, 12 `Powerups`, 13 `Prop Whoosh Bys`. The `GroupID`s of the
+  event files index this list.
+- **Events** (FUN_00209D30, 0x10 bytes: +0 state, +4 the curve objects, +8 time, +0xC the data) at +0x48.. (nine;
+  +0x48 `InTheZone`, +0x4C `Agro`, +0x50 `Roar`, …), state 2 (off) when built. Start FUN_0020A1F0: state 0, time 0
+  (FUN_00206880 skips it in state 0 / 1); stop FUN_0020A200: state 1, time 0, the out curves' end flags cleared
+  (FUN_002068D8 only in state 0). Update FUN_0020A0F8: time += dt; in state 1, state 2 once every group's volume-out
+  and pitch-out curves are past their end (FUN_00204CF8; a missing curve counts as done).
+- **Query** FUN_0020A268(event, group) for an event in state 0 / 1: the group's in (state 0) or out (state 1) curves
+  at the event time, volume clamped to 0..1; reports a change when volume ≠ 1 or pitch ≠ 1. Per frame FUN_00206980
+  updates all nine events, then per group multiplies the reported factors and applies them (FUN_002086E8 volume,
+  FUN_00208720 pitch on the group object).
+- **Curves** (FUN_00204D28; `Series0..7` until the first with a −1, FUN_00204F98): each series' three points fitted
+  by FUN_00204E98 to y = a·x² + b·x + c, a = (x0(y1 − y2) + y0(x2 − x1) + x1·y2 − x2·y1) / ((x1 − x0)(x2 − x0)(x2 −
+  x1)), b = (y2 − y0)/(x2 − x0) − a(x2 + x0), c = y0 − a·x0² − b·x0, ending at x2; evaluation (FUN_00204C60) takes the
+  first piece ending at or after x and, past the last, clamps x to its end and flags the curve finished; no pieces →
+  1.0.
+
 ## Music channels and playlists (F-105, FUN_001AC848 and neighbours)
 
 The music manager loads six channels × three situations of playlists (`.play`, FUN_00208AB0: `num_songs: n`, then a
