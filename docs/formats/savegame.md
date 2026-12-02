@@ -106,7 +106,17 @@ Total 0x18AD4 = 101,076 bytes. The states around it: 0x65 → card info (0x66 or
   - FUN_004A8C50: `HasBeenAnnounced`, `AlreadyWon`; FUN_004AB738: `PosInMovieRaceSequence`; FUN_004ABBC0:
     `GarageRequested`; FUN_004AD1F0: `NumRaces` + entries; FUN_004D7A80 (a hookman): `City`, `HookmanIdx`;
     FUN_004D7BE8: `NumRacesCompleted`; FUN_004D1790: `HasFlowCtrl`.
-  Which classes chain which writers (the race class vtables) is not mapped yet.
+  The class chains (each writer calls its base first; vt+0x1C = the writer):
+  - race identity: vtable 0x634088 (slot 0x6340A4 → FUN_004C9A98);
+  - cruise / task race = identity + cruise fields: vtable 0x634060 (0x63407C → FUN_004CA2E0, which calls 0x4C9A98);
+  - race with a purpose = cruise race + `PurposeType`, `ReactivationPriority`, `MinWonRaces`: vtable 0x634038
+    (0x634054 → FUN_004CA6E0 → 0x4CA2E0);
+  - won race = identity + `WasItWon`: vtable 0x634010 (0x63402C → FUN_004CA838 → 0x4C9A98);
+  - hookman entries (vt+0x10): vtable 0x634328 (0x634338 → FUN_004D7BE8 `NumRacesCompleted`, which first calls
+    FUN_004D7A80 `City`, `HookmanIdx`) and 0x634340 (0x634350 → FUN_004D7A80 alone);
+  - the task objects (FUN_004A8C50, FUN_004AB738, FUN_004ABBC0, vtables at 0x633918.., 0x633A40.., 0x633AE0..)
+    first write `HasFlowCtrl` (FUN_004D1790), some then `NumRaces` + entries (FUN_004AD1F0).
+  Which class fills which list (open 0x4C-byte, put-aside 0x50-byte, historic 0x20-byte records) is not mapped.
 
 Open: the manager's state machine and its job handlers (the card file names, the career buffer at manager +0x29454 and its layout, any
 checksum), the options block, and the race-editor save.
