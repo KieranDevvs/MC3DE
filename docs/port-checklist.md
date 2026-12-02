@@ -1355,7 +1355,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (progress: the race's `Opponent` entries spawn on the grid as car-sim cars with their own models and are
       driven by the ported AI driver toward the checkpoints, opponent-ai.md, GU-54; rubber band ported; the
       behaviours, waypoint window and navigator are traced in outline (opponent-ai.md); the route walk, planner and
-      window are ported; next: the corridor and spline classes)
+      window are ported; the corridor (FUN_004097B8 cells, FUN_005A9260 / FUN_005A93F8 / FUN_005A8F70 lookups) is
+      ported in `corridor.rs` but not yet driving; next: the spline FUN_005B55F8; intersection waypoints take the
+      direction (1, 0) because road +0x10 / +0x14 (FUN_00419DC8's template) has no traced writer)
 - [ ] AI-04 Cops: pursuit, roadblocks, busted/escape logic
 - [ ] AI-05 Peds: walking, dodging cars
 - [x] AI-06 GPS/route finder for the HUD map and in-world arrows: the PS2 game has no GPS route (hud.md "No GPS

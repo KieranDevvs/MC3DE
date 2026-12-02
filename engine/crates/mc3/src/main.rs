@@ -24,6 +24,7 @@
 mod ability;
 mod ai_driver;
 mod ai_route;
+mod corridor;
 mod audio_mix;
 mod camera;
 mod camfx;
