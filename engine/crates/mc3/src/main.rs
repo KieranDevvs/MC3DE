@@ -519,6 +519,8 @@ struct Game {
     /// Renderer dynamic layers (debris; fog normal / additive), rebuilt when `layers_dirty`.
     debris_layer: Option<mc3_render::DynLayerId>,
     fog_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
+    /// The checkpoint markers' ground discs (untextured, normal blend).
+    marker_layer: Option<mc3_render::DynLayerId>,
     layers_dirty: bool,
     debris_rand: sound::GameRand,
     /// The last rendered view-projection, for the debris spawner's frustum test (FUN_00531710).
@@ -597,6 +599,7 @@ impl Game {
             fog_texture: None,
             debris_layer: None,
             fog_layers: None,
+            marker_layer: None,
             layers_dirty: true,
             debris_rand: sound::GameRand::shared(),
             props: None,
@@ -1388,6 +1391,7 @@ impl Game {
                     renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba),
                 )
             });
+            self.marker_layer = (!self.marker_parts.is_empty()).then(|| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, 1, 1, &[255, 255, 255, 255]));
             self.layers_dirty = false;
         }
         // FUN_001F2A90: one strip per paper, UVs of its tile in the 8 × 8 sheet, colour in the PS2 scale.
@@ -1459,13 +1463,17 @@ impl Game {
             let n = progress.checkpoints.len();
             let mut mats = vec![vec![glam::Mat4::ZERO; n]; 3];
             let mut cols = vec![vec![[0.0f32; 4]; n]; 3];
+            let mut discs = Vec::new();
             for (k, cp) in progress.checkpoints.iter().enumerate() {
                 let Some(part) = self.marker_parts.get(k) else { continue };
                 if part.state == 3 {
                     continue;
                 }
                 let f = markers::distance_fade(cp.position.distance_squared(camera));
-                let p = markers::place(&self.marker_style, cp.position, cp.height, camera, part.alpha());
+                let p = markers::place(&self.marker_style, cp.position, markers::FLARE_HEIGHT, camera, part.alpha());
+                if 0.003 < f {
+                    discs.extend(markers::discs(&self.marker_style, cp.position, markers::INNER_RADIUS, cp.radius, part.alpha().clamp(0.0, 1.0), f));
+                }
                 let s = self.marker_style.smoke1;
                 let c = [s.x * 255.0 / 128.0, s.y * 255.0 / 128.0, s.z * 255.0 / 128.0, s.w * p.alpha * f];
                 for (slot, m) in [p.flare, p.top, p.short].into_iter().enumerate() {
@@ -1482,6 +1490,9 @@ impl Game {
                 let m: Vec<glam::Mat4> = mats[slot].iter().flat_map(|m| base.iter().map(move |b| *m * *b)).collect();
                 let c: Vec<[f32; 4]> = cols[slot].iter().flat_map(|c| std::iter::repeat_n(*c, per)).collect();
                 renderer.set_instances_colored(queue, *id, &m, &c);
+            }
+            if let Some(layer) = self.marker_layer {
+                renderer.set_dynamic_triangles(device, layer, &discs);
             }
         }
         if let Some(t) = &self.trains {

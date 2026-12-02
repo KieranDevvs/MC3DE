@@ -157,6 +157,14 @@ pub struct DynQuad {
     pub color: [f32; 4],
 }
 
+/// One textured triangle with a colour per corner (PS2 scale: 1.0 = 0x80).
+#[derive(Clone, Copy, Debug)]
+pub struct DynTri {
+    pub corners: [Vec3; 3],
+    pub uv: [[f32; 2]; 3],
+    pub colors: [[f32; 4]; 3],
+}
+
 /// How a dynamic layer is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DynKind {
@@ -496,6 +504,33 @@ impl Renderer {
     }
 
     /// Replaces this frame's quads of a dynamic layer.
+    /// Replaces a dynamic layer's contents with Gouraud-coloured triangles (fans and strips built by the caller).
+    pub fn set_dynamic_triangles(&mut self, device: &wgpu::Device, layer: DynLayerId, tris: &[DynTri]) {
+        let Some(layer) = self.dynamic.get_mut(layer.0) else { return };
+        layer.index_count = 0;
+        if tris.is_empty() {
+            return;
+        }
+        let mut vertices = Vec::with_capacity(tris.len() * 3);
+        for t in tris {
+            for k in 0..3 {
+                vertices.push(GpuVertex { position: t.corners[k].to_array(), normal: [0.0, 1.0, 0.0], color: t.colors[k], uv0: t.uv[k], uv1: [0.0; 2] });
+            }
+        }
+        let indices: Vec<u32> = (0..vertices.len() as u32).collect();
+        layer.vertices = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("dynamic-vertices"),
+            contents: bytemuck::cast_slice(&vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        }));
+        layer.indices = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("dynamic-indices"),
+            contents: bytemuck::cast_slice(&indices),
+            usage: wgpu::BufferUsages::INDEX,
+        }));
+        layer.index_count = indices.len() as u32;
+    }
+
     pub fn set_dynamic_quads(&mut self, device: &wgpu::Device, layer: DynLayerId, quads: &[DynQuad]) {
         let Some(layer) = self.dynamic.get_mut(layer.0) else { return };
         layer.index_count = 0;

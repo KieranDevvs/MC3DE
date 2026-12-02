@@ -2,7 +2,7 @@
 //!
 //! Ported: the marker states (FUN_003C9C98 activation, the draw's fade-in for the racer's next checkpoint, the pass
 //! fade-out, FUN_003C9D80 ramps), the distance fade, the billboard frame and the flare / flare-top / short-flare
-//! placement and scale. Not yet: the smoke particles, the arrow icon and the ground discs.
+//! placement and scale, and the ground discs. Not yet: the smoke particles and the arrow icon.
 
 use glam::{Mat4, Vec3, Vec4};
 use mc3_assets::tune::Tune;
@@ -125,6 +125,10 @@ impl Part {
     }
 }
 
+/// Marker +0x6C / +0x70 (FUN_003C9670 defaults; no writer found): the inner disc radius and the flare height h.
+pub const INNER_RADIUS: f32 = 5.0;
+pub const FLARE_HEIGHT: f32 = 300.0;
+
 /// The marker's world matrix pieces for one flare model.
 pub struct Placement {
     pub flare: Option<Mat4>,
@@ -194,4 +198,41 @@ mod tests {
         assert!((f.z_axis.truncate() - -Vec3::Z).length() < 1e-6);
         assert!(p.short.is_none() && p.top.is_some());
     }
+}
+
+/// The circle table DAT_006D4D30 (FUN_003C9758): 32 entries, (1, 0, 0) turned about y by 2π·k/31 (FUN_00244F20:
+/// x' = z sin + x cos, z' = z cos − x sin).
+pub fn circle() -> [Vec3; 32] {
+    std::array::from_fn(|k| {
+        let a = (k as f32 / 31.0) * std::f32::consts::PI * 2.0;
+        Vec3::new(a.cos(), 0.0, -a.sin())
+    })
+}
+
+/// A GS colour (r, g, b written as (c·255 & 0xFE) / 2, alpha as (a·255 + 1) / 2) on the PS2 scale (0x80 = 1.0).
+pub fn gs_half(c: Vec4, alpha: f32) -> [f32; 4] {
+    let ch = |v: f32| (((v * 255.0) as i32 & 0xFF) & 0xFE) as f32 / 2.0 / 128.0;
+    [ch(c.x), ch(c.y), ch(c.z), ((((alpha * 255.0) as i32) & 0xFF) + 1 >> 1) as f32 / 128.0]
+}
+
+/// FUN_003CB6E8's discs at `centre` + (0, 0.1, 0): a 33-vertex fan (centre `m_innerDiscColor1` with alpha (a + k)·f,
+/// rim of radius `inner` (marker +0x6C) `m_innerDiscColor2` with alpha a·k·f), then a strip from `inner`
+/// (`m_outerDiscColor1`, a·k·f) out to `outer` (marker +0x34 = the checkpoint radius b; `m_outerDiscColor2`, a·k·f).
+pub fn discs(style: &Style, centre: Vec3, inner: f32, outer: f32, k: f32, f: f32) -> Vec<mc3_render::DynTri> {
+    let lift = Vec3::new(0.0, 0.1, 0.0);
+    let c0 = gs_half(style.inner_disc1, (style.inner_disc1.w + k) * f);
+    let rim = gs_half(style.inner_disc2, style.inner_disc2.w * k * f);
+    let o1 = gs_half(style.outer_disc1, style.outer_disc1.w * k * f);
+    let o2 = gs_half(style.outer_disc2, style.outer_disc2.w * k * f);
+    let table = circle();
+    let uv = [[0.0; 2]; 3];
+    let mut out = Vec::with_capacity(31 * 3);
+    for w in table.windows(2) {
+        let (a, b) = (centre + lift + w[0] * inner, centre + lift + w[1] * inner);
+        out.push(mc3_render::DynTri { corners: [centre + lift, a, b], uv, colors: [c0, rim, rim] });
+        let (a2, b2) = (centre + lift + w[0] * outer, centre + lift + w[1] * outer);
+        out.push(mc3_render::DynTri { corners: [a, a2, b], uv, colors: [o1, o2, o1] });
+        out.push(mc3_render::DynTri { corners: [b, a2, b2], uv, colors: [o1, o2, o2] });
+    }
+    out
 }
