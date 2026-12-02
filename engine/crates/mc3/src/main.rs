@@ -816,7 +816,9 @@ impl Game {
     fn upload(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) {
         self.city_model = Some(renderer.add_model(device, queue, &self.city));
         if let Some(car) = &self.car_scene {
-            self.car_model = Some(renderer.add_model(device, queue, car));
+            let id = renderer.add_model(device, queue, car);
+            renderer.set_model_dent(id, true);
+            self.car_model = Some(id);
         }
         self.upload_trains(renderer, device, queue);
         self.upload_traffic(renderer, device, queue);

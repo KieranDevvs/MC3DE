@@ -109,8 +109,9 @@ vector bytes, w = the zone byte) for carpaint parts, and in the engine add (xyz 
 255 to the position in model space before the instance transform, with a per-car 16-entry zone table uniform.
 Ported (2026-12-02): the exporter writes `_DENT` (xyz = dent bytes, w = zone) and flags `specular2_dc` (program 10,
 car windows and lights) materials `morph`; the engine morphs carpaint and those vertices in the vertex shader from
-`Frame::car_dent` (min(dent·1.25, 1)/255 per zone). `--dent A` sets every zone to A for checking. Open: the table is
-per frame, not per car instance, and `DamageState` is not yet fed from collisions.
+`Frame::car_dent` (min(dent·1.25, 1)/255 per zone), for the instances of the model marked with
+`Renderer::set_model_dent` (the player car; FUN_002FD2E8 is the player car's draw). `--dent A` sets every zone to A
+for checking; otherwise the zones' dents from `Car::collide` drive it.
 
 The vinyl texture is 256 × 256 PSMT8 (128 × 128 when +0x1223, 8 × 8 when the car has no vinyl, +0x1221 = 0),
 created by FUN_00523138 in the car constructor (0x2C5C3C / 0x2C5CE8). Not found in these functions: deformation and

@@ -48,6 +48,7 @@ struct VertexIn {
     @location(8) m3: vec4<f32>,
     @location(9) tint: vec4<f32>,
     @location(10) dent: vec4<f32>,  // carpaint only: dent vector − 127.5, zone + 1 (0 = none)
+    @location(11) dented: f32,      // per instance: 1 for the player car (the dent table is its own)
 };
 
 struct VertexOut {
@@ -79,7 +80,7 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
     var out: VertexOut;
     // The carpaint morph stage (vu1.md program 13, 0x7C..0x9F): position += (dent − 127.5) × table[zone].w.
     var position = v.position;
-    if (v.dent.w > 0.5) {
+    if (v.dent.w > 0.5 && v.dented > 0.5) {
         let zone = u32(v.dent.w - 0.5) & 15u;
         position += v.dent.xyz * camera.car_dent[zone / 4u][zone % 4u];
     }

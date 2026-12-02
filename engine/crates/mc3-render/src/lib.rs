@@ -115,6 +115,8 @@ struct GpuModel {
     order: Vec<usize>,
     batches: Vec<Batch>,
     visible: bool,
+    /// The player car: instances take the frame dent table.
+    dent: bool,
 }
 
 /// Handle to a model added to the renderer.
@@ -197,13 +199,15 @@ struct DynLayer {
     index_count: u32,
 }
 
-/// Bytes per instance: a 4x4 matrix and an RGBA colour multiplier.
-const INSTANCE_STRIDE: u64 = 80;
+/// Bytes per instance: a 4x4 matrix, an RGBA colour multiplier and the dent flag (1: the carpaint morph uses the
+/// frame's car dent table; only the player car's model sets it, `Renderer::set_model_dent`).
+const INSTANCE_STRIDE: u64 = 84;
 
-fn instance_data(transform: &Mat4, color: [f32; 4]) -> [f32; 20] {
-    let mut d = [0.0; 20];
+fn instance_data(transform: &Mat4, color: [f32; 4], dent: bool) -> [f32; 21] {
+    let mut d = [0.0; 21];
     d[..16].copy_from_slice(&transform.to_cols_array());
-    d[16..].copy_from_slice(&color);
+    d[16..20].copy_from_slice(&color);
+    d[20] = dent as u32 as f32;
     d
 }
 
@@ -289,8 +293,8 @@ impl Renderer {
         const VERTEX_ATTRS: [wgpu::VertexAttribute; 6] =
             wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2, 4 => Float32x2, 10 => Float32x4];
         // Instance: model matrix columns, then a colour multiplier (PS2 scale, 1 = neutral).
-        const INSTANCE_ATTRS: [wgpu::VertexAttribute; 5] =
-            wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4];
+        const INSTANCE_ATTRS: [wgpu::VertexAttribute; 6] =
+            wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 11 => Float32];
         // One pipeline per GS render state (city passes from FUN_00256268): fragment entry point (alpha test),
         // blend equation and depth write.
         let normal = wgpu::BlendState {
@@ -503,7 +507,7 @@ impl Renderer {
         });
         let identity = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("dynamic-instance"),
-            contents: bytemuck::cast_slice(&instance_data(&Mat4::IDENTITY, [1.0; 4])),
+            contents: bytemuck::cast_slice(&instance_data(&Mat4::IDENTITY, [1.0; 4], false)),
             usage: wgpu::BufferUsages::VERTEX,
         });
         self.dynamic.push(DynLayer { kind, group, identity, vertices: None, indices: None, index_count: 0 });
@@ -667,20 +671,26 @@ impl Renderer {
             }
             i = j;
         }
-        let matrices: Vec<[f32; 20]> = order.iter().map(|&i| instance_data(&scene.instances[i].transform, [1.0; 4])).collect();
+        let matrices: Vec<[f32; 21]> = order.iter().map(|&i| instance_data(&scene.instances[i].transform, [1.0; 4], false)).collect();
         let instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("instances"),
             contents: if matrices.is_empty() { &[0u8; INSTANCE_STRIDE as usize] } else { bytemuck::cast_slice(&matrices) },
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
-        self.models.push(GpuModel { material_groups, textures, primitives, instance_buffer, order, batches, visible: true });
+        self.models.push(GpuModel { material_groups, textures, primitives, instance_buffer, order, batches, visible: true, dent: false });
         ModelId(self.models.len() - 1)
+    }
+
+    /// Marks `model` as the player car: its instances take the frame's car dent table (applied at the next
+    /// `set_instances`).
+    pub fn set_model_dent(&mut self, model: ModelId, on: bool) {
+        self.models[model.0].dent = on;
     }
 
     /// Replaces a model's instance transforms (indexed like the scene's `instances`).
     pub fn set_instances(&self, queue: &wgpu::Queue, model: ModelId, transforms: &[Mat4]) {
         let m = &self.models[model.0];
-        let data: Vec<[f32; 20]> = m.order.iter().map(|&i| instance_data(&transforms[i], [1.0; 4])).collect();
+        let data: Vec<[f32; 21]> = m.order.iter().map(|&i| instance_data(&transforms[i], [1.0; 4], m.dent)).collect();
         if !data.is_empty() {
             queue.write_buffer(&m.instance_buffer, 0, bytemuck::cast_slice(&data));
         }
@@ -689,7 +699,7 @@ impl Renderer {
     /// Replaces a model's instance transforms and colour multipliers (indexed like the scene's `instances`).
     pub fn set_instances_colored(&self, queue: &wgpu::Queue, model: ModelId, transforms: &[Mat4], colors: &[[f32; 4]]) {
         let m = &self.models[model.0];
-        let data: Vec<[f32; 20]> = m.order.iter().map(|&i| instance_data(&transforms[i], colors[i])).collect();
+        let data: Vec<[f32; 21]> = m.order.iter().map(|&i| instance_data(&transforms[i], colors[i], m.dent)).collect();
         if !data.is_empty() {
             queue.write_buffer(&m.instance_buffer, 0, bytemuck::cast_slice(&data));
         }
