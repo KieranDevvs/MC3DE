@@ -52,6 +52,8 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// <summary>Cars: the LOD rule: the four switch distances (<see cref="CarDefinition.ReadLodDistances"/>), then the
     /// lodgroup's centre (x, y, z) and radius (<see cref="CarDefinition.ReadLodSphere"/>).</summary>
     public float[]? LodRule { get; init; }
+    /// <summary>Cars: the exhaust outlet frames (tag → rest-pose bone matrix in car space).</summary>
+    public IReadOnlyDictionary<string, System.Numerics.Matrix4x4>? Exhausts { get; init; }
 
     /// <summary>City bounds from the resident city root (+0x238 min, +0x244 max, x/y/z), cities only: FUN_002580B0
     /// returns them for city index 3 (Tokyo) as the HUD map rectangle; the other cities use built-in tables.</summary>
@@ -579,6 +581,8 @@ public sealed class ModelLoader
         return new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) {
             SpawnShift = CarDefinition.ReadSpawnShift(data),
             DrivingRumble = CarDefinition.ReadDrivingRumble(data),
+            Exhausts = pose is null ? null : CarDefinition.ReadExhaustTags(data).Where(t => t.Value < pose.Length)
+                .ToDictionary(t => t.Key, t => pose[t.Value]),
             LodRule = CarDefinition.ReadLodDistances(data) is { } dist && CarDefinition.ReadLodSphere(data) is { } sphere ? [.. dist, .. sphere] : null,
             Morph = keyPasses.Where(kv => kv.Value.Count == 1 && kv.Value.First().Program == "specular2_dc").Select(kv => kv.Key)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase),

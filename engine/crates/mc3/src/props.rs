@@ -233,6 +233,7 @@ mod tests {
             city_bounds: None,
             lod_rule: None,
             driving_rumble: None,
+            exhaust: vec![],
         };
         let mut props = Props::load(&path, &mut world, &city).unwrap();
         assert!(props.update(&mut world).is_none(), "untouched props keep their placement");

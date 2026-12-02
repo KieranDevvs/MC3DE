@@ -395,6 +395,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       255 / 128. The player car's rig is FUN_00258750(`mAmbientVehicleModifier` (manager +0x90 = parFileIO +0x50),
       manager, rig, car, 3) (0x22B7E8). The engine computes it each frame (`Frame::car_rig`) and lights the carpaint
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
+- [ ] GU-53 Exhaust nitro sprites (`exhaust.rs`, R-18): the emitters, outlets, spawn counts and texture are traced;
+      interim: the VU sprite program (FUN_0031E7D8 / FUN_0031EA20) is not traced, so each sprite is a camera-facing
+      quad of ±radius.x × ±radius.y turned by its angle in the view plane; the colour slot (+0x50) is drawn GS-halved
+      like the other immediate-mode draws; the emitter's colour argument (the nitrous colour, FUN_002ED6C8 param 2)
+      is not traced, so the tune's own colours are used; side exhausts (`UseSideExhaust`) are not selected.
 - [ ] GU-52 Ability gauge timing (`mc3::ability`, X-10): the update runs once per rendered frame before the frame's
       physics steps (the game's player update order against the car step is not traced); the warp scale now slows the
       engine's clock and physics as App_UpdateWorld does, but the game's 1/60 s cap and catch-up sub-steps are the
@@ -1159,7 +1164,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       corrected every car's material assignment, which was two slots off) with `vp_shadow`, constant colour shadowRGBA,
       optional additive. Open: the runtime shadowRGBA / isAdditive values (and the node binding, F-15). The neon underglow (FUN_002FFD08) is traced separately (R-12).
       FUN_00566EC8 is a 32-segment trail effect, not the shadow)
-- [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water)
+- [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water) (started: the car exhaust effect is traced, particles.md
+      "Car exhaust effect", and its nitro / nitro-puff emitters are drawn as additive sprites at the exhaust outlets
+      exported from the bone tags, `exhaust.rs`, GU-53)
 - [ ] R-19 Skinned meshes (riders, peds, cutscene actors) and car skeleton animation (suspension, wheels spin/steer)
 - [ ] R-20 Damage deformation and detached parts
 - [ ] R-21 Rear-view mirror render, split-screen viewports (2 players)

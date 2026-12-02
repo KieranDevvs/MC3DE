@@ -175,6 +175,9 @@ pub struct Scene {
     /// Cars: the LOD rule (`extras.mc3.lodRule`): switch distances D0..D3, lodgroup centre (x, y, z), radius
     /// (car-definition.md "LOD selection").
     pub lod_rule: Option<[f32; 8]>,
+    /// Cars: the exhaust outlet tags (`extras.mc3.exhaust`: `carexhaust<k>` / `b<n>_exhaust<k>` → rows x, y, z and
+    /// position in car space; particles.md "Car exhaust effect").
+    pub exhaust: Vec<(String, [f32; 12])>,
 }
 
 impl Scene {
@@ -265,7 +268,22 @@ impl Scene {
             .and_then(|v| v["mc3"]["lodRule"].as_array().cloned())
             .filter(|a| a.len() == 8)
             .map(|a| std::array::from_fn(|i| a[i].as_f64().unwrap_or(0.0) as f32));
-        let mut scene = Scene { meshes, materials, textures, instances, spawn_shift, city_bounds, driving_rumble, lod_rule };
+        let exhaust = doc
+            .as_json()
+            .extras
+            .as_ref()
+            .and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok())
+            .and_then(|v| v["mc3"]["exhaust"].as_object().cloned())
+            .map(|o| {
+                o.iter()
+                    .filter_map(|(k, v)| {
+                        let a = v.as_array()?;
+                        (a.len() == 12).then(|| (k.clone(), std::array::from_fn(|i| a[i].as_f64().unwrap_or(0.0) as f32)))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut scene = Scene { meshes, materials, textures, instances, spawn_shift, city_bounds, driving_rumble, lod_rule, exhaust };
         // Primitives without a material get a shared untextured one.
         if scene.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.material == usize::MAX) {
             let fallback = scene.materials.len();

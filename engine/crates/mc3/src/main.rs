@@ -27,6 +27,7 @@ mod camfx;
 mod cutscene;
 mod markers;
 mod neon;
+mod exhaust;
 mod race;
 mod console;
 mod carsim;
@@ -530,6 +531,12 @@ struct Game {
     neon: Option<neon::Neon>,
     neon_textures: Vec<(u32, u32, Vec<u8>)>,
     neon_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
+    /// The car exhaust effect's nitro emitters, their sheet (`fx_carparticles_4x4`) and layer, and last frame's nitro
+    /// firing state (for the start / end edges, FUN_002ED7D0 / FUN_002ED7F0).
+    exhaust: Option<exhaust::ExhaustFx>,
+    exhaust_texture: Option<(u32, u32, Vec<u8>)>,
+    exhaust_layer: Option<mc3_render::DynLayerId>,
+    nitro_was_firing: bool,
     debris_texture: Option<(u32, u32, Vec<u8>)>,
     /// The variant's particle fog (F-35, `resources/city/<variant>_fog.pck`) and its texture `fx_particlefog_particle`.
     fog: Option<mc3_assets::fogpack::FogPack>,
@@ -619,6 +626,10 @@ impl Game {
             neon: None,
             neon_textures: Vec::new(),
             neon_layers: None,
+            exhaust: None,
+            exhaust_texture: None,
+            exhaust_layer: None,
+            nitro_was_firing: false,
             debris_texture: None,
             fog: None,
             fog_texture: None,
@@ -830,6 +841,29 @@ impl Game {
                 }
                 Ok(None) => {}
                 Err(e) => log::warn!("neon: {e:#}"),
+            }
+            // The exhaust effect's nitro emitters at the car's outlets (FUN_002ED250 / FUN_002ED808).
+            let load_exhaust = || -> Result<Option<(exhaust::ExhaustFx, (u32, u32, Vec<u8>))>> {
+                let bumper = cfg.as_ref().map_or(0, |c| c.f32("RearBumperIdx", 0.0) as i32);
+                let outlets = exhaust::ExhaustFx::outlets_for(&car_scene.exhaust, bumper);
+                if outlets.is_empty() {
+                    return Ok(None);
+                }
+                let ptx = |n: &str| -> Result<particles::Ptx> { Ok(particles::Ptx::from_tune(&Tune::load(tune_dir.join("vehicle").join(n))?)) };
+                let png = assets.parent().context("no out folder")?.join("png").join("texture").join("fx_carparticles_4x4.png");
+                let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+                let fx = exhaust::ExhaustFx::new(outlets, ptx("exhaustnitro.ptx")?, ptx("exhaustnitropuff.ptx")?);
+                Ok(Some((fx, (img.width(), img.height(), img.into_raw()))))
+            };
+            match load_exhaust() {
+                Ok(Some((fx, tex))) => {
+                    log::info!("exhaust: {} outlets", fx.outlets.len());
+                    game.exhaust = Some(fx);
+                    game.exhaust_texture = Some(tex);
+                    game.layers_dirty = true;
+                }
+                Ok(None) => {}
+                Err(e) => log::warn!("exhaust: {e:#}"),
             }
             game.car_scene = Some(car_scene);
             game.world = Some(world);
@@ -1265,6 +1299,17 @@ impl Game {
             // look-back warpers (`tune/vehicle/{explosion,lookback}.timewarper`) are not ported, so they stay at 1.
             self.time_scale = g.warper.scale.min(1.0);
         }
+        // The exhaust effect (FUN_002ED6C8 per frame): the nitro sets +0x92 while firing and +0x91 on its start and end.
+        if let (Some(fx), Some(world), Some(car)) = (&mut self.exhaust, &self.world, &self.car) {
+            let firing = car.nitro.as_ref().is_some_and(|n| n.active);
+            fx.firing = firing;
+            if firing != self.nitro_was_firing {
+                fx.edge = true;
+            }
+            self.nitro_was_firing = firing;
+            let v = world.physics.bodies[car.chassis].linvel();
+            fx.update(car.pose(world), v, dt, &mut self.debris_rand);
+        }
         if controls.cam_up && !self.looking_back {
             self.next_camera();
         }
@@ -1494,6 +1539,10 @@ impl Game {
                     renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba),
                 )
             });
+            self.exhaust_layer = self.exhaust_texture.as_ref().map(|(w, h, rgba)| {
+                // BlendSet 2 → FUN_0052ECB8(2): Cs·As + Cd.
+                renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba)
+            });
             self.neon_layers = (self.neon_textures.len() == 2).then(|| {
                 let mut l = |t: &(u32, u32, Vec<u8>)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, t.0, t.1, &t.2);
                 let a = l(&self.neon_textures[0]);
@@ -1615,6 +1664,12 @@ impl Game {
             if let Some(layer) = self.marker_layer {
                 renderer.set_dynamic_triangles(device, layer, &discs);
             }
+        }
+        // The exhaust nitro sprites, facing the camera (the view's right / up rows).
+        if let (Some(fx), Some(layer)) = (&self.exhaust, self.exhaust_layer) {
+            let inv = view.inverse();
+            let tris = fx.triangles(self.frame_dt, inv.x_axis.truncate(), inv.y_axis.truncate());
+            renderer.set_dynamic_triangles(device, layer, &tris);
         }
         // The neon underglow (FUN_002FFD08), from the car's matrix, its hull AABB and its left wheel hubs.
         if let (Some(n), Some((glow_layer, centre_layer)), Some(world), Some(car)) = (&self.neon, self.neon_layers, &self.world, &self.car) {

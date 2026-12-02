@@ -190,6 +190,14 @@ public static class GltfExporter
             var mc3 = new JsonObject { ["spawnShift"] = shift };
             if (model.DrivingRumble is { } r) mc3["drivingRumble"] = new JsonArray(r.Select(v => (JsonNode)v).ToArray());
             if (model.LodRule is { } lr) mc3["lodRule"] = new JsonArray(lr.Select(v => (JsonNode)v).ToArray());
+            // Exhaust outlets: tag → rows x, y, z then position (12 floats, car space).
+            if (model.Exhausts is { Count: > 0 } ex)
+            {
+                var o = new JsonObject();
+                foreach (var (name, m) in ex.OrderBy(e => e.Key, StringComparer.Ordinal))
+                    o[name] = new JsonArray(new[] { m.M11, m.M12, m.M13, m.M21, m.M22, m.M23, m.M31, m.M32, m.M33, m.M41, m.M42, m.M43 }.Select(v => (JsonNode)v).ToArray());
+                mc3["exhaust"] = o;
+            }
             ((JsonObject)root["extras"]!)["mc3"] = mc3;
         }
         if (model.CityBounds is { } b)

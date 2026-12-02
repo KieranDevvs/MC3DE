@@ -358,6 +358,30 @@ public static class CarDefinition
     /// Bone rest matrices in car space: each bone's local matrix is FUN_00240040(rotation) with the offset as its
     /// translation, composed down the chain (row vectors: local · parent world).
     /// </summary>
+    /// <summary>
+    /// The exhaust outlet tags (`carexhaust0/1`, `b&lt;n&gt;_exhaust0/1`; particles.md "Car exhaust effect"): named
+    /// node records <c>{ ptr name, u32 bone + 1, ptr }</c> (the same tag records as <c>drop_shadow</c> / <c>whl_l0</c>),
+    /// found by the record that points at each name string. Returns tag → bone index.
+    /// </summary>
+    public static IReadOnlyDictionary<string, int> ReadExhaustTags(byte[] data)
+    {
+        var tags = new Dictionary<string, int>();
+        if (data.Length < 0x100) return tags;
+        uint baseAddr = BinaryPrimitives.ReadUInt32LittleEndian(data) - 0x80;
+        var names = new Dictionary<uint, string>();
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                     System.Text.Encoding.Latin1.GetString(data), @"(?<![a-z0-9_])(carexhaust\d|b\d+_exhaust\d)\x00"))
+            names[baseAddr + (uint)m.Index] = m.Groups[1].Value;
+        for (int o = 0; o + 8 <= data.Length; o += 4)
+        {
+            uint p = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(o));
+            if (!names.TryGetValue(p, out var name)) continue;
+            int idx = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(o + 4));
+            if (idx > 0 && idx < 4096) tags.TryAdd(name, idx - 1);
+        }
+        return tags;
+    }
+
     public static System.Numerics.Matrix4x4[] RestPose(IReadOnlyList<CarBone> skeleton)
     {
         var world = new System.Numerics.Matrix4x4[skeleton.Count];
