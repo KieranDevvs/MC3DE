@@ -48,5 +48,21 @@ FUN_002359B8(index, buffer, size) queues a write (module state 40), FUN_00235A18
 - **A second file** (0x1B0EEC): index 1 (`file01`), 16,506 bytes from 0x6BEC88 (its owner not identified yet; the
   race-editor save or the options are candidates). Reads mirror these at 0x1AFE78, 0x1B0868, 0x1B08A4, 0x1B1184.
 
+**The career file layout** (filled by the SaveCareerData state machine FUN_001B0140, state 0x68; offsets in the file,
+which is the buffer at manager +0x10):
+
+| Offset | Size | Contents |
+|---|---|---|
+| 0x00000 | 4 | header FUN_001B1980: 0x12C4D \| ((Σ of +0x14 of the first four city records, DAT_00619D4C, stride 0x4C) mod 256) << 18: a version stamp tied to the city data |
+| 0x00004 | 0x12924 (76,068) | the **options structure** 0x6E0398, copied verbatim (FUN_004BC1B8: 0x2524 qwords + 4 bytes; audio / controls / camera options, audio.md, controls.md, camera.md; the profile name at +0x2E8 = 0x6E0680, which also ends the directory name) |
+| 0x12928 | 1 | (int) of the career object's (DAT_00619E00) float +0x60 |
+| 0x12929 | 1 | (career +0x0C) → +0x50 |
+| 0x1292C | 25,000 | the career object serialised by FUN_004BFA38(DAT_00619E00, buffer, 25000) (progress.md, cheats.md) |
+
+Total 0x18AD4 = 101,076 bytes. The states around it: 0x65 → card info (0x66 or straight to 0x68 when +0x29440),
+0x66 → GetDir of `%s` (0x63A10C) on the name +0x293E0, 0x67 → when the save exists (and +0x29418) FUN_001B1260,
+0x68 → build and write, 0x69 / 0x6A → wait (FUN_00237200) and FUN_00236370 (the icon). Open: FUN_004BFA38's
+serialisation format, the load side (FUN_004BC270 copies options from a save, controls.md), and `file01`.
+
 Open: the manager's state machine and its job handlers (the card file names, the career buffer at manager +0x29454 and its layout, any
 checksum), the options block, and the race-editor save.
