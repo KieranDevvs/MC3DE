@@ -130,7 +130,8 @@ stretched to the display.
   callers are the AI). The only road-graph use in the HUD code (0x270000..0x29FFFF) is FUN_0027EAC0 (from 0x27EF04):
   markers for a list at DAT_006C2D20 (u8 count, then per entry a u8 position along an edge ×1/255 and a u16 edge,
   placed by FUN_00501EB8), coloured from the HUD colours DAT_00625DFC +0x390 / +0x3A0 / +0x3C0 for the middle, last
-  and first entries (switched by DAT_006C2DE2 ≥ 2): the race's path points, not a computed route.
+  and first entries (switched by DAT_006C2DE2 ≥ 2): the race's checkpoint list (race.md "Random races", generator
+  FUN_003167B0), not a computed route.
 
 ## HUD tune field reference (F-92)
 

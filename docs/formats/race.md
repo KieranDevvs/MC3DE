@@ -46,6 +46,12 @@ the race draw, the .rac parser, FUN_003DD5F0 / FUN_003E1F88, or the car wrapper'
 Random races (packed checkpoints DAT_006C2D20, 6 bytes each, set by FUN_003161F0 from FUN_003D3A68): a = byte 5,
 b = a + a/3 (a + 5 when a ≥ 15), c = byte 6, position from the road graph (byte 4 / 255 along road ushort 2,
 FUN_00501EB8), +0x128 = 5.0. So b, the marker radius, follows a, which reads as a road half-width.
+The list is DAT_006C2D20: byte 0 the count, then 6-byte entries from +2 (u16 edge, u8 position × 1/255, u8 a, u8 c,
+…). Its generator FUN_003167B0: the first entry is the setup's edge / position (+0x1C / +0x1E) or, with +0x18 set, a
+random edge (rand() % edge count, from the shared seed DAT_006D5558) and position (rand() % 256), re-drawn while the
+edge's road is the railway (kind 3) with no links; a = 25, c = 150; each later entry steps a random 2..4 (4..8 with
++0x17) further along (the rest of the walk is not written out here). The HUD's local map draws these entries as
+markers (FUN_0027EAC0, hud.md).
 
 Leads for the progress logic (not yet followed): `NumOfLaps` is stored at race +0x664 (readers: race setup
 FUN_003D3A68, the race editor FUN_003F8728/FUN_003F9008, FUN_003D1508, FUN_003F24C0, the HUD at 0x27B5A8/0x27C7A8);
