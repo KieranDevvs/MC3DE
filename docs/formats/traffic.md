@@ -165,6 +165,22 @@ unless car +0xB4 is set), the one with the highest **free capacity** length × 0
 edge +0x06 × 0.1 (threshold −FLT_MAX); a single outgoing edge is taken as is; when all are skipped, the first
 usable one in order. A refused edge (flag 0x20, or 0x2 without +0xB4) cannot start a car.
 
+**Per-frame update.** FUN_0021C240 (twice per frame, over the slot array and the +0x20 list) runs FUN_0021D268 on a
+round-robin share (+0xA8 × count) of the cars, FUN_0021C8E8 (Roar), and FUN_0022EBA0: cars with update level
++0xBD < 2 tick every frame; level 2 and levels 3–4 tick in two round-robin groups, at most manager +0x13C (and the
+second limit) cars each per frame, each with its own elapsed time (clock − +0xCC). The level (FUN_00224358 →
+FUN_0021B1E8) is the band of the car's minimum squared x-z distance to the views (graph +0x5C list) against four
+thresholds at DAT_006157C4 +8 → +0x158 / +0x15C / +0x160 / +0x164 (0 nearest .. 4).
+
+**Tick FUN_0022E8F0(dt, ?, car):** +0x148 set → FUN_00226FD8; a car on the graph (edge +0x108, or +0xD0 = 1, or
++0xF8) that can drive (next edge known, not +0x15A, +0x157 < 0x7F) runs FUN_00226EE0 while its speed +0xEC is below
+0.1 and FUN_00226C80 otherwise; others FUN_00226C28; then FUN_0022EA50 and the object-grid update.
+**Driving step FUN_00226C80(dt, car):** FUN_00227E70; look-ahead FUN_00225450 (obstacle distance and type), the
+target speed FUN_00225648, the speed update FUN_00225750(…, +0xC4); the wheel phase +0x14C advances by
+speed × dt × pool +0x278 (mod 128) unless flag 0x8 of +0x152; on the graph FUN_00225A08 / FUN_00225C98 move along
+the edge (and onto the next) and FUN_00226650 poses the car (+0xD0 = 1: FUN_002258F0 / FUN_002261F0); then
+FUN_002276F0 / FUN_00227938 and the sound / render handle (+0x38).
+
 **Limits.** DAT_00619B10 is the session: +0x50 the local player count, +0x108 the network-game flag
 (FUN_004B7218, audio.md / camera.md), +0x08 a mode (2 selects the +0x70 / +0x7C entries; not identified). So the
 active-car limit is 1000 with one player (in effect the pools, 33–51 cars) and 56 with two; 76 / 50 in mode 2;
