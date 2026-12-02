@@ -92,8 +92,12 @@ DAT_006146BC. What that list draws is not traced yet.
   0.5. The neon choice is the carcfg's `NeonIdx` (`miscpartcolors.txt` Neon list: 0 none — 1,055 of the shipped
   presets — 1 white, 2 red, 3 blue, 4 green, 255 custom from `NeonCustomX/Y/A`) and `NeonFlashRate`; the colour
   values for the named entries are not traced yet (`NeonIdx` is carcfg +0xA4, registered as a byte at 0x4B0A5C;
-  0x4AF598 maps it, unless −1 = custom, to a name through the part-name list at +0x138; the writer of the neon RGB
-  car +0x304 → +0x1390 is not found). Not ported.
+  0x4AF598 maps it, unless −1 = custom, to a name through the part-name list at +0x138). The colour is written at
+  0x2C71E4 from the car's runtime customisation (s0, byte +8 = the neon index, +3 = the flash rate): index 0 →
+  neon off (+0x1388 = 0); −1 (custom) → on, flash rate (+0x138C) = byte +3, colour = the colour wheel FUN_00326D88(
+  byte +49, byte +50, 1) (`vinyl::color_wheel`) with alpha (+0x139C) 1; any other index → on, flash rate, colour =
+  the vec4 at index·16 of FUN_002CC430() → `decal.pck` root +0x90, the `neoncolors` list (11 entries,
+  `VinylPacks::color_list(0x90)`). Not ported.
 
 - **States (2026-12-02).** FUN_003B8F90 writes the GS state shadow directly (city.md "Compiled render states":
   DAT_70000060[id]): state 3 (blend) = 0x10048 (raw ALPHA 0x48, additive) when `isAdditive` is non-zero, else 0 =
