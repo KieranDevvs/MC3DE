@@ -117,6 +117,15 @@ car's matrix position (FUN_0051B808 → +0x34) and the racer records (race +0x98
   vtable +0x6C). Racer reset FUN_003D1590: +0x14 = race laps (+0x664), +8 = race +0x668.
 - Laps (+0x664): `NumOfLaps`, default 1, replaced by DAT_00619D84 when that is non-zero.
 - The HUD lap counter (FUN_0027C7A8) shows lap = laps − (remaining − 1).
+- Time bonus (in the pass handler): for "local" timed races (FUN_003F33D0: types 5 and 8) FUN_003F4B40 shows the
+  checkpoint's `d` (+0x00) as `%i` and, while the racer has not finished, sets the racer's time +8 = d; for "global"
+  ones (vtable +0x134 FUN_003F33F8: types 6, 9 and 17) it shows `+%i` and adds d to +8. The racer's +8 starts at
+  race +0x668 = `RaceStartTime` (FUN_003D1590). Where +8 counts down is not traced (not in the race's pre-update
+  FUN_003F32C0 helpers).
+- The AI opponents (DAT_00618B68, 0x60-byte records at race +0x5B8) run the same tests with the wide flag set
+  (e = 4.5 for non-last checkpoints): unordered FUN_003F47D8, ordered FUN_003F4590 (which also lets an opponent
+  skip ahead when its route index FUN_003F39A0 is at most its +0x100 + 1, crediting the skipped checkpoints through
+  FUN_003F3A40).
 
 Random races (packed checkpoints DAT_006C2D20, 6 bytes each, set by FUN_003161F0 from FUN_003D3A68): a = byte 5,
 b = a + a/3 (a + 5 when a ≥ 15), c = byte 6, position from the road graph (byte 4 / 255 along road ushort 2,
