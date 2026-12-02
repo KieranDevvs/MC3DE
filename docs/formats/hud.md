@@ -275,7 +275,11 @@ Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (
   +0x10, `MainScale` +0x14. The text is drawn through a text box at element +0x50 (FUN_002BB7C8; FUN_0027C9F8
   sets +0x60 = 300, +0x68 = 200 and flag bits 0x83 cleared, 4 set) by FUN_002BC8A0, measured by FUN_002BD9F0.
   In the shipped single-player layout `rightStatsGrp` resolves to the left (x 0.14 → 89) while `PosX` is −152,
-  so the box flags (alignment) and the element's +0x10 / +0x14 must be traced before the placement is right;
+  and the base positioning FUN_00279378 (vtable +0x20 chain) sets +0x10 / +0x14 = anchor + (PosX, PosY), i.e.
+  about (−63, 64) in the 512 × 448 frame; FUN_002BC8A0 draws from (x − 0.5, y − 0.5) with no alignment (its box
+  +0x1C / +0x20 are the character range, +0x24 the monospace cell, +0x38 the colour, bit 7 of +0 monospace), so
+  how HUD text coordinates map to the screen (the 300 × 200 box values and flag 4 are not read by the draw) must
+  be traced before the placement is right;
   the lap number's colour +0x40..+0x4C is not set by the constructor or a key.
 - Not ported yet (X-16 / X-12): a first port drew the texts off-screen at the top left with the untraced box
   layout, so it was not kept.
