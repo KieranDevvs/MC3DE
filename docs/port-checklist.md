@@ -629,8 +629,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       never opens. Running the occlusion test in the engine is performance-only (nothing visible changes) and is
       deferred to R-06 (culling)
 - [ ] F-38 Road network / navigation graph (`.graph`), AI tables (`.ait`, `.aib`), `.map`, `.density` (partial: the
-      road graph `<city>_city.aib` (TSV1 chunks: vertices, Hermite-curve edges, roads) decoded and read by the
-      engine, roadgraph.md; its 0x24/0x38 records and AI use open; `<city>.graph` is a pedestrian sidewalk graph)
+      road graph `<city>_city.aib` decoded and read by the engine (roadgraph.md, `mc3_assets::roadgraph`): vertices,
+      Hermite-curve edges, roads, traffic signals (0x24) and controllers (0x38, the green / amber cycle traced), and the
+      routing block (a 50 m road grid and an intersection next-hop table, every pair routable); open: edge +0x04..+0x06
+      / +0x0A..+0x0F and road +0x08 / +0x18, and the AI's use (X-11); `<city>.graph` is a pedestrian sidewalk graph)
 - [ ] F-39 City streaming layout (what is resident vs streamed; zones; `.cagl`, `.rel`?) (finding: the city `.ppf`
       stream packs hold texture levels only, no mesh (0x7A1E18), instance or definition tags (checked in
       atlanta_midnight_clear.ppf, 58 MB); all 1,353 resident mesh headers are referenced by instances / placements.

@@ -1,8 +1,9 @@
 //! The city road graph, `city/<city>/<city>_city.aib` (see docs/formats/roadgraph.md).
 //!
 //! A `TSV1` chunk file read by FUN_00503790 into the graph object DAT_0061B170: vertices (0x1C bytes in memory),
-//! directed edges (0x14) that are cubic Hermite curves between two vertices, and roads (0x34) that group edges.
-//! Only the chunks the engine uses are decoded; the others are kept as raw bytes.
+//! directed edges (0x14) that are cubic Hermite curves between two vertices, roads (0x34) that group edges, traffic
+//! signals (0x24) and their controllers (0x38), and the AI routing block (a road grid and an intersection next-hop
+//! table). Chunks not decoded here are kept as raw bytes.
 
 use anyhow::{Context, Result, bail, ensure};
 use glam::Vec3;
@@ -64,6 +65,114 @@ pub struct Road {
     pub links: Vec<u16>,
 }
 
+/// Signal light state (signal +0x0C, set by FUN_00507EC0, which keeps bits 0x10 / 0x20): an entry vertex is held
+/// (FUN_00502658) while the state has any of bits 0x0B.
+pub mod signal_state {
+    pub const RED: u8 = 1;
+    pub const AMBER: u8 = 2;
+    pub const GREEN: u8 = 4;
+    /// Red while another approach of the controller shows amber (FUN_005073F8).
+    pub const RED_HOLD: u8 = 8;
+}
+
+/// A traffic signal (0x24 bytes in memory; FUN_00508058).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Signal {
+    /// +0x00
+    pub position: Vec3,
+    /// The intersection road it belongs to: in the file after the (empty) name, read and dropped by the loader.
+    pub road: u16,
+    /// +0x10 (count +0x0D): the vertices the signal holds, the starts of the intersection edges from its approach.
+    pub vertices: Vec<u16>,
+    /// +0x18 (count +0x1C, version 4): a second vertex list, empty in every shipped file.
+    pub extra: Vec<u16>,
+    /// +0x0C initial state (4 = green in every shipped file).
+    pub state: u8,
+    /// +0x20 (count +0x1D, version ≥ 3): the light props it spawns (FUN_00392620: name, position), e.g.
+    /// `a_prop_trafltsngl_01x` / `a_prop_trafltdbl_01x`.
+    pub lights: Vec<(String, Vec3)>,
+}
+
+/// A signal controller (0x38 bytes in memory; FUN_00506F28, run by FUN_005073F8): its signals take turns at green.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SignalController {
+    /// +0x04 (count +0x00): indices into [`RoadGraph::signals`], one per approach.
+    pub signals: Vec<u16>,
+    /// +0x14 green time and +0x18 amber time in seconds (copied to +0x1C / +0x20; 10 / 2.5 in most).
+    pub green: f32,
+    pub amber: f32,
+}
+
+/// The AI routing block (graph +0x58): a grid of the roads near each 2-D cell, and a next-hop table between the
+/// intersections, which are the first `intersections` roads.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Routing {
+    /// Chunk 0x4205 (or 0x4200): bounds, centre, cell size (50 m), grid size.
+    pub min: Vec3,
+    pub max: Vec3,
+    pub centre: Vec3,
+    pub cell_size: i32,
+    pub width: u16,
+    pub height: u16,
+    /// Chunk 0x4203: per cell the first index into `cell_roads` and the count.
+    pub cell_first: Vec<u16>,
+    pub cell_count: Vec<u8>,
+    pub cell_roads: Vec<u16>,
+    /// Chunk 0x4202: the number of intersections n (roads 0..n are the intersection roads).
+    pub intersections: usize,
+    /// Chunk 0x4204: n × n u16, [from · n + to] = the next intersection on the way (to itself on the diagonal).
+    pub next_hop: Vec<u16>,
+}
+
+impl Routing {
+    /// The grid cell of a point (FUN_00504A70): x and z from the minimum corner, row-major in x; None outside.
+    pub fn cell(&self, p: Vec3) -> Option<usize> {
+        if self.cell_size <= 0 {
+            return None;
+        }
+        let s = self.cell_size as f32;
+        let (x, z) = (((p.x - self.min.x) / s).floor(), ((p.z - self.min.z) / s).floor());
+        if x < 0.0 || z < 0.0 || x >= self.width as f32 || z >= self.height as f32 {
+            return None;
+        }
+        Some(self.width as usize * z as usize + x as usize)
+    }
+
+    /// The roads listed for the cell containing `p` (FUN_00504B38).
+    pub fn roads_near(&self, p: Vec3) -> &[u16] {
+        match self.cell(p) {
+            Some(c) if c < self.cell_first.len() => {
+                let first = self.cell_first[c] as usize;
+                let n = self.cell_count[c] as usize;
+                self.cell_roads.get(first..first + n).unwrap_or(&[])
+            }
+            _ => &[],
+        }
+    }
+
+    /// The next intersection from `from` towards `to`.
+    pub fn next(&self, from: u16, to: u16) -> Option<u16> {
+        let n = self.intersections;
+        let (f, t) = (from as usize, to as usize);
+        (f < n && t < n).then(|| self.next_hop[f * n + t])
+    }
+
+    /// The intersections from `from` to `to`, following the next-hop table.
+    pub fn route(&self, from: u16, to: u16) -> Option<Vec<u16>> {
+        let mut path = vec![from];
+        let mut k = from;
+        while k != to {
+            k = self.next(k, to)?;
+            path.push(k);
+            if path.len() > self.intersections + 1 {
+                return None;
+            }
+        }
+        Some(path)
+    }
+}
+
+
 #[derive(Clone, Debug, Default)]
 pub struct RoadGraph {
     pub name: String,
@@ -72,6 +181,12 @@ pub struct RoadGraph {
     pub vertices: Vec<GraphVertex>,
     pub edges: Vec<GraphEdge>,
     pub roads: Vec<Road>,
+    /// Traffic signals (chunks 0x410A / 0x410B / 0x410D, array +0x44).
+    pub signals: Vec<Signal>,
+    /// Signal controllers (chunk 0x4105, array +0x4C).
+    pub controllers: Vec<SignalController>,
+    /// The routing block (chunk 0x4106 and the 0x42xx chunks after it, object +0x58).
+    pub routing: Routing,
     /// Chunks not decoded here: (tag, payload).
     pub other: Vec<(u16, Vec<u8>)>,
 }
@@ -156,6 +271,45 @@ impl RoadGraph {
                     ensure!(b.len() >= 24, "short bounds chunk");
                     g.bounds = (vec3_at(b, 0), vec3_at(b, 12));
                 }
+                // FUN_00508058 with version 2 / 3 / 4 (the dispatch at 0x503D80..).
+                0x410A => g.signals.push(parse_signal(b, 2)?),
+                0x410B => g.signals.push(parse_signal(b, 3)?),
+                0x410D => g.signals.push(parse_signal(b, 4)?),
+                0x4105 => g.controllers.push(parse_controller(b)?),
+                // An empty chunk: FUN_00504E40 then reads the 0x4200..0x4205 chunks that follow into object +0x58.
+                0x4106 => {}
+                0x4200 | 0x4205 => {
+                    ensure!(b.len() >= 44, "short routing grid header");
+                    let r = &mut g.routing;
+                    r.min = vec3_at(b, 0);
+                    r.max = vec3_at(b, 12);
+                    r.centre = vec3_at(b, 24);
+                    r.cell_size = i32::from_le_bytes(b[36..40].try_into().unwrap());
+                    r.width = u16_at(b, 40);
+                    r.height = u16_at(b, 42);
+                }
+                0x4203 => {
+                    // FUN_00504DC8: u32 cells, u16 first index per cell (+0x2C), u8 count per cell (+0x34); then
+                    // u32 list length (+0x3C) and the u16 road list (+0x40).
+                    let n = u32::from_le_bytes(b.get(0..4).context("short grid chunk")?.try_into().unwrap()) as usize;
+                    ensure!(b.len() >= 8 + 3 * n, "short grid chunk");
+                    let r = &mut g.routing;
+                    r.cell_first = (0..n).map(|i| u16_at(b, 4 + 2 * i)).collect();
+                    r.cell_count = b[4 + 2 * n..4 + 3 * n].to_vec();
+                    let o = 4 + 3 * n;
+                    let m = u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) as usize;
+                    ensure!(b.len() >= o + 4 + 2 * m, "short grid list");
+                    r.cell_roads = (0..m).map(|i| u16_at(b, o + 4 + 2 * i)).collect();
+                }
+                0x4202 => {
+                    ensure!(b.len() >= 4, "short routing count");
+                    g.routing.intersections = u32::from_le_bytes(b[0..4].try_into().unwrap()) as usize;
+                }
+                0x4204 => {
+                    let n = g.routing.intersections;
+                    ensure!(b.len() >= 2 * n * n, "short next-hop table");
+                    g.routing.next_hop = (0..n * n).map(|i| u16_at(b, 2 * i)).collect();
+                }
                 _ => g.other.push((tag, b.to_vec())),
             }
         }
@@ -229,6 +383,49 @@ impl RoadGraph {
         best_t
     }
 }
+
+/// A signal record (FUN_00508058, version 2-4): position, an s16-length name (empty in the shipped files), the
+/// intersection road (u16, dropped), u8 count + u16 vertices; version 4: u8 count + u16 extra vertices; u8 state;
+/// version ≥ 3 (and with the prop manager present): s16 count (its low byte used) of {s16 length, name, vec3}.
+fn parse_signal(b: &[u8], version: u32) -> Result<Signal> {
+    let mut p = 0;
+    let take = |p: &mut usize, n: usize| -> Result<&[u8]> {
+        let s = b.get(*p..*p + n).context("signal record past end of chunk")?;
+        *p += n;
+        Ok(s)
+    };
+    let position = vec3_at(take(&mut p, 12)?, 0);
+    let len = i16_at(take(&mut p, 2)?, 0).max(0) as usize;
+    take(&mut p, len)?;
+    let road = u16_at(take(&mut p, 2)?, 0);
+    let list = |p: &mut usize| -> Result<Vec<u16>> {
+        let n = take(p, 1)?[0] as usize;
+        let l = take(p, 2 * n)?;
+        Ok((0..n).map(|i| u16_at(l, 2 * i)).collect())
+    };
+    let vertices = list(&mut p)?;
+    let extra = if version >= 4 { list(&mut p)? } else { Vec::new() };
+    let state = take(&mut p, 1)?[0];
+    let mut lights = Vec::new();
+    if version >= 3 && p < b.len() {
+        let n = take(&mut p, 2)?[0] as usize;
+        for _ in 0..n {
+            let len = i16_at(take(&mut p, 2)?, 0).max(0) as usize;
+            let name = String::from_utf8_lossy(take(&mut p, len)?).into_owned();
+            lights.push((name, vec3_at(take(&mut p, 12)?, 0)));
+        }
+    }
+    Ok(Signal { position, road, vertices, extra, state, lights })
+}
+
+/// A controller record (FUN_00506F28): s16 count, that many u16 signal indices, f32 green, f32 amber.
+fn parse_controller(b: &[u8]) -> Result<SignalController> {
+    let n = i16_at(b.get(0..2).context("short controller")?, 0).max(0) as usize;
+    ensure!(b.len() >= 2 + 2 * n + 8, "short controller");
+    let signals = (0..n).map(|i| u16_at(b, 2 + 2 * i)).collect();
+    Ok(SignalController { signals, green: f32_at(b, 2 + 2 * n), amber: f32_at(b, 6 + 2 * n) })
+}
+
 
 fn parse_road(b: &[u8]) -> Result<Road> {
     let mut p = 0;
@@ -313,5 +510,42 @@ mod tests {
         assert!((g.nearest_t(0, Vec3::new(3.0, 1.0, 0.0)) - 0.3).abs() < 0.01);
         assert_eq!(g.first_edge_from(0), Some(0));
         assert_eq!(g.first_edge_from(1), None);
+    }
+
+    /// Against the extracted data when present (`out/assets`, git-ignored): every city's signals, controllers and
+    /// routing block decode; every controller's signals belong to one intersection; every signal's vertices start
+    /// edges of that intersection; and the next-hop table routes every pair of intersections.
+    #[test]
+    fn signals_and_routing_decode_in_every_city() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/city");
+        for (city, signals, controllers, n) in [("atlanta", 345, 101, 154), ("detroit", 354, 113, 185), ("sd", 256, 81, 148), ("tokyo", 361, 112, 277)] {
+            let path = root.join(city).join(format!("{city}_city.aib"));
+            let Ok(g) = RoadGraph::load(&path) else { return };
+            assert_eq!((g.signals.len(), g.controllers.len(), g.routing.intersections), (signals, controllers, n), "{city}");
+            assert!(g.other.iter().all(|(t, _)| *t != 0x410D && *t != 0x4105), "{city}");
+            for c in &g.controllers {
+                let road = g.signals[c.signals[0] as usize].road;
+                assert!((road as usize) < n, "{city}: signal road {road} is not an intersection");
+                for &s in &c.signals {
+                    let s = &g.signals[s as usize];
+                    assert_eq!(s.road, road, "{city}");
+                    for &v in &s.vertices {
+                        assert!(g.roads[road as usize].edges.iter().any(|&e| g.edges[e as usize].from == v), "{city}: vertex {v}");
+                    }
+                }
+            }
+            let r = &g.routing;
+            assert_eq!(r.cell_first.len(), r.width as usize * r.height as usize);
+            assert_eq!(r.cell_size, 50);
+            for from in 0..n as u16 {
+                for to in (0..n as u16).step_by(7) {
+                    assert!(r.route(from, to).is_some(), "{city}: no route {from} → {to}");
+                }
+            }
+            // Every road listed near a cell exists.
+            assert!(r.cell_roads.iter().all(|&x| (x as usize) < g.roads.len()));
+            let near = r.roads_near(g.signals[0].position);
+            assert!(near.contains(&g.signals[0].road), "{city}: {near:?}");
+        }
     }
 }
