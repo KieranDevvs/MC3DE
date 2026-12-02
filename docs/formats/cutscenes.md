@@ -4,7 +4,7 @@
 `cscamera.anim` and per-actor `.anim` (465), `.sanim` (21) and `cast.ian` (2). The loader's strings (0x64BF00..):
 `$/cutscene/%s`, `%s%s.%s`, the extensions `cs`, `ian`, `anim`, `sanim`, the stage markers `Before LoadCSCastFile`,
 `Before / After LoadCSAnimCurveData`, `Before / After LoadCSAnimFrameData`, and the keywords below. Playback
-(timing, camera switching, actor animation, audio sync) is not traced yet (F-51).
+is traced below (camera, events, actors); the engine plays the scene clock, events and camera (`mc3::cutscene`).
 
 ## `cast.cs` (Version: 100)
 
@@ -82,6 +82,23 @@ loader does not accept.
 The `.sanim` files are not used: each of the 21 sits beside an `.anim` of the same name (racestart and test
 scenes), the `sanim` string (0x64BFE9) is referenced by no code and no data pointer, and both animation loaders
 (FUN_00457A38, FUN_005B65D8) accept only the tags `cmp`, `ani`, `ANI1` (and `ANI5` in the first), not `aniD`.
+
+## Scene update and frame picking
+
+FUN_003122B0 (once per frame, only while the animation load succeeded, +0x10C1C): a parked event (+0xB0) runs
+(vtable +0x0C) and ends that update; otherwise the timed events (list +0xB8) not yet done with time ≤ the scene
+time (+8) ask their blocking query (vtable +8): non-zero parks the event and returns, zero runs it. `ENDSCENE`
+answers 1 (0x5BEBF0), the others 0 (0x5BEA70), so the end runs one update after its time. Then the actors update
+(FUN_00314060), the camera (FUN_003132C8 → FUN_00313390, or FUN_00313310 for curve data) and time += dt
+(DAT_00618E20). The start (FUN_00312158) clears the done flags, runs the startup events (+0xB4) and zeroes the time.
+`ENDSCENE` execute (FUN_00315138) calls the owner's listener slot +0x14; `GENERIC` (FUN_00314AE0) passes its
+`EventString:` (read by FUN_00314B18) to slot +0x10.
+
+Frames are picked, not blended. Frame data (FUN_003136A8): one frame or phase ≤ 0 → 0, phase ≥ 1 → the last,
+else x = phase · (frames − 1) and trunc(x), or the next when x − trunc(x) > 0.5. ANI1 curves (FUN_00457C38) use
+frames (looping) or frames − 1, and phase ≥ 1 gives frame 0 when looping. ANI1 values are quantized at load
+(FUN_00458520 → FUN_00459278): per value min and step = (max − min) / 65500 (0 below a range of 0.001), u16 codes
+trunc((v − min) · 65500 / (max − min)); FUN_004591D0 reads min + step · code.
 
 ## Cast loading and `cast.ian`
 

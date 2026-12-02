@@ -23,6 +23,7 @@
 
 mod camera;
 mod camfx;
+mod cutscene;
 mod console;
 mod carsim;
 mod data;
@@ -100,6 +101,11 @@ struct Args {
     bench: u32,
     /// Movies to play before the game (`--movie a,b`, `--intro`), by name under `<data>/movies` or path.
     movies: Vec<String>,
+    /// `--cutscene NAME`: play `cutscene/NAME` (its `cast.ian` when it has one, as the game; otherwise the
+    /// per-actor `.anim` curve path) through the cutscene camera.
+    cutscene: Option<String>,
+    /// `--cutscene-at x,y,z,dx,dy,dz`: the scene's placement (a race's `Pos` and `EndPos` − `Pos`).
+    cutscene_at: Option<(Vec3, Vec3)>,
 }
 
 fn floats(s: &str) -> Result<Vec<f32>> {
@@ -137,6 +143,8 @@ fn parse_args() -> Result<Args> {
         settings,
         overlay: false,
         movies: Vec::new(),
+        cutscene: None,
+        cutscene_at: None,
     };
     while let Some(a) = args.next() {
         let mut value = || args.next().with_context(|| format!("{a} needs a value"));
@@ -157,6 +165,14 @@ fn parse_args() -> Result<Args> {
             "--collision" => out.collision = Some(value()?),
             "--car" => out.car = Some(value()?),
             "--vinyl" => out.vinyl = Some(value()?.parse()?),
+            "--cutscene" => out.cutscene = Some(value()?),
+            "--cutscene-at" => {
+                let v = floats(&value()?)?;
+                if v.len() != 6 {
+                    bail!("--cutscene-at takes x,y,z,dx,dy,dz");
+                }
+                out.cutscene_at = Some((Vec3::new(v[0], v[1], v[2]), Vec3::new(v[3], v[4], v[5])));
+            }
             "--carcfg" => out.carcfg = Some(value()?),
             "--chase" => out.chase = Some(value()?),
             "--reset-point" => out.reset_point = value()?.parse()?,
@@ -444,6 +460,8 @@ struct Game {
     rig_params: Option<(lightrig::RigParams, f32)>,
     /// The car's paint job, its paint map without lights (PS2 units) and the map's texture index in the car scene.
     car_paint: Option<(mc3_assets::paint::PaintJob, Vec<u8>, usize)>,
+    /// The playing cutscene (F-51); it drives the camera until its `ENDSCENE`.
+    cutscene: Option<cutscene::Cutscene>,
     debris_texture: Option<(u32, u32, Vec<u8>)>,
     /// The variant's particle fog (F-35, `resources/city/<variant>_fog.pck`) and its texture `fx_particlefog_particle`.
     fog: Option<mc3_assets::fogpack::FogPack>,
@@ -515,6 +533,7 @@ impl Game {
             light_grid: None,
             rig_params: None,
             car_paint: None,
+            cutscene: None,
             debris_texture: None,
             fog: None,
             fog_texture: None,
@@ -529,6 +548,21 @@ impl Game {
             profile: None,
             last_view_proj: None,
         };
+        if let Some(name) = &args.cutscene {
+            let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
+            let dir = tune_dir.parent().unwrap_or(tune_dir).join("cutscene").join(name);
+            let curve = !dir.join("cast.ian").exists();
+            match cutscene::Cutscene::load(&dir, curve) {
+                Ok(mut cs) => {
+                    if let Some((p, d)) = args.cutscene_at {
+                        cs.place(p, d);
+                    }
+                    log::info!("cutscene {name} ({})", if curve { "curve data" } else { "cast.ian" });
+                    game.cutscene = Some(cs);
+                }
+                Err(e) => log::warn!("cutscene {name}: {e:#}"),
+            }
+        }
         if let Some((city, time, weather)) = game.variant.clone() {
             game.trains = game.load_trains(&city);
             game.traffic = game.load_traffic(&city, &time);
@@ -1013,6 +1047,17 @@ impl Game {
             }
             mark = Instant::now();
         };
+        // The cutscene scene (FUN_003122B0) with the game's step DAT_00618E20 (the frame time capped at 1/60 s).
+        if let Some(cs) = &mut self.cutscene {
+            cs.update(dt.min(PHYSICS_DT));
+            for m in cs.messages.drain(..) {
+                log::info!("cutscene {}: {m}", cs.name);
+            }
+            if cs.ended {
+                log::info!("cutscene {} ended", cs.name);
+                self.cutscene = None;
+            }
+        }
         if let Some(t) = &mut self.trains {
             t.tick(dt);
         }
@@ -1264,6 +1309,11 @@ impl Game {
 
     /// Projection, view and eye position of the active camera (chase or fly).
     fn camera_matrices(&self, aspect: f32) -> (glam::Mat4, glam::Mat4, Vec3) {
+        // The cutscene camera looks along its −z row with its y row up; near / far: the chase tune's (GU-43).
+        if let Some(v) = self.cutscene.as_ref().and_then(|c| c.view) {
+            let (near, far) = self.chase.as_ref().map_or((0.5, 20000.0), |c| (c.tune.camera_near, c.tune.camera_far));
+            return (camera::perspective_rh(v.fov.to_radians(), aspect, near, far), camera::look_to_rh(v.position, -v.rows[2], v.rows[1]), v.position);
+        }
         match (&self.chase, self.use_chase) {
             (Some(chase), true) if self.cam_blend.is_some() => {
                 let (old, left, time) = self.cam_blend.as_ref().unwrap();

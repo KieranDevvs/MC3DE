@@ -3,7 +3,7 @@
 //!   frame), u32 frame count (object +4), u32 values per frame (+6), then three floats (+0x0C, +0x10, +0x14);
 //! - per frame (FUN_00458840): `values` floats (+6 more with flag 0x80), then a vec3 when the sign bit is set.
 //! The cutscene cameras carry 10 values per frame (e.g. position, rotation, 35 = the field of view, then two unused
-//! 0xCDCDCDCD fill words); what each value drives is the cutscene player's (F-51, not traced).
+//! 0xCDCDCDCD fill words); what each value drives: cutscenes.md (position, Euler angles, focal length, aperture).
 
 use anyhow::{Result, bail};
 
@@ -20,6 +20,69 @@ impl Anim {
     pub fn looping(&self) -> bool {
         self.flags & 1 != 0
     }
+
+    /// The frames as the game keeps them after loading (FUN_00458520 → FUN_00459278): per value the minimum over
+    /// all frames and the step (max − min) / 65500 (0 when the range is below 0.001); each frame stores
+    /// trunc((v − min) · 65500 / (max − min)) as a u16, and FUN_004591D0 reads back min + step · code. The trailing
+    /// vec3 (sign-bit flag) is kept apart (+0x20) and not included.
+    pub fn quantized_frames(&self) -> Vec<Vec<f32>> {
+        let n = self.values_per_frame;
+        let Some(first) = self.frames.first() else { return Vec::new() };
+        let (mut lo, mut hi) = (first[..n].to_vec(), first[..n].to_vec());
+        for f in &self.frames[1..] {
+            for k in 0..n {
+                lo[k] = if f[k] < lo[k] { f[k] } else { lo[k] };
+                hi[k] = if hi[k] < f[k] { f[k] } else { hi[k] };
+            }
+        }
+        let range: Vec<f32> = (0..n).map(|k| hi[k] - lo[k]).collect();
+        let step: Vec<f32> = range.iter().map(|&r| if r < 0.001 { 0.0 } else { r / 65500.0 }).collect();
+        self.frames
+            .iter()
+            .map(|f| {
+                (0..n)
+                    .map(|k| {
+                        if step[k] == 0.0 {
+                            lo[k]
+                        } else {
+                            let code = (((f[k] - lo[k]) * 65500.0) / range[k]) as i32 as u16;
+                            lo[k] + step[k] * code as f32
+                        }
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// FUN_00457C38: the frame for a phase 0..1 (nearest, no blending): one frame, phase ≤ 0 → 0; phase ≥ 1 → 0 when
+    /// looping, else the last; otherwise x = phase · (frames, or frames − 1 when not looping), i = trunc(x), and
+    /// (i + 1) mod frames when x − i > 0.5, else i mod frames.
+    pub fn frame_index(&self, phase: f32) -> usize {
+        let n = self.frames.len();
+        if n <= 1 || phase <= 0.0 {
+            return 0;
+        }
+        if phase >= 1.0 {
+            return if self.looping() { 0 } else { n - 1 };
+        }
+        let x = phase * (if self.looping() { n } else { n - 1 }) as f32;
+        let i = x as usize;
+        if x - i as f32 > 0.5 { (i + 1) % n } else { i % n }
+    }
+}
+
+/// FUN_003136A8 for frame data (`cast.ian`): one frame or phase ≤ 0 → 0, phase ≥ 1 → the last, otherwise
+/// x = phase · (frames − 1), i = trunc(x), and i mod frames when x − i ≤ 0.5, else (i + 1) mod frames.
+pub fn ian_frame_index(phase: f32, frames: usize) -> usize {
+    if frames <= 1 || phase <= 0.0 {
+        return 0;
+    }
+    if phase >= 1.0 {
+        return frames - 1;
+    }
+    let x = phase * (frames - 1) as f32;
+    let i = x as usize;
+    if x - i as f32 <= 0.5 { i % frames } else { (i + 1) % frames }
 }
 
 pub fn parse(data: &[u8]) -> Result<Anim> {
@@ -128,6 +191,16 @@ mod tests {
         let a = parse(&d).unwrap();
         assert!(a.looping());
         assert_eq!(a.frames, vec![vec![10.0, 11.0], vec![20.0, 21.0]]);
+    }
+
+    #[test]
+    fn quantizes_and_picks_frames() {
+        let a = Anim { flags: 0, header: [0.0; 3], values_per_frame: 2, frames: vec![vec![0.0, 5.0], vec![1.0, 5.0], vec![0.3, 5.0]] };
+        let q = a.quantized_frames();
+        assert_eq!(q[0], vec![0.0, 5.0]);
+        assert!((q[1][0] - 1.0).abs() < 1e-6 && (q[2][0] - 0.3).abs() < 2e-5, "{q:?}");
+        assert_eq!((a.frame_index(0.0), a.frame_index(0.25), a.frame_index(0.26), a.frame_index(1.0)), (0, 0, 1, 2));
+        assert_eq!((ian_frame_index(0.25, 3), ian_frame_index(0.26, 3), ian_frame_index(2.0, 3)), (0, 1, 2));
     }
 
     /// The shipped `cast.ian` files decode to their exact length (data present only).

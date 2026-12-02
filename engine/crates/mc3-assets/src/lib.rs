@@ -9,6 +9,7 @@ use glam::{Mat4, Vec3};
 use std::path::Path;
 
 pub mod anim1;
+pub mod cutscene;
 pub mod bnd;
 pub mod damage;
 pub mod fogpack;

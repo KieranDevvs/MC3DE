@@ -128,7 +128,7 @@ impl Frame {
 }
 
 /// FUN_00240040: the rotation rows from Euler angles e (c = cos e, s = sin e).
-fn euler_rows(e: Vec3) -> [Vec3; 3] {
+pub(crate) fn euler_rows(e: Vec3) -> [Vec3; 3] {
     let (sx, cx) = e.x.sin_cos();
     let (sy, cy) = e.y.sin_cos();
     let (sz, cz) = e.z.sin_cos();

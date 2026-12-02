@@ -1,0 +1,235 @@
+//! Cutscene playback (F-51, cutscenes.md): the scene clock, its events and the cutscene camera.
+//!
+//! FUN_003122B0 runs once per frame while the scene's animation loaded (+0x10C1C): a parked blocking event runs
+//! first and ends that update; otherwise each timed event not yet done whose time ≤ the scene time asks its blocking
+//! query (vtable +8): non-zero parks it (+0xB0) and returns, else it runs. Then the actors update, the camera
+//! (FUN_00313390) advances and samples, and the scene time grows by dt. Start (FUN_00312158) runs the startup events
+//! and zeroes the time.
+//!
+//! Actor skeleton poses (FUN_00314560 / FUN_00458C88) are not played yet: the cutscene actors are not loaded.
+
+use std::path::Path;
+
+use anyhow::{Context, Result, bail};
+use glam::Vec3;
+use mc3_assets::anim1;
+use mc3_assets::cutscene::{Event, parse_cast, parse_events};
+
+/// A camera animation: per-frame values (position 0..2, Euler angles 3..5, focal length 6, aperture 7).
+enum Frames {
+    /// `cast.ian` frame data: FUN_003136A8's nearest frame over frames − 1.
+    Ian(Vec<Vec<f32>>),
+    /// An ANI1 curve (`cscamera.anim`) after load-time quantization; FUN_00457C38 picks the frame.
+    Curve(anim1::Anim, Vec<Vec<f32>>),
+}
+
+impl Frames {
+    fn len(&self) -> usize {
+        match self {
+            Frames::Ian(f) => f.len(),
+            Frames::Curve(_, f) => f.len(),
+        }
+    }
+
+    fn at(&self, phase: f32) -> &[f32] {
+        match self {
+            Frames::Ian(f) => &f[anim1::ian_frame_index(phase, f.len())],
+            Frames::Curve(a, f) => &f[a.frame_index(phase)],
+        }
+    }
+}
+
+/// The cutscene camera's output: world position, rotation rows (x, y, z; it looks along −z) and vertical field of
+/// view in degrees.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CameraView {
+    pub position: Vec3,
+    pub rows: [Vec3; 3],
+    pub fov: f32,
+}
+
+pub struct Cutscene {
+    pub name: String,
+    events: Vec<Event>,
+    done: Vec<bool>,
+    parked: Option<usize>,
+    time: f32,
+    /// The `Data` animations by name (cast order).
+    anims: Vec<(String, Option<Frames>)>,
+    /// The camera's animation (index into `anims`) and its phase (+0x14 / +0x18).
+    camera: Option<usize>,
+    phase: f32,
+    /// The scene transform (+0x10BE0): rotation rows and position.
+    placement: ([Vec3; 3], Vec3),
+    pub view: Option<CameraView>,
+    /// Set by the `ENDSCENE` event (the owner's listener slot +0x14).
+    pub ended: bool,
+    /// `GENERIC` event strings handed to the owner's listener (slot +0x10), oldest first.
+    pub messages: Vec<String>,
+}
+
+/// FUN_0026CD48 → FUN_002410D8: the scene's rotation from a direction: z = −normalize(dir), x = normalize(z.z, 0,
+/// −z.x), y = z × x.
+pub fn placement(position: Vec3, direction: Vec3) -> ([Vec3; 3], Vec3) {
+    let z = -direction.normalize_or_zero();
+    let x = Vec3::new(z.z, 0.0, -z.x).normalize_or_zero();
+    ([x, z.cross(x), z], position)
+}
+
+impl Cutscene {
+    /// FUN_00312478(scene, name, …, curve_data): `cast.cs`, then the animations (`curve_data`: the per-actor ANI1
+    /// `.anim` files; otherwise the cast-wide `cast.ian`, which the game's only caller FUN_0026CC48 always asks for),
+    /// then `events.cs`. A failed animation load leaves the scene unplayable (+0x10C1C cleared): an error here.
+    pub fn load(dir: &Path, curve_data: bool) -> Result<Cutscene> {
+        let read = |f: &str| std::fs::read_to_string(dir.join(f)).with_context(|| format!("{}/{f}", dir.display()));
+        let cast = parse_cast(&read("cast.cs")?)?;
+        let events = parse_events(&read("events.cs")?)?;
+        let mut anims: Vec<(String, Option<Frames>)> = cast.data.iter().map(|(_, n)| (n.clone(), None)).collect();
+        if curve_data {
+            for (name, frames) in &mut anims {
+                let file = dir.join(format!("{}.anim", name.to_ascii_lowercase()));
+                if let Ok(bytes) = std::fs::read(&file) {
+                    let a = anim1::parse(&bytes).with_context(|| file.display().to_string())?;
+                    let q = a.quantized_frames();
+                    *frames = Some(Frames::Curve(a, q));
+                }
+            }
+        } else {
+            let ian = std::fs::read(dir.join("cast.ian")).with_context(|| format!("{}: no cast.ian (the game's loader fails)", dir.display()))?;
+            let ian = anim1::parse_ian(&ian)?;
+            let mut first = 0;
+            for (k, count) in ian.counts.iter().enumerate() {
+                if let Some((_, frames)) = anims.get_mut(k) {
+                    *frames = Some(Frames::Ian(ian.frames.iter().map(|f| f[first..first + count].to_vec()).collect()));
+                }
+                first += count;
+            }
+        }
+        if anims.iter().any(|(_, f)| f.as_ref().is_some_and(|f| f.len() == 0)) {
+            bail!("{}: an empty animation", dir.display());
+        }
+        let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let done = vec![false; events.len()];
+        let mut scene = Cutscene {
+            name,
+            events,
+            done,
+            parked: None,
+            time: 0.0,
+            anims,
+            camera: None,
+            phase: 0.0,
+            placement: ([Vec3::X, Vec3::Y, Vec3::Z], Vec3::ZERO),
+            view: None,
+            ended: false,
+            messages: Vec::new(),
+        };
+        scene.start();
+        Ok(scene)
+    }
+
+    /// FUN_0026CD48: place the scene (a race cutscene's `Pos` / `EndPos` direction, cutscenes.md).
+    pub fn place(&mut self, position: Vec3, direction: Vec3) {
+        self.placement = placement(position, direction);
+    }
+
+    /// FUN_00312158: clear the done flags, run the startup events, time 0.
+    fn start(&mut self) {
+        self.done.iter_mut().for_each(|d| *d = false);
+        for k in 0..self.events.len() {
+            if self.events[k].time.is_none() {
+                self.execute(k);
+            }
+        }
+        self.time = 0.0;
+    }
+
+    fn execute(&mut self, k: usize) {
+        self.done[k] = true;
+        let e = &self.events[k];
+        match e.kind.to_ascii_uppercase().as_str() {
+            // FUN_00314C30 → FUN_00313298: the camera's animation, phase 0.
+            "CAMERA" => {
+                if let Some(anim) = e.field("Anim") {
+                    self.camera = self.anims.iter().position(|(n, f)| n.eq_ignore_ascii_case(anim) && f.is_some());
+                    self.phase = 0.0;
+                }
+            }
+            "ENDSCENE" => self.ended = true,
+            "GENERIC" => self.messages.push(e.field("EventString").unwrap_or_default().to_string()),
+            _ => {}
+        }
+    }
+
+    /// FUN_003122B0 with dt (DAT_00618E20).
+    pub fn update(&mut self, dt: f32) {
+        if let Some(k) = self.parked.take() {
+            self.execute(k);
+            return;
+        }
+        for k in 0..self.events.len() {
+            let Some(t) = self.events[k].time else { continue };
+            if self.done[k] || t > self.time {
+                continue;
+            }
+            if self.events[k].blocks() {
+                self.parked = Some(k);
+                return;
+            }
+            self.execute(k);
+        }
+        self.update_camera(dt);
+        self.time += dt;
+    }
+
+    /// FUN_00313390: phase += dt / (frames / 30) clamped to 0..1, the frame's position and Euler angles (FUN_00240040)
+    /// times the scene transform (FUN_0023E2B8), fov = 2·atan((aperture / 2) / (focal · 0.03937)).
+    fn update_camera(&mut self, dt: f32) {
+        let Some(frames) = self.camera.and_then(|c| self.anims[c].1.as_ref()) else { return };
+        self.phase = (self.phase + dt / (frames.len() as f32 / 30.0)).clamp(0.0, 1.0);
+        let v = frames.at(self.phase);
+        let rows = crate::camfx::euler_rows(Vec3::new(v[3], v[4], v[5]));
+        let (p, t) = self.placement;
+        let mul = |r: Vec3| r.x * p[0] + r.y * p[1] + r.z * p[2];
+        let fov = ((v[7] * 0.5) / (v[6] * 0.03937)).atan() * 2.0 * 57.29578;
+        self.view = Some(CameraView { position: mul(Vec3::new(v[0], v[1], v[2])) + t, rows: rows.map(mul), fov });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn placement_faces_the_direction() {
+        let (r, p) = placement(Vec3::new(1.0, 2.0, 3.0), Vec3::new(0.0, 0.0, -2.0));
+        assert_eq!(p, Vec3::new(1.0, 2.0, 3.0));
+        assert!((r[2] - Vec3::Z).length() < 1e-6 && (r[0] - Vec3::X).length() < 1e-6 && (r[1] - Vec3::Y).length() < 1e-6);
+        let (r, _) = placement(Vec3::ZERO, Vec3::X);
+        assert!((r[2] + Vec3::X).length() < 1e-6 && (r[1] - Vec3::Y).length() < 1e-6);
+    }
+
+    /// The shipped `racestart_13l_puffy_2c_1` plays from its `cast.ian`: events, camera and end (data present only).
+    #[test]
+    fn plays_a_shipped_cutscene() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/cutscene/racestart_13l_puffy_2c_1");
+        if !dir.is_dir() {
+            return;
+        }
+        let mut cs = Cutscene::load(&dir, false).unwrap();
+        cs.update(1.0 / 60.0);
+        let v = cs.view.expect("camera");
+        assert!((v.fov - 54.4).abs() < 6.0 && v.position.is_finite(), "{v:?}");
+        let mut frames = 1;
+        while !cs.ended && frames < 60 * 60 {
+            cs.update(1.0 / 60.0);
+            frames += 1;
+        }
+        assert!(cs.ended);
+        assert_eq!(cs.messages, vec!["SwitchCamera".to_string()]);
+        // EndScene at 15.466667 s: reached on the update whose time passes it, run on the next.
+        assert!((frames as f32 / 60.0 - 15.5).abs() < 0.05, "{frames}");
+        // Curve data (the per-actor `.anim` path) loads too.
+        Cutscene::load(&dir, true).unwrap();
+    }
+}
