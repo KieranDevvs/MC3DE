@@ -82,6 +82,23 @@ The player-vehicle setup builds it at 0x50BF38: FUN_002DA4B0(obj, owner +0xE8 sh
   over time. Not traced yet: the `*StrikeIncrease` fields' use while an ability is active, the three abilities'
   effects (Agro strike force / torque, Roar push, Zone time warp).
 
+**Per-frame update (FUN_002DA5C0, traced 2026-12-02).** With its tune T (object +0x04): while active (+0x20) the
+timer +0x1C falls by dt / T+0x0C from 1 (set by the activation FUN_002DA940, which also clears the nitrous object's
++0x44 and spends a charge); at 0, or when FUN_002DA4C8 holds (the car's sim vt+0x38 ≤ 0 and its up row y < 0.1:
+stopped and on its side), FUN_002DA8B8 ends it (+0x20 / +0x1C cleared, then FUN_002ED7F0 / FUN_002ED800 on the
+owner +8 → +0x214 effect object). Each active frame pushes the car body (FUN_0057AFB0 on body +0x68 → +0x0C) with
+−(timer ^ T+0x04)·T+0x08 × mass (car +0x70) × (wheels on the ground FUN_0025F918 / wheel count +0x18) × FUN_0025FA00
+along the car matrix's third row (+0x28..+0x30). The value +0x18 (read by the player's camera, player +0x6C → +8)
+moves towards T+0x10 at T+0x10 / T+0x14 per second while active and back to +0x14 at T+0x10 / T+0x18 per second
+otherwise. The tune class behind T (setup arg +0x50 → +0x80) is not identified yet.
+
+**HUD (`hudZoneMeter`, FUN_00299DE0 setup, FUN_0029A630 update).** One player, not FUN_004B7218: the player record
+(FUN_00514528(viewport)) +0x11C selects Zone 0 / Agro 1 / Roar 2 (Flash clips `Hud_In_The_Zone`, `Hud_Agro`,
+`Hud_Roar` on the HUD movie DAT_00619318) and +0x118 == 3 is the active state; Agro / Roar also need +0xFC > 0. The
+bar's frames come from DAT_006B50C0 +0xFC / +0x100 / +0x104 (Zone) and [0] / [1] / [2] (Agro). Its views tune is
+`ZoneBar_views_<n>` (`ZoneBarColorActive`, `ZoneBarTexData`). The gauge fill (the `specialAbility` rates) and the
+writers of player +0x118 are not found yet: the HUD depends on the Flash player (F-90 / X-15).
+
 ## Which ability a car gets
 
 The vehicle setup at 0x51038C asks three predicates of the car's vehicle-class entry (DAT_006E0170, stride 0x1C, built
