@@ -479,7 +479,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       record beside the name (vp_350z_04.pck 0x6A08: {ptr 0x068069B0, handle 0x8000030E}; `_o` 0x800004FC, `_g`
       0x8000014D). A handle is pack << 23 | priority << 16 | slot (FUN_0042ABA0); pack 256 is not one of the
       packs registered through FUN_0042E8D8 → FUN_0042CC80 (decal 1, exhaust 2, tire 3, brake 4, rim 5, rider 6,
-      shared_tex 7, 52, 123), so its source is not traced) and those binding `none` / `window` or only runtime slots. `mc3de car <archive>
+      shared_tex 7, 52, 123; those are the only calls). FUN_0042CA40 dereferences the pack without a null check, so 256
+      must be registered at run time by a path static search does not show (no other store to the pack table
+      0x714CC0, no handle rewrite in the streaming code 0x42A000..0x431000); the car .dat holds no extra data (its
+      size beyond the entries is the 2 KB alignment). Not traced) and those binding `none` / `window` or only runtime slots. `mc3de car <archive>
       <vp>.dat` now lists each shader's template and first texture.
 
 ## Done: Hear the Game
