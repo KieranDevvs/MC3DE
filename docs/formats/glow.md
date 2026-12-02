@@ -193,8 +193,18 @@ defaults 2 and 10), +0x9C intensity, +0x98 size scale, +0xA0 distance, +0xA4 dir
 - FUN_00252520 draws the lists: it sets the sprite render states (FUN_0052EC30 / 0052EE00 / 0052ECB8(2, 0x80) /
   0052EC98(2) / 0052EE80(0)), draws one pass with texture +0x128 and one with +0x12C, builds per-glow billboard
   corners from the camera matrices DAT_00615B2C / 30 / 34 and each entry's sizes (+0x340 · scale, +0x378), and emits
-  two-triangle strips (FUN_00530200(5, 6)) with the entry colour × intensity (halved for the GS). The full corner
-  and texture-coordinate law is not written out yet.
+  two-triangle strips (FUN_00530200(5, 6)) with the entry colour × intensity (halved for the GS). With manager
+  +0x120 clear nothing is drawn and the frame's counters reset. Otherwise, after FUN_0024CB38 / FUN_00250870 fill a
+  frame parameter block (global tint RGBA, sprite scales) from manager +0x10..+0x20:
+  - Pass 1, entries with flag 2: point sprites through the batcher FUN_0052D098 (≤ 110 per batch) with
+    `fx_hlight_glow`: position = entry +0x334..+0x33C with +0x360 added to y, size = +0x344 × the frame scale, colour =
+    colour 1 (+0x2E0) × the frame tint × intensity (+0x36C).
+  - Pass 2, entries with flag 1 and +0x376 clear: camera-facing quads (two-triangle strips, FUN_00530200(5, 6))
+    with `fx_starpattern`, the corners built from the camera axes (scratchpad 0x70000610..0x70000628, position
+    0x70000630) rotated by DAT_00615B2C / 30 / 34, size +0x340 × the frame scale and +0x378; colour = colour 0
+    (+0x2D0) × the frame tint × intensity, halved per component for the GS.
+  The frame parameter block's contents (FUN_0024CB38 / FUN_00250870) and the exact corner / UV assignment are the
+  remaining steps before a port.
 Not traced: the manager's sprite draw
 (texture, size law, occlusion), the lights object's construction (which `glow_*` tags fill which group) and the two
 fades (headlights / tail lights on, braking).
