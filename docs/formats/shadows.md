@@ -81,5 +81,13 @@ DAT_006146BC. What that list draws is not traced yet.
   emits four `fx_car_neon_glow` trapezoids ((±0.375, 0, −0.5) to (±0.5, 0, 0.25)) and one centre quad (±1, 0, ±1)
   textured with `vp_shadow` (DAT_00616338, loaded by FUN_002FFBF0) in the neon colour at half alpha.
 
-Open (R-17): the mesh → node binding (F-15), the runtime `shadowRGBA` / `isAdditive` values and who sets
-them, and the blend state 0's meaning for this class.
+- **States (2026-12-02).** FUN_003B8F90 writes the GS state shadow directly (city.md "Compiled render states":
+  DAT_70000060[id]): state 3 (blend) = 0x10048 (raw ALPHA 0x48, additive) when `isAdditive` is non-zero, else 0 =
+  blend set 0, the normal blend (Cs − Cd)·As + Cd; state 8 (base colour) from shadowR..A; state 7 (z write) 0. It then
+  replays the template's stream (FUN_002B2118 → FUN_002B1F40); `drop_shadow.shadert` sets no basecolor or blend, so
+  those stay. The parameter array is `*(car + 0x2C)` (FUN_003035D0's third argument). With the defaults (1, 0, 0, 1)
+  the traffic cars' `vp_shadow_ambient` (RGB 0, alpha falloff) gives a black shadow fading out, while the player
+  cars' `vp_shadow` (RGB 255) would give a red one.
+
+Open (R-17): the mesh → node binding (F-15), and who fills the car's parameter array `*(car + 0x2C)` (the player
+cars' shadow colour).
