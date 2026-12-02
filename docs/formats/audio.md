@@ -144,6 +144,35 @@ The `vehAudio` record (car pack) has a flag at +0xC. When the flag is 0, the lev
    - Doppler pitch = 340/(Δd·60·2 + 340), clamped to [0.125, 4] (flags 0x28).
    - The player car uses group "Player Car" (volumegroup.mix: 0.87).
 
+### Positional voices: listener choice, attenuation and pan (FUN_0044B6E8 → FUN_0044B270)
+
+Each positional voice (position +0x3C..+0x44) picks the nearest listener (0x80-byte records from DAT_006D6CD0,
+count DAT_0071550C, its index at +0x6E). Within the voice's range (squared distance ≤ +0x5C), FUN_0044B270 computes:
+- the gain: 1 inside Near (+0x54), 0 beyond Far (+0x58), else (1 − (d − Near)/(Far − Near))^e. The exponent e is
+  +0x64 when +0x6D is set, else DAT_00619348 = 2.
+- the pan value p, by mode +0x70 & 7:
+  - mode 1: p = 0;
+  - mode 3: p = a draw from the shared seed DAT_006D5558, in 0..1;
+  - otherwise, with u = (voice − listener +0x24)/d: p = u · the listener's x row (+0x00);
+    - mode 2 halves it;
+    - other modes use p = 2 − p when the voice is behind (u.z·x.x − u.x·x.z > 0).
+  So p runs −1 (left) … 0 (ahead) … 1 (right) … 2 (behind) … 3.
+- Doppler (flags 0x08..0x100), as above.
+
+The caller stores the gain at +0x60 (flag 1). Unless the mono option DAT_00715504 is set, it clamps p to −1..3 and
+re-sends it (flag 4, FUN_0044A738) when it moves more than 0.02. The flush FUN_0044ACA0 then calls the playback
+handle's vt+0x30.
+
+For the stream handle (vtable 0x632900, 0x44D940) that is FUN_003C9238:
+- degrees = trunc(p · 90), +360 when p < 0, 360 → 0;
+- FUN_003C9280 reads a 360-entry table at 0x65E6C8 of (L, R) = (cos(45° + deg/2), sin(45° + deg/2)): 0.707 each
+  ahead, (0, 1) at 90°, (−0.707, 0.707) behind, (−1, 0) at 270°, negative meaning phase-inverted;
+- it negates both when that lands closer to the previous pair (+0x0C / +0x10);
+- it sends them ×16383 (IOP command 0x200C).
+
+The bank-sound handle (vtable 0x632978) has vt+0x30 = 0x44D130 → FUN_003C8BE0, which sends two values ×1000
+(command 0x400C); its second argument is not traced. The engine plays effects centred (A-01).
+
 ### SCREAM sounds and the IOP volume path
 - SBlk +0x16 u16 sound count, +0x1C sound table offset (12 bytes per sound): +0x00 u8 volume (0-127),
   +0x04 u8 grain count, +0x08 u32 byte offset of the first grain in the grain table. A `.td` index is a sound index.
