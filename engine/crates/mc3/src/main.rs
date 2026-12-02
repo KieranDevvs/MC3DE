@@ -24,6 +24,7 @@
 mod camera;
 mod camfx;
 mod cutscene;
+mod race;
 mod console;
 mod carsim;
 mod data;
@@ -496,6 +497,8 @@ struct Game {
     car_paint: Option<(mc3_assets::paint::PaintJob, Vec<u8>, usize)>,
     /// The playing cutscene (F-51); it drives the camera until its `ENDSCENE`.
     cutscene: Option<cutscene::Cutscene>,
+    /// The `--race` progress and its clock (DAT_00619DB8 +0xC; started at spawn, GU-45).
+    race: Option<(race::RaceProgress, f32)>,
     debris_texture: Option<(u32, u32, Vec<u8>)>,
     /// The variant's particle fog (F-35, `resources/city/<variant>_fog.pck`) and its texture `fx_particlefog_particle`.
     fog: Option<mc3_assets::fogpack::FogPack>,
@@ -568,6 +571,7 @@ impl Game {
             rig_params: None,
             car_paint: None,
             cutscene: None,
+            race: None,
             debris_texture: None,
             fog: None,
             fog_texture: None,
@@ -584,6 +588,7 @@ impl Game {
         };
         let tune_root = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
         let race = args.race.as_deref().map(|r| load_race(&tune_root, r)).transpose()?;
+        game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), 0.0));
         let race_start = race.as_ref().and_then(|r| r.start()).map(|(position, heading)| mc3_assets::reset::ResetPoint { position, heading, name: String::new() });
         if let (Some(race), None) = (&race, &args.cutscene) {
             // FUN_003DF450 → FUN_0026CC48: the intro picked for the racer count (FUN_003D8A88), loaded from its
@@ -1113,6 +1118,13 @@ impl Game {
             if cs.ended {
                 log::info!("cutscene {} ended", cs.name);
                 self.cutscene = None;
+            }
+        }
+        if let (Some((progress, clock)), Some(world), Some(car)) = (&mut self.race, &self.world, &self.car) {
+            *clock += dt.min(PHYSICS_DT);
+            let p = world.physics.bodies[car.chassis].translation();
+            for e in progress.update(*clock, p) {
+                log::info!("race {:.2} s: {e:?}", *clock);
             }
         }
         if let Some(t) = &mut self.trains {

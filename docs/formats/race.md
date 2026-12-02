@@ -43,8 +43,38 @@ DAT_007141B0; style 9 for race type 0x14, else 0), 8 marker part states +0x74.. 
 state 1 ramps at 10/s then becomes 3, state 2 ramps at 4/s then 0), defaults +0x6C = 5.0, +0x70 = 300.0, +0xF4 =
 0.3. FUN_003C9E30 drops the marker onto the ground with a vertical ray (±1 m around its y). The race draw
 FUN_003CB6E8 culls the marker with a sphere of radius b over the height c/2 and fades it between 255 and 275 m from
-the camera (65025..75625 m²). The pass test (racer progress) is not traced yet: it is not in the marker methods,
-the race draw, the .rac parser, FUN_003DD5F0 / FUN_003E1F88, or the car wrapper's readers of +0x34..+0x48.
+the camera (65025..75625 m²). The pass test is below ("Checkpoint passing").
+
+### Checkpoint passing (ported: `mc3::race`)
+
+The race update FUN_003F4AC0 picks the test by race type (+0x10): FUN_004B9F08 (types 4..6) → the unordered test
+FUN_003F4310 (+ FUN_003F47D8); FUN_004B9ED0 (7, 8, 9, 19, 21, 22) or type 17 / 18 → the ordered test FUN_003F4180
+(+ FUN_003F4590); other types test no checkpoints there. Both loop over the local players (FUN_004B7138) with the
+car's matrix position (FUN_0051B808 → +0x34) and the racer records (race +0x98, 0xA4 bytes each).
+
+- Hit FUN_003DC4A0 (via FUN_003DC3A8 / FUN_003DC3E8: height c +0x11C, radius b +0x124, position +0x110, and
+  whether it is the last checkpoint): d² = the horizontal (x, z) distance², written out; hit when d² ≤ (b + 0.9 +
+  e)² and −1 < car.y − cp.y < c, with e = 4.5 for a non-last checkpoint when the caller's flag is set (the race
+  updates pass 0).
+- Ordered: the racer's next checkpoint (+0x30, u16, 0xFFFF none) is tested when < 64, not yet passed (bits +0x48)
+  and not in the second bit set +0x50; then FUN_003F49A0 sets next = the passed count (+0x44) with its d² at +0x34,
+  or 0xFFFF / 0 when all are passed, and calls vtable +0x50 (the marker change). Next starts at 0xFFFF
+  (FUN_003D1508), so the first update only sets it.
+- Unordered: checkpoints 0..n−2 while fewer than n−1 are passed (+0x44 or +0x45), otherwise only n−1; after a hit
+  that leaves n−1 passed the loop also reaches n−1 in the same update. The nearest untested one (smallest d²)
+  becomes next (FUN_003F4A38).
+- Pass FUN_003F3DC8(time, race, checkpoint, racer) (vtable +0x78): ignored when already passed; +0x2C = time (the
+  race clock DAT_00619DB8 +0xC), the bit is set and +0x44 counted, event 0x15 (FUN_001A4660); when the count
+  equals the checkpoint count (race +0x24) the lap handler (vtable +0x138) runs, otherwise the HUD's checkpoint
+  message. Then the time bonus (checkpoint +0x00 `d`, FUN_003F4B40 / racer +8) and, for `RespawnAllowed`
+  checkpoints (+0x131), the player's reset point moves to the checkpoint.
+- Lap FUN_003F3608 (base; circuit FUN_003F24C0, others FUN_003F7F30 / FUN_003F8980 wrap it): nothing when laps
+  remaining (+0x14) < 1; lap time +0x20 = time − lap start (+0x18), remaining − 1, lap start = time, best lap
+  +0x24 (−1 = none) kept; with laps left the lap progress resets (FUN_003D15B0: next 0, counts 0, both bit sets
+  cleared) and vtable +0x50 runs, else the racer finishes (+0x0C = time, position +0x5D from vtable +0x140,
+  vtable +0x6C). Racer reset FUN_003D1590: +0x14 = race laps (+0x664), +8 = race +0x668.
+- Laps (+0x664): `NumOfLaps`, default 1, replaced by DAT_00619D84 when that is non-zero.
+- The HUD lap counter (FUN_0027C7A8) shows lap = laps − (remaining − 1).
 
 Random races (packed checkpoints DAT_006C2D20, 6 bytes each, set by FUN_003161F0 from FUN_003D3A68): a = byte 5,
 b = a + a/3 (a + 5 when a ≥ 15), c = byte 6, position from the road graph (byte 4 / 255 along road ushort 2,

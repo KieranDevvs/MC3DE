@@ -391,6 +391,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       255 / 128. The player car's rig is FUN_00258750(`mAmbientVehicleModifier` (manager +0x90 = parFileIO +0x50),
       manager, rig, car, 3) (0x22B7E8). The engine computes it each frame (`Frame::car_rig`) and lights the carpaint
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
+- [ ] GU-45 Race clock start: `mc3::race` counts the race time (DAT_00619DB8 +0xC) from the spawn; the countdown
+      (`BeforeCountDownLength`, `CountDownLength`) and when the race state starts its clock are not traced
 - [x] GU-44 Racer count for one player: resolved 2026-12-02. FUN_003D8A88 counts the local players (DAT_00619B10
       +0x4C) whose byte +0x13A (player stride 0x2C from +0x114, so player +0x26) is 0, plus the opponents not of
       vehicle class 9 (`copcar`). The front end's view setup FUN_003211D0 (`FeView`) calls FUN_00321778: player count
@@ -892,7 +894,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       checkpoint generator FUN_003167B0 is traced and ported (`RoadGraph::random_race`, race.md "Random races"); every
       shipped `.rac` is read by `mc3_assets::race` (block tree, header, player start, checkpoints, opponents, cutscene
       list) and `--race NAME` starts the player at `PlayerPosDir` (reset point 0, heading atan2(−dx, −dz)) and plays
-      the intro cutscene for the racer count)
+      the intro cutscene for the racer count; checkpoint passing (ordered / unordered tests, the hit test, pass,
+      laps, finish) is traced and ported (`mc3::race`, race.md "Checkpoint passing"); the HUD markers, countdown,
+      positions, time bonuses, respawn points and the race-type lap overrides are open)
 - [ ] X-13 Career/progression state machine, unlock conditions, money/rewards
 - [ ] X-14 Garage/customisation logic and pricing
 - [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted)
