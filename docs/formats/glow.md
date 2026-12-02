@@ -155,3 +155,23 @@ to R-12 (car lights) and R-15 (sun / flares).
 | `m_brakeLightStarColorAmbient` | vec4 | +0x290 |
 | `m_brakeLightGlowColorAmbient` | vec4 | +0x280 |
 | `m_turnSignalColor` | vec4 | +0x2A0 |
+
+## Car light flares (traced 2026-12-02)
+
+The car draw FUN_002FD818, pass 4, calls FUN_00310BE8(fadeA, fadeB, …, car +0x108, lights = car +0x29C, car) (the
+neon follows in the same pass). The lights object holds four groups of bone indices (into the pose matrices
+car +0xD0 → +8, 0x30 bytes per bone; the bones are the car's `glow_*` bone tags, car-definition.md "Skeleton"):
+
+| Count / indices | Colour | Alpha | Sprite sizes (a1, a2) |
+|---|---|---|---|
+| +0x90 / +0x94 | lights +0xC0..+0xCC (RGBA) | × fadeA | 0.5, 5.0 |
+| +0x170 / +0x174 | white (1, 1, 1) | fadeA | 0.5, 5.0 |
+| +0x2B0 / +0x2B4 | red (1, 0.1, 0.1) | (fadeA + fadeB) / 2 | 0.5, 5.0 |
+| +0x1D0 / +0x1D4 | (0.8, 0.8, 0.2) | fadeA / 2 | 0.25, 2.5 |
+
+Groups are drawn only above 0.01. FUN_00255CD8(a1, a2, car +0x108, 0, mcGlow DAT_00615B10, count, matrices, colours,
+1) emits one record per light: the bone matrix, the colour with alpha × (city +0x148 + (1 − city +0x148) · 0) (the
+fourth argument is 0 here), the sizes, the distance to the glow manager's eye (mcGlow +0xD4..+0xDC), flags 0x10 /
+1, then FUN_002541B0 and FUN_00251AA8(mcGlow, record, 0x80, 1) add and draw it. Not traced: the manager's sprite draw
+(texture, size law, occlusion), the lights object's construction (which `glow_*` tags fill which group) and the two
+fades (headlights / tail lights on, braking).

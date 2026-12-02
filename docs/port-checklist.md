@@ -907,6 +907,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       %2, no fog; 27 named instances in the city packs)
 - [ ] R-11 Car paint (`carpaint`, 3-pass, metal flake, fresnel env-map), chrome, glass, decals, vinyls, carbon fibre
 - [ ] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
+      (partial: the light flares FUN_00310BE8 (four groups of `glow_*` bones, colours, fades, sizes; glow.md "Car light
+      flares") and the neon underglow FUN_002FFD08 (shadows.md) are traced; open: the glow manager's sprite draw,
+      which tags fill which group, the fades, headlight cones; the car skeleton is decoded, F-15)
 - [ ] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night; the trains' lit base and
       reflection passes (`train.shadert` passes 1 / 2 with white `none` textures and inherited `dir` lighting, GU-22);
       the variant's `mAmbientLight`, `mDirectionalLightColor` / `Rot` / `Elevation` and skylight parameters
