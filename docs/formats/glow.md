@@ -184,8 +184,15 @@ Groups are drawn only above 0.01. The groups are filled at setup by FUN_0030EF58
 | +0x2E0 | `glow_thirdbrakelight` | no |
 | +0x2F4 | `glow_coplight%d` (flags from `_r` / `_w` / `_b`), then `glow_lflasher%d`, `glow_rflasher%d`, `glow_lightbar%d` | no |
 
-`<kit>` is the car's selected taillight kit (customisation +0x12BC). The fades are car +0x1C4 (fadeA) and car +0x148
-(fadeB); the brake group's alpha is their mean, so fadeB is presumably the brake input (its writer is not traced). FUN_00255CD8(a1, a2, car +0x108, 0, mcGlow DAT_00615B10, count, matrices, colours,
+`<kit>` is the car's selected taillight kit (customisation +0x12BC). The fades (car draw object, constructor around
+0x2F6500):
+- fadeA = +0x1C4, the lights level: each frame (0x2FCC8C) it moves towards the flag +0x1C0 (1 or 0) by
+  (target − fadeA) · 10.5 · dt (dt = DAT_00618E20, 1/60). The flag is set to 1 at construction (0x2F66C8); its other
+  writers (0x3321BC, 0x415D70.., game modes) are not traced.
+- fadeB = +0x148, the brake light level (FUN_002F82D8): while the car's input +0x74 (brake) is above 0.001 it rises
+  by (1 − fadeB) · 0.3 per frame (+0x150 = 0.3, set at construction; ≥ 0.99 snaps to 1), otherwise it decays by
+  fadeB · 0.3 (< 0.01 snaps to 0). +0x14C is the reverse-light level, rising the same way while the gearbox's
+  +0x14 is 0. So the brake flares' alpha (fadeA + fadeB) / 2 is half with the lights on and full when braking. FUN_00255CD8(a1, a2, car +0x108, 0, mcGlow DAT_00615B10, count, matrices, colours,
 1) emits one record per light: the bone matrix, the colour with alpha × (city +0x148 + (1 − city +0x148) · 0) (the
 fourth argument is 0 here), the sizes, the distance to the glow manager's eye (mcGlow +0xD4..+0xDC), flags 0x10 /
 1, then FUN_002541B0 and FUN_00251AA8(mcGlow, record, 0x80, 1) add and draw it.
