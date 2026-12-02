@@ -151,6 +151,10 @@ the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle,
   cap and not active: hold-off = RequiredDelayTime, then value += increase × min(speed / ThresholdSpeed, 1) with the
   increase by the struck object's type (4 / 5 PropStrikeIncrease, 6 / 7 AmbientStrikeIncrease, 8
   OpponentStrikeIncrease, 10 PedStrikeIncrease); the shown value follows.
+- **Reset** (FUN_00510200; the player setup and the racer finish FUN_003F4D10): charges 0, state 0, the shown value,
+  value, rate, hold-off, Agro timer, blend and FOV offset 0, distance scale 1, the warper re-initialised (FUN_0051C150),
+  the +0xD8 table and +0xE0 cleared, the charge-up object stopped. Ported (`Gauge::reset`, called on the player's
+  finish).
 - **timeWarper** (+0x34; FUN_0051C150 init, FUN_0051C190 start, FUN_0051C208 stop, FUN_0051C278 update): [0] state
   (0 rising, 1 falling, 2 off, 3 held), [1] enabled (one local player), [5] scale. Start: from 1.0 to
   `m_rSlowMotionTimeWarp` at `m_rRiseScaleTimeWarp`; stop: back to the base at `m_rFallScaleTimeWarp`; update: scale =

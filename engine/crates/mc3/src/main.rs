@@ -1464,6 +1464,10 @@ impl Game {
                     let steer = car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
                     car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
                     clock.finish();
+                    // …and resets the player's ability component (player +0xEC, FUN_00510200).
+                    if let (race::Event::Finished(_), Some(g)) = (&e, &mut self.ability) {
+                        g.reset();
+                    }
                 }
             }
         }

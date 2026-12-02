@@ -296,6 +296,22 @@ impl Gauge {
         }
     }
 
+    /// FUN_00510200 (the racer finish FUN_003F4D10 calls it on player +0xEC): no charges, idle state, every value,
+    /// rate, timer and blend 0, the camera distance scale 1, the time warper re-initialised (FUN_0051C150).
+    pub fn reset(&mut self) {
+        self.charges = 0;
+        self.set_state(0);
+        self.shown = 0.0;
+        self.value = 0.0;
+        self.rate = 0.0;
+        self.delay = 0.0;
+        self.blend = 0.0;
+        self.fov_offset = 0.0;
+        self.warp_timer = 0.0;
+        self.dist_scale = 1.0;
+        self.warper = TimeWarper::new(self.warper.enabled);
+    }
+
     /// FUN_005110E0: enter `state` (1 / 2 / 3 take the increase / decrease / active rate; 0 clears the rate and, for
     /// Zone, restores the shown value and stops the time warp; 3 starts Zone's time warp).
     pub fn set_state(&mut self, state: u8) {
@@ -546,6 +562,11 @@ mod tests {
         }
         assert_ne!(g.state, 3);
         assert_eq!(scale, 1.0);
+        // The racer finish's reset (FUN_00510200).
+        g.charges = 2;
+        g.value = 0.5;
+        g.reset();
+        assert_eq!((g.charges, g.state, g.value, g.dist_scale), (0, 0, 0.0, 1.0));
     }
 
     #[test]
