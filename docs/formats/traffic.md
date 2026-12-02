@@ -301,10 +301,12 @@ and in the spawn clearance.
 +0x14 sub-object, its vtable 0x624BA8 at segment +0x20): vt+0x20 = 0x5BA500 returns **type 5**, so traffic treats
 trains as obstacles (only type 3 is skipped, type 4 conditionally); vt+0x14 → FUN_002148C0 writes (train type +0xF4,
 train type +0xF0) and returns the segment's radius (vt+0x14 of segment +0x10). The objects inserted at 0x4036BC
-(FUN_00403450), 0x45F6DC (FUN_0045F538) and 0x460ACC (FUN_00460988) are not identified. The segment's radius slot (vtable 0x624BD0 +0x14 = 0x5BA5C0)
+(FUN_00403450, in the opponent-AI code beside the opponent route set-up FUN_0040ED98: **opponent racers**) and at
+0x45F6DC / 0x460ACC (FUN_0045F538 / FUN_00460988, in the pedestrian code of peds.md: **pedestrians**) are the other
+grid members. The segment's radius slot (vtable 0x624BD0 +0x14 = 0x5BA5C0)
 returns segment +0x3C, the half length; the train type's +0xF4 / +0xF0 are half the bound's x / z extents (trains.md),
-so a carriage is (half width, half length, radius = half length). Trains are ported as traffic obstacles; those other
-objects are not.
+so a carriage is (half width, half length, radius = half length). Trains are ported as traffic obstacles; opponents and
+pedestrians will join when they are ported (AI-03, AI-05).
 
 ## Spawn road lists (the graph's +0x5C object, traced 2026-12-02)
 
