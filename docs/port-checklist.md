@@ -1347,7 +1347,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       details (FUN_002297B8 / FUN_002251B0), update levels, the GU-38 interim values)
 - [ ] AI-03 Opponent racers: racing lines, checkpoints, shortcuts, rubber-banding, difficulty
       (progress: the race's `Opponent` entries spawn on the grid as car-sim cars with their own models and are
-      driven by the ported AI driver toward the checkpoints, opponent-ai.md, GU-54; the path object is next)
+      driven by the ported AI driver toward the checkpoints, opponent-ai.md, GU-54; rubber band ported; the
+      behaviours, waypoint window and navigator are traced in outline (opponent-ai.md); next: the route planner
+      FUN_00419FC0 / FUN_0041A8E0, then the corridor and spline classes)
 - [ ] AI-04 Cops: pursuit, roadblocks, busted/escape logic
 - [ ] AI-05 Peds: walking, dodging cars
 - [x] AI-06 GPS/route finder for the HUD map and in-world arrows: the PS2 game has no GPS route (hud.md "No GPS

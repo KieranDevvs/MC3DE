@@ -120,6 +120,74 @@ The `RubberBand` block is read only when `NumUsedRubberBand` is non-zero. A diff
 FUN_004CFE50 when one is found) can rewrite these and the race's ahead / behind tables (+0x764 / +0x744, eight
 floats each, FUN_003DC390 / FUN_003DC378).
 
+## Behaviours and route following (FUN_003FA988, path vt+0x14)
+
+The path keeps nine behaviour objects in slots +0x17C + 4·i. FUN_003FC308(i) returns slot i, and FUN_003FC420 /
+FUN_003FC3D8(path, i, arg) switches the current one (+0x170): the old one's vt+0x14 (leave) runs, the new one's
++8 = arg, then its vt+0x10 (enter) runs, and +0x174 / +0x178 = i / arg.
+
+| i | Slot | Constructor | Behaviour vtable | Role (from use) |
+| --- | --- | --- | --- | --- |
+| 0 | +0x17C | FUN_0040CE78 | 0x6310C0 | stop: the goal is the car itself, speed 0 (vt+0x18 FUN_0040CEB8) |
+| 1 | +0x180 | FUN_0040E0E0 (base FUN_0040C978) | 0x631178 | the race route (vt+0x1C FUN_0040E178) |
+| 2 | +0x184 | FUN_0040E500 | 0x6311B8 | the `PreRacePath` (record +0x68, FUN_003D1238; no shipped race has one) |
+| 3 | +0x188 | FUN_0040CF88 | 0x6310F8 | |
+| 4 | +0x18C | FUN_0040DCA8 | 0x631138 | |
+| 5 | +0x190 | FUN_0040B788 | 0x631040 | |
+| 6 | +0x194 | FUN_0040A470 | 0x630F98 | |
+| 7 | +0x198 | FUN_0040B738 | 0x631008 | |
+| 8 | +0x19C | FUN_0040B490 | 0x630FD0 | |
+
+At the start (the hold FUN_00414B28: with the current behaviour the pre-race one, once it reports done or the clock
+passes −0.1) the racer switches to behaviour 1, path +4 = 1. FUN_003FD030(arg, path, k, …) is the timed switch by
+action k (jump table 0x6628B0: k 0/1 → behaviour 6 with arg 2 / 8, 2 → 7 with 16, 3 / 6 → 8 / 6 with 0, 4 → +0x131 = 1,
+5 → FUN_003FD9D8(path, 1), 7 / 8 → +0x133 = 1 / −1, 9 → FUN_003FCF28(4.0)); +0x1AC = k (11 = none, FUN_003FCEF0
+restores behaviour +0x174 when the timer +0x1B0 runs out or vt+0x2C reports done). The racer's vt+0x44
+(FUN_00414BF0 → FUN_003FC940) runs the personality reactions (`RamsPlayer` …, bytes +0x1A0..+0x1A7: −2 players, −3 /
+−5 / a racer index for opponents, within 50 m; path vt+0x50..+0x60), vt+0x64 (FUN_00415C70: the slipstream turbo,
+FUN_003FD740), FUN_003FD2A0 (stuck: action 7 after FUN_003FD130's 0.75..30 s test) and vt+0x6C (FUN_003FD8F8:
+action 9 below 10 m/s in certain cases).
+
+**Per-frame update FUN_003FA988:**
+1. Unless +0x130 is set, only when the racer may run (FUN_00402388); the +0x13C timer.
+2. Navigator flag cleared (navigator +0xB00 → +0xF8 = 0), goal record +0xA8 reset (FUN_003FA290).
+3. With a current behaviour: its vt+0x1C(waypoints +0xA0, &speed) fills the waypoint list.
+   - True: the speed scale +0xE4 = that speed (·0.75 when the vehicle type, FUN_002DB4A0, is 5), +0xE8 = 0; the
+     navigator FUN_003FB968 steers through the waypoints. With a route (+0x10, FUN_004089D0) and conditions on the
+     navigator (+0xB0A, +0x384, +4 ≤ 3), FUN_003FBC90 moves the goal sideways clear of cars near the last waypoint.
+   - False: vt+0x18(&goal, &dir, &speed, &floor) may give the goal directly; otherwise FUN_003FB670 sets the goal
+     to the car (speed 0).
+4. The rubber band (below), the global throttle scale FUN_003FB618 (DAT_00619B0C), FUN_003FB4B0 (+0x28 ·= +0x9C,
+   the outside-traffic penalty, when off the road network above +0x98 · the engine's top speed), FUN_003FDA50.
+5. When the navigator ran, +0x30 = its spline's vt+0x18 value; at ≥ 0.5, with the wheels in contact, +0x34 = 1 and
+   +0x40..+0x6C / +0x70 / +0x78 copy its reference frame and direction.
+6. +0xEC = the goal (FUN_003FB6D8); vt+0x34 → FUN_003FB2B8.
+
+**Race route behaviour (1):** vt+0x1C = FUN_0040CB68 then FUN_0040E2B8. FUN_0040CB68 runs vt+0x34 (FUN_0040E1B8 →
+FUN_004198F0) and, unless done (+4), copies up to six waypoints (+0x18, 0x24 bytes each, count +0x14; plus the
+last passed one +0x118 when +0x114 is set) into the path's list +0xA0 (count +0x28, entries from +0x2C) with speed
+scale 1. FUN_004198F0 drops reached waypoints from the front (FUN_00419C30; reached when within the waypoint's
+radius +0x10 in x / z, or for the first when the car passed the segment to the second, FUN_0023A648) and refills the
+window up to seven from the route planner +0x10 (FUN_00419368 → FUN_0041A8E0, then planner vt+0x10). FUN_0040E2B8
+handles a racer that falls behind every player (a respawn through path vt+0x40, counted at +0x160).
+The route planner (0x160 bytes, FUN_0040EEA8 on the base FUN_00419FC0, vtable 0x631218 at +0x158) holds the `.rac`
+`Route` (record +0x50, FUN_00408050) and is not traced yet.
+
+**Waypoint record** (0x24 bytes, reset FUN_0040F318): +0x00 x, +0x04 z, +0x08 / +0x0C the direction (x, z), +0x10 the
+reach radius, +0x14 the half width, +0x18 (1.0), +0x20 a stop flag (ends the reach scan), +0x21 the kind (2 =
+widened; others narrowed by 0.75).
+
+**Navigator** (0xB28 bytes, FUN_00408D20, vtable 0x630F80, a corridor class FUN_005A8B18): FUN_003FB968 sets
+the speed scale (FUN_003FA2E0), then FUN_00408FE0(speed, AI tune +0x08, navigator, position, direction, vehicle,
+waypoints). On a new waypoint list FUN_004097B8 builds the corridor: for each waypoint the two edge points at ±w
+across the bisector of the legs in and out (w from the half width +0x14, the width +0x10 and the turn, −0.75 unless
+kind 2; the first widened by min(0.3 w, 1)), stored by FUN_005A8CD0 in 0x10-byte cells. The car's cell is found by
+point-in-quad tests (FUN_005A8F70 / FUN_005A9088 / FUN_005A9260); the spline object +0xB00 (0x138 bytes,
+FUN_005B3EB0, vtable 0x630F48) plans through it (vt+0x2C), and its result goal (+0xFC) becomes the path's goal
++0xA8 with +0xE4 = path +4. Up to three nearby players and racers (midpoints, FUN_00409640) push the spline apart
+by 0.18 / d within 6 m (FUN_004092B8 → vt+0x1C). A second spline +0xB04 handles leaving the corridor (+0x384,
++0xB0A). Not traced yet: the corridor and spline classes (0x5A8000..0x5B4000).
+
 ## Rubber band
 
 **Lead FUN_003DC158** (race, per frame, unless the race type is FUN_004B9F28's):
