@@ -395,6 +395,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       255 / 128. The player car's rig is FUN_00258750(`mAmbientVehicleModifier` (manager +0x90 = parFileIO +0x50),
       manager, rig, car, 3) (0x22B7E8). The engine computes it each frame (`Frame::car_rig`) and lights the carpaint
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
+- [ ] GU-50 Neon underglow placement (`neon.rs`, R-12): the colour, pulse, side / centre layout and textures are
+      traced and drawn (normal blend, as FUN_0052ECB8(2, 0x80)), but the routine's matrix is the car draw object's
+      +0xE0 and its alpha input the object's +0x110 (both passed at 0x2FDC0C..0x2FDC30): the port uses the car's
+      instance matrix (model origin) and 0. With the engine's suspension the model origin rests about 2 cm below
+      the road, so the strips are hidden under it; what +0xE0 / +0x110 hold and the pass's depth state
+      (FUN_0052EF40(1, 1)) are not traced
 - [ ] GU-48 Checkpoint marker colours: the flares are traced: their templates (`cp_flarebg`, `cp_flaretop`) comment
       `basecolor` out, so mem 42 = state 8 (DAT_70000080 = `m_smoke1Color`) × state 0x0E (DAT_70000098, alpha = the
       part alpha), rgb × 255/256 × 128/255 (`modulate`), alpha a8·k8 >> 7 (`markers::mem42`); the default style's
@@ -1083,7 +1089,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       sized and faded by the paint type's table values, the nearest 10 lights of the light grid; axes traced, GU-41;
       `Renderer::update_texture`). Open: the pass-3 Fresnel env map), chrome, glass, decals, carbon fibre)
 - [ ] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
-      (partial: the light flares FUN_00310BE8 (four groups of `glow_*` bones, colours, fades, sizes; glow.md "Car light
+      (partial: the neon underglow is ported (`neon.rs`: `neoncolors` / custom colour, pulse, the four strips and the
+      centre quad; placement GU-50); the light flares FUN_00310BE8 (four groups of `glow_*` bones, colours, fades, sizes; glow.md "Car light
       flares") and the neon underglow FUN_002FFD08 (shadows.md) are traced; open: the glow manager's sprite draw,
       which tags fill which group, the fades, headlight cones; the car skeleton is decoded, F-15)
 - [ ] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night (partial: the `lighting

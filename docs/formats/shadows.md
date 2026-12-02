@@ -82,7 +82,7 @@ DAT_006146BC. What that list draws is not traced yet.
   textured with `vp_shadow` (DAT_00616338, loaded by FUN_002FFBF0) in the neon colour at half alpha.
   Details (2026-12-02): mode 1 builds the side matrices (+0x10.., +0x40.., +0x70.., +0xA0..; copies at +0xD0..) from
   the bound's min / max (car-sim +0x08..+0x1C), the instance matrix and the front / rear wheel positions (+0xD8 /
-  +0xDC → +0x34): each turned ±π/2 about z (FUN_0023F2D0) and scaled by the wheelbase or the half width (×0.95), and
+  +0xDC → +0x34): each turned ±π/2 about the local y axis (FUN_0023F2D0: z' = z·cos + x·sin, x' = x·cos − z·sin) and scaled by the wheelbase or the half width (×0.95), and
   per side a fade 1 − clamp((side height − centre height)/2, 0, 1) (+0x190..+0x19C); the colour +0x1D0..+0x1DC =
   the neon colour (car +0x304 → +0x1390..+0x1398) × the pulse 0.5 + 0.5·sin(2π · flash rate (+0x138C) · game
   time) when the flash rate is non-zero, alpha = clamp((1 − param_1) · 1.2 · clamp(1.2 · (up · the matrix's y), 0,
@@ -97,7 +97,8 @@ DAT_006146BC. What that list draws is not traced yet.
   neon off (+0x1388 = 0); −1 (custom) → on, flash rate (+0x138C) = byte +3, colour = the colour wheel FUN_00326D88(
   byte +49, byte +50, 1) (`vinyl::color_wheel`) with alpha (+0x139C) 1; any other index → on, flash rate, colour =
   the vec4 at index·16 of FUN_002CC430() → `decal.pck` root +0x90, the `neoncolors` list (11 entries,
-  `VinylPacks::color_list(0x90)`). Not ported.
+  `VinylPacks::color_list(0x90)`). Ported as `mc3::neon` (placement interim, GU-50). The routine's matrix and
+  alpha input are the car draw object's +0xE0 and +0x110 (0x2FDC0C..).
 
 - **States (2026-12-02).** FUN_003B8F90 writes the GS state shadow directly (city.md "Compiled render states":
   DAT_70000060[id]): state 3 (blend) = 0x10048 (raw ALPHA 0x48, additive) when `isAdditive` is non-zero, else 0 =

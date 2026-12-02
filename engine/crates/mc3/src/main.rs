@@ -25,6 +25,7 @@ mod camera;
 mod camfx;
 mod cutscene;
 mod markers;
+mod neon;
 mod race;
 mod console;
 mod carsim;
@@ -512,6 +513,10 @@ struct Game {
     marker_style: markers::Style,
     marker_parts: Vec<markers::Part>,
     marker_models: Vec<(Scene, Option<ModelId>)>,
+    /// The player car's neon underglow (R-12) and its two textures (`fx_car_neon_glow`, `vp_shadow`) and layers.
+    neon: Option<neon::Neon>,
+    neon_textures: Vec<(u32, u32, Vec<u8>)>,
+    neon_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
     debris_texture: Option<(u32, u32, Vec<u8>)>,
     /// The variant's particle fog (F-35, `resources/city/<variant>_fog.pck`) and its texture `fx_particlefog_particle`.
     fog: Option<mc3_assets::fogpack::FogPack>,
@@ -594,6 +599,9 @@ impl Game {
             marker_style: markers::Style::default(),
             marker_parts: Vec::new(),
             marker_models: Vec::new(),
+            neon: None,
+            neon_textures: Vec::new(),
+            neon_layers: None,
             debris_texture: None,
             fog: None,
             fog_texture: None,
@@ -760,6 +768,32 @@ impl Game {
             match apply_car_paint(&mut car_scene, tune_dir.parent().unwrap_or(tune_dir), cfg.as_ref(), choice.filter(|c| c.index > 0).as_ref()) {
                 Ok(paint) => game.car_paint = paint,
                 Err(e) => log::warn!("car paint: {e:#}"),
+            }
+            // The neon (0x2C71E4): the carcfg's choice from the `neoncolors` list (decal.pck root +0x90).
+            let assets = tune_dir.parent().unwrap_or(tune_dir).to_path_buf();
+            let load_neon = || -> Result<Option<(neon::Neon, Vec<(u32, u32, Vec<u8>)>)>> {
+                let Some(cfg) = cfg.as_ref() else { return Ok(None) };
+                let dir = assets.join("resources").join("vehicle");
+                let packs = mc3_assets::vinyl::VinylPacks::new(std::fs::read(dir.join("decal.pck"))?, std::fs::read(dir.join("decal.ppf"))?)?;
+                let Some(n) = neon::Neon::from_carcfg(cfg, &packs.color_list(0x90)?) else { return Ok(None) };
+                let png = assets.parent().context("no out folder")?.join("png");
+                let read = |p: std::path::PathBuf| -> Result<(u32, u32, Vec<u8>)> {
+                    let img = image::open(&p).with_context(|| format!("reading {}", p.display()))?.to_rgba8();
+                    Ok((img.width(), img.height(), img.into_raw()))
+                };
+                let glow = read(png.join("texture").join("fx_car_neon_glow.png"))?;
+                let shadow = read(png.join("vehicle").join("shared_texture").join("texture").join("vp_shadow.png"))?;
+                Ok(Some((n, vec![glow, shadow])))
+            };
+            match load_neon() {
+                Ok(Some((n, tex))) => {
+                    log::info!("neon: {:?}", n);
+                    game.neon = Some(n);
+                    game.neon_textures = tex;
+                    game.layers_dirty = true;
+                }
+                Ok(None) => {}
+                Err(e) => log::warn!("neon: {e:#}"),
             }
             game.car_scene = Some(car_scene);
             game.world = Some(world);
@@ -1392,6 +1426,11 @@ impl Game {
                     renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba),
                 )
             });
+            self.neon_layers = (self.neon_textures.len() == 2).then(|| {
+                let mut l = |t: &(u32, u32, Vec<u8>)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, t.0, t.1, &t.2);
+                let a = l(&self.neon_textures[0]);
+                (a, l(&self.neon_textures[1]))
+            });
             self.marker_layer = (!self.marker_parts.is_empty()).then(|| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, 1, 1, &[255, 255, 255, 255]));
             self.layers_dirty = false;
         }
@@ -1507,6 +1546,24 @@ impl Game {
             }
             if let Some(layer) = self.marker_layer {
                 renderer.set_dynamic_triangles(device, layer, &discs);
+            }
+        }
+        // The neon underglow (FUN_002FFD08), from the car's matrix, its hull AABB and its left wheel hubs.
+        if let (Some(n), Some((glow_layer, centre_layer)), Some(world), Some(car)) = (&self.neon, self.neon_layers, &self.world, &self.car) {
+            if let Some(sim) = &car.sim {
+                let body = &world.physics.bodies[car.chassis];
+                let verts = sim.tune.bound.as_ref().map(|b| b.vertices.clone()).unwrap_or_default();
+                let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+                for v in &verts {
+                    lo = lo.min(Vec3::from(*v));
+                    hi = hi.max(Vec3::from(*v));
+                }
+                if !verts.is_empty() && 3 <= sim.wheels.len() {
+                    let rot = glam::Mat3::from_quat(*body.rotation());
+                    let g = neon::geometry(n, rot, body.translation(), lo, hi, sim.wheels[0].centre, sim.wheels[2].centre, self.clock);
+                    renderer.set_dynamic_triangles(device, glow_layer, &g.glow);
+                    renderer.set_dynamic_triangles(device, centre_layer, &g.centre);
+                }
             }
         }
         if let Some(t) = &self.trains {
