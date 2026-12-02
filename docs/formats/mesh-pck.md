@@ -19,7 +19,9 @@ memory in the PC-side build tool).
 0x0C u32 bodySize            bytes from 0x80 to the end of the last VIF stream
 0x80 mesh header
   +0x08 u32 materialCount
-  +0x0C ptr shaderTable      u32 0, then materialCount x u16 shader index (into the car's shader list)
+  +0x0C ptr shaderTable      materialCount x u16 shader index (into the car's shader list), from +0
+                             (corrected 2026-12-02: the export read from +4, shifting every car material by two
+                             slots; e.g. the 350Z's `neonglow.mesh` table is `02 00 CD CD`: shader 2, `drop_shadow`)
   +0x10 ptr materialList     materialCount x { ptr packets, u16 packetCount, pad }   (8 bytes)
 packet                       { ptr vifStream, u16 quadwords, u16 vertexCount, pad }  (16 bytes)
 ```

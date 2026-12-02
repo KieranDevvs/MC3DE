@@ -57,8 +57,9 @@ DAT_006146BC. What that list draws is not traced yet.
   the inverse car matrix (FUN_00240B20 / FUN_0023E2B8), written into the pose (+0xB0, +0x2A8) and pushed with vt+0x20.
 - **Mesh.** The only flat mesh in a car pack is `neonglow.mesh`, 7 vertices at y 0 with UVs that run v ≈ 0.99 at the
   ends to 0.01 across the middle (350Z: x ±1.437, z −2.688..2.571; Aprilia: ±0.407, −1.328..1.346), i.e. a ground
-  quad larger than the car. Its material index does not decode with the current batch reader (25924 / 24640), so
-  the link to the `drop_shadow` material and node is inferred, not read.
+  quad larger than the car. Its one material uses shader 2 of the 350Z's table, `drop_shadow` (the mesh shader table
+  holds u16 indices from +0, mesh-pck.md; the earlier junk index came from reading at +4), so the quad is the drop
+  shadow geometry; its binding to the `drop_shadow` node is not read (F-15).
 - **Material.** Every car's shader table has a `drop_shadow` entry (350Z index 2) binding `vp_shadow` (64², white
   with an alpha falloff; `vp_shadow_ambient` is the black variant the traffic packs carry). `drop_shadow.shadert`
   (PS2): no lighting, texture modulate, colorwrite rgb. Its shader class (vtable 0x62F730, constructor FUN_003B8DC8)
@@ -66,11 +67,13 @@ DAT_006146BC. What that list draws is not traced yet.
   its draw FUN_003B8F90 sets the GS constant colour from the runtime parameter array (alpha (a·255 + 1) / 2) and the
   blend to additive (0x48 with 0x10000) when `isAdditive` is non-zero, else blend state 0. The runtime values come
   from the caller's parameter array (as for the caliper class, GU-31), whose writer is not found: no code references
-  the car pack's `shadowR..isAdditive` names directly.
+  the car pack's `shadowR..isAdditive` names directly. The car pack's own parameter records ({ptr, name, f32}, 350Z at
+  0x5A04..0x5AD8) hold the same values as the class defaults (1, 0, 0, 1, additive 0), and an opaque red shadow is
+  implausible, so the game must override them at runtime.
 - **Neon is separate.** The neon underglow is FUN_002FFD08: its update (mode 1) builds four side matrices from the car's
   bounds and the neon colour (car +0x304 → +0x1390..+0x1398, pulsed by +0x138C · clock), and its draw (mode 0x10)
   emits four `fx_car_neon_glow` trapezoids ((±0.375, 0, −0.5) to (±0.5, 0, 0.25)) and one centre quad (±1, 0, ±1)
   textured with `vp_shadow` (DAT_00616338, loaded by FUN_002FFBF0) in the neon colour at half alpha.
 
-Open (R-17): the batch material reader for `neonglow.mesh`, the runtime `shadowRGBA` / `isAdditive` values and who sets
+Open (R-17): the mesh → node binding (F-15), the runtime `shadowRGBA` / `isAdditive` values and who sets
 them, and the blend state 0's meaning for this class.

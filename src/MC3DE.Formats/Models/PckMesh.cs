@@ -26,7 +26,8 @@ public sealed record PckMaterial(int ShaderIndex, IReadOnlyList<PckBatch> Batche
 /// 0x08 u32 ?             (1)
 /// 0x0C u32 bodySize      bytes from 0x80 to the end of the last VIF stream
 /// 0x80 mesh header:  u32 ?, u32 ?, u32 materialCount, ptr shaderTable, ptr materialList
-/// shaderTable:       u32 0, materialCount x u16 shader index (into the car's texture/shader list)
+/// shaderTable:       materialCount x u16 shader index (into the car's texture/shader list), from +0 (as the city
+///                    reader CityMaterials.MaterialIds; a single-material table reads e.g. `02 00 CD CD`)
 /// materialList:      materialCount x { ptr packets, u16 packetCount, pad }   (8 bytes each)
 /// packet:            ptr vifStream, u16 quadwords, u16 vertexCount          (16 bytes each)
 /// Unused bytes are 0xCD (the build tool's uninitialised memory).
@@ -70,12 +71,12 @@ public sealed class PckMesh
 
         // u16 material count; the upper half is a flag (set on most city meshes).
         int materialCount = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(header + 0x08));
-        int shaderTable = Rebase(U32(data, header + 0x0C));   // u32 0, then materialCount x u16 shader index
+        int shaderTable = Rebase(U32(data, header + 0x0C));   // materialCount x u16 shader index
         int materialList = Rebase(U32(data, header + 0x10));  // materialCount x { ptr packets, u16 packetCount, pad }
         var materials = new List<PckMaterial>(materialCount);
         for (int m = 0; m < materialCount; m++)
         {
-            int shader = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(shaderTable + 4 + m * 2));
+            int shader = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(shaderTable + m * 2));
             int entry = materialList + m * 8;
             int packets = Rebase(U32(data, entry));
             int packetCount = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(entry + 4));

@@ -938,9 +938,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       The `.em` files are text edge meshes (closed hulls with edge → triangle adjacency, parser 0x31B4E8;
       docs/formats/shadows.md), but no code draws them. The car's ground shadow is traced instead (shadows.md "Car drop
       shadow"): the `drop_shadow` node is placed on the ground under the car each frame (FUN_0022AEC8: down ray cast,
-      ground normal, ground + 0.05), the flat 7-vertex `neonglow.mesh` quad is the likely geometry, drawn with the car's
-      `drop_shadow` material (`vp_shadow`, constant colour shadowRGBA, optional additive). Open: the quad's material
-      link, the runtime shadowRGBA / isAdditive values. The neon underglow (FUN_002FFD08) is traced separately (R-12).
+      ground normal, ground + 0.05), and the flat 7-vertex `neonglow.mesh` quad is its geometry: its material is the car's
+      `drop_shadow` shader (read once the mesh shader table was fixed to start at +0, mesh-pck.md; that fix also
+      corrected every car's material assignment, which was two slots off) with `vp_shadow`, constant colour shadowRGBA,
+      optional additive. Open: the runtime shadowRGBA / isAdditive values (and the node binding, F-15). The neon underglow (FUN_002FFD08) is traced separately (R-12).
       FUN_00566EC8 is a 32-segment trail effect, not the shadow)
 - [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water)
 - [ ] R-19 Skinned meshes (riders, peds, cutscene actors) and car skeleton animation (suspension, wheels spin/steer)
