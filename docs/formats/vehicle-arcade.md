@@ -159,7 +159,12 @@ H. if (car+0x14C & 1)==0 && (V+0x14 & 0x40000)                -- AIR CONTROL (ya
 | 0x80000 | lean / two-wheel stunt (D) |
 | 0x100000 | wheelie (E) |
 
-`car+0x14C` (u16) bit 1 skips D (the jump goes straight to E). Bit 0 skips H. Their meaning is unknown.
+`car+0x14C` (u16) bit 1 skips D (the jump goes straight to E). Bit 0 skips H. They are the "ability locked" bits
+the wrapper sets each frame (FUN_002DF9A0) from the career unlocks (`IsUnlocked` FUN_004D7500, progress.md; all
+unlocked when DAT_00619B20 is set): bit 0 = reward 16 `IAC` (in-air control) locked (FUN_004D4808), bit 1 = 15
+`2WD` (FUN_004D47C8), bit 2 = 14 `BO` (burnout start, FUN_004D4788), bit 3 = 12 `NITRO` (FUN_004D4708; always set
+for race types 18 and 21). AI cars (+0x5E) clear bit 2 unless FUN_004D4958 fails in a two-player game and clear
+bits 0, 1 and 3. The port treats every ability as unlocked (no career state yet, X-13).
 
 ## 2. Feature branches in detail
 

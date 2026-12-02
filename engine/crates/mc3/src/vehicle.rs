@@ -220,8 +220,8 @@ impl Car {
     /// handbrake; otherwise neutral (FUN_00267488) and full brake when the burnout (+0x150) is 0, the handbrake off
     /// or the clock ≤ −3, else first gear, no throttle and full brake. Steering is zeroed unless the car has two
     /// wheels (car +0x18). Then the burnout ramp: above OptRPM with the clock above −1, +0x150 grows by the tune's
-    /// +0xAC per second up to 1. Outside the mode the burnout is 0. The +0x14C bit 2 branch (its meaning is not
-    /// traced) is taken as clear.
+    /// +0xAC per second up to 1. Outside the mode the burnout is 0. The +0x14C bit 2 (the burnout-start ability `BO`
+    /// locked, FUN_002DF9A0) is taken as clear: abilities count as unlocked without a career.
     fn start_line_inputs(start_line: Option<f32>, arcade: &mut Option<crate::carsim::arcade::Arcade>, sim: &mut CarSim) {
         let Some(clock) = start_line else {
             if let Some(a) = arcade {

@@ -394,7 +394,8 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-45 Race clock: the pre-race / countdown / racing clock is traced and ported (`race::RaceClock`, race.md
       "Race clock"). Still interim: the pre-race cameras' length (vtable +0xD8 FUN_003DF158, `NumPreRaceCameras` not
       ported) counts as 0, `AudioDelayCountdown`'s speech-length countdown is ignored, and the start-line mode's
-      +0x14C bit 2 branch is taken as clear. Also ported: the player's input-off flag (FUN_0051A700 → FUN_00514240:
+      +0x14C bit 2 (the burnout-start ability locked) is taken as clear, like the other ability bits, until the
+      career's unlocks are ported (X-13). Also ported: the player's input-off flag (FUN_0051A700 → FUN_00514240:
       player +0x78; while set FUN_00513B58 skips the control update FUN_00517638, so the pad writes nothing; set in
       the pre-race, cleared once the countdown's timer passes 0.5 s; `Car::input_off`). Ported: the start-line mode (car +0x15C bit 0, `Car::start_line`,
       vehicle-arcade.md "Start-line mode": neutral and full brake, or first gear with the handbrake for a launch, the
