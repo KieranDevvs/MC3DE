@@ -24,8 +24,6 @@ use std::sync::mpsc::{Receiver, channel};
 /// volume getter FUN_00208678 multiplies by option[category] for its mixer group's category (< 4): 0 SFX, 1 Voice,
 /// 2 Music, 3 Player Vehicle. FUN_00205EE0 gives "Player Car" and "Player Car Impact" category 3, "Speech" 1,
 /// "Music" 2 and every other group 0.
-/// SFX (category 0) has no engine consumer yet: the engine plays no category-0 group sounds.
-#[allow(dead_code)]
 const OPTION_SFX: f32 = 0.8;
 const OPTION_MUSIC: f32 = 1.0;
 const OPTION_PLAYER_VEHICLE: f32 = 0.6;
@@ -33,6 +31,10 @@ const OPTION_PLAYER_VEHICLE: f32 = 0.6;
 /// "Player Car" mixer group volume (tune/audio/volumegroup.mix, FUN_00205ee0 slot +0x18) × the Player Vehicle
 /// option (category 3).
 const PLAYER_CAR_GROUP_VOLUME: f32 = 0.87 * OPTION_PLAYER_VEHICLE;
+
+/// "Opponent Car" mixer group volume (`OpponentCar.Volume` 0.78, manager slot +0x1C, mix group 3) × the SFX option
+/// (category 0): the vehicle audio setup FUN_002CFB40 gets this group for every car but the player's (0x50C7E0).
+const OPPONENT_CAR_GROUP_VOLUME: f32 = 0.78 * OPTION_SFX;
 
 /// A bank plus its `.td` name table.
 struct NamedBank {
@@ -596,6 +598,8 @@ pub struct EngineSound {
     turbo_voices: Option<SetVoices>,
     drivetrain: InterimDrivetrain,
     previous_distance: Option<f32>,
+    /// The mixer group's volume (Player Car or Opponent Car).
+    group_volume: f32,
 }
 
 impl EngineSound {
@@ -612,7 +616,7 @@ impl EngineSound {
         log::info!("engine sound {vp}: engine {} / exhaust {} samples", model.engine.data.samples.len(), model.exhaust.data.samples.len());
         let physics = CarPhysics::load(root.join("vehicles").join(format!("{vp}.physics.json")))?;
         let drivetrain = InterimDrivetrain::new(&physics.stock);
-        Ok((EngineSound { model, engine_voices, exhaust_voices, turbo_voices, drivetrain, previous_distance: None }, audio))
+        Ok((EngineSound { model, engine_voices, exhaust_voices, turbo_voices, drivetrain, previous_distance: None, group_volume: PLAYER_CAR_GROUP_VOLUME }, audio))
     }
 
     /// `distance`: listener (camera) to car, for attenuation and Doppler.
@@ -631,10 +635,29 @@ impl EngineSound {
         self.previous_distance = Some(distance);
         let att = |set: &EngineVoiceSet| engine_sound::attenuation(distance, set.data.near_dist, set.data.far_dist);
         let (ea, xa) = (att(&self.model.engine), att(&self.model.exhaust));
-        self.engine_voices.apply(audio, &self.model.engine, ea * PLAYER_CAR_GROUP_VOLUME, doppler);
-        self.exhaust_voices.apply(audio, &self.model.exhaust, xa * PLAYER_CAR_GROUP_VOLUME, doppler);
+        let g = self.group_volume;
+        self.engine_voices.apply(audio, &self.model.engine, ea * g, doppler);
+        self.exhaust_voices.apply(audio, &self.model.exhaust, xa * g, doppler);
         if let (Some(v), Some(t)) = (&mut self.turbo_voices, &self.model.turbo) {
-            v.apply(audio, t, att(t) * PLAYER_CAR_GROUP_VOLUME, doppler);
+            v.apply(audio, t, att(t) * g, doppler);
+        }
+    }
+
+    /// Moves every voice set to mixer group `mix` with the group's volume.
+    fn set_group(&mut self, mix: u8, volume: f32) {
+        self.group_volume = volume;
+        for v in [&mut self.engine_voices, &mut self.exhaust_voices].into_iter().chain(self.turbo_voices.as_mut()) {
+            for t in &mut v.samples {
+                t.mix = mix;
+            }
+        }
+    }
+
+    fn stop(&mut self, audio: &Audio) {
+        for v in [&mut self.engine_voices, &mut self.exhaust_voices].into_iter().chain(self.turbo_voices.as_mut()) {
+            for t in &mut v.samples {
+                t.stop(audio);
+            }
         }
     }
 }
@@ -1008,6 +1031,18 @@ pub struct GameAudio {
     mix_events: Vec<crate::audio_mix::MixEvent>,
     /// The mix groups' last applied (volume, pitch).
     mix_state: [(f32, f32); 14],
+    /// The opponents' engine sounds (Opponent Car group), by opponent.
+    opponent_engines: Vec<Option<EngineSound>>,
+}
+
+/// One opponent's per-frame sound inputs.
+#[derive(Clone, Copy, Debug)]
+pub struct OpponentSoundState {
+    pub speed: f32,
+    pub throttle: f32,
+    pub listener_distance: f32,
+    pub listener_pan: f32,
+    pub drive: Option<DriveState>,
 }
 
 /// Per-frame car state the sounds follow.
@@ -1171,7 +1206,7 @@ impl GameAudio {
                 crate::audio_mix::MixEvent::new(n, data)
             })
             .collect();
-        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, fx_rand: GameRand::shared(), music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14] }
+        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, fx_rand: GameRand::shared(), music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], opponent_engines: Vec::new() }
     }
 
     /// The exhaust flame timer this frame's spawn loop starts from (FUN_002ED808 +0x78), for the flame particles.
@@ -1181,6 +1216,40 @@ impl GameAudio {
         if let Some(e) = self.mix_events.get_mut(3) {
             if on { e.start() } else { e.stop() }
         }
+    }
+
+    /// How many opponents have an engine sound slot.
+    pub fn opponent_count(&self) -> usize {
+        self.opponent_engines.len()
+    }
+
+    /// Loads an opponent's engine sound (`vehicles/<vp>.json`, stock tier) in the Opponent Car group.
+    pub fn add_opponent(&mut self, vp: &str) {
+        let root = self.banks.root.clone();
+        let e = EngineSound::load(&mut self.banks, &root, vp, 0).map_err(|e| log::warn!("opponent {vp}: no engine sound: {e:#}")).ok().map(|(mut e, _)| {
+            e.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
+            e
+        });
+        self.opponent_engines.push(e);
+    }
+
+    /// Drives each opponent's engine voices from its car sim, attenuated, Doppler-shifted and panned from the
+    /// listener like the player's (the same vehAudio update; its voices start with the opponent's pan).
+    pub fn update_opponents(&mut self, states: &[OpponentSoundState], dt: f32) {
+        for (e, st) in self.opponent_engines.iter_mut().zip(states) {
+            let Some(e) = e else { continue };
+            PLAY_PAN.with(|c| c.set(play_pan_degrees(st.listener_pan)));
+            e.update(&self.audio, st.speed, st.throttle, st.listener_distance, dt, st.drive);
+        }
+        PLAY_PAN.with(|c| c.set(0));
+    }
+
+    /// Stops every opponent engine voice (no opponents any more).
+    pub fn clear_opponents(&mut self) {
+        for e in self.opponent_engines.iter_mut().flatten() {
+            e.stop(&self.audio);
+        }
+        self.opponent_engines.clear();
     }
 
     pub fn backfire_flame(&self) -> f32 {

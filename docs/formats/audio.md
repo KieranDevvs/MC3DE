@@ -525,7 +525,8 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
 - **Which group a sound plays in:** the setup passes the group object: the vehicle audio setup FUN_002CFB40 gets
   manager +0x18 (2 `Player Car`) for the player (0x50C7E0) and +0x1C (3 `Opponent Car`) otherwise, and its impact
   object +0x3C (11 `Player Car Impact`); the ability meter's sounds +0x28 (6 `Hud And Checkpoints`); music +0x10 (0).
-  The engine mixer keeps a mix group per voice (music 0, effects 2 by default; impacts 11, ability sounds 6) and
+  The engine mixer keeps a mix group per voice (music 0, effects 2 by default; impacts 11, ability sounds 6;
+  the opponents' engine / exhaust / turbo voices 3 at `OpponentCar.Volume` 0.78 × the SFX option 0.8) and
   scales its volume and pitch by the group's factors; the `InTheZone` / `Agro` / `Roar` events are started and ended
   by the ability meter. The other six events and the remaining groups' sounds are not wired yet.
 - **Event slots and triggers** (FUN_00206880 start / FUN_002068D8 stop by index): 0 `InTheZone`, 1 `Agro`, 2 `Roar`

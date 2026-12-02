@@ -951,7 +951,7 @@ impl Game {
                                 if route.is_none() {
                                     log::warn!("opponent {vp}: no route; heading for the checkpoints");
                                 }
-                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), progress, rubber_band, route });
+                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), progress, rubber_band, route });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -2433,6 +2433,37 @@ impl App {
             if let Some(on) = self.game.pre_race_audio.take() {
                 sound.set_pre_race(on);
             }
+            // The opponents' engine sounds (Opponent Car group), loaded on first sight of each opponent.
+            if sound.opponent_count() != self.game.opponents.len() {
+                sound.clear_opponents();
+                for o in &self.game.opponents {
+                    sound.add_opponent(&o.vp);
+                }
+            }
+            if let Some(w) = &self.game.world {
+                let (listener, forward) = match (&self.game.chase, self.game.use_chase) {
+                    (Some(chase), true) => (chase.render_position, chase.forward()),
+                    _ => (self.game.fly.position, self.game.fly.forward()),
+                };
+                let right = forward.cross(Vec3::Y).normalize_or_zero();
+                let (pan_origin, hear) = (listener - forward * 2.0, listener + forward);
+                let states: Vec<sound::OpponentSoundState> = self
+                    .game
+                    .opponents
+                    .iter()
+                    .map(|o| {
+                        let p = o.car.pose(w).w_axis.truncate();
+                        sound::OpponentSoundState {
+                            speed: o.car.speed(w),
+                            throttle: o.car.sim.as_ref().map_or(0.0, |s| s.inputs.throttle),
+                            listener_distance: hear.distance(p),
+                            listener_pan: sound::listener_pan(pan_origin, hear, right, p),
+                            drive: o.car.sound_drive(),
+                        }
+                    })
+                    .collect();
+                sound.update_opponents(&states, dt);
+            }
             sound.update(car, dt);
             // The flame timer drives the exhaust effect's flame particles from the next frame (GU-53).
             if let Some(fx) = &mut self.game.exhaust {
@@ -2738,6 +2769,8 @@ struct OpponentCar {
     scene: Scene,
     model: Option<ModelId>,
     driver: ai_driver::Driver,
+    /// The vehicle pack name (`vp_…`), for its sounds.
+    vp: String,
     /// The racer's own checkpoint record (the AI tests, wide flag set) and rubber band.
     progress: race::RaceProgress,
     rubber_band: ai_driver::RubberBand,

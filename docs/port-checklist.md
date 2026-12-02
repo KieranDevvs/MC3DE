@@ -1235,7 +1235,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       surfaces, impacts (audImpact), wind (audWind, vehAudio +0x20: linear in |velocity| between MinSpeed and MaxSpeed),
       horn (audHorn hold/release; only the four cop packs name a sample, audio.md "Horn"); siren (cop packs: the horn press
       toggles it, audio.md "Siren"; its reverb send is not modelled, the mixer has no reverb). `audBigAir`: no
-      runtime user found (audio.md "Cheat-only bike loop"); powerups open)
+      runtime user found (audio.md "Cheat-only bike loop"); the opponents' engine / exhaust / turbo sounds play in
+      the Opponent Car group (3) from their own car sims, attenuated, Doppler-shifted and panned; their tyre,
+      impact, horn and siren sounds and powerups are open)
 - [ ] A-06 Music: radio stations/playlists, track skipping, front-end music (partial: random in-game tracks, next /
       on-off keys)
 - [ ] A-07 Speech: crew/opponents/cops/tutorial voice-overs with subtitles
