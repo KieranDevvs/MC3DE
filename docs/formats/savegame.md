@@ -93,8 +93,20 @@ Total 0x18AD4 = 101,076 bytes. The states around it: 0x65 → card info (0x66 or
   - **FUN_004D0D00(career +0x10 → +0x20)**: `NumCities` u32 (3), `NumCarClasses` u32 (7), then per city and class
     `NumRacesBeaten` u8, `NumRacesOpen` u8, `COLastRace` u8 (+0x3C + 7·class).
   - then `LastPlayerVehicle` / `LastPlayerPerformanceModValue` and the time-of-day fields above.
-  Not yet expanded: the race records inside the open / put-aside / historic / long-term / filler loops and the
-  hookman entries (their writers are called through helpers outside this pass).
+  The loops' records write themselves through their vtables: open races (0x4C-byte objects at +0xA58) and put-aside
+  races (0x50 bytes at +0xA64) through vt+0x1C, historic races (a ring of 30 × 0x20 at +0x55C) through vt+0x1C,
+  hookmen (0x10-byte entries at +0xA88) through vt+0x10; the long-term race infos are 0x280 unnamed u16 values
+  (+0x5A); `NumFillerRacesWon` is four u32 (+0xA74); `Collects` four u32 (FUN_005D3250, +0xAD4). The record writers
+  found in the executable (every caller of the typed writers, field labels in order):
+  - FUN_004C9A98 (a race's identity): `UniqueId`, `City`, `RaceIdx`, `HookmanIdx`, `SideQuestIdx`,
+    `IsDifficultySetupAdjusted`;
+  - FUN_004CA2E0 (a cruise / task race): `CruiseRaceName`, `TaskTypeName`, `TaskName`, `CareerOrder`,
+    `NumOpponents`, `OpponentConfigsSet`, `NumOpponentConfigs` (+ the configs);
+  - FUN_004CA6E0: `PurposeType`, `ReactivationPriority`, `MinWonRaces`; FUN_004CA838: `WasItWon`;
+  - FUN_004A8C50: `HasBeenAnnounced`, `AlreadyWon`; FUN_004AB738: `PosInMovieRaceSequence`; FUN_004ABBC0:
+    `GarageRequested`; FUN_004AD1F0: `NumRaces` + entries; FUN_004D7A80 (a hookman): `City`, `HookmanIdx`;
+    FUN_004D7BE8: `NumRacesCompleted`; FUN_004D1790: `HasFlowCtrl`.
+  Which classes chain which writers (the race class vtables) is not mapped yet.
 
 Open: the manager's state machine and its job handlers (the card file names, the career buffer at manager +0x29454 and its layout, any
 checksum), the options block, and the race-editor save.
