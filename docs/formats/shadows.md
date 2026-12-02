@@ -70,6 +70,12 @@ DAT_006146BC. What that list draws is not traced yet.
   the car pack's `shadowR..isAdditive` names directly. The car pack's own parameter records ({ptr, name, f32}, 350Z at
   0x5A04..0x5AD8) hold the same values as the class defaults (1, 0, 0, 1, additive 0), and an opaque red shadow is
   implausible, so the game must override them at runtime.
+- **Pass.** The car draw FUN_002FD818, pass 0x400 (also the neon's draw pass), first checks visibility (FUN_002FD4A8)
+  and car +0x281 == 0, then calls FUN_003035D0(M, pose, car +0x2C): it sets render states cull (0x60) 2, z test
+  (0x78) 2, z write (0x7C) 0, blend enable (0x8C) 1 and 0x64 = 1 (or DAT_00615D04 when below 1), and draws the model's
+  lodgroup (M +0xD8, vt+0x20) with the node mask M +0x381C, so only the masked nodes' meshes (the `drop_shadow`
+  node's quad) draw; it then restores z write 1. Each shader's draw then applies its own states (the `drop_shadow`
+  class above).
 - **Neon is separate.** The neon underglow is FUN_002FFD08: its update (mode 1) builds four side matrices from the car's
   bounds and the neon colour (car +0x304 → +0x1390..+0x1398, pulsed by +0x138C · clock), and its draw (mode 0x10)
   emits four `fx_car_neon_glow` trapezoids ((±0.375, 0, −0.5) to (±0.5, 0, 0.25)) and one centre quad (±1, 0, ±1)
