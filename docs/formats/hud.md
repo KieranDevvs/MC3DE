@@ -267,4 +267,15 @@ Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (
   previous text's width; then the best-lap flash (+0xDC for +0xE0 s). Race type 21 (autocross) draws `LAP TIMES`
   and a list of +0xD4 rows instead, each the lap time history entry coloured green when it beat the race record
   (race +0x12E0) and red otherwise, the newest row pulsing (scale 0.75..1 by +0xE4/π).
-- Not ported yet (X-16 / X-12).
+- Placement: the element is created at manager +0x58 (FUN_0027B3E8, vtable 0x625D48, setup slot +0x48 =
+  FUN_0027B5A8) and set up with anchor 5 (`rightStatsGrp`, table 0x615BE8). Its keys: `PosX` / `PosY` → +0x20 /
+  +0x24 (FUN_00279410), `SecondXPos` / `SecondYPos` → +0xB0 / +0xB4 (FUN_0027CAF0); FUN_0027CA88 resolves +0xA8 /
+  +0xAC = anchor (FUN_00272880 → FUN_00272D20) + the second position. Shared keys (FUN_0027CC28): `OtherColor`
+  +0x10, `OffsetX` +0x20, `OffsetY` +0x24, `PulseRate` +0x28; views (`lap_counter_views_<n>`): `DescScale`
+  +0x10, `MainScale` +0x14. The text is drawn through a text box at element +0x50 (FUN_002BB7C8; FUN_0027C9F8
+  sets +0x60 = 300, +0x68 = 200 and flag bits 0x83 cleared, 4 set) by FUN_002BC8A0, measured by FUN_002BD9F0.
+  In the shipped single-player layout `rightStatsGrp` resolves to the left (x 0.14 → 89) while `PosX` is −152,
+  so the box flags (alignment) and the element's +0x10 / +0x14 must be traced before the placement is right;
+  the lap number's colour +0x40..+0x4C is not set by the constructor or a key.
+- Not ported yet (X-16 / X-12): a first port drew the texts off-screen at the top left with the untraced box
+  layout, so it was not kept.
