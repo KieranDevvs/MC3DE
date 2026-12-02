@@ -210,8 +210,14 @@ defaults 2 and 10), +0x9C intensity, +0x98 size scale, +0xA0 distance, +0xA4 dir
   blending (FUN_00250F50: per-field lerp, FUN_00250938) the two conditions the manager names at +0x1C / +0x20 with the
   weights +0x10 / +0x14 / +0x18. The conditions are `tune/effects/<name>.glowcondition` (13 files, small-tunes.md: `_foggy`
   and `_midnight_clear` for atlanta, detroit, sd, tokyo, pal and test2, plus `detroit_bright`), e.g. Atlanta midnight clear: softGlow 1.5 × (1, 1, 1, 0.54), star 1.0 × (1, 1, 1,
-  0.63), cone 1.0 × (1, 1, 1, 0.46), stripe 1 × 1. Open before a port: which conditions / weights the manager uses
-  per variant and the exact corner / UV assignment of the star quads.
+  0.63), cone 1.0 × (1, 1, 1, 0.46), stripe 1 × 1. Selection (FUN_0024D778(manager, city, time, weather)): the manager (constructor FUN_0024CE10) loads
+  `<city>_<time>_<weather>.mcglow` and three conditions by `%s_%s` (FUN_0024CDC8): +0x18 `<city>_midnight_clear`,
+  +0x10 `<city>_foggy`, +0x14 `<city>_bright` (a missing file keeps the FUN_0024CA78 defaults: multipliers 1, scales
+  1). Per frame FUN_00250870 blends A = lerp(midnight, foggy, `sm_currentFoggyVal` +0x1C) and B = lerp(midnight,
+  bright, `sm_currentBrightVal` +0x20) and averages them (FUN_00250938: (A + B) / 2 per field). The weights come from
+  the variant's `.mcglow` (e.g. Atlanta midnight clear foggy 0.5, Detroit dawn clear 0.25, San Diego dusk rainy 1.5 —
+  past 1, so the lerp extrapolates; bright 0 in these). Open before a port: the exact corner / UV assignment of the
+  star quads.
 Not traced: the manager's sprite draw
 (texture, size law, occlusion), the lights object's construction (which `glow_*` tags fill which group) and the two
 fades (headlights / tail lights on, braking).
