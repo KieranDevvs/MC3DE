@@ -1238,8 +1238,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the stock / max tune blend t = max(0, (s8)carcfg +0xDD / 100) is not a carcfg key; +0xDD is written only by the
       carcfg reset FUN_004ADC38 (0xFF → t = 0), the carcfg copy FUN_004ADD90 and the setter FUN_004ADD20, whose five
       callers are the race opponent set-up (`ModValue`, 0x3D48D0 / 0x3D7330 / 0x3D78C0) and the AI scaling (0x3E87F8 /
-      0x3F67E4), so the player car always drives the stock tunes, as ported; how the garage's performance parts
-      change the player's physics is not traced)
+      0x3F67E4), so the player car always drives the stock tunes, as ported. The garage's part levels are the carcfg
+      bytes `EngineState0..6` (+0x52..+0x58), `TransState0..1` (+0x59..), `SuspensionState0..1`, `BrakeState0`,
+      `TireState0` (+0x5E) (registered at 0x4B0F80..); their only readers found are the audio lookups FUN_002D22F8..
+      FUN_002D2448 (e.g. min(EngineState0 + EngineState4, 4) indexes tables at +0x6C / +0x80 / +0x94; called from the
+      engine-sound set-up FUN_002CFB40 / FUN_002D06A0 / FUN_002D0838, audio.md), so no physics reader of the part
+      levels has been found)
 - [ ] V-11 All ~90 player vehicles drivable (cars, SUVs, bikes, choppers) incl. DUB editions (partial: batch test
       (`scratch`-style run of every `vp_*.dat`: export, then 2 s full throttle from the Atlanta garage spawn):
       94 player vehicles; 79 drive with carsim (e.g. Viper 94 km/h, Zonda 116 km/h after 2 s); the 15 two-wheelers
