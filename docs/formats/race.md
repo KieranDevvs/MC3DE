@@ -72,7 +72,9 @@ each state's enter function and zeroes +0x10.
   while paused). When every entry is done the player's state becomes 2.
 - State 3 (countdown) enter FUN_003EDD08: timer 0, clock = −countdown (with `AudioDelayCountdown`, −(the speech
   length − 1.2) when that is longer); event 0xC at clock −3. Update FUN_003ED650: clock += dt; at timer > 0.5
-  FUN_0051A700(…, 1, 1); crossing −3 / −2 / −1 the cars' light signal (FUN_00296758 2 / 1 / 0); crossing 0 →
+  FUN_0051A700(…, 1, 1); crossing −3 / −2 / −1 the countdown graphics: FUN_00296758(player +0x70 (the HUD manager) → +0x50, clip 2 / 1 / 0,
+  0, 0), which queues that Flash clip on the HUD element (a 10-entry play queue, vt+0x34 play / vt+0x3C stop; needs
+  the Flash HUD, F-90); crossing 0 →
   state 4.
 - Racer finish FUN_003F4D10 (race vtable +0x6C, from the lap handler): marks the racer (+0x12C8 bit, +0x00 = 1,
   finished count +0x12C0), puts a local player's car in the finish mode (FUN_0051B918(player, 4), vehicle-arcade.md)
