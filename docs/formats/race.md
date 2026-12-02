@@ -41,7 +41,9 @@ The checkpoint object at +0x10 (constructor FUN_003C9670, methods 0x3C9600..0x3C
 FUN_003DA000 after parsing), marker style +0x64/+0x68 (one of 14 marker tunes loaded by FUN_003C9758 into
 DAT_007141B0; style 9 for race type 0x14, else 0), 8 marker part states +0x74.. with timers +0x94.. (FUN_003C9D80:
 state 1 ramps at 10/s then becomes 3, state 2 ramps at 4/s then 0), defaults +0x6C = 5.0, +0x70 = 300.0, +0xF4 =
-0.3. FUN_003C9E30 drops the marker onto the ground with a vertical ray (±1 m around its y). The race draw
+0.3. FUN_003C9E30 drops the marker onto the ground with a vertical ray (±1 m around its y): on a hit its matrix
++0xC0 gets up = the hit normal, x = up × (1, 0, 0), z = x × up (identity on a miss), keeping the marker position;
+the disc draw sets it as the model matrix (ported, `markers::ground_rows`). The race draw
 FUN_003CB6E8 culls the marker with a sphere of radius b over the height c/2 and fades it between 255 and 275 m from
 the camera (65025..75625 m²). The pass test is below ("Checkpoint passing").
 

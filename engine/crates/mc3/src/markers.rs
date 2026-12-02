@@ -228,11 +228,26 @@ pub fn gs_half(c: Vec4, alpha: f32) -> [f32; 4] {
     [ch(c.x), ch(c.y), ch(c.z), ((((alpha * 255.0) as i32) & 0xFF) + 1 >> 1) as f32 / 128.0]
 }
 
-/// FUN_003CB6E8's discs at `centre` + (0, 0.1, 0): a 33-vertex fan (centre `m_innerDiscColor1` with alpha (a + k)·f,
+/// The marker's ground-dropped matrix (FUN_003C9E30, marker +0xC0): a probe from the marker position + 1 to − 1;
+/// on a hit, up = the hit normal, x = up × (1, 0, 0), z = x × up; otherwise the identity. The position is always the
+/// marker's own (+0x24), not the hit point.
+pub fn ground_rows(hit_normal: Option<Vec3>) -> glam::Mat3 {
+    match hit_normal {
+        Some(n) => {
+            let x = n.cross(Vec3::X);
+            glam::Mat3::from_cols(x, n, x.cross(n))
+        }
+        None => glam::Mat3::IDENTITY,
+    }
+}
+
+/// FUN_003CB6E8's discs in the marker's frame (`rows`, at `centre`; the draw sets marker +0xC0 as the model matrix,
+/// FUN_0052E0C8) at local (0, 0.1, 0): a 33-vertex fan (centre `m_innerDiscColor1` with alpha (a + k)·f,
 /// rim of radius `inner` (marker +0x6C) `m_innerDiscColor2` with alpha a·k·f), then a strip from `inner`
 /// (`m_outerDiscColor1`, a·k·f) out to `outer` (marker +0x34 = the checkpoint radius b; `m_outerDiscColor2`, a·k·f).
-pub fn discs(style: &Style, centre: Vec3, inner: f32, outer: f32, k: f32, f: f32) -> Vec<mc3_render::DynTri> {
+pub fn discs(style: &Style, rows: glam::Mat3, centre: Vec3, inner: f32, outer: f32, k: f32, f: f32) -> Vec<mc3_render::DynTri> {
     let lift = Vec3::new(0.0, 0.1, 0.0);
+    let at = |v: Vec3| centre + rows * v;
     let c0 = gs_half(style.inner_disc1, (style.inner_disc1.w + k) * f);
     let rim = gs_half(style.inner_disc2, style.inner_disc2.w * k * f);
     let o1 = gs_half(style.outer_disc1, style.outer_disc1.w * k * f);
@@ -241,9 +256,9 @@ pub fn discs(style: &Style, centre: Vec3, inner: f32, outer: f32, k: f32, f: f32
     let uv = [[0.0; 2]; 3];
     let mut out = Vec::with_capacity(31 * 3);
     for w in table.windows(2) {
-        let (a, b) = (centre + lift + w[0] * inner, centre + lift + w[1] * inner);
-        out.push(mc3_render::DynTri { corners: [centre + lift, a, b], uv, colors: [c0, rim, rim] });
-        let (a2, b2) = (centre + lift + w[0] * outer, centre + lift + w[1] * outer);
+        let (a, b) = (at(lift + w[0] * inner), at(lift + w[1] * inner));
+        out.push(mc3_render::DynTri { corners: [at(lift), a, b], uv, colors: [c0, rim, rim] });
+        let (a2, b2) = (at(lift + w[0] * outer), at(lift + w[1] * outer));
         out.push(mc3_render::DynTri { corners: [a, a2, b], uv, colors: [o1, o2, o1] });
         out.push(mc3_render::DynTri { corners: [b, a2, b2], uv, colors: [o1, o2, o2] });
     }

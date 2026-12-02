@@ -1696,7 +1696,14 @@ impl Game {
                     cols[3][k] = [ic.x * a * 255.0 / 128.0, ic.y * a * 255.0 / 128.0, ic.z * a * 255.0 / 128.0, ic.w * a * part.alpha()];
                 }
                 if 0.003 < f {
-                    discs.extend(markers::discs(&self.marker_style, cp.position, markers::INNER_RADIUS, cp.radius, part.alpha().clamp(0.0, 1.0), f));
+                    // FUN_003C9E30's probe (marker position ± 1 m) for the disc frame.
+                    let from = cp.position + Vec3::Y;
+                    let normal = self.world.as_ref().and_then(|w| {
+                        w.physics
+                            .cast_ray_and_get_normal(&rapier3d::prelude::Ray::new(from, -Vec3::Y), 2.0, true, rapier3d::prelude::QueryFilter::exclude_dynamic())
+                            .map(|(_, h)| h.normal)
+                    });
+                    discs.extend(markers::discs(&self.marker_style, markers::ground_rows(normal), cp.position, markers::INNER_RADIUS, cp.radius, part.alpha().clamp(0.0, 1.0), f));
                 }
                 // The flares: DAT_70000080 = `m_smoke1Color`, DAT_70000098 alpha = the part alpha (no distance fade).
                 let c = markers::mem42(self.marker_style.smoke1, p.alpha);

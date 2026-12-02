@@ -423,8 +423,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       smoke colour is dark and faint by data. Still interim: the arrow's two passes (`checkpoint_arrow.shadert`:
       pass 1 additive reflect-mapped with state 8 = `m_iconColor`, pass 2 the stripe texture with `basecolor 255
       255 255 255`, alpha-blended) are drawn by the engine as one model with the icon colour. Also interim: the flare height and inner disc radius are marker +0x70 / +0x6C at their
-      constructor values 300 / 5 (no writer found), and the discs sit at the checkpoint position (the game uses the
-      marker's ground-dropped matrix +0xC0, FUN_003C9E30, not ported). The discs' vertex colours are traced
+      constructor values 300 / 5 (no writer found). The discs now use the marker's ground-dropped matrix +0xC0
+      (FUN_003C9E30: a ±1 m probe, up = the ground normal, x = up × X, at the marker position; ported,
+      `markers::ground_rows`). The discs' vertex colours are traced
       ((c·255 & 0xFE) / 2, alpha (a·255 + 1) / 2) and drawn with normal blend. The icon takes `m_iconColor` the same way (black at 0.36 alpha in `cp.mccp`, so
       it is nearly invisible)
 - [x] GU-47 Finish slide rolls the car: resolved 2026-12-02 (the tyre / damper moment reference, GU-16, is now the
