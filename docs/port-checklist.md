@@ -394,7 +394,7 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [x] GU-32 Camera effects (K-02) gate conditions, traced (camera.md "Camera effects"): car +0x15C bit 2 (special
       modes, 0 in free driving), DAT_006199F0 +4 == 3 (the game state machine's pause), the player +0xEC object
       (+0x2C 0 / +0x30 −1 at start); during a transition the effects apply to the blended transition camera
-- [ ] GU-31 Light-card shader 0x007B2258 (light cards, smoke columns, fire; found by the golden renders: they were
+- [x] GU-31 Light-card shader 0x007B2258 (light cards, smoke columns, fire; found by the golden renders: they were
       exported untextured and drawn as dark quads): its base texture is taken from the +0x10 slot record's +0
       (the card gradient, e.g. the light cone of s_prop_light_card_01x; `CityMaterials.CardTag`). The other fields
       (+0x08 → a 16-byte header with an embedded tint shader holding a second texture, +0x1C UV parameters) are not
@@ -424,7 +424,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       share a texture but scroll differently get their own material key), `extras.mc3.uvScroll` carries it, and
       scene.wgsl samples the base at uv0 + fract(scroll · clock) with the engine's accumulated frame-time clock.
       Tokyo's prop cards do not scroll. The sign arrows and ocean planes use the named class 0x7A1F58 with the same
-      +0x10 texture slot and are textured the same way
+      +0x10 texture slot and are textured the same way. Resolved 2026-12-02: the tint is the template's compiled `basecolor` (city.md
+      "Compiled render states": +0x08 is the first pass record, not a tint shader; the state stream's state 8 is
+      replayed by FUN_002B1F40 after FUN_003B94E8's parameter-array write, so it always wins). Ported:
+      `CityMaterials.StateBaseColor`, exported as the card material's colour factor (r / 255, g / 255, b / 255,
+      A / 128)
 - [ ] GU-30 Prop physics (W-04): the archetypes, bounds and placements are read from the data, but the engine's
       behaviour is interim. Props are plain Rapier bodies that sleep until touched and, while inactive, collide only
       with cars (collision groups; woken props collide with everything); the general inactive / active
@@ -916,7 +920,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       e.g. Atlanta's overpass railings now cut out and Tokyo's signs no longer add. Interim: template materials draw
       after their slot's other meshes instead of interleaved in mesh order; city_window_cutout of the blend slot draws
       with the opaque slot's; template 8 `doublesided_prop` (cull none only) and the sky slot keep the slot state)
-- [ ] R-09 All city shader types (F-34): water, reflectors, scrolling/animated textures, light shafts, specular
+- [x] R-09 All city shader types (F-34): water, reflectors, scrolling/animated textures, light shafts, specular:
+      water, road reflectors, texture scroll, the light-shaft slot and the light cards (with their compiled tint,
+      GU-31) per F-34; `city_specular` with R-10. `city_texanimation` and `city_lightshaft` are templates no exported
+      asset references
 - [x] R-10 Daytime window reflections and `city_specular`: no city pack uses template 2 `city_window_daytime`
       (every window shader runs template 1 `city_window`, already ported), so the reflection is `city_specular` only
       (one named shader each in Atlanta, Detroit and San Diego; city.md "Specular"). Its texgen is reversed from VU

@@ -478,6 +478,22 @@ The texture dictionary's lookup (vtable 0x6271B8, slot +0x0C = FUN_002B9B88) cre
 (alpha 0x80) and `none`, like any name whose load fails, an 8 × 8 solid white one (255, 255, 255, alpha 0x80). Shader
 texture parameters a `.type` leaves unset are looked up as `none` (FUN_002AFC18), so such passes draw with white.
 
+## Compiled render states (pass records)
+
+A compiled shader's passes are **pass records** chained from shader +0x08: { +0x00 → state stream, +0x04 byte: an
+index into the table DAT_0070FA70 (GS register 0x700000A0), +0x08 texture slot, +0x14 texture-matrix container,
++0x1C → next pass record }, so the first pass's texture slot is shader +0x10, its container +0x1C and the second pass
++0x24 (water, `city_specular`). The template compiler writes each state with FUN_002B04B0(ctx, id, value):
+`[id][value]` for values below 256, else `[id | 0xC0][value, 4 bytes LE]`; 0xFF ends the stream. FUN_002B1F40
+replays it (any of bits 0xC0 set → the 4-byte form) into the GS state shadow DAT_70000060[id] with a dirty bit per
+state, then applies the pass's texture and container (FUN_002B1BA0). `basecolor r g b a` (parser 0x2B17E0) is state
+8 = r | g << 8 | b << 16 | ((a + 1) >> 1) << 24, i.e. DAT_70000080, the colour the city programs read as mem 42.
+
+The class-0x13 draw FUN_003B94E8 (light cards; vtable shared with the car calipers) first writes DAT_70000080 from
+the caller's parameter array at the indices in bytes +0x30..+0x33, then calls FUN_002B2118 → FUN_002B1F40, whose
+state 8 overwrites it: every card stream has a basecolor, so the card's tint is its compiled template colour
+(Atlanta: e.g. `c8 f0 f0 f0 36`, `c8 ff ff ff 4b`, `c8 cc 3f 3f 66`) and the parameter-array read is dead.
+
 ## Shader waveforms (`scales` / `scalet` / `slides` / `slidet`)
 
 The `.shadert` parser (FUN_002B0AC0) reads each of these as a 0x18-byte record (FUN_002AEB80): `constant v` gives

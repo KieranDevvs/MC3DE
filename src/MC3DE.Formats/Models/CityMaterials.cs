@@ -116,7 +116,7 @@ public sealed class CityMaterials
             {
                 WindowTag => new CityShader(CityShaderKind.Window, baseTex, Tex(o + 12), Rgba(o + 0x10), Vector2.One),
                 DetailTag => new CityShader(CityShaderKind.Detail, baseTex, Tex(o + 12), Vector4.One, new Vector2(F(o + 0x10), F(o + 0x14))),
-                CardTag => new CityShader(CityShaderKind.Card, baseTex, -1, Vector4.One, Vector2.One) { UvScroll = CardScroll(o).Scroll, UvScrollProblem = CardScroll(o).Problem },
+                CardTag => new CityShader(CityShaderKind.Card, baseTex, -1, StateBaseColor(U32(o + 8)) ?? Vector4.One, Vector2.One) { UvScroll = CardScroll(o).Scroll, UvScrollProblem = CardScroll(o).Problem },
                 TintTag => new CityShader(CityShaderKind.Simple, baseTex, -1, TemplateTint(o), Vector2.One) { Template = (int)(U32(o + 4) >> 15) & 0x7F },
                 NamedTag when TemplateName(o) == "water.shadert" => new CityShader(CityShaderKind.Water, baseTex, -1, Vector4.One, Vector2.One),
                 // city_specular (city.md "Specular"): pass 1 the base at basecolor 127, pass 2 the SpecularMap from the
@@ -155,6 +155,33 @@ public sealed class CityMaterials
         int a = (int)c.W;
         return new Vector4(c.X / 255f, c.Y / 255f, c.Z / 255f, ((a + 1) >> 1) / 128f);
     }
+
+    /// <summary>
+    /// The `basecolor` of a compiled render-state stream (city.md "Compiled render states"): the template compiler
+    /// FUN_002B04B0(ctx, id, value) appends [id][value] for values below 256, else [id | 0xC0][value, 4 bytes LE], and
+    /// 0xFF ends the stream. `basecolor r g b a` is state 8 with r | g &lt;&lt; 8 | b &lt;&lt; 16 | ((a + 1) &gt;&gt; 1) &lt;&lt; 24
+    /// (parser 0x2B17E0), so the tint in PS2 units is (r / 255, g / 255, b / 255, A / 128) as for hdr_object.
+    /// </summary>
+    internal Vector4? StateBaseColor(uint pointer)
+    {
+        if (!Valid(pointer)) return null;
+        int p = Reb(pointer);
+        for (int n = 0; n < 64 && p < _data.Length; n++)
+        {
+            byte op = _data[p];
+            if (op == 0xFF) return null;
+            bool wide = (op & 0xC0) != 0;
+            int size = wide ? 4 : 1;
+            if (p + 1 + size > _data.Length) return null;
+            uint value = wide ? U32Unaligned(p + 1) : _data[p + 1];
+            if ((op & 0x3F) == 8)
+                return new Vector4((value & 0xFF) / 255f, ((value >> 8) & 0xFF) / 255f, ((value >> 16) & 0xFF) / 255f, (value >> 24) / 128f);
+            p += 1 + size;
+        }
+        return null;
+    }
+
+    private uint U32Unaligned(int o) => o >= 0 && o + 4 <= _data.Length ? BinaryPrimitives.ReadUInt32LittleEndian(_data.AsSpan(o)) : 0;
 
     /// <summary>A named shader's second-pass texture: +0x24 → the next pass record, whose +0x08 is its texture slot.</summary>
     private int SpecularMap(int o)

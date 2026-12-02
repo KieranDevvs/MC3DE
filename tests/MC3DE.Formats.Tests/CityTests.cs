@@ -78,6 +78,23 @@ public class CityTests
         }
     }
 
+    /// <summary>Light cards (class 0x13) take their template's basecolor from the compiled state stream at +0x08.</summary>
+    [GameFact]
+    public void Light_cards_carry_their_basecolor_tint()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var data = assets.Read(assets.Entries.First(e => e.Name == "resources/prop/atlanta_midnight_clear_props.pck"));
+        uint baseAddr = BitConverter.ToUInt32(data, 0);
+        var materials = new CityMaterials(data, (int)(BitConverter.ToUInt32(data, 0x8C) - baseAddr + 0x80));
+        var cards = Enumerable.Range(0, 4096).Select(materials.Shader).Where(s => s?.Kind == CityShaderKind.Card).ToList();
+        Assert.NotEmpty(cards);
+        var tints = cards.Select(s => s!.Tint).Distinct().ToList();
+        // Atlanta's cards: (240, 240, 240, 0x36), (255, 255, 255, 0x4B) and (204, 63, 63, 0x66) among others.
+        Assert.Contains(new System.Numerics.Vector4(240 / 255f, 240 / 255f, 240 / 255f, 0x36 / 128f), tints);
+        Assert.Contains(new System.Numerics.Vector4(204 / 255f, 63 / 255f, 63 / 255f, 0x66 / 128f), tints);
+        Assert.All(tints, t => Assert.InRange(t.W, 0, 1));
+    }
+
     [Fact]
     public void Detail_bake_tiles_and_darkens()
     {

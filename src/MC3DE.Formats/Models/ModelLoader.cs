@@ -264,6 +264,7 @@ public sealed class ModelLoader
         var meshes = new Dictionary<int, (Mesh Mesh, List<string?> Textures)?>();
         var cards = new HashSet<int>();
         var scroll = new Dictionary<string, Vector2>();
+        var tints = new Dictionary<string, Vector4>();
         var libraryMaterials = new CityMaterials(data, Reb(BitConverter.ToUInt32(data, 0x8C)));
         var textures = CityTextures.Find(data, libraryMaterials.TagDelta).Where(t => t.Level == 0).ToDictionary(t => t.ObjectOffset);
         (Mesh, List<string?>)? TypeMesh(int type)
@@ -289,11 +290,15 @@ public sealed class ModelLoader
                     if (sh.UvScrollProblem is { } problem) warnings.Add($"card material {id}: UV waveform not decoded ({problem})");
                     // Materials are keyed by texture, and cards sharing a texture can scroll at different speeds
                     // (Detroit: 0.1 and 0.15), so a scrolling card gets its own key for the same texture.
-                    if (sh.Kind != CityShaderKind.Card || sh.UvScroll == Vector2.Zero) return key;
-                    string scrolled = FormattableString.Invariant($"{key}@uv{sh.UvScroll.X:R},{sh.UvScroll.Y:R}");
-                    _slotTextures[scrolled] = _slotTextures[key];
-                    scroll[scrolled] = sh.UvScroll;
-                    return scrolled;
+                    // Cards also carry their template's `basecolor %3..%6` tint (GU-31), so tinted cards get a key per tint.
+                    if (sh.Kind != CityShaderKind.Card || (sh.UvScroll == Vector2.Zero && sh.Tint == Vector4.One)) return key;
+                    string keyed = key;
+                    if (sh.UvScroll != Vector2.Zero) keyed += FormattableString.Invariant($"@uv{sh.UvScroll.X:R},{sh.UvScroll.Y:R}");
+                    if (sh.Tint != Vector4.One) keyed += FormattableString.Invariant($"@tint{sh.Tint.X:R},{sh.Tint.Y:R},{sh.Tint.Z:R},{sh.Tint.W:R}");
+                    _slotTextures[keyed] = _slotTextures[key];
+                    if (sh.UvScroll != Vector2.Zero) scroll[keyed] = sh.UvScroll;
+                    if (sh.Tint != Vector4.One) tints[keyed] = sh.Tint;
+                    return keyed;
                 }
                 result = (m, m.Materials.Select((_, k) => k < ids.Count ? TextureFor(ids[k]) : null).ToList());
                 // Flare cards (shader class 0x13, city_flarebg / city_flarelightmap: blend normal, alphafunc less 0 with
@@ -329,6 +334,7 @@ public sealed class ModelLoader
         return new Model($"{path}:props", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings)
         {
             UvScroll = scroll,
+            Tints = tints,
         };
     }
 
@@ -612,7 +618,7 @@ public sealed class ModelLoader
             {
                 if (RawTexture(shader.BaseTexture) is not { } baseKey) return null;
                 _slotTextures[key] = _slotTextures[baseKey];
-                if (shader.Kind == CityShaderKind.Simple && shader.Tint != Vector4.One) tints[key] = shader.Tint;
+                if (shader.Kind is CityShaderKind.Simple or CityShaderKind.Card && shader.Tint != Vector4.One) tints[key] = shader.Tint;
                 if (shader.Kind == CityShaderKind.Water) { waterKeys.Add(key); overridePasses[key] = CityPass.Water; }
                 if (shader.UvScroll != Vector2.Zero) cityScroll[key] = shader.UvScroll;
                 if (shader.Template >= 0) templateKeys[key] = shader.Template;
@@ -806,6 +812,7 @@ public sealed class ModelLoader
             var props = LoadPropLibrary(library, colourTable);
             parts.AddRange(props.Parts);
             uvScroll = props.UvScroll;
+            foreach (var (k, v) in props.Tints) tints[k] = v;
             warnings.AddRange(props.Warnings.Where(w => w.Contains("UV")));
             warnings.Add($"props: {props.Parts.Count} from {library}");
         }
