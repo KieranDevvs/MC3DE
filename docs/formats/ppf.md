@@ -88,6 +88,12 @@ Results: tire.ppf 294 textures, rim.ppf 881 (699 PSMT8 + 182 PSMT4), all decode.
 objects (e.g. vp_350z_04.pck +0x17CC0: a named-texture record "grill_00" pointing at a texture object with its
 GS TEX0), which give the format and size. Decoding them = the car's TEX0 + the xbpmap location (not done yet).
 
+The slot list is the registry `tune/vehicle/customdata/shared_vehicle_textures.txt` (29 names). 29 of the 42 xbpmap
+rows are `mip0` car images; 27 of them have a plain `.tex` twin in `vehicle/shared_texture/texture/`, and 4 of those
+slot copies equal the twin's texels byte for byte. The other slot copies are smaller than the twin's texels
+(e.g. 8,448 bytes for the 128x128 P8 `tl1elgte_01`), so they are stored in another form; that form is not decoded
+(GU-39). `wingswest_logo_00` and `sinal_light_00` (288 bytes each) have no twin, and no model references them.
+
 City packs (`TEXTURE.DAT resources/city/*.ppf`) have **no** object area in their slots: their
 descriptors live in the resident city files. Not decoded yet.
 

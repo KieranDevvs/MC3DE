@@ -365,6 +365,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       circle overlaps circle 1 of a view region, traffic.md "Spawn road lists"; the per-road point records' source is not found)
       uses the traced default radii (FUN_00500E50: spawn circle 1 = 275 m, despawn outside circle 2 = 350 m, FUN_0022EA50) centred 1.5 × the player car's speed ahead of it (the player update 0x512274..0x5122C0: view = the car's matrix, region +8 = vehicle +0xB0 speed; 50 without a car; the fly camera stands in without a car); the frontend presets (FUN_00502D78 from the arcade / host-game menu 0x33CB00 and the career menu 0x348EA8, when DAT_00619968 +4 = 7) are not applied: the session start FUN_001A3AA8 → FUN_005026A0 resets the signals and every view to the defaults (FUN_004FFF90 → FUN_004FFE28), so the defaults are taken for free roam and takes the roads from the routing cells; obstacle search is ported (FUN_00225450 / FUN_002251B0, traffic.md "Obstacles") with the look-ahead point of FUN_00226730 (max(5, 0.625 v) ahead) at traffic cars and the player car (its bound extents and radius, vt+0x14 0x51B8A8; and train carriages (type 5: half extents from the type +0xF4 / +0xF0, radius = segment +0x3C; position / forward from the draw matrix, not checked against the grid object's own matrix); opponent racers (FUN_00403450) and pedestrians (FUN_0045F538 / FUN_00460988) are the other grid members, to be added with AI-03 / AI-05); spawn clearance ported (FUN_0021B308 / FUN_0023D898, the player car with its bound radius) (the view test of FUN_0021BC88 is ported);    va_bus_t's missing tune uses SpeedCoeff 1;
       update levels ported (manager +0x158..+0x164: 50 / 100 / 200 / 225 m, traffic.md "Update levels") with the second round-robin group limited like the first (its limit argument not pinned down)
+- [ ] GU-39 Shared car textures (F-07): the cars draw the images the game streams from `shared_tex.ppf` slots 0-16
+      (laid out by `psx2icon/shared_tex.xbpmap`, described by the named-texture records in `resources/vehicle/decal.pck`);
+      the port binds the same-named plain `.tex` files from `vehicle/shared_texture/texture/` instead. 4 of the 27 slot
+      images match their `.tex` texels byte for byte; the other 23 are not yet shown to be the same image (slot sizes such
+      as 8,448 for a 128x128 P8 `.tex` mean the slot copy is stored differently: the decal.pck texture objects' GS
+      fields are needed to decode it and compare).
 - [x] GU-37 Reflect texgen V sign: resolved 2026-12-02. Program 14's clip space is mem 4..7 × 12..15, the same
       view-projection program 21 offsets in clip xy by the projection's [0][0] / [1][1] (corner table, vu1.md); the
       projection FUN_005311F0 is GL-style with [1][1] = +1 / tan (camera.md), so clip y is up as in the engine's NDC and
@@ -522,7 +528,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       PSMT4 mip levels (≤ 32 px) of city textures need GS local-memory addressing to decode, see F-04)
 - [x] F-06 `.fonttex` (24) font textures and glyph metrics decoded with the loader (FUN_002BC048) and
       draw semantics: header fields, glyph offsets and the `_NNs` outline pages (docs/formats/strings.md)
-- [ ] F-07 `texture/` folder and `vehicle/shared_texture`, `shared_stripes` (vinyls, decals) decoded (partial: every `.tex`
+- [x] F-07 `texture/` folder and `vehicle/shared_texture`, `shared_stripes` (vinyls, decals) decoded (partial: every `.tex`
       (1,718, incl. `texture/`) converts; `resources/vehicle/decal.ppf` gives 143 textures from its slots' object
       areas; `shared_tex.ppf` only 4 of 21 slots: slots 0-16 hold texel data without an object area, laid out by
       `psx2icon/shared_tex.xbpmap` (slot, offset, name, size); the same images are plain `.tex` files in
@@ -531,7 +537,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       - 4 are byte-identical to their `.tex` texels;
       - 23 have a `.tex` twin whose bytes differ (the slot copy is presumably GS-swizzled);
       - 13 are `head_*` FX head entries whose textures live under `fx/`;
-      - `wingswest_logo_00` (288 bytes) and `sinal_light_00` exist only in the slots, format not identified)
+      - `wingswest_logo_00` (288 bytes) and `sinal_light_00` exist only in the slots, but no model references them (their
+        names appear only in `shared_vehicle_textures.txt`, the xbpmap and the decal.pck registry), so nothing draws them.
+      The port draws every referenced shared image from its `.tex` twin; whether the 23 differing slot copies are the
+      same images is GU-39)
 - [x] F-08 `psx2icon` memory-card icon (only for a faithful "save icon" look; optional): `.psi` model + RLE
       texture and `icon.sys` (Ps2Icon / Ps2IconSys, psx2icon.md); the game builds its own icon.sys (FUN_001AE1C8)
 
