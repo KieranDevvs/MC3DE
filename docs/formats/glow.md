@@ -208,8 +208,8 @@ defaults 2 and 10), +0x9C intensity, +0x98 size scale, +0xA0 distance, +0xA4 dir
   `starMultiply` +0x50 and `starScale` +0x60 (pass 2's), `coneMultiply` +0x80 / `coneScale` +0x90 and
   `stripeMultiply` +0xB0 / `stripeScale` +0xC0 (defaults 1, offsets zero). FUN_00250870 builds it each frame by
   blending (FUN_00250F50: per-field lerp, FUN_00250938) the two conditions the manager names at +0x1C / +0x20 with the
-  weights +0x10 / +0x14 / +0x18. The conditions are `tune/effects/<city>_{bright,foggy,midnight_clear}.glowcondition`
-  (13 files: no `sd_bright`), e.g. Atlanta midnight clear: softGlow 1.5 × (1, 1, 1, 0.54), star 1.0 × (1, 1, 1,
+  weights +0x10 / +0x14 / +0x18. The conditions are `tune/effects/<name>.glowcondition` (13 files, small-tunes.md: `_foggy`
+  and `_midnight_clear` for atlanta, detroit, sd, tokyo, pal and test2, plus `detroit_bright`), e.g. Atlanta midnight clear: softGlow 1.5 × (1, 1, 1, 0.54), star 1.0 × (1, 1, 1,
   0.63), cone 1.0 × (1, 1, 1, 0.46), stripe 1 × 1. Open before a port: which conditions / weights the manager uses
   per variant and the exact corner / UV assignment of the star quads.
 Not traced: the manager's sprite draw
