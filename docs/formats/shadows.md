@@ -91,7 +91,9 @@ DAT_006146BC. What that list draws is not traced yet.
   (neon × fade, alpha) as GS halves; then a 6-vertex strip with `vp_shadow` over the centre matrix (+0x1A0) at alpha
   0.5. The neon choice is the carcfg's `NeonIdx` (`miscpartcolors.txt` Neon list: 0 none — 1,055 of the shipped
   presets — 1 white, 2 red, 3 blue, 4 green, 255 custom from `NeonCustomX/Y/A`) and `NeonFlashRate`; the colour
-  values for the named entries are not traced yet. Not ported.
+  values for the named entries are not traced yet (`NeonIdx` is carcfg +0xA4, registered as a byte at 0x4B0A5C;
+  0x4AF598 maps it, unless −1 = custom, to a name through the part-name list at +0x138; the writer of the neon RGB
+  car +0x304 → +0x1390 is not found). Not ported.
 
 - **States (2026-12-02).** FUN_003B8F90 writes the GS state shadow directly (city.md "Compiled render states":
   DAT_70000060[id]): state 3 (blend) = 0x10048 (raw ALPHA 0x48, additive) when `isAdditive` is non-zero, else 0 =
