@@ -336,13 +336,27 @@ pub struct AiRoute {
     pub planner: Planner,
     pub window: Window,
     shortcuts: Vec<Shortcut>,
+    /// +0x13C: the race clock when the window last advanced (−1 before the first, FUN_004190F8); +0x15C: the time
+    /// allowed to reach the next waypoint (FUN_0040E1B8); +0x160: the respawn count.
+    pub last_advance: f32,
+    pub timeout: f32,
+    pub respawns: u32,
+}
+
+/// Where a racer respawns (FUN_004193F0): a position (x, z) and the direction to face (x, z; zero = keep the
+/// identity orientation).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Respawn {
+    pub x: f32,
+    pub z: f32,
+    pub dir: [f32; 2],
 }
 
 impl AiRoute {
     pub fn new(route: Route, laps: i32, shortcuts: Vec<Shortcut>, graph: &RoadGraph) -> Option<AiRoute> {
         let walk = RouteWalk::new(route, laps);
         walk.current()?;
-        let mut r = AiRoute { walk, planner: Planner::default(), window: Window::default(), shortcuts };
+        let mut r = AiRoute { walk, planner: Planner::default(), window: Window::default(), shortcuts, last_advance: -1.0, timeout: -1.0, respawns: 0 };
         r.plan(graph, &mut || 0.5);
         Some(r)
     }
@@ -363,14 +377,51 @@ impl AiRoute {
     }
 
     /// One frame: drop reached waypoints, refill the window and the ring. Returns the window's first two waypoints.
-    pub fn update(&mut self, graph: &RoadGraph, car: Vec3, rand: &mut dyn FnMut() -> f32) -> Option<(Waypoint, Option<Waypoint>)> {
-        self.window.update(car);
+    pub fn update(&mut self, graph: &RoadGraph, car: Vec3, clock: f32, rand: &mut dyn FnMut() -> f32) -> Option<(Waypoint, Option<Waypoint>)> {
+        let advanced = self.window.update(car);
+        if advanced {
+            // FUN_00419C30 stamps +0x13C with the race clock.
+            self.last_advance = clock;
+        }
         if self.planner.ring.len() < 8 {
             self.plan(graph, rand);
         }
         self.window.fill(&mut self.planner);
+        // FUN_0040E1B8: on an advance (or while unset) the timeout = clamp(0.09 · the distance to the first waypoint,
+        // 8, 35) s (DAT_00618BB4), or 100000 with no waypoint.
+        if advanced || self.timeout < 0.0 {
+            self.timeout = match self.window.waypoints.front() {
+                Some(w) => (0.09 * ((w.x - car.x).powi(2) + (w.z - car.z).powi(2)).sqrt()).clamp(8.0, 35.0),
+                None => 100000.0,
+            };
+        }
         let w0 = *self.window.waypoints.front()?;
         Some((w0, self.window.waypoints.get(1).copied()))
+    }
+}
+
+impl AiRoute {
+    /// FUN_0040E2B8: after an advance, once more than the timeout has passed without another and with two or more
+    /// waypoints in the window, the racer respawns unless a player is within 150 m (DAT_00618BC0 = 150²) of it or of
+    /// the second waypoint. The respawn (path vt+0x40 → the behaviour's vt+0x20, FUN_004193F0) goes to the second
+    /// waypoint facing the third (the first with one waypoint; the second facing from the first with two).
+    pub fn respawn_check(&mut self, car: Vec3, players: &[Vec3], clock: f32) -> Option<Respawn> {
+        if self.last_advance < 0.0 || clock - self.last_advance <= self.timeout || self.window.waypoints.len() < 2 {
+            return None;
+        }
+        let w = &self.window.waypoints;
+        let near = |x: f32, z: f32| players.iter().any(|p| (p.x - x).powi(2) + (p.z - z).powi(2) < 22500.0);
+        if near(car.x, car.z) || near(w[1].x, w[1].z) {
+            return None;
+        }
+        self.respawns += 1;
+        self.last_advance = clock;
+        let r = match w.len() {
+            1 => Respawn { x: w[0].x, z: w[0].z, dir: [0.0, 0.0] },
+            2 => Respawn { x: w[1].x, z: w[1].z, dir: [w[1].x - w[0].x, w[1].z - w[0].z] },
+            _ => Respawn { x: w[1].x, z: w[1].z, dir: [w[2].x - w[1].x, w[2].z - w[1].z] },
+        };
+        Some(r)
     }
 }
 
@@ -402,6 +453,28 @@ mod tests {
     }
 
     #[test]
+    fn stalled_racer_respawns_out_of_sight() {
+        let mut r = AiRoute {
+            walk: RouteWalk::new(Route::default(), 1),
+            planner: Planner::default(),
+            window: Window::default(),
+            shortcuts: Vec::new(),
+            last_advance: 10.0,
+            timeout: 8.0,
+            respawns: 0,
+        };
+        for i in 0..3 {
+            r.window.waypoints.push_back(Waypoint::at(i as f32 * 50.0, 0.0, 6.0, 1.0, 1.0, false, 1));
+        }
+        let car = Vec3::new(-20.0, 0.0, 0.0);
+        assert!(r.respawn_check(car, &[], 17.0).is_none(), "within the timeout");
+        assert!(r.respawn_check(car, &[Vec3::new(40.0, 0.0, 0.0)], 19.0).is_none(), "a player can see it");
+        let s = r.respawn_check(car, &[Vec3::new(400.0, 0.0, 0.0)], 19.0).unwrap();
+        assert_eq!((s.x, s.dir), (50.0, [50.0, 0.0]));
+        assert_eq!(r.respawns, 1);
+    }
+
+    #[test]
     fn window_drops_reached() {
         let mut win = Window::default();
         for i in 0..4 {
@@ -422,7 +495,7 @@ mod tests {
         let o = &race.opponents[0];
         assert_eq!(o.route.nodes.len(), 12);
         let mut r = AiRoute::new(o.route.clone(), 3, race.shortcuts.clone(), &graph).expect("route");
-        let (w0, _) = r.update(&graph, Vec3::ZERO, &mut || 0.5).unwrap();
+        let (w0, _) = r.update(&graph, Vec3::ZERO, 0.0, &mut || 0.5).unwrap();
         assert!(w0.radius > 0.0);
         // Consecutive waypoints stay within a sane step (the 1000 m midpoint rule bounds them).
         let all: Vec<Waypoint> = r.window.waypoints.iter().chain(r.planner.ring.iter()).copied().collect();

@@ -1592,6 +1592,7 @@ impl Game {
                 _ => None,
             };
             let time = self.race.as_ref().map_or(0.0, |(_, c)| c.time);
+            let player_pos = world.physics.bodies[car.chassis].translation();
             for o in &mut self.opponents {
                 // The AI checkpoint tests (FUN_003F4590 / FUN_003F47D8) at the car's matrix position.
                 let at = o.car.pose(world).w_axis.truncate();
@@ -1604,7 +1605,20 @@ impl Game {
                     *seed = seed.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
                     ((*seed >> 16) & 0x7FFF) as f32 * (1.0 / 32768.0)
                 };
-                let ai = if held || o.progress.racer.finished.is_some() { None } else { o.drive(world, self.ai_graph.as_ref(), &mut rand, lead, PHYSICS_DT) };
+                let ai = if held || o.progress.racer.finished.is_some() { None } else { o.drive(world, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT) };
+                // FUN_0040E2B8 / FUN_004193F0: a stalled racer out of the players' sight respawns on its route, the
+                // ground found from 100 m down to −30 m and the car set 1 m above it (placed through the car
+                // teleport, GU-54).
+                if !held {
+                    if let Some(sp) = o.route.as_mut().and_then(|r| r.respawn_check(at, &[player_pos], time)) {
+                        if let Some((y, _)) = world.ground_hit(sp.x, sp.z, 100.0).filter(|(y, _)| -30.0 <= *y) {
+                            let heading = if sp.dir == [0.0, 0.0] { 0.0 } else { (-sp.dir[0]).atan2(-sp.dir[1]) };
+                            o.car.teleport(world, Vec3::new(sp.x, y + 1.0, sp.z), heading);
+                            o.driver = ai_driver::Driver::new();
+                            log::info!("opponent respawned at ({:.0}, {:.0}) t {time:.1} from ({:.0}, {:.0})", sp.x, sp.z, at.x, at.z);
+                        }
+                    }
+                }
                 let c = match ai {
                     Some(out) => Controls { ai: Some(out), ..Default::default() },
                     // Held (FUN_004031D0) or finished: the brakes on through the AI inputs (the player's brake input would
@@ -2720,7 +2734,7 @@ impl OpponentCar {
     /// checkpoint of its own record (the AI checkpoint tests with the wide flag), passed toward the one after. The
     /// target speed is the racer's corner speed (FUN_00404778) for the curve's start direction (FUN_00418870),
     /// without the +0xD4 / +0xD8 scale; the throttle cap is the rubber band (FUN_003FA988) for `lead`.
-    fn drive(&mut self, world: &vehicle::World, graph: Option<&mc3_assets::roadgraph::RoadGraph>, rand: &mut dyn FnMut() -> f32, lead: f32, dt: f32) -> Option<ai_driver::Output> {
+    fn drive(&mut self, world: &vehicle::World, graph: Option<&mc3_assets::roadgraph::RoadGraph>, clock: f32, rand: &mut dyn FnMut() -> f32, lead: f32, dt: f32) -> Option<ai_driver::Output> {
         let sim = self.car.sim.as_ref()?;
         let tune = sim.tune.ai.unwrap_or_default();
         let pose = self.car.pose(world);
@@ -2728,7 +2742,7 @@ impl OpponentCar {
         // The goal: the route window's first waypoint (at the car's height), passed toward the second; without a
         // route, the next checkpoint toward the one after.
         let routed = match (&mut self.route, graph) {
-            (Some(route), Some(g)) => route.update(g, pos, rand).map(|(w0, w1)| {
+            (Some(route), Some(g)) => route.update(g, pos, clock, rand).map(|(w0, w1)| {
                 let at = w0.position(pos.y);
                 let dir = match w1 {
                     Some(w1) => Vec3::new(w1.x - w0.x, 0.0, w1.z - w0.z).normalize_or_zero(),

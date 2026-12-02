@@ -412,7 +412,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       planner keeps 32 waypoints queued instead of its three segment slots; `RedoStartCutOnLap`, the other
       behaviours (stop, pre-race path, personality, stuck) and the route-less fallback (the next checkpoint) are not
       the game's; no obstacle avoidance (FUN_00406028 /
-      FUN_00404FE8) or blocked test (FUN_00403938); no +0xD4 / +0xD8 speed scale; a stall at the Bucktown shortcut (151 → 106, near (−752, −723)) from the interim goal; the start time +0x7C is the go
+      FUN_00404FE8) or blocked test (FUN_00403938); no +0xD4 / +0xD8 speed scale; stalls at a few Bucktown spots from the interim goal, which the ported stall respawn (FUN_0040E2B8 /
+      FUN_004193F0) resolves out of the player's sight (placed with the car teleport, not FUN_002DD2B8); the start time +0x7C is the go
       (record `UseEarlyStart` not applied); the lap length race +0x12CC (writer not found) is the closed checkpoint
       loop; the race's ahead / behind tables (+0x764 / +0x744) are 0 and the progress counts +0x10 not tracked;
       unordered races' FUN_003F5B58 is 0; cop-car records (type 2) race like racers instead of the cop path class

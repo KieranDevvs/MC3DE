@@ -169,7 +169,15 @@ last passed one +0x118 when +0x114 is set) into the path's list +0xA0 (count +0x
 scale 1. FUN_004198F0 drops reached waypoints from the front (FUN_00419C30; reached when within the waypoint's
 radius +0x10 in x / z, or for the first when the car passed the segment to the second, FUN_0023A648) and refills the
 window up to seven from the route planner +0x10 (FUN_00419368 → FUN_0041A8E0, then planner vt+0x10). FUN_0040E2B8
-handles a racer that falls behind every player (a respawn through path vt+0x40, counted at +0x160).
+is the stall respawn: with +0x158 set, after the first advance (+0x13C ≥ 0, the race clock stamped by
+FUN_00419C30 on every advance), once the clock passes +0x13C + the timeout +0x15C with two or more waypoints in the
+window, the racer respawns unless a player is within 150 m (DAT_00618BC0 = 22500) of the racer or of the second
+waypoint; the count +0x160 goes up, path +0x34 = 0, path vt+0x40 (FUN_003FC588 → the behaviour's vt+0x20,
+FUN_004193F0) runs and +0x13C = the clock. The timeout (FUN_0040E1B8, set on each advance or while negative) is
+clamp(0.09 (DAT_00618BB4) · the distance to the first waypoint, 8, 35) s, or 100000 with an empty window.
+FUN_004193F0 places the car (FUN_003FC5B0 → FUN_002DD2B8) at the first waypoint (one in the window, identity
+orientation), the second facing away from the first (two), or the second facing the third (more), on the ground
+found by a ray from 100 m down to −30 m, 1 m above it, at rest.
 The route planner (0x160 bytes, FUN_0040EEA8 on the base FUN_00419FC0, vtable 0x631218 at +0x158) holds the `.rac`
 `Route` (record +0x50, FUN_00408050) and is not traced yet.
 
