@@ -660,6 +660,20 @@ stored at car +0x184 at 0x50BF7C): +0x04 tune, +0x08 owner, +0x0C player index; 
   - otherwise, once the hold timer +0x2C has run out: charge −= dt / r (×11 when the speed is below tune +0x1C mph),
     and at ≤ 0 the nitrous becomes unavailable (FUN_002E12D8);
   - +0x30 is only ever cleared (constructor 0x2E0824), and the charge starts at 0 (0x2E0810).
+- **Drafting (traced 2026-12-02).** FUN_002E0B20: nothing while the car's speed (car +0xB0 × 2.237 mph) is below its
+  tune +0x20; otherwise the best factor over the vehicle list DAT_0070E584 (count +0x28) of the vehicles that are not
+  this car, have their own slipstream object with a tune (+0x184 → +4), are not two-wheelers (FUN_002C31D8) and whose
+  arcade controller (+0x28) has +0x12 = 0 (ambient traffic has no +0x184, so only players / opponents count). The
+  factor FUN_002E08B0 uses the **leader's** tune L: with its speed s (mph), 0 below L+0x20, else
+  min((s − L+0x20) / L+0x24, 1) when s < L+0x24 … 1; this car's position in the leader's frame (FUN_00240A88, the
+  inverse matrix) must have 0 ≤ z ≤ L+0x40 and |x|, |y| ≤ L+0x48; then zn = z / L+0x40, xn = |x| / (L+0x44 +
+  (L+0x48 − L+0x44)·zn), factor = (1 − zn)·(1 − xn)·speed factor. The best leader's object gets the factor at its
+  +0x3C → +0x828 and this car at its +0x44; this car keeps the leader at +0x48 and the factor at +0x40.
+- While firing (FUN_002E0CA8): the push is −charge^tune+0x00 · tune+0x04 · mass · ground ratio along the z row (no
+  gear sign, unlike the nitro); the camera values +0x14 → tune+0x30 at |tune+0x30| / tune+0x28 per second, +0x18 →
+  tune+0x34 at |tune+0x34 − 1| / tune+0x28, +0x1C = tune+0x3C (the chase camera adds +0x14 to the FOV and scales its
+  distance by +0x18); not firing they return to 0 / 1 at the same rates over tune+0x2C and +0x1C eases to 1 over
+  tune+0x38. Firing (FUN_002E12F0) also starts a camera shake with +0x34 / +0x38 and the `slipstream` speech events.
 - So **nitrous charges only by drafting another vehicle**; in free roam with no traffic or opponents it never
   becomes available.
 
