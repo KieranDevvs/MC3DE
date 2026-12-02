@@ -896,8 +896,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] X-21 Save data layout (memory card) and options (started: the memory-card job queue, CreateSavegame / SaveCareerData
       submissions, the libmc calls, the save directory names (`BESLES-53717<name>`), the files (`<dir>` = the
       101,076-byte career buffer: header, the options structure, the `XJ97` career stream with its field order and
-      record classes; `file01` = the race editor's 75 user races; `icon.sys`) are in savegame.md; open: the options
-      structure's full field list, the 0xC0-byte race-editor record body, loading / validation)
+      record classes; `file01` = the race editor's 75 user races; `icon.sys`; loading, the header check and the import
+      of older 67,836-byte saves; the options structure's block map) are in savegame.md; open: the 0x140-byte control
+      blocks and the 0x1BC car records in detail, the 0xC0-byte race-editor body, and writing saves from the engine)
 - [ ] X-22 Replays and photo mode (if present), race editor
 - [ ] X-23 Split-screen and network (DNAS online, LAN) code paths
 - [x] X-24 Random number generation and other determinism-relevant details: one MSVC LCG on two seed words

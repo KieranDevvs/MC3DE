@@ -67,6 +67,28 @@ Total 0x18AD4 = 101,076 bytes. The states around it: 0x65 → card info (0x66 or
 0x66 → GetDir of `%s` (0x63A10C) on the name +0x293E0, 0x67 → when the save exists (and +0x29418) FUN_001B1260,
 0x68 → build and write, 0x69 / 0x6A → wait (FUN_00237200) and FUN_00236370 (the icon). The load side (FUN_004BC270 copies options from a save, controls.md), and `file01`.
 
+**The options structure 0x6E0398 (0x12924 bytes)**, from its field-by-field import copy FUN_004BC270 (old → new):
+| Offset | Contents |
+|---|---|
+| 0x000 / 0x140 | two 0x140-byte per-player blocks (copied whole; the controls, controls.md) |
+| 0x280..0x2C4 | nine u32 per player, interleaved (+0x280 + 4·player, stride 8; e.g. +0x288 the camera choice, camera.md) |
+| 0x2C8, 0x2CC | u32 (+0x2C8 the steering sensitivity, controls.md) |
+| 0x2D0, 0x2D2 | u16 |
+| 0x2D4..0x2E0 | four u32 (the audio options, audio.md) |
+| 0x2E4 | u32 |
+| 0x2E8, 0x2F1, 0x310, 0x344 | strings (+0x2E8 the profile name used in the save directory name) |
+| 0x343 | byte |
+| 0x363 | ten 0x28-byte strings |
+| 0x4F4 | a string copied with FUN_00435C60 (a different string type) |
+| 0x51E | string |
+| 0x55E | byte; 0x560 u32 (applied to DAT_00619AF8 / DAT_006BE888 on load); then FUN_004BD148 |
+| 0x564, 0x565 | bytes |
+| 0x568 | 30 records of 0x104 bytes (FUN_004ADD90: car configurations, the `.carcfg` layout of car-definition.md is 0x104 bytes) |
+| 0x23E0 | 69 records of 0x104 (FUN_004ADD90) |
+| 0x845C | 69 records of 0x1BC (FUN_004AEC58, converted from the old 0x124-byte records at 0x6AF8) |
+| 0x12920, 0x12921 | bytes |
+So the "options" are the whole player profile: controls, camera, audio, names and the garage's car configurations.
+
 **Loading (FUN_001B07C0, states up to 0x70).** The career file is read back into the same buffer (FUN_00235A18(0,
 manager +0x10, 0x18AD4)) and accepted only when its header equals the current FUN_001B1980() stamp (else error −10,
 "…" at 0x63A555): so a save only loads with the same city data (the stamp hashes the first four city records +0x14).
