@@ -211,7 +211,7 @@ impl CityTraffic {
             .collect();
         let packed = std::fs::read(assets.join("resources").join("city").join(format!("{city}_traffic.pck")))
             .ok()
-            .and_then(|b| mc3_assets::traffic::packed_speed_coeffs(&b).ok())
+            .and_then(|b| mc3_assets::traffic::packed_pools(&b).ok())
             .unwrap_or_default();
         let mut rand = Lcg::default();
         let mut models = Vec::new();
@@ -236,11 +236,17 @@ impl CityTraffic {
             // +0x298: −z of the skeleton's `whl_l0` bone (FUN_0021F888 finds it by exact name; only the 18-wheelers
             // and the cement truck have one, GU-38).
             let skel = assets.join("vehicle").join(&row.name).join(format!("{}.skel", row.name));
-            let axle = std::fs::read_to_string(&skel).ok().and_then(|t| bone_offset(&t, "whl_l0")).map_or(0.0, |o| -o.z);
+            // The packed pool's +0x298 (the run-time value, every pool has one); without the pack, −z of the skeleton's
+            // `whl_l0` as the set-up FUN_0021F888 computes it (0 when the model has no such bone).
+            let packed_pool = packed.iter().find(|p| p.name.eq_ignore_ascii_case(&row.name));
+            let axle = match packed_pool {
+                Some(p) => p.axle,
+                None => std::fs::read_to_string(&skel).ok().and_then(|t| bone_offset(&t, "whl_l0")).map_or(0.0, |o| -o.z),
+            };
             // The packed pool's SpeedCoeff (+0x8C, the value the game runs with; Tokyo's va_bus_t has no .vehicle file
             // but its pool holds 1.0), else the tune file's.
             let tune = assets.join("tune").join("traffic").join(format!("{}.vehicle", row.name));
-            let speed_coeff = packed.iter().find(|(n, _)| n.eq_ignore_ascii_case(&row.name)).map(|p| p.1).or_else(|| {
+            let speed_coeff = packed_pool.map(|p| p.speed_coeff).or_else(|| {
                 std::fs::read(&tune).ok().and_then(|t| VehicleTune::parse(&String::from_utf8_lossy(&t)).ok()).map(|t| t.speed_coeff)
             });
             let Some(speed_coeff) = speed_coeff else { anyhow::bail!("{}: no packed pool and no tune", row.name) };

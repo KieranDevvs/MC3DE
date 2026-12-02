@@ -349,8 +349,13 @@ the spawn clearance and the braking gap); category 6 with a trailer: +0x270 × 1
 `whl_l0..4` / `whl_r0..4` (exact names, FUN_0021F888) fill +0x36C.. (positions, stride 0xC); **+0x298 = −z of
 `whl_l0`** (the offset from the curve point back to the model origin) and +0x278 = 128 / (2π · its y) (the wheel
 phase per metre). Only `va_18wheeler_sh`, `va_18wheelertanker_sh` and `va_cementtruck_sh` have `whl_l` bones (the
-others name them `whl_0`..); for those the code reads +0x36C.. without having written it (+0x278 / +0x298 zeroed at
-0x21F03C, +0x368 at 0x21EDB4 only), so the port uses 0 (GU-38).
+others name them `whl_0`..); for those this set-up would leave +0x36C.. unwritten (+0x278 / +0x298 zeroed at
+0x21F03C, +0x368 at 0x21EDB4 only). **But the game never runs the set-up**: the traffic start (0x1BDDF4..) creates
+the holder (FUN_0021DE00), loads `<city>_traffic.pck` with `Pck_LoadFile` and its fixup only (FUN_0021DF38 →
+FUN_0021E280 → FUN_0021E090), and nothing calls the manager's vt+0x10 (FUN_0021A9F8, the density / tune reader:
+the packer's path). The packed pools hold every field: e.g. `va_civic_sh` +0x298 = 1.362, +0x278 = 66.42, wheels
++0x36C = (∓0.726, 0.307, −1.362), (∓0.73, 0.307, 1.368). The port reads +0x8C / +0x298 / +0x278 from the pack
+(`mc3_assets::traffic::packed_pools`).
 
 ## Engine
 

@@ -300,10 +300,23 @@ impl Density {
     }
 }
 
-/// The packed traffic manager (`resources/city/<city>_traffic.pck`, traffic.md "The manager is packed data"): each
-/// pool's name (pool +0x30 → string) and its `SpeedCoeff` (pool +0x8C), as the game runs with them. The pool array is
-/// root +0x30 (u16 count +0x34), indexed by density row, null for rows with pool size 0.
-pub fn packed_speed_coeffs(pck: &[u8]) -> anyhow::Result<Vec<(String, f32)>> {
+/// A pool of the packed traffic manager as the game runs with it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PackedPool {
+    pub name: String,
+    /// Pool +0x8C, the tune's `SpeedCoeff`.
+    pub speed_coeff: f32,
+    /// Pool +0x298: the offset from the curve point back to the model origin (the axle).
+    pub axle: f32,
+    /// Pool +0x278: the wheel phase per metre.
+    pub wheel_phase: f32,
+}
+
+/// The packed traffic manager (`resources/city/<city>_traffic.pck`, traffic.md "The manager is packed data"): the
+/// game loads it (FUN_0021DF38: `Pck_LoadFile` + the fixup FUN_0021E280) and never runs its set-up (vt+0x10,
+/// FUN_0021A9F8, the density / tune reader), so the pools' fields are the run-time values. The pool array is root
+/// +0x30 (u16 count +0x34), indexed by density row, null for rows with pool size 0; the name pointer is pool +0x30.
+pub fn packed_pools(pck: &[u8]) -> anyhow::Result<Vec<PackedPool>> {
     use anyhow::Context;
     let u32_at = |o: usize| -> anyhow::Result<u32> { Ok(u32::from_le_bytes(pck.get(o..o + 4).context("read past the end")?.try_into()?)) };
     let base = u32_at(0)? - 0x80;
@@ -320,7 +333,8 @@ pub fn packed_speed_coeffs(pck: &[u8]) -> anyhow::Result<Vec<(String, f32)>> {
         let name_at = at(u32_at(p + 0x30)?)?;
         let t = pck.get(name_at..).context("name past the end")?;
         let name = String::from_utf8_lossy(&t[..t.iter().position(|&c| c == 0).context("unterminated name")?]).into_owned();
-        out.push((name, f32::from_bits(u32_at(p + 0x8C)?)));
+        let f = |o: usize| -> anyhow::Result<f32> { Ok(f32::from_bits(u32_at(p + o)?)) };
+        out.push(PackedPool { name, speed_coeff: f(0x8C)?, axle: f(0x298)?, wheel_phase: f(0x278)? });
     }
     Ok(out)
 }
@@ -378,8 +392,11 @@ mcAmbientWindow {
     fn packed_pools_carry_speed_coeff() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/city/tokyo_traffic.pck");
         let Ok(pck) = std::fs::read(path) else { return };
-        let pools = packed_speed_coeffs(&pck).unwrap();
-        assert_eq!(pools, [("va_bus_t".to_string(), 1.0), ("va_civic_sh".to_string(), 1.0), ("va_tacoma_sh".to_string(), 1.0)]);
+        let pools = packed_pools(&pck).unwrap();
+        let names: Vec<_> = pools.iter().map(|p| (p.name.as_str(), p.speed_coeff)).collect();
+        assert_eq!(names, [("va_bus_t", 1.0), ("va_civic_sh", 1.0), ("va_tacoma_sh", 1.0)]);
+        // The civic's axle offset: −z of its first wheel (+0x374 = −2.177 for the delivery truck, −1.362 here).
+        assert!((pools[1].axle - 1.362).abs() < 1e-3, "{}", pools[1].axle);
     }
 
     /// Every shipped `.vehicle` and `.density` file parses; every density row but Tokyo's va_bus_t names a vehicle with
