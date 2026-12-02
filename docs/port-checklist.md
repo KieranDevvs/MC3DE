@@ -357,8 +357,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       the load-screen clip pick keeps a private seed from the wall clock, because the frontend's per-frame draws
       that advance the seed before the first load are not ported; drawn from the shared seed it would be the same
       clip every launch. The sequence also differs wherever an unported system would have drawn
-- [ ] GU-38 Traffic port interim values (`mc3::traffic`): the pool's +0x260 / +0x268 / +0x270 / +0x298 lengths are not
-      decoded (half the bound's length stands in); the near-view road list (graph +0x5C object) is the routing cells
+- [ ] GU-38 Traffic port interim values (`mc3::traffic`): the pool sizes are traced (traffic.md "Pool sizes"), but for
+      the 39 models without a `whl_l0` bone the game reads +0x370 / +0x374 uninitialised; the port uses 0 (no axle
+      offset, no wheel phase); the 18-wheeler trailer scaling is not applied; the near-view road list (graph +0x5C object) is the routing cells
       within 200 m of the focus, and cars beyond 400 m are removed (the game's despawn rule is not traced); the
       obstacle is the nearest traffic car ahead on the same or next edge (FUN_002251B0 untraced); spawn clearance
       is straight-line to the player and other cars (the along-edge measure and FUN_0023D898 sweep not ported; the

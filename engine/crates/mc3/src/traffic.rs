@@ -37,9 +37,11 @@ pub struct TrafficModel {
     pub scene: mc3_assets::Scene,
     base: Vec<Mat4>,
     pub id: Option<mc3_render::ModelId>,
-    /// GU-38: the pool's +0x260 / +0x268 / +0x270 / +0x298 lengths are not decoded; half the bound's length stands
-    /// in for all of them.
-    half_length: f32,
+    /// The pool's sizes from its bound's box (FUN_0021F988, traffic.md "Pool sizes"): +0x260 = −min z (front
+    /// overhang), +0x270 = √(half length² + half width²) (the radius), +0x298 = −z of the `whl_l0` bone.
+    front: f32,
+    radius: f32,
+    axle: f32,
     /// The `.vehicle` tune's `SpeedCoeff` (pool +0x8C); 1 without a tune (Tokyo's va_bus_t, GU-38).
     speed_coeff: f32,
     /// Pool size (density column 1) and the first slot of the pool.
@@ -130,6 +132,10 @@ impl CityTraffic {
                 .with_context(|| format!("no .bnd in {}", dir.display()))?;
             let text = std::fs::read_to_string(&bnd).with_context(|| format!("reading {}", bnd.display()))?;
             let (lo, hi) = mc3_assets::train::bound_box(&text).context("bound without vertices")?;
+            // +0x298: −z of the skeleton's `whl_l0` bone (FUN_0021F888 finds it by exact name; only the 18-wheelers
+            // and the cement truck have one, GU-38).
+            let skel = assets.join("vehicle").join(&row.name).join(format!("{}.skel", row.name));
+            let axle = std::fs::read_to_string(&skel).ok().and_then(|t| bone_offset(&t, "whl_l0")).map_or(0.0, |o| -o.z);
             let tune = assets.join("tune").join("traffic").join(format!("{}.vehicle", row.name));
             let speed_coeff = std::fs::read(&tune)
                 .ok()
@@ -143,7 +149,9 @@ impl CityTraffic {
             let pool = models.len();
             // The slot constructor (FUN_002234A8) draws +0xC8 once per slot.
             cars.extend((0..size).map(|_| Car { pool, offset: rand.next01(), ..Default::default() }));
-            models.push(TrafficModel { name: row.name.clone(), scene, base, id: None, half_length: (hi.z - lo.z) * 0.5, speed_coeff, size, first_slot });
+            let (half_length, half_width) = ((hi.z - lo.z) * 0.5, (hi.x - lo.x) * 0.5);
+            let radius = (half_length * half_length + half_width * half_width).sqrt();
+            models.push(TrafficModel { name: row.name.clone(), scene, base, id: None, front: -lo.z, radius, axle, speed_coeff, size, first_slot });
         }
         let edge_cars = vec![0; graph.edges.len()];
         let signal_state = graph.signals.iter().map(|s| s.state).collect();
@@ -318,7 +326,7 @@ impl CityTraffic {
             if self.edge_cars[edge as usize] as f32 >= e.length() * ROAD_DENSITY {
                 continue;
             }
-            let half = self.models[pool].half_length;
+            let radius = self.models[pool].radius;
             let tries = ((e.length() / SPAWN_STEP_M) + 1.0) as usize;
             let step = 0.8 / tries as f32;
             let mut t = (self.rand.next01()).max(0.1);
@@ -331,8 +339,9 @@ impl CityTraffic {
                 if p.distance(focus) > SPAWN_RADIUS {
                     continue;
                 }
-                let blocked = player.is_some_and(|q| p.distance(q) < half + CLEARANCE)
-                    || self.cars.iter().any(|c| c.active && c.position.distance(p) < half + self.models[c.pool].half_length + CLEARANCE.min(2.0 * half));
+                // FUN_0021B308: rejected when an object is closer than pool +0x270 + its radius + manager +0xA4.
+                let blocked = player.is_some_and(|q| p.distance(q) < radius + CLEARANCE)
+                    || self.cars.iter().any(|c| c.active && c.position.distance(p) < radius + self.models[c.pool].radius + CLEARANCE);
                 if blocked {
                     continue;
                 }
@@ -384,15 +393,15 @@ impl CityTraffic {
         t * (3.0 * t * a + 2.0 * b) + c
     }
 
-    /// FUN_00224418: forward = −tangent; position = the curve point − tangent × pool +0x298 (GU-38: half length).
+    /// FUN_00224418: forward = −tangent; position = the curve point − tangent × pool +0x298.
     fn pose(&mut self, i: usize) {
         let (edge, t, pool) = (self.cars[i].edge, self.cars[i].t, self.cars[i].pool);
         let dir = self.tangent(edge, t).try_normalize().unwrap_or(Vec3::Z);
         let p = self.graph.edge_point(edge, t);
-        let half = self.models[pool].half_length;
+        let axle = self.models[pool].axle;
         let c = &mut self.cars[i];
         c.heading = dir;
-        c.position = p - dir * half;
+        c.position = p - dir * axle;
     }
 
     fn remove(&mut self, i: usize) {
@@ -409,7 +418,7 @@ impl CityTraffic {
             return;
         }
         let (edge, next, pool) = (self.cars[i].edge, self.cars[i].next, self.cars[i].pool);
-        let half = self.models[pool].half_length;
+        let radius = self.models[pool].radius;
         let mut braking = false;
         // GU-38: the obstacle is the nearest traffic car ahead on the same or the next edge (FUN_002251B0 untraced).
         let pos = self.cars[i].position;
@@ -419,12 +428,12 @@ impl CityTraffic {
             .iter()
             .enumerate()
             .filter(|(j, c)| *j != i && c.active && (c.edge == edge || Some(c.edge) == next) && (c.position - pos).dot(head) > 0.0)
-            .map(|(_, c)| (c.position.distance_squared(pos), self.models[c.pool].half_length))
+            .map(|(_, c)| (c.position.distance_squared(pos), self.models[c.pool].radius))
             .min_by(|a, b| a.0.total_cmp(&b.0));
         if let Some((d2, r)) = obstacle {
             let v = self.cars[i].speed;
             if v > 0.0 {
-                let g = d2.sqrt() - half - r - GAP_MARGIN;
+                let g = d2.sqrt() - radius - r - GAP_MARGIN;
                 let mut a = if g > 1.0 { -0.5 * v * v / g } else { MAX_DECEL };
                 if a < BRAKE_THRESHOLD {
                     a = a.max(MAX_DECEL);
@@ -447,7 +456,7 @@ impl CityTraffic {
         let c = &self.cars[i];
         let e = &self.graph.edges[c.edge as usize];
         let road = &self.graph.roads[e.road as usize];
-        let half = self.models[c.pool].half_length;
+        let front = self.models[c.pool].front;
         if road.kind != 1 && road.kind != 5 {
             let stop = if self.held[e.to as usize] {
                 Some(e.to)
@@ -457,7 +466,7 @@ impl CityTraffic {
             if let Some(v) = stop {
                 let vp = self.graph.vertices[v as usize].position;
                 let d = Vec3::new(vp.x - c.position.x, 0.0, vp.z - c.position.z).length();
-                let gap = d - half - STOP_MARGIN;
+                let gap = d - front - STOP_MARGIN;
                 if gap > 0.0 && gap < STOP_RANGE {
                     let a = -0.5 * c.speed * c.speed / gap;
                     if a >= MAX_DECEL {
@@ -533,6 +542,30 @@ impl CityTraffic {
     }
 }
 
+/// A bone's model-space position in a `.skel` file: the sum of the `offset` lines of the bone and its parents (the
+/// traffic skeletons' eulers are 0 along these chains).
+fn bone_offset(text: &str, name: &str) -> Option<Vec3> {
+    let mut stack: Vec<(String, Vec3)> = Vec::new();
+    for line in text.lines() {
+        let l = line.trim();
+        if let Some(head) = l.strip_suffix('{') {
+            let bone = head.split_whitespace().nth(1).unwrap_or("").to_owned();
+            stack.push((bone, Vec3::ZERO));
+        } else if l == "}" {
+            stack.pop();
+        } else if let Some(rest) = l.strip_prefix("offset") {
+            let v: Vec<f32> = rest.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+            if let (Some(top), [x, y, z, ..]) = (stack.last_mut(), v.as_slice()) {
+                top.1 = Vec3::new(*x, *y, *z);
+            }
+            if stack.last().is_some_and(|(b, _)| b == name) {
+                return Some(stack.iter().map(|(_, o)| *o).sum());
+            }
+        }
+    }
+    None
+}
+
 /// FUN_002410D8 (as the trains): z axis = −`dir`, x horizontal, y = z × x.
 fn basis(dir: Vec3, origin: Vec3) -> Mat4 {
     let z = (-dir).try_normalize().unwrap_or(Vec3::Z);
@@ -546,6 +579,13 @@ mod tests {
     use super::*;
 
     /// Atlanta midnight: traffic spawns around a road position and keeps to the road graph.
+    #[test]
+    fn skeleton_bone_offsets_sum_down_the_chain() {
+        let skel = "NumBones 3\nbone0 vroot {\n\toffset 0 1 0\n\tbone1 wheels {\n\t\toffset 0 0 0\n\t\tbone2 whl_l0 {\n\t\t\toffset -0.9 0.5 -5.2\n\t\t}\n\t}\n}\n";
+        assert_eq!(bone_offset(skel, "whl_l0"), Some(Vec3::new(-0.9, 1.5, -5.2)));
+        assert_eq!(bone_offset(skel, "whl_0"), None);
+    }
+
     #[test]
     fn atlanta_traffic_spawns_and_drives() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");

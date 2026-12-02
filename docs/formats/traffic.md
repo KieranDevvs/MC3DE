@@ -217,6 +217,20 @@ active-car limit is 1000 with one player (in effect the pools, 33–51 cars) and
 0 None, 1 Low, 2 Medium, 3 High, 4 Default; `.rinf` race files carry `AmbientDensity` (parsed at 0x4B8244); how
 they reach the spawner is not traced.
 
+## Pool sizes (FUN_0021F988, traced 2026-12-02)
+
+The pool (0x6C0 bytes) is the `vehicle` tune object (fields +0x68..+0x25C as listed above) plus run-time data. Its
+category +0x294 comes from the name (FUN_0021F728): `bus` 1, `taxi` 2, `truck` 3, `ambulance` 4, `fire` 5,
+`18wheeler` 6, else 0. FUN_0021F988 builds the instances and, from the collision bound's box (bound +0x08 min,
++0x14 max, via +0x698): +0x25C = max z, **+0x260 = −min z** (the front overhang; cars face −z), +0x264 = half width,
+**+0x268 = half length**, +0x26C = height, +0x274 / **+0x270 = √(half length² + half width²)** (the radius used by
+the spawn clearance and the braking gap); category 6 with a trailer: +0x270 × 1.5, +0x25C × 2.5. The bones
+`whl_l0..4` / `whl_r0..4` (exact names, FUN_0021F888) fill +0x36C.. (positions, stride 0xC); **+0x298 = −z of
+`whl_l0`** (the offset from the curve point back to the model origin) and +0x278 = 128 / (2π · its y) (the wheel
+phase per metre). Only `va_18wheeler_sh`, `va_18wheelertanker_sh` and `va_cementtruck_sh` have `whl_l` bones (the
+others name them `whl_0`..); for those the code reads +0x36C.. without having written it (+0x278 / +0x298 zeroed at
+0x21F03C, +0x368 at 0x21EDB4 only), so the port uses 0 (GU-38).
+
 ## Engine
 
 `mc3::traffic::CityTraffic` loads the variant's density, the pooled `va_*` models, bounds and tunes, runs the signal

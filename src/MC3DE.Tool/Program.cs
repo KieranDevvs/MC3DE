@@ -812,6 +812,8 @@ setup.SetAction(r =>
     foreach (var t in trafficTypes)
     {
         rc |= Step($"extract vehicle/{t}/bound/", Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", $"vehicle/{t}/bound/");
+        // The skeleton gives the traffic pool's `whl_l0` axle offset (traffic.md "Pool sizes").
+        rc |= Step($"extract vehicle/{t}/{t}.skel", Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "extract", assetsDat, Path.Combine(outDir.Parent?.FullName ?? outDir.FullName, "assets"), "--filter", $"vehicle/{t}/{t}.skel");
         rc |= Gltf($"vehicle/{t}/{t}.type", Path.Combine(outDir.FullName, t + ".glb"));
     }
     List<string> cars;
