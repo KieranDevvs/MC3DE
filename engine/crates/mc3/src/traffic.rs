@@ -181,8 +181,10 @@ pub struct CityTraffic {
     cursors: [usize; 2],
     /// Manager +100: spawn attempts for the next pass (25 for the first, then +0x9C).
     attempts: usize,
-    /// The player car this frame (an obstacle and a spawn blocker).
+    /// The player car this frame (an obstacle and a spawn blocker), and the other non-traffic grid objects (train
+    /// carriages, type 5).
     player: Option<PlayerObstacle>,
+    others: Vec<PlayerObstacle>,
     /// FUN_0021D268's cursor (manager +0xAC) and the lane-change count (+0x110).
     lane_cursor: usize,
     lane_changes: usize,
@@ -258,13 +260,15 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None }))
+        Ok(Some(CityTraffic { graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new() }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
     /// car's position, an obstacle for spawning.
     /// `speed` is the player car's speed (m/s), None without a car.
-    pub fn tick(&mut self, dt: f32, focus: Vec3, forward: Vec3, player: Option<PlayerObstacle>, speed: Option<f32>) {
+    /// `others` are the non-traffic grid objects besides the player car (train carriages).
+    pub fn tick(&mut self, dt: f32, focus: Vec3, forward: Vec3, player: Option<PlayerObstacle>, speed: Option<f32>, others: Vec<PlayerObstacle>) {
+        self.others = others;
         let ahead = Vec3::new(forward.x, 0.0, forward.z).try_normalize().unwrap_or(Vec3::ZERO);
         let ahead = ahead * VIEW_AHEAD_TIME * speed.unwrap_or(VIEW_DEFAULT_SPEED);
         // The view's own position (FUN_0021B1E8's distances) and its circles' centre 75 m ahead.
@@ -642,7 +646,7 @@ impl CityTraffic {
     /// box FUN_0023D898 tests.
     fn spawn_blocked(&self, pool: usize, edge: u16, t: f32, p: Vec3, player: Option<PlayerObstacle>) -> bool {
         let m = &self.models[pool];
-        if player.is_some_and(|q| p.distance(q.position) < m.radius + q.radius + CLEARANCE) {
+        if player.iter().chain(self.others.iter()).any(|q| p.distance(q.position) < m.radius + q.radius + CLEARANCE) {
             return true;
         }
         let dir = self.tangent(edge, t);
@@ -768,9 +772,10 @@ impl CityTraffic {
         let mut best = range * range;
         let mut obstacle: Option<(f32, f32)> = None;
         // The player car (type 0) is tested like any other object.
-        if let Some(q) = self.player
-            && (q.position.y - pos.y).abs() < 5.0
-        {
+        for q in self.player.iter().chain(self.others.iter()) {
+            if (q.position.y - pos.y).abs() >= 5.0 {
+                continue;
+            }
             let (dx, dz) = (q.position.x - pos.x, q.position.z - pos.z);
             let f = dx * dir.x + dz * dir.z;
             let fw = Vec3::new(q.forward.x, 0.0, q.forward.z).try_normalize().unwrap_or(Vec3::Z);
@@ -1058,7 +1063,7 @@ mod tests {
         assert!(!t.models.is_empty());
         let focus = t.graph.edge_point(t.graph.roads.iter().find(|r| r.kind == 0 && !r.edges.is_empty()).unwrap().edges[0], 0.5);
         for _ in 0..3600 {
-            t.tick(STEP, focus, Vec3::ZERO, None, None);
+            t.tick(STEP, focus, Vec3::ZERO, None, None, Vec::new());
         }
         eprintln!("lane changes {}", t.lane_changes);
         eprintln!("active {} of {}", t.active_cars(), t.cars.len());

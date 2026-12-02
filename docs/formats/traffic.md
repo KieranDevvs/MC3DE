@@ -301,8 +301,10 @@ and in the spawn clearance.
 +0x14 sub-object, its vtable 0x624BA8 at segment +0x20): vt+0x20 = 0x5BA500 returns **type 5**, so traffic treats
 trains as obstacles (only type 3 is skipped, type 4 conditionally); vt+0x14 → FUN_002148C0 writes (train type +0xF4,
 train type +0xF0) and returns the segment's radius (vt+0x14 of segment +0x10). The objects inserted at 0x4036BC
-(FUN_00403450), 0x45F6DC (FUN_0045F538) and 0x460ACC (FUN_00460988) are not identified. Not ported yet: trains and
-those objects as traffic obstacles.
+(FUN_00403450), 0x45F6DC (FUN_0045F538) and 0x460ACC (FUN_00460988) are not identified. The segment's radius slot (vtable 0x624BD0 +0x14 = 0x5BA5C0)
+returns segment +0x3C, the half length; the train type's +0xF4 / +0xF0 are half the bound's x / z extents (trains.md),
+so a carriage is (half width, half length, radius = half length). Trains are ported as traffic obstacles; those other
+objects are not.
 
 ## Spawn road lists (the graph's +0x5C object, traced 2026-12-02)
 

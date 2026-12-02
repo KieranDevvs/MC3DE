@@ -393,6 +393,8 @@ pub struct CityTrains {
     pub tracks: Vec<Track>,
     pub trains: Vec<Train>,
     pub models: Vec<TrainModel>,
+    /// Each train type's half width / half length (type +0xF4 / +0xF0: half the bound box's x / z extents).
+    pub half_extents: Vec<(f32, f32)>,
     /// Game clock (DAT_0070E524) as far as the trains are concerned.
     pub clock: f32,
     accumulator: f32,
@@ -413,12 +415,14 @@ impl CityTrains {
         let names = mc3_assets::train::parse_train_types(&std::fs::read_to_string(&type_path)?)?;
         let defs = mc3_assets::train::load_trains(&train_path)?;
         let mut half_lengths = Vec::new();
+        let mut half_extents = Vec::new();
         let mut scenes = Vec::new();
         for name in &names {
             let bnd = assets.join("vehicle").join(name).join("bound").join("bound.bnd");
             let text = std::fs::read_to_string(&bnd).with_context(|| format!("reading {}", bnd.display()))?;
             let (lo, hi) = mc3_assets::train::bound_box(&text).context("bound without vertices")?;
             half_lengths.push((hi.z - lo.z) * 0.5);
+            half_extents.push(((hi.x - lo.x) * 0.5, (hi.z - lo.z) * 0.5));
             scenes.push(mc3_assets::Scene::load(data.join(format!("{name}.glb")))?);
         }
         let trains: Vec<Train> = defs
@@ -454,7 +458,7 @@ impl CityTrains {
             let world = t.draw_matrices().next().map(|(_, m)| m.w_axis.truncate()).unwrap_or_default();
             log::info!("  train on track {}: {} cars, first at {:.1} ({:.0}, {:.0}, {:.0})", t.track, t.cars.len(), t.cars[0].position, world.x, world.y, world.z);
         }
-        Ok(Some(CityTrains { graph, tracks, trains, models, clock: 0.0, accumulator: 0.0 }))
+        Ok(Some(CityTrains { graph, tracks, trains, models, half_extents, clock: 0.0, accumulator: 0.0 }))
     }
 
     /// Runs the per-frame train update at the game's 60 Hz frame rate.
@@ -467,6 +471,26 @@ impl CityTrains {
                 t.update(&self.graph, &self.tracks, self.clock);
             }
         }
+    }
+
+    /// The train carriages as traffic obstacles (grid type 5, traffic.md "Other grid objects"): position and forward
+    /// from the car's draw matrix (GU-38: the grid object's own matrix is not checked against it), half width / half
+    /// length from the type (+0xF4 / +0xF0) and radius = segment +0x3C, the half length.
+    pub fn obstacles(&self) -> Vec<crate::traffic::PlayerObstacle> {
+        self.trains
+            .iter()
+            .flat_map(|t| t.draw_matrices())
+            .filter_map(|(m, mat)| {
+                let (half_width, half_length) = *self.half_extents.get(m)?;
+                Some(crate::traffic::PlayerObstacle {
+                    position: mat.w_axis.truncate(),
+                    forward: -mat.z_axis.truncate(),
+                    half_width,
+                    half_length,
+                    radius: half_length,
+                })
+            })
+            .collect()
     }
 
     /// Instance transforms per model (indexed like `models[m].scene.instances`).

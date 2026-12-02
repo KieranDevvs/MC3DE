@@ -937,7 +937,8 @@ impl Game {
                 let (half_width, half_length, radius) = c.3.unwrap_or((0.0, 0.0, 1.0));
                 traffic::PlayerObstacle { position: c.0, forward: c.1, half_width, half_length, radius }
             });
-            t.tick(dt, focus, forward, player, car.map(|c| c.2.abs()));
+            let others = self.trains.as_ref().map(|tr| tr.obstacles()).unwrap_or_default();
+            t.tick(dt, focus, forward, player, car.map(|c| c.2.abs()), others);
         }
         if let Some(d) = &mut self.debris {
             // The player car drives the range test and kicks debris up; without one, the fly camera's position.
