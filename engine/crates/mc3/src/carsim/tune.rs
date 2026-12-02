@@ -184,6 +184,9 @@ pub struct CarPhysics {
 pub struct BoundTune {
     pub vertices: Vec<[f32; 3]>,
     pub polygons: Vec<Vec<u32>>,
+    /// The AABB max (+0x14) and the bounding radius (+0x38).
+    pub max: [f32; 3],
+    pub radius: f32,
 }
 
 impl CarPhysics {

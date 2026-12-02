@@ -655,6 +655,13 @@ impl Car {
     }
 
     /// Forward speed in m/s (negative when reversing).
+    /// The car's bound as a traffic obstacle (the player object's vt+0x14, 0x51B8A8): (AABB max x, AABB max z,
+    /// bounding radius +0x38); None without an exported bound.
+    pub fn bound_extents(&self) -> Option<(f32, f32, f32)> {
+        let b = self.sim.as_ref()?.tune.bound.as_ref()?;
+        (b.radius > 0.0).then_some((b.max[0], b.max[2], b.radius))
+    }
+
     pub fn speed(&self, world: &World) -> f32 {
         let body = &world.physics.bodies[self.chassis];
         body.linvel().dot(body.rotation() * -Vec3::Z)

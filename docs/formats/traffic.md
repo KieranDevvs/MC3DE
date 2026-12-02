@@ -291,6 +291,12 @@ is its forward and (radius, e0, e1) come from its vt+0x14 (traffic car 0x5BB238:
 half length, returns +0x270); then best = f².
 The braking step uses that f and the radius.
 
+**The player car** is a grid object of type 0 (its +0x0C vtable 0x634AC8: vt+0x20 0x5E5BD0 returns 0) whose
+vt+0x14 (0x51B8A8) returns the car bound's radius (+0x38) and writes (AABB max x, AABB max z), i.e. half width and
+half length, from FUN_0025D950 (radius 1 without a vehicle). Ported: the bound's max and radius are exported in
+`vehicles/<vp>.physics.json` (350Z: 0.905, 2.130, radius 2.259) and the traffic sees the player car as an obstacle
+and in the spawn clearance.
+
 ## Spawn road lists (the graph's +0x5C object, traced 2026-12-02)
 
 The object (constructor FUN_004FFB80, vtable 0x634930) holds 8 **view regions** at +0x10 (0xC each, constructor

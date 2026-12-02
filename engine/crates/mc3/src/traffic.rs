@@ -54,6 +54,17 @@ const DESPAWN_RADIUS: f32 = 350.0;
 const VIEW_AHEAD_TIME: f32 = 1.5;
 const VIEW_DEFAULT_SPEED: f32 = 50.0;
 
+/// The player car as a grid object (type 0, vt+0x14 = 0x51B8A8): its position, forward (+0x18), half width and half
+/// length (bound AABB max x / z) and bounding radius (bound +0x38); radius 1 without a vehicle.
+#[derive(Clone, Copy, Debug)]
+pub struct PlayerObstacle {
+    pub position: Vec3,
+    pub forward: Vec3,
+    pub half_width: f32,
+    pub half_length: f32,
+    pub radius: f32,
+}
+
 pub struct TrafficModel {
     pub name: String,
     pub scene: mc3_assets::Scene,
@@ -170,6 +181,8 @@ pub struct CityTraffic {
     cursors: [usize; 2],
     /// Manager +100: spawn attempts for the next pass (25 for the first, then +0x9C).
     attempts: usize,
+    /// The player car this frame (an obstacle and a spawn blocker).
+    player: Option<PlayerObstacle>,
     /// FUN_0021D268's cursor (manager +0xAC) and the lane-change count (+0x110).
     lane_cursor: usize,
     lane_changes: usize,
@@ -245,13 +258,13 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS }))
+        Ok(Some(CityTraffic { graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
     /// car's position, an obstacle for spawning.
     /// `speed` is the player car's speed (m/s), None without a car.
-    pub fn tick(&mut self, dt: f32, focus: Vec3, forward: Vec3, player: Option<Vec3>, speed: Option<f32>) {
+    pub fn tick(&mut self, dt: f32, focus: Vec3, forward: Vec3, player: Option<PlayerObstacle>, speed: Option<f32>) {
         let ahead = Vec3::new(forward.x, 0.0, forward.z).try_normalize().unwrap_or(Vec3::ZERO);
         let ahead = ahead * VIEW_AHEAD_TIME * speed.unwrap_or(VIEW_DEFAULT_SPEED);
         // The view's own position (FUN_0021B1E8's distances) and its circles' centre 75 m ahead.
@@ -262,6 +275,7 @@ impl CityTraffic {
             self.accumulator -= STEP;
             self.clock += STEP;
             self.update_signals(STEP);
+            self.player = player;
             self.spawn(view, focus, player);
             self.lane_decisions();
             self.update_cars(view, focus);
@@ -479,7 +493,7 @@ impl CityTraffic {
 
     /// FUN_0021C4A0 / FUN_0021B6C8: while the active cars are under the limit, up to +0x9C roads near the focus are
     /// tried, each with an area-weighted pool (FUN_0021AFE0) and a placement on the road (FUN_0021B980).
-    fn spawn(&mut self, view: Vec3, focus: Vec3, player: Option<Vec3>) {
+    fn spawn(&mut self, view: Vec3, focus: Vec3, player: Option<PlayerObstacle>) {
         // FUN_0021C4A0: the pass uses +100 attempts with the view test unless +100 = +0xA0; +100 = +0x9C afterwards.
         let budget = self.attempts;
         let view_test = budget != INITIAL_ATTEMPTS;
@@ -548,7 +562,7 @@ impl CityTraffic {
     }
 
     /// FUN_0021B980 / FUN_0021BC88 / FUN_0021B308 / FUN_0021C6B0.
-    fn place_on_road(&mut self, pool: usize, road: u16, view: Vec3, focus: Vec3, player: Option<Vec3>, view_test: bool) -> bool {
+    fn place_on_road(&mut self, pool: usize, road: u16, view: Vec3, focus: Vec3, player: Option<PlayerObstacle>, view_test: bool) -> bool {
         let r = &self.graph.roads[road as usize];
         let n = r.edges.len();
         if n == 0 {
@@ -624,11 +638,11 @@ impl CityTraffic {
     /// FUN_0021B308: the spawn point at t on the edge is rejected when, with the threshold pool +0x270 + the object's
     /// radius + manager +0xA4 (50): traffic on the same edge lies less than the threshold ahead along the edge or
     /// anywhere behind ((their t − t) / their +0x100, metres); traffic whose next edge is this one, or any other object,
-    /// lies within the threshold in a straight line; other traffic overlaps the box FUN_0023D898 tests. GU-38: the
-    /// player car's radius (its vt+0x14) is not traced and taken as 0.
-    fn spawn_blocked(&self, pool: usize, edge: u16, t: f32, p: Vec3, player: Option<Vec3>) -> bool {
+    /// lies within the threshold in a straight line (the player car with its bound radius); other traffic overlaps the
+    /// box FUN_0023D898 tests.
+    fn spawn_blocked(&self, pool: usize, edge: u16, t: f32, p: Vec3, player: Option<PlayerObstacle>) -> bool {
         let m = &self.models[pool];
-        if player.is_some_and(|q| p.distance(q) < m.radius + CLEARANCE) {
+        if player.is_some_and(|q| p.distance(q.position) < m.radius + q.radius + CLEARANCE) {
             return true;
         }
         let dir = self.tangent(edge, t);
@@ -753,6 +767,19 @@ impl CityTraffic {
         let range = (GAP_MARGIN + m.front + v * v * -0.5 / MAX_DECEL + 5.0).min(40.0);
         let mut best = range * range;
         let mut obstacle: Option<(f32, f32)> = None;
+        // The player car (type 0) is tested like any other object.
+        if let Some(q) = self.player
+            && (q.position.y - pos.y).abs() < 5.0
+        {
+            let (dx, dz) = (q.position.x - pos.x, q.position.z - pos.z);
+            let f = dx * dir.x + dz * dir.z;
+            let fw = Vec3::new(q.forward.x, 0.0, q.forward.z).try_normalize().unwrap_or(Vec3::Z);
+            let lateral = (dir.x * fw.x + dir.z * fw.z).abs() * q.half_width + (dir.z * fw.x - dir.x * fw.z).abs() * q.half_length;
+            if f > 0.0 && f * f < best && (dz * dir.x - dx * dir.z).abs() < w + lateral {
+                best = f * f;
+                obstacle = Some((best, q.radius));
+            }
+        }
         for (j, c) in self.cars.iter().enumerate() {
             if j == i || !c.active || (c.position.y - pos.y).abs() >= 5.0 {
                 continue;

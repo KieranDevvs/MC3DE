@@ -928,12 +928,16 @@ impl Game {
             let car = match (&self.world, &self.car) {
                 (Some(w), Some(c)) => {
                     let b = &w.physics.bodies[c.chassis];
-                    Some((b.translation(), *b.rotation() * -Vec3::Z, c.speed(w)))
+                    Some((b.translation(), *b.rotation() * -Vec3::Z, c.speed(w), c.bound_extents()))
                 }
                 _ => None,
             };
             let (focus, forward) = car.map_or((self.fly.position, self.fly.forward()), |c| (c.0, c.1));
-            t.tick(dt, focus, forward, car.map(|c| c.0), car.map(|c| c.2.abs()));
+            let player = car.map(|c| {
+                let (half_width, half_length, radius) = c.3.unwrap_or((0.0, 0.0, 1.0));
+                traffic::PlayerObstacle { position: c.0, forward: c.1, half_width, half_length, radius }
+            });
+            t.tick(dt, focus, forward, player, car.map(|c| c.2.abs()));
         }
         if let Some(d) = &mut self.debris {
             // The player car drives the range test and kicks debris up; without one, the fly camera's position.

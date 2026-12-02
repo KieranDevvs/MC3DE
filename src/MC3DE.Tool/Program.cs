@@ -469,6 +469,10 @@ audio.SetAction(r =>
                 {
                     ["Vertices"] = bound.Vertices.Select(v => new[] { v.X, v.Y, v.Z }).ToArray(),
                     ["Polygons"] = bound.Polygons.Select(p => p.IsTriangle ? new[] { (int)p.A, p.B, p.C } : new[] { (int)p.A, p.B, p.C, p.D }).ToArray(),
+                    // The AABB max (+0x14) and bounding radius (+0x38): the player car's extents and radius as an
+                    // obstacle for traffic (vt+0x14 of the player object, 0x51B8A8).
+                    ["Max"] = new[] { bound.Max.X, bound.Max.Y, bound.Max.Z },
+                    ["Radius"] = MC3DE.Formats.Physics.VehicleBound.Radius(mainData) ?? 0f,
                 };
             else if (physics is not null) Console.WriteLine($"{vp}: no collision bound");
             if (physics is not null) File.WriteAllText(Path.Combine(outDir, "vehicles", vp + ".physics.json"), System.Text.Json.JsonSerializer.Serialize(physics, json));
