@@ -61,8 +61,21 @@ which is the buffer at manager +0x10):
 
 Total 0x18AD4 = 101,076 bytes. The states around it: 0x65 → card info (0x66 or straight to 0x68 when +0x29440),
 0x66 → GetDir of `%s` (0x63A10C) on the name +0x293E0, 0x67 → when the save exists (and +0x29418) FUN_001B1260,
-0x68 → build and write, 0x69 / 0x6A → wait (FUN_00237200) and FUN_00236370 (the icon). Open: FUN_004BFA38's
-serialisation format, the load side (FUN_004BC270 copies options from a save, controls.md), and `file01`.
+0x68 → build and write, 0x69 / 0x6A → wait (FUN_00237200) and FUN_00236370 (the icon). The load side (FUN_004BC270 copies options from a save, controls.md), and `file01`.
+
+**The career block format** (FUN_004BFA38 → the stream helpers 0x590950..0x590B18, 0x5D0000..):
+- a 12-byte header (FUN_005909A0): `XJ97`, version byte 1, the stream's flag byte (0 here, FUN_00590B18), a u16 (0),
+  and a u32 patched on close to the bytes written (FUN_005909F0);
+- then the fields in the order the career objects write them, untagged: each typed writer (FUN_005D1B88 for 4-byte
+  values, aligned to 4; FUN_005D3378 for bytes, packed; …) writes a field name only when flag bit 0 is set and a
+  4-byte length prefix only with bit 1 (FUN_00590BD0), and the career save uses flags 0. So the block is a fixed
+  binary sequence defined by the code tree, with the names in the executable serving as labels:
+  - FUN_004BFB10(career): FUN_004C7318(career +0x0C), then FUN_004C3CF8(career +0x10): FUN_004D0D00(+0x20),
+    FUN_004C29B0(+0x24) = `LastPlayerVehicle` (u32 +0x7C), `LastPlayerPerformanceModValue` (byte +0x80);
+    FUN_004C1458(+0x28) = `TimeOfDay` (+0x54), `Weather` (+0x58), `TODTimeSpend` (byte +0x5C),
+    `TODTimeAllocated` (byte +0x5D), `AdvanceTriggered` (byte +0x5E) (writers FUN_005D3970 / 0x5D3A60 / 0x5D3428
+    / 0x5D0988, the time-of-day state of progress.md "tune.conditions").
+  The rest of the tree (FUN_004C7318, FUN_004D0D00 and below) is not enumerated yet.
 
 Open: the manager's state machine and its job handlers (the card file names, the career buffer at manager +0x29454 and its layout, any
 checksum), the options block, and the race-editor save.
