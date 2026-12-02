@@ -87,6 +87,12 @@ the Corvette. Known so far:
   `trunk0` 17, `glow_thirdbrakelight` 18, …) are bone tags with index = bone + 1: so `drop_shadow` is bone `neon`,
   whose mesh is `neonglow.mesh` (the drop-shadow quad, shadows.md). Mesh names carry their bone path
   (`vroot_trunkbone_trunk_lod_trunk_h.mesh`, `vroot_Suspension_Arm_Front_L_Front_L.mesh`).
+- **Mesh → bone.** A LOD descriptor (tag 0x7A0EF0) is `{ u16 2, u16 meshes, tag, ptr mesh headers, ptr names, ptr bone
+  indices }`, one u32 bone per mesh (`CarDefinition.MeshBones`; 350Z LOD 0: 118 meshes, the arms on bones 2-5,
+  `neonglow.mesh` on 15, the trunk on 16, the stock spoiler on 19; the M / L shells on 0). Bone-bound meshes are
+  modelled in their bone's space; the export now places them with the rest pose (`CarDefinition.RestPose`: local =
+  FUN_00240040(rotation) with the offset as translation, composed as local · parent), which puts the 350Z's arms
+  between the car's centre and each wheel and its rear hatch (glass, wiper, badges) in place.
 - **Wheel mounts**: four 0x1C-byte records `{ u32, u32, u32, f32 x, y, z, u32 }` in wheel order front-left,
   front-right, rear-left, rear-right (350Z at 0x57D4: (7, 8, 2, −0.766, 0.324, −1.315, 1), (9, 10, 3, …, 2),
   (11, 12, 4, …, 3), (13, 14, 5, …, 1)); cars with `axle0..3` names carry a name pointer after the position. These

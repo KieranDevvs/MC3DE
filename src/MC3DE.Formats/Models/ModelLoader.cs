@@ -367,9 +367,17 @@ public sealed class ModelLoader
         var body = embedded.MaxBy(m => m.Mesh.Vertices.Count);
         float floor = body.Mesh is null ? float.MinValue : body.Mesh.Vertices.Min(v => v.Position.Y) - 0.05f;
         var meshNames = CarDefinition.MeshNames(data);
+        // Bone-bound meshes are modelled in their bone's space: place them with the skeleton's rest pose.
+        var meshBones = CarDefinition.MeshBones(data);
+        var pose = CarDefinition.ReadSkeleton(data) is { } skeleton ? CarDefinition.RestPose(skeleton) : null;
         foreach (var (header, mesh) in embedded)
         {
             string name = meshNames.TryGetValue(header, out var n) ? n : $"0x{header:x}";
+            if (pose is not null && meshBones.TryGetValue(header, out int bone) && bone > 0 && bone < pose.Length && !name.StartsWith("neonglow", StringComparison.Ordinal))
+            {
+                parts.Add(new ModelPart($"{definition.Name}@0x{header:x} {name}", mesh, pose[bone], Colours(mesh)));
+                continue;
+            }
             float minY = mesh.Vertices.Min(v => v.Position.Y), maxY = mesh.Vertices.Max(v => v.Position.Y);
             // The only flat mesh in the car packs is `neonglow.mesh`: a 7-vertex ground quad larger than the car, very
             // likely the drop shadow / underglow drawn with the car's `drop_shadow` material and posed on the ground

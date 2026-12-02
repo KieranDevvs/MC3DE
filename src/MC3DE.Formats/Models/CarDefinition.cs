@@ -271,6 +271,50 @@ public static class CarDefinition
         return names;
     }
 
+    /// <summary>
+    /// The bone each LOD mesh hangs on: a LOD descriptor (tag 0x7A0EF0) is { u16 2, u16 meshes, tag, ptr mesh
+    /// headers, ptr names, ptr bone indices (u32 per mesh, into <see cref="ReadSkeleton"/>) }. Returns header offset
+    /// → bone index (350Z LOD 0: the suspension arms 2-5, `neonglow.mesh` 15 `neon`, the trunk 16 `trunkbone`).
+    /// </summary>
+    public static IReadOnlyDictionary<int, int> MeshBones(byte[] data)
+    {
+        var bones = new Dictionary<int, int>();
+        if (FindLodDescriptors(data) is not { } lods) return bones;
+        uint baseAddr = U32(data, 0);
+        bool Valid(uint p) => p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length - 4;
+        int Reb(uint p) => (int)(p - baseAddr + 0x80);
+        foreach (int d in lods)
+        {
+            if (d + 20 > data.Length || !Valid(U32(data, d + 8)) || !Valid(U32(data, d + 16))) continue;
+            int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(d + 2));
+            int meshes = Reb(U32(data, d + 8)), boneList = Reb(U32(data, d + 16));
+            for (int i = 0; i < count && meshes + i * 4 + 4 <= data.Length && boneList + i * 4 + 4 <= data.Length; i++)
+            {
+                uint m = U32(data, meshes + i * 4);
+                if (!Valid(m)) break;
+                bones[Reb(m)] = (int)U32(data, boneList + i * 4);
+            }
+        }
+        return bones;
+    }
+
+    /// <summary>
+    /// Bone rest matrices in car space: each bone's local matrix is FUN_00240040(rotation) with the offset as its
+    /// translation, composed down the chain (row vectors: local · parent world).
+    /// </summary>
+    public static System.Numerics.Matrix4x4[] RestPose(IReadOnlyList<CarBone> skeleton)
+    {
+        var world = new System.Numerics.Matrix4x4[skeleton.Count];
+        for (int i = 0; i < skeleton.Count; i++)
+        {
+            var b = skeleton[i];
+            var local = EulerMatrix(b.Rotation);
+            local.Translation = b.Offset;
+            world[i] = b.Parent < 0 || b.Parent >= i ? local : local * world[b.Parent];
+        }
+        return world;
+    }
+
     /// <summary>Vtable of the shader table header: { vtable, ptr entries, u16 count, u16 capacity, ... }.</summary>
     public const uint ShaderTableVtable = 0x007A1138;
 

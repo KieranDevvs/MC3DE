@@ -100,6 +100,9 @@ public class CarTests(ITestOutputHelper output)
                 bones++;
             }
             Assert.Equal(-1, skel[0].Parent);
+            // Every LOD mesh's bone (the descriptor's third array) is a bone of this skeleton.
+            foreach (var (header, bone) in CarDefinition.MeshBones(data))
+                Assert.True(bone >= 0 && bone < skel.Count, $"{name} mesh 0x{header:x}: bone {bone} of {skel.Count}");
         }
         output.WriteLine($"{cars} cars, {bones} bones, worst {worst}");
         Assert.True(cars >= 67, $"{cars} cars");
