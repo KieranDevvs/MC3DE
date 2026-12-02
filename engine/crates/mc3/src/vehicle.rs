@@ -188,6 +188,9 @@ pub struct Car {
     wheels: Vec<WheelVisual>,
     /// Rest transforms of the car scene's instances (car space).
     rest: Vec<Mat4>,
+    /// Each instance's LOD level (None: every level) and the car's LOD rule (Scene::lod_rule).
+    lods: Vec<Option<u8>>,
+    lod_rule: Option<[f32; 8]>,
     spawn: (Vec3, Quat),
     pub steer_angle: f32,
     /// The ported game simulation, and for each of its wheels the visual wheel index.
@@ -293,6 +296,8 @@ impl Car {
                 controller,
                 wheels,
                 rest: scene.instances.iter().map(|i| i.transform).collect(),
+                lods: scene.instances.iter().map(|i| i.lod).collect(),
+                lod_rule: scene.lod_rule,
                 spawn: (position, rotation),
                 steer_angle: 0.0,
                 arcade: sim.tune.arcade.clone().map(crate::carsim::arcade::Arcade::new),
@@ -338,6 +343,8 @@ impl Car {
             controller,
             wheels,
             rest: scene.instances.iter().map(|i| i.transform).collect(),
+            lods: scene.instances.iter().map(|i| i.lod).collect(),
+            lod_rule: scene.lod_rule,
             spawn: (position, rotation),
             steer_angle: 0.0,
             sim: None,
@@ -684,6 +691,25 @@ impl Car {
         }
     }
 
+    /// The LOD level the car draw picks (FUN_002FD818 then FUN_002A7DC0, car-definition.md "LOD selection"):
+    /// distances D0 · f and Di · f · k (i ≥ 1), f = 1 or 0.4 / the horizontal frustum slope when that is below 0.4,
+    /// k = 2·(1 − |v · z|) + 1 with v the unit vector from the car to the eye and z the car's +Z axis; with d' = the
+    /// view depth of the lodgroup centre minus its radius, the level rises from 0 while it is below 3 and d' is
+    /// beyond its distance. Level 3 draws nothing (no `vlow` mesh). None without a rule (all parts drawn).
+    pub fn lod_level(&self, chassis: Mat4, view: Mat4, eye: Vec3, slope_x: f32) -> Option<u8> {
+        Some(lod_level(&self.lod_rule?, chassis, view, eye, slope_x))
+    }
+
+    /// Collapses the instances not in `level` (parts of other LOD levels; every tagged part at level 3).
+    pub fn apply_lod(&self, transforms: &mut [Mat4], level: Option<u8>) {
+        let Some(level) = level else { return };
+        for (t, lod) in transforms.iter_mut().zip(&self.lods) {
+            if lod.is_some_and(|l| l != level) {
+                *t = Mat4::ZERO;
+            }
+        }
+    }
+
     pub fn pose(&self, world: &World) -> Mat4 {
         let body = &world.physics.bodies[self.chassis];
         Mat4::from_rotation_translation(*body.rotation(), body.translation())
@@ -813,6 +839,23 @@ impl Car {
     }
 }
 
+/// The car LOD level for a rule (Car::lod_level).
+pub fn lod_level(r: &[f32; 8], chassis: Mat4, view: Mat4, eye: Vec3, slope_x: f32) -> u8 {
+    let f = if slope_x < 0.4 { 0.4 / slope_x } else { 1.0 };
+    let pos = chassis.w_axis.truncate();
+    let z = chassis.z_axis.truncate().normalize_or_zero();
+    let v = (eye - pos).normalize_or_zero();
+    let k = 2.0 * (1.0 - v.dot(z).abs()) + 1.0;
+    let dist = [r[0] * f, r[1] * f * k, r[2] * f * k];
+    let centre = chassis.transform_point3(Vec3::new(r[4], r[5], r[6]));
+    let depth = -(view.transform_point3(centre)).z - r[7];
+    let mut level = 0;
+    while level < 3 && depth > dist[level] {
+        level += 1;
+    }
+    level as u8
+}
+
 #[cfg(test)]
 mod ground_aligned_tests {
     use super::*;
@@ -881,5 +924,34 @@ mod straight_line_tests {
         for (_, n, dh, x, v) in &rows {
             println!("{n:28} heading drift {dh:+.4} rad, lateral {x:+.2} m, {v:.0} km/h");
         }
+    }
+}
+
+#[cfg(test)]
+mod lod_tests {
+    use super::*;
+
+    /// The 350Z rule: 30 / 50 / 100 / 110 m, centre (0, 0, −0.058), radius 3. Seen end-on (k = 1) at a normal FOV the
+    /// car switches at 33, 53 and 103 m of view depth to the centre; side-on (k = 3) the later switches move out.
+    #[test]
+    fn lod_level_follows_the_traced_rule() {
+        let rule = [30.0, 50.0, 100.0, 110.0, 0.0, 0.0, -0.058, 3.0];
+        let chassis = Mat4::IDENTITY;
+        // Eye on the car's +Z axis looking at it: view depth = distance.
+        let at = |d: f32, side: bool| {
+            let eye = if side { Vec3::new(d, 0.0, -0.058) } else { Vec3::new(0.0, 0.0, d - 0.058) };
+            let view = glam::camera::rh::view::look_at_mat4(eye, Vec3::new(0.0, 0.0, -0.058), Vec3::Y);
+            lod_level(&rule, chassis, view, eye, 1.0)
+        };
+        assert_eq!(at(32.0, false), 0);
+        assert_eq!(at(34.0, false), 1);
+        assert_eq!(at(54.0, false), 2);
+        assert_eq!(at(104.0, false), 3);
+        assert_eq!(at(104.0, true), 1);
+        assert_eq!(at(304.0, true), 3);
+        // A narrow FOV (slope 0.2) doubles the distances.
+        let eye = Vec3::new(0.0, 0.0, 40.0);
+        let view = glam::camera::rh::view::look_at_mat4(eye, Vec3::ZERO, Vec3::Y);
+        assert_eq!(lod_level(&rule, chassis, view, eye, 0.2), 0);
     }
 }

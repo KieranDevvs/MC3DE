@@ -530,11 +530,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       tested on every car; the node records are bone tags with index = bone + 1), the mesh → bone binding (the LOD
       descriptor's bone array, `CarDefinition.MeshBones`) and the rest pose, which the car export now applies (arms,
       trunk / hatch placed instead of hidden); animating the bones in the engine (wheels, suspension, trunk) is R-19)
-- [ ] F-16 Car LOD 1..n meshes and their switch distances (partial: the car record is a compiled `lodgroup`
+- [x] F-16 Car LOD 1..n meshes and their switch distances (partial: the car record is a compiled `lodgroup`
       (4 mesh pointers, 4 distances, centre, radius) and the generic selector FUN_002A6018 is traced
       (car-definition.md); the car path is traced: the car draw rewrites the distances each frame from the model's
       30 / 50 / 100 / 110 (all 94 cars), scaled by FOV and a view-angle factor 1..3, and level 3 (no `vlow`) hides
-      the car (car-definition.md "LOD selection"); open: exporting the med / low meshes and switching in the engine)
+      the car (car-definition.md "LOD selection"); the med / low meshes are exported (`extras.mc3.lod`, rule in
+      `extras.mc3.lodRule`) and the engine switches levels each frame by the traced rule (`vehicle::lod_level`))
 - [ ] F-17 Car damage model (`.damage`, 79 files; deformation, detachable parts, `huddamage`) (partial: the `.damage`
       zone files are traced and parsed (damage.md, `mc3_assets::damage`: body zones with face-normal / UV sub-zones and
       bounds, window zones); open: how hits select zones and what they draw, deformation, detachable parts)

@@ -132,6 +132,8 @@ pub struct Instance {
     pub transform: Mat4,
     /// glTF node name (the tooling writes the source path, e.g. "resources/vehicle/tire.ppf#40").
     pub name: String,
+    /// Cars: the LOD level of the part (`extras.mc3.lod`: 0 high, 1 med, 2 low); None = every level (wheels).
+    pub lod: Option<u8>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -148,6 +150,9 @@ pub struct Scene {
     /// Cities: the resident root's bounds (+0x238 min, +0x244 max; `extras.mc3.cityBounds`), the HUD map rectangle
     /// for Tokyo (FUN_002580B0).
     pub city_bounds: Option<[f32; 6]>,
+    /// Cars: the LOD rule (`extras.mc3.lodRule`): switch distances D0..D3, lodgroup centre (x, y, z), radius
+    /// (car-definition.md "LOD selection").
+    pub lod_rule: Option<[f32; 8]>,
 }
 
 impl Scene {
@@ -217,7 +222,15 @@ impl Scene {
             .and_then(|v| v["mc3"]["drivingRumble"].as_array().cloned())
             .filter(|a| a.len() == 3)
             .map(|a| std::array::from_fn(|i| a[i].as_f64().unwrap_or(0.0) as f32));
-        let mut scene = Scene { meshes, materials, textures, instances, spawn_shift, city_bounds, driving_rumble };
+        let lod_rule = doc
+            .as_json()
+            .extras
+            .as_ref()
+            .and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok())
+            .and_then(|v| v["mc3"]["lodRule"].as_array().cloned())
+            .filter(|a| a.len() == 8)
+            .map(|a| std::array::from_fn(|i| a[i].as_f64().unwrap_or(0.0) as f32));
+        let mut scene = Scene { meshes, materials, textures, instances, spawn_shift, city_bounds, driving_rumble, lod_rule };
         // Primitives without a material get a shared untextured one.
         if scene.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.material == usize::MAX) {
             let fallback = scene.materials.len();
@@ -281,7 +294,13 @@ fn collect_instances(node: &gltf::Node, parent: Mat4, out: &mut Vec<Instance>) {
                 _ => Pass::Default,
             })
             .unwrap_or_default();
-        out.push(Instance { mesh: mesh.index(), transform, name: node.name().unwrap_or_default().to_owned(), pass });
+        let lod = node
+            .extras()
+            .as_ref()
+            .and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok())
+            .and_then(|v| v["mc3"]["lod"].as_u64())
+            .map(|l| l as u8);
+        out.push(Instance { mesh: mesh.index(), transform, name: node.name().unwrap_or_default().to_owned(), pass, lod });
     }
     for child in node.children() {
         collect_instances(&child, transform, out);

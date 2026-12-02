@@ -227,9 +227,11 @@ mod tests {
                 mesh: 0,
                 transform: Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)),
                 name: "lib.pck#prop9.0@0x100".into(),
+                lod: None,
             }],
             spawn_shift: None,
             city_bounds: None,
+            lod_rule: None,
             driving_rumble: None,
         };
         let mut props = Props::load(&path, &mut world, &city).unwrap();

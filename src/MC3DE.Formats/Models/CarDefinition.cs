@@ -107,6 +107,47 @@ public static class CarDefinition
         return d.All(v => float.IsFinite(v) && v > 0) ? d : null;
     }
 
+    /// <summary>The lodgroup's bounding sphere: centre (L +0x30, x y z) and radius (L +0x3C).</summary>
+    public static float[]? ReadLodSphere(byte[] data)
+    {
+        if (LodGroupOffset(data) is not { } l || l + 0x40 > data.Length) return null;
+        var v = Enumerable.Range(0, 4).Select(i => BitConverter.ToSingle(data, l + 0x30 + 4 * i)).ToArray();
+        return v.All(float.IsFinite) ? v : null;
+    }
+
+    /// <summary>The meshes (header offset, bone) of LOD descriptor `level` (0 high, 1 med, 2 low).</summary>
+    public static IReadOnlyList<(int Header, int Bone)> LodMeshes(byte[] data, int level)
+    {
+        var result = new List<(int, int)>();
+        if (FindLodDescriptors(data) is not { } lods || level < 0 || level >= lods.Length) return result;
+        uint baseAddr = U32(data, 0);
+        bool Valid(uint p) => p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length - 4;
+        int Reb(uint p) => (int)(p - baseAddr + 0x80);
+        int d = lods[level];
+        if (d + 20 > data.Length || !Valid(U32(data, d + 8)) || !Valid(U32(data, d + 16))) return result;
+        int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(d + 2));
+        int meshes = Reb(U32(data, d + 8)), bones = Reb(U32(data, d + 16));
+        for (int i = 0; i < count && meshes + 4 * i + 4 <= data.Length && bones + 4 * i + 4 <= data.Length; i++)
+        {
+            uint m = U32(data, meshes + 4 * i);
+            if (!Valid(m)) break;
+            result.Add((Reb(m), (int)U32(data, bones + 4 * i)));
+        }
+        return result;
+    }
+
+    /// <summary>The lodgroup L: the block FindLodDescriptors matches (three descriptor pointers, 9999 at +0x1C).</summary>
+    private static int? LodGroupOffset(byte[] data)
+    {
+        if (data.Length < 0x100) return null;
+        uint baseAddr = U32(data, 0);
+        bool Valid(uint p) => p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length;
+        for (int o = 0x80; o + 0x20 <= data.Length; o += 16)
+            if (BitConverter.ToSingle(data, o + 0x1C) == 9999f && Valid(U32(data, o)) && Valid(U32(data, o + 4)) && Valid(U32(data, o + 8)))
+                return o;
+        return null;
+    }
+
     /// <summary>
     /// The placement shift FUN_0051B618 applies along the car's rotated local z: <c>obj+0x1C × 0.5 − obj+0x28</c>,
     /// with obj = *(root+0xC) (root = file offset 0x80). That object is a box: min at +0x08, max at +0x14 and a

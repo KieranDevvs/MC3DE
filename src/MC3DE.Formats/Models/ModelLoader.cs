@@ -7,7 +7,8 @@ namespace MC3DE.Formats.Models;
 
 /// <summary>A mesh part placed in model space, with each material's resolved texture path.</summary>
 /// <param name="Pass">City render pass (GS state) for the part, or null for the default (see <see cref="CityPass"/>).</param>
-public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, IReadOnlyList<string?> MaterialTextures, CityPass? Pass = null);
+/// <param name="Lod">Cars: the LOD level the part belongs to (0 high, 1 med, 2 low); null = drawn at every level (wheels).</param>
+public sealed record ModelPart(string MeshPath, Mesh Mesh, Matrix4x4 Transform, IReadOnlyList<string?> MaterialTextures, CityPass? Pass = null, int? Lod = null);
 
 /// <summary>
 /// City render passes, from the instance/placement renderers' begin method (FUN_00256268) and the mesh slot each
@@ -38,6 +39,9 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     public float? SpawnShift { get; init; }
     /// <summary>Driving-rumble scale / low / high (<see cref="CarDefinition.ReadDrivingRumble"/>), cars only.</summary>
     public float[]? DrivingRumble { get; init; }
+    /// <summary>Cars: the LOD rule: the four switch distances (<see cref="CarDefinition.ReadLodDistances"/>), then the
+    /// lodgroup's centre (x, y, z) and radius (<see cref="CarDefinition.ReadLodSphere"/>).</summary>
+    public float[]? LodRule { get; init; }
 
     /// <summary>City bounds from the resident city root (+0x238 min, +0x244 max, x/y/z), cities only: FUN_002580B0
     /// returns them for city index 3 (Tokyo) as the HUD map rectangle; the other cities use built-in tables.</summary>
@@ -375,7 +379,7 @@ public sealed class ModelLoader
             string name = meshNames.TryGetValue(header, out var n) ? n : $"0x{header:x}";
             if (pose is not null && meshBones.TryGetValue(header, out int bone) && bone > 0 && bone < pose.Length && !name.StartsWith("neonglow", StringComparison.Ordinal))
             {
-                parts.Add(new ModelPart($"{definition.Name}@0x{header:x} {name}", mesh, pose[bone], Colours(mesh)));
+                parts.Add(new ModelPart($"{definition.Name}@0x{header:x} {name}", mesh, pose[bone], Colours(mesh), Lod: 0));
                 continue;
             }
             float minY = mesh.Vertices.Min(v => v.Position.Y), maxY = mesh.Vertices.Max(v => v.Position.Y);
@@ -386,9 +390,22 @@ public sealed class ModelLoader
             // Suspension parts are modelled relative to their bones and animated with the wheels.
             if (minY < floor || name.Contains("Suspension", StringComparison.OrdinalIgnoreCase))
             { warnings.Add($"{name}: suspension part hidden"); continue; }
-            parts.Add(new ModelPart($"{definition.Name}@0x{header:x} {name}", mesh, Matrix4x4.Identity, Colours(mesh)));
+            parts.Add(new ModelPart($"{definition.Name}@0x{header:x} {name}", mesh, Matrix4x4.Identity, Colours(mesh), Lod: lods is null ? null : 0));
         }
         if (lods is null) warnings.Add("LOD descriptors not found; showing every embedded mesh.");
+        // The medium and low levels: each descriptor's meshes, placed on their bones (car-definition.md "LOD selection").
+        if (lods is not null && pose is not null)
+            for (int level = 1; level < 3; level++)
+                foreach (var (header, bone) in CarDefinition.LodMeshes(data, level))
+                {
+                    var mesh = PckMesh.ReadAt(data, header).ToMesh();
+                    if (mesh.Vertices.Count == 0) continue;
+                    float minY = mesh.Vertices.Min(v => v.Position.Y), maxY = mesh.Vertices.Max(v => v.Position.Y);
+                    if (maxY - minY < 0.001f) continue;
+                    string name = meshNames.TryGetValue(header, out var n) ? n : $"0x{header:x}";
+                    var at = bone > 0 && bone < pose.Length ? pose[bone] : Matrix4x4.Identity;
+                    parts.Add(new ModelPart($"{definition.Name}@0x{header:x} {name}", mesh, at, Colours(mesh), Lod: level));
+                }
 
         foreach (var e in pkg.Entries.DistinctBy(e => e.Name).Where(e => e.Name.EndsWith(".mesh.pck", StringComparison.OrdinalIgnoreCase)))
         {
@@ -396,7 +413,7 @@ public sealed class ModelLoader
             if (file.StartsWith("mscp_", StringComparison.OrdinalIgnoreCase)) continue; // engine kits
             if (!file.Contains("_stk_", StringComparison.OrdinalIgnoreCase) && !file.Contains("stock", StringComparison.OrdinalIgnoreCase)) continue;
             var mesh = PckMesh.Read(pkg.Read(e)).ToMesh();
-            parts.Add(new ModelPart(e.Name, mesh, Matrix4x4.Identity, Colours(mesh)));
+            parts.Add(new ModelPart(e.Name, mesh, Matrix4x4.Identity, Colours(mesh), Lod: lods is null ? null : 0));
         }
         // Wheels: tyre and rim from the shared tire.ppf/rim.ppf, chosen and sized by the car's stock .carcfg
         // (rim diameter, tyre model/profile/width per axle), placed at each axle and mirrored for the right side.
@@ -480,7 +497,11 @@ public sealed class ModelLoader
         }
         else warnings.Add("Wheel positions not found.");
 
-        return new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) { SpawnShift = CarDefinition.ReadSpawnShift(data), DrivingRumble = CarDefinition.ReadDrivingRumble(data) };
+        return new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) {
+            SpawnShift = CarDefinition.ReadSpawnShift(data),
+            DrivingRumble = CarDefinition.ReadDrivingRumble(data),
+            LodRule = CarDefinition.ReadLodDistances(data) is { } dist && CarDefinition.ReadLodSphere(data) is { } sphere ? [.. dist, .. sphere] : null,
+        };
     }
 
     /// <summary>

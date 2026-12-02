@@ -1065,7 +1065,11 @@ impl Game {
                 }
                 None => glam::Mat4::from_rotation_translation(rot, pos),
             };
-            renderer.set_instances(queue, model, &car.instance_transforms_with(world, chassis));
+            let mut transforms = car.instance_transforms_with(world, chassis);
+            // The car's LOD (F-16): the level by view depth, frustum slope and viewing angle.
+            let (proj, view, eye) = self.camera_matrices(aspect);
+            car.apply_lod(&mut transforms, car.lod_level(chassis, view, eye, 1.0 / proj.x_axis.x));
+            renderer.set_instances(queue, model, &transforms);
         }
     }
 

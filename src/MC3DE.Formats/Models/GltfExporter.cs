@@ -153,6 +153,8 @@ public static class GltfExporter
             var node = new JsonObject { ["mesh"] = mi, ["name"] = part.MeshPath };
             if (part.Pass is { } pass)
                 node["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["pass"] = pass.ToString().ToLowerInvariant() } };
+            if (part.Lod is int lod)
+                node["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["lod"] = lod } };
             if (!t.IsIdentity)
                 node["matrix"] = new JsonArray(t.M11, t.M12, t.M13, t.M14, t.M21, t.M22, t.M23, t.M24,
                                                t.M31, t.M32, t.M33, t.M34, t.M41, t.M42, t.M43, t.M44);
@@ -178,6 +180,7 @@ public static class GltfExporter
         {
             var mc3 = new JsonObject { ["spawnShift"] = shift };
             if (model.DrivingRumble is { } r) mc3["drivingRumble"] = new JsonArray(r.Select(v => (JsonNode)v).ToArray());
+            if (model.LodRule is { } lr) mc3["lodRule"] = new JsonArray(lr.Select(v => (JsonNode)v).ToArray());
             ((JsonObject)root["extras"]!)["mc3"] = mc3;
         }
         if (model.CityBounds is { } b)
