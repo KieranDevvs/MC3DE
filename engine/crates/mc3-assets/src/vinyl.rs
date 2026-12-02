@@ -214,6 +214,124 @@ pub fn recolour(palette: &[[u8; 4]], keep_palette: bool, a: [f32; 4], b: [f32; 4
         .collect()
 }
 
+/// FUN_00244CE8: HSV (hue 0..1) to RGB.
+pub fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [f32; 3] {
+    if s == 0.0 {
+        return [v, v, v];
+    }
+    let f6 = (h - h.trunc()) * 6.0;
+    let i = f6 as i32;
+    let f = f6 - i as f32;
+    let (p, q, t) = (v * (1.0 - s), v * (1.0 - s * f), v * (1.0 - s * (1.0 - f)));
+    match i {
+        0 => [v, t, p],
+        1 => [q, v, p],
+        2 => [p, v, t],
+        3 => [p, q, v],
+        4 => [t, p, v],
+        _ => [v, p, q],
+    }
+}
+
+/// FUN_00244E08: how far the colour's luma ± chroma (NTSC YIQ, the chroma rotated by 33°) leaves −0.1..1.1: the
+/// top (> 0) or the bottom (< 0), 0 inside.
+fn chroma_excess(c: [f32; 3]) -> f32 {
+    let y = c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114;
+    let (u, v) = ((c[2] - y) * 0.492, (c[0] - y) * 0.877);
+    let (a, b) = (v * 0.544_639_05 + u * 0.838_670_55, v * 0.838_670_55 - u * 0.544_639_05);
+    let m = (a * a + b * b).max(0.0).sqrt();
+    if y + m > 1.1 {
+        y + m
+    } else if y - m < -0.1 {
+        y - m
+    } else {
+        0.0
+    }
+}
+
+/// FUN_00326C98: scales an out-of-range colour (1.099 / excess above, 0.099 / |excess| below) and clamps to 0..1.
+fn legalise(c: [f32; 3]) -> [f32; 3] {
+    let e = chroma_excess(c);
+    let k = if e > 0.0 { 1.099 / e } else if e < 0.0 { 0.099 / -e } else { 1.0 };
+    c.map(|x| (x * k).clamp(0.0, 1.0))
+}
+
+/// FUN_00326D88: the customisation colour wheel. (x, y) are the stored 0..255 picker coordinates (`VinylColorAX` /
+/// `AY`, …); `value` < 0 selects the darker 0.65-scaled variant, `clamp_value` (the last argument) keeps the
+/// value in 0.5..1. Rows below 2y = 255 are a wheel around (64, 64): hue from the angle (asin, FUN_0041CAD0), saturation
+/// 1.95 × the radius (beyond 1 the value falls as 1 / s²); rows at or below that are a grey ramp.
+pub fn color_wheel(x: f32, y: f32, value: f32, clamp_value: bool) -> [f32; 3] {
+    let y2 = y + y;
+    if y2 > 255.0 {
+        let g = if clamp_value { (y2 - 256.0) * 1.5 + 100.0 } else { (y2 - 256.0) * 3.0 } / 255.0;
+        return [g, g, g];
+    }
+    let fx = (x * 4.0) * 0.003_906_25 - 1.0;
+    let fy = (y2 + y2) * 0.003_906_25 - 1.0;
+    let mut r = if fx != 0.0 || fy != 0.0 { (fx * fx + fy * fy).max(0.0).sqrt() } else { 0.0 };
+    let (ax, ay) = (fx.abs(), fy.abs());
+    let k = if ay < ax {
+        if ax > 0.001 { (ax - ay) / ax } else { 0.0 }
+    } else if ay > 0.001 {
+        (ay - ax) / ay
+    } else {
+        0.0
+    };
+    let ring = r / ((1.0 - k) * 0.419_999_96 + 1.0);
+    let mut hue = if r < 0.01 {
+        0.0
+    } else {
+        let mut a = (fy / r).asin();
+        if fx < 0.0 {
+            a = std::f32::consts::PI - a;
+        }
+        360.0 - a * 180.0 / std::f32::consts::PI
+    };
+    r *= 1.95;
+    let mut v = 1.0;
+    if r > 1.0 {
+        v = 1.0 / r;
+        r = 1.0;
+        v *= v;
+    }
+    while hue >= 360.0 {
+        hue -= 360.0;
+    }
+    while hue < 0.0 {
+        hue += 360.0;
+    }
+    hue /= 360.0;
+    if value < 0.0 {
+        let t = ring + ring;
+        if ring > 0.5 {
+            r = (t - 1.0) * 0.399_999_98 + 0.6;
+            v = (1.0 - (t - 1.0)) * 0.6;
+        } else {
+            r = t * 0.6;
+            v = (1.0 - t) * 0.399_999_98 + 0.6;
+        }
+        if v < 0.99 {
+            v += 0.01;
+        }
+    }
+    if clamp_value {
+        v = v.clamp(0.5, 1.0);
+    }
+    let c = hsv_to_rgb(hue, r, v);
+    if value < 0.0 { c.map(|x| x * 0.65) } else { legalise(c) }
+}
+
+/// A vinyl colour as the car constructor sets it (0x2C6DF8..0x2C6EE8): `index` into `calipercolors`, or for −1 the
+/// colour wheel at (x, y) with alpha / 100.
+pub fn vinyl_color(list: &ColorList, index: i8, x: u8, y: u8, alpha: u8) -> Option<[f32; 4]> {
+    if index == -1 {
+        let c = color_wheel(x as f32, y as f32, 1.0, false);
+        Some([c[0], c[1], c[2], alpha as f32 / 100.0])
+    } else {
+        list.colors.get(index as usize).map(|c| c.0)
+    }
+}
+
 fn palette(res: &[u8], o: usize) -> Result<Vec<[u8; 4]>> {
     let p = res.get(o..o + 0x400).context("palette past the end")?;
     Ok(p.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect())
@@ -278,6 +396,19 @@ mod tests {
         assert_eq!(names[5], ("neoncolors".to_string(), 11));
         let calipers = p.color_list(VINYL_COLORS).unwrap();
         assert_eq!(calipers.colors[1], ([1.0, 1.0, 1.0, 1.0], "white".to_string()));
+    }
+
+    #[test]
+    fn colour_wheel_maps_hue_and_grey() {
+        // Centre: no saturation, white (legalised: luma 1 > 1.1 is false, so unchanged).
+        assert_eq!(color_wheel(64.0, 64.0, 1.0, false), [1.0, 1.0, 1.0]);
+        // Right edge of the wheel (fx = 1, fy = 0): hue 0 → saturated red, value 1 / 1.95².
+        let c = color_wheel(128.0, 64.0, 1.0, false);
+        assert!(c[1] == 0.0 && c[2] == 0.0 && c[0] > 0.0, "{c:?}");
+        // Below the wheel: the grey ramp.
+        assert_eq!(color_wheel(0.0, 128.0, 1.0, false), [0.0; 3]);
+        assert!((color_wheel(0.0, 170.0, 1.0, false)[0] - 84.0 * 3.0 / 255.0).abs() < 1e-6);
+        assert_eq!(hsv_to_rgb(1.0 / 3.0, 1.0, 1.0), [0.0, 1.0, 0.0]);
     }
 
     #[test]

@@ -51,6 +51,15 @@ custom colour from `VinylColorAX` / `AY` through the colour-wheel conversion FUN
 rgb = (c + (0.5 − c)·w)·255 and alpha = (c + (1 − c)·w)·a. So red weights colour A, green colour B and blue blends
 toward neutral grey (0.5, full brightness on the PS2); with the flag the stored palette is used as is.
 
+**Colour wheel** (FUN_00326D88(x, y, value, out, clamp), `vinyl::color_wheel`; the vinyl colours call it with value
+1, clamp 0). With y2 = 2y: when y2 > 255 the result is a grey ramp (y2 − 256)·3 / 255 (clamp: ·1.5 + 100). Otherwise
+X = 4x/256 − 1, Y = 4y/256 − 1 (centre (64, 64)), r = |(X, Y)|; hue = 360° − asin(Y / r) (π − that for X < 0; 0 when
+r < 0.01; asin is FUN_0041CAD0 through the atan2 series FUN_0041CC00), saturation = 1.95 r, and beyond 1 the
+saturation is 1 and the value (1 / 1.95 r)². HSV → RGB is FUN_00244CE8. The colour is then legalised (FUN_00326C98):
+FUN_00244E08 measures luma ± the YIQ chroma (rotated 33°); above 1.1 it is scaled by 1.099 / (luma + chroma), below
+−0.1 by 0.099 / |luma − chroma|, then clamped to 0..1. A negative value instead derives saturation / value from the
+radius' square-cornered ring (r / ((1 − k)·0.42 + 1)) and scales the colour by 0.65.
+
 ## Use
 
 The car's vinyl texture (+0x1808, 256 × 256 PSMT8, 128 × 128 for small, 8 × 8 without a vinyl) receives the clean
