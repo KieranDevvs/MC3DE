@@ -199,8 +199,17 @@ SBlk +0x34 table base (the bank's record area); for the others its three bytes a
   rand % 360), below −5 = global register −v − 6; register pans are scaled ×360/127. **4 LFO** (0x4464: sets up one
   of the sound's four LFOs from a 16-byte record; the modulation is not traced). **5 child sound** (0x5300): record
   +0 volume, +4 pan (same encoding; the volume is |v| clamped to 127), +0x0C sound index in the same bank (every
-  shipped one; a negative index names the sound at +0x10). The child gets the parent's volume and pan (0x3600
-  play pair). 6-8 are used by no shipped bank, and 10-19 are errors (0x5754, −1).
+  shipped one; a negative index names the sound at +0x10). The child starts through 0x3600 with flags 0x7C: its
+  play volume is the grain's (+0x0C) and its volume base +0x32 = the parent's +0x32 · +0x0C / 127, so the handler
+  volume is grain volume × the parent's / 127 and the child's own record volume is not used; its pan base is the
+  parent's (the grain's pan goes to +0x0E, which only replaces a −1 / −2 base, 0x3730); it inherits the parent's
+  bend (+0x3A), pitch base (+0x3E) and registers (flag 0x40). 6-8 are used by no shipped bank, and 10-19 are errors
+  (0x5754, −1).
+- Play (SNDSCRM command 0x4002 → 0x4E8C → SCREAM export 80 → 0x3600): play volume −1 (the sound record's volume
+  byte), volume base +0x32 = the EE volume as 0-1024 ((x + 5000)·1024 / 5000), pan base the EE pan; the handler
+  volume +0x10 = record volume × base / 1024 (+ a volume LFO). The voice volume (0xE4A8) multiplies 127, the
+  handler volume and the tone volume. Commands 0x4003 (export 25: a pass over the bank's sounds, 0xB1B0), 0x4004
+  (export 23: continue a paused sound) and 0x4005 (export 24: stop, not immediate) take a SNDSCRM sound slot.
 - Control (b0..b2 = data bytes): **0x14** null; **0x15** loop start; **0x16** loop end (back to the nearest loop start
   before it); **0x17** loop continue (on past the next loop end); **0x18** stop (−1); **0x19** random play (n = b0
   options of m = b1 grains; r = rand % n, bumped by one, wrapping, if it equals the last pick b2, which is stored back

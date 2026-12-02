@@ -235,9 +235,13 @@ impl Sequenced {
     }
 
     fn start(&mut self, audio: &Audio) {
+        self.start_with(audio, [0; 4], 0);
+    }
+
+    fn start_with(&mut self, audio: &Audio, regs: [i8; 4], bend: i16) {
         self.kill(audio);
         let mut ev = Vec::new();
-        self.state = Some(Sequencer::start(&self.program, [0; 4], &mut ev));
+        self.state = Some(Sequencer::start_with(&self.program, regs, bend, &mut ev));
         self.last_tick = scream_now();
         self.handle(audio, &ev);
     }
@@ -299,14 +303,19 @@ impl Sequenced {
                     }
                 }
                 Event::Bend(_) | Event::Modulate => self.refresh(audio),
-                Event::Child { sound, volume: cv, pan } => {
-                    let (offset, play, level) = (self.pan_offset, self.play_volume, self.level);
+                // A child (0x5300 → 0x3600 with flags 0x7C) plays at the grain's volume × the parent's handler volume
+                // (+0x32 = parent +0x32 · +0x0C / 127, so the child's own record volume is not used), with the
+                // parent's pan, bend and registers.
+                Event::Child { sound, volume: cv, pan: _ } => {
+                    let (offset, play, level, parent_volume) = (self.pan_offset, self.play_volume, self.level, self.sound_volume);
+                    let (regs, bend) = self.state.as_ref().map_or(([0; 4], 0), |s| (s.regs, s.bend));
                     if let Some((_, c)) = self.children.iter_mut().find(|(k, _)| *k == sound) {
                         if let Some(cs) = &mut c.seq {
+                            cs.sound_volume = parent_volume;
                             cs.play_volume = play * cv as f32 / 127.0;
-                            cs.pan_offset = offset + pan;
+                            cs.pan_offset = offset;
                             cs.level = level;
-                            cs.start(audio);
+                            cs.start_with(audio, regs, bend);
                         }
                     }
                 }

@@ -54,7 +54,8 @@ pub enum Event {
     Bend(i16),
     /// The LFOs changed the sound's volume / pan (0x58DC) or pitch (0x5E1C): see [`Sequencer::modulation`].
     Modulate,
-    /// Start child sound `sound` of the same bank with a play volume (0-127) and pan (degrees) (type 5, 0x5300).
+    /// Start child sound `sound` of the same bank with a play volume (0-127) (type 5, 0x5300). `pan` is the grain's,
+    /// which SCREAM stores (+0x0E) but does not use: the child takes the parent's pan (0x3730).
     Child { sound: usize, volume: u8, pan: i32 },
 }
 
@@ -286,7 +287,12 @@ impl Sequencer {
     /// Starts a sound (0x3600): index 0, the first grain's delay, registers from the play call (0 by default), then
     /// runs every grain that is due now.
     pub fn start(program: &Program, regs: [i8; 4], out: &mut Vec<Event>) -> Sequencer {
-        let mut s = Sequencer { index: 0, wait: 0, in_block: false, block_left: 0, block_skip: 0, regs, bend: 0, finished: false, lfos: [Lfo::default(); 4], modulation: Modulation::default() };
+        Self::start_with(program, regs, 0, out)
+    }
+
+    /// Starts with a pitch bend already set (a child sound inherits its parent's: 0x5300 passes +0x3A with flag 0x20).
+    pub fn start_with(program: &Program, regs: [i8; 4], bend: i16, out: &mut Vec<Event>) -> Sequencer {
+        let mut s = Sequencer { index: 0, wait: 0, in_block: false, block_left: 0, block_skip: 0, regs, bend, finished: false, lfos: [Lfo::default(); 4], modulation: Modulation::default() };
         match program.grains.first() {
             None => s.finished = true,
             Some(g) => {
