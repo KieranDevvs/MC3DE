@@ -1122,10 +1122,12 @@ impl Game {
                 self.cutscene = None;
             }
         }
-        if let (Some((progress, clock)), Some(world), Some(car)) = (&mut self.race, &self.world, &self.car) {
+        if let (Some((progress, clock)), Some(world), Some(car)) = (&mut self.race, &self.world, &mut self.car) {
             if clock.update(dt.min(PHYSICS_DT)) {
                 log::info!("race: go");
             }
+            // Pre-race and countdown hold the car in the start-line mode (FUN_0051A7A8 → FUN_002DD890).
+            car.start_line = (clock.state < 4).then_some(clock.time);
             // The race update (vtable +0x40, with the checkpoint tests) runs every unpaused frame in every race state
             // (FUN_003EAFA0).
             let p = world.physics.bodies[car.chassis].translation();

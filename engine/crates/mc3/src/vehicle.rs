@@ -206,9 +206,53 @@ pub struct Car {
     /// Controller steer output (controller +0x18 / +0x58) and handbrake (+0x14), for the traced smoothing.
     steer_out: f32,
     handbrake_out: f32,
+    /// The race clock while the car is in the start-line mode (car +0x15C bit 0, set by the race's pre-race and
+    /// countdown, cleared at "go"); None otherwise.
+    pub start_line: Option<f32>,
 }
 
 impl Car {
+    /// FUN_002DDBD8's start-line mode (car +0x15C bit 0; vehicle-arcade.md "Start-line mode"), after the controller
+    /// wrote the inputs: with throttle and handbrake on and the clock above −3, first gear (FUN_002674A8) and full
+    /// handbrake; otherwise neutral (FUN_00267488) and full brake when the burnout (+0x150) is 0, the handbrake off
+    /// or the clock ≤ −3, else first gear, no throttle and full brake. Steering is zeroed unless the car has two
+    /// wheels (car +0x18). Then the burnout ramp: above OptRPM with the clock above −1, +0x150 grows by the tune's
+    /// +0xAC per second up to 1. Outside the mode the burnout is 0. The +0x14C bit 2 branch (its meaning is not
+    /// traced) is taken as clear.
+    fn start_line_inputs(start_line: Option<f32>, arcade: &mut Option<crate::carsim::arcade::Arcade>, sim: &mut CarSim) {
+        let Some(clock) = start_line else {
+            if let Some(a) = arcade {
+                a.burnout = 0.0;
+            }
+            return;
+        };
+        let burnout = arcade.as_ref().map_or(0.0, |a| a.burnout);
+        let i = &mut sim.inputs;
+        if 0.0 < i.throttle && 0.0 < i.handbrake && -3.0 < clock {
+            if sim.trans.gear < 2 {
+                sim.trans.set_gear(2);
+            }
+            i.handbrake = 1.0;
+        } else if burnout == 0.0 || i.handbrake == 0.0 || clock <= -3.0 {
+            sim.trans.set_gear(1);
+            i.brake = 1.0;
+        } else {
+            if sim.trans.gear < 2 {
+                sim.trans.set_gear(2);
+            }
+            i.throttle = 0.0;
+            i.brake = 1.0;
+        }
+        if sim.wheels.len() != 2 {
+            i.steer = 0.0;
+        }
+        if sim.tune.engine.opt_rpm < sim.engine.rpm() && -1.0 < clock {
+            if let Some(a) = arcade {
+                a.burnout = (a.burnout + sim.tune.wac * crate::carsim::wheel::DT).min(1.0);
+            }
+        }
+    }
+
     /// Builds the car from its exported scene: body bounds -> chassis box; tyre instances -> wheels.
     /// `up`: the ground normal to align to (FUN_002DCFD8), or None to stay level.
     pub fn new(world: &mut World, scene: &Scene, position: Vec3, heading: f32, up: Option<Vec3>, tune: Option<CarTune>) -> Result<Car> {
@@ -305,6 +349,7 @@ impl Car {
                 shift_flags: 0,
                 steer_out: 0.0,
                 handbrake_out: 0.0,
+                start_line: None,
                 sim: Some(sim),
                 sim_visual,
             });
@@ -354,6 +399,7 @@ impl Car {
             shift_flags: 0,
             steer_out: 0.0,
             handbrake_out: 0.0,
+            start_line: None,
         })
     }
 
@@ -527,6 +573,7 @@ impl Car {
         } else if self.shift_flags & 0x200 != 0 {
             sim.trans.shift_down();
         }
+        Self::start_line_inputs(self.start_line, &mut self.arcade, sim);
         let body = &world.physics.bodies[chassis];
         // Car slots +0x10 (the wrapper's FUN_002DF0C8) and +0x14 of the dispatcher FUN_002C3338.
         let arcade_blocks = self.arcade.as_ref().map_or(true, |a| a.lean_state != 0);

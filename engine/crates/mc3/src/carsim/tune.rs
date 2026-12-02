@@ -134,6 +134,10 @@ pub struct CarTune {
     /// +0xD4 bound elasticity while airborne (wrapper kinematics FUN_002DF0C8).
     /// +0xC0 backfire chance: the per-frame probability that a lift-off fires the exhaust flame and its pop
     /// (FUN_002ED808 compares rand()/32768 with it). The packs hold 0 to 0.15.
+    /// +0xAC start-line burnout rate: car +0x150 grows by it per second in the start-line mode (FUN_002DDBD8; 2.5 in
+    /// every pack).
+    #[serde(rename = "WAC", default)]
+    pub wac: f32,
     #[serde(rename = "WC0", default)]
     pub wc0: f32,
     #[serde(rename = "WCC", default)]

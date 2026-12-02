@@ -603,8 +603,10 @@ schema and is not read.)
   otherwise, when burnout +0x150 = 0, +0x78 = 0 or the clock ≤ −3, it selects neutral (FUN_00267488 → gear 1) and
   sets +0x74 = 1, else first gear, +0x70 = 0, +0x74 = 1. +0x6C = 0 unless car +0x18 == 2. Then the burnout ramp
   above (engine ω FUN_002628F8 > its tune +0x0C, clock > −1, +0x14E < 1: +0x14E = −1, +0x150 += tune +0xAC·dt ≤ 1).
-  Not ported yet (GU-45): what +0x74 / +0x78 mean in this path (the controller's direction flags +0x16C bits 0 / 1
-  also write +0x74) needs the rest of this function read.
+  +0x6C..+0x78 are steer, throttle, brake and handbrake; the override flags car +0x16C (set by scripts, not the
+  pad) force them first: 1 / 2 brake 0 / 1, 0x100 / 0x200 handbrake 0 / 1, 8 / 4 throttle 1 / 0, 0x10 / 0x20 steer
+  −1 / 1, 0x40 negates steer. The rate is the car-sim tune's unregistered +0xAC (exported as `WAC`, 2.5 in every
+  pack). Ported (`Car::start_line_inputs`); car +0x18 is the wheel count, so only two-wheelers keep their steering.
 - **car +0x148** = −(driven drivetrain ω, car +0xD0 → +0x30) · (its first wheel's radius +0x10C): the drive-wheel
   ground speed, written at the top of FUN_002DDBD8.
 - car +0x6C..+0x78 (steer, throttle, brake, handbrake) are written by the same function from the controller and
