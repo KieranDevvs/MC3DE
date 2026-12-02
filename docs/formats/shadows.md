@@ -89,5 +89,8 @@ DAT_006146BC. What that list draws is not traced yet.
   the traffic cars' `vp_shadow_ambient` (RGB 0, alpha falloff) gives a black shadow fading out, while the player
   cars' `vp_shadow` (RGB 255) would give a red one.
 
-Open (R-17): the mesh → node binding (F-15), and who fills the car's parameter array `*(car + 0x2C)` (the player
-cars' shadow colour).
+Open (R-17): the mesh → node binding (F-15), and who fills the car's parameter array (the player cars' shadow
+colour). The array is inline in the car draw object: the pass draw passes a2 = s6 + 0x2C (0x2FDB3C) to FUN_003035D0,
+which forwards it to the lodgroup draw (M +0xD8 vt+0x20), so each shader class reads `array[index]` with the
+indices its constructor registered (+0x30..+0x34 for `drop_shadow`); no store into that object's +0x2C.. range has
+been found yet.
