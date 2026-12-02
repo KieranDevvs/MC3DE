@@ -187,7 +187,14 @@ defaults 2 and 10), +0x9C intensity, +0x98 size scale, +0xA0 distance, +0xA4 dir
   size lerp(a2 · city +0x164, a1 · city +0x160, |manager +0xCC|) and colour = colour 3 × intensity; glows beyond
   DAT_00615B14 / 2 add a distance sprite and fade, and beyond 300 m (or DAT_00615B14) none is queued; the colours'
   alphas fade by 1 − distance / DAT_00615B14; the base size is +0x70 · 0.25 · distance · manager +0x2B4 ·
-  (1 − 0.75 · min(1, distance / 100)) unless +0xA6. The queued lists are drawn by the manager later (not traced).
+  (1 − 0.75 · min(1, distance / 100)) unless +0xA6. The queued lists are drawn by the manager later.
+- The manager (constructor around 0x24D5A0, FUN_00521ED0 texture lookups) holds `fx_hlight_glow` +0x128,
+  `fx_starpattern` +0x12C, `fx_glowcone` +0x138, `fx_glowstar` +0x13C and `fxltglow_dry_weather` +0x140.
+- FUN_00252520 draws the lists: it sets the sprite render states (FUN_0052EC30 / 0052EE00 / 0052ECB8(2, 0x80) /
+  0052EC98(2) / 0052EE80(0)), draws one pass with texture +0x128 and one with +0x12C, builds per-glow billboard
+  corners from the camera matrices DAT_00615B2C / 30 / 34 and each entry's sizes (+0x340 · scale, +0x378), and emits
+  two-triangle strips (FUN_00530200(5, 6)) with the entry colour × intensity (halved for the GS). The full corner
+  and texture-coordinate law is not written out yet.
 Not traced: the manager's sprite draw
 (texture, size law, occlusion), the lights object's construction (which `glow_*` tags fill which group) and the two
 fades (headlights / tail lights on, braking).
