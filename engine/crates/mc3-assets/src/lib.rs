@@ -18,6 +18,7 @@ pub mod prop;
 pub mod reflector;
 pub mod reset;
 pub mod roadgraph;
+pub mod sidewalk;
 pub mod traffic;
 pub mod train;
 pub mod tune;

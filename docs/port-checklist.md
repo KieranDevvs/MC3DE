@@ -653,13 +653,17 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       activation distance, silhouette planes, run-time outline); `<city>_pvs.aib` is an unused road graph the game
       never opens. Running the occlusion test in the engine is performance-only (nothing visible changes) and is
       deferred to R-06 (culling)
-- [ ] F-38 Road network / navigation graph (`.graph`), AI tables (`.ait`, `.aib`), `.map`, `.density` (partial: the
-      road graph `<city>_city.aib` decoded and read by the engine (roadgraph.md, `mc3_assets::roadgraph`): vertices,
-      Hermite-curve edges, roads, traffic signals (0x24) and controllers (0x38, the green / amber cycle traced), and the
-      routing block (a 50 m road grid and an intersection next-hop table, every pair routable), the signal cycle (single /
-      paired approaches, Detroit's drawbridge hold) and the edges' adjacent-lane links (+0x0C left, +0x0E right);
-      the road centre (+0x08) and the route planner (FUN_00505B48, `RoadGraph::plan_route`); edge +0x04 = speed in
-      0.1 m/s and +0x06 = run-time car count (traffic.md); +0x0A = lane width × 10 (traffic.md "Lane changes"); open: the flags and road +0x18, and the AI's use (X-11); `<city>.graph` is a pedestrian sidewalk graph)
+- [x] F-38 Road network / navigation graph (`.graph`), AI tables (`.ait`, `.aib`), `.map`, `.density`: the road graph
+      `<city>_city.aib` decoded and read by the engine (roadgraph.md, `mc3_assets::roadgraph`): vertices,
+      Hermite-curve edges, roads, traffic signals (0x24) and controllers (0x38, the green / amber cycle and the pair
+      groups traced), the routing block (a 50 m road grid and an intersection next-hop table, every pair routable),
+      lane links (+0x0C left, +0x0E right), the road centre (+0x08), the route planner (`RoadGraph::plan_route`) and the
+      nearest-edge search; edge +0x04 = speed in 0.1 m/s, +0x06 = run-time occupied length (dm), +0x0A = lane width ×
+      10, flags 0x01 (x-z evaluation) / 0x10 (no lane changes) with 0x02 / 0x20 set at run time; road +0x18 (copied to
+      +0x1C) has no reader found (loads after the road accessor FUN_005017E8 and in the graph code searched); used by
+      the traffic (AI-02). `<city>.graph` = the pedestrian sidewalk graph, read by `mc3_assets::sidewalk` (all four
+      cities); the `.ait` files = reflector / trash rails (ported); `.map` = controller maps (controls.md); `.density` =
+      traffic spawn weights (`mc3_assets::traffic`)
 - [ ] F-39 City streaming layout (what is resident vs streamed; zones; `.cagl`, `.rel`?) (finding: the city `.ppf`
       stream packs hold texture levels only, no mesh (0x7A1E18), instance or definition tags (checked in
       atlanta_midnight_clear.ppf, 58 MB); all 1,353 resident mesh headers are referenced by instances / placements.

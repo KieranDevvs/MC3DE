@@ -61,7 +61,7 @@ Counts in the shipped files:
 | +0x0C | u16 | the adjacent lane on the left: an edge ~5 m away running the same way (0xFFFF = none) |
 | +0x0E | u16 | the adjacent lane on the right (0xFFFF = none); the two links are mutual for 86% of links |
 | +0x10 | u16 | road |
-| +0x12 | u8 | flags (0, 1, 16 and 17 in the data) |
+| +0x12 | u8 | flags (0, 1, 16 and 17 in the data): **0x01** the edge is evaluated in x-z only, y = 0 (FUN_00501FE8 instead of FUN_00501EB8; the traffic look-ahead, the lane-change landing); **0x10** traffic keeps to the edge (no lane changes, FUN_0021D268) and looks ahead on its own copy of the curve (FUN_00224FC8 / FUN_0022A848); **0x02** (no spawn, skipped unless car +0xB4) and **0x20** (never entered, FUN_00224D70) are run-time flags, unset in the files (traffic.md) |
 
 An edge is a cubic Hermite curve between its vertices with the vertex tangents scaled by the edge length L
 (FUN_00502A38): `p(t) = ((a t + b) t + T0 L) t + P0` with `a = 2 P0 - 2 P1 + T0 L + T1 L` and
