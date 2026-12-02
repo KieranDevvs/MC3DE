@@ -359,8 +359,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       clip every launch. The sequence also differs wherever an unported system would have drawn
 - [ ] GU-38 Traffic port interim values (`mc3::traffic`): the pool sizes are traced (traffic.md "Pool sizes"), but for
       the 39 models without a `whl_l0` bone the game reads +0x370 / +0x374 uninitialised; the port uses 0 (no axle
-      offset, no wheel phase); the 18-wheeler trailer scaling is not applied; the near-view road list (graph +0x5C object) is the routing cells
-      within 200 m of the focus, and cars beyond 400 m are removed (the game's despawn rule is not traced); the
+      offset, no wheel phase); the 18-wheeler trailer scaling is not applied; the near-view road list (graph +0x5C object: roads whose bounding
+      circle overlaps circle 1 of a view region, traffic.md "Spawn road lists"; the regions' radii are not traced)
+      is the routing cells within 200 m of the focus, and cars beyond 400 m are removed (the game's despawn rule is not traced); the
       obstacle is the nearest traffic car ahead on the same or next edge (FUN_002251B0 untraced); spawn clearance
       is straight-line to the player and other cars (the along-edge measure and FUN_0023D898 sweep not ported; the
       view test of FUN_0021BC88 not ported); the run-time edge count is one per car (edge +0x06 counts × 10 in the

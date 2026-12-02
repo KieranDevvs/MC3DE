@@ -217,6 +217,21 @@ active-car limit is 1000 with one player (in effect the pools, 33–51 cars) and
 0 None, 1 Low, 2 Medium, 3 High, 4 Default; `.rinf` race files carry `AmbientDensity` (parsed at 0x4B8244); how
 they reach the spawner is not traced.
 
+## Spawn road lists (the graph's +0x5C object, traced 2026-12-02)
+
+The object (constructor FUN_004FFB80, vtable 0x634930) holds 8 **view regions** at +0x10 (0xC each, constructor
+FUN_00500D78, vtable 0x634968; count +0x14) and one road list per view at +0x18 (8 bytes: pointer, u16 count,
+u16 capacity 100). A region owns 3 circles {x, z, r} (+4 → 36 bytes); its vt+0x18 (0x501200) returns 1 when a
+circle of radius R at (x, z) lies outside circle i ((r_i + R)² < distance²), vt+0x14 (0x501190) tests a point
+against circle i shrunk by R, vt+0x1C (0x501260) a point inside circle i, and vt+0x10 (0x501160) = "overlaps
+circle 1". The list is rebuilt incrementally: FUN_00500930 walks the roads from the cursor +4 to the count +6, at
+most +0x1C per call, and FUN_00500B10 adds a road when its **bounding circle** (FUN_005A0A68: the box of the road's
+points, centre (x, z), radius half the box diagonal) overlaps circle 1 of any view (FUN_00500A30 appends the road).
+FUN_004FFF60 restarts the scan (+0x28 = 0, +0x2C + 1, the lists cleared by FUN_00500430); FUN_004FFF40 reports a
+pass complete once +0x28 reaches the graph's +0x28. The spawner (FUN_0021B6C8) walks these lists, and FUN_0021B1E8's
+update levels measure the distance to the views' positions. Open: who places the view regions and sets their
+circles' radii (the camera / player code).
+
 ## Pool sizes (FUN_0021F988, traced 2026-12-02)
 
 The pool (0x6C0 bytes) is the `vehicle` tune object (fields +0x68..+0x25C as listed above) plus run-time data. Its
