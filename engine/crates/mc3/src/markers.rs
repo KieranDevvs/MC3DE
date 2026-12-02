@@ -210,6 +210,18 @@ pub fn circle() -> [Vec3; 32] {
     })
 }
 
+/// Mem 42 of a model draw (vu1.md "Lighting"): state 8 (`basecolor`, here the draw's DAT_70000080 = `colour`, the
+/// marker templates comment their `basecolor` out) × state 0x0E (DAT_70000098 = 0xFFFFFF | alpha `instance_alpha`):
+/// rgb · 0xFF >> 8, then × 128 / 255 (`texcombine modulate`); alpha a8 · i8 >> 7 with the GS halves
+/// a8 = (a·255 + 1) >> 1. Returned on the engine's instance scale (1.0 = PS2 0x80).
+pub fn mem42(colour: Vec4, instance_alpha: f32) -> [f32; 4] {
+    let byte = |v: f32| (v * 255.0) as i32 & 0xFF;
+    let ch = |v: f32| ((byte(v) * 0xFF) >> 8) as f32 / 255.0;
+    let a8 = (byte(colour.w) + 1) >> 1;
+    let i8 = (byte(instance_alpha) + 1) >> 1;
+    [ch(colour.x), ch(colour.y), ch(colour.z), ((a8 * i8) >> 7) as f32 / 128.0]
+}
+
 /// A GS colour (r, g, b written as (c·255 & 0xFE) / 2, alpha as (a·255 + 1) / 2) on the PS2 scale (0x80 = 1.0).
 pub fn gs_half(c: Vec4, alpha: f32) -> [f32; 4] {
     let ch = |v: f32| (((v * 255.0) as i32 & 0xFF) & 0xFE) as f32 / 2.0 / 128.0;

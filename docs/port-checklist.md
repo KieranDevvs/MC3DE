@@ -395,11 +395,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       255 / 128. The player car's rig is FUN_00258750(`mAmbientVehicleModifier` (manager +0x90 = parFileIO +0x50),
       manager, rig, car, 3) (0x22B7E8). The engine computes it each frame (`Frame::car_rig`) and lights the carpaint
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
-- [ ] GU-48 Checkpoint marker colours: the flare models (`markers.rs`) take the style's `m_smoke1Color` as their
-      instance colour (rgb·255/128, alpha × part alpha × distance fade). FUN_003CB6E8 writes that colour to the
-      material colour register (DAT_70000080) and the part alpha to another (DAT_70000098); how the model's
-      shader combines the two is not traced, and the default style's dark, faint colour makes the flare barely
-      visible in the engine. Also interim: the flare height and inner disc radius are marker +0x70 / +0x6C at their
+- [ ] GU-48 Checkpoint marker colours: the flares are traced: their templates (`cp_flarebg`, `cp_flaretop`) comment
+      `basecolor` out, so mem 42 = state 8 (DAT_70000080 = `m_smoke1Color`) × state 0x0E (DAT_70000098, alpha = the
+      part alpha), rgb × 255/256 × 128/255 (`modulate`), alpha a8·k8 >> 7 (`markers::mem42`); the default style's
+      smoke colour is dark and faint by data. Still interim: the arrow's two passes (`checkpoint_arrow.shadert`:
+      pass 1 additive reflect-mapped with state 8 = `m_iconColor`, pass 2 the stripe texture with `basecolor 255
+      255 255 255`, alpha-blended) are drawn by the engine as one model with the icon colour. Also interim: the flare height and inner disc radius are marker +0x70 / +0x6C at their
       constructor values 300 / 5 (no writer found), and the discs sit at the checkpoint position (the game uses the
       marker's ground-dropped matrix +0xC0, FUN_003C9E30, not ported). The discs' vertex colours are traced
       ((c·255 & 0xFE) / 2, alpha (a·255 + 1) / 2) and drawn with normal blend. The icon takes `m_iconColor` the same way (black at 0.36 alpha in `cp.mccp`, so

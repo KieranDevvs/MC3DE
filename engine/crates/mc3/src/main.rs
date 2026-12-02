@@ -1456,8 +1456,7 @@ impl Game {
         {
             renderer.set_instances(queue, id, &transforms);
         }
-        // Checkpoint markers (FUN_003CB6E8's flare part): hidden markers get a zero matrix; the colour multiplier is
-        // the style's `m_smoke1Color` (GS scale: ·255/128) with alpha × the part alpha × the distance fade (GU-48).
+        // Checkpoint markers (FUN_003CB6E8): hidden markers get a zero matrix; the colours follow mem 42 (markers::mem42).
         if let Some((progress, _)) = &self.race {
             let camera = view.inverse().w_axis.truncate();
             let n = progress.checkpoints.len();
@@ -1488,8 +1487,8 @@ impl Game {
                 if 0.003 < f {
                     discs.extend(markers::discs(&self.marker_style, cp.position, markers::INNER_RADIUS, cp.radius, part.alpha().clamp(0.0, 1.0), f));
                 }
-                let s = self.marker_style.smoke1;
-                let c = [s.x * 255.0 / 128.0, s.y * 255.0 / 128.0, s.z * 255.0 / 128.0, s.w * p.alpha * f];
+                // The flares: DAT_70000080 = `m_smoke1Color`, DAT_70000098 alpha = the part alpha (no distance fade).
+                let c = markers::mem42(self.marker_style.smoke1, p.alpha);
                 for (slot, m) in [p.flare, p.top, p.short].into_iter().enumerate() {
                     if let Some(m) = m {
                         mats[slot][k] = m;
