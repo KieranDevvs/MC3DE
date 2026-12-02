@@ -172,6 +172,22 @@ car +0xD0 → +8, 0x30 bytes per bone; the bones are the car's `glow_*` bone tag
 Groups are drawn only above 0.01. FUN_00255CD8(a1, a2, car +0x108, 0, mcGlow DAT_00615B10, count, matrices, colours,
 1) emits one record per light: the bone matrix, the colour with alpha × (city +0x148 + (1 − city +0x148) · 0) (the
 fourth argument is 0 here), the sizes, the distance to the glow manager's eye (mcGlow +0xD4..+0xDC), flags 0x10 /
-1, then FUN_002541B0 and FUN_00251AA8(mcGlow, record, 0x80, 1) add and draw it. Not traced: the manager's sprite draw
+1, then FUN_002541B0 and FUN_00251AA8(mcGlow, record, 0x80, 1) add and draw it.
+
+Glow record (FUN_00250770 initialises it): +0x00 / +0x10 / +0x20 / +0x30 four RGBA colours (white), +0x40 / +0x4C /
++0x58 the x / y / z axis rows and +0x64 the position, +0x70 / +0x74.. sizes (the caller's a1 / a2 at +0x80 / +0x84;
+defaults 2 and 10), +0x9C intensity, +0x98 size scale, +0xA0 distance, +0xA4 directional, +0xA5 min-size clamp,
++0xA6, +0xA7 flags, +0xA8 0.02.
+- FUN_002541B0 (facing): with +0xA4 set, facing = (−(eye direction · z axis) − mcGlow +0x2B0) / (1 − mcGlow +0x2B0);
+  at or below 0 the glow is dropped (intensity 0); intensity = min(1, facing); size scale = (+0xA5 ? max(0.25,
+  facing) : 1) × max(1, 0.025 · distance); the position moves 0.5 m towards the eye.
+- FUN_00251AA8 (queue): skipped when intensity < 0.001 or the frame's list is full (350 / buffers); flag 0x40 calls
+  FUN_002514F0; flag 0x80 queues the glow (0xB0-byte entries at manager +0x2D0: the colours, axes and position,
+  sizes, intensity, distance); with record flag 0x10 (car lights) it also adds a far point (up to 500 per frame) with
+  size lerp(a2 · city +0x164, a1 · city +0x160, |manager +0xCC|) and colour = colour 3 × intensity; glows beyond
+  DAT_00615B14 / 2 add a distance sprite and fade, and beyond 300 m (or DAT_00615B14) none is queued; the colours'
+  alphas fade by 1 − distance / DAT_00615B14; the base size is +0x70 · 0.25 · distance · manager +0x2B4 ·
+  (1 − 0.75 · min(1, distance / 100)) unless +0xA6. The queued lists are drawn by the manager later (not traced).
+Not traced: the manager's sprite draw
 (texture, size law, occlusion), the lights object's construction (which `glow_*` tags fill which group) and the two
 fades (headlights / tail lights on, braking).
