@@ -184,8 +184,12 @@ unless `alpha`. The sequence:
 3. FBMSK(1, 0): RGB written, alpha kept; when the renderer's byte +1 is set, the renderer's texture (+0x14, the base
    ramp image) is drawn over the whole target with the same sprite call (still preset 0xE);
 4. preset 2 (additive), then FUN_002CE570 (the centred base sprite and the lights, above).
-Still open: what sets the renderer's byte +1, how an untextured / image-less bind and the sprite's TEX0 function
-(modulate with the halved black vertex colour, or decal) combine in steps 2–3, and so the target's RGB before step 4.
+The paint renderer (car obj +0x300, built by FUN_002CD000 from the car setup at 0x2F6644) has byte +0 = 1 (the
+city lights are drawn) and byte +1 = 1 (step 3 runs); nothing else writes them, so every car paint does both. The
+sprite routine FUN_0052AFB0 sends PRIM sprite with UV and two XYZF2 and sets PRMODE (FUN_0052F2E0: TME from
+DAT_00715C95, FST from its own flag); its vertex colour is RGB 0, alpha 0x80. Still open: the texture function (TEX0
+TFX) the texture bind (vt+0x2C) uses for the base image in step 3: with modulate the target RGB would be black before
+step 4 (and enamel, whose step-4 sprite is empty, black); with decal it is the ramp stretched over the target.
 
 So the paint is a reflection map of a base sprite plus reflected city lights, redrawn as the car moves. How the
 renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `m_startPos%d`) is the next step
