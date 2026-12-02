@@ -62,7 +62,14 @@ each state's enter function and zeroes +0x10.
   length − 1.2) when that is longer); event 0xC at clock −3. Update FUN_003ED650: clock += dt; at timer > 0.5
   FUN_0051A700(…, 1, 1); crossing −3 / −2 / −1 the cars' light signal (FUN_00296758 2 / 1 / 0); crossing 0 →
   state 4.
-- State 4 (racing): clock += dt. Later states 5..11 handle the finish and results.
+- State 4 (racing) enter FUN_003EDF18: input on (FUN_0051A700(…, 1, 1)), car mode 0 (FUN_0051A7A8(…, 0) →
+  FUN_002DD890), event 8, clock 0, race vtable +0x38, per-player start calls; update: clock += dt. Later states
+  5..11 handle the finish and results.
+- Holding the cars: state 2 / 3 enter call FUN_0051A700(…, 0, 1) (FUN_00514240: player +0x78 = 1, input off) and
+  FUN_0051A7A8(…, 1) (FUN_002DD890: car +0x15C = 1, the start-line burnout mode, and FUN_00510200 on player
+  +0xEC); the countdown turns input back on once its timer passes 0.5 s (FUN_0051A700(…, 1, 1)).
+- The race manager update FUN_003EAFA0 calls the race's vtable +0x3C and +0x40 (the update with the checkpoint
+  tests) every frame unless paused (DAT_00619958 +9), in every race state.
 
 ### Checkpoint passing (ported: `mc3::race`)
 

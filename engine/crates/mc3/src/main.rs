@@ -1126,12 +1126,11 @@ impl Game {
             if clock.update(dt.min(PHYSICS_DT)) {
                 log::info!("race: go");
             }
-            // The checkpoint tests run once the race is on (state 4).
-            if clock.state == 4 {
-                let p = world.physics.bodies[car.chassis].translation();
-                for e in progress.update(clock.time, p) {
-                    log::info!("race {:.2} s: {e:?}", clock.time);
-                }
+            // The race update (vtable +0x40, with the checkpoint tests) runs every unpaused frame in every race state
+            // (FUN_003EAFA0).
+            let p = world.physics.bodies[car.chassis].translation();
+            for e in progress.update(clock.time, p) {
+                log::info!("race {:.2} s: {e:?}", clock.time);
             }
         }
         if let Some(t) = &mut self.trains {

@@ -393,9 +393,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
 - [ ] GU-45 Race clock: the pre-race / countdown / racing clock is traced and ported (`race::RaceClock`, race.md
       "Race clock"). Still interim: the pre-race cameras' length (vtable +0xD8 FUN_003DF158, `NumPreRaceCameras` not
-      ported) counts as 0, `AudioDelayCountdown`'s speech-length countdown is ignored, the checkpoint tests run only
-      from "go" (state 4; which states call FUN_003F4AC0 is not traced), and the cars are not held before "go"
-      (FUN_0051A700 / FUN_0051A7A8 not traced)
+      ported) counts as 0, `AudioDelayCountdown`'s speech-length countdown is ignored, and the cars are not held
+      before "go": the pre-race sets the player's input-off flag (FUN_0051A700(…, 0, 1) → FUN_00514240: player +0x78
+      = 1) and the car's mode 1 (FUN_0051A7A8(…, 1) → FUN_002DD890: car +0x15C = 1, the start-line burnout mode,
+      plus FUN_00510200 on player +0xEC); the countdown re-enables input at timer > 0.5 and "go" (FUN_003EDF18)
+      clears the mode (FUN_0051A7A8(…, 0)); what mode 1 does in the car sim is not ported. The checkpoint tests run
+      every unpaused frame in every state (FUN_003EAFA0 → race vtable +0x40), as ported
 - [x] GU-44 Racer count for one player: resolved 2026-12-02. FUN_003D8A88 counts the local players (DAT_00619B10
       +0x4C) whose byte +0x13A (player stride 0x2C from +0x114, so player +0x26) is 0, plus the opponents not of
       vehicle class 9 (`copcar`). The front end's view setup FUN_003211D0 (`FeView`) calls FUN_00321778: player count
