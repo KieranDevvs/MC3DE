@@ -126,6 +126,12 @@ stretched to the display.
   (`map.hudmapsharedalltypes` +0x90) at PlayerTriangleZoom (+0x28, vt+0x88) × RacerIconBkgZoomMultiplier (+0x1C),
   then the icon in PlayerColor (+0x20) at PlayerTriangleZoom; normal blend, not masked.
 
+- No GPS route: the local map's passes do not run the road-graph route planner (roadgraph.md "Route planning", whose
+  callers are the AI). The only road-graph use in the HUD code (0x270000..0x29FFFF) is FUN_0027EAC0 (from 0x27EF04):
+  markers for a list at DAT_006C2D20 (u8 count, then per entry a u8 position along an edge ×1/255 and a u16 edge,
+  placed by FUN_00501EB8), coloured from the HUD colours DAT_00625DFC +0x390 / +0x3A0 / +0x3C0 for the middle, last
+  and first entries (switched by DAT_006C2DE2 ≥ 2): the race's path points, not a computed route.
+
 ## HUD tune field reference (F-92)
 
 Every component registers `PosX` s32 +0x20 / `PosY` s32 +0x24 through the shared base FUN_00279410, then its own
