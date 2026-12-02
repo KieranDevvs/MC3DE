@@ -190,8 +190,24 @@ not copied there. Derived: DAT_006B7BC8 = −0.5 · 44.704 / −35.7632 = 0.625,
 distance d², a near car (level ≤ 1) within (pool +0x270 + r)² first asks FUN_002297B8 whether to ignore it; otherwise
 flag +0x159 = 1, and for a moving car the free gap g = √d² − pool +0x270 − r − 3.0 gives the deceleration
 a = −v² / (2 g) when g > 1, else −35.7632; a below −1.78816 is applied (clamped at −35.7632, braking flag set):
-v += a · dt, and v < 0.22352 → 0. Gentler decelerations are left to the cruise control (FUN_00225A08 / FUN_00225C98,
-not traced). **Obstacle FUN_00225648:** keeps the previous obstacle (+0xC4) while FUN_002251B0 still accepts it
+v += a · dt, and v < 0.22352 → 0. Gentler decelerations are left to the cruise control below.
+
+**Cruise FUN_00225A08(dt, car, braking flag)** (when the braking step set no flag +0x159): off intersections (road
+kind not 1 / 5), when the edge's end vertex, or the next edge's end vertex on the same road, has flag bit 0 (+0x1B),
+the car stops at it: gap = x-z distance to the vertex − pool +0x260 − 1.0; when 0 < gap < 20.0 (0x6157F8) and
+a = −v² / (2 gap) ≥ −35.7632, v += a · dt (below 0.22352 → 0). Otherwise **target speed** T = (FUN_00223C80) ·
+(FUN_00223D40): the edge speed lerped to the next edge's by t, **edge +0x04 × 0.1 m/s** (ordinary roads 20.1 m/s =
+45 mph, freeways 29.0 = 65 mph), plus the car's +0xC8 × 10 − 5 (+0xC8 is drawn once per slot in its constructor,
+`rand / 32768` from DAT_006D5550, so ±5 m/s per car), times the pool's **`SpeedCoeff`** (+0x8C of the `.vehicle`
+tune; 1 when car +0xD0 = 1). Below T − 0.44704 (1 mph) the car accelerates at 2.68224 m/s² up to 44.704; above T it
+slows at 1.78816 m/s² (not below 0).
+**Advance FUN_00225C98(dt, car):** a stopped car (or one off the graph) sets +0xBE; else t (+0xFC) += v · dt · +0x100.
+At t ≥ 1: in a lane change (+0x158 = 2 / 3) the remainder continues on the new lane (scaled by +0x140 / its length,
+plus +0x104); otherwise the car moves to the next edge (+0x10C; remainder × +0x140 / its length), picks the one after
+(FUN_00224D70) and re-attaches (FUN_00223A90 / FUN_00224FC8); with no next edge it leaves the edge (FUN_002239F0) and
+is removed (FUN_0022A828). Then the point and tangent at t are re-evaluated, the heading (+0xE0) is the direction
+from a trailing point (pool +0x298, doubled when not towing, advanced by the distance moved) to the new point, and
+the turn angle (clamped to ±π/4) × 20.3718 & 0x7F is the wheel steer index +0x150. **Obstacle FUN_00225648:** keeps the previous obstacle (+0xC4) while FUN_002251B0 still accepts it
 (and it is not type 4), else scans the 3 × 3 grid cells for the first object FUN_002251B0 accepts.
 
 **Limits.** DAT_00619B10 is the session: +0x50 the local player count, +0x108 the network-game flag

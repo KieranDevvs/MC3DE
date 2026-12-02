@@ -650,8 +650,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       Hermite-curve edges, roads, traffic signals (0x24) and controllers (0x38, the green / amber cycle traced), and the
       routing block (a 50 m road grid and an intersection next-hop table, every pair routable), the signal cycle (single /
       paired approaches, Detroit's drawbridge hold) and the edges' adjacent-lane links (+0x0C left, +0x0E right);
-      the road centre (+0x08) and the route planner (FUN_00505B48, `RoadGraph::plan_route`); open: the readers of
-      edge +0x04 (speed-like), +0x06 / +0x0A / flags and road +0x18, and the AI's use (X-11); `<city>.graph` is a pedestrian sidewalk graph)
+      the road centre (+0x08) and the route planner (FUN_00505B48, `RoadGraph::plan_route`); open: edge +0x04 = speed in
+      0.1 m/s and +0x06 = run-time car count (traffic.md); open: +0x0A / flags and road +0x18, and the AI's use (X-11); `<city>.graph` is a pedestrian sidewalk graph)
 - [ ] F-39 City streaming layout (what is resident vs streamed; zones; `.cagl`, `.rel`?) (finding: the city `.ppf`
       stream packs hold texture levels only, no mesh (0x7A1E18), instance or definition tags (checked in
       atlanta_midnight_clear.ppf, 58 MB); all 1,353 resident mesh headers are referenced by instances / placements.

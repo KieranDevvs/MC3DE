@@ -54,7 +54,7 @@ Counts in the shipped files:
 |---|---|---|
 | +0x00 | u16 | start vertex |
 | +0x02 | u16 | end vertex |
-| +0x04 | u16 | a speed-like value (no reader traced): every freeway edge 290, ordinary road edges mostly 201, turning edges inside intersections lower (Atlanta: 122-125); 44..290 overall |
+| +0x04 | u16 | the speed in 0.1 m/s (traffic target speed, FUN_00223C80; traffic.md "Cruise"): every freeway edge 290 (29 m/s = 65 mph), ordinary road edges mostly 201 (45 mph), turning edges inside intersections lower (Atlanta: 122-125); 44..290 overall |
 | +0x06 | u16 | 0 in every shipped edge; at run time the traffic count × 10 (the spawner requires +0x06 × 0.1 < length × road +0x20, traffic.md) |
 | +0x08 | s16 | length in decimetres (× 0.1 = metres) |
 | +0x0A | u16 | 40 in every shipped edge |
