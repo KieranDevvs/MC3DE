@@ -153,6 +153,16 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
     over +86. In the car packs every carpaint batch is `V3-16` positions → +86, `V2-16` / `V2-8` UVs → +44,
     `V4-8` → +128 (the dent vector and zone, not a colour), `V3-8` normals → +2 (the 350Z: 213 of 219 batches).
 
+## `cpv_distort_vtx_dc` (program 15, `lit_textured`, `chrome`, `aa_trim`, `ambient_body`, …): skinned, `lighting dir`
+
+First reading (2026-12-02, vertex loop 0x9F..0xF4): a two-bone skinned program. Per vertex, +86.xyz (itof0 × the batch
+scale, header +0.x) is the position and +86.w the first bone index; the bone matrices are 4 quads at VU 768 + index
+(rows 768..770, translation 771). +128 holds two weights (x, y, itof0 × 1/128) and the second bone index (z), so it is
+**not a vertex colour** here either. Position and normal (+2) are blended through both bones; the colour is the same
+`lighting dir` sum as program 13 (directions mem 24..26, colours / ambient mem 28..31, clamped ≤ 1 with `miniw`)
+× (1, 1, 1, 1) (vf19) × mem 42. Who uploads the bone matrices (VU 768..) for car parts, and the remaining passes,
+are not traced yet.
+
 ## `city_reflect_ci` (program 14): `texgen reflect`
 
 - The batch entry (0x06 → 0x104) branches on mem 34.x: bits 0x30 set run the reflect loop at 0x115..0x166; otherwise

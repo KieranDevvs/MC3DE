@@ -1014,7 +1014,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       flares") and the neon underglow FUN_002FFD08 (shadows.md) are traced; open: the glow manager's sprite draw,
       which tags fill which group, the fades, headlight cones; the car skeleton is decoded, F-15)
 - [ ] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night (partial: the `lighting
-      dir` upload is traced and the player car's carpaint is lit by its rig, GU-42; other car / ped shaders not yet); the trains' lit base and
+      dir` upload is traced and the player car's carpaint is lit by its rig, GU-42; program 15 `cpv_distort_vtx_dc`, the
+      `lit_textured` / chrome / trim program, is two-bone skinned with the same rig lighting and no vertex colour (its
+      +128 stream is skin weights), vu1.md; other car / ped shaders not yet applied); the trains' lit base and
       reflection passes (`train.shadert` passes 1 / 2 with white `none` textures and inherited `dir` lighting, GU-22);
       the variant's `mAmbientLight`, `mDirectionalLightColor` / `Rot` / `Elevation` and skylight parameters
       (city.md parFileIO layout, from R-14)
