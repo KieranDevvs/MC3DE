@@ -115,7 +115,12 @@ setup FUN_00299DE0 and the update FUN_0029A630 (one player, not FUN_004B7218) pl
 +0x11C (Zone 0 / Agro 1 / Roar 2) the loops `Hud_In_The_Zone` / `Hud_Agro` / `Hud_Roar` (FUN_002081A8) and, on
 entering and leaving the active state (+0x118 == 3; Agro / Roar also need +0xFC > 0), two streams named from
 DAT_006B50C0 entries (FUN_00449B58 objects +0x54 / +0x58) with FUN_00206880 / FUN_002068D8 on the manager. The bar
-itself is drawn by FUN_0029A6E0 (hud.md "Ability bar"; ported).
+itself is drawn by FUN_0029A6E0 (hud.md "Ability bar"; ported). The sound names are `tune/audio/common.txt` entries (FUN_002044F8 builds
+DAT_006B50C0 from its `Name … SFX …` lines in file order): Zone START / LOOP / END = entries 65 / 64 / 63 (`ZONE_*`),
+Agro 2 / 1 / 0 (`AGRO_*`), Roar 37 / 36 / 35 (`ROAR_*`), played as `<bank>:<SFX>`; FUN_002081A8 only loads the bank.
+On entering the active state START and LOOP play and FUN_00206880(manager, index) pauses manager channel object
++0x48[index]; on leaving LOOP stops, END plays and FUN_002068D8 resumes it. `Hud_Roar` has no `ROAR_LOOP` sound.
+Ported: the three sounds (`GameAudio`, sound.rs); the channel pause is not (GU-52).
 
 ## Gauge (player +0xEC; traced 2026-12-02, ported `mc3::ability`)
 

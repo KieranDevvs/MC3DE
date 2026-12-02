@@ -950,6 +950,12 @@ pub struct GameAudio {
     step_accum: f32,
     /// Fraction of a SCREAM tick carried to the next update.
     scream_accum: f32,
+    /// The banks, kept for sounds loaded later (the ability's HUD sounds).
+    banks: Banks,
+    /// The ability HUD sounds (hudZoneMeter's FUN_0029A018 / FUN_0029A1C8 / FUN_0029A398): kind, start, loop, end
+    /// tone sets, and whether the active state was on (the meter's +0x5C).
+    ability: Option<(u8, ToneSet, ToneSet, ToneSet)>,
+    ability_on: bool,
 }
 
 /// Per-frame car state the sounds follow.
@@ -968,6 +974,9 @@ pub struct CarSoundState {
     pub wheels: Option<[WheelInput; 4]>,
     /// The exhaust effect runs: false for the viewed car while the POV view hides its body (FUN_002ED6C8).
     pub exhaust_fx: bool,
+    /// The special ability: index (Zone 0 / Agro 1 / Roar 2) and whether it is in the meter's "on" state (player
+    /// +0x118 == 3, and for Agro / Roar the value +0xFC > 0 to start).
+    pub ability: Option<(u8, bool)>,
     /// The car's exhaust outlets (GU-34; the exhaust effect's loop count), at least 1.
     pub exhaust_outlets: u32,
     /// HORN held.
@@ -1096,7 +1105,7 @@ impl GameAudio {
         let siren = loaded.as_ref().and_then(|(_, va)| va.siren.clone()).map(|s| (s, banks.tones(engine_sound::SIREN_SAMPLE, "Sirens_Helicopt"), false));
         let engine = loaded.map(|(e, _)| e);
         let music = Music::new(root);
-        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, fx_rand: GameRand::shared(), music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0 }
+        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, fx_rand: GameRand::shared(), music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, ability_on: false }
     }
 
     /// The exhaust flame timer this frame's spawn loop starts from (FUN_002ED808 +0x78), for the flame particles.
@@ -1147,6 +1156,35 @@ impl GameAudio {
                 Some(v) => tones.drive(&self.audio, v, 1.0, 1.0),
                 None => tones.stop(&self.audio),
             }
+        }
+        // The ability's HUD sounds: on entering the meter's "on" state START plays (+0x54) and LOOP starts (+0x58);
+        // on leaving, LOOP stops and END plays. Bank `Hud_In_The_Zone` / `Hud_Agro` / `Hud_Roar`, sounds by
+        // `tune/audio/common.txt` entries (DAT_006B50C0: Zone 63..65, Agro 0..2, Roar 35..37). The manager channel
+        // pause FUN_00206880 / FUN_002068D8 (channel = the ability index) is not ported (GU-52).
+        if let Some((kind, on)) = car.ability {
+            if self.ability.as_ref().map(|a| a.0) != Some(kind) {
+                let (bank, tag) = match kind {
+                    0 => ("Hud_In_The_Zone", "ZONE"),
+                    1 => ("Hud_Agro", "AGRO"),
+                    _ => ("Hud_Roar", "ROAR"),
+                };
+                let t = |s: &str, b: &mut Banks| b.tones(&format!("{bank}:{tag}_{s}"), bank);
+                let (start, lp, end) = (t("START", &mut self.banks), t("LOOP", &mut self.banks), t("END", &mut self.banks));
+                self.ability = Some((kind, start, lp, end));
+                self.ability_on = false;
+            }
+            if let Some((_, start, lp, end)) = &mut self.ability {
+                if on && !self.ability_on {
+                    start.stop(&self.audio);
+                    start.drive(&self.audio, 1.0, 1.0, 1.0);
+                    lp.drive(&self.audio, 1.0, 1.0, 1.0);
+                } else if !on && self.ability_on {
+                    lp.stop(&self.audio);
+                    end.stop(&self.audio);
+                    end.drive(&self.audio, 1.0, 1.0, 1.0);
+                }
+            }
+            self.ability_on = on;
         }
         // Exhaust flame (FUN_002ED808; skipped for the viewed car while its body is hidden in the POV view,
         // FUN_002ED6C8) and the backfire voices (FUN_002D0FE0 → FUN_00308B28).
@@ -1229,7 +1267,7 @@ impl GameAudio {
             speed = if t < 6.0 { (speed + 7.0 * dt).min(40.0) } else if t < 9.5 { speed - 3.0 * dt } else { 0.0 };
             // A scripted wall hit when the car stops at 9.5 s (impulse = 1400 kg × speed lost).
             let impacts = if 9.5 <= t && !hit { hit = true; vec![(1400.0 * before, false)] } else { Vec::new() };
-            game.update(Some(CarSoundState { speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, exhaust_fx: true, exhaust_outlets: 1, horn: false, drive: None, wheels: None, impacts }), dt);
+            game.update(Some(CarSoundState { speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, exhaust_fx: true, exhaust_outlets: 1, ability: None, horn: false, drive: None, wheels: None, impacts }), dt);
             pcm.extend(game.audio.render_offline(dt, rate));
         }
         let mut bytes = Vec::with_capacity(44 + pcm.len() * 2);

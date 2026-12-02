@@ -406,7 +406,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       physics steps (the game's player update order against the car step is not traced); the warp scale now slows the
       engine's clock and physics as App_UpdateWorld does, but the game's 1/60 s cap and catch-up sub-steps are the
       engine's fixed-step accumulator instead; the explosion / look-back warpers (+0x284 / +0x2C8) are not ported;
-      the camera FOV / distance values are computed but not fed to the chase camera; Agro's timer and Roar's drift test use the engine body's velocity and the ported wheel contacts.
+      the camera FOV / distance values are computed but not fed to the chase camera; the HUD sounds' manager
+      channel pause (FUN_00206880 / FUN_002068D8 on +0x48[ability index]) is not ported, and Agro / Roar start their
+      sounds on the active state with a value > 0 (the meter's own test) but stop on leaving it; Agro's timer and Roar's drift test use the engine body's velocity and the ported wheel contacts.
 - [ ] GU-51 Collision damage inputs (`Car::collide`, F-17): the summed impulse is Rapier's pair impulse after the
       step (the game's FUN_004A3B30 runs inside its contact callback); the upward-part exclusion assumes the owner
       +0x28 record's +0x12 / +0x10 flags and argument 7 are clear; a dynamic other body with zero mass in the engine
