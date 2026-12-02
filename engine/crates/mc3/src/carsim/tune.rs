@@ -123,6 +123,8 @@ pub struct CarTune {
     pub axle_front: Option<AxleTune>,
     pub axle_back: Option<AxleTune>,
     pub aero: AeroTune,
+    #[serde(default)]
+    pub nitro: Option<NitroTune>,
     /// Wrapper fields by offset (names not registered): +0x94 / +0x98 / +0x9C speed-dependent steering (FUN_002DD710).
     #[serde(rename = "W94", default)]
     pub w94: f32,
@@ -172,6 +174,23 @@ pub struct DriverTune {
     pub steer_rate: f32,
     pub handbrake_rate: f32,
     pub drift_rate: f32,
+}
+
+/// The nitro tune (`vehZone`, car-sim tune +0x80; abilities.md "Run-time object"). `n14` / `n18`: the FOV rise and
+/// fall times as FUN_002DA5C0 uses them (the keywords `FovOutTime` / `FovInTime` are not matched to offsets).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct NitroTune {
+    pub nitros_max: i32,
+    pub nitro_boost_exp: f32,
+    pub nitro_boost_amount: f32,
+    pub nitro_boost_time: f32,
+    #[serde(rename = "NitroFOV")]
+    pub nitro_fov: f32,
+    #[serde(rename = "N14")]
+    pub n14: f32,
+    #[serde(rename = "N18")]
+    pub n18: f32,
 }
 
 /// vehDamage (pack root +0xA0, registration 0x2D4FA8): the collision damage accumulator's limits (damage.md

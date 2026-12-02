@@ -106,6 +106,7 @@ impl Input {
             lookback: action("LOOKBACK", &[]),
             horn: action("HORN", &[]),
             in_zone: false,
+            nitro: action("NITRO", &[]),
         };
         // SHIFT_UP / SHIFT_DOWN press edges (FUN_0050B3A8) from the keyboard map (E / Q); the pad maps bind none.
         let (up, dn) = (action("SHIFT_UP", &[]), action("SHIFT_DOWN", &[]));
@@ -142,6 +143,7 @@ impl Input {
             c.lookback |= a("LOOKBACK") != 0.0;
             c.horn |= a("HORN") != 0.0;
             zone |= a("IN_ZONE") != 0.0;
+            c.nitro |= a("NITRO") != 0.0;
         }
         c.in_zone = zone && !self.zone_held;
         self.zone_held = zone;

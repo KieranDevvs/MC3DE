@@ -127,6 +127,17 @@ public static class VehiclePhysics
             Sub("AxleFront", 0x6C, Axle);
             Sub("AxleBack", 0x70, Axle);
             Sub("Aero", 0x74, Aero);
+            // The nitro tune (vehZone; car-sim tune +0x80, blended into the car's copy by FUN_002E2290): NitrosMax is the
+            // s16 at +0x00 (read by the reset FUN_002DA428), then the floats FUN_002DA5C0 reads (abilities.md).
+            int n = Ptr(car + 0x80);
+            if (n >= 0)
+                set["Nitro"] = new Dictionary<string, object>
+                {
+                    ["NitrosMax"] = (int)BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(n)),
+                    ["NitroBoostExp"] = F(data, n + 0x04), ["NitroBoostAmount"] = F(data, n + 0x08),
+                    ["NitroBoostTime"] = F(data, n + 0x0C), ["NitroFOV"] = F(data, n + 0x10),
+                    ["N14"] = F(data, n + 0x14), ["N18"] = F(data, n + 0x18),
+                };
             if (IsTag(arcade, ArcadeTag)) set["Arcade"] = Block(data, arcade, Arcade);
             return set;
         }

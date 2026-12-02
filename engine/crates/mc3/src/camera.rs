@@ -199,6 +199,8 @@ pub struct CameraInput {
     /// Arcade controller (owner +0x28) +0x10 ≠ 0. Nothing in the ported code sets it (vehicle-arcade.md §3), so the
     /// POV pitch target is 0 in free driving.
     pub arcade_hold: bool,
+    /// The nitro's camera value (car +0x180 → +0x18), added to the FOV (FUN_0051C7D0; FUN_0051AF28 for the POV).
+    pub nitro_fov: f32,
 }
 
 /// FUN_005A2370: move `cur` toward `target` by |error|·rate (quadratic inside `min`), with AppApp smoothing of
@@ -366,7 +368,7 @@ impl ChaseCamera {
         } else {
             self.pov_pitch = target;
         }
-        self.fov = p.ss_fov;
+        self.fov = p.ss_fov + car.nitro_fov;
         // Looking back (+0x144 == −1): ReverseOffset, the pitch negated and the yaw π − +0x18C (+0x18C = 0).
         let mut offset = if self.look_back { p.reverse_offset } else { p.offset };
         if let Some((front, back)) = car.wheel_z {
@@ -485,7 +487,7 @@ impl ChaseCamera {
         }
         let d = (t.dist_scale - 1.0) * k + 1.0;
         // FOV offset +0x154 = 0 and distance scale +0x158 = 1 (base reset 0x591048; no other writers).
-        self.fov = t.fov_min + (t.fov_max - t.fov_min) * k;
+        self.fov = t.fov_min + (t.fov_max - t.fov_min) * k + car.nitro_fov;
         let (far, near) = (t.dist_max * d, t.dist_min * d);
 
         // Hill pitch (FUN_00592158).

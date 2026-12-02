@@ -1239,9 +1239,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       with each car's own wheel tune (vehicle-physics.md); bikes' extra probes are traced but bikes are not run (V-09)
 - [ ] V-04 Handling parity tests against the PS2 (acceleration times, top speed, drift behaviour)
 - [ ] V-05 Nitrous, slipstream, burnout, wheelies/stoppies (bikes), two-wheel driving, hydraulics (started: the
-      nitrous object car +0x184, its fire test, burn and thrust are traced, vehicle-physics.md "Nitrous"; two-wheel
-      driving is the ported arcade lean (GU-17); nitrous charges only by drafting another vehicle (FUN_002E0B20), so
-      with no traffic / opponents in the engine yet it can never fire: the port waits for AI-02 / AI-03)
+      nitro is car +0x180 (`vehZone`, tune = car-sim tune +0x80, NitrosMax charges refilled by the car reset) and is
+      ported (`carsim::nitro`: NITRO fires a charge, the push along the car for NitroBoostTime, the chase camera's
+      FOV add; abilities.md "Run-time object"); the car +0x184 object traced in vehicle-physics.md "Nitrous" is the
+      slipstream turbo, which charges only by drafting another vehicle (FUN_002E0B20) and waits for AI-02 / AI-03;
+      two-wheel driving is the ported arcade lean (GU-17))
 - [ ] V-06 Special abilities: Agro, Roar, Zone (time slow)
 - [ ] V-07 Collisions with world, traffic, props, peds (no injuries), cops (partial: the car's hull bound against the
       city collision, and library props as bodies the car knocks over (W-04, GU-30); traffic, peds and cops open)

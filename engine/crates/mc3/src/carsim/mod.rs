@@ -12,3 +12,4 @@ pub mod car;
 pub mod arcade;
 pub mod surface;
 pub mod damage;
+pub mod nitro;

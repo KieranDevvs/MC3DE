@@ -10,7 +10,7 @@
 //! Common: [--backend vulkan|dx12|gl|metal] [--size 1280x720] [--msaa 1|4] [--render-scale 0.25..2] [--fxaa]
 //!         [--shot out.png]
 //!         [--simulate steps --throttle -1..1 --steer -1..1]   headless physics run (with --shot)
-//!         [--script "secs:throttle:steer[:hs[:stick_y]];..."] scripted controls for --simulate (h handbrake, s stunt)
+//!         [--script "secs:throttle:steer[:hsn[:stick_y]];..."] scripted controls for --simulate (h handbrake, s stunt, n nitro)
 //!         [--tune <dir>] tune folder (default <data>/../assets/tune)   [--switch city,time,weather] (with --shot)
 //! Variant hotkeys: 1-4 city (Atlanta, Detroit, San Diego, Tokyo), T time of day, Y weather.
 //! Audio: [--audio <dir>] (default <scene dir>/audio, from `mc3de audio`) [--mute]; M next track, N music on/off.
@@ -1404,6 +1404,7 @@ impl Game {
             let body = &world.physics.bodies[car.chassis];
             self.prev_pose = Some((body.translation(), *body.rotation()));
             self.prev_cam = self.chase.as_ref().map(|c| (c.render_position, c.forward()));
+            car.nitro_step(world, step_controls.nitro, PHYSICS_DT);
             car.update(world, step_controls, PHYSICS_DT);
             lap(1, &mut self.profile);
             // A shift press acts on one simulation step only (the game's edge test runs once per frame).
@@ -1819,7 +1820,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             t += num(0);
             let thr = num(1);
             // Flags: h handbrake, s stunt, c a CAM_UP press at the segment's first step, l LOOKBACK held.
-            segments.push((t, Controls { throttle: thr.max(0.0), brake: (-thr).max(0.0), steer: num(2), handbrake: flags.contains('h'), stunt: flags.contains('s'), stick_y: num(4), cam_up: flags.contains('c'), lookback: flags.contains('l'), ..Default::default() }));
+            segments.push((t, Controls { throttle: thr.max(0.0), brake: (-thr).max(0.0), steer: num(2), handbrake: flags.contains('h'), stunt: flags.contains('s'), stick_y: num(4), cam_up: flags.contains('c'), lookback: flags.contains('l'), nitro: flags.contains('n'), ..Default::default() }));
         }
     }
     let mut last_segment = usize::MAX;

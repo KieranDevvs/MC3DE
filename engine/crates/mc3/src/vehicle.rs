@@ -36,6 +36,8 @@ pub struct Controls {
     pub lookback: bool,
     /// HORN (action 17) held: FUN_002D1A78 on the vehicle audio (controls.md §3, bit 0x40).
     pub horn: bool,
+    /// NITRO (action 8) held: fires the nitro when it can (controls.md §3, flag 0x8).
+    pub nitro: bool,
     /// IN_ZONE pressed this frame (flag 0x800, 0x513BF0): toggles the special ability (FUN_00510D10).
     pub in_zone: bool,
 }
@@ -223,6 +225,8 @@ pub struct Car {
     /// The collision damage accumulator (FUN_002D41E8) and the body zones (`.damage`) it dents.
     pub health: Option<crate::carsim::damage::Health>,
     pub zones: Option<crate::carsim::damage::DamageState>,
+    /// The nitro (car +0x180, `vehZone`).
+    pub nitro: Option<crate::carsim::nitro::Nitro>,
 }
 
 impl Car {
@@ -368,6 +372,7 @@ impl Car {
                 finish_steer: None,
                 respawn: None,
                 health: sim.tune.damage.clone().map(crate::carsim::damage::Health::new),
+                nitro: sim.tune.nitro.clone().map(crate::carsim::nitro::Nitro::new),
                 zones: None,
                 sim: Some(sim),
                 sim_visual,
@@ -424,6 +429,7 @@ impl Car {
             respawn: None,
             health: None,
             zones: None,
+            nitro: None,
         })
     }
 
@@ -720,6 +726,10 @@ impl Car {
     }
 
     pub fn reset(&mut self, world: &mut World) {
+        // The car reset FUN_002DC090 refills the nitro (FUN_002DA428).
+        if let Some(n) = &mut self.nitro {
+            n.reset();
+        }
         if let Some((at, heading)) = self.respawn {
             if self.teleport(world, at, heading) {
                 return;
@@ -788,6 +798,7 @@ impl Car {
                 airtime: sim.airtime,
                 wheel_z: sim.wheels.first().zip(sim.wheels.last()).map(|(a, b)| (a.mount.z, b.mount.z)),
                 arcade_hold: false,
+                nitro_fov: self.nitro.as_ref().map_or(0.0, |n| n.fov),
             },
             None => crate::camera::CameraInput { pose: self.pose(world), speed: body.linvel().length(), aero_scale: 1.0, ..Default::default() },
         }
@@ -893,6 +904,33 @@ impl Car {
             }
         }
         out
+    }
+
+    /// The nitro for one simulation step (FUN_002DA5C0 runs once per 1/60 s frame, like the car step): NITRO fires it
+    /// when it can (the action's flag 0x8 → FUN_002DABC0 → FUN_002DA940; the slipstream turbo, which takes the
+    /// press first when it can fire, is not ported), then the update adds its push to the body before the car step
+    /// integrates the forces. Stuck (FUN_002DA4C8): no airtime (car vt+0x38) and the up row's y below 0.1.
+    pub fn nitro_step(&mut self, world: &mut World, fire: bool, dt: f32) {
+        let (Some(n), Some(sim)) = (self.nitro.as_mut(), self.sim.as_ref()) else { return };
+        let Some(body) = world.physics.bodies.get_mut(self.chassis) else { return };
+        let rot = glam::Mat3::from_quat(*body.rotation());
+        let stuck = sim.airtime <= 0.0 && rot.y_axis.y < 0.1;
+        if fire && n.can_fire(stuck) {
+            n.fire();
+            log::info!("nitro: fired, {} left", n.charges);
+        }
+        let down = sim.wheels.iter().filter(|w| w.on_ground).count() as f32;
+        let ratio = down / sim.wheels.len().max(1) as f32;
+        // FUN_0025FA00: transmission gear > 1 → 1, 1 (neutral) → 0, 0 (reverse) → −1.
+        let gear = match sim.trans.gear {
+            g if 1 < g => 1.0,
+            1 => 0.0,
+            _ => -1.0,
+        };
+        let f = n.update(dt, rot.z_axis, sim.tune.mass, ratio, gear, stuck);
+        if f != Vec3::ZERO {
+            body.add_force(f, true);
+        }
     }
 
     /// The damage path of the contact callback FUN_002D2CC8, per contact pair after the physics step: the response

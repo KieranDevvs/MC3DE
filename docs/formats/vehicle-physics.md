@@ -635,6 +635,9 @@ the wheel birth rules (FUN_001F6128 / FUN_001F6230; particles.md, "Wheel surface
 
 ## Nitrous (car +0x184; V-05)
 
+(This object is the **slipstream turbo**, the HUD's `slipstreamturbo` bar; the nitro proper is car +0x180, `vehZone`,
+abilities.md "Run-time object". The tune at "pack +0x84" is the car-sim tune's +0x84 sub-object.)
+
 Object built by the player-vehicle setup (0x50BF74: FUN_002E08A0(obj, a1 = owner +0xE8 …, owner, tune = pack +0x84 …),
 stored at car +0x184 at 0x50BF7C): +0x04 tune, +0x08 owner, +0x0C player index; state +0x10, +0x14, +0x1C, charge
 +0x24 (1 = full), firing byte +0x28, available byte +0x29.

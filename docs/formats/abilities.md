@@ -89,7 +89,13 @@ keywords next to them are its tune: `NitrosMax`, `NitroBoostExp`, `NitroBoostAmo
 the boost amount, T+0x0C the boost time, T+0x10 the FOV, T+0x14 / T+0x18 the FOV in / out times (which name goes
 with which offset is not confirmed: the registration was not found by string references), and +0x0E the charge cap
 (NitrosMax). The value +0x18 is the chase camera's FOV add (FUN_0051C7D0 adds car +0x180 → +0x18 to the FOV). No
-`tune/` file holds these keywords; the tune comes from the vehicle setup's argument +0x50 → +0x80 (not identified).
+`tune/` file holds these keywords: the tune is the car-sim tune's +0x80 sub-object (pack root +0xB4 / +0xB8 → +0x80;
+the setup's argument +0x50 is the car's blended car-sim tune, FUN_002E2290 lerping the sub-tunes too). 350Z stock:
+NitrosMax 1 (s16 at +0x00), exponent 2, amount 50, time 2.5 s, FOV 30, +0x14 1, +0x18 2; fully upgraded: 3 charges.
+All 94 car packs have one. The reset FUN_002DA428 (car reset FUN_002DC090, race setup 0x3E7B40) fills the charges
+to min(+0x10 = 100, NitrosMax); race checkpoints top them up (FUN_002DA470). The push's last factor FUN_0025FA00 is
+the gear sign (transmission gear > 1 → 1, neutral → 0, reverse → −1). Ported: `carsim::nitro` (exported as `Nitro`
+in the physics JSON; NITRO fires it; the chase camera adds its FOV value).
 The car +0x184 object (vehicle-physics.md "Nitrous", charged only by drafting) matches the HUD's `slipstreamturbo`
 bar: it is the slipstream turbo, and FUN_0051C7D0 adds its +0x14 to the FOV and scales the follow distance by its
 +0x18.
