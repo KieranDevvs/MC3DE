@@ -266,7 +266,9 @@ width for a wheel-arch clearance offset (half the width beyond the car part's +0
   not balance. A scan (2026-12-02) for functions reading at least four of the bike-only arcade offsets +0x44 /
   +0x48 / +0x4C / +0x70 / +0x78 as floats finds, in the vehicle range, FUN_002C4BE8 (audio), FUN_002D53E0 /
   FUN_002D8200 / FUN_002E16CC (known), FUN_002EE8B8 / FUN_002EEED0 (known, vehicle-physics.md) and the unidentified
-  FUN_002E5BC0, FUN_002EA4C0 and FUN_002F4788 (large VU-heavy functions, probably draw code; not yet read). The vehicle-model side caller (0x2F81FC in FUN_002F7F80) only adds 0.0025 (bike) or 0.05 (car) to a draw value
+  FUN_002E5BC0 (samples animation frames, FUN_00457BE0 ×20: the rider's pose), FUN_002EA4C0 (spawns the rider
+  ragdoll: a down ray, copies the bike matrix to a new body at +0x190, FUN_00444410, an orthonormalised frame) and
+  FUN_002F4788 (render states, FUN_0052E…; draw code). None of them balances the bike. The vehicle-model side caller (0x2F81FC in FUN_002F7F80) only adds 0.0025 (bike) or 0.05 (car) to a draw value
   at +0x108, nothing physical.
 - Pack root objects (tags): +0x30 vehCamShake (0x7A1CA8), +0x34 / +0x38 the stock / max car-sim tunes (0x7A1BB8),
   +0x3C / +0x40 the stock / max arcade tunes (0x7A1AF0), +0x44 the driver tune (0x7A1C78), +0x48 (0x7A2590); bikes
