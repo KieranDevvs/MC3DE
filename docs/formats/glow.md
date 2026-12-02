@@ -220,10 +220,19 @@ defaults 2 and 10), +0x9C intensity, +0x98 size scale, +0xA0 distance, +0xA4 dir
   Star geometry (pass 2): each glow draws two 6-vertex triangle strips (one per axis pair), centre C = entry +0x334
   with +0x35C added to y: C, C − A, C + B, C + A, C − B, C − A with UVs (0, ½), (1, ½), (0, 1), (1, ½), (0, 0),
   (1, ½); A = an axis × (+0x340 · `starScale`), B = a second axis × +0x378 (written to 0x6BDA38 / 0x6BDA48), the two
-  axis pairs being the camera axes (scratchpad 0x70000610..) carried through DAT_00615B2C / 30 / 34. The centre vertex
-  has the colour with its alpha, the outer five the same RGB with alpha 0 (GS colours halved), so each star fades
-  from its centre. Further passes use `fx_glowstar` +0x13C (and the cone / stripe textures) the same way; the
-  matrices DAT_00615B2C..34 and those passes are what remains before a port.
+  axis pairs being the camera right / up axes (scratchpad 0x70000610 / 0x70000620) rotated about the view axis
+  (0x70000630) by FUN_0023F8B8 with the static angles DAT_00615B2C = 0.1, DAT_00615B30 = 0.648 and DAT_00615B34 =
+  −0.609 rad (never written; the first strip uses the first angle, the second the second). The centre vertex has the
+  colour with its alpha, the outer five the same RGB with alpha 0 (GS colours halved), so each star fades from its
+  centre.
+  - Pass 3, entries with flag 1 clear and +0x376 set: point sprites with `fx_glowstar` (+0x13C): colour 0 ×
+    `starMultiply` × intensity, size +0x340 × `starScale`, position raised by +0x35C.
+  - Pass 4, entries with flag 8: point sprites with `fx_glowcone` (+0x138): colour 2 (+0x2F0) × `coneMultiply` ×
+    intensity, size +0x34C × `coneScale`, position raised by +0x364 (which the pass also adds to the entry's y).
+  - Pass 5: the far points queued by FUN_00251AA8 (positions +0xFB80, colours +0xF380, flags +0x11AC0) in one point
+    batch (FUN_0052CD60) with `fx_hlight_glow`.
+  Then the frame's counters reset and the blend state is restored. No pass binds `fxltglow_dry_weather` (+0x140) or
+  the stripe values here.
 Not traced: the manager's sprite draw
 (texture, size law, occlusion), the lights object's construction (which `glow_*` tags fill which group) and the two
 fades (headlights / tail lights on, braking).
