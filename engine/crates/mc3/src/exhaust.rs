@@ -43,7 +43,7 @@ impl EngineSmoke {
 
     /// One frame. `damage`: damage object +0x24 / MaxDamage; `speed`: car +0xB0.
     pub fn update(&mut self, car: Mat4, body_velocity: Vec3, speed: f32, damage: f32, dt: f32, rand: &mut GameRand) {
-        // Above 9/11 the game also stalls the engine (FUN_00263588; not ported). The damage object's +0x46 (its
+        // (Above 9/11 the game calls FUN_00263588, the "in fluid" getter, and drops the result.) The damage object's +0x46 (its
         // "damage out" state) suppresses the smoke; it is never set by the ported response, so it reads as clear.
         let mut on = 7.0 / 11.0 < damage;
         if on {

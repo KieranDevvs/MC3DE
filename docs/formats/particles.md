@@ -137,14 +137,14 @@ else that entry of the decal.pck root +0x80 list (FUN_002CC410); it becomes the 
 The per-car effect object (constructor 0x2ECF80) holds emitter instances of the car-effects library (FUN_002ED250,
 DAT_006162C0): +0x2C exhaust smoke, +0x30 backfire (library +0x58), +0x34 nitro, +0x38 nitro puff, +0x1C engine fire
 (library +0x4C), +0x20 engine smoke (+0x50), +0x24 engine sparks (+0x54), +0x28 (+0x48). Engine smoke: on while the
-damage object's +0x24 is above 0.6363636 × MaxDamage (above 0.8181818 FUN_00263588 also stalls the engine) and its
-+0x46 is clear; then the timer +0x6C (3.0 from DAT_006162C4) falls by dt, wraps from below −3.5 (DAT_006162C8) back
+damage object's +0x24 is above 0.6363636 × MaxDamage (the 0.8181818 branch only calls FUN_00263588, the
+"in fluid" getter car +0x0C & 1, and drops its result) and its +0x46 is clear; then the timer +0x6C (3.0 from DAT_006162C4) falls by dt, wraps from below −3.5 (DAT_006162C8) back
 to 3.0, and smoke only spawns while it is ≥ 0 (3 s on, 3.5 s off). Count per frame: f = max(speed·dt / max(the tune's
 RadiusBirth.x, 0.05), 1), ⌊f⌋ plus a carried fraction (+0x64); below 5, the tune's Life is scaled by (5 − f); the
 tune's Velocity gets the body velocity added; the particles spawn at the engine bone `engine_smk_<k>` (model table
 +0x3154 / +0x3158 picked by effect byte +0x94; −1 → car +0xC4 + (0, 2, 0)), stepped back along the frame's motion.
 The fire / sparks branch (car +0x18 = 2, the wreck) also drives an engine light (library instance +0x160..+0x178).
-Ported: the smoke (`exhaust::EngineSmoke`); not the stall, fire, sparks or light.
+Ported: the smoke (`exhaust::EngineSmoke`); not the fire, sparks or light.
 
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)
 
