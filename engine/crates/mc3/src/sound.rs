@@ -131,7 +131,7 @@ fn build_tone_set(b: &mut NamedBank, index: usize, sequenced: bool, depth: u32) 
                 // 0, 12 or 13, below 15), so the output amplitude is the square of both.
                 let scale = (snd.volume as f32 / 127.0 * t.volume as f32 / 127.0).powi(2);
                 let pan = mc3_audio::pan_gains(t.pan as f32).map(|g| g * g.abs());
-                Some(ToneVoice { sound, scale, pan, adsr: t.adsr, voice: None })
+                Some(ToneVoice { sound, scale, pan, pan_deg: t.pan, adsr: t.adsr, voice: None })
             })
             .collect();
         return ToneSet { tones, seq: None, mix: 2 };
@@ -353,6 +353,36 @@ impl Sequenced {
     }
 }
 
+thread_local! {
+    /// The pan (degrees) the plays issued now carry: the listener-relative pan of the source being updated
+    /// (FUN_003C8838 sends trunc(p · 90), +360 below 0), 0 for unpositioned sounds.
+    static PLAY_PAN: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
+}
+
+fn play_pan() -> i32 {
+    PLAY_PAN.with(|c| c.get())
+}
+
+/// FUN_0044B270's pan value for mode 0: u = the unit direction from the listener to the source, p = u · the
+/// listener's right axis (−1 left … 1 right), folded to 2 − p when the source is behind (u.z·r.x − u.x·r.z > 0),
+/// so 1 … 3 runs right … behind … left; 0 at the listener.
+pub fn listener_pan(listener: glam::Vec3, right: glam::Vec3, source: glam::Vec3) -> f32 {
+    let d = source - listener;
+    let len = d.length();
+    if len <= 1e-6 {
+        return 0.0;
+    }
+    let u = d / len;
+    let p = u.dot(right);
+    if 0.0 < u.z * right.x - u.x * right.z { 2.0 - p } else { p }
+}
+
+/// FUN_003C8838: the play pan in degrees, trunc(p · 90) (+360 when p < 0).
+pub fn play_pan_degrees(p: f32) -> i32 {
+    let d = (p * 90.0) as i32;
+    if p < 0.0 { d + 360 } else { d }
+}
+
 /// A SCREAM sound as mixer voices: the tones it starts together, or (`seq`) its grain program run by the sequencer.
 struct ToneSet {
     tones: Vec<ToneVoice>,
@@ -381,6 +411,8 @@ impl ToneSet {
         if let Some(s) = &mut self.seq {
             s.level = (volume, gain, pitch);
             if !s.playing(audio) {
+                // The play's pan base is the EE pan (SNDSCRM 0x4002).
+                s.pan_offset = play_pan();
                 s.start(audio);
             }
             s.advance(audio, volume, gain, pitch);
@@ -390,7 +422,10 @@ impl ToneSet {
             let amp = Self::amp(volume, gain, t.scale);
             match t.voice {
                 Some(v) if audio.set(v, amp, pitch, t.pan) => {}
-                _ => t.voice = Some(audio.play_mixed(&t.sound, Group::Effects, self.mix, amp, pitch, t.pan, Some(t.adsr))),
+                _ => {
+                    t.pan = mc3_audio::pan_gains((t.pan_deg + play_pan()) as f32).map(|g| g * g.abs());
+                    t.voice = Some(audio.play_mixed(&t.sound, Group::Effects, self.mix, amp, pitch, t.pan, Some(t.adsr)));
+                }
             }
         }
     }
@@ -445,7 +480,11 @@ impl ToneSet {
 struct ToneVoice {
     sound: Sound,
     scale: f32,
+    /// The gains it plays at: the tone's pan plus the play pan at its start (bank sounds keep their start pan:
+    /// SNDSCRM's pan update 0x400C is a no-op entry, audio.md "Positional voices").
     pan: [f32; 2],
+    /// The tone's own pan (degrees).
+    pan_deg: i32,
     /// The SPU2 envelope it keys on with (tone +0x0A / +0x0C).
     adsr: Adsr,
     voice: Option<VoiceId>,
@@ -980,6 +1019,8 @@ pub struct CarSoundState {
     pub throttle: f32,
     /// Distance from the listener (camera) to the car, in metres.
     pub listener_distance: f32,
+    /// The car's pan value from the listener ([`listener_pan`]).
+    pub listener_pan: f32,
     /// Engine/drivetrain state from the ported car simulation, when it drives the car.
     pub drive: Option<DriveState>,
     /// Per-wheel tyre inputs from the ported simulation (skid +0x168, suspension, contact +0x171).
@@ -1138,6 +1179,13 @@ impl GameAudio {
     }
 
     pub fn update(&mut self, car: Option<CarSoundState>, dt: f32) {
+        // The car's sounds start with its listener-relative pan; everything else plays centred.
+        PLAY_PAN.with(|c| c.set(car.as_ref().map_or(0, |c| play_pan_degrees(c.listener_pan))));
+        self.update_inner(car, dt);
+        PLAY_PAN.with(|c| c.set(0));
+    }
+
+    fn update_inner(&mut self, car: Option<CarSoundState>, dt: f32) {
         // FUN_00206980: every event in state 0 / 1 advances (FUN_0020A0F8), then each group whose events report a
         // change takes the product of their factors times its base (1.0): volume clamped to 0..1 (FUN_002086E8), pitch
         // to 0..2 (FUN_00208720); a group nobody reports keeps its last values.
@@ -1326,7 +1374,7 @@ impl GameAudio {
             speed = if t < 6.0 { (speed + 7.0 * dt).min(40.0) } else if t < 9.5 { speed - 3.0 * dt } else { 0.0 };
             // A scripted wall hit when the car stops at 9.5 s (impulse = 1400 kg × speed lost).
             let impacts = if 9.5 <= t && !hit { hit = true; vec![(1400.0 * before, false)] } else { Vec::new() };
-            game.update(Some(CarSoundState { speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, exhaust_fx: true, exhaust_outlets: 1, ability: None, horn: false, drive: None, wheels: None, impacts }), dt);
+            game.update(Some(CarSoundState { speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, listener_pan: 0.0, exhaust_fx: true, exhaust_outlets: 1, ability: None, horn: false, drive: None, wheels: None, impacts }), dt);
             pcm.extend(game.audio.render_offline(dt, rate));
         }
         let mut bytes = Vec::with_capacity(44 + pcm.len() * 2);
@@ -1372,6 +1420,19 @@ impl GameAudio {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn listener_pan_folds_behind() {
+        use glam::Vec3;
+        let (l, right) = (Vec3::ZERO, Vec3::X);
+        assert!(listener_pan(l, right, Vec3::new(0.0, 0.0, -10.0)).abs() < 1e-6, "ahead");
+        assert!((listener_pan(l, right, Vec3::new(10.0, 0.0, 0.0)) - 1.0).abs() < 1e-6, "right");
+        assert!((listener_pan(l, right, Vec3::new(0.0, 0.0, 10.0)) - 2.0).abs() < 1e-6, "behind");
+        assert!((listener_pan(l, right, Vec3::new(-10.0, 0.0, 0.1)) - 3.0).abs() < 1e-2, "left, just behind");
+        assert_eq!(play_pan_degrees(1.0), 90);
+        assert_eq!(play_pan_degrees(-0.5), 315);
+        assert_eq!(play_pan_degrees(2.0), 180);
+    }
 
     #[test]
     fn playlist_picks_like_the_game() {
