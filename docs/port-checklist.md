@@ -363,8 +363,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       circle overlaps circle 1 of a view region, traffic.md "Spawn road lists"; the regions' radii are not traced)
       uses the traced default radii (FUN_00500E50: spawn circle 1 = 275 m, despawn outside circle 2 = 350 m, FUN_0022EA50) centred 75 m ahead of the view (1.5 × region +8 = 50 from the per-frame view update 0x317EA4; the view is the player car or fly camera, the game's view matrix not identified); the mode presets (FUN_00502D78 callers: 145/175/210, 125/175/310, 55/105/120 by city index when a mode +4 = 7, 45/95/100, 135/175/210) are not applied and takes the roads from the routing cells; obstacle search is ported (FUN_00225450 / FUN_002251B0, traffic.md "Obstacles") with the look-ahead point of FUN_00226730 (max(5, 0.625 v) ahead; edges with flag 0x10 use untraced FUN_0022A848 / FUN_0022A8D0, the heading stands in) and only at traffic cars (the player car and other grid objects not yet); spawn clearance
       is straight-line to the player and other cars (the along-edge measure and FUN_0023D898 sweep not ported; the
-      view test of FUN_0021BC88 not ported); the run-time edge count is one per car (edge +0x06 counts × 10 in the
-      game's test); the t carry-over at an edge end is in metres (+0x140 not traced); the heading is the curve
+      view test of FUN_0021BC88 not ported);  the t carry-over at an edge end is in metres (+0x140 not traced); the heading is the curve
       tangent (the trailing-point heading of FUN_00225C98 not ported); va_bus_t's missing tune uses SpeedCoeff 1;
       update levels ported (manager +0x158..+0x164: 50 / 100 / 200 / 225 m, traffic.md "Update levels") with the second round-robin group limited like the first (its limit argument not pinned down); the pair-mode signal group that starts green
 - [x] GU-37 Reflect texgen V sign: resolved 2026-12-02. Program 14's clip space is mem 4..7 × 12..15, the same

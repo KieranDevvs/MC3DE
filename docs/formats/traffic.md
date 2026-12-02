@@ -217,6 +217,16 @@ active-car limit is 1000 with one player (in effect the pools, 33–51 cars) and
 0 None, 1 Low, 2 Medium, 3 High, 4 Default; `.rinf` race files carry `AmbientDensity` (parsed at 0x4B8244); how
 they reach the spawner is not traced.
 
+## Occupancy (traced 2026-12-02)
+
+FUN_00223A90 (a car joins an edge) adds the car's length 2 · pool +0x268 × 10 to **edge +0x06 (decimetres)** and
+the length to **road +0x24** (FUN_00504250); FUN_002239F0 (it leaves) subtracts both, the edge value not below 0
+(FUN_00504260). Road +0x28 = the sum of the road's edge lengths × road +0x20 (0.08), recomputed by FUN_00504288 when
++0x20 is set (FUN_005041F0). So the spawner's tests are lengths: a road takes a car only while +0x28 − +0x24 ≥ the
+car's length, an edge only while its occupied metres < length × 0.08, and the next edge (FUN_00224D70) is the one
+with the most free metres. Ported. On edges with flag 0x10 the look-ahead point is on the car's own cubic (+0x110 ..
++0x13C, FUN_0022A848; FUN_0022A8D0 keeps y for flag 1), the same storage as the lane-change transition.
+
 ## Lane changes (traced 2026-12-02)
 
 **Decision FUN_0021D268** (on the manager's round-robin share, +0xA8 = 0.1 of the cars per frame): a car on the

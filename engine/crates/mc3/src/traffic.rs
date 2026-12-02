@@ -148,7 +148,10 @@ pub struct CityTraffic {
     road_area: Vec<usize>,
     cars: Vec<Car>,
     /// Edge +0x06 at run time: the cars on each edge.
-    edge_cars: Vec<u16>,
+    /// Edge +0x06 at run time: the length of the cars on each edge in decimetres (FUN_00223A90 adds 2 · pool +0x268
+    /// × 10, FUN_002239F0 subtracts it, not below 0), and road +0x24: the length of the cars on each road in metres.
+    edge_occupied: Vec<i16>,
+    road_occupied: Vec<f32>,
     signal_state: Vec<u8>,
     controllers: Vec<Controller>,
     held: Vec<bool>,
@@ -222,7 +225,8 @@ impl CityTraffic {
             let radius = (half_length * half_length + half_width * half_width).sqrt();
             models.push(TrafficModel { name: row.name.clone(), scene, base, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size, first_slot });
         }
-        let edge_cars = vec![0; graph.edges.len()];
+        let edge_occupied = vec![0; graph.edges.len()];
+        let road_occupied = vec![0.0; graph.roads.len()];
         let signal_state = graph.signals.iter().map(|s| s.state).collect();
         let controllers = graph
             .controllers
@@ -231,7 +235,7 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { graph, models, density, road_area, cars, edge_cars, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, lane_changes: 0 }))
+        Ok(Some(CityTraffic { graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, lane_changes: 0 }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
@@ -368,8 +372,8 @@ impl CityTraffic {
         let mut change = LaneChange::new(here, h, p1, self.tangent(lane, target));
         change.target_t = target;
         let old = c.edge as usize;
-        self.edge_cars[old] = self.edge_cars[old].saturating_sub(1);
-        self.edge_cars[lane as usize] += 1;
+        self.detach(i, old as u16);
+        self.attach(i, lane);
         let c = &mut self.cars[i];
         c.edge = lane;
         c.next = lane_next;
@@ -534,6 +538,12 @@ impl CityTraffic {
         if n == 0 {
             return false;
         }
+        // FUN_0021B980: a road whose capacity (+0x28 = the sum of its edge lengths × +0x20, FUN_00504288) minus its
+        // occupied length (+0x24) is under one car length (2 · pool +0x268) takes no car.
+        let capacity: f32 = r.edges.iter().map(|&e| self.graph.edges[e as usize].length()).sum::<f32>() * ROAD_DENSITY;
+        if capacity - self.road_occupied[road as usize] < 2.0 * self.models[pool].half_length {
+            return false;
+        }
         let first = self.rand.next() as usize % (n + 1);
         for k in 0..n {
             let edge = r.edges[(first + k) % n];
@@ -544,7 +554,8 @@ impl CityTraffic {
             if (r.kind == 4 || r.kind == 5) && e.right_lane().is_none() && e.left_lane().is_some() {
                 continue;
             }
-            if self.edge_cars[edge as usize] as f32 >= e.length() * ROAD_DENSITY {
+            // FUN_0021B980: edge +0x06 × 0.1 < length × road +0x20.
+            if self.edge_occupied[edge as usize] as f32 * 0.1 >= e.length() * ROAD_DENSITY {
                 continue;
             }
             let radius = self.models[pool].radius;
@@ -586,7 +597,7 @@ impl CityTraffic {
         c.last = self.clock;
         c.level = 0;
         c.lane = None;
-        self.edge_cars[edge as usize] += 1;
+        self.attach(slot, edge);
         self.pose(slot);
         true
     }
@@ -604,7 +615,7 @@ impl CityTraffic {
             .clone()
             .filter(|&k| usable(k))
             .max_by(|&a, &b| {
-                let free = |k: u16| self.graph.edges[k as usize].length() * ROAD_DENSITY - self.edge_cars[k as usize] as f32;
+                let free = |k: u16| self.graph.edges[k as usize].length() * ROAD_DENSITY - self.edge_occupied[k as usize] as f32 * 0.1;
                 free(a).total_cmp(&free(b))
             })
             .or_else(|| range.clone().find(|&k| self.graph.edges[k as usize].flags & 0x20 == 0))
@@ -628,9 +639,27 @@ impl CityTraffic {
         c.position = p - dir * axle;
     }
 
+    /// FUN_00223A90: the car's length onto the edge (+0x06, decimetres) and its road (+0x24, FUN_00504250).
+    fn attach(&mut self, i: usize, edge: u16) {
+        let len = 2.0 * self.models[self.cars[i].pool].half_length;
+        let e = edge as usize;
+        self.edge_occupied[e] = self.edge_occupied[e].wrapping_add((len * 10.0) as i16);
+        self.road_occupied[self.graph.edges[e].road as usize] += len;
+    }
+
+    /// FUN_002239F0: the car's length off the edge (clamped at 0) and its road (FUN_00504260).
+    fn detach(&mut self, i: usize, edge: u16) {
+        let len = 2.0 * self.models[self.cars[i].pool].half_length;
+        let e = edge as usize;
+        let v = self.edge_occupied[e].wrapping_add((-len * 10.0) as i16);
+        self.edge_occupied[e] = v.max(0);
+        let road = self.graph.edges[e].road as usize;
+        self.road_occupied[road] -= len;
+    }
+
     fn remove(&mut self, i: usize) {
         let e = self.cars[i].edge as usize;
-        self.edge_cars[e] = self.edge_cars[e].saturating_sub(1);
+        self.detach(i, e as u16);
         self.cars[i].active = false;
     }
 
@@ -796,8 +825,8 @@ impl CityTraffic {
             };
             // The remainder carries onto the next edge in metres (GU-38: +0x140's scale).
             let rest = (nt - 1.0) * self.graph.edges[edge as usize].length();
-            self.edge_cars[edge as usize] = self.edge_cars[edge as usize].saturating_sub(1);
-            self.edge_cars[next as usize] += 1;
+            self.detach(i, edge);
+            self.attach(i, next);
             nt = rest / self.graph.edges[next as usize].length().max(1e-3);
             let after = self.next_edge(next);
             let c = &mut self.cars[i];
