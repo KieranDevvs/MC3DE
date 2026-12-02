@@ -36,5 +36,17 @@ prefix (FUN_004B69C0 on DAT_00619AF4: `BA` US, `BE` Europe, `BI` Japan) + the pr
 the profile name, not traced), at most 32 characters: e.g. `BESLES-53717<name>` on this PAL disc. The front end also
 sets the fixed name `startsaving` (0x654CAA, 0x34FF34).
 
+**Files and writes (traced 2026-12-02).** The card module's file path FUN_00237498(index) is `/<dir>/` + the
+directory name again for index 0, or `file` + two digits for index n (e.g. `file01`). Reads and writes go through
+libmc RPCs: 1 GetInfo (0x543350), 3 Close (0x542D68), 6 Write (0x5430B8), 0x0D GetDir (0x5434D0), 0x0F Delete
+(0x5436F8), 0x10 Format (0x543628), 0x11 Unformat (0x543830), 0xFE init (0x542958), with Sync 0x543230. A request
+FUN_002359B8(index, buffer, size) queues a write (module state 40), FUN_00235A18(index, buffer, size) a read (state
+50), when the module is idle (DAT_00615A48 = 0) and a card is present; the steps write the buffer with FUN_00237A60
+(and `icon.sys`, 964 bytes from 0x70F460, with FUN_00237A60 at 0x236064).
+- **The career save** (0x1B03E4, after SaveCareerData's submit): file index 0 (`/<dir>/<dir>`), the manager's buffer
+  at +0x10, **0x18AD4 = 101,076 bytes**.
+- **A second file** (0x1B0EEC): index 1 (`file01`), 16,506 bytes from 0x6BEC88 (its owner not identified yet; the
+  race-editor save or the options are candidates). Reads mirror these at 0x1AFE78, 0x1B0868, 0x1B08A4, 0x1B1184.
+
 Open: the manager's state machine and its job handlers (the card file names, the career buffer at manager +0x29454 and its layout, any
 checksum), the options block, and the race-editor save.
