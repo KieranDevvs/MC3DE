@@ -156,7 +156,7 @@ FUN_0023D898 (radius pool +0x268 + manager +0xA4), anything else by straight-lin
 when a distance is below pool +0x270 + the object's radius (its +0x20 vt+0x14) + manager +0xA4 (50.0). The swept test FUN_0023D898(a, b, c, d, P, dir, Q, side) is a 2-D rectangle
 overlap (corners of each inside the other, then the edges, FUN_0023D3C8) of a box at P with half extents a / 2 along
 dir and b / 2 across and one at Q with c / 2 along `side` and d / 2 across; the caller passes a = pool +0x268 +
-manager +0xA4, b = pool +0x264 and (c, d) = the object's half width and half length, all halved again. A traffic car
+manager +0xA4, b = pool +0x264 and (c, d) = the object's (e1, e0) = (half length along its forward +0x18, half width), all halved again. A traffic car
 behind the spawn point on the same edge always blocks it (the signed distance is negative). Ported.
 **Start FUN_0021C6B0(t, manager, slot, pool, edge, random byte):** takes a free car of the pool
 (FUN_00220BB8(pool +0x5C, slot)), and FUN_00224748(t, car, edge, byte) puts it on the edge; returns its index
@@ -286,8 +286,9 @@ capped at 40, and the grid is searched along the direction (FUN_004FF1D8 beyond 
 car). **FUN_00225648** keeps the last obstacle (+0xC4) while still accepted, else takes the accepted object with the
 smallest distance, starting from L². **FUN_002251B0(w, car, dir, object, best):** objects of type 3 are ignored (type
 4 only counts with car +0xB4's +4 → +0x84 set); the object must be within 5 m in height, ahead (f = (dx, dz) · dir > 0)
-with f² < best, and laterally within w + |dir · side| · e0 + |dir × side| · e1, where side is the object's +0x18
-axis and (radius, e0, e1) come from its vt+0x14 (for a traffic car the half length and half width); then best = f².
+with f² < best, and laterally within w + |dir · side| · e0 + |dir × side| · e1, where the object's +0x18 axis
+is its forward and (radius, e0, e1) come from its vt+0x14 (traffic car 0x5BB238: e0 = +0x264 half width, e1 = +0x268
+half length, returns +0x270); then best = f².
 The braking step uses that f and the radius.
 
 ## Spawn road lists (the graph's +0x5C object, traced 2026-12-02)
