@@ -6,8 +6,11 @@
 //! run from the same frame: the smoke from a random carry that fades out with speed, the flames from the flame timer
 //! the backfire trigger keeps (`engine_sound::Backfire`, read one frame late, GU-53).
 //!
-//! Not ported: the outlet tables' side-exhaust selection (`UseSideExhaust`),
-//! the nitrous colour (the emitter's colour argument; GU-53) and the VU sprite program's exact quad (GU-53).
+//! The nitro emitter's `ColorBirth` RGB is the car's nitrous colour (FUN_002ED808's colour argument: car +0x304 →
+//! +0x1340, FUN_002C6648), its alpha kept.
+//!
+//! Not ported: the outlet tables' side-exhaust selection (`UseSideExhaust`) and the VU sprite program's exact quad
+//! (GU-53).
 
 use crate::particles::{Emitter, Ptx, Sprite};
 use crate::sound::GameRand;
@@ -39,6 +42,12 @@ pub struct ExhaustFx {
 }
 
 impl ExhaustFx {
+    /// The nitrous colour written into the nitro emitter's `ColorBirth` (+0xB0..+0xB8) before its spawns.
+    pub fn set_nitro_color(&mut self, rgb: [f32; 3]) {
+        let c = &mut self.nitro.ptx.color_birth;
+        (c.x, c.y, c.z) = (rgb[0], rgb[1], rgb[2]);
+    }
+
     /// The outlets for the car's rear bumper (carcfg `RearBumperIdx`): `b<idx>_exhaust0/1`, else `carexhaust0/1`.
     pub fn outlets_for(tags: &[(String, [f32; 12])], rear_bumper: i32) -> Vec<Outlet> {
         let pick = |prefix: String| -> Vec<Outlet> {

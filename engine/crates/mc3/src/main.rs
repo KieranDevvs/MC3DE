@@ -857,8 +857,26 @@ impl Game {
                 let fx = exhaust::ExhaustFx::new(outlets, ptx("exhaustsmoke.ptx")?, ptx("exhaustbackfire.ptx")?, ptx("exhaustnitro.ptx")?, ptx("exhaustnitropuff.ptx")?);
                 Ok(Some((fx, (img.width(), img.height(), img.into_raw()))))
             };
+            // The nitrous colour (0x2C70EC..0x2C7164 → car +0x304 +0x1340): `NitrousColor` −1 / 255 → the colour wheel
+            // at (NitrousCustomX, NitrousCustomY) with value 1 (unclamped); otherwise that entry of the decal.pck root
+            // +0x80 list (FUN_002CC410).
+            let nitrous_color = || -> Result<Option<[f32; 3]>> {
+                let Some(cfg) = cfg.as_ref() else { return Ok(None) };
+                let idx = cfg.f32("NitrousColor", 0.0) as i32;
+                if idx == 255 || idx == -1 {
+                    return Ok(Some(mc3_assets::vinyl::color_wheel(cfg.f32("NitrousCustomX", 128.0), cfg.f32("NitrousCustomY", 128.0), 1.0, false)));
+                }
+                let dir = assets.join("resources").join("vehicle");
+                let packs = mc3_assets::vinyl::VinylPacks::new(std::fs::read(dir.join("decal.pck"))?, std::fs::read(dir.join("decal.ppf"))?)?;
+                Ok(packs.color_list(0x80)?.colors.get(idx as usize).map(|c| [c.0[0], c.0[1], c.0[2]]))
+            };
             match load_exhaust() {
-                Ok(Some((fx, tex))) => {
+                Ok(Some((mut fx, tex))) => {
+                    match nitrous_color() {
+                        Ok(Some(c)) => fx.set_nitro_color(c),
+                        Ok(None) => {}
+                        Err(e) => log::warn!("nitrous colour: {e:#}"),
+                    }
                     log::info!("exhaust: {} outlets", fx.outlets.len());
                     game.exhaust = Some(fx);
                     game.exhaust_texture = Some(tex);

@@ -127,7 +127,10 @@ tags are named node records `{ ptr name, bone + 1, ptr }` in the car's geometry 
 114 / 115 `exst0/1` at (±0.40, 0.257, 2.098), turned π about y; the exporter writes every tag's rest frame to
 `extras.mc3.exhaust`). Smoke and flames turn only the tune's Velocity (+0x64) into the outlet frame and add the
 body velocity; the nitro emitters also turn VelocityVar (+0x70). Ported: all four emitters (`exhaust.rs`; GU-53),
-the flame count per outlet now taken from the car's outlets for the backfire timer too.
+the flame count per outlet now taken from the car's outlets for the backfire timer too. The colour argument of FUN_002ED6C8 is
+car +0x304 → +0x1340 (FUN_002C6648), set at 0x2C70EC..0x2C7164 from the runtime customisation byte +13
+(`NitrousColor`): −1 → FUN_00326D88(byte +40, +41, 1, unclamped) with alpha byte +42 / 100 (`NitrousCustomX/Y/A`),
+else that entry of the decal.pck root +0x80 list (FUN_002CC410); it becomes the nitro emitter's `ColorBirth` RGB.
 
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)
 

@@ -398,8 +398,7 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-53 Exhaust nitro sprites (`exhaust.rs`, R-18): the emitters, outlets, spawn counts and texture are traced;
       interim: the VU sprite program (FUN_0031E7D8 / FUN_0031EA20) is not traced, so each sprite is a camera-facing
       quad of ±radius.x × ±radius.y turned by its angle in the view plane; the colour slot (+0x50) is drawn GS-halved
-      like the other immediate-mode draws; the emitter's colour argument (the nitrous colour, FUN_002ED6C8 param 2)
-      is not traced, so the tune's own colours are used; side exhausts (`UseSideExhaust`) are not selected; the
+      like the other immediate-mode draws; side exhausts (`UseSideExhaust`) are not selected; the
       flame particles start from the audio side's flame timer (`Backfire::flame_drawn`) one frame late, and the
       smoke's random draw is an extra draw on the shared seed next to the audio's.
 - [ ] GU-52 Ability gauge timing (`mc3::ability`, X-10): the update runs once per rendered frame before the frame's
