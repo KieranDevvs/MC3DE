@@ -232,6 +232,23 @@ FUN_005B3EB0, vtable 0x630F48) plans through it (vt+0x2C), and its result goal (
 by 0.18 / d within 6 m (FUN_004092B8 → vt+0x1C). A second spline +0xB04 handles leaving the corridor (+0x384,
 +0xB0A). Not traced yet: the corridor and spline classes (0x5A8000..0x5B4000).
 
+**Stuck reactions** (FUN_003FD2A0 / FUN_003FD3F0):
+- The stuck timer +0x164 grows while the vehicle record's move object (+0x44) is idle: +0x3C ≠ 16, no move
+  running (+0x78 / +0x80 = 0).
+- From 0.75 s, with a 30 s cap, FUN_003FD3F0 rolls a chance by the current move kind (the table DAT_00618ADC +0xC,
+  indexed by +0x3C). The base chance is 5 %:
+  - 2.5 % when FUN_003FD2F8 against another car is negative and the timer is below 1.5 s;
+  - 0 when the move cannot be used;
+  - kinds 1 / 2 need the heading 0.98 aligned;
+  - kinds 4 / 6 / 11 always roll;
+  - kind 9 only for a positive FUN_003FD2F8.
+- A hit runs action 7 or 8: path +0x133 = 1 or −1. FUN_004032A8 hands it to the driver (+0x11B, through
+  FUN_003FB948, which also clears the timer). The driver (FUN_00417300 flags 0x10 / 0x20) calls FUN_002DB6A0(move
+  object, the sign): when FUN_002DB4C0 allows it, FUN_002DB190 starts the move (+0x78 = the move, +0x30 = the
+  direction).
+- These are the vehicle's special moves (hydraulics, V-05), not ported. A stuck opponent relies on the stall
+  respawn instead.
+
 **Corridor and spline classes** (0x5AA938..0x5B6000: 81 functions; port pending, GU-54):
 - The navigator holds two corridors at +0x388 / +0x744 (FUN_005AA938; vtable 0x636518, secondary 0x636500). Each
   keeps 0x10-byte cells of two edge points (left x / z, right x / z, FUN_005A8CD0) from +0x10, the cell count at
