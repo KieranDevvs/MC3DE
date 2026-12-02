@@ -181,6 +181,19 @@ speed × dt × pool +0x278 (mod 128) unless flag 0x8 of +0x152; on the graph FUN
 the edge (and onto the next) and FUN_00226650 poses the car (+0xD0 = 1: FUN_002258F0 / FUN_002261F0); then
 FUN_002276F0 / FUN_00227938 and the sound / render handle (+0x38).
 
+**Driving constants.** The traffic init at 0x22DB30 copies static values (0x6157EC..0x61580C, mph in m/s) to the
+globals the driving code reads: DAT_006B9EB0 = 3.0 (gap margin, m), 6B9EB4 = 1.0, 6B9EB8 = 0.2, **6B9EBC = 0.22352
+(0.5 mph: speeds below it become 0; a new car starts at 4 × this = 0.894 m/s)**, 6B9EC0 = 44.704 (100 mph),
+6B9EC4 = 2.68224 (6 mph/s), **6B9EC8 = −1.78816 (−4 mph/s) and 6B9ECC = −35.7632 (−80 mph/s)**; 0x6157F8 = 20.0 is
+not copied there. Derived: DAT_006B7BC8 = −0.5 · 44.704 / −35.7632 = 0.625, DAT_006B7BC0 = 2 √12.7333.
+**Braking FUN_00225750(d², dt, car, obstacle):** with an obstacle (+0xC4) of radius r (its vt+0x14) at squared
+distance d², a near car (level ≤ 1) within (pool +0x270 + r)² first asks FUN_002297B8 whether to ignore it; otherwise
+flag +0x159 = 1, and for a moving car the free gap g = √d² − pool +0x270 − r − 3.0 gives the deceleration
+a = −v² / (2 g) when g > 1, else −35.7632; a below −1.78816 is applied (clamped at −35.7632, braking flag set):
+v += a · dt, and v < 0.22352 → 0. Gentler decelerations are left to the cruise control (FUN_00225A08 / FUN_00225C98,
+not traced). **Obstacle FUN_00225648:** keeps the previous obstacle (+0xC4) while FUN_002251B0 still accepts it
+(and it is not type 4), else scans the 3 × 3 grid cells for the first object FUN_002251B0 accepts.
+
 **Limits.** DAT_00619B10 is the session: +0x50 the local player count, +0x108 the network-game flag
 (FUN_004B7218, audio.md / camera.md), +0x08 a mode (2 selects the +0x70 / +0x7C entries; not identified). So the
 active-car limit is 1000 with one player (in effect the pools, 33–51 cars) and 56 with two; 76 / 50 in mode 2;
