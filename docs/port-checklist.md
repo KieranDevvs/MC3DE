@@ -122,7 +122,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       the arcade pivots use r = P − body position; `CarSim::cg_offset` is that pivot and Rapier's centre of mass. The
       tyre / damper moments are taken about the instance position + R·CenterOfMass, as FUN_00269E48 computes the arm
       (wheel centre − owner +0x18 → +0x34 − R·CoM; FUN_0057AC30 only sums the torque), corrected 2026-12-02 (GU-47):
-      the earlier pivot + R·CoM reference put the wheels about 0.5 m under it and rolled cars over in hard slides.
+      the earlier pivot + R·CoM reference put the wheels about 0.5 m under it and rolled cars over in hard slides. With
+      it, all 79 four-wheel player cars drive upright from the Atlanta garage spawn at full throttle (2 s: 40..116
+      km/h, roll ≤ 0.07); the S7, Hummer, Yukon and Fleetline are slowed by impacts at the first crossing (traffic,
+      e.g. 58 kN·s for the Hummer at 1.67 s), not by a stall.
       On flat ground at full throttle the cars drift slightly off a straight line (at most 0.03 rad in 3 s,
       `vehicle::straight_line_tests`, run with --ignored); the drift grows with wheelspin (about 0.006 rad at 0.8
       throttle) and does not change without the engine reaction torque, surfaces, axles, hull or arcade layer, and
