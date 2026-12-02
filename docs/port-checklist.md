@@ -402,12 +402,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       like the other immediate-mode draws; side exhausts (`UseSideExhaust`) are not selected; the
       flame particles start from the audio side's flame timer (`Backfire::flame_drawn`) one frame late, and the
       smoke's random draw is an extra draw on the shared seed next to the audio's.
-- [ ] GU-55 Positional pan modes (A-01, `sound::listener_pan`): every player-car sound uses pan mode 0 (full
-      left / right / behind); the per-voice mode bits (+0x70 & 7: 1 centred, 2 halved, 3 random) come from a
-      per-sound flag table (FUN_00441898, the `sllv` of +0x4264 into +0x70) that is not traced, and the stream-handle
-      pan path (FUN_003C9280's table and phase flip) is not used because the engine's streams are unpositioned.
-      The listener is the chase / fly camera with its right axis = forward × up (the game's listener record +0x00
-      row and +0x24 position are not traced against the camera)
+- [x] GU-55 Positional pan modes (A-01, `sound::listener_pan`): resolved: no code sets voice +0x70's mode bits
+      (only 0x108, the Doppler flags, FUN_0044F0B8), so every positional voice uses mode 0, as ported. The listener
+      record (FUN_0044BDE0, from the player update FUN_00511FC0) is the camera object's matrix: x row = the camera's
+      right, pan origin = position + 2·z (2 m behind), distance origin = position − z (1 m ahead); ported for the
+      chase / fly camera. The stream-handle pan path (FUN_003C9280) waits on positioned streams
 - [ ] GU-54 Opponent racers (`main.rs`, `ai_driver.rs`, AI-03): the `.rac` opponents spawn through the traced reset
       placement; the AI driver (FUN_00417300 / FUN_00417C10), corner speed (FUN_00404778), curve (FUN_00418870),
       the AI checkpoint tests (wide flag), distance remaining (FUN_003F5870) and the rubber band (FUN_003DC158 lead,
@@ -1215,11 +1214,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 6. Engine — audio (`A`)
 
-- [ ] A-01 Audio backend (cpal or equivalent), mixer, voices, 3D positioning, doppler (partial: cpal mixer with
+- [x] A-01 Audio backend (cpal or equivalent), mixer, voices, 3D positioning, doppler (partial: cpal mixer with
       volume/pitch/pan/loops and music/effects groups; engine voices use the game's distance attenuation and Doppler;
       the positional pan is traced (audio.md "Positional voices"): the player car's sounds start with the listener-
       relative pan (FUN_0044B270 mode 0, FUN_003C8838's trunc(p · 90) degrees through SCREAM's pan law) and keep it, as
-      SNDSCRM ignores pan updates (0x400C is a no-op); interim GU-55; other positioned sources (traffic, trains,
+      SNDSCRM ignores pan updates (0x400C is a no-op); listener record traced (GU-55); other positioned sources (traffic, trains,
       opponents) wait on their sounds (A-05))
 - [x] A-02 PS-ADPCM playback of RSTM music/speech (decoded in a background thread, mono and stereo)
 - [x] A-03 Sound-bank playback (one-shots and loops with PS-ADPCM loop points, per-sound rates) via `.mc3bank`

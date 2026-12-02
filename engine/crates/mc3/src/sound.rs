@@ -363,16 +363,16 @@ fn play_pan() -> i32 {
     PLAY_PAN.with(|c| c.get())
 }
 
-/// FUN_0044B270's pan value for mode 0: u = the unit direction from the listener to the source, p = u · the
-/// listener's right axis (−1 left … 1 right), folded to 2 − p when the source is behind (u.z·r.x − u.x·r.z > 0),
-/// so 1 … 3 runs right … behind … left; 0 at the listener.
-pub fn listener_pan(listener: glam::Vec3, right: glam::Vec3, source: glam::Vec3) -> f32 {
-    let d = source - listener;
-    let len = d.length();
+/// FUN_0044B270's pan value for mode 0 (the only mode any voice uses: no code sets voice +0x70's low bits):
+/// u = (source − the pan origin +0x24) / the distance from the distance origin +0x30, p = u · the listener's x row
+/// (−1 left … 1 right), folded to 2 − p when the source is behind (u.z·r.x − u.x·r.z > 0), so 1 … 3 runs right …
+/// behind … left; 0 within 1e-6 of the distance origin.
+pub fn listener_pan(pan_origin: glam::Vec3, distance_origin: glam::Vec3, right: glam::Vec3, source: glam::Vec3) -> f32 {
+    let len = (source - distance_origin).length();
     if len <= 1e-6 {
         return 0.0;
     }
-    let u = d / len;
+    let u = (source - pan_origin) / len;
     let p = u.dot(right);
     if 0.0 < u.z * right.x - u.x * right.z { 2.0 - p } else { p }
 }
@@ -1425,10 +1425,10 @@ mod tests {
     fn listener_pan_folds_behind() {
         use glam::Vec3;
         let (l, right) = (Vec3::ZERO, Vec3::X);
-        assert!(listener_pan(l, right, Vec3::new(0.0, 0.0, -10.0)).abs() < 1e-6, "ahead");
-        assert!((listener_pan(l, right, Vec3::new(10.0, 0.0, 0.0)) - 1.0).abs() < 1e-6, "right");
-        assert!((listener_pan(l, right, Vec3::new(0.0, 0.0, 10.0)) - 2.0).abs() < 1e-6, "behind");
-        assert!((listener_pan(l, right, Vec3::new(-10.0, 0.0, 0.1)) - 3.0).abs() < 1e-2, "left, just behind");
+        assert!(listener_pan(l, l, right, Vec3::new(0.0, 0.0, -10.0)).abs() < 1e-6, "ahead");
+        assert!((listener_pan(l, l, right, Vec3::new(10.0, 0.0, 0.0)) - 1.0).abs() < 1e-6, "right");
+        assert!((listener_pan(l, l, right, Vec3::new(0.0, 0.0, 10.0)) - 2.0).abs() < 1e-6, "behind");
+        assert!((listener_pan(l, l, right, Vec3::new(-10.0, 0.0, 0.1)) - 3.0).abs() < 1e-2, "left, just behind");
         assert_eq!(play_pan_degrees(1.0), 90);
         assert_eq!(play_pan_degrees(-0.5), 315);
         assert_eq!(play_pan_degrees(2.0), 180);

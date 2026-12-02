@@ -2414,9 +2414,13 @@ impl App {
                         (Some(chase), true) => (chase.render_position, chase.forward()),
                         _ => (self.game.fly.position, self.game.fly.forward()),
                     };
-                    // The listener's x row: forward × up (the camera's right).
+                    // The listener record (FUN_0044BDE0 from the player update 0x511FC0, the camera object's matrix): its
+                    // x row is the camera's right (forward × up here), the pan origin +0x24 the camera position + 2 ·
+                    // the z row (2 m behind it, z = −forward) and the distance origin +0x30 the position − z (1 m ahead).
                     let right = forward.cross(Vec3::Y).normalize_or_zero();
-                    Some(sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance: listener.distance(car_pos), listener_pan: sound::listener_pan(listener, right, car_pos), drive: c.sound_drive(), wheels: c.sound_wheels(), exhaust_fx: !(self.game.use_chase && self.game.chase.as_ref().is_some_and(|ch| ch.pov.is_some())), horn: self.last_controls.horn, impacts: std::mem::take(&mut self.game.impacts), exhaust_outlets: self.game.exhaust.as_ref().map_or(1, |fx| fx.outlets.len() as u32), ability: self.game.ability.as_ref().map(|g| (g.kind as u8, g.state == 3 && (g.kind == ability::Kind::Zone || 0.0 < g.value))) })
+                    let pan_origin = listener - forward * 2.0;
+                    let listener = listener + forward;
+                    Some(sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance: listener.distance(car_pos), listener_pan: sound::listener_pan(pan_origin, listener, right, car_pos), drive: c.sound_drive(), wheels: c.sound_wheels(), exhaust_fx: !(self.game.use_chase && self.game.chase.as_ref().is_some_and(|ch| ch.pov.is_some())), horn: self.last_controls.horn, impacts: std::mem::take(&mut self.game.impacts), exhaust_outlets: self.game.exhaust.as_ref().map_or(1, |fx| fx.outlets.len() as u32), ability: self.game.ability.as_ref().map(|g| (g.kind as u8, g.state == 3 && (g.kind == ability::Kind::Zone || 0.0 < g.value))) })
                 }
                 _ => None,
             };
