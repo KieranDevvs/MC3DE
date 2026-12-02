@@ -189,7 +189,10 @@ city lights are drawn) and byte +1 = 1 (step 3 runs); nothing else writes them, 
 sprite routine FUN_0052AFB0 sends PRIM sprite with UV and two XYZF2 and sets PRMODE (FUN_0052F2E0: TME from
 DAT_00715C95, FST from its own flag); its vertex colour is RGB 0, alpha 0x80. Still open: the texture function (TEX0
 TFX) the texture bind (vt+0x2C) uses for the base image in step 3: with modulate the target RGB would be black before
-step 4 (and enamel, whose step-4 sprite is empty, black); with decal it is the ramp stretched over the target.
+step 4 (and enamel, whose step-4 sprite is empty, black); with decal it is the ramp stretched over the target. Leads checked: the texture class (vtable 0x627280, from FUN_002B7038)
+has vt+0x2C = 0x2B8718, which only handles residency (streaming state, the 12-byte entries at +0x3C), not TEX0; the
+immediate-mode register writer FUN_0052F238 is never called with TEX0_1 (6) or TEX0_2 (7), so TEX0 comes from the
+texture upload path, not traced.
 
 So the paint is a reflection map of a base sprite plus reflected city lights, redrawn as the car moves. How the
 renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `m_startPos%d`) is the next step
