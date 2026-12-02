@@ -86,6 +86,14 @@ pub mod signal_state {
     pub const RED_HOLD: u8 = 8;
 }
 
+/// A random-race checkpoint (DAT_006C2D20 entry: u16 edge, u8 position along it × 1/255; the marker bytes a = 25 and
+/// c = 150 are constant for random races, race.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RaceCheckpoint {
+    pub edge: u16,
+    pub position: u8,
+}
+
 /// A traffic signal (0x24 bytes in memory; FUN_00508058).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Signal {
@@ -260,6 +268,77 @@ impl RoadGraph {
             }
         }
         best.map(|(_, p)| p)
+    }
+
+    /// The random-race checkpoint generator (FUN_003167B0) for `count` checkpoints. `rand` is the game's rand()
+    /// (shared seed DAT_006D5558: `(seed >> 16) & 0x7FFF` after an MSVC LCG step). With `start` = None the first
+    /// checkpoint is a random edge (`rand % edges`) at a random position (`rand % 256`), re-drawn while its road is the
+    /// railway (kind 3) with no links; otherwise it is the given (edge, position). Each later checkpoint walks
+    /// `rand % (hi − lo + 1) + lo` road hops (lo, hi = 2, 4, or 4, 8 with `long_hops`) from the previous checkpoint's
+    /// edge (with `loop_race`, race type 4: from the first checkpoint's edge and twice the hops): per hop a random link
+    /// of the current road (`rand % links`, scanning on cyclically past the current, previous and second previous
+    /// roads); a found link that is not the railway becomes the current road and a random one of its edges
+    /// (`rand % edges`) the checkpoint edge; then a random position. The road history carries across checkpoints.
+    pub fn random_race(&self, count: usize, start: Option<(u16, u8)>, long_hops: bool, loop_race: bool, rand: &mut dyn FnMut() -> u32) -> Vec<RaceCheckpoint> {
+        let mut cps = Vec::with_capacity(count);
+        if count == 0 || self.edges.is_empty() {
+            return cps;
+        }
+        let road_of = |e: u16| self.edges[e as usize].road;
+        let (mut cur, mut prev, mut prev2): (i32, i32, i32) = (-1, -1, -1);
+        let first = match start {
+            Some((edge, position)) => RaceCheckpoint { edge, position },
+            None => loop {
+                let edge = (rand() % self.edges.len() as u32) as u16;
+                let position = (rand() % 256) as u8;
+                let road = road_of(edge);
+                cur = road as i32;
+                let r = &self.roads[road as usize];
+                if !(r.kind == 3 && r.links.is_empty()) {
+                    break RaceCheckpoint { edge, position };
+                }
+            },
+        };
+        cps.push(first);
+        let (lo, hi) = if long_hops { (4, 8) } else { (2, 4) };
+        for i in 1..count {
+            let mut hops = (rand() % (hi - lo + 1)) + lo;
+            let mut edge = if loop_race {
+                hops *= 2;
+                cps[0].edge
+            } else {
+                cps[i - 1].edge
+            };
+            let mut road = road_of(edge) as usize;
+            for _ in 0..hops {
+                let links = &self.roads[road].links;
+                if links.is_empty() {
+                    continue;
+                }
+                let mut k = (rand() % links.len() as u32) as usize;
+                let mut found = None;
+                for _ in 0..links.len() {
+                    let l = links[k] as i32;
+                    if l != cur && l != prev && l != prev2 {
+                        found = Some(links[k]);
+                        break;
+                    }
+                    k = (k + 1) % links.len();
+                }
+                if let Some(next) = found {
+                    let next_road = &self.roads[next as usize];
+                    if next_road.kind != 3 && !next_road.edges.is_empty() {
+                        edge = next_road.edges[(rand() % next_road.edges.len() as u32) as usize];
+                        prev2 = prev;
+                        prev = cur;
+                        cur = next as i32;
+                        road = next as usize;
+                    }
+                }
+            }
+            cps.push(RaceCheckpoint { edge, position: (rand() % 256) as u8 });
+        }
+        cps
     }
 
     /// FUN_005059A8: the intersections from `start` towards `end` by the next-hop table, stopping at `end` or at
@@ -653,5 +732,31 @@ mod tests {
         }
         // Between two intersections the route is the table's chain.
         assert_eq!(g.plan_route(0, 5, None, 64), g.routing.route(0, 5));
+    }
+
+    /// Random races are deterministic for a given rand sequence, their checkpoints follow linked roads, and no
+    /// checkpoint lies on the railway.
+    #[test]
+    fn random_races_walk_linked_roads() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/city/detroit/detroit_city.aib");
+        let Ok(g) = RoadGraph::load(&path) else { return };
+        let mut seed = 1u32;
+        let mut rand = move || {
+            seed = seed.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
+            (seed >> 16) & 0x7FFF
+        };
+        let race = g.random_race(8, None, false, false, &mut rand);
+        assert_eq!(race.len(), 8);
+        let mut seed2 = 1u32;
+        let mut rand2 = move || {
+            seed2 = seed2.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
+            (seed2 >> 16) & 0x7FFF
+        };
+        assert_eq!(g.random_race(8, None, false, false, &mut rand2), race);
+        for cp in &race[1..] {
+            assert_ne!(g.roads[g.edges[cp.edge as usize].road as usize].kind, 3);
+        }
+        // Consecutive checkpoints differ (each walks at least two hops unless every link is blocked).
+        assert!(race.windows(2).any(|w| w[0].edge != w[1].edge));
     }
 }

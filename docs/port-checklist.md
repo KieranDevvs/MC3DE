@@ -806,7 +806,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       charges come only from powerup pickups (FUN_002DB538 type 0), so abilities wait on the pickups (F-63 placement);
       nitrous / slipstream: vehicle-physics.md "Nitrous"; two-wheel driving: the ported arcade lean)
 - [ ] X-11 AI: opponent driving (racing line, rubber-banding, catch-up), traffic, cops/pursuit, peds
-- [ ] X-12 Race logic: checkpoints, laps, positions, finish, resets, wrong-way, out-of-bounds
+- [ ] X-12 Race logic: checkpoints, laps, positions, finish, resets, wrong-way, out-of-bounds (started: the random-race
+      checkpoint generator FUN_003167B0 is traced and ported (`RoadGraph::random_race`, race.md "Random races"))
 - [ ] X-13 Career/progression state machine, unlock conditions, money/rewards
 - [ ] X-14 Garage/customisation logic and pricing
 - [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted)
