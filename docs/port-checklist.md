@@ -811,8 +811,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] X-14 Garage/customisation logic and pricing
 - [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted)
 - [ ] X-16 HUD drawing and mini-map/GPS route planning (started: the road-graph route planner FUN_00505B48 is traced
-      and ported (`RoadGraph::plan_route`, roadgraph.md "Route planning"); open: which caller is the GPS and how the
-      HUD draws the route)
+      and ported (`RoadGraph::plan_route`, roadgraph.md "Route planning"), but its callers are the AI (opponent
+      routes, a player-chasing route) and the world load, not the HUD; open: the HUD's GPS / mini-map route)
 - [ ] X-17 Cameras: chase/POV/replay/cutscene camera code
 - [ ] X-18 Audio engine: engine sound synthesis, 3D sound, music/radio, ducking
 - [ ] X-19 Particles (`.ptx` 40) and effects (smoke, sparks, glass, rain, nitrous flames) (partial: `ptx` fields

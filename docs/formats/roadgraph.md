@@ -152,8 +152,13 @@ Engine: `RoadGraph::signals`, `controllers` and `routing` (`Routing::roads_near`
 
 ### Route planning (FUN_00505B48)
 
-The planner between two roads (graph object DAT_0061B170; callers at 0x506388, 0x5064D8, 0x506888, 0x506B68,
-0x506CA0, not identified yet): an end that is an intersection road (kind 1 or 5) is used as it is; otherwise each of
+The planner between two roads (graph object DAT_0061B170). Its wrappers and their users: FUN_00506800 /
+FUN_00506458 from FUN_0040ED98, an opponent's route (20 intersections into its +0x18C, from road +0x188 to +0x18A,
+heading +0x17C / +0x164; then FUN_00408410 / FUN_00407D80 build the driving path; the region's tunes are the AI's
+`Personality`, `RubberBand…`); FUN_00506458 also via FUN_00506718 from FUN_0040BD20; FUN_00506BE8 from FUN_00412CA0,
+which picks a random player car (FUN_004B7138 count, the shared simulation LCG) more than 300 m away and routes to
+it; FUN_00506AD0 from the world load FUN_003D3A68; FUN_005063E8 from FUN_00504D4C, which nothing calls. No HUD code
+calls it, so the GPS display does not route through this planner. an end that is an intersection road (kind 1 or 5) is used as it is; otherwise each of
 the road's links (+0x30, count +0x03) that is an intersection is tried, every start / end pair going through
 FUN_005059A8: follow the next-hop table from the start until the end or the buffer length (an 0xFFFF hop drops the
 pair), and keep the path if its length is below the best so far (the caller's initial best, then strict). With a
