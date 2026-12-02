@@ -923,7 +923,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       traced in FUN_00256268 and the per-slot passes Template{Opaque, Additive, Decal, DecalBlend, Blend, Cutout};
       e.g. Atlanta's overpass railings now cut out and Tokyo's signs no longer add. Interim: template materials draw
       after their slot's other meshes instead of interleaved in mesh order; city_window_cutout of the blend slot draws
-      with the opaque slot's; template 8 `doublesided_prop` (cull none only) and the sky slot keep the slot state)
+      with the opaque slot's; template 8 `doublesided_prop` (cull none only) and the sky slot keep the slot state.
+      `.type` models (traffic, trains, fx): a material whose template's single PS2 pass is `alphafunc always` with a
+      ps2blend that reduces to Cs (`TemplateStates`, operand fallback as FUN_002AFFE0; `ambient_body` (Cd − Cs)·As + Cs
+      with vertex alpha ≤ 1/128) draws in Pass::Opaque, split from the mesh's other materials; the rest keep the
+      default pass until the vehicle renderer's inherited states are traced)
 - [x] R-09 All city shader types (F-34): water, reflectors, scrolling/animated textures, light shafts, specular:
       water, road reflectors, texture scroll, the light-shaft slot and the light cards (with their compiled tint,
       GU-31) per F-34; `city_specular` with R-10. `city_texanimation` and `city_lightshaft` are templates no exported

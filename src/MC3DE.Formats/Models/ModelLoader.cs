@@ -163,9 +163,32 @@ public sealed class ModelLoader
                 .Select(m => m.ShaderIndex < type.Shaders.Count ? type.Shaders[m.ShaderIndex].MainTexture : null)
                 .Select(t => t is null ? null : ResolveTexture(dir, t, warnings))
                 .ToList();
-            parts.Add(new ModelPart(meshPath, mesh, transform, textures));
+            // Materials whose template draws opaquely (TemplateStates.IsOpaque) get their own Opaque part; the rest
+            // keep the default pass.
+            var passes = mesh.Materials.Select(m => m.ShaderIndex < type.Shaders.Count && TemplateOpaque(type.Shaders[m.ShaderIndex].Shader, mesh, m) ? CityPass.Opaque : (CityPass?)null).ToList();
+            if (passes.All(p => p is null))
+                parts.Add(new ModelPart(meshPath, mesh, transform, textures));
+            else
+                foreach (var g in Enumerable.Range(0, mesh.Materials.Count).GroupBy(k => passes[k]))
+                    parts.Add(new ModelPart(meshPath, new Mesh { Vertices = mesh.Vertices, Materials = g.Select(k => mesh.Materials[k]).ToList() },
+                        transform, g.Select(k => textures[k]).ToList(), g.Key));
         }
         return new Model(typePath, type, level.Name, parts, warnings);
+    }
+
+    private readonly Dictionary<string, TemplateStates?> _templateStates = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>True when `shaderlib/<template>` draws this material opaquely (see <see cref="TemplateStates.IsOpaque"/>).</summary>
+    private bool TemplateOpaque(string template, Mesh mesh, MeshMaterial material)
+    {
+        if (!_templateStates.TryGetValue(template, out var states))
+        {
+            string path = "shaderlib/" + template;
+            states = _templateStates[template] = Exists(path) ? TemplateStates.Parse(System.Text.Encoding.Latin1.GetString(ReadFile(path))) : null;
+        }
+        if (states is null) return false;
+        bool alphaZero = material.Triangles.Length > 0 && material.Triangles.All(i => i < mesh.Vertices.Count && mesh.Vertices[i].Colour.W <= 1 / 128f);
+        return states.IsOpaque(alphaZero);
     }
 
     /// <summary>

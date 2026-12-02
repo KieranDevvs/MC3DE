@@ -85,7 +85,9 @@ The traffic and special vehicles are `vehicle/va_<x>/va_<x>.type` models (42 wit
 `lit_textured_damage_noHDR`), a single `high` LOD of wheel meshes plus the shell(s), a bound and a skeleton. Setup
 exports each as `out/engine/<va>.glb` with its bound. The shells' vertex colours are (0.5, 0.5, 0.5, 0) and
 `ambient_body` (`cpv_distort_vtx_dc`, lighting dir, alphafunc always, colorwrite rgba) uses the vertex colour for
-deformation ("deform by cpv info"), so drawing them faithfully needs the lit, deformable path (R-13 / R-20).
+deformation ("deform by cpv info"), so drawing them faithfully needs the lit, deformable path (R-13 / R-20). Its
+`ps2blend Cd Cs 0 As 0` parses (operands fall back to Cs / As when unmatched, FUN_002AFFE0) to (Cd − Cs)·As + Cs,
+and with the shells' vertex alpha (0 or 0.0039) and modulate As ≈ 0, so the body is drawn opaque (R-08).
 
 ## Open
 
