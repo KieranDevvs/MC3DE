@@ -541,6 +541,10 @@ struct LocalMap {
     outline_mult: f32,
     player_color: [f32; 4],
     outline_color: [f32; 4],
+    /// TriangleZoom (map.hudmaplocalshared +0x24, vt+0x84) and OpponentColor (map.hudmapsharedalltypes +0x40): the
+    /// racers' icons (FUN_0027F208 → FUN_0027F708(…, 0, 1, 0)).
+    triangle_zoom: f32,
+    opponent_color: [f32; 4],
 }
 
 impl LocalMap {
@@ -587,6 +591,7 @@ impl LocalMap {
         let all = tune("map.hudmapsharedalltypes")?;
         let pc = v(&all, "PlayerColor", 4, 1.0);
         let oc = v(&all, "RacerOutlineColor", 4, 1.0);
+        let opp = v(&all, "OpponentColor", 4, 1.0);
         let bg = v(&shared, "BackgoundColor", 3, 0.0);
         let bc = v(&shared, "RegularBorderColor", 4, 1.0);
         Ok(LocalMap {
@@ -611,6 +616,8 @@ impl LocalMap {
             outline_mult: all.f32("RacerIconBkgZoomMultiplier", 1.0),
             player_color: [pc[0], pc[1], pc[2], pc[3]],
             outline_color: [oc[0], oc[1], oc[2], oc[3]],
+            triangle_zoom: shared.f32("TriangleZoom", 1.0),
+            opponent_color: [opp[0], opp[1], opp[2], opp[3]],
         })
     }
 
@@ -681,7 +688,30 @@ impl LocalMap {
             corners: Some(corners),
             mask: Some(Mask { texture: self.mask, uv: corners.map(mask_uv), dest_alpha: true }),
         });
-        // 4. The player's icon (FUN_0027F160 → FUN_0027F708 → FUN_00283148): an untextured triangle in the car's
+        // 4. The racers (FUN_0027F208, before the player's icon): each opponent's triangle in its own frame, at
+        //    TriangleZoom (vt+0x84): the outline (RacerOutlineColor, × RacerIconBkgZoomMultiplier) then OpponentColor,
+        //    normal blend (FUN_0052ECB8(0, 0x80)). A racer outside the map is moved onto its edge (vt+0x9C,
+        //    FUN_00286B48); interim (GU-56): the edge is taken as the mask circle.
+        for &(pos, rear) in &car.opponents {
+            let c = view(pos.0, pos.1);
+            let (mut dx, mut dy) = (c[0] / sx - cx, c[1] / sy - cy);
+            // The mask circle is centred on MapPivotShift.
+            let (px, py) = (dx - self.pivot.0, dy - self.pivot.1);
+            let d = (px * px + py * py).sqrt();
+            if r < d {
+                dx = self.pivot.0 + px * r / d;
+                dy = self.pivot.1 + py * r / d;
+            }
+            // The car's rear (+Z row) in the map's frame; the tip points the other way.
+            let back = (fz * rear.0 - fx * rear.1, fx * rear.0 + fz * rear.1);
+            let side = (back.1, -back.0);
+            for (scale, color) in [(self.triangle_zoom * self.outline_mult, self.outline_color), (self.triangle_zoom, self.opponent_color)] {
+                let p = |a: f32, b: f32| to_screen(dx + (a * side.0 + b * back.0) * scale, dy + (a * side.1 + b * back.1) * scale);
+                let tip = p(0.0, -1.1);
+                out.push(Sprite { texture: self.white, dst: [0.0; 4], uv: [0.0, 0.0, 1.0, 1.0], color, corners: Some([tip, tip, p(-0.7, 1.1), p(0.7, 1.1)]), mask: None });
+            }
+        }
+        // 5. The player's icon (FUN_0027F160 → FUN_0027F708 → FUN_00283148): an untextured triangle in the car's
         //    frame, (0, 0, −1.1), (∓0.7, 0, 1.1), scaled so it is `scale` frame pixels per unit whatever the zoom:
         //    first the outline (RacerOutlineColor, PlayerTriangleZoom × RacerIconBkgZoomMultiplier), then the icon
         //    (PlayerColor, PlayerTriangleZoom). Heading-up, so it always points up at the map centre.
@@ -741,6 +771,8 @@ pub struct HudInput {
     /// Car position (x, z) and forward direction (x, z), and the city file prefix ("atlanta", ...).
     pub position: (f32, f32),
     pub forward: (f32, f32),
+    /// The opponent racers on the map: position (x, z) and rear direction (+Z row, x, z).
+    pub opponents: Vec<((f32, f32), (f32, f32))>,
     pub city: String,
     /// The city scene's bounds (`Scene::city_bounds`), Tokyo's map rectangle.
     pub city_bounds: Option<[f32; 6]>,

@@ -407,6 +407,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       record (FUN_0044BDE0, from the player update FUN_00511FC0) is the camera object's matrix: x row = the camera's
       right, pan origin = position + 2·z (2 m behind), distance origin = position − z (1 m ahead); ported for the
       chase / fly camera. The stream-handle pan path (FUN_003C9280) waits on positioned streams
+- [ ] GU-56 Local map racer icons (`hud.rs`, U-05): the racer pass FUN_0027F208 → FUN_0027F708(…, 0, 1, 0) is traced
+      (TriangleZoom vt+0x84, the RacerOutlineColor outline × RacerIconBkgZoomMultiplier, then OpponentColor, the
+      triangle in the racer's frame). Interim: a racer outside the map is moved onto the mask circle (centred on
+      MapPivotShift, radius MapScreenSize / 2) instead of FUN_00286B48's ellipse of BorderRadius scaled by the
+      viewport fields (+0x40, +0x44, the shared +0xC0 and the viewport record +0x08 / +0x1C, whose units are not
+      matched to the engine's); the icon is turned isotropically (the game's FUN_00240970 scales by the map's width
+      and depth separately); cop opponents (path type 3, CopColor1 through FUN_00283148) and teams are not
+      distinguished
 - [ ] GU-54 Opponent racers (`main.rs`, `ai_driver.rs`, AI-03): the `.rac` opponents spawn through the traced reset
       placement; the AI driver (FUN_00417300 / FUN_00417C10), corner speed (FUN_00404778), curve (FUN_00418870),
       the AI checkpoint tests (wide flag), distance remaining (FUN_003F5870) and the rubber band (FUN_003DC158 lead,
@@ -1424,7 +1432,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] U-03 Main menu: career, arcade, network (replace or hide), options, save/load
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
 - [ ] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
-      player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21), lap/position, timers,
+      player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21;
+      the opponents' icons are drawn, GU-56; the checkpoint icons FUN_0027FED0 are traced, not drawn), lap/position, timers,
       damage, rear-view mirror, splash texts, turning indicators, zone meter
 - [ ] U-06 Split-screen HUD variants
 - [ ] U-07 Reward/unlock screens, credits (`credits.csv`), knowledge base
