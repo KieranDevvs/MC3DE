@@ -37,6 +37,54 @@ pub const GROUPS: [&[usize]; 6] = [&[0, 1], &[1, 3, 5, 8], &[0, 2, 4, 6], &[6, 7
 pub const WINDOW_ZONES: [&[usize]; 6] = [&[0, 1, 9, 10], &[1, 3, 5, 10, 12, 15], &[0, 2, 4, 9, 11, 13], &[13, 14, 15, 6, 7, 8], &[], &[]];
 const WINDOW_SUM: f32 = 3.0;
 
+/// The collision damage accumulator (the damage object +0x28 against its vehDamage tune; FUN_002D41E8).
+#[derive(Clone, Debug, Default)]
+pub struct Health {
+    pub tune: super::tune::DamageTune,
+    /// +0x28.
+    pub damage: f32,
+}
+
+impl Health {
+    pub fn new(tune: super::tune::DamageTune) -> Health {
+        Health { tune, damage: 0.0 }
+    }
+
+    /// The damage fraction (+0x28 / vehDamage +0x0C) that the zone selection reads.
+    pub fn fraction(&self) -> f32 {
+        if 0.0 < self.tune.max_damage { self.damage / self.tune.max_damage } else { 0.0 }
+    }
+
+    /// FUN_002D41E8 for the car's contact callback (argument 6 = 1): `impulse` is the summed contact impulse on the car
+    /// (FUN_004A3B30), `up` the car matrix's up row, `scale` the damage object's vtable +0x1C (FUN_002D4DF8: the other
+    /// body's mass × +0x14 when it is a dynamic instance, else +0x10; both 1.0 from the reset FUN_002D2A68). The
+    /// impact is |impulse| less its upward part when that is positive (the +0x12 / +0x10 flags of the owner's +0x28
+    /// record taken as clear, GU-51), × scale × 0.33333, tripled above 500 when the car is upside down (up.y < −0.7).
+    /// Above ImpactThreshold it adds to the damage; reaching MaxDamage with an impact at or below FatalBlow leaves the
+    /// damage at MaxDamage − 1. Returns the impact (0 when below the threshold) and whether it was the upside-down
+    /// case (which also calls FUN_002C7620(zones, 4)).
+    pub fn respond(&mut self, impulse: Vec3, up: Vec3, scale: f32) -> (f32, bool) {
+        let mut s = impulse.length();
+        let lift = impulse.dot(up);
+        if 0.0 < lift {
+            s = (s - lift).max(0.0);
+        }
+        s *= scale * 0.33333;
+        let flipped = 500.0 < s && up.y < -0.7;
+        if flipped {
+            s *= 3.0;
+        }
+        if s <= self.tune.impact_threshold {
+            return (0.0, flipped);
+        }
+        self.damage += s;
+        if self.tune.max_damage <= self.damage && s <= self.tune.fatal_blow {
+            self.damage = self.tune.max_damage - 1.0;
+        }
+        (s, flipped)
+    }
+}
+
 /// One body zone: the `zonebounds` sphere (bounds record +0x20 centre, +0x2C radius) and its amounts (+0x18 dent,
 /// +0x1C scratch).
 #[derive(Clone, Copy, Debug, Default)]
@@ -198,6 +246,23 @@ impl DamageState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn collision_response() {
+        let tune = crate::carsim::tune::DamageTune { max_damage: 250000.0, impact_threshold: 2000.0, fatal_blow: 10000.0 };
+        let mut h = Health::new(tune);
+        // 3000 N·s sideways: 1000 ≤ ImpactThreshold, nothing added.
+        assert_eq!(h.respond(Vec3::new(3000.0, 0.0, 0.0), Vec3::Y, 1.0), (0.0, false));
+        // The upward part of the impulse does not count: (5000 − 4000)·(1/3)·… stays below the threshold.
+        assert_eq!(h.respond(Vec3::new(3000.0, 4000.0, 0.0), Vec3::Y, 1.0).0, 0.0);
+        let (s, _) = h.respond(Vec3::new(30000.0, 0.0, 0.0), Vec3::Y, 1.0);
+        assert!((s - 9999.9).abs() < 0.1 && (h.fraction() - s / 250000.0).abs() < 1e-6);
+        // Upside down: tripled; a blow at or below FatalBlow stops one short of MaxDamage.
+        h.damage = 249000.0;
+        let (s, flipped) = h.respond(Vec3::new(9000.0, 0.0, 0.0), -Vec3::Y, 1.0);
+        assert!(flipped && (s - 8999.91).abs() < 0.1);
+        assert_eq!(h.damage, 249999.0);
+    }
 
     fn z350() -> Option<DamageState> {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/vehicle/customdata/vp_350z_04/vp_350z_04.damage");

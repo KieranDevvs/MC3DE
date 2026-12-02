@@ -12,7 +12,15 @@ namespace MC3DE.Formats.Vehicles;
 /// </summary>
 public static class VehiclePhysics
 {
-    public const uint CarSimTag = 0x007A1BB8, ArcadeTag = 0x007A1AF0, DriverTag = 0x007B0178;
+    public const uint CarSimTag = 0x007A1BB8, ArcadeTag = 0x007A1AF0, DriverTag = 0x007B0178, DamageTag = 0x007A1AB8;
+
+    /// <summary>vehDamage (pack root +0xA0, tag 0x7A1AB8; registration 0x2D4FA8, keywords at 0x648DA9).</summary>
+    private static readonly (string Name, int Offset, int Count)[] Damage =
+    [
+        ("MaxDamage", 0x0C, 1), ("MedDamage", 0x10, 1), ("ImpactThreshold", 0x14, 1), ("WipeoutThreshold", 0x18, 1),
+        ("WeightxferThreshold", 0x1C, 1), ("ExplodeThreshold", 0x20, 1), ("JoltThreshold", 0x24, 1), ("FatalBlow", 0x28, 1),
+        ("WipeoutDelay", 0x2C, 1), ("DamageOutDelay", 0x30, 1), ("ExplosionDelay", 0x34, 1), ("ExplodeImpulse", 0x3C, 1),
+    ];
 
     private static readonly (string Name, int Offset, int Count)[] Driver =
     [
@@ -128,6 +136,9 @@ public static class VehiclePhysics
         // (controller +0x30) for steering and handbrake shaping.
         int drv = Ptr(0x98);
         if (IsTag(drv, DriverTag)) result["Driver"] = Block(data, drv, Driver);
+        // vehDamage (pack root +0xA0): the collision damage accumulator's limits (damage.md "Collision damage").
+        int dmg = Ptr(0xA0);
+        if (IsTag(dmg, DamageTag)) result["Damage"] = Block(data, dmg, Damage);
         return result;
     }
 

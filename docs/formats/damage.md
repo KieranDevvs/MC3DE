@@ -37,6 +37,22 @@ taken into car space (the inverse of the car matrix, FUN_00240B20) and every zon
 The dent amount starts as `after − before`; for a zone whose dent is below `after` it becomes
 `(after − dent) × (after < 0.5 ? 0.5 : after)`, and that value carries over to the next zones and points.
 
+**Collision damage** (FUN_002D41E8, the damage object's response; the car's object has vtable 0x631658 over the
+base 0x6277C8, slot +0x0C the contact callback FUN_002D2CC8). The limits are the pack's **vehDamage** tune (root
++0xA0, tag 0x7A1AB8; registration 0x2D4FA8): +0x0C MaxDamage, +0x10 MedDamage, +0x14 ImpactThreshold, +0x18
+WipeoutThreshold, +0x1C WeightxferThreshold, +0x20 ExplodeThreshold, +0x24 JoltThreshold, +0x28 FatalBlow, +0x2C
+WipeoutDelay, +0x30 DamageOutDelay, +0x34 ExplosionDelay, +0x3C ExplodeImpulse (the 350Z: 250000, 125000, 2000,
+6000, 300, 20000, 6000, 10000, 2, 3, 5, 24000). The callback passes the summed contact impulse (FUN_004A3B30) and
+argument 6 = 1. The impact is |impulse|, less impulse·up when that is positive (unless the owner's +0x28 record
++0x12 / +0x10 flags are set or argument 7 is set), × the vtable +0x1C scale (FUN_002D4DF8: a dynamic other
+instance's mass × object +0x14, else object +0x10; the reset FUN_002D2A68 sets both to 1) × 0.33333. Above 500
+with the car upside down (up row y < −0.7) it is tripled and FUN_002C7620(zones, 4) damages zone group 4. Above
+ImpactThreshold the damage (+0x28) grows by the impact (argument 6 = 0 would add MaxDamage / 50); at MaxDamage an
+impact at or below FatalBlow leaves it at MaxDamage − 1, a larger one flags the wreck (+8 / +9 of the result). The
+window check FUN_002C7648 runs in the object's per-frame update FUN_002D4E40. Ported: `carsim::damage::Health`,
+`Car::collide` (exported as `Damage` in the car's physics JSON); the wreck, wipeout, jolt and explosion paths are
+not.
+
 **A hit** (FUN_002C7958, zone k, amounts a, b): a ×= 0.5, b ×= 0.35; zone k gains (a, b); for k in 9..12 both are
 then scaled by 0x6160F0 / 0x6160F4 (0.5, 0.5); the neighbours gain a fraction (clamped to 1 like every add):
 

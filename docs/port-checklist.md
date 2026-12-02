@@ -395,6 +395,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       255 / 128. The player car's rig is FUN_00258750(`mAmbientVehicleModifier` (manager +0x90 = parFileIO +0x50),
       manager, rig, car, 3) (0x22B7E8). The engine computes it each frame (`Frame::car_rig`) and lights the carpaint
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
+- [ ] GU-51 Collision damage inputs (`Car::collide`, F-17): the summed impulse is Rapier's pair impulse after the
+      step (the game's FUN_004A3B30 runs inside its contact callback); the upward-part exclusion assumes the owner
+      +0x28 record's +0x12 / +0x10 flags and argument 7 are clear; a dynamic other body with zero mass in the engine
+      (props without a physics archetype) counts as static (scale 1); the scratch uses the contact point speeds after
+      the step; the window check runs after each contact instead of once per frame (same result).
 - [ ] GU-50 Neon underglow placement (`neon.rs`, R-12): the colour, pulse, side / centre layout and textures are
       traced and drawn (normal blend, as FUN_0052ECB8(2, 0x80)), but the routine's matrix is the car draw object's
       +0xE0 and its alpha input the object's +0x110 (both passed at 0x2FDC0C..0x2FDC30): the port uses the car's
@@ -648,9 +653,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       to the clean vinyls at +0xC; both decoded, vinyl.md) into the car's vinyl texture, so drawing damage needs the
       vinyl drawn on the body (R-11).
       Deformation is traced: the carpaint VU program adds per-vertex morph offsets (+86) × the dent of the vertex's zone
-      (+128.w & 0xF) × 1.25 / 255 (FUN_002FD2E8 → VU mem 792, damage.md "Deformation"). Open: exporting those mesh
-      streams and drawing the deformation, wiring into collisions (needs the carsim collision path, X-09), detachable
-      parts)
+      (+128.w & 0xF) × 1.25 / 255 (FUN_002FD2E8 → VU mem 792, damage.md "Deformation"); exported (`_DENT`) and
+      drawn for the carpaint and `specular2_dc` parts. The collision response FUN_002D41E8 and its vehDamage tune
+      (pack root +0xA0) are ported (`Health`, `Car::collide`, damage.md "Collision damage") and dent the player car's
+      zones from its contacts (GU-51). Open: the zone texture copy (needs R-11), detachable parts, the wreck /
+      wipeout / explosion paths, per-car dent tables for other cars, `huddamage`)
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:

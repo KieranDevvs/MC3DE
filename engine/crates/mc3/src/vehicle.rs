@@ -218,6 +218,9 @@ pub struct Car {
     /// Car +0x80 / +0x90: the respawn position and heading a race checkpoint stored (FUN_003F3DC8 → FUN_005611D8);
     /// the debug reset puts the car there when set.
     pub respawn: Option<(Vec3, f32)>,
+    /// The collision damage accumulator (FUN_002D41E8) and the body zones (`.damage`) it dents.
+    pub health: Option<crate::carsim::damage::Health>,
+    pub zones: Option<crate::carsim::damage::DamageState>,
 }
 
 impl Car {
@@ -362,6 +365,8 @@ impl Car {
                 input_off: false,
                 finish_steer: None,
                 respawn: None,
+                health: sim.tune.damage.clone().map(crate::carsim::damage::Health::new),
+                zones: None,
                 sim: Some(sim),
                 sim_visual,
             });
@@ -415,6 +420,8 @@ impl Car {
             input_off: false,
             finish_steer: None,
             respawn: None,
+            health: None,
+            zones: None,
         })
     }
 
@@ -884,6 +891,79 @@ impl Car {
             }
         }
         out
+    }
+
+    /// The damage path of the contact callback FUN_002D2CC8, per contact pair after the physics step: the response
+    /// FUN_002D41E8 ([`Health::respond`]) with the pair's summed impulse, then the zone selection (0x2D3F38..0x2D4190)
+    /// with the pair's contact points in car space, the damage fraction before and after, and the scratch: |s_car² −
+    /// s_other²| / 10000 of the contact point speeds in the scrape case (relative speed > 5 m/s and |cos(v_rel, n)|
+    /// below 0.6 / 0.7), else 0. A dynamic other body scales the impact by its mass (FUN_002D4DF8).
+    ///
+    /// [`Health::respond`]: crate::carsim::damage::Health::respond
+    pub fn collide(&mut self, world: &World, v_car: Vec3) {
+        let (Some(health), Some(zones)) = (self.health.as_mut(), self.zones.as_mut()) else { return };
+        let bodies = &world.physics.bodies;
+        let Some(body) = bodies.get(self.chassis) else { return };
+        let pose = *body.position();
+        let up = glam::Mat3::from_quat(*body.rotation()).y_axis;
+        for &col in body.colliders() {
+            for pair in world.physics.contact_pairs_with(col) {
+                if !pair.has_any_active_contact() {
+                    continue;
+                }
+                let first = pair.collider1 == col;
+                let j: Vec3 = pair.total_impulse() * if first { 1.0 } else { -1.0 };
+                let other = if first { pair.collider2 } else { pair.collider1 };
+                let other_body = world.physics.colliders.get(other).and_then(|c| c.parent()).and_then(|h| bodies.get(h));
+                let scale = other_body.filter(|b| b.is_dynamic() && 0.0 < b.mass()).map_or(1.0, |b| b.mass());
+                let Some(co) = world.physics.colliders.get(col) else { continue };
+                let points: Vec<Vec3> = pair
+                    .manifolds()
+                    .iter()
+                    .flat_map(|m| m.points.iter().map(move |p| if first { p.local_p1 } else { p.local_p2 }))
+                    .map(|p| pose.inverse_transform_point(co.position().transform_point(p)))
+                    .collect();
+                if points.is_empty() {
+                    continue;
+                }
+                let v_other = other_body.map(|b| b.linvel()).unwrap_or(Vec3::ZERO);
+                let rel = v_car - v_other;
+                let mut scratch = 0.0;
+                let f = j.length();
+                if 5.0 < rel.length() && 0.0 < f {
+                    let n = j / f;
+                    let thr = if 0.5 < n.y { 0.7 } else { 0.6 };
+                    let c = rel.dot(n) / rel.length();
+                    if !(thr <= c || c <= -thr) {
+                        let world_p = pose.transform_point(points[0]);
+                        let s_car = body.velocity_at_point(world_p).length_squared();
+                        let s_other = other_body.map_or(0.0, |b| b.velocity_at_point(world_p).length_squared());
+                        scratch = (s_car - s_other).abs() / 10000.0;
+                    }
+                }
+                let before = health.fraction();
+                let (impact, flipped) = health.respond(j, up, scale);
+                if 0.0 < impact {
+                    log::info!("damage: impact {impact:.0}, fraction {before:.3} -> {:.3}", health.fraction());
+                }
+                if flipped {
+                    zones.damage_group(4);
+                }
+                zones.contact(&points, before, health.fraction(), scratch);
+                zones.check_windows();
+            }
+        }
+    }
+
+    /// The zone dents for the carpaint deformation (FUN_002C7730 per zone, 0 without zones).
+    pub fn zone_dents(&self) -> [f32; 16] {
+        let mut d = [0.0; 16];
+        if let Some(z) = &self.zones {
+            for (k, v) in d.iter_mut().enumerate() {
+                *v = z.dent(k);
+            }
+        }
+        d
     }
 
     /// Engine-sound inputs from the ported simulation (DriveState fields as the vehAudio code reads them).

@@ -724,7 +724,8 @@ impl Game {
                     spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, shift, args.reset_point, race_start.as_ref())?
                 }
             };
-            let car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + args.drop, z), heading, up, game.car_tune.clone())?;
+            let mut car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + args.drop, z), heading, up, game.car_tune.clone())?;
+            car.zones = car_zones(game.tune_dir.as_deref(), car_path);
             // The car's first chase camera (<audio>/tune/camera/<vp>_chase1.camtrackcs), unless --chase is given.
             let chase_path = args.chase.clone().map(std::path::PathBuf::from).or_else(|| {
                 let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
@@ -1015,7 +1016,8 @@ impl Game {
             let mut world = World::new(&Scene::load(self.scene_dir.join(format!("{city}_collision.glb")))?)?;
             let car_scene = Scene::load(self.car_path.as_deref().context("no car")?)?;
             let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city, car_scene.spawn_shift, 0, None)?;
-            let car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1, spot.2), spot.3, spot.4, self.car_tune.clone())?;
+            let mut car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1, spot.2), spot.3, spot.4, self.car_tune.clone())?;
+            car.zones = self.car_path.as_deref().and_then(|p| car_zones(self.tune_dir.as_deref(), p));
             if let Some(chase) = &mut self.chase {
                 *chase = match chase.pov.clone() {
                     Some(pov) => ChaseCamera::pov(chase.tune.clone(), pov),
@@ -1374,6 +1376,7 @@ impl Game {
             let v_before = world.physics.bodies[car.chassis].linvel();
             world.physics.step();
             self.impacts.extend(car.impacts(world, v_before));
+            car.collide(world, v_before);
             lap(2, &mut self.profile);
             self.accumulator -= PHYSICS_DT;
             if let Some(chase) = &mut self.chase {
@@ -1642,7 +1645,11 @@ impl Game {
             frame.car_rig = Some((rig.directions.map(|d| d.to_array()), rig.colors.map(|c| c.to_array()), rig.ambient.to_array()));
         }
         // FUN_002FD2E8: VU mem 792 + k .w = min(dent_k · 1.25, 1) / 255.
-        frame.car_dent = self.car_dents.map(|d| (d * 1.25).min(1.0) / 255.0);
+        let dents = match (&self.car, self.car_dents) {
+            (Some(car), d) if d == [0.0; 16] => car.zone_dents(),
+            (_, d) => d,
+        };
+        frame.car_dent = dents.map(|d| (d * 1.25).min(1.0) / 255.0);
         frame
     }
 
@@ -2352,6 +2359,20 @@ impl ApplicationHandler for App {
 }
 
 /// The car's physics tune (`<audio>/vehicles/<vp>.physics.json`, stock set), if exported.
+/// The car's body damage zones: `tune/vehicle/customdata/<vp>/<vp>.damage` (read by the car constructor FUN_002C55A0).
+fn car_zones(tune_dir: Option<&str>, car_path: &str) -> Option<crate::carsim::damage::DamageState> {
+    let vp = sound::vp_name(car_path);
+    let path = std::path::Path::new(tune_dir.unwrap_or("../out/assets/tune")).join("vehicle").join("customdata").join(&vp).join(format!("{vp}.damage"));
+    let text = std::fs::read_to_string(&path).ok()?;
+    match mc3_assets::damage::parse(&text) {
+        Ok(d) => Some(crate::carsim::damage::DamageState::new(&d)),
+        Err(e) => {
+            log::warn!("{}: {e:#}", path.display());
+            None
+        }
+    }
+}
+
 fn load_car_tune(args: &Args) -> Option<crate::carsim::tune::CarTune> {
     let car = args.car.as_deref()?;
     let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
@@ -2363,6 +2384,7 @@ fn load_car_tune(args: &Args) -> Option<crate::carsim::tune::CarTune> {
             let mut tune = p.stock;
             tune.driver = p.driver;
             tune.bound = p.bound;
+            tune.damage = p.damage;
             match crate::carsim::surface::Surfaces::load(&root.join("physicslib")) {
                 Ok(s) => tune.surfaces = s,
                 Err(e) => log::warn!("physics surfaces unavailable ({e:#}); wheels use grip 1 everywhere"),

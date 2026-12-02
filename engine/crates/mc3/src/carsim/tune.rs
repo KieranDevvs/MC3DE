@@ -153,6 +153,9 @@ pub struct CarTune {
     /// The collision bound, attached by the loader.
     #[serde(skip)]
     pub bound: Option<BoundTune>,
+    /// The pack's vehDamage tune (root +0xA0), attached by the loader.
+    #[serde(skip)]
+    pub damage: Option<DamageTune>,
     /// The physics surface list (physicslib/), attached by the loader.
     #[serde(skip)]
     pub surfaces: super::surface::Surfaces,
@@ -171,6 +174,19 @@ pub struct DriverTune {
     pub drift_rate: f32,
 }
 
+/// vehDamage (pack root +0xA0, registration 0x2D4FA8): the collision damage accumulator's limits (damage.md
+/// "Collision damage"). Only the fields the ported response reads are kept.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "PascalCase", default)]
+pub struct DamageTune {
+    /// +0x0C.
+    pub max_damage: f32,
+    /// +0x14: impacts at or below this add nothing.
+    pub impact_threshold: f32,
+    /// +0x28: an impact above this may take the car past MaxDamage.
+    pub fatal_blow: f32,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct CarPhysics {
@@ -180,6 +196,8 @@ pub struct CarPhysics {
     pub driver: Option<DriverTune>,
     #[serde(default)]
     pub bound: Option<BoundTune>,
+    #[serde(default)]
+    pub damage: Option<DamageTune>,
 }
 
 /// The car's collision bound (type-3 polygon hull from the main pack, model space; VehicleBound.cs).
