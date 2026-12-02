@@ -250,7 +250,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       depthonly; `train_ads`: alpha always, rgb only) and `train_shadow` are drawn opaque (R-08/R-09); a `type: box` bound's box as centroid ± size / 2 is now traced (the reader
       FUN_0046D8A0 → FUN_0046DB00 makes the 8 vertices centroid + corner[i] × size; the static initialiser at
       0x475160 fills the corner table 0x6D9138 with (±0.5, ±0.5, ±0.5) in the order +++, −++, −−+, +−+, ++−, −+−,
-      −−−, +−−); train cars are not render-interpolated (E-04). Moved: the lit, blended passes 1 / 2 (white
+      −−−, +−−); train cars are render-interpolated (W-05). Moved: the lit, blended passes 1 / 2 (white
       `none` textures, directional lighting carried over between cars, the VU lit colour = clamped light dots ×
       material colour; vu1.md) to R-13, the interior / ads / people / shadow meshes to R-08, and the train cars'
       render interpolation to W-05; the engine's opaque 22/255 base stays until R-13
@@ -1332,7 +1332,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         interior beside the garage door); drawing them belongs with the garage scene, C-01);
       - the 9 single-prop packs without a mesh (`a_prop_race_cone_01x` names `a_prop_cone`, which no other file
         contains))
-- [ ] W-05 Trains/trams moving on tracks (incl. render interpolation of the train cars between physics steps, GU-22)
+- [x] W-05 Trains/trams moving on tracks (incl. render interpolation of the train cars between physics steps, GU-22):
+      the trains run at the game's 60 Hz step (trains.md, `trains.rs`), and each car's draw matrix is now blended
+      between its previous and current step by the step accumulator (position lerped, rotation slerped)
 - [ ] W-06 Ambient life: peds, creatures, ambient wind/fx
 
 ## 10. AI (`AI`)

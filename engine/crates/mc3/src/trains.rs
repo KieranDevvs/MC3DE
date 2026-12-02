@@ -181,6 +181,28 @@ pub struct Car {
     pub position: Vec3,
     /// Pose of the car's origin (the front of the model, which extends along -z).
     pub matrix: Mat4,
+    /// The pose before the last 60 Hz step, for render interpolation (E-04); None until the first step.
+    pub prev_matrix: Option<Mat4>,
+}
+
+impl Car {
+    /// The draw matrix at `alpha` between the previous and current step (position lerped, rotation slerped);
+    /// ReverseDraw cars are turned 180° about y and moved back by their bound's full length (FUN_00213F88).
+    pub fn draw_matrix(&self, alpha: f32) -> Mat4 {
+        let pose = match self.prev_matrix {
+            Some(prev) if alpha < 1.0 => {
+                let (_, r0, t0) = prev.to_scale_rotation_translation();
+                let (_, r1, t1) = self.matrix.to_scale_rotation_translation();
+                Mat4::from_rotation_translation(r0.slerp(r1, alpha), t0.lerp(t1, alpha))
+            }
+            _ => self.matrix,
+        };
+        if self.reverse_draw {
+            pose * Mat4::from_translation(Vec3::new(0.0, 0.0, -2.0 * self.half_length)) * Mat4::from_rotation_y(std::f32::consts::PI)
+        } else {
+            pose
+        }
+    }
 }
 
 /// A train and its track follower (0x64-byte follower, FUN_00233218 defaults).
@@ -222,7 +244,7 @@ impl Train {
             .iter()
             .map(|s| {
                 let model = models.iter().position(|m| m.eq_ignore_ascii_case(&s.model))?;
-                Some(Car { model, half_length: half_lengths[model], reverse_draw: s.reverse_draw, position: Vec3::ZERO, matrix: Mat4::IDENTITY })
+                Some(Car { model, half_length: half_lengths[model], reverse_draw: s.reverse_draw, position: Vec3::ZERO, matrix: Mat4::IDENTITY, prev_matrix: None })
             })
             .collect::<Option<Vec<_>>>()?;
         let mut train = Train {
@@ -368,14 +390,13 @@ impl Train {
     /// Draw matrices of the cars: ReverseDraw cars are turned 180° about y and moved back by their bound's full
     /// length so they cover the same stretch of track (FUN_00213F88).
     pub fn draw_matrices(&self) -> impl Iterator<Item = (usize, Mat4)> + '_ {
-        self.cars.iter().map(|car| {
-            let m = if car.reverse_draw {
-                car.matrix * Mat4::from_translation(Vec3::new(0.0, 0.0, -2.0 * car.half_length)) * Mat4::from_rotation_y(std::f32::consts::PI)
-            } else {
-                car.matrix
-            };
-            (car.model, m)
-        })
+        self.draw_matrices_at(1.0)
+    }
+
+    /// The draw matrices blended between the previous and current step by `alpha` (0..1; position lerped, rotation
+    /// slerped).
+    pub fn draw_matrices_at(&self, alpha: f32) -> impl Iterator<Item = (usize, Mat4)> + '_ {
+        self.cars.iter().map(move |car| (car.model, car.draw_matrix(alpha)))
     }
 }
 
@@ -468,7 +489,12 @@ impl CityTrains {
             self.accumulator -= STEP;
             self.clock += STEP;
             for t in &mut self.trains {
+                let before: Vec<Mat4> = t.cars.iter().map(|c| c.matrix).collect();
                 t.update(&self.graph, &self.tracks, self.clock);
+                for (c, m) in t.cars.iter_mut().zip(before) {
+                    // A car's first placement has no previous pose to blend from.
+                    c.prev_matrix = Some(if c.prev_matrix.is_some() { m } else { c.matrix });
+                }
             }
         }
     }
@@ -496,9 +522,11 @@ impl CityTrains {
     /// Instance transforms per model (indexed like `models[m].scene.instances`).
     pub fn instance_transforms(&self, model: usize) -> Vec<Mat4> {
         let base = &self.models[model].base;
+        // Render interpolation (E-04): the fraction of the next 60 Hz step already elapsed.
+        let alpha = (self.accumulator / STEP).clamp(0.0, 1.0);
         self.trains
             .iter()
-            .flat_map(|t| t.draw_matrices())
+            .flat_map(|t| t.draw_matrices_at(alpha))
             .filter(|(m, _)| *m == model)
             .flat_map(|(_, car)| base.iter().map(move |b| car * *b))
             .collect()
@@ -523,6 +551,20 @@ mod tests {
     use super::*;
     use mc3_assets::roadgraph::{GraphEdge, GraphVertex, Road};
     use mc3_assets::train::TrainSegment;
+
+    #[test]
+    fn draw_matrices_interpolate_between_steps() {
+        let car = Car {
+            model: 0,
+            half_length: 5.0,
+            reverse_draw: false,
+            position: Vec3::ZERO,
+            matrix: Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0)),
+            prev_matrix: Some(Mat4::IDENTITY),
+        };
+        assert!((car.draw_matrix(0.25).w_axis.x - 2.5).abs() < 1e-5);
+        assert!((car.draw_matrix(1.0).w_axis.x - 10.0).abs() < 1e-5);
+    }
 
     /// A straight 300 m railway along +x made of three 100 m edges.
     fn line() -> RoadGraph {
