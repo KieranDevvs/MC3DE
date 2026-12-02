@@ -169,7 +169,23 @@ car +0xD0 → +8, 0x30 bytes per bone; the bones are the car's `glow_*` bone tag
 | +0x2B0 / +0x2B4 | red (1, 0.1, 0.1) | (fadeA + fadeB) / 2 | 0.5, 5.0 |
 | +0x1D0 / +0x1D4 | (0.8, 0.8, 0.2) | fadeA / 2 | 0.25, 2.5 |
 
-Groups are drawn only above 0.01. FUN_00255CD8(a1, a2, car +0x108, 0, mcGlow DAT_00615B10, count, matrices, colours,
+Groups are drawn only above 0.01. The groups are filled at setup by FUN_0030EF58 from the car's bone tags
+(FUN_00302418 looks a name up; patterns at 0x64BCE6..):
+
+| Group | Tags | Drawn by FUN_00310BE8 |
+|---|---|---|
+| +0x90 | `glow_headlight%d` | yes (car colour × fadeA) |
+| +0x140 | `glow_hibeam%d` | no |
+| +0x170 | `glow_foglight%d`, `glow_frontfoglight%d_%d`, `glow_brushguardfoglight%d_%d` | yes (white) |
+| +0x1D0 | `glow_side%d`, `glow_frontside%d_%d`, `glow_rearside%d_%d` (a byte per light: 1 if the tag has `_r`, 2 if `_w`, else 0) | yes (amber) |
+| +0x280 | `glow_taillight%d`, `glow_swaptaillight<kit>_%d` | no |
+| +0x2B0 | `glow_brakelight%d`, `glow_swapbrakelight<kit>_%d` | yes (red) |
+| +0x440 | `glow_reverse%d`, `glow_swapreverse<kit>_%d` | no |
+| +0x2E0 | `glow_thirdbrakelight` | no |
+| +0x2F4 | `glow_coplight%d` (flags from `_r` / `_w` / `_b`), then `glow_lflasher%d`, `glow_rflasher%d`, `glow_lightbar%d` | no |
+
+`<kit>` is the car's selected taillight kit (customisation +0x12BC). The fades are car +0x1C4 (fadeA) and car +0x148
+(fadeB); the brake group's alpha is their mean, so fadeB is presumably the brake input (its writer is not traced). FUN_00255CD8(a1, a2, car +0x108, 0, mcGlow DAT_00615B10, count, matrices, colours,
 1) emits one record per light: the bone matrix, the colour with alpha × (city +0x148 + (1 − city +0x148) · 0) (the
 fourth argument is 0 here), the sizes, the distance to the glow manager's eye (mcGlow +0xD4..+0xDC), flags 0x10 /
 1, then FUN_002541B0 and FUN_00251AA8(mcGlow, record, 0x80, 1) add and draw it.
