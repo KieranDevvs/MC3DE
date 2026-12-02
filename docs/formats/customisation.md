@@ -232,7 +232,8 @@ the quad's centre is (−h'.x·(1 − |h·x|)·2, h'.y·(1 − |h·z|)·2), half
 (1, 0) over the corners (−,−), (+,−), (+,+), (−,+) of the still-bound base ramp image. Renderer +8 / +0xC are the
 paint-type table's +0x10 / +0x14 (2.75 / 1, 1.375 / 1, 2 / 1, 1.375 / 1, 2 / 0.5, 2 / 0.2). The blend is
 `m_additivePaint`'s (additive for every job). Ported as `mc3_assets::paint::{light_spot, add_lights}`, redrawn each
-frame; the paint camera's axis directions are GU-41.
+frame. The paint camera: viewport FUN_00530F30 (y scale −h/2), projection FUN_00531418(−1, 1, −1, 1) with its x and
+y rows negated (0x2CE970), so pixel x = (1 − X) / 2 · 256, y = (1 + Y) / 2 · 256 (GU-41).
 
 So the paint is a reflection map of a base sprite plus reflected city lights, redrawn as the car moves. How the
 renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `m_startPos%d`) is the next step

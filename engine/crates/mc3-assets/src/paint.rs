@@ -258,8 +258,8 @@ pub fn light_spot(job: &PaintJob, car: glam::Vec3, light: glam::Vec3, camera: gl
 
 /// Draws the spots into a paint map (FUN_002CE570's light loop): each quad samples the ramp image with UVs running
 /// 1 → 0 across it (bilinear), vertex colour (0x7F, 0x7F, 0x7F, alpha), blended additively (Cs·As + Cd) with
-/// `m_additivePaint`, else normally. The paint camera's axes (FUN_00530F30 / FUN_00531418, view negated) are taken as
-/// pixel x = (1 − X) / 2 · 256, y = (1 + Y) / 2 · 256 (GU-41).
+/// `m_additivePaint`, else normally. The paint camera (FUN_00530F30 viewport, FUN_00531418 orthographic −1..1, x and y
+/// rows negated at 0x2CE970) maps X, Y to pixel x = (1 − X) / 2 · 256, y = (1 + Y) / 2 · 256 (GU-41).
 pub fn add_lights(map: &mut [u8], job: &PaintJob, spots: &[PaintLight]) {
     let pal = job.palette();
     let img = ramp();
