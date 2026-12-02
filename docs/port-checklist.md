@@ -391,10 +391,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       255 / 128. The player car's rig is FUN_00258750(`mAmbientVehicleModifier` (manager +0x90 = parFileIO +0x50),
       manager, rig, car, 3) (0x22B7E8). The engine computes it each frame (`Frame::car_rig`) and lights the carpaint
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
-- [ ] GU-46 Pre-race camera as the view: `race::PreRaceCamera` (FUN_003F17A8 / FUN_003F1000, traced) drives the
-      engine's view while the race state is 2 (pre-race). The game plays it there (FUN_003DF068 from the state 2
-      update through race vtable +0xD0), but how it becomes the active render camera, and which camera follows
-      when it finishes before the countdown, is not traced
+- [ ] GU-46 Pre-race camera as the view: traced and ported. The pre-race start (race vtable +0xD4 FUN_003DF0F0 →
+      FUN_003DF1E0 → FUN_00518830) makes it each player's camera; it plays in the pre-race and stays the view until
+      the `CameraTransition` point (race +0x740: 0 `EndOfPreRaceCamera` (924 races), its end, in the state 2
+      update; 1 `CountDownStart`, FUN_003EDD08; 2 `Go`, FUN_003EDF18), where FUN_00517490(2.0, view, 3) blends to
+      the player's camera over 2 s (mode 3; BlendGoal 1). Still interim: for `EndOfPreRaceCamera` the state 2
+      update calls FUN_00517490 every frame once the camera stops, and whether the later calls cut the running
+      blend (a switch to the current camera cuts, camera.md) is not settled (the engine blends once), and the blend
+      keeps the chase FOV instead of lerping +0x88 from 40
 - [ ] GU-45 Race clock: the pre-race / countdown / racing clock is traced and ported (`race::RaceClock`, race.md
       "Race clock"), including the pre-race camera's length (the `CameraNode` entry for the racer count,
       `anim/<name>.anim` frames / 30, used when there is no intro cutscene; its playback is ported, GU-46). Still

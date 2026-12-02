@@ -502,6 +502,10 @@ struct Game {
     /// The race's pre-race camera (race +0x730) and its current view (position, rows).
     pre_race_cam: Option<race::PreRaceCamera>,
     pre_race_view: Option<(Vec3, [Vec3; 3])>,
+    /// `CameraTransition` and the switch back to the player's camera (FUN_00517490(2.0, view, 3)): the pre-race
+    /// view it blends from and the time left (None before the switch).
+    pre_race_transition: u8,
+    pre_race_blend: Option<(Vec3, Vec3, f32)>,
     debris_texture: Option<(u32, u32, Vec<u8>)>,
     /// The variant's particle fog (F-35, `resources/city/<variant>_fog.pck`) and its texture `fx_particlefog_particle`.
     fog: Option<mc3_assets::fogpack::FogPack>,
@@ -577,6 +581,8 @@ impl Game {
             race: None,
             pre_race_cam: None,
             pre_race_view: None,
+            pre_race_transition: 0,
+            pre_race_blend: None,
             debris_texture: None,
             fog: None,
             fog_texture: None,
@@ -633,6 +639,7 @@ impl Game {
             _ => None,
         };
         let camera_length = game.pre_race_cam.as_ref().map_or(0.0, |c| c.length());
+        game.pre_race_transition = race.as_ref().map_or(0, |r| r.camera_transition);
         game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, camera_length, intro_length)));
         if let Some(name) = &args.cutscene {
             let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
@@ -1148,11 +1155,35 @@ impl Game {
             if clock.update(dt.min(PHYSICS_DT)) {
                 log::info!("race: go");
             }
-            // The pre-race camera plays during the pre-race (FUN_003DF068, started by FUN_003F0ED0).
-            self.pre_race_view = None;
-            if clock.state == 2 {
-                if let Some(cam) = &mut self.pre_race_cam {
-                    self.pre_race_view = cam.update(dt.min(PHYSICS_DT));
+            // The pre-race camera is the players' view from the pre-race start (FUN_003DF0F0 → FUN_003DF1E0 →
+            // FUN_00518830) and plays during the pre-race (FUN_003DF068). It stays the view until the
+            // `CameraTransition` point — its end (0, the state 2 update), the countdown start (1, FUN_003EDD08) or
+            // "go" (2, FUN_003EDF18) — where FUN_00517490(2.0, view, 3) blends back to the player's camera over 2 s.
+            let step = dt.min(PHYSICS_DT);
+            if let Some(cam) = &mut self.pre_race_cam {
+                let playing = clock.state == 2 && !cam.done();
+                if playing {
+                    if let Some(v) = cam.update(step) {
+                        self.pre_race_view = Some(v);
+                    }
+                }
+                let switch = match self.pre_race_transition {
+                    1 => clock.state >= 3,
+                    2 => clock.state >= 4,
+                    _ => !playing,
+                };
+                if switch && self.pre_race_blend.is_none() {
+                    if let Some((p, rows)) = self.pre_race_view {
+                        self.pre_race_blend = Some((p, -rows[2], 2.0));
+                    }
+                    self.pre_race_cam = None;
+                }
+            }
+            if let Some((_, _, left)) = &mut self.pre_race_blend {
+                *left -= step;
+                self.pre_race_view = None;
+                if *left <= 0.0 {
+                    self.pre_race_blend = None;
                 }
             }
             // Pre-race and countdown hold the car in the start-line mode (FUN_0051A7A8 → FUN_002DD890).
@@ -1417,7 +1448,16 @@ impl Game {
 
     /// Projection, view and eye position of the active camera (chase or fly).
     fn camera_matrices(&self, aspect: f32) -> (glam::Mat4, glam::Mat4, Vec3) {
-        // The pre-race camera (a root camera: FOV 40, near 0.5, far 600) while it plays.
+        // The blend back from the pre-race camera (manager transition, mode 3, BlendGoal 1): both views track the car.
+        if let (Some((p, f, left)), Some(chase)) = (self.pre_race_blend, &self.chase) {
+            let car = match (&self.world, &self.car) {
+                (Some(w), Some(c)) => w.physics.bodies[c.chassis].translation(),
+                _ => chase.target,
+            };
+            let (bp, bf) = camera::blend_views((p, f, car), (chase.render_position, chase.forward(), car), 1.0 - left / 2.0, 3);
+            return chase.matrices_at(aspect, bp, bf);
+        }
+        // The pre-race camera (a root camera: FOV 40, near 0.5, far 600) while it is the view.
         if let Some((p, rows)) = self.pre_race_view {
             return (camera::perspective_rh(race::PRE_RACE_FOV.to_radians(), aspect, cutscene::CAMERA_NEAR, cutscene::CAMERA_FAR), camera::look_to_rh(p, -rows[2], rows[1]), p);
         }

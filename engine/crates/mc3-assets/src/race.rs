@@ -124,6 +124,8 @@ pub struct Race {
     /// `BeforeCountDownLength` / `CountDownLength` (race state +0x18 / +0x1C; FUN_003D3A68 defaults 0.5 / 3.0).
     pub before_countdown: Option<f32>,
     pub countdown: Option<f32>,
+    /// `CameraTransition` (race +0x740): 0 `EndOfPreRaceCamera` (default), 1 `CountDownStart`, 2 `Go`.
+    pub camera_transition: u8,
     /// `PlayerPosDir`: position and direction.
     pub player: Option<(Vec3, Vec3)>,
     /// `Checkpoint x y z a b c d …`: the seven numbers.
@@ -172,6 +174,13 @@ pub fn parse(text: &str) -> Result<Race> {
             "numoflaps" => race.laps = n.args.first().and_then(|a| a.parse().ok()),
             "beforecountdownlength" => race.before_countdown = n.args.first().and_then(|a| a.parse().ok()),
             "countdownlength" => race.countdown = n.args.first().and_then(|a| a.parse().ok()),
+            "cameratransition" => {
+                race.camera_transition = match n.args.first().map(String::as_str) {
+                    Some("CountDownStart") => 1,
+                    Some("Go") => 2,
+                    _ => 0,
+                }
+            }
             "playerposdir" => race.player = n.vec3s(),
             "checkpoint" => {
                 let f = n.floats();
