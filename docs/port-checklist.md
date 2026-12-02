@@ -669,12 +669,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       atlanta_midnight_clear.ppf, 58 MB); all 1,353 resident mesh headers are referenced by instances / placements.
       So the Atlanta road hole of F-32 is not explained by streamed geometry either: next candidates are culling or
       winding of that ground mesh, or a pass that draws it)
-- [ ] F-40 Global lighting (`global_lighting.gt`, `.gt` 36), HDR tune (`tune/hdr`), colour filters (`.mccolorfilter`)
-      (partial: `.mccolorfilter` traced and drawn by the engine; `global_lighting.gt` parsed (city.md), its consumer
-      not found; the object light rig (parFileIO ambient / sun + the two strongest city point lights, FUN_00258750)
-      and all parFileIO field offsets traced (city.md); the city's placed point lights read from the
-      `resources/prop` libraries (`mc3_assets::prop`, city.md); the light rig ported (`mc3::lightrig`: strongest-two search, slot colours,
-      ambient tweak, sun, debris node colour); applying it to car / prop shading is open; `tune/hdr/*.mcfbglowparams` frame-buffer glow tracked under R-15, glow.md)
+- [x] F-40 Global lighting (`global_lighting.gt`, `.gt` 36), HDR tune (`tune/hdr`), colour filters (`.mccolorfilter`):
+      `.mccolorfilter` traced and drawn by the engine; `global_lighting.gt` parsed (city.md) and shown unused (no reader
+      of the loaded values anywhere in the executable); the object light rig (parFileIO ambient / sun + the two
+      strongest city point lights, FUN_00258750) and all parFileIO field offsets traced (city.md), the placed point
+      lights read (`mc3_assets::prop`) and the rig ported (`mc3::lightrig`); applying it to car / prop shading is R-13;
+      `tune/hdr/*.mcfbglowparams` frame-buffer glow is R-15 (glow.md)
 - [x] F-41 Sky domes (`skyhat_*.parfileio`), per-city/time `.parfileio` (246) and `.gma` scene settings: sky hat
       traced (city.md: layer angles / speeds, `offset`, first mesh for the main view, second for reflections;
       static in every variant; the export emits only the main mesh); `.parfileio` fields mapped (city.md) and read

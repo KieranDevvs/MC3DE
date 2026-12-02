@@ -274,9 +274,10 @@ directional {
   block's `direction` is kept only with the colour that won.
 - Without the file all nine floats are 0.1. A block name other than `ambient`/`directional` hangs the loader
   (debug trap), so the files hold only those two.
-- Consumer not found yet: no code reads +0x1A4..+0x1C4 through `DAT_00615B40` directly (searched every function that
-  references the global). The city is pre-lit by vertex colours; the light is most likely fed to the car/prop lit
-  shaders through another copy. Not used by the engine until that is traced.
+- No consumer: no code reads +0x1A4..+0x1C4 through `DAT_00615B40` (every function that references the global), and the
+  only float loads at those offsets anywhere in the executable belong to other objects (0x1DA58C a fade array,
+  0x215B08 audio, 0x1F62E4 a particle record; searched 2026-12-02). The values are loaded and never used; the lit
+  objects take their light from the light rig below.
 
 ### Object light rig (FUN_00258750)
 
