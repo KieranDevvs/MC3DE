@@ -823,6 +823,10 @@ impl CityTraffic {
         }
         let (edge, t) = (self.cars[i].edge, self.cars[i].t);
         let dist = self.cars[i].speed * dt;
+        // The previous curve point (+0xD4), heading (+0xE0) and +0x100 = 1 / |tangent| for the trailing heading.
+        let old_point = self.graph.edge_point(edge, t);
+        let old_heading = self.cars[i].heading;
+        let old_inv = 1.0 / self.tangent(edge, t).length().max(1e-3);
         let mut nt = t + dist / self.tangent(edge, t).length().max(1e-3);
         if nt >= 1.0 {
             let Some(next) = self.cars[i].next else {
@@ -845,7 +849,20 @@ impl CityTraffic {
             }
         }
         self.cars[i].t = nt.min(1.0);
-        self.pose(i);
+        // FUN_00225C98: the heading follows a trailing point: with Δ = dist · old +0x100 · (new unit tangent · old
+        // heading) and L = 2 · pool +0x298 (once when towing, +0xF8), k = min(Δ, L − 1) − L and the heading is
+        // normalise(new point − (old point + old heading · k)); the position is the point − heading · +0x298.
+        let (edge, t, pool) = (self.cars[i].edge, self.cars[i].t, self.cars[i].pool);
+        let point = self.graph.edge_point(edge, t);
+        let tangent = self.tangent(edge, t);
+        let unit = tangent.try_normalize().unwrap_or(old_heading);
+        let axle = self.models[pool].axle;
+        let l = 2.0 * axle;
+        let k = (dist * old_inv * unit.dot(old_heading)).min(l - 1.0) - l;
+        let heading = (point - (old_point + old_heading * k)).try_normalize().unwrap_or(unit);
+        let c = &mut self.cars[i];
+        c.heading = heading;
+        c.position = point - heading * axle;
     }
 
     /// Instance transforms per model (inactive slots collapse to zero).

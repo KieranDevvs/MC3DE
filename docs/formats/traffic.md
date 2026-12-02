@@ -205,8 +205,8 @@ slows at 1.78816 m/s² (not below 0).
 At t ≥ 1: in a lane change (+0x158 = 2 / 3) the remainder continues on the new lane (scaled by +0x140 / its length,
 plus +0x104); otherwise the car moves to the next edge (+0x10C; remainder × +0x140 / its length), picks the one after
 (FUN_00224D70) and re-attaches (FUN_00223A90 / FUN_00224FC8); with no next edge it leaves the edge (FUN_002239F0) and
-is removed (FUN_0022A828). Then the point and tangent at t are re-evaluated, the heading (+0xE0) is the direction
-from a trailing point (pool +0x298, doubled when not towing, advanced by the distance moved) to the new point, and
+is removed (FUN_0022A828). Then the point and tangent at t are re-evaluated, the heading (+0xE0) is normalise(new point − (old point + old heading · k)) with k = min(dist · old +0x100 ·
+(new unit tangent · old heading), L − 1) − L and L = 2 · pool +0x298 (once when towing, +0xF8): a trailing point (ported), and
 the turn angle (clamped to ±π/4) × 20.3718 & 0x7F is the wheel steer index +0x150. **Obstacle FUN_00225648:** keeps the previous obstacle (+0xC4) while FUN_002251B0 still accepts it
 (and it is not type 4), else scans the 3 × 3 grid cells for the first object FUN_002251B0 accepts.
 
