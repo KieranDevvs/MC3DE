@@ -99,6 +99,46 @@ bar's frames come from DAT_006B50C0 +0xFC / +0x100 / +0x104 (Zone) and [0] / [1]
 `ZoneBar_views_<n>` (`ZoneBarColorActive`, `ZoneBarTexData`). The gauge fill (the `specialAbility` rates) and the
 writers of player +0x118 are not found yet: the HUD depends on the Flash player (F-90 / X-15).
 
+## Gauge (player +0xEC; traced 2026-12-02, ported `mc3::ability`)
+
+The vehicle setup FUN_005102C8 is called on player +0xEC (0x511490), so the ability component is player +0xEC with
+its `specialAbility` tune at component +0xE4 (field +k at component +0xE4 + k) and the index at +0x30 (the HUD's
+player +0x11C); player +0x118 is its state +0x2C and +0xFC its value +0x10. Fields: +0x08 charges, +0x0C the shown
+value, +0x10 the value (fill towards the next charge), +0x14 hold-off, +0x18 Agro's timer, +0x1C rate, +0x20 / +0x24
+the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle, 1 filling, 2 draining, 3 active),
++0x34 a `timeWarper`, +0x5C a charge-up object (vt+0x10 when a charge is gained).
+
+- **States** (FUN_005110E0): 1 rate = IncreaseRate, 2 = DecreaseRate, 3 = DecreaseRateWhenActive (Zone starts its
+  time warper; Agro FUN_002D2860(…, 4) and FUN_005145B8(1, player +0x6C); Roar FUN_0057B018(PlayerAccel) when the
+  car has a body); 0 rate 0 and the value back to the shown value (Zone stops the warper and calls FUN_0050E558;
+  Agro FUN_002D2888(…, 4) and FUN_005145D8).
+- **Transitions** (FUN_00510D88, not while active): Zone / Roar: speed (car +0xB0) above ThresholdSpeed → 1, else a
+  value > 0 → 2. Agro (filled by strikes only): with a value > 0, speed ≥ ThresholdSpeed or `DecreaseWhenSlow` clear →
+  0, else 2. Then an empty value (≤ 1e-5) with +0x18 = 0, a negative rate and a state ≠ 0 → 0.
+- **Update** (FUN_00510500, dt = DAT_00618E20; the blends use DAT_00618E54): blend += dt / InTime while active, else
+  −= dt / OutTime (0..1), written to the camera object (owner +0x14 → +0x48: +8 blend, +4 active). Zone: the warper
+  update; its falling state ends an active Zone. Agro: active with the value at or below MinGaugeThreshold holds it
+  there (with MinGaugeThreshold 0 the +0x18 timer starts at MaxTimeWarpDuration + TimeWarpStart; below
+  |MaxTimeWarpDuration − TimeWarpStart| the warper starts; at 0 the value empties and the rate is −1e-5). Roar: an
+  empty value ends any state; active, the car matrix is copied to the shockwave object (+0x00); otherwise the rate is
+  min(IncreaseRate, 1) while drifting forward (−v·z > 1, |v·x| > ThresholdSpeed, no start-line burnout, over 51 % of
+  the wheels down, owner +0x24 → +0x2C clear), else 0. Then, outside the hold-off: the transitions; below the charge
+  cap the value grows by rate·dt; at 1 a charge is gained (value 0); the shown value follows when not active; the
+  camera values are FovOffset·(1 − cos(blend·π))/2 and (DistScale − 1)·(1 − cos(blend·π))/2 + 1.
+- **Activation** (IN_ZONE press, 0x513BF0 → FUN_00510D10; one player, not FUN_004B7218): active → state 0 (value back
+  to shown); else, when the camera blend is 0, FUN_00510B98: with a charge, spend it, value 1, state 3 (speech
+  events by ability); Roar also flags the effect (+0x214 +0x90), spawns the shockwave (FUN_001C2430(0.4, 3, …)) and
+  sets the hold-off (FUN_005110D0: +0x14 = RequiredDelayTime).
+- **Strikes** (FUN_00510F80 via FUN_00511F78 from the contact callback at 0x2C4BA8): outside the hold-off, below the
+  cap and not active: hold-off = RequiredDelayTime, then value += increase × min(speed / ThresholdSpeed, 1) with the
+  increase by the struck object's type (4 / 5 PropStrikeIncrease, 6 / 7 AmbientStrikeIncrease, 8
+  OpponentStrikeIncrease, 10 PedStrikeIncrease); the shown value follows.
+- **timeWarper** (+0x34; FUN_0051C150 init, FUN_0051C190 start, FUN_0051C208 stop, FUN_0051C278 update): [0] state
+  (0 rising, 1 falling, 2 off, 3 held), [1] enabled (one local player), [5] scale. Start: from 1.0 to
+  `m_rSlowMotionTimeWarp` at `m_rRiseScaleTimeWarp`; stop: back to the base at `m_rFallScaleTimeWarp`; update: scale =
+  from + (to − from)·sin(blend·π/2), elapsed past `m_rSlowMotionDuration` stops a held warp, a finished blend moves
+  rising → held, falling → off.
+
 ## Which ability a car gets
 
 The vehicle setup at 0x51038C asks three predicates of the car's vehicle-class entry (DAT_006E0170, stride 0x1C, built

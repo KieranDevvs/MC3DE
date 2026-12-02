@@ -1,0 +1,537 @@
+//! The special-ability gauge (X-10, abilities.md "Gauge"): the player's ability component (player +0xEC; update
+//! FUN_00510500, state machine FUN_00510D88, state setter FUN_005110E0, activation FUN_00510B98 / toggle FUN_00510D10,
+//! strike increments FUN_00510F80) with its `specialAbility` tune (component +0xE4) and its time warper (component
+//! +0x34, the `timeWarper` FUN_0051C150 / FUN_0051C190 / FUN_0051C208 / FUN_0051C278).
+//!
+//! Not ported: the abilities' effects (Zone's time scale on the game clock, Agro's strike mode FUN_002D2860 /
+//! FUN_005145B8, Roar's shockwave FUN_001C2430 and push FUN_0057B018), the charge-up object's vt+0x10 (component
+//! +0x5C), the strike sources (the contact callback at 0x2C4BA8 passes the struck object's vt+0x0C type) and the
+//! Flash HUD clips.
+
+use mc3_assets::tune::Tune;
+
+/// Which ability (component +0x30; the vehicle setup at 0x51038C picks it from the car's vehicle class).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Zone = 0,
+    Agro = 1,
+    Roar = 2,
+}
+
+impl Kind {
+    /// The predicates FUN_004B2030 / FUN_004B2080 / FUN_004B20D8 on the vehicle class (hud.md table 0x619A40) and the
+    /// `ForceITZ` flag, tried in that order; None for dirtbike 7, atv 8 and copbike 10 without `ForceITZ`.
+    pub fn for_class(class: usize, force_itz: bool) -> Option<Kind> {
+        if force_itz || matches!(class, 0 | 2 | 6) {
+            Some(Kind::Zone)
+        } else if matches!(class, 1 | 3 | 9) {
+            Some(Kind::Agro)
+        } else if matches!(class, 4 | 5) {
+            Some(Kind::Roar)
+        } else {
+            None
+        }
+    }
+
+    /// The tune file under `tune/vehicle/`.
+    pub fn tune_name(self) -> &'static str {
+        match self {
+            Kind::Zone => "zone.specialability",
+            Kind::Agro => "agro.specialability",
+            Kind::Roar => "roar.specialability",
+        }
+    }
+}
+
+/// The car's entry in `tune/vehicle/vehicle.lst` (FUN_004B22C8): its class index and the `ForceITZ` flag.
+pub fn vehicle_entry(text: &str, name: &str) -> Option<(usize, bool)> {
+    let (mut in_vehicle, mut cur, mut class, mut itz) = (false, None::<String>, None::<usize>, false);
+    let mut found = None;
+    let finish = |cur: &Option<String>, class: Option<usize>, itz: bool, found: &mut Option<(usize, bool)>| {
+        if cur.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(name)) {
+            if let Some(c) = class {
+                *found = Some((c, itz));
+            }
+        }
+    };
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        match (parts.next(), parts.next()) {
+            (Some("Vehicle"), None) => {
+                finish(&cur, class, itz, &mut found);
+                (in_vehicle, cur, class, itz) = (true, None, None, false);
+            }
+            (Some("Manufacturer"), None) => {
+                finish(&cur, class, itz, &mut found);
+                (in_vehicle, cur) = (false, None);
+            }
+            (Some("Name"), Some(n)) if in_vehicle => cur = Some(n.to_owned()),
+            (Some("Class"), Some(c)) if in_vehicle => class = crate::hud::VEHICLE_CLASSES.iter().position(|k| k.eq_ignore_ascii_case(c)),
+            (Some("ForceITZ"), _) if in_vehicle => itz = true,
+            _ => {}
+        }
+    }
+    finish(&cur, class, itz, &mut found);
+    found
+}
+
+/// `specialAbility` (FUN_0050FC98; abilities.md), the fields the gauge reads, with the embedded `timeWarper`.
+#[derive(Clone, Debug, Default)]
+pub struct AbilityTune {
+    pub max_charges: i32,
+    pub increase_rate: f32,
+    pub decrease_rate: f32,
+    pub decrease_rate_active: f32,
+    /// +0x1C: the hold-off after a strike or Roar's activation (FUN_005110D0).
+    pub required_delay: f32,
+    pub threshold_speed: f32,
+    pub decrease_when_slow: bool,
+    pub time_warp_start: f32,
+    pub max_time_warp_duration: f32,
+    pub prop_strike: f32,
+    pub ambient_strike: f32,
+    pub ped_strike: f32,
+    pub opponent_strike: f32,
+    pub min_gauge: f32,
+    pub fov_offset: f32,
+    pub dist_scale: f32,
+    pub in_time: f32,
+    pub out_time: f32,
+    pub warp: WarpTune,
+}
+
+/// `timeWarper` (FUN_0051C4D0): +0x0C..+0x18.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WarpTune {
+    pub duration: f32,
+    pub time_warp: f32,
+    pub rise: f32,
+    pub fall: f32,
+}
+
+impl AbilityTune {
+    pub fn from_tune(t: &Tune) -> AbilityTune {
+        let b = |k: &str| t.f32(k, 0.0) != 0.0;
+        AbilityTune {
+            max_charges: t.f32("MaxAvailableCharges", 0.0) as i32,
+            increase_rate: t.f32("SpecialAbilityIncreaseRate", 0.0),
+            decrease_rate: t.f32("SpecialAbilityDecreaseRate", 0.0),
+            decrease_rate_active: t.f32("SpecialAbilityDecreaseRateWhenActive", 0.0),
+            required_delay: t.f32("RequiredDelayTime", 0.0),
+            threshold_speed: t.f32("ThresholdSpeed", 0.0),
+            decrease_when_slow: b("DecreaseWhenSlow"),
+            time_warp_start: t.f32("TimeWarpStart", 0.0),
+            max_time_warp_duration: t.f32("MaxTimeWarpDuration", 0.0),
+            prop_strike: t.f32("PropStrikeIncrease", 0.0),
+            ambient_strike: t.f32("AmbientStrikeIncrease", 0.0),
+            ped_strike: t.f32("PedStrikeIncrease", 0.0),
+            opponent_strike: t.f32("OpponentStrikeIncrease", 0.0),
+            min_gauge: t.f32("MinGaugeThreshold", 0.0),
+            fov_offset: t.f32("FovOffset", 0.0),
+            dist_scale: t.f32("DistScale", 1.0),
+            in_time: t.f32("InTime", 1.0),
+            out_time: t.f32("OutTime", 1.0),
+            warp: WarpTune {
+                duration: t.f32("m_rSlowMotionDuration", 0.0),
+                time_warp: t.f32("m_rSlowMotionTimeWarp", 1.0),
+                rise: t.f32("m_rRiseScaleTimeWarp", 0.0),
+                fall: t.f32("m_rFallScaleTimeWarp", 0.0),
+            },
+        }
+    }
+}
+
+/// The time warper (component +0x34): [0] state, [1] enabled, [2] base, [3] from, [4] to, [5] scale, [6] blend,
+/// [7] elapsed, [8] rate.
+#[derive(Clone, Copy, Debug)]
+pub struct TimeWarper {
+    /// 0 rising, 1 falling, 2 off, 3 held.
+    pub state: u8,
+    pub enabled: bool,
+    base: f32,
+    from: f32,
+    to: f32,
+    /// The current time scale ([5]).
+    pub scale: f32,
+    blend: f32,
+    elapsed: f32,
+    rate: f32,
+}
+
+impl TimeWarper {
+    /// FUN_0051C150: off at the base scale; enabled with one local player (DAT_00619B10 +0x50 == 1).
+    pub fn new(one_player: bool) -> TimeWarper {
+        TimeWarper { state: 2, enabled: one_player, base: 1.0, from: 1.0, to: 1.0, scale: 1.0, blend: 0.0, elapsed: 0.0, rate: 0.0 }
+    }
+
+    /// FUN_0051C190: rise from 1.0 (DAT_00614434) to the tune's time warp at its rise rate.
+    pub fn start(&mut self, t: &WarpTune) {
+        self.elapsed = 0.0;
+        self.from = 1.0;
+        self.state = 0;
+        self.rate = t.rise;
+        self.blend = if self.rate <= self.elapsed { 1.0 } else { self.elapsed };
+        self.to = t.time_warp;
+        self.scale = t.time_warp;
+        self.update(t, 0.0);
+    }
+
+    /// FUN_0051C208: fall back to the base scale at the fall rate (unless already off and disabled).
+    pub fn stop(&mut self, t: &WarpTune) {
+        if self.enabled || self.state != 2 {
+            self.to = self.base;
+            self.scale = 1.0;
+            self.from = 1.0;
+            self.state = 1;
+            self.rate = t.fall;
+            self.blend = if self.rate <= 0.0 { 1.0 } else { 0.0 };
+        }
+    }
+
+    /// FUN_0051C278 (only when enabled): blend (FUN_0051C2C8: scale = from + (to − from)·sin(blend·π/2) while rising
+    /// or falling), elapsed += dt, then FUN_0051C390: past the duration a held warp stops; a finished blend moves
+    /// rising → held and falling → off.
+    pub fn update(&mut self, t: &WarpTune, dt: f32) {
+        if !self.enabled {
+            return;
+        }
+        if self.state < 2 {
+            self.blend += dt * self.rate;
+            if 1.0 <= self.blend {
+                self.scale = self.to;
+            } else {
+                let s = if 0.0 < self.blend { (self.blend * std::f32::consts::FRAC_PI_2).sin() } else { 0.0 };
+                self.scale = self.from + (self.to - self.from) * s;
+            }
+        }
+        self.elapsed += dt;
+        if t.duration < self.elapsed && self.state == 3 {
+            self.stop(t);
+        }
+        if 1.0 <= self.blend {
+            match self.state {
+                0 => self.state = 3,
+                1 => {
+                    self.elapsed = 0.0;
+                    self.state = 2;
+                }
+                _ => {}
+            }
+            self.blend = 0.0;
+        }
+    }
+}
+
+/// What a strike hit (FUN_00510F80's type argument: 4 / 5 props, 6 / 7 ambient cars, 8 opponents, 10 peds).
+#[allow(dead_code)] // the strike sources (0x2C4BA8) are not wired yet
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Strike {
+    Prop,
+    Ambient,
+    Opponent,
+    Ped,
+}
+
+/// The car state the gauge reads each frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CarState {
+    /// Car +0xB0 (m/s).
+    pub speed: f32,
+    /// Body velocity · the car's x row and · its z row (Roar's drift test).
+    pub lateral_velocity: f32,
+    pub velocity_along_z: f32,
+    /// Wheels on the ground / wheel count.
+    pub ground_ratio: f32,
+    /// Car +0x150 > 0 and +0x78 > 0 (the start-line burnout with the brake held).
+    pub burnout: bool,
+}
+
+/// The ability component (player +0xEC).
+#[derive(Clone, Debug)]
+pub struct Gauge {
+    pub kind: Kind,
+    pub tune: AbilityTune,
+    /// +0x08.
+    pub charges: i32,
+    /// +0x0C: the value shown (the gauge, held while active).
+    pub shown: f32,
+    /// +0x10: the fill towards the next charge; 1 at activation, drained while active.
+    pub value: f32,
+    /// +0x14: the hold-off timer.
+    pub delay: f32,
+    /// +0x18: Agro's minimum-gauge timer.
+    pub warp_timer: f32,
+    /// +0x1C: the fill rate per second.
+    pub rate: f32,
+    /// +0x20 / +0x24: the camera's FOV offset and distance scale.
+    pub fov_offset: f32,
+    pub dist_scale: f32,
+    /// +0x28: the active blend (InTime / OutTime).
+    pub blend: f32,
+    /// +0x2C: 0 idle, 1 filling, 2 draining, 3 active.
+    pub state: u8,
+    pub warper: TimeWarper,
+    /// Car +0xB0 this frame, for the transitions.
+    last_speed: f32,
+}
+
+impl Gauge {
+    /// FUN_00510200 (the reset).
+    pub fn new(kind: Kind, tune: AbilityTune, one_player: bool) -> Gauge {
+        Gauge {
+            kind,
+            tune,
+            charges: 0,
+            shown: 0.0,
+            value: 0.0,
+            delay: 0.0,
+            warp_timer: 0.0,
+            rate: 0.0,
+            fov_offset: 0.0,
+            dist_scale: 1.0,
+            blend: 0.0,
+            state: 0,
+            warper: TimeWarper::new(one_player),
+            last_speed: 0.0,
+        }
+    }
+
+    /// FUN_005110E0: enter `state` (1 / 2 / 3 take the increase / decrease / active rate; 0 clears the rate and, for
+    /// Zone, restores the shown value and stops the time warp; 3 starts Zone's time warp).
+    pub fn set_state(&mut self, state: u8) {
+        self.state = state;
+        match state {
+            0 => {
+                self.rate = 0.0;
+                self.value = self.shown;
+                if self.kind == Kind::Zone {
+                    self.warper.stop(&self.tune.warp);
+                }
+            }
+            1 => self.rate = self.tune.increase_rate,
+            2 => self.rate = self.tune.decrease_rate,
+            _ => {
+                self.rate = self.tune.decrease_rate_active;
+                if self.kind == Kind::Zone {
+                    self.warper.start(&self.tune.warp);
+                }
+            }
+        }
+    }
+
+    /// FUN_00510D10, the IN_ZONE press (0x513C30): ends an active ability (the value returns to the shown one), else
+    /// activates when the camera blend has returned to 0 (FUN_00510B98: needs a charge; spends it, value 1, state 3).
+    pub fn toggle(&mut self) {
+        if self.state == 3 {
+            self.set_state(0);
+            self.value = self.shown;
+        } else if self.blend == 0.0 && 0 < self.charges {
+            self.charges -= 1;
+            self.value = 1.0;
+            self.set_state(3);
+            if self.kind == Kind::Roar {
+                self.delay = self.tune.required_delay;
+            }
+        }
+    }
+
+    /// FUN_00510F80 (through FUN_00511F78 from the contact callback): outside the hold-off, below the charge cap and
+    /// not active, a strike adds its increase × min(speed / ThresholdSpeed, 1) (FUN_00510F28) to the value.
+    #[allow(dead_code)]
+    pub fn strike(&mut self, what: Strike, speed: f32) {
+        if !(self.delay <= 1e-5 && self.charges < self.tune.max_charges && self.state != 3) {
+            return;
+        }
+        self.delay = self.tune.required_delay;
+        let inc = match what {
+            Strike::Prop => self.tune.prop_strike,
+            Strike::Ambient => self.tune.ambient_strike,
+            Strike::Opponent => self.tune.opponent_strike,
+            Strike::Ped => self.tune.ped_strike,
+        };
+        let k = if speed <= 0.0 { 0.0 } else if self.tune.threshold_speed <= speed { 1.0 } else { speed / self.tune.threshold_speed };
+        self.value += inc * k;
+        self.shown = self.value;
+    }
+
+    /// FUN_00510D88: the idle / filling / draining transitions by speed (not while active), then the end of an
+    /// emptied gauge.
+    fn transitions(&mut self, speed: f32) {
+        let t = self.tune.threshold_speed;
+        if self.state != 3 {
+            let fast = match self.kind {
+                Kind::Agro => None,
+                _ => Some(t < speed),
+            };
+            match fast {
+                Some(true) => {
+                    if self.state != 1 {
+                        self.set_state(1);
+                    }
+                    return;
+                }
+                Some(false) => {
+                    if 0.0 < self.value {
+                        if self.state != 2 {
+                            self.set_state(2);
+                        }
+                        return;
+                    }
+                }
+                None => {
+                    if 0.0 < self.value {
+                        if t <= speed || !self.tune.decrease_when_slow {
+                            self.set_state(0);
+                        } else if self.state != 2 {
+                            self.set_state(2);
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+        if self.value <= 1e-5 && self.warp_timer == 0.0 && self.rate < 0.0 && self.state != 0 {
+            self.set_state(0);
+        }
+    }
+
+    /// FUN_00510500, once a frame (`dt` = DAT_00618E20; the blends use DAT_00618E54, taken as the same dt, GU-52).
+    pub fn update(&mut self, car: &CarState, dt: f32) {
+        self.last_speed = car.speed;
+        // The active blend.
+        if self.state == 3 {
+            self.blend = (self.blend + dt / self.tune.in_time).min(1.0);
+        } else {
+            self.blend = (self.blend - dt / self.tune.out_time).max(0.0);
+        }
+        match self.kind {
+            Kind::Zone => {
+                self.warper.update(&self.tune.warp.clone(), dt);
+                if self.warper.state == 1 && self.state == 3 {
+                    self.set_state(0);
+                }
+            }
+            Kind::Agro => {
+                if self.value <= self.tune.min_gauge && self.state == 3 {
+                    self.value = self.tune.min_gauge;
+                    if self.tune.min_gauge == 0.0 && self.warp_timer == 0.0 {
+                        self.warp_timer = self.tune.max_time_warp_duration + self.tune.time_warp_start;
+                    } else {
+                        self.rate = 0.0;
+                    }
+                }
+                self.warper.update(&self.tune.warp.clone(), dt);
+                if self.warp_timer != 0.0 {
+                    self.warp_timer -= dt;
+                    if self.warp_timer < (self.tune.max_time_warp_duration - self.tune.time_warp_start).abs() {
+                        self.warper.start(&self.tune.warp.clone());
+                    }
+                    if 0.0 < self.warp_timer {
+                        return self.tick_delay(dt);
+                    }
+                    self.value = 0.0;
+                    self.warper.stop(&self.tune.warp.clone());
+                    self.warp_timer = 0.0;
+                    self.rate = -1e-5;
+                }
+            }
+            Kind::Roar => {
+                if self.value == 0.0 && self.state != 0 {
+                    self.set_state(0);
+                }
+                if self.state != 3 {
+                    // Fill while drifting forward: more than 1 m/s forward (−v·z), |v·x| above ThresholdSpeed, not in
+                    // the start-line burnout, over half the wheels down (and the owner +0x24 → +0x2C clear).
+                    self.rate = if 1.0 < -car.velocity_along_z
+                        && self.tune.threshold_speed < car.lateral_velocity.abs()
+                        && !car.burnout
+                        && 0.51 < car.ground_ratio
+                    {
+                        self.tune.increase_rate.min(1.0)
+                    } else {
+                        0.0
+                    };
+                }
+            }
+        }
+        self.tick_delay(dt);
+    }
+
+    fn tick_delay(&mut self, dt: f32) {
+        if 1e-5 < self.delay {
+            self.shown = self.shown.clamp(0.0, 1.0);
+            self.delay = (self.delay - dt).max(0.0);
+            return;
+        }
+        self.transitions(self.last_speed);
+        if self.charges < self.tune.max_charges {
+            self.value += self.rate * dt;
+        }
+        if 1.0 <= self.value {
+            // The charge-up object's vt+0x10 (component +0x5C) is not ported.
+            self.value = 0.0;
+            self.charges += 1;
+        } else if self.value < 0.0 {
+            self.value = 0.0;
+        }
+        if self.state != 3 {
+            self.shown = self.value;
+        }
+        let c = |b: f32| if 0.0 < b { if b < 1.0 { (b * std::f32::consts::PI).cos() } else { -1.0 } } else { 1.0 };
+        self.fov_offset = self.tune.fov_offset * (1.0 - c(self.blend)) * 0.5;
+        self.dist_scale = (self.tune.dist_scale - 1.0) * (1.0 - c(self.blend)) * 0.5 + 1.0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tune(name: &str) -> Option<AbilityTune> {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/vehicle").join(name);
+        Tune::load(p).ok().map(|t| AbilityTune::from_tune(&t))
+    }
+
+    #[test]
+    fn ability_by_class() {
+        assert_eq!(Kind::for_class(2, false), Some(Kind::Zone));
+        assert_eq!(Kind::for_class(3, true), Some(Kind::Zone));
+        assert_eq!(Kind::for_class(3, false), Some(Kind::Agro));
+        assert_eq!(Kind::for_class(4, false), Some(Kind::Roar));
+        assert_eq!(Kind::for_class(7, false), None);
+    }
+
+    #[test]
+    fn zone_fills_with_speed_and_spends_a_charge() {
+        let Some(t) = tune("zone.specialability") else { return };
+        let mut g = Gauge::new(Kind::Zone, t.clone(), true);
+        let fast = CarState { speed: t.threshold_speed + 5.0, ..Default::default() };
+        // 0.07 per second: a charge after about 14.3 s above ThresholdSpeed.
+        for _ in 0..(15.0 * 60.0) as usize {
+            g.update(&fast, 1.0 / 60.0);
+        }
+        assert_eq!(g.charges, 1);
+        assert_eq!(g.state, 1);
+        g.toggle();
+        assert_eq!((g.charges, g.state, g.value), (0, 3, 1.0));
+        assert_eq!(g.warper.state, 0);
+        // Active: the value drains at DecreaseRateWhenActive (−0.95/s), so the ability ends after about a second.
+        for _ in 0..90 {
+            g.update(&fast, 1.0 / 60.0);
+        }
+        assert_ne!(g.state, 3);
+        assert!(g.blend < 1.0);
+    }
+
+    #[test]
+    fn strikes_fill_agro() {
+        let Some(t) = tune("agro.specialability") else { return };
+        let mut g = Gauge::new(Kind::Agro, t.clone(), true);
+        g.strike(Strike::Ambient, t.threshold_speed);
+        assert!((g.value - t.ambient_strike).abs() < 1e-6);
+        // Half the threshold speed: half the increase (after the hold-off).
+        g.delay = 0.0;
+        g.strike(Strike::Prop, t.threshold_speed * 0.5);
+        assert!((g.value - t.ambient_strike - t.prop_strike * 0.5).abs() < 1e-6);
+    }
+}

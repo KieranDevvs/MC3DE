@@ -23,6 +23,7 @@ pub struct Input {
     /// SHIFT_UP / SHIFT_DOWN held last frame, for the press edges.
     shift_held: (bool, bool),
     cam_held: bool,
+    zone_held: bool,
 }
 
 impl Input {
@@ -39,7 +40,7 @@ impl Input {
                 None
             }
         };
-        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, manual, sensitivity, shift_held: (false, false), cam_held: false }
+        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, manual, sensitivity, shift_held: (false, false), cam_held: false, zone_held: false }
     }
 
     /// The first gamepad's buttons as the game's pad word (DAT_006BB57C): ~(data[2] << 8 | data[3]) of the libpad
@@ -104,6 +105,7 @@ impl Input {
             cam_up: false,
             lookback: action("LOOKBACK", &[]),
             horn: action("HORN", &[]),
+            in_zone: false,
         };
         // SHIFT_UP / SHIFT_DOWN press edges (FUN_0050B3A8) from the keyboard map (E / Q); the pad maps bind none.
         let (up, dn) = (action("SHIFT_UP", &[]), action("SHIFT_DOWN", &[]));
@@ -114,6 +116,8 @@ impl Input {
         let cam = action("CAM_UP", &[]);
         c.cam_up = cam && !self.cam_held;
         self.cam_held = cam;
+        // IN_ZONE press edge (keyboard map key 44 = Z; pad map below).
+        let mut zone = action("IN_ZONE", &[]);
         // Digital steering target; the car's controller smooths it with the driver tune (vehicle.rs).
         let target = (action("STEER_LEFT", &[KeyCode::KeyA, KeyCode::ArrowLeft]) as i32 - action("STEER_RIGHT", &[KeyCode::KeyD, KeyCode::ArrowRight]) as i32) as f32;
         let _ = dt;
@@ -137,7 +141,10 @@ impl Input {
             c.stunt |= a("WEIGHT_XFER") != 0.0;
             c.lookback |= a("LOOKBACK") != 0.0;
             c.horn |= a("HORN") != 0.0;
+            zone |= a("IN_ZONE") != 0.0;
         }
+        c.in_zone = zone && !self.zone_held;
+        self.zone_held = zone;
         // Engine debug: triangle (north) resets the car.
         c.reset |= reset_pad;
         c

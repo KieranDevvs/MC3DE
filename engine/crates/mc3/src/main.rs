@@ -21,6 +21,7 @@
 //! Fly controls: WASD move, Q/E down/up, hold right mouse to look, Shift fast, P prints the camera.
 //! Drive controls: see `input.rs`; C toggles chase/fly camera; Esc quits.
 
+mod ability;
 mod camera;
 mod camfx;
 mod cutscene;
@@ -501,6 +502,8 @@ struct Game {
     rig_params: Option<(lightrig::RigParams, f32)>,
     /// The player car's zone dents (FUN_002C7730 per zone), for the carpaint deformation.
     car_dents: [f32; 16],
+    /// The player's special-ability gauge (player +0xEC), by the car's vehicle class.
+    ability: Option<ability::Gauge>,
     /// The car's paint job, its paint map without lights (PS2 units) and the map's texture index in the car scene.
     car_paint: Option<(mc3_assets::paint::PaintJob, Vec<u8>, usize)>,
     /// The playing cutscene (F-51); it drives the camera until its `ENDSCENE`.
@@ -596,6 +599,7 @@ impl Game {
             light_grid: None,
             rig_params: None,
             car_dents: [args.dent.unwrap_or(0.0); 16],
+            ability: args.car.as_deref().and_then(|c| load_ability(args.tune.as_deref(), c)),
             car_paint: None,
             cutscene: None,
             race: None,
@@ -1209,6 +1213,25 @@ impl Game {
         self.clock += dt;
         if controls.lookback != self.looking_back {
             self.look_back(controls.lookback);
+        }
+        // The special ability (FUN_00510500 once a frame; IN_ZONE toggles it, 0x513C30, one local player).
+        if let (Some(g), Some(world), Some(car)) = (&mut self.ability, &self.world, &self.car) {
+            if controls.in_zone {
+                g.toggle();
+                log::info!("ability {:?}: state {}, charges {}", g.kind, g.state, g.charges);
+            }
+            let body = &world.physics.bodies[car.chassis];
+            let rot = glam::Mat3::from_quat(*body.rotation());
+            let v = body.linvel();
+            let (down, total) = car.sim.as_ref().map_or((0, 1), |s| (s.wheels.iter().filter(|w| w.on_ground).count(), s.wheels.len().max(1)));
+            let state = ability::CarState {
+                speed: car.speed(world),
+                lateral_velocity: v.dot(rot.x_axis),
+                velocity_along_z: v.dot(rot.z_axis),
+                ground_ratio: down as f32 / total as f32,
+                burnout: car.arcade.as_ref().is_some_and(|a| 0.0 < a.burnout) && car.sim.as_ref().is_some_and(|s| 0.0 < s.inputs.handbrake),
+            };
+            g.update(&state, dt);
         }
         if controls.cam_up && !self.looking_back {
             self.next_camera();
@@ -2363,6 +2386,18 @@ impl ApplicationHandler for App {
 }
 
 /// The car's physics tune (`<audio>/vehicles/<vp>.physics.json`, stock set), if exported.
+/// The player's special ability: the vehicle class from `tune/vehicle/vehicle.lst` picks Zone / Agro / Roar (0x51038C)
+/// and its `tune/vehicle/<ability>.specialability`.
+fn load_ability(tune_dir: Option<&str>, car_path: &str) -> Option<ability::Gauge> {
+    let dir = std::path::Path::new(tune_dir.unwrap_or("../out/assets/tune")).join("vehicle");
+    let vp = sound::vp_name(car_path);
+    let (class, itz) = ability::vehicle_entry(&std::fs::read_to_string(dir.join("vehicle.lst")).ok()?, &vp)?;
+    let kind = ability::Kind::for_class(class, itz)?;
+    let tune = Tune::load(dir.join(kind.tune_name())).map_err(|e| log::warn!("{}: {e:#}", kind.tune_name())).ok()?;
+    log::info!("special ability: {kind:?}");
+    Some(ability::Gauge::new(kind, ability::AbilityTune::from_tune(&tune), true))
+}
+
 /// The car's body damage zones: `tune/vehicle/customdata/<vp>/<vp>.damage` (read by the car constructor FUN_002C55A0).
 fn car_zones(tune_dir: Option<&str>, car_path: &str) -> Option<crate::carsim::damage::DamageState> {
     let vp = sound::vp_name(car_path);

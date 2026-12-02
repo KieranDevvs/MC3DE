@@ -36,6 +36,8 @@ pub struct Controls {
     pub lookback: bool,
     /// HORN (action 17) held: FUN_002D1A78 on the vehicle audio (controls.md §3, bit 0x40).
     pub horn: bool,
+    /// IN_ZONE pressed this frame (flag 0x800, 0x513BF0): toggles the special ability (FUN_00510D10).
+    pub in_zone: bool,
 }
 
 /// Collision groups: the city (static world), the player car, and placed props. An inactive prop collides only with
