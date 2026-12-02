@@ -1130,7 +1130,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] AI-03 Opponent racers: racing lines, checkpoints, shortcuts, rubber-banding, difficulty
 - [ ] AI-04 Cops: pursuit, roadblocks, busted/escape logic
 - [ ] AI-05 Peds: walking, dodging cars
-- [ ] AI-06 GPS/route finder for the HUD map and in-world arrows
+- [x] AI-06 GPS/route finder for the HUD map and in-world arrows: the PS2 game has no GPS route (hud.md "No GPS
+      route"); the road-graph route planner (FUN_00505B48, ported as `RoadGraph::plan_route`) is reached only from the
+      opponent AI (0x40EE0C / 0x40EE40 / 0x412E6C) and the network random-race set-up FUN_003D3A68 (session +0x108,
+      0x3D3EB8); the in-world arrows are the race checkpoints' `Arrow e n` data (race.md, G-03), and the
+      `.hudturningindicator` files are never read
 
 ## 11. Gameplay (`G`)
 
