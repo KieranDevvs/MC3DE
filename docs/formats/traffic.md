@@ -108,8 +108,42 @@ FUN_0021A9F8 builds the traffic manager:
 `out`. Its manager wrapper FUN_0021B1C8 is called once, from 0x3D0840 (flags from a tune). FUN_0021C8E8 (pushing
 nearby traffic away from the player, using car +0x1F4..+0x228) is the Roar ability, not the spawner.
 
+**The manager is packed data.** Its vtable 0x624D08 (slot +0x10 = the set-up above) and the fixup FUN_0021E090
+(rebasing +0x0C, +0x30, +0x11C..+0x128, the pool array and the 0x230-byte slots at +0x130) show that the object is
+the root of `resources/city/<city>_traffic.pck` (tag 0x79FC60; Tokyo 0xB7EF40 with its packer offset). Its fields in
+all four cities: +0x60 10.0 (f32, metres per spawn position, below), +0x64 25, **+0x68 1000, +0x6C 56, +0x70 76,
++0x74 50, +0x78 40, +0x7C 30** (the active-car limits), +0x9C 2 (spawn attempts per frame), +0xA0 25, +0xA4 50.0 (f32);
++0x44 = the area count (Atlanta 7, Detroit 6, San Diego 6, Tokyo 1); +300 (pool total) Atlanta 51, Detroit 51,
+San Diego 48, Tokyo 33; +0x13C 2.
+
+## Per-frame spawning (traced 2026-12-02)
+
+**FUN_0021C4A0** (per frame; skipped when +0x144 is set or there are no pooled cars): sets +0x80 = 0, +0x84 = the
+pool total and +0x88 = half of it, then FUN_0021C240 (twice, over the slot array and the +0x20 list) and
+FUN_0021C3B0 count / update the active cars. The limit is +0x68 + 4 × (DAT_00619B10 +0x50 − 1) (+0x70 + … when
+DAT_00619B10 +0x08 = 2), or +0x78 (+0x7C) when FUN_004B7218 is true. While +0x80 is below it, FUN_0021B6C8 runs
+with the attempt count +100 (= +0x9C, copied after each frame).
+
+**FUN_0021B6C8** walks the road list of the graph's +0x5C object (+0x18, count +0x1C) from the cursor +0xAC (up
+to +0xB0 + 1 roads per call). Per road: **FUN_0021AFE0** picks the pool, then **FUN_0021B980** tries to place a car.
+
+**Pool pick FUN_0021B070(manager, area = road byte +0x00, pool count):** for each pool with weight
+w = density weight[area][pool] > 0 (FUN_00230CE8; 1.0 when no density is loaded), the score is
+w − (pool +0x5C → +6 − +4) / +0x80 (that type's share of the active cars); the best score above −FLT_MAX wins if
+FUN_00220BB8 says the pool has a free car. Otherwise FUN_0021AFE0 takes the pool with the most free cars (+4).
+
+**Road placement FUN_0021B980(manager, pool, road, flag):** rejects roads whose +0x28 − +0x24 is under twice
+the player's +0x268; starts at a random edge of the road (`rand % (edges + 1)`, LCG DAT_006D5550) or the stored
++0xC0 / +0xBC, and walks the road's edges (+0x2C): skips edges with flag bit 2 (+0x12); on road kinds 4 / 5
+skips edges with a left lane but no right lane; requires **edge +0x06 × 0.1 < edge length (+0x08 × 0.1) ×
+road +0x20** (0.08 per metre, FUN_005041F0: edge +0x06 is a run-time car count × 10, 0 in the file). FUN_0021BC88
+then picks a curve parameter between 0.1 and 0.9 (narrowed to 0.5 when the ends are seen by the views), stepping
+by (0.9 − 0.1) / (length / +0x60 + 1) from a random start, and FUN_0021B308 places the car; FUN_0021C6B0 starts it
+with a random byte (`rand % 256`).
+
 ## Open
 
-The per-frame spawner (who reads the per-area weights at density +0x08), the slot AI (the state machine
-FUN_00230330: states 1 → 2 / 3, 3 → 4 / 6, 6 → 7 / 9), the traffic spawner and ped system that use these (X-11, AI-02); `va_bus_t`'s missing tune; the ambient shaders'
+The run-time meaning of DAT_00619B10 +0x50 / +0x08 and FUN_004B7218 (traffic option, split screen), the car AI
+after spawning (FUN_0021B308 / FUN_0021C6B0, the slot state machine FUN_00230330: states 1 → 2 / 3, 3 → 4 / 6,
+6 → 7 / 9), the engine port of the spawner (AI-02) and the ped system (X-11); `va_bus_t`'s missing tune; the ambient shaders'
 rendering (R-13).

@@ -1112,7 +1112,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 ## 10. AI (`AI`)
 
 - [ ] AI-01 Road network/navigation from `.graph`/`.ait`/`.aib`
-- [ ] AI-02 Traffic spawning, density, lane following, reactions
+- [ ] AI-02 Traffic spawning, density, lane following, reactions (started 2026-12-02: the traffic manager is the
+      packed root of `<city>_traffic.pck` (limits, pools per density row, slots); the per-frame spawner, the
+      area-weighted pool pick and the road / edge placement are traced (traffic.md "Per-frame spawning"); open: the
+      option / split-screen inputs, placement FUN_0021B308, the car AI after spawning, the engine port)
 - [ ] AI-03 Opponent racers: racing lines, checkpoints, shortcuts, rubber-banding, difficulty
 - [ ] AI-04 Cops: pursuit, roadblocks, busted/escape logic
 - [ ] AI-05 Peds: walking, dodging cars
