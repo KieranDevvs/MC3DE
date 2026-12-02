@@ -366,7 +366,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       view test of FUN_0021BC88 not ported); the run-time edge count is one per car (edge +0x06 counts × 10 in the
       game's test); the t carry-over at an edge end is in metres (+0x140 not traced); the heading is the curve
       tangent (the trailing-point heading of FUN_00225C98 not ported); va_bus_t's missing tune uses SpeedCoeff 1;
-      update levels ported (manager +0x158..+0x164: 50 / 100 / 200 / 225 m, traffic.md "Update levels") with the second round-robin group limited like the first (its limit argument not pinned down); the pair-mode signal group that starts green
+      update levels ported (manager +0x158..+0x164: 50 / 100 / 200 / 225 m, traffic.md "Update levels") with the second round-robin group limited like the first (its limit argument not pinned down); the pair-mode signal group that starts green; the lane-change clearance uses the lane edge instead of FUN_00501BD8's nearest edge to the probe point
 - [x] GU-37 Reflect texgen V sign: resolved 2026-12-02. Program 14's clip space is mem 4..7 × 12..15, the same
       view-projection program 21 offsets in clip xy by the projection's [0][0] / [1][1] (corner table, vu1.md); the
       projection FUN_005311F0 is GL-style with [1][1] = +1 / tan (camera.md), so clip y is up as in the engine's NDC and
@@ -1127,7 +1127,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the area-weighted pool pick, edge placement (flags, kinds 4 / 5, 0.08 cars per metre, positions every 10 m,
       50 m clearance), the car start (2 mph, ±5 m/s per slot), the next edge by free capacity, cruise to the edge
       speed (6 / −4 mph/s, 100 mph cap), stops at held vertices, braking −v² / 2g with the 3 m margin, edge advance;
-      the signal cycle (FUN_005073F8) holds the stop vertices. Open: lane changes (decision and attempt traced, traffic.md "Lane changes"; the transition curve FUN_0022A590 and the engine port open), signals' reaction
+      the signal cycle (FUN_005073F8) holds the stop vertices. lane changes ported (traffic.md "Lane changes": decision, clearance, transition curve); open: signals' reaction
       details (FUN_002297B8 / FUN_002251B0), update levels, the GU-38 interim values)
 - [ ] AI-03 Opponent racers: racing lines, checkpoints, shortcuts, rubber-banding, difficulty
 - [ ] AI-04 Cops: pursuit, roadblocks, busted/escape logic

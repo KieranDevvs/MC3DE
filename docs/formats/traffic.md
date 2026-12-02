@@ -233,7 +233,13 @@ vertex); then FUN_0021AF18 sets **+0x158 = 2 (left) or 3 (right)** and counts th
 FUN_0022A428 leaves the old edge, takes the new one, picks its next edge (FUN_00224D70; none → the car is removed),
 builds a transition from the car's point / heading to the new edge's point and tangent at t' (FUN_0022A590), and
 sets +0x104 = t', +0xFC = 0. While +0x158 is 2 / 3 the advance (FUN_00225C98) runs along the transition (scaled by
-+0x140) and lands on the new edge at +0x104. Open: FUN_0022A590's curve and +0x140, FUN_0021D878.
++0x140) and lands on the new edge at +0x104. **Transition FUN_0022A590:** a cubic Hermite from the car's point P0 (+0x110) to the new edge's point P1 at t', with
+L = |P0 − P1| (+0x140); the start tangent is the heading × 0.5 L, or, when heading · the new tangent < −0.7071, the new
+tangent rotated by 2.356 rad (FUN_00244F20) × 0.707 L; the end tangent is the new tangent × L; coefficients +0x128 /
++0x134 as for the edges. **Clearance FUN_0021D878(r², manager, car, point, edge, next):** a traffic car (type 2) other
+than the asker within r of the point blocks when its chain (edge, next edge, then the single exit of each end vertex,
+5 entries) shares an edge with the chain of (edge, next). Ported in `mc3::traffic` (GU-38: the lane edge stands in
+for the nearest-edge search).
 
 ## Update levels (traced 2026-12-02)
 

@@ -22,6 +22,10 @@ const STOP_RANGE: f32 = 20.0; // 0x6157F8
 const CORRIDOR_MARGIN: f32 = 0.2; // DAT_006B9EB8
 /// DAT_006B9ED0 = DAT_006B7BC8 = −0.5 · 44.704 / −35.7632: seconds of look-ahead (FUN_00226730, at least 5 m).
 const LOOK_TIME: f32 = 0.625;
+/// Manager +0xA8: the share of cars the lane-change decision visits per frame; +0x198: seconds of speed added to the
+/// lane-change landing distance.
+const LANE_SHARE: f32 = 0.1;
+const LANE_SPEED_TIME: f32 = 0.333;
 /// The packed manager's fields (`<city>_traffic.pck`, identical in all four cities).
 const SPAWN_STEP_M: f32 = 10.0; // +0x60
 const ACTIVE_LIMIT_ONE_PLAYER: usize = 1000; // +0x68
@@ -79,6 +83,49 @@ struct Car {
     /// +0xBD update level (FUN_0021B1E8) and +0xCC the clock of the last update.
     level: u8,
     last: f32,
+    /// A lane change in progress (+0x158 = 2 / 3).
+    lane: Option<LaneChange>,
+}
+
+/// FUN_0022A590's transition: a cubic from the car's point to the new edge's point at `target_t`
+/// (p(s) = ((a s + b) s + c) s + p0), its chord length L (+0x140) and the landing parameter (+0x104).
+#[derive(Clone, Copy, Debug)]
+struct LaneChange {
+    p0: Vec3,
+    a: Vec3,
+    b: Vec3,
+    c: Vec3,
+    len: f32,
+    target_t: f32,
+    /// Progress along the transition (+0xFC while changing).
+    s: f32,
+}
+
+impl LaneChange {
+    /// FUN_0022A590: start tangent = heading × 0.5 L, or (when heading · new tangent < −0.7071) the new tangent rotated
+    /// by 2.356 rad about y × 0.707 L; end tangent = the new tangent × L.
+    fn new(p0: Vec3, heading: Vec3, p1: Vec3, tangent1: Vec3) -> LaneChange {
+        let len = p0.distance(p1);
+        let t1 = tangent1.try_normalize().unwrap_or(heading);
+        let t0 = if heading.dot(t1) < -0.7071 {
+            let (sn, cs) = 2.356_194_5_f32.sin_cos();
+            Vec3::new(t1.x * cs + t1.z * sn, t1.y, -t1.x * sn + t1.z * cs) * (0.707 * len)
+        } else {
+            heading * (0.5 * len)
+        };
+        let t1 = t1 * len;
+        let a = (p0 + p0 - (p1 + p1)) + t0 + t1;
+        let b = (p0 * -3.0 + p1 * 3.0 - (t0 + t0)) - t1;
+        LaneChange { p0, a, b, c: t0, len, target_t: 0.0, s: 0.0 }
+    }
+
+    fn point(&self, s: f32) -> Vec3 {
+        ((self.a * s + self.b) * s + self.c) * s + self.p0
+    }
+
+    fn tangent(&self, s: f32) -> Vec3 {
+        (self.a * (3.0 * s) + self.b * 2.0) * s + self.c
+    }
 }
 
 /// A signal controller's run-time state (0x38 in memory; FUN_005071B0 reset, FUN_005073F8 update).
@@ -110,6 +157,9 @@ pub struct CityTraffic {
     clock: f32,
     /// The round-robin cursors of FUN_0022EBA0 for level 2 and levels 3–4 (manager +0x8C / +0x90).
     cursors: [usize; 2],
+    /// FUN_0021D268's cursor (manager +0xAC) and the lane-change count (+0x110).
+    lane_cursor: usize,
+    lane_changes: usize,
 }
 
 impl CityTraffic {
@@ -181,7 +231,7 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { graph, models, density, road_area, cars, edge_cars, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0] }))
+        Ok(Some(CityTraffic { graph, models, density, road_area, cars, edge_cars, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, lane_changes: 0 }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
@@ -197,6 +247,7 @@ impl CityTraffic {
             self.clock += STEP;
             self.update_signals(STEP);
             self.spawn(focus, player);
+            self.lane_decisions();
             self.update_cars(view, focus);
         }
     }
@@ -240,6 +291,109 @@ impl CityTraffic {
             }
             self.cursors[g] = k;
         }
+    }
+
+    /// FUN_0021D268 on manager +0xA8 (0.1) of the cars per frame: blocked 40 m ahead (or a merge), cars try the left
+    /// lane, then the right (FUN_0021D678).
+    fn lane_decisions(&mut self) {
+        let n = self.cars.len();
+        if n == 0 {
+            return;
+        }
+        let share = ((LANE_SHARE * n as f32) as usize).max(1);
+        for _ in 0..share {
+            self.lane_cursor = (self.lane_cursor + 1) % n;
+            let i = self.lane_cursor;
+            let c = &self.cars[i];
+            if !c.active || c.level >= 3 || c.lane.is_some() {
+                continue;
+            }
+            let e = &self.graph.edges[c.edge as usize];
+            if e.flags & 0x10 != 0 || (e.left_lane().is_none() && e.right_lane().is_none()) {
+                continue;
+            }
+            let road = &self.graph.roads[e.road as usize];
+            let merge = (road.kind == 4 || road.kind == 5) && e.right_lane().is_none() && e.left_lane().is_some();
+            let here = self.graph.edge_point(c.edge, c.t);
+            let probe = here + c.heading * 40.0;
+            let blocker = self.blocker(i, 80.0 * 80.0, probe, c.edge, c.next);
+            if !merge && blocker.is_none() {
+                continue;
+            }
+            let extra = 30.0 + 20.0 * self.rand.next01() + self.models[c.pool].speed_coeff * c.speed * LANE_SPEED_TIME;
+            let target = c.t + extra / self.tangent(c.edge, c.t).length().max(1e-3);
+            if target >= 1.0 {
+                continue;
+            }
+            if let Some(b) = blocker
+                && c.speed * c.speed - self.cars[b].speed * self.cars[b].speed < 100.0
+            {
+                continue;
+            }
+            let (left, right) = (e.left_lane(), e.right_lane());
+            for (angle, lane) in [(std::f32::consts::FRAC_PI_2, left), (-std::f32::consts::FRAC_PI_2, right)] {
+                if self.cars[i].lane.is_some() {
+                    break;
+                }
+                if let Some(lane) = lane {
+                    self.try_lane(i, angle, lane, target);
+                }
+            }
+        }
+    }
+
+    /// FUN_0021D678: the point one lane width (edge +0x0A × 0.1) to the side must be free within (6 · radius)² of
+    /// traffic sharing the lane's edges; then FUN_0022A428 moves the car onto the lane with a transition.
+    /// GU-38: the clearance uses the lane edge itself, not FUN_00501BD8's nearest edge to the probe point.
+    fn try_lane(&mut self, i: usize, angle: f32, lane: u16, target: f32) {
+        let c = &self.cars[i];
+        let width = self.graph.edges[c.edge as usize].unknown_0a[0] as i16 as f32 * 0.1;
+        let (sn, cs) = angle.sin_cos();
+        let h = c.heading;
+        let side = Vec3::new(h.x * cs + h.z * sn, 0.0, -h.x * sn + h.z * cs);
+        let here = self.graph.edge_point(c.edge, c.t);
+        let probe = here + side * width;
+        let r = 6.0 * self.models[c.pool].radius;
+        let lane_next = self.next_edge(lane);
+        if self.blocker(i, r * r, probe, lane, lane_next).is_some() || lane_next.is_none() {
+            return;
+        }
+        let p1 = self.graph.edge_point(lane, target);
+        let mut change = LaneChange::new(here, h, p1, self.tangent(lane, target));
+        change.target_t = target;
+        let old = c.edge as usize;
+        self.edge_cars[old] = self.edge_cars[old].saturating_sub(1);
+        self.edge_cars[lane as usize] += 1;
+        let c = &mut self.cars[i];
+        c.edge = lane;
+        c.next = lane_next;
+        c.lane = Some(change);
+        self.lane_changes += 1;
+    }
+
+    /// The edge chain FUN_0021D878 compares: the edge, the next one and further single-exit successors (5 entries).
+    fn chain(&self, edge: u16, next: Option<u16>) -> [Option<u16>; 5] {
+        let mut out = [Some(edge), next, None, None, None];
+        for k in 2..5 {
+            out[k] = out[k - 1].and_then(|e| {
+                let v = &self.graph.vertices[self.graph.edges[e as usize].to as usize];
+                (v.edge_count == 1).then_some(v.first_edge)
+            });
+        }
+        out
+    }
+
+    /// FUN_0021D878: a traffic car (other than `me`) within √r2 of `point` whose edge chain shares an edge with the
+    /// chain of (edge, next).
+    fn blocker(&self, me: usize, r2: f32, point: Vec3, edge: u16, next: Option<u16>) -> Option<usize> {
+        let target = self.chain(edge, next);
+        self.cars.iter().enumerate().find_map(|(j, c)| {
+            if j == me || !c.active || c.position.distance_squared(point) >= r2 {
+                return None;
+            }
+            let theirs = self.chain(c.edge, c.next);
+            theirs.iter().flatten().any(|e| target.contains(&Some(*e))).then_some(j)
+        })
     }
 
     /// FUN_005073F8 per controller, then the held vertices (FUN_00502658: a signal's vertices while its state has a
@@ -425,6 +579,7 @@ impl CityTraffic {
         c.speed = STOP_SPEED * 4.0;
         c.last = self.clock;
         c.level = 0;
+        c.lane = None;
         self.edge_cars[edge as usize] += 1;
         self.pose(slot);
         true
@@ -602,6 +757,29 @@ impl CityTraffic {
         if self.cars[i].speed == 0.0 {
             return;
         }
+        // FUN_00225C98 during a lane change: along the transition; at its end the car lands on the lane at +0x104 plus
+        // the remainder scaled by L / the lane's length.
+        if let Some(mut lc) = self.cars[i].lane {
+            let dist = self.cars[i].speed * dt;
+            lc.s += dist / lc.tangent(lc.s).length().max(1e-3);
+            let pool = self.cars[i].pool;
+            let axle = self.models[pool].axle;
+            if lc.s >= 1.0 {
+                let len = self.graph.edges[self.cars[i].edge as usize].length().max(1e-3);
+                let c = &mut self.cars[i];
+                c.t = (lc.target_t + (lc.s - 1.0) * lc.len / len).min(1.0);
+                c.lane = None;
+                self.pose(i);
+            } else {
+                let p = lc.point(lc.s);
+                let dir = lc.tangent(lc.s).try_normalize().unwrap_or(self.cars[i].heading);
+                let c = &mut self.cars[i];
+                c.lane = Some(lc);
+                c.heading = dir;
+                c.position = p - dir * axle;
+            }
+            return;
+        }
         let (edge, t) = (self.cars[i].edge, self.cars[i].t);
         let dist = self.cars[i].speed * dt;
         let mut nt = t + dist / self.tangent(edge, t).length().max(1e-3);
@@ -699,9 +877,10 @@ mod tests {
         let Ok(Some(mut t)) = loaded else { return };
         assert!(!t.models.is_empty());
         let focus = t.graph.edge_point(t.graph.roads.iter().find(|r| r.kind == 0 && !r.edges.is_empty()).unwrap().edges[0], 0.5);
-        for _ in 0..600 {
+        for _ in 0..3600 {
             t.tick(STEP, focus, Vec3::ZERO, None);
         }
+        eprintln!("lane changes {}", t.lane_changes);
         eprintln!("active {} of {}", t.active_cars(), t.cars.len());
         for c in t.cars.iter().filter(|c| c.active).take(5) {
             eprintln!("  edge {} t {:.2} v {:.1} at {:?} focus {:?}", c.edge, c.t, c.speed, c.position, focus);
