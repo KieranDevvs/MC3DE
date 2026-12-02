@@ -45,6 +45,8 @@ pub struct RaceClock {
     /// +0x18: the pre-race length, +0x1C: the countdown length.
     pub pre_race: f32,
     pub countdown: f32,
+    /// The session's race type (DAT_00619B10 +0x18), for the post-finish branches.
+    pub race_type: usize,
 }
 
 impl RaceClock {
@@ -54,7 +56,7 @@ impl RaceClock {
     pub fn new(race: &Race, camera_length: f32, cutscene_length: f32) -> RaceClock {
         let countdown = race.countdown.unwrap_or(3.0);
         let pre_race = race.before_countdown.unwrap_or(0.5).max(camera_length).max(cutscene_length);
-        RaceClock { state: 2, timer: 0.0, time: -(pre_race + countdown), pre_race, countdown }
+        RaceClock { state: 2, timer: 0.0, time: -(pre_race + countdown), pre_race, countdown, race_type: RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&race.race_type)).unwrap_or(0) }
     }
 
     /// FUN_003F4D10 with every local player finished: state 6 (the finish wait; its update counts timer / clock and
@@ -91,12 +93,33 @@ impl RaceClock {
                 }
                 false
             }
-            // State 4: clock += dt (FUN_003ECB40 case 4); state 6: timer and clock += dt.
+            // State 6 (FUN_003ECB40 case 6): timer and clock += dt; at 3.1 s the race goes to state 10 when the session's
+            // race type is below 3 (FUN_003ECB18), else to 7 (FUN_003EE598: the cars' input off and finish mode, then
+            // race vtable +0x100). State 7: after 3.1 s only race types 1, 3 and 16 move on to 8 by themselves; the
+            // others wait for the results UI (not ported).
+            6 => {
+                self.time += dt;
+                self.timer += dt;
+                if 3.1 <= self.timer {
+                    self.state = if self.race_type < 3 { 10 } else { 7 };
+                    self.timer = 0.0;
+                }
+                false
+            }
+            7 => {
+                self.time += dt;
+                self.timer += dt;
+                if 3.1 <= self.timer {
+                    self.timer = 0.0;
+                    if matches!(self.race_type, 1 | 3 | 16) {
+                        self.state = 8;
+                    }
+                }
+                false
+            }
+            // State 4: clock += dt (FUN_003ECB40 case 4).
             _ => {
                 self.time += dt;
-                if self.state == 6 {
-                    self.timer += dt;
-                }
                 false
             }
         }

@@ -76,7 +76,13 @@ each state's enter function and zeroes +0x10.
   finished count +0x12C0), puts a local player's car in the finish mode (FUN_0051B918(player, 4), vehicle-arcade.md)
   and resets player +0xEC (FUN_00510200), shows the result message (won: vtable +0x140 FUN_003F3440; the place
   strings `rw_2_pl` / `rw_3_pl` / a formatted place), and sets the race state to 6 when every local player has
-  finished, else 5. State 6 counts its timer and after 3.1 s goes to 7 (or 10), then the results.
+  finished, else 5. State 6 counts its timer and after 3.1 s goes to 10 when the session's race type (DAT_00619B10
+  +0x18) is below 3 (FUN_003ECB18), else to 7. State 7 enter FUN_003EE598: input off and car mode 4 for every car,
+  then race vtable +0x100(1) (the results); its update moves to 8 after 3.1 s only for race types 1, 3 and 16, so
+  the other races wait for the results screen to set the next state. State 8 goes to 9 unless +0x30; state 9 enter
+  FUN_003EE668 (one local player): FUN_003DD5F0, race vtable +0xE0 and the outro cutscene FUN_003DF7B0 (the
+  `FinishingCutScene` at +0x6F4 / +0x700, which also resets the traffic, peds and opponents), then state 10 / 11.
+  Ported: states 6 and 7 (`RaceClock`); the results UI and the outro trigger are open.
 - State 4 (racing) enter FUN_003EDF18: input on (FUN_0051A700(…, 1, 1)), car mode 0 (FUN_0051A7A8(…, 0) →
   FUN_002DD890), event 8, clock 0, race vtable +0x38, per-player start calls; update: clock += dt. Later states
   5..11 handle the finish and results.
