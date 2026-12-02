@@ -215,6 +215,9 @@ pub struct Car {
     /// Car +0x17C while the car is in the finish mode (car +0x15C bit 2, FUN_002DD890(car, 4) from the racer finish
     /// FUN_003F4D10): the steering sign at the finish (−1 / 1).
     pub finish_steer: Option<f32>,
+    /// Car +0x80 / +0x90: the respawn position and heading a race checkpoint stored (FUN_003F3DC8 → FUN_005611D8);
+    /// the debug reset puts the car there when set.
+    pub respawn: Option<(Vec3, f32)>,
 }
 
 impl Car {
@@ -358,6 +361,7 @@ impl Car {
                 start_line: None,
                 input_off: false,
                 finish_steer: None,
+                respawn: None,
                 sim: Some(sim),
                 sim_visual,
             });
@@ -410,6 +414,7 @@ impl Car {
             start_line: None,
             input_off: false,
             finish_steer: None,
+            respawn: None,
         })
     }
 
@@ -706,6 +711,11 @@ impl Car {
     }
 
     pub fn reset(&mut self, world: &mut World) {
+        if let Some((at, heading)) = self.respawn {
+            if self.teleport(world, at, heading) {
+                return;
+            }
+        }
         let body = &mut world.physics.bodies[self.chassis];
         let (p, r) = self.spawn;
         // Respawn where the car is now (upright, a little above), or at the spawn point if it fell out.
@@ -741,6 +751,12 @@ impl Car {
     pub fn lateral_speed(&self, world: &World) -> f32 {
         let body = &world.physics.bodies[self.chassis];
         body.linvel().dot(body.rotation() * Vec3::X)
+    }
+
+    /// FUN_0023FB18 with the order "zxy" (0x661EB0): the yaw atan2(z.x, z.z) of the car matrix.
+    pub fn yaw_zxy(&self, world: &World) -> f32 {
+        let z = world.physics.bodies[self.chassis].rotation() * Vec3::Z;
+        z.x.atan2(z.z)
     }
 
     pub fn heading(&self, world: &World) -> f32 {

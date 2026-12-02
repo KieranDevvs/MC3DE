@@ -109,7 +109,10 @@ car's matrix position (FUN_0051B808 → +0x34) and the racer records (race +0x98
   race clock DAT_00619DB8 +0xC), the bit is set and +0x44 counted, event 0x15 (FUN_001A4660); when the count
   equals the checkpoint count (race +0x24) the lap handler (vtable +0x138) runs, otherwise the HUD's checkpoint
   message. Then the time bonus (checkpoint +0x00 `d`, FUN_003F4B40 / racer +8) and, for `RespawnAllowed`
-  checkpoints (+0x131), the player's reset point moves to the checkpoint.
+  checkpoints (+0x131, default 1; no shipped race sets `RespawnAllowed`) with a player in that slot, the player
+  car's respawn point moves there: FUN_005611D8 stores the checkpoint position (+0x110) at car +0x80..+0x88, and the
+  angles car +0x8C..+0x94 = (0, the car matrix's yaw from FUN_0023FB18 with order "zxy" (0x661EB0), 0), which
+  FUN_0051B618 / FUN_002DCFD8 use to place the car on a reset.
 - Lap FUN_003F3608 (base; circuit FUN_003F24C0, others FUN_003F7F30 / FUN_003F8980 wrap it): nothing when laps
   remaining (+0x14) < 1; lap time +0x20 = time − lap start (+0x18), remaining − 1, lap start = time, best lap
   +0x24 (−1 = none) kept; with laps left the lap progress resets (FUN_003D15B0: next 0, counts 0, both bit sets

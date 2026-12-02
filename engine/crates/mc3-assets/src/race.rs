@@ -132,6 +132,8 @@ pub struct Race {
     pub player: Option<(Vec3, Vec3)>,
     /// `Checkpoint x y z a b c d …`: the seven numbers.
     pub checkpoints: Vec<[f32; 7]>,
+    /// Each checkpoint's `RespawnAllowed n` (+0x131, default 1; no shipped race sets it).
+    pub checkpoint_respawn: Vec<bool>,
     pub opponents: Vec<Opponent>,
     /// `CutSceneList`: the `CutScene` (intro) and `FinishingCutScene` (outro) nodes.
     pub intro: Option<CutSceneNode>,
@@ -189,6 +191,8 @@ pub fn parse(text: &str) -> Result<Race> {
                 let f = n.floats();
                 if f.len() >= 7 {
                     race.checkpoints.push(f[..7].try_into().unwrap());
+                    let flag = n.args.iter().position(|w| w == "RespawnAllowed").and_then(|k| n.args.get(k + 1)).and_then(|v| v.parse::<i32>().ok());
+                    race.checkpoint_respawn.push(flag.is_none_or(|v| v != 0));
                 }
             }
             "opponent" => {

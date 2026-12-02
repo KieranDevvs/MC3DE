@@ -143,8 +143,9 @@ pub struct Racer {
 pub struct RaceProgress {
     pub race_type: usize,
     pub checkpoints: Vec<Checkpoint>,
-    /// Each checkpoint's time value `d` (+0x00).
+    /// Each checkpoint's time value `d` (+0x00) and `RespawnAllowed` (+0x131, default 1).
     pub bonuses: Vec<f32>,
+    pub respawn_allowed: Vec<bool>,
     pub racer: Racer,
 }
 
@@ -163,6 +164,7 @@ impl RaceProgress {
             race_type,
             checkpoints,
             bonuses: race.checkpoints.iter().map(|c| c[6]).collect(),
+            respawn_allowed: race.checkpoint_respawn.clone(),
             racer: Racer {
                 next: None,
                 next_d2: 0.0,

@@ -1201,6 +1201,13 @@ impl Game {
             events.extend(progress.tick_time(clock.state, dt.min(PHYSICS_DT), clock.time));
             for e in events {
                 log::info!("race {:.2} s: {e:?}", clock.time);
+                // FUN_003F3DC8: a `RespawnAllowed` checkpoint moves the player's respawn point there (car +0x80 =
+                // the checkpoint position +0x110, +0x8C = (0, the car's "zxy" yaw, 0)).
+                if let race::Event::Checkpoint(k) = e {
+                    if progress.respawn_allowed.get(k).copied().unwrap_or(true) {
+                        car.respawn = Some((progress.checkpoints[k].position, car.yaw_zxy(world)));
+                    }
+                }
                 // FUN_003F4D10: the finished player's car enters the finish mode (FUN_002DD890(car, 4): +0x17C =
                 // the steering's sign), and the race state goes to 6 once every local player has finished.
                 if let race::Event::Finished(_) | race::Event::TimeOut = e {

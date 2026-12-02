@@ -926,7 +926,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       list) and `--race NAME` starts the player at `PlayerPosDir` (reset point 0, heading atan2(−dx, −dz)) and plays
       the intro cutscene for the racer count; checkpoint passing (ordered / unordered tests, the hit test, pass,
       laps, finish) is traced and ported (`mc3::race`, race.md "Checkpoint passing"); the timed races' clock (time bonus
-      per checkpoint, the countdown and the time-out) is ported; the HUD markers, positions, respawn points and the race-type lap overrides are open; the racer finish FUN_003F4D10 is
+      per checkpoint, the countdown and the time-out) is ported; the checkpoint respawn point (a `RespawnAllowed` checkpoint, every
+      shipped one, stores car +0x80 / +0x8C, used by the engine's reset) is ported; the game's in-play reset trigger
+      is not traced; the HUD markers, positions and the race-type lap overrides are open; the racer finish FUN_003F4D10 is
       ported for the player: the finish mode (vehicle-arcade.md) and race state 6)
 - [ ] X-13 Career/progression state machine, unlock conditions, money/rewards
 - [ ] X-14 Garage/customisation logic and pricing
