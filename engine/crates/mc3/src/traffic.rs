@@ -558,7 +558,6 @@ impl CityTraffic {
             if self.edge_occupied[edge as usize] as f32 * 0.1 >= e.length() * ROAD_DENSITY {
                 continue;
             }
-            let radius = self.models[pool].radius;
             let tries = ((e.length() / SPAWN_STEP_M) + 1.0) as usize;
             let step = 0.8 / tries as f32;
             let mut t = (self.rand.next01()).max(0.1);
@@ -571,9 +570,7 @@ impl CityTraffic {
                 if p.distance(focus) > SPAWN_RADIUS {
                     continue;
                 }
-                // FUN_0021B308: rejected when an object is closer than pool +0x270 + its radius + manager +0xA4.
-                let blocked = player.is_some_and(|q| p.distance(q) < radius + CLEARANCE)
-                    || self.cars.iter().any(|c| c.active && c.position.distance(p) < radius + self.models[c.pool].radius + CLEARANCE);
+                let blocked = self.spawn_blocked(pool, edge, t, p, player);
                 if blocked {
                     continue;
                 }
@@ -581,6 +578,35 @@ impl CityTraffic {
             }
         }
         false
+    }
+
+    /// FUN_0021B308: the spawn point at t on the edge is rejected when, with the threshold pool +0x270 + the object's
+    /// radius + manager +0xA4 (50): traffic on the same edge lies less than the threshold ahead along the edge or
+    /// anywhere behind ((their t − t) / their +0x100, metres); traffic whose next edge is this one, or any other object,
+    /// lies within the threshold in a straight line; other traffic overlaps the box FUN_0023D898 tests. GU-38: the
+    /// player car's radius (its vt+0x14) is not traced and taken as 0.
+    fn spawn_blocked(&self, pool: usize, edge: u16, t: f32, p: Vec3, player: Option<Vec3>) -> bool {
+        let m = &self.models[pool];
+        if player.is_some_and(|q| p.distance(q) < m.radius + CLEARANCE) {
+            return true;
+        }
+        let dir = self.tangent(edge, t);
+        let dir = Vec3::new(dir.x, 0.0, dir.z).try_normalize().unwrap_or(Vec3::Z);
+        self.cars.iter().any(|c| {
+            if !c.active {
+                return false;
+            }
+            let om = &self.models[c.pool];
+            let threshold = m.radius + om.radius + CLEARANCE;
+            if c.edge == edge {
+                let inv = 1.0 / self.tangent(c.edge, c.t).length().max(1e-3);
+                (c.t - t) / inv < threshold
+            } else if c.next == Some(edge) {
+                c.position.distance(p) < threshold
+            } else {
+                boxes_overlap(p, dir, (m.half_length + CLEARANCE) * 0.5, m.half_width * 0.5, c.position, c.heading, om.half_length * 0.5, om.half_width * 0.5)
+            }
+        })
     }
 
     /// FUN_00224748: a free car of the pool onto the edge at t; refused when the edge has no next edge.
@@ -906,6 +932,23 @@ fn bone_offset(text: &str, name: &str) -> Option<Vec3> {
     None
 }
 
+/// FUN_0023D898: do two x-z rectangles overlap? Each is (centre, forward, half extent along forward, half extent
+/// across); the game tests corners of each inside the other and the edges against each other, which equals a
+/// separating-axis test. It halves the sizes it is given, so the callers' half extents become quarter sizes.
+#[allow(clippy::too_many_arguments)]
+fn boxes_overlap(pa: Vec3, fa: Vec3, la: f32, wa: f32, pb: Vec3, fb: Vec3, lb: f32, wb: f32) -> bool {
+    let fa = glam::Vec2::new(fa.x, fa.z).try_normalize().unwrap_or(glam::Vec2::Y);
+    let fb = glam::Vec2::new(fb.x, fb.z).try_normalize().unwrap_or(glam::Vec2::Y);
+    let (sa, sb) = (fa.perp(), fb.perp());
+    let d = glam::Vec2::new(pb.x - pa.x, pb.z - pa.z);
+    let axes = [fa, sa, fb, sb];
+    axes.iter().all(|&ax| {
+        let ra = la * fa.dot(ax).abs() + wa * sa.dot(ax).abs();
+        let rb = lb * fb.dot(ax).abs() + wb * sb.dot(ax).abs();
+        d.dot(ax).abs() <= ra + rb
+    })
+}
+
 /// FUN_002410D8 (as the trains): z axis = −`dir`, x horizontal, y = z × x.
 fn basis(dir: Vec3, origin: Vec3) -> Mat4 {
     let z = (-dir).try_normalize().unwrap_or(Vec3::Z);
@@ -919,6 +962,16 @@ mod tests {
     use super::*;
 
     /// Atlanta midnight: traffic spawns around a road position and keeps to the road graph.
+    #[test]
+    fn boxes_overlap_like_separating_axes() {
+        let z = Vec3::Z;
+        assert!(boxes_overlap(Vec3::ZERO, z, 2.0, 1.0, Vec3::new(0.0, 0.0, 3.5), z, 2.0, 1.0));
+        assert!(!boxes_overlap(Vec3::ZERO, z, 2.0, 1.0, Vec3::new(0.0, 0.0, 4.5), z, 2.0, 1.0));
+        assert!(!boxes_overlap(Vec3::ZERO, z, 2.0, 1.0, Vec3::new(2.5, 0.0, 0.0), z, 2.0, 1.0));
+        // A box turned 90° reaches 2 m across.
+        assert!(boxes_overlap(Vec3::ZERO, z, 2.0, 1.0, Vec3::new(2.5, 0.0, 0.0), Vec3::X, 2.0, 1.0));
+    }
+
     #[test]
     fn skeleton_bone_offsets_sum_down_the_chain() {
         let skel = "NumBones 3\nbone0 vroot {\n\toffset 0 1 0\n\tbone1 wheels {\n\t\toffset 0 0 0\n\t\tbone2 whl_l0 {\n\t\t\toffset -0.9 0.5 -5.2\n\t\t}\n\t}\n}\n";

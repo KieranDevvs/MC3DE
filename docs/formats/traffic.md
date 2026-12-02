@@ -146,7 +146,11 @@ FUN_005020E0), then the 3 × 3 cells of the object grid DAT_0061B164 around it (
 object: traffic (type 2) on the same edge (+0x108) is measured along the edge ((+0xFC − t) / +0x100), traffic whose
 other edge (+0x10C) is this one by straight-line distance to its position, other traffic by the swept test
 FUN_0023D898 (radius pool +0x268 + manager +0xA4), anything else by straight-line distance; the spot is rejected
-when a distance is below pool +0x270 + the object's radius (its +0x20 vt+0x14) + manager +0xA4 (50.0).
+when a distance is below pool +0x270 + the object's radius (its +0x20 vt+0x14) + manager +0xA4 (50.0). The swept test FUN_0023D898(a, b, c, d, P, dir, Q, side) is a 2-D rectangle
+overlap (corners of each inside the other, then the edges, FUN_0023D3C8) of a box at P with half extents a / 2 along
+dir and b / 2 across and one at Q with c / 2 along `side` and d / 2 across; the caller passes a = pool +0x268 +
+manager +0xA4, b = pool +0x264 and (c, d) = the object's half width and half length, all halved again. A traffic car
+behind the spawn point on the same edge always blocks it (the signed distance is negative). Ported.
 **Start FUN_0021C6B0(t, manager, slot, pool, edge, random byte):** takes a free car of the pool
 (FUN_00220BB8(pool +0x5C, slot)), and FUN_00224748(t, car, edge, byte) puts it on the edge; returns its index
 (FUN_0022D970) or −1.
