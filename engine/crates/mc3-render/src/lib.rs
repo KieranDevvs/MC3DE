@@ -32,11 +32,14 @@ pub struct Frame {
     pub color_filter: [f32; 4],
     /// Game clock in seconds (DAT_0070E524): drives shader waveforms such as the light-card UV scroll.
     pub time: f32,
+    /// The player car's object light rig (vu1.md "Lighting"): three directions (light → object), three colours and
+    /// the ambient, for the carpaint passes. None: the carpaint keeps the vertex colour.
+    pub car_rig: Option<([[f32; 3]; 3], [[f32; 3]; 3], [f32; 3])>,
 }
 
 impl Frame {
     pub fn new(view_proj: Mat4, sky_view_proj: Mat4, camera_pos: glam::Vec3) -> Frame {
-        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0 }
+        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None }
     }
 }
 
@@ -50,6 +53,8 @@ struct FrameUniform {
     fog: [f32; 4],
     color_filter: [f32; 4],
     time: [f32; 4],
+    /// 0..2 directions, 3..5 colours, 6 ambient, 7.x = 1 when set.
+    car_rig: [[f32; 4]; 8],
 }
 
 #[repr(C)]
@@ -736,6 +741,13 @@ impl Renderer {
             fog: [frame.fog_start, frame.fog_end, frame.fog_max, (frame.fog_max > 0.0) as u32 as f32],
             color_filter: frame.color_filter,
             time: [frame.time, 0.0, 0.0, 0.0],
+            car_rig: match frame.car_rig {
+                Some((d, c, a)) => {
+                    let v = |x: [f32; 3]| [x[0], x[1], x[2], 0.0];
+                    [v(d[0]), v(d[1]), v(d[2]), v(c[0]), v(c[1]), v(c[2]), v(a), [1.0, 0.0, 0.0, 0.0]]
+                }
+                None => [[0.0; 4]; 8],
+            },
         };
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
         let [cr, cg, cb] = frame.clear_color;

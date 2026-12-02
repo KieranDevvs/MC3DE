@@ -440,6 +440,8 @@ struct Game {
     debris: Option<debris::RoadsideDebris>,
     /// The variant's placed city lights (`resources/prop/<stem>_props.pck`), for the car paint's reflected lights.
     light_grid: Option<lightrig::LightGrid>,
+    /// The variant's rig parameters and `mAmbientVehicleModifier` (parFileIO +0x50, the car rig's intensity).
+    rig_params: Option<(lightrig::RigParams, f32)>,
     /// The car's paint job, its paint map without lights (PS2 units) and the map's texture index in the car scene.
     car_paint: Option<(mc3_assets::paint::PaintJob, Vec<u8>, usize)>,
     debris_texture: Option<(u32, u32, Vec<u8>)>,
@@ -511,6 +513,7 @@ impl Game {
             reflectors: None,
             debris: None,
             light_grid: None,
+            rig_params: None,
             car_paint: None,
             debris_texture: None,
             fog: None,
@@ -670,6 +673,20 @@ impl Game {
             .ok()
             .and_then(|b| mc3_assets::prop::library_lights(&b).ok())
             .map(lightrig::LightGrid::new);
+        self.rig_params = Tune::load(assets.join("tune").join(format!("{stem}.parfileio"))).ok().map(|par| {
+            (
+                lightrig::RigParams {
+                    ambient: par.vec3("mAmbientLight", Vec3::ZERO),
+                    sun_color: par.vec3("mDirectionalLightColor", Vec3::ZERO),
+                    sun_rot: par.f32("mDirectionalRot", 0.0),
+                    sun_elevation: par.f32("mDirectionalElevation", 0.0),
+                    tweak_constant: par.f32("mAmbientTweakConstant", 0.0),
+                    tweak_radius: par.f32("mAmbientTweakRadius", 1.0),
+                    global_light_mod: par.f32("m_globalLightMod", 1.0),
+                },
+                par.f32("mAmbientVehicleModifier", 1.0),
+            )
+        });
         let load = || -> Result<(debris::RoadsideDebris, (u32, u32, Vec<u8>))> {
             let rails = mc3_assets::reflector::Reflectors::load(assets.join("city").join(city).join(format!("{city}_trash.ait")))?;
             let ptx = |kind: &str| -> Result<particles::Ptx> {
@@ -1235,6 +1252,13 @@ impl Game {
             frame.color_filter = env.color_filter;
         }
         frame.time = self.clock;
+        // The player car's light rig (FUN_0022AEC8 → FUN_00258750(mAmbientVehicleModifier, manager, rig, car, 3)),
+        // uploaded for its `lighting dir` shaders (FUN_002AE2F8 / FUN_002ADC28).
+        if let (Some(world), Some(car), Some(grid), Some((params, modifier))) = (&self.world, &self.car, &self.light_grid, &self.rig_params) {
+            let p = world.physics.bodies[car.chassis].translation();
+            let rig = grid.rig(params, p, *modifier, 3);
+            frame.car_rig = Some((rig.directions.map(|d| d.to_array()), rig.colors.map(|c| c.to_array()), rig.ambient.to_array()));
+        }
         frame
     }
 

@@ -14,6 +14,7 @@ struct Camera {
     fog: vec4<f32>,              // start, end, max amount, enabled (0/1)
     color_filter: vec4<f32>,     // mcColorFilter RGB 0..1, alpha = GS As/128 (0 = off)
     time: vec4<f32>,             // x = game clock in seconds (DAT_0070E524)
+    car_rig: array<vec4<f32>, 8>, // the car light rig: 0..2 directions, 3..5 colours, 6 ambient, 7.x = set
 };
 
 struct MaterialParams {
@@ -59,6 +60,8 @@ struct VertexOut {
     // normal through the clip matrix (x, y, w).
     @location(6) clip_xy: vec2<f32>,
     @location(7) clip_n: vec3<f32>,
+    // `lighting dir` (vu1.md "Lighting"): clamp(Σ max(0, −d_k · n) · colour_k + ambient, ≤ 1) per vertex.
+    @location(8) rig_color: vec3<f32>,
 };
 
 // The unfogged part of the colour (specular's reflection pass has fogblend 0); `fogged` adds it after the fog.
@@ -85,6 +88,12 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
     out.reflect_uv = 0.75 * (out.clip.xy / out.clip.w + clip_n.xy) + 0.5;
     out.clip_xy = out.clip.xy;
     out.clip_n = clip_n.xyw;
+    let n = normalize(out.normal + vec3<f32>(0.0, 1e-6, 0.0));
+    var lit = camera.car_rig[6].rgb;
+    for (var k = 0; k < 3; k++) {
+        lit += max(-dot(camera.car_rig[k].xyz, n), 0.0) * camera.car_rig[3 + k].rgb;
+    }
+    out.rig_color = min(lit, vec3<f32>(1.0));
     // FUN_002AE4F8 / VU: F = clamp((d - end) * 255 / (start - end), (1 - fog_clamp) * 255, 255), fog = 1 - F / 255:
     // linear from start to end, capped at fog_clamp. d is the view depth: the city programs 0 / 14 take each
     // vertex's clip-space w (stored at VU mem 109+, 0x23D) through mem 32 (vu1.md "City fog").
@@ -325,16 +334,22 @@ fn shade(in: VertexOut) -> vec4<f32> {
         // (`__metalflake__`) at the texgen (u, v) = CarPaintEnvScale · clip.xy + (clip-space normal).xy through the
         // texture matrix (scale 1, slide 0.5), modulate2x with the lit colour. tint = (EnvScale, FresnelMin,
         // FresnelMax, FresnelScale).
+        // The lit colour: with the car rig set, the rig × mem 42 (basecolor × instance colour, neutral, × 1.0 for
+        // `texcombine modulate2x`: 0xFF = 255 / 128 in PS2 units); else the old stand-in (vertex colour × 2, GU-42).
+        var lit = in.color.rgb * 2.0;
+        if (camera.car_rig[7].x > 0.0) {
+            lit = in.rig_color * (255.0 / 128.0);
+        }
         if ((material.flags & 2u) != 0u) {
             let uv = material.tint.x * in.clip_xy + in.clip_n.xy + 0.5;
             let paint = textureSample(base_tex, tex_sampler, uv);
-            rgb = clamp(paint.rgb * 2.0 * in.color.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+            rgb = clamp(paint.rgb * lit, vec3<f32>(0.0), vec3<f32>(1.0));
         }
         // Pass 2 (flags bit 2): the vinyl (`__decal__`) on the model UVs, modulate2x with the lit vertex colour,
         // blended (Cs − Cd)·As + Cd with As = vinyl alpha × vertex alpha.
         if ((material.flags & 4u) != 0u) {
             let v = textureSample(layer_tex, tex_sampler, in.uv0);
-            let vinyl = clamp(v.rgb * 2.0 * in.color.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+            let vinyl = clamp(v.rgb * lit, vec3<f32>(0.0), vec3<f32>(1.0));
             rgb = mix(rgb, vinyl, clamp(v.a * in.color.a, 0.0, 1.0));
         }
     }

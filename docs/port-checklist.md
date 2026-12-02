@@ -382,14 +382,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       (an orthographic projection that is the identity on −1..1), then negates the projection's x and y rows
       (0x2CE970..0x2CEA4C: the quads at camera +0x10 and +0x20), so x_ndc = −X and y_ndc = −Y: pixel x =
       (1 − X) / 2 · 256 and y = (1 + Y) / 2 · 256, the mapping `mc3_assets::paint::add_lights` uses.
-- [ ] GU-42 Car paint lighting: carpaint batches' V4-8 stream at header +128 (`PckMesh` reads it as vertex colours) is
-      in program 13 the damage morph data: xyz = dent direction biased by 127.5, w low 4 bits = damage zone (vu1.md
-      "mem 792"). The program's colour is instead the `lighting dir` rig: the normal through mem 24..26 (three
-      directions), each dot clamped at 0, through mem 28..31 (colours + ambient), clamped ≤ 1, × mem 42 (material
-      colour). The engine still multiplies the carpaint passes by that stream / 128 (≈ 1, neutral) as the lit colour,
-      and by 2 for `modulate2x`. Traced since: the rig upload (FUN_002AE2F8 → mem 28..31, FUN_002ADC28 → mem 24..26)
-      and mem 42 = basecolor × instance colour × (1.0 if state 0x2D == 2 else 128 / 255) (vu1.md "Lighting"). Open:
-      state 0x2D's value for carpaint (so whether the factor is 2 or 1), then applying the rig in the engine.
+- [x] GU-42 Car paint lighting: traced and applied. Carpaint batches' V4-8 stream at header +128 is the damage morph
+      data (dent vector biased by 127.5, zone in w's low 4 bits), not a colour. The program's colour is the `lighting
+      dir` rig: FUN_002AE2F8(rig) → mem 28..31 (colours, ambient), FUN_002ADC28(model matrix) → mem 24..26 (directions in
+      model space / 128), so per vertex clamp(Σ max(0, −d_k · n_world) · colour_k + ambient, ≤ 1) × mem 42; mem 42 =
+      basecolor × instance colour × 1.0 because the shader bind FUN_002B1BA0 (from the carpaint vtable +0x28,
+      FUN_003B6DC8) writes the template's `texcombine` (modulate2x = 2) into state 0x2D, so a neutral car gets 0xFF =
+      255 / 128. The player car's rig is FUN_00258750(`mAmbientVehicleModifier` (manager +0x90 = parFileIO +0x50),
+      manager, rig, car, 3) (0x22B7E8). The engine computes it each frame (`Frame::car_rig`) and lights the carpaint
+      passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
 - [x] GU-37 Reflect texgen V sign: resolved 2026-12-02. Program 14's clip space is mem 4..7 × 12..15, the same
       view-projection program 21 offsets in clip xy by the projection's [0][0] / [1][1] (corner table, vu1.md); the
       projection FUN_005311F0 is GL-style with [1][1] = +1 / tan (camera.md), so clip y is up as in the engine's NDC and
@@ -1012,7 +1013,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (partial: the light flares FUN_00310BE8 (four groups of `glow_*` bones, colours, fades, sizes; glow.md "Car light
       flares") and the neon underglow FUN_002FFD08 (shadows.md) are traced; open: the glow manager's sprite draw,
       which tags fill which group, the fades, headlight cones; the car skeleton is decoded, F-15)
-- [ ] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night; the trains' lit base and
+- [ ] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night (partial: the `lighting
+      dir` upload is traced and the player car's carpaint is lit by its rig, GU-42; other car / ped shaders not yet); the trains' lit base and
       reflection passes (`train.shadert` passes 1 / 2 with white `none` textures and inherited `dir` lighting, GU-22);
       the variant's `mAmbientLight`, `mDirectionalLightColor` / `Rot` / `Elevation` and skylight parameters
       (city.md parFileIO layout, from R-14)
