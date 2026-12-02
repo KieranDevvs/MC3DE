@@ -377,6 +377,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       the class defaults (FUN_003B6790), and no code sets them by name (the car-side copies of the names at 0x64B0F5..
       are unreferenced), so the engine's defaults are the game's values. (An earlier reading took the bytes before
       each name as its value; the node's name pointer shows they belong to the previous node.)
+- [ ] GU-41 Car paint map axes: the reflected city lights' spot positions (FUN_002CDE70, `mc3_assets::paint::light_spot`)
+      are in the paint camera's −1..1 space, an orthographic camera with its view matrix negated (FUN_00530F30 /
+      FUN_00531418, not traced); the port maps them to pixels as x = (1 − X) / 2 · 256, y = (1 + Y) / 2 · 256. If the
+      camera's axes differ, the spots are mirrored in the map.
 - [x] GU-37 Reflect texgen V sign: resolved 2026-12-02. Program 14's clip space is mem 4..7 × 12..15, the same
       view-projection program 21 offsets in clip xy by the projection's [0][0] / [1][1] (corner table, vu1.md); the
       projection FUN_005311F0 is GL-style with [1][1] = +1 / tan (camera.md), so clip y is up as in the engine's NDC and
@@ -988,8 +992,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       additive city lights; `mc3_assets::paint` reads the 76 jobs, selects the car's from `PaintType` / `PaintPreset`
       (or custom wheel colours) and builds the map without the lights. The engine draws it: carpaint pass 1 samples
       the map at the program-13 texgen (CarPaintEnvScale · clip.xy + clip-space normal.xy, slide 0.5), modulate2x
-      with the lit colour (scene.wgsl kind 5; the stock 350Z is `coppermetallic`; parameters: the class defaults, GU-40). Open: the
-      reflected city lights in the map and the pass-3 Fresnel env map), chrome, glass, decals, carbon fibre)
+      with the lit colour (scene.wgsl kind 5; the stock 350Z is `coppermetallic`; parameters: the class defaults, GU-40).
+      The reflected city lights are drawn into the map each frame (FUN_002CDE70: the light-camera half-vector spot,
+      sized and faded by the paint type's table values, the nearest 10 lights of the light grid; axes GU-41;
+      `Renderer::update_texture`). Open: the pass-3 Fresnel env map), chrome, glass, decals, carbon fibre)
 - [ ] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
       (partial: the light flares FUN_00310BE8 (four groups of `glow_*` bones, colours, fades, sizes; glow.md "Car light
       flares") and the neon underglow FUN_002FFD08 (shadows.md) are traced; open: the glow manager's sprite draw,

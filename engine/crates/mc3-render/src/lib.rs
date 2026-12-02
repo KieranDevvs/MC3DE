@@ -95,6 +95,8 @@ struct Batch {
 
 struct GpuModel {
     material_groups: Vec<wgpu::BindGroup>,
+    /// The scene's textures (indexed like `Scene::textures`), for [`Renderer::update_texture`].
+    textures: Vec<wgpu::Texture>,
     primitives: Vec<GpuPrimitive>,
     instance_buffer: wgpu::Buffer,
     /// Buffer slot -> scene instance index (instances are sorted by mesh for batching).
@@ -395,7 +397,7 @@ impl Renderer {
             layout: &camera_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: camera_buffer.as_entire_binding() }],
         });
-        let white = texture(device, queue, 1, 1, &[255, 255, 255, 255]);
+        let white = texture(device, queue, 1, 1, &[255, 255, 255, 255]).1;
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             address_mode_u: wgpu::AddressMode::Repeat,
             address_mode_v: wgpu::AddressMode::Repeat,
@@ -462,7 +464,7 @@ impl Renderer {
     /// Adds a dynamic-quad layer with its texture (RGBA8); `alpha_ref` is the alpha-test reference (0..1, PS2
     /// 0x80 = 1) for [`DynKind::AlphaTest`].
     pub fn add_dynamic_layer(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, kind: DynKind, alpha_ref: f32, width: u32, height: u32, rgba: &[u8]) -> DynLayerId {
-        let view = texture(device, queue, width, height, rgba);
+        let view = texture(device, queue, width, height, rgba).1;
         let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref, _pad0: 0.0, uv_scroll: [0.0; 2], _pad: [0.0; 4] };
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("dynamic-material"),
@@ -519,8 +521,8 @@ impl Renderer {
 
     /// Uploads a scene. Its instance transforms start as the scene's and can be replaced with [`Self::set_instances`].
     pub fn add_model(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) -> ModelId {
-        let views: Vec<wgpu::TextureView> =
-            scene.textures.iter().map(|t| texture(device, queue, t.width, t.height, &t.rgba)).collect();
+        let (textures, views): (Vec<wgpu::Texture>, Vec<wgpu::TextureView>) =
+            scene.textures.iter().map(|t| texture(device, queue, t.width, t.height, &t.rgba)).unzip();
 
         let material_groups = scene
             .materials
@@ -611,7 +613,7 @@ impl Renderer {
             contents: if matrices.is_empty() { &[0u8; INSTANCE_STRIDE as usize] } else { bytemuck::cast_slice(&matrices) },
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
-        self.models.push(GpuModel { material_groups, primitives, instance_buffer, order, batches, visible: true });
+        self.models.push(GpuModel { material_groups, textures, primitives, instance_buffer, order, batches, visible: true });
         ModelId(self.models.len() - 1)
     }
 
@@ -638,6 +640,27 @@ impl Renderer {
         self.add_model(device, queue, scene);
         let built = self.models.pop().expect("model just added");
         self.models[model.0] = built;
+    }
+
+    /// Rewrites texture `index` of a model (same size as uploaded; its mip chain is rebuilt), e.g. the car's paint
+    /// map as the reflected city lights move.
+    pub fn update_texture(&self, queue: &wgpu::Queue, model: ModelId, index: usize, rgba: &[u8]) {
+        let Some(t) = self.models.get(model.0).and_then(|m| m.textures.get(index)) else { return };
+        let (w, h) = (t.width(), t.height());
+        let (levels, data) = mip_chain(w, h, rgba);
+        let (mut lw, mut lh, mut offset) = (w, h, 0usize);
+        for level in 0..levels.min(t.mip_level_count()) {
+            let size = (lw * lh * 4) as usize;
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: t, mip_level: level, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                &data[offset..offset + size],
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(lw * 4), rows_per_image: Some(lh) },
+                wgpu::Extent3d { width: lw, height: lh, depth_or_array_layers: 1 },
+            );
+            offset += size;
+            lw = (lw / 2).max(1);
+            lh = (lh / 2).max(1);
+        }
     }
 
     pub fn set_visible(&mut self, model: ModelId, visible: bool) {
@@ -868,10 +891,10 @@ fn mip_chain(width: u32, height: u32, rgba: &[u8]) -> (u32, Vec<u8>) {
     (levels, data)
 }
 
-fn texture(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) -> wgpu::TextureView {
+fn texture(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) -> (wgpu::Texture, wgpu::TextureView) {
     // Rgba8Unorm: no sRGB conversion (the PS2 output is not gamma-managed either).
     let (mip_level_count, data) = mip_chain(width, height, rgba);
-    device
+    let t = device
         .create_texture_with_data(
             queue,
             &wgpu::TextureDescriptor {
@@ -881,13 +904,14 @@ fn texture(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, 
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
             },
             wgpu::util::TextureDataOrder::LayerMajor,
             &data,
-        )
-        .create_view(&Default::default())
+        );
+    let view = t.create_view(&Default::default());
+    (t, view)
 }
 
 #[cfg(test)]

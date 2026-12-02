@@ -222,6 +222,18 @@ highlight scale 1.25, size 8, three stops, `m_additivePaint` 1) and sets `m_pain
 −1)); type 3: `m_mShift` = wheel(`X1`, `Y1`, −1); type 1: `m_metallicPaintHilightScale` = `PaintColorA0` / 80.
 The paint target size DAT_00616224 / 28 is 256 × 256 (FUN_002CD0E0); the base image's TEX1 has MMAG = 1 (bilinear).
 
+**The reflected lights (FUN_002CDE70, traced 2026-12-02).** FUN_002CE570 asks the light grid for up to 10 lights
+around the car (FUN_00258B90(manager, renderer +4 → the car matrix's translation, list, 10, 0): no final sort) and,
+for each, with P the car, L the light, C the camera (FUN_00242A60's 3 × 4 copy, translation +0x24):
+h = normalize(normalize(L − P) + normalize(C − P)); the frame of FUN_002410D8(P − C) (z = −normalize(P − C),
+x = normalize(z.z, 0, −z.x) (or (−z.y, 0, 0) when z is vertical), y = z × x) gives h' = normalize(h·x, h·y, h·z);
+the quad's centre is (−h'.x·(1 − |h·x|)·2, h'.y·(1 − |h·z|)·2), half size renderer +8 × 0.3; colour (0x7F, 0x7F,
+0x7F) with alpha (((renderer +0xC × (1 − clamp(|P − L| / 25, 0, 1))) · 255) + 1) >> 1; UVs (1, 1), (0, 1), (0, 0),
+(1, 0) over the corners (−,−), (+,−), (+,+), (−,+) of the still-bound base ramp image. Renderer +8 / +0xC are the
+paint-type table's +0x10 / +0x14 (2.75 / 1, 1.375 / 1, 2 / 1, 1.375 / 1, 2 / 0.5, 2 / 0.2). The blend is
+`m_additivePaint`'s (additive for every job). Ported as `mc3_assets::paint::{light_spot, add_lights}`, redrawn each
+frame; the paint camera's axis directions are GU-41.
+
 So the paint is a reflection map of a base sprite plus reflected city lights, redrawn as the car moves. How the
 renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `m_startPos%d`) is the next step
 (R-11, GU-12).

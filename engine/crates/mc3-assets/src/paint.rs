@@ -225,6 +225,83 @@ pub fn paint_map(job: &PaintJob) -> Vec<u8> {
     out
 }
 
+/// The paint-type table's spot size and intensity (0x6BE8E0 +0x10 / +0x14, FUN_002CBA38), copied to the paint
+/// renderer's +8 / +0xC.
+pub const SPOT: [(f32, f32); 6] = [(2.75, 1.0), (1.375, 1.0), (2.0, 1.0), (1.375, 1.0), (2.0, 0.5), (2.0, 0.2)];
+
+/// One reflected city light in the paint map (FUN_002CDE70): a quad centred at `centre` in the paint camera's
+/// −1..1 space with half size `half`, vertex alpha `alpha` (0x80 = 1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PaintLight {
+    pub centre: [f32; 2],
+    pub half: f32,
+    pub alpha: u8,
+}
+
+/// FUN_002CDE70: the spot of the light at `light` on the car at `car` seen from `camera`. With l = normalize(light −
+/// car), c = normalize(camera − car) and h = normalize(l + c), the frame of FUN_002410D8(car − camera) (z = −normalize
+/// of it, x = normalize(z.z, 0, −z.x), y = z × x) gives h' = normalize(h·x, h·y, h·z) and the centre
+/// (−h'.x·(1 − |h·x|)·2, h'.y·(1 − |h·z|)·2); half size = renderer +8 × 0.3, alpha = renderer +0xC × (1 −
+/// clamp(|car − light| / 25, 0, 1)) as ((a·255) + 1) >> 1.
+pub fn light_spot(job: &PaintJob, car: glam::Vec3, light: glam::Vec3, camera: glam::Vec3) -> PaintLight {
+    let (size, intensity) = SPOT.get(job.paint_type as usize).copied().unwrap_or((1.0, 1.0));
+    let h = ((light - car).normalize_or_zero() + (camera - car).normalize_or_zero()).normalize_or_zero();
+    let z = -(car - camera).normalize_or_zero();
+    let x = if z.x == 0.0 && z.z == 0.0 { glam::Vec3::new(-z.y, 0.0, 0.0) } else { glam::Vec3::new(z.z, 0.0, -z.x).normalize_or_zero() };
+    let y = z.cross(x);
+    let hp = glam::Vec3::new(h.dot(x), h.dot(y), h.dot(z)).normalize_or_zero();
+    let centre = [-hp.x * (1.0 - h.dot(x).abs()) * 2.0, hp.y * (1.0 - h.dot(z).abs()) * 2.0];
+    let fade = (car.distance(light) / 25.0).clamp(0.0, 1.0);
+    let a = intensity * (1.0 - fade);
+    PaintLight { centre, half: size * 0.3, alpha: ((((a * 255.0) as i32 & 0xFF) + 1) >> 1) as u8 }
+}
+
+/// Draws the spots into a paint map (FUN_002CE570's light loop): each quad samples the ramp image with UVs running
+/// 1 → 0 across it (bilinear), vertex colour (0x7F, 0x7F, 0x7F, alpha), blended additively (Cs·As + Cd) with
+/// `m_additivePaint`, else normally. The paint camera's axes (FUN_00530F30 / FUN_00531418, view negated) are taken as
+/// pixel x = (1 − X) / 2 · 256, y = (1 + Y) / 2 · 256 (GU-41).
+pub fn add_lights(map: &mut [u8], job: &PaintJob, spots: &[PaintLight]) {
+    let pal = job.palette();
+    let img = ramp();
+    let n = MAP_SIZE as f32;
+    let texel = |x: i32, y: i32| pal[img[(y.clamp(0, 63) * 64 + x.clamp(0, 63)) as usize] as usize].map(|c| c as f32);
+    for s in spots {
+        if s.alpha == 0 || s.half <= 0.0 {
+            continue;
+        }
+        let [cx, cy] = s.centre;
+        // X = 1 − 2 (px + 0.5) / n, Y = 2 (py + 0.5) / n − 1.
+        let px0 = (((1.0 - (cx + s.half)) / 2.0 * n).floor() as i32).max(0);
+        let px1 = (((1.0 - (cx - s.half)) / 2.0 * n).ceil() as i32).min(MAP_SIZE as i32);
+        let py0 = (((1.0 + (cy - s.half)) / 2.0 * n).floor() as i32).max(0);
+        let py1 = (((1.0 + (cy + s.half)) / 2.0 * n).ceil() as i32).min(MAP_SIZE as i32);
+        for py in py0..py1 {
+            for px in px0..px1 {
+                let x = 1.0 - 2.0 * (px as f32 + 0.5) / n;
+                let y = 2.0 * (py as f32 + 0.5) / n - 1.0;
+                let u = (cx + s.half - x) / (2.0 * s.half);
+                let v = (cy + s.half - y) / (2.0 * s.half);
+                if !(0.0..=1.0).contains(&u) || !(0.0..=1.0).contains(&v) {
+                    continue;
+                }
+                let (u, v) = (u * 64.0 - 0.5, v * 64.0 - 0.5);
+                let (iu, iv) = (u.floor() as i32, v.floor() as i32);
+                let (fu, fv) = (u - iu as f32, v - iv as f32);
+                let (a, b, c, d) = (texel(iu, iv), texel(iu + 1, iv), texel(iu, iv + 1), texel(iu + 1, iv + 1));
+                let t: [f32; 4] = std::array::from_fn(|k| (a[k] * (1.0 - fu) + b[k] * fu) * (1.0 - fv) + (c[k] * (1.0 - fu) + d[k] * fu) * fv);
+                let a_s = modulate(t[3], s.alpha) / 128.0;
+                let o = (py as usize * MAP_SIZE + px as usize) * 4;
+                for k in 0..3 {
+                    let cs = modulate(t[k], 0x7F);
+                    let cd = map[o + k] as f32;
+                    let r = if job.additive_paint { cs * a_s + cd } else { (cs - cd) * a_s + cd };
+                    map[o + k] = r.clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,6 +309,26 @@ mod tests {
     fn packs() -> Option<VinylPacks> {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/vehicle");
         Some(VinylPacks::new(std::fs::read(dir.join("decal.pck")).ok()?, std::fs::read(dir.join("decal.ppf")).ok()?).unwrap())
+    }
+
+    #[test]
+    fn light_spots_fade_and_brighten() {
+        let job = PaintJob { paint_type: 1, ..PaintJob::default() };
+        let car = glam::Vec3::ZERO;
+        let cam = glam::Vec3::new(0.0, 0.0, 10.0);
+        // A light straight above: the half-vector leans up, so the spot sits above the centre.
+        let s = light_spot(&job, car, glam::Vec3::new(0.0, 10.0, 0.0), cam);
+        assert!(s.centre[1] > 0.0 && s.centre[0].abs() < 1e-5, "{s:?}");
+        assert_eq!(s.half, 1.375 * 0.3);
+        assert_eq!(s.alpha, ((((1.0 - 10.0 / 25.0) * 255.0) as i32 + 1) >> 1) as u8);
+        // Beyond 25 m nothing is added.
+        assert_eq!(light_spot(&job, car, glam::Vec3::new(0.0, 30.0, 0.0), cam).alpha, 0);
+        let mut map = paint_map(&job);
+        let before = map.clone();
+        add_lights(&mut map, &job, &[PaintLight { centre: [0.0, 0.0], half: 0.4, alpha: 64 }]);
+        let c = (128 * 256 + 128) * 4;
+        assert!(map[c] > before[c]);
+        assert_eq!(&map[..4], &before[..4]);
     }
 
     #[test]

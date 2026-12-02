@@ -332,10 +332,16 @@ fn overview(scene: &Scene) -> FlyCamera {
 /// Binds the car's paint to its carpaint materials: the paint map (`__metalflake__`) of the `.carcfg`'s paint job
 /// (customisation.md, `mc3_assets::paint`; without the reflected city lights) and the chosen vinyl, the clean vinyl
 /// from `resources/vehicle/decal.pck` + `.ppf` with its CLUT recoloured (FUN_002CA068), as `__decal__` (vinyl.md).
-fn apply_car_paint(scene: &mut Scene, assets: &std::path::Path, cfg: Option<&Tune>, choice: Option<&mc3_assets::vinyl::CarVinyl>) -> Result<()> {
+fn apply_car_paint(
+    scene: &mut Scene,
+    assets: &std::path::Path,
+    cfg: Option<&Tune>,
+    choice: Option<&mc3_assets::vinyl::CarVinyl>,
+) -> Result<Option<(mc3_assets::paint::PaintJob, Vec<u8>, usize)>> {
     use mc3_assets::vinyl;
     let dir = assets.join("resources").join("vehicle");
     let packs = vinyl::VinylPacks::new(std::fs::read(dir.join("decal.pck"))?, std::fs::read(dir.join("decal.ppf"))?)?;
+    let mut paint_out = None;
     if let Some(cfg) = cfg {
         let job = mc3_assets::paint::PaintJob::from_carcfg(cfg, &mc3_assets::paint::PaintJob::groups(&packs)?)?;
         let map = mc3_assets::paint::paint_map(&job);
@@ -348,8 +354,9 @@ fn apply_car_paint(scene: &mut Scene, assets: &std::path::Path, cfg: Option<&Tun
             }
         }
         log::info!("paint job {} (type {})", job.name, job.paint_type);
+        paint_out = Some((job, map, t));
     }
-    let Some(choice) = choice else { return Ok(()) };
+    let Some(choice) = choice else { return Ok(paint_out) };
     let image = packs.clean(choice.index)?.context("no such vinyl")?;
     let info = packs.info(choice.index)?.context("no vinyl info")?;
     anyhow::ensure!(image.width > 0, "empty vinyl");
@@ -365,7 +372,7 @@ fn apply_car_paint(scene: &mut Scene, assets: &std::path::Path, cfg: Option<&Tun
         }
     }
     anyhow::ensure!(bound > 0, "the car has no carpaint material (re-export it)");
-    Ok(())
+    Ok(paint_out)
 }
 
 /// Everything the game simulates and draws, independent of the window (used by both window and --shot runs).
@@ -431,6 +438,10 @@ struct Game {
     reflectors: Option<(reflectors::ReflectorField, Scene, Option<ModelId>)>,
     /// The roadside debris (X-19) and its texture (`<c>_shared_particle`, uploaded once per city).
     debris: Option<debris::RoadsideDebris>,
+    /// The variant's placed city lights (`resources/prop/<stem>_props.pck`), for the car paint's reflected lights.
+    light_grid: Option<lightrig::LightGrid>,
+    /// The car's paint job, its paint map without lights (PS2 units) and the map's texture index in the car scene.
+    car_paint: Option<(mc3_assets::paint::PaintJob, Vec<u8>, usize)>,
     debris_texture: Option<(u32, u32, Vec<u8>)>,
     /// The variant's particle fog (F-35, `resources/city/<variant>_fog.pck`) and its texture `fx_particlefog_particle`.
     fog: Option<mc3_assets::fogpack::FogPack>,
@@ -499,6 +510,8 @@ impl Game {
             traffic: None,
             reflectors: None,
             debris: None,
+            light_grid: None,
+            car_paint: None,
             debris_texture: None,
             fog: None,
             fog_texture: None,
@@ -582,8 +595,9 @@ impl Game {
                 Some(index) => Some(mc3_assets::vinyl::CarVinyl { index, use_default_colors: true, a: (0, 0, 0, 0), b: (0, 0, 0, 0) }),
                 None => cfg.as_ref().map(mc3_assets::vinyl::CarVinyl::from_carcfg),
             };
-            if let Err(e) = apply_car_paint(&mut car_scene, tune_dir.parent().unwrap_or(tune_dir), cfg.as_ref(), choice.filter(|c| c.index > 0).as_ref()) {
-                log::warn!("car paint: {e:#}");
+            match apply_car_paint(&mut car_scene, tune_dir.parent().unwrap_or(tune_dir), cfg.as_ref(), choice.filter(|c| c.index > 0).as_ref()) {
+                Ok(paint) => game.car_paint = paint,
+                Err(e) => log::warn!("car paint: {e:#}"),
             }
             game.car_scene = Some(car_scene);
             game.world = Some(world);
@@ -652,6 +666,10 @@ impl Game {
         let Some(assets) = self.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent().map(|p| p.to_path_buf())) else { return };
         let c = city.chars().next().unwrap_or('s');
         let stem = format!("{city}_{time}_{weather}");
+        self.light_grid = std::fs::read(assets.join("resources").join("prop").join(format!("{stem}_props.pck")))
+            .ok()
+            .and_then(|b| mc3_assets::prop::library_lights(&b).ok())
+            .map(lightrig::LightGrid::new);
         let load = || -> Result<(debris::RoadsideDebris, (u32, u32, Vec<u8>))> {
             let rails = mc3_assets::reflector::Reflectors::load(assets.join("city").join(city).join(format!("{city}_trash.ait")))?;
             let ptx = |kind: &str| -> Result<particles::Ptx> {
@@ -1189,6 +1207,17 @@ impl Game {
             let (proj, view, eye) = self.camera_matrices(aspect);
             car.apply_lod(&mut transforms, car.lod_level(chassis, view, eye, 1.0 / proj.x_axis.x));
             renderer.set_instances(queue, model, &transforms);
+            // The paint map's reflected city lights (FUN_002CE570 → FUN_00258B90(manager, car position, list, 10, 0)
+            // and FUN_002CDE70 per light), redrawn each frame from the car's position and the camera.
+            if let (Some((job, base, index)), Some(grid)) = (&self.car_paint, &self.light_grid) {
+                let car_pos = chassis.w_axis.truncate();
+                let spots: Vec<_> =
+                    grid.strongest(car_pos, 10).iter().map(|l| mc3_assets::paint::light_spot(job, car_pos, l.position, eye)).collect();
+                let mut map = base.clone();
+                mc3_assets::paint::add_lights(&mut map, job, &spots);
+                let rgba: Vec<u8> = map.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2], 255]).collect();
+                renderer.update_texture(queue, model, *index, &rgba);
+            }
         }
     }
 
