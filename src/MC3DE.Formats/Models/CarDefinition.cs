@@ -93,6 +93,21 @@ public static class CarDefinition
     }
 
     /// <summary>
+    /// The car's LOD switch distances: the vehicle model object (root +0x88) +0x3878, four floats (350Z 30, 50, 100,
+    /// 110). The car draw FUN_002FD818 writes them into the lodgroup each frame (car-definition.md "LOD selection"),
+    /// replacing the distances stored in the lodgroup itself.
+    /// </summary>
+    public static float[]? ReadLodDistances(byte[] data)
+    {
+        if (data.Length < 0x90) return null;
+        uint baseAddr = U32(data, 0), p = U32(data, 0x88);
+        long m = (long)p - baseAddr + 0x80;
+        if (p < baseAddr || m < 0x80 || m + 0x3888 > data.Length) return null;
+        var d = Enumerable.Range(0, 4).Select(i => BitConverter.ToSingle(data, (int)m + 0x3878 + 4 * i)).ToArray();
+        return d.All(v => float.IsFinite(v) && v > 0) ? d : null;
+    }
+
+    /// <summary>
     /// The placement shift FUN_0051B618 applies along the car's rotated local z: <c>obj+0x1C × 0.5 − obj+0x28</c>,
     /// with obj = *(root+0xC) (root = file offset 0x80). That object is a box: min at +0x08, max at +0x14 and a
     /// centre at +0x20, so this is max.z / 2 − centre.z (350Z: 2.130 / 2 − 0.061 = 1.004 m).

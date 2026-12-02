@@ -64,8 +64,15 @@ the Corvette. Known so far:
     - The usual pattern is a / 2a / a.
     - Taken literally with FUN_002A6018, several cars would never draw their high mesh. So the car path does
       not use these raw distances this way.
-  - Open (F-16): the car draw's call site for select/draw (so whether cars hide past dist[1] + radius as the
-    350Z data implies), the record tag 0x007A9420 → class mapping, and the `low` mesh's use.
+  - **The car path** (resolved 2026-12-02): the car draw FUN_002FD818 rewrites the lodgroup's distances every frame
+    from the vehicle model object (root +0x88) +0x3878 (`CarDefinition.ReadLodDistances`; 30, 50, 100, 110 for all 94
+    cars), so the raw record distances above are never used: dist[0] = D0 · f and dist[i] = Di · f · k for i = 1..3,
+    with f = 1, or 0.4 / FOV when the camera's FOV (DAT_0070E50C +0x144) is below 0.4, and k = 2·(1 − |v · z|) + 1
+    (v the unit vector from the car (+0xC4) to the camera position 0x70000054, z the car's +Z row +0xB8): 1 seen
+    end-on, up to 3 seen side-on. The model draws (vt+0x20 → FUN_003B1D88 → FUN_002A7EF8) pick the level with
+    FUN_002A7DC0 as above, so with d' = view depth − radius: high to 30 m, med to 50·k m, low to 100·k m, then
+    level 3 (no `vlow` mesh) hides the car. The shadow pass (FUN_003035D0) draws level 0. Open: exporting the med /
+    low meshes so the engine can switch.
 - **Nodes**: ~107 records of 0x18 bytes `{ ptr name, u32 index, u32 0, ptr data, char name[8] }`; the name pointer
   points at the record's own +0x10 when the name fits in 8 bytes, longer names live elsewhere (so a few records
   are followed by their name). In the 350Z: `arm_l0..r1` (indices 3-6), `axle_l0` 8, `whl_l0` 9, `axle_r0` 10,

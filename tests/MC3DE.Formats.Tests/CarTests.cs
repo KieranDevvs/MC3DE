@@ -107,4 +107,32 @@ public class CarTests(ITestOutputHelper output)
         output.WriteLine($"{cars} cars, {bones} bones, worst {worst}");
         Assert.True(cars >= 67, $"{cars} cars");
     }
+
+    /// <summary>The per-car LOD distances (vehicle model +0x3878) read for every car and increase.</summary>
+    [GameFact]
+    public void Car_lod_distances_are_read()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        var seen = new SortedDictionary<string, int>();
+        int cars = 0;
+        foreach (var pkgPath in loader.PackagePaths)
+        {
+            var pkg = loader.Package(pkgPath);
+            string name = Path.GetFileNameWithoutExtension(pkgPath);
+            var def = pkg.Entries.FirstOrDefault(e => e.Name.EndsWith($"/{name}.pck"));
+            if (def is null) continue;
+            var data = pkg.Read(def);
+            if (CarDefinition.FindLodDescriptors(data) is null) continue;
+            var d = CarDefinition.ReadLodDistances(data);
+            Assert.True(d is not null, name);
+            Assert.True(d![0] <= d[1] && d[1] <= d[2], $"{name}: {string.Join(", ", d)}");
+            string key = string.Join("/", d);
+            seen[key] = seen.GetValueOrDefault(key) + 1;
+            cars++;
+        }
+        output.WriteLine($"{cars} cars: " + string.Join("; ", seen.Select(kv => $"{kv.Key} ×{kv.Value}")));
+        Assert.Equal(94, cars);
+        Assert.Equal("30/50/100/110", Assert.Single(seen).Key);
+    }
 }
