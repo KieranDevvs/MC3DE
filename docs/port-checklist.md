@@ -893,7 +893,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (car kick-up, ambient carry, node colours from the light rig) ported (`mc3::debris`) and drawn in the engine
       (dynamic-quad layer in mc3-render, `<c>_shared_particle` texture, GU-26); a particle renderer and the effect triggers open)
 - [ ] X-20 Time of day, weather, lighting/HDR/glow post effects
-- [ ] X-21 Save data layout (memory card) and options
+- [ ] X-21 Save data layout (memory card) and options (started: the memory-card job queue, CreateSavegame / SaveCareerData
+      submissions and the icon path are in savegame.md; the job handlers and the career buffer layout are open)
 - [ ] X-22 Replays and photo mode (if present), race editor
 - [ ] X-23 Split-screen and network (DNAS online, LAN) code paths
 - [x] X-24 Random number generation and other determinism-relevant details: one MSVC LCG on two seed words
