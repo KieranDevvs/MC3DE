@@ -46,7 +46,8 @@ k   = (1 − cos(π·t)) / 2                                     (FUN_0041C790 =
 FOV (+0x88)  = SSFovMin + (SSFovMax − SSFovMin)·k + (+0x154)
 d   = (SSDistScale − 1)·k + 1
 +0xD8 = SSDistMax·d·(+0x158);  +0xDC = SSDistMin·d·(+0x158)
-(zone / powerup modifiers at target +0x184 / +0x180 add to the FOV and scale d; not used in free driving)
+(car modifiers: the slipstream turbo car +0x184 adds its +0x14 to the FOV and multiplies d by its +0x18; the nitro
+ car +0x180 (`vehZone`) adds its +0x18 to the FOV; abilities.md "Run-time object")
 flag 0x200 = (s < 22.352 m/s (50 mph)) or DAT_00619958+9; then the base update FUN_00591C30.
 ```
 So SSDistMin and SSDistMax are not lerped by speed: they are the base tracker's near and far follow distances,

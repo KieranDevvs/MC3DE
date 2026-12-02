@@ -82,6 +82,18 @@ The player-vehicle setup builds it at 0x50BF38: FUN_002DA4B0(obj, owner +0xE8 sh
   over time. Not traced yet: the `*StrikeIncrease` fields' use while an ability is active, the three abilities'
   effects (Agro strike force / torque, Roar push, Zone time warp).
 
+**Correction (2026-12-02): this object is the nitro, not a special ability.** Its class is `vehZone` (type name at
+0x6493F3), its activation plays the speech events `gNIT` / `nNIT` (0x6493FB / 0x649400, from FUN_002DA940) and the
+keywords next to them are its tune: `NitrosMax`, `NitroBoostExp`, `NitroBoostAmount`, `NitroBoostTime`, `NitroFOV`,
+`FovOutTime`, `FovInTime` (0x649405..0x649451). From their use in FUN_002DA5C0: T+0x04 the boost exponent, T+0x08
+the boost amount, T+0x0C the boost time, T+0x10 the FOV, T+0x14 / T+0x18 the FOV in / out times (which name goes
+with which offset is not confirmed: the registration was not found by string references), and +0x0E the charge cap
+(NitrosMax). The value +0x18 is the chase camera's FOV add (FUN_0051C7D0 adds car +0x180 → +0x18 to the FOV). No
+`tune/` file holds these keywords; the tune comes from the vehicle setup's argument +0x50 → +0x80 (not identified).
+The car +0x184 object (vehicle-physics.md "Nitrous", charged only by drafting) matches the HUD's `slipstreamturbo`
+bar: it is the slipstream turbo, and FUN_0051C7D0 adds its +0x14 to the FOV and scales the follow distance by its
++0x18.
+
 **Per-frame update (FUN_002DA5C0, traced 2026-12-02).** With its tune T (object +0x04): while active (+0x20) the
 timer +0x1C falls by dt / T+0x0C from 1 (set by the activation FUN_002DA940, which also clears the nitrous object's
 +0x44 and spends a charge); at 0, or when FUN_002DA4C8 holds (the car's sim vt+0x38 ≤ 0 and its up row y < 0.1:

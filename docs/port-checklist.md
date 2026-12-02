@@ -947,7 +947,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] X-10 Special abilities (Agro, Roar, Zone), slipstream, hydraulics, burnouts, two-wheel driving (started:
       the ability object car +0x180, its charges and NITRO activation path are mapped, abilities.md "Run-time object";
       charges come only from powerup pickups (FUN_002DB538 type 0), so abilities wait on the pickups (F-63 placement);
-      the car +0x180 object's update FUN_002DA5C0 (timed push along the car, camera value) and the zone-meter HUD
+      the car +0x180 object (FUN_002DA5C0; identified as the nitro `vehZone`, tune keywords NitrosMax / NitroBoost* /
+      NitroFOV / Fov*Time, its tune source not found; +0x184 is the slipstream turbo) and the zone-meter HUD
       keys (player +0x118 / +0x11C / +0xFC, Flash clips) are traced, abilities.md; the gauge (player +0xEC: fill by speed /
       drift / strikes, charges, IN_ZONE activation, time warper, camera blend) is traced and ported (`mc3::ability`,
       abilities.md "Gauge"; GU-52), with Zone's time warp slowing the game step ("Time scale"); open: the Agro strike
