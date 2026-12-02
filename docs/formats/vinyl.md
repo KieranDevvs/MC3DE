@@ -68,4 +68,6 @@ copies damaged indices into the hit zones (damage.md). Drawing the vinyl on the 
 
 In the port, car exports tag `carpaint` materials (`extras.mc3.kind = "carpaint"`); `mc3 --car <vp> --vinyl N`
 decodes vinyl N, recolours it with its default colours and binds it as the paint's second pass (scene.wgsl kind 5:
-vinyl × 2 × lit colour, blended by vinyl alpha × vertex alpha), following carpaint_3pass_dc pass 2 (vu1.md).
+vinyl × 2 × lit colour, blended by vinyl alpha × vertex alpha), following carpaint_3pass_dc pass 2 (vu1.md). Without `--vinyl` the car's `.carcfg` choice applies (`Vinyl`,
+`UseDefaultVinylColor`, `VinylColorA/B` read as signed bytes so 255 = −1 = colour wheel, `AX/AY/AAlpha`); `--carcfg
+NAME` picks a preset. Vinyl 0 (used by every stock config) is fully transparent: one index 255 with alpha 0.

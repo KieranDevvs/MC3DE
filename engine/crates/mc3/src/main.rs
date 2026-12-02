@@ -91,6 +91,9 @@ struct Args {
     data: Option<String>,
     /// `--vinyl N`: the car's vinyl (decal.pck index), drawn in its default colours (vinyl.md).
     vinyl: Option<usize>,
+    /// `--carcfg NAME`: the customisation preset (`tune/vehicle/customdata/NAME.carcfg`, e.g. `vp_350z_04_8`) the car's
+    /// vinyl comes from; default the car's stock `<vp>.carcfg`.
+    carcfg: Option<String>,
     settings: settings::Settings,
     overlay: bool,
     /// `--bench N`: after the shot, render N frames headless and report frame times (T-09).
@@ -130,6 +133,7 @@ fn parse_args() -> Result<Args> {
         sound_check: None,
         data: None,
         vinyl: None,
+        carcfg: None,
         settings,
         overlay: false,
         movies: Vec::new(),
@@ -153,6 +157,7 @@ fn parse_args() -> Result<Args> {
             "--collision" => out.collision = Some(value()?),
             "--car" => out.car = Some(value()?),
             "--vinyl" => out.vinyl = Some(value()?.parse()?),
+            "--carcfg" => out.carcfg = Some(value()?),
             "--chase" => out.chase = Some(value()?),
             "--reset-point" => out.reset_point = value()?.parse()?,
             "--spawn" => {
@@ -324,17 +329,17 @@ fn overview(scene: &Scene) -> FlyCamera {
     FlyCamera { position: centre + Vec3::new(0.0, extent * 0.25, extent * 0.45), yaw: 0.0, pitch: -0.45 }
 }
 
-/// Binds vinyl `index` to the car's paint materials: the clean vinyl from `resources/vehicle/decal.pck` + `.ppf`,
-/// its CLUT recoloured (FUN_002CA068) with the vinyl's default colours (`UseDefaultVinylColor`), as the car's
-/// `__decal__` texture (vinyl.md).
-fn apply_vinyl(scene: &mut Scene, assets: &std::path::Path, index: usize) -> Result<()> {
+/// Binds the chosen vinyl to the car's paint materials: the clean vinyl from `resources/vehicle/decal.pck` + `.ppf`,
+/// its CLUT recoloured (FUN_002CA068) with the chosen colours, as the car's `__decal__` texture (vinyl.md).
+fn apply_vinyl(scene: &mut Scene, assets: &std::path::Path, choice: &mc3_assets::vinyl::CarVinyl) -> Result<()> {
     use mc3_assets::vinyl;
     let dir = assets.join("resources").join("vehicle");
     let packs = vinyl::VinylPacks::new(std::fs::read(dir.join("decal.pck"))?, std::fs::read(dir.join("decal.ppf"))?)?;
-    let image = packs.clean(index)?.context("no such vinyl")?;
-    let info = packs.info(index)?.context("no vinyl info")?;
+    let image = packs.clean(choice.index)?.context("no such vinyl")?;
+    let info = packs.info(choice.index)?.context("no vinyl info")?;
     anyhow::ensure!(image.width > 0, "empty vinyl");
-    let image = vinyl::VinylImage { palette: vinyl::recolour(&image.palette, info.keep_palette, info.color_a, info.color_b), ..image };
+    let (a, b) = choice.colors(&packs, &info)?;
+    let image = vinyl::VinylImage { palette: vinyl::recolour(&image.palette, info.keep_palette, a, b), ..image };
     scene.textures.push(mc3_assets::TextureData { width: image.width as u32, height: image.height as u32, rgba: image.rgba() });
     let t = scene.textures.len() - 1;
     let mut bound = 0;
@@ -555,11 +560,18 @@ impl Game {
             step_camera(&mut chase, &car, &world);
             game.chase = Some(chase);
             let mut car_scene = car_scene;
-            if let Some(index) = args.vinyl {
-                let assets = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune")).parent().map(|p| p.to_path_buf()).unwrap_or_default();
-                if let Err(e) = apply_vinyl(&mut car_scene, &assets, index) {
-                    log::warn!("vinyl {index}: {e:#}");
-                }
+            // The vinyl: `--vinyl N` in its default colours, else the car's stock `.carcfg` choice.
+            let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
+            let choice = match args.vinyl {
+                Some(index) => Some(mc3_assets::vinyl::CarVinyl { index, use_default_colors: true, a: (0, 0, 0, 0), b: (0, 0, 0, 0) }),
+                None => Tune::load(tune_dir.join("vehicle").join("customdata").join(format!("{}.carcfg", args.carcfg.clone().unwrap_or_else(|| sound::vp_name(car_path)))))
+                    .ok()
+                    .map(|cfg| mc3_assets::vinyl::CarVinyl::from_carcfg(&cfg)),
+            };
+            if let Some(choice) = choice.filter(|c| c.index > 0)
+                && let Err(e) = apply_vinyl(&mut car_scene, tune_dir.parent().unwrap_or(tune_dir), &choice)
+            {
+                log::warn!("vinyl {}: {e:#}", choice.index);
             }
             game.car_scene = Some(car_scene);
             game.world = Some(world);

@@ -332,6 +332,35 @@ pub fn vinyl_color(list: &ColorList, index: i8, x: u8, y: u8, alpha: u8) -> Opti
     }
 }
 
+/// A car's vinyl choice from its `.carcfg` (car-definition.md: `Vinyl` +0x90, the vinyl colour block +0x9C..+0xB1);
+/// `Vinyl` is the decal.pck index (FUN_002C7518), and vinyl 0 is fully transparent (no vinyl).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CarVinyl {
+    pub index: usize,
+    pub use_default_colors: bool,
+    /// (`VinylColorA`, `AX`, `AY`, `AAlpha`) and likewise B.
+    pub a: (i8, u8, u8, u8),
+    pub b: (i8, u8, u8, u8),
+}
+
+impl CarVinyl {
+    pub fn from_carcfg(cfg: &crate::tune::Tune) -> CarVinyl {
+        let int = |k: &str| cfg.get(k).and_then(|v| v.first()).and_then(|s| s.parse::<i32>().ok()).unwrap_or(0);
+        let color = |c: &str| (int(&format!("VinylColor{c}")) as i8, int(&format!("VinylColor{c}X")) as u8, int(&format!("VinylColor{c}Y")) as u8, int(&format!("VinylColor{c}Alpha")) as u8);
+        CarVinyl { index: int("Vinyl").max(0) as usize, use_default_colors: int("UseDefaultVinylColor") != 0, a: color("A"), b: color("B") }
+    }
+
+    /// The two vinyl colours (car +0x13C0 / +0x13D0, or the info's defaults with `UseDefaultVinylColor`).
+    pub fn colors(&self, packs: &VinylPacks, info: &VinylInfo) -> Result<([f32; 4], [f32; 4])> {
+        if self.use_default_colors {
+            return Ok((info.color_a, info.color_b));
+        }
+        let list = packs.color_list(VINYL_COLORS)?;
+        let c = |(i, x, y, al): (i8, u8, u8, u8)| vinyl_color(&list, i, x, y, al).with_context(|| format!("vinyl colour {i} out of range"));
+        Ok((c(self.a)?, c(self.b)?))
+    }
+}
+
 fn palette(res: &[u8], o: usize) -> Result<Vec<[u8; 4]>> {
     let p = res.get(o..o + 0x400).context("palette past the end")?;
     Ok(p.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect())
@@ -386,6 +415,28 @@ mod tests {
         for i in 0..n {
             p.info(i).unwrap_or_else(|e| panic!("info {i}: {e:#}")).unwrap();
         }
+    }
+
+    #[test]
+    fn carcfg_vinyl_fields() {
+        let cfg = crate::tune::Tune::parse("type: a
+CarCfg {
+  UseDefaultVinylColor 0 
+  VinylColorA -1 
+  VinylColorAX 64 
+  VinylColorAY 64 
+  VinylColorAAlpha 90 
+  VinylColorB 1 
+  Vinyl 662 
+}
+");
+        let v = CarVinyl::from_carcfg(&cfg);
+        assert_eq!(v, CarVinyl { index: 662, use_default_colors: false, a: (-1, 64, 64, 90), b: (1, 0, 0, 0) });
+        let Some(p) = packs() else { return };
+        let info = p.info(662).unwrap().unwrap();
+        let (a, b) = v.colors(&p, &info).unwrap();
+        assert_eq!(a, [1.0, 1.0, 1.0, 0.9]);
+        assert_eq!(b, [1.0, 1.0, 1.0, 1.0]);
     }
 
     #[test]

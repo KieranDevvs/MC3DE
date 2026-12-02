@@ -974,7 +974,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the custom-colour wheel FUN_00326D88 (`vinyl::color_wheel`). The vinyl is drawn on the body:
       car exports tag `carpaint` materials (`extras.mc3.kind`), and `mc3 --car … --vinyl N` binds the recoloured vinyl
       (default colours) as carpaint pass 2 (`__decal__`: model UVs, modulate2x with the lit colour, blended by its
-      alpha; scene.wgsl kind 5). Open: the car's own `.carcfg` vinyl and colours, the paint itself (pass 1 metal-flake
+      alpha; scene.wgsl kind 5). The car's `.carcfg` vinyl and colours apply by default (`vinyl::CarVinyl`;
+      the stock configs all use the transparent vinyl 0, presets such as `--carcfg vp_350z_04_8` carry vinyls with
+      custom wheel colours). Open: the paint itself (pass 1 metal-flake
       map, pass 3 Fresnel env map; carpaint is still the GU-12 preview colour), chrome, glass, decals, carbon fibre)
 - [ ] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
       (partial: the light flares FUN_00310BE8 (four groups of `glow_*` bones, colours, fades, sizes; glow.md "Car light
