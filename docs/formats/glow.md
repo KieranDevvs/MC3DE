@@ -158,7 +158,7 @@ to R-12 (car lights) and R-15 (sun / flares).
 
 ## Car light flares (traced 2026-12-02)
 
-The car draw FUN_002FD818, pass 4, calls FUN_00310BE8(fadeA, fadeB, …, car +0x108, lights = car +0x29C, car) (the
+The car draw FUN_002FD818, pass 4, calls FUN_00310BE8(fadeA = car +0x1C4, fadeB = car +0x148, car +0x14C, car +0x144, car +0x108, lights = car +0x29C, car) (the
 neon follows in the same pass). The lights object holds four groups of bone indices (into the pose matrices
 car +0xD0 → +8, 0x30 bytes per bone; the bones are the car's `glow_*` bone tags, car-definition.md "Skeleton"):
 
