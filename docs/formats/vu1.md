@@ -161,7 +161,11 @@ scale, header +0.x) is the position and +86.w the first bone index; the bone mat
 **not a vertex colour** here either. Position and normal (+2) are blended through both bones; the colour is the same
 `lighting dir` sum as program 13 (directions mem 24..26, colours / ambient mem 28..31, clamped ≤ 1 with `miniw`)
 × (1, 1, 1, 1) (vf19) × mem 42. Who uploads the bone matrices (VU 768..) for car parts, and the remaining passes,
-are not traced yet.
+are not traced yet. Note (2026-12-02): the shader classes' draw setups (FUN_003B7AE8, FUN_003B86D8, FUN_003BEAF0, …)
+upload a runtime-sized block of `UNPACK` 0x6Cnn4300 quads to VU 0x300 = 768, the per-pass GS registers as for
+carpaint, so the "bone" quads at 768 + index are that block unless the index (+86.w, which the `V3-16` position
+unpack does not set explicitly) points past it; the exported car parts are placed rigidly and match the game's
+layout, so the skinning is left open.
 
 Programs 6 (`noise_cn_lighttexgen_dc`: `chrome`, `aa_trim`, `brake_caliper`, …), 7 (`noise_cn_pointlight_dc`:
 `colored_glass`, `licenseplate`, the coplight passes, …) and 8 (`noise_pointlight_dc`) have the identical vertex loop

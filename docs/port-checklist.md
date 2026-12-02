@@ -471,19 +471,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       elasticity 0 match `physicslib/prop.physicst`; gravity is the archetype's +0x3C scale (2.0, FUN_004DB7C8). Still interim: the centre of mass is the bound's centroid
       offset (+0x20; the +0x2C CG offset is 0 on composites), Rapier's contact combine rules, FUN_003888C0's
       per-contact value (+0x94: 0.2 for lights) is not applied, and box bounds (type 2) have no material list
-- [ ] GU-12 Car paint and runtime textures shown as preview colours (template-name heuristics); shaders bound to
-      shared textures (taillights, grilles, fog lights, carbon fibre…) now use those textures (ReadShaderTableFull). Paint:
-      carcfg PaintType (+0x3B) / PaintPreset (+0x3C) index the groups and names of
-      `tune/vehicle/customdata/paintjobs/paintjoblist.txt` (Gloss, Metallic, ColorShift, Pearlescent, Matte, Enamel;
-      e.g. the 350Z's 1/4 = Metallic "coppermetallic"). The paints are packed `mcCarPaintJob` tunes in `resources/vehicle/decal.pck`
-      (fields FUN_002CBE30, customisation.md: m_paintColor1, gradients, m_paintType, …). The game renders the
-      selected paint into the 256² texture `__metalflake__` (FUN_002CD0E0 / FUN_002CE830 → FUN_002CE570), which
-      `carpaint_3pass_dc` samples with reflection texgen. The static part is fully traced (customisation.md):
-      a 64² radial index ramp whose CLUT is the job's two-stop gradient, drawn centred with the type's inset. The
-      reflected city lights are drawn on top. Not ported: the clear (`none` is an image-less texture, FUN_002B7038; traced 2026-12-02 as an alpha-only write of 0x80 with preset 0xE, customisation.md, leaving the target RGB to the optional full-target base draw),
-      enamel's empty sprite and the VU microcode's combine are untraced (`carpaint_3pass_dc` = VU1 program 13, vu1.md: the passes
-      draw `__metalflake__` (lit, reflection UVs), `__decal__` (model UVs) and `__envmap__` (material colour, Fresnel
-      alpha) with one normal blend, RGB only), so paint stays a preview colour (R-11)
+- [ ] GU-12 Car runtime textures shown as preview colours (template-name heuristics, `CarDefinition.PreviewColour`).
+      The paint itself is ported (R-11: paint jobs, the `__metalflake__` map with its reflected lights, the vinyl
+      `__decal__`), and every lit template is now coloured by the rig (R-13). Still a preview colour: materials whose
+      first texture is the car's own `vp_<car>_trim` (rubber, the emissive lights, trim parts: an in-pack texture
+      object, vtable 0x7A14A0, whose TEX0 (e.g. 0x2000000621310000: 256 × 256 PSMT8) is set but whose texels are filled
+      at run time, not traced) and those binding `none` / `window` or only runtime slots. `mc3de car <archive>
+      <vp>.dat` now lists each shader's template and first texture.
 
 ## Done: Hear the Game
 

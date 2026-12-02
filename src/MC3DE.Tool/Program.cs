@@ -137,6 +137,9 @@ car.SetAction(r =>
         var e = new { Name = fileName };
         var lods = MC3DE.Formats.Models.CarDefinition.FindLodDescriptors(data);
         Console.WriteLine($"{e.Name}  ({data.Length:N0} bytes)  LOD descriptors: {(lods is null ? "none" : string.Join(", ", lods.Select(l => $"0x{l:x}")))}");
+        if (MC3DE.Formats.Models.CarDefinition.ReadShaderTableFull(data) is { } table)
+            for (int k = 0; k < table.Count; k++)
+                Console.WriteLine($"  shader {k,2}: {table[k].Template,-28} {table[k].Texture ?? "-"}");
         var meshNames = MC3DE.Formats.Models.CarDefinition.MeshNames(data);
         foreach (int h in MC3DE.Formats.Models.PckMesh.FindEmbedded(data))
         {
