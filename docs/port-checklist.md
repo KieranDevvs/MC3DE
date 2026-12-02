@@ -382,6 +382,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       (an orthographic projection that is the identity on −1..1), then negates the projection's x and y rows
       (0x2CE970..0x2CEA4C: the quads at camera +0x10 and +0x20), so x_ndc = −X and y_ndc = −Y: pixel x =
       (1 − X) / 2 · 256 and y = (1 + Y) / 2 · 256, the mapping `mc3_assets::paint::add_lights` uses.
+- [ ] GU-42 Car paint lighting: carpaint batches' V4-8 stream at header +128 (`PckMesh` reads it as vertex colours) is
+      in program 13 the damage morph data: xyz = dent direction biased by 127.5, w low 4 bits = damage zone (vu1.md
+      "mem 792"). The program's colour is instead the `lighting dir` rig: the normal through mem 24..26 (three
+      directions), each dot clamped at 0, through mem 28..31 (colours + ambient), clamped ≤ 1, × mem 42 (material
+      colour). The engine still multiplies the carpaint passes by that stream / 128 (≈ 1, neutral) as the lit colour;
+      the EE upload of mem 24..31 / 42 for `lighting dir` shaders is not traced (R-13), so the rig is not applied.
 - [x] GU-37 Reflect texgen V sign: resolved 2026-12-02. Program 14's clip space is mem 4..7 × 12..15, the same
       view-projection program 21 offsets in clip xy by the projection's [0][0] / [1][1] (corner table, vu1.md); the
       projection FUN_005311F0 is GL-style with [1][1] = +1 / tan (camera.md), so clip y is up as in the engine's NDC and

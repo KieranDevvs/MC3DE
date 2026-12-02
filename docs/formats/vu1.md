@@ -136,6 +136,10 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
     - FUN_0022ABD0 (per car in the loop at 0x1C9C78): `.w` = byte +0x157 · 3.5 (capped at 255) / 255 / 255 (1.25 /
       255 when the byte is negative; entry 1 only when the byte is 0x80), `.z` = 0; FUN_0022ADA0 then zeroes them.
     Each is preceded by `UNPACK` 0x6C014034 → mem 52 = (0, 1, 0, 0).
+  - The morph stage (0x7C..0x9F, run when mem 40.w bit 0 is set) computes, per vertex, position =
+    (itof0(+128.xyz) − 127.5) × table[+128.w & 0xF].w + itof0(+86.xyz) × batch scale (header +0.x) and stores it
+    over +86. In the car packs every carpaint batch is `V3-16` positions → +86, `V2-16` / `V2-8` UVs → +44,
+    `V4-8` → +128 (the dent vector and zone, not a colour), `V3-8` normals → +2 (the 350Z: 213 of 219 batches).
 
 ## `city_reflect_ci` (program 14): `texgen reflect`
 
