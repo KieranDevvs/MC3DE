@@ -170,8 +170,9 @@ pub fn parse(text: &str) -> Result<Race> {
     Ok(race)
 }
 
-/// FUN_003D8A88 in a one-player game: the local players (one; DAT_00619B10 +0x4C counts them and the per-player byte
-/// +0x13A must be 0, GU-44) plus each opponent whose car is not of vehicle class 9 (`copcar`) or is unknown.
+/// FUN_003D8A88 in a one-player game: the joined local players (DAT_00619B10 +0x4C = 1 from the front end's
+/// FUN_00321778; the player's byte +0x13A, 1 there, is cleared by press start FUN_001B2480) plus each opponent whose
+/// car is not of vehicle class 9 (`copcar`) or is unknown.
 pub fn racer_count(race: &Race, class_of: impl Fn(&str) -> Option<usize>) -> i32 {
     1 + race.opponents.iter().filter(|o| class_of(&o.car.to_ascii_lowercase()) != Some(9)).count() as i32
 }

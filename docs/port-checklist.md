@@ -391,9 +391,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       255 / 128. The player car's rig is FUN_00258750(`mAmbientVehicleModifier` (manager +0x90 = parFileIO +0x50),
       manager, rig, car, 3) (0x22B7E8). The engine computes it each frame (`Frame::car_rig`) and lights the carpaint
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
-- [ ] GU-44 Racer count for one player: FUN_003D8A88 counts the local players (DAT_00619B10 +0x4C) whose byte
-      +0x13A (player stride 0x2C) is 0, plus the opponents not of vehicle class 9 (`copcar`). `race::racer_count`
-      assumes one local player with that byte 0; who sets +0x4C / +0x13A (the front end's player setup) is not traced
+- [x] GU-44 Racer count for one player: resolved 2026-12-02. FUN_003D8A88 counts the local players (DAT_00619B10
+      +0x4C) whose byte +0x13A (player stride 0x2C from +0x114, so player +0x26) is 0, plus the opponents not of
+      vehicle class 9 (`copcar`). The front end's view setup FUN_003211D0 (`FeView`) calls FUN_00321778: player count
+      1, player 0's byte = 1 (not joined), +0x3D8 = 0; the press-start handler FUN_001B2480 stores the controller
+      index (+0x3DC) and clears that player's byte (DAT_00619B14 instead in mode 7). One joined player is therefore
+      one racer, as `race::racer_count` counts
 - [x] GU-43 Cutscene camera near / far: resolved 2026-12-02. The scene camera's callback is FUN_0026C550 (stored at
       0x26D028): it copies the 4 × 3 matrix into the cutscene manager's camera (DAT_00615BC8 +4, a root camera
       FUN_0031EC58 with near 0.5 and far 600; its vtable 0x625568 overrides only stubs) and sets FOV +0x88 =
