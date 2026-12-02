@@ -402,6 +402,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       like the other immediate-mode draws; side exhausts (`UseSideExhaust`) are not selected; the
       flame particles start from the audio side's flame timer (`Backfire::flame_drawn`) one frame late, and the
       smoke's random draw is an extra draw on the shared seed next to the audio's.
+- [ ] GU-54 Opponent racers (`main.rs`, AI-03): the `.rac` opponents spawn through the traced reset placement with
+      their own models and stock car-sim tunes; interim: with no driving AI ported they hold full brake, and their
+      tune is the stock vehicle tune (no difficulty / rubber-band scaling, no per-opponent paint or upgrades).
 - [ ] GU-52 Ability gauge timing (`mc3::ability`, X-10): the update runs once per rendered frame before the frame's
       physics steps (the game's player update order against the car step is not traced); the warp scale now slows the
       engine's clock and physics as App_UpdateWorld does, but the game's 1/60 s cap and catch-up sub-steps are the
@@ -1334,6 +1337,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the signal cycle (FUN_005073F8) holds the stop vertices. lane changes ported (traffic.md "Lane changes": decision, clearance, transition curve); open: signals' reaction
       details (FUN_002297B8 / FUN_002251B0), update levels, the GU-38 interim values)
 - [ ] AI-03 Opponent racers: racing lines, checkpoints, shortcuts, rubber-banding, difficulty
+      (progress: the race's `Opponent` entries spawn on the grid as car-sim cars with their own models, GU-54;
+      the driving AI is next)
 - [ ] AI-04 Cops: pursuit, roadblocks, busted/escape logic
 - [ ] AI-05 Peds: walking, dodging cars
 - [x] AI-06 GPS/route finder for the HUD map and in-world arrows: the PS2 game has no GPS route (hud.md "No GPS

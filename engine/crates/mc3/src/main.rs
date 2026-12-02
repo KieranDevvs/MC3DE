@@ -474,6 +474,8 @@ struct Game {
     fly: FlyCamera,
     use_chase: bool,
     car_model: Option<ModelId>,
+    /// The race's opponent cars: car, model scene and its renderer model.
+    opponents: Vec<(Car, Scene, Option<ModelId>)>,
     accumulator: f32,
     /// Shift presses not yet given to a simulation step.
     pending_shift: (bool, bool),
@@ -594,6 +596,7 @@ impl Game {
             blend_view: None,
             use_chase: false,
             car_model: None,
+            opponents: Vec::new(),
             accumulator: 0.0,
             pending_shift: (false, false),
             impacts: Vec::new(),
@@ -900,6 +903,34 @@ impl Game {
                 Ok(None) => {}
                 Err(e) => log::warn!("exhaust: {e:#}"),
             }
+            // The race's opponents (`.rac` `Opponent { CarType, PosDir … }`), placed like the player through the reset
+            // placement (FUN_0051B618 / FUN_0051B718, race.md): their own models and car sims. Their driving AI (AI-03) is
+            // not ported, so they hold the brake (GU-54).
+            if let Some(r) = &race {
+                let scene_dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+                let audio_root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| scene_dir.join("audio"));
+                for o in &r.opponents {
+                    let vp = o.car.to_ascii_lowercase();
+                    let glb = std::path::Path::new(car_path).with_file_name(format!("{vp}.glb"));
+                    let Ok(scene) = Scene::load(&glb) else {
+                        log::warn!("opponent {vp}: no model at {}", glb.display());
+                        continue;
+                    };
+                    let heading = (-o.direction.x).atan2(-o.direction.z);
+                    let start = mc3_assets::reset::ResetPoint { position: o.position, heading, name: String::new() };
+                    let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
+                    match spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, scene.spawn_shift, 0, Some(&start)) {
+                        Ok((x, y, z, h, up)) => match Car::new(&mut world, &scene, Vec3::new(x, y, z), h, up, car_tune_at(&audio_root, &vp)) {
+                            Ok(c) => {
+                                log::info!("opponent {vp} at ({x:.0}, {y:.1}, {z:.0})");
+                                game.opponents.push((c, scene, None));
+                            }
+                            Err(e) => log::warn!("opponent {vp}: {e:#}"),
+                        },
+                        Err(e) => log::warn!("opponent {vp}: {e:#}"),
+                    }
+                }
+            }
             game.car_scene = Some(car_scene);
             game.world = Some(world);
             game.car = Some(car);
@@ -912,6 +943,9 @@ impl Game {
 
     fn upload(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) {
         self.city_model = Some(renderer.add_model(device, queue, &self.city));
+        for (_, scene, model) in &mut self.opponents {
+            *model = Some(renderer.add_model(device, queue, scene));
+        }
         if let Some(car) = &self.car_scene {
             let id = renderer.add_model(device, queue, car);
             renderer.set_model_dent(id, true);
@@ -1521,6 +1555,10 @@ impl Game {
             self.prev_cam = self.chase.as_ref().map(|c| (c.render_position, c.forward()));
             car.nitro_step(world, step_controls.nitro, PHYSICS_DT);
             car.update(world, step_controls, PHYSICS_DT);
+            // The opponents (no AI yet: full brake, GU-54).
+            for (o, _, _) in &mut self.opponents {
+                o.update(world, Controls { brake: 1.0, ..Default::default() }, PHYSICS_DT);
+            }
             lap(1, &mut self.profile);
             // A shift press acts on one simulation step only (the game's edge test runs once per frame).
             step_controls.shift_up = false;
@@ -1796,6 +1834,15 @@ impl Game {
         if let Some(model) = self.car_model {
             let pov = self.use_chase && self.chase.as_ref().is_some_and(|c| c.pov.is_some());
             renderer.set_visible(model, !pov);
+        }
+        if let Some(world) = &self.world {
+            for (o, _, model) in &self.opponents {
+                if let Some(model) = model {
+                    let body = &world.physics.bodies[o.chassis];
+                    let m = glam::Mat4::from_rotation_translation(*body.rotation(), body.translation());
+                    renderer.set_instances(queue, *model, &o.instance_transforms_with(world, m));
+                }
+            }
         }
         if let (Some(world), Some(car), Some(model)) = (&self.world, &self.car, self.car_model) {
             let body = &world.physics.bodies[car.chassis];
@@ -2605,7 +2652,13 @@ fn load_car_tune(args: &Args) -> Option<crate::carsim::tune::CarTune> {
     let car = args.car.as_deref()?;
     let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
     let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
-    let path = root.join("vehicles").join(format!("{}.physics.json", sound::vp_name(car)));
+    car_tune_at(&root, &sound::vp_name(car))
+}
+
+/// A vehicle's stock car-sim tune from `<audio>/vehicles/<vp>.physics.json` (with its driver, bound and damage
+/// tunes and the surface list).
+fn car_tune_at(root: &std::path::Path, vp: &str) -> Option<crate::carsim::tune::CarTune> {
+    let path = root.join("vehicles").join(format!("{vp}.physics.json"));
     match crate::carsim::tune::CarPhysics::load(&path) {
         Ok(p) => {
             log::info!("car physics: {}", path.display());
