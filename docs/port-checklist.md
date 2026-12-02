@@ -977,7 +977,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       alpha; scene.wgsl kind 5). The car's `.carcfg` vinyl and colours apply by default (`vinyl::CarVinyl`;
       the stock configs all use the transparent vinyl 0, presets such as `--carcfg vp_350z_04_8` carry vinyls with
       custom wheel colours). Open: the paint itself (pass 1 metal-flake
-      map, pass 3 Fresnel env map; carpaint is still the GU-12 preview colour), chrome, glass, decals, carbon fibre)
+      map, pass 3 Fresnel env map; carpaint is still the GU-12 preview colour; the paint map's composition is now
+      fully traced, customisation.md "Resolved": flat `m_paintColor1`, the centred ramp sprite at half alpha, then the
+      additive city lights), chrome, glass, decals, carbon fibre)
 - [ ] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
       (partial: the light flares FUN_00310BE8 (four groups of `glow_*` bones, colours, fades, sizes; glow.md "Car light
       flares") and the neon underglow FUN_002FFD08 (shadows.md) are traced; open: the glow manager's sprite draw,

@@ -194,6 +194,24 @@ has vt+0x2C = 0x2B8718, which only handles residency (streaming state, the 12-by
 immediate-mode register writer FUN_0052F238 is never called with TEX0_1 (6) or TEX0_2 (7), so TEX0 comes from the
 texture upload path, not traced.
 
+**Resolved (2026-12-02): the texture function and the sprite colours.**
+- Every texture of the class 0x627280 (both the `none` texture and the paint's base image: the library's
+  vt+0x10 FUN_002B9C90 → FUN_002B73A8 → FUN_002B7448) has its per-level TEX0 built in FUN_002B7448 as
+  TBW << 14 | PSM << 20 | TW << 26 | TH << 30 | 0x2000_0004_0000_0000: **TCC = 1 (RGBA), TFX = 0 (MODULATE)**,
+  CLD = 1. So a textured sprite is texture × vertex colour / 128 (alpha likewise).
+- Step 3's sprite (0x2CEBE8) passes colour 0x80FFFFFF (halved to RGB 0x7F, alpha 0x80) and **all four UV
+  arguments 0** (t0..t3), so it fills the target with texel (0, 0) of the base ramp: the corner, index 255, i.e.
+  `m_paintColor1` (× 127/128). Step 2 had set the target alpha to 0x80; step 3 writes RGB only.
+- FUN_002CE570's centred sprite (0x2CE6E8) uses UVs 0..(width, height) of the bound base image and the colour
+  grey = renderer +0x20 × 255 (halved to 0x7F) with alpha ((renderer +0x1C × 255) + 1) >> 1; the renderer
+  constructor FUN_002CD000 sets +0x1C = 0.5 and +0x20 = 1.0 and nothing else writes them, so the vertex colour is
+  (0x7F, 0x7F, 0x7F, 0x40). With MODULATE the sprite is the ramp colour at alpha ramp_alpha × 0.5 (stop 0's colour
+  at 0.5 in the centre, fading to 0 at the rim), drawn with `m_additiveHilight`'s preset (0 for every job: normal
+  blend (Cs − Cd)·As + Cd).
+- So the paint map before the lights is: `m_paintColor1` everywhere, with the centred sprite blending in up to 50 %
+  of the gradient's stop-0 colour (the highlight) towards the middle. Enamel (inset 0, an empty sprite) is the flat
+  `m_paintColor1`. Then, with `m_additivePaint` (1 for every job: additive), the nearby city lights are added.
+
 So the paint is a reflection map of a base sprite plus reflected city lights, redrawn as the car moves. How the
 renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `m_startPos%d`) is the next step
 (R-11, GU-12).
