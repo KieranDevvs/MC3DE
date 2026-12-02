@@ -225,7 +225,7 @@ the length to **road +0x24** (FUN_00504250); FUN_002239F0 (it leaves) subtracts 
 +0x20 is set (FUN_005041F0). So the spawner's tests are lengths: a road takes a car only while +0x28 − +0x24 ≥ the
 car's length, an edge only while its occupied metres < length × 0.08, and the next edge (FUN_00224D70) is the one
 with the most free metres. Ported. On edges with flag 0x10 the look-ahead point is on the car's own cubic (+0x110 ..
-+0x13C, FUN_0022A848; FUN_0022A8D0 keeps y for flag 1), the same storage as the lane-change transition.
++0x13C, FUN_0022A848; FUN_0022A8D0 keeps y for flag 1), the same storage as the lane-change transition: FUN_00224FC8 (called whenever a car takes an edge) copies the edge's own Hermite there with +0x140 = the edge length, so the point is on the edge at t' and the carry-over at an edge's end is (t − 1) · L / the next edge's length.
 
 ## Lane changes (traced 2026-12-02)
 

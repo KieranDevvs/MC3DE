@@ -728,14 +728,20 @@ impl CityTraffic {
 
     /// FUN_00226730: the look-ahead point s = max(5, 0.625 v) ahead. Within the edge it is the curve point plus s along
     /// the heading; past the edge's end it is the next edge's curve point at the carried-over parameter (clamped to 1).
-    /// GU-38: edges with flag 0x10 use FUN_0022A848 / FUN_0022A8D0 (not traced; the heading is used).
+    /// On edges with flag 0x10 the point is on the car's copy of the edge curve (FUN_0022A848 / FUN_0022A8D0 evaluate
+    /// the cubic FUN_00224FC8 copies from the edge) at t'.
     fn look_direction(&self, i: usize) -> Vec3 {
         let c = &self.cars[i];
         let heading = Vec3::new(c.heading.x, 0.0, c.heading.z).try_normalize().unwrap_or(Vec3::Z);
         let s = (LOOK_TIME * c.speed).max(5.0);
         let t = c.t + s / self.tangent(c.edge, c.t).length().max(1e-3);
         if t <= 1.0 {
-            return heading;
+            if self.graph.edges[c.edge as usize].flags & 0x10 == 0 {
+                return heading;
+            }
+            let here = self.graph.edge_point(c.edge, c.t);
+            let point = self.graph.edge_point(c.edge, t);
+            return Vec3::new(point.x - here.x, 0.0, point.z - here.z).try_normalize().unwrap_or(heading);
         }
         let Some(next) = c.next else { return heading };
         let len = self.graph.edges[c.edge as usize].length();
@@ -823,7 +829,8 @@ impl CityTraffic {
                 self.remove(i);
                 return;
             };
-            // The remainder carries onto the next edge in metres (GU-38: +0x140's scale).
+            // The remainder carries onto the next edge as (t − 1) · +0x140 / its length, +0x140 being the edge's
+            // length (FUN_00224FC8).
             let rest = (nt - 1.0) * self.graph.edges[edge as usize].length();
             self.detach(i, edge);
             self.attach(i, next);
