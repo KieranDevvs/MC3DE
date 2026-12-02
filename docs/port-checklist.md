@@ -592,15 +592,15 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       text meshes decoded and parsed (`AgeMod`, all 39; `ModelLoader.Load("model/x.mod")` / `mc3de gltf` export
       them), `.em` shadow / bound volumes parsed (`EdgeMesh`, all 5); mod.md. Using them in the engine belongs to
       their features (HUD arrows X-16, helicopter X-11, shadows R-)
-- [ ] F-25 Glow / flare / starfield objects (`.mcglow` 54, `.mcstarfield` 54, `.mcfbglowparams` 39) (findings: the
-      starfield is a packed object (vtable 0x6252A8, fixup FUN_0025CB20) hanging off the sky hat (+0x94; sky fixup
-      FUN_0025C948, global DAT_00625224) with its stars inline and a pointer at +0x17C0; the `.mcstarfield` tune
-      sets `m_sizeMod` +0x17C4 and `m_colorMod` +0x17D0 (FUN_0025CAA0). It is never drawn: the only code that
-      reads sky +0x94 is the fixup (0x25C9FC) and the destructor (0x25BB94), the starfield vtable has no draw method,
-      nothing else reads +0x17C0..+0x17D0, and the sky global DAT_00625224 is only refcounted (0x2574B0). `.mcglow` holds
-      the sun and car-light star/glow sizes and colours. Street-light settings are parFileIO `light_glow_intensity`
-      +0x78, `light_glow_size` +0x7C, `flare_on` +0x80, `flare_intensiry` +0x84, `flare_size` +0x88,
-      `flare_distance` +0x8C (city manager +0x40 + those); their readers are not found yet)
+- [x] F-25 Glow / flare / starfield objects (`.mcglow` 54, `.mcstarfield` 54, `.mcfbglowparams` 39): all three read by
+      `mc3_assets::glow` (every shipped file; keys and arities checked). The starfield is a packed object (vtable
+      0x6252A8, fixup FUN_0025CB20) hanging off the sky hat (+0x94) with its stars inline; `.mcstarfield` sets
+      `m_sizeMod` +0x17C4 / `m_colorMod` +0x17D0 (FUN_0025CAA0), and it is never drawn (no draw method, no other reader
+      of sky +0x94 or +0x17C0..+0x17D0). `.mcglow` holds the sun and car-light star / glow sizes and colours (glow.md;
+      drawing R-12 / R-15), `.mcfbglowparams` the frame-buffer glow (glow.md, R-15). The street-light parFileIO fields
+      (`light_glow_intensity` +0x78 .. `flare_distance` +0x8C) have no reader found: no load at manager +0xB8..+0xCC
+      after the city-manager global, nor at +0x78..+0x8C in the light-grid code (0x258000..0x25A400; its +0x80 byte
+      reads are the light definition's flag)
 
 ### City (four cities: Atlanta, Detroit, San Diego, Tokyo)
 - [x] F-30 City resident `.pck`: mesh headers, instance table (651 instances in Atlanta), material tables

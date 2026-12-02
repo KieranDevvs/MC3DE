@@ -12,6 +12,7 @@ pub mod anim1;
 pub mod bnd;
 pub mod damage;
 pub mod fogpack;
+pub mod glow;
 pub mod occlude;
 pub mod phys;
 pub mod prop;
