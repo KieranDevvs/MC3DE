@@ -121,7 +121,9 @@ which stage ends:
 - Mode 1 / 2, set at reset for 2-4 signals: the approaches go in two groups, signals 0 and 1 against the rest (with
   2 signals, 0 against 1). Green ends: the green group goes amber (2) and the other 8, timer = amber. Amber ends:
   the mode flips (FUN_00507790 makes the other group green (4), the first red (1)), timer = green.
-FUN_005071B0 resets a controller: flag set, timer −1000 (so the first update switches at once), timers from the
+FUN_00507000 copies the 2–4 signals to +0x28.. in file order and sets mode +0x26 = 1 (−1 otherwise); FUN_00507790(mode)
+makes, for mode 1, the first group (signal 0 with two signals, else signals 0 and 1) green (4) and the rest red (1),
+and the reverse for mode 2, so the first group starts green and its green ends first (the reset's flag). FUN_005071B0 resets a controller: flag set, timer −1000 (so the first update switches at once), timers from the
 copies, phase 0, +0x24 = the road nearest the signals' mean position (FUN_005070A8), mode as above. A scripted event
 (class with FUN_005A6FE8 at 0x63649C) forces a phase with FUN_005072A0 (signal index and time) or, in pair mode,
 FUN_00507328 (the group containing a given signal).
