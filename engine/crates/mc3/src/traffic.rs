@@ -30,6 +30,12 @@ const LANE_SPEED_TIME: f32 = 0.333;
 const SPAWN_STEP_M: f32 = 10.0; // +0x60
 const ACTIVE_LIMIT_ONE_PLAYER: usize = 1000; // +0x68
 const SPAWN_ATTEMPTS: usize = 2; // +0x9C
+/// +0x64: the first pass's attempts (equal to +0xA0 = 25, which turns the view test off for it).
+const INITIAL_ATTEMPTS: usize = 25;
+/// +0x1A0: at most this many positions are tried along an edge (FUN_0021BC88).
+const MAX_POSITIONS: usize = 10;
+/// View circle 0 (FUN_00500E50 default): spawn samples must lie outside it.
+const VIEW_NEAR: f32 = 175.0;
 const CLEARANCE: f32 = 50.0; // +0xA4
 /// +0x158..+0x164: squared x-z distances to the nearest view bounding update levels 0..4 (50, 100, 200, 225 m).
 const LEVEL_BANDS: [f32; 4] = [2500.0, 10000.0, 40000.0, 50625.0];
@@ -160,6 +166,8 @@ pub struct CityTraffic {
     clock: f32,
     /// The round-robin cursors of FUN_0022EBA0 for level 2 and levels 3–4 (manager +0x8C / +0x90).
     cursors: [usize; 2],
+    /// Manager +100: spawn attempts for the next pass (25 for the first, then +0x9C).
+    attempts: usize,
     /// FUN_0021D268's cursor (manager +0xAC) and the lane-change count (+0x110).
     lane_cursor: usize,
     lane_changes: usize,
@@ -235,7 +243,7 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, lane_changes: 0 }))
+        Ok(Some(CityTraffic { graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
@@ -250,7 +258,7 @@ impl CityTraffic {
             self.accumulator -= STEP;
             self.clock += STEP;
             self.update_signals(STEP);
-            self.spawn(focus, player);
+            self.spawn(view, focus, player);
             self.lane_decisions();
             self.update_cars(view, focus);
         }
@@ -467,7 +475,11 @@ impl CityTraffic {
 
     /// FUN_0021C4A0 / FUN_0021B6C8: while the active cars are under the limit, up to +0x9C roads near the focus are
     /// tried, each with an area-weighted pool (FUN_0021AFE0) and a placement on the road (FUN_0021B980).
-    fn spawn(&mut self, focus: Vec3, player: Option<Vec3>) {
+    fn spawn(&mut self, view: Vec3, focus: Vec3, player: Option<Vec3>) {
+        // FUN_0021C4A0: the pass uses +100 attempts with the view test unless +100 = +0xA0; +100 = +0x9C afterwards.
+        let budget = self.attempts;
+        let view_test = budget != INITIAL_ATTEMPTS;
+        self.attempts = SPAWN_ATTEMPTS;
         if self.active_count() >= ACTIVE_LIMIT_ONE_PLAYER || self.models.is_empty() {
             return;
         }
@@ -478,13 +490,13 @@ impl CityTraffic {
         let start = self.rand.next() as usize % roads.len();
         let mut attempts = 0;
         for k in 0..roads.len() {
-            if attempts >= SPAWN_ATTEMPTS {
+            if attempts >= budget {
                 break;
             }
             let road = roads[(start + k) % roads.len()];
             let Some(pool) = self.pick_pool(self.road_area[road as usize]) else { return };
             attempts += 1;
-            self.place_on_road(pool, road, focus, player);
+            self.place_on_road(pool, road, view, focus, player, view_test);
         }
     }
 
@@ -532,7 +544,7 @@ impl CityTraffic {
     }
 
     /// FUN_0021B980 / FUN_0021BC88 / FUN_0021B308 / FUN_0021C6B0.
-    fn place_on_road(&mut self, pool: usize, road: u16, focus: Vec3, player: Option<Vec3>) -> bool {
+    fn place_on_road(&mut self, pool: usize, road: u16, view: Vec3, focus: Vec3, player: Option<Vec3>, view_test: bool) -> bool {
         let r = &self.graph.roads[road as usize];
         let n = r.edges.len();
         if n == 0 {
@@ -558,18 +570,43 @@ impl CityTraffic {
             if self.edge_occupied[edge as usize] as f32 * 0.1 >= e.length() * ROAD_DENSITY {
                 continue;
             }
-            let tries = ((e.length() / SPAWN_STEP_M) + 1.0) as usize;
-            let step = 0.8 / tries as f32;
-            let mut t = (self.rand.next01()).max(0.1);
-            for _ in 0..tries.min(16) {
-                t += step;
-                if t > 0.9 {
-                    t = 0.1;
+            // FUN_0021BC88: with the view test, the edge's points at t = 0, 1 and 0.5 must lie outside view circle 0
+            // (175 m around the view) and inside circle 2 (350 m around the point 75 m ahead); an end inside circle 0's
+            // limit but outside circle 2 narrows the range to its other half; no such point skips the edge.
+            let (mut lo, mut hi) = (0.1f32, 0.9f32);
+            if view_test {
+                let mut count = 0;
+                for (k, st) in [0.0f32, 1.0, 0.5].into_iter().enumerate() {
+                    let q = self.graph.edge_point(edge, st);
+                    let near = (q.x - view.x).powi(2) + (q.z - view.z).powi(2);
+                    if near <= VIEW_NEAR * VIEW_NEAR {
+                        continue;
+                    }
+                    let far = (q.x - focus.x).powi(2) + (q.z - focus.z).powi(2);
+                    if far > DESPAWN_RADIUS * DESPAWN_RADIUS {
+                        match k {
+                            0 => lo = 0.5,
+                            1 => hi = 0.5,
+                            _ => {}
+                        }
+                    } else {
+                        count += 1;
+                    }
                 }
-                let p = self.graph.edge_point(edge, t);
-                if p.distance(focus) > SPAWN_RADIUS {
+                if count == 0 {
                     continue;
                 }
+            }
+            let tries = ((e.length() / SPAWN_STEP_M) + 1.0) as usize;
+            let tries = tries.min(MAX_POSITIONS);
+            let step = (hi - lo) / tries.max(1) as f32;
+            let mut t = self.rand.next01().max(lo);
+            for _ in 0..tries {
+                t += step;
+                if t > hi {
+                    t = lo;
+                }
+                let p = self.graph.edge_point(edge, t);
                 let blocked = self.spawn_blocked(pool, edge, t, p, player);
                 if blocked {
                     continue;

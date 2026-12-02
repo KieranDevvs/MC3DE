@@ -141,6 +141,13 @@ then picks a curve parameter between 0.1 and 0.9 (narrowed to 0.5 when the ends 
 by (0.9 − 0.1) / (length / +0x60 + 1) from a random start, and FUN_0021B308 places the car; FUN_0021C6B0 starts it
 with a random byte (`rand % 256`).
 
+**Positions FUN_0021BC88:** when the view test is on (FUN_0021B6C8's flag: the pass's attempts +100 differ from
++0xA0; the pack sets +100 = +0xA0 = 25, so the first pass places up to 25 cars anywhere on the listed roads and the
+later passes, +100 = +0x9C = 2, test), the edge's points at t = 0, 1 and 0.5 are tested against every view: a point
+counts when it is outside circle 0 (vt+0x20) and inside circle 2 (vt+0x1C); the t = 0 point outside circle 2 moves the
+range's start to 0.5, the t = 1 point its end to 0.5; no counted point fails the edge. The parameter starts at
+max(rand, start), and up to n = min(length / +0x60 + 1, +0x1A0 = 10) positions are tried, each step adding
+(end − start) / n and wrapping past the end to the start. Ported.
 **Clearance FUN_0021B308(t, manager, edge, pool):** the point and tangent at t on the edge (FUN_00501EB8 /
 FUN_005020E0), then the 3 × 3 cells of the object grid DAT_0061B164 around it (FUN_004FEE28 / FUN_004FEF40); for each
 object: traffic (type 2) on the same edge (+0x108) is measured along the edge ((+0xFC − t) / +0x100), traffic whose
