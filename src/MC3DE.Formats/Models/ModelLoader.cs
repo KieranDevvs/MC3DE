@@ -38,6 +38,9 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// (1 for `texcombine modulate2x`, 128 / 255 otherwise) (vu1.md "Lighting"), so rgb scale = basecolor / 128 or
     /// / 255, alpha = ((a + 1) >> 1) / 128; x &lt; 0 for `texcombine decal` (the texture alone).</remarks>
     public IReadOnlyDictionary<string, Vector4> RigLit { get; init; } = new Dictionary<string, Vector4>();
+    /// <summary>Rig-lit material keys drawn by VU program 10 (<c>specular2_dc</c>), which runs the carpaint morph stage
+    /// (vu1.md): their vertices deform with the damage zones like the carpaint's.</summary>
+    public IReadOnlySet<string> Morph { get; init; } = new HashSet<string>();
     /// <summary>Material keys drawn with the city water shader (`water.shadert`, city.md "Water").</summary>
     public IReadOnlySet<string> WaterMaterials { get; init; } = new HashSet<string>();
     /// <summary>Light-card UV scroll speeds (per second; CityMaterials.CardScroll), keyed by material texture key.</summary>
@@ -577,6 +580,8 @@ public sealed class ModelLoader
             SpawnShift = CarDefinition.ReadSpawnShift(data),
             DrivingRumble = CarDefinition.ReadDrivingRumble(data),
             LodRule = CarDefinition.ReadLodDistances(data) is { } dist && CarDefinition.ReadLodSphere(data) is { } sphere ? [.. dist, .. sphere] : null,
+            Morph = keyPasses.Where(kv => kv.Value.Count == 1 && kv.Value.First().Program == "specular2_dc").Select(kv => kv.Key)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase),
             RigLit = keyPasses
                 .Where(kv => kv.Value.Count == 1 && kv.Value.First().Program is "cpv_distort_vtx_dc" or "noise_cn_lighttexgen_dc" or "noise_cn_pointlight_dc"
                     or "noise_pointlight_dc" or "specular2_dc" or "carbon_fiber_dc" or "distort_dc" or "skinned_fresnel" or "texgen_fresnel_dc"

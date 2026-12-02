@@ -10,7 +10,9 @@ public sealed record MeshMaterial(string Name, int ShaderIndex, int[] Triangles)
 
 /// <summary>An expanded vertex (pools already resolved).</summary>
 /// <param name="Uv2">Second UV set (city V4-16 batches); equals <paramref name="Uv"/> when the mesh has none.</param>
-public record struct MeshVertex(Vector3 Position, Vector3 Normal, Vector4 Colour, Vector2 Uv, Vector2 Uv2 = default);
+/// <param name="Dent">The raw `V4-8` bytes at VU +128 (x, y, z, attribute byte), 0 when the batch has none: for car
+/// carpaint batches the damage morph vector and its zone (low 4 bits of w; damage.md "Deformation").</param>
+public record struct MeshVertex(Vector3 Position, Vector3 Normal, Vector4 Colour, Vector2 Uv, Vector2 Uv2 = default, Vector4 Dent = default);
 
 /// <summary>
 /// A .mesh: text format with attribute pools and per-vertex pool indices.

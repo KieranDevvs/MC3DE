@@ -37,6 +37,9 @@ pub struct Vertex {
     pub color: [f32; 4],
     pub uv0: [f32; 2],
     pub uv1: [f32; 2],
+    /// The carpaint morph input (`_DENT`, vu1.md program 13 +128): xyz = the dent vector bytes, w = the damage zone + 1
+    /// (0: the vertex has no morph data).
+    pub dent: [f32; 4],
 }
 
 #[derive(Clone, Debug)]
@@ -69,7 +72,7 @@ pub enum Layer {
     /// A car part drawn by VU program 15 (`cpv_distort_vtx_dc`): one texture, coloured by the car's `lighting dir`
     /// rig × the material colour instead of a vertex colour (vu1.md program 15). `scale` = (rgb scale of the lit colour,
     /// alpha) from the template's first pass (`extras.mc3.litScale`; x < 0: `texcombine decal`, the texture alone).
-    Rig { scale: [f32; 4] },
+    Rig { scale: [f32; 4], morph: bool },
 }
 
 #[derive(Clone, Debug)]
@@ -198,8 +201,21 @@ impl Scene {
                 let colors: Vec<[f32; 4]> = reader.read_colors(0).map(|r| r.into_rgba_f32().collect()).unwrap_or(vec![[1.0; 4]; n]);
                 let uv0: Vec<[f32; 2]> = reader.read_tex_coords(0).map(|r| r.into_f32().collect()).unwrap_or(vec![[0.0; 2]; n]);
                 let uv1: Vec<[f32; 2]> = reader.read_tex_coords(1).map(|r| r.into_f32().collect()).unwrap_or_else(|| uv0.clone());
+                // The custom `_DENT` attribute (the gltf crate drops the leading underscore).
+                let dent: Option<Vec<[f32; 4]>> = prim
+                    .attributes()
+                    .find(|(s, _)| matches!(s, gltf::Semantic::Extras(name) if name.trim_start_matches('_') == "DENT"))
+                    .and_then(|(_, a)| gltf::accessor::Iter::<[f32; 4]>::new(a, |b: gltf::Buffer| Some(&buffers[b.index()][..])))
+                    .map(|it| it.map(|d| [d[0], d[1], d[2], d[3] + 1.0]).collect());
                 let vertices = (0..n)
-                    .map(|i| Vertex { position: positions[i], normal: normals[i], color: colors[i], uv0: uv0[i], uv1: uv1[i] })
+                    .map(|i| Vertex {
+                        position: positions[i],
+                        normal: normals[i],
+                        color: colors[i],
+                        uv0: uv0[i],
+                        uv1: uv1[i],
+                        dent: dent.as_ref().and_then(|d| d.get(i).copied()).unwrap_or_default(),
+                    })
                     .collect();
                 let indices = match reader.read_indices() {
                     Some(r) => r.into_u32().collect(),
@@ -339,7 +355,8 @@ fn material(m: gltf::Material) -> Result<Material> {
             let s: Vec<f32> = mc3["litScale"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect()).unwrap_or_default();
             // Older exports without litScale: modulate2x with a neutral basecolor (255 / 128, alpha 1).
             let scale = if s.len() == 4 { [s[0], s[1], s[2], s[3]] } else { [255.0 / 128.0, 255.0 / 128.0, 255.0 / 128.0, 1.0] };
-            layer = Layer::Rig { scale };
+            // `morph`: program 10 (`specular2_dc`) runs the carpaint morph stage (vu1.md).
+            layer = Layer::Rig { scale, morph: mc3["morph"].as_bool().unwrap_or(false) };
         } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "carpaint") {
             // The carpaint shader class defaults (FUN_003B6790); the car's own values replace them.
             layer = Layer::CarPaint { paint: None, vinyl: None, params: [0.0, 0.2, 0.9, 0.99] };

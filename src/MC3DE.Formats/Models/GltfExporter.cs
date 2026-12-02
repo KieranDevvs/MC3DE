@@ -113,7 +113,7 @@ public static class GltfExporter
                 mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "card", ["uvScroll"] = new JsonArray(uv.X, uv.Y) } };
             // Car parts drawn by VU program 15: lit by the car's light rig instead of a vertex colour.
             if (key is not null && model.RigLit.TryGetValue(key, out var lit))
-                mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "rig", ["litScale"] = new JsonArray(lit.X, lit.Y, lit.Z, lit.W) } };
+                mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "rig", ["litScale"] = new JsonArray(lit.X, lit.Y, lit.Z, lit.W), ["morph"] = model.Morph.Contains(key) } };
             // Car paint (carpaint.shadert): the engine lays the car's vinyl (`__decal__`, pass 2) over it.
             if (key == "colour:carpaint")
                 mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "carpaint" } };
@@ -137,6 +137,9 @@ public static class GltfExporter
                     ["TEXCOORD_0"] = Floats(m.Vertices.Select(v => v.Uv).ToArray(), "VEC2"),
                     ["TEXCOORD_1"] = Floats(m.Vertices.Select(v => v.Uv2 == default ? v.Uv : v.Uv2).ToArray(), "VEC2"),
                 };
+                // The car morph data (V4-8 at +128: dent vector bytes and the zone byte), damage.md "Deformation".
+                if (m.Vertices.Any(v => v.Dent != default))
+                    attributes["_DENT"] = Floats(m.Vertices.Select(v => v.Dent).ToArray(), "VEC4");
                 var primitives = new JsonArray();
                 for (int k = 0; k < m.Materials.Count; k++)
                 {

@@ -98,6 +98,8 @@ struct Args {
     /// `--carcfg NAME`: the customisation preset (`tune/vehicle/customdata/NAME.carcfg`, e.g. `vp_350z_04_8`) the car's
     /// vinyl comes from; default the car's stock `<vp>.carcfg`.
     carcfg: Option<String>,
+    /// `--dent A`: dev check of the carpaint deformation, every damage zone's dent set to A (0..1).
+    dent: Option<f32>,
     settings: settings::Settings,
     overlay: bool,
     /// `--bench N`: after the shot, render N frames headless and report frame times (T-09).
@@ -146,6 +148,7 @@ fn parse_args() -> Result<Args> {
         data: None,
         vinyl: None,
         carcfg: None,
+        dent: None,
         settings,
         overlay: false,
         movies: Vec::new(),
@@ -172,6 +175,7 @@ fn parse_args() -> Result<Args> {
             "--collision" => out.collision = Some(value()?),
             "--car" => out.car = Some(value()?),
             "--vinyl" => out.vinyl = Some(value()?.parse()?),
+            "--dent" => out.dent = Some(value()?.parse()?),
             "--cutscene" => out.cutscene = Some(value()?),
             "--race" => out.race = Some(value()?),
             "--cutscene-at" => {
@@ -495,6 +499,8 @@ struct Game {
     light_grid: Option<lightrig::LightGrid>,
     /// The variant's rig parameters and `mAmbientVehicleModifier` (parFileIO +0x50, the car rig's intensity).
     rig_params: Option<(lightrig::RigParams, f32)>,
+    /// The player car's zone dents (FUN_002C7730 per zone), for the carpaint deformation.
+    car_dents: [f32; 16],
     /// The car's paint job, its paint map without lights (PS2 units) and the map's texture index in the car scene.
     car_paint: Option<(mc3_assets::paint::PaintJob, Vec<u8>, usize)>,
     /// The playing cutscene (F-51); it drives the camera until its `ENDSCENE`.
@@ -589,6 +595,7 @@ impl Game {
             debris: None,
             light_grid: None,
             rig_params: None,
+            car_dents: [args.dent.unwrap_or(0.0); 16],
             car_paint: None,
             cutscene: None,
             race: None,
@@ -1634,6 +1641,8 @@ impl Game {
             let rig = grid.rig(params, p, *modifier, 3);
             frame.car_rig = Some((rig.directions.map(|d| d.to_array()), rig.colors.map(|c| c.to_array()), rig.ambient.to_array()));
         }
+        // FUN_002FD2E8: VU mem 792 + k .w = min(dent_k · 1.25, 1) / 255.
+        frame.car_dent = self.car_dents.map(|d| (d * 1.25).min(1.0) / 255.0);
         frame
     }
 

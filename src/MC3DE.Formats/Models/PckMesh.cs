@@ -345,7 +345,10 @@ public sealed class PckMesh
                 for (int i = 0; i < batch.Positions.Length; i++)
                     vertices.Add(new MeshVertex(batch.Positions[i], batch.Normals[i],
                         colourTable is not null && batch.Light is { } light ? colourTable[light[i]] : batch.Colours[i],
-                        batch.Uvs[i], batch.Uvs2?[i] ?? batch.Uvs[i]));
+                        batch.Uvs[i], batch.Uvs2?[i] ?? batch.Uvs[i],
+                        batch.Light is null && batch.Flags.Length == batch.Positions.Length
+                            ? new Vector4(MathF.Round(batch.Colours[i].X * 128), MathF.Round(batch.Colours[i].Y * 128), MathF.Round(batch.Colours[i].Z * 128), batch.Flags[i])
+                            : default));
                 foreach (var (a, b, c) in StripTriangles(batch))
                     tris.AddRange([start + a, start + b, start + c]);
             }

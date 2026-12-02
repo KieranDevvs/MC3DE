@@ -35,11 +35,14 @@ pub struct Frame {
     /// The player car's object light rig (vu1.md "Lighting"): three directions (light → object), three colours and
     /// the ambient, for the carpaint passes. None: the carpaint keeps the vertex colour.
     pub car_rig: Option<([[f32; 3]; 3], [[f32; 3]; 3], [f32; 3])>,
+    /// The player car's damage zone table (VU mem 792..807 `.w`, FUN_002FD2E8): min(dent_k · 1.25, 1) / 255 for zone
+    /// k. Scales each carpaint vertex's dent vector (damage.md "Deformation"). Zeros: no deformation.
+    pub car_dent: [f32; 16],
 }
 
 impl Frame {
     pub fn new(view_proj: Mat4, sky_view_proj: Mat4, camera_pos: glam::Vec3) -> Frame {
-        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None }
+        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [0.0; 16] }
     }
 }
 
@@ -55,6 +58,8 @@ struct FrameUniform {
     time: [f32; 4],
     /// 0..2 directions, 3..5 colours, 6 ambient, 7.x = 1 when set.
     car_rig: [[f32; 4]; 8],
+    /// The 16 zone dent scales, four per vec4.
+    car_dent: [[f32; 4]; 4],
 }
 
 #[repr(C)]
@@ -65,6 +70,8 @@ struct GpuVertex {
     color: [f32; 4],
     uv0: [f32; 2],
     uv1: [f32; 2],
+    /// xyz = dent vector − 127.5, w = zone + 1 (0: no morph); set for carpaint vertices only.
+    dent: [f32; 4],
 }
 
 #[repr(C)]
@@ -279,8 +286,8 @@ impl Renderer {
             immediate_size: 0,
         });
 
-        const VERTEX_ATTRS: [wgpu::VertexAttribute; 5] =
-            wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2, 4 => Float32x2];
+        const VERTEX_ATTRS: [wgpu::VertexAttribute; 6] =
+            wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4, 3 => Float32x2, 4 => Float32x2, 10 => Float32x4];
         // Instance: model matrix columns, then a colour multiplier (PS2 scale, 1 = neutral).
         const INSTANCE_ATTRS: [wgpu::VertexAttribute; 5] =
             wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4];
@@ -514,7 +521,7 @@ impl Renderer {
         let mut vertices = Vec::with_capacity(tris.len() * 3);
         for t in tris {
             for k in 0..3 {
-                vertices.push(GpuVertex { position: t.corners[k].to_array(), normal: [0.0, 1.0, 0.0], color: t.colors[k], uv0: t.uv[k], uv1: [0.0; 2] });
+                vertices.push(GpuVertex { position: t.corners[k].to_array(), normal: [0.0, 1.0, 0.0], color: t.colors[k], uv0: t.uv[k], uv1: [0.0; 2], dent: [0.0; 4] });
             }
         }
         let indices: Vec<u32> = (0..vertices.len() as u32).collect();
@@ -542,7 +549,7 @@ impl Renderer {
         for q in quads {
             let base = vertices.len() as u32;
             for k in 0..4 {
-                vertices.push(GpuVertex { position: q.corners[k].to_array(), normal: [0.0, 1.0, 0.0], color: q.color, uv0: q.uv[k], uv1: [0.0; 2] });
+                vertices.push(GpuVertex { position: q.corners[k].to_array(), normal: [0.0, 1.0, 0.0], color: q.color, uv0: q.uv[k], uv1: [0.0; 2], dent: [0.0; 4] });
             }
             indices.extend_from_slice(&[base, base + 1, base + 2, base + 2, base + 1, base + 3]);
         }
@@ -574,7 +581,7 @@ impl Renderer {
                     Layer::Detail { texture, scale } => (2, Some(texture), [1.0; 4], scale),
                     Layer::Water => (3, None, [1.0; 4], [1.0; 2]),
                     Layer::Specular { texture, tint } => (4, Some(texture), tint, [1.0; 2]),
-                    Layer::Rig { scale } => (0, None, scale, [1.0; 2]),
+                    Layer::Rig { scale, .. } => (0, None, scale, [1.0; 2]),
                     Layer::CarPaint { paint: None, vinyl: None, .. } => (0, None, [1.0; 4], [1.0; 2]),
                     Layer::CarPaint { vinyl, params, .. } => (5, vinyl, params, [1.0; 2]),
                 };
@@ -612,10 +619,20 @@ impl Renderer {
         for mesh in &scene.meshes {
             let start = primitives.len();
             for p in &mesh.primitives {
+                // The morph stage runs in programs 13 (carpaint) and 10 (`specular2_dc`); program 15 reads +128 as
+                // skin weights.
+                let morph = matches!(scene.materials.get(p.material).map(|m| &m.layer), Some(Layer::CarPaint { .. } | Layer::Rig { morph: true, .. }));
                 let vertices: Vec<GpuVertex> = p
                     .vertices
                     .iter()
-                    .map(|v| GpuVertex { position: v.position, normal: v.normal, color: v.color, uv0: v.uv0, uv1: v.uv1 })
+                    .map(|v| GpuVertex {
+                        position: v.position,
+                        normal: v.normal,
+                        color: v.color,
+                        uv0: v.uv0,
+                        uv1: v.uv1,
+                        dent: if morph && 0.5 < v.dent[3] { [v.dent[0] - 127.5, v.dent[1] - 127.5, v.dent[2] - 127.5, v.dent[3]] } else { [0.0; 4] },
+                    })
                     .collect();
                 primitives.push(GpuPrimitive {
                     vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -786,6 +803,7 @@ impl Renderer {
                 }
                 None => [[0.0; 4]; 8],
             },
+            car_dent: [0, 1, 2, 3].map(|r| [frame.car_dent[r * 4], frame.car_dent[r * 4 + 1], frame.car_dent[r * 4 + 2], frame.car_dent[r * 4 + 3]]),
         };
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
         let [cr, cg, cb] = frame.clear_color;
