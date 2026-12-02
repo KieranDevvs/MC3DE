@@ -1003,7 +1003,8 @@ pub struct GameAudio {
     /// tone sets, and whether the active state was on (the meter's +0x5C).
     ability: Option<(u8, ToneSet, ToneSet, ToneSet)>,
     ability_on: bool,
-    /// The sound manager's mix events +0x48 / +0x4C / +0x50 (`InTheZone`, `Agro`, `Roar`), indexed by ability.
+    /// The sound manager's mix events +0x48 / +0x4C / +0x50 / +0x54 (`InTheZone`, `Agro`, `Roar` indexed by ability,
+    /// then `PreRace`).
     mix_events: Vec<crate::audio_mix::MixEvent>,
     /// The mix groups' last applied (volume, pitch).
     mix_state: [(f32, f32); 14],
@@ -1159,7 +1160,7 @@ impl GameAudio {
         let engine = loaded.map(|(e, _)| e);
         let music = Music::new(root);
         // The manager's events (FUN_00205EE0 → FUN_00209D30 → FUN_0020A618: `tune/audio/mix/<name>.audeventdata`).
-        let mix_events = ["InTheZone", "Agro", "Roar"]
+        let mix_events = ["InTheZone", "Agro", "Roar", "PreRace"]
             .iter()
             .map(|n| {
                 let path = root.join("tune").join("mix").join(format!("{}.audeventdata", n.to_lowercase()));
@@ -1174,6 +1175,14 @@ impl GameAudio {
     }
 
     /// The exhaust flame timer this frame's spawn loop starts from (FUN_002ED808 +0x78), for the flame particles.
+    /// FUN_002D0170(x, on): `PreRace` (event 3) starts (FUN_00206880, unless already in state 0 / 1) while an opponent
+    /// is held before its start (FUN_004031D0) and stops (FUN_002068D8, from state 0) once it races (FUN_00403450).
+    pub fn set_pre_race(&mut self, on: bool) {
+        if let Some(e) = self.mix_events.get_mut(3) {
+            if on { e.start() } else { e.stop() }
+        }
+    }
+
     pub fn backfire_flame(&self) -> f32 {
         self.backfire.as_ref().map_or(0.0, |(b, _, _)| b.flame_drawn)
     }

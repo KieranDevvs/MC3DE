@@ -483,6 +483,8 @@ struct Game {
     ai_graph: Option<mc3_assets::roadgraph::RoadGraph>,
     /// The AI's random draws (the shared LCG DAT_006D5550: x · 0x343FD + 0x269EC3, (x >> 16) & 0x7FFF).
     ai_rand: u32,
+    /// The opponents' last `PreRace` call this frame (FUN_002D0170 from FUN_004031D0 / FUN_00403450), for the sound.
+    pre_race_audio: Option<bool>,
     accumulator: f32,
     /// Shift presses not yet given to a simulation step.
     pending_shift: (bool, bool),
@@ -606,6 +608,7 @@ impl Game {
             opponents: Vec::new(),
             ai_graph: None,
             ai_rand: 0,
+            pre_race_audio: None,
             accumulator: 0.0,
             pending_shift: (false, false),
             impacts: Vec::new(),
@@ -1583,6 +1586,9 @@ impl Game {
             // The opponents (FUN_00402248): held (FUN_004031D0) while the race is in its pre-race / countdown states
             // (2 / 3) before the racer's start time (+0x7C, taken as the go time 0, GU-54), driven by the AI after.
             let held = self.race.as_ref().is_some_and(|(_, c)| (c.state == 2 || c.state == 3) && c.time <= 0.0);
+            if !self.opponents.is_empty() {
+                self.pre_race_audio = Some(held);
+            }
             // FUN_003DC158: each racer's lead = the nearest unfinished player's distance remaining (FUN_003F5870) minus
             // its own (the table terms race +0x744 / +0x764 are taken as 0, GU-54).
             let player_remaining = match &mut self.race {
@@ -2424,6 +2430,9 @@ impl App {
                 }
                 _ => None,
             };
+            if let Some(on) = self.game.pre_race_audio.take() {
+                sound.set_pre_race(on);
+            }
             sound.update(car, dt);
             // The flame timer drives the exhaust effect's flame particles from the next frame (GU-53).
             if let Some(fx) = &mut self.game.exhaust {

@@ -534,8 +534,8 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   music manager's race-over handler FUN_001AD350 on audio event 10, sent from the results code FUN_004A7B60; it also
   switches to the race-over playlist, won +0x28 / lost +0x30, and nothing stops the event); 5 `Frontend` (0x1A6024,
   0x207928 / 0x2079D4); 6 `Garage` (0x207768 / 0x2078B8, 0x3256C0 / 0x325900); 7 `Speech` (the speech code 0x1B8974..
-  0x1BAB98, stopped at 0x1B9BA0); 8 `Explosion` (0x5166C8 / 0x5166F0, player code). These wait on the opponent AI,
-  the results UI, the front end, speech and the wreck.
+  0x1BAB98, stopped at 0x1B9BA0); 8 `Explosion` (0x5166C8 / 0x5166F0, player code). PreRace is ported with the
+  opponents; the rest wait on the results UI, the front end, speech and the wreck.
 
 ## Music channels and playlists (F-105, FUN_001AC848 and neighbours)
 
