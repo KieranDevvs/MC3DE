@@ -1196,11 +1196,14 @@ impl Game {
             // The race update (vtable +0x40, with the checkpoint tests) runs every unpaused frame in every race state
             // (FUN_003EAFA0).
             let p = world.physics.bodies[car.chassis].translation();
-            for e in progress.update(clock.time, p) {
+            let mut events = progress.update(clock.time, p);
+            // FUN_003DE380 after the race update: the timed races' clock.
+            events.extend(progress.tick_time(clock.state, dt.min(PHYSICS_DT), clock.time));
+            for e in events {
                 log::info!("race {:.2} s: {e:?}", clock.time);
                 // FUN_003F4D10: the finished player's car enters the finish mode (FUN_002DD890(car, 4): +0x17C =
                 // the steering's sign), and the race state goes to 6 once every local player has finished.
-                if let race::Event::Finished(_) = e {
+                if let race::Event::Finished(_) | race::Event::TimeOut = e {
                     let steer = car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
                     car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
                     clock.finish();

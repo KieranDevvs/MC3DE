@@ -111,6 +111,8 @@ pub enum Event {
     Lap(f32),
     /// The last lap ended at this race time.
     Finished(f32),
+    /// The racer's time ran out (FUN_003DE548): finished, not winning.
+    TimeOut,
 }
 
 /// The player's racer record (race +0x98, 0xA4 bytes; FUN_003D1508 / FUN_003D1590 / FUN_003D15B0).
@@ -132,11 +134,17 @@ pub struct Racer {
     pub last_pass: f32,
     /// +0x0C: the finish time.
     pub finished: Option<f32>,
+    /// +8: the time left in timed races (from `RaceStartTime`, FUN_003D1590).
+    pub time_left: f32,
+    /// +2: the time ran out.
+    pub timed_out: bool,
 }
 
 pub struct RaceProgress {
     pub race_type: usize,
     pub checkpoints: Vec<Checkpoint>,
+    /// Each checkpoint's time value `d` (+0x00).
+    pub bonuses: Vec<f32>,
     pub racer: Racer,
 }
 
@@ -154,6 +162,7 @@ impl RaceProgress {
         RaceProgress {
             race_type,
             checkpoints,
+            bonuses: race.checkpoints.iter().map(|c| c[6]).collect(),
             racer: Racer {
                 next: None,
                 next_d2: 0.0,
@@ -165,6 +174,8 @@ impl RaceProgress {
                 best_lap: -1.0,
                 last_pass: 0.0,
                 finished: None,
+                time_left: race.start_time,
+                timed_out: false,
             },
         }
     }
@@ -175,6 +186,39 @@ impl RaceProgress {
 
     pub fn unordered(&self) -> bool {
         (4..=6).contains(&self.race_type)
+    }
+
+    /// FUN_003F33D0: "local" timed races (5, 8): a checkpoint sets the time left to its `d`.
+    pub fn time_local(&self) -> bool {
+        matches!(self.race_type, 5 | 8)
+    }
+
+    /// Race vtable +0x134 FUN_003F33F8: "global" timed races (6, 9, 17): a checkpoint adds its `d`.
+    pub fn time_global(&self) -> bool {
+        matches!(self.race_type, 6 | 9 | 17)
+    }
+
+    /// FUN_003DE380, after the race update each frame while the race state is 4 or 5 and the race is timed (race
+    /// +0x690, FUN_003F3100: local or global): time left −= dt; at 0 an unfinished racer times out (race vtable
+    /// +0x12C FUN_003DE548: +2 = 1, not winning, time 0, finished through vtable +0x6C), a finished one keeps 0. The
+    /// event 0xD at every 5 s boundary (the countdown voice) is not modelled.
+    pub fn tick_time(&mut self, state: u8, dt: f32, time: f32) -> Option<Event> {
+        if !(self.time_local() || self.time_global()) || !(state == 4 || state == 5) {
+            return None;
+        }
+        let r = &mut self.racer;
+        r.time_left -= dt;
+        if r.finished.is_some() {
+            r.time_left = 0.0;
+            return None;
+        }
+        if r.time_left <= 0.0 {
+            r.timed_out = true;
+            r.time_left = 0.0;
+            r.finished = Some(time);
+            return Some(Event::TimeOut);
+        }
+        None
     }
 
     /// FUN_003F4AC0's checkpoint part for the player's car position (the matrix position, FUN_0051B808) at race time
@@ -248,6 +292,15 @@ impl RaceProgress {
         if self.racer.passed == self.checkpoints.len() {
             self.lap(time, events);
         }
+        // The time bonus (FUN_003F3DC8 → FUN_003F4B40), for a racer that has not finished.
+        if self.racer.finished.is_none() {
+            let d = self.bonuses.get(k).copied().unwrap_or(0.0);
+            if self.time_local() {
+                self.racer.time_left = d;
+            } else if self.time_global() {
+                self.racer.time_left += d;
+            }
+        }
     }
 
     /// FUN_003F3608 (the base lap handler): lap time = time − lap start, laps remaining − 1, best lap kept; with laps
@@ -288,6 +341,33 @@ mod tests {
             checkpoints: cps.iter().map(|p| [p[0], p[1], p[2], 7.0, 10.0, 500.0, 0.0]).collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn timed_races_add_bonuses_and_time_out() {
+        let mut r = race("cp_ordered_time_global", 1, &[[100.0, 0.0, 0.0], [0.0, 0.0, 100.0]]);
+        r.start_time = 10.0;
+        r.checkpoints[0][6] = 5.0;
+        let mut p = RaceProgress::new(&r);
+        assert!(p.time_global());
+        p.update(0.0, Vec3::ZERO);
+        p.update(1.0, Vec3::new(100.0, 0.0, 0.0));
+        assert_eq!(p.racer.time_left, 15.0);
+        // Not counted down before "go" (state 3).
+        assert_eq!(p.tick_time(3, 1.0, 1.0), None);
+        let mut out = None;
+        for k in 0..20 {
+            out = out.or(p.tick_time(4, 1.0, k as f32));
+        }
+        assert_eq!(out, Some(Event::TimeOut));
+        assert!(p.racer.timed_out && p.racer.finished.is_some());
+        let mut l = race("cp_ordered_time_local", 1, &[[100.0, 0.0, 0.0], [0.0, 0.0, 100.0]]);
+        l.start_time = 10.0;
+        l.checkpoints[0][6] = 4.0;
+        let mut p = RaceProgress::new(&l);
+        p.update(0.0, Vec3::ZERO);
+        p.update(1.0, Vec3::new(100.0, 0.0, 0.0));
+        assert_eq!(p.racer.time_left, 4.0);
     }
 
     #[test]

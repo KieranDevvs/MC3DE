@@ -120,8 +120,12 @@ car's matrix position (FUN_0051B808 → +0x34) and the racer records (race +0x98
 - Time bonus (in the pass handler): for "local" timed races (FUN_003F33D0: types 5 and 8) FUN_003F4B40 shows the
   checkpoint's `d` (+0x00) as `%i` and, while the racer has not finished, sets the racer's time +8 = d; for "global"
   ones (vtable +0x134 FUN_003F33F8: types 6, 9 and 17) it shows `+%i` and adds d to +8. The racer's +8 starts at
-  race +0x668 = `RaceStartTime` (FUN_003D1590). Where +8 counts down is not traced (not in the race's pre-update
-  FUN_003F32C0 helpers).
+  race +0x668 = `RaceStartTime` (FUN_003D1590). The countdown is FUN_003DE380, which the race manager runs right after
+  the race update (FUN_003EAFA0): while the race is timed (race +0x690, set by FUN_003F3100 for local or global types)
+  and the race state is 4 or 5, each local player's +8 −= the step (race state +0x10), with event 0xD (the countdown
+  voice, 5·k) whenever it crosses a multiple of 5; at ≤ 0 an unfinished racer times out (race vtable +0x12C
+  FUN_003DE548: +2 = 1, +0x5D = 0, +8 = 0, then the finish vtable +0x6C), a finished one is held at 0; AI opponents
+  count down too (clamped at 0). Ported in `race::RaceProgress` (`tick_time`).
 - The AI opponents (DAT_00618B68, 0x60-byte records at race +0x5B8) run the same tests with the wide flag set
   (e = 4.5 for non-last checkpoints): unordered FUN_003F47D8, ordered FUN_003F4590 (which also lets an opponent
   skip ahead when its route index FUN_003F39A0 is at most its +0x100 + 1, crediting the skipped checkpoints through
