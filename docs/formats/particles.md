@@ -277,8 +277,11 @@ frame = (frame − start + 1) mod (end − start) + start.
 
 The wheel system's alpha mode (+0x54) is only ever 0 (0x4505D4 / 0x451208), i.e. FUN_0052ECB8(0): normal blend.
 Its texture is `ptx_wheel` (the name at 0x63E58B through DAT_00614A00, loaded by FUN_00521ED0(name, 1, 0)); no
-`ptx_wheel` texture was found in the extracted assets (not in `texture/`, `fx/` or the resource packs), so the
-draw is not ported yet. The default surface (FUN_003A8FB0, 0x3A9020..0x3A9038) has `ptxindex` −1 / −1 and
+`ptx_wheel` texture was found in the extracted assets (not in `texture/`, `fx/` or the resource packs) nor in the
+ASSETS.DAT listing. FUN_00521ED0 returns the renderer's fallback texture DAT_006F4864 when a name resolves to
+nothing (after the cache FUN_0042DDA0 and the loaders FUN_005221C8 / PTR_FUN_0061C2B0), so the wheel particles
+are drawn with that fallback; what it holds (created at renderer start-up) is not traced, so the draw is not ported
+yet. The default surface (FUN_003A8FB0, 0x3A9020..0x3A9038) has `ptxindex` −1 / −1 and
 `ptxthreshold` 0.25 / 0.5.
 
 **Draw** (FUN_00451E50): skipped when the system has a culling sphere (centre +0x40, radius +0x3C > 0.0001) that
