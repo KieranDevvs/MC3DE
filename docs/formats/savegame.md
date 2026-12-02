@@ -67,6 +67,18 @@ Total 0x18AD4 = 101,076 bytes. The states around it: 0x65 → card info (0x66 or
 0x66 → GetDir of `%s` (0x63A10C) on the name +0x293E0, 0x67 → when the save exists (and +0x29418) FUN_001B1260,
 0x68 → build and write, 0x69 / 0x6A → wait (FUN_00237200) and FUN_00236370 (the icon). The load side (FUN_004BC270 copies options from a save, controls.md), and `file01`.
 
+**Loading (FUN_001B07C0, states up to 0x70).** The career file is read back into the same buffer (FUN_00235A18(0,
+manager +0x10, 0x18AD4)) and accepted only when its header equals the current FUN_001B1980() stamp (else error −10,
+"…" at 0x63A555): so a save only loads with the same city data (the stamp hashes the first four city records +0x14).
+Then the options structure is copied back to 0x6E0398 (FUN_004BC1B8) and applied (FUN_004BBE80(options, 1); e.g.
+DAT_00619AF8 / DAT_006BE888 = options +0x560), and the career block is read with FUN_004BF990(career, buffer, 25000,
+legacy flag). **Import of an older save** (DAT_006144F4 set): a 0x108FC (67,836-byte) file is read to +0x18AE4 and
+converted: the buffer is cleared, the two bytes come from +0x245BC / +0x245BD, the old options from +0x18AE8 go
+through FUN_004BC270 (field by field, controls.md), 20,000 bytes of career stream from +0x245C0 are copied to the
+career block, and a fresh header is stamped; the old file's layout is thus header 4 + options 0xBAD4 (47,828) +
+2 bytes + 20,000 career bytes. (The "import savegame" strings `SS_NotEnoughSpaceToImportSavegame` … belong to this; the
+source game is presumably the original Midnight Club 3, not checked.)
+
 **The career block format** (FUN_004BFA38 → the stream helpers 0x590950..0x590B18, 0x5D0000..):
 - a 12-byte header (FUN_005909A0): `XJ97`, version byte 1, the stream's flag byte (0 here, FUN_00590B18), a u16 (0),
   and a u32 patched on close to the bytes written (FUN_005909F0);
