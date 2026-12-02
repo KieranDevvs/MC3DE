@@ -265,7 +265,37 @@ FUN_002A4DE0(1, 0)) `checkpoint_flare` → DAT_00618A84, `checkpoint_flaretop` �
 `checkpoint_flare_short` → DAT_00618A8C. It fills a 32-entry circle table at DAT_006D4D30 (DAT_00618A90 = 32): entry
 k = (1, 0, 0) turned about y by 2π·k/31 (FUN_00244F20), used for the marker discs, and loads the 14 `mcCP` style
 tunes (`tune/checkpoint/<name>.mccp`, names from the table at 0x618A98) into DAT_007141B0. `mc3de setup` exports the six
-models to `<data>/<name>.glb`. The draw that uses them (FUN_003CB6E8) is not ported yet.
+models to `<data>/<name>.glb`.
+
+### Marker draw (FUN_003CB6E8, per checkpoint marker and player view; not ported yet)
+
+Marker fields used (checkpoint record +0x10 = marker): position +0x24..+0x2C (= marker +9..+0xB as floats of
+`pfVar15`), radius b +0x44 (pf[0x11] ... read as pf[0x1B] after the copy below), height c +0x40, style tune +0x64
+(pf[0x19]), part states +0x74.. / timers +0x94.. (FUN_003CA0D0(k): state 1 → 1 − timer, 2 → timer, else 1).
+- Skips: the marker system off (DAT_00618A94), the marker hidden (+0xF1); part state 3 (hidden) is turned into 1
+  (fade in) for race types 16 / 20, and for the racer's current checkpoint (FUN_003CA138) or the last one in an
+  unordered race on its last lap, unless DAT_00618A95 forces drawing.
+- Cull: the segment from the base to base + (0, c/2·k, 0) against the view frustum with radius b
+  (FUN_00243470 on the two plane sets 0x70000790 / 0x700007D0). Distance fade f from the camera: 1 within 255 m,
+  1 − (d² − 65025)/10600 out to 275 m, 0 beyond.
+- Pulse: DAT_00618AD4 moves by style `m_smokeRate` (+0x90)·dt and reverses (DAT_00618AD8) outside (0, 2].
+- Billboard frame: z = the horizontal direction from the marker to the camera, y = up, at the marker position.
+- Flare: alpha = part alpha k, colour `m_smoke1Color` (+0x30); h = clamp(c, 0, 350). If h < 56 the short flare
+  (`checkpoint_flare_short`) is drawn scaled (cpScaleX, c, cpScaleX); otherwise `checkpoint_flare` scaled
+  (cpScaleX +0x14, cpScaleY +0x18, cpScaleX) and `checkpoint_flaretop` scaled (cpScaleX, h/43, cpScaleX), raised by
+  `m_topHeight` (+0x10)·h/43.
+- Smoke: one particle per frame (FUN_00255458) at the marker plus a random 0..0.1 along its x row, colour
+  `m_innerDiscColor1`·3 (+0x50) through FUN_00245410, size 0.4 + 0.2·rand.
+- Icon (`checkpoint_arrow`): for the racer's next checkpoint (and the CTF types), above the marker (+0x128 of a
+  linked object when set): pointing at the next checkpoint (z = direction to it, FUN_002410D8) and spun by the game
+  time (−t, or −6t / −4t for unordered races) — or facing the camera for the remaining case; scaled by
+  `m_iconScale` (+0x94) (half for linked objects); occluder-tested (FUN_0039E8E0, radius 2.2); colour `m_iconColor`
+  (+0xA0..+0xAC) × alpha min(a, 1) (1 when not linked) × f, drawn with a quarter-scale UV scroll of 0.2·t.
+- Discs (when f > 0.003 and the base sphere passes the occluder test): at y + 0.1 around the marker, a 33-vertex
+  fan (FUN_00530200(5, …)): centre `m_innerDiscColor1` (+0x50) with alpha (a + k)·f, rim (circle table × b)
+  `m_innerDiscColor2` (+0x60) with alpha a·k·f; then a 64-vertex strip (FUN_00530200(4, …)) from radius b
+  (`m_outerDiscColor1` +0x70, alpha a·k·f) out to radius e (`m_outerDiscColor2` +0x80, alpha a·k·f), e = marker
+  +0x34 or a linked object's +0x124. Colours are written as (rgb / 2, (a·255 + 1) / 2) PS2 halves.
 
 ## Cruise race offers: `tune/race/careercruise.race` (`race`, fields FUN_003E9A18)
 
