@@ -601,6 +601,11 @@ schema and is not read.)
 - **car +0x150 (burnout)** is ramped only by FUN_002DDBD8 in the pre-race burnout mode (car +0x15C bit 0): while
   engine RPM > OptRPM and the countdown (DAT_00619DB8 +0xC) is above −1, it rises by car-tune +0xAC·dt to 1.
   Otherwise it is zeroed, along with +0x14E and +0x14F. So in free driving it is 0.
+- **Finish mode (car +0x15C bit 2)**, set by the racer finish FUN_003F4D10 → FUN_0051B918(player, 4) →
+  FUN_002DD890(car, 4), which also stores +0x17C = −1 when the steering +0x6C is negative, else 1: FUN_002DDBD8 then
+  sets brake +0x74 = 1, throttle +0x70 = 0, handbrake +0x78 = clamp(forward speed (−z row · velocity) / speed
+  (+0xB0), 0, 1) and, for the player (+0x5E of FUN_002DCEA0's object = 0), steering +0x6C = +0x17C. Ported
+  (`Car::finish_steer`).
 - **Start-line mode (car +0x15C bit 0)**, set by the race's pre-race / countdown (FUN_0051A7A8 → FUN_002DD890(car,
   1)) and cleared at "go": after the controller has written +0x6C..+0x78, and unless car vt+0x34 is non-zero,
   FUN_002DDBD8 overrides them (decompile lines for 0x2DDD2C..0x2DDF74): without the +0x14C bit 2, when +0x70 > 0,

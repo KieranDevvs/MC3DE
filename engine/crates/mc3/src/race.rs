@@ -57,6 +57,13 @@ impl RaceClock {
         RaceClock { state: 2, timer: 0.0, time: -(pre_race + countdown), pre_race, countdown }
     }
 
+    /// FUN_003F4D10 with every local player finished: state 6 (the finish wait; its update counts timer / clock and
+    /// moves on to the results after 3.1 s, FUN_003ECB40, not ported).
+    pub fn finish(&mut self) {
+        self.state = 6;
+        self.timer = 0.0;
+    }
+
     /// One update with the step dt; true on the frame the race starts.
     pub fn update(&mut self, dt: f32) -> bool {
         match self.state {
@@ -84,9 +91,12 @@ impl RaceClock {
                 }
                 false
             }
-            // State 4: clock += dt (FUN_003ECB40 case 4).
+            // State 4: clock += dt (FUN_003ECB40 case 4); state 6: timer and clock += dt.
             _ => {
                 self.time += dt;
+                if self.state == 6 {
+                    self.timer += dt;
+                }
                 false
             }
         }

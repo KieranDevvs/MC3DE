@@ -1188,6 +1188,9 @@ impl Game {
             }
             // Pre-race and countdown hold the car in the start-line mode (FUN_0051A7A8 → FUN_002DD890).
             car.start_line = (clock.state < 4).then_some(clock.time);
+            if clock.state < 4 {
+                car.finish_steer = None;
+            }
             // Input off from the pre-race until the countdown's timer passes 0.5 s (FUN_003ED650).
             car.input_off = clock.state == 2 || (clock.state == 3 && clock.timer <= 0.5);
             // The race update (vtable +0x40, with the checkpoint tests) runs every unpaused frame in every race state
@@ -1195,6 +1198,13 @@ impl Game {
             let p = world.physics.bodies[car.chassis].translation();
             for e in progress.update(clock.time, p) {
                 log::info!("race {:.2} s: {e:?}", clock.time);
+                // FUN_003F4D10: the finished player's car enters the finish mode (FUN_002DD890(car, 4): +0x17C =
+                // the steering's sign), and the race state goes to 6 once every local player has finished.
+                if let race::Event::Finished(_) = e {
+                    let steer = car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
+                    car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
+                    clock.finish();
+                }
             }
         }
         if let Some(t) = &mut self.trains {

@@ -391,6 +391,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       255 / 128. The player car's rig is FUN_00258750(`mAmbientVehicleModifier` (manager +0x90 = parFileIO +0x50),
       manager, rig, car, 3) (0x22B7E8). The engine computes it each frame (`Frame::car_rig`) and lights the carpaint
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
+- [ ] GU-47 Finish slide rolls the car: the finish mode (car +0x15C bit 2, ported from FUN_002DDBD8: full brake, no
+      throttle, handbrake = forward speed / speed, full steering lock in the finish steering's sign) rolls the
+      350Z over from 92 km/h in the engine (a one-checkpoint test race on Detroit's `dt_circuit_hard_allin` start).
+      The inputs are traced; whether the game's car sim keeps the car upright there (tyre, roll damping or the
+      arcade layer) needs a comparison with the PS2
 - [x] GU-46 Pre-race camera as the view: resolved 2026-12-02. The pre-race start (race vtable +0xD4 FUN_003DF0F0 →
       FUN_003DF1E0 → FUN_00518830) makes it each player's camera; it plays in the pre-race and stays the view until
       the `CameraTransition` point (race +0x740: 0 `EndOfPreRaceCamera` (924 races), its end, in the state 2
@@ -913,7 +918,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       list) and `--race NAME` starts the player at `PlayerPosDir` (reset point 0, heading atan2(−dx, −dz)) and plays
       the intro cutscene for the racer count; checkpoint passing (ordered / unordered tests, the hit test, pass,
       laps, finish) is traced and ported (`mc3::race`, race.md "Checkpoint passing"); the HUD markers, countdown,
-      positions, time bonuses, respawn points and the race-type lap overrides are open)
+      positions, time bonuses, respawn points and the race-type lap overrides are open; the racer finish FUN_003F4D10 is
+      ported for the player: the finish mode (vehicle-arcade.md) and race state 6)
 - [ ] X-13 Career/progression state machine, unlock conditions, money/rewards
 - [ ] X-14 Garage/customisation logic and pricing
 - [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted)

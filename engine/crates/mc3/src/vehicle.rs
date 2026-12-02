@@ -212,6 +212,9 @@ pub struct Car {
     /// Player +0x78 (FUN_00514240): while set, FUN_00513B58 skips the player's control update (FUN_00517638), so the
     /// pad does not write the car's inputs (pre-race, and the countdown's first 0.5 s).
     pub input_off: bool,
+    /// Car +0x17C while the car is in the finish mode (car +0x15C bit 2, FUN_002DD890(car, 4) from the racer finish
+    /// FUN_003F4D10): the steering sign at the finish (−1 / 1).
+    pub finish_steer: Option<f32>,
 }
 
 impl Car {
@@ -354,6 +357,7 @@ impl Car {
                 handbrake_out: 0.0,
                 start_line: None,
                 input_off: false,
+                finish_steer: None,
                 sim: Some(sim),
                 sim_visual,
             });
@@ -405,6 +409,7 @@ impl Car {
             handbrake_out: 0.0,
             start_line: None,
             input_off: false,
+            finish_steer: None,
         })
     }
 
@@ -584,6 +589,14 @@ impl Car {
             }
         }
         Self::start_line_inputs(self.start_line, &mut self.arcade, sim);
+        // The finish mode (FUN_002DDBD8, car +0x15C bit 2 for the player): full brake, no throttle, handbrake =
+        // clamp(forward speed / speed (+0xB0), 0, 1), steering = +0x17C.
+        if let Some(s) = self.finish_steer {
+            let body = &world.physics.bodies[chassis];
+            let fwd = (*body.rotation() * -Vec3::Z).dot(body.linvel());
+            let h = if 0.0 < fwd && 0.0 < sim.speed { (fwd / sim.speed).min(1.0) } else { 0.0 };
+            sim.inputs = Inputs { steer: s, throttle: 0.0, brake: 1.0, handbrake: h };
+        }
         let body = &world.physics.bodies[chassis];
         // Car slots +0x10 (the wrapper's FUN_002DF0C8) and +0x14 of the dispatcher FUN_002C3338.
         let arcade_blocks = self.arcade.as_ref().map_or(true, |a| a.lean_state != 0);

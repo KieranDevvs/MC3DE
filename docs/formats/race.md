@@ -72,6 +72,11 @@ each state's enter function and zeroes +0x10.
   length − 1.2) when that is longer); event 0xC at clock −3. Update FUN_003ED650: clock += dt; at timer > 0.5
   FUN_0051A700(…, 1, 1); crossing −3 / −2 / −1 the cars' light signal (FUN_00296758 2 / 1 / 0); crossing 0 →
   state 4.
+- Racer finish FUN_003F4D10 (race vtable +0x6C, from the lap handler): marks the racer (+0x12C8 bit, +0x00 = 1,
+  finished count +0x12C0), puts a local player's car in the finish mode (FUN_0051B918(player, 4), vehicle-arcade.md)
+  and resets player +0xEC (FUN_00510200), shows the result message (won: vtable +0x140 FUN_003F3440; the place
+  strings `rw_2_pl` / `rw_3_pl` / a formatted place), and sets the race state to 6 when every local player has
+  finished, else 5. State 6 counts its timer and after 3.1 s goes to 7 (or 10), then the results.
 - State 4 (racing) enter FUN_003EDF18: input on (FUN_0051A700(…, 1, 1)), car mode 0 (FUN_0051A7A8(…, 0) →
   FUN_002DD890), event 8, clock 0, race vtable +0x38, per-player start calls; update: clock += dt. Later states
   5..11 handle the finish and results.
