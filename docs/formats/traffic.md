@@ -217,6 +217,15 @@ active-car limit is 1000 with one player (in effect the pools, 33–51 cars) and
 0 None, 1 Low, 2 Medium, 3 High, 4 Default; `.rinf` race files carry `AmbientDensity` (parsed at 0x4B8244); how
 they reach the spawner is not traced.
 
+## Update levels (traced 2026-12-02)
+
+DAT_006157C4 is a 12-byte holder (constructor FUN_0021DE70) whose +8 is the traffic manager (the game loops call
+FUN_0021C4A0 on it), so FUN_0021B1E8's thresholds are the packed manager's **+0x158..+0x164 = 2500, 10000, 40000,
+50625** (squared metres: 50, 100, 200, 225 m; all four cities), against the minimum squared x-z distance to the views'
+positions: level 0 below 50 m … 4 beyond 225 m. Manager +0xA8 = 0.1 (the share of cars FUN_0021D268 visits per frame)
+and +0x13C = total / 30 + 1 at load (2 in the pack). FUN_0022EBA0 ticks levels 0–1 every frame and levels 2 and 3–4 in
+two round-robin groups (cursors +0x8C / +0x90) with per-frame limits.
+
 ## Obstacles (traced 2026-12-02)
 
 **FUN_00226730** (look-ahead point): s = max(5, DAT_006B9ED0 · v), DAT_006B9ED0 = DAT_006B7BC8 = 0.625 (set at

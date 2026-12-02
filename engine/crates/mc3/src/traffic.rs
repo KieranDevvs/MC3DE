@@ -27,6 +27,8 @@ const SPAWN_STEP_M: f32 = 10.0; // +0x60
 const ACTIVE_LIMIT_ONE_PLAYER: usize = 1000; // +0x68
 const SPAWN_ATTEMPTS: usize = 2; // +0x9C
 const CLEARANCE: f32 = 50.0; // +0xA4
+/// +0x158..+0x164: squared x-z distances to the nearest view bounding update levels 0..4 (50, 100, 200, 225 m).
+const LEVEL_BANDS: [f32; 4] = [2500.0, 10000.0, 40000.0, 50625.0];
 /// Road +0x20 (FUN_005041F0): cars per metre of edge.
 const ROAD_DENSITY: f32 = 0.08;
 
@@ -74,6 +76,9 @@ struct Car {
     offset: f32,
     position: Vec3,
     heading: Vec3,
+    /// +0xBD update level (FUN_0021B1E8) and +0xCC the clock of the last update.
+    level: u8,
+    last: f32,
 }
 
 /// A signal controller's run-time state (0x38 in memory; FUN_005071B0 reset, FUN_005073F8 update).
@@ -102,6 +107,9 @@ pub struct CityTraffic {
     held: Vec<bool>,
     rand: Lcg,
     accumulator: f32,
+    clock: f32,
+    /// The round-robin cursors of FUN_0022EBA0 for level 2 and levels 3–4 (manager +0x8C / +0x90).
+    cursors: [usize; 2],
 }
 
 impl CityTraffic {
@@ -173,24 +181,64 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { graph, models, density, road_area, cars, edge_cars, signal_state, controllers, held, rand, accumulator: 0.0 }))
+        Ok(Some(CityTraffic { graph, models, density, road_area, cars, edge_cars, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0] }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
     /// car's position, an obstacle for spawning.
     pub fn tick(&mut self, dt: f32, focus: Vec3, forward: Vec3, player: Option<Vec3>) {
         let ahead = Vec3::new(forward.x, 0.0, forward.z).try_normalize().unwrap_or(Vec3::ZERO);
+        // The view's own position (FUN_0021B1E8's distances) and its circles' centre 75 m ahead.
+        let view = focus;
         let focus = focus + ahead * VIEW_AHEAD;
         self.accumulator = (self.accumulator + dt).min(0.25);
         while self.accumulator >= STEP {
             self.accumulator -= STEP;
+            self.clock += STEP;
             self.update_signals(STEP);
             self.spawn(focus, player);
-            for i in 0..self.cars.len() {
-                if self.cars[i].active {
-                    self.drive(i, STEP, focus);
+            self.update_cars(view, focus);
+        }
+    }
+
+    /// FUN_0022EBA0: cars of level 0–1 tick every frame; level 2 and levels 3–4 tick in two round-robin groups of at
+    /// most total / 30 + 1 (+0x13C) cars per frame, each with its own elapsed time; then the level is re-measured
+    /// (FUN_00224358). GU-38: the second group's limit is taken equal to the first.
+    fn update_cars(&mut self, view: Vec3, centre: Vec3) {
+        let n = self.cars.len();
+        if n == 0 {
+            return;
+        }
+        let per_frame = n / 30 + 1;
+        let tick = |me: &mut Self, i: usize| {
+            let dt = (me.clock - me.cars[i].last).max(STEP);
+            me.cars[i].last = me.clock;
+            me.drive(i, dt, centre);
+            if me.cars[i].active {
+                let p = me.cars[i].position;
+                let d2 = (p.x - view.x).powi(2) + (p.z - view.z).powi(2);
+                me.cars[i].level = LEVEL_BANDS.iter().take_while(|&&b| b <= d2).count() as u8;
+            }
+        };
+        for i in 0..n {
+            if self.cars[i].active && self.cars[i].level < 2 {
+                tick(self, i);
+            }
+        }
+        for (g, wanted) in [(0usize, 2u8..=2u8), (1usize, 3u8..=4u8)] {
+            let mut done = 0;
+            let mut k = self.cursors[g];
+            for _ in 0..n {
+                k = (k + 1) % n;
+                if self.cars[k].active && wanted.contains(&self.cars[k].level) {
+                    tick(self, k);
+                    done += 1;
+                    if done >= per_frame {
+                        break;
+                    }
                 }
             }
+            self.cursors[g] = k;
         }
     }
 
@@ -375,6 +423,8 @@ impl CityTraffic {
         c.next = Some(next);
         c.t = t;
         c.speed = STOP_SPEED * 4.0;
+        c.last = self.clock;
+        c.level = 0;
         self.edge_cars[edge as usize] += 1;
         self.pose(slot);
         true
