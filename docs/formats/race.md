@@ -67,7 +67,8 @@ each state's enter function and zeroes +0x10.
   5..11 handle the finish and results.
 - Holding the cars: state 2 / 3 enter call FUN_0051A700(…, 0, 1) (FUN_00514240: player +0x78 = 1, input off) and
   FUN_0051A7A8(…, 1) (FUN_002DD890: car +0x15C = 1, the start-line burnout mode, and FUN_00510200 on player
-  +0xEC); the countdown turns input back on once its timer passes 0.5 s (FUN_0051A700(…, 1, 1)).
+  +0xEC); the countdown turns input back on once its timer passes 0.5 s (FUN_0051A700(…, 1, 1)). Player +0x78 set means FUN_00513B58
+  (the player's per-frame input) skips FUN_00517638, the control update that writes the car's inputs.
 - The race manager update FUN_003EAFA0 calls the race's vtable +0x3C and +0x40 (the update with the checkpoint
   tests) every frame unless paused (DAT_00619958 +9), in every race state.
 

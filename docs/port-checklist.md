@@ -393,9 +393,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
 - [ ] GU-45 Race clock: the pre-race / countdown / racing clock is traced and ported (`race::RaceClock`, race.md
       "Race clock"). Still interim: the pre-race cameras' length (vtable +0xD8 FUN_003DF158, `NumPreRaceCameras` not
-      ported) counts as 0, `AudioDelayCountdown`'s speech-length countdown is ignored, the player's input-off flag
-      (FUN_0051A700 → FUN_00514240: player +0x78, cleared 0.5 s into the countdown) is not applied, and the start-line
-      mode's +0x14C bit 2 branch is taken as clear. Ported: the start-line mode (car +0x15C bit 0, `Car::start_line`,
+      ported) counts as 0, `AudioDelayCountdown`'s speech-length countdown is ignored, and the start-line mode's
+      +0x14C bit 2 branch is taken as clear. Also ported: the player's input-off flag (FUN_0051A700 → FUN_00514240:
+      player +0x78; while set FUN_00513B58 skips the control update FUN_00517638, so the pad writes nothing; set in
+      the pre-race, cleared once the countdown's timer passes 0.5 s; `Car::input_off`). Ported: the start-line mode (car +0x15C bit 0, `Car::start_line`,
       vehicle-arcade.md "Start-line mode": neutral and full brake, or first gear with the handbrake for a launch, the
       burnout ramp at the tune's +0xAC = 2.5/s), held from the pre-race to "go". The checkpoint tests run
       every unpaused frame in every state (FUN_003EAFA0 → race vtable +0x40), as ported

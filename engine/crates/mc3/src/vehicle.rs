@@ -209,6 +209,9 @@ pub struct Car {
     /// The race clock while the car is in the start-line mode (car +0x15C bit 0, set by the race's pre-race and
     /// countdown, cleared at "go"); None otherwise.
     pub start_line: Option<f32>,
+    /// Player +0x78 (FUN_00514240): while set, FUN_00513B58 skips the player's control update (FUN_00517638), so the
+    /// pad does not write the car's inputs (pre-race, and the countdown's first 0.5 s).
+    pub input_off: bool,
 }
 
 impl Car {
@@ -350,6 +353,7 @@ impl Car {
                 steer_out: 0.0,
                 handbrake_out: 0.0,
                 start_line: None,
+                input_off: false,
                 sim: Some(sim),
                 sim_visual,
             });
@@ -400,6 +404,7 @@ impl Car {
             steer_out: 0.0,
             handbrake_out: 0.0,
             start_line: None,
+            input_off: false,
         })
     }
 
@@ -408,170 +413,175 @@ impl Car {
         let chassis = self.chassis;
         let speed = self.speed(world);
         let Some(sim) = &mut self.sim else { return };
-        // Pedals and gear selection: the player controller's drive state machine (FUN_0050EC10,
-        // docs/formats/controls.md §2). Q (FUN_002C31D8) = the vehicle has two wheels (a bike): false for cars.
-        let dz = |v: f32, d: f32| if v.abs() <= d { 0.0 } else { (v - v.signum() * d) / (1.0 - d) };
-        let mut x = dz((controls.throttle - controls.brake).clamp(-1.0, 1.0), 0.4).clamp(-1.0, 1.0);
-        if x.abs() < 0.0001 {
-            x = 0.0;
-        }
-        let v = speed; // forward speed (positive forward)
-        let abs_speed = sim.speed;
-        let (mut thr, mut brk) = (0.0f32, 0.0f32);
-        let mut s = self.drive_state;
-        let mut dir = if s == 2 { -1 } else { 1 };
-        if abs_speed < 4.47 && x == 0.0 {
-            s = 0;
-        }
-        match s {
-            1 => {
-                if x < 0.0 {
-                    brk = -x;
-                    thr = 0.01;
-                    s = 3;
-                } else {
-                    thr = x;
+        'controller: {
+            if self.input_off {
+                break 'controller;
+            }
+            // Pedals and gear selection: the player controller's drive state machine (FUN_0050EC10,
+            // docs/formats/controls.md §2). Q (FUN_002C31D8) = the vehicle has two wheels (a bike): false for cars.
+            let dz = |v: f32, d: f32| if v.abs() <= d { 0.0 } else { (v - v.signum() * d) / (1.0 - d) };
+            let mut x = dz((controls.throttle - controls.brake).clamp(-1.0, 1.0), 0.4).clamp(-1.0, 1.0);
+            if x.abs() < 0.0001 {
+                x = 0.0;
+            }
+            let v = speed; // forward speed (positive forward)
+            let abs_speed = sim.speed;
+            let (mut thr, mut brk) = (0.0f32, 0.0f32);
+            let mut s = self.drive_state;
+            let mut dir = if s == 2 { -1 } else { 1 };
+            if abs_speed < 4.47 && x == 0.0 {
+                s = 0;
+            }
+            match s {
+                1 => {
+                    if x < 0.0 {
+                        brk = -x;
+                        thr = 0.01;
+                        s = 3;
+                    } else {
+                        thr = x;
+                    }
+                }
+                2 => {
+                    if 0.0 < x {
+                        brk = x;
+                        s = 4;
+                    } else if x < 0.0 {
+                        thr = -x;
+                    }
+                }
+                3 => {
+                    if 0.0 < x {
+                        thr = x;
+                        s = 1;
+                    } else if x == 0.0 {
+                        thr = 0.01;
+                    } else if 6.705 <= v {
+                        brk = -x;
+                        thr = 0.01;
+                    } else {
+                        brk = -x;
+                        s = 0;
+                    }
+                }
+                4 => {
+                    if x < 0.0 {
+                        thr = -x;
+                        s = 2;
+                    } else if x == 0.0 {
+                        thr = 0.01;
+                        s = 0;
+                    } else if -6.705 < v {
+                        brk = x;
+                        s = 0;
+                    } else {
+                        thr = 1.0;
+                        brk = x;
+                    }
+                }
+                _ => {}
+            }
+            if s == 0 {
+                s = if x < 0.0 { 2 } else { 1 };
+                dir = if x < 0.0 { -1 } else { 1 };
+            }
+            self.drive_state = s;
+            // Manual shift flags (controls.md 2.4): read with last frame's mode; untouched while automatic.
+            if !sim.trans.automatic {
+                self.shift_flags = if controls.shift_up { 0x100 } else if controls.shift_down { 0x200 } else { 0 };
+            }
+            // Flag 0x4 (FUN_0050B260) → the gearbox mode, rewritten every frame.
+            sim.trans.automatic = !controls.manual;
+            // FUN_002DDB10: flag 0x2 selects reverse (gear 0), flag 0x1 selects first if below it (FUN_002674A8).
+            if dir < 0 {
+                if sim.trans.gear != 0 {
+                    sim.trans.set_gear(0);
+                }
+            } else if sim.trans.gear < 2 {
+                sim.trans.set_gear(2);
+            }
+            let (throttle, brake) = (thr, brk);
+            // Steering sign: the game's STEER_AXIS is A(0) = (LX byte − 127.5)/127.5 (controls.md §4.2), and the
+            // DualShock LX byte is 0 at full left, so steer is positive to the right; the wheel angle a = −steer·
+            // SteeringLimit about +Y (FUN_0023F7B8 rows (c,0,−s),(0,1,0),(s,0,c)) then turns the wheels right. Our
+            // controls are +1 = left, hence the negation below.
+            // Steering and handbrake shaping (FUN_0050CE60, controls.md §1.3-1.4) with the car's driver tune.
+            let drv = sim.tune.driver.clone().unwrap_or_default();
+            let approach = |a: f32, b: f32, s: f32| if a < b { (a + s).min(b) } else if b < a { (a - s).max(b) } else { a };
+            // Pad shaping with the Steering Sensitivity option g: dz(s, min(0.2, 0.2 − 0.15 g)) then |s|^(2 − g).
+            let s_in = controls.steer.clamp(-1.0, 1.0);
+            let g = controls.sensitivity.clamp(-1.0, 1.0);
+            let shaped = {
+                let d = 0.2f32.min(0.2 - g * 0.75 * 0.2);
+                let v = if s_in.abs() <= d { 0.0 } else { (s_in - s_in.signum() * d) / (1.0 - d) };
+                (v.signum() * v.abs().powf(2.0 - g)).clamp(-1.0, 1.0)
+            };
+            // FUN_0059DB10: speed scale toward SSSValue at SSSThreshold.
+            let k = if drv.sss_threshold == 0.0 {
+                1.0
+            } else if drv.sss_threshold <= abs_speed {
+                drv.sss_value
+            } else {
+                let u = abs_speed / drv.sss_threshold;
+                let w = if u <= 0.0 { 0.0 } else { (u * std::f32::consts::FRAC_PI_2).sin() };
+                (drv.sss_value - 1.0) * w + 1.0
+            };
+            let prev = self.steer_out;
+            // Arcade input flags (controls.md §3) in the game's steer sign (+ = right): 0x1 stunt held, 0x80 lean
+            // trigger when the shaped steer crosses ±0.75 with the stunt held; stick X (§1.5) while 0x81 is set.
+            let (g_shaped, g_prev) = (-shaped, -prev);
+            let mut aflags = 0u32;
+            if controls.stunt {
+                aflags |= 1;
+                let th = 0.75;
+                if (th < g_shaped && g_prev <= th) || (g_shaped < -th && -th <= g_prev) {
+                    aflags |= 0x80;
                 }
             }
-            2 => {
-                if 0.0 < x {
-                    brk = x;
-                    s = 4;
-                } else if x < 0.0 {
-                    thr = -x;
-                }
-            }
-            3 => {
-                if 0.0 < x {
-                    thr = x;
-                    s = 1;
-                } else if x == 0.0 {
-                    thr = 0.01;
-                } else if 6.705 <= v {
-                    brk = -x;
-                    thr = 0.01;
-                } else {
-                    brk = -x;
-                    s = 0;
-                }
-            }
-            4 => {
-                if x < 0.0 {
-                    thr = -x;
-                    s = 2;
-                } else if x == 0.0 {
-                    thr = 0.01;
-                    s = 0;
-                } else if -6.705 < v {
-                    brk = x;
-                    s = 0;
-                } else {
-                    thr = 1.0;
-                    brk = x;
-                }
-            }
-            _ => {}
-        }
-        if s == 0 {
-            s = if x < 0.0 { 2 } else { 1 };
-            dir = if x < 0.0 { -1 } else { 1 };
-        }
-        self.drive_state = s;
-        // Manual shift flags (controls.md 2.4): read with last frame's mode; untouched while automatic.
-        if !sim.trans.automatic {
-            self.shift_flags = if controls.shift_up { 0x100 } else if controls.shift_down { 0x200 } else { 0 };
-        }
-        // Flag 0x4 (FUN_0050B260) → the gearbox mode, rewritten every frame.
-        sim.trans.automatic = !controls.manual;
-        // FUN_002DDB10: flag 0x2 selects reverse (gear 0), flag 0x1 selects first if below it (FUN_002674A8).
-        if dir < 0 {
-            if sim.trans.gear != 0 {
-                sim.trans.set_gear(0);
-            }
-        } else if sim.trans.gear < 2 {
-            sim.trans.set_gear(2);
-        }
-        let (throttle, brake) = (thr, brk);
-        // Steering sign: the game's STEER_AXIS is A(0) = (LX byte − 127.5)/127.5 (controls.md §4.2), and the
-        // DualShock LX byte is 0 at full left, so steer is positive to the right; the wheel angle a = −steer·
-        // SteeringLimit about +Y (FUN_0023F7B8 rows (c,0,−s),(0,1,0),(s,0,c)) then turns the wheels right. Our
-        // controls are +1 = left, hence the negation below.
-        // Steering and handbrake shaping (FUN_0050CE60, controls.md §1.3-1.4) with the car's driver tune.
-        let drv = sim.tune.driver.clone().unwrap_or_default();
-        let approach = |a: f32, b: f32, s: f32| if a < b { (a + s).min(b) } else if b < a { (a - s).max(b) } else { a };
-        // Pad shaping with the Steering Sensitivity option g: dz(s, min(0.2, 0.2 − 0.15 g)) then |s|^(2 − g).
-        let s_in = controls.steer.clamp(-1.0, 1.0);
-        let g = controls.sensitivity.clamp(-1.0, 1.0);
-        let shaped = {
-            let d = 0.2f32.min(0.2 - g * 0.75 * 0.2);
-            let v = if s_in.abs() <= d { 0.0 } else { (s_in - s_in.signum() * d) / (1.0 - d) };
-            (v.signum() * v.abs().powf(2.0 - g)).clamp(-1.0, 1.0)
-        };
-        // FUN_0059DB10: speed scale toward SSSValue at SSSThreshold.
-        let k = if drv.sss_threshold == 0.0 {
-            1.0
-        } else if drv.sss_threshold <= abs_speed {
-            drv.sss_value
-        } else {
-            let u = abs_speed / drv.sss_threshold;
-            let w = if u <= 0.0 { 0.0 } else { (u * std::f32::consts::FRAC_PI_2).sin() };
-            (drv.sss_value - 1.0) * w + 1.0
-        };
-        let prev = self.steer_out;
-        // Arcade input flags (controls.md §3) in the game's steer sign (+ = right): 0x1 stunt held, 0x80 lean
-        // trigger when the shaped steer crosses ±0.75 with the stunt held; stick X (§1.5) while 0x81 is set.
-        let (g_shaped, g_prev) = (-shaped, -prev);
-        let mut aflags = 0u32;
-        if controls.stunt {
-            aflags |= 1;
-            let th = 0.75;
-            if (th < g_shaped && g_prev <= th) || (g_shaped < -th && -th <= g_prev) {
-                aflags |= 0x80;
-            }
-        }
-        let stick_x = if aflags & 0x81 == 0 {
-            0.0
-        } else {
-            let raw = -s_in;
-            let x = if raw.abs() <= 0.2 { 0.0 } else { (raw - raw.signum() * 0.2) / 0.8 };
-            let prev_x = self.arcade.as_ref().map(|a| a.inputs.stick_x).unwrap_or(0.0);
-            if 0.0 < drv.steer_rate && aflags & 0x80 == 0 { approach(prev_x, x, drv.steer_rate * crate::carsim::wheel::DT) } else { x }
-        };
-        if let Some(a) = &mut self.arcade {
-            // Stick Y (controls.md §1.5: dz(A(1), 0.4), ramped like X). Interim (GU-18): from the pad's left stick
-            // (up = negative, the PS2 axis convention); the keyboard has no axis 1 binding traced, so 0.
-            let stick_y = if aflags & 0x81 == 0 {
+            let stick_x = if aflags & 0x81 == 0 {
                 0.0
             } else {
-                let raw = controls.stick_y;
-                let y = if raw.abs() <= 0.4 { 0.0 } else { (raw - raw.signum() * 0.4) / 0.6 };
-                if 0.0 < drv.steer_rate && aflags & 0x80 == 0 { approach(a.inputs.stick_y, y, drv.steer_rate * crate::carsim::wheel::DT) } else { y }
+                let raw = -s_in;
+                let x = if raw.abs() <= 0.2 { 0.0 } else { (raw - raw.signum() * 0.2) / 0.8 };
+                let prev_x = self.arcade.as_ref().map(|a| a.inputs.stick_x).unwrap_or(0.0);
+                if 0.0 < drv.steer_rate && aflags & 0x80 == 0 { approach(prev_x, x, drv.steer_rate * crate::carsim::wheel::DT) } else { x }
             };
-            a.inputs = crate::carsim::arcade::ArcadeInputs { flags: aflags, stick_x, stick_y };
-        }
-        let mut out = if 0.0 < drv.drift_rate && 0.95 < shaped && k * 0.9 < prev {
-            approach(prev, shaped, drv.drift_rate * crate::carsim::wheel::DT)
-        } else if 0.0 < drv.drift_rate && shaped < -0.95 && prev < -k * 0.9 {
-            approach(prev, shaped, drv.drift_rate * crate::carsim::wheel::DT)
-        } else if drv.steer_rate <= 0.0 {
-            shaped * k
-        } else {
-            approach(prev, shaped * k, drv.steer_rate * crate::carsim::wheel::DT)
-        };
-        out = out.clamp(-1.0, 1.0);
-        self.steer_out = out;
-        let h = if controls.handbrake { 1.0 } else { 0.0 };
-        self.handbrake_out = if 0.0 < drv.handbrake_rate && self.handbrake_out < h {
-            (self.handbrake_out + drv.handbrake_rate * crate::carsim::wheel::DT).min(h)
-        } else {
-            h
-        };
-        sim.inputs = Inputs { steer: -out, throttle, brake, handbrake: self.handbrake_out };
-        // After the car write: flag 0x100 → FUN_00267128 (up), else 0x200 → FUN_002671A8 (down).
-        if self.shift_flags & 0x100 != 0 {
-            sim.trans.shift_up();
-        } else if self.shift_flags & 0x200 != 0 {
-            sim.trans.shift_down();
+            if let Some(a) = &mut self.arcade {
+                // Stick Y (controls.md §1.5: dz(A(1), 0.4), ramped like X). Interim (GU-18): from the pad's left stick
+                // (up = negative, the PS2 axis convention); the keyboard has no axis 1 binding traced, so 0.
+                let stick_y = if aflags & 0x81 == 0 {
+                    0.0
+                } else {
+                    let raw = controls.stick_y;
+                    let y = if raw.abs() <= 0.4 { 0.0 } else { (raw - raw.signum() * 0.4) / 0.6 };
+                    if 0.0 < drv.steer_rate && aflags & 0x80 == 0 { approach(a.inputs.stick_y, y, drv.steer_rate * crate::carsim::wheel::DT) } else { y }
+                };
+                a.inputs = crate::carsim::arcade::ArcadeInputs { flags: aflags, stick_x, stick_y };
+            }
+            let mut out = if 0.0 < drv.drift_rate && 0.95 < shaped && k * 0.9 < prev {
+                approach(prev, shaped, drv.drift_rate * crate::carsim::wheel::DT)
+            } else if 0.0 < drv.drift_rate && shaped < -0.95 && prev < -k * 0.9 {
+                approach(prev, shaped, drv.drift_rate * crate::carsim::wheel::DT)
+            } else if drv.steer_rate <= 0.0 {
+                shaped * k
+            } else {
+                approach(prev, shaped * k, drv.steer_rate * crate::carsim::wheel::DT)
+            };
+            out = out.clamp(-1.0, 1.0);
+            self.steer_out = out;
+            let h = if controls.handbrake { 1.0 } else { 0.0 };
+            self.handbrake_out = if 0.0 < drv.handbrake_rate && self.handbrake_out < h {
+                (self.handbrake_out + drv.handbrake_rate * crate::carsim::wheel::DT).min(h)
+            } else {
+                h
+            };
+            sim.inputs = Inputs { steer: -out, throttle, brake, handbrake: self.handbrake_out };
+            // After the car write: flag 0x100 → FUN_00267128 (up), else 0x200 → FUN_002671A8 (down).
+            if self.shift_flags & 0x100 != 0 {
+                sim.trans.shift_up();
+            } else if self.shift_flags & 0x200 != 0 {
+                sim.trans.shift_down();
+            }
         }
         Self::start_line_inputs(self.start_line, &mut self.arcade, sim);
         let body = &world.physics.bodies[chassis];

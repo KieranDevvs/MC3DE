@@ -1128,6 +1128,8 @@ impl Game {
             }
             // Pre-race and countdown hold the car in the start-line mode (FUN_0051A7A8 → FUN_002DD890).
             car.start_line = (clock.state < 4).then_some(clock.time);
+            // Input off from the pre-race until the countdown's timer passes 0.5 s (FUN_003ED650).
+            car.input_off = clock.state == 2 || (clock.state == 3 && clock.timer <= 0.5);
             // The race update (vtable +0x40, with the checkpoint tests) runs every unpaused frame in every race state
             // (FUN_003EAFA0).
             let p = world.physics.bodies[car.chassis].translation();
