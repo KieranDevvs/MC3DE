@@ -118,9 +118,13 @@ DAT_006B50C0 entries (FUN_00449B58 objects +0x54 / +0x58) with FUN_00206880 / FU
 itself is drawn by FUN_0029A6E0 (hud.md "Ability bar"; ported). The sound names are `tune/audio/common.txt` entries (FUN_002044F8 builds
 DAT_006B50C0 from its `Name … SFX …` lines in file order): Zone START / LOOP / END = entries 65 / 64 / 63 (`ZONE_*`),
 Agro 2 / 1 / 0 (`AGRO_*`), Roar 37 / 36 / 35 (`ROAR_*`), played as `<bank>:<SFX>`; FUN_002081A8 only loads the bank.
-On entering the active state START and LOOP play and FUN_00206880(manager, index) pauses manager channel object
-+0x48[index]; on leaving LOOP stops, END plays and FUN_002068D8 resumes it. `Hud_Roar` has no `ROAR_LOOP` sound.
-Ported: the three sounds (`GameAudio`, sound.rs); the channel pause is not (GU-52).
+On entering the active state START and LOOP play and FUN_00206880(manager, index) starts the mix event at
+manager +0x48[index] (FUN_0020A1F0, unless it is already in state 0 / 1); on leaving LOOP stops, END plays and
+FUN_002068D8 ends it (FUN_0020A200, when in state 0). The three events are built by the sound manager constructor
+FUN_00205EE0 (FUN_00209D30) as `InTheZone`, `Agro`, `Roar` (+0x48 / +0x4C / +0x50): the mix events of
+`tune/audio/mix/inthezone|agro|roar.audeventdata` (audio.md), which ramp mix groups' volume and pitch in and out
+(e.g. `InTheZone` group 0 volume 1 → 0.1 → 0.02 over its in curve). `Hud_Roar` has no `ROAR_LOOP` sound.
+Ported: the three sounds (`GameAudio`, sound.rs); the mix events are not (A-08, GU-52).
 
 ## Gauge (player +0xEC; traced 2026-12-02, ported `mc3::ability`)
 
