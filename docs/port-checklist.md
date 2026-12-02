@@ -395,6 +395,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       255 / 128. The player car's rig is FUN_00258750(`mAmbientVehicleModifier` (manager +0x90 = parFileIO +0x50),
       manager, rig, car, 3) (0x22B7E8). The engine computes it each frame (`Frame::car_rig`) and lights the carpaint
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
+- [ ] GU-48 Checkpoint marker colours: the flare models (`markers.rs`) take the style's `m_smoke1Color` as their
+      instance colour (rgb·255/128, alpha × part alpha × distance fade). FUN_003CB6E8 writes that colour to the
+      material colour register (DAT_70000080) and the part alpha to another (DAT_70000098); how the model's
+      shader combines the two is not traced, and the default style's dark, faint colour makes the flare barely
+      visible in the engine
 - [x] GU-47 Finish slide rolls the car: resolved 2026-12-02 (the tyre / damper moment reference, GU-16, is now the
       traced instance position + R·CoM; the 350Z's full-lock handbrake slide from 95 km/h and the finish slide now spin
       flat, roll < 0.1 rad). Before: the finish mode (car +0x15C bit 2, ported from FUN_002DDBD8: full brake, no
@@ -928,7 +933,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       laps, finish) is traced and ported (`mc3::race`, race.md "Checkpoint passing"); the timed races' clock (time bonus
       per checkpoint, the countdown and the time-out) is ported; the checkpoint respawn point (a `RespawnAllowed` checkpoint, every
       shipped one, stores car +0x80 / +0x8C, used by the engine's reset) is ported; the game's in-play reset trigger
-      is not traced (the player reset FUN_00513758 is only reachable through player vtable +0x24); the HUD markers, positions and the race-type lap overrides are open; the racer finish FUN_003F4D10 is
+      is not traced (the player reset FUN_00513758 is only reachable through player vtable +0x24); the checkpoint markers' fade states and flare
+      models are ported (`markers.rs`; smoke, arrow and ground discs open, GU-48); the HUD, positions and the race-type lap overrides are open; the racer finish FUN_003F4D10 is
       ported for the player: the finish mode (vehicle-arcade.md) and race state 6)
 - [ ] X-13 Career/progression state machine, unlock conditions, money/rewards
 - [ ] X-14 Garage/customisation logic and pricing

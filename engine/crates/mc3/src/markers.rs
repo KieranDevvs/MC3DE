@@ -1,0 +1,197 @@
+//! Race checkpoint markers (X-12, race.md "Marker draw"): the per-marker fade states and the flare models.
+//!
+//! Ported: the marker states (FUN_003C9C98 activation, the draw's fade-in for the racer's next checkpoint, the pass
+//! fade-out, FUN_003C9D80 ramps), the distance fade, the billboard frame and the flare / flare-top / short-flare
+//! placement and scale. Not yet: the smoke particles, the arrow icon and the ground discs.
+
+use glam::{Mat4, Vec3, Vec4};
+use mc3_assets::tune::Tune;
+
+/// One `mcCP` style (`tune/checkpoint/<name>.mccp`, fields FUN_003CDC28, defaults FUN_003CD9C8).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Style {
+    pub top_height: f32,
+    pub scale_x: f32,
+    pub scale_y: f32,
+    pub light_glow: Vec4,
+    pub smoke1: Vec4,
+    pub smoke2: Vec4,
+    pub inner_disc1: Vec4,
+    pub inner_disc2: Vec4,
+    pub outer_disc1: Vec4,
+    pub outer_disc2: Vec4,
+    pub smoke_rate: f32,
+    pub icon_scale: f32,
+    pub icon_height: f32,
+    pub icon_color: Vec4,
+}
+
+impl Default for Style {
+    /// FUN_003CD9C8 (smoke colours pre-scaled by 1/8; the outer disc colours copy the inner disc 1, outer 2 with
+    /// alpha 0).
+    fn default() -> Style {
+        let disc = Vec4::new(0.15, 0.95, 0.9, 0.25);
+        Style {
+            top_height: 0.0,
+            scale_x: 1.0,
+            scale_y: 1.0,
+            light_glow: Vec4::new(1.0, 0.3, 0.3, 1.0),
+            smoke1: Vec4::new(0.64, 0.19, 0.19, 0.8) * 0.125,
+            smoke2: Vec4::new(0.15, 0.95, 0.9, 0.15) * 0.125,
+            inner_disc1: disc,
+            inner_disc2: disc,
+            outer_disc1: disc,
+            outer_disc2: Vec4::new(disc.x, disc.y, disc.z, 0.0),
+            smoke_rate: 0.02,
+            icon_scale: 7.0,
+            icon_height: 10.0,
+            icon_color: Vec4::new(0.15, 0.95, 0.9, 1.0),
+        }
+    }
+}
+
+/// The 14 styles in table order (0x618A98); style 9 (`greencp`) for race type 20 (0x14), else 0 (`cp`).
+pub const STYLE_NAMES: [&str; 14] = [
+    "cp", "activecp", "finalcp", "finallapcp", "unorderedcp", "ctfpickupcp", "ctfdropoffcp", "redcp", "bluecp", "greencp",
+    "sideracecp", "tournamentcp", "fillercp", "tokyoracecp",
+];
+
+impl Style {
+    /// The registered keys only (`m_lineStartColor` and `m_lightColor` are ignored by the game).
+    pub fn from_tune(t: &Tune) -> Style {
+        let d = Style::default();
+        let v4 = |k: &str, dv: Vec4| match t.get(k) {
+            Some(w) if w.len() >= 4 => {
+                let f: Vec<f32> = w.iter().map(|x| x.parse().unwrap_or(0.0)).collect();
+                Vec4::new(f[0], f[1], f[2], f[3])
+            }
+            _ => dv,
+        };
+        Style {
+            top_height: t.f32("m_topHeight", d.top_height),
+            scale_x: t.f32("m_cpScaleX", d.scale_x),
+            scale_y: t.f32("m_cpScaleY", d.scale_y),
+            light_glow: v4("m_lightGlowColor", d.light_glow),
+            smoke1: v4("m_smoke1Color", d.smoke1),
+            smoke2: v4("m_smoke2Color", d.smoke2),
+            inner_disc1: v4("m_innerDiscColor1", d.inner_disc1),
+            inner_disc2: v4("m_innerDiscColor2", d.inner_disc2),
+            outer_disc1: v4("m_outerDiscColor1", d.outer_disc1),
+            outer_disc2: v4("m_outerDiscColor2", d.outer_disc2),
+            smoke_rate: t.f32("m_smokeRate", d.smoke_rate),
+            icon_scale: t.f32("m_iconScale", d.icon_scale),
+            icon_height: t.f32("m_iconHeight", d.icon_height),
+            icon_color: v4("m_iconColor", d.icon_color),
+        }
+    }
+}
+
+/// A marker part state (+0x74) and timer (+0x94): 0 shown, 1 fading out, 2 fading in, 3 hidden.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Part {
+    pub state: u8,
+    pub timer: f32,
+}
+
+impl Part {
+    /// FUN_003CA0D0: the alpha k.
+    pub fn alpha(&self) -> f32 {
+        match self.state {
+            1 => 1.0 - self.timer,
+            2 => self.timer,
+            _ => 1.0,
+        }
+    }
+
+    /// FUN_003C9D80: state 1 ramps at 10/s and then hides (3), state 2 at 4/s and then shows (0).
+    pub fn update(&mut self, dt: f32) {
+        match self.state {
+            1 => {
+                self.timer += dt * 10.0;
+                if 1.0 <= self.timer {
+                    self.timer = 0.0;
+                    self.state = 3;
+                }
+            }
+            2 => {
+                self.timer += dt * 4.0;
+                if 1.0 <= self.timer {
+                    self.timer = 0.0;
+                    self.state = 0;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The marker's world matrix pieces for one flare model.
+pub struct Placement {
+    pub flare: Option<Mat4>,
+    pub top: Option<Mat4>,
+    pub short: Option<Mat4>,
+    pub alpha: f32,
+}
+
+/// The distance fade f: 1 within 255 m, linear to 0 at 275 m (d² 65025..75625).
+pub fn distance_fade(d2: f32) -> f32 {
+    if 75625.0 < d2 {
+        0.0
+    } else if 65025.0 < d2 {
+        1.0 - (d2 - 65025.0) * 9.433962e-05
+    } else {
+        1.0
+    }
+}
+
+/// FUN_003CB6E8's flare part: the billboard frame at `pos` (z away from the camera horizontally, y up), then the
+/// short flare scaled (sx, c, sx) when h = clamp(c, 0, 350) < 56, else the flare (sx, sy, sx) and the flare top
+/// (sx, h/43, sx) raised by `m_topHeight`·h/43.
+pub fn place(style: &Style, pos: Vec3, height: f32, camera: Vec3, alpha: f32) -> Placement {
+    let d = Vec3::new(camera.x - pos.x, 0.0, camera.z - pos.z).normalize_or_zero();
+    let (x, y, z) = (Vec3::new(-d.z, 0.0, d.x), Vec3::Y, -d);
+    let m = |sx: f32, sy: f32, sz: f32, p: Vec3| Mat4::from_cols((x * sx).extend(0.0), (y * sy).extend(0.0), (z * sz).extend(0.0), p.extend(1.0));
+    let h = height.clamp(0.0, 350.0);
+    if h < 56.0 {
+        Placement { flare: None, top: None, short: Some(m(style.scale_x, height, style.scale_x, pos)), alpha }
+    } else {
+        let s = h / 43.0;
+        Placement {
+            flare: Some(m(style.scale_x, style.scale_y, style.scale_x, pos)),
+            top: Some(m(style.scale_x, s, style.scale_x, pos + Vec3::Y * style.top_height * s)),
+            short: None,
+            alpha,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parts_fade_out_and_in() {
+        let mut p = Part { state: 1, timer: 0.0 };
+        p.update(0.05);
+        assert!((p.alpha() - 0.5).abs() < 1e-6);
+        p.update(0.06);
+        assert_eq!(p.state, 3);
+        p = Part { state: 2, timer: 0.0 };
+        p.update(0.25);
+        assert_eq!((p.state, p.alpha()), (0, 1.0));
+    }
+
+    #[test]
+    fn style_reads_registered_keys_and_fade_bounds() {
+        let t = Tune::parse("type: a\nmcCP {\n  m_cpScaleX 2.0\n  m_smoke1Color 0.1 0.2 0.3 0.4\n  m_lightColor 9 9 9 9\n}\n");
+        let s = Style::from_tune(&t);
+        assert_eq!((s.scale_x, s.scale_y), (2.0, 1.0));
+        assert_eq!(s.smoke1, Vec4::new(0.1, 0.2, 0.3, 0.4));
+        assert_eq!(distance_fade(255.0 * 255.0), 1.0);
+        assert_eq!(distance_fade(276.0 * 276.0), 0.0);
+        let p = place(&Style::default(), Vec3::ZERO, 500.0, Vec3::new(0.0, 0.0, 10.0), 1.0);
+        let f = p.flare.unwrap();
+        assert!((f.z_axis.truncate() - -Vec3::Z).length() < 1e-6);
+        assert!(p.short.is_none() && p.top.is_some());
+    }
+}

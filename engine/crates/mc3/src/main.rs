@@ -24,6 +24,7 @@
 mod camera;
 mod camfx;
 mod cutscene;
+mod markers;
 mod race;
 mod console;
 mod carsim;
@@ -506,6 +507,11 @@ struct Game {
     /// view it blends from and the time left (None before the switch).
     pre_race_transition: u8,
     pre_race_blend: Option<(Vec3, Vec3, f32)>,
+    /// Checkpoint markers: the style, one part state per checkpoint, and the flare / flare-top / short-flare models
+    /// (one slot per checkpoint each).
+    marker_style: markers::Style,
+    marker_parts: Vec<markers::Part>,
+    marker_models: Vec<(Scene, Option<ModelId>)>,
     debris_texture: Option<(u32, u32, Vec<u8>)>,
     /// The variant's particle fog (F-35, `resources/city/<variant>_fog.pck`) and its texture `fx_particlefog_particle`.
     fog: Option<mc3_assets::fogpack::FogPack>,
@@ -583,6 +589,9 @@ impl Game {
             pre_race_view: None,
             pre_race_transition: 0,
             pre_race_blend: None,
+            marker_style: markers::Style::default(),
+            marker_parts: Vec::new(),
+            marker_models: Vec::new(),
             debris_texture: None,
             fog: None,
             fog_texture: None,
@@ -640,6 +649,26 @@ impl Game {
         };
         let camera_length = game.pre_race_cam.as_ref().map_or(0.0, |c| c.length());
         game.pre_race_transition = race.as_ref().map_or(0, |r| r.camera_transition);
+        if let Some(r) = &race {
+            // FUN_003C9758 / FUN_003C9C98: style 9 for race type 20, else 0; every marker starts fading out (1).
+            let kind = race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0);
+            let name = markers::STYLE_NAMES[if kind == 20 { 9 } else { 0 }];
+            game.marker_style = Tune::load(tune_root.join("checkpoint").join(format!("{name}.mccp"))).map(|t| markers::Style::from_tune(&t)).unwrap_or_default();
+            game.marker_parts = vec![markers::Part { state: 1, timer: 0.0 }; r.checkpoints.len()];
+            for m in ["checkpoint_flare", "checkpoint_flaretop", "checkpoint_flare_short"] {
+                match Scene::load(game.scene_dir.join(format!("{m}.glb"))) {
+                    Ok(mut scene) => {
+                        let one: Vec<_> = std::mem::take(&mut scene.instances).into_iter().map(|mut i| {
+                            i.pass = mc3_assets::Pass::Translucent;
+                            i
+                        }).collect();
+                        scene.instances = (0..r.checkpoints.len()).flat_map(|_| one.iter().cloned()).collect();
+                        game.marker_models.push((scene, None));
+                    }
+                    Err(e) => log::warn!("race marker {m}: {e:#}"),
+                }
+            }
+        }
         game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, camera_length, intro_length)));
         if let Some(name) = &args.cutscene {
             let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
@@ -747,6 +776,9 @@ impl Game {
         self.upload_trains(renderer, device, queue);
         self.upload_traffic(renderer, device, queue);
         self.upload_reflectors(renderer, device, queue);
+        for (scene, id) in &mut self.marker_models {
+            *id = Some(renderer.add_model(device, queue, scene));
+        }
     }
 
     fn upload_reflectors(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) {
@@ -1199,6 +1231,31 @@ impl Game {
             let mut events = progress.update(clock.time, p);
             // FUN_003DE380 after the race update: the timed races' clock.
             events.extend(progress.tick_time(clock.state, dt.min(PHYSICS_DT), clock.time));
+            // The marker states: the racer's next checkpoint fades in while laps remain (FUN_003CB6E8), a passed one
+            // fades out (FUN_003F3DC8), and every part ramps (FUN_003C9D80).
+            let n = progress.checkpoints.len();
+            for (k, part) in self.marker_parts.iter_mut().enumerate() {
+                if part.state == 3 {
+                    let current = progress.racer.next == Some(k);
+                    let last_unordered = !current && progress.unordered() && progress.racer.passed + 1 == n && progress.racer.laps_left < 2;
+                    let kind = progress.race_type;
+                    if kind == 16 || kind == 20 || last_unordered || (current && (kind == 18 || kind == 13 || 0 < progress.racer.laps_left)) {
+                        *part = markers::Part { state: 2, timer: 0.0 };
+                    }
+                }
+            }
+            for e in &events {
+                if let race::Event::Checkpoint(k) = e {
+                    if let Some(part) = self.marker_parts.get_mut(*k) {
+                        if part.state != 3 {
+                            *part = markers::Part { state: 1, timer: 0.0 };
+                        }
+                    }
+                }
+            }
+            for part in &mut self.marker_parts {
+                part.update(dt.min(PHYSICS_DT));
+            }
             for e in events {
                 log::info!("race {:.2} s: {e:?}", clock.time);
                 // FUN_003F3DC8: a `RespawnAllowed` checkpoint moves the player's respawn point there (car +0x80 =
@@ -1394,6 +1451,38 @@ impl Game {
             && let Some(transforms) = props.update(world)
         {
             renderer.set_instances(queue, id, &transforms);
+        }
+        // Checkpoint markers (FUN_003CB6E8's flare part): hidden markers get a zero matrix; the colour multiplier is
+        // the style's `m_smoke1Color` (GS scale: ·255/128) with alpha × the part alpha × the distance fade (GU-48).
+        if let Some((progress, _)) = &self.race {
+            let camera = view.inverse().w_axis.truncate();
+            let n = progress.checkpoints.len();
+            let mut mats = vec![vec![glam::Mat4::ZERO; n]; 3];
+            let mut cols = vec![vec![[0.0f32; 4]; n]; 3];
+            for (k, cp) in progress.checkpoints.iter().enumerate() {
+                let Some(part) = self.marker_parts.get(k) else { continue };
+                if part.state == 3 {
+                    continue;
+                }
+                let f = markers::distance_fade(cp.position.distance_squared(camera));
+                let p = markers::place(&self.marker_style, cp.position, cp.height, camera, part.alpha());
+                let s = self.marker_style.smoke1;
+                let c = [s.x * 255.0 / 128.0, s.y * 255.0 / 128.0, s.z * 255.0 / 128.0, s.w * p.alpha * f];
+                for (slot, m) in [p.flare, p.top, p.short].into_iter().enumerate() {
+                    if let Some(m) = m {
+                        mats[slot][k] = m;
+                        cols[slot][k] = c;
+                    }
+                }
+            }
+            for (slot, (scene, id)) in self.marker_models.iter().enumerate() {
+                let Some(id) = id else { continue };
+                let per = scene.instances.len() / n.max(1);
+                let base: Vec<glam::Mat4> = scene.instances[..per].iter().map(|i| i.transform).collect();
+                let m: Vec<glam::Mat4> = mats[slot].iter().flat_map(|m| base.iter().map(move |b| *m * *b)).collect();
+                let c: Vec<[f32; 4]> = cols[slot].iter().flat_map(|c| std::iter::repeat_n(*c, per)).collect();
+                renderer.set_instances_colored(queue, *id, &m, &c);
+            }
         }
         if let Some(t) = &self.trains {
             for (i, m) in t.models.iter().enumerate() {
