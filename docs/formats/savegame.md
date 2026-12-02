@@ -45,8 +45,12 @@ FUN_002359B8(index, buffer, size) queues a write (module state 40), FUN_00235A18
 (and `icon.sys`, 964 bytes from 0x70F460, with FUN_00237A60 at 0x236064).
 - **The career save** (0x1B03E4, after SaveCareerData's submit): file index 0 (`/<dir>/<dir>`), the manager's buffer
   at +0x10, **0x18AD4 = 101,076 bytes**.
-- **A second file** (0x1B0EEC): index 1 (`file01`), 16,506 bytes from 0x6BEC88 (its owner not identified yet; the
-  race-editor save or the options are candidates). Reads mirror these at 0x1AFE78, 0x1B0868, 0x1B08A4, 0x1B1184.
+- **`file01` = the race editor's user races** (0x1B0EEC, the SaveRaceEditorData state machine FUN_001B0CB0, states
+  0x79..0x7E, log "saving race editor data"): 16,506 bytes from 0x6BEC88 = a 6-byte header (u16 version 5, u16 record
+  size 0xDC, u16 1; FUN_00315D00) + **75 records of 0xDC (220) bytes**: +0x00 the name (18 bytes; the defaults are
+  formatted from 0x64C363.. in groups of 15 per city), +0x12 the city (0, 1, 2 by group), +0x13..+0x18 bytes,
+  +0x1A 0xC0 bytes (the race's layout data, race.md "Race editor"), +0xDA a flag (1 when the slot is cleared,
+  FUN_0031AEB8). A 76th record at 0x6C2D08 lies past the saved range (a scratch slot). Reads mirror these at 0x1AFE78, 0x1B0868, 0x1B08A4, 0x1B1184.
 
 **The career file layout** (filled by the SaveCareerData state machine FUN_001B0140, state 0x68; offsets in the file,
 which is the buffer at manager +0x10):
