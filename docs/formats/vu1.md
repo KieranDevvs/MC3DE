@@ -81,6 +81,9 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
   - colour mask 0x84 = 7 (RGB written, framebuffer alpha kept).
 
   All passes share this state; only TEX0 / TEX1 / CLAMP / MIPTBP1 change.
+- **Parameter values:** every car pack's registry nodes ({next, name, value}, FUN_002B3290) hold the class defaults
+  (EnvScale 0, FresnelMin 0.2, FresnelMax 0.9, FresnelScale 0.99), so pass 1's texgen is the clip-space normal
+  alone, a sphere map.
 - **The two texgen sets, exactly** (0xA5..0xD9, one vertex): clip = M(20..23)·position; n = normal / 128;
   n_c = (x, y, w) of the clip matrix applied to (n, 0) (columns vf1..vf3, `mulax.xyw`), and n_c.z := 1.
   Set 1 (pass 1) = `CarPaintEnvScale` · clip.xy + n_c.xy; set 2 (pass 3) = 0.2 · clip.xy + n_c.xy (I = 0.2).
