@@ -112,7 +112,10 @@ car's matrix position (FUN_0051B808 → +0x34) and the racer records (race +0x98
   checkpoints (+0x131, default 1; no shipped race sets `RespawnAllowed`) with a player in that slot, the player
   car's respawn point moves there: FUN_005611D8 stores the checkpoint position (+0x110) at car +0x80..+0x88, and the
   angles car +0x8C..+0x94 = (0, the car matrix's yaw from FUN_0023FB18 with order "zxy" (0x661EB0), 0), which
-  FUN_0051B618 / FUN_002DCFD8 use to place the car on a reset.
+  FUN_0051B618 / FUN_002DCFD8 use to place the car on a reset. FUN_002DCFD8 (place the car at +0x80 / +0x8C) has two callers: the
+  player reset FUN_00513758 (player vtable 0x634AC8 slot +0x24; no static call site found, so it is reached
+  indirectly) and FUN_0051B618 / FUN_0051B718 (the reset-point placement, also used by the opponents' reset
+  FUN_0051B790 → FUN_00402F08). FUN_003DC558 lays out the multi-player start grid (2.5 m across, 6 m back per row).
 - Lap FUN_003F3608 (base; circuit FUN_003F24C0, others FUN_003F7F30 / FUN_003F8980 wrap it): nothing when laps
   remaining (+0x14) < 1; lap time +0x20 = time − lap start (+0x18), remaining − 1, lap start = time, best lap
   +0x24 (−1 = none) kept; with laps left the lap progress resets (FUN_003D15B0: next 0, counts 0, both bit sets
