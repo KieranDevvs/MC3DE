@@ -39,7 +39,8 @@ via the table at 0x615BE8: 0 speedometer, 1 localMap, 2 globalMap, 3 rearviewMir
 | +0x58 | | 5 |
 | +0x20 / +0x38 / +0x68 / +0x70 | | 9 / 8 / 6 / 7 |
 
-Per-frame draw (0x2724D4..0x27266C, each element's vt+0x30): +0x40, +0x44, +0x48, +0x4C, +0x54, +0x58, +0x5C,
+Per-frame draw (0x272478..0x27266C, each element's vt+0x30): after FUN_0052F678 and the +0x90 branch (FUN_0029C2D0
+on +0x0C / +0x10), the damage meter +0x3C, then +0x24, then +0x40, +0x44, +0x48, +0x4C, +0x54, +0x58, +0x5C,
 tachometer +0x2C, +0x30, gear +0x34, speedometer +0x28, +0x60, +0x64, local map +0x18, then +0x50 (FUN_00296390),
 +0x38 (if set), +0x1C, and +0x68 / +0x70 (+0x68 only when FUN_004B7218).
 
@@ -59,6 +60,22 @@ tachometer +0x2C, +0x30, gear +0x34, speedometer +0x28, +0x60, +0x64, local map 
 
 The engine (hud.rs) lays the HUD out in the 512x448 frame and stretches it to the window, as the PS2 output is
 stretched to the display.
+
+## Damage meter (manager +0x3C; setup FUN_00275210, draw FUN_002753E8, segment FUN_00275768)
+
+- Instance `damagemeter_<p>_player_game-player_<n>.huddamage` (PosX/PosY, anchor 0), shared
+  `damagemeter.huddamageshared` (object at DAT_0062588C, registration FUN_00275D90: BlinkThreshold +0x10, BlinkRate
+  +0x14, FirstPiePieceStartAngle +0x18, PiePieceAngle +0x1C, RegularColor +0x20, DialTexture +0x30: Segment_Witdth,
+  Segment_Height, Segment_X, Segment_Y, Center_X, Center_Y), scale `damagemeter_views_<n>` (DAT_00625898 +0x10; no
+  `_views_1` file exists, so one player keeps the constructor's 1.0, FUN_00276010). Texture `hud_damage_ring` (32×16).
+- f = min(damage object +0x24 / vehDamage MaxDamage, 1) of the viewport's player car (+0x24 is set with +0x28 by the
+  result handler FUN_002D49D8). Alpha a = RegularColor.a below BlinkThreshold, else
+  |(RegularColor.a − 0.2)·sin(clock·f·BlinkRate)| + 0.2 (clock DAT_0070E524). Eleven segments i = 0..10 at angle
+  FirstPiePieceStartAngle + i·PiePieceAngle (degrees), colour RegularColor with alpha a when i / 11 < f, else 0.
+- A segment (FUN_00275768) is one quad strip: positions (X + H, Y), (X + H, Y + W), (X, Y), (X, Y + W) × scale with
+  UVs (X + W, Y + H), (X, Y + H), (X + W, Y), (X, Y) / texture size (W / H / X / Y the DialTexture Segment fields),
+  transformed by T(−Center·scale) · R(angle) · T(Pos) (FUN_0023F838 rows (c, s, 0), (−s, c, 0)). Normal alpha blend.
+  Ported (`hud.rs` `DamageRing`).
 
 ## Tachometer (hudDamage; setup FUN_00298A78, draw FUN_00298E28)
 

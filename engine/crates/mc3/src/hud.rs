@@ -73,6 +73,88 @@ struct Gauge {
     rot_center: (f32, f32),
 }
 
+/// The damage meter (hudDamageMeter, manager +0x3C, anchor 0; setup FUN_00275210, draw FUN_002753E8): eleven
+/// `hud_damage_ring` segments around the dial centre. Segment i (angle FirstPiePieceStartAngle + i·PiePieceAngle)
+/// shows with alpha a when i / 11 < f (f = the car's damage fraction, clamped to 1), else alpha 0; a is
+/// RegularColor.a below BlinkThreshold, else |(RegularColor.a − 0.2)·sin(clock·f·BlinkRate)| + 0.2. A segment is the
+/// quad whose corners are (Segment_X + Segment_Height, Segment_Y), (… , Segment_Y + Segment_Witdth), … with the UVs
+/// of the Witdth × Height texel rectangle (FUN_00275768: the texels lie on their side), times the view scale, moved by
+/// −Center·scale, turned by the angle (FUN_0023F838: x' = x·cos − y·sin) and placed at the element's position.
+struct DamageRing {
+    texture: UiTexture,
+    size: (f32, f32),
+    pos: (f32, f32),
+    scale: f32,
+    blink_threshold: f32,
+    blink_rate: f32,
+    start_angle: f32,
+    step_angle: f32,
+    color: [f32; 4],
+    /// Segment_Witdth, Segment_Height, Segment_X, Segment_Y, Center_X, Center_Y (shared +0x30..+0x44).
+    seg: [f32; 6],
+}
+
+impl DamageRing {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Result<DamageRing> {
+        let dir = tune_dir.join("hud").join("dynamic");
+        let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
+        let hud = tune("hud_1_player_game-player_0.hudhud")?;
+        let inst = tune("damagemeter_1_player_game-player_0.huddamage")?;
+        let shared = tune("damagemeter.huddamageshared")?;
+        // `damagemeter_views_1` does not exist: the views object keeps its constructor scale 1.0 (FUN_00276010).
+        let scale = Tune::load(dir.join("damagemeter_views_1.huddamagesharednumviewports")).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
+        let png = hud_dir.join("hud_damage_ring.png");
+        let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let (w, h) = img.dimensions();
+        let (ax, ay) = anchor(&hud, "speedometer");
+        let c: Vec<f32> = shared.get("RegularColor").map(|v| v.iter().map(|x| x.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
+        let td = |k: &str| shared.f32(&format!("DialTexture.{k}"), 0.0);
+        Ok(DamageRing {
+            texture: ui.add_texture(device, queue, w, h, &img),
+            size: (w as f32, h as f32),
+            pos: (ax + inst.f32("PosX", 0.0), ay + inst.f32("PosY", 0.0)),
+            scale,
+            blink_threshold: shared.f32("BlinkThreshold", 0.0),
+            blink_rate: shared.f32("BlinkRate", 0.0),
+            start_angle: shared.f32("FirstPiePieceStartAngle", 0.0),
+            step_angle: shared.f32("PiePieceAngle", 0.0),
+            color: [c.first().copied().unwrap_or(1.0), c.get(1).copied().unwrap_or(1.0), c.get(2).copied().unwrap_or(1.0), c.get(3).copied().unwrap_or(1.0)],
+            seg: [td("Segment_Witdth"), td("Segment_Height"), td("Segment_X"), td("Segment_Y"), td("Center_X"), td("Center_Y")],
+        })
+    }
+
+    /// `damage`: the damage object's +0x24 / vehDamage MaxDamage; `clock`: the game clock (DAT_0070E524).
+    fn draw(&self, sx: f32, sy: f32, damage: f32, clock: f32, out: &mut Vec<Sprite>) {
+        let f = damage.min(1.0);
+        let a0 = self.color[3];
+        let alpha = if f < self.blink_threshold { a0 } else { ((a0 - 0.2) * (clock * f * self.blink_rate).sin()).abs() + 0.2 };
+        let [sw, sh, x, y, cx, cy] = self.seg;
+        let (tw, th) = self.size;
+        let s = self.scale;
+        let (u0, u1, v0, v1) = (x / tw, (x + sw) / tw, y / th, (y + sh) / th);
+        for i in 0..11 {
+            if !((i as f32) / 11.0 < f) {
+                continue;
+            }
+            let (sn, cs) = (self.start_angle + i as f32 * self.step_angle).to_radians().sin_cos();
+            let place = |px: f32, py: f32| {
+                let (dx, dy) = (px * s - cx * s, py * s - cy * s);
+                [(dx * cs - dy * sn + self.pos.0) * sx, (dx * sn + dy * cs + self.pos.1) * sy]
+            };
+            // FUN_00275768's strip order: (X+H, Y) uv (u1, v1), (X+H, Y+W) (u0, v1), (X, Y) (u1, v0), (X, Y+W) (u0, v0).
+            let corners = [place(x + sh, y), place(x + sh, y + sw), place(x, y), place(x, y + sw)];
+            out.push(Sprite {
+                texture: self.texture,
+                dst: [0.0; 4],
+                uv: [u1, v1, u0, v0],
+                color: [self.color[0], self.color[1], self.color[2], alpha],
+                corners: Some(corners),
+                mask: None,
+            });
+        }
+    }
+}
+
 /// Field names of one gauge class.
 struct GaugeKeys {
     inst: &'static str,
@@ -487,6 +569,9 @@ pub struct HudInput {
     pub vehicle: String,
     /// Seconds since the last HUD draw (the game draws at 60 Hz; per-draw smoothing is scaled to it).
     pub dt: f32,
+    /// The car's damage fraction (damage object +0x24 / vehDamage MaxDamage) and the game clock, for the damage meter.
+    pub damage: f32,
+    pub clock: f32,
 }
 
 pub struct Hud {
@@ -496,6 +581,7 @@ pub struct Hud {
     classes: std::collections::HashMap<String, usize>,
     gear: Option<Gear>,
     local_map: Option<LocalMap>,
+    damage_ring: Option<DamageRing>,
 }
 
 impl Hud {
@@ -510,7 +596,8 @@ impl Hud {
             .map(|t| vehicle_classes(&t))
             .map_err(|e| log::warn!("vehicle.lst: {e}"))
             .unwrap_or_default();
-        Hud { speedometer, tachometer, gear, local_map, classes }
+        let damage_ring = DamageRing::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("damage meter: {e:#}")).ok();
+        Hud { speedometer, tachometer, gear, local_map, classes, damage_ring }
     }
 
     /// Sprites for a `width` x `height` window, in the HUD manager's per-frame draw order (each element's vt+0x30,
@@ -518,6 +605,10 @@ impl Hud {
     pub fn sprites(&self, width: f32, height: f32, car: HudInput) -> Vec<Sprite> {
         let mut out = Vec::new();
         let (sx, sy) = (width / FRAME_W, height / FRAME_H);
+        // The per-frame draw starts with the damage meter (+0x3C at 0x2724AC), before +0x24 and the +0x40.. list.
+        if let Some(r) = &self.damage_ring {
+            r.draw(sx, sy, car.damage, car.clock, &mut out);
+        }
         if let Some(g) = &self.tachometer {
             // FUN_00298A78: dial by max RPM ≤ 7000 → hud_tac_1, ≤ 9000 → _2, ≤ 10000 → _4, else _3 (vehicle class 6,
             // `sportbike`, forces 12000: FUN_004B21C0 on the vehicle.lst table DAT_006E0170). The needle fraction is ω/ωmax (FUN_002628F8 / FUN_00262830), unclamped.

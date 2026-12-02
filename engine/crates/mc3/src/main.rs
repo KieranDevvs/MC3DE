@@ -1912,6 +1912,8 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
         input.omega_max = s.engine.omega_max;
         input.gear = s.trans.gear as i32;
     }
+    input.damage = c.health.as_ref().map_or(0.0, |h| h.fraction());
+    input.clock = game.clock;
     hud.sprites(width as f32, height as f32, input)
 }
 
