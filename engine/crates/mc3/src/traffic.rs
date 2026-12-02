@@ -33,6 +33,9 @@ const ROAD_DENSITY: f32 = 0.08;
 /// of the routing cells within this radius of the focus, and cars beyond the despawn radius are removed.
 const SPAWN_RADIUS: f32 = 275.0;
 const DESPAWN_RADIUS: f32 = 350.0;
+/// Circles 1 and 2 sit 1.5 (0x61B16C) × region +8 ahead of the view (FUN_00500EA8 / FUN_00501080); the per-frame view
+/// update at 0x317EA4 passes +8 = 50, so 75 m ahead along the view's forward (local −z).
+const VIEW_AHEAD: f32 = 1.5 * 50.0;
 
 pub struct TrafficModel {
     pub name: String,
@@ -169,7 +172,9 @@ impl CityTraffic {
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
     /// car's position, an obstacle for spawning.
-    pub fn tick(&mut self, dt: f32, focus: Vec3, player: Option<Vec3>) {
+    pub fn tick(&mut self, dt: f32, focus: Vec3, forward: Vec3, player: Option<Vec3>) {
+        let ahead = Vec3::new(forward.x, 0.0, forward.z).try_normalize().unwrap_or(Vec3::ZERO);
+        let focus = focus + ahead * VIEW_AHEAD;
         self.accumulator = (self.accumulator + dt).min(0.25);
         while self.accumulator >= STEP {
             self.accumulator -= STEP;
@@ -599,7 +604,7 @@ mod tests {
         assert!(!t.models.is_empty());
         let focus = t.graph.edge_point(t.graph.roads.iter().find(|r| r.kind == 0 && !r.edges.is_empty()).unwrap().edges[0], 0.5);
         for _ in 0..600 {
-            t.tick(STEP, focus, None);
+            t.tick(STEP, focus, Vec3::ZERO, None);
         }
         eprintln!("active {} of {}", t.active_cars(), t.cars.len());
         for c in t.cars.iter().filter(|c| c.active).take(5) {

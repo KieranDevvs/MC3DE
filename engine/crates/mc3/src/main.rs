@@ -923,11 +923,17 @@ impl Game {
             t.tick(dt);
         }
         if let Some(t) = &mut self.traffic {
+            // The view: the player car (its forward is model −z) or the fly camera (GU-38: which matrix the game's
+            // view update uses is not identified).
             let car = match (&self.world, &self.car) {
-                (Some(w), Some(c)) => Some(w.physics.bodies[c.chassis].translation()),
+                (Some(w), Some(c)) => {
+                    let b = &w.physics.bodies[c.chassis];
+                    Some((b.translation(), *b.rotation() * -Vec3::Z))
+                }
                 _ => None,
             };
-            t.tick(dt, car.unwrap_or(self.fly.position), car);
+            let (focus, forward) = car.unwrap_or((self.fly.position, self.fly.forward()));
+            t.tick(dt, focus, forward, car.map(|c| c.0));
         }
         if let Some(d) = &mut self.debris {
             // The player car drives the range test and kicks debris up; without one, the fly camera's position.

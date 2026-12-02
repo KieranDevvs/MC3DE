@@ -361,7 +361,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       the 39 models without a `whl_l0` bone the game reads +0x370 / +0x374 uninitialised; the port uses 0 (no axle
       offset, no wheel phase); the 18-wheeler trailer scaling is not applied; the near-view road list (graph +0x5C object: roads whose bounding
       circle overlaps circle 1 of a view region, traffic.md "Spawn road lists"; the regions' radii are not traced)
-      uses the traced default radii (FUN_00500E50: spawn circle 1 = 275 m, despawn outside circle 2 = 350 m, FUN_0022EA50) but centres them on the focus (the −1.5 × region +8 look-ahead offset and the per-mode radii from 0x502D80 are not applied) and takes the roads from the routing cells; the
+      uses the traced default radii (FUN_00500E50: spawn circle 1 = 275 m, despawn outside circle 2 = 350 m, FUN_0022EA50) centred 75 m ahead of the view (1.5 × region +8 = 50 from the per-frame view update 0x317EA4; the view is the player car or fly camera, the game's view matrix not identified); the mode presets (FUN_00502D78 callers: 145/175/210, 125/175/310, 55/105/120 by city index when a mode +4 = 7, 45/95/100, 135/175/210) are not applied and takes the roads from the routing cells; the
       obstacle is the nearest traffic car ahead on the same or next edge (FUN_002251B0 untraced); spawn clearance
       is straight-line to the player and other cars (the along-edge measure and FUN_0023D898 sweep not ported; the
       view test of FUN_0021BC88 not ported); the run-time edge count is one per car (edge +0x06 counts × 10 in the
