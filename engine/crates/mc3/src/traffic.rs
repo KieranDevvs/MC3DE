@@ -19,6 +19,7 @@ const ACCEL: f32 = 2.68224; // DAT_006B9EC4 (6 mph/s)
 const BRAKE_THRESHOLD: f32 = -1.78816; // DAT_006B9EC8 (−4 mph/s)
 const MAX_DECEL: f32 = -35.7632; // DAT_006B9ECC (−80 mph/s)
 const STOP_RANGE: f32 = 20.0; // 0x6157F8
+const CORRIDOR_MARGIN: f32 = 0.2; // DAT_006B9EB8
 /// The packed manager's fields (`<city>_traffic.pck`, identical in all four cities).
 const SPAWN_STEP_M: f32 = 10.0; // +0x60
 const ACTIVE_LIMIT_ONE_PLAYER: usize = 1000; // +0x68
@@ -47,6 +48,9 @@ pub struct TrafficModel {
     front: f32,
     radius: f32,
     axle: f32,
+    /// +0x264 / +0x268.
+    half_width: f32,
+    half_length: f32,
     /// The `.vehicle` tune's `SpeedCoeff` (pool +0x8C); 1 without a tune (Tokyo's va_bus_t, GU-38).
     speed_coeff: f32,
     /// Pool size (density column 1) and the first slot of the pool.
@@ -156,7 +160,7 @@ impl CityTraffic {
             cars.extend((0..size).map(|_| Car { pool, offset: rand.next01(), ..Default::default() }));
             let (half_length, half_width) = ((hi.z - lo.z) * 0.5, (hi.x - lo.x) * 0.5);
             let radius = (half_length * half_length + half_width * half_width).sqrt();
-            models.push(TrafficModel { name: row.name.clone(), scene, base, id: None, front: -lo.z, radius, axle, speed_coeff, size, first_slot });
+            models.push(TrafficModel { name: row.name.clone(), scene, base, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size, first_slot });
         }
         let edge_cars = vec![0; graph.edges.len()];
         let signal_state = graph.signals.iter().map(|s| s.state).collect();
@@ -424,19 +428,40 @@ impl CityTraffic {
             self.remove(i);
             return;
         }
-        let (edge, next, pool) = (self.cars[i].edge, self.cars[i].next, self.cars[i].pool);
+        let pool = self.cars[i].pool;
         let radius = self.models[pool].radius;
         let mut braking = false;
-        // GU-38: the obstacle is the nearest traffic car ahead on the same or the next edge (FUN_002251B0 untraced).
+        // FUN_00225450: corridor half-width w = pool +0x264 + 0.2, range L = 3 + pool +0x260 + v² / (2 · 35.7632) + 5
+        // (at most 40 m); the direction is towards FUN_00226730's look-ahead point (GU-38: the car's heading here).
+        // FUN_00225648 / FUN_002251B0: the nearest object within 5 m in height whose forward distance f along the
+        // direction is below L and whose lateral offset is below w + its oriented half extents across the direction;
+        // the braking distance is f.
         let pos = self.cars[i].position;
-        let head = self.cars[i].heading;
-        let obstacle = self
-            .cars
-            .iter()
-            .enumerate()
-            .filter(|(j, c)| *j != i && c.active && (c.edge == edge || Some(c.edge) == next) && (c.position - pos).dot(head) > 0.0)
-            .map(|(_, c)| (c.position.distance_squared(pos), self.models[c.pool].radius))
-            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let dir = Vec3::new(self.cars[i].heading.x, 0.0, self.cars[i].heading.z).try_normalize().unwrap_or(Vec3::Z);
+        let v = self.cars[i].speed;
+        let m = &self.models[pool];
+        let w = m.half_width + CORRIDOR_MARGIN;
+        let range = (GAP_MARGIN + m.front + v * v * -0.5 / MAX_DECEL + 5.0).min(40.0);
+        let mut best = range * range;
+        let mut obstacle: Option<(f32, f32)> = None;
+        for (j, c) in self.cars.iter().enumerate() {
+            if j == i || !c.active || (c.position.y - pos.y).abs() >= 5.0 {
+                continue;
+            }
+            let (dx, dz) = (c.position.x - pos.x, c.position.z - pos.z);
+            let f = dx * dir.x + dz * dir.z;
+            if f <= 0.0 || f * f >= best {
+                continue;
+            }
+            let om = &self.models[c.pool];
+            let side = Vec3::new(-c.heading.z, 0.0, c.heading.x);
+            let along = (dir.x * side.x + dir.z * side.z).abs() * om.half_length;
+            let across = (dir.z * side.x - dir.x * side.z).abs() * om.half_width;
+            if (dz * dir.x - dx * dir.z).abs() < w + along + across {
+                best = f * f;
+                obstacle = Some((best, om.radius));
+            }
+        }
         if let Some((d2, r)) = obstacle {
             let v = self.cars[i].speed;
             if v > 0.0 {

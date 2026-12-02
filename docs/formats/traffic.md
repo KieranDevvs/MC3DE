@@ -217,6 +217,18 @@ active-car limit is 1000 with one player (in effect the pools, 33–51 cars) and
 0 None, 1 Low, 2 Medium, 3 High, 4 Default; `.rinf` race files carry `AmbientDensity` (parsed at 0x4B8244); how
 they reach the spawner is not traced.
 
+## Obstacles (traced 2026-12-02)
+
+**FUN_00225450** (look-ahead): the direction is normalised (FUN_00226730's point − the car's position +0xD4); the
+corridor half-width w = pool +0x264 + 0.2 (DAT_006B9EB8); the range L = 3.0 + pool +0x260 + v² / (2 · 35.7632) + 5,
+capped at 40, and the grid is searched along the direction (FUN_004FF1D8 beyond 20 m, else FUN_004FF370 around the
+car). **FUN_00225648** keeps the last obstacle (+0xC4) while still accepted, else takes the accepted object with the
+smallest distance, starting from L². **FUN_002251B0(w, car, dir, object, best):** objects of type 3 are ignored (type
+4 only counts with car +0xB4's +4 → +0x84 set); the object must be within 5 m in height, ahead (f = (dx, dz) · dir > 0)
+with f² < best, and laterally within w + |dir · side| · e0 + |dir × side| · e1, where side is the object's +0x18
+axis and (radius, e0, e1) come from its vt+0x14 (for a traffic car the half length and half width); then best = f².
+The braking step uses that f and the radius.
+
 ## Spawn road lists (the graph's +0x5C object, traced 2026-12-02)
 
 The object (constructor FUN_004FFB80, vtable 0x634930) holds 8 **view regions** at +0x10 (0xC each, constructor
