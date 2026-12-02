@@ -504,6 +504,8 @@ struct Game {
     car_dents: [f32; 16],
     /// The player's special-ability gauge (player +0xEC), by the car's vehicle class.
     ability: Option<ability::Gauge>,
+    /// DAT_00614434, the time warp applied to the next frame's step.
+    time_scale: f32,
     /// The car's paint job, its paint map without lights (PS2 units) and the map's texture index in the car scene.
     car_paint: Option<(mc3_assets::paint::PaintJob, Vec<u8>, usize)>,
     /// The playing cutscene (F-51); it drives the camera until its `ENDSCENE`.
@@ -600,6 +602,7 @@ impl Game {
             rig_params: None,
             car_dents: [args.dent.unwrap_or(0.0); 16],
             ability: args.car.as_deref().and_then(|c| load_ability(args.tune.as_deref(), c)),
+            time_scale: 1.0,
             car_paint: None,
             cutscene: None,
             race: None,
@@ -1210,6 +1213,11 @@ impl Game {
     /// Advances the simulation by `dt` seconds of real time in fixed physics steps.
     fn tick(&mut self, controls: Controls, dt: f32) {
         self.frame_dt = dt;
+        // App_UpdateWorld: the step is the real frame time (DAT_00618E54) × DAT_00618E50 = clamp(DAT_00614434, 0, 1)
+        // in 1/65535 steps, the time warp the player update left last frame (FUN_00511FC0); the game clock and the
+        // simulation run on the scaled step (DAT_00618E20).
+        let real_dt = dt;
+        let dt = dt * ((self.time_scale.clamp(0.0, 1.0) * 65535.0) as u32 as f32 / 65535.0);
         self.clock += dt;
         if controls.lookback != self.looking_back {
             self.look_back(controls.lookback);
@@ -1231,7 +1239,10 @@ impl Game {
                 ground_ratio: down as f32 / total as f32,
                 burnout: car.arcade.as_ref().is_some_and(|a| 0.0 < a.burnout) && car.sim.as_ref().is_some_and(|s| 0.0 < s.inputs.handbrake),
             };
-            g.update(&state, dt);
+            g.update(&state, dt, real_dt);
+            // FUN_00511FC0: DAT_00614434 = min(ability warper +0x134, warpers +0x298 / +0x2DC); the explosion and
+            // look-back warpers (`tune/vehicle/{explosion,lookback}.timewarper`) are not ported, so they stay at 1.
+            self.time_scale = g.warper.scale.min(1.0);
         }
         if controls.cam_up && !self.looking_back {
             self.next_camera();

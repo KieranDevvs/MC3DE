@@ -139,6 +139,15 @@ the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle,
   from + (to − from)·sin(blend·π/2), elapsed past `m_rSlowMotionDuration` stops a held warp, a finished blend moves
   rising → held, falling → off.
 
+**Time scale.** The player update FUN_00511FC0 runs the gauge (FUN_00511F98 → FUN_00510500), updates two more
+warpers (player +0x284 and +0x2C8, initialised with the component by FUN_00513758) and sets DAT_00614434 = min(player
++0x134 = the ability warper's scale, +0x298, +0x2DC). The next frame App_UpdateWorld sets DAT_00618E50 =
+clamp(DAT_00614434, 0, 1) in 1/65535 steps (recorded for replays by FUN_00430318) and the frame step FUN_00433440
+makes DAT_00618E54 the real frame time and DAT_00618E20 / the game clock DAT_0070E524 advance by DAT_00618E54 ×
+DAT_00618E50. So an active Zone slows the whole game to `m_rSlowMotionTimeWarp` (0.239) while its gauge, draining by
+the slowed step, lasts about four times longer in real time. Ported: the engine scales its step (clock and physics)
+the same way; the other two warpers are not ported (scale 1).
+
 ## Which ability a car gets
 
 The vehicle setup at 0x51038C asks three predicates of the car's vehicle-class entry (DAT_006E0170, stride 0x1C, built

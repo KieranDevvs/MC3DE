@@ -395,18 +395,19 @@ impl Gauge {
         }
     }
 
-    /// FUN_00510500, once a frame (`dt` = DAT_00618E20; the blends use DAT_00618E54, taken as the same dt, GU-52).
-    pub fn update(&mut self, car: &CarState, dt: f32) {
+    /// FUN_00510500, once a frame: `dt` = DAT_00618E20 (the time-warped step), `real_dt` = DAT_00618E54 (the frame
+    /// time) for the active blend, the warper and Agro's timer.
+    pub fn update(&mut self, car: &CarState, dt: f32, real_dt: f32) {
         self.last_speed = car.speed;
         // The active blend.
         if self.state == 3 {
-            self.blend = (self.blend + dt / self.tune.in_time).min(1.0);
+            self.blend = (self.blend + real_dt / self.tune.in_time).min(1.0);
         } else {
-            self.blend = (self.blend - dt / self.tune.out_time).max(0.0);
+            self.blend = (self.blend - real_dt / self.tune.out_time).max(0.0);
         }
         match self.kind {
             Kind::Zone => {
-                self.warper.update(&self.tune.warp.clone(), dt);
+                self.warper.update(&self.tune.warp.clone(), real_dt);
                 if self.warper.state == 1 && self.state == 3 {
                     self.set_state(0);
                 }
@@ -420,9 +421,9 @@ impl Gauge {
                         self.rate = 0.0;
                     }
                 }
-                self.warper.update(&self.tune.warp.clone(), dt);
+                self.warper.update(&self.tune.warp.clone(), real_dt);
                 if self.warp_timer != 0.0 {
-                    self.warp_timer -= dt;
+                    self.warp_timer -= real_dt;
                     if self.warp_timer < (self.tune.max_time_warp_duration - self.tune.time_warp_start).abs() {
                         self.warper.start(&self.tune.warp.clone());
                     }
@@ -508,7 +509,7 @@ mod tests {
         let fast = CarState { speed: t.threshold_speed + 5.0, ..Default::default() };
         // 0.07 per second: a charge after about 14.3 s above ThresholdSpeed.
         for _ in 0..(15.0 * 60.0) as usize {
-            g.update(&fast, 1.0 / 60.0);
+            g.update(&fast, 1.0 / 60.0, 1.0 / 60.0);
         }
         assert_eq!(g.charges, 1);
         assert_eq!(g.state, 1);
@@ -517,10 +518,34 @@ mod tests {
         assert_eq!(g.warper.state, 0);
         // Active: the value drains at DecreaseRateWhenActive (−0.95/s), so the ability ends after about a second.
         for _ in 0..90 {
-            g.update(&fast, 1.0 / 60.0);
+            g.update(&fast, 1.0 / 60.0, 1.0 / 60.0);
         }
         assert_ne!(g.state, 3);
         assert!(g.blend < 1.0);
+    }
+
+    #[test]
+    fn zone_warps_time() {
+        let Some(t) = tune("zone.specialability") else { return };
+        let mut g = Gauge::new(Kind::Zone, t.clone(), true);
+        g.charges = 1;
+        g.toggle();
+        let fast = CarState { speed: t.threshold_speed + 5.0, ..Default::default() };
+        // Rising at m_rRiseScaleTimeWarp (≈ 2/s): held at m_rSlowMotionTimeWarp after about half a second of real time.
+        let mut scale = 1.0;
+        for _ in 0..40 {
+            g.update(&fast, scale / 60.0, 1.0 / 60.0);
+            scale = g.warper.scale.min(1.0);
+        }
+        assert_eq!(g.warper.state, 3);
+        assert!((scale - t.warp.time_warp).abs() < 1e-4, "{scale}");
+        // The value drains by the warped step, so Zone lasts longer in real time; when it ends the warp falls back.
+        for _ in 0..600 {
+            g.update(&fast, scale / 60.0, 1.0 / 60.0);
+            scale = g.warper.scale.min(1.0);
+        }
+        assert_ne!(g.state, 3);
+        assert_eq!(scale, 1.0);
     }
 
     #[test]

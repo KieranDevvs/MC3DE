@@ -395,11 +395,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       255 / 128. The player car's rig is FUN_00258750(`mAmbientVehicleModifier` (manager +0x90 = parFileIO +0x50),
       manager, rig, car, 3) (0x22B7E8). The engine computes it each frame (`Frame::car_rig`) and lights the carpaint
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
-- [ ] GU-52 Ability gauge timing (`mc3::ability`, X-10): the update runs once per rendered frame with the frame dt
-      for both DAT_00618E20 (its argument) and DAT_00618E54 (the blends and the warper), whose difference (game vs
-      real time under a time warp) is not traced; the gauge runs before the frame's physics steps; the Zone warper's
-      scale is computed but not applied to the clock; the camera FOV / distance values are computed but not fed to the
-      chase camera; Agro's timer and Roar's drift test use the engine body's velocity and the ported wheel contacts.
+- [ ] GU-52 Ability gauge timing (`mc3::ability`, X-10): the update runs once per rendered frame before the frame's
+      physics steps (the game's player update order against the car step is not traced); the warp scale now slows the
+      engine's clock and physics as App_UpdateWorld does, but the game's 1/60 s cap and catch-up sub-steps are the
+      engine's fixed-step accumulator instead; the explosion / look-back warpers (+0x284 / +0x2C8) are not ported;
+      the camera FOV / distance values are computed but not fed to the chase camera; Agro's timer and Roar's drift test use the engine body's velocity and the ported wheel contacts.
 - [ ] GU-51 Collision damage inputs (`Car::collide`, F-17): the summed impulse is Rapier's pair impulse after the
       step (the game's FUN_004A3B30 runs inside its contact callback); the upward-part exclusion assumes the owner
       +0x28 record's +0x12 / +0x10 flags and argument 7 are clear; a dynamic other body with zero mass in the engine
@@ -950,7 +950,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the car +0x180 object's update FUN_002DA5C0 (timed push along the car, camera value) and the zone-meter HUD
       keys (player +0x118 / +0x11C / +0xFC, Flash clips) are traced, abilities.md; the gauge (player +0xEC: fill by speed /
       drift / strikes, charges, IN_ZONE activation, time warper, camera blend) is traced and ported (`mc3::ability`,
-      abilities.md "Gauge"; GU-52); open: the effects (Zone time scale, Agro strikes, Roar shockwave), strike sources,
+      abilities.md "Gauge"; GU-52), with Zone's time warp slowing the game step ("Time scale"); open: the Agro strike
+      mode and Roar shockwave / push, strike sources,
       the HUD clips;
       nitrous / slipstream: vehicle-physics.md "Nitrous"; two-wheel driving: the ported arcade lean)
 - [ ] X-11 AI: opponent driving (racing line, rubber-banding, catch-up), traffic, cops/pursuit, peds
