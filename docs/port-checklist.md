@@ -119,9 +119,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       from its main pack, as a convex hull in model space; bound.vt+0x28(ModelOffset) is traced: FUN_0046BCA8 stores
       it as the bound's CG offset, and FUN_004DAE98 places the instance at body − R·offset, so the geometry stays in
       model space and the rigid body (pivot, velocity and gravity point) is at ModelOffset (z = axle midpoint);
-      the arcade pivots use r = P − body position; `CarSim::cg_offset` is that pivot and Rapier's centre of mass, and
-      the tyre / damper moments are taken about pivot + R·CenterOfMass (FUN_0057AC30; the earlier stall of the Saleen
-      S7, Hummer and Yukon with the pivot applied came from still taking the moments about model origin + R·CoM).
+      the arcade pivots use r = P − body position; `CarSim::cg_offset` is that pivot and Rapier's centre of mass. The
+      tyre / damper moments are taken about the instance position + R·CenterOfMass, as FUN_00269E48 computes the arm
+      (wheel centre − owner +0x18 → +0x34 − R·CoM; FUN_0057AC30 only sums the torque), corrected 2026-12-02 (GU-47):
+      the earlier pivot + R·CoM reference put the wheels about 0.5 m under it and rolled cars over in hard slides.
       On flat ground at full throttle the cars drift slightly off a straight line (at most 0.03 rad in 3 s,
       `vehicle::straight_line_tests`, run with --ignored); the drift grows with wheelspin (about 0.006 rad at 0.8
       throttle) and does not change without the engine reaction torque, surfaces, axles, hull or arcade layer, and
@@ -391,7 +392,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       255 / 128. The player car's rig is FUN_00258750(`mAmbientVehicleModifier` (manager +0x90 = parFileIO +0x50),
       manager, rig, car, 3) (0x22B7E8). The engine computes it each frame (`Frame::car_rig`) and lights the carpaint
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
-- [ ] GU-47 Finish slide rolls the car: the finish mode (car +0x15C bit 2, ported from FUN_002DDBD8: full brake, no
+- [x] GU-47 Finish slide rolls the car: resolved 2026-12-02 (the tyre / damper moment reference, GU-16, is now the
+      traced instance position + R·CoM; the 350Z's full-lock handbrake slide from 95 km/h and the finish slide now spin
+      flat, roll < 0.1 rad). Before: the finish mode (car +0x15C bit 2, ported from FUN_002DDBD8: full brake, no
       throttle, handbrake = forward speed / speed, full steering lock in the finish steering's sign) rolls the
       350Z over from 92 km/h in the engine (a one-checkpoint test race on Detroit's `dt_circuit_hard_allin` start).
       The inputs are traced, and the same happens with the pad (full lock, handbrake and brake from 95 km/h on the

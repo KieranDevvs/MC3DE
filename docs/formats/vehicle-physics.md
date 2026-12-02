@@ -415,7 +415,9 @@ Per frame, an anti-roll bar:
 - **Tyre moments are taken about the instance origin + R·CenterOfMass** (car +0x5C): the tyre force (FUN_00269E48:
   arm = wheel centre − instance position (owner +0x18 +0x34) − R·CoM) and the suspension damper arm. The arcade
   forces use the body position instead: FUN_0059CF50 about body +0x84 + R·CoM, and FUN_0059D0E8 with r = P − body
-  +0x84. So CenterOfMass does not move the rotation pivot; it is the reference point for moments.
+  +0x84. So CenterOfMass does not move the rotation pivot; it is the reference point for moments. FUN_0057A8A0 /
+  FUN_0057AC30 are plain accumulators (body force +0x90, torque +0x9C), so the arm FUN_00269E48 computes is the
+  whole story; the port takes the tyre and damper moments about the instance position + R·CoM (car.rs `step`).
   With the 350Z's CoM 0.21 m above the origin (ground level at rest), cornering forces make little roll moment.
 - ModelOffset (car +0x50..+0x58, z replaced by the axle midpoint under DAT_00615BA3 in FUN_0025EE00 step 1) is the
   collision bound's offset (bound.vt+0x28), the spawn height (FUN_002DD2B8 sets body +0x84 = ground hit +

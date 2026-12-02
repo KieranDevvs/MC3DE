@@ -202,7 +202,8 @@ impl CarSim {
         MassProperties::new(self.cg_offset, m, inertia)
     }
 
-    /// The moment reference (FUN_0057AC30 / FUN_0059CF50): body +0x84 + R·CenterOfMass.
+    /// The arcade moment reference (FUN_0059CF50): body +0x84 + R·CenterOfMass. (The tyres use the instance position
+    /// + R·CenterOfMass instead, FUN_00269E48.)
     pub fn cog_world(&self, body: &RigidBody) -> Vec3 {
         *body.rotation() * (self.cg_offset + self.cog) + body.translation()
     }
@@ -332,8 +333,10 @@ impl CarSim {
         let pos: Vec3 = body.translation();
         let lin: Vec3 = body.linvel();
         let ang: Vec3 = body.angvel();
-        // The moment reference: body +0x84 (the pivot, origin + R·cg_offset) + R·CenterOfMass (FUN_0057AC30).
-        let cog_world = rot * (self.cg_offset + self.cog) + pos;
+        // The tyre / damper moment reference (FUN_00269E48): the instance position (owner +0x18 → +0x34, the model
+        // origin = body +0x84 − R·ModelOffset) + R·CenterOfMass. The force itself goes to the body (FUN_0057A8A0) and
+        // the moment to its torque accumulator (FUN_0057AC30, a plain sum).
+        let cog_world = rot * self.cog + pos;
         let up = rot * Vec3::Y;
 
         // Engine, with its reaction torque (FUN_00262AF0).
