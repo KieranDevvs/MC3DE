@@ -100,6 +100,9 @@ impl CutSceneNode {
 pub struct Race {
     pub race_type: String,
     pub laps: Option<i32>,
+    /// `BeforeCountDownLength` / `CountDownLength` (race state +0x18 / +0x1C; FUN_003D3A68 defaults 0.5 / 3.0).
+    pub before_countdown: Option<f32>,
+    pub countdown: Option<f32>,
     /// `PlayerPosDir`: position and direction.
     pub player: Option<(Vec3, Vec3)>,
     /// `Checkpoint x y z a b c d …`: the seven numbers.
@@ -143,6 +146,8 @@ pub fn parse(text: &str) -> Result<Race> {
         match n.key.to_ascii_lowercase().as_str() {
             "racetype" => race.race_type = n.args.first().cloned().unwrap_or_default(),
             "numoflaps" => race.laps = n.args.first().and_then(|a| a.parse().ok()),
+            "beforecountdownlength" => race.before_countdown = n.args.first().and_then(|a| a.parse().ok()),
+            "countdownlength" => race.countdown = n.args.first().and_then(|a| a.parse().ok()),
             "playerposdir" => race.player = n.vec3s(),
             "checkpoint" => {
                 let f = n.floats();

@@ -45,6 +45,25 @@ state 1 ramps at 10/s then becomes 3, state 2 ramps at 4/s then 0), defaults +0x
 FUN_003CB6E8 culls the marker with a sphere of radius b over the height c/2 and fades it between 255 and 275 m from
 the camera (65025..75625 m²). The pass test is below ("Checkpoint passing").
 
+### Race clock (race state DAT_00619DB8, ported: `race::RaceClock`)
+
+The race state (0x3C bytes, FUN_003ECA38, vtable 0x6304D8) has the state +4, a timer +8, the clock +0xC (0 at "go",
+negative before), `BeforeCountDownLength` +0x18 and `CountDownLength` +0x1C (race setup FUN_003D3A68 defaults 0.5
+and 3.0; the `.rac` values replace them), `DontShowCountdown` +0x24 and `AudioDelayCountdown` +0x25. The update
+FUN_003ECB40 takes dt (DAT_00618E20, or the EE Count delta in one mode), and the state setter FUN_003ED980 runs
+each state's enter function and zeroes +0x10.
+- State 2 (pre-race) enter FUN_003EDB50: +0x18 = max(+0x18, the pre-race cameras' longest animation (vtable
+  +0xD8 FUN_003DF158 → FUN_003F1A38: frames / 30)) and, unless FUN_003DF1D0, max with the intro cutscene's length
+  (FUN_003DF628: the cutscene manager's +0x14 = FUN_00312000, the frame count of the cast's first `CAMERA` data
+  entry, / 30); timer 0; with `AudioDelayCountdown` the countdown is at least 0.5; clock = −(+0x18 + +0x1C).
+  Update FUN_003ED320: timer += dt, clock = min(clock + dt, −countdown); once timer ≥ +0x18 (and no cutscene or
+  camera is still playing) → state 3.
+- State 3 (countdown) enter FUN_003EDD08: timer 0, clock = −countdown (with `AudioDelayCountdown`, −(the speech
+  length − 1.2) when that is longer); event 0xC at clock −3. Update FUN_003ED650: clock += dt; at timer > 0.5
+  FUN_0051A700(…, 1, 1); crossing −3 / −2 / −1 the cars' light signal (FUN_00296758 2 / 1 / 0); crossing 0 →
+  state 4.
+- State 4 (racing): clock += dt. Later states 5..11 handle the finish and results.
+
 ### Checkpoint passing (ported: `mc3::race`)
 
 The race update FUN_003F4AC0 picks the test by race type (+0x10): FUN_004B9F08 (types 4..6) → the unordered test

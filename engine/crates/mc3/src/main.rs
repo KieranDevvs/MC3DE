@@ -497,8 +497,8 @@ struct Game {
     car_paint: Option<(mc3_assets::paint::PaintJob, Vec<u8>, usize)>,
     /// The playing cutscene (F-51); it drives the camera until its `ENDSCENE`.
     cutscene: Option<cutscene::Cutscene>,
-    /// The `--race` progress and its clock (DAT_00619DB8 +0xC; started at spawn, GU-45).
-    race: Option<(race::RaceProgress, f32)>,
+    /// The `--race` progress and its clock (DAT_00619DB8).
+    race: Option<(race::RaceProgress, race::RaceClock)>,
     debris_texture: Option<(u32, u32, Vec<u8>)>,
     /// The variant's particle fog (F-35, `resources/city/<variant>_fog.pck`) and its texture `fx_particlefog_particle`.
     fog: Option<mc3_assets::fogpack::FogPack>,
@@ -588,7 +588,6 @@ impl Game {
         };
         let tune_root = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
         let race = args.race.as_deref().map(|r| load_race(&tune_root, r)).transpose()?;
-        game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), 0.0));
         let race_start = race.as_ref().and_then(|r| r.start()).map(|(position, heading)| mc3_assets::reset::ResetPoint { position, heading, name: String::new() });
         if let (Some(race), None) = (&race, &args.cutscene) {
             // FUN_003DF450 → FUN_0026CC48: the intro picked for the racer count (FUN_003D8A88), loaded from its
@@ -610,6 +609,9 @@ impl Game {
                 None => log::info!("race: no intro cutscene for {racers} racers"),
             }
         }
+        // The race state's clock: the pre-race lasts at least the intro cutscene (its camera frames / 30).
+        let intro_length = game.cutscene.as_ref().map_or(0.0, |c| c.camera_length());
+        game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, intro_length)));
         if let Some(name) = &args.cutscene {
             let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
             let dir = tune_dir.parent().unwrap_or(tune_dir).join("cutscene").join(name);
@@ -1121,10 +1123,15 @@ impl Game {
             }
         }
         if let (Some((progress, clock)), Some(world), Some(car)) = (&mut self.race, &self.world, &self.car) {
-            *clock += dt.min(PHYSICS_DT);
-            let p = world.physics.bodies[car.chassis].translation();
-            for e in progress.update(*clock, p) {
-                log::info!("race {:.2} s: {e:?}", *clock);
+            if clock.update(dt.min(PHYSICS_DT)) {
+                log::info!("race: go");
+            }
+            // The checkpoint tests run once the race is on (state 4).
+            if clock.state == 4 {
+                let p = world.physics.bodies[car.chassis].translation();
+                for e in progress.update(clock.time, p) {
+                    log::info!("race {:.2} s: {e:?}", clock.time);
+                }
             }
         }
         if let Some(t) = &mut self.trains {

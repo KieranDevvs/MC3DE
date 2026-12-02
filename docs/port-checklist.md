@@ -391,8 +391,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       255 / 128. The player car's rig is FUN_00258750(`mAmbientVehicleModifier` (manager +0x90 = parFileIO +0x50),
       manager, rig, car, 3) (0x22B7E8). The engine computes it each frame (`Frame::car_rig`) and lights the carpaint
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
-- [ ] GU-45 Race clock start: `mc3::race` counts the race time (DAT_00619DB8 +0xC) from the spawn; the countdown
-      (`BeforeCountDownLength`, `CountDownLength`) and when the race state starts its clock are not traced
+- [ ] GU-45 Race clock: the pre-race / countdown / racing clock is traced and ported (`race::RaceClock`, race.md
+      "Race clock"). Still interim: the pre-race cameras' length (vtable +0xD8 FUN_003DF158, `NumPreRaceCameras` not
+      ported) counts as 0, `AudioDelayCountdown`'s speech-length countdown is ignored, the checkpoint tests run only
+      from "go" (state 4; which states call FUN_003F4AC0 is not traced), and the cars are not held before "go"
+      (FUN_0051A700 / FUN_0051A7A8 not traced)
 - [x] GU-44 Racer count for one player: resolved 2026-12-02. FUN_003D8A88 counts the local players (DAT_00619B10
       +0x4C) whose byte +0x13A (player stride 0x2C from +0x114, so player +0x26) is 0, plus the opponents not of
       vehicle class 9 (`copcar`). The front end's view setup FUN_003211D0 (`FeView`) calls FUN_00321778: player count

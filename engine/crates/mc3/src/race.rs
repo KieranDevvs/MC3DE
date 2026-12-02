@@ -34,6 +34,65 @@ pub fn hit(cp: &Checkpoint, car: Vec3, wide: bool, last: bool) -> (bool, f32) {
     (d2 <= r * r && dy < cp.height && dy > -1.0, d2)
 }
 
+/// The race state's clock (DAT_00619DB8: state +4, timer +8, clock +0xC; update FUN_003ECB40, state enter
+/// FUN_003ED980). 0 at "go", negative before it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RaceClock {
+    /// 2 pre-race, 3 countdown, 4 racing (the states the clock passes through here).
+    pub state: u8,
+    pub timer: f32,
+    pub time: f32,
+    /// +0x18: the pre-race length, +0x1C: the countdown length.
+    pub pre_race: f32,
+    pub countdown: f32,
+}
+
+impl RaceClock {
+    /// State 2 enter (FUN_003EDB50): pre-race = max(`BeforeCountDownLength` (default 0.5), the intro cutscene's
+    /// length (FUN_003DF628: its camera animation's frames / 30, FUN_00312000), the pre-race cameras' length (vtable
+    /// +0xD8 FUN_003DF158; not ported, GU-45)), timer 0, clock = −(pre-race + countdown).
+    pub fn new(race: &Race, cutscene_length: f32) -> RaceClock {
+        let countdown = race.countdown.unwrap_or(3.0);
+        let pre_race = race.before_countdown.unwrap_or(0.5).max(cutscene_length);
+        RaceClock { state: 2, timer: 0.0, time: -(pre_race + countdown), pre_race, countdown }
+    }
+
+    /// One update with the step dt; true on the frame the race starts.
+    pub fn update(&mut self, dt: f32) -> bool {
+        match self.state {
+            // FUN_003ED320: timer += dt, clock = min(clock + dt, −countdown); timer ≥ pre-race → state 3.
+            2 => {
+                self.timer += dt;
+                self.time = (self.time + dt).min(-self.countdown);
+                if self.timer >= self.pre_race {
+                    // FUN_003EDD08: timer 0, clock = −countdown (without `AudioDelayCountdown`).
+                    self.state = 3;
+                    self.timer = 0.0;
+                    self.time = -self.countdown;
+                }
+                false
+            }
+            // FUN_003ED650: clock += dt; crossing 0 → state 4.
+            3 => {
+                let before = self.time;
+                self.timer += dt;
+                self.time += dt;
+                if before <= 0.0 && self.time > 0.0 {
+                    self.state = 4;
+                    self.timer = 0.0;
+                    return true;
+                }
+                false
+            }
+            // State 4: clock += dt (FUN_003ECB40 case 4).
+            _ => {
+                self.time += dt;
+                false
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Event {
     /// A checkpoint was passed (index).
@@ -219,6 +278,24 @@ mod tests {
             checkpoints: cps.iter().map(|p| [p[0], p[1], p[2], 7.0, 10.0, 500.0, 0.0]).collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn clock_runs_pre_race_countdown_then_race() {
+        let r = Race { before_countdown: Some(0.5), countdown: Some(3.0), ..Default::default() };
+        let mut c = RaceClock::new(&r, 0.0);
+        assert_eq!(c.time, -3.5);
+        let mut go = None;
+        for f in 1..=400 {
+            if c.update(1.0 / 60.0) {
+                go = Some(f);
+            }
+        }
+        // 0.5 s pre-race (30 frames), then 3 s of countdown from −3: go on the 181st countdown frame.
+        assert_eq!(go, Some(30 + 181));
+        assert_eq!(c.state, 4);
+        // A longer intro cutscene stretches the pre-race.
+        assert_eq!(RaceClock::new(&r, 15.5).pre_race, 15.5);
     }
 
     #[test]

@@ -65,6 +65,8 @@ pub struct Cutscene {
     time: f32,
     /// The `Data` animations by name (cast order).
     anims: Vec<(String, Option<Frames>)>,
+    /// The first `Data` entry of kind `CAMERA` (2).
+    camera_data: Option<usize>,
     /// The camera's animation (index into `anims`) and its phase (+0x14 / +0x18).
     camera: Option<usize>,
     phase: f32,
@@ -125,6 +127,7 @@ impl Cutscene {
             done,
             parked: None,
             time: 0.0,
+            camera_data: cast.data.iter().position(|(k, _)| k.eq_ignore_ascii_case("CAMERA")),
             anims,
             camera: None,
             phase: 0.0,
@@ -135,6 +138,12 @@ impl Cutscene {
         };
         scene.start();
         Ok(scene)
+    }
+
+    /// FUN_00312000 / 30 (FUN_003DF628): the length of the cast's camera animation (the first `Data` entry of kind
+    /// 2) in seconds: its frame count / 30.
+    pub fn camera_length(&self) -> f32 {
+        self.camera_data.and_then(|k| self.anims[k].1.as_ref()).map_or(0.0, |f| f.len() as f32 / 30.0)
     }
 
     /// FUN_0026CD48: place the scene (a race cutscene's `Pos` / `EndPos` direction, cutscenes.md).
