@@ -567,7 +567,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       bounds, window zones). The damage model is traced and ported (`mc3::carsim::damage`, damage.md "Damage model"):
       zone selection from collision contact points, the hit spread table, the 0.75 scratch draw threshold, window
       breaking and full-damage groups. The zone copy writes the damaged vinyl (decal.pck root +8, parallel
-      to the clean vinyls at +0xC) into the car's vinyl texture, so drawing damage needs the vinyl decode (R-11 / C-03).
+      to the clean vinyls at +0xC; both decoded, vinyl.md) into the car's vinyl texture, so drawing damage needs the
+      vinyl drawn on the body (R-11).
       Open: that, wiring into collisions (needs the carsim collision path, X-09), deformation and detachable parts)
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations)
@@ -966,7 +967,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       program 14's reflect loop (vu1.md: 0.75 · (clip x, y / w + clip-space normal x, y) + 0.5) and ported: the
       exporter emits kind `specular` (SpecularMap from the second pass record, tint 127 / 255 and 100 / 128), and
       scene.wgsl draws base × 127 / 255 plus the reflection × As after the fog (pass 2 fogblend 0); V sign GU-37
-- [ ] R-11 Car paint (`carpaint`, 3-pass, metal flake, fresnel env-map), chrome, glass, decals, vinyls, carbon fibre
+- [ ] R-11 Car paint (`carpaint`, 3-pass, metal flake, fresnel env-map), chrome, glass, decals, vinyls, carbon fibre (partial: the vinyl
+      images are decoded, `mc3_assets::vinyl` / vinyl.md: all 2,569 clean vinyls (RLE, FUN_003B2890) and 2,276 damaged
+      variants from `decal.pck` + `decal.ppf`; open: the recolouring (FUN_002CA068) and drawing them on the body)
 - [ ] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
       (partial: the light flares FUN_00310BE8 (four groups of `glow_*` bones, colours, fades, sizes; glow.md "Car light
       flares") and the neon underglow FUN_002FFD08 (shadows.md) are traced; open: the glow manager's sprite draw,

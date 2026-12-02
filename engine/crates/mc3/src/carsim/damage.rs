@@ -4,7 +4,7 @@
 //! helpers (FUN_002C7770 / FUN_002C7818). The zones come from the car's `.damage` file (`mc3_assets::damage`).
 //! Drawing a damaged zone (FUN_002C8858: copying the damaged texture's texels inside the zone's sub-zone UV
 //! rectangles into the car texture) is reported through [`DamageState::take_pending`]; the source is the damaged
-//! vinyl (decal.pck root +8) and the target the car's vinyl texture (damage.md).
+//! vinyl (`mc3_assets::vinyl`) and the target the car's vinyl texture (damage.md).
 
 use glam::Vec3;
 use mc3_assets::damage::Damage;
