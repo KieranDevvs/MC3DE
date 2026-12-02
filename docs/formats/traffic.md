@@ -89,7 +89,27 @@ deformation ("deform by cpv info"), so drawing them faithfully needs the lit, de
 `ps2blend Cd Cs 0 As 0` parses (operands fall back to Cs / As when unmatched, FUN_002AFFE0) to (Cd − Cs)·As + Cs,
 and with the shells' vertex alpha (0 or 0.0039) and modulate As ≈ 0, so the body is drawn opaque (R-08).
 
+## Traffic manager set-up (traced 2026-12-02)
+
+FUN_0021A9F8 builds the traffic manager:
+- a 0x28-byte helper (FUN_0022EEE0 / FUN_0022F020) at +0x11C, FUN_00216678 → +0x124, FUN_0021C1A0;
+- **FUN_0021AC08 loads the density** into the embedded object at manager +0x38 and makes one vehicle pool per row
+  with a positive pool size: a 0x6C0-byte pool (constructor FUN_0021E7D0) filled by FUN_0021F810(pool, name, pool
+  size) (name copied to pool +0x2C, the model / tune loaded by FUN_0021F728, the instances by FUN_00220B10 and
+  FUN_0021F988); the pools go in the array at +0x30 (count +0x34), and +300 sums the pool sizes. A rowless density
+  makes a single pool of 300 `va_civic_sh` (string 0x6400E5);
+- when traffic is enabled (`DAT_0061B170 + 0x38` ≠ 0; otherwise +300 = 0), one 0x230-byte **vehicle slot** per pooled
+  vehicle (constructor FUN_002234A8; array +0x130), each bound to its pool by FUN_00224230(slot, pool, 0, index);
+- FUN_002195D0(+0xAC, byte +0x44), FUN_0021DBE8, and +0x13C = total / 30 + 1.
+
+**Named picks.** FUN_00230980(density, large, small, out name) picks a row with the simulation LCG DAT_006D5550
+(`(seed >> 16) & 0x7FFF`, uniform, the area weights unused): both flags → [`Large` start, count); large only →
+[`Large` start, `Small` start or count); small only → [`Small` start, count); neither → the row whose name matches
+`out`. Its manager wrapper FUN_0021B1C8 is called once, from 0x3D0840 (flags from a tune). FUN_0021C8E8 (pushing
+nearby traffic away from the player, using car +0x1F4..+0x228) is the Roar ability, not the spawner.
+
 ## Open
 
-The traffic spawner and ped system that use these (X-11, AI-02); `va_bus_t`'s missing tune; the ambient shaders'
+The per-frame spawner (who reads the per-area weights at density +0x08), the slot AI (the state machine
+FUN_00230330: states 1 → 2 / 3, 3 → 4 / 6, 6 → 7 / 9), the traffic spawner and ped system that use these (X-11, AI-02); `va_bus_t`'s missing tune; the ambient shaders'
 rendering (R-13).
