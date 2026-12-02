@@ -72,6 +72,21 @@ the Corvette. Known so far:
   `whl_r0` 11, `axle_l1` 12, `whl_l1` 13, `axle_r1` 14, `whl_r1` 15, `drop_shadow` 16, `trunk0` 17,
   `glow_thirdbrakelight` 18, kit slots `spoiler0..19` (20-39), `hood0..`. The data pointer leads to a vtable
   0x007A1260 object (a texture binding), so the bone rest transforms are elsewhere (F-15 open).
+- **Skeleton** (traced 2026-12-02; `CarDefinition.ReadSkeleton`): the compiled type record's +0x68 (lodgroup L + 0x58)
+  points at `{ u16 bones, u16, u16, u16, ptr bones }` (350Z: 250 bones at file 0x1521D0); the model setup FUN_0021F98C
+  loads the car's on-demand `.type` (FUN_003B1768 / FUN_003B18F0, the `vehicle/%s` asset path) into M +0x2A4 and builds
+  the pose M +0x2A8 (FUN_0058E470(count)), initialised by FUN_0058E740 from these bones. Bone (0x44 bytes): +0x00 vec3
+  the sum of the offsets down the chain (rotations not applied; true for all bones of every car), +0x0C → name,
+  +0x14 / +0x18 bone pointers (they look like child / sibling links; not read by the code traced), +0x1C → parent (0 for the root), +0x20 vec3 offset from the parent, +0x2C vec3
+  Euler rotation (radians), +0x38 u16 index, +0x40 → per-bone data on some bones (wheels, hood). The pose's local
+  matrix is FUN_00240040(+0x2C) with translation +0x20; FUN_00240040 gives rows (cy·cz, cy·sz, −sy),
+  (sx·sy·cz − cx·sz, sx·sy·sz + cx·cz, sx·cy), (cx·sy·cz + sx·sz, cx·sy·sz − sx·cz, cx·cy) (cosines from FUN_0041C688's
+  first output). 350Z bones: `vroot` 0, `Suspension` 1, `Arm_Front_L/R`, `Arm_Rear_L/R` 2-5 (rotated ±π/2 about y),
+  `wheels` 6, `axl_0` 7 / `whl_0` 8 … `axl_3` 13 / `whl_3` 14, `neon` 15 (at the origin), `trunkbone` 16, `thirdbrake`
+  17, `splr_bone` 18 and the kit parts. The named node records above (`drop_shadow` 16, `whl_l0` 9, `axle_l0` 8,
+  `trunk0` 17, `glow_thirdbrakelight` 18, …) are bone tags with index = bone + 1: so `drop_shadow` is bone `neon`,
+  whose mesh is `neonglow.mesh` (the drop-shadow quad, shadows.md). Mesh names carry their bone path
+  (`vroot_trunkbone_trunk_lod_trunk_h.mesh`, `vroot_Suspension_Arm_Front_L_Front_L.mesh`).
 - **Wheel mounts**: four 0x1C-byte records `{ u32, u32, u32, f32 x, y, z, u32 }` in wheel order front-left,
   front-right, rear-left, rear-right (350Z at 0x57D4: (7, 8, 2, −0.766, 0.324, −1.315, 1), (9, 10, 3, …, 2),
   (11, 12, 4, …, 3), (13, 14, 5, …, 1)); cars with `axle0..3` names carry a name pointer after the position. These

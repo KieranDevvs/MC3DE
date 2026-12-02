@@ -525,8 +525,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [x] F-13 Car definition: shader table, texture bindings, LOD descriptors, mesh names, wheel positions
 - [x] F-14 Stock wheels from `.carcfg` (tyre model/profile/width, rim model/size)
 - [ ] F-15 Car skeleton / bone hierarchy (suspension arms, axles, pop-up lights, doors, hoods)
-      (partial: node records decoded (car-definition.md: names and indices incl. `drop_shadow` 16); the per-node
-      rest transforms and the mesh→node binding are not found yet)
+      (partial: node records decoded (car-definition.md: names and indices incl. `drop_shadow` 16), and the skeleton
+      itself (type record +0x68: 0x44-byte bones with parent, offset, Euler rotation; `CarDefinition.ReadSkeleton`,
+      tested on every car; the node records are bone tags with index = bone + 1); open: the mesh → bone binding in
+      the data (mesh names carry the bone path) and using the pose in the export / engine)
 - [ ] F-16 Car LOD 1..n meshes and their switch distances (partial: the car record is a compiled `lodgroup`
       (4 mesh pointers, 4 distances, centre, radius) and the generic selector FUN_002A6018 is traced
       (car-definition.md); open: the car's caller, level-3 handling, exporting the med/low meshes. The

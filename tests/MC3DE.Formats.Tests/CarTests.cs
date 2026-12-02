@@ -63,4 +63,45 @@ public class CarTests(ITestOutputHelper output)
         output.WriteLine($"{cars} cars, {quads} drop-shadow quads");
         Assert.Equal((67, 57), (cars, quads));
     }
+
+    /// <summary>
+    /// The skeleton (CarDefinition.ReadSkeleton) reads for every car, parents precede children, and each bone's stored
+    /// +0x00 position is the sum of the offsets down its chain (the Euler rotations are not applied to it: with them,
+    /// either convention misses the Corvette's rotated pop-up headlight bones by ~3 cm).
+    /// </summary>
+    [GameFact]
+    public void Car_skeletons_compose_to_their_model_positions()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        int cars = 0, bones = 0;
+        float worst = 0;
+        foreach (var pkgPath in loader.PackagePaths)
+        {
+            var pkg = loader.Package(pkgPath);
+            string name = Path.GetFileNameWithoutExtension(pkgPath);
+            var def = pkg.Entries.FirstOrDefault(e => e.Name.EndsWith($"/{name}.pck"));
+            if (def is null) continue;
+            var data = pkg.Read(def);
+            if (CarDefinition.FindLodDescriptors(data) is null) continue;
+            var skel = CarDefinition.ReadSkeleton(data);
+            Assert.True(skel is not null, name);
+            cars++;
+            var world = new System.Numerics.Matrix4x4[skel!.Count];
+            for (int i = 0; i < skel.Count; i++)
+            {
+                var b = skel[i];
+                var local = System.Numerics.Matrix4x4.CreateTranslation(b.Offset);
+                Assert.True(b.Parent < i, $"{name} bone {i}: parent {b.Parent}");
+                world[i] = b.Parent < 0 ? local : local * world[b.Parent];
+                float err = (world[i].Translation - b.ModelPosition).Length();
+                worst = Math.Max(worst, err);
+                Assert.True(err < 1e-3f, $"{name} {b.Name}: {world[i].Translation} vs {b.ModelPosition}");
+                bones++;
+            }
+            Assert.Equal(-1, skel[0].Parent);
+        }
+        output.WriteLine($"{cars} cars, {bones} bones, worst {worst}");
+        Assert.True(cars >= 67, $"{cars} cars");
+    }
 }

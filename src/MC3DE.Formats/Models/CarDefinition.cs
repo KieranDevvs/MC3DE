@@ -6,6 +6,11 @@ namespace MC3DE.Formats.Models;
 /// Helpers for the car definition (vp_x.pck): a serialised C++ object graph. Each object starts with its
 /// vtable address in the game's memory (0x007xxxxx), which identifies its type. See docs/formats/car-definition.md.
 /// </summary>
+/// <summary>A car skeleton bone: name, parent index (−1 = root), offset from the parent, Euler rotation (radians) and
+/// the stored +0x00 position (the sum of the offsets down its chain). The game's bone tags (`drop_shadow`, `whl_l0`,
+/// `glow_…`) use index = bone + 1.</summary>
+public sealed record CarBone(string Name, int Parent, System.Numerics.Vector3 Offset, System.Numerics.Vector3 Rotation, System.Numerics.Vector3 ModelPosition);
+
 public static class CarDefinition
 {
     /// <summary>Vtable of the compiled mesh class (embedded mesh headers).</summary>
@@ -28,6 +33,63 @@ public static class CarDefinition
                 return [(int)(a - baseAddr + 0x80), (int)(b - baseAddr + 0x80), (int)(c - baseAddr + 0x80)];
         }
         return null;
+    }
+
+    /// <summary>
+    /// The car's skeleton (car-definition.md "Skeleton"): the compiled type record's +0x68 (lodgroup L + 0x58) points
+    /// at { u16 bones, u16, u16, u16, ptr bones } with 0x44-byte bones: +0x00 vec3 the sum of the offsets down the
+    /// chain (rotations not applied), +0x0C
+    /// name, +0x1C parent bone (null for the root), +0x20 vec3 offset from the parent, +0x2C vec3 Euler rotation
+    /// (radians; matrix as FUN_00240040), +0x38 u16 index. The pose init FUN_0058E740 reads +0x20 / +0x2C / +0x1C.
+    /// </summary>
+    public static IReadOnlyList<CarBone>? ReadSkeleton(byte[] data)
+    {
+        if (FindLodDescriptors(data) is null) return null;
+        uint baseAddr = U32(data, 0);
+        bool Valid(uint p) => p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length - 4;
+        int Reb(uint p) => (int)(p - baseAddr + 0x80);
+        // The lodgroup L is the 16-byte-aligned block FindLodDescriptors matched; repeat its scan to get L itself.
+        int lod = -1;
+        for (int o = 0x80; o + 0x20 <= data.Length; o += 16)
+            if (BitConverter.ToSingle(data, o + 0x1C) == 9999f && Valid(U32(data, o)) && Valid(U32(data, o + 4)) && Valid(U32(data, o + 8))) { lod = o; break; }
+        if (lod < 0 || lod + 0x5C > data.Length || !Valid(U32(data, lod + 0x58))) return null;
+        int skel = Reb(U32(data, lod + 0x58));
+        int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(skel));
+        if (count is < 1 or > 1024 || !Valid(U32(data, skel + 8))) return null;
+        int first = Reb(U32(data, skel + 8));
+        if (first + count * 0x44 > data.Length) return null;
+        System.Numerics.Vector3 V(int o) => new(BitConverter.ToSingle(data, o), BitConverter.ToSingle(data, o + 4), BitConverter.ToSingle(data, o + 8));
+        var bones = new List<CarBone>(count);
+        for (int i = 0; i < count; i++)
+        {
+            int b = first + i * 0x44;
+            if (BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(b + 0x38)) != i) return null;
+            string name = "";
+            if (Valid(U32(data, b + 0x0C)))
+            {
+                int n = Reb(U32(data, b + 0x0C)), end = Array.IndexOf(data, (byte)0, n);
+                if (end > n) name = System.Text.Encoding.ASCII.GetString(data, n, end - n);
+            }
+            int parent = -1;
+            uint pp = U32(data, b + 0x1C);
+            if (pp != 0 && Valid(pp)) parent = (Reb(pp) - first) / 0x44;
+            bones.Add(new CarBone(name, parent, V(b + 0x20), V(b + 0x2C), V(b)));
+        }
+        return bones;
+    }
+
+    /// <summary>
+    /// The rotation FUN_00240040 builds from Euler angles (x, y, z), as row vectors (v' = v · M): rows
+    /// (cy·cz, cy·sz, −sy), (sx·sy·cz − cx·sz, sx·sy·sz + cx·cz, sx·cy), (cx·sy·cz + sx·sz, cx·sy·sz − sx·cz, cx·cy).
+    /// </summary>
+    public static System.Numerics.Matrix4x4 EulerMatrix(System.Numerics.Vector3 e)
+    {
+        float sx = MathF.Sin(e.X), cx = MathF.Cos(e.X), sy = MathF.Sin(e.Y), cy = MathF.Cos(e.Y), sz = MathF.Sin(e.Z), cz = MathF.Cos(e.Z);
+        return new System.Numerics.Matrix4x4(
+            cy * cz, cy * sz, -sy, 0,
+            sx * sy * cz - cx * sz, sx * sy * sz + cx * cz, sx * cy, 0,
+            cx * sy * cz + sx * sz, cx * sy * sz - sx * cz, cx * cy, 0,
+            0, 0, 0, 1);
     }
 
     /// <summary>
