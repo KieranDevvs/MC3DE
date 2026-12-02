@@ -709,7 +709,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       grammar and the related phys / surface files traced, ragdoll.md; animation sets and a parser open)
 
 ### Physics data
-- [ ] F-60 Vehicle physics tune (`tune/vehicle/*.vehicle`, `.phys` 36, `physicslib/*.physicst` 29 surfaces) (partial: physicst surfaces read and used by the car sim; `.vehicle`/`.phys` open)
+- [x] F-60 Vehicle physics tune (`tune/vehicle/*.vehicle`, `.phys` 36, `physicslib/*.physicst` 29 surfaces): the
+      `physicst` surfaces are read and used by the car sim; the only `.vehicle` files are the 41 traffic tunes
+      (`tune/traffic`, read by `mc3_assets::traffic`, F-20; the player cars' physics come from their packs,
+      vehicle-physics.md); the `.phys` archetypes (`tune/phys` 35, `tune/rider` 17) all parse with `mc3_assets::phys`
 - [x] F-61 Vehicle bounds (`*_bound.phys`) and collision shapes: player cars' type-3 hull bounds read from their
       main packs (all 67) and used as the chassis collider; the traffic vehicles' text bounds (`va_*/bound/*.bnd`:
       boxes, the 18-wheelers' composites) and physics archetypes (`tune/phys/*_bound.phys`: mass, angInertia, flags,
