@@ -116,7 +116,14 @@ Total 0x18AD4 = 101,076 bytes. The states around it: 0x65 → card info (0x66 or
     FUN_004D7A80 `City`, `HookmanIdx`) and 0x634340 (0x634350 → FUN_004D7A80 alone);
   - the task objects (FUN_004A8C50, FUN_004AB738, FUN_004ABBC0, vtables at 0x633918.., 0x633A40.., 0x633AE0..)
     first write `HasFlowCtrl` (FUN_004D1790), some then `NumRaces` + entries (FUN_004AD1F0).
-  Which class fills which list (open 0x4C-byte, put-aside 0x50-byte, historic 0x20-byte records) is not mapped.
+  Which class fills which list (from the loader FUN_004C6A80.., which constructs each list's class before reading):
+  open races (0x4C) = cruise / task races (constructors FUN_004C9B90 / 0x4C9BE8 store vtable 0x634060); put-aside
+  races (0x50) = races with a purpose (FUN_004CA4B0 / 0x4CA570, vtable 0x634038); historic races (0x20) = won races
+  (FUN_004CA750 / 0x4CA788, vtable 0x634010); hookmen = the `NumRacesCompleted` class (FUN_004D7AD8 / 0x4D7B28,
+  vtable 0x634328). So, e.g., an open race record is identity (`UniqueId` … `IsDifficultySetupAdjusted`) then the
+  cruise fields (`CruiseRaceName` … `NumOpponentConfigs` + configs), and a historic one is identity + `WasItWon`.
+  The loader (FUN_004C6A80..0x4C7310) reads the same sequence with the matching typed readers (e.g. FUN_005D20D8
+  for u32 counts).
 
 Open: the manager's state machine and its job handlers (the card file names, the career buffer at manager +0x29454 and its layout, any
 checksum), the options block, and the race-editor save.
