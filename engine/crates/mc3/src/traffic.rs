@@ -27,10 +27,12 @@ const CLEARANCE: f32 = 50.0; // +0xA4
 /// Road +0x20 (FUN_005041F0): cars per metre of edge.
 const ROAD_DENSITY: f32 = 0.08;
 
-/// GU-38 interim values (not yet traced): the near-view road list of the graph's +0x5C object is taken as the roads
+/// View-region circles (FUN_00500E50 defaults: 175 / 275 / 350 m): roads overlapping circle 1 spawn, cars outside circle 2
+/// of every view are removed (FUN_0022EA50). GU-38: the circles are centred on the focus (their look-ahead offset
+/// −1.5 × region +8 is not applied) and the roads are taken from the routing cells within that radius; formerly: the roads
 /// of the routing cells within this radius of the focus, and cars beyond the despawn radius are removed.
-const SPAWN_RADIUS: f32 = 200.0;
-const DESPAWN_RADIUS: f32 = 400.0;
+const SPAWN_RADIUS: f32 = 275.0;
+const DESPAWN_RADIUS: f32 = 350.0;
 
 pub struct TrafficModel {
     pub name: String,

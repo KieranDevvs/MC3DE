@@ -229,8 +229,7 @@ most +0x1C per call, and FUN_00500B10 adds a road when its **bounding circle** (
 points, centre (x, z), radius half the box diagonal) overlaps circle 1 of any view (FUN_00500A30 appends the road).
 FUN_004FFF60 restarts the scan (+0x28 = 0, +0x2C + 1, the lists cleared by FUN_00500430); FUN_004FFF40 reports a
 pass complete once +0x28 reaches the graph's +0x28. The spawner (FUN_0021B6C8) walks these lists, and FUN_0021B1E8's
-update levels measure the distance to the views' positions. Open: who places the view regions and sets their
-circles' radii (the camera / player code).
+update levels measure the distance to the views' positions. The radii come from FUN_00500E88(r0, r1, r2): defaults (FUN_00500E50) 175 / 275 / 350 m, an alternate preset (FUN_00500F18) 60 / 150 / 206.25 with circles 1 / 2 at z −56.25; FUN_00500FB0 stores region +8 and re-centres circles 1 / 2 at z = −1.5 × +8 (0x61B16C) (a look-ahead); the traffic manager zeroes a view's radii at 0x21DD38. **Despawn FUN_0022EA50:** a car (not +0xD0 = 1, FUN_0024A1B8 true) outside circle 2 (circle 1 when +0x15A) of every view is removed (FUN_0021DB68). Open: the caller of FUN_004FFE88 (0x502D80) and what region +8 holds.
 
 ## Pool sizes (FUN_0021F988, traced 2026-12-02)
 
