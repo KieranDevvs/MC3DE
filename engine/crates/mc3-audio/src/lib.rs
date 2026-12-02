@@ -247,6 +247,8 @@ struct Voice {
     /// Left / right gains (see [`pan_gains`]; [`CENTRE`] for stereo streams).
     pan: [f32; 2],
     group: Group,
+    /// The game's mix group (0..13, the sound manager's groups; audio.md "Mix events").
+    mix: u8,
     /// The SPU2 envelope of a bank tone (none for streams).
     envelope: Option<Envelope>,
 }
@@ -395,6 +397,8 @@ struct Mixer {
     effects: f32,
     /// User sliders (settings), multiplied onto the game levels above: master, music, effects.
     user: [f32; 3],
+    /// The mix groups' volume and pitch factors (FUN_002086E8 / FUN_00208720: volume 0..1, pitch 0..2).
+    mix: [(f32, f32); 14],
 }
 
 impl Mixer {
@@ -402,12 +406,14 @@ impl Mixer {
         out.iter_mut().for_each(|s| *s = 0.0);
         let frames = out.len() / channels;
         let [um, umu, ue] = self.user;
+        let mixes = self.mix;
         let (master, music, effects, output_rate) = (self.master * um, self.music * umu, self.effects * ue, self.output_rate);
         self.voices.retain_mut(|v| {
-            let step = v.sound.rate as f64 / output_rate as f64 * v.pitch as f64;
+            let (mix_vol, mix_pitch) = mixes.get(v.mix as usize).copied().unwrap_or((1.0, 1.0));
+            let step = v.sound.rate as f64 / output_rate as f64 * (v.pitch * mix_pitch) as f64;
             let total = v.sound.frames();
             let ch = v.sound.channels as usize;
-            let gain = v.volume * master * if v.group == Group::Music { music } else { effects };
+            let gain = v.volume * mix_vol * master * if v.group == Group::Music { music } else { effects };
             let (gl, gr) = (gain * v.pan[0], gain * v.pan[1]);
             for f in 0..frames {
                 let env = match &mut v.envelope {
@@ -459,7 +465,7 @@ impl Audio {
 
     /// A mixer without an output device; mix with [`Audio::render_offline`].
     pub fn offline() -> Audio {
-        let mixer = Arc::new(Mutex::new(Mixer { voices: Vec::new(), next_id: 1, output_rate: 48000.0, master: 1.0, music: 0.55, effects: 1.0, user: [1.0; 3] }));
+        let mixer = Arc::new(Mutex::new(Mixer { voices: Vec::new(), next_id: 1, output_rate: 48000.0, master: 1.0, music: 0.55, effects: 1.0, user: [1.0; 3], mix: [(1.0, 1.0); 14] }));
         Audio { mixer, _stream: None }
     }
 
@@ -505,12 +511,24 @@ impl Audio {
     }
 
     /// Plays with an SPU2 envelope (bank tones): attack from 0 at key-on, release at [`Audio::key_off`].
+    /// The default mix group is 0 (`Music`) for music voices and 2 (`Player Car`) for effects.
     pub fn play_with(&self, sound: &Sound, group: Group, volume: f32, pitch: f32, pan: [f32; 2], adsr: Option<Adsr>) -> VoiceId {
+        self.play_mixed(sound, group, if group == Group::Music { 0 } else { 2 }, volume, pitch, pan, adsr)
+    }
+
+    /// Plays in mix group `mix` (0..13).
+    #[allow(clippy::too_many_arguments)]
+    pub fn play_mixed(&self, sound: &Sound, group: Group, mix: u8, volume: f32, pitch: f32, pan: [f32; 2], adsr: Option<Adsr>) -> VoiceId {
         let mut m = self.mixer.lock().unwrap();
         let id = VoiceId(m.next_id);
         m.next_id += 1;
-        m.voices.push(Voice { id, sound: sound.clone(), position: 0.0, volume, pitch, pan, group, envelope: adsr.map(Envelope::new) });
+        m.voices.push(Voice { id, sound: sound.clone(), position: 0.0, volume, pitch, pan, group, mix, envelope: adsr.map(Envelope::new) });
         id
+    }
+
+    /// The mix groups' (volume, pitch) factors (the sound manager's per-frame FUN_00206980).
+    pub fn set_mix(&self, mix: [(f32, f32); 14]) {
+        self.mixer.lock().unwrap().mix = mix;
     }
 
     /// Keys a voice off: an enveloped voice enters its release and ends at level 0; any other stops.
@@ -608,7 +626,7 @@ mod tests {
 
     #[test]
     fn looping_voice_keeps_playing_and_one_shot_ends() {
-        let audio = Audio { mixer: Arc::new(Mutex::new(Mixer { voices: Vec::new(), next_id: 1, output_rate: 1000.0, master: 1.0, music: 1.0, effects: 1.0, user: [1.0; 3] })), _stream: None };
+        let audio = Audio { mixer: Arc::new(Mutex::new(Mixer { voices: Vec::new(), next_id: 1, output_rate: 1000.0, master: 1.0, music: 1.0, effects: 1.0, user: [1.0; 3], mix: [(1.0, 1.0); 14] })), _stream: None };
         let tone = Sound { pcm: vec![1000i16; 100].into(), channels: 1, rate: 1000, loop_start: Some(0) };
         let once = Sound { loop_start: None, ..tone.clone() };
         let a = audio.play(&tone, Group::Effects, 1.0, 1.0, CENTRE);

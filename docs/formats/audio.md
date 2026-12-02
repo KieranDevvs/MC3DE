@@ -473,7 +473,7 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   are 0x94 bytes: id +0x00, the four names +0x04 / +0x24 / +0x44 / +0x64, the four curves +0x84..+0x90. These ramp
   the volume and pitch of each mix group in and out around an event.
 
-### Mix events (traced 2026-12-02; ported as `mc3::audio_mix`, not yet applied to the mixer)
+### Mix events (traced 2026-12-02; ported as `mc3::audio_mix`, applied by `GameAudio`)
 
 - **Groups** (sound manager FUN_00205EE0, objects FUN_002085F8 at +0x10 + 4·i): 0 `Music`, 1 `Speech`, 2 `Player Car`,
   3 `Opponent Car`, 4 `Car Impacts`, 5 `Impacts`, 6 `Hud And Checkpoints`, 7 `Ambient Effects`, 8 `Traffic`,
@@ -493,6 +493,12 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   x1)), b = (y2 − y0)/(x2 − x0) − a(x2 + x0), c = y0 − a·x0² − b·x0, ending at x2; evaluation (FUN_00204C60) takes the
   first piece ending at or after x and, past the last, clamps x to its end and flags the curve finished; no pieces →
   1.0.
+- **Which group a sound plays in:** the setup passes the group object: the vehicle audio setup FUN_002CFB40 gets
+  manager +0x18 (2 `Player Car`) for the player (0x50C7E0) and +0x1C (3 `Opponent Car`) otherwise, and its impact
+  object +0x3C (11 `Player Car Impact`); the ability meter's sounds +0x28 (6 `Hud And Checkpoints`); music +0x10 (0).
+  The engine mixer keeps a mix group per voice (music 0, effects 2 by default; impacts 11, ability sounds 6) and
+  scales its volume and pitch by the group's factors; the `InTheZone` / `Agro` / `Roar` events are started and ended
+  by the ability meter. The other six events and the remaining groups' sounds are not wired yet.
 
 ## Music channels and playlists (F-105, FUN_001AC848 and neighbours)
 

@@ -109,7 +109,7 @@ impl Banks {
             if !full.is_empty() {
                 log::warn!("sound {full}: not found");
             }
-            ToneSet { tones: Vec::new(), seq: None }
+            ToneSet { tones: Vec::new(), seq: None, mix: 2 }
         })
     }
 }
@@ -118,7 +118,7 @@ impl Banks {
 /// those tones; any other runs the SCREAM grain sequencer (`sequenced`: always for child sounds, whose play volume
 /// and pan come from the parent's grain).
 fn build_tone_set(b: &mut NamedBank, index: usize, sequenced: bool, depth: u32) -> ToneSet {
-    let Some(snd) = b.bank.sounds.get(index).cloned() else { return ToneSet { tones: Vec::new(), seq: None } };
+    let Some(snd) = b.bank.sounds.get(index).cloned() else { return ToneSet { tones: Vec::new(), seq: None, mix: 2 } };
     if !sequenced && snd.is_simple() {
         let tones = snd
             .tones
@@ -134,7 +134,7 @@ fn build_tone_set(b: &mut NamedBank, index: usize, sequenced: bool, depth: u32) 
                 Some(ToneVoice { sound, scale, pan, adsr: t.adsr, voice: None })
             })
             .collect();
-        return ToneSet { tones, seq: None };
+        return ToneSet { tones, seq: None, mix: 2 };
     }
     let program = b
         .programs
@@ -165,7 +165,7 @@ fn build_tone_set(b: &mut NamedBank, index: usize, sequenced: bool, depth: u32) 
         voices: Vec::new(),
         level: (0.0, 0.0, 1.0),
     };
-    ToneSet { tones: Vec::new(), seq: Some(Box::new(seq)) }
+    ToneSet { tones: Vec::new(), seq: Some(Box::new(seq)), mix: 2 }
 }
 
 /// One tone of a sequenced sound: its waveform and pitch-bend ranges (semitones down, up).
@@ -357,6 +357,8 @@ impl Sequenced {
 struct ToneSet {
     tones: Vec<ToneVoice>,
     seq: Option<Box<Sequenced>>,
+    /// The mix group the voices play in (audio.md "Mix events"; 2 `Player Car` unless set).
+    mix: u8,
 }
 
 impl ToneSet {
@@ -388,7 +390,7 @@ impl ToneSet {
             let amp = Self::amp(volume, gain, t.scale);
             match t.voice {
                 Some(v) if audio.set(v, amp, pitch, t.pan) => {}
-                _ => t.voice = Some(audio.play_with(&t.sound, Group::Effects, amp, pitch, t.pan, Some(t.adsr))),
+                _ => t.voice = Some(audio.play_mixed(&t.sound, Group::Effects, self.mix, amp, pitch, t.pan, Some(t.adsr))),
             }
         }
     }
@@ -753,8 +755,14 @@ struct CollisionSound {
 impl CollisionSound {
     fn new(data: ImpactAudio, banks: &mut Banks) -> CollisionSound {
         // Names without a bank use "Impacts_1" (the Impacts group name + "_1").
-        let tiers = data.tiers.iter().map(|t| banks.tones(&t.sound_name, "Impacts_1")).collect();
-        CollisionSound { tiers, explode: banks.tones(&data.explode_sound, "Impacts_1"), scrape: banks.tones(&data.scrape_sound, "Impacts_1"), model: ImpactSound::new(data) }
+        // The player's impacts play in mix group 11 `Player Car Impact` (the vehAudio setup FUN_002CFB40 passes manager
+        // +0x3C to its impact object).
+        let mixed = |mut t: ToneSet| {
+            t.mix = 11;
+            t
+        };
+        let tiers = data.tiers.iter().map(|t| mixed(banks.tones(&t.sound_name, "Impacts_1"))).collect();
+        CollisionSound { tiers, explode: mixed(banks.tones(&data.explode_sound, "Impacts_1")), scrape: mixed(banks.tones(&data.scrape_sound, "Impacts_1")), model: ImpactSound::new(data) }
     }
 
     fn update(&mut self, audio: &Audio, velocity: f32, distance: f32) {
@@ -956,6 +964,10 @@ pub struct GameAudio {
     /// tone sets, and whether the active state was on (the meter's +0x5C).
     ability: Option<(u8, ToneSet, ToneSet, ToneSet)>,
     ability_on: bool,
+    /// The sound manager's mix events +0x48 / +0x4C / +0x50 (`InTheZone`, `Agro`, `Roar`), indexed by ability.
+    mix_events: Vec<crate::audio_mix::MixEvent>,
+    /// The mix groups' last applied (volume, pitch).
+    mix_state: [(f32, f32); 14],
 }
 
 /// Per-frame car state the sounds follow.
@@ -1094,7 +1106,7 @@ impl GameAudio {
         });
         // Transmission upgrade level 0 (vehAudio +0x48[min(carcfg +0x5A, 2)], FUN_002D2478).
         let gearshift = loaded.as_ref().and_then(|(_, va)| va.gearshifts.first().cloned()).map(|g| {
-            let tones = g.shifts.iter().map(|s| if s.sample.is_empty() { ToneSet { tones: Vec::new(), seq: None } } else { banks.tones(&s.sample, &g.bank_name) }).collect();
+            let tones = g.shifts.iter().map(|s| if s.sample.is_empty() { ToneSet { tones: Vec::new(), seq: None, mix: 2 } } else { banks.tones(&s.sample, &g.bank_name) }).collect();
             (engine_sound::Gearshift::new(g), tones, None)
         });
         // The horn voice (FUN_0056F8A8: Sample at Volume); an empty sample (90 of 94 packs) gives no sound.
@@ -1105,7 +1117,19 @@ impl GameAudio {
         let siren = loaded.as_ref().and_then(|(_, va)| va.siren.clone()).map(|s| (s, banks.tones(engine_sound::SIREN_SAMPLE, "Sirens_Helicopt"), false));
         let engine = loaded.map(|(e, _)| e);
         let music = Music::new(root);
-        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, fx_rand: GameRand::shared(), music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, ability_on: false }
+        // The manager's events (FUN_00205EE0 → FUN_00209D30 → FUN_0020A618: `tune/audio/mix/<name>.audeventdata`).
+        let mix_events = ["InTheZone", "Agro", "Roar"]
+            .iter()
+            .map(|n| {
+                let path = root.join("tune").join("mix").join(format!("{}.audeventdata", n.to_lowercase()));
+                let data = crate::audio_mix::MixEventData::load(&path).unwrap_or_else(|e| {
+                    log::warn!("mix event {n}: {e:#}");
+                    Default::default()
+                });
+                crate::audio_mix::MixEvent::new(n, data)
+            })
+            .collect();
+        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, fx_rand: GameRand::shared(), music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14] }
     }
 
     /// The exhaust flame timer this frame's spawn loop starts from (FUN_002ED808 +0x78), for the flame particles.
@@ -1114,6 +1138,29 @@ impl GameAudio {
     }
 
     pub fn update(&mut self, car: Option<CarSoundState>, dt: f32) {
+        // FUN_00206980: every event in state 0 / 1 advances (FUN_0020A0F8), then each group whose events report a
+        // change takes the product of their factors times its base (1.0): volume clamped to 0..1 (FUN_002086E8), pitch
+        // to 0..2 (FUN_00208720); a group nobody reports keeps its last values.
+        for e in &mut self.mix_events {
+            if e.state < 2 {
+                e.update(dt);
+            }
+        }
+        for g in 0..14 {
+            let mut changed = false;
+            let (mut v, mut p) = (1.0f32, 1.0f32);
+            for e in &mut self.mix_events {
+                if let Some((ev, ep)) = e.factors(g) {
+                    changed = true;
+                    v *= ev;
+                    p *= ep;
+                }
+            }
+            if changed {
+                self.mix_state[g] = (v.clamp(0.0, 1.0), p.clamp(0.0, 2.0));
+            }
+        }
+        self.audio.set_mix(self.mix_state);
         // The SCREAM sequencer clock (240 ticks per second, SCREAM.IRX's IOP timer).
         self.scream_accum += dt.clamp(0.0, 1.0) * scream::TICK_RATE as f32;
         let whole = self.scream_accum.floor();
@@ -1168,17 +1215,29 @@ impl GameAudio {
                     1 => ("Hud_Agro", "AGRO"),
                     _ => ("Hud_Roar", "ROAR"),
                 };
-                let t = |s: &str, b: &mut Banks| b.tones(&format!("{bank}:{tag}_{s}"), bank);
+                // Mix group 6 `Hud And Checkpoints` (the zone meter's setup passes manager +0x28).
+                let t = |s: &str, b: &mut Banks| {
+                    let mut set = b.tones(&format!("{bank}:{tag}_{s}"), bank);
+                    set.mix = 6;
+                    set
+                };
                 let (start, lp, end) = (t("START", &mut self.banks), t("LOOP", &mut self.banks), t("END", &mut self.banks));
                 self.ability = Some((kind, start, lp, end));
                 self.ability_on = false;
             }
             if let Some((_, start, lp, end)) = &mut self.ability {
                 if on && !self.ability_on {
+                    // FUN_00206880(manager, index): the ability's mix event ramps in.
+                    if let Some(e) = self.mix_events.get_mut(kind as usize) {
+                        e.start();
+                    }
                     start.stop(&self.audio);
                     start.drive(&self.audio, 1.0, 1.0, 1.0);
                     lp.drive(&self.audio, 1.0, 1.0, 1.0);
                 } else if !on && self.ability_on {
+                    if let Some(e) = self.mix_events.get_mut(kind as usize) {
+                        e.stop();
+                    }
                     lp.stop(&self.audio);
                     end.stop(&self.audio);
                     end.drive(&self.audio, 1.0, 1.0, 1.0);

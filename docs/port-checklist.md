@@ -407,8 +407,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       engine's clock and physics as App_UpdateWorld does, but the game's 1/60 s cap and catch-up sub-steps are the
       engine's fixed-step accumulator instead; the explosion / look-back warpers (+0x284 / +0x2C8) are not ported;
       the camera FOV / distance values are computed but not fed to the chase camera; the HUD sounds' mix events
-      (FUN_00206880 / FUN_002068D8 start / end `InTheZone` / `Agro` / `Roar`, manager +0x48[ability index]) wait on
-      the mix-event port (A-08), and Agro / Roar start their
+      (`InTheZone` / `Agro` / `Roar`) are ported (A-08), and Agro / Roar start their
       sounds on the active state with a value > 0 (the meter's own test) but stop on leaving it; Agro's timer and Roar's drift test use the engine body's velocity and the ported wheel contacts.
 - [ ] GU-51 Collision damage inputs (`Car::collide`, F-17): the summed impulse is Rapier's pair impulse after the
       step (the game's FUN_004A3B30 runs inside its contact callback); the upward-part exclusion assumes the owner
@@ -1218,8 +1217,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] A-08 Mixing/ducking rules, volume settings (music/sfx/speech), surround output (finding 2026-12-02: the sound manager
       FUN_00205EE0 builds named mix events (FUN_00209D30) driven by `tune/audio/mix/*.audeventdata` curves; the
       abilities start / end `InTheZone`, `Agro`, `Roar`; the events' files, curves, state machine and per-group
-      factors are traced and ported, `mc3::audio_mix`, audio.md "Mix events"; open: the engine mixer's 14 groups and
-      which group each sound plays in)
+      factors are traced and ported, `mc3::audio_mix`, audio.md "Mix events"; the mixer now has the 14 groups and
+      the ability events run (player car 2, impacts 11, HUD 6, music 0); open: the other six events (explosion,
+      frontend, garage, prerace, postrace, speech) and the remaining groups' sounds)
 
 ## 7. Engine — input and controls (`I`)
 
