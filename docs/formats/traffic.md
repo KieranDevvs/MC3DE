@@ -219,6 +219,11 @@ they reach the spawner is not traced.
 
 ## Obstacles (traced 2026-12-02)
 
+**FUN_00226730** (look-ahead point): s = max(5, DAT_006B9ED0 · v), DAT_006B9ED0 = DAT_006B7BC8 = 0.625 (set at
+0x22DCF0); t' = t + s · +0x100; within the edge (t' ≤ 1) and without edge flag 0x10 the point is +0xD4 + s · heading
+(+0xE0); flag 0x10 hands over to FUN_0022A848 (flag 1 clear) / FUN_0022A8D0; past the end the point is on the next edge
+(or, during a lane change, +0x108) at (t' − 1) · +0x140 / that edge's length (+ +0x104), clamped to 1 (FUN_00501EB8,
+or FUN_00501FE8 for edges with flag 1). Cars with +0xD0 = 1 aim at their +0xB4 object's point.
 **FUN_00225450** (look-ahead): the direction is normalised (FUN_00226730's point − the car's position +0xD4); the
 corridor half-width w = pool +0x264 + 0.2 (DAT_006B9EB8); the range L = 3.0 + pool +0x260 + v² / (2 · 35.7632) + 5,
 capped at 40, and the grid is searched along the direction (FUN_004FF1D8 beyond 20 m, else FUN_004FF370 around the

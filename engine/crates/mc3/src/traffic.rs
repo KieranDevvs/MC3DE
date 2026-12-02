@@ -20,6 +20,8 @@ const BRAKE_THRESHOLD: f32 = -1.78816; // DAT_006B9EC8 (−4 mph/s)
 const MAX_DECEL: f32 = -35.7632; // DAT_006B9ECC (−80 mph/s)
 const STOP_RANGE: f32 = 20.0; // 0x6157F8
 const CORRIDOR_MARGIN: f32 = 0.2; // DAT_006B9EB8
+/// DAT_006B9ED0 = DAT_006B7BC8 = −0.5 · 44.704 / −35.7632: seconds of look-ahead (FUN_00226730, at least 5 m).
+const LOOK_TIME: f32 = 0.625;
 /// The packed manager's fields (`<city>_traffic.pck`, identical in all four cities).
 const SPAWN_STEP_M: f32 = 10.0; // +0x60
 const ACTIVE_LIMIT_ONE_PLAYER: usize = 1000; // +0x68
@@ -437,7 +439,7 @@ impl CityTraffic {
         // direction is below L and whose lateral offset is below w + its oriented half extents across the direction;
         // the braking distance is f.
         let pos = self.cars[i].position;
-        let dir = Vec3::new(self.cars[i].heading.x, 0.0, self.cars[i].heading.z).try_normalize().unwrap_or(Vec3::Z);
+        let dir = self.look_direction(i);
         let v = self.cars[i].speed;
         let m = &self.models[pool];
         let w = m.half_width + CORRIDOR_MARGIN;
@@ -482,6 +484,25 @@ impl CityTraffic {
             self.cruise(i, dt);
         }
         self.advance(i, dt);
+    }
+
+    /// FUN_00226730: the look-ahead point s = max(5, 0.625 v) ahead. Within the edge it is the curve point plus s along
+    /// the heading; past the edge's end it is the next edge's curve point at the carried-over parameter (clamped to 1).
+    /// GU-38: edges with flag 0x10 use FUN_0022A848 / FUN_0022A8D0 (not traced; the heading is used).
+    fn look_direction(&self, i: usize) -> Vec3 {
+        let c = &self.cars[i];
+        let heading = Vec3::new(c.heading.x, 0.0, c.heading.z).try_normalize().unwrap_or(Vec3::Z);
+        let s = (LOOK_TIME * c.speed).max(5.0);
+        let t = c.t + s / self.tangent(c.edge, c.t).length().max(1e-3);
+        if t <= 1.0 {
+            return heading;
+        }
+        let Some(next) = c.next else { return heading };
+        let len = self.graph.edges[c.edge as usize].length();
+        let next_len = self.graph.edges[next as usize].length().max(1e-3);
+        let point = self.graph.edge_point(next, ((t - 1.0) * len / next_len).min(1.0));
+        let here = self.graph.edge_point(c.edge, c.t);
+        Vec3::new(point.x - here.x, 0.0, point.z - here.z).try_normalize().unwrap_or(heading)
     }
 
     fn cruise(&mut self, i: usize, dt: f32) {
