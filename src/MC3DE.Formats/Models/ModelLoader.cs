@@ -31,6 +31,9 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// <summary>Material colour factors (class-2 `hdr_object` base colour, CityMaterials.TemplateTint), keyed by
     /// material texture key; exported as the material's baseColorFactor.</summary>
     public IReadOnlyDictionary<string, Vector4> Tints { get; init; } = new Dictionary<string, Vector4>();
+    /// <summary>Cars: material keys drawn only by templates running VU program 15 (`cpv_distort_vtx_dc`), whose colour is
+    /// the `lighting dir` rig × the material colour, not a vertex colour (vu1.md program 15).</summary>
+    public IReadOnlySet<string> RigLit { get; init; } = new HashSet<string>();
     /// <summary>Material keys drawn with the city water shader (`water.shadert`, city.md "Water").</summary>
     public IReadOnlySet<string> WaterMaterials { get; init; } = new HashSet<string>();
     /// <summary>Light-card UV scroll speeds (per second; CityMaterials.CardScroll), keyed by material texture key.</summary>
@@ -177,6 +180,27 @@ public sealed class ModelLoader
     }
 
     private readonly Dictionary<string, TemplateStates?> _templateStates = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string?> _templatePrograms = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The first `ps2microcode` program of `shaderlib/<template>.shadert` (its PS2 section), or null.</summary>
+    private string? TemplateProgram(string template)
+    {
+        string name = template.EndsWith(".shadert", StringComparison.OrdinalIgnoreCase) ? template : template + ".shadert";
+        if (_templatePrograms.TryGetValue(name, out var program)) return program;
+        program = null;
+        if (Exists("shaderlib/" + name))
+        {
+            bool ps2 = false;
+            foreach (var raw in System.Text.Encoding.Latin1.GetString(ReadFile("shaderlib/" + name)).Split((char)10))
+            {
+                var line = raw.Trim();
+                if (line.StartsWith("#if PS2", StringComparison.Ordinal)) ps2 = true;
+                else if (line.StartsWith("#else", StringComparison.Ordinal) || line.StartsWith("#endif", StringComparison.Ordinal)) ps2 = false;
+                else if (ps2 && line.StartsWith("ps2microcode ", StringComparison.Ordinal)) { program = line[13..].Trim(); break; }
+            }
+        }
+        return _templatePrograms[name] = program;
+    }
 
     /// <summary>True when `shaderlib/<template>` draws this material opaquely (see <see cref="TemplateStates.IsOpaque"/>).</summary>
     private bool TemplateOpaque(string template, Mesh mesh, MeshMaterial material)
@@ -375,7 +399,18 @@ public sealed class ModelLoader
         var shaderTextures = CarDefinition.ReadShaderTableFull(data);
         // A shader's named texture when it is a plain .tex on the disc (shared car textures such as taillights,
         // grilles, fog lights, carbon fibre); otherwise the template's preview colour (GU-12).
-        List<string?> Colours(Mesh m) => m.Materials.Select(mat =>
+        // Material key → the VU programs of the templates that use it (RigLit).
+        var keyPrograms = new Dictionary<string, HashSet<string?>>(StringComparer.OrdinalIgnoreCase);
+        string? Note(string? key, MeshMaterial mat)
+        {
+            if (key is null) return null;
+            string template = mat.ShaderIndex < shaders.Count ? shaders[mat.ShaderIndex].Template : "unknown";
+            if (!keyPrograms.TryGetValue(key, out var set)) keyPrograms[key] = set = [];
+            set.Add(TemplateProgram(template));
+            return key;
+        }
+        List<string?> Colours(Mesh m) => m.Materials.Select(mat => Note(ColourKey(mat), mat)).ToList();
+        string? ColourKey(MeshMaterial mat)
         {
             if (shaderTextures is not null && mat.ShaderIndex < shaderTextures.Count && shaderTextures[mat.ShaderIndex].Texture is { } texName
                 && ResolveTexture("vehicle/shared_texture/", texName + ".tex") is { } texPath)
@@ -390,7 +425,7 @@ public sealed class ModelLoader
                     Rgba = [(byte)(c.X * 255), (byte)(c.Y * 255), (byte)(c.Z * 255), (byte)(c.W * 255)],
                 };
             return (string?)key;
-        }).ToList();
+        }
         var embedded = PckMesh.FindEmbedded(data)
             .Where(h => lods is null || h < lods[1])                         // LOD 0 only
             .Select(h => (Header: h, Mesh: PckMesh.ReadAt(data, h).ToMesh()))
@@ -530,6 +565,7 @@ public sealed class ModelLoader
             SpawnShift = CarDefinition.ReadSpawnShift(data),
             DrivingRumble = CarDefinition.ReadDrivingRumble(data),
             LodRule = CarDefinition.ReadLodDistances(data) is { } dist && CarDefinition.ReadLodSphere(data) is { } sphere ? [.. dist, .. sphere] : null,
+            RigLit = keyPrograms.Where(kv => kv.Value.Count > 0 && kv.Value.All(p => p == "cpv_distort_vtx_dc")).Select(kv => kv.Key).ToHashSet(StringComparer.OrdinalIgnoreCase),
         };
     }
 

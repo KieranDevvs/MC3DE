@@ -64,6 +64,9 @@ pub enum Layer {
     /// `params` = (CarPaintEnvScale, FresnelMin, FresnelMax, FresnelScale). Without either texture the material
     /// draws its preview colour.
     CarPaint { paint: Option<usize>, vinyl: Option<usize>, params: [f32; 4] },
+    /// A car part drawn by VU program 15 (`cpv_distort_vtx_dc`): one texture, coloured by the car's `lighting dir`
+    /// rig × the material colour instead of a vertex colour (vu1.md program 15).
+    Rig,
 }
 
 #[derive(Clone, Debug)]
@@ -329,6 +332,8 @@ fn material(m: gltf::Material) -> Result<Material> {
         let v: serde_json::Value = serde_json::from_str(extras.get())?;
         if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "water") {
             layer = Layer::Water;
+        } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "rig") {
+            layer = Layer::Rig;
         } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "carpaint") {
             // The carpaint shader class defaults (FUN_003B6790); the car's own values replace them.
             layer = Layer::CarPaint { paint: None, vinyl: None, params: [0.0, 0.2, 0.9, 0.99] };

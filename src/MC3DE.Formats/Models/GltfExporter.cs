@@ -111,6 +111,9 @@ public static class GltfExporter
             // Light cards: scroll uv0 by (frac(u*t), frac(v*t)) with t the game clock in seconds (CityMaterials.CardScroll).
             if (key is not null && model.UvScroll.TryGetValue(key, out var uv))
                 mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "card", ["uvScroll"] = new JsonArray(uv.X, uv.Y) } };
+            // Car parts drawn by VU program 15: lit by the car's light rig instead of a vertex colour.
+            if (key is not null && model.RigLit.Contains(key))
+                mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "rig" } };
             // Car paint (carpaint.shadert): the engine lays the car's vinyl (`__decal__`, pass 2) over it.
             if (key == "colour:carpaint")
                 mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "carpaint" } };
