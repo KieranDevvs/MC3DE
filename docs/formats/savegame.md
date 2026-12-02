@@ -14,5 +14,14 @@ The memory-card manager is a job queue: each request stores a job id and hands a
 - Other job names: `GetAllSavegamesOnCard` (0x63A160, used at 0x1AF630), `SaveRaceEditorData` (0x63A5FB). The
   icon file is written as `/%s/icon.sys` (0x640C2B, used at 0x236E6C); the icon itself is psx2icon.md.
 
-Open: the worker's job handlers (the card file names, the career buffer at manager +0x29454 and its layout, any
+**The libmc layer.** FUN_00543350 is `sceMcGetInfo` (IOP RPC 1 through FUN_00549488 on the client 0x6FAF40:
+port, slot, type, free, format), FUN_005434D0 `sceMcGetDir` (RPC 0x0D: port, slot, name, mode, max entries, table of
+0x40-byte entries), FUN_00543230 `sceMcSync` (waits on semaphore DAT_00621750, returns the last command and its
+result DAT_006FC500) and FUN_00542B40 RPC 0x14. So "submitting" a job is only a card query whose result the
+manager's state machine picks up; the save code (0x1A0000..0x1B2000) calls no libmc open / read / write, so the
+files are written elsewhere (not found yet). Other `mc0:` users: FUN_001F7380 (the network configuration loader,
+string 0x63E634) and 0x371A58; FUN_004B67A0 reads the boot path's region letter (SLU → 0, SLE → 2, SLP → 3,
+DAT_00619AF4); the product code `SLES-53717` is at 0x669FD8.
+
+Open: the manager's state machine and its job handlers (the card file names, the career buffer at manager +0x29454 and its layout, any
 checksum), the options block, and the race-editor save.
