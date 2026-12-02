@@ -670,6 +670,12 @@ impl ChaseCamera {
         self.matrices_with_up(aspect, position, forward, self.up())
     }
 
+    /// The camera's FOV (degrees), near and far (+0x88..+0x90) as the projection uses them.
+    pub fn lens(&self) -> (f32, f32, f32) {
+        let near = if self.pov.is_some() { POV_NEAR } else { self.tune.camera_near };
+        (self.fov, near, self.tune.camera_far)
+    }
+
     /// The camera matrices for an explicit view frame (the transition camera).
     pub fn matrices_with_up(&self, aspect: f32, position: Vec3, forward: Vec3, up: Vec3) -> (Mat4, Mat4, Vec3) {
         // The camera's near / far (+0x8C / +0x90) go to the projection (FUN_0031EE38 → FUN_005311F0).

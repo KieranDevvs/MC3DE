@@ -313,7 +313,11 @@ AppRot 60, AppApp 0.7, AppRotMin 0.01, AppPosMin 0.25, LookAt 1, CollideType 1, 
   (+0x10), the time (+0x14: the new camera's +0x80 when the argument is ≤ 0) and a 20-byte descriptor (+0x18, copied
   from BSS 0x6D5588). A switch to the current camera, mode 4, or no transition camera (+0x38) cuts at once
   (FUN_0031F088). Otherwise the transition camera +0x38 blends from the old (+0xA0) to the new camera (+0xA4)
-  (FUN_0031FFE0 / FUN_00320050; FUN_00320278 reverses a transition midway).
+  (FUN_0031FFE0 / FUN_00320050; FUN_00320278 reverses a transition midway). A second switch while the transition
+  camera is current goes to FUN_00320050(transition, camera): when the pending camera (+0xA8, 0 at the start)
+  differs from the target (+0xA4) it either reverses the blend (FUN_00320278: t → 1 − t, time scaled; when the
+  pending camera is the old one, +0xA0) or records the new camera as pending. So repeating a switch to the same
+  target sets pending = target once and then changes nothing; the running blend continues.
 - **Transition (FUN_003200F8 start, FUN_0031F508 update):** at the start, +0xAC = 0, +0xB0 = the old camera's +0x84,
   +0xB4 = the time, and the matrix is the old camera's. Each frame both cameras update (vt+0x30); +0xB4 −= dt
   (FUN_0031EF80); when it reaches 0 (and +0xB0 is 1) the transition ends (FUN_00320098). The fraction

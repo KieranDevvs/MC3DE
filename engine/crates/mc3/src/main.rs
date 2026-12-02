@@ -1454,8 +1454,18 @@ impl Game {
                 (Some(w), Some(c)) => w.physics.bodies[c.chassis].translation(),
                 _ => chase.target,
             };
-            let (bp, bf) = camera::blend_views((p, f, car), (chase.render_position, chase.forward(), car), 1.0 - left / 2.0, 3);
-            return chase.matrices_at(aspect, bp, bf);
+            let t = (1.0 - left / 2.0).clamp(0.0, 1.0);
+            let (bp, bf) = camera::blend_views((p, f, car), (chase.render_position, chase.forward(), car), t, 3);
+            // FUN_0031F508 lerps +0x88..+0x90 (FOV, near, far) from the pre-race camera's (40, 0.5, 600) by the eased t.
+            let e = (1.0 - (t * std::f32::consts::PI).cos()) * 0.5;
+            let (fov, near, far) = chase.lens();
+            let lerp = |a: f32, b: f32| a + (b - a) * e;
+            let up = chase.up();
+            return (
+                camera::perspective_rh(lerp(race::PRE_RACE_FOV, fov).to_radians(), aspect, lerp(cutscene::CAMERA_NEAR, near), lerp(cutscene::CAMERA_FAR, far)),
+                camera::look_to_rh(bp, bf, up),
+                bp,
+            );
         }
         // The pre-race camera (a root camera: FOV 40, near 0.5, far 600) while it is the view.
         if let Some((p, rows)) = self.pre_race_view {
