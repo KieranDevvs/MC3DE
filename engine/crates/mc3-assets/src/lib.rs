@@ -65,8 +65,9 @@ pub enum Layer {
     /// draws its preview colour.
     CarPaint { paint: Option<usize>, vinyl: Option<usize>, params: [f32; 4] },
     /// A car part drawn by VU program 15 (`cpv_distort_vtx_dc`): one texture, coloured by the car's `lighting dir`
-    /// rig × the material colour instead of a vertex colour (vu1.md program 15).
-    Rig,
+    /// rig × the material colour instead of a vertex colour (vu1.md program 15). `scale` = (rgb scale of the lit colour,
+    /// alpha) from the template's first pass (`extras.mc3.litScale`; x < 0: `texcombine decal`, the texture alone).
+    Rig { scale: [f32; 4] },
 }
 
 #[derive(Clone, Debug)]
@@ -332,8 +333,11 @@ fn material(m: gltf::Material) -> Result<Material> {
         let v: serde_json::Value = serde_json::from_str(extras.get())?;
         if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "water") {
             layer = Layer::Water;
-        } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "rig") {
-            layer = Layer::Rig;
+        } else if let Some(mc3) = v.get("mc3").filter(|mc3| mc3["kind"] == "rig") {
+            let s: Vec<f32> = mc3["litScale"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect()).unwrap_or_default();
+            // Older exports without litScale: modulate2x with a neutral basecolor (255 / 128, alpha 1).
+            let scale = if s.len() == 4 { [s[0], s[1], s[2], s[3]] } else { [255.0 / 128.0, 255.0 / 128.0, 255.0 / 128.0, 1.0] };
+            layer = Layer::Rig { scale };
         } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "carpaint") {
             // The carpaint shader class defaults (FUN_003B6790); the car's own values replace them.
             layer = Layer::CarPaint { paint: None, vinyl: None, params: [0.0, 0.2, 0.9, 0.99] };

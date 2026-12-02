@@ -166,7 +166,9 @@ are not traced yet.
 Programs 6 (`noise_cn_lighttexgen_dc`: `chrome`, `aa_trim`, `brake_caliper`, …), 7 (`noise_cn_pointlight_dc`:
 `colored_glass`, `licenseplate`, the coplight passes, …) and 8 (`noise_pointlight_dc`) have the identical vertex loop
 (0x9F..0x127; 6 and 7 differ only in the branch to the pass section, 0x316 / 0x32A vs 0x30B), so the same skinning and
-rig lighting; their pass sections differ (texgen, point lights). Programs 9–12, 16 and 17 have different loops.
+rig lighting; their pass sections differ (texgen, point lights). Programs 9–12, 16 and 17 have different loops. Program 10
+(`specular2_dc`: `car_window`, the emissive lights) is laid out like program 13 (morph stage, unskinned position,
+texgen with mem 53) and colours the same way: clamp(Σ dots · mem 28..30 + mem 31, ≤ 1) × mem 42, no vertex colour.
 
 ## `city_reflect_ci` (program 14): `texgen reflect`
 

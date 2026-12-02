@@ -34,7 +34,10 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// <summary>Cars: material keys drawn only by templates running VU program 15 (`cpv_distort_vtx_dc`) or 6 / 7 / 8
     /// (`noise_cn_lighttexgen_dc`, `noise_cn_pointlight_dc`, `noise_pointlight_dc`: the same vertex loop), whose colour is the `lighting dir` rig × the material colour,
     /// not a vertex colour (vu1.md program 15).</summary>
-    public IReadOnlySet<string> RigLit { get; init; } = new HashSet<string>();
+    /// <remarks>Value: the lit colour's scale (x, y, z) and alpha (w) from the template's first pass: mem 42 = basecolor ×
+    /// (1 for `texcombine modulate2x`, 128 / 255 otherwise) (vu1.md "Lighting"), so rgb scale = basecolor / 128 or
+    /// / 255, alpha = ((a + 1) >> 1) / 128; x &lt; 0 for `texcombine decal` (the texture alone).</remarks>
+    public IReadOnlyDictionary<string, Vector4> RigLit { get; init; } = new Dictionary<string, Vector4>();
     /// <summary>Material keys drawn with the city water shader (`water.shadert`, city.md "Water").</summary>
     public IReadOnlySet<string> WaterMaterials { get; init; } = new HashSet<string>();
     /// <summary>Light-card UV scroll speeds (per second; CityMaterials.CardScroll), keyed by material texture key.</summary>
@@ -181,26 +184,34 @@ public sealed class ModelLoader
     }
 
     private readonly Dictionary<string, TemplateStates?> _templateStates = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, string?> _templatePrograms = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (string? Program, string TexCombine, int R, int G, int B, int A)> _templatePasses = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The first `ps2microcode` program of `shaderlib/<template>.shadert` (its PS2 section), or null.</summary>
-    private string? TemplateProgram(string template)
+    /// <summary>The first pass of `shaderlib/<template>.shadert` (its PS2 section, up to the first `nextpass`): its
+    /// `ps2microcode` program, `texcombine` (default modulate) and `basecolor` (default 255 255 255 255).</summary>
+    private (string? Program, string TexCombine, int R, int G, int B, int A) TemplateFirstPass(string template)
     {
         string name = template.EndsWith(".shadert", StringComparison.OrdinalIgnoreCase) ? template : template + ".shadert";
-        if (_templatePrograms.TryGetValue(name, out var program)) return program;
-        program = null;
+        if (_templatePasses.TryGetValue(name, out var pass)) return pass;
+        pass = (null, "modulate", 255, 255, 255, 255);
         if (Exists("shaderlib/" + name))
         {
             bool ps2 = false;
             foreach (var raw in System.Text.Encoding.Latin1.GetString(ReadFile("shaderlib/" + name)).Split((char)10))
             {
                 var line = raw.Trim();
+                var w = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
                 if (line.StartsWith("#if PS2", StringComparison.Ordinal)) ps2 = true;
                 else if (line.StartsWith("#else", StringComparison.Ordinal) || line.StartsWith("#endif", StringComparison.Ordinal)) ps2 = false;
-                else if (ps2 && line.StartsWith("ps2microcode ", StringComparison.Ordinal)) { program = line[13..].Trim(); break; }
+                else if (!ps2 || w.Length == 0 || line.StartsWith(';')) continue;
+                else if (w[0] == "nextpass") break;
+                else if (w[0] == "ps2microcode" && w.Length > 1 && pass.Program is null) pass.Program = w[1];
+                else if (w[0] == "texcombine" && w.Length > 1) pass.TexCombine = w[1];
+                else if (w[0] == "basecolor" && w.Length > 4 && int.TryParse(w[1], out int r) && int.TryParse(w[2], out int g)
+                         && int.TryParse(w[3], out int b) && int.TryParse(w[4], out int a))
+                    (pass.R, pass.G, pass.B, pass.A) = (r, g, b, a);
             }
         }
-        return _templatePrograms[name] = program;
+        return _templatePasses[name] = pass;
     }
 
     /// <summary>True when `shaderlib/<template>` draws this material opaquely (see <see cref="TemplateStates.IsOpaque"/>).</summary>
@@ -400,14 +411,14 @@ public sealed class ModelLoader
         var shaderTextures = CarDefinition.ReadShaderTableFull(data);
         // A shader's named texture when it is a plain .tex on the disc (shared car textures such as taillights,
         // grilles, fog lights, carbon fibre); otherwise the template's preview colour (GU-12).
-        // Material key → the VU programs of the templates that use it (RigLit).
-        var keyPrograms = new Dictionary<string, HashSet<string?>>(StringComparer.OrdinalIgnoreCase);
+        // Material key → the first passes of the templates that use it (RigLit).
+        var keyPasses = new Dictionary<string, HashSet<(string? Program, string TexCombine, int R, int G, int B, int A)>>(StringComparer.OrdinalIgnoreCase);
         string? Note(string? key, MeshMaterial mat)
         {
             if (key is null) return null;
             string template = mat.ShaderIndex < shaders.Count ? shaders[mat.ShaderIndex].Template : "unknown";
-            if (!keyPrograms.TryGetValue(key, out var set)) keyPrograms[key] = set = [];
-            set.Add(TemplateProgram(template));
+            if (!keyPasses.TryGetValue(key, out var set)) keyPasses[key] = set = [];
+            set.Add(TemplateFirstPass(template));
             return key;
         }
         List<string?> Colours(Mesh m) => m.Materials.Select(mat => Note(ColourKey(mat), mat)).ToList();
@@ -566,7 +577,15 @@ public sealed class ModelLoader
             SpawnShift = CarDefinition.ReadSpawnShift(data),
             DrivingRumble = CarDefinition.ReadDrivingRumble(data),
             LodRule = CarDefinition.ReadLodDistances(data) is { } dist && CarDefinition.ReadLodSphere(data) is { } sphere ? [.. dist, .. sphere] : null,
-            RigLit = keyPrograms.Where(kv => kv.Value.Count > 0 && kv.Value.All(p => p is "cpv_distort_vtx_dc" or "noise_cn_lighttexgen_dc" or "noise_cn_pointlight_dc" or "noise_pointlight_dc")).Select(kv => kv.Key).ToHashSet(StringComparer.OrdinalIgnoreCase),
+            RigLit = keyPasses
+                .Where(kv => kv.Value.Count == 1 && kv.Value.First().Program is "cpv_distort_vtx_dc" or "noise_cn_lighttexgen_dc" or "noise_cn_pointlight_dc" or "noise_pointlight_dc" or "specular2_dc")
+                .ToDictionary(kv => kv.Key, kv =>
+                {
+                    var p = kv.Value.First();
+                    float d = p.TexCombine == "modulate2x" ? 128f : 255f;
+                    float alpha = ((p.A + 1) >> 1) / 128f;
+                    return p.TexCombine == "decal" ? new Vector4(-1, -1, -1, alpha) : new Vector4(p.R / d, p.G / d, p.B / d, alpha);
+                }, StringComparer.OrdinalIgnoreCase),
         };
     }
 

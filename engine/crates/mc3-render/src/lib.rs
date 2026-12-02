@@ -539,7 +539,7 @@ impl Renderer {
                     Layer::Detail { texture, scale } => (2, Some(texture), [1.0; 4], scale),
                     Layer::Water => (3, None, [1.0; 4], [1.0; 2]),
                     Layer::Specular { texture, tint } => (4, Some(texture), tint, [1.0; 2]),
-                    Layer::Rig => (0, None, [1.0; 4], [1.0; 2]),
+                    Layer::Rig { scale } => (0, None, scale, [1.0; 2]),
                     Layer::CarPaint { paint: None, vinyl: None, .. } => (0, None, [1.0; 4], [1.0; 2]),
                     Layer::CarPaint { vinyl, params, .. } => (5, vinyl, params, [1.0; 2]),
                 };
@@ -547,7 +547,7 @@ impl Renderer {
                 let (base, paint_flags) = match m.layer {
                     Layer::CarPaint { paint, vinyl, .. } => (paint.or(m.base), (paint.is_some() as u32) << 1 | (vinyl.is_some() as u32) << 2),
                     // Bit 3: lit by the car rig.
-                    Layer::Rig => (m.base, 8),
+                    Layer::Rig { .. } => (m.base, 8),
                     _ => (m.base, 0),
                 };
                 let flags = base.is_some() as u32 | paint_flags;

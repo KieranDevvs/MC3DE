@@ -322,11 +322,16 @@ fn shade(in: VertexOut) -> vec4<f32> {
         alpha = base.a * in.color.a;
     }
     var rgb = base.rgb * in.color.rgb;
-    // Car parts of VU program 15 (flags bit 3): colour = clamp(rig) × mem 42 (neutral, × 1.0 for `texcombine
-    // modulate2x`: 255 / 128), alpha = mem 42's 0x80 = 1, so the texture's alpha alone.
+    // Car parts of the lit programs 6 / 7 / 8 / 10 / 15 (flags bit 3): colour = clamp(rig) × mem 42, mem 42 = the
+    // first pass's basecolor × (1 for `texcombine modulate2x`, 128 / 255 otherwise); tint = (rgb scale, alpha),
+    // tint.x < 0 for `texcombine decal` (the texture alone).
     if ((material.flags & 8u) != 0u && camera.car_rig[7].x > 0.0) {
-        rgb = base.rgb * in.rig_color * (255.0 / 128.0);
-        alpha = base.a;
+        if (material.tint.x < 0.0) {
+            rgb = base.rgb;
+        } else {
+            rgb = base.rgb * in.rig_color * material.tint.rgb;
+        }
+        alpha = base.a * material.tint.w;
     }
     if (material.kind == 4u) {
         // city_specular: pass 1 base x vertex colour at basecolor 127 (tint.rgb = 127 / 255); pass 2 the reflection

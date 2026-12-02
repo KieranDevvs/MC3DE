@@ -112,8 +112,8 @@ public static class GltfExporter
             if (key is not null && model.UvScroll.TryGetValue(key, out var uv))
                 mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "card", ["uvScroll"] = new JsonArray(uv.X, uv.Y) } };
             // Car parts drawn by VU program 15: lit by the car's light rig instead of a vertex colour.
-            if (key is not null && model.RigLit.Contains(key))
-                mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "rig" } };
+            if (key is not null && model.RigLit.TryGetValue(key, out var lit))
+                mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "rig", ["litScale"] = new JsonArray(lit.X, lit.Y, lit.Z, lit.W) } };
             // Car paint (carpaint.shadert): the engine lays the car's vinyl (`__decal__`, pass 2) over it.
             if (key == "colour:carpaint")
                 mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "carpaint" } };

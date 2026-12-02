@@ -1016,9 +1016,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night (partial: the `lighting
       dir` upload is traced and the player car's carpaint is lit by its rig, GU-42; program 15 `cpv_distort_vtx_dc`, the
       `lit_textured` / chrome / trim program, is two-bone skinned with the same rig lighting and no vertex colour (its
-      +128 stream is skin weights), vu1.md; car materials used only by program 15 / 6 / 7 / 8 templates (the same vertex loop, vu1.md) (the template's first
+      +128 stream is skin weights), vu1.md; car materials used only by program 15 / 6 / 7 / 8 / 10 templates (6 / 7 / 8 share 15's vertex loop; 10 `specular2_dc` lights like 13; vu1.md) (the template's first
       `ps2microcode` in its PS2 section) are exported as `extras.mc3.kind = "rig"` (`Model.RigLit`) and lit by the rig
-      in the engine (colour = texture × rig × 255 / 128, alpha = texture); other car / ped shaders not yet applied); the trains' lit base and
+      in the engine: colour = texture × rig × the first pass's mem 42 scale (basecolor / 128 for `texcombine modulate2x`,
+      / 255 otherwise; decal: texture alone), alpha = texture × ((basecolor a + 1) >> 1) / 128 (`extras.mc3.litScale`); other car / ped shaders not yet applied); the trains' lit base and
       reflection passes (`train.shadert` passes 1 / 2 with white `none` textures and inherited `dir` lighting, GU-22);
       the variant's `mAmbientLight`, `mDirectionalLightColor` / `Rot` / `Elevation` and skylight parameters
       (city.md parFileIO layout, from R-14)
