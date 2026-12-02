@@ -54,11 +54,14 @@ Counts in the shipped files:
 |---|---|---|
 | +0x00 | u16 | start vertex |
 | +0x02 | u16 | end vertex |
-| +0x04, +0x06 | u16 × 2 | not used by the code traced so far |
+| +0x04 | u16 | a speed-like value (no reader traced): every freeway edge 290, ordinary road edges mostly 201, turning edges inside intersections lower (Atlanta: 122-125); 44..290 overall |
+| +0x06 | u16 | 0 in every shipped edge |
 | +0x08 | s16 | length in decimetres (× 0.1 = metres) |
-| +0x0A..+0x0F | u16 × 3 | not used by the code traced so far |
+| +0x0A | u16 | 40 in every shipped edge |
+| +0x0C | u16 | the adjacent lane on the left: an edge ~5 m away running the same way (0xFFFF = none) |
+| +0x0E | u16 | the adjacent lane on the right (0xFFFF = none); the two links are mutual for 86% of links |
 | +0x10 | u16 | road |
-| +0x12 | u8 | flags |
+| +0x12 | u8 | flags (0, 1, 16 and 17 in the data) |
 
 An edge is a cubic Hermite curve between its vertices with the vertex tangents scaled by the edge length L
 (FUN_00502A38): `p(t) = ((a t + b) t + T0 L) t + P0` with `a = 2 P0 - 2 P1 + T0 L + T1 L` and
@@ -108,11 +111,29 @@ amber → +0x18 (copied to +0x20); FUN_00507A48 clears +0x30 / +0x34 and finds t
 controller's signals are the approaches of one intersection (true for all 407). Shipped: 1-5 signals, green /
 amber 10 / 2.5 s (Detroit also 20 / 5 four times and 10 / 10 once).
 
-Cycle (FUN_005073F8(dt), the timer at +0x0C): when it runs out (and green ≠ −1, and FUN_00507AF8 does not hold
-it): from green, the current signal (+0x08) goes amber (2) and the others 8, timer = amber; from amber, the current
-index advances (wrapping), it goes green (4) and the others red (1), timer = green. Modes +0x26 = 1 / 2 (set by
-FUN_00507328) instead alternate pairs of the approaches listed at +0x28 (FUN_00507790). FUN_005071B0 resets the
-controller (timers from the copies, mode −1, +0x24 = the nearest road to the signals' mean position, FUN_005070A8).
+Update: FUN_00502CD0, the graph's per-frame update (called from the game loops at 0x1A331C / 0x1A35AC /
+0x1A3978), runs FUN_005073F8(DAT_00618E20 = 1/60 s) on every controller. FUN_005073F8 counts the timer at +0x0C
+down; when it runs out (unless the green time is −1, or FUN_00507AF8 holds it) it switches stage, flag +0x10 telling
+which stage ends:
+- Mode +0x26 = −1, used with 1 or 5 signals (FUN_00507000 / FUN_00507A18): one approach at a time. Green ends: the
+  current signal (+0x08) goes amber (2), the others 8, timer = amber. Amber ends: the index advances (wrapping), that
+  signal goes green (4), the others red (1), timer = green.
+- Mode 1 / 2, set at reset for 2-4 signals: the approaches go in two groups, signals 0 and 1 against the rest (with
+  2 signals, 0 against 1). Green ends: the green group goes amber (2) and the other 8, timer = amber. Amber ends:
+  the mode flips (FUN_00507790 makes the other group green (4), the first red (1)), timer = green.
+FUN_005071B0 resets a controller: flag set, timer −1000 (so the first update switches at once), timers from the
+copies, phase 0, +0x24 = the road nearest the signals' mean position (FUN_005070A8), mode as above. A scripted event
+(class with FUN_005A6FE8 at 0x63649C) forces a phase with FUN_005072A0 (signal index and time) or, in pair mode,
+FUN_00507328 (the group containing a given signal).
+
+The hold FUN_00507AF8: FUN_00507A48 keeps up to two of the controller's spawned props whose class name matches
+`drawbridge` (FUN_005082A8, string 0x66E0F4) at +0x30 / +0x34; a light does not change while any object found by
+DAT_0061B164's 3×3-cell lookup around such a prop lies within its radius (vt+0x14 squared). Only Detroit's four
+drawbridge crossings (8 `d_prop_drawbridge_01x`, with train-crossing gates, 20 s / 5 s) have one.
+
+Light props in the signals: Atlanta `a_prop_trafltsngl_01x` 286, `_dbl_` 38, `_hang_` 20; Detroit `d_prop_trafltsngl`
+179, `traflthang` 120, `trafltdbl` 44, `trainxing_gate` 16, `trainxing` 16, `trafltww` 8, `drawbridge` 8; San Diego
+`trafltsngl` 129, `trafltdbl` 102, `signstop` 9; Tokyo `t_prop_trafficlight_01x` 355, `_03x` 6.
 
 ## Routing (object +0x58)
 
@@ -136,6 +157,5 @@ With the graph, FUN_005032F0 reads `tune/race/<city>.override`: ellipse / circle
 
 ## Open
 
-Edge fields +0x04..+0x06 and +0x0A..+0x0F, road +0x08 and +0x18, signal +0x18 (empty in the data), what
-FUN_00507AF8 checks before a light changes, who calls the controller update and the mode setter, and the AI's use of
-the graph and routing (F-38, X-11).
+The readers of edge +0x04 (speed-like), +0x06, +0x0A and the flags, road +0x08 and +0x18, signal +0x18 (empty in the
+data), and the AI's use of the graph, lanes and routing (X-11).

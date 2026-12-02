@@ -31,11 +31,11 @@ pub struct GraphEdge {
     pub from: u16,
     /// +0x02 end vertex
     pub to: u16,
-    /// +0x04, +0x06 (not used by the train code)
+    /// +0x04 a speed-like value (freeways 290, roads ~201, turns lower; no reader traced), +0x06 (0 everywhere)
     pub unknown_04: [u16; 2],
     /// +0x08 curve length in decimetres (signed; metres = value * 0.1)
     pub length_dm: i16,
-    /// +0x0A..+0x0F (not used by the train code)
+    /// +0x0A (40 everywhere), +0x0C the left adjacent lane, +0x0E the right adjacent lane (0xFFFF = none)
     pub unknown_0a: [u16; 3],
     /// +0x10 road this edge belongs to
     pub road: u16,
@@ -46,6 +46,16 @@ pub struct GraphEdge {
 impl GraphEdge {
     pub fn length(&self) -> f32 {
         self.length_dm as f32 * 0.1
+    }
+
+    /// The adjacent lane on the left (+0x0C): an edge about 5 m away running the same way.
+    pub fn left_lane(&self) -> Option<u16> {
+        (self.unknown_0a[1] != 0xFFFF).then_some(self.unknown_0a[1])
+    }
+
+    /// The adjacent lane on the right (+0x0E).
+    pub fn right_lane(&self) -> Option<u16> {
+        (self.unknown_0a[2] != 0xFFFF).then_some(self.unknown_0a[2])
     }
 }
 
@@ -542,6 +552,21 @@ mod tests {
                     assert!(r.route(from, to).is_some(), "{city}: no route {from} → {to}");
                 }
             }
+            // Lanes: the left neighbour lies to the left of the edge (x right, y up, z towards the viewer) in most links.
+            let (mut left, mut total) = (0, 0);
+            for e in &g.edges {
+                if let Some(l) = e.left_lane() {
+                    let (a, b) = (g.vertices[e.from as usize].position, g.vertices[e.to as usize].position);
+                    let o = &g.edges[l as usize];
+                    let m = (g.vertices[o.from as usize].position + g.vertices[o.to as usize].position) * 0.5 - (a + b) * 0.5;
+                    let d = b - a;
+                    total += 1;
+                    if d.x * m.z - d.z * m.x < 0.0 {
+                        left += 1;
+                    }
+                }
+            }
+            assert!(left * 10 > total * 9, "{city}: {left} of {total} left lanes on the left");
             // Every road listed near a cell exists.
             assert!(r.cell_roads.iter().all(|&x| (x as usize) < g.roads.len()));
             let near = r.roads_near(g.signals[0].position);
