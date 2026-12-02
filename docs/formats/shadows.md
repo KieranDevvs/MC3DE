@@ -80,6 +80,18 @@ DAT_006146BC. What that list draws is not traced yet.
   bounds and the neon colour (car +0x304 → +0x1390..+0x1398, pulsed by +0x138C · clock), and its draw (mode 0x10)
   emits four `fx_car_neon_glow` trapezoids ((±0.375, 0, −0.5) to (±0.5, 0, 0.25)) and one centre quad (±1, 0, ±1)
   textured with `vp_shadow` (DAT_00616338, loaded by FUN_002FFBF0) in the neon colour at half alpha.
+  Details (2026-12-02): mode 1 builds the side matrices (+0x10.., +0x40.., +0x70.., +0xA0..; copies at +0xD0..) from
+  the bound's min / max (car-sim +0x08..+0x1C), the instance matrix and the front / rear wheel positions (+0xD8 /
+  +0xDC → +0x34): each turned ±π/2 about z (FUN_0023F2D0) and scaled by the wheelbase or the half width (×0.95), and
+  per side a fade 1 − clamp((side height − centre height)/2, 0, 1) (+0x190..+0x19C); the colour +0x1D0..+0x1DC =
+  the neon colour (car +0x304 → +0x1390..+0x1398) × the pulse 0.5 + 0.5·sin(2π · flash rate (+0x138C) · game
+  time) when the flash rate is non-zero, alpha = clamp((1 − param_1) · 1.2 · clamp(1.2 · (up · the matrix's y), 0,
+  1), 0, 1). Mode 0x10 draws, for each side, a 4-vertex strip with `fx_car_neon_glow` (DAT_00616334) at
+  (−0.375, 0, −0.5), (0.375, 0, −0.5), (−0.5, 0, 0.25), (0.5, 0, 0.25) with UVs (0,0) (0,1) (1,0) (1,1), colour
+  (neon × fade, alpha) as GS halves; then a 6-vertex strip with `vp_shadow` over the centre matrix (+0x1A0) at alpha
+  0.5. The neon choice is the carcfg's `NeonIdx` (`miscpartcolors.txt` Neon list: 0 none — 1,055 of the shipped
+  presets — 1 white, 2 red, 3 blue, 4 green, 255 custom from `NeonCustomX/Y/A`) and `NeonFlashRate`; the colour
+  values for the named entries are not traced yet. Not ported.
 
 - **States (2026-12-02).** FUN_003B8F90 writes the GS state shadow directly (city.md "Compiled render states":
   DAT_70000060[id]): state 3 (blend) = 0x10048 (raw ALPHA 0x48, additive) when `isAdditive` is non-zero, else 0 =
