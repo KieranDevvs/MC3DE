@@ -261,15 +261,21 @@ the xz distance is within the target's vt+0x18 range; when +0x159 is set, the ta
 heading (dot > 0.965926) and the xz distance is below clamp(v² / 21.45792, 1, 80), the goal point is the target's
 position led along its heading by −dot·d·v / (v + speed/4) with a 5 % sideways offset, the speed term d / 80 and the
 heading the target's. Otherwise, within 80 m: the goal is the target's position, the direction the unit vector to it,
-speed factor 1. Beyond 80 m: a remembered goal (+0x15C..+0x170, kept until the car is within 4 m of it, then
-cleared) with its direction and speed factor max(0.5, its direction · the car's forward, FUN_003FC4D8); else, with
-two or more planner points (+0x14 count, +0x18 / +0x3C, FUN_00244770), the first point and the unit direction to the
-second; else the road under the car (FUN_005051A0 at the car with DAT_0061B17C = 3 temporarily; segment +0x3C,
-0x14 bytes, nodes +0x34, 0x1C bytes): FUN_00506718 routes from the car to the target (20 intersections,
-`RoadGraph::plan_route`); with no route the goal is the segment's midpoint in the target direction; with one, when the
-segment's direction is within 45° (0.707107) of the direction between the first two route intersections the goal is
-the segment's far node along it, else its near node with the direction back along the segment; the goal is
-remembered (+0x15C..) and the speed factor is max(0.5, direction · forward). vt+0x1C (FUN_0040BA58) is the waypoint
+speed factor 1. Beyond 80 m: a remembered goal (+0x15C..+0x170; none when all zero; cleared once the car is within
+4 m of it, 3-D) with its direction and speed factor max(0.5, its direction · the car's z row in x-z — FUN_003FC4D8 is
+the car matrix +0x28, the z row, not the forward); else, with two or more window waypoints (+0x14 count, +0x18 /
++0x3C, FUN_00244770 mode 1: (x, 0, z)), the first point and the unit direction to the second, the speed factor left
+at the caller's 0 (FUN_003FA988); else the edge under the car (FUN_005051A0(DAT_00663418 = FLT_MAX, routing, car)
+with DAT_0061B17C = 3 temporarily: only the routing cell holding the car, index (int)(p − min) / (int)cell, its roads'
+edges as segments FUN_005027E8; `RoadGraph::nearest_edge_in_cell`): FUN_00506718 takes the roads nearest the car and
+the target (FUN_00505750 with DAT_0066E05C = FLT_MAX) and plans with FUN_00506458 (20; `RoadGraph::plan_route_fixed`:
+the plan without a heading, then the start road's first link that is neither of the plan's first two put in front
+when the plan does not start at the start road, and the end road's first link other than the second-to-last
+appended); with fewer than two roads the goal is the edge's midpoint with the direction u to the target; else, when
+the edge's unit direction is within 45° (x-z dot > 0.707107) of the x-z direction between the first two roads'
+centres (road +0x08), the edge's end vertex and its direction, else its start vertex with the unit direction from
+the end back to it; the goal is remembered and the speed factor is max(0.5, direction · z row). Without an edge:
+the target, direction u, factor 1. Ported (`cop::chase_fallback`). vt+0x1C (FUN_0040BA58) is the waypoint
 mode: no target → done; nothing while the target is within its vt+0x18 range or within
 1 + 79·clamp((v·2.2369 − 10) / 90, 0, 1) m (80 m from 100 mph; v the cop's speed, FUN_003FC4C8); else
 FUN_0040B960 replans, and with a planned route (+0x188 and +0x18A set) the base window advance (vt+0x34,

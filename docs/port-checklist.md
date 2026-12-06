@@ -475,12 +475,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_00400E80 / FUN_00412400 (1000 m, DAT_00618BE0) / FUN_00412BC0; state 2's reset to the watch state beyond
       500 m (FUN_00402F08 → FUN_004111B0, in place) and the `RespawnCop` relocation FUN_00412CA0 (the race's
       vt+0xF0 point: the next checkpoint, none in autocross; `CopImmune` circles; `cop::relocation_spot`). The base
-      race class's vt+0xF0 (FUN_003E0808, the nearest racer) is not used: the port's races are checkpoint races. Interim: the backup is handed out after all
+      race class's vt+0xF0 (FUN_003E0808, the nearest racer) is not used: the port's races are checkpoint races;
+      the chase's goal beyond 80 m (FUN_0040BD20: the remembered goal, the window points, the edge under the cop with
+      FUN_005051A0 / FUN_00506718 / FUN_00506458, `cop::chase_fallback`). Interim: the backup is handed out after all
       cops have stepped (the game does it inside the caller's step), every cop's behaviour counts as running
       (vt+0x34) in those helpers, the backup's audio events 0x27 / 0x28 are not played, the start hold
       (state 9) and personality +0x72 (state 3, behaviour 4 with FUN_0040DCE0 / FUN_0040DF10 / FUN_00504BE8), the
-      chase's road fallback beyond 80 m without a route (FUN_00506718; the cop stops instead), cop records as targets
-      of other cops (left out),
+      cop records as targets of other cops (left out),
       powerups (no Stealth / Disruptor), the cops' siren sound (opponents have no sound object) and the arrest that
       sets racer +1 (`hud_arrested`, GU-60).
 - [ ] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the

@@ -291,6 +291,60 @@ impl RoadGraph {
         best.map(|(_, p)| p)
     }
 
+    /// FUN_005051A0(radius, routing, p): the edge nearest `p` among the roads of the one routing cell holding it (x /
+    /// z index (int)(p − min) / (int)cell, truncated; none outside the grid), measured as straight segments
+    /// (FUN_005027E8, height tolerance `tol`); a strictly smaller distance than the best so far (starting at
+    /// `radius`) wins.
+    pub fn nearest_edge_in_cell(&self, p: Vec3, radius: f32, tol: f32) -> Option<u16> {
+        let r = &self.routing;
+        if r.cell_size == 0 {
+            return None;
+        }
+        let x = (p.x - r.min.x) as i32 / r.cell_size;
+        let z = (p.z - r.min.z) as i32 / r.cell_size;
+        if x < 0 || r.width as i32 <= x || z < 0 || r.height as i32 <= z {
+            return None;
+        }
+        let cell = (z * r.width as i32 + x) as usize;
+        let (first, count) = (*r.cell_first.get(cell)? as usize, *r.cell_count.get(cell)? as usize);
+        let mut best = (None, radius);
+        for &road in r.cell_roads.iter().skip(first).take(count) {
+            for &e in &self.roads.get(road as usize)?.edges {
+                let edge = &self.edges[e as usize];
+                let d = segment_distance(self.vertices[edge.from as usize].position, self.vertices[edge.to as usize].position, p, tol);
+                if d < best.1 {
+                    best = (Some(e), d);
+                }
+            }
+        }
+        best.0
+    }
+
+    /// FUN_00506458(graph, start, end, out, n, &end_link): the plan without a heading (FUN_00505B48; shorter than n),
+    /// then two fix-ups. When the plan does not begin at the start road, the start road's first link that is neither
+    /// of the plan's first two roads goes in front (the plan keeps at most n − 1 after it). Then, while the list is
+    /// not full, the end road's first link that is not the list's second-to-last road (its only road for a list of
+    /// one or two; none when empty) is appended.
+    pub fn plan_route_fixed(&self, start: u16, end: u16, n: usize) -> Vec<u16> {
+        let mut path = self.plan_route(start, end, None, n).filter(|p| p.len() < n).unwrap_or_default();
+        if path.first() != Some(&start) {
+            let links = self.roads.get(start as usize).map_or(&[][..], |r| &r.links[..]);
+            if let Some(&l) = links.iter().find(|&&l| path.first() != Some(&l) && path.get(1) != Some(&l)) {
+                let mut front = vec![l];
+                front.extend(path.iter().take(n.saturating_sub(1)));
+                path = front;
+            }
+        }
+        if path.len() < n {
+            let before = if path.len() <= 2 { path.first().copied() } else { path.get(path.len() - 2).copied() };
+            let links = self.roads.get(end as usize).map_or(&[][..], |r| &r.links[..]);
+            if let Some(&l) = links.iter().find(|&&l| Some(l) != before) {
+                path.push(l);
+            }
+        }
+        path
+    }
+
     /// FUN_005060A8(graph, start, end, intersections, out, n): the full road list along a plan — the start road
     /// (unless it is the plan's first), then each planned road followed, for an intersection with a next one, by the
     /// road linking them: the intersection's first link being the next adds nothing, else its links are scanned in

@@ -406,6 +406,54 @@ pub fn chase_goal(cop: Vec3, cop_speed: f32, target: &Target) -> Option<Goal> {
     Some(Goal { point: target.pos, dir: u, speed: 1.0, floor: 0.0 })
 }
 
+/// FUN_0040BD20 beyond 80 m (after the waypoint mode gave nothing). `remembered` is +0x15C..+0x170 (a point and a
+/// direction; all zero = none), `window` the behaviour's first two window waypoints when it holds two or more (+0x14,
+/// +0x18 / +0x3C), `z_row` the cop's z row (FUN_003FC4D8, matrix +0x28), u the unit 3-D direction to the target.
+/// - Remembered: that goal, speed factor max(0.5, dir · z row in x-z); cleared once the cop is within 4 m (3-D) of it.
+/// - Else with a window: its first point and the unit direction to the second (FUN_00244770 mode 1: y = 0); the speed
+///   factor is not written, so it keeps the caller's 0 (FUN_003FA988).
+/// - Else the edge under the cop (FUN_005051A0, unbounded, height tolerance 3): FUN_00506718 plans from the road
+///   nearest the cop to the road nearest the target (FUN_00505750, unbounded, the default tolerance) through
+///   FUN_00506458 (`plan_route_fixed`, 20). With fewer than two roads: the edge's midpoint, direction u. Else when the
+///   edge's unit direction (3-D) is within 45° (x-z dot > 0.707107) of the x-z direction between the first two roads'
+///   centres (road +0x08): the edge's end vertex and that direction; else its start vertex and the unit direction from
+///   the end back to it. Speed factor max(0.5, dir · z row); the goal is remembered.
+/// - Else (no edge): the target, direction u, factor 1.
+pub fn chase_fallback(g: &RoadGraph, cop: Vec3, z_row: Vec3, target: Vec3, remembered: &mut Option<(Vec3, Vec3)>, window: Option<(Vec3, Vec3)>) -> Goal {
+    let u = (target - cop).normalize_or_zero();
+    let factor = |dir: Vec3| (dir.x * z_row.x + dir.z * z_row.z).max(0.5);
+    if let Some((point, dir)) = *remembered {
+        if (point - cop).length_squared() < 16.0 {
+            *remembered = None;
+        }
+        return Goal { point, dir, speed: factor(dir), floor: 0.0 };
+    }
+    if let Some((a, b)) = window {
+        let a = Vec3::new(a.x, 0.0, a.z);
+        let b = Vec3::new(b.x, 0.0, b.z);
+        return Goal { point: a, dir: (b - a).normalize_or_zero(), speed: 0.0, floor: 0.0 };
+    }
+    let Some(e) = g.nearest_edge_in_cell(cop, f32::MAX, ROAD_HEIGHT_TOLERANCE) else {
+        return Goal { point: target, dir: u, speed: 1.0, floor: 0.0 };
+    };
+    let edge = &g.edges[e as usize];
+    let (a, b) = (g.vertices[edge.from as usize].position, g.vertices[edge.to as usize].position);
+    let along = (b - a).normalize_or_zero();
+    let roads = match (g.nearest_road(cop, f32::MAX, false, DEFAULT_ROAD_TOLERANCE), g.nearest_road(target, f32::MAX, false, DEFAULT_ROAD_TOLERANCE)) {
+        (Some(s), Some(t)) => g.plan_route_fixed(s, t, 20),
+        _ => Vec::new(),
+    };
+    let (point, dir) = if roads.len() < 2 {
+        ((a + b) * 0.5, u)
+    } else {
+        let (c0, c1) = (g.roads[roads[0] as usize].unknown_08, g.roads[roads[1] as usize].unknown_08);
+        let d = Vec3::new(c1[0] - c0[0], 0.0, c1[1] - c0[1]).normalize_or_zero();
+        if 0.707107 < along.x * d.x + along.z * d.z { (b, along) } else { (a, (a - b).normalize_or_zero()) }
+    };
+    *remembered = Some((point, dir));
+    Goal { point, dir, speed: factor(dir), floor: 0.0 }
+}
+
 /// FUN_0040A508 (behaviour 6's enter): the lead +0x14, a random 5..15 m with flag 0x10 (the simulation LCG draw
 /// `rand01` in [0, 1)), else 1.
 pub fn engage_lead(flags: u32, rand01: f32) -> f32 {
@@ -870,12 +918,14 @@ pub struct CopAi {
     pub planner: ChasePlanner,
     pub lane: Option<u16>,
     pub lead: f32,
+    /// Behaviour 5's remembered goal +0x15C..+0x170 (point, direction).
+    pub chase_goal: Option<(Vec3, Vec3)>,
 }
 
 impl CopAi {
     /// FUN_004111B0 without the start hold (+0x14) or the personality byte +0x72: state 1, behaviour 0, no target.
     pub fn new(keys: CopKeys) -> CopAi {
-        CopAi { keys, state: 1, behaviour: 0, flags: 0, target: None, level: 0, timer: 0.0, watch: Watch::default(), planner: ChasePlanner::default(), lane: None, lead: 1.0 }
+        CopAi { keys, state: 1, behaviour: 0, flags: 0, target: None, level: 0, timer: 0.0, watch: Watch::default(), planner: ChasePlanner::default(), lane: None, lead: 1.0, chase_goal: None }
     }
 
     /// FUN_003FC380: a switch only when the behaviour changes; the new one's enter runs (5: the planner reset
@@ -888,7 +938,10 @@ impl CopAi {
         self.flags = flags;
         match behaviour {
             3 => self.lane = g.and_then(|g| cruise_lane_nearest(g, pos)),
-            5 => self.planner.reset(),
+            5 => {
+                self.planner.reset();
+                self.chase_goal = None;
+            }
             6 => self.lead = engage_lead(flags, if flags & 0x10 != 0 { rand01() } else { 0.0 }),
             _ => {}
         }
@@ -927,8 +980,7 @@ impl CopAi {
     /// `index`. The third result is a backup request (FUN_00412B78: the target's wanted record) for the caller to hand
     /// out with `backup_targets`.
     /// `world` feeds state 2's relocation (FUN_00412CA0, with `RespawnCop`) and its reset.
-    /// Interim (GU-63): behaviour 4 and the chase's road fallback beyond 80 m without a route (FUN_00506718) are not
-    /// ported.
+    /// Interim (GU-63): behaviour 4 is not ported.
     #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
@@ -1058,16 +1110,23 @@ impl CopAi {
                 let d = (to.x * to.x + to.z * to.z).sqrt();
                 let routed = match g {
                     Some(g) if 1.0 + 79.0 * k < d => {
-                        self.planner.replan(g, me.pos, z_row, t.pos);
+                        // FUN_0040B960: a new route clears the remembered goal.
+                        if self.planner.replan(g, me.pos, z_row, t.pos) {
+                            self.chase_goal = None;
+                        }
                         self.planner.route.is_some()
                     }
                     _ => false,
                 };
                 let tgt = Target { pos: t.pos, vel: t.vel, z_row: t.z_row };
-                match (routed, chase_goal(me.pos, me.speed, &tgt)) {
-                    (true, _) => CopDrive::Route,
-                    (false, Some(goal)) => CopDrive::Goal(goal),
-                    (false, None) => CopDrive::Stop,
+                match (routed, chase_goal(me.pos, me.speed, &tgt), g) {
+                    (true, ..) => CopDrive::Route,
+                    (false, Some(goal), _) => CopDrive::Goal(goal),
+                    (false, None, Some(g)) => {
+                        let window = self.planner.route.as_ref().map(|r| &r.window.waypoints).filter(|w| 2 <= w.len()).map(|w| (Vec3::new(w[0].x, 0.0, w[0].z), Vec3::new(w[1].x, 0.0, w[1].z)));
+                        CopDrive::Goal(chase_fallback(g, me.pos, z_row, t.pos, &mut self.chase_goal, window))
+                    }
+                    (false, None, None) => CopDrive::Goal(Goal { point: t.pos, dir: (t.pos - me.pos).normalize_or_zero(), speed: 1.0, floor: 0.0 }),
                 }
             }
             (6, Some(t)) => {
@@ -1250,6 +1309,28 @@ mod tests {
             }
         }
         assert!(0 < found);
+    }
+
+    #[test]
+    fn chase_fallback_on_atlanta() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../out/assets/city/atlanta/atlanta_city.aib");
+        let Ok(g) = RoadGraph::load(path) else { return };
+        // The blitz cop's spot, the target 400 m back up the road: a vertex of the edge under the cop, remembered.
+        let cop = Vec3::new(-380.4, 7.15, 547.4);
+        let target = Vec3::new(-100.0, 7.0, 830.0);
+        let mut mem = None;
+        let goal = chase_fallback(&g, cop, Vec3::Z, target, &mut mem, None);
+        let e = g.nearest_edge_in_cell(cop, f32::MAX, ROAD_HEIGHT_TOLERANCE).unwrap();
+        let (a, b) = (g.vertices[g.edges[e as usize].from as usize].position, g.vertices[g.edges[e as usize].to as usize].position);
+        assert!(goal.point == a || goal.point == b || goal.point == (a + b) * 0.5, "{goal:?}");
+        assert!(0.5 <= goal.speed && mem.is_some());
+        // Remembered: the same goal again, cleared once within 4 m.
+        assert_eq!(chase_fallback(&g, cop, Vec3::Z, target, &mut mem, None).point, goal.point);
+        chase_fallback(&g, goal.point, Vec3::Z, target, &mut mem, None);
+        assert!(mem.is_none());
+        // Two window points: the first at y 0, speed 0.
+        let w = chase_fallback(&g, cop, Vec3::Z, target, &mut None, Some((Vec3::new(1.0, 5.0, 2.0), Vec3::new(1.0, 5.0, 12.0))));
+        assert_eq!((w.point, w.dir, w.speed), (Vec3::new(1.0, 0.0, 2.0), Vec3::Z, 0.0));
     }
 
     #[test]
