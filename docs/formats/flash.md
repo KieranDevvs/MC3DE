@@ -172,6 +172,30 @@ logo.
   the `legal` clip's frame event moves it to `_x` −700 with `_alpha` 0, then fades it in by 4 per frame until the game
   starts the transition out.
 
+## Clip instances (properties FUN_0020C2A8 / FUN_0020C618, methods FUN_0020DBC8, update FUN_0020D3D0)
+
+- Fields: +0x08 the place matrix (six floats, written by the place record), +0x20 the world matrix (six floats),
+  +0x38 the place colour transform, +0x40 the combined one, +0x48 `text`, +0x4C..+0x4E `textColor` (R, G, B bytes),
+  +0x4F the alpha byte, +0x50 u16 `_rotation` (degrees, stored mod 360), +0x54 `_x`, +0x58 `_y`, +0x5C `_xscale`,
+  +0x60 `_yscale` (percent), +0x64 the clip's variable object (created on first use, vtable 0x6248B8), +0x6C flags
+  (bit 5 visible / placed, bit 0 blocks `gotoAndPlay`), +0x70 `_parent` (none: the clip itself), +0x74 the first
+  child, +0x78 the next sibling.
+- Properties (string-compared): `this`, `_root` (DAT_0070F1AC), `_global` (DAT_0070F19C), `textColor` (0xRRGGBB),
+  `_parent`, `_x`, `_y`, `_xscale`, `_yscale`, `_alpha` (byte · 100 / 255 read; percent · 255 / 100 written),
+  `_rotation`, `text` (write); other names go to the character's own handler (vt+0x18 / +0x1C), then the variable
+  object. Methods: `gotoAndPlay(n)` (frame n − 1 then play; ignored with flag bit 0), `gotoAndStop(n)`, `play`,
+  `stop`, `nextFrame`, `prevFrame`, else FUN_0020DDE0 (the `Sound`, `Color.setRGB`, `Math.sin`, `Array` objects
+  named in the string table at 0x63F8F0..).
+- World update (FUN_0020D3D0, for placed clips, recursively over the children): world = S · R · T · place · parent's
+  world (row vectors, the left factor applied first), with S = (`_xscale` / 100, `_yscale` / 100), R the
+  `_rotation` (FUN_0020E258) and T = (`_x`, `_y`), so the script properties act *inside* the placement: `legal_en`'s
+  root places the `legal` clip at x = +700 px and its CLIP_FRAME script sets `_x` = −700, which puts it on the stage.
+  The combined colour transform is the place one concatenated with the parent's (FUN_0020E2D8); its alpha multiplier
+  is then scaled by the parent's alpha byte and its R / G / B multipliers by the parent's `textColor` bytes (B, G, R
+  order as read). A leaf (no children) is handed to its character's draw (vt+0x0C) with the clip at +0x08 as the
+  draw context (so the draw's +0x18 world, +0x38 colour transform and +0x47 alpha are the clip's +0x20, +0x40 and
+  +0x4F), in state 2 (3 with the pad's select held) for the focused clip DAT_0070F1A8, else 1.
+
 ## Fill types and previews
 
 The fill style's +0x00 byte uses SWF's fill codes: 0x00 solid, 0x10 linear gradient, 0x41 clipped bitmap (bit 0
