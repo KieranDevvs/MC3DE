@@ -473,8 +473,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       "Checkpoint icons"). Interim: racer +0 (no icons when set) is the
       racer's finished flag (resolved 2026-12-06: set with the finish time +0x0C at 0x3F38F4 / 0x3D1A20 and by the
       time-out FUN_003DE548, as `Racer::finished`); type 13 (tag, drawn only while race +0x12C4 is −1) and type 20 (paint,
-      FUN_00282610) draw none; the pulse uses the engine's game clock for the system clock +0x160 (both count
-      seconds; only the phase differs)
+      FUN_00282610) draw none; the pulse uses the system clock +0x160 as real seconds since the engine started (ported 2026-12-06:
+      `HudInput::system_clock`, the game's ms counter / 1000 summed from boot, so it runs through pauses and the Zone's
+      time warp; only the phase from boot differs)
 - [ ] GU-56 Local map racer icons (`hud.rs`, U-05): the racer pass FUN_0027F208 → FUN_0027F708(…, 0, 1, 0) is traced
       (TriangleZoom vt+0x84, the RacerOutlineColor outline × RacerIconBkgZoomMultiplier, then OpponentColor, the
       triangle in the racer's frame). A racer or checkpoint outside the map is moved onto FUN_00286B48's edge, on screen the circle of radius

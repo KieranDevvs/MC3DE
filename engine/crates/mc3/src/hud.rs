@@ -1528,7 +1528,7 @@ impl LocalMap {
         //    have their alpha × |sin(t · ActiveCheckpointBlinkSpeedModifier)| · 0.5 + 0.5, t the system clock
         //    (+0x160, seconds).
         if let Some(cps) = &car.checkpoints {
-            let pulse = (car.clock * self.cp_blink).sin().abs() * 0.5 + 0.5;
+            let pulse = (car.system_clock * self.cp_blink).sin().abs() * 0.5 + 0.5;
             for (k, slot, blink) in checkpoint_icons(cps) {
                 let (x, z) = cps.positions[k];
                 let (dx, dy) = on_map(x, z);
@@ -1627,6 +1627,9 @@ pub struct HudInput {
     /// The car's damage fraction (damage object +0x24 / vehDamage MaxDamage) and the game clock, for the damage meter.
     pub damage: f32,
     pub clock: f32,
+    /// The system clock (DAT_00618CB4 +0x160, FUN_0041EBA8): real seconds since boot, the ms counter FUN_00398C30 / 1000
+    /// summed by FUN_0041E3B0; unlike the game clock it runs through pauses and time warps.
+    pub system_clock: f32,
     /// The nitro (car +0x180) and the HUD colour (FUN_00271E30: the carcfg's `HudColor`).
     pub nitro: NitroHud,
     pub hud_color: [f32; 4],

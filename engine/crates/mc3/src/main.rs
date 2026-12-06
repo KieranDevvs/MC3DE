@@ -69,6 +69,9 @@ use mc3_render::{ModelId, Renderer};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
+
+/// The process start, the origin of the system clock (`hud::HudInput::system_clock`).
+static BOOT: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
 use vehicle::{Car, Controls, World};
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, ElementState, MouseButton, WindowEvent};
@@ -2594,6 +2597,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
         input.ability = hud::AbilityHud { index: g.kind as i32, state: g.state, shown: g.shown, value: g.value, charges: g.charges, max_charges: g.tune.max_charges };
     }
     input.clock = game.clock;
+    input.system_clock = BOOT.get_or_init(Instant::now).elapsed().as_secs_f32();
     hud.sprites(width as f32, height as f32, input)
 }
 
@@ -3475,6 +3479,7 @@ backtrace:
 }
 
 fn main() -> Result<()> {
+    BOOT.get_or_init(Instant::now);
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,wgpu_core=warn,wgpu_hal=warn")).init();
     install_panic_hook();
     let args = parse_args()?;
