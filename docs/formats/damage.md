@@ -58,7 +58,7 @@ ImpactThreshold the damage (+0x28) grows by the impact (argument 6 = 0 would add
 impact at or below FatalBlow leaves it at MaxDamage − 1, a larger one flags the wreck (+8 / +9 of the result). The
 window check FUN_002C7648 runs in the object's per-frame update FUN_002D4E40. Ported: `carsim::damage::Health`,
 `Car::collide` (exported as `Damage` in the car's physics JSON); the wreck as below (`Car::wreck`,
-`Car::update_wreck`, without its stat records, contact effect, siren flag and rumble); the wipeout, jolt and
+`Car::update_wreck`, without its stat records, siren flag and rumble); the wipeout, jolt and
 explosion paths are not.
 
 **Result flags and their handling (traced 2026-12-06).** FUN_002D41E8 fills a result record: +0 the impact, +4 the
@@ -70,8 +70,7 @@ threshold is ×1.8 for them), also writing the model's +8 → +4 = the tune's +0
 (FUN_0045AB80, impact / 30000 · 255) or calls the car's +0x14 vt+0x24(1). FUN_002D49D8 then applies it: damage +0x24 =
 +0x28 = the new damage; a wreck (unless car +0x15C bit 4) records the stats `gOUT` / `nOUT` (local players; see
 below),
-sets car mode bit 2 (FUN_002DD890(car, 2): car +0x15C |= 2), fires the contact effect (car +0x20 vt+0x18 at the
-contact point, y ≥ 0), calls FUN_002D19F8 on the car's audio object (+0xC), rumbles 200 (or the car's +0x14
+sets car mode bit 2 (FUN_002DD890(car, 2): car +0x15C |= 2), throws the rider (owner +0x20 vt+0x18 at the contact point, y ≥ 0; owner +0x20 is the bike rider, a 0x1D0-byte FUN_002E4AE0 object the AI / player setup builds only for bike classes 5, 6, 7 and 10 (FUN_004B2188, 0x416B58), so nothing for cars), calls FUN_002D19F8 on the car's audio object (+0xC), rumbles 200 (or the car's +0x14
 vt+0x24(7)) and sets the delay +0x2C = DamageOutDelay (+0x30); with or without bit 4 the damage +0x24 / +0x28 is
 then set to MaxDamage. FUN_002D19F8 sets the siren's (vehAudio +0x78) byte +0x40 (initialised 0 by the base
 constructor FUN_0044EFA8, cleared by its stop method FUN_0044F1C8; none of the siren's methods read it) and sends audio

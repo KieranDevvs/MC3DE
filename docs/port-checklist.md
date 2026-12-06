@@ -574,7 +574,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       engine's fixed-step accumulator instead; the look-back warper (+0x284, `lookback.timewarper`) is ported (2026-12-06: FUN_00515C80 starts it while the
       reverse camera is current, the car airborne over 0.25 s and the reverse yaw / pitch set, stops it on landing and on
       release; CAM_PAN_UP / DOWN, which would set the pitch, are not bound on the keyboard); the explosion warper
-      (+0x2C8: started when the damage object's +0x46 wreck state is set) waits on the wreck path;
+      (+0x2C8: started when the damage object's +0x46 state is set) cannot start in the port: +0x46 is set only by an
+      explode result, which needs a blast object (the explosion pool, damage.md), not ported;
       the camera values go to the POV camera only (0x51656C: its +0x154 FOV offset, ported 2026-12-06; its +0x158 is
       never read, and the chase cameras do not get them); the HUD sounds' mix events
       (`InTheZone` / `Agro` / `Roar`) are ported (A-08), and Agro / Roar start their
@@ -867,7 +868,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       zones from its contacts (GU-51). The wreck is ported (`Car::wreck` / `Car::update_wreck`: entry past FatalBlow
       at MaxDamage, the forced brake and steering, DamageOutDelay in real time, then repair and righting in place;
       the fluid check is skipped, the port has no fluid). Open: the zone texture copy (needs R-11), detachable
-      parts, the wreck's stat records (X-13) and contact effect, the wipeout (two-wheelers) and explosion paths, dents for cars other than the player's (only the player car's model takes the dent
+      parts, the wreck's stat records (X-13) and its rider throw (bikes, F-19), the wipeout (two-wheelers) and explosion paths, dents for cars other than the player's (only the player car's model takes the dent
       table, an instance flag); the `huddamage` damage meter is ported, hud.md "Damage meter")
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations)
