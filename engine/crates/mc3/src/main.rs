@@ -977,7 +977,7 @@ impl Game {
                                 if route.is_none() {
                                     log::warn!("opponent {vp}: no route; heading for the checkpoints");
                                 }
-                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route });
+                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -2912,6 +2912,18 @@ struct OpponentCar {
     rubber_band: ai_driver::RubberBand,
     /// The race route (`ai_route.rs`); None falls back to the checkpoints.
     route: Option<ai_route::AiRoute>,
+    /// The navigator (FUN_00408FE0): the corridor built from the path's waypoint list, its current cell and frame
+    /// (set when the list changes, corridor vt+0x08 → FUN_005AB120) and the spline's turn state.
+    nav: Option<NavState>,
+}
+
+/// One opponent's navigator state.
+struct NavState {
+    list: Vec<ai_route::Waypoint>,
+    corridor: corridor::Corridor,
+    current: usize,
+    frame: corridor::Frame,
+    turn: spline::TurnState,
 }
 
 impl OpponentCar {
@@ -2950,6 +2962,44 @@ impl OpponentCar {
                 (at, Vec3::new(after.x - at.x, 0.0, after.z - at.z).normalize_or_zero())
             }
         };
+        // The navigator (FUN_00408FE0 → the spline's plan FUN_005B55F8): on a new waypoint list the corridor is rebuilt
+        // (FUN_004097B8) with its current cell the segment nearest the car (FUN_005A9260) and the turn state reset;
+        // the plan's goal on its arc replaces the interim goal when it gives one (GU-54).
+        let (mut at, mut dir) = (at, dir);
+        if let Some(route) = &self.route {
+            let list = route.path_list();
+            if 2 <= list.len() {
+                if self.nav.as_ref().is_none_or(|n| n.list != list) {
+                    let corridor = corridor::Corridor::build(&list);
+                    let current = corridor.nearest_segment([pos.x, pos.z]).unwrap_or(0);
+                    let frame = corridor::Frame::at(&corridor.cells, current);
+                    self.nav = Some(NavState { list, corridor, current, frame, turn: spline::TurnState::default() });
+                }
+                if let Some(nav) = &mut self.nav {
+                    let z = pose.z_axis.truncate();
+                    let (fx, fz) = (-z.x, -z.z);
+                    let l = (fx * fx + fz * fz).sqrt();
+                    if 0.0 < l {
+                        let view = spline::NavView {
+                            corridor: &nav.corridor,
+                            current: nav.current,
+                            frame: &nav.frame,
+                            turn: nav.turn.turn,
+                            pos: (pos.x, pos.z),
+                            dir: (fx / l, fz / l),
+                            speed: sim.speed.abs(),
+                            two_wheel: false,
+                        };
+                        let mut turn = nav.turn;
+                        if let Some(g) = spline::plan(&view, &mut turn) {
+                            at = Vec3::new(g.point.0, pos.y, g.point.1);
+                            dir = Vec3::new(g.tangent.0, 0.0, g.tangent.1).normalize_or_zero();
+                        }
+                        nav.turn = turn;
+                    }
+                }
+            }
+        }
         let k = self.progress.racer.next.unwrap_or(0);
         let body = &world.physics.bodies[self.car.chassis];
         let view = ai_driver::CarView {

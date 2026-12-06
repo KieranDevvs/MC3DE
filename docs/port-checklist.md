@@ -453,8 +453,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       the AI checkpoint tests (wide flag), distance remaining (FUN_003F5870) and the rubber band (FUN_003DC158 lead,
       FUN_003FA988 throttle cap from the `.rac` `ThrottleLimit` / `RubberBand`) are ported (opponent-ai.md).
       The route walk, route planner (intersections, linking roads lane by lane, shortcuts) and the route behaviour's
-      waypoint window are ported (`ai_route.rs`). Interim: the racer's goal is the window's first waypoint (at the
-      car's height, passed toward the second) instead of the navigator's corridor / spline (FUN_00408FE0); the
+      waypoint window are ported (`ai_route.rs`). The navigator's spline plan (FUN_005B55F8 and its corridor tests and
+      strategies, `spline.rs`) now gives the goal on its arc (2026-12-06), the corridor rebuilt per waypoint list;
+      interim: the window's first waypoint (at the car's height) remains the fallback when the plan gives none, the
+      plan's look-ahead distances (+0x1C / +0x20, copied into the goal record +0x114 / +0x118 by FUN_0040A018) are not
+      ported, so the driver does not slow for the corner they describe (racers reach the Bucktown corner near
+      (−580, 365) at ~38 m/s and hit it), the second spline +0xB04 (leaving the corridor) and the side push from
+      nearby cars (FUN_004092B8) are not ported, and +0x114 (whether the last passed waypoint heads the list) is taken
+      as set whenever the window dropped one; the
       planner keeps 32 waypoints queued instead of its three segment slots; `RedoStartCutOnLap`, the other
       behaviours (stop, pre-race path, personality, stuck) and the route-less fallback (the next checkpoint) are not
       the game's; no obstacle avoidance (FUN_00406028 /

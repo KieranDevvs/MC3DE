@@ -275,6 +275,8 @@ pub fn lane_waypoints(graph: &RoadGraph, a: u16, road: u16, b: u16, scale: f32, 
 #[derive(Clone, Debug, Default)]
 pub struct Window {
     pub waypoints: VecDeque<Waypoint>,
+    /// +0x118 (with +0x114): the last waypoint the window dropped, which FUN_0040CB68 puts first in the path's list.
+    pub last_passed: Option<Waypoint>,
 }
 
 impl Window {
@@ -314,7 +316,7 @@ impl Window {
             }
         }
         for _ in 0..drop.min(n) {
-            self.waypoints.pop_front();
+            self.last_passed = self.waypoints.pop_front();
         }
         0 < drop
     }
@@ -374,6 +376,11 @@ impl AiRoute {
             self.planner.step(graph, node.road, sc.as_ref(), node.scale, node.speed);
             shortcut = self.walk.advance(rand());
         }
+    }
+
+    /// The path's waypoint list (FUN_0040CB68): the last passed waypoint, then up to six of the window's.
+    pub fn path_list(&self) -> Vec<Waypoint> {
+        self.window.last_passed.iter().copied().chain(self.window.waypoints.iter().take(6).copied()).collect()
     }
 
     /// One frame: drop reached waypoints, refill the window and the ring. Returns the window's first two waypoints.
