@@ -1146,7 +1146,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       finds no other caller, so MC3 has no in-play reset trigger for the player (2026-12-06); the checkpoint markers' fade states and flare
       models, ground discs and arrow icon are ported (`markers.rs`; smoke, the icon's UV
       scroll and the occluder tests open, GU-48); the HUD and positions are ported (hud.md); the race-type lap overrides are traced (race.md "Laps": the menu byte DAT_00619D84, the setup default 0x6C2DE2,
-      FUN_003F24C0 / FUN_003F7640 / FUN_003F8728), not ported; MC3 has no wrong-way warning
+      FUN_003F24C0 / FUN_003F7640 / FUN_003F8728, the autocross, frenzy and (likely) last-man-out classes,
+      2026-12-06), not ported with those classes; MC3 has no wrong-way warning
       (no string, HUD element or test in the executable, 2026-12-06); out-of-bounds: the AI racers respawn below the
       routing grid's min y − 10 (FUN_00403450, ported), the player code has no such test; the racer finish FUN_003F4D10 is
       ported for the player: the finish mode (vehicle-arcade.md) and race state 6)

@@ -170,6 +170,10 @@ car's matrix position (FUN_0051B808 → +0x34) and the racer records (race +0x98
   record +0xDA) and +0x668 = 0. Race classes then rewrite it (traced 2026-12-06, not ported): the circuit lap handler
   FUN_003F24C0 (laps − its argument + 1 at 0x3F25D0), FUN_003F7640 (3 when byte +0x13EE is set, else 0x7FFFFFFF:
   endless), and FUN_003F8728 (the racer count − 1, kept at +0x12E4, both decremented later: an elimination count).
+  Owners (2026-12-06): FUN_003F24C0 is the autocross class's slot +0x138 (vtable 0x630628), FUN_003F7640 the frenzy
+  class's slot +0x30 (type 18, vtable 0x6309D8, constructor FUN_003F74A0), FUN_003F8728 another class's slot at
+  0x630B50 (the elimination count fits `last_man_out`, type 19, not confirmed). None of these race classes is ported,
+  so the checkpoint races keep `NumOfLaps`.
 - The HUD lap counter (FUN_0027C7A8) shows lap = laps − (remaining − 1).
 - Time bonus (in the pass handler): for "local" timed races (FUN_003F33D0: types 5 and 8) FUN_003F4B40 shows the
   checkpoint's `d` (+0x00) as `%i` and, while the racer has not finished, sets the racer's time +8 = d; for "global"
