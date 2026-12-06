@@ -1026,7 +1026,11 @@ impl Car {
                     }
                 }
                 let before = health.fraction();
-                let (impact, flipped) = health.respond(j, up, scale);
+                let lean = self.arcade.as_ref().map_or(0, |a| a.lean_state);
+                let (impact, flipped, end_lean) = health.respond(j, up, scale, lean != 0);
+                if end_lean && let Some(a) = self.arcade.as_mut() {
+                    a.lean_state = 99;
+                }
                 if 0.0 < impact {
                     log::info!("damage: impact {impact:.0}, fraction {before:.3} -> {:.3}", health.fraction());
                 }

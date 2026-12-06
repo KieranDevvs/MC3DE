@@ -58,15 +58,17 @@ impl Health {
     /// FUN_002D41E8 for the car's contact callback (argument 6 = 1): `impulse` is the summed contact impulse on the car
     /// (FUN_004A3B30), `up` the car matrix's up row, `scale` the damage object's vtable +0x1C (FUN_002D4DF8: the other
     /// body's mass × +0x14 when it is a dynamic instance, else +0x10; both 1.0 from the reset FUN_002D2A68). The
-    /// impact is |impulse| less its upward part when that is positive (the +0x12 / +0x10 flags of the owner's +0x28
-    /// record taken as clear, GU-51), × scale × 0.33333, tripled above 500 when the car is upside down (up.y < −0.7).
-    /// Above ImpactThreshold it adds to the damage; reaching MaxDamage with an impact at or below FatalBlow leaves the
-    /// damage at MaxDamage − 1. Returns the impact (0 when below the threshold) and whether it was the upside-down
-    /// case (which also calls FUN_002C7620(zones, 4)).
-    pub fn respond(&mut self, impulse: Vec3, up: Vec3, scale: f32) -> (f32, bool) {
+    /// impact is |impulse| less its upward part when that is positive, unless the owner's +0x28 record (the arcade
+    /// controller V) has its lean state +0x12 or its s16 +0x10 set (`leaning`; +0x10 is never written by the ported
+    /// code) or argument 7 is set (a blast object, never present in the port), × scale × 0.33333, tripled above 500
+    /// when the car is upside down (up.y < −0.7). Above ImpactThreshold it adds to the damage, and an impact above
+    /// WeightxferThreshold while leaning ends the lean (V +0x12 = 99); reaching MaxDamage with an impact at or below
+    /// FatalBlow leaves the damage at MaxDamage − 1. Returns the impact (0 when below the threshold), whether it was
+    /// the upside-down case (which also calls FUN_002C7620(zones, 4)) and whether the lean is to end.
+    pub fn respond(&mut self, impulse: Vec3, up: Vec3, scale: f32, leaning: bool) -> (f32, bool, bool) {
         let mut s = impulse.length();
         let lift = impulse.dot(up);
-        if 0.0 < lift {
+        if !leaning && 0.0 < lift {
             s = (s - lift).max(0.0);
         }
         s *= scale * 0.33333;
@@ -75,13 +77,14 @@ impl Health {
             s *= 3.0;
         }
         if s <= self.tune.impact_threshold {
-            return (0.0, flipped);
+            return (0.0, flipped, false);
         }
         self.damage += s;
+        let end_lean = leaning && self.tune.weightxfer_threshold < s;
         if self.tune.max_damage <= self.damage && s <= self.tune.fatal_blow {
             self.damage = self.tune.max_damage - 1.0;
         }
-        (s, flipped)
+        (s, flipped, end_lean)
     }
 }
 
@@ -249,17 +252,24 @@ mod tests {
 
     #[test]
     fn collision_response() {
-        let tune = crate::carsim::tune::DamageTune { max_damage: 250000.0, impact_threshold: 2000.0, fatal_blow: 10000.0 };
+        let tune = crate::carsim::tune::DamageTune { max_damage: 250000.0, impact_threshold: 2000.0, weightxfer_threshold: 300.0, fatal_blow: 10000.0 };
         let mut h = Health::new(tune);
         // 3000 N·s sideways: 1000 ≤ ImpactThreshold, nothing added.
-        assert_eq!(h.respond(Vec3::new(3000.0, 0.0, 0.0), Vec3::Y, 1.0), (0.0, false));
+        assert_eq!(h.respond(Vec3::new(3000.0, 0.0, 0.0), Vec3::Y, 1.0, false), (0.0, false, false));
         // The upward part of the impulse does not count: (5000 − 4000)·(1/3)·… stays below the threshold.
-        assert_eq!(h.respond(Vec3::new(3000.0, 4000.0, 0.0), Vec3::Y, 1.0).0, 0.0);
-        let (s, _) = h.respond(Vec3::new(30000.0, 0.0, 0.0), Vec3::Y, 1.0);
-        assert!((s - 9999.9).abs() < 0.1 && (h.fraction() - s / 250000.0).abs() < 1e-6);
+        assert_eq!(h.respond(Vec3::new(3000.0, 4000.0, 0.0), Vec3::Y, 1.0, false).0, 0.0);
+        // While leaning it counts, but 5000 / 3 is still below ImpactThreshold: no damage, the lean goes on.
+        assert_eq!(h.respond(Vec3::new(3000.0, 4000.0, 0.0), Vec3::Y, 1.0, true), (0.0, false, false));
+        // A straight-up 9000 counts only while leaning, and above both thresholds it ends the lean.
+        assert_eq!(h.respond(Vec3::new(0.0, 9000.0, 0.0), Vec3::Y, 1.0, false).0, 0.0);
+        let (s, _, end) = h.respond(Vec3::new(0.0, 9000.0, 0.0), Vec3::Y, 1.0, true);
+        assert!((s - 2999.97).abs() < 0.1 && end, "{s}");
+        h.damage = 0.0;
+        let (s, _, end) = h.respond(Vec3::new(30000.0, 0.0, 0.0), Vec3::Y, 1.0, false);
+        assert!((s - 9999.9).abs() < 0.1 && (h.fraction() - s / 250000.0).abs() < 1e-6 && !end);
         // Upside down: tripled; a blow at or below FatalBlow stops one short of MaxDamage.
         h.damage = 249000.0;
-        let (s, flipped) = h.respond(Vec3::new(9000.0, 0.0, 0.0), -Vec3::Y, 1.0);
+        let (s, flipped, _) = h.respond(Vec3::new(9000.0, 0.0, 0.0), -Vec3::Y, 1.0, false);
         assert!(flipped && (s - 8999.91).abs() < 0.1);
         assert_eq!(h.damage, 249999.0);
     }

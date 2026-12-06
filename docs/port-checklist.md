@@ -545,8 +545,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       (`InTheZone` / `Agro` / `Roar`) are ported (A-08), and Agro / Roar start their
       sounds on the active state with a value > 0 (the meter's own test) but stop on leaving it; Agro's timer and Roar's drift test use the engine body's velocity and the ported wheel contacts.
 - [ ] GU-51 Collision damage inputs (`Car::collide`, F-17): the summed impulse is Rapier's pair impulse after the
-      step (the game's FUN_004A3B30 runs inside its contact callback); the upward-part exclusion assumes the owner
-      +0x28 record's +0x12 / +0x10 flags are clear (argument 7 is set only for blast objects, type 11, which need the
+      step (the game's FUN_004A3B30 runs inside its contact callback); the upward-part exclusion follows the owner +0x28 record, the arcade
+      controller (+0x12 the lean state, ported with its WeightxferThreshold end; +0x10 never written but by its
+      reset, so 0, resolved 2026-12-06) (argument 7 is set only for blast objects, type 11, which need the
       unported explosions and powerups: always clear in the port, resolved 2026-12-06, damage.md); a dynamic other body with zero mass in the engine
       (props without a physics archetype) counts as static (scale 1); the scratch uses the contact point speeds after
       the step; the window check runs after each contact instead of once per frame (same result).

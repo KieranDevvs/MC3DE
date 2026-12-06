@@ -205,6 +205,8 @@ pub struct DamageTune {
     pub max_damage: f32,
     /// +0x14: impacts at or below this add nothing.
     pub impact_threshold: f32,
+    /// +0x1C: an impact above this (and above ImpactThreshold) ends a two-wheel lean (V +0x12 = 99).
+    pub weightxfer_threshold: f32,
     /// +0x28: an impact above this may take the car past MaxDamage.
     pub fatal_blow: f32,
 }
