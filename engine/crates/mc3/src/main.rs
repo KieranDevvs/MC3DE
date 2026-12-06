@@ -1667,8 +1667,8 @@ impl Game {
             let time = self.race.as_ref().map_or(0.0, |(_, c)| c.time);
             let player_pos = world.physics.bodies[car.chassis].translation();
             // The object grid's members this step (DAT_0061B164): the player (type 0), the opponents, the traffic cars
-            // (type 2) and the train carriages (type 5, at rest here). The grid's origin is the
-            // city bounds' minimum (GU-54: FUN_004FEB48 uses the root's +0x250 box, not exported).
+            // (type 2) and the train carriages (type 5, at rest here). The grid's origin comes
+            // from the city bounds (FUN_004FEB48, `avoid::grid_origin`).
             let avoid_grid = {
                 let ob = |c: &Car, kind: u8| {
                     let m = c.pose(world);
@@ -1683,7 +1683,7 @@ impl Game {
                 if let Some(tr) = &self.trains {
                     objects.extend(tr.obstacles().into_iter().map(|t| (None, avoid::Obstacle { pos: t.position, z_row: -t.forward, vel: Vec3::ZERO, half_width: t.half_width, half_length: t.half_length, radius: t.radius, kind: 5 })));
                 }
-                AvoidGrid { origin: self.city.city_bounds.map_or((0.0, 0.0), |b| (b[0], b[2])), objects }
+                AvoidGrid { origin: self.city.city_bounds.map_or((0.0, 0.0), avoid::grid_origin), objects }
             };
             for o in &mut self.opponents {
                 // The AI checkpoint tests (FUN_003F4590 / FUN_003F47D8) at the car's matrix position.

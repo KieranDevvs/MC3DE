@@ -96,7 +96,9 @@ half width, half length), vt+0x18 a radius, vt+0x20 the type (0 a player, 2 a tr
   The sweep length L = clamp(|S|, 20, 80), unit s = S / |S|; the origin F = the car position − z row · +0x94 (the
   front); G = the goal (path +0xA8).
 - The grid DAT_0061B164 (FUN_004FEAC0, set up by FUN_004FEB48 from 0x1BDB48 with the city root's (DAT_00615B40)
-  +0x250 / +0x25C box clamped to +0x238 / +0x244, then grown by 20 m along its diagonal): +0 columns, +4 rows, +8
+  +0x250 / +0x25C box widened to include its bounds +0x238 / +0x244 (the minimum of the minima, the maximum of the
+  maxima, so the bounds in every city: Atlanta's +0x250 box (−1210, −870.5)..(610, 946.1) lies inside (−1320, −1360)..
+  (1200, 1080)), then grown by 20 m along its x / z diagonal at both ends): +0 columns, +4 rows, +8
   cells, +0xC / +0x10 the minimum x / z, +0x14 / +0x18 the maximum, +0x1C the cell heads; a position's cell
   (FUN_004FEE50) is trunc((x − min x) / 20) + columns · trunc((z − min z) / 20), 0xFFFF outside.
 - Candidates: the 3 × 3 cells (FUN_004FF5B0: the racer's cell ± 1, shifted toward the heading's sign by ±0.5) of the

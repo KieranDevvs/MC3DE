@@ -2,8 +2,7 @@
 //! test FUN_004FE270, the box corners FUN_004FE670, the segment test FUN_004076D8 and the goal choice FUN_00404FE8
 //! with its scoring FUN_00405888.
 //!
-//! Interim (GU-54): trucks are not split into cab and trailer boxes (FUN_00407258), and the object grid's origin is
-//! the caller's.
+//! Interim (GU-54): trucks are not split into cab and trailer boxes (FUN_00407258).
 
 use glam::Vec3;
 
@@ -441,6 +440,16 @@ pub fn choose(r: &Racer, obs: &[(Obstacle, f32)]) -> Option<(Vec3, Vec3)> {
     sc.chosen.map(|g| (g, r.dirs[nearest(r.pts, g)]))
 }
 
+/// FUN_004FEB48 (from 0x1BDB48): the grid box is the union of the city root's +0x250 / +0x25C box and its bounds
+/// +0x238 / +0x244 (which hold it: Atlanta (−1210, −870.5)..(610, 946.1) inside (−1320, −1360)..(1200, 1080)), grown by
+/// 20 m along its x / z diagonal; the minimum corner (x, z) from the bounds [min x, y, z, max x, y, z].
+pub fn grid_origin(b: [f32; 6]) -> (f32, f32) {
+    let (dx, dz) = (b[3] - b[0], b[5] - b[2]);
+    let l = (dx * dx + dz * dz).sqrt();
+    let k = if 0.0 < l { 20.0 / l } else { 0.0 };
+    (b[0] - dx * k, b[2] - dz * k)
+}
+
 /// FUN_004FF5B0 on the 20 m grid (FUN_004FEE50) with origin `origin` (x / z): is `other` in the 3 × 3 cells the
 /// racer at `at` looks at with heading `h` (the window shifted one cell toward a heading component beyond ±0.5)?
 pub fn in_window(origin: (f32, f32), at: Vec3, h: Vec3, other: Vec3) -> bool {
@@ -535,6 +544,13 @@ mod tests {
         assert!((bx.half_width - 1.9).abs() < 1e-5 && (bx.half_length - 2.1).abs() < 1e-5, "{bx:?}");
         assert!((bx.pos - Vec3::new(1.0, 0.0, -20.0)).length() < 1e-5, "{bx:?}");
         assert_eq!(c[1], far);
+    }
+
+    #[test]
+    fn grid_origin_grows_the_bounds_along_the_diagonal() {
+        let (x, z) = grid_origin([-1320.0, -278.6, -1360.0, 1200.0, 279.0, 1080.0]);
+        // Diagonal (2520, 2440), length 3507.6: 20 m back along it.
+        assert!((x - (-1320.0 - 20.0 * 2520.0 / 3507.62)).abs() < 1e-2 && (z - (-1360.0 - 20.0 * 2440.0 / 3507.62)).abs() < 1e-2, "{x} {z}");
     }
 
     #[test]
