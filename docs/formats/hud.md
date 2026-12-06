@@ -92,6 +92,30 @@ stretched to the display.
   alpha HudCustomA / 100 · 0.5 + 0.5; team races override it (red 0.7 / 0.3 / 0.3, blue 0.21 / 0.35 / 0.75). The
   alpha goes to the element as (a·255 + 1) >> 1 and to the sprite halved again. Ported (`hud.rs` `NitroBar`).
 
+## Slipstream bar (hudSSTurbo, manager +0x40, vtable 0x626328; setup FUN_0028C3B0, update FUN_0028C6C8, draw FUN_0028CA18)
+
+- Instance `slipstreamturbo_<p>_player_game-player_<n>.hudssturbo` (PosX/PosY; anchor 0, the setup call at 0x271AEC),
+  shared `slipstreamturbo.hudssturboshared` (FUN_0028CF00: +0x30 `LowerHighlightThreshold`, +0x34
+  `UpperHighlightThreshold`, +0x10 `HighlightTurboColor`, +0x20 `HighlightBurnoutColor`, the `SinglePlayer.` block at
+  +0x38 and `MultiPlayer.` at +0x58, FUN_0028D008: +0 W, +4 H, +8 background X, +0xC background Y, +0x10 bar X,
+  +0x14 bar Y, +0x18 `BarOffsetFromBottom` O, +0x1C `BarActualHeightInPixels` B), view scale
+  `slipstreamturbo_views_<n>` (none on the disc; 1.0 from FUN_0028D1E0), texture `hud_turbo_nitrobars`, and two
+  looping sounds (+0x54 / +0x58, sound manager +0xE4 / +0xE8 of DAT_006B50C0).
+- Update: with the car's slipstream turbo (car +0x184) and the burnout car +0x150 = 0, the value +0x68 = its charge
+  +0x24 and the fill +0x70 = ⌊B · value⌋; while it can fire (FUN_002E14D0) and the map overlay (manager +0x20 → +0x130
+  → +0x28, FUN_0026EFE0) is not shown, the blink +0x6C = min(1, (cos(DAT_0070E524 · 15) + 1) · 0.35 + 0.3) and the
+  full sound +0x58 starts at value ≥ 1, else +0x6C = 1 and that sound stops; between 0.1 and 1 the charge sound
+  +0x54 plays at volume value (·0.5 while falling) and pitch 2·value + 1. Without a slipstream turbo, or with the
+  burnout non-zero, value = +0x150 when the launch byte car +0x14E > 0 (set to 1 at "go", 0x2DE91C), else 0.
+- Draw (when shown, +0x28; the show override FUN_0028C5B8 stops the sounds on hide): t = 0 when value < Lower, 1
+  when Upper − Lower ≤ 0, else min(1, (value − Lower) / (Upper − Lower)); the colour = the element colour (+0x40,
+  the HUD colour) · (1 − t) + `HighlightTurboColor` (`HighlightBurnoutColor` when car +0x150 ≠ 0) · t, its alpha ×
+  +0x6C. Two sprites (FUN_0052AFB0): the background in 0x26FFFFFF, x Pos.x .. + W, y Pos.y .. + H·s, texels
+  (BgX, BgY + H) .. (BgX + W, BgY); the bar, y Pos.y + (O + B − f)·s .. Pos.y + (O + B)·s, texels (X, O + Y + f) ..
+  (X + W, O + Y). Both thresholds are 1.0 on the disc, so the bar turns red only when full.
+- Ported (`hud.rs` `TurboBar`), without the two sounds; the port never sets the launch byte, so with the burnout
+  non-zero the bar is empty.
+
 ## Ability bar (hudZoneMeter, manager +0x30, vtable 0x626A20; setup FUN_00299DE0, draw FUN_0029A6E0)
 
 - Instance `zonebar_<p>_player_game-player_<n>.hudzonemeter` (PosX/PosY, anchor 1 = localMap); shared object

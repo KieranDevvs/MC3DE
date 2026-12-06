@@ -2666,6 +2666,15 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
     if let Some(n) = &c.nitro {
         input.nitro = hud::NitroHud { max_held: n.max_held, charges: n.charges, burn: n.active.then_some(n.timer) };
     }
+    // The slipstream bar's inputs (FUN_0028C6C8).
+    let burnout = c.arcade.as_ref().map_or(0.0, |a| a.burnout);
+    input.turbo = match &c.slipstream {
+        Some(t) if burnout == 0.0 => {
+            let free = c.start_line.is_none() && c.finish_steer.is_none() && c.wreck.is_none();
+            hud::TurboHud { value: t.charge, burnout: false, ready: t.can_fire(false, free) }
+        }
+        _ => hud::TurboHud { value: 0.0, burnout: burnout != 0.0, ready: false },
+    };
     input.hud_color = game.hud_color;
     if let Some(g) = &game.ability {
         input.ability = hud::AbilityHud { index: g.kind as i32, state: g.state, shown: g.shown, value: g.value, charges: g.charges, max_charges: g.tune.max_charges };

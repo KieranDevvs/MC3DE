@@ -1640,7 +1640,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
       player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21;
       the opponents' icons are drawn, GU-56; the checkpoint icons FUN_0027FED0 are drawn, GU-57), lap/position (the lap counter and rank display are drawn, GU-60), timers (the race timer and clock are drawn, GU-58),
-      damage, rear-view mirror (drawn: the other racers' headlights, GU-62), splash texts (the countdown image splashes are drawn, GU-61), turning indicators, zone meter
+      damage, rear-view mirror (drawn: the other racers' headlights, GU-62), splash texts (the countdown image splashes are drawn, GU-61), turning indicators, zone meter;
+      the slipstream turbo bar (hudSSTurbo, manager +0x40) is drawn (hud.md "Slipstream bar"; its charge / full sounds
+      +0x54 / +0x58 are not played)
 - [ ] U-06 Split-screen HUD variants
 - [ ] U-07 Reward/unlock screens, credits (`credits.csv`), knowledge base
 - [ ] U-08 Loading screens with tips

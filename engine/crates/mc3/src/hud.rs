@@ -324,6 +324,102 @@ impl Default for AbilityHud {
     }
 }
 
+/// The slipstream turbo bar (hudSSTurbo, manager +0x40, anchor 0; vtable 0x626328: setup FUN_0028C3B0, update
+/// FUN_0028C6C8, draw FUN_0028CA18): the `hud_turbo_nitrobars` sprites of the `slipstreamturbo.hudssturboshared`
+/// `SinglePlayer` block (registration FUN_0028CF00 / FUN_0028D008: W, H, background X / Y, bar X / Y, +0x18
+/// BarOffsetFromBottom O, +0x1C BarActualHeightInPixels B) at Pos and the view scale s (no `slipstreamturbo_views_1`:
+/// 1.0 from FUN_0028D1E0): the background in 0x26FFFFFF over x Pos.x .. + W, y Pos.y .. + H·s; the bar, ⌊B·value⌋ =
+/// f pixels, over y Pos.y + (O + B − f)·s .. Pos.y + (O + B)·s, texels u X .. X + W, v O + Y + f .. O + Y. Its colour
+/// is the element colour (the HUD colour) blended towards `HighlightTurboColor` (`HighlightBurnoutColor` while the
+/// burnout car +0x150 is non-zero) by t = 0 below `LowerHighlightThreshold`, 1 when `UpperHighlightThreshold` −
+/// Lower ≤ 0, else min(1, (value − Lower) / (Upper − Lower)), its alpha × the blink +0x6C.
+struct TurboBar {
+    texture: UiTexture,
+    size: (f32, f32),
+    pos: (f32, f32),
+    scale: f32,
+    thresholds: (f32, f32),
+    turbo_color: [f32; 4],
+    burnout_color: [f32; 4],
+    /// W, H, BgX, BgY, BarX, BarY, O, B.
+    seg: [f32; 8],
+}
+
+impl TurboBar {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Result<TurboBar> {
+        let dir = tune_dir.join("hud").join("dynamic");
+        let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
+        let hud = tune("hud_1_player_game-player_0.hudhud")?;
+        let inst = tune("slipstreamturbo_1_player_game-player_0.hudssturbo")?;
+        let shared = tune("slipstreamturbo.hudssturboshared")?;
+        let scale = Tune::load(dir.join("slipstreamturbo_views_1.hudssturbosharednumviewports")).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
+        let png = hud_dir.join("hud_turbo_nitrobars.png");
+        let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let (w, h) = img.dimensions();
+        let (ax, ay) = anchor(&hud, "speedometer");
+        let color = |n: &str| {
+            let c: Vec<f32> = shared.get(n).map(|v| v.iter().map(|x| x.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
+            [c.first().copied().unwrap_or(1.0), c.get(1).copied().unwrap_or(1.0), c.get(2).copied().unwrap_or(1.0), c.get(3).copied().unwrap_or(1.0)]
+        };
+        let k = |n: &str| shared.f32(&format!("SinglePlayer.{n}"), 0.0);
+        Ok(TurboBar {
+            texture: ui.add_texture(device, queue, w, h, &img),
+            size: (w as f32, h as f32),
+            pos: (ax + inst.f32("PosX", 0.0), ay + inst.f32("PosY", 0.0)),
+            scale,
+            thresholds: (shared.f32("LowerHighlightThreshold", 0.0), shared.f32("UpperHighlightThreshold", 0.0)),
+            turbo_color: color("HighlightTurboColor"),
+            burnout_color: color("HighlightBurnoutColor"),
+            seg: [
+                k("Segment_Witdth"), k("Segment_Height"), k("Segment_Background_X"), k("Segment_Background_Y"), k("Segment_TurboBar_X"),
+                k("Segment_TurboBar_Y"), k("BarOffsetFromBottom"), k("BarActualHeightInPixels"),
+            ],
+        })
+    }
+
+    /// `clock`: DAT_0070E524 for the blink.
+    fn draw(&self, sx: f32, sy: f32, t: &TurboHud, hud_color: [f32; 4], clock: f32, out: &mut Vec<Sprite>) {
+        let [w, h, bx, by, tx, ty, o, b] = self.seg;
+        let (tw, th) = self.size;
+        let (px, py) = (self.pos.0.trunc(), self.pos.1.trunc());
+        let s = self.scale;
+        let (lo, hi) = self.thresholds;
+        let k = if t.value < lo { 0.0 } else if hi - lo <= 0.0 { 1.0 } else { ((t.value - lo) / (hi - lo)).min(1.0) };
+        let half = |v: f32| (((v * 255.0) as i32 & 0xFF) + 1 >> 1) as f32;
+        // The element colour (vt+0x3C: the HUD colour, its alpha byte already halved by FUN_00271E30).
+        let elem = [hud_color[0], hud_color[1], hud_color[2], half(hud_color[3]) / 255.0];
+        let hl = if t.burnout { self.burnout_color } else { self.turbo_color };
+        let mix = |i: usize| elem[i] * (1.0 - k) + hl[i] * k;
+        // FUN_0028C6C8: while the turbo can fire (and the map overlay, manager +0x20, is not shown: never here) the
+        // alpha blinks, min(1, (cos(clock·15) + 1)·0.35 + 0.3); otherwise 1.
+        let blink = if t.ready { (((clock * 15.0).cos() + 1.0) * 0.35 + 0.3).min(1.0) } else { 1.0 };
+        let color = [mix(0), mix(1), mix(2), half(mix(3) * blink) / 128.0];
+        let mut quad = |y0: f32, y1: f32, u0: f32, v0: f32, u1: f32, v1: f32, c: [f32; 4]| {
+            out.push(Sprite {
+                texture: self.texture,
+                dst: [px * sx, y0.trunc() * sy, w * sx, (y1.trunc() - y0.trunc()) * sy],
+                uv: [u0 / tw, v0 / th, u1 / tw, v1 / th],
+                color: c,
+                corners: None,
+                mask: None,
+            });
+        };
+        quad(py, py + h * s, bx + w, by + h, bx, by, [255.0 / 128.0, 255.0 / 128.0, 255.0 / 128.0, 38.0 / 128.0]);
+        let fill = (b * t.value) as i32 as f32;
+        quad(py + (o + b - fill) * s, py + (o + b) * s, tx + w, o + ty + fill, tx, o + ty, color);
+    }
+}
+
+/// What the slipstream bar reads (FUN_0028C6C8): the value +0x68 (the slipstream charge car +0x184 → +0x24; with the
+/// burnout car +0x150 non-zero, or no slipstream turbo, +0x150 when car +0x14E > 0 else 0: the port never sets the
+/// launch state +0x14E = 1, so 0), whether the burnout colour applies, and whether the turbo can fire (the blink).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct TurboHud {
+    pub value: f32,
+    pub burnout: bool,
+    pub ready: bool,
+}
+
 /// The nitro state the bar reads (car +0x180).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NitroHud {
@@ -1632,6 +1728,8 @@ pub struct HudInput {
     pub system_clock: f32,
     /// The nitro (car +0x180) and the HUD colour (FUN_00271E30: the carcfg's `HudColor`).
     pub nitro: NitroHud,
+    /// The slipstream turbo (car +0x184) for its bar.
+    pub turbo: TurboHud,
     pub hud_color: [f32; 4],
     pub ability: AbilityHud,
 }
@@ -1648,6 +1746,7 @@ pub struct Hud {
     splashes: Splashes,
     damage_ring: Option<DamageRing>,
     nitro_bar: Option<NitroBar>,
+    turbo_bar: Option<TurboBar>,
     zone_bar: Option<ZoneBar>,
 }
 
@@ -1668,8 +1767,9 @@ impl Hud {
             .unwrap_or_default();
         let damage_ring = DamageRing::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("damage meter: {e:#}")).ok();
         let nitro_bar = NitroBar::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("nitro bar: {e:#}")).ok();
+        let turbo_bar = TurboBar::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("slipstream bar: {e:#}")).ok();
         let zone_bar = ZoneBar::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("zone bar: {e:#}")).ok();
-        Hud { speedometer, tachometer, gear, local_map, race_text, mirror, splashes, classes, damage_ring, nitro_bar, zone_bar }
+        Hud { speedometer, tachometer, gear, local_map, race_text, mirror, splashes, classes, damage_ring, nitro_bar, turbo_bar, zone_bar }
     }
 
     /// Sprites for a `width` x `height` window, in the HUD manager's per-frame draw order (each element's vt+0x30,
@@ -1681,7 +1781,10 @@ impl Hud {
         if let Some(r) = &self.damage_ring {
             r.draw(sx, sy, car.damage, car.clock, &mut out);
         }
-        // +0x24, +0x40 (not ported), then the nitro bar +0x44.
+        // +0x24 (not ported), the slipstream bar +0x40, then the nitro bar +0x44.
+        if let Some(t) = &self.turbo_bar {
+            t.draw(sx, sy, &car.turbo, car.hud_color, car.clock, &mut out);
+        }
         if let Some(n) = &self.nitro_bar {
             n.draw(sx, sy, &car.nitro, car.hud_color, &mut out);
         }
