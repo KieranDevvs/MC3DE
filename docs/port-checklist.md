@@ -455,9 +455,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       `Hydraulics::reset`; +0x14 has no ported field). Not modelled: the
       wheels' vt+0x0C (FUN_00267B90, the wheel setup: +0x108 = ±0.5·+0x110 when |+0xF0| > +0x110 else 0, +0x1B4 =
       1 / data +0x64², the static load FUN_00267C90 / FUN_00267D60 from the restored COM, FUN_00268A68; the port
-      computes the static loads once, at the tune's COM, so only the +0x108 / FUN_00268A68 state is open), car
+      computes the static loads once, at the tune's COM; +0x108 (the bike extra probes' lateral offset, used when
+      wheel +0x170 is set) and FUN_00268A68 (the probe table from the radius +0x10C and probe count +0x194) are
+      recomputed from unchanged inputs, so they change nothing — checked 2026-12-06), car
       +0x148 / +0x170..+0x178 (no ported counterparts; +0x14E / +0x150 / +0x158 are reset since 2026-12-06 and +0x160 /
-      +0x17C go with the wreck record), FUN_0025FA30(car, 1, 1) (car +0xC0 |= 1), the owner's +0x20 vt+0x0C,
+      +0x17C go with the wreck record), FUN_0025FA30(car, 1, 1) (car +0xC0 |= 1: a collision filter of the wheel probe query, car +0x12C / +0xBC / +0xC0
+      — the port's ground probes have no filters), the owner's +0x20 vt+0x0C,
       +0x0C vt+0x0C and +0x24 vt+0x14, owner +0x48 (FUN_002E1A88) and +0x44 (FUN_002DADE8), and the player's
       FUN_005173C0 (when player +0x6C is set and the car was righted). Replace as those objects are ported.
 - [ ] GU-63 Cop records in races (`main.rs` `OpponentCar.cop_ai`, `mc3::cop`, AI-03): a `.rac` opponent whose car
