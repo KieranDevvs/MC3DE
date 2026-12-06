@@ -399,9 +399,18 @@ current reach and is what makes a racer brake for it:
 - FUN_00404778 then caps the target speed at FUN_00404648(|+0x24|, +0x20) = u + a·x with u = coef·√r·0.44704. That
   is the speed from which slowing at a reaches the corner speed in the distance: v² = u² + 2·a·d
   (`ai_driver::brake_speed`).
-- Without a main plan (+4 ≠ 1), FUN_0040A3D8 takes the goal from the corridor's vt+0x90 (FUN_005B0DC0: a point and
-  direction from the next cells; the decompile is lossy) into the goal record (+0xFC.., +0x108 / +0x110). Not
-  ported.
+- Without a main plan (+4 ≠ 1), FUN_0040A3D8 takes the goal from the corridor's vt+0x90 (FUN_005B0DC0, read from its
+  instruction listing 2026-12-06; `spline::fallback_goal`) into the goal record: the point → +0xFC (FUN_0040FBB0),
+  the direction → +0x108 / +0x110 with +0x10C = 0.
+  - M1 = the middle of cell current + 1 (corridor +0xC the current cell, +8 the count), b = mid(current) − M1, w =
+    cell current + 1's width.
+  - The point: FUN_005B12C0(k, car point, M1, b) with k = w/2 · 0.70710677 − 1.5 (negative → 0). With u =
+    unit(b.z, −b.x), it is the closest point to the car (FUN_00239DE8 / FUN_00239EA8, clamped to the ends) on the
+    cross segment M1 − k·u → M1 + k·u.
+  - The direction: 0.45 · unit(mid(current + 2) − M1) ((1, 0) below 1e−12); with fewer than three cells from the
+    current one, 0.45 · −unit(b). Its length stays 0.45 in the goal record.
+  - The function also turns a normal of b toward cell current + 1's edge vector (first − second, negated without
+    +0x389) but never reads it.
 - Corridor orientation (resolved 2026-12-06). The corridor's vt+0x08 (FUN_005AB120) runs on each new list. It
   copies the navigator's cells (vt+0x0C of its cell array +4, with the navigator still in a1) and orients them
   (FUN_005A9780), then sets its cell and frame (vt+0x10).

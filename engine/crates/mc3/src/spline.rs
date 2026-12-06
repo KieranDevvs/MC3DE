@@ -854,6 +854,60 @@ pub fn second_start(corridor: &crate::corridor::Corridor, p: V2) -> Option<(V2, 
     Some((point, dir, cell))
 }
 
+/// Corridor vt+0x90 (FUN_005B0DC0), FUN_0040A3D8's goal when the plan gives none: with M1 = cell current + 1's
+/// middle, b = mid(current) − M1 and w = that cell's width, the car's point projected onto the cross segment
+/// M1 ± k·unit(b.z, −b.x), k = max(w/2 · 0.70710677 − 1.5, 0) (FUN_005B12C0 → FUN_00239DE8 / FUN_00239EA8, clamped
+/// to the segment); the direction is 0.45 · unit(mid(current + 2) − M1) ((1, 0) below 1e−12), or 0.45 · −unit(b)
+/// with fewer than three cells from the current one. (The function also turns a normal toward the cell's edge
+/// vector by +0x389 but never uses it.) None without cell current + 1.
+pub fn fallback_goal(corridor: &crate::corridor::Corridor, current: usize, p: V2) -> Option<(V2, V2)> {
+    let cells = &corridor.cells;
+    if cells.len() <= current + 1 {
+        return None;
+    }
+    let mid = |k: usize| {
+        let m = cells[k].mid();
+        (m[0], m[1])
+    };
+    let unit = |v: V2| {
+        let l2 = v.0 * v.0 + v.1 * v.1;
+        if l2 < 1e-12 { (1.0, 0.0) } else { (v.0 / l2.sqrt(), v.1 / l2.sqrt()) }
+    };
+    let m1 = mid(current + 1);
+    let m0 = mid(current);
+    let b = (m0.0 - m1.0, m0.1 - m1.1);
+    let (f, s) = (first(&cells[current + 1]), second(&cells[current + 1]));
+    let w2 = (f.0 - s.0).powi(2) + (f.1 - s.1).powi(2);
+    let w = if 0.0 < w2 { w2.sqrt() } else { 0.0 };
+    let k = (w * 0.5 * 0.70710677 - 1.5).max(0.0);
+    let lb2 = b.1 * b.1 + b.0 * b.0;
+    let inv = if 0.0 < lb2 { 1.0 / lb2.sqrt() } else { 0.0 };
+    let u = (b.1 * inv, -b.0 * inv);
+    // FUN_00239EA8: the closest point to p on a → a + d.
+    let a = (m1.0 - k * u.0, m1.1 - k * u.1);
+    let d = (2.0 * k * u.0, 2.0 * k * u.1);
+    let r = (a.0 - p.0, a.1 - p.1);
+    let num = -(d.0 * r.0 + d.1 * r.1);
+    let rest = (d.0 * d.0 + d.1 * d.1) - num;
+    let q = if num <= 1e-6 {
+        r
+    } else if 1e-6 < rest {
+        let t = num / (num + rest);
+        (r.0 + d.0 * t, r.1 + d.1 * t)
+    } else {
+        (r.0 + d.0, r.1 + d.1)
+    };
+    let point = (q.0 + p.0, q.1 + p.1);
+    let dir = if cells.len() - current < 3 {
+        let ub = unit(b);
+        (-ub.0, -ub.1)
+    } else {
+        let m2 = mid(current + 2);
+        unit((m2.0 - m1.0, m2.1 - m1.1))
+    };
+    Some((point, (dir.0 * 0.45, dir.1 * 0.45)))
+}
+
 /// FUN_005AFD10: the funnel from the car's midline cross point, then vt+0x78 (FUN_005AFE98) from that funnel's
 /// corner point (unsnapped): the second corner beyond.
 pub fn beyond_next_corner(corridor: &crate::corridor::Corridor, p: V2) -> Option<Beyond> {
@@ -1825,6 +1879,24 @@ mod tests {
         assert!((((p.0 - 5.0).powi(2) + (p.1 - 55.0).powi(2)).sqrt() - 0.5).abs() < 1e-4, "{p:?}");
         assert!((d.0 * d.0 + d.1 * d.1 - 1.0).abs() < 1e-4);
         assert!(0 < c && c < corridor.cells.len() - 1);
+    }
+
+    #[test]
+    fn fallback_goal_on_the_next_cross_line() {
+        use crate::corridor::{Cell, Corridor};
+        // Cells 10 wide along +z every 20 m: the next cross line is z = 20, x within ±(5 · 0.7071 − 1.5).
+        let cells: Vec<Cell> = (0..4).map(|k| Cell { left: [5.0, k as f32 * 20.0], right: [-5.0, k as f32 * 20.0] }).collect();
+        let corridor = Corridor { cells, ..Default::default() };
+        let (p, d) = fallback_goal(&corridor, 0, (1.0, 3.0)).expect("a goal");
+        assert!((p.0 - 1.0).abs() < 1e-4 && (p.1 - 20.0).abs() < 1e-4, "{p:?}");
+        assert!((d.0).abs() < 1e-6 && (d.1 - 0.45).abs() < 1e-6, "{d:?}");
+        let k = 5.0 * 0.70710677 - 1.5;
+        let (p, _) = fallback_goal(&corridor, 0, (4.5, 3.0)).unwrap();
+        assert!((p.0.abs() - k).abs() < 1e-4, "{p:?}");
+        // Two cells from the current: forward, −unit(b).
+        let (_, d) = fallback_goal(&corridor, 2, (0.0, 41.0)).unwrap();
+        assert!((d.1 - 0.45).abs() < 1e-6, "{d:?}");
+        assert!(fallback_goal(&corridor, 3, (0.0, 61.0)).is_none());
     }
 
     #[test]

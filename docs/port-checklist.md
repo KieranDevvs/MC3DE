@@ -482,7 +482,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       The route walk, route planner (intersections, linking roads lane by lane, shortcuts) and the route behaviour's
       waypoint window are ported (`ai_route.rs`). The navigator's spline plan (FUN_005B55F8 and its corridor tests and
       strategies, `spline.rs`) now gives the goal on its arc (2026-12-06), the corridor rebuilt per waypoint list;
-      interim: the window's first waypoint (at the car's height) remains the fallback when the plan gives none, the
+      interim: the window's first waypoint (at the car's height) remains the goal only without a corridor (fewer than
+      two waypoints) or a cell after the current one (the plan's own fallback, vt+0x90, is ported below), the
       plan's look-ahead distances (+0x1C / +0x20, copied into the goal record +0x114 / +0x118 by FUN_0040A018) are not
       ported (traced 2026-12-06: the corner speed discards their limit; the goal record's +0x20 / +0x24 braking
       limit comes from the second spline instead, below — with it, opponent 0's Bucktown speeds fall from max 46.3 /
@@ -492,7 +493,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       held there for the rest of the run because the idle simulated player at the start (−153, 208) is within 150 m
       of the racer's next waypoint (FUN_0040E2B8, as ported)), the second spline +0xB04 and its braking cap are ported (FUN_00408FE0 / FUN_005AEA98 / FUN_004092B8 /
       FUN_005B3C40 / FUN_00404648, `spline::second_start`, `ai_driver::brake_speed`, 2026-12-06), with the corridor's orientation (FUN_005AB120 → FUN_005A9780 / FUN_005A9600: the
-      first edge swapped onto the funnel's side, resolved 2026-12-06; without it the funnel found no corner); vt+0x90 (FUN_005B0DC0, the no-plan goal) is not ported; the side push from
+      first edge swapped onto the funnel's side, resolved 2026-12-06; without it the funnel found no corner); the no-plan goal (FUN_0040A3D8 → corridor vt+0x90 FUN_005B0DC0, `spline::fallback_goal`) is ported (2026-12-06); the side push from
       nearby cars is ported (FUN_003FB968 / FUN_00409640 / FUN_004092B8 / FUN_005B3D50 / corridor vt+0x7C FUN_005B0900,
       `NavView::side_push`, 2026-12-06; FUN_0041D060 = logf: its range reduction uses ln 2, 0x3F317218) (+0x114, whether the last passed waypoint heads the list, is set with +0x118 = the
       dropped waypoint by each advance FUN_00419C30 and cleared by the reset 0x41913C, as ported, resolved 2026-12-06); the

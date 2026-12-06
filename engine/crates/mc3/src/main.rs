@@ -3224,6 +3224,11 @@ impl OpponentCar {
                             }
                             at = Vec3::new(g.point.0, pos.y, g.point.1);
                             dir = Vec3::new(g.tangent.0, 0.0, g.tangent.1).normalize_or_zero();
+                        } else if let Some((p, d)) = spline::fallback_goal(&nav.corridor, nav.current, view.pos) {
+                            // FUN_0040A3D8: without a plan the goal is corridor vt+0x90's (FUN_005B0DC0) point on the
+                            // next cross line and its direction (length 0.45, kept as the goal record holds it).
+                            at = Vec3::new(p.0, pos.y, p.1);
+                            dir = Vec3::new(d.0, 0.0, d.1);
                         }
                         nav.turn = turn;
                     }
