@@ -13,6 +13,7 @@ pub mod cutscene;
 pub mod bnd;
 pub mod damage;
 pub mod fogpack;
+pub mod flash;
 pub mod glow;
 pub mod vinyl;
 pub mod paint;
