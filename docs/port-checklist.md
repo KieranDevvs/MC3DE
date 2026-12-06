@@ -430,7 +430,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       held with the brakes on; the watch and offence test (FUN_00412538 / FUN_004010D8, traced in opponent-ai.md
       "Cop watch") are not ported, nor the pursuit states 4..9
       (FUN_00411570, FUN_00411418, FUN_00411520) and the session's cop flag DAT_00619B10 +0x14 (records dropped when 0;
-      only session copies FUN_004B6CE8 / 0x4B6FD8 / 0x4B7124 found) are not ported.
+      only session copies FUN_004B6CE8 / 0x4B6FD8 / 0x4B7124 found) are not ported, nor the arrest that sets racer +1
+      (`hud_arrested`, GU-60).
 - [ ] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the
       AI racers. Interim: the mirror option is taken at its reset value 2 (no options UI); every opponent has kind 0
       (no cop sirens, hidden / state-4 tests); the two-wheeler test (vehicle type +0x3814 = 2) is taken as the
@@ -439,8 +440,9 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [x] GU-59 Lap counter placement (U-05): resolved: the text is right-aligned in the element's text box (flag 4,
       width +0x18 = 200, FUN_0027C9F8; hud.md "HUD text boxes"), so `LAP` ends at x 137
 - [ ] GU-60 Rank display and lap counter (`hud.rs` `RaceText`, `race::rank`, U-05): traced and ported (hud.md "Rank
-      display", "Lap counter"; race.md "Live place"). Interim: racer +1 (out of the race; its writer is not traced)
-      is taken as never set and every racer as in the race; the team / score types get place 1 for everyone; the
+      display", "Lap counter"; race.md "Live place"). Interim: racer +1 (the arrested flag: the result splash FUN_003F4D10 shows `hud_arrested` for it; cleared at
+      creation 0x3D9E10; no writer in the race, path or racer code (searched 2026-12-06: 0x3C0000..0x420000 byte
+      stores at +1 are waypoint / checkpoint records), so it belongs to the bust path of GU-63) is taken as never set and every racer as in the race; the team / score types get place 1 for everyone; the
       racer count is 1 + the opponents; the destroy (17) rank, autocross (21) lap list and the best-lap flash
       (+0xDC / +0xE0) are not drawn; the labels and result messages come from the merged English `_pal` string
       tables (`strings.rs`: the states load sets 01 / 02 / 04 / 08 into 0x6BE860 per language, strings.md; the
