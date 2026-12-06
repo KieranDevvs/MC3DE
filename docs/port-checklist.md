@@ -1335,7 +1335,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       +0x180 / +0x184 and draws through FUN_002541B0 / FUN_00251AA8; the checkpoint markers' "smoke" is the same glow draw,
       through FUN_00255458, race.md "Marker draw"; the glow record, queue (FUN_00251AA8), the frame's glowCondition
       blend and passes 1 / 2 / 5 are ported for the markers in `glow.rs`, 2026-12-06; mcGlow +0x2B4 = tan(fov/2), set
-      each frame by FUN_00255C08 from the camera's +0x19C degrees; the car lights do not use it yet)
+      each frame by FUN_00255C08 from the camera's +0x19C degrees; the car lights' road reflections (FUN_00255CD8 →
+      FUN_00253F48, program 4) are ported for the fog / brake / side groups with the carcfg kits (`glow::CarLights`,
+      2026-12-06) but sit below the road and stay hidden until the reflective road pass is ported; headlights wait on
+      the lights colour +0xC0)
       (partial: `.mcfbglowparams` fields and blur kernel traced, pass chain outlined in docs/formats/glow.md)
 - [ ] R-16 Rain, wet roads, snow, particle fog; motion blur / sense-of-speed effect (`.mcsenseofspeed`)
 - [ ] R-17 Drop shadows and car shadows (findings: the only flat mesh in a car pack is `neonglow.mesh` (the neon

@@ -273,6 +273,9 @@ struct Environment {
     ambient: [f32; 3],
     /// The glow manager's frame block (FUN_00250870 over the city's three `glowCondition` tunes).
     glow: glow::Condition,
+    /// parFileIO +0x108 `m_roadShiniess`, +0x120 `m_reflectionWidthMod`, +0x124 `m_reflectionHeightMod` (the car
+    /// lights' road reflections).
+    road: (f32, f32, f32),
 }
 
 /// FUN_0024D778 / FUN_00250870: the variant's `<stem>.mcglow` gives `sm_currentFoggyVal` / `sm_currentBrightVal`; the
@@ -320,6 +323,7 @@ impl Environment {
             color_filter: color_filter(&dir, stem),
             ambient: par.vec3("mAmbientLight", Vec3::ZERO).to_array(),
             glow: glow_condition(&dir, stem),
+            road: (par.f32("m_roadShiniess", 0.0), par.f32("m_reflectionWidthMod", 0.0), par.f32("m_reflectionHeightMod", 0.0)),
         })
     }
 }
@@ -599,6 +603,11 @@ struct Game {
     /// additive layers.
     glow_textures: Vec<(u32, u32, Vec<u8>)>,
     glow_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
+    /// The player car's light groups for their road reflections (FUN_00310BE8 → FUN_00255CD8), the
+    /// `fxltglow_dry_weather` texture and its additive layer.
+    car_lights: Option<glow::CarLights>,
+    reflection_texture: Option<(u32, u32, Vec<u8>)>,
+    reflection_layer: Option<mc3_render::DynLayerId>,
     layers_dirty: bool,
     debris_rand: sound::GameRand,
     /// The last rendered view-projection, for the debris spawner's frustum test (FUN_00531710).
@@ -705,6 +714,9 @@ impl Game {
             marker_layer: None,
             glow_textures: Vec::new(),
             glow_layers: None,
+            car_lights: None,
+            reflection_texture: None,
+            reflection_layer: None,
             layers_dirty: true,
             debris_rand: sound::GameRand::shared(),
             props: None,
@@ -997,6 +1009,21 @@ impl Game {
                 }
                 Ok(None) => {}
                 Err(e) => log::warn!("exhaust: {e:#}"),
+            }
+            // The light groups (FUN_0030EF58) with the carcfg's part kits (0 without one).
+            let kit = |k: &str| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32);
+            let kits = glow::Kits { front: kit("FrontBumperIdx"), rear: kit("RearBumperIdx"), brush: kit("BrushGuardIdx"), tail: kit("TaillightGeomIdx") };
+            let lights = glow::CarLights::new(&car_scene.exhaust, kits);
+            log::info!("car lights: {} fog, {} brake, {} side (kits {kits:?})", lights.fog.len(), lights.brake.len(), lights.side.len());
+            let png = tune_dir.parent().and_then(|a| a.parent()).map(|o| o.join("png").join("texture")).unwrap_or_default().join("fxltglow_dry_weather.png");
+            match image::open(&png) {
+                Ok(i) => {
+                    let i = i.to_rgba8();
+                    game.reflection_texture = Some((i.width(), i.height(), i.into_raw()));
+                    game.car_lights = Some(lights);
+                    game.layers_dirty = true;
+                }
+                Err(e) => log::warn!("{}: {e}", png.display()),
             }
             // The race's opponents (`.rac` `Opponent { CarType, PosDir … }`), placed like the player through the reset
             // placement (FUN_0051B618 / FUN_0051B718, race.md): their own models and car sims. Their driving AI (AI-03) is
@@ -1497,6 +1524,9 @@ impl Game {
             }
         }
         // The exhaust effect (FUN_002ED6C8 per frame): the nitro sets +0x92 while firing and +0x91 on its start and end.
+        if let (Some(l), Some(car)) = (&mut self.car_lights, &self.car) {
+            l.update(car.sim.as_ref().is_some_and(|s| 0.001 < s.inputs.brake), dt);
+        }
         if let (Some(fx), Some(world), Some(car)) = (&mut self.exhaust, &self.world, &self.car) {
             let firing = car.nitro.as_ref().is_some_and(|n| n.active);
             fx.firing = firing;
@@ -1935,6 +1965,8 @@ impl Game {
                 (a, l(&self.neon_textures[1]))
             });
             self.marker_layer = (!self.marker_parts.is_empty()).then(|| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, 1, 1, &[255, 255, 255, 255]));
+            // FUN_00253F48: FUN_0052ECB8(2, 0x80), Cs·As + Cd.
+            self.reflection_layer = self.reflection_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba));
             // FUN_00252520's sprite state FUN_0052ECB8(2, 0x80): Cs·As + Cd.
             self.glow_layers = (self.glow_textures.len() == 2).then(|| {
                 let mut l = |t: &(u32, u32, Vec<u8>)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, t.0, t.1, &t.2);
@@ -2104,6 +2136,24 @@ impl Game {
                 let tris = fx.smoke_triangles(self.frame_dt, inv.x_axis.truncate(), inv.y_axis.truncate());
                 renderer.set_dynamic_triangles(device, smoke, &tris);
             }
+        }
+        // The car lights' road reflections (FUN_00310BE8): car +0x108 is the ground frame's y (FUN_002F7F80's probe;
+        // the car's own y without a hit).
+        if let (Some(l), Some(layer), Some(world), Some(car)) = (&self.car_lights, self.reflection_layer, &self.world, &self.car) {
+            let body = &world.physics.bodies[car.chassis];
+            let from = body.translation() + Vec3::new(0.0, 0.5, 0.0);
+            let filter = rapier3d::prelude::QueryFilter::default().exclude_rigid_body(car.chassis);
+            let ground_y = world
+                .physics
+                .cast_ray_and_get_normal(&rapier3d::prelude::Ray::new(from, -Vec3::Y), 3.5, true, filter)
+                .map_or(body.translation().y, |(_, h)| from.y - h.time_of_impact + 0.05);
+            let inv = view.inverse();
+            let eye = inv.w_axis.truncate();
+            let road = self.env.map_or((0.0, 0.0, 0.0), |e| e.road);
+            let sprites = l.reflections(car.pose(world), ground_y, eye, inv.z_axis.y, road);
+            let mut tris = Vec::new();
+            exhaust::billboards(&sprites, inv.x_axis.truncate(), inv.y_axis.truncate(), 1, 1, &mut tris);
+            renderer.set_dynamic_triangles(device, layer, &tris);
         }
         // The neon underglow (FUN_002FFD08), from the car's matrix, its hull AABB and its left wheel hubs.
         if let (Some(n), Some((glow_layer, centre_layer)), Some(world), Some(car)) = (&self.neon, self.neon_layers, &self.world, &self.car) {

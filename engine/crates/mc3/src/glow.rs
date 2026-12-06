@@ -266,11 +266,140 @@ mod tests {
     }
 
     #[test]
+    fn car_lights_pick_the_kit_tags() {
+        let t = |n: &str, z: f32, at: [f32; 3]| (n.to_string(), [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, z, at[0], at[1], at[2]]);
+        let tags = vec![
+            t("glow_side0", 1.0, [-0.7, 0.7, -1.6]),
+            t("glow_swapbrakelight0_0", -1.0, [-0.6, 0.8, 1.9]),
+            t("glow_swapbrakelight3_0", -1.0, [-0.6, 0.8, 1.9]),
+            t("glow_frontfoglight3_0", 1.0, [0.0, 0.4, -2.0]),
+        ];
+        let l = CarLights::new(&tags, Kits::default());
+        assert_eq!((l.fog.len(), l.brake.len(), l.side.len()), (0, 1, 1));
+        let l3 = CarLights::new(&tags, Kits { front: 3, tail: 3, ..Kits::default() });
+        assert_eq!((l3.fog.len(), l3.brake.len()), (1, 1));
+        // Braking for a few frames lights the brake streak, seen from behind (eye at +z): it hangs below the road.
+        let mut l = l;
+        for _ in 0..30 {
+            l.update(true, 1.0 / 60.0);
+        }
+        let s = l.reflections(glam::Mat4::IDENTITY, 0.0, Vec3::new(0.0, 2.0, 8.0), 0.2, (0.6, 3.6, 0.48));
+        let brake = s.iter().find(|x| (x.color.y - 0.1).abs() < 1e-6).expect("a brake streak");
+        assert!(brake.position.y < 0.0 && (brake.angle + std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        // The side light faces +z... its z row is +z, so from behind it faces away and is dropped.
+        assert!(s.iter().all(|x| (x.color.x - 0.8).abs() > 1e-6));
+    }
+
+    #[test]
     fn frame_condition_averages_the_two_blends() {
         let m = Condition::default();
         let f = Condition { soft_scale: 3.0, ..Condition::default() };
         let c = Condition::frame(&m, &f, &m, 0.5, 0.0);
         // A = 2, B = 1 → 1.5.
         assert!((c.soft_scale - 1.5).abs() < 1e-6);
+    }
+}
+
+/// The car-light groups FUN_00310BE8 draws (glow.md "Car light flares", FUN_0030EF58's tag patterns), as car-space
+/// tag frames (x, y, z rows and position): the fog lights (white, fadeA), the brake lights (red, (fadeA + fadeB) / 2)
+/// and the side lights ((0.8, 0.8, 0.2), fadeA / 2). The headlights (+0x90, colour lights +0xC0) are not drawn: that
+/// colour's writer is not traced (GU-48 / R-15).
+#[derive(Clone, Debug, Default)]
+pub struct CarLights {
+    pub fog: Vec<[f32; 12]>,
+    pub brake: Vec<[f32; 12]>,
+    pub side: Vec<[f32; 12]>,
+    /// Car draw object +0x1C4 (towards the lights flag +0x1C0 = 1 at 10.5/s) and +0x148 (the brake level).
+    pub fade_a: f32,
+    pub fade_b: f32,
+}
+
+/// The customisation kits the tag patterns use: car +0x1184 / +0x118C / +0x119C / +0x12BC, copied by FUN_002C6678 from
+/// the part record bytes +0x20 / +0x21 / +0x2A / +0x2C (the `.carcfg` `FrontBumperIdx`, `RearBumperIdx`,
+/// `BrushGuardIdx`, `TaillightGeomIdx`); the reset (0x2C5810) leaves them 0.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Kits {
+    pub front: i32,
+    pub rear: i32,
+    pub brush: i32,
+    pub tail: i32,
+}
+
+impl CarLights {
+    /// FUN_0030EF58: each pattern tried for indices 0..n in order, a found tag appended to its group.
+    pub fn new(tags: &[(String, [f32; 12])], k: Kits) -> CarLights {
+        let find = |n: String| tags.iter().find(|(t, _)| *t == n).map(|(_, m)| *m);
+        let mut fog = Vec::new();
+        fog.extend((0..4).filter_map(|i| find(format!("glow_foglight{i}"))));
+        fog.extend((0..4).filter_map(|i| find(format!("glow_frontfoglight{}_{i}", k.front))));
+        fog.extend((0..4).filter_map(|i| find(format!("glow_brushguardfoglight{}_{i}", k.brush))));
+        let mut side = Vec::new();
+        side.extend((0..8).filter_map(|i| find(format!("glow_side{i}"))));
+        side.extend((0..4).filter_map(|i| find(format!("glow_frontside{}_{i}", k.front))));
+        side.extend((0..4).filter_map(|i| find(format!("glow_rearside{}_{i}", k.rear))));
+        let mut brake = Vec::new();
+        brake.extend((0..4).filter_map(|i| find(format!("glow_brakelight{i}"))));
+        brake.extend((0..4).filter_map(|i| find(format!("glow_swapbrakelight{}_{i}", k.tail))));
+        CarLights { fog, brake, side, fade_a: 0.0, fade_b: 0.0 }
+    }
+
+    /// One frame: fadeA moves towards 1 by (1 − fadeA)·10.5·dt (0x2FCC8C); fadeB (FUN_002F82D8) rises by
+    /// (1 − fadeB)·0.3 while braking (≥ 0.99 snaps to 1), else decays by fadeB·0.3 (< 0.01 snaps to 0).
+    pub fn update(&mut self, braking: bool, dt: f32) {
+        self.fade_a += (1.0 - self.fade_a) * 10.5 * dt;
+        if braking {
+            self.fade_b += (1.0 - self.fade_b) * 0.3;
+            if 0.99 <= self.fade_b {
+                self.fade_b = 1.0;
+            }
+        } else {
+            self.fade_b -= self.fade_b * 0.3;
+            if self.fade_b < 0.01 {
+                self.fade_b = 0.0;
+            }
+        }
+    }
+
+    /// The road reflections (FUN_00255CD8 → FUN_002541B0 → FUN_00251AA8 flag 0x10 → FUN_00253F48), as sprites for
+    /// the drawer of VU program 4 (`exhaust::billboards`, texture `fxltglow_dry_weather`, additive). `car`: the
+    /// car's world matrix; `ground_y`: car +0x108 (the ground frame's y); `eye` / `eye_z_y`: the camera position and
+    /// its z row's y; `road`: (`m_roadShiniess`, `m_reflectionWidthMod`, `m_reflectionHeightMod`).
+    pub fn reflections(&self, car: glam::Mat4, ground_y: f32, eye: Vec3, eye_z_y: f32, road: (f32, f32, f32)) -> Vec<crate::particles::Sprite> {
+        let mut out = Vec::new();
+        if eye.y < ground_y {
+            return out;
+        }
+        let groups: [(&Vec<[f32; 12]>, Vec3, f32, f32, f32); 3] = [
+            (&self.fog, Vec3::ONE, self.fade_a, 0.5, 5.0),
+            (&self.brake, Vec3::new(1.0, 0.1, 0.1), (self.fade_a + self.fade_b) * 0.5, 0.5, 5.0),
+            (&self.side, Vec3::new(0.8, 0.8, 0.2), self.fade_a * 0.5, 0.25, 2.5),
+        ];
+        for (lights, rgb, alpha, a1, a2) in groups {
+            if alpha <= 0.01 {
+                continue;
+            }
+            let w = a1 * road.1;
+            let h = a2 * road.2;
+            let s = h + (w - h) * eye_z_y.abs();
+            for m in lights {
+                let pos = car.transform_point3(Vec3::new(m[9], m[10], m[11]));
+                let z = car.transform_vector3(Vec3::new(m[6], m[7], m[8])).normalize_or_zero();
+                // FUN_002541B0 with +0xA4: facing = (−(unit(eye − pos)·z) − 0.4) / (1 − 0.4) (mcGlow +0x2B0 = 0.4).
+                let facing = (-(eye - pos).normalize_or_zero().dot(z) - 0.4) / 0.6;
+                if facing <= 0.0 {
+                    continue;
+                }
+                let intensity = facing.min(1.0);
+                let a = alpha * road.0 * intensity;
+                out.push(crate::particles::Sprite {
+                    position: Vec3::new(pos.x, ground_y - s, pos.z),
+                    tile: 0,
+                    radius: glam::Vec2::new(s, w),
+                    angle: -std::f32::consts::FRAC_PI_2,
+                    color: rgb.extend(a),
+                });
+            }
+        }
+        out
     }
 }

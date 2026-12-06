@@ -225,7 +225,15 @@ reverse groups use the taillight kit +0x12BC. The stock 350Z has only `glow_head
 `glow_side0/1`, `glow_reverse0/1` and `glow_thirdbrakelight` without a kit; its brake, tail and fog lights all come
 from kit tags (`glow_swapbrakelight0..10_*`, `glow_frontfoglight3/6/18/20_*`, …). So porting the reflections needs
 the customisation record's kit fields (+0x1184, +0x119C, +0x12BC: the selected front bumper / brush guard / taillight
-parts) and the lights colour +0xC0, neither traced yet.
+parts) and the lights colour +0xC0. Resolved 2026-12-06: FUN_002C6678 copies them from the part record bytes +0x20 /
++0x21 / +0x2A / +0x2C, which by order and type are the `.carcfg` keys `FrontBumperIdx`, `RearBumperIdx`,
+`BrushGuardIdx` and `TaillightGeomIdx` (+0x26 the `CarbonFiberHood` bool, +0x27 `BlowerIdx` stored − 1 fit the same
+order); the reset (0x2C5810) leaves them 0, so the stock 350Z gets `glow_swapbrakelight0_*` and `glow_frontside0_*`.
+Ported (`glow::CarLights`, the exporter now carries the `glow_*` tags in `extras.mc3.exhaust`): the fog, brake and
+side groups, their fades and the reflection sprites. The sprites are depth-tested (FUN_00253F48's FUN_0052EFE0(0)
+clears only DATE; FUN_0052F360 always sets ZTE) and hang below the road surface, so they show only where the road
+lets the space under it through (the reflective road pass, `city_reflect_ci`, not ported: with the port's opaque
+roads they are hidden). The headlights (+0x90) wait on the lights colour +0xC0.
 
 Glow record (FUN_00250770 initialises it): +0x00 / +0x10 / +0x20 / +0x30 four RGBA colours (white), +0x40 / +0x4C /
 +0x58 the x / y / z axis rows and +0x64 the position, +0x70 / +0x74.. sizes (the caller's a1 / a2 at +0x80 / +0x84;
