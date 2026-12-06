@@ -27,6 +27,9 @@ public class DecompileAt extends GhidraScript {
             if (a.startsWith("depth=")) { depth = Integer.parseInt(a.substring(6)); continue; }
             if (a.equals("depth")) { depth = Integer.parseInt(args[++i]); continue; }
             Function f = getFunctionContaining(toAddr(Long.decode(a)));
+            // Not defined by the analysis (e.g. reached only through a vtable): define it for this run (the project
+            // opens read-only, so nothing is saved).
+            if (f == null) f = createFunction(toAddr(Long.decode(a)), null);
             if (f == null) { println("NO FUNCTION AT " + a); continue; }
             queue.add(new Object[] { f, 0 });
         }

@@ -984,6 +984,95 @@ pub fn target_arcs(corridor: &crate::corridor::Corridor, current: usize, frame: 
     out
 }
 
+/// FUN_005B2580(x, a, b, y0, y1): y0 + (y1 − y0)·clamp((x − a) / (b − a), 0, 1).
+pub fn lerp_clamped(x: f32, a: f32, b: f32, y0: f32, y1: f32) -> f32 {
+    let t = ((x - a) / (b - a)).min(1.0).max(0.0);
+    y0 + (y1 - y0) * t
+}
+
+/// FUN_005B13D0: `c` and `d` on the same side of the line a–b (the signs of both cross products equal; 0 counts as
+/// positive).
+pub fn same_side(a: V2, b: V2, c: V2, d: V2) -> bool {
+    let s = |q: V2| -(b.1 - a.1) * (q.0 - a.0) + (b.0 - a.0) * (q.1 - a.1);
+    (s(c) < 0.0) == (s(d) < 0.0)
+}
+
+/// Corridor vt+0x20 (FUN_005AB8F8): `p` and the next cell's midpoint lie on opposite sides of the line a–b.
+pub fn beyond_line(cells: &[crate::corridor::Cell], current: usize, a: V2, b: V2, p: V2) -> bool {
+    let m = cells[current + 1].mid();
+    !same_side(a, b, p, (m[0], m[1]))
+}
+
+/// Corridor vt+0x58 (FUN_005AD5F8(d, c, speed)): r = min(speed, 100)·42/100 + 8; with c > 0.2, 5000; with 0 < c,
+/// r / (0.21 − c) / 5. Divided by clamp(d / 3, 0.1, 1) for d ≥ 0, else by lerp(0.1, 0.01) over d / 0.65 from 0 to
+/// −1; at most 5000.
+pub fn wall_radius(d: f32, c: f32, speed: f32) -> f32 {
+    let mut r = speed.min(100.0) * 42.0 / 100.0 + 8.0;
+    if 0.2 < c {
+        r = 5000.0;
+    } else if 0.0 < c {
+        r = r / (0.21 - c) / 5.0;
+    }
+    let f = if 0.0 <= d { (d / 3.0).min(1.0).max(0.1) } else { lerp_clamped(d / 0.65, 0.0, -1.0, 0.1, 0.01) };
+    (r / f).min(5000.0)
+}
+
+/// Corridor vt+0x50 (FUN_005AC8F0(speed, corridor, &r, &near_first, &near_second, pos, dir)): which wall the car is
+/// close to and a radius away from it. The walls (P the first edge pair unless +0x389) run from the next cell's edge
+/// point back through the current one, doubled (2·current − next); d_q / d_p are the car's distances to their lines
+/// (FUN_0023A340), and the car is past a wall when it and the next cell's midpoint lie on opposite sides (vt+0x20).
+/// Past neither: the wall within 0.65 (Q first) counts with its distance negated; past both or one: that one (Q's
+/// distance wins). The radius vt+0x58(d, c, speed), c = (+0x398) n · dir (negated for the P wall), signed by the
+/// turn side (−1, +1 with +0x387; negated for the Q wall): none when c > 0.17; when the car heads along the leg
+/// (−b · dir > 0, b = +0x3B0) and c ≥ −0.7071 the sign flips.
+pub fn wall_distance_radius(cells: &[crate::corridor::Cell], current: usize, frame: &crate::corridor::Frame, pos: V2, dir: V2, speed: f32) -> (Option<f32>, bool, bool) {
+    let side = frame.first_inside;
+    let (c0, c1) = (&cells[current], &cells[current + 1]);
+    let pick = |c: &crate::corridor::Cell, use_second: bool| if use_second { second(c) } else { first(c) };
+    // pfVar7 / pfVar9: the side-flagged edges (second when +0x389), pfVar6 / pfVar8 the others.
+    let (p_cur, q_cur) = (pick(c0, side), pick(c0, !side));
+    let (p_next, q_next) = (pick(c1, side), pick(c1, !side));
+    let p_back = (2.0 * p_cur.0 - p_next.0, 2.0 * p_cur.1 - p_next.1);
+    let q_back = (2.0 * q_cur.0 - q_next.0, 2.0 * q_cur.1 - q_next.1);
+    let mut dq = line_distance(q_next, (q_back.0 - q_next.0, q_back.1 - q_next.1), pos);
+    let mut dp = line_distance(p_next, (p_back.0 - p_next.0, p_back.1 - p_next.1), pos);
+    let mut past_p = beyond_line(cells, current, p_back, p_next, pos);
+    let mut past_q = beyond_line(cells, current, q_back, q_next, pos);
+    if !past_p && !past_q {
+        if dq < 0.65 {
+            past_q = true;
+            dq = -dq;
+        } else if dp < 0.65 {
+            past_p = true;
+            dp = -dp;
+        } else {
+            return (None, false, false);
+        }
+    }
+    let mut d = 0.0;
+    if past_p {
+        d = dp;
+    }
+    if past_q {
+        d = dq;
+    }
+    let mut s = if frame.flipped { 1.0 } else { -1.0 };
+    if past_p {
+        s = -s;
+    }
+    let mut c = frame.side[0] * dir.0 + frame.side[1] * dir.1;
+    if !past_q {
+        c = -c;
+    }
+    let along = -(dir.0 * frame.back_dir[0] + dir.1 * frame.back_dir[1]);
+    let r = wall_radius(d, c, speed);
+    if 0.17 < c {
+        return (Some(r), false, false);
+    }
+    let r = if along <= 0.0 { if c < -0.707_106_77 { r * s } else { -r * s } } else { r * s };
+    (Some(r), past_p, past_q)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1120,6 +1209,19 @@ mod tests {
         let arcs = target_arcs(&corridor, 0, &frame, &state, (5.0, 0.0), (1.0, 0.0));
         let b = arcs.b.expect("an arc through the bend");
         assert!(b.radius.is_finite() && b.radius != 0.0, "{arcs:?}");
+    }
+
+    #[test]
+    fn wall_radius_follows_fun_005ad5f8() {
+        assert_eq!(lerp_clamped(-0.5, 0.0, -1.0, 0.1, 0.01), 0.055);
+        // Speed 50: 50·0.42 + 8 = 29; c ≤ 0 keeps it; d = 3 → ÷1.
+        assert!((wall_radius(3.0, -0.5, 50.0) - 29.0).abs() < 1e-4);
+        // d = 0.15 → ÷0.1 (the floor).
+        assert!((wall_radius(0.15, -0.5, 50.0) - 290.0).abs() < 1e-3);
+        // c > 0.2: 5000 (the cap).
+        assert_eq!(wall_radius(3.0, 0.3, 50.0), 5000.0);
+        // 0 < c: 29 / (0.21 − 0.1) / 5.
+        assert!((wall_radius(3.0, 0.1, 50.0) - 29.0 / 0.11 / 5.0).abs() < 1e-3);
     }
 
     #[test]
