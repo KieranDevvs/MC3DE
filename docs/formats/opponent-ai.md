@@ -74,7 +74,24 @@ Racer fields:
   +0x18 / +0x1C from FUN_0040A018 and +0x20 / +0x24 from FUN_004092B8 (second spline, below; its own reset there is
   +0x20 = −1, +0x24 = 0), and FUN_0040FAF8 copies the whole record (+0x00..+0x38) to the path's goal each frame, so
   the braking cap applies while the second spline's plan holds (corrected 2026-12-06). The spline's look-ahead
-  direction +0x128..+0x134 (FUN_0040A2F8) is written but nothing reads it (2026-12-06).
+  +0x128..+0x134 (FUN_0040A2F8) is the goal record's +0x2C..+0x38 (the record is at spline +0xFC): the road
+  direction and length the driver's handbrake turn and the slipstream decision read (corrected 2026-12-06; ported,
+  `Corridor::look_ahead`).
+
+**Boosts (traced 2026-12-06).** Every frame the racer's vt+0x44 (FUN_00414BF0 → FUN_003FC940) ends with the path's
+vt+0x64; for the race path (0x631470) that is FUN_00415C70: with the car's slipstream turbo able to fire (FUN_002E14D0)
+and no request pending (+0x131), FUN_003FD740 sets +0x131 = 1 when the racer's speed (+0xE8) is at least 26.8224 m/s,
+the goal's road length (+0xE0 = goal +0x38) at least 1, the car's z row against the road direction (+0xD4 = goal
++0x2C) below −0.98, and the road length plus, when goal +0x20 ≥ 0, |goal +0x24| / 10 over 200. FUN_004032A8 moves it to
+the driver (+0x119 = 1, path +0x131 = 0); the driver (FUN_00417300, 0x4174DC) sets flag 4 when |steer +0x18| ≤ 0.01
+and throttle +0x0C ≥ 0.99 (the `SST` unlock checked only in game mode 2) and clears +0x119 either way; flag 4 fires
+FUN_002E1560. The nitro has the same chain through path +0x132 → driver +0x11A (a count, kept as the maximum) with
+|steer| ≤ 0.05, a 150 m distance check (+0x12C / +0x130) and flag 8 → FUN_002DABC0, but its setters are the path's
+vt+0x68 (FUN_003FD850, which also uses FUN_003FD740) and action 5 of FUN_003FD030, and neither has a caller (no
+vtable call through +0x68, no FUN_003FD030 call with 5), so opponents never fire nitro (the record's `UseNitro` is
+read and dropped, race.md). The path reset FUN_003FA048 clears +0x131 / +0x132. The opponents' slipstream turbos
+charge by drafting like the player's (FUN_002E0CA8 per vehicle). Ported (main.rs `OpponentCar::drive`, the
+opponents' `Car::nitro_step`).
 
 **Curve FUN_00418870(from, to, dir):**
 - L = |to − from| and n = (to − from)/L.

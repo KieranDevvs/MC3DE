@@ -1080,7 +1080,7 @@ impl Game {
                                 if route.is_none() && !cop {
                                     log::warn!("opponent {vp}: no route; heading for the checkpoints");
                                 }
-                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, class, id: game.opponents.len(), curve: None });
+                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -1898,6 +1898,17 @@ impl Game {
                 }
                 AvoidGrid { origin: self.city.city_bounds.map_or((0.0, 0.0), avoid::grid_origin), objects }
             };
+            // The cars an opponent may draft (FUN_002E0B20): the player and the other opponents with a slipstream turbo
+            // whose arcade controller is not leaning.
+            let draftable: Vec<(Option<usize>, Vec3, glam::Quat, f32, carsim::slipstream::SlipTune)> = std::iter::once((None, &*car))
+                .chain(self.opponents.iter().map(|o| (Some(o.id), &o.car)))
+                .filter(|(_, c)| c.arcade.as_ref().is_none_or(|a| a.lean_state == 0))
+                .filter_map(|(id, c)| {
+                    let t = c.slipstream.as_ref()?.tune.clone();
+                    let b = &world.physics.bodies[c.chassis];
+                    Some((id, b.translation(), *b.rotation(), c.sim.as_ref().map_or(0.0, |s| s.speed), t))
+                })
+                .collect();
             for o in &mut self.opponents {
                 // The AI checkpoint tests (FUN_003F4590 / FUN_003F47D8) at the car's matrix position.
                 let at = o.car.pose(world).w_axis.truncate();
@@ -1938,6 +1949,13 @@ impl Game {
                     // select reverse, FUN_0050EC10).
                     None => Controls { ai: Some(ai_driver::Output { brake: 1.0, handbrake: 1.0, ..Default::default() }), ..Default::default() },
                 };
+                // The slipstream turbo's update (FUN_002E0CA8; the opponent fires it from its AI step above).
+                let leaders: Vec<carsim::slipstream::Leader> = draftable
+                    .iter()
+                    .filter(|(id, ..)| *id != Some(o.id))
+                    .map(|(_, p, r, v, t)| carsim::slipstream::Leader { position: *p, rotation: *r, speed: *v, tune: t })
+                    .collect();
+                o.car.nitro_step(world, false, PHYSICS_DT, &leaders);
                 o.car.update(world, c, PHYSICS_DT);
             }
             // The race update FUN_003F32C0 ranks the racers (FUN_003DBD20) after the race step.
@@ -3248,6 +3266,11 @@ struct OpponentCar {
     id: usize,
     /// The last curve's points and directions (racer +0x104 / +0x194).
     curve: Option<([Vec3; 12], [Vec3; 12])>,
+    /// The goal record's road ahead (+0x2C direction, +0x38 length), from the navigator's look-ahead (FUN_0040A2F8 →
+    /// corridor vt+0x74) and kept between frames (the goal reset FUN_003FA290 leaves it).
+    road: (Vec3, f32),
+    /// Path +0x131: the slipstream turbo request (FUN_00415C70), handed to the driver by FUN_004032A8.
+    sst_request: bool,
 }
 
 /// The object grid's members for the opponents' avoidance: (opponent id, object), and the grid origin (x, z).
@@ -3325,6 +3348,7 @@ impl OpponentCar {
         // the plan's goal on its arc replaces the interim goal when it gives one (GU-54).
         let (mut at, mut dir) = (at, dir);
         let mut brake: Option<(f32, f32)> = None;
+        let mut road = None;
         if let Some(route) = &self.route {
             let list = route.path_list();
             if 2 <= list.len() {
@@ -3360,6 +3384,8 @@ impl OpponentCar {
                             speed: sim.speed.abs(),
                             two_wheel: self.car.wheel_count() == 2,
                         };
+                        // FUN_0040A2F8(AI tune +0x08, spline): the road ahead into the goal record's +0x2C / +0x38.
+                        road = nav.corridor.look_ahead(nav.current, [pos.x, pos.z], [fx / l, fz / l], sim.speed.abs(), tune.a08);
                         let mut turn = nav.turn;
                         let main = spline::plan(&view, &mut turn);
                         // FUN_004092B8: with a main plan, the second spline is planned once per list (+0xB08), +0xB09
@@ -3480,10 +3506,41 @@ impl OpponentCar {
                 log::debug!("opponent {} avoids {} obstacles: goal ({:.0}, {:.0})", self.id, obs.len(), at.x, at.z);
             }
         }
-        self.driver.goal = ai_driver::Goal { pos: at, dir, ..Default::default() };
+        if let Some((d, l)) = road {
+            self.road = (Vec3::new(d[0], 0.0, d[1]), l);
+        }
+        self.driver.goal = ai_driver::Goal { pos: at, dir, road_dir: self.road.0, road_len: self.road.1, ..Default::default() };
         self.driver.target_speed = speed;
         self.driver.set_cap(self.rubber_band.cap(view.velocity.length(), lead));
+        // The racer's vt+0x44 → FUN_003FC940 → path vt+0x64 (FUN_00415C70, the race path 0x631470): with the slipstream
+        // turbo able to fire and no request pending, FUN_003FD740 asks for one (+0x131) when the racer's speed (+0xE8)
+        // is at least 26.8224 m/s, the road ahead at least 1 long, the car's heading within acos(0.98) of it
+        // (−z · road direction > 0.98) and the road's length plus, when the goal's +0x20 is not negative, |+0x24| / 10
+        // over 200. FUN_004032A8 hands it to the driver (+0x119) and clears it.
+        let free = self.car.start_line.is_none() && self.car.finish_steer.is_none() && self.car.wreck.is_none();
+        if let Some(s) = &self.car.slipstream
+            && s.can_fire(false, free)
+            && !self.sst_request
+            && 26.8224 <= view.velocity.length()
+            && 1.0 <= self.road.1
+            && 0.98 < -view.z_row.dot(self.road.0)
+            && 200.0 < self.road.1 + brake.filter(|(d, _)| 0.0 <= *d).map_or(0.0, |(_, r)| r.abs() / 10.0)
+        {
+            self.sst_request = true;
+        }
+        let fire_request = std::mem::take(&mut self.sst_request);
         let out = self.driver.update(&view, &tune, dt);
+        // FUN_00417300: the request (+0x119) sets the fire flag 4 when the steering (+0x18) is within ±0.01 and the
+        // throttle (+0x0C) at least 0.99, and is dropped either way; the flag fires the turbo (FUN_002E1560). The
+        // `SST` unlock (car +0x14C bit 4, checked only in game mode 2) is taken as unlocked.
+        if fire_request && out.steer.abs() <= 0.01 && 0.99 <= out.throttle {
+            if let Some(s) = &mut self.car.slipstream {
+                if s.can_fire(false, free) {
+                    s.fire();
+                    log::info!("opponent {} fires its slipstream turbo", self.id);
+                }
+            }
+        }
         let wn = self.route.as_ref().map_or(0, |r| r.window.waypoints.len());
         log::debug!("opponent {} at ({:.0}, {:.0}) v {:.1} -> cp {k} goal ({:.0}, {:.0}) window {wn} target {:.1} lead {lead:.0}: {out:?}", self.id, pos.x, pos.z, view.velocity.length(), at.x, at.z, self.driver.target_speed);
         Some(out)

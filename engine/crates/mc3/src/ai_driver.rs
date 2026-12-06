@@ -5,8 +5,9 @@
 //! FUN_00418870) are here too.
 //!
 //! Not ported: bikes (FUN_002C31D8 true), the collision slide value +0x110 (raised by FUN_00416EB8), the forced
-//! modes of FUN_00417300 (+0x11C launch, +0x11E stop, +0x13C override), the nitro / turbo use (+0x119 / +0x11A) and
-//! the arcade outputs +0x20 / +0x24 / +0x28.
+//! modes of FUN_00417300 (+0x11C launch, +0x11E stop, +0x13C override) and the arcade outputs +0x20 / +0x24 /
+//! +0x28. The slipstream turbo use (+0x119) is in the opponent's step (main.rs); the nitro use (+0x11A) never
+//! happens in this build (its only setters, path vt+0x68 FUN_003FD850 and action 5, have no caller).
 
 use glam::Vec3;
 

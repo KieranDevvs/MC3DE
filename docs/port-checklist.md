@@ -1505,7 +1505,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FOV add; abilities.md "Run-time object"; its HUD bar and the HUD colour are ported, hud.md "Nitro bar"); the car +0x184 object traced in vehicle-physics.md "Nitrous" is the
       slipstream turbo, which charges only by drafting another vehicle (FUN_002E0B20); it is ported for the player
       (`carsim::slipstream`: drafting the opponents, charge / hold / drain, NITRO arbitration with the nitro, the push
-      and the camera values; vehicle-physics.md "Nitrous"), without the opponents' own use and its
+      and the camera values; vehicle-physics.md "Nitrous"), and the opponents' use (they draft, charge and
+      fire it; opponent-ai.md "Boosts"), without its
       model effect;
       two-wheel driving is the ported arcade lean (GU-17); the burnout (hold throttle and handbrake, release to
       launch; the start-line burnout carries into the race start) is ported with its all-wheel-drive switch,

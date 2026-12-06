@@ -706,8 +706,8 @@ stored at car +0x184 at 0x50BF7C): +0x04 tune, +0x08 owner, +0x0C player index; 
   unlock bit car +0x14C bit 4 is set by FUN_002DFAE0 unless reward 13 `SST` is unlocked (18 `AI_SST` for AI cars;
   DAT_00619B20 unlocks all). The leader's model gets the factor at its slipstream effect (vehicle model +0x284, a
   2160-byte FUN_00566C50 object linked as +0x3C by FUN_002F74B0) +0x828, which drops by 0.1 per frame without a draft.
-- **Ported** (`carsim::slipstream`, `Car::nitro_step`): the player's turbo: drafting the opponents, charge, hold and
+- **Ported** (`carsim::slipstream`, `Car::nitro_step`; the opponents' use, opponent-ai.md "Boosts"): the player's turbo: drafting the opponents, charge, hold and
   drain, NITRO arbitration with the nitro, the push, and the chase / POV camera FOV and distance values. Not ported:
-  the opponents' own use (the AI's firing is not traced), the slipstream effect on the model, the
+  the slipstream effect on the model, the
   stats `gSST` / `nSST` and the rumble; the unlock bit is taken as unlocked (X-13).
 

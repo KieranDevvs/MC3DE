@@ -115,6 +115,30 @@ fn dot(a: [f32; 2], b: [f32; 2]) -> f32 {
 }
 
 impl Corridor {
+    /// FUN_005B0500 (corridor vt+0x74, from FUN_0040A2F8 with AI tune +0x08 as `time`): the look-ahead direction and
+    /// length stored at spline +0x128..+0x134, the goal record's +0x2C / +0x38 (the road ahead). With m0, m1, m2 the
+    /// midpoints of the current cell and the next two, w the next cell's width, v = m1 − `pos` and t = (v·`dir` −
+    /// w/2) / `speed`: when fewer than three cells remain from the current one or `time` < t, the direction m0 → m1
+    /// and the length v·`dir`; otherwise the direction m1 → m2 and the length |m2 − m1| + t·`speed`. A zero
+    /// direction becomes (1, 0). `dir` is the car's levelled unit heading.
+    pub fn look_ahead(&self, current: usize, pos: [f32; 2], dir: [f32; 2], speed: f32, time: f32) -> Option<([f32; 2], f32)> {
+        let c1 = self.cells.get(current + 1)?;
+        let m0 = self.cells[current].mid();
+        let m1 = c1.mid();
+        let w = ((c1.left[0] - c1.right[0]).powi(2) + (c1.left[1] - c1.right[1]).powi(2)).sqrt();
+        let v = [m1[0] - pos[0], m1[1] - pos[1]];
+        let num = dot(v, dir) - w * 0.5;
+        // The PS2 FPU gives ±max for a division by zero rather than an infinity.
+        let t = if speed != 0.0 { num / speed } else if num < 0.0 { -f32::MAX } else { f32::MAX };
+        if self.cells.len() - current < 3 || time < t {
+            Some((norm([m1[0] - m0[0], m1[1] - m0[1]], [1.0, 0.0]), dot(v, dir)))
+        } else {
+            let m2 = self.cells[current + 2].mid();
+            let d = [m2[0] - m1[0], m2[1] - m1[1]];
+            Some((norm(d, [1.0, 0.0]), dot(d, d).sqrt() + t * speed))
+        }
+    }
+
     /// FUN_004097B8: the list is the last passed waypoint (when the window has one) then the window's. For each
     /// waypoint but the last, the edges lie ±w along the direction m that bends the waypoint's own direction toward
     /// the bisector of the legs in (from the previous, or back along the leg out for the first) and out. The width
@@ -261,6 +285,24 @@ fn same_side(a: [f32; 2], b: [f32; 2], c: [f32; 2], d: [f32; 2]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn look_ahead_picks_the_next_or_the_one_after() {
+        // Portals 4 wide across a road along +z at z = 0, 100, 300, 600.
+        let cell = |z: f32| Cell { left: [-2.0, z], right: [2.0, z] };
+        let c = Corridor { cells: vec![cell(0.0), cell(100.0), cell(300.0), cell(600.0)], dirs: Vec::new(), lens: Vec::new() };
+        // At z = 10 heading +z at 20 m/s with time 0: t = (90 − 2) / 20 > 0, so the direction 0 → 100 and v·dir = 90.
+        let (d, l) = c.look_ahead(0, [0.0, 10.0], [0.0, 1.0], 20.0, 0.0).unwrap();
+        assert_eq!((d, l), ([0.0, 1.0], 90.0));
+        // Past the next portal less half its width (t ≤ 0): the direction 100 → 300 and |m2 − m1| + t·speed = 200 − 1.
+        let (d, l) = c.look_ahead(0, [0.0, 101.0], [0.0, 1.0], 20.0, 0.0).unwrap();
+        assert_eq!(d, [0.0, 1.0]);
+        assert!((l - 197.0).abs() < 1e-4, "{l}");
+        // Fewer than three cells from the current one: always the first form.
+        let (_, l) = c.look_ahead(2, [0.0, 590.0], [0.0, 1.0], 20.0, 5.0).unwrap();
+        assert_eq!(l, 10.0);
+        assert!(c.look_ahead(3, [0.0, 0.0], [0.0, 1.0], 1.0, 0.0).is_none());
+    }
 
     #[test]
     fn frame_follows_fun_005aa990() {

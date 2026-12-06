@@ -1154,7 +1154,7 @@ impl Car {
             let was = s.available;
             let a = s.update(dt, draft, sim.speed, sim.inputs.throttle, ratio, rot.z_axis, false, true);
             if s.available != was {
-                log::info!("slipstream turbo: {}", if s.available { "available" } else { "lost" });
+                log::debug!("slipstream turbo: {}", if s.available { "available" } else { "lost" });
             }
             if a != Vec3::ZERO {
                 body.add_force(a * sim.tune.mass, true);
