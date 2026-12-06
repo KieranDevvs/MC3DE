@@ -882,8 +882,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
       (open: the brake discs, not drawn by the port: FUN_00304278 draws model +0xD0 (the `brake.ppf` model of
       `BrakeMdlIdx`, carcfg +0x1F) per wheel, when its flag is set and the pass is not 3, with a matrix of its own
-      (afStack_360, not the tyre's) scaled uniformly by min(model +0x11C0[axle] = RimSize, a per-axle cap) × 0.0254;
-      the matrix source, the cap and the flag are not traced yet)
+      (afStack_360: the pose of the wheel record's +4 bone, i.e. the `axl_N` bone that steers but does not spin,
+      rows normalised) scaled uniformly by min(model +0x11C0[axle] = RimSize, cap) × 0.0254, the cap by model +0x11C8
+      (0: front 15 / rear 13; 1 and 2: 17 / 15; 3: 19 / 17). Not traced yet: what sets model +0x11C8 and the
+      caller's draw flag (FUN_00304278's 12th argument))
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
