@@ -226,3 +226,15 @@ w word (the GS fog coefficient). So the fog distance is the **view depth** (clip
 comes from the fog set-up FUN_002AE4F8 (city.md "Fog"). Program 0 does the same: clip positions at mem 109+
 (0x30C / 0x324) and the identical fog loop at 0x389..0x3B7 (`lq vf1, 32(vi0)` at 0x390).
 
+## Sprite program 4 (`FUN_0031E898(1)` uploads it from 0x5F1390; batches by FUN_0031EB30, MSCAL 2)
+
+Traced 2026-12-06 (`vudis.py dis … 4`). Constants from FUN_0031E898: mem 8 / 9 (fog near, 1/(far − near), fog
+base), mem 1023.xy = the camera's projection x / y scales × camera +0x198. The tile table (FUN_0031E7D8(n):
+DAT_00617130[n] unpacked to mem 0xE4 = 228, n² entries: a UV rect per tile). Each sprite is two qwords at 0x226..:
+- q0: position xyz, w = tile index (the UV rect at 228 + w).
+- q1: +0x10 the packed colour, +0x14 rx, +0x18 ry, +0x1C angle (radians; × 1/2π, ftoi15 → the cos / sin table at
+  292 + (turn fraction & 0xFF)).
+The corners are C ± d1 and C ± d2 in clip space before the divide, d1 = (c·rx − s·ry, s·rx + c·ry) and d2 = (c·rx +
+s·ry, s·rx − c·ry), each × the projection scales: a quad spanning ±rx along the view right and ±ry along its up in
+world units, turned by the angle (right towards up for a positive angle). The exhaust sprites (GU-53) and the car
+lights' road reflections (glow.md) use this drawer; `exhaust::billboards` draws the same quad.

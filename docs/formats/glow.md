@@ -211,8 +211,10 @@ s, +0x18 = w, +0x1C = −π/2, where w = a1 · `m_reflectionWidthMod` (manager +
 FUN_00255C08 copies the camera's rows +0xB0..+0xDC); a light whose +0x88 is above the eye (mcGlow +0xD8) is not
 added. FUN_00253F48 draws the list: texture mcGlow +0x140 (`fxltglow_dry_weather`), blend FUN_0052ECB8(2, 0x80)
 (additive), through the VU sprite program FUN_0031E7D8 / FUN_0031EB30 in batches of 32 (the program GU-53 also
-waits on). So each car light casts a vertical streak hanging down from height +0x88 (car +0x108, likely the road
-height under the car; not traced) on the road. Not ported: car +0x108 and the program's use of +0x14 / +0x18.
+waits on). Car +0x108 is the y of the car draw object's ground frame (FUN_002F7F80: the probe from the car + 0.5 to
+− 3 m, hit point + 0.05; the neon uses the same frame), and program 4 (vu1.md) spans ±(+0x14) along the view right and
+±(+0x18) along its up, turned by +0x1C = −π/2: so each light casts a streak s tall and w wide centred s below the road
+height, i.e. hanging down from the road surface under the car. Not ported yet.
 
 Glow record (FUN_00250770 initialises it): +0x00 / +0x10 / +0x20 / +0x30 four RGBA colours (white), +0x40 / +0x4C /
 +0x58 the x / y / z axis rows and +0x64 the position, +0x70 / +0x74.. sizes (the caller's a1 / a2 at +0x80 / +0x84;

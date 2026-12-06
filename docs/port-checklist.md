@@ -401,8 +401,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       manager, rig, car, 3) (0x22B7E8). The engine computes it each frame (`Frame::car_rig`) and lights the carpaint
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
 - [ ] GU-53 Exhaust nitro sprites (`exhaust.rs`, R-18): the emitters, outlets, spawn counts and texture are traced;
-      interim: the VU sprite program (FUN_0031E7D8 / FUN_0031EA20) is not traced, so each sprite is a camera-facing
-      quad of ±radius.x × ±radius.y turned by its angle in the view plane (the tyre particles' VU drawer
+      the VU sprite program 4 is traced (vu1.md "Sprite program 4", 2026-12-06): each sprite is a camera-facing
+      quad of ±radius.x × ±radius.y in world units turned by its angle in the view plane, as drawn (the tyre particles' VU drawer
       FUN_0052CD60 likewise, with ±radius and rotation / 256 of a turn); the colour slot (+0x50) is drawn GS-halved
       like the other immediate-mode draws; side exhausts (`UseSideExhaust`) are not selected; the
       flame particles start from the audio side's flame timer (`Backfire::flame_drawn`) one frame late, and the
