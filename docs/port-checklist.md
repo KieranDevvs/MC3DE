@@ -1671,7 +1671,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       window are ported; the corridor (FUN_004097B8 cells, FUN_005A9260 / FUN_005A93F8 / FUN_005A8F70 lookups) is
       ported in `corridor.rs` but not yet driving; next: the spline FUN_005B55F8; intersection waypoints take the
       direction (1, 0) because road +0x10 / +0x14 (FUN_00419DC8's template) has no traced writer)
-- [ ] AI-04 Cops: pursuit, roadblocks, busted/escape logic
+- [x] AI-04 Cops: pursuit, roadblocks, busted/escape logic (2026-12-06: the pursuit is ported, `mc3::cop`, GU-63;
+      roadblocks do not exist in single player: the only trace is the speech event 0x2B (`cop_barricade`), and no
+      FUN_001A4660 call in the exe raises it (every call's event id read, the three register cases are 0, 11 and 22);
+      busted: the racer's arrested flag +1 has no single-player writer (GU-60); escape: a pursuit ends by the give-up
+      FUN_00411520 (with `loses_player` beyond 300 m), ported, and the `lose_the_cops` race type (16) has no shipped
+      `.rac` file (the shipped types: cp_ordered 426, hookman_cruise 113, tag 91, paint 72, capture_the_flag 71,
+      follow 40, cp_unordered 40, frenzy 36, ordered_track 12, autocross 12, roam 9, bomb_tag 3))
 - [ ] AI-05 Peds: walking, dodging cars
 - [x] AI-06 GPS/route finder for the HUD map and in-world arrows: the PS2 game has no GPS route (hud.md "No GPS
       route"); the road-graph route planner (FUN_00505B48, ported as `RoadGraph::plan_route`) is reached only from the
