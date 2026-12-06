@@ -157,7 +157,9 @@ the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle,
   min(IncreaseRate, 1) while drifting forward (−v·z > 1, |v·x| > ThresholdSpeed, no start-line burnout, over 51 % of
   the wheels down, owner +0x24 → +0x2C clear), else 0. Then, outside the hold-off: the transitions; below the charge
   cap the value grows by rate·dt; at 1 a charge is gained (value 0); the shown value follows when not active; the
-  camera values are FovOffset·(1 − cos(blend·π))/2 and (DistScale − 1)·(1 − cos(blend·π))/2 + 1.
+  camera values are FovOffset·(1 − cos(blend·π))/2 and (DistScale − 1)·(1 − cos(blend·π))/2 + 1. The player's
+  camera update (0x51656C) copies them into the POV camera's +0x154 / +0x158 while it is current; only the FOV
+  offset is used (camera.md).
 - **Activation** (IN_ZONE press, 0x513BF0 → FUN_00510D10; one player, not FUN_004B7218): active → state 0 (value back
   to shown); else, when the camera blend is 0, FUN_00510B98: with a charge, spend it, value 1, state 3 (speech
   events by ability); Roar also flags the effect (+0x214 +0x90), spawns the shockwave (FUN_001C2430(0.4, 3, …)) and

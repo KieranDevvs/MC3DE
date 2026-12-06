@@ -141,7 +141,11 @@ Type 2 only flags a hit at the camera's own position.
 ChaseCamera follows the traced free-driving path: sense of speed, hill pitch, goal, approach rates, position and
 angle smoothing and the near/far distance limit, once per physics step. Collision type 1 is ported with a Rapier sphere sweep
 (World::sweep_sphere). Not ported (GU-07): the reverse turn-round, MinMax, the airborne velocity direction, fluid and zone/powerup FOV modifiers. +0x154 (FOV offset) = 0 and +0x158 (distance scale) = 1 are set by the
-base reset at 0x591048, and +0x1B4 (extra pitch) is only ever zeroed (FUN_005917F8, 0x591C18).
+base reset at 0x591048. The player's camera update writes them each frame (0x51656C, traced 2026-12-06): with camera
+index 0 (the POV) current, slot 0's +0x154 / +0x158 = the special ability's (player +0xEC) +0x20 / +0x24 (the POV
+update FUN_0051AFD8 adds +0x154 to its FOV and never reads +0x158; ported for the POV); otherwise, when player +0x52
+is 1 and the vehicle record's (player +0 → +0x14 → +0) +0x1C is set, the current camera's +0x1B0 / +0x1B4 get
+−(+0x10 → +0x14 or +0x10) · that value and −(+0x10 → +0x1C or +0x18) · it (by its sign), else both 0 (not ported).
 
 ## Projection (FOV is vertical)
 

@@ -1428,6 +1428,11 @@ impl Game {
             // FUN_00511FC0: DAT_00614434 = min(ability warper +0x134, warpers +0x298 / +0x2DC); the explosion and
             // look-back warpers (`tune/vehicle/{explosion,lookback}.timewarper`) are not ported, so they stay at 1.
             self.time_scale = g.warper.scale.min(1.0);
+            // 0x516584: with camera index 0 (the POV) current, its +0x154 / +0x158 = the ability's +0x20 / +0x24; the
+            // POV update reads only +0x154 (FUN_0051AFD8).
+            if let Some(c) = self.chase.as_mut().filter(|c| c.pov.is_some()) {
+                c.fov_offset = g.fov_offset;
+            }
         }
         // The tyre surface particles (FUN_001F6128 per wheel, then the system update).
         if let (Some(fx), Some(car)) = (&mut self.wheel_fx, &self.car) {

@@ -247,6 +247,10 @@ pub struct ChaseCamera {
     pub position: Vec3,
     pub target: Vec3,
     pub fov: f32,
+    /// +0x154: the FOV offset; the player's camera update (0x516584) copies the special ability's +0x20 into the POV
+    /// camera (index 0) each frame, which its update FUN_0051AFD8 adds to the FOV. The chase cameras' is 0 (base
+    /// reset 0x591048).
+    pub fov_offset: f32,
     /// +0x290 smoothed speed, +0x208 hill pitch, +0xC0 / +0xBC approach rates.
     speed: f32,
     hill: f32,
@@ -290,6 +294,7 @@ impl ChaseCamera {
     pub fn new(tune: ChaseTune, _heading: f32) -> Self {
         ChaseCamera {
             fov: tune.fov_min,
+            fov_offset: 0.0,
             tune,
             position: Vec3::ZERO,
             target: Vec3::ZERO,
@@ -342,7 +347,8 @@ impl ChaseCamera {
     /// - pitch target: with the arcade hold flag, s = asin(mean contacted-wheel slope +0xDC) clamped to ±30°, the
     ///   car pitch p = asin(car z.y) and target = p + (s − p)·PitchFactor; otherwise 0. +0x190 approaches it at
     ///   PitchRate rad/s (stopping at the target, or set directly when PitchRate ≤ 0);
-    /// - FOV +0x88 = SSFov (+ zone / powerup terms, 0 in free driving, + +0x154 = 0);
+    /// - FOV +0x88 = SSFov (+ the slipstream turbo term car +0x184 → +0x14, not ported, + the nitro's car +0x180 →
+    ///   +0x18) + +0x154 (the special ability's FOV offset, `fov_offset`);
     /// - goal = car matrix with the position at car · Offset (Offset.z kept between the first and last wheel mount
     ///   z, FUN_0051AF28), its rows turned (FUN_0023F088, right-handed, rotation part only) by the pitch about the
     ///   car x axis; the yaw terms +0x18C / +0x194 are 0 without LOOKBACK;
@@ -368,7 +374,7 @@ impl ChaseCamera {
         } else {
             self.pov_pitch = target;
         }
-        self.fov = p.ss_fov + car.nitro_fov;
+        self.fov = p.ss_fov + car.nitro_fov + self.fov_offset;
         // Looking back (+0x144 == −1): ReverseOffset, the pitch negated and the yaw π − +0x18C (+0x18C = 0).
         let mut offset = if self.look_back { p.reverse_offset } else { p.offset };
         if let Some((front, back)) = car.wheel_z {
