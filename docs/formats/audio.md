@@ -413,8 +413,9 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   base update (FUN_0044F2D8) starts it when stopped. AI cars never touch the horn (FUN_002D1A78's only callers are
   the player and network control paths 0x50E22C / 0x50F224 / 0x50F664); an AI cop sets its siren directly with
   FUN_002D1AC8(vehAudio, on) (+0x78 → +0x0C) from its path update FUN_00412310: on, with the cop lights
-  (FUN_002F75C0), while the cop path's state +0x1C0 is 6 or 7 (the pursuit), off otherwise. The port plays the loop with distance attenuation; the reverb
-  send is not modelled (no reverb in the mixer).
+  (FUN_002F75C0), while the cop path's state +0x1C0 is 6 or 7 (the pursuit), off otherwise. The port plays the loop with distance attenuation, for the player and (2026-12-06) for each
+  AI cop in the Opponent Car group (the setup FUN_002CFB40 gives every non-player car that group), on while its
+  path is in state 6 or 7; the reverb send is not modelled (no reverb in the mixer).
 - **Cheat-only bike loop** (vehAudio +0x28, not ported): the pack object (tag 0x7B0868, base fields plus `Sample`
   +0x24 and StartVolume / EndVolume / StartPitch / EndPitch at +0x44..+0x50: the audFire layout; e.g. bank `Wind`,
   `Wind:WINDNOISE`, 0.1 → 0.95, 0.08 → 1.1) becomes runtime +0x7C (FUN_0056F418, vtable 0x635048) when not

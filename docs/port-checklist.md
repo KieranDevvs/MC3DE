@@ -495,8 +495,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       AI-03). The backup is handed out inside the caller's step (2026-12-06); the helpers' "running" test is the cop car's
       vt+0x34 (0x5BE2E0, car +0x15C == 0: no car mode), as is the watch's live test (2026-12-06). The cop radio
       events 0x25..0x2A are raised and played (A-07), and behaviour 6 stops within √200 m of a target below 10 m/s
-      (FUN_0040A5B0 returns no goal). Interim:
-      powerups (no Stealth / Disruptor), the cops' siren sound (opponents have no sound object) and the arrest that
+      (FUN_0040A5B0 returns no goal); the AI cops' siren plays in states 6 / 7 (FUN_002D1AC8, Opponent Car group,
+      2026-12-06). Interim: powerups (no Stealth / Disruptor) and the arrest that
       sets racer +1 (`hud_arrested`, GU-60).
 - [ ] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the
       AI racers and cops: kind 0, or for a cop in pursuit (FUN_002933F0: path vt+0x30 = FUN_00412510, the target in

@@ -3357,6 +3357,7 @@ impl App {
                             drive: o.car.sound_drive(),
                             wheels: o.car.sound_wheels(),
                             impacts: std::mem::take(&mut o.impacts),
+                            siren: o.cop_ai.as_ref().is_some_and(|a| a.siren()),
                         }
                     })
                     .collect();

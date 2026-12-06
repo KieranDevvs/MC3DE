@@ -1295,6 +1295,8 @@ struct OpponentSound {
     engine: Option<EngineSound>,
     tyres: Option<TyreSound>,
     collisions: Option<CollisionSound>,
+    /// The siren (runtime vehAudio +0x78, the cop packs) in the Opponent Car group.
+    siren: Option<(engine_sound::SirenAudio, ToneSet)>,
     step_accum: f32,
     /// Hits waiting for the next game frame.
     pending: Vec<(f32, bool)>,
@@ -1311,6 +1313,9 @@ pub struct OpponentSoundState {
     pub wheels: Option<[WheelInput; 4]>,
     /// Contact hits since the last update (force, scraping), as the player's.
     pub impacts: Vec<(f32, bool)>,
+    /// The siren's on-flag (+0x78 → +0x0C): an AI cop sets it with FUN_002D1AC8 from its path update FUN_00412310,
+    /// on in the pursuit states 6 / 7.
+    pub siren: bool,
 }
 
 /// Per-frame car state the sounds follow.
@@ -1622,11 +1627,16 @@ impl GameAudio {
             c.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
             c
         });
+        let siren = loaded.as_ref().and_then(|(_, va)| va.siren.clone()).map(|s| {
+            let mut t = self.banks.tones(engine_sound::SIREN_SAMPLE, "Sirens_Helicopt");
+            t.mix = 3;
+            (s, t)
+        });
         let engine = loaded.map(|(mut e, _)| {
             e.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
             e
         });
-        self.opponent_engines.push(OpponentSound { engine, tyres, collisions, step_accum: 0.0, pending: Vec::new() });
+        self.opponent_engines.push(OpponentSound { engine, tyres, collisions, siren, step_accum: 0.0, pending: Vec::new() });
     }
 
     /// Drives each opponent's engine voices from its car sim, attenuated, Doppler-shifted and panned from the
@@ -1636,6 +1646,19 @@ impl GameAudio {
             PLAY_PAN.with(|c| c.set(play_pan_degrees(st.listener_pan)));
             if let Some(e) = &mut o.engine {
                 e.update(&self.audio, st.speed, st.throttle, st.listener_distance, dt, st.drive);
+            }
+            // The siren as the player's (FUN_00209C20): off stops it, on starts it when stopped, distance attenuated.
+            if let Some((s, tones)) = &mut o.siren {
+                if st.siren {
+                    let gain = engine_sound::attenuation(st.listener_distance, s.near_dist, s.far_dist) * OPPONENT_CAR_GROUP_VOLUME;
+                    if tones.playing(&self.audio) {
+                        tones.update(&self.audio, s.volume, gain, 1.0);
+                    } else {
+                        tones.drive(&self.audio, s.volume, gain, 1.0);
+                    }
+                } else if tones.playing(&self.audio) {
+                    tones.stop(&self.audio);
+                }
             }
             // The tyre model runs once per 1/60 s game frame, as the player's.
             o.step_accum = (o.step_accum + dt).min(0.25);
@@ -1669,6 +1692,9 @@ impl GameAudio {
             }
             if let Some(c) = &mut o.collisions {
                 c.stop(&self.audio);
+            }
+            if let Some((_, t)) = &mut o.siren {
+                t.stop(&self.audio);
             }
         }
         self.opponent_engines.clear();
