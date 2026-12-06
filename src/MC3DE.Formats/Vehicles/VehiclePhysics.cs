@@ -148,6 +148,15 @@ public static class VehiclePhysics
                 for (int off = 0x00; off <= 0x48; off += 4) block[$"S{off:X2}"] = F(data, ss + off);
                 set["Slipstream"] = block;
             }
+            // The air suspension tune (car-sim tune +0x88, 6 floats, blended by FUN_002CF488; read by FUN_002CED80;
+            // vehicle-setup.md "Air suspension"): fields by offset ("R04" = +0x04).
+            int air = Ptr(car + 0x88);
+            if (air >= 0)
+            {
+                var block = new Dictionary<string, object>();
+                for (int off = 0x00; off <= 0x14; off += 4) block[$"R{off:X2}"] = F(data, air + off);
+                set["AirRide"] = block;
+            }
             // The hydraulics tune (car-sim tune +0x8C, 11 floats, defaults FUN_002D9D58, blended by FUN_002D9DB0; read by
             // FUN_002D9428 / FUN_002D9650 / FUN_002D9A00 and the patterns FUN_002D8CA0..; vehicle-setup.md "Hydraulics"):
             // no keywords are matched, so the fields go out by offset ("H04" = +0x04).

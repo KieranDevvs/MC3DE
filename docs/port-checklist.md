@@ -440,6 +440,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       place as the last ranking; the time-bonus splash 8 (`splash_time_changed`, the mover animation FUN_00298210) and the lap counter's splash 15 are
       ported (2026-12-06); the other text splashes (elimination, cops, arrested, lose-the-cops,
       hookman, flags, pickups, …) and the translated-text class are not drawn
+- [ ] GU-65 Air-suspension pattern (`carsim::airride`, V-05): FUN_002CF2B0 takes car +0x188 +0x0E from DAT_006E08F6,
+      a .bss byte with no writer found by an immediate-offset scan (reads 0x2CF2D8, 0x4AF5D8), so the port uses
+      pattern 0 (raise all, then lower all); the patterns 1..4 (FUN_002CEF38 pair sequences) are not ported. Find the
+      writer (likely a pointer store into the 0x6E08xx block) and port the patterns it selects.
 - [ ] GU-64 Wreck recovery resets (`Car::update_wreck`, F-17): mapped and ported: the engine reset (car +0x0C
       vt+0x10 = FUN_00262740), the arcade reset (owner +0x28 vt+0x10 = FUN_002D5360), the nitro reset (charges kept)
       and from the car reset FUN_002DC140 the mode word, the airtime (+0x154), the COM back to the tune's
@@ -1523,7 +1527,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       fire it; opponent-ai.md "Boosts") and its trail on the model (vehicle-physics.md "Nitrous");
       two-wheel driving is the ported arcade lean (GU-17); the hydraulics (car +0x18C) are ported (`carsim::hydraulics`: toggle, per-wheel
       raise / drop / latch, the on-state suspension and the RISE / DROP sounds; vehicle-setup.md §2.7.1 "Hydraulics",
-      audio.md "Suspension"; open: the demo modes, the HUD side, the air suspension +0x188), with the carcfg wheel settings they sit on (ported for the player: tyre radius / width,
+      audio.md "Suspension"; open: the demo modes, the HUD side), the air suspension (car +0x188: parked levelling,
+      its sounds, the 0.66 front steering limit; vehicle-setup.md "Air suspension", pattern interim GU-65), with the carcfg wheel settings they sit on (ported for the player: tyre radius / width,
       ride height, the centre-of-mass drop); the burnout (hold throttle and handbrake, release to
       launch; the start-line burnout carries into the race start) is ported with its all-wheel-drive switch,
       vehicle-arcade.md "Burnout"; the wrapper's shift block and boost refill replace the core's boost rule,

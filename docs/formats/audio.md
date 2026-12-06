@@ -490,7 +490,7 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   car (FUN_0044BD40 with the owner +0x18 → +0x34); a settled wheel's playing voice stops (vt+0x20, under
   DAT_00616358); a moving wheel takes HydraulicDropSound when its direction is −1 or HydraulicRiseSound when 1
   (non-empty; vt+0x28) and starts when stopped (vt+0x10). The air suspension's FUN_00307A20 reads its per-wheel +0x10.. instead:
-  1 → AirDropSound (+0x44), −1 → AirRiseSound (+0x24); not ported. The port stops a voice before switching it to the other sample.
+  1 → AirDropSound (+0x44), −1 → AirRiseSound (+0x24); ported (`GameAudio::air_voices`). The port stops a voice before switching it to the other sample.
 - `tune/vehicle/wind.audwind` (`audWind`, FUN_005713D0): base, `Sample` +0x24, `MinSpeed` +0x44, `MaxSpeed` +0x48,
   `MaxSpeedVolume` +0x4C. Its `VolumeCurve { MinX MaxX MinY MaxY Series0 {…} … }` block and `audBigAir`'s
   `Series0..7` are curve objects. Curve (FUN_00205040): `MinX` +0x04, `MinY` +0x08, `MaxX` +0x0C, `MaxY` +0x10 (f32), then

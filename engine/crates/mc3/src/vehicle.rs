@@ -244,6 +244,8 @@ pub struct Car {
     pub slipstream: Option<crate::carsim::slipstream::Slipstream>,
     /// The hydraulics (car +0x18C): built for the player (FUN_002DCE28), usable with the carcfg's `HydraulicsState1`.
     pub hydraulics: Option<crate::carsim::hydraulics::Hydraulics>,
+    /// The air suspension (car +0x188): built for the player (FUN_002DCDD4), usable with `HydraulicsState0`.
+    pub air_ride: Option<crate::carsim::airride::AirRide>,
     /// The controller's HYDRAULICS flag (C+0x28 bit 0x8000) and the button's previous state (the press edge).
     hyd_flag: bool,
     hyd_held: bool,
@@ -509,6 +511,11 @@ impl Car {
                 nitro: sim.tune.nitro.clone().map(crate::carsim::nitro::Nitro::new),
                 slipstream: sim.tune.slipstream.clone().map(crate::carsim::slipstream::Slipstream::new),
                 hydraulics: sim.tune.carcfg_wheels.as_ref().filter(|_| sim.tune.hydraulics.is_some()).map(|c| crate::carsim::hydraulics::Hydraulics { usable: c.hydraulics, ..Default::default() }),
+                air_ride: sim.tune.carcfg_wheels.as_ref().filter(|_| sim.tune.air_ride.is_some()).map(|c| crate::carsim::airride::AirRide {
+                    usable: c.air,
+                    offset: [sim.tune.wheel_front.suspension_offset, sim.tune.wheel_front.suspension_offset, sim.tune.wheel_back.suspension_offset, sim.tune.wheel_back.suspension_offset],
+                    ..Default::default()
+                }),
                 hyd_flag: false,
                 hyd_held: false,
                 boost_fired: None,
@@ -574,6 +581,7 @@ impl Car {
             nitro: None,
             slipstream: None,
             hydraulics: None,
+            air_ride: None,
             hyd_flag: false,
             hyd_held: false,
             boost_fired: None,
@@ -1168,14 +1176,39 @@ impl Car {
         h.buttons = [0; 4];
     }
 
-    /// Per step: FUN_002D9800 (the car update, when usable) and FUN_002D9B78 (the owner update's end: the offsets
-    /// into the wheels while on or moving).
+    /// Per step, the car update's tail (FUN_002DF0C8 0x2DF7B4..): the air suspension (when usable, outside game state
+    /// 5: parked over 1 s below 2.235 m/s with the hydraulics idle → FUN_002CF420 switches it on; otherwise moving
+    /// (+0x158 = 0) or the hydraulics busy → FUN_002CF280 off; then FUN_002CEF38), the hydraulics' FUN_002D9800; then
+    /// the owner update's end: the hydraulics' offsets into the wheels while they are active (FUN_002D9B78), else the
+    /// air suspension's whenever it is usable (FUN_002CF200).
     pub fn hydraulics_step(&mut self, dt: f32) {
-        let (Some(h), Some(sim)) = (&mut self.hydraulics, &mut self.sim) else { return };
-        let Some(tune) = sim.tune.hydraulics.clone() else { return };
-        h.update(&tune, [sim.tune.wheel_front.suspension_offset, sim.tune.wheel_back.suspension_offset], dt);
-        if h.active() {
+        let free = self.start_line.is_none() && self.finish_steer.is_none() && self.wreck.is_none();
+        let Some(sim) = &mut self.sim else { return };
+        let base = [sim.tune.wheel_front.suspension_offset, sim.tune.wheel_back.suspension_offset];
+        let hyd_busy = self.hydraulics.as_ref().is_some_and(|h| h.on || h.moving.iter().any(|&m| m));
+        if let (Some(a), Some(tune)) = (&mut self.air_ride, sim.tune.air_ride.clone())
+            && a.usable
+        {
+            let idle = sim.idle_time;
+            if 1.0 < idle && sim.speed < 2.235 && !hyd_busy {
+                if a.can_switch_on(free) {
+                    let o: Vec<f32> = sim.wheels.iter().map(|w| w.offset).collect();
+                    a.switch_on([o[0], o[1], o[2], o[3]]);
+                }
+            } else if idle == 0.0 || hyd_busy {
+                a.switch_off();
+            }
+            a.update(&tune, base, dt);
+        }
+        if let (Some(h), Some(tune)) = (&mut self.hydraulics, sim.tune.hydraulics.clone()) {
+            h.update(&tune, base, dt);
+        }
+        if let Some(h) = self.hydraulics.as_ref().filter(|h| h.active()) {
             for (w, &o) in sim.wheels.iter_mut().zip(h.offset.iter()) {
+                w.set_offset(o);
+            }
+        } else if let Some(a) = self.air_ride.as_ref().filter(|a| a.usable) {
+            for (w, &o) in sim.wheels.iter_mut().zip(a.offset.iter()) {
                 w.set_offset(o);
             }
         }

@@ -31,6 +31,9 @@ pub struct WheelSettings {
     pub ride: [f32; 2],
     /// `HydraulicsState1` (carcfg +0x60): the hydraulics (car +0x18C) are usable (FUN_002E3C08 sets their +0x0C).
     pub hydraulics: bool,
+    /// `HydraulicsState0` (carcfg +0x5F): the air suspension (car +0x188) is usable, and FUN_002E3C08 scales the front
+    /// wheel tune's SteeringLimit (+0x24) by 0.66.
+    pub air: bool,
 }
 
 /// FUN_004AF900: the profile whose ratio is nearest rim / diameter (the first local minimum over 0..7).
@@ -51,7 +54,7 @@ impl WheelSettings {
     /// TireProfile −1.
     pub fn from_carcfg(cfg: &Tune, model_diameters: [f32; 2]) -> WheelSettings {
         let idx = |name: &str, n: usize| (cfg.f32(name, 0.0).max(0.0) as usize).min(n - 1);
-        let mut s = WheelSettings { diameter: [0.0; 2], width: [0.0; 2], ride: [0.0; 2], hydraulics: cfg.f32("HydraulicsState1", 0.0) != 0.0 };
+        let mut s = WheelSettings { diameter: [0.0; 2], width: [0.0; 2], ride: [0.0; 2], hydraulics: cfg.f32("HydraulicsState1", 0.0) != 0.0, air: cfg.f32("HydraulicsState0", 0.0) != 0.0 };
         for a in 0..2 {
             let rim = RIM_DIAMETERS[(cfg.f32(&format!("RimSize{a}"), 18.0) as i32 - 12).clamp(0, RIM_DIAMETERS.len() as i32 - 1) as usize];
             let profile = cfg.f32(&format!("TireProfile{a}"), -1.0) as i32;
@@ -71,6 +74,9 @@ impl WheelSettings {
             w.radius = self.diameter[a] * 0.5;
             w.half_width = self.width[a];
             w.suspension_offset = self.ride[a];
+        }
+        if self.air {
+            tune.wheel_front.steering_limit *= 0.66;
         }
         let m = (model_diameters[0] + model_diameters[1]) * 0.5;
         let c = (self.diameter[0] + self.diameter[1]) * 0.5;
@@ -103,7 +109,7 @@ mod tests {
         let cfg = Tune::parse("RimSize0 18\nRimSize1 18\nTireProfile0 6\nTireProfile1 6\nTireWidth0 1\nTireWidth1 2\nRideHeight0 0\nRideHeight1 3\n");
         let s = WheelSettings::from_carcfg(&cfg, [0.6, 0.6]);
         assert!((s.diameter[0] - 0.5334 / 0.782).abs() < 1e-6);
-        assert_eq!((s.width, s.ride, s.hydraulics), ([0.215, 0.235], [0.0, -0.075], false));
+        assert_eq!((s.width, s.ride, s.hydraulics, s.air), ([0.215, 0.235], [0.0, -0.075], false, false));
         assert_eq!(nearest_profile(0.4572, 0.4572 / 0.66), 4);
         assert_eq!(nearest_profile(0.4572, 0.4572 / 0.83), 7);
         assert_eq!(nearest_profile(0.4572, 0.4572 / 0.4155), 0);

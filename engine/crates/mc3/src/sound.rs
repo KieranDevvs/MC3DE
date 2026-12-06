@@ -1044,6 +1044,8 @@ pub struct GameAudio {
     /// The hydraulics' four wheel voices (vehAudio +0x70, FUN_00307890: +0x10..+0x1C), each with its rise / drop
     /// tones and the one it plays.
     hydraulic_voices: Vec<([ToneSet; 2], Option<usize>)>,
+    /// The air suspension's four voices (the same object type with the AirRise / AirDrop samples).
+    air_voices: Vec<([ToneSet; 2], Option<usize>)>,
     /// Siren (runtime vehAudio +0x78): data, voice, on-flag (+0x0C), and the horn's held flag at the last frame.
     siren: Option<(engine_sound::SirenAudio, ToneSet, bool)>,
     horn_held: bool,
@@ -1134,10 +1136,43 @@ pub struct CarSoundState {
     /// The hydraulics (car +0x18C) for the suspension sounds: whether FUN_00307928 runs them this frame (on, or a
     /// wheel moving), and per wheel the moving flag (+0x58..) and direction (+0x28..).
     pub hydraulics: Option<(bool, [bool; 4], [i32; 4])>,
+    /// The air suspension (car +0x188) likewise: on or a wheel moving (+0x0D / +0x30..), moving, direction (+0x10..).
+    pub air_ride: Option<(bool, [bool; 4], [i32; 4])>,
     /// Collision hits since the last sound update: (force, scraping), from `Car::impacts`.
     pub impacts: Vec<(f32, bool)>,
 }
 
+
+/// FUN_00307A20 / FUN_00307B90 per wheel: a settled wheel's voice stops; a moving one plays tones[0] when its
+/// direction is `rise`, tones[1] when it is −`rise`, started when stopped (the port stops a voice before switching
+/// it to the other sample).
+fn suspension_voices(audio: &Audio, voices: &mut [([ToneSet; 2], Option<usize>)], moving: [bool; 4], dir: [i32; 4], rise: i32) {
+    for (k, (tones, current)) in voices.iter_mut().enumerate().take(4) {
+        if !moving[k] {
+            if let Some(c) = current.take() {
+                tones[c].stop(audio);
+            }
+            continue;
+        }
+        let want = if dir[k] == rise {
+            0
+        } else if dir[k] == -rise {
+            1
+        } else {
+            continue;
+        };
+        if *current != Some(want) {
+            if let Some(c) = current.take() {
+                tones[c].stop(audio);
+            }
+        }
+        if !tones[want].playing(audio) {
+            tones[want].stop(audio);
+            tones[want].drive(audio, 1.0, 1.0, 1.0);
+        }
+        *current = Some(want);
+    }
+}
 
 /// The car package name for a car argument: "../out/engine/vp_350z_04.glb" -> "vp_350z_04".
 pub fn vp_name(car: &str) -> String {
@@ -1256,6 +1291,12 @@ impl GameAudio {
             .and_then(|(_, va)| if va.single_level { None } else { va.suspension.get(2).cloned().flatten() })
             .map(|s| (0..4).map(|_| ([banks.tones(&s.hydraulic_rise_sound, &s.bank_name), banks.tones(&s.hydraulic_drop_sound, &s.bank_name)], None)).collect())
             .unwrap_or_default();
+        // The air suspension's (vehAudio +0x3C[1], `HydraulicsState0`).
+        let air_voices = loaded
+            .as_ref()
+            .and_then(|(_, va)| if va.single_level { None } else { va.suspension.get(1).cloned().flatten() })
+            .map(|s| (0..4).map(|_| ([banks.tones(&s.air_rise_sound, &s.bank_name), banks.tones(&s.air_drop_sound, &s.bank_name)], None)).collect())
+            .unwrap_or_default();
         // A horn object exists in every pack (+0x64 is built when +0x1C is set), even with an empty sample.
         let has_horn = loaded.as_ref().is_some_and(|(_, va)| va.horn.is_some());
         // The siren (FUN_00209A80 / FUN_0044F0F0): starts off; volume +0x04, distances +0x18 / +0x1C.
@@ -1274,7 +1315,7 @@ impl GameAudio {
                 crate::audio_mix::MixEvent::new(n, data)
             })
             .collect();
-        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, hydraulic_voices, siren, horn_held: false, has_horn, music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), boost_sounds: Vec::new(), boost_playing: None, boost_passed: false, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], opponent_engines: Vec::new() }
+        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, hydraulic_voices, air_voices, siren, horn_held: false, has_horn, music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), boost_sounds: Vec::new(), boost_playing: None, boost_passed: false, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], opponent_engines: Vec::new() }
     }
 
     /// The exhaust flame timer this frame's spawn loop starts from (FUN_002ED808 +0x78), for the flame particles.
@@ -1618,30 +1659,13 @@ impl GameAudio {
         // The hydraulics' sounds (FUN_00307928 → FUN_00307B90, per frame while on or a wheel moves): a settled wheel's
         // voice stops; a moving one plays HydraulicDropSound going down (−1) or HydraulicRiseSound going up (1),
         // started when stopped (vt+0x28 then vt+0x10).
+        // The air suspension first (FUN_00307A20, while on or a wheel moves): AirRiseSound raising (−1), AirDropSound
+        // lowering (1).
+        if let Some((true, moving, dir)) = car.air_ride {
+            suspension_voices(&self.audio, &mut self.air_voices, moving, dir, -1);
+        }
         if let Some((true, moving, dir)) = car.hydraulics {
-            for (k, (tones, current)) in self.hydraulic_voices.iter_mut().enumerate().take(4) {
-                if !moving[k] {
-                    if let Some(c) = current.take() {
-                        tones[c].stop(&self.audio);
-                    }
-                    continue;
-                }
-                let want = match dir[k] {
-                    -1 => 1,
-                    1 => 0,
-                    _ => continue,
-                };
-                if *current != Some(want) {
-                    if let Some(c) = current.take() {
-                        tones[c].stop(&self.audio);
-                    }
-                }
-                if !tones[want].playing(&self.audio) {
-                    tones[want].stop(&self.audio);
-                    tones[want].drive(&self.audio, 1.0, 1.0, 1.0);
-                }
-                *current = Some(want);
-            }
+            suspension_voices(&self.audio, &mut self.hydraulic_voices, moving, dir, 1);
         }
         // Horn (FUN_002D1A78 sets +0x0C from the HORN bit; FUN_0056F938 via FUN_002D16B8): held → start when
         // stopped, released → stop.
@@ -1688,7 +1712,7 @@ impl GameAudio {
             speed = if t < 6.0 { (speed + 7.0 * dt).min(40.0) } else if t < 9.5 { speed - 3.0 * dt } else { 0.0 };
             // A scripted wall hit when the car stops at 9.5 s (impulse = 1400 kg × speed lost).
             let impacts = if 9.5 <= t && !hit { hit = true; vec![(1400.0 * before, false)] } else { Vec::new() };
-            game.update(Some(CarSoundState { speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, listener_pan: 0.0, backfire_fired: false, boost_fired: None, ability: None, horn: false, hydraulics: None, drive: None, wheels: None, impacts }), dt);
+            game.update(Some(CarSoundState { speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, listener_pan: 0.0, backfire_fired: false, boost_fired: None, ability: None, horn: false, hydraulics: None, air_ride: None, drive: None, wheels: None, impacts }), dt);
             pcm.extend(game.audio.render_offline(dt, rate));
         }
         let mut bytes = Vec::with_capacity(44 + pcm.len() * 2);

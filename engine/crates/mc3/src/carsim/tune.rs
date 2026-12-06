@@ -128,6 +128,9 @@ pub struct CarTune {
     /// The slipstream turbo tune (car-sim tune +0x84).
     #[serde(default)]
     pub slipstream: Option<super::slipstream::SlipTune>,
+    /// The air suspension tune (car-sim tune +0x88).
+    #[serde(default, rename = "AirRide")]
+    pub air_ride: Option<super::airride::AirTune>,
     /// The hydraulics tune (car-sim tune +0x8C).
     #[serde(default)]
     pub hydraulics: Option<super::hydraulics::HydTune>,
@@ -346,7 +349,8 @@ pub fn blend_tune(stock: &serde_json::Value, max: &serde_json::Value, t: f32) ->
         keys(&[], &[], b, &mut out);
     }
     keys(&[], &["NitrosMax"], "Nitro", &mut out);
-    // The hydraulics (+0x8C, FUN_002D9DB0): all 11 fields.
+    // The air suspension (+0x88, FUN_002CF488) and the hydraulics (+0x8C, FUN_002D9DB0): every field.
+    keys(&[], &[], "AirRide", &mut out);
     keys(&[], &[], "Hydraulics", &mut out);
     keys(&[], &["ManualNumGears", "MaxDownshifts"], "Trans", &mut out);
     keys(&["Radius", "HalfWidth"], &[], "WheelFront", &mut out);

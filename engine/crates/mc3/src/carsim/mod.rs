@@ -16,3 +16,4 @@ pub mod nitro;
 pub mod slipstream;
 pub mod carcfg;
 pub mod hydraulics;
+pub mod airride;

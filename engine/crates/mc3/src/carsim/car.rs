@@ -73,6 +73,8 @@ pub struct CarSim {
     /// The bound's CG offset in model space: (ModelOffset x, y, axle-midpoint z); the rigid body's position.
     pub cg_offset: Vec3,
     pub airtime: f32,
+    /// car +0x158: time at ≤ 10 m/s (+0xB0) with all four inputs (+0x6C..+0x78) zero (FUN_002DF0C8).
+    pub idle_time: f32,
     /// aero (car +8) +0x04: the aero scale (1.0 at reset, FUN_0026B418).
     pub aero_scale: f32,
 }
@@ -214,7 +216,7 @@ impl CarSim {
         let free = free_idx.map(|i| Axle::new(tune.freetrain.clone(), i, false));
         let surfaces = tune.surfaces.clone();
         let drive_type = tune.drivetrain_type;
-        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, mid_z: origin_z, drive_type, burnout_held: false, burnout_brakes: false, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, base_wheels, base_com, com_drop, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, aero_scale: 1.0, cg_offset }
+        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, mid_z: origin_z, drive_type, burnout_held: false, burnout_brakes: false, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, base_wheels, base_com, com_drop, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, idle_time: 0.0, aero_scale: 1.0, cg_offset }
     }
 
     /// Rapier mass properties: mass, the centre of mass, and the box inertia of InertiaBox (FUN_00579280 →
@@ -283,6 +285,13 @@ impl CarSim {
             self.airtime = -1.0;
         } else {
             self.airtime = 0.0;
+        }
+        // car +0x158: the time parked (≤ 10 m/s, steer / throttle / brake / handbrake all 0).
+        let i = &self.inputs;
+        if self.speed <= 10.0 && i.steer == 0.0 && i.throttle == 0.0 && i.brake == 0.0 && i.handbrake == 0.0 {
+            self.idle_time += DT;
+        } else {
+            self.idle_time = 0.0;
         }
         // vtable +0x38 == −1 (the landing frame): the transmission's time since the last shift is cleared.
         if self.airtime == -1.0 {

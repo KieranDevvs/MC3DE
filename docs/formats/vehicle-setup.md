@@ -235,8 +235,8 @@ car vt+0x64 (the COM / loads re-setup), and for cars FUN_002DFCD8(max(0, m/2 −
 bottom vertices (car +0x190..+0x19C indices, +0x1A0..+0x1A8 limits, tune WD8 / WDC).
 
 Ported for the player (`carsim::carcfg::WheelSettings`, applied by `CarSim::new` with the port's wheel mounts as the
-bones): radius, width, offset and the COM drop. Open: FUN_002C31F0, the hull adjust FUN_002DFCD8, the air
-suspension (+0x188), the opponents' carcfgs (not loaded, GU-54), and the hydraulics (car +0x18C, below).
+bones): radius, width, offset and the COM drop. Open: FUN_002C31F0, the hull adjust FUN_002DFCD8, the
+opponents' carcfgs (not loaded, GU-54), and the hydraulics (car +0x18C, below).
 
 ### Hydraulics (car +0x18C)
 
@@ -263,9 +263,34 @@ state, takes the offsets from the wheels and sends every wheel up (FUN_002D95D8)
 base (FUN_002D9618). The WHEEL_* buttons are unbound in every shipped control map, so in play a toggle raises the car
 to the up limits and settles it at the down limits.
 
+### Air suspension (car +0x188)
+
+Built by the player setup FUN_002DCDD4 (0x50BEF8..): a 0x34-byte object (FUN_002CECD8, vtable 0x627760), +4 = the
+car-sim tune +0x88 (6 floats, blended FUN_002CF488; every pack: +0x00..+0x0C limits 0, +0x10 / +0x14 speeds 0.1),
++8 the owner; +0x0C usable (FUN_002E3C08: carcfg +0x5F `HydraulicsState0`, which also scales the front wheel
+tune's SteeringLimit +0x24 by 0.66), +0x0D on, +0x0E the pattern (DAT_006E08F6), +0x10..+0x1C per-wheel direction
+(−1 raise, 1 lower, 0 back to the base), +0x20..+0x2C offsets, +0x30..+0x33 moving flags. Only `vp_d_yukon_05_3`
+sets `HydraulicsState0`.
+
+In the car update (FUN_002DF0C8 0x2DF7B4.., when usable and the game state ≠ 5): with car +0x158 (the time at
+≤ 10 m/s with steer, throttle, brake and handbrake +0x6C..+0x78 all 0) above 1 s, the speed +0xB0 below 2.235 and
+the hydraulics idle (off, nothing moving): FUN_002CF420 → FUN_002CF360 (car +0x14C bit 5 clear, which nothing sets;
+usable; off; settled; car vt+0x34 free driving) → FUN_002CF2B0 (on, every wheel raising and moving, the pattern, the
+offsets from the wheels); otherwise, when +0x158 is 0 or the hydraulics are busy, FUN_002CF280 (off, every wheel
+back to the base, moving). Then FUN_002CEF38: while on or moving the pattern (0: once nothing moves every wheel
+lowers; 1..4 pair sequences), and per wheel FUN_002CED80(front +0x00 / rear +0x08 up, −(+0x04 / +0x0C) down, the
+wheel tune's SuspensionOffset): 0 eases to the base (+0x14 below, +0x10 above), −1 raises to up at +0x14, 1 lowers
+to down at +0x10. The owner update writes the offsets into the wheels (FUN_002CF200) whenever it is usable and the
+hydraulics are not active. So a parked car with the shipped tune levels its ride height to 0 at 0.1 m/s and
+returns when driven off; its sounds are audio.md "Suspension" (AirRise / AirDrop).
+
+DAT_006E08F6 (the pattern) is a .bss byte; the only reads are 0x2CF2D8 and the part getter FUN_004AF280 (0x4AF5D8,
+carcfg +0x5F → name list +0x110 [it + 1]), and no write was found by an immediate-offset scan, so the port uses 0
+(GU-65). Ported: `carsim::airride`, `Car::hydraulics_step`.
+
 Ported (`carsim::hydraulics`, `Car::hydraulics_controls` / `hydraulics_step`, `CarSim::hydraulics_reapply`; tune
 exported as `Hydraulics` `H00`..`H28`), with their sounds (audio.md "Suspension"). Open: the demo modes 1..5,
-FUN_0050CD28's HUD / status side, and the air suspension (+0x188).
+and FUN_0050CD28's HUD / status side.
 
 ## 2.8 Bike wheels: extra probes (FUN_002678A8 mode, FUN_00268A68)
 
