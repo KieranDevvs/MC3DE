@@ -239,6 +239,29 @@ public static class CarDefinition
     }
 
     /// <summary>
+    /// The exhaust outlet tables of the vehicle model object (pack root +0x08; particles.md "Car exhaust effect", GU-34),
+    /// as FUN_002ED808 reads them: the variant count +0x3194, the side-exhaust flag +0x3198, the side list counts
+    /// +0x1710 (16 ints), the side lists +0x2970 (16 × 4 bone indices, −1 empty), the plain pair +0x1590 and the
+    /// rear-bumper pairs +0x2E94. Null when the object is missing.
+    /// </summary>
+    public static (int Variants, int SideFlag, int[] SideCounts, int[][] Sides, int[] Plain, int[][] Pairs)? ReadExhaustTables(byte[] data)
+    {
+        if (data.Length < 0x90) return null;
+        uint baseAddr = U32(data, 0);
+        uint p = U32(data, 0x88);
+        long m = (long)p - baseAddr + 0x80;
+        if (p == 0 || m < 0x80 || m + 0x3830 > data.Length) return null;
+        int I(long at) => BitConverter.ToInt32(data, (int)at);
+        var counts = Enumerable.Range(0, 16).Select(k => I(m + 0x1710 + 4 * k)).ToArray();
+        var sides = Enumerable.Range(0, 16).Select(s => Enumerable.Range(0, 4).Select(k => I(m + 0x2970 + 16 * s + 4 * k)).ToArray()).ToArray();
+        // +0x1590: the plain pair (`carexhaust0/1`); +0x2E94: a pair per rear-bumper variant (`b<n>_exhaust0/1`).
+        int variants = Math.Clamp(I(m + 0x3194), 0, 64);
+        var plain = new[] { I(m + 0x1590), I(m + 0x1594) };
+        var pairs = Enumerable.Range(0, variants).Select(n => new[] { I(m + 0x2E94 + 8 * n), I(m + 0x2E98 + 8 * n) }).ToArray();
+        return (I(m + 0x3194), I(m + 0x3198), counts, sides, plain, pairs);
+    }
+
+    /// <summary>
     /// A two-wheeler's per-wheel width value v (front, rear) the parts draw FUN_00304278 multiplies into the tyre and rim
     /// width (x row × 0.89 × 4v): the vehicle model object (pack root +0x08) → wheel bone record (+0x3824 / +0x3828, bone
     /// index +8) → model +0xDC → +8 (0x44-byte records by bone index) → record +0x40 → +0x24. Null when any link is

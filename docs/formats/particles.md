@@ -107,7 +107,13 @@ frame and spawns the whole part (FUN_00451C88), spreading positions along the fr
 Four `ptx` emitters on the effect object: +0x2C exhaust smoke, +0x30 backfire flame, +0x34 nitro (`tune/vehicle/
 exhaustNitro`), +0x38 nitro puff (`tune/vehicle/exhaustNitroPuff`) (names at 0x64A744 / 0x64A75E). The outlets are the
 car's exhaust bone matrices (car +0xD0 skeleton +8, 0x30 bytes each; indices from the vehicle model's tables, GU-34),
-each a 3×3 rotation + position in car space; a spawn moves the emitter to car matrix × outlet position (+0x64), turns
+each a 3×3 rotation + position in car space. The choice (FUN_002ED808, traced 2026-12-06): when the model's variant
+count (+0x3194) plus its first side list count (+0x1710[0]) is 0, the pair +0x1590 (`carexhaust0/1`); else, with the
+side exhaust off (customisation +0x11EC, carcfg `UseSideExhaust`, copied only when the model's +0x3198 is non-zero),
+the rear bumper's pair at +0x2E94 + 8·`RearBumperIdx` (no fallback when both are −1); else side list
++0x2970 + 16·`ExhaustSide` (+0x11E8) with +0x1710[side] outlets (≤ 4). Three cars have side lists (Bel Air, Corvette
+'68 and its `_o`). The exporter writes the lists as `side<s>_exhaust<k>` and the counts as `extras.mc3.exhaustRule`
+(`exhaust::ExhaustFx::outlets_for`). A spawn moves the emitter to car matrix × outlet position (+0x64), turns
 its velocity (+0x70) into the outlet's frame, calls the emitter's spawn vt+0x18(count) and restores both.
 
 - **Smoke** (+0x2C): carry +0x74 += dt·30 · (1 − min(|body v| / 5, 1)) · rand/32768; each time it passes 1 (minus 1)

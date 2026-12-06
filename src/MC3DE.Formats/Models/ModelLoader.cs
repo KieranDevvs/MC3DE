@@ -55,6 +55,11 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// <summary>Cars: the exhaust outlet frames (tag → rest-pose bone matrix in car space).</summary>
     public IReadOnlyDictionary<string, System.Numerics.Matrix4x4>? Exhausts { get; init; }
 
+    /// <summary>Cars: FUN_002ED808's outlet rule inputs: the variant count (model +0x3194), the side-exhaust flag
+    /// (+0x3198) and the side list counts (+0x1710); the side lists' bones are in <see cref="Exhausts"/> as
+    /// `side&lt;s&gt;_exhaust&lt;k&gt;`.</summary>
+    public int[]? ExhaustRule { get; init; }
+
     /// <summary>City bounds from the resident city root (+0x238 min, +0x244 max, x/y/z), cities only: FUN_002580B0
     /// returns them for city index 3 (Tokyo) as the HUD map rectangle; the other cities use built-in tables.</summary>
     public float[]? CityBounds { get; init; }
@@ -501,6 +506,7 @@ public sealed class ModelLoader
         // (rim diameter, tyre model/profile/width per axle), placed at each axle and mirrored for the right side.
         var wheels = CarDefinition.FindWheelPositions(data);
         var bikeWidths = CarDefinition.ReadBikeWheelWidths(data);
+        var exhaustTables = CarDefinition.ReadExhaustTables(data);
         // Vehicle class 5 (chopper, `tune/vehicle/vehicle.lst`) selects the bike rim's radial scale 0.85, else 0.7.
         bool chopper = Exists("tune/vehicle/vehicle.lst") && VehicleListClass(System.Text.Encoding.Latin1.GetString(ReadFile("tune/vehicle/vehicle.lst")), carName) == "CHOPPER";
         var cfgPath = $"tune/vehicle/customdata/{carName}.carcfg";
@@ -579,15 +585,29 @@ public sealed class ModelLoader
         }
         else warnings.Add("Wheel positions not found.");
 
+        // Effect locators: the model's outlet tables first (FUN_002ED808 reads them; some cars have no `carexhaust` node
+        // names), then the named tags, the engine-smoke bones `engine_smk_<k>` (the model table +0x3154 holds their bone
+        // indices; particles.md "Engine smoke") and the side lists as `side<s>_exhaust<k>`.
+        Dictionary<string, System.Numerics.Matrix4x4>? exhaustLocators = null;
+        if (pose is not null)
+        {
+            var list = new List<(string Key, int Bone)>();
+            if (exhaustTables is { } tt)
+            {
+                list.AddRange(tt.Plain.Select((bone, k) => ($"carexhaust{k}", bone)));
+                list.AddRange(tt.Pairs.SelectMany((pair, n) => pair.Select((bone, k) => ($"b{n}_exhaust{k}", bone))));
+            }
+            list.AddRange(CarDefinition.ReadExhaustTags(data).Select(t => (t.Key, t.Value)));
+            list.AddRange(bones!.Select((b, i) => (b.Name, i)).Where(b => System.Text.RegularExpressions.Regex.IsMatch(b.Item1, "^engine_smk_[0-9]$")));
+            if (exhaustTables is { } et)
+                list.AddRange(et.Sides.SelectMany((l, side) => l.Take(Math.Clamp(et.SideCounts[side], 0, 4)).Select((bone, k) => ($"side{side}_exhaust{k}", bone))));
+            exhaustLocators = list.Where(b => b.Bone >= 0 && b.Bone < pose.Length).GroupBy(b => b.Key).ToDictionary(g => g.Key, g => pose[g.First().Bone]);
+        }
         return new Model($"{packagePath}:car", new TypeFile { Shaders = [], Lods = [] }, "high", parts, warnings) {
             SpawnShift = CarDefinition.ReadSpawnShift(data),
             DrivingRumble = CarDefinition.ReadDrivingRumble(data),
-            // Effect locators: the exhaust tags, plus the engine-smoke bones `engine_smk_<k>` (the model table +0x3154
-            // holds their bone indices; particles.md "Engine smoke").
-            Exhausts = pose is null ? null : CarDefinition.ReadExhaustTags(data).Where(t => t.Value < pose.Length)
-                .Select(t => (t.Key, Bone: t.Value))
-                .Concat(bones!.Select((b, i) => (Key: b.Name, Bone: i)).Where(b => System.Text.RegularExpressions.Regex.IsMatch(b.Key, "^engine_smk_[0-9]$")))
-                .GroupBy(t => t.Key).ToDictionary(g => g.Key, g => pose[g.First().Bone]),
+            Exhausts = exhaustLocators,
+            ExhaustRule = exhaustTables is { } er ? [er.Variants, er.SideFlag, .. er.SideCounts] : null,
             LodRule = CarDefinition.ReadLodDistances(data) is { } dist && CarDefinition.ReadLodSphere(data) is { } sphere ? [.. dist, .. sphere] : null,
             Morph = keyPasses.Where(kv => kv.Value.Count == 1 && kv.Value.First().Program == "specular2_dc").Select(kv => kv.Key)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase),

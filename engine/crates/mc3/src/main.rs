@@ -967,7 +967,9 @@ impl Game {
             // The exhaust effect's nitro emitters at the car's outlets (FUN_002ED250 / FUN_002ED808).
             let load_exhaust = || -> Result<Option<(exhaust::ExhaustFx, (u32, u32, Vec<u8>))>> {
                 let bumper = cfg.as_ref().map_or(0, |c| c.f32("RearBumperIdx", 0.0) as i32);
-                let outlets = exhaust::ExhaustFx::outlets_for(&car_scene.exhaust, bumper);
+                let use_side = cfg.as_ref().is_some_and(|c| c.f32("UseSideExhaust", 0.0) != 0.0);
+                let side = cfg.as_ref().map_or(0, |c| c.f32("ExhaustSide", 0.0) as i32);
+                let outlets = exhaust::ExhaustFx::outlets_for(&car_scene.exhaust, car_scene.exhaust_rule.as_deref(), bumper, use_side, side);
                 if outlets.is_empty() {
                     return Ok(None);
                 }

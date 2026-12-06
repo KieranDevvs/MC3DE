@@ -108,19 +108,35 @@ impl ExhaustFx {
         (c.x, c.y, c.z) = (rgb[0], rgb[1], rgb[2]);
     }
 
-    /// The outlets for the car's rear bumper (carcfg `RearBumperIdx`): `b<idx>_exhaust0/1`, else `carexhaust0/1`.
-    pub fn outlets_for(tags: &[(String, [f32; 12])], rear_bumper: i32) -> Vec<Outlet> {
-        let pick = |prefix: String| -> Vec<Outlet> {
-            (0..2)
-                .filter_map(|k| tags.iter().find(|(n, _)| *n == format!("{prefix}{k}")))
+    /// FUN_002ED808's outlet choice: with no bumper variants and no first side list (model +0x3194 + +0x1710[0] = 0),
+    /// `carexhaust0/1` (+0x1590); otherwise, unless the side exhaust is on (customisation +0x11EC, carcfg
+    /// `UseSideExhaust`, forced off when the model's +0x3198 is 0), the rear bumper's pair `b<RearBumperIdx>_exhaust0/1`
+    /// (+0x2E94 + 8·bumper; no fallback); with it, side list `ExhaustSide` (+0x2970 + 16·side, count +0x1710[side]),
+    /// exported as `side<s>_exhaust<k>`. Without the rule (older exports) the first case applies with the bumper pair
+    /// first.
+    pub fn outlets_for(tags: &[(String, [f32; 12])], rule: Option<&[i32]>, rear_bumper: i32, use_side: bool, side: i32) -> Vec<Outlet> {
+        let pick = |prefix: String, n: usize| -> Vec<Outlet> {
+            (0..n)
+                .filter_map(|k| tags.iter().find(|(name, _)| *name == format!("{prefix}{k}")))
                 .map(|(_, m)| Outlet {
                     rows: [Vec3::new(m[0], m[1], m[2]), Vec3::new(m[3], m[4], m[5]), Vec3::new(m[6], m[7], m[8])],
                     position: Vec3::new(m[9], m[10], m[11]),
                 })
                 .collect()
         };
-        let b = pick(format!("b{rear_bumper}_exhaust"));
-        if b.is_empty() { pick("carexhaust".into()) } else { b }
+        let Some(r) = rule.filter(|r| 18 <= r.len()) else {
+            let b = pick(format!("b{rear_bumper}_exhaust"), 2);
+            return if b.is_empty() { pick("carexhaust".into(), 2) } else { b };
+        };
+        let (variants, side_flag, counts) = (r[0], r[1], &r[2..18]);
+        if variants + counts[0] == 0 {
+            pick("carexhaust".into(), 2)
+        } else if !(use_side && side_flag != 0) {
+            pick(format!("b{rear_bumper}_exhaust"), 2)
+        } else {
+            let s = side.clamp(0, 15) as usize;
+            pick(format!("side{s}_exhaust"), counts[s].clamp(0, 4) as usize)
+        }
     }
 
     pub fn new(outlets: Vec<Outlet>, smoke: Ptx, flames: Ptx, nitro: Ptx, puff: Ptx) -> ExhaustFx {
@@ -258,8 +274,23 @@ mod tests {
     fn exhaust_emitters_follow_the_traced_rules() {
         let (Some(s), Some(f), Some(n), Some(p)) = (ptx("exhaustsmoke.ptx"), ptx("exhaustbackfire.ptx"), ptx("exhaustnitro.ptx"), ptx("exhaustnitropuff.ptx")) else { return };
         let tags = vec![("b0_exhaust0".to_string(), [-1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0, -0.4, 0.26, 2.1]), ("b0_exhaust1".to_string(), [-1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0, 0.4, 0.26, 2.1])];
-        let outlets = ExhaustFx::outlets_for(&tags, 0);
+        let outlets = ExhaustFx::outlets_for(&tags, None, 0, false, 0);
         assert_eq!(outlets.len(), 2);
+        // FUN_002ED808 with tables: variants → the bumper pair, no carexhaust fallback; side exhaust on → side list.
+        let side = ("side1_exhaust0".to_string(), [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, -0.9, 0.3, 0.0]);
+        let mut all = tags.clone();
+        all.push(side);
+        all.push(("carexhaust0".to_string(), [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.3, 2.0]));
+        let mut rule = vec![0i32; 18];
+        assert_eq!(ExhaustFx::outlets_for(&all, Some(&rule), 0, false, 0).len(), 1, "no variants, no side list 0: carexhaust");
+        rule[0] = 3;
+        assert_eq!(ExhaustFx::outlets_for(&all, Some(&rule), 0, false, 0).len(), 2);
+        assert_eq!(ExhaustFx::outlets_for(&all, Some(&rule), 5, false, 0).len(), 0, "missing pair: no fallback");
+        rule[1] = 2;
+        rule[3] = 1;
+        let o = ExhaustFx::outlets_for(&all, Some(&rule), 0, true, 1);
+        assert_eq!(o.len(), 1);
+        assert!((o[0].position.x + 0.9).abs() < 1e-6);
         let mut fx = ExhaustFx::new(outlets, s, f, n, p);
         let mut rand = GameRand::new(1);
         // Idle: smoke builds up (about 15 per second per outlet on average).

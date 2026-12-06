@@ -181,6 +181,9 @@ pub struct Scene {
     /// Cars: the exhaust outlet tags (`extras.mc3.exhaust`: `carexhaust<k>` / `b<n>_exhaust<k>` → rows x, y, z and
     /// position in car space; particles.md "Car exhaust effect").
     pub exhaust: Vec<(String, [f32; 12])>,
+    /// Cars: FUN_002ED808's outlet rule inputs (`extras.mc3.exhaustRule`): variant count (model +0x3194), side-exhaust
+    /// flag (+0x3198), then the 16 side list counts (+0x1710).
+    pub exhaust_rule: Option<Vec<i32>>,
 }
 
 impl Scene {
@@ -286,7 +289,14 @@ impl Scene {
                     .collect()
             })
             .unwrap_or_default();
-        let mut scene = Scene { meshes, materials, textures, instances, spawn_shift, city_bounds, driving_rumble, lod_rule, exhaust };
+        let exhaust_rule = doc
+            .as_json()
+            .extras
+            .as_ref()
+            .and_then(|e| serde_json::from_str::<serde_json::Value>(e.get()).ok())
+            .and_then(|v| v["mc3"]["exhaustRule"].as_array().cloned())
+            .map(|a| a.iter().map(|x| x.as_i64().unwrap_or(0) as i32).collect());
+        let mut scene = Scene { meshes, materials, textures, instances, spawn_shift, city_bounds, driving_rumble, lod_rule, exhaust, exhaust_rule };
         // Primitives without a material get a shared untextured one.
         if scene.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.material == usize::MAX) {
             let fallback = scene.materials.len();

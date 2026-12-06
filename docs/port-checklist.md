@@ -408,7 +408,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       the VU sprite program 4 is traced (vu1.md "Sprite program 4", 2026-12-06): each sprite is a camera-facing
       quad of ±radius.x × ±radius.y in world units turned by its angle in the view plane, as drawn (the tyre particles' VU drawer
       FUN_0052CD60 likewise, with ±radius and rotation / 256 of a turn); the colour slot (+0x50) is drawn GS-halved
-      like the other immediate-mode draws; side exhausts (`UseSideExhaust`) are not selected; the
+      like the other immediate-mode draws; side exhausts (`UseSideExhaust`) are now selected as FUN_002ED808 does (resolved 2026-12-06: the model's
+      variant / side tables, particles.md "Car exhaust effect"); the
       flame particles start from the audio side's flame timer (`Backfire::flame_drawn`) one frame late, and the
       smoke's random draw is an extra draw on the shared seed next to the audio's.
 - [x] GU-55 Positional pan modes (A-01, `sound::listener_pan`): resolved: no code sets voice +0x70's mode bits

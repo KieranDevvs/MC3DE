@@ -233,6 +233,7 @@ mod tests {
             city_bounds: None,
             lod_rule: None,
             driving_rumble: None,
+            exhaust_rule: None,
             exhaust: vec![],
         };
         let mut props = Props::load(&path, &mut world, &city).unwrap();

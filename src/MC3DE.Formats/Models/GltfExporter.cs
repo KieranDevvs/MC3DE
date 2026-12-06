@@ -198,6 +198,7 @@ public static class GltfExporter
                     o[name] = new JsonArray(new[] { m.M11, m.M12, m.M13, m.M21, m.M22, m.M23, m.M31, m.M32, m.M33, m.M41, m.M42, m.M43 }.Select(v => (JsonNode)v).ToArray());
                 mc3["exhaust"] = o;
             }
+            if (model.ExhaustRule is { } rule) mc3["exhaustRule"] = new JsonArray(rule.Select(v => (JsonNode)v).ToArray());
             ((JsonObject)root["extras"]!)["mc3"] = mc3;
         }
         if (model.CityBounds is { } b)
