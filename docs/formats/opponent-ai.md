@@ -273,6 +273,17 @@ ahead: r = |b − pos|² / (2·(b − pos)·(−dir.z, dir.x))) when b lies on t
 (b−a).x) from the car than the radial at b; a circle through b turning to the `side` fails the fit. Ported
 (`spline::wall_fit` and helpers).
 
+Wall bounds (corridor vt+0x54, FUN_005ACCE8(k = 1/150, corridor, &+0xCC, &+0xD0, &+0xC4, &+0xC8, pos, dir)): nothing
+with fewer than two cells left or unless the car heads along the leg (−b·dir > 0.7). The walls run from the current
+cell's edge extended back one cell (2·P0 − P1) to the next cell's, 10 % in from the edge (P the first edge pair
+unless +0x389). Terms, summed as curvature: the wall circle fits (FUN_005B19D0 on the Q wall with side = !+0x387,
+then the P wall with side = +0x387; both write one radius slot, so a tangent radius stays even when the fit then
+fails; held to |r| ≥ 1/k) as 1.25/r; centring, when the car is more than half the cell width from its midpoint,
+0.5·u·k with u = max(1 − min(t, 1 − t)/⅓, 0) > 0.1 (t its share across, by the distances to the walls'
+lines, FUN_0023A340), toward the middle; heading, clamp((1 − (b·dir)²)/0.1, −1, 1)·k signed by the turn side. The
+sum is clamped to ±k; the radius 1/sum goes to +0xC4/+0xC8 when positive (+0xCC/+0xD0 when +0x387), to
++0xCC/+0xD0 when negative (+0xC4/+0xC8 when +0x387). Ported (`spline::wall_bounds`).
+
 Per-frame flow (traced 2026-12-06):
 1. The navigator FUN_00408FE0(speed, AI tune +0x08, navigator, position, direction, vehicle, waypoints): on a new
    waypoint list (its byte +0 set) it clears +0xB08, sets +0x384 and rebuilds the corridor (FUN_00408F28,

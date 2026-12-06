@@ -225,12 +225,18 @@ pub fn circle_through(q: V2, pos: V2, dir: V2, ahead: bool) -> Option<(V2, f32)>
 /// (radius > 0 equal to `side`) fails the fit. Without a hit (and not required) the circle through a may replace
 /// it likewise.
 pub fn wall_fit(a: V2, b: V2, pos: V2, dir: V2, side: bool, require_hit: bool) -> Option<Fit> {
+    wall_fit_written(a, b, pos, dir, side, require_hit).0
+}
+
+/// `wall_fit` and the radius it leaves in its output: the tangent circle's radius stays written even when the
+/// circle through b then fails the fit (the caller reads that slot regardless, FUN_005ACCE8).
+pub fn wall_fit_written(a: V2, b: V2, pos: V2, dir: V2, side: bool, require_hit: bool) -> (Option<Fit>, Option<f32>) {
     let far = (pos.0 + dir.0 * 500.0, pos.1 + dir.1 * 500.0);
     let hit = if side { seg_hit(a, b, pos, far, true) } else { seg_hit(b, a, pos, far, true) };
     if !hit && require_hit {
-        return None;
+        return (None, None);
     }
-    let mut fit = tangent_circle(pos, dir, a, b)?;
+    let Some(mut fit) = tangent_circle(pos, dir, a, b) else { return (None, None) };
     let w = (-(b.1 - a.1), b.0 - a.0);
     let sign_differs = |q: V2, c: V2, r: f32| {
         let mut radial = (-(q.1 - c.1), q.0 - c.0);
@@ -242,7 +248,7 @@ pub fn wall_fit(a: V2, b: V2, pos: V2, dir: V2, side: bool, require_hit: bool) -
     };
     if let Some((c, r)) = circle_through(b, pos, dir, true) {
         if side == (0.0 < r) {
-            return None;
+            return (None, Some(fit.radius));
         }
         if sign_differs(b, c, fit.radius) {
             fit = Fit { centre: c, radius: r, touch: b };
@@ -255,7 +261,110 @@ pub fn wall_fit(a: V2, b: V2, pos: V2, dir: V2, side: bool, require_hit: bool) -
             }
         }
     }
-    Some(fit)
+    (Some(fit), Some(fit.radius))
+}
+
+/// FUN_0023A340 → FUN_0023A3A8: the distance from `q` to the line through `a` along `d` (x / z).
+pub fn line_distance(a: V2, d: V2, q: V2) -> f32 {
+    let (rx, rz) = (a.0 - q.0, a.1 - q.1);
+    let l2 = d.0 * d.0 + d.1 * d.1;
+    if l2 <= 0.0 {
+        return 0.0;
+    }
+    ((rx * d.1 - rz * d.0).abs()) / l2.sqrt()
+}
+
+/// The curvature scale the plan passes to the wall bounds: 1/150 (0x3BDA740E).
+pub const WALL_K: f32 = 0.006_666_667;
+
+/// The wall bounds (corridor vt+0x54, FUN_005ACCE8) for the car at `pos` heading `dir` (unit, x / z): the radii for
+/// the slots +0xCC / +0xD0 (`f`) and +0xC4 / +0xC8 (`e`). Nothing with fewer than two cells left or when the car is
+/// not heading along the current leg (−b · dir ≤ 0.7). P / Q are the cells' edges, P the first edge pair unless
+/// `first_inside` (+0x389); each wall runs from the current cell's edge extended back by one cell (2·P0 − P1) to the
+/// next cell's, both taken 10 % in from the edge. Three curvature terms, each scaled by k:
+/// - the walls: the circle fits (`wall_fit`, the Q side with side = !flipped, then the P side with side = flipped;
+///   the later fit's radius wins), the radius held to at least 1/k, as 1.25 / r;
+/// - centring, when the car is more than half the current cell's width from its midpoint: with t the car's share
+///   of the way across (its distance to the Q wall over the sum), u = max(1 − min(t, 1 − t) / ⅓, 0) above 0.1:
+///   0.5·u·k, toward the middle (−1 for the Q half, +1 for the P half, negated when flipped);
+/// - heading: c = clamp((1 − (b · dir)²) / 0.1, −1, 1), negated by the side n · dir < 0 against `flipped`, above
+///   0.01 in size: c·k.
+///
+/// The summed curvature is clamped to ±k and the radius 1/sum goes to `e` when positive (`f` when flipped), to `f`
+/// when negative (`e` when flipped).
+pub fn wall_bounds(cells: &[crate::corridor::Cell], current: usize, frame: &crate::corridor::Frame, pos: V2, dir: V2, k: f32) -> (Option<f32>, Option<f32>) {
+    if cells.len().saturating_sub(current) < 2 {
+        return (None, None);
+    }
+    let pick = |c: &crate::corridor::Cell, first: bool| -> V2 {
+        let v = if first { c.left } else { c.right };
+        (v[0], v[1])
+    };
+    let side = frame.first_inside;
+    let (c0, c1) = (&cells[current], &cells[current + 1]);
+    let (p0, q0, p1, q1) = (pick(c0, !side), pick(c0, side), pick(c1, !side), pick(c1, side));
+    let ep = (2.0 * p0.0 - p1.0, 2.0 * p0.1 - p1.1);
+    let eq = (2.0 * q0.0 - q1.0, 2.0 * q0.1 - q1.1);
+    let b = (frame.back_dir[0], frame.back_dir[1]);
+    let along = -(b.0 * dir.0 + b.1 * dir.1);
+    let mut heading = 1.0 - along * along;
+    let toward = frame.side[0] * dir.0 + frame.side[1] * dir.1 < 0.0;
+    if toward != frame.flipped {
+        heading = -heading;
+    }
+    if along <= 0.7 {
+        return (None, None);
+    }
+    let lerp = |a: V2, c: V2, t: f32| (a.0 + (c.0 - a.0) * t, a.1 + (c.1 - a.1) * t);
+    let (wp_a, wp_b) = (lerp(ep, eq, 0.1), lerp(p1, q1, 0.1));
+    let (wq_a, wq_b) = (lerp(eq, ep, 0.1), lerp(q1, p1, 0.1));
+    // Both fits write the same radius slot (fStack_A0, starting at 0): the later write stands.
+    let (fit_q, wq) = wall_fit_written(wq_a, wq_b, pos, dir, !frame.flipped, true);
+    let (fit_p, wp) = wall_fit_written(wp_a, wp_b, pos, dir, frame.flipped, true);
+    let walls = fit_q.is_some() || fit_p.is_some();
+    let mut wall_r = wp.or(wq).unwrap_or(0.0);
+    if walls && k < (1.0 / wall_r).abs() {
+        wall_r = if 0.0 < wall_r { 1.0 / k } else if wall_r < 0.0 { -1.0 / k } else { 0.0 };
+    }
+    // Centring.
+    let dq = line_distance(eq, (q1.0 - eq.0, q1.1 - eq.1), pos);
+    let dp = line_distance(ep, (p1.0 - ep.0, p1.1 - ep.1), pos);
+    let width = ((p0.0 - q0.0).powi(2) + (p0.1 - q0.1).powi(2)).sqrt();
+    let mid = ((q1.0 + p1.0) * 0.5 + frame.back[0], (q1.1 + p1.1) * 0.5 + frame.back[1]);
+    let off = (pos.0 - mid.0).powi(2) + (pos.1 - mid.1).powi(2);
+    let mut centring = None;
+    if (width * 0.5).powi(2) < off {
+        let t = dq / (dp + dq);
+        let u = (1.0 - (if 0.5 < t { 1.0 - t } else { t }) / 0.333_333_34).max(0.0);
+        if 0.1 < u {
+            let mut s = if frame.flipped { 1.0 } else { -1.0 };
+            if 0.5 <= t {
+                s = -s;
+            }
+            centring = Some(s / (u * k));
+        }
+    }
+    let c = (heading / 0.1).clamp(-1.0, 1.0);
+    let heads = 0.01 < c.abs();
+    if !(heads || centring.is_some() || walls) {
+        return (None, None);
+    }
+    let mut sum = 0.0;
+    if heads {
+        sum += c * k;
+    }
+    if let Some(r) = centring {
+        sum += 0.5 / r;
+    }
+    if walls {
+        sum += 1.25 / wall_r;
+    }
+    let r = 1.0 / sum.clamp(-k, k);
+    match (0.0 < r, r < 0.0, frame.flipped) {
+        (true, _, false) | (_, true, true) => (None, Some(r)),
+        (true, _, true) | (_, true, false) => (Some(r), None),
+        _ => (None, None),
+    }
 }
 
 #[cfg(test)]
@@ -291,6 +400,24 @@ mod tests {
         assert_eq!(r, 10.0);
         assert_eq!((cx, cz), (0.0, 10.0));
         assert!(circle_through((-10.0, 10.0), (0.0, 0.0), (1.0, 0.0), true).is_none());
+    }
+
+    #[test]
+    fn wall_bounds_steer_into_a_bend() {
+        use crate::corridor::{Cell, Frame};
+        // A 10 m wide lane along +x for 20 m, then turning to +z; the car on the midline near the start heading +x.
+        let c = |x: f32, z: f32, along_x: bool| if along_x { Cell { left: [x, z - 5.0], right: [x, z + 5.0] } } else { Cell { left: [x + 5.0, z], right: [x - 5.0, z] } };
+        let cells = [c(0.0, 0.0, true), c(20.0, 0.0, true), c(20.0, 20.0, false), c(20.0, 40.0, false)];
+        let f = Frame::at(&cells, 0);
+        // Heading straight along the leg on the midline: no term applies.
+        assert_eq!(wall_bounds(&cells, 0, &f, (1.0, 0.0), (1.0, 0.0), WALL_K), (None, None));
+        // Angled toward the outside (−z): the heading term asks for a turn, its radius at least 150 m.
+        let d = (0.8f32, -0.6f32);
+        let (rf, re) = wall_bounds(&cells, 0, &f, (1.0, 0.0), d, WALL_K);
+        let r = rf.or(re).expect("a bound");
+        assert!(150.0 - 1e-2 <= r.abs());
+        // The car's heading not along the leg: nothing.
+        assert_eq!(wall_bounds(&cells, 0, &f, (1.0, 0.0), (0.0, 1.0), WALL_K), (None, None));
     }
 
     #[test]
