@@ -352,6 +352,33 @@ Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (
   With FUN_0027C9F8's box (width 200, right) the `LAP` text at +0x10 = 89 − 152 ends at x 137. Ported (`hud.rs`
   `RaceText`): the lap time, `LAP`, the lap and ` /laps`; not the best-lap flash (+0xDC / +0xE0) or type 21's list.
 
+## Splashes (splash manager `splashscrmgr`, HUD manager +0x50)
+
+- Constructor FUN_00295830: 30 splashes at +0x0C.. (+0x84 = enabled, +0x88 = a y offset, 0x32 with two local players
+  on one machine). 0..3: image splashes (vtable 0x626878, FUN_00297170) `msg_1`, `msg_2`, `msg_3` and `msg_go` (or
+  `msg_go_es` / `_fr` / `_de` / `_it` / `_jp` by the language DAT_00619AF8 = 1 / 2 / 3 / 4 / 6) with the tunes
+  `splash_start_1` / `_2` / `_3` / `_go` (`.hudsplashimage`), channel 0, each with a sound object (+0x40) from the
+  HUD sound table DAT_006B50C0 (+0xEC for the digits, +0xF0 for GO). 4.. are text splashes (FUN_002977C8 /
+  FUN_00297658 with the font `smallspace`: target time, lose the cops, time changed, win / lose, finished, hookman,
+  flag messages, pickup, prepare, win race, music, team flags, elimination, race announcement, collectable).
+- Queue FUN_00296758(mgr, index, text, simultaneous): a splash not yet in its channel's queue (FUN_00296B00) is reset
+  (vt+0x34); when FUN_00296A20 finds it, the ring's head is popped (vt+0x3C); then it is added unless the ring
+  already holds 10 (FUN_00296C98). Per frame FUN_00296390 runs each channel:
+  the head entry's update (vt+0x28 → the animation's FUN_00297CB0) and, while it is not finished, its draw (vt+0x2C);
+  a finished entry is popped (vt+0x3C, vt+0x34) and the next starts; entries flagged simultaneous run together.
+- Animation (vtable 0x626760, constructor FUN_00297C00, keys FUN_00297F98): FadeIn +0x0C, FadeOut +0x18, ScaleIn
+  +0x24, ScaleOut +0x30 (start, end, length; constructor 0.1, 1, 1), AnimStartOffset +0x3C (0), AnimLength +0x40 (3),
+  Height +0x44 (0.5), time +8, played +0x48. Update: time += the race state's step (+0x10) unless paused; finished
+  once time ≥ length + offset. u = time − offset: past 0.1 (DAT_00615C3C) the sound plays once; u < 0 → alpha 0,
+  scale 1; else alpha = FadeIn's ramp up to its length, FadeOut's ramp after length − its length, FadeIn's end
+  between; the scale likewise with ScaleIn / ScaleOut. The position is (viewport x + w / 2, viewport y + h · Height)
+  (DAT_0070E50C +0x16C..; with more than one player and Height < 0.272 the height becomes 0.272).
+- Image draw FUN_00297260: the texture's own size (+0x88 / +0x8A) × the scale, centred there (+ the manager's y
+  offset), corners truncated to whole pixels, UVs (0, H) → (W, 0) (the HUD textures are stored upside down), colour
+  (1, 1, 1) with alpha (a·255 + 1) >> 1 of 0x80, normal blend (FUN_00296FB8).
+- Ported (`hud.rs` `Splashes`): the four countdown images on channel 0, replayed from the queue times; the sounds and
+  the text splashes are open (GU-61).
+
 ## HUD text boxes
 
 FUN_002BC8A0(x, y, sx, sy, font, text, box, measure, …) with a box (element +0x50: flags +0, origin +4 / +8, +0x10,

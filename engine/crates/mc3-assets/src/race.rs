@@ -256,6 +256,8 @@ pub struct Race {
     /// `BeforeCountDownLength` / `CountDownLength` (race state +0x18 / +0x1C; FUN_003D3A68 defaults 0.5 / 3.0).
     pub before_countdown: Option<f32>,
     pub countdown: Option<f32>,
+    /// `DontShowCountdown` present (race state +0x24 = 0): no 3 / 2 / 1 splashes.
+    pub dont_show_countdown: bool,
     /// `CameraTransition` (race +0x740): 0 `EndOfPreRaceCamera` (default), 1 `CountDownStart`, 2 `Go`.
     pub camera_transition: u8,
     /// `PlayerPosDir`: position and direction.
@@ -314,6 +316,7 @@ pub fn parse(text: &str) -> Result<Race> {
             "numoflaps" => race.laps = n.args.first().and_then(|a| a.parse().ok()),
             "beforecountdownlength" => race.before_countdown = n.args.first().and_then(|a| a.parse().ok()),
             "countdownlength" => race.countdown = n.args.first().and_then(|a| a.parse().ok()),
+            "dontshowcountdown" => race.dont_show_countdown = true,
             "cameratransition" => {
                 race.camera_transition = match n.args.first().map(String::as_str) {
                     Some("CountDownStart") => 1,

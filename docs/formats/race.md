@@ -73,9 +73,9 @@ each state's enter function and zeroes +0x10.
 - State 3 (countdown) enter FUN_003EDD08: timer 0, clock = −countdown (with `AudioDelayCountdown`, −(the speech
   length − 1.2) when that is longer); event 0xC at clock −3. Update FUN_003ED650: clock += dt; at timer > 0.5
   FUN_0051A700(…, 1, 1); crossing −3 / −2 / −1 the countdown graphics: FUN_00296758(player +0x70 (the HUD manager) → +0x50, clip 2 / 1 / 0,
-  0, 0), which queues that Flash clip on the HUD element (a 10-entry play queue, vt+0x34 play / vt+0x3C stop; needs
-  the Flash HUD, F-90); crossing 0 →
-  state 4.
+  0, 0) when race state +0x24 is set (no `DontShowCountdown`), which queues that image splash (`msg_3` / `msg_2` /
+  `msg_1`, hud.md "Splashes"); crossing 0 → state 4, whose enter FUN_003EDF18 queues splash 3 (`msg_go`) unless the
+  session's race type is 0 (or 16: splash 5, `hud_lose_cops`). Ported (`main.rs`, `hud.rs` `Splashes`).
 - Racer finish FUN_003F4D10 (race vtable +0x6C, from the lap handler): marks the racer (+0x12C8 bit, +0x00 = 1,
   finished count +0x12C0), puts a local player's car in the finish mode (FUN_0051B918(player, 4), vehicle-arcade.md)
   and resets player +0xEC (FUN_00510200), shows the result message (won: vtable +0x140 FUN_003F3440; the place

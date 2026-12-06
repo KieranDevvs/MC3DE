@@ -641,7 +641,8 @@ inventory.SetAction(r =>
     Console.WriteLine($"{groups.Count} types ({decoded} decoded/partial) -> {output.FullName}");
 });
 
-// mc3de hud <ASSETS.DAT> <out>   HUD textures (texture/hud_*.tex, not the _proxy stand-ins) as PNG for the engine
+// mc3de hud <ASSETS.DAT> <out>   HUD textures (texture/hud_*.tex and the splash messages texture/msg_*.tex, not the
+// _proxy stand-ins) as PNG for the engine
 var hudOut = new Argument<DirectoryInfo>("out") { Description = "Output directory (e.g. out/engine/hud)." };
 var hud = new Command("hud", "Export the HUD textures (texture/hud_*.tex) as PNG for the engine.") { archiveArg, hudOut };
 hud.SetAction(r =>
@@ -649,7 +650,7 @@ hud.SetAction(r =>
     using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
     var outDir = r.GetValue(hudOut)!; outDir.Create();
     int n = 0;
-    foreach (var e in archive.Entries.Where(e => e.Name.StartsWith("texture/hud_", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".tex", StringComparison.OrdinalIgnoreCase) && !e.Name.EndsWith("_proxy.tex", StringComparison.OrdinalIgnoreCase)).DistinctBy(e => e.Name))
+    foreach (var e in archive.Entries.Where(e => (e.Name.StartsWith("texture/hud_", StringComparison.OrdinalIgnoreCase) || e.Name.StartsWith("texture/msg_", StringComparison.OrdinalIgnoreCase)) && e.Name.EndsWith(".tex", StringComparison.OrdinalIgnoreCase) && !e.Name.EndsWith("_proxy.tex", StringComparison.OrdinalIgnoreCase)).DistinctBy(e => e.Name))
     {
         var t = MC3DE.Formats.Textures.Texture.Read(archive.Read(e));
         var (w, h) = t.MipSize(0);

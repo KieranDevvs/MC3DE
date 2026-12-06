@@ -487,6 +487,11 @@ struct Game {
     pre_race_audio: Option<bool>,
     /// The live places (racer +0x10, FUN_003DBD20): the player first, then the opponents.
     places: Vec<i32>,
+    /// The HUD splashes queued this race (FUN_00296758 indices into the splash manager's list) and the game clock
+    /// when each was queued, in order.
+    splashes: Vec<(u8, f32)>,
+    /// The race's `DontShowCountdown`.
+    hide_countdown: bool,
     accumulator: f32,
     /// Shift presses not yet given to a simulation step.
     pending_shift: (bool, bool),
@@ -612,6 +617,8 @@ impl Game {
             ai_rand: 0,
             pre_race_audio: None,
             places: Vec::new(),
+            splashes: Vec::new(),
+            hide_countdown: false,
             accumulator: 0.0,
             pending_shift: (false, false),
             impacts: Vec::new(),
@@ -736,6 +743,8 @@ impl Game {
             }
         }
         game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, camera_length, intro_length)));
+        game.splashes.clear();
+        game.hide_countdown = race.as_ref().is_some_and(|r| r.dont_show_countdown);
         if let Some(name) = &args.cutscene {
             let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
             let dir = tune_dir.parent().unwrap_or(tune_dir).join("cutscene").join(name);
@@ -1442,8 +1451,24 @@ impl Game {
             }
         }
         if let (Some((progress, clock)), Some(world), Some(car)) = (&mut self.race, &self.world, &mut self.car) {
-            if clock.update(dt.min(PHYSICS_DT)) {
+            let (before, state) = (clock.time, clock.state);
+            let go = clock.update(dt.min(PHYSICS_DT));
+            // FUN_003ED650 (state 3): the clock crossing −3 / −2 / −1 queues splash 2 / 1 / 0 (`msg_3` / `msg_2` /
+            // `msg_1`) when race state +0x24 is set (no `DontShowCountdown`).
+            if state == 3 && !self.hide_countdown {
+                for (k, index) in [(-3.0, 2u8), (-2.0, 1), (-1.0, 0)] {
+                    if before <= k && k < clock.time {
+                        self.splashes.push((index, self.clock));
+                    }
+                }
+            }
+            if go {
                 log::info!("race: go");
+                // FUN_003EDF18: splash 3 (`msg_go`) unless the session's race type is 0 (roam) or 16 (lose the cops:
+                // splash 5, the `hud_lose_cops` text, not ported, GU-61).
+                if clock.race_type != 0 && clock.race_type != 16 {
+                    self.splashes.push((3, self.clock));
+                }
             }
             // The pre-race camera is the players' view from the pre-race start (FUN_003DF0F0 → FUN_003DF1E0 →
             // FUN_00518830) and plays during the pre-race (FUN_003DF068). It stays the view until the
@@ -2281,6 +2306,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
         lap_start: p.racer.lap_start,
         last_lap: p.racer.last_lap,
     });
+    input.splashes = game.splashes.clone();
     if let Some(s) = &c.sim {
         input.trans_high = s.trans.tune.high;
         input.omega = s.engine.omega;

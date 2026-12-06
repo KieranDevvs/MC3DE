@@ -836,6 +836,119 @@ impl RaceText {
     }
 }
 
+/// A splash's animation (vtable 0x626760; constructor FUN_00297C00, keys FUN_00297F98, update FUN_00297CB0): the
+/// `anim.` block of `<name>.hudsplash*`. Each ramp is (start, end, length).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SplashAnim {
+    pub start_offset: f32,
+    pub length: f32,
+    pub height: f32,
+    pub fade_in: (f32, f32, f32),
+    pub fade_out: (f32, f32, f32),
+    pub scale_in: (f32, f32, f32),
+    pub scale_out: (f32, f32, f32),
+}
+
+impl SplashAnim {
+    /// The constructor's values: every ramp (0.1, 1, 1), start offset 0, length 3, height 0.5.
+    pub fn load(t: &Tune) -> SplashAnim {
+        let ramp = |k: &str| (t.f32(&format!("anim.{k}.StartValue"), 0.1), t.f32(&format!("anim.{k}.EndValue"), 1.0), t.f32(&format!("anim.{k}.AnimLength"), 1.0));
+        SplashAnim {
+            start_offset: t.f32("anim.AnimStartOffset", 0.0),
+            length: t.f32("anim.AnimLength", 3.0),
+            height: t.f32("anim.Height", 0.5),
+            fade_in: ramp("FadeIn"),
+            fade_out: ramp("FadeOut"),
+            scale_in: ramp("ScaleIn"),
+            scale_out: ramp("ScaleOut"),
+        }
+    }
+
+    /// FUN_00297CB0 at time t (already advanced): None once t ≥ length + start offset, else (alpha, scale). With
+    /// u = t − start offset: before 0 alpha 0 and scale 1; up to the in-ramp's length the in-ramp; after
+    /// length − the out-ramp's length the out-ramp; between, the in-ramp's end.
+    pub fn at(&self, t: f32) -> Option<(f32, f32)> {
+        if self.length + self.start_offset <= t {
+            return None;
+        }
+        let u = t - self.start_offset;
+        if u < 0.0 {
+            return Some((0.0, 1.0));
+        }
+        let ramp = |i: (f32, f32, f32), o: (f32, f32, f32)| {
+            if u <= i.2 {
+                i.0 + (i.1 - i.0) * (u / i.2)
+            } else if self.length - o.2 < u {
+                o.0 + (o.1 - o.0) * ((u - (self.length - o.2)) / o.2)
+            } else {
+                i.1
+            }
+        };
+        Some((ramp(self.fade_in, self.fade_out), ramp(self.scale_in, self.scale_out)))
+    }
+}
+
+/// An image splash (hudSplashImage, vtable 0x626878: constructor FUN_00297170, draw FUN_00297260): the texture at
+/// its own size × the animated scale, centred at (viewport x + w / 2, viewport y + h · Height), colour (1, 1, 1,
+/// alpha), UVs v flipped (the HUD textures are stored upside down), normal blend.
+struct SplashImage {
+    texture: UiTexture,
+    size: (f32, f32),
+    anim: SplashAnim,
+}
+
+/// The splash manager (`splashscrmgr`, HUD manager +0x50, constructor FUN_00295830): image splashes 0..3 = `msg_1`,
+/// `msg_2`, `msg_3`, `msg_go` (`msg_go_<lang>` for the other languages, DAT_00619AF8) with the `splash_start_1` /
+/// `_2` / `_3` / `_go` tunes, all on channel 0. FUN_00296758 queues a splash on its channel (a 10-entry ring);
+/// FUN_00296390 each frame advances the channel's head (vt+0x28 → the animation update, adding the step unless
+/// paused) and draws it until it ends, then starts the next. The beep each splash plays 0.1 s in (DAT_00615C3C, its
+/// sound object +0x40) is not played (GU-61). The other splashes (texts) are not ported.
+struct Splashes {
+    images: Vec<Option<SplashImage>>,
+}
+
+impl Splashes {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Splashes {
+        let dir = tune_dir.join("hud").join("dynamic");
+        let images = [("msg_1", "splash_start_1"), ("msg_2", "splash_start_2"), ("msg_3", "splash_start_3"), ("msg_go", "splash_start_go")]
+            .iter()
+            .map(|(tex, tune)| {
+                let t = Tune::load(dir.join(format!("{tune}.hudsplashimage"))).map_err(|e| log::warn!("splash {tune}: {e:#}")).ok()?;
+                let img = image::open(hud_dir.join(format!("{tex}.png"))).map_err(|e| log::warn!("splash {tex}: {e}")).ok()?.to_rgba8();
+                let (w, h) = img.dimensions();
+                Some(SplashImage { texture: ui.add_texture(device, queue, w, h, &img), size: (w as f32, h as f32), anim: SplashAnim::load(&t) })
+            })
+            .collect();
+        Splashes { images }
+    }
+
+    /// The channel's queue replayed from the queue times: a splash starts when it is queued or when the one before
+    /// it ends, whichever is later (one at a time on the channel), and runs for its animation's length + start
+    /// offset; one queued while the same splash is still waiting or showing is dropped (FUN_00296758), as is one
+    /// beyond the ring's 10 entries. Drawn is the splash whose span holds `now`.
+    fn draw(&self, sx: f32, sy: f32, events: &[(u8, f32)], now: f32, out: &mut Vec<Sprite>) {
+        let mut spans: Vec<(usize, f32, f32)> = Vec::new();
+        for &(e, at) in events {
+            let e = e as usize;
+            let Some(Some(img)) = self.images.get(e) else { continue };
+            let pending: Vec<&(usize, f32, f32)> = spans.iter().filter(|s| at < s.2).collect();
+            if pending.iter().any(|s| s.0 == e) || 10 <= pending.len() {
+                continue;
+            }
+            let start = spans.last().map_or(at, |s| s.2.max(at));
+            spans.push((e, start, start + img.anim.length + img.anim.start_offset));
+        }
+        let Some(&(k, start, _)) = spans.iter().find(|s| s.1 <= now && now < s.2) else { return };
+        let Some(img) = &self.images[k] else { return };
+        let Some((alpha, scale)) = img.anim.at(now - start) else { return };
+        let (cx, cy) = (FRAME_W * 0.5, FRAME_H * img.anim.height);
+        let (hw, hh) = (scale * img.size.0 * 0.5, scale * img.size.1 * 0.5);
+        let (x0, y0, x1, y1) = ((cx - hw) as i32 as f32, (cy - hh) as i32 as f32, (cx + hw) as i32 as f32, (cy + hh) as i32 as f32);
+        let a = ((((alpha * 255.0) as i32 & 0xFF) + 1) >> 1) as f32 / 128.0;
+        out.push(Sprite { texture: img.texture, dst: [x0 * sx, y0 * sy, (x1 - x0) * sx, (y1 - y0) * sy], uv: [0.0, 1.0, 1.0, 0.0], color: [1.0, 1.0, 1.0, a], corners: None, mask: None });
+    }
+}
+
 /// The race's checkpoints as the map sees them (FUN_0027FED0: the race's count +0x24 and records +0x28, 0x140 bytes
 /// each, and the player's racer record race +0x98).
 #[derive(Clone, Debug, Default)]
@@ -1169,6 +1282,8 @@ pub struct HudInput {
     pub checkpoints: Option<MapCheckpoints>,
     /// The race timer / clock values, while racing.
     pub race_times: Option<RaceTimes>,
+    /// Every HUD splash queued this race, in order: splash manager index and the game clock when queued.
+    pub splashes: Vec<(u8, f32)>,
     pub city: String,
     /// The city scene's bounds (`Scene::city_bounds`), Tokyo's map rectangle.
     pub city_bounds: Option<[f32; 6]>,
@@ -1193,6 +1308,7 @@ pub struct Hud {
     gear: Option<Gear>,
     local_map: Option<LocalMap>,
     race_text: Option<RaceText>,
+    splashes: Splashes,
     damage_ring: Option<DamageRing>,
     nitro_bar: Option<NitroBar>,
     zone_bar: Option<ZoneBar>,
@@ -1201,6 +1317,7 @@ pub struct Hud {
 impl Hud {
     /// `tune_dir`: the extracted tune folder; `hud_dir`: the exported HUD textures (`mc3de hud`).
     pub fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, fonts_dir: &Path) -> Hud {
+        let splashes = Splashes::load(ui, device, queue, tune_dir, hud_dir);
         let race_text = RaceText::load(ui, device, queue, tune_dir, fonts_dir).map_err(|e| log::warn!("race text: {e:#}")).ok();
         let mut load = |k: &GaugeKeys| Gauge::load(ui, device, queue, tune_dir, hud_dir, k).map_err(|e| log::warn!("{}: {e:#}", k.anchor)).ok();
         let tachometer = load(&TACHOMETER);
@@ -1214,7 +1331,7 @@ impl Hud {
         let damage_ring = DamageRing::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("damage meter: {e:#}")).ok();
         let nitro_bar = NitroBar::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("nitro bar: {e:#}")).ok();
         let zone_bar = ZoneBar::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("zone bar: {e:#}")).ok();
-        Hud { speedometer, tachometer, gear, local_map, race_text, classes, damage_ring, nitro_bar, zone_bar }
+        Hud { speedometer, tachometer, gear, local_map, race_text, splashes, classes, damage_ring, nitro_bar, zone_bar }
     }
 
     /// Sprites for a `width` x `height` window, in the HUD manager's per-frame draw order (each element's vt+0x30,
@@ -1258,6 +1375,8 @@ impl Hud {
         if let Some(m) = &self.local_map {
             m.draw(sx, sy, &car, &mut out);
         }
+        // +0x50: the splash manager.
+        self.splashes.draw(sx, sy, &car.splashes, car.clock, &mut out);
         out
     }
 }
@@ -1273,6 +1392,19 @@ mod tests {
         assert_eq!((l, r, t, b), (25, 487, 22, 426));
         assert_eq!(AnchorAxis { frac: 0.829996, min: 0.0, max: 105.0 }.resolve(l, r), 25 + 383);
         assert_eq!(AnchorAxis { frac: 1.0, min: 150.0, max: 150.0 }.resolve(t, b), 22 + 254);
+    }
+
+    #[test]
+    fn splash_anim_follows_fun_00297cb0() {
+        // splash_start_go: length 0.905685, fade in 0 → 1 over 0.350586, fade out 0.848625 → 0 over 0.309998,
+        // scale in 0.1 → 1 over 0.9.
+        let a = SplashAnim { start_offset: 0.0, length: 0.905685, height: 0.38, fade_in: (0.0, 1.0, 0.350586), fade_out: (0.848625, 0.0, 0.309998), scale_in: (0.1, 1.0, 0.9), scale_out: (1.003788, 1.317187, 0.0) };
+        let (f, s) = a.at(0.175293).unwrap();
+        assert!((f - 0.5).abs() < 1e-4 && (s - (0.1 + 0.9 * 0.175293 / 0.9)).abs() < 1e-4);
+        // In the fade-out ramp (u > length − 0.309998): from 0.848625 toward 0.
+        let (f, _) = a.at(0.8).unwrap();
+        assert!((f - 0.848625 * (1.0 - (0.8 - (0.905685 - 0.309998)) / 0.309998)).abs() < 1e-4);
+        assert!(a.at(0.905685).is_none());
     }
 
     #[test]
