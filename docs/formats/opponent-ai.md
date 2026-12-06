@@ -292,6 +292,19 @@ distance) by the flags +8 from state 7:
   against it (u · h < −0.1: 0).
 - otherwise: only when the cop is ahead-facing the target (−h · forward < −0.1), the behaviour 5 lead (t led along h
   by its speed, 5 % sideways), speed min(1, distance / 5).
+Behaviours 3 and 4 (the cop's give-up and state-3 cruise; FUN_0040CF88 / FUN_0040DCA8 on the base FUN_00418F08,
+vtables 0x6310F8 / 0x631138, +0x10 the lane, a road-graph segment): enter picks the lane — 3: FUN_0040CFE8, the
+segment under the car (FUN_00501BD8) or, among its road's segments (road +0x2C, count +4) without flag 2 (+0x12),
+the one whose start node is nearest; 4: FUN_0040DCE0, among those the segment of the nodes' links (node +0x18,
+count +0x1A) nearest the route's next point (FUN_00408AE0 / path vt+0x28, FUN_00504D48). The goal FUN_0040D140
+(both; done when vt+0x34 says so): the lane's end node; beyond 7.5 m (DAT_00618BA0) the point 7.5 m toward it
+projected onto the lane (FUN_00502410 → FUN_00501EB8 position, FUN_005020E0 direction), else the node with its
+direction (pulled back by the car's +0x94 + 2 m on a stop node, node +0x1B bit 1). Speed: the edge's +4 · 0.1 +
+1.34112 m/s, clamped to 30..45 mph (DAT_00618BA8 / BAC); on a stop node 0 within 15 m and half of min(45, edge) mph
+below 60 m. Then the nearest car of the path's neighbour list (+0x224 count, +0x228) ahead within 25 m (5 + 20) and
+inside the lane (|cross| < its half extents mixed by heading + the car's +0x90 + 1) makes the goal the point behind it
+(its length + the car's +0x94 + 5 m), projected onto the lane, at its speed (0 when it faces the other way).
+
 Still open for the pursuit: the session's cop flag; not ported (GU-63).
 
 Pursuit helpers (the cops are listed at 0x7141E8, count DAT_00618B50; DAT_00618B54 = 3 cops per target; the wanted
