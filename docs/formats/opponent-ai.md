@@ -295,6 +295,18 @@ FUN_005A9AD0). Kinds: 1 / 3 for a left-bound crossing (3 at the edge's last poin
 when the ray misses (the edge point instead); with the walked rays missing it fails with kind 5. Ported
 (`spline::funnel` and helpers).
 
+Target arcs (corridor vt+0x70, FUN_005AF020; the plan passes the spline's +0x7C / +0x84 / +0x80 / +0x90, +0x5F /
++0x64 / +0x60 / +0x70, +0xB0 / +0xB8 / +0xB4, a temporary, then the position +0x28 and direction +0x34): nothing
+until +0x386 (set by vt+0x0C FUN_005AEF20 once the funnel from the car gives a corner of kind 1..4; +0x388 = +0x387
+xor that corner being on the turn side). The beyond-corner chain: FUN_005AFD10 (the funnel from the midline cross
+point, then vt+0x78 FUN_005AFE98 from its corner) → FUN_005B0068, whose result is the corner's edge point moved 100 m
+outward across the lane and r = 100 (its other computations are overwritten). Arc 1 starts from the twin circles
+(FUN_005B36F0, which reports success without a positive root, leaving zeros) from the car toward that edge point, then
+takes tighter segment fits (FUN_005AA640) cell by cell on the outer edges; arc 2 takes tighter fits on the inner edges
+up to arc 1's touching point; the walk ends when arc 1 stops meeting the next cross edge (FUN_005B25B0). Arc 1 →
++0x7C; arc 2 → +0x5F, and +0xB0 too when its curvature's sign is against the turn. Ported (`spline::target_arcs`,
+`TurnState`, `beyond_corner`).
+
 Per-frame flow (traced 2026-12-06):
 1. The navigator FUN_00408FE0(speed, AI tune +0x08, navigator, position, direction, vehicle, waypoints): on a new
    waypoint list (its byte +0 set) it clears +0xB08, sets +0x384 and rebuilds the corridor (FUN_00408F28,

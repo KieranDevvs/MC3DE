@@ -766,6 +766,224 @@ pub fn funnel(cells: &[crate::corridor::Cell], p: V2) -> (Option<Corner>, Option
     }
 }
 
+/// The point beyond a corner (FUN_005AFE98's output): `point` 100 m out from the corner's edge point across the
+/// lane, `radius` 100, and the edge point and its side.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Beyond {
+    pub point: V2,
+    pub radius: f32,
+    pub edge: V2,
+    pub side: u8,
+}
+
+/// FUN_005B0068(corridor, &point, &r, side, i): with cell i + 1 present, the point 100 m from cell i's `side` edge
+/// point (second with `side`, else first) away from its other edge point, and r = 100. (The function also works
+/// out the crossing of the edges around i (FUN_005B3590) and two edge circles (FUN_005B2CB8 / FUN_005AFA78) but
+/// overwrites its outputs with these values unconditionally.)
+pub fn beyond_edge(cells: &[crate::corridor::Cell], side: u8, i: usize) -> Option<(V2, f32)> {
+    if cells.len() <= i + 1 {
+        return None;
+    }
+    let (this, other) = if side != 0 { (second(&cells[i]), first(&cells[i])) } else { (first(&cells[i]), second(&cells[i])) };
+    let (dx, dz) = (this.0 - other.0, this.1 - other.1);
+    let l2 = dx * dx + dz * dz;
+    let d = if l2 < 1e-12 { (1.0, 0.0) } else { (dx / l2.sqrt(), dz / l2.sqrt()) };
+    Some(((this.0 + d.0 * 100.0, this.1 + d.1 * 100.0), 100.0))
+}
+
+/// FUN_005AFE98 (corridor vt+0x78, with `snap` the point taken to its midline cross point first): the funnel from
+/// the point, then FUN_005B0068 on its corner.
+pub fn beyond_corner(corridor: &crate::corridor::Corridor, p: V2, snap: bool) -> Option<Beyond> {
+    let q = if snap {
+        let c = corridor.centre_at([p.0, p.1])?;
+        (c[0], c[1])
+    } else {
+        p
+    };
+    let (corner, _) = funnel(&corridor.cells, q);
+    let corner = corner?;
+    let i = usize::try_from(corner.index).ok()?;
+    let (point, radius) = beyond_edge(&corridor.cells, corner.side, i)?;
+    let edge = if corner.side != 0 { second(&corridor.cells[i]) } else { first(&corridor.cells[i]) };
+    Some(Beyond { point, radius, edge, side: corner.side })
+}
+
+/// FUN_005AFD10: the funnel from the car's midline cross point, then vt+0x78 (FUN_005AFE98) from that funnel's
+/// corner point (unsnapped): the second corner beyond.
+pub fn beyond_next_corner(corridor: &crate::corridor::Corridor, p: V2) -> Option<Beyond> {
+    let c = corridor.centre_at([p.0, p.1])?;
+    let (corner, _) = funnel(&corridor.cells, (c[0], c[1]));
+    beyond_corner(corridor, corner?.point, false)
+}
+
+/// The corridor's turn state from vt+0x0C (FUN_005AEF20 → FUN_005A9B88): +0x385 set each call; +0x386 once the
+/// funnel from the car gave a corner (kind 1..4); +0x388 = +0x387 xor whether that corner is on the turn's side
+/// (kinds 1 / 3 when +0x387, else 2 / 4).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TurnState {
+    pub seen: bool,
+    pub turn: bool,
+}
+
+impl TurnState {
+    pub fn update(&mut self, cells: &[crate::corridor::Cell], frame: &crate::corridor::Frame, pos: V2) {
+        let kind = match funnel(cells, pos) {
+            (Some(c), _) => c.kind,
+            (None, Some((_, k, _))) => k,
+            _ => 0,
+        };
+        let mut hit = false;
+        if kind != 0 && kind != 5 {
+            self.seen = true;
+            hit = if frame.flipped { kind == 1 || kind == 3 } else { kind == 2 || kind == 4 };
+        }
+        self.turn = frame.flipped != hit;
+    }
+}
+
+/// FUN_005B36F0 as the target-arc test sees it: none only for the degenerate case (|q| < 1e−6); without a positive
+/// root the outputs stay as the caller set them (zeros).
+fn twin_circles_or_zero(a: V2, u: V2, b: V2, v: V2) -> Option<(V2, f32, V2)> {
+    let c = -u.1 * v.0 + u.0 * v.1;
+    let g = (u.0 * v.0 + u.1 * v.1) - 1.0;
+    if ((c * c + g * g) - 4.0).abs() < 1e-6 {
+        return None;
+    }
+    Some(twin_circles(a, u, b, v).unwrap_or(((0.0, 0.0), 0.0, (0.0, 0.0))))
+}
+
+/// One candidate arc of the target-arc test: its circle's centre, signed radius and the point it touches.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Arc {
+    pub centre: V2,
+    pub radius: f32,
+    pub touch: V2,
+}
+
+/// The target-arc test's results: `b` → +0x7C (+0x84 / +0x80 / +0x90), `a` → +0x5F (+0x64 / +0x60 / +0x70), `d` →
+/// +0xB0 (+0xB8 / +0xB4).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TargetArcs {
+    pub b: Option<Arc>,
+    pub a: Option<Arc>,
+    pub d: Option<Arc>,
+}
+
+/// Corridor vt+0x70 (FUN_005AF020): the arcs through the coming bend. Nothing until the turn state has been seen
+/// (+0x386). With t = +0x388, the inner side flips +0x389 when +0x387 ≠ t:
+/// 1. From the corner beyond the next (FUN_005AFD10) on the inner side's opposite: the twin circles (FUN_005B36F0)
+///    from the car along its side normal ((−dir.z, dir.x) with t, else (dir.z, −dir.x)) to that edge point along
+///    the direction toward the point beyond; kept when the touching point lies ahead: arc 1 (curvature ±1/t').
+/// 2. Walking the cells from the current one: arc 1 takes any tighter segment fit (FUN_005AA640, flag !t) on the
+///    outer edges; when it changed (or once after step 1) arc 2 takes the tighter fits (flag t) on the inner edges
+///    from the last start up to where arc 1 touches (the last segment cut there, FUN_005A9500); the walk stops when
+///    arc 1's circle no longer meets the next cell's cross edge (FUN_005B25B0, 0.05).
+///
+/// Arc 1 is `b`; arc 2 is `a`, and also `d` when its curvature's sign is against the turn (t ? + : −).
+pub fn target_arcs(corridor: &crate::corridor::Corridor, current: usize, frame: &crate::corridor::Frame, state: &TurnState, pos: V2, dir: V2) -> TargetArcs {
+    let cells = &corridor.cells;
+    let mut out = TargetArcs::default();
+    if !state.seen {
+        return out;
+    }
+    let t = state.turn;
+    let inner = if frame.flipped != t { !frame.first_inside } else { frame.first_inside };
+    let sign = if t { 1.0 } else { -1.0 };
+    let outer_second = !inner;
+    let edge = |k: usize, use_second: bool| if use_second { second(&cells[k]) } else { first(&cells[k]) };
+    let mut k1 = (if t { -1.0 } else { 1.0 }) * f32::MAX;
+    let mut k2 = sign * f32::MAX;
+    let (mut c1, mut tp1) = ((0.0f32, 0.0f32), (0.0f32, 0.0f32));
+    let (mut c2, mut tp2) = ((0.0f32, 0.0f32), (0.0f32, 0.0f32));
+    let (mut found1, mut once, mut fresh, mut found2, mut stop) = (false, false, false, false, false);
+    let mut start = current;
+    if let Some(bc) = beyond_next_corner(corridor, pos) {
+        if (bc.side != 0) != inner {
+            let n = if t { (-dir.1, dir.0) } else { (dir.1, -dir.0) };
+            let (ex, ez) = (bc.point.0 - bc.edge.0, bc.point.1 - bc.edge.1);
+            let l2 = ex * ex + ez * ez;
+            let e = if l2 < 1e-12 { (1.0, 0.0) } else { (ex / l2.sqrt(), ez / l2.sqrt()) };
+            if let Some((centre, r, mid)) = twin_circles_or_zero(pos, n, bc.edge, e) {
+                if 0.0 <= (mid.0 * dir.0 + mid.1 * dir.1) - (pos.0 * dir.0 + pos.1 * dir.1) {
+                    found1 = true;
+                    once = true;
+                    fresh = true;
+                    c1 = centre;
+                    k1 = sign / r;
+                    tp1 = mid;
+                }
+            }
+        }
+    }
+    let n = cells.len();
+    let mut i = current;
+    while i + 1 < n {
+        let next = i + 1;
+        let fit = better_segment_fit(k1, edge(i, outer_second), edge(next, outer_second), pos, dir, !t);
+        let mut cut_from = start;
+        if fit.is_some() || once {
+            once = false;
+            found1 = true;
+            let mut at = i;
+            if let Some((f, k)) = fit {
+                c1 = f.centre;
+                k1 = k;
+                tp1 = f.touch;
+            } else if let Some(s) = corridor.nearest_segment([tp1.0, tp1.1]) {
+                at = s;
+            }
+            if fresh && fit.is_some() {
+                found2 = false;
+                start = current;
+                k2 = sign * f32::MAX;
+                fresh = false;
+                c2 = (0.0, 0.0);
+                tp2 = (0.0, 0.0);
+            }
+            if at + 1 < n {
+                let a0 = edge(at, inner);
+                let a1 = edge(at + 1, inner);
+                let tcut = seg_param(a0, (a1.0 - a0.0, a1.1 - a0.1), tp1);
+                let mut k = start;
+                while k <= at {
+                    let p0 = edge(k, inner);
+                    let mut p1 = edge(k + 1, inner);
+                    if k == at {
+                        p1 = (p0.0 + (p1.0 - p0.0) * tcut, p0.1 + (p1.1 - p0.1) * tcut);
+                    }
+                    if let Some((f, kk)) = better_segment_fit(k2, p0, p1, pos, dir, t) {
+                        c2 = f.centre;
+                        k2 = kk;
+                        tp2 = f.touch;
+                        found2 = true;
+                    }
+                    k += 1;
+                }
+            }
+            cut_from = at;
+        }
+        start = cut_from;
+        if found1 && !circle_meets_segment(1.0 / k1, 0.05, c1, edge(next, outer_second), edge(next, inner)) {
+            stop = true;
+        }
+        if n - 1 <= next || stop {
+            break;
+        }
+        i = next;
+    }
+    if found1 {
+        out.b = Some(Arc { centre: c1, radius: 1.0 / k1, touch: tp1 });
+    }
+    if found2 {
+        let arc = Arc { centre: c2, radius: 1.0 / k2, touch: tp2 };
+        out.a = Some(arc);
+        if (k2 < 0.0) != (sign < 0.0) {
+            out.d = Some(arc);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -885,6 +1103,23 @@ mod tests {
         assert_eq!((c.kind, c.side, c.index), (2, 1, 2));
         let t = (c.point.0 - 40.0) / 5.0;
         assert!((0.0..=1.0).contains(&t) && (c.point.1 - (-5.0 + 25.0 * t)).abs() < 1e-3, "{c:?}");
+    }
+
+    #[test]
+    fn target_arcs_through_a_bend() {
+        use crate::corridor::{Cell, Corridor, Frame};
+        let mut cells: Vec<Cell> = (0..3).map(|i| Cell { left: [i as f32 * 20.0, -5.0], right: [i as f32 * 20.0, 5.0] }).collect();
+        cells.extend((1..5).map(|k| Cell { left: [45.0, k as f32 * 20.0], right: [35.0, k as f32 * 20.0] }));
+        let corridor = Corridor { cells: cells.clone(), ..Default::default() };
+        let frame = Frame::at(&cells, 0);
+        let mut state = TurnState::default();
+        state.update(&cells, &frame, (5.0, 0.0));
+        assert!(state.seen);
+        // Unseen state: nothing.
+        assert_eq!(target_arcs(&corridor, 0, &frame, &TurnState::default(), (5.0, 0.0), (1.0, 0.0)), TargetArcs::default());
+        let arcs = target_arcs(&corridor, 0, &frame, &state, (5.0, 0.0), (1.0, 0.0));
+        let b = arcs.b.expect("an arc through the bend");
+        assert!(b.radius.is_finite() && b.radius != 0.0, "{arcs:?}");
     }
 
     #[test]
