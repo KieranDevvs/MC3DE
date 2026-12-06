@@ -1105,8 +1105,13 @@ impl Game {
                     let heading = (-o.direction.x).atan2(-o.direction.z);
                     let start = mc3_assets::reset::ResetPoint { position: o.position, heading, name: String::new() };
                     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
+                    // The opponent's carcfg is a default one (0x3D701C, `WheelSettings::opponent_default`).
+                    let tune = car_tune_upgraded(&audio_root, &vp, o.upgrade).map(|mut t| {
+                        t.carcfg_wheels = Some(carsim::carcfg::WheelSettings::opponent_default());
+                        t
+                    });
                     match spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, scene.spawn_shift, 0, Some(&start)) {
-                        Ok((x, y, z, h, up)) => match Car::new(&mut world, &scene, Vec3::new(x, y, z), h, up, car_tune_upgraded(&audio_root, &vp, o.upgrade)) {
+                        Ok((x, y, z, h, up)) => match Car::new(&mut world, &scene, Vec3::new(x, y, z), h, up, tune) {
                             Ok(c) => {
                                 log::info!("opponent {vp} at ({x:.0}, {y:.1}, {z:.0})");
                                 let mut progress = race::RaceProgress::new(r);
@@ -3766,7 +3771,7 @@ fn load_car_tune(args: &Args) -> Option<crate::carsim::tune::CarTune> {
     let cfg_name = args.carcfg.clone().unwrap_or_else(|| sound::vp_name(car));
     let tune_dir = args.tune.as_deref().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("../assets/tune"));
     match Tune::load(tune_dir.join("vehicle").join("customdata").join(format!("{cfg_name}.carcfg"))) {
-        Ok(cfg) => tune.carcfg_wheels = Some(crate::carsim::carcfg::WheelSettings::from_carcfg(&cfg, [-0.3, -0.3])),
+        Ok(cfg) => tune.carcfg_wheels = Some(crate::carsim::carcfg::WheelSettings::from_carcfg(&cfg)),
         Err(e) => log::warn!("{cfg_name}.carcfg: {e:#}; the wheels keep the tune's sizes"),
     }
     Some(tune)

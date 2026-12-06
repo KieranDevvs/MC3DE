@@ -25,8 +25,10 @@ const RIDE_OFFSETS: [f32; 16] = [0.0, -0.025, -0.05, -0.075, -0.1, -0.1125, -0.1
 /// One car's carcfg wheel settings, per axle (0 front, 1 rear).
 #[derive(Clone, Debug, PartialEq)]
 pub struct WheelSettings {
-    /// Tyre diameters (model +0x12D8 front / +0x12D0 rear).
-    pub diameter: [f32; 2],
+    /// Rim diameters (DAT_00669A10[RimSize − 12]) and TireProfile (−1: the profile nearest the model's wheel); the
+    /// tyre diameters (model +0x12D8 front / +0x12D0 rear) are `diameters`.
+    pub rim: [f32; 2],
+    pub profile: [i32; 2],
     pub width: [f32; 2],
     pub ride: [f32; 2],
     /// `HydraulicsState1` (carcfg +0x60): the hydraulics (car +0x18C) are usable (FUN_002E3C08 sets their +0x0C).
@@ -50,20 +52,36 @@ fn nearest_profile(rim: f32, diameter: f32) -> usize {
 }
 
 impl WheelSettings {
-    /// From a `.carcfg`; `model_diameters` are 2 × the front / rear wheel bone heights (FUN_002CA730), used only for
-    /// TireProfile −1.
-    pub fn from_carcfg(cfg: &Tune, model_diameters: [f32; 2]) -> WheelSettings {
+    /// From a `.carcfg`.
+    pub fn from_carcfg(cfg: &Tune) -> WheelSettings {
         let idx = |name: &str, n: usize| (cfg.f32(name, 0.0).max(0.0) as usize).min(n - 1);
-        let mut s = WheelSettings { diameter: [0.0; 2], width: [0.0; 2], ride: [0.0; 2], hydraulics: cfg.f32("HydraulicsState1", 0.0) != 0.0, air: cfg.f32("HydraulicsState0", 0.0) != 0.0 };
+        let mut s = WheelSettings { rim: [0.0; 2], profile: [-1; 2], width: [0.0; 2], ride: [0.0; 2], hydraulics: cfg.f32("HydraulicsState1", 0.0) != 0.0, air: cfg.f32("HydraulicsState0", 0.0) != 0.0 };
         for a in 0..2 {
-            let rim = RIM_DIAMETERS[(cfg.f32(&format!("RimSize{a}"), 18.0) as i32 - 12).clamp(0, RIM_DIAMETERS.len() as i32 - 1) as usize];
-            let profile = cfg.f32(&format!("TireProfile{a}"), -1.0) as i32;
-            let p = if profile < 0 { nearest_profile(rim, model_diameters[a].abs()) } else { (profile as usize).min(PROFILE_RATIOS.len() - 1) };
-            s.diameter[a] = rim / PROFILE_RATIOS[p];
+            s.rim[a] = RIM_DIAMETERS[(cfg.f32(&format!("RimSize{a}"), 18.0) as i32 - 12).clamp(0, RIM_DIAMETERS.len() as i32 - 1) as usize];
+            s.profile[a] = cfg.f32(&format!("TireProfile{a}"), -1.0) as i32;
             s.width[a] = TIRE_WIDTHS[idx(&format!("TireWidth{a}"), TIRE_WIDTHS.len())];
             s.ride[a] = RIDE_OFFSETS[idx(&format!("RideHeight{a}"), RIDE_OFFSETS.len())];
         }
         s
+    }
+
+    /// The carcfg a `.rac` opponent gets (0x3D701C: a new 0x104-byte carcfg, constructor FUN_004ADBC0 with the wheel
+    /// block FUN_004AD620 and the upgrade states FUN_004ADA88, then FUN_004AF7B0 writes only its TypeName): RimSize 16 on
+    /// both axles, TireProfile −1 (0xFF), TireWidth 0, RideHeight 0, no hydraulics or air suspension.
+    pub fn opponent_default() -> WheelSettings {
+        WheelSettings { rim: [RIM_DIAMETERS[4]; 2], profile: [-1; 2], width: [TIRE_WIDTHS[0]; 2], ride: [RIDE_OFFSETS[0]; 2], hydraulics: false, air: false }
+    }
+
+    /// The tyre diameters (FUN_004AF978): rim / DAT_00669840[profile]; a −1 profile is the one FUN_004AF900 picks for
+    /// the model's wheel diameter `model_diameters` (2 × the front / rear wheel bone heights, FUN_002CA730; the car setup
+    /// FUN_002C6678 then stores it in the carcfg, FUN_004AF8C0).
+    pub fn diameters(&self, model_diameters: [f32; 2]) -> [f32; 2] {
+        let mut d = [0.0; 2];
+        for a in 0..2 {
+            let p = if self.profile[a] < 0 { nearest_profile(self.rim[a], model_diameters[a].abs()) } else { (self.profile[a] as usize).min(PROFILE_RATIOS.len() - 1) };
+            d[a] = self.rim[a] / PROFILE_RATIOS[p];
+        }
+        d
     }
 
     /// FUN_002E01F8 on the car's tune, then FUN_002E3C08's centre-of-mass drop: with m = the model's mean wheel
@@ -71,8 +89,9 @@ impl WheelSettings {
     /// front and rear ride offsets, d = (c − m) / 2 + o, quartered when negative; CenterOfMass.y −= d, at least 0.01.
     /// Returns (the centre-of-mass drop d, the hull lift p = max(0, m/2 − c/2 − o) for FUN_002DFCD8).
     pub fn apply(&self, tune: &mut CarTune, model_diameters: [f32; 2]) -> (f32, f32) {
+        let diameter = self.diameters(model_diameters);
         for (w, a) in [(&mut tune.wheel_front, 0), (&mut tune.wheel_back, 1)] {
-            w.radius = self.diameter[a] * 0.5;
+            w.radius = diameter[a] * 0.5;
             w.half_width = self.width[a];
             w.suspension_offset = self.ride[a];
         }
@@ -80,7 +99,7 @@ impl WheelSettings {
             tune.wheel_front.steering_limit *= 0.66;
         }
         let m = (model_diameters[0] + model_diameters[1]) * 0.5;
-        let c = (self.diameter[0] + self.diameter[1]) * 0.5;
+        let c = (diameter[0] + diameter[1]) * 0.5;
         let o = (self.ride[0] + self.ride[1]) * 0.5;
         let mut d = (c - m) * 0.5 + o;
         if d < 0.0 {
@@ -132,8 +151,12 @@ mod tests {
     fn the_350z_stock_wheels() {
         // vp_350z_04.carcfg: RimSize 18, TireProfile 6, TireWidth 1 / 2, RideHeight 0.
         let cfg = Tune::parse("RimSize0 18\nRimSize1 18\nTireProfile0 6\nTireProfile1 6\nTireWidth0 1\nTireWidth1 2\nRideHeight0 0\nRideHeight1 3\n");
-        let s = WheelSettings::from_carcfg(&cfg, [0.6, 0.6]);
-        assert!((s.diameter[0] - 0.5334 / 0.782).abs() < 1e-6);
+        let s = WheelSettings::from_carcfg(&cfg);
+        assert!((s.diameters([0.6, 0.6])[0] - 0.5334 / 0.782).abs() < 1e-6);
+        // The opponents' default: 19" (RimSize 16) at the profile nearest the model's wheel (0.66 m: 0.4826 / 0.66
+        // = 0.731 → profile 5, 0.725).
+        let o = WheelSettings::opponent_default();
+        assert!((o.diameters([0.66, 0.66])[0] - 0.4826 / 0.725).abs() < 1e-6);
         assert_eq!((s.width, s.ride, s.hydraulics, s.air), ([0.215, 0.235], [0.0, -0.075], false, false));
         assert_eq!(nearest_profile(0.4572, 0.4572 / 0.66), 4);
         assert_eq!(nearest_profile(0.4572, 0.4572 / 0.83), 7);

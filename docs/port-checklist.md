@@ -509,8 +509,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       placement; the AI driver (FUN_00417300 / FUN_00417C10), corner speed (FUN_00404778), curve (FUN_00418870),
       the AI checkpoint tests (wide flag), distance remaining (FUN_003F5870) and the rubber band (FUN_003DC158 lead,
       FUN_003FA988 throttle cap from the `.rac` `ThrottleLimit` / `RubberBand`) are ported (opponent-ai.md).
-      The opponents' wheels keep their tunes' sizes: their `.carcfg` is not loaded, so the carcfg wheel settings
-      (vehicle-setup.md §2.7.1, ported for the player) are not applied to them.
+      An opponent's carcfg is a default-constructed one (0x3D701C: FUN_004ADBC0, then FUN_004AF7B0 writes only its
+      TypeName; RimSize 16, TireProfile −1 → the profile nearest the model's wheel, TireWidth 0, RideHeight 0, no
+      upgrades), applied to the simulation (`WheelSettings::opponent_default`: tyre size, COM drop, hull bottom). Open:
+      their drawn tyres and rims still come from the export's stock carcfg sizing.
       The route walk, route planner (intersections, linking roads lane by lane, shortcuts) and the route behaviour's
       waypoint window are ported (`ai_route.rs`). The navigator's spline plan (FUN_005B55F8 and its corridor tests and
       strategies, `spline.rs`) now gives the goal on its arc (2026-12-06), the corridor rebuilt per waypoint list;
