@@ -61,4 +61,23 @@ public class FlashPackTests
         // The legal clip's per-frame event (CLIP_FRAME, bit 2), named "legal".
         Assert.Contains(scripts, s => s.Label == "root frame 0 clip depth 2 \"legal\" events 0x2");
     }
+
+    [GameFact]
+    public void Legal_screen_plays_its_scripts_onto_the_stage()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var pack = new FlashPack(assets.Read(assets.Entries.First(e => e.Name.Equals("flash/legal_en.pck", StringComparison.OrdinalIgnoreCase))));
+        var player = new FlashPlayer(pack);
+        // The root's frame script zeroes the transition flags; the "legal" clip (placed at +700 px) moves itself to
+        // _x -700 on its first frame event and fades in by 4 per frame.
+        Assert.Equal(0f, FlashPlayer.ToFloat(player.Global.Get("StartOfTransitionOut")));
+        for (int i = 0; i < 60; i++) player.Tick();
+        var legal = (FlashClip)player.Root.Get("legal")!;
+        Assert.Equal(-700f, legal.X);
+        var raster = new FlashRaster(pack, 640, 480);
+        raster.DrawClip(player.Root);
+        byte[] Px(int x, int y) => raster.Rgba.AsSpan((y * 640 + x) * 4, 4).ToArray();
+        // The title logo on the stage (the clip still fading: alpha just under 255).
+        Assert.True(Px(150, 92) is [> 200, > 200, > 200, > 240]);
+    }
 }

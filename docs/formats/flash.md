@@ -196,6 +196,20 @@ logo.
   draw context (so the draw's +0x18 world, +0x38 colour transform and +0x47 alpha are the clip's +0x20, +0x40 and
   +0x4F), in state 2 (3 with the pad's select held) for the focused clip DAT_0070F1A8, else 1.
 
+## Preview player (`FlashPlayer`)
+
+`FlashPlayer` (MC3DE.Formats) runs a pack: clips with the traced properties and methods, place / remove records
+(a place with an instance name sets it as a variable of the parent, FUN_00212F10; CLIP_LOAD scripts run when a clip
+is placed), frame actions and CLIP_FRAME events, and the VM's opcodes and value rules (pushed null / undefined are an
+integer 0; Equals2 compares strings as text, then floats, then integers, and any other pair as equal; RandomNumber
+uses the LCG DAT_006157A0). `FlashRaster.DrawClip` draws its clip tree with the world and colour composition of
+FUN_0020D3D0. `mc3de flash` writes `played60.png` (60 frames played, no game-side `_global` values). Preview choices
+(not traced): every playing clip steps one frame per tick and loops; CLIP_FRAME events and queued actions run after
+the step in tree order; going back in a timeline replays it from frame 0; the helper objects are absent. With it,
+`legal_en` settles on the stage: the `legal` clip sets `_x` −700 against its +700 placement and fades in. The edit text
+fixup FUN_002114F0: when u16 +0x10 is 0 the text pointer is the packing tool's empty string (outside the pack), which
+the game replaces by its own (0x63FB23).
+
 ## Fill types and previews
 
 The fill style's +0x00 byte uses SWF's fill codes: 0x00 solid, 0x10 linear gradient, 0x41 clipped bitmap (bit 0

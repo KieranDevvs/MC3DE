@@ -1200,8 +1200,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       texel rule of the image record +0x30; `legal_en` renders in full; buttons and edit text traced and previewed,
       2026-12-06; the ActionScript VM's opcodes, value types and script sources traced and every script disassembled by
       `FlashScript`, with the 1,003 `_global` members of the game ↔ movie interface counted; the clip properties,
-      methods and the world / colour update FUN_0020D3D0 traced). Open: the helper objects (Sound, Color, Math,
-      Array), an interpreter, and rendering in the engine)
+      methods and the world / colour update FUN_0020D3D0 traced; a preview player, `FlashPlayer`, runs the scripts:
+      `legal_en` settles on the stage after 60 frames). Open: the helper objects (Sound, Color, Math, Array), the
+      game's own timeline stepping, the engine-side `_global` values, and rendering in the engine)
 - [ ] F-91 `.ui` (1,116) screen definitions
 - [x] F-92 HUD component tunes (`.hud*`, `.mchud*`: speedometer, map, lap counter, rank, nitro, gear, damage,
       rear-view mirror, splash texts) incl. split-screen `*sharednumviewports` variants: every type's registration

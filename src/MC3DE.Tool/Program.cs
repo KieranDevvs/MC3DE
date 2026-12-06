@@ -244,6 +244,16 @@ flash.SetAction(r =>
             var raster = new FlashRaster(pack, sw, sh);
             raster.DrawSprite(pack.Base, 0, FlashRaster.Identity, []);
             MC3DE.Formats.Imaging.PngWriter.Write(Path.Combine(dir, "frame0.png"), sw, sh, raster.Rgba);
+            // The movie played for 60 frames with its scripts (FlashPlayer; no game-side _global values).
+            try
+            {
+                var player = new FlashPlayer(pack);
+                for (int i = 0; i < 60; i++) player.Tick();
+                var played = new FlashRaster(pack, sw, sh);
+                played.DrawClip(player.Root);
+                MC3DE.Formats.Imaging.PngWriter.Write(Path.Combine(dir, "played60.png"), sw, sh, played.Rgba);
+            }
+            catch (Exception e) when (e is InvalidDataException or IndexOutOfRangeException or ArgumentOutOfRangeException) { Console.WriteLine($"{name}: play failed: {e.Message}"); }
             foreach (var (_, (id, _, _)) in raster.DisplayList(pack.Base, 0))
             {
                 var c = pack.Characters.FirstOrDefault(x => x.Id == id);

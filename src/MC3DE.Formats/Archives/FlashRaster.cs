@@ -85,6 +85,57 @@ public sealed class FlashRaster
         }
     }
 
+    private float _alphaMul = 1;
+
+    /// <summary>FUN_0020E2D8: `own` concatenated with `parent` (multipliers multiply, 64 = 1.0; adds:
+    /// parent.add + parent.mul · own.add >> 6).</summary>
+    public static byte[] Concat(byte[] own, byte[] parent)
+    {
+        var o = new byte[8];
+        for (int k = 0; k < 4; k++)
+        {
+            o[k] = (byte)(sbyte)(((sbyte)own[k] * (sbyte)parent[k]) >> 6);
+            o[4 + k] = (byte)(sbyte)((sbyte)parent[4 + k] + (sbyte)((sbyte)parent[k] * (sbyte)own[4 + k] >> 6));
+        }
+        return o;
+    }
+
+    /// <summary>Draws a player's clip tree as FUN_0020D3D0 composes it: world = scale (`_xscale`, `_yscale` / 100) ·
+    /// rotation (`_rotation`: cos, sin, −sin, cos) · (`_x`, `_y`) · place matrix · parent's world (the left factor
+    /// applied first); colour transform = place ∘ parent's, its alpha multiplier × the parent's alpha byte / 255 and
+    /// its R / G / B multipliers × the parent's `textColor` B / G / R bytes / 255; leaves draw with their own alpha byte.</summary>
+    public void DrawClip(FlashClip c, float[]? parentWorld = null, byte[]? parentCx = null, byte parentAlpha = 255, int parentColor = 0xFFFFFF, int nesting = 0)
+    {
+        if (nesting > 32) return;
+        parentWorld ??= Identity;
+        parentCx ??= [64, 64, 64, 64, 0, 0, 0, 0];
+        float rad = c.Rotation * 0.017453292f;
+        float[] s = [c.XScale / 100f, 0, 0, c.YScale / 100f, 0, 0];
+        float[] r = [MathF.Cos(rad), MathF.Sin(rad), -MathF.Sin(rad), MathF.Cos(rad), 0, 0];
+        float[] t = [1, 0, 0, 1, c.X, c.Y];
+        var world = Mul(parentWorld, Mul(c.Place, Mul(t, Mul(r, s))));
+        var cx = Concat(c.PlaceCx, parentCx);
+        cx[3] = (byte)(sbyte)((sbyte)cx[3] * parentAlpha / 0xFF);
+        cx[0] = (byte)(sbyte)((sbyte)cx[0] * (parentColor & 0xFF) / 0xFF);
+        cx[1] = (byte)(sbyte)((sbyte)cx[1] * ((parentColor >> 8) & 0xFF) / 0xFF);
+        cx[2] = (byte)(sbyte)((sbyte)cx[2] * ((parentColor >> 16) & 0xFF) / 0xFF);
+        if (c.Children.Count > 0)
+        {
+            foreach (var child in c.Children.Values) DrawClip(child, world, cx, c.Alpha, c.TextColor, nesting + 1);
+            return;
+        }
+        _alphaMul = c.Alpha / 255f;
+        List<byte[]> chain = [cx];
+        switch (c.Character.Kind)
+        {
+            case 1: DrawShape(c.Character.Address, world, chain); break;
+            case 3: DrawButton(c.Character.Address, world, chain); break;
+            case 6: DrawText(c.Character.Address, world, chain); break;
+            case 7: DrawEditText(c.Character.Address, world, chain); break;
+        }
+        _alphaMul = 1;
+    }
+
     /// <summary>FUN_0020E458 for each colour transform from the innermost: c' = clamp(((c · mul) >> 8 + add) · 4).</summary>
     private static uint Transform(uint rgba, List<byte[]> cxs)
     {
@@ -264,7 +315,8 @@ public sealed class FlashRaster
     private void DrawEditText(uint edit, float[] world, List<byte[]> cxs)
     {
         var p = _pack;
-        uint textPtr = p.U32(edit + 8);
+        // FUN_002114F0: with u16 +0x10 = 0 the text pointer is the packing tool's empty string (replaced by 0x63FB23).
+        uint textPtr = p.U16(edit + 0x10) == 0 ? 0 : p.U32(edit + 8);
         if (textPtr == 0 || !_byId.TryGetValue(p.U16(edit + 0x18), out var fc) || fc.Kind != 5) return;
         uint font = fc.Address;
         var bytes = new List<byte>();
@@ -440,7 +492,7 @@ public sealed class FlashRaster
                 for (int k = 0; k < 4; k++) col[k] *= bmp.Rgba[t + k] / 255f;
             }
             int o = (y * Width + x) * 4;
-            float al = col[3];
+            float al = col[3] * _alphaMul;
             for (int k = 0; k < 3; k++) Rgba[o + k] = (byte)Math.Clamp(col[k] * 255 * al + Rgba[o + k] * (1 - al), 0, 255);
             Rgba[o + 3] = (byte)Math.Clamp(al * 255 + Rgba[o + 3] * (1 - al), 0, 255);
         }
