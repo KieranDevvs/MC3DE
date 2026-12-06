@@ -571,8 +571,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       checkpoint 0 at (−168, 7, −77): no arrow (type 1 draws none, as ported) and no visible flares or disc. The
       band across the road and the patches at the frame bottom appear without a race too (`--spawn -156.5,-20.7,0`),
       so they are city rendering faults, not markers. `cp.mccp` makes the ported parts nearly invisible by data:
-      `m_smoke1Color` (0.079, 0, 0.092, 0.18) for the flares, inner disc alpha 0, outer disc (0, 0.33, 1, 0.24). The
-      game's visible markers need the unported smoke particles and glow, so the stripe pass is still unchecked) Also interim: the flare height and inner disc radius are marker +0x70 / +0x6C at their
+      `m_smoke1Color` (0.079, 0, 0.092, 0.18) for the flares, inner disc alpha 0, outer disc (0, 0.33, 1, 0.24).  The
+      marker "smoke" is a glow, now ported (`glow.rs`, 2026-12-06): one glow per drawn marker per frame
+      (FUN_00255458: billboard position + rand·0.1 along x, size 0.4 + 0.2·rand, min(`m_innerDiscColor1`·3, 1), flags 3)
+      through FUN_002541B0 / FUN_00251AA8 and the soft-glow, star and far-sprite passes with the variant's
+      `glowCondition` blend; interim: the point sprites are world-size quads (as GU-53), the star rotation sign and
+      the entry size scale +0x368 are not traced. Rechecked on screen: at 56 m the flare shows as a thin white column
+      and the outer disc as a blue tint on the road; the glow is a few pixels at that range, as its traced size gives.
+      The arrow (and its stripe pass) is not drawn in this type-1 race, so it stays unchecked) Also interim: the flare height and inner disc radius are marker +0x70 / +0x6C at their
       constructor values 300 / 5 (no writer found). The discs now use the marker's ground-dropped matrix +0xC0
       (FUN_003C9E30: a ±1 m probe, up = the ground normal, x = up × X, at the marker position; ported,
       `markers::ground_rows`). The discs' vertex colours are traced
@@ -1327,7 +1333,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       a later glow pass draws them from destination alpha is not traced; lead: FUN_00255068,
       called from the car-light code at 0x3107AC / 0x31089C / 0x31098C, lerps glow-object fields +0x170 / +0x174 /
       +0x180 / +0x184 and draws through FUN_002541B0 / FUN_00251AA8; the checkpoint markers' "smoke" is the same glow draw,
-      through FUN_00255458, race.md "Marker draw")
+      through FUN_00255458, race.md "Marker draw"; the glow record, queue (FUN_00251AA8), the frame's glowCondition
+      blend and passes 1 / 2 / 5 are ported for the markers in `glow.rs`, 2026-12-06; mcGlow +0x2B4 = tan(fov/2), set
+      each frame by FUN_00255C08 from the camera's +0x19C degrees; the car lights do not use it yet)
       (partial: `.mcfbglowparams` fields and blur kernel traced, pass chain outlined in docs/formats/glow.md)
 - [ ] R-16 Rain, wet roads, snow, particle fog; motion blur / sense-of-speed effect (`.mcsenseofspeed`)
 - [ ] R-17 Drop shadows and car shadows (findings: the only flat mesh in a car pack is `neonglow.mesh` (the neon

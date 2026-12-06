@@ -33,6 +33,7 @@ mod cutscene;
 mod markers;
 mod neon;
 mod exhaust;
+mod glow;
 mod wheel_fx;
 mod race;
 mod console;
@@ -270,6 +271,19 @@ struct Environment {
     color_filter: [f32; 4],
     /// `mAmbientLight` rgb (parFileIO +0xA0), used by the road reflectors.
     ambient: [f32; 3],
+    /// The glow manager's frame block (FUN_00250870 over the city's three `glowCondition` tunes).
+    glow: glow::Condition,
+}
+
+/// FUN_0024D778 / FUN_00250870: the variant's `<stem>.mcglow` gives `sm_currentFoggyVal` / `sm_currentBrightVal`; the
+/// conditions are `<city>_midnight_clear`, `<city>_foggy` and `<city>_bright` (`tune/effects/*.glowcondition`, a
+/// missing one keeps the defaults).
+fn glow_condition(dir: &std::path::Path, stem: &str) -> glow::Condition {
+    let fx = dir.join("effects");
+    let city = stem.split('_').next().unwrap_or(stem);
+    let cond = |n: &str| Tune::load(fx.join(format!("{city}_{n}.glowcondition"))).map(|t| glow::Condition::from_tune(&t)).unwrap_or_default();
+    let (foggy, bright) = Tune::load(fx.join(format!("{stem}.mcglow"))).map(|t| (t.f32("sm_currentFoggyVal", 0.0), t.f32("sm_currentBrightVal", 0.0))).unwrap_or((0.0, 0.0));
+    glow::Condition::frame(&cond("midnight_clear"), &cond("foggy"), &cond("bright"), foggy, bright)
 }
 
 /// `tune/effects/<stem>.mccolorfilter`, the mcColorFilter tune (fields registered by FUN_001DDB78, object built by
@@ -305,6 +319,7 @@ impl Environment {
             clear_color: clear.to_array(),
             color_filter: color_filter(&dir, stem),
             ambient: par.vec3("mAmbientLight", Vec3::ZERO).to_array(),
+            glow: glow_condition(&dir, stem),
         })
     }
 }
@@ -580,6 +595,10 @@ struct Game {
     fog_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
     /// The checkpoint markers' ground discs (untextured, normal blend).
     marker_layer: Option<mc3_render::DynLayerId>,
+    /// The checkpoint markers' glows (FUN_00255458): the `fx_hlight_glow` and `fx_starpattern` textures and their
+    /// additive layers.
+    glow_textures: Vec<(u32, u32, Vec<u8>)>,
+    glow_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
     layers_dirty: bool,
     debris_rand: sound::GameRand,
     /// The last rendered view-projection, for the debris spawner's frustum test (FUN_00531710).
@@ -684,6 +703,8 @@ impl Game {
             debris_layer: None,
             fog_layers: None,
             marker_layer: None,
+            glow_textures: Vec::new(),
+            glow_layers: None,
             layers_dirty: true,
             debris_rand: sound::GameRand::shared(),
             props: None,
@@ -742,6 +763,15 @@ impl Game {
             let name = markers::STYLE_NAMES[if kind == 20 { 9 } else { 0 }];
             game.marker_style = Tune::load(tune_root.join("checkpoint").join(format!("{name}.mccp"))).map(|t| markers::Style::from_tune(&t)).unwrap_or_default();
             game.marker_parts = vec![markers::Part { state: 1, timer: 0.0 }; r.checkpoints.len()];
+            let png = game.scene_dir.parent().map(|p| p.join("png").join("texture")).unwrap_or_default();
+            game.glow_textures = ["fx_hlight_glow", "fx_starpattern"]
+                .iter()
+                .filter_map(|n| image::open(png.join(format!("{n}.png"))).map_err(|e| log::warn!("glow texture {n}: {e}")).ok())
+                .map(|i| {
+                    let i = i.to_rgba8();
+                    (i.width(), i.height(), i.into_raw())
+                })
+                .collect();
             for m in ["checkpoint_flare", "checkpoint_flaretop", "checkpoint_flare_short", "checkpoint_arrow"] {
                 match Scene::load(game.scene_dir.join(format!("{m}.glb"))) {
                     Ok(mut scene) => {
@@ -1905,6 +1935,12 @@ impl Game {
                 (a, l(&self.neon_textures[1]))
             });
             self.marker_layer = (!self.marker_parts.is_empty()).then(|| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, 1, 1, &[255, 255, 255, 255]));
+            // FUN_00252520's sprite state FUN_0052ECB8(2, 0x80): Cs·As + Cd.
+            self.glow_layers = (self.glow_textures.len() == 2).then(|| {
+                let mut l = |t: &(u32, u32, Vec<u8>)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, t.0, t.1, &t.2);
+                let a = l(&self.glow_textures[0]);
+                (a, l(&self.glow_textures[1]))
+            });
             self.layers_dirty = false;
         }
         // FUN_001F2A90: one strip per paper, UVs of its tile in the 8 × 8 sheet, colour in the PS2 scale.
@@ -1976,6 +2012,8 @@ impl Game {
             let mut mats = vec![vec![glam::Mat4::ZERO; n]; 5];
             let mut cols = vec![vec![[0.0f32; 4]; n]; 5];
             let mut discs = Vec::new();
+            let (mut glow_entries, mut glow_far) = (Vec::new(), Vec::new());
+            let tan_half = 1.0 / proj.y_axis.y;
             for (k, cp) in progress.checkpoints.iter().enumerate() {
                 let Some(part) = self.marker_parts.get(k) else { continue };
                 if part.state == 3 {
@@ -2018,6 +2056,20 @@ impl Game {
                         cols[slot][k] = c;
                     }
                 }
+                // The glow (FUN_00255458): at the billboard position plus rand·0.1 along its x row, colour
+                // min(`m_innerDiscColor1`·3, 1) with alpha 1, size 0.4 + 0.2·rand, flags 3, queue 0xC0, the range
+                // DAT_00615B14 = 300 for the call.
+                let jitter = self.debris_rand.next() as f32 * 3.0517578e-05 * 0.1;
+                let to_eye = Vec3::new(camera.x - cp.position.x, 0.0, camera.z - cp.position.z).normalize_or_zero();
+                let x_row = Vec3::new(-to_eye.z, 0.0, to_eye.x);
+                let pos = cp.position + x_row * jitter;
+                let size = self.debris_rand.next() as f32 * 3.0517578e-05 * 0.2 + 0.4;
+                let col = (self.marker_style.inner_disc1 * 3.0).min(glam::Vec4::ONE).truncate().extend(1.0);
+                let mut rec = glow::Record { colors: [col; 4], position: pos, star_size: size, soft_size: size, star_raise: 0.0, soft_raise: 0.0, intensity: 1.0, distance: pos.distance(camera), fixed: false, flags: 3, second: 0.02 };
+                glow::face(&mut rec, camera);
+                let (far, entry) = glow::queue(&rec, 300.0, tan_half);
+                glow_far.extend(far);
+                glow_entries.extend(entry);
             }
             for (slot, (scene, id)) in self.marker_models.iter().enumerate() {
                 let Some(id) = id else { continue };
@@ -2029,6 +2081,13 @@ impl Game {
             }
             if let Some(layer) = self.marker_layer {
                 renderer.set_dynamic_triangles(device, layer, &discs);
+            }
+            if let Some((soft_layer, star_layer)) = self.glow_layers {
+                let inv = view.inverse();
+                let (right, up) = (inv.x_axis.truncate(), inv.y_axis.truncate());
+                let cond = self.env.map(|e| e.glow).unwrap_or_default();
+                renderer.set_dynamic_triangles(device, soft_layer, &glow::soft(&glow_entries, &glow_far, &cond, right, up));
+                renderer.set_dynamic_triangles(device, star_layer, &glow::star(&glow_entries, &cond, right, up));
             }
         }
         if let (Some(fx), Some(layer)) = (&self.wheel_fx, self.wheel_fx_layer) {
