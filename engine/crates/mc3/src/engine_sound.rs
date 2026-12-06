@@ -168,6 +168,20 @@ pub struct VehicleAudio {
     /// Siren (vehAudio +0x24): the five cop packs.
     #[serde(default)]
     pub siren: Option<SirenAudio>,
+    /// Suspension sounds (vehAudio +0x3C[3], FUN_002D24A8: none / air / hydraulics by the carcfg).
+    #[serde(default)]
+    pub suspension: Vec<Option<SuspensionAudio>>,
+}
+
+/// Suspension sounds (tag 0x7A2408, fields FUN_00307D98; audio.md "Suspension").
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct SuspensionAudio {
+    pub bank_name: String,
+    pub air_rise_sound: String,
+    pub air_drop_sound: String,
+    pub hydraulic_rise_sound: String,
+    pub hydraulic_drop_sound: String,
 }
 
 /// Horn (audHorn, vehAudio +0x1C; audio.md "Horn").
@@ -953,7 +967,7 @@ mod tests {
                 turbo_max_gain: 0.9, wheelie_pitch_boost: 1.75, idle_rpm_mode: 0, max_rpm_mode: 0, last_gear_rpm_mode: 1,
             },
         };
-        let mut v = VehicleEngineSound::new(VehicleAudio { single_level: true, rev_curve: None, levels: vec![level], wheels: Vec::new(), impact: None, wind: None, backfires: Vec::new(), gearshifts: Vec::new(), turbos: Vec::new(), kind: 0, horn: None, siren: None }, 0);
+        let mut v = VehicleEngineSound::new(VehicleAudio { single_level: true, rev_curve: None, levels: vec![level], wheels: Vec::new(), impact: None, wind: None, backfires: Vec::new(), gearshifts: Vec::new(), turbos: Vec::new(), kind: 0, horn: None, siren: None, suspension: Vec::new() }, 0);
         let mut d = drive();
         v.update(&d, GAME_DT);
         d.gear = 3;
@@ -978,7 +992,7 @@ mod tests {
         let level = VehicleAudioLevel { engine: engine(), exhaust: engine(), params };
         let audio = |kind| VehicleAudio {
             single_level: true, rev_curve: None, levels: vec![level.clone()], wheels: Vec::new(), impact: None, wind: None,
-            backfires: Vec::new(), gearshifts: Vec::new(), turbos: vec![engine()], kind, horn: None, siren: None,
+            backfires: Vec::new(), gearshifts: Vec::new(), turbos: vec![engine()], kind, horn: None, siren: None, suspension: Vec::new(),
         };
         let mut d = drive();
         d.rpm = 3000.0;

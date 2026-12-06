@@ -102,8 +102,18 @@ public sealed record HornAudio(string BankName, string Sample, float Volume);
 /// </summary>
 public sealed record SirenAudio(float Volume, float ReverbClosest, float ReverbFurthest, float NearDist, float FarDist);
 
+/// <summary>
+/// Suspension sounds (vehAudio +0x3C / +0x40 / +0x44, chosen by FUN_002D24A8: 0 for single-level records, else
+/// carcfg +0x60 `HydraulicsState1` → 2, +0x5F `HydraulicsState0` → 1, else 0; fields FUN_00307D98 after the base
+/// FUN_0056FBD8): BankName +0x04, AirRiseSound +0x24, AirDropSound +0x44, HydraulicRiseSound +0x64,
+/// HydraulicDropSound +0x84 (32-byte strings). Played per wheel by FUN_00307A20 (air, car +0x188) / FUN_00307B90
+/// (hydraulics, car +0x18C); audio.md "Suspension".
+/// </summary>
+public sealed record SuspensionAudio(uint Tag, string BankName, string AirRiseSound, string AirDropSound, string HydraulicRiseSound, string HydraulicDropSound);
+
 public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadOnlyList<VehicleAudioLevel> Levels, IReadOnlyList<WheelAudio> Wheels, ImpactAudio? Impact, WindAudio? Wind = null, IReadOnlyList<BackfireAudio>? Backfires = null, IReadOnlyList<GearshiftAudio>? Gearshifts = null,
-    IReadOnlyList<EngineAudio>? Turbos = null, int Kind = 0, HornAudio? Horn = null, SirenAudio? Siren = null)
+    IReadOnlyList<EngineAudio>? Turbos = null, int Kind = 0, HornAudio? Horn = null, SirenAudio? Siren = null,
+    IReadOnlyList<SuspensionAudio?>? Suspension = null)
 {
     public const uint Tag = 0x007A1A28, EngineAudioTag = 0x007A1DF0, ParamsTag = 0x007A1A80, CurveTag = 0x0079E730, WheelTag = 0x007B0940, ImpactTag = 0x007ADED0, WindTag = 0x007A2440, BackfireTag = 0x007A2498, GearshiftTag = 0x007A1E98, HornTag = 0x007B08B8, SirenTag = 0x0079ED70;
 
@@ -205,8 +215,15 @@ public sealed record VehicleAudio(bool SingleLevel, AudioCurve? RevCurve, IReadO
                 if (!Is(t, engineTag)) break;
                 turbos.Add(ReadEngine(data, t, Ptr, curveTag));
             }
+            var suspension = new List<SuspensionAudio?>();
+            for (int l = 0; l < 3; l++)
+            {
+                int s = Ptr(o + 0x3C + l * 4);
+                suspension.Add(s < 0 || s + 0xA4 > data.Length ? null
+                    : new SuspensionAudio(U32(data, s), Str(data, s + 4, 32), Str(data, s + 0x24, 32), Str(data, s + 0x44, 32), Str(data, s + 0x64, 32), Str(data, s + 0x84, 32)));
+            }
             return new VehicleAudio(data[o + 0x0C] != 0, ReadCurve(data, Ptr(o + 0x2C), Ptr, curveTag), levels, wheels, impact, wind, backfires, gearshifts,
-                turbos, I32(data, o + 0x10), horn, siren);
+                turbos, I32(data, o + 0x10), horn, siren, suspension);
         }
         return null;
     }

@@ -468,7 +468,8 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   +0x0C body, +0x40) and calls the update FUN_00571298: above `MinSpeed` the loop plays at
   min((s − MinSpeed) / (MaxSpeed − MinSpeed), 1) · `MaxSpeedVolume` (FUN_0044A638, started when stopped); at or
   below it the loop stops. The `VolumeCurve` is evaluated (FUN_0044BD40) but the result is not used. Vehicle
-  audio record layout (vp pack, tag 0x7A1A28): +0x18 audImpact, +0x1C / +0x3C.. suspension hydraulics sounds, +0x20
+  audio record layout (vp pack, tag 0x7A1A28): +0x18 audImpact, +0x1C audHorn, +0x3C..+0x44 the suspension sounds
+  (below), +0x20
   audWind, +0x28 an object of tag 0x7B0868 (bank `Wind`, sample `Wind:WINDNOISE`, floats 0.1, 0.95, 0.08, 1.1, 25,
   1.0, 1.2 from +0x44; class not identified: the `bigair*.audbigair` files hold only a curve), +0x30 audWheel ×3,
   +0x48 gearshift ×3, +0x54 backfire ×3.
@@ -477,6 +478,19 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   FUN_002D1698 → FUN_00307928 (+0x70; car +0x188 / +0x18C), impacts FUN_002D1640 (+0x60), backfire FUN_002D0FE0
   (+0x6C, FUN_00308B28), and FUN_002D16B8 (+0x40 / +0x64 / +0x78 / +0x7C: +0x78 only follows the position,
   FUN_0044F090). No per-frame big-air update is among them.
+- **Suspension** (ported for the hydraulics, `GameAudio::hydraulic_voices`): vehAudio record +0x3C / +0x40 / +0x44
+  are three suspension-sound records (tag 0x7A2408; fields FUN_00307D98 after the base FUN_0056FBD8: BankName
+  +0x04, AirRiseSound +0x24, AirDropSound +0x44, HydraulicRiseSound +0x64, HydraulicDropSound +0x84, 32-byte
+  strings; every pack: `SuspensionHydra` with `AIRBAG_UP` / `AIRBAG_DN` / `RISE` / `DROP`). The player's setup
+  (0x2CFD6C, FUN_002D24A8) picks [0] for single-level records, else [2] with carcfg `HydraulicsState1`, [1] with
+  `HydraulicsState0`, else [0], and builds vehAudio +0x70 (FUN_00307890: +0x0C the owner, four voices +0x10..+0x1C,
+  volume 1 from the voice constructor FUN_0044B0C8 +0x68). Per frame FUN_002D1698 → FUN_00307928: the air
+  suspension (car +0x188) through FUN_00307A20 when on (+0x0D) or a wheel moves (+0x30..), the hydraulics (car
+  +0x18C) through FUN_00307B90 when on, in a demo mode or a wheel moves (+0x58..). Per wheel k: the voice follows the
+  car (FUN_0044BD40 with the owner +0x18 → +0x34); a settled wheel's playing voice stops (vt+0x20, under
+  DAT_00616358); a moving wheel takes HydraulicDropSound when its direction is −1 or HydraulicRiseSound when 1
+  (non-empty; vt+0x28) and starts when stopped (vt+0x10). The air suspension's FUN_00307A20 reads its per-wheel +0x10.. instead:
+  1 → AirDropSound (+0x44), −1 → AirRiseSound (+0x24); not ported. The port stops a voice before switching it to the other sample.
 - `tune/vehicle/wind.audwind` (`audWind`, FUN_005713D0): base, `Sample` +0x24, `MinSpeed` +0x44, `MaxSpeed` +0x48,
   `MaxSpeedVolume` +0x4C. Its `VolumeCurve { MinX MaxX MinY MaxY Series0 {…} … }` block and `audBigAir`'s
   `Series0..7` are curve objects. Curve (FUN_00205040): `MinX` +0x04, `MinY` +0x08, `MaxX` +0x0C, `MaxY` +0x10 (f32), then

@@ -1522,8 +1522,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       and the camera values; vehicle-physics.md "Nitrous"), and the opponents' use (they draft, charge and
       fire it; opponent-ai.md "Boosts") and its trail on the model (vehicle-physics.md "Nitrous");
       two-wheel driving is the ported arcade lean (GU-17); the hydraulics (car +0x18C) are ported (`carsim::hydraulics`: toggle, per-wheel
-      raise / drop / latch, the on-state suspension; vehicle-setup.md §2.7.1 "Hydraulics"; open: the demo modes, their
-      sounds and HUD side, the air suspension +0x188), with the carcfg wheel settings they sit on (ported for the player: tyre radius / width,
+      raise / drop / latch, the on-state suspension and the RISE / DROP sounds; vehicle-setup.md §2.7.1 "Hydraulics",
+      audio.md "Suspension"; open: the demo modes, the HUD side, the air suspension +0x188), with the carcfg wheel settings they sit on (ported for the player: tyre radius / width,
       ride height, the centre-of-mass drop); the burnout (hold throttle and handbrake, release to
       launch; the start-line burnout carries into the race start) is ported with its all-wheel-drive switch,
       vehicle-arcade.md "Burnout"; the wrapper's shift block and boost refill replace the core's boost rule,

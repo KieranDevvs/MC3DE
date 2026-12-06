@@ -264,8 +264,8 @@ base (FUN_002D9618). The WHEEL_* buttons are unbound in every shipped control ma
 to the up limits and settles it at the down limits.
 
 Ported (`carsim::hydraulics`, `Car::hydraulics_controls` / `hydraulics_step`, `CarSim::hydraulics_reapply`; tune
-exported as `Hydraulics` `H00`..`H28`). Open: the demo modes 1..5, the sounds (vehAudio +0x70 → FUN_00307928,
-`HydraulicRiseSound` / `HydraulicDropSound`), FUN_0050CD28's HUD / status side, and the air suspension (+0x188).
+exported as `Hydraulics` `H00`..`H28`), with their sounds (audio.md "Suspension"). Open: the demo modes 1..5,
+FUN_0050CD28's HUD / status side, and the air suspension (+0x188).
 
 ## 2.8 Bike wheels: extra probes (FUN_002678A8 mode, FUN_00268A68)
 
