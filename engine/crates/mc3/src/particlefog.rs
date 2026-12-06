@@ -31,13 +31,14 @@ pub fn particle_alpha(v: &FogVolume, max: f32, d: f32) -> Option<f32> {
 
 /// The sprites of every visible volume, grouped by volume (normal / additive), each list nearest first.
 /// `view` maps world to view space (depth = |z|); `visible(min, max)` is the box frustum test (FUN_0039C400).
-/// The occluder tests (FUN_0039E8E0) are not applied (no occlusion in the engine, F-37 / R-06).
-pub fn sprites(pack: &FogPack, camera: Vec3, view: &Mat4, visible: impl Fn(Vec3, Vec3) -> bool) -> Vec<(bool, Vec<FogSprite>)> {
+/// `occluded(centre, radius)` is the occluder test FUN_0039E8E0: a volume is skipped when its sphere (centre +0x64,
+/// the larger of its radii) is occluded, a particle with alpha ≥ 0.006 when its sphere (radius `m_particleSize` +0x14) is.
+pub fn sprites(pack: &FogPack, camera: Vec3, view: &Mat4, visible: impl Fn(Vec3, Vec3) -> bool, occluded: impl Fn(Vec3, f32) -> bool) -> Vec<(bool, Vec<FogSprite>)> {
     let mut out = Vec::new();
     for v in &pack.volumes {
         let horizontal = Vec3::new(camera.x - v.centre.x, 0.0, camera.z - v.centre.z).length();
         let reach = (horizontal - v.radii[0].max(v.radii[1])).max(0.0);
-        if !v.enabled || pack.max_distance < reach || !visible(v.box_min, v.box_max) {
+        if !v.enabled || pack.max_distance < reach || !visible(v.box_min, v.box_max) || occluded(v.centre, v.radii[0].max(v.radii[1])) {
             continue;
         }
         let mut list: Vec<(f32, FogSprite)> = v
@@ -46,6 +47,9 @@ pub fn sprites(pack: &FogPack, camera: Vec3, view: &Mat4, visible: impl Fn(Vec3,
             .filter_map(|p| {
                 let d = view.transform_point3(p.position).z.abs();
                 let a = particle_alpha(v, pack.max_distance, d)?;
+                if occluded(p.position, v.particle_size) {
+                    return None;
+                }
                 let mut rgba = p.rgba;
                 rgba[3] = (a * 127.0) as i32 as u8;
                 Some((d, FogSprite { position: p.position, radius: v.particle_size, rgba }))
@@ -99,7 +103,7 @@ mod tests {
     #[test]
     fn sprites_are_sorted_nearest_first() {
         let pack = FogPack { max_distance: 500.0, texture_count: 1, volumes: vec![volume()] };
-        let s = sprites(&pack, Vec3::ZERO, &Mat4::IDENTITY, |_, _| true);
+        let s = sprites(&pack, Vec3::ZERO, &Mat4::IDENTITY, |_, _| true, |_, _| false);
         assert_eq!(s.len(), 1);
         let list = &s[0].1;
         assert_eq!(list.len(), 2);

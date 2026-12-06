@@ -281,7 +281,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       FB_ONLY, ZTST GEQUAL, Z write on, ALPHA 0x44, frame alpha masked; FUN_0052E678(0, …) = VU lighting off, which
       the engine's unlit vertex colours already match). The rail frustum test FUN_00531710 (camera near / far
       +0x13C / +0x140 and four side planes +0x14C..+0x168) uses the chase camera's view-projection, built from the
-      game camera's near / far / FOV (GU-27), and the occluder test FUN_0039E8E0 belongs to R-06 / F-37. Fog (resolved below): the fog switch is
+      game camera's near / far / FOV (GU-27), and the occluder test FUN_0039E8E0 is ported (`mc3::occlusion`, occlusion.md). Fog (resolved below): the fog switch is
       traced (FUN_0052EE00 sets bit 0x8 of the draw-state word, which VU program 20 tests for per-vertex fog with the
       mem 32 parameters, vu1.md), but the debris draw (FUN_001CEED0's state set-up) does not call it, so it inherits
       the previous drawer's setting, which is not traced: FUN_001CEED0 is slot +0x14 of the manager's vtable
@@ -309,7 +309,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       vu1.md); the blend mode (0 / 2) and the UVs (tile-grid table DAT_0061C450[n], 1 × 1 here) are traced. The volume box
       test uses the chase camera's view-projection, whose near / far / FOV are the game camera's (CameraNear 1.0,
       CameraFar 1600, ChaseCamera::matrices), so its planes are the game's apart from the PC aspect ratio (PC-01);
-      the occluder test (FUN_0039E8E0) belongs to R-06 / F-37
+      the occluder tests (FUN_0039E8E0, volume and particle) are ported (`mc3::occlusion`, occlusion.md)
 - [x] GU-28 Movie skip: the rule is traced (FUN_00364A90, `mc3::movie::should_skip`): pad word changes, the strncmp
       name rules, the 0.5 s and 4 s limits, and boot flag 0x619B07 (1 in the data, cleared by the front-end
       constructor FUN_00362F10). Gamepads use the traced pad word (`Input::pad_buttons`). The keyboard follows the
@@ -1189,7 +1189,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       all-players reset FUN_0051A618 (from 0x1A3B64): a search of every `lw +0xC` / `lw +0x24` / `jalr` call site (16)
       finds no other caller, so MC3 has no in-play reset trigger for the player (2026-12-06); the checkpoint markers' fade states and flare
       models, ground discs and arrow icon are ported (`markers.rs`; smoke, the icon's UV
-      scroll and the occluder tests open, GU-48); the HUD and positions are ported (hud.md); the race-type lap overrides are traced (race.md "Laps": the menu byte DAT_00619D84, the setup default 0x6C2DE2,
+      scroll open, GU-48; the occluder tests of the icon and discs are ported, occlusion.md); the HUD and positions are ported (hud.md); the race-type lap overrides are traced (race.md "Laps": the menu byte DAT_00619D84, the setup default 0x6C2DE2,
       FUN_003F24C0 / FUN_003F7640 / FUN_003F8728, the autocross, frenzy and (likely) last-man-out classes,
       2026-12-06), not ported with those classes; MC3 has no wrong-way warning
       (no string, HUD element or test in the executable, 2026-12-06); out-of-bounds: the AI racers respawn below the
@@ -1284,7 +1284,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] R-04 Fly camera
 - [x] R-05 Render whole cities (all geometry from F-32), all four cities: Atlanta, Detroit, San Diego and Tokyo
       export and render (Tokyo uses packer tags +0x488, handled by `CityTags.Delta`); water planes now textured through the named shader's +0x10 texture slot (their reflection and animation are R-09); untextured city materials: Atlanta / Detroit / San Diego 0, Tokyo 5. The Tokyo 5 are named bindings `none` (e.g. material 257): FUN_002B66F0 maps the name `none` to DAT_0070E5FC, which FUN_002B5CF0 sets from the texture library lookup of `none` (FUN_002B9B88 → FUN_002B7038 loads it by name); no `none` texture exists in ASSETS.DAT or TEXTURE.DAT, and what the failed load yields is not traced, so they keep the export's neutral untextured colour (interim)
-- [ ] R-06 Frustum culling, LOD selection, PVS/occlusion (F-37; incl. the occluder test FUN_0039E8E0 for debris rails and particle-fog volumes, GU-26 / GU-27), draw-call batching
+- [ ] R-06 Frustum culling, LOD selection, PVS/occlusion (F-37), draw-call batching (partial: the run-time occluders
+      are ported, `mc3::occlusion`: FUN_0039E818 / FUN_0039DC38 selection, up to 8 sets of up to 16 planes, and the
+      sphere test FUN_0039E8E0, applied to the debris rails, the particle fog, the traffic lamps and the checkpoint
+      markers (occlusion.md). Open: the occluder primitives and the dynamic dataset, culling of the city / prop draw
+      itself (the engine draws everything; PS2 parity of the image does not need it), LOD selection, batching)
 - [x] R-07 Texture mipmaps and anisotropic filtering (mip chain generated on upload, 2x2 box filter; trilinear,
       16x anisotropic sampler)
 - [ ] R-08 Alpha cutout and alpha-blended materials (foliage, fences, glass, decals) with correct sorting; the trains'
@@ -1343,8 +1347,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       HEADLIGHTS high beams, fog, tail / brake / third brake, reverse and side lights; 2026-12-06), with the cop
       lights (beacons by bone-name colour, flashing high-beam halves and flashers; HEADLIGHTS toggles them on a cop
       car; the AI cops' pursuit switch waits on GU-63). The traffic cars' lamps are ported (traffic.md "Lamps": headlight tints,
-      tail / brake, lane-change indicators, beacons; the `va_` models' bone tags exported). Open: the traffic lamps'
-      visibility / occluder gate and hazards (the `…Ambient` values), the opponents' part
+      tail / brake, lane-change indicators, beacons; the `va_` models' bone tags exported). The traffic lamps' occluder gate is ported (occlusion.md). Open: the traffic lamps'
+      hazards (the `…Ambient` values), the opponents' part
       kits (their `.carcfg` is not loaded, kit 0), and headlight cones (no cone flag is set by these emitters);
       interim: the reverse level follows the transmission's reverse gear (the vehicle +0x14 → +0x14 = 0 test, its
       object not identified); the car skeleton is decoded, F-15)

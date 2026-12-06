@@ -73,7 +73,7 @@ pub struct TrafficModel {
     /// The pool's sizes from its bound's box (FUN_0021F988, traffic.md "Pool sizes"): +0x260 = −min z (front
     /// overhang), +0x270 = √(half length² + half width²) (the radius), +0x298 = −z of the `whl_l0` bone.
     front: f32,
-    radius: f32,
+    pub radius: f32,
     axle: f32,
     /// +0x264 / +0x268.
     half_width: f32,

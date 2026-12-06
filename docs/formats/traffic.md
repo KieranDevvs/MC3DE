@@ -122,8 +122,10 @@ dt · 750) (FUN_0021C4A0) and bit 0 toggles each time it passes 255 (FUN_0021DBC
 (hazards, the same blink) for a car whose damage +0x157 reached 127 and whose update level is below 4. The `.type`
 models' tags are their `bonetag` block (bone index into the `.skel`); the exporter writes the `glow_*` ones under
 `extras.mc3.exhaust` with a `<tag>_<letter>` key for a suffixed bone name. Ported (`glow::TrafficLamps`,
-`CityTraffic::lamp_cars`, `traffic.rs` lamp state); not ported: the visibility / occluder gate (the port draws every car
-within 500 m), the hazards (the traffic damage +0x157 is not ported) and the +0xB4 → +4 → +0x82 skip.
+`CityTraffic::lamp_cars`, `traffic.rs` lamp state) with the occluder half of the gate: the car's sphere is its
+position (vt+0x10 of the car's +0x10 object, vtable 0x624F20 → 0x5BB170 = car +0x64, the translation of the 3×4 matrix
+at +0x40) with the pool's radius +0x270 (vt+0x14, 0x5BB178); the frustum half FUN_0039C5C0 only removes lamps that are
+off screen anyway, and the mirror view's flag 0x40 is not used. Not ported: the hazards (the traffic damage +0x157 is not ported) and the +0xB4 → +4 → +0x82 skip.
 
 ## Traffic manager set-up (traced 2026-12-02)
 

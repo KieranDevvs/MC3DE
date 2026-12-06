@@ -343,7 +343,7 @@ k = (1, 0, 0) turned about y by 2π·k/31 (FUN_00244F20), used for the marker di
 tunes (`tune/checkpoint/<name>.mccp`, names from the table at 0x618A98) into DAT_007141B0. `mc3de setup` exports the six
 models to `<data>/<name>.glb`.
 
-### Marker draw (FUN_003CB6E8, per checkpoint marker and player view; not ported yet)
+### Marker draw (FUN_003CB6E8, per checkpoint marker and player view)
 
 Marker fields used (checkpoint record +0x10 = marker): position +0x24..+0x2C (= marker +9..+0xB as floats of
 `pfVar15`), radius b +0x44 (pf[0x11] ... read as pf[0x1B] after the copy below), height c +0x40, style tune +0x64

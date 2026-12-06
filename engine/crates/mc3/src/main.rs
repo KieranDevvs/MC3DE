@@ -33,6 +33,7 @@ mod camfx;
 mod cutscene;
 mod markers;
 mod neon;
+mod occlusion;
 mod exhaust;
 mod glow;
 mod wheel_fx;
@@ -608,6 +609,9 @@ struct Game {
     debris_texture: Option<(u32, u32, Vec<u8>)>,
     /// The variant's particle fog (F-35, `resources/city/<variant>_fog.pck`) and its texture `fx_particlefog_particle`.
     fog: Option<mc3_assets::fogpack::FogPack>,
+    /// The city's `.occlude` occluders and the last view's selection (R-06).
+    occluders: Option<mc3_assets::occlude::Occluders>,
+    occluder_view: occlusion::OccluderView,
     fog_texture: Option<(u32, u32, Vec<u8>)>,
     /// Renderer dynamic layers (debris; fog normal / additive), rebuilt when `layers_dirty`.
     debris_layer: Option<mc3_render::DynLayerId>,
@@ -733,6 +737,8 @@ impl Game {
             wheel_fx_layer: None,
             debris_texture: None,
             fog: None,
+            occluders: None,
+            occluder_view: occlusion::OccluderView::default(),
             fog_texture: None,
             debris_layer: None,
             fog_layers: None,
@@ -1207,6 +1213,7 @@ impl Game {
         self.debris_texture = None;
         self.layers_dirty = true;
         self.load_fog(city, time, weather);
+        self.load_occluders(city);
         let Some(assets) = self.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent().map(|p| p.to_path_buf())) else { return };
         let c = city.chars().next().unwrap_or('s');
         let stem = format!("{city}_{time}_{weather}");
@@ -1257,6 +1264,20 @@ impl Game {
                 self.debris_texture = Some(tex);
             }
             Err(e) => log::warn!("{city}: no roadside debris: {e:#}"),
+        }
+    }
+
+    /// The city occluders (`city/<city>/<city>.occlude`, F-37).
+    fn load_occluders(&mut self, city: &str) {
+        self.occluders = None;
+        self.occluder_view = occlusion::OccluderView::default();
+        let Some(assets) = self.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent().map(|p| p.to_path_buf())) else { return };
+        match mc3_assets::occlude::Occluders::load(assets.join("city").join(city).join(format!("{city}.occlude"))) {
+            Ok(o) => {
+                log::info!("{city}: {} occluders", o.geoms.len());
+                self.occluders = Some(o);
+            }
+            Err(e) => log::warn!("{city}: no occluders: {e:#}"),
         }
     }
 
@@ -1901,9 +1922,10 @@ impl Game {
             };
             let player = cars.first().map(|c| c.position).unwrap_or(self.fly.position);
             // FUN_00531710: the rail's sphere (midpoint, half length) must touch the view frustum (here the engine's
-            // last view-projection, GU-26); the occluder test FUN_0039E8E0 waits on the occlusion data (F-37).
+            // last view-projection, GU-26) and pass the occluder test FUN_0039E8E0 (the last view's occluders).
             let vp = self.last_view_proj;
-            d.update(dt, player, &cars, |c, r| vp.is_none_or(|m| sphere_in_frustum(&m, c, r)), &mut self.debris_rand);
+            let occ = &self.occluder_view;
+            d.update(dt, player, &cars, |c, r| vp.is_none_or(|m| sphere_in_frustum(&m, c, r)) && !occ.occluded(c, r), &mut self.debris_rand);
         }
         lap(0, &mut self.profile);
         let (Some(world), Some(car)) = (&mut self.world, &mut self.car) else { return };
@@ -2128,8 +2150,10 @@ impl Game {
     }
 
     fn sync(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue, aspect: f32) {
-        let (proj, view, _) = self.camera_matrices(aspect);
+        let (proj, view, eye) = self.camera_matrices(aspect);
         self.last_view_proj = Some(proj * view);
+        // FUN_0039E818: this view's occluders.
+        self.occluder_view = self.occluders.as_ref().map(|o| occlusion::OccluderView::build(o, eye, proj * view)).unwrap_or_default();
         if self.layers_dirty {
             renderer.clear_dynamic_layers();
             self.debris_layer = self.debris_texture.as_ref().map(|(w, h, rgba)| {
@@ -2201,7 +2225,7 @@ impl Game {
             let (right, up) = (inv.x_axis.truncate(), inv.y_axis.truncate());
             let mut by_kind: [Vec<mc3_render::DynQuad>; 2] = [Vec::new(), Vec::new()];
             let visible = |min: Vec3, max: Vec3| sphere_in_frustum(&vp, (min + max) * 0.5, (max - min).length() * 0.5);
-            for (add, list) in particlefog::sprites(pack, eye, &view, visible) {
+            for (add, list) in particlefog::sprites(pack, eye, &view, visible, |c, r| self.occluder_view.occluded(c, r)) {
                 for s in list {
                     // VU1 program 21 (MSCAL 0x0C) offsets the clip-space centre by the corner table FUN_0052C998
                     // builds: (±0.25·P00, ±0.25·P11) × the sprite's w (here m_particleSize) at rotation 0, i.e. a
@@ -2259,7 +2283,8 @@ impl Game {
                 let last = k + 1 == n;
                 let final_lap = progress.racer.passed + 1 >= n && progress.racer.laps_left < 2;
                 let shown = !(kind == 21 || kind == 22) && (!last || !final_lap) && (progress.unordered() || kind != 1);
-                if shown && 0.0 < f {
+                // The icon is occluder-tested at the marker position with radius 2.2.
+                if shown && 0.0 < f && !self.occluder_view.occluded(cp.position, 2.2) {
                     let target = if last { progress.checkpoints[0].position } else { progress.checkpoints[k + 1].position };
                     let ic = self.marker_style.icon_color;
                     let a = if last { 1.0 } else { ic.w.clamp(0.0, 1.0) } * f;
@@ -2269,7 +2294,8 @@ impl Game {
                     mats[4][k] = mats[3][k];
                     cols[4][k] = [1.0; 4];
                 }
-                if 0.003 < f {
+                // The discs: the base sphere (marker +0xE4 = the position, radius e) must pass the occluder test.
+                if 0.003 < f && !self.occluder_view.occluded(cp.position, cp.radius) {
                     // FUN_003C9E30's probe (marker position ± 1 m) for the disc frame.
                     let from = cp.position + Vec3::Y;
                     let normal = self.world.as_ref().and_then(|w| {
@@ -2325,11 +2351,12 @@ impl Game {
                 glow_entries.extend(entry);
             }
         }
-        // The traffic cars' lamps (FUN_0022AEC8, within 500 m; the visibility / occluder gate is not ported).
+        // The traffic cars' lamps (FUN_0022AEC8, within 500 m, unless the car's sphere (position, pool +0x270) is
+        // occluded; the frustum half of the gate, FUN_0039C5C0, only drops lamps that are off screen anyway).
         if let (Some(lamp), Some(t)) = (self.env.and_then(|e| e.lamps), &self.traffic) {
             let eye = view.inverse().w_axis.truncate();
             for (pool, world, signal, tint) in t.lamp_cars() {
-                if 500.0 <= world.w_axis.truncate().distance(eye) {
+                if 500.0 <= world.w_axis.truncate().distance(eye) || t.models.get(pool).is_some_and(|m| self.occluder_view.occluded(world.w_axis.truncate(), m.radius)) {
                     continue;
                 }
                 let Some(lamps) = self.traffic_lamps.get(pool) else { continue };

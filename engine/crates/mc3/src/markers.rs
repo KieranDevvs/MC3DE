@@ -2,8 +2,8 @@
 //!
 //! Ported: the marker states (FUN_003C9C98 activation, the draw's fade-in for the racer's next checkpoint, the pass
 //! fade-out, FUN_003C9D80 ramps), the distance fade, the billboard frame and the flare / flare-top / short-flare
-//! placement and scale, the ground discs and the arrow icon. Not yet: the smoke particles, the icon's UV scroll and the
-//! occluder tests (FUN_0039E8E0).
+//! placement and scale, the ground discs and the arrow icon, and their occluder tests (FUN_0039E8E0). Not yet: the smoke
+//! particles and the icon's UV scroll.
 
 use glam::{Mat4, Vec3, Vec4};
 use mc3_assets::tune::Tune;

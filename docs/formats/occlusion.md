@@ -42,9 +42,18 @@ same when DAT_0061857E is set. How the planes are built per frame and what `acti
   set), copies them into the VU0 data buffer DAT_006CBCE0 and DMAs them (VIF0) to VU0, where the microprogram run
   by FUN_0039E8E0 tests spheres against them.
 
-The occlusion test only removes objects that are hidden anyway, so it changes nothing visible; in the engine it would
-only matter for performance and for the roadside-debris spawner's occluder test (GU-26, no rail is treated as
-occluded). The engine does not run it.
+The occlusion test mostly removes objects that are hidden anyway, but some users act on it: the roadside-debris
+spawner (a rail must pass it), the particle fog (volumes and particles), the traffic cars' lamps and the checkpoint
+markers' icon and discs. The engine runs it (`mc3::occlusion`): `OccluderView::build` per frame from the camera's
+view-projection (static geoms only; the primitives and the dynamic dataset 0x2F6124 from the car draw are not offered)
+and `OccluderView::occluded(centre, radius)` = FUN_0039E8E0. Call sites: the debris rails (FUN_001CEED0: midpoint,
+half length), the fog (FUN_001D3FC8: a volume at its centre +0x64 with the larger radius, a particle with alpha
+≥ 0.006 at its position with `m_particleSize` +0x14), the traffic lamps (FUN_0022AEC8: position, pool +0x270) and the
+markers (FUN_003CB6E8: the icon at the position with radius 2.2, the discs at the copy +0xE4 of the position, made by
+FUN_003C9E30, with the outer radius e). The vertex clip flags of FUN_0039EBC0 come from VCLIP against the two matrices
+FUN_005318D0 builds at 0x70000790 / 0x700007D0 from the camera's near / far (+0x13C / +0x140) and side planes
+(+0x14C..+0x168) times the view matrix, the "+" flags of both (mask 0x555) being the six frustum planes; the engine
+uses the six planes of its view-projection, as the debris rail test does (GU-26).
 
 ## `<city>_pvs.aib` (not read)
 
@@ -55,7 +64,9 @@ the same TSV1 chunk format as `<city>_city.aib` (roadgraph.md; same tags 0x410C,
 
 ## `activate` and occluder selection (FUN_0039DC38)
 
-`activate` is read as a float activation distance (geom +0x1C). An occluder is considered for the current frustum
+`activate` is read as a float activation distance (geom +0x1C). The files hold only the integers 0 and 40; read
+either as a float or as integer bits, both give 40 (0 and the denormal 40 are ≤ 1, so the default 40 applies), so
+the loader's conversion does not matter. An occluder is considered for the current frustum
 only when the camera's horizontal (xz) distance to its sphere centre is at most
 (activate, or 40 when activate ≤ 1) × 2.49 (DAT_00618584, initialised data) + the sphere radius; at most 8 occluders
 are kept per frustum (+0x8A0 < 8). The occluder is skipped when its sphere fails the camera test FUN_0039EBC0. Its
