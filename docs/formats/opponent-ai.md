@@ -63,7 +63,14 @@ Racer fields:
 - θ = acos(min(|ĥ·t|, 0.99999)), where ĥ is the car's levelled z row and t is the curve's start direction.
 - R = |18 / θ| / 5.34.
 - v = coefficient · √R · 0.44704 (FUN_00404700). The coefficient is AI tune +0x04, or 0.5 when that is ≤ 0.
-- v is at most 111.76 m/s. When the path's +0xB0 / +0xB8 are set, it is also at most FUN_00404648's limits for the curvatures +0xB4 / +0xBC (a quadratic that uses tune +0x10).
+- v is at most 111.76 m/s. When the goal copy's +0xB8 (goal record +0x20) is positive, it is also at most
+  FUN_00404648(|+0xBC|, +0xB8): u = coef·√|+0xBC|·0.44704, a = tune +0x10 (≤ 0 → 0.5), the larger root x of
+  x² + (u / (a/2))·x − +0xB8 / (a/2) = 0 (FUN_0041D170), giving u + a·x. FUN_00404648 is also called for +0xB4 when
+  +0xB0 > 0.001, but its result is discarded (checked in the disassembly).
+- For the navigator path the goal record is reset every frame (FUN_003FA290 → FUN_003FDAE8 / FUN_0040FA90: +0x18 = −1,
+  +0x1C = 0, +0x20 = −1, +0x24 = 0, +0x3C = 1, +0x40 = 0) and the navigator's goal (+0xFC) only gets +0x18 / +0x1C
+  (FUN_0040A018), so +0x20 stays −1 and only the heading term limits a racer's speed. The spline's look-ahead
+  direction +0x128..+0x134 (FUN_0040A2F8) is written but nothing reads it (2026-12-06).
 
 **Curve FUN_00418870(from, to, dir):**
 - L = |to − from| and n = (to − from)/L.
@@ -352,7 +359,7 @@ FUN_005B5DC0. The wall fallback FUN_005B53D0: vt+0x68 (FUN_005AE738: +0x3B0 · d
 22.4: of the two circles pos ∓ 22.4·unit(−dir.z, dir.x), the one clearing the S / O walls more by their extremes
 along the wall normals, FUN_005B1468) gives ±9.142857. Not ported: the look-ahead distances +0x1C / +0x20 (half the
 cross radius / the twin circles' t, and vt+0x38 / the distance to their touching point), which FUN_0040A018 copies
-into the goal record +0x114 / +0x118.
+into the goal record +0x114 / +0x118; they do not change the racer's speed (the corner speed discards that limit).
 
 Per-frame flow (traced 2026-12-06):
 1. The navigator FUN_00408FE0(speed, AI tune +0x08, navigator, position, direction, vehicle, waypoints): on a new
