@@ -3665,6 +3665,13 @@ impl App {
                 l.player = None;
             }
         }
+        if let Some(p) = &mut l.player {
+            for s in std::mem::take(&mut p.sounds) {
+                if let Some(audio) = &mut self.sound {
+                    audio.front_end(s.map(|n| format!("Hud_MC3_GARAGE:{n}")).as_deref());
+                }
+            }
+        }
         if let Some(p) = &l.player {
             let stage = p.pack.stage;
             let (sx, sy) = (w / (stage[1] - stage[0]).max(1.0), h / (stage[3] - stage[2]).max(1.0));

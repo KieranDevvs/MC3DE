@@ -1206,8 +1206,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       `mc3_assets::flash`: characters, frames, place records, textures and font pages, 2026-12-06; and its own
       player, `mc3::flash`: the timeline step, the VM and the draw of shapes, text, buttons and edit text as triangle
       batches for the 2D layer, `UiLayer::draw_triangles`; the top-level helpers Math / Array / Color / Sound
-      traced and provided, FUN_0020DA88, Sound silent). Open: front-end sound (Sound's natives), the engine-side
-      `_global` values, and the front end itself (U-01))
+      traced and provided, FUN_0020DA88; Sound's start / stop drive the game's single front-end voice, ported).
+      Open: the engine-side `_global` values, and the front end itself (U-01))
 - [ ] F-91 `.ui` (1,116) screen definitions
 - [x] F-92 HUD component tunes (`.hud*`, `.mchud*`: speedometer, map, lap counter, rank, nitro, gear, damage,
       rear-view mirror, splash texts) incl. split-screen `*sharednumviewports` variants: every type's registration

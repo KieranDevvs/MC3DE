@@ -154,6 +154,11 @@ pub struct Player {
     /// `_global` (DAT_0070F19C): plain object 0.
     pub global: Obj,
     rand: u32,
+    /// Sound requests from `Sound.start` / `stop` (FUN_0020D7D0 / FUN_0020D878 → the game's callbacks
+    /// PTR_00615794 / PTR_00615798 = FUN_00207590 / FUN_002075E8): Some(name) plays `<bank>:<name>` on the sound
+    /// manager's single front-end voice (+0x6C, stopping what it plays; the bank DAT_006B5178 is `Hud_MC3` in play,
+    /// `Hud_MC3_GARAGE` after the front-end sound set-up FUN_00207700), None stops that voice.
+    pub sounds: Vec<Option<String>>,
     /// FUN_0020AC80's time accumulator.
     time: f32,
 }
@@ -197,7 +202,7 @@ impl Player {
         let root = Character { id: 0, kind: 0, address: pack.base };
         // Plain object 0 is `_global`, 1 `Math` (its `sin`).
         let math = HashMap::from([("sin".to_string(), Value::Native(Native::Sin))]);
-        let mut p = Player { pack, clips: vec![Clip::new(root, None)], objects: vec![HashMap::new(), math], global: Obj::Plain(0), rand: 0, time: 0.0 };
+        let mut p = Player { pack, clips: vec![Clip::new(root, None)], objects: vec![HashMap::new(), math], global: Obj::Plain(0), rand: 0, sounds: Vec::new(), time: 0.0 };
         p.step()?;
         Ok(p)
     }
@@ -484,7 +489,21 @@ impl Player {
                 }
                 Value::Undefined
             }
-            Native::AttachSound | Native::SoundStart | Native::SoundStop => Value::Undefined,
+            // FUN_0020D7A8: `soundName` = the argument; FUN_0020D7D0 / FUN_0020D878 hand it to the game.
+            Native::AttachSound => {
+                let name = args.first().cloned().unwrap_or(Value::Undefined);
+                self.set(this, "soundName", name);
+                Value::Undefined
+            }
+            Native::SoundStart => {
+                let name = self.get(this, "soundName").text();
+                self.sounds.push(Some(name));
+                Value::Undefined
+            }
+            Native::SoundStop => {
+                self.sounds.push(None);
+                Value::Undefined
+            }
         }
     }
 
@@ -1253,5 +1272,11 @@ mod tests {
         assert_eq!(p.get(Obj::Clip(0), "textColor"), Value::Int(0x332211));
         let Value::Object(arr) = p.construct("Array", vec![Value::Int(7), Value::Int(9)]) else { panic!() };
         assert_eq!((p.get(arr, "length"), p.get(arr, "1")), (Value::Int(2), Value::Int(9)));
+        // Sound: attachSound names it, start / stop hand it to the game's front-end voice.
+        let sound = p.construct("Sound", Vec::new());
+        p.call_method(&sound, "attachSound", &[Value::Str("BODY".into())]).unwrap();
+        p.call_method(&sound, "start", &[]).unwrap();
+        p.call_method(&sound, "stop", &[]).unwrap();
+        assert_eq!(p.sounds, vec![Some("BODY".to_string()), None]);
     }
 }

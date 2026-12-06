@@ -231,8 +231,17 @@ first argument). Natives are values with tag 6. `setRGB` writes the target clip'
 value's low / middle / high bytes, the reverse of the `textColor` property's order, so (with the draw scaling red by
 +0x4E) `setRGB` tints in RGB order while the property's value acts as BGR. A method a clip does not handle is looked up
 in this table (FUN_0020DDE0). Across the packs the movies call only the clip methods, `start` / `stop` /
-`attachSound` (Sound), `sin` (Math, 1,411 calls) and `setRGB` (34). Both players provide them (`Sound` silent; the
-order of the variable fallback to the table is taken, not traced).
+`attachSound` (Sound), `sin` (Math, 1,411 calls) and `setRGB` (34). Both players provide them (the order of the
+variable fallback to the table is taken, not traced).
+
+Sound (traced 2026-12-06): `attachSound(name)` sets the object's `soundName`; `start` hands it to the game's callback
+PTR_00615794 = FUN_00207590, which formats `<bank>:<name>` (`%s:%s`, the bank DAT_006B5178) and plays it at volume 1
+on the sound manager's single front-end voice (+0x6C, FUN_00207610: the voice is stopped and given the new sound);
+`stop` (PTR_00615798 = FUN_002075E8) stops that voice. The bank is `Hud_MC3` (`Hud_MC3_LM` in one mode) after the
+in-game sound set-up FUN_00207248 and `Hud_MC3_GARAGE` after the front-end one FUN_00207700. The movies attach the
+garage menu's names (`BODY`, `BUMPER`, `RIMS`, `WINDOW_TINT`, … 67 in all), all listed in `hud_mc3_garage.td`; the
+legal and loading movies use no sound. The engine's player queues these requests and plays them on a front-end
+voice (`GameAudio::front_end`, with `Hud_MC3_GARAGE`).
 
 ## Fill types and previews
 

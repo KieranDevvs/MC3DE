@@ -1298,6 +1298,8 @@ pub struct GameAudio {
     ability: Option<(u8, ToneSet, ToneSet, ToneSet)>,
     /// One-shot HUD sounds by name (`Bank:SOUND`), loaded on first use.
     hud_sounds: HashMap<String, ToneSet>,
+    /// The front-end voice's sound (`front_end`).
+    front_end: Option<ToneSet>,
     /// vehAudio +0x40: the boost sound list (FUN_0044FE78, sequential, built at 0x2D0034 from the HUD sound table
     /// +0x18 `kAudSfx_CarNitro` HUD_NITRO and +0xE0 `kAudSfx_SSTEngaged` HUD_SST_ENGAGE), the one playing and +0x15
     /// (the car has passed 1.34112 m/s since it started).
@@ -1552,7 +1554,7 @@ impl GameAudio {
                 crate::audio_mix::MixEvent::new(n, data)
             })
             .collect();
-        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, hydraulic_voices, air_voices, siren, horn_held: false, has_horn, music, speech, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), boost_sounds: Vec::new(), boost_playing: None, boost_passed: false, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], opponent_engines: Vec::new() }
+        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, hydraulic_voices, air_voices, siren, horn_held: false, has_horn, music, speech, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), front_end: None, boost_sounds: Vec::new(), boost_playing: None, boost_passed: false, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], opponent_engines: Vec::new() }
     }
 
     /// The exhaust flame timer this frame's spawn loop starts from (FUN_002ED808 +0x78), for the flame particles.
@@ -1576,6 +1578,19 @@ impl GameAudio {
         if let Some(set) = self.hud_sounds.get_mut(name) {
             set.stop(&self.audio);
             set.drive(&self.audio, 1.0, 1.0, 1.0);
+        }
+    }
+
+    /// The sound manager's front-end voice (+0x6C; FUN_00207610 / FUN_002076D0): one sound at a time, `bank:name`.
+    pub fn front_end(&mut self, sound: Option<&str>) {
+        if let Some(mut prev) = self.front_end.take() {
+            prev.stop(&self.audio);
+        }
+        if let Some(name) = sound {
+            let mut set = self.banks.tones(name, "Hud_MC3_GARAGE");
+            set.mix = 6;
+            set.drive(&self.audio, 1.0, 1.0, 1.0);
+            self.front_end = Some(set);
         }
     }
 
