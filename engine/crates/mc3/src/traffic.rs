@@ -1036,7 +1036,7 @@ fn bone_offset(text: &str, name: &str) -> Option<Vec3> {
 /// across); the game tests corners of each inside the other and the edges against each other, which equals a
 /// separating-axis test. It halves the sizes it is given, so the callers' half extents become quarter sizes.
 #[allow(clippy::too_many_arguments)]
-fn boxes_overlap(pa: Vec3, fa: Vec3, la: f32, wa: f32, pb: Vec3, fb: Vec3, lb: f32, wb: f32) -> bool {
+pub fn boxes_overlap(pa: Vec3, fa: Vec3, la: f32, wa: f32, pb: Vec3, fb: Vec3, lb: f32, wb: f32) -> bool {
     let fa = glam::Vec2::new(fa.x, fa.z).try_normalize().unwrap_or(glam::Vec2::Y);
     let fb = glam::Vec2::new(fb.x, fb.z).try_normalize().unwrap_or(glam::Vec2::Y);
     let (sa, sb) = (fa.perp(), fb.perp());

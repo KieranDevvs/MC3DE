@@ -2,7 +2,7 @@
 //! test FUN_004FE270, the box corners FUN_004FE670, the segment test FUN_004076D8 and the goal choice FUN_00404FE8
 //! with its scoring FUN_00405888.
 //!
-//! Interim (GU-54): overlapping candidates are not merged (FUN_00406E78), trucks are not split into cab and trailer
+//! Interim (GU-54): trucks are not split into cab and trailer
 //! boxes (FUN_00407258), the wall penalty (the corridor's vt+0x18, FUN_005AB230) is 0, and the object grid's origin is
 //! the caller's.
 
@@ -152,6 +152,7 @@ pub fn collect(r: &Racer, nearby: &[Obstacle]) -> Vec<(Obstacle, f32)> {
     let s = sweep_v / len;
     let front = r.pos - r.z_row * r.half_length;
     let mut cands: Vec<Obstacle> = nearby.iter().filter(|ob| ob.kind != 4 && sweep(l, 10.0, ob, front, s, r.vel).0).take(24).copied().collect();
+    merge(&mut cands, r.z_row);
     // FUN_00430DA0 with FUN_00405F20: nearest the car first; at most 10.
     if 2 <= cands.len() {
         cands.sort_by(|a, b| (a.pos - r.pos).length_squared().total_cmp(&(b.pos - r.pos).length_squared()));
@@ -182,6 +183,107 @@ pub fn collect(r: &Racer, nearby: &[Obstacle]) -> Vec<(Obstacle, f32)> {
         }
     }
     out
+}
+
+/// FUN_00406760(1, a, b): the centres (x / z) closer than 2 · a's vt+0x18 radius + 2 (the game reads a's radius
+/// twice) and the boxes grown by 1 overlapping (FUN_0023D898).
+fn touches(a: &Obstacle, b: &Obstacle) -> bool {
+    let reach = 2.0 * a.radius + 2.0;
+    (a.pos.x - b.pos.x).powi(2) + (a.pos.z - b.pos.z).powi(2) < reach * reach
+        && crate::traffic::boxes_overlap(a.pos, a.z_row, a.half_length + 1.0, a.half_width + 1.0, b.pos, b.z_row, b.half_length + 1.0, b.half_width + 1.0)
+}
+
+/// FUN_00406968(t, box, obj, init, f): grow the box (type 7, vtable 0x630EA0: half width +0x40, half length +0x44,
+/// radius √(hw² + hl²), velocity 0) in the frame (f, s = (−f.z, f.x)) to hold `obj` at time t; `init` resets it to
+/// `obj`'s position with zero size. The new centre has y = 0 (FUN_00244770 of the x / z centre).
+fn grow(bx: &mut Obstacle, ob: &Obstacle, t: f32, init: bool, f: (f32, f32)) {
+    let p = (ob.pos.x + t * ob.vel.x, ob.pos.z + t * ob.vel.z);
+    if init {
+        *bx = Obstacle { pos: ob.pos, z_row: Vec3::new(f.0, 0.0, f.1), vel: Vec3::ZERO, half_width: 0.0, half_length: 0.0, radius: 0.0, kind: 7 };
+    }
+    let s = (-f.1, f.0);
+    let dot = |a: (f32, f32), b: (f32, f32)| a.0 * b.0 + a.1 * b.1;
+    let zc = (ob.z_row.x, ob.z_row.z);
+    // The x row in the plane (|·| only): perpendicular to the z row.
+    let xc = (ob.z_row.z, -ob.z_row.x);
+    let (hw, hl) = (ob.half_width, ob.half_length);
+    let (zs, zf) = (dot(zc, s).abs(), dot(zc, f).abs());
+    let (xs, xf) = (dot(xc, s).abs() * hw, dot(xc, f).abs() * hw);
+    let c = (bx.pos.x, bx.pos.z);
+    let d = (p.0 - c.0, p.1 - c.1);
+    let (af, as_) = (dot(d, f), dot(d, s));
+    let max_f = bx.half_length.max(af + zf * hl + xf);
+    let min_f = (-bx.half_length).min(af - zf * hl - xf);
+    let max_s = bx.half_width.max(as_ + zs * hl + xs);
+    let min_s = (-bx.half_width).min(as_ - zs * hl - xs);
+    let (mf, ms) = ((min_f + max_f) * 0.5, (min_s + max_s) * 0.5);
+    bx.pos = Vec3::new(c.0 + f.0 * mf + s.0 * ms, 0.0, c.1 + f.1 * mf + s.1 * ms);
+    bx.half_width = (max_s - min_s) * 0.5;
+    bx.half_length = (max_f - min_f) * 0.5;
+    bx.radius = (bx.half_width * bx.half_width + bx.half_length * bx.half_length).sqrt();
+}
+
+/// FUN_00406E78: label touching candidates in groups; each group becomes the one box 0x6D5290 (so with several
+/// groups every group's slot holds the last group's box), its other members are removed (the last moved into each
+/// hole). The candidates' times (+0x288) are not written this frame: 0 here.
+fn merge(cands: &mut Vec<Obstacle>, z_row: Vec3) {
+    let n = cands.len();
+    let mut labels = vec![-1i32; n];
+    let mut next = 0;
+    for i in 0..n {
+        for j in i + 1..n {
+            if touches(&cands[i], &cands[j]) {
+                match (labels[i], labels[j]) {
+                    (-1, -1) => {
+                        labels[i] = next;
+                        labels[j] = next;
+                        next += 1;
+                    }
+                    (-1, lj) => labels[i] = lj,
+                    (li, -1) => labels[j] = li,
+                    (li, lj) => labels.iter_mut().filter(|l| **l == lj).for_each(|l| *l = li),
+                }
+            }
+        }
+    }
+    if next == 0 {
+        return;
+    }
+    let (fx, fz) = (-z_row.x, -z_row.z);
+    let l2 = fx * fx + fz * fz;
+    let f = if l2 < 1e-12 { (1.0, 0.0) } else { (fx / l2.sqrt(), fz / l2.sqrt()) };
+    let mut bx = cands[0];
+    let mut slots: Vec<Option<bool>> = vec![Some(false); n];
+    for i in 0..n {
+        let lab = labels[i];
+        if lab == -1 {
+            continue;
+        }
+        grow(&mut bx, &cands[i], 0.0, true, f);
+        slots[i] = Some(true);
+        labels[i] = -1;
+        for j in i + 1..n {
+            if labels[j] == lab {
+                grow(&mut bx, &cands[j], 0.0, false, f);
+                slots[j] = None;
+                labels[j] = -1;
+            }
+        }
+    }
+    let mut kept: Vec<Option<Obstacle>> = cands.iter().zip(&slots).map(|(c, s)| match s {
+        Some(false) => Some(*c),
+        Some(true) => Some(bx),
+        None => None,
+    }).collect();
+    let mut k = 0;
+    while k < kept.len() {
+        if kept[k].is_none() {
+            kept.swap_remove(k);
+        } else {
+            k += 1;
+        }
+    }
+    *cands = kept.into_iter().flatten().collect();
 }
 
 /// FUN_00404BD8 (`right` false) / FUN_00404D28: a side's near point is unusable (replaced by its far point).
@@ -408,6 +510,22 @@ mod tests {
         assert!((h.x - 0.70004).abs() < 1e-4 && (h.z + 0.70004).abs() < 1e-4, "{h}");
         let h = racer_heading(Vec3::Z, 0.0, Vec3::new(10.0, 3.0, 0.0));
         assert!((h - Vec3::new(0.1, 0.0, -0.99)).length() < 1e-6, "{h}");
+    }
+
+    #[test]
+    fn touching_cars_merge_into_one_box() {
+        let a = car(Vec3::new(0.0, 0.0, -20.0), Vec3::ZERO);
+        let b = car(Vec3::new(2.0, 0.0, -20.0), Vec3::ZERO);
+        let far = car(Vec3::new(30.0, 0.0, -20.0), Vec3::ZERO);
+        let mut c = vec![a, b, far];
+        merge(&mut c, Vec3::Z);
+        assert_eq!(c.len(), 2);
+        let bx = c[0];
+        assert_eq!(bx.kind, 7);
+        // Facing −z: across (s = (1, 0)) from −0.9 to 2.9, along 2.1 each way; centre x 1.0, y 0.
+        assert!((bx.half_width - 1.9).abs() < 1e-5 && (bx.half_length - 2.1).abs() < 1e-5, "{bx:?}");
+        assert!((bx.pos - Vec3::new(1.0, 0.0, -20.0)).length() < 1e-5, "{bx:?}");
+        assert_eq!(c[1], far);
     }
 
     #[test]

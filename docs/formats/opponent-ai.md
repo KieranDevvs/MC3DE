@@ -104,7 +104,13 @@ half width, half length), vt+0x18 a radius, vt+0x20 the type (0 a player, 2 a tr
   FUN_004FE270(L, 10, obj, F, s, +0xDC) holds; at most 24.
 - FUN_00406E78 merges overlapping candidates (FUN_00406760 with margin 1: centres within the summed vt+0x18 radii + 2,
   then the box overlap FUN_0023D898 on the boxes grown by 2·margin) into one box object (0x6D5290, FUN_00406968:
-  the union of the boxes in the frame of the car's heading).
+  the union of the boxes in the frame of the car's heading). The box (one object, 0x6D5290, vtable 0x630EA0, type 7:
+  half width +0x40, half length +0x44, vt+0x14 / vt+0x18 radius √(hw² + hl²), velocity 0) is re-initialised per group,
+  so with several groups every group's slot shows the last group's box; its centre has y = 0 (FUN_00244770 of the
+  x / z centre). The grown extents: in the frame f = unit(−z row of the car) (x / z), s = (−f.z, f.x), each member at
+  its time adds ±(|z·f|·hl + |x·f|·hw) along f and ±(|z·s|·hl + |x·s|·hw) along s around its offset from the centre.
+  Merged members are removed, the last candidate moved into each hole. The players' vt+0x18 is the bound radius
+  (0x51B860), like vt+0x14's.
 - With two or more, they are sorted by distance from the car (FUN_00430DA0 with FUN_00405F20), and at most 10 kept.
 - Obstacles: for each candidate (position c, velocity u) with |G − c| ≥ 4: with r = +0xDC − u, it is considered when
   r · +0xDC ≥ −0.1 and |F − c| ≤ 2·|r|. Then t from FUN_004FE270(L, +0x90 + 0.4 (DAT_00618B7C), obj, F, s, +0xDC,
