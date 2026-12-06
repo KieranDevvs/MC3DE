@@ -185,6 +185,53 @@ ppf.SetAction(r =>
     Console.WriteLine($"{pack.Slots.Count} slots, {ok} textures exported, {unsupported} unsupported. Formats: {string.Join(", ", formats.Select(kv => $"{kv.Key} {kv.Value}"))}");
 });
 
+// mc3de flash <ASSETS.DAT> <out>
+var flash = new Command("flash", "Export the front end's Flash packs (flash/*.pck): bitmaps to PNG and a summary per pack.") { archiveArg, outArg };
+flash.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    var outRoot = Path.Combine(r.GetValue(outArg)!.FullName, "flash");
+    Directory.CreateDirectory(outRoot);
+    int packs = 0, bitmaps = 0, failed = 0;
+    var kinds = new SortedDictionary<int, int>();
+    foreach (var entry in archive.Entries.Where(e => e.Name.StartsWith("flash/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".pck", StringComparison.OrdinalIgnoreCase)))
+    {
+        FlashPack pack;
+        try { pack = new FlashPack(archive.Read(entry)); }
+        catch (InvalidDataException) { failed++; continue; }
+        packs++;
+        var name = Path.GetFileNameWithoutExtension(entry.Name);
+        var dir = Path.Combine(outRoot, name);
+        Directory.CreateDirectory(dir);
+        var summary = new System.Text.StringBuilder();
+        summary.AppendLine($"stage {string.Join(" ", pack.Stage)} rate {pack.FrameRate}");
+        foreach (var c in pack.Characters)
+        {
+            kinds[c.Kind] = kinds.GetValueOrDefault(c.Kind) + 1;
+            summary.AppendLine($"char {c.Id} kind {c.Kind}");
+            if (c.Kind == 4)
+            {
+                var b = pack.Bitmap(c);
+                MC3DE.Formats.Imaging.PngWriter.Write(Path.Combine(dir, $"bitmap_{c.Id}.png"), b.Width, b.Height, b.Rgba);
+                bitmaps++;
+            }
+        }
+        var root = pack.Frames(pack.Base);
+        for (int f = 0; f < root.Count; f++)
+            foreach (var rec in root[f])
+            {
+                if (rec.Kind is 0 or 1)
+                {
+                    var pl = pack.Place(rec.Address);
+                    summary.AppendLine($"frame {f} place depth {pl.Depth} char {pl.CharacterId} matrix {(pl.Matrix is null ? "-" : string.Join(" ", pl.Matrix))}");
+                }
+                else summary.AppendLine($"frame {f} record kind {rec.Kind}");
+            }
+        File.WriteAllText(Path.Combine(dir, "summary.txt"), summary.ToString());
+    }
+    Console.WriteLine($"{packs} packs ({failed} not Flash), {bitmaps} bitmaps; characters by kind: {string.Join(", ", kinds.Select(kv => $"{kv.Key}: {kv.Value}"))}");
+});
+
 // mc3de streams <STREAMS.DAT> <out>
 var limitOpt = new Option<int>("--limit") { Description = "Only the first N streams (0 = all).", DefaultValueFactory = _ => 0 };
 var streams = new Command("streams", "Decode RSTM streams (music/speech) from STREAMS.DAT to WAV.") { archiveArg, outArg, limitOpt };
@@ -842,7 +889,7 @@ setup.SetAction(r =>
     return rc;
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, slots, streams, banks, citytex, gltf, collision, propPhysics, world, audio, strings, setup, inventory, hud, screens, movies };
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, collision, propPhysics, world, audio, strings, setup, inventory, hud, screens, movies };
 rootRef = root;
 return root.Parse(args).Invoke();
 

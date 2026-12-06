@@ -1193,7 +1193,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (docs/formats/flash.md: the root with its stage, frame rate and character table, eight character kinds —
       shape, sprite, button-like, bitmap, font, static text, edit text — and five frame-record kinds — place object,
       place with clip actions, remove, do action — with their vtables and pointer layouts, checked over the
-      packs). Open: the shape / place-object field encodings, the ActionScript interpreter and the draw path)
+      packs). Also traced 2026-12-06: the place-object fields, the shape command stream with its fill / line / gradient
+      styles, the colour transform, and the bitmaps, which `FlashPack` / `mc3de flash` decode (all 35,279 of the 767
+      packs: PSMT8 swizzled, PSMT4 linear). Open: buttons, fonts and text, the ActionScript interpreter and rendering)
 - [ ] F-91 `.ui` (1,116) screen definitions
 - [x] F-92 HUD component tunes (`.hud*`, `.mchud*`: speedometer, map, lap counter, rank, nitro, gear, damage,
       rear-view mirror, splash texts) incl. split-screen `*sharednumviewports` variants: every type's registration

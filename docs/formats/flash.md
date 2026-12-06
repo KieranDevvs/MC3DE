@@ -54,8 +54,56 @@ kind 7 11,783 (and one root each).
 Over 200 packs every record with tag 0x211D30 has kind 0, 0x211D10 kind 1, 0x211CF0 kind 2 and 0x211D70 kind 3,
 with a valid `next` pointer.
 
+## Place object (record kinds 0 / 1, vt+0x0C FUN_00212D20 / FUN_00212F10)
+
+- +0x01 flags: bit 0 a scale pair, bit 1 a rotate / skew pair; +0x0C u16 depth; +0x0E u16 character id, 0xFFFF =
+  modify the object already at that depth (FUN_0020C8C8 finds it), else the sprite's vt+0x24 places the character
+  (the table entry `id` of DAT_0070F1A4 +0x10) at the depth. The new or found instance gets +0x6C |= 0x20.
+- +0x10 → s16 values: [sx, sy] / 256 when bit 0, then [r0, r1] / 256 when bit 1, then [tx, ty] × 0.05 (twips → pixels);
+  the instance matrix +0x08 = (sx, r0), +0x10 = (r1, sy), +0x18 = (tx, ty) (1, 0, 0, 1 for absent pairs).
+- +0x14 → 8 bytes copied to the instance's colour transform +0x38: four signed multipliers (R, G, B, A; 64 = 1.0) and
+  four signed adds; FUN_0020E458 maps a colour channel c to clamp(((c · mul) >> 8 + add) · 4, 0, 255). The draw also
+  scales alpha by the instance byte +0x47 / 255 and halves every channel for the GS (0x80 = 1.0).
+- Kind 1 adds +0x18 event flags (bit 0 `CLIP_LOAD`, bit 1 `CLIP_FRAME`, FUN_00212C80 run once / per frame) and +0x24
+  the clip's ActionScript (registered through the sprite's vt+0x2C and kept at instance +0x7C). Remove (kind 2,
+  FUN_002131A0): u16 +0x02 the depth (FUN_0020C9B8). Do action (kind 3, FUN_002130B0): FUN_00211720(+0x0C, sprite,
+  `Action`).
+
+## Shapes (kind 1; draw vt+0x0C FUN_0020F1B8)
+
+The draw copies the instance's world matrix (+0x18..+0x2C: a, b, c, d, tx, ty) and runs the s16 command stream at
++0x10:
+
+| Command | Operands | Effect |
+|---|---|---|
+| 0 | — | end |
+| 1 | n, n points | stroke: n − 1 segments with the current line style, each a 6-vertex fan (FUN_0020F050: the segment widened by the line width, split in halves, along the axis that differs least) |
+| 2 | n, n points | fill: one GS triangle fan (FUN_00530200(5, n)) of n vertices with the current fill style |
+| 3 | 1 point | skipped (a move) |
+| 4 | i | fill style i (1-based) from the 0x28-byte array at +0x08 (count u16 +0x14); 0 keeps the current |
+| 5 | i | line style i (1-based) from the 8-byte array at +0x0C (count u16 +0x16): u16 width (twips), u32 colour at +4; default width 20, colour 0xFFFFFFFF |
+
+Points are s16 twips; a vertex (FUN_0020EDF0) is p × 0.05 through the world matrix, then × the screen scale
+DAT_0070F1B0 / DAT_0070F1B4, z 0; its UV is p × 0.05 through the fill's 2×3 texture matrix. A fill style: +0x04 u32
+the solid colour (RGBA bytes), +0x08..+0x1C the bitmap / gradient matrix (6 floats), +0x20 → the bitmap character
+(its texture +0x08 set through DAT_0070F1BC = FUN_00320368; none: untextured), +0x24 → a gradient: 6 floats (its
+matrix), +0x18 u8 the stop count, +0x19 u8 radial, +0x1C → the stop ratios (bytes), +0x20 → the stop colours (u32).
+Each vertex of a gradient fill gets t from the gradient matrix: linear (x' + 16384) · 255 / 32768, radial
+√(x'² + y'²) · 255 / 16384, clamped to 0..255, then the colour between the two stops around t (channel-wise integer
+lerp), or stop 0's outside them. Colours pass through the instance's colour transform.
+
+## Bitmaps (kind 4; decoded by `FlashPack.Bitmap`, `mc3de flash`)
+
++0x08 → the engine texture object (FUN_0052C838: TEX0 at +0x40, width / height u16 at +0x80, the image record at
++0x94, the CLUT record at +0x90 with its entries from +0x10), +0x0C / +0x0E u16 the size, +0x10 / +0x14 1/width and
+1/height, +0x20 the inline image record (FUN_005273B0: level pointers from +0x08, the level count byte +0x29), so the
+texels are at +0x28. All 35,279 bitmaps of the 767 packs are PSMT8 (stored swizzled as PSMCT32, CSM1 CLUT of 256
+entries) or PSMT4 (201, **linear** nibbles, low first, 16-entry CLUT); alpha is PS2-range (0x80 = opaque). Checked
+on `legal_en`: the R★ logo, the Dolby Pro Logic II mark, the rating star and the Midnight Club 3 DUB Edition Remix
+logo.
+
 ## Not yet traced
 
-The shape record encodings (fills, the 16-bit coordinate pairs such as `f423 0acf`), the place-object fields
-(depth, character id, matrix, colour transform), the button class, the bitmap / font texture references, the
-ActionScript interpreter and the native functions the movies call (e.g. `StartTransitionOut`), and the draw path.
+The button class (kind 3), fonts and text (kinds 5..7), the sprite instance's display list and timeline, the
+ActionScript interpreter and the native functions the movies call (e.g. `StartTransitionOut`), and the screen
+scale DAT_0070F1B0 / B4.

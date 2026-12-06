@@ -1,0 +1,31 @@
+using MC3DE.Formats.Archives;
+using MC3DE.Formats.Ps2;
+
+namespace MC3DE.Formats.Tests;
+
+public class FlashPackTests
+{
+    [GameFact]
+    public void Legal_screen_pack_reads_stage_characters_frames_and_bitmaps()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var pack = new FlashPack(assets.Read(assets.Entries.First(e => e.Name.Equals("flash/legal_en.pck", StringComparison.OrdinalIgnoreCase))));
+        Assert.Equal(new[] { 0f, 640f, 0f, 480f }, pack.Stage);
+        Assert.Equal(60f, pack.FrameRate);
+        Assert.Equal(23, pack.Characters.Count);
+        // The root's first frame: a do-action record, then character 1 placed at depth 1.
+        var frame = pack.Frames(pack.Base)[0];
+        Assert.Equal(3, frame[0].Kind);
+        var place = pack.Place(frame[1].Address);
+        Assert.Equal((1, 1), (place.Depth, place.CharacterId));
+        // Bitmaps: the 128 × 128 PSMT8 star (swizzled, CSM1) and the 512 × 128 PSMT4 logo (linear nibbles).
+        var star = pack.Bitmap(pack.Characters.First(c => c.Id == 5));
+        Assert.Equal((128, 128, Psm.T8), (star.Width, star.Height, star.Psm));
+        var logo = pack.Bitmap(pack.Characters.First(c => c.Id == 20));
+        Assert.Equal((512, 128, Psm.T4), (logo.Width, logo.Height, logo.Psm));
+        // The star's centre is white; the logo's corners are transparent.
+        int centre = (64 * 128 + 64) * 4;
+        Assert.True(star.Rgba[centre] > 200 && star.Rgba[centre + 1] > 200);
+        Assert.Equal(0, logo.Rgba[3]);
+    }
+}
