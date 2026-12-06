@@ -890,7 +890,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       z 129..155). Open: where the game gets it (or whether the PS2 shows the hole too). The
       mirrored skyline is ordinary geometry in the decal slot (+0x1C, pass 8) far below the streets (e.g. meshes
       0x57E2F0 / 0x586140, y −208 / −279 to −17), normally hidden by the road through the depth test, so it needs no
-      separate pass; it only shows through the missing tile)
+      separate pass; it only shows through the missing tile). A larger case (2026-12-06): around the Bucktown start
+      straight (x −200..−130, z 20..−60) whole lots and road stretches show the clear colour (it follows the time of
+      day: olive at midnight, mauve at dusk; `--cam -156,60,0,0,-1.2`), with their decals (lane lines, the "HOTEL
+      ROSS" lettering) and props drawn on nothing; no exported mesh at ground height (y 4..9) covers (−156, 0) or
+      (−156, −20), while the collision there is solid. The car-level view shows it as a band across the road and
+      patches below the horizon (GU-48's on-screen check). Open as above)
 - [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
 - [x] F-34 Remaining city shader types: `0x007A1FC8` is class 2, template-driven: template (flags >> 15) & 0x7F from
       the table FUN_002B43E8 fills (0 city_facade … 5 hdr_object, 6 doublesided, 7 double_sided_hdr_object,
