@@ -3077,7 +3077,19 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
             player: rows(c.pose(w)),
             // FUN_002933F0 skips a hidden racer (path vt+0x34): the racer path's +0x1C4, set by its vt+0x4C
             // (FUN_00414C40, from every racer update FUN_00403450) once the racer's race record +0 (finished) is set.
-            cars: game.opponents.iter().filter(|o| o.cop || o.progress.racer.finished.is_none()).map(|o| hud::MirrorCar { rows: rows(o.car.pose(w)), kind: 0, two_wheels: o.car.wheel_count() == 2 }).collect(),
+            // FUN_002933F0: kind 0, or for a cop in pursuit (path vt+0x30 = FUN_00412510: the target in states 4..7)
+            // 1 while the light object's left flash level (car +8 → +0x29C +0x38) is above 0, else 2 while the right
+            // (+0x3C) is, else 0 (+3 for a two-wheeler, in `Mirror`).
+            cars: game
+                .opponents
+                .iter()
+                .filter(|o| o.cop || o.progress.racer.finished.is_none())
+                .map(|o| {
+                    let pursuit = o.cop_ai.as_ref().is_some_and(|a| (4..=7).contains(&a.state) && a.target.is_some());
+                    let kind = if !pursuit { 0 } else if 0.0 < o.lights.flash.0 { 1 } else if 0.0 < o.lights.flash.1 { 2 } else { 0 };
+                    hud::MirrorCar { rows: rows(o.car.pose(w)), kind, two_wheels: o.car.wheel_count() == 2 }
+                })
+                .collect(),
         });
     }
     if let Some(s) = &c.sim {

@@ -499,9 +499,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       powerups (no Stealth / Disruptor), the cops' siren sound (opponents have no sound object) and the arrest that
       sets racer +1 (`hud_arrested`, GU-60).
 - [ ] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the
-      AI racers. Interim: the mirror option is taken at its reset value 2 (no options UI); every opponent has kind 0,
-      the game's for racers and for cops out of pursuit (FUN_002933F0: path vt+0x30 = 0 → kind 0 / 3, checked
-      2026-12-06; the siren kinds 1 / 2 / 4 / 5 need GU-63's pursuit); the hidden test (path vt+0x34: the racer
+      AI racers and cops: kind 0, or for a cop in pursuit (FUN_002933F0: path vt+0x30 = FUN_00412510, the target in
+      states 4..7) 1 / 2 by its light object's left / right flash level (car +8 → +0x29C +0x38 / +0x3C, `CarLights::flash`,
+      ported 2026-12-06), + 3 for a two-wheeler. Interim: the mirror option is taken at its reset value 2 (no options UI); the hidden test (path vt+0x34: the racer
       path's byte +0x1C4, 0x5C8170, set by vt+0x4C FUN_00414C40 from every racer update once the racer's record +0
       (finished) is set; 0 for the cop path, 0x5C7BF8) is ported as "finished racers are not drawn"; the car state 4
       test (FUN_002DB4A0 = 4: the Stealth powerup, abilities.md) never holds without powerups, as ported; the two-wheeler test (FUN_002C31D8: the model's wheel count M+0x3814 = 2,
