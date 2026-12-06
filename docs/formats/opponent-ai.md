@@ -259,7 +259,24 @@ second; else the road under the car (FUN_005051A0 at the car with DAT_0061B17C =
 segment's direction is within 45° (0.707107) of the direction between the first two route intersections the goal is
 the segment's far node along it, else its near node with the direction back along the segment; the goal is
 remembered (+0x15C..) and the speed factor is max(0.5, direction · forward). vt+0x1C (FUN_0040BA58) is the waypoint
-mode the navigator uses (not traced); the pursuit is not ported (GU-63) until that and the navigator are.
+mode: no target → done; nothing while the target is within its vt+0x18 range or within
+1 + 79·clamp((v·2.2369 − 10) / 90, 0, 1) m (80 m from 100 mph; v the cop's speed, FUN_003FC4C8); else
+FUN_0040B960 replans, and with a planned route (+0x188 and +0x18A set) the base window advance (vt+0x34,
+FUN_004198F0) runs and, when the window is not done, up to six waypoints (plus the last passed one, +0x114 / +0x118)
+go into the path's list with speed scale 1, as the race-route behaviour does.
+
+Chase replan FUN_0040B960: FUN_0040EBD8(planner, the cop's position, its reversed forward, the target's position)
+stores them (+0x164 / +0x17C / +0x170), takes the start road FUN_00505750(8 m, the cop's position) with
+DAT_0061B17C = 3 → +0x188 (checked by FUN_0040EAC0) and the end road FUN_00505750(DAT_00663670, the target's
+position) → +0x18A, and returns whether the end road changed; +0x161 = 0 when the heading is not zero. On a change
+the remembered goal is cleared and FUN_0040ED98 plans (FUN_00506800 with the heading, or FUN_00506458 without; 20
+intersections into +0x18C, `RoadGraph::plan_route`); with a plan FUN_00408410 builds the planner's route object
+(+0x15C, FUN_00407AC0 with 20 nodes): node i = intersection i, its speed scale and speed 1, each linked to the next
+(through a race shortcut found by FUN_003DBCD8 when +0x1B4 is set), one lap; FUN_00407D80 resets its walk, the
+behaviour's +4 / +0x158 are cleared and FUN_004191B0(behaviour, 1, 1) restarts the window. From there the route is
+driven like a `.rac` route (`ai_route`: the walk, planner, window and navigator). Still untraced for the pursuit: the
+engage behaviour 6 (FUN_0040A470), FUN_004014A0 / FUN_00400F98 / FUN_00412B78 / FUN_00412CA0 and the session's cop
+flag; not ported (GU-63).
 
 **Cop watch** (FUN_00412538, every frame before the state switch; constants from the exe's data, traced 2026-12-06):
 - The watch record +0x224: +0x00 the sweep radius, +0x04 the sight radius, +0x08 the sweep rate +0x22C = 2.0
