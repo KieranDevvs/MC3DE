@@ -374,6 +374,25 @@ racer's position (DAT_00618B68), FUN_00409640 keeping the three nearest (the far
 one is nearer, compared in 3-D). Ported (`NavView::side_push`, `main.rs` drive). A second spline +0xB04 handles leaving the corridor (+0x384,
 +0xB0A). Not traced yet: the corridor and spline classes (0x5A8000..0x5B4000).
 
+**Second spline +0xB04 (traced 2026-12-06, not ported; GU-54).** It plans the corner *beyond* the corridor's
+current reach and is what makes a racer brake for it:
+- Set up by FUN_00408FE0 on a new waypoint list (+0x384 set; cleared after): when the car is inside its current cell
+  (FUN_005A8E78), the corridor's vt+0x88 (FUN_005AEA98: vt+0x78's look-ahead point, its cell by FUN_005A9260 plus one
+  past half way (FUN_005A93F8 > 0.5), none at the last cell; a point nudged min(0.1 · |…|, 0.5) along an edge and a
+  direction) gives a start point and direction; the second spline is then started there (vt+0x2C with speed 0, its
+  cell = that cell, +1 past half way) and its corridor gets the cell (FUN_005B3B78). +0xB0A = whether it was found.
+  While +0x384 stays set and the second spline is active (+0x24), its vt+0x0C runs each frame.
+- FUN_004092B8 after the main plan: with a plan (+4 = 1) and the second spline active, it plans that too once
+  (+0xB08; +0xB09 = its +4 = 1), and while +0xB09 holds the goal record gets +0x11C = the distance between the two
+  splines' positions (+0x28) and +0x120 = FUN_005B3C40's value: the goal +0x20 / +0x24 that the corner speed
+  FUN_00404778 turns into a braking cap (FUN_00404648(|+0xBC|, +0xB8): the speed from which the racer can slow to
+  the corner's speed within that distance). Without a main plan (+4 ≠ 1) FUN_0040A3D8 takes the goal from the
+  corridor's vt+0x90 (FUN_005B0DC0: a point and direction from the next cells; the decompile is lossy) into the goal
+  record (+0xFC.., +0x108 / +0x110).
+- So the racers' braking before corners (GU-54's Bucktown overshoots) comes from this spline; porting it needs
+  vt+0x78 / vt+0x88 / vt+0x90 and FUN_005B3C40 from Ghidra listings (`ListingAt.java`), as their decompiles drop most
+  of the stack arithmetic.
+
 **Stuck reactions** (FUN_003FD2A0 / FUN_003FD3F0):
 - The stuck timer +0x164 grows while the vehicle record's powerup holder (+0x44) holds one and none is active:
   +0x3C ≠ 16, +0x78 / +0x80 = 0.
