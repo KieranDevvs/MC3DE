@@ -116,6 +116,21 @@ pub struct Opponent {
     pub rubber_band: RubberBand,
     /// The opponent's `Route { … }` (record +0x50, FUN_00408050).
     pub route: Route,
+    /// The cop keys (record bytes, each the key's integer ≠ 0, 0 without it; read only when the session's +0x108
+    /// network flag is clear, so always offline), handed to the cop path FUN_00411000.
+    pub cop: CopKeys,
+}
+
+/// A `.rac` opponent's cop keys (FUN_003D6E88 → FUN_00411000 at 0x4029D4).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CopKeys {
+    /// `RespawnCop` (record +2 → cop +0x1C4): relocate near a player (FUN_00412CA0) before the 500 m removal.
+    pub respawn: bool,
+    /// `AttackPlayersOnly` (+3 → +0x1C5): the watch skips the AI racers.
+    pub players_only: bool,
+    /// The tactic bytes +0x1C6..+0x1C9: `CopBehaveAlongside` (+7), `CopBehaveBlock` (+6), `CopBehaveNudge` (+5),
+    /// `CopBehaveRam` (+4).
+    pub tactics: [bool; 4],
 }
 
 /// A hand-made path between two intersections (FUN_003D17F0): `SourceIntersection` (+0x00), `DestinationIntersection`
@@ -364,7 +379,13 @@ pub fn parse(text: &str) -> Result<Race> {
                     }
                 }
                 let route = n.child("Route").map(parse_route).unwrap_or_default();
-                race.opponents.push(Opponent { car, position, direction, throttle_limit, upgrade, rubber_band, route });
+                let on = |k: &str| n.child(k).and_then(num).is_some_and(|v| v as i32 != 0);
+                let cop = CopKeys {
+                    respawn: on("RespawnCop"),
+                    players_only: on("AttackPlayersOnly"),
+                    tactics: [on("CopBehaveAlongside"), on("CopBehaveBlock"), on("CopBehaveNudge"), on("CopBehaveRam")],
+                };
+                race.opponents.push(Opponent { car, position, direction, throttle_limit, upgrade, rubber_band, route, cop });
             }
             "shortcut" => {
                 let int = |k: &str| n.child(k).and_then(|c| c.args.first()).and_then(|v| v.parse::<f32>().ok()).map_or(-1, |v| v as i32);
@@ -430,6 +451,27 @@ pub fn racer_count(race: &Race, class_of: impl Fn(&str) -> Option<usize>) -> i32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cop_keys() {
+        let r = parse("numOpponents 1
+Opponent
+{
+	CarType vp_cop
+	PosDir 0 0 0 0 0 1
+	RespawnCop 0
+	CopBehaveRam 1
+	CopBehaveBlock 1
+	CopBehaveAlongside 0
+	AttackPlayersOnly 1
+	Route
+	{
+		numWaypoints 0
+	}
+}
+").unwrap();
+        assert_eq!(r.opponents[0].cop, CopKeys { respawn: false, players_only: true, tactics: [false, true, false, true] });
+    }
 
     const SAMPLE: &str = "RaceType cp_ordered\nNumOfLaps 2 \nPlayerPosDir 1.0\t0.0\t2.0  -1.0\t0.0\t0.0 \nnumCheckpoints 1 \n\nCheckpoint 5 0 6  7.4  32.9  500.0  0.0  Arrow 4.0  0  Type Normal \nnumOpponents 1 \n\nOpponent\n{\n\tCarType vp_saleens7_04\n\tPosDir 3 0 4  0 0 1 \n\tRoute\n\t{\n\t\tnumWaypoints 0\n\t}\n}\nCutSceneList\n{\n\tnumCutSceneNodes 2\n\tCutScene 5\n\t{\n\t\tfilename 2 a_2c\n\t\tfilename 3 a_3c\n\t\tPos 10 0 0\n\t\tEndPos 5 0 0\n\t}\n\tFinishingCutScene 7\n\t{\n\t\tfilename 2 b\n\t\tPos 0 0 0\n\t\tEndPos 0 0 0\n\t}\n}\n";
 

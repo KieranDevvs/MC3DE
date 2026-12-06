@@ -226,8 +226,10 @@ bit 8), s = its powerup is Stealth (4); d = the xz distance:
   d ≤ 30, or the target lies in a cone around the cop's velocity (FUN_003FC4B8; FUN_0041C790(DAT_00618BF8 / 180) ≤
   the xz dot of its unit vector and the unit direction — FUN_0041C790 is a cosine of radians (range reduction by π,
   the 1/6!, 1/8!, 1/10! series), so the bound is cos(0.1667) = 0.986, about 9.5°, not 30°), state 7 with behaviour 6 and flags: bit 7 from FUN_004014A0 (the target's wanted record), 0x20
-  (0x40 when that is 0), and one of 0x100 (a player target, vt+0x20 = 1; or one candidate), 0x10, 4 or 1 picked from
-  the cop's tactic bytes +0x1C6..+0x1C9 by a draw from the simulation LCG (DAT_006D5550) % +0x1CC; for a player
+  (0x40 when that is 0), and one of 0x100 (an AI racer target, vt+0x20 = 1 — 0 is a player; or the first tactic),
+  0x10, 4 or 1 (the latter without bit 7) picked from the cop's tactic bytes +0x1C6..+0x1C9 (`.rac`
+  `CopBehaveAlongside` / `Block` / `Nudge` / `Ram`, race.md) by a draw from the simulation LCG (DAT_006D5550, drawn
+  only when the count +0x1CC is 2 or more) % +0x1CC, the n-th set byte (`cop::engage_flags`); for a player
   target the events 0x29 and 0x2C (an AI racer with path type 2: 0x2D). After 5 s (+0x220) with FUN_00400F98 true:
   FUN_00412B78, +0x220 = 0.
 - 7: s → give up; b → give up unless FUN_004014A0 is 0, there are fewer than two players (DAT_0061B1E0 +0x28) and

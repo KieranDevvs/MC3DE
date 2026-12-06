@@ -261,6 +261,41 @@ pub fn state7(d: f32, to_target: Vec3, target_speed: f32, vt20: bool, cop_vel: V
     Engaged::Chase
 }
 
+/// State 6's flags on entering state 7 (FUN_00411570 at 0x411D80..0x411E50): `draw` is the simulation LCG's
+/// `(seed >> 16) & 0x7FFF`, taken only with two or more tactics (`tactics` = bytes +0x1C6..+0x1C9: alongside, block,
+/// nudge, ram), `engagers` = FUN_004014A0, `racer` = the target's vt+0x20 is 1 (an AI racer; 0 is a player). The
+/// draw modulo the tactic count picks the n-th set byte (the scan ends after the fourth byte when fewer are set). Base
+/// 0x20 (0x40 when `engagers` is 0) plus bit 7 = the parity of `engagers`; an AI racer target or the first byte (alongside)
+/// → 0x100, the second (block) → 0x10, the third (nudge) → 4, the fourth (ram) → 1 without bit 7.
+pub fn engage_flags(tactics: [bool; 4], draw: Option<u32>, engagers: usize, racer: bool) -> u32 {
+    let count = tactics.iter().filter(|&&t| t).count() as i32;
+    let mut n = if 1 < count { (draw.unwrap_or(0) & 0x7FFF) as i32 % count } else { 0 };
+    let mut scanned = 0;
+    if -1 < n {
+        loop {
+            scanned += 1;
+            if tactics[scanned - 1] {
+                n -= 1;
+            }
+            if 4 <= scanned || n < 0 {
+                break;
+            }
+        }
+    }
+    let pick = scanned as i32 - 1;
+    let base = if engagers == 0 { 0x40 } else { 0x20 };
+    let parity = ((engagers & 1) as u32) << 7;
+    if racer || pick == 0 {
+        base | 0x100 | parity
+    } else if pick == 1 {
+        base | 0x10 | parity
+    } else if pick == 2 {
+        base | 4 | parity
+    } else {
+        base | 1
+    }
+}
+
 /// A listed cop (0x7141E8) as the pursuit helpers see it: its state +0x1C0, target +0x218 and whether its behaviour
 /// is still running (vt+0x34).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -725,6 +760,19 @@ mod tests {
         let cops = [CopView { state: 7, target: Some(0), running: true }, CopView { state: 6, target: Some(0), running: true }, CopView { state: 4, target: Some(0), running: false }];
         assert_eq!((engagers_before(&cops, 1, 0), engagers_before(&cops, 0, 0)), (1, 0));
         assert!(room_for_cop(&cops, 0));
+    }
+
+    #[test]
+    fn engage_flag_pick() {
+        let all = [true; 4];
+        // Draw 2 of 4: the third tactic (nudge); the first engager gets 0x40.
+        assert_eq!(engage_flags(all, Some(2), 0, false), 0x44);
+        assert_eq!(engage_flags(all, Some(3), 1, false), 0x21);
+        assert_eq!(engage_flags(all, Some(0), 1, false), 0x1A0);
+        assert_eq!(engage_flags(all, Some(1), 0, true), 0x140);
+        // One tactic (block) and no draw; none at all ends on the fourth byte (ram).
+        assert_eq!(engage_flags([false, true, false, false], None, 0, false), 0x50);
+        assert_eq!(engage_flags([false; 4], None, 0, false), 0x41);
     }
 
     #[test]

@@ -405,6 +405,10 @@ Records of 0x90 bytes (plus 0x60-byte AI state, FUN_003D1060 / FUN_003D1690). Pe
 - `CarType <vp>` (car index FUN_004B2A90), `PosDir x y z dx dy dz` (heading from atan2(-dx, -dz)), then optional keys
   in this order: `DisabledAtStart`, `RemoveAtEnd`, `RespawnCop`, `CopBehaveRam`, `CopBehaveNudge`, `CopBehaveBlock`,
   `CopBehaveAlongside`, `AttackPlayersOnly`, `InitialSpeed`, `NonCompetitorAI`, `ThrottleLimit`, `ModValue`.
+  `DisabledAtStart` → +1 (inverted), `RemoveAtEnd` read and dropped; only when the session's +0x108 (network) is
+  clear: `RespawnCop` +2, `CopBehaveRam` +4, `CopBehaveNudge` +5, `CopBehaveBlock` +6, `CopBehaveAlongside` +7,
+  `AttackPlayersOnly` +3 (each the integer ≠ 0). FUN_00402700 hands +2, +3, +7, +6, +5, +4 to the cop path
+  FUN_00411000 as +0x1C4..+0x1C9 (opponent-ai.md "Cop path"); `CopKeys` in the port.
 - `[NumUsedRubberBand n]` then `RubberBand { [RubberBandMinDist] [RubberBandMaxDist] [RubberBandMinThrottle]
   [RubberBandBehindMaxThrottle] [RubberBandMinSpeed] [RubberBandBehindMinDist] [RubberBandBehindMaxDist]
   [OutsideTrafficThresholdSpeed] [OutsideTrafficPenalty] }`.
