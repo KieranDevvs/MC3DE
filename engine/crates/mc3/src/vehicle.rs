@@ -837,6 +837,11 @@ impl Car {
         }
     }
 
+    /// The wheel count (the game's model M+0x3814, FUN_002DC5B8: 2 for a bike's `whl_l0` / `whl_l1` only).
+    pub fn wheel_count(&self) -> usize {
+        self.wheels.len()
+    }
+
     pub fn pose(&self, world: &World) -> Mat4 {
         let body = &world.physics.bodies[self.chassis];
         Mat4::from_rotation_translation(*body.rotation(), body.translation())

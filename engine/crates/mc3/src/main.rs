@@ -2366,7 +2366,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
             player: rows(c.pose(w)),
             // FUN_002933F0 skips a hidden racer (path vt+0x34): the racer path's +0x1C4, set by its vt+0x4C
             // (FUN_00414C40, from every racer update FUN_00403450) once the racer's race record +0 (finished) is set.
-            cars: game.opponents.iter().filter(|o| o.cop || o.progress.racer.finished.is_none()).map(|o| hud::MirrorCar { rows: rows(o.car.pose(w)), kind: 0, vehicle: o.vp.clone() }).collect(),
+            cars: game.opponents.iter().filter(|o| o.cop || o.progress.racer.finished.is_none()).map(|o| hud::MirrorCar { rows: rows(o.car.pose(w)), kind: 0, two_wheels: o.car.wheel_count() == 2 }).collect(),
         });
     }
     if let Some(s) = &c.sim {
@@ -3012,7 +3012,7 @@ impl OpponentCar {
                             pos: (pos.x, pos.z),
                             dir: (fx / l, fz / l),
                             speed: sim.speed.abs(),
-                            two_wheel: false,
+                            two_wheel: self.car.wheel_count() == 2,
                         };
                         let mut turn = nav.turn;
                         if let Some(g) = spline::plan(&view, &mut turn) {

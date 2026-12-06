@@ -1056,8 +1056,8 @@ impl Splashes {
 pub struct MirrorCar {
     pub rows: [[f32; 3]; 4],
     pub kind: u8,
-    /// The car's vehicle name, for the two-wheeler test (kind + 3).
-    pub vehicle: String,
+    /// FUN_002C31D8: the car's model has two wheels (M+0x3814 = 2), picking the single light (kind + 3).
+    pub two_wheels: bool,
 }
 
 /// The mirror's inputs: the player's car matrix and the racers behind.
@@ -1133,7 +1133,7 @@ impl Mirror {
         })
     }
 
-    fn draw(&self, sx: f32, sy: f32, m: &MirrorInput, classes: &std::collections::HashMap<String, usize>, out: &mut Vec<Sprite>) {
+    fn draw(&self, sx: f32, sy: f32, m: &MirrorInput, out: &mut Vec<Sprite>) {
         let [w, h, fx, fy] = self.seg;
         let (tw, th) = self.tex_size;
         let (x, y) = self.pos;
@@ -1165,10 +1165,8 @@ impl Mirror {
             Some([x + (vx * kx / depth + 1.0) * 0.5 * w, y + (1.0 - vy * ky / depth) * 0.5 * h])
         };
         for car in &m.cars {
-            // FUN_002C31D8 (vehicle type +0x3814 = 2) picks the single light: interim (GU-62), the two-wheeler
-            // classes of `vehicle.lst` (chopper, sportbike, dirtbike, copbike).
-            let two_wheels = classes.get(&car.vehicle.to_ascii_lowercase()).is_some_and(|c| matches!(c, 5 | 6 | 7 | 10));
-            let kind = car.kind + if two_wheels { 3 } else { 0 };
+            // FUN_002C31D8 (the model's wheel count M+0x3814 = 2) picks the single light.
+            let kind = car.kind + if car.two_wheels { 3 } else { 0 };
             // FUN_00293828: headlights (kinds 0 / 3) closer than HeadlightsNearClippingDist in x / z are skipped.
             let (dx, dz) = (p[3][0] - car.rows[3][0], p[3][2] - car.rows[3][2]);
             if matches!(kind, 0 | 3) && dx * dx + dz * dz < self.near_dist * self.near_dist {
@@ -1635,7 +1633,7 @@ impl Hud {
         }
         // +0x24 (anchor 3): the rear-view mirror.
         if let (Some(mr), Some(mi)) = (&self.mirror, &car.mirror) {
-            mr.draw(sx, sy, mi, &self.classes, &mut out);
+            mr.draw(sx, sy, mi, &mut out);
         }
         // +0x50: the splash manager.
         self.splashes.draw(sx, sy, &car.splashes, car.clock, &mut out);
