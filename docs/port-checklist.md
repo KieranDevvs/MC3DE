@@ -434,8 +434,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       only session copies FUN_004B6CE8 / 0x4B6FD8 / 0x4B7124 found) are not ported, nor the arrest that sets racer +1
       (`hud_arrested`, GU-60).
 - [ ] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the
-      AI racers. Interim: the mirror option is taken at its reset value 2 (no options UI); every opponent has kind 0
-      (no cop sirens, hidden / state-4 tests); the two-wheeler test (vehicle type +0x3814 = 2) is taken as the
+      AI racers. Interim: the mirror option is taken at its reset value 2 (no options UI); every opponent has kind 0,
+      the game's for racers and for cops out of pursuit (FUN_002933F0: path vt+0x30 = 0 → kind 0 / 3, checked
+      2026-12-06; the siren kinds 1 / 2 / 4 / 5 need GU-63's pursuit); the hidden test (path vt+0x34: the racer
+      path's byte +0x1C4, 0x5C8170; 0 for the cop path, 0x5C7BF8) and the car state 4 test are not applied; the two-wheeler test (vehicle type +0x3814 = 2) is taken as the
       `vehicle.lst` classes chopper / sportbike / dirtbike / copbike; quads with a corner behind the near plane are
       skipped instead of clipped; the GS ZTEST / alpha-test states of the light pass are not modelled
 - [x] GU-59 Lap counter placement (U-05): resolved: the text is right-aligned in the element's text box (flag 4,
