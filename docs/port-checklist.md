@@ -899,7 +899,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       0x7A0090 tag is 8-aligned (the exporter's 8-byte scans miss none); all 1,350 slot pointers of instances and
       definitions reach mesh headers with 1..64 materials (none dropped by the header heuristic); no flat 30 m tile is
       misplaced (the 82 in the city sit at plausible heights) and no mesh lies outside the city bounds but the sea /
-      edge pieces. So the missing ground is not in the city pack's mesh structures at all. Open as above)
+      edge pieces. So the missing ground is not in the city pack's mesh structures at all; the instance slots hold
+      no stream handles (3,060 null, 1,350 addresses), and City_Fixup's resource references (root +0x1D4 and the 20
+      words from +0x1D8, resolved through DAT_00618938 +0x10 vt+0x24) are 5 texture objects (tag 0x7A2320). Open as
+      above)
 - [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
 - [x] F-34 Remaining city shader types: `0x007A1FC8` is class 2, template-driven: template (flags >> 15) & 0x7F from
       the table FUN_002B43E8 fills (0 city_facade … 5 hdr_object, 6 doublesided, 7 double_sided_hdr_object,
