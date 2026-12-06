@@ -901,8 +901,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       misplaced (the 82 in the city sit at plausible heights) and no mesh lies outside the city bounds but the sea /
       edge pieces. So the missing ground is not in the city pack's mesh structures at all; the instance slots hold
       no stream handles (3,060 null, 1,350 addresses), and City_Fixup's resource references (root +0x1D4 and the 20
-      words from +0x1D8, resolved through DAT_00618938 +0x10 vt+0x24) are 5 texture objects (tag 0x7A2320). Open as
-      above)
+      words from +0x1D8, resolved through DAT_00618938 +0x10 vt+0x24) are 5 texture objects (tag 0x7A2320); and
+      the batch decoder loses no block: of the Atlanta pack's VU batches 10,850 carry V3-16 positions at header +0x62
+      (decoded), only 26 V3-8, one V3-32 and 16 none, far too few for whole blocks. Open as above)
 - [ ] F-33 All city structures named via `City_Fixup` (`docs/engine/overview.md`): every root field mapped
 - [x] F-34 Remaining city shader types: `0x007A1FC8` is class 2, template-driven: template (flags >> 15) & 0x7F from
       the table FUN_002B43E8 fills (0 city_facade … 5 hdr_object, 6 doublesided, 7 double_sided_hdr_object,
