@@ -212,6 +212,160 @@ pub fn engage_ready(d: f32, velocity: Vec3, to_target: Vec3) -> bool {
     (ENGAGE_CONE_DEG / 180.0).cos() <= f.x * u.x + f.z * u.z
 }
 
+/// A behaviour's goal (vt+0x18): the point, the direction to pass it in, the speed factor and the speed floor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Goal {
+    pub point: Vec3,
+    pub dir: Vec3,
+    pub speed: f32,
+    pub floor: f32,
+}
+
+/// The target as the behaviours read it: position (vt+0x0C +0x24), velocity (vt+0x10) and its matrix z row.
+#[derive(Clone, Copy, Debug)]
+pub struct Target {
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub z_row: Vec3,
+}
+
+impl Target {
+    /// The heading both behaviours use: the velocity normalised, or −z below 1 m/s; and the speed.
+    fn heading(&self) -> (Vec3, f32) {
+        let v = self.vel.length();
+        if v < 1.0 { (-self.z_row, v) } else { (self.vel / v, v) }
+    }
+}
+
+/// FUN_0040BD20 (behaviour 5, the chase) without its route branch: u = the unit 3-D direction from the cop to the
+/// target, d = the x-z distance, h / v the target's heading and speed. Lead (+0x159, set by the reset): with
+/// h · u (x / z) > cos 15° and d < clamp(v² / 21.45792, 1, 80), the goal is the target led along h by
+/// −(h·u)·d·v / (v + speed / 4) (the last factor only when that sum exceeds 0.1, else the sum itself), plus 5 % of d
+/// sideways (x += h.z·0.05·d, z −= h.x·0.05·d), the speed factor |goal − cop| / 80 and the direction h. Within 80 m
+/// otherwise the target itself, direction u, factor 1. Beyond 80 m None: the planner's route drives (or its stored
+/// goal / road fallback).
+pub fn chase_goal(cop: Vec3, cop_speed: f32, target: &Target) -> Option<Goal> {
+    let (h, v) = target.heading();
+    let to = target.pos - cop;
+    let u = to.normalize_or_zero();
+    let d = (to.x * to.x + to.z * to.z).sqrt();
+    let dot = h.x * u.x + h.z * u.z;
+    let limit = (v * v / 21.45792).min(80.0).max(1.0);
+    if 0.965926 < dot && d < limit {
+        let sum = v + cop_speed * 0.25;
+        let f = if 0.1 < sum { v / sum } else { sum };
+        let k = -dot * d * f;
+        let mut point = target.pos + h * k;
+        point.x += h.z * d * 0.05;
+        point.z -= h.x * d * 0.05;
+        return Some(Goal { point, dir: h, speed: (point - cop).length() / 80.0, floor: 0.0 });
+    }
+    if 80.0 < d {
+        return None;
+    }
+    Some(Goal { point: target.pos, dir: u, speed: 1.0, floor: 0.0 })
+}
+
+/// FUN_0040A508 (behaviour 6's enter): the lead +0x14, a random 5..15 m with flag 0x10 (the simulation LCG draw
+/// `rand01` in [0, 1)), else 1.
+pub fn engage_lead(flags: u32, rand01: f32) -> f32 {
+    if flags & 0x10 != 0 { rand01 * 10.0 + 5.0 } else { 1.0 }
+}
+
+/// FUN_0040A5B0 (behaviour 6, engage) for the tactics that do not need behaviour 1's race goal (a cop path has none,
+/// so flags 8 / 2 give no goal; their side-swipe tests are `alongside`). h / v = the target's heading and speed,
+/// u = the direction to it over its x-z distance d, z = the cop's z row (FUN_003FC4D8), so −h · z is h along the cop's
+/// forward.
+/// - 0x114: g = target + h·lead/2; k = h · forward, or h · z when the target is on the left (h.z·u.x − h.x·u.z > 0);
+///   coming toward the cop (h · u < 0): flag 4 stops (speed 0), 0x100 stops with g moved 2k to the side
+///   (x += 2 h.z k, z −= 2 h.x k), else speed 0.1 with the target's speed as the floor; going away: g moved 2k to the
+///   side, speed 1. Then g += h·50, or h·lead/2 with 0x10; direction h.
+/// - 1: the target's position one second ahead (+ its velocity), direction its −z, speed 1 unless h · u < −0.1.
+/// - otherwise, when h · forward < −0.1: the chase lead (g = target + h·(h·z)·d·v / (v + speed/4), 5 % of d
+///   sideways), speed min(1, |g − cop| / 5), direction h; else none.
+pub fn engage_goal(cop: Vec3, cop_speed: f32, cop_z_row: Vec3, target: &Target, flags: u32, lead: f32) -> Option<Goal> {
+    let (h, v) = target.heading();
+    let to = target.pos - cop;
+    let d = (to.x * to.x + to.z * to.z).sqrt();
+    if d <= 0.0 {
+        return None;
+    }
+    let u = to / d;
+    let hz = h.x * cop_z_row.x + h.z * cop_z_row.z;
+    let hf = -hz;
+    let hu = h.x * u.x + h.z * u.z;
+    if flags & 0x114 != 0 {
+        let mut g = target.pos + h * (lead * 0.5);
+        let k = if 0.0 < h.z * u.x - h.x * u.z { hz } else { hf };
+        let (mut speed, mut floor) = (0.0, 0.0);
+        let side = |g: &mut Vec3| {
+            g.x += 2.0 * h.z * k;
+            g.z -= 2.0 * h.x * k;
+        };
+        if hu < 0.0 {
+            if flags & 4 != 0 {
+            } else if flags & 0x100 != 0 {
+                side(&mut g);
+            } else {
+                speed = 0.1;
+                floor = v;
+            }
+        } else {
+            side(&mut g);
+            speed = 1.0;
+        }
+        g += if flags & 0x10 == 0 { h * 50.0 } else { h * (lead * 0.5) };
+        return Some(Goal { point: g, dir: h, speed, floor });
+    }
+    if flags & (8 | 2) != 0 {
+        return None;
+    }
+    if flags & 1 != 0 {
+        return Some(Goal { point: target.pos + target.vel, dir: (-target.z_row).normalize_or_zero(), speed: if -0.1 <= hu { 1.0 } else { 0.0 }, floor: 0.0 });
+    }
+    if hf < -0.1 {
+        let sum = v + cop_speed * 0.25;
+        let f = if 0.1 < sum { v / sum } else { sum };
+        let mut g = target.pos + h * (hz * d * f);
+        g.z -= h.x * d * 0.05;
+        g.x += h.z * d * 0.05;
+        let r = (g - cop).length();
+        return Some(Goal { point: g, dir: h, speed: if r < 5.0 { r * 0.2 } else { 1.0 }, floor: 0.0 });
+    }
+    None
+}
+
+/// FUN_00415438 (`wide` false) / FUN_00414FC8 (true, called with its random gate skipped): the cop is alongside the
+/// target for a side-swipe — the target at 17.88 m/s or more, |cos| of the two velocities ≥ 0.935 (and above 0.77 /
+/// 0.8 when the cop moves toward the target's far side), the speed ratio target / cop in 0.95 (0.7) .. 1.3, and the
+/// target ahead of the cop along its velocity by 0.5 .. 4 m (−3 .. 0.5 m) and to the side by 0.5 .. 3 m (0.5 .. 5 m).
+pub fn alongside(cop: Vec3, cop_vel: Vec3, target: Vec3, target_vel: Vec3, wide: bool) -> bool {
+    let (cv, tv) = (cop_vel.length(), target_vel.length());
+    if cv == 0.0 || tv < 17.88 {
+        return false;
+    }
+    let cos = (cop_vel.dot(target_vel) / cv / tv).abs();
+    let (mut px, mut pz) = (-target_vel.z, target_vel.x);
+    if px * cop.x + pz * cop.z - (px * target.x + pz * target.z) < 0.0 {
+        px = -px;
+        pz = -pz;
+    }
+    let toward = if px * cop_vel.x + pz * cop_vel.z < 0.0 { if wide { 0.8 } else { 0.77 } } else { 0.935 };
+    if cos < toward || cos < 0.935 {
+        return false;
+    }
+    let ratio = tv / cv;
+    if 1.3 < ratio || ratio < if wide { 0.7 } else { 0.95 } {
+        return false;
+    }
+    let n = (cop_vel.x * cop_vel.x + cop_vel.z * cop_vel.z).sqrt();
+    let inv = if 0.0 < n { 1.0 / n } else { 0.0 };
+    let (dx, dz) = (target.x - cop.x, target.z - cop.z);
+    let along = dx * cop_vel.x * inv + dz * cop_vel.z * inv;
+    let side = (dx * cop_vel.z * inv - dz * cop_vel.x * inv).abs();
+    if wide { -3.0 < along && along < 0.5 && 0.5 < side && side < 5.0 } else { 0.5 < along && along < 4.0 && 0.5 < side && side < 3.0 }
+}
+
 /// DAT_0061B17C as the AI callers set it around their road lookups.
 pub const ROAD_HEIGHT_TOLERANCE: f32 = 3.0;
 
@@ -318,6 +472,42 @@ mod tests {
         assert!(engage_ready(10.0, Vec3::X, Vec3::Z));
         assert!(engage_ready(100.0, Vec3::new(0.0, 0.0, -1.0), Vec3::new(0.1, 0.0, -1.0)));
         assert!(!engage_ready(100.0, Vec3::new(0.0, 0.0, -1.0), Vec3::X));
+    }
+
+    #[test]
+    fn chase_goals() {
+        // A target 50 m ahead along −z, driving away at 20 m/s: within the lead limit (18.6 m)? No, d = 50 > 18.6:
+        // aim at it directly.
+        let t = Target { pos: Vec3::new(0.0, 0.0, -50.0), vel: Vec3::new(0.0, 0.0, -20.0), z_row: Vec3::Z };
+        assert_eq!(chase_goal(Vec3::ZERO, 20.0, &t), Some(Goal { point: t.pos, dir: Vec3::new(0.0, 0.0, -1.0), speed: 1.0, floor: 0.0 }));
+        // Close behind at speed: led back along its heading by −d·v / (v + 5) and offset sideways.
+        let t = Target { pos: Vec3::new(0.0, 0.0, -10.0), vel: Vec3::new(0.0, 0.0, -20.0), z_row: Vec3::Z };
+        let g = chase_goal(Vec3::ZERO, 20.0, &t).unwrap();
+        assert!((g.point - Vec3::new(-0.5, 0.0, -2.0)).length() < 1e-4, "{:?}", g.point);
+        assert_eq!(g.dir, Vec3::new(0.0, 0.0, -1.0));
+        // Far: the route.
+        let t = Target { pos: Vec3::new(0.0, 0.0, -200.0), vel: Vec3::ZERO, z_row: Vec3::Z };
+        assert_eq!(chase_goal(Vec3::ZERO, 20.0, &t), None);
+    }
+
+    #[test]
+    fn engage_tactics() {
+        // The cop at the origin facing −z (z row +z); the target 10 m ahead, driving away along −z at 20 m/s.
+        let t = Target { pos: Vec3::new(0.0, 0.0, -10.0), vel: Vec3::new(0.0, 0.0, -20.0), z_row: Vec3::Z };
+        // Follow: one second ahead.
+        let g = engage_goal(Vec3::ZERO, 20.0, Vec3::Z, &t, 1, 1.0).unwrap();
+        assert_eq!((g.point, g.speed), (Vec3::new(0.0, 0.0, -30.0), 1.0));
+        // 0x100: moving away, aimed 50 m past the target, full speed.
+        let g = engage_goal(Vec3::ZERO, 20.0, Vec3::Z, &t, 0x120, 1.0).unwrap();
+        assert_eq!((g.point.z, g.speed), (-60.5, 1.0));
+        // Cut-offs need the race goal: none.
+        assert_eq!(engage_goal(Vec3::ZERO, 20.0, Vec3::Z, &t, 0x28, 1.0), None);
+        assert_eq!(engage_lead(0x10, 0.5), 10.0);
+        // Alongside: target 1 m ahead, 2 m to the side, same speed and heading.
+        let (v, tv) = (Vec3::new(0.0, 0.0, -20.0), Vec3::new(0.0, 0.0, -20.0));
+        assert!(alongside(Vec3::ZERO, v, Vec3::new(2.0, 0.0, -1.0), tv, false));
+        assert!(!alongside(Vec3::ZERO, v, Vec3::new(2.0, 0.0, -10.0), tv, false));
+        assert!(!alongside(Vec3::ZERO, v * 0.5, Vec3::new(2.0, 0.0, -1.0), v * 0.5, false));
     }
 
     #[test]

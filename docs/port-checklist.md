@@ -470,7 +470,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       (`hud_arrested`, GU-60). Every piece of the pursuit is now traced (opponent-ai.md "Cop pursuit states" and the
       behaviours 3..6); begun in the engine: `mc3::cop` (the watch sweep, the offence test, the state transitions, the
       engage test and the chase planner — nearest roads `RoadGraph::nearest_road`, FUN_0040EAC0's plan test, the
-      planned route driven by `ai_route` — unit-tested, not wired yet).
+      planned route driven by `ai_route`, behaviour 5's direct chase goal FUN_0040BD20, behaviour 6's engage tactics
+      FUN_0040A5B0 / FUN_0040A508 and the side-swipe tests FUN_00415438 / FUN_00414FC8 — unit-tested, not wired yet).
 - [ ] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the
       AI racers. Interim: the mirror option is taken at its reset value 2 (no options UI); every opponent has kind 0,
       the game's for racers and for cops out of pursuit (FUN_002933F0: path vt+0x30 = 0 → kind 0 / 3, checked
