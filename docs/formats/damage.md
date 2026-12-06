@@ -60,6 +60,22 @@ window check FUN_002C7648 runs in the object's per-frame update FUN_002D4E40. Po
 `Car::collide` (exported as `Damage` in the car's physics JSON); the wreck, wipeout, jolt and explosion paths are
 not.
 
+**Result flags and their handling (traced 2026-12-06).** FUN_002D41E8 fills a result record: +0 the impact, +4 the
+new damage, byte +8 *wipeout*, +9 *wreck*, +10 *explode*. Wreck: damage at MaxDamage with an impact above FatalBlow
+(or argument 6 = 0); then *explode* = (the blow is a blast, argument 7) when the impact exceeds ExplodeThreshold (+0x20)
+and the car is neither in fluid (FUN_00263588) nor already damaged out (+0x46). Wipeout: an impact above
+WipeoutThreshold (+0x18) below MaxDamage, only for two-wheelers (FUN_002C31D8; with `NonCompetitorAI` +0x5E clear the
+threshold is ×1.8 for them), also writing the model's +8 → +4 = the tune's +0xD0. Each impact also rumbles the pad
+(FUN_0045AB80, impact / 30000 · 255) or calls the car's +0x14 vt+0x24(1). FUN_002D49D8 then applies it: damage +0x24 =
++0x28 = the new damage; a wreck (unless car +0x15C bit 4) posts the mix events `gOUT` / `nOUT` (local players),
+sets car mode bit 2 (FUN_002DD890(car, 2): car +0x15C |= 2), fires the contact effect (car +0x20 vt+0x18 at the
+contact point, y ≥ 0), calls FUN_002D19F8 on the car's audio object (+0xC), rumbles 200 (or the car's +0x14
+vt+0x24(7)) and sets the delay +0x2C = DamageOutDelay (+0x30); a wipeout posts `gWIP` / `nWIP`, sets mode bit 8 and
+the delay = WipeoutDelay (+0x2C). The per-frame FUN_002D4E40 applies a pending forced wreck (+0x45: a result with
++8 / +9 set), counts +0x1C and the delay +0x2C down by the real frame time (DAT_00618E54) and, when the delay runs out,
+clears +0x46; it then runs the window check FUN_002C7648. Not traced: what the mode bits 2 / 8 do to the car (the
+arcade wrapper's special modes) and who sets +0x46 and clears the mode bits.
+
 **A hit** (FUN_002C7958, zone k, amounts a, b): a ×= 0.5, b ×= 0.35; zone k gains (a, b); for k in 9..12 both are
 then scaled by 0x6160F0 / 0x6160F4 (0.5, 0.5); the neighbours gain a fraction (clamped to 1 like every add):
 
