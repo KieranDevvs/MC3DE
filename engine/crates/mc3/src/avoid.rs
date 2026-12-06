@@ -1,0 +1,397 @@
+//! The opponents' obstacle avoidance (opponent-ai.md "Obstacle avoidance"): the collection FUN_00406028, the sweep
+//! test FUN_004FE270, the box corners FUN_004FE670, the segment test FUN_004076D8 and the goal choice FUN_00404FE8
+//! with its scoring FUN_00405888.
+//!
+//! Interim (GU-54): overlapping candidates are not merged (FUN_00406E78), trucks are not split into cab and trailer
+//! boxes (FUN_00407258), the wall penalty (the corridor's vt+0x18, FUN_005AB230) is 0, and the object grid's origin is
+//! the caller's.
+
+use glam::Vec3;
+
+/// A grid object as the AI sees it (traffic.md "Other grid objects"): vt+0x0C's position and z row, vt+0x10's
+/// velocity, vt+0x14's (radius, half width, half length) and vt+0x20's type.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Obstacle {
+    pub pos: Vec3,
+    pub z_row: Vec3,
+    pub vel: Vec3,
+    pub half_width: f32,
+    pub half_length: f32,
+    pub radius: f32,
+    pub kind: u8,
+}
+
+/// The racer's view for one avoidance pass.
+pub struct Racer<'a> {
+    /// The car matrix's position and z row (the car's rear direction).
+    pub pos: Vec3,
+    pub z_row: Vec3,
+    /// +0xDC (velocity) and +0xEC (the smoothed heading).
+    pub vel: Vec3,
+    pub heading: Vec3,
+    /// +0x90 / +0x94: half the bound's width and length.
+    pub half_width: f32,
+    pub half_length: f32,
+    /// The path's goal (path +0xA8).
+    pub goal: Vec3,
+    /// +0x104 / +0x194: the last curve's 12 points and unit directions (FUN_00418870).
+    pub pts: &'a [Vec3; 12],
+    pub dirs: &'a [Vec3; 12],
+    /// The navigator's flag (spline +0xF8): the curve-offset test replaces the sweep hit for obstacles.
+    pub nav_flag: bool,
+}
+
+/// FUN_004FE270(L, w, obj, P, s, v): (hit, the time t when it was written).
+pub fn sweep(l: f32, w: f32, ob: &Obstacle, p: Vec3, s: Vec3, v: Vec3) -> (bool, Option<f32>) {
+    let c = s.dot(ob.z_row).abs().clamp(0.0, 1.0);
+    let k = if 0.0 < 1.0 - c * c { (1.0 - c * c).sqrt() } else { 0.0 };
+    let (hw, hl) = (ob.half_width, ob.half_length);
+    let e = c * hl + k * hw;
+    let d = ob.pos - p;
+    let dist = d.length();
+    if dist <= 0.0 {
+        return (false, None);
+    }
+    let u = (v.dot(d) - ob.vel.dot(d)) / dist;
+    if u <= 0.0 {
+        return (false, None);
+    }
+    let t = ((dist - 2.5) / u).clamp(0.0, 1.0);
+    let (dx, dy, dz) = (d.x + t * ob.vel.x, d.y + t * ob.vel.y, d.z + t * ob.vel.z);
+    if 5.0 < dy.abs() || dx * s.x + dz * s.z < 1.0 - e {
+        return (false, Some(t));
+    }
+    let reach = e + l;
+    if reach * reach < dx * dx + dz * dz {
+        return (false, Some(t));
+    }
+    ((dz * s.x - dx * s.z).abs() <= w + c * hw + k * hl, Some(t))
+}
+
+/// FUN_004FE670(t, w, obj, s): the box corners at time t grown by w: (−n side near, far, +n side near, far).
+pub fn corners(t: f32, w: f32, ob: &Obstacle, s: Vec3) -> [Vec3; 4] {
+    let c = s.dot(ob.z_row).abs().clamp(0.0, 1.0);
+    let k = if 0.0 < 1.0 - c * c { (1.0 - c * c).sqrt() } else { 0.0 };
+    let along = c * ob.half_length + k * ob.half_width;
+    let side = w + c * ob.half_width + k * ob.half_length;
+    let a = s * along;
+    let b = Vec3::new(-s.z, 0.0, s.x) * side;
+    let base = ob.pos + ob.vel * t;
+    [base - a - b, base + a - b, base - a + b, base + a + b]
+}
+
+/// FUN_00404B48: the nearest curve point (3-D).
+pub fn nearest(pts: &[Vec3; 12], p: Vec3) -> usize {
+    let mut best = (f32::MAX, 0);
+    for (i, q) in pts.iter().enumerate() {
+        let d = (p - *q).length_squared();
+        if d < best.0 {
+            best = (d, i);
+        }
+    }
+    best.1
+}
+
+/// FUN_00404E78: the signed distance of `p` from the curve: the x / z distance to points 0..9, the distance to the
+/// lines through points 10 / 11 along their directions (FUN_0023A590); positive when `p` is on the side where
+/// (p − point) × dir (x / z) ≤ 0.
+pub fn curve_offset(pts: &[Vec3; 12], dirs: &[Vec3; 12], p: Vec3) -> f32 {
+    let (mut best, mut left) = (f32::MAX, false);
+    for i in 0..11 {
+        let (q, d) = (pts[i], dirs[i]);
+        let dist2 = if i < 10 {
+            (p.x - q.x).powi(2) + (p.z - q.z).powi(2)
+        } else {
+            let l2 = d.length_squared();
+            let t = if l2 == 0.0 { 0.0 } else { -(q - p).dot(d) / l2 };
+            (q + d * t - p).length_squared()
+        };
+        if dist2 < best {
+            left = p.x * d.z - p.z * d.x <= q.x * d.z - q.z * d.x;
+            best = dist2;
+        }
+    }
+    let r = if 0.0 < best { best.sqrt() } else { 0.0 };
+    if left { r } else { -r }
+}
+
+/// FUN_004076D8(w, A, B, skip): the first obstacle (but `skip`) that the segment A → B sweeps into, with the racer's
+/// velocity.
+pub fn blocker(w: f32, obstacles: &[(Obstacle, f32)], a: Vec3, b: Vec3, vel: Vec3, skip: Option<usize>) -> Option<usize> {
+    let d = b - a;
+    let l = d.length();
+    if l < 1e-6 {
+        return None;
+    }
+    let s = d / l;
+    obstacles.iter().enumerate().find(|(j, (ob, _))| Some(*j) != skip && sweep(l, w, ob, a, s, vel).0).map(|(j, _)| j)
+}
+
+/// FUN_00406028 after the grid query: the obstacles (with their times) from the candidates `nearby` (the 3 × 3 grid
+/// cells' objects other than the racer itself).
+pub fn collect(r: &Racer, nearby: &[Obstacle]) -> Vec<(Obstacle, f32)> {
+    let speed = r.vel.length();
+    let sweep_v = r.dirs[0] * ((speed + 1.0) * 2.0);
+    let len = sweep_v.length();
+    if len < 1.0 {
+        return Vec::new();
+    }
+    let l = len.clamp(20.0, 80.0);
+    let s = sweep_v / len;
+    let front = r.pos - r.z_row * r.half_length;
+    let mut cands: Vec<Obstacle> = nearby.iter().filter(|ob| ob.kind != 4 && sweep(l, 10.0, ob, front, s, r.vel).0).take(24).copied().collect();
+    // FUN_00430DA0 with FUN_00405F20: nearest the car first; at most 10.
+    if 2 <= cands.len() {
+        cands.sort_by(|a, b| (a.pos - r.pos).length_squared().total_cmp(&(b.pos - r.pos).length_squared()));
+        cands.truncate(10);
+    }
+    let mut out = Vec::new();
+    for ob in cands {
+        if 8 < out.len() {
+            break;
+        }
+        if (r.goal - ob.pos).length_squared() < 16.0 {
+            continue;
+        }
+        let rel = r.vel - ob.vel;
+        if rel.dot(r.vel) < -0.1 || 2.0 * rel.length() < (front - ob.pos).length() {
+            continue;
+        }
+        let (hit, t) = sweep(l, r.half_width + 0.4, &ob, front, s, r.vel);
+        // The time slot keeps its previous value when the test returns before writing it: 0 here.
+        let t = t.unwrap_or(0.0);
+        let keep = if r.nav_flag {
+            curve_offset(r.pts, r.dirs, ob.pos + ob.vel * t).abs() <= ob.radius + 1.0
+        } else {
+            hit
+        };
+        if keep {
+            out.push((ob, t));
+        }
+    }
+    out
+}
+
+/// FUN_00404BD8 (`right` false) / FUN_00404D28: a side's near point is unusable (replaced by its far point).
+fn bad_near(car: Vec3, near: Vec3, far: Vec3, right: bool) -> bool {
+    if (car - near).length_squared() < 1.0 {
+        return true;
+    }
+    let u = (far - car).normalize_or_zero();
+    let a = near - car;
+    let cross = u.z * a.x - u.x * a.z;
+    let side_bad = if right { -0.1 < cross } else { cross < 0.1 };
+    side_bad || u.dot(a) < 0.0
+}
+
+struct Scorer<'a> {
+    r: &'a Racer<'a>,
+    obs: &'a [(Obstacle, f32)],
+    /// The corner tables 0x6D50A8 / 0x6D5120 / 0x6D5198 / 0x6D5210 per obstacle.
+    sides: Vec<[Vec3; 4]>,
+    /// 0x6D5488: the clear-segment cache per (from obstacle, to obstacle).
+    cache: [[u8; 10]; 10],
+    depth: i32,
+    best: f32,
+    first: Vec3,
+    chosen: Option<Vec3>,
+}
+
+impl Scorer<'_> {
+    /// FUN_00405888(cost, from, dir, i, p, q, left).
+    #[allow(clippy::too_many_arguments)]
+    fn score(&mut self, mut cost: f32, from: Vec3, dir: Vec3, i: usize, p: Vec3, q: Vec3, left: bool) {
+        let rel = p - from;
+        if dir.x * rel.x + dir.z * rel.z < 0.0 {
+            return;
+        }
+        let d = if rel.length_squared() < 0.001 { dir } else { rel.normalize() };
+        cost += (dir.z * d.x - dir.x * d.z).abs();
+        if self.best != f32::MAX && self.best < cost {
+            return;
+        }
+        let w = self.r.half_width;
+        let blocked = blocker(w, self.obs, q, self.r.goal, self.r.vel, None).is_some();
+        if blocked && self.depth <= 3 && i + 1 < self.obs.len() {
+            self.depth += 1;
+            for j in i + 1..self.obs.len() {
+                if d.dot(self.obs[j].0.pos - from) <= 0.0 {
+                    continue;
+                }
+                let [a, b, c, e] = self.sides[j];
+                let (done, ok_a, ok_c) = if left { (1, 2, 4) } else { (0x10, 0x20, 0x40) };
+                if self.cache[i][j] & done == 0 {
+                    let wn = w + 0.4;
+                    if blocker(wn, self.obs, q, a, self.r.vel, None).is_none() {
+                        self.cache[i][j] |= ok_a;
+                    }
+                    if blocker(wn, self.obs, q, c, self.r.vel, None).is_none() {
+                        self.cache[i][j] |= ok_c;
+                    }
+                    self.cache[i][j] |= done;
+                }
+                if self.cache[i][j] & ok_a != 0 {
+                    self.score(cost, q, d, j, a, b, true);
+                }
+                if self.cache[i][j] & ok_c != 0 {
+                    self.score(cost, q, d, j, c, e, false);
+                }
+            }
+            self.depth -= 1;
+            return;
+        }
+        let g = self.r.goal - q;
+        if 0.001 <= g.length_squared() {
+            let g = g.normalize();
+            cost += (d.z * g.x - d.x * g.z).abs() + if blocked { 1.0 } else { 0.0 };
+        }
+        if cost < self.best {
+            self.best = cost;
+            self.chosen = Some(self.first);
+        }
+    }
+}
+
+/// FUN_00404FE8: a goal round the obstacles: the chosen point and its direction (the curve direction at its
+/// nearest curve point), or None to keep the goal.
+pub fn choose(r: &Racer, obs: &[(Obstacle, f32)]) -> Option<(Vec3, Vec3)> {
+    if obs.is_empty() {
+        return None;
+    }
+    let car = r.pos;
+    let w = r.half_width + 0.3;
+    let sides: Vec<[Vec3; 4]> = obs
+        .iter()
+        .map(|(ob, t)| {
+            let [mut a, mut b, mut c, mut d] = corners(*t, w, ob, r.dirs[nearest(r.pts, ob.pos)]);
+            if bad_near(car, a, b, false) {
+                if (car - b).length_squared() < 3.0 {
+                    b = car + r.heading * 3.0;
+                }
+                a = b;
+            }
+            if bad_near(car, c, d, true) {
+                if (car - d).length_squared() < 3.0 {
+                    d = car + r.heading * 3.0;
+                }
+                c = d;
+            }
+            [a, b, c, d]
+        })
+        .collect();
+    let mut sc = Scorer { r, obs, sides, cache: [[0; 10]; 10], depth: 0, best: f32::MAX, first: Vec3::ZERO, chosen: None };
+    let wn = r.half_width + 0.4;
+    let d0 = r.dirs[0];
+    for i in 0..obs.len() {
+        for side in 0..2 {
+            let [a, b, c, d] = sc.sides[i];
+            let (mut p, mut q) = if side == 0 { (a, b) } else { (c, d) };
+            // The wall penalty (the corridor's vt+0x18) is taken as 0 (GU-54).
+            let mut pen = 0.0;
+            if r.nav_flag {
+                let off = curve_offset(r.pts, r.dirs, p).abs();
+                if 1.0 < off {
+                    pen += (off - 1.0) * 0.5;
+                }
+            }
+            let rel = p - car;
+            if !(0.0 < d0.x * rel.x + d0.z * rel.z && 9.0 < (car - q).length_squared()) {
+                continue;
+            }
+            let ni = nearest(r.pts, p);
+            let e = p - r.pts[ni];
+            let mut cross = r.dirs[ni].z * e.x - r.dirs[ni].x * e.z;
+            if 0 < side {
+                cross = -cross;
+            }
+            let mut replaced = false;
+            if cross < 0.0 && blocker(wn, obs, car, r.pts[ni], r.vel, Some(i)).is_none() {
+                replaced = true;
+                p = r.pts[ni];
+                q = p;
+            }
+            if replaced || blocker(wn, obs, car, p, r.vel, Some(i)).is_none() {
+                sc.first = p;
+                sc.score(pen, car, r.heading, i, p, q, side == 0);
+            }
+        }
+    }
+    sc.chosen.map(|g| (g, r.dirs[nearest(r.pts, g)]))
+}
+
+/// FUN_004FF5B0 on the 20 m grid (FUN_004FEE50) with origin `origin` (x / z): is `other` in the 3 × 3 cells the
+/// racer at `at` looks at with heading `h` (the window shifted one cell toward a heading component beyond ±0.5)?
+pub fn in_window(origin: (f32, f32), at: Vec3, h: Vec3, other: Vec3) -> bool {
+    let cell = |p: Vec3| (((p.x - origin.0) / 20.0) as i32, ((p.z - origin.1) / 20.0) as i32);
+    let (cx, cz) = cell(at);
+    let start = |c: i32, d: f32| if d < -0.5 { c - 2 } else if 0.5 < d { c } else { c - 1 };
+    let (x0, z0) = (start(cx, h.x), start(cz, h.z));
+    let (ox, oz) = cell(other);
+    (x0..=x0 + 2).contains(&ox) && (z0..=z0 + 2).contains(&oz)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn car(pos: Vec3, vel: Vec3) -> Obstacle {
+        Obstacle { pos, z_row: Vec3::Z, vel, half_width: 0.9, half_length: 2.1, radius: 2.3, kind: 0 }
+    }
+
+    #[test]
+    fn sweep_hits_a_car_ahead_and_misses_one_aside() {
+        let s = Vec3::new(0.0, 0.0, -1.0);
+        let v = s * 20.0;
+        let (hit, t) = sweep(40.0, 1.3, &car(Vec3::new(0.0, 0.0, -20.0), Vec3::ZERO), Vec3::ZERO, s, v);
+        assert!(hit);
+        assert!((t.unwrap() - 0.875).abs() < 1e-5, "{t:?}");
+        assert!(!sweep(40.0, 1.3, &car(Vec3::new(6.0, 0.0, -20.0), Vec3::ZERO), Vec3::ZERO, s, v).0);
+        // Moving away faster: no closing speed.
+        assert_eq!(sweep(40.0, 1.3, &car(Vec3::new(0.0, 0.0, -20.0), v * 2.0), Vec3::ZERO, s, v), (false, None));
+    }
+
+    #[test]
+    fn corners_grow_the_box_across_the_sweep() {
+        let [a, b, c, d] = corners(0.0, 1.0, &car(Vec3::new(0.0, 0.0, -20.0), Vec3::ZERO), Vec3::new(0.0, 0.0, -1.0));
+        // Along s (−z) the half length 2.1; across n = (1, 0, 0) the half width 0.9 + 1.
+        assert!((a - Vec3::new(-1.9, 0.0, -17.9)).length() < 1e-5, "{a}");
+        assert!((b - Vec3::new(-1.9, 0.0, -22.1)).length() < 1e-5, "{b}");
+        assert!((c - Vec3::new(1.9, 0.0, -17.9)).length() < 1e-5, "{c}");
+        assert!((d - Vec3::new(1.9, 0.0, -22.1)).length() < 1e-5, "{d}");
+    }
+
+    #[test]
+    fn goal_moves_round_a_car_in_the_way() {
+        let pts: [Vec3; 12] = std::array::from_fn(|i| Vec3::new(0.0, 0.5, -(i as f32) * 5.0));
+        let dirs = [Vec3::new(0.0, 0.0, -1.0); 12];
+        let r = Racer {
+            pos: Vec3::ZERO,
+            z_row: Vec3::Z,
+            vel: Vec3::new(0.0, 0.0, -20.0),
+            heading: Vec3::new(0.0, 0.0, -1.0),
+            half_width: 0.9,
+            half_length: 2.1,
+            goal: Vec3::new(0.0, 0.0, -60.0),
+            pts: &pts,
+            dirs: &dirs,
+            nav_flag: true,
+        };
+        let obs = collect(&r, &[car(Vec3::new(0.0, 0.0, -25.0), Vec3::ZERO)]);
+        assert_eq!(obs.len(), 1);
+        let (g, dir) = choose(&r, &obs).expect("a way round");
+        // A corner beside the car, about 2.1 m to one side (0.9 + 0.3 + 0.9), on the near end.
+        assert!((g.x.abs() - 2.1).abs() < 1e-4 && (g.z - -22.9).abs() < 0.2, "{g}");
+        assert_eq!(dir, Vec3::new(0.0, 0.0, -1.0));
+        // Nothing near: the goal stays.
+        assert!(collect(&r, &[car(Vec3::new(30.0, 0.0, -25.0), Vec3::ZERO)]).is_empty());
+    }
+
+    #[test]
+    fn grid_window_follows_the_heading() {
+        let o = (0.0, 0.0);
+        let at = Vec3::new(50.0, 0.0, 50.0);
+        assert!(in_window(o, at, Vec3::new(0.0, 0.0, 1.0), Vec3::new(30.0, 0.0, 70.0)));
+        assert!(!in_window(o, at, Vec3::new(0.0, 0.0, -1.0), Vec3::new(50.0, 0.0, 70.0)));
+        assert!(in_window(o, at, Vec3::new(1.0, 0.0, 0.0), Vec3::new(95.0, 0.0, 50.0)));
+    }
+}

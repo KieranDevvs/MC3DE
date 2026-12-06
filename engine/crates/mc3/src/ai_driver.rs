@@ -396,6 +396,26 @@ pub fn curve(from: Vec3, to: Vec3, dir: Vec3) -> (Vec3, [Vec3; 12]) {
     (tangent, pts)
 }
 
+/// FUN_00418870's directions (racer +0x194): the start direction, then unit(3s²·a + 2s·b) at s = i / 11.
+pub fn curve_dirs(from: Vec3, to: Vec3, dir: Vec3) -> [Vec3; 12] {
+    let mut n = to - from;
+    let len = n.length();
+    let mut t = Vec3::ZERO;
+    if 1.0 < len {
+        n /= len;
+        let k = len * 0.02;
+        t = dir * ((k * std::f32::consts::E * (-k).exp() + 0.25) * 1.25 * len);
+    }
+    let a = n * (-2.0 * len) + t;
+    let b = n * (3.0 * len) - t;
+    let mut dirs = [curve(from, to, dir).0; 12];
+    for (i, d) in dirs.iter_mut().enumerate().skip(1) {
+        let s = i as f32 / 11.0;
+        *d = (a * (3.0 * s * s) + b * (2.0 * s)).normalize_or_zero();
+    }
+    dirs
+}
+
 /// FUN_00404778 with FUN_00404700: the speed for a heading change θ = acos(|car z (xz) · tangent|):
 /// coefficient · √(|18 / θ| / 5.34) mph → m/s, at most 111.76 m/s.
 pub fn corner_speed(z_row: Vec3, tangent: Vec3, tune: &AiTune) -> f32 {

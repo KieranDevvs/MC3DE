@@ -484,12 +484,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       dropped waypoint by each advance FUN_00419C30 and cleared by the reset 0x41913C, as ported, resolved 2026-12-06); the
       planner keeps 32 waypoints queued instead of its three segment slots; `RedoStartCutOnLap`, the other
       behaviours (stop, pre-race path, personality, stuck) and the route-less fallback (the next checkpoint) are not
-      the game's; no obstacle avoidance yet (FUN_00406028 /
-      FUN_00404FE8 traced 2026-12-06, opponent-ai.md "Obstacle avoidance"; the object grid is 20 m cells from the
-      city root's +0x250 box clamped to +0x238 / +0x244 and grown along its diagonal (FUN_004FEB48), +0x250 not
-      exported; diagnosed 2026-12-06: Bucktown racers at ~19 m/s stop dead near (−468, 476) against other cars
-      and sit at full throttle until the stall respawn; the stuck reaction FUN_003FD3F0 is the powerup use, idle
-      without powerups, so the respawn is the game's answer too) or blocked test (FUN_00403938); no +0xD4 / +0xD8 speed scale; stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
+      the game's; obstacle avoidance ported 2026-12-06 (`avoid.rs`: FUN_00406028 / FUN_004FE270 / FUN_004FE670 /
+      FUN_004076D8 / FUN_00404FE8 / FUN_00405888, opponent-ai.md "Obstacle avoidance"; Bucktown respawns 27 → 22 over
+      6200 frames) with interims: the grid's members are the player, the opponents and the trains (traffic cars not
+      entered; trains at rest; the opponents' grid type taken as 1), the grid origin is the city bounds' minimum
+      (FUN_004FEB48 uses the root's +0x250 box, not exported), overlapping candidates are not merged (FUN_00406E78),
+      trucks are not split (FUN_00407258), the wall penalty (corridor vt+0x18, FUN_005AB230) is 0, the racer heading
+      +0xEC is the levelled −z row (no steer turn or 1 % velocity blend), and a time slot the sweep did not write is 0;
+      the stuck reaction FUN_003FD3F0 is the powerup use, idle without powerups or blocked test (FUN_00403938); no +0xD4 / +0xD8 speed scale; stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
       first waypoint (−507, 437) from about 100 m away fail the turn near (−580, 365), spin at full lock and miss the
       ~9 s timeout, 0.09 s per metre), which the ported stall respawn (FUN_0040E2B8 /
       FUN_004193F0) resolves out of the player's sight (placed by FUN_002DD2B8, `Car::place_on_ground`, through FUN_003FC5B0, which

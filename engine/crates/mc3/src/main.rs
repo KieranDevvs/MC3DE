@@ -23,6 +23,7 @@
 
 mod ability;
 mod ai_driver;
+mod avoid;
 mod ai_route;
 mod corridor;
 mod audio_mix;
@@ -983,7 +984,7 @@ impl Game {
                                 if route.is_none() && !cop {
                                     log::warn!("opponent {vp}: no route; heading for the checkpoints");
                                 }
-                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, class, id: game.opponents.len() });
+                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, class, id: game.opponents.len(), curve: None });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -1665,6 +1666,22 @@ impl Game {
             };
             let time = self.race.as_ref().map_or(0.0, |(_, c)| c.time);
             let player_pos = world.physics.bodies[car.chassis].translation();
+            // The object grid's members this step (DAT_0061B164): the player (type 0), the opponents and the train
+            // carriages (type 5, at rest here); traffic cars are not entered yet (GU-54). The grid's origin is the
+            // city bounds' minimum (GU-54: FUN_004FEB48 uses the root's +0x250 box, not exported).
+            let avoid_grid = {
+                let ob = |c: &Car, kind: u8| {
+                    let m = c.pose(world);
+                    let (half_width, half_length, radius) = c.bound_extents().unwrap_or((0.0, 0.0, 1.0));
+                    avoid::Obstacle { pos: m.w_axis.truncate(), z_row: m.z_axis.truncate(), vel: world.physics.bodies[c.chassis].linvel(), half_width, half_length, radius, kind }
+                };
+                let mut objects = vec![(None, ob(car, 0))];
+                objects.extend(self.opponents.iter().map(|o| (Some(o.id), ob(&o.car, 1))));
+                if let Some(tr) = &self.trains {
+                    objects.extend(tr.obstacles().into_iter().map(|t| (None, avoid::Obstacle { pos: t.position, z_row: -t.forward, vel: Vec3::ZERO, half_width: t.half_width, half_length: t.half_length, radius: t.radius, kind: 5 })));
+                }
+                AvoidGrid { origin: self.city.city_bounds.map_or((0.0, 0.0), |b| (b[0], b[2])), objects }
+            };
             for o in &mut self.opponents {
                 // The AI checkpoint tests (FUN_003F4590 / FUN_003F47D8) at the car's matrix position.
                 let at = o.car.pose(world).w_axis.truncate();
@@ -1679,7 +1696,7 @@ impl Game {
                 };
                 // A cop record in its watch state (path state 1, FUN_003FA660) runs no route update and stays put; the
                 // pursuit states (FUN_00411570) are not ported (GU-63).
-                let ai = if held || o.cop || o.progress.racer.finished.is_some() { None } else { o.drive(world, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT) };
+                let ai = if held || o.cop || o.progress.racer.finished.is_some() { None } else { o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT) };
                 // FUN_0040E2B8 / FUN_004193F0: a stalled racer out of the players' sight respawns on its route, the
                 // ground found from 100 m down to −30 m and the car set 1 m above it, placed by FUN_002DD2B8
                 // (`Car::place_on_ground`).
@@ -2941,8 +2958,16 @@ struct OpponentCar {
     cop: bool,
     /// The car's vehicle class (`vehicle.lst`), None when unknown.
     class: Option<usize>,
-    /// Its index among the race's opponents (for the logs).
+    /// Its index among the race's opponents (for the logs and the avoidance).
     id: usize,
+    /// The last curve's points and directions (racer +0x104 / +0x194).
+    curve: Option<([Vec3; 12], [Vec3; 12])>,
+}
+
+/// The object grid's members for the opponents' avoidance: (opponent id, object), and the grid origin (x, z).
+struct AvoidGrid {
+    origin: (f32, f32),
+    objects: Vec<(Option<usize>, avoid::Obstacle)>,
 }
 
 /// One opponent's navigator state.
@@ -2959,7 +2984,7 @@ impl OpponentCar {
     /// checkpoint of its own record (the AI checkpoint tests with the wide flag), passed toward the one after. The
     /// target speed is the racer's corner speed (FUN_00404778) for the curve's start direction (FUN_00418870),
     /// without the +0xD4 / +0xD8 scale; the throttle cap is the rubber band (FUN_003FA988) for `lead`.
-    fn drive(&mut self, world: &vehicle::World, graph: Option<&mc3_assets::roadgraph::RoadGraph>, clock: f32, rand: &mut dyn FnMut() -> f32, lead: f32, dt: f32) -> Option<ai_driver::Output> {
+    fn drive(&mut self, world: &vehicle::World, grid: &AvoidGrid, graph: Option<&mc3_assets::roadgraph::RoadGraph>, clock: f32, rand: &mut dyn FnMut() -> f32, lead: f32, dt: f32) -> Option<ai_driver::Output> {
         let sim = self.car.sim.as_ref()?;
         let tune = sim.tune.ai.unwrap_or_default();
         let pose = self.car.pose(world);
@@ -3038,9 +3063,44 @@ impl OpponentCar {
             speed: sim.speed,
             rear_wheel_z: sim.wheels.get(2).map_or(0.0, |w| w.mount.z),
         };
+        // FUN_00403450 mode 0: the obstacles (FUN_00406028) from the last curve (+0x104 / +0x194), then this frame's
+        // curve and target speed, then the goal moved round them (FUN_00404FE8, the race path not special): the
+        // speed becomes min(√(v² + 1.78816 · the x / z distance moved), the corner speed of the new curve).
+        let (half_width, half_length, _) = self.car.bound_extents().unwrap_or((0.0, 0.0, 1.0));
+        let z_row = pose.z_axis.truncate();
+        let heading = Vec3::new(-z_row.x, 0.0, -z_row.z).normalize_or_zero();
+        let obstacles = match &self.curve {
+            Some((pts, dirs)) => {
+                let nearby: Vec<avoid::Obstacle> = grid
+                    .objects
+                    .iter()
+                    .filter(|(id, ob)| *id != Some(self.id) && avoid::in_window(grid.origin, pos, heading, ob.pos))
+                    .map(|(_, ob)| *ob)
+                    .collect();
+                let r = avoid::Racer { pos, z_row, vel: body.linvel(), heading, half_width, half_length, goal: at, pts, dirs, nav_flag: self.nav.is_some() };
+                let obs = avoid::collect(&r, &nearby);
+                Some((obs, *pts, *dirs))
+            }
+            None => None,
+        };
+        let (tangent, pts) = ai_driver::curve(pos, at, dir);
+        self.curve = Some((pts, ai_driver::curve_dirs(pos, at, dir)));
+        let mut speed = ai_driver::corner_speed(view.z_row, tangent, &tune);
+        let (mut at, mut dir) = (at, dir);
+        if let Some((obs, pts, dirs)) = obstacles {
+            let r = avoid::Racer { pos, z_row, vel: body.linvel(), heading, half_width, half_length, goal: at, pts: &pts, dirs: &dirs, nav_flag: self.nav.is_some() };
+            if let Some((g, gd)) = avoid::choose(&r, &obs) {
+                let moved = ((g.x - at.x).powi(2) + (g.z - at.z).powi(2)).sqrt();
+                let v = (speed * speed + moved * 1.78816).sqrt();
+                at = g;
+                dir = gd;
+                let (t2, _) = ai_driver::curve(pos, at, dir);
+                speed = v.min(ai_driver::corner_speed(view.z_row, t2, &tune));
+                log::debug!("opponent {} avoids {} obstacles: goal ({:.0}, {:.0})", self.id, obs.len(), at.x, at.z);
+            }
+        }
         self.driver.goal = ai_driver::Goal { pos: at, dir, ..Default::default() };
-        let (tangent, _) = ai_driver::curve(pos, at, dir);
-        self.driver.target_speed = ai_driver::corner_speed(view.z_row, tangent, &tune);
+        self.driver.target_speed = speed;
         self.driver.set_cap(self.rubber_band.cap(view.velocity.length(), lead));
         let out = self.driver.update(&view, &tune, dt);
         let wn = self.route.as_ref().map_or(0, |r| r.window.waypoints.len());
