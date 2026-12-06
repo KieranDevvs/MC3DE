@@ -157,7 +157,7 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
 
   | Key | Meaning |
   |---|---|
-  | `RimSize0/1` | rim diameter, inches (12-28) |
+  | `RimSize0/1` | rim size 12-28 (`rim_12`..`rim_28`; diameter (RimSize + 3) · 0.0254 m, DAT_00669A10) |
   | `TireMdlIdx` | tyre model 0-10 (`bfghrch_blk/wo/rl/wl/ww/ws`, `falken_blk`, `nitto_blk`, `pirelli_blk/wo/ws`) |
   | `TireProfile0/1` | sidewall 0-7; `tire.ppf` slot = `TireMdlIdx * 8 + TireProfile` (inner/outer radius 0.42 .. 0.83) |
   | `TireWidth0/1` | width index 0-8 → 0.195 + 0.02n m (DAT_00619A18 via FUN_004AFAB0; UI names `tw_195`..`tw_355` at 0x669BD8, "195 mm Tire Width"...; 350Z 1/2 = 215/235 mm) |
@@ -168,7 +168,7 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
   radial rows are multiplied by the profile's rim-to-tyre ratio (FUN_002CA708 → DAT_00669840; 0x3046EC left,
   0x30591C right), and the brake (+0xD0) scaled by min(rim inches, cap) × 0.0254. The rim meshes are normalised like
   the tyres (radius 0.5, width 0.5, centred), so the rim shares the tyre's centre and width and its diameter is
-  diameter × ratio = `RimSize` inches × 0.0254. The export does this for cars. On bikes (+0xE4 set) the same draw multiplies the joint's x row by 0.89 × 4v for tyre
+  diameter × ratio = (`RimSize` + 3) × 0.0254 (DAT_00669A10). The export does this for cars. On bikes (+0xE4 set) the same draw multiplies the joint's x row by 0.89 × 4v for tyre
   and rim (v = +0x24 of the object at record +0x40 of model +0xDC → +8, by the wheel's bone index; model = pack root
   +0x08) and the rim's radial rows by 0.85 (chopper, class 5) or 0.7, constants the car setup stores at vehicle
   +0x11D0..+0x11D8 (0x2C59E8).
@@ -223,12 +223,14 @@ The car setup (0x2C6764..0x2C6854) stores per axle, from the carcfg:
 - the profile (+0x11B8 / +0x11BC) = TireProfile, or, when it is −1, the profile whose rim/diameter ratio best fits
   the wheel diameter (FUN_004AF8C0 / FUN_004AF900; no shipped carcfg uses −1);
 - the diameter (+0x12D8 / +0x12D0) = FUN_004AF978(RimSize, profile) = DAT_00669A10[RimSize − 12] /
-  DAT_00669840[profile], i.e. the rim diameter (inches · 0.0254) over the profile's rim-to-tyre ratio (0.4155,
+  DAT_00669840[profile], i.e. the rim diameter over the profile's rim-to-tyre ratio; the rim table (beside the UI
+  names `rim_12`..`rim_28`) starts at 0.381 m, so the rim is (RimSize + 3) · 0.0254 m (corrected 2026-12-06; the
+  export used RimSize · 0.0254 before) (ratios 0.4155,
   0.4758, 0.5389, 0.6, 0.66, 0.725, 0.782, 0.83; the tire.ppf slots' inner / outer ratios).
 
 The car draw (0x2F864C) scales the tyre model by (2 · width, diameter, diameter): the tire.ppf models are 0.5 m
 wide and 1 m across, so the tyre's inner opening lands exactly on the rim (350Z 18" with profile 6: 0.585 m
-across). `CarConfig.TyreWidth` / `TyreDiameter`, used by `ModelLoader` for the car's tyres. FUN_00301398 uses the
+across; with the corrected rim table 0.682 m). `CarConfig.TyreWidth` / `TyreDiameter`, used by `ModelLoader` for the car's tyres. FUN_00301398 uses the
 width for a wheel-arch clearance offset (half the width beyond the car part's +0x314 → +0x1C / +0x20 limits).
 
 ### Bikes (V-09)

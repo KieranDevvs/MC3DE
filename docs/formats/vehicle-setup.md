@@ -210,6 +210,50 @@ right front, whl2 left rear, whl3 right rear. The stores to M+0x3824 themselves 
 scan. The radius written here is replaced by the wheel reset
 FUN_00267A80 (+0x10C = WheelFront/Back +0x04, +0x110 = +0x08, +0x118 = SuspensionOffset) when the car resets.
 
+## 2.7.1 Carcfg wheel settings (FUN_002E01F8, FUN_002E3C08)
+
+Every owner update (FUN_002C35F8, 0x2C4258) FUN_002E01F8(car tune = car +0xB4, carcfg, model) writes the car's own
+front / rear wheel tunes (+0x54 / +0x58) from the customisation, axle 0 = front:
+- +0x04 radius = ½ · FUN_004AF860: the tyre diameter DAT_00669A10[RimSize − 12] / DAT_00669840[TireProfile]
+  (rim table: `rim_12`..`rim_28` → 0.381 .. 0.7874 m, i.e. (RimSize + 3) · 0.0254; TireProfile −1 picks the profile
+  whose ratio is nearest rim / model diameter, FUN_004AF900, the first local minimum over 0..7);
+- +0x08 (wheel +0x110) = DAT_00619A18[TireWidth] (0.195 .. 0.355);
+- +0x48 SuspensionOffset (wheel +0x118) = DAT_00669B48[RideHeight] (`rh_0`, `rh_100`..`rh_800` = 0, −0.025 ..
+  −0.15; `rh+600`..`rh+100` = 0.125 .. 0.025).
+
+The model's wheel diameter FUN_002CA730(model, axle) = 2 · the wheel bone record's +0x14 (the bone's height; model
++0x1804 → +0x14 → +0x3824 front-left / +0x3828 rear-left), −0.3 without one.
+
+When the carcfg changes (the wrapper's config +4 bit 0x80, cleared there), the re-apply FUN_002E2290 (tune blend),
+FUN_002E01F8, FUN_002C31F0 (axle / drivetrain factors from the tyre widths and TireOffset, model +0x12CC..+0x12E0)
+and then FUN_002E3C08: the hydraulics' usable flag (car +0x18C +0x0C = carcfg +0x60 `HydraulicsState1`) and the air
+suspension's (+0x188 +0x0C = +0x5F `HydraulicsState0`, which also scales the front wheel tune +0x24 by 0.66); each
+wheel's offset (FUN_002683D0: travel +0x150 += new − old, +0x118 = new), +0x10C = tune +0x04, +0x110 = +0x08; then
+with m = the mean model diameter, c = (model +0x12D8 + +0x12D0) / 2 (the carcfg tyre diameters) and o = the mean of
+the front-left and rear-left offsets: d = (c − m) / 2 + o, ×0.25 when negative, CenterOfMass.y −= d (at least 0.01),
+car vt+0x64 (the COM / loads re-setup), and for cars FUN_002DFCD8(max(0, m/2 − c/2 − o)) lowers the bound hull's four
+bottom vertices (car +0x190..+0x19C indices, +0x1A0..+0x1A8 limits, tune WD8 / WDC).
+
+Ported for the player (`carsim::carcfg::WheelSettings`, applied by `CarSim::new` with the port's wheel mounts as the
+bones): radius, width, offset and the COM drop. Open: FUN_002C31F0, the hull adjust FUN_002DFCD8, the air
+suspension (+0x188), the opponents' carcfgs (not loaded, GU-54), and the hydraulics (car +0x18C, below).
+
+### Hydraulics (car +0x18C; traced, not ported)
+
+Built by the player setup FUN_002DCE28 (0x50BF04): a 0x60-byte object (FUN_002D8BA8, vtable 0x627870), +4 = the
+car-sim tune +0x8C (11 floats, defaults FUN_002D9D58: +0x00 0.5, +0x04..+0x10 0, +0x14 2, +0x18 2, +0x1C 0.1,
++0x20 1, +0x24 0.5, +0x28 0.5; blended by FUN_002D9DB0), +8 = the owner. +0x0C usable, +0x10 on (the HYDRAULICS
+toggle 0x8000, FUN_0050CDB0 / FUN_0050E3F8: FUN_002D9C88 on / FUN_002D9C50 off, both set the re-apply bit 0x80),
++0x14 a demo mode 1..5 (FUN_002D8C60, set by the garage / movie code 0x331098.., 0x417260..), +0x18..+0x24 the four
+wheel buttons (1 pressed, 2 released, else 0; WHEEL_FRONT_LEFT..BACK_RIGHT), +0x28..+0x34 per-wheel direction (1 up,
+−1 down, 0), +0x38..+0x44 per-wheel offsets, +0x48.. timers, +0x58..+0x5B per-wheel moving flags, +0x5C.. latches.
+Per step (car update 0x2DF914 → FUN_002D9800): the mode's pattern (FUN_002D8C80 / 8CA0 / 8DF0 / 8F58 / 91C8), the
+buttons (FUN_002D9650), then each wheel's offset moves (FUN_002D9428, dt DAT_00618E20) toward the front / rear up
+limit tune +0x04 / +0x0C, the down limit −tune +0x08 / −0x10, or the wheel tune's SuspensionOffset, at tune +0x14
+(rise) / +0x18 (drop) per second. While on, the re-apply uses FUN_002D9A00 instead (wheel tunes: TravelExtent =
+0.8 · tune +0x1C, SuspensionExtent = +0x1C, DampCoef = 0.1 · +0x20, DampFactor = +0x20; CenterOfMass.y ×= +0x28,
+.z = +0x24) and the owner update ends with FUN_002D9B78 writing the offsets into the wheels.
+
 ## 2.8 Bike wheels: extra probes (FUN_002678A8 mode, FUN_00268A68)
 
 FUN_002678A8(wheel, n) stores n at wheel +0x194 (2 for a two-wheeler, else 0), allocates (2n + 1) probe records of

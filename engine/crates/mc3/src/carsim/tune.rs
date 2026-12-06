@@ -128,6 +128,9 @@ pub struct CarTune {
     /// The slipstream turbo tune (car-sim tune +0x84).
     #[serde(default)]
     pub slipstream: Option<super::slipstream::SlipTune>,
+    /// The `.carcfg` wheel settings (FUN_002E01F8), applied by `CarSim::new` with the model's wheel heights.
+    #[serde(skip)]
+    pub carcfg_wheels: Option<super::carcfg::WheelSettings>,
     /// Wrapper fields by offset (names not registered): +0x94 / +0x98 / +0x9C speed-dependent steering (FUN_002DD710).
     #[serde(rename = "W94", default)]
     pub w94: f32,

@@ -3758,7 +3758,15 @@ fn load_car_tune(args: &Args) -> Option<crate::carsim::tune::CarTune> {
     let car = args.car.as_deref()?;
     let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
     let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
-    car_tune_at(&root, &sound::vp_name(car))
+    let mut tune = car_tune_at(&root, &sound::vp_name(car))?;
+    // The player's `.carcfg` wheel settings (FUN_002E01F8): `--carcfg`, else the car's stock preset.
+    let cfg_name = args.carcfg.clone().unwrap_or_else(|| sound::vp_name(car));
+    let tune_dir = args.tune.as_deref().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("../assets/tune"));
+    match Tune::load(tune_dir.join("vehicle").join("customdata").join(format!("{cfg_name}.carcfg"))) {
+        Ok(cfg) => tune.carcfg_wheels = Some(crate::carsim::carcfg::WheelSettings::from_carcfg(&cfg, [-0.3, -0.3])),
+        Err(e) => log::warn!("{cfg_name}.carcfg: {e:#}; the wheels keep the tune's sizes"),
+    }
+    Some(tune)
 }
 
 /// A vehicle's stock car-sim tune from `<audio>/vehicles/<vp>.physics.json` (with its driver, bound and damage

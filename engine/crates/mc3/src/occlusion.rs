@@ -140,6 +140,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(deprecated)]
     fn a_box_hides_what_is_behind_it() {
         let occ = boxy();
         let eye = Vec3::new(0.0, 0.0, 30.0);

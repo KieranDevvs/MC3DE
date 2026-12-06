@@ -155,13 +155,19 @@ pub const MAX_ANGULAR_SPEED: f32 = 12.566371;
 
 impl CarSim {
     /// FUN_0025EE00 setup. `mounts`: (front, model-space hub position) for each wheel, in the order the model gives.
-    pub fn new(tune: CarTune, mounts: &[(bool, Vec3)]) -> CarSim {
+    pub fn new(mut tune: CarTune, mounts: &[(bool, Vec3)]) -> CarSim {
         // Wheel order as in the game: whl0/whl1 front (car +0xD8 / +0xE0), whl2/whl3 rear (+0xDC / +0xE4), each
         // pair ordered left (x < 0) then right.
         let mut front: Vec<Vec3> = mounts.iter().filter(|m| m.0).map(|m| m.1).collect();
         let mut rear: Vec<Vec3> = mounts.iter().filter(|m| !m.0).map(|m| m.1).collect();
         front.sort_by(|a, b| a.x.total_cmp(&b.x));
         rear.sort_by(|a, b| a.x.total_cmp(&b.x));
+        // The carcfg wheel settings (FUN_002E01F8 / FUN_002E3C08); the model's wheel diameters are 2 × the height of
+        // the front-left and rear-left wheel bones (FUN_002CA730; M+0x3824 / M+0x3828 record +0x14).
+        if let Some(s) = tune.carcfg_wheels.clone() {
+            let model = [front.first().map_or(-0.3, |m| 2.0 * m.y), rear.first().map_or(-0.3, |m| 2.0 * m.y)];
+            s.apply(&mut tune, model);
+        }
         let mut wheels: Vec<Wheel> = front.iter().map(|&m| Wheel::new(tune.wheel_front.clone(), true, m)).collect();
         wheels.extend(rear.iter().map(|&m| Wheel::new(tune.wheel_back.clone(), false, m)));
         let nf = front.len();

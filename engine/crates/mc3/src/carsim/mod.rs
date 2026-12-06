@@ -14,3 +14,4 @@ pub mod surface;
 pub mod damage;
 pub mod nitro;
 pub mod slipstream;
+pub mod carcfg;

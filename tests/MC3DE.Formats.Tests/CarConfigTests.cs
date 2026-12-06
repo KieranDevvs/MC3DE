@@ -15,9 +15,9 @@ public class CarConfigTests
             "type: a\nCarCfg {\n  TypeName vp_test\t\n  Camber0 -2.500000 \n  TireWidth0 1 \n  RimSize0 18 \n  TireProfile0 6 \n  TireMdlIdx 5 \n  RimMdlIdx 136 \n}\n"));
         Assert.Equal("vp_test", cfg["TypeName"]);
         Assert.Equal(-2.5f, cfg.Float("Camber0"));
-        Assert.Equal(18 * 0.0254f / 2, cfg.RimRadius(0), 5);
+        Assert.Equal(21 * 0.0254f / 2, cfg.RimRadius(0), 5);
         Assert.Equal(0.215f, cfg.TyreWidth(0), 5);
-        Assert.Equal(18 * 0.0254f / 0.782f, cfg.TyreDiameter(0), 5);
+        Assert.Equal(21 * 0.0254f / 0.782f, cfg.TyreDiameter(0), 5);
         Assert.Equal(5 * 8 + 6, cfg.TyreSlot(0));
         Assert.Equal(136, cfg.RimModel);
     }
@@ -40,7 +40,7 @@ public class CarConfigTests
             for (int axle = 0; axle < 2; axle++)
             {
                 Assert.InRange(cfg.TyreSlot(axle), 0, tyres.Slots.Count - 1);
-                Assert.InRange(cfg.RimRadius(axle), 0.15f, 0.36f);   // 12-28 inch rims
+                Assert.InRange(cfg.RimRadius(axle), 0.19f, 0.40f);   // rim_12..rim_28: 15-31 inches
             }
             Assert.InRange(cfg.RimModel, 0, rimModels - 1);
             cars++;

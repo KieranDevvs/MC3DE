@@ -505,6 +505,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       placement; the AI driver (FUN_00417300 / FUN_00417C10), corner speed (FUN_00404778), curve (FUN_00418870),
       the AI checkpoint tests (wide flag), distance remaining (FUN_003F5870) and the rubber band (FUN_003DC158 lead,
       FUN_003FA988 throttle cap from the `.rac` `ThrottleLimit` / `RubberBand`) are ported (opponent-ai.md).
+      The opponents' wheels keep their tunes' sizes: their `.carcfg` is not loaded, so the carcfg wheel settings
+      (vehicle-setup.md §2.7.1, ported for the player) are not applied to them.
       The route walk, route planner (intersections, linking roads lane by lane, shortcuts) and the route behaviour's
       waypoint window are ported (`ai_route.rs`). The navigator's spline plan (FUN_005B55F8 and its corridor tests and
       strategies, `spline.rs`) now gives the goal on its arc (2026-12-06), the corridor rebuilt per waypoint list;
@@ -1519,7 +1521,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (`carsim::slipstream`: drafting the opponents, charge / hold / drain, NITRO arbitration with the nitro, the push
       and the camera values; vehicle-physics.md "Nitrous"), and the opponents' use (they draft, charge and
       fire it; opponent-ai.md "Boosts") and its trail on the model (vehicle-physics.md "Nitrous");
-      two-wheel driving is the ported arcade lean (GU-17); the burnout (hold throttle and handbrake, release to
+      two-wheel driving is the ported arcade lean (GU-17); the hydraulics (car +0x18C) are traced, vehicle-setup.md
+      §2.7.1 "Hydraulics", with the carcfg wheel settings they sit on (ported for the player: tyre radius / width,
+      ride height, the centre-of-mass drop); the burnout (hold throttle and handbrake, release to
       launch; the start-line burnout carries into the race start) is ported with its all-wheel-drive switch,
       vehicle-arcade.md "Burnout"; the wrapper's shift block and boost refill replace the core's boost rule,
       vehicle-arcade.md "Shift block and boost")
