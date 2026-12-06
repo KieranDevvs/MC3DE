@@ -503,8 +503,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       (diagnosed 2026-12-06 over 11000 frames, 22 respawns) are racers hitting fixed sidewalk trees
       (`a_prop_alpha_tree_01x` / `_02x` 2–3 m from the stall points (−580, 363), (−468, 476), (−165, −38), (−614,
       −111)) and something solid on the straight at (−599, −479) (no prop within 9 m; street lights 9 / 13 m off):
-      props are not grid members in the game, so the cause is the racers' line (the route's lateral placement or the
-      corridor), not the avoidance or blocked test (FUN_00403938); no +0xD4 / +0xD8 speed scale; stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
+      props are not grid members in the game, so the avoidance cannot help. Traced further: at (−580, 363) the route
+      runs along road 178 (4 edges, two lanes each way, straight from (−606, 337) to (−507, 437)); FUN_0041B760 averages
+      the lanes of both directions, so the game's own waypoints follow the centre line, where the median trees stand
+      (`a_prop_alpha_tree_01x` at (−578.6, 364.6), 0.6 m off it; a 0.2 m trunk, fixed). The stalls therefore depend on
+      whether props collide with AI cars away from the player in the game, the inactive / active switch of GU-30 (not
+      traced) or blocked test (FUN_00403938); no +0xD4 / +0xD8 speed scale; stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
       first waypoint (−507, 437) from about 100 m away fail the turn near (−580, 365), spin at full lock and miss the
       ~9 s timeout, 0.09 s per metre), which the ported stall respawn (FUN_0040E2B8 /
       FUN_004193F0) resolves out of the player's sight (placed by FUN_002DD2B8, `Car::place_on_ground`, through FUN_003FC5B0, which
@@ -655,7 +659,8 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-30 Prop physics (W-04): the archetypes, bounds and placements are read from the data, but the engine's
       behaviour is interim. Props are plain Rapier bodies that sleep until touched and, while inactive, collide only
       with cars (collision groups; woken props collide with everything); the general inactive / active
-      switch and break thresholds are not traced. Traced: the collision callback FUN_003889D0 re-deactivates
+      switch and break thresholds are not traced (it decides whether the AI racers strike the median trees on their
+      route centre lines, GU-54). Traced: the collision callback FUN_003889D0 re-deactivates
       kind-3 archetypes whose s16 +0x92 is 1 (trees, `breakwin`), so those are fixed bodies; friction 1.0 and
       elasticity 0 match `physicslib/prop.physicst`; gravity is the archetype's +0x3C scale (2.0, FUN_004DB7C8). Still interim: the centre of mass is the bound's centroid
       offset (+0x20; the +0x2C CG offset is 0 on composites), Rapier's contact combine rules, FUN_003888C0's
