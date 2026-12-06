@@ -336,7 +336,12 @@ Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (
   `+`/`-` when signed, green (0.2, 1, 0) for negative / red (1, 0, 0.2) for positive deltas, capped at 99:59:99),
   then `LAP` in `spaceout-bold` at (+0x10, +0x14), the lap number `%d` in `fe_font_01_pal` with the element colour
   (+0x40..+0x4C) scaled by the pulse, and ` /%d` (laps) offset by the shared `OffsetX` / `OffsetY` plus the
-  previous text's width; then the best-lap flash (+0xDC for +0xE0 s). Race type 21 (autocross) draws `LAP TIMES`
+  previous text's width; then the best-lap flash (+0xDC for +0xE0 s): FUN_0027C3E0(+0xDC, alpha min(+0xE0, 1), …,
+  signed) one line below the lap time, so +0xDC is shown as a signed delta (green below 0, red above). Then, when
+  +0xD8 is set (cleared on use), splash 15 (the dynamic text) gets string 0x643C01 formatted with a 3-character
+  prefix (0x643BFE) and is queued unless already up; when +0xD9 is set (cleared) and a lap is counted (+0xA4 > 0), it
+  gets string 0x643C1D formatted with `%s%s` and the racer's best lap (race record +0xBC of racer +0x0C, 0xA4 bytes)
+  as `%d:%02d:%02d` (capped at 99:59:99). The writers of +0xD8 / +0xD9 / +0xDC (record +0x60) are not traced yet. Race type 21 (autocross) draws `LAP TIMES`
   and a list of +0xD4 rows instead, each the lap time history entry coloured green when it beat the race record
   (race +0x12E0) and red otherwise, the newest row pulsing (scale 0.75..1 by +0xE4/π).
 - Placement: the element is created at manager +0x58 (FUN_0027B3E8, vtable 0x625D48, setup slot +0x48 =
