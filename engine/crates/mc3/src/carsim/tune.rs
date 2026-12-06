@@ -209,6 +209,8 @@ pub struct DamageTune {
     pub weightxfer_threshold: f32,
     /// +0x28: an impact above this may take the car past MaxDamage.
     pub fatal_blow: f32,
+    /// +0x30: how long a wrecked car is held (FUN_002D49D8 → damage +0x2C), in real seconds.
+    pub damage_out_delay: f32,
 }
 
 #[derive(Clone, Debug, Deserialize)]

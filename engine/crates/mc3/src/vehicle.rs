@@ -221,6 +221,9 @@ pub struct Car {
     /// Car +0x17C while the car is in the finish mode (car +0x15C bit 2, FUN_002DD890(car, 4) from the racer finish
     /// FUN_003F4D10): the steering sign at the finish (−1 / 1).
     pub finish_steer: Option<f32>,
+    /// The wreck (car mode bit 2, FUN_002DD890(car, 2) from FUN_002D49D8): set by a wrecking impact, holds the car
+    /// braking until its delay runs out, then [`Car::update_wreck`] repairs and rights it.
+    pub wreck: Option<Wreck>,
     /// Car +0x80 / +0x90: the respawn position and heading a race checkpoint stored (FUN_003F3DC8 → FUN_005611D8);
     /// the debug reset puts the car there when set.
     pub respawn: Option<(Vec3, f32)>,
@@ -229,6 +232,17 @@ pub struct Car {
     pub zones: Option<crate::carsim::damage::DamageState>,
     /// The nitro (car +0x180, `vehZone`).
     pub nitro: Option<crate::carsim::nitro::Nitro>,
+}
+
+/// Car mode 2 (the wreck) and the damage object's delay +0x2C.
+#[derive(Clone, Copy, Debug)]
+pub struct Wreck {
+    /// Car +0x17C: −1 when the steering was negative at the wreck, else 1.
+    pub steer: f32,
+    /// Car +0x160: the body velocity normalised when its length is over 1, else the car's forward (−z row).
+    pub dir: Vec3,
+    /// Damage +0x2C = DamageOutDelay, counted down by the real frame time (FUN_002D4E40).
+    pub delay: f32,
 }
 
 impl Car {
@@ -372,6 +386,7 @@ impl Car {
                 start_line: None,
                 input_off: false,
                 finish_steer: None,
+                wreck: None,
                 respawn: None,
                 health: sim.tune.damage.clone().map(crate::carsim::damage::Health::new),
                 nitro: sim.tune.nitro.clone().map(crate::carsim::nitro::Nitro::new),
@@ -428,6 +443,7 @@ impl Car {
             start_line: None,
             input_off: false,
             finish_steer: None,
+            wreck: None,
             respawn: None,
             health: None,
             zones: None,
@@ -630,6 +646,10 @@ impl Car {
             let fwd = (*body.rotation() * -Vec3::Z).dot(body.linvel());
             let h = if 0.0 < fwd && 0.0 < sim.speed { (fwd / sim.speed).min(1.0) } else { 0.0 };
             sim.inputs = Inputs { steer: s, throttle: 0.0, brake: 1.0, handbrake: h };
+        }
+        // Mode 2 (the wreck): full brake, no throttle or handbrake, steering = +0x17C.
+        if let Some(w) = self.wreck {
+            sim.inputs = Inputs { steer: w.steer, throttle: 0.0, brake: 1.0, handbrake: 0.0 };
         }
         let body = &world.physics.bodies[chassis];
         // Car slots +0x10 (the wrapper's FUN_002DF0C8) and +0x14 of the dispatcher FUN_002C3338.
@@ -1027,7 +1047,16 @@ impl Car {
                 }
                 let before = health.fraction();
                 let lean = self.arcade.as_ref().map_or(0, |a| a.lean_state);
-                let (impact, flipped, end_lean) = health.respond(j, up, scale, lean != 0);
+                let (impact, flipped, end_lean, wreck) = health.respond(j, up, scale, lean != 0);
+                // FUN_002D49D8: a wreck (not in the finish mode, car +0x15C bit 4) enters mode 2 (FUN_002DD890) and
+                // sets the delay to DamageOutDelay.
+                if wreck && self.finish_steer.is_none() {
+                    let v = body.linvel();
+                    let dir = if 1.0 < v.length() { v.normalize() } else { *body.rotation() * -Vec3::Z };
+                    let steer = self.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
+                    self.wreck = Some(Wreck { steer: if steer < 0.0 { -1.0 } else { 1.0 }, dir, delay: health.tune.damage_out_delay });
+                    log::info!("damage: wrecked, held {:.1} s", health.tune.damage_out_delay);
+                }
                 if end_lean && let Some(a) = self.arcade.as_mut() {
                     a.lean_state = 99;
                 }
@@ -1041,6 +1070,33 @@ impl Car {
                 zones.check_windows();
             }
         }
+    }
+
+    /// The wreck's per-frame part: FUN_002D4E40 counts the delay down by the real frame time `real_dt`; once it has
+    /// run out the vehicle update FUN_002C35F8 clears the modes (FUN_002DD860), resets the damage (FUN_002D2A68:
+    /// damage 0, every zone like new) and rebuilds the body upright where it is, x = unit(+0x160 × up), z = x × up,
+    /// placed on the ground (FUN_002DD6E8 → FUN_002DD2B8). The original skips the righting while the car is in fluid
+    /// (FUN_00263588); the port has no fluid, so it always rights the car.
+    pub fn update_wreck(&mut self, world: &mut World, real_dt: f32) {
+        let Some(w) = &mut self.wreck else { return };
+        w.delay -= real_dt;
+        if 0.0 < w.delay {
+            return;
+        }
+        let dir = w.dir;
+        self.wreck = None;
+        if let Some(h) = &mut self.health {
+            h.reset();
+        }
+        if let Some(z) = &mut self.zones {
+            z.reset();
+        }
+        let x = dir.cross(Vec3::Y).normalize_or_zero();
+        let fwd = -x.cross(Vec3::Y);
+        let heading = if fwd == Vec3::ZERO { 0.0 } else { (-fwd.x).atan2(-fwd.z) };
+        let at = world.physics.bodies[self.chassis].center_of_mass();
+        log::info!("damage: wreck over, car repaired");
+        self.place_on_ground(world, at, heading);
     }
 
     /// The zone dents for the carpaint deformation (FUN_002C7730 per zone, 0 without zones).
@@ -1214,5 +1270,37 @@ mod lod_tests {
         let eye = Vec3::new(0.0, 0.0, 40.0);
         let view = glam::camera::rh::view::look_at_mat4(eye, Vec3::ZERO, Vec3::Y);
         assert_eq!(lod_level(&rule, chassis, view, eye, 0.2), 0);
+    }
+}
+
+#[cfg(test)]
+mod wreck_tests {
+    use super::*;
+
+    /// A wrecked car is held until its delay runs out (real time), then repaired and set upright on the ground
+    /// facing its recorded direction (FUN_002C35F8).
+    #[test]
+    fn a_wreck_recovers_upright_after_its_delay() {
+        // The exported 350Z (out/engine, git-ignored); skipped without it.
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine");
+        let Ok(scene) = Scene::load(root.join("vp_350z_04.glb")) else { return };
+        let mut world = World::flat();
+        let mut car = Car::new(&mut world, &scene, Vec3::new(5.0, 2.0, 7.0), 0.0, None, None).unwrap();
+        // Lying on its side.
+        world.physics.bodies[car.chassis].set_rotation(Quat::from_rotation_z(1.5), true);
+        let dir = Vec3::new(1.0, 0.0, 0.0);
+        car.wreck = Some(Wreck { steer: 1.0, dir, delay: 3.0 });
+        car.update_wreck(&mut world, 2.0);
+        assert!(car.wreck.is_some());
+        // FUN_002DD6E8 passes the body matrix (+0x60), whose position +0x84 is the placement point.
+        let at = world.physics.bodies[car.chassis].center_of_mass();
+        car.update_wreck(&mut world, 1.0);
+        assert!(car.wreck.is_none());
+        let body = &world.physics.bodies[car.chassis];
+        assert!((*body.rotation() * Vec3::Y).distance(Vec3::Y) < 1e-4);
+        assert!((*body.rotation() * -Vec3::Z).distance(dir) < 1e-4);
+        // No carsim here, so no ModelOffset: the body origin lands on the ground below that point.
+        let p = body.translation();
+        assert!((p.x - at.x).abs() < 1e-3 && (p.z - at.z).abs() < 1e-3 && p.y.abs() < 1e-3, "{p:?} {at:?}");
     }
 }

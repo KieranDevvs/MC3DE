@@ -853,8 +853,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (+128.w & 0xF) × 1.25 / 255 (FUN_002FD2E8 → VU mem 792, damage.md "Deformation"); exported (`_DENT`) and
       drawn for the carpaint and `specular2_dc` parts. The collision response FUN_002D41E8 and its vehDamage tune
       (pack root +0xA0) are ported (`Health`, `Car::collide`, damage.md "Collision damage") and dent the player car's
-      zones from its contacts (GU-51). Open: the zone texture copy (needs R-11), detachable parts, the wreck /
-      wipeout / explosion paths, dents for cars other than the player's (only the player car's model takes the dent
+      zones from its contacts (GU-51). The wreck is ported (`Car::wreck` / `Car::update_wreck`: entry past FatalBlow
+      at MaxDamage, the forced brake and steering, DamageOutDelay in real time, then repair and righting in place;
+      the fluid check is skipped, the port has no fluid). Open: the zone texture copy (needs R-11), detachable
+      parts, the wreck's sound / mix / effect calls, the wipeout (two-wheelers) and explosion paths, dents for cars other than the player's (only the player car's model takes the dent
       table, an instance flag); the `huddamage` damage meter is ported, hud.md "Damage meter")
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations)

@@ -1555,6 +1555,10 @@ impl Game {
             w.update(t, real_dt);
             self.time_scale = self.time_scale.min(w.scale);
         }
+        // The wreck's delay and recovery (FUN_002D4E40 / FUN_002C35F8).
+        if let (Some(world), Some(car)) = (&mut self.world, &mut self.car) {
+            car.update_wreck(world, real_dt);
+        }
         // The tyre surface particles (FUN_001F6128 per wheel, then the system update).
         if let (Some(fx), Some(car)) = (&mut self.wheel_fx, &self.car) {
             if let Some(sim) = &car.sim {

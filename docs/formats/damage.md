@@ -57,8 +57,9 @@ with the car upside down (up row y < −0.7) it is tripled and FUN_002C7620(zone
 ImpactThreshold the damage (+0x28) grows by the impact (argument 6 = 0 would add MaxDamage / 50); at MaxDamage an
 impact at or below FatalBlow leaves it at MaxDamage − 1, a larger one flags the wreck (+8 / +9 of the result). The
 window check FUN_002C7648 runs in the object's per-frame update FUN_002D4E40. Ported: `carsim::damage::Health`,
-`Car::collide` (exported as `Damage` in the car's physics JSON); the wreck, wipeout, jolt and explosion paths are
-not.
+`Car::collide` (exported as `Damage` in the car's physics JSON); the wreck as below (`Car::wreck`,
+`Car::update_wreck`, without its mix events, contact effect, audio and rumble calls); the wipeout, jolt and explosion
+paths are not.
 
 **Result flags and their handling (traced 2026-12-06).** FUN_002D41E8 fills a result record: +0 the impact, +4 the
 new damage, byte +8 *wipeout*, +9 *wreck*, +10 *explode*. Wreck: damage at MaxDamage with an impact above FatalBlow
@@ -85,7 +86,9 @@ the delay +0x2C has run out, FUN_002DD860 clears modes 2 | 8, the damage object'
 flags cleared, so the car looks new; +0x2C, +0x46.. cleared, +0x10 / +0x14 / +0x18 = 1) and the effect, audio and
 other sub-objects reset; unless the car is in fluid (FUN_00263588) its body is rebuilt upright at the same position,
 x = unit(car +0x160 × up), z = x × up, and placed on the ground (FUN_002DD6E8 → FUN_002DD2B8). So a wreck holds the
-car braking for DamageOutDelay, then repairs and rights it where it stopped. Who sets +0x46 is still not traced.
+car braking for DamageOutDelay, then repairs and rights it where it stopped. FUN_002DD6E8 passes the body matrix
+(body +0x60), so the placement point is its position +0x84 (the port's centre of mass). Who sets +0x46 is still not
+traced.
 
 **A hit** (FUN_002C7958, zone k, amounts a, b): a ×= 0.5, b ×= 0.35; zone k gains (a, b); for k in 9..12 both are
 then scaled by 0x6160F0 / 0x6160F4 (0.5, 0.5); the neighbours gain a fraction (clamped to 1 like every add):
