@@ -256,6 +256,27 @@ by 0.18 / d within 6 m (FUN_004092B8 → vt+0x1C). A second spline +0xB04 handle
 - The splines are at +0xB00 / +0xB04 (FUN_005B3EB0; vtable 0x630F48 over the base 0x636710 / 0x636740), each with
   its corridor at +0.
 
+Per-frame flow (traced 2026-12-06):
+1. The navigator FUN_00408FE0(speed, AI tune +0x08, navigator, position, direction, vehicle, waypoints): on a new
+   waypoint list (its byte +0 set) it clears +0xB08, sets +0x384 and rebuilds the corridor (FUN_00408F28,
+   FUN_004097B8). Otherwise it keeps the current cell +0x380 while the car is in it (FUN_005A8F70) or within 10 of it
+   (FUN_005A9088), else finds the cell again (FUN_005A9260 on the car's x / z). Then the spline +0xB00's vt+0x2C
+   (FUN_005B4028 → FUN_005B3A48) stores the position (+0x28), the levelled unit direction (+0x34), the speed (+0x40),
+   the cell (+0x44), two zero vectors (+0x48 / +0x50) and +0x5D = the two-wheeler flag (FUN_002C31D8), clears the
+   state (+4 / +8 / +0xC / +0x10 / +0x14 / +0x18) and sets +0x24 = 1. On a new list FUN_005B3B78 gives the corridor
+   the cell (corridor vt+0x08). FUN_0040A2F8(AI tune +0x08, spline) asks the corridor (vt+0x74 FUN_005B0500, with the
+   speed) for a look-ahead direction and distance, stored at spline +0x128..+0x134: the direction to the next cell's
+   midpoint and the distance, or, when fewer than three cells remain or the time to the next midpoint (the
+   position's projection on the direction minus half the cell width, ÷ the speed) exceeds the tune value, the
+   direction from the current to the next cell's midpoint and the projection. Spline +0xF8 = 1. With +0x384 the
+   leaving-corridor test (FUN_005A8E78, corridor vt+0x88) may set up the second spline +0xB04 (+0xB0A).
+2. The path's update FUN_003FA988 then runs the spline's plan vt+0x18 (FUN_005B55F8, below) and reads +0x30 from it
+   (step 5); the plan's curvature becomes the goal through vt+0x28 (FUN_0040A0C0 → FUN_005B23F0 / FUN_0040A018) in
+   the goal record +0xFC, which the path copies to its goal +0xA8.
+3. The decompiled set for the port (corridor vt+0x0C / 0x38 / 0x44 / 0x4C / 0x54 / 0x5C / 0x60 / 0x6C / 0x70 /
+   0x78 / 0x8C, the strategies, FUN_005B23F0, FUN_0040A018, FUN_0040A270, FUN_005B19D0, FUN_005B36F0; 48 functions,
+   ~3,500 lines) is `ghidra/out/navall.c` (not committed).
+
 Spline methods:
 
 | Slot | Function | Role |
