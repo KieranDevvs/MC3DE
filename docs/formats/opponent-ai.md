@@ -249,8 +249,17 @@ FUN_0040E830 object). Its goal FUN_0040BD20: no target (owner vt+0x30) → done;
 the xz distance is within the target's vt+0x18 range; when +0x159 is set, the target lies within 15° of its own
 heading (dot > 0.965926) and the xz distance is below clamp(v² / 21.45792, 1, 80), the goal point is the target's
 position led along its heading by −dot·d·v / (v + speed/4) with a 5 % sideways offset, the speed term d / 80 and the
-heading the target's; otherwise the route planner drives. The planner (FUN_0040E830) and the other behaviours are
-not traced, so the pursuit is not ported (GU-63).
+heading the target's. Otherwise, within 80 m: the goal is the target's position, the direction the unit vector to it,
+speed factor 1. Beyond 80 m: a remembered goal (+0x15C..+0x170, kept until the car is within 4 m of it, then
+cleared) with its direction and speed factor max(0.5, its direction · the car's forward, FUN_003FC4D8); else, with
+two or more planner points (+0x14 count, +0x18 / +0x3C, FUN_00244770), the first point and the unit direction to the
+second; else the road under the car (FUN_005051A0 at the car with DAT_0061B17C = 3 temporarily; segment +0x3C,
+0x14 bytes, nodes +0x34, 0x1C bytes): FUN_00506718 routes from the car to the target (20 intersections,
+`RoadGraph::plan_route`); with no route the goal is the segment's midpoint in the target direction; with one, when the
+segment's direction is within 45° (0.707107) of the direction between the first two route intersections the goal is
+the segment's far node along it, else its near node with the direction back along the segment; the goal is
+remembered (+0x15C..) and the speed factor is max(0.5, direction · forward). vt+0x1C (FUN_0040BA58) is the waypoint
+mode the navigator uses (not traced); the pursuit is not ported (GU-63) until that and the navigator are.
 
 **Cop watch** (FUN_00412538, every frame before the state switch; constants from the exe's data, traced 2026-12-06):
 - The watch record +0x224: +0x00 the sweep radius, +0x04 the sight radius, +0x08 the sweep rate +0x22C = 2.0
