@@ -404,15 +404,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       255 / 128. The player car's rig is FUN_00258750(`mAmbientVehicleModifier` (manager +0x90 = parFileIO +0x50),
       manager, rig, car, 3) (0x22B7E8). The engine computes it each frame (`Frame::car_rig`) and lights the carpaint
       passes per vertex with it (scene.wgsl); the old vertex-colour × 2 stand-in remains only without a city light grid.
-- [ ] GU-53 Exhaust nitro sprites (`exhaust.rs`, R-18): the emitters, outlets, spawn counts and texture are traced;
+- [x] GU-53 Exhaust nitro sprites (all resolved 2026-12-06) (`exhaust.rs`, R-18): the emitters, outlets, spawn counts and texture are traced;
       the VU sprite program 4 is traced (vu1.md "Sprite program 4", 2026-12-06): each sprite is a camera-facing
       quad of ±radius.x × ±radius.y in world units turned by its angle in the view plane, as drawn (the tyre particles' VU drawer
       FUN_0052CD60 likewise, with ±radius and rotation / 256 of a turn); the colour slot (+0x10 of the sprite) is GS-halved as
       drawn (confirmed 2026-12-06: FUN_001F5770 takes it from the ptx vt+0x50 → 0x5B9B98, which packs bytes ×255, alpha
       (a + 1) >> 1 and halves the RGB, particles.md); side exhausts (`UseSideExhaust`) are now selected as FUN_002ED808 does (resolved 2026-12-06: the model's
       variant / side tables, particles.md "Car exhaust effect"); the
-      flame particles start from the audio side's flame timer (`Backfire::flame_drawn`) one frame late, and the
-      smoke's random draw is an extra draw on the shared seed next to the audio's.
+      flame trigger runs inside the effect's update after the smoke, as FUN_002ED808 orders it (resolved 2026-12-06:
+      `engine_sound::FlameTrigger` stepped by `ExhaustFx::update`, the flames spawn the same frame, the effect flags
+      vehAudio +0x16 for the backfire voices, and the audio side no longer draws its own rand(); in the POV view the whole
+      effect update is skipped, FUN_002ED6C8).
 - [x] GU-55 Positional pan modes (A-01, `sound::listener_pan`): resolved: no code sets voice +0x70's mode bits
       (only 0x108, the Doppler flags, FUN_0044F0B8), so every positional voice uses mode 0, as ported. The listener
       record (FUN_0044BDE0, from the player update FUN_00511FC0) is the camera object's matrix: x row = the camera's

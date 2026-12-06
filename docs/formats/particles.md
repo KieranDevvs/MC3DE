@@ -118,8 +118,12 @@ its velocity (+0x70) into the outlet's frame, calls the emitter's spawn vt+0x18(
 
 - **Smoke** (+0x2C): carry +0x74 += dt·30 · (1 − min(|body v| / 5, 1)) · rand/32768; each time it passes 1 (minus 1)
   one particle per outlet. So the smoke fades out above 5 m/s.
-- **Backfire flame** (+0x30): the lift-off meter / flame timer of `engine_sound::Backfire` (+0x7C / +0x78, flag +0x90
-  forces a flame); while the timer is > 0, ⌊timer·30·dt·30⌋ particles per outlet, the timer losing 9·dt per outlet.
+- **Backfire flame** (+0x30): after the smoke, the lift-off meter +0x7C rises by ratio·dt·+0x84 (ratio = engine
+  torque / torque at OptRPM) or falls by +0x80·dt (both 1.0), clamped to 0..1; at ≥ 0.9 with ratio < −0.5 one rand()
+  is drawn against the car-sim tune +0xC0; a hit (or the flag +0x90) with the timer +0x78 at or below 0 empties the
+  meter, sets the timer to 1 and sets vehAudio +0x16 (the backfire pop, audio.md). Then, while the timer is not 0,
+  ⌊timer·30·dt·30⌋ particles per outlet, the timer losing 9·dt per outlet, in the same frame
+  (`engine_sound::FlameTrigger`, `ExhaustFx::update`).
 - **Nitro** (+0x34): while +0x92 (set by the nitro's FUN_002ED7D0, cleared by FUN_002ED800) or +0x93, the intensity
   +0x88 = 1; while it is > 0, ⌊(intensity·5)·dt·30⌋ particles per outlet with the emitter colour (+0xB0) = the
   effect's colour argument (param 2 of FUN_002ED6C8: the nitrous colour), then intensity −= 4.5·dt (clamped 0..1).

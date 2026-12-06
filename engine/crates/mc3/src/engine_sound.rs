@@ -298,33 +298,25 @@ pub struct BackfireOut {
     pub drone: Option<bool>,
 }
 
-/// The exhaust-flame trigger (FUN_002ED808, the car's exhaust effect, run per frame from FUN_002ED6C8) and the
-/// backfire voices (FUN_00308B28 via FUN_002D0FE0).
-#[derive(Clone, Debug)]
-pub struct Backfire {
-    pub data: BackfireAudio,
-    /// Effect +0x7C: the lift-off meter, +0x78 the flame timer (1 on a flame, −9/s per exhaust outlet).
+/// The exhaust-flame trigger of the car's exhaust effect (FUN_002ED808, run per frame from FUN_002ED6C8; stepped by
+/// `exhaust::ExhaustFx::update` after its smoke, as the game orders it): effect +0x7C the lift-off meter, +0x78 the
+/// flame timer (1 on a flame; the effect's spawn loop takes 9·dt per outlet off it).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FlameTrigger {
     pub meter: f32,
     pub flame: f32,
-    /// vehAudio +0x16: a flame fired since the last audio update.
-    pub pending: bool,
-    /// The flame timer the effect's spawn loop starts from this frame (before its per-outlet decrements).
-    pub flame_drawn: f32,
 }
 
 /// Effect +0x80 / +0x84: the meter's fall and rise rates (constructor at 0x2ECF80; no other writer).
 const BACKFIRE_METER_FALL: f32 = 1.0;
 const BACKFIRE_METER_RISE: f32 = 1.0;
 
-impl Backfire {
-    pub fn new(data: BackfireAudio) -> Self {
-        Backfire { data, meter: 0.0, flame: 0.0, pending: false, flame_drawn: 0.0 }
-    }
-
-    /// One game frame of the flame trigger. `ratio` = engine torque / torque at OptRPM (engine +0x10 / +0x14, signed),
-    /// `chance` = car-sim tune +0xC0, `roll` = the game's rand() for the draw (only consumed when the meter is full and
-    /// the engine is braking), `outlets` = the exhaust locators that fire flames.
-    pub fn flame_step(&mut self, ratio: f32, chance: f32, outlets: u32, dt: f32, roll: &mut dyn FnMut() -> u32) {
+impl FlameTrigger {
+    /// One frame: `ratio` = engine torque / torque at OptRPM (engine +0x10 / +0x14, signed), `chance` = car-sim tune
+    /// +0xC0, `roll` = the game's rand() (drawn only when the meter is ≥ 0.9 and the engine braking, ratio < −0.5).
+    /// Returns whether a flame fired (the timer was empty): the meter empties, the timer becomes 1 and the effect
+    /// sets vehAudio +0x16 for the backfire voices.
+    pub fn step(&mut self, ratio: f32, chance: f32, dt: f32, roll: &mut dyn FnMut() -> u32) -> bool {
         if 0.0 < ratio {
             self.meter += ratio * dt * BACKFIRE_METER_RISE;
         } else {
@@ -335,12 +327,23 @@ impl Backfire {
         if fire && self.flame <= 0.0 {
             self.meter = 0.0;
             self.flame = 1.0;
-            self.pending = true;
+            return true;
         }
-        self.flame_drawn = self.flame;
-        if self.flame != 0.0 {
-            self.flame -= dt * 9.0 * outlets as f32;
-        }
+        false
+    }
+}
+
+/// The backfire voices (FUN_00308B28 via FUN_002D0FE0).
+#[derive(Clone, Debug)]
+pub struct Backfire {
+    pub data: BackfireAudio,
+    /// vehAudio +0x16: a flame fired since the last audio update (set by the exhaust effect).
+    pub pending: bool,
+}
+
+impl Backfire {
+    pub fn new(data: BackfireAudio) -> Self {
+        Backfire { data, pending: false }
     }
 
     /// FUN_00308B28(throttle = sim +0x70, rpm = vehAudio +0x20, flag = vehAudio +0x16, voice playing state). The
@@ -1019,22 +1022,17 @@ mod wind_tests {
     fn backfire_needs_a_full_meter_then_engine_braking() {
         let dt = 1.0 / 60.0;
         let mut b = backfire();
-        let mut rolls = 0;
-        let mut roll = || {
-            rolls += 1;
-            0u32
-        };
+        let mut t = FlameTrigger::default();
+        let mut roll = || 0u32;
         // Engine braking with an empty meter: no draw, no flame.
-        b.flame_step(-1.0, 1.0, 1, dt, &mut roll);
-        assert!(!b.pending);
+        assert!(!t.step(-1.0, 1.0, dt, &mut roll));
         // Full throttle at torque ratio 1 fills the meter at 1/s.
         for _ in 0..60 {
-            b.flame_step(1.0, 1.0, 1, dt, &mut roll);
+            t.step(1.0, 1.0, dt, &mut roll);
         }
-        assert!(b.meter >= 0.99);
-        b.flame_step(-1.0, 1.0, 1, dt, &mut roll);
-        assert!(b.pending && b.meter == 0.0);
-        assert!((b.flame - (1.0 - 9.0 * dt)).abs() < 1e-6);
+        assert!(t.meter >= 0.99);
+        assert!(t.step(-1.0, 1.0, dt, &mut roll) && t.meter == 0.0 && t.flame == 1.0);
+        b.pending = true;
         assert_eq!(b.audio_step(0.0, 3000.0, false), BackfireOut { pop: Some(0.8), drone: None });
         assert_eq!(b.audio_step(0.0, 3000.0, false), BackfireOut::default());
     }
@@ -1068,10 +1066,8 @@ mod wind_tests {
 
     #[test]
     fn backfire_chance_zero_never_fires() {
-        let mut b = backfire();
-        b.meter = 1.0;
-        b.flame_step(-1.0, 0.0, 1, 1.0 / 60.0, &mut || 0);
-        assert!(!b.pending);
+        let mut t = FlameTrigger { meter: 1.0, flame: 0.0 };
+        assert!(!t.step(-1.0, 0.0, 1.0 / 60.0, &mut || 0));
     }
 
     #[test]

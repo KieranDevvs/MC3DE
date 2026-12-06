@@ -88,9 +88,14 @@ pub struct ExhaustFx {
     pub engine_smoke: Option<EngineSmoke>,
     pub smoke: Emitter,
     pub flames: Emitter,
-    /// Effect +0x74: the smoke carry; +0x78 the flame timer at the start of this frame's spawn loop.
+    /// Effect +0x74: the smoke carry; +0x7C / +0x78 the flame trigger (meter, timer).
     pub smoke_carry: f32,
-    pub flame: f32,
+    pub trigger: crate::engine_sound::FlameTrigger,
+    /// This frame's engine torque ratio and the tune's flame chance (set before `update`), and whether a flame fired
+    /// since the audio last took it (vehAudio +0x16).
+    pub torque_ratio: f32,
+    pub flame_chance: f32,
+    pub fired: bool,
     pub nitro: Emitter,
     pub puff: Emitter,
     /// Effect +0x88 / +0x8C.
@@ -146,7 +151,10 @@ impl ExhaustFx {
             smoke: Emitter::new(smoke, 512),
             flames: Emitter::new(flames, 512),
             smoke_carry: 0.0,
-            flame: 0.0,
+            trigger: Default::default(),
+            torque_ratio: 0.0,
+            flame_chance: 0.0,
+            fired: false,
             nitro: Emitter::new(nitro, 512),
             puff: Emitter::new(puff, 512),
             intensity: 0.0,
@@ -186,14 +194,20 @@ impl ExhaustFx {
                 spawn(&mut self.smoke, &o, 1, false, rand);
             }
         }
-        // Backfire flames: per outlet ⌊timer·30·dt·30⌋ particles, the timer losing 9·dt after each outlet.
-        let mut t = self.flame;
+        // The flame trigger after the smoke (its rand() draw, when taken, follows the smoke's), then the flames: per
+        // outlet ⌊timer·30·dt·30⌋ particles, the timer losing 9·dt after each outlet.
+        let (ratio, chance) = (self.torque_ratio, self.flame_chance);
+        if self.trigger.step(ratio, chance, dt, &mut || rand.next()) {
+            self.fired = true;
+        }
+        let mut t = self.trigger.flame;
         if t != 0.0 {
             for o in self.outlets.clone() {
                 let count = ((t * 30.0) * dt * 30.0).max(0.0) as usize;
                 spawn(&mut self.flames, &o, count, false, rand);
                 t -= dt * 9.0;
             }
+            self.trigger.flame = t;
         }
         if self.firing {
             self.intensity = 1.0;
@@ -304,9 +318,16 @@ mod tests {
         fx.update(Mat4::IDENTITY, Vec3::new(0.0, 0.0, -10.0), 1.0 / 60.0, &mut rand);
         assert_eq!(fx.smoke_carry, before);
         // A flame (timer 1): ⌊1·30·(1/60)·30⌋ = 15 particles at the first outlet, fewer at the second.
-        fx.flame = 1.0;
+        fx.trigger.flame = 1.0;
         fx.update(Mat4::IDENTITY, Vec3::ZERO, 1.0 / 60.0, &mut rand);
         assert!(fx.flames.particles.len() >= 15);
+        assert!((fx.trigger.flame - (1.0 - 2.0 * 9.0 / 60.0)).abs() < 1e-5, "9·dt per outlet");
+        // The trigger runs inside the update: a full meter and engine braking fire a flame and flag it for the audio.
+        fx.trigger = crate::engine_sound::FlameTrigger { meter: 1.0, flame: 0.0 };
+        (fx.torque_ratio, fx.flame_chance) = (-1.0, 1.0);
+        fx.update(Mat4::IDENTITY, Vec3::ZERO, 1.0 / 60.0, &mut rand);
+        assert!(fx.fired && fx.trigger.meter == 0.0);
+        (fx.torque_ratio, fx.flame_chance) = (0.0, 0.0);
         // Nitro: ⌊5·(1/60)·30⌋ = 2 per outlet, and a puff of 15 per outlet on the edge.
         fx.firing = true;
         fx.edge = true;
