@@ -467,7 +467,9 @@ FUN_002927D8 (140, right), lap counter FUN_0027C9F8 (200, right). Ported in `fon
 - Timer (vtable 0x6263F0: setup FUN_0028E1B8, draw FUN_0028E380): only while the race is timed (+0x690). The value
   is the racer's time left (+8), 0:00:00 below 0.01. Colour: RunningOutOfTimeColor (`timer.mchudtimershared`
   +0x10) at or below LowerHighlightThreshold (+0x30), blending to the element colour at UpperHighlightThreshold
-  (+0x34). When racer +4 is 1 (set by each time bonus, 0x3F4004) the flash clock +0x98 restarts; it adds the frame
+  (+0x34). When racer +4 is 1 (set by each time bonus, 0x3F4004; cleared for every local player's racer, race +0x5BC list,
+  at the start of each race update FUN_003F4AC0 by FUN_003DD108, so it lasts the bonus frame) the flash clock +0x98
+  restarts; it adds the frame
   step (DAT_00619DB8 +0x10) unless paused, and below ExtraTimeFadeOutDone (+0x3C) the colour is ExtraTimeColor
   (+0x20), fading back to the timer colour from ExtraTimeFadeOutStart (+0x38).
 - Clock (vtable 0x6257E0: setup FUN_00274480, draw FUN_002745E8): not in timed races nor types 0..3. The value is

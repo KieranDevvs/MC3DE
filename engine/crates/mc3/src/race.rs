@@ -220,7 +220,9 @@ pub struct Racer {
     pub time_left: f32,
     /// +2: the time ran out.
     pub timed_out: bool,
-    /// +4: set to 1 by every time bonus (0x3F4004); counted here so a once-per-draw reader sees each one (GU-58).
+    /// +4: set to 1 by every time bonus (0x3F4004) and cleared for each local player at the start of every race
+    /// update (FUN_003F4AC0 → FUN_003DD108), so it is 1 for the frame of the bonus; counted here so a once-per-draw
+    /// reader sees each one across the engine's physics sub-steps.
     pub bonuses: u32,
 }
 

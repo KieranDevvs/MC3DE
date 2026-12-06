@@ -408,8 +408,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       right, pan origin = position + 2·z (2 m behind), distance origin = position − z (1 m ahead); ported for the
       chase / fly camera. The stream-handle pan path (FUN_003C9280) waits on positioned streams
 - [ ] GU-58 Race timer and clock (`hud.rs` `RaceTimers`, U-05): traced and ported (hud.md "Race timer and clock").
-      Interim: what clears racer +4 (the time-bonus flag the timer's flash reads) is not found, so each bonus is
-      counted (`Racer::bonuses`) and restarts the flash once; the clock's tag (13) and autocross (21) values and
+      Resolved 2026-12-06: racer +4 (the time-bonus flag the timer's flash reads) is cleared at the start of each race
+      update (FUN_003F4AC0 → FUN_003DD108), a one-frame pulse, which `Racer::bonuses` (each bonus restarts the flash
+      once) reproduces. Interim: the clock's tag (13) and autocross (21) values and
       labels are not drawn; the flash clock adds the HUD's frame time for the race state's step
 - [ ] GU-61 HUD splashes (`hud.rs` `Splashes`, U-05): the splash manager, animation and image draw are traced (hud.md
       "Splashes") and the countdown images (3 / 2 / 1 / GO) ported. Interim: the channel is replayed from the
