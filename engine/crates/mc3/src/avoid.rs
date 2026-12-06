@@ -41,6 +41,18 @@ pub struct Racer<'a> {
     pub nav_flag: bool,
 }
 
+/// Racer +0xEC (FUN_00403450): the car's −z row with y = 0 (not normalised), turned about y by −steer · π/4
+/// (FUN_00244F20: x' = z sin a + x cos a, z' = z cos a − x sin a, steer = car +0x6C), then moved 1 % toward the
+/// velocity +0xDC, y = 0.
+pub fn racer_heading(z_row: Vec3, steer: f32, vel: Vec3) -> Vec3 {
+    let (x, z) = (-z_row.x, -z_row.z);
+    let a = -steer * std::f32::consts::PI * 0.25;
+    let (sn, cs) = a.sin_cos();
+    let h = Vec3::new(z * sn + x * cs, 0.0, z * cs - x * sn);
+    let h = h + (vel - h) * 0.01;
+    Vec3::new(h.x, 0.0, h.z)
+}
+
 /// FUN_004FE270(L, w, obj, P, s, v): (hit, the time t when it was written).
 pub fn sweep(l: f32, w: f32, ob: &Obstacle, p: Vec3, s: Vec3, v: Vec3) -> (bool, Option<f32>) {
     let c = s.dot(ob.z_row).abs().clamp(0.0, 1.0);
@@ -384,6 +396,18 @@ mod tests {
         assert_eq!(dir, Vec3::new(0.0, 0.0, -1.0));
         // Nothing near: the goal stays.
         assert!(collect(&r, &[car(Vec3::new(30.0, 0.0, -25.0), Vec3::ZERO)]).is_empty());
+    }
+
+    #[test]
+    fn heading_turns_with_the_steer_and_leans_to_the_velocity() {
+        // Facing −z, no steer, at rest: (0, 0, −0.99).
+        let h = racer_heading(Vec3::Z, 0.0, Vec3::ZERO);
+        assert!((h - Vec3::new(0.0, 0.0, -0.99)).length() < 1e-6, "{h}");
+        // Full steer turns it by a = −π/4: x' = z sin a = (−1)(−0.7071), z' = z cos a, both × 0.99.
+        let h = racer_heading(Vec3::Z, 1.0, Vec3::ZERO);
+        assert!((h.x - 0.70004).abs() < 1e-4 && (h.z + 0.70004).abs() < 1e-4, "{h}");
+        let h = racer_heading(Vec3::Z, 0.0, Vec3::new(10.0, 3.0, 0.0));
+        assert!((h - Vec3::new(0.1, 0.0, -0.99)).length() < 1e-6, "{h}");
     }
 
     #[test]

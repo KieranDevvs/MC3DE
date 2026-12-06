@@ -3071,7 +3071,7 @@ impl OpponentCar {
         // speed becomes min(√(v² + 1.78816 · the x / z distance moved), the corner speed of the new curve).
         let (half_width, half_length, _) = self.car.bound_extents().unwrap_or((0.0, 0.0, 1.0));
         let z_row = pose.z_axis.truncate();
-        let heading = Vec3::new(-z_row.x, 0.0, -z_row.z).normalize_or_zero();
+        let heading = avoid::racer_heading(z_row, sim.inputs.steer, body.linvel());
         let obstacles = match &self.curve {
             Some((pts, dirs)) => {
                 let nearby: Vec<avoid::Obstacle> = grid
