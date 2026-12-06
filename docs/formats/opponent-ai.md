@@ -358,7 +358,14 @@ the two splines' positions and +0x120 = FUN_005B3C40's value. With a plan, each 
 +0xB0C) at d = max(|pos − p| (x / z), 1.75) < 6 adds unit(pos − p) · 0.18 / d; the average goes to vt+0x1C =
 FUN_005B3D50(7.0, −1.0, spline, push), which (with k = spline +0x18 when its argument ≤ 0) calls the corridor's
 vt+0x7C(radius +0x14, k, 7.0, 10.0, corridor, …, the side point +0x28 / +0x34 / +0x08, push) and, when that gives a
-new radius, rebuilds the goal (vt+0x28 FUN_0040A0C0). The corridor's vt+0x7C is not traced yet. A second spline +0xB04 handles leaving the corridor (+0x384,
+new radius, rebuilds the goal (vt+0x28 FUN_0040A0C0). The corridor's vt+0x7C is FUN_005B0900 (2026-12-06, partly): it rebuilds
+the arc goal (FUN_005B23F0) and, when the goal is inside the corridor (a branch flag the decompile loses), moves it
+by the push projected on the goal's normal, its length L limited against the nearer wall (vt+0x28 / vt+0x2C at the
+goal, and at the goal + 0.01 along the push): with w the wall distance and a = 7.0, when w ≤ a + L the move becomes
+(w > a: w − a, L − (w − a), f = 1; else f = w / a) d + (f − expf(logf(f) − L / a)) · a (FUN_0041D060 / FUN_0041CE18 =
+logf / expf); outside, the goal moves 0.7 · L along the push. The new radius is the circle through the moved point
+tangent to the heading (FUN_005B2BE0, ahead only). Its vector arguments are copied with unaligned `ldl` / `ldr`
+loads the disassembly listing does not decode, so the exact argument mapping is still open; not ported. A second spline +0xB04 handles leaving the corridor (+0x384,
 +0xB0A). Not traced yet: the corridor and spline classes (0x5A8000..0x5B4000).
 
 **Stuck reactions** (FUN_003FD2A0 / FUN_003FD3F0):
