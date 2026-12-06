@@ -548,8 +548,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       smoke colour is dark and faint by data. Still interim: the arrow's two passes (`checkpoint_arrow.shadert`:
       pass 1 additive reflect-mapped with state 8 = `m_iconColor`, pass 2 the stripe texture `fx_cparrow_stripe` with `basecolor 255
       255 255 255`, `ps2blend Cs 0 As Cd` = Cs·As + Cd (additive by the texel alpha), rgb written, back faces culled, s
-      scrolled by `slides waveform 1.0 sine 1.0`) are drawn by the engine as one model with the envmap texture and the
-      icon colour, so the visible white stripe pass is missing (the exported glb carries only `fx_cparrow_envmap`). Also interim: the flare height and inner disc radius are marker +0x70 / +0x6C at their
+      scrolled by `slides waveform 1.0 sine 1.0`) are drawn by the engine as two models: pass 1 as before (the envmap
+      texture, the icon colour, not reflect-mapped), and pass 2 ported 2026-12-06 (the arrow model with
+      `fx_cparrow_stripe` swapped in, white, `Pass::Additive`, U = fract(sin(2π·fract(t)) + 0.5) through the new
+      material sine slide, flag bit 4); interim: pass 2 uses the engine's additive pass (no depth write, no back-face
+      cull; the game culls back faces and keeps its depth write), and it was not checked on screen Also interim: the flare height and inner disc radius are marker +0x70 / +0x6C at their
       constructor values 300 / 5 (no writer found). The discs now use the marker's ground-dropped matrix +0xC0
       (FUN_003C9E30: a ±1 m probe, up = the ground normal, x = up × X, at the marker position; ported,
       `markers::ground_rows`). The discs' vertex colours are traced

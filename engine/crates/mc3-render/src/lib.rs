@@ -596,8 +596,13 @@ impl Renderer {
                     Layer::Rig { .. } => (m.base, 8),
                     _ => (m.base, 0),
                 };
-                let flags = base.is_some() as u32 | paint_flags;
-                let params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags, alpha_ref: CITY_ALPHA_REF, _pad0: 0.0, uv_scroll: m.uv_scroll, _pad: [0.0; 4] };
+                // Bit 4: a sine `slides` waveform (uv_scroll.x the frequency, _pad[0..2] amplitude and offset).
+                let flags = base.is_some() as u32 | paint_flags | (m.slide_sine.is_some() as u32) << 4;
+                let (uv_scroll, pad) = match m.slide_sine {
+                    Some([a, f, c]) => ([f, 0.0], [a, c, 0.0, 0.0]),
+                    None => (m.uv_scroll, [0.0; 4]),
+                };
+                let params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags, alpha_ref: CITY_ALPHA_REF, _pad0: 0.0, uv_scroll, _pad: pad };
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: None,
                     contents: bytemuck::bytes_of(&params),

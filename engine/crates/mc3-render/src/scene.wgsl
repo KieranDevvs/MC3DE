@@ -26,7 +26,7 @@ struct MaterialParams {
     flags: u32,      // bit 0: has base texture
     alpha_ref: f32,  // GS alpha test reference (ATST GREATER), 0..1 where 1.0 = PS2 alpha 0x80
     uv_scroll: vec2<f32>,  // light cards: uv0 += fract(uv_scroll * time) (texture matrix, FUN_002AF440)
-    _pad: vec2<f32>,
+    slide: vec2<f32>,      // flags bit 4: u += fract(slide.x * sin(2π fract(uv_scroll.x * time)) + slide.y)
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -309,7 +309,12 @@ fn shade(in: VertexOut) -> vec4<f32> {
     if (material.kind == 3u) {
         return water(in);
     }
-    let base_sample = textureSample(base_tex, tex_sampler, in.uv0 + fract(material.uv_scroll * camera.time.x));
+    var base_uv = in.uv0 + fract(material.uv_scroll * camera.time.x);
+    if ((material.flags & 16u) != 0u) {
+        let ph = fract(material.uv_scroll.x * camera.time.x);
+        base_uv = in.uv0 + vec2<f32>(fract(material.slide.x * sin(6.2831853 * ph) + material.slide.y), 0.0);
+    }
+    let base_sample = textureSample(base_tex, tex_sampler, base_uv);
     let window_sample = textureSample(layer_tex, tex_sampler, in.uv1);
     let detail_sample = textureSample(layer_tex, tex_sampler, in.uv0 * material.scale);
 

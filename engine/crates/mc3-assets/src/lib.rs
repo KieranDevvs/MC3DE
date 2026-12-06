@@ -83,6 +83,9 @@ pub struct Material {
     pub layer: Layer,
     /// Light-card UV scroll: uv0 += (frac(u * t), frac(v * t)), t the game clock in seconds (`CityMaterials.CardScroll`).
     pub uv_scroll: [f32; 2],
+    /// A sine `slides` waveform (amplitude, frequency, offset): u += fract(a · sin(2π · fract(f · t)) + c)
+    /// (FUN_002AEE00 type 2 with [2] = the game clock; e.g. `checkpoint_arrow.shadert` pass 2).
+    pub slide_sine: Option<[f32; 3]>,
 }
 
 #[derive(Clone, Debug)]
@@ -287,7 +290,7 @@ impl Scene {
         // Primitives without a material get a shared untextured one.
         if scene.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.material == usize::MAX) {
             let fallback = scene.materials.len();
-            scene.materials.push(Material { name: "fallback".into(), base: None, base_color: [0.63, 0.63, 0.67, 1.0], layer: Layer::None, uv_scroll: [0.0; 2] });
+            scene.materials.push(Material { name: "fallback".into(), base: None, base_color: [0.63, 0.63, 0.67, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None });
             for p in scene.meshes.iter_mut().flat_map(|m| &mut m.primitives) {
                 if p.material == usize::MAX {
                     p.material = fallback;
@@ -403,7 +406,7 @@ fn material(m: gltf::Material) -> Result<Material> {
             };
         }
     }
-    Ok(Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer, uv_scroll })
+    Ok(Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer, uv_scroll, slide_sine: None })
 }
 
 fn to_rgba(img: &gltf::image::Data) -> Result<TextureData> {

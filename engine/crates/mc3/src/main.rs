@@ -752,6 +752,28 @@ impl Game {
                     Err(e) => log::warn!("race marker {m}: {e:#}"),
                 }
             }
+            // The arrow's second pass (`checkpoint_arrow.shadert`): texture %1 `fx_cparrow_stripe`, `basecolor 255 255
+            // 255 255`, `ps2blend Cs 0 As Cd` (additive by the texel alpha), U slid by `slides waveform 1.0 sine 1.0
+            // time 0.0 0.5`. The exported model carries only %0 (`fx_cparrow_envmap`), so its texture is swapped.
+            let stripe = tune_root.parent().and_then(|a| a.parent()).map(|o| o.join("png").join("texture").join("fx_cparrow_stripe.png"));
+            match (Scene::load(game.scene_dir.join("checkpoint_arrow.glb")), stripe.map(image::open)) {
+                (Ok(mut scene), Some(Ok(img))) => {
+                    let img = img.to_rgba8();
+                    scene.textures = vec![mc3_assets::TextureData { width: img.width(), height: img.height(), rgba: img.into_raw() }];
+                    for m in &mut scene.materials {
+                        m.base = Some(0);
+                        m.base_color = [1.0; 4];
+                        m.slide_sine = Some([1.0, 1.0, 0.5]);
+                    }
+                    let one: Vec<_> = std::mem::take(&mut scene.instances).into_iter().map(|mut i| {
+                        i.pass = mc3_assets::Pass::Additive;
+                        i
+                    }).collect();
+                    scene.instances = (0..r.checkpoints.len()).flat_map(|_| one.iter().cloned()).collect();
+                    game.marker_models.push((scene, None));
+                }
+                _ => log::warn!("race marker: no arrow stripe pass"),
+            }
         }
         game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, camera_length, intro_length)));
         game.splashes.clear();
@@ -1912,8 +1934,8 @@ impl Game {
         if let Some((progress, _)) = &self.race {
             let camera = view.inverse().w_axis.truncate();
             let n = progress.checkpoints.len();
-            let mut mats = vec![vec![glam::Mat4::ZERO; n]; 4];
-            let mut cols = vec![vec![[0.0f32; 4]; n]; 4];
+            let mut mats = vec![vec![glam::Mat4::ZERO; n]; 5];
+            let mut cols = vec![vec![[0.0f32; 4]; n]; 5];
             let mut discs = Vec::new();
             for (k, cp) in progress.checkpoints.iter().enumerate() {
                 let Some(part) = self.marker_parts.get(k) else { continue };
@@ -1935,6 +1957,9 @@ impl Game {
                     let a = if last { 1.0 } else { ic.w.clamp(0.0, 1.0) } * f;
                     mats[3][k] = markers::arrow(&self.marker_style, cp.position, target, self.clock, progress.unordered());
                     cols[3][k] = [ic.x * a * 255.0 / 128.0, ic.y * a * 255.0 / 128.0, ic.z * a * 255.0 / 128.0, ic.w * a * part.alpha()];
+                    // Pass 2: `basecolor 255` (GS 0x80 after the halving, ×1 under modulate), no fade.
+                    mats[4][k] = mats[3][k];
+                    cols[4][k] = [1.0; 4];
                 }
                 if 0.003 < f {
                     // FUN_003C9E30's probe (marker position ± 1 m) for the disc frame.
