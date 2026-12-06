@@ -351,7 +351,14 @@ kind 2; the first widened by min(0.3 w, 1)), stored by FUN_005A8CD0 in 0x10-byte
 point-in-quad tests (FUN_005A8F70 / FUN_005A9088 / FUN_005A9260); the spline object +0xB00 (0x138 bytes,
 FUN_005B3EB0, vtable 0x630F48) plans through it (vt+0x2C), and its result goal (+0xFC) becomes the path's goal
 +0xA8 with +0xE4 = path +4. Up to three nearby players and racers (midpoints, FUN_00409640) push the spline apart
-by 0.18 / d within 6 m (FUN_004092B8 → vt+0x1C). A second spline +0xB04 handles leaving the corridor (+0x384,
+by 0.18 / d within 6 m (FUN_004092B8 → vt+0x1C). FUN_004092B8 (traced 2026-12-06): clears the goal record's +0x11C /
++0x120 (−1, 0), runs the plan (spline +0x58 vt+0x18); without a plan (+4 ≠ 1) FUN_0040A3D8; with the second spline
++0xB04 active (+0x24) it plans that too (+0xB08 done, +0xB09 = its +4 = 1) and then sets +0x11C = the distance between
+the two splines' positions and +0x120 = FUN_005B3C40's value. With a plan, each stored midpoint p (+0xB10, count
++0xB0C) at d = max(|pos − p| (x / z), 1.75) < 6 adds unit(pos − p) · 0.18 / d; the average goes to vt+0x1C =
+FUN_005B3D50(7.0, −1.0, spline, push), which (with k = spline +0x18 when its argument ≤ 0) calls the corridor's
+vt+0x7C(radius +0x14, k, 7.0, 10.0, corridor, …, the side point +0x28 / +0x34 / +0x08, push) and, when that gives a
+new radius, rebuilds the goal (vt+0x28 FUN_0040A0C0). The corridor's vt+0x7C is not traced yet. A second spline +0xB04 handles leaving the corridor (+0x384,
 +0xB0A). Not traced yet: the corridor and spline classes (0x5A8000..0x5B4000).
 
 **Stuck reactions** (FUN_003FD2A0 / FUN_003FD3F0):
