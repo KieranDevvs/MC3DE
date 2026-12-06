@@ -1073,6 +1073,79 @@ pub fn wall_distance_radius(cells: &[crate::corridor::Cell], current: usize, fra
     (Some(r), past_p, past_q)
 }
 
+/// A circle from the side tests: its centre and signed radius.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SideFit {
+    pub centre: V2,
+    pub radius: f32,
+}
+
+/// Corridor vt+0x4C (FUN_005AC1A0(speed, corridor, &a, …, &b, …, pos, dir, extend)): the circles that keep the car
+/// off each wall of the current leg, with at least three cells left. S is the +0x389-flagged edge (second when set),
+/// O the other; S0 / S1 / S2 and O0 / O1 / O2 the current and next two cells' points, the walls running from 2·X0 − X1
+/// to X1.
+/// 1. vt+0x50 (the wall-distance radius r and which walls the car is near or past); with either, the point pos +
+///    r·(−dir.z, dir.x).
+/// 2. b: the wall fit (FUN_005B19D0, hit required, side = !+0x387) on the O wall; failing that, past O: r and that
+///    point. a: likewise on the S wall (side = +0x387), past S.
+/// 3. With `extend` and not past O: a tighter segment fit (FUN_005AA640) on O1 → O2 for b, flag = (O0–O1 has pos
+///    and S1 on the same side) xor +0x389, starting from b's curvature or ∓max (−1 · −s_b · max). Not past S: the
+///    same on S1 → S2 for a (flag = same side of S0–S1 for pos and O1, xor !+0x389).
+/// 4. a is dropped when its sign differs from s_a = (+0x389 ? −1 : 1), b when its differs from s_b = −s_a; with both
+///    left, the one with the smaller |radius| is kept (b dropped when |a| < |b|, else a).
+pub fn side_fits(cells: &[crate::corridor::Cell], current: usize, frame: &crate::corridor::Frame, pos: V2, dir: V2, speed: f32, extend: bool) -> (Option<SideFit>, Option<SideFit>) {
+    if cells.len().saturating_sub(current) <= 2 {
+        return (None, None);
+    }
+    let flag = frame.first_inside;
+    let pick = |k: usize, s_edge: bool| if s_edge == flag { second(&cells[k]) } else { first(&cells[k]) };
+    // pick(k, true): the S edge (second when +0x389), pick(k, false): O.
+    let (s0, s1, s2) = (pick(current, true), pick(current + 1, true), pick(current + 2, true));
+    let (o0, o1, o2) = (pick(current, false), pick(current + 1, false), pick(current + 2, false));
+    let es = (2.0 * s0.0 - s1.0, 2.0 * s0.1 - s1.1);
+    let eo = (2.0 * o0.0 - o1.0, 2.0 * o0.1 - o1.1);
+    let (r50, past_s, past_o) = wall_distance_radius(cells, current, frame, pos, dir, speed);
+    let near = r50.filter(|_| past_s || past_o).map(|r| (r, (pos.0 + r * -dir.1, pos.1 + r * dir.0)));
+    let mut b = wall_fit(eo, o1, pos, dir, !frame.flipped, true).map(|f| SideFit { centre: f.centre, radius: f.radius });
+    if b.is_none() && past_o {
+        b = near.map(|(r, c)| SideFit { centre: c, radius: r });
+    }
+    let mut a = wall_fit(es, s1, pos, dir, frame.flipped, true).map(|f| SideFit { centre: f.centre, radius: f.radius });
+    if a.is_none() && past_s {
+        a = near.map(|(r, c)| SideFit { centre: c, radius: r });
+    }
+    let sa = if flag { -1.0 } else { 1.0 };
+    let sb = -sa;
+    if !past_o && extend {
+        let f = same_side(o0, o1, pos, s1) != flag;
+        let start = b.map_or(-sb * f32::MAX, |x| 1.0 / x.radius);
+        if let Some((fit, k)) = better_segment_fit(start, o1, o2, pos, dir, f) {
+            b = Some(SideFit { centre: fit.centre, radius: 1.0 / k });
+        }
+    }
+    if !past_s {
+        let f = same_side(s0, s1, pos, o1) == flag;
+        let start = a.map_or(-sa * f32::MAX, |x| 1.0 / x.radius);
+        if let Some((fit, k)) = better_segment_fit(start, s1, s2, pos, dir, f) {
+            a = Some(SideFit { centre: fit.centre, radius: 1.0 / k });
+        }
+    }
+    if a.is_some_and(|x| (x.radius < 0.0) != (sa < 0.0)) {
+        a = None;
+    }
+    if b.is_some_and(|x| (x.radius < 0.0) != (sb < 0.0)) {
+        b = None;
+    }
+    if let (Some(x), Some(y)) = (a, b) {
+        if x.radius.abs() < y.radius.abs() {
+            b = None;
+        } else {
+            a = None;
+        }
+    }
+    (a, b)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1222,6 +1295,19 @@ mod tests {
         assert_eq!(wall_radius(3.0, 0.3, 50.0), 5000.0);
         // 0 < c: 29 / (0.21 − 0.1) / 5.
         assert!((wall_radius(3.0, 0.1, 50.0) - 29.0 / 0.11 / 5.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn side_fits_keep_at_most_one_circle() {
+        use crate::corridor::{Cell, Frame};
+        let mut cells: Vec<Cell> = (0..3).map(|i| Cell { left: [i as f32 * 20.0, -5.0], right: [i as f32 * 20.0, 5.0] }).collect();
+        cells.extend((1..4).map(|k| Cell { left: [45.0, k as f32 * 20.0], right: [35.0, k as f32 * 20.0] }));
+        let frame = Frame::at(&cells, 0);
+        // Heading at the +z wall from near it: some circle, never both.
+        let (a, b) = side_fits(&cells, 0, &frame, (5.0, 4.0), (0.8, 0.6), 20.0, true);
+        assert!(!(a.is_some() && b.is_some()));
+        // Too few cells left: nothing.
+        assert_eq!(side_fits(&cells, 4, &frame, (5.0, 0.0), (1.0, 0.0), 20.0, true), (None, None));
     }
 
     #[test]

@@ -307,6 +307,15 @@ up to arc 1's touching point; the walk ends when arc 1 stops meeting the next cr
 +0x7C; arc 2 → +0x5F, and +0xB0 too when its curvature's sign is against the turn. Ported (`spline::target_arcs`,
 `TurnState`, `beyond_corner`).
 
+Side fits (corridor vt+0x4C, FUN_005AC1A0(speed, corridor, &a flag, &a radius, &a centre, &b flag, &b radius, &b
+centre, pos, dir, extend)): with three or more cells left; S the +0x389-flagged edge, O the other, walls from 2·X0 − X1
+to X1. vt+0x50 (FUN_005AC8F0: the wall-distance radius from vt+0x58 FUN_005AD5F8 and the near / past flags from
+vt+0x20 FUN_005AB8F8); b = the O-wall fit (FUN_005B19D0, hit required, side !+0x387), else when past O that radius at
+pos + r·(−dir.z, dir.x); a likewise on S. With `extend` and not past O, a tighter fit on O1 → O2 (FUN_005AA640); not
+past S, on S1 → S2. Signs against ±1 by +0x389 drop a circle; with both, the smaller |radius| stays. The plan calls it
+twice: with `extend` 0 into temporaries (step 4 below), and with 1 into +0xB0 / +0xB4 / +0xB8 (a) and +0x9C / +0xA0 /
++0xA4 (b). Ported (`spline::side_fits`, `wall_distance_radius`, `wall_radius`, `beyond_line`).
+
 Per-frame flow (traced 2026-12-06):
 1. The navigator FUN_00408FE0(speed, AI tune +0x08, navigator, position, direction, vehicle, waypoints): on a new
    waypoint list (its byte +0 set) it clears +0xB08, sets +0x384 and rebuilds the corridor (FUN_00408F28,
