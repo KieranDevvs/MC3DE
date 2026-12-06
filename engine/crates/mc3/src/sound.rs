@@ -1062,6 +1062,12 @@ pub struct GameAudio {
     ability: Option<(u8, ToneSet, ToneSet, ToneSet)>,
     /// One-shot HUD sounds by name (`Bank:SOUND`), loaded on first use.
     hud_sounds: HashMap<String, ToneSet>,
+    /// vehAudio +0x40: the boost sound list (FUN_0044FE78, sequential, built at 0x2D0034 from the HUD sound table
+    /// +0x18 `kAudSfx_CarNitro` HUD_NITRO and +0xE0 `kAudSfx_SSTEngaged` HUD_SST_ENGAGE), the one playing and +0x15
+    /// (the car has passed 1.34112 m/s since it started).
+    boost_sounds: Vec<ToneSet>,
+    boost_playing: Option<usize>,
+    boost_passed: bool,
     /// The slipstream bar's last value (+0x64), for its meter sound.
     sst_last: f32,
     ability_on: bool,
@@ -1118,6 +1124,8 @@ pub struct CarSoundState {
     pub ability: Option<(u8, bool)>,
     /// The exhaust effect fired a flame since the last audio update (vehAudio +0x16).
     pub backfire_fired: bool,
+    /// The nitro (0) or slipstream turbo (1) fired this frame (vehAudio +0x44).
+    pub boost_fired: Option<u8>,
     /// HORN held.
     pub horn: bool,
     /// Collision hits since the last sound update: (force, scraping), from `Car::impacts`.
@@ -1253,7 +1261,7 @@ impl GameAudio {
                 crate::audio_mix::MixEvent::new(n, data)
             })
             .collect();
-        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], opponent_engines: Vec::new() }
+        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), boost_sounds: Vec::new(), boost_playing: None, boost_passed: false, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], opponent_engines: Vec::new() }
     }
 
     /// The exhaust flame timer this frame's spawn loop starts from (FUN_002ED808 +0x78), for the flame particles.
@@ -1521,6 +1529,44 @@ impl GameAudio {
             }
             self.ability_on = on;
         }
+        // The boost sound (FUN_002D16B8, vehAudio +0x40): a fire writes +0x44 (nitro 0, slipstream 1), which plays list
+        // entry +0x44 (the sequential list advances from +0x44 − 1: HUD_NITRO / HUD_SST_ENGAGE) at the car, 5 / 50 m
+        // (DAT_00616244 / 48), volume 1, group 2; once the car has passed 1.34112 m/s (+0xB0) and dropped below it
+        // again, the sound stops.
+        {
+            let c = &car;
+            if self.boost_sounds.is_empty() {
+                for n in ["Hud_MC3:HUD_NITRO", "Hud_MC3:HUD_SST_ENGAGE"] {
+                    let mut set = self.banks.tones(n, "Hud_MC3");
+                    set.mix = 2;
+                    self.boost_sounds.push(set);
+                }
+            }
+            let gain = engine_sound::attenuation(c.listener_distance, 5.0, 50.0) * PLAYER_CAR_GROUP_VOLUME;
+            if let Some(k) = c.boost_fired {
+                if let Some(i) = self.boost_playing.take() {
+                    self.boost_sounds[i].stop(&self.audio);
+                }
+                let i = k as usize;
+                self.boost_sounds[i].drive(&self.audio, 1.0, gain, 1.0);
+                self.boost_playing = Some(i);
+                self.boost_passed = false;
+            } else if let Some(i) = self.boost_playing {
+                let s = &mut self.boost_sounds[i];
+                if s.playing(&self.audio) {
+                    s.update(&self.audio, 1.0, gain, 1.0);
+                    if !self.boost_passed && 1.34112 < c.body_speed {
+                        self.boost_passed = true;
+                    }
+                    if self.boost_passed && c.body_speed < 1.34112 {
+                        s.stop(&self.audio);
+                        self.boost_playing = None;
+                    }
+                } else {
+                    self.boost_playing = None;
+                }
+            }
+        }
         // Exhaust flame (FUN_002ED808; skipped for the viewed car while its body is hidden in the POV view,
         // FUN_002ED6C8) and the backfire voices (FUN_002D0FE0 → FUN_00308B28).
         if let (Some((b, pop, drone)), Some(d)) = (&mut self.backfire, car.drive) {
@@ -1601,7 +1647,7 @@ impl GameAudio {
             speed = if t < 6.0 { (speed + 7.0 * dt).min(40.0) } else if t < 9.5 { speed - 3.0 * dt } else { 0.0 };
             // A scripted wall hit when the car stops at 9.5 s (impulse = 1400 kg × speed lost).
             let impacts = if 9.5 <= t && !hit { hit = true; vec![(1400.0 * before, false)] } else { Vec::new() };
-            game.update(Some(CarSoundState { speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, listener_pan: 0.0, backfire_fired: false, ability: None, horn: false, drive: None, wheels: None, impacts }), dt);
+            game.update(Some(CarSoundState { speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, listener_pan: 0.0, backfire_fired: false, boost_fired: None, ability: None, horn: false, drive: None, wheels: None, impacts }), dt);
             pcm.extend(game.audio.render_offline(dt, rate));
         }
         let mut bytes = Vec::with_capacity(44 + pcm.len() * 2);

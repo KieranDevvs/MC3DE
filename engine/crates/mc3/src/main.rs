@@ -2844,7 +2844,7 @@ impl App {
             cam.position += v.normalize_or_zero() * speed;
         }
         if let Some(sound) = &mut self.sound {
-            let car = match (&self.game.world, &self.game.car) {
+            let car = match (&self.game.world, &mut self.game.car) {
                 (Some(w), Some(c)) => {
                     let car_pos = c.pose(w).w_axis.truncate();
                     let (listener, forward) = match (&self.game.chase, self.game.use_chase) {
@@ -2857,7 +2857,7 @@ impl App {
                     let right = forward.cross(Vec3::Y).normalize_or_zero();
                     let pan_origin = listener - forward * 2.0;
                     let listener = listener + forward;
-                    Some(sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance: listener.distance(car_pos), listener_pan: sound::listener_pan(pan_origin, listener, right, car_pos), drive: c.sound_drive(), wheels: c.sound_wheels(), horn: self.last_controls.horn, impacts: std::mem::take(&mut self.game.impacts), backfire_fired: self.game.exhaust.as_mut().is_some_and(|fx| std::mem::take(&mut fx.fired)), ability: self.game.ability.as_ref().map(|g| (g.kind as u8, g.state == 3 && (g.kind == ability::Kind::Zone || 0.0 < g.value))) })
+                    Some(sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance: listener.distance(car_pos), listener_pan: sound::listener_pan(pan_origin, listener, right, car_pos), drive: c.sound_drive(), wheels: c.sound_wheels(), horn: self.last_controls.horn, impacts: std::mem::take(&mut self.game.impacts), backfire_fired: self.game.exhaust.as_mut().is_some_and(|fx| std::mem::take(&mut fx.fired)), boost_fired: c.boost_fired.take(), ability: self.game.ability.as_ref().map(|g| (g.kind as u8, g.state == 3 && (g.kind == ability::Kind::Zone || 0.0 < g.value))) })
                 }
                 _ => None,
             };

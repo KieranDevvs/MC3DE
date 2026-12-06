@@ -662,7 +662,8 @@ stored at car +0x184 at 0x50BF7C): +0x04 tune, +0x08 owner, +0x0C player index; 
 - Can fire (FUN_002E14D0): car +0x14C bit 4 clear, car vt+0x34 (car +0x15C == 0, free driving), +0x29 set, charge
   ≥ 1 and not already firing (+0x28 == 0). The NITRO action (controls.md §3) then sets flag 0x4, whose consumer
   FUN_002E1560 fires: FUN_002E12F0 sets +0x28 = 1, +0x10 = 0, charge = 1, owner +0xC → +0x44 = 1, starts the
-  camera shake (FUN_005145E8 with +0x34 / +0x38) for the local player and plays the nitro sounds.
+  camera shake (FUN_005145E8 with +0x34 / +0x38) for the local player; vehAudio +0x44 = 1 plays HUD_SST_ENGAGE
+  (audio.md, the +0x40 list).
 - Update (FUN_002E0CA8, skipped in game state 5 and when DAT_00619B00 == 5): while firing, charge −= dt / tune +0x08
   (the burn time); at ≤ +0x40 (0) it stops (FUN_002E12D8). The push is a = −charge^(tune +0x00) · tune +0x04 ·
   throttle (car +0x70) · (wheels in contact / wheel count) along the body's z row (phInst +0x28..+0x30), applied by
@@ -689,7 +690,8 @@ stored at car +0x184 at 0x50BF7C): +0x04 tune, +0x08 owner, +0x0C player index; 
 - While firing (FUN_002E0CA8): the push as above (mass · a, with the throttle; no gear sign, unlike the nitro); the camera values +0x14 → tune+0x30 at |tune+0x30| / tune+0x28 per second, +0x18 →
   tune+0x34 at |tune+0x34 − 1| / tune+0x28, +0x1C = tune+0x3C (the chase camera adds +0x14 to the FOV and scales its
   distance by +0x18); not firing they return to 0 / 1 at the same rates over tune+0x2C and +0x1C eases to 1 over
-  tune+0x38. Firing (FUN_002E12F0) also starts a camera shake with +0x34 / +0x38 and the `slipstream` speech events.
+  tune+0x38. Firing (FUN_002E12F0) also starts a camera shake with +0x34 / +0x38, the `HUD_SST_ENGAGE` sound (vehAudio
+  +0x44 = 1), the stats `gSST` / `nSST` and the rumble (FUN_0045AB80 255, or the car's +0x14 vt+0x24(3)).
 - So **nitrous charges only by drafting another vehicle**; in free roam with no traffic or opponents it never
   becomes available.
 - **Tune** (car-sim tune +0x84, exported by offset as `Slipstream` `S00`..`S48`; the keywords `turboBoostExp`,

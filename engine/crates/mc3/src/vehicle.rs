@@ -238,6 +238,9 @@ pub struct Car {
     /// The slipstream turbo (car +0x184): built for opponents (0x4166C4) and for the player except in frenzy and
     /// autocross (0x50BF44: owner +0xE1, the constructor FUN_0050B660's argument from 0x511430).
     pub slipstream: Option<crate::carsim::slipstream::Slipstream>,
+    /// Set when the nitro (0) or the slipstream turbo (1) fired: the value its fire writes to vehAudio +0x44
+    /// (FUN_002DA940 / FUN_002E12F0), taken by the sound update.
+    pub boost_fired: Option<u8>,
 }
 
 /// Car mode 2 (the wreck) and the damage object's delay +0x2C.
@@ -494,6 +497,7 @@ impl Car {
                 health: sim.tune.damage.clone().map(crate::carsim::damage::Health::new),
                 nitro: sim.tune.nitro.clone().map(crate::carsim::nitro::Nitro::new),
                 slipstream: sim.tune.slipstream.clone().map(crate::carsim::slipstream::Slipstream::new),
+                boost_fired: None,
                 zones: None,
                 sim: Some(sim),
                 sim_visual,
@@ -554,6 +558,7 @@ impl Car {
             zones: None,
             nitro: None,
             slipstream: None,
+            boost_fired: None,
         })
     }
 
@@ -1134,6 +1139,7 @@ impl Car {
             if fire && s.can_fire(false, free) {
                 s.fire();
                 slip_fired = true;
+                self.boost_fired = Some(1);
                 log::info!("slipstream turbo: fired");
             }
             let me = body.translation();
@@ -1153,6 +1159,7 @@ impl Car {
         let Some(n) = self.nitro.as_mut() else { return };
         if fire && !slip_fired && slip_idle && n.can_fire(stuck) {
             n.fire();
+            self.boost_fired = Some(0);
             log::info!("nitro: fired, {} left", n.charges);
         }
         // FUN_0025FA00: transmission gear > 1 → 1, 1 (neutral) → 0, 0 (reverse) → −1.
