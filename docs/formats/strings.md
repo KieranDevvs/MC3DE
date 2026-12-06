@@ -29,7 +29,10 @@ FUN_002BE1C0(table 0x6BE860, name, slot, set, …) loads a string table into the
 game state with vtable 0x623988 (enter FUN_001A9C38) loads `mcstrings02` as set 2; 0x6239C0 (FUN_001AA730)
 `mcstrings04` (set 4) and `mcloadstrings` (0xFFFF); 0x623E80 (FUN_001BE2B0) `mcstrings08` (set 8); 0x623EB8
 (FUN_001BE628) `mcstrings01` (set 1) into every slot 0..4. Each uses the `_pal` file when the byte DAT_0061C4A4 is
-set. FUN_002BE100 unloads; FUN_002BE4C0(table, id) looks an id up (its order across sets is not traced).
+set. FUN_002BE100 unloads; FUN_002BE4C0(table, id) looks an id up: every set loaded into the language slot shares one container
+(table + slot·4), searched by the id's hash (FUN_002BE788 → FUN_002BEF68); a miss builds a stand-in string from the
+id itself. The order across sets cannot matter for the shipped tables: of the 8,993 English (`_pal`) ids, 1,365 are
+in more than one of sets 01 / 02 / 04 / 08 and every such id has the same text in each (2026-12-06).
 
 ## Other text files
 
