@@ -168,6 +168,9 @@ struct Controller {
 }
 
 pub struct CityTraffic {
+    /// Every road's +0x20 (cars per metre; FUN_005041F0 → FUN_00504288 recomputes its capacity +0x28): 0.08 at load,
+    /// set by a race's density apply (race vt+0xC4 FUN_003D8678: race +0x66C, e.g. frenzy's 0.015 + 0.01 per lap).
+    pub road_density: f32,
     pub graph: RoadGraph,
     pub models: Vec<TrafficModel>,
     density: Density,
@@ -280,7 +283,7 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new() }))
+        Ok(Some(CityTraffic { road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new() }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
@@ -596,7 +599,7 @@ impl CityTraffic {
         }
         // FUN_0021B980: a road whose capacity (+0x28 = the sum of its edge lengths × +0x20, FUN_00504288) minus its
         // occupied length (+0x24) is under one car length (2 · pool +0x268) takes no car.
-        let capacity: f32 = r.edges.iter().map(|&e| self.graph.edges[e as usize].length()).sum::<f32>() * ROAD_DENSITY;
+        let capacity: f32 = r.edges.iter().map(|&e| self.graph.edges[e as usize].length()).sum::<f32>() * self.road_density;
         if capacity - self.road_occupied[road as usize] < 2.0 * self.models[pool].half_length {
             return false;
         }
@@ -611,7 +614,7 @@ impl CityTraffic {
                 continue;
             }
             // FUN_0021B980: edge +0x06 × 0.1 < length × road +0x20.
-            if self.edge_occupied[edge as usize] as f32 * 0.1 >= e.length() * ROAD_DENSITY {
+            if self.edge_occupied[edge as usize] as f32 * 0.1 >= e.length() * self.road_density {
                 continue;
             }
             // FUN_0021BC88: with the view test, the edge's points at t = 0, 1 and 0.5 must lie outside view circle 0
@@ -728,7 +731,7 @@ impl CityTraffic {
             .clone()
             .filter(|&k| usable(k))
             .max_by(|&a, &b| {
-                let free = |k: u16| self.graph.edges[k as usize].length() * ROAD_DENSITY - self.edge_occupied[k as usize] as f32 * 0.1;
+                let free = |k: u16| self.graph.edges[k as usize].length() * self.road_density - self.edge_occupied[k as usize] as f32 * 0.1;
                 free(a).total_cmp(&free(b))
             })
             .or_else(|| range.clone().find(|&k| self.graph.edges[k as usize].flags & 0x20 == 0))
@@ -1029,6 +1032,11 @@ impl CityTraffic {
                 (ob, c.heading * c.speed)
             })
             .collect()
+    }
+
+    /// The active cars' slots (stable while a car lives, as the game's object pointers) and positions.
+    pub fn car_positions(&self) -> Vec<(usize, Vec3)> {
+        self.cars.iter().enumerate().filter(|(_, c)| c.active).map(|(i, c)| (i, c.position)).collect()
     }
 
     pub fn instance_transforms(&self, model: usize) -> Vec<Mat4> {

@@ -259,33 +259,49 @@ Race types: 0 `roam`, 1 `find_hook`, 2 `hookman_cruise`, 3 `follow`, 4 `cp_unord
 | 20 paint | FUN_003EB138 (0x12E0) | 0x630268 | FUN_003EC7F0 |
 | 21 autocross | FUN_003F1B28 (0x15E0) on FUN_003F3100 | 0x630628 | FUN_003F2B50: none |
 
-### Frenzy (type 18, class 0x6309D8; traced 2026-12-06, not ported, G-02)
+### Frenzy (type 18, class 0x6309D8; traced and ported 2026-12-06, `mc3::frenzy`)
 
 Overrides of the checkpoint class: +0x30 setup FUN_003F7640, +0x34 / +0x38 FUN_003F7818 / FUN_003F7838 (both
-FUN_003DEDF8; +0x38 also FUN_003F8510 per player and +0x13EC = 1), +0x3C FUN_003F32C0, +0x40 the update
-FUN_003F78D0, +0x6C the finish FUN_003F8118, +0x128 `RaceSpecificParams` FUN_003F8560, +0x134 FUN_003F78A8 (1: a
-"global" timed race), +0x138 the lap handler FUN_003F7F30, +0x140 won FUN_003F83C8, +0xF0 FUN_003F84F0 (the next
-checkpoint), +0x15C FUN_003DE5A8.
+FUN_003DEDF8: vt+0x9C, and vt+0xA0 on a network game; +0x38 also FUN_003F8510 per player and +0x13EC = 1), +0x3C
+FUN_003F32C0, +0x40 the update FUN_003F78D0, +0x6C the finish FUN_003F8118, +0x104 0x5C7B98 (the target +0x13E4),
++0x128 `RaceSpecificParams` FUN_003F8560, +0x134 FUN_003F78A8 (1: "global" time bonuses), +0x138 the lap handler
+FUN_003F7F30, +0x140 won FUN_003F83C8, +0xF0 FUN_003F84F0 (the next checkpoint), +0x15C FUN_003DE5A8.
+- The game: the player's car is held at full throttle and fires a forced nitro every 15 s; passing traffic cars
+  scores; the race ends when the score reaches the target, or when the time (`RaceStartTime`, plus each checkpoint's
+  `d`) runs out.
 - `RaceSpecificParams` (`InitialAmbientsPassedGoal`, `FinalAmbientsPassedGoal`, `AmbientsGoalIncrement`,
-  `InitialPlayerLives`): FUN_003F8560 reads the four integers and drops them; nothing uses them.
+  `InitialPlayerLives`): FUN_003F8560 reads the four integers and drops them.
 - Constructor FUN_003F74A0: per player (8 records of 0x20 bytes at +0x12E4) a 20-entry list and +0x1C = 40.0; +0x12E0
-  = 15.0 (the timer's restart value); +0x13E8 a sound object playing the HUD sound table DAT_006B50C0 +0x88.
-- Setup FUN_003F7640: traffic set-up FUN_0021DD58(traffic, 10); +0x66C = 0.015 and vt+0xC4 (FUN_003D8678, the
-  options / density apply); laps +0x664 = 3 when +0x13EE is set, else 0x7FFFFFFF (endless); per player FUN_003F8510,
-  car +0x16C = 9, the counters cleared; +0x13E4 = session +0x2C (unless +0x13EE).
-- Lap handler FUN_003F7F30: on a lap (not the finish) +0x66C += 0.01 up to 1 and vt+0xC4 again; then the base
-  FUN_003F3608.
-- Update FUN_003F78D0 → per player FUN_003F7A48: the 40 pass memories (+0x13F0 + 0xA0·i timers, +0x1530 ids) count
-  down by dt; over the grid window around the car (FUN_004FF1D8, 9 cells) each traffic car (grid type 2) is tested
-  against the car's z row: one that goes from ahead (+) to behind (−) relative to the car's front (+0x44 of the
-  chassis) and is not remembered is a pass (+1, remembered 2 s); one remembered that comes back ahead counts −1 and
-  is forgotten. The net goes to the player's count +0x12F0; then vt+0xB8 and FUN_003F7FC0; unless that ends the race,
-  the timer +0x12F4 counts down: at 0 FUN_003F8510 runs again and the timer restarts at 15 s; below 1 s the warning
-  flag +0x13EC; the sound +0x13E8 starts above 1 s once (+0x13EC flag pair). FUN_003F73A0 stores the car position.
-  Finished players get the result splash FUN_003F8200 (`hud_you_win` / `hud_tie` / `hud_time_up` / place).
-- Won FUN_003F83C8: with one player, the count +0x40 reaching +0x13E4 (when non-zero); with several, the highest.
-- Not yet traced: FUN_003F8510 (FUN_002F5C40 / FUN_002F5C90 / FUN_002F1140(…, 2) on the player's vehicle),
-  vt+0xB8, FUN_003F7FC0, FUN_003F73A0, FUN_003DEDF8, FUN_003F8358.
+  = 15.0 (the timer's restart); +0x13E8 a sound object (HUD sound table DAT_006B50C0 +0x88).
+- Setup FUN_003F7640: traffic FUN_0021DD58(traffic, 10); race +0x66C = 0.015 and vt+0xC4 (FUN_003D8678, the density
+  apply: every road +0x20 = 0.015 cars per metre; audio.md "Audio options"); laps +0x664 = 3 when +0x13EE is set,
+  else 0x7FFFFFFF (endless; nothing sets +0x13EE); +0x690 (timed) = race +0x668 (`RaceStartTime`) > 0 (every
+  shipped frenzy race: 4..1000 s); per player FUN_003F8510, car +0x16C = 9, the counters cleared (the nitro timer
+  0); +0x13E4 = session +0x2C (unless +0x13EE). The session value comes from FUN_0033EB28, the race set-up both the
+  arcade (0x33E40C) and the career (0x34C720) menus call: +0x2C = 100 for frenzy (500 for tag, 60 for paint, else 3).
+- FUN_003F8510 → FUN_002F5C90(…, vehicle, 1): car +0x16C = 9 (the input overrides: bit 1 brake 0, bit 8 throttle 1;
+  vehicle-arcade.md) and, with DAT_0061624E (the unlimited-nitro flag) set, FUN_002DABC0(car +0x180): the nitro
+  fires when FUN_002DAB28 allows it (not firing; the flag or (car +0x14C bit 3 clear and a charge left); the car in
+  free driving, vt+0x34; not stuck, FUN_002DA4C8), spending a charge even below 0 (FUN_002DA940).
+- Update FUN_003F78D0 (every frame, every state) → per player FUN_003F7A48 (unless finished): the 40 pass memories
+  (timers +0x13F0 + 0xA0·i, ids +0x1530) count down by dt; over the car's grid window (FUN_004FF1D8: its cell, one
+  further in x / z when the z row's component ≥ −0.1, one back when ≤ 0.1) each traffic car (grid type 2) is tested
+  with the car's z row against its matrix position (now) and its physics instance's (car +0x68 → +0x44, a step
+  behind): behind now and ahead before, not remembered → +1, remembered 2 s (slot 0 when free, else the first free);
+  ahead now and behind before, remembered → −1, forgotten. The net goes to the count +0x12F0 and through vt+0xB8
+  (FUN_003DD030: racer +0x40 += net, not below 0; team score too) to the score; then FUN_003F7FC0: with time left,
+  the score reaching a non-zero target finishes the racer (won by FUN_003F83C8); unless finished, the timer +0x12F4
+  counts down: at 0 FUN_003F8510 and 15 s again; the warning flags +0x13EC / +0x13ED and the sound +0x13E8 near 1 s.
+  FUN_003F73A0 drops list entries farther than +0x1C (40 m). Finished players get FUN_003F8200 once: time left ≤ 0
+  → splash 10 `hud_time_up`; won → 9 `hud_you_win`; a tie (several players) → 9 `hud_tie`; else 10 `hud_you_lose`.
+- Finish FUN_003F8118 (from FUN_003F7FC0 and the time-out FUN_003DE548): won = FUN_003F83C8, finished, the count
+  +0x12C0 up, car mode 4 and the ability reset for a player, FUN_003F8358 (race state 5, or 6 with the sound once
+  every player is done).
+- Lap handler FUN_003F7F30: on a lap (not the finish) +0x66C += 0.01, at most 1, and vt+0xC4; then FUN_003F3608.
+- Won FUN_003F83C8: one player: the target non-zero and reached; several: the highest score (ties cleared).
+- HUD: the drop counter (hud.md "Drop counter") shows `Points` and score / target.
+- Ported (`mc3::frenzy`, `Car::force_nitro`, `Car::input_override`, `CityTraffic::road_density`, the drop counter);
+  interim (GU-66): the warning sound / flags, FUN_0021DD58(traffic, 10) and FUN_003F73A0's list.
 
 Types 12 `survival`, 14 `keepaway` and 19 `last_man_out` build no race object (the switch has no case). The other
 constructors start from FUN_003D1EB0(race, type). The port's races run the checkpoint behaviour; the shipped `.rac`

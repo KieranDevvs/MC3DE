@@ -442,6 +442,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       place as the last ranking; the time-bonus splash 8 (`splash_time_changed`, the mover animation FUN_00298210) and the lap counter's splash 15 are
       ported (2026-12-06); the other text splashes (elimination, cops, arrested, lose-the-cops,
       hookman, flags, pickups, …) and the translated-text class are not drawn
+- [ ] GU-66 Frenzy races (`mc3::frenzy`, G-02): traced and ported (race.md "Frenzy": the full-throttle override,
+      the forced nitro every 15 s, the traffic passes in the grid window, the score / target 100, the timed end, the
+      density ramp, the finish splash, the drop counter `Points` score/target). Checked headless on
+      `atl_frenzy_easy_freeway_race01` (2026-12-06): no throttle input, the car floored by the override, a 6 s
+      checkpoint bonus, three passes, a forced nitro, time out at 18 s; the HUD shows `0/100`. Interim: the timer's
+      warning flags (+0x13EC / +0x13ED) and sound (+0x13E8, HUD table +0x88), FUN_0021DD58(traffic, 10) (a traffic
+      mode not traced), FUN_003F73A0's 40 m list (+0x12E4 records' 20-entry list, never read elsewhere), and the
+      physics instance's position (car +0x68 → +0x44) taken as the car's position one race update ago.
 - [x] GU-65 Air-suspension pattern (`carsim::airride`, V-05): resolved 2026-12-06: DAT_006E08F6 is the options
       struct 0x6E0398 +0x55E, reset to 0 (`ab_same`) by FUN_004BC790 and set only by the garage's airbag menu
       (FUN_00330E90 → FUN_004BBD10); all patterns (0, 1..4 pair sequences, 255 none) are ported, the default 0 used
@@ -1700,7 +1708,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (AI-05), the roam race class's own vtable behaviour)
 - [ ] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,
       side quests, capture the flag (and any others found in F-70; the race classes by type are mapped, race.md
-      "Race classes", and frenzy's class is traced in part, race.md "Frenzy", 2026-12-06); includes the start countdown with the cars'
+      "Race classes"; frenzy is traced and ported, race.md "Frenzy", `mc3::frenzy`, 2026-12-06, GU-66); includes the start countdown with the cars'
       race starts rewriting reset point 0 (FUN_003D3A68 / FUN_003D49D0 / FUN_003DFA68, GU-19); the pre-race burnout mode (car +0x15C bit 0, FUN_002DDBD8 ramping car +0x150 by car-tune +0xAC · dt;
       vehicle-arcade.md §2.1 / §5); the arcade branches that read it are ported (A1 burnout yaw, G burnout wobble and
       the A2 / A3 / C / F burnout gates, `Arcade::burnout`), so only the mode and countdown that write car +0x150

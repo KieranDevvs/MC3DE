@@ -513,6 +513,18 @@ FUN_002927D8 (140, right), lap counter FUN_0027C9F8 (200, right). Ported in `fon
   FUN_003E04E0 and ` /%d` (count − 1). Ported but type 17.
 - The place comes from FUN_003DBD20 (race.md "Live place").
 
+## Drop counter (hudDropCounter, manager +0x5C, anchor 4 `leftStatsGrp`, vtable 0x625A58)
+
+- Setup FUN_00278258 (vt+0x48): views `drop_counter_views_<n>` (the clock's views class 0x625830, constructor
+  FUN_00274FA8: DescScale 0.45, MainScale 1.0; no `_1` file), font `spaceout-bold`, the label by race type: 20 paint
+  `Painted`, 13 tag / 18 frenzy `Points`, else `Drops` (string lookups FUN_002BE4C0). `drop_counter_<n>_player_game-
+  player_<i>.huddropcounter` PosX −146, PosY 22; `dropcounter.huddropcountershared` RegularColor.
+- Draw FUN_002783D0: only for race types 10, 11, 13, 15, 18, 20. The value is the racer's score (+0x40), or the team's
+  with session +0x24. The box FUN_00278DA0: width +0x68 = 200, flag 4 (right). The label at the element position
+  (DescScale), then the number at the same position (MainScale): `%d/%d` with race vt+0x104 (frenzy: the target
+  +0x13E4), or `%d %s` with a glyph when vt+0x104 is 0; paint shows both teams, tag's network game the leader.
+  Colour: the element colour. Ported for frenzy (`hud.rs` `RaceText::draw_points`).
+
 ## Race timer and clock (mcHudTimer manager +0x48, mcHudClock +0x4C)
 
 - Both anchor 4 (`leftStatsGrp`), tunes `timer_<n>_player_game-player_<i>.mchudtimer` / `.mchudclock` (PosX, PosY;

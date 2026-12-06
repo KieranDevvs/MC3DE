@@ -236,6 +236,10 @@ pub struct Car {
     /// Car +0x14E, the burnout state: −1 while the start line ramps the burnout, 1 / 2 while a burnout is held
     /// (ramping / full), 3 after its release while the launch runs, 0 otherwise (FUN_002DDBD8).
     pub burn_state: i8,
+    /// Car +0x16C: the input override flags (FUN_002DDBD8 applies them to the controller's inputs before the modes): 1 /
+    /// 2 brake 0 / 1, 0x100 / 0x200 handbrake 0 / 1, 8 / 4 throttle 1 / 0, 0x10 / 0x20 steer −1 / 1, 0x40 negates the
+    /// steer. Set by scripts (frenzy: 9).
+    pub input_override: u32,
     /// Car +0x80 / +0x90: the respawn position and heading a race checkpoint stored (FUN_003F3DC8 → FUN_005611D8);
     /// the debug reset puts the car there when set.
     pub respawn: Option<(Vec3, f32)>,
@@ -525,6 +529,7 @@ impl Car {
                 finish_steer: None,
                 wreck: None,
                 burn_state: 0,
+                input_override: 0,
                 respawn: None,
                 health: sim.tune.damage.clone().map(crate::carsim::damage::Health::new),
                 nitro: sim.tune.nitro.clone().map(crate::carsim::nitro::Nitro::new),
@@ -595,6 +600,7 @@ impl Car {
             finish_steer: None,
             wreck: None,
             burn_state: 0,
+            input_override: 0,
             respawn: None,
             health: None,
             zones: None,
@@ -796,6 +802,30 @@ impl Car {
             } else if self.shift_flags & 0x200 != 0 {
                 sim.trans.shift_down();
             }
+        }
+        // FUN_002DDBD8: the override flags +0x16C first.
+        let f = self.input_override;
+        if f & 1 != 0 {
+            sim.inputs.brake = 0.0;
+        } else if f & 2 != 0 {
+            sim.inputs.brake = 1.0;
+        }
+        if f & 0x100 != 0 {
+            sim.inputs.handbrake = 0.0;
+        } else if f & 0x200 != 0 {
+            sim.inputs.handbrake = 1.0;
+        }
+        if f & 8 != 0 {
+            sim.inputs.throttle = 1.0;
+        } else if f & 4 != 0 {
+            sim.inputs.throttle = 0.0;
+        }
+        if f & 0x10 != 0 {
+            sim.inputs.steer = -1.0;
+        } else if f & 0x20 != 0 {
+            sim.inputs.steer = 1.0;
+        } else if f & 0x40 != 0 {
+            sim.inputs.steer = -sim.inputs.steer;
         }
         Self::start_line_inputs(self.start_line, &mut self.arcade, &mut self.burn_state, sim);
         // The finish mode (FUN_002DDBD8, car +0x15C bit 2 for the player): full brake, no throttle, handbrake =
@@ -1322,6 +1352,24 @@ impl Car {
             body.add_force(f, true);
         }
         drafted
+    }
+
+    /// FUN_003F8510 → FUN_002F5C90: the override flags +0x16C = 9 (full throttle, no brake) and, with the unlimited
+    /// flag DAT_0061624E set, FUN_002DABC0: the nitro fires when FUN_002DAB28 allows it — not firing, the car in free
+    /// driving (vt+0x34) and not stuck (FUN_002DA4C8) — whatever its charges (it still spends one, so they may go
+    /// below 0).
+    pub fn force_nitro(&mut self, world: &World) {
+        self.input_override = 9;
+        let free = self.start_line.is_none() && self.finish_steer.is_none() && self.wreck.is_none();
+        let (Some(sim), Some(n)) = (self.sim.as_ref(), self.nitro.as_mut()) else { return };
+        let Some(body) = world.physics.bodies.get(self.chassis) else { return };
+        let up = glam::Mat3::from_quat(*body.rotation()).y_axis;
+        let stuck = sim.airtime <= 0.0 && up.y < 0.1;
+        if !n.active && free && !stuck {
+            n.fire();
+            self.boost_fired = Some(0);
+            log::info!("nitro: forced, {} left", n.charges);
+        }
     }
 
     /// The damage path of the contact callback FUN_002D2CC8, per contact pair after the physics step: the response

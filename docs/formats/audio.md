@@ -688,11 +688,11 @@ id belongs to the systems that own them (pursuit / AI X-11, race X-12, career X-
 
 - The defaults go through FUN_004BD288, which clamps to [0, 1] and rounds to tenths: (int)(v·10 + 0.5) · 0.1.
 - The menu shows (int)(v·10 + 0.3).
-- FUN_003D8678 applies the options:
-  - SFX goes to every group of the sound manager DAT_0061B170 (FUN_005017E8 / FUN_005041F0, then FUN_00502BB8).
-  - Voice goes to FUN_0045E180.
-  - Some game modes replace each with a per-mode value: FUN_004B9820 for SFX, unless *(DAT_00619B10+0xC) == 4
-    or mode +0x18 is 0x15 / 0x12; FUN_004B9918 for Voice.
+- FUN_003D8678 is **not** the audio options apply (corrected 2026-12-06): it is the race's vt+0xC4, the traffic and
+  ped density apply. DAT_0061B170 is the road graph and FUN_005017E8 its road by index: race +0x66C goes to every
+  road's +0x20 (FUN_005041F0, cars per metre, then FUN_00502BB8) and race +0x670 to the peds (FUN_0045E180), each
+  replaced by FUN_004B9820 / FUN_004B9918 unless *(DAT_00619B10+0xC) == 4 / +0x10 == 4 or the race type is 0x15
+  (autocross; 0x12 frenzy too for the traffic). Frenzy uses it to ramp its traffic (race.md "Frenzy").
 - FUN_00208090 treats a sound as audible only when its option is above 0.005; it checks Music, or SFX, per the
   sound's +0x71 flag.
 - Per sound: FUN_004BBE80 copies the four values to 0x6F2CC0 (dirty flag 0x6F2CD0). FUN_002087E8 then refreshes

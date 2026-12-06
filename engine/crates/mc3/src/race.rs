@@ -234,6 +234,9 @@ pub struct Racer {
 
 pub struct RaceProgress {
     pub race_type: usize,
+    /// Race +0x690: the race runs the time left (FUN_003F3100: local or global types; frenzy's set-up FUN_003F7640:
+    /// `RaceStartTime` > 0).
+    pub timed: bool,
     /// Race +0x664: the laps.
     pub laps: i32,
     pub checkpoints: Vec<Checkpoint>,
@@ -250,6 +253,8 @@ pub struct RaceProgress {
     pub to_finish: f32,
     pub remaining: f32,
     remaining_for: Option<Option<usize>>,
+    /// Racer +0x5D when the race class sets it itself (frenzy's FUN_003F83C8); None for the base rule.
+    pub won: Option<bool>,
 }
 
 impl RaceProgress {
@@ -262,9 +267,12 @@ impl RaceProgress {
             .iter()
             .map(|c| Checkpoint { position: Vec3::new(c[0], c[1], c[2]), height: c[5], radius: c[4] })
             .collect();
-        let laps = race.laps.unwrap_or(1);
+        // Frenzy's set-up FUN_003F7640: laps 0x7FFFFFFF (endless) unless its +0x13EE (3 laps), which nothing sets.
+        let laps = if race_type == 18 { i32::MAX } else { race.laps.unwrap_or(1) };
+        let timed = if race_type == 18 { 0.0 < race.start_time } else { matches!(race_type, 5 | 6 | 8 | 9 | 17) };
         RaceProgress {
             race_type,
+            timed,
             laps,
             checkpoints,
             bonuses: race.checkpoints.iter().map(|c| c[6]).collect(),
@@ -289,6 +297,7 @@ impl RaceProgress {
             to_finish: 0.0,
             remaining: -1.0,
             remaining_for: None,
+            won: None,
         }
     }
 
@@ -310,9 +319,18 @@ impl RaceProgress {
         matches!(self.race_type, 5 | 8)
     }
 
-    /// Race vtable +0x134 FUN_003F33F8: "global" timed races (6, 9, 17): a checkpoint adds its `d`.
+    /// Race vtable +0x134 FUN_003F33F8: "global" timed races (6, 9, 17), and frenzy's FUN_003F78A8 (1): a checkpoint
+    /// adds its `d`.
     pub fn time_global(&self) -> bool {
-        matches!(self.race_type, 6 | 9 | 17)
+        matches!(self.race_type, 6 | 9 | 17 | 18)
+    }
+
+    /// A race class's own finish (frenzy's FUN_003F7FC0 → vt+0x6C FUN_003F8118): finished at `time`, `won` its
+    /// won flag (+0x5D), not timed out.
+    pub fn finish_now(&mut self, time: f32, won: bool) -> Event {
+        self.racer.finished = Some(time);
+        self.won = Some(won);
+        Event::Finished(time)
     }
 
     /// FUN_003DE380, after the race update each frame while the race state is 4 or 5 and the race is timed (race
@@ -351,7 +369,7 @@ impl RaceProgress {
     }
 
     pub fn tick_time(&mut self, state: u8, dt: f32, time: f32) -> Option<Event> {
-        if !(self.time_local() || self.time_global()) || !(state == 4 || state == 5) {
+        if !self.timed || !(state == 4 || state == 5) {
             return None;
         }
         let r = &mut self.racer;

@@ -671,7 +671,7 @@ pub fn race_time_text(t: f32, zero_below: f32) -> String {
 
 /// The race values the timer, clock, rank display and lap counter show (race +0x690 timed flag, the player's racer
 /// record).
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct RaceTimes {
     pub race_type: usize,
     /// Race +0x690: the race counts down (local or global timed types).
@@ -693,6 +693,10 @@ pub struct RaceTimes {
     pub laps_left: i32,
     pub lap_start: f32,
     pub last_lap: f32,
+    /// The drop counter's values (FUN_002783D0, types 10, 11, 13, 15, 18, 20): its label (`Points` for tag and
+    /// frenzy, `Painted` for paint, else `Drops`; FUN_00278258), the racer's score (+0x40) and race vt+0x104 (frenzy:
+    /// the target +0x13E4).
+    pub points: Option<(String, i32, i32)>,
 }
 
 /// The HUD colour as an element holds it (+0x40): the manager's FUN_00271E30 passes alpha as (a·255 + 1) >> 1 and
@@ -722,6 +726,9 @@ struct RaceText {
     clock_pos: (f32, f32),
     rank_pos: (f32, f32),
     lap_pos: (f32, f32),
+    /// The drop counter (hudDropCounter, manager +0x5C, anchor 4 `leftStatsGrp`, vtable 0x625A58: setup FUN_00278258,
+    /// draw FUN_002783D0): `drop_counter_<n>_player_game-player_<i>.huddropcounter` PosX / PosY.
+    drop_pos: (f32, f32),
     /// The lap counter's second position +0xA8 / +0xAC (anchor + SecondXPos / SecondYPos, FUN_0027CA88).
     lap_second: (f32, f32),
     /// `timer.mchudtimershared` (FUN_0028E988): Lower / UpperHighlightThreshold (+0x30 / +0x34), ExtraTimeFadeOutStart
@@ -760,6 +767,13 @@ const RANK_DESC_SCALE: f32 = 0.5;
 const RANK_MAIN_SCALE: f32 = 1.0;
 const LAP_DESC_SCALE: f32 = 0.5;
 const LAP_MAIN_SCALE: f32 = 1.0;
+/// The drop counter's views object is the clock's class (0x625830: constructor FUN_00274FA8, reader FUN_00274FF8 for
+/// both `.mchudclocksharednumviewports` and `.huddropcountersharednumviewports`): DescScale 0.45, MainScale 1.0.
+const DROP_DESC_SCALE: f32 = 0.45;
+const DROP_MAIN_SCALE: f32 = 1.0;
+/// FUN_00278DA0: the box width +0x68 = 200, flag 4 (right) (+0x60 = 300 is not the width: the rank's FUN_002927D8 puts
+/// its 140 at +0x68 too).
+const DROP_BOX: crate::font::Align = crate::font::Align::Right(200.0);
 
 /// The text boxes: FUN_0028E830 (timer: width 140, flag 4 right), FUN_00274E58 then the draw's flags (clock: width
 /// 250, flag 1 centre), FUN_002927D8 (rank: 140, right), FUN_0027C9F8 (lap counter: 200, right).
@@ -780,6 +794,7 @@ impl RaceText {
         let clock = tune("timer_1_player_game-player_0.mchudclock")?;
         let rank = tune("rank_display_1_player_game-player_0.hudrankdisplay")?;
         let lap = tune("lap_counter_1_player_game-player_0.hudlapcounter")?;
+        let drop = tune("drop_counter_1_player_game-player_0.huddropcounter")?;
         let shared = tune("timer.mchudtimershared")?;
         let rank_shared = tune("rankdisplay.hudrankdisplayshared")?;
         let lap_shared = tune("lapcounter.hudlapcountershared")?;
@@ -794,6 +809,7 @@ impl RaceText {
             clock_pos: pos(&clock, (ax, ay)),
             rank_pos: pos(&rank, (ax, ay)),
             lap_pos: pos(&lap, (bx, by)),
+            drop_pos: pos(&drop, (ax, ay)),
             lap_second: (bx + lap.f32("SecondXPos", 0.0), by + lap.f32("SecondYPos", 0.0)),
             lower: shared.f32("LowerHighlightThreshold", 0.0),
             upper: shared.f32("UpperHighlightThreshold", 0.0),
@@ -833,6 +849,18 @@ impl RaceText {
         self.draw_timer_or_clock(sx, sy, r, elem, r.step, out);
         self.draw_rank(sx, sy, r, elem, out);
         self.draw_laps(sx, sy, r, elem, dt, out);
+        self.draw_points(sx, sy, r, elem, out);
+    }
+
+    /// FUN_002783D0 (one machine): the label (+0x98, `spaceout-bold`, DescScale) then the score as `%d/%d` with race
+    /// vt+0x104 (MainScale), both at the element position through the box (FUN_00278DA0), in the element colour.
+    /// The `%d %s` form (vt+0x104 = 0), paint's two team values and tag's network leader are not drawn (no such race
+    /// class is ported).
+    fn draw_points(&self, sx: f32, sy: f32, r: &RaceTimes, elem: [f32; 4], out: &mut Vec<Sprite>) {
+        let Some((label, score, of)) = &r.points else { return };
+        let color = text_color(elem);
+        Self::text(&self.bold, label, self.drop_pos, DROP_DESC_SCALE, color, DROP_BOX, sx, sy, out);
+        Self::text(&self.bold, &format!("{score}/{of}"), self.drop_pos, DROP_MAIN_SCALE, color, DROP_BOX, sx, sy, out);
     }
 
     fn draw_timer_or_clock(&self, sx: f32, sy: f32, r: &RaceTimes, elem: [f32; 4], dt: f32, out: &mut Vec<Sprite>) {

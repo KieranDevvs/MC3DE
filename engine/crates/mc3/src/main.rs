@@ -27,6 +27,7 @@ mod ai_driver;
 mod avoid;
 mod ai_route;
 mod cop;
+mod frenzy;
 mod corridor;
 mod audio_mix;
 mod camera;
@@ -526,6 +527,10 @@ struct Game {
     cop_wanted: cop::Wanted,
     /// The race's `CopImmune` circles (centre, radius).
     cop_immune: Vec<(Vec3, f32)>,
+    /// A frenzy race's state (type 18, `frenzy`) and the car's position one race update ago (its physics instance's,
+    /// car +0x68 → +0x44, for the pass test).
+    frenzy: Option<frenzy::Frenzy>,
+    frenzy_prev: Option<Vec3>,
     /// The opponents' last `PreRace` call this frame (FUN_002D0170 from FUN_004031D0 / FUN_00403450), for the sound.
     pre_race_audio: Option<bool>,
     /// The live places (racer +0x10, FUN_003DBD20): the player first, then the opponents.
@@ -691,6 +696,8 @@ impl Game {
             ai_rand: 0,
             cop_wanted: cop::Wanted::default(),
             cop_immune: Vec::new(),
+            frenzy: None,
+            frenzy_prev: None,
             pre_race_audio: None,
             places: Vec::new(),
             splashes: Vec::new(),
@@ -867,6 +874,7 @@ impl Game {
             }
         }
         game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, camera_length, intro_length)));
+        game.frenzy = game.race.as_ref().filter(|(p, _)| p.race_type == 18).map(|_| frenzy::Frenzy::new());
         game.splashes.clear();
         game.lap_text = (1, -1.0);
         game.hide_countdown = race.as_ref().is_some_and(|r| r.dont_show_countdown);
@@ -892,6 +900,11 @@ impl Game {
         if let Some((city, time, weather)) = game.variant.clone() {
             game.trains = game.load_trains(&city);
             game.traffic = game.load_traffic(&city, &time);
+            // A frenzy race (type 18): its class's set-up FUN_003F7640 (race vt+0x30) → the density apply (vt+0xC4,
+            // FUN_003D8678): every road's +0x20 = race +0x66C = 0.015.
+            if let (Some(f), Some(t)) = (&game.frenzy, &mut game.traffic) {
+                t.road_density = f.density;
+            }
             game.traffic_lamps = game.traffic.iter().flat_map(|t| &t.models).map(|m| glow::TrafficLamps::new(&m.scene.exhaust)).collect();
             game.reflectors = game.load_reflectors(&city).map(|(f, s)| (f, s, None));
             game.load_debris(&city, &time, &weather);
@@ -1186,6 +1199,10 @@ impl Game {
                     }
                 }
             }
+            // FUN_003F7640: every player's car +0x16C = 9 (full throttle, no brake) for the whole frenzy race.
+            if game.frenzy.is_some() {
+                car.input_override = frenzy::INPUT_OVERRIDE;
+            }
             if let Some(r) = &race {
                 game.cop_immune = r.cop_immune.clone();
                 // The pre-race state's enter (FUN_003EDB50 → FUN_003DF4D8): without an intro cutscene, a race with a
@@ -1433,6 +1450,9 @@ impl Game {
             }
         }
         self.traffic = self.load_traffic(city, time);
+        if let (Some(f), Some(t)) = (&self.frenzy, &mut self.traffic) {
+            t.road_density = f.density;
+        }
         self.traffic_lamps = self.traffic.iter().flat_map(|t| &t.models).map(|m| glow::TrafficLamps::new(&m.scene.exhaust)).collect();
         self.upload_traffic(renderer, device, queue);
         if city_changed && self.world.is_some() {
@@ -1856,6 +1876,32 @@ impl Game {
             // (FUN_003EAFA0).
             let p = world.physics.bodies[car.chassis].translation();
             let mut events = progress.update(clock.time, p);
+            // Frenzy's race update FUN_003F78D0 → FUN_003F7A48 for the unfinished player: the traffic passes in the
+            // car's grid window, the target, and the forced nitro every 15 s (FUN_003F8510).
+            if let Some(f) = &mut self.frenzy {
+                if progress.racer.finished.is_none() {
+                    let z = car.pose(world).z_axis.truncate();
+                    let origin = self.city.city_bounds.map_or((0.0, 0.0), avoid::grid_origin);
+                    let traffic: Vec<(usize, Vec3)> = self
+                        .traffic
+                        .as_ref()
+                        .map(|t| t.car_positions().into_iter().filter(|&(_, q)| frenzy::in_window(origin, p, z, q)).collect())
+                        .unwrap_or_default();
+                    let before_pos = self.frenzy_prev.unwrap_or(p);
+                    let (count, score) = (f.count, f.score);
+                    let step = f.update(dt.min(PHYSICS_DT), p, before_pos, z, &traffic, progress.racer.time_left);
+                    if (count, score) != (f.count, f.score) {
+                        log::info!("frenzy {:.1} s: passes {} (score {})", clock.time, f.count, f.score);
+                    }
+                    if step.nitro {
+                        car.force_nitro(world);
+                    }
+                    if step.won {
+                        events.push(progress.finish_now(clock.time, true));
+                    }
+                }
+                self.frenzy_prev = Some(p);
+            }
             // FUN_003DE380 after the race update: the timed races' clock.
             events.extend(progress.tick_time(clock.state, dt.min(PHYSICS_DT), clock.time));
             // The marker states: the racer's next checkpoint fades in while laps remain (FUN_003CB6E8), a passed one
@@ -1892,6 +1938,15 @@ impl Game {
                     let text = if global { format!("+{seconds}") } else { format!("{seconds}") };
                     self.splashes.push(hud::SplashEvent { index: 8, at: self.clock, text });
                 }
+                // Frenzy's lap handler FUN_003F7F30: a lap that is not the finish raises the density by 0.01 (≤ 1)
+                // and applies it to every road (vt+0xC4).
+                if let (race::Event::Lap(_), Some(f)) = (&e, &mut self.frenzy) {
+                    f.lap();
+                    if let Some(t) = &mut self.traffic {
+                        t.road_density = f.density;
+                    }
+                    log::info!("frenzy: traffic density {:.3}", f.density);
+                }
                 if let race::Event::Checkpoint(k) = e {
                     if progress.respawn_allowed.get(k).copied().unwrap_or(true) {
                         car.respawn = Some((progress.checkpoints[k].position, car.yaw_zxy(world)));
@@ -1904,8 +1959,19 @@ impl Game {
                     // first racer to finish, not timed out) → 9 with `rw_1_pl`; otherwise 10 with `hud_time_up` when
                     // the racer's time is out, else the place (racer +0x10): `rw_2_pl`, `rw_3_pl` or `rw_gre4_pl`
                     // formatted with it. The elimination / cops / arrested messages are not ported (GU-61).
-                    let won = matches!(e, race::Event::Finished(_)) && self.opponents.iter().all(|o| o.progress.racer.finished.is_none());
-                    let (index, text) = if won {
+                    let won = progress.won.unwrap_or_else(|| matches!(e, race::Event::Finished(_)) && self.opponents.iter().all(|o| o.progress.racer.finished.is_none()));
+                    // Frenzy's finish (FUN_003F8118, also from the time-out FUN_003DE548) shows FUN_003F8200 instead:
+                    // time left ≤ 0 → 10 `hud_time_up`; won → 9 `hud_you_win` (a tie, 9 `hud_tie`, needs several
+                    // players); else 10 `hud_you_lose`.
+                    let (index, text) = if progress.race_type == 18 {
+                        if progress.racer.time_left <= 0.0 {
+                            (10, self.strings.get("hud_time_up").to_owned())
+                        } else if won {
+                            (9, self.strings.get("hud_you_win").to_owned())
+                        } else {
+                            (10, self.strings.get("hud_you_lose").to_owned())
+                        }
+                    } else if won {
                         (9, self.strings.get("rw_1_pl").to_owned())
                     } else if matches!(e, race::Event::TimeOut) {
                         (10, self.strings.get("hud_time_up").to_owned())
@@ -3058,7 +3124,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
     });
     input.race_times = game.race.as_ref().map(|(p, clock)| hud::RaceTimes {
         race_type: p.race_type,
-        timed: p.time_local() || p.time_global(),
+        timed: p.timed,
         time_left: p.racer.time_left,
         bonuses: p.racer.bonuses,
         step: clock.step,
@@ -3071,6 +3137,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
         laps_left: p.racer.laps_left,
         lap_start: p.racer.lap_start,
         last_lap: p.racer.last_lap,
+        points: game.frenzy.as_ref().map(|f| (game.strings.get("Points").to_owned(), f.score, f.target)),
     });
     input.splashes = game.splashes.clone();
     // The rear-view mirror (FUN_00292E30): shown unless the player's mirror option (options +0x298, reset to 2 by
