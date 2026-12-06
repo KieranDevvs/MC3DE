@@ -126,6 +126,9 @@ struct Args {
     bench: u32,
     /// Movies to play before the game (`--movie a,b`, `--intro`), by name under `<data>/movies` or path.
     movies: Vec<String>,
+    /// `--flash NAME` / `--flash-frames N` (with --shot): a front-end Flash movie played N steps (default 60).
+    flash: Option<String>,
+    flash_frames: u32,
     /// `--cutscene NAME`: play `cutscene/NAME` (its `cast.ian` when it has one, as the game; otherwise the
     /// per-actor `.anim` curve path) through the cutscene camera.
     cutscene: Option<String>,
@@ -172,6 +175,8 @@ fn parse_args() -> Result<Args> {
         settings,
         overlay: false,
         movies: Vec::new(),
+        flash: None,
+        flash_frames: 60,
         cutscene: None,
         cutscene_at: None,
         race: None,
@@ -232,6 +237,8 @@ fn parse_args() -> Result<Args> {
             "--movie" => out.movies.extend(value()?.split(',').map(|m| m.trim().to_string()).filter(|m| !m.is_empty())),
             // The boot movies in the order the app's request 0x11 handler plays them (movies.md).
             "--intro" => out.movies.extend(["rockstar", "sdlogo", "mc3intro"].map(String::from)),
+            "--flash" => out.flash = Some(value()?),
+            "--flash-frames" => out.flash_frames = value()?.parse()?,
             "--size" => {
                 let s = value()?;
                 let (w, h) = s.split_once('x').context("--size WxH")?;
@@ -3066,7 +3073,45 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     if args.overlay {
         sprites.extend(load_overlay_font(&mut ui, &device, &queue, &game.scene_dir).map(|f| overlay_sprites(&f, 0.0, &game.status(), "")).unwrap_or_default());
     }
-    let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, &game.frame(w as f32 / h as f32), Some((&ui, &sprites)))?;
+    // --flash NAME: a front-end movie (`<assets>/flash/NAME.pck`) played for --flash-frames steps by the engine's
+    // Flash player over a black screen, its stage scaled to the shot (the game's screen scale DAT_0070F1B0 / B4 is
+    // not traced).
+    let mut triangles = Vec::new();
+    if let Some(name) = &args.flash {
+        let tune = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
+        let path = tune.parent().unwrap_or(&tune).join("flash").join(format!("{name}.pck"));
+        let pack = mc3_assets::flash::FlashPack::parse(std::fs::read(&path).with_context(|| path.display().to_string())?)?;
+        let mut player = flash::Player::new(pack)?;
+        for _ in 0..args.flash_frames {
+            player.step()?;
+        }
+        sprites.clear();
+        sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
+        let stage = player.pack.stage;
+        let (sx, sy) = (w as f32 / (stage[1] - stage[0]).max(1.0), h as f32 / (stage[3] - stage[2]).max(1.0));
+        let mut textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture> = std::collections::HashMap::new();
+        for b in player.draw()? {
+            let texture = match b.texture {
+                flash::TextureKey::White => ui.white(),
+                key => match textures.get(&key) {
+                    Some(&t) => t,
+                    None => {
+                        let tex = match key {
+                            flash::TextureKey::Bitmap(a) => player.pack.bitmap(player.pack.character_at(a).context("bitmap")?)?,
+                            flash::TextureKey::Object(a) => player.pack.texture(a, None)?,
+                            flash::TextureKey::White => unreachable!(),
+                        };
+                        let t = ui.add_texture(&device, &queue, tex.width, tex.height, &tex.rgba);
+                        textures.insert(key, t);
+                        t
+                    }
+                },
+            };
+            let vertices = b.vertices.iter().map(|v| mc3_render::ui::UiVertex { pos: [(v.pos[0] - stage[0]) * sx, (v.pos[1] - stage[2]) * sy], uv: v.uv, color: v.color }).collect();
+            triangles.push(mc3_render::ui::UiTriangles { texture, vertices });
+        }
+    }
+    let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, &game.frame(w as f32 / h as f32), Some((&ui, &sprites, &triangles)))?;
     let path = args.shot.as_deref().unwrap();
     image::save_buffer(path, &pixels, w, h, image::ColorType::Rgba8)?;
     println!("{} ({:?}): {} draw calls -> {path}", adapter.get_info().name, adapter.get_info().backend, renderer.draw_calls());

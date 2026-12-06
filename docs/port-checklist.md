@@ -1790,7 +1790,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] U-01 UI runtime able to show the original front-end packs (F-90) or a faithful reimplementation
 - [ ] U-02 Boot flow: legal screens (per language), Rockstar/intro movies, title screen (partial: the legal screens are Flash packs `flash/legal_<lang>[_x].pck` (FUN_001AB138,
       `legal_%s`), so they wait for the Flash UI runtime U-01 / X-15; `--intro` plays
-      ROCKSTAR, SDLOGO, MC3INTRO in the boot order)
+      ROCKSTAR, SDLOGO, MC3INTRO in the boot order; 2026-12-06: the engine's Flash player draws them, `mc3 <scene>
+      --flash legal_en --shot x.png` renders the legal screen in full. Traced: `legal_%s` (with the language code when
+      the PAL byte DAT_0061C4A4 is set, else `legal`) is case 4 of the loading-screen builder FUN_001AB138, reached
+      only through FUN_001AA9E8's type argument; its eight call sites pass 0, 1, 2, 3 and 5, never 4, so no boot path
+      showing the legal movie is found yet (the loading screen's transition: FUN_001AC1E8 sets
+      `_global.StartOfTransitionOut` = 1 once loading ends (+0x4004, FUN_001AADD8 / FUN_001AAE30) and waits for the
+      movie's `EndOfTransitionOut` = 1, FUN_001AAB40). Open: the boot order of the legal screens and the title
+      screen)
 - [ ] U-03 Main menu: career, arcade, network (replace or hide), options, save/load
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
 - [ ] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the

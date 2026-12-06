@@ -416,6 +416,7 @@ impl Player {
     pub fn set_global(&mut self, name: &str, v: Value) {
         self.set(self.global, name, v);
     }
+    #[allow(dead_code)]
     pub fn get_global(&self, name: &str) -> Value {
         self.get(self.global, name)
     }

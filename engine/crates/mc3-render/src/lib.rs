@@ -1035,7 +1035,7 @@ fn create_depth(device: &wgpu::Device, width: u32, height: u32, samples: u32) ->
 
 /// Renders one frame offscreen and returns tightly packed RGBA8 pixels (for screenshots and tests).
 /// `ui`: an optional 2D layer and its sprites drawn over the frame.
-pub fn render_offscreen(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &Renderer, width: u32, height: u32, frame: &Frame, ui: Option<(&ui::UiLayer, &[ui::Sprite])>) -> Result<Vec<u8>> {
+pub fn render_offscreen(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &Renderer, width: u32, height: u32, frame: &Frame, ui: Option<(&ui::UiLayer, &[ui::Sprite], &[ui::UiTriangles])>) -> Result<Vec<u8>> {
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("offscreen"),
         size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
@@ -1049,8 +1049,9 @@ pub fn render_offscreen(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &R
     let targets = renderer.create_targets(device, width, height);
     let output = target.create_view(&Default::default());
     renderer.render(device, queue, &output, &targets, frame);
-    if let Some((layer, sprites)) = ui {
+    if let Some((layer, sprites, triangles)) = ui {
         layer.draw(device, queue, &output, width, height, sprites);
+        layer.draw_triangles(device, queue, &output, width, height, triangles);
     }
 
     let row = (width * 4).div_ceil(256) * 256;
