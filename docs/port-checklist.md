@@ -508,7 +508,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       the lanes of both directions, so the game's own waypoints follow the centre line, where the median trees stand
       (`a_prop_alpha_tree_01x` at (−578.6, 364.6), 0.6 m off it; a 0.2 m trunk, fixed). The stalls therefore depend on
       whether props collide with AI cars away from the player in the game, the inactive / active switch of GU-30 (not
-      traced) or blocked test (FUN_00403938); no +0xD4 / +0xD8 speed scale; stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
+      traced); FUN_003889D0 hands a struck tree back to the physics level as inactive (level vt+0x20), i.e. it stays
+      in the level as a static collider, which suggests the trees are solid for the AI too and the racers' lateral
+      line (corridor / spline) is what differs or blocked test (FUN_00403938); no +0xD4 / +0xD8 speed scale; stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
       first waypoint (−507, 437) from about 100 m away fail the turn near (−580, 365), spin at full lock and miss the
       ~9 s timeout, 0.09 s per metre), which the ported stall respawn (FUN_0040E2B8 /
       FUN_004193F0) resolves out of the player's sight (placed by FUN_002DD2B8, `Car::place_on_ground`, through FUN_003FC5B0, which
