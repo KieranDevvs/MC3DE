@@ -415,7 +415,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       "Splashes") and the countdown images (3 / 2 / 1 / GO) ported. Interim: the channel is replayed from the
       queue times on the game clock (the game advances each animation by the race state's step, not while paused), and a
       splash queued again while waiting is dropped (FUN_00296A20, which decides the game's pop, is not decompiled);
-      the splash sounds (+0x40, HUD sound table DAT_006B50C0 +0xEC / +0xF0) are not played; English `msg_go` only;
+      the splash sounds (HUD sound table DAT_006B50C0 entries 59 / 60 = `Hud_MC3:HUD_COUNTDOWN` / `_GO`, group 6)
+      play 0.1 s into each splash on the same replayed spans; English `msg_go` only;
       the text splashes (4..29, incl. lose-the-cops at race start) are not drawn
 - [x] GU-59 Lap counter placement (U-05): resolved: the text is right-aligned in the element's text box (flag 4,
       width +0x18 = 200, FUN_0027C9F8; hud.md "HUD text boxes"), so `LAP` ends at x 137

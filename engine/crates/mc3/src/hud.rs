@@ -888,6 +888,48 @@ impl SplashAnim {
     }
 }
 
+/// The splash tunes of the image splashes 0..3 (FUN_00295830).
+const SPLASH_IMAGES: [(&str, &str); 4] = [("msg_1", "splash_start_1"), ("msg_2", "splash_start_2"), ("msg_3", "splash_start_3"), ("msg_go", "splash_start_go")];
+
+/// The animations of the image splashes 0..3 (`tune/hud/dynamic/splash_start_*.hudsplashimage`).
+pub fn load_splash_anims(tune_dir: &Path) -> Vec<Option<SplashAnim>> {
+    let dir = tune_dir.join("hud").join("dynamic");
+    SPLASH_IMAGES.iter().map(|(_, tune)| Tune::load(dir.join(format!("{tune}.hudsplashimage"))).ok().map(|t| SplashAnim::load(&t))).collect()
+}
+
+/// Channel 0 replayed from the queue times: a splash starts when it is queued or when the one before it ends,
+/// whichever is later, and runs for its animation's length + start offset; one queued while the same splash is
+/// still waiting or showing is dropped (FUN_00296758), as is one beyond the ring's 10 entries. Returns (splash,
+/// start, end) in order.
+pub fn splash_spans(events: &[(u8, f32)], anims: &[Option<SplashAnim>]) -> Vec<(usize, f32, f32)> {
+    let mut spans: Vec<(usize, f32, f32)> = Vec::new();
+    for &(e, at) in events {
+        let e = e as usize;
+        let Some(Some(anim)) = anims.get(e) else { continue };
+        let pending = spans.iter().filter(|s| at < s.2);
+        if pending.clone().any(|s| s.0 == e) || 10 <= pending.count() {
+            continue;
+        }
+        let start = spans.last().map_or(at, |s| s.2.max(at));
+        spans.push((e, start, start + anim.length + anim.start_offset));
+    }
+    spans
+}
+
+/// The splashes whose sound starts between `before` and `now`: FUN_00297CB0 plays the splash's sound object once
+/// when u = time − start offset first exceeds 0.1 (DAT_00615C3C).
+pub fn splash_sounds(events: &[(u8, f32)], anims: &[Option<SplashAnim>], before: f32, now: f32) -> Vec<usize> {
+    splash_spans(events, anims)
+        .into_iter()
+        .filter(|&(k, start, end)| {
+            let Some(Some(a)) = anims.get(k) else { return false };
+            let at = start + a.start_offset + 0.1;
+            before <= at && at < now && at < end
+        })
+        .map(|s| s.0)
+        .collect()
+}
+
 /// An image splash (hudSplashImage, vtable 0x626878: constructor FUN_00297170, draw FUN_00297260): the texture at
 /// its own size × the animated scale, centred at (viewport x + w / 2, viewport y + h · Height), colour (1, 1, 1,
 /// alpha), UVs v flipped (the HUD textures are stored upside down), normal blend.
@@ -909,35 +951,27 @@ struct Splashes {
 
 impl Splashes {
     fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Splashes {
-        let dir = tune_dir.join("hud").join("dynamic");
-        let images = [("msg_1", "splash_start_1"), ("msg_2", "splash_start_2"), ("msg_3", "splash_start_3"), ("msg_go", "splash_start_go")]
+        let anims = load_splash_anims(tune_dir);
+        let images = SPLASH_IMAGES
             .iter()
-            .map(|(tex, tune)| {
-                let t = Tune::load(dir.join(format!("{tune}.hudsplashimage"))).map_err(|e| log::warn!("splash {tune}: {e:#}")).ok()?;
+            .zip(anims)
+            .map(|((tex, tune), anim)| {
+                let Some(anim) = anim else {
+                    log::warn!("splash {tune}: no tune");
+                    return None;
+                };
                 let img = image::open(hud_dir.join(format!("{tex}.png"))).map_err(|e| log::warn!("splash {tex}: {e}")).ok()?.to_rgba8();
                 let (w, h) = img.dimensions();
-                Some(SplashImage { texture: ui.add_texture(device, queue, w, h, &img), size: (w as f32, h as f32), anim: SplashAnim::load(&t) })
+                Some(SplashImage { texture: ui.add_texture(device, queue, w, h, &img), size: (w as f32, h as f32), anim })
             })
             .collect();
         Splashes { images }
     }
 
-    /// The channel's queue replayed from the queue times: a splash starts when it is queued or when the one before
-    /// it ends, whichever is later (one at a time on the channel), and runs for its animation's length + start
-    /// offset; one queued while the same splash is still waiting or showing is dropped (FUN_00296758), as is one
-    /// beyond the ring's 10 entries. Drawn is the splash whose span holds `now`.
+    /// Draws the splash on channel 0 whose span (`splash_spans`) holds `now`.
     fn draw(&self, sx: f32, sy: f32, events: &[(u8, f32)], now: f32, out: &mut Vec<Sprite>) {
-        let mut spans: Vec<(usize, f32, f32)> = Vec::new();
-        for &(e, at) in events {
-            let e = e as usize;
-            let Some(Some(img)) = self.images.get(e) else { continue };
-            let pending: Vec<&(usize, f32, f32)> = spans.iter().filter(|s| at < s.2).collect();
-            if pending.iter().any(|s| s.0 == e) || 10 <= pending.len() {
-                continue;
-            }
-            let start = spans.last().map_or(at, |s| s.2.max(at));
-            spans.push((e, start, start + img.anim.length + img.anim.start_offset));
-        }
+        let anims: Vec<Option<SplashAnim>> = self.images.iter().map(|i| i.as_ref().map(|i| i.anim)).collect();
+        let spans = splash_spans(events, &anims);
         let Some(&(k, start, _)) = spans.iter().find(|s| s.1 <= now && now < s.2) else { return };
         let Some(img) = &self.images[k] else { return };
         let Some((alpha, scale)) = img.anim.at(now - start) else { return };
@@ -1392,6 +1426,18 @@ mod tests {
         assert_eq!((l, r, t, b), (25, 487, 22, 426));
         assert_eq!(AnchorAxis { frac: 0.829996, min: 0.0, max: 105.0 }.resolve(l, r), 25 + 383);
         assert_eq!(AnchorAxis { frac: 1.0, min: 150.0, max: 150.0 }.resolve(t, b), 22 + 254);
+    }
+
+    #[test]
+    fn splash_channel_runs_one_at_a_time() {
+        let a = SplashAnim { start_offset: 0.0, length: 1.0, height: 0.38, fade_in: (0.0, 1.0, 0.3), fade_out: (1.0, 0.0, 0.2), scale_in: (0.1, 1.0, 1.0), scale_out: (0.1, 1.0, 0.0) };
+        let anims = vec![Some(a); 4];
+        // 3 at t 10, 2 at 10.5 (waits for 3 to end at 11), 2 again at 10.6 (dropped: still waiting).
+        let spans = splash_spans(&[(2, 10.0), (1, 10.5), (1, 10.6)], &anims);
+        assert_eq!(spans, vec![(2, 10.0, 11.0), (1, 11.0, 12.0)]);
+        // Each sound 0.1 s into its splash.
+        assert_eq!(splash_sounds(&[(2, 10.0), (1, 10.5)], &anims, 10.05, 10.15), vec![2]);
+        assert_eq!(splash_sounds(&[(2, 10.0), (1, 10.5)], &anims, 11.05, 11.15), vec![1]);
     }
 
     #[test]

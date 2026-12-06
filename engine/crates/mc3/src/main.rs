@@ -492,6 +492,9 @@ struct Game {
     splashes: Vec<(u8, f32)>,
     /// The race's `DontShowCountdown`.
     hide_countdown: bool,
+    /// The image splashes' animations (for their sounds) and the game clock the sounds were last checked at.
+    splash_anims: Vec<Option<hud::SplashAnim>>,
+    splash_sound_clock: f32,
     accumulator: f32,
     /// Shift presses not yet given to a simulation step.
     pending_shift: (bool, bool),
@@ -619,6 +622,8 @@ impl Game {
             places: Vec::new(),
             splashes: Vec::new(),
             hide_countdown: false,
+            splash_anims: Vec::new(),
+            splash_sound_clock: 0.0,
             accumulator: 0.0,
             pending_shift: (false, false),
             impacts: Vec::new(),
@@ -745,6 +750,9 @@ impl Game {
         game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, camera_length, intro_length)));
         game.splashes.clear();
         game.hide_countdown = race.as_ref().is_some_and(|r| r.dont_show_countdown);
+        if let Some(t) = &game.tune_dir {
+            game.splash_anims = hud::load_splash_anims(std::path::Path::new(t));
+        }
         if let Some(name) = &args.cutscene {
             let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
             let dir = tune_dir.parent().unwrap_or(tune_dir).join("cutscene").join(name);
@@ -2509,6 +2517,14 @@ impl App {
             if let Some(on) = self.game.pre_race_audio.take() {
                 sound.set_pre_race(on);
             }
+            // The splash sounds: the HUD sound table DAT_006B50C0 entries 59 / 60 (`tune/audio/common.txt`
+            // `kAudSfx_TimeCountdown` HUD_COUNTDOWN for 3 / 2 / 1, `kAudSfx_TimeGo` HUD_COUNTDOWN_GO for GO) in the HUD
+            // bank, `Hud_MC3` (FUN_00207248; `Hud_MC3_LM` with DAT_00619B10 +0x108 set).
+            let now = self.game.clock;
+            for k in hud::splash_sounds(&self.game.splashes, &self.game.splash_anims, self.game.splash_sound_clock, now) {
+                sound.play_hud(if k == 3 { "Hud_MC3:HUD_COUNTDOWN_GO" } else { "Hud_MC3:HUD_COUNTDOWN" });
+            }
+            self.game.splash_sound_clock = now;
             // The opponents' engine sounds (Opponent Car group), loaded on first sight of each opponent.
             if sound.opponent_count() != self.game.opponents.len() {
                 sound.clear_opponents();

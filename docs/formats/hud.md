@@ -376,8 +376,12 @@ Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (
 - Image draw FUN_00297260: the texture's own size (+0x88 / +0x8A) × the scale, centred there (+ the manager's y
   offset), corners truncated to whole pixels, UVs (0, H) → (W, 0) (the HUD textures are stored upside down), colour
   (1, 1, 1) with alpha (a·255 + 1) >> 1 of 0x80, normal blend (FUN_00296FB8).
-- Ported (`hud.rs` `Splashes`): the four countdown images on channel 0, replayed from the queue times; the sounds and
-  the text splashes are open (GU-61).
+- The sound objects (FUN_00449AF8 on a DAT_006B50C0 entry, group = the sound manager's +0x28, FUN_0044A868): the
+  table is `tune/audio/common.txt`'s `Name` lines in order (FUN_002044F8), so +0xEC / +0xF0 are entries 59 / 60,
+  `kAudSfx_TimeCountdown` HUD_COUNTDOWN and `kAudSfx_TimeGo` HUD_COUNTDOWN_GO, in the HUD bank `Hud_MC3`
+  (FUN_00207248; `Hud_MC3_LM` when DAT_00619B10 +0x108 is set).
+- Ported (`hud.rs` `Splashes`, `splash_spans`, `splash_sounds`): the four countdown images on channel 0 and their
+  sounds, replayed from the queue times; the text splashes are open (GU-61).
 
 ## HUD text boxes
 

@@ -1061,6 +1061,8 @@ pub struct GameAudio {
     /// The ability HUD sounds (hudZoneMeter's FUN_0029A018 / FUN_0029A1C8 / FUN_0029A398): kind, start, loop, end
     /// tone sets, and whether the active state was on (the meter's +0x5C).
     ability: Option<(u8, ToneSet, ToneSet, ToneSet)>,
+    /// One-shot HUD sounds by name (`Bank:SOUND`), loaded on first use.
+    hud_sounds: HashMap<String, ToneSet>,
     ability_on: bool,
     /// The sound manager's mix events +0x48 / +0x4C / +0x50 / +0x54 (`InTheZone`, `Agro`, `Roar` indexed by ability,
     /// then `PreRace`).
@@ -1255,7 +1257,7 @@ impl GameAudio {
                 crate::audio_mix::MixEvent::new(n, data)
             })
             .collect();
-        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, fx_rand: GameRand::shared(), music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], opponent_engines: Vec::new() }
+        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, fx_rand: GameRand::shared(), music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], opponent_engines: Vec::new() }
     }
 
     /// The exhaust flame timer this frame's spawn loop starts from (FUN_002ED808 +0x78), for the flame particles.
@@ -1268,6 +1270,20 @@ impl GameAudio {
     }
 
     /// How many opponents have an engine sound slot.
+    /// Plays a HUD sound once from its start (the sound object's vt+0x20 stop then vt+0x10 play), in mix group 6
+    /// `Hud And Checkpoints` (the sound manager's +0x28 group the splash objects take, FUN_0044A868).
+    pub fn play_hud(&mut self, name: &str) {
+        if !self.hud_sounds.contains_key(name) {
+            let mut set = self.banks.tones(name, "Hud_MC3");
+            set.mix = 6;
+            self.hud_sounds.insert(name.to_owned(), set);
+        }
+        if let Some(set) = self.hud_sounds.get_mut(name) {
+            set.stop(&self.audio);
+            set.drive(&self.audio, 1.0, 1.0, 1.0);
+        }
+    }
+
     pub fn opponent_count(&self) -> usize {
         self.opponent_engines.len()
     }
