@@ -39,6 +39,7 @@ mod carsim;
 mod data;
 mod debris;
 mod settings;
+mod strings;
 mod controlmap;
 mod engine_sound;
 mod font;
@@ -489,7 +490,9 @@ struct Game {
     places: Vec<i32>,
     /// The HUD splashes queued this race (FUN_00296758 indices into the splash manager's list) and the game clock
     /// when each was queued, in order.
-    splashes: Vec<(u8, f32)>,
+    splashes: Vec<hud::SplashEvent>,
+    /// The string tables (`<data>/strings`) for the splash texts.
+    strings: strings::Strings,
     /// The race's `DontShowCountdown`.
     hide_countdown: bool,
     /// The image splashes' animations (for their sounds) and the game clock the sounds were last checked at.
@@ -621,6 +624,7 @@ impl Game {
             pre_race_audio: None,
             places: Vec::new(),
             splashes: Vec::new(),
+            strings: strings::Strings::default(),
             hide_countdown: false,
             splash_anims: Vec::new(),
             splash_sound_clock: 0.0,
@@ -753,6 +757,7 @@ impl Game {
         if let Some(t) = &game.tune_dir {
             game.splash_anims = hud::load_splash_anims(std::path::Path::new(t));
         }
+        game.strings = strings::Strings::load(&game.scene_dir.join("strings"));
         if let Some(name) = &args.cutscene {
             let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
             let dir = tune_dir.parent().unwrap_or(tune_dir).join("cutscene").join(name);
@@ -1466,7 +1471,7 @@ impl Game {
             if state == 3 && !self.hide_countdown {
                 for (k, index) in [(-3.0, 2u8), (-2.0, 1), (-1.0, 0)] {
                     if before <= k && k < clock.time {
-                        self.splashes.push((index, self.clock));
+                        self.splashes.push(hud::SplashEvent { index, at: self.clock, text: String::new() });
                     }
                 }
             }
@@ -1475,7 +1480,7 @@ impl Game {
                 // FUN_003EDF18: splash 3 (`msg_go`) unless the session's race type is 0 (roam) or 16 (lose the cops:
                 // splash 5, the `hud_lose_cops` text, not ported, GU-61).
                 if clock.race_type != 0 && clock.race_type != 16 {
-                    self.splashes.push((3, self.clock));
+                    self.splashes.push(hud::SplashEvent { index: 3, at: self.clock, text: String::new() });
                 }
             }
             // The pre-race camera is the players' view from the pre-race start (FUN_003DF0F0 → FUN_003DF1E0 →
@@ -1560,6 +1565,23 @@ impl Game {
                 // FUN_003F4D10: the finished player's car enters the finish mode (FUN_002DD890(car, 4): +0x17C =
                 // the steering's sign), and the race state goes to 6 once every local player has finished.
                 if let race::Event::Finished(_) | race::Event::TimeOut = e {
+                    // FUN_003F4D10 (one machine, FUN_004B7218 = 0): the result splash. Won (race vtable +0x140: the
+                    // first racer to finish, not timed out) → 9 with `rw_1_pl`; otherwise 10 with `hud_time_up` when
+                    // the racer's time is out, else the place (racer +0x10): `rw_2_pl`, `rw_3_pl` or `rw_gre4_pl`
+                    // formatted with it. The elimination / cops / arrested messages are not ported (GU-61).
+                    let won = matches!(e, race::Event::Finished(_)) && self.opponents.iter().all(|o| o.progress.racer.finished.is_none());
+                    let (index, text) = if won {
+                        (9, self.strings.get("rw_1_pl").to_owned())
+                    } else if matches!(e, race::Event::TimeOut) {
+                        (10, self.strings.get("hud_time_up").to_owned())
+                    } else {
+                        match self.places.first().copied().unwrap_or(1) {
+                            2 => (10, self.strings.get("rw_2_pl").to_owned()),
+                            3 => (10, self.strings.get("rw_3_pl").to_owned()),
+                            n => (10, strings::format_int(self.strings.get("rw_gre4_pl"), n)),
+                        }
+                    };
+                    self.splashes.push(hud::SplashEvent { index, at: self.clock, text });
                     let steer = car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
                     car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
                     clock.finish();
@@ -2522,7 +2544,13 @@ impl App {
             // bank, `Hud_MC3` (FUN_00207248; `Hud_MC3_LM` with DAT_00619B10 +0x108 set).
             let now = self.game.clock;
             for k in hud::splash_sounds(&self.game.splashes, &self.game.splash_anims, self.game.splash_sound_clock, now) {
-                sound.play_hud(if k == 3 { "Hud_MC3:HUD_COUNTDOWN_GO" } else { "Hud_MC3:HUD_COUNTDOWN" });
+                // Splash 9 / 10: entries 33 / 32, `kAudSfx_MsgYouWin` HUD_YOU_WIN / `kAudSfx_MsgYouLose` HUD_YOU_LOSE.
+                sound.play_hud(match k {
+                    3 => "Hud_MC3:HUD_COUNTDOWN_GO",
+                    9 => "Hud_MC3:HUD_YOU_WIN",
+                    10 => "Hud_MC3:HUD_YOU_LOSE",
+                    _ => "Hud_MC3:HUD_COUNTDOWN",
+                });
             }
             self.game.splash_sound_clock = now;
             // The opponents' engine sounds (Opponent Car group), loaded on first sight of each opponent.

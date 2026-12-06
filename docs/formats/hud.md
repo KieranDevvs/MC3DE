@@ -380,8 +380,23 @@ Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (
   table is `tune/audio/common.txt`'s `Name` lines in order (FUN_002044F8), so +0xEC / +0xF0 are entries 59 / 60,
   `kAudSfx_TimeCountdown` HUD_COUNTDOWN and `kAudSfx_TimeGo` HUD_COUNTDOWN_GO, in the HUD bank `Hud_MC3`
   (FUN_00207248; `Hud_MC3_LM` when DAT_00619B10 +0x108 is set).
-- Ported (`hud.rs` `Splashes`, `splash_spans`, `splash_sounds`): the four countdown images on channel 0 and their
-  sounds, replayed from the queue times; the text splashes are open (GU-61).
+- Text splashes: the base FUN_002974C0 (vtable 0x626830, a text box at +0x50); the dynamic text class (vtable
+  0x6267A0, FUN_002977C8: text buffer +0x90 of n characters, font +0x94 with FUN_002BDB20(font, 1), text set by
+  FUN_00296B80 (bytes) / FUN_00296BA8 (wide)) and the translated text class (vtable 0x6267E8, FUN_00297658: a string
+  id resolved through FUN_002BE850, drawn by FUN_002BE880). The registration FUN_00297608 adds `BlendColor` +0x30.
+  Draw FUN_002978E0: FUN_00297500 sets the box (origin 0, width / height the frame, flags bit 1 only, colour
+  +0x30..+0x3C packed with alpha (a·255 + 1) >> 1, scale +0x20); measure; box width = measured width − 1, flag 1
+  (centred); draw from (x − w / 2, y − h / 2). The animation writes +0x3C (the fade) and +0x20 (the scale) and keeps
+  the colour's RGB. The mover animation (vtable 0x626740, FUN_00298110 / update FUN_00298210, keys FUN_00298658:
+  `MoveToPositionLength` +0x44, `MoveToTimerLength` +0x48, `SrcOffsetX/Y` +0x4C / +0x50, `DestOffsetX/Y` +0x54 /
+  +0x58) slides in from the source offset (sin ease) and out to the destination offset (cos ease).
+- Result splashes (FUN_003F4D10, one machine): won (race vtable +0x140) → 9 `rw_1_pl` (`hud_lost_cops_and_won` for
+  type 16; none with race +0x12D1); else → 10: racer +3 clear → 27 `hud_lose_on_elimination`; racer +1 set →
+  `hud_arrested`; finish time 0 → `hud_time_up`; type 16 → 22 `hud_brought_cops_and_lost`; else (race +0x12D1
+  clear) the place (racer +0x10): `rw_2_pl`, `rw_3_pl`, or `rw_gre4_pl` formatted with it (FUN_00435D68). Splash 9
+  and 10 sounds: DAT_006B50C0 +0x84 / +0x80 = entries 33 / 32, HUD_YOU_WIN / HUD_YOU_LOSE.
+- Ported (`hud.rs` `Splashes`, `splash_spans`, `splash_sounds`): the four countdown images on channel 0 and the
+  result splashes 9 / 10 with their sounds, replayed from the queue times; the other text splashes are open (GU-61).
 
 ## HUD text boxes
 

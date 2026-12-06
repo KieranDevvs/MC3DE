@@ -891,42 +891,63 @@ impl SplashAnim {
 /// The splash tunes of the image splashes 0..3 (FUN_00295830).
 const SPLASH_IMAGES: [(&str, &str); 4] = [("msg_1", "splash_start_1"), ("msg_2", "splash_start_2"), ("msg_3", "splash_start_3"), ("msg_go", "splash_start_go")];
 
-/// The animations of the image splashes 0..3 (`tune/hud/dynamic/splash_start_*.hudsplashimage`).
+/// The text splashes ported (FUN_00295830 builds them with FUN_002977C8, the dynamic text class, font `smallspace`,
+/// channel 0, the standard animation): 9 and 10 (manager +0x30 / +0x34) take `splash_player_winlose`.
+const SPLASH_TEXTS: [(usize, &str); 2] = [(9, "splash_player_winlose"), (10, "splash_player_winlose")];
+
+/// A queued splash: the manager index, the game clock when queued (FUN_00296758) and, for a text splash, its text
+/// (FUN_00296BA8).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SplashEvent {
+    pub index: u8,
+    pub at: f32,
+    pub text: String,
+}
+
+/// The animations of the ported splashes by manager index: the images 0..3 (`.hudsplashimage`) and the texts
+/// (`.hudsplashdynamictext`), from `tune/hud/dynamic`.
 pub fn load_splash_anims(tune_dir: &Path) -> Vec<Option<SplashAnim>> {
     let dir = tune_dir.join("hud").join("dynamic");
-    SPLASH_IMAGES.iter().map(|(_, tune)| Tune::load(dir.join(format!("{tune}.hudsplashimage"))).ok().map(|t| SplashAnim::load(&t))).collect()
+    let load = |f: String| Tune::load(dir.join(f)).ok().map(|t| SplashAnim::load(&t));
+    let mut anims: Vec<Option<SplashAnim>> = SPLASH_IMAGES.iter().map(|(_, tune)| load(format!("{tune}.hudsplashimage"))).collect();
+    for (k, tune) in SPLASH_TEXTS {
+        if anims.len() <= k {
+            anims.resize(k + 1, None);
+        }
+        anims[k] = load(format!("{tune}.hudsplashdynamictext"));
+    }
+    anims
 }
 
 /// Channel 0 replayed from the queue times: a splash starts when it is queued or when the one before it ends,
 /// whichever is later, and runs for its animation's length + start offset; one queued while the same splash is
-/// still waiting or showing is dropped (FUN_00296758), as is one beyond the ring's 10 entries. Returns (splash,
-/// start, end) in order.
-pub fn splash_spans(events: &[(u8, f32)], anims: &[Option<SplashAnim>]) -> Vec<(usize, f32, f32)> {
+/// still waiting or showing is dropped (FUN_00296758), as is one beyond the ring's 10 entries. Returns (event,
+/// start, end) in order, the event's position in `events`.
+pub fn splash_spans(events: &[SplashEvent], anims: &[Option<SplashAnim>]) -> Vec<(usize, f32, f32)> {
     let mut spans: Vec<(usize, f32, f32)> = Vec::new();
-    for &(e, at) in events {
-        let e = e as usize;
-        let Some(Some(anim)) = anims.get(e) else { continue };
-        let pending = spans.iter().filter(|s| at < s.2);
-        if pending.clone().any(|s| s.0 == e) || 10 <= pending.count() {
+    for (i, e) in events.iter().enumerate() {
+        let Some(Some(anim)) = anims.get(e.index as usize) else { continue };
+        let pending = spans.iter().filter(|s| e.at < s.2);
+        if pending.clone().any(|s| events[s.0].index == e.index) || 10 <= pending.count() {
             continue;
         }
-        let start = spans.last().map_or(at, |s| s.2.max(at));
-        spans.push((e, start, start + anim.length + anim.start_offset));
+        let start = spans.last().map_or(e.at, |s| s.2.max(e.at));
+        spans.push((i, start, start + anim.length + anim.start_offset));
     }
     spans
 }
 
-/// The splashes whose sound starts between `before` and `now`: FUN_00297CB0 plays the splash's sound object once
-/// when u = time − start offset first exceeds 0.1 (DAT_00615C3C).
-pub fn splash_sounds(events: &[(u8, f32)], anims: &[Option<SplashAnim>], before: f32, now: f32) -> Vec<usize> {
+/// The splashes (manager indices) whose sound starts between `before` and `now`: FUN_00297CB0 plays the splash's
+/// sound object once when u = time − start offset first exceeds 0.1 (DAT_00615C3C).
+pub fn splash_sounds(events: &[SplashEvent], anims: &[Option<SplashAnim>], before: f32, now: f32) -> Vec<usize> {
     splash_spans(events, anims)
         .into_iter()
-        .filter(|&(k, start, end)| {
-            let Some(Some(a)) = anims.get(k) else { return false };
+        .filter_map(|(i, start, end)| {
+            let k = events[i].index as usize;
+            let a = anims.get(k)?.as_ref()?;
             let at = start + a.start_offset + 0.1;
-            before <= at && at < now && at < end
+            (before <= at && at < now && at < end).then_some(k)
         })
-        .map(|s| s.0)
         .collect()
 }
 
@@ -936,50 +957,67 @@ pub fn splash_sounds(events: &[(u8, f32)], anims: &[Option<SplashAnim>], before:
 struct SplashImage {
     texture: UiTexture,
     size: (f32, f32),
-    anim: SplashAnim,
 }
 
 /// The splash manager (`splashscrmgr`, HUD manager +0x50, constructor FUN_00295830): image splashes 0..3 = `msg_1`,
 /// `msg_2`, `msg_3`, `msg_go` (`msg_go_<lang>` for the other languages, DAT_00619AF8) with the `splash_start_1` /
-/// `_2` / `_3` / `_go` tunes, all on channel 0. FUN_00296758 queues a splash on its channel (a 10-entry ring);
-/// FUN_00296390 each frame advances the channel's head (vt+0x28 → the animation update, adding the step unless
-/// paused) and draws it until it ends, then starts the next. The beep each splash plays 0.1 s in (DAT_00615C3C, its
-/// sound object +0x40) is not played (GU-61). The other splashes (texts) are not ported.
+/// `_2` / `_3` / `_go` tunes, and the text splashes 9 / 10, all on channel 0. FUN_00296758 queues a splash on its
+/// channel (a 10-entry ring); FUN_00296390 each frame advances the channel's head (vt+0x28 → the animation update,
+/// adding the step unless paused) and draws it until it ends, then starts the next.
+///
+/// A dynamic text splash (vtable 0x6267A0, draw FUN_002978E0 after FUN_00297500): its text in the font, the box
+/// colour `BlendColor` (+0x30) with the animated fade as alpha, the animated scale as the box scale; measured
+/// (FUN_002BD9F0, box width = the frame width), then centred (flag 1) in a box of the measured width − 1 and drawn
+/// from (x − w / 2, y − h / 2) at the splash position. The font's +0x60 is set (FUN_002BDB20(font, 1)).
 struct Splashes {
+    anims: Vec<Option<SplashAnim>>,
     images: Vec<Option<SplashImage>>,
+    font: Option<crate::font::Font>,
+    blend: [f32; 3],
 }
 
 impl Splashes {
-    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Splashes {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, fonts_dir: &Path) -> Splashes {
         let anims = load_splash_anims(tune_dir);
         let images = SPLASH_IMAGES
             .iter()
-            .zip(anims)
-            .map(|((tex, tune), anim)| {
-                let Some(anim) = anim else {
-                    log::warn!("splash {tune}: no tune");
-                    return None;
-                };
+            .map(|(tex, _)| {
                 let img = image::open(hud_dir.join(format!("{tex}.png"))).map_err(|e| log::warn!("splash {tex}: {e}")).ok()?.to_rgba8();
                 let (w, h) = img.dimensions();
-                Some(SplashImage { texture: ui.add_texture(device, queue, w, h, &img), size: (w as f32, h as f32), anim })
+                Some(SplashImage { texture: ui.add_texture(device, queue, w, h, &img), size: (w as f32, h as f32) })
             })
             .collect();
-        Splashes { images }
+        let font = crate::font::Font::load(ui, device, queue, fonts_dir, "smallspace").map_err(|e| log::warn!("splash font: {e:#}")).ok();
+        let blend = Tune::load(tune_dir.join("hud").join("dynamic").join("splash_player_winlose.hudsplashdynamictext"))
+            .ok()
+            .and_then(|t| t.get("BlendColor").map(|v| v.iter().map(|x| x.parse().unwrap_or(1.0)).collect::<Vec<f32>>()))
+            .map_or([1.0; 3], |v| [v.first().copied().unwrap_or(1.0), v.get(1).copied().unwrap_or(1.0), v.get(2).copied().unwrap_or(1.0)]);
+        Splashes { anims, images, font, blend }
     }
 
     /// Draws the splash on channel 0 whose span (`splash_spans`) holds `now`.
-    fn draw(&self, sx: f32, sy: f32, events: &[(u8, f32)], now: f32, out: &mut Vec<Sprite>) {
-        let anims: Vec<Option<SplashAnim>> = self.images.iter().map(|i| i.as_ref().map(|i| i.anim)).collect();
-        let spans = splash_spans(events, &anims);
-        let Some(&(k, start, _)) = spans.iter().find(|s| s.1 <= now && now < s.2) else { return };
-        let Some(img) = &self.images[k] else { return };
-        let Some((alpha, scale)) = img.anim.at(now - start) else { return };
-        let (cx, cy) = (FRAME_W * 0.5, FRAME_H * img.anim.height);
-        let (hw, hh) = (scale * img.size.0 * 0.5, scale * img.size.1 * 0.5);
-        let (x0, y0, x1, y1) = ((cx - hw) as i32 as f32, (cy - hh) as i32 as f32, (cx + hw) as i32 as f32, (cy + hh) as i32 as f32);
-        let a = ((((alpha * 255.0) as i32 & 0xFF) + 1) >> 1) as f32 / 128.0;
-        out.push(Sprite { texture: img.texture, dst: [x0 * sx, y0 * sy, (x1 - x0) * sx, (y1 - y0) * sy], uv: [0.0, 1.0, 1.0, 0.0], color: [1.0, 1.0, 1.0, a], corners: None, mask: None });
+    fn draw(&self, sx: f32, sy: f32, events: &[SplashEvent], now: f32, out: &mut Vec<Sprite>) {
+        let spans = splash_spans(events, &self.anims);
+        let Some(&(i, start, _)) = spans.iter().find(|s| s.1 <= now && now < s.2) else { return };
+        let e = &events[i];
+        let k = e.index as usize;
+        let Some(Some(anim)) = self.anims.get(k) else { return };
+        let Some((alpha, scale)) = anim.at(now - start) else { return };
+        let (cx, cy) = (FRAME_W * 0.5, FRAME_H * anim.height);
+        if let Some(Some(img)) = self.images.get(k) {
+            let (hw, hh) = (scale * img.size.0 * 0.5, scale * img.size.1 * 0.5);
+            let (x0, y0, x1, y1) = ((cx - hw) as i32 as f32, (cy - hh) as i32 as f32, (cx + hw) as i32 as f32, (cy + hh) as i32 as f32);
+            let a = ((((alpha * 255.0) as i32 & 0xFF) + 1) >> 1) as f32 / 128.0;
+            out.push(Sprite { texture: img.texture, dst: [x0 * sx, y0 * sy, (x1 - x0) * sx, (y1 - y0) * sy], uv: [0.0, 1.0, 1.0, 0.0], color: [1.0, 1.0, 1.0, a], corners: None, mask: None });
+        } else if let Some(font) = &self.font {
+            let (w, h) = font.layout_box(&e.text, 0.0, 0.0, scale, [1.0; 4], crate::font::Align::Left, None);
+            let color = text_color([self.blend[0], self.blend[1], self.blend[2], alpha]);
+            let start_out = out.len();
+            font.layout_box(&e.text, cx - w * 0.5, cy - h * 0.5, scale, color, crate::font::Align::Centre(w - 1.0), Some(&mut *out));
+            for s in &mut out[start_out..] {
+                s.dst = [s.dst[0] * sx, s.dst[1] * sy, s.dst[2] * sx, s.dst[3] * sy];
+            }
+        }
     }
 }
 
@@ -1316,8 +1354,8 @@ pub struct HudInput {
     pub checkpoints: Option<MapCheckpoints>,
     /// The race timer / clock values, while racing.
     pub race_times: Option<RaceTimes>,
-    /// Every HUD splash queued this race, in order: splash manager index and the game clock when queued.
-    pub splashes: Vec<(u8, f32)>,
+    /// Every HUD splash queued this race, in order.
+    pub splashes: Vec<SplashEvent>,
     pub city: String,
     /// The city scene's bounds (`Scene::city_bounds`), Tokyo's map rectangle.
     pub city_bounds: Option<[f32; 6]>,
@@ -1351,7 +1389,7 @@ pub struct Hud {
 impl Hud {
     /// `tune_dir`: the extracted tune folder; `hud_dir`: the exported HUD textures (`mc3de hud`).
     pub fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, fonts_dir: &Path) -> Hud {
-        let splashes = Splashes::load(ui, device, queue, tune_dir, hud_dir);
+        let splashes = Splashes::load(ui, device, queue, tune_dir, hud_dir, fonts_dir);
         let race_text = RaceText::load(ui, device, queue, tune_dir, fonts_dir).map_err(|e| log::warn!("race text: {e:#}")).ok();
         let mut load = |k: &GaugeKeys| Gauge::load(ui, device, queue, tune_dir, hud_dir, k).map_err(|e| log::warn!("{}: {e:#}", k.anchor)).ok();
         let tachometer = load(&TACHOMETER);
@@ -1432,12 +1470,13 @@ mod tests {
     fn splash_channel_runs_one_at_a_time() {
         let a = SplashAnim { start_offset: 0.0, length: 1.0, height: 0.38, fade_in: (0.0, 1.0, 0.3), fade_out: (1.0, 0.0, 0.2), scale_in: (0.1, 1.0, 1.0), scale_out: (0.1, 1.0, 0.0) };
         let anims = vec![Some(a); 4];
+        let ev = |index, at| SplashEvent { index, at, text: String::new() };
         // 3 at t 10, 2 at 10.5 (waits for 3 to end at 11), 2 again at 10.6 (dropped: still waiting).
-        let spans = splash_spans(&[(2, 10.0), (1, 10.5), (1, 10.6)], &anims);
-        assert_eq!(spans, vec![(2, 10.0, 11.0), (1, 11.0, 12.0)]);
+        let spans = splash_spans(&[ev(2, 10.0), ev(1, 10.5), ev(1, 10.6)], &anims);
+        assert_eq!(spans, vec![(0, 10.0, 11.0), (1, 11.0, 12.0)]);
         // Each sound 0.1 s into its splash.
-        assert_eq!(splash_sounds(&[(2, 10.0), (1, 10.5)], &anims, 10.05, 10.15), vec![2]);
-        assert_eq!(splash_sounds(&[(2, 10.0), (1, 10.5)], &anims, 11.05, 11.15), vec![1]);
+        assert_eq!(splash_sounds(&[ev(2, 10.0), ev(1, 10.5)], &anims, 10.05, 10.15), vec![2]);
+        assert_eq!(splash_sounds(&[ev(2, 10.0), ev(1, 10.5)], &anims, 11.05, 11.15), vec![1]);
     }
 
     #[test]

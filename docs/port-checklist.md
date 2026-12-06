@@ -416,8 +416,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       queue times on the game clock (the game advances each animation by the race state's step, not while paused), and a
       splash queued again while waiting is dropped (FUN_00296A20, which decides the game's pop, is not decompiled);
       the splash sounds (HUD sound table DAT_006B50C0 entries 59 / 60 = `Hud_MC3:HUD_COUNTDOWN` / `_GO`, group 6)
-      play 0.1 s into each splash on the same replayed spans; English `msg_go` only;
-      the text splashes (4..29, incl. lose-the-cops at race start) are not drawn
+      play 0.1 s into each splash on the same replayed spans; English `msg_go` only; the result splashes 9 / 10
+      (FUN_003F4D10: `rw_1_pl` / `hud_time_up` / `rw_2_pl` / `rw_3_pl` / `rw_gre4_pl`, sounds HUD_YOU_WIN /
+      HUD_YOU_LOSE) are drawn, "won" taken as no opponent finished before the player (race vtable +0x140) and the
+      place as the last ranking; the other text splashes (elimination, cops, arrested, lose-the-cops, time changed,
+      hookman, flags, pickups, …) and the translated-text class are not drawn
 - [x] GU-59 Lap counter placement (U-05): resolved: the text is right-aligned in the element's text box (flag 4,
       width +0x18 = 200, FUN_0027C9F8; hud.md "HUD text boxes"), so `LAP` ends at x 137
 - [ ] GU-60 Rank display and lap counter (`hud.rs` `RaceText`, `race::rank`, U-05): traced and ported (hud.md "Rank
