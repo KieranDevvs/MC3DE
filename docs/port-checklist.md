@@ -1352,7 +1352,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       by accumulator / step
 - [ ] E-05 Asset streaming / background loading (threads), loading screens
       (findings: the game's loading screens are Flash packs `flash/loading_generic_<city letter>.pck` etc. chosen by
-      FUN_001AB138, so showing them waits on the Flash front end (X-15); the `.ipu` city stills are unreferenced)
+      FUN_001AB138, so showing them waits on the Flash front end (X-15); the `.ipu` city stills are unreferenced;
+      2026-12-06: the engine loads the game on a worker thread behind the city's loading movie (`Loading`:
+      `loading_generic_<letter>` from the city table 0x66A458, `showMenus` / `system` / `lang` set as FUN_001AB138 /
+      FUN_00320AE8 do, then the transition handshake FUN_001AC1E8 / FUN_001AAB40: `StartOfTransitionOut` = 1 once
+      loaded, the game starting when the movie sets `EndOfTransitionOut` = 1; tested on `loading_generic_a`). Open:
+      the career / race values those screens show (Mode, Game, Racetype, NameOfRace, …: they need the front end and
+      career), the other loading-screen types (garage, career, tournament), and city streaming (W-02))
 - [x] E-06 Virtual file system over exported assets; configurable game-data path (`data.rs`: `--data`, `MC3_DATA` or
       the nearest `out/engine`; scene/car/collision by short name; tune folder beside it. Plain folders, no
       package format yet: P-07)
@@ -1807,7 +1813,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the slipstream turbo bar (hudSSTurbo, manager +0x40) is drawn (hud.md "Slipstream bar", with its charge / full sounds)
 - [ ] U-06 Split-screen HUD variants
 - [ ] U-07 Reward/unlock screens, credits (`credits.csv`), knowledge base
-- [ ] U-08 Loading screens with tips
+- [ ] U-08 Loading screens with tips (partial, 2026-12-06: the generic city loading screens play in the engine
+      while the game loads, E-05; the career-specific screens and their values wait on the front end / career)
 - [ ] U-09 Mouse support in menus, PC-friendly options screens (graphics, controls)
 
 ## 14. Cameras, cutscenes and video (`K`)

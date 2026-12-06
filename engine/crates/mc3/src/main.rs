@@ -87,6 +87,7 @@ use winit::window::{Window, WindowId};
 
 const PHYSICS_DT: f32 = 1.0 / 60.0;
 
+#[derive(Clone)]
 struct Args {
     scene: String,
     collision: Option<String>,
@@ -682,7 +683,12 @@ impl Game {
             city.triangle_count(),
             t.elapsed().as_secs_f32()
         );
-        let mut game = Game {
+        Game::load_rest(Game::base(args, city), args)
+    }
+
+    /// The game's state for a city scene before the rest of the load (also the placeholder while loading).
+    fn base(args: &Args, city: Scene) -> Game {
+        Game {
             fly: args.camera.unwrap_or_else(|| overview(&city)),
             city,
             car_scene: None,
@@ -791,7 +797,11 @@ impl Game {
             teleport_index: 0,
             profile: None,
             last_view_proj: None,
-        };
+        }
+    }
+
+    /// The rest of the load (cars, race, props, …) after the city scene.
+    fn load_rest(mut game: Game, args: &Args) -> Result<Game> {
         let tune_root = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
         let (race, race_path) = match args.race.as_deref().map(|r| load_race(&tune_root, r)).transpose()? {
             Some((r, p)) => (Some(r), Some(p)),
@@ -3306,9 +3316,53 @@ fn load_overlay_font(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, qu
     font::Font::load(ui, device, queue, &dir, "arial12").map_err(|e| log::warn!("overlay font: {e:#}")).ok()
 }
 
+/// The front end's loading screen while the game loads on a worker thread: FUN_001AB138's default case (types 0 /
+/// 3, a city load) plays `flash/loading_generic_<city letter>.pck` (the city record's +4: sd s, atlanta a, detroit d,
+/// tokyo t; table 0x66A458) with the `_global` values it sets (`showMenus` 1, `system` "ps2" FUN_00320AE8, `lang`
+/// FUN_002BDCB8; the career / race values are left unset). When the load ends the movie gets
+/// `_global.StartOfTransitionOut` = 1 (FUN_001AC1E8) and the game starts once it sets `EndOfTransitionOut` to 1
+/// (FUN_001AAB40's wait).
+struct Loading {
+    player: Option<flash::Player>,
+    textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
+    rx: std::sync::mpsc::Receiver<Result<Game>>,
+    loaded: Option<Game>,
+    last: Instant,
+}
+
+impl Loading {
+    fn start(args: &Args) -> Loading {
+        let stem = std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
+        let letter = match stem.split('_').next().unwrap_or_default() {
+            "sd" => Some("s"),
+            "atlanta" => Some("a"),
+            "detroit" => Some("d"),
+            "tokyo" => Some("t"),
+            _ => None,
+        };
+        let tune = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
+        let player = letter.and_then(|l| {
+            let path = tune.parent().unwrap_or(&tune).join("flash").join(format!("loading_generic_{l}.pck"));
+            let pack = std::fs::read(&path).map_err(|e| log::warn!("loading screen {}: {e}", path.display())).ok()?;
+            let mut p = mc3_assets::flash::FlashPack::parse(pack).and_then(flash::Player::new).map_err(|e| log::warn!("loading screen: {e:#}")).ok()?;
+            p.set_global("showMenus", flash::Value::Int(1));
+            p.set_global("system", flash::Value::Str("ps2".into()));
+            p.set_global("lang", flash::Value::Str("en".into()));
+            Some(p)
+        });
+        let (tx, rx) = std::sync::mpsc::channel();
+        let a = args.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(Game::load(&a));
+        });
+        Loading { player, textures: std::collections::HashMap::new(), rx, loaded: None, last: Instant::now() }
+    }
+}
+
 struct App {
     args: Args,
     game: Game,
+    loading: Option<Loading>,
     input: input::Input,
     gfx: Option<Gfx>,
     keys: HashSet<KeyCode>,
@@ -3577,6 +3631,79 @@ impl App {
         }
     }
 
+    /// One frame of the loading screen (`Loading`); true once the game is loaded and the movie's transition out has
+    /// ended.
+    fn draw_loading(&mut self, frame: wgpu::SurfaceTexture) -> bool {
+        let (Some(g), Some(l)) = (&mut self.gfx, &mut self.loading) else { return false };
+        if l.loaded.is_none() {
+            match l.rx.try_recv() {
+                Ok(Ok(game)) => {
+                    l.loaded = Some(game);
+                    if let Some(p) = &mut l.player {
+                        p.set_global("StartOfTransitionOut", flash::Value::Int(1));
+                    }
+                }
+                Ok(Err(e)) => {
+                    eprintln!("load failed: {e:#}");
+                    std::process::exit(1);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    eprintln!("load failed: the loader stopped");
+                    std::process::exit(1);
+                }
+            }
+        }
+        let dt = l.last.elapsed().as_secs_f32();
+        l.last = Instant::now();
+        let (w, h) = (g.config.width as f32, g.config.height as f32);
+        let mut triangles = Vec::new();
+        if let Some(p) = &mut l.player {
+            if let Err(e) = p.update(dt) {
+                log::warn!("loading screen: {e:#}");
+                l.player = None;
+            }
+        }
+        if let Some(p) = &l.player {
+            let stage = p.pack.stage;
+            let (sx, sy) = (w / (stage[1] - stage[0]).max(1.0), h / (stage[3] - stage[2]).max(1.0));
+            match p.draw() {
+                Ok(batches) => {
+                    for b in batches {
+                        let texture = match b.texture {
+                            flash::TextureKey::White => g.ui.white(),
+                            key => match l.textures.get(&key) {
+                                Some(&t) => t,
+                                None => {
+                                    let tex = match key {
+                                        flash::TextureKey::Bitmap(a) => p.pack.character_at(a).map(|c| p.pack.bitmap(c)),
+                                        flash::TextureKey::Object(a) => Some(p.pack.texture(a, None)),
+                                        flash::TextureKey::White => None,
+                                    };
+                                    let t = match tex {
+                                        Some(Ok(t)) => g.ui.add_texture(&g.device, &g.queue, t.width, t.height, &t.rgba),
+                                        _ => g.ui.white(),
+                                    };
+                                    l.textures.insert(key, t);
+                                    t
+                                }
+                            },
+                        };
+                        let vertices = b.vertices.iter().map(|v| mc3_render::ui::UiVertex { pos: [(v.pos[0] - stage[0]) * sx, (v.pos[1] - stage[2]) * sy], uv: v.uv, color: v.color }).collect();
+                        triangles.push(mc3_render::ui::UiTriangles { texture, vertices });
+                    }
+                }
+                Err(e) => log::warn!("loading screen: {e:#}"),
+            }
+        }
+        let view = frame.texture.create_view(&Default::default());
+        let black = [mc3_render::ui::Sprite::new(g.ui.white(), [0.0, 0.0, w, h], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0])];
+        g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &black);
+        g.ui.draw_triangles(&g.device, &g.queue, &view, g.config.width, g.config.height, &triangles);
+        g.queue.present(frame);
+        l.loaded.is_some() && l.player.as_ref().is_none_or(|p| p.get_global("EndOfTransitionOut").int() == 1)
+    }
+
     fn draw(&mut self) {
         let Some(g) = &mut self.gfx else { return };
         let frame = match g.surface.get_current_texture() {
@@ -3587,6 +3714,20 @@ impl App {
             }
             _ => return,
         };
+        if self.movie.is_none() && self.loading.is_some() {
+            let done = self.draw_loading(frame);
+            if done {
+                let Some(g) = &mut self.gfx else { return };
+                if let Some(game) = self.loading.take().and_then(|l| l.loaded) {
+                    self.game = game;
+                    self.game.upload(&mut g.renderer, &g.device, &g.queue);
+                    g.hud = load_hud(&mut g.ui, &g.device, &g.queue, &self.game);
+                    self.last = Instant::now();
+                }
+            }
+            return;
+        }
+        let Some(g) = &mut self.gfx else { return };
         if let Some(p) = &mut self.movie {
             let view = frame.texture.create_view(&Default::default());
             match p.file.frame_at(p.start.elapsed().as_secs_f64()) {
@@ -4299,7 +4440,9 @@ fn main() -> Result<()> {
         }
         audio
     });
-    let game = Game::load(&args)?;
+    // The game loads on a worker thread behind the front end's loading screen (`Loading`).
+    let loading = Loading::start(&args);
+    let game = Game::base(&args, Scene::default());
     let keymap = {
         let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
@@ -4321,7 +4464,7 @@ fn main() -> Result<()> {
         let path = root.join("tune").join("controller").join(format!("psx2_controls_automatic_{scheme}.map"));
         controlmap::PadMap::load(&path).map_err(|e| log::warn!("pad map: {e:#}")).ok()
     };
-    let mut app = App { input: input::Input::new(keymap, pad_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), loading: Some(loading), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

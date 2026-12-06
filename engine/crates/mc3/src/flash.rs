@@ -1147,4 +1147,27 @@ mod tests {
         assert!(batches.iter().any(|b| matches!(b.texture, TextureKey::Object(_))));
         assert!(batches.iter().map(|b| b.vertices.len()).sum::<usize>() > 1000);
     }
+
+    /// The loading screen's transition handshake (FUN_001AC1E8 / FUN_001AAB40) on Atlanta's generic loading movie:
+    /// after `StartOfTransitionOut` = 1 the movie plays its transition out and sets `EndOfTransitionOut` = 1.
+    #[test]
+    fn loading_screen_transitions_out_on_request() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/loading_generic_a.pck");
+        let Ok(data) = std::fs::read(path) else { return };
+        let mut p = Player::new(FlashPack::parse(data).unwrap()).unwrap();
+        p.set_global("showMenus", Value::Int(1));
+        p.set_global("system", Value::Str("ps2".into()));
+        p.set_global("lang", Value::Str("en".into()));
+        for _ in 0..120 {
+            p.step().unwrap();
+        }
+        assert_ne!(p.get_global("EndOfTransitionOut").int(), 1);
+        assert!(!p.draw().unwrap().is_empty());
+        p.set_global("StartOfTransitionOut", Value::Int(1));
+        let steps = (0..600).find(|_| {
+            p.step().unwrap();
+            p.get_global("EndOfTransitionOut").int() == 1
+        });
+        assert!(steps.is_some(), "no transition out");
+    }
 }
