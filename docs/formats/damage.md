@@ -73,8 +73,12 @@ contact point, y ≥ 0), calls FUN_002D19F8 on the car's audio object (+0xC), ru
 vt+0x24(7)) and sets the delay +0x2C = DamageOutDelay (+0x30); a wipeout posts `gWIP` / `nWIP`, sets mode bit 8 and
 the delay = WipeoutDelay (+0x2C). The per-frame FUN_002D4E40 applies a pending forced wreck (+0x45: a result with
 +8 / +9 set), counts +0x1C and the delay +0x2C down by the real frame time (DAT_00618E54) and, when the delay runs out,
-clears +0x46; it then runs the window check FUN_002C7648. Not traced: what the mode bits 2 / 8 do to the car (the
-arcade wrapper's special modes) and who sets +0x46 and clears the mode bits.
+clears +0x46; it then runs the window check FUN_002C7648. What the modes do (FUN_002DDBD8, after the controller's inputs; vehicle-arcade.md
+"Inputs traced later"): mode 2 (wreck) forces brake +0x74 = 1, throttle +0x70 = 0, handbrake +0x78 = 0 and steer
++0x6C = +0x17C; mode 8 (wipeout) throttle 0, brake 0.5, handbrake 0 and steer eased at 5/s (game step) towards a
+clamped ±1 value read through car +0x68 → +0xC +0x54. With either mode the car tune's +0xD0 (when below 1) is copied
+to car +8 → +4, and while that is ≥ 1 the steering assist FUN_002DF958 is skipped. Not traced: who clears the mode
+bits (FUN_002DD890(car, 0) / the respawn) and who sets +0x46.
 
 **A hit** (FUN_002C7958, zone k, amounts a, b): a ×= 0.5, b ×= 0.35; zone k gains (a, b); for k in 9..12 both are
 then scaled by 0x6160F0 / 0x6160F4 (0.5, 0.5); the neighbours gain a fraction (clamped to 1 like every add):

@@ -606,6 +606,10 @@ schema and is not read.)
   sets brake +0x74 = 1, throttle +0x70 = 0, handbrake +0x78 = clamp(forward speed (−z row · velocity) / speed
   (+0xB0), 0, 1) and, for the player (+0x5E of FUN_002DCEA0's object = 0), steering +0x6C = +0x17C. Ported
   (`Car::finish_steer`).
+- **Wreck / wipeout modes (car +0x15C values 2 / 8)**, set by the damage response FUN_002D49D8 (damage.md): mode 2
+  forces brake 1, throttle 0, handbrake 0, steer = +0x17C; mode 8 throttle 0, brake 0.5, handbrake 0, steer eased at
+  5/s towards a clamped value through +0x68 → +0xC +0x54 (FUN_002DDBD8, 0x2DDF74..). Not ported (the exit path is not
+  traced).
 - **Start-line mode (car +0x15C bit 0)**, set by the race's pre-race / countdown (FUN_0051A7A8 → FUN_002DD890(car,
   1)) and cleared at "go": after the controller has written +0x6C..+0x78, and unless car vt+0x34 is non-zero,
   FUN_002DDBD8 overrides them (decompile lines for 0x2DDD2C..0x2DDF74): without the +0x14C bit 2, when +0x70 > 0,
