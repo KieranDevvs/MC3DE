@@ -518,6 +518,254 @@ pub fn better_segment_fit(best: f32, a: V2, b: V2, pos: V2, dir: V2, flag: bool)
     (best * s < k * s).then_some((fit, k))
 }
 
+/// FUN_0058F8B0: the angle between u and v (0 when either is zero or their cosine exceeds 0.9999999, π below −1).
+pub fn angle_between(u: V2, v: V2) -> f32 {
+    let m = (u.0 * u.0 + u.1 * u.1) * (v.0 * v.0 + v.1 * v.1);
+    let m = if 0.0 < m { m.sqrt() } else { 0.0 };
+    if m == 0.0 {
+        return 0.0;
+    }
+    let c = (u.0 * v.0 + u.1 * v.1) / m;
+    if 0.999_999_9 < c {
+        0.0
+    } else if c < -1.0 {
+        std::f32::consts::PI
+    } else {
+        c.acos()
+    }
+}
+
+/// FUN_005A9830: that angle, negative when u.z·v.x − u.x·v.z > 0.
+pub fn angle_signed(u: V2, v: V2) -> f32 {
+    let a = angle_between(u, v).abs();
+    if 0.0 < u.1 * v.0 - u.0 * v.1 {
+        -a
+    } else {
+        a
+    }
+}
+
+/// FUN_005A98A8: v turned by −angle: (v.z·s + v.x·c, v.z·c − v.x·s), s / c the sine / cosine of −angle.
+pub fn rotate(angle: f32, v: V2) -> V2 {
+    let (s, c) = (-angle).sin_cos();
+    (v.1 * s + v.0 * c, v.1 * c - v.0 * s)
+}
+
+/// FUN_0023D2F0: `p` inside the triangle a, b, c (x / z barycentric: u, v ≥ 0, u + v ≤ 1).
+pub fn in_triangle(p: V2, a: V2, b: V2, c: V2) -> bool {
+    let den = (b.1 - a.1) * (c.0 - a.0) - (b.0 - a.0) * (c.1 - a.1);
+    if den == 0.0 {
+        return false;
+    }
+    let k = 1.0 / den;
+    let u = ((p.1 - a.1) * (c.0 - a.0) - (p.0 - a.0) * (c.1 - a.1)) * k;
+    let v = ((p.0 - a.0) * (b.1 - a.1) - (p.1 - a.1) * (b.0 - a.0)) * k;
+    0.0 <= u && 0.0 <= v && u + v <= 1.0
+}
+
+fn first(c: &crate::corridor::Cell) -> V2 {
+    (c.left[0], c.left[1])
+}
+
+fn second(c: &crate::corridor::Cell) -> V2 {
+    (c.right[0], c.right[1])
+}
+
+/// FUN_005A8E78: `p` inside cell i's quad, as the triangles (first i, first i+1, second i) and (first i+1, second
+/// i, second i+1).
+pub fn in_cell(cells: &[crate::corridor::Cell], i: usize, p: V2) -> bool {
+    let (c0, c1) = (&cells[i], &cells[i + 1]);
+    in_triangle(p, first(c0), first(c1), second(c0)) || in_triangle(p, first(c1), second(c0), second(c1))
+}
+
+/// FUN_005A9938 → FUN_005A9A20: the ray o + t·d against the segment p → q (FUN_0023D688, not oriented, with the ray
+/// stretched by L = (|p − o|² + |q − p|²) / |d|² + 1 so it reaches); the hit point o + t·d.
+pub fn ray_segment(o: V2, d: V2, p: V2, q: V2) -> Option<V2> {
+    let e = (q.0 - p.0, q.1 - p.1);
+    let l = ((p.0 - o.0).powi(2) + (p.1 - o.1).powi(2) + e.0 * e.0 + e.1 * e.1) / (d.0 * d.0 + d.1 * d.1) + 1.0;
+    let far = (o.0 + l * d.0, o.1 + l * d.1);
+    let (t, s) = seg_intersect(o, far, p, q, false)?;
+    if !((0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&s)) {
+        return None;
+    }
+    let t = t * l;
+    Some((o.0 + t * d.0, o.1 + t * d.1))
+}
+
+/// FUN_005A9AD0: the ray against the `side` edge (second with it set, else first) from cell i back toward cell 1,
+/// the first hit.
+pub fn ray_back_along(cells: &[crate::corridor::Cell], o: V2, d: V2, use_second: bool, mut i: usize) -> Option<V2> {
+    let edge = |k: usize| if use_second { second(&cells[k]) } else { first(&cells[k]) };
+    while 1 <= i {
+        if let Some(h) = ray_segment(o, d, edge(i), edge(i - 1)) {
+            return Some(h);
+        }
+        i -= 1;
+    }
+    None
+}
+
+/// The corner FUN_005A9C28 finds: the point the line of sight bends at, its kind (1 / 3 on the first edges, 2 / 4
+/// on the second, 3 / 4 when that edge's last point; 5 when the bend could not be placed on the edge), the index of
+/// the edge point before it and its side (0 first, 1 second).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Corner {
+    pub point: V2,
+    pub kind: u8,
+    pub index: i32,
+    pub side: u8,
+}
+
+/// FUN_005A9C28 (with FUN_005A91D8 / FUN_005A93F8): the funnel from `p` through the corridor. From the cell holding
+/// p (the next when p is 99 % along it; it must be at least two from the end), the reference direction is the
+/// direction to the next cell's midpoint turned halfway toward the angles of its two edge points. The first-edge
+/// points raise the left bound and the second-edge points lower the right bound (their angles from the reference),
+/// each side stepping in turn by distance; when a new bound crosses the other side's, the corner is where the
+/// crossing ray meets that side's edge.
+pub fn funnel(cells: &[crate::corridor::Cell], p: V2) -> (Option<Corner>, Option<(i32, u8, u8)>) {
+    let n = cells.len();
+    if n < 2 {
+        return (None, None);
+    }
+    let Some(mut i0) = (0..n - 1).find(|&i| in_cell(cells, i, p)) else { return (None, None) };
+    let (m0, m1) = (cells[i0].mid(), cells[i0 + 1].mid());
+    let md = (m1[0] - m0[0], m1[1] - m0[1]);
+    if 0.99 <= seg_param((m0[0], m0[1]), md, p) {
+        i0 += 1;
+    }
+    if n < 2 || i0 + 2 >= n {
+        return (None, None);
+    }
+    let v = |q: V2| (q.0 - p.0, q.1 - p.1);
+    let d2 = |q: V2| (p.0 - q.0).powi(2) + (p.1 - q.1).powi(2);
+    let c1 = &cells[i0 + 1];
+    let m = c1.mid();
+    let to_mid = (m[0] - p.0, m[1] - p.1);
+    let half = (angle_signed(to_mid, v(first(c1))) + angle_signed(to_mid, v(second(c1)))) * 0.5;
+    let r = rotate(half, to_mid);
+    let l = (r.0 * r.0 + r.1 * r.1).sqrt();
+    let dir0 = if 0.0 < l { (r.0 / l, r.1 / l) } else { (0.0, 0.0) };
+    let last = n - 1;
+    let (mut il, mut ir) = (i0, i0);
+    let (mut left, mut right) = (-std::f32::consts::PI, std::f32::consts::PI);
+    let (mut dl, mut dr) = (0.0f32, 0.0f32);
+    let (mut lidx, mut ridx) = (-1i32, -1i32);
+    let (mut end_l, mut end_r) = (false, false);
+    let mut first_step = true;
+    if il >= last {
+        return (None, None);
+    }
+    loop {
+        let (mut prev_l, mut prev_r) = (-1i32, -1i32);
+        let (mut old_r, mut old_l) = (0.0f32, 0.0f32);
+        let (mut adv_l, mut adv_r) = (first_step, first_step);
+        first_step = false;
+        if ir == last {
+            adv_l = true;
+        } else if il == last {
+            adv_r = true;
+        } else if ir < il || (dr < dl && il == ir) {
+            adv_r = true;
+            if dl < d2(second(&cells[ir + 1])) {
+                adv_l = true;
+            }
+        } else {
+            adv_l = true;
+            if dr < d2(first(&cells[il + 1])) {
+                adv_r = true;
+            }
+        }
+        let (mut new_l, mut new_r) = (false, false);
+        if adv_l {
+            il += 1;
+            let q = first(&cells[il]);
+            dl = d2(q);
+            let a = angle_signed(dir0, v(q));
+            if left < a {
+                new_l = true;
+                prev_l = lidx;
+                if il == last {
+                    end_l = true;
+                }
+                old_l = left;
+                left = a;
+                lidx = il as i32;
+            }
+        }
+        if adv_r {
+            ir += 1;
+            let q = second(&cells[ir]);
+            dr = d2(q);
+            let a = angle_signed(dir0, v(q));
+            if a < right {
+                new_r = true;
+                prev_r = ridx;
+                if ir == last {
+                    end_r = true;
+                }
+                old_r = right;
+                right = a;
+                ridx = ir as i32;
+            }
+        }
+        let corner = |point: V2, kind: u8, index: i32, side: u8| Some(Corner { point, kind, index, side });
+        let found = if new_l && new_r {
+            if right <= old_l {
+                let d = rotate(old_l, dir0);
+                match ray_segment(p, d, second(&cells[ir - 1]), second(&cells[ir])) {
+                    None => corner(second(&cells[ir]), 5, prev_l, 0),
+                    Some(h) => corner(h, if end_l { 3 } else { 1 }, prev_l, 0),
+                }
+            } else if old_r <= left {
+                let d = rotate(old_r, dir0);
+                match ray_segment(p, d, first(&cells[il - 1]), first(&cells[il])) {
+                    None => corner(first(&cells[il]), 5, prev_r, 1),
+                    Some(h) => corner(h, if end_r { 4 } else { 2 }, prev_r, 1),
+                }
+            } else if right <= left {
+                let h1 = ray_back_along(cells, p, rotate(right, dir0), false, il);
+                let h2 = ray_back_along(cells, p, rotate(left, dir0), true, ir);
+                match (h1, h2) {
+                    (Some(h1), Some(h2)) => {
+                        if d2(second(&cells[ir])) <= d2(h1) {
+                            corner(h1, if end_r { 4 } else { 2 }, ridx, 1)
+                        } else {
+                            corner(h2, if end_l { 3 } else { 1 }, lidx, 0)
+                        }
+                    }
+                    _ => return (None, Some((ridx, 5, 1))),
+                }
+            } else {
+                None
+            }
+        } else if new_l {
+            if right <= left {
+                let d = rotate(right, dir0);
+                match ray_segment(p, d, first(&cells[il - 1]), first(&cells[il])) {
+                    None => corner(second(&cells[ir]), 5, ridx, 1),
+                    Some(h) => corner(h, if end_r { 4 } else { 2 }, ridx, 1),
+                }
+            } else {
+                None
+            }
+        } else if new_r && right <= left {
+            let d = rotate(left, dir0);
+            match ray_segment(p, d, second(&cells[ir - 1]), second(&cells[ir])) {
+                None => corner(first(&cells[il]), 5, lidx, 0),
+                Some(h) => corner(h, if end_l { 3 } else { 1 }, lidx, 0),
+            }
+        } else {
+            None
+        };
+        if let Some(c) = found {
+            return (Some(c), None);
+        }
+        if !(ir < last || il < last) {
+            return (None, None);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -606,6 +854,37 @@ mod tests {
         // Kept only when it beats the best curvature: with `flag` a smaller curvature wins.
         assert!(better_segment_fit(f32::MAX, a, b, (0.0, 0.0), d, true).is_some());
         assert!(better_segment_fit(-f32::MAX, a, b, (0.0, 0.0), d, true).is_none());
+    }
+
+    #[test]
+    fn angles_and_rotation() {
+        assert!((angle_between((1.0, 0.0), (0.0, 1.0)) - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        // u.z·v.x − u.x·v.z = 0·0 − 1·1 < 0: positive.
+        assert!(0.0 < angle_signed((1.0, 0.0), (0.0, 1.0)));
+        assert!(angle_signed((1.0, 0.0), (0.0, -1.0)) < 0.0);
+        // Turning u by its signed angle to v gives v.
+        let (u, v) = ((1.0f32, 0.0f32), (0.6f32, 0.8f32));
+        let r = rotate(angle_signed(u, v), u);
+        assert!((r.0 - v.0).abs() < 1e-5 && (r.1 - v.1).abs() < 1e-5);
+        assert!(in_triangle((0.2, 0.2), (0.0, 0.0), (1.0, 0.0), (0.0, 1.0)));
+        assert!(!in_triangle((0.8, 0.8), (0.0, 0.0), (1.0, 0.0), (0.0, 1.0)));
+    }
+
+    #[test]
+    fn funnel_finds_the_inside_corner() {
+        use crate::corridor::Cell;
+        // Straight 10 m wide along +x: no corner.
+        let straight: Vec<Cell> = (0..6).map(|i| Cell { left: [i as f32 * 20.0, -5.0], right: [i as f32 * 20.0, 5.0] }).collect();
+        assert_eq!(funnel(&straight, (5.0, 0.0)).0, None);
+        // Along +x to x = 40, then up +z: the sight line along the inside (second-edge) bound meets the outer (first)
+        // edge between first(2) = (40, −5) and first(3) = (45, 20): kind 2, side 1, the edge point before it 2.
+        let mut bend: Vec<Cell> = (0..3).map(|i| Cell { left: [i as f32 * 20.0, -5.0], right: [i as f32 * 20.0, 5.0] }).collect();
+        bend.extend((1..4).map(|k| Cell { left: [45.0, k as f32 * 20.0], right: [35.0, k as f32 * 20.0] }));
+        let (c, _) = funnel(&bend, (5.0, 0.0));
+        let c = c.expect("a corner");
+        assert_eq!((c.kind, c.side, c.index), (2, 1, 2));
+        let t = (c.point.0 - 40.0) / 5.0;
+        assert!((0.0..=1.0).contains(&t) && (c.point.1 - (-5.0 + 25.0 * t)).abs() < 1e-3, "{c:?}");
     }
 
     #[test]

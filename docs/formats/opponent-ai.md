@@ -284,6 +284,17 @@ lines, FUN_0023A340), toward the middle; heading, clamp((1 − (b·dir)²)/0.1, 
 sum is clamped to ±k; the radius 1/sum goes to +0xC4/+0xC8 when positive (+0xCC/+0xD0 when +0x387), to
 +0xCC/+0xD0 when negative (+0xC4/+0xC8 when +0x387). Ported (`spline::wall_bounds`).
 
+Funnel FUN_005A9C28(cells, &point, &kind, &index, &side, p): from the cell holding p (FUN_005A91D8 →
+FUN_005A8E78, two triangles through FUN_0023D2F0; the next one when p is 99 % along it, FUN_005A93F8) and at least two
+cells from the end, the reference direction is the direction to the next cell's midpoint turned by the mean of the
+signed angles (FUN_005A9830 over FUN_0058F8B0's acos) to its two edge points (FUN_005A98A8). Stepping the first-edge
+points (left bound, raised) and second-edge points (right bound, lowered) in turn by distance, when a new bound
+crosses the other side's the result is where the ray along the crossed bound meets the opposite edge (FUN_005A9A20 →
+FUN_005A9938, a stretched ray against the segment; both crossed: the nearer of the rays walked back along the edges,
+FUN_005A9AD0). Kinds: 1 / 3 for a left-bound crossing (3 at the edge's last point), 2 / 4 for a right-bound one, 5
+when the ray misses (the edge point instead); with the walked rays missing it fails with kind 5. Ported
+(`spline::funnel` and helpers).
+
 Per-frame flow (traced 2026-12-06):
 1. The navigator FUN_00408FE0(speed, AI tune +0x08, navigator, position, direction, vehicle, waypoints): on a new
    waypoint list (its byte +0 set) it clears +0xB08, sets +0x384 and rebuilds the corridor (FUN_00408F28,
