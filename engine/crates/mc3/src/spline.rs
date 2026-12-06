@@ -1004,6 +1004,36 @@ pub fn same_side(a: V2, b: V2, c: V2, d: V2) -> bool {
     (s(c) < 0.0) == (s(d) < 0.0)
 }
 
+/// FUN_005B14B8(p, A, B, C, D) for the cell with left points A / B and right points C / D: when `p` lies between
+/// the cross lines A–C and B–D, the distance to the nearer wall (FUN_005B1618, `line_distance`), negative when `p` is
+/// outside that wall (not on the side of the other wall's start point).
+pub fn cell_wall_distance(p: V2, a: V2, b: V2, c: V2, d: V2) -> Option<f32> {
+    if !(same_side(a, c, p, b) && same_side(b, d, p, a)) {
+        return None;
+    }
+    let dl = line_distance(a, (b.0 - a.0, b.1 - a.1), p);
+    let dr = line_distance(c, (d.0 - c.0, d.1 - c.1), p);
+    let (dist, inside) = if dl < dr { (dl, same_side(a, b, p, c)) } else { (dr, same_side(c, d, p, a)) };
+    Some(if inside { dist } else { -dist })
+}
+
+/// Corridor vt+0x18 (FUN_005AB230): with two or more cells from the current one, the wall distance of `p` in the
+/// current cell, else (three or more) in the next; 0 when `p` is in neither.
+pub fn corridor_wall_distance(cells: &[crate::corridor::Cell], current: usize, p: V2) -> f32 {
+    let v = |q: [f32; 2]| (q[0], q[1]);
+    let left = cells.len().saturating_sub(current);
+    for k in 0..2 {
+        if left <= k + 1 {
+            break;
+        }
+        let (c0, c1) = (&cells[current + k], &cells[current + k + 1]);
+        if let Some(d) = cell_wall_distance(p, v(c0.left), v(c1.left), v(c0.right), v(c1.right)) {
+            return d;
+        }
+    }
+    0.0
+}
+
 /// Corridor vt+0x20 (FUN_005AB8F8): `p` and the next cell's midpoint lie on opposite sides of the line a–b.
 pub fn beyond_line(cells: &[crate::corridor::Cell], current: usize, a: V2, b: V2, p: V2) -> bool {
     let m = cells[current + 1].mid();
@@ -1667,6 +1697,19 @@ pub fn plan(v: &NavView, state: &mut TurnState) -> Option<Goal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wall_distance_inside_a_cell() {
+        use crate::corridor::Cell;
+        // A straight cell 10 wide along +z: left wall x = −5, right wall x = 5.
+        let cells = [Cell { left: [-5.0, 0.0], right: [5.0, 0.0] }, Cell { left: [-5.0, 20.0], right: [5.0, 20.0] }];
+        assert!((corridor_wall_distance(&cells, 0, (3.0, 10.0)) - 2.0).abs() < 1e-5);
+        assert!((corridor_wall_distance(&cells, 0, (-4.0, 10.0)) - 1.0).abs() < 1e-5);
+        // Beyond the cell's ends: 0.
+        assert_eq!(corridor_wall_distance(&cells, 0, (0.0, 30.0)), 0.0);
+        // Outside a wall (but between the cross lines): negative.
+        assert!((corridor_wall_distance(&cells, 0, (7.0, 10.0)) + 2.0).abs() < 1e-5);
+    }
 
     #[test]
     fn segments_cross_like_fun_0023d720() {

@@ -2,8 +2,7 @@
 //! test FUN_004FE270, the box corners FUN_004FE670, the segment test FUN_004076D8 and the goal choice FUN_00404FE8
 //! with its scoring FUN_00405888.
 //!
-//! Interim (GU-54): trucks are not split into cab and trailer
-//! boxes (FUN_00407258), the wall penalty (the corridor's vt+0x18, FUN_005AB230) is 0, and the object grid's origin is
+//! Interim (GU-54): trucks are not split into cab and trailer boxes (FUN_00407258), and the object grid's origin is
 //! the caller's.
 
 use glam::Vec3;
@@ -39,6 +38,8 @@ pub struct Racer<'a> {
     pub dirs: &'a [Vec3; 12],
     /// The navigator's flag (spline +0xF8): the curve-offset test replaces the sweep hit for obstacles.
     pub nav_flag: bool,
+    /// The navigator's corridor and current cell, for the wall distance (corridor vt+0x18).
+    pub corridor: Option<(&'a [crate::corridor::Cell], usize)>,
 }
 
 /// Racer +0xEC (FUN_00403450): the car's −z row with y = 0 (not normalised), turned about y by −steer · π/4
@@ -400,8 +401,15 @@ pub fn choose(r: &Racer, obs: &[(Obstacle, f32)]) -> Option<(Vec3, Vec3)> {
         for side in 0..2 {
             let [a, b, c, d] = sc.sides[i];
             let (mut p, mut q) = if side == 0 { (a, b) } else { (c, d) };
-            // The wall penalty (the corridor's vt+0x18) is taken as 0 (GU-54).
+            // The penalties: the corridor's wall distance (vt+0x18, FUN_005AB230) below 2 (DAT_00618B8C) · 0.5
+            // (DAT_00618B88), and the curve offset beyond 1 (DAT_00618B94) · 0.5 (DAT_00618B90).
             let mut pen = 0.0;
+            if let (true, Some((cells, cur))) = (r.nav_flag, r.corridor) {
+                let wall = crate::spline::corridor_wall_distance(cells, cur, (p.x, p.z));
+                if wall < 2.0 {
+                    pen += (2.0 - wall) * 0.5;
+                }
+            }
             if r.nav_flag {
                 let off = curve_offset(r.pts, r.dirs, p).abs();
                 if 1.0 < off {
@@ -489,6 +497,7 @@ mod tests {
             pts: &pts,
             dirs: &dirs,
             nav_flag: true,
+            corridor: None,
         };
         let obs = collect(&r, &[car(Vec3::new(0.0, 0.0, -25.0), Vec3::ZERO)]);
         assert_eq!(obs.len(), 1);

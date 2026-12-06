@@ -491,7 +491,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       opponents' grid type is taken as 1, the grid origin is the city bounds' minimum
       (FUN_004FEB48 uses the root's +0x250 box, not exported), overlapping candidates are merged (FUN_00406E78, ported 2026-12-06, the candidates' stale
       times taken as 0),
-      trucks are not split (FUN_00407258), the wall penalty (corridor vt+0x18, FUN_005AB230) is 0, the racer heading
+      trucks are not split (FUN_00407258), the wall penalty is ported (corridor vt+0x18 FUN_005AB230 / FUN_005B14B8,
+      `spline::corridor_wall_distance`, 2026-12-06), the racer heading
       +0xEC is ported (`avoid::racer_heading`, 2026-12-06), and a time slot the sweep did not write is 0;
       the stuck reaction FUN_003FD3F0 is the powerup use, idle without powerups or blocked test (FUN_00403938); no +0xD4 / +0xD8 speed scale; stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
       first waypoint (−507, 437) from about 100 m away fail the turn near (−580, 365), spin at full lock and miss the

@@ -137,7 +137,11 @@ replace a side's near point by its far point when the near point is within 1 m o
 the car → far direction u, or on the wrong side of that line (u × (near − car) < 0.1, resp. > −0.1); a far point then
 within √3 of the car is first moved to the car + 3 · the heading. Then, best = FLT_MAX, for each obstacle i and side
 (0 left, 1 right): the side's near point p and far point q; skipped unless p is ahead (heading · (p − car) > 0) and
-q is more than 3 m away. Penalties: the spline's wall distance below 2 (DAT_00618B8C) · 0.5 (DAT_00618B88) and the
+q is more than 3 m away. Penalties: the corridor's wall distance (vt+0x18 FUN_005AB230: with two or more cells left, FUN_005B14B8 on the
+current cell, then with three or more on the next; 0 in neither. FUN_005B14B8(p, A, B, C, D) with left points A /
+B and right points C / D of cells i / i+1: p must lie between the cross lines (A, C) and (B, D) (FUN_005B13D0); the
+nearer wall line's distance (FUN_005B1618), negative when p is not on the other wall's side of it) below 2
+(DAT_00618B8C) · 0.5 (DAT_00618B88) and the
 curve offset FUN_00404E78(p) beyond 1 (DAT_00618B94) · 0.5 (DAT_00618B90). If p is on the far side of the curve
 (by the curve direction at its nearest point) and the straight segment car → that curve point is clear
 (FUN_004076D8 with width +0x90 + 0.4), p is replaced by that curve point. Then, if the segment car → p is clear (the

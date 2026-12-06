@@ -3080,7 +3080,7 @@ impl OpponentCar {
                     .filter(|(id, ob)| *id != Some(self.id) && avoid::in_window(grid.origin, pos, heading, ob.pos))
                     .map(|(_, ob)| *ob)
                     .collect();
-                let r = avoid::Racer { pos, z_row, vel: body.linvel(), heading, half_width, half_length, goal: at, pts, dirs, nav_flag: self.nav.is_some() };
+                let r = avoid::Racer { pos, z_row, vel: body.linvel(), heading, half_width, half_length, goal: at, pts, dirs, nav_flag: self.nav.is_some(), corridor: self.nav.as_ref().map(|n| (&n.corridor.cells[..], n.current)) };
                 let obs = avoid::collect(&r, &nearby);
                 Some((obs, *pts, *dirs))
             }
@@ -3091,7 +3091,7 @@ impl OpponentCar {
         let mut speed = ai_driver::corner_speed(view.z_row, tangent, &tune);
         let (mut at, mut dir) = (at, dir);
         if let Some((obs, pts, dirs)) = obstacles {
-            let r = avoid::Racer { pos, z_row, vel: body.linvel(), heading, half_width, half_length, goal: at, pts: &pts, dirs: &dirs, nav_flag: self.nav.is_some() };
+            let r = avoid::Racer { pos, z_row, vel: body.linvel(), heading, half_width, half_length, goal: at, pts: &pts, dirs: &dirs, nav_flag: self.nav.is_some(), corridor: self.nav.as_ref().map(|n| (&n.corridor.cells[..], n.current)) };
             if let Some((g, gd)) = avoid::choose(&r, &obs) {
                 let moved = ((g.x - at.x).powi(2) + (g.z - at.z).powi(2)).sqrt();
                 let v = (speed * speed + moved * 1.78816).sqrt();
