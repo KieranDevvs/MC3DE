@@ -239,6 +239,19 @@ passes −0.1; state 3 enters from FUN_00411458 (behaviour 4). The cop path upda
 lights on in states 6 and 7 (audio.md "Siren"). Not traced: the behaviours 3..6 (FUN_0040CF88.. objects) the states
 select, which do the driving, nor FUN_004014A0 / FUN_00400F98 / FUN_00412B78 / FUN_00412CA0.
 
+Behaviour selection: FUN_003FC380(path, i, flags) switches only when behaviour i is not already current
+(FUN_003FC308), through FUN_003FC3D8 (FUN_003FC420, then +0x174 = i, +0x178 = flags). Behaviour 5 (+0x190, the chase;
+constructor FUN_0040B788 on the base FUN_00418F40, vtable 0x631040: +0x08 0x40B818, +0x0C FUN_0040B888 reset, +0x10 /
++0x14 FUN_0040B840 / FUN_0040B878 start / stop (its planner FUN_0040EA88, the path's +0x16C flag), +0x18 FUN_0040BD20
+the goal, +0x1C FUN_0040BA58, then base slots 0x4193F0, 0x5C7EC8.., 0x4198F0) owns a route planner +0x154 (a 0x1B8-byte
+FUN_0040E830 object). Its goal FUN_0040BD20: no target (owner vt+0x30) → done; the target's heading is its velocity
+(vt+0x10) normalised, or its −z row below 1 m/s; with +0x15A clear the behaviour is done (planner FUN_0040E9F0) once
+the xz distance is within the target's vt+0x18 range; when +0x159 is set, the target lies within 15° of its own
+heading (dot > 0.965926) and the xz distance is below clamp(v² / 21.45792, 1, 80), the goal point is the target's
+position led along its heading by −dot·d·v / (v + speed/4) with a 5 % sideways offset, the speed term d / 80 and the
+heading the target's; otherwise the route planner drives. The planner (FUN_0040E830) and the other behaviours are
+not traced, so the pursuit is not ported (GU-63).
+
 **Cop watch** (FUN_00412538, every frame before the state switch; constants from the exe's data, traced 2026-12-06):
 - The watch record +0x224: +0x00 the sweep radius, +0x04 the sight radius, +0x08 the sweep rate +0x22C = 2.0
   (DAT_00618BC4), +0x0C the sweep angle, +0x10 a frame count, +0x14..+0x1C the sight point. States 0 / 1: both
