@@ -1021,6 +1021,159 @@ impl Splashes {
     }
 }
 
+/// A car as the rear-view mirror sees it: its matrix rows (x, y, z axes, then the position) and its light kind
+/// (FUN_002933F0: 0 headlights, 1 / 2 the cop colours, 3..5 the same for a two-wheeler's single light).
+#[derive(Clone, Debug)]
+pub struct MirrorCar {
+    pub rows: [[f32; 3]; 4],
+    pub kind: u8,
+    /// The car's vehicle name, for the two-wheeler test (kind + 3).
+    pub vehicle: String,
+}
+
+/// The mirror's inputs: the player's car matrix and the racers behind.
+#[derive(Clone, Debug, Default)]
+pub struct MirrorInput {
+    pub player: [[f32; 3]; 4],
+    pub cars: Vec<MirrorCar>,
+}
+
+/// The rear-view mirror (hudRearViewMirror, anchor 3 `rearviewMirror`, vtable 0x626598: setup FUN_00292CA0, draw
+/// FUN_00292E30). It shows no scene, only the other cars' headlights: the frame `hud_rvmirrors` (SinglePlayer
+/// segment W × H at Frame X / Y, × the views scale, 1.0 for one player: FUN_00294120), its mask (Mask X / Y) written to
+/// frame alpha, then a quad per car through a rear camera into the mirror's viewport, added weighted by that alpha.
+struct Mirror {
+    frame: UiTexture,
+    mask: UiTexture,
+    lights: UiTexture,
+    light: UiTexture,
+    tex_size: (f32, f32),
+    pos: (f32, f32),
+    /// Segment_Witdth, Segment_Height, Segment_Frame_X / Y.
+    seg: [f32; 4],
+    /// `mirror.hudrearviewmirrorshared` (FUN_00293DF0): FieldOfView +0x10, HeadlightsNearClippingDist +0x14,
+    /// FarClippingPlane +0x18, HeadlightsScaleFactor +0x1C, YAxisScaleFactor +0x20, RegularHeadlightColor +0x60,
+    /// CopColor1 +0x70, CopColor2 +0x80.
+    fov: f32,
+    near_dist: f32,
+    far: f32,
+    light_scale: f32,
+    y_scale: f32,
+    colors: [[f32; 4]; 3],
+}
+
+impl Mirror {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Result<Mirror> {
+        let dir = tune_dir.join("hud").join("dynamic");
+        let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
+        let hud = tune("hud_1_player_game-player_0.hudhud")?;
+        let inst = tune("mirror_1_player_game-player_0.hudrearviewmirror")?;
+        let shared = tune("mirror.hudrearviewmirrorshared")?;
+        let (ax, ay) = anchor(&hud, "rearviewMirror");
+        let read = |png: &str| -> Result<image::RgbaImage> {
+            let path = hud_dir.join(format!("{png}.png"));
+            Ok(image::open(&path).with_context(|| format!("reading {}", path.display()))?.to_rgba8())
+        };
+        let frames = read("hud_rvmirrors")?;
+        let (tw, th) = frames.dimensions();
+        let k = |n: &str| shared.f32(&format!("SinglePlayer.{n}"), 0.0);
+        let (w, h) = (k("Segment_Witdth"), k("Segment_Height"));
+        // The mask strip as a texture of its own: outside it the mask is 0, as outside the written frame alpha.
+        let (mx, my) = (k("Segment_Mask_X") as u32, k("Segment_Mask_Y") as u32);
+        let mask_img = image::imageops::crop_imm(&frames, mx, my, w as u32, h as u32).to_image();
+        let c4 = |key: &str| {
+            let v: Vec<f32> = shared.get(key).map(|x| x.iter().map(|y| y.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
+            [v.first().copied().unwrap_or(1.0), v.get(1).copied().unwrap_or(1.0), v.get(2).copied().unwrap_or(1.0), v.get(3).copied().unwrap_or(1.0)]
+        };
+        let lights = read("hud_rvmirror_lights")?;
+        let light = read("hud_rvmirror_light")?;
+        Ok(Mirror {
+            frame: ui.add_texture(device, queue, tw, th, &frames),
+            mask: ui.add_texture(device, queue, mask_img.width(), mask_img.height(), &mask_img),
+            lights: ui.add_texture(device, queue, lights.width(), lights.height(), &lights),
+            light: ui.add_texture(device, queue, light.width(), light.height(), &light),
+            tex_size: (tw as f32, th as f32),
+            pos: (ax + inst.f32("PosX", 0.0), ay + inst.f32("PosY", 0.0)),
+            seg: [w, h, k("Segment_Frame_X"), k("Segment_Frame_Y")],
+            fov: shared.f32("FieldOfView", 60.0),
+            near_dist: shared.f32("HeadlightsNearClippingDist", 0.0),
+            far: shared.f32("FarClippingPlane", 1000.0),
+            light_scale: shared.f32("HeadlightsScaleFactor", 1.0),
+            y_scale: shared.f32("YAxisScaleFactor", 1.0),
+            colors: [c4("RegularHeadlightColor"), c4("CopColor1"), c4("CopColor2")],
+        })
+    }
+
+    fn draw(&self, sx: f32, sy: f32, m: &MirrorInput, classes: &std::collections::HashMap<String, usize>, out: &mut Vec<Sprite>) {
+        let [w, h, fx, fy] = self.seg;
+        let (tw, th) = self.tex_size;
+        let (x, y) = self.pos;
+        // The frame: (x, y) to (x + W·s, y + H·s), whole pixels, UVs v flipped (FUN_0052AFB0), normal blend.
+        let (x1, y1) = ((x + w) as i32 as f32, (y + h) as i32 as f32);
+        out.push(Sprite { texture: self.frame, dst: [x * sx, y * sy, (x1 - x) * sx, (y1 - y) * sy], uv: [fx / tw, (fy + h) / th, (fx + w) / tw, fy / th], color: [1.0; 4], corners: None, mask: None });
+        // The camera (0x292E30): at the player's position (y × YAxisScaleFactor), its z row the car's forward in the
+        // ground plane f = −(z row) (x, z) normalised, x row (−f.z, 0, f.x): it looks back along −z, mirrored.
+        let p = m.player;
+        let (fx_, fz_) = (-p[2][0], -p[2][2]);
+        let l = (fx_ * fx_ + fz_ * fz_).sqrt();
+        if l <= 0.0 {
+            return;
+        }
+        let f = [fx_ / l, 0.0, fz_ / l];
+        let cam = [p[3][0], p[3][1] * self.y_scale, p[3][2]];
+        let r0 = [-f[2], 0.0, f[0]];
+        // FUN_005311F0(FieldOfView, W / H, 0.1, far): y scale 1 / tan(fov / 2), x scale that / aspect; FUN_00530F30:
+        // the viewport is the mirror's rectangle.
+        let t = 1.0 / (self.fov.to_radians() * 0.5).tan();
+        let (kx, ky) = (t / (w / h), t);
+        let project = |q: [f32; 3]| -> Option<[f32; 2]> {
+            let d = [q[0] - cam[0], q[1] - cam[1], q[2] - cam[2]];
+            let (vx, vy, vz) = (d[0] * r0[0] + d[2] * r0[2], d[1], d[0] * f[0] + d[2] * f[2]);
+            let depth = -vz;
+            if depth < 0.1 || self.far < depth {
+                return None;
+            }
+            Some([x + (vx * kx / depth + 1.0) * 0.5 * w, y + (1.0 - vy * ky / depth) * 0.5 * h])
+        };
+        for car in &m.cars {
+            // FUN_002C31D8 (vehicle type +0x3814 = 2) picks the single light: interim (GU-62), the two-wheeler
+            // classes of `vehicle.lst` (chopper, sportbike, dirtbike, copbike).
+            let two_wheels = classes.get(&car.vehicle.to_ascii_lowercase()).is_some_and(|c| matches!(c, 5 | 6 | 7 | 10));
+            let kind = car.kind + if two_wheels { 3 } else { 0 };
+            // FUN_00293828: headlights (kinds 0 / 3) closer than HeadlightsNearClippingDist in x / z are skipped.
+            let (dx, dz) = (p[3][0] - car.rows[3][0], p[3][2] - car.rows[3][2]);
+            if matches!(kind, 0 | 3) && dx * dx + dz * dz < self.near_dist * self.near_dist {
+                continue;
+            }
+            // The car's matrix with its rows × HeadlightsScaleFactor (FUN_002408F8) and y × YAxisScaleFactor; the quad
+            // (1, −0.5), (1, 0.5), (−1, −0.5), (−1, 0.5) in its x / y plane, UVs (0, 0), (0, 1), (1, 0), (1, 1).
+            let r = car.rows;
+            let o = [r[3][0], r[3][1] * self.y_scale, r[3][2]];
+            let s = self.light_scale;
+            let world = |a: f32, b: f32| [o[0] + s * (a * r[0][0] + b * r[1][0]), o[1] + s * (a * r[0][1] + b * r[1][1]), o[2] + s * (a * r[0][2] + b * r[1][2])];
+            let (Some(c0), Some(c1), Some(c2), Some(c3)) = (project(world(1.0, -0.5)), project(world(-1.0, -0.5)), project(world(1.0, 0.5)), project(world(-1.0, 0.5))) else { continue };
+            let color = self.colors[match kind % 3 {
+                0 => 0,
+                1 => 1,
+                _ => 2,
+            }];
+            let color = [color[0], color[1], color[2], ((((color[3] * 255.0) as i32 & 0xFF) + 1) >> 1) as f32 / 128.0];
+            let texture = if kind < 3 { self.lights } else { self.light };
+            // The mask drawn like the frame (v flipped): a screen point's mask UV.
+            let muv = |q: [f32; 2]| [(q[0] - x) / w, 1.0 - (q[1] - y) / h];
+            let to_px = |q: [f32; 2]| [q[0] * sx, q[1] * sy];
+            out.push(Sprite {
+                texture,
+                dst: [0.0; 4],
+                uv: [0.0, 0.0, 1.0, 1.0],
+                color,
+                corners: Some([to_px(c0), to_px(c1), to_px(c2), to_px(c3)]),
+                mask: Some(Mask { texture: self.mask, uv: [muv(c0), muv(c1), muv(c2), muv(c3)], dest_alpha: true, additive: true }),
+            });
+        }
+    }
+}
+
 /// The race's checkpoints as the map sees them (FUN_0027FED0: the race's count +0x24 and records +0x28, 0x140 bytes
 /// each, and the player's racer record race +0x98).
 #[derive(Clone, Debug, Default)]
@@ -1218,7 +1371,7 @@ impl LocalMap {
             uv: [0.0, 0.0, 1.0, 1.0],
             color: [self.background[0], self.background[1], self.background[2], 1.0],
             corners: Some(quad),
-            mask: Some(Mask { texture: self.mask, uv: quad.map(mask_uv), dest_alpha: true }),
+            mask: Some(Mask { texture: self.mask, uv: quad.map(mask_uv), dest_alpha: true, additive: false }),
         });
         // 3. The city map texture as a world quad at y = 0 (FUN_0027D3F8), seen through the view of FUN_002868C8:
         //    x = zoom·(fz·sW·dx - fx·sD·dz), y = zoom·(fx·sW·dx + fz·sD·dz), sW = size/width, sD = size/depth.
@@ -1236,7 +1389,7 @@ impl LocalMap {
             uv: [0.0, 0.0, 1.0, 1.0],
             color: [1.0; 4],
             corners: Some(corners),
-            mask: Some(Mask { texture: self.mask, uv: corners.map(mask_uv), dest_alpha: true }),
+            mask: Some(Mask { texture: self.mask, uv: corners.map(mask_uv), dest_alpha: true, additive: false }),
         });
         // 4. The racers (FUN_0027F208, before the player's icon): each opponent's triangle in its own frame, at
         //    TriangleZoom (vt+0x84): the outline (RacerOutlineColor, × RacerIconBkgZoomMultiplier) then OpponentColor,
@@ -1356,6 +1509,8 @@ pub struct HudInput {
     pub race_times: Option<RaceTimes>,
     /// Every HUD splash queued this race, in order.
     pub splashes: Vec<SplashEvent>,
+    /// The rear-view mirror's view, when it is shown.
+    pub mirror: Option<MirrorInput>,
     pub city: String,
     /// The city scene's bounds (`Scene::city_bounds`), Tokyo's map rectangle.
     pub city_bounds: Option<[f32; 6]>,
@@ -1380,6 +1535,7 @@ pub struct Hud {
     gear: Option<Gear>,
     local_map: Option<LocalMap>,
     race_text: Option<RaceText>,
+    mirror: Option<Mirror>,
     splashes: Splashes,
     damage_ring: Option<DamageRing>,
     nitro_bar: Option<NitroBar>,
@@ -1389,6 +1545,7 @@ pub struct Hud {
 impl Hud {
     /// `tune_dir`: the extracted tune folder; `hud_dir`: the exported HUD textures (`mc3de hud`).
     pub fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, fonts_dir: &Path) -> Hud {
+        let mirror = Mirror::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("mirror: {e:#}")).ok();
         let splashes = Splashes::load(ui, device, queue, tune_dir, hud_dir, fonts_dir);
         let race_text = RaceText::load(ui, device, queue, tune_dir, fonts_dir).map_err(|e| log::warn!("race text: {e:#}")).ok();
         let mut load = |k: &GaugeKeys| Gauge::load(ui, device, queue, tune_dir, hud_dir, k).map_err(|e| log::warn!("{}: {e:#}", k.anchor)).ok();
@@ -1403,7 +1560,7 @@ impl Hud {
         let damage_ring = DamageRing::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("damage meter: {e:#}")).ok();
         let nitro_bar = NitroBar::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("nitro bar: {e:#}")).ok();
         let zone_bar = ZoneBar::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("zone bar: {e:#}")).ok();
-        Hud { speedometer, tachometer, gear, local_map, race_text, splashes, classes, damage_ring, nitro_bar, zone_bar }
+        Hud { speedometer, tachometer, gear, local_map, race_text, mirror, splashes, classes, damage_ring, nitro_bar, zone_bar }
     }
 
     /// Sprites for a `width` x `height` window, in the HUD manager's per-frame draw order (each element's vt+0x30,
@@ -1446,6 +1603,10 @@ impl Hud {
         }
         if let Some(m) = &self.local_map {
             m.draw(sx, sy, &car, &mut out);
+        }
+        // +0x24 (anchor 3): the rear-view mirror.
+        if let (Some(mr), Some(mi)) = (&self.mirror, &car.mirror) {
+            mr.draw(sx, sy, mi, &self.classes, &mut out);
         }
         // +0x50: the splash manager.
         self.splashes.draw(sx, sy, &car.splashes, car.clock, &mut out);

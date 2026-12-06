@@ -2337,6 +2337,17 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
         last_lap: p.racer.last_lap,
     });
     input.splashes = game.splashes.clone();
+    // The rear-view mirror (FUN_00292E30): shown unless the player's mirror option (options +0x298, reset to 2 by
+    // FUN_004BC790) is 1, and with 2 only when +0x51 is set: one player, opponents, and the session's race type not
+    // 0 or 1 (FUN_00292CA0). The cars are the AI racers (DAT_00618B68), each with headlights (kind 0).
+    let race_type = game.race.as_ref().map_or(0, |(p, _)| p.race_type);
+    if !game.opponents.is_empty() && race_type > 1 {
+        let rows = |m: glam::Mat4| [m.x_axis.truncate().to_array(), m.y_axis.truncate().to_array(), m.z_axis.truncate().to_array(), m.w_axis.truncate().to_array()];
+        input.mirror = Some(hud::MirrorInput {
+            player: rows(c.pose(w)),
+            cars: game.opponents.iter().map(|o| hud::MirrorCar { rows: rows(o.car.pose(w)), kind: 0, vehicle: o.vp.clone() }).collect(),
+        });
+    }
     if let Some(s) = &c.sim {
         input.trans_high = s.trans.tune.high;
         input.omega = s.engine.omega;

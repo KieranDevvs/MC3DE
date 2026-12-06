@@ -421,6 +421,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       HUD_YOU_LOSE) are drawn, "won" taken as no opponent finished before the player (race vtable +0x140) and the
       place as the last ranking; the other text splashes (elimination, cops, arrested, lose-the-cops, time changed,
       hookman, flags, pickups, …) and the translated-text class are not drawn
+- [ ] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the
+      AI racers. Interim: the mirror option is taken at its reset value 2 (no options UI); every opponent has kind 0
+      (no cop sirens, hidden / state-4 tests); the two-wheeler test (vehicle type +0x3814 = 2) is taken as the
+      `vehicle.lst` classes chopper / sportbike / dirtbike / copbike; quads with a corner behind the near plane are
+      skipped instead of clipped; the GS ZTEST / alpha-test states of the light pass are not modelled
 - [x] GU-59 Lap counter placement (U-05): resolved: the text is right-aligned in the element's text box (flag 4,
       width +0x18 = 200, FUN_0027C9F8; hud.md "HUD text boxes"), so `LAP` ends at x 137
 - [ ] GU-60 Rank display and lap counter (`hud.rs` `RaceText`, `race::rank`, U-05): traced and ported (hud.md "Rank
@@ -1461,7 +1466,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
       player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21;
       the opponents' icons are drawn, GU-56; the checkpoint icons FUN_0027FED0 are drawn, GU-57), lap/position (the lap counter and rank display are drawn, GU-60), timers (the race timer and clock are drawn, GU-58),
-      damage, rear-view mirror, splash texts (the countdown image splashes are drawn, GU-61), turning indicators, zone meter
+      damage, rear-view mirror (drawn: the other racers' headlights, GU-62), splash texts (the countdown image splashes are drawn, GU-61), turning indicators, zone meter
 - [ ] U-06 Split-screen HUD variants
 - [ ] U-07 Reward/unlock screens, credits (`credits.csv`), knowledge base
 - [ ] U-08 Loading screens with tips

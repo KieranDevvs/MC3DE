@@ -29,6 +29,8 @@ pub struct Mask {
     pub uv: [[f32; 2]; 4],
     /// GS ALPHA_1 mode 9 behaviour: the result's alpha is the mask's alone (source alpha ignored).
     pub dest_alpha: bool,
+    /// GS ALPHA_1 0x58 (FUN_0052ECB8 preset 0xB): Cs · Ad + Cd, additive weighted by the mask's alpha.
+    pub additive: bool,
 }
 
 impl Sprite {
@@ -50,6 +52,8 @@ struct Vertex {
 
 pub struct UiLayer {
     pipeline: wgpu::RenderPipeline,
+    /// The same with blend src · alpha + dst (masks with `additive`).
+    additive: wgpu::RenderPipeline,
     screen_buffer: wgpu::Buffer,
     screen_group: wgpu::BindGroup,
     texture_layout: wgpu::BindGroupLayout,
@@ -104,7 +108,7 @@ impl UiLayer {
         });
         const ATTRS: [wgpu::VertexAttribute; 5] =
             wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Float32x2, 4 => Float32];
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let make = |blend: wgpu::BlendState| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("ui"),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
@@ -126,13 +130,16 @@ impl UiLayer {
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: color_format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    blend: Some(blend),
                     write_mask: wgpu::ColorWrites::COLOR,
                 })],
             }),
             multiview_mask: None,
             cache: None,
         });
+        let pipeline = make(wgpu::BlendState::ALPHA_BLENDING);
+        let add = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
+        let additive = make(wgpu::BlendState { color: add, alpha: add });
         let screen_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ui screen"),
             size: 16,
@@ -146,7 +153,7 @@ impl UiLayer {
         });
         // Glyphs are drawn at their pixel size: nearest filtering keeps them crisp.
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor { ..Default::default() });
-        UiLayer { pipeline, screen_buffer, screen_group, texture_layout, sampler, textures: Vec::new(),
+        UiLayer { pipeline, additive, screen_buffer, screen_group, texture_layout, sampler, textures: Vec::new(),
             dynamic: Vec::new(), white: UiTexture(0) }
     }
 
@@ -249,7 +256,7 @@ impl UiLayer {
             let [tl, tr, bl, br] = s.corners.unwrap_or([[x, y], [x + w, y], [x, y + h], [x + w, y + h]]);
             let [u0, v0, u1, v1] = s.uv;
             let (muv, mode) = match &s.mask {
-                Some(m) => (m.uv, if m.dest_alpha { 1.0 } else { 0.0 }),
+                Some(m) => (m.uv, if m.additive { 2.0 } else if m.dest_alpha { 1.0 } else { 0.0 }),
                 None => ([[0.5, 0.5]; 4], 0.0),
             };
             let v = |p: [f32; 2], u: f32, vv: f32, mi: usize| Vertex { pos: p, uv: [u, vv], color: s.color, mask_uv: muv[mi], mode };
@@ -275,18 +282,18 @@ impl UiLayer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.screen_group, &[]);
             pass.set_vertex_buffer(0, buffer.slice(..));
-            // Consecutive sprites with the same texture and mask share one draw.
-            let key = |s: &Sprite| (s.texture, s.mask.map_or(self.white, |m| m.texture));
+            // Consecutive sprites with the same texture, mask and blend share one draw.
+            let key = |s: &Sprite| (s.texture, s.mask.map_or(self.white, |m| m.texture), s.mask.is_some_and(|m| m.additive));
             let mut start = 0;
             while start < sprites.len() {
-                let (t, m) = key(&sprites[start]);
+                let (t, m, add) = key(&sprites[start]);
                 let mut end = start + 1;
-                while end < sprites.len() && key(&sprites[end]) == (t, m) {
+                while end < sprites.len() && key(&sprites[end]) == (t, m, add) {
                     end += 1;
                 }
+                pass.set_pipeline(if add { &self.additive } else { &self.pipeline });
                 pass.set_bind_group(1, &self.textures[t.0].0, &[]);
                 pass.set_bind_group(2, &self.textures[m.0].0, &[]);
                 pass.draw((start * 6) as u32..(end * 6) as u32, 0..1);

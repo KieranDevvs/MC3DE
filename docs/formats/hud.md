@@ -398,6 +398,31 @@ Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (
 - Ported (`hud.rs` `Splashes`, `splash_spans`, `splash_sounds`): the four countdown images on channel 0 and the
   result splashes 9 / 10 with their sounds, replayed from the queue times; the other text splashes are open (GU-61).
 
+## Rear-view mirror (hudRearViewMirror, anchor 3 `rearviewMirror`, vtable 0x626598)
+
+- Setup FUN_00292CA0: tune `mirror_<n>_player_game-player_<i>.hudrearviewmirror` (PosX −113, PosY −2 → about
+  (143, 394): bottom centre), views `mirror_views_<n>` (FUN_00294120: scale +0x10 = 1.0; no `_1`), textures
+  `hud_rvmirrors` (+0x38 and +0x3C), `hud_rvmirror_lights` (+0x40), `hud_rvmirror_light` (+0x44), a viewport
+  (FUN_0052A358 → +0x34) set by FUN_00293C08: perspective FUN_005311F0(FieldOfView (degrees, full vertical), W / H,
+  0.1, FarClippingPlane) and the rectangle (Pos, W · scale, H · scale). +0x51 = 1 unless one player and (no AI racers
+  or the session's race type is 0 or 1). Shared `mirror.hudrearviewmirrorshared` (FUN_00293DF0): FieldOfView +0x10,
+  HeadlightsNearClippingDist +0x14, FarClippingPlane +0x18, HeadlightsScaleFactor +0x1C, YAxisScaleFactor +0x20,
+  RegularHeadlightColor +0x60, CopColor1 +0x70, CopColor2 +0x80, the `SinglePlayer.` / `MultiPlayer.` segments
+  (+0x30 / +0x48: W, H, Frame X / Y, Mask X / Y).
+- Draw FUN_00292E30 (when +0x28 and +0x29): nothing when the player's mirror option (FUN_004BD9E0: options 0x6E0398
+  +0x298[player], reset to 2 by FUN_004BC790) is 1, or 2 with +0x51 clear. The frame sprite (Frame X / Y, normal
+  blend, v flipped), then the mask sprite (Mask X / Y) with FUN_0052ECB8(0xE) (GS 0xA8: Cs · FIX) and only alpha
+  written (FUN_0052EF40(0, 1)), then in the mirror viewport with FUN_0052ECB8(0xB) (GS 0x58: Cs · Ad + Cd) the
+  lights: the camera at the player car's position (y × YAxisScaleFactor) with rows (−f.z, 0, f.x), (0, 1, 0),
+  (f.x, 0, f.z), f the car's −z row in x / z normalised: it looks backwards, mirrored. FUN_002933F0 for each AI
+  racer (DAT_00618B68, 0x470-byte records, unless hidden (+0x78 vt+0x34) or its car state is 4): kind 0, or for a
+  cop (+0x84 = 3) with the siren on 1 / 2 by the siren timers (+0x29C +0x38 / +0x3C), + 3 for a vehicle type 2
+  (FUN_002C31D8: +0x3814); FUN_00293658 likewise for the other local players. FUN_00293828: kinds 0 / 3 closer than
+  HeadlightsNearClippingDist (x / z) are skipped; the car's matrix rows × HeadlightsScaleFactor (FUN_002408F8),
+  y × YAxisScaleFactor; the quad (1, −0.5, 0), (1, 0.5, 0), (−1, −0.5, 0), (−1, 0.5, 0) with UVs (0, 0), (0, 1),
+  (1, 0), (1, 1), texture `hud_rvmirror_lights` (kinds 0..2) or `hud_rvmirror_light` (3..5), colour Regular / Cop1 /
+  Cop2 (RGB halved to 0x80, alpha (a·255 + 1) >> 1). Ported (`hud.rs` `Mirror`, GU-62).
+
 ## HUD text boxes
 
 FUN_002BC8A0(x, y, sx, sy, font, text, box, measure, …) with a box (element +0x50: flags +0, origin +4 / +8, +0x10,
