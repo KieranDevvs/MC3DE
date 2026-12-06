@@ -82,7 +82,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       option[category] (the copy at 0x6F2CC0 made by FUN_004BBE80); FUN_00205EE0 gives "Player Car" / "Player Car
       Impact" category 3, "Speech" 1, "Music" 2, and the rest 0. The engine applies the defaults: player-car sounds
       × 0.6, music × 1.0. SFX has no engine consumer yet; music draws from the shared `rand()` seed, GU-35). Still interim: no
-      channel selection / race / race-over playlists (no race flow yet)
+      channel selection (the default channel 5 is used; its race list `<city>` is the one the port plays, audio.md
+      "Situations"), and no race-over switch (transitions stinger, then the won / lost race-over list, `PostRace`):
+      its audio event 10 comes from the results screen FUN_004A7B60, which is not ported
 - [x] GU-06 Vehicle handling: the game's car simulation (carsim) now drives cars that have a physics tune: input step,
       wheel probes, suspension, bristle tyres, drivetrain with limited slip, engine/clutch/shifts, automatic gearbox,
       aero, and the body's own velocity step (implicit suspension damping FUN_0057AA18 → FUN_00579E10 including

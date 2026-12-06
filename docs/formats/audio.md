@@ -576,6 +576,18 @@ lists):
 DAT_006144D0, **5 (`All_Cities`) by default**; its names in the string table are `CM_Music_Channel_<name>`;
 DAT_006144CC = 1 turns music off (`music_Off`).
 
+Situations (the music manager's audio events, FUN_001A4AD8 jump table 0x6382B0, events 0..35): 0 → FUN_001ADC58 (the
+`garage` list, +5), 1 / 3 → FUN_001ADD38 / FUN_001ADE80 (music off the menu lists, +0x18 = 0), 2 → FUN_001ADD88(0)
+(`frontend`, +4) and 6 → FUN_001ADD88(1) (`raceeditor`), 10 → FUN_001AD350 (race over), 34 / 35 → FUN_001AD520 /
+FUN_001AD438 (previous / next song, 0.33 s apart). Outside the garage and front end FUN_001AD2A0 sets the current list
++0x18 = +0x20[channel], the race list: for the default channel 5 that is `<city>` (`sd.play`), which is what plays while
+cruising too. Race over (FUN_001AD350): +0x18 = +0x38 (`transitions.play`, 8 stingers) and FUN_001AD628 plays one of
+them at once; then +0x18 = +0x28[channel] when the local player's place from FUN_001A4DC8 is 1 (the racers ranked by
+finish time, unfinished or arrested 999999), else +0x30[channel]; and the `PostRace` mix event (4) starts. Event 10
+comes from the results screen FUN_004A7B60 (vtable entry 0x63390C), once (+0xF0), while the race state is 8 and its
+UI object (DAT_00617ADC +0xC → +0xC) +0x21E is clear (FUN_003DE348; set by the UI code 0x345DDC..), so it waits on
+the results UI.
+
 Song pick (playlist object, vtable 0x6247B0; FUN_00209430 → FUN_00209270): with n songs and the last index at +0x08:
 n = 0 or 1 → 0; n = 2 → the other one; n < 32 → a random song whose bit is set in the unplayed mask (+0x0C, refilled
 with all n bits when empty; the picked bit is cleared); n ≥ 32 → `rand() % n` repeated until it differs from the last.
