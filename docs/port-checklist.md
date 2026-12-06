@@ -407,8 +407,9 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-53 Exhaust nitro sprites (`exhaust.rs`, R-18): the emitters, outlets, spawn counts and texture are traced;
       the VU sprite program 4 is traced (vu1.md "Sprite program 4", 2026-12-06): each sprite is a camera-facing
       quad of ±radius.x × ±radius.y in world units turned by its angle in the view plane, as drawn (the tyre particles' VU drawer
-      FUN_0052CD60 likewise, with ±radius and rotation / 256 of a turn); the colour slot (+0x50) is drawn GS-halved
-      like the other immediate-mode draws; side exhausts (`UseSideExhaust`) are now selected as FUN_002ED808 does (resolved 2026-12-06: the model's
+      FUN_0052CD60 likewise, with ±radius and rotation / 256 of a turn); the colour slot (+0x10 of the sprite) is GS-halved as
+      drawn (confirmed 2026-12-06: FUN_001F5770 takes it from the ptx vt+0x50 → 0x5B9B98, which packs bytes ×255, alpha
+      (a + 1) >> 1 and halves the RGB, particles.md); side exhausts (`UseSideExhaust`) are now selected as FUN_002ED808 does (resolved 2026-12-06: the model's
       variant / side tables, particles.md "Car exhaust effect"); the
       flame particles start from the audio side's flame timer (`Backfire::flame_drawn`) one frame late, and the
       smoke's random draw is an extra draw on the shared seed next to the audio's.
