@@ -39,6 +39,7 @@ mod carsim;
 mod data;
 mod debris;
 mod settings;
+mod spline;
 mod strings;
 mod controlmap;
 mod engine_sound;

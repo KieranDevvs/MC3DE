@@ -302,9 +302,20 @@ Spline methods:
    vt+0x60 (FUN_005AF8A0) and vt+0x6C, plus the circle / line intersection FUN_005B36F0, pick a target arc.
 6. FUN_005B5DC0 chooses between seven arc strategies (FUN_005B4CF0, FUN_005B4D50, FUN_005B50B0, FUN_005B52A0,
    FUN_005B5320, FUN_005B5358, FUN_005B53D0) by the flags +0x5F / +0x7C / +0x9C / +0xB0.
-7. The chosen curvature goes through vt+0x28: FUN_0040A0C0 caps it by speed (FUN_0040A270: ±16, ±8 below
-   26.8224 m/s, ±5.33 below 17.8816 m/s). FUN_005B23F0 then places the goal on that circle, |angle| =
-   min(|curvature| · π, 18) along the arc, and FUN_0040A018 stores it in the spline's goal record +0xFC.
+7. The chosen value is a signed turning **radius** (corrected 2026-12-06). vt+0x28 FUN_0040A0C0(r, k, spline, cap)
+   with `cap` pushes |r| out to at least 16 m, 8 m below 26.8224 m/s or 5.333 m below 17.8816 m/s (FUN_0040A270;
+   speed +0x40). FUN_005B23F0 places the goal on the circle of radius |r| through the car, the centre to the side
+   sign(r)·(−dir.z, dir.x), after an arc of min(π·|r|, 18) (so θ = arc / |r| ≤ π): goal = pos + |r| sin θ·dir −
+   |r|(cos θ − 1)·n, tangent sin θ·n + cos θ·dir. FUN_0040A018 stores the tangent (+0x108), the goal (+0xFC), +0x114 /
+   +0x118 = +0x20 / +0x1C, and FUN_005B3C78 the side point (+8), state +4 = 1, +0x14 = r, +0x18 = k.
+8. The strategy choice FUN_005B5DC0 over the candidate slots (flag, radius) +0x5F / +0x60, +0x7C / +0x80, +0x9C /
+   +0xA0, +0xB0 / +0xB4, +0xC4 / +0xC8, +0xCC / +0xD0 (cleared by FUN_005B5538): +0x9C, +0x7C and +0x5F →
+   FUN_005B4D50; +0x7C and +0x5F → FUN_005B50B0; +0x9C and +0x5F → +0xA0 (FUN_005B5320); +0xB0 and +0x5F → +0xC8 when
+   +0xC4 and |+0xC8| ≤ |+0xB4|, else +0xB4 (FUN_005B5358); +0x9C and +0x7C → +0x80 when |1/+0xA0| < |1/+0x80|, else
+   +0xA0 (FUN_005B52A0); +0x5F → +0xD0 (+0xCC), else +0xC8 (+0xC4), else 10000 (FUN_005B4CF0); +0x7C → none; else
+   FUN_005B53D0 (corridor vt+0x68, then vt+0x64 at 22.4: a ±9.142857 radius, uncapped), else +0xA0 / +0xB4. All
+   capped (cap = 1) with k = 5. Ported: `spline.rs` (`capped_radius`, `arc_goal`, `choose`); the corridor tests
+   that fill the slots, FUN_005B4D50 / FUN_005B50B0 and FUN_005B53D0's corridor calls are next (GU-54).
 
 ## Rubber band
 
