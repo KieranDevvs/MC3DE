@@ -192,6 +192,10 @@ So every named program 6–17 colours its vertices with the object rig × mem 42
 
 ## Program 20: the immediate-mode renderer's state word and fog
 
+GS TEST (FUN_0052F360, register 0x47 + context): ATE = DAT_0061C4C8 (FUN_0052EBF0), ATST = DAT_0070E5AC
+(FUN_0052EEC0), AREF = byte DAT_0070E5A9, AFAIL = DAT_0070E5B0, DATE = DAT_00715CB0 (FUN_0052EFE0), DATM =
+DAT_00715CB4, ZTE always 1, ZTST = DAT_0070E5A4 (FUN_0052EC98); ZBUF (0x4E): ZMSK = !FUN_0052EE80's argument.
+
 The EE draw-state API (FUN_0052EC98.., state in DAT_00715CA0..DAT_00715CBC) uploads its flag word with FUN_0052F3F8:
 `UNPACK V4-32` 0x6C014021 → VU mem 33 = (DAT_00715CA4, DAT_00715CA0, DAT_00715CBC, DAT_00715CB8 as 0 / 1 / value|3).
 Program 20's entry 0 (0x08) copies mem 33 to mem 34; its draw entry tests mem 34.x:
