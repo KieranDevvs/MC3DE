@@ -511,8 +511,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_003FA988 throttle cap from the `.rac` `ThrottleLimit` / `RubberBand`) are ported (opponent-ai.md).
       An opponent's carcfg is a default-constructed one (0x3D701C: FUN_004ADBC0, then FUN_004AF7B0 writes only its
       TypeName; RimSize 16, TireProfile −1 → the profile nearest the model's wheel, TireWidth 0, RideHeight 0, no
-      upgrades), applied to the simulation (`WheelSettings::opponent_default`: tyre size, COM drop, hull bottom). Open:
-      their drawn tyres and rims still come from the export's stock carcfg sizing.
+      upgrades), applied to the simulation (`WheelSettings::opponent_default`: tyre size, COM drop, hull bottom) and to their
+      drawn tyres and rims (`Car::rescale_wheels`, from the export's stock-carcfg sizing; the brake discs keep it).
       The route walk, route planner (intersections, linking roads lane by lane, shortcuts) and the route behaviour's
       waypoint window are ported (`ai_route.rs`). The navigator's spline plan (FUN_005B55F8 and its corridor tests and
       strategies, `spline.rs`) now gives the goal on its arc (2026-12-06), the corridor rebuilt per waypoint list;

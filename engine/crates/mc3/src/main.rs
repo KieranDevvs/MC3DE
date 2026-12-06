@@ -1112,8 +1112,13 @@ impl Game {
                     });
                     match spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, scene.spawn_shift, 0, Some(&start)) {
                         Ok((x, y, z, h, up)) => match Car::new(&mut world, &scene, Vec3::new(x, y, z), h, up, tune) {
-                            Ok(c) => {
+                            Ok(mut c) => {
                                 log::info!("opponent {vp} at ({x:.0}, {y:.1}, {z:.0})");
+                                // The export sized the tyres for the stock `<vp>.carcfg`; the game draws the default
+                                // carcfg's (`WheelSettings::opponent_default`).
+                                if let Ok(stock) = Tune::load(tune_root.join("vehicle").join("customdata").join(format!("{vp}.carcfg"))) {
+                                    c.rescale_wheels(&carsim::carcfg::WheelSettings::from_carcfg(&stock), &carsim::carcfg::WheelSettings::opponent_default());
+                                }
                                 let mut progress = race::RaceProgress::new(r);
                                 progress.wide = true;
                                 let rubber_band = ai_driver::RubberBand::from_record(o.throttle_limit, &o.rubber_band);

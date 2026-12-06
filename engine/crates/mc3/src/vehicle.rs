@@ -1057,6 +1057,28 @@ impl Car {
         }
     }
 
+    /// Redraws the tyres and rims for another carcfg than the one the export sized them with (the car draw scales the
+    /// tyre by (2 · width, diameter, diameter) and the rim by the same matrix with its radial rows × the profile's
+    /// ratio, i.e. to the rim diameter; car-definition.md "Tyre size"): each wheel's tyre (its first part) is scaled
+    /// about the wheel centre in car space by (width, diameter) of `to` over `from`, its rims by (width, rim diameter).
+    pub fn rescale_wheels(&mut self, from: &crate::carsim::carcfg::WheelSettings, to: &crate::carsim::carcfg::WheelSettings) {
+        // The model's wheel diameters: 2 × the front-left / rear-left hub heights (FUN_002CA730).
+        let left = |front: bool| self.wheels.iter().filter(|w| w.front == front).min_by(|a, b| a.centre.x.total_cmp(&b.centre.x)).map_or(-0.3, |w| 2.0 * w.centre.y);
+        let model = [left(true), left(false)];
+        let (d0, d1) = (from.diameters(model), to.diameters(model));
+        log::debug!("wheels rescaled: tyre diameter {d0:?} -> {d1:?}, width {:?} -> {:?}, rim {:?} -> {:?}", from.width, to.width, from.rim, to.rim);
+        for w in &self.wheels {
+            let a = if w.front { 0 } else { 1 };
+            let sx = to.width[a] / from.width[a].max(1e-6);
+            let tyre = Mat4::from_scale(Vec3::new(sx, d1[a] / d0[a].max(1e-6), d1[a] / d0[a].max(1e-6)));
+            let rim = Mat4::from_scale(Vec3::new(sx, to.rim[a] / from.rim[a].max(1e-6), to.rim[a] / from.rim[a].max(1e-6)));
+            let about = |s: Mat4| Mat4::from_translation(w.centre) * s * Mat4::from_translation(-w.centre);
+            for (k, &part) in w.parts.iter().enumerate() {
+                self.rest[part] = about(if k == 0 { tyre } else { rim }) * self.rest[part];
+            }
+        }
+    }
+
     /// The wheel count (the game's model M+0x3814, FUN_002DC5B8: 2 for a bike's `whl_l0` / `whl_l1` only).
     pub fn wheel_count(&self) -> usize {
         self.wheels.len()
