@@ -177,6 +177,11 @@ pub struct CarTune {
     pub wd0: f32,
     #[serde(rename = "WD4", default)]
     pub wd4: f32,
+    /// +0xD8 / +0xDC (copied from stock by the blend): the hull bottom's lift and side-slope angle (FUN_002DFCD8).
+    #[serde(rename = "WD8", default)]
+    pub wd8: f32,
+    #[serde(rename = "WDC", default)]
+    pub wdc: f32,
     pub arcade: Option<super::arcade::ArcadeTune>,
     /// The AI driving tune (+0x90, `ai_driver.rs`).
     #[serde(rename = "Ai", default)]

@@ -234,9 +234,19 @@ the front-left and rear-left offsets: d = (c − m) / 2 + o, ×0.25 when negativ
 car vt+0x64 (the COM / loads re-setup), and for cars FUN_002DFCD8(max(0, m/2 − c/2 − o)) lowers the bound hull's four
 bottom vertices (car +0x190..+0x19C indices, +0x1A0..+0x1A8 limits, tune WD8 / WDC).
 
+The hull's bottom (FUN_002DFB60 at the player / AI setup 0x50BF0C / 0x416668, cars only): from the bound's
+vertices (bound +0x68, count +0x4C) the lowest y → car +0x1A0, the indices of the vertices within 0.05 of it → car
++0x190..+0x19C (4 on every car hull, 2 on the bikes'), the lowest y of the rest − 0.05 → +0x1A4 and the widest |x| of
+the rest → +0x1A8. FUN_002DFCD8(p) moves each of those vertices to y' = min(+0x1A0 + WD8 + p, +0x1A4) and
+x' = ±(+0x1A8 − tan(WDC) · (+0x1A4 − y')) by its side (FUN_0041C9E8 is tan), then refreshes the bound
+(FUN_0047A4C8, vt+0xB8). Every pack has WD8 0.05 and WDC 0, so the hull's bottom sits 0.05 + p higher and as wide as
+the body above it. FUN_002C31F0 only scales visual pieces: the shock / arm / shaft parts (car +0x30 / +0x34, built by
+FUN_0025E6A8 from `shock0..3` / `arm0..3` / `shaft2..3` bones, which no vp pack has; their update FUN_002635C8 is
+called from the model draw 0x30C714) and the axles' +0x4C..+0x54, which FUN_0026C190 uses only for its visual axle
+matrix (+0x10 / +0x28); the anti-roll torque reads the wheel tunes. So it has no effect on the port's simulation.
+
 Ported for the player (`carsim::carcfg::WheelSettings`, applied by `CarSim::new` with the port's wheel mounts as the
-bones): radius, width, offset and the COM drop. Open: FUN_002C31F0, the hull adjust FUN_002DFCD8, the
-opponents' carcfgs (not loaded, GU-54), and the hydraulics (car +0x18C, below).
+bones): radius, width, offset, the COM drop and the hull bottom (`carcfg::adjust_hull`). Open: the opponents' carcfgs (not loaded, GU-54), and the hydraulics (car +0x18C, below).
 
 ### Hydraulics (car +0x18C)
 

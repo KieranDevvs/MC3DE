@@ -69,7 +69,8 @@ impl WheelSettings {
     /// FUN_002E01F8 on the car's tune, then FUN_002E3C08's centre-of-mass drop: with m = the model's mean wheel
     /// diameter (front-left and rear-left bones, 2 · y), c = the carcfg's mean diameter and o = the mean of the
     /// front and rear ride offsets, d = (c − m) / 2 + o, quartered when negative; CenterOfMass.y −= d, at least 0.01.
-    pub fn apply(&self, tune: &mut CarTune, model_diameters: [f32; 2]) -> f32 {
+    /// Returns (the centre-of-mass drop d, the hull lift p = max(0, m/2 − c/2 − o) for FUN_002DFCD8).
+    pub fn apply(&self, tune: &mut CarTune, model_diameters: [f32; 2]) -> (f32, f32) {
         for (w, a) in [(&mut tune.wheel_front, 0), (&mut tune.wheel_back, 1)] {
             w.radius = self.diameter[a] * 0.5;
             w.half_width = self.width[a];
@@ -86,7 +87,31 @@ impl WheelSettings {
             d *= 0.25;
         }
         tune.center_of_mass[1] = drop_com(tune.center_of_mass[1], d);
-        d
+        (d, (m * 0.5 - c * 0.5 - o).max(0.0))
+    }
+}
+
+/// FUN_002DFB60 (player / AI setup) then FUN_002DFCD8(p) (FUN_002E3C08, cars only): the hull's bottom vertices (within
+/// 0.05 of the lowest y, at most 4: car +0x190..+0x19C) go to y' = min(lowest + WD8 + p, the next row's lowest y −
+/// 0.05) and x' = ±(the widest |x| above the bottom − tan(WDC)·(the next row − 0.05 − y')), by the vertex's side.
+pub fn adjust_hull(vertices: &mut [[f32; 3]], wd8: f32, wdc: f32, p: f32) {
+    let low = vertices.iter().map(|v| v[1]).fold(1000.0f32, f32::min);
+    let mut bottom = Vec::new();
+    let (mut next, mut half) = (1000.0f32, 0.0f32);
+    for (i, v) in vertices.iter().enumerate() {
+        if low - 0.05 < v[1] && v[1] < low + 0.05 {
+            bottom.push(i);
+        } else if low + 0.05 < v[1] {
+            next = next.min(v[1]);
+            half = half.max(v[0].abs());
+        }
+    }
+    let top = next - 0.05;
+    for &i in bottom.iter().take(4) {
+        let y = (low + wd8 + p).min(top);
+        let w = wdc.tan() * (top - y);
+        let x = if vertices[i][0] < 0.0 { -half + w } else { half - w };
+        vertices[i] = [x, y, vertices[i][2]];
     }
 }
 
@@ -113,5 +138,18 @@ mod tests {
         assert_eq!(nearest_profile(0.4572, 0.4572 / 0.66), 4);
         assert_eq!(nearest_profile(0.4572, 0.4572 / 0.83), 7);
         assert_eq!(nearest_profile(0.4572, 0.4572 / 0.4155), 0);
+    }
+
+    #[test]
+    fn hull_bottom_lifts() {
+        // A box-ish hull: bottom at 0.3 (two near rows within 0.05), the next row at 0.6, half width 0.9.
+        let mut v = vec![[-0.8, 0.3, 1.0], [0.8, 0.32, 1.0], [-0.8, 0.3, -1.0], [0.8, 0.3, -1.0], [-0.9, 0.6, 0.0], [0.9, 0.6, 0.0], [0.0, 1.2, 0.0]];
+        adjust_hull(&mut v, 0.05, 0.0, 0.02);
+        assert!(v[0][0] == -0.9 && (v[0][1] - 0.37).abs() < 1e-6 && v[0][2] == 1.0);
+        assert!(v[1][0] == 0.9 && (v[1][1] - 0.37).abs() < 1e-6);
+        assert_eq!(v[4], [-0.9, 0.6, 0.0]);
+        // Capped at the next row − 0.05.
+        adjust_hull(&mut v, 0.05, 0.0, 1.0);
+        assert!((v[0][1] - 0.55).abs() < 1e-6);
     }
 }

@@ -173,7 +173,15 @@ impl CarSim {
         // the front-left and rear-left wheel bones (FUN_002CA730; M+0x3824 / M+0x3828 record +0x14).
         let base_com = tune.center_of_mass;
         let com_drop = match tune.carcfg_wheels.clone() {
-            Some(s) => s.apply(&mut tune, [front.first().map_or(-0.3, |m| 2.0 * m.y), rear.first().map_or(-0.3, |m| 2.0 * m.y)]),
+            Some(s) => {
+                let (d, p) = s.apply(&mut tune, [front.first().map_or(-0.3, |m| 2.0 * m.y), rear.first().map_or(-0.3, |m| 2.0 * m.y)]);
+                // FUN_002DFB60 / FUN_002DFCD8: the bound hull's bottom (cars; the port has no bikes).
+                let (wd8, wdc) = (tune.wd8, tune.wdc);
+                if let Some(b) = tune.bound.as_mut() {
+                    super::carcfg::adjust_hull(&mut b.vertices, wd8, wdc, p);
+                }
+                d
+            }
             None => 0.0,
         };
         let base_wheels = (tune.wheel_front.clone(), tune.wheel_back.clone());
