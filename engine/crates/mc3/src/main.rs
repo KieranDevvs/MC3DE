@@ -1685,10 +1685,12 @@ impl Game {
                 // (`Car::place_on_ground`).
                 if !held {
                     if let Some(sp) = o.route.as_mut().and_then(|r| r.respawn_check(at, &[player_pos], time)) {
-                        if let Some((y, _)) = world.ground_hit(sp.x, sp.z, 100.0).filter(|(y, _)| -30.0 <= *y) {
+                        // The waypoint's y is 0 when the ray from 100 m down to −30 m finds no ground. FUN_003FC5B0 places
+                        // the car and sets its velocity (zero); the AI driver keeps its state.
+                        {
+                            let y = world.ground_hit(sp.x, sp.z, 100.0).filter(|(y, _)| -30.0 <= *y).map_or(0.0, |(y, _)| y);
                             let heading = if sp.dir == [0.0, 0.0] { 0.0 } else { (-sp.dir[0]).atan2(-sp.dir[1]) };
                             o.car.place_on_ground(world, Vec3::new(sp.x, y + 1.0, sp.z), heading);
-                            o.driver = ai_driver::Driver::new();
                             log::info!("opponent respawned at ({:.0}, {:.0}) t {time:.1} from ({:.0}, {:.0})", sp.x, sp.z, at.x, at.z);
                         }
                     }

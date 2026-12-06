@@ -214,7 +214,9 @@ FUN_004193F0) runs and +0x13C = the clock. The timeout (FUN_0040E1B8, set on eac
 clamp(0.09 (DAT_00618BB4) · the distance to the first waypoint, 8, 35) s, or 100000 with an empty window.
 FUN_004193F0 places the car (FUN_003FC5B0 → FUN_002DD2B8) at the first waypoint (one in the window, identity
 orientation), the second facing away from the first (two), or the second facing the third (more), on the ground
-found by a ray from 100 m down to −30 m, 1 m above it, at rest.
+found by a ray from 100 m down to −30 m (the waypoint's y = 0 without a hit), 1 m above it; with path +0x34 set it
+uses the matrix stored at path +0x40 instead (and clears +0x34). FUN_003FC5B0 places the car with FUN_002DD2B8, moves
+its collision instance (collision vt+0x94) and sets the linear velocity (zero); the AI driver is not reset.
 The route planner (0x160 bytes, FUN_0040EEA8 on the base FUN_00419FC0, vtable 0x631218 at +0x158) holds the `.rac`
 `Route` (record +0x50, FUN_00408050) and is not traced yet.
 
