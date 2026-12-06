@@ -367,6 +367,90 @@ pub fn wall_bounds(cells: &[crate::corridor::Cell], current: usize, frame: &crat
     }
 }
 
+/// FUN_0041D170(b, c, eps): the roots of x² + b·x + c = 0. With D = b²/4 − c: two roots (−b/2 ∓ √D) when
+/// D > eps·c, none when D < −eps·c, else the one root −b/2.
+pub fn quadratic(b: f32, c: f32, eps: f32) -> (usize, f32, f32) {
+    let d = b * 0.25 * b - c;
+    if eps * c < d {
+        let r = if 0.0 < d { d.sqrt() } else { 0.0 };
+        return (2, b * -0.5 - r, b * -0.5 + r);
+    }
+    if d < -(eps * c) {
+        return (0, 0.0, 0.0);
+    }
+    (1, b * -0.5, 0.0)
+}
+
+/// FUN_005B36F0(…, a, u, b, v): two equal circles of radius t, centred at a + t·u and b + t·v, touching: |b + t·v
+/// − (a + t·u)| = 2t. With the cross c = (−u.z, u.x)·v, the dot g = u·v − 1, q = c² + g² − 4 (|q| ≥ 1e−6) and w =
+/// b − a in u's frame (w1 = (−u.z, u.x)·w, w2 = u·w): t² + 2(w1·c + w2·g)/q·t + |w|²/q = 0 (eps 0.001); the smaller
+/// positive root. Returns the first centre, t and the touching point ((first centre + b + t·v) / 2); with no
+/// positive root, nothing (the game still reports success, leaving its outputs unset).
+pub fn twin_circles(a: V2, u: V2, b: V2, v: V2) -> Option<(V2, f32, V2)> {
+    let c = -u.1 * v.0 + u.0 * v.1;
+    let g = (u.0 * v.0 + u.1 * v.1) - 1.0;
+    let q = (c * c + g * g) - 4.0;
+    let w1 = (b.0 * -u.1 + b.1 * u.0) - (a.0 * -u.1 + a.1 * u.0);
+    let w2 = (b.0 * u.0 + b.1 * u.1) - (a.0 * u.0 + a.1 * u.1);
+    if q.abs() < 1e-6 {
+        return None;
+    }
+    let k = w1 * c + w2 * g;
+    let (n, r0, r1) = quadratic((k + k) / q, (w1 * w1 + w2 * w2) / q, 0.001);
+    let t = if 1 <= n && 0.0 < r0 {
+        r0
+    } else if 2 <= n && 0.0 < r1 {
+        r1
+    } else {
+        return None;
+    };
+    let p = (a.0 + t * u.0, a.1 + t * u.1);
+    let m = ((p.0 + b.0 + t * v.0) * 0.5, (p.1 + b.1 + t * v.1) * 0.5);
+    Some((p, t, m))
+}
+
+/// FUN_0023A788: the clamped parameter of `q` projected on the segment a → a + d.
+pub fn seg_param(a: V2, d: V2, q: V2) -> f32 {
+    let t = -((a.0 - q.0) * d.0 + (a.1 - q.1) * d.1);
+    if t <= 0.0 {
+        return 0.0;
+    }
+    let l2 = d.0 * d.0 + d.1 * d.1;
+    if t < l2 {
+        t / l2
+    } else {
+        1.0
+    }
+}
+
+/// FUN_0023A508 (→ FUN_00239DE8 / FUN_00239EA8): the distance from `q` to the segment a → a + d.
+pub fn seg_distance(a: V2, d: V2, q: V2) -> f32 {
+    let r = (q.0 - a.0, q.1 - a.1);
+    let along = r.0 * d.0 + r.1 * d.1;
+    let l2 = d.0 * d.0 + d.1 * d.1;
+    let c = if along <= 1e-6 {
+        a
+    } else if 1e-6 < l2 - along {
+        let k = along / l2;
+        (a.0 + d.0 * k, a.1 + d.1 * k)
+    } else {
+        (a.0 + d.0, a.1 + d.1)
+    };
+    ((c.0 - q.0).powi(2) + (c.1 - q.1).powi(2)).sqrt()
+}
+
+/// FUN_005B25B0(r, tol, centre, a, b): the segment a–b reaches the circle (centre, |r|): within `tol` outside it,
+/// and not wholly inside it (its farther end at least |r| − tol from the centre).
+pub fn circle_meets_segment(r: f32, tol: f32, centre: V2, a: V2, b: V2) -> bool {
+    let d = seg_distance(a, (b.0 - a.0, b.1 - a.1), centre);
+    if tol <= d - r.abs() {
+        return false;
+    }
+    let da = ((centre.0 - a.0).powi(2) + (centre.1 - a.1).powi(2)).sqrt();
+    let db = ((centre.0 - b.0).powi(2) + (centre.1 - b.1).powi(2)).sqrt();
+    r.abs() - tol <= da.max(db)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -418,6 +502,28 @@ mod tests {
         assert!(150.0 - 1e-2 <= r.abs());
         // The car's heading not along the leg: nothing.
         assert_eq!(wall_bounds(&cells, 0, &f, (1.0, 0.0), (0.0, 1.0), WALL_K), (None, None));
+    }
+
+    #[test]
+    fn small_geometry_helpers() {
+        assert_eq!(quadratic(-3.0, 2.0, 0.001), (2, 1.0, 2.0));
+        assert_eq!(quadratic(2.0, 1.0, 0.001).0, 1);
+        assert_eq!(quadratic(0.0, 1.0, 0.001).0, 0);
+        assert_eq!(seg_param((0.0, 0.0), (10.0, 0.0), (5.0, 3.0)), 0.5);
+        assert_eq!(seg_param((0.0, 0.0), (10.0, 0.0), (-5.0, 3.0)), 0.0);
+        assert_eq!(seg_distance((0.0, 0.0), (10.0, 0.0), (5.0, 3.0)), 3.0);
+        assert_eq!(seg_distance((0.0, 0.0), (10.0, 0.0), (13.0, 4.0)), 5.0);
+        // A circle of radius 5 at the origin: a segment through it meets it; one inside does not.
+        assert!(circle_meets_segment(5.0, 0.05, (0.0, 0.0), (-10.0, 1.0), (10.0, 1.0)));
+        assert!(!circle_meets_segment(5.0, 0.05, (0.0, 0.0), (-1.0, 0.0), (1.0, 0.0)));
+        assert!(!circle_meets_segment(5.0, 0.05, (0.0, 0.0), (-10.0, 9.0), (10.0, 9.0)));
+        // Twin circles: a at the origin heading +z, b at (10, 0) heading −z: t = 2.5, centres 5 apart (|w| = 10,
+        // u·v = −1: q = 0 + 4 − 4 → degenerate).
+        assert!(twin_circles((0.0, 0.0), (0.0, 1.0), (10.0, 0.0), (0.0, -1.0)).is_none());
+        // Perpendicular: a heading +x, b at (10, 10) heading +z; the centres are 2t apart.
+        let (p, t, _) = twin_circles((0.0, 0.0), (1.0, 0.0), (10.0, 10.0), (0.0, 1.0)).unwrap();
+        let q = (10.0, 10.0 + t);
+        assert!((((q.0 - p.0) as f32).hypot(q.1 - p.1) - 2.0 * t).abs() < 1e-3);
     }
 
     #[test]
