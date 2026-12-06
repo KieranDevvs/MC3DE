@@ -407,6 +407,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       record (FUN_0044BDE0, from the player update FUN_00511FC0) is the camera object's matrix: x row = the camera's
       right, pan origin = position + 2·z (2 m behind), distance origin = position − z (1 m ahead); ported for the
       chase / fly camera. The stream-handle pan path (FUN_003C9280) waits on positioned streams
+- [ ] GU-58 Race timer and clock (`hud.rs` `RaceTimers`, U-05): traced and ported (hud.md "Race timer and clock").
+      Interim: what clears racer +4 (the time-bonus flag the timer's flash reads) is not found, so each bonus is
+      counted (`Racer::bonuses`) and restarts the flash once; the clock's tag (13) and autocross (21) values and
+      labels are not drawn; the flash clock adds the HUD's frame time for the race state's step
+- [ ] GU-59 Lap counter placement (U-05): with the traced anchor (5, `rightStatsGrp` → x 89) and `PosX` −152 its
+      `LAP` text starts at x −63, off-screen, and text is drawn in screen pixels (hud.md "Lap counter"); the
+      counter is not drawn until the cause is found
 - [ ] GU-57 Local map checkpoint icons (`hud.rs`, U-05): FUN_0027FED0 / FUN_00283048 are traced and ported (hud.md
       "Checkpoint icons"). Interim: the position clamp and isotropic scale of GU-56; racer +0 (no icons when set) is
       taken as the racer's finished state; type 13 (tag, drawn only while race +0x12C4 is −1) and type 20 (paint,
@@ -1438,7 +1445,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
 - [ ] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
       player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21;
-      the opponents' icons are drawn, GU-56; the checkpoint icons FUN_0027FED0 are drawn, GU-57), lap/position, timers,
+      the opponents' icons are drawn, GU-56; the checkpoint icons FUN_0027FED0 are drawn, GU-57), lap/position (the lap counter's placement is open, GU-59), timers (the race timer and clock are drawn, GU-58),
       damage, rear-view mirror, splash texts, turning indicators, zone meter
 - [ ] U-06 Split-screen HUD variants
 - [ ] U-07 Reward/unlock screens, credits (`credits.csv`), knowledge base

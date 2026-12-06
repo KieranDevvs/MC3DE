@@ -161,6 +161,8 @@ pub struct Racer {
     pub time_left: f32,
     /// +2: the time ran out.
     pub timed_out: bool,
+    /// +4: set to 1 by every time bonus (0x3F4004); counted here so a once-per-draw reader sees each one (GU-58).
+    pub bonuses: u32,
 }
 
 pub struct RaceProgress {
@@ -211,6 +213,7 @@ impl RaceProgress {
                 finished: None,
                 time_left: race.start_time,
                 timed_out: false,
+                bonuses: 0,
             },
             wide: false,
             to_finish: 0.0,
@@ -372,8 +375,10 @@ impl RaceProgress {
             let d = self.bonuses.get(k).copied().unwrap_or(0.0);
             if self.time_local() {
                 self.racer.time_left = d;
+                self.racer.bonuses += 1;
             } else if self.time_global() {
                 self.racer.time_left += d;
+                self.racer.bonuses += 1;
             }
         }
     }

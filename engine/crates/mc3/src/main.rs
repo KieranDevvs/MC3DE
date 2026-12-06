@@ -2222,7 +2222,7 @@ struct Gfx {
 fn load_hud(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, game: &Game) -> Option<hud::Hud> {
     game.car.as_ref()?;
     let tune = std::path::PathBuf::from(game.tune_dir.as_deref()?);
-    Some(hud::Hud::load(ui, device, queue, &tune, &game.scene_dir.join("hud")))
+    Some(hud::Hud::load(ui, device, queue, &tune, &game.scene_dir.join("hud"), &game.scene_dir.join("strings").join("fonts")))
 }
 
 /// HUD sprites for the current car: speed (car +0xB0, m/s) and the transmission's High design speed.
@@ -2254,6 +2254,14 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
         laps_left: p.racer.laps_left,
         passed: p.passed_bits(),
         finished: p.racer.finished.is_some(),
+    });
+    input.race_times = game.race.as_ref().map(|(p, clock)| hud::RaceTimes {
+        race_type: p.race_type,
+        timed: p.time_local() || p.time_global(),
+        time_left: p.racer.time_left,
+        bonuses: p.racer.bonuses,
+        clock: clock.time,
+        finished: p.racer.finished,
     });
     if let Some(s) = &c.sim {
         input.trans_high = s.trans.tune.high;

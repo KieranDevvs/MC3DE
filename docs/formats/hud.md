@@ -348,3 +348,34 @@ Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (
   the lap number's colour +0x40..+0x4C is not set by the constructor or a key.
 - Not ported yet (X-16 / X-12): a first port drew the texts off-screen at the top left with the untraced box
   layout, so it was not kept.
+- Placement re-checked: the manager setup (0x271A50..0x271C14) passes anchor 4 (`leftStatsGrp`) to the elements at
+  +0x48 (mcHudTimer), +0x4C (mcHudClock), +0x54 (rank display), +0x5C and +0x64, and 5 (`rightStatsGrp`) only to
+  the lap counter at +0x58 (FUN_0027B3E8, tune name `lap_counter`); the anchor slots follow the name table 0x615BE8
+  (FUN_00272C58). Text goes to the screen as is: FUN_002BC8A0 → FUN_0052B1E8 adds DAT_0070E5B8 = 2048 − W/2
+  (FUN_00528F50), as the sprite path FUN_0052A6B8, so the `LAP` text at +0x10 = 89 − 152 is off-screen with the
+  shipped single-player values, and the cause is still open (GU-59).
+
+## Race timer and clock (mcHudTimer manager +0x48, mcHudClock +0x4C)
+
+- Both anchor 4 (`leftStatsGrp`), tunes `timer_<n>_player_game-player_<i>.mchudtimer` / `.mchudclock` (PosX, PosY;
+  single player (−66, −5) / (−139, −4) → about (342, 33) / (269, 34)), the font `spaceout-bold` (FUN_002BB830
+  0x6452CB / 0x643011), text `%i:%02i:%02i` = minutes, seconds % 60, hundredths % 100 (each truncated; 99:59:99 from
+  100 minutes) at the element position +0x10 / +0x14. The views objects `timer_views_<n>` (n = player count, 3 → 4;
+  there is no `_1`) keep their constructor values for one player: the timer's (FUN_0028EA78) +0x10 = 1.0, the
+  clock's (FUN_00274FA8) DescScale +0x10 = 0.45, MainScale +0x14 = 1.0. The element colour +0x40 is the HUD colour
+  (vt+0x3C FUN_0028E2B8 / FUN_00274D88: bytes / 255, as the nitro bar). The text colour +0x88 packs the colour with
+  alpha ((a·255) + 1) >> 1 of 0x80. FUN_002BDB20(font, k) sets the font's +0x60 (k = 0: draw from x − 0.5,
+  y − 0.5); the timer's setup passes 1, the clock's (later) 0.
+- Timer (vtable 0x6263F0: setup FUN_0028E1B8, draw FUN_0028E380): only while the race is timed (+0x690). The value
+  is the racer's time left (+8), 0:00:00 below 0.01. Colour: RunningOutOfTimeColor (`timer.mchudtimershared`
+  +0x10) at or below LowerHighlightThreshold (+0x30), blending to the element colour at UpperHighlightThreshold
+  (+0x34). When racer +4 is 1 (set by each time bonus, 0x3F4004) the flash clock +0x98 restarts; it adds the frame
+  step (DAT_00619DB8 +0x10) unless paused, and below ExtraTimeFadeOutDone (+0x3C) the colour is ExtraTimeColor
+  (+0x20), fading back to the timer colour from ExtraTimeFadeOutStart (+0x38).
+- Clock (vtable 0x6257E0: setup FUN_00274480, draw FUN_002745E8): not in timed races nor types 0..3. The value is
+  the race clock (race state +0xC), or the racer's finish time (+0xC) once racer +0 is set, 0:00:00 below 1e−8, in
+  the element colour at MainScale. Type 13 shows race +0x12DC − the clock while race +0x12C4 is −1 (else −clock),
+  hidden at ≤ 0; type 21 shows `TARGET TIME` (race +0x12E0) and, when FUN_004B7138() = 1, `PERSONAL BEST`
+  (+0x12E4), labels in the clock shared RegularColor at DescScale. Ported (`hud.rs` `RaceTimers`), but types 13
+  and 21 (GU-58).
+
