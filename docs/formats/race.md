@@ -133,8 +133,17 @@ car's matrix position (FUN_0051B808 → +0x34) and the racer records (race +0x98
 - Results ranking FUN_003F26C8 (race end): racers without a finish time get 599 (+0x24, also +0x0C) and the finish
   mode (FUN_002DD890(car, 4)). Each racer in the list +0x15D0 then gets place +0x10 = 1 + the number of racers with
   a smaller +0x24. An equal time counts as ahead only for a racer earlier in the list whose entry is not the same
-  (FUN_0035CB18). The live in-race place, which the HUD's `hudRankDisplay` shows and FUN_003DC158 reads from
-  racer +0x10, has no writer found yet.
+  (FUN_0035CB18). The live in-race place (racer +0x10), which the HUD's `hudRankDisplay` shows and FUN_003DC158 reads,
+  is written by FUN_003DBD20 (see "Live place").
+- Live place FUN_003DBD20 (from the race updates FUN_003F32C0 before FUN_003DC158, and 0x3DD8FC / 0x3E0C6C): every
+  racer of the list +0x5BC (count DAT_0070E584 +0x28) starts at place 1, the team records +0x5C0.. at 1. For the team
+  / score types (FUN_004B9F28: 10..15, 18, 20) each pair compares the score +0x40 (the smaller one +1). Otherwise
+  each pair (a listed before b) of racers in the race (the racer's object +0x58 vt+0x10 = 0, or a local slot
+  DAT_0061B1E0 +8 set, or finished) gives the one behind +1: a racer with +1 set; else a timed-out one (+2; both
+  timed out: b behind when its +0x0C ≤ a's); else, both finished, the later finish time (a behind only when b's is
+  smaller); else more laps remaining (+0x14); else, laps equal, the unfinished one; else the larger distance remaining
+  (+0x38: a behind only when larger). A racer not in the race gets 10. With DAT_00619B10 +0x24 the three teams are
+  ranked by +0x5C4. Ported (`race::rank`, the player first, then the opponents).
 - Lap FUN_003F3608 (base; circuit FUN_003F24C0, others FUN_003F7F30 / FUN_003F8980 wrap it): nothing when laps
   remaining (+0x14) < 1; lap time +0x20 = time − lap start (+0x18), remaining − 1, lap start = time, best lap
   +0x24 (−1 = none) kept; with laps left the lap progress resets (FUN_003D15B0: next 0, counts 0, both bit sets

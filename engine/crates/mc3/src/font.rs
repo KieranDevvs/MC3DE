@@ -29,12 +29,24 @@ pub struct Font {
     spacing: f32,
     space: f32,
     baseline: f32,
+    /// Header [5] (+0x3C): with the baseline [4] (+0x38) the measured line height (FUN_002BC8A0's measure pass).
+    descent: f32,
     #[allow(dead_code)]
     /// Monospace cell: the loader FUN_002BC048 replaces header [3] (+0x34) with the largest w + b of all glyphs.
     cell: f32,
 }
 
 const BACKSPACE: char = '\u{8}';
+
+/// A text box's horizontal alignment within its width (box +0x18): flag 4 right, flag 1 centre, else left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Align {
+    /// Neither flag (no ported text box uses it yet).
+    #[allow(dead_code)]
+    Left,
+    Centre(f32),
+    Right(f32),
+}
 
 impl Font {
     /// Loads `<dir>/<name>.json` and its pages `<name>_NN.png` (and `_NNs.png` when the font is outlined).
@@ -80,6 +92,7 @@ impl Font {
             spacing: header[1],
             space: header[2],
             baseline: header[4],
+            descent: header.get(5).copied().unwrap_or(0.0),
         })
     }
 
@@ -91,6 +104,54 @@ impl Font {
     /// Line advance in pixels at scale 1.
     pub fn line_height(&self) -> f32 {
         self.line_height
+    }
+
+    /// The width FUN_002BC8A0 gives a line in a text box: the last glyph's pen position (stored in 1/16 pixels, read
+    /// back whole) + scale · (w + b), the pen starting at 0.499; 0 for a line without glyphs.
+    pub fn line_width(&self, line: &str, scale: f32) -> f32 {
+        let mut px = 0.499f32;
+        let mut width = 0.0;
+        for c in line.chars() {
+            let glyph = if c == ' ' || c == BACKSPACE { None } else { self.glyph(c as u32) };
+            match (c, glyph) {
+                (BACKSPACE, _) => px -= (((self.space as i32) / 4) as f32) * scale,
+                (_, None) => px += self.space * scale,
+                (_, Some(g)) => {
+                    width = ((px * 16.0) as i32 >> 4) as f32 + scale * (g.w + g.b);
+                    px += (g.w + g.b + self.spacing) * scale;
+                }
+            }
+        }
+        (width as i32) as f32
+    }
+
+    /// FUN_002BC8A0 through a text box (+0x50 of a HUD element): each line is placed from the box origin (+4 / +8,
+    /// here 0) with the pen at 0.499 and shifted by the box alignment against the box width (+0x18): flag 4 right
+    /// (W − width), else flag 1 centre ((W − width) / 2). Returns the measure (FUN_002BD9F0): the widest line's right
+    /// end after the shift and the height ((last line y + header[4] + header[5]) · scale + scale). Sprites are
+    /// pushed only when `out` is given.
+    #[allow(clippy::too_many_arguments)]
+    pub fn layout_box(&self, text: &str, x: f32, y: f32, scale: f32, color: [f32; 4], align: Align, mut out: Option<&mut Vec<Sprite>>) -> (f32, f32) {
+        let mut right = 0.0f32;
+        let mut line_y = 0.0;
+        for (k, line) in text.split('\n').enumerate() {
+            if k > 0 {
+                line_y += self.line_height * scale;
+            }
+            let w = self.line_width(line, scale);
+            let shift = match align {
+                Align::Left => 0.0,
+                Align::Right(width) => width - w,
+                Align::Centre(width) => (((width - w) * 8.0) as i32 >> 4) as f32,
+            };
+            if w > 0.0 {
+                right = right.max(shift + w);
+            }
+            if let Some(o) = out.as_deref_mut() {
+                self.layout_with(line, x + 0.499 + shift, y + 0.499 + line_y, scale, color, None, o);
+            }
+        }
+        (right, ((line_y + self.baseline + self.descent) * scale + scale) as i32 as f32)
     }
 
     pub fn layout(&self, text: &str, x: f32, y: f32, scale: f32, color: [f32; 4], out: &mut Vec<Sprite>) {

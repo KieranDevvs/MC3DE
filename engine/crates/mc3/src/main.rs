@@ -485,6 +485,8 @@ struct Game {
     ai_rand: u32,
     /// The opponents' last `PreRace` call this frame (FUN_002D0170 from FUN_004031D0 / FUN_00403450), for the sound.
     pre_race_audio: Option<bool>,
+    /// The live places (racer +0x10, FUN_003DBD20): the player first, then the opponents.
+    places: Vec<i32>,
     accumulator: f32,
     /// Shift presses not yet given to a simulation step.
     pending_shift: (bool, bool),
@@ -609,6 +611,7 @@ impl Game {
             ai_graph: None,
             ai_rand: 0,
             pre_race_audio: None,
+            places: Vec::new(),
             accumulator: 0.0,
             pending_shift: (false, false),
             impacts: Vec::new(),
@@ -1634,6 +1637,15 @@ impl Game {
                 };
                 o.car.update(world, c, PHYSICS_DT);
             }
+            // The race update FUN_003F32C0 ranks the racers (FUN_003DBD20) after the race step.
+            if let Some((p, _)) = &self.race {
+                self.places = if race::ranks_by_score(p.race_type) {
+                    vec![1; 1 + self.opponents.len()]
+                } else {
+                    let entries: Vec<race::RankEntry> = std::iter::once(race::RankEntry::of(p)).chain(self.opponents.iter().map(|o| race::RankEntry::of(&o.progress))).collect();
+                    race::rank(&entries)
+                };
+            }
             lap(1, &mut self.profile);
             // A shift press acts on one simulation step only (the game's edge test runs once per frame).
             step_controls.shift_up = false;
@@ -2262,6 +2274,12 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
         bonuses: p.racer.bonuses,
         clock: clock.time,
         finished: p.racer.finished,
+        place: game.places.first().copied().unwrap_or(1),
+        racers: 1 + game.opponents.len() as i32,
+        laps: p.laps,
+        laps_left: p.racer.laps_left,
+        lap_start: p.racer.lap_start,
+        last_lap: p.racer.last_lap,
     });
     if let Some(s) = &c.sim {
         input.trans_high = s.trans.tune.high;

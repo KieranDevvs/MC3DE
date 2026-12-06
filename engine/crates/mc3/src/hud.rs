@@ -569,7 +569,8 @@ pub fn race_time_text(t: f32, zero_below: f32) -> String {
     format!("{m}:{s:02}:{h:02}")
 }
 
-/// The race values the timer and clock show (race +0x690 timed flag, the player's racer record).
+/// The race values the timer, clock, rank display and lap counter show (race +0x690 timed flag, the player's racer
+/// record).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RaceTimes {
     pub race_type: usize,
@@ -582,19 +583,45 @@ pub struct RaceTimes {
     /// The race clock (race state +0xC) and the racer's finish time (+0xC) once finished (+0 set).
     pub clock: f32,
     pub finished: Option<f32>,
+    /// Racer +0x10 (FUN_003DBD20) and the racer count (DAT_0070E584 +0x28).
+    pub place: i32,
+    pub racers: i32,
+    /// Race +0x664 laps; racer +0x14 laps remaining, +0x18 lap start, +0x20 last lap time.
+    pub laps: i32,
+    pub laps_left: i32,
+    pub lap_start: f32,
+    pub last_lap: f32,
 }
 
-/// The race timer (mcHudTimer, manager +0x48, anchor 4 `leftStatsGrp`, vtable 0x6263F0: setup FUN_0028E1B8, draw
-/// FUN_0028E380) and race clock (mcHudClock, manager +0x4C, anchor 4, vtable 0x6257E0: setup FUN_00274480, draw
-/// FUN_002745E8), both `%i:%02i:%02i` in `spaceout-bold` at the element's position (anchor + PosX / PosY).
-struct RaceTimers {
-    font: crate::font::Font,
+/// The HUD colour as an element holds it (+0x40): the manager's FUN_00271E30 passes alpha as (a·255 + 1) >> 1 and
+/// vt+0x3C stores bytes / 255.
+fn element_color(hud_color: [f32; 4]) -> [f32; 4] {
+    [hud_color[0], hud_color[1], hud_color[2], ((((hud_color[3] * 255.0) as i32 & 0xFF) + 1) >> 1) as f32 / 255.0]
+}
+
+/// A text colour as the box holds it (+0x88 → box +0x38): bytes, alpha (a·255 + 1) >> 1 of 0x80.
+fn text_color(c: [f32; 4]) -> [f32; 4] {
+    [c[0], c[1], c[2], ((((c[3] * 255.0) as i32 & 0xFF) + 1) >> 1) as f32 / 128.0]
+}
+
+fn lerp4(a: [f32; 4], b: [f32; 4], f: f32) -> [f32; 4] {
+    [a[0] * (1.0 - f) + b[0] * f, a[1] * (1.0 - f) + b[1] * f, a[2] * (1.0 - f) + b[2] * f, a[3] * (1.0 - f) + b[3] * f]
+}
+
+/// The race texts: the timer (mcHudTimer, manager +0x48, vtable 0x6263F0: setup FUN_0028E1B8, draw FUN_0028E380),
+/// clock (mcHudClock, +0x4C, vtable 0x6257E0: setup FUN_00274480, draw FUN_002745E8), rank display (hudRankDisplay,
+/// +0x54, vtable 0x6264D0: setup FUN_00291B78, draw FUN_00291D78), all anchor 4 `leftStatsGrp`, and the lap counter
+/// (hudLapCounter, +0x58, anchor 5 `rightStatsGrp`, vtable 0x625D48: setup FUN_0027B5A8, update FUN_0027C7A8, draw
+/// FUN_0027B860). Fonts `spaceout-bold` and `fe_font_01_pal` (FUN_002BB830). Each draws through its text box (+0x50).
+struct RaceText {
+    bold: crate::font::Font,
+    digits: crate::font::Font,
     timer_pos: (f32, f32),
     clock_pos: (f32, f32),
-    /// `timer_views_<n>` (+0x10, default 1.0) and `timer_views_<n>` clock MainScale (+0x14, default 1.0); there is no
-    /// `_1` file, so one player keeps the defaults.
-    timer_scale: f32,
-    clock_scale: f32,
+    rank_pos: (f32, f32),
+    lap_pos: (f32, f32),
+    /// The lap counter's second position +0xA8 / +0xAC (anchor + SecondXPos / SecondYPos, FUN_0027CA88).
+    lap_second: (f32, f32),
     /// `timer.mchudtimershared` (FUN_0028E988): Lower / UpperHighlightThreshold (+0x30 / +0x34), ExtraTimeFadeOutStart
     /// / Done (+0x38 / +0x3C), RunningOutOfTimeColor (+0x10), ExtraTimeColor (+0x20).
     lower: f32,
@@ -603,64 +630,116 @@ struct RaceTimers {
     fade_done: f32,
     out_of_time: [f32; 4],
     extra_time: [f32; 4],
-    /// Timer +0x94 / +0x98: the extra-time flash and its clock.
+    /// `rankdisplay.hudrankdisplayshared` / `lapcounter.hudlapcountershared` (FUN_002928F0): OtherColor (+0x10),
+    /// OffsetX / OffsetY (+0x20 / +0x24), PulseRate (+0x28).
+    rank_other: [f32; 4],
+    rank_offset: (f32, f32),
+    rank_pulse_rate: f32,
+    lap_other: [f32; 4],
+    lap_offset: (f32, f32),
+    lap_pulse_rate: f32,
+    /// Timer +0x94 / +0x98: the extra-time flash and its clock; the bonuses seen.
     flash: std::cell::Cell<Option<f32>>,
     seen_bonuses: std::cell::Cell<u32>,
+    /// The rank pulse: DAT_006BE4F0 (the last place, DAT_006BE4F4 = seen) and its phase DAT_00615C34 (−1 = off).
+    rank_last: std::cell::Cell<Option<i32>>,
+    rank_phase: std::cell::Cell<f32>,
+    /// The lap counter's last lap +0xA4 and pulse +0xE4.
+    lap_last: std::cell::Cell<i32>,
+    lap_phase: std::cell::Cell<f32>,
 }
 
-impl RaceTimers {
-    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, fonts_dir: &Path) -> Result<RaceTimers> {
+/// The views objects (`<name>_views_<players>`) have no single-player file, so one player keeps the constructor
+/// values: the timer's (FUN_0028EA78) scale 1.0; the clock's (FUN_00274FA8) DescScale 0.45, MainScale 1.0; the rank
+/// display's (FUN_002929A0) and lap counter's (FUN_0027CCD8) DescScale 0.5, MainScale 1.0.
+const TIMER_SCALE: f32 = 1.0;
+const CLOCK_MAIN_SCALE: f32 = 1.0;
+const RANK_DESC_SCALE: f32 = 0.5;
+const RANK_MAIN_SCALE: f32 = 1.0;
+const LAP_DESC_SCALE: f32 = 0.5;
+const LAP_MAIN_SCALE: f32 = 1.0;
+
+/// The text boxes: FUN_0028E830 (timer: width 140, flag 4 right), FUN_00274E58 then the draw's flags (clock: width
+/// 250, flag 1 centre), FUN_002927D8 (rank: 140, right), FUN_0027C9F8 (lap counter: 200, right).
+const TIMER_BOX: crate::font::Align = crate::font::Align::Right(140.0);
+const CLOCK_BOX: crate::font::Align = crate::font::Align::Centre(250.0);
+const RANK_BOX: crate::font::Align = crate::font::Align::Right(140.0);
+const LAP_BOX: crate::font::Align = crate::font::Align::Right(200.0);
+
+impl RaceText {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, fonts_dir: &Path) -> Result<RaceText> {
         let dir = tune_dir.join("hud").join("dynamic");
         let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
         let hud = tune("hud_1_player_game-player_0.hudhud")?;
         let (ax, ay) = anchor(&hud, "leftStatsGrp");
+        let (bx, by) = anchor(&hud, "rightStatsGrp");
+        let pos = |t: &Tune, (x, y): (f32, f32)| (x + t.f32("PosX", 0.0), y + t.f32("PosY", 0.0));
         let timer = tune("timer_1_player_game-player_0.mchudtimer")?;
         let clock = tune("timer_1_player_game-player_0.mchudclock")?;
+        let rank = tune("rank_display_1_player_game-player_0.hudrankdisplay")?;
+        let lap = tune("lap_counter_1_player_game-player_0.hudlapcounter")?;
         let shared = tune("timer.mchudtimershared")?;
-        let c4 = |k: &str| {
-            let v: Vec<f32> = shared.get(k).map(|x| x.iter().map(|y| y.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
+        let rank_shared = tune("rankdisplay.hudrankdisplayshared")?;
+        let lap_shared = tune("lapcounter.hudlapcountershared")?;
+        let c4 = |t: &Tune, k: &str| {
+            let v: Vec<f32> = t.get(k).map(|x| x.iter().map(|y| y.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
             [v.first().copied().unwrap_or(1.0), v.get(1).copied().unwrap_or(1.0), v.get(2).copied().unwrap_or(1.0), v.get(3).copied().unwrap_or(1.0)]
         };
-        Ok(RaceTimers {
-            font: crate::font::Font::load(ui, device, queue, fonts_dir, "spaceout-bold")?,
-            timer_pos: (ax + timer.f32("PosX", 0.0), ay + timer.f32("PosY", 0.0)),
-            clock_pos: (ax + clock.f32("PosX", 0.0), ay + clock.f32("PosY", 0.0)),
-            timer_scale: 1.0,
-            clock_scale: 1.0,
+        Ok(RaceText {
+            bold: crate::font::Font::load(ui, device, queue, fonts_dir, "spaceout-bold")?,
+            digits: crate::font::Font::load(ui, device, queue, fonts_dir, "fe_font_01_pal")?,
+            timer_pos: pos(&timer, (ax, ay)),
+            clock_pos: pos(&clock, (ax, ay)),
+            rank_pos: pos(&rank, (ax, ay)),
+            lap_pos: pos(&lap, (bx, by)),
+            lap_second: (bx + lap.f32("SecondXPos", 0.0), by + lap.f32("SecondYPos", 0.0)),
             lower: shared.f32("LowerHighlightThreshold", 0.0),
             upper: shared.f32("UpperHighlightThreshold", 0.0),
             fade_start: shared.f32("ExtraTimeFadeOutStart", 0.0),
             fade_done: shared.f32("ExtraTimeFadeOutDone", 0.0),
-            out_of_time: c4("RunningOutOfTimeColor"),
-            extra_time: c4("ExtraTimeColor"),
+            out_of_time: c4(&shared, "RunningOutOfTimeColor"),
+            extra_time: c4(&shared, "ExtraTimeColor"),
+            rank_other: c4(&rank_shared, "OtherColor"),
+            rank_offset: (rank_shared.f32("OffsetX", 0.0), rank_shared.f32("OffsetY", 0.0)),
+            rank_pulse_rate: rank_shared.f32("PulseRate", 0.0),
+            lap_other: c4(&lap_shared, "OtherColor"),
+            lap_offset: (lap_shared.f32("OffsetX", 0.0), lap_shared.f32("OffsetY", 0.0)),
+            lap_pulse_rate: lap_shared.f32("PulseRate", 0.0),
             flash: std::cell::Cell::new(None),
             seen_bonuses: std::cell::Cell::new(0),
+            rank_last: std::cell::Cell::new(None),
+            rank_phase: std::cell::Cell::new(-1.0),
+            lap_last: std::cell::Cell::new(-1),
+            lap_phase: std::cell::Cell::new(0.0),
         })
     }
 
-    /// FUN_002BC8A0 at (x, y) in frame pixels, then to the target's pixels. The font's +0x60 flag is 0 after the
-    /// clock's setup (FUN_002BDB20(font, 0), after the timer's 1), so the text starts half a pixel up and left.
-    fn text(&self, text: &str, (x, y): (f32, f32), scale: f32, color: [f32; 4], sx: f32, sy: f32, out: &mut Vec<Sprite>) {
+    /// One FUN_002BC8A0 call through the element's box at frame position (x, y) (whole pixels), scaled to the
+    /// target; returns the box measure (FUN_002BD9F0: width, height).
+    #[allow(clippy::too_many_arguments)]
+    fn text(font: &crate::font::Font, text: &str, (x, y): (f32, f32), scale: f32, color: [f32; 4], align: crate::font::Align, sx: f32, sy: f32, out: &mut Vec<Sprite>) -> (f32, f32) {
         let start = out.len();
-        self.font.layout(text, x.trunc() - 0.5, y.trunc() - 0.5, scale, color, out);
+        let m = font.layout_box(text, x.trunc(), y.trunc(), scale, color, align, Some(&mut *out));
         for s in &mut out[start..] {
             s.dst = [s.dst[0] * sx, s.dst[1] * sy, s.dst[2] * sx, s.dst[3] * sy];
         }
+        m
     }
 
     fn draw(&self, sx: f32, sy: f32, r: &RaceTimes, hud_color: [f32; 4], dt: f32, out: &mut Vec<Sprite>) {
-        // The element colour +0x40: the HUD colour, alpha (a·255 + 1) >> 1 as the manager passes it (FUN_00271E30),
-        // / 255 (vt+0x3C FUN_0028E2B8 / FUN_00274D88).
-        let elem = [hud_color[0], hud_color[1], hud_color[2], ((((hud_color[3] * 255.0) as i32 & 0xFF) + 1) >> 1) as f32 / 255.0];
-        // The text colour +0x88: bytes, alpha (a·255 + 1) >> 1 of 0x80.
-        let pack = |c: [f32; 4]| [c[0], c[1], c[2], ((((c[3] * 255.0) as i32 & 0xFF) + 1) >> 1) as f32 / 128.0];
-        let lerp = |a: [f32; 4], b: [f32; 4], f: f32| [a[0] * (1.0 - f) + b[0] * f, a[1] * (1.0 - f) + b[1] * f, a[2] * (1.0 - f) + b[2] * f, a[3] * (1.0 - f) + b[3] * f];
+        let elem = element_color(hud_color);
+        self.draw_timer_or_clock(sx, sy, r, elem, dt, out);
+        self.draw_rank(sx, sy, r, elem, out);
+        self.draw_laps(sx, sy, r, elem, dt, out);
+    }
+
+    fn draw_timer_or_clock(&self, sx: f32, sy: f32, r: &RaceTimes, elem: [f32; 4], dt: f32, out: &mut Vec<Sprite>) {
         if r.timed {
             // FUN_0028E380: f = 0 at or below the lower threshold, else min((t − lower) / (upper − lower), 1):
             // RunningOutOfTimeColor → the element colour.
             let t = r.time_left;
             let f = if t <= self.lower { 0.0 } else { ((t - self.lower) / (self.upper - self.lower)).min(1.0) };
-            let mut color = lerp(self.out_of_time, elem, f);
+            let mut color = lerp4(self.out_of_time, elem, f);
             // Racer +4 restarts the flash; while its clock (+0x98, += the frame step) is below ExtraTimeFadeOutDone
             // the colour comes from ExtraTimeColor, fading back from ExtraTimeFadeOutStart.
             if self.seen_bonuses.replace(r.bonuses) != r.bonuses && r.bonuses != 0 {
@@ -673,10 +752,10 @@ impl RaceTimers {
                 } else {
                     self.flash.set(Some(c));
                     let g = if c <= self.fade_start { 0.0 } else { ((c - self.fade_start) / (self.fade_done - self.fade_start)).min(1.0) };
-                    color = lerp(self.extra_time, color, g);
+                    color = lerp4(self.extra_time, color, g);
                 }
             }
-            self.text(&race_time_text(t, 0.01), self.timer_pos, self.timer_scale, pack(color), sx, sy, out);
+            Self::text(&self.bold, &race_time_text(t, 0.01), self.timer_pos, TIMER_SCALE, text_color(color), TIMER_BOX, sx, sy, out);
             return;
         }
         // FUN_002745E8: not in timed races nor types 0..3; type 13 (tag) and 21 (autocross: the target time and
@@ -685,7 +764,75 @@ impl RaceTimers {
             return;
         }
         let t = r.finished.unwrap_or(r.clock);
-        self.text(&race_time_text(t, 1e-8), self.clock_pos, self.clock_scale, pack(elem), sx, sy, out);
+        Self::text(&self.bold, &race_time_text(t, 1e-8), self.clock_pos, CLOCK_MAIN_SCALE, text_color(elem), CLOCK_BOX, sx, sy, out);
+    }
+
+    /// FUN_00291D78 for the checkpoint races (FUN_004B9E98: 4..9, 19, 21, 22; not 21): nothing with one racer;
+    /// `POS` (OtherColor, DescScale), the place (racer +0x10, `%d` in fe_font_01_pal, the element colour, MainScale
+    /// + sin(phase) · 0.5 while the phase DAT_00615C34 ≥ 0: a place change sets it to 0, each draw adds
+    /// PulseRate · 0.01, at π it stops at −1) below it, then ` /%d` (the racer count, OtherColor, DescScale) at
+    /// + (OffsetX, its own measured height + OffsetY). Type 17 (destroy, `DES`) is not drawn (GU-60).
+    fn draw_rank(&self, sx: f32, sy: f32, r: &RaceTimes, elem: [f32; 4], out: &mut Vec<Sprite>) {
+        if !matches!(r.race_type, 4..=9 | 19 | 22) || r.racers == 1 {
+            return;
+        }
+        let (x, y) = self.rank_pos;
+        let (_, h) = Self::text(&self.bold, "POS", (x, y), RANK_DESC_SCALE, text_color(self.rank_other), RANK_BOX, sx, sy, out);
+        if self.rank_last.replace(Some(r.place)).is_some_and(|p| p != r.place) {
+            self.rank_phase.set(0.0);
+        }
+        let mut scale = RANK_MAIN_SCALE;
+        let phase = self.rank_phase.get();
+        if 0.0 <= phase {
+            scale += phase.sin() * 0.5;
+            let next = phase + self.rank_pulse_rate * 0.01;
+            self.rank_phase.set(if std::f32::consts::PI <= next { -1.0 } else { next });
+        }
+        Self::text(&self.digits, &r.place.to_string(), (x, y + h), scale, text_color(elem), RANK_BOX, sx, sy, out);
+        let total = format!(" /{}", r.racers);
+        let (_, h2) = self.bold.layout_box(&total, 0.0, 0.0, RANK_DESC_SCALE, [1.0; 4], RANK_BOX, None);
+        let (ox, oy) = self.rank_offset;
+        Self::text(&self.bold, &total, (x + ox, y + h2 + oy), RANK_DESC_SCALE, text_color(self.rank_other), RANK_BOX, sx, sy, out);
+    }
+
+    /// FUN_0027C7A8 / FUN_0027B860, normal races: shown (+0x9C, FUN_0027B5A8) when the race has more than one lap
+    /// and is not of type 0..3, 10, 11, 15 or 18 (type 21's lap-time list is not ported, GU-60). The lap time (+0xC0:
+    /// the race clock − the lap start while unfinished and the clock ≥ 0, the last lap once finished) as
+    /// `%c%i:%02i:%02i` with a space sign at the second position + (0, 12) (MainScale, the element colour); `LAP`
+    /// (OtherColor, DescScale) at the position; the lap (laps − (remaining − 1) while laps remain, else laps; `%d` in
+    /// fe_font_01_pal, the element colour, MainScale + sin(+0xE4) · 0.5 while +0xE4 > 0: a new lap sets it to π, each
+    /// draw subtracts PulseRate · dt) below it; ` /%d` (laps, OtherColor, DescScale) at + (OffsetX + the lap's
+    /// measured width, the lap's height + OffsetY). The best-lap flash (+0xDC / +0xE0) is not ported (GU-60).
+    fn draw_laps(&self, sx: f32, sy: f32, r: &RaceTimes, elem: [f32; 4], dt: f32, out: &mut Vec<Sprite>) {
+        if r.laps <= 1 || matches!(r.race_type, 0..=3 | 10 | 11 | 15 | 18 | 21) {
+            return;
+        }
+        let lap = if 0 < r.laps_left { r.laps - (r.laps_left - 1) } else { r.laps };
+        if self.lap_last.replace(lap) != lap {
+            self.lap_phase.set(std::f32::consts::PI);
+        }
+        let lap_time = match r.finished {
+            Some(_) => r.last_lap,
+            None if 0.0 <= r.clock => r.clock - r.lap_start,
+            None => 0.0,
+        };
+        let (m, s, h) = ((lap_time.abs() / 60.0) as i32, (lap_time.abs() as i32) % 60, ((lap_time.abs() * 100.0) as i32) % 100);
+        let (m, s, h) = if 99 < m { (99, 59, 99) } else { (m, s, h) };
+        let (x2, y2) = self.lap_second;
+        Self::text(&self.bold, &format!(" {m}:{s:02}:{h:02}"), (x2, y2 + 12.0), LAP_MAIN_SCALE, text_color(elem), LAP_BOX, sx, sy, out);
+        let mut scale = LAP_MAIN_SCALE;
+        let phase = self.lap_phase.get();
+        if 0.0 < phase {
+            scale += phase.sin() * 0.5;
+            self.lap_phase.set((phase - self.lap_pulse_rate * dt).max(0.0));
+        }
+        let (x, y) = self.lap_pos;
+        let (_, h_lap) = Self::text(&self.bold, "LAP", (x, y), LAP_DESC_SCALE, text_color(self.lap_other), LAP_BOX, sx, sy, out);
+        let number = lap.to_string();
+        Self::text(&self.digits, &number, (x, y + h_lap), scale, text_color(elem), LAP_BOX, sx, sy, out);
+        let (w_n, h_n) = self.digits.layout_box(&number, 0.0, 0.0, scale, [1.0; 4], LAP_BOX, None);
+        let (ox, oy) = self.lap_offset;
+        Self::text(&self.bold, &format!(" /{}", r.laps), (x + ox + w_n, y + h_lap + h_n + oy), LAP_DESC_SCALE, text_color(self.lap_other), LAP_BOX, sx, sy, out);
     }
 }
 
@@ -1045,7 +1192,7 @@ pub struct Hud {
     classes: std::collections::HashMap<String, usize>,
     gear: Option<Gear>,
     local_map: Option<LocalMap>,
-    race_timers: Option<RaceTimers>,
+    race_text: Option<RaceText>,
     damage_ring: Option<DamageRing>,
     nitro_bar: Option<NitroBar>,
     zone_bar: Option<ZoneBar>,
@@ -1054,7 +1201,7 @@ pub struct Hud {
 impl Hud {
     /// `tune_dir`: the extracted tune folder; `hud_dir`: the exported HUD textures (`mc3de hud`).
     pub fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, fonts_dir: &Path) -> Hud {
-        let race_timers = RaceTimers::load(ui, device, queue, tune_dir, fonts_dir).map_err(|e| log::warn!("race timer: {e:#}")).ok();
+        let race_text = RaceText::load(ui, device, queue, tune_dir, fonts_dir).map_err(|e| log::warn!("race text: {e:#}")).ok();
         let mut load = |k: &GaugeKeys| Gauge::load(ui, device, queue, tune_dir, hud_dir, k).map_err(|e| log::warn!("{}: {e:#}", k.anchor)).ok();
         let tachometer = load(&TACHOMETER);
         let speedometer = load(&SPEEDOMETER);
@@ -1067,7 +1214,7 @@ impl Hud {
         let damage_ring = DamageRing::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("damage meter: {e:#}")).ok();
         let nitro_bar = NitroBar::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("nitro bar: {e:#}")).ok();
         let zone_bar = ZoneBar::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("zone bar: {e:#}")).ok();
-        Hud { speedometer, tachometer, gear, local_map, race_timers, classes, damage_ring, nitro_bar, zone_bar }
+        Hud { speedometer, tachometer, gear, local_map, race_text, classes, damage_ring, nitro_bar, zone_bar }
     }
 
     /// Sprites for a `width` x `height` window, in the HUD manager's per-frame draw order (each element's vt+0x30,
@@ -1092,8 +1239,8 @@ impl Hud {
             let f = if car.omega_max > 0.0 { car.omega / car.omega_max } else { 0.0 };
             g.draw(sx, sy, i, f, &mut out);
         }
-        // +0x48 / +0x4C: the race timer and clock.
-        if let (Some(t), Some(r)) = (&self.race_timers, &car.race_times) {
+        // +0x48 / +0x4C / +0x54 / +0x58: the race timer, clock, rank display and lap counter.
+        if let (Some(t), Some(r)) = (&self.race_text, &car.race_times) {
             t.draw(sx, sy, r, car.hud_color, car.dt, &mut out);
         }
         // +0x30: the ability bar.

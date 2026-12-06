@@ -138,6 +138,65 @@ pub enum Event {
     TimeOut,
 }
 
+/// A racer's ranking values (FUN_003DBD20): +0 finished, +1 (out of the race; its writer is not traced, GU-60),
+/// +2 timed out, +0x0C finish time, +0x14 laps remaining, +0x38 distance remaining.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct RankEntry {
+    pub finished: bool,
+    pub out: bool,
+    pub timed_out: bool,
+    pub finish_time: f32,
+    pub laps_left: i32,
+    pub remaining: f32,
+}
+
+impl RankEntry {
+    pub fn of(p: &RaceProgress) -> RankEntry {
+        RankEntry { finished: p.racer.finished.is_some(), out: false, timed_out: p.racer.timed_out, finish_time: p.racer.finished.unwrap_or(0.0), laps_left: p.racer.laps_left, remaining: p.remaining }
+    }
+}
+
+/// FUN_003DBD20, the live place (racer +0x10) for the race types that are not team / score races (FUN_004B9F28:
+/// 10..15, 18, 20 compare the team score +0x40 instead, not ported): every racer starts at 1 and for each pair (a
+/// listed before b) the one behind gets +1. Behind: a racer out (+1) before anything else; then a timed-out racer
+/// (two timed-out racers: b is behind when its time ≤ a's); then two finished racers by finish time (a behind only
+/// when b's is smaller); then more laps remaining; then, with equal laps, the unfinished one; then the larger
+/// distance remaining (a behind only when its distance is larger).
+pub fn rank(r: &[RankEntry]) -> Vec<i32> {
+    let mut place = vec![1; r.len()];
+    for i in 0..r.len() {
+        for j in i + 1..r.len() {
+            let (a, b) = (&r[i], &r[j]);
+            let a_behind = if a.out {
+                true
+            } else if b.out {
+                false
+            } else if a.timed_out {
+                !(b.timed_out && b.finish_time <= a.finish_time)
+            } else if b.timed_out {
+                false
+            } else if a.finished && b.finished {
+                b.finish_time < a.finish_time
+            } else if b.laps_left < a.laps_left {
+                true
+            } else if a.laps_left < b.laps_left {
+                false
+            } else if a.finished != b.finished {
+                !a.finished
+            } else {
+                b.remaining < a.remaining
+            };
+            place[if a_behind { i } else { j }] += 1;
+        }
+    }
+    place
+}
+
+/// FUN_004B9F28: the team / score race types, which rank by score.
+pub fn ranks_by_score(race_type: usize) -> bool {
+    matches!(race_type, 10..=15 | 18 | 20)
+}
+
 /// The player's racer record (race +0x98, 0xA4 bytes; FUN_003D1508 / FUN_003D1590 / FUN_003D15B0).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Racer {
@@ -167,6 +226,8 @@ pub struct Racer {
 
 pub struct RaceProgress {
     pub race_type: usize,
+    /// Race +0x664: the laps.
+    pub laps: i32,
     pub checkpoints: Vec<Checkpoint>,
     /// Each checkpoint's time value `d` (+0x00) and `RespawnAllowed` (+0x131, default 1).
     pub bonuses: Vec<f32>,
@@ -196,6 +257,7 @@ impl RaceProgress {
         let laps = race.laps.unwrap_or(1);
         RaceProgress {
             race_type,
+            laps,
             checkpoints,
             bonuses: race.checkpoints.iter().map(|c| c[6]).collect(),
             respawn_allowed: race.checkpoint_respawn.clone(),
@@ -478,6 +540,19 @@ mod tests {
         assert!(!hit(&cp, Vec3::new(15.0, 0.0, 0.0), true, true).0);
         assert!(!hit(&cp, Vec3::new(0.0, -1.0, 0.0), false, false).0);
         assert!(!hit(&cp, Vec3::new(0.0, 5.0, 0.0), false, false).0);
+    }
+
+    #[test]
+    fn rank_orders_by_laps_then_distance() {
+        let e = |laps_left, remaining| RankEntry { laps_left, remaining, ..Default::default() };
+        // Fewer laps left leads; equal laps by distance remaining.
+        assert_eq!(rank(&[e(2, 100.0), e(1, 900.0), e(2, 50.0)]), vec![3, 1, 2]);
+        // A finished racer is ahead of an unfinished one on the same laps; two finished by time.
+        let f = |t| RankEntry { finished: true, finish_time: t, ..Default::default() };
+        assert_eq!(rank(&[e(0, 10.0), f(70.0), f(60.0)]), vec![3, 2, 1]);
+        // A timed-out racer is behind everyone not timed out.
+        let t = RankEntry { timed_out: true, laps_left: 0, ..Default::default() };
+        assert_eq!(rank(&[t, e(3, 999.0)]), vec![2, 1]);
     }
 
     #[test]

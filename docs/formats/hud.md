@@ -341,19 +341,43 @@ Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (
   sets +0x60 = 300, +0x68 = 200 and flag bits 0x83 cleared, 4 set) by FUN_002BC8A0, measured by FUN_002BD9F0.
   In the shipped single-player layout `rightStatsGrp` resolves to the left (x 0.14 → 89) while `PosX` is −152,
   and the base positioning FUN_00279378 (vtable +0x20 chain) sets +0x10 / +0x14 = anchor + (PosX, PosY), i.e.
-  about (−63, 64) in the 512 × 448 frame; FUN_002BC8A0 draws from (x − 0.5, y − 0.5) with no alignment (its box
-  +0x1C / +0x20 are the character range, +0x24 the monospace cell, +0x38 the colour, bit 7 of +0 monospace), so
-  how HUD text coordinates map to the screen (the 300 × 200 box values and flag 4 are not read by the draw) must
-  be traced before the placement is right;
-  the lap number's colour +0x40..+0x4C is not set by the constructor or a key.
-- Not ported yet (X-16 / X-12): a first port drew the texts off-screen at the top left with the untraced box
-  layout, so it was not kept.
-- Placement re-checked: the manager setup (0x271A50..0x271C14) passes anchor 4 (`leftStatsGrp`) to the elements at
-  +0x48 (mcHudTimer), +0x4C (mcHudClock), +0x54 (rank display), +0x5C and +0x64, and 5 (`rightStatsGrp`) only to
-  the lap counter at +0x58 (FUN_0027B3E8, tune name `lap_counter`); the anchor slots follow the name table 0x615BE8
-  (FUN_00272C58). Text goes to the screen as is: FUN_002BC8A0 → FUN_0052B1E8 adds DAT_0070E5B8 = 2048 − W/2
-  (FUN_00528F50), as the sprite path FUN_0052A6B8, so the `LAP` text at +0x10 = 89 − 152 is off-screen with the
-  shipped single-player values, and the cause is still open (GU-59).
+  about (−63, 64) in the 512 × 448 frame; the box (+0x1C / +0x20 the character range, +0x24 the monospace cell,
+  +0x38 the colour, bit 7 of +0 monospace) right-aligns the text in its width 200 ("HUD text boxes"). The lap
+  number's colour +0x40..+0x4C is the HUD colour (vt+0x3C, as every element).
+- Placement: the manager setup (0x271A50..0x271C14) passes anchor 4 (`leftStatsGrp`) to the elements at +0x48
+  (mcHudTimer), +0x4C (mcHudClock), +0x54 (rank display), +0x5C and +0x64, and 5 (`rightStatsGrp`) only to the lap
+  counter at +0x58 (FUN_0027B3E8, tune name `lap_counter`); the anchor slots follow the name table 0x615BE8
+  (FUN_00272C58). Text reaches the screen in frame pixels (FUN_0052B1E8 adds DAT_0070E5B8 = 2048 − W/2, FUN_00528F50,
+  as the sprite path FUN_0052A6B8), but through the element's text box, which right-aligns it: see "HUD text boxes".
+  With FUN_0027C9F8's box (width 200, right) the `LAP` text at +0x10 = 89 − 152 ends at x 137. Ported (`hud.rs`
+  `RaceText`): the lap time, `LAP`, the lap and ` /laps`; not the best-lap flash (+0xDC / +0xE0) or type 21's list.
+
+## HUD text boxes
+
+FUN_002BC8A0(x, y, sx, sy, font, text, box, measure, …) with a box (element +0x50: flags +0, origin +4 / +8, +0x10,
++0x14, width +0x18, scale +0x30 / +0x34, colour +0x38): the pen starts at (box +4 + 0.499, box +8 + 0.499) from
+(x − h, y − h), h = 0.5 unless the font's +0x60 is set (FUN_002BDB20); sizes are × the box scale. Each glyph's pen x
+is kept in 1/16 pixels; a line's width is the last glyph's whole pen x + scale · (w + b) (glyph bytes +6, +9). Flag
+4 shifts every glyph of a line by (width +0x18 − line width), else flag 1 by half that (right / centred); flag 8 wraps
+at +0x18 (back to +0x14). The measure FUN_002BD9F0 runs the same pass with `measure` = 1 and returns box +0x28 = the
+widest line's right end after the shift and +0x2C = (last line y + font +0x38 + font +0x3C) · sy + sy. The HUD
+elements' boxes: timer FUN_0028E830 (width 140, right), clock FUN_00274E58 then its draw (250, centred), rank display
+FUN_002927D8 (140, right), lap counter FUN_0027C9F8 (200, right). Ported in `font.rs` (`Font::layout_box`).
+
+## Rank display (hudRankDisplay, manager +0x54, vtable 0x6264D0: setup FUN_00291B78, draw FUN_00291D78)
+
+- Anchor 4, `rank_display_<n>_player_game-player_<i>.hudrankdisplay` (PosX −128, PosY 24), shared
+  `rankdisplay.hudrankdisplayshared` (OtherColor +0x10, OffsetX +0x20, OffsetY +0x24, PulseRate +0x28), views
+  `rank_display_views_<n>` (constructor FUN_002929A0: DescScale 0.5, MainScale 1.0; no `_1` file). Fonts
+  `spaceout-bold` (+0x90) and `fe_font_01_pal` (+0x94).
+- +0x98 the racer count: in single player (FUN_004B7218() = 0) DAT_0070E584 +0x28 once; otherwise the active local
+  players; with DAT_00619B10 +0x46 race +0x12E4. Nothing for race types 0..3, or with one racer.
+- Checkpoint races (FUN_004B9E98: 4..9, 19, 21, 22), not 21: `POS` (OtherColor, DescScale) at the position; the place
+  (racer +0x10, `%d`, fe_font_01_pal, the element colour) below it at MainScale, + sin(DAT_00615C34) · 0.5 while that
+  phase is ≥ 0 (a place change sets it to 0; each draw adds PulseRate · 0.01; at π it becomes −1; it starts at −1);
+  ` /%d` (the count, OtherColor, DescScale) at + (OffsetX, its own height + OffsetY). Type 17 (destroy) draws `DES`,
+  FUN_003E04E0 and ` /%d` (count − 1). Ported but type 17.
+- The place comes from FUN_003DBD20 (race.md "Live place").
 
 ## Race timer and clock (mcHudTimer manager +0x48, mcHudClock +0x4C)
 
