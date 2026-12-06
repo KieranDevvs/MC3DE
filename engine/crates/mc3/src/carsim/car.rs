@@ -39,6 +39,10 @@ pub struct CarSim {
     hold: f32,
     /// The axle midpoint z the static loads are taken about (FUN_0025EE00 under DAT_00615BA3).
     mid_z: f32,
+    /// Car +0xB8: the drivetrain type in use (the tune's DrivetrainType; a burnout switches 2 / 3 to 0 / 1).
+    pub drive_type: i32,
+    /// Whether the previous frame's burnout state +0x14E was 1 or 2 (held), for the boost refill.
+    pub burnout_held: bool,
     /// Set by the burnout hold (FUN_002DDBD8, car +0x14E 1 / 2) for this step: the free axle's wheels brake at 2.0
     /// (FUN_0026AC98(2.0, wheel)) and the driven axle's not at all, after the hold brake.
     pub burnout_brakes: bool,
@@ -196,7 +200,8 @@ impl CarSim {
         let driven = Axle::new(tune.drivetrain.clone(), driven_idx, true);
         let free = free_idx.map(|i| Axle::new(tune.freetrain.clone(), i, false));
         let surfaces = tune.surfaces.clone();
-        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, mid_z: origin_z, burnout_brakes: false, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, aero_scale: 1.0, cg_offset }
+        let drive_type = tune.drivetrain_type;
+        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, mid_z: origin_z, drive_type, burnout_held: false, burnout_brakes: false, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, aero_scale: 1.0, cg_offset }
     }
 
     /// Rapier mass properties: mass, the centre of mass, and the box inertia of InertiaBox (FUN_00579280 →
@@ -303,7 +308,25 @@ impl CarSim {
             w.brake = inp.brake * w.brake_max + inp.handbrake * w.handbrake_max;
             w.steer = a * (1.0 - sgnx * w.tune.steering_offset * a);
         }
-        self.trans.block_up = false;
+        // The wrapper's shift / boost step (0x2DE1DC..0x2DE284; the core input step 0x25FA68 is replaced by the
+        // wrapper's for the vehCarSim cars): a pending shift request clears the boost (FUN_00262AE0) and blocks
+        // upshifts (trans +0x20); neutral, or reverse on a two-wheeler, blocks them too; otherwise a block that ends
+        // refills the boost to BoostDuration (FUN_00262AB8(0)). The boost is refilled as well while the throttle is 0
+        // or a burnout is held (+0x14E 1 / 2).
+        if self.trans.shift_request != 0 {
+            self.engine.boost_timer = 0.0;
+            self.trans.block_up = true;
+        } else if self.trans.gear == 1 || (self.wheels.len() == 2 && self.trans.gear == 0) {
+            self.trans.block_up = true;
+        } else {
+            if self.trans.block_up {
+                self.engine.boost_timer = self.engine.tune.boost_duration;
+            }
+            self.trans.block_up = false;
+        }
+        if inp.throttle == 0.0 || self.burnout_held {
+            self.engine.boost_timer = self.engine.tune.boost_duration;
+        }
         // Hold brake (wrapper: throttle ≤ 0.05 and speed < 4.47 m/s).
         if inp.throttle <= 0.05 {
             if self.speed < 4.47 {
@@ -333,10 +356,6 @@ impl CarSim {
             }
         }
         self.engine.throttle = inp.throttle;
-        if 0.0 < self.engine.boost_timer && (0.0 < inp.brake || 0.0 < inp.handbrake || inp.throttle <= 0.0) {
-            self.engine.boost_timer = 0.0;
-            self.trans.block_up = false;
-        }
         self.damper = Damper::default();
     }
 
@@ -539,6 +558,27 @@ impl CarSim {
         body.reset_torques(true);
         body.set_linvel(v, true);
         body.set_angvel(w, true);
+    }
+
+    /// FUN_0025EBF8(car, t) → FUN_0025EC18: car +0xB8 = t and the drivetrains rewired: type 0 drives the rear wheels
+    /// (the front ones free), 1 the front (the rear free), 2 / 3 all of them. The axles keep their ω.
+    pub fn set_drivetrain(&mut self, t: i32) {
+        self.drive_type = t;
+        let front: Vec<usize> = (0..self.wheels.len()).filter(|&i| self.wheels[i].front).collect();
+        let rear: Vec<usize> = (0..self.wheels.len()).filter(|&i| !self.wheels[i].front).collect();
+        let (driven, free) = match t {
+            0 => (rear, Some(front)),
+            1 => (front, Some(rear)),
+            _ => ((0..self.wheels.len()).collect(), None),
+        };
+        self.driven.wheels = driven;
+        self.free = free.map(|w| match self.free.take() {
+            Some(mut a) => {
+                a.wheels = w;
+                a
+            }
+            None => Axle::new(self.tune.freetrain.clone(), w, false),
+        });
     }
 
     /// FUN_002DDB98 then each wheel's vt+0x0C (FUN_00267B90: the static load FUN_00267C90 from the new centre of mass and

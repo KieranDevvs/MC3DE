@@ -312,10 +312,12 @@ impl Car {
     /// with +0x150 > 0: +0x14E = 3, the launch push (no handbrake, free driving, a wheel down): −Σ (the driven wheels in
     /// contact's longitudinal axes +0xD8), normalised, × gear sign × +0xA8 × throttle × (1 − brake) × (1 − handbrake)
     /// as an acceleration (FUN_0057AFB0); then +0x150 −= +0xB0·dt and −= (1 − throttle)·+0xAC·dt, not below 0; at 0,
-    /// +0x14E = 0. While held the centre of mass moves to (x, 0, +0xB8 · a wheel's z) with the static loads redone.
-    /// Not ported: the all-wheel-drive switch to two driven wheels (FUN_0025EBF8), the boost refill (FUN_00262AB8) and the stats.
+    /// +0x14E = 0. While held the centre of mass moves to (x, 0, +0xB8 · a wheel's z) with the static loads redone and
+    /// an all-wheel-drive car drives two wheels (FUN_0025EBF8); the boost refill while held is in
+    /// `CarSim::step_inputs`. Not ported: the stats.
     fn burnout_step(&mut self, world: &mut World, race_clock: Option<f32>, free: bool) {
         let (Some(sim), Some(a)) = (self.sim.as_mut(), self.arcade.as_mut()) else { return };
+        sim.burnout_held = matches!(self.burn_state, 1 | 2);
         sim.burnout_brakes = false;
         sim.trans.block_auto = false;
         if self.burn_state < 0 {
@@ -339,9 +341,15 @@ impl Car {
             sim.trans.block_auto = true;
             sim.burnout_brakes = true;
             self.burn_state = 1;
-            // The centre of mass to (x, 0, +0xB8 · z) of car +0xD8 (the first front wheel) for DrivetrainType 0 / 2,
-            // else car +0xDC (the first rear wheel), and the wheels' static loads redone.
+            // The tune's DrivetrainType 0 / 2: an all-wheel-drive car (car +0xB8 = 2) drives the rear only (FUN_0025EBF8(car,
+            // 0)) and the centre of mass goes to (x, 0, +0xB8 · z) of car +0xD8 (the first front wheel); 1 / 3: type 3
+            // drives the front only and the COM goes to car +0xDC (the first rear wheel); the wheels' static loads redone.
             let front = matches!(sim.tune.drivetrain_type, 0 | 2);
+            if front && sim.drive_type == 2 {
+                sim.set_drivetrain(0);
+            } else if !front && sim.drive_type == 3 {
+                sim.set_drivetrain(1);
+            }
             if let Some(w) = sim.wheels.iter().find(|w| w.front == front) {
                 let c = Vec3::new(sim.cog.x, 0.0, sim.tune.wb8 * w.mount.z);
                 sim.set_com_and_loads(c);
@@ -374,6 +382,10 @@ impl Car {
         }
         if a.burnout == 0.0 {
             self.burn_state = 0;
+            // The tune's all-wheel drive back (FUN_0025EBF8(car, 2 / 3)).
+            if matches!(sim.tune.drivetrain_type, 2 | 3) && sim.drive_type != sim.tune.drivetrain_type {
+                sim.set_drivetrain(sim.tune.drivetrain_type);
+            }
         }
     }
 

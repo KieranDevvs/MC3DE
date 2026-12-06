@@ -623,8 +623,16 @@ schema and is not read.)
   the boost timer refilled to BoostDuration) also reads the state. The tail of FUN_002DDBD8: with tune +0xBC > 0 and
   the handbrake on, the COM y eases towards y + (+0xBC·y − y)·handbrake at 5·y per second (FUN_002DDB98 only).
   350Z: +0xA0 20, +0xA4 10, +0xA8 20, +0xAC 2.5, +0xB0 0.7, +0xB8 0.6, +0xBC 0.75. Ported (`Car::burnout_step`,
-  `Car::go`, `CarSim::burnout_brakes`, `CarSim::set_com_and_loads`), without the all-wheel-drive switch, the boost
-  refill and the stats; the `BO` unlock is taken as unlocked (X-13).
+  `Car::go`, `CarSim::burnout_brakes`, `CarSim::set_com_and_loads`, `CarSim::set_drivetrain`, the boost refill in
+  `CarSim::step_inputs`), without the stats; the `BO` unlock is taken as unlocked (X-13).
+- **Shift block and boost** (FUN_002DDBD8 0x2DE1DC..0x2DE284; the wrapper replaces the core input step 0x25FA68,
+  whose rule — the boost cleared by brake, handbrake or no throttle — the port had used): with a shift request
+  pending (trans +0x18) the boost ends (FUN_00262AE0: engine +0x1C = 0, engine +0x38 → +0x20 = 0) and upshifts are
+  blocked (trans +0x20 = 1); in neutral, or reverse on a two-wheeler, they are blocked too; otherwise a block that
+  ends refills the boost (FUN_00262AB8(0): engine +0x1C = BoostDuration) and clears it. The boost is also refilled
+  while the throttle is 0 or the burnout state is 1 / 2. So every completed gear change and every lift gives
+  BoostHP · timer / BoostDuration extra power for BoostDuration. Ported (`CarSim::step_inputs`; engine +0x38 → +0x20
+  has no port counterpart).
 - **Finish mode (car +0x15C bit 2)**, set by the racer finish FUN_003F4D10 → FUN_0051B918(player, 4) →
   FUN_002DD890(car, 4), which also stores +0x17C = −1 when the steering +0x6C is negative, else 1: FUN_002DDBD8 then
   sets brake +0x74 = 1, throttle +0x70 = 0, handbrake +0x78 = clamp(forward speed (−z row · velocity) / speed
