@@ -44,7 +44,11 @@ WipeoutThreshold, +0x1C WeightxferThreshold, +0x20 ExplodeThreshold, +0x24 JoltT
 WipeoutDelay, +0x30 DamageOutDelay, +0x34 ExplosionDelay, +0x3C ExplodeImpulse (the 350Z: 250000, 125000, 2000,
 6000, 300, 20000, 6000, 10000, 2, 3, 5, 24000). The callback passes the summed contact impulse (FUN_004A3B30) and
 argument 6 = 1. The impact is |impulse|, less impulse·up when that is positive (unless the owner's +0x28 record
-+0x12 / +0x10 flags are set or argument 7 is set), × the vtable +0x1C scale (FUN_002D4DF8: a dynamic other
++0x12 / +0x10 flags are set or argument 7 is set; argument 7 is 1 when the other instance's type (vt+0x0C) is 11, and
+then a type-11 instance with its byte +0xFC clear deals no damage at all: type 11 is the blast object of vtable
+0x627418 (constructor FUN_002BF510, +0xFC = 1; a 12-slot pool DAT_006160A8, FUN_002BF768), spawned by FUN_002BF9F0
+from the explosion pool FUN_001C2430 and the vtable method FUN_002F5DF8 (0x627C14), so collisions with blasts are not
+reduced by their upward part, traced 2026-12-06), × the vtable +0x1C scale (FUN_002D4DF8: a dynamic other
 instance's mass × object +0x14, else object +0x10; the reset FUN_002D2A68 sets both to 1) × 0.33333. Above 500
 with the car upside down (up row y < −0.7) it is tripled and FUN_002C7620(zones, 4) damages zone group 4. Above
 ImpactThreshold the damage (+0x28) grows by the impact (argument 6 = 0 would add MaxDamage / 50); at MaxDamage an
