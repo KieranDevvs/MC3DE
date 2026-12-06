@@ -460,7 +460,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       MapPivotShift, radius MapScreenSize / 2) instead of FUN_00286B48's ellipse of BorderRadius scaled by the
       viewport fields (+0x40, +0x44, the shared +0xC0 and the viewport record +0x08 / +0x1C, whose units are not
       matched to the engine's); the icon is turned isotropically (the game's FUN_00240970 scales by the map's width
-      and depth separately); cop opponents (path type 3, CopColor1 through FUN_00283148) and teams are not
+      and depth separately); cop opponents (path type 3) are drawn only in pursuit (path vt+0x30 = 0x412510, the target +0x218 in states
+      4..7; then CopColor2 +0x60 through FUN_00283148 at vt+0x84), so the parked cops of GU-63 draw none (ported
+      2026-12-06); teams (TeamRed / TeamBlue colours +0x70 / +0x80 by racer +0x40 with DAT_00619B10 +0x24) are not
       distinguished
 - [ ] GU-54 Opponent racers (`main.rs`, `ai_driver.rs`, AI-03): the `.rac` opponents spawn through the traced reset
       placement; the AI driver (FUN_00417300 / FUN_00417C10), corner speed (FUN_00404778), curve (FUN_00418870),

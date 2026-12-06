@@ -2317,10 +2317,13 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
     let vehicle = game.car_path.as_deref().and_then(|c| std::path::Path::new(c).file_stem()?.to_str().map(str::to_string)).unwrap_or_default();
     let mut input = hud::HudInput { speed: c.speed(w), position: (p.x, p.z), forward: (fwd.x, fwd.z), city, vehicle, dt: game.frame_dt, city_bounds: game.city.city_bounds, ..Default::default() };
-    // FUN_0027F208: racers whose vehicle has +0x139 set (`NonCompetitorAI` absent) and whose path +0x18 < 0.
+    // FUN_0027F208: racers whose vehicle has +0x139 set (`NonCompetitorAI` absent) and whose path +0x18 < 0. A cop
+    // record (+0x84 = 3) is drawn only while its path vt+0x30 (0x412510: the pursuit target +0x218 in states 4..7)
+    // is set, so a watching cop draws none (the pursuit icon, CopColor2 through FUN_00283148, is GU-63's).
     input.opponents = game
         .opponents
         .iter()
+        .filter(|o| !o.cop)
         .map(|o| {
             let m = o.car.pose(w);
             let (q, z) = (m.w_axis, m.z_axis);
