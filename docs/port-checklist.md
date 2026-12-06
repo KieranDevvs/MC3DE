@@ -440,6 +440,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       place as the last ranking; the time-bonus splash 8 (`splash_time_changed`, the mover animation FUN_00298210) and the lap counter's splash 15 are
       ported (2026-12-06); the other text splashes (elimination, cops, arrested, lose-the-cops,
       hookman, flags, pickups, …) and the translated-text class are not drawn
+- [ ] GU-64 Wreck recovery resets (`Car::update_wreck`, F-17): the recovery (FUN_002C35F8, mode 2) calls the car
+      reset FUN_002DC140, which clears +0x148 / +0x150 / +0x154 / +0x158 / +0x15C / +0x16C (kept by the caller) /
+      +0x170..+0x17C, sets +0x160 = (0, 0, 1), the COM offset to the tune's +0x18 (FUN_002DDB98), the drag scale
+      (car +8 → +4) to 1, resets each object of the car +0x1C list (count +0x18, vt+0x0C) and calls
+      FUN_0025FA30(car, 1, 1); the owner's +0x20 vt+0x0C, +0x0C vt+0x0C, +0x24 vt+0x14 and +0x28 vt+0x10 are notified,
+      and +0x184 (FUN_002E0870), +0x188 (FUN_002CED28), +0x18C (FUN_002D8BF8), owner +0x48 (FUN_002E1A88) and owner
+      +0x44 (FUN_002DADE8) reset. None of these sub-objects is mapped one-to-one to the port, which stands in its
+      carsim reset (`CarSim::reset`) and the arcade reset (`Arcade::reset`, FUN_002D5360's ported parts). The player's
+      FUN_005173C0 (when player +0x6C is set and the car was righted) is not traced. Replace by mapping each object.
 - [ ] GU-63 Cop records in races (`main.rs` `OpponentCar.cop`, AI-03): a `.rac` opponent whose car is of vehicle
       class 9 / 10 (FUN_004B2178) is a cop record (type 2, path class FUN_00411000, vtable 0x6312E0). Ported: it starts
       in path state 1 (FUN_004111B0; 3 with the personality byte +0x72), whose update FUN_003FA660 runs no route, so the

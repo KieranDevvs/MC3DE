@@ -1076,12 +1076,15 @@ impl Car {
     /// run out the vehicle update FUN_002C35F8 clears the modes (FUN_002DD860), resets the damage (FUN_002D2A68:
     /// damage 0, every zone like new) and rebuilds the body upright where it is, x = unit(+0x160 × up), z = x × up,
     /// placed on the ground (FUN_002DD6E8 → FUN_002DD2B8). The original skips the righting while the car is in fluid
-    /// (FUN_00263588); the port has no fluid, so it always rights the car.
-    pub fn update_wreck(&mut self, world: &mut World, real_dt: f32) {
-        let Some(w) = &mut self.wreck else { return };
+    /// (FUN_00263588); the port has no fluid, so it always rights the car. Then the car reset FUN_002DC140 (the
+    /// whole mode word +0x15C cleared, so the start-line and finish modes too; the car's sub-objects reset, here the
+    /// carsim and arcade resets, GU-64) and the nitro reset FUN_002DA428 with its charge count (+0x12) kept. Returns
+    /// true on the frame the car recovers (the caller then resets the player's look-back warper and ability).
+    pub fn update_wreck(&mut self, world: &mut World, real_dt: f32) -> bool {
+        let Some(w) = &mut self.wreck else { return false };
         w.delay -= real_dt;
         if 0.0 < w.delay {
-            return;
+            return false;
         }
         let dir = w.dir;
         self.wreck = None;
@@ -1097,6 +1100,20 @@ impl Car {
         let at = world.physics.bodies[self.chassis].center_of_mass();
         log::info!("damage: wreck over, car repaired");
         self.place_on_ground(world, at, heading);
+        self.start_line = None;
+        self.finish_steer = None;
+        if let Some(sim) = &mut self.sim {
+            sim.reset();
+        }
+        if let Some(a) = &mut self.arcade {
+            a.reset();
+        }
+        if let Some(n) = &mut self.nitro {
+            let charges = n.charges;
+            n.reset();
+            n.charges = charges;
+        }
+        true
     }
 
     /// The zone dents for the carpaint deformation (FUN_002C7730 per zone, 0 without zones).
@@ -1290,11 +1307,11 @@ mod wreck_tests {
         world.physics.bodies[car.chassis].set_rotation(Quat::from_rotation_z(1.5), true);
         let dir = Vec3::new(1.0, 0.0, 0.0);
         car.wreck = Some(Wreck { steer: 1.0, dir, delay: 3.0 });
-        car.update_wreck(&mut world, 2.0);
+        assert!(!car.update_wreck(&mut world, 2.0));
         assert!(car.wreck.is_some());
         // FUN_002DD6E8 passes the body matrix (+0x60), whose position +0x84 is the placement point.
         let at = world.physics.bodies[car.chassis].center_of_mass();
-        car.update_wreck(&mut world, 1.0);
+        assert!(car.update_wreck(&mut world, 1.0));
         assert!(car.wreck.is_none());
         let body = &world.physics.bodies[car.chassis];
         assert!((*body.rotation() * Vec3::Y).distance(Vec3::Y) < 1e-4);

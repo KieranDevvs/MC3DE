@@ -101,7 +101,14 @@ the delay +0x2C has run out, FUN_002DD860 clears modes 2 | 8, the damage object'
 (damage +0x24 / +0x28 = 0, FUN_002C7570 / FUN_002C7538: every zone's dent and scratch to 0, the drawn and window
 flags cleared, so the car looks new; +0x2C, +0x46.. cleared, +0x10 / +0x14 / +0x18 = 1) and the effect, audio and
 other sub-objects reset; unless the car is in fluid (FUN_00263588) its body is rebuilt upright at the same position,
-x = unit(car +0x160 × up), z = x × up, and placed on the ground (FUN_002DD6E8 → FUN_002DD2B8). So a wreck holds the
+x = unit(car +0x160 × up), z = x × up, and placed on the ground (FUN_002DD6E8 → FUN_002DD2B8). Then the drag
+scale (car +8 → +4) = 1, the car reset FUN_002DC140 (the mode word +0x15C cleared, so start-line and finish modes
+too; its sub-objects reset; +0x16C kept), the nitro reset FUN_002DA428 with the charge count +0x12 kept, the
+slipstream (+0x184), hydraulics (+0x188) and +0x18C / owner +0x48 resets, and for the player the look-back warper
+(player +0x284, FUN_0051C150) and the ability component (+0xEC, FUN_00510200). In fluid the car is not righted:
+outside network play with one local player (and further conditions on the race and player) the game state is set
+to 1 and FUN_003460A0 runs, else FUN_0025D978(car); the stat `gDIP` (0x64819D) is recorded. Ported in
+`Car::update_wreck` (sub-object resets through the carsim / arcade resets, GU-64). So a wreck holds the
 car braking for DamageOutDelay, then repairs and rights it where it stopped. FUN_002DD6E8 passes the body matrix
 (body +0x60), so the placement point is its position +0x84 (the port's centre of mass). +0x46 is set by the explode
 result above.

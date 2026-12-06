@@ -1556,8 +1556,17 @@ impl Game {
             self.time_scale = self.time_scale.min(w.scale);
         }
         // The wreck's delay and recovery (FUN_002D4E40 / FUN_002C35F8).
-        if let (Some(world), Some(car)) = (&mut self.world, &mut self.car) {
-            car.update_wreck(world, real_dt);
+        if let (Some(world), Some(car)) = (&mut self.world, &mut self.car)
+            && car.update_wreck(world, real_dt)
+        {
+            // For the player (+0x5E clear): the look-back warper (player +0x284) re-initialised (FUN_0051C150) and the
+            // ability component (+0xEC) reset (FUN_00510200).
+            if let Some((w, _)) = &mut self.lookback_warp {
+                *w = ability::TimeWarper::new(w.enabled);
+            }
+            if let Some(g) = &mut self.ability {
+                g.reset();
+            }
         }
         // The tyre surface particles (FUN_001F6128 per wheel, then the system update).
         if let (Some(fx), Some(car)) = (&mut self.wheel_fx, &self.car) {
