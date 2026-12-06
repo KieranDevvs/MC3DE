@@ -159,7 +159,7 @@ FUN_00506458 from FUN_0040ED98, an opponent's route (20 intersections into its +
 heading +0x17C / +0x164; then FUN_00408410 / FUN_00407D80 build the driving path; the region's tunes are the AI's
 `Personality`, `RubberBand…`); FUN_00506458 also via FUN_00506718 from FUN_0040BD20; FUN_00506BE8 from FUN_00412CA0,
 which picks a random player car (FUN_004B7138 count, the shared simulation LCG) more than 300 m away and routes to
-it; FUN_00506AD0 from the world load FUN_003D3A68; FUN_005063E8 from FUN_00504D4C, which nothing calls. No HUD code
+it; FUN_00506AD0 from the world load FUN_003D3A68; FUN_005063E8 from FUN_00504D48, the route-hop measure of the cop cruise lane pick FUN_0040DCE0 (opponent-ai.md, behaviours 3 / 4: inside the routing bounds, the nearest road to a point with no radius limit, then FUN_00506320 = the best plan's length, 0 with none; FLT_MAX outside or with no road). No HUD code
 calls it, so the GPS display does not route through this planner. All planner wrappers' callers (traced 2026-12-02): FUN_00506458 from the opponent AI (0x40EE0C) and 0x5067B8; FUN_00506800 from 0x40EE40; FUN_00506BE8 from 0x412E6C (opponents); FUN_00506AD0 from the network random-race set-up FUN_003D3A68 (only when session +0x108 is set); FUN_00506320 from 0x50642C. an end that is an intersection road (kind 1 or 5) is used as it is; otherwise each of
 the road's links (+0x30, count +0x03) that is an intersection is tried, every start / end pair going through
 FUN_005059A8: follow the next-hop table from the start until the end or the buffer length (an 0xFFFF hop drops the

@@ -444,6 +444,152 @@ pub fn chase_route(plan: &[u16]) -> Route {
     Route { redo_start_cut: false, laps: 1, nodes }
 }
 
+/// DAT_00618B9C: the gap kept behind a car ahead in the lane (m).
+pub const CRUISE_GAP: f32 = 5.0;
+/// DAT_00618BA0: the look-ahead along the lane (m).
+pub const CRUISE_LOOK: f32 = 7.5;
+/// DAT_00618BA8 / DAT_00618BAC (mph).
+pub const CRUISE_MPH: (f32, f32) = (30.0, 45.0);
+/// DAT_0061B17C's static value, which FUN_0040DCE0 does not override.
+const DEFAULT_ROAD_TOLERANCE: f32 = 10.0;
+
+/// FUN_0040CFE8 (behaviour 3's enter): the lane under the car (FUN_00501BD8), or among its road's edges without the
+/// run-time flag 2 the one whose start vertex is nearest (squared distance below 999999).
+pub fn cruise_lane_nearest(g: &RoadGraph, pos: Vec3) -> Option<u16> {
+    let e = g.nearest_edge(pos)?;
+    let road = &g.roads[g.edges[e as usize].road as usize];
+    let mut best = (e, 999999.0f32);
+    for &r in &road.edges {
+        let edge = &g.edges[r as usize];
+        if edge.flags & 2 == 0 {
+            let d = (pos - g.vertices[edge.from as usize].position).length_squared();
+            if d < best.1 {
+                best = (r, d);
+            }
+        }
+    }
+    Some(best.0)
+}
+
+/// FUN_00504D48 (FUN_005063E8, FUN_00506320): how many route intersections lie between an edge's road and the road
+/// nearest `p` (FUN_00505750, unbounded, no railways, the default height tolerance): the best plan's length below 20,
+/// 0 with no plan; f32::MAX when p is outside the routing grid's x / z bounds or no road is found.
+pub fn route_hops(g: &RoadGraph, edge: u16, p: Vec3) -> f32 {
+    let r = &g.routing;
+    if !(r.min.x <= p.x && p.x < r.max.x) || p.z < r.min.z || !(p.z < r.max.z) {
+        return f32::MAX;
+    }
+    let Some(road) = g.nearest_road(p, f32::MAX, false, DEFAULT_ROAD_TOLERANCE) else { return f32::MAX };
+    match g.plan_route(g.edges[edge as usize].road, road, None, 20) {
+        Some(path) if path.len() < 20 => path.len() as f32,
+        _ => 0.0,
+    }
+}
+
+/// FUN_0040DCE0 (behaviour 4's enter): among the edges leaving the end vertices of the road under the car (edges
+/// without flag 2), the one with the fewest route hops (`route_hops`, below 999999) to `toward`, the route's next
+/// point (path vt+0x28); none when no edge qualifies (the game stores 0xFFFF).
+pub fn cruise_lane_toward(g: &RoadGraph, pos: Vec3, toward: Vec3) -> Option<u16> {
+    let e = g.nearest_edge(pos)?;
+    let road = &g.roads[g.edges[e as usize].road as usize];
+    let mut best: (Option<u16>, f32) = (None, 999999.0);
+    for &r in &road.edges {
+        let edge = &g.edges[r as usize];
+        if edge.flags & 2 != 0 {
+            continue;
+        }
+        let v = &g.vertices[edge.to as usize];
+        for k in 0..v.edge_count as u16 {
+            let next = v.first_edge + k;
+            let d = route_hops(g, next, toward);
+            if d < best.1 {
+                best = (Some(next), d);
+            }
+        }
+    }
+    best.0
+}
+
+/// A car near the cop (path +0x224 / +0x228): its matrix z row and position (vt+0x0C +0x18 / +0x24), its extents
+/// (vt+0x14, the first two components) and velocity (vt+0x10).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Neighbour {
+    pub pos: Vec3,
+    pub z_row: Vec3,
+    pub extents: (f32, f32),
+    pub vel: Vec3,
+}
+
+/// The cruise goal: a point and direction on the lane and a speed in m/s (FUN_0040D140's fifth argument; its fourth
+/// is always set to 0).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CruiseGoal {
+    pub point: Vec3,
+    pub dir: Vec3,
+    pub speed: f32,
+}
+
+/// FUN_0040D140 (behaviours 3 / 4's goal; the caller first checks the behaviour is still running, vt+0x34). `width`
+/// / `length` are the cop path's +0x90 / +0x94, `z_row` the cop's matrix z row.
+/// - Point: the lane's end vertex. Beyond 7.5 m the point 7.5 m toward it, projected onto the lane's curve (nearest
+///   parameter FUN_005021D8, point FUN_00501EB8, direction FUN_005020E0 normalised), u the unit direction to that
+///   point; else the vertex and its tangent (pulled back by length + 2 m on a stop vertex, flag bit 0), u the unit
+///   direction to the vertex (0 within 1 mm).
+/// - Speed: max(min(edge +4 · 0.1 + 1.34112, 30 mph), 45 mph) — so always 45 mph; on a stop vertex nearer than 60 m:
+///   0 within 15 m, else half of min(45, edge +4 · 0.1) mph.
+/// - A car ahead (x-z dot with u > 0) within 25 m (x-z) and inside the lane (|cross| < width + 1 + c·e0 + (1 − c)·e1,
+///   c = |u · its z row| in x-z), the nearest such, replaces the goal: the point its e1 + length + 5 m back along u,
+///   projected onto the lane, at its speed (0 when its z row points against the cop's).
+pub fn cruise_goal(g: &RoadGraph, lane: u16, pos: Vec3, z_row: Vec3, width: f32, length: f32, cars: &[Neighbour]) -> CruiseGoal {
+    let edge = &g.edges[lane as usize];
+    let node = &g.vertices[edge.to as usize];
+    let stop = node.flags & 1 != 0;
+    let project = |q: Vec3| {
+        let t = g.nearest_t(lane, q);
+        (g.edge_point(lane, t), g.edge_direction(lane, t).normalize_or_zero())
+    };
+    let to = node.position - pos;
+    let dist = to.length();
+    let (point, dir, u);
+    if CRUISE_LOOK < dist {
+        let (p, d) = project(pos + to * (CRUISE_LOOK / dist));
+        (point, dir) = (p, d);
+        u = (p - pos).normalize_or_zero();
+    } else {
+        u = if 0.001 < dist { to / dist } else { Vec3::ZERO };
+        dir = node.tangent;
+        point = if stop { node.position - dir * (length + 2.0) } else { node.position };
+    }
+    let s = g.edge_speed(lane) as f32;
+    let mph = 0.44704;
+    let mut speed = if !stop || 60.0 <= dist {
+        (s * 0.1 + 1.34112).min(CRUISE_MPH.0 * mph).max(CRUISE_MPH.1 * mph)
+    } else if dist < CRUISE_LOOK * 2.0 {
+        0.0
+    } else {
+        CRUISE_MPH.1.min(s * 0.1) * 0.5 * mph
+    };
+    let mut goal = CruiseGoal { point, dir, speed };
+    let lane_half = width + 1.0;
+    let mut nearest = ((CRUISE_GAP + 20.0) * (CRUISE_GAP + 20.0), None);
+    for c in cars {
+        let d = c.pos - pos;
+        let d2 = d.x * d.x + d.z * d.z;
+        if d2 < nearest.0 && 0.0 < d.x * u.x + d.z * u.z {
+            let k = (u.x * c.z_row.x + u.z * c.z_row.z).abs();
+            if (d.z * u.x - d.x * u.z).abs() < lane_half + k * c.extents.0 + (1.0 - k) * c.extents.1 {
+                nearest = (d2, Some(c));
+            }
+        }
+    }
+    if let (_, Some(c)) = nearest {
+        let (p, d) = project(c.pos - u * (c.extents.1 + length + CRUISE_GAP));
+        speed = if c.z_row.dot(z_row) < 0.0 { 0.0 } else { c.vel.length() };
+        goal = CruiseGoal { point: p, dir: d, speed };
+    }
+    goal
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -508,6 +654,27 @@ mod tests {
         assert!(alongside(Vec3::ZERO, v, Vec3::new(2.0, 0.0, -1.0), tv, false));
         assert!(!alongside(Vec3::ZERO, v, Vec3::new(2.0, 0.0, -10.0), tv, false));
         assert!(!alongside(Vec3::ZERO, v * 0.5, Vec3::new(2.0, 0.0, -1.0), v * 0.5, false));
+    }
+
+    #[test]
+    fn cruise_on_atlanta() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../out/assets/city/atlanta/atlanta_city.aib");
+        let Ok(g) = RoadGraph::load(path) else { return };
+        // A long edge without a stop at its end: from its start the goal lies 7.5 m along it at 45 mph.
+        let lane = (0..g.edges.len() as u16).find(|&e| 50.0 < g.edges[e as usize].length() && g.vertices[g.edges[e as usize].to as usize].flags & 1 == 0).unwrap();
+        let start = g.vertices[g.edges[lane as usize].from as usize].position;
+        let goal = cruise_goal(&g, lane, start, Vec3::Z, 1.0, 2.5, &[]);
+        assert!(((goal.point - start).length() - 7.5).abs() < 1.0, "{:?}", goal);
+        assert!((goal.speed - 45.0 * 0.44704).abs() < 1e-4);
+        // A car 10 m ahead in the lane facing the same way at 5 m/s: the goal drops behind it at its speed.
+        let ahead = g.edge_point(lane, g.nearest_t(lane, start + (goal.point - start).normalize() * 10.0));
+        let car = Neighbour { pos: ahead, z_row: Vec3::Z, extents: (1.0, 2.0), vel: Vec3::new(5.0, 0.0, 0.0) };
+        let goal = cruise_goal(&g, lane, start, Vec3::Z, 1.0, 2.5, &[car]);
+        assert!((goal.speed - 5.0).abs() < 1e-4 && (goal.point - start).length() < 10.0, "{:?}", goal);
+        // The lane pick: the start's own road edge, and a route-hop pick toward a far point.
+        assert!(cruise_lane_nearest(&g, start).is_some());
+        let far = g.vertices[g.edges[g.edges.len() / 2].from as usize].position;
+        assert!(cruise_lane_toward(&g, start, far).is_some());
     }
 
     #[test]

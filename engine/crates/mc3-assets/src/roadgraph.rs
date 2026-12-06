@@ -31,7 +31,7 @@ pub struct GraphEdge {
     pub from: u16,
     /// +0x02 end vertex
     pub to: u16,
-    /// +0x04 a speed-like value (freeways 290, roads ~201, turns lower; no reader traced), +0x06 (0 everywhere)
+    /// +0x04 the speed in 0.1 m/s (traffic, the cop cruise), +0x06 (0 everywhere)
     pub unknown_04: [u16; 2],
     /// +0x08 curve length in decimetres (signed; metres = value * 0.1)
     pub length_dm: i16,
@@ -619,6 +619,21 @@ impl RoadGraph {
         let v0 = &self.vertices[e.from as usize];
         let c = v0.tangent * e.length();
         t * (t * (t * a + b) + c) + v0.position
+    }
+
+    /// The x-z tangent of an edge's curve at parameter t (FUN_005020E0): dp/dt = (3a t + 2b) t + c with y = 0, not
+    /// normalised.
+    pub fn edge_direction(&self, edge: u16, t: f32) -> Vec3 {
+        let (a, b) = self.edge_coefficients(edge);
+        let e = &self.edges[edge as usize];
+        let c = self.vertices[e.from as usize].tangent * e.length();
+        let d = t * 3.0 * (t * a + (b + b) / 3.0) + c;
+        Vec3::new(d.x, 0.0, d.z)
+    }
+
+    /// The edge's speed value (+0x04, signed): the cop cruise (FUN_0040D140) reads it as `value · 0.1 + 1.34112` m/s.
+    pub fn edge_speed(&self, edge: u16) -> i16 {
+        self.edges[edge as usize].unknown_04[0] as i16
     }
 
     /// Curve parameter of the point on an edge nearest to `p` (FUN_005021D8): a sweep in steps of 10 m worth of t,
