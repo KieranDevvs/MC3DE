@@ -79,6 +79,8 @@ public sealed class FlashRaster
                 case 1: DrawShape(c.Address, w, chain); break;
                 case 2: DrawSprite(c.Address, last ? -1 : 0, w, chain, nesting + 1); break;
                 case 6: DrawText(c.Address, w, chain); break;
+                case 3: DrawButton(c.Address, w, chain); break;
+                case 7: DrawEditText(c.Address, w, chain); break;
             }
         }
     }
@@ -204,6 +206,116 @@ public sealed class FlashRaster
                     break;
                 }
             }
+        }
+    }
+
+    /// <summary>A button (kind 3; draw vt+0x0C FUN_0020FF18) in its up state: each 0x28-byte record (count u8 +0x09,
+    /// array +0x0C) whose state byte +0x00 has bit 0 (1 up, 2 over, 4 down) draws its character (+0x24, a pointer) with
+    /// its matrix (+0x04, six floats) before the instance's and its colour transform (+0x1C) before the instance's.</summary>
+    private void DrawButton(uint button, float[] world, List<byte[]> cxs)
+    {
+        var p = _pack;
+        uint recs = p.U32(button + 0x0C);
+        for (int i = 0; i < p.U8(button + 9); i++)
+        {
+            uint r = recs + (uint)(0x28 * i);
+            if ((p.U8(r) & 1) == 0 || !_byAddress.TryGetValue(p.U32(r + 0x24), out var c)) continue;
+            var w = Mul(world, [p.F32(r + 4), p.F32(r + 8), p.F32(r + 12), p.F32(r + 16), p.F32(r + 20), p.F32(r + 24)]);
+            List<byte[]> chain = [p.Bytes(r + 0x1C, 8).ToArray(), .. cxs];
+            switch (c.Kind)
+            {
+                case 1: DrawShape(c.Address, w, chain); break;
+                case 2: DrawSprite(c.Address, 0, w, chain, 1); break;
+                case 6: DrawText(c.Address, w, chain); break;
+                case 7: DrawEditText(c.Address, w, chain); break;
+            }
+        }
+    }
+
+    /// <summary>FUN_00210B10: a character code's glyph index: the 128-byte map at font +0x18 below 0x80, else its position
+    /// in the u16 code list +0x10 (count s16 +0x08), else 0.</summary>
+    private int GlyphIndex(uint font, int code)
+    {
+        var p = _pack;
+        if (code < 0x80) return p.U8(font + 0x18 + (uint)code);
+        uint list = p.U32(font + 0x10);
+        for (int i = 0; i < p.S16(font + 8); i++)
+            if (p.U16(list + (uint)(2 * i)) == code) return i;
+        return 0;
+    }
+
+    /// <summary>FUN_00210B70: one UTF-8 code (1 to 3 bytes; other lead bytes give a space).</summary>
+    private static int NextCode(byte[] s, ref int i)
+    {
+        int b = s[i++];
+        if (b < 0x80) return b;
+        if ((byte)(b + 0x40) < 0x20 && i < s.Length) return (s[i++] & 0x3F) | (b & 0x1F) << 6;
+        if ((byte)(b + 0x20) < 0x10 && i + 1 < s.Length) { int c = s[i++], d = s[i++]; return (d & 0x3F) | (b & 0xF) << 12 | (c & 0x3F) << 6; }
+        return 0x20;
+    }
+
+    /// <summary>Edit text (kind 7; draw vt+0x0C FUN_00210D80) with its initial text (+0x08; the variable +0x0C and the
+    /// instance's run-time text need ActionScript): font id u16 +0x18, height u16 +0x1A (scale height / 20480), colour
+    /// +0x14, leading s16 +0x12, the width +0x1C and the alignment byte +0x2C (0 left, 1 right, 2 centre, 3 justify), all
+    /// in the font's em units. Lines (FUN_00210C18) skip leading spaces and CR (13), break at the last space before the
+    /// width is passed (or before the overflowing character) or at CR (13); the first baseline is the font's ascent s16
+    /// +0x9A and each line adds ascent + descent (+0x9C) + leading; advances are the font's u16 table +0x14 (800 without
+    /// one). Glyphs come from the page of the height (as static text).</summary>
+    private void DrawEditText(uint edit, float[] world, List<byte[]> cxs)
+    {
+        var p = _pack;
+        uint textPtr = p.U32(edit + 8);
+        if (textPtr == 0 || !_byId.TryGetValue(p.U16(edit + 0x18), out var fc) || fc.Kind != 5) return;
+        uint font = fc.Address;
+        var bytes = new List<byte>();
+        for (uint a = textPtr; p.U8(a) != 0 && bytes.Count < 4096; a++) bytes.Add(p.U8(a));
+        var s = bytes.ToArray();
+        int height = p.U16(edit + 0x1A), width = (int)p.U32(edit + 0x1C), align = p.U8(edit + 0x2C);
+        float scale = height / 20480f;
+        uint page = p.FontPage(font, height), advances = p.U32(font + 0x14);
+        int Advance(int g) => advances == 0 ? 800 : p.U16(advances + (uint)(2 * g));
+        uint color = Transform(p.U32(edit + 0x14), cxs);
+        int ascent = p.S16(font + 0x9A), step = ascent + p.S16(font + 0x9C) + p.S16(edit + 0x12);
+        int y = ascent, pos = 0;
+        for (int guard = 0; guard < 256 && pos < s.Length && s[pos] != 0; guard++)
+        {
+            // FUN_00210C18: measure the line.
+            int i = pos;
+            while (i < s.Length && (s[i] == ' ' || s[i] == '\r')) i++;
+            int count = 0, lineW = 0, atSpace = 0, n = 0;
+            bool last = false;
+            if (i < s.Length && s[i] != '\r')
+            {
+                int j = i, wsum = 0;
+                while (true)
+                {
+                    int before = wsum;
+                    bool space = s[j] == ' ';
+                    n++;
+                    if (space) { count = n; atSpace = before; }
+                    wsum += Advance(GlyphIndex(font, NextCode(s, ref j)));
+                    if (width < wsum)
+                    {
+                        if (atSpace == 0) { count = n - 1; lineW = before; }
+                        else lineW = atSpace;
+                        break;
+                    }
+                    if (j >= s.Length || s[j] == '\r') { count = n; lineW = wsum; last = true; break; }
+                }
+            }
+            else last = true;
+            if (lineW == 0 && count == 0) break;
+            int off = align switch { 1 => width - lineW, 2 => (width - lineW) >> 1, _ => 0 };
+            int extra = align == 3 && !last && count > 1 ? (width - lineW) / (count - 1) : 0;
+            pos = i;
+            int x = 0;
+            for (int k = 0; k < count && pos < s.Length; k++)
+            {
+                int g = GlyphIndex(font, NextCode(s, ref pos));
+                if (page != 0) Glyph(page, g, x + off, y, scale, world, color);
+                x += Advance(g) + extra;
+            }
+            y += step;
         }
     }
 

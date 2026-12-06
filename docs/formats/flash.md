@@ -119,6 +119,27 @@ logo.
   strip, UVs = texel / 128 + 1/256) at (x, y), and x += advance · 1024 / height; without one the vector outline is drawn
   (FUN_00210480); 0 ends; other values are skipped.
 
+## Edit text and buttons (kinds 7 / 3)
+
+- Edit text (draw FUN_00210D80): +0x08 the initial text (UTF-8, FUN_00210B70: 1..3-byte codes, other lead bytes a
+  space), +0x0C a variable name (when set and defined, its value as text, FUN_0020DD68 / FUN_0020E800), the instance's
+  run-time text +0x40 overrides both; +0x10 u16 (2 when there is initial text), +0x12 s16 the leading, +0x14 the colour
+  (the instance's +0x44 RGB replaces it unless white), +0x18 u16 the font id, +0x1A u16 the height (twips), +0x1C the
+  width and +0x2C the alignment (0 left, 1 right, 2 centre, 3 justify; justify spreads the spare width over the gaps
+  except on a paragraph's last line), widths in the font's em units. A character's glyph (FUN_00210B10): the font's
+  128-byte map +0x18 below 0x80, else its position in the u16 code list +0x10 (count s16 +0x08), else 0; its advance
+  the font's u16 table +0x14 (800 without one). Lines (FUN_00210C18) skip leading spaces and CRs and break at the last
+  space before the width is passed (or before the overflowing character) or at a CR; the first baseline is the font's
+  ascent (s16 +0x9A) and each line adds ascent + descent (+0x9C) + leading. Glyphs draw from the page of the height as
+  for static text. In the shipped packs most edit texts are empty or a single placeholder (` `, `-`): the screens fill
+  them at run time.
+- Button (draw FUN_0020FF18): +0x09 u8 the record count, +0x0C 0x28-byte records {u8 states (1 up, 2 over, 4 down),
+  +0x04 six floats (the matrix, composed before the instance's, FUN_0020E180), +0x1C the colour transform (concatenated
+  with the instance's, FUN_0020E2D8), +0x24 → the character, drawn through its vt+0x0C}; the draw state 3 selects bit 4
+  (down), 2 bit 2 (over), else bit 1 (up). +0x0A u8 the condition count, +0x10 8-byte conditions {u16 transition bits
+  (1, 2, 4, 8 by the state change, FUN_0020FCA8) with the key code in bits 9..15, +0x04 → the ActionScript run on that
+  transition (FUN_00211720 `Action`)}; FUN_0020FDA0 fires the key conditions on key presses (DAT_0070F1D4).
+
 ## Fill types and previews
 
 The fill style's +0x00 byte uses SWF's fill codes: 0x00 solid, 0x10 linear gradient, 0x41 clipped bitmap (bit 0
@@ -132,10 +153,12 @@ an alpha add of −232 over 13 frames.
 `sprite_<id>.png` (each sprite the root places, at the origin and at its last frame, nested sprites at theirs).
 `legal_en`'s screen sprite renders the black backdrop, the dark-red tile grid fading in, the title logo and the R★
 mark and the legal text. Preview-only choices (not traced): nearest texel sampling, colour transforms applied
-innermost first, no clip depths, no buttons, no edit text and no vector glyph outlines.
+innermost first, buttons in their up state, edit text with its initial text only, no clip depths and no vector glyph
+outlines. The static text matrix is composed before the instance's (FUN_0020E180's operand order there puts the
+instance's first; every shipped static-text matrix checked so far is a translation, not confirmed).
 
 ## Not yet traced
 
-The button class (kind 3), edit text (kind 7), the sprite instance's display list and timeline, the
+The sprite instance's display list and timeline, the
 ActionScript interpreter and the native functions the movies call (e.g. `StartTransitionOut`), and the screen
 scale DAT_0070F1B0 / B4.
