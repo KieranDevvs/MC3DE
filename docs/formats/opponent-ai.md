@@ -280,8 +280,10 @@ goal): enter sets the lead +0x14 = 1, or with flag 0x10 a random 5..15 m (the si
 its heading h = its velocity normalised, or its −z row below 1 m/s; u = the unit xz direction to it, d = the xz
 distance) by the flags +8 from state 7:
 - 0x60 (when within √200 m): below 10 m/s for a player target audio event 0x25, else 0x26 (for path type 1 only).
-- 0x114 (0x100 a player, 0x10 random lead, 4): the goal is t + h·lead/2 with the side handling of the tail of
-  FUN_0040A5B0 (speed 0.1 and the cop's speed as the floor, or with 0x100 / 4 a side offset).
+- 0x114 (0x100 a player, 0x10 random lead, 4): g = t + h·lead/2; the side term k = −(h · the cop's forward), or
+  +(h · forward) when (h.z·u.x − h.x·u.z) > 0; p = (h.z, 0, −h.x). When the target comes toward the cop (h · u < 0):
+  with 4 speed 0; else with 0x100 speed 0 and g += 2·k·p; else speed 0.1 with the target's speed as the floor. When it
+  moves away: g += 2·k·p, speed 1. Then g += h·50 (without 0x10) or h·lead/2 again (with it); the direction is h.
 - 8: FUN_00415438(…, 0) — a cut-off point; with the race's behaviour 1 goal available (path type 3), the goal is
   t + 10·n + 3·s (n the unit direction from the cop to that goal, s its perpendicular on the target's side), speed 1,
   floor 111.76 m/s; +0x10 = not FUN_00415438.
@@ -290,7 +292,7 @@ distance) by the flags +8 from state 7:
   against it (u · h < −0.1: 0).
 - otherwise: only when the cop is ahead-facing the target (−h · forward < −0.1), the behaviour 5 lead (t led along h
   by its speed, 5 % sideways), speed min(1, distance / 5).
-Still open for the pursuit: the session's cop flag, and the side handling of 0x114; not ported (GU-63).
+Still open for the pursuit: the session's cop flag; not ported (GU-63).
 
 Pursuit helpers (the cops are listed at 0x7141E8, count DAT_00618B50; DAT_00618B54 = 3 cops per target; the wanted
 table 0x6D4F50, count DAT_00618B58):
