@@ -81,6 +81,73 @@ Racer fields:
   - the points, from + P(i/11) + (0, 0.5, 0);
   - optionally the tangents, normalise(3s² a + 2s b).
 
+## Obstacle avoidance (FUN_00406028 / FUN_00404FE8, traced 2026-12-06)
+
+Racer fields: +0x88 the car bound's radius, +0x8C its square, +0x90 half its width, +0x94 half its length (the
+bound's AABB, FUN_0025D950 at 0x402D14); +0x10 the racer's own grid object (vtable at +0x1C); +0xDC the velocity,
++0xE8 its length, +0xEC the smoothed heading; +0x104 the curve's 12 points and +0x194 its 12 unit directions
+(FUN_00418870); +0x224 / +0x228 the candidates (≤ 24) and +0x288 their times; +0x2E8 / +0x2EC the obstacles (≤ 9)
+and +0x34C their times; +0x3AC / +0x3B0 / +0x410 a truck's two boxes. Grid objects (traffic.md "Other grid objects"):
+vt+0x0C the matrix (rows +0x18.. the z row, +0x24 the position), vt+0x10 the velocity, vt+0x14 the radius (writing
+half width, half length), vt+0x18 a radius, vt+0x20 the type (0 a player, 2 a traffic car, 4 skipped, 5 a train).
+
+**Collection FUN_00406028** (each racer update in mode 0, after the goal copy):
+- Sweep S = (+0xE8 + 1) · 2 (DAT_00618B84) · the heading +0x194 (the curve's first direction); with |S| < 1 nothing.
+  The sweep length L = clamp(|S|, 20, 80), unit s = S / |S|; the origin F = the car position − z row · +0x94 (the
+  front); G = the goal (path +0xA8).
+- The grid DAT_0061B164 (FUN_004FEAC0, set up by FUN_004FEB48 from 0x1BDB48 with the city root's (DAT_00615B40)
+  +0x250 / +0x25C box clamped to +0x238 / +0x244, then grown by 20 m along its diagonal): +0 columns, +4 rows, +8
+  cells, +0xC / +0x10 the minimum x / z, +0x14 / +0x18 the maximum, +0x1C the cell heads; a position's cell
+  (FUN_004FEE50) is trunc((x − min x) / 20) + columns · trunc((z − min z) / 20), 0xFFFF outside.
+- Candidates: the 3 × 3 cells (FUN_004FF5B0: the racer's cell ± 1, shifted toward the heading's sign by ±0.5) of the
+  grid DAT_0061B164, skipping the racer itself, the cop path's target (path vt+0x30) and type 4, kept when
+  FUN_004FE270(L, 10, obj, F, s, +0xDC) holds; at most 24.
+- FUN_00406E78 merges overlapping candidates (FUN_00406760 with margin 1: centres within the summed vt+0x18 radii + 2,
+  then the box overlap FUN_0023D898 on the boxes grown by 2·margin) into one box object (0x6D5290, FUN_00406968:
+  the union of the boxes in the frame of the car's heading).
+- With two or more, they are sorted by distance from the car (FUN_00430DA0 with FUN_00405F20), and at most 10 kept.
+- Obstacles: for each candidate (position c, velocity u) with |G − c| ≥ 4: with r = +0xDC − u, it is considered when
+  r · +0xDC ≥ −0.1 and |F − c| ≤ 2·|r|. Then t from FUN_004FE270(L, +0x90 + 0.4 (DAT_00618B7C), obj, F, s, +0xDC,
+  &t). Without the navigator's flag (spline +0xF8, set each frame by FUN_0040A2F8) the test must hit; with it the
+  test's result is ignored and the object's point at t (c + t·u) must lie within its vt+0x14 radius + 1 of the
+  curve (|FUN_00404E78| ≤ r + 1). A type-2 traffic car with a trailer (+0xF8) whose z row is within 0.4 of
+  perpendicular to s becomes two boxes once (FUN_00407258: the cab (vt+0x14 half width, 3.95) 2.3 m back, the trailer
+  (vt+0x14 half width, 2.6) at its bound's centre + 0.1 up); otherwise the object itself is added with its t. At
+  most 9 obstacles.
+
+**Sweep test FUN_004FE270(L, w, obj, P, s, v, &t)** (in the plane): c = |s · obj.z| clamped to [0, 1], k = √(1 − c²);
+(r, hw, hl) = obj vt+0x14; e = c·hl + k·hw (the box's extent along s); d = obj.pos − P; closing speed u = (v · d −
+obj.v · d) / |d|; none when u ≤ 0. t = clamp((|d| − 2.5) / u, 0, 1); d' = d + t·obj.v (x / z); none when |d'.y| > 5
+or d'·s < 1 − e; hit when |d'| ≤ e + L and |d'.z·s.x − d'.x·s.z| ≤ w + c·hw + k·hl.
+
+**Corners FUN_004FE670(t, w, obj, s, A, B, C, D)**: with c, k, hw, hl as above, a = (c·hl + k·hw)·s and b = (w + c·hw
++ k·hl)·n, n = (−s.z, 0, s.x); from the position at t (position + t·velocity): A = −a − b, B = +a − b (the −n side,
+near and far), C = −a + b, D = +a + b (the +n side).
+
+**Goal choice FUN_00404FE8** (when there are obstacles): for each obstacle i, the corners with the curve direction
+at the obstacle's nearest curve point (FUN_00404B48) and margin +0x90 + 0.3 (DAT_00618B78) into the tables
+0x6D50A8 / 0x6D5120 / 0x6D5198 / 0x6D5210 (two per side); FUN_00404BD8 (−n side) / FUN_00404D28 (+n side)
+replace a side's near point by its far point when the near point is within 1 m of the car, behind the car along
+the car → far direction u, or on the wrong side of that line (u × (near − car) < 0.1, resp. > −0.1); a far point then
+within √3 of the car is first moved to the car + 3 · the heading. Then, best = FLT_MAX, for each obstacle i and side
+(0 left, 1 right): the side's near point p and far point q; skipped unless p is ahead (heading · (p − car) > 0) and
+q is more than 3 m away. Penalties: the spline's wall distance below 2 (DAT_00618B8C) · 0.5 (DAT_00618B88) and the
+curve offset FUN_00404E78(p) beyond 1 (DAT_00618B94) · 0.5 (DAT_00618B90). If p is on the far side of the curve
+(by the curve direction at its nearest point) and the straight segment car → that curve point is clear
+(FUN_004076D8 with width +0x90 + 0.4), p is replaced by that curve point. Then, if the segment car → p is clear (the
+other obstacles, FUN_004076D8), FUN_00405888 scores the route from p.
+- **FUN_00405888(cost, racer, from, dir, i, p, q, left)**: skipped when p is behind dir; d = unit(p − from) (dir
+  when tiny, FUN_00404AB8); cost += |dir × d| (the turn); stop when cost exceeds best. When the segment p → the goal
+  is blocked (FUN_004076D8) and the recursion depth DAT_006D547C ≤ 3, it recurses through the later obstacles j > i
+  ahead of p on the same side pairs (the per-pair clear flags 0x6D5488 cache the tests: bits 1 / 2 / 4 for the left
+  pass, 0x10 / 0x20 / 0x40 for the right); otherwise cost += |d × unit(goal − q)| (+ 1 when blocked) and, when
+  below best, best = cost and the chosen point = the first p (0x6D5078).
+- With a chosen point, the goal (racer +0x98) becomes it and its direction (+0xA4) the curve direction at its
+  nearest curve point.
+
+**Segment test FUN_004076D8(w, racer, A, B, skip)**: the first obstacle (other than `skip`) for which
+FUN_004FE270(|B − A|, w, obj, A, unit(B − A), racer +0xDC) holds, else none.
+
 ## Racer creation and path classes (FUN_00402700)
 
 FUN_00402700(racer, slot, record) builds the vehicle record (FUN_004161F0 / FUN_00416250), places the car
