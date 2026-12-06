@@ -312,8 +312,12 @@ FUN_003F7F30, +0x140 won FUN_003F83C8, +0xF0 FUN_003F84F0 (the next checkpoint),
 The roam / hookman_cruise / follow class (0x6303A0) overrides only +0x8, +0x30 (FUN_003EC9F8), +0x3C
 (FUN_003EC9D8) and +0xEC (FUN_003ECA18), and those three just call the base race's FUN_003DEAB8 / FUN_003DE5C8 /
 FUN_003D2CF0 (the base vtable 0x62FCE8, FUN_003D1EB0); its slots past +0x13C are the race state's vtable 0x6304D8.
-So these three types have no race-class behaviour of their own; following a car and the hookman live elsewhere
-(traced 2026-12-06).
+So these three types have no race-class behaviour of their own (traced 2026-12-06). `FollowMaxDistance` is race
++0x688 and `FollowCountdown` +0x68C (the parser at 0x3D4EF4 / 0x3D4F24; also set at 0x3D27D0 and 0x3D3D14). The only
+reader of either is FUN_003E8A64 in the find_hook class's range: per racer, when the race linked at +0x1330 + 4·i is
+of type 1, the racer's path gets +0x1DC = FollowMaxDistance² and +0x1E0 = 7.5, then a path mode (FUN_003FE710 0 /
+2, or with FUN_003FE728 a 5 m point from the session's table). `FollowCountdown` is never read. Following a car is
+part of the career's find-the-hook cruising (X-13), not of the follow race class.
 
 Types 12 `survival`, 14 `keepaway` and 19 `last_man_out` build no race object (the switch has no case). The other
 constructors start from FUN_003D1EB0(race, type). The port's races run the checkpoint behaviour; the shipped `.rac`
