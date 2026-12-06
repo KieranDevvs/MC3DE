@@ -262,6 +262,30 @@ FUN_005509B8. Storage: world +0x12F0, 0xA0 bytes per car (DAT_006E0174 cars), fi
 +0x50, up to 20 floats each, all preset to 120.0. When a level-100 line has fewer values than `count` and its last
 value is not 120, the first 0x50 bytes are copied over the second set before the remaining values are filled.
 
+**Autocross target time and personal best (traced 2026-12-06, not ported; GU-58).** The autocross class (vtable
+0x630628, constructor FUN_003F1B28) starts with target time +0x12E0 = 999.0 and personal best +0x12E4 = 0.
+- FUN_003F23A8 (reset): in a single-player session (DAT_00619B00 = 1, DAT_0061B1E0 +0x28 = 1) +0x12E4 = the
+  profile value under key format 0x661C33 with the race id +0x12B4 (vt+0x34 has / vt+0x30 get), else 0; the split
+  lists +0x1398.. (8 × 20 floats, 0x50 apart) are reset to −1.
+- FUN_003F2D28 (the target, with +0x12E8 = −1, +0x12ED = 0): for each opponent slot j < +0x12F4:
+  - car c = session slot j's car (FUN_004BE838: session +0x274 + 0x2C·j; negative → the session's car name
+    +0x120 + 0xDF resolved, FUN_004AF820 → FUN_004B2A90);
+  - skill p = the slot's byte +0x29C (FUN_004BE870) when its flag +0x278 (FUN_004BE900) is set, else
+    rand() % 101 on the simulation stream DAT_006D5550;
+  - one more draw r = (rand() & 0x7FFF) / 32768;
+  - for each split k < +0x24: t_k = (lo_k + (hi_k − lo_k) · p / 100 + (k / n) · (r − 0.5)) · s. Here lo / hi are car
+    c's `.autox` sets (world +0x12F0, 0xA0 per car, the second at +0x50), n = +0x24, and s = 1.1 when session +8 = 2,
+    else 1.05;
+  - the slot's times go to +0x12F8 + 0x5C·j. The smallest last split becomes the target +0x12E0, its slot +0x12E8
+    and its splits +0x12FC.
+  - Then every other slot's splits are scaled by 1 + 0.01 · (the number of slots with a smaller last split).
+- FUN_003F24C0 (a racer's lap): the lap time = clock − lap start (+0x18 of the racer's 0xA4 record at +0x98); it
+  updates the best lap (+0x24) and, when it beats the stored splits or FUN_0035CB18 holds, copies the current
+  splits into +0x12FC (outside session type 2). The personal best +0x12E4 takes a lap below it in a one-player
+  race.
+- Open: the session's opponent slots are filled by the frontend (not ported), and the race's +0x12F4 (slot count)
+  writer is not traced.
+
 ## `.reset` (FUN_003D59E0, `tune/city/<city>.reset`)
 
 ```

@@ -416,7 +416,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       Resolved 2026-12-06: racer +4 (the time-bonus flag the timer's flash reads) is cleared at the start of each race
       update (FUN_003F4AC0 → FUN_003DD108), a one-frame pulse, which `Racer::bonuses` (each bonus restarts the flash
       once) reproduces. Interim: the clock's tag (13) and autocross (21) values and
-      labels are not drawn (the flash clock adds the race state's step +0x10, FUN_003ECB40: the clock's dt, 0 when
+      labels are not drawn (autocross traced 2026-12-06, race.md "Autocross target time": the target is generated
+      from the `.autox` tables and the session's opponent slots, which need the unported session and the
+      autocross class; tag needs race +0x12DC / +0x12C4 from the unported tag class) (the flash clock adds the race state's step +0x10, FUN_003ECB40: the clock's dt, 0 when
       paused, as ported 2026-12-06)
 - [ ] GU-61 HUD splashes (`hud.rs` `Splashes`, U-05): the splash manager, animation and image draw are traced (hud.md
       "Splashes") and the countdown images (3 / 2 / 1 / GO) ported. Interim: the channel is replayed from the
