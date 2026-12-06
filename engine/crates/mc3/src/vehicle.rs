@@ -1432,12 +1432,15 @@ impl Car {
         self.place_on_ground(world, at, heading);
         self.start_line = None;
         self.finish_steer = None;
+        // FUN_002DC140: the burnout state +0x14E (and +0x14F) and amount +0x150 back to 0.
+        self.burn_state = 0;
         if let Some(sim) = &mut self.sim {
             sim.engine.reset();
             sim.car_reset();
         }
         if let Some(a) = &mut self.arcade {
             a.reset();
+            a.burnout = 0.0;
         }
         if let Some(n) = &mut self.nitro {
             let charges = n.charges;

@@ -660,6 +660,8 @@ impl CarSim {
     /// tune's (FUN_002DDB98(car, tune +0x18), dropping the arcade lean shift) and the aero scale (car +8 → +4) 1.
     pub fn car_reset(&mut self) {
         self.airtime = 0.0;
+        // +0x158, the time parked.
+        self.idle_time = 0.0;
         self.cog -= Vec3::X * self.com_lean_shift;
         self.com_lean_shift = 0.0;
         self.aero_scale = 1.0;
