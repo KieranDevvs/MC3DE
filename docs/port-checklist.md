@@ -487,8 +487,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       ported (traced 2026-12-06: the corner speed discards their limit; the goal record's +0x20 / +0x24 braking
       limit comes from the second spline instead, below — with it, opponent 0's Bucktown speeds fall from max 46.3 /
       p90 43.3 / median 36.3 m/s to 42.7 / 38.9 / 27.7 over the first ~320 s; it now stalls instead after hitting
-      something at 34 m/s at (−162, 402) on the start straight, held at full throttle as the stuck reactions are not
-      ported, untraced), the second spline +0xB04 and its braking cap are ported (FUN_00408FE0 / FUN_005AEA98 / FUN_004092B8 /
+      a sidewalk tree at 34 m/s at (−162, 402) on the start straight (a player car driven along x = −162 from z = 470
+      stops against its trunk at (−161.5, 402.1)), the same class as the tree stalls below; the stall respawn stays
+      held there for the rest of the run because the idle simulated player at the start (−153, 208) is within 150 m
+      of the racer's next waypoint (FUN_0040E2B8, as ported)), the second spline +0xB04 and its braking cap are ported (FUN_00408FE0 / FUN_005AEA98 / FUN_004092B8 /
       FUN_005B3C40 / FUN_00404648, `spline::second_start`, `ai_driver::brake_speed`, 2026-12-06), with the corridor's orientation (FUN_005AB120 → FUN_005A9780 / FUN_005A9600: the
       first edge swapped onto the funnel's side, resolved 2026-12-06; without it the funnel found no corner); vt+0x90 (FUN_005B0DC0, the no-plan goal) is not ported; the side push from
       nearby cars is ported (FUN_003FB968 / FUN_00409640 / FUN_004092B8 / FUN_005B3D50 / corridor vt+0x7C FUN_005B0900,
