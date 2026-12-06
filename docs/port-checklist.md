@@ -1139,8 +1139,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the intro cutscene for the racer count; checkpoint passing (ordered / unordered tests, the hit test, pass,
       laps, finish) is traced and ported (`mc3::race`, race.md "Checkpoint passing"); the timed races' clock (time bonus
       per checkpoint, the countdown and the time-out) is ported; the checkpoint respawn point (a `RespawnAllowed` checkpoint, every
-      shipped one, stores car +0x80 / +0x8C, used by the engine's reset) is ported; the game's in-play reset trigger
-      is not traced (the player reset FUN_00513758 is only reachable through player vtable +0x24); the checkpoint markers' fade states and flare
+      shipped one, stores car +0x80 / +0x8C, used by the engine's reset) is ported; the player reset FUN_00513758 (player
+      vtable 0x634AC8 at object +0xC, slot +0x24) is called only by the race-start placements FUN_003DD5F0 /
+      FUN_003E1F88 (each player moved to its grid matrix, reset, then given back its matrix and gear) and by the
+      all-players reset FUN_0051A618 (from 0x1A3B64): a search of every `lw +0xC` / `lw +0x24` / `jalr` call site (16)
+      finds no other caller, so MC3 has no in-play reset trigger for the player (2026-12-06); the checkpoint markers' fade states and flare
       models, ground discs and arrow icon are ported (`markers.rs`; smoke, the icon's UV
       scroll and the occluder tests open, GU-48); the HUD and positions are ported (hud.md); the race-type lap overrides are traced (race.md "Laps": the menu byte DAT_00619D84, the setup default 0x6C2DE2,
       FUN_003F24C0 / FUN_003F7640 / FUN_003F8728), not ported; MC3 has no wrong-way warning
