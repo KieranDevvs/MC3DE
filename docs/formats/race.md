@@ -150,7 +150,12 @@ car's matrix position (FUN_0051B808 → +0x34) and the racer records (race +0x98
   cleared) and vtable +0x50 runs, else the racer finishes (+0x0C = time, +0 = 1 at 0x3F38F4, position +0x5D from
   vtable +0x140, vtable +0x6C). The time-out FUN_003DE548 sets +2 = 1, +0x5D = 0, +8 = 0, runs vtable +0x6C and sets
   +0 = 1, so racer +0 is the finished flag either way. Racer reset FUN_003D1590: +0x14 = race laps (+0x664), +8 = race +0x668.
-- Laps (+0x664): `NumOfLaps`, default 1, replaced by DAT_00619D84 when that is non-zero.
+- Laps (+0x664): `NumOfLaps` (the parser FUN_003D49D0 at 0x3D4B64), replaced by the byte DAT_00619D84 (= DAT_00619D78
+  +0x0C) when that is non-zero; its only writer (0x1B49C0) copies byte +23 of a front-end settings record, so it is 0
+  unless a menu sets it. The setup FUN_003D3A68 first sets +0x664 = byte 0x6C2DE2 (the random-race generator's
+  record +0xDA) and +0x668 = 0. Race classes then rewrite it (traced 2026-12-06, not ported): the circuit lap handler
+  FUN_003F24C0 (laps − its argument + 1 at 0x3F25D0), FUN_003F7640 (3 when byte +0x13EE is set, else 0x7FFFFFFF:
+  endless), and FUN_003F8728 (the racer count − 1, kept at +0x12E4, both decremented later: an elimination count).
 - The HUD lap counter (FUN_0027C7A8) shows lap = laps − (remaining − 1).
 - Time bonus (in the pass handler): for "local" timed races (FUN_003F33D0: types 5 and 8) FUN_003F4B40 shows the
   checkpoint's `d` (+0x00) as `%i` and, while the racer has not finished, sets the racer's time +8 = d; for "global"

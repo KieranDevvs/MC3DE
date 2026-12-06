@@ -1736,13 +1736,13 @@ impl Game {
                 };
                 // A cop record in its watch state (path state 1, FUN_003FA660) runs no route update and stays put; the
                 // pursuit states (FUN_00411570) are not ported (GU-63).
-                let ai = if held || o.cop || o.progress.racer.finished.is_some() { None } else { o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT) };
+                // FUN_00403450 step 1: below the kill height (the routing grid's min y, DAT_0061B170 +0x58 → +4, minus
+                // 10) the path's vt+0x40 (the respawn) runs instead of the update (the car gets the held inputs here).
+                let kill = self.ai_graph.as_ref().is_some_and(|g| at.y < g.routing.min.y - 10.0);
+                let ai = if held || kill || o.cop || o.progress.racer.finished.is_some() { None } else { o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT) };
                 // FUN_0040E2B8 / FUN_004193F0: a stalled racer out of the players' sight respawns on its route, the
                 // ground found from 100 m down to −30 m and the car set 1 m above it, placed by FUN_002DD2B8
                 // (`Car::place_on_ground`).
-                // FUN_00403450 step 1: below the kill height (the routing grid's min y, DAT_0061B170 +0x58 → +4, minus
-                // 10) the path's vt+0x40 (the respawn) runs instead of the update.
-                let kill = self.ai_graph.as_ref().is_some_and(|g| at.y < g.routing.min.y - 10.0);
                 if !held {
                     let sp = if kill { o.route.as_ref().and_then(|r| r.respawn_point()) } else { o.route.as_mut().and_then(|r| r.respawn_check(at, &[player_pos], time)) };
                     if let Some(sp) = sp {
