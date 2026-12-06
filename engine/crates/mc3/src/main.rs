@@ -1596,6 +1596,11 @@ impl Game {
                 log::info!("race {:.2} s: {e:?}", clock.time);
                 // FUN_003F3DC8: a `RespawnAllowed` checkpoint moves the player's respawn point there (car +0x80 =
                 // the checkpoint position +0x110, +0x8C = (0, the car's "zxy" yaw, 0)).
+                // FUN_003F4B40: a time bonus for the (unfinished) local player queues splash 8 with `%i` / `+%i`.
+                if let race::Event::TimeBonus { seconds, global } = e {
+                    let text = if global { format!("+{seconds}") } else { format!("{seconds}") };
+                    self.splashes.push(hud::SplashEvent { index: 8, at: self.clock, text });
+                }
                 if let race::Event::Checkpoint(k) = e {
                     if progress.respawn_allowed.get(k).copied().unwrap_or(true) {
                         car.respawn = Some((progress.checkpoints[k].position, car.yaw_zxy(world)));
@@ -2674,11 +2679,15 @@ impl App {
             for k in hud::splash_sounds(&self.game.splashes, &self.game.splash_anims, self.game.splash_sound_clock, now) {
                 // Splash 9 / 10: entries 33 / 32, `kAudSfx_MsgYouWin` HUD_YOU_WIN / `kAudSfx_MsgYouLose` HUD_YOU_LOSE.
                 // Splash 15 (`splash_hookman_wide`) has no sound object (FUN_00295830 passes 0).
+                // Splash 8 (the mover): entries 29 / 30, `kAudSfx_MsgTimeAdd` HUD_TIME_ADD_APPEAR / `kAudSfx_MsgTimeLost`
+                // HUD_TIME_ADD_DISAPPEAR.
                 let name = match k {
-                    0..=2 => "Hud_MC3:HUD_COUNTDOWN",
-                    3 => "Hud_MC3:HUD_COUNTDOWN_GO",
-                    9 => "Hud_MC3:HUD_YOU_WIN",
-                    10 => "Hud_MC3:HUD_YOU_LOSE",
+                    (0..=2, 0) => "Hud_MC3:HUD_COUNTDOWN",
+                    (3, 0) => "Hud_MC3:HUD_COUNTDOWN_GO",
+                    (8, 0) => "Hud_MC3:HUD_TIME_ADD_APPEAR",
+                    (8, 1) => "Hud_MC3:HUD_TIME_ADD_DISAPPEAR",
+                    (9, 0) => "Hud_MC3:HUD_YOU_WIN",
+                    (10, 0) => "Hud_MC3:HUD_YOU_LOSE",
                     _ => continue,
                 };
                 sound.play_hud(name);

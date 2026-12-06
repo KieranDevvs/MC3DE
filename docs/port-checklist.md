@@ -427,7 +427,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       play 0.1 s into each splash on the same replayed spans; English `msg_go` only; the result splashes 9 / 10
       (FUN_003F4D10: `rw_1_pl` / `hud_time_up` / `rw_2_pl` / `rw_3_pl` / `rw_gre4_pl`, sounds HUD_YOU_WIN /
       HUD_YOU_LOSE) are drawn, "won" taken as no opponent finished before the player (race vtable +0x140) and the
-      place as the last ranking; the other text splashes (elimination, cops, arrested, lose-the-cops, time changed,
+      place as the last ranking; the time-bonus splash 8 (`splash_time_changed`, the mover animation FUN_00298210) and the lap counter's splash 15 are
+      ported (2026-12-06); the other text splashes (elimination, cops, arrested, lose-the-cops,
       hookman, flags, pickups, …) and the translated-text class are not drawn
 - [ ] GU-63 Cop records in races (`main.rs` `OpponentCar.cop`, AI-03): a `.rac` opponent whose car is of vehicle
       class 9 / 10 (FUN_004B2178) is a cop record (type 2, path class FUN_00411000, vtable 0x6312E0). Ported: it starts

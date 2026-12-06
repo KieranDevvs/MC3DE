@@ -844,6 +844,10 @@ impl RaceText {
 /// `anim.` block of `<name>.hudsplash*`. Each ramp is (start, end, length).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SplashAnim {
+    /// A dynamic text's `BlendColor` (+0x30) RGB; white for the images.
+    pub blend: [f32; 3],
+    /// The mover animation (vtable 0x626740), when the splash has one.
+    pub mover: Option<Mover>,
     pub start_offset: f32,
     pub length: f32,
     pub height: f32,
@@ -857,7 +861,12 @@ impl SplashAnim {
     /// The constructor's values: every ramp (0.1, 1, 1), start offset 0, length 3, height 0.5.
     pub fn load(t: &Tune) -> SplashAnim {
         let ramp = |k: &str| (t.f32(&format!("anim.{k}.StartValue"), 0.1), t.f32(&format!("anim.{k}.EndValue"), 1.0), t.f32(&format!("anim.{k}.AnimLength"), 1.0));
+        let blend = t.get("BlendColor").map(|v| v.iter().map(|x| x.parse().unwrap_or(1.0)).collect::<Vec<f32>>()).map_or([1.0; 3], |v| {
+            [v.first().copied().unwrap_or(1.0), v.get(1).copied().unwrap_or(1.0), v.get(2).copied().unwrap_or(1.0)]
+        });
         SplashAnim {
+            blend,
+            mover: None,
             start_offset: t.f32("anim.AnimStartOffset", 0.0),
             length: t.f32("anim.AnimLength", 3.0),
             height: t.f32("anim.Height", 0.5),
@@ -892,6 +901,50 @@ impl SplashAnim {
     }
 }
 
+/// The mover animation (vtable 0x626740, constructor FUN_00298110, keys FUN_00298658, update FUN_00298210):
+/// `MoveToPositionLength` +0x44, `MoveToTimerLength` +0x48 and the frame-pixel offsets `SrcOffsetX/Y` +0x4C / +0x50,
+/// `DestOffsetX/Y` +0x54 / +0x58 (constructor 0, 1, (350, 0), (−350, 0)); no start offset. The fade and scale are the
+/// standard ramps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mover {
+    pub move_in: f32,
+    pub move_out: f32,
+    pub src: (f32, f32),
+    pub dest: (f32, f32),
+}
+
+impl Mover {
+    pub fn load(t: &Tune) -> Mover {
+        Mover {
+            move_in: t.f32("anim.MoveToPositionLength", 0.0),
+            move_out: t.f32("anim.MoveToTimerLength", 1.0),
+            src: (t.f32("anim.SrcOffsetX", 350.0).trunc(), t.f32("anim.SrcOffsetY", 0.0).trunc()),
+            dest: (t.f32("anim.DestOffsetX", -350.0).trunc(), t.f32("anim.DestOffsetY", 0.0).trunc()),
+        }
+    }
+
+    /// FUN_00298210's position offset at time t of an animation `length` long: while t < move-in, from the source
+    /// offset in by sin(u · π/2); after length − move-out, out to the destination offset by 1 − cos(u · π/2);
+    /// between, none.
+    pub fn offset(&self, t: f32, length: f32) -> (f32, f32) {
+        if t < self.move_in {
+            let u = t / self.move_in;
+            let e = if 0.0 < u { if u < 1.0 { (u * std::f32::consts::FRAC_PI_2).sin() } else { 1.0 } } else { 0.0 };
+            (self.src.0 * (1.0 - e), self.src.1 * (1.0 - e))
+        } else if length - self.move_out < t {
+            let u = (t - (length - self.move_out)) / self.move_out;
+            let e = if 0.0 < u { if u < 1.0 { (u * std::f32::consts::FRAC_PI_2).cos() } else { 0.0 } } else { 1.0 };
+            (self.dest.0 * (1.0 - e), self.dest.1 * (1.0 - e))
+        } else {
+            (0.0, 0.0)
+        }
+    }
+}
+
+/// The text splashes with the mover animation (FUN_00295830): 8 `splash_time_changed` (10 characters, sounds 29 / 30
+/// HUD_TIME_ADD_APPEAR / _DISAPPEAR).
+const SPLASH_MOVERS: [(usize, &str); 1] = [(8, "splash_time_changed")];
+
 /// The splash tunes of the image splashes 0..3 (FUN_00295830).
 const SPLASH_IMAGES: [(&str, &str); 4] = [("msg_1", "splash_start_1"), ("msg_2", "splash_start_2"), ("msg_3", "splash_start_3"), ("msg_go", "splash_start_go")];
 
@@ -919,6 +972,17 @@ pub fn load_splash_anims(tune_dir: &Path) -> Vec<Option<SplashAnim>> {
             anims.resize(k + 1, None);
         }
         anims[k] = load(format!("{tune}.hudsplashdynamictext"));
+    }
+    for (k, tune) in SPLASH_MOVERS {
+        if anims.len() <= k {
+            anims.resize(k + 1, None);
+        }
+        anims[k] = Tune::load(dir.join(format!("{tune}.hudsplashdynamictext"))).ok().map(|t| {
+            let mut a = SplashAnim::load(&t);
+            a.mover = Some(Mover::load(&t));
+            a.start_offset = 0.0;
+            a
+        });
     }
     anims
 }
@@ -968,18 +1032,28 @@ pub fn splash_spans(events: &[SplashEvent], anims: &[Option<SplashAnim>]) -> Vec
     spans
 }
 
-/// The splashes (manager indices) whose sound starts between `before` and `now`: FUN_00297CB0 plays the splash's
-/// sound object once when u = time − start offset first exceeds 0.1 (DAT_00615C3C).
-pub fn splash_sounds(events: &[SplashEvent], anims: &[Option<SplashAnim>], before: f32, now: f32) -> Vec<usize> {
-    splash_spans(events, anims)
-        .into_iter()
-        .filter_map(|(i, start, end)| {
-            let k = events[i].index as usize;
-            let a = anims.get(k)?.as_ref()?;
-            let at = start + a.start_offset + 0.1;
-            (before <= at && at < now && at < end).then_some(k)
-        })
-        .collect()
+/// The splash sounds starting between `before` and `now`, as (manager index, sound 0 / 1). FUN_00297CB0 plays the
+/// splash's sound 0 once when u = time − start offset first exceeds 0.1 (DAT_00615C3C); the mover FUN_00298210
+/// plays sound 0 on its first update (t ≤ the fade-in length / 2) and sound 1 on entering a move phase.
+pub fn splash_sounds(events: &[SplashEvent], anims: &[Option<SplashAnim>], before: f32, now: f32) -> Vec<(usize, u8)> {
+    let mut out = Vec::new();
+    for (i, start, end) in splash_spans(events, anims) {
+        let k = events[i].index as usize;
+        let Some(Some(a)) = anims.get(k) else { continue };
+        let times: Vec<(f32, u8)> = match a.mover {
+            Some(m) => {
+                let second = if 0.0 < m.move_in { start } else { start + (a.length - m.move_out) };
+                vec![(start, 0), (second, 1)]
+            }
+            None => vec![(start + a.start_offset + 0.1, 0)],
+        };
+        for (at, slot) in times {
+            if before <= at && at < now && at < end {
+                out.push((k, slot));
+            }
+        }
+    }
+    out
 }
 
 /// An image splash (hudSplashImage, vtable 0x626878: constructor FUN_00297170, draw FUN_00297260): the texture at
@@ -1004,7 +1078,6 @@ struct Splashes {
     anims: Vec<Option<SplashAnim>>,
     images: Vec<Option<SplashImage>>,
     font: Option<crate::font::Font>,
-    blend: [f32; 3],
 }
 
 impl Splashes {
@@ -1019,11 +1092,7 @@ impl Splashes {
             })
             .collect();
         let font = crate::font::Font::load(ui, device, queue, fonts_dir, "smallspace").map_err(|e| log::warn!("splash font: {e:#}")).ok();
-        let blend = Tune::load(tune_dir.join("hud").join("dynamic").join("splash_player_winlose.hudsplashdynamictext"))
-            .ok()
-            .and_then(|t| t.get("BlendColor").map(|v| v.iter().map(|x| x.parse().unwrap_or(1.0)).collect::<Vec<f32>>()))
-            .map_or([1.0; 3], |v| [v.first().copied().unwrap_or(1.0), v.get(1).copied().unwrap_or(1.0), v.get(2).copied().unwrap_or(1.0)]);
-        Splashes { anims, images, font, blend }
+        Splashes { anims, images, font }
     }
 
     /// Draws the splash on channel 0 whose span (`splash_spans`) holds `now`.
@@ -1034,7 +1103,8 @@ impl Splashes {
         let k = e.index as usize;
         let Some(Some(anim)) = self.anims.get(k) else { return };
         let Some((alpha, scale)) = anim.at(now - start) else { return };
-        let (cx, cy) = (FRAME_W * 0.5, FRAME_H * anim.height);
+        let (ox, oy) = anim.mover.map_or((0.0, 0.0), |m| m.offset(now - start, anim.length));
+        let (cx, cy) = (FRAME_W * 0.5 + ox, FRAME_H * anim.height + oy);
         if let Some(Some(img)) = self.images.get(k) {
             let (hw, hh) = (scale * img.size.0 * 0.5, scale * img.size.1 * 0.5);
             let (x0, y0, x1, y1) = ((cx - hw) as i32 as f32, (cy - hh) as i32 as f32, (cx + hw) as i32 as f32, (cy + hh) as i32 as f32);
@@ -1042,7 +1112,7 @@ impl Splashes {
             out.push(Sprite { texture: img.texture, dst: [x0 * sx, y0 * sy, (x1 - x0) * sx, (y1 - y0) * sy], uv: [0.0, 1.0, 1.0, 0.0], color: [1.0, 1.0, 1.0, a], corners: None, mask: None });
         } else if let Some(font) = &self.font {
             let (w, h) = font.layout_box(&e.text, 0.0, 0.0, scale, [1.0; 4], crate::font::Align::Left, None);
-            let color = text_color([self.blend[0], self.blend[1], self.blend[2], alpha]);
+            let color = text_color([anim.blend[0], anim.blend[1], anim.blend[2], alpha]);
             let start_out = out.len();
             font.layout_box(&e.text, cx - w * 0.5, cy - h * 0.5, scale, color, crate::font::Align::Centre(w - 1.0), Some(&mut *out));
             for s in &mut out[start_out..] {
@@ -1661,8 +1731,24 @@ mod tests {
     }
 
     #[test]
+    fn mover_slides_out_to_the_destination() {
+        // `splash_time_changed`: no move-in, move-out 0.251 s of 1.754, destination (209, −67).
+        let m = Mover { move_in: 0.0, move_out: 0.251427, src: (350.0, 0.0), dest: (209.0, -67.0) };
+        assert_eq!(m.offset(0.5, 1.754434), (0.0, 0.0));
+        let (x, y) = m.offset(1.754434 - 0.251427 * 0.5, 1.754434);
+        let e = 1.0 - (std::f32::consts::FRAC_PI_4).cos();
+        assert!((x - 209.0 * e).abs() < 1e-3 && (y + 67.0 * e).abs() < 1e-3, "{x} {y}");
+        let a = SplashAnim { blend: [1.0; 3], mover: Some(m), start_offset: 0.0, length: 1.754434, height: 0.23, fade_in: (0.0, 1.0, 0.6), fade_out: (1.0, 0.0, 0.15), scale_in: (0.1, 1.0, 0.6), scale_out: (1.0, 0.4, 0.15) };
+        let mut anims = vec![None; 9];
+        anims[8] = Some(a);
+        let ev = SplashEvent { index: 8, at: 10.0, text: "+5".into() };
+        assert_eq!(splash_sounds(std::slice::from_ref(&ev), &anims, 9.9, 10.1), vec![(8, 0)]);
+        assert_eq!(splash_sounds(std::slice::from_ref(&ev), &anims, 11.4, 11.6), vec![(8, 1)]);
+    }
+
+    #[test]
     fn splash_channel_runs_one_at_a_time() {
-        let a = SplashAnim { start_offset: 0.0, length: 1.0, height: 0.38, fade_in: (0.0, 1.0, 0.3), fade_out: (1.0, 0.0, 0.2), scale_in: (0.1, 1.0, 1.0), scale_out: (0.1, 1.0, 0.0) };
+        let a = SplashAnim { blend: [1.0; 3], mover: None, start_offset: 0.0, length: 1.0, height: 0.38, fade_in: (0.0, 1.0, 0.3), fade_out: (1.0, 0.0, 0.2), scale_in: (0.1, 1.0, 1.0), scale_out: (0.1, 1.0, 0.0) };
         let anims = vec![Some(a); 4];
         let ev = |index, at| SplashEvent { index, at, text: String::new() };
         // 3 at t 10, 2 at 10.5 (waits for 3 to end at 11), 2 again at 10.6 (added again: plays after).
@@ -1675,15 +1761,15 @@ mod tests {
         assert_eq!(spans[0], (0, 10.0, 10.1));
         assert_eq!(spans[1].1, 10.1);
         // Each sound 0.1 s into its splash.
-        assert_eq!(splash_sounds(&[ev(2, 10.0), ev(1, 10.5)], &anims, 10.05, 10.15), vec![2]);
-        assert_eq!(splash_sounds(&[ev(2, 10.0), ev(1, 10.5)], &anims, 11.05, 11.15), vec![1]);
+        assert_eq!(splash_sounds(&[ev(2, 10.0), ev(1, 10.5)], &anims, 10.05, 10.15), vec![(2, 0)]);
+        assert_eq!(splash_sounds(&[ev(2, 10.0), ev(1, 10.5)], &anims, 11.05, 11.15), vec![(1, 0)]);
     }
 
     #[test]
     fn splash_anim_follows_fun_00297cb0() {
         // splash_start_go: length 0.905685, fade in 0 → 1 over 0.350586, fade out 0.848625 → 0 over 0.309998,
         // scale in 0.1 → 1 over 0.9.
-        let a = SplashAnim { start_offset: 0.0, length: 0.905685, height: 0.38, fade_in: (0.0, 1.0, 0.350586), fade_out: (0.848625, 0.0, 0.309998), scale_in: (0.1, 1.0, 0.9), scale_out: (1.003788, 1.317187, 0.0) };
+        let a = SplashAnim { blend: [1.0; 3], mover: None, start_offset: 0.0, length: 0.905685, height: 0.38, fade_in: (0.0, 1.0, 0.350586), fade_out: (0.848625, 0.0, 0.309998), scale_in: (0.1, 1.0, 0.9), scale_out: (1.003788, 1.317187, 0.0) };
         let (f, s) = a.at(0.175293).unwrap();
         assert!((f - 0.5).abs() < 1e-4 && (s - (0.1 + 0.9 * 0.175293 / 0.9)).abs() < 1e-4);
         // In the fade-out ramp (u > length − 0.309998): from 0.848625 toward 0.

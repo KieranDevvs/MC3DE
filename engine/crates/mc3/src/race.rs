@@ -139,6 +139,9 @@ pub enum Event {
     Finished(f32),
     /// The racer's time ran out (FUN_003DE548): finished, not winning.
     TimeOut,
+    /// A time bonus of `d` whole seconds (> 0) for a racer still racing (FUN_003F4B40's splash 8: `%i` for local
+    /// timed races, `+%i` for global ones).
+    TimeBonus { seconds: i32, global: bool },
 }
 
 /// A racer's ranking values (FUN_003DBD20): +0 finished, +1 (out of the race; its writer is not traced, GU-60),
@@ -446,6 +449,9 @@ impl RaceProgress {
             } else if self.time_global() {
                 self.racer.time_left += d;
                 self.racer.bonuses += 1;
+            }
+            if (self.time_local() || self.time_global()) && 0 < d as i32 {
+                events.push(Event::TimeBonus { seconds: d as i32, global: self.time_global() });
             }
         }
     }

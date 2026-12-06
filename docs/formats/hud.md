@@ -411,7 +411,15 @@ Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (
   (centred); draw from (x − w / 2, y − h / 2). The animation writes +0x3C (the fade) and +0x20 (the scale) and keeps
   the colour's RGB. The mover animation (vtable 0x626740, FUN_00298110 / update FUN_00298210, keys FUN_00298658:
   `MoveToPositionLength` +0x44, `MoveToTimerLength` +0x48, `SrcOffsetX/Y` +0x4C / +0x50, `DestOffsetX/Y` +0x54 /
-  +0x58) slides in from the source offset (sin ease) and out to the destination offset (cos ease).
+  +0x58) slides in from the source offset (sin ease) and out to the destination offset (cos ease). Exactly
+  (FUN_00298210, traced 2026-12-06): t += the race state's step unless paused; done at t ≥ `AnimLength` +0x40 (no
+  start offset); fade / scale as the standard ramps; centre (viewport x + w/2, viewport y + h · `Height` +0x3C);
+  while t < `MoveToPositionLength` the position is centre + src · (1 − sin(u·π/2)), u = t / that; after `AnimLength`
+  − `MoveToTimerLength` it is centre + dest · (1 − cos(u·π/2)) (u ≥ 1 → dest); the splash's sound 0 (+0x40) plays on
+  the first update (t ≤ FadeIn length / 2) and sound 1 (+0x44) on entering a move phase. Splash 8 is the mover
+  `splash_time_changed` (10 characters, sounds 29 / 30 HUD_TIME_ADD_APPEAR / _DISAPPEAR), queued by FUN_003F4B40
+  with `%i` (local timed races) or `+%i` (global) for a whole-second bonus > 0 while the racer has not finished.
+  Ported (`Mover`, splash 8); each text splash now takes its own `BlendColor`.
 - Result splashes (FUN_003F4D10, one machine): won (race vtable +0x140) → 9 `rw_1_pl` (`hud_lost_cops_and_won` for
   type 16; none with race +0x12D1); else → 10: racer +3 clear → 27 `hud_lose_on_elimination`; racer +1 set →
   `hud_arrested`; finish time 0 → `hud_time_up`; type 16 → 22 `hud_brought_cops_and_lost`; else (race +0x12D1
