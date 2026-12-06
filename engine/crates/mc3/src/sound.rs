@@ -1553,6 +1553,13 @@ impl GameAudio {
         }
     }
 
+    /// A HUD sound's vt+0x20: stop it (when loaded).
+    pub fn stop_hud(&mut self, name: &str) {
+        if let Some(set) = self.hud_sounds.get_mut(name) {
+            set.stop(&self.audio);
+        }
+    }
+
     /// The slipstream bar's two sounds (FUN_0028C6C8; the setup FUN_0028C3B0 builds them from the HUD sound table
     /// DAT_006B50C0 +0xE4 / +0xE8 = `kAudSfx_SSTMeter` `HUD_SST_METER` and `kAudSfx_SSTMeter_Full`
     /// `HUD_SST_FULL_ALERT`, group 6). `turbo`: the car has a slipstream turbo and no burnout (else both stop);

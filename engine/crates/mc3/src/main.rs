@@ -552,6 +552,8 @@ struct Game {
     pending_shift: (bool, bool),
     /// Collision-sound hits from the physics steps since the last sound update (`Car::impacts`).
     impacts: Vec<(f32, bool)>,
+    /// HUD sounds to play (true) or stop (false) since the sound last took them.
+    hud_sound_events: Vec<(&'static str, bool)>,
     /// Speech events the game raised since the sound last took them (FUN_001A4660: id, heli flag).
     speech_events: Vec<(u8, u32)>,
     /// E-04 render interpolation: the chassis pose and chase camera (position, direction) before the last physics
@@ -710,6 +712,7 @@ impl Game {
             pending_shift: (false, false),
             impacts: Vec::new(),
             speech_events: Vec::new(),
+            hud_sound_events: Vec::new(),
             prev_pose: None,
             prev_cam: None,
             env: std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|stem| Environment::load(args.tune.as_deref(), stem)),
@@ -903,7 +906,7 @@ impl Game {
             // A frenzy race (type 18): its class's set-up FUN_003F7640 (race vt+0x30) → the density apply (vt+0xC4,
             // FUN_003D8678): every road's +0x20 = race +0x66C = 0.015.
             if let (Some(f), Some(t)) = (&game.frenzy, &mut game.traffic) {
-                t.road_density = f.density;
+                t.road_density = f.road_density();
             }
             game.traffic_lamps = game.traffic.iter().flat_map(|t| &t.models).map(|m| glow::TrafficLamps::new(&m.scene.exhaust)).collect();
             game.reflectors = game.load_reflectors(&city).map(|(f, s)| (f, s, None));
@@ -1451,7 +1454,7 @@ impl Game {
         }
         self.traffic = self.load_traffic(city, time);
         if let (Some(f), Some(t)) = (&self.frenzy, &mut self.traffic) {
-            t.road_density = f.density;
+            t.road_density = f.road_density();
         }
         self.traffic_lamps = self.traffic.iter().flat_map(|t| &t.models).map(|m| glow::TrafficLamps::new(&m.scene.exhaust)).collect();
         self.upload_traffic(renderer, device, queue);
@@ -1896,6 +1899,9 @@ impl Game {
                     if step.nitro {
                         car.force_nitro(world);
                     }
+                    if let Some(play) = step.alert {
+                        self.hud_sound_events.push(("Hud_MC3:HUD_NITRO_ALERT", play));
+                    }
                     if step.won {
                         events.push(progress.finish_now(clock.time, true));
                     }
@@ -1943,7 +1949,7 @@ impl Game {
                 if let (race::Event::Lap(_), Some(f)) = (&e, &mut self.frenzy) {
                     f.lap();
                     if let Some(t) = &mut self.traffic {
-                        t.road_density = f.density;
+                        t.road_density = f.road_density();
                     }
                     log::info!("frenzy: traffic density {:.3}", f.density);
                 }
@@ -3437,6 +3443,13 @@ impl App {
             if let Some(c) = &self.game.car {
                 let t = turbo_hud(c);
                 sound.slipstream_meter(t.value, t.ready, c.slipstream.is_some() && !t.burnout);
+            }
+            for (name, play) in std::mem::take(&mut self.game.hud_sound_events) {
+                if play {
+                    sound.play_hud(name);
+                } else {
+                    sound.stop_hud(name);
+                }
             }
             for (id, arg) in std::mem::take(&mut self.game.speech_events) {
                 sound.speech_event(id, arg);

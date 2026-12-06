@@ -273,7 +273,9 @@ FUN_003F7F30, +0x140 won FUN_003F83C8, +0xF0 FUN_003F84F0 (the next checkpoint),
   `InitialPlayerLives`): FUN_003F8560 reads the four integers and drops them.
 - Constructor FUN_003F74A0: per player (8 records of 0x20 bytes at +0x12E4) a 20-entry list and +0x1C = 40.0; +0x12E0
   = 15.0 (the timer's restart); +0x13E8 a sound object (HUD sound table DAT_006B50C0 +0x88).
-- Setup FUN_003F7640: traffic FUN_0021DD58(traffic, 10); race +0x66C = 0.015 and vt+0xC4 (FUN_003D8678, the density
+- Setup FUN_003F7640: FUN_0021DD58(traffic, 10): traffic manager +0x17C = 10 and FUN_00502C40: DAT_0061B174 = 10
+  (30 by default, an int), whose FUN_00502BB8 (also run by every density apply) lowers each road's +0x20 above
+  DAT_0061B174 / 100 to it (FUN_00504210 → FUN_005041F0): the roads are capped at 0.1 cars per metre; race +0x66C = 0.015 and vt+0xC4 (FUN_003D8678, the density
   apply: every road +0x20 = 0.015 cars per metre; audio.md "Audio options"); laps +0x664 = 3 when +0x13EE is set,
   else 0x7FFFFFFF (endless; nothing sets +0x13EE); +0x690 (timed) = race +0x668 (`RaceStartTime`) > 0 (every
   shipped frenzy race: 4..1000 s); per player FUN_003F8510, car +0x16C = 9, the counters cleared (the nitro timer
@@ -291,7 +293,10 @@ FUN_003F7F30, +0x140 won FUN_003F83C8, +0xF0 FUN_003F84F0 (the next checkpoint),
   ahead now and behind before, remembered → −1, forgotten. The net goes to the count +0x12F0 and through vt+0xB8
   (FUN_003DD030: racer +0x40 += net, not below 0; team score too) to the score; then FUN_003F7FC0: with time left,
   the score reaching a non-zero target finishes the racer (won by FUN_003F83C8); unless finished, the timer +0x12F4
-  counts down: at 0 FUN_003F8510 and 15 s again; the warning flags +0x13EC / +0x13ED and the sound +0x13E8 near 1 s.
+  counts down: at 0 FUN_003F8510 and 15 s again; below 1 s an armed warning (+0x13EC) becomes due (+0x13ED); at
+  1 s or more an unarmed one is armed with the sound +0x13E8 (HUD table entry 34, `kAudSfx_NitroAlert`
+  HUD_NITRO_ALERT) stopped (vt+0x20); FUN_003F78D0 plays a due one (vt+0x10) after the players: the warning a second
+  before each forced nitro.
   FUN_003F73A0 drops list entries farther than +0x1C (40 m). Finished players get FUN_003F8200 once: time left ≤ 0
   → splash 10 `hud_time_up`; won → 9 `hud_you_win`; a tie (several players) → 9 `hud_tie`; else 10 `hud_you_lose`.
 - Finish FUN_003F8118 (from FUN_003F7FC0 and the time-out FUN_003DE548): won = FUN_003F83C8, finished, the count
@@ -301,7 +306,7 @@ FUN_003F7F30, +0x140 won FUN_003F83C8, +0xF0 FUN_003F84F0 (the next checkpoint),
 - Won FUN_003F83C8: one player: the target non-zero and reached; several: the highest score (ties cleared).
 - HUD: the drop counter (hud.md "Drop counter") shows `Points` and score / target.
 - Ported (`mc3::frenzy`, `Car::force_nitro`, `Car::input_override`, `CityTraffic::road_density`, the drop counter);
-  interim (GU-66): the warning sound / flags, FUN_0021DD58(traffic, 10) and FUN_003F73A0's list.
+  interim (GU-66): FUN_003F73A0's list.
 
 Types 12 `survival`, 14 `keepaway` and 19 `last_man_out` build no race object (the switch has no case). The other
 constructors start from FUN_003D1EB0(race, type). The port's races run the checkpoint behaviour; the shipped `.rac`

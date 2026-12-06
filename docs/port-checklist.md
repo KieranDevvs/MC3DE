@@ -446,9 +446,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       the forced nitro every 15 s, the traffic passes in the grid window, the score / target 100, the timed end, the
       density ramp, the finish splash, the drop counter `Points` score/target). Checked headless on
       `atl_frenzy_easy_freeway_race01` (2026-12-06): no throttle input, the car floored by the override, a 6 s
-      checkpoint bonus, three passes, a forced nitro, time out at 18 s; the HUD shows `0/100`. Interim: the timer's
-      warning flags (+0x13EC / +0x13ED) and sound (+0x13E8, HUD table +0x88), FUN_0021DD58(traffic, 10) (a traffic
-      mode not traced), FUN_003F73A0's 40 m list (+0x12E4 records' 20-entry list, never read elsewhere), and the
+      checkpoint bonus, three passes, a forced nitro, time out at 18 s; the HUD shows `0/100`. Also ported 2026-12-06:
+      the warning sound a second before each nitro (+0x13EC / +0x13ED, HUD_NITRO_ALERT) and FUN_0021DD58(traffic, 10)'s
+      road density cap 0.1 (DAT_0061B174 / 100, `frenzy::DENSITY_CAP`). Interim: FUN_003F73A0's 40 m list (+0x12E4 records' 20-entry list, never read elsewhere), and the
       physics instance's position (car +0x68 → +0x44) taken as the car's position one race update ago.
 - [x] GU-65 Air-suspension pattern (`carsim::airride`, V-05): resolved 2026-12-06: DAT_006E08F6 is the options
       struct 0x6E0398 +0x55E, reset to 0 (`ab_same`) by FUN_004BC790 and set only by the garage's airbag menu

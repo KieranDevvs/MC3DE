@@ -18,6 +18,9 @@ pub const PASS_SLOTS: usize = 40;
 /// up to 1.
 pub const START_DENSITY: f32 = 0.015;
 pub const LAP_DENSITY: f32 = 0.01;
+/// FUN_003F7640 → FUN_0021DD58(traffic, 10) → FUN_00502C40: DAT_0061B174 = 10 (30 by default), and FUN_00502BB8 (run
+/// by every density apply too) lowers each road's +0x20 above DAT_0061B174 / 100 to it (FUN_00504210): the cap 0.1.
+pub const DENSITY_CAP: f32 = 0.1;
 /// FUN_003F7640: car +0x16C = 9 for every player (bit 1: brake 0, bit 8: throttle 1; FUN_002F5C90 too).
 pub const INPUT_OVERRIDE: u32 = 9;
 
@@ -32,6 +35,9 @@ pub struct Frenzy {
     pub target: i32,
     pub density: f32,
     memory: [(usize, f32); PASS_SLOTS],
+    /// +0x13EC: the warning is armed (set once the timer is 1 s or more, the sound stopped); +0x13ED: it is due.
+    armed: bool,
+    due: bool,
 }
 
 /// What one update asks of the game.
@@ -41,6 +47,9 @@ pub struct FrenzyStep {
     pub nitro: bool,
     /// FUN_003F7FC0: the score reached the target; the racer finishes, winning (FUN_003F83C8 with one player).
     pub won: bool,
+    /// The warning sound +0x13E8 (HUD table entry 34, `kAudSfx_NitroAlert` HUD_NITRO_ALERT): Some(false) its vt+0x20
+    /// (stop) as a cycle starts, Some(true) its vt+0x10 (play) at the end of the race update once due.
+    pub alert: Option<bool>,
 }
 
 impl Default for Frenzy {
@@ -53,12 +62,17 @@ impl Frenzy {
     /// FUN_003F74A0 / FUN_003F7640: counts and memory cleared, the timer 0 (so the first forced nitro fires on the
     /// first update after "go"), the target from the session, the start density.
     pub fn new() -> Frenzy {
-        Frenzy { count: 0, score: 0, timer: 0.0, target: TARGET, density: START_DENSITY, memory: [(usize::MAX, 0.0); PASS_SLOTS] }
+        Frenzy { count: 0, score: 0, timer: 0.0, target: TARGET, density: START_DENSITY, memory: [(usize::MAX, 0.0); PASS_SLOTS], armed: false, due: false }
     }
 
     /// FUN_003F7F30 on a lap that is not the finish: +0x66C += 0.01, at most 1 (then vt+0xC4 applies it to the roads).
     pub fn lap(&mut self) {
         self.density = (self.density + LAP_DENSITY).min(1.0);
+    }
+
+    /// The roads' +0x20 after the density apply and FUN_00502BB8's cap.
+    pub fn road_density(&self) -> f32 {
+        self.density.min(DENSITY_CAP)
     }
 
     /// FUN_003F7A48 for an unfinished player, one race update of `dt`. `now` / `before` are the car's position (its
@@ -102,10 +116,25 @@ impl Frenzy {
             step.won = true;
             return step;
         }
+        // The timer: at 0 the forced nitro and 15 s again; below 1 s an armed warning becomes due; at 1 s or more an
+        // unarmed one is armed with its sound stopped.
         self.timer -= dt;
         if self.timer <= 0.0 {
             step.nitro = true;
             self.timer = NITRO_PERIOD;
+        } else if self.timer < 1.0 {
+            if self.armed {
+                self.armed = false;
+                self.due = true;
+            }
+        } else if !self.armed {
+            step.alert = Some(false);
+            self.armed = true;
+        }
+        // FUN_003F78D0 after the players: a due warning plays.
+        if self.due {
+            self.due = false;
+            step.alert = Some(true);
         }
         step
     }
@@ -153,6 +182,24 @@ mod tests {
     }
 
     #[test]
+    fn the_warning_plays_a_second_before_each_nitro() {
+        let mut f = Frenzy::new();
+        let (z, p) = (Vec3::Z, Vec3::ZERO);
+        // First update: the nitro (timer 0) and 15 s; the next arms the warning (stop).
+        assert!(f.update(0.1, p, p, z, &[], 10.0).nitro);
+        assert_eq!(f.update(0.1, p, p, z, &[], 10.0).alert, Some(false));
+        let mut played = None;
+        for k in 0..200 {
+            if f.update(0.1, p, p, z, &[], 10.0).alert == Some(true) {
+                played = Some(k);
+                break;
+            }
+        }
+        // 14.9 s left after the arming step: it plays once the timer passes below 1 s (about 139 steps later).
+        assert!(played.is_some_and(|k| (137..=140).contains(&k)), "{played:?}");
+    }
+
+    #[test]
     fn target_wins_and_laps_raise_the_density() {
         let mut f = Frenzy::new();
         f.score = TARGET - 1;
@@ -161,7 +208,7 @@ mod tests {
         for _ in 0..200 {
             f.lap();
         }
-        assert_eq!(f.density, 1.0);
+        assert_eq!((f.density, f.road_density()), (1.0, DENSITY_CAP));
         // The window: behind the car (z row +z → cells at or after its own in z).
         assert!(in_window((0.0, 0.0), Vec3::new(50.0, 0.0, 50.0), Vec3::Z, Vec3::new(50.0, 0.0, 65.0)));
         assert!(!in_window((0.0, 0.0), Vec3::new(50.0, 0.0, 50.0), Vec3::Z, Vec3::new(50.0, 0.0, 35.0)));
