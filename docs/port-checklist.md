@@ -1482,7 +1482,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       runtime user found (audio.md "Cheat-only bike loop"); the opponents' engine / exhaust / turbo, tyre and impact
       sounds play in the Opponent Car group (3) from their own car sims and contacts (the AI's vehicle audio
       object has +0x10 set, FUN_002CF530(obj, 1, 1, 0), so FUN_002CFB40 gives its impact object the car's group),
-      attenuated, Doppler-shifted and panned; their horn and siren sounds and powerups are open)
+      attenuated, Doppler-shifted and panned; AI cars never sound the horn, and an AI cop's siren follows its
+      pursuit states 6 / 7 (FUN_00412310, audio.md "Siren"), which wait on the cop pursuit (GU-63), so the parked
+      cops are silent as in the game; powerups are open)
 - [ ] A-06 Music: radio stations/playlists, track skipping, front-end music (partial: random in-game tracks; MUSIC_UP /
       MUSIC_DOWN step through the list in order with the 0.33 s guard and the silent −1 state, audio.md "Situations";
       open: channel selection, the race-over, garage and front-end lists)
