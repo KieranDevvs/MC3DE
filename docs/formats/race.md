@@ -364,7 +364,14 @@ Marker fields used (checkpoint record +0x10 = marker): position +0x24..+0x2C (= 
   `m_innerDiscColor1`·3 (+0x50) through FUN_00245410, size 0.4 + 0.2·rand. FUN_00255458 is not a particle emitter:
   it fills a glow record on the stack (FUN_00250770; the position and the camera distance, the colour, sizes, flags)
   and draws it at once through the glow-object draw FUN_002541B0 / FUN_00251AA8 (the one the car lights use, R-15),
-  with DAT_00615B14 set to 300 for the call (2026-12-06).
+  with DAT_00615B14 set to 300 for the call (2026-12-06). The marker's call (FUN_003CB6E8, read from the listing of
+  FUN_00255458): f12 = 0.4 + 0.2·rand (the simulation-free seed DAT_006D5558) → record +0x70 and +0x74, f13 = f14 = 1
+  → +0x80 / +0x84, f15 = marker word +0x28 → +0x88, a0 = mcGlow (DAT_00615B10), a1 = the marker's billboard matrix
+  with the jittered position (rows → +0x40.., position → +0x64; distance to mcGlow +0xD4.. → +0xA0), a2 = the colour
+  `m_innerDiscColor1`·3 with alpha 1 (FUN_00245410 clamps it; all four record colours), a3 = 0 → +0xA4 (not
+  directional), t0 = 3 → +0xA7 (glow flags 1 | 2: the star quad pass and the soft point-sprite pass), t1 = 0xC0 → the
+  queue flags of FUN_00251AA8(mcGlow, record, 0xC0, 1) (0x80 queue, 0x40 also FUN_002514F0); +0xA5 / +0xA6 = 0,
+  +0x9C / +0x98 = 1.
 - Icon (`checkpoint_arrow`): drawn unless the race type is 21 / 22, or type 1 outside unordered races, or this is
   the last checkpoint (no next marker, marker +0x38 = 0) of the final lap; at the marker position (+0x128 of a
   linked CTF object added to y): pointing at the next checkpoint (marker +0x38 is the next checkpoint's marker, set by
