@@ -1062,6 +1062,8 @@ pub struct GameAudio {
     ability: Option<(u8, ToneSet, ToneSet, ToneSet)>,
     /// One-shot HUD sounds by name (`Bank:SOUND`), loaded on first use.
     hud_sounds: HashMap<String, ToneSet>,
+    /// The slipstream bar's last value (+0x64), for its meter sound.
+    sst_last: f32,
     ability_on: bool,
     /// The sound manager's mix events +0x48 / +0x4C / +0x50 / +0x54 (`InTheZone`, `Agro`, `Roar` indexed by ability,
     /// then `PreRace`).
@@ -1251,7 +1253,7 @@ impl GameAudio {
                 crate::audio_mix::MixEvent::new(n, data)
             })
             .collect();
-        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], opponent_engines: Vec::new() }
+        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, siren, horn_held: false, has_horn, music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], opponent_engines: Vec::new() }
     }
 
     /// The exhaust flame timer this frame's spawn loop starts from (FUN_002ED808 +0x78), for the flame particles.
@@ -1275,6 +1277,62 @@ impl GameAudio {
         if let Some(set) = self.hud_sounds.get_mut(name) {
             set.stop(&self.audio);
             set.drive(&self.audio, 1.0, 1.0, 1.0);
+        }
+    }
+
+    /// The slipstream bar's two sounds (FUN_0028C6C8; the setup FUN_0028C3B0 builds them from the HUD sound table
+    /// DAT_006B50C0 +0xE4 / +0xE8 = `kAudSfx_SSTMeter` `HUD_SST_METER` and `kAudSfx_SSTMeter_Full`
+    /// `HUD_SST_FULL_ALERT`, group 6). `turbo`: the car has a slipstream turbo and no burnout (else both stop);
+    /// `ready`: it can fire (then the full alert plays, restarted whenever it ends, while the value is ≥ 1; otherwise
+    /// it stops). Above 0.1 and below 1 the meter plays at volume value (× 0.5 while falling) and pitch 2·value + 1,
+    /// and stops otherwise.
+    pub fn slipstream_meter(&mut self, value: f32, ready: bool, turbo: bool) {
+        let get = |me: &mut GameAudio, name: &str| {
+            if !me.hud_sounds.contains_key(name) {
+                let mut set = me.banks.tones(name, "Hud_MC3");
+                set.mix = 6;
+                me.hud_sounds.insert(name.to_owned(), set);
+            }
+        };
+        let (meter, full) = ("Hud_MC3:HUD_SST_METER", "Hud_MC3:HUD_SST_FULL_ALERT");
+        get(self, meter);
+        get(self, full);
+        let audio = &self.audio;
+        let last = self.sst_last;
+        self.sst_last = value;
+        if !turbo {
+            for n in [meter, full] {
+                if let Some(s) = self.hud_sounds.get_mut(n) {
+                    if s.playing(audio) {
+                        s.stop(audio);
+                    }
+                }
+            }
+            return;
+        }
+        if let Some(f) = self.hud_sounds.get_mut(full) {
+            if ready {
+                if 1.0 <= value && !f.playing(audio) {
+                    f.drive(audio, 1.0, 1.0, 1.0);
+                }
+            } else if f.playing(audio) {
+                f.stop(audio);
+            }
+        }
+        if 0.1 < value && value < 1.0 {
+            if let Some(m) = self.hud_sounds.get_mut(meter) {
+                let vol = if value < last { value * 0.5 } else { value };
+                m.drive(audio, vol, 1.0, value * 2.0 + 1.0);
+            }
+            if let Some(f) = self.hud_sounds.get_mut(full) {
+                if f.playing(audio) {
+                    f.stop(audio);
+                }
+            }
+        } else if let Some(m) = self.hud_sounds.get_mut(meter) {
+            if m.playing(audio) {
+                m.stop(audio);
+            }
         }
     }
 

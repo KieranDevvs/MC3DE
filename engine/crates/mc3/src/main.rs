@@ -2670,15 +2670,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
     if let Some(n) = &c.nitro {
         input.nitro = hud::NitroHud { max_held: n.max_held, charges: n.charges, burn: n.active.then_some(n.timer) };
     }
-    // The slipstream bar's inputs (FUN_0028C6C8).
-    let burnout = c.arcade.as_ref().map_or(0.0, |a| a.burnout);
-    input.turbo = match &c.slipstream {
-        Some(t) if burnout == 0.0 => {
-            let free = c.start_line.is_none() && c.finish_steer.is_none() && c.wreck.is_none();
-            hud::TurboHud { value: t.charge, burnout: false, ready: t.can_fire(false, free) }
-        }
-        _ => hud::TurboHud { value: if 0 < c.burn_state { burnout } else { 0.0 }, burnout: burnout != 0.0, ready: false },
-    };
+    input.turbo = turbo_hud(c);
     input.hud_color = game.hud_color;
     if let Some(g) = &game.ability {
         input.ability = hud::AbilityHud { index: g.kind as i32, state: g.state, shown: g.shown, value: g.value, charges: g.charges, max_charges: g.tune.max_charges };
@@ -2925,6 +2917,11 @@ impl App {
                     })
                     .collect();
                 sound.update_opponents(&states, dt);
+            }
+            // The slipstream bar's sounds (FUN_0028C6C8): with a slipstream turbo and no burnout.
+            if let Some(c) = &self.game.car {
+                let t = turbo_hud(c);
+                sound.slipstream_meter(t.value, t.ready, c.slipstream.is_some() && !t.burnout);
             }
             sound.update(car, dt);
         }
@@ -3491,6 +3488,19 @@ impl OpponentCar {
 
 /// The lap length the remaining-distance metric adds per extra lap (race +0x12CC). Interim (GU-54): its writer is not
 /// found, so the closed checkpoint loop's length (x / z legs, last back to first) stands in.
+/// The slipstream bar's inputs (FUN_0028C6C8): the slipstream charge, or with the burnout car +0x150 non-zero (or no
+/// slipstream turbo) the burnout while the state +0x14E > 0.
+fn turbo_hud(c: &vehicle::Car) -> hud::TurboHud {
+    let burnout = c.arcade.as_ref().map_or(0.0, |a| a.burnout);
+    match &c.slipstream {
+        Some(t) if burnout == 0.0 => {
+            let free = c.start_line.is_none() && c.finish_steer.is_none() && c.wreck.is_none();
+            hud::TurboHud { value: t.charge, burnout: false, ready: t.can_fire(false, free) }
+        }
+        _ => hud::TurboHud { value: if 0 < c.burn_state { burnout } else { 0.0 }, burnout: burnout != 0.0, ready: false },
+    }
+}
+
 fn lap_length(progress: &race::RaceProgress) -> f32 {
     let c = &progress.checkpoints;
     (0..c.len())
