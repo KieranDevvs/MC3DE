@@ -573,7 +573,9 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-45 Race clock: the pre-race / countdown / racing clock is traced and ported (`race::RaceClock`, race.md
       "Race clock"), including the pre-race camera's length (the `CameraNode` entry for the racer count,
       `anim/<name>.anim` frames / 30, used when there is no intro cutscene; its playback is ported, GU-46). Still
-      interim: `AudioDelayCountdown`'s speech-length countdown is ignored, and the start-line mode's
+      interim: `AudioDelayCountdown`'s speech-length countdown is ignored (only
+      `dt_ordered_easy_downtown_race01` sets the flag; its other effect, a countdown of at least 0.5 s, cannot change that
+      race's 3.0 s; the speech length needs the race speech, A-07), and the start-line mode's
       +0x14C bit 2 (the burnout-start ability locked) is taken as clear, like the other ability bits, until the
       career's unlocks are ported (X-13). Also ported: the player's input-off flag (FUN_0051A700 → FUN_00514240:
       player +0x78; while set FUN_00513B58 skips the control update FUN_00517638, so the pad writes nothing; set in
