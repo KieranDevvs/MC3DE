@@ -954,6 +954,7 @@ impl Game {
                 }
                 let scene_dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
                 let audio_root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| scene_dir.join("audio"));
+                let classes = std::fs::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
                 for o in &r.opponents {
                     let vp = o.car.to_ascii_lowercase();
                     let glb = std::path::Path::new(car_path).with_file_name(format!("{vp}.glb"));
@@ -973,11 +974,15 @@ impl Game {
                                 let rubber_band = ai_driver::RubberBand::from_record(o.throttle_limit, &o.rubber_band);
                                 // The race's laps replace the route's (race +0x664).
                                 let laps = r.laps.unwrap_or(1);
-                                let route = game.ai_graph.as_ref().and_then(|g| ai_route::AiRoute::new(o.route.clone(), laps, r.shortcuts.clone(), g));
-                                if route.is_none() {
+                                // FUN_003D6E88: a car of vehicle class 9 / 10 (FUN_004B2178) makes a cop record (type
+                                // 2), whose path class (FUN_00411000) starts watching from its place (state 1) and does
+                                // not follow the route.
+                                let cop = matches!(classes.get(&vp).copied(), Some(9 | 10));
+                                let route = if cop { None } else { game.ai_graph.as_ref().and_then(|g| ai_route::AiRoute::new(o.route.clone(), laps, r.shortcuts.clone(), g)) };
+                                if route.is_none() && !cop {
                                     log::warn!("opponent {vp}: no route; heading for the checkpoints");
                                 }
-                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None });
+                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -1671,7 +1676,9 @@ impl Game {
                     *seed = seed.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
                     ((*seed >> 16) & 0x7FFF) as f32 * (1.0 / 32768.0)
                 };
-                let ai = if held || o.progress.racer.finished.is_some() { None } else { o.drive(world, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT) };
+                // A cop record in its watch state (path state 1, FUN_003FA660) runs no route update and stays put; the
+                // pursuit states (FUN_00411570) are not ported (GU-63).
+                let ai = if held || o.cop || o.progress.racer.finished.is_some() { None } else { o.drive(world, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT) };
                 // FUN_0040E2B8 / FUN_004193F0: a stalled racer out of the players' sight respawns on its route, the
                 // ground found from 100 m down to −30 m and the car set 1 m above it (placed through the car
                 // teleport, GU-54).
@@ -1698,8 +1705,13 @@ impl Game {
                 self.places = if race::ranks_by_score(p.race_type) {
                     vec![1; 1 + self.opponents.len()]
                 } else {
-                    let entries: Vec<race::RankEntry> = std::iter::once(race::RankEntry::of(p)).chain(self.opponents.iter().map(|o| race::RankEntry::of(&o.progress))).collect();
-                    race::rank(&entries)
+                    let entries: Vec<race::RankEntry> = std::iter::once(race::RankEntry::of(p)).chain(self.opponents.iter().filter(|o| !o.cop).map(|o| race::RankEntry::of(&o.progress))).collect();
+                    // Cop records are not racers (FUN_003D8A88 leaves out the cop cars): they keep place 0.
+                    let ranked = race::rank(&entries);
+                    let mut it = ranked.into_iter();
+                    let mut places = vec![it.next().unwrap_or(1)];
+                    places.extend(self.opponents.iter().map(|o| if o.cop { 0 } else { it.next().unwrap_or(0) }));
+                    places
                 };
             }
             lap(1, &mut self.profile);
@@ -2915,6 +2927,8 @@ struct OpponentCar {
     /// The navigator (FUN_00408FE0): the corridor built from the path's waypoint list, its current cell and frame
     /// (set when the list changes, corridor vt+0x08 → FUN_005AB120) and the spline's turn state.
     nav: Option<NavState>,
+    /// A cop record (type 2): vehicle class 9 / 10 (FUN_004B2178).
+    cop: bool,
 }
 
 /// One opponent's navigator state.

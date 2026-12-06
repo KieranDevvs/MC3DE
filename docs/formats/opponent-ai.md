@@ -100,7 +100,17 @@ object +0x78 by the race type (DAT_00618AE0 +4 → +0x10) and the record's type 
 
 The opponent parser FUN_003D6E88 sets the type byte to 0, or 2 when the car is a cop car (and, in a session with
 DAT_00619B10 +0x14 = 0, drops such records). Record type 0 racers also take their start time +0x7C from the
-record's `UseEarlyStart` (+0x64).
+record's `UseEarlyStart` (+0x64). FUN_004B2178 is true for vehicle classes 9 and 10 (the vehicle table DAT_006E0170,
+0x1C-byte entries, class at +8).
+
+**Cop path** (FUN_00411000, vtable 0x6312E0): the reset FUN_004111B0 sets +0x24 / +0x88 / +0x94 = 1, the state
++0x1C0 = 1 with behaviour 0 (3 with behaviour 4 when the personality byte +0x72 is set; 9 with behaviour 2 when
++0x14 is set) and clears the pursuit target +0x218. The update FUN_004112F8 runs FUN_003FA660 in states 0 / 1 (the
+navigator flag cleared and the hold flags +0x15C / +0x150 only, no route or plan), FUN_003FA988 in states 3 / 8, and in
+state 9 FUN_003FA988 then FUN_00411418 once the behaviour reports done or the race clock passes −0.1. FUN_00412538
+sets the watch radius (+0x224 / +0x228: DAT_00618BC8 in states 0 / 1, DAT_00618BD0 in 2 / 3, 0 / DAT_00618BCC in
+4..6) and FUN_00411570 moves a cop with a target into pursuit (state 4 beyond 0.75·DAT_00618BD4, else 6). Ported:
+states 0 / 1 as a parked car (GU-63).
 
 All path classes share FUN_003FA988 as vt+0x14 (the per-frame update, below); the racer type uses FUN_00414BF0 as
 vt+0x44 (FUN_003FC3D8 when vt+0x34, then FUN_003FC940) and FUN_00414B28 as the hold (vt+0x18). The base constructor

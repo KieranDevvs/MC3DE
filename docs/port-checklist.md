@@ -421,6 +421,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       HUD_YOU_LOSE) are drawn, "won" taken as no opponent finished before the player (race vtable +0x140) and the
       place as the last ranking; the other text splashes (elimination, cops, arrested, lose-the-cops, time changed,
       hookman, flags, pickups, …) and the translated-text class are not drawn
+- [ ] GU-63 Cop records in races (`main.rs` `OpponentCar.cop`, AI-03): a `.rac` opponent whose car is of vehicle
+      class 9 / 10 (FUN_004B2178) is a cop record (type 2, path class FUN_00411000, vtable 0x6312E0). Ported: it starts
+      in path state 1 (FUN_004111B0; 3 with the personality byte +0x72), whose update FUN_003FA660 runs no route, so the
+      car holds its place; it is left out of the live ranking (FUN_003D8A88 counts no cop cars). Interim: the car is
+      held with the brakes on; the watch radius (FUN_00412538, DAT_00618BC8 / DAT_00618BD0), the pursuit states 4..9
+      (FUN_00411570, FUN_00411418, FUN_00411520) and the session's cop flag DAT_00619B10 +0x14 (records dropped when 0;
+      only session copies FUN_004B6CE8 / 0x4B6FD8 / 0x4B7124 found) are not ported.
 - [ ] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the
       AI racers. Interim: the mirror option is taken at its reset value 2 (no options UI); every opponent has kind 0
       (no cop sirens, hidden / state-4 tests); the two-wheeler test (vehicle type +0x3814 = 2) is taken as the
@@ -471,8 +478,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_004193F0) resolves out of the player's sight (placed with the car teleport, not FUN_002DD2B8); the start time +0x7C is the go
       (record `UseEarlyStart` not applied); the lap length race +0x12CC (writer not found) is the closed checkpoint
       loop; the race's ahead / behind tables (+0x764 / +0x744) are 0 and the progress counts +0x10 not tracked;
-      unordered races' FUN_003F5B58 is 0; cop-car records (type 2) race like racers instead of the cop path class
-      (or being dropped when DAT_00619B10 +0x14 = 0); a held or finished racer brakes with the handbrake on; the `ModValue`
+      unordered races' FUN_003F5B58 is 0; cop-car records (type 2) stay parked in their watch state (GU-63) and are
+      always kept (the drop when DAT_00619B10 +0x14 = 0 is not applied: that session field's writer is not found); a held or finished racer brakes with the handbrake on; the `ModValue`
       tune blend is ported (no paint or other carcfg parts); no nitro / turbo use, slide value or forced modes.
 - [ ] GU-52 Ability gauge timing (`mc3::ability`, X-10): the update runs once per rendered frame before the frame's
       physics steps (the game's player update order against the car step is not traced); the warp scale now slows the
