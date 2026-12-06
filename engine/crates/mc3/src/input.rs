@@ -24,6 +24,7 @@ pub struct Input {
     shift_held: (bool, bool),
     cam_held: bool,
     zone_held: bool,
+    music_held: (bool, bool),
 }
 
 impl Input {
@@ -40,7 +41,7 @@ impl Input {
                 None
             }
         };
-        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, manual, sensitivity, shift_held: (false, false), cam_held: false, zone_held: false }
+        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, manual, sensitivity, shift_held: (false, false), cam_held: false, zone_held: false, music_held: (false, false) }
     }
 
     /// The first gamepad's buttons as the game's pad word (DAT_006BB57C): ~(data[2] << 8 | data[3]) of the libpad
@@ -109,6 +110,8 @@ impl Input {
             in_zone: false,
             nitro: action("NITRO", &[]),
             hydraulics: action("HYDRAULICS", &[]),
+            music_up: false,
+            music_down: false,
             ai: None,
         };
         // SHIFT_UP / SHIFT_DOWN press edges (FUN_0050B3A8) from the keyboard map (E / Q); the pad maps bind none.
@@ -122,6 +125,7 @@ impl Input {
         self.cam_held = cam;
         // IN_ZONE press edge (keyboard map key 44 = Z; pad map below).
         let mut zone = action("IN_ZONE", &[]);
+        let (mut mu, mut md) = (action("MUSIC_UP", &[]), action("MUSIC_DOWN", &[]));
         // Digital steering target; the car's controller smooths it with the driver tune (vehicle.rs).
         let target = (action("STEER_LEFT", &[KeyCode::KeyA, KeyCode::ArrowLeft]) as i32 - action("STEER_RIGHT", &[KeyCode::KeyD, KeyCode::ArrowRight]) as i32) as f32;
         let _ = dt;
@@ -147,9 +151,15 @@ impl Input {
             c.horn |= a("HORN") != 0.0;
             c.headlights |= a("HEADLIGHTS") != 0.0;
             zone |= a("IN_ZONE") != 0.0;
+            mu |= a("MUSIC_UP") != 0.0;
+            md |= a("MUSIC_DOWN") != 0.0;
             c.nitro |= a("NITRO") != 0.0;
             c.hydraulics |= a("HYDRAULICS") != 0.0;
         }
+        // MUSIC_UP / MUSIC_DOWN press edges (keyboard map keys 13 / 12, pad 8192 / 32768).
+        c.music_up = mu && !self.music_held.0;
+        c.music_down = md && !self.music_held.1;
+        self.music_held = (mu, md);
         c.in_zone = zone && !self.zone_held;
         self.zone_held = zone;
         // Engine debug: triangle (north) resets the car.

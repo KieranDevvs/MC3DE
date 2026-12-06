@@ -952,6 +952,20 @@ impl Playlist {
     }
 }
 
+/// FUN_001AD438 / FUN_001AD520 with their third argument 1: +0x14 one song on or back; past either end −1 (silence),
+/// and from −1 forward to the first song or back to the last.
+fn step_index(index: i32, n: i32, forward: bool) -> i32 {
+    if forward {
+        if index + 1 >= n { -1 } else { index + 1 }
+    } else if index == -1 {
+        n - 1
+    } else if index - 1 < 0 {
+        -1
+    } else {
+        index - 1
+    }
+}
+
 /// Background-loaded music: the cruise playlist of the default music channel (5, "All_Cities", DAT_006144D0),
 /// `tune/audio/playlist/city/<city 0>/music/<city 0>.play` with city 0 = sd (FUN_001AC848); every city's folder
 /// holds the same lists. Songs are `music\<genre>\<name>` → `streams/music/<genre>/<name>.rstm`.
@@ -963,6 +977,11 @@ struct Music {
     loading: Option<Receiver<Result<Sound>>>,
     enabled: bool,
     pub title: String,
+    /// Music manager +0x14: the playing song's index in the list, −1 when MUSIC_UP / MUSIC_DOWN stepped past an end
+    /// (silence until the next step).
+    index: i32,
+    /// DAT_006144C8: the 0.33 s guard between steps, counted down by dt in the manager update FUN_001ADEC8.
+    guard: f32,
 }
 
 impl Music {
@@ -972,7 +991,7 @@ impl Music {
         log::info!("music: {} songs in {}", playlist.songs.len(), path.display());
         // GU-05: the game's rand() is shared by other systems; music draws from its own copy, seeded with the
         // value FUN_0041D5A4 resets the game's seed to.
-        Music { root: root.to_path_buf(), playlist, rand: GameRand::shared(), current: None, loading: None, enabled: true, title: String::new() }
+        Music { root: root.to_path_buf(), playlist, rand: GameRand::shared(), current: None, loading: None, enabled: true, title: String::new(), index: 0, guard: 0.0 }
     }
 
     fn song_path(&self, song: &str) -> PathBuf {
@@ -984,11 +1003,13 @@ impl Music {
         p
     }
 
+    /// FUN_001AD628: the next song when one ends (or at the start), a random pick (FUN_00209430) that becomes +0x14;
+    /// nothing while +0x14 is −1.
     fn next(&mut self, audio: &Audio) {
         if let Some(v) = self.current.take() {
             audio.stop(v);
         }
-        if !self.enabled {
+        if !self.enabled || self.index < 0 {
             return;
         }
         // FUN_00209430 tries twice when a picked stream is missing.
@@ -997,11 +1018,38 @@ impl Music {
             let Some(i) = self.playlist.pick(&mut self.rand) else { return };
             let p = self.song_path(&self.playlist.songs[i]);
             if p.exists() {
+                self.index = i as i32;
                 path = Some(p);
                 break;
             }
         }
         let Some(path) = path else { return };
+        self.load(path);
+    }
+
+    /// MUSIC_UP (event 35, FUN_001AD438) / MUSIC_DOWN (event 34, FUN_001AD520), both with their third argument 1: unless
+    /// the 0.33 s guard runs, +0x14 steps by one; past the last song (or before the first) it becomes −1, and from −1
+    /// a step back goes to the last song (a step forward to the first). Then FUN_001AD7B8 plays song +0x14 by index
+    /// (FUN_00209510), or stops the music at −1; the guard restarts at 0.33 s.
+    fn step(&mut self, audio: &Audio, forward: bool) {
+        if !self.enabled || 0.0 < self.guard {
+            return;
+        }
+        self.index = step_index(self.index, self.playlist.songs.len() as i32, forward);
+        self.guard = 0.33;
+        if let Some(v) = self.current.take() {
+            audio.stop(v);
+        }
+        self.loading = None;
+        if let Some(song) = usize::try_from(self.index).ok().and_then(|i| self.playlist.songs.get(i)) {
+            let p = self.song_path(song);
+            self.load(p);
+        } else {
+            self.title = "off".into();
+        }
+    }
+
+    fn load(&mut self, path: PathBuf) {
         self.title = path.file_stem().map(|s| s.to_string_lossy().replace('_', " - ")).unwrap_or_default();
         let (tx, rx) = channel();
         std::thread::spawn(move || {
@@ -1010,7 +1058,8 @@ impl Music {
         self.loading = Some(rx);
     }
 
-    fn update(&mut self, audio: &Audio) {
+    fn update(&mut self, audio: &Audio, dt: f32) {
+        self.guard = (self.guard - dt).max(0.0);
         if let Some(rx) = &self.loading {
             if let Ok(result) = rx.try_recv() {
                 self.loading = None;
@@ -1022,7 +1071,7 @@ impl Music {
                     Err(e) => log::warn!("music: {e:#}"),
                 }
             }
-        } else if self.enabled && self.current.is_none_or(|v| !audio.is_playing(v)) {
+        } else if self.enabled && self.index >= 0 && self.current.is_none_or(|v| !audio.is_playing(v)) {
             self.next(audio);
         }
     }
@@ -1504,7 +1553,7 @@ impl GameAudio {
         let whole = self.scream_accum.floor();
         self.scream_accum -= whole;
         SCREAM_TICKS.fetch_add(whole as u64, Ordering::Relaxed);
-        self.music.update(&self.audio);
+        self.music.update(&self.audio, dt);
         let Some(car) = car else { return };
         self.pending_impacts.extend(car.impacts.iter().copied());
         if let Some(engine) = &mut self.engine {
@@ -1736,14 +1785,22 @@ impl GameAudio {
         Ok(())
     }
 
+    /// MUSIC_UP: the next song in list order (event 35).
     pub fn next_track(&mut self) {
         self.music.enabled = true;
-        self.music.next(&self.audio);
+        self.music.step(&self.audio, true);
+    }
+
+    /// MUSIC_DOWN: the previous song in list order (event 34).
+    pub fn previous_track(&mut self) {
+        self.music.enabled = true;
+        self.music.step(&self.audio, false);
     }
 
     pub fn toggle_music(&mut self) {
         self.music.enabled = !self.music.enabled;
         if self.music.enabled {
+            self.music.index = self.music.index.max(0);
             self.music.next(&self.audio);
         } else if let Some(v) = self.music.current.take() {
             self.audio.stop(v);
@@ -1758,6 +1815,17 @@ impl GameAudio {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn music_steps_in_list_order() {
+        assert_eq!(step_index(0, 3, true), 1);
+        assert_eq!(step_index(2, 3, true), -1);
+        assert_eq!(step_index(-1, 3, true), 0);
+        assert_eq!(step_index(1, 3, false), 0);
+        assert_eq!(step_index(0, 3, false), -1);
+        assert_eq!(step_index(-1, 3, false), 2);
+    }
+
 
     #[test]
     fn listener_pan_folds_behind() {

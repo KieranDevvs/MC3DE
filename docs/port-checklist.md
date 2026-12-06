@@ -1483,8 +1483,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       sounds play in the Opponent Car group (3) from their own car sims and contacts (the AI's vehicle audio
       object has +0x10 set, FUN_002CF530(obj, 1, 1, 0), so FUN_002CFB40 gives its impact object the car's group),
       attenuated, Doppler-shifted and panned; their horn and siren sounds and powerups are open)
-- [ ] A-06 Music: radio stations/playlists, track skipping, front-end music (partial: random in-game tracks, next /
-      on-off keys)
+- [ ] A-06 Music: radio stations/playlists, track skipping, front-end music (partial: random in-game tracks; MUSIC_UP /
+      MUSIC_DOWN step through the list in order with the 0.33 s guard and the silent −1 state, audio.md "Situations";
+      open: channel selection, the race-over, garage and front-end lists)
 - [ ] A-07 Speech: crew/opponents/cops/tutorial voice-overs with subtitles
 - [ ] A-08 Mixing/ducking rules, volume settings (music/sfx/speech), surround output (finding 2026-12-02: the sound manager
       FUN_00205EE0 builds named mix events (FUN_00209D30) driven by `tune/audio/mix/*.audeventdata` curves; the

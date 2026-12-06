@@ -3067,6 +3067,15 @@ impl App {
         self.last = now;
         let controls = self.input.controls(&self.keys, dt);
         self.last_controls = controls;
+        // MUSIC_UP / MUSIC_DOWN (0x50E37C..: events 35 / 34 unless DAT_00619958 +8, the pause).
+        if let Some(s) = &mut self.sound {
+            if controls.music_up {
+                s.next_track();
+            }
+            if controls.music_down {
+                s.previous_track();
+            }
+        }
         if self.game.use_chase {
             self.game.tick(controls, dt);
         } else {

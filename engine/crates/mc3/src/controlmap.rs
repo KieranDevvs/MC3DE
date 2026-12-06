@@ -242,7 +242,8 @@ impl PadMap {
 /// The pad actions the engine reads (names as in the map files).
 pub const PAD_ACTIONS: &[&str] = &[
     "STEER_AXIS", "STEER_AXIS_UP_DN", "GAS", "BRAKE", "REDUNDANT_FUCKING_GAS_FOR_DESIGNERS", "SHIFT_UP", "SHIFT_DOWN",
-    "HANDBRAKE", "WEIGHT_XFER", "NITRO", "LOOKBACK", "HEADLIGHTS", "HORN", "PAUSE", "HYDRAULICS", "IN_ZONE",
+    "HANDBRAKE", "WEIGHT_XFER", "NITRO", "LOOKBACK", "HEADLIGHTS", "HORN", "PAUSE", "HYDRAULICS", "IN_ZONE", "MUSIC_UP",
+    "MUSIC_DOWN",
 ];
 
 #[cfg(test)]

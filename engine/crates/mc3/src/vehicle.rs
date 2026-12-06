@@ -44,6 +44,9 @@ pub struct Controls {
     pub nitro: bool,
     /// HYDRAULICS held (the press edge is taken by `Car::hydraulics_controls`).
     pub hydraulics: bool,
+    /// MUSIC_UP / MUSIC_DOWN press edges (FUN_0050E3F8's caller 0x50E37C..: audio events 35 / 34).
+    pub music_up: bool,
+    pub music_down: bool,
     /// IN_ZONE pressed this frame (flag 0x800, 0x513BF0): toggles the special ability (FUN_00510D10).
     pub in_zone: bool,
 }

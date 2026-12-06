@@ -579,7 +579,12 @@ DAT_006144CC = 1 turns music off (`music_Off`).
 Situations (the music manager's audio events, FUN_001A4AD8 jump table 0x6382B0, events 0..35): 0 → FUN_001ADC58 (the
 `garage` list, +5), 1 / 3 → FUN_001ADD38 / FUN_001ADE80 (music off the menu lists, +0x18 = 0), 2 → FUN_001ADD88(0)
 (`frontend`, +4) and 6 → FUN_001ADD88(1) (`raceeditor`), 10 → FUN_001AD350 (race over), 34 / 35 → FUN_001AD520 /
-FUN_001AD438 (previous / next song, 0.33 s apart). Outside the garage and front end FUN_001AD2A0 sets the current list
+FUN_001AD438 (previous / next song). Events 34 / 35 are MUSIC_DOWN / MUSIC_UP presses (0x50E37C.., unless DAT_00619958
++8): unless the guard DAT_006144C8 (counted down by dt in FUN_001ADEC8) runs, the list index +0x14 steps by one in
+list order, past either end to −1 (silence: the song stops and no new one starts), and from −1 to the first / last
+song; FUN_001AD7B8 then plays that index (FUN_00209510) and the guard is set to 0.33 s. When a song ends,
+FUN_001AD628 picks the next at random (the rule below) and stores its index, unless +0x14 is −1. Ported
+(`sound::Music::step`, `step_index`; MUSIC_UP / MUSIC_DOWN from the control maps, keyboard keys 13 / 12). Outside the garage and front end FUN_001AD2A0 sets the current list
 +0x18 = +0x20[channel], the race list: for the default channel 5 that is `<city>` (`sd.play`), which is what plays while
 cruising too. Race over (FUN_001AD350): +0x18 = +0x38 (`transitions.play`, 8 stingers) and FUN_001AD628 plays one of
 them at once; then +0x18 = +0x28[channel] when the local player's place from FUN_001A4DC8 is 1 (the racers ranked by
