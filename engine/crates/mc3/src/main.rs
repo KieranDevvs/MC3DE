@@ -2964,7 +2964,8 @@ impl OpponentCar {
         self.driver.target_speed = ai_driver::corner_speed(view.z_row, tangent, &tune);
         self.driver.set_cap(self.rubber_band.cap(view.velocity.length(), lead));
         let out = self.driver.update(&view, &tune, dt);
-        log::debug!("opponent at ({:.0}, {:.0}) v {:.1} -> cp {k} target {:.1} lead {lead:.0}: {out:?}", pos.x, pos.z, view.velocity.length(), self.driver.target_speed);
+        let wn = self.route.as_ref().map_or(0, |r| r.window.waypoints.len());
+        log::debug!("opponent at ({:.0}, {:.0}) v {:.1} -> cp {k} goal ({:.0}, {:.0}) window {wn} target {:.1} lead {lead:.0}: {out:?}", pos.x, pos.z, view.velocity.length(), at.x, at.z, self.driver.target_speed);
         Some(out)
     }
 }
