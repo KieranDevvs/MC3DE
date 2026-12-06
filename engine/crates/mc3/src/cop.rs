@@ -1,12 +1,12 @@
 //! AI cops in races (GU-63, opponent-ai.md "Cop path", "Cop watch", "Cop pursuit states"): the watch sweep
 //! (FUN_00412538 → FUN_0040FC70 / FUN_0040FE70), the offence test (FUN_004010D8 with FUN_00502438) and the pursuit
-//! state transitions (FUN_00411570). The behaviours the states select (5 chase, 6 engage, 3 / 4 cruise) are traced
-//! but not driven yet, so the engine does not wire this module in.
+//! state transitions (FUN_00411570) and the behaviours the states select (0 stop, 3 cruise, 5 chase, 6 engage), run
+//! per frame by `CopAi::step`.
 #![allow(dead_code)]
 
 use crate::ai_route::{AiRoute, linking_roads};
 use glam::{Mat3, Vec3};
-use mc3_assets::race::{Route, RouteNode};
+use mc3_assets::race::{CopKeys, Route, RouteNode};
 use mc3_assets::roadgraph::RoadGraph;
 
 /// DAT_00618BC4: the sweep rate (rad/s).
@@ -697,6 +697,256 @@ pub fn cruise_goal(g: &RoadGraph, lane: u16, pos: Vec3, z_row: Vec3, width: f32,
     goal
 }
 
+/// FUN_0040DAE8 (behaviour 3's vt+0x34, running): false without a lane; true until the cop is within 10 m
+/// (DAT_00618BA4, x-z) of the lane's end vertex. There: a vertex with no edges out ends the lane (none, false); a
+/// stop vertex (flag bit 0) waits (true) until within 4 m and at most 13.4112 m/s; then the next lane is
+/// `first + (count · (draw & 0xFF)) >> 8` with `draw` the simulation LCG's `seed >> 16` (true).
+pub fn cruise_advance(g: &RoadGraph, lane: &mut Option<u16>, pos: Vec3, speed: f32, draw: &mut dyn FnMut() -> u32) -> bool {
+    let Some(l) = *lane else { return false };
+    let v = &g.vertices[g.edges[l as usize].to as usize];
+    let d2 = (v.position.x - pos.x).powi(2) + (v.position.z - pos.z).powi(2);
+    if CRUISE_TURN * CRUISE_TURN < d2 {
+        return true;
+    }
+    if v.edge_count == 0 {
+        *lane = None;
+        return false;
+    }
+    if v.flags & 1 != 0 && (16.0 < d2 || 13.4112 < speed) {
+        return true;
+    }
+    let r = draw() & 0xFF;
+    *lane = Some(v.first_edge.wrapping_add(((v.edge_count as u32 * r) >> 8) as u16));
+    true
+}
+
+/// DAT_00618BA4: the turn radius of the cruise (m).
+pub const CRUISE_TURN: f32 = 10.0;
+
+/// Who a cop chases (+0x218): the player (vt+0x20 = 0) or an AI racer (vt+0x20 = 1) by opponent index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TargetId {
+    Player,
+    Racer(usize),
+}
+
+/// A car the cop can watch or chase, as FUN_00411570 / FUN_00412538 read it.
+#[derive(Clone, Copy, Debug)]
+pub struct Candidate {
+    pub id: TargetId,
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub z_row: Vec3,
+    /// Not in free driving (car +0x15C neither 0 nor bit 8).
+    pub busy: bool,
+    /// Its powerup is Stealth (4).
+    pub stealth: bool,
+    /// The watch may take it (a player's vt+0x34; a racer's record +0x84 ≠ 3).
+    pub live: bool,
+}
+
+/// The cop itself this frame.
+#[derive(Clone, Copy, Debug)]
+pub struct CopCar {
+    pub pos: Vec3,
+    pub rot: Mat3,
+    pub vel: Vec3,
+    /// FUN_003FC4C8.
+    pub speed: f32,
+    /// Car +0x6C.
+    pub steer: f32,
+    /// Path +0x90 / +0x94.
+    pub width: f32,
+    pub length: f32,
+}
+
+/// What the cop's behaviour asks of the driver this frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CopDrive {
+    /// FUN_003FB670 (or behaviour 0): the goal is the car itself at speed 0.
+    Stop,
+    /// vt+0x18's goal with the speed scale (+0xE4) and floor (+0xE8).
+    Goal(Goal),
+    /// vt+0x1C's waypoints: the chase planner's route (`CopAi::planner.route`).
+    Route,
+}
+
+/// A cop path (FUN_00411000) with its pursuit state (+0x1C0), behaviour (+0x174 / +0x178), target (+0x218), timer
+/// (+0x220), watch (+0x224), the chase planner, the cruise lane and the engage lead.
+#[derive(Clone, Debug)]
+pub struct CopAi {
+    pub keys: CopKeys,
+    pub state: u8,
+    pub behaviour: u8,
+    pub flags: u32,
+    pub target: Option<TargetId>,
+    /// +0x21C: the offence the next target must beat (reset 0).
+    pub threshold: u8,
+    pub timer: f32,
+    pub watch: Watch,
+    pub planner: ChasePlanner,
+    pub lane: Option<u16>,
+    pub lead: f32,
+}
+
+impl CopAi {
+    /// FUN_004111B0 without the start hold (+0x14) or the personality byte +0x72: state 1, behaviour 0, no target.
+    pub fn new(keys: CopKeys) -> CopAi {
+        CopAi { keys, state: 1, behaviour: 0, flags: 0, target: None, threshold: 0, timer: 0.0, watch: Watch::default(), planner: ChasePlanner::default(), lane: None, lead: 1.0 }
+    }
+
+    /// FUN_003FC380: a switch only when the behaviour changes; the new one's enter runs (5: the planner reset
+    /// FUN_0040EA88; 6: the lead FUN_0040A508; 3: the lane FUN_0040CFE8).
+    fn select(&mut self, behaviour: u8, flags: u32, g: Option<&RoadGraph>, pos: Vec3, rand01: &mut dyn FnMut() -> f32) {
+        if self.behaviour == behaviour {
+            return;
+        }
+        self.behaviour = behaviour;
+        self.flags = flags;
+        match behaviour {
+            3 => self.lane = g.and_then(|g| cruise_lane_nearest(g, pos)),
+            5 => self.planner.reset(),
+            6 => self.lead = engage_lead(flags, if flags & 0x10 != 0 { rand01() } else { 0.0 }),
+            _ => {}
+        }
+    }
+
+    /// FUN_00411520.
+    fn give_up(&mut self, g: Option<&RoadGraph>, pos: Vec3, rand01: &mut dyn FnMut() -> f32) {
+        self.target = None;
+        self.state = 2;
+        self.select(3, 0, g, pos, rand01);
+    }
+
+    /// One frame of the cop path's vt+0x44 (FUN_00411570, the watch FUN_00412538 first) and the behaviour's goal
+    /// (FUN_003FA988 step 3). `draw` is the simulation LCG (`(seed >> 16) & 0x7FFF`), `rand01` the same as a fraction,
+    /// `cars` every player and AI racer, `neighbours` the cars near the cop (the cruise's lane check), `players` the
+    /// player count. Returns the drive request and, in state 7, the body velocity FUN_0057C108 sets.
+    /// Interim (GU-63): the wanted table, the backup call FUN_00412B78, the 500 m removal / FUN_00412CA0 relocation,
+    /// behaviour 4 and the chase's road fallback beyond 80 m without a route (FUN_00506718) are not ported; the
+    /// helpers see this cop only (no other cop engages first, room for it).
+    #[allow(clippy::too_many_arguments)]
+    pub fn step(
+        &mut self,
+        g: Option<&RoadGraph>,
+        me: &CopCar,
+        cars: &[Candidate],
+        neighbours: &[Neighbour],
+        players: usize,
+        dt: f32,
+        draw: &mut dyn FnMut() -> u32,
+        rand01: &mut dyn FnMut() -> f32,
+    ) -> (CopDrive, Option<Vec3>) {
+        let target = self.target.and_then(|t| cars.iter().find(|c| c.id == t).copied());
+        if self.target.is_some() && target.is_none() {
+            self.give_up(g, me.pos, rand01);
+        }
+        // FUN_00412538: the sweep, then a new target from the candidates seen.
+        if self.watch.update(self.state, me.pos, me.rot, target.map(|t| t.pos), dt) && self.target.is_none() {
+            let mut best: Option<(u8, TargetId)> = None;
+            for c in cars.iter().filter(|c| c.live && !c.stealth && self.watch.sees(c.pos)) {
+                if self.keys.players_only && c.id != TargetId::Player {
+                    continue;
+                }
+                let racer = c.id != TargetId::Player;
+                let level = g.map_or(0, |g| offence(g, c.pos, c.vel, c.z_row, racer));
+                if self.threshold < level && best.is_none_or(|(b, _)| b < level) {
+                    best = Some((level, c.id));
+                }
+            }
+            if let Some((_, id)) = best {
+                self.target = Some(id);
+            }
+        }
+        let target = self.target.and_then(|t| cars.iter().find(|c| c.id == t).copied());
+        self.timer = if target.is_some() { self.timer + dt } else { 0.0 };
+        let mut velocity = None;
+        if let Some(t) = target {
+            let to = t.pos - me.pos;
+            let d = (to.x * to.x + to.z * to.z).sqrt();
+            if self.state == 7 {
+                let first = true;
+                let p0 = t.id == TargetId::Player;
+                match state7(d, to, t.vel.length(), t.id != TargetId::Player, me.vel, me.steer, t.stealth, t.busy, first, players, p0) {
+                    Engaged::Hold => {}
+                    Engaged::Box => {
+                        self.behaviour = u8::MAX;
+                        self.select(6, 0x24, g, me.pos, rand01);
+                    }
+                    Engaged::Velocity(v) => velocity = Some(v),
+                    Engaged::Chase => {
+                        self.state = 6;
+                        self.select(5, 0, g, me.pos, rand01);
+                    }
+                    Engaged::GiveUp => self.give_up(g, me.pos, rand01),
+                }
+            } else {
+                let ready = (self.state == 6 && engage_ready(d, me.vel, to)).then(|| {
+                    let n = self.keys.tactics.iter().filter(|&&t| t).count();
+                    let r = if 1 < n { Some(draw()) } else { None };
+                    engage_flags(self.keys.tactics, r, 0, t.id != TargetId::Player)
+                });
+                match transition(self.state, d, t.busy, t.stealth, self.timer, ready) {
+                    Pursuit::Hold => {}
+                    Pursuit::Switch { state, behaviour, flags } => {
+                        if self.state <= 3 {
+                            self.timer = 0.0;
+                        }
+                        self.state = state;
+                        self.select(behaviour, flags, g, me.pos, rand01);
+                    }
+                    Pursuit::GiveUp => self.give_up(g, me.pos, rand01),
+                }
+                // State 6: after 5 s with room for another cop, FUN_00412B78 (the backup call, not ported) and +0x220 = 0.
+                if self.state == 6 && 5.0 < self.timer {
+                    self.timer = 0.0;
+                }
+            }
+        }
+        let target = self.target.and_then(|t| cars.iter().find(|c| c.id == t).copied());
+        let z_row = me.rot.z_axis;
+        let drive = match (self.behaviour, target) {
+            (3, _) => match g {
+                Some(g) if cruise_advance(g, &mut self.lane, me.pos, me.speed, draw) => {
+                    let c = cruise_goal(g, self.lane.unwrap(), me.pos, z_row, me.width, me.length, neighbours);
+                    CopDrive::Goal(Goal { point: c.point, dir: c.dir, speed: c.speed, floor: 0.0 })
+                }
+                _ => CopDrive::Stop,
+            },
+            (5, Some(t)) => {
+                // FUN_0040BA58: waypoints only beyond 1 + 79 · clamp((v · 2.2369 − 10) / 90, 0, 1) m.
+                let k = ((me.speed * 2.2369 - 10.0) / 90.0).clamp(0.0, 1.0);
+                let to = t.pos - me.pos;
+                let d = (to.x * to.x + to.z * to.z).sqrt();
+                let routed = match g {
+                    Some(g) if 1.0 + 79.0 * k < d => {
+                        self.planner.replan(g, me.pos, z_row, t.pos);
+                        self.planner.route.is_some()
+                    }
+                    _ => false,
+                };
+                let tgt = Target { pos: t.pos, vel: t.vel, z_row: t.z_row };
+                match (routed, chase_goal(me.pos, me.speed, &tgt)) {
+                    (true, _) => CopDrive::Route,
+                    (false, Some(goal)) => CopDrive::Goal(goal),
+                    (false, None) => CopDrive::Stop,
+                }
+            }
+            (6, Some(t)) => {
+                let tgt = Target { pos: t.pos, vel: t.vel, z_row: t.z_row };
+                engage_goal(me.pos, me.speed, z_row, &tgt, self.flags, self.lead).map_or(CopDrive::Stop, CopDrive::Goal)
+            }
+            _ => CopDrive::Stop,
+        };
+        (drive, velocity)
+    }
+
+    /// FUN_00412310: the siren and lights in states 6 and 7.
+    pub fn siren(&self) -> bool {
+        matches!(self.state, 6 | 7)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -760,6 +1010,31 @@ mod tests {
         let cops = [CopView { state: 7, target: Some(0), running: true }, CopView { state: 6, target: Some(0), running: true }, CopView { state: 4, target: Some(0), running: false }];
         assert_eq!((engagers_before(&cops, 1, 0), engagers_before(&cops, 0, 0)), (1, 0));
         assert!(room_for_cop(&cops, 0));
+    }
+
+    #[test]
+    fn cop_spots_and_chases_a_speeder() {
+        let mut cop = CopAi::new(CopKeys { tactics: [true; 4], ..Default::default() });
+        let me = CopCar { pos: Vec3::ZERO, rot: Mat3::IDENTITY, vel: Vec3::ZERO, speed: 0.0, steer: 0.0, width: 1.0, length: 2.5 };
+        // No graph: the offence test sees no road, so nobody offends and the cop stays parked.
+        let player = Candidate { id: TargetId::Player, pos: Vec3::new(0.0, 0.0, -25.0), vel: Vec3::new(0.0, 0.0, -50.0), z_row: Vec3::Z, busy: false, stealth: false, live: true };
+        let (mut seed, mut r01) = (1u32, || 0.5f32);
+        let mut draw = || { seed = seed.wrapping_mul(0x343FD).wrapping_add(0x269EC3); (seed >> 16) & 0x7FFF };
+        let (d, v) = cop.step(None, &me, &[player], &[], 1, 1.0 / 60.0, &mut draw, &mut r01);
+        assert_eq!((d, v, cop.state, cop.target), (CopDrive::Stop, None, 1, None));
+        // Given a target 25 m away it starts the chase in state 6 with behaviour 5's direct goal (the lead branch).
+        cop.target = Some(TargetId::Player);
+        let (d, _) = cop.step(None, &me, &[player], &[], 1, 1.0 / 60.0, &mut draw, &mut r01);
+        assert_eq!((cop.state, cop.behaviour), (6, 5));
+        let tgt = Target { pos: player.pos, vel: player.vel, z_row: player.z_row };
+        assert_eq!(d, CopDrive::Goal(chase_goal(me.pos, 0.0, &tgt).unwrap()));
+        // Within 30 m state 6 engages (state 7, behaviour 6); the siren is on.
+        cop.step(None, &me, &[player], &[], 1, 1.0 / 60.0, &mut draw, &mut r01);
+        assert_eq!((cop.state, cop.behaviour, cop.siren()), (7, 6, true));
+        // Stealth gives up: state 2, cruising (behaviour 3; no graph, so it stops).
+        let hidden = Candidate { stealth: true, ..player };
+        cop.step(None, &me, &[hidden], &[], 1, 1.0 / 60.0, &mut draw, &mut r01);
+        assert_eq!((cop.state, cop.behaviour, cop.target), (2, 3, None));
     }
 
     #[test]

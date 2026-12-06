@@ -457,26 +457,25 @@ values below are interim placeholders that keep the engine runnable; each must b
       +0x0C vt+0x0C and +0x24 vt+0x14, the slipstream turbo (+0x184, FUN_002E0870), hydraulics (+0x188,
       FUN_002CED28), +0x18C (FUN_002D8BF8), owner +0x48 (FUN_002E1A88) and +0x44 (FUN_002DADE8), and the player's
       FUN_005173C0 (when player +0x6C is set and the car was righted). Replace as those objects are ported.
-- [ ] GU-63 Cop records in races (`main.rs` `OpponentCar.cop`, AI-03): a `.rac` opponent whose car is of vehicle
-      class 9 / 10 (FUN_004B2178) is a cop record (type 2, path class FUN_00411000, vtable 0x6312E0). Ported: it starts
-      in path state 1 (FUN_004111B0; 3 with the personality byte +0x72), whose update FUN_003FA660 runs no route, so the
-      car holds its place; it is left out of the live ranking (FUN_003D8A88 counts no cop cars). Interim: the car is
-      held with the brakes on; the watch and offence test (FUN_00412538 / FUN_004010D8, traced in opponent-ai.md
-      "Cop watch") are not ported, nor the pursuit states 4..9
-      (FUN_00411570, FUN_00411418, FUN_00411520) and the session's cop flag DAT_00619B10 +0x14 (records dropped when 0;
-      only copies between the two session objects 0x619B10 / 0x619B14 found: FUN_004B6E50, FUN_004B6FF0, the field
-      copy FUN_004BDB00, the clear 0x4B6D48; its front-end writer is not found; 224 of the 925 shipped `.rac` files
-      carry cop records, so the port keeps them, conservatively, as if the flag were set; observed live in PCSX2 over
-      PINE on 2026-12-06: both session objects (0x7D3A00 / 0x7D2310) hold +0x14 = 1 at the front end, so the
-      default is cops on; a mode that clears it is still not found) are not ported, nor the arrest that sets racer +1
-      (`hud_arrested`, GU-60). Every piece of the pursuit is now traced (opponent-ai.md "Cop pursuit states" and the
-      behaviours 3..6); begun in the engine: `mc3::cop` (the watch sweep, the offence test, the state transitions, the
-      engage test and the chase planner — nearest roads `RoadGraph::nearest_road`, FUN_0040EAC0's plan test, the
-      planned route driven by `ai_route`, behaviour 5's direct chase goal FUN_0040BD20, behaviour 6's engage tactics
-      FUN_0040A5B0 / FUN_0040A508, the side-swipe tests FUN_00415438 / FUN_00414FC8 and behaviours 3 / 4's cruise lane
-      picks FUN_0040CFE8 / FUN_0040DCE0 and goal FUN_0040D140, state 7 with its velocity set FUN_0057C108 and the
-      helpers FUN_004014A0 / FUN_00400F98, state 6's tactic flags from the `.rac` cop keys (`CopKeys`) — unit-tested,
-      not wired yet).
+- [ ] GU-63 Cop records in races (`main.rs` `OpponentCar.cop_ai`, `mc3::cop`, AI-03): a `.rac` opponent whose car
+      is of vehicle class 9 / 10 (FUN_004B2178) is a cop record (type 2, path class FUN_00411000, vtable 0x6312E0),
+      left out of the live ranking (FUN_003D8A88). Ported and wired (`CopAi::step` per physics step, before the AI
+      drive): the watch and offence test (FUN_00412538 / FUN_004010D8), the pursuit states (FUN_00411570, state 7's
+      velocity set FUN_0057C108, give-up FUN_00411520), the `.rac` cop keys and state 6's tactic flags, behaviours 0
+      (stop), 3 (cruise lanes FUN_0040CFE8 / FUN_0040DAE8, goal FUN_0040D140), 5 (the chase: direct goal FUN_0040BD20,
+      the planner FUN_0040B960 / FUN_0040ED98 / FUN_00408410 driven as an `ai_route` route beyond FUN_0040BA58's
+      range) and 6 (engage FUN_0040A5B0 / FUN_0040A508), the driver's speed scale / floor (`ai_driver::scaled_speed`)
+      and the lights in states 6 / 7. Checked headless on `atl_blitz_easy_thereandback_race01` (player spawned past
+      the cop): spot at ~130 km/h, states 6 ↔ 7 with tactic flags 0x44 / 0x41 / 0x50, give-up on the player's wreck,
+      cruise at 45 mph, re-spot and a routed chase. The session's cop flag DAT_00619B10 +0x14 (records dropped when
+      0) is taken as set: observed live in PCSX2 over PINE (2026-12-06), both session objects hold +0x14 = 1 at the
+      front end; a mode that clears it is not found. Interim: the wanted table (FUN_004013B8), the backup call
+      FUN_00412B78 (with FUN_00412400), the 500 m removal and `RespawnCop` relocation FUN_00412CA0, the start hold
+      (state 9) and personality +0x72 (state 3, behaviour 4 with FUN_0040DCE0 / FUN_0040DF10 / FUN_00504BE8), the
+      chase's road fallback beyond 80 m without a route (FUN_00506718; the cop stops instead), the other cops in
+      FUN_004014A0 / FUN_00400F98 (each cop sees only itself), cop records as targets of other cops (left out),
+      powerups (no Stealth / Disruptor), the cops' siren sound (opponents have no sound object) and the arrest that
+      sets racer +1 (`hud_arrested`, GU-60).
 - [ ] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the
       AI racers. Interim: the mirror option is taken at its reset value 2 (no options UI); every opponent has kind 0,
       the game's for racers and for cops out of pursuit (FUN_002933F0: path vt+0x30 = 0 → kind 0 / 3, checked

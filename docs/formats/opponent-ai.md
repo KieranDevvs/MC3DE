@@ -244,8 +244,9 @@ bit 8), s = its powerup is Stealth (4); d = the xz distance:
 State 9 (the start hold) goes to 1 (FUN_00411418, behaviour 0) once its behaviour reports done or the race clock
 passes −0.1; state 3 enters from FUN_00411458 (behaviour 4). The cop path update FUN_00412310 also turns the siren and
 lights on in states 6 and 7 (audio.md "Siren"). The behaviours 3..6 the states select and the helpers FUN_004014A0 /
-FUN_00400F98 / FUN_00412B78 / FUN_00412CA0 are traced below. Ported in `mc3::cop` (not wired yet): the watch,
-offence, the transitions (`transition`, `state7`), the helpers (`engagers_before`, `room_for_cop`) and behaviours 3..6.
+FUN_00400F98 / FUN_00412B78 / FUN_00412CA0 are traced below. Ported in `mc3::cop` and run per step by `CopAi::step`
+(`main.rs`): the watch, offence, the transitions (`transition`, `state7`), the helpers (`engagers_before`,
+`room_for_cop`) and behaviours 0, 3, 5 and 6 (checklist GU-63 lists what is still interim).
 
 Behaviour selection: FUN_003FC380(path, i, flags) switches only when behaviour i is not already current
 (FUN_003FC308), through FUN_003FC3D8 (FUN_003FC420, then +0x174 = i, +0x178 = flags). Behaviour 5 (+0x190, the chase;

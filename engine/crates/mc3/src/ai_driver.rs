@@ -444,6 +444,12 @@ pub fn brake_speed(radius: f32, dist: f32, tune: &AiTune) -> f32 {
     u + a * x
 }
 
+/// FUN_00403450 step 4: the target speed v scaled by the goal's speed scale (racer +0xD4), or the floor (+0xD8) when
+/// the scale is not positive, or when the floor is below v and v · scale below the floor.
+pub fn scaled_speed(v: f32, scale: f32, floor: f32) -> f32 {
+    if scale <= 0.0 || (floor < v && v * scale < floor) { floor } else { v * scale }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

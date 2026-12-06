@@ -1169,7 +1169,7 @@ impl Game {
                                 let head_color = glow::headlight_color(
                                     Tune::load(tune_dir.join("vehicle").join("customdata").join(&vp).join("default.mccarcustom")).ok().is_some_and(|c| c.f32("m_hasXenonHeadlights", 0.0) != 0.0),
                                 );
-                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, lights, head_color });
+                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::new(o.cop)), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, lights, head_color });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -1701,7 +1701,10 @@ impl Game {
             let c = &o.car;
             let reversing = c.sim.as_ref().is_some_and(|s| s.trans.gear == 0);
             o.lights.update(c.sim.as_ref().is_some_and(|s| 0.001 < s.inputs.brake), reversing, false, dt);
-            // The cop path turns them on in its pursuit states 6 / 7 (0x4123B8, with the siren), not ported (GU-63).
+            // The cop path turns them on in its pursuit states 6 / 7 (FUN_00412310 at 0x4123B8, with the siren).
+            if let Some(ai) = &o.cop_ai {
+                o.lights.set_cop(ai.siren());
+            }
             o.lights.update_cop(self.clock, dt);
         }
         if let (Some(l), Some(car)) = (&mut self.car_lights, &self.car) {
@@ -2060,6 +2063,19 @@ impl Game {
                 })
                 .collect();
             let mut trail_hits: Vec<(Option<usize>, f32)> = Vec::new();
+            // The cars a cop watches and chases (FUN_00412538): the player (busy while car +0x15C holds a mode: the
+            // start line, the finish, the wreck) and the AI racers (cop records left out: interim, GU-63). No powerups
+            // are ported, so nobody is in Stealth.
+            let cop_cars: Vec<cop::Candidate> = {
+                let cand = |id: cop::TargetId, c: &Car, live: bool| {
+                    let m = c.pose(world);
+                    let busy = c.start_line.is_some() || c.finish_steer.is_some() || c.wreck.is_some();
+                    cop::Candidate { id, pos: m.w_axis.truncate(), vel: world.physics.bodies[c.chassis].linvel(), z_row: m.z_axis.truncate(), busy, stealth: false, live }
+                };
+                std::iter::once(cand(cop::TargetId::Player, car, true))
+                    .chain(self.opponents.iter().filter(|o| !o.cop).map(|o| cand(cop::TargetId::Racer(o.id), &o.car, o.progress.racer.finished.is_none())))
+                    .collect()
+            };
             for o in &mut self.opponents {
                 // The AI checkpoint tests (FUN_003F4590 / FUN_003F47D8) at the car's matrix position.
                 let at = o.car.pose(world).w_axis.truncate();
@@ -2068,16 +2084,76 @@ impl Game {
                 let mine = o.progress.update_remaining(l);
                 let lead = player_remaining.map_or(f32::MAX, |p| p - mine);
                 let seed = &mut self.ai_rand;
+                // FUN_00403450 step 1: below the kill height (the routing grid's min y, DAT_0061B170 +0x58 → +4, minus
+                // 10) the path's vt+0x40 (the respawn) runs instead of the update (the car gets the held inputs here).
+                let kill = self.ai_graph.as_ref().is_some_and(|g| at.y < g.routing.min.y - 10.0);
+                // A cop path's vt+0x44 (FUN_00411570) and its behaviour's goal; in state 7 it may set the body's
+                // velocity (FUN_0057C108).
+                let mut cop_drive = None;
+                if let (Some(ai), false, false) = (&mut o.cop_ai, held, kill) {
+                    let pose = o.car.pose(world);
+                    let body = &world.physics.bodies[o.car.chassis];
+                    let (half_width, half_length, _) = o.car.bound_extents().unwrap_or((0.0, 0.0, 1.0));
+                    let me = cop::CopCar {
+                        pos: at,
+                        rot: glam::Mat3::from_mat4(pose),
+                        vel: body.linvel(),
+                        speed: body.linvel().length(),
+                        steer: o.car.sim.as_ref().map_or(0.0, |s| s.inputs.steer),
+                        width: half_width,
+                        length: half_length,
+                    };
+                    // Racer +0x224 / +0x228: the grid objects near the car, with vt+0x14's radius and half width.
+                    let near: Vec<cop::Neighbour> = avoid_grid
+                        .objects
+                        .iter()
+                        .filter(|(id, _)| *id != Some(o.id))
+                        .map(|(_, ob)| cop::Neighbour { pos: ob.pos, z_row: ob.z_row, extents: (ob.radius, ob.half_width), vel: ob.vel })
+                        .collect();
+                    let s = std::cell::Cell::new(*seed);
+                    let next = || {
+                        let v = s.get().wrapping_mul(0x343FD).wrapping_add(0x269EC3);
+                        s.set(v);
+                        (v >> 16) & 0x7FFF
+                    };
+                    let (state, behaviour) = (ai.state, ai.behaviour);
+                    let (d, v) = ai.step(self.ai_graph.as_ref(), &me, &cop_cars, &near, 1, PHYSICS_DT, &mut || next(), &mut || next() as f32 * (1.0 / 32768.0));
+                    *seed = s.get();
+                    if (time * 2.0).fract() < PHYSICS_DT * 2.0 {
+                        log::debug!(target: "mc3::cop_trace", "cop {} t {time:.1} at ({:.0}, {:.0}) v {:.1} state {} behaviour {} drive {d:?} target {:?}", o.id, at.x, at.z, me.vel.length(), ai.state, ai.behaviour, cop_cars.iter().find(|c| Some(c.id) == ai.target).map(|c| (c.pos.x.round(), c.pos.z.round())));
+                    }
+                    if (state, behaviour) != (ai.state, ai.behaviour) {
+                        log::info!("cop {} t {time:.1}: state {state} -> {}, behaviour {behaviour} -> {} (flags {:#x}), target {:?}", o.id, ai.state, ai.behaviour, ai.flags, ai.target);
+                    }
+                    if let Some(v) = v {
+                        world.physics.bodies[o.car.chassis].set_linvel(v, true);
+                    }
+                    cop_drive = Some(d);
+                }
                 let mut rand = || {
                     *seed = seed.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
                     ((*seed >> 16) & 0x7FFF) as f32 * (1.0 / 32768.0)
                 };
-                // A cop record in its watch state (path state 1, FUN_003FA660) runs no route update and stays put; the
-                // pursuit states (FUN_00411570) are not ported (GU-63).
-                // FUN_00403450 step 1: below the kill height (the routing grid's min y, DAT_0061B170 +0x58 → +4, minus
-                // 10) the path's vt+0x40 (the respawn) runs instead of the update (the car gets the held inputs here).
-                let kill = self.ai_graph.as_ref().is_some_and(|g| at.y < g.routing.min.y - 10.0);
-                let ai = if held || kill || o.cop || o.progress.racer.finished.is_some() { None } else { o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT) };
+                let ai = if held || kill || (!o.cop && o.progress.racer.finished.is_some()) {
+                    None
+                } else {
+                    match cop_drive {
+                        None if !o.cop => o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, None),
+                        Some(cop::CopDrive::Goal(g)) => o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, Some(g)),
+                        Some(cop::CopDrive::Route) => {
+                            // Behaviour 5's waypoints come from the chase planner's route, driven like a race route.
+                            let planned = o.cop_ai.as_mut().and_then(|a| a.planner.route.take());
+                            o.route = planned;
+                            let out = o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, None);
+                            if let Some(a) = &mut o.cop_ai {
+                                a.planner.route = o.route.take();
+                            }
+                            out
+                        }
+                        // Behaviour 0 / FUN_003FB670: the goal is the car itself at speed 0 (the brakes held).
+                        _ => None,
+                    }
+                };
                 // FUN_0040E2B8 / FUN_004193F0: a stalled racer out of the players' sight respawns on its route, the
                 // ground found from 100 m down to −30 m and the car set 1 m above it, placed by FUN_002DD2B8
                 // (`Car::place_on_ground`).
@@ -3495,6 +3571,8 @@ struct OpponentCar {
     nav: Option<NavState>,
     /// A cop record (type 2): vehicle class 9 / 10 (FUN_004B2178).
     cop: bool,
+    /// Its cop path (FUN_00411000): the watch, pursuit states and behaviours (`cop::CopAi`).
+    cop_ai: Option<cop::CopAi>,
     /// The car's vehicle class (`vehicle.lst`), None when unknown.
     class: Option<usize>,
     /// Its index among the race's opponents (for the logs and the avoidance).
@@ -3550,7 +3628,10 @@ impl OpponentCar {
     /// checkpoint of its own record (the AI checkpoint tests with the wide flag), passed toward the one after. The
     /// target speed is the racer's corner speed (FUN_00404778) for the curve's start direction (FUN_00418870),
     /// without the +0xD4 / +0xD8 scale; the throttle cap is the rubber band (FUN_003FA988) for `lead`.
-    fn drive(&mut self, world: &vehicle::World, grid: &AvoidGrid, graph: Option<&mc3_assets::roadgraph::RoadGraph>, clock: f32, rand: &mut dyn FnMut() -> f32, lead: f32, dt: f32) -> Option<ai_driver::Output> {
+    /// `direct`: a behaviour's goal (vt+0x18: point, direction, the speed scale +0xE4 and floor +0xE8), used in place of
+    /// the route and the navigator.
+    #[allow(clippy::too_many_arguments)]
+    fn drive(&mut self, world: &vehicle::World, grid: &AvoidGrid, graph: Option<&mc3_assets::roadgraph::RoadGraph>, clock: f32, rand: &mut dyn FnMut() -> f32, lead: f32, dt: f32, direct: Option<cop::Goal>) -> Option<ai_driver::Output> {
         let sim = self.car.sim.as_ref()?;
         let tune = sim.tune.ai.unwrap_or_default();
         let pose = self.car.pose(world);
@@ -3558,6 +3639,7 @@ impl OpponentCar {
         // The goal: the route window's first waypoint (at the car's height), passed toward the second; without a
         // route, the next checkpoint toward the one after.
         let routed = match (&mut self.route, graph) {
+            _ if direct.is_some() => direct.map(|g| (g.point, g.dir)),
             (Some(route), Some(g)) => route.update(g, pos, clock, rand).map(|(w0, w1)| {
                 let at = w0.position(pos.y);
                 let dir = match w1 {
@@ -3587,7 +3669,7 @@ impl OpponentCar {
         let (mut at, mut dir) = (at, dir);
         let mut brake: Option<(f32, f32)> = None;
         let mut road = None;
-        if let Some(route) = &self.route {
+        if let (Some(route), None) = (&self.route, direct) {
             let list = route.path_list();
             if 2 <= list.len() {
                 if self.nav.as_ref().is_none_or(|n| n.list != list) {
@@ -3746,6 +3828,11 @@ impl OpponentCar {
         }
         if let Some((d, l)) = road {
             self.road = (Vec3::new(d[0], 0.0, d[1]), l);
+        }
+        // FUN_00403450: speed · the scale (+0xD4), or the floor (+0xD8) when the scale is not positive or the floor is
+        // below the speed and above the scaled speed (the route's waypoints: scale 1, floor 0).
+        if let Some(g) = direct {
+            speed = ai_driver::scaled_speed(speed, g.speed, g.floor);
         }
         self.driver.goal = ai_driver::Goal { pos: at, dir, road_dir: self.road.0, road_len: self.road.1, ..Default::default() };
         self.driver.target_speed = speed;
