@@ -2073,7 +2073,7 @@ impl Game {
                 .collect();
             let mut trail_hits: Vec<(Option<usize>, f32)> = Vec::new();
             // The cars a cop watches and chases (FUN_00412538): the player (busy while car +0x15C holds a mode: the
-            // start line, the finish, the wreck) and the AI racers (cop records left out: interim, GU-63). No powerups
+            // start line, the finish, the wreck) and the AI racers (cop records have racer +0x84 = 3, which the watch skips). No powerups
             // are ported, so nobody is in Stealth.
             let cop_cars: Vec<cop::Candidate> = {
                 let cand = |id: cop::TargetId, c: &Car, live: bool| {

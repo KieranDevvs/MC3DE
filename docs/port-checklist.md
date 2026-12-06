@@ -482,13 +482,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       `DisabledAtStart` < 1, 76 of the 261 cop records) is set in state 3 with behaviour 4, patrolling its own
       `Route` (FUN_0040DCE0's walk step and lane toward the node's intersection centre, FUN_0040DF10 /
       FUN_00504BE8 at each lane end, `cop::cruise4_advance`); the start hold (state 9, +0x14 = the `PreRacePath`)
-      never applies (no shipped race has one), and FUN_00402170's re-reset to state 1 only touches cop records with
+      never applies (no shipped race has one); cops never target cops: FUN_00402700 sets racer +0x84 = 3 for a cop
+      record (0x4029DC / 0x4029E8; 1 for a racer, 0x4028E8) and the watch skips +0x84 = 3; and FUN_00402170's re-reset to state 1 only touches cop records with
       `NonCompetitorAI`, which none has. Observed: `sd_circuit_easy_balboa_race01`'s enabled cop faces away from its
       first lane and the AI driver, driving forward to turn, sticks against the kerb (the shared driver's turning,
       AI-03). Interim: the backup is handed out after all
       cops have stepped (the game does it inside the caller's step), every cop's behaviour counts as running
       (vt+0x34) in those helpers, the backup's audio events 0x27 / 0x28 are not played,
-      cop records as targets of other cops (left out),
       powerups (no Stealth / Disruptor), the cops' siren sound (opponents have no sound object) and the arrest that
       sets racer +1 (`hud_arrested`, GU-60).
 - [ ] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the

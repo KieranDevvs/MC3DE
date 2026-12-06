@@ -380,6 +380,8 @@ table 0x6D4F50, count DAT_00618B58):
 - Candidates (up to 8, +0x1D8 pairs): each player (DAT_0061B1E0 list, FUN_00514528) whose car vt+0x34 holds, whose
   powerup (FUN_002DB4A0, abilities.md) is not 4 (Stealth) and whose position is within the sight radius of the sight point in x / z
   (FUN_0040FE70); unless +0x1C5, each AI racer record (DAT_00618B68, 0x470 bytes, its +0x84 ≠ 3) the same way.
+  Racer +0x84 is the path kind FUN_00402700 stores: 1 for a racer (0x4028E8), 3 for a cop (0x4029E8; 6 / 7 for the
+  special paths at 0x402850 / 0x402880), so cops never watch other cops.
 - With no target (+0x218 = 0) the candidates are taken in order: one whose offence (FUN_004010D8) beats +0x21C
   becomes the target with +0x21C = that offence and is recorded in the wanted table (FUN_004013B8: 16 pairs at
   0x6D4F50, keeping the higher level per car); otherwise one whose wanted record's level beats +0x21C becomes the
