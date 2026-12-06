@@ -568,9 +568,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       material sine slide, flag bit 4); interim: pass 2 uses the engine's additive pass (no depth write, no back-face
       cull; the game culls back faces and keeps its depth write), and it was not checked on screen (2026-12-06:
       the Bucktown race with `--script "18.2:1:0;2.8:-1:0" --simulate 1260 --shot` stops the player 56 m short of
-      checkpoint 0 at (−168, 7, −77): no arrow or flares show; a distorted textured band crosses the road near that
-      distance and textured patches appear at the frame bottom, so the markers are likely misplaced or mis-drawn;
-      to investigate) Also interim: the flare height and inner disc radius are marker +0x70 / +0x6C at their
+      checkpoint 0 at (−168, 7, −77): no arrow (type 1 draws none, as ported) and no visible flares or disc. The
+      band across the road and the patches at the frame bottom appear without a race too (`--spawn -156.5,-20.7,0`),
+      so they are city rendering faults, not markers. `cp.mccp` makes the ported parts nearly invisible by data:
+      `m_smoke1Color` (0.079, 0, 0.092, 0.18) for the flares, inner disc alpha 0, outer disc (0, 0.33, 1, 0.24). The
+      game's visible markers need the unported smoke particles and glow, so the stripe pass is still unchecked) Also interim: the flare height and inner disc radius are marker +0x70 / +0x6C at their
       constructor values 300 / 5 (no writer found). The discs now use the marker's ground-dropped matrix +0xC0
       (FUN_003C9E30: a ±1 m probe, up = the ground normal, x = up × X, at the marker position; ported,
       `markers::ground_rows`). The discs' vertex colours are traced
