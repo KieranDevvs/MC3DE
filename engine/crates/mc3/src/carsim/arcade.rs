@@ -3,9 +3,9 @@
 //! Ported: A1 burnout yaw, A2 brake-drift yaw, A3 yaw seed, B airtime, C drift thrust, D lean, F turn assist (simple
 //! and yaw-rate servo; Spin180 / Reverse180), G burnout wobble, H air control and the pivot-torque helper FUN_0059D0E8.
 //!
-//! car +0x150 (burnout, `Arcade::burnout`) is the start-line burnout: FUN_002DDBD8 only ramps it in the pre-race
-//! burnout mode (car +0x15C bit 0) and zeroes it otherwise, so it stays 0 until the race start (G-02) writes it, and
-//! A1 / G do nothing in free driving. E (wheelie, flag 0x100000) is not ported: the player flags (0xF0001) never set
+//! car +0x150 (burnout, `Arcade::burnout`) is ramped by FUN_002DDBD8 on the start line (car +0x15C bit 0) and by a
+//! held burnout in free driving (throttle with the handbrake at low speed), and falls after the release while the
+//! launch pushes the car (`Car::burnout_step`); the other modes zero it. E (wheelie, flag 0x100000) is not ported: the player flags (0xF0001) never set
 //! that bit. car +0x148 = −(driven axle ω)·(its first wheel's radius) (FUN_002DDBD8).
 
 use super::car::CarSim;
@@ -116,8 +116,7 @@ pub struct Arcade {
     pub airtime: f32,
     /// V +0x40 air-control previous roll angle.
     pub air_roll: f32,
-    /// car +0x150 burnout amount (0..1): written only in the pre-race burnout mode (FUN_002DDBD8, G-02); V +0x3C
-    /// wobble phase.
+    /// car +0x150 burnout amount (0..1, FUN_002DDBD8: the start line and the held burnout); V +0x3C wobble phase.
     pub burnout: f32,
     pub wobble_phase: f32,
     pub inputs: ArcadeInputs,

@@ -139,10 +139,27 @@ pub struct CarTune {
     /// +0xD4 bound elasticity while airborne (wrapper kinematics FUN_002DF0C8).
     /// +0xC0 backfire chance: the per-frame probability that a lift-off fires the exhaust flame and its pop
     /// (FUN_002ED808 compares rand()/32768 with it). The packs hold 0 to 0.15.
-    /// +0xAC start-line burnout rate: car +0x150 grows by it per second in the start-line mode (FUN_002DDBD8; 2.5 in
-    /// every pack).
+    /// The burnout (FUN_002DDBD8, vehicle-arcade.md "Burnout"): +0xA0 / +0xA4 the speed (m/s) below which a
+    /// forward / reverse burnout can be held, +0xA8 the launch push (m/s²), +0xAC the rate car +0x150 grows by per
+    /// second while held (and on the start line; 2.5 in every pack) and falls by × (1 − throttle) after, +0xB0 its
+    /// decay per second after the release.
+    #[serde(rename = "WA0", default)]
+    pub wa0: f32,
+    #[serde(rename = "WA4", default)]
+    pub wa4: f32,
+    #[serde(rename = "WA8", default)]
+    pub wa8: f32,
     #[serde(rename = "WAC", default)]
     pub wac: f32,
+    #[serde(rename = "WB0", default)]
+    pub wb0: f32,
+    /// +0xB8: while a burnout is held the centre of mass moves to z = +0xB8 × a wheel's mount z (FUN_002DDBD8).
+    #[serde(rename = "WB8", default)]
+    pub wb8: f32,
+    /// +0xBC: with the handbrake on, the centre of mass height eases towards y + (+0xBC·y − y)·handbrake (FUN_002DDBD8's
+    /// tail; 0.75 in the 350Z).
+    #[serde(rename = "WBC", default)]
+    pub wbc: f32,
     #[serde(rename = "WC0", default)]
     pub wc0: f32,
     #[serde(rename = "WCC", default)]

@@ -1679,6 +1679,10 @@ impl Game {
                 }
             }
             // Pre-race and countdown hold the car in the start-line mode (FUN_0051A7A8 → FUN_002DD890).
+            // Entering the racing state (FUN_003EDF18) sets car mode 0 (FUN_0051A7A8(…, 0) → FUN_002DD890(car, 0)).
+            if car.start_line.is_some() && 4 <= clock.state {
+                car.go();
+            }
             car.start_line = (clock.state < 4).then_some(clock.time);
             if clock.state < 4 {
                 car.finish_steer = None;
@@ -2673,7 +2677,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
             let free = c.start_line.is_none() && c.finish_steer.is_none() && c.wreck.is_none();
             hud::TurboHud { value: t.charge, burnout: false, ready: t.can_fire(false, free) }
         }
-        _ => hud::TurboHud { value: 0.0, burnout: burnout != 0.0, ready: false },
+        _ => hud::TurboHud { value: if 0 < c.burn_state { burnout } else { 0.0 }, burnout: burnout != 0.0, ready: false },
     };
     input.hud_color = game.hud_color;
     if let Some(g) = &game.ability {

@@ -1506,7 +1506,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (`carsim::slipstream`: drafting the opponents, charge / hold / drain, NITRO arbitration with the nitro, the push
       and the camera values; vehicle-physics.md "Nitrous"), without the opponents' own use, its camera shake and its
       model effect;
-      two-wheel driving is the ported arcade lean (GU-17))
+      two-wheel driving is the ported arcade lean (GU-17); the burnout (hold throttle and handbrake, release to
+      launch; the start-line burnout carries into the race start) is ported, vehicle-arcade.md "Burnout", without its
+      all-wheel-drive switch and boost refill)
 - [ ] V-06 Special abilities: Agro, Roar, Zone (time slow)
 - [ ] V-07 Collisions with world, traffic, props, peds (no injuries), cops (partial: the car's hull bound against the
       city collision, and library props as bodies the car knocks over (W-04, GU-30); traffic, peds and cops open)

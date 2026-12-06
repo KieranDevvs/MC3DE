@@ -598,9 +598,33 @@ schema and is not read.)
 
 ## 5. Inputs traced later
 
-- **car +0x150 (burnout)** is ramped only by FUN_002DDBD8 in the pre-race burnout mode (car +0x15C bit 0): while
-  engine RPM > OptRPM and the countdown (DAT_00619DB8 +0xC) is above −1, it rises by car-tune +0xAC·dt to 1.
-  Otherwise it is zeroed, along with +0x14E and +0x14F. So in free driving it is 0.
+- **car +0x150 (burnout)** (corrected 2026-12-06): FUN_002DDBD8 ramps it on the start line (car +0x15C bit 0) and in
+  free driving through the held burnout below; only the other modes (car vt+0x34 false without bit 0: finish, wreck,
+  wipeout) zero it, along with +0x14E and +0x14F.
+- **Burnout** (FUN_002DDBD8 0x2DE580..0x2DEEC8, run in every mode after the mode overrides; traced 2026-12-06). The
+  state byte car +0x14E: −1 while the start line ramps (set there when < 1), 1 / 2 held (ramping / full), 3 after the
+  release, 0 otherwise; +0x14F mirrors "a burnout happened" (1 with 1 / 2 / 3). Skipped while +0x14E < 0 or with the
+  `BO` unlock bit car +0x14C bit 2 set. Each frame first: when the arcade controller is idle (none, or V +0x10 =
+  V +0x12 = 0) and not (+0x150 > 0 with the handbrake on), the centre of mass z goes back to the tune's (+0x20) and
+  every wheel's vt+0x0C (FUN_00267B90: the static loads from that COM) runs; trans +0x21 (auto-shift block) = 0.
+  **Held** when the arcade controller is idle, the race clock (DAT_00619DB8 +0xC) > −3, throttle +0x70 > 0.1, handbrake
+  +0x78 > 0, the speed +0xB0 below wrapper tune +0xA4 when the gear sign (FUN_0025FA00) is negative else +0xA0, a wheel
+  on the ground (FUN_0025F918) and not (reverse on a two-wheeler): reverse or first gear (FUN_002674F0(trans, 0 / 2)),
+  trans +0x21 = 1, the free drivetrain's wheels brake at FUN_0026AC98(2.0) (+0x140 = 2·preload·radius·StaticFric) and
+  the driven drivetrain's at 0, +0x14E = +0x14F = 1, all-wheel-drive types 2 / 3 switch to 0 / 1 (FUN_0025EBF8 →
+  FUN_0025EC18 rewires the drivetrains), the COM moves to (x, 0, tune +0xB8 · z of car +0xD8 for DrivetrainType 0 / 2,
+  else car +0xDC) with the wheels' setup redone, and +0x150 += +0xAC·dt up to 1 (once at 1: +0x14E = 2 instead).
+  **Released** with +0x150 > 0: +0x14E = 3 (the first time, for the player, the stats `gBRN` / `nBRN`); with no handbrake, free driving and a wheel down, the push −Σ(the driven wheels in contact's +0xD8
+  longitudinal axes), normalised, × gear sign × +0xA8 × throttle × (1 − brake) × (1 − handbrake) as an acceleration
+  (FUN_0057AFB0); +0x150 −= +0xB0·dt, then −= (1 − throttle)·+0xAC·dt, not below 0; at 0, +0x14E = +0x14F = 0 and
+  the drivetrain type goes back to 2 / 3. The race's "go" (FUN_003EDF18 → FUN_002DD890(car, 0)) clears the mode
+  word, selects first gear, zeroes trans +0x1C and sets +0x14E = 0 while keeping +0x150, so a start-line burnout
+  launches the car the same way. The clutch helper at 0x2DE160 (`throttle == 0 or +0x14E ∈ {1, 2}` → FUN_00262AB8,
+  the boost timer refilled to BoostDuration) also reads the state. The tail of FUN_002DDBD8: with tune +0xBC > 0 and
+  the handbrake on, the COM y eases towards y + (+0xBC·y − y)·handbrake at 5·y per second (FUN_002DDB98 only).
+  350Z: +0xA0 20, +0xA4 10, +0xA8 20, +0xAC 2.5, +0xB0 0.7, +0xB8 0.6, +0xBC 0.75. Ported (`Car::burnout_step`,
+  `Car::go`, `CarSim::burnout_brakes`, `CarSim::set_com_and_loads`), without the all-wheel-drive switch, the boost
+  refill and the stats; the `BO` unlock is taken as unlocked (X-13).
 - **Finish mode (car +0x15C bit 2)**, set by the racer finish FUN_003F4D10 → FUN_0051B918(player, 4) →
   FUN_002DD890(car, 4), which also stores +0x17C = −1 when the steering +0x6C is negative, else 1: FUN_002DDBD8 then
   sets brake +0x74 = 1, throttle +0x70 = 0, handbrake +0x78 = clamp(forward speed (−z row · velocity) / speed

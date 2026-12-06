@@ -37,6 +37,11 @@ pub struct CarSim {
     pub free: Option<Axle>,
     /// car +0xCC hold-brake ramp.
     hold: f32,
+    /// The axle midpoint z the static loads are taken about (FUN_0025EE00 under DAT_00615BA3).
+    mid_z: f32,
+    /// Set by the burnout hold (FUN_002DDBD8, car +0x14E 1 / 2) for this step: the free axle's wheels brake at 2.0
+    /// (FUN_0026AC98(2.0, wheel)) and the driven axle's not at all, after the hold brake.
+    pub burnout_brakes: bool,
     /// car +0xB0 speed.
     pub speed: f32,
     pub inputs: Inputs,
@@ -191,7 +196,7 @@ impl CarSim {
         let driven = Axle::new(tune.drivetrain.clone(), driven_idx, true);
         let free = free_idx.map(|i| Axle::new(tune.freetrain.clone(), i, false));
         let surfaces = tune.surfaces.clone();
-        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, aero_scale: 1.0, cg_offset }
+        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, mid_z: origin_z, burnout_brakes: false, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, aero_scale: 1.0, cg_offset }
     }
 
     /// Rapier mass properties: mass, the centre of mass, and the box inertia of InertiaBox (FUN_00579280 →
@@ -315,6 +320,17 @@ impl CarSim {
                 w.brake = self.hold * w.preload * w.radius * w.tune.static_fric;
             }
             self.trans.block_up = true;
+        }
+        if self.burnout_brakes {
+            for &i in &self.driven.wheels {
+                self.wheels[i].brake = 0.0;
+            }
+            if let Some(f) = &self.free {
+                for &i in &f.wheels {
+                    let w = &mut self.wheels[i];
+                    w.brake = 2.0 * w.preload * w.radius * w.tune.static_fric;
+                }
+            }
         }
         self.engine.throttle = inp.throttle;
         if 0.0 < self.engine.boost_timer && (0.0 < inp.brake || 0.0 < inp.handbrake || inp.throttle <= 0.0) {
@@ -523,6 +539,19 @@ impl CarSim {
         body.reset_torques(true);
         body.set_linvel(v, true);
         body.set_angvel(w, true);
+    }
+
+    /// FUN_002DDB98 then each wheel's vt+0x0C (FUN_00267B90: the static load FUN_00267C90 from the new centre of mass and
+    /// FUN_00267D60): the burnout's centre-of-mass moves (FUN_002DDBD8).
+    pub fn set_com_and_loads(&mut self, com: Vec3) {
+        self.cog = com;
+        let gravity = GRAVITY * self.tune.bound_gravity;
+        let weight = gravity * self.tune.mass;
+        let (cog, mid) = (self.cog, self.mid_z);
+        for w in &mut self.wheels {
+            let p = w.static_load(weight, cog, mid).max(1.0);
+            w.set_preload(p, gravity);
+        }
     }
 
     /// The parts of the car reset FUN_002DC140 the port models: the airtime (+0x154) 0, the centre of mass back to the

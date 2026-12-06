@@ -224,6 +224,9 @@ pub struct Car {
     /// The wreck (car mode bit 2, FUN_002DD890(car, 2) from FUN_002D49D8): set by a wrecking impact, holds the car
     /// braking until its delay runs out, then [`Car::update_wreck`] repairs and rights it.
     pub wreck: Option<Wreck>,
+    /// Car +0x14E, the burnout state: −1 while the start line ramps the burnout, 1 / 2 while a burnout is held
+    /// (ramping / full), 3 after its release while the launch runs, 0 otherwise (FUN_002DDBD8).
+    pub burn_state: i8,
     /// Car +0x80 / +0x90: the respawn position and heading a race checkpoint stored (FUN_003F3DC8 → FUN_005611D8);
     /// the debug reset puts the car there when set.
     pub respawn: Option<(Vec3, f32)>,
@@ -256,13 +259,8 @@ impl Car {
     /// wheels (car +0x18). Then the burnout ramp: above OptRPM with the clock above −1, +0x150 grows by the tune's
     /// +0xAC per second up to 1. Outside the mode the burnout is 0. The +0x14C bit 2 (the burnout-start ability `BO`
     /// locked, FUN_002DF9A0) is taken as clear: abilities count as unlocked without a career.
-    fn start_line_inputs(start_line: Option<f32>, arcade: &mut Option<crate::carsim::arcade::Arcade>, sim: &mut CarSim) {
-        let Some(clock) = start_line else {
-            if let Some(a) = arcade {
-                a.burnout = 0.0;
-            }
-            return;
-        };
+    fn start_line_inputs(start_line: Option<f32>, arcade: &mut Option<crate::carsim::arcade::Arcade>, burn_state: &mut i8, sim: &mut CarSim) {
+        let Some(clock) = start_line else { return };
         let burnout = arcade.as_ref().map_or(0.0, |a| a.burnout);
         let i = &mut sim.inputs;
         if 0.0 < i.throttle && 0.0 < i.handbrake && -3.0 < clock {
@@ -283,10 +281,99 @@ impl Car {
         if sim.wheels.len() != 2 {
             i.steer = 0.0;
         }
-        if sim.tune.engine.opt_rpm < sim.engine.rpm() && -1.0 < clock {
+        if sim.tune.engine.opt_rpm < sim.engine.rpm() && -1.0 < clock && *burn_state < 1 {
+            *burn_state = -1;
             if let Some(a) = arcade {
                 a.burnout = (a.burnout + sim.tune.wac * crate::carsim::wheel::DT).min(1.0);
             }
+        }
+    }
+
+    /// FUN_002DD890(car, 0), the race's "go" (FUN_003EDF18): the mode word cleared, first gear (FUN_002674A8), the
+    /// transmission timer +0x1C = 0 and the burnout state +0x14E = 0 (the burnout amount +0x150 is kept, so a
+    /// start-line burnout launches the car through the burnout step).
+    pub fn go(&mut self) {
+        self.start_line = None;
+        self.burn_state = 0;
+        if let Some(sim) = &mut self.sim {
+            if sim.trans.gear < 2 {
+                sim.trans.set_gear(2);
+            }
+            sim.trans.timer = 0.0;
+        }
+    }
+
+    /// The burnout (FUN_002DDBD8 0x2DE580..0x2DEEC8, after the mode overrides; vehicle-arcade.md "Burnout"), unless
+    /// the start line is ramping (+0x14E < 0); the `BO` unlock bit car +0x14C bit 2 is taken as unlocked.
+    /// Held — the arcade controller not leaning (+0x10 = +0x12 = 0), the race clock above −3, throttle > 0.1,
+    /// handbrake > 0, the speed (+0xB0) below +0xA4 (reversing) / +0xA0, a wheel on the ground and not a two-wheeler
+    /// in reverse: reverse (FUN_002674F0(trans, 0)) or first gear, the auto-shift block (trans +0x21), the hold
+    /// brakes (`CarSim::burnout_brakes`), +0x14E = 1 and +0x150 += +0xAC·dt up to 1 (at 1, +0x14E = 2). Otherwise,
+    /// with +0x150 > 0: +0x14E = 3, the launch push (no handbrake, free driving, a wheel down): −Σ (the driven wheels in
+    /// contact's longitudinal axes +0xD8), normalised, × gear sign × +0xA8 × throttle × (1 − brake) × (1 − handbrake)
+    /// as an acceleration (FUN_0057AFB0); then +0x150 −= +0xB0·dt and −= (1 − throttle)·+0xAC·dt, not below 0; at 0,
+    /// +0x14E = 0. While held the centre of mass moves to (x, 0, +0xB8 · a wheel's z) with the static loads redone.
+    /// Not ported: the all-wheel-drive switch to two driven wheels (FUN_0025EBF8), the boost refill (FUN_00262AB8) and the stats.
+    fn burnout_step(&mut self, world: &mut World, race_clock: Option<f32>, free: bool) {
+        let (Some(sim), Some(a)) = (self.sim.as_mut(), self.arcade.as_mut()) else { return };
+        sim.burnout_brakes = false;
+        sim.trans.block_auto = false;
+        if self.burn_state < 0 {
+            return;
+        }
+        let dt = crate::carsim::wheel::DT;
+        let speed = world.physics.bodies[self.chassis].linvel().length();
+        // FUN_0025FA00: gear > 1 → 1, neutral → 0, reverse → −1.
+        let sign = match sim.trans.gear {
+            g if 1 < g => 1.0,
+            1 => 0.0,
+            _ => -1.0,
+        };
+        let limit = if sign < 0.0 { sim.tune.wa4 } else { sim.tune.wa0 };
+        let down = sim.wheels.iter().filter(|w| w.on_ground).count();
+        let two = sim.wheels.len() == 2;
+        let idle = a.lean_state == 0 && race_clock.is_none_or(|c| -3.0 < c);
+        let i = sim.inputs;
+        if idle && 0.1 < i.throttle && 0.0 < i.handbrake && speed < limit && 0 < down && (0.0 <= sign || !two) {
+            sim.trans.set_gear(if sign < 0.0 { 0 } else { 2 });
+            sim.trans.block_auto = true;
+            sim.burnout_brakes = true;
+            self.burn_state = 1;
+            // The centre of mass to (x, 0, +0xB8 · z) of car +0xD8 (the first front wheel) for DrivetrainType 0 / 2,
+            // else car +0xDC (the first rear wheel), and the wheels' static loads redone.
+            let front = matches!(sim.tune.drivetrain_type, 0 | 2);
+            if let Some(w) = sim.wheels.iter().find(|w| w.front == front) {
+                let c = Vec3::new(sim.cog.x, 0.0, sim.tune.wb8 * w.mount.z);
+                sim.set_com_and_loads(c);
+            }
+            if a.burnout < 1.0 {
+                a.burnout = (a.burnout + sim.tune.wac * dt).min(1.0);
+            } else {
+                self.burn_state = 2;
+            }
+            return;
+        }
+        if 0.0 < a.burnout {
+            self.burn_state = 3;
+            if i.handbrake == 0.0 && free && 0 < down {
+                let mut d = Vec3::ZERO;
+                for &k in &sim.driven.wheels {
+                    let w = &sim.wheels[k];
+                    if w.contact {
+                        d -= w.long_axis;
+                    }
+                }
+                let push = d.normalize_or_zero() * (sign * sim.tune.wa8 * i.throttle * (1.0 - i.brake) * (1.0 - i.handbrake));
+                if push != Vec3::ZERO {
+                    let mass = sim.tune.mass;
+                    world.physics.bodies[self.chassis].add_force(push * mass, true);
+                }
+            }
+            a.burnout -= sim.tune.wb0 * dt;
+            a.burnout = (a.burnout - (1.0 - i.throttle) * sim.tune.wac * dt).max(0.0);
+        }
+        if a.burnout == 0.0 {
+            self.burn_state = 0;
         }
     }
 
@@ -390,6 +477,7 @@ impl Car {
                 input_off: false,
                 finish_steer: None,
                 wreck: None,
+                burn_state: 0,
                 respawn: None,
                 health: sim.tune.damage.clone().map(crate::carsim::damage::Health::new),
                 nitro: sim.tune.nitro.clone().map(crate::carsim::nitro::Nitro::new),
@@ -448,6 +536,7 @@ impl Car {
             input_off: false,
             finish_steer: None,
             wreck: None,
+            burn_state: 0,
             respawn: None,
             health: None,
             zones: None,
@@ -643,7 +732,7 @@ impl Car {
                 sim.trans.shift_down();
             }
         }
-        Self::start_line_inputs(self.start_line, &mut self.arcade, sim);
+        Self::start_line_inputs(self.start_line, &mut self.arcade, &mut self.burn_state, sim);
         // The finish mode (FUN_002DDBD8, car +0x15C bit 2 for the player): full brake, no throttle, handbrake =
         // clamp(forward speed / speed (+0xB0), 0, 1), steering = +0x17C.
         if let Some(s) = self.finish_steer {
@@ -656,6 +745,41 @@ impl Car {
         if let Some(w) = self.wreck {
             sim.inputs = Inputs { steer: w.steer, throttle: 0.0, brake: 1.0, handbrake: 0.0 };
         }
+        // In a mode other than the start line (car vt+0x34 false, +0x15C bit 0 clear): +0x150 = +0x14E = +0x14F = 0.
+        if self.start_line.is_none() && (self.finish_steer.is_some() || self.wreck.is_some()) {
+            if let Some(a) = &mut self.arcade {
+                a.burnout = 0.0;
+            }
+            self.burn_state = 0;
+        }
+        let free = self.start_line.is_none() && self.finish_steer.is_none() && self.wreck.is_none();
+        let race_clock = self.start_line;
+        // 0x2DE5xx: with the arcade controller idle (none, or +0x10 = +0x12 = 0) and no burnout held (+0x150 ≤ 0 or no
+        // handbrake), the centre of mass z goes back to the tune's (+0x20) and the wheels' static loads are redone.
+        if let Some(sim) = self.sim.as_mut()
+            && self.arcade.as_ref().is_none_or(|a| a.lean_state == 0)
+            && (self.arcade.as_ref().is_none_or(|a| a.burnout <= 0.0) || sim.inputs.handbrake == 0.0)
+        {
+            let z = sim.tune.center_of_mass[2];
+            if sim.cog.z != z {
+                let c = Vec3::new(sim.cog.x, sim.cog.y, z);
+                sim.set_com_and_loads(c);
+            }
+        }
+        self.burnout_step(world, race_clock, free);
+        // The tail of FUN_002DDBD8: with +0xBC > 0 and the handbrake on, the centre of mass height eases towards
+        // y + (+0xBC·y − y)·handbrake at 5·y per second (y the tune's CenterOfMass y), FUN_002DDB98 only.
+        if let Some(sim) = self.sim.as_mut()
+            && 0.0 < sim.tune.wbc
+            && 0.0 < sim.inputs.handbrake
+        {
+            let ty = sim.tune.center_of_mass[1];
+            let target = ty + (sim.tune.wbc * ty - ty) * sim.inputs.handbrake;
+            let step = ty * 5.0 * crate::carsim::wheel::DT;
+            let y = sim.cog.y;
+            sim.cog.y = if y < target { (y + step).min(target) } else if target < y { (y - step).max(target) } else { y };
+        }
+        let Some(sim) = self.sim.as_mut() else { return };
         let body = &world.physics.bodies[chassis];
         // Car slots +0x10 (the wrapper's FUN_002DF0C8) and +0x14 of the dispatcher FUN_002C3338.
         let arcade_blocks = self.arcade.as_ref().map_or(true, |a| a.lean_state != 0);
@@ -1357,5 +1481,52 @@ mod wreck_tests {
         // No carsim here, so no ModelOffset: the body origin lands on the ground below that point.
         let p = body.translation();
         assert!((p.x - at.x).abs() < 1e-3 && (p.z - at.z).abs() < 1e-3 && p.y.abs() < 1e-3, "{p:?} {at:?}");
+    }
+}
+
+#[cfg(test)]
+mod burnout_tests {
+    use super::*;
+
+    /// The exported 350Z (out/engine, git-ignored) on flat ground: throttle with the handbrake holds it in place while
+    /// the burnout fills (+0x14E 1 → 2), and the release launches it (+0x14E 3) until the burnout runs out.
+    #[test]
+    fn a_held_burnout_launches_the_car() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/engine");
+        let Ok(scene) = Scene::load(root.join("vp_350z_04.glb")) else { return };
+        let phys = match crate::carsim::tune::CarPhysics::load(&root.join("audio/vehicles/vp_350z_04.physics.json")) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("skipped: {e:#}");
+                return;
+            }
+        };
+        let mut tune = phys.stock;
+        tune.driver = phys.driver;
+        tune.bound = phys.bound;
+        let mut world = World::flat();
+        let mut car = Car::new(&mut world, &scene, Vec3::new(0.0, 0.5, 0.0), 0.0, None, Some(tune)).unwrap();
+        let held = Controls { throttle: 1.0, handbrake: true, ..Default::default() };
+        for _ in 0..120 {
+            car.update(&mut world, held, 1.0 / 60.0);
+            world.physics.step();
+        }
+        let burnout = car.arcade.as_ref().unwrap().burnout;
+        assert_eq!((car.burn_state, burnout), (2, 1.0));
+        assert!(car.speed(&world).abs() < 1.0, "{}", car.speed(&world));
+        let go = Controls { throttle: 1.0, ..Default::default() };
+        for _ in 0..30 {
+            car.update(&mut world, go, 1.0 / 60.0);
+            world.physics.step();
+        }
+        assert_eq!(car.burn_state, 3);
+        // About 10 m/s after half a second (the push alone is +0xA8 = 20 m/s²).
+        assert!(8.0 < car.speed(&world), "{}", car.speed(&world));
+        // +0x150 falls by +0xB0 = 0.7 per second at full throttle: gone after ~1.4 s.
+        for _ in 0..60 {
+            car.update(&mut world, go, 1.0 / 60.0);
+            world.physics.step();
+        }
+        assert_eq!(car.burn_state, 0);
     }
 }

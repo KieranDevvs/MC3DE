@@ -411,8 +411,8 @@ impl TurboBar {
 }
 
 /// What the slipstream bar reads (FUN_0028C6C8): the value +0x68 (the slipstream charge car +0x184 → +0x24; with the
-/// burnout car +0x150 non-zero, or no slipstream turbo, +0x150 when car +0x14E > 0 else 0: the port never sets the
-/// launch state +0x14E = 1, so 0), whether the burnout colour applies, and whether the turbo can fire (the blink).
+/// burnout car +0x150 non-zero, or no slipstream turbo, +0x150 when the burnout state car +0x14E > 0 else 0), whether
+/// the burnout colour applies, and whether the turbo can fire (the blink).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct TurboHud {
     pub value: f32,
