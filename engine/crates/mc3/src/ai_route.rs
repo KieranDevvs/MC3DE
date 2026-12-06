@@ -167,8 +167,13 @@ impl Planner {
 /// FUN_00506D00: the roads linked to `a` whose own links include `b` (up to eight); the planner's vt+0x14 (0x5C8268)
 /// takes the first.
 pub fn linking_road(graph: &RoadGraph, a: u16, b: u16) -> Option<u16> {
-    let ra = graph.roads.get(a as usize)?;
-    ra.links.iter().copied().find(|&l| graph.roads.get(l as usize).is_some_and(|r| r.links.contains(&b)))
+    linking_roads(graph, a, b).first().copied()
+}
+
+/// FUN_00506D00's whole list (at most eight).
+pub fn linking_roads(graph: &RoadGraph, a: u16, b: u16) -> Vec<u16> {
+    let Some(ra) = graph.roads.get(a as usize) else { return Vec::new() };
+    ra.links.iter().copied().filter(|&l| graph.roads.get(l as usize).is_some_and(|r| r.links.contains(&b))).take(8).collect()
 }
 
 /// FUN_0041B0D0: the vertices shared by an edge of road `a` and an edge of road `b` (vertex 0 excluded, at most 12).

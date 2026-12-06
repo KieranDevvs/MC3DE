@@ -4,7 +4,9 @@
 //! but not driven yet, so the engine does not wire this module in.
 #![allow(dead_code)]
 
+use crate::ai_route::{AiRoute, linking_roads};
 use glam::{Mat3, Vec3};
+use mc3_assets::race::{Route, RouteNode};
 use mc3_assets::roadgraph::RoadGraph;
 
 /// DAT_00618BC4: the sweep rate (rad/s).
@@ -210,6 +212,84 @@ pub fn engage_ready(d: f32, velocity: Vec3, to_target: Vec3) -> bool {
     (ENGAGE_CONE_DEG / 180.0).cos() <= f.x * u.x + f.z * u.z
 }
 
+/// DAT_0061B17C as the AI callers set it around their road lookups.
+pub const ROAD_HEIGHT_TOLERANCE: f32 = 3.0;
+
+/// The chase's route planner (behaviour 5 +0x154, FUN_0040E830): the start / end roads +0x188 / +0x18A, the planned
+/// intersections +0x18C (20) and the route driven along them (+0x15C, walked by the race-route machinery).
+#[derive(Clone, Debug, Default)]
+pub struct ChasePlanner {
+    pub start: Option<u16>,
+    pub end: Option<u16>,
+    pub plan: Vec<u16>,
+    pub route: Option<AiRoute>,
+}
+
+impl ChasePlanner {
+    /// FUN_0040EA88 (the behaviour's enter): no roads, no plan.
+    pub fn reset(&mut self) {
+        *self = ChasePlanner::default();
+    }
+
+    /// FUN_0040EAC0: a start road fits the current plan when there is none, when it is one of the planned
+    /// intersections, or a road linking two consecutive ones (FUN_00506D00); a plan of one intersection fits nothing.
+    fn on_plan(&self, graph: &RoadGraph, road: u16) -> bool {
+        if self.plan.is_empty() {
+            return true;
+        }
+        for pair in self.plan.windows(2).take(19) {
+            if pair[0] == road || pair[1] == road || linking_roads(graph, pair[0], pair[1]).contains(&road) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// FUN_0040B960's replan: FUN_0040EBD8 takes the start road within 8 m of the cop (railways skipped) and, when it
+    /// leaves the plan, forgets the end road; then the end road nearest the target. Only when the end road changed
+    /// FUN_0040ED98 plans (FUN_00506800 with the heading: the cop's position and −z row, 20 intersections) and
+    /// FUN_00408410 builds the route — node i = intersection i with speed scale and speed 1, linked to node i + 1, one
+    /// lap — whose walk (FUN_00407D80) starts at node 0. Returns true when a new route was made.
+    pub fn replan(&mut self, graph: &RoadGraph, cop: Vec3, z_row: Vec3, target: Vec3) -> bool {
+        self.start = graph.nearest_road(cop, 8.0, false, ROAD_HEIGHT_TOLERANCE);
+        let Some(start) = self.start else {
+            self.end = None;
+            return false;
+        };
+        if !self.on_plan(graph, start) {
+            self.end = None;
+        }
+        let end = graph.nearest_road(target, f32::MAX, false, ROAD_HEIGHT_TOLERANCE);
+        if end == self.end {
+            return false;
+        }
+        self.end = end;
+        let Some(end) = end else { return false };
+        let Some(plan) = graph.plan_route(start, end, Some((cop, -z_row)), 20) else {
+            self.start = None;
+            self.end = None;
+            return false;
+        };
+        self.plan = plan;
+        self.route = AiRoute::new(chase_route(&self.plan), 1, Vec::new(), graph);
+        self.route.is_some()
+    }
+}
+
+/// FUN_00408410's route over planned intersections (no shortcuts: the planner's +0x1B4 is never set). Two empty
+/// nodes follow so the walk's start node (`Route::start`, node `count`) has no edges and FUN_00407D80 starts at 0.
+pub fn chase_route(plan: &[u16]) -> Route {
+    let n = plan.len().min(20);
+    let mut nodes: Vec<RouteNode> = plan[..n]
+        .iter()
+        .enumerate()
+        .map(|(i, &road)| RouteNode { road, scale: 1.0, speed: 1.0, edges: if i + 1 < n { vec![(1.0, -1, (i + 1) as u16)] } else { Vec::new() }, ..Default::default() })
+        .collect();
+    nodes.push(RouteNode::default());
+    nodes.push(RouteNode::default());
+    Route { redo_start_cut: false, laps: 1, nodes }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -238,5 +318,29 @@ mod tests {
         assert!(engage_ready(10.0, Vec3::X, Vec3::Z));
         assert!(engage_ready(100.0, Vec3::new(0.0, 0.0, -1.0), Vec3::new(0.1, 0.0, -1.0)));
         assert!(!engage_ready(100.0, Vec3::new(0.0, 0.0, -1.0), Vec3::X));
+    }
+
+    #[test]
+    fn a_chase_route_on_atlanta() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../out/assets/city/atlanta/atlanta_city.aib");
+        let Ok(g) = RoadGraph::load(path) else { return };
+        let r = chase_route(&[3, 7, 9]);
+        assert_eq!((r.nodes.len(), r.start(), r.nodes[0].edges.clone(), r.nodes[2].edges.len()), (5, 3, vec![(1.0, -1, 1)], 0));
+        // Two intersections' centres a few hundred metres apart: a plan and a drivable route between them.
+        let n = g.routing.intersections;
+        let centre = |i: usize| Vec3::new(g.roads[i].unknown_08[0], g.vertices[g.edges[g.roads[i].edges[0] as usize].from as usize].position.y, g.roads[i].unknown_08[1]);
+        let (a, b) = (0..n).flat_map(|i| (0..n).map(move |j| (i, j))).find(|&(i, j)| {
+            let d = (centre(i) - centre(j)).length();
+            !g.roads[i].edges.is_empty() && !g.roads[j].edges.is_empty() && 300.0 < d && d < 500.0
+        }).unwrap();
+        let mut p = ChasePlanner::default();
+        let made = p.replan(&g, centre(a), Vec3::Z, centre(b));
+        assert!(made, "{:?} {:?}", p.start, p.end);
+        assert!(2 <= p.plan.len());
+        let route = p.route.as_mut().unwrap();
+        assert!(route.update(&g, centre(a), 0.0, &mut || 0.5).is_some());
+        assert!(!route.path_list().is_empty());
+        // The same target again: no replan.
+        assert!(!p.replan(&g, centre(a), Vec3::Z, centre(b)));
     }
 }
