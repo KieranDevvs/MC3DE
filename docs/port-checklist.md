@@ -452,8 +452,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       path's byte +0x1C4, 0x5C8170, set by vt+0x4C FUN_00414C40 from every racer update once the racer's record +0
       (finished) is set; 0 for the cop path, 0x5C7BF8) is ported as "finished racers are not drawn"; the car state 4
       test (FUN_002DB4A0 = 4: the Stealth powerup, abilities.md) never holds without powerups, as ported; the two-wheeler test (FUN_002C31D8: the model's wheel count M+0x3814 = 2,
-      car-definition.md "Bikes") is the car's wheel count (`Car::wheel_count`, resolved 2026-12-06); quads with a corner behind the near plane are
-      skipped instead of clipped; the GS ZTEST / alpha-test states of the light pass are not modelled
+      car-definition.md "Bikes") is the car's wheel count (`Car::wheel_count`, resolved 2026-12-06); a quad with any corner outside the mirror's frustum
+      is dropped whole, as the immediate VU program 2 does (resolved 2026-12-06: `clipw` on every vertex, the flags ORed
+      into vi9, which moves the xgkick off the strip's GIF tag); the GS ZTEST / alpha-test states of the light pass are not modelled
 - [x] GU-59 Lap counter placement (U-05): resolved: the text is right-aligned in the element's text box (flag 4,
       width +0x18 = 200, FUN_0027C9F8; hud.md "HUD text boxes"), so `LAP` ends at x 137
 - [ ] GU-60 Rank display and lap counter (`hud.rs` `RaceText`, `race::rank`, U-05): traced and ported (hud.md "Rank

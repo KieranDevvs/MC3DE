@@ -1231,10 +1231,13 @@ impl Mirror {
             let d = [q[0] - cam[0], q[1] - cam[1], q[2] - cam[2]];
             let (vx, vy, vz) = (d[0] * r0[0] + d[2] * r0[2], d[1], d[0] * f[0] + d[2] * f[2]);
             let depth = -vz;
-            if depth < 0.1 || self.far < depth {
+            // VU program 2 (FUN_00530200's MSCAL 2): every vertex is `clipw`-tested against x, y and z and the flags
+            // ORed (vi9); any flag moves the xgkick off the strip's GIF tag, so the whole strip is dropped.
+            let (nx, ny) = (vx * kx / depth, vy * ky / depth);
+            if depth < 0.1 || self.far < depth || 1.0 < nx.abs() || 1.0 < ny.abs() {
                 return None;
             }
-            Some([x + (vx * kx / depth + 1.0) * 0.5 * w, y + (1.0 - vy * ky / depth) * 0.5 * h])
+            Some([x + (nx + 1.0) * 0.5 * w, y + (1.0 - ny) * 0.5 * h])
         };
         for car in &m.cars {
             // FUN_002C31D8 (the model's wheel count M+0x3814 = 2) picks the single light.
