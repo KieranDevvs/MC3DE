@@ -1349,7 +1349,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_00562318 saves the camera matrices (scratchpad 0x70000030..5C), copies the camera object (0x1A8 bytes) into
       its own view (+0x3C) and renders it through the render manager (DAT_0070E56C vt+0x18) into its targets +0x28 /
       +0x2C before the sky: a render-to-texture sub-view, most likely the car environment map, not the road. So the
-      road's view of the mirrored world is still to find, e.g. from the decal-slot pass 8 draw (ALPHA 0x01))
+      road's view of the mirrored world is still to find, e.g. from the decal-slot pass 8 draw (ALPHA 0x01): city.md's
+      pass table gives that slot blending off with constant alpha 0 (destination alpha 0 written) and the state block's
+      cull slot flips "for reflections", which points to a destination-alpha composite in a later pass, not traced)
 - [ ] R-17 Drop shadows and car shadows (findings: the only flat mesh in a car pack is `neonglow.mesh` (the neon
       underglow, 7 vertices at y 0, R-12), not a shadow, so the drop shadow is not part of the car model. FUN_00566A70
       loads the shared `vehicle/shared_texture/vp_shadow.tex` with `model/bound` (`bound.mod`: a generic 38-vertex car

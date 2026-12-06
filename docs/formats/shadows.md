@@ -115,4 +115,6 @@ Open (R-17): the mesh → node binding (F-15), and who fills the car's parameter
 colour). The array is inline in the car draw object: the pass draw passes a2 = s6 + 0x2C (0x2FDB3C) to FUN_003035D0,
 which forwards it to the lodgroup draw (M +0xD8 vt+0x20), so each shader class reads `array[index]` with the
 indices its constructor registered (+0x30..+0x34 for `drop_shadow`); no store into that object's +0x2C.. range has
-been found yet.
+been found yet. (2026-12-06) The names `shadowR..isAdditive` occur twice in the executable (0x64B141.. and 0x65E1BB..,
+beside `BodyColorA` and the caliper names); only the class constructor FUN_003B8DC8 references them (0x3B8E78 /
+0x3B8EE8, the second copy), so no code sets these parameters by name: the writer goes by index.
