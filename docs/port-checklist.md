@@ -439,7 +439,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       2026-12-06; the siren kinds 1 / 2 / 4 / 5 need GU-63's pursuit); the hidden test (path vt+0x34: the racer
       path's byte +0x1C4, 0x5C8170, set by vt+0x4C FUN_00414C40 from every racer update once the racer's record +0
       (finished) is set; 0 for the cop path, 0x5C7BF8) is ported as "finished racers are not drawn"; the car state 4
-      test is not applied; the two-wheeler test (vehicle type +0x3814 = 2) is taken as the
+      test (FUN_002DB4A0 = 4: the Stealth powerup, abilities.md) never holds without powerups, as ported; the two-wheeler test (vehicle type +0x3814 = 2) is taken as the
       `vehicle.lst` classes chopper / sportbike / dirtbike / copbike; quads with a corner behind the near plane are
       skipped instead of clipped; the GS ZTEST / alpha-test states of the light pass are not modelled
 - [x] GU-59 Lap counter placement (U-05): resolved: the text is right-aligned in the element's text box (flag 4,

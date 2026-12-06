@@ -55,6 +55,12 @@ files' `m_rSlowMotionDuration`, `m_rSlowMotionTimeWarp`, `m_rRiseScaleTimeWarp`,
   `ShootTime` f32 +0x10, `ShootRange` f32 +0x14, `DrawIcon` bool +0x1C, and a nested `SoundEffects` object with
   strings (32 bytes each) `PlayerStart` +0x1D, `PlayerFiring` +0x3D, `PlayerEnd` +0x5D, `TargetHit` +0x7D,
   `TargetEnd` +0x9D (bank:sound names, `""` = none).
+- The powerup list DAT_00618ADC +0x0C (FUN_003CDEA0, 15 slots of 0x3C bytes): objects built by FUN_002F1060(obj,
+  name) with their kind at +0: 0 `+1 Nitro` (FUN_002F2D80), 1 `Ice`, 2 `Reverse Steering`, 3 `Swap Position`,
+  4 `Stealth`, 5 `Disruptor`, 6 (FUN_002F39D8, 0x1C4 bytes; `Shield` by the name table's order), 7 `Quad Damage`,
+  8 `Bouncy`, 9 `Go`, 10 `Stop`, 11 `Pulse`, 12 `Decoy`. The car's move object (vehicle record +0x44) points at the
+  active one (+0x80, set by FUN_002DB2D0 when its vt+0x14 accepts the car); FUN_002DB4A0 returns its kind, or 16
+  with none. So the AI / HUD tests "move state 4" mean the Stealth powerup and "5" the Disruptor.
 - `powerup_<name>.mcpowerup` (`mcPowerup`, FUN_00553388): the pickup's look: scales `m_sphereScale` +0x0C,
   `m_glowScale` +0x10, `m_iconScale` +0x14, `m_powerupScale` +0x18, `m_groundGlowScale` +0x1C, `m_powerupWidth`
   +0x20, `m_rotRate` +0x24; heights `m_sphereHeight` +0x28, `m_glowHeight` +0x2C, `m_iconHeight` +0x30,

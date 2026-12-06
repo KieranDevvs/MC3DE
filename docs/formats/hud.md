@@ -420,7 +420,7 @@ Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (
   (f.x, 0, f.z), f the car's −z row in x / z normalised: it looks backwards, mirrored. FUN_002933F0 for each AI
   racer (DAT_00618B68, 0x470-byte records, unless hidden (+0x78 vt+0x34: the racer path's byte +0x1C4, 0x5C8170, set by its vt+0x4C FUN_00414C40 (from each racer update
   FUN_00403450) once the racer's race record (race +0x5B8 + path +0x1C0 · 0x60) +0 is set, i.e. once finished;
-  always 0 for the cop path, 0x5C7BF8) or its car state is 4): kind 0, or for a cop (+0x84 = 3) in pursuit (path
+  always 0 for the cop path, 0x5C7BF8) or its car state is 4, the Stealth powerup, abilities.md): kind 0, or for a cop (+0x84 = 3) in pursuit (path
   vt+0x30 ≠ 0, else kind 0) with the siren on 1 / 2 by the siren timers (+0x29C +0x38 / +0x3C), + 3 for a vehicle type 2
   (FUN_002C31D8: +0x3814); FUN_00293658 likewise for the other local players. FUN_00293828: kinds 0 / 3 closer than
   HeadlightsNearClippingDist (x / z) are skipped; the car's matrix rows × HeadlightsScaleFactor (FUN_002408F8),
