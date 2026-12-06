@@ -326,6 +326,22 @@ point; the plan's +0x5F / +0x60 / +0x64): without the flag the circle through th
 with it the tightest segment fit along the S edge points from the current cell to the point's cell, the last cut at
 its position (FUN_005ADF28 / FUN_005AA7F8). Ported (`spline::bend_circle`, `next_edge_arc`).
 
+Strategies (all through vt+0x28 with the speed cap and k = 5): FUN_005B4D50 (a, b, c) picks by the order of the
+curvatures 1/a, 1/b, 1/c (the turn negative when 1/b ≤ 0, or by vt+0x44 with +0x5E): c; the tighter of f and c or of
+f and b; the blend FUN_005B4540; FUN_005B54C8 (c, or f with c's sign and smaller); or none. FUN_005B50B0 (a, b): the
+blend when b is tighter than a in the turn's direction, else b (d when d turns the other way or is tighter) unless f
+is tighter. The blend FUN_005B4540 starts from b (or the twin circles from the car to the cross edge point +0xE8 when
+tighter, held to |b|/2.7), mixes toward a heading radius h = −R·(1.2, or 2.4 two-wheeled)·(1 + (clamp(vt+0x38, 100,
+300) − 100)/200), scaled when the heading away from the turn's wall (vt+0x30 / vt+0x34 by vt+0x48) is under 0.175
+by lerp(1.5 → 3 over 0 → −0.1, or 1.5 → 1 over 0 → 0.05 (f16 = 1.0 from the earlier clamp)) / clamp(wall distance
+(vt+0x2C / vt+0x28) / min(vt+0x3C/3, 10), 0.1, 1); by f = min(lerp(|+0xE8 − b centre| − |b| over 0..1.5), (a/b − 1)/
+0.5), held to a, blended toward c, then replaced by d or (f > 0.9) e when tighter. Corridor queries: vt+0x28 / 0x2C
+the distances to the O / S wall lines, vt+0x30 / 0x34 the heading away from the S / O wall, vt+0x38 the distance to
+S(current + 1), vt+0x3C half the next cell's width, vt+0x40 0.5, vt+0x44 ±1 by +0x388, vt+0x48 +0x388 ≠ +0x387.
+FUN_005AA570 (the plan's +0xD4 / +0xDC / +0xD8 / +0xE8 / +0xF4) is vt+0x78 unsnapped. Ported (`spline::both`,
+`second_choice`, `blend`, `NavView`, `Slots`); interim: +0xE8 is only written when the cross point is found, so the
+game may read a stale value on other frames, taken as none (0) here.
+
 Per-frame flow (traced 2026-12-06):
 1. The navigator FUN_00408FE0(speed, AI tune +0x08, navigator, position, direction, vehicle, waypoints): on a new
    waypoint list (its byte +0 set) it clears +0xB08, sets +0x384 and rebuilds the corridor (FUN_00408F28,

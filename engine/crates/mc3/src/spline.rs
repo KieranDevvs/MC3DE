@@ -1263,6 +1263,262 @@ pub fn bend_circle(cells: &[crate::corridor::Cell], current: usize, frame: &crat
     (found, arc)
 }
 
+/// The corridor seen from the car, for the strategies (the corridor's vt+0x28 .. vt+0x48 at its current cell).
+pub struct NavView<'a> {
+    pub corridor: &'a crate::corridor::Corridor,
+    pub current: usize,
+    pub frame: &'a crate::corridor::Frame,
+    /// +0x388 (`TurnState::turn`).
+    pub turn: bool,
+    pub pos: V2,
+    pub dir: V2,
+    /// Spline +0x40.
+    pub speed: f32,
+    /// Spline +0x5D (FUN_002C31D8).
+    pub two_wheel: bool,
+}
+
+impl NavView<'_> {
+    fn s_edge(&self, k: usize) -> V2 {
+        let c = &self.corridor.cells[k];
+        if self.frame.first_inside { second(c) } else { first(c) }
+    }
+    fn o_edge(&self, k: usize) -> V2 {
+        let c = &self.corridor.cells[k];
+        if self.frame.first_inside { first(c) } else { second(c) }
+    }
+    /// vt+0x44: the turn sign, 1 with +0x388, else −1.
+    pub fn turn_sign(&self) -> f32 {
+        if self.turn { 1.0 } else { -1.0 }
+    }
+    /// vt+0x48: +0x388 ≠ +0x387.
+    pub fn turn_against(&self) -> bool {
+        self.turn != self.frame.flipped
+    }
+    /// vt+0x28 (FUN_005ABB08): the distance to the O wall line (O(current + 1) along O(current) − O(current + 1)).
+    pub fn o_wall_distance(&self) -> f32 {
+        let (a, b) = (self.o_edge(self.current), self.o_edge(self.current + 1));
+        line_distance(b, (a.0 - b.0, a.1 - b.1), self.pos)
+    }
+    /// vt+0x2C (FUN_005ABBF8): the same for the S wall.
+    pub fn s_wall_distance(&self) -> f32 {
+        let (a, b) = (self.s_edge(self.current), self.s_edge(self.current + 1));
+        line_distance(b, (a.0 - b.0, a.1 - b.1), self.pos)
+    }
+    /// The S / O wall's normal pointing away from the given wall toward the other, · dir.
+    fn away(&self, from_s: bool) -> f32 {
+        let edge = |k| if from_s { self.s_edge(k) } else { self.o_edge(k) };
+        let other = if from_s { self.o_edge(self.current) } else { self.s_edge(self.current) };
+        let (a, b) = (edge(self.current), edge(self.current + 1));
+        let (ux, uz) = (a.0 - b.0, a.1 - b.1);
+        let l2 = ux * ux + uz * uz;
+        let u = if l2 < 1e-12 { (1.0, 0.0) } else { (ux / l2.sqrt(), uz / l2.sqrt()) };
+        let mut n = (-u.1, u.0);
+        if n.0 * other.0 + n.1 * other.1 < n.0 * a.0 + n.1 * a.1 {
+            n = (u.1, -u.0);
+        }
+        n.0 * self.dir.0 + n.1 * self.dir.1
+    }
+    /// vt+0x30 (FUN_005ABEB0): the heading away from the S wall.
+    pub fn away_from_s(&self) -> f32 {
+        self.away(true)
+    }
+    /// vt+0x34 (FUN_005ABCE8): the heading away from the O wall.
+    pub fn away_from_o(&self) -> f32 {
+        self.away(false)
+    }
+    /// vt+0x38 (FUN_005AC078): the distance to S(current + 1).
+    pub fn to_next_s(&self) -> f32 {
+        let q = self.s_edge(self.current + 1);
+        ((self.pos.0 - q.0).powi(2) + (self.pos.1 - q.1).powi(2)).sqrt()
+    }
+    /// vt+0x3C (FUN_005AC128): half the next cell's width.
+    pub fn next_half_width(&self) -> f32 {
+        let c = &self.corridor.cells[self.current + 1];
+        ((c.left[0] - c.right[0]).powi(2) + (c.left[1] - c.right[1]).powi(2)).sqrt() * 0.5
+    }
+}
+
+/// The plan's candidate slots and what the strategies read with them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Slots {
+    /// +0x5F / +0x60, +0x7C / +0x80 (with its centre +0x84), +0x9C / +0xA0, +0xB0 / +0xB4, +0xC4 / +0xC8, +0xCC / +0xD0.
+    pub a: Option<f32>,
+    pub b: Option<f32>,
+    pub b_centre: V2,
+    pub c: Option<f32>,
+    pub d: Option<f32>,
+    pub e: Option<f32>,
+    pub f: Option<f32>,
+    /// +0x5E: the target arcs were found this frame.
+    pub arcs: bool,
+    /// +0xD4: the beyond-corner point from the car (FUN_005AA570 → vt+0x78, unsnapped): +0xDC and its edge +0xE8.
+    pub cross: Option<Beyond>,
+}
+
+fn capped(radius: f32) -> Choice {
+    Choice::Radius { radius, capped: true }
+}
+
+/// FUN_005B4540: the b circle blended toward a heading radius. R starts at b's radius, or — when the cross point is
+/// known — at the twin circles (FUN_005B36F0) from the car (along the radial from b's centre) to the cross edge
+/// point (along the cross direction) when tighter than b, held to |b| / 2.7 at most, signed against the turn.
+/// h = −R · (2.4 two-wheeled, else 1.2) · ((clamp(vt+0x38, 100, 300) − 100) / 200 + 1); when the heading away from
+/// the turn's wall (vt+0x30 with vt+0x48, else vt+0x34) is below 0.175, h ·= g / q, g = lerp(1.5 → 3) as it falls
+/// from 0 to −0.1 or lerp(1.5 → 1) as it rises to 0.05, q = clamp(that wall's distance (vt+0x2C / vt+0x28) /
+/// min(vt+0x3C / 3, 10), 0.1, 1). The curvature 1/R + (1/h − 1/R)·f, f = min(lerp(|cross edge − b centre| − |b|
+/// over 0 .. 1.5), m), m = (a/b − 1) / 0.5 for a and b of one sign (else 1), negated with the arcs when b turns
+/// against the turn sign, at most 1; held to a's curvature (≥ with the turn negative, ≤ positive); with c, blended
+/// toward c by clamp((|c/r| − 1) / 0.5, 0, 1); d replaces it when tighter (by the turn's side); e too when f > 0.9.
+pub fn blend(v: &NavView, k: &Slots) -> Choice {
+    let (Some(ra), Some(rb)) = (k.a, k.b) else { return Choice::None };
+    let t = if k.arcs { v.turn_sign() } else { rb };
+    let neg = t <= 0.0;
+    let against = v.turn_against();
+    let mut r = rb;
+    if let Some(cr) = k.cross {
+        let (dx, dz) = (cr.point.0 - cr.edge.0, cr.point.1 - cr.edge.1);
+        let l2 = dx * dx + dz * dz;
+        let u = if l2 < 1e-12 { (1.0, 0.0) } else { (dx / l2.sqrt(), dz / l2.sqrt()) };
+        let (vx, vz) = (v.pos.0 - k.b_centre.0, v.pos.1 - k.b_centre.1);
+        let l2 = vx * vx + vz * vz;
+        let w = if l2 < 1e-12 { (1.0, 0.0) } else { (vx / l2.sqrt(), vz / l2.sqrt()) };
+        if let Some((_, tw, _)) = twin_circles_or_zero(v.pos, w, cr.edge, u) {
+            if tw.abs() < rb.abs() {
+                let ratio = rb.abs() / tw.abs();
+                let s = if 0.0 < tw { 1.0 } else if tw < 0.0 { -1.0 } else { 0.0 };
+                let t2 = s * rb.abs() / ratio.min(2.7);
+                r = if neg { -t2 } else { t2 };
+            }
+        }
+    }
+    let kf = if v.two_wheel { 2.4 } else { 1.2 };
+    let d38 = v.to_next_s().min(300.0);
+    let mut h = -r * kf * ((d38.max(100.0) - 100.0) / 200.0 + 1.0);
+    let c = if against { v.away_from_s() } else { v.away_from_o() };
+    if c < 0.175 {
+        let w = (v.next_half_width() / 3.0).min(10.0);
+        let dw = if against { v.s_wall_distance() } else { v.o_wall_distance() };
+        let q = (dw / w).min(1.0).max(0.1);
+        let g = if c < 0.0 { lerp_clamped(c, 0.0, -0.1, 1.5, 3.0) } else { lerp_clamped(c, 0.0, 0.05, 1.5, 1.0) };
+        h = h * g / q;
+    }
+    let mut m = 1.0;
+    if (ra < 0.0) == (rb < 0.0) {
+        m = (ra / rb - 1.0) / 0.5;
+    }
+    if k.arcs && (rb < 0.0) != (v.turn_sign() < 0.0) {
+        m = -m;
+    }
+    let m = m.min(1.0);
+    let dist = k.cross.map_or(0.0, |cr| ((cr.edge.0 - k.b_centre.0).powi(2) + (cr.edge.1 - k.b_centre.1).powi(2)).sqrt());
+    let f = lerp_clamped(dist - rb.abs(), 0.0, 1.5, 0.0, 1.0).min(m);
+    let mut curv = 1.0 / r + (1.0 / h - 1.0 / r) * f;
+    curv = if neg { curv.max(1.0 / ra) } else { curv.min(1.0 / ra) };
+    let mut out = 1.0 / curv;
+    if let Some(rc) = k.c {
+        let kc = 1.0 / rc;
+        let z = ((rc / out).abs() - 1.0) / 0.5;
+        let z = z.min(1.0).max(0.0);
+        out = 1.0 / (kc + (curv - kc) * z);
+    }
+    let mut curv2 = 1.0 / out;
+    if let Some(rd) = k.d {
+        if (neg && curv2 < 1.0 / rd) || (!neg && 1.0 / rd < curv2) {
+            curv2 = 1.0 / rd;
+            out = rd;
+        }
+    }
+    if let Some(re) = k.e {
+        if 0.9 < f {
+            let ke = 1.0 / re;
+            if (neg && curv2 < ke) || (!neg && ke < curv2) {
+                out = re;
+            }
+        }
+    }
+    capped(out)
+}
+
+/// FUN_005B54C8 with f: c unless f has c's sign and a smaller |radius|.
+fn c_or_f(rc: f32, rf: Option<f32>) -> Choice {
+    match rf {
+        Some(f) if (f < 0.0) == (rc < 0.0) && f.abs() < rc.abs() => capped(f),
+        _ => capped(rc),
+    }
+}
+
+/// `x` when f is set and |f| ≤ |x|, else x (FUN_005B4D50's labels 0x5B4EB8 / 0x5B4F30).
+fn f_if_tighter(x: f32, rf: Option<f32>) -> Choice {
+    match rf {
+        Some(f) if f.abs() <= x.abs() => capped(f),
+        _ => capped(x),
+    }
+}
+
+/// FUN_005B4D50 (a, b and c found): by the order of the curvatures ka, kb, kc — the turn negative (kb ≤ 0, or the
+/// turn sign with the arcs) or positive — c, or the tighter of f and c, of f and b, the blend, c-or-f (FUN_005B54C8;
+/// the corridor's vt+0x40 is 0.5 ≤ 0.866), or none.
+pub fn both(v: &NavView, k: &Slots) -> Choice {
+    let (Some(ra), Some(rb), Some(rc)) = (k.a, k.b, k.c) else { return Choice::None };
+    let (ka, kb, kc) = (1.0 / ra, 1.0 / rb, 1.0 / rc);
+    let neg = if k.arcs { v.turn_sign() <= 0.0 } else { kb <= 0.0 };
+    let between = |lo: f32, x: f32, hi: f32| lo <= x && x <= hi;
+    if neg {
+        if between(kc, kb, ka) || between(kc, ka, kb) {
+            return capped(rc);
+        }
+        if between(ka, kc, kb) {
+            return f_if_tighter(rc, k.f);
+        }
+        if between(ka, kb, kc) {
+            return f_if_tighter(rb, k.f);
+        }
+        if between(kb, ka, kc) {
+            return blend(v, k);
+        }
+        if kc < kb || ka < kc {
+            return Choice::None;
+        }
+        c_or_f(rc, k.f)
+    } else {
+        if between(ka, kb, kc) || between(kb, ka, kc) {
+            return capped(rc);
+        }
+        if between(kb, kc, ka) {
+            return f_if_tighter(rc, k.f);
+        }
+        if between(kc, kb, ka) {
+            return f_if_tighter(rb, k.f);
+        }
+        if between(kc, ka, kb) {
+            return blend(v, k);
+        }
+        if kb < kc || kc < ka {
+            return Choice::None;
+        }
+        c_or_f(rc, k.f)
+    }
+}
+
+/// FUN_005B50B0 (a and b found, not c): the blend when b is tighter than a in the turn's direction; otherwise b
+/// (or d when d turns the other way or tighter than b) unless f is set and tighter than b, then f.
+pub fn second_choice(v: &NavView, k: &Slots) -> Choice {
+    let (Some(ra), Some(rb)) = (k.a, k.b) else { return Choice::None };
+    let kb = 1.0 / rb;
+    let use_b = k.f.is_none_or(|f| rb.abs() < f.abs());
+    let prefer_d = k.d.is_some_and(|d| (rb < 0.0) != (d < 0.0) || d.abs() < rb.abs());
+    let neg = if k.arcs { v.turn_sign() <= 0.0 } else { kb <= 0.0 };
+    let blended = if neg { kb < 1.0 / ra } else { 1.0 / ra < kb };
+    if blended {
+        blend(v, k)
+    } else if use_b {
+        capped(if prefer_d { k.d.unwrap() } else { rb })
+    } else {
+        capped(k.f.unwrap())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1445,6 +1701,28 @@ mod tests {
         let _ = next_edge_arc(&corridor, 0, &frame, (5.0, 0.0), (1.0, 0.0), Some((40.0, 20.0)));
         // Too few cells: nothing.
         assert!(!bend_circle(&cells, 6, &frame, (5.0, 0.0), (1.0, 0.0)).0);
+    }
+
+    #[test]
+    fn strategies_pick_by_curvature_order() {
+        use crate::corridor::{Cell, Corridor, Frame};
+        let mut cells: Vec<Cell> = (0..3).map(|i| Cell { left: [i as f32 * 20.0, -5.0], right: [i as f32 * 20.0, 5.0] }).collect();
+        cells.extend((1..4).map(|k| Cell { left: [45.0, k as f32 * 20.0], right: [35.0, k as f32 * 20.0] }));
+        let corridor = Corridor { cells: cells.clone(), ..Default::default() };
+        let frame = Frame::at(&cells, 0);
+        let v = NavView { corridor: &corridor, current: 0, frame: &frame, turn: false, pos: (5.0, 0.0), dir: (1.0, 0.0), speed: 20.0, two_wheel: false };
+        // Positive turn (kb > 0), ka ≤ kb ≤ kc: c.
+        let k = Slots { a: Some(100.0), b: Some(50.0), c: Some(20.0), ..Default::default() };
+        assert_eq!(both(&v, &k), Choice::Radius { radius: 20.0, capped: true });
+        // kb ≤ kc ≤ ka: the tighter of f and c.
+        let k = Slots { a: Some(10.0), b: Some(100.0), c: Some(20.0), f: Some(15.0), ..Default::default() };
+        assert_eq!(both(&v, &k), Choice::Radius { radius: 15.0, capped: true });
+        // second_choice: b not tighter than a: b, or f when tighter.
+        let k = Slots { a: Some(10.0), b: Some(30.0), f: Some(20.0), ..Default::default() };
+        assert_eq!(second_choice(&v, &k), Choice::Radius { radius: 20.0, capped: true });
+        // b tighter than a: the blend gives some radius.
+        let k = Slots { a: Some(100.0), b: Some(30.0), ..Default::default() };
+        assert!(matches!(second_choice(&v, &k), Choice::Radius { .. }));
     }
 
     #[test]
