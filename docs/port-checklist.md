@@ -411,7 +411,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       Resolved 2026-12-06: racer +4 (the time-bonus flag the timer's flash reads) is cleared at the start of each race
       update (FUN_003F4AC0 → FUN_003DD108), a one-frame pulse, which `Racer::bonuses` (each bonus restarts the flash
       once) reproduces. Interim: the clock's tag (13) and autocross (21) values and
-      labels are not drawn; the flash clock adds the HUD's frame time for the race state's step
+      labels are not drawn (the flash clock adds the race state's step +0x10, FUN_003ECB40: the clock's dt, 0 when
+      paused, as ported 2026-12-06)
 - [ ] GU-61 HUD splashes (`hud.rs` `Splashes`, U-05): the splash manager, animation and image draw are traced (hud.md
       "Splashes") and the countdown images (3 / 2 / 1 / GO) ported. Interim: the channel is replayed from the
       queue times on the game clock (the game advances each animation by the race state's step, not while paused), and the
@@ -443,7 +444,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       display", "Lap counter"; race.md "Live place"). Interim: racer +1 (the arrested flag: the result splash FUN_003F4D10 shows `hud_arrested` for it; cleared at
       creation 0x3D9E10; no writer in the race, path or racer code (searched 2026-12-06: 0x3C0000..0x420000 byte
       stores at +1 are waypoint / checkpoint records), so it belongs to the bust path of GU-63) is taken as never set and every racer as in the race; the team / score types get place 1 for everyone; the
-      racer count is 1 + the opponents; the destroy (17) rank, autocross (21) lap list and the best-lap flash
+      racer count is 1 + the opponents not of class 9 (`copcar`, FUN_003D8A88); the destroy (17) rank, autocross (21) lap list and the best-lap flash
       (+0xDC / +0xE0) are not drawn; the labels and result messages come from the merged English `_pal` string
       tables (`strings.rs`: the states load sets 01 / 02 / 04 / 08 into 0x6BE860 per language, strings.md; the
       lookup order across sets is not traced)

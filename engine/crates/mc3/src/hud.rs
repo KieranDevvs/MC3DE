@@ -580,6 +580,8 @@ pub struct RaceTimes {
     pub time_left: f32,
     /// Racer +4: how many time bonuses the pass handler has given (it sets +4 = 1 at 0x3F4004).
     pub bonuses: u32,
+    /// The race state's step (+0x10) this frame, which the timer's flash clock adds.
+    pub step: f32,
     /// The race clock (race state +0xC) and the racer's finish time (+0xC) once finished (+0 set).
     pub clock: f32,
     pub finished: Option<f32>,
@@ -728,7 +730,7 @@ impl RaceText {
 
     fn draw(&self, sx: f32, sy: f32, r: &RaceTimes, hud_color: [f32; 4], dt: f32, out: &mut Vec<Sprite>) {
         let elem = element_color(hud_color);
-        self.draw_timer_or_clock(sx, sy, r, elem, dt, out);
+        self.draw_timer_or_clock(sx, sy, r, elem, r.step, out);
         self.draw_rank(sx, sy, r, elem, out);
         self.draw_laps(sx, sy, r, elem, dt, out);
     }

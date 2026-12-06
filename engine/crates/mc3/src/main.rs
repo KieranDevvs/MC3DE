@@ -977,12 +977,13 @@ impl Game {
                                 // FUN_003D6E88: a car of vehicle class 9 / 10 (FUN_004B2178) makes a cop record (type
                                 // 2), whose path class (FUN_00411000) starts watching from its place (state 1) and does
                                 // not follow the route.
-                                let cop = matches!(classes.get(&vp).copied(), Some(9 | 10));
+                                let class = classes.get(&vp).copied();
+                                let cop = matches!(class, Some(9 | 10));
                                 let route = if cop { None } else { game.ai_graph.as_ref().and_then(|g| ai_route::AiRoute::new(o.route.clone(), laps, r.shortcuts.clone(), g)) };
                                 if route.is_none() && !cop {
                                     log::warn!("opponent {vp}: no route; heading for the checkpoints");
                                 }
-                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop });
+                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, class });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -2340,10 +2341,12 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
         timed: p.time_local() || p.time_global(),
         time_left: p.racer.time_left,
         bonuses: p.racer.bonuses,
+        step: clock.step,
         clock: clock.time,
         finished: p.racer.finished,
         place: game.places.first().copied().unwrap_or(1),
-        racers: 1 + game.opponents.len() as i32,
+        // FUN_003D8A88 counts no class 9 (`copcar`) cars.
+        racers: 1 + game.opponents.iter().filter(|o| o.class != Some(9)).count() as i32,
         laps: p.laps,
         laps_left: p.racer.laps_left,
         lap_start: p.racer.lap_start,
@@ -2929,6 +2932,8 @@ struct OpponentCar {
     nav: Option<NavState>,
     /// A cop record (type 2): vehicle class 9 / 10 (FUN_004B2178).
     cop: bool,
+    /// The car's vehicle class (`vehicle.lst`), None when unknown.
+    class: Option<usize>,
 }
 
 /// One opponent's navigator state.

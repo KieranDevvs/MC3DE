@@ -47,6 +47,8 @@ pub struct RaceClock {
     pub countdown: f32,
     /// The session's race type (DAT_00619B10 +0x18), for the post-finish branches.
     pub race_type: usize,
+    /// +0x10: this frame's step (FUN_003ECB40: dt, 0 while paused), which the HUD timer's flash adds.
+    pub step: f32,
 }
 
 impl RaceClock {
@@ -56,7 +58,7 @@ impl RaceClock {
     pub fn new(race: &Race, camera_length: f32, cutscene_length: f32) -> RaceClock {
         let countdown = race.countdown.unwrap_or(3.0);
         let pre_race = race.before_countdown.unwrap_or(0.5).max(camera_length).max(cutscene_length);
-        RaceClock { state: 2, timer: 0.0, time: -(pre_race + countdown), pre_race, countdown, race_type: RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&race.race_type)).unwrap_or(0) }
+        RaceClock { state: 2, timer: 0.0, time: -(pre_race + countdown), pre_race, countdown, step: 0.0, race_type: RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&race.race_type)).unwrap_or(0) }
     }
 
     /// FUN_003F4D10 with every local player finished: state 6 (the finish wait; its update counts timer / clock and
@@ -68,6 +70,7 @@ impl RaceClock {
 
     /// One update with the step dt; true on the frame the race starts.
     pub fn update(&mut self, dt: f32) -> bool {
+        self.step = dt;
         match self.state {
             // FUN_003ED320: timer += dt, clock = min(clock + dt, −countdown); timer ≥ pre-race → state 3.
             2 => {
