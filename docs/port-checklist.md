@@ -475,7 +475,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       the cop): spot at ~130 km/h, states 6 ↔ 7 with tactic flags 0x44 / 0x41 / 0x50, give-up on the player's wreck,
       cruise at 45 mph, re-spot and a routed chase. The session's cop flag DAT_00619B10 +0x14 (records dropped when
       0) is taken as set: observed live in PCSX2 over PINE (2026-12-06), both session objects hold +0x14 = 1 at the
-      front end; a mode that clears it is not found. Also ported 2026-12-06: the target's level +0x21C (copied with
+      front end; a mode that clears it is not found (2026-12-06: the session type's constructor zeroes +0x14 at
+      0x4BD90C, so a later write sets the 1; the word stores at +0x14 near the session code are copies between the
+      two objects (0x4BD88C, 0x4B7124) or a stray unreachable instruction (0x4B6BD0); a byte or block write is not
+      found). Also ported 2026-12-06: the target's level +0x21C (copied with
       +0x218 from the selection or a wanted record), the shared wanted table (FUN_004013B8 / FUN_00401458,
       `cop::Wanted`), the cops seeing each other in FUN_004014A0 / FUN_00400F98 and the backup call FUN_00412B78 →
       FUN_00400E80 / FUN_00412400 (1000 m, DAT_00618BE0) / FUN_00412BC0; state 2's reset to the watch state beyond
