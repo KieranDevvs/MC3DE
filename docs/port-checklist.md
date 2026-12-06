@@ -467,7 +467,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       only by the autocross class) are not drawn; the lap counter's "Final Lap" / "Best Lap:" messages (splash 15)
       are ported (2026-12-06); the labels and result messages come from the merged English `_pal` string
       tables (`strings.rs`: the states load sets 01 / 02 / 04 / 08 into 0x6BE860 per language, strings.md; the
-      lookup order across sets is not traced)
+      lookup order across sets does not matter: one hash container per language, and the 1,365 ids shared
+      between sets have identical text, resolved 2026-12-06)
 - [ ] GU-57 Local map checkpoint icons (`hud.rs`, U-05): FUN_0027FED0 / FUN_00283048 are traced and ported (hud.md
       "Checkpoint icons"). Interim: racer +0 (no icons when set) is the
       racer's finished flag (resolved 2026-12-06: set with the finish time +0x0C at 0x3F38F4 / 0x3D1A20 and by the
