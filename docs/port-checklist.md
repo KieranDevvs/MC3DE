@@ -1341,6 +1341,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the lights colour +0xC0)
       (partial: `.mcfbglowparams` fields and blur kernel traced, pass chain outlined in docs/formats/glow.md)
 - [ ] R-16 Rain, wet roads, snow, particle fog; motion blur / sense-of-speed effect (`.mcsenseofspeed`)
+      (lead 2026-12-06 for the reflective roads: the car lights' road reflections (glow.md) and the mirrored skyline
+      (F-32) both sit below the road and are depth-tested, so the game must show the space under the road through a
+      reflection pass; FUN_00561A50 clears with the colour at +0x28E0 (FUN_0052A3F8), sets a render-state block and
+      draws the reflection sky (FUN_0025C1E8 mode 1, the skyhat's second mesh); the frame's pass order around it, and
+      how the road blends over the mirrored world (`m_roadShiniess`), are the next trace)
 - [ ] R-17 Drop shadows and car shadows (findings: the only flat mesh in a car pack is `neonglow.mesh` (the neon
       underglow, 7 vertices at y 0, R-12), not a shadow, so the drop shadow is not part of the car model. FUN_00566A70
       loads the shared `vehicle/shared_texture/vp_shadow.tex` with `model/bound` (`bound.mod`: a generic 38-vertex car
