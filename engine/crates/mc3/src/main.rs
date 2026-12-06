@@ -1090,6 +1090,12 @@ impl Game {
             }
             game.car_scene = Some(car_scene);
             game.world = Some(world);
+            // The player's slipstream turbo is not built in frenzy (18) and autocross (21) (0x511424).
+            if let Some(r) = &race
+                && matches!(race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)), Some(18 | 21))
+            {
+                car.slipstream = None;
+            }
             game.car = Some(car);
             game.use_chase = true;
             game.load_props();
@@ -1837,7 +1843,19 @@ impl Game {
             let body = &world.physics.bodies[car.chassis];
             self.prev_pose = Some((body.translation(), *body.rotation()));
             self.prev_cam = self.chase.as_ref().map(|c| (c.render_position, c.forward()));
-            car.nitro_step(world, step_controls.nitro, PHYSICS_DT);
+            // The cars this one may draft (FUN_002E0B20): the others with a slipstream turbo tune whose arcade controller
+            // is not leaning (+0x12 = 0); two-wheelers are excluded, and the port has none.
+            let leaders: Vec<carsim::slipstream::Leader> = self
+                .opponents
+                .iter()
+                .filter(|o| o.car.arcade.as_ref().is_none_or(|a| a.lean_state == 0))
+                .filter_map(|o| {
+                    let tune = &o.car.slipstream.as_ref()?.tune;
+                    let b = &world.physics.bodies[o.car.chassis];
+                    Some(carsim::slipstream::Leader { position: b.translation(), rotation: *b.rotation(), speed: o.car.sim.as_ref().map_or(0.0, |s| s.speed), tune })
+                })
+                .collect();
+            car.nitro_step(world, step_controls.nitro, PHYSICS_DT, &leaders);
             car.update(world, step_controls, PHYSICS_DT);
             // The opponents (FUN_00402248): held (FUN_004031D0) while the race is in its pre-race / countdown states
             // (2 / 3) before the racer's start time (+0x7C, taken as the go time 0, GU-54), driven by the AI after.

@@ -138,6 +138,16 @@ public static class VehiclePhysics
                     ["NitroBoostTime"] = F(data, n + 0x0C), ["NitroFOV"] = F(data, n + 0x10),
                     ["N14"] = F(data, n + 0x14), ["N18"] = F(data, n + 0x18),
                 };
+            // The slipstream turbo tune (car-sim tune +0x84; read by FUN_002E0CA8 / FUN_002E0B20 / FUN_002E08B0): the
+            // keywords near `vehZone` in the string table (turboBoostExp, turboBoostAmount, turboUseTime, ...) are not
+            // matched to offsets (no string reference to them), so the fields go out by offset ("S04" = +0x04).
+            int ss = Ptr(car + 0x84);
+            if (ss >= 0)
+            {
+                var block = new Dictionary<string, object>();
+                for (int off = 0x00; off <= 0x48; off += 4) block[$"S{off:X2}"] = F(data, ss + off);
+                set["Slipstream"] = block;
+            }
             // The AI driving tune (car-sim tune +0x90, tag 0x7A2540, ten floats): its keywords are not matched to offsets,
             // so the fields go out by offset ("A04" = +0x04). Readers: the opponent racer FUN_00404700 (+0x04 corner
             // speed), FUN_00404648 (+0x10), the AI driver FUN_00417B28 (+0x14 steer gain, +0x18 steer exponent),

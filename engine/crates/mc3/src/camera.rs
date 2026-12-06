@@ -201,6 +201,9 @@ pub struct CameraInput {
     pub arcade_hold: bool,
     /// The nitro's camera value (car +0x180 → +0x18), added to the FOV (FUN_0051C7D0; FUN_0051AF28 for the POV).
     pub nitro_fov: f32,
+    /// The slipstream turbo's camera values (car +0x184 → +0x14 FOV add, +0x18 chase distance scale; FUN_0051C7D0).
+    pub slip_fov: f32,
+    pub slip_dist: f32,
 }
 
 /// FUN_005A2370: move `cur` toward `target` by |error|·rate (quadratic inside `min`), with AppApp smoothing of
@@ -374,7 +377,7 @@ impl ChaseCamera {
         } else {
             self.pov_pitch = target;
         }
-        self.fov = p.ss_fov + car.nitro_fov + self.fov_offset;
+        self.fov = p.ss_fov + car.slip_fov + car.nitro_fov + self.fov_offset;
         // Looking back (+0x144 == −1): ReverseOffset, the pitch negated and the yaw π − +0x18C (+0x18C = 0).
         let mut offset = if self.look_back { p.reverse_offset } else { p.offset };
         if let Some((front, back)) = car.wheel_z {
@@ -491,9 +494,9 @@ impl ChaseCamera {
             let c = if u <= 0.0 { 1.0 } else if u < 1.0 { (u * std::f32::consts::PI).cos() } else { -1.0 };
             k = (1.0 - c) * 0.5;
         }
-        let d = (t.dist_scale - 1.0) * k + 1.0;
+        let d = ((t.dist_scale - 1.0) * k + 1.0) * if car.slip_dist == 0.0 { 1.0 } else { car.slip_dist };
         // FOV offset +0x154 = 0 and distance scale +0x158 = 1 (base reset 0x591048; no other writers).
-        self.fov = t.fov_min + (t.fov_max - t.fov_min) * k + car.nitro_fov;
+        self.fov = t.fov_min + (t.fov_max - t.fov_min) * k + car.slip_fov + car.nitro_fov;
         let (far, near) = (t.dist_max * d, t.dist_min * d);
 
         // Hill pitch (FUN_00592158).

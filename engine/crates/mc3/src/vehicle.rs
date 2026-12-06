@@ -232,6 +232,9 @@ pub struct Car {
     pub zones: Option<crate::carsim::damage::DamageState>,
     /// The nitro (car +0x180, `vehZone`).
     pub nitro: Option<crate::carsim::nitro::Nitro>,
+    /// The slipstream turbo (car +0x184): built for opponents (0x4166C4) and for the player except in frenzy and
+    /// autocross (0x50BF44: owner +0xE1, the constructor FUN_0050B660's argument from 0x511430).
+    pub slipstream: Option<crate::carsim::slipstream::Slipstream>,
 }
 
 /// Car mode 2 (the wreck) and the damage object's delay +0x2C.
@@ -390,6 +393,7 @@ impl Car {
                 respawn: None,
                 health: sim.tune.damage.clone().map(crate::carsim::damage::Health::new),
                 nitro: sim.tune.nitro.clone().map(crate::carsim::nitro::Nitro::new),
+                slipstream: sim.tune.slipstream.clone().map(crate::carsim::slipstream::Slipstream::new),
                 zones: None,
                 sim: Some(sim),
                 sim_visual,
@@ -448,6 +452,7 @@ impl Car {
             health: None,
             zones: None,
             nitro: None,
+            slipstream: None,
         })
     }
 
@@ -858,6 +863,8 @@ impl Car {
                 wheel_z: sim.wheels.first().zip(sim.wheels.last()).map(|(a, b)| (a.mount.z, b.mount.z)),
                 arcade_hold: false,
                 nitro_fov: self.nitro.as_ref().map_or(0.0, |n| n.fov),
+                slip_fov: self.slipstream.as_ref().map_or(0.0, |s| s.fov),
+                slip_dist: self.slipstream.as_ref().map_or(1.0, |s| s.dist),
             },
             None => crate::camera::CameraInput { pose: self.pose(world), speed: body.linvel().length(), aero_scale: 1.0, ..Default::default() },
         }
@@ -970,21 +977,48 @@ impl Car {
         out
     }
 
-    /// The nitro for one simulation step (FUN_002DA5C0 runs once per 1/60 s frame, like the car step): NITRO fires it
-    /// when it can (the action's flag 0x8 → FUN_002DABC0 → FUN_002DA940; the slipstream turbo, which takes the
-    /// press first when it can fire, is not ported), then the update adds its push to the body before the car step
-    /// integrates the forces. Stuck (FUN_002DA4C8): no airtime (car vt+0x38) and the up row's y below 0.1.
-    pub fn nitro_step(&mut self, world: &mut World, fire: bool, dt: f32) {
-        let (Some(n), Some(sim)) = (self.nitro.as_mut(), self.sim.as_ref()) else { return };
+    /// The nitro and the slipstream turbo for one simulation step (FUN_002DA5C0 / FUN_002E0CA8 run once per 1/60 s
+    /// frame, like the car step). NITRO (controls.md "NITRO") fires the slipstream turbo when it can (flag 0x4 →
+    /// FUN_002E1560), else the nitro when it can and the car has a slipstream turbo that is not firing (flag 0x8 →
+    /// FUN_002DABC0 → FUN_002DA940); then both updates add their push to the body before the car step integrates the
+    /// forces. Stuck (FUN_002DA4C8): no airtime (car vt+0x38) and the up row's y below 0.1. `leaders` are the other
+    /// cars this one may draft (FUN_002E0B20). The career unlock bit car +0x14C bit 4 (reward 13 `SST`) is taken as
+    /// unlocked, like every ability (vehicle-arcade.md, X-13).
+    pub fn nitro_step(&mut self, world: &mut World, fire: bool, dt: f32, leaders: &[crate::carsim::slipstream::Leader]) {
+        let Some(sim) = self.sim.as_ref() else { return };
         let Some(body) = world.physics.bodies.get_mut(self.chassis) else { return };
         let rot = glam::Mat3::from_quat(*body.rotation());
         let stuck = sim.airtime <= 0.0 && rot.y_axis.y < 0.1;
-        if fire && n.can_fire(stuck) {
+        let down = sim.wheels.iter().filter(|w| w.on_ground).count() as f32;
+        let ratio = down / sim.wheels.len().max(1) as f32;
+        // Car vt+0x34: free driving (car +0x15C == 0).
+        let free = self.start_line.is_none() && self.finish_steer.is_none() && self.wreck.is_none();
+        let mut slip_fired = false;
+        if let Some(s) = &mut self.slipstream {
+            if fire && s.can_fire(false, free) {
+                s.fire();
+                slip_fired = true;
+                log::info!("slipstream turbo: fired");
+            }
+            let me = body.translation();
+            let draft = (sim.tune.slipstream.as_ref().map_or(f32::MAX, |t| t.draft_speed) <= sim.speed * crate::carsim::slipstream::MPH)
+                .then(|| leaders.iter().map(|l| crate::carsim::slipstream::draft_factor(l, me)).fold(0.0f32, f32::max))
+                .filter(|f| 0.0 < *f);
+            let was = s.available;
+            let a = s.update(dt, draft, sim.speed, sim.inputs.throttle, ratio, rot.z_axis, false, true);
+            if s.available != was {
+                log::info!("slipstream turbo: {}", if s.available { "available" } else { "lost" });
+            }
+            if a != Vec3::ZERO {
+                body.add_force(a * sim.tune.mass, true);
+            }
+        }
+        let slip_idle = self.slipstream.as_ref().is_some_and(|s| !s.firing);
+        let Some(n) = self.nitro.as_mut() else { return };
+        if fire && !slip_fired && slip_idle && n.can_fire(stuck) {
             n.fire();
             log::info!("nitro: fired, {} left", n.charges);
         }
-        let down = sim.wheels.iter().filter(|w| w.on_ground).count() as f32;
-        let ratio = down / sim.wheels.len().max(1) as f32;
         // FUN_0025FA00: transmission gear > 1 → 1, 1 (neutral) → 0, 0 (reverse) → −1.
         let gear = match sim.trans.gear {
             g if 1 < g => 1.0,

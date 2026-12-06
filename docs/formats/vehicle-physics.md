@@ -664,9 +664,9 @@ stored at car +0x184 at 0x50BF7C): +0x04 tune, +0x08 owner, +0x0C player index; 
   FUN_002E1560 fires: FUN_002E12F0 sets +0x28 = 1, +0x10 = 0, charge = 1, owner +0xC → +0x44 = 1, starts the
   camera shake (FUN_005145E8 with +0x34 / +0x38) for the local player and plays the nitro sounds.
 - Update (FUN_002E0CA8, skipped in game state 5 and when DAT_00619B00 == 5): while firing, charge −= dt / tune +0x08
-  (the burn time); at ≤ +0x40 (0) it stops (FUN_002E12D8). The thrust is F = −f(charge, tune +0x00) · tune +0x04 ·
-  throttle (car +0x70) · (wheels in contact / wheel count), along the body's z row (phInst +0x28..+0x30), added with
-  FUN_0057AFB0; f = FUN_0041CF50 (not decoded yet). The rest of the update (+0x14 → tune +0x30 at |tune +0x30| /
+  (the burn time); at ≤ +0x40 (0) it stops (FUN_002E12D8). The push is a = −charge^(tune +0x00) · tune +0x04 ·
+  throttle (car +0x70) · (wheels in contact / wheel count) along the body's z row (phInst +0x28..+0x30), applied by
+  FUN_0057AFB0 as mass · a (FUN_0041CF50 is pow; corrected 2026-12-06). The rest of the update (+0x14 → tune +0x30 at |tune +0x30| /
   tune +0x28 per second, +0x1C = tune +0x3C) drives the visual / audio state.
 - Existence: the setup builds the object only when owner +0xE1 is set (0x50BF44), with tune (setup arg +0x50) +0x84.
 - Charge / recharge (rest of FUN_002E0CA8, when not firing and car +0x14C bit 4 clear), with r = tune +0x10 when not
@@ -686,11 +686,25 @@ stored at car +0x184 at 0x50BF7C): +0x04 tune, +0x08 owner, +0x0C player index; 
   inverse matrix) must have 0 ≤ z ≤ L+0x40 and |x|, |y| ≤ L+0x48; then zn = z / L+0x40, xn = |x| / (L+0x44 +
   (L+0x48 − L+0x44)·zn), factor = (1 − zn)·(1 − xn)·speed factor. The best leader's object gets the factor at its
   +0x3C → +0x828 and this car at its +0x44; this car keeps the leader at +0x48 and the factor at +0x40.
-- While firing (FUN_002E0CA8): the push is −charge^tune+0x00 · tune+0x04 · mass · ground ratio along the z row (no
-  gear sign, unlike the nitro); the camera values +0x14 → tune+0x30 at |tune+0x30| / tune+0x28 per second, +0x18 →
+- While firing (FUN_002E0CA8): the push as above (mass · a, with the throttle; no gear sign, unlike the nitro); the camera values +0x14 → tune+0x30 at |tune+0x30| / tune+0x28 per second, +0x18 →
   tune+0x34 at |tune+0x34 − 1| / tune+0x28, +0x1C = tune+0x3C (the chase camera adds +0x14 to the FOV and scales its
   distance by +0x18); not firing they return to 0 / 1 at the same rates over tune+0x2C and +0x1C eases to 1 over
   tune+0x38. Firing (FUN_002E12F0) also starts a camera shake with +0x34 / +0x38 and the `slipstream` speech events.
 - So **nitrous charges only by drafting another vehicle**; in free roam with no traffic or opponents it never
   becomes available.
+- **Tune** (car-sim tune +0x84, exported by offset as `Slipstream` `S00`..`S48`; the keywords `turboBoostExp`,
+  `turboBoostAmount`, `turboUseTime`, `turboRegenTime`, `turboFalloffTime`, `chargedFalloffTime`, `fovOutTime`,
+  `fovInTime`, `turboFOV`, `turboDist`, `blurOffTime`, `blurStartAmount`, `stayFullTime`, `loseCHargeSpeed`, … sit
+  before `vehZone` in the string table, but no code references them, so they are not matched to offsets). 350Z:
+  +0x00 3, +0x04 100, +0x08 1.5 s, +0x0C 0.5, +0x10 15, +0x14 0.9, +0x18 1.2 s, +0x1C 20 mph, +0x20 20 mph,
+  +0x24 100, +0x28 1, +0x2C 2, +0x30 30, +0x34 1, +0x38 0.25, +0x3C 0.25, +0x40 45, +0x44 1.75, +0x48 4.
+- **Who has one**: the player (0x50BF44: owner +0xE1, FUN_0050B660's 6th argument, 0 for race types 18 frenzy and 21
+  autocross at 0x511424, else 1) and every opponent (the AI setup, 0x4166C4, player index −1). The player's career
+  unlock bit car +0x14C bit 4 is set by FUN_002DFAE0 unless reward 13 `SST` is unlocked (18 `AI_SST` for AI cars;
+  DAT_00619B20 unlocks all). The leader's model gets the factor at its slipstream effect (vehicle model +0x284, a
+  2160-byte FUN_00566C50 object linked as +0x3C by FUN_002F74B0) +0x828, which drops by 0.1 per frame without a draft.
+- **Ported** (`carsim::slipstream`, `Car::nitro_step`): the player's turbo: drafting the opponents, charge, hold and
+  drain, NITRO arbitration with the nitro, the push, and the chase / POV camera FOV and distance values. Not ported:
+  the opponents' own use (the AI's firing is not traced), the camera shake, the slipstream effect on the model, the
+  stats `gSST` / `nSST` and the rumble; the unlock bit is taken as unlocked (X-13).
 

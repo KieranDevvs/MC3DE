@@ -310,8 +310,10 @@ car+0x15C == 0, so the brake-to-reverse rule above holds in manual too.
 - else if o0 ≠ 0 and FUN_002DA558(o0) and o4 ≠ 0 and `*(u8*)(o4+0x28) == 0` → set 0x8, clear 0x4;
 - else the bits are left **unchanged**.
 
-If A(9) == 0 or inputs are disabled, both are cleared. **(inference)** These are two boost systems (nitrous and one
-other); neither object is identified.
+If A(9) == 0 or inputs are disabled, both are cleared. car +0x184 is the slipstream turbo (vehicle-physics.md
+"Nitrous") and car +0x180 the nitro (`vehZone`, abilities.md "Run-time object"); so the nitro fires only on a car
+that has a slipstream turbo which is not firing (not built for the player in frenzy and autocross). Ported
+(`Car::nitro_step`).
 
 **Lean trigger (0x80).** It is computed only when `A(8) ≠ 0`. th = 0.375 if (ffmode == 2 or wheelActive), else 0.75
 (0x3EC00000 / 0x3F400000). It fires if `(t > th && C+0x58 ≤ th) || (t < −th && −th ≤ C+0x58)`, where t is the

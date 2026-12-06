@@ -1502,7 +1502,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       nitro is car +0x180 (`vehZone`, tune = car-sim tune +0x80, NitrosMax charges refilled by the car reset) and is
       ported (`carsim::nitro`: NITRO fires a charge, the push along the car for NitroBoostTime, the chase camera's
       FOV add; abilities.md "Run-time object"; its HUD bar and the HUD colour are ported, hud.md "Nitro bar"); the car +0x184 object traced in vehicle-physics.md "Nitrous" is the
-      slipstream turbo, which charges only by drafting another vehicle (FUN_002E0B20) and waits for AI-02 / AI-03;
+      slipstream turbo, which charges only by drafting another vehicle (FUN_002E0B20); it is ported for the player
+      (`carsim::slipstream`: drafting the opponents, charge / hold / drain, NITRO arbitration with the nitro, the push
+      and the camera values; vehicle-physics.md "Nitrous"), without the opponents' own use, its camera shake and its
+      model effect;
       two-wheel driving is the ported arcade lean (GU-17))
 - [ ] V-06 Special abilities: Agro, Roar, Zone (time slow)
 - [ ] V-07 Collisions with world, traffic, props, peds (no injuries), cops (partial: the car's hull bound against the

@@ -125,6 +125,9 @@ pub struct CarTune {
     pub aero: AeroTune,
     #[serde(default)]
     pub nitro: Option<NitroTune>,
+    /// The slipstream turbo tune (car-sim tune +0x84).
+    #[serde(default)]
+    pub slipstream: Option<super::slipstream::SlipTune>,
     /// Wrapper fields by offset (names not registered): +0x94 / +0x98 / +0x9C speed-dependent steering (FUN_002DD710).
     #[serde(rename = "W94", default)]
     pub w94: f32,
