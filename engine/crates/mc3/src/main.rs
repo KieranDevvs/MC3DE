@@ -28,6 +28,7 @@ mod avoid;
 mod ai_route;
 mod cop;
 mod frenzy;
+mod flash;
 mod autocross;
 mod corridor;
 mod audio_mix;

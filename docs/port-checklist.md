@@ -1203,9 +1203,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       methods and the world / colour update FUN_0020D3D0 traced; a preview player, `FlashPlayer`, runs the scripts:
       `legal_en` settles on the stage after 60 frames; the movie step and timeline rules traced and followed,
       FUN_0020AC80 / FUN_0020D210 / FUN_0020F9C8 / FUN_0020C140; the engine has its own reader,
-      `mc3_assets::flash`: characters, frames, place records, textures and font pages, 2026-12-06). Open: the helper
-      objects (Sound, Color, Math, Array), the engine-side `_global` values, and the player and rendering in the
-      engine)
+      `mc3_assets::flash`: characters, frames, place records, textures and font pages, 2026-12-06; and its own
+      player, `mc3::flash`: the timeline step, the VM and the draw of shapes, text, buttons and edit text as triangle
+      batches for the 2D layer, `UiLayer::draw_triangles`). Open: the helper objects (Sound, Color, Math, Array),
+      the engine-side `_global` values, and showing the movies in the engine's front end (U-01 / U-02))
 - [ ] F-91 `.ui` (1,116) screen definitions
 - [x] F-92 HUD component tunes (`.hud*`, `.mchud*`: speedometer, map, lap counter, rank, nitro, gear, damage,
       rear-view mirror, splash texts) incl. split-screen `*sharednumviewports` variants: every type's registration

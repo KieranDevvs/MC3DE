@@ -40,6 +40,21 @@ impl Sprite {
     }
 }
 
+/// A vertex of a free triangle list (`UiLayer::draw_triangles`): pixel position, texture UV and RGBA colour.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct UiVertex {
+    pub pos: [f32; 2],
+    pub uv: [f32; 2],
+    pub color: [f32; 4],
+}
+
+/// Triangles (three vertices each) sharing one texture, drawn with normal alpha blending.
+#[derive(Clone, Debug)]
+pub struct UiTriangles {
+    pub texture: UiTexture,
+    pub vertices: Vec<UiVertex>,
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct Vertex {
@@ -245,6 +260,55 @@ impl UiLayer {
     }
 
     /// Draws `sprites` (in order) over `output`, which is `width` x `height` pixels.
+    /// Draws triangle lists (vertex colours and UVs per vertex; e.g. the front end's Flash shapes and text) over the
+    /// output, in order, with the sprites' pipeline and no mask.
+    pub fn draw_triangles(&self, device: &wgpu::Device, queue: &wgpu::Queue, output: &wgpu::TextureView, width: u32, height: u32, batches: &[UiTriangles]) {
+        let count: usize = batches.iter().map(|b| b.vertices.len()).sum();
+        if count == 0 {
+            return;
+        }
+        queue.write_buffer(&self.screen_buffer, 0, bytemuck::cast_slice(&[width as f32, height as f32, 0.0, 0.0]));
+        let mut vertices = Vec::with_capacity(count);
+        for b in batches {
+            vertices.extend(b.vertices.iter().map(|v| Vertex { pos: v.pos, uv: v.uv, color: v.color, mask_uv: [0.5, 0.5], mode: 0.0 }));
+        }
+        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("ui triangles"),
+            contents: bytemuck::cast_slice(&vertices),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ui triangles") });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("ui triangles"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: output,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &self.screen_group, &[]);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(2, &self.textures[self.white.0].0, &[]);
+            let mut start = 0u32;
+            for b in batches {
+                let n = b.vertices.len() as u32;
+                if n > 0 {
+                    pass.set_bind_group(1, &self.textures[b.texture.0].0, &[]);
+                    pass.draw(start..start + n, 0..1);
+                }
+                start += n;
+            }
+        }
+        queue.submit([encoder.finish()]);
+    }
+
     pub fn draw(&self, device: &wgpu::Device, queue: &wgpu::Queue, output: &wgpu::TextureView, width: u32, height: u32, sprites: &[Sprite]) {
         if sprites.is_empty() {
             return;

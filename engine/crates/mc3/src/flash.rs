@@ -1,0 +1,1149 @@
+//! The front end's Flash player (X-15; docs/formats/flash.md): clips with their timelines and properties, the
+//! ActionScript VM FUN_00211720, and the draw of shapes, text, buttons and edit text as triangle lists for the 2D
+//! layer. A port of the traced rules (the .NET `FlashPlayer` / `FlashRaster` previews follow the same ones):
+//! the movie step FUN_0020AC80 (one step per 256 / frame-rate seconds) → FUN_0020D210 (every clip in pre-order runs
+//! its sprite per-frame FUN_0020F9C8), the frame jump FUN_0020C140, the place / remove / action records, the clip
+//! properties FUN_0020C2A8 / FUN_0020C618 and methods FUN_0020DBC8, the world / colour update FUN_0020D3D0, the shape
+//! draw FUN_0020F1B8, static text FUN_00210820 and edit text FUN_00210D80. Not traced (taken): the children's order
+//! (by depth), a place of the same character at an occupied depth keeping its clip, and the `Sound` / `Color` /
+//! `Math` / `Array` objects (absent).
+
+use anyhow::Result;
+use mc3_assets::flash::{Character, FlashPack, Record};
+use std::collections::{BTreeMap, HashMap};
+
+/// An ActionScript value (FUN_00211720's 8-byte tagged values: strings, booleans, integers (tag 3), floats (tag 4),
+/// objects (tag 5), undefined (tag 7)).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Undefined,
+    Int(i32),
+    Float(f32),
+    Bool(bool),
+    Str(String),
+    Object(Obj),
+}
+
+/// An object: a clip of the arena or a plain object (`_global`, NewObject's).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Obj {
+    Clip(usize),
+    Plain(usize),
+}
+
+impl Value {
+    pub fn float(&self) -> f32 {
+        match self {
+            Value::Float(f) => *f,
+            Value::Int(i) => *i as f32,
+            Value::Bool(b) => *b as i32 as f32,
+            Value::Str(s) => s.trim().parse().unwrap_or(0.0),
+            _ => 0.0,
+        }
+    }
+    pub fn int(&self) -> i32 {
+        match self {
+            Value::Int(i) => *i,
+            Value::Float(f) => *f as i32,
+            Value::Bool(b) => *b as i32,
+            Value::Str(_) => self.float() as i32,
+            _ => 0,
+        }
+    }
+    pub fn truthy(&self) -> bool {
+        match self {
+            Value::Bool(b) => *b,
+            Value::Int(i) => *i != 0,
+            Value::Float(f) => *f != 0.0,
+            Value::Str(s) => !s.is_empty(),
+            Value::Undefined => false,
+            Value::Object(_) => true,
+        }
+    }
+    pub fn text(&self) -> String {
+        match self {
+            Value::Str(s) => s.clone(),
+            Value::Int(i) => i.to_string(),
+            Value::Bool(b) => b.to_string(),
+            Value::Float(f) if *f == (*f as i32) as f32 => (*f as i32).to_string(),
+            Value::Float(f) => format!("{f}"),
+            _ => String::new(),
+        }
+    }
+    fn is_str(&self) -> bool {
+        matches!(self, Value::Str(_))
+    }
+}
+
+/// A clip instance (FUN_0020D3D0's fields): the place matrix and colour transform, the script properties, the
+/// timeline state (+0x68 frame, +0x6C flags) and the children by depth.
+#[derive(Clone, Debug)]
+pub struct Clip {
+    pub character: Character,
+    pub parent: Option<usize>,
+    pub place: [f32; 6],
+    pub place_cx: [i8; 8],
+    pub x: f32,
+    pub y: f32,
+    pub xscale: f32,
+    pub yscale: f32,
+    pub rotation: u16,
+    pub alpha: u8,
+    pub text_color: u32,
+    pub text: Option<String>,
+    pub frame: u16,
+    pub playing: bool,
+    pub play_request: bool,
+    pub stop_request: bool,
+    pub loaded: bool,
+    pub placed: bool,
+    pub children: BTreeMap<u16, usize>,
+    pub events: Vec<(u32, u32)>,
+    pub vars: HashMap<String, Value>,
+}
+
+const IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+const NO_CX: [i8; 8] = [64, 64, 64, 64, 0, 0, 0, 0];
+
+impl Clip {
+    fn new(character: Character, parent: Option<usize>) -> Clip {
+        Clip {
+            character,
+            parent,
+            place: IDENTITY,
+            place_cx: NO_CX,
+            x: 0.0,
+            y: 0.0,
+            xscale: 100.0,
+            yscale: 100.0,
+            rotation: 0,
+            alpha: 255,
+            text_color: 0xFFFFFF,
+            text: None,
+            frame: 0,
+            playing: true,
+            play_request: false,
+            stop_request: false,
+            loaded: false,
+            placed: true,
+            children: BTreeMap::new(),
+            events: Vec::new(),
+            vars: HashMap::new(),
+        }
+    }
+}
+
+pub struct Player {
+    pub pack: FlashPack,
+    pub clips: Vec<Clip>,
+    pub objects: Vec<HashMap<String, Value>>,
+    /// `_global` (DAT_0070F19C): plain object 0.
+    pub global: Obj,
+    rand: u32,
+    /// FUN_0020AC80's time accumulator.
+    time: f32,
+}
+
+/// `a` then `b` (row vectors, FUN_0020E180's operand order): x' = a·x + c·y + tx, y' = b·x + d·y + ty.
+pub fn mul(first: &[f32; 6], then: &[f32; 6]) -> [f32; 6] {
+    let (a, b) = (first, then);
+    [
+        a[0] * b[0] + a[1] * b[2],
+        a[0] * b[1] + a[1] * b[3],
+        a[2] * b[0] + a[3] * b[2],
+        a[2] * b[1] + a[3] * b[3],
+        a[4] * b[0] + a[5] * b[2] + b[4],
+        a[4] * b[1] + a[5] * b[3] + b[5],
+    ]
+}
+
+/// FUN_0020E2D8: `own` concatenated with `parent`.
+pub fn concat(own: &[i8; 8], parent: &[i8; 8]) -> [i8; 8] {
+    let mut o = [0i8; 8];
+    for k in 0..4 {
+        o[k] = ((own[k] as i32 * parent[k] as i32) >> 6) as i8;
+        o[4 + k] = (parent[4 + k] as i32 + ((parent[k] as i32 * own[4 + k] as i32) >> 6) as i8 as i32) as i8;
+    }
+    o
+}
+
+/// FUN_0020E458: a colour (RGBA bytes, R low) through a colour transform.
+pub fn transform(rgba: u32, cx: &[i8; 8]) -> u32 {
+    let mut o = 0u32;
+    for k in 0..4 {
+        let c = ((rgba >> (8 * k)) & 0xFF) as i32;
+        let v = (((c * cx[k] as i32) >> 8) + cx[4 + k] as i32) * 4;
+        o |= (v.clamp(0, 255) as u32) << (8 * k);
+    }
+    o
+}
+
+impl Player {
+    pub fn new(pack: FlashPack) -> Result<Player> {
+        let root = Character { id: 0, kind: 0, address: pack.base };
+        let mut p = Player { pack, clips: vec![Clip::new(root, None)], objects: vec![HashMap::new()], global: Obj::Plain(0), rand: 0, time: 0.0 };
+        p.step()?;
+        Ok(p)
+    }
+
+    /// FUN_0020AC80: adds dt and runs a step per 256 / frame-rate seconds.
+    #[allow(dead_code)]
+    pub fn update(&mut self, dt: f32) -> Result<()> {
+        let period = 1.0 / self.pack.frame_rate.max(1.0);
+        self.time += dt;
+        let mut guard = 0;
+        while self.time >= period && guard < 8 {
+            self.step()?;
+            self.time -= period;
+            guard += 1;
+        }
+        if guard == 8 {
+            self.time = 0.0;
+        }
+        Ok(())
+    }
+
+    /// FUN_0020D210: every clip in pre-order runs its character's per-frame.
+    pub fn step(&mut self) -> Result<()> {
+        self.step_clip(0)
+    }
+
+    fn step_clip(&mut self, c: usize) -> Result<()> {
+        if matches!(self.clips[c].character.kind, 0 | 2) {
+            self.sprite_frame(c)?;
+        }
+        let children: Vec<usize> = self.clips[c].children.values().copied().collect();
+        for ch in children {
+            self.step_clip(ch)?;
+        }
+        Ok(())
+    }
+
+    fn frame_count(&self, c: usize) -> u16 {
+        let ch = self.clips[c].character;
+        if matches!(ch.kind, 0 | 2) { self.pack.frame_count(ch.address).unwrap_or(1) } else { 1 }
+    }
+
+    /// FUN_0020F9C8 then FUN_0020D358.
+    fn sprite_frame(&mut self, c: usize) -> Result<()> {
+        let records = self.pack.frame(self.clips[c].character.address, self.clips[c].frame)?;
+        for r in records {
+            if self.clips[c].playing {
+                self.execute(c, r, true)?;
+            } else if r.kind == 1 && self.pack.u32(r.address + 0x18)? & 2 != 0 {
+                if let Some(&child) = self.clips[c].children.get(&self.pack.u16(r.address + 0x0C)?) {
+                    self.clip_events(child, 2)?;
+                }
+            }
+        }
+        let clip = &mut self.clips[c];
+        if clip.stop_request {
+            clip.playing = false;
+            clip.stop_request = false;
+        }
+        if clip.play_request {
+            clip.play_request = false;
+            clip.playing = true;
+        }
+        if self.clips[c].playing {
+            let n = self.frame_count(c);
+            let next = if self.clips[c].frame + 1 >= n { 0 } else { self.clips[c].frame + 1 };
+            self.goto(c, next as i32)?;
+        }
+        Ok(())
+    }
+
+    /// FUN_0020C140.
+    fn goto(&mut self, c: usize, frame: i32) -> Result<()> {
+        let n = self.frame_count(c) as i32;
+        if frame < 0 || frame >= n {
+            return Ok(());
+        }
+        for _ in 0..100_000 {
+            if self.clips[c].frame as i32 == frame {
+                break;
+            }
+            self.clips[c].frame += 1;
+            if self.clips[c].frame as i32 == n {
+                let children: Vec<usize> = self.clips[c].children.values().copied().collect();
+                for ch in children {
+                    self.clips[ch].placed = false;
+                }
+                self.clips[c].frame = 0;
+            }
+            for r in self.pack.frame(self.clips[c].character.address, self.clips[c].frame)? {
+                self.execute(c, r, false)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn clip_events(&mut self, clip: usize, bit: u32) -> Result<()> {
+        let events = self.clips[clip].events.clone();
+        for (bits, code) in events {
+            if bits & bit != 0 {
+                self.run(clip, code)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn execute(&mut self, c: usize, r: Record, actions: bool) -> Result<()> {
+        match r.kind {
+            0 | 1 => {
+                let p = self.pack.place(r.address)?;
+                let clip = match p.character {
+                    None => self.clips[c].children.get(&p.depth).copied(),
+                    Some(id) => match self.pack.character(id) {
+                        Some(ch) => {
+                            let existing = self.clips[c].children.get(&p.depth).copied().filter(|&e| self.clips[e].character.id == id);
+                            Some(existing.unwrap_or_else(|| {
+                                self.clips.push(Clip::new(ch, Some(c)));
+                                let n = self.clips.len() - 1;
+                                self.clips[c].children.insert(p.depth, n);
+                                n
+                            }))
+                        }
+                        None => None,
+                    },
+                };
+                let Some(clip) = clip else { return Ok(()) };
+                self.clips[clip].placed = true;
+                if let Some(m) = p.matrix {
+                    self.clips[clip].place = m;
+                }
+                if let Some(cx) = p.color {
+                    self.clips[clip].place_cx = cx;
+                }
+                if r.kind == 1 && p.character.is_some() {
+                    let name = self.pack.u32(r.address + 0x24)?;
+                    if name != 0 {
+                        let n = self.pack.cstr(name)?;
+                        self.clips[c].vars.insert(n, Value::Object(Obj::Clip(clip)));
+                    }
+                    if self.clips[clip].events.is_empty() {
+                        let events = self.pack.u32(r.address + 0x20)?;
+                        for i in 0..self.pack.u32(r.address + 0x1C)? {
+                            if events == 0 {
+                                break;
+                            }
+                            let e = events + 12 * i;
+                            let code = self.pack.u32(e + 4)?;
+                            if code != 0 {
+                                let bits = self.pack.u32(e)?;
+                                self.clips[clip].events.push((bits, code));
+                            }
+                        }
+                    }
+                    let bits = self.pack.u32(r.address + 0x18)?;
+                    if actions {
+                        if bits & 1 != 0 && !self.clips[c].loaded {
+                            self.clips[c].loaded = true;
+                            self.clip_events(clip, 1)?;
+                        }
+                        if bits & 2 != 0 {
+                            self.clip_events(clip, 2)?;
+                        }
+                    }
+                }
+            }
+            2 => {
+                let depth = self.pack.u16(r.address + 2)?;
+                if let Some(gone) = self.clips[c].children.remove(&depth) {
+                    self.clips[gone].placed = false;
+                }
+            }
+            3 if actions => {
+                let code = self.pack.u32(r.address + 0x0C)?;
+                self.run(c, code)?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// FUN_0020C2A8 (clips) or a plain object's member.
+    pub fn get(&self, obj: Obj, name: &str) -> Value {
+        match obj {
+            Obj::Plain(i) => self.objects[i].get(name).cloned().unwrap_or(Value::Undefined),
+            Obj::Clip(i) => {
+                let c = &self.clips[i];
+                match name {
+                    "this" => Value::Object(obj),
+                    "_root" => Value::Object(Obj::Clip(0)),
+                    "_global" => Value::Object(self.global),
+                    "textColor" => Value::Int(c.text_color as i32),
+                    "_parent" => Value::Object(Obj::Clip(c.parent.unwrap_or(i))),
+                    "_x" => Value::Float(c.x),
+                    "_y" => Value::Float(c.y),
+                    "_xscale" => Value::Float(c.xscale),
+                    "_yscale" => Value::Float(c.yscale),
+                    "_alpha" => Value::Float(c.alpha as f32 * 100.0 / 255.0),
+                    "_rotation" => Value::Float(c.rotation as f32),
+                    _ => c.vars.get(name).cloned().unwrap_or(Value::Undefined),
+                }
+            }
+        }
+    }
+
+    /// FUN_0020C618 (clips) or a plain object's member.
+    pub fn set(&mut self, obj: Obj, name: &str, v: Value) {
+        match obj {
+            Obj::Plain(i) => {
+                self.objects[i].insert(name.to_string(), v);
+            }
+            Obj::Clip(i) => {
+                let c = &mut self.clips[i];
+                match name {
+                    "_x" => c.x = v.float(),
+                    "_y" => c.y = v.float(),
+                    "_xscale" => c.xscale = v.float(),
+                    "_yscale" => c.yscale = v.float(),
+                    "text" => c.text = Some(v.text()),
+                    "_alpha" => c.alpha = (v.int() * 0xFF / 100) as u8,
+                    "textColor" => c.text_color = v.int() as u32 & 0xFFFFFF,
+                    "_rotation" => c.rotation = (v.int() % 360) as u16,
+                    _ => {
+                        c.vars.insert(name.to_string(), v);
+                    }
+                }
+            }
+        }
+    }
+
+    /// A `_global` member (the engine side of the game ↔ movie interface).
+    #[allow(dead_code)]
+    pub fn set_global(&mut self, name: &str, v: Value) {
+        self.set(self.global, name, v);
+    }
+    pub fn get_global(&self, name: &str) -> Value {
+        self.get(self.global, name)
+    }
+
+    fn call_method(&mut self, obj: &Value, name: &str, args: &[Value]) -> Result<()> {
+        let Value::Object(Obj::Clip(c)) = obj else { return Ok(()) };
+        let c = *c;
+        let frame = || args.first().map_or(0, |a| a.int()) - 1;
+        let n = self.frame_count(c) as i32;
+        let cur = self.clips[c].frame as i32;
+        match name {
+            "gotoAndPlay" => {
+                self.goto(c, frame())?;
+                self.clips[c].play_request = true;
+            }
+            "gotoAndStop" => {
+                self.goto(c, frame())?;
+                self.clips[c].stop_request = true;
+            }
+            "play" => self.clips[c].play_request = true,
+            "stop" => self.clips[c].stop_request = true,
+            "nextFrame" => self.goto(c, if cur + 1 >= n { 0 } else { cur + 1 })?,
+            "prevFrame" => self.goto(c, if cur == 0 { n - 1 } else { cur - 1 })?,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// FUN_00211720: runs a script (u16 prefix, then SWF actions) with clip `c` as `this`.
+    pub fn run(&mut self, c: usize, code: u32) -> Result<()> {
+        let mut stack: Vec<Value> = Vec::new();
+        let mut pool: Vec<String> = Vec::new();
+        let mut regs = vec![Value::Undefined; 256];
+        let pop = |s: &mut Vec<Value>| s.pop().unwrap_or(Value::Undefined);
+        let this = Obj::Clip(c);
+        let mut a = code + 2;
+        for _ in 0..9999 {
+            let op = self.pack.u8(a)?;
+            if op == 0 {
+                break;
+            }
+            let (len, body) = if op & 0x80 != 0 { (self.pack.u16(a + 1)? as u32, a + 3) } else { (0, a + 1) };
+            let mut next = body + len;
+            let n = self.frame_count(c) as i32;
+            let cur = self.clips[c].frame as i32;
+            match op {
+                0x04 => self.goto(c, if cur + 1 >= n { 0 } else { cur + 1 })?,
+                0x05 => self.goto(c, if cur == 0 { n - 1 } else { cur - 1 })?,
+                0x06 => self.clips[c].play_request = true,
+                0x07 => self.clips[c].stop_request = true,
+                0x0A..=0x0D => {
+                    let (b, x) = (pop(&mut stack), pop(&mut stack));
+                    stack.push(match (op, &x, &b) {
+                        (0x0A, Value::Int(p), Value::Int(q)) => Value::Int(p.wrapping_add(*q)),
+                        (0x0B, Value::Int(p), Value::Int(q)) => Value::Int(p.wrapping_sub(*q)),
+                        (0x0A, ..) => Value::Float(x.float() + b.float()),
+                        (0x0B, ..) => Value::Float(x.float() - b.float()),
+                        (0x0C, ..) => Value::Float(x.float() * b.float()),
+                        _ if b.float() == 0.0 => Value::Str("#ERROR#".into()),
+                        _ => Value::Float(x.float() / b.float()),
+                    });
+                }
+                0x0E => {
+                    let (b, x) = (pop(&mut stack), pop(&mut stack));
+                    stack.push(Value::Bool((b.float() - x.float()).abs() < 1e-5));
+                }
+                0x0F => {
+                    let (b, x) = (pop(&mut stack), pop(&mut stack));
+                    stack.push(Value::Bool(x.float() < b.float()));
+                }
+                0x10 | 0x11 => {
+                    let (b, x) = (pop(&mut stack), pop(&mut stack));
+                    stack.push(Value::Bool(if op == 0x10 { b.truthy() && x.truthy() } else { b.truthy() || x.truthy() }));
+                }
+                0x12 => {
+                    let v = pop(&mut stack);
+                    stack.push(Value::Bool(!v.truthy()));
+                }
+                0x13 => {
+                    let (b, x) = (pop(&mut stack), pop(&mut stack));
+                    stack.push(Value::Bool(b.text() == x.text()));
+                }
+                0x14 | 0x31 => {
+                    let v = pop(&mut stack);
+                    stack.push(Value::Int(v.text().len() as i32));
+                }
+                0x15 | 0x35 => {
+                    let (count, index, s) = (pop(&mut stack).int(), pop(&mut stack).int(), pop(&mut stack).text());
+                    let out = if index >= 0 && (index as usize) < s.len() { s.chars().skip(index as usize).take(count.max(0) as usize).collect() } else { String::new() };
+                    stack.push(Value::Str(out));
+                }
+                0x17 | 0x26 => {
+                    pop(&mut stack);
+                }
+                0x18 => {
+                    let v = pop(&mut stack);
+                    stack.push(Value::Int(v.int()));
+                }
+                0x1C => {
+                    let name = pop(&mut stack).text();
+                    stack.push(self.get(this, &name));
+                }
+                0x1D | 0x3C | 0x41 => {
+                    let v = pop(&mut stack);
+                    let name = pop(&mut stack).text();
+                    self.set(this, &name, v);
+                }
+                0x21 => {
+                    let (b, x) = (pop(&mut stack), pop(&mut stack));
+                    stack.push(Value::Str(x.text() + &b.text()));
+                }
+                0x29 => {
+                    let (b, x) = (pop(&mut stack), pop(&mut stack));
+                    stack.push(Value::Bool(x.text() < b.text()));
+                }
+                0x30 => {
+                    let n = pop(&mut stack).int();
+                    self.rand = self.rand.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
+                    stack.push(Value::Int(if n == 0 { 0 } else { (self.rand >> 16) as i32 % n }));
+                }
+                0x32 | 0x36 => {
+                    let s = pop(&mut stack).text();
+                    stack.push(Value::Int(s.bytes().next().map_or(0, |b| b as i8 as i32)));
+                }
+                0x33 | 0x37 => {
+                    let v = pop(&mut stack).int();
+                    stack.push(Value::Str(((v & 0xFF) as u8 as char).to_string()));
+                }
+                0x34 => stack.push(Value::Int(0)),
+                0x3F => {
+                    let (b, x) = (pop(&mut stack).int(), pop(&mut stack).int());
+                    stack.push(Value::Float(if b == 0 { 0.0 } else { (x % b) as f32 }));
+                }
+                0x40 => {
+                    pop(&mut stack);
+                    let n = pop(&mut stack).int();
+                    for _ in 0..n.max(0) {
+                        pop(&mut stack);
+                    }
+                    self.objects.push(HashMap::new());
+                    stack.push(Value::Object(Obj::Plain(self.objects.len() - 1)));
+                }
+                0x44 => {
+                    let v = pop(&mut stack);
+                    stack.push(Value::Str(
+                        match v {
+                            Value::Str(_) => "string",
+                            Value::Int(_) | Value::Float(_) => "number",
+                            Value::Object(_) => "object",
+                            Value::Bool(_) => "boolean",
+                            Value::Undefined => "undefined",
+                        }
+                        .into(),
+                    ));
+                }
+                0x47 => {
+                    let (b, x) = (pop(&mut stack), pop(&mut stack));
+                    stack.push(if x.is_str() || b.is_str() { Value::Str(x.text() + &b.text()) } else { Value::Float(x.float() + b.float()) });
+                }
+                0x48 | 0x67 => {
+                    let (b, x) = (pop(&mut stack), pop(&mut stack));
+                    let lt = if op == 0x48 { (x.clone(), b.clone()) } else { (b.clone(), x.clone()) };
+                    stack.push(Value::Bool(if x.is_str() || b.is_str() { lt.0.text() < lt.1.text() } else { lt.0.float() < lt.1.float() }));
+                }
+                0x49 => {
+                    let (b, x) = (pop(&mut stack), pop(&mut stack));
+                    stack.push(Value::Bool(if x.is_str() || b.is_str() {
+                        x.text() == b.text()
+                    } else if matches!(x, Value::Float(_)) || matches!(b, Value::Float(_)) {
+                        x.float() == b.float()
+                    } else if matches!(x, Value::Int(_)) || matches!(b, Value::Int(_)) {
+                        x.int() == b.int()
+                    } else {
+                        true
+                    }));
+                }
+                0x4C => {
+                    let v = pop(&mut stack);
+                    stack.push(v.clone());
+                    stack.push(v);
+                }
+                0x4D => {
+                    let (b, x) = (pop(&mut stack), pop(&mut stack));
+                    stack.push(b);
+                    stack.push(x);
+                }
+                0x4E => {
+                    let name = pop(&mut stack).text();
+                    let obj = pop(&mut stack);
+                    stack.push(match obj {
+                        Value::Object(o) => self.get(o, &name),
+                        Value::Str(s) if name == "length" => Value::Int(s.len() as i32),
+                        _ => Value::Undefined,
+                    });
+                }
+                0x4F => {
+                    let v = pop(&mut stack);
+                    let name = pop(&mut stack).text();
+                    if let Value::Object(o) = pop(&mut stack) {
+                        self.set(o, &name, v);
+                    }
+                }
+                0x50 | 0x51 => {
+                    let v = pop(&mut stack).float();
+                    stack.push(Value::Float(if op == 0x50 { v + 1.0 } else { v - 1.0 }));
+                }
+                0x52 => {
+                    let name = pop(&mut stack).text();
+                    let obj = pop(&mut stack);
+                    let count = pop(&mut stack).int();
+                    let args: Vec<Value> = (0..count.max(0)).map(|_| pop(&mut stack)).collect();
+                    self.call_method(&obj, &name, &args)?;
+                    stack.push(Value::Undefined);
+                }
+                0x60..=0x65 => {
+                    let (b, x) = (pop(&mut stack).int(), pop(&mut stack).int());
+                    stack.push(Value::Int(match op {
+                        0x60 => x & b,
+                        0x61 => x | b,
+                        0x62 => x ^ b,
+                        0x63 => x.wrapping_shl(b as u32 & 31),
+                        0x64 => x >> (b & 31),
+                        _ => ((x as u32) >> (b & 31)) as i32,
+                    }));
+                }
+                0x81 => {
+                    let f = self.pack.u16(body)? as i32;
+                    self.goto(c, f)?;
+                }
+                0x88 => {
+                    pool.clear();
+                    let mut p = body + 2;
+                    for _ in 0..self.pack.u16(body)? {
+                        let s = self.pack.cstr(p)?;
+                        p += s.len() as u32 + 1;
+                        pool.push(s);
+                    }
+                }
+                0x96 => {
+                    let mut p = body;
+                    while p < next {
+                        let t = self.pack.u8(p)?;
+                        p += 1;
+                        match t {
+                            0 => {
+                                let s = self.pack.cstr(p)?;
+                                p += s.len() as u32 + 1;
+                                stack.push(Value::Str(s));
+                            }
+                            1 => {
+                                stack.push(Value::Float(self.pack.f32(p)?));
+                                p += 4;
+                            }
+                            // FUN_00211720 pushes an integer 0 for null / undefined.
+                            2 | 3 => stack.push(Value::Int(0)),
+                            4 => {
+                                stack.push(regs[self.pack.u8(p)? as usize].clone());
+                                p += 1;
+                            }
+                            5 => {
+                                stack.push(Value::Bool(self.pack.u8(p)? != 0));
+                                p += 1;
+                            }
+                            6 => {
+                                let bits = (self.pack.u32(p)? as u64) << 32 | self.pack.u32(p + 4)? as u64;
+                                stack.push(Value::Float(f64::from_bits(bits) as f32));
+                                p += 8;
+                            }
+                            7 => {
+                                stack.push(Value::Int(self.pack.u32(p)? as i32));
+                                p += 4;
+                            }
+                            8 | 9 => {
+                                let i = if t == 8 { self.pack.u8(p)? as usize } else { self.pack.u16(p)? as usize };
+                                p += if t == 8 { 1 } else { 2 };
+                                stack.push(pool.get(i).map_or(Value::Undefined, |s| Value::Str(s.clone())));
+                            }
+                            _ => p = next,
+                        }
+                    }
+                }
+                0x99 => next = (next as i32 + self.pack.s16(body)? as i32) as u32,
+                0x9D => {
+                    if pop(&mut stack).truthy() {
+                        next = (next as i32 + self.pack.s16(body)? as i32) as u32;
+                    }
+                }
+                _ => {}
+            }
+            let _ = &mut regs;
+            a = next;
+        }
+        Ok(())
+    }
+}
+
+/// A texture the draw needs: a bitmap character or a font page's texture object (its address).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TextureKey {
+    White,
+    Bitmap(u32),
+    Object(u32),
+}
+
+/// A vertex in stage pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Vertex {
+    pub pos: [f32; 2],
+    pub uv: [f32; 2],
+    pub color: [f32; 4],
+}
+
+/// Triangles sharing a texture, in draw order.
+#[derive(Clone, Debug)]
+pub struct Batch {
+    pub texture: TextureKey,
+    pub vertices: Vec<Vertex>,
+}
+
+fn rgba_f(c: u32, alpha_mul: f32) -> [f32; 4] {
+    [(c & 0xFF) as f32 / 255.0, ((c >> 8) & 0xFF) as f32 / 255.0, ((c >> 16) & 0xFF) as f32 / 255.0, ((c >> 24) & 0xFF) as f32 / 255.0 * alpha_mul]
+}
+
+struct Draw<'a> {
+    pack: &'a FlashPack,
+    batches: Vec<Batch>,
+    alpha: f32,
+}
+
+impl Draw<'_> {
+    fn push(&mut self, texture: TextureKey, tri: [Vertex; 3]) {
+        match self.batches.last_mut() {
+            Some(b) if b.texture == texture => b.vertices.extend_from_slice(&tri),
+            _ => self.batches.push(Batch { texture, vertices: tri.to_vec() }),
+        }
+    }
+
+    fn at(w: &[f32; 6], x: f32, y: f32) -> [f32; 2] {
+        [w[0] * x + w[2] * y + w[4], w[1] * x + w[3] * y + w[5]]
+    }
+
+    /// FUN_0020F1B8.
+    fn shape(&mut self, shape: u32, w: &[f32; 6], cx: &[i8; 8]) -> Result<()> {
+        let p = self.pack;
+        let (fills, lines, mut cmd) = (p.u32(shape + 8)?, p.u32(shape + 0x0C)?, p.u32(shape + 0x10)?);
+        let (mut fill, mut line_color, mut line_width) = (0u32, 0xFFFF_FFFFu32, 20i32);
+        for _ in 0..1 << 20 {
+            if cmd == 0 {
+                break;
+            }
+            let op = p.s16(cmd)?;
+            cmd += 2;
+            match op {
+                0 => break,
+                1 => {
+                    let n = p.s16(cmd)? as u32;
+                    cmd += 2;
+                    let color = rgba_f(transform(line_color, cx), self.alpha);
+                    for i in 0..n.saturating_sub(1) {
+                        let q = |k: u32| -> Result<i32> { Ok(p.s16(cmd + 4 * i + k)? as i32) };
+                        let (x0, y0, x1, y1) = (q(0)?, q(2)?, q(4)?, q(6)?);
+                        let (hw, r) = (line_width >> 1, line_width - (line_width >> 1));
+                        let pts = if (y1 - y0).abs() < (x1 - x0).abs() {
+                            [(x0, y0 - hw), (x1, y1 - hw), (x1, y1 + r), (x0, y0 + r)]
+                        } else {
+                            [(x0 - hw, y0), (x1 - hw, y1), (x1 + r, y1), (x0 + r, y0)]
+                        };
+                        let v = |(x, y): (i32, i32)| Vertex { pos: Self::at(w, x as f32 * 0.05, y as f32 * 0.05), uv: [0.0; 2], color };
+                        self.push(TextureKey::White, [v(pts[0]), v(pts[1]), v(pts[2])]);
+                        self.push(TextureKey::White, [v(pts[0]), v(pts[2]), v(pts[3])]);
+                    }
+                    cmd += 4 * n;
+                }
+                2 => {
+                    let n = p.s16(cmd)? as u32;
+                    cmd += 2;
+                    let mut vs = Vec::with_capacity(n as usize);
+                    for i in 0..n {
+                        vs.push(self.vertex(p.s16(cmd + 4 * i)?, p.s16(cmd + 4 * i + 2)?, fill, w, cx)?);
+                    }
+                    cmd += 4 * n;
+                    let bitmap = if fill != 0 { p.u32(fill + 0x20)? } else { 0 };
+                    let tex = if bitmap != 0 && p.character_at(bitmap).is_some_and(|c| c.kind == 4) { TextureKey::Bitmap(bitmap) } else { TextureKey::White };
+                    for i in 1..vs.len().saturating_sub(1) {
+                        self.push(tex, [vs[0], vs[i], vs[i + 1]]);
+                    }
+                }
+                3 => cmd += 4,
+                4 => {
+                    let i = p.s16(cmd)?;
+                    cmd += 2;
+                    if i != 0 {
+                        fill = fills + 0x28 * (i as u32 - 1);
+                    }
+                }
+                5 => {
+                    let i = p.s16(cmd)?;
+                    cmd += 2;
+                    if i != 0 {
+                        let l = lines + 8 * (i as u32 - 1);
+                        line_width = p.u16(l)? as i32;
+                        line_color = p.u32(l + 4)?;
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn vertex(&self, x: i16, y: i16, fill: u32, w: &[f32; 6], cx: &[i8; 8]) -> Result<Vertex> {
+        let p = self.pack;
+        let (px, py) = (x as f32 * 0.05, y as f32 * 0.05);
+        let mut v = Vertex { pos: Self::at(w, px, py), ..Default::default() };
+        let mut color = 0xFFFF_FFFFu32;
+        if fill != 0 {
+            color = p.u32(fill + 4)?;
+            let m: Vec<f32> = (0..6).map(|k| p.f32(fill + 8 + 4 * k)).collect::<Result<_>>()?;
+            v.uv = [m[0] * px + m[2] * py + m[4], m[1] * px + m[3] * py + m[5]];
+            let g = p.u32(fill + 0x24)?;
+            if g != 0 {
+                let gm: Vec<f32> = (0..6).map(|k| p.f32(g + 4 * k)).collect::<Result<_>>()?;
+                let (gx, gy) = (gm[0] * x as f32 + gm[2] * y as f32 + gm[4], gm[1] * x as f32 + gm[3] * y as f32 + gm[5]);
+                let t = if p.u8(g + 0x19)? == 0 { (gx + 16384.0) * 0.007_781_982 } else { (gx * gx + gy * gy).max(0.0).sqrt() / 64.250_984 };
+                let ti = t.clamp(0.0, 255.0) as i32;
+                let (stops, ratios, colors) = (p.u8(g + 0x18)? as u32, p.u32(g + 0x1C)?, p.u32(g + 0x20)?);
+                color = p.u32(colors)?;
+                for i in 0..stops.saturating_sub(1) {
+                    let (r0, r1) = (p.u8(ratios + i)? as i32, p.u8(ratios + i + 1)? as i32);
+                    if r0 <= ti && ti <= r1 {
+                        if r1 == r0 {
+                            break;
+                        }
+                        let (c0, c1) = (p.u32(colors + 4 * i)?, p.u32(colors + 4 * i + 4)?);
+                        color = 0;
+                        for k in 0..4 {
+                            let (a, b) = (((c0 >> (8 * k)) & 0xFF) as i32, ((c1 >> (8 * k)) & 0xFF) as i32);
+                            color |= (((a + (b - a) * (ti - r0) / (r1 - r0)) & 0xFF) as u32) << (8 * k);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        v.color = rgba_f(transform(color, cx), self.alpha);
+        Ok(v)
+    }
+
+    /// FUN_00210258: one glyph quad from a font page.
+    fn glyph(&mut self, page: u32, idx: i32, x: i32, y: i32, scale: f32, w: &[f32; 6], color: [f32; 4]) -> Result<()> {
+        let p = self.pack;
+        let map = p.u32(page + 0x0C)?;
+        let ti = if map == 0 { 0 } else { p.u8(map + idx as u32)? as u32 };
+        let tex = p.u32(p.u32(page)? + 4 * ti)?;
+        let g = p.u32(page + 4)? + 12 * idx as u32;
+        let (u, v, gw, gh) = (p.u8(g)? as f32, p.u8(g + 1)? as f32, p.u8(g + 2)? as f32, p.u8(g + 3)? as f32);
+        let (u0, v0, u1, v1) = (u / 128.0 + 1.0 / 256.0, v / 128.0 + 1.0 / 256.0, (u + gw) / 128.0 + 1.0 / 256.0, (v + gh) / 128.0 + 1.0 / 256.0);
+        let (l, t, r, b) = (x + p.s16(g + 4)? as i32, y + p.s16(g + 6)? as i32, x + p.s16(g + 8)? as i32, y + p.s16(g + 10)? as i32);
+        let vx = |px: i32, py: i32, uu: f32, vv: f32| Vertex { pos: Self::at(w, px as f32 * scale, py as f32 * scale), uv: [uu, vv], color };
+        let (a, bb, c, d) = (vx(l, t, u0, v0), vx(r, t, u1, v0), vx(r, b, u1, v1), vx(l, b, u0, v1));
+        self.push(TextureKey::Object(tex), [a, bb, c]);
+        self.push(TextureKey::Object(tex), [a, c, d]);
+        Ok(())
+    }
+
+    /// FUN_00210820.
+    fn static_text(&mut self, text: u32, world: &[f32; 6], cx: &[i8; 8]) -> Result<()> {
+        let p = self.pack;
+        let tm: [f32; 6] = (0..6).map(|k| p.f32(text + 8 + 4 * k)).collect::<Result<Vec<_>>>()?.try_into().unwrap();
+        let w = mul(&tm, world);
+        let mut r = p.u32(text + 0x20)?;
+        let (mut font, mut color, mut height, mut x, mut y, mut scale) = (0u32, 0xFFFF_FFFFu32, 0i32, 0i32, 0i32, 0.0f32);
+        for _ in 0..1 << 16 {
+            if r == 0 {
+                break;
+            }
+            let op = p.u16(r)?;
+            r += 2;
+            match op {
+                0 => break,
+                1 => {
+                    font = p.character(p.s16(r)? as u16).filter(|c| c.kind == 5).map_or(0, |c| c.address);
+                    height = p.s16(r + 2)? as i32;
+                    scale = height as f32 / 20480.0;
+                    r += 4;
+                }
+                2 => {
+                    color = p.u16(r)? as u32 | (p.u16(r + 2)? as u32) << 16;
+                    r += 4;
+                }
+                3 | 4 => {
+                    let v = if height == 0 { 0 } else { ((p.s16(r)? as i32) << 10) / height };
+                    if op == 3 { y = v } else { x = v }
+                    r += 2;
+                }
+                5 => {
+                    let n = p.s16(r)?.max(0) as u32;
+                    r += 2;
+                    let page = if font == 0 { None } else { p.font_page(font, height as i16)? };
+                    let col = rgba_f(transform(color, cx), self.alpha);
+                    for i in 0..n {
+                        let (idx, adv) = (p.s16(r + 4 * i)? as i32, p.s16(r + 4 * i + 2)? as i32);
+                        if let Some(page) = page {
+                            self.glyph(page, idx, x, y, scale, &w, col)?;
+                        }
+                        if height != 0 {
+                            x += (adv << 10) / height;
+                        }
+                    }
+                    r += 4 * n;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// FUN_00210D80 with the clip's run-time text (+0x40), or the initial text (+0x08, when u16 +0x10 is set).
+    fn edit_text(&mut self, edit: u32, runtime: Option<&str>, w: &[f32; 6], cx: &[i8; 8]) -> Result<()> {
+        let p = self.pack;
+        let text = match runtime {
+            Some(t) => t.as_bytes().to_vec(),
+            None if p.u16(edit + 0x10)? != 0 && p.u32(edit + 8)? != 0 => p.cstr(p.u32(edit + 8)?)?.into_bytes(),
+            None => return Ok(()),
+        };
+        let Some(font) = p.character(p.u16(edit + 0x18)?).filter(|c| c.kind == 5) else { return Ok(()) };
+        let font = font.address;
+        let (height, width, align) = (p.u16(edit + 0x1A)? as i32, p.u32(edit + 0x1C)? as i32, p.u8(edit + 0x2C)?);
+        let scale = height as f32 / 20480.0;
+        let page = p.font_page(font, height as i16)?;
+        let advances = p.u32(font + 0x14)?;
+        let advance = |g: i32| -> Result<i32> { Ok(if advances == 0 { 800 } else { p.u16(advances + 2 * g as u32)? as i32 }) };
+        let glyph_index = |code: u32| -> Result<i32> {
+            if code < 0x80 {
+                return Ok(p.u8(font + 0x18 + code)? as i32);
+            }
+            let list = p.u32(font + 0x10)?;
+            for i in 0..p.s16(font + 8)?.max(0) as u32 {
+                if p.u16(list + 2 * i)? as u32 == code {
+                    return Ok(i as i32);
+                }
+            }
+            Ok(0)
+        };
+        let next_code = |s: &[u8], i: &mut usize| -> u32 {
+            let b = s[*i] as u32;
+            *i += 1;
+            if b < 0x80 {
+                b
+            } else if (b as u8).wrapping_add(0x40) < 0x20 && *i < s.len() {
+                *i += 1;
+                (s[*i - 1] as u32 & 0x3F) | (b & 0x1F) << 6
+            } else if (b as u8).wrapping_add(0x20) < 0x10 && *i + 1 < s.len() {
+                *i += 2;
+                (s[*i - 1] as u32 & 0x3F) | (b & 0xF) << 12 | (s[*i - 2] as u32 & 0x3F) << 6
+            } else {
+                0x20
+            }
+        };
+        let color = rgba_f(transform(p.u32(edit + 0x14)?, cx), self.alpha);
+        let ascent = p.s16(font + 0x9A)? as i32;
+        let step = ascent + p.s16(font + 0x9C)? as i32 + p.s16(edit + 0x12)? as i32;
+        let (mut y, mut pos) = (ascent, 0usize);
+        for _ in 0..256 {
+            if pos >= text.len() {
+                break;
+            }
+            let mut i = pos;
+            while i < text.len() && (text[i] == b' ' || text[i] == b'\r') {
+                i += 1;
+            }
+            let (mut count, mut line_w, mut at_space, mut n, mut last) = (0, 0, 0, 0, false);
+            if i < text.len() && text[i] != b'\r' {
+                let (mut j, mut wsum) = (i, 0);
+                loop {
+                    let before = wsum;
+                    n += 1;
+                    if text[j] == b' ' {
+                        count = n;
+                        at_space = before;
+                    }
+                    wsum += advance(glyph_index(next_code(&text, &mut j))?)?;
+                    if width < wsum {
+                        if at_space == 0 {
+                            count = n - 1;
+                            line_w = before;
+                        } else {
+                            line_w = at_space;
+                        }
+                        break;
+                    }
+                    if j >= text.len() || text[j] == b'\r' {
+                        count = n;
+                        line_w = wsum;
+                        last = true;
+                        break;
+                    }
+                }
+            } else {
+                last = true;
+            }
+            if line_w == 0 && count == 0 {
+                break;
+            }
+            let off = match align {
+                1 => width - line_w,
+                2 => (width - line_w) >> 1,
+                _ => 0,
+            };
+            let extra = if align == 3 && !last && count > 1 { (width - line_w) / (count - 1) } else { 0 };
+            pos = i;
+            let mut x = 0;
+            for _ in 0..count {
+                if pos >= text.len() {
+                    break;
+                }
+                let g = glyph_index(next_code(&text, &mut pos))?;
+                if let Some(page) = page {
+                    self.glyph(page, g, x + off, y, scale, w, color)?;
+                }
+                x += advance(g)? + extra;
+            }
+            y += step;
+        }
+        Ok(())
+    }
+
+    /// FUN_0020FF18 in the up state.
+    fn button(&mut self, player: &Player, button: u32, world: &[f32; 6], cx: &[i8; 8]) -> Result<()> {
+        let p = self.pack;
+        let recs = p.u32(button + 0x0C)?;
+        for i in 0..p.u8(button + 9)? as u32 {
+            let r = recs + 0x28 * i;
+            if p.u8(r)? & 1 == 0 {
+                continue;
+            }
+            let Some(c) = p.character_at(p.u32(r + 0x24)?) else { continue };
+            let m: [f32; 6] = (0..6).map(|k| p.f32(r + 4 + 4 * k)).collect::<Result<Vec<_>>>()?.try_into().unwrap();
+            let w = mul(&m, world);
+            let own: [i8; 8] = p.bytes(r + 0x1C, 8)?.iter().map(|&b| b as i8).collect::<Vec<_>>().try_into().unwrap();
+            let cx2 = concat(&own, cx);
+            match c.kind {
+                1 => self.shape(c.address, &w, &cx2)?,
+                6 => self.static_text(c.address, &w, &cx2)?,
+                7 => self.edit_text(c.address, None, &w, &cx2)?,
+                _ => {}
+            }
+        }
+        let _ = player;
+        Ok(())
+    }
+}
+
+impl Player {
+    /// The display as triangle batches in stage pixels (FUN_0020D3D0's world and colour composition, the leaf
+    /// draws).
+    pub fn draw(&self) -> Result<Vec<Batch>> {
+        let mut d = Draw { pack: &self.pack, batches: Vec::new(), alpha: 1.0 };
+        self.draw_clip(&mut d, 0, &IDENTITY, &NO_CX, 255, 0xFFFFFF, 0)?;
+        Ok(d.batches)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_clip(&self, d: &mut Draw, c: usize, parent: &[f32; 6], parent_cx: &[i8; 8], parent_alpha: u8, parent_color: u32, depth: usize) -> Result<()> {
+        if depth > 32 {
+            return Ok(());
+        }
+        let clip = &self.clips[c];
+        let rad = clip.rotation as f32 * 0.017_453_292;
+        let s = [clip.xscale / 100.0, 0.0, 0.0, clip.yscale / 100.0, 0.0, 0.0];
+        let r = [rad.cos(), rad.sin(), -rad.sin(), rad.cos(), 0.0, 0.0];
+        let t = [1.0, 0.0, 0.0, 1.0, clip.x, clip.y];
+        let world = mul(&mul(&mul(&mul(&s, &r), &t), &clip.place), parent);
+        let mut cx = concat(&clip.place_cx, parent_cx);
+        cx[3] = (cx[3] as i32 * parent_alpha as i32 / 0xFF) as i8;
+        cx[0] = (cx[0] as i32 * (parent_color & 0xFF) as i32 / 0xFF) as i8;
+        cx[1] = (cx[1] as i32 * ((parent_color >> 8) & 0xFF) as i32 / 0xFF) as i8;
+        cx[2] = (cx[2] as i32 * ((parent_color >> 16) & 0xFF) as i32 / 0xFF) as i8;
+        if !clip.children.is_empty() {
+            for &ch in clip.children.values() {
+                if self.clips[ch].placed {
+                    self.draw_clip(d, ch, &world, &cx, clip.alpha, clip.text_color, depth + 1)?;
+                }
+            }
+            return Ok(());
+        }
+        d.alpha = clip.alpha as f32 / 255.0;
+        match clip.character.kind {
+            1 => d.shape(clip.character.address, &world, &cx)?,
+            3 => d.button(self, clip.character.address, &world, &cx)?,
+            6 => d.static_text(clip.character.address, &world, &cx)?,
+            7 => d.edit_text(clip.character.address, clip.text.as_deref(), &world, &cx)?,
+            _ => {}
+        }
+        d.alpha = 1.0;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colour_transforms_concat_and_apply() {
+        // FUN_0020E458's ((c · mul) >> 8) · 4 drops the low two bits, even for the identity transform.
+        assert_eq!(transform(0xFF80_4020, &NO_CX), 0xFC80_4020);
+        let half: [i8; 8] = [32, 32, 32, 32, 0, 0, 0, 0];
+        assert_eq!(concat(&half, &NO_CX), half);
+        assert_eq!(transform(0xFFFF_FFFF, &half) >> 24, 0x7C);
+    }
+
+    /// Against the extracted data when present: legal_en's "legal" clip moves itself onto the stage.
+    #[test]
+    fn legal_screen_plays_onto_the_stage() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/legal_en.pck");
+        let Ok(data) = std::fs::read(path) else { return };
+        let mut p = Player::new(FlashPack::parse(data).unwrap()).unwrap();
+        assert_eq!(p.get_global("StartOfTransitionOut").float(), 0.0);
+        for _ in 0..60 {
+            p.step().unwrap();
+        }
+        let Value::Object(Obj::Clip(legal)) = p.get(Obj::Clip(0), "legal") else { panic!("no legal clip") };
+        assert_eq!(p.clips[legal].x, -700.0);
+        let batches = p.draw().unwrap();
+        // Shapes, bitmap fills and the text's glyph pages all drawn.
+        assert!(batches.iter().any(|b| matches!(b.texture, TextureKey::Bitmap(_))));
+        assert!(batches.iter().any(|b| matches!(b.texture, TextureKey::Object(_))));
+        assert!(batches.iter().map(|b| b.vertices.len()).sum::<usize>() > 1000);
+    }
+}
