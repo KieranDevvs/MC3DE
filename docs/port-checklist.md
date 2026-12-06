@@ -449,8 +449,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       tables (`strings.rs`: the states load sets 01 / 02 / 04 / 08 into 0x6BE860 per language, strings.md; the
       lookup order across sets is not traced)
 - [ ] GU-57 Local map checkpoint icons (`hud.rs`, U-05): FUN_0027FED0 / FUN_00283048 are traced and ported (hud.md
-      "Checkpoint icons"). Interim: the position clamp and isotropic scale of GU-56; racer +0 (no icons when set) is
-      taken as the racer's finished state; type 13 (tag, drawn only while race +0x12C4 is −1) and type 20 (paint,
+      "Checkpoint icons"). Interim: the position clamp and isotropic scale of GU-56; racer +0 (no icons when set) is the
+      racer's finished flag (resolved 2026-12-06: set with the finish time +0x0C at 0x3F38F4 / 0x3D1A20 and by the
+      time-out FUN_003DE548, as `Racer::finished`); type 13 (tag, drawn only while race +0x12C4 is −1) and type 20 (paint,
       FUN_00282610) draw none; the pulse uses the engine's game clock for the system clock +0x160 (both count
       seconds; only the phase differs)
 - [ ] GU-56 Local map racer icons (`hud.rs`, U-05): the racer pass FUN_0027F208 → FUN_0027F708(…, 0, 1, 0) is traced

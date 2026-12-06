@@ -147,8 +147,9 @@ car's matrix position (FUN_0051B808 → +0x34) and the racer records (race +0x98
 - Lap FUN_003F3608 (base; circuit FUN_003F24C0, others FUN_003F7F30 / FUN_003F8980 wrap it): nothing when laps
   remaining (+0x14) < 1; lap time +0x20 = time − lap start (+0x18), remaining − 1, lap start = time, best lap
   +0x24 (−1 = none) kept; with laps left the lap progress resets (FUN_003D15B0: next 0, counts 0, both bit sets
-  cleared) and vtable +0x50 runs, else the racer finishes (+0x0C = time, position +0x5D from vtable +0x140,
-  vtable +0x6C). Racer reset FUN_003D1590: +0x14 = race laps (+0x664), +8 = race +0x668.
+  cleared) and vtable +0x50 runs, else the racer finishes (+0x0C = time, +0 = 1 at 0x3F38F4, position +0x5D from
+  vtable +0x140, vtable +0x6C). The time-out FUN_003DE548 sets +2 = 1, +0x5D = 0, +8 = 0, runs vtable +0x6C and sets
+  +0 = 1, so racer +0 is the finished flag either way. Racer reset FUN_003D1590: +0x14 = race laps (+0x664), +8 = race +0x668.
 - Laps (+0x664): `NumOfLaps`, default 1, replaced by DAT_00619D84 when that is non-zero.
 - The HUD lap counter (FUN_0027C7A8) shows lap = laps − (remaining − 1).
 - Time bonus (in the pass handler): for "local" timed races (FUN_003F33D0: types 5 and 8) FUN_003F4B40 shows the
