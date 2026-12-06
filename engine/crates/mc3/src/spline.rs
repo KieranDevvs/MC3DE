@@ -126,9 +126,172 @@ pub fn wall_turn(negative: bool) -> Choice {
     Choice::Radius { radius: if negative { -9.142_857 } else { 9.142_857 }, capped: false }
 }
 
+type V2 = (f32, f32);
+
+/// FUN_0023D720: where the segments a0→a1 and b0→b1 cross, as the parameters (t on a, s on b). `oriented` rejects a
+/// cross product (a × b) below 1e−5 (only one turning order); otherwise |cross| < 1e−5 is parallel.
+pub fn seg_intersect(a0: V2, a1: V2, b0: V2, b1: V2, oriented: bool) -> Option<(f32, f32)> {
+    let (ax, az) = (a1.0 - a0.0, a1.1 - a0.1);
+    let (bx, bz) = (b1.0 - b0.0, b1.1 - b0.1);
+    let cross = ax * bz - bx * az;
+    if (oriented && cross < 1e-5) || cross.abs() < 1e-5 {
+        return None;
+    }
+    if bx.abs() < 1e-5 {
+        if 1e-5 <= ax.abs() {
+            let t = (b0.0 - a0.0) / ax;
+            return Some((t, (az * t + a0.1 - b0.1) / bz));
+        }
+    } else {
+        if 1e-5 <= bz.abs() {
+            let t = (bz * (b0.0 - a0.0) + bx * (a0.1 - b0.1)) / cross;
+            return Some((t, (ax * t + a0.0 - b0.0) / bx));
+        }
+        if 1e-5 <= az.abs() {
+            let t = (b0.1 - a0.1) / az;
+            return Some((t, (ax * t + a0.0 - b0.0) / bx));
+        }
+    }
+    None
+}
+
+/// FUN_0023D688: the segments cross within both (0 ≤ t, s ≤ 1).
+pub fn seg_hit(a0: V2, a1: V2, b0: V2, b1: V2, oriented: bool) -> bool {
+    seg_intersect(a0, a1, b0, b1, oriented).is_some_and(|(t, s)| (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&s))
+}
+
+/// A circle fitted against a wall: its centre, signed radius (positive: the centre on the left, (−dir.z, dir.x))
+/// and the point where it meets the wall.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Fit {
+    pub centre: V2,
+    pub radius: f32,
+    pub touch: V2,
+}
+
+/// FUN_005B1778: the circle tangent to the heading `dir` at `pos` and to the wall line a→b, when the car heads into
+/// the wall (dir · n < −0.05, n the wall's normal toward the car): with p the heading's perpendicular turned along
+/// the wall (p · u ≥ 0, u the wall direction) and h = (pos − a) · n (|h| ≥ 1e−6), radius h / (1 − p · n), centre
+/// pos + radius · p, the radius negated when p was flipped; the touch point pos + |r| · p − |r| · n.
+pub fn tangent_circle(pos: V2, dir: V2, a: V2, b: V2) -> Option<Fit> {
+    let (ux, uz) = (b.0 - a.0, b.1 - a.1);
+    let l2 = ux * ux + uz * uz;
+    let k = if 0.0 < l2 { 1.0 / l2.sqrt() } else { 0.0 };
+    let (ux, uz) = (ux * k, uz * k);
+    let mut n = (-uz, ux);
+    if n.0 * (pos.0 - a.0) + n.1 * (pos.1 - a.1) < 0.0 {
+        n = (uz, -ux);
+    }
+    if -0.05 <= dir.0 * n.0 + dir.1 * n.1 {
+        return None;
+    }
+    let mut p = (-dir.1, dir.0);
+    let flipped = p.0 * ux + p.1 * uz < 0.0;
+    if flipped {
+        p = (dir.1, -dir.0);
+    }
+    let h = (pos.0 - a.0) * n.0 + (pos.1 - a.1) * n.1;
+    if h.abs() < 1e-6 {
+        return None;
+    }
+    let r = h / (1.0 - (p.0 * n.0 + p.1 * n.1));
+    let centre = (pos.0 + r * p.0, pos.1 + r * p.1);
+    let radius = if flipped { -r } else { r };
+    let m = radius.abs();
+    let touch = (pos.0 + m * p.0 - m * n.0, pos.1 + m * p.1 - m * n.1);
+    Some(Fit { centre, radius, touch })
+}
+
+/// FUN_005B2BE0: the circle through `q` tangent to the heading `dir` at `pos` (with `ahead`, only when q lies ahead):
+/// radius |q − pos|² / (2 · ((q − pos) · (−dir.z, dir.x))), centre pos + radius · (−dir.z, dir.x).
+pub fn circle_through(q: V2, pos: V2, dir: V2, ahead: bool) -> Option<(V2, f32)> {
+    let (vx, vz) = (q.0 - pos.0, q.1 - pos.1);
+    if ahead && vx * dir.0 + vz * dir.1 < 0.0 {
+        return None;
+    }
+    let den = -dir.1 * vx + dir.0 * vz;
+    if den == 0.0 {
+        return None;
+    }
+    let r = (vx * vx + vz * vz) / (den + den);
+    Some(((pos.0 + r * -dir.1, pos.1 + r * dir.0), r))
+}
+
+/// FUN_005B19D0(…, a, b, pos, dir, side, require_hit): the circle that keeps the car off the wall a–b. The car's
+/// ray pos → pos + 500·dir must cross the wall segment (b → a with `side` clear, a → b with it set; oriented) when
+/// `require_hit` (the wall tests pass 1). The circle tangent to the wall (FUN_005B1778) is the answer, except that
+/// the circle through b (FUN_005B2BE0, ahead only) replaces it when b lies on the other side of the wall normal
+/// (−(b − a).z, (b − a).x) from the car than that circle's radial at b; a circle through b turning to the `side`
+/// (radius > 0 equal to `side`) fails the fit. Without a hit (and not required) the circle through a may replace
+/// it likewise.
+pub fn wall_fit(a: V2, b: V2, pos: V2, dir: V2, side: bool, require_hit: bool) -> Option<Fit> {
+    let far = (pos.0 + dir.0 * 500.0, pos.1 + dir.1 * 500.0);
+    let hit = if side { seg_hit(a, b, pos, far, true) } else { seg_hit(b, a, pos, far, true) };
+    if !hit && require_hit {
+        return None;
+    }
+    let mut fit = tangent_circle(pos, dir, a, b)?;
+    let w = (-(b.1 - a.1), b.0 - a.0);
+    let sign_differs = |q: V2, c: V2, r: f32| {
+        let mut radial = (-(q.1 - c.1), q.0 - c.0);
+        if r < 0.0 {
+            radial = (-radial.0, -radial.1);
+        }
+        let d = (pos.0 - q.0, pos.1 - q.1);
+        ((w.0 * radial.0 + w.1 * radial.1) < 0.0) != ((w.0 * d.0 + w.1 * d.1) < 0.0)
+    };
+    if let Some((c, r)) = circle_through(b, pos, dir, true) {
+        if side == (0.0 < r) {
+            return None;
+        }
+        if sign_differs(b, c, fit.radius) {
+            fit = Fit { centre: c, radius: r, touch: b };
+        }
+    }
+    if !hit {
+        if let Some((c, r)) = circle_through(a, pos, dir, true) {
+            if !sign_differs(a, c, fit.radius) {
+                fit = Fit { centre: c, radius: r, touch: a };
+            }
+        }
+    }
+    Some(fit)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn segments_cross_like_fun_0023d720() {
+        // a: (0, −1) → (0, 1); b: (−1, 0) → (1, 0): cross at the middles.
+        assert_eq!(seg_intersect((0.0, -1.0), (0.0, 1.0), (-1.0, 0.0), (1.0, 0.0), false), Some((0.5, 0.5)));
+        // a × b = 0·0 − 2·2 < 0: rejected when oriented.
+        assert_eq!(seg_intersect((0.0, -1.0), (0.0, 1.0), (-1.0, 0.0), (1.0, 0.0), true), None);
+        assert!(seg_hit((0.0, 1.0), (0.0, -1.0), (-1.0, 0.0), (1.0, 0.0), true));
+    }
+
+    #[test]
+    fn tangent_circle_touches_wall_and_heading() {
+        // Car at the origin heading +x at an angle into the wall z = 10 (from (−50, 10) to (50, 10)).
+        let d = (0.6f32, 0.8f32);
+        let f = tangent_circle((0.0, 0.0), d, (-50.0, 10.0), (50.0, 10.0)).unwrap();
+        // The centre is at |r| from the car (tangent to the heading) and |r| from the wall line.
+        let r = f.radius.abs();
+        assert!(((f.centre.0.powi(2) + f.centre.1.powi(2)).sqrt() - r).abs() < 1e-3);
+        assert!(((10.0 - f.centre.1).abs() - r).abs() < 1e-3);
+        assert!((f.touch.1 - 10.0).abs() < 1e-3);
+        // Heading away from the wall: none.
+        assert!(tangent_circle((0.0, 0.0), (0.0, -1.0), (-50.0, 10.0), (50.0, 10.0)).is_none());
+    }
+
+    #[test]
+    fn circle_through_point_is_tangent_at_the_car() {
+        let ((cx, cz), r) = circle_through((10.0, 10.0), (0.0, 0.0), (1.0, 0.0), true).unwrap();
+        assert_eq!(r, 10.0);
+        assert_eq!((cx, cz), (0.0, 10.0));
+        assert!(circle_through((-10.0, 10.0), (0.0, 0.0), (1.0, 0.0), true).is_none());
+    }
 
     #[test]
     fn radius_cap_follows_fun_0040a270() {

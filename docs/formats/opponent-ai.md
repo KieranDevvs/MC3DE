@@ -263,6 +263,16 @@ by 0.18 / d within 6 m (FUN_004092B8 → vt+0x1C). A second spline +0xB04 handle
 - The splines are at +0xB00 / +0xB04 (FUN_005B3EB0; vtable 0x630F48 over the base 0x636710 / 0x636740), each with
   its corridor at +0.
 
+Wall circle fit FUN_005B19D0(out centre, out radius, out touch, a, b, pos, dir, side, require_hit (stack; the wall
+tests pass 1)): the ray pos → pos + 500·dir must cross the wall segment (b → a with `side` clear, a → b with it set,
+FUN_0023D688 → FUN_0023D720 oriented: only a positive cross product) when required. The answer is the circle tangent
+to the heading and the wall line (FUN_005B1778: when dir · n < −0.05, n the wall normal toward the car; p the
+heading's perpendicular turned along the wall, h = (pos − a)·n, r = h / (1 − p·n), centre pos + r·p, r negated when p
+was flipped, touch pos + |r|·p − |r|·n), replaced by the circle through b tangent to the heading (FUN_005B2BE0, b
+ahead: r = |b − pos|² / (2·(b − pos)·(−dir.z, dir.x))) when b lies on the other side of the wall normal (−(b−a).z,
+(b−a).x) from the car than the radial at b; a circle through b turning to the `side` fails the fit. Ported
+(`spline::wall_fit` and helpers).
+
 Per-frame flow (traced 2026-12-06):
 1. The navigator FUN_00408FE0(speed, AI tune +0x08, navigator, position, direction, vehicle, waypoints): on a new
    waypoint list (its byte +0 set) it clears +0xB08, sets +0x384 and rebuilds the corridor (FUN_00408F28,
