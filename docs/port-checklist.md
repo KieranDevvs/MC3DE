@@ -485,7 +485,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       planner keeps 32 waypoints queued instead of its three segment slots; `RedoStartCutOnLap`, the other
       behaviours (stop, pre-race path, personality, stuck) and the route-less fallback (the next checkpoint) are not
       the game's; no obstacle avoidance (FUN_00406028 /
-      FUN_00404FE8) or blocked test (FUN_00403938); no +0xD4 / +0xD8 speed scale; stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
+      FUN_00404FE8; diagnosed 2026-12-06: Bucktown racers at ~19 m/s stop dead near (−468, 476) against other cars
+      and sit at full throttle until the stall respawn; the stuck reaction FUN_003FD3F0 is the powerup use, idle
+      without powerups, so the respawn is the game's answer too) or blocked test (FUN_00403938); no +0xD4 / +0xD8 speed scale; stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
       first waypoint (−507, 437) from about 100 m away fail the turn near (−580, 365), spin at full lock and miss the
       ~9 s timeout, 0.09 s per metre), which the ported stall respawn (FUN_0040E2B8 /
       FUN_004193F0) resolves out of the player's sight (placed by FUN_002DD2B8, `Car::place_on_ground`, through FUN_003FC5B0, which

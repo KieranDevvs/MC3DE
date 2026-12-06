@@ -273,8 +273,8 @@ by 0.18 / d within 6 m (FUN_004092B8 → vt+0x1C). A second spline +0xB04 handle
 +0xB0A). Not traced yet: the corridor and spline classes (0x5A8000..0x5B4000).
 
 **Stuck reactions** (FUN_003FD2A0 / FUN_003FD3F0):
-- The stuck timer +0x164 grows while the vehicle record's move object (+0x44) is idle: +0x3C ≠ 16, no move
-  running (+0x78 / +0x80 = 0).
+- The stuck timer +0x164 grows while the vehicle record's powerup holder (+0x44) holds one and none is active:
+  +0x3C ≠ 16, +0x78 / +0x80 = 0.
 - From 0.75 s, with a 30 s cap, FUN_003FD3F0 rolls a chance by the current move kind (the table DAT_00618ADC +0xC,
   indexed by +0x3C). The base chance is 5 %:
   - 2.5 % when FUN_003FD2F8 against another car is negative and the timer is below 1.5 s;
@@ -286,8 +286,9 @@ by 0.18 / d within 6 m (FUN_004092B8 → vt+0x1C). A second spline +0xB04 handle
   FUN_003FB948, which also clears the timer). The driver (FUN_00417300 flags 0x10 / 0x20) calls FUN_002DB6A0(move
   object, the sign): when FUN_002DB4C0 allows it, FUN_002DB190 starts the move (+0x78 = the move, +0x30 = the
   direction).
-- These are the vehicle's special moves (hydraulics, V-05), not ported. A stuck opponent relies on the stall
-  respawn instead.
+- The "move object" is the car's powerup holder and the kinds are the powerups (abilities.md: +0x3C the held
+  powerup, 16 = none; corrected 2026-12-06), so a stuck AI fires its powerup. Without powerups (+0x3C = 16) the
+  timer never runs, and a stuck racer relies on the stall respawn, as ported.
 
 **Corridor and spline classes** (0x5AA938..0x5B6000: 81 functions; port pending, GU-54):
 - The navigator holds two corridors at +0x388 / +0x744 (FUN_005AA938; vtable 0x636518, secondary 0x636500). Each

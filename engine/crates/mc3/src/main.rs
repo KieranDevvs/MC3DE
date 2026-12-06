@@ -983,7 +983,7 @@ impl Game {
                                 if route.is_none() && !cop {
                                     log::warn!("opponent {vp}: no route; heading for the checkpoints");
                                 }
-                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, class });
+                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, class, id: game.opponents.len() });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -2941,6 +2941,8 @@ struct OpponentCar {
     cop: bool,
     /// The car's vehicle class (`vehicle.lst`), None when unknown.
     class: Option<usize>,
+    /// Its index among the race's opponents (for the logs).
+    id: usize,
 }
 
 /// One opponent's navigator state.
@@ -3042,7 +3044,7 @@ impl OpponentCar {
         self.driver.set_cap(self.rubber_band.cap(view.velocity.length(), lead));
         let out = self.driver.update(&view, &tune, dt);
         let wn = self.route.as_ref().map_or(0, |r| r.window.waypoints.len());
-        log::debug!("opponent at ({:.0}, {:.0}) v {:.1} -> cp {k} goal ({:.0}, {:.0}) window {wn} target {:.1} lead {lead:.0}: {out:?}", pos.x, pos.z, view.velocity.length(), at.x, at.z, self.driver.target_speed);
+        log::debug!("opponent {} at ({:.0}, {:.0}) v {:.1} -> cp {k} goal ({:.0}, {:.0}) window {wn} target {:.1} lead {lead:.0}: {out:?}", self.id, pos.x, pos.z, view.velocity.length(), at.x, at.z, self.driver.target_speed);
         Some(out)
     }
 }
