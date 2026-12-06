@@ -199,6 +199,21 @@ FUN_00255CD8(a1, a2, car +0x108, 0, mcGlow DAT_00615B10, count, matrices, colour
 fourth argument is 0 here), the sizes, the distance to the glow manager's eye (mcGlow +0xD4..+0xDC), flags 0x10 /
 1, then FUN_002541B0 and FUN_00251AA8(mcGlow, record, 0x80, 1) add and draw it.
 
+**What FUN_00255CD8 draws (traced 2026-12-06): road reflections.** Its record: the bone matrix (rows +0x40..,
+position +0x64), only colour 3 (+0x30) = the light colour with alpha × city manager +0x148 (parFileIO +0x108
+`m_roadShiniess`; the fourth argument 0 drops the other term), +0x80 / +0x84 = a1 / a2, +0x88 = car +0x108, the
+distance to the eye +0xA0, +0xA4 = 1 (directional: FUN_002541B0's facing against the bone's z row, cut at mcGlow +0x2B0
+= 0.4), +0xA5 = 1, +0xA7 = 0x10. FUN_00251AA8 is called with its last argument 1, so a flag-0x10 record only adds an
+entry to the reflection list (mcGlow +0x129C0, 32 bytes, ≤ 500 a frame, count +0x64) and returns: x / z of the light,
+y = +0x88 − s, +0x0C = 0, +0x10 the colour (RGB of colour 3, alpha (colour 3 alpha · intensity)·255 halved), +0x14 =
+s, +0x18 = w, +0x1C = −π/2, where w = a1 · `m_reflectionWidthMod` (manager +0x160 = parFileIO +0x120) and s = lerp(a2 ·
+`m_reflectionHeightMod` (+0x164 = parFileIO +0x124), w, |mcGlow +0xCC|) (+0xCC is the eye matrix's third row y,
+FUN_00255C08 copies the camera's rows +0xB0..+0xDC); a light whose +0x88 is above the eye (mcGlow +0xD8) is not
+added. FUN_00253F48 draws the list: texture mcGlow +0x140 (`fxltglow_dry_weather`), blend FUN_0052ECB8(2, 0x80)
+(additive), through the VU sprite program FUN_0031E7D8 / FUN_0031EB30 in batches of 32 (the program GU-53 also
+waits on). So each car light casts a vertical streak hanging down from height +0x88 (car +0x108, likely the road
+height under the car; not traced) on the road. Not ported: car +0x108 and the program's use of +0x14 / +0x18.
+
 Glow record (FUN_00250770 initialises it): +0x00 / +0x10 / +0x20 / +0x30 four RGBA colours (white), +0x40 / +0x4C /
 +0x58 the x / y / z axis rows and +0x64 the position, +0x70 / +0x74.. sizes (the caller's a1 / a2 at +0x80 / +0x84;
 defaults 2 and 10), +0x9C intensity, +0x98 size scale, +0xA0 distance, +0xA4 directional, +0xA5 min-size clamp,
