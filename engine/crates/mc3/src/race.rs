@@ -169,6 +169,8 @@ pub struct RaceProgress {
     /// Each checkpoint's time value `d` (+0x00) and `RespawnAllowed` (+0x131, default 1).
     pub bonuses: Vec<f32>,
     pub respawn_allowed: Vec<bool>,
+    /// Each checkpoint's `Type Different` (+0x130).
+    pub different: Vec<bool>,
     pub racer: Racer,
     /// The AI opponents' tests pass the wide flag (race.md: e = 4.5 for non-last checkpoints); the player's do not.
     pub wide: bool,
@@ -195,6 +197,7 @@ impl RaceProgress {
             checkpoints,
             bonuses: race.checkpoints.iter().map(|c| c[6]).collect(),
             respawn_allowed: race.checkpoint_respawn.clone(),
+            different: race.checkpoint_different.clone(),
             racer: Racer {
                 next: None,
                 next_d2: 0.0,
@@ -214,6 +217,11 @@ impl RaceProgress {
             remaining: -1.0,
             remaining_for: None,
         }
+    }
+
+    /// The racer's passed-checkpoint bits (+0x48).
+    pub fn passed_bits(&self) -> u64 {
+        self.racer.bits
     }
 
     pub fn ordered(&self) -> bool {

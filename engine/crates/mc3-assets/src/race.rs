@@ -264,6 +264,9 @@ pub struct Race {
     pub checkpoints: Vec<[f32; 7]>,
     /// Each checkpoint's `RespawnAllowed n` (+0x131, default 1; no shipped race sets it).
     pub checkpoint_respawn: Vec<bool>,
+    /// Each checkpoint's `Type Normal|Different` (+0x130: 1 = Different; the map draws its icon on
+    /// DifferentHeightBkgColor).
+    pub checkpoint_different: Vec<bool>,
     pub opponents: Vec<Opponent>,
     /// `NumShortcut` + `Shortcut { … }` (FUN_003D8288; race +0x4C, 0x18 bytes each).
     pub shortcuts: Vec<Shortcut>,
@@ -325,6 +328,8 @@ pub fn parse(text: &str) -> Result<Race> {
                     race.checkpoints.push(f[..7].try_into().unwrap());
                     let flag = n.args.iter().position(|w| w == "RespawnAllowed").and_then(|k| n.args.get(k + 1)).and_then(|v| v.parse::<i32>().ok());
                     race.checkpoint_respawn.push(flag.is_none_or(|v| v != 0));
+                    let ty = n.args.iter().position(|w| w == "Type").and_then(|k| n.args.get(k + 1));
+                    race.checkpoint_different.push(ty.is_some_and(|t| t.eq_ignore_ascii_case("Different")));
                 }
             }
             "opponent" => {

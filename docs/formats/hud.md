@@ -173,6 +173,23 @@ stretched to the display.
   any zoom (FUN_00240970 scales the matrix columns by width·k and depth·k): first the outline in RacerOutlineColor
   (`map.hudmapsharedalltypes` +0x90) at PlayerTriangleZoom (+0x28, vt+0x88) × RacerIconBkgZoomMultiplier (+0x1C),
   then the icon in PlayerColor (+0x20) at PlayerTriangleZoom; normal blend, not masked.
+- Checkpoint icons (FUN_0027FED0(map, view, player, 0), after the racers and before the player's icon). Ordered
+  races (FUN_004B9ED0 and the type not 21 / 22: 7, 8, 9, 19): the second-next checkpoint (racer +0x30 next + 1;
+  with racer +0x14 laps remaining < 2 only while < count, else modulo the count) in SecondNext (+0x3C0), or the
+  last-checkpoint colour when next + 2 = count; then the next one (+0x30 modulo the count) in Active (+0x380), or the
+  last-checkpoint colour when next + 1 = count, both its colours' alpha × |sin(t · ActiveCheckpointBlinkSpeedModifier
+  (+0x14))| · 0.5 + 0.5, t = the system clock object DAT_00618CB4 +0x160 (FUN_0041EBA8: seconds, the ms counter
+  FUN_00398C30 / 1000 summed by FUN_0041E3B0). The last-checkpoint colour is Last (+0x3A0) with laps remaining < 2,
+  else LastLap (+0x3B0). With a3 ≠ 0 the other unpassed checkpoints are drawn first in Inactive (+0x390); the
+  local map passes 0. Unordered races (FUN_004B9F08: 4..6) and types 16 / 18 (and 13 while race +0x12C4 = −1):
+  every checkpoint whose racer +0x48 bit is clear, Active or the last-checkpoint colour for the last; type 20 calls
+  FUN_00282610; type 1 FUN_00280648; other types draw none; nothing when racer +0 is set. Per icon FUN_00283048:
+  vt+0x9C moves the position (checkpoint +0x110) onto the map edge, then FUN_002835E8 draws the background (scale ×
+  CheckpointIconBkgZoomMultiplier +0x10; RegularHeightBkgColor +0x3D0, or DifferentHeightBkgColor +0x3E0 when
+  checkpoint +0x130 `Type Different` is set) and the icon: a world-aligned square (1, −1), (1, 1), (−1, −1), (−1, 1)
+  scaled by CircleZoom (vt+0x8C) · 1.5 / (viewport +0x44 · +0x40) × the map extent (FUN_00240970, as the player's
+  icon), UVs CheckpointTexDef (bytes +0x3F8..+0x3FB: Left, Bottom, Width, Height, /256: u Left + Width → Left,
+  v Bottom + Height → Bottom), colour × vt+0x60 (1.0), normal blend.
 
 - No GPS route: the local map's passes do not run the road-graph route planner (roadgraph.md "Route planning", whose
   callers are the AI). The only road-graph use in the HUD code (0x270000..0x29FFFF) is FUN_0027EAC0 (from 0x27EF04):

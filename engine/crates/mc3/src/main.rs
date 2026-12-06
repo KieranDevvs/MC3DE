@@ -2246,6 +2246,15 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
             ((q.x, q.z), (z.x, z.z))
         })
         .collect();
+    input.checkpoints = game.race.as_ref().map(|(p, _)| hud::MapCheckpoints {
+        race_type: p.race_type,
+        positions: p.checkpoints.iter().map(|c| (c.position.x, c.position.z)).collect(),
+        different: p.different.clone(),
+        next: p.racer.next,
+        laps_left: p.racer.laps_left,
+        passed: p.passed_bits(),
+        finished: p.racer.finished.is_some(),
+    });
     if let Some(s) = &c.sim {
         input.trans_high = s.trans.tune.high;
         input.omega = s.engine.omega;

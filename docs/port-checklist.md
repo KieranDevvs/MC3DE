@@ -407,6 +407,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       record (FUN_0044BDE0, from the player update FUN_00511FC0) is the camera object's matrix: x row = the camera's
       right, pan origin = position + 2·z (2 m behind), distance origin = position − z (1 m ahead); ported for the
       chase / fly camera. The stream-handle pan path (FUN_003C9280) waits on positioned streams
+- [ ] GU-57 Local map checkpoint icons (`hud.rs`, U-05): FUN_0027FED0 / FUN_00283048 are traced and ported (hud.md
+      "Checkpoint icons"). Interim: the position clamp and isotropic scale of GU-56; racer +0 (no icons when set) is
+      taken as the racer's finished state; type 13 (tag, drawn only while race +0x12C4 is −1) and type 20 (paint,
+      FUN_00282610) draw none; the pulse uses the engine's game clock for the system clock +0x160 (both count
+      seconds; only the phase differs)
 - [ ] GU-56 Local map racer icons (`hud.rs`, U-05): the racer pass FUN_0027F208 → FUN_0027F708(…, 0, 1, 0) is traced
       (TriangleZoom vt+0x84, the RacerOutlineColor outline × RacerIconBkgZoomMultiplier, then OpponentColor, the
       triangle in the racer's frame). Interim: a racer outside the map is moved onto the mask circle (centred on
@@ -1433,7 +1438,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
 - [ ] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
       player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21;
-      the opponents' icons are drawn, GU-56; the checkpoint icons FUN_0027FED0 are traced, not drawn), lap/position, timers,
+      the opponents' icons are drawn, GU-56; the checkpoint icons FUN_0027FED0 are drawn, GU-57), lap/position, timers,
       damage, rear-view mirror, splash texts, turning indicators, zone meter
 - [ ] U-06 Split-screen HUD variants
 - [ ] U-07 Reward/unlock screens, credits (`credits.csv`), knowledge base

@@ -545,6 +545,78 @@ struct LocalMap {
     /// racers' icons (FUN_0027F208 → FUN_0027F708(…, 0, 1, 0)).
     triangle_zoom: f32,
     opponent_color: [f32; 4],
+    /// The checkpoint icons (FUN_0027FED0 → FUN_00283048): CircleZoom (map.hudmaplocalshared, vt+0x8C), and from
+    /// map.hudmapsharedalltypes CheckpointIconBkgZoomMultiplier (+0x10), ActiveCheckpointBlinkSpeedModifier (+0x14),
+    /// the colours Active / Inactive / Last / LastLap / SecondNext (+0x380..+0x3C0), RegularHeightBkgColor (+0x3D0),
+    /// DifferentHeightBkgColor (+0x3E0) and CheckpointTexDef (+0x3F8..+0x3FB, bytes) in the 256 × 256 hud_map_damage.
+    circle_zoom: f32,
+    cp_bkg_mult: f32,
+    cp_blink: f32,
+    cp_colors: [[f32; 4]; 5],
+    cp_bkg: [[f32; 4]; 2],
+    cp_uv: [f32; 4],
+}
+
+/// The race's checkpoints as the map sees them (FUN_0027FED0: the race's count +0x24 and records +0x28, 0x140 bytes
+/// each, and the player's racer record race +0x98).
+#[derive(Clone, Debug, Default)]
+pub struct MapCheckpoints {
+    pub race_type: usize,
+    /// Position (+0x110: x, z) and `Type Different` (+0x130) by checkpoint.
+    pub positions: Vec<(f32, f32)>,
+    pub different: Vec<bool>,
+    /// Racer +0x30 (the checkpoint shown next), +0x14 (laps remaining), +0x48 (passed bits) and +0 (the race is
+    /// over for the racer: no icons).
+    pub next: Option<usize>,
+    pub laps_left: i32,
+    pub passed: u64,
+    pub finished: bool,
+}
+
+/// A checkpoint icon's foreground colour slot (map.hudmapsharedalltypes +0x380 + 0x10·slot).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CheckpointColor {
+    Active,
+    /// Only for the other checkpoints FUN_0027FED0 draws with a3 ≠ 0 (not the local map).
+    #[allow(dead_code)]
+    Inactive,
+    Last,
+    LastLap,
+    SecondNext,
+}
+
+/// FUN_0027FED0 as the local map calls it (a3 = 0): the icons to draw, in order, as (checkpoint, colour, pulsing).
+///
+/// Ordered races (FUN_004B9ED0's types but 21 / 22: 7, 8, 9, 19) draw the second-next checkpoint (next + 1; on the
+/// last lap or a single-lap race only while it exists, else modulo the count; SecondNext, or the last-checkpoint
+/// colour when it is the lap's last) and then the next one (Active, or the last-checkpoint colour), whose alpha
+/// pulses. Unordered races (FUN_004B9F08: 4..6) and types 16 / 18 draw every unpassed checkpoint, Active but the
+/// last. The last-checkpoint colour is Last with fewer than two laps remaining, LastLap otherwise. Type 13 (only
+/// while race +0x12C4 is −1) and type 20 (FUN_00282610) are not drawn here (GU-57).
+pub fn checkpoint_icons(m: &MapCheckpoints) -> Vec<(usize, CheckpointColor, bool)> {
+    use CheckpointColor::*;
+    let n = m.positions.len();
+    let mut out = Vec::new();
+    if n == 0 || m.finished {
+        return out;
+    }
+    let last = if m.laps_left < 2 { Last } else { LastLap };
+    if matches!(m.race_type, 7 | 8 | 9 | 19) {
+        let Some(next) = m.next else { return out };
+        let second = if m.laps_left < 2 { Some(next + 1).filter(|&s| s < n) } else { Some((next + 1) % n) };
+        if let Some(s) = second {
+            out.push((s, if next + 2 == n { last } else { SecondNext }, false));
+        }
+        out.push((next % n, if next + 1 == n { last } else { Active }, true));
+    } else if matches!(m.race_type, 4..=6 | 16 | 18) {
+        for k in 0..n {
+            if k < 64 && m.passed & (1 << k) != 0 {
+                continue;
+            }
+            out.push((k, if k + 1 == n { last } else { Active }, false));
+        }
+    }
+    out
 }
 
 impl LocalMap {
@@ -592,6 +664,13 @@ impl LocalMap {
         let pc = v(&all, "PlayerColor", 4, 1.0);
         let oc = v(&all, "RacerOutlineColor", 4, 1.0);
         let opp = v(&all, "OpponentColor", 4, 1.0);
+        let c4 = |k: &str| {
+            let c = v(&all, k, 4, 1.0);
+            [c[0], c[1], c[2], c[3]]
+        };
+        let tex = |k: &str| all.f32(&format!("CheckpointTexDef.{k}"), 0.0);
+        // FUN_002835E8: u from Left to Left + Width, v from Bottom to Bottom + Height, in 1/256 units.
+        let cp_uv = [tex("Left") / 256.0, tex("Bottom") / 256.0, (tex("Left") + tex("Width")) / 256.0, (tex("Bottom") + tex("Height")) / 256.0];
         let bg = v(&shared, "BackgoundColor", 3, 0.0);
         let bc = v(&shared, "RegularBorderColor", 4, 1.0);
         Ok(LocalMap {
@@ -618,6 +697,13 @@ impl LocalMap {
             outline_color: [oc[0], oc[1], oc[2], oc[3]],
             triangle_zoom: shared.f32("TriangleZoom", 1.0),
             opponent_color: [opp[0], opp[1], opp[2], opp[3]],
+            circle_zoom: shared.f32("CircleZoom", 1.0),
+            cp_bkg_mult: all.f32("CheckpointIconBkgZoomMultiplier", 1.0),
+            cp_blink: all.f32("ActiveCheckpointBlinkSpeedModifier", 0.0),
+            // The tune keys are spelt "Checkoint" in the data.
+            cp_colors: [c4("ActiveCheckointColor"), c4("InactiveCheckointColor"), c4("LastCheckpointColor"), c4("LastLapCheckpointColor"), c4("SecondNextCheckointColor")],
+            cp_bkg: [c4("RegularHeightBkgColor"), c4("DifferentHeightBkgColor")],
+            cp_uv,
         })
     }
 
@@ -692,16 +778,17 @@ impl LocalMap {
         //    TriangleZoom (vt+0x84): the outline (RacerOutlineColor, × RacerIconBkgZoomMultiplier) then OpponentColor,
         //    normal blend (FUN_0052ECB8(0, 0x80)). A racer outside the map is moved onto its edge (vt+0x9C,
         //    FUN_00286B48); interim (GU-56): the edge is taken as the mask circle.
-        for &(pos, rear) in &car.opponents {
-            let c = view(pos.0, pos.1);
-            let (mut dx, mut dy) = (c[0] / sx - cx, c[1] / sy - cy);
-            // The mask circle is centred on MapPivotShift.
+        // vt+0x9C (FUN_00286B48), interim (GU-56): a point outside the mask circle (centred on MapPivotShift) is moved
+        // onto it.
+        let on_map = |x: f32, z: f32| {
+            let c = view(x, z);
+            let (dx, dy) = (c[0] / sx - cx, c[1] / sy - cy);
             let (px, py) = (dx - self.pivot.0, dy - self.pivot.1);
             let d = (px * px + py * py).sqrt();
-            if r < d {
-                dx = self.pivot.0 + px * r / d;
-                dy = self.pivot.1 + py * r / d;
-            }
+            if r < d { (self.pivot.0 + px * r / d, self.pivot.1 + py * r / d) } else { (dx, dy) }
+        };
+        for &(pos, rear) in &car.opponents {
+            let (dx, dy) = on_map(pos.0, pos.1);
             // The car's rear (+Z row) in the map's frame; the tip points the other way.
             let back = (fz * rear.0 - fx * rear.1, fx * rear.0 + fz * rear.1);
             let side = (back.1, -back.0);
@@ -711,7 +798,33 @@ impl LocalMap {
                 out.push(Sprite { texture: self.white, dst: [0.0; 4], uv: [0.0, 0.0, 1.0, 1.0], color, corners: Some([tip, tip, p(-0.7, 1.1), p(0.7, 1.1)]), mask: None });
             }
         }
-        // 5. The player's icon (FUN_0027F160 → FUN_0027F708 → FUN_00283148): an untextured triangle in the car's
+        // 5. The checkpoints (FUN_0027FED0, after the racers): per icon FUN_00283048 draws the background quad
+        //    (× CheckpointIconBkgZoomMultiplier, RegularHeightBkgColor or DifferentHeightBkgColor) then the icon, both
+        //    the CheckpointTexDef cell on a world-aligned square of half size CircleZoom · 1.5 frame pixels
+        //    (FUN_002835E8; scaled isotropically, GU-56), normal blend. The next checkpoint's colours (both quads)
+        //    have their alpha × |sin(t · ActiveCheckpointBlinkSpeedModifier)| · 0.5 + 0.5, t the system clock
+        //    (+0x160, seconds).
+        if let Some(cps) = &car.checkpoints {
+            let pulse = (car.clock * self.cp_blink).sin().abs() * 0.5 + 0.5;
+            for (k, slot, blink) in checkpoint_icons(cps) {
+                let (x, z) = cps.positions[k];
+                let (dx, dy) = on_map(x, z);
+                let mut bkg = self.cp_bkg[cps.different.get(k).copied().unwrap_or(false) as usize];
+                let mut fg = self.cp_colors[slot as usize];
+                if blink {
+                    bkg[3] *= pulse;
+                    fg[3] *= pulse;
+                }
+                let base = self.circle_zoom * 1.5;
+                for (half, color) in [(base * self.cp_bkg_mult, bkg), (base, fg)] {
+                    // World offset (ox, oz) on the map: the view's heading rotation.
+                    let p = |ox: f32, oz: f32| to_screen(dx + (fz * ox - fx * oz) * half, dy + (fx * ox + fz * oz) * half);
+                    // Strip (1, −1), (1, 1), (−1, −1), (−1, 1) with u Right / Left, v Bottom + Height / Bottom.
+                    out.push(Sprite { texture: self.damage, dst: [0.0; 4], uv: self.cp_uv, color, corners: Some([p(-1.0, 1.0), p(1.0, 1.0), p(-1.0, -1.0), p(1.0, -1.0)]), mask: None });
+                }
+            }
+        }
+        // 6. The player's icon (FUN_0027F160 → FUN_0027F708 → FUN_00283148): an untextured triangle in the car's
         //    frame, (0, 0, −1.1), (∓0.7, 0, 1.1), scaled so it is `scale` frame pixels per unit whatever the zoom:
         //    first the outline (RacerOutlineColor, PlayerTriangleZoom × RacerIconBkgZoomMultiplier), then the icon
         //    (PlayerColor, PlayerTriangleZoom). Heading-up, so it always points up at the map centre.
@@ -773,6 +886,8 @@ pub struct HudInput {
     pub forward: (f32, f32),
     /// The opponent racers on the map: position (x, z) and rear direction (+Z row, x, z).
     pub opponents: Vec<((f32, f32), (f32, f32))>,
+    /// The race's checkpoints and the player's progress, while racing.
+    pub checkpoints: Option<MapCheckpoints>,
     pub city: String,
     /// The city scene's bounds (`Scene::city_bounds`), Tokyo's map rectangle.
     pub city_bounds: Option<[f32; 6]>,
@@ -871,6 +986,27 @@ mod tests {
         assert_eq!((l, r, t, b), (25, 487, 22, 426));
         assert_eq!(AnchorAxis { frac: 0.829996, min: 0.0, max: 105.0 }.resolve(l, r), 25 + 383);
         assert_eq!(AnchorAxis { frac: 1.0, min: 150.0, max: 150.0 }.resolve(t, b), 22 + 254);
+    }
+
+    #[test]
+    fn checkpoint_icons_follow_fun_0027fed0() {
+        use CheckpointColor::*;
+        let mut m = MapCheckpoints { race_type: 7, positions: vec![(0.0, 0.0); 4], different: vec![false; 4], next: Some(1), laps_left: 1, ..Default::default() };
+        // Ordered, single lap: second-next then the pulsing next.
+        assert_eq!(checkpoint_icons(&m), vec![(2, SecondNext, false), (1, Active, true)]);
+        m.next = Some(2);
+        assert_eq!(checkpoint_icons(&m), vec![(3, Last, false), (2, Active, true)]);
+        m.next = Some(3);
+        assert_eq!(checkpoint_icons(&m), vec![(3, Last, true)]);
+        // More than one lap left: the second-next wraps and the last checkpoint is LastLap.
+        m.laps_left = 2;
+        assert_eq!(checkpoint_icons(&m), vec![(0, SecondNext, false), (3, LastLap, true)]);
+        // Unordered: every unpassed checkpoint.
+        let u = MapCheckpoints { race_type: 4, positions: vec![(0.0, 0.0); 3], different: vec![false; 3], passed: 0b010, laps_left: 1, ..Default::default() };
+        assert_eq!(checkpoint_icons(&u), vec![(0, Active, false), (2, Last, false)]);
+        // Other race types and finished racers draw none.
+        assert!(checkpoint_icons(&MapCheckpoints { race_type: 21, ..m.clone() }).is_empty());
+        assert!(checkpoint_icons(&MapCheckpoints { finished: true, ..m }).is_empty());
     }
 
     #[test]
