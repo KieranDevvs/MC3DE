@@ -151,6 +151,11 @@ car's matrix position (FUN_0051B808 → +0x34) and the racer records (race +0x98
   become this lap's (the last entry = the best lap); in mode 2 the race is cut short (+0x664 −= remaining − 1,
   remaining = 1). The split table is then cleared to −1, the one-player best lap race +0x12E4 = min with +0x24 (one
   local player, DAT_0061B1E0 +0x28 = 1), and the base lap FUN_003F3608 runs. Not ported (the port keeps +0x24 only).
+  The splits are written by FUN_003F26C8 (the circuit race's vtable slot at 0x630664, which also gives every
+  non-local racer the 599 finish of the results): for each local player with k = passed count (+0x44) − 1 < 20 and
+  split k unset (< 0), split k = the last pass time (+0x2C) − the lap start (+0x18) and racer +0x60 = split k − the
+  best split k (race +0x12FC [k]), the delta the HUD's lap counter flashes. Which race state calls this slot is not
+  traced yet.
 - Lap FUN_003F3608 (base; circuit FUN_003F24C0, others FUN_003F7F30 / FUN_003F8980 wrap it): nothing when laps
   remaining (+0x14) < 1; lap time +0x20 = time − lap start (+0x18), remaining − 1, lap start = time, best lap
   +0x24 (−1 = none) kept; with laps left the lap progress resets (FUN_003D15B0: next 0, counts 0, both bit sets
