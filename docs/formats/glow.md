@@ -213,6 +213,25 @@ defaults 2 and 10), +0x9C intensity, +0x98 size scale, +0xA0 distance, +0xA4 dir
   DAT_00615B14 / 2 add a distance sprite and fade, and beyond 300 m (or DAT_00615B14) none is queued; the colours'
   alphas fade by 1 − distance / DAT_00615B14; the base size is +0x70 · 0.25 · distance · manager +0x2B4 ·
   (1 − 0.75 · min(1, distance / 100)) unless +0xA6. The queued lists are drawn by the manager later.
+- FUN_00251AA8 in detail (2026-12-06), d = record +0xA0, B = DAT_00615B14 (300 by default and for the
+  checkpoint glows), k = mcGlow +0x2B4:
+  - Skipped when intensity +0x9C < 0.001 or this buffer's count (mcGlow +0x4C[+0x200]) reached 350 / buffers (+0x1FC).
+  - Flag 0x40 first runs FUN_002514F0: a second list (up to 128, mcGlow +0x2CC; colour 1 of the record, faded by
+    d / DAT_00615B28) used only when city +0x1D0 holds a list with +0x48 set and record flag 0x20 is clear; likely the
+    wet-road reflections (not traced further).
+  - Flag 0x10 (car lights): a far point (≤ 500, mcGlow +0x64; position +0x64 with y − lerp(+0x84·city +0x164,
+    +0x80·city +0x160, |mcGlow +0xCC|), colour 3 with alpha × intensity when +0xA4).
+  - B/2 < d < 500: a distance sprite (pass 5 list, ≤ 500): position +0x64 raised by +0x8C, colour 0's RGB with alpha
+    colour 0 alpha · (d − B/2)/(B/2) (· intensity when +0xA4), clamped at full beyond B; size mcGlow +0x2C4 · d · k ·
+    (1 − min(1, d/500)); then nothing more beyond B.
+  - Beyond 300 m nothing is queued. Otherwise the 0xB0-byte entry (mcGlow +0x2D0 + 0xB0·n): colours 0..3 at
+    +0x2D0.., axes +0x310.., position +0x334 (record +0x64), +0x374 / +0x375 / +0x377 the record's +0xA4 / +0xA5 /
+    +0xA7, +0x376 = +0xA6. Without +0xA6: star size +0x340 = +0x70 · 0.25 · d·k · (1 − 0.75·min(1, d/100)) and
+    +0x378 = +0xA8 + d·k · (0.05 − 0.034·min(1, d/100)); with it +0x340 = +0x70 and +0x378 = +0xA8. Colour 0, 1 and 2
+    alphas × (1 − min(1, d/B)). +0x344..+0x364 = record +0x74..+0x94 (soft-point size +0x344 = +0x74, cone size +0x34C
+    = +0x7C, y raises +0x35C / +0x360 / +0x364 = +0x8C / +0x90 / +0x94), +0x368 = size scale +0x98, +0x36C =
+    intensity +0x9C, +0x370 = d. The per-pass counters count flag 1 (star or, with +0xA6, glowstar), 2 (soft point),
+    8 (cone), 4.
 - The manager (constructor around 0x24D5A0, FUN_00521ED0 texture lookups) holds `fx_hlight_glow` +0x128,
   `fx_starpattern` +0x12C, `fx_glowcone` +0x138, `fx_glowstar` +0x13C and `fxltglow_dry_weather` +0x140.
 - FUN_00252520 draws the lists: it sets the sprite render states (FUN_0052EC30 / 0052EE00 / 0052ECB8(2, 0x80) /
