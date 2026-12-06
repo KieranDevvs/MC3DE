@@ -709,8 +709,9 @@ pub struct Neighbour {
     pub vel: Vec3,
 }
 
-/// The cruise goal: a point and direction on the lane and a speed in m/s (FUN_0040D140's fifth argument; its fourth
-/// is always set to 0).
+/// The cruise goal: a point and direction on the lane and a speed in m/s. FUN_0040D140 writes it to its fifth argument,
+/// which FUN_003FA988 stores as the speed floor +0xE8, and 0 to its fourth, the scale +0xE4 — so the driver's target
+/// is the floor itself (FUN_00403450: a scale ≤ 0 takes the floor).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CruiseGoal {
     pub point: Vec3,
@@ -1203,7 +1204,7 @@ impl CopAi {
                     let point = route_point(g, self.state, self.walk.as_ref());
                     if cruise4_advance(g, &mut self.lane, me.pos, heading, point) {
                         let c = cruise_goal(g, self.lane.unwrap(), me.pos, z_row, me.width, me.length, neighbours);
-                        CopDrive::Goal(Goal { point: c.point, dir: c.dir, speed: c.speed, floor: 0.0 })
+                        CopDrive::Goal(Goal { point: c.point, dir: c.dir, speed: 0.0, floor: c.speed })
                     } else {
                         CopDrive::Stop
                     }
@@ -1213,7 +1214,7 @@ impl CopAi {
             (3, _) => match g {
                 Some(g) if cruise_advance(g, &mut self.lane, me.pos, me.speed, draw) => {
                     let c = cruise_goal(g, self.lane.unwrap(), me.pos, z_row, me.width, me.length, neighbours);
-                    CopDrive::Goal(Goal { point: c.point, dir: c.dir, speed: c.speed, floor: 0.0 })
+                    CopDrive::Goal(Goal { point: c.point, dir: c.dir, speed: 0.0, floor: c.speed })
                 }
                 _ => CopDrive::Stop,
             },

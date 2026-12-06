@@ -1676,7 +1676,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       10 / 11, 15 and 20 and the session +0x48 flag do), so their racers and cops take the ordinary paths, which the
       port runs: `--race atl_cruise_easy_cruise_race01` starts with the seven crew cars parked round the player (empty
       routes: no window, no goal), `sd_cruise_easy_cruise_race01` with a watching cop and a patrolling one (state 3 /
-      behaviour 4; it sits blocked at its `.rac` spot at (610, 252), full throttle at 0.2 m/s). Open: the cruise race
+      behaviour 4: with the cruise speed fixed to the floor +0xE8 (2026-12-06; it was taken as the scale, a 945 m/s
+      target) it drives its lane at 45 mph, then takes the 90° turn at (632, 247) at that flat speed — the floor
+      skips the corner speed — and runs wide into the kerb at (622, 217): driver / physics parity, AI-03). Open: the cruise race
       offers (`careercruise.race`, career X-13), the `FollowMaxDistance` / `FollowCountdown` follow races, peds
       (AI-05), the roam race class's own vtable behaviour)
 - [ ] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,
