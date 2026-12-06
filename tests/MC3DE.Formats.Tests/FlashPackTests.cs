@@ -42,5 +42,7 @@ public class FlashPackTests
         Assert.True(Px(320, 300) is [> 30, < 10, < 10, 255]);
         Assert.True(Px(150, 92) is [> 240, > 240, > 240, 255]);
         Assert.True(Px(592, 286) is [> 150, > 150, > 150, 255]);
+        // The legal text: grey glyphs (0xFF999999) from the font's 280-twip page (swizzled PSMT4).
+        Assert.Equal(new byte[] { 153, 153, 153, 255 }, Px(100, 279));
     }
 }

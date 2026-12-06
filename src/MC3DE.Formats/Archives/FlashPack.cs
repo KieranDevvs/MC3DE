@@ -101,39 +101,69 @@ public sealed class FlashPack
         return new FlashPlace(U16(record + 0x0C), U16(record + 0x0E) == 0xFFFF ? -1 : U16(record + 0x0E), matrix, cx == 0 ? null : Bytes(cx, 8).ToArray());
     }
 
-    /// <summary>A bitmap character (kind 4): +0x08 → the texture object (TEX0 at +0x40, CLUT record at +0x90 with its
-    /// entries from +0x10), +0x0C / +0x0E the size, +0x28 the texels (the inline image record +0x20's +8). PSMT8 indices
-    /// are stored swizzled as PSMCT32 with a CSM1 CLUT; PSMT4 indices are linear (low nibble first) with 16 linear entries.</summary>
+    /// <summary>A bitmap character (kind 4): +0x08 → the texture object, +0x0C / +0x0E the size, +0x28 the texels (the
+    /// inline image record +0x20's +8).</summary>
     public FlashBitmap Bitmap(FlashCharacter c)
     {
         if (c.Kind != 4) throw new ArgumentException("not a bitmap", nameof(c));
-        uint tex = U32(c.Address + 8);
+        return Texture(U32(c.Address + 8), U32(c.Address + 0x28), c.Id);
+    }
+
+    /// <summary>An engine texture object (FUN_0052C838: TEX0 at +0x40, the CLUT record at +0x90 with its entries from
+    /// +0x10, the image record at +0x94 whose +8 is the first level's texels unless `texels` is given). The image
+    /// record's u16 +0x30 is 0x0101 when the texels were stored for an upload as PSMCT32 (swizzled; 25,206 PSMT8
+    /// bitmaps and every font page), else the native format code (5 PSMT8, 6 PSMT4) with linear texels (8,806 PSMT8 and
+    /// all 201 PSMT4 bitmaps); the CLUT is CSM1-ordered for PSMT8 and linear (16 entries) for PSMT4.</summary>
+    public FlashBitmap Texture(uint tex, uint texels = 0, int id = 0)
+    {
         var tex0 = new Tex0(BinaryPrimitives.ReadUInt64LittleEndian(Bytes(tex + 0x40, 8)));
-        int w = U16(c.Address + 0x0C), h = U16(c.Address + 0x0E);
-        uint texels = U32(c.Address + 0x28);
+        int w = tex0.Width, h = tex0.Height;
+        uint image = U32(tex + 0x94);
+        if (texels == 0) texels = U32(image + 8);
+        bool swizzled = U16(image + 0x30) == 0x0101;
         uint clut = U32(tex + 0x90) + 0x10;
         var rgba = new byte[w * h * 4];
         switch (tex0.Psm)
         {
             case Psm.T8:
             {
-                var idx = Gs.UnswizzleT8(Bytes(texels, w * h), w, h);
+                var idx = swizzled ? Gs.UnswizzleT8(Bytes(texels, w * h), w, h) : Bytes(texels, w * h).ToArray();
                 var pal = Bytes(clut, 1024);
                 for (int i = 0; i < w * h; i++) Put(rgba, i, pal, Gs.Csm1(idx[i]) * 4);
                 break;
             }
             case Psm.T4:
             {
-                // Linear, low nibble first (unlike the swizzled PSMT8 data; checked on legal_en's 512 × 128 logo).
-                var src = Bytes(texels, w * h / 2);
                 var pal = Bytes(clut, 64);
-                for (int i = 0; i < w * h; i++) Put(rgba, i, pal, ((src[i >> 1] >> ((i & 1) * 4)) & 0xF) * 4);
+                if (swizzled)
+                {
+                    var idx = Gs.UnswizzleT4(Bytes(texels, w * h / 2), w, h);
+                    for (int i = 0; i < w * h; i++) Put(rgba, i, pal, idx[i] * 4);
+                }
+                else
+                {
+                    var src = Bytes(texels, w * h / 2);
+                    for (int i = 0; i < w * h; i++) Put(rgba, i, pal, ((src[i >> 1] >> ((i & 1) * 4)) & 0xF) * 4);
+                }
                 break;
             }
             default:
-                throw new NotSupportedException($"bitmap format {tex0.Psm}");
+                throw new NotSupportedException($"texture format {tex0.Psm}");
         }
-        return new FlashBitmap(c.Id, w, h, tex0.Psm, rgba);
+        return new FlashBitmap(id, w, h, tex0.Psm, rgba);
+    }
+
+    /// <summary>A font's (kind 5) pre-rendered page for a text height (twips): the page pointers at +0xA0 (count s16
+    /// +0x98), each with its size s16 +0x08 (FUN_00210820 picks the page whose size equals the height).</summary>
+    public uint FontPage(uint font, int height)
+    {
+        int n = S16(font + 0x98);
+        for (int i = 0; i < n; i++)
+        {
+            uint page = U32(font + 0xA0 + (uint)(4 * i));
+            if (page != 0 && S16(page + 8) == height) return page;
+        }
+        return 0;
     }
 
     private static void Put(byte[] rgba, int i, ReadOnlySpan<byte> pal, int c)

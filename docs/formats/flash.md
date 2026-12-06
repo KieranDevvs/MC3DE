@@ -97,10 +97,27 @@ lerp), or stop 0's outside them. Colours pass through the instance's colour tran
 +0x08 → the engine texture object (FUN_0052C838: TEX0 at +0x40, width / height u16 at +0x80, the image record at
 +0x94, the CLUT record at +0x90 with its entries from +0x10), +0x0C / +0x0E u16 the size, +0x10 / +0x14 1/width and
 1/height, +0x20 the inline image record (FUN_005273B0: level pointers from +0x08, the level count byte +0x29), so the
-texels are at +0x28. All 35,279 bitmaps of the 767 packs are PSMT8 (stored swizzled as PSMCT32, CSM1 CLUT of 256
-entries) or PSMT4 (201, **linear** nibbles, low first, 16-entry CLUT); alpha is PS2-range (0x80 = opaque). Checked
+texels are at +0x28. The image record's u16 +0x30 is 0x0101 when the texels are stored for an upload as PSMCT32
+(swizzled), else the native format code (5 PSMT8, 6 PSMT4) with linear texels (low nibble first for PSMT4). Of the
+35,279 bitmaps of the 767 packs, 25,206 are swizzled PSMT8, 8,806 linear PSMT8 and 201 linear PSMT4; every font page
+(6,699 textures) is swizzled PSMT4. PSMT8 CLUTs are CSM1-ordered (256 entries), PSMT4 ones linear (16); alpha is
+PS2-range (0x80 = opaque). Checked
 on `legal_en`: the R★ logo, the Dolby Pro Logic II mark, the rating star and the Midnight Club 3 DUB Edition Remix
 logo.
+
+## Fonts and static text (kinds 5 / 6; draw FUN_00210820)
+
+- Font (kind 5): +0x0C the vector glyphs (8 bytes each, → an s16 outline stream: 1 a line to (dx, dy), 2 a move by
+  (dx, dy), 3..5 skip one value, 0 end; FUN_00210480 draws the lines as GS lines), +0x98 s16 the page count, +0xA0
+  the page pointers. A page (FUN_00211310): +0x00 → its texture objects (count +0x10), +0x04 → one 12-byte record per
+  glyph {u8 u, v, w, h in the page texture; s16 left, top, right, bottom in em units of 1/1024 of the height}, +0x08
+  s16 the height (twips) it was rendered for, +0x0C → a byte per glyph choosing the texture (none: texture 0).
+- Static text (kind 6): +0x08 six floats (the text matrix, composed with the instance's by FUN_0020E180), +0x20 → a
+  u16 stream: 1 font id, height (twips; the glyph scale is height / 20480 per em unit); 2 the colour (two u16 halves,
+  through the colour transform; the start colour is white); 3 y and 4 x, each v · 1024 / height em units; 5 n glyphs as
+  (index, advance): with a page whose height equals the text's, each glyph is a textured quad (FUN_00210258, a 4-vertex
+  strip, UVs = texel / 128 + 1/256) at (x, y), and x += advance · 1024 / height; without one the vector outline is drawn
+  (FUN_00210480); 0 ends; other values are skipped.
 
 ## Fill types and previews
 
@@ -114,11 +131,11 @@ an alpha add of −232 over 13 frames.
 0xFFFF modifies the depth's entry) with the shape draw above; `mc3de flash` writes `frame0.png` (the root) and
 `sprite_<id>.png` (each sprite the root places, at the origin and at its last frame, nested sprites at theirs).
 `legal_en`'s screen sprite renders the black backdrop, the dark-red tile grid fading in, the title logo and the R★
-mark; the legal text is missing (fonts and text are not decoded). Preview-only choices (not traced): nearest texel
-sampling, colour transforms applied innermost first, no clip depths, no buttons or text.
+mark and the legal text. Preview-only choices (not traced): nearest texel sampling, colour transforms applied
+innermost first, no clip depths, no buttons, no edit text and no vector glyph outlines.
 
 ## Not yet traced
 
-The button class (kind 3), fonts and text (kinds 5..7), the sprite instance's display list and timeline, the
+The button class (kind 3), edit text (kind 7), the sprite instance's display list and timeline, the
 ActionScript interpreter and the native functions the movies call (e.g. `StartTransitionOut`), and the screen
 scale DAT_0070F1B0 / B4.

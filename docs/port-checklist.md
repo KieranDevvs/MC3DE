@@ -1196,8 +1196,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       packs). Also traced 2026-12-06: the place-object fields, the shape command stream with its fill / line / gradient
       styles, the colour transform, and the bitmaps, which `FlashPack` / `mc3de flash` decode (all 35,279 of the 767
       packs: PSMT8 swizzled, PSMT4 linear); static previews of frames (`FlashRaster`: shapes with solid, gradient
-      and bitmap fills, nested sprites, matrices, colour transforms; `legal_en` renders but its text). Open: buttons,
-      fonts and text, the ActionScript interpreter and rendering in the engine)
+      and bitmap fills, nested sprites, matrices, colour transforms, fonts and static text, with the swizzled / linear
+      texel rule of the image record +0x30; `legal_en` renders in full). Open: buttons, edit text, the ActionScript
+      interpreter and rendering in the engine)
 - [ ] F-91 `.ui` (1,116) screen definitions
 - [x] F-92 HUD component tunes (`.hud*`, `.mchud*`: speedometer, map, lap counter, rank, nitro, gear, damage,
       rear-view mirror, splash texts) incl. split-screen `*sharednumviewports` variants: every type's registration

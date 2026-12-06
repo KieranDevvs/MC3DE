@@ -5,7 +5,7 @@ namespace MC3DE.Formats.Archives;
 /// records (by depth), shapes drawn as the game's shape draw FUN_0020F1B8 does — fills as triangle fans, solid,
 /// gradient (per-vertex colours, interpolated) or bitmap (normalised UVs through the fill matrix), strokes as widened
 /// segments — through each instance's matrix and colour transform, alpha blended into an RGBA canvas.
-/// Not modelled (no ActionScript, no text): edit / static text, buttons, clip depths, the texture filter (nearest).
+/// Not modelled (no ActionScript): edit text, buttons, clip depths, vector glyph outlines, the texture filter (nearest).
 /// </summary>
 public sealed class FlashRaster
 {
@@ -78,6 +78,7 @@ public sealed class FlashRaster
             {
                 case 1: DrawShape(c.Address, w, chain); break;
                 case 2: DrawSprite(c.Address, last ? -1 : 0, w, chain, nesting + 1); break;
+                case 6: DrawText(c.Address, w, chain); break;
             }
         }
     }
@@ -153,6 +154,74 @@ public sealed class FlashRaster
                 }
             }
         }
+    }
+
+    private readonly Dictionary<uint, FlashBitmap> _textures = new();
+
+    /// <summary>Static text (kind 6; draw vt+0x0C FUN_00210820): the text matrix (+0x08, six floats) after the
+    /// instance's, then the u16 record stream at +0x20: 1 font id + height (twips; scale = height / 20480 per em unit),
+    /// 2 the colour (two u16 halves), 3 y and 4 x (twips → em units: v · 1024 / height), 5 n glyphs as (index, advance):
+    /// each a quad from the font page of that height (FUN_00210258: page +0x04 12-byte records {u8 u, v, w, h in the
+    /// 128-texel page texture; s16 left, top, right, bottom in em units}, the texture from page +0x00 by the byte map
+    /// +0x0C) at (x, y), x += advance · 1024 / height; 0 ends; other values are skipped. Without a page of that height
+    /// the game draws the font's vector outlines as hairlines (FUN_00210480), which this preview skips.</summary>
+    private void DrawText(uint text, float[] world, List<byte[]> cxs)
+    {
+        var p = _pack;
+        var w = Mul(world, [p.F32(text + 8), p.F32(text + 12), p.F32(text + 16), p.F32(text + 20), p.F32(text + 24), p.F32(text + 28)]);
+        uint r = p.U32(text + 0x20);
+        uint font = 0, color = 0xFFFFFFFF;
+        int height = 0, x = 0, y = 0;
+        float scale = 0;
+        for (int guard = 0; guard < 1 << 16 && r != 0; guard++)
+        {
+            int op = p.U16(r);
+            r += 2;
+            switch (op)
+            {
+                case 0: return;
+                case 1:
+                    font = _byId.TryGetValue(p.S16(r), out var fc) && fc.Kind == 5 ? fc.Address : 0;
+                    height = p.S16(r + 2);
+                    scale = height / 20480f;
+                    r += 4;
+                    break;
+                case 2: color = p.U16(r) | (uint)p.U16(r + 2) << 16; r += 4; break;
+                case 3: y = height == 0 ? 0 : (p.S16(r) << 10) / height; r += 2; break;
+                case 4: x = height == 0 ? 0 : (p.S16(r) << 10) / height; r += 2; break;
+                case 5:
+                {
+                    int n = p.S16(r);
+                    r += 2;
+                    uint page = font == 0 ? 0 : p.FontPage(font, height);
+                    uint col = Transform(color, cxs);
+                    for (int i = 0; i < n; i++, r += 4)
+                    {
+                        int idx = p.S16(r), adv = p.S16(r + 2);
+                        if (page != 0) Glyph(page, idx, x, y, scale, w, col);
+                        if (height != 0) x += (adv << 10) / height;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    private void Glyph(uint page, int idx, int x, int y, float scale, float[] w, uint color)
+    {
+        var p = _pack;
+        uint map = p.U32(page + 0x0C);
+        int ti = map == 0 ? 0 : p.U8(map + (uint)idx);
+        uint tex = p.U32(p.U32(page) + (uint)(4 * ti));
+        if (!_textures.TryGetValue(tex, out var bmp)) _textures[tex] = bmp = p.Texture(tex);
+        uint g = p.U32(page + 4) + (uint)(12 * idx);
+        float u0 = p.U8(g) / 128f + 1 / 256f, v0 = p.U8(g + 1) / 128f + 1 / 256f;
+        float u1 = (p.U8(g) + p.U8(g + 2)) / 128f + 1 / 256f, v1 = (p.U8(g + 1) + p.U8(g + 3)) / 128f + 1 / 256f;
+        int l = x + p.S16(g + 4), t = y + p.S16(g + 6), rt = x + p.S16(g + 8), b = y + p.S16(g + 10);
+        Vtx V(int vx, int vy, float u, float v) => new() { X = w[0] * vx * scale + w[2] * vy * scale + w[4], Y = w[1] * vx * scale + w[3] * vy * scale + w[5], U = u, V = v, Color = color };
+        var a = V(l, t, u0, v0); var bb = V(rt, t, u1, v0); var c = V(rt, b, u1, v1); var d = V(l, b, u0, v1);
+        Triangle(a, bb, c, bmp, true);
+        Triangle(a, c, d, bmp, true);
     }
 
     private struct Vtx { public float X, Y, U, V; public uint Color; }
