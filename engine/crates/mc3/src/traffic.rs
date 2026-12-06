@@ -979,7 +979,8 @@ impl CityTraffic {
 
     /// Instance transforms per model (inactive slots collapse to zero).
     /// The active cars as grid objects (type 2: traffic car vt+0x14 = 0x5BB238, radius +0x270 with half width +0x264
-    /// and half length +0x268): the obstacle and its velocity, taken as heading × speed (vt+0x10 not traced, GU-54).
+    /// and half length +0x268): the obstacle and its velocity (vt+0x10 FUN_0022AB50: heading +0xE0 × speed +0xEC; a car with a physics body
+    /// +0x148 returns the body's).
     pub fn grid_objects(&self) -> Vec<(PlayerObstacle, Vec3)> {
         self.cars
             .iter()
