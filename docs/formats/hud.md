@@ -346,7 +346,9 @@ Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (
   byte +0, is clear), else +0xE0 −= 1/60 down to 0; +0xD8 = 1 on the frame the lap shown (+0xA0) reaches the race's
   laps (+0x98) and differs from the last (+0xA4), outside race type 21 (the final-lap message); +0xD9 = 1 when the
   racer's best lap (record +0x24) changes, outside type 21 (the best-lap message). Record +0x60 is the split delta
-  (race.md "Circuit lap"). Race type 21 (autocross) draws `LAP TIMES`
+  (race.md "Circuit lap"), written only by the autocross class (type 21), so the flash shows only there. Splash 15
+  is `splash_hookman_wide` (dynamic text, channel 0, 100 characters, `smallspace`, no sound; FUN_00295830). The two
+  messages are ported ("Final Lap" / "Best Lap:  m:ss:hh", `main.rs` `lap_text`). Race type 21 (autocross) draws `LAP TIMES`
   and a list of +0xD4 rows instead, each the lap time history entry coloured green when it beat the race record
   (race +0x12E0) and red otherwise, the newest row pulsing (scale 0.75..1 by +0xE4/π).
 - Placement: the element is created at manager +0x58 (FUN_0027B3E8, vtable 0x625D48, setup slot +0x48 =

@@ -493,6 +493,8 @@ struct Game {
     /// The HUD splashes queued this race (FUN_00296758 indices into the splash manager's list) and the game clock
     /// when each was queued, in order.
     splashes: Vec<hud::SplashEvent>,
+    /// The lap counter's last shown lap (+0xA4, setup 1) and best lap (+0xBC, setup −1), for its messages.
+    lap_text: (i32, f32),
     /// The string tables (`<data>/strings`) for the splash texts.
     strings: strings::Strings,
     /// The race's `DontShowCountdown`.
@@ -626,6 +628,7 @@ impl Game {
             pre_race_audio: None,
             places: Vec::new(),
             splashes: Vec::new(),
+            lap_text: (1, -1.0),
             strings: strings::Strings::default(),
             hide_countdown: false,
             splash_anims: Vec::new(),
@@ -777,6 +780,7 @@ impl Game {
         }
         game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, camera_length, intro_length)));
         game.splashes.clear();
+        game.lap_text = (1, -1.0);
         game.hide_countdown = race.as_ref().is_some_and(|r| r.dont_show_countdown);
         if let Some(t) = &game.tune_dir {
             game.splash_anims = hud::load_splash_anims(std::path::Path::new(t));
@@ -1624,6 +1628,32 @@ impl Game {
                     if let (race::Event::Finished(_), Some(g)) = (&e, &mut self.ability) {
                         g.reset();
                     }
+                }
+            }
+            // The lap counter's messages (FUN_0027C7A8 → draw FUN_0027B860, splash 15 `splash_hookman_wide`), only while
+            // it is shown (FUN_0027B5A8: not for race types 0..3, 10, 11, 15, 18 nor one-lap races; type 21 always) and
+            // from the second lap on: "Final Lap" (`LastLap`) when the shown lap reaches the race's laps; the best lap
+            // (`Best Lap:` + " %i:%02i:%02i") when it changes while the racer has not finished; neither for type 21.
+            let kind = progress.race_type;
+            let shown = kind == 21 || (!matches!(kind, 0..=3 | 10 | 11 | 15 | 18) && 1 < progress.laps);
+            if shown {
+                let laps = progress.laps;
+                let lap = if 0 < progress.racer.laps_left { laps - (progress.racer.laps_left - 1) } else { laps };
+                let (prev, prev_best) = self.lap_text;
+                if 2 <= lap {
+                    if lap == laps && lap != prev && kind != 21 {
+                        self.splashes.push(hud::SplashEvent { index: 15, at: self.clock, text: self.strings.get("LastLap").to_owned() });
+                    }
+                    let best = progress.racer.best_lap;
+                    if best != prev_best {
+                        if progress.racer.finished.is_none() && kind != 21 {
+                            let (m, s, h) = if 100.0 <= best / 60.0 { (99, 59, 99) } else { ((best / 60.0) as i32, best as i32 % 60, (best * 100.0) as i32 % 100) };
+                            let text = format!("{} {}", self.strings.get("Best Lap:"), format!(" {m}:{s:02}:{h:02}"));
+                            self.splashes.push(hud::SplashEvent { index: 15, at: self.clock, text });
+                        }
+                        self.lap_text.1 = best;
+                    }
+                    self.lap_text.0 = lap;
                 }
             }
         }
@@ -2643,12 +2673,15 @@ impl App {
             let now = self.game.clock;
             for k in hud::splash_sounds(&self.game.splashes, &self.game.splash_anims, self.game.splash_sound_clock, now) {
                 // Splash 9 / 10: entries 33 / 32, `kAudSfx_MsgYouWin` HUD_YOU_WIN / `kAudSfx_MsgYouLose` HUD_YOU_LOSE.
-                sound.play_hud(match k {
+                // Splash 15 (`splash_hookman_wide`) has no sound object (FUN_00295830 passes 0).
+                let name = match k {
+                    0..=2 => "Hud_MC3:HUD_COUNTDOWN",
                     3 => "Hud_MC3:HUD_COUNTDOWN_GO",
                     9 => "Hud_MC3:HUD_YOU_WIN",
                     10 => "Hud_MC3:HUD_YOU_LOSE",
-                    _ => "Hud_MC3:HUD_COUNTDOWN",
-                });
+                    _ => continue,
+                };
+                sound.play_hud(name);
             }
             self.game.splash_sound_clock = now;
             // The opponents' engine sounds (Opponent Car group), loaded on first sight of each opponent.

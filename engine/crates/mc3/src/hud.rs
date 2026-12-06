@@ -897,7 +897,7 @@ const SPLASH_IMAGES: [(&str, &str); 4] = [("msg_1", "splash_start_1"), ("msg_2",
 
 /// The text splashes ported (FUN_00295830 builds them with FUN_002977C8, the dynamic text class, font `smallspace`,
 /// channel 0, the standard animation): 9 and 10 (manager +0x30 / +0x34) take `splash_player_winlose`.
-const SPLASH_TEXTS: [(usize, &str); 2] = [(9, "splash_player_winlose"), (10, "splash_player_winlose")];
+const SPLASH_TEXTS: [(usize, &str); 3] = [(9, "splash_player_winlose"), (10, "splash_player_winlose"), (15, "splash_hookman_wide")];
 
 /// A queued splash: the manager index, the game clock when queued (FUN_00296758) and, for a text splash, its text
 /// (FUN_00296BA8).

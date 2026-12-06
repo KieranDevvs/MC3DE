@@ -154,8 +154,10 @@ car's matrix position (FUN_0051B808 → +0x34) and the racer records (race +0x98
   The splits are written by FUN_003F26C8 (the circuit race's vtable slot at 0x630664, which also gives every
   non-local racer the 599 finish of the results): for each local player with k = passed count (+0x44) − 1 < 20 and
   split k unset (< 0), split k = the last pass time (+0x2C) − the lap start (+0x18) and racer +0x60 = split k − the
-  best split k (race +0x12FC [k]), the delta the HUD's lap counter flashes. Which race state calls this slot is not
-  traced yet.
+  best split k (race +0x12FC [k]), the delta the HUD's lap counter flashes. The slot is race vtable +0x3C, which
+  the race manager FUN_003EAFA0 calls every unpaused frame before the update (+0x40); the vtable 0x630628 is the
+  class FUN_003E9E30 builds for race type 21 (autocross, FUN_003F1B28), so splits and the flash exist only there
+  (the class also gives non-local racers the 599 finish at once and ranks by best lap +0x24).
 - Lap FUN_003F3608 (base; circuit FUN_003F24C0, others FUN_003F7F30 / FUN_003F8980 wrap it): nothing when laps
   remaining (+0x14) < 1; lap time +0x20 = time − lap start (+0x18), remaining − 1, lap start = time, best lap
   +0x24 (−1 = none) kept; with laps left the lap progress resets (FUN_003D15B0: next 0, counts 0, both bit sets

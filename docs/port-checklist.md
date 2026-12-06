@@ -453,8 +453,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       display", "Lap counter"; race.md "Live place"). Interim: racer +1 (the arrested flag: the result splash FUN_003F4D10 shows `hud_arrested` for it; cleared at
       creation 0x3D9E10; no writer in the race, path or racer code (searched 2026-12-06: 0x3C0000..0x420000 byte
       stores at +1 are waypoint / checkpoint records), so it belongs to the bust path of GU-63) is taken as never set and every racer as in the race; the team / score types get place 1 for everyone; the
-      racer count is 1 + the opponents not of class 9 (`copcar`, FUN_003D8A88); the destroy (17) rank, autocross (21) lap list and the best-lap flash
-      (+0xDC / +0xE0) are not drawn; the labels and result messages come from the merged English `_pal` string
+      racer count is 1 + the opponents not of class 9 (`copcar`, FUN_003D8A88); the destroy (17) rank and the autocross (21) lap list and best-lap flash (+0xDC / +0xE0, the split delta written
+      only by the autocross class) are not drawn; the lap counter's "Final Lap" / "Best Lap:" messages (splash 15)
+      are ported (2026-12-06); the labels and result messages come from the merged English `_pal` string
       tables (`strings.rs`: the states load sets 01 / 02 / 04 / 08 into 0x6BE860 per language, strings.md; the
       lookup order across sets is not traced)
 - [ ] GU-57 Local map checkpoint icons (`hud.rs`, U-05): FUN_0027FED0 / FUN_00283048 are traced and ported (hud.md
