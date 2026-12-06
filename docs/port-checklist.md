@@ -108,7 +108,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       as carsim does.
       All 94 cars have a car-sim tune (GU-03), so the Rapier ray-cast fallback for tune-less cars is never used
       for game cars
-- [ ] GU-16 carsim interim choices: the axle
+- [x] GU-16 carsim interim choices (all resolved 2026-12-06): the axle
       anti-roll (FUN_0026C190) runs after the tyres. No caller was found: the only reference is the axle vtable
       slot 0x62550C (+0x14), no jal targets it, and no loop over the car's axle list (+0x28 / +0x2C) or load of
       car +0xF0 / +0xF4 calls slot +0x14 (only setup +0x0C, reset +0x10 and the destructor). Re-checked 2026-12-01: FUN_0026C190's address appears only at 0x62550C; no other vtable shares the axle's slots (0x26BDB8 / 0x26BE60 / 0x26BE10 occur once each); the slot +0x14 calls in the car-sim range 0x25D000–0x26E000 act on other components or refcounted objects; and every +0x14 call on an object loaded from +0xF0 / +0xF4 elsewhere is in UI code (0x34E800..0x37D294) or FUN_005BF380, which walks +0x130..+0xEC of an object whose vtable sits at 0x628968, not the car sim. So it never runs on
@@ -140,7 +140,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       left array with `whl_l%d` and a right array with `whl_r%d` bone records (0x1C bytes, bone index +8, position
       +0x10), and the skeletons name whl_l0 / whl_r0 front and whl_l1 / whl_r1 rear, so whl0 = left front, whl1 =
       right front, whl2 = left rear, whl3 = right rear, as carsim orders them; the player model's M+0x3824 /
-      +0x3844 stores themselves were not found)
+      +0x3844 need no store: they are two 8-pointer arrays in the car pack itself, relocated by the model fixup
+      FUN_003073B0 (each non-null entry += the pack base), so the left / right wheel records come straight from the data)
 - [x] GU-17 Arcade layer: ported turn assist, Spin180/Reverse180, brake-drift, drift thrust, airtime and the
       two-wheel lean (stunt button WEIGHT_XFER, controls.md §3), and air control (H: the player car's vtable is the
       wrapper's 0x6278F8, whose +0x38 returns the airtime car +0x154, so H runs with the stunt button held after
