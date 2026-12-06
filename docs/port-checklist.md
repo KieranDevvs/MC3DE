@@ -1519,7 +1519,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       open: channel selection, the race-over, garage and front-end lists)
 - [ ] A-07 Speech: crew/opponents/cops/tutorial voice-overs with subtitles (partial, 2026-12-06: the cop radio —
       the speech manager's cop pools, FUN_001BABF8's gaps and FUN_001B9B34's busy / timers / pending lines, raised by
-      the cop pursuit, `sound::Speech`; audio.md "Speech triggers")
+      the cop pursuit, `sound::Speech`; audio.md "Speech triggers"; and the pre-race chatter, event 7; interim: the
+      session mode DAT_00619E00 +0x24 ≠ 3 is taken as true and the Speech group's mix switch to 13 is not modelled)
 - [ ] A-08 Mixing/ducking rules, volume settings (music/sfx/speech), surround output (finding 2026-12-02: the sound manager
       FUN_00205EE0 builds named mix events (FUN_00209D30) driven by `tune/audio/mix/*.audeventdata` curves; the
       abilities start / end `InTheZone`, `Agro`, `Roar`; the events' files, curves, state machine and per-group

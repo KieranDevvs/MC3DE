@@ -1090,6 +1090,8 @@ pub mod speech_event {
     pub const ENTERING_PURSUIT: u8 = 0x29;
     pub const LOSES_PLAYER: u8 = 0x2A;
     pub const BARRICADE: u8 = 0x2B;
+    /// FUN_001BA000: the pre-race chatter (argument bit 0: a chopper among the cars, bit 1: a muscle car).
+    pub const PRERACE: u8 = 0x07;
 }
 
 /// The speech manager's cop part (FUN_001B89B0 object): the cop pools, the silence timers +0xF8 / +0xFC (0 at the
@@ -1098,6 +1100,8 @@ pub mod speech_event {
 struct Speech {
     root: PathBuf,
     pools: Vec<Playlist>,
+    /// FUN_001B8790: `prerace/chopper`, `prerace/muscle`, `prerace/generic` at +0xE8 / +0xEC / +0xF0.
+    prerace: [Playlist; 3],
     rand: GameRand,
     timers: [f32; 2],
     busy: bool,
@@ -1121,7 +1125,9 @@ impl Speech {
             })
             .collect();
         log::info!("speech: {} cop lines ({})", pools.iter().take(9).map(|p| p.songs.len()).sum::<usize>(), dir.display());
-        Speech { root: root.to_path_buf(), pools, rand: GameRand::shared(), timers: [0.0; 2], busy: false, responding: false, backup: None, current: None, loading: None }
+        let pre = |n: &str| Playlist::parse(&std::fs::read_to_string(root.join("tune").join("playlist").join("prerace").join(format!("{n}.play"))).unwrap_or_default());
+        let prerace = [pre("chopper"), pre("muscle"), pre("generic")];
+        Speech { root: root.to_path_buf(), pools, prerace, rand: GameRand::shared(), timers: [0.0; 2], busy: false, responding: false, backup: None, current: None, loading: None }
     }
 
     /// FUN_001BABF8(gap, priority, manager, pool, channel, index −1): nothing while busy (+0x100) or before the
@@ -1131,7 +1137,13 @@ impl Speech {
         if self.busy || self.timers[slot] <= gap {
             return false;
         }
-        let Some(list) = self.pools.get_mut(pool) else { return false };
+        let list = match pool {
+            100..=102 => &mut self.prerace[pool - 100],
+            _ => match self.pools.get_mut(pool) {
+                Some(l) => l,
+                None => return false,
+            },
+        };
         let Some(i) = list.pick(&mut self.rand) else { return false };
         let mut path = self.root.join("streams");
         for part in list.songs[i].split(['\\', '/']) {
@@ -1152,9 +1164,16 @@ impl Speech {
     /// FUN_001A4C18's cop cases (`heli` the event's last argument): 0x25 `detain` (gap 5 s), 0x26 `warning` (4 s),
     /// 0x27 `request_backup` (8 s; refused, it is kept for the update), 0x28 the responding flag, 0x29
     /// `entering_pursuit` (8 s), 0x2A `loses_player` (2 s), 0x2B `barricade` (4 s); channel 0.
-    fn event(&mut self, id: u8, heli: bool) {
+    fn event(&mut self, id: u8, arg: u32) {
+        let heli = arg != 0;
         let h = if heli { 9 } else { 0 };
         match id {
+            // FUN_001BA000 (outside network play and session mode 3, with AI cars): chopper, else muscle, else the
+            // generic chatter, gap −1 (only busy stops it). Its FUN_00205A20(manager, 1, 13), the Speech group's
+            // switch to mix 13, is not modelled.
+            speech_event::PRERACE => {
+                self.play(-1.0, if arg & 1 != 0 { 100 } else if arg & 2 != 0 { 101 } else { 102 }, 0);
+            }
             speech_event::DETAIN => {
                 self.play(5.0, 8, 0);
             }
@@ -1656,8 +1675,8 @@ impl GameAudio {
     }
 
     /// A speech event from the game (FUN_001A4660 → FUN_001A4C18; `speech_event`), `heli` its last argument.
-    pub fn speech_event(&mut self, id: u8, heli: bool) {
-        self.speech.event(id, heli);
+    pub fn speech_event(&mut self, id: u8, arg: u32) {
+        self.speech.event(id, arg);
     }
 
     pub fn update(&mut self, car: Option<CarSoundState>, dt: f32) {
@@ -1964,21 +1983,26 @@ mod tests {
         let one = |line: &str| Playlist::parse(&format!("num_songs: 1
 {line}
 "));
-        let mut sp = Speech { root: PathBuf::from("nowhere"), pools: (0..18).map(|_| one("speech/cops/x")).collect(), rand: GameRand::shared(), timers: [0.0; 2], busy: false, responding: false, backup: None, current: None, loading: None };
+        let mut sp = Speech { root: PathBuf::from("nowhere"), pools: (0..18).map(|_| one("speech/cops/x")).collect(), prerace: [one("a"), one("b"), one("c")], rand: GameRand::shared(), timers: [0.0; 2], busy: false, responding: false, backup: None, current: None, loading: None };
         // Silence shorter than the 4 s gap: the warning is refused, the backup call kept for later.
-        sp.event(speech_event::WARNING, false);
+        sp.event(speech_event::WARNING, 0);
         assert!(!sp.busy);
-        sp.event(speech_event::REQUEST_BACKUP, false);
+        sp.event(speech_event::REQUEST_BACKUP, 0);
         assert_eq!(sp.backup, Some(false));
         // After 9 s of silence the warning plays, the manager turns busy and the timer restarts.
         sp.backup = None;
         sp.timers = [9.0; 2];
-        sp.event(speech_event::WARNING, false);
+        sp.event(speech_event::WARNING, 0);
         assert!(sp.busy && sp.timers[0] == 0.0);
         // While busy nothing else starts; 0x28 only sets the responding flag.
-        sp.event(speech_event::DETAIN, false);
-        sp.event(speech_event::RESPONDING, true);
+        sp.event(speech_event::DETAIN, 0);
+        sp.event(speech_event::RESPONDING, 1);
         assert!(sp.responding && sp.loading.is_some());
+        // The pre-race chatter has gap −1: it plays at once when nothing else does.
+        sp.busy = false;
+        sp.timers = [0.0; 2];
+        sp.event(speech_event::PRERACE, 2);
+        assert!(sp.busy);
     }
 
 

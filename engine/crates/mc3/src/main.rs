@@ -548,7 +548,7 @@ struct Game {
     /// Collision-sound hits from the physics steps since the last sound update (`Car::impacts`).
     impacts: Vec<(f32, bool)>,
     /// Speech events the game raised since the sound last took them (FUN_001A4660: id, heli flag).
-    speech_events: Vec<(u8, bool)>,
+    speech_events: Vec<(u8, u32)>,
     /// E-04 render interpolation: the chassis pose and chase camera (position, direction) before the last physics
     /// step; rendering blends them with the current state by accumulator / step.
     prev_pose: Option<(Vec3, glam::Quat)>,
@@ -1188,6 +1188,18 @@ impl Game {
             }
             if let Some(r) = &race {
                 game.cop_immune = r.cop_immune.clone();
+                // The pre-race state's enter (FUN_003EDB50 → FUN_003DF4D8): without an intro cutscene, a race with a
+                // pre-race camera (+0x734) raises event 7, the pre-race chatter, for its cars' classes (the vehicle list
+                // DAT_0070E584: class 5 chopper, 4 muscle; bit 0 / 1 of the argument), when there are AI cars
+                // (FUN_003D9FE0: vehicles − players > 0). Interim: the session mode DAT_00619E00 +0x24 ≠ 3 is taken
+                // as true (0 at the front end, read live over PINE).
+                if game.cutscene.is_none() && game.pre_race_cam.is_some() && !game.opponents.is_empty() {
+                    let classes = std::fs::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
+                    let player = sound::vp_name(car_path);
+                    let all: Vec<Option<usize>> = std::iter::once(classes.get(&player).copied()).chain(game.opponents.iter().map(|o| o.class)).collect();
+                    let bits = u32::from(all.contains(&Some(5))) | u32::from(all.contains(&Some(4))) << 1;
+                    game.speech_events.push((sound::speech_event::PRERACE, bits));
+                }
             }
             game.car_scene = Some(car_scene);
             game.world = Some(world);
@@ -2159,7 +2171,7 @@ impl Game {
                     let cop::CopStep { drive: d, velocity: v, backup, place, speech } = ai.step(self.ai_graph.as_ref(), &me, &cop_cars, &near, 1, PHYSICS_DT, &mut || next(), &mut || next() as f32 * (1.0 / 32768.0), &mut self.cop_wanted, &cop_views, cop_index, &cop_world);
                     *seed = s.get();
                     cop_views[cop_index] = view(ai, &o.car);
-                    self.speech_events.extend(speech.into_iter().map(|e| (e, false)));
+                    self.speech_events.extend(speech.into_iter().map(|e| (e, 0)));
                     // FUN_00412B78 → FUN_00400E80, inside this cop's step: the other listed cops in order, not in state 1
                     // and within 1000 m of the target, are offered the record until 3 are on it.
                     if let Some((target, level)) = backup
@@ -2167,7 +2179,7 @@ impl Game {
                     {
                         // Event 0x27 (`request_backup`) for a player target, its heli flag "no caller" (0).
                         if target == cop::TargetId::Player {
-                            self.speech_events.push((cop::SPEECH_REQUEST_BACKUP, false));
+                            self.speech_events.push((cop::SPEECH_REQUEST_BACKUP, 0));
                         }
                         let mut on = 1;
                         for other in before.iter_mut().chain(after.iter_mut()) {
@@ -2185,7 +2197,7 @@ impl Game {
                                 on += 1;
                                 // FUN_00412BC0: a cop taking a player target raises 0x28 (`responding_to_call` pending).
                                 if !had && target == cop::TargetId::Player {
-                                    self.speech_events.push((cop::SPEECH_RESPONDING, true));
+                                    self.speech_events.push((cop::SPEECH_RESPONDING, 1));
                                 }
                                 if let Some(slot) = cop_slot[other.id] {
                                     cop_views[slot] = view(a, &other.car);
@@ -3340,8 +3352,8 @@ impl App {
                 let t = turbo_hud(c);
                 sound.slipstream_meter(t.value, t.ready, c.slipstream.is_some() && !t.burnout);
             }
-            for (id, heli) in std::mem::take(&mut self.game.speech_events) {
-                sound.speech_event(id, heli);
+            for (id, arg) in std::mem::take(&mut self.game.speech_events) {
+                sound.speech_event(id, arg);
             }
             sound.update(car, dt);
         }

@@ -638,7 +638,7 @@ id; each handler plays one pool with FUN_001BABF8 (whose first two arguments set
 
 | Event | Handler | Pool |
 |---|---|---|
-| 0x07 | FUN_001BA000 | class-dependent line |
+| 0x07 | FUN_001BA000 | pre-race chatter: only outside network play (FUN_004B7218), with the session mode DAT_00619E00 +0x24 ≠ 3 and AI cars (FUN_003D9FE0: vehicles − players > 0); `prerace/chopper` (+0xE8) when a car of the vehicle list DAT_0070E584 is class 5, else `prerace/muscle` (+0xEC) for class 4, else `prerace/generic` (+0xF0), gap −1; then FUN_00205A20(manager, 1, 13) switches the Speech group to mix 13. Raised by FUN_003DF4D8 from the pre-race state's enter FUN_003EDB50 (0x3EDBC0) when no intro cutscene runs and the race has a pre-race camera (+0x734) |
 | 0x1F | FUN_001BA428 | garage pool +0x28 (`win…`) |
 | 0x24 | FUN_001BA158 | pedestrian reaction: only when the player's speed is between 10 and 125 mph (DAT_00614504 / 08); pool +0x38 + 4 × (speed > 85 mph, DAT_0061450C) + 0x20 × (argument) |
 | 0x25 | FUN_001BA368 | cop `detain` (+0xB8) |
