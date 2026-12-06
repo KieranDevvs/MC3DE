@@ -144,6 +144,13 @@ car's matrix position (FUN_0051B808 → +0x34) and the racer records (race +0x98
   smaller); else more laps remaining (+0x14); else, laps equal, the unfinished one; else the larger distance remaining
   (+0x38: a behind only when larger). A racer not in the race gets 10. With DAT_00619B10 +0x24 the three teams are
   ranked by +0x5C4. Ported (`race::rank`, the player first, then the opponents).
+- Circuit lap FUN_003F24C0(time, race, racer) (traced 2026-12-06): with laps remaining (+0x14) ≥ 1: lap time +0x20 =
+  time − +0x18, best lap +0x24 = min (or the first). When the racer's split table (race +0x134C + racer · 0x50, one f32
+  per checkpoint, written as checkpoints are passed) is set (entry 0 > 0) and its best lap beats the best splits'
+  last entry (race +0x12FC [count − 1]) or FUN_0035CB18 holds: outside session mode 2 (DAT_00619B00) the best splits
+  become this lap's (the last entry = the best lap); in mode 2 the race is cut short (+0x664 −= remaining − 1,
+  remaining = 1). The split table is then cleared to −1, the one-player best lap race +0x12E4 = min with +0x24 (one
+  local player, DAT_0061B1E0 +0x28 = 1), and the base lap FUN_003F3608 runs. Not ported (the port keeps +0x24 only).
 - Lap FUN_003F3608 (base; circuit FUN_003F24C0, others FUN_003F7F30 / FUN_003F8980 wrap it): nothing when laps
   remaining (+0x14) < 1; lap time +0x20 = time − lap start (+0x18), remaining − 1, lap start = time, best lap
   +0x24 (−1 = none) kept; with laps left the lap progress resets (FUN_003D15B0: next 0, counts 0, both bit sets
