@@ -548,7 +548,7 @@ impl RoadGraph {
         let centre = w * cz + cx;
         let mut best = radius;
         let mut road: Option<u16> = None;
-        let mut cell = |c: i32, best: &mut f32, road: &mut Option<u16>| {
+        let cell = |c: i32, best: &mut f32, road: &mut Option<u16>| {
             if c < 0 || c >= total || c as usize >= r.cell_first.len() {
                 return;
             }
