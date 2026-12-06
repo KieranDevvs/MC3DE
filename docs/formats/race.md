@@ -309,6 +309,12 @@ FUN_003F7F30, +0x140 won FUN_003F83C8, +0xF0 FUN_003F84F0 (the next checkpoint),
   FUN_003F73A0's list is always empty (the constructor frees it again at once), so its 40 m prune does nothing;
   interim (GU-66): the physics instance's position (car +0x68 → +0x44) taken as one race update behind.
 
+The roam / hookman_cruise / follow class (0x6303A0) overrides only +0x8, +0x30 (FUN_003EC9F8), +0x3C
+(FUN_003EC9D8) and +0xEC (FUN_003ECA18), and those three just call the base race's FUN_003DEAB8 / FUN_003DE5C8 /
+FUN_003D2CF0 (the base vtable 0x62FCE8, FUN_003D1EB0); its slots past +0x13C are the race state's vtable 0x6304D8.
+So these three types have no race-class behaviour of their own; following a car and the hookman live elsewhere
+(traced 2026-12-06).
+
 Types 12 `survival`, 14 `keepaway` and 19 `last_man_out` build no race object (the switch has no case). The other
 constructors start from FUN_003D1EB0(race, type). The port's races run the checkpoint behaviour; the shipped `.rac`
 files use roam 9, find_hook 0, hookman_cruise 113, follow 40, the checkpoint types 466 + 12, capture_the_flag 71,
