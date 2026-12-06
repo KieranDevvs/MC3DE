@@ -316,6 +316,16 @@ past S, on S1 → S2. Signs against ±1 by +0x389 drop a circle; with both, the 
 twice: with `extend` 0 into temporaries (step 4 below), and with 1 into +0xB0 / +0xB4 / +0xB8 (a) and +0x9C / +0xA0 /
 +0xA4 (b). Ported (`spline::side_fits`, `wall_distance_radius`, `wall_radius`, `beyond_line`).
 
+Bend circle (corridor vt+0x5C, FUN_005AD728(corridor, &radius, &centre, &touch, pos, dir); the plan's +0x7C flag
+and +0x80 / +0x84 / +0x90): with A = O(current + 1) (O the edge without the +0x389 flag), when pos is on the turn
+side of A → O2 the wall fit on 3·A − 2·O2 → O2 (outputs kept even on failure); then over the next legs (up to five)
+the fits on Q → 3·P − 2·Q, blended into a found one by clamp((150 − |A − Q|)/100, 0, 1) when tighter, the centre then
+pos + r·(−dir.z, dir.x); on a leg the car is not on the turn side of, only the first leg with +0x390 clear and
+|+0x394| < 0.7 retries on 3·A − 2·S2 → S2. Next-edge arc (vt+0x60, FUN_005AF8A0, with the +0x7C flag and the +0x90
+point; the plan's +0x5F / +0x60 / +0x64): without the flag the circle through the next cell's S point (FUN_005B2BE0);
+with it the tightest segment fit along the S edge points from the current cell to the point's cell, the last cut at
+its position (FUN_005ADF28 / FUN_005AA7F8). Ported (`spline::bend_circle`, `next_edge_arc`).
+
 Per-frame flow (traced 2026-12-06):
 1. The navigator FUN_00408FE0(speed, AI tune +0x08, navigator, position, direction, vehicle, waypoints): on a new
    waypoint list (its byte +0 set) it clears +0xB08, sets +0x384 and rebuilds the corridor (FUN_00408F28,

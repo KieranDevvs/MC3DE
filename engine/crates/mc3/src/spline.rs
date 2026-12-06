@@ -231,6 +231,13 @@ pub fn wall_fit(a: V2, b: V2, pos: V2, dir: V2, side: bool, require_hit: bool) -
 /// `wall_fit` and the radius it leaves in its output: the tangent circle's radius stays written even when the
 /// circle through b then fails the fit (the caller reads that slot regardless, FUN_005ACCE8).
 pub fn wall_fit_written(a: V2, b: V2, pos: V2, dir: V2, side: bool, require_hit: bool) -> (Option<Fit>, Option<f32>) {
+    let (fit, left) = wall_fit_left(a, b, pos, dir, side, require_hit);
+    (fit, left.map(|f| f.radius))
+}
+
+/// `wall_fit` and everything it leaves in its outputs (centre, radius, touch): the tangent circle's stay written
+/// even when the circle through b then fails the fit.
+pub fn wall_fit_left(a: V2, b: V2, pos: V2, dir: V2, side: bool, require_hit: bool) -> (Option<Fit>, Option<Fit>) {
     let far = (pos.0 + dir.0 * 500.0, pos.1 + dir.1 * 500.0);
     let hit = if side { seg_hit(a, b, pos, far, true) } else { seg_hit(b, a, pos, far, true) };
     if !hit && require_hit {
@@ -248,7 +255,7 @@ pub fn wall_fit_written(a: V2, b: V2, pos: V2, dir: V2, side: bool, require_hit:
     };
     if let Some((c, r)) = circle_through(b, pos, dir, true) {
         if side == (0.0 < r) {
-            return (None, Some(fit.radius));
+            return (None, Some(fit));
         }
         if sign_differs(b, c, fit.radius) {
             fit = Fit { centre: c, radius: r, touch: b };
@@ -261,7 +268,7 @@ pub fn wall_fit_written(a: V2, b: V2, pos: V2, dir: V2, side: bool, require_hit:
             }
         }
     }
-    (Some(fit), Some(fit.radius))
+    (Some(fit), Some(fit))
 }
 
 /// FUN_0023A340 → FUN_0023A3A8: the distance from `q` to the line through `a` along `d` (x / z).
@@ -1146,6 +1153,116 @@ pub fn side_fits(cells: &[crate::corridor::Cell], current: usize, frame: &crate:
     (a, b)
 }
 
+/// Corridor vt+0x60 (FUN_005AF8A0(corridor, &radius, &centre, pos, dir, through, point)), S the +0x389-flagged edge:
+/// - without `through`: the circle through the next cell's S point tangent to the heading (FUN_005B2BE0, ahead
+///   only);
+/// - with it: from cell i = max(the segment nearest `point` (FUN_005A9260), current) and t = `point`'s position along
+///   it (FUN_005A93F8), the S edge points of cells current..=i (at most 12, FUN_005ADF28) and one more toward cell
+///   i + 1's at t; the tightest segment fit along that line (FUN_005AA7F8 → FUN_005AA640, flag +0x387, from
+///   ∓max: −1 · (+0x387 ? −1 : 1) · max).
+///
+/// Returns the circle (centre, signed radius) when found (the plan's +0x5F, +0x60 and +0x64).
+pub fn next_edge_arc(corridor: &crate::corridor::Corridor, current: usize, frame: &crate::corridor::Frame, pos: V2, dir: V2, through: Option<V2>) -> Option<SideFit> {
+    let cells = &corridor.cells;
+    let s_edge = |k: usize| if frame.first_inside { second(&cells[k]) } else { first(&cells[k]) };
+    let Some(point) = through else {
+        if cells.len() <= current + 1 {
+            return None;
+        }
+        return circle_through(s_edge(current + 1), pos, dir, true).map(|(c, r)| SideFit { centre: c, radius: r });
+    };
+    let i = corridor.nearest_segment([point.0, point.1]).map_or(current, |k| k.max(current));
+    let t = corridor.along(i, [point.0, point.1]);
+    let mut pts: Vec<V2> = (current..=i).take(12).map(s_edge).collect();
+    if pts.len() < 12 && i + 1 < cells.len() {
+        if let Some(&prev) = pts.last() {
+            let q = s_edge(i + 1);
+            pts.push((prev.0 + (q.0 - prev.0) * t, prev.1 + (q.1 - prev.1) * t));
+        }
+    }
+    let s = if frame.flipped { -1.0 } else { 1.0 };
+    let mut best = -s * f32::MAX;
+    let mut found = None;
+    for w in pts.windows(2) {
+        if let Some((fit, k)) = better_segment_fit(best, w[0], w[1], pos, dir, frame.flipped) {
+            best = k;
+            found = Some(fit.centre);
+        }
+    }
+    found.map(|c| SideFit { centre: c, radius: 1.0 / best })
+}
+
+/// Corridor vt+0x5C (FUN_005AD728(corridor, &radius, &centre, &touch, pos, dir)), O the edge without the +0x389
+/// flag, S the flagged one, A = O(current + 1): the circle around the coming bend on the O side.
+/// 1. When pos lies on the turn's side of A → O(current + 2) (left of it xor !+0x387): the wall fit (FUN_005B19D0, hit
+///    required, side !+0x387) on the wall from 3·A − 2·O2 to O2; its outputs stay even when it fails.
+/// 2. Then for the next legs j = 1 .. min(cells left − 2, 5) − 1 (Q = O(current + j + 1), P = O(current + j + 2)):
+///    - pos on the other side of Q → P (left xor +0x387 false): only for j = 1, with the turn after not the same way
+///      (+0x390 clear) and |+0x394| < 0.7, the wall fit on 3·A − 2·S2 → S2 replaces the radius and centre;
+///    - otherwise the wall fit on Q → 3·P − 2·Q: taken when nothing was found yet; else, when tighter than the
+///      found one, blended in by w = clamp((150 − |A − Q|) / 100, 0, 1) (the curvature and the touch point); the
+///      centre becomes pos + radius · (−dir.z, dir.x).
+///
+/// Returns the found flag (the plan's +0x7C) and the circle (+0x80 / +0x84 / +0x90).
+pub fn bend_circle(cells: &[crate::corridor::Cell], current: usize, frame: &crate::corridor::Frame, pos: V2, dir: V2) -> (bool, Arc) {
+    let o_edge = |k: usize| if frame.first_inside { first(&cells[k]) } else { second(&cells[k]) };
+    let s_edge = |k: usize| if frame.first_inside { second(&cells[k]) } else { first(&cells[k]) };
+    let mut arc = Arc { centre: (0.0, 0.0), radius: 0.0, touch: (0.0, 0.0) };
+    if cells.len() <= current + 2 {
+        return (false, arc);
+    }
+    let a = o_edge(current + 1);
+    let (s2, o2) = (s_edge(current + 2), o_edge(current + 2));
+    let three = |p: V2, q: V2| (3.0 * p.0 - 2.0 * q.0, 3.0 * p.1 - 2.0 * q.1);
+    let mut found = false;
+    if left_of(a, o2, pos) == frame.flipped {
+        let (fit, left) = wall_fit_left(three(a, o2), o2, pos, dir, !frame.flipped, true);
+        found = fit.is_some();
+        if let Some(f) = left {
+            arc = Arc { centre: f.centre, radius: f.radius, touch: f.touch };
+        }
+    }
+    let legs = (cells.len() - current).saturating_sub(2).min(5);
+    if legs < 2 {
+        return (found, arc);
+    }
+    let nl = {
+        let (x, z) = (-dir.1, dir.0);
+        let l = (x * x + z * z).sqrt();
+        if 0.0 < l { (x / l, z / l) } else { (0.0, 0.0) }
+    };
+    for j in 1..legs {
+        let (q, p) = (o_edge(current + j + 1), o_edge(current + j + 2));
+        let turn_side = left_of(q, p, pos) == frame.flipped;
+        if !turn_side {
+            if j == 1 && !frame.next_same && frame.next_cos.abs() < 0.7 {
+                if let Some(f) = wall_fit(three(a, s2), s2, pos, dir, !frame.flipped, true) {
+                    arc.radius = f.radius;
+                    arc.centre = f.centre;
+                }
+            }
+            continue;
+        }
+        let Some(f) = wall_fit(q, three(p, q), pos, dir, !frame.flipped, true) else { continue };
+        if !found {
+            arc.radius = f.radius;
+            arc.touch = f.touch;
+        } else {
+            if arc.radius.abs() <= f.radius.abs() {
+                continue;
+            }
+            let d = ((a.0 - q.0).powi(2) + (a.1 - q.1).powi(2)).sqrt();
+            let w = ((150.0 - d) / 100.0).min(1.0).max(0.0);
+            let k = 1.0 / arc.radius;
+            arc.radius = 1.0 / (k + (1.0 / f.radius - k) * w);
+            arc.touch = (arc.touch.0 + (f.touch.0 - arc.touch.0) * w, arc.touch.1 + (f.touch.1 - arc.touch.1) * w);
+        }
+        found = true;
+        arc.centre = (pos.0 + arc.radius * nl.0, pos.1 + arc.radius * nl.1);
+    }
+    (found, arc)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1308,6 +1425,26 @@ mod tests {
         assert!(!(a.is_some() && b.is_some()));
         // Too few cells left: nothing.
         assert_eq!(side_fits(&cells, 4, &frame, (5.0, 0.0), (1.0, 0.0), 20.0, true), (None, None));
+    }
+
+    #[test]
+    fn bend_circle_and_next_edge_arc_run_on_a_bend() {
+        use crate::corridor::{Cell, Corridor, Frame};
+        let mut cells: Vec<Cell> = (0..3).map(|i| Cell { left: [i as f32 * 20.0, -5.0], right: [i as f32 * 20.0, 5.0] }).collect();
+        cells.extend((1..6).map(|k| Cell { left: [45.0, k as f32 * 20.0], right: [35.0, k as f32 * 20.0] }));
+        let corridor = Corridor { cells: cells.clone(), ..Default::default() };
+        let frame = Frame::at(&cells, 0);
+        let (found, arc) = bend_circle(&cells, 0, &frame, (5.0, 0.0), (1.0, 0.0));
+        if found {
+            assert!(arc.radius.is_finite() && arc.radius != 0.0, "{arc:?}");
+        }
+        // Without a touch point: the circle through the next cell's S point (ahead of the car).
+        let r = next_edge_arc(&corridor, 0, &frame, (5.0, 0.0), (1.0, 0.0), None);
+        assert!(r.is_some());
+        // With one: the tightest fit along the S edge up to it.
+        let _ = next_edge_arc(&corridor, 0, &frame, (5.0, 0.0), (1.0, 0.0), Some((40.0, 20.0)));
+        // Too few cells: nothing.
+        assert!(!bend_circle(&cells, 6, &frame, (5.0, 0.0), (1.0, 0.0)).0);
     }
 
     #[test]
