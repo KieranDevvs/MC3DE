@@ -92,6 +92,28 @@ deformation ("deform by cpv info"), so drawing them faithfully needs the lit, de
 `ps2blend Cd Cs 0 As 0` parses (operands fall back to Cs / As when unmatched, FUN_002AFFE0) to (Cd − Cs)·As + Cs,
 and with the shells' vertex alpha (0 or 0.0039) and modulate As ≈ 0, so the body is drawn opaque (R-08).
 
+## Lamps (traced 2026-12-06)
+
+The pool set-up FUN_0021F98C looks the model's tags up (FUN_0021F888: the tag hash table at model +0x2A4 → +0x80, as
+FUN_00302418 for cars) and copies the bones' pose matrices (model +0x2A8 → +4, 0x40 bytes each, the first 0x30) into
+the pool: `glow_headlight0/1` → +0x3F0 (flag +0x570 bit 0), `glow_taillight0/1` → +0x450 (bit 1), `glow_side0` /
+`glow_side2` → +0x4B0 (bit 2, the left indicators), `glow_side1` / `glow_side3` → +0x510 (bit 3, the right ones), and
+`glow_coplight0..3` → +0x580 (0x30 each, count +0x680, bit 4), each turned about y (FUN_0023F0F8) by 0, π/2, π, 3π/2
+(DAT_00640260) and coloured by the bone name's suffix: `_r` (1, 0.1, 0.1, 1), `_y` (1, 1, 0.2, 1), else (0.3, 0.3, 1,
+1) (+0x640..). The car draw FUN_0022AEC8 (per car and view) emits them through the glow manager when the car is
+visible (bVar4: the frustum test FUN_0039C5C0 and, inside the fade range, the occluder test FUN_0039E8E0) and nearer
+than 500 m (queue flag 0x80, | 0x40 when the occluder test failed; mcGlow +0xAC = 1):
+- indicators: with car +0x152 bit 0, bit 1 the left pair, bit 2 the right pair, FUN_002560A8(DAT_00615814, …);
+- unless the car's +0xB4 → +4 → +0x82 is set: the tail lights +0x450 (bit 1), through FUN_00255868 (`m_tailLight…
+  Ambient`: colour 0 = star +0x240, colour 1 = glow +0x230 with alpha × +0xAC, sizes +0x1D8 / +0x1DC, +0xA8 0.01,
+  flags 3) or, with +0x152 bit 3 (braking), FUN_00255A38 (the brake ambient colours +0x290 / +0x280, sizes +0x1E0 /
+  +0x1E4, +0xA8 0.02), both directional at the car's matrix (car +0x40) × the light's;
+- the headlights +0x3F0 (bit 0) through FUN_00255640 with the car's headlight colour index +0x17A (0 with
+  probability 0.6, else 1..3; mcGlow +0x190 + 16·index, the manager's defaults: the files' `m_ambientHeadlightColors_<n>`
+  are not read), sizes `m_headLightStarSizeAmbient` / `…GlowSizeAmbient`;
+- the beacons (bit 4): FUN_00255458(1.0, 0, 0, 0, manager, light × Ry(clock · 15) × car, colour, 1, 3, flag).
+Not ported: the `va_` models' tag tables are not exported yet (the `.type` loader reads no tags).
+
 ## Traffic manager set-up (traced 2026-12-02)
 
 FUN_0021A9F8 builds the traffic manager:
