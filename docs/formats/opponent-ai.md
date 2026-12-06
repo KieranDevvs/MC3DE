@@ -202,7 +202,8 @@ action 9 below 10 m/s in certain cases).
 
 **Race route behaviour (1):** vt+0x1C = FUN_0040CB68 then FUN_0040E2B8. FUN_0040CB68 runs vt+0x34 (FUN_0040E1B8 →
 FUN_004198F0) and, unless done (+4), copies up to six waypoints (+0x18, 0x24 bytes each, count +0x14; plus the
-last passed one +0x118 when +0x114 is set) into the path's list +0xA0 (count +0x28, entries from +0x2C) with speed
+last passed one +0x118 when +0x114 is set; each advance FUN_00419C30 copies the window's first waypoint to
++0x118, sets +0x114 = 1 and stamps +0x13C with the clock; the reset at 0x41913C clears +0x114) into the path's list +0xA0 (count +0x28, entries from +0x2C) with speed
 scale 1. FUN_004198F0 drops reached waypoints from the front (FUN_00419C30; reached when within the waypoint's
 radius +0x10 in x / z, or for the first when the car passed the segment to the second, FUN_0023A648) and refills the
 window up to seven from the route planner +0x10 (FUN_00419368 → FUN_0041A8E0, then planner vt+0x10). FUN_0040E2B8
