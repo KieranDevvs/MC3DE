@@ -104,6 +104,12 @@ struct Car {
     last: f32,
     /// A lane change in progress (+0x158 = 2 / 3).
     lane: Option<LaneChange>,
+    /// The lamps' state (traffic.md "Lamps", FUN_00226650): +0x154 frames braking in a row (≤ 8), +0x152 bits (0 the
+    /// indicator blink, 1 / 2 left / right, 3 braking for 8 frames), +0x153 the blink counter, +0x17A the headlight tint.
+    brake_frames: u8,
+    signal: u8,
+    blink: u8,
+    tint: u8,
 }
 
 /// FUN_0022A590's transition: a cubic from the car's point to the new edge's point at `target_t`
@@ -118,6 +124,8 @@ struct LaneChange {
     target_t: f32,
     /// Progress along the transition (+0xFC while changing).
     s: f32,
+    /// +0x158 = 2 (left) rather than 3 (right).
+    left: bool,
 }
 
 impl LaneChange {
@@ -135,7 +143,7 @@ impl LaneChange {
         let t1 = t1 * len;
         let a = (p0 + p0 - (p1 + p1)) + t0 + t1;
         let b = (p0 * -3.0 + p1 * 3.0 - (t0 + t0)) - t1;
-        LaneChange { p0, a, b, c: t0, len, target_t: 0.0, s: 0.0 }
+        LaneChange { p0, a, b, c: t0, len, target_t: 0.0, s: 0.0, left: false }
     }
 
     fn point(&self, s: f32) -> Vec3 {
@@ -414,6 +422,7 @@ impl CityTraffic {
         let p1 = self.graph.edge_point(lane, target);
         let mut change = LaneChange::new(here, h, p1, self.tangent(lane, target));
         change.target_t = target;
+        change.left = 0.0 < angle;
         let old = c.edge as usize;
         self.detach(i, old as u16);
         self.attach(i, lane);
@@ -686,8 +695,14 @@ impl CityTraffic {
         let m = &self.models[pool];
         let Some(slot) = (m.first_slot..m.first_slot + m.size).find(|&i| !self.cars[i].active) else { return false };
         let Some(next) = self.next_edge(edge) else { return false };
+        // +0x17A: tint 0 with probability 0.6, else 1 + rand % 3 (both from the shared rand DAT_006D5558).
+        let mut rand = crate::sound::GameRand::shared();
+        let tint = if (rand.next() as f32) * 3.0517578e-05 < 0.6 { 0 } else { (rand.next() % 3) as u8 + 1 };
         let c = &mut self.cars[slot];
         c.active = true;
+        c.tint = tint;
+        c.brake_frames = 0;
+        c.signal = 0;
         c.edge = edge;
         c.next = Some(next);
         c.t = t;
@@ -836,6 +851,29 @@ impl CityTraffic {
             self.cruise(i, dt);
         }
         self.advance(i, dt);
+        self.lamp_state(i, braking, dt);
+    }
+
+    /// FUN_00226650(car, braking): +0x154 counts the frames braking in a row up to 8 (0 when not braking) and bit 3 of
+    /// +0x152 is set at 8; bits 1 / 2 follow the lane change (+0x158 = 2 / 3); while changing lanes the blink counter
+    /// +0x153 adds DAT_006157C8 = (int)(dt · 750) (FUN_0021C4A0) and bit 0 toggles each time it wraps (FUN_0021DBC8).
+    fn lamp_state(&mut self, i: usize, braking: bool, dt: f32) {
+        let c = &mut self.cars[i];
+        c.brake_frames = if braking { (c.brake_frames + 1).min(8) } else { 0 };
+        let side = c.lane.map(|l| if l.left { 2u8 } else { 4 });
+        c.signal = (c.signal & 1) | if c.brake_frames == 8 { 8 } else { 0 } | side.unwrap_or(0);
+        if side.is_some() {
+            let n = c.blink as i32 + (dt * 750.0) as i32;
+            c.blink = n as u8;
+            if 0xFF < n {
+                c.signal ^= 1;
+            }
+        }
+    }
+
+    /// The active cars' lamps: (model, world matrix, +0x152 bits, +0x17A tint).
+    pub fn lamp_cars(&self) -> Vec<(usize, Mat4, u8, u8)> {
+        self.cars.iter().filter(|c| c.active).map(|c| (c.pool, basis(c.heading, c.position), c.signal, c.tint)).collect()
     }
 
     /// FUN_00226730: the look-ahead point s = max(5, 0.625 v) ahead. Within the edge it is the curve point plus s along

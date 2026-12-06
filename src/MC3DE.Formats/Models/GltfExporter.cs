@@ -185,9 +185,10 @@ public static class GltfExporter
             ["accessors"] = accessors,
             ["extras"] = new JsonObject { ["source"] = model.TypePath, ["warnings"] = new JsonArray(model.Warnings.Select(w => (JsonNode)w).ToArray()) },
         };
-        if (model.SpawnShift is float shift)
+        if (model.SpawnShift is not null || model.Exhausts is { Count: > 0 })
         {
-            var mc3 = new JsonObject { ["spawnShift"] = shift };
+            var mc3 = new JsonObject();
+            if (model.SpawnShift is float shift) mc3["spawnShift"] = shift;
             if (model.DrivingRumble is { } r) mc3["drivingRumble"] = new JsonArray(r.Select(v => (JsonNode)v).ToArray());
             if (model.LodRule is { } lr) mc3["lodRule"] = new JsonArray(lr.Select(v => (JsonNode)v).ToArray());
             // Exhaust outlets: tag → rows x, y, z then position (12 floats, car space).

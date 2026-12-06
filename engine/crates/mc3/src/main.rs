@@ -621,6 +621,8 @@ struct Game {
     /// The player car's light groups for their road reflections (FUN_00310BE8 → FUN_00255CD8), the
     /// `fxltglow_dry_weather` texture and its additive layer.
     car_lights: Option<glow::CarLights>,
+    /// The traffic models' lamps (FUN_0021F98C), per traffic model.
+    traffic_lamps: Vec<glow::TrafficLamps>,
     /// The car's headlight colour (lights +0xC0, FUN_0030FC08: `m_hasXenonHeadlights` of its `default.mccarcustom`).
     head_color: glam::Vec4,
     /// The car draw object's +0x13E: HEADLIGHTS held last frame (FUN_002F7608's press test).
@@ -739,6 +741,7 @@ impl Game {
             glow_layers: None,
             car_lights: None,
             head_color: glow::headlight_color(false),
+            traffic_lamps: Vec::new(),
             headlights_held: false,
             reflection_texture: None,
             reflection_layer: None,
@@ -873,6 +876,7 @@ impl Game {
         if let Some((city, time, weather)) = game.variant.clone() {
             game.trains = game.load_trains(&city);
             game.traffic = game.load_traffic(&city, &time);
+            game.traffic_lamps = game.traffic.iter().flat_map(|t| &t.models).map(|m| glow::TrafficLamps::new(&m.scene.exhaust)).collect();
             game.reflectors = game.load_reflectors(&city).map(|(f, s)| (f, s, None));
             game.load_debris(&city, &time, &weather);
         }
@@ -1342,6 +1346,7 @@ impl Game {
             }
         }
         self.traffic = self.load_traffic(city, time);
+        self.traffic_lamps = self.traffic.iter().flat_map(|t| &t.models).map(|m| glow::TrafficLamps::new(&m.scene.exhaust)).collect();
         self.upload_traffic(renderer, device, queue);
         if city_changed && self.world.is_some() {
             // The bodies go with the old world.
@@ -2318,6 +2323,23 @@ impl Game {
                 let (far, entry) = glow::queue(&rec, 300.0, tan_half);
                 glow_far.extend(far);
                 glow_entries.extend(entry);
+            }
+        }
+        // The traffic cars' lamps (FUN_0022AEC8, within 500 m; the visibility / occluder gate is not ported).
+        if let (Some(lamp), Some(t)) = (self.env.and_then(|e| e.lamps), &self.traffic) {
+            let eye = view.inverse().w_axis.truncate();
+            for (pool, world, signal, tint) in t.lamp_cars() {
+                if 500.0 <= world.w_axis.truncate().distance(eye) {
+                    continue;
+                }
+                let Some(lamps) = self.traffic_lamps.get(pool) else { continue };
+                for (mut rec, cut) in lamps.lamps(world, signal, tint, self.clock, &lamp) {
+                    rec.distance = rec.position.distance(eye);
+                    glow::face(&mut rec, eye, cut);
+                    let (far, entry) = glow::queue(&rec, 300.0, tan_half);
+                    glow_far.extend(far);
+                    glow_entries.extend(entry);
+                }
             }
         }
         // The opponents' lamps (not the local player's car: the `…Opponent` alphas and sizes, no flag 0x20).

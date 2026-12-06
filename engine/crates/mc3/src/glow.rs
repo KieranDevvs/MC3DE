@@ -325,6 +325,7 @@ mod tests {
             tail_star_color: Vec4::new(1.0, 0.2, 0.2, 0.37), tail_glow_color: Vec4::new(1.0, 0.2, 0.2, 0.37),
             brake_star_color: Vec4::new(1.0, 0.3, 0.2, 0.6), brake_glow_color: Vec4::new(1.0, 0.2, 0.2, 0.9),
             opp_tail_star: 0.3, opp_tail_glow: 0.4, opp_brake_star: 1.1, opp_brake_glow: 0.7, opp_alpha: [0.92, 0.67, 0.9, 0.56],
+            ..Default::default()
         };
         let recs = l.lamps(glam::Mat4::IDENTITY, headlight_color(true), &lamp, true);
         // Headlight: the xenon colour × m_headLightColor, alpha × fadeA; star 1.3, soft 1.18 · 0.85; flags 7 | 0x20.
@@ -368,6 +369,7 @@ mod tests {
             fov: 0.4, head_star: 1.3, head_glow: 1.18, head_color: Vec4::ONE, tail_star: 0.0, tail_glow: 0.0, brake_star: 0.0, brake_glow: 0.0,
             tail_star_color: Vec4::ONE, tail_glow_color: Vec4::ONE, brake_star_color: Vec4::ONE, brake_glow_color: Vec4::ONE,
             opp_tail_star: 0.0, opp_tail_glow: 0.0, opp_brake_star: 0.0, opp_brake_glow: 0.0, opp_alpha: [1.0; 4],
+            ..Default::default()
         };
         let recs = l.lamps(glam::Mat4::IDENTITY, Vec4::ONE, &lamp, false);
         // Beacons: flags 0x27, sizes 1, their colours, the z row turned by the spin about y.
@@ -377,6 +379,47 @@ mod tests {
         assert!((beacons[0].0.z_row.x - l.spin.sin()).abs() < 1e-5);
         // The left high-beam half flashes (level 1); the right one is dark.
         assert_eq!(recs.iter().filter(|(r, _)| r.flags == 7 && r.position.z < -1.0).count(), 1);
+    }
+
+    #[test]
+    fn traffic_lamps_follow_the_flags() {
+        let t = |n: &str, at: [f32; 3], z: f32| (n.to_string(), [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, z, at[0], at[1], at[2]]);
+        let tags = vec![
+            t("glow_headlight0", [-0.7, 1.1, -2.6], 1.0),
+            t("glow_taillight0", [-1.0, 0.6, 3.5], -1.0),
+            t("glow_side0", [-1.0, 0.6, 3.4], -1.0),
+            t("glow_side1", [1.0, 0.6, 3.4], -1.0),
+            t("glow_coplight0", [0.0, 2.0, 0.0], 1.0),
+            t("glow_coplight0_r", [0.0, 2.0, 0.0], 1.0),
+            t("glow_coplight1", [0.3, 2.0, 0.0], 1.0),
+        ];
+        let l = TrafficLamps::new(&tags);
+        assert_eq!((l.head.len(), l.tail.len(), l.left.len(), l.right.len(), l.beacons.len()), (1, 1, 1, 1, 2));
+        assert_eq!(l.beacons[0].2, Vec4::new(1.0, 0.1, 0.1, 1.0));
+        assert_eq!(l.beacons[1].2, Vec4::new(0.3, 0.3, 1.0, 1.0));
+        let lamp = LampTune {
+            fov: 0.4, amb_head: (0.95, 0.8), amb_tail: (0.67, 0.55), amb_brake: (0.8, 0.9),
+            amb_tail_glow: Vec4::new(1.0, 0.2, 0.2, 0.92), amb_tail_star: Vec4::new(1.0, 0.2, 0.2, 0.67),
+            amb_brake_glow: Vec4::new(1.0, 0.2, 0.2, 0.77), amb_brake_star: Vec4::new(1.0, 0.3, 0.2, 0.56),
+            ..Default::default()
+        };
+        // No flags: tail, head (tint 1) and the two beacons; no indicators.
+        let r = l.lamps(glam::Mat4::IDENTITY, 0, 1, 0.0, &lamp);
+        assert_eq!(r.len(), 4);
+        let head = r.iter().find(|(x, _)| x.position.z < -2.0).unwrap();
+        assert_eq!((head.0.colors[0], head.1), (Vec4::new(0.69, 0.69, 1.0, 1.0), 0.4));
+        assert!((head.0.star_size - 0.95 * 0.75).abs() < 1e-6);
+        // Braking (bit 3) swaps the tail for the brake values; the blink with bit 2 lights the right indicator.
+        let r = l.lamps(glam::Mat4::IDENTITY, 8 | 1 | 4, 0, 0.0, &lamp);
+        let tail = r.iter().find(|(x, _)| x.flags == 3 && x.position.z > 3.45).unwrap().0;
+        assert_eq!((tail.colors[0], tail.star_size, tail.second), (lamp.amb_brake_star, 0.9, 0.02));
+        let ind: Vec<_> = r.iter().filter(|(x, _)| (x.star_size - 0.35).abs() < 1e-6).collect();
+        assert_eq!(ind.len(), 1);
+        assert!(ind[0].0.position.x > 0.0);
+        // The beacons turn by clock·15 plus their base k·π/2.
+        let r = l.lamps(glam::Mat4::IDENTITY, 0, 0, 0.1, &lamp);
+        let b1 = r.iter().filter(|(x, _)| x.colors[3] == Vec4::new(0.3, 0.3, 1.0, 1.0)).next().unwrap().0;
+        assert!((b1.z_row.x - (std::f32::consts::FRAC_PI_2 + 1.5).sin()).abs() < 1e-5);
     }
 
     #[test]
@@ -390,7 +433,7 @@ mod tests {
 }
 
 /// The car-light fields of the variant's `.mcglow` (mcGlow, glow.md "Sun and car-light glows").
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct LampTune {
     /// `sm_fov` +0x2B0: the directional facing cut.
     pub fov: f32,
@@ -411,6 +454,15 @@ pub struct LampTune {
     pub opp_brake_star: f32,
     pub opp_brake_glow: f32,
     pub opp_alpha: [f32; 4],
+    /// The traffic (`…Ambient`) values: head star / glow sizes +0x1D0 / +0x1D4, tail glow / star +0x1D8 / +0x1DC, brake
+    /// glow / star +0x1E0 / +0x1E4, and the tail / brake glow and star colours +0x230 / +0x240 / +0x280 / +0x290.
+    pub amb_head: (f32, f32),
+    pub amb_tail: (f32, f32),
+    pub amb_brake: (f32, f32),
+    pub amb_tail_glow: Vec4,
+    pub amb_tail_star: Vec4,
+    pub amb_brake_glow: Vec4,
+    pub amb_brake_star: Vec4,
 }
 
 impl LampTune {
@@ -443,6 +495,13 @@ impl LampTune {
                 t.f32("m_brakeLightGlowAlphaOpponent", 1.0),
                 t.f32("m_brakeLightStarAlphaOpponent", 1.0),
             ],
+            amb_head: (t.f32("m_headLightStarSizeAmbient", 0.0), t.f32("m_headLightGlowSizeAmbient", 0.0)),
+            amb_tail: (t.f32("m_tailLightGlowSizeAmbient", 0.0), t.f32("m_tailLightStarSizeAmbient", 0.0)),
+            amb_brake: (t.f32("m_brakeLightGlowSizeAmbient", 0.0), t.f32("m_brakeLightStarSizeAmbient", 0.0)),
+            amb_tail_glow: v("m_tailLightGlowColorAmbient"),
+            amb_tail_star: v("m_tailLightStarColorAmbient"),
+            amb_brake_glow: v("m_brakeLightGlowColorAmbient"),
+            amb_brake_star: v("m_brakeLightStarColorAmbient"),
         }
     }
 }
@@ -454,6 +513,102 @@ const SIDE_COLORS: [Vec4; 3] = [Vec4::new(1.0, 1.0, 0.2, 1.0), Vec4::new(1.0, 0.
 /// The cop-light colours (DAT_006BEC40.., FUN_0030EF58) by the bone name's suffix: none (1, 1, 0.2), `_r` (1, 0.1,
 /// 0.1), `_w` (0.7, 0.7, 1), `_b` (0.3, 0.3, 1).
 const COP_COLORS: [Vec4; 4] = [Vec4::new(1.0, 1.0, 0.2, 1.0), Vec4::new(1.0, 0.1, 0.1, 1.0), Vec4::new(0.7, 0.7, 1.0, 1.0), Vec4::new(0.3, 0.3, 1.0, 1.0)];
+
+/// The traffic headlight tints mcGlow +0x190 + 16 · index (the manager constructor FUN_0024CE10; the `.mcglow`
+/// files' `m_ambientHeadlightColors_<n>` are not read).
+const TRAFFIC_TINTS: [Vec4; 4] = [Vec4::new(1.0, 0.9, 0.85, 1.0), Vec4::new(0.69, 0.69, 1.0, 1.0), Vec4::new(0.55, 0.55, 0.42, 1.0), Vec4::ONE];
+
+/// A traffic model's lamps (FUN_0021F98C, traffic.md "Lamps"): the tag frames of `glow_headlight0/1` (+0x3F0),
+/// `glow_taillight0/1` (+0x450), the left indicators `glow_side0` / `glow_side2` (+0x4B0), the right ones `glow_side1`
+/// / `glow_side3` (+0x510) and the beacons `glow_coplight0..3` (+0x580) with their base turn k·π/2 and colour.
+#[derive(Clone, Debug, Default)]
+pub struct TrafficLamps {
+    pub head: Vec<[f32; 12]>,
+    pub tail: Vec<[f32; 12]>,
+    pub left: Vec<[f32; 12]>,
+    pub right: Vec<[f32; 12]>,
+    pub beacons: Vec<([f32; 12], f32, Vec4)>,
+}
+
+/// The rows of `m` turned about its own y by `angle` (FUN_0023F0F8).
+fn turn_y(m: &[f32; 12], angle: f32) -> [f32; 12] {
+    let (s, c) = angle.sin_cos();
+    let (x, z) = (Vec3::new(m[0], m[1], m[2]), Vec3::new(m[6], m[7], m[8]));
+    let (x2, z2) = (x * c - z * s, x * s + z * c);
+    [x2.x, x2.y, x2.z, m[3], m[4], m[5], z2.x, z2.y, z2.z, m[9], m[10], m[11]]
+}
+
+impl TrafficLamps {
+    pub fn new(tags: &[(String, [f32; 12])]) -> TrafficLamps {
+        let find = |n: &str| tags.iter().find(|(t, _)| t == n).map(|(_, m)| *m);
+        let pick = |names: &[&str]| names.iter().filter_map(|n| find(n)).collect::<Vec<_>>();
+        let beacons = (0..4)
+            .filter_map(|k| {
+                let n = format!("glow_coplight{k}");
+                let m = find(&n)?;
+                // The bone name's suffix: `_r` (1, 0.1, 0.1), `_y` (1, 1, 0.2), else (0.3, 0.3, 1).
+                let has = |s: &str| tags.iter().any(|(t, _)| *t == format!("{n}{s}"));
+                let col = if has("_r") { Vec4::new(1.0, 0.1, 0.1, 1.0) } else if has("_y") { Vec4::new(1.0, 1.0, 0.2, 1.0) } else { Vec4::new(0.3, 0.3, 1.0, 1.0) };
+                Some((m, k as f32 * std::f32::consts::FRAC_PI_2, col))
+            })
+            .collect();
+        TrafficLamps {
+            head: pick(&["glow_headlight0", "glow_headlight1"]),
+            tail: pick(&["glow_taillight0", "glow_taillight1"]),
+            left: pick(&["glow_side0", "glow_side2"]),
+            right: pick(&["glow_side1", "glow_side3"]),
+            beacons,
+        }
+    }
+
+    /// FUN_0022AEC8's emitters for one car (mcGlow +0xAC = 1 within 500 m): `signal` = car +0x152, `tint` = +0x17A,
+    /// `clock` = DAT_0070E524.
+    /// - indicators (bit 0 with bit 1 / 2; FUN_002560A8): colour DAT_006B9D50 = (0.8, 0.6, 0.1, 1), sizes 0.35
+    ///   (DAT_00615814), flags 7, the file's facing cut;
+    /// - tail lights (FUN_00255868; brake lights FUN_00255A38 with bit 3): colour 0 the ambient star colour, colour 1
+    ///   the glow colour, sizes the ambient star / glow sizes, +0xA8 0.01 / 0.02, flags 3, the file's cut;
+    /// - headlights (FUN_00255640): the tint (+0x190 + 16·tint), sizes the ambient head sizes × 0.75, +0xA8 0.04, flags
+    ///   7, cut 0.4;
+    /// - beacons (FUN_00255458(1.0, …, 1, 3, …)): the light turned by clock · 15 about its y, sizes 1, flags 3.
+    /// All directional.
+    pub fn lamps(&self, car: glam::Mat4, signal: u8, tint: u8, clock: f32, lamp: &LampTune) -> Vec<(Record, f32)> {
+        let rec = |m: &[f32; 12], c0: Vec4, c1: Vec4, star: f32, soft: f32, second: f32, flags: u8| Record {
+            colors: [c0, c1, Vec4::ONE, Vec4::ONE],
+            position: car.transform_point3(Vec3::new(m[9], m[10], m[11])),
+            star_size: star,
+            soft_size: soft,
+            intensity: 1.0,
+            flags,
+            second,
+            z_row: car.transform_vector3(Vec3::new(m[6], m[7], m[8])).normalize_or_zero(),
+            directional: true,
+            ..Default::default()
+        };
+        let mut out = Vec::new();
+        if signal & 1 != 0 {
+            let amber = Vec4::new(0.8, 0.6, 0.1, 1.0);
+            for (bit, lights) in [(2, &self.left), (4, &self.right)] {
+                if signal & bit != 0 {
+                    out.extend(lights.iter().map(|m| (rec(m, amber, amber, 0.35, 0.35, 0.02, 7), lamp.fov)));
+                }
+            }
+        }
+        let (glow, star, (gs, ss), second) = if signal & 8 != 0 {
+            (lamp.amb_brake_glow, lamp.amb_brake_star, lamp.amb_brake, 0.02)
+        } else {
+            (lamp.amb_tail_glow, lamp.amb_tail_star, lamp.amb_tail, 0.01)
+        };
+        out.extend(self.tail.iter().map(|m| (rec(m, star, glow, ss, gs, second, 3), lamp.fov)));
+        let c = TRAFFIC_TINTS[tint as usize % 4];
+        out.extend(self.head.iter().map(|m| (rec(m, c, c, lamp.amb_head.0 * 0.75, lamp.amb_head.1 * 0.75, 0.04, 7), 0.4)));
+        for (m, base, col) in &self.beacons {
+            let mut r = rec(&turn_y(m, base + clock * 15.0), *col, *col, 1.0, 1.0, 0.02, 3);
+            r.colors[3] = *col;
+            out.push((r, lamp.fov));
+        }
+        out
+    }
+}
 
 /// The headlight colours the lights constructor sets: +0x10 (1, 0.9, 0.8, 1) and +0x20 (0.84, 0.84, 1, 1) with
 /// `m_hasXenonHeadlights` (customisation +0x11ED; `default.mccarcustom`); FUN_0030FC08 copies one to +0xC0.

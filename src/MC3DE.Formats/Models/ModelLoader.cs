@@ -190,7 +190,22 @@ public sealed class ModelLoader
                     parts.Add(new ModelPart(meshPath, new Mesh { Vertices = mesh.Vertices, Materials = g.Select(k => mesh.Materials[k]).ToList() },
                         transform, g.Select(k => textures[k]).ToList(), g.Key));
         }
-        return new Model(typePath, type, level.Name, parts, warnings);
+        // The `glow_*` bone tags (the traffic models' lamps, FUN_0021F98C), as locators at the bones' rest transforms; a
+        // bone whose name ends in a one-letter suffix (`coplight0_r`) also goes out as `<tag>_<letter>` (the colour test
+        // reads the bone name's last two characters).
+        Dictionary<string, Matrix4x4>? glows = null;
+        if (skel is not null)
+        {
+            foreach (var (tag, bone) in type.BoneTags.Where(t => t.Key.StartsWith("glow_") && t.Value >= 0 && t.Value < skel.Bones.Count))
+            {
+                glows ??= new();
+                var m = skel.WorldTransform(bone);
+                glows[tag] = m;
+                string name = skel.Bones[bone].Name;
+                if (name.Length >= 2 && name[^2] == '_' && char.IsLetter(name[^1])) glows[tag + name[^2..]] = m;
+            }
+        }
+        return new Model(typePath, type, level.Name, parts, warnings) { Exhausts = glows };
     }
 
     private readonly Dictionary<string, TemplateStates?> _templateStates = new(StringComparer.OrdinalIgnoreCase);

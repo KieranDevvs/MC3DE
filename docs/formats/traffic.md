@@ -112,7 +112,18 @@ than 500 m (queue flag 0x80, | 0x40 when the occluder test failed; mcGlow +0xAC 
   probability 0.6, else 1..3; mcGlow +0x190 + 16·index, the manager's defaults: the files' `m_ambientHeadlightColors_<n>`
   are not read), sizes `m_headLightStarSizeAmbient` / `…GlowSizeAmbient`;
 - the beacons (bit 4): FUN_00255458(1.0, 0, 0, 0, manager, light × Ry(clock · 15) × car, colour, 1, 3, flag).
-Not ported: the `va_` models' tag tables are not exported yet (the `.type` loader reads no tags).
+Details (2026-12-06): the indicators FUN_002560A8 take colour DAT_006B9D50 = (0.8, 0.6, 0.1, 1) (set at the traffic
+init 0x22DBE0) and size DAT_00615814 = 0.35; the headlight tints at mcGlow +0x190 are the manager constructor's (1,
+0.9, 0.85), (0.69, 0.69, 1), (0.55, 0.55, 0.42), (1, 1, 1), with sizes × 0.75, +0xA8 0.04 and the facing cut 0.4; the
+tail / brake records use +0xA8 0.01 / 0.02. **+0x152** (FUN_00226650(car, braking), from the driving step with the
+braking flag of FUN_00225750): +0x154 counts the frames braking in a row up to 8 and bit 3 is set at 8; bits 1 / 2
+follow the lane change (+0x158 = 2 / 3); while changing lanes the blink counter +0x153 adds DAT_006157C8 = (int)(frame
+dt · 750) (FUN_0021C4A0) and bit 0 toggles each time it passes 255 (FUN_0021DBC8). FUN_00226BD0 sets bits 1 and 2
+(hazards, the same blink) for a car whose damage +0x157 reached 127 and whose update level is below 4. The `.type`
+models' tags are their `bonetag` block (bone index into the `.skel`); the exporter writes the `glow_*` ones under
+`extras.mc3.exhaust` with a `<tag>_<letter>` key for a suffixed bone name. Ported (`glow::TrafficLamps`,
+`CityTraffic::lamp_cars`, `traffic.rs` lamp state); not ported: the visibility / occluder gate (the port draws every car
+within 500 m), the hazards (the traffic damage +0x157 is not ported) and the +0xB4 → +4 → +0x82 skip.
 
 ## Traffic manager set-up (traced 2026-12-02)
 
