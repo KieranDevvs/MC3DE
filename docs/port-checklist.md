@@ -499,7 +499,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       apply, the wall penalty is ported (corridor vt+0x18 FUN_005AB230 / FUN_005B14B8,
       `spline::corridor_wall_distance`, 2026-12-06), the racer heading
       +0xEC is ported (`avoid::racer_heading`, 2026-12-06), and a time slot the sweep did not write is 0;
-      the stuck reaction FUN_003FD3F0 is the powerup use, idle without powerups or blocked test (FUN_00403938); no +0xD4 / +0xD8 speed scale; stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
+      the stuck reaction FUN_003FD3F0 is the powerup use, idle without powerups; the remaining Bucktown stalls
+      (diagnosed 2026-12-06 over 11000 frames, 22 respawns) are racers hitting fixed sidewalk trees
+      (`a_prop_alpha_tree_01x` / `_02x` 2–3 m from the stall points (−580, 363), (−468, 476), (−165, −38), (−614,
+      −111)) and something solid on the straight at (−599, −479) (no prop within 9 m; street lights 9 / 13 m off):
+      props are not grid members in the game, so the cause is the racers' line (the route's lateral placement or the
+      corridor), not the avoidance or blocked test (FUN_00403938); no +0xD4 / +0xD8 speed scale; stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
       first waypoint (−507, 437) from about 100 m away fail the turn near (−580, 365), spin at full lock and miss the
       ~9 s timeout, 0.09 s per metre), which the ported stall respawn (FUN_0040E2B8 /
       FUN_004193F0) resolves out of the player's sight (placed by FUN_002DD2B8, `Car::place_on_ground`, through FUN_003FC5B0, which
