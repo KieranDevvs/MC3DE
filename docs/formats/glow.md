@@ -225,8 +225,9 @@ player index):
   +0x70 = `m_headLightStarSize`, soft +0x74 = `m_headLightGlowSize` · 0.85, +0xA8 0.03, directional, flags 7 (0x27
   local), with mcGlow +0x2B0 = 0.4 and DAT_00615B14 = 300 around the calls; fog lights +0x170 (white × fadeA) through
   FUN_00254998: the same with star · 0.5, soft · 0.4, +0xA8 0.04. With the cop lights on the left / right high-beam
-  halves (+0x40 / +0x44) flash with +0x38 / +0x3C and the groups +0x3A0 / +0x3D0 draw with their own colours (not
-  ported);
+  halves (+0x40 / +0x44, the high beams with bone x < −0.1 / > 0.1) take the lights colour +0xC0 with alpha × +0x38
+  / +0x3C, and the flashers +0x3A0 (`glow_lflasher%d`) / +0x3D0 (`glow_rflasher%d`) their own colours with the same
+  levels, all through FUN_002546B8;
 - tail lights +0x280 FUN_00255068(fadeA · 0.5, 0), brake lights +0x2B0 (fadeA, fadeB) and the third brake light +0x2E0
   (0, fadeB): with (a, b), colour 0 = lerp(`m_tailLightStarColor`, `m_brakeLightStarColor`, b), colour 1 = lerp(the
   glow colours, b), the alphas lerped the same way (other cars: colour 1's from +0x174 / +0x184, colour 0's from
@@ -236,12 +237,23 @@ player index):
 - side lights +0x1D0 FUN_00254E98(fadeA, colour DAT_006BEC10[byte +0x88]): the colour with alpha × fadeA, sizes 0.25,
   flags 2, facing cut −0.5. DAT_006BEC10 (set by the lights constructor FUN_0030EBD8): (1, 1, 0.2), (1, 0.1, 0.1), (1,
   1, 1), then (1, 1, 0.2), (1, 0.1, 0.1), (0.7, 0.7, 1), (0.3, 0.3, 1) (the last four for the cop lights);
-- cop lights +0x2F4 with +0x34 set: FUN_00255458(1, …, bone, colour +0x320.., 1, 0x27, 0xC0) (not ported).
+- cop lights +0x2F4 (`glow_coplight%d`) with +0x34 set: FUN_00255458(1.0, 0, 0, 0, manager, bone, colour +0x320..,
+  1, 0x27, 0xC0): colours 0, 1 and 3 the light's, star and soft size 1, directional, flags 0x27, the file's cut.
+The cop colours come from the suffix of the tag's bone name (the tag `glow_coplight0` names the bone `glow_coplight0_b`;
+FUN_0030EF58 reads the name's last two characters): `_r` DAT_006BEC50 (1, 0.1, 0.1), `_w` DAT_006BEC60 (0.7, 0.7, 1),
+`_b` DAT_006BEC70 (0.3, 0.3, 1), otherwise DAT_006BEC40 (1, 1, 0.2); the side lights' byte uses `_r` / `_w` the same
+way. The exporter writes such a bone under its own name as well (`extras.mc3.exhaust`). FUN_0030FC08, with +0x34:
+t = DAT_0070E524 · 70 mod 18π, +0x38 = 1 − (cos t · 0.5 + 0.5) for t < 6π else 0, +0x3C the same at t + 9π; each
+cop-light bone's pose matrix turns by dt · 15 about y (FUN_0023F0F8), so the directional beacons sweep; +0x30 steps by
+dt · 9 up to the `glow_lightbar%d` count + 1 (+0x400; no ported reader). +0x34 is written by FUN_0030FBD0(lights, on)
+(only when a cop group exists): FUN_002F75C0(car, on) from the cop path (0x4123B8: on in its pursuit states 6 / 7,
+with the siren FUN_002D1AC8; off otherwise) and FUN_002F75E0 (toggle) from FUN_002F7608 on a HEADLIGHTS press.
 Groups draw only above a level of 0.01. FUN_0030FC08 (per frame) sets lights +0xC0 = +0x10 (1, 0.9, 0.8, 1) or, with
 `m_hasXenonHeadlights` (customisation +0x11ED, `default.mccarcustom`), +0x20 (0.84, 0.84, 1, 1), and runs the cop
 flash cycle. The high-beam level +0x144 rises like the brake level while +0x13E is set: FUN_002F7608 writes the
 HEADLIGHTS action's held state there (and to the car's +0x308 → +0x148). Ported (`glow::CarLights::lamps`,
-`LampTune`; the player's car and the opponents).
+`LampTune`, `set_cop` / `update_cop`; the player's car and the opponents; the beacons turn about their own y row,
+the sign of FUN_0023F0F8's turn not checked).
 
 **Which lights a car has (FUN_0030EF58, traced 2026-12-06).** The tag patterns at 0x64BCE6.. are tried per index and
 looked up with FUN_00302418; the kit-specific ones take their kit number from the car's customisation record (the

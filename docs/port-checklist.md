@@ -1340,8 +1340,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       centre quad; placement GU-50); the light flares FUN_00310BE8 (four groups of `glow_*` bones, colours, fades, sizes; glow.md "Car light
       flares") and the neon underglow FUN_002FFD08 (shadows.md) are traced; the lamp glows FUN_0030FE30 are traced
       and ported for the player's car and the opponents (glow.md "The lamp glows": headlights with the xenon colour,
-      HEADLIGHTS high beams, fog, tail / brake / third brake, reverse and side lights; 2026-12-06). Open: the cop
-      lights and their flash (+0x34, FUN_0030FC08), traffic cars' lamps (the `…Ambient` values), the opponents' part
+      HEADLIGHTS high beams, fog, tail / brake / third brake, reverse and side lights; 2026-12-06), with the cop
+      lights (beacons by bone-name colour, flashing high-beam halves and flashers; HEADLIGHTS toggles them on a cop
+      car; the AI cops' pursuit switch waits on GU-63). Open: traffic cars' lamps (the `…Ambient` values), the opponents' part
       kits (their `.carcfg` is not loaded, kit 0), and headlight cones (no cone flag is set by these emitters);
       interim: the reverse level follows the transmission's reverse gear (the vehicle +0x14 → +0x14 = 0 test, its
       object not identified); the car skeleton is decoded, F-15)

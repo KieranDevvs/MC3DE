@@ -10,7 +10,8 @@
 //! Common: [--backend vulkan|dx12|gl|metal] [--size 1280x720] [--msaa 1|4] [--render-scale 0.25..2] [--fxaa]
 //!         [--shot out.png]
 //!         [--simulate steps --throttle -1..1 --steer -1..1]   headless physics run (with --shot)
-//!         [--script "secs:throttle:steer[:hsn[:stick_y]];..."] scripted controls for --simulate (h handbrake, s stunt, n nitro)
+//!         [--script "secs:throttle:steer[:hsn[:stick_y]];..."] scripted controls for --simulate (h handbrake, s stunt, n nitro,
+//!         g headlights)
 //!         [--tune <dir>] tune folder (default <data>/../assets/tune)   [--switch city,time,weather] (with --shot)
 //! Variant hotkeys: 1-4 city (Atlanta, Detroit, San Diego, Tokyo), T time of day, Y weather.
 //! Audio: [--audio <dir>] (default <scene dir>/audio, from `mc3de audio`) [--mute]; M next track, N music on/off.
@@ -622,6 +623,8 @@ struct Game {
     car_lights: Option<glow::CarLights>,
     /// The car's headlight colour (lights +0xC0, FUN_0030FC08: `m_hasXenonHeadlights` of its `default.mccarcustom`).
     head_color: glam::Vec4,
+    /// The car draw object's +0x13E: HEADLIGHTS held last frame (FUN_002F7608's press test).
+    headlights_held: bool,
     reflection_texture: Option<(u32, u32, Vec<u8>)>,
     reflection_layer: Option<mc3_render::DynLayerId>,
     layers_dirty: bool,
@@ -736,6 +739,7 @@ impl Game {
             glow_layers: None,
             car_lights: None,
             head_color: glow::headlight_color(false),
+            headlights_held: false,
             reflection_texture: None,
             reflection_layer: None,
             layers_dirty: true,
@@ -1629,6 +1633,8 @@ impl Game {
             let c = &o.car;
             let reversing = c.sim.as_ref().is_some_and(|s| s.trans.gear == 0);
             o.lights.update(c.sim.as_ref().is_some_and(|s| 0.001 < s.inputs.brake), reversing, false, dt);
+            // The cop path turns them on in its pursuit states 6 / 7 (0x4123B8, with the siren), not ported (GU-63).
+            o.lights.update_cop(self.clock, dt);
         }
         if let (Some(l), Some(car)) = (&mut self.car_lights, &self.car) {
             // The brake level from the brake input (+0x74), the reverse level while in reverse (gear 0), the high
@@ -1636,6 +1642,14 @@ impl Game {
             let reversing = car.sim.as_ref().is_some_and(|s| s.trans.gear == 0);
             let hibeam = controls.headlights && car.finish_steer.is_none() && car.wreck.is_none();
             l.update(car.sim.as_ref().is_some_and(|s| 0.001 < s.inputs.brake), reversing, hibeam, dt);
+            // FUN_002F7608: a press (held now, not before) toggles the cop lights (FUN_002F75E0 → FUN_0030FBD0).
+            if hibeam && !self.headlights_held {
+                let on = !l.cop_on;
+                l.set_cop(on);
+                log::info!("cop lights {} ({} beacons, {} flashers)", l.cop_on, l.cop.len(), l.lflash.len() + l.rflash.len());
+            }
+            self.headlights_held = hibeam;
+            l.update_cop(self.clock, dt);
         }
         if let (Some(fx), Some(world), Some(car)) = (&mut self.exhaust, &self.world, &self.car) {
             let firing = car.nitro.as_ref().is_some_and(|n| n.active);
@@ -2621,8 +2635,9 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             let flags = f.get(3).copied().unwrap_or("");
             t += num(0);
             let thr = num(1);
-            // Flags: h handbrake, s stunt, c a CAM_UP press at the segment's first step, l LOOKBACK held.
-            segments.push((t, Controls { throttle: thr.max(0.0), brake: (-thr).max(0.0), steer: num(2), handbrake: flags.contains('h'), stunt: flags.contains('s'), stick_y: num(4), cam_up: flags.contains('c'), lookback: flags.contains('l'), nitro: flags.contains('n'), ..Default::default() }));
+            // Flags: h handbrake, s stunt, c a CAM_UP press at the segment's first step, l LOOKBACK held, n NITRO,
+            // g HEADLIGHTS held.
+            segments.push((t, Controls { throttle: thr.max(0.0), brake: (-thr).max(0.0), steer: num(2), handbrake: flags.contains('h'), stunt: flags.contains('s'), stick_y: num(4), cam_up: flags.contains('c'), lookback: flags.contains('l'), nitro: flags.contains('n'), headlights: flags.contains('g'), ..Default::default() }));
         }
     }
     let mut last_segment = usize::MAX;

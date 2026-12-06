@@ -597,7 +597,13 @@ public sealed class ModelLoader
                 list.AddRange(tt.Plain.Select((bone, k) => ($"carexhaust{k}", bone)));
                 list.AddRange(tt.Pairs.SelectMany((pair, n) => pair.Select((bone, k) => ($"b{n}_exhaust{k}", bone))));
             }
-            list.AddRange(CarDefinition.ReadExhaustTags(data).Select(t => (t.Key, t.Value)));
+            var tagList = CarDefinition.ReadExhaustTags(data);
+            list.AddRange(tagList.Select(t => (t.Key, t.Value)));
+            // A glow tag's bone may carry a colour suffix in its own name (FUN_0030EF58 reads the bone name's last two
+            // characters: `glow_coplight0` → bone `glow_coplight0_b`, `glow_side0` → `glow_side0_r`): the bone goes
+            // out under its own name too.
+            list.AddRange(tagList.Where(t => t.Key.StartsWith("glow_") && t.Value >= 0 && t.Value < bones!.Count && bones[t.Value].Name != t.Key && bones[t.Value].Name.StartsWith(t.Key + "_"))
+                .Select(t => (bones![t.Value].Name, t.Value)));
             list.AddRange(bones!.Select((b, i) => (b.Name, i)).Where(b => System.Text.RegularExpressions.Regex.IsMatch(b.Item1, "^engine_smk_[0-9]$")));
             if (exhaustTables is { } et)
                 list.AddRange(et.Sides.SelectMany((l, side) => l.Take(Math.Clamp(et.SideCounts[side], 0, 4)).Select((bone, k) => ($"side{side}_exhaust{k}", bone))));

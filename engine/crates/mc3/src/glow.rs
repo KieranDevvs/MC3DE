@@ -313,7 +313,7 @@ mod tests {
     #[test]
     fn lamps_follow_the_emitters() {
         let t = |n: &str, z: f32, at: [f32; 3]| (n.to_string(), [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, z, at[0], at[1], at[2]]);
-        let tags = vec![t("glow_headlight0", 1.0, [-0.6, 0.7, -1.8]), t("glow_swapbrakelight0_0", -1.0, [-0.6, 0.8, 1.9]), t("glow_side0_r", 1.0, [-0.7, 0.7, -1.6])];
+        let tags = vec![t("glow_headlight0", 1.0, [-0.6, 0.7, -1.8]), t("glow_swapbrakelight0_0", -1.0, [-0.6, 0.8, 1.9]), t("glow_side0", 1.0, [-0.7, 0.7, -1.6]), t("glow_side0_r", 1.0, [-0.7, 0.7, -1.6])];
         let mut l = CarLights::new(&tags, Kits::default());
         assert_eq!((l.head.len(), l.brake.len(), l.side_kind.clone()), (1, 1, vec![1]));
         for _ in 0..60 {
@@ -344,6 +344,39 @@ mod tests {
         // The red side light (`_r`) is glow-only (flags 2) at the facing cut −0.5.
         let (s, cut) = recs.iter().find(|(r, _)| r.flags & 0xF == 2).copied().unwrap();
         assert!((s.colors[1].y - 0.1).abs() < 1e-6 && cut == -0.5);
+    }
+
+    #[test]
+    fn cop_lights_flash_and_spin() {
+        let t = |n: &str, at: [f32; 3]| (n.to_string(), [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, at[0], at[1], at[2]]);
+        let tags = vec![t("glow_coplight0", [0.0, 1.5, 0.0]), t("glow_coplight0_b", [0.0, 1.5, 0.0]), t("glow_coplight1", [0.3, 1.5, 0.0]), t("glow_coplight1_w", [0.3, 1.5, 0.0]), t("glow_hibeam0", [-0.6, 0.7, -1.8]), t("glow_hibeam1", [0.6, 0.7, -1.8])];
+        let mut l = CarLights::new(&tags, Kits::default());
+        assert_eq!((l.cop.len(), l.hibeam_l.len(), l.hibeam_r.len()), (2, 1, 1));
+        assert_eq!((l.cop[0].1, l.cop[1].1), (COP_COLORS[3], COP_COLORS[2]));
+        // A car without cop groups cannot switch them on.
+        let mut plain = CarLights::new(&tags[4..], Kits::default());
+        plain.set_cop(true);
+        assert!(!plain.cop_on);
+        l.set_cop(true);
+        // t = 0: the left flash is 1 − (1·0.5 + 0.5) = 0; at t = π (clock π/70) it is 1; the right is 9π behind.
+        l.update_cop(0.0, 1.0 / 60.0);
+        assert!(l.flash.0.abs() < 1e-6);
+        l.update_cop(std::f32::consts::PI / 70.0, 1.0 / 60.0);
+        assert!((l.flash.0 - 1.0).abs() < 1e-4 && l.flash.1 == 0.0, "{:?}", l.flash);
+        assert!((l.spin - 2.0 * 15.0 / 60.0).abs() < 1e-6);
+        let lamp = LampTune {
+            fov: 0.4, head_star: 1.3, head_glow: 1.18, head_color: Vec4::ONE, tail_star: 0.0, tail_glow: 0.0, brake_star: 0.0, brake_glow: 0.0,
+            tail_star_color: Vec4::ONE, tail_glow_color: Vec4::ONE, brake_star_color: Vec4::ONE, brake_glow_color: Vec4::ONE,
+            opp_tail_star: 0.0, opp_tail_glow: 0.0, opp_brake_star: 0.0, opp_brake_glow: 0.0, opp_alpha: [1.0; 4],
+        };
+        let recs = l.lamps(glam::Mat4::IDENTITY, Vec4::ONE, &lamp, false);
+        // Beacons: flags 0x27, sizes 1, their colours, the z row turned by the spin about y.
+        let beacons: Vec<_> = recs.iter().filter(|(r, _)| r.flags == 0x27).collect();
+        assert_eq!(beacons.len(), 2);
+        assert_eq!(beacons[0].0.colors[0], COP_COLORS[3]);
+        assert!((beacons[0].0.z_row.x - l.spin.sin()).abs() < 1e-5);
+        // The left high-beam half flashes (level 1); the right one is dark.
+        assert_eq!(recs.iter().filter(|(r, _)| r.flags == 7 && r.position.z < -1.0).count(), 1);
     }
 
     #[test]
@@ -418,6 +451,10 @@ impl LampTune {
 /// (`_r`) red, 2 (`_w`) white.
 const SIDE_COLORS: [Vec4; 3] = [Vec4::new(1.0, 1.0, 0.2, 1.0), Vec4::new(1.0, 0.1, 0.1, 1.0), Vec4::new(1.0, 1.0, 1.0, 1.0)];
 
+/// The cop-light colours (DAT_006BEC40.., FUN_0030EF58) by the bone name's suffix: none (1, 1, 0.2), `_r` (1, 0.1,
+/// 0.1), `_w` (0.7, 0.7, 1), `_b` (0.3, 0.3, 1).
+const COP_COLORS: [Vec4; 4] = [Vec4::new(1.0, 1.0, 0.2, 1.0), Vec4::new(1.0, 0.1, 0.1, 1.0), Vec4::new(0.7, 0.7, 1.0, 1.0), Vec4::new(0.3, 0.3, 1.0, 1.0)];
+
 /// The headlight colours the lights constructor sets: +0x10 (1, 0.9, 0.8, 1) and +0x20 (0.84, 0.84, 1, 1) with
 /// `m_hasXenonHeadlights` (customisation +0x11ED; `default.mccarcustom`); FUN_0030FC08 copies one to +0xC0.
 pub fn headlight_color(xenon: bool) -> Vec4 {
@@ -440,6 +477,19 @@ pub struct CarLights {
     /// +0x1D0 with the per-light byte +0x88 (1 `_r`, 2 `_w`, else 0).
     pub side: Vec<[f32; 12]>,
     pub side_kind: Vec<u8>,
+    /// The cop lights: +0x2F4 `glow_coplight%d` (spun about their y), +0x3A0 `glow_lflasher%d`, +0x3D0
+    /// `glow_rflasher%d`, each with its colour by suffix (+0x320 / +0x3B0 / +0x3E0), and the high beams split by x into
+    /// left +0x40 (x < −0.1) and right +0x44 (x > 0.1).
+    pub cop: Vec<([f32; 12], Vec4)>,
+    pub lflash: Vec<([f32; 12], Vec4)>,
+    pub rflash: Vec<([f32; 12], Vec4)>,
+    pub hibeam_l: Vec<[f32; 12]>,
+    pub hibeam_r: Vec<[f32; 12]>,
+    /// +0x34: the cop lights on (FUN_0030FBD0: only for a car with a cop group); +0x38 / +0x3C the flash levels;
+    /// the beacons' spin angle (FUN_0023F0F8 by dt·15 per frame on their pose matrices).
+    pub cop_on: bool,
+    pub flash: (f32, f32),
+    pub spin: f32,
     /// Car draw object +0x1C4 (towards the lights flag +0x1C0 = 1 at 10.5/s), +0x148 (the brake level), +0x14C (the
     /// reverse level) and +0x144 (the high-beam level).
     pub fade_a: f32,
@@ -467,13 +517,16 @@ impl CarLights {
         fog.extend((0..4).filter_map(|i| find(format!("glow_foglight{i}"))));
         fog.extend((0..4).filter_map(|i| find(format!("glow_frontfoglight{}_{i}", k.front))));
         fog.extend((0..4).filter_map(|i| find(format!("glow_brushguardfoglight{}_{i}", k.brush))));
-        // The side lights: each pattern's tag may carry `_r` / `_w` (the byte +0x88: 1 / 2).
-        let find_kind = |n: String| {
-            tags.iter().find_map(|(t, m)| {
-                let kind = if *t == n { Some(0) } else if *t == format!("{n}_r") { Some(1) } else if *t == format!("{n}_w") { Some(2) } else { None };
-                kind.map(|k| (*m, k))
-            })
+        // The suffix of the tag's bone name (exported as a sibling key `<tag>_r` / `_w` / `_b`): 1 / 2 / 3, else 0.
+        let suffix = |n: &str| {
+            [("_r", 1u8), ("_w", 2), ("_b", 3)].iter().find(|(s, _)| tags.iter().any(|(t, _)| *t == format!("{n}{s}"))).map_or(0, |(_, k)| *k)
         };
+        // The side lights' byte +0x88: 1 for `_r`, 2 for `_w`, else 0.
+        let find_kind = |n: String| find(n.clone()).map(|m| (m, match suffix(&n) { 3 => 0, k => k }));
+        let colored = |pattern: &dyn Fn(i32) -> String, n: i32| -> Vec<([f32; 12], Vec4)> {
+            (0..n).filter_map(|i| { let t = pattern(i); find(t.clone()).map(|m| (m, COP_COLORS[suffix(&t) as usize])) }).collect()
+        };
+        let hibeam: Vec<[f32; 12]> = (0..4).filter_map(|i| find(format!("glow_hibeam{i}"))).collect();
         let mut sides = Vec::new();
         sides.extend((0..8).filter_map(|i| find_kind(format!("glow_side{i}"))));
         sides.extend((0..4).filter_map(|i| find_kind(format!("glow_frontside{}_{i}", k.front))));
@@ -490,7 +543,12 @@ impl CarLights {
         reverse.extend((0..4).filter_map(|i| find(format!("glow_swapreverse{}_{i}", k.tail))));
         CarLights {
             head: (0..8).filter_map(|i| find(format!("glow_headlight{i}"))).collect(),
-            hibeam: (0..4).filter_map(|i| find(format!("glow_hibeam{i}"))).collect(),
+            hibeam_l: hibeam.iter().filter(|m| m[9] < -0.1).copied().collect(),
+            hibeam_r: hibeam.iter().filter(|m| 0.1 < m[9]).copied().collect(),
+            hibeam,
+            cop: colored(&|i| format!("glow_coplight{i}"), 8),
+            lflash: colored(&|i| format!("glow_lflasher{i}"), 2),
+            rflash: colored(&|i| format!("glow_rflasher{i}"), 2),
             fog,
             tail,
             brake,
@@ -546,10 +604,28 @@ impl CarLights {
                 out.push((rec(m, c, c, lamp.head_star, lamp.head_glow * 0.85, 0.03, 7), 0.4));
             }
         }
-        if 0.01 < self.fade_hi {
-            let c = head(Vec4::ONE, self.fade_hi);
-            for m in &self.hibeam {
-                out.push((rec(m, c, c, lamp.head_star, lamp.head_glow * 0.85, 0.03, 7), 0.4));
+        if !self.cop_on {
+            if 0.01 < self.fade_hi {
+                let c = head(Vec4::ONE, self.fade_hi);
+                for m in &self.hibeam {
+                    out.push((rec(m, c, c, lamp.head_star, lamp.head_glow * 0.85, 0.03, 7), 0.4));
+                }
+            }
+        } else {
+            // The cop lights on: the high-beam halves in the headlight colour and the flashers in their own, each
+            // side's alpha × its flash level (+0x38 left, +0x3C right), through the headlight emitter.
+            for (beams, flashers, level) in [(&self.hibeam_l, &self.lflash, self.flash.0), (&self.hibeam_r, &self.rflash, self.flash.1)] {
+                if level <= 0.01 {
+                    continue;
+                }
+                let c = head(head_color, level);
+                for m in beams {
+                    out.push((rec(m, c, c, lamp.head_star, lamp.head_glow * 0.85, 0.03, 7), 0.4));
+                }
+                for (m, col) in flashers {
+                    let c = head(*col, level);
+                    out.push((rec(m, c, c, lamp.head_star, lamp.head_glow * 0.85, 0.03, 7), 0.4));
+                }
             }
         }
         if 0.01 < self.fade_a {
@@ -604,7 +680,46 @@ impl CarLights {
                 out.push((rec(m, c, c, 0.25, 0.25, 0.02, 2), -0.5));
             }
         }
+        // The beacons (FUN_00255458(1.0, 0, 0, 0, manager, bone, colour, 1, 0x27, 0xC0)): colours 0, 1 and 3 the light's,
+        // sizes 1, directional, flags 0x27 (always with 0x20), the file's facing cut; spun about their y by `spin`.
+        if self.cop_on {
+            let (s, c) = self.spin.sin_cos();
+            for (m, col) in &self.cop {
+                let (x, z) = (Vec3::new(m[0], m[1], m[2]), Vec3::new(m[6], m[7], m[8]));
+                let (x2, z2) = (x * c - z * s, x * s + z * c);
+                let spun = [x2.x, x2.y, x2.z, m[3], m[4], m[5], z2.x, z2.y, z2.z, m[9], m[10], m[11]];
+                let mut r = rec(&spun, *col, *col, 1.0, 1.0, 0.02, 7);
+                r.colors[3] = *col;
+                r.flags = 0x27;
+                out.push((r, lamp.fov));
+            }
+        }
         out
+    }
+
+    /// FUN_0030FBD0(lights, on): +0x34 = `on` when the car has a cop group (+0x2F4, +0x3A0 or +0x3D0), else 0.
+    pub fn set_cop(&mut self, on: bool) {
+        self.cop_on = on && !(self.cop.is_empty() && self.lflash.is_empty() && self.rflash.is_empty());
+    }
+
+    /// FUN_0030FC08 (each frame, the car draw): with the cop lights on, t = clock·70 mod 18π, the left flash +0x38 =
+    /// 1 − (cos t · 0.5 + 0.5) while t < 6π else 0, the right +0x3C the same at t + 9π; the beacons turn by dt·15
+    /// (FUN_0023F0F8 on their pose matrices). Off: both levels 0. (+0x30, a light-bar counter stepped by dt·9 up to
+    /// +0x400 + 1 for `glow_lightbar%d`, is read by no ported draw.) `clock`: DAT_0070E524.
+    pub fn update_cop(&mut self, clock: f32, dt: f32) {
+        if !self.cop_on {
+            self.flash = (0.0, 0.0);
+            return;
+        }
+        let period = 56.548668;
+        let level = |t: f32| {
+            let t = t - (t / period).trunc() * period;
+            if t < 18.849537 { 1.0 - (t.cos() * 0.5 + 0.5) } else { 0.0 }
+        };
+        let t = clock * 70.0;
+        let t = t - (t / period).trunc() * period;
+        self.flash = (level(t), level(t + 28.274334));
+        self.spin += dt * 15.0;
     }
 
     /// One frame: fadeA moves towards 1 by (1 − fadeA)·10.5·dt (0x2FCC8C); fadeB (FUN_002F82D8) rises by
