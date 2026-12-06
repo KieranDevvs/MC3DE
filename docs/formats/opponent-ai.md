@@ -121,7 +121,7 @@ states 0 / 1 as a parked car (GU-63).
 - FUN_0040FC70 advances the angle by rate·(1/60) (DAT_00618E20, wrapped at 2π) and puts the sight point at
   (r sin a, 0, −r |cos a|) in the cop's frame (every 128th frame at (0, 0, r)), then offsets it by the centre.
 - Candidates (up to 8, +0x1D8 pairs): each player (DAT_0061B1E0 list, FUN_00514528) whose car vt+0x34 holds, whose
-  move state (FUN_002DB4A0) is not 4 and whose position is within the sight radius of the sight point in x / z
+  powerup (FUN_002DB4A0, abilities.md) is not 4 (Stealth) and whose position is within the sight radius of the sight point in x / z
   (FUN_0040FE70); unless +0x1C5, each AI racer record (DAT_00618B68, 0x470 bytes, its +0x84 ≠ 3) the same way.
 - With no target (+0x218 = 0) the candidate with the highest offence (FUN_004010D8) above +0x21C becomes the target
   and is recorded in the wanted table (FUN_004013B8: 16 pairs at 0x6D4F50, keeping the higher level per car); one
@@ -189,7 +189,7 @@ action 9 below 10 m/s in certain cases).
 1. Unless +0x130 is set, only when the racer may run (FUN_00402388); the +0x13C timer.
 2. Navigator flag cleared (navigator +0xB00 → +0xF8 = 0), goal record +0xA8 reset (FUN_003FA290).
 3. With a current behaviour: its vt+0x1C(waypoints +0xA0, &speed) fills the waypoint list.
-   - True: the speed scale +0xE4 = that speed (·0.75 when the vehicle type, FUN_002DB4A0, is 5), +0xE8 = 0; the
+   - True: the speed scale +0xE4 = that speed (·0.75 when the car's powerup, FUN_002DB4A0, is 5: Disruptor), +0xE8 = 0; the
      navigator FUN_003FB968 steers through the waypoints. With a route (+0x10, FUN_004089D0) and conditions on the
      navigator (+0xB0A, +0x384, +4 ≤ 3), FUN_003FBC90 moves the goal sideways clear of cars near the last waypoint.
    - False: vt+0x18(&goal, &dir, &speed, &floor) may give the goal directly; otherwise FUN_003FB670 sets the goal
