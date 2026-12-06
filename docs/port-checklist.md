@@ -1671,7 +1671,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 11. Gameplay (`G`)
 
-- [ ] G-01 Free roam (cruise) in each city
+- [ ] G-01 Free roam (cruise) in each city (partial, 2026-12-06: free roam is the `RaceType roam` (type 0) races
+      `tune/race/<city>/cruise/easy/*_cruise_race01.rac`; FUN_00402700 gives roam no special path class (only types
+      10 / 11, 15 and 20 and the session +0x48 flag do), so their racers and cops take the ordinary paths, which the
+      port runs: `--race atl_cruise_easy_cruise_race01` starts with the seven crew cars parked round the player (empty
+      routes: no window, no goal), `sd_cruise_easy_cruise_race01` with a watching cop and a patrolling one (state 3 /
+      behaviour 4; it sits blocked at its `.rac` spot at (610, 252), full throttle at 0.2 m/s). Open: the cruise race
+      offers (`careercruise.race`, career X-13), the `FollowMaxDistance` / `FollowCountdown` follow races, peds
+      (AI-05), the roam race class's own vtable behaviour)
 - [ ] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,
       side quests, capture the flag (and any others found in F-70); includes the start countdown with the cars'
       race starts rewriting reset point 0 (FUN_003D3A68 / FUN_003D49D0 / FUN_003DFA68, GU-19); the pre-race burnout mode (car +0x15C bit 0, FUN_002DDBD8 ramping car +0x150 by car-tune +0xAC · dt;
