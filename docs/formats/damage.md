@@ -77,8 +77,15 @@ clears +0x46; it then runs the window check FUN_002C7648. What the modes do (FUN
 "Inputs traced later"): mode 2 (wreck) forces brake +0x74 = 1, throttle +0x70 = 0, handbrake +0x78 = 0 and steer
 +0x6C = +0x17C; mode 8 (wipeout) throttle 0, brake 0.5, handbrake 0 and steer eased at 5/s (game step) towards a
 clamped ±1 value read through car +0x68 → +0xC +0x54. With either mode the car tune's +0xD0 (when below 1) is copied
-to car +8 → +4, and while that is ≥ 1 the steering assist FUN_002DF958 is skipped. Not traced: who clears the mode
-bits (FUN_002DD890(car, 0) / the respawn) and who sets +0x46.
+to car +8 → +4, and while that is ≥ 1 the steering assist FUN_002DF958 is skipped. Entering mode 2, FUN_002DD890 stores +0x17C = −1 when the steer +0x6C is
+negative, else 1, and car +0x160 = the body velocity normalised when its length is over 1, else the negated z row of
+the car matrix (the forward). **Recovery** (the vehicle update FUN_002C35F8, vehicle-physics.md): in mode 2, once
+the delay +0x2C has run out, FUN_002DD860 clears modes 2 | 8, the damage object's vt+0x0C (FUN_002D2A68) resets it
+(damage +0x24 / +0x28 = 0, FUN_002C7570 / FUN_002C7538: every zone's dent and scratch to 0, the drawn and window
+flags cleared, so the car looks new; +0x2C, +0x46.. cleared, +0x10 / +0x14 / +0x18 = 1) and the effect, audio and
+other sub-objects reset; unless the car is in fluid (FUN_00263588) its body is rebuilt upright at the same position,
+x = unit(car +0x160 × up), z = x × up, and placed on the ground (FUN_002DD6E8 → FUN_002DD2B8). So a wreck holds the
+car braking for DamageOutDelay, then repairs and rights it where it stopped. Who sets +0x46 is still not traced.
 
 **A hit** (FUN_002C7958, zone k, amounts a, b): a ×= 0.5, b ×= 0.35; zone k gains (a, b); for k in 9..12 both are
 then scaled by 0x6160F0 / 0x6160F4 (0.5, 0.5); the neighbours gain a fraction (clamped to 1 like every add):
