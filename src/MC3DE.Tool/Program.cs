@@ -228,6 +228,24 @@ flash.SetAction(r =>
                 else summary.AppendLine($"frame {f} record kind {rec.Kind}");
             }
         File.WriteAllText(Path.Combine(dir, "summary.txt"), summary.ToString());
+        // Static previews: the root's frame 0, and each sprite the root places drawn at the origin at its last frame
+        // (the movies move and animate them with ActionScript, which is not interpreted).
+        int sw = Math.Max(1, (int)(pack.Stage[1] - pack.Stage[0])), sh = Math.Max(1, (int)(pack.Stage[3] - pack.Stage[2]));
+        try
+        {
+            var raster = new FlashRaster(pack, sw, sh);
+            raster.DrawSprite(pack.Base, 0, FlashRaster.Identity, []);
+            MC3DE.Formats.Imaging.PngWriter.Write(Path.Combine(dir, "frame0.png"), sw, sh, raster.Rgba);
+            foreach (var (_, (id, _, _)) in raster.DisplayList(pack.Base, 0))
+            {
+                var c = pack.Characters.FirstOrDefault(x => x.Id == id);
+                if (c is null || c.Kind != 2) continue;
+                var one = new FlashRaster(pack, sw, sh);
+                one.DrawSprite(c.Address, -1, FlashRaster.Identity, []);
+                MC3DE.Formats.Imaging.PngWriter.Write(Path.Combine(dir, $"sprite_{id}.png"), sw, sh, one.Rgba);
+            }
+        }
+        catch (InvalidDataException e) { Console.WriteLine($"{name}: preview failed: {e.Message}"); }
     }
     Console.WriteLine($"{packs} packs ({failed} not Flash), {bitmaps} bitmaps; characters by kind: {string.Join(", ", kinds.Select(kv => $"{kv.Key}: {kv.Value}"))}");
 });

@@ -28,4 +28,19 @@ public class FlashPackTests
         Assert.True(star.Rgba[centre] > 200 && star.Rgba[centre + 1] > 200);
         Assert.Equal(0, logo.Rgba[3]);
     }
+
+    [GameFact]
+    public void Legal_screen_sprite_renders_its_shapes_and_bitmaps()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var pack = new FlashPack(assets.Read(assets.Entries.First(e => e.Name.Equals("flash/legal_en.pck", StringComparison.OrdinalIgnoreCase))));
+        var raster = new FlashRaster(pack, 640, 480);
+        raster.DrawSprite(pack.Characters.First(c => c.Id == 23).Address, -1, FlashRaster.Identity, []);
+        byte[] Px(int x, int y) => raster.Rgba.AsSpan((y * 640 + x) * 4, 4).ToArray();
+        // The black backdrop, the dark red tile grid, the white of the title logo and the R★ mark.
+        Assert.Equal(new byte[] { 0, 0, 0, 255 }, Px(5, 5));
+        Assert.True(Px(320, 300) is [> 30, < 10, < 10, 255]);
+        Assert.True(Px(150, 92) is [> 240, > 240, > 240, 255]);
+        Assert.True(Px(592, 286) is [> 150, > 150, > 150, 255]);
+    }
 }

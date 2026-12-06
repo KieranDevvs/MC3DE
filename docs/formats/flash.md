@@ -102,6 +102,21 @@ entries) or PSMT4 (201, **linear** nibbles, low first, 16-entry CLUT); alpha is 
 on `legal_en`: the R★ logo, the Dolby Pro Logic II mark, the rating star and the Midnight Club 3 DUB Edition Remix
 logo.
 
+## Fill types and previews
+
+The fill style's +0x00 byte uses SWF's fill codes: 0x00 solid, 0x10 linear gradient, 0x41 clipped bitmap (bit 0
+clipped, else repeating); bitmap fill matrices map p × 0.05 to normalised UVs (e.g. `legal_en`'s star: ±54 px ×
+1/108 + 0.5 = 0..1). Movies are mostly a single root frame whose sprites animate and move by ActionScript: in
+`legal_en` the root places the screen sprite 23 at x = 700 px (off the stage) and `bg_main`'s sprite 493 fades in from
+an alpha add of −232 over 13 frames.
+
+`FlashRaster` (MC3DE.Formats) draws a frame's display list (records applied in order, by depth; a place with id
+0xFFFF modifies the depth's entry) with the shape draw above; `mc3de flash` writes `frame0.png` (the root) and
+`sprite_<id>.png` (each sprite the root places, at the origin and at its last frame, nested sprites at theirs).
+`legal_en`'s screen sprite renders the black backdrop, the dark-red tile grid fading in, the title logo and the R★
+mark; the legal text is missing (fonts and text are not decoded). Preview-only choices (not traced): nearest texel
+sampling, colour transforms applied innermost first, no clip depths, no buttons or text.
+
 ## Not yet traced
 
 The button class (kind 3), fonts and text (kinds 5..7), the sprite instance's display list and timeline, the
