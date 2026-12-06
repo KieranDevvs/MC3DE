@@ -1077,6 +1077,142 @@ impl Music {
     }
 }
 
+/// The cop radio speech pools (FUN_001B9468, table 0x63B1F0: `city/<c>/cop/cop_…` at speech manager +0x98 + 4k,
+/// the `heli_…` versions 0x24 later; the helicopter has no `whacky`, `barricade`, `damage_out` or `detain`).
+pub const COP_SPEECH: [&str; 9] = ["entering_pursuit", "request_backup", "responding_to_call", "whacky", "warning", "loses_player", "barricade", "damage_out", "detain"];
+
+/// Speech events (FUN_001A4660 → FUN_001A4C18) the cops raise (audio.md "Speech triggers").
+pub mod speech_event {
+    pub const DETAIN: u8 = 0x25;
+    pub const WARNING: u8 = 0x26;
+    pub const REQUEST_BACKUP: u8 = 0x27;
+    pub const RESPONDING: u8 = 0x28;
+    pub const ENTERING_PURSUIT: u8 = 0x29;
+    pub const LOSES_PLAYER: u8 = 0x2A;
+    pub const BARRICADE: u8 = 0x2B;
+}
+
+/// The speech manager's cop part (FUN_001B89B0 object): the cop pools, the silence timers +0xF8 / +0xFC (0 at the
+/// reset FUN_001B9E0C), the busy flag +0x100 and the pending responding (+0x101) and backup (+0x102, its heli flag
+/// +0x104) lines. Lines are `speech\<…>` → `streams/speech/<…>.rstm`, played in mix group 1 (Speech).
+struct Speech {
+    root: PathBuf,
+    pools: Vec<Playlist>,
+    rand: GameRand,
+    timers: [f32; 2],
+    busy: bool,
+    responding: bool,
+    backup: Option<bool>,
+    current: Option<VoiceId>,
+    loading: Option<Receiver<Result<Sound>>>,
+}
+
+impl Speech {
+    fn new(root: &Path, city: Option<&str>) -> Speech {
+        let city = city.unwrap_or("sd");
+        let dir = root.join("tune").join("playlist").join("city").join(city).join("cop");
+        let pools: Vec<Playlist> = ["cop", "heli"]
+            .iter()
+            .flat_map(|who| COP_SPEECH.iter().map(move |line| (who, line)))
+            .map(|(who, line)| {
+                let none = *who == "heli" && matches!(*line, "whacky" | "barricade" | "damage_out" | "detain");
+                let text = if none { String::new() } else { std::fs::read_to_string(dir.join(format!("{who}_{line}.play"))).unwrap_or_default() };
+                Playlist::parse(&text)
+            })
+            .collect();
+        log::info!("speech: {} cop lines ({})", pools.iter().take(9).map(|p| p.songs.len()).sum::<usize>(), dir.display());
+        Speech { root: root.to_path_buf(), pools, rand: GameRand::shared(), timers: [0.0; 2], busy: false, responding: false, backup: None, current: None, loading: None }
+    }
+
+    /// FUN_001BABF8(gap, priority, manager, pool, channel, index −1): nothing while busy (+0x100) or before the
+    /// channel's silence timer passes `gap`; else a line picked by the playlist rule (FUN_00209430) plays, the manager
+    /// turns busy and the timer restarts. Returns whether a line started.
+    fn play(&mut self, gap: f32, pool: usize, slot: usize) -> bool {
+        if self.busy || self.timers[slot] <= gap {
+            return false;
+        }
+        let Some(list) = self.pools.get_mut(pool) else { return false };
+        let Some(i) = list.pick(&mut self.rand) else { return false };
+        let mut path = self.root.join("streams");
+        for part in list.songs[i].split(['\\', '/']) {
+            path.push(part);
+        }
+        path.set_extension("rstm");
+        log::info!("speech: {}", list.songs[i]);
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(mc3_audio::load_rstm(&path));
+        });
+        self.loading = Some(rx);
+        self.busy = true;
+        self.timers[slot] = 0.0;
+        true
+    }
+
+    /// FUN_001A4C18's cop cases (`heli` the event's last argument): 0x25 `detain` (gap 5 s), 0x26 `warning` (4 s),
+    /// 0x27 `request_backup` (8 s; refused, it is kept for the update), 0x28 the responding flag, 0x29
+    /// `entering_pursuit` (8 s), 0x2A `loses_player` (2 s), 0x2B `barricade` (4 s); channel 0.
+    fn event(&mut self, id: u8, heli: bool) {
+        let h = if heli { 9 } else { 0 };
+        match id {
+            speech_event::DETAIN => {
+                self.play(5.0, 8, 0);
+            }
+            speech_event::WARNING => {
+                self.play(4.0, 4 + h, 0);
+            }
+            speech_event::REQUEST_BACKUP => {
+                if !self.play(8.0, 1 + h, 0) {
+                    self.backup = Some(heli);
+                }
+            }
+            speech_event::RESPONDING => self.responding = true,
+            speech_event::ENTERING_PURSUIT => {
+                self.play(8.0, h, 0);
+            }
+            speech_event::LOSES_PLAYER => {
+                self.play(2.0, 5 + h, 0);
+            }
+            speech_event::BARRICADE => {
+                self.play(4.0, 6 + h, 0);
+            }
+            _ => {}
+        }
+    }
+
+    /// FUN_001B9B34: busy while a speech voice plays (or loads); otherwise both timers count up. Then a kept backup
+    /// call is tried again (gap 4 s) and the responding flag plays `responding_to_call` (gap 1 s), each cleared once it
+    /// plays. The career's garage lines (DAT_00619B00 = 2) are not ported.
+    fn update(&mut self, audio: &Audio, dt: f32) {
+        if let Some(rx) = &self.loading
+            && let Ok(result) = rx.try_recv()
+        {
+            self.loading = None;
+            match result {
+                Ok(sound) => self.current = Some(audio.play_mixed(&sound, Group::Effects, 1, 1.0, 1.0, mc3_audio::CENTRE, None)),
+                Err(e) => log::warn!("speech: {e:#}"),
+            }
+        }
+        let playing = self.loading.is_some() || self.current.is_some_and(|v| audio.is_playing(v));
+        if playing {
+            self.busy = true;
+        } else {
+            self.busy = false;
+            self.timers[0] += dt;
+            self.timers[1] += dt;
+        }
+        if let Some(heli) = self.backup {
+            if !self.busy && self.play(4.0, 1 + if heli { 9 } else { 0 }, 0) {
+                self.backup = None;
+            }
+            return;
+        }
+        if self.responding && !self.busy && self.play(1.0, 2, 0) {
+            self.responding = false;
+        }
+    }
+}
+
 pub struct GameAudio {
     audio: Audio,
     engine: Option<EngineSound>,
@@ -1101,6 +1237,7 @@ pub struct GameAudio {
     has_horn: bool,
     /// The game's rand() for the effects (seed 0x6D5558 is shared by every caller; this one is the exhaust's own).
     music: Music,
+    speech: Speech,
     last_speed: f32,
     /// Collision hits waiting for the next 1/60 s sound step.
     pending_impacts: Vec<(f32, bool)>,
@@ -1352,6 +1489,7 @@ impl GameAudio {
         let siren = loaded.as_ref().and_then(|(_, va)| va.siren.clone()).map(|s| (s, banks.tones(engine_sound::SIREN_SAMPLE, "Sirens_Helicopt"), false));
         let engine = loaded.map(|(e, _)| e);
         let music = Music::new(root);
+        let speech = Speech::new(root, city);
         // The manager's events (FUN_00205EE0 → FUN_00209D30 → FUN_0020A618: `tune/audio/mix/<name>.audeventdata`).
         let mix_events = ["InTheZone", "Agro", "Roar", "PreRace"]
             .iter()
@@ -1364,7 +1502,7 @@ impl GameAudio {
                 crate::audio_mix::MixEvent::new(n, data)
             })
             .collect();
-        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, hydraulic_voices, air_voices, siren, horn_held: false, has_horn, music, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), boost_sounds: Vec::new(), boost_playing: None, boost_passed: false, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], opponent_engines: Vec::new() }
+        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, hydraulic_voices, air_voices, siren, horn_held: false, has_horn, music, speech, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), boost_sounds: Vec::new(), boost_playing: None, boost_passed: false, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], opponent_engines: Vec::new() }
     }
 
     /// The exhaust flame timer this frame's spawn loop starts from (FUN_002ED808 +0x78), for the flame particles.
@@ -1517,6 +1655,11 @@ impl GameAudio {
         self.opponent_engines.clear();
     }
 
+    /// A speech event from the game (FUN_001A4660 → FUN_001A4C18; `speech_event`), `heli` its last argument.
+    pub fn speech_event(&mut self, id: u8, heli: bool) {
+        self.speech.event(id, heli);
+    }
+
     pub fn update(&mut self, car: Option<CarSoundState>, dt: f32) {
         // The car's sounds start with its listener-relative pan; everything else plays centred.
         PLAY_PAN.with(|c| c.set(car.as_ref().map_or(0, |c| play_pan_degrees(c.listener_pan))));
@@ -1554,6 +1697,7 @@ impl GameAudio {
         self.scream_accum -= whole;
         SCREAM_TICKS.fetch_add(whole as u64, Ordering::Relaxed);
         self.music.update(&self.audio, dt);
+        self.speech.update(&self.audio, dt);
         let Some(car) = car else { return };
         self.pending_impacts.extend(car.impacts.iter().copied());
         if let Some(engine) = &mut self.engine {
@@ -1815,6 +1959,28 @@ impl GameAudio {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cop_speech_gaps() {
+        let one = |line: &str| Playlist::parse(&format!("num_songs: 1
+{line}
+"));
+        let mut sp = Speech { root: PathBuf::from("nowhere"), pools: (0..18).map(|_| one("speech/cops/x")).collect(), rand: GameRand::shared(), timers: [0.0; 2], busy: false, responding: false, backup: None, current: None, loading: None };
+        // Silence shorter than the 4 s gap: the warning is refused, the backup call kept for later.
+        sp.event(speech_event::WARNING, false);
+        assert!(!sp.busy);
+        sp.event(speech_event::REQUEST_BACKUP, false);
+        assert_eq!(sp.backup, Some(false));
+        // After 9 s of silence the warning plays, the manager turns busy and the timer restarts.
+        sp.backup = None;
+        sp.timers = [9.0; 2];
+        sp.event(speech_event::WARNING, false);
+        assert!(sp.busy && sp.timers[0] == 0.0);
+        // While busy nothing else starts; 0x28 only sets the responding flag.
+        sp.event(speech_event::DETAIN, false);
+        sp.event(speech_event::RESPONDING, true);
+        assert!(sp.responding && sp.loading.is_some());
+    }
+
 
     #[test]
     fn music_steps_in_list_order() {

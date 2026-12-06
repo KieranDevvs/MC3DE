@@ -905,6 +905,14 @@ pub enum CopDrive {
     Route,
 }
 
+/// The speech event ids the cops raise (FUN_001A4C18's cases; audio.md "Speech triggers").
+pub const SPEECH_DETAIN: u8 = 0x25;
+pub const SPEECH_WARNING: u8 = 0x26;
+pub const SPEECH_REQUEST_BACKUP: u8 = 0x27;
+pub const SPEECH_RESPONDING: u8 = 0x28;
+pub const SPEECH_ENTERING_PURSUIT: u8 = 0x29;
+pub const SPEECH_LOSES_PLAYER: u8 = 0x2A;
+
 /// DAT_00618BE8: a cop with no target in state 2 resets once every player is this far (x-z, m).
 pub const RESET_RANGE: f32 = 500.0;
 /// FUN_00412CA0's 300 m (90000 squared): how far the player must be and where the new spot starts.
@@ -944,7 +952,7 @@ pub struct CopWorld<'a> {
 }
 
 /// One step's requests from `CopAi::step`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CopStep {
     pub drive: CopDrive,
     /// State 7: the body velocity FUN_0057C108 sets.
@@ -953,6 +961,8 @@ pub struct CopStep {
     pub backup: Option<(TargetId, u8)>,
     /// FUN_00412CA0: place the car here (position, z row) with zero velocity (FUN_003FC5B0).
     pub place: Option<(Vec3, Vec3)>,
+    /// Speech events raised this step (FUN_001A4660, all with the heli flag 0; `sound::speech_event`).
+    pub speech: Vec<u8>,
 }
 
 /// A cop path (FUN_00411000) with its pursuit state (+0x1C0), behaviour (+0x174 / +0x178), target (+0x218), timer
@@ -1110,6 +1120,7 @@ impl CopAi {
         let target = self.target.and_then(|t| cars.iter().find(|c| c.id == t).copied());
         let mut backup = None;
         let mut place = None;
+        let mut speech = Vec::new();
         // FUN_00411570 without a target: only state 2 acts. With `RespawnCop`, FUN_00412CA0 (player 0: one player,
         // no draw) moves the cop 300 m up the player's road toward the race's point when the player is 300 m away or
         // more (3-D) and the race gives a point; it sets +0x218 to the player and then gives up (FUN_00411520), +0x220
@@ -1160,10 +1171,20 @@ impl CopAi {
                         if self.state <= 3 {
                             self.timer = 0.0;
                         }
+                        // State 6 → 7 against a player: events 0x29 (`entering_pursuit`) and 0x2C (no handler).
+                        if self.state == 6 && state == 7 && t.id == TargetId::Player {
+                            speech.push(SPEECH_ENTERING_PURSUIT);
+                        }
                         self.state = state;
                         self.select(behaviour, flags, g, me.pos, rand01);
                     }
-                    Pursuit::GiveUp => self.give_up(g, me.pos, rand01),
+                    Pursuit::GiveUp => {
+                        // State 6 losing a player beyond 300 m: event 0x2A (`loses_player`) first.
+                        if self.state == 6 && !t.busy && !t.stealth && PURSUIT_RANGE < d && t.id == TargetId::Player {
+                            speech.push(SPEECH_LOSES_PLAYER);
+                        }
+                        self.give_up(g, me.pos, rand01)
+                    }
                 }
                 // State 6: after 5 s with room for another cop (FUN_00400F98), FUN_00412B78 asks for backup when the
                 // target has a wanted record, and +0x220 = 0.
@@ -1224,11 +1245,23 @@ impl CopAi {
             }
             (6, Some(t)) => {
                 let tgt = Target { pos: t.pos, vel: t.vel, z_row: t.z_row };
-                engage_goal(me.pos, me.speed, z_row, &tgt, self.flags, self.lead).map_or(CopDrive::Stop, CopDrive::Goal)
+                // FUN_0040A5B0 with flags 0x60, within √200 m (x-z): below 10 m/s no goal (the cop stops) and, against
+                // a player, event 0x25 (`detain`); faster, event 0x26 (`warning`) for a player, then the goal.
+                let (dx, dz) = (t.pos.x - me.pos.x, t.pos.z - me.pos.z);
+                let (_, v) = tgt.heading();
+                let near = self.flags & 0x60 != 0 && dx * dx + dz * dz < 200.0;
+                if near && t.id == TargetId::Player {
+                    speech.push(if v < 10.0 { SPEECH_DETAIN } else { SPEECH_WARNING });
+                }
+                if near && v < 10.0 {
+                    CopDrive::Stop
+                } else {
+                    engage_goal(me.pos, me.speed, z_row, &tgt, self.flags, self.lead).map_or(CopDrive::Stop, CopDrive::Goal)
+                }
             }
             _ => CopDrive::Stop,
         };
-        CopStep { drive, velocity, backup, place }
+        CopStep { drive, velocity, backup, place, speech }
     }
 
     /// FUN_00412310: the siren and lights in states 6 and 7.
@@ -1336,8 +1369,9 @@ mod tests {
         let tgt = Target { pos: player.pos, vel: player.vel, z_row: player.z_row };
         assert_eq!(d, CopDrive::Goal(chase_goal(me.pos, 0.0, &tgt).unwrap()));
         // Within 30 m state 6 engages (state 7, behaviour 6); the siren is on.
-        cop.step(None, &me, &[player], &[], 1, 1.0 / 60.0, &mut draw, &mut r01, &mut wanted, &[], 0, &world);
+        let s = cop.step(None, &me, &[player], &[], 1, 1.0 / 60.0, &mut draw, &mut r01, &mut wanted, &[], 0, &world);
         assert_eq!((cop.state, cop.behaviour, cop.siren()), (7, 6, true));
+        assert_eq!(s.speech, vec![SPEECH_ENTERING_PURSUIT]);
         // Stealth gives up: state 2, cruising (behaviour 3; no graph, so it stops).
         let hidden = Candidate { stealth: true, ..player };
         cop.step(None, &me, &[hidden], &[], 1, 1.0 / 60.0, &mut draw, &mut r01, &mut wanted, &[], 0, &world);

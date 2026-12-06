@@ -659,7 +659,21 @@ id; each handler plays one pool with FUN_001BABF8 (whose first two arguments set
 
 Cop pools (FUN_001B9468, table 0x63B1F0): `cop_entering_pursuit`, `cop_request_backup`, `cop_responding_to_call`,
 `cop_whacky`, `cop_warning`, `cop_loses_player`, `cop_barricade`, `cop_damage_out`, `cop_detain` at +0x98 + 4k, and
-the `heli_…` versions 0x24 later (no helicopter `whacky`, `damage_out`, `detain`). Which game code raises each event
+the `heli_…` versions 0x24 later (the table has no helicopter `whacky`, `barricade`, `damage_out` or `detain`).
+
+Playing (FUN_001BABF8(gap, priority, manager, pool, channel, index)): nothing while the manager is paused (+8), off
+(+9) or busy (+0x100), or before the channel's silence timer (+0xF8 for channel 0, +0xFC for 1) passes the gap; else
+the pool's line by the playlist rule (FUN_00209430; FUN_00209510 with an index) plays through the sound manager in
+group 1 (FUN_002058B0), +0x100 = 1 and the timer restarts. The cop handlers use channel 0 with gaps 5 s (`detain`),
+4 s (`warning`, `barricade`), 8 s (`request_backup`, `entering_pursuit`) and 2 s (`loses_player`); a refused
+`request_backup` sets +0x102 (and +0x104 = the heli flag). The update FUN_001B9B34: while a group-1 sound plays (or
+waits, FUN_00205C50 / FUN_00205BC0) +0x100 = 1, else +0x100 = 0 and both timers grow by the frame step; then a set
++0x102 retries `request_backup` (gap 4 s; cleared once it plays), else a set +0x101 (event 0x28) plays
+`responding_to_call` (gap 1 s; cleared once it plays). The reset FUN_001B9E0C zeroes the timers and +0x100..+0x102.
+Raised by the cop path (opponent-ai.md): 0x29 on state 6 → 7 against a player (with 0x2C, which has no case), 0x2A
+when state 6 loses a player beyond 300 m, 0x25 / 0x26 from behaviour 6's flags 0x60 within √200 m of a player
+(below / from 10 m/s), 0x27 from the backup call on a player target and 0x28 from each cop answering it. Ported
+(`sound::Speech`, `GameAudio::speech_event`; the career garage lines of the update are not). Which game code raises each event
 id belongs to the systems that own them (pursuit / AI X-11, race X-12, career X-13).
 
 ## Audio options (options struct 0x6E0398, +0x2D4..+0x2E0)

@@ -487,8 +487,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       `NonCompetitorAI`, which none has. Observed: `sd_circuit_easy_balboa_race01`'s enabled cop faces away from its
       first lane and the AI driver, driving forward to turn, sticks against the kerb (the shared driver's turning,
       AI-03). The backup is handed out inside the caller's step (2026-12-06); the helpers' "running" test is the cop car's
-      vt+0x34 (0x5BE2E0, car +0x15C == 0: no car mode), as is the watch's live test (2026-12-06). Interim: the
-      backup's audio events 0x27 / 0x28 are not played,
+      vt+0x34 (0x5BE2E0, car +0x15C == 0: no car mode), as is the watch's live test (2026-12-06). The cop radio
+      events 0x25..0x2A are raised and played (A-07), and behaviour 6 stops within √200 m of a target below 10 m/s
+      (FUN_0040A5B0 returns no goal). Interim:
       powerups (no Stealth / Disruptor), the cops' siren sound (opponents have no sound object) and the arrest that
       sets racer +1 (`hud_arrested`, GU-60).
 - [ ] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the
@@ -1516,7 +1517,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] A-06 Music: radio stations/playlists, track skipping, front-end music (partial: random in-game tracks; MUSIC_UP /
       MUSIC_DOWN step through the list in order with the 0.33 s guard and the silent −1 state, audio.md "Situations";
       open: channel selection, the race-over, garage and front-end lists)
-- [ ] A-07 Speech: crew/opponents/cops/tutorial voice-overs with subtitles
+- [ ] A-07 Speech: crew/opponents/cops/tutorial voice-overs with subtitles (partial, 2026-12-06: the cop radio —
+      the speech manager's cop pools, FUN_001BABF8's gaps and FUN_001B9B34's busy / timers / pending lines, raised by
+      the cop pursuit, `sound::Speech`; audio.md "Speech triggers")
 - [ ] A-08 Mixing/ducking rules, volume settings (music/sfx/speech), surround output (finding 2026-12-02: the sound manager
       FUN_00205EE0 builds named mix events (FUN_00209D30) driven by `tune/audio/mix/*.audeventdata` curves; the
       abilities start / end `InTheZone`, `Agro`, `Roar`; the events' files, curves, state machine and per-group
