@@ -98,8 +98,10 @@ TEX0. In `decal.pck` each name is followed by a 0x007A27A8 texture object (8–3
 `tl1elgte_01`..`_10`, `grill_00`..`_04`, `exh_*`, `signal_light_01` reads PSMT8 128x64 (indices 8,192, total 9,216),
 `grill_05` / `h2_step_00` / `kazada_00` / `radiator_00` PSMT8 256x128, `fog_light_01` PSMT4 8x8 (these may belong to
 the decal entries the names sit in, `dcl_rccomponents_lg` etc., not to the slot copies). The 8,448-byte slots fit
-128x128 PSMT4 (8,192) + a 256-byte CLUT block, and the 4,352-byte ones 64x128 PSMT4 + 256; the next step is to decode
-them that way and compare with the twins. `wingswest_logo_00` and `sinal_light_00` (288 bytes each) have no twin, and no model references them.
+128x128 PSMT4 (8,192) + a 256-byte CLUT block, and the 4,352-byte ones 64x128 PSMT4 + 256, but decoding them so does
+not reproduce the twins: PSMT4 swizzled (`Gs.UnswizzleT4`) or linear, a 16-entry CLUT after or before the indices,
+from the slot start or after its 0x90 header, at the twin's and other shapes, leaves a mean RGB error of 9–128 per
+channel against the twin (0 for a match). The form is still unknown. `wingswest_logo_00` and `sinal_light_00` (288 bytes each) have no twin, and no model references them.
 
 City packs (`TEXTURE.DAT resources/city/*.ppf`) have **no** object area in their slots: their
 descriptors live in the resident city files. Not decoded yet.
