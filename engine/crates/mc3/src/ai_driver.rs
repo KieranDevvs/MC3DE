@@ -428,6 +428,21 @@ pub fn corner_speed(z_row: Vec3, tangent: Vec3, tune: &AiTune) -> f32 {
     v.min(111.759995)
 }
 
+/// FUN_00404648(r, d): the speed from which the racer can slow to the corner speed of radius r within d —
+/// u = coefficient · √r · 0.44704 (the coefficient tune +0x04, ≤ 0 → 0.5), a = tune +0x10 (≤ 0 → 0.5), x the larger
+/// root of x² + (u / (a/2))·x − d / (a/2) = 0 (FUN_0041D170), giving u + a·x. FUN_00404778 caps its speed with it
+/// when the goal's +0x20 (d) is positive, r = |+0x24|.
+pub fn brake_speed(radius: f32, dist: f32, tune: &AiTune) -> f32 {
+    let coef = if tune.a04 <= 0.0 { 0.5 } else { tune.a04 };
+    let u = coef * radius.abs().sqrt() * 0.44704;
+    let a = if tune.a10 <= 0.0 { 0.5 } else { tune.a10 };
+    let h = a * 0.5;
+    let (b, c) = (u / h, -dist / h);
+    let disc = (b * b - 4.0 * c).max(0.0);
+    let x = (-b + disc.sqrt()) * 0.5;
+    u + a * x
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -481,6 +496,17 @@ mod tests {
         assert_eq!(out.brake, 0.0);
         // The goal is to the right (+x): positive steer (the game's sign).
         assert!(out.steer > 0.0, "{out:?}");
+    }
+
+    #[test]
+    fn brake_speed_reaches_the_corner_speed() {
+        let t = tune();
+        // At the corner itself (d = 0) the cap is the corner speed of the radius: coefficient · √r mph.
+        let u = 16.0 * 25f32.sqrt() * 0.44704;
+        assert!((brake_speed(-25.0, 0.0, &t) - u).abs() < 1e-3);
+        // Further out, v² = u² + 2·a·d (slowing at a over d).
+        let v = brake_speed(25.0, 40.0, &t);
+        assert!((v * v - (u * u + 2.0 * 15.0 * 40.0)).abs() < 0.05, "{v}");
     }
 
     #[test]

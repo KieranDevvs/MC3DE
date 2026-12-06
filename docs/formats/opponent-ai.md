@@ -70,8 +70,10 @@ Racer fields:
   x² + (u / (a/2))·x − +0xB8 / (a/2) = 0 (FUN_0041D170), giving u + a·x. FUN_00404648 is also called for +0xB4 when
   +0xB0 > 0.001, but its result is discarded (checked in the disassembly).
 - For the navigator path the goal record is reset every frame (FUN_003FA290 → FUN_003FDAE8 / FUN_0040FA90: +0x18 = −1,
-  +0x1C = 0, +0x20 = −1, +0x24 = 0, +0x3C = 1, +0x40 = 0) and the navigator's goal (+0xFC) only gets +0x18 / +0x1C
-  (FUN_0040A018), so +0x20 stays −1 and only the heading term limits a racer's speed. The spline's look-ahead
+  +0x1C = 0, +0x20 = −1, +0x24 = 0, +0x3C = 1, +0x40 = 0). The navigator's own goal record (main spline +0xFC) gets
+  +0x18 / +0x1C from FUN_0040A018 and +0x20 / +0x24 from FUN_004092B8 (second spline, below; its own reset there is
+  +0x20 = −1, +0x24 = 0), and FUN_0040FAF8 copies the whole record (+0x00..+0x38) to the path's goal each frame, so
+  the braking cap applies while the second spline's plan holds (corrected 2026-12-06). The spline's look-ahead
   direction +0x128..+0x134 (FUN_0040A2F8) is written but nothing reads it (2026-12-06).
 
 **Curve FUN_00418870(from, to, dir):**
@@ -374,24 +376,39 @@ racer's position (DAT_00618B68), FUN_00409640 keeping the three nearest (the far
 one is nearer, compared in 3-D). Ported (`NavView::side_push`, `main.rs` drive). A second spline +0xB04 handles leaving the corridor (+0x384,
 +0xB0A). Not traced yet: the corridor and spline classes (0x5A8000..0x5B4000).
 
-**Second spline +0xB04 (traced 2026-12-06, not ported; GU-54).** It plans the corner *beyond* the corridor's
+**Second spline +0xB04 (traced and ported 2026-12-06; GU-54).** It plans the corner *beyond* the corridor's
 current reach and is what makes a racer brake for it:
-- Set up by FUN_00408FE0 on a new waypoint list (+0x384 set; cleared after): when the car is inside its current cell
-  (FUN_005A8E78), the corridor's vt+0x88 (FUN_005AEA98: vt+0x78's look-ahead point, its cell by FUN_005A9260 plus one
-  past half way (FUN_005A93F8 > 0.5), none at the last cell; a point nudged min(0.1 · |…|, 0.5) along an edge and a
-  direction) gives a start point and direction; the second spline is then started there (vt+0x2C with speed 0, its
-  cell = that cell, +1 past half way) and its corridor gets the cell (FUN_005B3B78). +0xB0A = whether it was found.
-  While +0x384 stays set and the second spline is active (+0x24), its vt+0x0C runs each frame.
-- FUN_004092B8 after the main plan: with a plan (+4 = 1) and the second spline active, it plans that too once
-  (+0xB08; +0xB09 = its +4 = 1), and while +0xB09 holds the goal record gets +0x11C = the distance between the two
-  splines' positions (+0x28) and +0x120 = FUN_005B3C40's value: the goal +0x20 / +0x24 that the corner speed
-  FUN_00404778 turns into a braking cap (FUN_00404648(|+0xBC|, +0xB8): the speed from which the racer can slow to
-  the corner's speed within that distance). Without a main plan (+4 ≠ 1) FUN_0040A3D8 takes the goal from the
-  corridor's vt+0x90 (FUN_005B0DC0: a point and direction from the next cells; the decompile is lossy) into the goal
-  record (+0xFC.., +0x108 / +0x110).
-- So the racers' braking before corners (GU-54's Bucktown overshoots) comes from this spline; porting it needs
-  vt+0x78 / vt+0x88 / vt+0x90 and FUN_005B3C40 from Ghidra listings (`ListingAt.java`), as their decompiles drop most
-  of the stack arithmetic.
+- Set up by FUN_00408FE0. A new waypoint list clears +0xB08 and sets +0x384 (the spline object itself is kept). While
+  +0x384 holds, the first frame the car is inside its current cell (FUN_005A8E78) runs the main corridor's vt+0x88
+  and clears +0x384; +0xB0A = whether vt+0x88 found a start. Before that frame, an active second spline (+0x24) runs
+  its vt+0x0C each frame.
+- vt+0x88 (FUN_005AEA98, `spline::second_start`): vt+0x78 (FUN_005AFE98, snapped to the midline) gives the corner's
+  edge point and side, else none. Cell i = the segment nearest that point (FUN_005A9260), + 1 past half way
+  (FUN_005A93F8 > 0.5); none unless 0 < i < count − 1. With E(k) cell k's edge point on that side (the second with
+  the side flag, else the first), d1 = unit(E(i) − E(i − 1)) and d2 = unit(E(i + 1) − E(i)), each (1, 0) below
+  1e−12; the direction is unit(d2 − d1). The point is the edge point moved min(0.1·w, 0.5) toward cell i's other
+  edge point, w = the cell's width.
+- The second spline then starts there (vt+0x2C = FUN_005B4028 → FUN_005B3A48: position (x, 0, z), direction, speed
+  +0x40 = 0, two-wheel 0, +0x24 = 1, radius +0x14 = 0). Its cell is FUN_005A9260 of the point (+1 past half way),
+  and FUN_005B3B78 gives it that cell and frame.
+- FUN_004092B8 after the main plan resets the goal's +0x20 = −1 and +0x24 = 0. With a main plan (+4 = 1) and the
+  second spline active, it plans that too, once per list (+0xB08; +0xB09 = its +4 = 1). While +0xB08 and +0xB09
+  hold, even without a main plan, the goal gets +0x20 = the distance between the two splines' positions and +0x24
+  = the second spline's radius. Both positions are (x, 0, z), so the distance is the x / z distance; the radius
+  comes from FUN_005B3C40, which returns +0x08 (side point), +0x14 (radius) and +0x18.
+- FUN_00404778 then caps the target speed at FUN_00404648(|+0x24|, +0x20) = u + a·x with u = coef·√r·0.44704. That
+  is the speed from which slowing at a reaches the corner speed in the distance: v² = u² + 2·a·d
+  (`ai_driver::brake_speed`).
+- Without a main plan (+4 ≠ 1), FUN_0040A3D8 takes the goal from the corridor's vt+0x90 (FUN_005B0DC0: a point and
+  direction from the next cells; the decompile is lossy) into the goal record (+0xFC.., +0x108 / +0x110). Not
+  ported.
+- Open (GU-54): on the ported Bucktown corridors the funnel (FUN_005A9C28) found no corner in the setup frames checked (opponent 0, 500 frames). Its bounds cross on
+  the first step and the back rays miss (kind 5), so vt+0x78 / vt+0x88 give none and the cap never engages. The
+  funnel narrows only when a corridor's first edge lies on its negative-angle side, (+x for travel along +z). The
+  corridor build FUN_004097B8 (checked instruction by instruction: a = (c.z − d.z, d.x − c.x), the first edge
+  p + w·m with m toward a) puts it on the positive side. FUN_005A8CD0's slots, FUN_005A9830's sign,
+  FUN_005A98A8's rotation and the sinf / cosf pair (0x41C8B0 / 0x41C790) all match the port. Either an input
+  differs from the game (the window's waypoint order or position), or a step between them is not yet understood.
 
 **Stuck reactions** (FUN_003FD2A0 / FUN_003FD3F0):
 - The stuck timer +0x164 grows while the vehicle record's powerup holder (+0x44) holds one and none is active:

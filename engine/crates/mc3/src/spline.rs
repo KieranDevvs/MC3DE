@@ -815,6 +815,45 @@ pub fn beyond_corner(corridor: &crate::corridor::Corridor, p: V2, snap: bool) ->
     Some(Beyond { point, radius, edge, side: corner.side })
 }
 
+/// FUN_005AEA98 (corridor vt+0x88) with FUN_00408FE0's cell: the second spline's start beyond the next corner.
+/// From vt+0x78 (FUN_005AFE98, snapped) the corner's edge point and side; cell i = the segment nearest that point
+/// (FUN_005A9260), + 1 when the point is past half way along it (FUN_005A93F8 > 0.5); none unless 0 < i < count − 1.
+/// With E(k) cell k's edge point on that side (second with the side flag, else first), d1 = unit(E(i) − E(i − 1)) and
+/// d2 = unit(E(i + 1) − E(i)) (each (1, 0) below 1e−12), the direction is unit(d2 − d1) (likewise); the point is the
+/// edge point moved min(0.1 · w, 0.5) toward cell i's other edge point, w the cell's width. Returns (point,
+/// direction, i); FUN_00408FE0 takes the cell the same way (FUN_005A9260 + 1 past half way) from the point.
+pub fn second_start(corridor: &crate::corridor::Corridor, p: V2) -> Option<(V2, V2, usize)> {
+    let b = beyond_corner(corridor, p, true)?;
+    let cells = &corridor.cells;
+    let past = |q: V2| -> Option<usize> {
+        let i = corridor.nearest_segment([q.0, q.1])?;
+        Some(if 0.5 < corridor.along(i, [q.0, q.1]) { i + 1 } else { i })
+    };
+    let i = past(b.edge)?;
+    if i == 0 || cells.len() - 1 <= i {
+        return None;
+    }
+    let side = b.side != 0;
+    let e = |k: usize| if side { second(&cells[k]) } else { first(&cells[k]) };
+    let unit = |v: V2| {
+        let l2 = v.0 * v.0 + v.1 * v.1;
+        if l2 < 1e-12 { (1.0, 0.0) } else { (v.0 / l2.sqrt(), v.1 / l2.sqrt()) }
+    };
+    let (e0, e1, e2) = (e(i - 1), e(i), e(i + 1));
+    let d1 = unit((e1.0 - e0.0, e1.1 - e0.1));
+    let d2 = unit((e2.0 - e1.0, e2.1 - e1.1));
+    let dir = unit((d2.0 - d1.0, d2.1 - d1.1));
+    let other = if side { first(&cells[i]) } else { second(&cells[i]) };
+    let v = (other.0 - e1.0, other.1 - e1.1);
+    let l2 = v.0 * v.0 + v.1 * v.1;
+    let w = if 0.0 < l2 { l2.sqrt() } else { 0.0 };
+    let u = unit(v);
+    let k = (0.1 * w).min(0.5);
+    let point = (b.edge.0 + k * u.0, b.edge.1 + k * u.1);
+    let cell = past(point)?;
+    Some((point, dir, cell))
+}
+
 /// FUN_005AFD10: the funnel from the car's midline cross point, then vt+0x78 (FUN_005AFE98) from that funnel's
 /// corner point (unsnapped): the second corner beyond.
 pub fn beyond_next_corner(corridor: &crate::corridor::Corridor, p: V2) -> Option<Beyond> {
@@ -1768,6 +1807,24 @@ mod tests {
         assert!(g.0 < -0.1, "{r} {g:?}");
         // A push along the heading has (almost) no normal part: the arc stays nearly straight.
         assert!(v.side_push(10000.0, (0.0, 1.0)).is_none_or(|r| 5000.0 < r.abs()));
+    }
+
+    #[test]
+    fn second_start_beyond_the_corner() {
+        use crate::corridor::{Cell, Corridor};
+        // North along +z (x −5..5, the first edge at +x) from z = −80 to 40, a diagonal cell across the turn, then
+        // east along +x (z 55..65): the inside corner is the first edge's (5, 55).
+        let mut cells: Vec<Cell> = (0..7).map(|k| Cell { left: [5.0, k as f32 * 20.0 - 80.0], right: [-5.0, k as f32 * 20.0 - 80.0] }).collect();
+        cells.push(Cell { left: [5.0, 55.0], right: [-5.0, 65.0] });
+        cells.extend((1..5).map(|k| Cell { left: [5.0 + k as f32 * 20.0, 55.0], right: [5.0 + k as f32 * 20.0, 65.0] }));
+        let corridor = Corridor { cells, ..Default::default() };
+        let b = beyond_corner(&corridor, (0.0, -79.0), true).expect("a corner");
+        assert_eq!((b.edge, b.side), ((5.0, 55.0), 0));
+        let (p, d, c) = second_start(&corridor, (0.0, -79.0)).expect("a start");
+        // The edge point moved 0.5 toward the cell's other edge point; the direction is the turn of the first edge.
+        assert!((((p.0 - 5.0).powi(2) + (p.1 - 55.0).powi(2)).sqrt() - 0.5).abs() < 1e-4, "{p:?}");
+        assert!((d.0 * d.0 + d.1 * d.1 - 1.0).abs() < 1e-4);
+        assert!(0 < c && c < corridor.cells.len() - 1);
     }
 
     #[test]

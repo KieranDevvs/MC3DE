@@ -486,9 +486,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       plan's look-ahead distances (+0x1C / +0x20, copied into the goal record +0x114 / +0x118 by FUN_0040A018) are not
       ported (traced 2026-12-06: the corner speed discards their limit and the goal record's +0x20 limit stays at its
       reset −1, so the racer's speed comes from the heading term alone, as ported; racers still reach the Bucktown
-      corner near (−580, 365) at ~40 m/s under the 0.6 throttle cap), the second spline +0xB04 is not ported (traced 2026-12-06, opponent-ai.md "Second spline": it plans the
-      corner beyond the corridor and fills goal +0x20 / +0x24, the braking cap of FUN_00404778, so racers do not brake
-      for corners yet); the side push from
+      corner near (−580, 365) at ~40 m/s under the 0.6 throttle cap), the second spline +0xB04 and its braking cap are ported (FUN_00408FE0 / FUN_005AEA98 / FUN_004092B8 /
+      FUN_005B3C40 / FUN_00404648, `spline::second_start`, `ai_driver::brake_speed`, 2026-12-06), but on the ported
+      corridors the funnel FUN_005A9C28 found no corner in the setup frames checked (its bounds cross on the first step: the build
+      FUN_004097B8 puts the first edge on the funnel's positive-angle side, opponent-ai.md "Second spline" Open), so
+      the second spline does not start (and without a funnel corner the main plan's target arcs stay off), and racers still do not brake for
+      corners; vt+0x90 (FUN_005B0DC0, the no-plan goal) is not ported; the side push from
       nearby cars is ported (FUN_003FB968 / FUN_00409640 / FUN_004092B8 / FUN_005B3D50 / corridor vt+0x7C FUN_005B0900,
       `NavView::side_push`, 2026-12-06; FUN_0041D060 = logf: its range reduction uses ln 2, 0x3F317218) (+0x114, whether the last passed waypoint heads the list, is set with +0x118 = the
       dropped waypoint by each advance FUN_00419C30 and cleared by the reset 0x41913C, as ported, resolved 2026-12-06); the

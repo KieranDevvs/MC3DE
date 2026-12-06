@@ -3066,6 +3066,25 @@ struct NavState {
     current: usize,
     frame: corridor::Frame,
     turn: spline::TurnState,
+    /// +0x384: set on a new list until the second spline is set up (the car inside its current cell).
+    pending: bool,
+    /// The second spline +0xB04 (opponent-ai.md "Second spline"): set up once per list; kept across lists like the
+    /// game's object (only +0xB08 clears on a new list).
+    second: Option<SecondSpline>,
+    /// +0xB08: the second spline planned for this list; +0xB09: that plan succeeded, with its radius (+0x14).
+    planned: bool,
+    second_radius: Option<f32>,
+}
+
+/// The second spline: its start (vt+0x2C at FUN_005AEA98's point and direction, speed 0), cell and frame
+/// (FUN_005B3B78) and turn state.
+#[derive(Clone)]
+struct SecondSpline {
+    pos: (f32, f32),
+    dir: (f32, f32),
+    current: usize,
+    frame: corridor::Frame,
+    turn: spline::TurnState,
 }
 
 impl OpponentCar {
@@ -3108,6 +3127,7 @@ impl OpponentCar {
         // (FUN_004097B8) with its current cell the segment nearest the car (FUN_005A9260) and the turn state reset;
         // the plan's goal on its arc replaces the interim goal when it gives one (GU-54).
         let (mut at, mut dir) = (at, dir);
+        let mut brake: Option<(f32, f32)> = None;
         if let Some(route) = &self.route {
             let list = route.path_list();
             if 2 <= list.len() {
@@ -3115,9 +3135,20 @@ impl OpponentCar {
                     let corridor = corridor::Corridor::build(&list);
                     let current = corridor.nearest_segment([pos.x, pos.z]).unwrap_or(0);
                     let frame = corridor::Frame::at(&corridor.cells, current);
-                    self.nav = Some(NavState { list, corridor, current, frame, turn: spline::TurnState::default() });
+                    let (second, second_radius) = self.nav.take().map_or((None, None), |n| (n.second, n.second_radius));
+                    self.nav = Some(NavState { list, corridor, current, frame, turn: spline::TurnState::default(), pending: true, second, planned: false, second_radius });
                 }
                 if let Some(nav) = &mut self.nav {
+                    // FUN_00408FE0: while +0x384 holds, once the car is inside its current cell (FUN_005A8E78) the
+                    // second spline starts at corridor vt+0x88's point (FUN_005AEA98) and +0x384 clears.
+                    if nav.pending && nav.current + 1 < nav.corridor.cells.len() && spline::in_cell(&nav.corridor.cells, nav.current, (pos.x, pos.z)) {
+                        if let Some((p, d, c)) = spline::second_start(&nav.corridor, (pos.x, pos.z)) {
+                            let frame = corridor::Frame::at(&nav.corridor.cells, c);
+                            nav.second = Some(SecondSpline { pos: p, dir: d, current: c, frame, turn: spline::TurnState::default() });
+                        }
+                        log::debug!("opponent {} second spline: {:?}", self.id, nav.second.as_ref().map(|s| (s.pos, s.dir, s.current)));
+                        nav.pending = false;
+                    }
                     let z = pose.z_axis.truncate();
                     let (fx, fz) = (-z.x, -z.z);
                     let l = (fx * fx + fz * fz).sqrt();
@@ -3133,7 +3164,26 @@ impl OpponentCar {
                             two_wheel: self.car.wheel_count() == 2,
                         };
                         let mut turn = nav.turn;
-                        if let Some(mut g) = spline::plan(&view, &mut turn) {
+                        let main = spline::plan(&view, &mut turn);
+                        // FUN_004092B8: with a main plan, the second spline is planned once per list (+0xB08), +0xB09
+                        // its success; while that holds the goal gets +0x20 = the x / z distance between the two
+                        // splines' positions and +0x24 = the second's radius (FUN_005B3C40), FUN_00404778's brake cap.
+                        if main.is_some() && !nav.planned {
+                            if let Some(s) = &mut nav.second {
+                                let sv = spline::NavView { corridor: &nav.corridor, current: s.current, frame: &s.frame, turn: s.turn.turn, pos: s.pos, dir: s.dir, speed: 0.0, two_wheel: false };
+                                let mut st = s.turn;
+                                nav.second_radius = spline::plan(&sv, &mut st).map(|g| g.radius);
+                                s.turn = st;
+                            }
+                            log::debug!("opponent {} second plan: {:?}", self.id, nav.second_radius);
+                            nav.planned = true;
+                        }
+                        if let (true, Some(r), Some(s)) = (nav.planned, nav.second_radius, &nav.second) {
+                            let d = ((s.pos.0 - pos.x).powi(2) + (s.pos.1 - pos.z).powi(2)).sqrt();
+                            brake = Some((d, r));
+                            log::debug!("opponent {} brake: second spline at ({:.0}, {:.0}) d {d:.0} r {r:.1}", self.id, s.pos.0, s.pos.1);
+                        }
+                        if let Some(mut g) = main {
                             // The side push (FUN_003FB968 → FUN_00409638 / FUN_00409640, then FUN_004092B8): the three
                             // nearest of each local player's midpoint with this car and every other racer's position;
                             // each at d = max(x / z distance, 1.75) < 6 adds unit(pos − p) · 0.18 / d, and the average
@@ -3213,7 +3263,9 @@ impl OpponentCar {
         };
         let (tangent, pts) = ai_driver::curve(pos, at, dir);
         self.curve = Some((pts, ai_driver::curve_dirs(pos, at, dir)));
-        let mut speed = ai_driver::corner_speed(view.z_row, tangent, &tune);
+        // FUN_00404778's cap: with the goal's +0x20 positive, at most FUN_00404648(|+0x24|, +0x20).
+        let cap = brake.filter(|(d, _)| 0.0 < *d).map_or(f32::MAX, |(d, r)| ai_driver::brake_speed(r, d, &tune));
+        let mut speed = ai_driver::corner_speed(view.z_row, tangent, &tune).min(cap);
         let (mut at, mut dir) = (at, dir);
         if let Some((obs, pts, dirs)) = obstacles {
             let r = avoid::Racer { pos, z_row, vel: body.linvel(), heading, half_width, half_length, goal: at, pts: &pts, dirs: &dirs, nav_flag: self.nav.is_some(), corridor: self.nav.as_ref().map(|n| (&n.corridor.cells[..], n.current)) };
@@ -3223,7 +3275,7 @@ impl OpponentCar {
                 at = g;
                 dir = gd;
                 let (t2, _) = ai_driver::curve(pos, at, dir);
-                speed = v.min(ai_driver::corner_speed(view.z_row, t2, &tune));
+                speed = v.min(ai_driver::corner_speed(view.z_row, t2, &tune).min(cap));
                 log::debug!("opponent {} avoids {} obstacles: goal ({:.0}, {:.0})", self.id, obs.len(), at.x, at.z);
             }
         }
