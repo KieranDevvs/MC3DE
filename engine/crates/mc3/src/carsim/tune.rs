@@ -128,6 +128,9 @@ pub struct CarTune {
     /// The slipstream turbo tune (car-sim tune +0x84).
     #[serde(default)]
     pub slipstream: Option<super::slipstream::SlipTune>,
+    /// The hydraulics tune (car-sim tune +0x8C).
+    #[serde(default)]
+    pub hydraulics: Option<super::hydraulics::HydTune>,
     /// The `.carcfg` wheel settings (FUN_002E01F8), applied by `CarSim::new` with the model's wheel heights.
     #[serde(skip)]
     pub carcfg_wheels: Option<super::carcfg::WheelSettings>,
@@ -291,8 +294,8 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 ///   truncated; FUN_00261370);
 /// - the wrapper `W94` .. `WD4` lerped, `WD8` / `WDC` copied from stock (FUN_002E0308);
 /// - `Engine` (FUN_00263110), `Drivetrain` / `Freetrain` (FUN_00262470), `AxleFront` / `AxleBack` (FUN_0026C4A8),
-///   `Aero` (vt+0x0C, FUN_0026BAC8), `Nitro` (FUN_002DAC58: `NitrosMax` truncated) and `Ai` (FUN_0030C4C0): every
-///   field;
+///   `Aero` (vt+0x0C, FUN_0026BAC8), `Nitro` (FUN_002DAC58: `NitrosMax` truncated), `Hydraulics` (FUN_002D9DB0)
+///   and `Ai` (FUN_0030C4C0): every field;
 /// - `Trans` (FUN_00267618): every field, `ManualNumGears` and `MaxDownshifts` as truncated ints;
 /// - `WheelFront` / `WheelBack` (FUN_0026AE18): every field but `Radius` and `HalfWidth` (+0x04 / +0x08, kept);
 /// - `Arcade` (FUN_002D8200): +0x30 `TurnFactor` onward; `Turn` .. `Wheelie` (+0x0C..+0x2C) kept.
@@ -343,6 +346,8 @@ pub fn blend_tune(stock: &serde_json::Value, max: &serde_json::Value, t: f32) ->
         keys(&[], &[], b, &mut out);
     }
     keys(&[], &["NitrosMax"], "Nitro", &mut out);
+    // The hydraulics (+0x8C, FUN_002D9DB0): all 11 fields.
+    keys(&[], &[], "Hydraulics", &mut out);
     keys(&[], &["ManualNumGears", "MaxDownshifts"], "Trans", &mut out);
     keys(&["Radius", "HalfWidth"], &[], "WheelFront", &mut out);
     keys(&["Radius", "HalfWidth"], &[], "WheelBack", &mut out);

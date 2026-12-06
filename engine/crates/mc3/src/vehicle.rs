@@ -42,6 +42,8 @@ pub struct Controls {
     pub headlights: bool,
     /// NITRO (action 8) held: fires the nitro when it can (controls.md §3, flag 0x8).
     pub nitro: bool,
+    /// HYDRAULICS held (the press edge is taken by `Car::hydraulics_controls`).
+    pub hydraulics: bool,
     /// IN_ZONE pressed this frame (flag 0x800, 0x513BF0): toggles the special ability (FUN_00510D10).
     pub in_zone: bool,
 }
@@ -240,6 +242,11 @@ pub struct Car {
     /// The slipstream turbo (car +0x184): built for opponents (0x4166C4) and for the player except in frenzy and
     /// autocross (0x50BF44: owner +0xE1, the constructor FUN_0050B660's argument from 0x511430).
     pub slipstream: Option<crate::carsim::slipstream::Slipstream>,
+    /// The hydraulics (car +0x18C): built for the player (FUN_002DCE28), usable with the carcfg's `HydraulicsState1`.
+    pub hydraulics: Option<crate::carsim::hydraulics::Hydraulics>,
+    /// The controller's HYDRAULICS flag (C+0x28 bit 0x8000) and the button's previous state (the press edge).
+    hyd_flag: bool,
+    hyd_held: bool,
     /// Set when the nitro (0) or the slipstream turbo (1) fired: the value its fire writes to vehAudio +0x44
     /// (FUN_002DA940 / FUN_002E12F0), taken by the sound update.
     pub boost_fired: Option<u8>,
@@ -501,6 +508,9 @@ impl Car {
                 health: sim.tune.damage.clone().map(crate::carsim::damage::Health::new),
                 nitro: sim.tune.nitro.clone().map(crate::carsim::nitro::Nitro::new),
                 slipstream: sim.tune.slipstream.clone().map(crate::carsim::slipstream::Slipstream::new),
+                hydraulics: sim.tune.carcfg_wheels.as_ref().filter(|_| sim.tune.hydraulics.is_some()).map(|c| crate::carsim::hydraulics::Hydraulics { usable: c.hydraulics, ..Default::default() }),
+                hyd_flag: false,
+                hyd_held: false,
                 boost_fired: None,
                 shake: None,
                 zones: None,
@@ -563,6 +573,9 @@ impl Car {
             zones: None,
             nitro: None,
             slipstream: None,
+            hydraulics: None,
+            hyd_flag: false,
+            hyd_held: false,
             boost_fired: None,
             shake: None,
         })
@@ -1133,6 +1146,41 @@ impl Car {
     /// unlocked, like every ability (vehicle-arcade.md, X-13).
     /// Returns the leader drafted this step and the factor, which goes to that car's trail (+0x828 of its model's
     /// slipstream trail, FUN_002E0CA8).
+    /// Per frame, the controller's hydraulics: FUN_0050CDB0 (a HYDRAULICS press toggles the flag when the car has no
+    /// hydraulics or they are usable) and FUN_0050E3F8 (a usable car's hydraulics follow the flag, re-applying the
+    /// suspension on a change; the wheel buttons WHEEL_FRONT_LEFT..BACK_RIGHT are unbound in every shipped map, so 0).
+    pub fn hydraulics_controls(&mut self, held: bool) {
+        let press = held && !self.hyd_held;
+        self.hyd_held = held;
+        if press && self.hydraulics.as_ref().is_none_or(|h| h.usable) {
+            self.hyd_flag = !self.hyd_flag;
+        }
+        let (Some(h), Some(sim)) = (&mut self.hydraulics, &mut self.sim) else { return };
+        let offsets: Vec<f32> = sim.wheels.iter().map(|w| w.offset).collect();
+        let mut o = [0.0; 4];
+        for (k, v) in offsets.iter().take(4).enumerate() {
+            o[k] = *v;
+        }
+        if h.switch(self.hyd_flag, o) {
+            log::info!("hydraulics {}", if h.on { "on" } else { "off" });
+            sim.hydraulics_reapply(h.on);
+        }
+        h.buttons = [0; 4];
+    }
+
+    /// Per step: FUN_002D9800 (the car update, when usable) and FUN_002D9B78 (the owner update's end: the offsets
+    /// into the wheels while on or moving).
+    pub fn hydraulics_step(&mut self, dt: f32) {
+        let (Some(h), Some(sim)) = (&mut self.hydraulics, &mut self.sim) else { return };
+        let Some(tune) = sim.tune.hydraulics.clone() else { return };
+        h.update(&tune, [sim.tune.wheel_front.suspension_offset, sim.tune.wheel_back.suspension_offset], dt);
+        if h.active() {
+            for (w, &o) in sim.wheels.iter_mut().zip(h.offset.iter()) {
+                w.set_offset(o);
+            }
+        }
+    }
+
     pub fn nitro_step(&mut self, world: &mut World, fire: bool, dt: f32, leaders: &[crate::carsim::slipstream::Leader]) -> Option<(usize, f32)> {
         let sim = self.sim.as_ref()?;
         let body = world.physics.bodies.get_mut(self.chassis)?;

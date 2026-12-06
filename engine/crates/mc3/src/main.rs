@@ -1934,6 +1934,8 @@ impl Game {
         self.pending_shift.0 |= controls.shift_up;
         self.pending_shift.1 |= controls.shift_down;
         let mut step_controls = Controls { shift_up: self.pending_shift.0, shift_down: self.pending_shift.1, ..controls };
+        // The controller's hydraulics switch (FUN_0050CDB0 / FUN_0050E3F8, once a frame).
+        car.hydraulics_controls(controls.hydraulics);
         if self.accumulator >= PHYSICS_DT {
             self.pending_shift = (false, false);
         }
@@ -1954,6 +1956,7 @@ impl Game {
                     Some((i, carsim::slipstream::Leader { position: b.translation(), rotation: *b.rotation(), speed: o.car.sim.as_ref().map_or(0.0, |s| s.speed), tune }))
                 })
                 .unzip();
+            car.hydraulics_step(PHYSICS_DT);
             let drafted = car.nitro_step(world, step_controls.nitro, PHYSICS_DT, &leaders);
             // The best leader's trail takes the factor (its slipstream +0x3C → +0x828); the player keeps the leader
             // (+0x48) for the trail's visibility.
@@ -2686,7 +2689,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             let thr = num(1);
             // Flags: h handbrake, s stunt, c a CAM_UP press at the segment's first step, l LOOKBACK held, n NITRO,
             // g HEADLIGHTS held.
-            segments.push((t, Controls { throttle: thr.max(0.0), brake: (-thr).max(0.0), steer: num(2), handbrake: flags.contains('h'), stunt: flags.contains('s'), stick_y: num(4), cam_up: flags.contains('c'), lookback: flags.contains('l'), nitro: flags.contains('n'), headlights: flags.contains('g'), ..Default::default() }));
+            segments.push((t, Controls { throttle: thr.max(0.0), brake: (-thr).max(0.0), steer: num(2), handbrake: flags.contains('h'), stunt: flags.contains('s'), stick_y: num(4), cam_up: flags.contains('c'), lookback: flags.contains('l'), nitro: flags.contains('n'), headlights: flags.contains('g'), hydraulics: flags.contains('y'), ..Default::default() }));
         }
     }
     let mut last_segment = usize::MAX;

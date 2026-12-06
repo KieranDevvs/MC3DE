@@ -108,6 +108,7 @@ impl Input {
             headlights: action("HEADLIGHTS", &[]),
             in_zone: false,
             nitro: action("NITRO", &[]),
+            hydraulics: action("HYDRAULICS", &[]),
             ai: None,
         };
         // SHIFT_UP / SHIFT_DOWN press edges (FUN_0050B3A8) from the keyboard map (E / Q); the pad maps bind none.
@@ -147,6 +148,7 @@ impl Input {
             c.headlights |= a("HEADLIGHTS") != 0.0;
             zone |= a("IN_ZONE") != 0.0;
             c.nitro |= a("NITRO") != 0.0;
+            c.hydraulics |= a("HYDRAULICS") != 0.0;
         }
         c.in_zone = zone && !self.zone_held;
         self.zone_held = zone;

@@ -159,6 +159,17 @@ impl Wheel {
         }
     }
 
+    /// The hub in body space (FUN_00268D60: the static mount +0xF0.. with y lowered by the offset +0x118).
+    pub fn hub(&self) -> Vec3 {
+        self.mount - Vec3::Y * self.offset
+    }
+
+    /// FUN_002683D0: a new suspension offset (+0x118), the travel (+0x150) moved by the change.
+    pub fn set_offset(&mut self, offset: f32) {
+        self.travel += offset - self.offset;
+        self.offset = offset;
+    }
+
     /// FUN_00267C90: static load from the car weight W and the body-space centre of mass.
     /// FUN_00267C90(W, wheel, CoM): z is the mount z minus car +0x58 (the axle midpoint, DAT_00615BA3).
     pub fn static_load(&self, weight: f32, com: Vec3, mid_z: f32) -> f32 {

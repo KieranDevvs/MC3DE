@@ -148,6 +148,16 @@ public static class VehiclePhysics
                 for (int off = 0x00; off <= 0x48; off += 4) block[$"S{off:X2}"] = F(data, ss + off);
                 set["Slipstream"] = block;
             }
+            // The hydraulics tune (car-sim tune +0x8C, 11 floats, defaults FUN_002D9D58, blended by FUN_002D9DB0; read by
+            // FUN_002D9428 / FUN_002D9650 / FUN_002D9A00 and the patterns FUN_002D8CA0..; vehicle-setup.md "Hydraulics"):
+            // no keywords are matched, so the fields go out by offset ("H04" = +0x04).
+            int hy = Ptr(car + 0x8C);
+            if (hy >= 0)
+            {
+                var block = new Dictionary<string, object>();
+                for (int off = 0x00; off <= 0x28; off += 4) block[$"H{off:X2}"] = F(data, hy + off);
+                set["Hydraulics"] = block;
+            }
             // The AI driving tune (car-sim tune +0x90, tag 0x7A2540, ten floats): its keywords are not matched to offsets,
             // so the fields go out by offset ("A04" = +0x04). Readers: the opponent racer FUN_00404700 (+0x04 corner
             // speed), FUN_00404648 (+0x10), the AI driver FUN_00417B28 (+0x14 steer gain, +0x18 steer exponent),

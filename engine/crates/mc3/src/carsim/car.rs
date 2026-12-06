@@ -56,6 +56,11 @@ pub struct CarSim {
     pub cog: Vec3,
     /// Lateral CoM shift currently applied by the arcade lean (FUN_002DDB98), included in `cog`.
     pub com_lean_shift: f32,
+    /// The re-apply's inputs (FUN_002E2290 → FUN_002E01F8 → FUN_002E3C08): the wheel tunes with the carcfg settings,
+    /// the blended CenterOfMass and the carcfg's centre-of-mass drop.
+    pub base_wheels: (super::tune::WheelTune, super::tune::WheelTune),
+    pub base_com: [f32; 3],
+    pub com_drop: f32,
     /// Rigid-body accumulators for the suspension damper (body +0xF0 / +0xFC impulse, +0x110 / +0x140 / +0x170
     /// matrices, +0x1A0 flag), filled by the tyre-force step and consumed by [`CarSim::integrate`].
     pub damper: Damper,
@@ -164,10 +169,12 @@ impl CarSim {
         rear.sort_by(|a, b| a.x.total_cmp(&b.x));
         // The carcfg wheel settings (FUN_002E01F8 / FUN_002E3C08); the model's wheel diameters are 2 × the height of
         // the front-left and rear-left wheel bones (FUN_002CA730; M+0x3824 / M+0x3828 record +0x14).
-        if let Some(s) = tune.carcfg_wheels.clone() {
-            let model = [front.first().map_or(-0.3, |m| 2.0 * m.y), rear.first().map_or(-0.3, |m| 2.0 * m.y)];
-            s.apply(&mut tune, model);
-        }
+        let base_com = tune.center_of_mass;
+        let com_drop = match tune.carcfg_wheels.clone() {
+            Some(s) => s.apply(&mut tune, [front.first().map_or(-0.3, |m| 2.0 * m.y), rear.first().map_or(-0.3, |m| 2.0 * m.y)]),
+            None => 0.0,
+        };
+        let base_wheels = (tune.wheel_front.clone(), tune.wheel_back.clone());
         let mut wheels: Vec<Wheel> = front.iter().map(|&m| Wheel::new(tune.wheel_front.clone(), true, m)).collect();
         wheels.extend(rear.iter().map(|&m| Wheel::new(tune.wheel_back.clone(), false, m)));
         let nf = front.len();
@@ -207,7 +214,7 @@ impl CarSim {
         let free = free_idx.map(|i| Axle::new(tune.freetrain.clone(), i, false));
         let surfaces = tune.surfaces.clone();
         let drive_type = tune.drivetrain_type;
-        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, mid_z: origin_z, drive_type, burnout_held: false, burnout_brakes: false, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, aero_scale: 1.0, cg_offset }
+        CarSim { tune, wheels, engine, trans, driven, free, hold: 0.0, mid_z: origin_z, drive_type, burnout_held: false, burnout_brakes: false, speed: 0.0, inputs: Inputs::default(), cog, com_lean_shift: 0.0, base_wheels, base_com, com_drop, damper: Damper::default(), surfaces, wheel_surfaces: Vec::new(), rand: Default::default(), airtime: 0.0, aero_scale: 1.0, cg_offset }
     }
 
     /// Rapier mass properties: mass, the centre of mass, and the box inertia of InertiaBox (FUN_00579280 →
@@ -251,7 +258,7 @@ impl CarSim {
         let rot: Quat = *body.rotation();
         let pos: Vec3 = body.translation();
         let up = rot * Vec3::Y;
-        self.wheels.iter().map(|w| (rot * w.mount + pos + up * w.top(), -up, w.top() + w.bottom())).collect()
+        self.wheels.iter().map(|w| (rot * w.hub() + pos + up * w.top(), -up, w.top() + w.bottom())).collect()
     }
 
     /// The wrapper's vtable +0x10 (FUN_002DF0C8), first in the frame. Ported: the airtime (car +0x154) and the aero
@@ -400,7 +407,7 @@ impl CarSim {
         let wheel_surfaces = &self.wheel_surfaces;
         let rand = &mut self.rand;
         for (i, (w, &hit)) in self.wheels.iter_mut().zip(hits).enumerate() {
-            let mount_world = rot * w.mount + pos;
+            let mount_world = rot * w.hub() + pos;
             let top = w.top();
             let len = top + w.bottom();
             let origin = mount_world + up * top;
@@ -598,6 +605,38 @@ impl CarSim {
             let p = w.static_load(weight, cog, mid).max(1.0);
             w.set_preload(p, gravity);
         }
+    }
+
+    /// The re-apply after a hydraulics switch (the config bit 0x80, FUN_002C35F8 0x2C41F0..): the blended wheel
+    /// tunes and centre of mass again (FUN_002E2290 / FUN_002E01F8), with the hydraulics on FUN_002D9A00 (front and
+    /// rear: TravelExtent 0.8 · tune +0x1C, SuspensionExtent +0x1C, SuspensionDampCoef 0.1 · +0x20,
+    /// SuspensionDampFactor +0x20; CenterOfMass y × +0x28, z = +0x24), then FUN_002E3C08 (the wheels' offset, radius
+    /// and width from the tunes, the centre-of-mass drop) and the setup (car vt+0x64: static loads).
+    pub fn hydraulics_reapply(&mut self, on: bool) {
+        let (mut f, mut r) = self.base_wheels.clone();
+        let mut com = self.base_com;
+        if let (true, Some(h)) = (on, self.tune.hydraulics.clone()) {
+            for w in [&mut f, &mut r] {
+                w.travel_extent = h.extent * 0.8;
+                w.suspension_extent = h.extent;
+                w.suspension_damp_coef = h.damp * 0.1;
+                w.suspension_damp_factor = h.damp;
+            }
+            com[1] *= h.com_y;
+            com[2] = h.com_z;
+        }
+        com[1] = super::carcfg::drop_com(com[1], self.com_drop);
+        for w in &mut self.wheels {
+            let t = if w.front { &f } else { &r };
+            w.tune = t.clone();
+            w.radius = t.radius;
+            w.half_width = t.half_width;
+            w.set_offset(t.suspension_offset);
+        }
+        self.tune.wheel_front = f;
+        self.tune.wheel_back = r;
+        self.tune.center_of_mass = com;
+        self.set_com_and_loads(Vec3::from(com) + Vec3::X * self.com_lean_shift);
     }
 
     /// The parts of the car reset FUN_002DC140 the port models: the airtime (+0x154) 0, the centre of mass back to the

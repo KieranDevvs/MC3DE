@@ -238,7 +238,7 @@ Ported for the player (`carsim::carcfg::WheelSettings`, applied by `CarSim::new`
 bones): radius, width, offset and the COM drop. Open: FUN_002C31F0, the hull adjust FUN_002DFCD8, the air
 suspension (+0x188), the opponents' carcfgs (not loaded, GU-54), and the hydraulics (car +0x18C, below).
 
-### Hydraulics (car +0x18C; traced, not ported)
+### Hydraulics (car +0x18C)
 
 Built by the player setup FUN_002DCE28 (0x50BF04): a 0x60-byte object (FUN_002D8BA8, vtable 0x627870), +4 = the
 car-sim tune +0x8C (11 floats, defaults FUN_002D9D58: +0x00 0.5, +0x04..+0x10 0, +0x14 2, +0x18 2, +0x1C 0.1,
@@ -253,6 +253,19 @@ limit tune +0x04 / +0x0C, the down limit −tune +0x08 / −0x10, or the wheel t
 (rise) / +0x18 (drop) per second. While on, the re-apply uses FUN_002D9A00 instead (wheel tunes: TravelExtent =
 0.8 · tune +0x1C, SuspensionExtent = +0x1C, DampCoef = 0.1 · +0x20, DampFactor = +0x20; CenterOfMass.y ×= +0x28,
 .z = +0x24) and the owner update ends with FUN_002D9B78 writing the offsets into the wheels.
+
+FUN_002D9650 per wheel (only while on or a wheel is moving): direction 0 and settled → −1 (moving); −1, settled and
+the button pressed (1) → 1, latched, moving, timer = tune +0x00; 1 and settled → −1 (moving) unless latched, a
+latched wheel goes down on the next press, and a release (2) within the timer clears the latch (a tap hops, a
+hold stays up). Then every timer −= dt. FUN_002D9428: direction 1 rises to the up limit, −1 drops to the down
+limit, 0 eases to the base (rise speed below it, drop speed above), returning whether it moved. Turning on clears the
+state, takes the offsets from the wheels and sends every wheel up (FUN_002D95D8); turning off sends them back to the
+base (FUN_002D9618). The WHEEL_* buttons are unbound in every shipped control map, so in play a toggle raises the car
+to the up limits and settles it at the down limits.
+
+Ported (`carsim::hydraulics`, `Car::hydraulics_controls` / `hydraulics_step`, `CarSim::hydraulics_reapply`; tune
+exported as `Hydraulics` `H00`..`H28`). Open: the demo modes 1..5, the sounds (vehAudio +0x70 → FUN_00307928,
+`HydraulicRiseSound` / `HydraulicDropSound`), FUN_0050CD28's HUD / status side, and the air suspension (+0x188).
 
 ## 2.8 Bike wheels: extra probes (FUN_002678A8 mode, FUN_00268A68)
 
@@ -294,7 +307,7 @@ else:
     T = wheel+0xF0..+0xF8
     T.x -= wheel+0x108
     T   += wheel+0x108 * M.row0            // pivot at x - 0x108 (kingpin/hub offset: inferred)
-T.y -= wheel+0x118                         // static offset (inferred: ride height)
+T.y -= wheel+0x118                         // the suspension offset: ride height (carcfg) and hydraulics (§2.7.1); `Wheel::hub`
 wheel+0x10 (4x3: rows +0x10,+0x1C,+0x28, T at +0x34) = FUN_0023E2B8([M|T], base)   // VU0 4x3 multiply; inferred local·base
 top    = FUN_00268248(w) = SuspensionLimit(+0x4C) + DAT_00615BAC
 bottom = FUN_00268260(w) = TravelExtent(+0x44) + DAT_00615BA8 * radius(+0x10C)

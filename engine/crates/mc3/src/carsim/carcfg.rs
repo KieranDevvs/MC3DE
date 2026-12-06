@@ -66,7 +66,7 @@ impl WheelSettings {
     /// FUN_002E01F8 on the car's tune, then FUN_002E3C08's centre-of-mass drop: with m = the model's mean wheel
     /// diameter (front-left and rear-left bones, 2 · y), c = the carcfg's mean diameter and o = the mean of the
     /// front and rear ride offsets, d = (c − m) / 2 + o, quartered when negative; CenterOfMass.y −= d, at least 0.01.
-    pub fn apply(&self, tune: &mut CarTune, model_diameters: [f32; 2]) {
+    pub fn apply(&self, tune: &mut CarTune, model_diameters: [f32; 2]) -> f32 {
         for (w, a) in [(&mut tune.wheel_front, 0), (&mut tune.wheel_back, 1)] {
             w.radius = self.diameter[a] * 0.5;
             w.half_width = self.width[a];
@@ -79,9 +79,18 @@ impl WheelSettings {
         if d < 0.0 {
             d *= 0.25;
         }
-        let y = tune.center_of_mass[1] - d;
-        tune.center_of_mass[1] = if y < 0.01 { 0.01 } else { y };
+        tune.center_of_mass[1] = drop_com(tune.center_of_mass[1], d);
+        d
     }
+}
+
+/// FUN_002E3C08's centre-of-mass height: y − d, at least 0.01.
+pub fn drop_com(y: f32, d: f32) -> f32 {
+    let y = y - d;
+    if y < 0.01 { 0.01 } else { y }
+}
+
+impl WheelSettings {
 }
 
 #[cfg(test)]
