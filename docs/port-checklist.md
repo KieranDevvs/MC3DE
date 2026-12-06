@@ -448,8 +448,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       `atl_frenzy_easy_freeway_race01` (2026-12-06): no throttle input, the car floored by the override, a 6 s
       checkpoint bonus, three passes, a forced nitro, time out at 18 s; the HUD shows `0/100`. Also ported 2026-12-06:
       the warning sound a second before each nitro (+0x13EC / +0x13ED, HUD_NITRO_ALERT) and FUN_0021DD58(traffic, 10)'s
-      road density cap 0.1 (DAT_0061B174 / 100, `frenzy::DENSITY_CAP`). Interim: FUN_003F73A0's 40 m list (+0x12E4 records' 20-entry list, never read elsewhere), and the
-      physics instance's position (car +0x68 → +0x44) taken as the car's position one race update ago.
+      road density cap 0.1 (DAT_0061B174 / 100, `frenzy::DENSITY_CAP`); FUN_003F73A0's 40 m list is always empty
+      (FUN_003F74A0 allocates each player's 20-entry list and frees it again at once, counts 0; nothing adds to it),
+      so it does nothing (resolved 2026-12-06). Interim: the physics instance's position (car +0x68 → +0x44) taken as
+      the car's position one race update ago (the pass test needs the two positions to differ).
 - [x] GU-65 Air-suspension pattern (`carsim::airride`, V-05): resolved 2026-12-06: DAT_006E08F6 is the options
       struct 0x6E0398 +0x55E, reset to 0 (`ab_same`) by FUN_004BC790 and set only by the garage's airbag menu
       (FUN_00330E90 → FUN_004BBD10); all patterns (0, 1..4 pair sequences, 255 none) are ported, the default 0 used

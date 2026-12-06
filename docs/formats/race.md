@@ -297,7 +297,7 @@ FUN_003F7F30, +0x140 won FUN_003F83C8, +0xF0 FUN_003F84F0 (the next checkpoint),
   1 s or more an unarmed one is armed with the sound +0x13E8 (HUD table entry 34, `kAudSfx_NitroAlert`
   HUD_NITRO_ALERT) stopped (vt+0x20); FUN_003F78D0 plays a due one (vt+0x10) after the players: the warning a second
   before each forced nitro.
-  FUN_003F73A0 drops list entries farther than +0x1C (40 m). Finished players get FUN_003F8200 once: time left ≤ 0
+  FUN_003F73A0 drops list entries farther than +0x1C (40 m) from an always-empty list. Finished players get FUN_003F8200 once: time left ≤ 0
   → splash 10 `hud_time_up`; won → 9 `hud_you_win`; a tie (several players) → 9 `hud_tie`; else 10 `hud_you_lose`.
 - Finish FUN_003F8118 (from FUN_003F7FC0 and the time-out FUN_003DE548): won = FUN_003F83C8, finished, the count
   +0x12C0 up, car mode 4 and the ability reset for a player, FUN_003F8358 (race state 5, or 6 with the sound once
@@ -306,7 +306,8 @@ FUN_003F7F30, +0x140 won FUN_003F83C8, +0xF0 FUN_003F84F0 (the next checkpoint),
 - Won FUN_003F83C8: one player: the target non-zero and reached; several: the highest score (ties cleared).
 - HUD: the drop counter (hud.md "Drop counter") shows `Points` and score / target.
 - Ported (`mc3::frenzy`, `Car::force_nitro`, `Car::input_override`, `CityTraffic::road_density`, the drop counter);
-  interim (GU-66): FUN_003F73A0's list.
+  FUN_003F73A0's list is always empty (the constructor frees it again at once), so its 40 m prune does nothing;
+  interim (GU-66): the physics instance's position (car +0x68 → +0x44) taken as one race update behind.
 
 Types 12 `survival`, 14 `keepaway` and 19 `last_man_out` build no race object (the switch has no case). The other
 constructors start from FUN_003D1EB0(race, type). The port's races run the checkpoint behaviour; the shipped `.rac`
