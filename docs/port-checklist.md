@@ -493,7 +493,10 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-60 Rank display and lap counter (`hud.rs` `RaceText`, `race::rank`, U-05): traced and ported (hud.md "Rank
       display", "Lap counter"; race.md "Live place"). Interim: racer +1 (the arrested flag: the result splash FUN_003F4D10 shows `hud_arrested` for it; cleared at
       creation 0x3D9E10; no writer in the race, path or racer code (searched 2026-12-06: 0x3C0000..0x420000 byte
-      stores at +1 are waypoint / checkpoint records), so it belongs to the bust path of GU-63) is taken as never set and every racer as in the race; the team / score types get place 1 for everyone; the
+      stores at +1 are waypoint / checkpoint records; widened 2026-12-06 to the whole exe: the only `sb` of a 1 to +1
+      outside that range are 0x1FFB84 / 0x3AB900 / 0x4AD70C (constructors) and 0x5779D0 (a front-end state), and the
+      cop path (FUN_00411570, FUN_00412310, FUN_004113C0, FUN_00412510, FUN_004124D0) sets nothing on the target, so
+      no single-player writer exists — the flag is likely the network modes') is taken as never set and every racer as in the race; the team / score types get place 1 for everyone; the
       racer count is 1 + the opponents not of class 9 (`copcar`, FUN_003D8A88); the destroy (17) rank and the autocross (21) lap list and best-lap flash (+0xDC / +0xE0, the split delta written
       only by the autocross class) are not drawn; the lap counter's "Final Lap" / "Best Lap:" messages (splash 15)
       are ported (2026-12-06); the labels and result messages come from the merged English `_pal` string
