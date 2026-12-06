@@ -690,7 +690,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       shared_tex 7, 52, 123; those are the only calls). FUN_0042CA40 dereferences the pack without a null check, so 256
       must be registered at run time by a path static search does not show (no other store to the pack table
       0x714CC0, no handle rewrite in the streaming code 0x42A000..0x431000); the car .dat holds no extra data (its
-      size beyond the entries is the 2 KB alignment). Not traced) and those binding `none` / `window` or only runtime slots. `mc3de car <archive>
+      size beyond the entries is the 2 KB alignment; its 109 entries are the two car packs and `*.mesh.pck` parts, no
+      `.ppf`); reading the slot as a local offset (0x30E · 256 into vp_350z_04.pck, with or without the 0x80 header) as
+      256 x 256 PSMT8 gives noise (2026-12-06), and no `vp_*` stream is in ASSETS.DAT or TEXTURE.DAT. Not traced) and those binding `none` / `window` or only runtime slots. `mc3de car <archive>
       <vp>.dat` now lists each shader's template and first texture.
 
 ## Done: Hear the Game
