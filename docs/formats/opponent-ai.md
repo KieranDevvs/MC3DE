@@ -274,8 +274,23 @@ intersections into +0x18C, `RoadGraph::plan_route`); with a plan FUN_00408410 bu
 (+0x15C, FUN_00407AC0 with 20 nodes): node i = intersection i, its speed scale and speed 1, each linked to the next
 (through a race shortcut found by FUN_003DBCD8 when +0x1B4 is set), one lap; FUN_00407D80 resets its walk, the
 behaviour's +4 / +0x158 are cleared and FUN_004191B0(behaviour, 1, 1) restarts the window. From there the route is
-driven like a `.rac` route (`ai_route`: the walk, planner, window and navigator). Still untraced for the pursuit: the
-engage behaviour 6 (FUN_0040A470) and the session's cop flag; not ported (GU-63).
+driven like a `.rac` route (`ai_route`: the walk, planner, window and navigator). The engage behaviour 6 (FUN_0040A470 on the
+base FUN_00418F08, vtable 0x630F98: +0x0C FUN_0040A4E0 reset, +0x10 FUN_0040A508 enter, +0x18 FUN_0040A5B0 the
+goal): enter sets the lead +0x14 = 1, or with flag 0x10 a random 5..15 m (the simulation LCG). The goal (target t,
+its heading h = its velocity normalised, or its −z row below 1 m/s; u = the unit xz direction to it, d = the xz
+distance) by the flags +8 from state 7:
+- 0x60 (when within √200 m): below 10 m/s for a player target audio event 0x25, else 0x26 (for path type 1 only).
+- 0x114 (0x100 a player, 0x10 random lead, 4): the goal is t + h·lead/2 with the side handling of the tail of
+  FUN_0040A5B0 (speed 0.1 and the cop's speed as the floor, or with 0x100 / 4 a side offset).
+- 8: FUN_00415438(…, 0) — a cut-off point; with the race's behaviour 1 goal available (path type 3), the goal is
+  t + 10·n + 3·s (n the unit direction from the cop to that goal, s its perpendicular on the target's side), speed 1,
+  floor 111.76 m/s; +0x10 = not FUN_00415438.
+- 2: FUN_00414FC8(…, 1), the same with 8·n + 2·s.
+- 1: the goal is t + its velocity (one second ahead), the direction the target's −z, speed 1 unless the cop runs
+  against it (u · h < −0.1: 0).
+- otherwise: only when the cop is ahead-facing the target (−h · forward < −0.1), the behaviour 5 lead (t led along h
+  by its speed, 5 % sideways), speed min(1, distance / 5).
+Still open for the pursuit: the session's cop flag, and the side handling of 0x114; not ported (GU-63).
 
 Pursuit helpers (the cops are listed at 0x7141E8, count DAT_00618B50; DAT_00618B54 = 3 cops per target; the wanted
 table 0x6D4F50, count DAT_00618B58):
