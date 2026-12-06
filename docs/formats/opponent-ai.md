@@ -216,8 +216,10 @@ states 0 / 1 as a parked car (GU-63).
 
 **Cop pursuit states** (FUN_00411570, the cop's vt+0x44 per frame, nothing in states 8 / 9; constants DAT_00618BD4..
 BF8 = 300, 30, 1, 1000, 20, 500, 1.3, 2.0, 0.075, 30): FUN_00412538 (the watch, below) first. Without a target (+0x218)
-only state 2 acts: unless +0x1C4 and FUN_00412CA0, when every player is at least 500 m away (xz) the cop removes itself
-(owner +0xC → +0x1C vt+0x24(…, 1)). With a target, b = the target car is not in free driving (car +0x15C neither 0 nor
+only state 2 acts: unless +0x1C4 (`RespawnCop`) and FUN_00412CA0 succeeds, when every player is at least
+DAT_00618BE8 = 500 m away (xz) the racer's vt+0x24(…, 1) (0x5C7D90 → FUN_00402F08, the racer reset) clears the racer's
+state and runs the path reset FUN_004111B0(…, 1): the cop goes back to state 1 / behaviour 0 where it stands (nothing
+moves the car; ported as `CopAi::new`). With a target, b = the target car is not in free driving (car +0x15C neither 0 nor
 bit 8), s = its powerup is Stealth (4); d = the xz distance:
 - 0..3: unless b, → 6 when d ≤ 225 (0.75·300), else 4; behaviour 5 (FUN_003FC380(…, 5, 0)), +0x10 = FUN_0040B910 of
   behaviour +0x190, +0x220 = 0.
@@ -338,12 +340,19 @@ table 0x6D4F50, count DAT_00618B58):
   car; else, when its +0x21C is below the record's level, it is not in state 7 and its car is live (vt+0x34), it
   takes +0x218 / +0x21C = the record (audio event 0x28 for a player target) and counts. Ported (`cop::Wanted`,
   `CopAi::take_backup`, `backup_candidates`).
-- FUN_00412CA0(cop) (state 2 with +0x1C4, before the 500 m removal): picks a player at random (the simulation LCG
-  DAT_006D5550 when there are two or more; FUN_004B7138 the count), and when the cop is 300 m or more from it and
-  the race's vt+0xF0 accepts that player, routes from the player along its reversed heading (FUN_00506BE8, 20
-  intersections) and moves the cop onto the first suitable road (not an intersection kind 1 / 5, with lanes) whose
-  near node is within 300 m of the player and far node beyond, facing back toward the player (FUN_00401A38 checks the
-  spot; the matrix FUN_002416B0 goes to the cop's collision instance vt+0x0C).
+- FUN_00412CA0(cop) (state 2 with +0x1C4, before the reset): picks a player at random (the simulation LCG
+  DAT_006D5550 when there are two or more; FUN_004B7138 the count). When the cop is 300 m or more from it (3-D) and
+  the race's vt+0xF0(race, player, &point) gives a point (checkpoint races FUN_003F40C8 / frenzy FUN_003F84F0: the
+  player's next checkpoint (+0x110 of the 0x140-byte checkpoint, index +0x30 mod the count), the last one once its
+  racer has finished; autocross FUN_003F2B50: none; the base class FUN_003E0808: the nearest unfinished racer not in
+  Stealth to player 0), FUN_00506BE8 routes from the player's road to that point's road (FUN_00505750 with
+  DAT_0066E07C = FLT_MAX, FUN_00505B48 with the player's position and forward −z, 20, then FUN_005060A8's full road
+  list). From the second road on, each road that is not an intersection (kind 1 / 5): its edges in order, the first
+  whose start vertex is within 300 m of the player and end vertex beyond (3-D) and outside every `CopImmune` circle
+  (FUN_00401A38: x-z distance² against radius²) gives the spot: the matrix with the end vertex as position and the
+  z row the unit vector from it to the start vertex (FUN_002416B0), placed by FUN_003FC5B0 with zero velocity (the
+  collision instance moved by vt+0x0C); then +0x218 = the player, FUN_00411520 (give up), +0x220 = 0, and it returns
+  1. Ported (`cop::relocation_spot`, `RoadGraph::route_roads` / `expand_route`; one player, so no draw).
 
 **Cop watch** (FUN_00412538, every frame before the state switch; constants from the exe's data, traced 2026-12-06):
 - The watch record +0x224: +0x00 the sweep radius, +0x04 the sight radius, +0x08 the sweep rate +0x22C = 2.0

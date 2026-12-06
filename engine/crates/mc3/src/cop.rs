@@ -804,6 +804,56 @@ pub enum CopDrive {
     Route,
 }
 
+/// DAT_00618BE8: a cop with no target in state 2 resets once every player is this far (x-z, m).
+pub const RESET_RANGE: f32 = 500.0;
+/// FUN_00412CA0's 300 m (90000 squared): how far the player must be and where the new spot starts.
+pub const RELOCATE_RANGE: f32 = 300.0;
+
+/// FUN_00412CA0's search: the roads from the player toward `destination` (FUN_00506BE8 with the player's forward −z),
+/// from the second on; for each that is not an intersection (kind 1 / 5), its edges in order: the first whose start
+/// vertex lies within 300 m of the player and its end vertex beyond (3-D) and outside every `CopImmune` circle
+/// (FUN_00401A38, x-z) gives the spot: the end vertex, with the car's z row the unit vector from it back to the start
+/// vertex.
+pub fn relocation_spot(g: &RoadGraph, player: Vec3, player_z_row: Vec3, destination: Vec3, immune: &[(Vec3, f32)]) -> Option<(Vec3, Vec3)> {
+    let roads = g.route_roads(player, -player_z_row, destination, 20)?;
+    let r2 = RELOCATE_RANGE * RELOCATE_RANGE;
+    for &road in roads.iter().skip(1).take(19) {
+        if g.is_intersection(road) {
+            continue;
+        }
+        for &e in &g.roads[road as usize].edges {
+            let edge = &g.edges[e as usize];
+            let (a, b) = (g.vertices[edge.from as usize].position, g.vertices[edge.to as usize].position);
+            let clear = immune.iter().all(|(c, r)| r * r <= (c.x - b.x).powi(2) + (c.z - b.z).powi(2));
+            if (a - player).length_squared() < r2 && r2 < (b - player).length_squared() && clear {
+                return Some((b, (a - b).normalize_or_zero()));
+            }
+        }
+    }
+    None
+}
+
+/// What the world offers a cop for FUN_00412CA0 / the reset: each player's position and z row, the race's vt+0xF0
+/// point for player 0 (None when the race gives none) and the `CopImmune` circles.
+#[derive(Clone, Copy, Debug)]
+pub struct CopWorld<'a> {
+    pub players: &'a [(Vec3, Vec3)],
+    pub destination: Option<Vec3>,
+    pub immune: &'a [(Vec3, f32)],
+}
+
+/// One step's requests from `CopAi::step`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CopStep {
+    pub drive: CopDrive,
+    /// State 7: the body velocity FUN_0057C108 sets.
+    pub velocity: Option<Vec3>,
+    /// FUN_00412B78: the target's wanted record for `backup_targets`.
+    pub backup: Option<(TargetId, u8)>,
+    /// FUN_00412CA0: place the car here (position, z row) with zero velocity (FUN_003FC5B0).
+    pub place: Option<(Vec3, Vec3)>,
+}
+
 /// A cop path (FUN_00411000) with its pursuit state (+0x1C0), behaviour (+0x174 / +0x178), target (+0x218), timer
 /// (+0x220), watch (+0x224), the chase planner, the cruise lane and the engage lead.
 #[derive(Clone, Debug)]
@@ -876,8 +926,9 @@ impl CopAi {
     /// `wanted` is the shared wanted table (0x6D4F50), `cops` every listed cop (0x7141E8 order) with this one at
     /// `index`. The third result is a backup request (FUN_00412B78: the target's wanted record) for the caller to hand
     /// out with `backup_targets`.
-    /// Interim (GU-63): the 500 m removal / FUN_00412CA0 relocation, behaviour 4 and the chase's road fallback beyond
-    /// 80 m without a route (FUN_00506718) are not ported.
+    /// `world` feeds state 2's relocation (FUN_00412CA0, with `RespawnCop`) and its reset.
+    /// Interim (GU-63): behaviour 4 and the chase's road fallback beyond 80 m without a route (FUN_00506718) are not
+    /// ported.
     #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
@@ -892,7 +943,8 @@ impl CopAi {
         wanted: &mut Wanted,
         cops: &[CopView],
         index: usize,
-    ) -> (CopDrive, Option<Vec3>, Option<(TargetId, u8)>) {
+        world: &CopWorld,
+    ) -> CopStep {
         let target = self.target.and_then(|t| cars.iter().find(|c| c.id == t).copied());
         if self.target.is_some() && target.is_none() {
             self.give_up(g, me.pos, rand01);
@@ -924,6 +976,26 @@ impl CopAi {
         }
         let target = self.target.and_then(|t| cars.iter().find(|c| c.id == t).copied());
         let mut backup = None;
+        let mut place = None;
+        // FUN_00411570 without a target: only state 2 acts. With `RespawnCop`, FUN_00412CA0 (player 0: one player,
+        // no draw) moves the cop 300 m up the player's road toward the race's point when the player is 300 m away or
+        // more (3-D) and the race gives a point; it sets +0x218 to the player and then gives up (FUN_00411520), +0x220
+        // = 0. Otherwise, with every player 500 m away (x-z), the racer reset FUN_00402F08 → FUN_004111B0 puts it back
+        // in state 1 where it stands.
+        if target.is_none() && self.state == 2 {
+            let relocated = match (self.keys.respawn, g, world.players.first(), world.destination) {
+                (true, Some(g), Some(&(p, z)), Some(dest)) if RELOCATE_RANGE * RELOCATE_RANGE <= (p - me.pos).length_squared() => relocation_spot(g, p, z, dest, world.immune),
+                _ => None,
+            };
+            if let Some(spot) = relocated {
+                self.give_up(g, spot.0, rand01);
+                self.timer = 0.0;
+                place = Some(spot);
+            } else if world.players.iter().all(|(p, _)| RESET_RANGE <= ((p.x - me.pos.x).powi(2) + (p.z - me.pos.z).powi(2)).sqrt()) {
+                let keys = self.keys;
+                *self = CopAi::new(keys);
+            }
+        }
         let mut velocity = None;
         if let Some(t) = target {
             let to = t.pos - me.pos;
@@ -1004,7 +1076,7 @@ impl CopAi {
             }
             _ => CopDrive::Stop,
         };
-        (drive, velocity, backup)
+        CopStep { drive, velocity, backup, place }
     }
 
     /// FUN_00412310: the siren and lights in states 6 and 7.
@@ -1099,22 +1171,29 @@ mod tests {
         let player = Candidate { id: TargetId::Player, pos: Vec3::new(0.0, 0.0, -25.0), vel: Vec3::new(0.0, 0.0, -50.0), z_row: Vec3::Z, busy: false, stealth: false, live: true };
         let (mut seed, mut r01) = (1u32, || 0.5f32);
         let mut wanted = Wanted::default();
+        let players = [(Vec3::new(0.0, 0.0, -25.0), Vec3::Z)];
+        let world = CopWorld { players: &players, destination: None, immune: &[] };
         let mut draw = || { seed = seed.wrapping_mul(0x343FD).wrapping_add(0x269EC3); (seed >> 16) & 0x7FFF };
-        let (d, v, _) = cop.step(None, &me, &[player], &[], 1, 1.0 / 60.0, &mut draw, &mut r01, &mut wanted, &[], 0);
+        let CopStep { drive: d, velocity: v, .. } = cop.step(None, &me, &[player], &[], 1, 1.0 / 60.0, &mut draw, &mut r01, &mut wanted, &[], 0, &world);
         assert_eq!((d, v, cop.state, cop.target), (CopDrive::Stop, None, 1, None));
         // Given a target 25 m away it starts the chase in state 6 with behaviour 5's direct goal (the lead branch).
         cop.target = Some(TargetId::Player);
-        let (d, _, _) = cop.step(None, &me, &[player], &[], 1, 1.0 / 60.0, &mut draw, &mut r01, &mut wanted, &[], 0);
+        let CopStep { drive: d, .. } = cop.step(None, &me, &[player], &[], 1, 1.0 / 60.0, &mut draw, &mut r01, &mut wanted, &[], 0, &world);
         assert_eq!((cop.state, cop.behaviour), (6, 5));
         let tgt = Target { pos: player.pos, vel: player.vel, z_row: player.z_row };
         assert_eq!(d, CopDrive::Goal(chase_goal(me.pos, 0.0, &tgt).unwrap()));
         // Within 30 m state 6 engages (state 7, behaviour 6); the siren is on.
-        cop.step(None, &me, &[player], &[], 1, 1.0 / 60.0, &mut draw, &mut r01, &mut wanted, &[], 0);
+        cop.step(None, &me, &[player], &[], 1, 1.0 / 60.0, &mut draw, &mut r01, &mut wanted, &[], 0, &world);
         assert_eq!((cop.state, cop.behaviour, cop.siren()), (7, 6, true));
         // Stealth gives up: state 2, cruising (behaviour 3; no graph, so it stops).
         let hidden = Candidate { stealth: true, ..player };
-        cop.step(None, &me, &[hidden], &[], 1, 1.0 / 60.0, &mut draw, &mut r01, &mut wanted, &[], 0);
+        cop.step(None, &me, &[hidden], &[], 1, 1.0 / 60.0, &mut draw, &mut r01, &mut wanted, &[], 0, &world);
         assert_eq!((cop.state, cop.behaviour, cop.target), (2, 3, None));
+        // With no target in state 2 and the player 500 m away, the cop resets to its watch state 1.
+        let far = [(Vec3::new(0.0, 0.0, -600.0), Vec3::Z)];
+        let away = CopWorld { players: &far, destination: None, immune: &[] };
+        cop.step(None, &me, &[hidden], &[], 1, 1.0 / 60.0, &mut draw, &mut r01, &mut wanted, &[], 0, &away);
+        assert_eq!((cop.state, cop.behaviour), (1, 0));
     }
 
     #[test]
@@ -1148,6 +1227,29 @@ mod tests {
         assert!(alongside(Vec3::ZERO, v, Vec3::new(2.0, 0.0, -1.0), tv, false));
         assert!(!alongside(Vec3::ZERO, v, Vec3::new(2.0, 0.0, -10.0), tv, false));
         assert!(!alongside(Vec3::ZERO, v * 0.5, Vec3::new(2.0, 0.0, -1.0), v * 0.5, false));
+    }
+
+    #[test]
+    fn relocation_on_atlanta() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../out/assets/city/atlanta/atlanta_city.aib");
+        let Ok(g) = RoadGraph::load(path) else { return };
+        // From the blitz race's cop corner toward points 1 km off in eight directions: every spot found lies on the
+        // 300 m ring's far side, outside an immune circle placed on it.
+        let player = Vec3::new(-291.0, 7.0, 639.0);
+        let mut found = 0;
+        for k in 0..8 {
+            let a = k as f32 * std::f32::consts::FRAC_PI_4;
+            let fwd = Vec3::new(a.sin(), 0.0, a.cos());
+            let dest = player + fwd * 1000.0;
+            if let Some((spot, z)) = relocation_spot(&g, player, -fwd, dest, &[]) {
+                found += 1;
+                let d = (spot - player).length();
+                assert!(RELOCATE_RANGE < d && d < 1000.0, "{spot:?} {d}");
+                assert!((z.length() - 1.0).abs() < 1e-4);
+                assert_ne!(relocation_spot(&g, player, -fwd, dest, &[(spot, 5.0)]).map(|o| o.0), Some(spot));
+            }
+        }
+        assert!(0 < found);
     }
 
     #[test]

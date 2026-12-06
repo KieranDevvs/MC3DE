@@ -472,10 +472,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       front end; a mode that clears it is not found. Also ported 2026-12-06: the target's level +0x21C (copied with
       +0x218 from the selection or a wanted record), the shared wanted table (FUN_004013B8 / FUN_00401458,
       `cop::Wanted`), the cops seeing each other in FUN_004014A0 / FUN_00400F98 and the backup call FUN_00412B78 →
-      FUN_00400E80 / FUN_00412400 (1000 m, DAT_00618BE0) / FUN_00412BC0. Interim: the backup is handed out after all
+      FUN_00400E80 / FUN_00412400 (1000 m, DAT_00618BE0) / FUN_00412BC0; state 2's reset to the watch state beyond
+      500 m (FUN_00402F08 → FUN_004111B0, in place) and the `RespawnCop` relocation FUN_00412CA0 (the race's
+      vt+0xF0 point: the next checkpoint, none in autocross; `CopImmune` circles; `cop::relocation_spot`). The base
+      race class's vt+0xF0 (FUN_003E0808, the nearest racer) is not used: the port's races are checkpoint races. Interim: the backup is handed out after all
       cops have stepped (the game does it inside the caller's step), every cop's behaviour counts as running
-      (vt+0x34) in those helpers, the backup's audio events 0x27 / 0x28 are not played, the 500 m removal and
-      `RespawnCop` relocation FUN_00412CA0, the start hold
+      (vt+0x34) in those helpers, the backup's audio events 0x27 / 0x28 are not played, the start hold
       (state 9) and personality +0x72 (state 3, behaviour 4 with FUN_0040DCE0 / FUN_0040DF10 / FUN_00504BE8), the
       chase's road fallback beyond 80 m without a route (FUN_00506718; the cop stops instead), cop records as targets
       of other cops (left out),

@@ -291,6 +291,74 @@ impl RoadGraph {
         best.map(|(_, p)| p)
     }
 
+    /// FUN_005060A8(graph, start, end, intersections, out, n): the full road list along a plan — the start road
+    /// (unless it is the plan's first), then each planned road followed, for an intersection with a next one, by the
+    /// road linking them: the intersection's first link being the next adds nothing, else its links are scanned in
+    /// order for one whose own links include the next (added), stopping at a link that is the next itself (nothing
+    /// added); no link at all, or the scan running out, fails (None). The end road follows the plan when it differs from
+    /// its last road. At most n − 1 roads.
+    pub fn expand_route(&self, start: u16, end: u16, plan: &[u16], n: usize) -> Option<Vec<u16>> {
+        let limit = n.saturating_sub(1);
+        let mut out = Vec::new();
+        if plan.first() != Some(&start) {
+            out.push(start);
+        }
+        if limit <= out.len() || plan.is_empty() {
+            return Some(out);
+        }
+        for (i, &road) in plan.iter().enumerate() {
+            out.push(road);
+            if let (true, Some(&next)) = (self.is_intersection(road), plan.get(i + 1)) {
+                let links = &self.roads[road as usize].links;
+                if links.is_empty() {
+                    return None;
+                }
+                if links[0] != next {
+                    let mut j = 0;
+                    let mut found = false;
+                    loop {
+                        let via = links[j];
+                        let joins = self.roads.get(via as usize).is_some_and(|r| r.links.contains(&next));
+                        j += 1;
+                        if joins {
+                            out.push(via);
+                            found = true;
+                            break;
+                        }
+                        if links.len() <= j {
+                            break;
+                        }
+                        if links[j] == next {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if !found {
+                        return None;
+                    }
+                }
+            }
+            if limit <= out.len() {
+                return Some(out);
+            }
+        }
+        if out.len() < limit && plan.last() != Some(&end) {
+            out.push(end);
+        }
+        Some(out)
+    }
+
+    /// FUN_00506BE8(routing, from, heading, to, out, 20): the roads nearest `from` and `to` (FUN_00505750, unbounded,
+    /// no railways, the default height tolerance 10), the plan between them with the heading (FUN_00505B48, 20) and
+    /// its full road list (`expand_route`); None when a road is missing, there is no plan or the list fails.
+    pub fn route_roads(&self, from: Vec3, heading: Vec3, to: Vec3, n: usize) -> Option<Vec<u16>> {
+        let a = self.nearest_road(from, f32::MAX, false, 10.0)?;
+        let b = self.nearest_road(to, f32::MAX, false, 10.0)?;
+        // FUN_00505B48's best starts at n, so a plan must be shorter.
+        let plan = self.plan_route(a, b, Some((from, heading)), n).filter(|p| p.len() < n)?;
+        self.expand_route(a, b, &plan, n)
+    }
+
     /// The random-race checkpoint generator (FUN_003167B0) for `count` checkpoints. `rand` is the game's rand()
     /// (shared seed DAT_006D5558: `(seed >> 16) & 0x7FFF` after an MSVC LCG step). With `start` = None the first
     /// checkpoint is a random edge (`rand % edges`) at a random position (`rand % 256`), re-drawn while its road is the

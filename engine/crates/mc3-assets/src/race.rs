@@ -293,6 +293,9 @@ pub struct Race {
     /// `NumPreRaceCameras`: the `CameraNode` (race +0x694) and `FinishingCameraNode` (+0x6D4, direction negated).
     pub pre_race_camera: Option<CameraNode>,
     pub finishing_camera: Option<CameraNode>,
+    /// `numAutoCopNodes` + `CopImmune x y z radius` (FUN_003D9E78; race +0x44 / +0x48, registered by FUN_004019F8 in
+    /// the list DAT_00714240): circles where FUN_00401A38 refuses to place a relocated cop (centre, radius).
+    pub cop_immune: Vec<(Vec3, f32)>,
 }
 
 impl Race {
@@ -340,6 +343,12 @@ pub fn parse(text: &str) -> Result<Race> {
                 }
             }
             "playerposdir" => race.player = n.vec3s(),
+            "copimmune" => {
+                let f = n.floats();
+                if f.len() >= 4 {
+                    race.cop_immune.push((Vec3::new(f[0], f[1], f[2]), f[3]));
+                }
+            }
             "checkpoint" => {
                 let f = n.floats();
                 if f.len() >= 7 {
@@ -451,6 +460,16 @@ pub fn racer_count(race: &Race, class_of: impl Fn(&str) -> Option<usize>) -> i32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cop_immune() {
+        let r = parse("numAutoCopNodes 1 
+
+CopImmune 594.902344	0.000000	37.792969  128.311066  
+NumPowerUps 0
+").unwrap();
+        assert_eq!(r.cop_immune, vec![(Vec3::new(594.902344, 0.0, 37.792969), 128.311066)]);
+    }
 
     #[test]
     fn cop_keys() {

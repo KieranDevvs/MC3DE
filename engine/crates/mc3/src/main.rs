@@ -524,6 +524,8 @@ struct Game {
     ai_rand: u32,
     /// The cops' shared wanted table (0x6D4F50).
     cop_wanted: cop::Wanted,
+    /// The race's `CopImmune` circles (centre, radius).
+    cop_immune: Vec<(Vec3, f32)>,
     /// The opponents' last `PreRace` call this frame (FUN_002D0170 from FUN_004031D0 / FUN_00403450), for the sound.
     pre_race_audio: Option<bool>,
     /// The live places (racer +0x10, FUN_003DBD20): the player first, then the opponents.
@@ -686,6 +688,7 @@ impl Game {
             ai_graph: None,
             ai_rand: 0,
             cop_wanted: cop::Wanted::default(),
+            cop_immune: Vec::new(),
             pre_race_audio: None,
             places: Vec::new(),
             splashes: Vec::new(),
@@ -1179,6 +1182,9 @@ impl Game {
                         Err(e) => log::warn!("opponent {vp}: {e:#}"),
                     }
                 }
+            }
+            if let Some(r) = &race {
+                game.cop_immune = r.cop_immune.clone();
             }
             game.car_scene = Some(car_scene);
             game.world = Some(world);
@@ -2085,6 +2091,22 @@ impl Game {
             let mut cop_views: Vec<cop::CopView> = self.opponents.iter().filter_map(|o| o.cop_ai.as_ref().map(view)).collect();
             let mut cop_index = 0;
             let mut backups: Vec<(usize, (cop::TargetId, u8))> = Vec::new();
+            // FUN_00412CA0's inputs: the player and the race's vt+0xF0 point for it — in the checkpoint races
+            // (FUN_003F40C8) its next checkpoint, the last once it has finished; autocross (21, FUN_003F2B50) none.
+            let cop_players = [(player_pos, car.pose(world).z_axis.truncate())];
+            let cop_destination = self.race.as_ref().and_then(|(p, c)| {
+                let n = p.checkpoints.len();
+                let autocross = c.race_type == 21;
+                if n == 0 || autocross {
+                    return None;
+                }
+                let k = match (p.racer.finished, p.racer.next) {
+                    (None, Some(k)) => k % n,
+                    _ => n - 1,
+                };
+                Some(p.checkpoints[k].position)
+            });
+            let cop_world = cop::CopWorld { players: &cop_players, destination: cop_destination, immune: &self.cop_immune };
             for o in &mut self.opponents {
                 // The AI checkpoint tests (FUN_003F4590 / FUN_003F47D8) at the car's matrix position.
                 let at = o.car.pose(world).w_axis.truncate();
@@ -2126,7 +2148,7 @@ impl Game {
                         (v >> 16) & 0x7FFF
                     };
                     let (state, behaviour) = (ai.state, ai.behaviour);
-                    let (d, v, backup) = ai.step(self.ai_graph.as_ref(), &me, &cop_cars, &near, 1, PHYSICS_DT, &mut || next(), &mut || next() as f32 * (1.0 / 32768.0), &mut self.cop_wanted, &cop_views, cop_index);
+                    let cop::CopStep { drive: d, velocity: v, backup, place } = ai.step(self.ai_graph.as_ref(), &me, &cop_cars, &near, 1, PHYSICS_DT, &mut || next(), &mut || next() as f32 * (1.0 / 32768.0), &mut self.cop_wanted, &cop_views, cop_index, &cop_world);
                     *seed = s.get();
                     cop_views[cop_index] = view(ai);
                     if let Some(b) = backup {
@@ -2140,6 +2162,12 @@ impl Game {
                     }
                     if let Some(v) = v {
                         world.physics.bodies[o.car.chassis].set_linvel(v, true);
+                    }
+                    // FUN_003FC5B0: the relocated cop placed at the spot (FUN_002DD2B8), its velocity zero; the z row
+                    // gives the heading (forward = −z).
+                    if let Some((p, z)) = place {
+                        o.car.place_on_ground(world, p, z.x.atan2(z.z));
+                        log::info!("cop {} t {time:.1}: relocated to ({:.0}, {:.0})", o.id, p.x, p.z);
                     }
                     cop_drive = Some(d);
                 }

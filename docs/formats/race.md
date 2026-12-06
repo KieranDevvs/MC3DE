@@ -455,7 +455,7 @@ as they appear; their meaning is with the race logic (X-12) unless a key names t
 | `CutSceneList` (175) | FUN_003D8BA0 | `{ numCutSceneNodes k  CutScene <id> { filename <racers> <cutscene> …  Pos p  EndPos p … }  FinishingCutScene … }`: per node the entry whose `<racers>` equals the race's racer count (FUN_003D8A88: the local players of DAT_00619B10 +0x4C whose byte +0x13A is 0 — the front end FUN_00321778 sets 1 player with the byte 1, and press start FUN_001B2480 clears it, plus the opponents whose car's vehicle class is not 9 `copcar`; no matching entry, no cutscene); placed at `Pos`, facing normalize(`EndPos` − `Pos`) (negated for `FinishingCutScene`), cutscenes.md |
 | `FinishingGrid n` (235) | FUN_003D9220 | `{ n × RacerData x y z dx dy dz }` (finish positions per rank) |
 | `numSounds n` (5) | FUN_003D93D8 | lines like `FountainAudio x y z dx dy dz inner outer f <bank:sound> f i` |
-| `numAutoCopNodes n` (167) | FUN_003D9E78 | n × `CopImmune x y z radius` |
+| `numAutoCopNodes n` (167) | FUN_003D9E78 | n × `CopImmune x y z radius` (race +0x44 count, +0x48 0x10-byte records: the centre and radius², each registered by FUN_004019F8 in the list DAT_00714240 that FUN_00401A38 checks; `Race::cop_immune`) |
 | `RoadBlockData` (0) | FUN_003D9788 | `maxRoadblockOpponentCops …` (unused by the shipped races) |
 
 What the road numbers in `AmbientRoads` / `ClosedRoads` index (road-graph roads, roadgraph.md, are the likely

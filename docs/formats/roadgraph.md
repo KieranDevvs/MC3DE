@@ -158,14 +158,25 @@ The planner between two roads (graph object DAT_0061B170). Its wrappers and thei
 FUN_00506458 from FUN_0040ED98, an opponent's route (20 intersections into its +0x18C, from road +0x188 to +0x18A,
 heading +0x17C / +0x164; then FUN_00408410 / FUN_00407D80 build the driving path; the region's tunes are the AI's
 `Personality`, `RubberBand…`); FUN_00506458 also via FUN_00506718 from FUN_0040BD20; FUN_00506BE8 from FUN_00412CA0,
-which picks a random player car (FUN_004B7138 count, the shared simulation LCG) more than 300 m away and routes to
-it; FUN_00506AD0 from the world load FUN_003D3A68; FUN_005063E8 from FUN_00504D48, the route-hop measure of the cop cruise lane pick FUN_0040DCE0 (opponent-ai.md, behaviours 3 / 4: inside the routing bounds, the nearest road to a point with no radius limit, then FUN_00506320 = the best plan's length, 0 with none; FLT_MAX outside or with no road). No HUD code
+which picks a random player car (FUN_004B7138 count, the shared simulation LCG) 300 m or more away and routes from
+it toward the race's point for it; FUN_00506AD0 from the world load FUN_003D3A68; FUN_005063E8 from FUN_00504D48, the route-hop measure of the cop cruise lane pick FUN_0040DCE0 (opponent-ai.md, behaviours 3 / 4: inside the routing bounds, the nearest road to a point with no radius limit, then FUN_00506320 = the best plan's length, 0 with none; FLT_MAX outside or with no road). No HUD code
 calls it, so the GPS display does not route through this planner. All planner wrappers' callers (traced 2026-12-02): FUN_00506458 from the opponent AI (0x40EE0C) and 0x5067B8; FUN_00506800 from 0x40EE40; FUN_00506BE8 from 0x412E6C (opponents); FUN_00506AD0 from the network random-race set-up FUN_003D3A68 (only when session +0x108 is set); FUN_00506320 from 0x50642C. an end that is an intersection road (kind 1 or 5) is used as it is; otherwise each of
 the road's links (+0x30, count +0x03) that is an intersection is tried, every start / end pair going through
 FUN_005059A8: follow the next-hop table from the start until the end or the buffer length (an 0xFFFF hop drops the
 pair), and keep the path if its length is below the best so far (the caller's initial best, then strict). With a
 heading (position, direction) and a non-intersection start, a start intersection whose centre (road +0x08) lies
 ahead (x/z dot product above 0.707107) scores 2 less, any other 2 more. Ported as `RoadGraph::plan_route`.
+
+### Full road list (FUN_005060A8) and the cop relocation route (FUN_00506BE8)
+
+FUN_005060A8(graph, start, end, plan, out, n) turns a plan of intersections into the roads to drive: the start
+road unless it is the plan's first; then each planned road, and after an intersection with a next one the road linking
+them — none when the intersection's first link is the next; else its links in order, the first whose own links include
+the next is added, the scan stopping without one at a link that is the next itself; no links, or the scan running out,
+fail (0). The end road follows when it differs from the plan's last; at most n − 1 roads. FUN_00506BE8(routing, from,
+heading, to, out, n) takes the nearest roads to both points (FUN_00505750, radius DAT_0066E07C = FLT_MAX), plans with
+the heading (FUN_00505B48) and expands the best plan; its one caller is the cop relocation FUN_00412CA0
+(opponent-ai.md). Ported as `RoadGraph::expand_route` / `route_roads`.
 
 ### Nearest road (FUN_00505750)
 
