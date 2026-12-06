@@ -70,8 +70,8 @@ impl Condition {
     }
 }
 
-/// A glow record (FUN_00250770; glow.md "Glow record"), the fields the non-directional path reads.
-#[derive(Clone, Copy, Debug)]
+/// A glow record (FUN_00250770; glow.md "Glow record").
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Record {
     /// +0x00 / +0x10 / +0x20 / +0x30.
     pub colors: [Vec4; 4],
@@ -93,6 +93,9 @@ pub struct Record {
     pub flags: u8,
     /// +0xA8 (0.02).
     pub second: f32,
+    /// +0x58..+0x60: the z row the directional facing tests (+0xA4).
+    pub z_row: Vec3,
+    pub directional: bool,
 }
 
 /// One queued glow (an 0xB0-byte entry at mcGlow +0x2D0).
@@ -119,10 +122,25 @@ pub struct Far {
     pub color: Vec4,
 }
 
-/// FUN_002541B0 for a non-directional record (+0xA4 clear): the position moves 0.5 m towards the eye; the intensity
-/// and the distance stay.
-pub fn face(r: &mut Record, eye: Vec3) {
-    r.position += (eye - r.position).normalize_or_zero() * 0.5;
+/// FUN_002541B0(manager, record): with u the unit direction from the record to the eye, a directional record
+/// (+0xA4) faces f = max(0, −(u · z row) − `cut`) / (1 − `cut`) (`cut` = mcGlow +0x2B0, `sm_fov`, which some callers
+/// override around the call); at f ≤ 0 the intensity becomes 0 and nothing else changes. Otherwise (f = 1 for a
+/// non-directional record) the intensity is min(1, f), the size scale +0x98 (not read by the ported passes) is
+/// (+0xA5 ? max(0.25, f) : 1) × max(1, 0.025 · distance), and the position moves 0.5 m towards the eye.
+pub fn face(r: &mut Record, eye: Vec3, cut: f32) {
+    let u = (eye - r.position).normalize_or_zero();
+    let f = if r.directional {
+        let f = (-u.dot(r.z_row) - cut).max(0.0) / (1.0 - cut);
+        if f <= 0.0 {
+            r.intensity = 0.0;
+            return;
+        }
+        f
+    } else {
+        1.0
+    };
+    r.intensity = f.min(1.0);
+    r.position += u * 0.5;
 }
 
 /// FUN_00251AA8 with queue flag 0x80 for a record without flag 0x10 (glow.md): `range` = DAT_00615B14 (300),
@@ -137,6 +155,7 @@ pub fn queue(r: &Record, range: f32, k: f32) -> (Option<Far>, Option<Entry>) {
     let mut far = None;
     if half < d && d < 500.0 {
         let a = if range <= d { r.colors[0].w } else { r.colors[0].w * ((d - half) / half) };
+        let a = if r.directional { a * r.intensity } else { a };
         let size = 0.01 * d * k * (1.0 - (d / 500.0).clamp(0.0, 1.0));
         far = Some(Far { position: r.position + Vec3::Y * r.star_raise, size, color: r.colors[0].truncate().extend(a) });
         if range < d {
@@ -245,6 +264,7 @@ mod tests {
             fixed: false,
             flags: 3,
             second: 0.02,
+            ..Default::default()
         }
     }
 
@@ -281,13 +301,49 @@ mod tests {
         // Braking for a few frames lights the brake streak, seen from behind (eye at +z): it hangs below the road.
         let mut l = l;
         for _ in 0..30 {
-            l.update(true, 1.0 / 60.0);
+            l.update(true, false, false, 1.0 / 60.0);
         }
         let s = l.reflections(glam::Mat4::IDENTITY, 0.0, Vec3::new(0.0, 2.0, 8.0), 0.2, (0.6, 3.6, 0.48));
         let brake = s.iter().find(|x| (x.color.y - 0.1).abs() < 1e-6).expect("a brake streak");
         assert!(brake.position.y < 0.0 && (brake.angle + std::f32::consts::FRAC_PI_2).abs() < 1e-6);
         // The side light faces +z... its z row is +z, so from behind it faces away and is dropped.
         assert!(s.iter().all(|x| (x.color.x - 0.8).abs() > 1e-6));
+    }
+
+    #[test]
+    fn lamps_follow_the_emitters() {
+        let t = |n: &str, z: f32, at: [f32; 3]| (n.to_string(), [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, z, at[0], at[1], at[2]]);
+        let tags = vec![t("glow_headlight0", 1.0, [-0.6, 0.7, -1.8]), t("glow_swapbrakelight0_0", -1.0, [-0.6, 0.8, 1.9]), t("glow_side0_r", 1.0, [-0.7, 0.7, -1.6])];
+        let mut l = CarLights::new(&tags, Kits::default());
+        assert_eq!((l.head.len(), l.brake.len(), l.side_kind.clone()), (1, 1, vec![1]));
+        for _ in 0..60 {
+            l.update(true, false, false, 1.0 / 60.0);
+        }
+        let lamp = LampTune {
+            fov: 0.4, head_star: 1.3, head_glow: 1.18, head_color: Vec4::new(1.0, 1.0, 1.0, 0.7),
+            tail_star: 0.46, tail_glow: 0.53, brake_star: 1.3, brake_glow: 0.7,
+            tail_star_color: Vec4::new(1.0, 0.2, 0.2, 0.37), tail_glow_color: Vec4::new(1.0, 0.2, 0.2, 0.37),
+            brake_star_color: Vec4::new(1.0, 0.3, 0.2, 0.6), brake_glow_color: Vec4::new(1.0, 0.2, 0.2, 0.9),
+            opp_tail_star: 0.3, opp_tail_glow: 0.4, opp_brake_star: 1.1, opp_brake_glow: 0.7, opp_alpha: [0.92, 0.67, 0.9, 0.56],
+        };
+        let recs = l.lamps(glam::Mat4::IDENTITY, headlight_color(true), &lamp, true);
+        // Headlight: the xenon colour × m_headLightColor, alpha × fadeA; star 1.3, soft 1.18 · 0.85; flags 7 | 0x20.
+        let (h, cut) = recs[0];
+        assert!((h.colors[0].z - 1.0).abs() < 1e-6 && (h.colors[0].x - 0.84).abs() < 1e-6 && cut == 0.4);
+        assert!((h.soft_size - 1.003).abs() < 1e-3 && h.flags == 0x27);
+        // The brake lamp at full brake (b = 1): the brake star colour with alpha 0.6 × fadeA, sizes 1.3 / 0.7.
+        let b = recs.iter().find(|(r, _)| r.position.z > 1.0 && r.star_size > 1.0).expect("the brake lamp").0;
+        assert!((b.colors[0].y - 0.3).abs() < 1e-5 && (b.colors[0].w - 0.6 * l.fade_a).abs() < 1e-5 && b.flags == 0x23);
+        // Faced from behind it shows; the headlight from behind is dropped.
+        let mut b2 = b;
+        face(&mut b2, Vec3::new(0.0, 1.0, 10.0), 0.4);
+        assert!(0.9 < b2.intensity);
+        let mut h2 = h;
+        face(&mut h2, Vec3::new(0.0, 1.0, 10.0), 0.4);
+        assert_eq!(h2.intensity, 0.0);
+        // The red side light (`_r`) is glow-only (flags 2) at the facing cut −0.5.
+        let (s, cut) = recs.iter().find(|(r, _)| r.flags & 0xF == 2).copied().unwrap();
+        assert!((s.colors[1].y - 0.1).abs() < 1e-6 && cut == -0.5);
     }
 
     #[test]
@@ -300,18 +356,96 @@ mod tests {
     }
 }
 
-/// The car-light groups FUN_00310BE8 draws (glow.md "Car light flares", FUN_0030EF58's tag patterns), as car-space
-/// tag frames (x, y, z rows and position): the fog lights (white, fadeA), the brake lights (red, (fadeA + fadeB) / 2)
-/// and the side lights ((0.8, 0.8, 0.2), fadeA / 2). The headlights (+0x90, colour lights +0xC0) are not drawn: that
-/// colour's writer is not traced (GU-48 / R-15).
+/// The car-light fields of the variant's `.mcglow` (mcGlow, glow.md "Sun and car-light glows").
+#[derive(Clone, Copy, Debug)]
+pub struct LampTune {
+    /// `sm_fov` +0x2B0: the directional facing cut.
+    pub fov: f32,
+    pub head_star: f32,
+    pub head_glow: f32,
+    pub head_color: Vec4,
+    pub tail_star: f32,
+    pub tail_glow: f32,
+    pub brake_star: f32,
+    pub brake_glow: f32,
+    pub tail_star_color: Vec4,
+    pub tail_glow_color: Vec4,
+    pub brake_star_color: Vec4,
+    pub brake_glow_color: Vec4,
+    /// The `…Opponent` sizes (+0x168 / +0x16C / +0x178 / +0x17C) and alphas at +0x170 / +0x174 / +0x180 / +0x184.
+    pub opp_tail_star: f32,
+    pub opp_tail_glow: f32,
+    pub opp_brake_star: f32,
+    pub opp_brake_glow: f32,
+    pub opp_alpha: [f32; 4],
+}
+
+impl LampTune {
+    pub fn from_tune(t: &Tune) -> LampTune {
+        let v = |n: &str| {
+            let c: Vec<f32> = t.get(n).map(|v| v.iter().map(|x| x.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
+            Vec4::new(c.first().copied().unwrap_or(1.0), c.get(1).copied().unwrap_or(1.0), c.get(2).copied().unwrap_or(1.0), c.get(3).copied().unwrap_or(1.0))
+        };
+        LampTune {
+            fov: t.f32("sm_fov", 0.4),
+            head_star: t.f32("m_headLightStarSize", 0.0),
+            head_glow: t.f32("m_headLightGlowSize", 0.0),
+            head_color: v("m_headLightColor"),
+            tail_star: t.f32("m_tailLightStarSize", 0.0),
+            tail_glow: t.f32("m_tailLightGlowSize", 0.0),
+            brake_star: t.f32("m_brakeLightStarSize", 0.0),
+            brake_glow: t.f32("m_brakeLightGlowSize", 0.0),
+            tail_star_color: v("m_tailLightStarColor"),
+            tail_glow_color: v("m_tailLightGlowColor"),
+            brake_star_color: v("m_brakeLightStarColor"),
+            brake_glow_color: v("m_brakeLightGlowColor"),
+            opp_tail_star: t.f32("m_tailLightStarSizeOpponent", 0.0),
+            opp_tail_glow: t.f32("m_tailLightGlowSizeOpponent", 0.0),
+            opp_brake_star: t.f32("m_brakeLightStarSizeOpponent", 0.0),
+            opp_brake_glow: t.f32("m_brakeLightGlowSizeOpponent", 0.0),
+            // +0x170 `m_tailLightGlowAlphaOpponent`, +0x174 `…TailLightStarAlpha…`, +0x180 / +0x184 the brake pair.
+            opp_alpha: [
+                t.f32("m_tailLightGlowAlphaOpponent", 1.0),
+                t.f32("m_tailLightStarAlphaOpponent", 1.0),
+                t.f32("m_brakeLightGlowAlphaOpponent", 1.0),
+                t.f32("m_brakeLightStarAlphaOpponent", 1.0),
+            ],
+        }
+    }
+}
+
+/// The side-light colours DAT_006BEC10 (set by the lights constructor FUN_0030EBD8), by the light's byte: 0 amber, 1
+/// (`_r`) red, 2 (`_w`) white.
+const SIDE_COLORS: [Vec4; 3] = [Vec4::new(1.0, 1.0, 0.2, 1.0), Vec4::new(1.0, 0.1, 0.1, 1.0), Vec4::new(1.0, 1.0, 1.0, 1.0)];
+
+/// The headlight colours the lights constructor sets: +0x10 (1, 0.9, 0.8, 1) and +0x20 (0.84, 0.84, 1, 1) with
+/// `m_hasXenonHeadlights` (customisation +0x11ED; `default.mccarcustom`); FUN_0030FC08 copies one to +0xC0.
+pub fn headlight_color(xenon: bool) -> Vec4 {
+    if xenon { Vec4::new(0.84, 0.84, 1.0, 1.0) } else { Vec4::new(1.0, 0.9, 0.8, 1.0) }
+}
+
+/// The car-light groups (glow.md "Car light flares", FUN_0030EF58's tag patterns), as car-space tag frames (x, y, z
+/// rows and position), with the car draw object's fades.
 #[derive(Clone, Debug, Default)]
 pub struct CarLights {
+    /// +0x90 `glow_headlight%d`, +0x140 `glow_hibeam%d`.
+    pub head: Vec<[f32; 12]>,
+    pub hibeam: Vec<[f32; 12]>,
     pub fog: Vec<[f32; 12]>,
+    /// +0x280 tail, +0x2B0 brake, +0x2E0 `glow_thirdbrakelight`, +0x440 reverse.
+    pub tail: Vec<[f32; 12]>,
     pub brake: Vec<[f32; 12]>,
+    pub third: Vec<[f32; 12]>,
+    pub reverse: Vec<[f32; 12]>,
+    /// +0x1D0 with the per-light byte +0x88 (1 `_r`, 2 `_w`, else 0).
     pub side: Vec<[f32; 12]>,
-    /// Car draw object +0x1C4 (towards the lights flag +0x1C0 = 1 at 10.5/s) and +0x148 (the brake level).
+    pub side_kind: Vec<u8>,
+    /// Car draw object +0x1C4 (towards the lights flag +0x1C0 = 1 at 10.5/s), +0x148 (the brake level), +0x14C (the
+    /// reverse level) and +0x144 (the high-beam level).
     pub fade_a: f32,
     pub fade_b: f32,
+    pub fade_rev: f32,
+    pub fade_hi: f32,
 }
 
 /// The customisation kits the tag patterns use: car +0x1184 / +0x118C / +0x119C / +0x12BC, copied by FUN_002C6678 from
@@ -333,31 +467,168 @@ impl CarLights {
         fog.extend((0..4).filter_map(|i| find(format!("glow_foglight{i}"))));
         fog.extend((0..4).filter_map(|i| find(format!("glow_frontfoglight{}_{i}", k.front))));
         fog.extend((0..4).filter_map(|i| find(format!("glow_brushguardfoglight{}_{i}", k.brush))));
-        let mut side = Vec::new();
-        side.extend((0..8).filter_map(|i| find(format!("glow_side{i}"))));
-        side.extend((0..4).filter_map(|i| find(format!("glow_frontside{}_{i}", k.front))));
-        side.extend((0..4).filter_map(|i| find(format!("glow_rearside{}_{i}", k.rear))));
+        // The side lights: each pattern's tag may carry `_r` / `_w` (the byte +0x88: 1 / 2).
+        let find_kind = |n: String| {
+            tags.iter().find_map(|(t, m)| {
+                let kind = if *t == n { Some(0) } else if *t == format!("{n}_r") { Some(1) } else if *t == format!("{n}_w") { Some(2) } else { None };
+                kind.map(|k| (*m, k))
+            })
+        };
+        let mut sides = Vec::new();
+        sides.extend((0..8).filter_map(|i| find_kind(format!("glow_side{i}"))));
+        sides.extend((0..4).filter_map(|i| find_kind(format!("glow_frontside{}_{i}", k.front))));
+        sides.extend((0..4).filter_map(|i| find_kind(format!("glow_rearside{}_{i}", k.rear))));
+        let (side, side_kind) = sides.into_iter().unzip();
         let mut brake = Vec::new();
         brake.extend((0..4).filter_map(|i| find(format!("glow_brakelight{i}"))));
         brake.extend((0..4).filter_map(|i| find(format!("glow_swapbrakelight{}_{i}", k.tail))));
-        CarLights { fog, brake, side, fade_a: 0.0, fade_b: 0.0 }
+        let mut tail = Vec::new();
+        tail.extend((0..4).filter_map(|i| find(format!("glow_taillight{i}"))));
+        tail.extend((0..4).filter_map(|i| find(format!("glow_swaptaillight{}_{i}", k.tail))));
+        let mut reverse = Vec::new();
+        reverse.extend((0..4).filter_map(|i| find(format!("glow_reverse{i}"))));
+        reverse.extend((0..4).filter_map(|i| find(format!("glow_swapreverse{}_{i}", k.tail))));
+        CarLights {
+            head: (0..8).filter_map(|i| find(format!("glow_headlight{i}"))).collect(),
+            hibeam: (0..4).filter_map(|i| find(format!("glow_hibeam{i}"))).collect(),
+            fog,
+            tail,
+            brake,
+            third: find("glow_thirdbrakelight".to_string()).into_iter().collect(),
+            reverse,
+            side,
+            side_kind,
+            ..Default::default()
+        }
+    }
+
+    /// The glow records FUN_0030FE30 (the car draw, pass 4, before the reflections) emits, for a car without its cop
+    /// lights on (+0x34 clear). `car`: the car's world matrix; `head_color`: lights +0xC0 ([`headlight_color`]);
+    /// `local`: the local player's car (flag 0x20, and the player's sizes and alphas instead of the `…Opponent` ones).
+    /// Groups, each only when its level is above 0.01:
+    /// - headlights (FUN_002546B8, level fadeA) and high beams (the same emitter, colour +0x160 = white, level +0x144):
+    ///   colours 0 and 1 = the light colour × `m_headLightColor` with alpha × the level, star `m_headLightStarSize`,
+    ///   soft `m_headLightGlowSize` · 0.85, +0xA8 0.03;
+    /// - fog lights (FUN_00254998, white × fadeA): star · 0.5, soft · 0.4, +0xA8 0.04;
+    /// - tail (fadeA / 2, brake 0), brake (fadeA, fadeB) and third brake (0, fadeB) lights (FUN_00255068(a, b)):
+    ///   colour 0 = lerp(`m_tailLightStarColor`, `m_brakeLightStarColor`, b), colour 1 = lerp(the glow colours, b), the
+    ///   alphas lerped likewise (for other cars from the `…Opponent` alphas: colour 1 from +0x174 / +0x184, colour 0
+    ///   from +0x170 / +0x180) × a, sizes lerped from the tail to the brake sizes; flags 2, 3 when colour 0's red is
+    ///   above 0.004; the facing cut is `sm_fov`;
+    /// - reverse lights (FUN_00254C80, the reverse level): grey 0.5 with alpha the level, sizes 0.35, flags 3;
+    /// - side lights (FUN_00254E98, fadeA): the side colour by the light's byte with alpha × fadeA, sizes 0.25, flags
+    ///   2, facing cut −0.5.
+    /// The headlight-type emitters use the facing cut 0.4. All are directional (+0xA4) and use queue range 300.
+    /// Returns (record, facing cut) pairs, unfaced.
+    pub fn lamps(&self, car: glam::Mat4, head_color: Vec4, lamp: &LampTune, local: bool) -> Vec<(Record, f32)> {
+        let mut out = Vec::new();
+        let local_flag = if local { 0x20 } else { 0 };
+        let rec = |m: &[f32; 12], c0: Vec4, c1: Vec4, star: f32, soft: f32, second: f32, flags: u8| {
+            let pos = car.transform_point3(Vec3::new(m[9], m[10], m[11]));
+            let z = car.transform_vector3(Vec3::new(m[6], m[7], m[8])).normalize_or_zero();
+            Record {
+                colors: [c0, c1, Vec4::ONE, Vec4::ONE],
+                position: pos,
+                star_size: star,
+                soft_size: soft,
+                intensity: 1.0,
+                flags: flags | local_flag,
+                second,
+                z_row: z,
+                directional: true,
+                ..Default::default()
+            }
+        };
+        let head = |c: Vec4, level: f32| (c * lamp.head_color).truncate().extend(c.w * level * lamp.head_color.w);
+        if 0.01 < self.fade_a {
+            let c = head(head_color, self.fade_a);
+            for m in &self.head {
+                out.push((rec(m, c, c, lamp.head_star, lamp.head_glow * 0.85, 0.03, 7), 0.4));
+            }
+        }
+        if 0.01 < self.fade_hi {
+            let c = head(Vec4::ONE, self.fade_hi);
+            for m in &self.hibeam {
+                out.push((rec(m, c, c, lamp.head_star, lamp.head_glow * 0.85, 0.03, 7), 0.4));
+            }
+        }
+        if 0.01 < self.fade_a {
+            let c = head(Vec4::ONE, self.fade_a);
+            for m in &self.fog {
+                out.push((rec(m, c, c, lamp.head_star * 0.5, lamp.head_glow * 0.4, 0.04, 7), 0.4));
+            }
+        }
+        let tail_brake = |a: f32, b: f32| {
+            let lerp = |x: f32, y: f32| x + (y - x) * b;
+            let lerp4 = |x: Vec4, y: Vec4| x + (y - x) * b;
+            let star_rgb = lerp4(lamp.tail_star_color, lamp.brake_star_color);
+            let glow_rgb = lerp4(lamp.tail_glow_color, lamp.brake_glow_color);
+            let (glow_a, star_a) = if local {
+                (lerp(lamp.tail_glow_color.w, lamp.brake_glow_color.w), lerp(lamp.tail_star_color.w, lamp.brake_star_color.w))
+            } else {
+                (lerp(lamp.opp_alpha[1], lamp.opp_alpha[3]), lerp(lamp.opp_alpha[0], lamp.opp_alpha[2]))
+            };
+            let (star, soft) = if local {
+                (lerp(lamp.tail_star, lamp.brake_star), lerp(lamp.tail_glow, lamp.brake_glow))
+            } else {
+                (lerp(lamp.opp_tail_star, lamp.opp_brake_star), lerp(lamp.opp_tail_glow, lamp.opp_brake_glow))
+            };
+            let c0 = star_rgb.truncate().extend(star_a * a);
+            let c1 = glow_rgb.truncate().extend(glow_a * a);
+            let flags = if 0.004 < c0.x { 3 } else { 2 };
+            (c0, c1, star, soft, flags)
+        };
+        for (lights, a, b, on) in [
+            (&self.tail, self.fade_a * 0.5, 0.0, 0.01 < self.fade_a),
+            (&self.brake, self.fade_a, self.fade_b, 0.01 < self.fade_a),
+            (&self.third, 0.0, self.fade_b, 0.01 < self.fade_b),
+        ] {
+            if !on {
+                continue;
+            }
+            let (c0, c1, star, soft, flags) = tail_brake(a, b);
+            for m in lights {
+                out.push((rec(m, c0, c1, star, soft, 0.02, flags), lamp.fov));
+            }
+        }
+        if 0.01 < self.fade_rev {
+            let c = Vec4::new(0.5, 0.5, 0.5, self.fade_rev);
+            for m in &self.reverse {
+                out.push((rec(m, c, c, 0.35, 0.35, 0.02, 3), lamp.fov));
+            }
+        }
+        if 0.01 < self.fade_a {
+            for (m, k) in self.side.iter().zip(&self.side_kind) {
+                let c = SIDE_COLORS[*k as usize % 3];
+                let c = c.truncate().extend(c.w * self.fade_a);
+                out.push((rec(m, c, c, 0.25, 0.25, 0.02, 2), -0.5));
+            }
+        }
+        out
     }
 
     /// One frame: fadeA moves towards 1 by (1 − fadeA)·10.5·dt (0x2FCC8C); fadeB (FUN_002F82D8) rises by
     /// (1 − fadeB)·0.3 while braking (≥ 0.99 snaps to 1), else decays by fadeB·0.3 (< 0.01 snaps to 0).
-    pub fn update(&mut self, braking: bool, dt: f32) {
+    /// The reverse level +0x14C rises the same way while the transmission is in reverse (`reversing`, the vehicle's
+    /// +0x14 → +0x14 = 0) and the high-beam level +0x144 while HEADLIGHTS is held (+0x13E, FUN_002F7608).
+    pub fn update(&mut self, braking: bool, reversing: bool, hibeam: bool, dt: f32) {
         self.fade_a += (1.0 - self.fade_a) * 10.5 * dt;
-        if braking {
-            self.fade_b += (1.0 - self.fade_b) * 0.3;
-            if 0.99 <= self.fade_b {
-                self.fade_b = 1.0;
+        let step = |f: &mut f32, on: bool| {
+            if on {
+                *f += (1.0 - *f) * 0.3;
+                if 0.99 <= *f {
+                    *f = 1.0;
+                }
+            } else {
+                *f -= *f * 0.3;
+                if *f < 0.01 {
+                    *f = 0.0;
+                }
             }
-        } else {
-            self.fade_b -= self.fade_b * 0.3;
-            if self.fade_b < 0.01 {
-                self.fade_b = 0.0;
-            }
-        }
+        };
+        step(&mut self.fade_b, braking);
+        step(&mut self.fade_rev, reversing);
+        step(&mut self.fade_hi, hibeam);
     }
 
     /// The road reflections (FUN_00255CD8 → FUN_002541B0 → FUN_00251AA8 flag 0x10 → FUN_00253F48), as sprites for

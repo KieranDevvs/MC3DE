@@ -38,6 +38,8 @@ pub struct Controls {
     pub lookback: bool,
     /// HORN (action 17) held: FUN_002D1A78 on the vehicle audio (controls.md §3, bit 0x40).
     pub horn: bool,
+    /// HEADLIGHTS (action 16) held: FUN_002F7608 on the car draw object (+0x13E, the high beams; bit 0x2).
+    pub headlights: bool,
     /// NITRO (action 8) held: fires the nitro when it can (controls.md §3, flag 0x8).
     pub nitro: bool,
     /// IN_ZONE pressed this frame (flag 0x800, 0x513BF0): toggles the special ability (FUN_00510D10).

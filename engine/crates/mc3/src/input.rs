@@ -105,6 +105,7 @@ impl Input {
             cam_up: false,
             lookback: action("LOOKBACK", &[]),
             horn: action("HORN", &[]),
+            headlights: action("HEADLIGHTS", &[]),
             in_zone: false,
             nitro: action("NITRO", &[]),
             ai: None,
@@ -143,6 +144,7 @@ impl Input {
             c.stunt |= a("WEIGHT_XFER") != 0.0;
             c.lookback |= a("LOOKBACK") != 0.0;
             c.horn |= a("HORN") != 0.0;
+            c.headlights |= a("HEADLIGHTS") != 0.0;
             zone |= a("IN_ZONE") != 0.0;
             c.nitro |= a("NITRO") != 0.0;
         }

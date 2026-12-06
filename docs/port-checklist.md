@@ -1338,8 +1338,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
       (partial: the neon underglow is ported (`neon.rs`: `neoncolors` / custom colour, pulse, the four strips and the
       centre quad; placement GU-50); the light flares FUN_00310BE8 (four groups of `glow_*` bones, colours, fades, sizes; glow.md "Car light
-      flares") and the neon underglow FUN_002FFD08 (shadows.md) are traced; open: the glow manager's sprite draw,
-      which tags fill which group, the fades, headlight cones; the car skeleton is decoded, F-15)
+      flares") and the neon underglow FUN_002FFD08 (shadows.md) are traced; the lamp glows FUN_0030FE30 are traced
+      and ported for the player's car and the opponents (glow.md "The lamp glows": headlights with the xenon colour,
+      HEADLIGHTS high beams, fog, tail / brake / third brake, reverse and side lights; 2026-12-06). Open: the cop
+      lights and their flash (+0x34, FUN_0030FC08), traffic cars' lamps (the `…Ambient` values), the opponents' part
+      kits (their `.carcfg` is not loaded, kit 0), and headlight cones (no cone flag is set by these emitters);
+      interim: the reverse level follows the transmission's reverse gear (the vehicle +0x14 → +0x14 = 0 test, its
+      object not identified); the car skeleton is decoded, F-15)
 - [ ] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night (partial: the `lighting
       dir` upload is traced and the player car's carpaint is lit by its rig, GU-42; program 15 `cpv_distort_vtx_dc`, the
       `lit_textured` / chrome / trim program, is two-bone skinned with the same rig lighting and no vertex colour (its

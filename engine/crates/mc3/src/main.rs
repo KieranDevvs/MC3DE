@@ -279,6 +279,8 @@ struct Environment {
     /// parFileIO +0x108 `m_roadShiniess`, +0x120 `m_reflectionWidthMod`, +0x124 `m_reflectionHeightMod` (the car
     /// lights' road reflections).
     road: (f32, f32, f32),
+    /// The car-light values of the variant's `.mcglow`.
+    lamps: Option<glow::LampTune>,
 }
 
 /// FUN_0024D778 / FUN_00250870: the variant's `<stem>.mcglow` gives `sm_currentFoggyVal` / `sm_currentBrightVal`; the
@@ -327,6 +329,7 @@ impl Environment {
             ambient: par.vec3("mAmbientLight", Vec3::ZERO).to_array(),
             glow: glow_condition(&dir, stem),
             road: (par.f32("m_roadShiniess", 0.0), par.f32("m_reflectionWidthMod", 0.0), par.f32("m_reflectionHeightMod", 0.0)),
+            lamps: Tune::load(dir.join("effects").join(format!("{stem}.mcglow"))).ok().map(|t| glow::LampTune::from_tune(&t)),
         })
     }
 }
@@ -617,6 +620,8 @@ struct Game {
     /// The player car's light groups for their road reflections (FUN_00310BE8 → FUN_00255CD8), the
     /// `fxltglow_dry_weather` texture and its additive layer.
     car_lights: Option<glow::CarLights>,
+    /// The car's headlight colour (lights +0xC0, FUN_0030FC08: `m_hasXenonHeadlights` of its `default.mccarcustom`).
+    head_color: glam::Vec4,
     reflection_texture: Option<(u32, u32, Vec<u8>)>,
     reflection_layer: Option<mc3_render::DynLayerId>,
     layers_dirty: bool,
@@ -730,6 +735,7 @@ impl Game {
             glow_textures: Vec::new(),
             glow_layers: None,
             car_lights: None,
+            head_color: glow::headlight_color(false),
             reflection_texture: None,
             reflection_layer: None,
             layers_dirty: true,
@@ -784,21 +790,23 @@ impl Game {
         };
         let camera_length = game.pre_race_cam.as_ref().map_or(0.0, |c| c.length());
         game.pre_race_transition = race.as_ref().map_or(0, |r| r.camera_transition);
+        // The glow manager's textures (`fx_hlight_glow` +0x128, `fx_starpattern` +0x12C), for the checkpoint glows and
+        // the car lamps.
+        let png = game.scene_dir.parent().map(|p| p.join("png").join("texture")).unwrap_or_default();
+        game.glow_textures = ["fx_hlight_glow", "fx_starpattern"]
+            .iter()
+            .filter_map(|n| image::open(png.join(format!("{n}.png"))).map_err(|e| log::warn!("glow texture {n}: {e}")).ok())
+            .map(|i| {
+                let i = i.to_rgba8();
+                (i.width(), i.height(), i.into_raw())
+            })
+            .collect();
         if let Some(r) = &race {
             // FUN_003C9758 / FUN_003C9C98: style 9 for race type 20, else 0; every marker starts fading out (1).
             let kind = race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0);
             let name = markers::STYLE_NAMES[if kind == 20 { 9 } else { 0 }];
             game.marker_style = Tune::load(tune_root.join("checkpoint").join(format!("{name}.mccp"))).map(|t| markers::Style::from_tune(&t)).unwrap_or_default();
             game.marker_parts = vec![markers::Part { state: 1, timer: 0.0 }; r.checkpoints.len()];
-            let png = game.scene_dir.parent().map(|p| p.join("png").join("texture")).unwrap_or_default();
-            game.glow_textures = ["fx_hlight_glow", "fx_starpattern"]
-                .iter()
-                .filter_map(|n| image::open(png.join(format!("{n}.png"))).map_err(|e| log::warn!("glow texture {n}: {e}")).ok())
-                .map(|i| {
-                    let i = i.to_rgba8();
-                    (i.width(), i.height(), i.into_raw())
-                })
-                .collect();
             for m in ["checkpoint_flare", "checkpoint_flaretop", "checkpoint_flare_short", "checkpoint_arrow"] {
                 match Scene::load(game.scene_dir.join(format!("{m}.glb"))) {
                     Ok(mut scene) => {
@@ -1046,6 +1054,8 @@ impl Game {
             let kit = |k: &str| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32);
             let kits = glow::Kits { front: kit("FrontBumperIdx"), rear: kit("RearBumperIdx"), brush: kit("BrushGuardIdx"), tail: kit("TaillightGeomIdx") };
             let lights = glow::CarLights::new(&car_scene.exhaust, kits);
+            let custom = Tune::load(tune_dir.join("vehicle").join("customdata").join(sound::vp_name(car_path)).join("default.mccarcustom")).ok();
+            game.head_color = glow::headlight_color(custom.is_some_and(|c| c.f32("m_hasXenonHeadlights", 0.0) != 0.0));
             log::info!("car lights: {} fog, {} brake, {} side (kits {kits:?})", lights.fog.len(), lights.brake.len(), lights.side.len());
             let png = tune_dir.parent().and_then(|a| a.parent()).map(|o| o.join("png").join("texture")).unwrap_or_default().join("fxltglow_dry_weather.png");
             match image::open(&png) {
@@ -1099,7 +1109,11 @@ impl Game {
                                 if route.is_none() && !cop {
                                     log::warn!("opponent {vp}: no route; heading for the checkpoints");
                                 }
-                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false });
+                                let lights = glow::CarLights::new(&scene.exhaust, glow::Kits::default());
+                                let head_color = glow::headlight_color(
+                                    Tune::load(tune_dir.join("vehicle").join("customdata").join(&vp).join("default.mccarcustom")).ok().is_some_and(|c| c.f32("m_hasXenonHeadlights", 0.0) != 0.0),
+                                );
+                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, lights, head_color });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -1611,8 +1625,17 @@ impl Game {
             }
         }
         // The exhaust effect (FUN_002ED6C8 per frame): the nitro sets +0x92 while firing and +0x91 on its start and end.
+        for o in &mut self.opponents {
+            let c = &o.car;
+            let reversing = c.sim.as_ref().is_some_and(|s| s.trans.gear == 0);
+            o.lights.update(c.sim.as_ref().is_some_and(|s| 0.001 < s.inputs.brake), reversing, false, dt);
+        }
         if let (Some(l), Some(car)) = (&mut self.car_lights, &self.car) {
-            l.update(car.sim.as_ref().is_some_and(|s| 0.001 < s.inputs.brake), dt);
+            // The brake level from the brake input (+0x74), the reverse level while in reverse (gear 0), the high
+            // beams while HEADLIGHTS is held outside the wreck / finish / wipeout modes (car +0x15C & 0xE).
+            let reversing = car.sim.as_ref().is_some_and(|s| s.trans.gear == 0);
+            let hibeam = controls.headlights && car.finish_steer.is_none() && car.wreck.is_none();
+            l.update(car.sim.as_ref().is_some_and(|s| 0.001 < s.inputs.brake), reversing, hibeam, dt);
         }
         if let (Some(fx), Some(world), Some(car)) = (&mut self.exhaust, &self.world, &self.car) {
             let firing = car.nitro.as_ref().is_some_and(|n| n.active);
@@ -2193,6 +2216,9 @@ impl Game {
         {
             renderer.set_instances(queue, id, &transforms);
         }
+        // The glow manager's queue for this frame (FUN_00251AA8 entries and far sprites).
+        let (mut glow_entries, mut glow_far) = (Vec::new(), Vec::new());
+        let tan_half = 1.0 / proj.y_axis.y;
         // Checkpoint markers (FUN_003CB6E8): hidden markers get a zero matrix; the colours follow mem 42 (markers::mem42).
         if let Some((progress, _)) = &self.race {
             let camera = view.inverse().w_axis.truncate();
@@ -2200,8 +2226,6 @@ impl Game {
             let mut mats = vec![vec![glam::Mat4::ZERO; n]; 5];
             let mut cols = vec![vec![[0.0f32; 4]; n]; 5];
             let mut discs = Vec::new();
-            let (mut glow_entries, mut glow_far) = (Vec::new(), Vec::new());
-            let tan_half = 1.0 / proj.y_axis.y;
             for (k, cp) in progress.checkpoints.iter().enumerate() {
                 let Some(part) = self.marker_parts.get(k) else { continue };
                 if part.state == 3 {
@@ -2253,8 +2277,8 @@ impl Game {
                 let pos = cp.position + x_row * jitter;
                 let size = self.debris_rand.next() as f32 * 3.0517578e-05 * 0.2 + 0.4;
                 let col = (self.marker_style.inner_disc1 * 3.0).min(glam::Vec4::ONE).truncate().extend(1.0);
-                let mut rec = glow::Record { colors: [col; 4], position: pos, star_size: size, soft_size: size, star_raise: 0.0, soft_raise: 0.0, intensity: 1.0, distance: pos.distance(camera), fixed: false, flags: 3, second: 0.02 };
-                glow::face(&mut rec, camera);
+                let mut rec = glow::Record { colors: [col; 4], position: pos, star_size: size, soft_size: size, star_raise: 0.0, soft_raise: 0.0, intensity: 1.0, distance: pos.distance(camera), fixed: false, flags: 3, second: 0.02, ..Default::default() };
+                glow::face(&mut rec, camera, 0.4);
                 let (far, entry) = glow::queue(&rec, 300.0, tan_half);
                 glow_far.extend(far);
                 glow_entries.extend(entry);
@@ -2270,13 +2294,37 @@ impl Game {
             if let Some(layer) = self.marker_layer {
                 renderer.set_dynamic_triangles(device, layer, &discs);
             }
-            if let Some((soft_layer, star_layer)) = self.glow_layers {
-                let inv = view.inverse();
-                let (right, up) = (inv.x_axis.truncate(), inv.y_axis.truncate());
-                let cond = self.env.map(|e| e.glow).unwrap_or_default();
-                renderer.set_dynamic_triangles(device, soft_layer, &glow::soft(&glow_entries, &glow_far, &cond, right, up));
-                renderer.set_dynamic_triangles(device, star_layer, &glow::star(&glow_entries, &cond, right, up));
+        }
+        // The car lamps (FUN_0030FE30 from the car draw): the player's car's records, each faced with its cut and queued.
+        if let (Some(l), Some(lamp), Some(world), Some(car)) = (&self.car_lights, self.env.and_then(|e| e.lamps), &self.world, &self.car) {
+            let eye = view.inverse().w_axis.truncate();
+            for (mut rec, cut) in l.lamps(car.pose(world), self.head_color, &lamp, true) {
+                rec.distance = rec.position.distance(eye);
+                glow::face(&mut rec, eye, cut);
+                let (far, entry) = glow::queue(&rec, 300.0, tan_half);
+                glow_far.extend(far);
+                glow_entries.extend(entry);
             }
+        }
+        // The opponents' lamps (not the local player's car: the `…Opponent` alphas and sizes, no flag 0x20).
+        if let (Some(lamp), Some(world)) = (self.env.and_then(|e| e.lamps), &self.world) {
+            let eye = view.inverse().w_axis.truncate();
+            for o in &self.opponents {
+                for (mut rec, cut) in o.lights.lamps(o.car.pose(world), o.head_color, &lamp, false) {
+                    rec.distance = rec.position.distance(eye);
+                    glow::face(&mut rec, eye, cut);
+                    let (far, entry) = glow::queue(&rec, 300.0, tan_half);
+                    glow_far.extend(far);
+                    glow_entries.extend(entry);
+                }
+            }
+        }
+        if let Some((soft_layer, star_layer)) = self.glow_layers {
+            let inv = view.inverse();
+            let (right, up) = (inv.x_axis.truncate(), inv.y_axis.truncate());
+            let cond = self.env.map(|e| e.glow).unwrap_or_default();
+            renderer.set_dynamic_triangles(device, soft_layer, &glow::soft(&glow_entries, &glow_far, &cond, right, up));
+            renderer.set_dynamic_triangles(device, star_layer, &glow::star(&glow_entries, &cond, right, up));
         }
         if let (Some(fx), Some(layer)) = (&self.wheel_fx, self.wheel_fx_layer) {
             let inv = view.inverse();
@@ -3338,6 +3386,9 @@ struct OpponentCar {
     road: (Vec3, f32),
     /// Path +0x131: the slipstream turbo request (FUN_00415C70), handed to the driver by FUN_004032A8.
     sst_request: bool,
+    /// The car's light groups (FUN_0030EF58, no part kits) and headlight colour (its `default.mccarcustom`).
+    lights: glow::CarLights,
+    head_color: glam::Vec4,
 }
 
 /// The object grid's members for the opponents' avoidance: (opponent id, object), and the grid origin (x, z).

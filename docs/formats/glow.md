@@ -215,6 +215,34 @@ waits on). Car +0x108 is the y of the car draw object's ground frame (FUN_002F7F
 − 3 m, hit point + 0.05; the neon uses the same frame), and program 4 (vu1.md) spans ±(+0x14) along the view right and
 ±(+0x18) along its up, turned by +0x1C = −π/2: so each light casts a streak s tall and w wide centred s below the road
 height, i.e. hanging down from the road surface under the car. Not ported yet.
+**The lamp glows (FUN_0030FE30, traced 2026-12-06).** The car draw calls FUN_0030FE30(fadeA +0x1C4, fadeB +0x148,
+reverse +0x14C, high beam +0x144, lights +0x29C, car) at 0x2FDBBC, just before FUN_00310BE8; it emits glow records
+(FUN_00250770 defaults: colours 2 / 3 white) through per-group emitters, each record faced (FUN_002541B0) and queued
+(FUN_00251AA8(manager, record, 0xC0, 1)); `local` = the car is the local player's (owner +0x5E clear and +0x5D the
+player index):
+- headlights +0x90 (lights colour +0xC0, alpha × fadeA) and, without the cop lights on (+0x34), high beams +0x140
+  (colour +0x160 = white, alpha × +0x144) through FUN_002546B8: colours 0 and 1 = colour × `m_headLightColor`, star
+  +0x70 = `m_headLightStarSize`, soft +0x74 = `m_headLightGlowSize` · 0.85, +0xA8 0.03, directional, flags 7 (0x27
+  local), with mcGlow +0x2B0 = 0.4 and DAT_00615B14 = 300 around the calls; fog lights +0x170 (white × fadeA) through
+  FUN_00254998: the same with star · 0.5, soft · 0.4, +0xA8 0.04. With the cop lights on the left / right high-beam
+  halves (+0x40 / +0x44) flash with +0x38 / +0x3C and the groups +0x3A0 / +0x3D0 draw with their own colours (not
+  ported);
+- tail lights +0x280 FUN_00255068(fadeA · 0.5, 0), brake lights +0x2B0 (fadeA, fadeB) and the third brake light +0x2E0
+  (0, fadeB): with (a, b), colour 0 = lerp(`m_tailLightStarColor`, `m_brakeLightStarColor`, b), colour 1 = lerp(the
+  glow colours, b), the alphas lerped the same way (other cars: colour 1's from +0x174 / +0x184, colour 0's from
+  +0x170 / +0x180) × a, star / soft = lerp(the tail sizes, the brake sizes, b) (+0x148.. for the local car, the
+  `…Opponent` sizes otherwise); flags 2, or 3 when colour 0's red > 0.004, | 0x20 local; directional, `sm_fov` cut;
+- reverse lights +0x440 FUN_00254C80(+0x14C): colours (0.5, 0.5, 0.5, level), sizes 0.35, flags 3;
+- side lights +0x1D0 FUN_00254E98(fadeA, colour DAT_006BEC10[byte +0x88]): the colour with alpha × fadeA, sizes 0.25,
+  flags 2, facing cut −0.5. DAT_006BEC10 (set by the lights constructor FUN_0030EBD8): (1, 1, 0.2), (1, 0.1, 0.1), (1,
+  1, 1), then (1, 1, 0.2), (1, 0.1, 0.1), (0.7, 0.7, 1), (0.3, 0.3, 1) (the last four for the cop lights);
+- cop lights +0x2F4 with +0x34 set: FUN_00255458(1, …, bone, colour +0x320.., 1, 0x27, 0xC0) (not ported).
+Groups draw only above a level of 0.01. FUN_0030FC08 (per frame) sets lights +0xC0 = +0x10 (1, 0.9, 0.8, 1) or, with
+`m_hasXenonHeadlights` (customisation +0x11ED, `default.mccarcustom`), +0x20 (0.84, 0.84, 1, 1), and runs the cop
+flash cycle. The high-beam level +0x144 rises like the brake level while +0x13E is set: FUN_002F7608 writes the
+HEADLIGHTS action's held state there (and to the car's +0x308 → +0x148). Ported (`glow::CarLights::lamps`,
+`LampTune`; the player's car and the opponents).
+
 **Which lights a car has (FUN_0030EF58, traced 2026-12-06).** The tag patterns at 0x64BCE6.. are tried per index and
 looked up with FUN_00302418; the kit-specific ones take their kit number from the car's customisation record (the
 third argument): `glow_headlight%d` (0..7) → +0x90; `glow_hibeam%d` (0..3) → +0x140, also split by the bone's x into
@@ -315,6 +343,5 @@ defaults 2 and 10), +0x9C intensity, +0x98 size scale, +0xA0 distance, +0xA4 dir
     batch (FUN_0052CD60) with `fx_hlight_glow`.
   Then the frame's counters reset and the blend state is restored. No pass binds `fxltglow_dry_weather` (+0x140) or
   the stripe values here.
-Not traced: the manager's sprite draw
-(texture, size law, occlusion), the lights object's construction (which `glow_*` tags fill which group) and the two
-fades (headlights / tail lights on, braking).
+The lights object's groups and fades are traced above (Car light flares, the lamp glows); the size scale +0x368
+(record +0x98) has no reader in the ported passes.
