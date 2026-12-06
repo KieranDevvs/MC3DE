@@ -554,8 +554,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_00511FC0, which runs the gauge, at 0x1A3884, before the physics world step FUN_004F2630 at 0x1A38C8), but the
       game's catch-up is one extra complete App_UpdateInput / App_UpdateWorld pass without a draw when the byte
       DAT_00619958 +10 is set (Game_Loop 0x1A23A8, states 2 / 3), which measures its own frame step again (FUN_00433440),
-      while the engine runs the gauge once per rendered frame and only the physics catches up (E-04's accumulator; its
-      setter of +10 is not traced); the warp scale now slows the
+      and that flag is never set in practice (traced 2026-12-06: only app request 5, FUN_001A5340 → FUN_001A76A0,
+      sets it, in state 3; the requests are posted through the app vt+0x0C (FUN_001A5278), and every constant post of 4 or
+      5 is a 4, the clear), so the game runs one world update per frame and the gauge once per frame, as the engine does;
+      the engine's accumulator still catches the physics up on slow frames where the game's step (capped at 1/60 s)
+      would run slow (E-04); the warp scale now slows the
       engine's clock and physics as App_UpdateWorld does, but the game's 1/60 s cap and catch-up sub-steps are the
       engine's fixed-step accumulator instead; the explosion / look-back warpers (+0x284 / +0x2C8) are not ported;
       the camera values go to the POV camera only (0x51656C: its +0x154 FOV offset, ported 2026-12-06; its +0x158 is

@@ -171,7 +171,9 @@ to [DAT_00618E38 = 0.0001, DAT_00618E34 = 0.1] and scaled by DAT_00618E50 (1.0).
 DAT_00618E20 is that value, except that it is capped at the fixed step DAT_00618E30 = 1/60 s (a shorter frame keeps
 its own length and sets DAT_00618E40); the state-2/3 main loop then runs one extra App_UpdateInput /
 App_UpdateStub / App_UpdateWorld / App_PostDraw pass (no App_Draw) when the byte DAT_00619958 +10 is set, which takes
-its own frame step from FUN_00433440 again (Game_Loop 0x1A23A8; traced 2026-12-06). Game time
+its own frame step from FUN_00433440 again (Game_Loop 0x1A23A8; traced 2026-12-06). Only app request 5 sets that byte (FUN_001A5340 →
+FUN_001A76A0, state 3 only) and no code posts a constant 5 through the app's vt+0x0C (FUN_001A5278; request 4
+clears it), so on the PS2 the extra pass does not run: one world update per frame, a slow frame simply runs slow. Game time
 DAT_0070E524 accumulates the step, DAT_00618E28 = 1/step, and DAT_00618E3C counts frames. When the replay flags
 are set, the step is recorded (FUN_00430350) or played back (FUN_0042FE60) so replays reproduce the same steps
 (DAT_00618E4D stores it as a 16-bit fraction of a second). The engine's 60 Hz fixed-step accumulator (E-04) gives
