@@ -173,6 +173,8 @@ impl World {
 /// One visual wheel: the instance indices it moves (tyre + rim) and its rest centre in car space.
 struct WheelVisual {
     parts: Vec<usize>,
+    /// The brake caliper instances (`brake.ppf`): steered with the wheel but not spun.
+    brakes: Vec<usize>,
     centre: Vec3,
     front: bool,
 }
@@ -242,6 +244,9 @@ pub struct Car {
     /// The slipstream turbo (car +0x184): built for opponents (0x4166C4) and for the player except in frenzy and
     /// autocross (0x50BF44: owner +0xE1, the constructor FUN_0050B660's argument from 0x511430).
     pub slipstream: Option<crate::carsim::slipstream::Slipstream>,
+    /// FUN_00304278's caliper flag (0x2FEDE4..): the viewing local player's own car outside the POV camera (car
+    /// +0x13C ≠ 0); false for every other car.
+    pub show_brakes: bool,
     /// The hydraulics (car +0x18C): built for the player (FUN_002DCE28), usable with the carcfg's `HydraulicsState1`.
     pub hydraulics: Option<crate::carsim::hydraulics::Hydraulics>,
     /// The air suspension (car +0x188): built for the player (FUN_002DCDD4), usable with `HydraulicsState0`.
@@ -410,6 +415,7 @@ impl Car {
     pub fn new(world: &mut World, scene: &Scene, position: Vec3, heading: f32, up: Option<Vec3>, tune: Option<CarTune>) -> Result<Car> {
         let is_tyre = |name: &str| name.contains("tire.ppf");
         let is_rim = |name: &str| name.contains("rim.ppf");
+        let is_brake = |name: &str| name.contains("brake.ppf");
 
         // Instance bounds in car space.
         let bounds = |i: usize| {
@@ -431,7 +437,7 @@ impl Car {
             let (lo, hi) = bounds(i);
             if is_tyre(&inst.name) {
                 tyres.push((i, (lo + hi) * 0.5, (hi.y - lo.y) * 0.5));
-            } else if !is_rim(&inst.name) {
+            } else if !is_rim(&inst.name) && !is_brake(&inst.name) {
                 body_lo = body_lo.min(lo);
                 body_hi = body_hi.max(hi);
             }
@@ -442,7 +448,17 @@ impl Car {
 
         // Rims belong to the nearest tyre.
         // The game's cars face -Z (like a right-handed camera): front wheels have z < 0.
-        let mut wheels: Vec<WheelVisual> = tyres.iter().map(|&(i, c, _)| WheelVisual { parts: vec![i], centre: c, front: c.z < 0.0 }).collect();
+        let mut wheels: Vec<WheelVisual> = tyres.iter().map(|&(i, c, _)| WheelVisual { parts: vec![i], brakes: Vec::new(), centre: c, front: c.z < 0.0 }).collect();
+        // Calipers belong to the nearest tyre too.
+        for (i, inst) in scene.instances.iter().enumerate() {
+            if is_brake(&inst.name) {
+                let (lo, hi) = bounds(i);
+                let c = (lo + hi) * 0.5;
+                if let Some(w) = wheels.iter_mut().min_by(|a, b| a.centre.distance(c).total_cmp(&b.centre.distance(c))) {
+                    w.brakes.push(i);
+                }
+            }
+        }
         for (i, inst) in scene.instances.iter().enumerate() {
             if is_rim(&inst.name) {
                 let (lo, hi) = bounds(i);
@@ -510,6 +526,7 @@ impl Car {
                 health: sim.tune.damage.clone().map(crate::carsim::damage::Health::new),
                 nitro: sim.tune.nitro.clone().map(crate::carsim::nitro::Nitro::new),
                 slipstream: sim.tune.slipstream.clone().map(crate::carsim::slipstream::Slipstream::new),
+                show_brakes: false,
                 hydraulics: sim.tune.carcfg_wheels.as_ref().filter(|_| sim.tune.hydraulics.is_some()).map(|c| crate::carsim::hydraulics::Hydraulics { usable: c.hydraulics, ..Default::default() }),
                 air_ride: sim.tune.carcfg_wheels.as_ref().filter(|_| sim.tune.air_ride.is_some()).map(|c| crate::carsim::airride::AirRide {
                     usable: c.air,
@@ -580,6 +597,7 @@ impl Car {
             zones: None,
             nitro: None,
             slipstream: None,
+            show_brakes: false,
             hydraulics: None,
             air_ride: None,
             hyd_flag: false,
@@ -1098,12 +1116,15 @@ impl Car {
             for (i, w) in sim.wheels.iter().enumerate() {
                 let visual = &self.wheels[self.sim_visual[i]];
                 // Hub moves with the suspension travel (+0x150, positive = compressed); steer about +Y; spin about x.
-                let local = Mat4::from_translation(visual.centre + Vec3::Y * w.travel)
-                    * Mat4::from_rotation_y(w.steer)
-                    * Mat4::from_rotation_x(w.angle)
-                    * Mat4::from_translation(-visual.centre);
+                let steered = Mat4::from_translation(visual.centre + Vec3::Y * w.travel) * Mat4::from_rotation_y(w.steer);
+                let local = steered * Mat4::from_rotation_x(w.angle) * Mat4::from_translation(-visual.centre);
                 for &part in &visual.parts {
                     out[part] = chassis * local * self.rest[part];
+                }
+                // The caliper rides the axle bone (no spin); drawn only when `show_brakes` (FUN_00304278's flag).
+                let fixed = steered * Mat4::from_translation(-visual.centre);
+                for &part in &visual.brakes {
+                    out[part] = if self.show_brakes { chassis * fixed * self.rest[part] } else { Mat4::ZERO };
                 }
             }
             return out;
@@ -1118,6 +1139,9 @@ impl Car {
                 * Mat4::from_translation(-visual.centre);
             for &part in &visual.parts {
                 out[part] = chassis * local * self.rest[part];
+            }
+            for &part in &visual.brakes {
+                out[part] = Mat4::ZERO;
             }
         }
         out

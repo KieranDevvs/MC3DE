@@ -880,25 +880,15 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       parts, the wreck's stat records (X-13) and its rider throw (bikes, F-19), the wipeout (two-wheelers) and explosion paths, dents for cars other than the player's (only the player car's model takes the dent
       table, an instance flag); the `huddamage` damage meter is ported, hud.md "Damage meter")
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
-      (open: the brake discs, not drawn by the port: FUN_00304278 draws model +0xD0 (the `brake.ppf` model of
-      `BrakeMdlIdx`, carcfg +0x1F) per wheel, when its flag is set and the pass is not 3, with a matrix of its own
-      (afStack_360: the pose of the wheel record's +4 bone, i.e. the `axl_N` bone that steers but does not spin,
-      rows normalised) scaled uniformly by min(model +0x11C0[axle] = RimSize, cap) × 0.0254, the cap by model +0x11C8
-      (0: front 15 / rear 13; 1 and 2: 17 / 15; 3: 19 / 17). Model +0x11C8 is the carcfg's `BrakeMdlIdx` (byte +0x1F,
-      copied at 0x2C6984 and zeroed when ≥ the `brakes` list count), so the cap follows the brake model; the list
-      (customwheels.txt `brakes`: plain, slotted, drilled, slotdrill for cars, 0..3; then 14 bike entries) maps to
-      `brake.ppf` like the rims, by index among the non-empty slots (cars 1 / 3 / 5 / 7; the named slots 52 / 55 / 61
-      are entries 15..17). The car models are calipers (two LOD meshes, normalised: x −0.07..0.05, y ±0.35,
-      z 0.21..0.45; no texture), so their colour is the caliper shader's `caliperR/G/B/A` (from the carcfg's
-      `Caliper Color`; that path is not traced). The draw flag (12th argument, 0x2FEDE4..): only the viewing local
-      player's own car (FUN_002F6B60 owner +0x5E = 0 and the camera's player matching owner +0x5D) and not in the POV
-      camera (car +0x13C ≠ 0); in game state 5 also only while car +0x164 < 1. To do: export the caliper per wheel
-      (uniform scale, mirrored like the rims), draw it for the player car steering but not spinning, and trace the
-      caliper colour: FUN_00302960 (once, 0x2FD0FC) stores the brake shader's `caliperR/G/B/A` parameter indices at
-      model +0x5E..+0x64 (and two more at +0x76 / +0x78); the per-frame setters after it, FUN_002F7D10 / FUN_002F7D90 /
-      FUN_002F7E10 (0x2FD140..0x2FD180), write the vehicle colours +0x1310 / +0x1330 / +0x1320 (FUN_002C6630 / 40 /
-      38) into parameter slots indexed from model +0x2C + 0x60.. / +0x70.., which do not match +0x5E, so the caliper's
-      writer is still to be found)
+      (the brake calipers are ported: FUN_00304278 draws model +0xD0 (the `brake.ppf` model of `BrakeMdlIdx`, carcfg
+      +0x1F; the `brakes` list maps like the rims, by index among the non-empty slots: cars 1 / 3 / 5 / 7) per wheel at
+      the axle bone (steered, not spun), scaled uniformly by min(RimSize, cap) × 0.0254 with the cap by the brake model
+      (model +0x11C8 = BrakeMdlIdx: 0 → front 15 / rear 13, 1 and 2 → 17 / 15, 3 → 19 / 17), only for the viewing local
+      player's own car outside the POV camera (0x2FEDE4..: owner +0x5E = 0, the camera's player, car +0x13C ≠ 0), in
+      the caliper colour vehicle +0x1350 (0x2C72A0: `CaliperColor` ≥ 0 → `calipercolors` [it], 255 → the colour wheel
+      (CaliperCustomX, CaliperCustomY, 1, 0) with alpha CaliperCustomA / 100; FUN_002F7A98 writes it into the brake
+      shader's caliperR/G/B/A indices that FUN_00302960 found); export `ModelLoader.LoadBrake`, engine
+      `Car::show_brakes` and the caliper material colour)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads

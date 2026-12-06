@@ -567,6 +567,18 @@ public sealed class ModelLoader
                 var t = Matrix4x4.CreateTranslation(-centre) * Matrix4x4.CreateScale(widthScale, radial, radial) * mirror * Matrix4x4.CreateTranslation(w);
                 parts.Add(tp with { Transform = t });
 
+                // The brake caliper (model +0xD0, FUN_00304278 0x30470C..): the `brake.ppf` model of BrakeMdlIdx at the
+                // axle bone (it steers but does not spin), scaled uniformly by min(RimSize, cap) × 0.0254, the cap by
+                // the brake model (model +0x11C8: 0 → front 15 / rear 13, 1 and 2 → 17 / 15, 3 → 19 / 17). The game
+                // draws it only on the viewing player's car (the engine hides it on the others).
+                if (cfg is not null && wheels.Count != 2 && LoadBrake(cfg.Int("BrakeMdlIdx")) is { } bp)
+                {
+                    int brake = cfg.Int("BrakeMdlIdx");
+                    int cap = brake switch { 1 or 2 => 17, 3 => 19, _ => 15 } - (axle == 0 ? 0 : 2);
+                    float s = Math.Min(cfg.Int($"RimSize{axle}", 18), cap) * 0.0254f;
+                    parts.Add(bp with { Transform = Matrix4x4.CreateScale(s) * mirror * Matrix4x4.CreateTranslation(w) });
+                }
+
                 if (rim is not { } rp) continue;
                 if (wheels.Count == 2 && bikeWidths is not null)
                 {
@@ -1042,6 +1054,18 @@ public sealed class ModelLoader
         var pack = Ppf(rimPath);
         for (int s = 0, n = 0; s < pack.Slots.Count; s++)
             if (pack.Meshes(s).Count > 0 && n++ == model) return LoadSlot(rimPath, s).Parts.FirstOrDefault();
+        return null;
+    }
+
+    /// <summary>The `brakes` list entry's model (customwheels.txt; like the rims, the index among brake.ppf's non-empty
+    /// slots: cars 0..3 = slots 1 / 3 / 5 / 7).</summary>
+    private ModelPart? LoadBrake(int model)
+    {
+        const string brakePath = "resources/vehicle/brake.ppf";
+        if (!Exists(brakePath) || model < 0) return null;
+        var pack = Ppf(brakePath);
+        for (int s = 0, n = 0; s < pack.Slots.Count; s++)
+            if (pack.Meshes(s).Count > 0 && n++ == model) return LoadSlot(brakePath, s).Parts.FirstOrDefault();
         return null;
     }
 

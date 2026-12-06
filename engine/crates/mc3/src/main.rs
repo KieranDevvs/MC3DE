@@ -988,6 +988,37 @@ impl Game {
                 Ok(None) => {}
                 Err(e) => log::warn!("hud colour: {e:#}"),
             }
+            // The caliper colour (vehicle +0x1350, set at 0x2C72A0; the brake shader's caliperR/G/B/A, FUN_002F7A98):
+            // `CaliperColor` ≥ 0 → `calipercolors` (decal.pck root +0x84, FUN_002CC400) [it], −1 (255) → the colour wheel
+            // FUN_00326D88(CaliperCustomX, CaliperCustomY, 1, 0) with alpha CaliperCustomA / 100.
+            let caliper = || -> Result<Option<[f32; 4]>> {
+                let Some(cfg) = cfg.as_ref() else { return Ok(None) };
+                let idx = cfg.f32("CaliperColor", 0.0) as i32;
+                if idx == 255 || idx == -1 {
+                    let c = mc3_assets::vinyl::color_wheel(cfg.f32("CaliperCustomX", 128.0), cfg.f32("CaliperCustomY", 128.0), 1.0, false);
+                    return Ok(Some([c[0], c[1], c[2], cfg.f32("CaliperCustomA", 100.0) / 100.0]));
+                }
+                let dir = assets.join("resources").join("vehicle");
+                let packs = mc3_assets::vinyl::VinylPacks::new(std::fs::read(dir.join("decal.pck"))?, std::fs::read(dir.join("decal.ppf"))?)?;
+                Ok(packs.color_list(0x84)?.colors.get(idx as usize).map(|c| c.0))
+            };
+            match caliper() {
+                Ok(Some(c)) => {
+                    // Each caliper primitive gets its own material in that constant colour.
+                    let brakes: Vec<usize> = car_scene.instances.iter().filter(|i| i.name.contains("brake.ppf")).map(|i| i.mesh).collect();
+                    log::debug!("calipers: {} in colour {c:?}", brakes.len());
+                    for m in brakes {
+                        for p in 0..car_scene.meshes[m].primitives.len() {
+                            let mut mat = car_scene.materials[car_scene.meshes[m].primitives[p].material].clone();
+                            mat.base_color = c;
+                            car_scene.materials.push(mat);
+                            car_scene.meshes[m].primitives[p].material = car_scene.materials.len() - 1;
+                        }
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => log::warn!("caliper colour: {e:#}"),
+            }
             match load_neon() {
                 Ok(Some((n, tex))) => {
                     log::info!("neon: {:?}", n);
@@ -1946,6 +1977,8 @@ impl Game {
         let mut step_controls = Controls { shift_up: self.pending_shift.0, shift_down: self.pending_shift.1, ..controls };
         // The controller's hydraulics switch (FUN_0050CDB0 / FUN_0050E3F8, once a frame).
         car.hydraulics_controls(controls.hydraulics);
+        // The calipers show on the player's car outside the POV camera (index 0 clears car +0x13C).
+        car.show_brakes = self.cam_index != 0;
         if self.accumulator >= PHYSICS_DT {
             self.pending_shift = (false, false);
         }
