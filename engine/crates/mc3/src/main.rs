@@ -2112,10 +2112,13 @@ impl Game {
             // FUN_00412CA0's inputs: the player and the race's vt+0xF0 point for it — in the checkpoint races
             // (FUN_003F40C8) its next checkpoint, the last once it has finished; autocross (21, FUN_003F2B50) none.
             let cop_players = [(player_pos, car.pose(world).z_axis.truncate())];
+            // The race class (FUN_003E9E30) decides vt+0xF0: the checkpoint classes (types 4..9, 16, 18, 22;
+            // FUN_003F40C8, frenzy through FUN_003F84F0) give the next checkpoint; roam / hookman_cruise / follow
+            // (FUN_003DEF50) and autocross (FUN_003F2B50) none. Interim: destroy's nearest racer (FUN_003E0808) and the
+            // unported classes' (find_hook, capture_the_flag / trial / bomb_tag, tag, paint) give none here.
             let cop_destination = self.race.as_ref().and_then(|(p, c)| {
                 let n = p.checkpoints.len();
-                let autocross = c.race_type == 21;
-                if n == 0 || autocross {
+                if n == 0 || !matches!(c.race_type, 4..=9 | 16 | 18 | 22) {
                     return None;
                 }
                 let k = match (p.racer.finished, p.racer.next) {

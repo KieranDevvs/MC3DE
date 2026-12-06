@@ -243,6 +243,27 @@ Race types: 0 `roam`, 1 `find_hook`, 2 `hookman_cruise`, 3 `follow`, 4 `cp_unord
 10 `capture_the_flag`, 11 `trial`, 12 `survival`, 13 `tag`, 14 `keepaway`, 15 `bomb_tag`, 16 `lose_the_cops`,
 17 `destroy`, 18 `frenzy`, 19 `last_man_out`, 20 `paint`, 21 `autocross`, 22 `ordered_track`.
 
+### Race classes (FUN_003E9E30, by the session's race type DAT_00619B10 +0x18)
+
+| Types | Constructor (size) | Vtable | vt+0xF0 (a point for a player) |
+|---|---|---|---|
+| 0 roam, 2 hookman_cruise, 3 follow | FUN_003EC978 (0x12C0) | 0x6303A0 | FUN_003DEF50: none |
+| 1 find_hook | FUN_003E5398 (0x1490) | 0x630120 | FUN_003E8050 |
+| 4..6, 8, 9 (and 7 / 22 without session +0x46) | FUN_003F3100 (0x12E0) | 0x630770 | FUN_003F40C8: the next checkpoint |
+| 7 cp_ordered / 22 ordered_track with session +0x46 | FUN_003F8678 (0x12F0) on FUN_003F3100 | 0x630B20 | FUN_003F40C8 |
+| 10 capture_the_flag, 11 trial, 15 bomb_tag | FUN_003E0988 (0x1400) | 0x62FFE8 | FUN_003E43D0 |
+| 13 tag | FUN_003CE208 (0x1350) | 0x62FB90 | FUN_003CFFF0 |
+| 16 lose_the_cops | FUN_003F9128 (0x1310) on FUN_003F3100 | 0x630C68 | FUN_003F40C8 |
+| 17 destroy | FUN_003E04A8 (0x1310) on FUN_003F3100 | 0x62FEA0 | FUN_003E0808: the nearest racer |
+| 18 frenzy | FUN_003F74A0 (0x1DF0) on FUN_003F3100 | 0x6309D8 | FUN_003F84F0 → FUN_003F40C8 |
+| 20 paint | FUN_003EB138 (0x12E0) | 0x630268 | FUN_003EC7F0 |
+| 21 autocross | FUN_003F1B28 (0x15E0) on FUN_003F3100 | 0x630628 | FUN_003F2B50: none |
+
+Types 12 `survival`, 14 `keepaway` and 19 `last_man_out` build no race object (the switch has no case). The other
+constructors start from FUN_003D1EB0(race, type). The port's races run the checkpoint behaviour; the shipped `.rac`
+files use roam 9, find_hook 0, hookman_cruise 113, follow 40, the checkpoint types 466 + 12, capture_the_flag 71,
+tag 91, bomb_tag 3, frenzy 36, paint 72 and autocross 12 (G-02).
+
 The full set of fields is read from the `.locinf` race blocks by FUN_004B8148 (F-75): race type +0x00, ambient /
 ped density +0x04 / +0x08 (through FUN_004B97E0), weather +0x0C (u8), time +0x0D (u8), total cars +0x0E =
 opponents + non-competitors + cops, `OpponentCount` +0x0F (default 0), `NumLaps` +0x10 (default 1),

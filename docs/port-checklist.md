@@ -483,8 +483,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       `cop::Wanted`), the cops seeing each other in FUN_004014A0 / FUN_00400F98 and the backup call FUN_00412B78 →
       FUN_00400E80 / FUN_00412400 (1000 m, DAT_00618BE0) / FUN_00412BC0; state 2's reset to the watch state beyond
       500 m (FUN_00402F08 → FUN_004111B0, in place) and the `RespawnCop` relocation FUN_00412CA0 (the race's
-      vt+0xF0 point: the next checkpoint, none in autocross; `CopImmune` circles; `cop::relocation_spot`). The base
-      race class's vt+0xF0 (FUN_003E0808, the nearest racer) is not used: the port's races are checkpoint races;
+      vt+0xF0 point: the next checkpoint, none in autocross; `CopImmune` circles; `cop::relocation_spot`). The race classes' vt+0xF0 is followed by
+      type (race.md "Race classes": roam / hookman_cruise / follow and autocross give none, so no relocation in free
+      roam); interim: destroy's nearest racer and the unported classes' points give none;
       the chase's goal beyond 80 m (FUN_0040BD20: the remembered goal, the window points, the edge under the cop with
       FUN_005051A0 / FUN_00506718 / FUN_00506458, `cop::chase_fallback`); the start state: the race start's racer
       reset FUN_00402038 → FUN_00402F08(…, 1) → FUN_004111B0(…, 1) starts a cop whose racer +0x72 (`.rac` record +1:
