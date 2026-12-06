@@ -192,6 +192,27 @@ impl Routing {
 }
 
 
+/// FUN_005027E8(a, b, p, both ends): the distance from `p` to the segment a → b with t = (p − a) · d / |d|² (0 for
+/// a zero segment, FUN_0023A720): before a / past b the x-z distance to that end, between them the x-z distance to
+/// the line (the 3-D unit direction's x / z); each only when p's height is within `tol` of the segment's there (at
+/// the ends strictly), else f32::MAX (DAT_0066DEE4).
+pub fn segment_distance(a: Vec3, b: Vec3, p: Vec3, tol: f32) -> f32 {
+    let d = b - a;
+    let dd = d.length_squared();
+    let t = if dd == 0.0 { 0.0 } else { (p - a).dot(d) / dd };
+    let xz = |v: Vec3| (v.x * v.x + v.z * v.z).sqrt();
+    if t < 0.0 {
+        if (p.y - a.y).abs() < tol { xz(p - a) } else { f32::MAX }
+    } else if 1.0 < t {
+        if (p.y - b.y).abs() < tol { xz(p - b) } else { f32::MAX }
+    } else if (p.y - (a.y + d.y * t)).abs() <= tol {
+        let inv = if 0.0 < dd { 1.0 / dd.sqrt() } else { 0.0 };
+        (d.z * inv * (p.x - a.x) - d.x * inv * (p.z - a.z)).abs()
+    } else {
+        f32::MAX
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct RoadGraph {
     pub name: String,
@@ -508,6 +529,69 @@ impl RoadGraph {
         found
     }
 
+    /// FUN_00505750(radius, routing, p, include rail): the road with an edge nearest to `p`, searched over the routing
+    /// grid in square rings around the cell (x, z) = ((p − min + cell / 2) / cell) (the corner nearest p): ring k
+    /// covers the 2k × 2k cells from (−k, −k); after ring k it stops when the best distance is within k · cell, or
+    /// after ring 4. Each cell's roads (FUN_005055A0; the current best road and, unless `include_rail`, railways
+    /// (kind 3) skipped) offer every edge as the straight segment between its vertices (FUN_005027E8 with `tol` the
+    /// global DAT_0061B17C); a strictly smaller distance wins. None when nothing is nearer than `radius`.
+    pub fn nearest_road(&self, p: Vec3, radius: f32, include_rail: bool, tol: f32) -> Option<u16> {
+        let r = &self.routing;
+        if r.cell_size == 0 || radius <= 0.0 {
+            return None;
+        }
+        let s = r.cell_size;
+        let w = r.width as i32;
+        let total = w * r.height as i32;
+        let cx = ((p.x - r.min.x) + (s >> 1) as f32) as i32 / s;
+        let cz = ((p.z - r.min.z) + (s >> 1) as f32) as i32 / s;
+        let centre = w * cz + cx;
+        let mut best = radius;
+        let mut road: Option<u16> = None;
+        let mut cell = |c: i32, best: &mut f32, road: &mut Option<u16>| {
+            if c < 0 || c >= total || c as usize >= r.cell_first.len() {
+                return;
+            }
+            let first = r.cell_first[c as usize] as usize;
+            for &rd in r.cell_roads.iter().skip(first).take(r.cell_count[c as usize] as usize) {
+                if Some(rd) == *road {
+                    continue;
+                }
+                let Some(rr) = self.roads.get(rd as usize) else { continue };
+                if !include_rail && rr.kind == 3 {
+                    continue;
+                }
+                for &e in &rr.edges {
+                    let e = &self.edges[e as usize];
+                    let d = segment_distance(self.vertices[e.from as usize].position, self.vertices[e.to as usize].position, p, tol);
+                    if d < *best {
+                        *best = d;
+                        *road = Some(rd);
+                    }
+                }
+            }
+        };
+        let mut ring = 1;
+        loop {
+            let start = centre - ring - ring * w;
+            for row in -ring..ring {
+                let idx = start + (row + ring) * w;
+                if row == -ring || row == ring - 1 {
+                    for k in 0..2 * ring {
+                        cell(idx + k, &mut best, &mut road);
+                    }
+                } else {
+                    cell(idx, &mut best, &mut road);
+                    cell(idx + 2 * ring - 1, &mut best, &mut road);
+                }
+            }
+            if 4 < ring + 1 || best <= (ring * s) as f32 {
+                return road;
+            }
+            ring += 1;
+        }
+    }
+
     /// The first edge leaving a vertex, None at a dead end (FUN_00501840).
     pub fn first_edge_from(&self, vertex: u16) -> Option<u16> {
         let v = &self.vertices[vertex as usize];
@@ -807,5 +891,34 @@ mod tests {
             found += 1;
         }
         assert!(found > 20);
+    }
+}
+
+#[cfg(test)]
+mod nearest_road_tests {
+    use super::*;
+
+    #[test]
+    fn segment_distance_ends_and_middle() {
+        let (a, b) = (Vec3::ZERO, Vec3::new(10.0, 0.0, 0.0));
+        assert_eq!(segment_distance(a, b, Vec3::new(5.0, 1.0, 2.0), 3.0), 2.0);
+        assert_eq!(segment_distance(a, b, Vec3::new(-3.0, 0.0, 4.0), 3.0), 5.0);
+        assert_eq!(segment_distance(a, b, Vec3::new(5.0, 5.0, 2.0), 3.0), f32::MAX);
+    }
+
+    #[test]
+    fn nearest_road_on_a_city_graph() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../out/assets/city/atlanta/atlanta_city.aib");
+        let Ok(g) = RoadGraph::load(path) else { return };
+        // A point on an edge's midpoint finds that edge's road (or another at the same distance).
+        let e = &g.edges[g.roads.iter().find(|r| r.kind != 3 && !r.edges.is_empty()).unwrap().edges[0] as usize];
+        let m = (g.vertices[e.from as usize].position + g.vertices[e.to as usize].position) * 0.5;
+        let r = g.nearest_road(m, 8.0, false, 3.0).expect("a road");
+        let d = g.roads[r as usize].edges.iter().map(|&k| {
+            let k = &g.edges[k as usize];
+            segment_distance(g.vertices[k.from as usize].position, g.vertices[k.to as usize].position, m, 3.0)
+        }).fold(f32::MAX, f32::min);
+        assert!(d < 1e-3, "{d}");
+        assert_eq!(g.nearest_road(m, 0.0, false, 3.0), None);
     }
 }

@@ -199,13 +199,13 @@ pub fn transition(state: u8, d: f32, busy: bool, stealth: bool, timer: f32, enga
     }
 }
 
-/// State 6's engage test: within 30 m, or the target within 30° of the cop's heading (x / z of the cop's forward
-/// against the unit direction to the target).
-pub fn engage_ready(d: f32, forward: Vec3, to_target: Vec3) -> bool {
+/// State 6's engage test: within 30 m, or the target within 30° of the cop's velocity (FUN_003FC4B8, normalised in
+/// 3-D, compared in x / z with the unit 3-D direction to the target).
+pub fn engage_ready(d: f32, velocity: Vec3, to_target: Vec3) -> bool {
     if d <= ENGAGE_RANGE {
         return true;
     }
-    let f = Vec3::new(forward.x, 0.0, forward.z).normalize_or_zero();
+    let f = velocity.normalize_or_zero();
     let u = to_target.normalize_or_zero();
     (ENGAGE_CONE_DEG / 180.0).cos() <= f.x * u.x + f.z * u.z
 }

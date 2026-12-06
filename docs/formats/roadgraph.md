@@ -167,6 +167,16 @@ pair), and keep the path if its length is below the best so far (the caller's in
 heading (position, direction) and a non-intersection start, a start intersection whose centre (road +0x08) lies
 ahead (x/z dot product above 0.707107) scores 2 less, any other 2 more. Ported as `RoadGraph::plan_route`.
 
+### Nearest road (FUN_00505750)
+
+FUN_00505750(radius, routing, p, include rail) finds the road with an edge nearest to p: a square-ring search over
+the routing grid around the cell ((p − min + cell / 2) / cell), ring k the 2k × 2k cells from (−k, −k), stopping
+after ring k once the best distance is within k · cell or after ring 4. FUN_005055A0 offers each cell's roads (the
+current best and, unless asked, railways skipped) and FUN_005027E8 measures every edge as the straight segment between
+its vertices (x-z distance to an end or the line, only when the height is within the global DAT_0061B17C, which the
+AI callers set to 3 around the call). Users: the cop chase (FUN_0040EBD8: 8 m around the cop, unbounded around the
+target). Ported as `RoadGraph::nearest_road` / `segment_distance`.
+
 ## Intersection overrides
 
 With the graph, FUN_005032F0 reads `tune/race/<city>.override`: ellipse / circle footprints matched to roads
