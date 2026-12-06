@@ -92,7 +92,14 @@ The slot list is the registry `tune/vehicle/customdata/shared_vehicle_textures.t
 rows are `mip0` car images; 27 of them have a plain `.tex` twin in `vehicle/shared_texture/texture/`, and 4 of those
 slot copies equal the twin's texels byte for byte. The other slot copies are smaller than the twin's texels
 (e.g. 8,448 bytes for the 128x128 P8 `tl1elgte_01`), so they are stored in another form; that form is not decoded
-(GU-39). `wingswest_logo_00` and `sinal_light_00` (288 bytes each) have no twin, and no model references them.
+(GU-39). Findings (2026-12-06): the car packs name these images with records of vtable 0x007A1260 (+0x08 → the name,
++0x0C → the runtime image at 0x016Dxxxx, e.g. vp_350z_04.pck +0x17CB0 `grill_00` → 0x016E01A0), so they carry no
+TEX0. In `decal.pck` each name is followed by a 0x007A27A8 texture object (8–32 bytes after it); the first one after
+`tl1elgte_01`..`_10`, `grill_00`..`_04`, `exh_*`, `signal_light_01` reads PSMT8 128x64 (indices 8,192, total 9,216),
+`grill_05` / `h2_step_00` / `kazada_00` / `radiator_00` PSMT8 256x128, `fog_light_01` PSMT4 8x8 (these may belong to
+the decal entries the names sit in, `dcl_rccomponents_lg` etc., not to the slot copies). The 8,448-byte slots fit
+128x128 PSMT4 (8,192) + a 256-byte CLUT block, and the 4,352-byte ones 64x128 PSMT4 + 256; the next step is to decode
+them that way and compare with the twins. `wingswest_logo_00` and `sinal_light_00` (288 bytes each) have no twin, and no model references them.
 
 City packs (`TEXTURE.DAT resources/city/*.ppf`) have **no** object area in their slots: their
 descriptors live in the resident city files. Not decoded yet.

@@ -375,7 +375,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       the port binds the same-named plain `.tex` files from `vehicle/shared_texture/texture/` instead. 4 of the 27 slot
       images match their `.tex` texels byte for byte; the other 23 are not yet shown to be the same image (slot sizes such
       as 8,448 for a 128x128 P8 `.tex` mean the slot copy is stored differently: the decal.pck texture objects' GS
-      fields are needed to decode it and compare).
+      fields are needed to decode it and compare). 2026-12-06: the car packs reference the slot images by runtime
+      address (no TEX0); the sizes fit PSMT4 + a 256-byte CLUT block (ppf.md "Vehicle pack slots"), not yet decoded.
 - [x] GU-40 Car paint shader parameters: traced. The car packs serialise the carpaint parameter registry as nodes
       {next, name pointer, value} (FUN_002B3290 builds them, 12 bytes; FUN_002B31E8 finds a name's slot); in every one
       of the 94 car packs the four nodes hold CarPaintEnvScale 0, FresnelMin 0.2, FresnelMax 0.9, FresnelScale 0.99,
