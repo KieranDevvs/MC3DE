@@ -120,6 +120,7 @@ mod bound_material_tests {
 
 /// FUN_0026C190's roll acceleration for one axle (FUN_0057B080 argument). Setup FUN_0026BE60: +0x58 = TorqueCoef,
 /// +0x5C = 2·DampCoef·√TorqueCoef (0 when TorqueCoef ≤ 0). Data defaults FUN_0026C488: 2.5 / 0.25.
+#[allow(dead_code)]
 pub fn axle_roll(l: &Wheel, r: &Wheel, tune: &super::tune::AxleTune) -> f32 {
     let k = tune.torque_coef;
     if k == 0.0 {
@@ -419,20 +420,9 @@ impl CarSim {
             }
             w.angle = (w.angle + w.spin * DT) % std::f32::consts::TAU;
         }
-        // Axles (FUN_0026C190): anti-roll between each axle's left/right wheels (whl0+whl1 AxleFront,
-        // whl2+whl3 AxleBack). Without an Axle block the tune constructor's defaults 2.5 / 0.25 apply (FUN_0026C488);
-        // FUN_0025E568 creates an axle for every complete wheel pair. Where the game calls this is not found (GU-16).
-        let iz = self.mass_properties().principal_inertia().z;
-        for (pair, tune) in [((0usize, 1usize), &self.tune.axle_front), ((2, 3), &self.tune.axle_back)] {
-            if self.wheels.len() <= pair.1 {
-                continue;
-            }
-            let a = tune.clone().unwrap_or(super::tune::AxleTune { torque_coef: 2.5, damp_coef: 0.25 });
-            let s = axle_roll(&self.wheels[pair.0], &self.wheels[pair.1], &a);
-            if s != 0.0 {
-                body.add_torque(rot * Vec3::Z * (s * iz), true);
-            }
-        }
+        // Axles: FUN_0026C190 (`axle_roll`) is never called in the game (its only reference is the axle vtable slot
+        // 0x62550C +0x14, GU-16), so the step applies no anti-roll; with it every car's garage launch, straight line and a
+        // hard turn came out the same (2026-12-06).
         if std::env::var_os("MC3_SIMDBG").is_some() {
             let w = &self.wheels;
             eprintln!(
