@@ -361,9 +361,12 @@ Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (
   HUD sound table DAT_006B50C0 (+0xEC for the digits, +0xF0 for GO). 4.. are text splashes (FUN_002977C8 /
   FUN_00297658 with the font `smallspace`: target time, lose the cops, time changed, win / lose, finished, hookman,
   flag messages, pickup, prepare, win race, music, team flags, elimination, race announcement, collectable).
-- Queue FUN_00296758(mgr, index, text, simultaneous): a splash not yet in its channel's queue (FUN_00296B00) is reset
-  (vt+0x34); when FUN_00296A20 finds it, the ring's head is popped (vt+0x3C); then it is added unless the ring
-  already holds 10 (FUN_00296C98). Per frame FUN_00296390 runs each channel:
+- Queue FUN_00296758(mgr, index, text, simultaneous), only while the manager is enabled (+0x84): the channel record is
+  mgr + 0x8C + channel·0xAC (channel = splash +0x10): ten 0x10-byte entries (splash, its vt+0x38 value, a text copy,
+  the simultaneous byte), +0xA0 the tail, +0xA4 the slot before the head, +0xA8 the count. A splash not yet in the
+  ring (FUN_00296B00 scans the count entries after +0xA4) is reset (vt+0x34); one already there is added again
+  without a reset. When the ring is full (FUN_00296A20: count = 10) its oldest entry is dropped (+0xA4 advanced,
+  count − 1, vt+0x3C on it). Then the entry is added at the advanced tail (FUN_00296C98, copying the text). Per frame FUN_00296390 runs each channel:
   the head entry's update (vt+0x28 → the animation's FUN_00297CB0) and, while it is not finished, its draw (vt+0x2C);
   a finished entry is popped (vt+0x3C, vt+0x34) and the next starts; entries flagged simultaneous run together.
 - Animation (vtable 0x626760, constructor FUN_00297C00, keys FUN_00297F98): FadeIn +0x0C, FadeOut +0x18, ScaleIn

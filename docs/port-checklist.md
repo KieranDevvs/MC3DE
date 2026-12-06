@@ -413,8 +413,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       labels are not drawn; the flash clock adds the HUD's frame time for the race state's step
 - [ ] GU-61 HUD splashes (`hud.rs` `Splashes`, U-05): the splash manager, animation and image draw are traced (hud.md
       "Splashes") and the countdown images (3 / 2 / 1 / GO) ported. Interim: the channel is replayed from the
-      queue times on the game clock (the game advances each animation by the race state's step, not while paused), and a
-      splash queued again while waiting is dropped (FUN_00296A20, which decides the game's pop, is not decompiled);
+      queue times on the game clock (the game advances each animation by the race state's step, not while paused), and the
+      ring is replayed by `splash_spans` (repeats added again, the oldest of a full ring dropped, FUN_00296758 /
+      FUN_00296A20 traced 2026-12-06; the simultaneous flag is not modelled);
       the splash sounds (HUD sound table DAT_006B50C0 entries 59 / 60 = `Hud_MC3:HUD_COUNTDOWN` / `_GO`, group 6)
       play 0.1 s into each splash on the same replayed spans; English `msg_go` only; the result splashes 9 / 10
       (FUN_003F4D10: `rw_1_pl` / `hud_time_up` / `rw_2_pl` / `rw_3_pl` / `rw_gre4_pl`, sounds HUD_YOU_WIN /

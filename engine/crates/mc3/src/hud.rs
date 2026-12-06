@@ -919,21 +919,48 @@ pub fn load_splash_anims(tune_dir: &Path) -> Vec<Option<SplashAnim>> {
     anims
 }
 
-/// Channel 0 replayed from the queue times: a splash starts when it is queued or when the one before it ends,
-/// whichever is later, and runs for its animation's length + start offset; one queued while the same splash is
-/// still waiting or showing is dropped (FUN_00296758), as is one beyond the ring's 10 entries. Returns (event,
-/// start, end) in order, the event's position in `events`.
+/// Channel 0 replayed from the queue times (FUN_00296758 / FUN_00296390): a splash starts when it is queued or when
+/// the one before it ends, whichever is later, and runs for its animation's length + start offset. A splash queued
+/// again while still in the ring is added again (it is reset only when not queued, FUN_00296B00, and the finished
+/// entry's reset replays it); when the ring already holds 10 (FUN_00296A20) its oldest entry is dropped first (vt+0x3C),
+/// cut short if showing, and the next starts then. Returns (event, start, end) in order, the event's position in
+/// `events`.
 pub fn splash_spans(events: &[SplashEvent], anims: &[Option<SplashAnim>]) -> Vec<(usize, f32, f32)> {
+    let len = |i: usize| anims.get(events[i].index as usize).and_then(|a| a.as_ref()).map_or(0.0, |a| a.length + a.start_offset);
     let mut spans: Vec<(usize, f32, f32)> = Vec::new();
+    let mut ring: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
+    let mut head_start = 0.0f32;
+    // Runs the ring up to time `t`: each head that ends by then is finished and the next starts at its end.
+    let advance = |ring: &mut std::collections::VecDeque<usize>, spans: &mut Vec<(usize, f32, f32)>, head_start: &mut f32, t: f32| {
+        while let Some(&h) = ring.front() {
+            let end = *head_start + len(h);
+            if t < end {
+                break;
+            }
+            spans.push((h, *head_start, end));
+            ring.pop_front();
+            *head_start = end;
+        }
+    };
     for (i, e) in events.iter().enumerate() {
-        let Some(Some(anim)) = anims.get(e.index as usize) else { continue };
-        let pending = spans.iter().filter(|s| e.at < s.2);
-        if pending.clone().any(|s| events[s.0].index == e.index) || 10 <= pending.count() {
+        if !matches!(anims.get(e.index as usize), Some(Some(_))) {
             continue;
         }
-        let start = spans.last().map_or(e.at, |s| s.2.max(e.at));
-        spans.push((i, start, start + anim.length + anim.start_offset));
+        advance(&mut ring, &mut spans, &mut head_start, e.at);
+        if ring.len() == 10 {
+            if let Some(h) = ring.pop_front() {
+                if head_start < e.at {
+                    spans.push((h, head_start, e.at));
+                }
+            }
+            head_start = e.at;
+        }
+        if ring.is_empty() {
+            head_start = e.at;
+        }
+        ring.push_back(i);
     }
+    advance(&mut ring, &mut spans, &mut head_start, f32::INFINITY);
     spans
 }
 
@@ -1632,9 +1659,15 @@ mod tests {
         let a = SplashAnim { start_offset: 0.0, length: 1.0, height: 0.38, fade_in: (0.0, 1.0, 0.3), fade_out: (1.0, 0.0, 0.2), scale_in: (0.1, 1.0, 1.0), scale_out: (0.1, 1.0, 0.0) };
         let anims = vec![Some(a); 4];
         let ev = |index, at| SplashEvent { index, at, text: String::new() };
-        // 3 at t 10, 2 at 10.5 (waits for 3 to end at 11), 2 again at 10.6 (dropped: still waiting).
+        // 3 at t 10, 2 at 10.5 (waits for 3 to end at 11), 2 again at 10.6 (added again: plays after).
         let spans = splash_spans(&[ev(2, 10.0), ev(1, 10.5), ev(1, 10.6)], &anims);
-        assert_eq!(spans, vec![(0, 10.0, 11.0), (1, 11.0, 12.0)]);
+        assert_eq!(spans, vec![(0, 10.0, 11.0), (1, 11.0, 12.0), (2, 12.0, 13.0)]);
+        // An eleventh entry drops the oldest (the one showing, cut at the queue time); the next starts then.
+        let many: Vec<SplashEvent> = (0..11).map(|k| ev(0, 10.0 + 0.01 * k as f32)).collect();
+        let spans = splash_spans(&many, &anims);
+        assert_eq!(spans.len(), 11);
+        assert_eq!(spans[0], (0, 10.0, 10.1));
+        assert_eq!(spans[1].1, 10.1);
         // Each sound 0.1 s into its splash.
         assert_eq!(splash_sounds(&[ev(2, 10.0), ev(1, 10.5)], &anims, 10.05, 10.15), vec![2]);
         assert_eq!(splash_sounds(&[ev(2, 10.0), ev(1, 10.5)], &anims, 11.05, 11.15), vec![1]);
