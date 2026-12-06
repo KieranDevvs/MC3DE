@@ -425,7 +425,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       class 9 / 10 (FUN_004B2178) is a cop record (type 2, path class FUN_00411000, vtable 0x6312E0). Ported: it starts
       in path state 1 (FUN_004111B0; 3 with the personality byte +0x72), whose update FUN_003FA660 runs no route, so the
       car holds its place; it is left out of the live ranking (FUN_003D8A88 counts no cop cars). Interim: the car is
-      held with the brakes on; the watch radius (FUN_00412538, DAT_00618BC8 / DAT_00618BD0), the pursuit states 4..9
+      held with the brakes on; the watch and offence test (FUN_00412538 / FUN_004010D8, traced in opponent-ai.md
+      "Cop watch") are not ported, nor the pursuit states 4..9
       (FUN_00411570, FUN_00411418, FUN_00411520) and the session's cop flag DAT_00619B10 +0x14 (records dropped when 0;
       only session copies FUN_004B6CE8 / 0x4B6FD8 / 0x4B7124 found) are not ported.
 - [ ] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the

@@ -112,6 +112,26 @@ sets the watch radius (+0x224 / +0x228: DAT_00618BC8 in states 0 / 1, DAT_00618B
 4..6) and FUN_00411570 moves a cop with a target into pursuit (state 4 beyond 0.75·DAT_00618BD4, else 6). Ported:
 states 0 / 1 as a parked car (GU-63).
 
+**Cop watch** (FUN_00412538, every frame before the state switch; constants from the exe's data, traced 2026-12-06):
+- The watch record +0x224: +0x00 the sweep radius, +0x04 the sight radius, +0x08 the sweep rate +0x22C = 2.0
+  (DAT_00618BC4), +0x0C the sweep angle, +0x10 a frame count, +0x14..+0x1C the sight point. States 0 / 1: both
+  radii 50 (DAT_00618BC8); 2 / 3: 70 (DAT_00618BD0); 4..6: 0 / 20 (DAT_00618BCC). In states 0..3 the centre is the
+  cop's position minus 25 (half DAT_00618BC8) along its matrix z row (+0x18..+0x20 of FUN_003FC500); in 4..6 the
+  pursuit target's position, or the cop's minus 20·z when the target is 45 m (2·20 + 5) or more away.
+- FUN_0040FC70 advances the angle by rate·(1/60) (DAT_00618E20, wrapped at 2π) and puts the sight point at
+  (r sin a, 0, −r |cos a|) in the cop's frame (every 128th frame at (0, 0, r)), then offsets it by the centre.
+- Candidates (up to 8, +0x1D8 pairs): each player (DAT_0061B1E0 list, FUN_00514528) whose car vt+0x34 holds, whose
+  move state (FUN_002DB4A0) is not 4 and whose position is within the sight radius of the sight point in x / z
+  (FUN_0040FE70); unless +0x1C5, each AI racer record (DAT_00618B68, 0x470 bytes, its +0x84 ≠ 3) the same way.
+- With no target (+0x218 = 0) the candidate with the highest offence (FUN_004010D8) above +0x21C becomes the target
+  and is recorded in the wanted table (FUN_004013B8: 16 pairs at 0x6D4F50, keeping the higher level per car); one
+  already in the table with a higher level also wins. +0x220 counts up with a target (1/60 per frame), else 0.
+- **Offence FUN_004010D8:** the car's road segment (FUN_00501BD8 on DAT_0061B170; none → 0). Above 100 mph
+  (DAT_00618B60 · 0.44704) → 3 (4 for a racer, byte +4). Above 60 mph (DAT_00618B5C) → 1 (2 for a racer). Otherwise
+  by the segment's kind (its +0x10 index → FUN_005017E8, byte +1): kinds 0 / 4 offend (1 / 2) when within 10 of the
+  segment line (FUN_00502438) and heading along the sum of its two node vectors (+0x0C / +0x14, 0x1C-byte nodes),
+  kind 3 when within 10; anything else 0.
+
 All path classes share FUN_003FA988 as vt+0x14 (the per-frame update, below); the racer type uses FUN_00414BF0 as
 vt+0x44 (FUN_003FC3D8 when vt+0x34, then FUN_003FC940) and FUN_00414B28 as the hold (vt+0x18). The base constructor
 FUN_003F99E8 allocates the navigator +0xA4 (0xB28 bytes, FUN_00408D20), the waypoint list +0xA0 (0x104 bytes) and
