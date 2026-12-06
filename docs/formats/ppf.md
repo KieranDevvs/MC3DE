@@ -101,7 +101,14 @@ the decal entries the names sit in, `dcl_rccomponents_lg` etc., not to the slot 
 128x128 PSMT4 (8,192) + a 256-byte CLUT block, and the 4,352-byte ones 64x128 PSMT4 + 256, but decoding them so does
 not reproduce the twins: PSMT4 swizzled (`Gs.UnswizzleT4`) or linear, a 16-entry CLUT after or before the indices,
 from the slot start or after its 0x90 header, at the twin's and other shapes, leaves a mean RGB error of 9–128 per
-channel against the twin (0 for a match). The form is still unknown. `wingswest_logo_00` and `sinal_light_00` (288 bytes each) have no twin, and no model references them.
+channel against the twin (0 for a match). The form is still unknown.
+The loader FUN_002CADB0 (streams 2..7 = brake, rim, tire, …, `shared_tex`; then `decal` or, with DAT_00619B00 = 5,
+`decal_g`, via Pck_LoadFile) registers every entry of the decal pack's root +0x24 list {array, count 29} in the
+texture dictionary (FUN_002B66A0, keyed by the entry's vt+0x20 name). Those 29 entries are texture objects
+(0x007A27A8) with full descriptors, e.g. entry 0: image id 0xC6, index bytes 0x40·256 = 16,384, total 0x44·256 =
+17,408, TEX0 0x20000005DD308000 = PSMT8 128x128 with a 1,024-byte CLUT; `h2_step_00`'s 16x16 PSMT8 is 1,280 bytes. The
+slot copies are about half those sizes (8,448 and 512), so the slot images are stored **compressed**; the
+decompression in the stream loader (FUN_0042E8D8 → FUN_0042CC80) is the next thing to trace. `wingswest_logo_00` and `sinal_light_00` (288 bytes each) have no twin, and no model references them.
 
 City packs (`TEXTURE.DAT resources/city/*.ppf`) have **no** object area in their slots: their
 descriptors live in the resident city files. Not decoded yet.
