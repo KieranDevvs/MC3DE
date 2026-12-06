@@ -3133,7 +3133,46 @@ impl OpponentCar {
                             two_wheel: self.car.wheel_count() == 2,
                         };
                         let mut turn = nav.turn;
-                        if let Some(g) = spline::plan(&view, &mut turn) {
+                        if let Some(mut g) = spline::plan(&view, &mut turn) {
+                            // The side push (FUN_003FB968 → FUN_00409638 / FUN_00409640, then FUN_004092B8): the three
+                            // nearest of each local player's midpoint with this car and every other racer's position;
+                            // each at d = max(x / z distance, 1.75) < 6 adds unit(pos − p) · 0.18 / d, and the average
+                            // moves the goal (FUN_005B3D50 → corridor vt+0x7C), rebuilt by vt+0x28 with the cap.
+                            let mut pts: Vec<Vec3> = Vec::new();
+                            for (id, ob) in &grid.objects {
+                                let p = match (id, ob.kind) {
+                                    (None, 0) => (ob.pos + pos) * 0.5,
+                                    (Some(k), _) if *k != self.id => ob.pos,
+                                    _ => continue,
+                                };
+                                if pts.len() < 3 {
+                                    pts.push(p);
+                                } else {
+                                    let far = pts.iter().enumerate().map(|(i, q)| (i, (q.x - pos.x).powi(2) + (q.z - pos.z).powi(2))).fold((usize::MAX, 0.0f32), |b, (i, d)| if b.1 < d { (i, d) } else { b });
+                                    if far.0 != usize::MAX && (p - pos).length_squared() < far.1 {
+                                        pts[far.0] = p;
+                                    }
+                                }
+                            }
+                            let (mut sum, mut n) = ((0.0f32, 0.0f32), 0);
+                            for p in &pts {
+                                let (vx, vz) = (pos.x - p.x, pos.z - p.z);
+                                let l2 = vx * vx + vz * vz;
+                                let d = l2.sqrt().max(1.75);
+                                if d < 6.0 {
+                                    let (ux, uz) = if l2 < 1e-12 { (1.0, 0.0) } else { (vx / l2.sqrt(), vz / l2.sqrt()) };
+                                    sum = (sum.0 + ux * 0.18 / d, sum.1 + uz * 0.18 / d);
+                                    n += 1;
+                                }
+                            }
+                            if 0 < n {
+                                let push = (sum.0 / n as f32, sum.1 / n as f32);
+                                if let Some(r) = view.side_push(g.radius, push) {
+                                    let r = spline::capped_radius(r, view.speed);
+                                    let (point, tangent) = spline::arc_goal(r, view.pos, view.dir);
+                                    g = spline::Goal { radius: r, point, tangent };
+                                }
+                            }
                             at = Vec3::new(g.point.0, pos.y, g.point.1);
                             dir = Vec3::new(g.tangent.0, 0.0, g.tangent.1).normalize_or_zero();
                         }

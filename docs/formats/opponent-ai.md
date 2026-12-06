@@ -364,8 +364,14 @@ by the push projected on the goal's normal, its length L limited against the nea
 goal, and at the goal + 0.01 along the push): with w the wall distance and a = 7.0, when w ≤ a + L the move becomes
 (w > a: w − a, L − (w − a), f = 1; else f = w / a) d + (f − expf(logf(f) − L / a)) · a (FUN_0041D060 / FUN_0041CE18 =
 logf / expf); outside, the goal moves 0.7 · L along the push. The new radius is the circle through the moved point
-tangent to the heading (FUN_005B2BE0, ahead only). Its vector arguments are copied with unaligned `ldl` / `ldr`
-loads the disassembly listing does not decode, so the exact argument mapping is still open; not ported. A second spline +0xB04 handles leaving the corridor (+0x384,
+tangent to the heading (FUN_005B2BE0, ahead only). Its arguments (Ghidra's listing, `tools/ghidra/scripts/ListingAt.java`, which
+decodes the `ldl` / `ldr` copies): f12 radius, f13 k, f14 7.0, f15 10.0; a0 the corridor, a1 / a2 / a3 the outputs
+(goal record, radius, k = f13), t0 the position, t1 the direction, t2 the side point, t3 the push. The branch is
+FUN_005A8E78 on the current cell (inside: the wall-limited move; outside: the 0.7 move, only with current cell 0
+and FUN_005A9088 true: the point behind cell 0's start line, on the side away from cell 1). The midpoints:
+FUN_003FB968 resets the list (FUN_00409638) and adds each local player's midpoint with this car and every other
+racer's position (DAT_00618B68), FUN_00409640 keeping the three nearest (the farthest by x / z replaced when the new
+one is nearer, compared in 3-D). Ported (`NavView::side_push`, `main.rs` drive). A second spline +0xB04 handles leaving the corridor (+0x384,
 +0xB0A). Not traced yet: the corridor and spline classes (0x5A8000..0x5B4000).
 
 **Stuck reactions** (FUN_003FD2A0 / FUN_003FD3F0):

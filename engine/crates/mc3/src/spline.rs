@@ -1335,6 +1335,62 @@ impl NavView<'_> {
         let (a, b) = (self.s_edge(self.current), self.s_edge(self.current + 1));
         line_distance(b, (a.0 - b.0, a.1 - b.1), self.pos)
     }
+    /// vt+0x28 / vt+0x2C at another point `p`.
+    fn wall_distance_at(&self, s_wall: bool, p: V2) -> f32 {
+        let edge = |k| if s_wall { self.s_edge(k) } else { self.o_edge(k) };
+        let (a, b) = (edge(self.current), edge(self.current + 1));
+        line_distance(b, (a.0 - b.0, a.1 - b.1), p)
+    }
+
+    /// The side push (FUN_005B3D50 → corridor vt+0x7C FUN_005B0900(radius, k, 7.0, 10.0, …, push)): the goal on the
+    /// arc of `radius` (FUN_005B23F0) moves along the push projected on its normal n = (−t.z, t.x) (t the tangent),
+    /// unit u, length L. Inside the current cell (FUN_005A8E78), the wall distance w (vt+0x28 at the goal when it
+    /// grows along u, else vt+0x2C) limits it: with a = 7, when w ≤ a + L, L becomes (w > a: w − a, the rest from
+    /// f = 1; else f = w / a) d + (f − expf(logf(f) − L / a)) · a. Outside, only on cell 0 behind its start line
+    /// (FUN_005A9088), it moves 0.7 · L. The new radius is the circle through the moved point tangent to the heading,
+    /// ahead only (FUN_005B2BE0). None when the push has no normal part or no circle results.
+    pub fn side_push(&self, radius: f32, push: V2) -> Option<f32> {
+        let cells = &self.corridor.cells;
+        if cells.len() < self.current + 2 {
+            return None;
+        }
+        let (goal, t) = arc_goal(radius, self.pos, self.dir);
+        let n = (-t.1, t.0);
+        let a = n.0 * push.0 + n.1 * push.1;
+        let v = (a * n.0, a * n.1);
+        let l = (v.0 * v.0 + v.1 * v.1).sqrt();
+        if l <= 1e-6 {
+            return None;
+        }
+        let u = (v.0 / l, v.1 / l);
+        let moved = if in_cell(cells, self.current, goal) {
+            let w_o = self.wall_distance_at(false, goal);
+            let w_s = self.wall_distance_at(true, goal);
+            let w_shift = self.wall_distance_at(false, (goal.0 + u.0 * 0.01, goal.1 + u.1 * 0.01));
+            let w = if w_o < w_shift { w_o } else { w_s };
+            const A: f32 = 7.0;
+            let mut len = l;
+            if w <= A + len {
+                let (d, f) = if A < w {
+                    len -= w - A;
+                    (w - A, 1.0)
+                } else {
+                    (0.0, w / A)
+                };
+                len = d + (f - (f.ln() - len / A).exp()) * A;
+            }
+            len
+        } else {
+            let first = |c: &crate::corridor::Cell| (c.left[0], c.left[1]);
+            let second = |c: &crate::corridor::Cell| (c.right[0], c.right[1]);
+            if self.current != 0 || same_side(first(&cells[0]), second(&cells[0]), first(&cells[1]), goal) {
+                return None;
+            }
+            0.7 * l
+        };
+        let p = (goal.0 + u.0 * moved, goal.1 + u.1 * moved);
+        circle_through(p, self.pos, self.dir, true).map(|(_, r)| r)
+    }
     /// The S / O wall's normal pointing away from the given wall toward the other, · dir.
     fn away(&self, from_s: bool) -> f32 {
         let edge = |k| if from_s { self.s_edge(k) } else { self.o_edge(k) };
@@ -1697,6 +1753,22 @@ pub fn plan(v: &NavView, state: &mut TurnState) -> Option<Goal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn side_push_bends_the_arc_away() {
+        use crate::corridor::{Cell, Corridor};
+        // A straight corridor 20 wide along +z; the car at the centre heading +z with a straight plan.
+        let cells: Vec<Cell> = (0..4).map(|k| Cell { left: [-10.0, k as f32 * 20.0], right: [10.0, k as f32 * 20.0] }).collect();
+        let corridor = Corridor { cells, ..Default::default() };
+        let frame = crate::corridor::Frame::at(&corridor.cells, 0);
+        let v = NavView { corridor: &corridor, current: 0, frame: &frame, turn: false, pos: (0.0, 1.0), dir: (0.0, 1.0), speed: 20.0, two_wheel: false };
+        // A push toward −x: the goal (18 m ahead on a wide arc) moves to −x, so the new radius bends that way.
+        let r = v.side_push(10000.0, (-1.0, 0.0)).expect("a radius");
+        let (g, _) = arc_goal(r, v.pos, v.dir);
+        assert!(g.0 < -0.1, "{r} {g:?}");
+        // A push along the heading has (almost) no normal part: the arc stays nearly straight.
+        assert!(v.side_push(10000.0, (0.0, 1.0)).is_none_or(|r| 5000.0 < r.abs()));
+    }
 
     #[test]
     fn wall_distance_inside_a_cell() {

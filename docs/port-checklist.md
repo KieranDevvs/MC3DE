@@ -486,8 +486,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       plan's look-ahead distances (+0x1C / +0x20, copied into the goal record +0x114 / +0x118 by FUN_0040A018) are not
       ported (traced 2026-12-06: the corner speed discards their limit and the goal record's +0x20 limit stays at its
       reset −1, so the racer's speed comes from the heading term alone, as ported; racers still reach the Bucktown
-      corner near (−580, 365) at ~40 m/s under the 0.6 throttle cap), the second spline +0xB04 (leaving the corridor) and the side push from
-      nearby cars (FUN_004092B8) are not ported (+0x114, whether the last passed waypoint heads the list, is set with +0x118 = the
+      corner near (−580, 365) at ~40 m/s under the 0.6 throttle cap), the second spline +0xB04 (leaving the corridor) is not ported; the side push from
+      nearby cars is ported (FUN_003FB968 / FUN_00409640 / FUN_004092B8 / FUN_005B3D50 / corridor vt+0x7C FUN_005B0900,
+      `NavView::side_push`, 2026-12-06; FUN_0041D060 is taken as logf beside FUN_0041CE18 = expf, by its use and its
+      x > 0 domain check) (+0x114, whether the last passed waypoint heads the list, is set with +0x118 = the
       dropped waypoint by each advance FUN_00419C30 and cleared by the reset 0x41913C, as ported, resolved 2026-12-06); the
       planner keeps 32 waypoints queued instead of its three segment slots; `RedoStartCutOnLap`, the other
       behaviours (stop, pre-race path, personality, stuck) and the route-less fallback (the next checkpoint) are not
