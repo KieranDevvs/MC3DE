@@ -253,6 +253,13 @@ by 0.18 / d within 6 m (FUN_004092B8 → vt+0x1C). A second spline +0xB04 handle
 - The navigator holds two corridors at +0x388 / +0x744 (FUN_005AA938; vtable 0x636518, secondary 0x636500). Each
   keeps 0x10-byte cells of two edge points (left x / z, right x / z, FUN_005A8CD0) from +0x10, the cell count at
   +0x08 and the current cell at +0x0C. Side flags are +0x387 / +0x389; +0x398.. / +0x3A4.. / +0x3B0.. hold frames.
+- The corridor frame FUN_005AA990 (secondary vtable 0x636500 +0x10, as the cell changes; FUN_005A8CC0 first): from
+  the midpoints m0..m3 of the current and next cells (fewer than three: the last repeated), +0x3A4 = m0 − m1,
+  +0x3B0 = b = its unit vector ((1, 0, 0) when tiny), e = unit(m2 − m1), f = unit(m3 − m2) with four or more cells;
+  +0x398 = n = (−b.z, 0, b.x) turned so that n · e ≥ 0; +0x387 = n.z·(−b.x) + n.x·b.z > 0 (n flipped); +0x389 =
+  (cell 1's first edge point) · n < m1 · n; +0x38C = −b · e; with four or more cells +0x390 = f · v ≥ 0 (v = (−e.z,
+  e.x) turned toward b, or toward n when e and b are within 0.01 of parallel) and +0x394 = f · e. Ported
+  (`corridor::Frame`).
 - The splines are at +0xB00 / +0xB04 (FUN_005B3EB0; vtable 0x630F48 over the base 0x636710 / 0x636740), each with
   its corridor at +0.
 

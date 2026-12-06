@@ -22,6 +22,76 @@ impl Cell {
     }
 }
 
+/// The corridor's frame at its current cell (FUN_005AA990, the secondary vtable 0x636500's +0x10, run as the cell
+/// changes), from the midpoints m0..m3 of the current and next cells (fewer than three: the last one repeated).
+/// Everything lies in the ground plane (y = 0).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Frame {
+    /// +0x3A4: m0 − m1 (backwards along the current leg).
+    pub back: [f32; 2],
+    /// +0x3B0: that normalised (b; (1, 0) when shorter than 1e-5²).
+    pub back_dir: [f32; 2],
+    /// +0x398: (−b.z, b.x), turned to the side the next leg e = norm(m2 − m1) goes (n · e ≥ 0).
+    pub side: [f32; 2],
+    /// +0x387: the side is the flipped one (n.z·(−b.x) + n.x·b.z > 0).
+    pub flipped: bool,
+    /// +0x389: the cell's first edge point lies further back along n than its midpoint (first1 · n < m1 · n).
+    pub first_inside: bool,
+    /// +0x38C: −b · e, the cosine of the turn at m1.
+    pub cos_turn: f32,
+    /// +0x390 / +0x394, with four or more cells: whether the leg after, f = norm(m3 − m2), turns the same way
+    /// (f · v ≥ 0, v the perpendicular of e on the side of b), and f · e.
+    pub next_same: bool,
+    pub next_cos: f32,
+}
+
+impl Frame {
+    pub fn at(cells: &[Cell], current: usize) -> Frame {
+        let rem = cells.len().saturating_sub(current);
+        let mut mids: Vec<[f32; 2]> = cells.iter().skip(current).map(Cell::mid).collect();
+        let mut firsts: Vec<[f32; 2]> = cells.iter().skip(current).map(|c| c.left).collect();
+        while mids.len() < 3 {
+            let (m, f) = (mids.last().copied().unwrap_or([0.0; 2]), firsts.last().copied().unwrap_or([0.0; 2]));
+            mids.push(m);
+            firsts.push(f);
+        }
+        let n3 = |v: [f32; 2]| {
+            let l2 = v[0] * v[0] + v[1] * v[1];
+            if 1e-5 < l2 {
+                let k = 1.0 / l2.sqrt();
+                [v[0] * k, v[1] * k]
+            } else {
+                [1.0, 0.0]
+            }
+        };
+        let back = [mids[0][0] - mids[1][0], mids[0][1] - mids[1][1]];
+        let b = n3(back);
+        let e = n3([mids[2][0] - mids[1][0], mids[2][1] - mids[1][1]]);
+        let f = if 4 <= rem { n3([mids[3][0] - mids[2][0], mids[3][1] - mids[2][1]]) } else { [1.0, 0.0] };
+        let mut side = [-b[1], b[0]];
+        if dot(side, e) < 0.0 {
+            side = [-side[0], -side[1]];
+        }
+        // v: the perpendicular (−e.z, e.x), flipped toward b's side (e.x·b.z − e.z·b.x ≥ 0.01), or with a straight
+        // leg (|…| < 0.01) toward n.
+        let mut v = [-e[1], e[0]];
+        let k = e[0] * b[1] - e[1] * b[0];
+        if k < -0.01 || (k < 0.01 && dot(v, side) < 0.0) {
+            v = [-v[0], -v[1]];
+        }
+        Frame {
+            back,
+            back_dir: b,
+            side,
+            flipped: 0.0 < side[1] * -b[0] + side[0] * b[1],
+            first_inside: dot(firsts[1], side) < dot(mids[1], side),
+            cos_turn: -dot(b, e),
+            next_same: 4 <= rem && 0.0 <= dot(f, v),
+            next_cos: if 4 <= rem { dot(f, e) } else { 0.0 },
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Corridor {
     pub cells: Vec<Cell>,
@@ -173,6 +243,23 @@ fn same_side(a: [f32; 2], b: [f32; 2], c: [f32; 2], d: [f32; 2]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_follows_fun_005aa990() {
+        // Cells 2 m wide along +x to (10, 0), then turning to +z: m0 (0, 0), m1 (10, 0), m2 (10, 10), m3 (10, 20).
+        let c = |x: f32, z: f32, along_x: bool| if along_x { Cell { left: [x, z - 1.0], right: [x, z + 1.0] } } else { Cell { left: [x + 1.0, z], right: [x - 1.0, z] } };
+        let cells = [c(0.0, 0.0, true), c(10.0, 0.0, true), c(10.0, 10.0, false), c(10.0, 20.0, false)];
+        let f = Frame::at(&cells, 0);
+        assert_eq!(f.back, [-10.0, 0.0]);
+        assert_eq!(f.back_dir, [-1.0, 0.0]);
+        // n = (−b.z, b.x) = (0, −1), turned toward e = (0, 1): (0, 1).
+        assert_eq!(f.side, [0.0, 1.0]);
+        assert!(f.flipped);
+        assert_eq!(f.cos_turn, 0.0);
+        // The first edge of cell 1 is at z −1, behind the midpoint along n = +z.
+        assert!(f.first_inside);
+        assert!(f.next_same && f.next_cos == 1.0);
+    }
 
     fn wp(x: f32, z: f32) -> Waypoint {
         Waypoint { x, z, dir: [1.0, 0.0], radius: 8.0, half_width: 8.0, scale: 1.0, speed: 1.0, stop: false, kind: 1 }
