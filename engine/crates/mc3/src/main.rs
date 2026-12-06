@@ -3638,6 +3638,7 @@ impl App {
         if l.loaded.is_none() {
             match l.rx.try_recv() {
                 Ok(Ok(game)) => {
+                    log::info!("loaded; loading screen: transition out");
                     l.loaded = Some(game);
                     if let Some(p) = &mut l.player {
                         p.set_global("StartOfTransitionOut", flash::Value::Int(1));
@@ -3719,6 +3720,7 @@ impl App {
             if done {
                 let Some(g) = &mut self.gfx else { return };
                 if let Some(game) = self.loading.take().and_then(|l| l.loaded) {
+                    log::info!("loading screen done: game starts");
                     self.game = game;
                     self.game.upload(&mut g.renderer, &g.device, &g.queue);
                     g.hud = load_hud(&mut g.ui, &g.device, &g.queue, &self.game);

@@ -50,7 +50,8 @@ public sealed class FlashClip : FlashObject
         "_yscale" => YScale,
         "_alpha" => Alpha * 100f / 255f,
         "_rotation" => (float)Rotation,
-        _ => base.Get(name),
+        // Then the clip's variables, then (taken: the fallback order is not traced) the top-level table FUN_0020DA88.
+        _ => Members.TryGetValue(name, out var v) ? v : name == "Math" ? Player.MathObject : null,
     };
 
     public override void Set(string name, object? value)
@@ -82,12 +83,15 @@ public sealed class FlashPlayer
     public FlashPack Pack { get; }
     public FlashClip Root { get; }
     public FlashObject Global { get; } = new();
+    /// <summary>The top-level `Math` object (FUN_0020DA88) with its native `sin`.</summary>
+    public FlashObject MathObject { get; } = new();
     private readonly Dictionary<int, FlashCharacter> _byId;
     /// <summary>FUN_00211720's RandomNumber LCG DAT_006157A0.</summary>
     private uint _rand;
 
     public FlashPlayer(FlashPack pack)
     {
+        MathObject.Set("sin", new Native("sin"));
         Pack = pack;
         _byId = pack.Characters.ToDictionary(c => c.Id);
         Root = new FlashClip { Player = this, Character = new FlashCharacter(0, 0, pack.Base) };
@@ -238,9 +242,51 @@ public sealed class FlashPlayer
         _ => null,
     };
 
-    private void CallMethod(object? obj, string name, List<object?> args)
+    /// <summary>A native function value (tag 6) of the top-level helpers (FUN_0020DA88).</summary>
+    public sealed record Native(string Name);
+
+    /// <summary>NewObject with a top-level constructor: `Array` (FUN_0020D6F8), `Sound` (FUN_0020D8E0: `attachSound`,
+    /// `start`, `stop`; front-end sound is not played), `Color` (FUN_0020DA10: `setRGB` and `_target`).</summary>
+    private FlashObject Construct(string name, List<object?> args)
     {
-        if (obj is not FlashClip c) return;
+        var o = new FlashObject();
+        switch (name)
+        {
+            case "Array":
+                o.Set("length", args.Count);
+                for (int i = 0; i < args.Count; i++) o.Set(i.ToString(CultureInfo.InvariantCulture), args[i]);
+                break;
+            case "Sound":
+                foreach (var m in new[] { "attachSound", "start", "stop" }) o.Set(m, new Native(m));
+                break;
+            case "Color":
+                o.Set("setRGB", new Native("setRGB"));
+                o.Set("_target", args.FirstOrDefault());
+                break;
+        }
+        return o;
+    }
+
+    private object? CallMethod(object? obj, string name, List<object?> args)
+    {
+        if (obj is FlashObject fo && fo.Get(name) is Native native)
+        {
+            switch (native.Name)
+            {
+                case "sin": return MathF.Sin(ToFloat(args.FirstOrDefault()));
+                case "setRGB":
+                    // FUN_0020D990: the target's +0x4C / +0x4D / +0x4E = the low / middle / high bytes (the reverse of
+                    // the textColor property's order).
+                    if (fo.Get("_target") is FlashClip t)
+                    {
+                        int v = ToInt(args.FirstOrDefault());
+                        t.TextColor = (v & 0xFF) << 16 | (v & 0xFF00) | ((v >> 16) & 0xFF);
+                    }
+                    return null;
+                default: return null;
+            }
+        }
+        if (obj is not FlashClip c) return null;
         int Frame() => ToInt(args.FirstOrDefault()) - 1;
         switch (name)
         {
@@ -251,6 +297,7 @@ public sealed class FlashPlayer
             case "nextFrame": Goto(c, c.Frame + 1 >= c.FrameCount ? 0 : c.Frame + 1); break;
             case "prevFrame": Goto(c, c.Frame == 0 ? c.FrameCount - 1 : c.Frame - 1); break;
         }
+        return null;
     }
 
     /// <summary>FUN_00211720: runs a script (u16 prefix, then actions) with `clip` as `this`.</summary>
@@ -320,10 +367,11 @@ public sealed class FlashPlayer
                 case 0x3F: { int b = ToInt(Pop()), x = ToInt(Pop()); Push(b == 0 ? 0f : (float)(x % b)); break; }
                 case 0x40:
                 {
-                    Pop();
+                    string cname = ToText(Pop());
                     int n = ToInt(Pop());
-                    for (int i = 0; i < n; i++) Pop();
-                    Push(new FlashObject());
+                    var cargs = new List<object?>();
+                    for (int i = 0; i < n; i++) cargs.Add(Pop());
+                    Push(Construct(cname, cargs));
                     break;
                 }
                 case 0x41: { var v = Pop(); clip.Set(ToText(Pop()), v); break; }
@@ -362,8 +410,7 @@ public sealed class FlashPlayer
                     int count = ToInt(Pop());
                     var args = new List<object?>();
                     for (int i = 0; i < count; i++) args.Add(Pop());
-                    CallMethod(obj, n, args);
-                    Push(null);
+                    Push(CallMethod(obj, n, args));
                     break;
                 }
                 case 0x60: { int b = ToInt(Pop()), x = ToInt(Pop()); Push(x & b); break; }

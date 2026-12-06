@@ -221,6 +221,19 @@ at an occupied depth keeps the clip (kept); the helper objects are absent. With 
 fixup FUN_002114F0: when u16 +0x10 is 0 the text pointer is the packing tool's empty string (outside the pack), which
 the game replaces by its own (0x63FB23).
 
+## Top-level helpers (FUN_0020DA88 → the movie's table DAT_0070F1A0, +0x40)
+
+FUN_0020DA88 registers by name (FUN_0020BE28; FUN_0020BEC0 finds them): `Math` (an object with the native `sin`,
+FUN_0020D6B8: the radian sine FUN_0041C8B0, returning a float), `_global`, and the constructors `Array` (FUN_0020D6F8:
+the arguments as members "0".."n − 1" and `length`), `Sound` (FUN_0020D8E0: natives `attachSound` FUN_0020D7A8,
+`start` FUN_0020D7D0, `stop` FUN_0020D878) and `Color` (FUN_0020DA10: native `setRGB` FUN_0020D990 and `_target`, the
+first argument). Natives are values with tag 6. `setRGB` writes the target clip's +0x4C / +0x4D / +0x4E as the
+value's low / middle / high bytes, the reverse of the `textColor` property's order, so (with the draw scaling red by
++0x4E) `setRGB` tints in RGB order while the property's value acts as BGR. A method a clip does not handle is looked up
+in this table (FUN_0020DDE0). Across the packs the movies call only the clip methods, `start` / `stop` /
+`attachSound` (Sound), `sin` (Math, 1,411 calls) and `setRGB` (34). Both players provide them (`Sound` silent; the
+order of the variable fallback to the table is taken, not traced).
+
 ## Fill types and previews
 
 The fill style's +0x00 byte uses SWF's fill codes: 0x00 solid, 0x10 linear gradient, 0x41 clipped bitmap (bit 0

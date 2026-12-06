@@ -22,6 +22,20 @@ pub enum Value {
     Bool(bool),
     Str(String),
     Object(Obj),
+    /// A native function (tag 6): the top-level helpers FUN_0020DA88 registers.
+    Native(Native),
+}
+
+/// The natives of the movie's top-level table (FUN_0020DA88): `Math.sin` FUN_0020D6B8 (radians), the `Color`
+/// object's `setRGB` FUN_0020D990, and the `Sound` object's `attachSound` / `start` / `stop` (FUN_0020D7A8 /
+/// FUN_0020D7D0 / FUN_0020D878; front-end sound is not played here).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Native {
+    Sin,
+    SetRgb,
+    AttachSound,
+    SoundStart,
+    SoundStop,
 }
 
 /// An object: a clip of the arena or a plain object (`_global`, NewObject's).
@@ -57,7 +71,7 @@ impl Value {
             Value::Float(f) => *f != 0.0,
             Value::Str(s) => !s.is_empty(),
             Value::Undefined => false,
-            Value::Object(_) => true,
+            Value::Object(_) | Value::Native(_) => true,
         }
     }
     pub fn text(&self) -> String {
@@ -181,7 +195,9 @@ pub fn transform(rgba: u32, cx: &[i8; 8]) -> u32 {
 impl Player {
     pub fn new(pack: FlashPack) -> Result<Player> {
         let root = Character { id: 0, kind: 0, address: pack.base };
-        let mut p = Player { pack, clips: vec![Clip::new(root, None)], objects: vec![HashMap::new()], global: Obj::Plain(0), rand: 0, time: 0.0 };
+        // Plain object 0 is `_global`, 1 `Math` (its `sin`).
+        let math = HashMap::from([("sin".to_string(), Value::Native(Native::Sin))]);
+        let mut p = Player { pack, clips: vec![Clip::new(root, None)], objects: vec![HashMap::new(), math], global: Obj::Plain(0), rand: 0, time: 0.0 };
         p.step()?;
         Ok(p)
     }
@@ -380,7 +396,13 @@ impl Player {
                     "_yscale" => Value::Float(c.yscale),
                     "_alpha" => Value::Float(c.alpha as f32 * 100.0 / 255.0),
                     "_rotation" => Value::Float(c.rotation as f32),
-                    _ => c.vars.get(name).cloned().unwrap_or(Value::Undefined),
+                    // Then the clip's variables, then (taken: the fallback order is not traced) the movie's top-level
+                    // table DAT_0070F1A0 (FUN_0020DA88: `Math`, `_global`, the `Array` / `Sound` / `Color`
+                    // constructors).
+                    _ => c.vars.get(name).cloned().unwrap_or_else(|| match name {
+                        "Math" => Value::Object(Obj::Plain(1)),
+                        _ => Value::Undefined,
+                    }),
                 }
             }
         }
@@ -421,8 +443,13 @@ impl Player {
         self.get(self.global, name)
     }
 
-    fn call_method(&mut self, obj: &Value, name: &str, args: &[Value]) -> Result<()> {
-        let Value::Object(Obj::Clip(c)) = obj else { return Ok(()) };
+    fn call_method(&mut self, obj: &Value, name: &str, args: &[Value]) -> Result<Value> {
+        if let Value::Object(o) = obj {
+            if let Value::Native(n) = self.get(*o, name) {
+                return Ok(self.call_native(*o, n, args));
+            }
+        }
+        let Value::Object(Obj::Clip(c)) = obj else { return Ok(Value::Undefined) };
         let c = *c;
         let frame = || args.first().map_or(0, |a| a.int()) - 1;
         let n = self.frame_count(c) as i32;
@@ -442,7 +469,50 @@ impl Player {
             "prevFrame" => self.goto(c, if cur == 0 { n - 1 } else { cur - 1 })?,
             _ => {}
         }
-        Ok(())
+        Ok(Value::Undefined)
+    }
+
+    fn call_native(&mut self, this: Obj, n: Native, args: &[Value]) -> Value {
+        match n {
+            Native::Sin => Value::Float(args.first().map_or(0.0, |a| a.float()).sin()),
+            // FUN_0020D990: the `_target` clip's +0x4C / +0x4D / +0x4E = the value's low, middle and high bytes (the
+            // reverse of the `textColor` property's order).
+            Native::SetRgb => {
+                if let Value::Object(Obj::Clip(t)) = self.get(this, "_target") {
+                    let v = args.first().map_or(0, |a| a.int()) as u32;
+                    self.clips[t].text_color = (v & 0xFF) << 16 | (v & 0xFF00) | ((v >> 16) & 0xFF);
+                }
+                Value::Undefined
+            }
+            Native::AttachSound | Native::SoundStart | Native::SoundStop => Value::Undefined,
+        }
+    }
+
+    /// NewObject with a top-level constructor (FUN_0020DA88): `Array` (FUN_0020D6F8: the arguments as "0".."n − 1"
+    /// and `length`), `Sound` (FUN_0020D8E0: its three natives), `Color` (FUN_0020DA10: `setRGB` and `_target`, the
+    /// first argument); anything else a plain object.
+    fn construct(&mut self, name: &str, args: Vec<Value>) -> Value {
+        let mut o = HashMap::new();
+        match name {
+            "Array" => {
+                o.insert("length".to_string(), Value::Int(args.len() as i32));
+                for (i, a) in args.into_iter().enumerate() {
+                    o.insert(i.to_string(), a);
+                }
+            }
+            "Sound" => {
+                o.insert("attachSound".into(), Value::Native(Native::AttachSound));
+                o.insert("start".into(), Value::Native(Native::SoundStart));
+                o.insert("stop".into(), Value::Native(Native::SoundStop));
+            }
+            "Color" => {
+                o.insert("setRGB".into(), Value::Native(Native::SetRgb));
+                o.insert("_target".into(), args.into_iter().next().unwrap_or(Value::Undefined));
+            }
+            _ => {}
+        }
+        self.objects.push(o);
+        Value::Object(Obj::Plain(self.objects.len() - 1))
     }
 
     /// FUN_00211720: runs a script (u16 prefix, then SWF actions) with clip `c` as `this`.
@@ -551,13 +621,11 @@ impl Player {
                     stack.push(Value::Float(if b == 0 { 0.0 } else { (x % b) as f32 }));
                 }
                 0x40 => {
-                    pop(&mut stack);
+                    let name = pop(&mut stack).text();
                     let n = pop(&mut stack).int();
-                    for _ in 0..n.max(0) {
-                        pop(&mut stack);
-                    }
-                    self.objects.push(HashMap::new());
-                    stack.push(Value::Object(Obj::Plain(self.objects.len() - 1)));
+                    let args: Vec<Value> = (0..n.max(0)).map(|_| pop(&mut stack)).collect();
+                    let v = self.construct(&name, args);
+                    stack.push(v);
                 }
                 0x44 => {
                     let v = pop(&mut stack);
@@ -567,7 +635,7 @@ impl Player {
                             Value::Int(_) | Value::Float(_) => "number",
                             Value::Object(_) => "object",
                             Value::Bool(_) => "boolean",
-                            Value::Undefined => "undefined",
+                            Value::Undefined | Value::Native(_) => "undefined",
                         }
                         .into(),
                     ));
@@ -628,8 +696,8 @@ impl Player {
                     let obj = pop(&mut stack);
                     let count = pop(&mut stack).int();
                     let args: Vec<Value> = (0..count.max(0)).map(|_| pop(&mut stack)).collect();
-                    self.call_method(&obj, &name, &args)?;
-                    stack.push(Value::Undefined);
+                    let v = self.call_method(&obj, &name, &args)?;
+                    stack.push(v);
                 }
                 0x60..=0x65 => {
                     let (b, x) = (pop(&mut stack).int(), pop(&mut stack).int());
@@ -1169,5 +1237,21 @@ mod tests {
             p.get_global("EndOfTransitionOut").int() == 1
         });
         assert!(steps.is_some(), "no transition out");
+    }
+
+    /// The top-level helpers (FUN_0020DA88): `Math.sin`, `new Color(clip).setRGB`, `new Array(…)`.
+    #[test]
+    fn helpers_follow_the_natives() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/legal_en.pck");
+        let Ok(data) = std::fs::read(path) else { return };
+        let mut p = Player::new(FlashPack::parse(data).unwrap()).unwrap();
+        let Value::Object(math) = p.get(Obj::Clip(0), "Math") else { panic!("no Math") };
+        assert_eq!(p.call_method(&Value::Object(math), "sin", &[Value::Float(std::f32::consts::FRAC_PI_2)]).unwrap(), Value::Float(1.0));
+        let color = p.construct("Color", vec![Value::Object(Obj::Clip(0))]);
+        p.call_method(&color, "setRGB", &[Value::Int(0x112233)]).unwrap();
+        // setRGB writes low / middle / high to +0x4C / +0x4D / +0x4E: the property reads it byte-swapped.
+        assert_eq!(p.get(Obj::Clip(0), "textColor"), Value::Int(0x332211));
+        let Value::Object(arr) = p.construct("Array", vec![Value::Int(7), Value::Int(9)]) else { panic!() };
+        assert_eq!((p.get(arr, "length"), p.get(arr, "1")), (Value::Int(2), Value::Int(9)));
     }
 }
