@@ -288,6 +288,12 @@ distance) by the flags +8 from state 7:
   t + 10·n + 3·s (n the unit direction from the cop to that goal, s its perpendicular on the target's side), speed 1,
   floor 111.76 m/s; +0x10 = not FUN_00415438.
 - 2: FUN_00414FC8(…, 1), the same with 8·n + 2·s.
+  The two tests (cop position / velocity, target position / velocity; FUN_00415438 called with 0, FUN_00414FC8 with
+  1, which skips its random gate) say whether the cop is alongside for a side-swipe: the target's speed at least
+  17.88 m/s (40 mph), |cos| of the two velocities at least 0.935 (also above 0.77 / 0.8 when the cop moves toward the
+  target's far side), the speed ratio target / cop within 0.95 (0.7 for FUN_00414FC8) .. 1.3, and the target ahead
+  along the cop's velocity by 0.5..4 m (−3..0.5 m) and to the side by 0.5..3 m (0.5..5 m); the behaviour's +0x10 is
+  the opposite (set while not alongside).
 - 1: the goal is t + its velocity (one second ahead), the direction the target's −z, speed 1 unless the cop runs
   against it (u · h < −0.1: 0).
 - otherwise: only when the cop is ahead-facing the target (−h · forward < −0.1), the behaviour 5 lead (t led along h
@@ -305,7 +311,7 @@ below 60 m. Then the nearest car of the path's neighbour list (+0x224 count, +0x
 inside the lane (|cross| < its half extents mixed by heading + the car's +0x90 + 1) makes the goal the point behind it
 (its length + the car's +0x94 + 5 m), projected onto the lane, at its speed (0 when it faces the other way).
 
-Still open for the pursuit: the session's cop flag; not ported (GU-63).
+Every piece of the pursuit is now traced except where the session's cop flag is set; not ported yet (GU-63).
 
 Pursuit helpers (the cops are listed at 0x7141E8, count DAT_00618B50; DAT_00618B54 = 3 cops per target; the wanted
 table 0x6D4F50, count DAT_00618B58):
