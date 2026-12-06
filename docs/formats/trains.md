@@ -117,6 +117,10 @@ length) so the model covers the same stretch of track (FUN_00213F88).
 `mc3_assets::train` (file parsing, bound boxes), `mc3::trains` (tracks, placement, movement, car matrices);
 `mc3de setup` extracts the road graphs and train bounds and exports each train type as `<name>.glb`.
 
+Velocity (FUN_00233AD8, each frame): every segment's collision instance (+0x24) gets +0x80 = −(its z row) · 1.2
+(DAT_00615860) · speed (FUN_00214888), negated when the follower runs backwards (+0x1C clear); the segment's grid
+object (vtable 0x624BA8) returns it from vt+0x10 (0x5BA490 → FUN_002148B0). Ported (`Trains::grid_objects`).
+
 Open: train sounds (`Audio`, `HornAudio`; FUN_00233AD8 passes 1.2 × speed (DAT_00615860) to each segment's sound
 each frame), segment +0x71 (end cars), the per-frame segment calls FUN_00214840 / FUN_00213C08, collision with the
 player's car, and the train materials (GU-22).

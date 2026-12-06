@@ -519,6 +519,31 @@ impl CityTrains {
             .collect()
     }
 
+    /// `obstacles` with each carriage's velocity (segment vt+0x10 0x5BA490 → FUN_002148B0: the collision instance's
+    /// +0x80, set each frame by FUN_00233AD8 → FUN_00214888 to −(the instance's z row) · 1.2 (DAT_00615860) · speed,
+    /// negated when the follower runs backwards (+0x1C clear)).
+    pub fn grid_objects(&self) -> Vec<(crate::traffic::PlayerObstacle, Vec3)> {
+        let vels: Vec<Vec3> = self
+            .trains
+            .iter()
+            .flat_map(|t| {
+                let k = 1.2 * t.speed * if t.forward { -1.0 } else { 1.0 };
+                t.cars.iter().map(move |c| c.matrix.z_axis.truncate() * k)
+            })
+            .collect();
+        let mut out = Vec::new();
+        let mut v = vels.into_iter();
+        for t in &self.trains {
+            for (m, mat) in t.draw_matrices() {
+                let vel = v.next().unwrap_or(Vec3::ZERO);
+                if let Some(&(half_width, half_length)) = self.half_extents.get(m) {
+                    out.push((crate::traffic::PlayerObstacle { position: mat.w_axis.truncate(), forward: -mat.z_axis.truncate(), half_width, half_length, radius: half_length }, vel));
+                }
+            }
+        }
+        out
+    }
+
     /// Instance transforms per model (indexed like `models[m].scene.instances`).
     pub fn instance_transforms(&self, model: usize) -> Vec<Mat4> {
         let base = &self.models[model].base;
