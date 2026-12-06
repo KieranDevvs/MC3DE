@@ -259,6 +259,34 @@ Race types: 0 `roam`, 1 `find_hook`, 2 `hookman_cruise`, 3 `follow`, 4 `cp_unord
 | 20 paint | FUN_003EB138 (0x12E0) | 0x630268 | FUN_003EC7F0 |
 | 21 autocross | FUN_003F1B28 (0x15E0) on FUN_003F3100 | 0x630628 | FUN_003F2B50: none |
 
+### Frenzy (type 18, class 0x6309D8; traced 2026-12-06, not ported, G-02)
+
+Overrides of the checkpoint class: +0x30 setup FUN_003F7640, +0x34 / +0x38 FUN_003F7818 / FUN_003F7838 (both
+FUN_003DEDF8; +0x38 also FUN_003F8510 per player and +0x13EC = 1), +0x3C FUN_003F32C0, +0x40 the update
+FUN_003F78D0, +0x6C the finish FUN_003F8118, +0x128 `RaceSpecificParams` FUN_003F8560, +0x134 FUN_003F78A8 (1: a
+"global" timed race), +0x138 the lap handler FUN_003F7F30, +0x140 won FUN_003F83C8, +0xF0 FUN_003F84F0 (the next
+checkpoint), +0x15C FUN_003DE5A8.
+- `RaceSpecificParams` (`InitialAmbientsPassedGoal`, `FinalAmbientsPassedGoal`, `AmbientsGoalIncrement`,
+  `InitialPlayerLives`): FUN_003F8560 reads the four integers and drops them; nothing uses them.
+- Constructor FUN_003F74A0: per player (8 records of 0x20 bytes at +0x12E4) a 20-entry list and +0x1C = 40.0; +0x12E0
+  = 15.0 (the timer's restart value); +0x13E8 a sound object playing the HUD sound table DAT_006B50C0 +0x88.
+- Setup FUN_003F7640: traffic set-up FUN_0021DD58(traffic, 10); +0x66C = 0.015 and vt+0xC4 (FUN_003D8678, the
+  options / density apply); laps +0x664 = 3 when +0x13EE is set, else 0x7FFFFFFF (endless); per player FUN_003F8510,
+  car +0x16C = 9, the counters cleared; +0x13E4 = session +0x2C (unless +0x13EE).
+- Lap handler FUN_003F7F30: on a lap (not the finish) +0x66C += 0.01 up to 1 and vt+0xC4 again; then the base
+  FUN_003F3608.
+- Update FUN_003F78D0 → per player FUN_003F7A48: the 40 pass memories (+0x13F0 + 0xA0·i timers, +0x1530 ids) count
+  down by dt; over the grid window around the car (FUN_004FF1D8, 9 cells) each traffic car (grid type 2) is tested
+  against the car's z row: one that goes from ahead (+) to behind (−) relative to the car's front (+0x44 of the
+  chassis) and is not remembered is a pass (+1, remembered 2 s); one remembered that comes back ahead counts −1 and
+  is forgotten. The net goes to the player's count +0x12F0; then vt+0xB8 and FUN_003F7FC0; unless that ends the race,
+  the timer +0x12F4 counts down: at 0 FUN_003F8510 runs again and the timer restarts at 15 s; below 1 s the warning
+  flag +0x13EC; the sound +0x13E8 starts above 1 s once (+0x13EC flag pair). FUN_003F73A0 stores the car position.
+  Finished players get the result splash FUN_003F8200 (`hud_you_win` / `hud_tie` / `hud_time_up` / place).
+- Won FUN_003F83C8: with one player, the count +0x40 reaching +0x13E4 (when non-zero); with several, the highest.
+- Not yet traced: FUN_003F8510 (FUN_002F5C40 / FUN_002F5C90 / FUN_002F1140(…, 2) on the player's vehicle),
+  vt+0xB8, FUN_003F7FC0, FUN_003F73A0, FUN_003DEDF8, FUN_003F8358.
+
 Types 12 `survival`, 14 `keepaway` and 19 `last_man_out` build no race object (the switch has no case). The other
 constructors start from FUN_003D1EB0(race, type). The port's races run the checkpoint behaviour; the shipped `.rac`
 files use roam 9, find_hook 0, hookman_cruise 113, follow 40, the checkpoint types 466 + 12, capture_the_flag 71,
