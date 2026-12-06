@@ -284,9 +284,14 @@ to down at +0x10. The owner update writes the offsets into the wheels (FUN_002CF
 hydraulics are not active. So a parked car with the shipped tune levels its ride height to 0 at 0.1 m/s and
 returns when driven off; its sounds are audio.md "Suspension" (AirRise / AirDrop).
 
-DAT_006E08F6 (the pattern) is a .bss byte; the only reads are 0x2CF2D8 and the part getter FUN_004AF280 (0x4AF5D8,
-carcfg +0x5F → name list +0x110 [it + 1]), and no write was found by an immediate-offset scan, so the port uses 0
-(GU-65). Ported: `carsim::airride`, `Car::hydraulics_step`.
+DAT_006E08F6 (the pattern) is the options struct 0x6E0398 +0x55E (saved with the options): the options reset
+FUN_004BC790 sets 0 (0x4BD040), and its only setter FUN_004BBD10 is called by the garage's airbag menu FUN_00330E90
+(the chosen entry of catalog list 0x24 − 1, then FUN_002CF420 to show it) and the part setter jump table FUN_004AE470;
+the part getter FUN_004AF280 names it from list +0x110 [it + 1] (`ab_none`, `ab_same`, `ab_f2b`, `ab_b2f`,
+`ab_l2r`, `ab_r2l`, 0x6698C8). FUN_002CEF38's patterns: 0 (`ab_same`) lowers every wheel; 1..4 lower a first pair
+when neither of its wheels is lowering, else a second (f2b front then rear, b2f rear then front, l2r left (+0x10,
++0x18) then right, r2l right then left); 255 (`ab_none`) leaves the wheels raised. Ported: `carsim::airride` (all
+patterns; the default 0, as no garage UI exists), `Car::hydraulics_step`.
 
 Ported (`carsim::hydraulics`, `Car::hydraulics_controls` / `hydraulics_step`, `CarSim::hydraulics_reapply`; tune
 exported as `Hydraulics` `H00`..`H28`), with their sounds (audio.md "Suspension"). Open: the demo modes 1..5,

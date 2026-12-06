@@ -5,9 +5,10 @@
 //! and moves each wheel's offset (FUN_002CED80), and the owner update writes the offsets into the wheels
 //! (FUN_002CF200) whenever it is usable and the hydraulics are not active.
 //!
-//! The pattern +0x0E comes from DAT_006E08F6 (a .bss byte with no writer found by an offset scan, so 0, GU-65):
-//! pattern 0 raises every wheel, then (nothing moving) lowers them all. Slots 0..3 are the wheels +0xD8, +0xE0,
-//! +0xDC, +0xE4 (front left, front right, rear left, rear right).
+//! The pattern +0x0E is DAT_006E08F6, the options struct 0x6E0398 +0x55E: the options reset FUN_004BC790 sets 0 and
+//! only the garage's airbag menu changes it (FUN_00330E90 → FUN_004BBD10: the `ab_none` / `ab_same` / `ab_f2b` /
+//! `ab_b2f` / `ab_l2r` / `ab_r2l` entry − 1, so 255 for none). Slots 0..3 are the wheels +0xD8, +0xE0, +0xDC,
+//! +0xE4 (front left, front right, rear left, rear right).
 
 use serde::Deserialize;
 
@@ -30,13 +31,20 @@ pub struct AirTune {
     pub raise: f32,
 }
 
+/// The options reset's airbag pattern (FUN_004BC790: options +0x55E = 0, `ab_same`).
+pub const DEFAULT_PATTERN: u8 = 0;
+
+/// FUN_002CEF38's pair sequences for the patterns 1..4 (slot pairs: first lowered, then second): f2b front then
+/// rear, b2f rear then front, l2r left then right, r2l right then left.
+const PAIRS: [[(usize, usize); 2]; 4] = [[(0, 1), (2, 3)], [(2, 3), (0, 1)], [(0, 2), (1, 3)], [(1, 3), (0, 2)]];
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AirRide {
     /// +0x0C: usable (carcfg `HydraulicsState0`).
     pub usable: bool,
     /// +0x0D: on (parked).
     pub on: bool,
-    /// +0x0E: the pattern (DAT_006E08F6).
+    /// +0x0E: the pattern (DAT_006E08F6; [`DEFAULT_PATTERN`]).
     pub pattern: u8,
     /// +0x10..+0x1C: per-wheel direction (−1 raise, 1 lower, 0 back to the base offset).
     pub dir: [i32; 4],
@@ -49,7 +57,7 @@ pub struct AirRide {
 impl AirRide {
     /// FUN_002CF2B0: on, every wheel raising and moving, the pattern from DAT_006E08F6, the offsets from the wheels.
     pub fn switch_on(&mut self, wheel_offsets: [f32; 4]) {
-        *self = AirRide { usable: self.usable, on: true, pattern: 0, dir: [-1; 4], offset: wheel_offsets, moving: [true; 4] };
+        *self = AirRide { usable: self.usable, on: true, pattern: DEFAULT_PATTERN, dir: [-1; 4], offset: wheel_offsets, moving: [true; 4] };
     }
 
     /// FUN_002CF280: off, every wheel back to its base, moving.
@@ -64,11 +72,25 @@ impl AirRide {
         self.usable && !self.on && !self.moving.iter().any(|&m| m) && free
     }
 
-    /// FUN_002CEF38: while on or a wheel moves, the pattern (0: once nothing moves, every wheel lowers); then every
-    /// wheel's FUN_002CED80 toward its target; `base` = the front / rear wheel tunes' SuspensionOffset.
+    /// FUN_002CEF38: while on or a wheel moves and nothing is still moving, the pattern: 0 lowers every wheel; 1..4
+    /// lower their first pair when neither of its wheels is lowering yet, else their second pair the same way; any
+    /// other value (255, `ab_none`) leaves the wheels raised. Then every wheel's FUN_002CED80 toward its target;
+    /// `base` = the front / rear wheel tunes' SuspensionOffset.
     pub fn update(&mut self, tune: &AirTune, base: [f32; 2], dt: f32) {
-        if (self.on || self.moving.iter().any(|&m| m)) && self.pattern == 0 && !self.moving.iter().any(|&m| m) {
-            self.dir = [1; 4];
+        if self.on && !self.moving.iter().any(|&m| m) {
+            match self.pattern {
+                0 => self.dir = [1; 4],
+                p @ 1..=4 => {
+                    for (a, b) in PAIRS[p as usize - 1] {
+                        if self.dir[a] != 1 && self.dir[b] != 1 {
+                            self.dir[a] = 1;
+                            self.dir[b] = 1;
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
         for k in 0..4 {
             let front = k < 2;
@@ -126,5 +148,22 @@ mod tests {
             a.update(&t, [-0.05, 0.0], 1.0 / 60.0);
         }
         assert!((a.offset[0] + 0.05).abs() < 1e-6 && a.offset[2] == 0.0 && !a.moving.iter().any(|&m| m));
+    }
+
+    #[test]
+    fn front_to_back_lowers_the_front_pair_first() {
+        let t = AirTune { front_up: 0.1, front_down: 0.1, rear_up: 0.1, rear_down: 0.1, lower: 1.0, raise: 1.0 };
+        let mut a = AirRide { usable: true, ..Default::default() };
+        a.switch_on([0.0; 4]);
+        a.pattern = 1;
+        let mut order = Vec::new();
+        for _ in 0..120 {
+            a.update(&t, [0.0, 0.0], 1.0 / 60.0);
+            if order.last() != Some(&a.dir) {
+                order.push(a.dir);
+            }
+        }
+        assert_eq!(order, vec![[-1; 4], [1, 1, -1, -1], [1; 4]]);
+        assert_eq!(a.offset, [-0.1; 4]);
     }
 }
