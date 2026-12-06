@@ -1076,7 +1076,25 @@ const SPLASH_IMAGES: [(&str, &str); 4] = [("msg_1", "splash_start_1"), ("msg_2",
 
 /// The text splashes ported (FUN_00295830 builds them with FUN_002977C8, the dynamic text class, font `smallspace`,
 /// channel 0, the standard animation): 9 and 10 (manager +0x30 / +0x34) take `splash_player_winlose`.
-const SPLASH_TEXTS: [(usize, &str); 3] = [(9, "splash_player_winlose"), (10, "splash_player_winlose"), (15, "splash_hookman_wide")];
+/// 24 (+0x6C) is `splash_music`, the song title (channel 2, 100 characters, no sound).
+const SPLASH_TEXTS: [(usize, &str); 4] = [(9, "splash_player_winlose"), (10, "splash_player_winlose"), (15, "splash_hookman_wide"), (24, "splash_music")];
+
+/// Each splash's channel (splash +0x10, the third constructor argument in FUN_00295830): 4 `splash_target_time`, 11..13
+/// `splash_player_finished`, 16 `splash_hookman_timer` and 25 / 26 `splash_flagmsg_team` / `_blue` run on channel 1,
+/// 24 `splash_music` on channel 2, the rest on channel 0.
+pub fn splash_channel(index: u8) -> u8 {
+    match index {
+        4 | 11..=13 | 16 | 25 | 26 => 1,
+        24 => 2,
+        _ => 0,
+    }
+}
+
+/// The splashes whose queuers empty the splash's channel first (FUN_00296968: every ring entry dropped with vt+0x3C,
+/// the ring reset): 24 (the song title, FUN_001ADA78) and 23 (`splash_winrace`, FUN_00316DA0 / FUN_0031A598).
+fn splash_clears_channel(index: u8) -> bool {
+    matches!(index, 23 | 24)
+}
 
 /// A queued splash: the manager index, the game clock when queued (FUN_00296758) and, for a text splash, its text
 /// (FUN_00296BA8).
@@ -1119,7 +1137,14 @@ pub fn load_splash_anims(tune_dir: &Path) -> Vec<Option<SplashAnim>> {
 /// entry's reset replays it); when the ring already holds 10 (FUN_00296A20) its oldest entry is dropped first (vt+0x3C),
 /// cut short if showing, and the next starts then. Returns (event, start, end) in order, the event's position in
 /// `events`.
+///
+/// The three channels run independently (FUN_00296390 updates and draws channels 0, 1, 2 in turn each frame); a splash
+/// that clears its channel (`splash_clears_channel`) cuts the showing entry short and drops the rest before it is added.
 pub fn splash_spans(events: &[SplashEvent], anims: &[Option<SplashAnim>]) -> Vec<(usize, f32, f32)> {
+    (0..3).flat_map(|c| channel_spans(events, anims, c)).collect()
+}
+
+fn channel_spans(events: &[SplashEvent], anims: &[Option<SplashAnim>], channel: u8) -> Vec<(usize, f32, f32)> {
     let len = |i: usize| anims.get(events[i].index as usize).and_then(|a| a.as_ref()).map_or(0.0, |a| a.length + a.start_offset);
     let mut spans: Vec<(usize, f32, f32)> = Vec::new();
     let mut ring: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
@@ -1137,10 +1162,18 @@ pub fn splash_spans(events: &[SplashEvent], anims: &[Option<SplashAnim>]) -> Vec
         }
     };
     for (i, e) in events.iter().enumerate() {
-        if !matches!(anims.get(e.index as usize), Some(Some(_))) {
+        if splash_channel(e.index) != channel || !matches!(anims.get(e.index as usize), Some(Some(_))) {
             continue;
         }
         advance(&mut ring, &mut spans, &mut head_start, e.at);
+        if splash_clears_channel(e.index) {
+            if let Some(h) = ring.pop_front() {
+                if head_start < e.at {
+                    spans.push((h, head_start, e.at));
+                }
+            }
+            ring.clear();
+        }
         if ring.len() == 10 {
             if let Some(h) = ring.pop_front() {
                 if head_start < e.at {
@@ -1192,8 +1225,8 @@ struct SplashImage {
 
 /// The splash manager (`splashscrmgr`, HUD manager +0x50, constructor FUN_00295830): image splashes 0..3 = `msg_1`,
 /// `msg_2`, `msg_3`, `msg_go` (`msg_go_<lang>` for the other languages, DAT_00619AF8) with the `splash_start_1` /
-/// `_2` / `_3` / `_go` tunes, and the text splashes 9 / 10, all on channel 0. FUN_00296758 queues a splash on its
-/// channel (a 10-entry ring); FUN_00296390 each frame advances the channel's head (vt+0x28 → the animation update,
+/// `_2` / `_3` / `_go` tunes, and the text splashes 8, 9 / 10, 15 (channel 0) and 24 (channel 2). FUN_00296758 queues a
+/// splash on its channel (a 10-entry ring); FUN_00296390 each frame advances each channel's head (vt+0x28 → the animation update,
 /// adding the step unless paused) and draws it until it ends, then starts the next.
 ///
 /// A dynamic text splash (vtable 0x6267A0, draw FUN_002978E0 after FUN_00297500): its text in the font, the box
@@ -1221,15 +1254,19 @@ impl Splashes {
         Splashes { anims, images, font }
     }
 
-    /// Draws the splash on channel 0 whose span (`splash_spans`) holds `now`.
+    /// Draws, channel by channel, the splash whose span (`splash_spans`) holds `now`.
     fn draw(&self, sx: f32, sy: f32, events: &[SplashEvent], now: f32, out: &mut Vec<Sprite>) {
-        let spans = splash_spans(events, &self.anims);
-        let Some(&(i, start, _)) = spans.iter().find(|s| s.1 <= now && now < s.2) else { return };
-        let e = &events[i];
+        for (i, start, _) in splash_spans(events, &self.anims).into_iter().filter(|s| s.1 <= now && now < s.2) {
+            self.draw_one(sx, sy, &events[i], now - start, out);
+        }
+    }
+
+    /// One splash `t` seconds into its span.
+    fn draw_one(&self, sx: f32, sy: f32, e: &SplashEvent, t: f32, out: &mut Vec<Sprite>) {
         let k = e.index as usize;
         let Some(Some(anim)) = self.anims.get(k) else { return };
-        let Some((alpha, scale)) = anim.at(now - start) else { return };
-        let (ox, oy) = anim.mover.map_or((0.0, 0.0), |m| m.offset(now - start, anim.length));
+        let Some((alpha, scale)) = anim.at(t) else { return };
+        let (ox, oy) = anim.mover.map_or((0.0, 0.0), |m| m.offset(t, anim.length));
         let (cx, cy) = (FRAME_W * 0.5 + ox, FRAME_H * anim.height + oy);
         if let Some(Some(img)) = self.images.get(k) {
             let (hw, hh) = (scale * img.size.0 * 0.5, scale * img.size.1 * 0.5);
@@ -1913,6 +1950,22 @@ mod tests {
         // Each sound 0.1 s into its splash.
         assert_eq!(splash_sounds(&[ev(2, 10.0), ev(1, 10.5)], &anims, 10.05, 10.15), vec![(2, 0)]);
         assert_eq!(splash_sounds(&[ev(2, 10.0), ev(1, 10.5)], &anims, 11.05, 11.15), vec![(1, 0)]);
+    }
+
+    #[test]
+    fn splash_channels_run_apart_and_the_song_title_clears_its_own() {
+        let a = SplashAnim { blend: [1.0; 3], mover: None, start_offset: 0.0, length: 2.5, height: 0.77, fade_in: (0.0, 1.0, 0.5), fade_out: (1.0, 0.0, 0.5), scale_in: (0.7, 0.7, 0.5), scale_out: (0.71, 0.7, 0.6) };
+        let mut anims = vec![None; 25];
+        anims[3] = Some(a);
+        anims[24] = Some(a);
+        let ev = |index, at| SplashEvent { index, at, text: String::new() };
+        // GO (channel 0) and a song title (channel 2) at the same time both show at once.
+        let spans = splash_spans(&[ev(3, 10.0), ev(24, 10.0)], &anims);
+        assert_eq!(spans, vec![(0, 10.0, 12.5), (1, 10.0, 12.5)]);
+        // A second title 1 s later empties channel 2: the first is cut short and the new one starts at once.
+        let spans = splash_spans(&[ev(24, 10.0), ev(24, 10.5), ev(24, 11.0)], &anims);
+        assert_eq!(spans, vec![(0, 10.0, 10.5), (1, 10.5, 11.0), (2, 11.0, 13.5)]);
+        assert_eq!((splash_channel(24), splash_channel(12), splash_channel(15)), (2, 1, 0));
     }
 
     #[test]

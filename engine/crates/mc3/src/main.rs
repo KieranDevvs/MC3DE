@@ -3455,6 +3455,12 @@ impl App {
                 sound.speech_event(id, arg);
             }
             sound.update(car, dt);
+            // FUN_001ADA78: each song start shows its title on the player's HUD (splash 24 `splash_music`, channel 2,
+            // its channel emptied first), the id looked up in the string tables.
+            for id in sound.take_music_titles() {
+                let text = self.game.strings.get(&id).to_owned();
+                self.game.splashes.push(hud::SplashEvent { index: 24, at: self.game.clock, text });
+            }
         }
         if dt > 0.0 {
             self.fps += (1.0 / dt - self.fps) * 0.1;

@@ -454,8 +454,35 @@ Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (
   `hud_arrested`; finish time 0 → `hud_time_up`; type 16 → 22 `hud_brought_cops_and_lost`; else (race +0x12D1
   clear) the place (racer +0x10): `rw_2_pl`, `rw_3_pl`, or `rw_gre4_pl` formatted with it (FUN_00435D68). Splash 9
   and 10 sounds: DAT_006B50C0 +0x84 / +0x80 = entries 33 / 32, HUD_YOU_WIN / HUD_YOU_LOSE.
-- Ported (`hud.rs` `Splashes`, `splash_spans`, `splash_sounds`): the four countdown images on channel 0 and the
-  result splashes 9 / 10 with their sounds, replayed from the queue times; the other text splashes are open (GU-61).
+- The splashes by manager index (FUN_00295830; the third constructor argument is the channel, tunes in
+  `tune/hud/dynamic/<name>.hudsplash{image,dynamictext}`): 0..3 the countdown images; 4 `splash_target_time` (mover,
+  channel 1, 40 characters); 5 / 6 `hud_lose_cops` and 7 `hud_lost_cops` (the translated class, tune
+  `splash_start_lose_cops`, sounds +0x58 / +0x38 / +0x3C; queued for the cop race, type 16, at GO (FUN_003EDF18) and
+  by its class update 0x3F94C8, unless 5 / 6 / 7 is already in the ring, FUN_00296A50); 8 `splash_time_changed`;
+  9 / 10 `splash_player_winlose`; 11..13 `splash_player_finished` (channel 1, sound +100); 14 `splash_hookman`;
+  15 `splash_hookman_wide` (the lap counter); 16 / 17 `splash_hookman_timer` (channels 1 / 0); 18..20
+  `splash_flagmsg_big` (movers, sounds +0x44 / +0x4C / +0x48); 21 `splash_pickup` (FUN_002DBE58, powerups); 22
+  `splash_prepare` (mover, sound +0x68: `Prepare_To_Race`, `CC_RaceToRaceStart_won` / `_lost`, career race
+  challenges FUN_003E7950..); 23 `splash_winrace`; 24 `splash_music` (channel 2, 100 characters); 25 / 26
+  `splash_flagmsg_team` / `_blue` (movers, channel 1); 27 `splash_lastman_elimination` (FUN_003F8BA0); 28
+  `splash_race_announcement` (mover; `CC_one_shot_race_missed`, FUN_003E60D0 / FUN_003E6BF8); 29
+  `splash_collectable` (FUN_00397EC8).
+- Channels: FUN_00296390 runs channels 0, 1, 2 in turn each frame, each with its own ring, so splashes on different
+  channels show together. Its second argument is the draw flag (vt+0x2C's fourth, FUN_002978E0 draws the text only
+  when it is set): the HUD passes 0 or 1 by its state (DAT_00619958 +4; e.g. 0x2725FC passes state ≠ 3), and channel
+  2 draws also when that state is 3. FUN_00296968(mgr, index) empties the splash's channel (every entry dropped with
+  vt+0x3C, the ring reset); the song title (24) and `splash_winrace` (23) queuers call it first.
+- Song titles (FUN_001ADA78, from FUN_001AD628 (the next random song) and FUN_001AD7B8 (MUSIC_UP / MUSIC_DOWN)
+  unless the music manager's +7 is set, which only the race-over handler FUN_001AD350 does): with the player's HUD
+  present, the playing list's path for the index (FUN_001AD9A0 → the playlist's vt+0x18; nothing when the stream
+  object exists and its volume, vt+0x28, is below 0.0001) has its first `\` (else its first `/`) made `_`, then
+  its next `\` made `_` (else the text cut at the next `/`), and that id's string (e.g.
+  `music_Dancehall_BeenieMan_Dude`: "Dude" / "by Beenie Man feat. Ms. Thing" on two lines) goes to splash 24; index −1
+  gives `music_Off` ("Music Off"). All 113 songs of `sd.play` have their id in `mcstrings01`. Without the HUD (the
+  front end) the string goes to the front end's music widget DAT_006179B0 (FUN_00335BC8) instead.
+- Ported (`hud.rs` `Splashes`, `splash_spans`, `splash_channel`, `splash_sounds`; `sound::title_id`): the four
+  countdown images and the result splashes 9 / 10 with their sounds, splashes 8 and 15, and the song title 24 on
+  channel 2, each channel replayed apart from the queue times; the other text splashes are open (GU-61).
 
 ## Rear-view mirror (hudRearViewMirror, anchor 3 `rearviewMirror`, vtable 0x626598)
 

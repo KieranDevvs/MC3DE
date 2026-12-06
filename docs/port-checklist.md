@@ -440,8 +440,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       (FUN_003F4D10: `rw_1_pl` / `hud_time_up` / `rw_2_pl` / `rw_3_pl` / `rw_gre4_pl`, sounds HUD_YOU_WIN /
       HUD_YOU_LOSE) are drawn, "won" taken as no opponent finished before the player (race vtable +0x140) and the
       place as the last ranking; the time-bonus splash 8 (`splash_time_changed`, the mover animation FUN_00298210) and the lap counter's splash 15 are
-      ported (2026-12-06); the other text splashes (elimination, cops, arrested, lose-the-cops,
-      hookman, flags, pickups, …) and the translated-text class are not drawn
+      ported (2026-12-06); the channels and the song title are ported too (2026-12-06, hud.md "Splashes": channels 0..2
+      replayed apart, FUN_00296968's channel clear, splash 24 `splash_music` with the song's `music_<genre>_<name>`
+      string on each song start and `music_Off` past the list's end, `sound::title_id`; checked on screen with an
+      injected title: two centred lines in the tune's orange beside the countdown). Still interim there: the HUD's
+      draw flag by its state (channel 2 also drawn in state 3) is not modelled (every channel draws while the HUD
+      does), and the race-over handler's +7 (no title for the race-over songs) has no port yet (no race-over music).
+      All 30 splashes are mapped with their queuers; the other text splashes wait on features not ported (cop race
+      type 16 for 5..7, elimination 27, career race challenges 22 / 28, hookman 14 / 16 / 17, flags 18..20 / 25 / 26,
+      pickups 21, collectables 29, finished 11..13, target time 4) and the translated-text class is not drawn
 - [ ] GU-66 Frenzy races (`mc3::frenzy`, G-02): traced and ported (race.md "Frenzy": the full-throttle override,
       the forced nitro every 15 s, the traffic passes in the grid window, the score / target 100, the timed end, the
       density ramp, the finish splash, the drop counter `Points` score/target). Checked headless on

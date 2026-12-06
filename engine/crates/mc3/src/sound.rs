@@ -982,6 +982,27 @@ struct Music {
     index: i32,
     /// DAT_006144C8: the 0.33 s guard between steps, counted down by dt in the manager update FUN_001ADEC8.
     guard: f32,
+    /// The song-title string ids FUN_001ADA78 queued (as HUD splash 24) since the game last took them.
+    titles: Vec<String>,
+}
+
+/// FUN_001AD9A0 + FUN_001ADA78: the string id of a song's title. The playlist path (`music\<genre>\<name>`, the list's
+/// name for the index, vt+0x18) gets its first `\` (or, with none, its first `/`) made `_`; then the next `\` too, or,
+/// with none, the text is cut at the next `/`. Index −1 (stepped past an end) is `music_Off`. E.g.
+/// `music\Techno\AztecMystic_Aguila` → `music_Techno_AztecMystic_Aguila` (every song of the list has its id in
+/// `mcstrings01`, two-line titles such as `"Dude"` / `by Beenie Man feat. Ms. Thing`).
+pub fn title_id(song: Option<&str>) -> String {
+    let Some(song) = song else { return "music_Off".into() };
+    let mut b: Vec<char> = song.chars().collect();
+    if let Some(i) = b.iter().position(|&c| c == '\\').or_else(|| b.iter().position(|&c| c == '/')) {
+        b[i] = '_';
+    }
+    if let Some(i) = b.iter().position(|&c| c == '\\') {
+        b[i] = '_';
+    } else if let Some(i) = b.iter().position(|&c| c == '/') {
+        b.truncate(i);
+    }
+    b.into_iter().collect()
 }
 
 impl Music {
@@ -991,7 +1012,7 @@ impl Music {
         log::info!("music: {} songs in {}", playlist.songs.len(), path.display());
         // GU-05: the game's rand() is shared by other systems; music draws from its own copy, seeded with the
         // value FUN_0041D5A4 resets the game's seed to.
-        Music { root: root.to_path_buf(), playlist, rand: GameRand::shared(), current: None, loading: None, enabled: true, title: String::new(), index: 0, guard: 0.0 }
+        Music { root: root.to_path_buf(), playlist, rand: GameRand::shared(), current: None, loading: None, enabled: true, title: String::new(), index: 0, guard: 0.0, titles: Vec::new() }
     }
 
     fn song_path(&self, song: &str) -> PathBuf {
@@ -1024,6 +1045,8 @@ impl Music {
             }
         }
         let Some(path) = path else { return };
+        // FUN_001AD628 then FUN_001ADA78 (manager +7 clear: it is set only by the race-over handler FUN_001AD350).
+        self.titles.push(title_id(self.playlist.songs.get(self.index as usize).map(String::as_str)));
         self.load(path);
     }
 
@@ -1047,6 +1070,9 @@ impl Music {
         } else {
             self.title = "off".into();
         }
+        // FUN_001AD7B8 → FUN_001ADA78: the song's title, or `music_Off` at −1.
+        let song = usize::try_from(self.index).ok().and_then(|i| self.playlist.songs.get(i)).map(String::as_str);
+        self.titles.push(title_id(song));
     }
 
     fn load(&mut self, path: PathBuf) {
@@ -1554,6 +1580,11 @@ impl GameAudio {
     }
 
     /// A HUD sound's vt+0x20: stop it (when loaded).
+    /// The song-title string ids queued since the last call (HUD splash 24, FUN_001ADA78).
+    pub fn take_music_titles(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.music.titles)
+    }
+
     pub fn stop_hud(&mut self, name: &str) {
         if let Some(set) = self.hud_sounds.get_mut(name) {
             set.stop(&self.audio);
@@ -2038,6 +2069,15 @@ mod tests {
         assert!(sp.busy);
     }
 
+
+    #[test]
+    fn song_title_ids_follow_fun_001ada78() {
+        assert_eq!(title_id(Some("music\\Techno\\AztecMystic_Aguila")), "music_Techno_AztecMystic_Aguila");
+        assert_eq!(title_id(Some("music\\Drum_N_Bass\\Aquasky_Spectre")), "music_Drum_N_Bass_Aquasky_Spectre");
+        // Forward slashes: the first becomes `_`, the text is cut at the second.
+        assert_eq!(title_id(Some("music/Techno/AztecMystic_Aguila")), "music_Techno");
+        assert_eq!(title_id(None), "music_Off");
+    }
 
     #[test]
     fn music_steps_in_list_order() {
