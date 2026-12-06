@@ -488,7 +488,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_00404FE8) or blocked test (FUN_00403938); no +0xD4 / +0xD8 speed scale; stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
       first waypoint (−507, 437) from about 100 m away fail the turn near (−580, 365), spin at full lock and miss the
       ~9 s timeout, 0.09 s per metre), which the ported stall respawn (FUN_0040E2B8 /
-      FUN_004193F0) resolves out of the player's sight (placed with the car teleport, not FUN_002DD2B8); the start time +0x7C is the go
+      FUN_004193F0) resolves out of the player's sight (placed by FUN_002DD2B8, `Car::place_on_ground`, 2026-12-06; the AI driver
+      state is reset there, which FUN_004193F0 is not checked for); the start time +0x7C is the go
       (record `UseEarlyStart` not applied); the lap length race +0x12CC (writer not found) is the closed checkpoint
       loop; the race's ahead / behind tables (+0x764 / +0x744) are 0 and the progress counts +0x10 not tracked;
       unordered races' FUN_003F5B58 is 0; cop-car records (type 2) stay parked in their watch state (GU-63) and are

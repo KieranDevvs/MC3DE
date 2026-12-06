@@ -1681,13 +1681,13 @@ impl Game {
                 // pursuit states (FUN_00411570) are not ported (GU-63).
                 let ai = if held || o.cop || o.progress.racer.finished.is_some() { None } else { o.drive(world, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT) };
                 // FUN_0040E2B8 / FUN_004193F0: a stalled racer out of the players' sight respawns on its route, the
-                // ground found from 100 m down to −30 m and the car set 1 m above it (placed through the car
-                // teleport, GU-54).
+                // ground found from 100 m down to −30 m and the car set 1 m above it, placed by FUN_002DD2B8
+                // (`Car::place_on_ground`).
                 if !held {
                     if let Some(sp) = o.route.as_mut().and_then(|r| r.respawn_check(at, &[player_pos], time)) {
                         if let Some((y, _)) = world.ground_hit(sp.x, sp.z, 100.0).filter(|(y, _)| -30.0 <= *y) {
                             let heading = if sp.dir == [0.0, 0.0] { 0.0 } else { (-sp.dir[0]).atan2(-sp.dir[1]) };
-                            o.car.teleport(world, Vec3::new(sp.x, y + 1.0, sp.z), heading);
+                            o.car.place_on_ground(world, Vec3::new(sp.x, y + 1.0, sp.z), heading);
                             o.driver = ai_driver::Driver::new();
                             log::info!("opponent respawned at ({:.0}, {:.0}) t {time:.1} from ({:.0}, {:.0})", sp.x, sp.z, at.x, at.z);
                         }

@@ -394,10 +394,13 @@ threshold on the contact normal), BB8 = 0.25, BBC = BC0 = 0, BC4 = 0.1.
 
 ## Spawn / reset on ground (FUN_002DD2B8)
 
-1. Ray-cast from 1 m above to 3 m below the requested position (collision system vtable +0x60, mask 0x800).
-2. Build the body frame from the hit normal: up = normal, with the right and forward axes from cross products with
-   the requested heading. With no hit, up = DAT_006BBC40 (world up).
-3. Set the position to the hit + the car's offset (car +0x50..+0x58).
+FUN_002DD2B8(car, matrix): callers 0x2DD6F8, 0x3DE828 and FUN_003FC5B0 (the racer respawn).
+
+1. Ray-cast from 1 m above to 3 m below the matrix position (collision system vtable +0x60, mask 0x800).
+2. Build the body frame from the hit normal n: x = normalise(n × the matrix z row), y = n, z = x × n. With no hit,
+   n = DAT_006BBC40 (world up) and the position stays the matrix's.
+3. Set the body point +0x84 to the hit (or the matrix position) + the car's offset (car +0x50..+0x58) in world
+   axes. Ported as `Car::place_on_ground` (the body's centre of mass there).
 4. Zero the velocity and angular velocity (FUN_0057C108 / FUN_0057C1D8 with the zero vector 0x6BBC20).
 5. If the gear is above neutral, select first gear (2).
 

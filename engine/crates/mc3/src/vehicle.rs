@@ -720,6 +720,31 @@ impl Car {
         self.controller.update_vehicle(dt, queries);
     }
 
+    /// FUN_002DD2B8 (the racer respawn's placement, via FUN_003FC5B0): a ray from `at` + 1 m down to `at` − 3 m
+    /// (collision mask 0x800); the frame from the hit normal (x = n × the heading's z, z = x × n; world up without a
+    /// hit, `ground_aligned`); the body point +0x84 (the rigid body's centre of mass here) = the hit, or `at` without
+    /// one, plus ModelOffset (car +0x50..+0x58) in world axes; velocities zeroed and a gear above neutral set to first
+    /// (FUN_002674F0(trans, 2)).
+    pub fn place_on_ground(&mut self, world: &mut World, at: Vec3, heading: f32) {
+        let hit = world.ground_hit(at.x, at.z, at.y + 1.0).filter(|(g, _)| *g >= at.y - 3.0);
+        let (p, n) = match hit {
+            Some((y, n)) => (Vec3::new(at.x, y, at.z), Some(n)),
+            None => (at, None),
+        };
+        let rot = ground_aligned(heading, n);
+        let offset = self.sim.as_ref().map_or(Vec3::ZERO, |s| s.cg_offset);
+        let body = &mut world.physics.bodies[self.chassis];
+        // The body's origin is the model origin; its centre of mass sits at + R·offset (carsim `cg_offset`).
+        body.set_position(Pose::from_parts(p + offset - rot * offset, rot), true);
+        body.set_linvel(Vec3::ZERO, true);
+        body.set_angvel(Vec3::ZERO, true);
+        if let Some(sim) = &mut self.sim {
+            if 1 < sim.trans.gear {
+                sim.trans.set_gear(2);
+            }
+        }
+    }
+
     /// Debug teleport (E-09): places the car at (x, z) with `heading`, on the ground found by a ray from `y` + 1 down
     /// to `y` − 3 (as the spawn placement FUN_002DCFD8) or, without a hit, from 300 m down; aligned to the ground
     /// normal, at rest. Returns false when there is no ground.
