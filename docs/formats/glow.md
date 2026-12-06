@@ -215,6 +215,17 @@ waits on). Car +0x108 is the y of the car draw object's ground frame (FUN_002F7F
 − 3 m, hit point + 0.05; the neon uses the same frame), and program 4 (vu1.md) spans ±(+0x14) along the view right and
 ±(+0x18) along its up, turned by +0x1C = −π/2: so each light casts a streak s tall and w wide centred s below the road
 height, i.e. hanging down from the road surface under the car. Not ported yet.
+**Which lights a car has (FUN_0030EF58, traced 2026-12-06).** The tag patterns at 0x64BCE6.. are tried per index and
+looked up with FUN_00302418; the kit-specific ones take their kit number from the car's customisation record (the
+third argument): `glow_headlight%d` (0..7) → +0x90; `glow_hibeam%d` (0..3) → +0x140, also split by the bone's x into
+left (< −0.1, +0x40 / +0x48) and right (> 0.1, +0x44 / +0x68); `glow_foglight%d` (0..3), then
+`glow_frontfoglight<kit +0x1184>_%d` and `glow_brushguardfoglight<kit +0x119C>_%d` (0..3 each) → +0x170;
+`glow_side%d` (0..7) and `glow_frontside<kit +0x1184>_%d` → +0x1D0 with the `_r` / `_w` byte; the tail, brake and
+reverse groups use the taillight kit +0x12BC. The stock 350Z has only `glow_headlight0/1`, `glow_hibeam0/1`,
+`glow_side0/1`, `glow_reverse0/1` and `glow_thirdbrakelight` without a kit; its brake, tail and fog lights all come
+from kit tags (`glow_swapbrakelight0..10_*`, `glow_frontfoglight3/6/18/20_*`, …). So porting the reflections needs
+the customisation record's kit fields (+0x1184, +0x119C, +0x12BC: the selected front bumper / brush guard / taillight
+parts) and the lights colour +0xC0, neither traced yet.
 
 Glow record (FUN_00250770 initialises it): +0x00 / +0x10 / +0x20 / +0x30 four RGBA colours (white), +0x40 / +0x4C /
 +0x58 the x / y / z axis rows and +0x64 the position, +0x70 / +0x74.. sizes (the caller's a1 / a2 at +0x80 / +0x84;
