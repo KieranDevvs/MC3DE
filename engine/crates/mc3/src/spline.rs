@@ -451,6 +451,73 @@ pub fn circle_meets_segment(r: f32, tol: f32, centre: V2, a: V2, b: V2) -> bool 
     r.abs() - tol <= da.max(db)
 }
 
+/// FUN_005B16C0: `p` lies to the left of a → b ((b − a) × (p − a) > 0 in x / z).
+pub fn left_of(a: V2, b: V2, p: V2) -> bool {
+    0.0 < (p.1 - a.1) * (b.0 - a.0) + (p.0 - a.0) * -(b.1 - a.1)
+}
+
+/// FUN_005B1ED0(…, a, b, pos, dir, flag): a circle against the wall *segment* a–b. Candidates: the circle tangent to
+/// the heading and the wall line (FUN_005B1778) with t its touch point's parameter along a → b, and the circles
+/// through a and through b tangent to the heading (FUN_005B2BE0, behind allowed). With w = (−(b − a).z, (b − a).x)
+/// (negated by `flag`) and each end circle's tangent there ((−(q − c).z, (q − c).x), negated for a negative radius):
+/// a's counts when w · tangent > 0, b's is rejected when w · tangent > 0. When the car lies on the `flag` side's
+/// other side of the wall (`flag` ≠ left of a → b): with no tangent circle, b's; t ≤ 0, a's; t ≤ 1, the tangent
+/// circle; t > 1, b's. Otherwise: a's when only it counts, b's when only it counts, and with both the one with the
+/// larger curvature in the `flag` direction (b's when (1/r_b)·s ≤ (1/r_a)·s, s = 1 with `flag`, else −1). Returns
+/// the circle and where it meets the wall.
+pub fn segment_fit(a: V2, b: V2, pos: V2, dir: V2, flag: bool) -> Option<Fit> {
+    let mut w = (-(b.1 - a.1), b.0 - a.0);
+    if flag {
+        w = (-w.0, -w.1);
+    }
+    let tangent = tangent_circle(pos, dir, a, b);
+    let t = tangent.map_or(0.0, |f| {
+        let (dx, dz) = (b.0 - a.0, b.1 - a.1);
+        ((f.touch.0 * dx + f.touch.1 * dz) - (a.0 * dx + a.1 * dz)) / (dx * dx + dz * dz)
+    });
+    let end = |q: V2| {
+        circle_through(q, pos, dir, false).map(|(c, r)| {
+            let mut g = (-(q.1 - c.1), q.0 - c.0);
+            if r < 0.0 {
+                g = (-g.0, -g.1);
+            }
+            (Fit { centre: c, radius: r, touch: q }, 0.0 < w.0 * g.0 + w.1 * g.1)
+        })
+    };
+    let (fa, fb) = (end(a), end(b));
+    let a_ok = fa.filter(|x| x.1).map(|x| x.0);
+    let b_ok = fb.filter(|x| !x.1).map(|x| x.0);
+    if flag != left_of(a, b, pos) {
+        return match tangent {
+            None => b_ok,
+            Some(_) if t <= 0.0 => a_ok,
+            Some(f) if t <= 1.0 => Some(f),
+            Some(_) => b_ok,
+        };
+    }
+    match (a_ok, b_ok) {
+        (Some(fa), Some(fb)) => {
+            let s = if flag { 1.0 } else { -1.0 };
+            if (1.0 / fb.radius) * s <= (1.0 / fa.radius) * s {
+                Some(fb)
+            } else {
+                Some(fa)
+            }
+        }
+        (Some(fa), None) => Some(fa),
+        (None, b) => b,
+    }
+}
+
+/// FUN_005AA640(&centre, &curvature, &touch, a, b, pos, dir, flag): the segment fit, kept when its curvature 1/r
+/// beats `best` in the `flag` direction (smaller with `flag`, larger without); returns the new best.
+pub fn better_segment_fit(best: f32, a: V2, b: V2, pos: V2, dir: V2, flag: bool) -> Option<(Fit, f32)> {
+    let fit = segment_fit(a, b, pos, dir, flag)?;
+    let s = if flag { -1.0 } else { 1.0 };
+    let k = 1.0 / fit.radius;
+    (best * s < k * s).then_some((fit, k))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -524,6 +591,21 @@ mod tests {
         let (p, t, _) = twin_circles((0.0, 0.0), (1.0, 0.0), (10.0, 10.0), (0.0, 1.0)).unwrap();
         let q = (10.0, 10.0 + t);
         assert!((((q.0 - p.0) as f32).hypot(q.1 - p.1) - 2.0 * t).abs() < 1e-3);
+    }
+
+    #[test]
+    fn segment_fit_uses_the_tangent_inside_the_segment() {
+        let d = (0.6f32, 0.8f32);
+        // The wall z = 10 from x −50 to 50, the car below it at the origin: right of a → b ((−50,10) → (50,10)).
+        let (a, b) = ((-50.0, 10.0), (50.0, 10.0));
+        assert!(!left_of(a, b, (0.0, 0.0)));
+        let t = tangent_circle((0.0, 0.0), d, a, b).unwrap();
+        // flag = true differs from left_of = false: the tangent circle (its touch within the segment).
+        let f = segment_fit(a, b, (0.0, 0.0), d, true).unwrap();
+        assert_eq!(f, t);
+        // Kept only when it beats the best curvature: with `flag` a smaller curvature wins.
+        assert!(better_segment_fit(f32::MAX, a, b, (0.0, 0.0), d, true).is_some());
+        assert!(better_segment_fit(-f32::MAX, a, b, (0.0, 0.0), d, true).is_none());
     }
 
     #[test]
