@@ -278,7 +278,7 @@ impl CityTraffic {
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
     /// car's position, an obstacle for spawning.
     /// `speed` is the player car's speed (m/s), None without a car.
-    /// `others` are the non-traffic grid objects besides the player car (train carriages).
+    /// `others` are the non-traffic grid objects besides the player car (train carriages, opponent racers).
     pub fn tick(&mut self, dt: f32, focus: Vec3, forward: Vec3, player: Option<PlayerObstacle>, speed: Option<f32>, others: Vec<PlayerObstacle>) {
         self.others = others;
         let ahead = Vec3::new(forward.x, 0.0, forward.z).try_normalize().unwrap_or(Vec3::ZERO);

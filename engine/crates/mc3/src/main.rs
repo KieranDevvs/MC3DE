@@ -1618,7 +1618,16 @@ impl Game {
                 let (half_width, half_length, radius) = c.3.unwrap_or((0.0, 0.0, 1.0));
                 traffic::PlayerObstacle { position: c.0, forward: c.1, half_width, half_length, radius }
             });
-            let others = self.trains.as_ref().map(|tr| tr.obstacles()).unwrap_or_default();
+            // The other grid members: the train carriages (type 5) and the opponent racers (type 1, FUN_00403450 at
+            // 0x4036BC; their bound extents and radius through the player car's vt+0x14).
+            let mut others = self.trains.as_ref().map(|tr| tr.obstacles()).unwrap_or_default();
+            if let Some(w) = &self.world {
+                others.extend(self.opponents.iter().map(|o| {
+                    let m = o.car.pose(w);
+                    let (half_width, half_length, radius) = o.car.bound_extents().unwrap_or((0.0, 0.0, 1.0));
+                    traffic::PlayerObstacle { position: m.w_axis.truncate(), forward: -m.z_axis.truncate(), half_width, half_length, radius }
+                }));
+            }
             t.tick(dt, focus, forward, player, car.map(|c| c.2.abs()), others);
         }
         if let Some(d) = &mut self.debris {

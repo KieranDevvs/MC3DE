@@ -2,7 +2,8 @@
 //! test FUN_004FE270, the box corners FUN_004FE670, the segment test FUN_004076D8 and the goal choice FUN_00404FE8
 //! with its scoring FUN_00405888.
 //!
-//! Interim (GU-54): trucks are not split into cab and trailer boxes (FUN_00407258).
+//! The truck split FUN_00407258 (cab and trailer boxes for a towing traffic car, +0xF8) does not apply: ambient
+//! traffic never tows.
 
 use glam::Vec3;
 
