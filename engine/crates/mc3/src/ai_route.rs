@@ -423,12 +423,19 @@ impl AiRoute {
         }
         self.respawns += 1;
         self.last_advance = clock;
-        let r = match w.len() {
-            1 => Respawn { x: w[0].x, z: w[0].z, dir: [0.0, 0.0] },
-            2 => Respawn { x: w[1].x, z: w[1].z, dir: [w[1].x - w[0].x, w[1].z - w[0].z] },
-            _ => Respawn { x: w[1].x, z: w[1].z, dir: [w[2].x - w[1].x, w[2].z - w[1].z] },
-        };
-        Some(r)
+        self.respawn_point()
+    }
+
+    /// FUN_004193F0's placement (path vt+0x40 → the behaviour's vt+0x20): the first waypoint with one in the window,
+    /// the second facing away from the first with two, the second facing the third with more; none when empty.
+    pub fn respawn_point(&self) -> Option<Respawn> {
+        let w = &self.window.waypoints;
+        match w.len() {
+            0 => None,
+            1 => Some(Respawn { x: w[0].x, z: w[0].z, dir: [0.0, 0.0] }),
+            2 => Some(Respawn { x: w[1].x, z: w[1].z, dir: [w[1].x - w[0].x, w[1].z - w[0].z] }),
+            _ => Some(Respawn { x: w[1].x, z: w[1].z, dir: [w[2].x - w[1].x, w[2].z - w[1].z] }),
+        }
     }
 }
 

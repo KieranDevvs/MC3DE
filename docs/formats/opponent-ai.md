@@ -23,7 +23,9 @@ Racer fields:
 | +0xDC | velocity |
 | +0xEC | smoothed heading |
 
-1. Below the city's kill height (DAT_0061B170 +0x58 → +4, minus 10), the path's vt+0x40 (respawn) runs instead.
+1. Below the city's kill height (DAT_0061B170 +0x58 → +4: the routing grid's min y (roadgraph.md "Routing"), minus
+   10 (0x4034A4)), the path's vt+0x40 (respawn, FUN_004193F0's placement) runs instead. Ported. The player code
+   reads no such height (the only load of routing +0x04 is here).
 2. Velocity and heading:
    - Velocity +0xDC = (matrix position − previous) · DAT_00618E28, and +0xE8 is its length.
    - Heading +0xEC is the car's −z row, levelled, turned by −(car +0x6C)·π/4 (FUN_00244F20), then moved 1 % toward the velocity.

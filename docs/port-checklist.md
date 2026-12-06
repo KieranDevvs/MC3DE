@@ -1109,7 +1109,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       shipped one, stores car +0x80 / +0x8C, used by the engine's reset) is ported; the game's in-play reset trigger
       is not traced (the player reset FUN_00513758 is only reachable through player vtable +0x24); the checkpoint markers' fade states and flare
       models, ground discs and arrow icon are ported (`markers.rs`; smoke, the icon's UV
-      scroll and the occluder tests open, GU-48); the HUD, positions and the race-type lap overrides are open; the racer finish FUN_003F4D10 is
+      scroll and the occluder tests open, GU-48); the HUD and positions are ported (hud.md); the race-type lap overrides are open; MC3 has no wrong-way warning
+      (no string, HUD element or test in the executable, 2026-12-06); out-of-bounds: the AI racers respawn below the
+      routing grid's min y − 10 (FUN_00403450, ported), the player code has no such test; the racer finish FUN_003F4D10 is
       ported for the player: the finish mode (vehicle-arcade.md) and race state 6)
 - [ ] X-13 Career/progression state machine, unlock conditions, money/rewards
 - [ ] X-14 Garage/customisation logic and pricing

@@ -1740,8 +1740,12 @@ impl Game {
                 // FUN_0040E2B8 / FUN_004193F0: a stalled racer out of the players' sight respawns on its route, the
                 // ground found from 100 m down to −30 m and the car set 1 m above it, placed by FUN_002DD2B8
                 // (`Car::place_on_ground`).
+                // FUN_00403450 step 1: below the kill height (the routing grid's min y, DAT_0061B170 +0x58 → +4, minus
+                // 10) the path's vt+0x40 (the respawn) runs instead of the update.
+                let kill = self.ai_graph.as_ref().is_some_and(|g| at.y < g.routing.min.y - 10.0);
                 if !held {
-                    if let Some(sp) = o.route.as_mut().and_then(|r| r.respawn_check(at, &[player_pos], time)) {
+                    let sp = if kill { o.route.as_ref().and_then(|r| r.respawn_point()) } else { o.route.as_mut().and_then(|r| r.respawn_check(at, &[player_pos], time)) };
+                    if let Some(sp) = sp {
                         // The waypoint's y is 0 when the ray from 100 m down to −30 m finds no ground. FUN_003FC5B0 places
                         // the car and sets its velocity (zero); the AI driver keeps its state.
                         {
