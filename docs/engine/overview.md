@@ -169,7 +169,9 @@ City examples are summarised in `docs/formats/city.md`.
 With the quantise flag DAT_00618E4E (off by default) it is rounded up to 1/60, 1/30, 1/20 or 1/15 s. It is clamped
 to [DAT_00618E38 = 0.0001, DAT_00618E34 = 0.1] and scaled by DAT_00618E50 (1.0). The simulation step
 DAT_00618E20 is that value, except that it is capped at the fixed step DAT_00618E30 = 1/60 s (a shorter frame keeps
-its own length and sets DAT_00618E40); the state-2/3 main loop adds catch-up sub-steps for the remainder. Game time
+its own length and sets DAT_00618E40); the state-2/3 main loop then runs one extra App_UpdateInput /
+App_UpdateStub / App_UpdateWorld / App_PostDraw pass (no App_Draw) when the byte DAT_00619958 +10 is set, which takes
+its own frame step from FUN_00433440 again (Game_Loop 0x1A23A8; traced 2026-12-06). Game time
 DAT_0070E524 accumulates the step, DAT_00618E28 = 1/step, and DAT_00618E3C counts frames. When the replay flags
 are set, the step is recorded (FUN_00430350) or played back (FUN_0042FE60) so replays reproduce the same steps
 (DAT_00618E4D stores it as a 16-bit fraction of a second). The engine's 60 Hz fixed-step accumulator (E-04) gives

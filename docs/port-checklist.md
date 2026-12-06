@@ -552,7 +552,10 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-52 Ability gauge timing (`mc3::ability`, X-10): the update runs once per rendered frame before the frame's
       physics steps; the order is the game's (traced 2026-12-06: App_UpdateWorld calls FUN_0051A100 → each player's
       FUN_00511FC0, which runs the gauge, at 0x1A3884, before the physics world step FUN_004F2630 at 0x1A38C8), but the
-      game repeats the whole world update for each catch-up step while the engine runs the gauge once per rendered frame; the warp scale now slows the
+      game's catch-up is one extra complete App_UpdateInput / App_UpdateWorld pass without a draw when the byte
+      DAT_00619958 +10 is set (Game_Loop 0x1A23A8, states 2 / 3), which measures its own frame step again (FUN_00433440),
+      while the engine runs the gauge once per rendered frame and only the physics catches up (E-04's accumulator; its
+      setter of +10 is not traced); the warp scale now slows the
       engine's clock and physics as App_UpdateWorld does, but the game's 1/60 s cap and catch-up sub-steps are the
       engine's fixed-step accumulator instead; the explosion / look-back warpers (+0x284 / +0x2C8) are not ported;
       the camera values go to the POV camera only (0x51656C: its +0x154 FOV offset, ported 2026-12-06; its +0x158 is
