@@ -884,8 +884,17 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       `BrakeMdlIdx`, carcfg +0x1F) per wheel, when its flag is set and the pass is not 3, with a matrix of its own
       (afStack_360: the pose of the wheel record's +4 bone, i.e. the `axl_N` bone that steers but does not spin,
       rows normalised) scaled uniformly by min(model +0x11C0[axle] = RimSize, cap) × 0.0254, the cap by model +0x11C8
-      (0: front 15 / rear 13; 1 and 2: 17 / 15; 3: 19 / 17). Not traced yet: what sets model +0x11C8 and the
-      caller's draw flag (FUN_00304278's 12th argument))
+      (0: front 15 / rear 13; 1 and 2: 17 / 15; 3: 19 / 17). Model +0x11C8 is the carcfg's `BrakeMdlIdx` (byte +0x1F,
+      copied at 0x2C6984 and zeroed when ≥ the `brakes` list count), so the cap follows the brake model; the list
+      (customwheels.txt `brakes`: plain, slotted, drilled, slotdrill for cars, 0..3; then 14 bike entries) maps to
+      `brake.ppf` like the rims, by index among the non-empty slots (cars 1 / 3 / 5 / 7; the named slots 52 / 55 / 61
+      are entries 15..17). The car models are calipers (two LOD meshes, normalised: x −0.07..0.05, y ±0.35,
+      z 0.21..0.45; no texture), so their colour is the caliper shader's `caliperR/G/B/A` (from the carcfg's
+      `Caliper Color`; that path is not traced). The draw flag (12th argument, 0x2FEDE4..): only the viewing local
+      player's own car (FUN_002F6B60 owner +0x5E = 0 and the camera's player matching owner +0x5D) and not in the POV
+      camera (car +0x13C ≠ 0); in game state 5 also only while car +0x164 < 1. To do: export the caliper per wheel
+      (uniform scale, mirrored like the rims), draw it for the player car steering but not spinning, and trace the
+      caliper colour)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
