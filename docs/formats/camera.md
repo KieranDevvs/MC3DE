@@ -294,6 +294,12 @@ or with an index above 4. FUN_0031F308(manager, cam) is 1 when the camera is cur
   3.009 from FUN_0051C430): FUN_0051C190 starts slow motion (only from the special-camera path at 0x515E3C),
   FUN_0051C208 eases the time warp from its current value back to 1 at the fall rate (sin ease, FUN_0051C2C8). In
   free driving the warp is already 1, so the call has no effect.
+- **While looking back** (FUN_00515C80, the reverse camera current): CAM_PAN_LEFT / RIGHT (22 / 23) turn its yaw
+  +0x1DC → +0x14 by ±2·dt (real frame time) and CAM_PAN_UP / DOWN (24 / 25) its pitch +0x18 by ±1.25·dt, clamped to
+  0..1.2566. With one local player and no network session, the car airborne over 0.25 s (vt+0x38) and player +0x50
+  set, a non-zero yaw or pitch starts the slow motion FUN_0051C190(player +0x284) (`lookback.timewarper`: 0.3 for
+  1 s); airtime ≤ 0 stops it. Ported for the start / stop (`Game::lookback_warp`); the pans are not bound on the
+  keyboard.
 - **Cut FUN_0031F088:** sets the manager mode +0x10 = 4 (unless a transition is involved), the current camera +0x30,
   the camera's manager / viewport (FUN_0031EDF8). FUN_0031F2A8 activates the current and transition cameras
   (vt+0x2C) and clears the mode; the base activation FUN_00591B50 sets +0xD4 = 1 (the next update copies the goal:

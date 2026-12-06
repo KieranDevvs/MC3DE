@@ -560,7 +560,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       the engine's accumulator still catches the physics up on slow frames where the game's step (capped at 1/60 s)
       would run slow (E-04); the warp scale now slows the
       engine's clock and physics as App_UpdateWorld does, but the game's 1/60 s cap and catch-up sub-steps are the
-      engine's fixed-step accumulator instead; the explosion / look-back warpers (+0x284 / +0x2C8) are not ported;
+      engine's fixed-step accumulator instead; the look-back warper (+0x284, `lookback.timewarper`) is ported (2026-12-06: FUN_00515C80 starts it while the
+      reverse camera is current, the car airborne over 0.25 s and the reverse yaw / pitch set, stops it on landing and on
+      release; CAM_PAN_UP / DOWN, which would set the pitch, are not bound on the keyboard); the explosion warper
+      (+0x2C8: started when the damage object's +0x46 wreck state is set) waits on the wreck path;
       the camera values go to the POV camera only (0x51656C: its +0x154 FOV offset, ported 2026-12-06; its +0x158 is
       never read, and the chase cameras do not get them); the HUD sounds' mix events
       (`InTheZone` / `Agro` / `Roar`) are ported (A-08), and Agro / Roar start their

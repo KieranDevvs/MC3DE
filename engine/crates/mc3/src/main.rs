@@ -490,6 +490,9 @@ struct Game {
     /// The car's reverse camera (`<vp>_reverse.camtrackcs`, slot 14) and, while LOOKBACK cuts to it, the chase
     /// camera it replaced (the game keeps its camera objects).
     reverse_tune: Option<ChaseTune>,
+    /// Player +0x284: the look-back slow motion (`tune/vehicle/lookback.timewarper`, FUN_0051C100), started while
+    /// looking back in a jump (FUN_00515C80) and stopped on landing or release.
+    lookback_warp: Option<(ability::TimeWarper, ability::WarpTune)>,
     /// The player's camera effects (`tune/camera/default.camfx`, K-02).
     camfx: Option<camfx::CamFx>,
     saved_chase: Option<ChaseCamera>,
@@ -645,6 +648,7 @@ impl Game {
             chase_tunes: Vec::new(),
             pov_tune: None,
             reverse_tune: None,
+            lookback_warp: None,
             camfx: None,
             saved_chase: None,
             looking_back: false,
@@ -1015,6 +1019,10 @@ impl Game {
                 Ok(None) => {}
                 Err(e) => log::warn!("exhaust: {e:#}"),
             }
+            // Player +0x284 (FUN_0051C100 → FUN_0051C430): the look-back slow motion's tune.
+            game.lookback_warp = Tune::load(tune_dir.join("vehicle").join("lookback.timewarper"))
+                .ok()
+                .map(|t| (ability::TimeWarper::new(true), ability::WarpTune::from_tune(&t)));
             // The light groups (FUN_0030EF58) with the carcfg's part kits (0 without one).
             let kit = |k: &str| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32);
             let kits = glow::Kits { front: kit("FrontBumperIdx"), rear: kit("RearBumperIdx"), brush: kit("BrushGuardIdx"), tail: kit("TaillightGeomIdx") };
@@ -1399,6 +1407,10 @@ impl Game {
             }
             self.saved_chase = Some(std::mem::replace(chase, rev));
         } else if let Some(mut saved) = self.saved_chase.take() {
+            // Released: FUN_0051C208(player +0x284) (one local player, no network session).
+            if let Some((w, t)) = &mut self.lookback_warp {
+                w.stop(t);
+            }
             saved.aspect = chase.aspect;
             saved.activate();
             if let (Some(world), Some(car)) = (&self.world, &self.car) {
@@ -1495,6 +1507,8 @@ impl Game {
         if controls.lookback != self.looking_back {
             self.look_back(controls.lookback);
         }
+        // DAT_00614434 is recomputed each frame from the warpers (FUN_00511FC0); the step above used last frame's.
+        self.time_scale = 1.0;
         // The special ability (FUN_00510500 once a frame; IN_ZONE toggles it, 0x513C30, one local player).
         if let (Some(g), Some(world), Some(car)) = (&mut self.ability, &self.world, &self.car) {
             if controls.in_zone {
@@ -1513,14 +1527,33 @@ impl Game {
                 burnout: car.arcade.as_ref().is_some_and(|a| 0.0 < a.burnout) && car.sim.as_ref().is_some_and(|s| 0.0 < s.inputs.handbrake),
             };
             g.update(&state, dt, real_dt);
-            // FUN_00511FC0: DAT_00614434 = min(ability warper +0x134, warpers +0x298 / +0x2DC); the explosion and
-            // look-back warpers (`tune/vehicle/{explosion,lookback}.timewarper`) are not ported, so they stay at 1.
+            // FUN_00511FC0: DAT_00614434 = min(ability warper +0x134, warpers +0x298 / +0x2DC); the explosion warper
+            // (+0x2C8, started when the damage object's +0x46 wreck state is set, not ported) stays at 1.
             self.time_scale = g.warper.scale.min(1.0);
             // 0x516584: with camera index 0 (the POV) current, its +0x154 / +0x158 = the ability's +0x20 / +0x24; the
             // POV update reads only +0x154 (FUN_0051AFD8).
             if let Some(c) = self.chase.as_mut().filter(|c| c.pov.is_some()) {
                 c.fov_offset = g.fov_offset;
             }
+        }
+        // The look-back slow motion (FUN_00515C80, the reverse camera current, one local player): airborne over 0.25 s
+        // with the reverse camera's yaw (+0x1DC → +0x14) or pitch (+0x18, from CAM_PAN_UP / DOWN; not bound on the
+        // keyboard, 0) set starts it (FUN_0051C190); on the ground (airtime ≤ 0) it stops (FUN_0051C208). The player
+        // update then steps it (FUN_00511FC0) and the time scale takes the smaller warp.
+        if let Some((w, t)) = &mut self.lookback_warp {
+            let reverse = self.looking_back && self.saved_chase.is_some();
+            if let (true, Some(world), Some(car), Some(chase)) = (reverse, &self.world, &self.car, &self.chase) {
+                let airtime = car.camera_input(world).airtime;
+                if 0.25 < airtime {
+                    if chase.manual_yaw != 0.0 {
+                        w.start(t);
+                    }
+                } else if airtime <= 0.0 {
+                    w.stop(t);
+                }
+            }
+            w.update(t, real_dt);
+            self.time_scale = self.time_scale.min(w.scale);
         }
         // The tyre surface particles (FUN_001F6128 per wheel, then the system update).
         if let (Some(fx), Some(car)) = (&mut self.wheel_fx, &self.car) {

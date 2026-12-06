@@ -109,6 +109,18 @@ pub struct WarpTune {
     pub fall: f32,
 }
 
+impl WarpTune {
+    /// The `timeWarper` keys (also the standalone `tune/vehicle/{lookback,explosion}.timewarper`).
+    pub fn from_tune(t: &Tune) -> WarpTune {
+        WarpTune {
+            duration: t.f32("m_rSlowMotionDuration", 0.0),
+            time_warp: t.f32("m_rSlowMotionTimeWarp", 1.0),
+            rise: t.f32("m_rRiseScaleTimeWarp", 0.0),
+            fall: t.f32("m_rFallScaleTimeWarp", 0.0),
+        }
+    }
+}
+
 impl AbilityTune {
     pub fn from_tune(t: &Tune) -> AbilityTune {
         let b = |k: &str| t.f32(k, 0.0) != 0.0;
@@ -131,12 +143,7 @@ impl AbilityTune {
             dist_scale: t.f32("DistScale", 1.0),
             in_time: t.f32("InTime", 1.0),
             out_time: t.f32("OutTime", 1.0),
-            warp: WarpTune {
-                duration: t.f32("m_rSlowMotionDuration", 0.0),
-                time_warp: t.f32("m_rSlowMotionTimeWarp", 1.0),
-                rise: t.f32("m_rRiseScaleTimeWarp", 0.0),
-                fall: t.f32("m_rFallScaleTimeWarp", 0.0),
-            },
+            warp: WarpTune::from_tune(t),
         }
     }
 }
