@@ -160,7 +160,7 @@ pub enum Pursuit {
 /// driving (car +0x15C neither 0 nor bit 8), `stealth` = its powerup is Stealth, `timer` = +0x220. States 0..3 start the
 /// chase (6 within 225 m, else 4; behaviour 5); 4 gives up beyond 1000 m or after 20 s, moves to 6 within 150 m; 5
 /// gives up beyond 300 m after 10 s, to 6 within 225 m; 6 gives up beyond 300 m (engaging in 7 is decided by the
-/// caller with `engage_ready`, the 30 m / 30° test, with behaviour 6's flags). States 7 and the push are the caller's.
+/// caller with `engage_ready`, with behaviour 6's flags). State 7 is `state7`.
 pub fn transition(state: u8, d: f32, busy: bool, stealth: bool, timer: f32, engage_ready: Option<u32>) -> Pursuit {
     match state {
         0..=3 => {
@@ -201,8 +201,9 @@ pub fn transition(state: u8, d: f32, busy: bool, stealth: bool, timer: f32, enga
     }
 }
 
-/// State 6's engage test: within 30 m, or the target within 30° of the cop's velocity (FUN_003FC4B8, normalised in
-/// 3-D, compared in x / z with the unit 3-D direction to the target).
+/// State 6's engage test: within 30 m, or the x-z dot of the cop's unit velocity (FUN_003FC4B8, normalised in 3-D) and
+/// the unit 3-D direction to the target at least FUN_0041C790(30 / 180) — a cosine taking radians (range reduction by
+/// π, the 1/6!, 1/8!, 1/10! series), so cos(0.1667 rad) = 0.986, a cone of about 9.5°, not 30°.
 pub fn engage_ready(d: f32, velocity: Vec3, to_target: Vec3) -> bool {
     if d <= ENGAGE_RANGE {
         return true;
@@ -211,6 +212,77 @@ pub fn engage_ready(d: f32, velocity: Vec3, to_target: Vec3) -> bool {
     let u = to_target.normalize_or_zero();
     (ENGAGE_CONE_DEG / 180.0).cos() <= f.x * u.x + f.z * u.z
 }
+
+/// What state 7 of FUN_00411570 does in one frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Engaged {
+    /// Stay in state 7.
+    Hold,
+    /// Within 30 m of a target below 1 m/s: state 7 again with behaviour 6, flags 0x24.
+    Box,
+    /// FUN_0057C108: the cop body's linear velocity (+0x40) is set to this, its momentum (+0x28) to it × the mass.
+    Velocity(Vec3),
+    /// Back to state 6 with behaviour 5.
+    Chase,
+    /// FUN_00411520.
+    GiveUp,
+}
+
+/// State 7 of FUN_00411570. `d` = the x-z distance to the target, `to_target` its 3-D offset, `target_speed` its
+/// |vt+0x10|, `vt20` its vt+0x20, `steer` the cop's steering input car +0x6C, `cop_vel` FUN_003FC4B8. Stealth gives up;
+/// busy gives up unless `first_engager` (FUN_004014A0 = 0), fewer than two players and the target is not player 0's
+/// (FUN_0051A050(…, 0) ≠ +0x218), which holds. Within 30 m: `Box` below 1 m/s, else hold. Beyond: with vt+0x20 = 0
+/// and the target inside the engage cone (`engage_ready`'s 0.986), hold when |steer| > 0.075, else the velocity of
+/// size target_speed · (1.3 + 0.7 · clamp((d − 30) / 30, 0, 1)) along the normalised sum of the unit velocity and
+/// the unit direction (3-D); otherwise `Chase`.
+#[allow(clippy::too_many_arguments)]
+pub fn state7(d: f32, to_target: Vec3, target_speed: f32, vt20: bool, cop_vel: Vec3, steer: f32, stealth: bool, busy: bool, first_engager: bool, players: usize, target_is_player0: bool) -> Engaged {
+    if stealth {
+        return Engaged::GiveUp;
+    }
+    if busy {
+        return if first_engager && players < 2 && !target_is_player0 { Engaged::Hold } else { Engaged::GiveUp };
+    }
+    if d <= ENGAGE_RANGE {
+        return if target_speed < STOPPED_SPEED { Engaged::Box } else { Engaged::Hold };
+    }
+    if !vt20 {
+        let f = cop_vel.normalize_or_zero();
+        let u = to_target.normalize_or_zero();
+        if (ENGAGE_CONE_DEG / 180.0).cos() <= f.x * u.x + f.z * u.z {
+            if PUSH_SLIP < steer.abs() {
+                return Engaged::Hold;
+            }
+            let k = ((d - ENGAGE_RANGE) / ENGAGE_RANGE).min(1.0).max(0.0);
+            let size = target_speed * PUSH_NEAR + (target_speed * PUSH_FAR - target_speed * PUSH_NEAR) * k;
+            return Engaged::Velocity(((f + u) * 0.5).normalize_or_zero() * size);
+        }
+    }
+    Engaged::Chase
+}
+
+/// A listed cop (0x7141E8) as the pursuit helpers see it: its state +0x1C0, target +0x218 and whether its behaviour
+/// is still running (vt+0x34).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CopView {
+    pub state: u8,
+    pub target: Option<usize>,
+    pub running: bool,
+}
+
+/// FUN_004014A0(target, cop): the cops listed before `index` in state 7 on `target` with their behaviour running.
+pub fn engagers_before(cops: &[CopView], index: usize, target: usize) -> usize {
+    cops[..index.min(cops.len())].iter().filter(|c| c.state == 7 && c.target == Some(target) && c.running).count()
+}
+
+/// FUN_00400F98(target): fewer than DAT_00618B54 = 3 cops in states 4, 6 or 7 on `target` with their behaviour running
+/// (FUN_00400FC0).
+pub fn room_for_cop(cops: &[CopView], target: usize) -> bool {
+    cops.iter().filter(|c| matches!(c.state, 4 | 6 | 7) && c.target == Some(target) && c.running).count() < COPS_PER_TARGET
+}
+
+/// DAT_00618B54.
+pub const COPS_PER_TARGET: usize = 3;
 
 /// A behaviour's goal (vt+0x18): the point, the direction to pass it in, the speed factor and the speed floor.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -634,6 +706,25 @@ mod tests {
         // Far: the route.
         let t = Target { pos: Vec3::new(0.0, 0.0, -200.0), vel: Vec3::ZERO, z_row: Vec3::Z };
         assert_eq!(chase_goal(Vec3::ZERO, 20.0, &t), None);
+    }
+
+    #[test]
+    fn engaged_cop() {
+        let v = Vec3::new(0.0, 0.0, -20.0);
+        // 45 m behind a 20 m/s target dead ahead: the velocity is set along the cop's heading, 20 · 1.65.
+        match state7(45.0, Vec3::new(0.0, 0.0, -45.0), 20.0, false, v, 0.0, false, false, true, 1, true) {
+            Engaged::Velocity(w) => assert!((w - Vec3::new(0.0, 0.0, -33.0)).length() < 1e-4),
+            e => panic!("{e:?}"),
+        }
+        assert_eq!(state7(45.0, Vec3::new(0.0, 0.0, -45.0), 20.0, false, v, 0.1, false, false, true, 1, true), Engaged::Hold);
+        // 20° off the velocity is outside the 0.986 cone.
+        let off = Vec3::new(45.0 * 20f32.to_radians().sin(), 0.0, -45.0 * 20f32.to_radians().cos());
+        assert_eq!(state7(45.0, off, 20.0, false, v, 0.0, false, false, true, 1, true), Engaged::Chase);
+        assert_eq!(state7(10.0, off, 0.5, false, v, 0.0, false, false, true, 1, true), Engaged::Box);
+        assert_eq!(state7(10.0, off, 0.5, false, v, 0.0, false, true, true, 1, false), Engaged::Hold);
+        let cops = [CopView { state: 7, target: Some(0), running: true }, CopView { state: 6, target: Some(0), running: true }, CopView { state: 4, target: Some(0), running: false }];
+        assert_eq!((engagers_before(&cops, 1, 0), engagers_before(&cops, 0, 0)), (1, 0));
+        assert!(room_for_cop(&cops, 0));
     }
 
     #[test]

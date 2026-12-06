@@ -223,21 +223,26 @@ bit 8), s = its powerup is Stealth (4); d = the xz distance:
 - 4: b, s, d > 1000 or +0x220 > 20 → give up (FUN_00411520: no target, state 2, behaviour 3); d < 150 → 6.
 - 5: b, s, or d > 300 with +0x220 > 10 → give up; d < 225 → 6.
 - 6: b or s → give up; d > 300 → give up (audio event 0x2A first when the target's vt+0x20 is 0, the player); when
-  d ≤ 30, or the target lies within 30° of the cop's velocity (FUN_003FC4B8; cos(30°) ≤ the xz dot of its unit
-  vector and the unit direction), state 7 with behaviour 6 and flags: bit 7 from FUN_004014A0 (the target's wanted record), 0x20
+  d ≤ 30, or the target lies in a cone around the cop's velocity (FUN_003FC4B8; FUN_0041C790(DAT_00618BF8 / 180) ≤
+  the xz dot of its unit vector and the unit direction — FUN_0041C790 is a cosine of radians (range reduction by π,
+  the 1/6!, 1/8!, 1/10! series), so the bound is cos(0.1667) = 0.986, about 9.5°, not 30°), state 7 with behaviour 6 and flags: bit 7 from FUN_004014A0 (the target's wanted record), 0x20
   (0x40 when that is 0), and one of 0x100 (a player target, vt+0x20 = 1; or one candidate), 0x10, 4 or 1 picked from
   the cop's tactic bytes +0x1C6..+0x1C9 by a draw from the simulation LCG (DAT_006D5550) % +0x1CC; for a player
   target the events 0x29 and 0x2C (an AI racer with path type 2: 0x2D). After 5 s (+0x220) with FUN_00400F98 true:
   FUN_00412B78, +0x220 = 0.
-- 7: s → give up; b → give up unless FUN_004014A0 is 0, there is one player and the target is player 0. d ≤ 30: the
-  target's speed (vt+0x10) below 1 → stay in 7, behaviour 6 with flags 0x24. d > 30 against a player: within 30° (as
-  above) and the cop's steering input |car +0x6C| ≤ 0.075 → a push FUN_0057C108 on the cop's body along the half
+- 7: s → give up; b → give up unless FUN_004014A0 is 0, there are fewer than two players (DAT_0061B1E0 +0x28) and
+  FUN_0051A050(…, 0) differs from the target (+0x218), which holds. d ≤ 30: the
+  target's speed (vt+0x10) below 1 → stay in 7, behaviour 6 with flags 0x24 (else nothing). d > 30 with the target's
+  vt+0x20 = 0: inside the cone (as
+  above): |car +0x6C| > 0.075 → nothing, else FUN_0057C108 on the cop's body — it sets the body's linear velocity
+  (+0x40) and momentum (+0x28 = velocity × mass +0x00), not an impulse — to the normalised half
   vector of its unit velocity and the target direction, of size the target's speed × (1.3 + (2.0 − 1.3)·clamp((d − 30)/30,
   0, 1)); otherwise back to 6 with behaviour 5.
 State 9 (the start hold) goes to 1 (FUN_00411418, behaviour 0) once its behaviour reports done or the race clock
 passes −0.1; state 3 enters from FUN_00411458 (behaviour 4). The cop path update FUN_00412310 also turns the siren and
-lights on in states 6 and 7 (audio.md "Siren"). Not traced: the behaviours 3..6 (FUN_0040CF88.. objects) the states
-select, which do the driving, nor FUN_004014A0 / FUN_00400F98 / FUN_00412B78 / FUN_00412CA0.
+lights on in states 6 and 7 (audio.md "Siren"). The behaviours 3..6 the states select and the helpers FUN_004014A0 /
+FUN_00400F98 / FUN_00412B78 / FUN_00412CA0 are traced below. Ported in `mc3::cop` (not wired yet): the watch,
+offence, the transitions (`transition`, `state7`), the helpers (`engagers_before`, `room_for_cop`) and behaviours 3..6.
 
 Behaviour selection: FUN_003FC380(path, i, flags) switches only when behaviour i is not already current
 (FUN_003FC308), through FUN_003FC3D8 (FUN_003FC420, then +0x174 = i, +0x178 = flags). Behaviour 5 (+0x190, the chase;

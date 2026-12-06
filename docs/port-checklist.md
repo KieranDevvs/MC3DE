@@ -472,7 +472,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       engage test and the chase planner — nearest roads `RoadGraph::nearest_road`, FUN_0040EAC0's plan test, the
       planned route driven by `ai_route`, behaviour 5's direct chase goal FUN_0040BD20, behaviour 6's engage tactics
       FUN_0040A5B0 / FUN_0040A508, the side-swipe tests FUN_00415438 / FUN_00414FC8 and behaviours 3 / 4's cruise lane
-      picks FUN_0040CFE8 / FUN_0040DCE0 and goal FUN_0040D140 — unit-tested, not wired yet).
+      picks FUN_0040CFE8 / FUN_0040DCE0 and goal FUN_0040D140, state 7 with its velocity set FUN_0057C108 and the
+      helpers FUN_004014A0 / FUN_00400F98 — unit-tested, not wired yet).
 - [ ] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the
       AI racers. Interim: the mirror option is taken at its reset value 2 (no options UI); every opponent has kind 0,
       the game's for racers and for cops out of pursuit (FUN_002933F0: path vt+0x30 = 0 → kind 0 / 3, checked
