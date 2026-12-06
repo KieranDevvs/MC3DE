@@ -2075,20 +2075,19 @@ impl Game {
             // The cars a cop watches and chases (FUN_00412538): the player (busy while car +0x15C holds a mode: the
             // start line, the finish, the wreck) and the AI racers (cop records have racer +0x84 = 3, which the watch skips). No powerups
             // are ported, so nobody is in Stealth.
+            // The car's vt+0x34 (0x5BE2E0): car +0x15C == 0, no car mode (start line, finish, wreck). The watch takes
+            // only such cars, and the pursuit helpers FUN_004014A0 / FUN_00400F98 / FUN_00412BC0 count only cops in it.
+            let free = |c: &Car| c.start_line.is_none() && c.finish_steer.is_none() && c.wreck.is_none();
             let cop_cars: Vec<cop::Candidate> = {
-                let cand = |id: cop::TargetId, c: &Car, live: bool| {
+                let cand = |id: cop::TargetId, c: &Car| {
                     let m = c.pose(world);
-                    let busy = c.start_line.is_some() || c.finish_steer.is_some() || c.wreck.is_some();
-                    cop::Candidate { id, pos: m.w_axis.truncate(), vel: world.physics.bodies[c.chassis].linvel(), z_row: m.z_axis.truncate(), busy, stealth: false, live }
+                    cop::Candidate { id, pos: m.w_axis.truncate(), vel: world.physics.bodies[c.chassis].linvel(), z_row: m.z_axis.truncate(), busy: !free(c), stealth: false, live: free(c) }
                 };
-                std::iter::once(cand(cop::TargetId::Player, car, true))
-                    .chain(self.opponents.iter().filter(|o| !o.cop).map(|o| cand(cop::TargetId::Racer(o.id), &o.car, o.progress.racer.finished.is_none())))
-                    .collect()
+                std::iter::once(cand(cop::TargetId::Player, car)).chain(self.opponents.iter().filter(|o| !o.cop).map(|o| cand(cop::TargetId::Racer(o.id), &o.car))).collect()
             };
-            // The cop list (0x7141E8, creation order) as the pursuit helpers see it, kept current as each cop steps;
-            // their behaviours are taken as running (vt+0x34).
-            let view = |a: &cop::CopAi| cop::CopView { state: a.state, target: a.target, running: true };
-            let mut cop_views: Vec<cop::CopView> = self.opponents.iter().filter_map(|o| o.cop_ai.as_ref().map(view)).collect();
+            // The cop list (0x7141E8, creation order) as the pursuit helpers see it, kept current as each cop steps.
+            let view = |a: &cop::CopAi, c: &Car| cop::CopView { state: a.state, target: a.target, running: free(c) };
+            let mut cop_views: Vec<cop::CopView> = self.opponents.iter().filter_map(|o| o.cop_ai.as_ref().map(|a| view(a, &o.car))).collect();
             let mut cop_index = 0;
             // Each opponent's slot in the cop list (None for racers).
             let cop_slot: Vec<Option<usize>> = {
@@ -2156,7 +2155,7 @@ impl Game {
                     let (state, behaviour) = (ai.state, ai.behaviour);
                     let cop::CopStep { drive: d, velocity: v, backup, place } = ai.step(self.ai_graph.as_ref(), &me, &cop_cars, &near, 1, PHYSICS_DT, &mut || next(), &mut || next() as f32 * (1.0 / 32768.0), &mut self.cop_wanted, &cop_views, cop_index, &cop_world);
                     *seed = s.get();
-                    cop_views[cop_index] = view(ai);
+                    cop_views[cop_index] = view(ai, &o.car);
                     // FUN_00412B78 → FUN_00400E80, inside this cop's step: the other listed cops in order, not in state 1
                     // and within 1000 m of the target, are offered the record until 3 are on it.
                     if let Some((target, level)) = backup
@@ -2168,14 +2167,15 @@ impl Game {
                                 break;
                             }
                             let opos = other.car.pose(world).w_axis.truncate();
+                            let live = free(&other.car);
                             let Some(a) = other.cop_ai.as_mut() else { continue };
                             if cop::backup_candidates(o.id, &[(other.id, a.state, opos)], tpos).is_empty() {
                                 continue;
                             }
-                            if a.take_backup((target, level)) {
+                            if a.take_backup((target, level), live) {
                                 on += 1;
                                 if let Some(slot) = cop_slot[other.id] {
-                                    cop_views[slot] = view(a);
+                                    cop_views[slot] = view(a, &other.car);
                                 }
                                 log::info!("cop {} called as backup by cop {} on {target:?}", other.id, o.id);
                             }

@@ -305,7 +305,8 @@ pub struct CopView {
     pub running: bool,
 }
 
-/// FUN_004014A0(target, cop): the cops listed before `index` in state 7 on `target` with their behaviour running.
+/// FUN_004014A0(target, cop): the cops listed before `index` in state 7 on `target` with their car free
+/// (`running`: car vt+0x34, car +0x15C == 0).
 pub fn engagers_before(cops: &[CopView], index: usize, target: TargetId) -> usize {
     cops[..index.min(cops.len())].iter().filter(|c| c.state == 7 && c.target == Some(target) && c.running).count()
 }
@@ -1037,12 +1038,12 @@ impl CopAi {
 
     /// FUN_00412BC0(cop, record), the backup handed to this cop: true when it already chases the record's car, or
     /// takes it (+0x218 / +0x21C = the record) when its level is below the record's, it is not in state 7 and its
-    /// car is live (vt+0x34, taken as true).
-    pub fn take_backup(&mut self, record: (TargetId, u8)) -> bool {
+    /// car is live (`live`: its vt+0x34, car +0x15C == 0).
+    pub fn take_backup(&mut self, record: (TargetId, u8), live: bool) -> bool {
         if self.target == Some(record.0) {
             return true;
         }
-        if record.1 <= self.level || self.state == 7 {
+        if record.1 <= self.level || self.state == 7 || !live {
             return false;
         }
         (self.target, self.level) = (Some(record.0), record.1);
@@ -1308,9 +1309,10 @@ mod tests {
         assert_eq!(w.level(TargetId::Player), Some(3));
         let mut other = CopAi::new(CopKeys::default());
         other.state = 2;
-        assert!(other.take_backup((TargetId::Player, 3)) && other.level == 3);
+        assert!(!other.take_backup((TargetId::Player, 3), false));
+        assert!(other.take_backup((TargetId::Player, 3), true) && other.level == 3);
         other.state = 7;
-        assert!(!other.take_backup((TargetId::Racer(1), 4)));
+        assert!(!other.take_backup((TargetId::Racer(1), 4), true));
         assert_eq!(backup_candidates(0, &[(0, 6, Vec3::ZERO), (1, 1, Vec3::ZERO), (2, 2, Vec3::new(500.0, 0.0, 0.0)), (3, 3, Vec3::new(2000.0, 0.0, 0.0))], Vec3::ZERO), vec![2]);
     }
 

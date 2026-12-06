@@ -486,8 +486,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       record (0x4029DC / 0x4029E8; 1 for a racer, 0x4028E8) and the watch skips +0x84 = 3; and FUN_00402170's re-reset to state 1 only touches cop records with
       `NonCompetitorAI`, which none has. Observed: `sd_circuit_easy_balboa_race01`'s enabled cop faces away from its
       first lane and the AI driver, driving forward to turn, sticks against the kerb (the shared driver's turning,
-      AI-03). The backup is handed out inside the caller's step (2026-12-06). Interim: every cop's behaviour counts as running
-      (vt+0x34) in those helpers, the backup's audio events 0x27 / 0x28 are not played,
+      AI-03). The backup is handed out inside the caller's step (2026-12-06); the helpers' "running" test is the cop car's
+      vt+0x34 (0x5BE2E0, car +0x15C == 0: no car mode), as is the watch's live test (2026-12-06). Interim: the
+      backup's audio events 0x27 / 0x28 are not played,
       powerups (no Stealth / Disruptor), the cops' siren sound (opponents have no sound object) and the arrest that
       sets racer +1 (`hud_arrested`, GU-60).
 - [ ] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the

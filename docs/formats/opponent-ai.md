@@ -344,10 +344,11 @@ Every piece of the pursuit is now traced except where the session's cop flag is 
 
 Pursuit helpers (the cops are listed at 0x7141E8, count DAT_00618B50; DAT_00618B54 = 3 cops per target; the wanted
 table 0x6D4F50, count DAT_00618B58):
-- FUN_004014A0(target, cop): how many cops listed before this one are in state 7 on the same target and still have
-  their behaviour running (vt+0x34) — its parity is state 7's flag bit 7, its zero the "first engager" test.
-- FUN_00400F98(target): the cops in states 4, 6 or 7 on the target with their behaviour running (FUN_00400FC0)
-  are fewer than 3.
+- FUN_004014A0(target, cop): how many cops listed before this one are in state 7 on the same target with their car
+  in free driving (FUN_003FC520 → vehicle record +4 → car vt+0x34 = 0x5BE2E0: car +0x15C == 0, controls.md) — its
+  parity is state 7's flag bit 7, its zero the "first engager" test.
+- FUN_00400F98(target): the cops in states 4, 6 or 7 on the target with their car in free driving (FUN_00400FC0)
+  are fewer than 3. The watch's player / racer test (vt+0x34) and FUN_00412BC0's are the same car test.
 - FUN_00412B78(cop): when the target has a live wanted record (FUN_00401458), FUN_00400E80 calls for backup: audio event
   0x27 for a player target (vt+0x20 = 0), then the listed cops other than the caller, in order, for which FUN_00412400
   holds (state ≠ 1 and the x-z distance to the target below DAT_00618BE0 = 1000 m) are offered the record by
