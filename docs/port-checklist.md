@@ -566,7 +566,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       texture, the icon colour, not reflect-mapped), and pass 2 ported 2026-12-06 (the arrow model with
       `fx_cparrow_stripe` swapped in, white, `Pass::Additive`, U = fract(sin(2π·fract(t)) + 0.5) through the new
       material sine slide, flag bit 4); interim: pass 2 uses the engine's additive pass (no depth write, no back-face
-      cull; the game culls back faces and keeps its depth write), and it was not checked on screen Also interim: the flare height and inner disc radius are marker +0x70 / +0x6C at their
+      cull; the game culls back faces and keeps its depth write), and it was not checked on screen (2026-12-06:
+      the Bucktown race with `--script "18.2:1:0;2.8:-1:0" --simulate 1260 --shot` stops the player 56 m short of
+      checkpoint 0 at (−168, 7, −77): no arrow or flares show; a distorted textured band crosses the road near that
+      distance and textured patches appear at the frame bottom, so the markers are likely misplaced or mis-drawn;
+      to investigate) Also interim: the flare height and inner disc radius are marker +0x70 / +0x6C at their
       constructor values 300 / 5 (no writer found). The discs now use the marker's ground-dropped matrix +0xC0
       (FUN_003C9E30: a ±1 m probe, up = the ground normal, x = up × X, at the marker position; ported,
       `markers::ground_rows`). The discs' vertex colours are traced
