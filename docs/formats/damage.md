@@ -58,8 +58,8 @@ ImpactThreshold the damage (+0x28) grows by the impact (argument 6 = 0 would add
 impact at or below FatalBlow leaves it at MaxDamage − 1, a larger one flags the wreck (+8 / +9 of the result). The
 window check FUN_002C7648 runs in the object's per-frame update FUN_002D4E40. Ported: `carsim::damage::Health`,
 `Car::collide` (exported as `Damage` in the car's physics JSON); the wreck as below (`Car::wreck`,
-`Car::update_wreck`, without its mix events, contact effect, audio and rumble calls); the wipeout, jolt and explosion
-paths are not.
+`Car::update_wreck`, without its stat records, contact effect, siren flag and rumble); the wipeout, jolt and
+explosion paths are not.
 
 **Result flags and their handling (traced 2026-12-06).** FUN_002D41E8 fills a result record: +0 the impact, +4 the
 new damage, byte +8 *wipeout*, +9 *wreck*, +10 *explode*. Wreck: damage at MaxDamage with an impact above FatalBlow
@@ -68,11 +68,27 @@ and the car is neither in fluid (FUN_00263588) nor already damaged out (+0x46). 
 WipeoutThreshold (+0x18) below MaxDamage, only for two-wheelers (FUN_002C31D8; with `NonCompetitorAI` +0x5E clear the
 threshold is ×1.8 for them), also writing the model's +8 → +4 = the tune's +0xD0. Each impact also rumbles the pad
 (FUN_0045AB80, impact / 30000 · 255) or calls the car's +0x14 vt+0x24(1). FUN_002D49D8 then applies it: damage +0x24 =
-+0x28 = the new damage; a wreck (unless car +0x15C bit 4) posts the mix events `gOUT` / `nOUT` (local players),
++0x28 = the new damage; a wreck (unless car +0x15C bit 4) records the stats `gOUT` / `nOUT` (local players; see
+below),
 sets car mode bit 2 (FUN_002DD890(car, 2): car +0x15C |= 2), fires the contact effect (car +0x20 vt+0x18 at the
 contact point, y ≥ 0), calls FUN_002D19F8 on the car's audio object (+0xC), rumbles 200 (or the car's +0x14
-vt+0x24(7)) and sets the delay +0x2C = DamageOutDelay (+0x30); a wipeout posts `gWIP` / `nWIP`, sets mode bit 8 and
-the delay = WipeoutDelay (+0x2C). The per-frame FUN_002D4E40 applies a pending forced wreck (+0x45: a result with
+vt+0x24(7)) and sets the delay +0x2C = DamageOutDelay (+0x30); with or without bit 4 the damage +0x24 / +0x28 is
+then set to MaxDamage. FUN_002D19F8 sets the siren's (vehAudio +0x78) byte +0x40 (initialised 0 by the base
+constructor FUN_0044EFA8, cleared by its stop method FUN_0044F1C8; none of the siren's methods read it) and sends audio
+event 0x13 (0x14 with the player index's top bit) through FUN_001A4660 to FUN_001A4C18, whose switch has no case for
+either: the event does nothing in this build. An *explode* result then damages every zone (FUN_002C7818), sets +0x46 =
+1 (the "damaged out" state the explosion warper and FUN_002D4E40 read), the delay = ExplosionDelay (+0x34) and the
+impact object's (vehAudio +0x60) byte +0x2A (FUN_002D1A68); it needs a blast (argument 7), which only the explosion
+pool spawns. A wipeout records `gWIP` / `nWIP`, sets mode bit 8 and the delay = WipeoutDelay (+0x2C).
+
+The `g…` / `n…` keys are game statistics: the recorder DAT_00619DF8 (4 bytes, vtable 0x623880, built by 0x1A7D08 /
+FUN_001A7D80) takes a record from FUN_004BF040(record, key, mode, value 1); its add method (vt+0x24, FUN_001A8190)
+keeps `n` keys only in network play (DAT_00619B00 = 3 or FUN_004B7218) with at least two racers, `g` keys outside
+game modes 3..5 (or when FUN_004BEC38 matches 0x6387BF), `o` keys only online, and combines by the record's mode
+(bits 3..5): 0 adds (FUN_004BF228), 1 keeps the smaller and 2 the larger (FUN_004BF188; a key missing from the
+table at DAT_00619E00 +0xC +0xAC8, FUN_001A7E20, is simply stored), 3 replaces and 4 stores only a missing key
+(FUN_004BF1E8). The wreck records use mode 0 with the integer value 1, so they count wrecks. The two-wheel distance (`gm2W` / `nm2W`,
+vehicle-arcade.md) uses the same recorder. The port keeps no statistics yet (X-13 / S-01). The per-frame FUN_002D4E40 applies a pending forced wreck (+0x45: a result with
 +8 / +9 set), counts +0x1C and the delay +0x2C down by the real frame time (DAT_00618E54) and, when the delay runs out,
 clears +0x46; it then runs the window check FUN_002C7648. What the modes do (FUN_002DDBD8, after the controller's inputs; vehicle-arcade.md
 "Inputs traced later"): mode 2 (wreck) forces brake +0x74 = 1, throttle +0x70 = 0, handbrake +0x78 = 0 and steer
@@ -87,8 +103,8 @@ flags cleared, so the car looks new; +0x2C, +0x46.. cleared, +0x10 / +0x14 / +0x
 other sub-objects reset; unless the car is in fluid (FUN_00263588) its body is rebuilt upright at the same position,
 x = unit(car +0x160 × up), z = x × up, and placed on the ground (FUN_002DD6E8 → FUN_002DD2B8). So a wreck holds the
 car braking for DamageOutDelay, then repairs and rights it where it stopped. FUN_002DD6E8 passes the body matrix
-(body +0x60), so the placement point is its position +0x84 (the port's centre of mass). Who sets +0x46 is still not
-traced.
+(body +0x60), so the placement point is its position +0x84 (the port's centre of mass). +0x46 is set by the explode
+result above.
 
 **A hit** (FUN_002C7958, zone k, amounts a, b): a ×= 0.5, b ×= 0.35; zone k gains (a, b); for k in 9..12 both are
 then scaled by 0x6160F0 / 0x6160F4 (0.5, 0.5); the neighbours gain a fraction (clamped to 1 like every add):

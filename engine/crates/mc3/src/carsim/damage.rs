@@ -63,7 +63,8 @@ impl Health {
     /// code) or argument 7 is set (a blast object, never present in the port), × scale × 0.33333, tripled above 500
     /// when the car is upside down (up.y < −0.7). Above ImpactThreshold it adds to the damage, and an impact above
     /// WeightxferThreshold while leaning ends the lean (V +0x12 = 99); reaching MaxDamage with an impact at or below
-    /// FatalBlow leaves the damage at MaxDamage − 1, a larger one wrecks the car (result byte +9). Returns the impact
+    /// FatalBlow leaves the damage at MaxDamage − 1, a larger one wrecks the car (result byte +9; FUN_002D49D8 sets
+    /// the damage to MaxDamage). Returns the impact
     /// (0 when below the threshold), whether it was the upside-down case (which also calls FUN_002C7620(zones, 4)),
     /// whether the lean is to end and whether the car is wrecked.
     pub fn respond(&mut self, impulse: Vec3, up: Vec3, scale: f32, leaning: bool) -> (f32, bool, bool, bool) {
@@ -87,7 +88,9 @@ impl Health {
             if s <= self.tune.fatal_blow {
                 self.damage = self.tune.max_damage - 1.0;
             } else {
+                // FUN_002D49D8 then sets damage +0x24 / +0x28 = MaxDamage (tune +0x0C).
                 wreck = true;
+                self.damage = self.tune.max_damage;
             }
         }
         (s, flipped, end_lean, wreck)
@@ -297,7 +300,7 @@ mod tests {
         assert_eq!(h.damage, 249999.0);
         // Past FatalBlow at MaxDamage the car is wrecked; the reset repairs it.
         let (_, _, _, wreck) = h.respond(Vec3::new(36000.0, 0.0, 0.0), Vec3::Y, 1.0, false);
-        assert!(wreck && 250000.0 < h.damage);
+        assert!(wreck && h.damage == 250000.0);
         h.reset();
         assert_eq!(h.fraction(), 0.0);
     }
