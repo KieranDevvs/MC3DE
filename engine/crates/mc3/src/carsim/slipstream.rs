@@ -64,6 +64,10 @@ pub struct SlipTune {
     pub far_half: f32,
 }
 
+/// The camera shake the fire starts for the local player (FUN_002E12F0 → FUN_005145E8 → FUN_005194C8: the camFX
+/// `Shake` block): duration +0x34 = 0.5 s and scale +0x38 = 0.78, set by the constructor FUN_002E07B0.
+pub const FIRE_SHAKE: (f32, f32) = (0.5, 0.78);
+
 /// m/s → mph as the game converts (× 2.237).
 pub const MPH: f32 = 2.237;
 

@@ -59,8 +59,7 @@ impl FxBlock {
 
     /// FUN_005194C8(duration, scale, camfx), the `Shake` start (called by the special cameras with their
     /// JoltDuration / JoltAmplitude, 0x515E50): replaces a weaker running shake (Magnitude·scale·timer smaller than
-    /// Magnitude·scale'·duration) with a timed one.
-    #[allow(dead_code)]
+    /// Magnitude·scale'·duration) with a timed one. Also the slipstream turbo's fire (FUN_002E12F0 → FUN_005145E8).
     pub fn start_timed(&mut self, duration: f32, scale: f32) {
         if self.magnitude * self.scale * self.timer < self.magnitude * scale * duration {
             self.timer = duration;
@@ -146,6 +145,7 @@ pub struct CamFx {
     pub blocks: [FxBlock; 3],
 }
 
+pub const SHAKE: usize = 0;
 pub const DRIVING_RUMBLE: usize = 2;
 
 impl CamFx {

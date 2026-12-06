@@ -690,7 +690,8 @@ stored at car +0x184 at 0x50BF7C): +0x04 tune, +0x08 owner, +0x0C player index; 
 - While firing (FUN_002E0CA8): the push as above (mass · a, with the throttle; no gear sign, unlike the nitro); the camera values +0x14 → tune+0x30 at |tune+0x30| / tune+0x28 per second, +0x18 →
   tune+0x34 at |tune+0x34 − 1| / tune+0x28, +0x1C = tune+0x3C (the chase camera adds +0x14 to the FOV and scales its
   distance by +0x18); not firing they return to 0 / 1 at the same rates over tune+0x2C and +0x1C eases to 1 over
-  tune+0x38. Firing (FUN_002E12F0) also starts a camera shake with +0x34 / +0x38, the `HUD_SST_ENGAGE` sound (vehAudio
+  tune+0x38. Firing (FUN_002E12F0) also starts a camera shake with +0x34 / +0x38 (0.5 s, 0.78: FUN_005145E8 →
+  FUN_005194C8 on the camFX `Shake` block, camera.md; ported), the `HUD_SST_ENGAGE` sound (vehAudio
   +0x44 = 1), the stats `gSST` / `nSST` and the rumble (FUN_0045AB80 255, or the car's +0x14 vt+0x24(3)).
 - So **nitrous charges only by drafting another vehicle**; in free roam with no traffic or opponents it never
   becomes available.
@@ -707,6 +708,6 @@ stored at car +0x184 at 0x50BF7C): +0x04 tune, +0x08 owner, +0x0C player index; 
   2160-byte FUN_00566C50 object linked as +0x3C by FUN_002F74B0) +0x828, which drops by 0.1 per frame without a draft.
 - **Ported** (`carsim::slipstream`, `Car::nitro_step`): the player's turbo: drafting the opponents, charge, hold and
   drain, NITRO arbitration with the nitro, the push, and the chase / POV camera FOV and distance values. Not ported:
-  the opponents' own use (the AI's firing is not traced), the camera shake, the slipstream effect on the model, the
+  the opponents' own use (the AI's firing is not traced), the slipstream effect on the model, the
   stats `gSST` / `nSST` and the rumble; the unlock bit is taken as unlocked (X-13).
 

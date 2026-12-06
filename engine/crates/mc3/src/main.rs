@@ -1989,6 +1989,10 @@ impl Game {
             {
                 let k = camfx::driving_rumble_scale(sim.speed, sim.tune.trans.high, rumble, sim.airtime);
                 fx.blocks[camfx::DRIVING_RUMBLE].set_continuous(k);
+                // The slipstream turbo's fire shakes the local player's camera (FUN_005145E8, the `Shake` block).
+                if let Some((d, k)) = car.shake.take() {
+                    fx.blocks[camfx::SHAKE].start_timed(d, k);
+                }
                 let car_pos = world.physics.bodies[car.chassis].translation();
                 match &self.cam_blend {
                     Some((old, left, time)) => {

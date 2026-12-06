@@ -265,8 +265,9 @@ The change stays in the camera's matrix, so a chase camera smooths from it on th
   airtime (car vt+0x38) exceeds 0.1. Skipped when DAT_006199F0 +4 == 3: DAT_006199F0 is the top-level game state
   machine (constructor FUN_001A5180, states 1..8 set by FUN_001A55D0); state 2 runs the game (FUN_001A5700 →
   FUN_001A6798(1)), state 3 is the pause (FUN_001A5918 → FUN_001A6798(0)).
-- `Shake`: FUN_005194C8(duration, scale, camfx) starts a timed shake, replacing a weaker one; only the special
-  cameras call it (0x5145E8 from 0x515E60, with their JoltDuration / JoltAmplitude).
+- `Shake`: FUN_005194C8(duration, scale, camfx) starts a timed shake, replacing a weaker one; called through
+  FUN_005145E8 by the special cameras (0x515E60, with their JoltDuration / JoltAmplitude) and by the slipstream turbo's
+  fire FUN_002E12F0 for the local player (0.5 s, 0.78; ported).
 - `Rumble`: FUN_00519488(camfx, 1, 1.0) from an event handler (0x511214, FUN_005145B8); not in free driving.
 
 Ported as `camfx.rs` (`CamFx::apply`, `driving_rumble_scale`), `ChaseCamera::apply_fx` and, during a transition,

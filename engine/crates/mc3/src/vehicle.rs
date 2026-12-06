@@ -241,6 +241,8 @@ pub struct Car {
     /// Set when the nitro (0) or the slipstream turbo (1) fired: the value its fire writes to vehAudio +0x44
     /// (FUN_002DA940 / FUN_002E12F0), taken by the sound update.
     pub boost_fired: Option<u8>,
+    /// A camera shake the slipstream fire asked for (duration, scale), taken by the camera update.
+    pub shake: Option<(f32, f32)>,
 }
 
 /// Car mode 2 (the wreck) and the damage object's delay +0x2C.
@@ -498,6 +500,7 @@ impl Car {
                 nitro: sim.tune.nitro.clone().map(crate::carsim::nitro::Nitro::new),
                 slipstream: sim.tune.slipstream.clone().map(crate::carsim::slipstream::Slipstream::new),
                 boost_fired: None,
+                shake: None,
                 zones: None,
                 sim: Some(sim),
                 sim_visual,
@@ -559,6 +562,7 @@ impl Car {
             nitro: None,
             slipstream: None,
             boost_fired: None,
+            shake: None,
         })
     }
 
@@ -1140,6 +1144,7 @@ impl Car {
                 s.fire();
                 slip_fired = true;
                 self.boost_fired = Some(1);
+                self.shake = Some(crate::carsim::slipstream::FIRE_SHAKE);
                 log::info!("slipstream turbo: fired");
             }
             let me = body.translation();
