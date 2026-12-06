@@ -170,7 +170,8 @@ stretched to the display.
   mask; then the icon passes (FUN_0027D768 kinds 0..5, FUN_0027E7A8, FUN_0027FED0, FUN_00282A10, FUN_0027F160).
 - Player icon (FUN_0027F160 → FUN_0027F708 → FUN_00283148): an untextured triangle (0, 0, −1.1), (∓0.7, 0, 1.1) in
   the car's frame, scaled by `scale / (zoom·size)` times the map extent so that it is `scale` frame pixels per unit at
-  any zoom (FUN_00240970 scales the matrix columns by width·k and depth·k): first the outline in RacerOutlineColor
+  any zoom (FUN_00240970 scales the matrix columns, each basis row's world x / y / z, by width·k, 0 and depth·k, which the
+  view's size/width and size/depth undo, so the icon is isotropic on screen): first the outline in RacerOutlineColor
   (`map.hudmapsharedalltypes` +0x90) at PlayerTriangleZoom (+0x28, vt+0x88) × RacerIconBkgZoomMultiplier (+0x1C),
   then the icon in PlayerColor (+0x20) at PlayerTriangleZoom; normal blend, not masked.
 - Checkpoint icons (FUN_0027FED0(map, view, player, 0), after the racers and before the player's icon). Ordered

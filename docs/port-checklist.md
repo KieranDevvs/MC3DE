@@ -453,7 +453,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       tables (`strings.rs`: the states load sets 01 / 02 / 04 / 08 into 0x6BE860 per language, strings.md; the
       lookup order across sets is not traced)
 - [ ] GU-57 Local map checkpoint icons (`hud.rs`, U-05): FUN_0027FED0 / FUN_00283048 are traced and ported (hud.md
-      "Checkpoint icons"). Interim: the isotropic scale of GU-56; racer +0 (no icons when set) is the
+      "Checkpoint icons"). Interim: racer +0 (no icons when set) is the
       racer's finished flag (resolved 2026-12-06: set with the finish time +0x0C at 0x3F38F4 / 0x3D1A20 and by the
       time-out FUN_003DE548, as `Racer::finished`); type 13 (tag, drawn only while race +0x12C4 is −1) and type 20 (paint,
       FUN_00282610) draw none; the pulse uses the engine's game clock for the system clock +0x160 (both count
@@ -463,8 +463,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       triangle in the racer's frame). A racer or checkpoint outside the map is moved onto FUN_00286B48's edge, on screen the circle of radius
       MapScreenSize · BorderRadius / TexData.Segment_Witdth around the car (resolved 2026-12-06: map +0x40 / +0x44 are
       MapScreenSize / the zoom, the shared +0xC0 the TexData width, the view record FUN_002854F0 width / 1/depth).
-      Interim: the icon is turned isotropically (the game's FUN_00240970 scales by the map's width
-      and depth separately); cop opponents (path type 3) are drawn only in pursuit (path vt+0x30 = 0x412510, the target +0x218 in states
+      The icon scale is isotropic as ported (resolved 2026-12-06: FUN_00283148 / FUN_002835E8 scale the matrix
+      columns by (W·k, 0, D·k), FUN_00240970, which the view's size/W and size/D undo: k·size on both axes); cop opponents (path type 3) are drawn only in pursuit (path vt+0x30 = 0x412510, the target +0x218 in states
       4..7; then CopColor2 +0x60 through FUN_00283148 at vt+0x84), so the parked cops of GU-63 draw none (ported
       2026-12-06); teams (TeamRed / TeamBlue colours +0x70 / +0x80 by racer +0x40 with DAT_00619B10 +0x24) are not
       distinguished
