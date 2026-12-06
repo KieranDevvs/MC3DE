@@ -3181,7 +3181,6 @@ impl OpponentCar {
                         if let (true, Some(r), Some(s)) = (nav.planned, nav.second_radius, &nav.second) {
                             let d = ((s.pos.0 - pos.x).powi(2) + (s.pos.1 - pos.z).powi(2)).sqrt();
                             brake = Some((d, r));
-                            log::debug!("opponent {} brake: second spline at ({:.0}, {:.0}) d {d:.0} r {r:.1}", self.id, s.pos.0, s.pos.1);
                         }
                         if let Some(mut g) = main {
                             // The side push (FUN_003FB968 → FUN_00409638 / FUN_00409640, then FUN_004092B8): the three

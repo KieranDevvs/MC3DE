@@ -484,14 +484,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       strategies, `spline.rs`) now gives the goal on its arc (2026-12-06), the corridor rebuilt per waypoint list;
       interim: the window's first waypoint (at the car's height) remains the fallback when the plan gives none, the
       plan's look-ahead distances (+0x1C / +0x20, copied into the goal record +0x114 / +0x118 by FUN_0040A018) are not
-      ported (traced 2026-12-06: the corner speed discards their limit and the goal record's +0x20 limit stays at its
-      reset −1, so the racer's speed comes from the heading term alone, as ported; racers still reach the Bucktown
-      corner near (−580, 365) at ~40 m/s under the 0.6 throttle cap), the second spline +0xB04 and its braking cap are ported (FUN_00408FE0 / FUN_005AEA98 / FUN_004092B8 /
-      FUN_005B3C40 / FUN_00404648, `spline::second_start`, `ai_driver::brake_speed`, 2026-12-06), but on the ported
-      corridors the funnel FUN_005A9C28 found no corner in the setup frames checked (its bounds cross on the first step: the build
-      FUN_004097B8 puts the first edge on the funnel's positive-angle side, opponent-ai.md "Second spline" Open), so
-      the second spline does not start (and without a funnel corner the main plan's target arcs stay off), and racers still do not brake for
-      corners; vt+0x90 (FUN_005B0DC0, the no-plan goal) is not ported; the side push from
+      ported (traced 2026-12-06: the corner speed discards their limit; the goal record's +0x20 / +0x24 braking
+      limit comes from the second spline instead, below — with it, opponent 0's Bucktown speeds fall from max 46.3 /
+      p90 43.3 / median 36.3 m/s to 42.7 / 38.9 / 27.7 over the first ~320 s; it now stalls instead after hitting
+      something at 34 m/s at (−162, 402) on the start straight, held at full throttle as the stuck reactions are not
+      ported, untraced), the second spline +0xB04 and its braking cap are ported (FUN_00408FE0 / FUN_005AEA98 / FUN_004092B8 /
+      FUN_005B3C40 / FUN_00404648, `spline::second_start`, `ai_driver::brake_speed`, 2026-12-06), with the corridor's orientation (FUN_005AB120 → FUN_005A9780 / FUN_005A9600: the
+      first edge swapped onto the funnel's side, resolved 2026-12-06; without it the funnel found no corner); vt+0x90 (FUN_005B0DC0, the no-plan goal) is not ported; the side push from
       nearby cars is ported (FUN_003FB968 / FUN_00409640 / FUN_004092B8 / FUN_005B3D50 / corridor vt+0x7C FUN_005B0900,
       `NavView::side_push`, 2026-12-06; FUN_0041D060 = logf: its range reduction uses ln 2, 0x3F317218) (+0x114, whether the last passed waypoint heads the list, is set with +0x118 = the
       dropped waypoint by each advance FUN_00419C30 and cleared by the reset 0x41913C, as ported, resolved 2026-12-06); the

@@ -402,13 +402,17 @@ current reach and is what makes a racer brake for it:
 - Without a main plan (+4 ≠ 1), FUN_0040A3D8 takes the goal from the corridor's vt+0x90 (FUN_005B0DC0: a point and
   direction from the next cells; the decompile is lossy) into the goal record (+0xFC.., +0x108 / +0x110). Not
   ported.
-- Open (GU-54): on the ported Bucktown corridors the funnel (FUN_005A9C28) found no corner in the setup frames checked (opponent 0, 500 frames). Its bounds cross on
-  the first step and the back rays miss (kind 5), so vt+0x78 / vt+0x88 give none and the cap never engages. The
-  funnel narrows only when a corridor's first edge lies on its negative-angle side, (+x for travel along +z). The
-  corridor build FUN_004097B8 (checked instruction by instruction: a = (c.z − d.z, d.x − c.x), the first edge
-  p + w·m with m toward a) puts it on the positive side. FUN_005A8CD0's slots, FUN_005A9830's sign,
-  FUN_005A98A8's rotation and the sinf / cosf pair (0x41C8B0 / 0x41C790) all match the port. Either an input
-  differs from the game (the window's waypoint order or position), or a step between them is not yet understood.
+- Corridor orientation (resolved 2026-12-06). The corridor's vt+0x08 (FUN_005AB120) runs on each new list. It
+  copies the navigator's cells (vt+0x0C of its cell array +4, with the navigator still in a1) and orients them
+  (FUN_005A9780), then sets its cell and frame (vt+0x10).
+  - FUN_005A9600 is true with fewer than two cells, or when n·second(0) ≤ n·first(0), where n = (d.z, −d.x) and
+    d is the first segment's midpoint step.
+  - Otherwise every cell's two edge points swap (FUN_005A8CD0 both sides).
+  - So the first edge lies on n's side (+x for travel along +z), where the funnel (FUN_005A9C28) narrows from.
+    FUN_004097B8 alone builds it on the other side.
+  - Before this was ported, the funnel's bounds crossed on its first step and it found no corner: no second
+    spline, no target arcs. With it, the Bucktown racers' second spline starts at each list, and the cap counts
+    down to each corner (`Corridor::orient`).
 
 **Stuck reactions** (FUN_003FD2A0 / FUN_003FD3F0):
 - The stuck timer +0x164 grows while the vehicle record's powerup holder (+0x44) holds one and none is active:

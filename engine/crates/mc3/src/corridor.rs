@@ -169,8 +169,26 @@ impl Corridor {
             cells[n - 1] = Cell { left: [p[0] - hw * perp[0], p[1] - hw * perp[1]], right: [p[0] + hw * perp[0], p[1] + hw * perp[1]] };
         }
         let mut c = Corridor { cells, dirs: Vec::new(), lens: Vec::new() };
+        c.orient();
         c.refresh();
         c
+    }
+
+    /// FUN_005A9780 (run by the corridor's vt+0x08, FUN_005AB120, when it takes a new list): unless FUN_005A9600
+    /// holds, every cell's two edge points swap. FUN_005A9600 (true with fewer than two cells): with d = the first
+    /// segment's midpoint step and n = (d.z, −d.x), n · second(0) ≤ n · first(0) — the first edge on n's side
+    /// (+x for travel along +z), the side the funnel (FUN_005A9C28) narrows from.
+    fn orient(&mut self) {
+        if self.cells.len() < 2 {
+            return;
+        }
+        let (m0, m1) = (self.cells[0].mid(), self.cells[1].mid());
+        let n = [m1[1] - m0[1], -(m1[0] - m0[0])];
+        if dot(n, self.cells[0].left) < dot(n, self.cells[0].right) {
+            for c in &mut self.cells {
+                std::mem::swap(&mut c.left, &mut c.right);
+            }
+        }
     }
 
     /// FUN_005A8D60 for every segment.
@@ -280,5 +298,15 @@ mod tests {
         assert!(p[0].abs() < 1e-3 && (p[1] + 75.0).abs() < 1e-3);
         assert!(c.contains(0, [0.5, -20.0]));
         assert!(!c.contains(0, [40.0, -20.0]));
+    }
+
+    #[test]
+    fn first_edge_on_the_funnel_side() {
+        // FUN_005A9780 / FUN_005A9600: the first edge ends up on n = (d.z, −d.x)'s side — −x for travel along −z,
+        // +x along +z — whichever side the build put it.
+        let c = Corridor::build(&[wp(0.0, 0.0), wp(0.0, -50.0), wp(0.0, -100.0)]);
+        assert!(c.cells.iter().all(|cell| cell.left[0] < cell.right[0]), "{:?}", c.cells);
+        let c = Corridor::build(&[wp(0.0, 0.0), wp(0.0, 50.0), wp(0.0, 100.0)]);
+        assert!(c.cells.iter().all(|cell| cell.left[0] > cell.right[0]), "{:?}", c.cells);
     }
 }
