@@ -697,6 +697,19 @@ pub struct RaceTimes {
     /// frenzy, `Painted` for paint, else `Drops`; FUN_00278258), the racer's score (+0x40) and race vt+0x104 (frenzy:
     /// the target +0x13E4).
     pub points: Option<(String, i32, i32)>,
+    /// Autocross (type 21): the target, the personal best and the split delta.
+    pub autocross: Option<AutocrossTimes>,
+    /// The string-table texts of `TARGET TIME`, `PERSONAL BEST` and `LAP TIMES` (the ids stand in when missing).
+    pub labels: [String; 3],
+}
+
+/// The autocross values the clock and the lap counter read: race +0x12E0 (the target), +0x12E4 (the personal best)
+/// and the racer's +0x60 (the last split's delta).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AutocrossTimes {
+    pub target: f32,
+    pub personal_best: f32,
+    pub delta: f32,
 }
 
 /// The HUD colour as an element holds it (+0x40): the manager's FUN_00271E30 passes alpha as (a·255 + 1) >> 1 and
@@ -756,12 +769,24 @@ struct RaceText {
     /// The lap counter's last lap +0xA4 and pulse +0xE4.
     lap_last: std::cell::Cell<i32>,
     lap_phase: std::cell::Cell<f32>,
+    /// `lap_counter_views_<players>` (loaded by the setup FUN_0027B5A8; `_1` exists): DescScale +0x10, MainScale +0x14.
+    lap_desc_scale: f32,
+    lap_main_scale: f32,
+    /// `clock.mchudclockshared` RegularColor (DAT_006257C4 +0x10): the autocross clock's labels.
+    clock_regular: [f32; 4],
+    /// The lap counter's autocross state (FUN_0027C7A8): the lap-time history +0xC0..+0xD0, the last lap shown +0xA4
+    /// (set from lap 2 on; the setup's 1 before), the flash value +0xDC and its timer +0xE0.
+    autox_history: std::cell::Cell<[f32; 5]>,
+    autox_last: std::cell::Cell<i32>,
+    autox_flash: std::cell::Cell<(f32, f32)>,
 }
 
 /// The views objects (`<name>_views_<players>`) have no single-player file, so one player keeps the constructor
 /// values: the timer's (FUN_0028EA78) scale 1.0; the clock's (FUN_00274FA8) DescScale 0.45, MainScale 1.0; the rank
-/// display's (FUN_002929A0) and lap counter's (FUN_0027CCD8) DescScale 0.5, MainScale 1.0.
+/// display's (FUN_002929A0) DescScale 0.5, MainScale 1.0. The lap counter's constructor (FUN_0027CCD8) has 0.5 / 1.0
+/// too, but `lap_counter_views_1` exists (0.455 / 1.005) and its setup loads it (`RaceText::lap_desc_scale`).
 const TIMER_SCALE: f32 = 1.0;
+const CLOCK_DESC_SCALE: f32 = 0.45;
 const CLOCK_MAIN_SCALE: f32 = 1.0;
 const RANK_DESC_SCALE: f32 = 0.5;
 const RANK_MAIN_SCALE: f32 = 1.0;
@@ -798,6 +823,8 @@ impl RaceText {
         let shared = tune("timer.mchudtimershared")?;
         let rank_shared = tune("rankdisplay.hudrankdisplayshared")?;
         let lap_shared = tune("lapcounter.hudlapcountershared")?;
+        let lap_views = Tune::load(dir.join("lap_counter_views_1.hudlapcountersharednumviewports")).ok();
+        let clock_shared = Tune::load(dir.join("clock.mchudclockshared")).ok();
         let c4 = |t: &Tune, k: &str| {
             let v: Vec<f32> = t.get(k).map(|x| x.iter().map(|y| y.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
             [v.first().copied().unwrap_or(1.0), v.get(1).copied().unwrap_or(1.0), v.get(2).copied().unwrap_or(1.0), v.get(3).copied().unwrap_or(1.0)]
@@ -829,6 +856,12 @@ impl RaceText {
             rank_phase: std::cell::Cell::new(-1.0),
             lap_last: std::cell::Cell::new(-1),
             lap_phase: std::cell::Cell::new(0.0),
+            lap_desc_scale: lap_views.as_ref().map_or(LAP_DESC_SCALE, |t| t.f32("DescScale", LAP_DESC_SCALE)),
+            lap_main_scale: lap_views.as_ref().map_or(LAP_MAIN_SCALE, |t| t.f32("MainScale", LAP_MAIN_SCALE)),
+            clock_regular: clock_shared.as_ref().map_or([1.0; 4], |t| c4(t, "RegularColor")),
+            autox_history: std::cell::Cell::new([0.0; 5]),
+            autox_last: std::cell::Cell::new(1),
+            autox_flash: std::cell::Cell::new((0.0, 0.0)),
         })
     }
 
@@ -888,9 +921,28 @@ impl RaceText {
             Self::text(&self.bold, &race_time_text(t, 0.01), self.timer_pos, TIMER_SCALE, text_color(color), TIMER_BOX, sx, sy, out);
             return;
         }
-        // FUN_002745E8: not in timed races nor types 0..3; type 13 (tag) and 21 (autocross: the target time and
-        // personal best) have their own values (GU-58). Otherwise the race clock, or the finish time once finished.
-        if r.race_type <= 3 || r.race_type == 13 || r.race_type == 21 {
+        // FUN_002745E8, autocross (type 21): `TARGET TIME` (RegularColor, DescScale) at the position; with one local
+        // player and a personal best above 0, the target (`%i:%02i:%02i`, the element colour, MainScale), then
+        // `PERSONAL BEST` and the personal best, else the target alone; each line below the last (its measured height).
+        // Both fonts are `spaceout-bold` (FUN_00274480).
+        if r.race_type == 21 {
+            let Some(a) = r.autocross else { return };
+            let (x, mut y) = self.clock_pos;
+            let label = text_color(self.clock_regular);
+            let value = text_color(elem);
+            y += Self::text(&self.bold, &r.labels[0], (x, y), CLOCK_DESC_SCALE, label, CLOCK_BOX, sx, sy, out).1;
+            let mut t = a.target;
+            if 0.0 < a.personal_best {
+                y += Self::text(&self.bold, &race_time_text(a.target, 1e-8), (x, y), CLOCK_MAIN_SCALE, value, CLOCK_BOX, sx, sy, out).1;
+                y += Self::text(&self.bold, &r.labels[1], (x, y), CLOCK_DESC_SCALE, label, CLOCK_BOX, sx, sy, out).1;
+                t = a.personal_best;
+            }
+            Self::text(&self.bold, &race_time_text(t, 1e-8), (x, y), CLOCK_MAIN_SCALE, value, CLOCK_BOX, sx, sy, out);
+            return;
+        }
+        // FUN_002745E8: not in timed races nor types 0..3; type 13 (tag) has its own value (GU-58). Otherwise the race
+        // clock, or the finish time once finished.
+        if r.race_type <= 3 || r.race_type == 13 {
             return;
         }
         let t = r.finished.unwrap_or(r.clock);
@@ -926,15 +978,19 @@ impl RaceText {
     }
 
     /// FUN_0027C7A8 / FUN_0027B860, normal races: shown (+0x9C, FUN_0027B5A8) when the race has more than one lap
-    /// and is not of type 0..3, 10, 11, 15 or 18 (type 21's lap-time list is not ported, GU-60). The lap time (+0xC0:
+    /// and is not of type 0..3, 10, 11, 15 or 18 (type 21 draws its lap-time list, `draw_lap_times`). The lap time (+0xC0:
     /// the race clock − the lap start while unfinished and the clock ≥ 0, the last lap once finished) as
     /// `%c%i:%02i:%02i` with a space sign at the second position + (0, 12) (MainScale, the element colour); `LAP`
     /// (OtherColor, DescScale) at the position; the lap (laps − (remaining − 1) while laps remain, else laps; `%d` in
     /// fe_font_01_pal, the element colour, MainScale + sin(+0xE4) · 0.5 while +0xE4 > 0: a new lap sets it to π, each
     /// draw subtracts PulseRate · dt) below it; ` /%d` (laps, OtherColor, DescScale) at + (OffsetX + the lap's
-    /// measured width, the lap's height + OffsetY). The best-lap flash (+0xDC / +0xE0) is not ported (GU-60).
+    /// measured width, the lap's height + OffsetY). The flash (+0xDC / +0xE0) follows the split delta only autocross writes.
     fn draw_laps(&self, sx: f32, sy: f32, r: &RaceTimes, elem: [f32; 4], dt: f32, out: &mut Vec<Sprite>) {
-        if r.laps <= 1 || matches!(r.race_type, 0..=3 | 10 | 11 | 15 | 18 | 21) {
+        if r.race_type == 21 {
+            self.draw_lap_times(sx, sy, r, elem, dt, out);
+            return;
+        }
+        if r.laps <= 1 || matches!(r.race_type, 0..=3 | 10 | 11 | 15 | 18) {
             return;
         }
         let lap = if 0 < r.laps_left { r.laps - (r.laps_left - 1) } else { r.laps };
@@ -949,20 +1005,122 @@ impl RaceText {
         let (m, s, h) = ((lap_time.abs() / 60.0) as i32, (lap_time.abs() as i32) % 60, ((lap_time.abs() * 100.0) as i32) % 100);
         let (m, s, h) = if 99 < m { (99, 59, 99) } else { (m, s, h) };
         let (x2, y2) = self.lap_second;
-        Self::text(&self.bold, &format!(" {m}:{s:02}:{h:02}"), (x2, y2 + 12.0), LAP_MAIN_SCALE, text_color(elem), LAP_BOX, sx, sy, out);
-        let mut scale = LAP_MAIN_SCALE;
+        Self::text(&self.bold, &format!(" {m}:{s:02}:{h:02}"), (x2, y2 + 12.0), self.lap_main_scale, text_color(elem), LAP_BOX, sx, sy, out);
+        let mut scale = self.lap_main_scale;
         let phase = self.lap_phase.get();
         if 0.0 < phase {
             scale += phase.sin() * 0.5;
             self.lap_phase.set((phase - self.lap_pulse_rate * dt).max(0.0));
         }
         let (x, y) = self.lap_pos;
-        let (_, h_lap) = Self::text(&self.bold, "LAP", (x, y), LAP_DESC_SCALE, text_color(self.lap_other), LAP_BOX, sx, sy, out);
+        let (_, h_lap) = Self::text(&self.bold, "LAP", (x, y), self.lap_desc_scale, text_color(self.lap_other), LAP_BOX, sx, sy, out);
         let number = lap.to_string();
         Self::text(&self.digits, &number, (x, y + h_lap), scale, text_color(elem), LAP_BOX, sx, sy, out);
         let (w_n, h_n) = self.digits.layout_box(&number, 0.0, 0.0, scale, [1.0; 4], LAP_BOX, None);
         let (ox, oy) = self.lap_offset;
-        Self::text(&self.bold, &format!(" /{}", r.laps), (x + ox + w_n, y + h_lap + h_n + oy), LAP_DESC_SCALE, text_color(self.lap_other), LAP_BOX, sx, sy, out);
+        Self::text(&self.bold, &format!(" /{}", r.laps), (x + ox + w_n, y + h_lap + h_n + oy), self.lap_desc_scale, text_color(self.lap_other), LAP_BOX, sx, sy, out);
+    }
+
+    /// The lap counter for autocross (type 21, always shown): the update FUN_0027C7A8 (rows +0xD4 = min(laps, 5); the
+    /// lap shown +0xA0; a new one shifts the history +0xC0.. and starts the pulse +0xE4 = π; unfinished, +0xC0 = the
+    /// clock − the lap start while the flash is off and the clock ≥ 0, +0xC4 = the last lap; finished, +0xC0 = the
+    /// last lap; +0xDC follows the racer's split delta +0x60, a change restarting the 3 s flash +0xE0 unless
+    /// finished, else it runs down by dt) and the draw FUN_0027B860: `LAP TIMES` (OtherColor, DescScale) at the second
+    /// position + (0, 12), then a row per lap (row i: history[lap shown − i − 1], in lap order), green (0.2, 1, 0)
+    /// when at or below the target (or showing the same time, FUN_0035CB18), red (1, 0, 0.2) otherwise, alpha 0.4,
+    /// with p = the pulse / π: the previous lap (or every row once finished) at MainScale · (0.75 + 0.25p) blended
+    /// toward the element colour by p, the running lap at MainScale · (1 − 0.25p) by 1 − p, the rest at 0.75; each as
+    /// ` m:ss:hh` (FUN_0027C3E0). Then the flash (+0xE0 > 0): the delta signed (`+` / `-`, `%c%2i:%02i` under a
+    /// minute), green below 0 / red, alpha × min(+0xE0, 1), at MainScale, one row lower than the last row's height
+    /// (the draw adds it twice).
+    fn draw_lap_times(&self, sx: f32, sy: f32, r: &RaceTimes, elem: [f32; 4], dt: f32, out: &mut Vec<Sprite>) {
+        let Some(a) = r.autocross else { return };
+        let finished = r.finished.is_some();
+        let rows = r.laps.min(5).max(0) as usize;
+        let shown = if 0 < r.laps_left { r.laps - (r.laps_left - 1) } else { r.laps };
+        let mut hist = self.autox_history.get();
+        if shown != self.autox_last.get() {
+            hist.copy_within(0..4, 1);
+            self.lap_phase.set(std::f32::consts::PI);
+        }
+        let (mut flash_v, mut flash_t) = self.autox_flash.get();
+        if 0 <= shown {
+            if finished {
+                hist[0] = r.last_lap;
+            } else {
+                if flash_t <= 0.0 && 0.0 <= r.clock {
+                    hist[0] = r.clock - r.lap_start;
+                }
+                hist[1] = r.last_lap;
+            }
+        }
+        if flash_v != a.delta {
+            flash_v = a.delta;
+            if !finished {
+                flash_t = 3.0;
+            }
+        } else if 0.0 < flash_t {
+            flash_t = (flash_t - dt).max(0.0);
+        }
+        if 2 <= shown {
+            self.autox_last.set(shown);
+        }
+        self.autox_history.set(hist);
+        self.autox_flash.set((flash_v, flash_t));
+        // The draw: the pulse runs down by PulseRate · dt first.
+        let phase = self.lap_phase.get();
+        if 0.0 < phase {
+            self.lap_phase.set((phase - self.lap_pulse_rate * dt).max(0.0));
+        }
+        let p = self.lap_phase.get() / std::f32::consts::PI;
+        let (x, mut y) = (self.lap_second.0, self.lap_second.1 + 12.0);
+        y += Self::text(&self.bold, &r.labels[2], (x, y), self.lap_desc_scale, text_color(self.lap_other), LAP_BOX, sx, sy, out).1;
+        let mut h = 0.0;
+        for i in 0..rows as i32 {
+            let mut idx = shown - i - 1;
+            if r.laps < shown {
+                idx -= 1;
+            }
+            let o = self.lap_other;
+            let (mut color, mut value) = ([o[0], o[1], o[2], 0.4], 0.0);
+            if (0..shown).contains(&idx) {
+                value = hist.get(idx as usize).copied().unwrap_or(0.0);
+                let rgb = if value <= a.target || crate::autocross::same_shown(value, a.target) { [0.2, 1.0, 0.0] } else { [1.0, 0.0, 0.2] };
+                color = [rgb[0], rgb[1], rgb[2], 0.4];
+            }
+            let (f, scale) = if idx == 1 || finished {
+                (p, self.lap_main_scale * (p * 0.25 + 0.75))
+            } else if idx == 0 {
+                (1.0 - p, self.lap_main_scale * (1.0 - p * 0.25))
+            } else {
+                (0.0, self.lap_main_scale * 0.75)
+            };
+            let color = lerp4(color, elem, f);
+            h = Self::text(&self.bold, &lap_time_text(value, false), (x, y), scale, text_color(color), LAP_BOX, sx, sy, out).1;
+            y += h;
+        }
+        if 0.0 < flash_t {
+            let rgb = if flash_v < 0.0 { [0.2, 1.0, 0.0] } else { [1.0, 0.0, 0.2] };
+            let color = [rgb[0], rgb[1], rgb[2], elem[3] * flash_t.min(1.0)];
+            Self::text(&self.bold, &lap_time_text(flash_v, true), (x, y + h), self.lap_main_scale, text_color(color), LAP_BOX, sx, sy, out);
+        }
+    }
+}
+
+/// FUN_0027C3E0's text: |t| as minutes, seconds % 60, hundredths % 100 (99:59:99 from 100 minutes) after a sign
+/// character: a space, or for a signed value `+` / `-`; a signed value under a minute drops the minutes
+/// (`%c%2i:%02i`), else `%c%i:%02i:%02i`.
+pub fn lap_time_text(t: f32, signed: bool) -> String {
+    let a = t.abs();
+    let (mut m, mut s, mut h) = ((a / 60.0) as i32, a as i32 % 60, (a * 100.0) as i32 % 100);
+    if 99 < m {
+        (m, s, h) = (99, 59, 99);
+    }
+    let sign = if !signed { ' ' } else if t < 0.0 { '-' } else { '+' };
+    if m == 0 && signed {
+        format!("{sign}{s:2}:{h:02}")
+    } else {
+        format!("{sign}{m}:{s:02}:{h:02}")
     }
 }
 
@@ -1745,6 +1903,27 @@ impl LocalMap {
 /// these indices; FUN_004B21C0 tests index 6, `sportbike`).
 pub const VEHICLE_CLASSES: [&str; 11] = ["culture", "suv", "performance", "luxury", "muscle", "chopper", "sportbike", "dirtbike", "atv", "copcar", "copbike"];
 
+/// The vehicle table DAT_006E0170 (0x1C per car, count DAT_006E0174): the `Vehicle` blocks' names in
+/// `vehicle.lst` order (read live over PINE 2026-12-06: 94 cars, `vp_eclipse_04` first, `vp_d_tokyo_cop_01` last), the
+/// car indices of FUN_004B2A90.
+pub fn vehicle_names(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut in_vehicle = false;
+    for line in text.lines() {
+        let mut parts = line.split_whitespace();
+        match (parts.next(), parts.next()) {
+            (Some("Vehicle"), None) => in_vehicle = true,
+            (Some("Manufacturer"), None) => in_vehicle = false,
+            (Some("Name"), Some(n)) if in_vehicle => {
+                out.push(n.to_ascii_lowercase());
+                in_vehicle = false;
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 /// `tune/vehicle/vehicle.lst` `Vehicle { Name … Class … }` blocks → vehicle name (lower case) → class index.
 pub fn vehicle_classes(text: &str) -> std::collections::HashMap<String, usize> {
     let mut out = std::collections::HashMap::new();
@@ -1979,6 +2158,14 @@ mod tests {
         let (f, _) = a.at(0.8).unwrap();
         assert!((f - 0.848625 * (1.0 - (0.8 - (0.905685 - 0.309998)) / 0.309998)).abs() < 1e-4);
         assert!(a.at(0.905685).is_none());
+    }
+
+    #[test]
+    fn lap_time_text_follows_fun_0027c3e0() {
+        assert_eq!(lap_time_text(83.456, false), " 1:23:45");
+        assert_eq!(lap_time_text(-0.5, true), "- 0:50");
+        assert_eq!(lap_time_text(12.25, true), "+12:25");
+        assert_eq!(lap_time_text(-61.0, true), "-1:01:00");
     }
 
     #[test]

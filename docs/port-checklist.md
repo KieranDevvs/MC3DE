@@ -425,10 +425,9 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-58 Race timer and clock (`hud.rs` `RaceTimers`, U-05): traced and ported (hud.md "Race timer and clock").
       Resolved 2026-12-06: racer +4 (the time-bonus flag the timer's flash reads) is cleared at the start of each race
       update (FUN_003F4AC0 → FUN_003DD108), a one-frame pulse, which `Racer::bonuses` (each bonus restarts the flash
-      once) reproduces. Interim: the clock's tag (13) and autocross (21) values and
-      labels are not drawn (autocross traced 2026-12-06, race.md "Autocross target time": the target is generated
-      from the `.autox` tables and the session's opponent slots, which need the unported session and the
-      autocross class; tag needs race +0x12DC / +0x12C4 from the unported tag class) (the flash clock adds the race state's step +0x10, FUN_003ECB40: the clock's dt, 0 when
+      once) reproduces. The autocross (21) clock is drawn (2026-12-06: `TARGET TIME`, the target and, with a personal
+      best, `PERSONAL BEST`; the class is ported, GU-67). Interim: the clock's tag (13) value is not drawn (tag needs
+      race +0x12DC / +0x12C4 from the unported tag class) (the flash clock adds the race state's step +0x10, FUN_003ECB40: the clock's dt, 0 when
       paused, as ported 2026-12-06)
 - [ ] GU-61 HUD splashes (`hud.rs` `Splashes`, U-05): the splash manager, animation and image draw are traced (hud.md
       "Splashes") and the countdown images (3 / 2 / 1 / GO) ported. Interim: the channel is replayed from the
@@ -449,6 +448,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       All 30 splashes are mapped with their queuers; the other text splashes wait on features not ported (cop race
       type 16 for 5..7, elimination 27, career race challenges 22 / 28, hookman 14 / 16 / 17, flags 18..20 / 25 / 26,
       pickups 21, collectables 29, finished 11..13, target time 4) and the translated-text class is not drawn
+- [ ] GU-67 Autocross races (`mc3::autocross`, G-02): traced and ported 2026-12-06 (race.md "Autocross": no
+      opponents, the `.autox` tables, six slots with random cars, the target from the player's car's rows and the
+      weather, splits and deltas, the best splits, the won flag from the best lap, no result splash; the HUD's
+      `TARGET TIME` clock and `LAP TIMES` list with the split flash). Checked headless on
+      `atl_autox_easy_uptown_race01` (Lancer, midnight clear): no opponent, target 23.47 s (inside the Lancer's rows
+      22.13..24.63 × 1.05 ± the jitter), the list and the clock drawn; no lap was driven (the scripted runs hit walls), so
+      the splits, flash and finish are covered by unit tests only. Interim: the slots are the arcade session's (car
+      −1, skill flag clear; the career's slot records, FUN_004CD2B0, need the career, X-13); the personal best is 0
+      (no profile store, S-01); the simulation stream DAT_006D5550 is at the engine's state, not the game's, when the
+      slots are drawn; the results ranking of the slots (+0x15D0 places) and the results object (vt+0xF8) wait on the
+      results screen; the non-local racers' 599 / 600 finishes need several players
 - [ ] GU-66 Frenzy races (`mc3::frenzy`, G-02): traced and ported (race.md "Frenzy": the full-throttle override,
       the forced nitro every 15 s, the traffic passes in the grid window, the score / target 100, the timed end, the
       density ramp, the finish splash, the drop counter `Points` score/target). Checked headless on
@@ -540,8 +550,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       outside that range are 0x1FFB84 / 0x3AB900 / 0x4AD70C (constructors) and 0x5779D0 (a front-end state), and the
       cop path (FUN_00411570, FUN_00412310, FUN_004113C0, FUN_00412510, FUN_004124D0) sets nothing on the target, so
       no single-player writer exists — the flag is likely the network modes') is taken as never set and every racer as in the race; the team / score types get place 1 for everyone; the
-      racer count is 1 + the opponents not of class 9 (`copcar`, FUN_003D8A88); the destroy (17) rank and the autocross (21) lap list and best-lap flash (+0xDC / +0xE0, the split delta written
-      only by the autocross class) are not drawn; the lap counter's "Final Lap" / "Best Lap:" messages (splash 15)
+      racer count is 1 + the opponents not of class 9 (`copcar`, FUN_003D8A88); the destroy (17) rank is not drawn (the
+      autocross (21) lap list and its split flash are drawn since 2026-12-06, and the lap counter takes its scales from
+      `lap_counter_views_1`, 0.455 / 1.005); the lap counter's "Final Lap" / "Best Lap:" messages (splash 15)
       are ported (2026-12-06); the labels and result messages come from the merged English `_pal` string
       tables (`strings.rs`: the states load sets 01 / 02 / 04 / 08 into 0x6BE860 per language, strings.md; the
       lookup order across sets does not matter: one hash container per language, and the 1,365 ids shared
@@ -1720,7 +1731,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (AI-05), the roam race class's own vtable behaviour)
 - [ ] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,
       side quests, capture the flag (and any others found in F-70; the race classes by type are mapped, race.md
-      "Race classes"; frenzy is traced and ported, race.md "Frenzy", `mc3::frenzy`, 2026-12-06, GU-66); includes the start countdown with the cars'
+      "Race classes"; frenzy is traced and ported, race.md "Frenzy", `mc3::frenzy`, 2026-12-06, GU-66; autocross too,
+      race.md "Autocross", `mc3::autocross`, 2026-12-06, GU-67); includes the start countdown with the cars'
       race starts rewriting reset point 0 (FUN_003D3A68 / FUN_003D49D0 / FUN_003DFA68, GU-19); the pre-race burnout mode (car +0x15C bit 0, FUN_002DDBD8 ramping car +0x150 by car-tune +0xAC · dt;
       vehicle-arcade.md §2.1 / §5); the arcade branches that read it are ported (A1 burnout yaw, G burnout wobble and
       the A2 / A3 / C / F burnout gates, `Arcade::burnout`), so only the mode and countdown that write car +0x150

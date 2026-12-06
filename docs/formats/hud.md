@@ -395,7 +395,19 @@ Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (
   (FUN_00272C58). Text reaches the screen in frame pixels (FUN_0052B1E8 adds DAT_0070E5B8 = 2048 − W/2, FUN_00528F50,
   as the sprite path FUN_0052A6B8), but through the element's text box, which right-aligns it: see "HUD text boxes".
   With FUN_0027C9F8's box (width 200, right) the `LAP` text at +0x10 = 89 − 152 ends at x 137. Ported (`hud.rs`
-  `RaceText`): the lap time, `LAP`, the lap and ` /laps`; not the best-lap flash (+0xDC / +0xE0) or type 21's list.
+  `RaceText`): the lap time, `LAP`, the lap and ` /laps`, and type 21's `LAP TIMES` list with the split flash
+  (2026-12-06, `RaceText::draw_lap_times`). The views file is loaded by the setup FUN_0027B5A8 as
+  `lap_counter_views_%d` with the player count (4 for 3), and `lap_counter_views_1` exists (DescScale 0.455,
+  MainScale 1.005), so the single-player lap counter uses those, not the constructor's 0.5 / 1.0.
+- Type 21 exactly (FUN_0027B860 / FUN_0027C3E0, traced 2026-12-06): `LAP TIMES` (OtherColor, DescScale) at (+0xA8,
+  +0xAC + 12), then +0xD4 rows: row i shows history[shown − i − 1] (lap order; an index outside 0..shown draws 0 in
+  OtherColor at alpha 0.4), green (0.2, 1, 0) when at or below the target or showing the same time, else red (1, 0,
+  0.2), alpha 0.4; with p = +0xE4 / π, the previous lap (index 1, or every row once finished) at MainScale · (0.75 +
+  0.25p) blended toward the element colour by p, the running lap (index 0) at MainScale · (1 − 0.25p) by 1 − p, the
+  rest at MainScale · 0.75. FUN_0027C3E0(t, alpha, scale, …, signed, colour): `%c%i:%02i:%02i` of |t| (99:59:99 cap)
+  with a space, or `+` / `-` when signed (`%c%2i:%02i` under a minute), in the given colour (signed: green below 0,
+  red otherwise) with alpha × the alpha argument; it returns the measured height. The flash (+0xE0 > 0) follows the
+  rows at their last height counted twice, signed, alpha min(+0xE0, 1), MainScale.
 
 ## Splashes (splash manager `splashscrmgr`, HUD manager +0x50)
 
@@ -575,6 +587,9 @@ FUN_002927D8 (140, right), lap counter FUN_0027C9F8 (200, right). Ported in `fon
   the race clock (race state +0xC), or the racer's finish time (+0xC) once racer +0 is set, 0:00:00 below 1e−8, in
   the element colour at MainScale. Type 13 shows race +0x12DC − the clock while race +0x12C4 is −1 (else −clock),
   hidden at ≤ 0; type 21 shows `TARGET TIME` (race +0x12E0) and, when FUN_004B7138() = 1, `PERSONAL BEST`
-  (+0x12E4), labels in the clock shared RegularColor at DescScale. Ported (`hud.rs` `RaceTimers`), but types 13
-  and 21 (GU-58).
+  (+0x12E4), labels in the clock shared RegularColor at DescScale. Exactly (FUN_002745E8, traced 2026-12-06): both
+  fonts `spaceout-bold` (FUN_00274480); `TARGET TIME` (RegularColor of `clock.mchudclockshared`, DescScale) at the
+  position, then, when the personal best is above 0, the target (element colour, MainScale), `PERSONAL BEST` and the
+  personal best, else the target, each line below the last by its measured height (the box centred, as the clock's).
+  Ported (`hud.rs` `RaceTimers`), but type 13 (GU-58).
 

@@ -28,6 +28,7 @@ mod avoid;
 mod ai_route;
 mod cop;
 mod frenzy;
+mod autocross;
 mod corridor;
 mod audio_mix;
 mod camera;
@@ -353,7 +354,7 @@ fn garage_position(tune_dir: Option<&str>, city: &str) -> Option<Vec3> {
 /// there (GU-19). Without a reset file: the garage position of the career HUD map tune or the city centre, heading 0.
 /// When nothing is under the point, the nearest ground in a 64-point spiral out to 320 m is used.
 /// A `.rac` by path, or by file name (with or without `.rac`) anywhere under `<tune>/race`.
-fn load_race(tune: &std::path::Path, name: &str) -> Result<mc3_assets::race::Race> {
+fn load_race(tune: &std::path::Path, name: &str) -> Result<(mc3_assets::race::Race, std::path::PathBuf)> {
     let direct = std::path::Path::new(name);
     let path = if direct.is_file() {
         direct.to_path_buf()
@@ -374,7 +375,7 @@ fn load_race(tune: &std::path::Path, name: &str) -> Result<mc3_assets::race::Rac
         found.with_context(|| format!("race {name} not found under {}", tune.join("race").display()))?
     };
     let text = String::from_utf8_lossy(&std::fs::read(&path)?).into_owned();
-    mc3_assets::race::parse(&text).with_context(|| path.display().to_string())
+    Ok((mc3_assets::race::parse(&text).with_context(|| path.display().to_string())?, path))
 }
 
 /// `race_start`: a race's rewrite of reset point 0 (FUN_003D49D0: `PlayerPosDir`).
@@ -530,6 +531,8 @@ struct Game {
     /// A frenzy race's state (type 18, `frenzy`) and the car's position one race update ago (its physics instance's,
     /// car +0x68 → +0x44, for the pass test).
     frenzy: Option<frenzy::Frenzy>,
+    /// An autocross race's state (type 21, `autocross`).
+    autocross: Option<autocross::Autocross>,
     frenzy_prev: Option<Vec3>,
     /// The opponents' last `PreRace` call this frame (FUN_002D0170 from FUN_004031D0 / FUN_00403450), for the sound.
     pre_race_audio: Option<bool>,
@@ -699,6 +702,7 @@ impl Game {
             cop_wanted: cop::Wanted::default(),
             cop_immune: Vec::new(),
             frenzy: None,
+            autocross: None,
             frenzy_prev: None,
             pre_race_audio: None,
             places: Vec::new(),
@@ -781,7 +785,10 @@ impl Game {
             last_view_proj: None,
         };
         let tune_root = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
-        let race = args.race.as_deref().map(|r| load_race(&tune_root, r)).transpose()?;
+        let (race, race_path) = match args.race.as_deref().map(|r| load_race(&tune_root, r)).transpose()? {
+            Some((r, p)) => (Some(r), Some(p)),
+            None => (None, None),
+        };
         let race_start = race.as_ref().and_then(|r| r.start()).map(|(position, heading)| mc3_assets::reset::ResetPoint { position, heading, name: String::new() });
         if let (Some(race), None) = (&race, &args.cutscene) {
             // FUN_003DF450 → FUN_0026CC48: the intro picked for the racer count (FUN_003D8A88), loaded from its
@@ -878,6 +885,24 @@ impl Game {
         }
         game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, camera_length, intro_length)));
         game.frenzy = game.race.as_ref().filter(|(p, _)| p.race_type == 18).map(|_| frenzy::Frenzy::new());
+        // Autocross (type 21): the loader FUN_003F1CC0 reads `<race>.autox` beside the `.rac` and draws the slots'
+        // cars (FUN_003F2B88); the set-up vt+0xEC (FUN_003F20F0 → FUN_003F2D28) the slots' times and the target, from
+        // the player's car (the session car) and the weather (session +8, rain 2); the start vt+0x30 (FUN_003F23A8)
+        // clears the splits.
+        game.autocross = game.race.as_ref().filter(|(p, _)| p.race_type == 21).map(|(p, _)| {
+            let names = std::fs::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_names(&t)).unwrap_or_default();
+            let n = p.checkpoints.len();
+            let text = race_path.as_ref().and_then(|rp| std::fs::read_to_string(rp.with_extension("autox")).map_err(|e| log::warn!("autocross {}: {e}", rp.display())).ok()).unwrap_or_default();
+            let rows = autocross::parse_autox(&text, &names, n);
+            let mut rand = engine_sound::Lcg::default();
+            let mut a = autocross::Autocross::new(n, names.len(), &mut rand);
+            let car = args.car.as_deref().map(sound::vp_name).and_then(|vp| names.iter().position(|c| c.eq_ignore_ascii_case(&vp)));
+            let rainy = game.variant.as_ref().is_some_and(|v| v.2 == "rainy");
+            a.set_target(&rows, car, rainy, &mut rand);
+            a.reset();
+            log::info!("autocross: target {:.2} s (slot {:?}), {} splits", a.target, a.target_slot, n);
+            a
+        });
         game.splashes.clear();
         game.lap_text = (1, -1.0);
         game.hide_countdown = race.as_ref().is_some_and(|r| r.dont_show_countdown);
@@ -1141,7 +1166,9 @@ impl Game {
             // The race's opponents (`.rac` `Opponent { CarType, PosDir … }`), placed like the player through the reset
             // placement (FUN_0051B618 / FUN_0051B718, race.md): their own models and car sims. Their driving AI (AI-03) is
             // not ported, so they hold the brake (GU-54).
-            if let Some(r) = &race {
+            // FUN_003D6E88: the race's opponent count (+0x18) is 0 for autocross (type 0x15), so none of its
+            // `Opponent` records spawns.
+            if let Some(r) = race.as_ref().filter(|r| !r.race_type.eq_ignore_ascii_case("autocross")) {
                 let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
                 if let Some(assets) = game.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent()) {
                     match mc3_assets::roadgraph::RoadGraph::load(assets.join("city").join(&city).join(format!("{city}_city.aib"))) {
@@ -1878,7 +1905,27 @@ impl Game {
             // The race update (vtable +0x40, with the checkpoint tests) runs every unpaused frame in every race state
             // (FUN_003EAFA0).
             let p = world.physics.bodies[car.chassis].translation();
+            // Autocross: FUN_003F26C8 (race vt+0x3C) before the update records the split of the checkpoint passed
+            // last (the lap handler resets the count in the same update, so the lap's last split is never recorded).
+            if let Some(a) = &mut self.autocross {
+                a.record_split(progress.racer.passed, progress.racer.last_pass, progress.racer.lap_start);
+            }
             let mut events = progress.update(clock.time, p);
+            // Its lap handler FUN_003F24C0 (the best splits) and, at the finish, vt+0x140 FUN_003F29D0: won when no
+            // slot's last split beats the best lap, and the finish time (+0x0C) becomes the best lap.
+            if let Some(a) = &mut self.autocross {
+                for e in &events {
+                    if let race::Event::Lap(_) | race::Event::Finished(_) = e {
+                        a.lap(progress.racer.best_lap);
+                    }
+                    if let race::Event::Finished(_) = e {
+                        let place = a.place(progress.racer.best_lap);
+                        progress.won = Some(place == 1);
+                        progress.racer.finished = Some(progress.racer.best_lap);
+                        log::info!("autocross: best lap {:.2} s against the target {:.2} s: place {place}", progress.racer.best_lap, a.target);
+                    }
+                }
+            }
             // Frenzy's race update FUN_003F78D0 → FUN_003F7A48 for the unfinished player: the traffic passes in the
             // car's grid window, the target, and the forced nitro every 15 s (FUN_003F8510).
             if let Some(f) = &mut self.frenzy {
@@ -1969,7 +2016,11 @@ impl Game {
                     // Frenzy's finish (FUN_003F8118, also from the time-out FUN_003DE548) shows FUN_003F8200 instead:
                     // time left ≤ 0 → 10 `hud_time_up`; won → 9 `hud_you_win` (a tie, 9 `hud_tie`, needs several
                     // players); else 10 `hud_you_lose`.
-                    let (index, text) = if progress.race_type == 18 {
+                    // Autocross: its loader FUN_003F1CC0 sets race +0x12D1 (FUN_003F5808), which skips both the won and
+                    // the place splashes (the time-up, elimination and arrested ones cannot occur there).
+                    let (index, text) = if progress.race_type == 21 {
+                        (0, String::new())
+                    } else if progress.race_type == 18 {
                         if progress.racer.time_left <= 0.0 {
                             (10, self.strings.get("hud_time_up").to_owned())
                         } else if won {
@@ -1988,7 +2039,9 @@ impl Game {
                             n => (10, strings::format_int(self.strings.get("rw_gre4_pl"), n)),
                         }
                     };
-                    self.splashes.push(hud::SplashEvent { index, at: self.clock, text });
+                    if index != 0 {
+                        self.splashes.push(hud::SplashEvent { index, at: self.clock, text });
+                    }
                     let steer = car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
                     car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
                     clock.finish();
@@ -3144,6 +3197,8 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
         lap_start: p.racer.lap_start,
         last_lap: p.racer.last_lap,
         points: game.frenzy.as_ref().map(|f| (game.strings.get("Points").to_owned(), f.score, f.target)),
+        autocross: game.autocross.as_ref().map(|a| hud::AutocrossTimes { target: a.target, personal_best: a.personal_best, delta: a.delta }),
+        labels: ["TARGET TIME", "PERSONAL BEST", "LAP TIMES"].map(|id| game.strings.get(id).to_owned()),
     });
     input.splashes = game.splashes.clone();
     // The rear-view mirror (FUN_00292E30): shown unless the player's mirror option (options +0x298, reset to 2 by

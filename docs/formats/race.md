@@ -347,8 +347,27 @@ FUN_005509B8. Storage: world +0x12F0, 0xA0 bytes per car (DAT_006E0174 cars), fi
 +0x50, up to 20 floats each, all preset to 120.0. When a level-100 line has fewer values than `count` and its last
 value is not 120, the first 0x50 bytes are copied over the second set before the remaining values are filled.
 
-**Autocross target time and personal best (traced 2026-12-06, not ported; GU-58).** The autocross class (vtable
-0x630628, constructor FUN_003F1B28) starts with target time +0x12E0 = 999.0 and personal best +0x12E4 = 0.
+**Autocross (type 21; traced and ported 2026-12-06, `mc3::autocross`, GU-67).** The autocross class (vtable
+0x630628, constructor FUN_003F1B28 on the checkpoint base) starts with target time +0x12E0 = 999.0 and personal best
++0x12E4 = 0. Its own slots against the base 0x630770: +0x30 FUN_003F23A8 (start), +0x3C FUN_003F26C8 (splits and the
+slots' ranking, every unpaused frame before the update), +0x40 FUN_003F2980 (the base update), +0x54 FUN_003F1CC0
+(the `.rac` loader + `.autox`), +0x5C / +0x60 the racer list +0x15D0 / its count (slots + local players), +0xEC
+FUN_003F20F0 (set-up at load, FUN_001A9C38), +0xF0 none, +0xF8 the results object (vtable 0x6308B8), +0x138 the lap
+FUN_003F24C0, +0x140 the won flag FUN_003F29D0.
+- No opponents: the `.rac` opponent parser FUN_003D6E88 sets the race's opponent count +0x18 = 0 for type 0x15, so
+  the `Opponent` records (one per shipped autocross race) never spawn and FUN_003D8A88 counts the player alone.
+- Loader FUN_003F1CC0: FUN_003D36E8 (the base `.rac` read), then race +0x12D1 = 1 (FUN_003F5808: no won / place
+  result splash, FUN_003F4D10), the tables (each car's first `+0x24` entries of both sets = 120.0), the slots
+  FUN_003F2B88, and `tune/race/<race>.autox` (0x661C20 `tune/race/%s`, extension `autox`): see `.autox` above for the
+  line format. A short level-100 line (fewer values than its count) whose first set's entry count − 1 is not 120
+  gets the first set copied over the second after its values are read; the entries still missing are then 180.0
+  (the first set from the first missing index, the second one index lower, never index 0).
+- Slots FUN_003F2B88: count +0x12F4 = min(session +0x40, 8); +0x40 is FUN_0034B3A8's: 6 for a single-player session of
+  type 0x15 (3 / 4 / 5 for the networked ones). Each slot's car is the session slot's (FUN_004BE838: +0x274 +
+  0x2C·j), or rand() % the car count on the simulation stream DAT_006D5550 when −1, which every arcade slot is
+  (FUN_0034B510 clears all eight: car −1, flag 0, name, skill 0; the career fills them from its race record,
+  FUN_004CD2B0). The slot's name is the car table name through the string table (`%s`, 0x661AED). The vehicle
+  table DAT_006E0170 is `vehicle.lst`'s `Vehicle` blocks in order (94 cars, read live 2026-12-06).
 - FUN_003F23A8 (reset): in a single-player session (DAT_00619B00 = 1, DAT_0061B1E0 +0x28 = 1) +0x12E4 = the
   profile value under key format 0x661C33 with the race id +0x12B4 (vt+0x34 has / vt+0x30 get), else 0; the split
   lists +0x1398.. (8 × 20 floats, 0x50 apart) are reset to −1.
@@ -368,8 +387,23 @@ value is not 120, the first 0x50 bytes are copied over the second set before the
   updates the best lap (+0x24) and, when it beats the stored splits or FUN_0035CB18 holds, copies the current
   splits into +0x12FC (outside session type 2). The personal best +0x12E4 takes a lap below it in a one-player
   race.
-- Open: the session's opponent slots are filled by the frontend (not ported), and the race's +0x12F4 (slot count)
-  writer is not traced.
+- The set-up FUN_003F20F0 (vt+0xEC): every non-local racer finished with 600.0; the splits +0x134C.. and the best
+  splits +0x12FC.. 599.0; FUN_003F2D28; the racer list +0x15D0 = the local players' records, then one 0x60-byte record
+  per slot with best lap (+0x24) and finish (+0x0C) = its last split and its name. In FUN_003F2D28 the slot's car
+  comes from FUN_004BE838 again, still −1 in arcade, so FUN_004AF820 resolves the session's car name +0x120: every
+  slot draws its times from the **player's** car's rows (the random cars only name them). The session's +8 is the
+  weather (`.rinf` reader; the arcade record byte +0x0C in FUN_004BE370), so s = 1.1 in rain.
+- Start FUN_003F23A8 (vt+0x30, after the set-up): the personal best from the profile (`r:TI` + the race id), else 0,
+  and the splits −1.
+- FUN_003F26C8 also gives every racer of +0x15D0 its results place (1 + the racers with a smaller +0x24, ties per
+  FUN_0035CB18 for earlier entries) and then runs the base FUN_003F32C0, whose live place FUN_003DBD20 rewrites the
+  local players' (1 for one player); the rank display skips type 21.
+- Won FUN_003F29D0 (vt+0x140, at the finish): place 1 + the slots whose last split is below the racer's best lap
+  (not counting one FUN_0035CB18 shows the same); every slot record is marked finished; the racer's finish time
+  +0x0C = its best lap; won at place 1 (+0xF5 already set: won).
+- HUD: the clock shows `TARGET TIME` and the target, or with a personal best above 0 (one local player) the target,
+  `PERSONAL BEST` and the personal best; the lap counter shows `LAP TIMES` and the lap-time list with the split
+  flash (hud.md).
 
 ## `.reset` (FUN_003D59E0, `tune/city/<city>.reset`)
 

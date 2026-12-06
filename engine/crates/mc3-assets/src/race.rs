@@ -455,9 +455,13 @@ pub fn parse(text: &str) -> Result<Race> {
 }
 
 /// FUN_003D8A88 in a one-player game: the joined local players (DAT_00619B10 +0x4C = 1 from the front end's
-/// FUN_00321778; the player's byte +0x13A, 1 there, is cleared by press start FUN_001B2480) plus each opponent whose
-/// car is not of vehicle class 9 (`copcar`) or is unknown.
+/// FUN_00321778; the player's byte +0x13A, 1 there, is cleared by press start FUN_001B2480) plus each of the race's
+/// +0x18 opponents whose car is not of vehicle class 9 (`copcar`) or is unknown. The opponent parser FUN_003D6E88
+/// sets +0x18 = 0 for autocross, so those races count the player alone.
 pub fn racer_count(race: &Race, class_of: impl Fn(&str) -> Option<usize>) -> i32 {
+    if race.race_type.eq_ignore_ascii_case("autocross") {
+        return 1;
+    }
     1 + race.opponents.iter().filter(|o| class_of(&o.car.to_ascii_lowercase()) != Some(9)).count() as i32
 }
 
