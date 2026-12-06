@@ -539,8 +539,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       MapScreenSize / the zoom, the shared +0xC0 the TexData width, the view record FUN_002854F0 width / 1/depth).
       The icon scale is isotropic as ported (resolved 2026-12-06: FUN_00283148 / FUN_002835E8 scale the matrix
       columns by (W·k, 0, D·k), FUN_00240970, which the view's size/W and size/D undo: k·size on both axes); cop opponents (path type 3) are drawn only in pursuit (path vt+0x30 = 0x412510, the target +0x218 in states
-      4..7; then CopColor2 +0x60 through FUN_00283148 at vt+0x84), so the parked cops of GU-63 draw none (ported
-      2026-12-06); teams (TeamRed / TeamBlue colours +0x70 / +0x80 by racer +0x40 with DAT_00619B10 +0x24) are not
+      4..7; then FUN_00283148 straight from the car's matrix at TriangleZoom (vt+0x84) in CopColor2 +0x60: no outline and
+      not moved onto the map's edge, unlike the racers' FUN_0027F708(…, 0, 1, 0) clamped path), so watching cops draw
+      none (ported 2026-12-06, the pursuit icon too); teams (TeamRed / TeamBlue colours +0x70 / +0x80 by racer +0x40 with DAT_00619B10 +0x24) are not
       distinguished
 - [ ] GU-54 Opponent racers (`main.rs`, `ai_driver.rs`, AI-03): the `.rac` opponents spawn through the traced reset
       placement; the AI driver (FUN_00417300 / FUN_00417C10), corner speed (FUN_00404778), curve (FUN_00418870),
