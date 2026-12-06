@@ -1188,7 +1188,12 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       per-car `ds_/ms_/ps_/vs_` cards) — format identified (Flash/SWF-like?) and rendered
       (finding: each pack is a serialised object-graph image (same layout as other `.pck`, stage 640x480 in the root)
       of a converted Flash movie (`bg_main.swf`, `pause.swf`, … named in the executable) with ActionScript names and
-      UI strings; there is no embedded SWF, so the game runs its own Flash player over these objects (X-15))
+      UI strings; there is no embedded SWF, so the game runs its own Flash player over these objects (X-15);
+      2026-12-06: the object model is traced from the fixups FUN_0020B860 / FUN_0020EBE0 / FUN_00213320
+      (docs/formats/flash.md: the root with its stage, frame rate and character table, eight character kinds —
+      shape, sprite, button-like, bitmap, font, static text, edit text — and five frame-record kinds — place object,
+      place with clip actions, remove, do action — with their vtables and pointer layouts, checked over the
+      packs). Open: the shape / place-object field encodings, the ActionScript interpreter and the draw path)
 - [ ] F-91 `.ui` (1,116) screen definitions
 - [x] F-92 HUD component tunes (`.hud*`, `.mchud*`: speedometer, map, lap counter, rank, nitro, gear, damage,
       rear-view mirror, splash texts) incl. split-screen `*sharednumviewports` variants: every type's registration
@@ -1267,7 +1272,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the HUD sounds;
       nitrous / slipstream: vehicle-physics.md "Nitrous"; two-wheel driving: the ported arcade lean)
 - [ ] X-11 AI: opponent driving (racing line, rubber-banding, catch-up), traffic, cops/pursuit, peds
-- [ ] X-12 Race logic: checkpoints, laps, positions, finish, resets, wrong-way, out-of-bounds (started: the random-race
+- [x] X-12 Race logic: checkpoints, laps, positions, finish, resets, wrong-way, out-of-bounds (started: the random-race
       checkpoint generator FUN_003167B0 is traced and ported (`RoadGraph::random_race`, race.md "Random races"); every
       shipped `.rac` is read by `mc3_assets::race` (block tree, header, player start, checkpoints, opponents, cutscene
       list) and `--race NAME` starts the player at `PlayerPosDir` (reset point 0, heading atan2(−dx, −dz)) and plays
@@ -1285,10 +1290,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       2026-12-06), not ported with those classes; MC3 has no wrong-way warning
       (no string, HUD element or test in the executable, 2026-12-06); out-of-bounds: the AI racers respawn below the
       routing grid's min y − 10 (FUN_00403450, ported), the player code has no such test; the racer finish FUN_003F4D10 is
-      ported for the player: the finish mode (vehicle-arcade.md) and race state 6)
+      ported for the player: the finish mode (vehicle-arcade.md) and race state 6; closed 2026-12-06: the class lap
+      overrides of the shipped race types are ported with their classes (frenzy GU-66, autocross GU-67), and
+      last_man_out (FUN_003F8728) has no shipped race; the remaining race classes are tracked by G-02)
 - [ ] X-13 Career/progression state machine, unlock conditions, money/rewards
 - [ ] X-14 Garage/customisation logic and pricing
-- [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted)
+- [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted) (started 2026-12-06: the packs are loaded in place
+      and fixed up by FUN_0020B840 / FUN_0020B860, the player's code at about 0x205000..0x214000; object model in
+      docs/formats/flash.md)
 - [ ] X-16 HUD drawing and mini-map/GPS route planning (started: the road-graph route planner FUN_00505B48 is traced
       and ported (`RoadGraph::plan_route`, roadgraph.md "Route planning"), but its callers are the AI (opponent
       routes, a player-chasing route) and the world load, not the HUD; the PS2 HUD draws no GPS route at all, only
