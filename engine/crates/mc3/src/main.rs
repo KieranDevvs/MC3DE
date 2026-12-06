@@ -493,6 +493,11 @@ struct Game {
     /// Player +0x284: the look-back slow motion (`tune/vehicle/lookback.timewarper`, FUN_0051C100), started while
     /// looking back in a jump (FUN_00515C80) and stopped on landing or release.
     lookback_warp: Option<(ability::TimeWarper, ability::WarpTune)>,
+    /// The opponent the player drafted last step (its slipstream +0x48), for the trails' visibility.
+    player_leader: Option<usize>,
+    /// The slipstream trails' layer (`fx_ssttrail_smoke`, additive) and texture.
+    trail_layer: Option<mc3_render::DynLayerId>,
+    trail_texture: Option<(u32, u32, Vec<u8>)>,
     /// The player's camera effects (`tune/camera/default.camfx`, K-02).
     camfx: Option<camfx::CamFx>,
     saved_chase: Option<ChaseCamera>,
@@ -649,6 +654,9 @@ impl Game {
             pov_tune: None,
             reverse_tune: None,
             lookback_warp: None,
+            player_leader: None,
+            trail_layer: None,
+            trail_texture: None,
             camfx: None,
             saved_chase: None,
             looking_back: false,
@@ -967,6 +975,17 @@ impl Game {
                 }
                 Ok(None) => {}
                 Err(e) => log::warn!("neon: {e:#}"),
+            }
+            // The slipstream trail's texture (FUN_002ED250: `fx_ssttrail_smoke`, the exhaust object's +0x10).
+            let trail_png = assets.parent().map(|p| p.join("png").join("texture").join("fx_ssttrail_smoke.png"));
+            match trail_png.as_ref().map(image::open) {
+                Some(Ok(img)) => {
+                    let img = img.to_rgba8();
+                    game.trail_texture = Some((img.width(), img.height(), img.into_raw()));
+                    game.layers_dirty = true;
+                }
+                Some(Err(e)) => log::warn!("slipstream trail texture: {e}"),
+                None => {}
             }
             // The exhaust effect's nitro emitters at the car's outlets (FUN_002ED250 / FUN_002ED808).
             let load_exhaust = || -> Result<Option<(exhaust::ExhaustFx, (u32, u32, Vec<u8>))>> {
@@ -1574,6 +1593,17 @@ impl Game {
                 g.reset();
             }
         }
+        // The slipstream trails (FUN_005676E8, from the car model's update, on the game step).
+        if let Some(world) = &self.world {
+            let mut rand = sound::GameRand::shared();
+            let cars = self.car.iter_mut().chain(self.opponents.iter_mut().map(|o| &mut o.car));
+            for c in cars {
+                let pose = c.pose(world);
+                if let Some(s) = &mut c.slipstream {
+                    s.trail.update(dt, glam::Mat3::from_mat4(pose), pose.w_axis.truncate(), &mut rand);
+                }
+            }
+        }
         // The tyre surface particles (FUN_001F6128 per wheel, then the system update).
         if let (Some(fx), Some(car)) = (&mut self.wheel_fx, &self.car) {
             if let Some(sim) = &car.sim {
@@ -1849,17 +1879,26 @@ impl Game {
             self.prev_cam = self.chase.as_ref().map(|c| (c.render_position, c.forward()));
             // The cars this one may draft (FUN_002E0B20): the others with a slipstream turbo tune whose arcade controller
             // is not leaning (+0x12 = 0); two-wheelers are excluded, and the port has none.
-            let leaders: Vec<carsim::slipstream::Leader> = self
+            let (leader_ids, leaders): (Vec<usize>, Vec<carsim::slipstream::Leader>) = self
                 .opponents
                 .iter()
-                .filter(|o| o.car.arcade.as_ref().is_none_or(|a| a.lean_state == 0))
-                .filter_map(|o| {
+                .enumerate()
+                .filter(|(_, o)| o.car.arcade.as_ref().is_none_or(|a| a.lean_state == 0))
+                .filter_map(|(i, o)| {
                     let tune = &o.car.slipstream.as_ref()?.tune;
                     let b = &world.physics.bodies[o.car.chassis];
-                    Some(carsim::slipstream::Leader { position: b.translation(), rotation: *b.rotation(), speed: o.car.sim.as_ref().map_or(0.0, |s| s.speed), tune })
+                    Some((i, carsim::slipstream::Leader { position: b.translation(), rotation: *b.rotation(), speed: o.car.sim.as_ref().map_or(0.0, |s| s.speed), tune }))
                 })
-                .collect();
-            car.nitro_step(world, step_controls.nitro, PHYSICS_DT, &leaders);
+                .unzip();
+            let drafted = car.nitro_step(world, step_controls.nitro, PHYSICS_DT, &leaders);
+            // The best leader's trail takes the factor (its slipstream +0x3C → +0x828); the player keeps the leader
+            // (+0x48) for the trail's visibility.
+            self.player_leader = drafted.map(|(i, _)| leader_ids[i]);
+            if let Some((i, f)) = drafted
+                && let Some(s) = &mut self.opponents[leader_ids[i]].car.slipstream
+            {
+                s.trail.target = f;
+            }
             car.update(world, step_controls, PHYSICS_DT);
             // The opponents (FUN_00402248): held (FUN_004031D0) while the race is in its pre-race / countdown states
             // (2 / 3) before the racer's start time (+0x7C, taken as the go time 0, GU-54), driven by the AI after.
@@ -1909,6 +1948,7 @@ impl Game {
                     Some((id, b.translation(), *b.rotation(), c.sim.as_ref().map_or(0.0, |s| s.speed), t))
                 })
                 .collect();
+            let mut trail_hits: Vec<(Option<usize>, f32)> = Vec::new();
             for o in &mut self.opponents {
                 // The AI checkpoint tests (FUN_003F4590 / FUN_003F47D8) at the car's matrix position.
                 let at = o.car.pose(world).w_axis.truncate();
@@ -1955,8 +1995,19 @@ impl Game {
                     .filter(|(id, ..)| *id != Some(o.id))
                     .map(|(_, p, r, v, t)| carsim::slipstream::Leader { position: *p, rotation: *r, speed: *v, tune: t })
                     .collect();
-                o.car.nitro_step(world, false, PHYSICS_DT, &leaders);
+                if let Some((i, f)) = o.car.nitro_step(world, false, PHYSICS_DT, &leaders) {
+                    trail_hits.push((draftable.iter().filter(|(id, ..)| *id != Some(o.id)).nth(i).and_then(|d| d.0), f));
+                }
                 o.car.update(world, c, PHYSICS_DT);
+            }
+            for (id, f) in trail_hits {
+                let target = match id {
+                    None => car.slipstream.as_mut(),
+                    Some(k) => self.opponents.get_mut(k).and_then(|o| o.car.slipstream.as_mut()),
+                };
+                if let Some(s) = target {
+                    s.trail.target = f;
+                }
             }
             // The race update FUN_003F32C0 ranks the racers (FUN_003DBD20) after the race step.
             if let Some((p, _)) = &self.race {
@@ -2057,6 +2108,8 @@ impl Game {
             self.exhaust_smoke_layer = self.exhaust_texture.as_ref().map(|(w, h, rgba)| {
                 renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, *w, *h, rgba)
             });
+            // FUN_00566EC8: FUN_0052ECB8(2, 0x80), Cs·As + Cd, no depth write.
+            self.trail_layer = self.trail_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba));
             self.exhaust_layer = self.exhaust_texture.as_ref().map(|(w, h, rgba)| {
                 // BlendSet 2 → FUN_0052ECB8(2): Cs·As + Cd.
                 renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba)
@@ -2229,6 +2282,20 @@ impl Game {
             let inv = view.inverse();
             let sheet = self.debris_texture.as_ref().map_or((256, 256), |(w, h, _)| (*w, *h));
             renderer.set_dynamic_triangles(device, layer, &fx.triangles(inv.x_axis.truncate(), inv.y_axis.truncate(), sheet));
+        }
+        // The slipstream trails (FUN_00566EC8 from the car draw): the local player's car's, and the one of the car the
+        // player drafts (its +0x44 the player and the player's +0x48 that car).
+        if let (Some(layer), Some(car)) = (self.trail_layer, &self.car) {
+            let inv = view.inverse();
+            let (eye, cam_z) = (inv.w_axis.truncate(), inv.z_axis.truncate());
+            let mut tris = Vec::new();
+            if let Some(s) = &car.slipstream {
+                s.trail.triangles(eye, cam_z, &mut tris);
+            }
+            if let Some(s) = self.player_leader.and_then(|i| self.opponents.get(i)).and_then(|o| o.car.slipstream.as_ref()) {
+                s.trail.triangles(eye, cam_z, &mut tris);
+            }
+            renderer.set_dynamic_triangles(device, layer, &tris);
         }
         // The exhaust nitro sprites, facing the camera (the view's right / up rows).
         if let (Some(fx), Some(layer)) = (&self.exhaust, self.exhaust_layer) {

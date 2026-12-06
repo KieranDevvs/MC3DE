@@ -1129,9 +1129,11 @@ impl Car {
     /// forces. Stuck (FUN_002DA4C8): no airtime (car vt+0x38) and the up row's y below 0.1. `leaders` are the other
     /// cars this one may draft (FUN_002E0B20). The career unlock bit car +0x14C bit 4 (reward 13 `SST`) is taken as
     /// unlocked, like every ability (vehicle-arcade.md, X-13).
-    pub fn nitro_step(&mut self, world: &mut World, fire: bool, dt: f32, leaders: &[crate::carsim::slipstream::Leader]) {
-        let Some(sim) = self.sim.as_ref() else { return };
-        let Some(body) = world.physics.bodies.get_mut(self.chassis) else { return };
+    /// Returns the leader drafted this step and the factor, which goes to that car's trail (+0x828 of its model's
+    /// slipstream trail, FUN_002E0CA8).
+    pub fn nitro_step(&mut self, world: &mut World, fire: bool, dt: f32, leaders: &[crate::carsim::slipstream::Leader]) -> Option<(usize, f32)> {
+        let sim = self.sim.as_ref()?;
+        let body = world.physics.bodies.get_mut(self.chassis)?;
         let rot = glam::Mat3::from_quat(*body.rotation());
         let stuck = sim.airtime <= 0.0 && rot.y_axis.y < 0.1;
         let down = sim.wheels.iter().filter(|w| w.on_ground).count() as f32;
@@ -1139,6 +1141,7 @@ impl Car {
         // Car vt+0x34: free driving (car +0x15C == 0).
         let free = self.start_line.is_none() && self.finish_steer.is_none() && self.wreck.is_none();
         let mut slip_fired = false;
+        let mut drafted = None;
         if let Some(s) = &mut self.slipstream {
             if fire && s.can_fire(false, free) {
                 s.fire();
@@ -1148,9 +1151,18 @@ impl Car {
                 log::info!("slipstream turbo: fired");
             }
             let me = body.translation();
-            let draft = (sim.tune.slipstream.as_ref().map_or(f32::MAX, |t| t.draft_speed) <= sim.speed * crate::carsim::slipstream::MPH)
-                .then(|| leaders.iter().map(|l| crate::carsim::slipstream::draft_factor(l, me)).fold(0.0f32, f32::max))
-                .filter(|f| 0.0 < *f);
+            // FUN_002E0B20: the best factor (strictly greater wins, so the first of equals) and its leader.
+            let best = (sim.tune.slipstream.as_ref().map_or(f32::MAX, |t| t.draft_speed) <= sim.speed * crate::carsim::slipstream::MPH)
+                .then(|| {
+                    leaders.iter().enumerate().fold(None, |b: Option<(usize, f32)>, (i, l)| {
+                        let f = crate::carsim::slipstream::draft_factor(l, me);
+                        if b.map_or(0.0, |b| b.1) < f { Some((i, f)) } else { b }
+                    })
+                })
+                .flatten();
+            let draft = best.map(|b| b.1);
+            s.leader = best.map(|b| b.0);
+            drafted = best;
             let was = s.available;
             let a = s.update(dt, draft, sim.speed, sim.inputs.throttle, ratio, rot.z_axis, false, true);
             if s.available != was {
@@ -1161,7 +1173,7 @@ impl Car {
             }
         }
         let slip_idle = self.slipstream.as_ref().is_some_and(|s| !s.firing);
-        let Some(n) = self.nitro.as_mut() else { return };
+        let Some(n) = self.nitro.as_mut() else { return drafted };
         if fire && !slip_fired && slip_idle && n.can_fire(stuck) {
             n.fire();
             self.boost_fired = Some(0);
@@ -1177,6 +1189,7 @@ impl Car {
         if f != Vec3::ZERO {
             body.add_force(f, true);
         }
+        drafted
     }
 
     /// The damage path of the contact callback FUN_002D2CC8, per contact pair after the physics step: the response

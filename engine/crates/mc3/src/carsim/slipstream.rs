@@ -115,12 +115,16 @@ pub struct Slipstream {
     pub fov: f32,
     pub dist: f32,
     pub ease: f32,
+    /// The trail on this car's model (its +0x3C).
+    pub trail: Trail,
+    /// +0x48: the car this one drafted this frame (an index into the caller's leader list).
+    pub leader: Option<usize>,
 }
 
 impl Slipstream {
     /// The constructor FUN_002E07B0 (charge 0, nothing available; +0x18 / +0x1C = 1) with the tune (FUN_002E08A0).
     pub fn new(tune: SlipTune) -> Slipstream {
-        Slipstream { tune, charge: 0.0, firing: false, available: false, hold: 0.0, factor: 0.0, fov: 0.0, dist: 1.0, ease: 1.0 }
+        Slipstream { tune, charge: 0.0, firing: false, available: false, hold: 0.0, factor: 0.0, fov: 0.0, dist: 1.0, ease: 1.0, trail: Trail::default(), leader: None }
     }
 
     /// FUN_002E14D0: car +0x14C bit 4 clear (`blocked`), free driving (car +0x15C == 0), available, full and not firing.
@@ -172,6 +176,8 @@ impl Slipstream {
             None => {
                 self.hold -= dt;
                 if self.hold <= 0.0 {
+                    // The car's own trail fades (+0x3C → +0x828 −= 0.1, not below 0).
+                    self.trail.target = (self.trail.target - 0.1).max(0.0);
                     let step = dt / r;
                     self.charge -= step;
                     if speed * MPH < t.drain_speed {
@@ -200,6 +206,140 @@ impl Slipstream {
             self.dist = approach(self.dist, 1.0, (t.dist - 1.0).abs() / t.cam_fall * dt);
         }
         Vec3::ZERO
+    }
+}
+
+/// The slipstream trail on the car model (model +0x284, a 0x870-byte FUN_00566C50 object linked to the car's
+/// slipstream turbo as its +0x3C by FUN_002F74B0, only for cars with one): a ring of 32 frames of the car, sampled
+/// every 0.0333 s of game time (FUN_005676E8), drawn as a tube of 32 slices (FUN_00566EC8) with the texture
+/// `fx_ssttrail_smoke` (the exhaust object DAT_006162C0 +0x10, FUN_002ED250).
+#[derive(Clone, Debug)]
+pub struct Trail {
+    /// Per ring: rows x / y / z, position (+0x10..+0x3C), radius +0x40, alpha +0x44, spin rate +0x48, growth +0x4C.
+    rings: [Ring; 32],
+    /// +0x810: the next ring to write.
+    next: usize,
+    /// +0x824: the sampling timer (starts at 100, so the first frame samples).
+    timer: f32,
+    /// +0x828: the target strength (the draft factor of a car behind, FUN_002E0CA8), +0x82C its eased value.
+    pub target: f32,
+    pub shown: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Ring {
+    rows: glam::Mat3,
+    pos: Vec3,
+    radius: f32,
+    alpha: f32,
+    spin: f32,
+    growth: f32,
+}
+
+impl Default for Ring {
+    fn default() -> Ring {
+        Ring { rows: glam::Mat3::IDENTITY, pos: Vec3::ZERO, radius: 0.0, alpha: 0.0, spin: 0.0, growth: 0.0 }
+    }
+}
+
+/// The constructor's constants (FUN_00566C50): the sample offset (+0x814..+0x81C) in the car's axes, the y scale of
+/// the tube (+0x858), the growth (+0x854) and its decay (+0x85C), the spin range (+0x860), the start radius (+0x864)
+/// and the alpha fade per second (+0x86C).
+const OFFSET: Vec3 = Vec3::new(0.0, 0.8, 0.0);
+const Y_SCALE: f32 = 0.2;
+const GROWTH: f32 = 1.0;
+const GROWTH_DECAY: f32 = 0.0;
+const SPIN: f32 = 0.375;
+const RADIUS: f32 = 2.0;
+const FADE: f32 = 1.0;
+/// The slices drawn (+0x830..+0x84F): 3..13 and 18..28 (the sides; the top and bottom are left open).
+fn slice_on(k: usize) -> bool {
+    (3..=13).contains(&k) || (18..=28).contains(&k)
+}
+
+impl Default for Trail {
+    fn default() -> Trail {
+        Trail { rings: [Ring::default(); 32], next: 0, timer: 100.0, target: 0.0, shown: 0.0 }
+    }
+}
+
+impl Trail {
+    /// FUN_005676E8(trail, car matrix) for the game step `dt`: every 0.0333 s the ring +0x810 takes the car's rows and
+    /// its position moved by OFFSET in the car's axes, radius 2, alpha 1, growth 1 and a spin rate (2r − 1)·0.375
+    /// (r from the shared rand); the eased strength +0x82C moves towards +0x828 by (target − shown)·dt, clamped to
+    /// 0..1; then every ring grows (radius += growth·dt, growth −= growth·decay·dt), fades (alpha −= dt·1, clamped to
+    /// 0..1) and turns about its own z by spin·dt (FUN_0023F3F0).
+    pub fn update(&mut self, dt: f32, rows: glam::Mat3, pos: Vec3, rand: &mut crate::sound::GameRand) {
+        self.timer += dt;
+        if 0.0333 <= self.timer {
+            let r = rand.next() as f32 * (1.0 / 32768.0) - 0.5;
+            self.rings[self.next] = Ring { rows, pos: pos + rows * OFFSET, radius: RADIUS, alpha: 1.0, spin: (r + r) * SPIN, growth: GROWTH };
+            self.timer = 0.0;
+            self.next = (self.next + 1) % 32;
+        }
+        self.shown = (self.shown + (self.target - self.shown) * dt).clamp(0.0, 1.0);
+        for g in &mut self.rings {
+            g.radius += g.growth * dt;
+            g.growth -= g.growth * GROWTH_DECAY * dt;
+            g.alpha = (g.alpha - dt * FADE).clamp(0.0, 1.0);
+            g.rows = g.rows * glam::Mat3::from_rotation_z(g.spin * dt);
+        }
+    }
+
+    /// FUN_00566EC8's triangles: nothing while the eased strength is below 2/255. With a = clamp(2·strength, 0, 1),
+    /// the rings from the newest back while their alpha · a > 0.03 and they lie in front of the camera ((p − eye) ·
+    /// the camera's z row < 0); with at least two, each drawn slice k is a strip over those rings j: the points
+    /// rows · (r·c_k.x, r·c_k.y·0.2, 0) + p and the same for c_(k+1), with c_k the 0.5-radius circle at 2πk/32 in the
+    /// ring's x / y plane, UV (k / 32, j / 32), colour 0x7F7F7F and alpha (ring alpha · a·255 + 1) / 2 on the 0x80
+    /// scale (0 on the newest ring). Drawn with FUN_0052ECB8(2, 0x80) (additive), no depth write.
+    pub fn triangles(&self, eye: Vec3, cam_z: Vec3, out: &mut Vec<mc3_render::DynTri>) {
+        if self.shown < 0.007843138 {
+            return;
+        }
+        let a = (self.shown * 2.0).clamp(0.0, 1.0);
+        let mut order = Vec::new();
+        let mut i = if self.next == 0 { 31 } else { self.next - 1 };
+        for _ in 0..32 {
+            let g = &self.rings[i];
+            if g.alpha * a <= 0.03 || 0.0 <= (g.pos - eye).dot(cam_z) {
+                break;
+            }
+            order.push(i);
+            i = if i == 0 { 31 } else { i - 1 };
+        }
+        // The game counts one ring past the last one it accepts (the loop exits with the count + 1).
+        if order.len() < 32 {
+            order.push(i);
+        }
+        if order.len() < 2 {
+            return;
+        }
+        let circle = |k: usize| {
+            let t = (k % 32) as f32 * 0.03125 * std::f32::consts::PI * 2.0;
+            // (0, 0.5) turned by t (FUN_00244F90).
+            Vec3::new(-0.5 * t.sin(), 0.5 * t.cos(), 0.0)
+        };
+        for k in (0..32).filter(|&k| slice_on(k)) {
+            let (c0, c1) = (circle(k), circle(k + 1));
+            let mut strip: Vec<(Vec3, [f32; 2], f32)> = Vec::new();
+            for (j, &ri) in order.iter().enumerate() {
+                let g = &self.rings[ri];
+                let al = if j == 0 { 0.0 } else { ((((g.alpha * a * 255.0) as i32) & 0xFF) + 1 >> 1) as f32 / 128.0 };
+                let at = |c: Vec3| g.rows.x_axis * (c.x * g.radius) + g.rows.y_axis * (c.y * g.radius * Y_SCALE) + g.pos;
+                let v = j as f32 * 0.03125;
+                strip.push((at(c0), [k as f32 * 0.03125, v], al));
+                strip.push((at(c1), [(k + 1) as f32 * 0.03125, v], al));
+            }
+            let grey = 127.0 / 128.0;
+            for w in 0..strip.len() - 2 {
+                let (p, q, r) = (strip[w], strip[w + 1], strip[w + 2]);
+                out.push(mc3_render::DynTri {
+                    corners: [p.0, q.0, r.0],
+                    uv: [p.1, q.1, r.1],
+                    colors: [[grey, grey, grey, p.2], [grey, grey, grey, q.2], [grey, grey, grey, r.2]],
+                });
+            }
+        }
     }
 }
 
@@ -254,6 +394,31 @@ mod tests {
         }
         // Burnt out after 1.5 s: off and unavailable.
         assert!(!s.firing && !s.available && s.charge == 0.0);
+    }
+
+    #[test]
+    fn the_trail_samples_fades_and_draws_its_side_slices() {
+        let mut t = Trail::default();
+        let mut rand = crate::sound::GameRand::new(1);
+        // Nothing drawn while the eased strength is below 2/255.
+        let mut tris = Vec::new();
+        t.triangles(Vec3::new(0.0, 0.0, 50.0), Vec3::Z, &mut tris);
+        assert!(tris.is_empty());
+        t.target = 1.0;
+        // The car drives along −z at 30 m/s for 2 s; the camera far behind it looks along −z (its z row +z).
+        let mut z = 0.0;
+        for _ in 0..120 {
+            t.update(1.0 / 60.0, glam::Mat3::IDENTITY, Vec3::new(0.0, 0.0, z), &mut rand);
+            z -= 0.5;
+        }
+        assert!((t.shown - (1.0 - (-2.0f32).exp())).abs() < 0.02, "{}", t.shown);
+        t.triangles(Vec3::new(0.0, 0.0, 100.0), Vec3::Z, &mut tris);
+        // Rings fade at 1/s and stop below 0.03: about 0.97 s of samples every 0.0333 s, 29 or 30 rings, plus the one
+        // the game counts past the last; 22 slices of a strip of 2 triangles per ring step.
+        let rings = tris.len() / 22 / 2 + 1;
+        assert!(tris.len() % 22 == 0 && (29..=31).contains(&rings), "{} tris, {rings} rings", tris.len());
+        // The newest ring's vertices have alpha 0.
+        assert_eq!(tris[0].colors[0][3], 0.0);
     }
 
     #[test]

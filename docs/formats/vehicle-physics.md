@@ -706,8 +706,23 @@ stored at car +0x184 at 0x50BF7C): +0x04 tune, +0x08 owner, +0x0C player index; 
   unlock bit car +0x14C bit 4 is set by FUN_002DFAE0 unless reward 13 `SST` is unlocked (18 `AI_SST` for AI cars;
   DAT_00619B20 unlocks all). The leader's model gets the factor at its slipstream effect (vehicle model +0x284, a
   2160-byte FUN_00566C50 object linked as +0x3C by FUN_002F74B0) +0x828, which drops by 0.1 per frame without a draft.
+- **Trail** (traced 2026-12-06): the model object FUN_00566C50 (0x870 bytes; FUN_002F74B0 builds it as model
+  +0x284 only for a car with a slipstream turbo and links it as the turbo's +0x3C) keeps a ring of 32 car frames.
+  Its update FUN_005676E8 (from the car model update, the game step) samples every 0.0333 s the car's rows and its
+  position + (0, 0.8, 0) in the car's axes into ring +0x810 with radius 2, alpha 1, growth 1 and a spin rate (2r −
+  1)·0.375 (shared rand), eases +0x82C toward +0x828 by (target − value)·dt (0..1), then grows each ring's radius by
+  its growth·dt (decay 0), fades its alpha by dt and turns its frame about its z by spin·dt (FUN_0023F3F0). The draw
+  FUN_00566EC8 (texture `fx_ssttrail_smoke` = DAT_006162C0 +0x10, FUN_002ED250; FUN_0052ECB8(2, 0x80) additive, no
+  depth write) runs for the local player's own car or the car whose drafter (+0x44) is the local player with that
+  player's leader (+0x48) this car, when +0x82C ≥ 2/255: with a = clamp(2·+0x82C, 0, 1) the rings from the newest
+  back while alpha · a > 0.03 and in front of the camera (one more counted), at least two, give for each enabled
+  slice (+0x830.. flags: 3..13 and 18..28) a strip (VU program 4) of the points rows · (r·c.x, r·c.y·0.2, 0) + p
+  with c the 0.5-radius circle at 2πk/32 and 2π(k+1)/32, UV (k / 32, ring / 32), colour 0x7F7F7F, alpha (ring
+  alpha · a · 255 + 1) / 2 (0 on the newest ring). +0x828 is the draft factor the drafter writes (FUN_002E0CA8) and
+  falls by 0.1 per frame on the car's own turbo while it does not draft (after its hold). Ported
+  (`slipstream::Trail`, drawn in main.rs).
 - **Ported** (`carsim::slipstream`, `Car::nitro_step`; the opponents' use, opponent-ai.md "Boosts"): the player's turbo: drafting the opponents, charge, hold and
   drain, NITRO arbitration with the nitro, the push, and the chase / POV camera FOV and distance values. Not ported:
-  the slipstream effect on the model, the
+  the
   stats `gSST` / `nSST` and the rumble; the unlock bit is taken as unlocked (X-13).
 

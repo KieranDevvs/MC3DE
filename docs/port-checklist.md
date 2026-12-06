@@ -1506,8 +1506,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       slipstream turbo, which charges only by drafting another vehicle (FUN_002E0B20); it is ported for the player
       (`carsim::slipstream`: drafting the opponents, charge / hold / drain, NITRO arbitration with the nitro, the push
       and the camera values; vehicle-physics.md "Nitrous"), and the opponents' use (they draft, charge and
-      fire it; opponent-ai.md "Boosts"), without its
-      model effect;
+      fire it; opponent-ai.md "Boosts") and its trail on the model (vehicle-physics.md "Nitrous");
       two-wheel driving is the ported arcade lean (GU-17); the burnout (hold throttle and handbrake, release to
       launch; the start-line burnout carries into the race start) is ported with its all-wheel-drive switch,
       vehicle-arcade.md "Burnout"; the wrapper's shift block and boost refill replace the core's boost rule,
