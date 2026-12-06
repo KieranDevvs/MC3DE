@@ -440,15 +440,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       place as the last ranking; the time-bonus splash 8 (`splash_time_changed`, the mover animation FUN_00298210) and the lap counter's splash 15 are
       ported (2026-12-06); the other text splashes (elimination, cops, arrested, lose-the-cops,
       hookman, flags, pickups, …) and the translated-text class are not drawn
-- [ ] GU-64 Wreck recovery resets (`Car::update_wreck`, F-17): the recovery (FUN_002C35F8, mode 2) calls the car
-      reset FUN_002DC140, which clears +0x148 / +0x150 / +0x154 / +0x158 / +0x15C / +0x16C (kept by the caller) /
-      +0x170..+0x17C, sets +0x160 = (0, 0, 1), the COM offset to the tune's +0x18 (FUN_002DDB98), the drag scale
-      (car +8 → +4) to 1, resets each object of the car +0x1C list (count +0x18, vt+0x0C) and calls
-      FUN_0025FA30(car, 1, 1); the owner's +0x20 vt+0x0C, +0x0C vt+0x0C, +0x24 vt+0x14 and +0x28 vt+0x10 are notified,
-      and +0x184 (FUN_002E0870), +0x188 (FUN_002CED28), +0x18C (FUN_002D8BF8), owner +0x48 (FUN_002E1A88) and owner
-      +0x44 (FUN_002DADE8) reset. None of these sub-objects is mapped one-to-one to the port, which stands in its
-      carsim reset (`CarSim::reset`) and the arcade reset (`Arcade::reset`, FUN_002D5360's ported parts). The player's
-      FUN_005173C0 (when player +0x6C is set and the car was righted) is not traced. Replace by mapping each object.
+- [ ] GU-64 Wreck recovery resets (`Car::update_wreck`, F-17): mapped and ported: the engine reset (car +0x0C
+      vt+0x10 = FUN_00262740), the arcade reset (owner +0x28 vt+0x10 = FUN_002D5360), the nitro reset (charges kept)
+      and from the car reset FUN_002DC140 the mode word, the airtime (+0x154), the COM back to the tune's
+      (FUN_002DDB98(car, tune +0x18)) and the aero scale (car +8 → +4) = 1 (`CarSim::car_reset`). Not modelled: the
+      wheels' vt+0x0C (FUN_00267B90, the wheel setup: +0x108 = ±0.5·+0x110 when |+0xF0| > +0x110 else 0, +0x1B4 =
+      1 / data +0x64², the static load FUN_00267C90 / FUN_00267D60 from the restored COM, FUN_00268A68; the port
+      computes the static loads once, at the tune's COM, so only the +0x108 / FUN_00268A68 state is open), car
+      +0x148 / +0x150 / +0x158 / +0x170..+0x17C, FUN_0025FA30(car, 1, 1) (car +0xC0 |= 1), the owner's +0x20 vt+0x0C,
+      +0x0C vt+0x0C and +0x24 vt+0x14, the slipstream turbo (+0x184, FUN_002E0870), hydraulics (+0x188,
+      FUN_002CED28), +0x18C (FUN_002D8BF8), owner +0x48 (FUN_002E1A88) and +0x44 (FUN_002DADE8), and the player's
+      FUN_005173C0 (when player +0x6C is set and the car was righted). Replace as those objects are ported.
 - [ ] GU-63 Cop records in races (`main.rs` `OpponentCar.cop`, AI-03): a `.rac` opponent whose car is of vehicle
       class 9 / 10 (FUN_004B2178) is a cop record (type 2, path class FUN_00411000, vtable 0x6312E0). Ported: it starts
       in path state 1 (FUN_004111B0; 3 with the personality byte +0x72), whose update FUN_003FA660 runs no route, so the

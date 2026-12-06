@@ -108,7 +108,7 @@ slipstream (+0x184), hydraulics (+0x188) and +0x18C / owner +0x48 resets, and fo
 (player +0x284, FUN_0051C150) and the ability component (+0xEC, FUN_00510200). In fluid the car is not righted:
 outside network play with one local player (and further conditions on the race and player) the game state is set
 to 1 and FUN_003460A0 runs, else FUN_0025D978(car); the stat `gDIP` (0x64819D) is recorded. Ported in
-`Car::update_wreck` (sub-object resets through the carsim / arcade resets, GU-64). So a wreck holds the
+`Car::update_wreck` (the engine, arcade, nitro and `CarSim::car_reset` parts; the rest GU-64). So a wreck holds the
 car braking for DamageOutDelay, then repairs and rights it where it stopped. FUN_002DD6E8 passes the body matrix
 (body +0x60), so the placement point is its position +0x84 (the port's centre of mass). +0x46 is set by the explode
 result above.

@@ -525,6 +525,15 @@ impl CarSim {
         body.set_angvel(w, true);
     }
 
+    /// The parts of the car reset FUN_002DC140 the port models: the airtime (+0x154) 0, the centre of mass back to the
+    /// tune's (FUN_002DDB98(car, tune +0x18), dropping the arcade lean shift) and the aero scale (car +8 → +4) 1.
+    pub fn car_reset(&mut self) {
+        self.airtime = 0.0;
+        self.cog -= Vec3::X * self.com_lean_shift;
+        self.com_lean_shift = 0.0;
+        self.aero_scale = 1.0;
+    }
+
     pub fn reset(&mut self) {
         self.engine.reset();
         self.driven.reset();

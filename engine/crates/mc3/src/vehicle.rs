@@ -1076,10 +1076,13 @@ impl Car {
     /// run out the vehicle update FUN_002C35F8 clears the modes (FUN_002DD860), resets the damage (FUN_002D2A68:
     /// damage 0, every zone like new) and rebuilds the body upright where it is, x = unit(+0x160 × up), z = x × up,
     /// placed on the ground (FUN_002DD6E8 → FUN_002DD2B8). The original skips the righting while the car is in fluid
-    /// (FUN_00263588); the port has no fluid, so it always rights the car. Then the car reset FUN_002DC140 (the
-    /// whole mode word +0x15C cleared, so the start-line and finish modes too; the car's sub-objects reset, here the
-    /// carsim and arcade resets, GU-64) and the nitro reset FUN_002DA428 with its charge count (+0x12) kept. Returns
-    /// true on the frame the car recovers (the caller then resets the player's look-back warper and ability).
+    /// (FUN_00263588); the port has no fluid, so it always rights the car. Then the engine reset (car +0x0C vt+0x10 =
+    /// FUN_00262740), the car reset FUN_002DC140 (the whole mode word +0x15C cleared, so the start-line and finish
+    /// modes too; [`CarSim::car_reset`]), the arcade reset (owner +0x28 vt+0x10 = FUN_002D5360) and the nitro reset
+    /// FUN_002DA428 with its charge count (+0x12) kept; the resets of objects the port lacks are GU-64. Returns true
+    /// on the frame the car recovers (the caller then resets the player's look-back warper and ability).
+    ///
+    /// [`CarSim::car_reset`]: crate::carsim::car::CarSim::car_reset
     pub fn update_wreck(&mut self, world: &mut World, real_dt: f32) -> bool {
         let Some(w) = &mut self.wreck else { return false };
         w.delay -= real_dt;
@@ -1103,7 +1106,8 @@ impl Car {
         self.start_line = None;
         self.finish_steer = None;
         if let Some(sim) = &mut self.sim {
-            sim.reset();
+            sim.engine.reset();
+            sim.car_reset();
         }
         if let Some(a) = &mut self.arcade {
             a.reset();
