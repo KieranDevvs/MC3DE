@@ -464,7 +464,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       held with the brakes on; the watch and offence test (FUN_00412538 / FUN_004010D8, traced in opponent-ai.md
       "Cop watch") are not ported, nor the pursuit states 4..9
       (FUN_00411570, FUN_00411418, FUN_00411520) and the session's cop flag DAT_00619B10 +0x14 (records dropped when 0;
-      only session copies FUN_004B6CE8 / 0x4B6FD8 / 0x4B7124 found) are not ported, nor the arrest that sets racer +1
+      only copies between the two session objects 0x619B10 / 0x619B14 found: FUN_004B6E50, FUN_004B6FF0, the field
+      copy FUN_004BDB00, the clear 0x4B6D48; its front-end writer is not found; 224 of the 925 shipped `.rac` files
+      carry cop records, so the port keeps them, conservatively, as if the flag were set) are not ported, nor the arrest that sets racer +1
       (`hud_arrested`, GU-60).
 - [ ] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the
       AI racers. Interim: the mirror option is taken at its reset value 2 (no options UI); every opponent has kind 0,
