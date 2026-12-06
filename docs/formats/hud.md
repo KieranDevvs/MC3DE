@@ -419,7 +419,10 @@ Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (
   the first update (t ≤ FadeIn length / 2) and sound 1 (+0x44) on entering a move phase. Splash 8 is the mover
   `splash_time_changed` (10 characters, sounds 29 / 30 HUD_TIME_ADD_APPEAR / _DISAPPEAR), queued by FUN_003F4B40
   with `%i` (local timed races) or `+%i` (global) for a whole-second bonus > 0 while the racer has not finished.
-  Ported (`Mover`, splash 8); each text splash now takes its own `BlendColor`.
+  Ported (`Mover`, splash 8); each text splash now takes its own `BlendColor`. No shipped `.rac` uses a timed race
+  type (the 1,856 files: cp_ordered 854, hookman_cruise 226, tag 182, paint 144, capture_the_flag 142, follow 80,
+  cp_unordered 80, frenzy 72, ordered_track 24, autocross 24, roam 18, bomb_tag 6), so the splash needs a session
+  that sets a timed type; it was not seen on screen.
 - Result splashes (FUN_003F4D10, one machine): won (race vtable +0x140) → 9 `rw_1_pl` (`hud_lost_cops_and_won` for
   type 16; none with race +0x12D1); else → 10: racer +3 clear → 27 `hud_lose_on_elimination`; racer +1 set →
   `hud_arrested`; finish time 0 → `hud_time_up`; type 16 → 22 `hud_brought_cops_and_lost`; else (race +0x12D1
