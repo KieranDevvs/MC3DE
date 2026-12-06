@@ -978,6 +978,20 @@ impl CityTraffic {
     }
 
     /// Instance transforms per model (inactive slots collapse to zero).
+    /// The active cars as grid objects (type 2: traffic car vt+0x14 = 0x5BB238, radius +0x270 with half width +0x264
+    /// and half length +0x268): the obstacle and its velocity, taken as heading × speed (vt+0x10 not traced, GU-54).
+    pub fn grid_objects(&self) -> Vec<(PlayerObstacle, Vec3)> {
+        self.cars
+            .iter()
+            .filter(|c| c.active)
+            .map(|c| {
+                let m = &self.models[c.pool];
+                let ob = PlayerObstacle { position: c.position, forward: c.heading, half_width: m.half_width, half_length: m.half_length, radius: m.radius };
+                (ob, c.heading * c.speed)
+            })
+            .collect()
+    }
+
     pub fn instance_transforms(&self, model: usize) -> Vec<Mat4> {
         let m = &self.models[model];
         (m.first_slot..m.first_slot + m.size)

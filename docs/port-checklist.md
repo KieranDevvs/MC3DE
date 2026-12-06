@@ -486,8 +486,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       behaviours (stop, pre-race path, personality, stuck) and the route-less fallback (the next checkpoint) are not
       the game's; obstacle avoidance ported 2026-12-06 (`avoid.rs`: FUN_00406028 / FUN_004FE270 / FUN_004FE670 /
       FUN_004076D8 / FUN_00404FE8 / FUN_00405888, opponent-ai.md "Obstacle avoidance"; Bucktown respawns 27 → 22 over
-      6200 frames) with interims: the grid's members are the player, the opponents and the trains (traffic cars not
-      entered; trains at rest; the opponents' grid type taken as 1), the grid origin is the city bounds' minimum
+      6200 frames) with interims: the grid's members are the player, the opponents, the traffic cars (type 2, velocity
+      taken as heading × speed: their vt+0x10 is not traced; 22 → 19 respawns) and the trains (at rest); the
+      opponents' grid type is taken as 1, the grid origin is the city bounds' minimum
       (FUN_004FEB48 uses the root's +0x250 box, not exported), overlapping candidates are not merged (FUN_00406E78),
       trucks are not split (FUN_00407258), the wall penalty (corridor vt+0x18, FUN_005AB230) is 0, the racer heading
       +0xEC is the levelled −z row (no steer turn or 1 % velocity blend), and a time slot the sweep did not write is 0;
