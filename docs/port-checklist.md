@@ -894,7 +894,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       player's own car (FUN_002F6B60 owner +0x5E = 0 and the camera's player matching owner +0x5D) and not in the POV
       camera (car +0x13C ≠ 0); in game state 5 also only while car +0x164 < 1. To do: export the caliper per wheel
       (uniform scale, mirrored like the rims), draw it for the player car steering but not spinning, and trace the
-      caliper colour)
+      caliper colour: FUN_00302960 (once, 0x2FD0FC) stores the brake shader's `caliperR/G/B/A` parameter indices at
+      model +0x5E..+0x64 (and two more at +0x76 / +0x78); the per-frame setters after it, FUN_002F7D10 / FUN_002F7D90 /
+      FUN_002F7E10 (0x2FD140..0x2FD180), write the vehicle colours +0x1310 / +0x1330 / +0x1320 (FUN_002C6630 / 40 /
+      38) into parameter slots indexed from model +0x2C + 0x60.. / +0x70.., which do not match +0x5E, so the caliper's
+      writer is still to be found)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
