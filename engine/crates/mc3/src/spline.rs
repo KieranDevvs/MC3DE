@@ -1519,6 +1519,151 @@ pub fn second_choice(v: &NavView, k: &Slots) -> Choice {
     }
 }
 
+/// FUN_005B1468(r, c, p, n): the circle (c, r)'s extremes along the wall normal n from p: (n·(c − p) + r,
+/// n·(c − p) − r).
+fn extremes(r: f32, c: V2, p: V2, n: V2) -> (f32, f32) {
+    let d = n.0 * (c.0 - p.0) + n.1 * (c.1 - p.1);
+    (d + r, d - r)
+}
+
+/// Corridor vt+0x68 (FUN_005AE738) then vt+0x64 (FUN_005AE150(22.4, …)): when the car faces backwards along the
+/// leg (b · dir > 0), whether the turn-around circle goes right (negative): of the circles of radius 22.4 to either
+/// side (pos ∓ 22.4·unit(−dir.z, dir.x)), the one whose extremes clear the S and O walls (normals turned against /
+/// along +0x398) by more (FUN_005B1468), by the side the car heads (dir · n ≤ 0) and the leg (unit normal · b).
+pub fn wall_side_sign(v: &NavView) -> Option<bool> {
+    let f = v.frame;
+    let (bx, bz) = (f.back_dir[0], f.back_dir[1]);
+    if bx * v.dir.0 + bz * v.dir.1 <= 0.0 {
+        return None;
+    }
+    let r = 22.4f32;
+    let (s0, s1) = (v.s_edge(v.current), v.s_edge(v.current + 1));
+    let (o0, o1) = (v.o_edge(v.current), v.o_edge(v.current + 1));
+    let nl = {
+        let (x, z) = (-v.dir.1, v.dir.0);
+        let l = (x * x + z * z).sqrt();
+        if 0.0 < l { (x / l, z / l) } else { (0.0, 0.0) }
+    };
+    let cm = (v.pos.0 - r * nl.0, v.pos.1 - r * nl.1);
+    let cp = (v.pos.0 + r * nl.0, v.pos.1 + r * nl.1);
+    let unit = |x: f32, z: f32| {
+        let l2 = x * x + z * z;
+        let k = if 0.0 < l2 { 1.0 / l2.sqrt() } else { 0.0 };
+        (x * k, z * k)
+    };
+    let mut ws = unit(-(s1.1 - s0.1), s1.0 - s0.0);
+    if 0.0 < ws.0 * f.side[0] + ws.1 * f.side[1] {
+        ws = (-ws.0, -ws.1);
+    }
+    let (s_m_hi, s_m_lo) = extremes(r, cm, s0, ws);
+    let (s_p_hi, s_p_lo) = extremes(r, cp, s0, ws);
+    let mut wo = unit(-(o1.1 - o0.1), o1.0 - o0.0);
+    if wo.0 * f.side[0] + wo.1 * f.side[1] < 0.0 {
+        wo = (-wo.0, -wo.1);
+    }
+    let (o_m_hi, o_m_lo) = extremes(r, cm, o0, wo);
+    let (o_p_hi, o_p_lo) = extremes(r, cp, o0, wo);
+    let toward = v.dir.0 * f.side[0] + v.dir.1 * f.side[1] <= 0.0;
+    let (plus, minus);
+    if 0.0 <= nl.0 * bx + nl.1 * bz {
+        plus = s_p_lo.min(s_p_hi).min(o_p_hi).min(o_p_lo);
+        minus = if toward { o_m_hi.min(o_m_lo) } else { s_m_hi.min(s_m_lo) };
+    } else {
+        let (mut x8c, x90) = (s_m_lo, s_m_hi);
+        if toward {
+            plus = o_p_hi.min(o_p_lo);
+            let pick = if x8c <= x90 { o_m_hi < x8c } else { x8c = x90; o_m_hi < x90 };
+            if pick {
+                x8c = o_m_hi;
+            }
+        } else {
+            plus = s_p_hi.min(s_p_lo);
+            let pick = if x90 < x8c { x8c = x90; o_m_hi < x90 } else { o_m_hi < x8c };
+            if pick {
+                x8c = o_m_hi;
+            }
+        }
+        minus = x8c.min(o_m_lo);
+    }
+    Some(plus < minus)
+}
+
+/// The plan's goal: the chosen signed radius (after the speed cap when asked), the goal on its arc and the tangent.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Goal {
+    pub radius: f32,
+    pub point: V2,
+    pub tangent: V2,
+}
+
+/// The spline's plan (vt+0x18, FUN_005B55F8) for one frame: the turn state (vt+0x0C), then with three or more cells
+/// left (vt+0x8C) the candidates — the cross point (FUN_005AA570), the wall bounds (vt+0x54: e, f), the target arcs
+/// (vt+0x70: a, b, d and +0x5E). With the arcs, a whose touching point is within 1.5 m of the car is dropped; with a
+/// and b both found, c is the side fit (vt+0x4C without extending) that turns with the turn sign (a's, else b's).
+/// Otherwise (no arcs, a or b missing) +0x5E clears and the second set fills the slots: the side fits extended (d, c),
+/// the bend circle (vt+0x5C: b) and the next-edge arc through b's touching point (vt+0x60: a). Then the strategy
+/// (FUN_005B5DC0) and the goal (vt+0x28, FUN_0040A0C0). The look-ahead distances (+0x1C / +0x20) are not ported.
+pub fn plan(v: &NavView, state: &mut TurnState) -> Option<Goal> {
+    let cells = &v.corridor.cells;
+    if cells.len() < v.current + 2 {
+        return None;
+    }
+    state.update(cells, v.frame, v.pos);
+    if cells.len() - v.current < 3 {
+        return None;
+    }
+    let mut k = Slots { cross: beyond_corner(v.corridor, v.pos, false), ..Default::default() };
+    let (f, e) = wall_bounds(cells, v.current, v.frame, v.pos, v.dir, WALL_K);
+    k.f = f;
+    k.e = e;
+    let arcs = target_arcs(v.corridor, v.current, v.frame, state, v.pos, v.dir);
+    let mut use_arcs = state.seen;
+    if use_arcs {
+        let a = arcs.a.filter(|a| 2.25 <= (a.touch.0 - v.pos.0).powi(2) + (a.touch.1 - v.pos.1).powi(2));
+        match (a, arcs.b) {
+            (Some(a), Some(b)) => {
+                k.arcs = true;
+                k.a = Some(a.radius);
+                k.b = Some(b.radius);
+                k.b_centre = b.centre;
+                k.d = arcs.d.map(|d| d.radius);
+                let (sa, sb) = side_fits(cells, v.current, v.frame, v.pos, v.dir, v.speed, false);
+                let ts = v.turn_sign();
+                k.c = match (sa, sb) {
+                    (Some(x), _) if (x.radius < 0.0) == (ts < 0.0) => Some(x.radius),
+                    (_, Some(y)) if (y.radius < 0.0) == (ts < 0.0) => Some(y.radius),
+                    _ => None,
+                };
+            }
+            _ => use_arcs = false,
+        }
+    }
+    if !use_arcs {
+        k.arcs = false;
+        let (sa, sb) = side_fits(cells, v.current, v.frame, v.pos, v.dir, v.speed, true);
+        k.d = sa.map(|x| x.radius);
+        k.c = sb.map(|x| x.radius);
+        let (found, bc) = bend_circle(cells, v.current, v.frame, v.pos, v.dir);
+        k.b = found.then_some(bc.radius);
+        k.b_centre = bc.centre;
+        k.a = next_edge_arc(v.corridor, v.current, v.frame, v.pos, v.dir, found.then_some(bc.touch)).map(|x| x.radius);
+    }
+    let cand = Candidates { a: k.a, b: k.b, c: k.c, d: k.d, e: k.e, f: k.f };
+    let choice = match choose(&cand) {
+        Choice::Both => both(v, &k),
+        Choice::Second => second_choice(v, &k),
+        Choice::Wall => match wall_side_sign(v) {
+            Some(neg) => wall_turn(neg),
+            None => wall_fallback(&cand),
+        },
+        c => c,
+    };
+    let Choice::Radius { radius, capped } = choice else { return None };
+    let radius = if capped { capped_radius(radius, v.speed) } else { radius };
+    let (point, tangent) = arc_goal(radius, v.pos, v.dir);
+    Some(Goal { radius, point, tangent })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1723,6 +1868,21 @@ mod tests {
         // b tighter than a: the blend gives some radius.
         let k = Slots { a: Some(100.0), b: Some(30.0), ..Default::default() };
         assert!(matches!(second_choice(&v, &k), Choice::Radius { .. }));
+    }
+
+    #[test]
+    fn plan_gives_a_goal_ahead_on_a_bend() {
+        use crate::corridor::{Cell, Corridor, Frame};
+        let mut cells: Vec<Cell> = (0..3).map(|i| Cell { left: [i as f32 * 20.0, -5.0], right: [i as f32 * 20.0, 5.0] }).collect();
+        cells.extend((1..6).map(|k| Cell { left: [45.0, k as f32 * 20.0], right: [35.0, k as f32 * 20.0] }));
+        let corridor = Corridor { cells: cells.clone(), ..Default::default() };
+        let frame = Frame::at(&cells, 0);
+        let mut state = TurnState::default();
+        let v = NavView { corridor: &corridor, current: 0, frame: &frame, turn: false, pos: (5.0, 0.0), dir: (1.0, 0.0), speed: 20.0, two_wheel: false };
+        let g = plan(&v, &mut state).expect("a goal");
+        // The goal lies ahead of the car within the arc's 18 m, turning toward the bend (+z).
+        let ahead = g.point.0 - 5.0;
+        assert!(0.0 < ahead && ahead <= 18.5 && 0.0 < g.point.1, "{g:?}");
     }
 
     #[test]

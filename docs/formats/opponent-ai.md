@@ -342,6 +342,18 @@ FUN_005AA570 (the plan's +0xD4 / +0xDC / +0xD8 / +0xE8 / +0xF4) is vt+0x78 unsna
 `second_choice`, `blend`, `NavView`, `Slots`); interim: +0xE8 is only written when the cross point is found, so the
 game may read a stale value on other frames, taken as none (0) here.
 
+Plan FUN_005B55F8 as ported (`spline::plan`): vt+0x0C (the turn state), nothing unless three or more cells remain
+(vt+0x8C); the slots cleared (FUN_005B5538); the cross point (FUN_005AA570); the wall bounds (vt+0x54, k = 1/150);
+the target arcs (vt+0x70 → +0x5E). With the arcs: a dropped when its touching point (+0x70) is within 1.5 m (2.25 m²)
+of the car; with a and b, c = the unextended side fit (vt+0x4C, extend 0) whose radius has the turn sign (vt+0x44),
+a's first. Otherwise +0x5E = 0, vt+0x6C (0) into +0x5C, the extended side fits (a → d +0xB0.., b → c +0x9C..), the
+bend circle (vt+0x5C → b) and the next-edge arc through b's touching point (vt+0x60 → a). Then +4 = 2 and
+FUN_005B5DC0. The wall fallback FUN_005B53D0: vt+0x68 (FUN_005AE738: +0x3B0 · dir > 0) then vt+0x64 (FUN_005AE150 at
+22.4: of the two circles pos ∓ 22.4·unit(−dir.z, dir.x), the one clearing the S / O walls more by their extremes
+along the wall normals, FUN_005B1468) gives ±9.142857. Not ported: the look-ahead distances +0x1C / +0x20 (half the
+cross radius / the twin circles' t, and vt+0x38 / the distance to their touching point), which FUN_0040A018 copies
+into the goal record +0x114 / +0x118.
+
 Per-frame flow (traced 2026-12-06):
 1. The navigator FUN_00408FE0(speed, AI tune +0x08, navigator, position, direction, vehicle, waypoints): on a new
    waypoint list (its byte +0 set) it clears +0xB08, sets +0x384 and rebuilds the corridor (FUN_00408F28,
