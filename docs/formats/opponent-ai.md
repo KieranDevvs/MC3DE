@@ -275,8 +275,23 @@ intersections into +0x18C, `RoadGraph::plan_route`); with a plan FUN_00408410 bu
 (through a race shortcut found by FUN_003DBCD8 when +0x1B4 is set), one lap; FUN_00407D80 resets its walk, the
 behaviour's +4 / +0x158 are cleared and FUN_004191B0(behaviour, 1, 1) restarts the window. From there the route is
 driven like a `.rac` route (`ai_route`: the walk, planner, window and navigator). Still untraced for the pursuit: the
-engage behaviour 6 (FUN_0040A470), FUN_004014A0 / FUN_00400F98 / FUN_00412B78 / FUN_00412CA0 and the session's cop
-flag; not ported (GU-63).
+engage behaviour 6 (FUN_0040A470) and the session's cop flag; not ported (GU-63).
+
+Pursuit helpers (the cops are listed at 0x7141E8, count DAT_00618B50; DAT_00618B54 = 3 cops per target; the wanted
+table 0x6D4F50, count DAT_00618B58):
+- FUN_004014A0(target, cop): how many cops listed before this one are in state 7 on the same target and still have
+  their behaviour running (vt+0x34) — its parity is state 7's flag bit 7, its zero the "first engager" test.
+- FUN_00400F98(target): the cops in states 4, 6 or 7 on the target with their behaviour running (FUN_00400FC0)
+  are fewer than 3.
+- FUN_00412B78(cop): when the target has a live wanted record (FUN_00401458), FUN_00400E80 calls for backup: audio event
+  0x27 for a player target (vt+0x20 = 0), then other cops for which FUN_00412400 holds are given the target by
+  FUN_00412BC0 until 3 are on it.
+- FUN_00412CA0(cop) (state 2 with +0x1C4, before the 500 m removal): picks a player at random (the simulation LCG
+  DAT_006D5550 when there are two or more; FUN_004B7138 the count), and when the cop is 300 m or more from it and
+  the race's vt+0xF0 accepts that player, routes from the player along its reversed heading (FUN_00506BE8, 20
+  intersections) and moves the cop onto the first suitable road (not an intersection kind 1 / 5, with lanes) whose
+  near node is within 300 m of the player and far node beyond, facing back toward the player (FUN_00401A38 checks the
+  spot; the matrix FUN_002416B0 goes to the cop's collision instance vt+0x0C).
 
 **Cop watch** (FUN_00412538, every frame before the state switch; constants from the exe's data, traced 2026-12-06):
 - The watch record +0x224: +0x00 the sweep radius, +0x04 the sight radius, +0x08 the sweep rate +0x22C = 2.0
