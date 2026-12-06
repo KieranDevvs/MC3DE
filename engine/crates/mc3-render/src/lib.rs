@@ -127,6 +127,7 @@ struct Pipelines {
     sky: wgpu::RenderPipeline,
     opaque: wgpu::RenderPipeline,
     additive: wgpu::RenderPipeline,
+    additive_culled: wgpu::RenderPipeline,
     blend_pass: wgpu::RenderPipeline,
     /// City props: alpha test GREATER AREF 0x2D (FUN_0038BE98).
     prop_pass: wgpu::RenderPipeline,
@@ -310,7 +311,7 @@ impl Renderer {
             color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::SrcAlpha, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
             alpha: wgpu::BlendComponent::REPLACE,
         };
-        let make_with = |label: &str, vs: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let make_full = |label: &str, vs: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool, cull: Option<wgpu::Face>, write_mask: wgpu::ColorWrites| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
@@ -330,8 +331,9 @@ impl Renderer {
                     }),
                 ],
             },
-            // Mirrored instances (negative determinant) flip winding; the PS2 data is drawn without culling.
-            primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+            // Mirrored instances (negative determinant) flip winding; the PS2 data is drawn without culling, except
+            // the passes whose shader says `cull back` (glTF counter-clockwise front faces).
+            primitive: wgpu::PrimitiveState { cull_mode: cull, front_face: wgpu::FrontFace::Ccw, ..Default::default() },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
                 depth_write_enabled: Some(depth_write),
@@ -344,11 +346,12 @@ impl Renderer {
                 module: &shader,
                 entry_point: Some(entry),
                 compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format: color_format, blend, write_mask: wgpu::ColorWrites::ALL })],
+                targets: &[Some(wgpu::ColorTargetState { format: color_format, blend, write_mask })],
             }),
             multiview_mask: None,
             cache: None,
         });
+        let make_with = |label: &str, vs: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool| make_full(label, vs, entry, blend, depth_write, None, wgpu::ColorWrites::ALL);
         let make = |label: &str, entry: &str, blend: Option<wgpu::BlendState>, depth_write: bool| make_with(label, "vs_main", entry, blend, depth_write);
         let filter_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("color-filter"),
@@ -382,6 +385,8 @@ impl Renderer {
             sky: make_with("sky", "vs_sky", "fs_opaque", None, false),
             opaque: make("opaque", "fs_opaque", None, true),
             additive: make("additive", "fs_additive", Some(additive), false),
+            // `checkpoint_arrow.shadert` pass 2: Cs·As + Cd, `cull back`, `colorwrite rgb`, the default depth write.
+            additive_culled: make_full("additive-culled", "vs_main", "fs_additive", Some(additive), true, Some(wgpu::Face::Back), wgpu::ColorWrites::COLOR),
             blend_pass: make("blend-pass", "fs_blend_pass", Some(normal), true),
             prop_pass: make("prop-pass", "fs_prop_pass", Some(normal), true),
             prop_default: make("prop-default", "fs_prop_default", Some(normal), true),
@@ -849,7 +854,7 @@ impl Renderer {
             // The game's pass order: 0x2 opaque, 0x4 additive, 0x8 decal, 0x40 blend (FUN_0024A810); non-city
             // models (default state) after the opaque pass.
             let p = &self.pipelines;
-            let steps: [(Pass, &wgpu::RenderPipeline); 22] = [
+            let steps: [(Pass, &wgpu::RenderPipeline); 23] = [
                 (Pass::Sky, &p.sky),
                 (Pass::Opaque, &p.opaque),
                 // Class-2 template materials of the opaque slot (and city_window_cutout of the opaque / blend slots).
@@ -867,6 +872,7 @@ impl Renderer {
                 // The additive slot (0x4): road reflectors overwrite, the rest add.
                 (Pass::Overwrite, &p.overwrite),
                 (Pass::Additive, &p.additive),
+                (Pass::AdditiveCulled, &p.additive_culled),
                 (Pass::TemplateAdditive, &p.template_blend_noz),
                 (Pass::Decal, &p.opaque),
                 (Pass::TemplateDecal, &p.template_test_z),

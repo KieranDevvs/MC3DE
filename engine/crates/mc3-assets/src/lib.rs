@@ -111,6 +111,9 @@ pub enum Pass {
     Opaque,
     /// Pass 0x4: additive Cs*As + Cd, no z write (lamps, glows, light shafts).
     Additive,
+    /// Additive Cs*As + Cd with back faces culled, z write and rgb only (`checkpoint_arrow.shadert` pass 2: `cull
+    /// back`, `colorwrite rgb`, no `depthwrite` so the defaults' 1).
+    AdditiveCulled,
     /// Pass 0x8: opaque, blending off (lane lines, markings).
     Decal,
     /// Pass 0x40: normal blend, alpha test GREATER 0x37, failing texels write colour but not depth (foliage).

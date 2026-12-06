@@ -867,7 +867,7 @@ impl Game {
                         m.slide_sine = Some([1.0, 1.0, 0.5]);
                     }
                     let one: Vec<_> = std::mem::take(&mut scene.instances).into_iter().map(|mut i| {
-                        i.pass = mc3_assets::Pass::Additive;
+                        i.pass = mc3_assets::Pass::AdditiveCulled;
                         i
                     }).collect();
                     scene.instances = (0..r.checkpoints.len()).flat_map(|_| one.iter().cloned()).collect();

@@ -662,8 +662,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       scrolled by `slides waveform 1.0 sine 1.0`) are drawn by the engine as two models: pass 1 as before (the envmap
       texture, the icon colour, not reflect-mapped), and pass 2 ported 2026-12-06 (the arrow model with
       `fx_cparrow_stripe` swapped in, white, `Pass::Additive`, U = fract(sin(2π·fract(t)) + 0.5) through the new
-      material sine slide, flag bit 4); interim: pass 2 uses the engine's additive pass (no depth write, no back-face
-      cull; the game culls back faces and keeps its depth write), and it was not checked on screen (2026-12-06:
+      material sine slide, flag bit 4); pass 2 now has its own state (2026-12-06, `Pass::AdditiveCulled`: Cs·As + Cd,
+      back faces culled, depth write on, rgb only, as the shader's `cull back` / `colorwrite rgb` and the defaults'
+      depthwrite 1). Interim: "back" is taken as the glTF clockwise side (the arrow's 122 triangles all wind
+      counter-clockwise about their own normals, so the far side is the one culled; the VU's winding test is not
+      traced), and it was not checked on screen (2026-12-06:
       the Bucktown race with `--script "18.2:1:0;2.8:-1:0" --simulate 1260 --shot` stops the player 56 m short of
       checkpoint 0 at (−168, 7, −77): no arrow (type 1 draws none, as ported) and no visible flares or disc. The
       band across the road and the patches at the frame bottom appear without a race too (`--spawn -156.5,-20.7,0`),
