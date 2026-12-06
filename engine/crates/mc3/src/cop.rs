@@ -301,23 +301,56 @@ pub fn engage_flags(tactics: [bool; 4], draw: Option<u32>, engagers: usize, race
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CopView {
     pub state: u8,
-    pub target: Option<usize>,
+    pub target: Option<TargetId>,
     pub running: bool,
 }
 
 /// FUN_004014A0(target, cop): the cops listed before `index` in state 7 on `target` with their behaviour running.
-pub fn engagers_before(cops: &[CopView], index: usize, target: usize) -> usize {
+pub fn engagers_before(cops: &[CopView], index: usize, target: TargetId) -> usize {
     cops[..index.min(cops.len())].iter().filter(|c| c.state == 7 && c.target == Some(target) && c.running).count()
 }
 
 /// FUN_00400F98(target): fewer than DAT_00618B54 = 3 cops in states 4, 6 or 7 on `target` with their behaviour running
 /// (FUN_00400FC0).
-pub fn room_for_cop(cops: &[CopView], target: usize) -> bool {
+pub fn room_for_cop(cops: &[CopView], target: TargetId) -> bool {
     cops.iter().filter(|c| matches!(c.state, 4 | 6 | 7) && c.target == Some(target) && c.running).count() < COPS_PER_TARGET
 }
 
 /// DAT_00618B54.
 pub const COPS_PER_TARGET: usize = 3;
+/// DAT_00618BE0: how far a cop may be from the target to be called as backup (x-z, m).
+pub const BACKUP_RANGE: f32 = 1000.0;
+
+/// The wanted table (0x6D4F50, count DAT_00618B58): up to 16 (car, level) pairs.
+#[derive(Clone, Debug, Default)]
+pub struct Wanted(pub Vec<(TargetId, u8)>);
+
+impl Wanted {
+    /// FUN_004013B8: a car already listed keeps the higher level; a new one is added while fewer than 16 are listed.
+    pub fn record(&mut self, id: TargetId, level: u8) {
+        if let Some(e) = self.0.iter_mut().find(|e| e.0 == id) {
+            e.1 = e.1.max(level);
+        } else if self.0.len() < 16 {
+            self.0.push((id, level));
+        }
+    }
+
+    /// FUN_00401458: the car's record level.
+    pub fn level(&self, id: TargetId) -> Option<u8> {
+        self.0.iter().find(|e| e.0 == id).map(|e| e.1)
+    }
+}
+
+/// FUN_00400E80 (after the player-target event 0x27): the listed cops other than `caller`, in order, not in state 1
+/// and within 1000 m (x-z) of the target (FUN_00412400) are offered the record (FUN_00412BC0, `CopAi::take_backup`)
+/// until 3 (DAT_00618B54) cops are on it, the caller counted; returns the cops to offer it to, in order — the caller
+/// stops as soon as `take_backup` has said yes often enough.
+pub fn backup_candidates(caller: usize, cops: &[(usize, u8, Vec3)], target: Vec3) -> Vec<usize> {
+    cops.iter()
+        .filter(|(i, state, pos)| *i != caller && *state != 1 && ((pos.x - target.x).powi(2) + (pos.z - target.z).powi(2)).sqrt() < BACKUP_RANGE)
+        .map(|(i, ..)| *i)
+        .collect()
+}
 
 /// A behaviour's goal (vt+0x18): the point, the direction to pass it in, the speed factor and the speed floor.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -780,8 +813,8 @@ pub struct CopAi {
     pub behaviour: u8,
     pub flags: u32,
     pub target: Option<TargetId>,
-    /// +0x21C: the offence the next target must beat (reset 0).
-    pub threshold: u8,
+    /// +0x21C: the target's offence level, copied with +0x218 (0 without a target); a new target must beat it.
+    pub level: u8,
     pub timer: f32,
     pub watch: Watch,
     pub planner: ChasePlanner,
@@ -792,7 +825,7 @@ pub struct CopAi {
 impl CopAi {
     /// FUN_004111B0 without the start hold (+0x14) or the personality byte +0x72: state 1, behaviour 0, no target.
     pub fn new(keys: CopKeys) -> CopAi {
-        CopAi { keys, state: 1, behaviour: 0, flags: 0, target: None, threshold: 0, timer: 0.0, watch: Watch::default(), planner: ChasePlanner::default(), lane: None, lead: 1.0 }
+        CopAi { keys, state: 1, behaviour: 0, flags: 0, target: None, level: 0, timer: 0.0, watch: Watch::default(), planner: ChasePlanner::default(), lane: None, lead: 1.0 }
     }
 
     /// FUN_003FC380: a switch only when the behaviour changes; the new one's enter runs (5: the planner reset
@@ -811,20 +844,40 @@ impl CopAi {
         }
     }
 
-    /// FUN_00411520.
+    /// FUN_00411520: no target or level, state 2, the watch reset (FUN_0040FC30), behaviour 3 (a forced switch,
+    /// FUN_003FC3D8).
     fn give_up(&mut self, g: Option<&RoadGraph>, pos: Vec3, rand01: &mut dyn FnMut() -> f32) {
         self.target = None;
+        self.level = 0;
         self.state = 2;
+        self.watch = Watch::default();
+        self.behaviour = u8::MAX;
         self.select(3, 0, g, pos, rand01);
+    }
+
+    /// FUN_00412BC0(cop, record), the backup handed to this cop: true when it already chases the record's car, or
+    /// takes it (+0x218 / +0x21C = the record) when its level is below the record's, it is not in state 7 and its
+    /// car is live (vt+0x34, taken as true).
+    pub fn take_backup(&mut self, record: (TargetId, u8)) -> bool {
+        if self.target == Some(record.0) {
+            return true;
+        }
+        if record.1 <= self.level || self.state == 7 {
+            return false;
+        }
+        (self.target, self.level) = (Some(record.0), record.1);
+        true
     }
 
     /// One frame of the cop path's vt+0x44 (FUN_00411570, the watch FUN_00412538 first) and the behaviour's goal
     /// (FUN_003FA988 step 3). `draw` is the simulation LCG (`(seed >> 16) & 0x7FFF`), `rand01` the same as a fraction,
     /// `cars` every player and AI racer, `neighbours` the cars near the cop (the cruise's lane check), `players` the
     /// player count. Returns the drive request and, in state 7, the body velocity FUN_0057C108 sets.
-    /// Interim (GU-63): the wanted table, the backup call FUN_00412B78, the 500 m removal / FUN_00412CA0 relocation,
-    /// behaviour 4 and the chase's road fallback beyond 80 m without a route (FUN_00506718) are not ported; the
-    /// helpers see this cop only (no other cop engages first, room for it).
+    /// `wanted` is the shared wanted table (0x6D4F50), `cops` every listed cop (0x7141E8 order) with this one at
+    /// `index`. The third result is a backup request (FUN_00412B78: the target's wanted record) for the caller to hand
+    /// out with `backup_targets`.
+    /// Interim (GU-63): the 500 m removal / FUN_00412CA0 relocation, behaviour 4 and the chase's road fallback beyond
+    /// 80 m without a route (FUN_00506718) are not ported.
     #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
@@ -836,36 +889,47 @@ impl CopAi {
         dt: f32,
         draw: &mut dyn FnMut() -> u32,
         rand01: &mut dyn FnMut() -> f32,
-    ) -> (CopDrive, Option<Vec3>) {
+        wanted: &mut Wanted,
+        cops: &[CopView],
+        index: usize,
+    ) -> (CopDrive, Option<Vec3>, Option<(TargetId, u8)>) {
         let target = self.target.and_then(|t| cars.iter().find(|c| c.id == t).copied());
         if self.target.is_some() && target.is_none() {
             self.give_up(g, me.pos, rand01);
         }
-        // FUN_00412538: the sweep, then a new target from the candidates seen.
-        if self.watch.update(self.state, me.pos, me.rot, target.map(|t| t.pos), dt) && self.target.is_none() {
-            let mut best: Option<(u8, TargetId)> = None;
-            for c in cars.iter().filter(|c| c.live && !c.stealth && self.watch.sees(c.pos)) {
-                if self.keys.players_only && c.id != TargetId::Player {
-                    continue;
+        // FUN_00412538: the sweep and up to 8 candidates seen (the players, then unless `AttackPlayersOnly` the AI
+        // racers); without a target each in turn becomes it when its offence beats +0x21C (recorded in the wanted
+        // table, FUN_004013B8), or when its wanted record's level does (at its current offence); +0x220 counts up with
+        // a target, else 0.
+        if self.watch.update(self.state, me.pos, me.rot, target.map(|t| t.pos), dt) {
+            if self.target.is_none() {
+                let seen = cars
+                    .iter()
+                    .filter(|c| c.live && !c.stealth && self.watch.sees(c.pos))
+                    .filter(|c| !self.keys.players_only || c.id == TargetId::Player)
+                    .take(8);
+                for c in seen {
+                    let level = g.map_or(0, |g| offence(g, c.pos, c.vel, c.z_row, c.id != TargetId::Player));
+                    if self.level < level {
+                        (self.target, self.level) = (Some(c.id), level);
+                        wanted.record(c.id, level);
+                    } else if wanted.level(c.id).is_some_and(|l| self.level < l) {
+                        (self.target, self.level) = (Some(c.id), level);
+                    }
                 }
-                let racer = c.id != TargetId::Player;
-                let level = g.map_or(0, |g| offence(g, c.pos, c.vel, c.z_row, racer));
-                if self.threshold < level && best.is_none_or(|(b, _)| b < level) {
-                    best = Some((level, c.id));
-                }
-            }
-            if let Some((_, id)) = best {
-                self.target = Some(id);
+                self.timer = 0.0;
+            } else {
+                self.timer += dt;
             }
         }
         let target = self.target.and_then(|t| cars.iter().find(|c| c.id == t).copied());
-        self.timer = if target.is_some() { self.timer + dt } else { 0.0 };
+        let mut backup = None;
         let mut velocity = None;
         if let Some(t) = target {
             let to = t.pos - me.pos;
             let d = (to.x * to.x + to.z * to.z).sqrt();
             if self.state == 7 {
-                let first = true;
+                let first = engagers_before(cops, index, t.id) == 0;
                 let p0 = t.id == TargetId::Player;
                 match state7(d, to, t.vel.length(), t.id != TargetId::Player, me.vel, me.steer, t.stealth, t.busy, first, players, p0) {
                     Engaged::Hold => {}
@@ -884,7 +948,7 @@ impl CopAi {
                 let ready = (self.state == 6 && engage_ready(d, me.vel, to)).then(|| {
                     let n = self.keys.tactics.iter().filter(|&&t| t).count();
                     let r = if 1 < n { Some(draw()) } else { None };
-                    engage_flags(self.keys.tactics, r, 0, t.id != TargetId::Player)
+                    engage_flags(self.keys.tactics, r, engagers_before(cops, index, t.id), t.id != TargetId::Player)
                 });
                 match transition(self.state, d, t.busy, t.stealth, self.timer, ready) {
                     Pursuit::Hold => {}
@@ -897,8 +961,10 @@ impl CopAi {
                     }
                     Pursuit::GiveUp => self.give_up(g, me.pos, rand01),
                 }
-                // State 6: after 5 s with room for another cop, FUN_00412B78 (the backup call, not ported) and +0x220 = 0.
-                if self.state == 6 && 5.0 < self.timer {
+                // State 6: after 5 s with room for another cop (FUN_00400F98), FUN_00412B78 asks for backup when the
+                // target has a wanted record, and +0x220 = 0.
+                if self.state == 6 && 5.0 < self.timer && room_for_cop(cops, t.id) {
+                    backup = wanted.level(t.id).map(|l| (t.id, l));
                     self.timer = 0.0;
                 }
             }
@@ -938,7 +1004,7 @@ impl CopAi {
             }
             _ => CopDrive::Stop,
         };
-        (drive, velocity)
+        (drive, velocity, backup)
     }
 
     /// FUN_00412310: the siren and lights in states 6 and 7.
@@ -1007,9 +1073,22 @@ mod tests {
         assert_eq!(state7(45.0, off, 20.0, false, v, 0.0, false, false, true, 1, true), Engaged::Chase);
         assert_eq!(state7(10.0, off, 0.5, false, v, 0.0, false, false, true, 1, true), Engaged::Box);
         assert_eq!(state7(10.0, off, 0.5, false, v, 0.0, false, true, true, 1, false), Engaged::Hold);
-        let cops = [CopView { state: 7, target: Some(0), running: true }, CopView { state: 6, target: Some(0), running: true }, CopView { state: 4, target: Some(0), running: false }];
-        assert_eq!((engagers_before(&cops, 1, 0), engagers_before(&cops, 0, 0)), (1, 0));
-        assert!(room_for_cop(&cops, 0));
+        let t = Some(TargetId::Player);
+        let cops = [CopView { state: 7, target: t, running: true }, CopView { state: 6, target: t, running: true }, CopView { state: 4, target: t, running: false }];
+        assert_eq!((engagers_before(&cops, 1, TargetId::Player), engagers_before(&cops, 0, TargetId::Player)), (1, 0));
+        assert!(room_for_cop(&cops, TargetId::Player));
+        // The wanted table keeps the higher level; backup goes to cops below the record's level, not in state 7.
+        let mut w = Wanted::default();
+        w.record(TargetId::Player, 1);
+        w.record(TargetId::Player, 3);
+        w.record(TargetId::Player, 2);
+        assert_eq!(w.level(TargetId::Player), Some(3));
+        let mut other = CopAi::new(CopKeys::default());
+        other.state = 2;
+        assert!(other.take_backup((TargetId::Player, 3)) && other.level == 3);
+        other.state = 7;
+        assert!(!other.take_backup((TargetId::Racer(1), 4)));
+        assert_eq!(backup_candidates(0, &[(0, 6, Vec3::ZERO), (1, 1, Vec3::ZERO), (2, 2, Vec3::new(500.0, 0.0, 0.0)), (3, 3, Vec3::new(2000.0, 0.0, 0.0))], Vec3::ZERO), vec![2]);
     }
 
     #[test]
@@ -1019,21 +1098,22 @@ mod tests {
         // No graph: the offence test sees no road, so nobody offends and the cop stays parked.
         let player = Candidate { id: TargetId::Player, pos: Vec3::new(0.0, 0.0, -25.0), vel: Vec3::new(0.0, 0.0, -50.0), z_row: Vec3::Z, busy: false, stealth: false, live: true };
         let (mut seed, mut r01) = (1u32, || 0.5f32);
+        let mut wanted = Wanted::default();
         let mut draw = || { seed = seed.wrapping_mul(0x343FD).wrapping_add(0x269EC3); (seed >> 16) & 0x7FFF };
-        let (d, v) = cop.step(None, &me, &[player], &[], 1, 1.0 / 60.0, &mut draw, &mut r01);
+        let (d, v, _) = cop.step(None, &me, &[player], &[], 1, 1.0 / 60.0, &mut draw, &mut r01, &mut wanted, &[], 0);
         assert_eq!((d, v, cop.state, cop.target), (CopDrive::Stop, None, 1, None));
         // Given a target 25 m away it starts the chase in state 6 with behaviour 5's direct goal (the lead branch).
         cop.target = Some(TargetId::Player);
-        let (d, _) = cop.step(None, &me, &[player], &[], 1, 1.0 / 60.0, &mut draw, &mut r01);
+        let (d, _, _) = cop.step(None, &me, &[player], &[], 1, 1.0 / 60.0, &mut draw, &mut r01, &mut wanted, &[], 0);
         assert_eq!((cop.state, cop.behaviour), (6, 5));
         let tgt = Target { pos: player.pos, vel: player.vel, z_row: player.z_row };
         assert_eq!(d, CopDrive::Goal(chase_goal(me.pos, 0.0, &tgt).unwrap()));
         // Within 30 m state 6 engages (state 7, behaviour 6); the siren is on.
-        cop.step(None, &me, &[player], &[], 1, 1.0 / 60.0, &mut draw, &mut r01);
+        cop.step(None, &me, &[player], &[], 1, 1.0 / 60.0, &mut draw, &mut r01, &mut wanted, &[], 0);
         assert_eq!((cop.state, cop.behaviour, cop.siren()), (7, 6, true));
         // Stealth gives up: state 2, cruising (behaviour 3; no graph, so it stops).
         let hidden = Candidate { stealth: true, ..player };
-        cop.step(None, &me, &[hidden], &[], 1, 1.0 / 60.0, &mut draw, &mut r01);
+        cop.step(None, &me, &[hidden], &[], 1, 1.0 / 60.0, &mut draw, &mut r01, &mut wanted, &[], 0);
         assert_eq!((cop.state, cop.behaviour, cop.target), (2, 3, None));
     }
 

@@ -469,11 +469,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       the cop): spot at ~130 km/h, states 6 ↔ 7 with tactic flags 0x44 / 0x41 / 0x50, give-up on the player's wreck,
       cruise at 45 mph, re-spot and a routed chase. The session's cop flag DAT_00619B10 +0x14 (records dropped when
       0) is taken as set: observed live in PCSX2 over PINE (2026-12-06), both session objects hold +0x14 = 1 at the
-      front end; a mode that clears it is not found. Interim: the wanted table (FUN_004013B8), the backup call
-      FUN_00412B78 (with FUN_00412400), the 500 m removal and `RespawnCop` relocation FUN_00412CA0, the start hold
+      front end; a mode that clears it is not found. Also ported 2026-12-06: the target's level +0x21C (copied with
+      +0x218 from the selection or a wanted record), the shared wanted table (FUN_004013B8 / FUN_00401458,
+      `cop::Wanted`), the cops seeing each other in FUN_004014A0 / FUN_00400F98 and the backup call FUN_00412B78 →
+      FUN_00400E80 / FUN_00412400 (1000 m, DAT_00618BE0) / FUN_00412BC0. Interim: the backup is handed out after all
+      cops have stepped (the game does it inside the caller's step), every cop's behaviour counts as running
+      (vt+0x34) in those helpers, the backup's audio events 0x27 / 0x28 are not played, the 500 m removal and
+      `RespawnCop` relocation FUN_00412CA0, the start hold
       (state 9) and personality +0x72 (state 3, behaviour 4 with FUN_0040DCE0 / FUN_0040DF10 / FUN_00504BE8), the
-      chase's road fallback beyond 80 m without a route (FUN_00506718; the cop stops instead), the other cops in
-      FUN_004014A0 / FUN_00400F98 (each cop sees only itself), cop records as targets of other cops (left out),
+      chase's road fallback beyond 80 m without a route (FUN_00506718; the cop stops instead), cop records as targets
+      of other cops (left out),
       powerups (no Stealth / Disruptor), the cops' siren sound (opponents have no sound object) and the arrest that
       sets racer +1 (`hud_arrested`, GU-60).
 - [ ] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the

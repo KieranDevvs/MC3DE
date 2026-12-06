@@ -332,8 +332,12 @@ table 0x6D4F50, count DAT_00618B58):
 - FUN_00400F98(target): the cops in states 4, 6 or 7 on the target with their behaviour running (FUN_00400FC0)
   are fewer than 3.
 - FUN_00412B78(cop): when the target has a live wanted record (FUN_00401458), FUN_00400E80 calls for backup: audio event
-  0x27 for a player target (vt+0x20 = 0), then other cops for which FUN_00412400 holds are given the target by
-  FUN_00412BC0 until 3 are on it.
+  0x27 for a player target (vt+0x20 = 0), then the listed cops other than the caller, in order, for which FUN_00412400
+  holds (state ≠ 1 and the x-z distance to the target below DAT_00618BE0 = 1000 m) are offered the record by
+  FUN_00412BC0 until DAT_00618B54 = 3 are on it (the caller counted): true when the cop already chases the record's
+  car; else, when its +0x21C is below the record's level, it is not in state 7 and its car is live (vt+0x34), it
+  takes +0x218 / +0x21C = the record (audio event 0x28 for a player target) and counts. Ported (`cop::Wanted`,
+  `CopAi::take_backup`, `backup_candidates`).
 - FUN_00412CA0(cop) (state 2 with +0x1C4, before the 500 m removal): picks a player at random (the simulation LCG
   DAT_006D5550 when there are two or more; FUN_004B7138 the count), and when the cop is 300 m or more from it and
   the race's vt+0xF0 accepts that player, routes from the player along its reversed heading (FUN_00506BE8, 20
@@ -352,9 +356,11 @@ table 0x6D4F50, count DAT_00618B58):
 - Candidates (up to 8, +0x1D8 pairs): each player (DAT_0061B1E0 list, FUN_00514528) whose car vt+0x34 holds, whose
   powerup (FUN_002DB4A0, abilities.md) is not 4 (Stealth) and whose position is within the sight radius of the sight point in x / z
   (FUN_0040FE70); unless +0x1C5, each AI racer record (DAT_00618B68, 0x470 bytes, its +0x84 ≠ 3) the same way.
-- With no target (+0x218 = 0) the candidate with the highest offence (FUN_004010D8) above +0x21C becomes the target
-  and is recorded in the wanted table (FUN_004013B8: 16 pairs at 0x6D4F50, keeping the higher level per car); one
-  already in the table with a higher level also wins. +0x220 counts up with a target (1/60 per frame), else 0.
+- With no target (+0x218 = 0) the candidates are taken in order: one whose offence (FUN_004010D8) beats +0x21C
+  becomes the target with +0x21C = that offence and is recorded in the wanted table (FUN_004013B8: 16 pairs at
+  0x6D4F50, keeping the higher level per car); otherwise one whose wanted record's level beats +0x21C becomes the
+  target with +0x21C = its current offence. +0x218 / +0x21C are a (car, level) pair: FUN_00411520 clears both. +0x220
+  counts up with a target (1/60 per frame), else (after the selection) 0.
 - **Offence FUN_004010D8:** the car's road segment (FUN_00501BD8 on DAT_0061B170; none → 0). Above 100 mph
   (DAT_00618B60 · 0.44704) → 3 (4 for a racer, byte +4). Above 60 mph (DAT_00618B5C) → 1 (2 for a racer). Otherwise
   by the segment's kind (its +0x10 index → FUN_005017E8, byte +1): kinds 0 / 4 offend (1 / 2) when within 10 of the

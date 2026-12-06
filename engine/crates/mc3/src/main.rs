@@ -522,6 +522,8 @@ struct Game {
     ai_graph: Option<mc3_assets::roadgraph::RoadGraph>,
     /// The AI's random draws (the shared LCG DAT_006D5550: x · 0x343FD + 0x269EC3, (x >> 16) & 0x7FFF).
     ai_rand: u32,
+    /// The cops' shared wanted table (0x6D4F50).
+    cop_wanted: cop::Wanted,
     /// The opponents' last `PreRace` call this frame (FUN_002D0170 from FUN_004031D0 / FUN_00403450), for the sound.
     pre_race_audio: Option<bool>,
     /// The live places (racer +0x10, FUN_003DBD20): the player first, then the opponents.
@@ -683,6 +685,7 @@ impl Game {
             opponents: Vec::new(),
             ai_graph: None,
             ai_rand: 0,
+            cop_wanted: cop::Wanted::default(),
             pre_race_audio: None,
             places: Vec::new(),
             splashes: Vec::new(),
@@ -2076,6 +2079,12 @@ impl Game {
                     .chain(self.opponents.iter().filter(|o| !o.cop).map(|o| cand(cop::TargetId::Racer(o.id), &o.car, o.progress.racer.finished.is_none())))
                     .collect()
             };
+            // The cop list (0x7141E8, creation order) as the pursuit helpers see it, kept current as each cop steps;
+            // their behaviours are taken as running (vt+0x34).
+            let view = |a: &cop::CopAi| cop::CopView { state: a.state, target: a.target, running: true };
+            let mut cop_views: Vec<cop::CopView> = self.opponents.iter().filter_map(|o| o.cop_ai.as_ref().map(view)).collect();
+            let mut cop_index = 0;
+            let mut backups: Vec<(usize, (cop::TargetId, u8))> = Vec::new();
             for o in &mut self.opponents {
                 // The AI checkpoint tests (FUN_003F4590 / FUN_003F47D8) at the car's matrix position.
                 let at = o.car.pose(world).w_axis.truncate();
@@ -2117,8 +2126,12 @@ impl Game {
                         (v >> 16) & 0x7FFF
                     };
                     let (state, behaviour) = (ai.state, ai.behaviour);
-                    let (d, v) = ai.step(self.ai_graph.as_ref(), &me, &cop_cars, &near, 1, PHYSICS_DT, &mut || next(), &mut || next() as f32 * (1.0 / 32768.0));
+                    let (d, v, backup) = ai.step(self.ai_graph.as_ref(), &me, &cop_cars, &near, 1, PHYSICS_DT, &mut || next(), &mut || next() as f32 * (1.0 / 32768.0), &mut self.cop_wanted, &cop_views, cop_index);
                     *seed = s.get();
+                    cop_views[cop_index] = view(ai);
+                    if let Some(b) = backup {
+                        backups.push((o.id, b));
+                    }
                     if (time * 2.0).fract() < PHYSICS_DT * 2.0 {
                         log::debug!(target: "mc3::cop_trace", "cop {} t {time:.1} at ({:.0}, {:.0}) v {:.1} state {} behaviour {} drive {d:?} target {:?}", o.id, at.x, at.z, me.vel.length(), ai.state, ai.behaviour, cop_cars.iter().find(|c| Some(c.id) == ai.target).map(|c| (c.pos.x.round(), c.pos.z.round())));
                     }
@@ -2129,6 +2142,9 @@ impl Game {
                         world.physics.bodies[o.car.chassis].set_linvel(v, true);
                     }
                     cop_drive = Some(d);
+                }
+                if o.cop_ai.is_some() {
+                    cop_index += 1;
                 }
                 let mut rand = || {
                     *seed = seed.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
@@ -2186,6 +2202,24 @@ impl Game {
                     trail_hits.push((draftable.iter().filter(|(id, ..)| *id != Some(o.id)).nth(i).and_then(|d| d.0), f));
                 }
                 o.car.update(world, c, PHYSICS_DT);
+            }
+            // FUN_00400E80: the backup calls, handed out after the cops' steps (interim, GU-63: the game hands them
+            // out during the caller's step, so cops listed after it act on them in the same frame).
+            for (caller, (target, level)) in backups {
+                let Some(tpos) = cop_cars.iter().find(|c| c.id == target).map(|c| c.pos) else { continue };
+                let list: Vec<(usize, u8, Vec3)> = self.opponents.iter().filter_map(|o| o.cop_ai.as_ref().map(|a| (o.id, a.state, o.car.pose(world).w_axis.truncate()))).collect();
+                let mut on = 1;
+                for i in cop::backup_candidates(caller, &list, tpos) {
+                    if cop::COPS_PER_TARGET <= on {
+                        break;
+                    }
+                    if let Some(a) = self.opponents[i].cop_ai.as_mut()
+                        && a.take_backup((target, level))
+                    {
+                        on += 1;
+                        log::info!("cop {i} called as backup by cop {caller} on {target:?}");
+                    }
+                }
             }
             for (id, f) in trail_hits {
                 let target = match id {
