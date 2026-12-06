@@ -2364,7 +2364,9 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
         let rows = |m: glam::Mat4| [m.x_axis.truncate().to_array(), m.y_axis.truncate().to_array(), m.z_axis.truncate().to_array(), m.w_axis.truncate().to_array()];
         input.mirror = Some(hud::MirrorInput {
             player: rows(c.pose(w)),
-            cars: game.opponents.iter().map(|o| hud::MirrorCar { rows: rows(o.car.pose(w)), kind: 0, vehicle: o.vp.clone() }).collect(),
+            // FUN_002933F0 skips a hidden racer (path vt+0x34): the racer path's +0x1C4, set by its vt+0x4C
+            // (FUN_00414C40, from every racer update FUN_00403450) once the racer's race record +0 (finished) is set.
+            cars: game.opponents.iter().filter(|o| o.cop || o.progress.racer.finished.is_none()).map(|o| hud::MirrorCar { rows: rows(o.car.pose(w)), kind: 0, vehicle: o.vp.clone() }).collect(),
         });
     }
     if let Some(s) = &c.sim {
