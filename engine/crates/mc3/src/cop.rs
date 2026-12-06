@@ -4,7 +4,7 @@
 //! per frame by `CopAi::step`.
 #![allow(dead_code)]
 
-use crate::ai_route::{AiRoute, linking_roads};
+use crate::ai_route::{AiRoute, RouteWalk, linking_roads};
 use glam::{Mat3, Vec3};
 use mc3_assets::race::{CopKeys, Route, RouteNode};
 use mc3_assets::roadgraph::RoadGraph;
@@ -801,6 +801,58 @@ pub fn cruise_advance(g: &RoadGraph, lane: &mut Option<u16>, pos: Vec3, speed: f
     true
 }
 
+/// FUN_004124D0 (path vt+0x28) → FUN_0040DEA8 in state 3: the centre of the route walk's current node's intersection
+/// (road +0x08 / +0x0C, y 0; FUN_00408AA0 → FUN_00408A00); None (the zero point) in other states or without a node.
+pub fn route_point(g: &RoadGraph, state: u8, walk: Option<&RouteWalk>) -> Option<Vec3> {
+    if state != 3 {
+        return None;
+    }
+    let walk = walk?;
+    let node = walk.route.nodes.get(walk.current()?)?;
+    let c = g.roads.get(node.road as usize)?.unknown_08;
+    Some(Vec3::new(c[0], 0.0, c[1]))
+}
+
+/// FUN_0040DF10 (behaviour 4's vt+0x34, running): false without a lane; true until the cop is within 10 m (x-z) of
+/// the lane's end vertex. There: no edges out ends the lane (false); a stop vertex (flag bit 0) still ahead along the
+/// racer's heading +0xEC (x-z dot > 0) waits (true); else with the route point (`route_point`) FUN_00504BE8 picks
+/// the next lane — none when the point is outside the routing bounds, the single edge out, or the edge out with the
+/// fewest route hops (`route_hops`, below FLT_MAX); none ends the lane (false).
+pub fn cruise4_advance(g: &RoadGraph, lane: &mut Option<u16>, pos: Vec3, heading: Vec3, point: Option<Vec3>) -> bool {
+    let Some(l) = *lane else { return false };
+    let v = &g.vertices[g.edges[l as usize].to as usize];
+    let (dx, dz) = (v.position.x - pos.x, v.position.z - pos.z);
+    if CRUISE_TURN * CRUISE_TURN < dx * dx + dz * dz {
+        return true;
+    }
+    if v.edge_count == 0 {
+        *lane = None;
+        return false;
+    }
+    if v.flags & 1 != 0 && 0.0 < dx * heading.x + dz * heading.z {
+        return true;
+    }
+    let next = point.and_then(|p| {
+        let r = &g.routing;
+        if p.x < r.min.x || r.max.x <= p.x || p.z < r.min.z || r.max.z <= p.z {
+            return None;
+        }
+        if v.edge_count == 1 {
+            return Some(v.first_edge);
+        }
+        let mut best = (None, f32::MAX);
+        for k in 0..v.edge_count as u16 {
+            let d = route_hops(g, v.first_edge + k, p);
+            if d < best.1 {
+                best = (Some(v.first_edge + k), d);
+            }
+        }
+        best.0
+    });
+    *lane = next;
+    next.is_some()
+}
+
 /// DAT_00618BA4: the turn radius of the cruise (m).
 pub const CRUISE_TURN: f32 = 10.0;
 
@@ -920,12 +972,28 @@ pub struct CopAi {
     pub lead: f32,
     /// Behaviour 5's remembered goal +0x15C..+0x170 (point, direction).
     pub chase_goal: Option<(Vec3, Vec3)>,
+    /// Racer +0x72: the `.rac` record +1 (set unless `DisabledAtStart` is 1).
+    pub enabled: bool,
+    /// The path's route walk +0x10 (the record's `Route`, +0x1D0; FUN_00407D80 resets it).
+    pub walk: Option<RouteWalk>,
+    route: Option<(Route, i32)>,
+    /// A behaviour whose enter waits for the first step (it needs the road graph and the car).
+    pending: Option<u8>,
 }
 
 impl CopAi {
-    /// FUN_004111B0 without the start hold (+0x14) or the personality byte +0x72: state 1, behaviour 0, no target.
+    /// FUN_004111B0(…, 1) from the race start's racer reset FUN_00402038 → FUN_00402F08: an enabled cop (racer
+    /// +0x72) starts in state 3 with behaviour 4 (entered on the first step), else state 1 with behaviour 0; no
+    /// target; the route walk reset (FUN_00407D80). The start hold (+0x14 = the `PreRacePath`, state 9) never applies:
+    /// no shipped race has one.
     pub fn new(keys: CopKeys) -> CopAi {
-        CopAi { keys, state: 1, behaviour: 0, flags: 0, target: None, level: 0, timer: 0.0, watch: Watch::default(), planner: ChasePlanner::default(), lane: None, lead: 1.0, chase_goal: None }
+        CopAi::with_route(keys, false, None)
+    }
+
+    pub fn with_route(keys: CopKeys, enabled: bool, route: Option<(Route, i32)>) -> CopAi {
+        let walk = route.clone().map(|(r, laps)| RouteWalk::new(r, laps));
+        let (state, pending) = if enabled { (3, Some(4)) } else { (1, None) };
+        CopAi { keys, state, behaviour: 0, flags: 0, target: None, level: 0, timer: 0.0, watch: Watch::default(), planner: ChasePlanner::default(), lane: None, lead: 1.0, chase_goal: None, enabled, walk, route, pending }
     }
 
     /// FUN_003FC380: a switch only when the behaviour changes; the new one's enter runs (5: the planner reset
@@ -938,6 +1006,15 @@ impl CopAi {
         self.flags = flags;
         match behaviour {
             3 => self.lane = g.and_then(|g| cruise_lane_nearest(g, pos)),
+            // FUN_0040DCE0: the walk moves on (FUN_00408AE0, a draw), then the lane toward its point (path vt+0x28;
+            // the zero point without one).
+            4 => {
+                if let Some(w) = &mut self.walk {
+                    w.advance(rand01());
+                }
+                let point = g.and_then(|g| route_point(g, self.state, self.walk.as_ref())).unwrap_or(Vec3::ZERO);
+                self.lane = g.and_then(|g| cruise_lane_toward(g, pos, point));
+            }
             5 => {
                 self.planner.reset();
                 self.chase_goal = None;
@@ -980,7 +1057,6 @@ impl CopAi {
     /// `index`. The third result is a backup request (FUN_00412B78: the target's wanted record) for the caller to hand
     /// out with `backup_targets`.
     /// `world` feeds state 2's relocation (FUN_00412CA0, with `RespawnCop`) and its reset.
-    /// Interim (GU-63): behaviour 4 is not ported.
     #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
@@ -997,6 +1073,10 @@ impl CopAi {
         index: usize,
         world: &CopWorld,
     ) -> CopStep {
+        if let Some(b) = self.pending.take() {
+            self.behaviour = u8::MAX;
+            self.select(b, 0, g, me.pos, rand01);
+        }
         let target = self.target.and_then(|t| cars.iter().find(|c| c.id == t).copied());
         if self.target.is_some() && target.is_none() {
             self.give_up(g, me.pos, rand01);
@@ -1044,8 +1124,7 @@ impl CopAi {
                 self.timer = 0.0;
                 place = Some(spot);
             } else if world.players.iter().all(|(p, _)| RESET_RANGE <= ((p.x - me.pos.x).powi(2) + (p.z - me.pos.z).powi(2)).sqrt()) {
-                let keys = self.keys;
-                *self = CopAi::new(keys);
+                *self = CopAi::with_route(self.keys, self.enabled, self.route.take());
             }
         }
         let mut velocity = None;
@@ -1096,6 +1175,19 @@ impl CopAi {
         let target = self.target.and_then(|t| cars.iter().find(|c| c.id == t).copied());
         let z_row = me.rot.z_axis;
         let drive = match (self.behaviour, target) {
+            (4, _) => match g {
+                Some(g) => {
+                    let heading = crate::avoid::racer_heading(z_row, me.steer, me.vel);
+                    let point = route_point(g, self.state, self.walk.as_ref());
+                    if cruise4_advance(g, &mut self.lane, me.pos, heading, point) {
+                        let c = cruise_goal(g, self.lane.unwrap(), me.pos, z_row, me.width, me.length, neighbours);
+                        CopDrive::Goal(Goal { point: c.point, dir: c.dir, speed: c.speed, floor: 0.0 })
+                    } else {
+                        CopDrive::Stop
+                    }
+                }
+                None => CopDrive::Stop,
+            },
             (3, _) => match g {
                 Some(g) if cruise_advance(g, &mut self.lane, me.pos, me.speed, draw) => {
                     let c = cruise_goal(g, self.lane.unwrap(), me.pos, z_row, me.width, me.length, neighbours);
@@ -1331,6 +1423,28 @@ mod tests {
         // Two window points: the first at y 0, speed 0.
         let w = chase_fallback(&g, cop, Vec3::Z, target, &mut None, Some((Vec3::new(1.0, 5.0, 2.0), Vec3::new(1.0, 5.0, 12.0))));
         assert_eq!((w.point, w.dir, w.speed), (Vec3::new(1.0, 0.0, 2.0), Vec3::Z, 0.0));
+    }
+
+    #[test]
+    fn enabled_cop_patrols_on_atlanta() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../out/assets/city/atlanta/atlanta_city.aib");
+        let Ok(g) = RoadGraph::load(path) else { return };
+        // An enabled cop with an empty route: state 3, behaviour 4 entered on the first step, a lane toward the zero
+        // point, driven as a cruise goal.
+        let mut cop = CopAi::with_route(CopKeys::default(), true, Some((Route::default(), 1)));
+        assert_eq!((cop.state, cop.behaviour), (3, 0));
+        let pos = Vec3::new(-380.4, 7.15, 547.4);
+        let me = CopCar { pos, rot: Mat3::IDENTITY, vel: Vec3::ZERO, speed: 0.0, steer: 0.0, width: 1.0, length: 2.5 };
+        let players = [(Vec3::new(2000.0, 0.0, 2000.0), Vec3::Z)];
+        let world = CopWorld { players: &players, destination: None, immune: &[] };
+        let (mut seed, mut r01) = (1u32, || 0.5f32);
+        let mut draw = || { seed = seed.wrapping_mul(0x343FD).wrapping_add(0x269EC3); (seed >> 16) & 0x7FFF };
+        let step = cop.step(Some(&g), &me, &[], &[], 1, 1.0 / 60.0, &mut draw, &mut r01, &mut Wanted::default(), &[], 0, &world);
+        assert_eq!((cop.state, cop.behaviour), (3, 4));
+        assert!(cop.lane.is_some() && matches!(step.drive, CopDrive::Goal(_)), "{step:?}");
+        // At the lane's end the empty route gives no point: the lane ends.
+        let end = g.vertices[g.edges[cop.lane.unwrap() as usize].to as usize].position;
+        assert!(!cruise4_advance(&g, &mut cop.lane, end, Vec3::Z, None) && cop.lane.is_none());
     }
 
     #[test]

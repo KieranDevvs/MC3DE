@@ -477,10 +477,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       vt+0xF0 point: the next checkpoint, none in autocross; `CopImmune` circles; `cop::relocation_spot`). The base
       race class's vt+0xF0 (FUN_003E0808, the nearest racer) is not used: the port's races are checkpoint races;
       the chase's goal beyond 80 m (FUN_0040BD20: the remembered goal, the window points, the edge under the cop with
-      FUN_005051A0 / FUN_00506718 / FUN_00506458, `cop::chase_fallback`). Interim: the backup is handed out after all
+      FUN_005051A0 / FUN_00506718 / FUN_00506458, `cop::chase_fallback`); the start state: the race start's racer
+      reset FUN_00402038 → FUN_00402F08(…, 1) → FUN_004111B0(…, 1) starts a cop whose racer +0x72 (`.rac` record +1:
+      `DisabledAtStart` < 1, 76 of the 261 cop records) is set in state 3 with behaviour 4, patrolling its own
+      `Route` (FUN_0040DCE0's walk step and lane toward the node's intersection centre, FUN_0040DF10 /
+      FUN_00504BE8 at each lane end, `cop::cruise4_advance`); the start hold (state 9, +0x14 = the `PreRacePath`)
+      never applies (no shipped race has one), and FUN_00402170's re-reset to state 1 only touches cop records with
+      `NonCompetitorAI`, which none has. Observed: `sd_circuit_easy_balboa_race01`'s enabled cop faces away from its
+      first lane and the AI driver, driving forward to turn, sticks against the kerb (the shared driver's turning,
+      AI-03). Interim: the backup is handed out after all
       cops have stepped (the game does it inside the caller's step), every cop's behaviour counts as running
-      (vt+0x34) in those helpers, the backup's audio events 0x27 / 0x28 are not played, the start hold
-      (state 9) and personality +0x72 (state 3, behaviour 4 with FUN_0040DCE0 / FUN_0040DF10 / FUN_00504BE8), the
+      (vt+0x34) in those helpers, the backup's audio events 0x27 / 0x28 are not played,
       cop records as targets of other cops (left out),
       powerups (no Stealth / Disruptor), the cops' siren sound (opponents have no sound object) and the arrest that
       sets racer +1 (`hud_arrested`, GU-60).

@@ -1175,7 +1175,7 @@ impl Game {
                                 let head_color = glow::headlight_color(
                                     Tune::load(tune_dir.join("vehicle").join("customdata").join(&vp).join("default.mccarcustom")).ok().is_some_and(|c| c.f32("m_hasXenonHeadlights", 0.0) != 0.0),
                                 );
-                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::new(o.cop)), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, lights, head_color });
+                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, lights, head_color });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -2154,7 +2154,7 @@ impl Game {
                     if let Some(b) = backup {
                         backups.push((o.id, b));
                     }
-                    if (time * 2.0).fract() < PHYSICS_DT * 2.0 {
+                    if (time * 0.5).fract() < PHYSICS_DT * 0.5 {
                         log::debug!(target: "mc3::cop_trace", "cop {} t {time:.1} at ({:.0}, {:.0}) v {:.1} state {} behaviour {} drive {d:?} target {:?}", o.id, at.x, at.z, me.vel.length(), ai.state, ai.behaviour, cop_cars.iter().find(|c| Some(c.id) == ai.target).map(|c| (c.pos.x.round(), c.pos.z.round())));
                     }
                     if (state, behaviour) != (ai.state, ai.behaviour) {

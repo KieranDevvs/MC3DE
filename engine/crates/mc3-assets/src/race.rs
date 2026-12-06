@@ -116,6 +116,9 @@ pub struct Opponent {
     pub rubber_band: RubberBand,
     /// The opponent's `Route { … }` (record +0x50, FUN_00408050).
     pub route: Route,
+    /// Record +1 (racer +0x72): true unless `DisabledAtStart` is 1 or more (the key's integer < 1, or no key); a cop
+    /// starts cruising its route when set (FUN_004111B0).
+    pub enabled_at_start: bool,
     /// The cop keys (record bytes, each the key's integer ≠ 0, 0 without it; read only when the session's +0x108
     /// network flag is clear, so always offline), handed to the cop path FUN_00411000.
     pub cop: CopKeys,
@@ -394,7 +397,8 @@ pub fn parse(text: &str) -> Result<Race> {
                     players_only: on("AttackPlayersOnly"),
                     tactics: [on("CopBehaveAlongside"), on("CopBehaveBlock"), on("CopBehaveNudge"), on("CopBehaveRam")],
                 };
-                race.opponents.push(Opponent { car, position, direction, throttle_limit, upgrade, rubber_band, route, cop });
+                let enabled_at_start = n.child("DisabledAtStart").and_then(num).is_none_or(|v| (v as i32) < 1);
+                race.opponents.push(Opponent { car, position, direction, throttle_limit, upgrade, rubber_band, route, cop, enabled_at_start });
             }
             "shortcut" => {
                 let int = |k: &str| n.child(k).and_then(|c| c.args.first()).and_then(|v| v.parse::<f32>().ok()).map_or(-1, |v| v as i32);
@@ -490,6 +494,20 @@ Opponent
 }
 ").unwrap();
         assert_eq!(r.opponents[0].cop, CopKeys { respawn: false, players_only: true, tactics: [false, true, false, true] });
+        assert!(r.opponents[0].enabled_at_start);
+        let d = parse("numOpponents 1
+Opponent
+{
+	CarType vp_cop
+	PosDir 0 0 0 0 0 1
+	DisabledAtStart 1
+	Route
+	{
+		numWaypoints 0
+	}
+}
+").unwrap();
+        assert!(!d.opponents[0].enabled_at_start);
     }
 
     const SAMPLE: &str = "RaceType cp_ordered\nNumOfLaps 2 \nPlayerPosDir 1.0\t0.0\t2.0  -1.0\t0.0\t0.0 \nnumCheckpoints 1 \n\nCheckpoint 5 0 6  7.4  32.9  500.0  0.0  Arrow 4.0  0  Type Normal \nnumOpponents 1 \n\nOpponent\n{\n\tCarType vp_saleens7_04\n\tPosDir 3 0 4  0 0 1 \n\tRoute\n\t{\n\t\tnumWaypoints 0\n\t}\n}\nCutSceneList\n{\n\tnumCutSceneNodes 2\n\tCutScene 5\n\t{\n\t\tfilename 2 a_2c\n\t\tfilename 3 a_3c\n\t\tPos 10 0 0\n\t\tEndPos 5 0 0\n\t}\n\tFinishingCutScene 7\n\t{\n\t\tfilename 2 b\n\t\tPos 0 0 0\n\t\tEndPos 0 0 0\n\t}\n}\n";

@@ -206,8 +206,17 @@ record's `UseEarlyStart` (+0x64). FUN_004B2178 is true for vehicle classes 9 and
 0x1C-byte entries, class at +8).
 
 **Cop path** (FUN_00411000, vtable 0x6312E0): the reset FUN_004111B0 sets +0x24 / +0x88 / +0x94 = 1, the state
-+0x1C0 = 1 with behaviour 0 (3 with behaviour 4 when the personality byte +0x72 is set; 9 with behaviour 2 when
-+0x14 is set) and clears the pursuit target +0x218. The update FUN_004112F8 runs FUN_003FA660 in states 0 / 1 (the
++0x1C0 = 1 with behaviour 0 (with its argument non-zero and racer +0x72 set: 3 with behaviour 4; 9 with behaviour 2
+when +0x14, the `PreRacePath`, is set) and clears the pursuit target +0x218. Racer +0x72 is the `.rac` record +1
+(FUN_00402700 at 0x402D10): set unless `DisabledAtStart` ≥ 1. The race start resets every racer through
+FUN_00402038 → vt+0x24 (0x5C7D90 → FUN_00402F08(…, 1)), so an enabled cop starts in state 3 patrolling (behaviour
+4); FUN_00402170 (the pre-race camera start FUN_003DF2B4 and the outro FUN_003DF7B0) resets cop cars without
+record +9 (`NonCompetitorAI` given) with 0, i.e. state 1. Behaviour 4's point (path vt+0x28 = FUN_004124D0 → in
+state 3 FUN_0040DEA8) is the centre of the cop's route-walk node's intersection (FUN_00408AA0, y 0); its enter
+FUN_0040DCE0 first steps the walk (FUN_00408AE0). Its running test FUN_0040DF10: within 10 m of the lane's end
+vertex, none out ends it; a stop vertex still ahead along the racer heading +0xEC (FUN_003FC4F0) waits; else
+FUN_00504BE8 takes the single edge out or the one with the fewest route hops to the point (none outside the routing
+bounds, which ends it). The update FUN_004112F8 runs FUN_003FA660 in states 0 / 1 (the
 navigator flag cleared and the hold flags +0x15C / +0x150 only, no route or plan), FUN_003FA988 in states 3 / 8, and in
 state 9 FUN_003FA988 then FUN_00411418 once the behaviour reports done or the race clock passes −0.1. FUN_00412538
 sets the watch radius (+0x224 / +0x228: DAT_00618BC8 in states 0 / 1, DAT_00618BD0 in 2 / 3, 0 / DAT_00618BCC in
