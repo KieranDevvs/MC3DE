@@ -108,7 +108,11 @@ texture dictionary (FUN_002B66A0, keyed by the entry's vt+0x20 name). Those 29 e
 (0x007A27A8) with full descriptors, e.g. entry 0: image id 0xC6, index bytes 0x40·256 = 16,384, total 0x44·256 =
 17,408, TEX0 0x20000005DD308000 = PSMT8 128x128 with a 1,024-byte CLUT; `h2_step_00`'s 16x16 PSMT8 is 1,280 bytes. The
 slot copies are about half those sizes (8,448 and 512), so the slot images are stored **compressed**; the
-decompression in the stream loader (FUN_0042E8D8 → FUN_0042CC80) is the next thing to trace. `wingswest_logo_00` and `sinal_light_00` (288 bytes each) have no twin, and no model references them.
+decompression is not in the stream registration: FUN_0042E8D8 → FUN_0042CC80 only reads the pack's first 0x3000
+bytes (the slot table) into a stream object (FUN_0042BDC0 / FUN_0042CFE0, kept at DAT_00714CC0[stream]); the slot
+reads and uploads happen in the streaming code, still to trace. The registered texture objects' +0x04 (0x1CB00 /
+0x1D100) and +0x08 (0xC6, 0xA5, 0xA6, 0x63, 0x84, 0x5063) differ from the vehicle packs' image ids and may select
+the slot and offset. `wingswest_logo_00` and `sinal_light_00` (288 bytes each) have no twin, and no model references them.
 
 City packs (`TEXTURE.DAT resources/city/*.ppf`) have **no** object area in their slots: their
 descriptors live in the resident city files. Not decoded yet.
