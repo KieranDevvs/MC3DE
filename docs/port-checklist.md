@@ -1776,8 +1776,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
 - [ ] G-09 Pause menu, restart, quit, retries (started 2026-12-06: the menu framework and the pause screens are
       mapped, docs/formats/frontend.md: RacePauseMenu FUN_00338E58 with its `pause.swf` handshake (`menuOn` /
-      `showMenus`), MenuPause's pad events FUN_00357960 and headings; open: the list class FUN_0033F550, the pause
-      actions FUN_0033BA88 / FUN_0033BAF0 / FUN_0033B2A8 and the text draw)
+      `showMenus`), MenuPause's pad events FUN_00357960 and headings, and the item list FUN_00358BF0 with every
+      entry's label and condition (Continue, Restart, Next Race, View Replay, Options, Change Vehicle, Go to Menus,
+      …); open: the list class FUN_0033F550, the action dispatch, the race-flags bytes and the text draw)
 - [ ] G-10 Powerups (party/arcade modes: shield, icecube, etc.) if present in Remix single player
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade
 - [ ] G-12 Cheat codes (partial: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the

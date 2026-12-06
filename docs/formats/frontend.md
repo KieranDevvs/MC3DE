@@ -55,6 +55,32 @@ there too.
   (`menuLineHeight`, `menuLineScale`, `highlightOffsetY`, `targetMenuHeight`, `offSetX` / `offSetY`) and `showMenus` /
   `menuOn`, which the game code sets.
 
-Open: the list class FUN_0033F550 and its items (labels, string ids, sliders), the event codes' pad mapping, the
-pause actions (FUN_0033BA88 / FUN_0033BAF0 / FUN_0033B2A8: resume, restart, quit, options), the text draw from the
-`.ui` layout, and the `_global` values the game sets for `pause.swf`.
+- The pause items (FUN_00358BF0, from MenuPause's activate FUN_00357858; FUN_005882C8 adds an item with its action
+  record, FUN_00588540 sets its label from the string table). With the pause state DAT_00619958 +4 = 3 (replay)
+  the heading is `Replay` only; with state 2 (paused), single player, the list is: the heading `Pause Menu`
+  ("Game Paused"; `Race Over` once the race is over, +0xE9, which also fires audio event 9) and then
+  1. `ContinueCruise` ("Continue Cruise") for race types 0 / 1 / 3, else `ContinueRace` ("Continue Race") — not when
+     the race is over;
+  2. with the race-flags object DAT_00617ADC +0x98: byte +0x0A set → `QuitThisRun`; else byte +0x05 set →
+     `RestartCruise` (types 0 / 1 / 3) or `RestartRace` ("Restart Race");
+  3. byte +0x07 → `RestartTournament` ("Restart Tournament", action 7);
+  4. `NextRace` ("Next Race", action 1) when not in career (DAT_00619B00 ≠ 2), not from the race editor
+     (DAT_00616467) and the race type ≠ 0;
+  5. `InstantReplay` ("View Replay", action 0x15) when bytes +0x09 and +0x0D are set, not from the editor, and the
+     race state DAT_00619DB8 +4 > 3;
+  6. `LookForOtherRaces` ("Look for other racers", action 0x14) in career for race types other than 1 / 3 with
+     byte +0x04;
+  7. `CM_Options` ("Options", action 7 of DAT_006566CC) — always;
+  8. outside career `CM_ChangeVehicle` ("Change Vehicle", action 0x0B); in career with byte +0x0B `SD_Garage`
+     ("Go to Garage", action 0x0C);
+  9. `GE_EXIT_TO_RE` ("Race Editor", action 9) for an editor session (session +0x48, +0x50 < 2);
+  10. `GE_EXIT_TO_MC3FE` ("Go to Menus", action 0x16) with byte +0x0C, not from the editor.
+  The network variants add `Community` and `ReturnToLobby`.
+- Pause toggling (FUN_0033B2A8, MenuPause event −0x3FFFF447): the pause manager DAT_00619958 goes to state 2 when
+  its +9 is set, else to 4 when +8 is (vt+0x0C), then FUN_0033B390. The confirm screen (state 6) answers with
+  FUN_0033BA88 (no: back) / FUN_0033BAF0 (yes: runs the pending action +0xFC — 1..3 save / quit, 5 restart, 6 / 7
+  …, 0x14 / 0x15 the lobby / replay, 0x24 / 0x25 / 0x26 …).
+
+Open: the list class FUN_0033F550 (layout, highlight, colours), the action records' dispatch (FUN_0042A618 /
+FUN_0042A5E0 bind a handler and an action code), who sets the race-flags bytes (DAT_00617ADC +0x98), the event
+codes' pad mapping, the text draw from the `.ui` layout, and the `_global` values the game sets for `pause.swf`.
