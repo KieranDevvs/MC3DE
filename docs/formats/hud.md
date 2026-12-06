@@ -191,6 +191,12 @@ stretched to the display.
   icon), UVs CheckpointTexDef (bytes +0x3F8..+0x3FB: Left, Bottom, Width, Height, /256: u Left + Width → Left,
   v Bottom + Height → Bottom), colour × vt+0x60 (1.0), normal blend.
 
+- Map edge FUN_00286B48(map, point, car, out) (vt+0x9C): the view record (table 0x6BDE20 + map +0x94 · 0x20,
+  FUN_002854F0: +0 x0, +4 x1, +8 width W, +0xC 1/W, +0x10 z0, +0x14 z1, +0x18 depth D, +0x1C 1/D); d = point − car;
+  ρ = BorderRadius (shared +0x34) · (MapScreenSize (+0x40) / TexData.Segment_Witdth (shared +0xC0)) · (W /
+  MapScreenSize) / zoom (+0x44). When dx² + (dz·W/D)² ≥ ρ² the point becomes car + d·ρ / √(dx² + (dz·W/D)²) (y = 0),
+  i.e. on screen the circle of radius MapScreenSize · BorderRadius / Segment_Witdth (52.91 / 128 of the size).
+
 - No GPS route: the local map's passes do not run the road-graph route planner (roadgraph.md "Route planning", whose
   callers are the AI). The only road-graph use in the HUD code (0x270000..0x29FFFF) is FUN_0027EAC0 (from 0x27EF04):
   markers for a list at DAT_006C2D20 (u8 count, then per entry a u8 position along an edge ×1/255 and a u16 edge,

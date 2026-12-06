@@ -527,6 +527,8 @@ struct LocalMap {
     background: [f32; 3],
     border_color: [f32; 4],
     border_scale: f32,
+    /// `BorderRadius` (+0x34): the edge FUN_00286B48 clamps icons onto.
+    border_radius: f32,
     seg: (f32, f32),
     border_xy: (f32, f32),
     damage: UiTexture,
@@ -1327,6 +1329,7 @@ impl LocalMap {
             background: [bg[0], bg[1], bg[2]],
             border_color: [bc[0], bc[1], bc[2], bc[3]],
             border_scale: shared.f32("BorderScale", 1.0),
+            border_radius: shared.f32("BorderRadius", 0.0),
             seg: (sw, sh),
             border_xy: (td("Segment_Border_X"), td("Segment_Border_Y")),
             damage,
@@ -1421,15 +1424,18 @@ impl LocalMap {
         // 4. The racers (FUN_0027F208, before the player's icon): each opponent's triangle in its own frame, at
         //    TriangleZoom (vt+0x84): the outline (RacerOutlineColor, × RacerIconBkgZoomMultiplier) then OpponentColor,
         //    normal blend (FUN_0052ECB8(0, 0x80)). A racer outside the map is moved onto its edge (vt+0x9C,
-        //    FUN_00286B48); interim (GU-56): the edge is taken as the mask circle.
-        // vt+0x9C (FUN_00286B48), interim (GU-56): a point outside the mask circle (centred on MapPivotShift) is moved
-        // onto it.
+        //    FUN_00286B48).
+        // vt+0x9C (FUN_00286B48): with d = point − the player's car and the view record (FUN_002854F0: width W, depth
+        // D), a point with dx² + (dz·W/D)² ≥ ρ², ρ = BorderRadius · (MapScreenSize / Segment_Witdth) · (W /
+        // MapScreenSize) / zoom, is moved onto that ellipse. Through the view (x ∝ zoom·size·dx/W, y ∝ zoom·size·dz/D)
+        // that is the circle of radius size · BorderRadius / Segment_Witdth around the car's map position.
+        let edge = if 0.0 < self.seg.0 { self.size * self.border_radius / self.seg.0 } else { r };
         let on_map = |x: f32, z: f32| {
             let c = view(x, z);
             let (dx, dy) = (c[0] / sx - cx, c[1] / sy - cy);
             let (px, py) = (dx - self.pivot.0, dy - self.pivot.1);
             let d = (px * px + py * py).sqrt();
-            if r < d { (self.pivot.0 + px * r / d, self.pivot.1 + py * r / d) } else { (dx, dy) }
+            if edge <= d { (self.pivot.0 + px * edge / d, self.pivot.1 + py * edge / d) } else { (dx, dy) }
         };
         for &(pos, rear) in &car.opponents {
             let (dx, dy) = on_map(pos.0, pos.1);
