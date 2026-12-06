@@ -140,6 +140,38 @@ logo.
   (1, 2, 4, 8 by the state change, FUN_0020FCA8) with the key code in bits 9..15, +0x04 → the ActionScript run on that
   transition (FUN_00211720 `Action`)}; FUN_0020FDA0 fires the key conditions on key presses (DAT_0070F1D4).
 
+## ActionScript (the VM FUN_00211720; disassembled by `FlashScript`, `mc3de flash` → `scripts.txt`)
+
+- Scripts: do-action records (frame record kind 3, +0x0C), clip events of place records (kind 1: +0x1C count, +0x20
+  12-byte entries {u32 event bits — 1 `CLIP_LOAD` once, 2 `CLIP_FRAME` every frame — +0x04 the script}; +0x24 is the
+  placed instance's **name**, which FUN_00212F10 sets as a variable of the parent holding the clip) and button
+  conditions (+0x04). A script is a u16 (1) then SWF action records (opcode; with bit 7 a u16 length and operands),
+  ending at 0; at most 9,999 actions run per call.
+- Values are 8 bytes {value, u32 tag}: 0 a string held in 12-byte chunks, 1 a C string, 2 a boolean, 3 an integer,
+  4 a float, 5 an object, 7 undefined (`TypeOf` gives `string` below 2, `number` for 3 / 4, `object` for 5, `boolean`
+  for 2, else `undefined`). Numbers are single-precision: a pushed double (stored high word first) becomes a float.
+- Opcodes executed: NextFrame 04, PrevFrame 05, Play 06, Stop 07 (the clip's vt+0x10..+0x1C), Add 0A, Subtract 0B,
+  Multiply 0C, Divide 0D (by 0: `#ERROR#`), Equals 0E (|a − b| < 1e-5), Less 0F, And 10, Or 11, Not 12, StringEquals 13,
+  StringLength 14 / 31, StringExtract 15 / 35, Pop 17 / Trace 26 (both drop the value), ToInteger 18, GetVariable 1C
+  (vt+0x28, else vt+0x2C defines it undefined), SetVariable 1D / DefineLocal 3C (vt+0x2C), StringAdd 21, StringLess
+  29, RandomNumber 30 (its own LCG DAT_006157A0, (x >> 16) % n), CharToAscii 32 / 36, AsciiToChar 33 / 37, GetTime
+  34 (FUN_00398C30), Modulo 3F, NewObject 40 (vtable 0x6248B8), DefineLocal2 41, TypeOf 44, Add2 47 (strings
+  concatenate), Less2 48, Equals2 49, PushDuplicate 4C, StackSwap 4D, GetMember 4E (object vt+0x28; a string's
+  `length`), SetMember 4F (object vt+0x2C), Increment 50, Decrement 51, CallMethod 52 (object vt+0x34 with up to 120
+  arguments), BitAnd 60, BitOr 61, BitXor 62, BitLShift 63, BitRShift 64, BitURShift 65, Greater 67, GotoFrame 81
+  (vt+0x0C), ConstantPool 88, Push 96 (types 0 string, 1 float, 2 null, 3 undefined, 4 register, 5 bool, 6 double, 7
+  int, 8 / 9 constant u8 / u16), Jump 99, If 9D (relative to the end of the action). Anything else is skipped (one
+  GotoFrame2, 9F, occurs in the packs). There is no DefineFunction / CallFunction: the movies reach the game only
+  through variables and object methods.
+- The game ↔ movie interface is mostly `_global`: the 767 packs read or write 1,003 distinct `_global` members (most
+  used: `Brand`, `slotArcNames`, `selected1..6`, `theArcList`, `arc_increment`, `choice1..5`, `RStick`, the upgrade
+  order / name lists, `ShowRoomNames`, `Profilename`, `Fortune`, `updatemoney`, `RacetypeID`, `city`, `lang`,
+  `ModeID`, `GameID`, `StartOfTransitionOut` / `EndOfTransitionOut`). The engine side sets and reads them with
+  FUN_0020B240 / FUN_0020B208 (e.g. FUN_00320AE8). Clip properties (`_x`, `_alpha`, …) are members of the clip objects.
+  Example (`legal_en`): the root stops on frame 0 and zeroes `_global.StartOfTransitionOut` / `EndOfTransitionOut`;
+  the `legal` clip's frame event moves it to `_x` −700 with `_alpha` 0, then fades it in by 4 per frame until the game
+  starts the transition out.
+
 ## Fill types and previews
 
 The fill style's +0x00 byte uses SWF's fill codes: 0x00 solid, 0x10 linear gradient, 0x41 clipped bitmap (bit 0
@@ -159,6 +191,5 @@ instance's first; every shipped static-text matrix checked so far is a translati
 
 ## Not yet traced
 
-The sprite instance's display list and timeline, the
-ActionScript interpreter and the native functions the movies call (e.g. `StartTransitionOut`), and the screen
-scale DAT_0070F1B0 / B4.
+The sprite instance's run-time display list and timeline, the clip properties and object methods the VM reaches,
+the engine's `_global` reads and writes, and the screen scale DAT_0070F1B0 / B4.

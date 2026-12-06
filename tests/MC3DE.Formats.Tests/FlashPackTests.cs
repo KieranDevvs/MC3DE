@@ -45,4 +45,20 @@ public class FlashPackTests
         // The legal text: grey glyphs (0xFF999999) from the font's 280-twip page (swizzled PSMT4).
         Assert.Equal(new byte[] { 153, 153, 153, 255 }, Px(100, 279));
     }
+
+    [GameFact]
+    public void Legal_screen_scripts_disassemble()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var pack = new FlashPack(assets.Read(assets.Entries.First(e => e.Name.Equals("flash/legal_en.pck", StringComparison.OrdinalIgnoreCase))));
+        var scripts = FlashScript.All(pack).ToList();
+        var (label, code) = scripts[0];
+        Assert.Equal("root frame 0", label);
+        var lines = FlashScript.Disassemble(pack, code);
+        Assert.StartsWith("0002 ConstantPool c0=\"_global\", c1=\"StartOfTransitionOut\"", lines[0]);
+        Assert.Equal("004E Stop", lines[1]);
+        Assert.Contains("0055 Push \"StartOfTransitionOut\", 0", lines);
+        // The legal clip's per-frame event (CLIP_FRAME, bit 2), named "legal".
+        Assert.Contains(scripts, s => s.Label == "root frame 0 clip depth 2 \"legal\" events 0x2");
+    }
 }

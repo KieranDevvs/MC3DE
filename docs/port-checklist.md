@@ -1198,7 +1198,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       packs: PSMT8 swizzled, PSMT4 linear); static previews of frames (`FlashRaster`: shapes with solid, gradient
       and bitmap fills, nested sprites, matrices, colour transforms, fonts and static text, with the swizzled / linear
       texel rule of the image record +0x30; `legal_en` renders in full; buttons and edit text traced and previewed,
-      2026-12-06). Open: the ActionScript interpreter and rendering in the engine)
+      2026-12-06; the ActionScript VM's opcodes, value types and script sources traced and every script disassembled by
+      `FlashScript`, with the 1,003 `_global` members of the game ↔ movie interface counted). Open: the clip
+      properties and object methods, an interpreter, and rendering in the engine)
 - [ ] F-91 `.ui` (1,116) screen definitions
 - [x] F-92 HUD component tunes (`.hud*`, `.mchud*`: speedometer, map, lap counter, rank, nitro, gear, damage,
       rear-view mirror, splash texts) incl. split-screen `*sharednumviewports` variants: every type's registration

@@ -228,6 +228,14 @@ flash.SetAction(r =>
                 else summary.AppendLine($"frame {f} record kind {rec.Kind}");
             }
         File.WriteAllText(Path.Combine(dir, "summary.txt"), summary.ToString());
+        var scripts = new System.Text.StringBuilder();
+        foreach (var (label, code) in FlashScript.All(pack))
+        {
+            scripts.AppendLine($"== {label}");
+            try { foreach (var l in FlashScript.Disassemble(pack, code)) scripts.AppendLine("  " + l); }
+            catch (InvalidDataException e) { scripts.AppendLine($"  ! {e.Message}"); }
+        }
+        File.WriteAllText(Path.Combine(dir, "scripts.txt"), scripts.ToString());
         // Static previews: the root's frame 0, and each sprite the root places drawn at the origin at its last frame
         // (the movies move and animate them with ActionScript, which is not interpreted).
         int sw = Math.Max(1, (int)(pack.Stage[1] - pack.Stage[0])), sh = Math.Max(1, (int)(pack.Stage[3] - pack.Stage[2]));
