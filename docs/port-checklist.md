@@ -432,8 +432,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       display", "Lap counter"; race.md "Live place"). Interim: racer +1 (out of the race; its writer is not traced)
       is taken as never set and every racer as in the race; the team / score types get place 1 for everyone; the
       racer count is 1 + the opponents; the destroy (17) rank, autocross (21) lap list and the best-lap flash
-      (+0xDC / +0xE0) are not drawn; the labels are drawn as their string ids (`POS`, `LAP`: the English entries
-      are the same; the table the HUD reads, 0x6BE860, is not traced)
+      (+0xDC / +0xE0) are not drawn; the labels and result messages come from the merged English `_pal` string
+      tables (`strings.rs`: the states load sets 01 / 02 / 04 / 08 into 0x6BE860 per language, strings.md; the
+      lookup order across sets is not traced)
 - [ ] GU-57 Local map checkpoint icons (`hud.rs`, U-05): FUN_0027FED0 / FUN_00283048 are traced and ported (hud.md
       "Checkpoint icons"). Interim: the position clamp and isotropic scale of GU-56; racer +0 (no icons when set) is
       taken as the racer's finished state; type 13 (tag, drawn only while race +0x12C4 is −1) and type 20 (paint,

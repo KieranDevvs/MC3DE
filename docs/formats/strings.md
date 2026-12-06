@@ -23,6 +23,14 @@ per language block:
 - Fonts named in the entries: e.g. "smallspace".
 - Counts: mcstrings01 1,841 keys, 02 2,274, 04 593, 08 6,549.
 
+## Loading (the lookup table 0x6BE860)
+
+FUN_002BE1C0(table 0x6BE860, name, slot, set, …) loads a string table into the slot (the language DAT_00619AF8): the
+game state with vtable 0x623988 (enter FUN_001A9C38) loads `mcstrings02` as set 2; 0x6239C0 (FUN_001AA730)
+`mcstrings04` (set 4) and `mcloadstrings` (0xFFFF); 0x623E80 (FUN_001BE2B0) `mcstrings08` (set 8); 0x623EB8
+(FUN_001BE628) `mcstrings01` (set 1) into every slot 0..4. Each uses the `_pal` file when the byte DAT_0061C4A4 is
+set. FUN_002BE100 unloads; FUN_002BE4C0(table, id) looks an id up (its order across sets is not traced).
+
 ## Other text files
 
 - `tune/navtitle{ps2,xbx}[_<lang>].txt`: a UI layout (not strings): `image_list n` image names, then a tree of

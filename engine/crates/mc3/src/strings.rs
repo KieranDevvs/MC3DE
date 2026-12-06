@@ -1,8 +1,12 @@
 //! The game's localised strings (`fonts/*.strtbl`, exported by `mc3de strings` to `<data>/strings/<table>.<lang>.json`,
 //! docs/formats/strings.md), looked up by string id as FUN_002BE4C0 does on the table 0x6BE860.
 //!
-//! Interim (GU-60): which tables 0x6BE860 holds is not traced; the English `_pal` tables 01, 02, 04, 08 are merged
-//! (earlier tables first), then the non-PAL ones for ids the PAL ones lack.
+//! The game states load the tables into 0x6BE860 with FUN_002BE1C0(table, name, language DAT_00619AF8, set, …): the
+//! state with vtable 0x623988 (enter FUN_001A9C38) `mcstrings02` as set 2, 0x6239C0 (FUN_001AA730) `mcstrings04` set
+//! 4 and `mcloadstrings` set 0xFFFF, 0x623E80 (FUN_001BE2B0) `mcstrings08` set 8, 0x623EB8 (FUN_001BE628)
+//! `mcstrings01` set 1 for every language slot 0..4; each picks the `_pal` file when the byte DAT_0061C4A4 is set (the
+//! PAL disc). Interim (GU-60): the lookup order across sets (FUN_002BE4C0) is not traced; the English `_pal` tables
+//! 01, 02, 04, 08 are merged (earlier first), then the non-PAL ones for ids the PAL ones lack.
 
 use std::collections::HashMap;
 use std::path::Path;
