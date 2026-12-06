@@ -512,7 +512,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       An opponent's carcfg is a default-constructed one (0x3D701C: FUN_004ADBC0, then FUN_004AF7B0 writes only its
       TypeName; RimSize 16, TireProfile −1 → the profile nearest the model's wheel, TireWidth 0, RideHeight 0, no
       upgrades), applied to the simulation (`WheelSettings::opponent_default`: tyre size, COM drop, hull bottom) and to their
-      drawn tyres and rims (`Car::rescale_wheels`, from the export's stock-carcfg sizing; the brake discs keep it).
+      drawn tyres and rims (`Car::rescale_wheels`, from the export's stock-carcfg sizing). The brake discs (model +0xD0) are not drawn
+      by the port for any car (F-18).
       The route walk, route planner (intersections, linking roads lane by lane, shortcuts) and the route behaviour's
       waypoint window are ported (`ai_route.rs`). The navigator's spline plan (FUN_005B55F8 and its corridor tests and
       strategies, `spline.rs`) now gives the goal on its arc (2026-12-06), the corridor rebuilt per waypoint list;
@@ -879,6 +880,10 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       parts, the wreck's stat records (X-13) and its rider throw (bikes, F-19), the wipeout (two-wheelers) and explosion paths, dents for cars other than the player's (only the player car's model takes the dent
       table, an instance flag); the `huddamage` damage meter is ported, hud.md "Damage meter")
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)
+      (open: the brake discs, not drawn by the port: FUN_00304278 draws model +0xD0 (the `brake.ppf` model of
+      `BrakeMdlIdx`, carcfg +0x1F) per wheel, when its flag is set and the pass is not 3, with a matrix of its own
+      (afStack_360, not the tyre's) scaled uniformly by min(model +0x11C0[axle] = RimSize, a per-axle cap) × 0.0254;
+      the matrix source, the cap and the flag are not traced yet)
 - [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
@@ -1355,9 +1360,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       HEADLIGHTS high beams, fog, tail / brake / third brake, reverse and side lights; 2026-12-06), with the cop
       lights (beacons by bone-name colour, flashing high-beam halves and flashers; HEADLIGHTS toggles them on a cop
       car; the AI cops' pursuit switch waits on GU-63). The traffic cars' lamps are ported (traffic.md "Lamps": headlight tints,
-      tail / brake, lane-change indicators, beacons; the `va_` models' bone tags exported). The traffic lamps' occluder gate is ported (occlusion.md). Open: the traffic lamps'
-      hazards (the `…Ambient` values), the opponents' part
-      kits (their `.carcfg` is not loaded, kit 0), and headlight cones (no cone flag is set by these emitters);
+      tail / brake, lane-change indicators, beacons; the `va_` models' bone tags exported). The opponents' part kits
+      are 0, as their default carcfg zeroes +0x1C..+0x2E (FUN_004AD6B8 / FUN_004AD688; GU-54). The traffic lamps' occluder gate is ported (occlusion.md). Open: the traffic lamps'
+      hazards (the `…Ambient` values) and headlight cones (no cone flag is set by these emitters);
       interim: the reverse level follows the transmission's reverse gear (the vehicle +0x14 → +0x14 = 0 test, its
       object not identified); the car skeleton is decoded, F-15)
 - [ ] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night (partial: the `lighting
