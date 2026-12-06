@@ -1405,7 +1405,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       and ported for the player's car and the opponents (glow.md "The lamp glows": headlights with the xenon colour,
       HEADLIGHTS high beams, fog, tail / brake / third brake, reverse and side lights; 2026-12-06), with the cop
       lights (beacons by bone-name colour, flashing high-beam halves and flashers; HEADLIGHTS toggles them on a cop
-      car; the AI cops' pursuit switch waits on GU-63). The traffic cars' lamps are ported (traffic.md "Lamps": headlight tints,
+      car; the AI cops switch them on in pursuit states 6 / 7 through FUN_00412310, ported 2026-12-06 with GU-63). The traffic cars' lamps are ported (traffic.md "Lamps": headlight tints,
       tail / brake, lane-change indicators, beacons; the `va_` models' bone tags exported). The opponents' part kits
       are 0, as their default carcfg zeroes +0x1C..+0x2E (FUN_004AD6B8 / FUN_004AD688; GU-54). The traffic lamps' occluder gate is ported (occlusion.md). Open: the traffic lamps'
       hazards (the `…Ambient` values) and headlight cones (no cone flag is set by these emitters);
