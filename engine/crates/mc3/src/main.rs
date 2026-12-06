@@ -26,6 +26,7 @@ mod ability;
 mod ai_driver;
 mod avoid;
 mod ai_route;
+mod cop;
 mod corridor;
 mod audio_mix;
 mod camera;
@@ -3938,6 +3939,7 @@ mod frustum_tests {
     use super::*;
 
     #[test]
+    #[allow(deprecated)]
     fn sphere_frustum_test() {
         let proj = glam::Mat4::perspective_rh(1.0, 1.0, 0.1, 1000.0);
         let view = glam::Mat4::look_at_rh(Vec3::ZERO, Vec3::new(0.0, 0.0, -1.0), Vec3::Y);

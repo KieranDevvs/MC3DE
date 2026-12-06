@@ -467,7 +467,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       only copies between the two session objects 0x619B10 / 0x619B14 found: FUN_004B6E50, FUN_004B6FF0, the field
       copy FUN_004BDB00, the clear 0x4B6D48; its front-end writer is not found; 224 of the 925 shipped `.rac` files
       carry cop records, so the port keeps them, conservatively, as if the flag were set) are not ported, nor the arrest that sets racer +1
-      (`hud_arrested`, GU-60).
+      (`hud_arrested`, GU-60). Every piece of the pursuit is now traced (opponent-ai.md "Cop pursuit states" and the
+      behaviours 3..6); begun in the engine: `mc3::cop` (the watch sweep, the offence test, the state transitions and
+      the engage test, unit-tested, not wired yet).
 - [ ] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the
       AI racers. Interim: the mirror option is taken at its reset value 2 (no options UI); every opponent has kind 0,
       the game's for racers and for cops out of pursuit (FUN_002933F0: path vt+0x30 = 0 → kind 0 / 3, checked
