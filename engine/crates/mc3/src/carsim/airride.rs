@@ -55,6 +55,15 @@ pub struct AirRide {
 }
 
 impl AirRide {
+    /// FUN_002CED28 (the car reset): off, and every wheel's direction, offset and moving flag cleared (the wheels keep
+    /// the offsets they were last given until the air suspension is active again).
+    pub fn reset(&mut self) {
+        self.on = false;
+        self.dir = [0; 4];
+        self.offset = [0.0; 4];
+        self.moving = [false; 4];
+    }
+
     /// FUN_002CF2B0: on, every wheel raising and moving, the pattern from DAT_006E08F6, the offsets from the wheels.
     pub fn switch_on(&mut self, wheel_offsets: [f32; 4]) {
         *self = AirRide { usable: self.usable, on: true, pattern: DEFAULT_PATTERN, dir: [-1; 4], offset: wheel_offsets, moving: [true; 4] };

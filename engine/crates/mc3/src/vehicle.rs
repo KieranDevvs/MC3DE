@@ -1444,6 +1444,17 @@ impl Car {
             n.reset();
             n.charges = charges;
         }
+        // The car reset FUN_002DC140 also resets the slipstream turbo (+0x184, FUN_002E0870), the air suspension
+        // (+0x188, FUN_002CED28) and the hydraulics (+0x18C, FUN_002D8BF8).
+        if let Some(s) = &mut self.slipstream {
+            s.reset();
+        }
+        if let Some(a) = &mut self.air_ride {
+            a.reset();
+        }
+        if let Some(h) = &mut self.hydraulics {
+            h.reset();
+        }
         true
     }
 

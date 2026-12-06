@@ -139,6 +139,15 @@ impl Slipstream {
         self.charge = 1.0;
     }
 
+    /// FUN_002E0870 (the car reset): not firing or available, charge and hold 0, the camera values back (+0x14 = 0,
+    /// +0x18 = +0x1C = 1); its byte +0x20 has no ported counterpart.
+    pub fn reset(&mut self) {
+        self.stop();
+        self.fov = 0.0;
+        self.dist = 1.0;
+        self.ease = 1.0;
+    }
+
     /// FUN_002E12D8: everything off.
     fn stop(&mut self) {
         self.hold = 0.0;

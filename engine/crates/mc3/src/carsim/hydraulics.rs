@@ -63,6 +63,18 @@ pub struct Hydraulics {
 }
 
 impl Hydraulics {
+    /// FUN_002D8BF8 (the car reset): off (+0x10; +0x14 too), and every wheel's button, direction, offset, latch timer,
+    /// moving and latch flag cleared.
+    pub fn reset(&mut self) {
+        self.on = false;
+        self.buttons = [0; 4];
+        self.dir = [0; 4];
+        self.offset = [0.0; 4];
+        self.timer = [0.0; 4];
+        self.moving = [false; 4];
+        self.latch = [false; 4];
+    }
+
     /// FUN_0050E3F8's switch: a change of the HYDRAULICS flag turns it on (FUN_002D9C88: everything cleared, the
     /// offsets from the wheels' current +0x118, then FUN_002D95D8: every wheel up and moving) or off (FUN_002D9C50 →
     /// FUN_002D9618: every wheel back to its base, moving). Returns true when the suspension must be re-applied
@@ -190,6 +202,18 @@ mod tests {
     fn tune() -> HydTune {
         // vp_belair_57 stock.
         HydTune { hold: 0.5, front_up: 0.25, front_down: 0.1, rear_up: 0.25, rear_down: 0.1, rise: 3.0, drop: 4.0, extent: 0.1, damp: 0.5, com_z: 0.5, com_y: 0.5 }
+    }
+
+    #[test]
+    fn car_reset_clears_everything() {
+        let t = tune();
+        let mut h = Hydraulics { usable: true, ..Default::default() };
+        h.switch(true, [0.0; 4]);
+        h.update(&t, [0.0, 0.0], 1.0 / 60.0);
+        assert!(h.active());
+        // FUN_002D8BF8: off, nothing moving or latched, so it no longer writes the wheels.
+        h.reset();
+        assert!(!h.on && !h.active() && h.latch == [false; 4] && h.offset == [0.0; 4]);
     }
 
     #[test]
