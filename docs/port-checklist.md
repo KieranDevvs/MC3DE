@@ -466,7 +466,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       (FUN_00411570, FUN_00411418, FUN_00411520) and the session's cop flag DAT_00619B10 +0x14 (records dropped when 0;
       only copies between the two session objects 0x619B10 / 0x619B14 found: FUN_004B6E50, FUN_004B6FF0, the field
       copy FUN_004BDB00, the clear 0x4B6D48; its front-end writer is not found; 224 of the 925 shipped `.rac` files
-      carry cop records, so the port keeps them, conservatively, as if the flag were set) are not ported, nor the arrest that sets racer +1
+      carry cop records, so the port keeps them, conservatively, as if the flag were set; observed live in PCSX2 over
+      PINE on 2026-12-06: both session objects (0x7D3A00 / 0x7D2310) hold +0x14 = 1 at the front end, so the
+      default is cops on; a mode that clears it is still not found) are not ported, nor the arrest that sets racer +1
       (`hud_arrested`, GU-60). Every piece of the pursuit is now traced (opponent-ai.md "Cop pursuit states" and the
       behaviours 3..6); begun in the engine: `mc3::cop` (the watch sweep, the offence test, the state transitions, the
       engage test and the chase planner — nearest roads `RoadGraph::nearest_road`, FUN_0040EAC0's plan test, the

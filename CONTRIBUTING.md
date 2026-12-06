@@ -59,6 +59,10 @@ Documentation:
 - Virtual address ↔ ELF file offset: `va = 0x1A0000 + offset − 0x80`.
 - Packed runtime files (`.pck`) are memory images. Word 0 is the load address of file offset 0x80, so a pointer p
   maps to file offset p − base + 0x80.
+- Live checks: PCSX2 (2.x) with `EmuCore` `EnablePINE = true` (slot 28011) running the game exposes EE memory over
+  PINE; `python tools/pine.py read32 619B10 2`, `ptr 619B10 14`, `readf`, `dump`, `save` / `load SLOT`. Addresses are
+  the exe's virtual addresses (the static constants read back unchanged), so a global or a heap object reached through
+  one can be compared with the trace. Record such readings in the docs as observed values, with the game state.
 - Check every float constant in the disassembly, not just the decompiler's output. Mark anything that is not proven
   with **(inference)** in the docs.
 
