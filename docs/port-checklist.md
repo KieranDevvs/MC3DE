@@ -1326,7 +1326,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       GREATER 22 (R-08), so low-alpha light quads (e.g. Tokyo's canopy lights) are discarded in the base pass; whether
       a later glow pass draws them from destination alpha is not traced; lead: FUN_00255068,
       called from the car-light code at 0x3107AC / 0x31089C / 0x31098C, lerps glow-object fields +0x170 / +0x174 /
-      +0x180 / +0x184 and draws through FUN_002541B0 / FUN_00251AA8)
+      +0x180 / +0x184 and draws through FUN_002541B0 / FUN_00251AA8; the checkpoint markers' "smoke" is the same glow draw,
+      through FUN_00255458, race.md "Marker draw")
       (partial: `.mcfbglowparams` fields and blur kernel traced, pass chain outlined in docs/formats/glow.md)
 - [ ] R-16 Rain, wet roads, snow, particle fog; motion blur / sense-of-speed effect (`.mcsenseofspeed`)
 - [ ] R-17 Drop shadows and car shadows (findings: the only flat mesh in a car pack is `neonglow.mesh` (the neon

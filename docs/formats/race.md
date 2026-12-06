@@ -360,8 +360,11 @@ Marker fields used (checkpoint record +0x10 = marker): position +0x24..+0x2C (= 
   (`checkpoint_flare_short`) is drawn scaled (cpScaleX, c, cpScaleX); otherwise `checkpoint_flare` scaled
   (cpScaleX +0x14, cpScaleY +0x18, cpScaleX) and `checkpoint_flaretop` scaled (cpScaleX, h/43, cpScaleX), raised by
   `m_topHeight` (+0x10)·h/43.
-- Smoke: one particle per frame (FUN_00255458) at the marker plus a random 0..0.1 along its x row, colour
-  `m_innerDiscColor1`·3 (+0x50) through FUN_00245410, size 0.4 + 0.2·rand.
+- "Smoke": each frame FUN_00255458 at the marker plus a random 0..0.1 along its x row, colour
+  `m_innerDiscColor1`·3 (+0x50) through FUN_00245410, size 0.4 + 0.2·rand. FUN_00255458 is not a particle emitter:
+  it fills a glow record on the stack (FUN_00250770; the position and the camera distance, the colour, sizes, flags)
+  and draws it at once through the glow-object draw FUN_002541B0 / FUN_00251AA8 (the one the car lights use, R-15),
+  with DAT_00615B14 set to 300 for the call (2026-12-06).
 - Icon (`checkpoint_arrow`): drawn unless the race type is 21 / 22, or type 1 outside unordered races, or this is
   the last checkpoint (no next marker, marker +0x38 = 0) of the final lap; at the marker position (+0x128 of a
   linked CTF object added to y): pointing at the next checkpoint (marker +0x38 is the next checkpoint's marker, set by
