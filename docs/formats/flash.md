@@ -203,9 +203,20 @@ logo.
 is placed), frame actions and CLIP_FRAME events, and the VM's opcodes and value rules (pushed null / undefined are an
 integer 0; Equals2 compares strings as text, then floats, then integers, and any other pair as equal; RandomNumber
 uses the LCG DAT_006157A0). `FlashRaster.DrawClip` draws its clip tree with the world and colour composition of
-FUN_0020D3D0. `mc3de flash` writes `played60.png` (60 frames played, no game-side `_global` values). Preview choices
-(not traced): every playing clip steps one frame per tick and loops; CLIP_FRAME events and queued actions run after
-the step in tree order; going back in a timeline replays it from frame 0; the helper objects are absent. With it,
+FUN_0020D3D0. `mc3de flash` writes `played60.png` (60 frames played, no game-side `_global` values).
+
+The movie step (traced 2026-12-06): FUN_0020AC80 adds dt and runs, per 256 / frame-rate seconds (1/60 s for 0x3C00),
+the pad focus navigation FUN_0020CBD8 (the nearest button in the pressed direction) and FUN_0020D210, which visits
+every clip in pre-order (the clip, then its children through +0x74 / +0x78) and runs its character's vt+0x10. For a
+sprite (FUN_0020F9C8) that is: when playing (+0x6C bit 0), each record of the current frame runs its vt+0x0C (the
+place / place-with-events / remove / do-action handlers); when stopped, its vt+0x14 (only a place-with-events record
+does anything: the CLIP_FRAME events of the clip at its depth, FUN_00213008). Then FUN_0020D358: a stop request
+(bit 2, set by `stop`, FUN_005BA348) clears playing, a play request (bit 1, `play`, FUN_005BA338) sets it, and a
+playing clip steps to the next frame. Frame jumps (FUN_0020C140: next / previous / goto) step forward one frame at a
+time, wrapping at the end, where every child's placed bit (+0x6C bit 5, which the draw tests) is cleared; each frame
+passed applies its records' vt+0x10 (place and remove executed, do-action skipped). CLIP_LOAD runs once per parent
+(its flag bit 4). Still taken, not traced: the children's order (by depth) and whether a place of the same character
+at an occupied depth keeps the clip (kept); the helper objects are absent. With it,
 `legal_en` settles on the stage: the `legal` clip sets `_x` −700 against its +700 placement and fades in. The edit text
 fixup FUN_002114F0: when u16 +0x10 is 0 the text pointer is the packing tool's empty string (outside the pack), which
 the game replaces by its own (0x63FB23).

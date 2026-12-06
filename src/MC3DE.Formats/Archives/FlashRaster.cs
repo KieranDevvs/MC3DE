@@ -121,7 +121,8 @@ public sealed class FlashRaster
         cx[2] = (byte)(sbyte)((sbyte)cx[2] * ((parentColor >> 16) & 0xFF) / 0xFF);
         if (c.Children.Count > 0)
         {
-            foreach (var child in c.Children.Values) DrawClip(child, world, cx, c.Alpha, c.TextColor, nesting + 1);
+            // FUN_0020D3D0 skips clips whose placed bit (+0x6C bit 5) is clear.
+            foreach (var child in c.Children.Values.Where(x => x.Placed)) DrawClip(child, world, cx, c.Alpha, c.TextColor, nesting + 1);
             return;
         }
         _alphaMul = c.Alpha / 255f;

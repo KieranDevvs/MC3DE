@@ -28,7 +28,9 @@ public sealed class FlashClip : FlashObject
     public int TextColor = 0xFFFFFF;
     public string? Text;
     public int Frame;
-    public bool Playing = true;
+    /// <summary>+0x6C bit 0 playing; bits 1 / 2 the play / stop requests (FUN_005BA338 / FUN_005BA348); bit 4 CLIP_LOAD
+    /// already run in this parent; bit 5 placed (cleared for every child when the timeline wraps).</summary>
+    public bool Playing = true, PlayRequest, StopRequest, Loaded, Placed = true;
     public readonly SortedDictionary<int, FlashClip> Children = new();
     /// <summary>Place-record clip events: (event bits, script).</summary>
     public List<(uint Bits, uint Code)> Events = new();
@@ -70,10 +72,10 @@ public sealed class FlashClip : FlashObject
 
 /// <summary>
 /// A preview player for a Flash pack: clips, timelines and the ActionScript VM FUN_00211720 (docs/formats/flash.md).
-/// Traced: the opcodes and value rules, the clip properties and methods, place / remove records, clip events and
-/// instance names. Preview choices (not traced): one tick advances every playing clip by a frame, looping at its end,
-/// then runs the CLIP_FRAME events and the frame actions in tree order; going back in a timeline replays it from
-/// frame 0; the `Sound` / `Color` / `Math` / `Array` objects are not provided.
+/// Traced: the opcodes and value rules, the clip properties and methods, the movie step (FUN_0020D210 /
+/// FUN_0020F9C8 / FUN_0020D358 / FUN_0020C140) and the frame records' execute / goto / stopped handlers. Not traced:
+/// the order of a clip's children (taken by depth) and whether placing the same character at an occupied depth
+/// keeps the clip (taken as kept); the `Sound` / `Color` / `Math` / `Array` objects are not provided.
 /// </summary>
 public sealed class FlashPlayer
 {
@@ -81,7 +83,6 @@ public sealed class FlashPlayer
     public FlashClip Root { get; }
     public FlashObject Global { get; } = new();
     private readonly Dictionary<int, FlashCharacter> _byId;
-    private readonly List<(FlashClip Clip, uint Code)> _actions = new();
     /// <summary>FUN_00211720's RandomNumber LCG DAT_006157A0.</summary>
     private uint _rand;
 
@@ -90,103 +91,118 @@ public sealed class FlashPlayer
         Pack = pack;
         _byId = pack.Characters.ToDictionary(c => c.Id);
         Root = new FlashClip { Player = this, Character = new FlashCharacter(0, 0, pack.Base) };
-        ApplyFrame(Root, 0);
-        RunQueued();
+        Tick();
     }
 
-    /// <summary>Advances one frame.</summary>
-    public void Tick()
+    /// <summary>One movie step (FUN_0020AC80 runs one per 256 / frame-rate seconds → FUN_0020B4E8 → FUN_0020D210):
+    /// every clip in pre-order (the clip, then its children) runs its character's per-frame vt+0x10.</summary>
+    public void Tick() => Step(Root);
+
+    private void Step(FlashClip c)
     {
-        Advance(Root);
-        Events(Root, 2);
-        RunQueued();
+        if (c.Character.Kind is 0 or 2) SpriteFrame(c);
+        foreach (var child in c.Children.Values.ToList()) Step(child);
     }
 
-    private void Advance(FlashClip c)
+    /// <summary>FUN_0020F9C8: playing, each record of the current frame runs its vt+0x0C (place, place with events,
+    /// remove, do action); stopped, its vt+0x14 (only a place-with-events record runs the CLIP_FRAME events of the
+    /// clip at its depth, FUN_00213008). Then FUN_0020D358: a stop request clears playing, a play request sets it,
+    /// and a playing clip steps to the next frame (vt+0x10, wrapping to 0).</summary>
+    private void SpriteFrame(FlashClip c)
     {
-        if (c.Playing && c.FrameCount > 1) Goto(c, (c.Frame + 1) % c.FrameCount);
-        foreach (var child in c.Children.Values.ToList()) Advance(child);
+        var frames = Pack.Frames(c.Character.Address);
+        if (c.Frame < frames.Count)
+            foreach (var r in frames[c.Frame].ToList())
+            {
+                if (c.Playing) Execute(c, r, actions: true);
+                else if (r.Kind == 1 && c.Children.TryGetValue(Pack.U16(r.Address + 0x0C), out var child) && (Pack.U32(r.Address + 0x18) & 2) != 0)
+                    ClipEvents(child, 2);
+            }
+        if (c.StopRequest) { c.Playing = false; c.StopRequest = false; }
+        if (c.PlayRequest) { c.PlayRequest = false; c.Playing = true; }
+        if (c.Playing) Goto(c, c.Frame + 1 >= c.FrameCount ? 0 : c.Frame + 1);
     }
 
-    private void Events(FlashClip c, uint bit)
-    {
-        foreach (var (bits, code) in c.Events)
-            if ((bits & bit) != 0) Run(c, code);
-        foreach (var child in c.Children.Values.ToList()) Events(child, bit);
-    }
-
+    /// <summary>FUN_0020C140: steps forward one frame at a time to `frame` (wrapping at the end, when every child's
+    /// placed bit is cleared), applying each frame's records with vt+0x10: place and remove as executed, do-action
+    /// records skipped. A frame beyond the timeline is ignored.</summary>
     private void Goto(FlashClip c, int frame)
     {
-        frame = Math.Clamp(frame, 0, Math.Max(0, c.FrameCount - 1));
-        if (frame < c.Frame)
+        if (frame < 0 || frame >= c.FrameCount) return;
+        var frames = Pack.Frames(c.Character.Address);
+        for (int guard = 0; guard < 100000 && c.Frame != frame; guard++)
         {
-            c.Children.Clear();
-            for (int f = 0; f <= frame; f++) ApplyFrame(c, f);
+            c.Frame++;
+            if (c.Frame == c.FrameCount)
+            {
+                foreach (var child in c.Children.Values) child.Placed = false;
+                c.Frame = 0;
+            }
+            if (c.Frame < frames.Count)
+                foreach (var r in frames[c.Frame].ToList()) Execute(c, r, actions: false);
         }
-        else
-            for (int f = c.Frame + 1; f <= frame; f++) ApplyFrame(c, f);
-        c.Frame = frame;
     }
 
-    private void ApplyFrame(FlashClip c, int f)
+    private void ClipEvents(FlashClip clip, uint bit)
     {
-        if (c.Character.Kind is not (0 or 2)) return;
-        var frames = Pack.Frames(c.Character.Address);
-        if (f >= frames.Count) return;
-        foreach (var r in frames[f])
+        foreach (var (bits, code) in clip.Events)
+            if ((bits & bit) != 0) Run(clip, code);
+    }
+
+    /// <summary>A frame record's execute (vt+0x0C; with `actions` false, vt+0x10, which skips do-action records).
+    /// Place (FUN_00212D20): an id of 0xFFFF modifies the clip at the depth; otherwise the character is placed there
+    /// (the same character keeps its clip — not traced, vt+0x24), and the clip is marked placed. Place with events
+    /// (FUN_00212F10): the instance name becomes a variable of the parent; CLIP_LOAD runs once per parent (its flag
+    /// bit 4), CLIP_FRAME each time. Remove (FUN_002131A0) and do action (FUN_002130B0) as named.</summary>
+    private void Execute(FlashClip c, FlashRecord r, bool actions)
+    {
+        switch (r.Kind)
         {
-            switch (r.Kind)
+            case 0 or 1:
             {
-                case 0 or 1:
+                var p = Pack.Place(r.Address);
+                FlashClip? clip = null;
+                if (p.CharacterId < 0) c.Children.TryGetValue(p.Depth, out clip);
+                else if (_byId.TryGetValue(p.CharacterId, out var ch))
                 {
-                    var p = Pack.Place(r.Address);
-                    if (p.CharacterId < 0)
+                    if (!c.Children.TryGetValue(p.Depth, out clip) || clip.Character.Id != ch.Id)
                     {
-                        if (c.Children.TryGetValue(p.Depth, out var e))
-                        {
-                            if (p.Matrix is not null) e.Place = p.Matrix;
-                            if (p.ColorTransform is not null) e.PlaceCx = p.ColorTransform;
-                        }
-                        break;
+                        clip = new FlashClip { Player = this, Character = ch, Parent = c };
+                        c.Children[p.Depth] = clip;
                     }
-                    if (!_byId.TryGetValue(p.CharacterId, out var ch)) break;
-                    var child = new FlashClip { Player = this, Character = ch, Parent = c, Place = p.Matrix ?? FlashRaster.Identity };
-                    if (p.ColorTransform is not null) child.PlaceCx = p.ColorTransform;
-                    c.Children[p.Depth] = child;
-                    if (r.Kind == 1)
+                }
+                if (clip is null) break;
+                clip.Placed = true;
+                if (p.Matrix is not null) clip.Place = p.Matrix;
+                if (p.ColorTransform is not null) clip.PlaceCx = p.ColorTransform;
+                if (r.Kind == 1 && p.CharacterId >= 0)
+                {
+                    uint name = Pack.U32(r.Address + 0x24);
+                    if (name != 0) { clip.Name = CString(name); c.Set(clip.Name, clip); }
+                    if (clip.Events.Count == 0)
                     {
-                        uint name = Pack.U32(r.Address + 0x24);
-                        if (name != 0) { child.Name = CString(name); c.Set(child.Name, child); }
                         uint events = Pack.U32(r.Address + 0x20);
                         for (int i = 0; i < (int)Pack.U32(r.Address + 0x1C) && events != 0; i++)
                         {
                             uint e = events + (uint)(12 * i);
-                            if (Pack.U32(e + 4) != 0) child.Events.Add((Pack.U32(e), Pack.U32(e + 4)));
+                            if (Pack.U32(e + 4) != 0) clip.Events.Add((Pack.U32(e), Pack.U32(e + 4)));
                         }
                     }
-                    ApplyFrame(child, 0);
-                    // FUN_00212F10: CLIP_LOAD runs once when the clip is placed.
-                    foreach (var (bits, code) in child.Events)
-                        if ((bits & 1) != 0) _actions.Add((child, code));
-                    break;
+                    uint bits = Pack.U32(r.Address + 0x18);
+                    if (actions)
+                    {
+                        if ((bits & 1) != 0 && !c.Loaded) { c.Loaded = true; ClipEvents(clip, 1); }
+                        if ((bits & 2) != 0) ClipEvents(clip, 2);
+                    }
                 }
-                case 2:
-                    c.Children.Remove(Pack.U16(r.Address + 2));
-                    break;
-                case 3:
-                    _actions.Add((c, Pack.U32(r.Address + 0x0C)));
-                    break;
+                break;
             }
-        }
-    }
-
-    private void RunQueued()
-    {
-        for (int guard = 0; guard < 4096 && _actions.Count > 0; guard++)
-        {
-            var (clip, code) = _actions[0];
-            _actions.RemoveAt(0);
-            Run(clip, code);
+            case 2:
+                if (c.Children.TryGetValue(Pack.U16(r.Address + 2), out var gone)) { c.Children.Remove(Pack.U16(r.Address + 2)); gone.Placed = false; }
+                break;
+            case 3:
+                if (actions) Run(c, Pack.U32(r.Address + 0x0C));
+                break;
         }
     }
 
@@ -228,12 +244,12 @@ public sealed class FlashPlayer
         int Frame() => ToInt(args.FirstOrDefault()) - 1;
         switch (name)
         {
-            case "gotoAndPlay": Goto(c, Frame()); c.Playing = true; break;
-            case "gotoAndStop": Goto(c, Frame()); c.Playing = false; break;
-            case "play": c.Playing = true; break;
-            case "stop": c.Playing = false; break;
-            case "nextFrame": Goto(c, c.Frame + 1); c.Playing = false; break;
-            case "prevFrame": Goto(c, c.Frame - 1); c.Playing = false; break;
+            case "gotoAndPlay": Goto(c, Frame()); c.PlayRequest = true; break;
+            case "gotoAndStop": Goto(c, Frame()); c.StopRequest = true; break;
+            case "play": c.PlayRequest = true; break;
+            case "stop": c.StopRequest = true; break;
+            case "nextFrame": Goto(c, c.Frame + 1 >= c.FrameCount ? 0 : c.Frame + 1); break;
+            case "prevFrame": Goto(c, c.Frame == 0 ? c.FrameCount - 1 : c.Frame - 1); break;
         }
     }
 
@@ -256,10 +272,10 @@ public sealed class FlashPlayer
             uint next = body + (uint)len;
             switch (op)
             {
-                case 0x04: Goto(clip, clip.Frame + 1); clip.Playing = false; break;
-                case 0x05: Goto(clip, clip.Frame - 1); clip.Playing = false; break;
-                case 0x06: clip.Playing = true; break;
-                case 0x07: clip.Playing = false; break;
+                case 0x04: Goto(clip, clip.Frame + 1 >= clip.FrameCount ? 0 : clip.Frame + 1); break;
+                case 0x05: Goto(clip, clip.Frame == 0 ? clip.FrameCount - 1 : clip.Frame - 1); break;
+                case 0x06: clip.PlayRequest = true; break;
+                case 0x07: clip.StopRequest = true; break;
                 case 0x0A: case 0x0B: case 0x0C: case 0x0D:
                 {
                     var b = Pop(); var x = Pop();
@@ -357,7 +373,7 @@ public sealed class FlashPlayer
                 case 0x64: { int b = ToInt(Pop()), x = ToInt(Pop()); Push(x >> (b & 31)); break; }
                 case 0x65: { int b = ToInt(Pop()), x = ToInt(Pop()); Push((int)((uint)x >> (b & 31))); break; }
                 case 0x67: { var b = Pop(); var x = Pop(); Push(IsString(x) || IsString(b) ? string.CompareOrdinal(ToText(x), ToText(b)) > 0 : ToFloat(x) > ToFloat(b)); break; }
-                case 0x81: Goto(clip, Pack.U16(body)); clip.Playing = false; break;
+                case 0x81: Goto(clip, Pack.U16(body)); break;
                 case 0x88:
                 {
                     pool.Clear();
