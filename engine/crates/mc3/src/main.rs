@@ -1666,7 +1666,8 @@ impl Game {
             };
             let time = self.race.as_ref().map_or(0.0, |(_, c)| c.time);
             let player_pos = world.physics.bodies[car.chassis].translation();
-            // The object grid's members this step (DAT_0061B164): the player (type 0), the opponents, the traffic cars
+            // The object grid's members this step (DAT_0061B164): the player (type 0), the opponents (type 1, vtable
+            // 0x630EE8), the traffic cars
             // (type 2) and the train carriages (type 5, at rest here). The grid's origin comes
             // from the city bounds (FUN_004FEB48, `avoid::grid_origin`).
             let avoid_grid = {

@@ -84,7 +84,8 @@ Racer fields:
 ## Obstacle avoidance (FUN_00406028 / FUN_00404FE8, traced 2026-12-06)
 
 Racer fields: +0x88 the car bound's radius, +0x8C its square, +0x90 half its width, +0x94 half its length (the
-bound's AABB, FUN_0025D950 at 0x402D14); +0x10 the racer's own grid object (vtable at +0x1C); +0xDC the velocity,
+bound's AABB, FUN_0025D950 at 0x402D14); +0x10 the racer's own grid object (vtable 0x630EE8 at +0x1C, set at 0x402694: type 1 (vt+0x20 0x5C7D88), the
+player car's matrix / velocity / bound slots 0x5E5C40 / 0x51B848 / 0x51B8A8 / 0x51B860; FUN_0051B790 builds it); +0xDC the velocity,
 +0xE8 its length, +0xEC the smoothed heading; +0x104 the curve's 12 points and +0x194 its 12 unit directions
 (FUN_00418870); +0x224 / +0x228 the candidates (≤ 24) and +0x288 their times; +0x2E8 / +0x2EC the obstacles (≤ 9)
 and +0x34C their times; +0x3AC / +0x3B0 / +0x410 a truck's two boxes. Grid objects (traffic.md "Other grid objects"):

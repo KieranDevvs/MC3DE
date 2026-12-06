@@ -488,7 +488,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_004076D8 / FUN_00404FE8 / FUN_00405888, opponent-ai.md "Obstacle avoidance"; Bucktown respawns 27 → 22 over
       6200 frames) with interims: the grid's members are the player, the opponents, the traffic cars (type 2, velocity
       taken as heading × speed: their vt+0x10 is not traced; 22 → 19 respawns) and the trains (at rest); the
-      opponents' grid type is taken as 1, the grid origin follows FUN_004FEB48 (the union of the root's +0x250 box and its
+      opponents' grid objects are type 1 (racer +0x10, vtable 0x630EE8: vt+0x20 0x5C7D88 returns 1, the rest the player
+      car's, resolved 2026-12-06), the grid origin follows FUN_004FEB48 (the union of the root's +0x250 box and its
       bounds, i.e. the bounds, grown 20 m along the diagonal; `avoid::grid_origin`, resolved 2026-12-06), overlapping candidates are merged (FUN_00406E78, ported 2026-12-06, the candidates' stale
       times taken as 0),
       trucks are not split (FUN_00407258), the wall penalty is ported (corridor vt+0x18 FUN_005AB230 / FUN_005B14B8,
