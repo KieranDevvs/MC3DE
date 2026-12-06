@@ -455,7 +455,11 @@ Collision callbacks (prop instance sub-object at +0x20, vtables 0x62CAE8 class 9
 call FUN_003888C0 / FUN_003889D0 / FUN_00389FD0 on the instance):
 - FUN_003888C0 (contact pre-process): while the instance state +0x2F is 0 and the archetype is kind 3 with
   +0x94 ≥ 0, writes +0x94 into each contact of the list (count at list +0x00, 0x80-byte contacts from +0x0C, the
-  value at contact +0x40; which solver term +0x40 is was not traced). Before that, when DAT_00617F50 is set and the
+  value at contact +0x40; which solver term +0x40 is was not traced). The contact list holds up to 0x40 contacts
+  (FUN_004A1E78 adds one, then FUN_004A1F88): FUN_005A8380 fills +0x00..+0x08 a vec3, +0x0C / +0x10 two words,
+  +0x14 / +0x20 two points, +0x2C the normal, +0x38 a float (the depth), and zeroes +0x3C, +0x40 (so the prop value
+  replaces 0), +0x44 / +0x45 (then set from the caller's two bytes), +0x48.. (then the caller's vec3) and +0x54..+0x7C
+  (+0x54 the stored impulse that FUN_004A2D60 reads, flagged by the byte +0x44 of the list-relative layout). Before that, when DAT_00617F50 is set and the
   other object's type (vt+0x0C) is not 4, it clears list +0x20B8 or +0x20BC, whichever side that object is.
 - FUN_003889D0 (after a hit): for prop types with +0x4D in 9 – 12 or 23 – 26 it applies the impulse to the
   instance's sub-parts (+0x14, count +0x2E) and accumulates it at +0x54; types with +0x4C set play the break
