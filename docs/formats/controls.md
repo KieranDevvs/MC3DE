@@ -401,7 +401,11 @@ poll does not handle. The front end's list click tests the bit-1 press edge (0x5
 button.
 
 In the engine, settings `mouse_steering` loads the mouse map as a `PadMap`: `MouseState` holds the cursor position
-over the window (0..1) and the buttons (left 1, right 2, middle 4; the order of 2 and 4 is GU-70).
+over the window (0..1) and the buttons (left 1, right 2, middle 4). The order is the game's own: its control-name
+table at 0x66B3AC (12-byte entries: kind, code, name pointer; the names a `.map` / the controls screen use) holds
+`mouse_xaxis` / `mouse_yaxis` kind 1 codes 0 / 1, `mouseLeft` kind 3 code 1, `mouseRight` 3 / 2, `mouseMiddle` 3 / 4,
+`mouseXtra1..5` 3 / 0x8, 0x10, 0x12, 0x14, 0x18 and `mouseWheelUp` / `Down` kind 5 codes 0 / 1 (GU-70, closed). The
+extra buttons and the wheel are bound by no shipped map, so the engine leaves them out.
 
 ### 4.3 Lookback filter (in FUN_0050B088, after the poll)
 

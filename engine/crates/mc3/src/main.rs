@@ -4677,7 +4677,8 @@ impl ApplicationHandler for App {
                 if button == MouseButton::Right {
                     self.looking = state == ElementState::Pressed;
                 }
-                // The mouse button word for the PC mouse map: left 1, right 2, middle 4 (GU-70).
+                // The mouse button word for the PC mouse map: left 1, right 2, middle 4 (the game's control-name
+                // table 0x66B3AC: `mouseLeft` / `mouseRight` / `mouseMiddle`, controls.md).
                 let bit = match button {
                     MouseButton::Left => 1,
                     MouseButton::Right => 2,

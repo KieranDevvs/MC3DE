@@ -743,11 +743,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       offsets of each VU batch (converting when needed), while the VU's cull parity runs from the batch start
       (vu1.md "Back-face cull"). So `TRISTRIP2` is a strip whose first triangle has the opposite winding, as `Mesh.cs`
       expands it, and the checkpoint arrow's stripe pass (`cull back`, GU-48) culls the right side.
-- [ ] GU-70 PC mouse map button bits (`input.rs` window events, I-02): `pc_controls_mouse.map` binds GAS / BRAKE /
-      HANDBRAKE to bits 1 / 2 / 4 of the mouse button word 0x70F440 (DVC 3). Bit 1 is the button the front end clicks
-      with (its list press test at 0x58A9C0 on the bit-1 press edge), so left; right = 2 and middle = 4 are the usual
-      PC order, unconfirmed: the PS2 executable never writes the mouse block (no stores to 0x70F440..0x70F45C or to
-      its source 0x70F8B0), so the device driver's bit order is not in this binary.
+- [x] GU-70 PC mouse map button bits (`input.rs` window events, I-02) (closed 2026-12-07): `pc_controls_mouse.map`
+      binds GAS / BRAKE / HANDBRAKE to bits 1 / 2 / 4 of the mouse button word 0x70F440 (DVC 3). The PS2 executable
+      never writes the mouse block, but its control-name table at 0x66B3AC names them: `mouseLeft` kind 3 code 1,
+      `mouseRight` 3 / 2, `mouseMiddle` 3 / 4 (controls.md 4.2), the order the engine uses.
 - [ ] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct
       call site in the executable (it is reached through a virtual call not found statically), so the port runs it
       once per 60 Hz physics step while driving, after the car's events; the PS2 calls it once per game frame at an
