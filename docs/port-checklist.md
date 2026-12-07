@@ -983,8 +983,13 @@ values below are interim placeholders that keep the engine runnable; each must b
         +0 x, +4 y, +8 glyph count) and 16 × 32 glyphs from the +0x20 font table for the text bytes at +0x1172
         (`licenseplate` ×123). **Plate ported (2026-12-07):** `mc3_assets::plate` composes it exactly (customisation.md
         "Licence plates"; the stock 350Z's California `4DJE542`), the export tags the template's material
-        `extras.mc3.slot = "__licenseplate__"` and the engine binds the car's plate (tests in `plate.rs`). The logo
-        slot is still the preview: stock configs choose logo 0 (`dcl_blank_lg`) everywhere, the composer is not read.
+        `extras.mc3.slot` (now for every runtime-slot-only key: `Model.Slots`, the first slot) and the engine binds
+        the car's plate (tests in `plate.rs`). **Blank logos ported:** FUN_002C966C copies each strip's whole CLUT
+        and indices from the chosen logo; logo 0 (`dcl_blank_lg` / `_sm`) uses only index 126 and it and entry 0 have
+        alpha 0, so with every `Logos` 0 and no `UseCustomLogos*` (all stock configs) the image is fully transparent:
+        the engine binds a transparent texture (`plate::logos_blank`; the 350Z's empty rear-window and bumper logo
+        spots vanish). Chosen logos and custom window text (a few `hookman_*` configs) keep the preview colour until
+        the strip layout (14 positions, the `logos` / `big` / font tables) is ported.
       - `__envmap__` (chrome / aa_chrome / exhaust_chrome / more_chrome_wheel_hi_lod): the 256 × 256 render target
         of FUN_00561540 (camera FOV 100° in the garage / 140°, near 0.25, far 1000, axes negated, over
         `fx_static_envmap_garage` / `_night` (+0x34) blended 0.374 at night or in the garage, else 0.15).

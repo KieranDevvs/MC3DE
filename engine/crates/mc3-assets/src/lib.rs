@@ -398,6 +398,8 @@ fn material(m: gltf::Material) -> Result<Material> {
             let scale = if s.len() == 4 { [s[0], s[1], s[2], s[3]] } else { [255.0 / 128.0, 255.0 / 128.0, 255.0 / 128.0, 1.0] };
             // `morph`: program 10 (`specular2_dc`) runs the carpaint morph stage (vu1.md).
             layer = Layer::Rig { scale, morph: mc3["morph"].as_bool().unwrap_or(false) };
+        } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "slot") {
+            // Only a runtime slot (`slot`), drawn with its preview colour unless the engine binds the car's image.
         } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "carpaint") {
             // The carpaint shader class defaults (FUN_003B6790); the car's own values replace them.
             layer = Layer::CarPaint { paint: None, vinyl: None, params: [0.0, 0.2, 0.9, 0.99] };

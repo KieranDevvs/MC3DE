@@ -41,6 +41,10 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// <summary>Rig-lit material keys drawn by VU program 10 (<c>specular2_dc</c>), which runs the carpaint morph stage
     /// (vu1.md): their vertices deform with the damage zones like the carpaint's.</summary>
     public IReadOnlySet<string> Morph { get; init; } = new HashSet<string>();
+    /// <summary>Cars: preview-colour material keys whose template binds only runtime texture slots (`__logo__`,
+    /// `__licenseplate__`, `__envmap__`, …: resolved per car by FUN_003B5C50, GU-12), with those slot names in
+    /// binding order; exported as `extras.mc3.slot` (the first) so the engine can bind the car's own image.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<string>> Slots { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
     /// <summary>Material keys drawn with the city water shader (`water.shadert`, city.md "Water").</summary>
     public IReadOnlySet<string> WaterMaterials { get; init; } = new HashSet<string>();
     /// <summary>Light-card UV scroll speeds (per second; CityMaterials.CardScroll), keyed by material texture key.</summary>
@@ -438,6 +442,8 @@ public sealed class ModelLoader
         var lods = CarDefinition.FindLodDescriptors(data);
         var shaders = CarDefinition.ReadShaders(data);
         var shaderTextures = CarDefinition.ReadShaderTableFull(data);
+        var shaderBindings = CarDefinition.ReadShaderBindings(data);
+        var slotKeys = new Dictionary<string, IReadOnlyList<string>>();
         var packTextures = CarDefinition.ReadPackTextures(data);
         var glass = CarDefinition.ReadGlassColours(data);
         var windowTint = CarDefinition.ReadWindowTint(data);
@@ -497,6 +503,13 @@ public sealed class ModelLoader
                 return PerTemplate($"{definition.Name}#{own}", () => new Texture { Width = pt.Tex0.Width, Height = pt.Tex0.Height, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = CityTextures.DecodeRgba(data, pt) });
             var c = CarDefinition.PreviewColour(template);
             string key = $"colour:{template}";
+            // Only runtime slots bound (not carpaint, whose passes the engine draws): one key per slot list.
+            if (template != "carpaint" && shaderBindings is not null && mat.ShaderIndex < shaderBindings.Count
+                && shaderBindings[mat.ShaderIndex].Bindings is { Count: > 0 } slotNames && slotNames.All(n => n.StartsWith("__", StringComparison.Ordinal)))
+            {
+                key = $"colour:{template}#{string.Join('+', slotNames)}";
+                slotKeys[key] = slotNames;
+            }
             if (!_slotTextures.ContainsKey(key))
                 _slotTextures[key] = new Texture
                 {
@@ -686,6 +699,7 @@ public sealed class ModelLoader
             LodRule = CarDefinition.ReadLodDistances(data) is { } dist && CarDefinition.ReadLodSphere(data) is { } sphere ? [.. dist, .. sphere] : null,
             Morph = keyPasses.Where(kv => kv.Value.Count == 1 && kv.Value.First().Program == "specular2_dc").Select(kv => kv.Key)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase),
+            Slots = slotKeys,
             RigLit = keyPasses
                 .Where(kv => kv.Value.Count == 1 && RigPrograms.Contains(kv.Value.First().Program ?? ""))
                 .ToDictionary(kv => kv.Key, kv =>

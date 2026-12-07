@@ -48,8 +48,12 @@ its CLUT alpha is above 0x3F. The car fixup FUN_003073AC installs it as the text
 
 The logo image (+0x180C, `__logo__`) is 8 × 8 and transparent unless the resource's +0x1220 flag is set; then 128
 or 256 square, drawn by FUN_002C966C from seven 64 × 16 strips of the `logoTextures` lists (decal.pck root +0x14
-`big` for strips 0–1, +0x10 `logos` otherwise, +0x18 the window fonts), not yet read. Every stock `.carcfg` has
-`Logos` 0, `dcl_blank_lg`.
+`big` for strips 0–1, +0x10 `logos` otherwise, +0x18 the window fonts) at 14 positions (x 0 / 63, y 0..111 in
+16s; doubled in game mode 5). The carcfg's `Logos` (s16 × 14, +0x74) → car +0x10F8, `UseCustomLogosFront` / `Rear`
+(+0x61 / +0x62) → +0x10B4 / +0x10B5 (custom text from the font table instead). Each strip copies the logo's whole
+CLUT (1 KiB) over the image's, then its indices. Every stock `.carcfg` has `Logos` 0: `dcl_blank_lg` / `_sm`, whose
+texels are all index 126, which like entry 0 (the cleared image) has alpha 0, so the image is fully transparent
+(`plate::logos_blank`). The strip layout for other logos is not ported.
 
 ## Garage
 

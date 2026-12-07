@@ -117,10 +117,13 @@ public static class GltfExporter
             // Car parts drawn by VU program 15: lit by the car's light rig instead of a vertex colour.
             if (key is not null && model.RigLit.TryGetValue(key, out var lit))
                 mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "rig", ["litScale"] = new JsonArray(lit.X, lit.Y, lit.Z, lit.W), ["morph"] = model.Morph.Contains(key) } };
-            // A template whose only binding is the per-car plate image (`__licenseplate__`, FUN_002C8DF8): the engine
-            // composes it from the car's .carcfg and binds it in place of the preview colour (mc3_assets::plate).
-            if (key == "colour:licenseplate" && mat["extras"]?["mc3"] is JsonObject plateMc3)
-                plateMc3["slot"] = "__licenseplate__";
+            // A template binding only runtime slots (the per-car plate `__licenseplate__`, the logos `__logo__`, …;
+            // GU-12): the engine binds the car's own image there in place of the preview colour (mc3_assets::plate).
+            if (key is not null && model.Slots.TryGetValue(key, out var slots))
+            {
+                if (mat["extras"]?["mc3"] is not JsonObject slotMc3) mat["extras"] = new JsonObject { ["mc3"] = slotMc3 = new JsonObject { ["kind"] = "slot" } };
+                slotMc3["slot"] = slots[0];
+            }
             // Car paint (carpaint.shadert): the engine lays the car's vinyl (`__decal__`, pass 2) over it.
             if (key == "colour:carpaint")
                 mat["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["kind"] = "carpaint" } };

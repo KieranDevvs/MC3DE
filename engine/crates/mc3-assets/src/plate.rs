@@ -185,6 +185,16 @@ pub fn car_plate(packs: &VinylPacks, styles: &[PlateStyle], cfg: &crate::tune::T
     Ok(compose(style, &background, font.as_ref(), &letters))
 }
 
+/// Whether the car's logo image (`__logo__`, customisation resource +0x180C) is fully transparent: every `Logos`
+/// entry (carcfg +0x74 → car +0x10F8) 0 and neither `UseCustomLogosFront` / `Rear` (+0x61 / +0x62 → +0x10B4 / 5)
+/// set. FUN_002C55A0 clears the image (index 0), and FUN_002C966C copies each strip's whole CLUT and indices from
+/// logo 0, `dcl_blank_lg` (root +0x14, strips 0–1) or `dcl_blank_sm` (+0x10): both use only index 126, and it and
+/// entry 0 have alpha 0 in their CLUTs, so every texel ends with alpha 0 (customisation.md "Licence plates").
+pub fn logos_blank(cfg: &crate::tune::Tune) -> bool {
+    let all_zero = |k: &str| cfg.get(k).is_none_or(|v| v.iter().all(|s| s.parse::<i32>().unwrap_or(0) == 0));
+    all_zero("Logos") && all_zero("UseCustomLogosFront") && all_zero("UseCustomLogosRear")
+}
+
 fn u32_at(b: &[u8], o: usize) -> Result<u32> {
     Ok(u32::from_le_bytes(b.get(o..o + 4).context("read past the end")?.try_into()?))
 }
@@ -199,6 +209,20 @@ mod tests {
         let packs = VinylPacks::new(std::fs::read(dir.join("decal.pck")).ok()?, std::fs::read(dir.join("decal.ppf")).ok()?).ok()?;
         let styles = parse_styles(&std::fs::read_to_string(root.join("tune/vehicle/customdata/customplates.txt")).ok()?);
         Some((packs, styles))
+    }
+
+    #[test]
+    fn stock_logos_are_blank() {
+        let parse = |t: &str| crate::tune::Tune::parse(&format!("CarCfg {{
+{t}
+}}
+"));
+        assert!(logos_blank(&parse("UseCustomLogosFront 0
+ UseCustomLogosRear 0
+ Logos 0 0 0 0 0 0 0 0 0 0 0 0 0 0")));
+        assert!(!logos_blank(&parse("Logos 0 0 0 0 0 0 0 0 0 0 0 0 74 74")));
+        assert!(!logos_blank(&parse("UseCustomLogosFront 1
+ Logos 0 0 0 0 0 0 0 0 0 0 0 0 0 0")));
     }
 
     #[test]
