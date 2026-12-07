@@ -2414,24 +2414,6 @@ impl Game {
         if controls.lookback != self.looking_back {
             self.look_back(controls.lookback);
         }
-        // The wreck's delay and recovery (FUN_002D4E40 / FUN_002C35F8); the local players' too (M-01).
-        if let Some(world) = &mut self.world {
-            for o in self.opponents.iter_mut().filter(|o| o.local.is_some()) {
-                o.car.update_wreck(world, real_dt);
-            }
-        }
-        if let (Some(world), Some(car)) = (&mut self.world, &mut self.car)
-            && car.update_wreck(world, real_dt)
-        {
-            // For the player (+0x5E clear): the look-back warper (player +0x284) re-initialised (FUN_0051C150) and the
-            // ability component (+0xEC) reset (FUN_00510200).
-            if let Some((w, _)) = &mut self.lookback_warp {
-                *w = ability::TimeWarper::new(w.enabled);
-            }
-            if let Some(g) = &mut self.ability {
-                g.reset();
-            }
-        }
         // The slipstream trails (FUN_005676E8, from the car model's update, on the game step).
         if let Some(world) = &self.world {
             let mut rand = sound::GameRand::shared();
@@ -3514,33 +3496,10 @@ impl Game {
             }
             lap(3, &mut self.profile);
         }
-        // Pad vibration (rumble.rs): once a frame after the physics steps, as the game's App_UpdateWorld runs it
-        // (0x1A3900 FUN_0051A100, after the world step 0x1A38C8 → object manager FUN_00560D80 vt+0x18 FUN_002DA1C0 →
-        // FUN_0059BE80's list +0x6C → vt+0x2C FUN_005A10F0; PCSX2 call stack, GU-71): the frame's events from the
-        // player's car, then the vibration object's update on the frame's game step.
-        self.rumble_clock += physics_dt as f64;
-        let finished = self.race.as_ref().is_some_and(|(p, _)| p.racer.finished.is_some());
-        let events = std::mem::take(&mut car.rumble);
-        for id in 0..rumble::EFFECTS.len() {
-            if events & 1 << id != 0 {
-                self.rumble.play(id, finished, self.rumble_clock);
-            }
-        }
-        let sense = car.sim.as_ref().map(|s| rumble::CarSense {
-            wheels: s
-                .wheels
-                .iter()
-                .map(|w| rumble::WheelSense { skid: w.skid, susp_vel: w.susp_vel, bump_stop: w.bump_stop, contact: w.on_ground, surface_effect: w.surface_effect })
-                .collect(),
-            speed: s.speed,
-            engine_omega: s.engine.omega,
-            engine_idle: s.engine.omega_idle,
-            in_fluid: car.in_fluid,
-        });
-        self.rumble.update(sense.as_ref(), finished, self.rumble_clock);
         // The players' update (App_UpdateWorld 0x1A3900 FUN_0051A100 → FUN_00511FC0: the gauge, the warpers, the
-        // look-back) runs after the frame's physics steps, and the traffic update's Roar push (0x1A3994 FUN_0021C4A0)
-        // after it (GU-79); the forces they leave are taken by the next frame's steps, and the time scale by its step.
+        // look-back) runs after the frame's physics steps; FUN_0051A100's tail then runs the vehicle manager (the pad
+        // vibration, then the wreck update), and the traffic update's Roar push (0x1A3994 FUN_0021C4A0) comes last
+        // (GU-79); the forces they leave are taken by the next frame's steps, and the time scale by its step.
         // DAT_00614434 is recomputed each frame from the warpers (FUN_00511FC0); the step above used last frame's.
         self.time_scale = 1.0;
         // The special ability (FUN_00510500 once a frame; IN_ZONE toggles it, 0x513C30, only with one local player:
@@ -3570,37 +3529,6 @@ impl Game {
             // POV update reads only +0x154 (FUN_0051AFD8).
             if let Some(c) = self.chase.as_mut().filter(|c| c.pov.is_some()) {
                 c.fov_offset = g.fov_offset;
-            }
-        }
-        // Roar active: the traffic update's push on the other vehicles (FUN_0021C8E8, once a frame), as forces and
-        // torques taken by their next body step; any push rumbles effect 7 with AgroFeedback.
-        if let (Some(g), Some(world), Some(car)) = (&mut self.ability, &mut self.world, &mut self.car)
-            && g.roar_active()
-        {
-            let (player_pos, player_rot) = {
-                let b = &world.physics.bodies[car.chassis];
-                (b.translation(), glam::Mat3::from_quat(*b.rotation()))
-            };
-            let mut pushed = false;
-            for o in &self.opponents {
-                let h = o.car.chassis;
-                let Some(b) = world.physics.bodies.get(h) else { continue };
-                let (pos, rot, wy) = (b.translation(), glam::Mat3::from_quat(*b.rotation()), b.angvel().y);
-                let key = h.into_raw_parts().0 as u64 | (h.into_raw_parts().1 as u64) << 32;
-                if let Some(p) = g.roar_push(key, self.clock as f64, player_pos, player_rot, pos, rot, wy, &mut engine_sound::Lcg::default()) {
-                    let (m, i) = match o.car.sim.as_ref() {
-                        Some(s) => (s.tune.mass, s.mass_properties().principal_inertia()),
-                        None => (b.mass(), b.mass_properties().local_mprops.principal_inertia()),
-                    };
-                    let b = &mut world.physics.bodies[h];
-                    b.add_force(p.accel * m, true);
-                    b.add_torque(rot.col(0) * (p.spin.x * i.x) + rot.col(1) * (p.spin.y * i.y) + rot.col(2) * (p.spin.z * i.z), true);
-                    pushed = true;
-                    log::info!("roar: pushed an opponent");
-                }
-            }
-            if pushed && g.tune.agro_feedback {
-                car.rumble |= 1 << rumble::WRECK;
             }
         }
         // Agro's strike mode (FUN_005110E0 states 3 / 0): the damage object's mode 4 (no collision damage) and the
@@ -3647,6 +3575,83 @@ impl Game {
             }
             w.update(t, real_dt);
             self.time_scale = self.time_scale.min(w.scale);
+        }
+        // Pad vibration (rumble.rs): once a frame after the physics steps, as the game's App_UpdateWorld runs it
+        // (0x1A3900 FUN_0051A100, after the world step 0x1A38C8 → object manager FUN_00560D80 vt+0x18 FUN_002DA1C0 →
+        // FUN_0059BE80's list +0x6C → vt+0x2C FUN_005A10F0; PCSX2 call stack, GU-71): the frame's events from the
+        // player's car, then the vibration object's update on the frame's game step.
+        if let Some(car) = &mut self.car {
+            self.rumble_clock += physics_dt as f64;
+            let finished = self.race.as_ref().is_some_and(|(p, _)| p.racer.finished.is_some());
+            let events = std::mem::take(&mut car.rumble);
+            for id in 0..rumble::EFFECTS.len() {
+                if events & 1 << id != 0 {
+                    self.rumble.play(id, finished, self.rumble_clock);
+                }
+            }
+            let sense = car.sim.as_ref().map(|s| rumble::CarSense {
+                wheels: s
+                    .wheels
+                    .iter()
+                    .map(|w| rumble::WheelSense { skid: w.skid, susp_vel: w.susp_vel, bump_stop: w.bump_stop, contact: w.on_ground, surface_effect: w.surface_effect })
+                    .collect(),
+                speed: s.speed,
+                engine_omega: s.engine.omega,
+                engine_idle: s.engine.omega_idle,
+                in_fluid: car.in_fluid,
+            });
+            self.rumble.update(sense.as_ref(), finished, self.rumble_clock);
+        }
+        // The wreck's delay and recovery: the vehicle manager's owner loop after the vibration list (FUN_0059BE80's last
+        // loop over list +4 → owner +0x1C vt+0x10 FUN_002C35F8 → damage vt+0x10 FUN_002D4E40; GU-79); the local
+        // players' too (M-01).
+        if let Some(world) = &mut self.world {
+            for o in self.opponents.iter_mut().filter(|o| o.local.is_some()) {
+                o.car.update_wreck(world, real_dt);
+            }
+        }
+        if let (Some(world), Some(car)) = (&mut self.world, &mut self.car)
+            && car.update_wreck(world, real_dt)
+        {
+            // For the player (+0x5E clear): the look-back warper (player +0x284) re-initialised (FUN_0051C150) and the
+            // ability component (+0xEC) reset (FUN_00510200).
+            if let Some((w, _)) = &mut self.lookback_warp {
+                *w = ability::TimeWarper::new(w.enabled);
+            }
+            if let Some(g) = &mut self.ability {
+                g.reset();
+            }
+        }
+        // Roar active: the traffic update's push on the other vehicles (FUN_0021C8E8, once a frame), as forces and
+        // torques taken by their next body step; any push rumbles effect 7 with AgroFeedback.
+        if let (Some(g), Some(world), Some(car)) = (&mut self.ability, &mut self.world, &mut self.car)
+            && g.roar_active()
+        {
+            let (player_pos, player_rot) = {
+                let b = &world.physics.bodies[car.chassis];
+                (b.translation(), glam::Mat3::from_quat(*b.rotation()))
+            };
+            let mut pushed = false;
+            for o in &self.opponents {
+                let h = o.car.chassis;
+                let Some(b) = world.physics.bodies.get(h) else { continue };
+                let (pos, rot, wy) = (b.translation(), glam::Mat3::from_quat(*b.rotation()), b.angvel().y);
+                let key = h.into_raw_parts().0 as u64 | (h.into_raw_parts().1 as u64) << 32;
+                if let Some(p) = g.roar_push(key, self.clock as f64, player_pos, player_rot, pos, rot, wy, &mut engine_sound::Lcg::default()) {
+                    let (m, i) = match o.car.sim.as_ref() {
+                        Some(s) => (s.tune.mass, s.mass_properties().principal_inertia()),
+                        None => (b.mass(), b.mass_properties().local_mprops.principal_inertia()),
+                    };
+                    let b = &mut world.physics.bodies[h];
+                    b.add_force(p.accel * m, true);
+                    b.add_torque(rot.col(0) * (p.spin.x * i.x) + rot.col(1) * (p.spin.y * i.y) + rot.col(2) * (p.spin.z * i.z), true);
+                    pushed = true;
+                    log::info!("roar: pushed an opponent");
+                }
+            }
+            if pushed && g.tune.agro_feedback {
+                car.rumble |= 1 << rumble::WRECK;
+            }
         }
     }
 

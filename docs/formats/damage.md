@@ -67,7 +67,7 @@ instance's mass × object +0x14, else object +0x10; the reset FUN_002D2A68 sets 
 with the car upside down (up row y < −0.7) it is tripled and FUN_002C7620(zones, 4) damages zone group 4. Above
 ImpactThreshold the damage (+0x28) grows by the impact (argument 6 = 0 would add MaxDamage / 50); at MaxDamage an
 impact at or below FatalBlow leaves it at MaxDamage − 1, a larger one flags the wreck (+8 / +9 of the result). The
-window check FUN_002C7648 runs in the object's per-frame update FUN_002D4E40. Ported: `carsim::damage::Health`,
+window check FUN_002C7648 runs in the object's per-frame update FUN_002D4E40, called once a frame after the physics steps by the owner update FUN_002C35F8 from the vehicle manager's last loop (FUN_0051A100 tail → FUN_002DA1C0 → FUN_0059BE80, after the pad vibration list). Ported: `carsim::damage::Health`,
 `Car::collide` (exported as `Damage` in the car's physics JSON); the wreck as below (`Car::wreck`,
 `Car::update_wreck`, without its stat records, siren flag and rumble); the wipeout, jolt and
 explosion paths are not.

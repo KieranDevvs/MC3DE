@@ -694,7 +694,7 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [x] GU-52 Ability gauge timing (`mc3::ability`, X-10; closed 2026-12-07): the update runs once per rendered frame
       (App_UpdateWorld calls FUN_0051A100 → each player's FUN_00511FC0, which runs the gauge. Corrected 2026-12-07:
       0x1A3884 is the paused / no-physics path; while driving the call is at 0x1A3900, after the physics world step
-      FUN_004F2630 at 0x1A38C8, so the port's before-the-steps order is now GU-79). The
+      FUN_004F2630 at 0x1A38C8, so the port's before-the-steps order was GU-79, closed). The
       catch-up pass without a draw (DAT_00619958 +10, Game_Loop 0x1A23A8) is never set in practice (only app request 5,
       FUN_001A5340 → FUN_001A76A0, sets it, and every constant post of 4 or 5 is a 4, the clear), so the game runs one
       world update per frame. The frame step is traced (resolved 2026-12-07): the race's app state 7 (FUN_001A5B08 →
@@ -883,16 +883,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       (paused, no race manager, a chosen race of another type) it calls FUN_0051A100 at 0x1A3884 with no physics, so
       the update also runs while paused (FUN_005A10F0 then switches the motors off through the player's pause byte).
       The port now runs it once a frame after the steps, on the frame's game step (`main.rs`).
-- [ ] GU-79 Player update order (`main.rs`, X-10): in the driving path the game's FUN_0051A100 (the players'
-      updates, FUN_00511FC0) runs at 0x1A3900, after the physics world step (GU-71's call stack). Ported 2026-12-07:
-      the gauge (FUN_00510500, called at 0x511FA8), the warpers and the look-back (FUN_00515C80, called at 0x512058
-      inside FUN_00511FC0) now run once a frame after the steps, then the traffic update's Roar push (FUN_0021C8E8 from
-      FUN_0021C240, called by FUN_0021C4A0 at 0x1A3994, later in App_UpdateWorld); their forces and the time scale are
-      taken by the next frame. Open: the wreck delay / recovery (`update_wreck`, FUN_002D4E40 through the damage
-      object's vtable 0x6277D8 / 0x631668, FUN_002C35F8 the owner update in FUN_002C3338's per-vehicle order) still
-      runs before the steps on the real frame time: FUN_002C3338's in-race caller is not placed (its direct callers
-      0x1A3DD0 / 0x1A3E1C are in FUN_001A3D50, run from the state-enter FUN_001A3AA8, and the others are front-end
-      paths); the in-race caller is the next trace.
+- [x] GU-79 Player update order (`main.rs`, X-10; closed 2026-12-07): in the driving path the game's FUN_0051A100
+      runs at 0x1A3900, after the physics world step (GU-71's call stack). Within it the players' updates
+      (FUN_00511FC0 at 0x51A34C: the gauge FUN_00510500 at 0x511FA8, the warpers, the look-back FUN_00515C80 at
+      0x512058) come first; its tail (0x51A460) runs the object manager FUN_00560D80 vt+0x18 = FUN_002DA1C0 (the
+      vehicle manager, vtable 0x627880; vt+0xC FUN_002DA090 → FUN_0059B4E0 adds each vehicle to list +4 / +8), which
+      calls FUN_0059BE80: the vibration list (+0x6C, vt+0x2C) and, last, the loop over list +4 calling each entry's
+      owner (+0x1C, vtable 0x6276A0) vt+0x10 = FUN_002C35F8, whose damage vt+0x10 = FUN_002D4E40 is the wreck delay /
+      recovery. The traffic update's Roar push (FUN_0021C8E8 from FUN_0021C240, called by FUN_0021C4A0 at 0x1A3994)
+      comes after FUN_0051A100. Ported: once a frame after the steps, the players' block, then the pad vibration,
+      then `update_wreck` (player and local players), then the Roar push; their forces and the time scale are taken
+      by the next frame. FUN_002C3338 (earlier named as the lead) is a reset sequence (the members' vt+0x14), not the
+      per-frame update.
 - [x] GU-48 Checkpoint marker colours (closed 2026-12-07; the arrow's strip winding moved to GU-69): the flares are traced: their templates (`cp_flarebg`, `cp_flaretop`) comment
       `basecolor` out, so mem 42 = state 8 (DAT_70000080 = `m_smoke1Color`) × state 0x0E (DAT_70000098, alpha = the
       part alpha), rgb × 255/256 × 128/255 (`modulate`), alpha a8·k8 >> 7 (`markers::mem42`); the default style's
