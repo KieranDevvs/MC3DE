@@ -5,8 +5,8 @@
 //!
 //! Ported effects: Zone's time warp (the game step), Roar's activation pitch push (FUN_0057B018, `roar_push`), the
 //! contact callback's Zone drain and Agro strikes (FUN_002C4720, `Gauge::contact`), Agro's strike push on active
-//! bodies (FUN_002C4BE8, `Gauge::strike_push`). Not ported: Agro's strike mode FUN_002D2860 / FUN_005145B8, the
-//! traffic push (no traffic bodies), Roar's shockwave FUN_001C2430 (its traffic push), the
+//! bodies (FUN_002C4BE8, `Gauge::strike_push`), Agro's strike mode (FUN_002D2860 / FUN_005145B8, `agro_mode`).
+//! Not ported: the traffic push (no traffic bodies), Roar's shockwave FUN_001C2430 (its traffic push), the
 //! charge-up object's vt+0x10 (component +0x5C) and the Flash HUD clips.
 
 use glam::{Mat3, Vec3};
@@ -321,6 +321,10 @@ pub struct Gauge {
     pub roar_push: bool,
     /// Player +0x14C: the objects Agro struck lately (FUN_0050F948).
     pub struck: StrikeRing,
+    /// Agro's strike mode, taken by the game: entering state 3 (Some(true)) sets the damage object's mode 4
+    /// (FUN_002D2860(damage, 4): no collision damage) and runs the camFX `Rumble` block continuously at 1
+    /// (FUN_005145B8 → FUN_00519488(1.0, camfx, 1)); state 0 (Some(false)) clears both (FUN_002D2888, FUN_005145D8).
+    pub agro_mode: Option<bool>,
 }
 
 /// FUN_0050F948's ring (player +0x14C): 16 (object, time) slots and a cursor (+0x80). An object struck within
@@ -396,6 +400,7 @@ impl Gauge {
             last_speed: 0.0,
             roar_push: false,
             struck: StrikeRing::default(),
+            agro_mode: None,
         }
     }
 
@@ -426,6 +431,9 @@ impl Gauge {
                 if self.kind == Kind::Zone {
                     self.warper.stop(&self.tune.warp);
                 }
+                if self.kind == Kind::Agro {
+                    self.agro_mode = Some(false);
+                }
             }
             1 => self.rate = self.tune.increase_rate,
             2 => self.rate = self.tune.decrease_rate,
@@ -436,6 +444,9 @@ impl Gauge {
                 }
                 if self.kind == Kind::Roar {
                     self.roar_push = true;
+                }
+                if self.kind == Kind::Agro {
+                    self.agro_mode = Some(true);
                 }
             }
         }
@@ -795,5 +806,16 @@ mod tests {
         assert!(g.strike_push(7, 11.0, 30.0, Mat3::IDENTITY, Vec3::ZERO, 0.0, &mut rng).is_none());
         assert!(g.strike_push(8, 11.0, 30.0, Mat3::IDENTITY, Vec3::ZERO, 0.0, &mut rng).is_some());
         assert!(g.strike_push(7, 13.5, 30.0, Mat3::IDENTITY, Vec3::ZERO, 0.0, &mut rng).is_some());
+    }
+
+    #[test]
+    fn agro_activation_asks_for_the_strike_mode() {
+        let Some(a) = tune("agro.specialability") else { return };
+        let mut g = Gauge::new(Kind::Agro, a, true);
+        g.charges = 1;
+        g.toggle();
+        assert_eq!((g.state, g.agro_mode.take()), (3, Some(true)));
+        g.toggle();
+        assert_eq!((g.state, g.agro_mode.take()), (0, Some(false)));
     }
 }

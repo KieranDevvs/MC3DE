@@ -1837,6 +1837,21 @@ impl Game {
                 c.fov_offset = g.fov_offset;
             }
         }
+        // Agro's strike mode (FUN_005110E0 states 3 / 0): the damage object's mode 4 (no collision damage) and the
+        // camFX `Rumble` block, continuous at 1 while active.
+        if let Some(on) = self.ability.as_mut().and_then(|g| g.agro_mode.take()) {
+            if let Some(h) = self.car.as_mut().and_then(|c| c.health.as_mut()) {
+                h.set_mode(4, on);
+            }
+            if let Some(fx) = &mut self.camfx {
+                let b = &mut fx.blocks[camfx::RUMBLE];
+                if on {
+                    b.set_continuous(1.0);
+                } else {
+                    b.state = 0;
+                }
+            }
+        }
         // Roar's activation (FUN_005110E0 state 3 → FUN_0057B018): a pitch acceleration PlayerAccel about the body's
         // x axis (× Ix) into the torque accumulator, integrated by the next body step (`CarSim::integrate`).
         if let (Some(g), Some(world), Some(car)) = (&mut self.ability, &mut self.world, &self.car)

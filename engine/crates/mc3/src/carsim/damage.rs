@@ -43,11 +43,46 @@ pub struct Health {
     pub tune: super::tune::DamageTune,
     /// +0x28.
     pub damage: f32,
+    /// +0x4A: the mode bits FUN_002D2860 sets and FUN_002D2888 clears (4: Agro active).
+    pub modes: u8,
+    /// +0x10 / +0x14: the impact scale against static objects and the per-kg one against dynamic bodies
+    /// (FUN_002D4DF8), recomputed from the modes by FUN_002D28B8.
+    pub static_scale: f32,
+    pub dynamic_scale: f32,
 }
 
 impl Health {
     pub fn new(tune: super::tune::DamageTune) -> Health {
-        Health { tune, damage: 0.0 }
+        Health { tune, damage: 0.0, modes: 0, static_scale: 1.0, dynamic_scale: 1.0 }
+    }
+
+    /// FUN_002D2860 / FUN_002D2888: set or clear mode bits, then FUN_002D28B8.
+    pub fn set_mode(&mut self, bits: u8, on: bool) {
+        if on {
+            self.modes |= bits;
+        } else {
+            self.modes &= !bits;
+        }
+        self.rescale();
+    }
+
+    /// FUN_002D28B8: both scales 1; bit 4 → 0; bit 8 × 0; bit 1 × 4.8 (static) / × 10 (dynamic); bit 2 × 0;
+    /// bit 0x10 × 16.
+    fn rescale(&mut self) {
+        let (mut s, mut d) = if self.modes & 4 != 0 { (0.0, 0.0) } else { (1.0, 1.0) };
+        if self.modes & 8 != 0 {
+            (s, d) = (s * 0.0, d * 0.0);
+        }
+        if self.modes & 1 != 0 {
+            (s, d) = (s * 4.8, d * 10.0);
+        }
+        if self.modes & 2 != 0 {
+            (s, d) = (s * 0.0, d * 0.0);
+        }
+        if self.modes & 0x10 != 0 {
+            (s, d) = (s * 16.0, d * 16.0);
+        }
+        (self.static_scale, self.dynamic_scale) = (s, d);
     }
 
     /// The damage fraction (+0x28 / vehDamage +0x0C) that the zone selection reads.
@@ -97,8 +132,12 @@ impl Health {
     }
 
     /// The damage part of the reset FUN_002D2A68 (damage +0x24 / +0x28 = 0).
+    /// Part of FUN_002D2A68: the damage, the modes +0x4A cleared, the scales +0x10 / +0x14 = 1.
     pub fn reset(&mut self) {
         self.damage = 0.0;
+        self.modes = 0;
+        self.static_scale = 1.0;
+        self.dynamic_scale = 1.0;
     }
 }
 
@@ -354,5 +393,18 @@ mod tests {
         let c = d.zones[6].centre;
         d.contact(&[c], 0.0, 0.2, 0.0);
         assert!(d.zones[6].dent > 0.0);
+    }
+
+    #[test]
+    fn modes_scale_the_impacts() {
+        let mut h = Health::new(Default::default());
+        h.set_mode(4, true);
+        assert_eq!((h.static_scale, h.dynamic_scale), (0.0, 0.0));
+        h.set_mode(4, false);
+        assert_eq!((h.static_scale, h.dynamic_scale), (1.0, 1.0));
+        h.set_mode(1 | 0x10, true);
+        assert_eq!((h.static_scale, h.dynamic_scale), (4.8 * 16.0, 160.0));
+        h.reset();
+        assert_eq!((h.modes, h.static_scale, h.dynamic_scale), (0, 1.0, 1.0));
     }
 }

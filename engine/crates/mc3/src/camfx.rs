@@ -146,6 +146,8 @@ pub struct CamFx {
 }
 
 pub const SHAKE: usize = 0;
+/// `Rumble`: Agro's strike mode (FUN_005145B8 / FUN_005145D8).
+pub const RUMBLE: usize = 1;
 pub const DRIVING_RUMBLE: usize = 2;
 
 impl CamFx {

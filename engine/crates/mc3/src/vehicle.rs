@@ -1530,7 +1530,8 @@ impl Car {
                 let other = if first { pair.collider2 } else { pair.collider1 };
                 let other_handle = world.physics.colliders.get(other).and_then(|c| c.parent());
                 let other_body = other_handle.and_then(|h| bodies.get(h));
-                let scale = other_body.filter(|b| b.is_dynamic() && 0.0 < b.mass()).map_or(1.0, |b| b.mass());
+                // FUN_002D4DF8: mass × +0x14 against an active body, else +0x10 (both 0 in Agro's mode 4).
+                let scale = other_body.filter(|b| b.is_dynamic() && 0.0 < b.mass()).map_or(health.static_scale, |b| b.mass() * health.dynamic_scale);
                 let Some(co) = world.physics.colliders.get(col) else { continue };
                 let points: Vec<Vec3> = pair
                     .manifolds()

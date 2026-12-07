@@ -146,6 +146,13 @@ the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle,
   +0x68 → +0x0C) when the car has a body: `PlayerAccel` (30 in `roar.specialability`) × Ix about the body's x axis
   into the torque accumulator +0x9C, a one-step pitch kick that lifts the front (ported 2026-12-07, `roar_push`)); 0 rate 0 and the value back to the shown value (Zone stops the warper and calls FUN_0050E558;
   Agro FUN_002D2888(…, 4) and FUN_005145D8).
+- **Agro's strike mode** (traced 2026-12-07): FUN_002D2860(damage, 4) sets bit 4 of the damage object's modes +0x4A
+  (FUN_002D2888 clears it) and FUN_002D28B8 recomputes its impact scales +0x10 (static) / +0x14 (per kg, dynamic):
+  1 each, 0 with bit 4, × 0 with bit 8, × 4.8 / × 10 with bit 1, × 0 with bit 2, × 16 with bit 0x10; the reset
+  FUN_002D2A68 clears the modes and sets both to 1. So an active Agro car takes no collision damage.
+  FUN_005145B8(1.0, camera) runs the camFX `Rumble` block continuously at scale 1 (FUN_00519488(1.0, camfx, 1)) and
+  FUN_005145D8 sets that block's state (+0x16C = block 1 +0xA4) to 0. Ported: `Health::set_mode`, the camfx `RUMBLE`
+  block (`Gauge::agro_mode`, main.rs).
 - **Transitions** (FUN_00510D88, not while active): Zone / Roar: speed (car +0xB0) above ThresholdSpeed → 1, else a
   value > 0 → 2. Agro (filled by strikes only): with a value > 0, speed ≥ ThresholdSpeed or `DecreaseWhenSlow` clear →
   0, else 2. Then an empty value (≤ 1e-5) with +0x18 = 0, a negative rate and a state ≠ 0 → 0.
