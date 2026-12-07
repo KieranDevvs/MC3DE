@@ -111,10 +111,20 @@ DAT_006146BC. What that list draws is not traced yet.
   the traffic cars' `vp_shadow_ambient` (RGB 0, alpha falloff) gives a black shadow fading out, while the player
   cars' `vp_shadow` (RGB 255) would give a red one.
 
-Open (R-17): the mesh → node binding (F-15), and who fills the car's parameter array (the player cars' shadow
-colour). The array is inline in the car draw object: the pass draw passes a2 = s6 + 0x2C (0x2FDB3C) to FUN_003035D0,
-which forwards it to the lodgroup draw (M +0xD8 vt+0x20), so each shader class reads `array[index]` with the
-indices its constructor registered (+0x30..+0x34 for `drop_shadow`); no store into that object's +0x2C.. range has
-been found yet. (2026-12-06) The names `shadowR..isAdditive` occur twice in the executable (0x64B141.. and 0x65E1BB..,
+Open (R-17): the mesh → node binding (F-15), and the player cars' shadow colour. **The parameter array (corrected
+2026-12-07):** the pass draw passes a2 = s6 + 0x2C (0x2FDB3C) to FUN_003035D0, which hands `*a2` to the lodgroup
+draw (M +0xD8 vt+0x20); so draw object +0x2C is a pointer, the first of five arrays at +0x2C..+0x3C that
+FUN_00302B3C allocates (+0x2C = FUN_002B3568(the body model's registry, M +0xD8 → +4 → +0x20 → +8): a fresh copy of
+the registry's values, FUN_002B3528 / FUN_002B34F0; +0x30 32 floats, +0x34 1, +0x38 / +0x3C 8, zeroed) and
+FUN_00302C38 frees. Its siblings resolve the names the car code writes by index: FUN_003027E4 (wheel model, +0xCC:
+`rim_chrome_color_r..a`, `rim_insert_color_r..a` → +0x9C..+0xAA, `rimSpeed` → +0x7A), FUN_00302960 (caliper, +0xD0:
+`caliperR..A`, `rimSpeed`, `brakeTemp` → +0x5E..+0x64, +0x78, +0x76), FUN_00302A64 (+0xD4: `chrome_color_r..a` →
++0x94..+0x9A); FUN_002F7858 writes `rimSpeed` through +0x78 / +0x7A. None looks up `shadowR..isAdditive`, so the
+shadow reads the pack registry's own values, which are (1, 0, 0, 1) with `isAdditive` 0 in all 94 car packs. With
+`vp_shadow` white (RGB 255, alpha 0..255, opaque centre; `vp_shadow_ambient` black) and the quad's vertex colours
+white (0x80), that path gives an opaque red shadow under the normal blend, which the game does not show: the colour
+must change on the way (the drop_shadow template names no `ps2microcode`, so the base car renderer draws it, R-13,
+whose colour source is untraced), or the quad is not what that pass draws (F-15). Settling it needs a live read of
+the shadow draw's GS state (PCSX2); until then the engine keeps the quad hidden. (2026-12-06) The names `shadowR..isAdditive` occur twice in the executable (0x64B141.. and 0x65E1BB..,
 beside `BodyColorA` and the caliper names); only the class constructor FUN_003B8DC8 references them (0x3B8E78 /
 0x3B8EE8, the second copy), so no code sets these parameters by name: the writer goes by index.

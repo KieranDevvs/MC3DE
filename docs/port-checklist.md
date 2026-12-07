@@ -1741,7 +1741,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       ground normal, ground + 0.05), and the flat 7-vertex `neonglow.mesh` quad is its geometry: its material is the car's
       `drop_shadow` shader (read once the mesh shader table was fixed to start at +0, mesh-pck.md; that fix also
       corrected every car's material assignment, which was two slots off) with `vp_shadow`, constant colour shadowRGBA,
-      optional additive. Open: the runtime shadowRGBA / isAdditive values (and the node binding, F-15). The neon underglow (FUN_002FFD08) is traced separately (R-12).
+      optional additive. Open: the runtime shadowRGBA / isAdditive values (and the node binding, F-15). (2026-12-07: the
+      draw's array is a copy of the pack registry (FUN_00302B3C / FUN_002B3568), no code writes the shadow names, every
+      pack holds (1, 0, 0, 1, additive 0), and `vp_shadow` and the quad colours are white, so the static path gives an
+      opaque red shadow; the base renderer's colour (R-13) or the node binding must differ: a live GS read decides,
+      shadows.md. The quad stays hidden meanwhile.) The neon underglow (FUN_002FFD08) is traced separately (R-12).
       FUN_00566EC8 is a 32-segment trail effect, not the shadow)
 - [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water) (started: the car exhaust effect is traced, particles.md
       "Car exhaust effect", and its smoke, backfire-flame, nitro and nitro-puff emitters are drawn as additive sprites at the exhaust outlets
