@@ -299,7 +299,9 @@ graph (edge +0x108 set, or +0xD0 = 1, or +0xF8 set; checked 2026-12-07: the acti
 starts survives its return, since FUN_00229FC8 / FUN_0022A338 leave +0x158 (written only by the spawns 0x224160 /
 0x2249A0, the change's start 0x21AF54 and its end 0x225D18): the attach curve's end then takes the advance's
 lane-change branch (FUN_00225C98: +0x158 = 0, t = +0x104 + the remainder · +0x140 / the edge's length) instead of
-moving on to the next edge, and its indicator stays lit meanwhile) with update level < 3, on an edge without flag 0x10 that has a left (+0x0C) or right (+0x0E) lane, probes
+moving on to the next edge, and its indicator stays lit meanwhile; a car on an attach curve with +0x158 = 0 (a
+returned or handed-over car) decides too, from that curve's point +0xD4, parameter +0xFC and +0x100, which
+FUN_0022A338 zeroes until the curve's first step) with update level < 3, on an edge without flag 0x10 that has a left (+0x0C) or right (+0x0E) lane, probes
 40 m ahead along its heading; FUN_0021D878(80², …) returns an object blocking that point (or none). The car must
 change when it is blocked, or when the road is kind 4 / 5 and the edge has a left lane but no right one (a merge).
 Then the target parameter is t' = t + (30 + 20 · rand + SpeedFactor · v · manager +0x198 (0.333)) · +0x100 (rand from

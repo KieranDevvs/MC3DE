@@ -1073,13 +1073,13 @@ impl CityTraffic {
                 continue;
             }
             let car = s.car.clone();
-            let changing = car.lane.is_some();
+            let changing = car.lane.is_some_and(|l| l.changing);
             s.car.active = false;
             self.cars.push(car);
             let i = self.cars.len() - 1;
             self.lane_decision(i);
             let car = self.cars.pop().unwrap();
-            if !changing && car.lane.is_some() {
+            if !changing && car.lane.is_some_and(|l| l.changing) {
                 log::debug!("{}: changes lane at {:.1?}", self.scripted[k].rec.vehicle, car.position);
             }
             self.scripted[k].car = car;
@@ -1092,7 +1092,7 @@ impl CityTraffic {
         // The gate is the car's edge (+0x108, which neither the activation FUN_00229C78 nor a stuck or wrecked return
         // clears), its level (+0xBD < 3) and no lane change under way (+0x158 = 0): physical, stuck and wrecked cars
         // decide too (their drive does not run, so a change they start only shows on their indicators).
-        if !c.active || c.level >= 3 || c.lane.is_some() {
+        if !c.active || c.level >= 3 || c.lane.is_some_and(|l| l.changing) {
             return;
         }
         let e = &self.graph.edges[c.edge as usize];
@@ -1101,14 +1101,14 @@ impl CityTraffic {
         }
         let road = &self.graph.roads[e.road as usize];
         let merge = (road.kind == 4 || road.kind == 5) && e.right_lane().is_none() && e.left_lane().is_some();
-        let here = self.graph.edge_point(c.edge, c.t);
+        let (here, t, inv) = self.curve_state(i);
         let probe = here + c.heading * 40.0;
         let blocker = self.blocker(i, 80.0 * 80.0, probe, c.edge, c.next);
         if !merge && blocker.is_none() {
             return;
         }
         let extra = 30.0 + 20.0 * self.rand.next01() + self.models[c.pool].speed_coeff * c.speed * LANE_SPEED_TIME;
-        let target = c.t + extra / self.tangent(c.edge, c.t).length().max(1e-3);
+        let target = t + extra * inv;
         if target >= 1.0 {
             return;
         }
@@ -1119,12 +1119,22 @@ impl CityTraffic {
         }
         let (left, right) = (e.left_lane(), e.right_lane());
         for (angle, lane) in [(std::f32::consts::FRAC_PI_2, left), (-std::f32::consts::FRAC_PI_2, right)] {
-            if self.cars[i].lane.is_some() {
+            if self.cars[i].lane.is_some_and(|l| l.changing) {
                 break;
             }
             if let Some(lane) = lane {
                 self.try_lane(i, angle, lane, target);
             }
+        }
+    }
+
+    /// The car's curve point +0xD4, parameter +0xFC and +0x100 (1 / |tangent|): on its edge, or on an attach curve
+    /// (FUN_0022A338, +0x158 = 0: the curve's point and parameter, +0x100 = 0 until its first step).
+    fn curve_state(&self, i: usize) -> (Vec3, f32, f32) {
+        let c = &self.cars[i];
+        match c.lane {
+            Some(l) => (l.point(l.s), l.s, if l.hold { 0.0 } else { 1.0 / l.tangent(l.s).length().max(1e-3) }),
+            None => (self.graph.edge_point(c.edge, c.t), c.t, 1.0 / self.tangent(c.edge, c.t).length().max(1e-3)),
         }
     }
 
@@ -1137,7 +1147,7 @@ impl CityTraffic {
         let (sn, cs) = angle.sin_cos();
         let h = c.heading;
         let side = Vec3::new(h.x * cs + h.z * sn, 0.0, -h.x * sn + h.z * cs);
-        let here = self.graph.edge_point(c.edge, c.t);
+        let (here, _, _) = self.curve_state(i);
         let probe = here + side * width;
         let r = 6.0 * self.models[c.pool].radius;
         let Some(near) = self.graph.nearest_edge(probe) else { return };
@@ -2575,6 +2585,9 @@ va_odessey_sh	5	1").unwrap();
                 }
                 let l = c.lane.unwrap();
                 assert_eq!((l.changing, l.target_t), if pending { (true, 0.3) } else { (false, 1.0) });
+                // The lane decision reads the attach curve's start: its point, parameter 0 and +0x100 = 0.
+                let (here, ct, inv) = t.curve_state(slot);
+                assert!(here.distance(l.point(0.0)) < 1e-4 && ct == 0.0 && inv == 0.0);
                 checked += 1;
                 // Back as it was for the next round.
                 let c = &mut t.cars[slot];
