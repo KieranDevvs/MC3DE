@@ -2040,7 +2040,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       their own 5.9 MB `.ppf` packs; Level_Load (0x1A8E70) always streams `<city>_midnight_<weather>.ppf` as
       pack 123 (FUN_0042E8D8 → FUN_0042CC80), and the export now does too (6,962 textured / 30 untextured)
 - [ ] W-02 City streaming while driving (resident + streamed sections, texture streaming from `.ppf`)
-- [ ] W-03 Day/night cycle or per-race fixed time; weather states
+- [x] W-03 Day/night cycle or per-race fixed time; weather states (closed 2026-12-07: per-race fixed time. The world
+      is one `<city>_<time>_<weather>` pack set (overview.md): the time and weather live in the session's race set-up
+      (+0x04 / +0x08, from the `.rinf` reader FUN_004BE178 or the `.locinf` record FUN_004BE370), and changing them is
+      a world reload (app state 6, FUN_001A6050 compares the requested city / time / weather with the loaded ones),
+      so the lighting does not change during play. `--race` now loads the world its `.rinf` names
+      (`mc3_assets::race::parse_world`, `race_world_scene`; e.g. `atl_autox_med_iceturn_race01` → atlanta_dawn_clear),
+      Next Race its `.locinf` variant, and the console's `city` / `time` / `weather` switch worlds. The weather's
+      effects (rain, wet roads) are R-16, the per-variant fog / sky F-35)
 - [ ] W-04 Props (race props, destructibles, garage props) placed and interactive (partial: city libraries placed
       and drawn (F-22). Prop physics read (city.md "Prop physics", `PropPhysics`, `mc3::props`): each library prop
       with an archetype (classes 9 / 10 / 19 / 23: furniture, lights, poles, trees, signs; 4,549 in Atlanta midnight)

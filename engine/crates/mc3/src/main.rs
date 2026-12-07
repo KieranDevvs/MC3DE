@@ -428,6 +428,34 @@ fn load_race(tune: &std::path::Path, name: &str) -> Result<(mc3_assets::race::Ra
     Ok((mc3_assets::race::parse(&text).with_context(|| path.display().to_string())?, path))
 }
 
+/// The scene of a city variant beside `scene` (`<city>_<time>_<weather>` with its extension), or `scene` when that
+/// file is missing.
+fn variant_scene(scene: &str, city: &str, time: &str, weather: &str) -> String {
+    let stem = format!("{}_{}_{}", city.to_ascii_lowercase(), time.to_ascii_lowercase(), weather.to_ascii_lowercase());
+    let p = std::path::Path::new(scene);
+    let candidate = match p.extension() {
+        Some(ext) => p.with_file_name(format!("{stem}.{}", ext.to_string_lossy())).to_string_lossy().into_owned(),
+        None => stem,
+    };
+    if p.extension().is_none() || std::path::Path::new(&candidate).is_file() {
+        candidate
+    } else {
+        scene.to_string()
+    }
+}
+
+/// `--race`: the race is set in its own world (W-03), the city / time / weather of the `.rinf` beside its `.rac`
+/// (`mc3_assets::race::parse_world`); the scene given is kept when the race has no `.rinf` or that variant's file is
+/// missing.
+fn race_world_scene(args: &Args) -> Option<String> {
+    let tune = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
+    let (_, path) = load_race(&tune, args.race.as_deref()?).ok()?;
+    let text = mc3_assets::overlay::read_to_string(path.with_extension("rinf")).ok()?;
+    let w = mc3_assets::race::parse_world(&text);
+    let city = w.city.or_else(|| std::path::Path::new(&args.scene).file_stem()?.to_str()?.split('_').next().map(str::to_string))?;
+    Some(variant_scene(&args.scene, &city, w.time.as_deref()?, w.weather.as_deref()?))
+}
+
 /// `race_start`: a race's rewrite of reset point 0 (FUN_003D49D0: `PlayerPosDir`).
 fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: &str, shift: Option<f32>, index: usize, race_start: Option<&mc3_assets::reset::ResetPoint>) -> Result<(f32, f32, f32, f32, Option<Vec3>)> {
     let (lo, hi) = city_scene.bounds();
@@ -4103,18 +4131,10 @@ impl App {
         // The file is found by its name (`load_race`; the shipped race file names are unique), so the `.loc`'s case
         // need not match the folders'.
         let race = next.name.rsplit(['\\', '/']).next().unwrap_or(&next.name).to_string();
-        let mut scene = self.args.scene.clone();
-        if let (Some(time), Some(weather)) = (&next.time, &next.weather) {
-            let stem = format!("{}_{}_{}", city.to_ascii_lowercase(), time.to_ascii_lowercase(), weather.to_ascii_lowercase());
-            let p = std::path::Path::new(&scene);
-            let candidate = match p.extension() {
-                Some(ext) => p.with_file_name(format!("{stem}.{}", ext.to_string_lossy())).to_string_lossy().into_owned(),
-                None => stem,
-            };
-            if p.extension().is_none() || std::path::Path::new(&candidate).is_file() {
-                scene = candidate;
-            }
-        }
+        let scene = match (&next.time, &next.weather) {
+            (Some(time), Some(weather)) => variant_scene(&self.args.scene, &city, time, weather),
+            _ => self.args.scene.clone(),
+        };
         Ok((race, scene))
     }
 
@@ -5848,7 +5868,11 @@ fn main() -> Result<()> {
     BOOT.get_or_init(Instant::now);
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,wgpu_core=warn,wgpu_hal=warn")).init();
     install_panic_hook();
-    let args = parse_args()?;
+    let mut args = parse_args()?;
+    if let Some(scene) = race_world_scene(&args).filter(|s| *s != args.scene) {
+        log::info!("race world: {scene} (the race's .rinf)");
+        args.scene = scene;
+    }
     if let Some(out) = &args.sound_check {
         let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));

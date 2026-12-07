@@ -1009,6 +1009,32 @@ Opponent
     }
 }
 
+/// The world a race is set in: the `.rinf` reader's (FUN_004BE178) `City`, `Time` and `Weather` (race set-up +0x00,
+/// +0x04, +0x08; race.md "`.rinf`"), lower-cased. The front end loads the city variant they name (app state 6
+/// compares them with the loaded world, FUN_001A6050).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RaceWorld {
+    pub city: Option<String>,
+    pub time: Option<String>,
+    pub weather: Option<String>,
+}
+
+pub fn parse_world(rinf: &str) -> RaceWorld {
+    let mut w = RaceWorld::default();
+    for line in rinf.lines() {
+        let mut words = line.split(';').next().unwrap_or("").split_whitespace();
+        let (Some(key), Some(value)) = (words.next(), words.next()) else { continue };
+        let value = Some(value.to_ascii_lowercase());
+        match key.to_ascii_lowercase().as_str() {
+            "city" => w.city = value,
+            "time" => w.time = value,
+            "weather" => w.weather = value,
+            _ => {}
+        }
+    }
+    w
+}
+
 /// One race of a city's list: the `.loc` `Race { name … }` block (FUN_004B7BE8: city +0x18 names, +0x20 records) with
 /// the fields its `.locinf` block (FUN_004B8148, read in the same order) puts in the record: `RaceType` +0x00,
 /// `Weather` +0x0C, `Time` +0x0D and `NumLaps` +0x10 (default 1). locations.md.
@@ -1042,6 +1068,19 @@ pub fn parse_loc(loc: &str, locinf: &str) -> Result<(String, Vec<LocRace>)> {
         });
     }
     Ok((city, races))
+}
+
+#[cfg(test)]
+mod world_tests {
+    #[test]
+    fn rinf_names_the_race_world() {
+        let w = super::parse_world("City SD
+Time Dawn
+Weather rainy
+RaceType autocross
+");
+        assert_eq!((w.city.as_deref(), w.time.as_deref(), w.weather.as_deref()), (Some("sd"), Some("dawn"), Some("rainy")));
+    }
 }
 
 #[cfg(test)]
