@@ -551,7 +551,7 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   first piece ending at or after x and, past the last, clamps x to its end and flags the curve finished; no pieces →
   1.0.
 - **Which group a sound plays in:** the setup passes the group object: the vehicle audio setup FUN_002CFB40 gets
-  manager +0x18 (2 `Player Car`) for every player's car, each local split-screen player's included (0x50C7E0: +0x1C only
+  manager +0x18 (2 `Player Car`) for every player's car (ported per local player as `CarAudio`), each local split-screen player's included (0x50C7E0: +0x1C only
   for a network game's remote player, FUN_004B7218 with its id ≠ the local id) and +0x1C (3 `Opponent Car`) otherwise, and its impact
   object +0x3C (11 `Player Car Impact`); the ability meter's sounds +0x28 (6 `Hud And Checkpoints`); music +0x10 (0).
   The engine mixer keeps a mix group per voice (music 0, effects 2 by default; impacts 11, ability sounds 6;
