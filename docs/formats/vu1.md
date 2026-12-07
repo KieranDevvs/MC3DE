@@ -206,6 +206,18 @@ Program 20's entry 0 (0x08) copies mem 33 to mem 34; its draw entry tests mem 34
   0x4000 (0xA7 / 0x59): selects mem 37 instead of mem 36 (clipper) and the fog path's branch at 0x64;
 - bit value 4 (FUN_0052E8A0) is not tested in program 20.
 
+## Back-face cull (the mesh programs' kick, e.g. program 14 at 0x412..0x44A; 10–13 share it)
+
+The `.shadert` keyword `cull none / front / back` stores 0 / 1 / 2 (FUN_002B0AC0 → FUN_002B04B0, state 0). The
+render-state flush FUN_002AD1DC packs it through the table 0x615E30 = (0, 0x80, 0xC0) into the state word
+DAT_006BE614 (with colour write, ABE, …), uploaded by `UNPACK V4-32` 0x6C014022 to VU mem 34.x. Before the kick the
+program tests mem 34.x bit 0x80; when set it walks the batch's vertices (positions at +4 + 3k, screen integers),
+forms for each vertex the cross product e1.x·e2.y − e2.x·e1.y of the triangle ending there (e1 = v1 − v0,
+e2 = v2 − v0; the sign flag via `fsand 0x2`) and writes the ADC bit (w bit 15) as (S·2 + p) & 0x8000, where p
+starts at 0x7FFE with bit 0x40 set (else 0xFFFE) and gains 0x8000 per vertex (16-bit). So the parity runs from the
+batch start, not each strip's, and with `back` (0xC0) the batch's even triangles survive when the cross product is
+negative, i.e. counter-clockwise on screen (GS y down), the odd ones when it is positive; `front` (0x80) the reverse.
+
 ## Program 21: sprites (MSCAL 0x0C, the drawers FUN_0052D098 / FUN_0052CD60)
 
 - Entry 0x02 (0x20..0x36): the view-projection matrix vf1..vf4 = mem 4..7 × rows 12..15.

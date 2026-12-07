@@ -322,8 +322,8 @@ defaults 2 and 10), +0x9C intensity, +0x98 size scale, +0xA0 distance, +0xA4 dir
     `fx_hlight_glow`: position = entry +0x334..+0x33C with +0x360 added to y, size = +0x344 × the frame scale, colour =
     colour 1 (+0x2E0) × the frame tint × intensity (+0x36C).
   - Pass 2, entries with flag 1 and +0x376 clear: camera-facing quads (two-triangle strips, FUN_00530200(5, 6))
-    with `fx_starpattern`, the corners built from the camera axes (scratchpad 0x70000610..0x70000628, position
-    0x70000630) rotated by DAT_00615B2C / 30 / 34, size +0x340 × the frame scale and +0x378; colour = colour 0
+    with `fx_starpattern`, the corners built from the camera axes (scratchpad 0x70000610 / 0x70000620, the camera's x / y
+    rows) rotated about its z row (0x70000630, the backward axis) by DAT_00615B2C / 30 / 34, size +0x340 × the frame scale and +0x378; colour = colour 0
     (+0x2D0) × the frame tint × intensity, halved per component for the GS.
   The frame parameter block is a `glowCondition` tune (vtable 0x625160, 0xD0 bytes; FUN_0024CA78 defaults,
   registration FUN_0024CC98): `softGlowMultiply` vec4 +0x20 and `softGlowScale` +0x30 (pass 1's tint and size scale),
@@ -342,8 +342,9 @@ defaults 2 and 10), +0x9C intensity, +0x98 size scale, +0xA0 distance, +0xA4 dir
   Star geometry (pass 2): each glow draws two 6-vertex triangle strips (one per axis pair), centre C = entry +0x334
   with +0x35C added to y: C, C − A, C + B, C + A, C − B, C − A with UVs (0, ½), (1, ½), (0, 1), (1, ½), (0, 0),
   (1, ½); A = an axis × (+0x340 · `starScale`), B = a second axis × +0x378 (written to 0x6BDA38 / 0x6BDA48), the two
-  axis pairs being the camera right / up axes (scratchpad 0x70000610 / 0x70000620) rotated about the view axis
-  (0x70000630) by FUN_0023F8B8 with the static angles DAT_00615B2C = 0.1, DAT_00615B30 = 0.648 and DAT_00615B34 =
+  axis pairs being the camera right / up axes (scratchpad 0x70000610 / 0x70000620) rotated about the camera's z
+  row (0x70000630, pointing behind the camera) by FUN_0023F8B8 (a row-vector axis-angle matrix, v·M: right-handed,
+  so a positive angle turns right toward up) with the static angles DAT_00615B2C = 0.1, DAT_00615B30 = 0.648 and DAT_00615B34 =
   −0.609 rad (never written; the first strip uses the first angle, the second the second). The centre vertex has the
   colour with its alpha, the outer five the same RGB with alpha 0 (GS colours halved), so each star fades from its
   centre.
@@ -356,4 +357,4 @@ defaults 2 and 10), +0x9C intensity, +0x98 size scale, +0xA0 distance, +0xA4 dir
   Then the frame's counters reset and the blend state is restored. No pass binds `fxltglow_dry_weather` (+0x140) or
   the stripe values here.
 The lights object's groups and fades are traced above (Car light flares, the lamp glows); the size scale +0x368
-(record +0x98) has no reader in the ported passes.
+(record +0x98) is written at 0x2521D4 and read by none of FUN_00252520's passes.

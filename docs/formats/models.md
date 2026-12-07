@@ -49,7 +49,7 @@ bonetag { <tag> <boneIndex> ... }  (attachment points: wheels, light glows, shad
 - Primitives are triangle strips over `Adj` vertices. Repeated indices join strips (degenerates).
 - `TRISTRIP2` (about a third of primitives) is **assumed** to be a strip that starts with the opposite
   winding. The viewer draws double-sided so this cannot hide geometry; confirm against the renderer
-  code before relying on it for culling.
+  code before relying on it for culling (GU-69; the VU's cull test is in vu1.md "Back-face cull").
 - No skinned meshes exist on the disc (`Skinned` is always 0); vehicles move parts by bones.
 
 ## `.skel` — skeleton

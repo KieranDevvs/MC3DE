@@ -735,7 +735,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       − 3.0, up = the hit normal, at the hit point + 0.05, +0x110 = the hit fraction (miss: hidden, 1.0); the port
       casts the same ray (the car skipped). The blend FUN_0052ECB8(2, 0x80) is preset 2, additive (the port had
       normal blend); FUN_0052EF40(1, 1) is the frame-buffer write mask (RGB and alpha written), not a depth state
-- [ ] GU-48 Checkpoint marker colours: the flares are traced: their templates (`cp_flarebg`, `cp_flaretop`) comment
+- [ ] GU-69 Text-mesh strip winding (`Mesh.cs`, models.md): `.mesh` primitives are `TRISTRIP` or `TRISTRIP2`, and
+      `TRISTRIP2` is taken as a strip whose first triangle has the opposite winding (an assumption, about a third of
+      primitives). The engine draws these models double-sided except the checkpoint arrow's stripe pass (`cull back`,
+      GU-48), where the winding decides which side shows. Open: how the game turns a `.mesh` primitive list into VU
+      batches (the run-time packetiser, and whether a strip may start at an odd vertex of a batch, where the VU's
+      batch-wide cull parity, vu1.md "Back-face cull", would invert it) and what `TRISTRIP2` changes there.
+- [x] GU-48 Checkpoint marker colours (closed 2026-12-07; the arrow's strip winding moved to GU-69): the flares are traced: their templates (`cp_flarebg`, `cp_flaretop`) comment
       `basecolor` out, so mem 42 = state 8 (DAT_70000080 = `m_smoke1Color`) × state 0x0E (DAT_70000098, alpha = the
       part alpha), rgb × 255/256 × 128/255 (`modulate`), alpha a8·k8 >> 7 (`markers::mem42`); the default style's
       smoke colour is dark and faint by data. Still interim: the arrow's two passes (`checkpoint_arrow.shadert`:
@@ -746,9 +752,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       `fx_cparrow_stripe` swapped in, white, `Pass::Additive`, U = fract(sin(2π·fract(t)) + 0.5) through the new
       material sine slide, flag bit 4); pass 2 now has its own state (2026-12-06, `Pass::AdditiveCulled`: Cs·As + Cd,
       back faces culled, depth write on, rgb only, as the shader's `cull back` / `colorwrite rgb` and the defaults'
-      depthwrite 1). Interim: "back" is taken as the glTF clockwise side (the arrow's 122 triangles all wind
-      counter-clockwise about their own normals, so the far side is the one culled; the VU's winding test is not
-      traced), and it was not checked on screen (2026-12-06:
+      depthwrite 1). The VU's back-face test is traced (2026-12-07, vu1.md "Back-face cull"): `cull none / front / back` = 0 / 1 / 2
+      (FUN_002B0AC0), packed by the render-state flush FUN_002AD1DC through the table 0x615E30 (0, 0x80, 0xC0) into
+      the state word at VU mem 34.x; with bit 0x80 the program sets each strip vertex's ADC bit from the sign of the
+      screen-space cross product, its parity flipping every vertex from the batch start, and with `back` (bit 0x40) a
+      batch's even triangles survive only when counter-clockwise on screen (GS y down), i.e. front = CCW as in glTF,
+      so `Pass::AdditiveCulled` culls the glTF clockwise side. Whether the arrow's strips keep that parity depends on
+      how its `.mesh` TRISTRIP / TRISTRIP2 lists become VU batches (GU-69). The pass was not checked on screen (2026-12-06:
       the Bucktown race with `--script "18.2:1:0;2.8:-1:0" --simulate 1260 --shot` stops the player 56 m short of
       checkpoint 0 at (−168, 7, −77): no arrow (type 1 draws none, as ported) and no visible flares or disc. The
       band across the road and the patches at the frame bottom appear without a race too (`--spawn -156.5,-20.7,0`),
@@ -757,11 +767,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       marker "smoke" is a glow, now ported (`glow.rs`, 2026-12-06): one glow per drawn marker per frame
       (FUN_00255458: billboard position + rand·0.1 along x, size 0.4 + 0.2·rand, min(`m_innerDiscColor1`·3, 1), flags 3)
       through FUN_002541B0 / FUN_00251AA8 and the soft-glow, star and far-sprite passes with the variant's
-      `glowCondition` blend; interim: the point sprites are world-size quads (as GU-53), the star rotation sign and
-      the entry size scale +0x368 are not traced. Rechecked on screen: at 56 m the flare shows as a thin white column
+      `glowCondition` blend; the point sprites are world-size camera-facing quads (GU-53's sprite program); the star
+      rotation is right-handed about the camera's z row (scratchpad 0x70000630, the backward axis; FUN_0023F8B8 builds a
+      row-vector axis-angle matrix), turning right toward up, as ported (resolved 2026-12-07); the entry size scale
+      +0x368 is written at 0x2521D4 and read by no pass of FUN_00252520 (resolved 2026-12-07). Rechecked on screen: at 56 m the flare shows as a thin white column
       and the outer disc as a blue tint on the road; the glow is a few pixels at that range, as its traced size gives.
-      The arrow (and its stripe pass) is not drawn in this type-1 race, so it stays unchecked) Also interim: the flare height and inner disc radius are marker +0x70 / +0x6C at their
-      constructor values 300 / 5 (no writer found). The discs now use the marker's ground-dropped matrix +0xC0
+      The arrow (and its stripe pass) is not drawn in this type-1 race, so it stays unchecked) The flare height and inner disc radius are marker +0x70 / +0x6C, 300 / 5 from the constructor
+      (0x3C9730 / 0x3C9734, the only stores in the checkpoint class's methods 0x3C9600..0x3CA400; resolved 2026-12-07). The discs now use the marker's ground-dropped matrix +0xC0
       (FUN_003C9E30: a ±1 m probe, up = the ground normal, x = up × X, at the marker position; ported,
       `markers::ground_rows`). The discs' vertex colours are traced
       ((c·255 & 0xFE) / 2, alpha (a·255 + 1) / 2) and drawn with normal blend. The icon takes `m_iconColor` the same way (black at 0.36 alpha in `cp.mccp`, so
