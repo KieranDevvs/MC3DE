@@ -142,8 +142,9 @@ the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle,
 +0x34 a `timeWarper`, +0x5C a charge-up object (vt+0x10 when a charge is gained).
 
 - **States** (FUN_005110E0): 1 rate = IncreaseRate, 2 = DecreaseRate, 3 = DecreaseRateWhenActive (Zone starts its
-  time warper; Agro FUN_002D2860(…, 4) and FUN_005145B8(1, player +0x6C); Roar FUN_0057B018(PlayerAccel) when the
-  car has a body); 0 rate 0 and the value back to the shown value (Zone stops the warper and calls FUN_0050E558;
+  time warper; Agro FUN_002D2860(…, 4) and FUN_005145B8(1, player +0x6C); Roar FUN_0057B018(PlayerAccel, car
+  +0x68 → +0x0C) when the car has a body: `PlayerAccel` (30 in `roar.specialability`) × Ix about the body's x axis
+  into the torque accumulator +0x9C, a one-step pitch kick that lifts the front (ported 2026-12-07, `roar_push`)); 0 rate 0 and the value back to the shown value (Zone stops the warper and calls FUN_0050E558;
   Agro FUN_002D2888(…, 4) and FUN_005145D8).
 - **Transitions** (FUN_00510D88, not while active): Zone / Roar: speed (car +0xB0) above ThresholdSpeed → 1, else a
   value > 0 → 2. Agro (filled by strikes only): with a value > 0, speed ≥ ThresholdSpeed or `DecreaseWhenSlow` clear →

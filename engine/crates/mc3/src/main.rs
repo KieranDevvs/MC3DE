@@ -1837,6 +1837,17 @@ impl Game {
                 c.fov_offset = g.fov_offset;
             }
         }
+        // Roar's activation (FUN_005110E0 state 3 → FUN_0057B018): a pitch acceleration PlayerAccel about the body's
+        // x axis (× Ix) into the torque accumulator, integrated by the next body step (`CarSim::integrate`).
+        if let (Some(g), Some(world), Some(car)) = (&mut self.ability, &mut self.world, &self.car)
+            && std::mem::take(&mut g.roar_push)
+            && let (Some(sim), Some(body)) = (car.sim.as_ref(), world.physics.bodies.get_mut(car.chassis))
+        {
+            let ix = sim.mass_properties().principal_inertia().x;
+            let r0 = glam::Mat3::from_quat(*body.rotation()).col(0);
+            body.add_torque(r0 * (g.tune.player_accel * ix), true);
+            log::info!("roar: pitch push {}", g.tune.player_accel);
+        }
         // The look-back slow motion (FUN_00515C80, the reverse camera current, one local player): airborne over 0.25 s
         // with the reverse camera's yaw (+0x1DC → +0x14) or pitch (+0x18, from CAM_PAN_UP / DOWN; not bound on the
         // keyboard, 0) set starts it (FUN_0051C190); on the ground (airtime ≤ 0) it stops (FUN_0051C208). The player

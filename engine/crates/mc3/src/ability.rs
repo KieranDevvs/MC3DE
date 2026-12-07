@@ -3,8 +3,8 @@
 //! strike increments FUN_00510F80) with its `specialAbility` tune (component +0xE4) and its time warper (component
 //! +0x34, the `timeWarper` FUN_0051C150 / FUN_0051C190 / FUN_0051C208 / FUN_0051C278).
 //!
-//! Not ported: the abilities' effects (Zone's time scale on the game clock, Agro's strike mode FUN_002D2860 /
-//! FUN_005145B8, Roar's shockwave FUN_001C2430 and push FUN_0057B018), the charge-up object's vt+0x10 (component
+//! Ported effects: Zone's time warp (the game step), Roar's activation pitch push (FUN_0057B018, `roar_push`). Not
+//! ported: Agro's strike mode FUN_002D2860 / FUN_005145B8, Roar's shockwave FUN_001C2430 (its traffic push), the charge-up object's vt+0x10 (component
 //! +0x5C), the strike sources (the contact callback at 0x2C4BA8 passes the struck object's vt+0x0C type) and the
 //! Flash HUD clips.
 
@@ -85,6 +85,8 @@ pub struct AbilityTune {
     /// +0x1C: the hold-off after a strike or Roar's activation (FUN_005110D0).
     pub required_delay: f32,
     pub threshold_speed: f32,
+    /// +0x54 `PlayerAccel`: Roar's activation pitch acceleration (FUN_005110E0 → FUN_0057B018).
+    pub player_accel: f32,
     pub decrease_when_slow: bool,
     pub time_warp_start: f32,
     pub max_time_warp_duration: f32,
@@ -131,6 +133,7 @@ impl AbilityTune {
             decrease_rate_active: t.f32("SpecialAbilityDecreaseRateWhenActive", 0.0),
             required_delay: t.f32("RequiredDelayTime", 0.0),
             threshold_speed: t.f32("ThresholdSpeed", 0.0),
+            player_accel: t.f32("PlayerAccel", 0.0),
             decrease_when_slow: b("DecreaseWhenSlow"),
             time_warp_start: t.f32("TimeWarpStart", 0.0),
             max_time_warp_duration: t.f32("MaxTimeWarpDuration", 0.0),
@@ -280,6 +283,9 @@ pub struct Gauge {
     pub warper: TimeWarper,
     /// Car +0xB0 this frame, for the transitions.
     last_speed: f32,
+    /// Set when Roar became active: FUN_005110E0's state 3 adds `PlayerAccel` × Ix about the body's x axis to the
+    /// car body's torque once (FUN_0057B018 on car +0x68 → +0x0C, when the car has a body); taken by the game.
+    pub roar_push: bool,
 }
 
 impl Gauge {
@@ -300,6 +306,7 @@ impl Gauge {
             state: 0,
             warper: TimeWarper::new(one_player),
             last_speed: 0.0,
+            roar_push: false,
         }
     }
 
@@ -337,6 +344,9 @@ impl Gauge {
                 self.rate = self.tune.decrease_rate_active;
                 if self.kind == Kind::Zone {
                     self.warper.start(&self.tune.warp);
+                }
+                if self.kind == Kind::Roar {
+                    self.roar_push = true;
                 }
             }
         }
@@ -545,6 +555,20 @@ mod tests {
         }
         assert_ne!(g.state, 3);
         assert!(g.blend < 1.0);
+    }
+
+    #[test]
+    fn roar_activation_asks_for_the_pitch_push() {
+        let Some(t) = tune("roar.specialability") else { return };
+        assert_eq!(t.player_accel, 30.0);
+        let mut g = Gauge::new(Kind::Roar, t, true);
+        g.charges = 1;
+        g.toggle();
+        assert_eq!(g.state, 3);
+        assert!(std::mem::take(&mut g.roar_push));
+        let mut z = Gauge::new(Kind::Zone, g.tune.clone(), true);
+        z.set_state(3);
+        assert!(!z.roar_push);
     }
 
     #[test]
