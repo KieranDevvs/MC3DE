@@ -1753,8 +1753,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       The reflected city lights are drawn into the map each frame (FUN_002CDE70: the light-camera half-vector spot,
       sized and faded by the paint type's table values, the nearest 10 lights of the light grid; axes traced, GU-41;
       `Renderer::update_texture`). Open: the pass-3 Fresnel env map), chrome, glass, decals, carbon fibre)
-- [ ] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
-      (partial: the neon underglow is ported (`neon.rs`: `neoncolors` / custom colour, pulse, the four strips and the
+- [x] R-12 Car lights: headlights (cones, flares), tail/brake/reverse lights, cop light bars, neon underglow
+      (closed 2026-12-07: no car or traffic lamp has a cone. The glow record's cone bit (+0xA7 & 8, drawn by pass 4
+      with `fx_glowcone`) is set only by FUN_00252300 from a prop light's `draw_cone` (+0x82), the prop light glows
+      (now under R-15); every car / traffic emitter writes 3, 7, 0x22, 0x23, 0x27 or the queue flag | 7.)
+      (the neon underglow is ported (`neon.rs`: `neoncolors` / custom colour, pulse, the four strips and the
       centre quad; placement GU-50); the light flares FUN_00310BE8 (four groups of `glow_*` bones, colours, fades, sizes; glow.md "Car light
       flares") and the neon underglow FUN_002FFD08 (shadows.md) are traced; the lamp glows FUN_0030FE30 are traced
       and ported for the player's car and the opponents (glow.md "The lamp glows": headlights with the xenon colour,
@@ -1764,7 +1767,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       tail / brake, lane-change indicators, beacons; the `va_` models' bone tags exported). The opponents' part kits
       come from the `.carcfg` they load (corrected 2026-12-07; 0 with the default carcfg, FUN_004AD6B8 / FUN_004AD688; GU-54). The traffic lamps' occluder gate is ported (occlusion.md). The hazards are ported for
       the races' wrecked controlled ambients and parked ones drop their tail lights (2026-12-07, GU-72). Open: the
-      traffic lamps' headlight cones (no cone flag is set by these emitters);
+      traffic lamps' headlight cones (none: FUN_00255640 writes flags 7, FUN_00255868 / FUN_00255A38 3, the
+      beacons 3, the indicators FUN_002560A8 the queue flag | 7);
       the reverse level follows the transmission's reverse gear (the vehicle's transmission +0x14 → gear +0x14 = 0,
       settled 2026-12-07 from the HUD gear digit and FUN_002ECA08, which read the same field); the car skeleton is decoded, F-15)
 - [ ] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night (partial: the `lighting
@@ -1805,6 +1809,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       2026-12-06) but sit below the road and stay hidden until the reflective road pass is ported; headlights wait on
       the lights colour +0xC0)
       (partial: `.mcfbglowparams` fields and blur kernel traced, pass chain outlined in docs/formats/glow.md)
+      (open: the prop light glows, FUN_00259F98 → FUN_00252300 per placed prop light: glow / cone / flare bits from
+      the light definition's `draw_flare` +0x83 / `draw_glow` +0x81 / `draw_cone` +0x82, city.md "prop_template")
 - [ ] R-16 Rain, wet roads, snow, particle fog; motion blur / sense-of-speed effect (`.mcsenseofspeed`)
       (lead 2026-12-06 for the reflective roads: the car lights' road reflections (glow.md) and the mirrored skyline
       (F-32) both sit below the road and are depth-tested, so the game must show the space under the road through a
