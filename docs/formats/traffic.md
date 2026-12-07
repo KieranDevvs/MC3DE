@@ -522,6 +522,23 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   +0x298; when the point moved more than 6.5 m (42.25 squared) or the new heading · old heading > 0.45 the edge is
   found again (+0x10C = 0, FUN_0022A828), else, with +0xD0 clear, FUN_0022A278. The second test is z · old heading
   > 0.45, i.e. new heading · old heading < −0.45: a car turned round by more than about 117°.
+- **Contact callback (instance vt+0x54 FUN_00227FC8, per contact pair after the solve).** An 18-wheeler (category
+  6) scales the pair's impulses by 0.45 against a type-11 object. With the damage byte +0x157 not negative: against
+  a player car (type 8, owner +0x5E clear) in Agro's active state (player +0x11C = 1, +0x118 = 3) the strike flag is
+  set (and with +0x157 = 0 the player's hint FUN_00513718 / FUN_004BF040 0x640708 is shown); against another traffic
+  car (type 6) whose damage byte is negative (an Agro'd car) the "knock parts" flag. A static car returns unless
+  struck by Agro, which first makes it physical (FUN_0021DC08: level state 2 → FUN_00229C78). Upside down (up.y < 0)
+  FUN_00228730. j = |the pair's summed impulse| (FUN_004A3B30): past 10000 N·s sparks (FUN_001BF9F8, 25) and the
+  glass effect DAT_00615838 in the body colour (pool +0x1FC + 0xC · +0x178, or +0x310 with +0x304 set) at the
+  contact. Unless the other body is the car's own trailer: past 1000 N·s or struck, (past 3000 N·s the first
+  attached part comes off, FUN_00228B90, and a knocked car with its parts on loses them all, FUN_00228E00) the
+  impact voice (FUN_00216AD8: one of six 3-D slots DAT_006157C0 bound to the car, FUN_00214F48 → the pool's
+  audImpact +0x6B0, vtable 0x632A80, hit(3 · j)) and the damage bits FUN_00229310(car, bits): 0x80 struck, else
+  0x7F past 40000, 0x40 past 30000, 0x20 past 20000, 0x10 past 10000, 8 past 5000, 2 past 3000, else 4; at or
+  below 1000 N·s only bit 0. FUN_00229310 ors them in, holds the byte at 0x80 when the sum passes it and from 0x10 up
+  sets 0x10 with +0x156 = 0xFF (FUN_00228730, the smoke); 0x80 also drops every part and sets +0x155 = 0xFF. Then
+  FUN_001D4628 (−100000, the pair, …). A car at +0x157 ≥ 0x7F no longer drives (FUN_0022E8F0) nor rejoins the graph
+  (FUN_0022A278); one rejoining with any damage does so at speed 0 (FUN_0022A338).
 - **The pool of vehicles** (FUN_00219110): a free list (+4 head, +8 tail) and a used list (+0xC / +0x10) linked
   through vehicle +0x2BC / +0x2C0 (free) and +0x2C4 / +0x2C8 (used); FUN_0021C160 takes one. Its size is the
   manager's (not traced further; the port does not limit it).

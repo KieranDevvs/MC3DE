@@ -380,6 +380,10 @@ struct Car {
     body: Option<Quat>,
     /// +0x15A (FUN_0022A828): no edge to go on; it stands, speed 0, until it is removed.
     stuck: bool,
+    /// +0x157, the damage bits (FUN_00227FC8 / FUN_00229310): 1 a light touch, 4 / 2 / 8 / 0x10 / 0x20 / 0x40 / 0x7F
+    /// by impulse band, 0x80 an Agro strike; 0x10 is added from 0x10 up (FUN_00228730). From 0x7F the car is
+    /// wrecked: it no longer drives or rejoins the graph.
+    damage: u8,
 }
 
 /// FUN_0022A590's transition: a cubic from the car's point to the new edge's point at `target_t`
@@ -1082,7 +1086,7 @@ impl CityTraffic {
     fn lane_decision(&mut self, i: usize) {
         let c = &self.cars[i];
         // A physical or stuck car is off the graph's driving (GU-80).
-        if !c.active || c.level >= 3 || c.lane.is_some() || c.body.is_some() || c.stuck {
+        if !c.active || c.level >= 3 || c.lane.is_some() || c.body.is_some() || c.stuck || WRECKED <= c.damage {
             return;
         }
         let e = &self.graph.edges[c.edge as usize];
@@ -1502,6 +1506,7 @@ impl CityTraffic {
         c.stamp = list_stamp();
         c.body = None;
         c.stuck = false;
+        c.damage = 0;
         c.tint = tint;
         c.brake_frames = 0;
         c.signal = 0;
@@ -1606,7 +1611,7 @@ impl CityTraffic {
         }
         // FUN_0022E8F0: a physical car runs only its physical tick (`physical_tick`, from the physics step); one
         // that cannot drive (+0x15A) stands.
-        if self.cars[i].body.is_some() || self.cars[i].stuck {
+        if self.cars[i].body.is_some() || self.cars[i].stuck || WRECKED <= self.cars[i].damage {
             return;
         }
         let (pool, pos, v) = (self.cars[i].pool, self.cars[i].position, self.cars[i].speed);
@@ -2041,6 +2046,10 @@ impl CityTraffic {
             self.cars[slot].stuck = true;
             return;
         }
+        // FUN_0022A278 does nothing more for a wrecked car (+0x157 ≥ 0x7F): it stands where it stopped.
+        if WRECKED <= self.cars[slot].damage {
+            return;
+        }
         let Some(edge) = self.graph.nearest_edge_in_cell(point, 6.0, 1.0) else {
             self.cars[slot].stuck = true;
             return;
@@ -2057,7 +2066,8 @@ impl CityTraffic {
         self.attach(slot, edge);
         let e = edge as usize;
         let v = &self.graph.vertices[self.graph.edges[e].to as usize];
-        let speed = self.graph.edges[e].unknown_04[0] as i16 as f32 * 0.1;
+        // The edge's speed for an undamaged car, else 0 (FUN_0022A338).
+        let speed = if self.cars[slot].damage == 0 { self.graph.edges[e].unknown_04[0] as i16 as f32 * 0.1 } else { 0.0 };
         let mut lc = LaneChange::hermite(point, heading, v.position, v.tangent);
         lc.target_t = 1.0;
         lc.hold = true;
@@ -2068,6 +2078,24 @@ impl CityTraffic {
         c.speed = speed;
         c.stuck = false;
         log::debug!("traffic car {slot} back on edge {edge} at {:.1} m/s", speed);
+    }
+
+    /// The contact callback FUN_00227FC8 for a pair of the car in `slot` with summed impulse `j` (N·s); `agro` when
+    /// the other body is a player in Agro's active state (player +0x11C = 1, +0x118 = 3), which also makes a static
+    /// car physical first (the caller, FUN_0021DC08). Only a physical car (or an Agro strike) takes damage: past
+    /// 1000 N·s (or Agro) the band's bits (FUN_00229310), else bit 0. Not ported (GU-80): the 18-wheeler's scaling
+    /// against type-11 objects, the parts (> 3000 N·s, FUN_00228B90 / FUN_00228E00), the sparks and glass
+    /// (> 10000 N·s), the impact voice (FUN_00216AD8 → pool +0x6B0 audImpact hit(3 · j)) and the player's hint.
+    pub fn contact(&mut self, slot: usize, j: f32, agro: bool) {
+        let Some(c) = self.cars.get_mut(slot).filter(|c| c.active) else { return };
+        if c.body.is_none() && !agro {
+            return;
+        }
+        if 1000.0 < j || agro {
+            c.damage = damage_bits(c.damage, damage_band(j, agro));
+        } else {
+            c.damage |= 1;
+        }
     }
 
     pub fn active_cars(&self) -> usize {
@@ -2183,6 +2211,42 @@ pub fn boxes_overlap(pa: Vec3, fa: Vec3, la: f32, wa: f32, pb: Vec3, fb: Vec3, l
 }
 
 /// FUN_002410D8 (as the trains): z axis = −`dir`, x horizontal, y = z × x.
+/// +0x157 from which a traffic car is wrecked (FUN_0022E8F0 / FUN_0022A278 / FUN_0022A338 test < 0x7F).
+const WRECKED: u8 = 0x7F;
+
+/// FUN_00227FC8's damage band for a pair impulse past 1000 N·s.
+fn damage_band(j: f32, agro: bool) -> u8 {
+    if agro {
+        0x80
+    } else if 40000.0 < j {
+        0x7F
+    } else if 30000.0 < j {
+        0x40
+    } else if 20000.0 < j {
+        0x20
+    } else if 10000.0 < j {
+        0x10
+    } else if 5000.0 < j {
+        8
+    } else if 3000.0 < j {
+        2
+    } else {
+        4
+    }
+}
+
+/// FUN_00229310: the bits or-ed in, held at 0x80 when the sum passes it, and 0x10 added from 0x10 up (FUN_00228730).
+fn damage_bits(old: u8, bits: u8) -> u8 {
+    let mut d = old | bits;
+    if 0x80 < d {
+        d = 0x80;
+    }
+    if 0x10 <= d {
+        d |= 0x10;
+    }
+    d
+}
+
 /// DAT_006B7790 (FUN_002233A0): 128 (sin, cos) pairs of i · π / 64.
 fn sin_cos(i: u16) -> (f32, f32) {
     (f32::from(i & 0x7F) * (std::f32::consts::PI / 64.0)).sin_cos()
@@ -2319,6 +2383,19 @@ va_odessey_sh	5	1").unwrap();
     }
 
     /// Atlanta midnight: traffic spawns around a road position and keeps to the road graph.
+    #[test]
+    fn damage_follows_the_impulse_bands() {
+        assert_eq!(damage_band(2000.0, false), 4);
+        assert_eq!(damage_band(4000.0, false), 2);
+        assert_eq!(damage_band(45000.0, false), 0x7F);
+        assert_eq!(damage_band(10.0, true), 0x80);
+        assert_eq!(damage_bits(1, 4), 5);
+        assert_eq!(damage_bits(4, 0x20), 0x34);
+        // 0x7F | 0x80 passes 0x80: held there (and 0x10 added).
+        assert_eq!(damage_bits(0x7F, 0x80), 0x90);
+        assert!(WRECKED <= damage_bits(0, 0x7F));
+    }
+
     #[test]
     fn boxes_overlap_like_separating_axes() {
         let z = Vec3::Z;

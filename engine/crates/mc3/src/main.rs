@@ -3416,6 +3416,20 @@ impl Game {
             // The physical traffic cars' tick (FUN_00226FD8): posed from their bodies; asleep and upright, back to the
             // road graph (FUN_00229FC8).
             if let (Some(b), Some(t)) = (&mut self.traffic_bodies, &mut self.traffic) {
+                // The cars' contact callback (FUN_00227FC8): damage per pair; a player in Agro's active state makes a
+                // static car physical first (FUN_0021DC08).
+                let agro = self.ability.as_ref().is_some_and(|g| g.agro_active());
+                for (slot, j, is_player) in b.contacts(world, Some(car.chassis)) {
+                    let agro = agro && is_player;
+                    if agro
+                        && let Some(c) = traffic_cars.iter().find(|c| c.slot == slot)
+                        && b.force(world, c)
+                    {
+                        let (_, r, _) = c.matrix.to_scale_rotation_translation();
+                        t.set_physical(slot, r);
+                    }
+                    t.contact(slot, j, agro);
+                }
                 b.hold(world);
                 for r in b.reports(world) {
                     if t.physical_tick(&r, PHYSICS_DT) {

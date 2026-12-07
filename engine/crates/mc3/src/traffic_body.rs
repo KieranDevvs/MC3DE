@@ -369,6 +369,37 @@ impl TrafficBodies {
         out
     }
 
+    /// The contact callback's input (the instance's vt+0x54 FUN_00227FC8, per contact pair after the solve): each
+    /// car's summed impulse with each other body (FUN_004A3B30), and whether that body is `player`.
+    pub fn contacts(&self, world: &World, player: Option<RigidBodyHandle>) -> Vec<(usize, f32, bool)> {
+        let mut out = Vec::new();
+        for (&slot, b) in &self.bodies {
+            let Some(body) = world.physics.bodies.get(b.handle) else { continue };
+            for (other, j) in crate::props::pair_impulses(world, body) {
+                out.push((slot, j.length(), other.is_some() && other == player));
+            }
+        }
+        out
+    }
+
+    /// Makes the car in `slot` physical whatever the impulse (FUN_0021DC08 → FUN_00229C78, an Agro strike); false
+    /// when it has no body or is physical already.
+    pub fn force(&mut self, world: &mut World, car: &CarPose) -> bool {
+        let Some(b) = self.bodies.get_mut(&car.slot).filter(|b| b.physical.is_none() && b.stamp == car.stamp) else { return false };
+        let Some(Some((phys, _))) = self.pools.get(b.pool) else { return false };
+        let Some(body) = world.physics.bodies.get(b.handle) else { return false };
+        b.physical = Some((vec![Wheel::default(); phys.wheels.len()], Sleep::new(Sleep::pose(body))));
+        b.time = 0.0;
+        let handle = b.handle;
+        if let Some(body) = world.physics.bodies.get_mut(handle) {
+            body.set_body_type(RigidBodyType::Dynamic, true);
+            body.set_linvel(car.velocity, true);
+            body.set_angvel(Vec3::ZERO, true);
+        }
+        crate::props::set_groups(world, handle, crate::props::awake_groups());
+        true
+    }
+
     /// After the step(s): the physical cars' poses, velocities and sleep states for the traffic tick.
     pub fn reports(&self, world: &World) -> Vec<Report> {
         self.bodies
