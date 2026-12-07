@@ -544,6 +544,18 @@ fn finish_splash(strings: &strings::Strings, progress: &race::RaceProgress, won:
     }
 }
 
+/// FUN_0044B6E8: a positional voice at `p` takes the listener whose distance origin is nearest (the first on a tie),
+/// and its distance and pan from that one.
+fn nearest_listener(listeners: &[(Vec3, Vec3, Vec3)], p: Vec3) -> (f32, f32) {
+    let mut best = listeners[0];
+    for l in &listeners[1..] {
+        if l.1.distance_squared(p) < best.1.distance_squared(p) {
+            best = *l;
+        }
+    }
+    (best.1.distance(p), sound::listener_pan(best.0, best.1, best.2, p))
+}
+
 /// The split-screen layout (session +0x54, `mc3_render::split_viewport`) for `players` local players.
 fn split_layout(players: usize) -> u32 {
     match players {
@@ -3760,6 +3772,19 @@ impl Game {
         }
     }
 
+    /// The sound listeners (FUN_0044BDE0, added by each local player's update, 0x512208 / 0x512A84 / 0x512C60, at most
+    /// four): per local player its camera's pan origin +0x24 (2 m behind: the position + 2 · the z row, z = −forward),
+    /// distance origin +0x30 (1 m ahead: the position − z) and x row (the camera's right, forward × up here).
+    fn listeners(&self) -> Vec<(Vec3, Vec3, Vec3)> {
+        let record = |p: Vec3, f: Vec3| (p - f * 2.0, p + f, f.cross(Vec3::Y).normalize_or_zero());
+        let mut out = vec![match (&self.chase, self.use_chase) {
+            (Some(chase), true) => record(chase.render_position, chase.forward()),
+            _ => record(self.fly.position, self.fly.forward()),
+        }];
+        out.extend(self.local_chase.iter().map(|c| record(c.render_position, c.forward())));
+        out
+    }
+
     /// Local player `player`'s view (0: the player's camera, else that local player's chase camera, M-01).
     fn player_frame(&self, player: usize, aspect: f32) -> mc3_render::Frame {
         let Some(i) = player.checked_sub(1) else { return self.frame(aspect) };
@@ -4960,20 +4985,12 @@ impl App {
             cam.position += v.normalize_or_zero() * speed;
         }
         if let Some(sound) = &mut self.sound {
+            let listeners = self.game.listeners();
             let car = match (&self.game.world, &mut self.game.car) {
                 (Some(w), Some(c)) => {
                     let car_pos = c.pose(w).w_axis.truncate();
-                    let (listener, forward) = match (&self.game.chase, self.game.use_chase) {
-                        (Some(chase), true) => (chase.render_position, chase.forward()),
-                        _ => (self.game.fly.position, self.game.fly.forward()),
-                    };
-                    // The listener record (FUN_0044BDE0 from the player update 0x511FC0, the camera object's matrix): its
-                    // x row is the camera's right (forward × up here), the pan origin +0x24 the camera position + 2 ·
-                    // the z row (2 m behind it, z = −forward) and the distance origin +0x30 the position − z (1 m ahead).
-                    let right = forward.cross(Vec3::Y).normalize_or_zero();
-                    let pan_origin = listener - forward * 2.0;
-                    let listener = listener + forward;
-                    Some(sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance: listener.distance(car_pos), listener_pan: sound::listener_pan(pan_origin, listener, right, car_pos), drive: c.sound_drive(), wheels: c.sound_wheels(), in_fluid: c.in_fluid, burnout: c.arcade.as_ref().map_or(0.0, |a| a.burnout), horn: self.last_controls.horn, hydraulics: c.hydraulics.as_ref().filter(|h| h.usable).map(|h| (h.active(), h.moving, h.dir)), air_ride: c.air_ride.as_ref().filter(|a| a.usable).map(|a| (a.on || a.moving.iter().any(|&m| m), a.moving, a.dir)), impacts: std::mem::take(&mut self.game.impacts), backfire_fired: self.game.exhaust.as_mut().is_some_and(|fx| std::mem::take(&mut fx.fired)), boost_fired: c.boost_fired.take(), ability: self.game.ability.as_ref().map(|g| (g.kind as u8, g.state == 3, 0.0 < g.value)) })
+                    let (listener_distance, listener_pan) = nearest_listener(&listeners, car_pos);
+                    Some(sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance, listener_pan, drive: c.sound_drive(), wheels: c.sound_wheels(), in_fluid: c.in_fluid, burnout: c.arcade.as_ref().map_or(0.0, |a| a.burnout), horn: self.last_controls.horn, hydraulics: c.hydraulics.as_ref().filter(|h| h.usable).map(|h| (h.active(), h.moving, h.dir)), air_ride: c.air_ride.as_ref().filter(|a| a.usable).map(|a| (a.on || a.moving.iter().any(|&m| m), a.moving, a.dir)), impacts: std::mem::take(&mut self.game.impacts), backfire_fired: self.game.exhaust.as_mut().is_some_and(|fx| std::mem::take(&mut fx.fired)), boost_fired: c.boost_fired.take(), ability: self.game.ability.as_ref().map(|g| (g.kind as u8, g.state == 3, 0.0 < g.value)) })
                 }
                 _ => None,
             };
@@ -5027,27 +5044,22 @@ impl App {
             if sound.opponent_count() != self.game.opponents.len() {
                 sound.clear_opponents();
                 for o in &self.game.opponents {
-                    sound.add_opponent(&o.vp);
+                    sound.add_opponent(&o.vp, o.local.is_some());
                 }
             }
             if let Some(w) = &self.game.world {
-                let (listener, forward) = match (&self.game.chase, self.game.use_chase) {
-                    (Some(chase), true) => (chase.render_position, chase.forward()),
-                    _ => (self.game.fly.position, self.game.fly.forward()),
-                };
-                let right = forward.cross(Vec3::Y).normalize_or_zero();
-                let (pan_origin, hear) = (listener - forward * 2.0, listener + forward);
                 let states: Vec<sound::OpponentSoundState> = self
                     .game
                     .opponents
                     .iter_mut()
                     .map(|o| {
                         let p = o.car.pose(w).w_axis.truncate();
+                        let (listener_distance, listener_pan) = nearest_listener(&listeners, p);
                         sound::OpponentSoundState {
                             speed: o.car.speed(w),
                             throttle: o.car.sim.as_ref().map_or(0.0, |s| s.inputs.throttle),
-                            listener_distance: hear.distance(p),
-                            listener_pan: sound::listener_pan(pan_origin, hear, right, p),
+                            listener_distance,
+                            listener_pan,
                             drive: o.car.sound_drive(),
                             wheels: o.car.sound_wheels(),
                             burnout: o.car.arcade.as_ref().map_or(0.0, |a| a.burnout),
@@ -6511,6 +6523,18 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod frustum_tests {
     use super::*;
+
+    #[test]
+    fn voices_take_the_nearest_listener() {
+        // Two listeners looking along −z, 100 m apart; a voice 4 m right of the second's distance origin.
+        let at = |x: f32| (Vec3::new(x, 0.0, 2.0), Vec3::new(x, 0.0, -1.0), Vec3::X);
+        let ls = [at(0.0), at(100.0)];
+        let (d, pan) = nearest_listener(&ls, Vec3::new(104.0, 0.0, -1.0));
+        assert!((d - 4.0).abs() < 1e-4);
+        assert!(0.0 < pan);
+        // A tie keeps the first.
+        assert_eq!(nearest_listener(&ls, Vec3::new(50.0, 0.0, -1.0)).0, 50.0);
+    }
 
     #[test]
     fn start_grid_two_columns_back_from_the_point() {

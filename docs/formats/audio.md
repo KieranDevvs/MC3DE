@@ -147,7 +147,10 @@ The `vehAudio` record (car pack) has a flag at +0xC. When the flag is 0, the lev
 ### Positional voices: listener choice, attenuation and pan (FUN_0044B6E8 → FUN_0044B270)
 
 Each positional voice (position +0x3C..+0x44) picks the nearest listener (0x80-byte records from DAT_006D6CD0,
-count DAT_0071550C, its index at +0x6E). Within the voice's range (squared distance ≤ +0x5C), FUN_0044B270 computes:
+count DAT_0071550C, its index at +0x6E; nearest by the distance origin +0x30, the first on a tie; none → FUN_0044C2D8
+fills a default). The list is cleared each frame (0x44C1F4) and refilled by FUN_0044BDE0(matrix, distance origin, flag),
+at most four, called from the player update (0x512208 / 0x512A84 / 0x512C60) — one listener per local player's
+camera in split-screen (ported: `Game::listeners`, `nearest_listener`). Within the voice's range (squared distance ≤ +0x5C), FUN_0044B270 computes:
 - the gain: 1 inside Near (+0x54), 0 beyond Far (+0x58), else (1 − (d − Near)/(Far − Near))^e. The exponent e is
   +0x64 when +0x6D is set, else DAT_00619348 = 2.
 - the pan value p, by mode +0x70 & 7:
@@ -548,7 +551,8 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   first piece ending at or after x and, past the last, clamps x to its end and flags the curve finished; no pieces →
   1.0.
 - **Which group a sound plays in:** the setup passes the group object: the vehicle audio setup FUN_002CFB40 gets
-  manager +0x18 (2 `Player Car`) for the player (0x50C7E0) and +0x1C (3 `Opponent Car`) otherwise, and its impact
+  manager +0x18 (2 `Player Car`) for every player's car, each local split-screen player's included (0x50C7E0: +0x1C only
+  for a network game's remote player, FUN_004B7218 with its id ≠ the local id) and +0x1C (3 `Opponent Car`) otherwise, and its impact
   object +0x3C (11 `Player Car Impact`); the ability meter's sounds +0x28 (6 `Hud And Checkpoints`); music +0x10 (0).
   The engine mixer keeps a mix group per voice (music 0, effects 2 by default; impacts 11, ability sounds 6;
   the opponents' engine / exhaust / turbo voices 3 at `OpponentCar.Volume` 0.78 × the SFX option 0.8) and

@@ -2324,7 +2324,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       CAM_UP from their pad steps POV / chase1..4 with the player's cut / blend (FUN_0031F0D8, FUN_0031F508); LOOKBACK looks back as the player's; their
       damage response, wreck and recovery run as the player's; each gets the finish mode on finishing or timing out
       (its own timed-race clock, FUN_003DE380 per player), and the race goes to state 6 only once every local
-      player is done, FUN_003F4D10); per-player engine sound (they sound as opponents); network-game placement)
+      player is done, FUN_003F4D10); their cars' sounds in the player's groups (0x50C7E0: Player Car for every car not a network
+      game's remote player; vehAudio +0x11, set with several players, only skips the chopper turbo duck), engine,
+      tyres and impacts so far — their wind, backfire, gear-shift, horn, suspension and boost sounds are the player's
+      alone yet; each local player's camera a listener (FUN_0044BDE0 from each player update, voices on the nearest,
+      FUN_0044B6E8); network-game placement)
 - [x] M-02 Decision on online play: **port as-is, revisit networking after the port is complete** (2026-12-01).
       Until then the network menu entries are hidden or show "not available".
 - [ ] M-03 Network menus hidden/disabled cleanly (no DNAS/GameSpy calls, no dead-ends in the front end)

@@ -1782,18 +1782,24 @@ impl GameAudio {
         self.opponent_engines.len()
     }
 
-    /// Loads an opponent's engine sound (`vehicles/<vp>.json`, stock tier) in the Opponent Car group.
-    pub fn add_opponent(&mut self, vp: &str) {
+    /// Loads an opponent's engine sound (`vehicles/<vp>.json`, stock tier) in the Opponent Car group, or, for another
+    /// local player's car (`player_car`), in the player's groups: 0x50C7E0 gives FUN_002CFB40 manager +0x18 (2 `Player
+    /// Car`) for every car not a network game's remote player.
+    pub fn add_opponent(&mut self, vp: &str, player_car: bool) {
         let root = self.banks.root.clone();
         let loaded = EngineSound::load(&mut self.banks, &root, vp, 0).map_err(|e| log::warn!("opponent {vp}: no engine sound: {e:#}")).ok();
         let tyres = loaded.as_ref().and_then(|(_, va)| va.wheels.first().cloned()).map(|w| {
             let mut t = TyreSound::new(w, &mut self.banks, &root);
-            t.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
+            if !player_car {
+                t.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
+            }
             t
         });
         let collisions = loaded.as_ref().and_then(|(_, va)| va.impact.clone()).map(|i| {
             let mut c = CollisionSound::new(i, &mut self.banks);
-            c.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
+            if !player_car {
+                c.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
+            }
             c
         });
         let siren = loaded.as_ref().and_then(|(_, va)| va.siren.clone()).map(|s| {
@@ -1802,7 +1808,9 @@ impl GameAudio {
             (s, t)
         });
         let engine = loaded.map(|(mut e, _)| {
-            e.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
+            if !player_car {
+                e.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
+            }
             e
         });
         self.opponent_engines.push(OpponentSound { engine, tyres, collisions, siren, step_accum: 0.0, pending: Vec::new() });
