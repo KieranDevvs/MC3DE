@@ -40,7 +40,13 @@ Racer fields:
    - The target speed is FUN_00404778 of that start direction.
    - Unless the path is special (FUN_003FC560), the goal may be moved round obstacles (FUN_00404FE8). The speed then becomes min(√(v² + 1.78816·moved), FUN_00404778 of the new curve).
    - Then speed = v·(+0xD4). It is (+0xD8) instead when +0xD4 ≤ 0, or when +0xD8 < v and v·(+0xD4) < +0xD8.
-   - The blocked test FUN_00403938 sets goal +0x29. It looks for other racers and players within 10 m ahead that head the same way (alignment ≥ 0.8).
+   - The blocked test FUN_00403938 sets goal +0x29 (ported, `ai_driver::blocked`). With the racer moving at least 20, it checks
+     the active players (FUN_00514528 for each DAT_0061B1E0 slot) and the other racers (DAT_00618B68) that move at least 20,
+     lie within 10 m and head within acos(0.8) of it. In the other car's frame (u = −its z row in x/z, side axis (−u.z, u.x)),
+     the racer's offset and the unit relative velocity go to FUN_0023A3A8, which gives the distance of the other car from
+     the line of relative motion and the unit normal toward it. Blocked when that distance is at most 3, the normal's side
+     component has the opposite sign to the world x of the raw relative velocity and |side / that x| ≤ 1, and the normal's
+     forward component is not positive. The test does not tell ahead from behind.
 5. Other modes (FUN_00403FE0):
    - mode 1: FUN_004042F8;
    - mode 2: the goal is 5 m behind the car;
@@ -457,7 +463,7 @@ action 9 below 10 m/s in certain cases).
 1. Unless +0x130 is set, only when the racer may run (FUN_00402388); the +0x13C timer.
 2. Navigator flag cleared (navigator +0xB00 → +0xF8 = 0), goal record +0xA8 reset (FUN_003FA290).
 3. With a current behaviour: its vt+0x1C(waypoints +0xA0, &speed) fills the waypoint list.
-   - True: the speed scale +0xE4 = that speed (·0.75 when the car's powerup, FUN_002DB4A0, is 5: Disruptor), +0xE8 = 0; the
+   - True: the speed scale +0xE4 = that speed (the race route, vt+0x1C FUN_0040E178 → FUN_0040CB68, writes 1.0 whenever it fills the list) (·0.75 when the car's powerup, FUN_002DB4A0, is 5: Disruptor), +0xE8 = 0; the
      navigator FUN_003FB968 steers through the waypoints. With a route (+0x10, FUN_004089D0) and conditions on the
      navigator (+0xB0A, +0x384, +4 ≤ 3), FUN_003FBC90 moves the goal sideways clear of cars near the last waypoint.
    - False: vt+0x18(&goal, &dir, &speed, &floor) may give the goal directly; otherwise FUN_003FB670 sets the goal

@@ -666,7 +666,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       whether props collide with AI cars away from the player in the game, the inactive / active switch of GU-30 (not
       traced); FUN_003889D0 hands a struck tree back to the physics level as inactive (level vt+0x20), i.e. it stays
       in the level as a static collider, which suggests the trees are solid for the AI too and the racers' lateral
-      line (corridor / spline) is what differs or blocked test (FUN_00403938); no +0xD4 / +0xD8 speed scale; stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
+      line (corridor / spline) is what differs (the blocked test FUN_00403938 is ported, 2026-12-07); the +0xD4 / +0xD8 speed scale is 1 / 0 for the race route (its vt+0x1C FUN_0040E178 → FUN_0040CB68 writes 1.0; resolved 2026-12-07, the Disruptor ·0.75 to G-10); stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
       first waypoint (−507, 437) from about 100 m away fail the turn near (−580, 365), spin at full lock and miss the
       ~9 s timeout, 0.09 s per metre), which the ported stall respawn (FUN_0040E2B8 /
       FUN_004193F0) resolves out of the player's sight (placed by FUN_002DD2B8, `Car::place_on_ground`, through FUN_003FC5B0, which
@@ -1846,7 +1846,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       Other Races and Restart Tournament → G-04 (until then they log). "Retries" in the offline game are Restart;
       career retries are G-04.
 - [ ] G-10 Powerups (party/arcade modes: shield, icecube, etc.) if present in Remix single player (wreck recovery, GU-64: owner +0x44's reset FUN_002DADE8 clears the held powerup,
-      +0x3C = 0x10) (cops, GU-63: the watch skips a target in Stealth, powerup 4, and the Disruptor, 5)
+      +0x3C = 0x10) (cops, GU-63: the watch skips a target in Stealth, powerup 4, and the Disruptor, 5) (AI speed, GU-54: FUN_003FA988 scales a racer's target speed by 0.75 while it holds the Disruptor, holder +0x80 type 5)
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the
       finish, unit-tested only so far, GU-67)
 - [ ] G-12 Cheat codes (partial: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the

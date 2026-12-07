@@ -4477,7 +4477,7 @@ impl OpponentCar {
     /// One AI step. Interim (GU-54): the racer's goal (the path object +0x78's point, FUN_004033E0) is the next
     /// checkpoint of its own record (the AI checkpoint tests with the wide flag), passed toward the one after. The
     /// target speed is the racer's corner speed (FUN_00404778) for the curve's start direction (FUN_00418870),
-    /// without the +0xD4 / +0xD8 scale; the throttle cap is the rubber band (FUN_003FA988) for `lead`.
+    /// unscaled (the race route writes the +0xD4 / +0xD8 scale 1 and floor 0, FUN_0040CB68); the throttle cap is the rubber band (FUN_003FA988) for `lead`.
     /// `direct`: a behaviour's goal (vt+0x18: point, direction, the speed scale +0xE4 and floor +0xE8), used in place of
     /// the route and the navigator.
     #[allow(clippy::too_many_arguments)]
@@ -4684,7 +4684,13 @@ impl OpponentCar {
         if let Some(g) = direct {
             speed = ai_driver::scaled_speed(speed, g.speed, g.floor);
         }
-        self.driver.goal = ai_driver::Goal { pos: at, dir, road_dir: self.road.0, road_len: self.road.1, ..Default::default() };
+        // FUN_00403938: the active players and the other racers (DAT_00618B68) in this step's grid.
+        let neighbours: Vec<_> = grid.objects.iter()
+            .filter(|(id, o)| o.kind == 0 || (o.kind == 1 && *id != Some(self.id)))
+            .map(|(_, o)| ai_driver::Neighbour { pos: o.pos, z_row: o.z_row, vel: o.vel })
+            .collect();
+        let blocked = ai_driver::blocked(pos, body.linvel(), &neighbours);
+        self.driver.goal = ai_driver::Goal { pos: at, dir, road_dir: self.road.0, road_len: self.road.1, blocked, ..Default::default() };
         self.driver.target_speed = speed;
         self.driver.set_cap(self.rubber_band.cap(view.velocity.length(), lead));
         // The racer's vt+0x44 → FUN_003FC940 → path vt+0x64 (FUN_00415C70, the race path 0x631470): with the slipstream

@@ -450,6 +450,57 @@ pub fn scaled_speed(v: f32, scale: f32, floor: f32) -> f32 {
     if scale <= 0.0 || (floor < v && v * scale < floor) { floor } else { v * scale }
 }
 
+/// One car FUN_00403938 checks a racer against: an active player's or another racer's matrix position, z row (the
+/// car's rear direction) and velocity.
+#[derive(Clone, Copy, Debug)]
+pub struct Neighbour {
+    pub pos: Vec3,
+    pub z_row: Vec3,
+    pub vel: Vec3,
+}
+
+/// FUN_00403938, the blocked test (goal +0x29): with the racer at `pos` moving at `vel` (at least 20), true when a
+/// neighbour also moving at least 20 within 10 m heads within acos(0.8) of it and, in the neighbour's frame (u = its
+/// forward x/z, the side axis (−u.z, u.x)), the line through the racer's offset along the unit relative velocity passes
+/// within 3 of it (FUN_0023A3A8), the side component of the normal from that line has the opposite sign to the world x of
+/// the relative velocity and at most its size, and the normal's forward component is not positive.
+pub fn blocked(pos: Vec3, vel: Vec3, neighbours: &[Neighbour]) -> bool {
+    let len = |v: Vec3| { let l2 = v.length_squared(); if 0.0 < l2 { l2.sqrt() } else { 0.0 } };
+    let s = len(vel);
+    if !(20.0 <= s) {
+        return false;
+    }
+    let vh = vel / s;
+    let unit2 = |x: f32, z: f32| {
+        let l2 = x * x + z * z;
+        if l2 < 1e-12 {
+            (1.0, 0.0)
+        } else {
+            let r = if 0.0 < l2 { 1.0 / l2.sqrt() } else { 0.0 };
+            (x * r, z * r)
+        }
+    };
+    neighbours.iter().any(|o| {
+        let ws = len(o.vel);
+        if !(20.0 <= ws) || !(len(o.pos - pos) <= 10.0) || !(0.8 <= (o.vel / ws).dot(vh)) {
+            return false;
+        }
+        let (ux, uz) = unit2(-o.z_row.x, -o.z_row.z);
+        let (px, pz) = (-uz, ux);
+        let (ax, az) = (pos.x - o.pos.x, pos.z - o.pos.z);
+        let (bx_raw, bz_raw) = (vel.x - o.vel.x, vel.z - o.vel.z);
+        let (bx, bz) = unit2(bx_raw, bz_raw);
+        let p1 = Vec3::new(ax * px + az * pz, 0.0, ax * ux + az * uz);
+        let p2 = Vec3::new(bx * px + bz * pz, 0.0, bx * ux + bz * uz);
+        let d = p1.cross(p2).cross(p2);
+        let n2 = d.length_squared();
+        let d = d * if 0.0 < n2 { 1.0 / n2.sqrt() } else { 0.0 };
+        let miss = -d.dot(p1);
+        let (nx, nz) = (-d.x, -d.z);
+        !(3.0 < miss) && (nx.to_bits() ^ bx_raw.to_bits()) >> 31 == 1 && !(1.0 < (nx / bx_raw).abs()) && !(0.0 < nz)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -461,6 +512,18 @@ mod tests {
     fn view(speed: f32) -> CarView {
         // Facing −z (the z row is +z), moving forward.
         CarView { pos: Vec3::ZERO, x_row: Vec3::X, z_row: Vec3::Z, velocity: Vec3::new(0.0, 0.0, -speed), speed, rear_wheel_z: 1.3 }
+    }
+
+    #[test]
+    fn blocked_needs_a_close_aligned_car_on_the_relative_line() {
+        let o = |x: f32, z: f32| Neighbour { pos: Vec3::new(x, 0.0, z), z_row: Vec3::new(-1.0, 0.0, 0.0), vel: Vec3::new(20.0, 0.0, 0.0) };
+        let v = Vec3::new(25.0, 0.0, 0.0);
+        assert!(blocked(Vec3::ZERO, v, &[o(5.0, 1.0)]));
+        // The test is the same on either side along the motion.
+        assert!(blocked(Vec3::ZERO, v, &[o(-5.0, 1.0)]));
+        assert!(!blocked(Vec3::ZERO, v, &[o(5.0, 4.0)]));
+        assert!(!blocked(Vec3::ZERO, v, &[o(11.0, 0.5)]));
+        assert!(!blocked(Vec3::ZERO, Vec3::new(19.0, 0.0, 0.0), &[o(5.0, 1.0)]));
     }
 
     #[test]
