@@ -164,12 +164,14 @@ pub fn wheel(w: &mut Wheel, i: &WheelInput, acc: &mut Accum) {
 
 /// A `type: geometry` bound's collider. The reader (GEOMETRY → FUN_00478790) builds the type-3 polygon bound
 /// (vtable 0x633010), whose tests walk its polygons one by one (vt+0x6C FUN_00491AD0, vt+0x68 FUN_00492230), so its
-/// surface is the polygon set. When every vertex lies on or behind every polygon's plane that set bounds a convex
-/// solid and its hull is the same surface (the train and tram: open boxes whose hull adds only the missing bottom).
-/// Otherwise (the flatbed and snowplow are concave by up to 0.53 m) the polygons themselves, fan-split into
-/// triangles in a compound, as Rapier collides no moving trimesh with the city's.
-fn geometry(vertices: &[Vec3], polygons: &[mc3_assets::bnd::Polygon]) -> Option<ColliderBuilder> {
-    let corners = |p: &mc3_assets::bnd::Polygon| p.vertices.iter().map(|&i| vertices[i as usize]).collect::<Vec<_>>();
+/// surface is the polygon set. When the polygons close (every edge shared by two) and every vertex lies on or behind
+/// every polygon's plane, they bound a convex solid and its hull is the same surface. Otherwise the polygons
+/// themselves, fan-split into triangles in a compound, as Rapier collides no moving trimesh with the city's: concave
+/// sets (the flatbed and snowplow by up to 0.53 m, 1,980 race prop pieces), open shells (the train and tram boxes
+/// without a bottom) and flat ones (the single-quad garage doors). `polygons` are vertex-index lists. Also the
+/// props' type-3 shapes (GU-82).
+pub fn geometry(vertices: &[Vec3], polygons: &[&[u32]]) -> Option<ColliderBuilder> {
+    let corners = |p: &[u32]| p.iter().map(|&i| vertices[i as usize]).collect::<Vec<_>>();
     // Newell normals; the reader drops polygons whose normal is not unit (|n|² < 0.9), i.e. the degenerate ones.
     let planes: Vec<(Vec3, Vec3)> = polygons
         .iter()
@@ -184,13 +186,22 @@ fn geometry(vertices: &[Vec3], polygons: &[mc3_assets::bnd::Polygon]) -> Option<
         let (lo, hi) = side.fold((0.0f32, 0.0f32), |(lo, hi), d| (lo.min(d), hi.max(d)));
         lo > -1e-3 || hi < 1e-3
     });
-    if convex {
-        return ColliderBuilder::convex_hull(vertices);
+    // Closed: every edge used by exactly two polygons (a flat set or an open shell is not).
+    let mut edges: HashMap<(u32, u32), u32> = HashMap::new();
+    for p in polygons {
+        for i in 0..p.len() {
+            let (a, b) = (p[i], p[(i + 1) % p.len()]);
+            *edges.entry((a.min(b), a.max(b))).or_default() += 1;
+        }
+    }
+    let closed = !edges.is_empty() && edges.values().all(|&n| n == 2);
+    if let Some(hull) = (convex && closed).then(|| ColliderBuilder::convex_hull(vertices)).flatten() {
+        return Some(hull);
     }
     let mut parts = Vec::new();
     for p in polygons {
         let c = corners(p);
-        for k in 1..c.len() - 1 {
+        for k in 1..c.len().saturating_sub(1) {
             if (c[k] - c[0]).cross(c[k + 1] - c[0]).length_squared() > 1e-12 {
                 parts.push((Pose::IDENTITY, SharedShape::triangle(c[0], c[k], c[k + 1])));
             }
@@ -206,7 +217,10 @@ pub fn colliders(bound: &Bound) -> Vec<ColliderBuilder> {
         let shape = match &b.shape {
             Shape::Box { size } => Some(ColliderBuilder::cuboid(size.x * 0.5, size.y * 0.5, size.z * 0.5).position(at * Pose::from_parts(b.centroid, Quat::IDENTITY))),
             Shape::Hotdog { length, radius } => Some(ColliderBuilder::capsule_y(length * 0.5, *radius).position(at * Pose::from_parts(b.centroid, Quat::IDENTITY))),
-            Shape::Geometry { vertices, polygons } => geometry(vertices, polygons).map(|c| c.position(at)),
+            Shape::Geometry { vertices, polygons } => {
+                let polygons: Vec<&[u32]> = polygons.iter().map(|p| p.vertices.as_slice()).collect();
+                geometry(vertices, &polygons).map(|c| c.position(at))
+            }
             Shape::Composite { children } => {
                 for (child, m) in children {
                     let rot = Quat::from_mat3(&Mat3::from_cols(m[0], m[1], m[2]).transpose()).normalize();
@@ -628,16 +642,21 @@ mod tests {
 
     #[test]
     fn geometry_is_its_hull_only_when_convex() {
-        use mc3_assets::bnd::Polygon;
-        let poly = |v: &[u32]| Polygon { vertices: v.to_vec(), material: 0, edges: vec![0; v.len()] };
+        let poly = |v: &'static [u32]| v;
         let v = vec![Vec3::ZERO, Vec3::new(2.0, 0.0, 0.0), Vec3::new(2.0, 0.0, 2.0), Vec3::new(0.0, 0.0, 2.0), Vec3::new(1.0, 1.0, 1.0), Vec3::new(1.0, -1.0, 1.0)];
-        // A pyramid: the floor quad and four sides, every vertex behind every plane.
+        // A pyramid: the floor quad and four sides, closed, every vertex behind every plane.
         let pyramid = [poly(&[0, 1, 2, 3]), poly(&[0, 4, 1]), poly(&[1, 4, 2]), poly(&[2, 4, 3]), poly(&[3, 4, 0])];
         let c = geometry(&v[..5], &pyramid).unwrap().build();
         assert!(c.shape().as_convex_polyhedron().is_some());
         // The floor with a spike above and one below: vertices on both sides of the floor's plane.
         let spikes = [poly(&[0, 1, 2, 3]), poly(&[0, 4, 1]), poly(&[0, 1, 5])];
         let c = geometry(&v, &spikes).unwrap().build();
+        assert_eq!(c.shape().as_compound().unwrap().shapes().len(), 4);
+        // A single flat quad: its two triangles, not a zero-thickness hull.
+        let c = geometry(&v[..4], &[poly(&[0, 1, 2, 3])]).unwrap().build();
+        assert_eq!(c.shape().as_compound().unwrap().shapes().len(), 2);
+        // The pyramid without its floor: an open shell, its four triangles.
+        let c = geometry(&v[..5], &pyramid[1..]).unwrap().build();
         assert_eq!(c.shape().as_compound().unwrap().shapes().len(), 4);
     }
 

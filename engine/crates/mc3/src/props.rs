@@ -152,6 +152,9 @@ struct Shape {
     length: f32,
     #[serde(default)]
     vertices: Vec<[f32; 3]>,
+    /// The polygons' vertex indices (geometry shapes).
+    #[serde(default)]
+    polygons: Vec<Vec<u32>>,
     #[serde(default)]
     surface: Option<String>,
 }
@@ -594,10 +597,22 @@ fn collider(shape: &Shape) -> Option<ColliderBuilder> {
     let builder = match shape.kind {
         // Capsule along local Y: cylinder length plus a hemisphere of the radius at each end.
         1 => ColliderBuilder::capsule_y(shape.length * 0.5, shape.radius),
-        // Box and convex hull bounds: their vertices' hull.
-        2 | 3 => {
+        // Box: its eight corners' hull (exact).
+        2 => {
             let pts: Vec<Vec3> = shape.vertices.iter().map(|v| Vec3::from(*v)).collect();
             ColliderBuilder::convex_hull(&pts)?
+        }
+        // Polygon geometry (city.md type 3): collided polygon by polygon in the game, so its hull only when the
+        // polygons bound a convex solid, else its triangles (`traffic_body::geometry`; GU-82). Without polygons
+        // (older exports) the vertices' hull.
+        3 => {
+            let pts: Vec<Vec3> = shape.vertices.iter().map(|v| Vec3::from(*v)).collect();
+            if shape.polygons.is_empty() {
+                ColliderBuilder::convex_hull(&pts)?
+            } else {
+                let polygons: Vec<&[u32]> = shape.polygons.iter().map(|p| p.as_slice()).collect();
+                crate::traffic_body::geometry(&pts, &polygons)?
+            }
         }
         _ => return None,
     };
@@ -1035,11 +1050,11 @@ mod tests {
     #[test]
     fn capsule_and_hull_colliders() {
         let id = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 3.5, 0.0, 1.0];
-        let cap = Shape { kind: 1, matrix: id, radius: 0.15, length: 7.0, vertices: vec![], surface: None };
+        let cap = Shape { kind: 1, matrix: id, radius: 0.15, length: 7.0, vertices: vec![], polygons: vec![], surface: None };
         let c = collider(&cap).unwrap().build();
         let aabb = c.compute_aabb();
         assert!((aabb.maxs.y - 7.15).abs() < 1e-4 && (aabb.mins.y + 0.15).abs() < 1e-4);
-        let hull = Shape { kind: 3, matrix: id, radius: 0.0, length: 0.0, vertices: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], surface: None };
+        let hull = Shape { kind: 3, matrix: id, radius: 0.0, length: 0.0, vertices: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], polygons: vec![], surface: None };
         assert!(collider(&hull).is_some());
         assert!(collider(&Shape { kind: 9, ..hull }).is_none());
     }

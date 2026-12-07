@@ -1061,6 +1061,8 @@ static string PropPhysicsJson(IGameArchive archive, IReadOnlyList<MC3DE.Formats.
             {
                 if (sh.Material is uint) o["surface"] = Surface(sh.Material);
                 o["vertices"] = new System.Text.Json.Nodes.JsonArray(g.Vertices.Select(v => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonArray(v.X, v.Y, v.Z)).ToArray());
+                // Each polygon's vertex indices (a triangle when the fourth is 0, as the game's polygon layout).
+                o["polygons"] = new System.Text.Json.Nodes.JsonArray(g.Polygons.Select(q => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonArray((q.IsTriangle ? new[] { q.A, q.B, q.C } : new[] { q.A, q.B, q.C, q.D }).Select(i => (System.Text.Json.Nodes.JsonNode)(int)i).ToArray())).ToArray());
                 if (g.Materials.Length > 0 && g.Polygons.Length > 0)
                     o["surface"] = Surface(g.Polygons.GroupBy(g.MaterialOf).OrderByDescending(x => x.Count()).First().Key);
             }

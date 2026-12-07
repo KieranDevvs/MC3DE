@@ -910,17 +910,21 @@ values below are interim placeholders that keep the engine runnable; each must b
       - Bounds (6 of 42 not boxes): the two 18-wheeler composites hold boxes only, placed as cuboids (exact). A
         `type: geometry` file builds the type-3 polygon bound (GEOMETRY → FUN_00478790, type byte 3, vtable 0x633010),
         whose tests walk its polygons one by one (vt+0x6C FUN_00491AD0, vt+0x68 FUN_00492230); city.md's "convex
-        hull" name for type 3 was wrong. The train and tram polygon sets are convex (open boxes), so their hull is
-        the same surface plus the missing bottom; the flatbed and snowplow are concave (by up to 0.53 m) and are now
-        their polygons as triangles in a compound (`traffic_body::geometry`; Rapier collides no moving trimesh with
-        the city's).
+        hull" name for type 3 was wrong. A closed convex polygon set is its hull (the same surface); the train and
+        tram (open boxes, no bottom) and the concave flatbed and snowplow (by up to 0.53 m) are their polygons as
+        triangles in a compound (`traffic_body::geometry`; Rapier collides no moving trimesh with the city's; the
+        open-shell rule from GU-82).
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
-- [ ] GU-82 Props' type-3 bounds (`props.rs` `collider`, W-04): 9 prop shapes over the four cities (Atlanta 1,
-      Detroit 3, San Diego 1, Tokyo 4) are type-3 polygon bounds, built as their vertices' hull. The game collides
-      their polygons (GU-80); `mc3de propphysics` exports only the vertices, so their convexity is unchecked. Export
-      the polygons and use `traffic_body::geometry`'s rule (hull when convex, else the triangles).
+- [x] GU-82 Props' type-3 bounds (`props.rs` `collider`, W-04; closed 2026-12-07): the prop physics JSON
+      (`mc3de propphysics` / `racepropphysics`) now carries each geometry shape's polygons, and type 3 uses
+      `traffic_body::geometry`: the hull only for a closed convex polygon set (every edge shared by two polygons,
+      every vertex behind every plane), else the polygons' triangles, as the game collides them polygon by polygon
+      (GU-80). City props: 9 type-3 shapes; the Detroit drawbridge is concave and the three garage doors are single
+      flat quads (before, a zero-thickness hull). Race props: 2,295 type-3 shapes, 1,980 of them concave (the
+      autocross pieces) and others open shells, all hulls before. Box bounds (type 2) stay their corners' hull
+      (exact). Re-export the JSON (README) to pick the polygons up; files without them keep the vertices' hull.
 - [x] GU-79 Player update order (`main.rs`, X-10; closed 2026-12-07): in the driving path the game's FUN_0051A100
       runs at 0x1A3900, after the physics world step (GU-71's call stack). Within it the players' updates
       (FUN_00511FC0 at 0x51A34C: the gauge FUN_00510500 at 0x511FA8, the warpers, the look-back FUN_00515C80 at
