@@ -17,6 +17,7 @@ pub mod flash;
 pub mod glow;
 pub mod vinyl;
 pub mod paint;
+pub mod plate;
 pub mod occlude;
 pub mod phys;
 pub mod prop;
@@ -87,6 +88,9 @@ pub struct Material {
     /// A sine `slides` waveform (amplitude, frequency, offset): u += fract(a · sin(2π · fract(f · t)) + c)
     /// (FUN_002AEE00 type 2 with [2] = the game clock; e.g. `checkpoint_arrow.shadert` pass 2).
     pub slide_sine: Option<[f32; 3]>,
+    /// The runtime texture slot the material's template binds (`extras.mc3.slot`, e.g. `__licenseplate__`): the
+    /// engine replaces its preview colour with the car's own image (`plate::car_plate`).
+    pub slot: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -304,7 +308,7 @@ impl Scene {
         // Primitives without a material get a shared untextured one.
         if scene.meshes.iter().flat_map(|m| &m.primitives).any(|p| p.material == usize::MAX) {
             let fallback = scene.materials.len();
-            scene.materials.push(Material { name: "fallback".into(), base: None, base_color: [0.63, 0.63, 0.67, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None });
+            scene.materials.push(Material { name: "fallback".into(), base: None, base_color: [0.63, 0.63, 0.67, 1.0], layer: Layer::None, uv_scroll: [0.0; 2], slide_sine: None, slot: None });
             for p in scene.meshes.iter_mut().flat_map(|m| &mut m.primitives) {
                 if p.material == usize::MAX {
                     p.material = fallback;
@@ -382,8 +386,10 @@ fn material(m: gltf::Material) -> Result<Material> {
     let base = pbr.base_color_texture().map(|t| t.texture().index());
     let mut layer = Layer::None;
     let mut uv_scroll = [0.0; 2];
+    let mut slot = None;
     if let Some(extras) = m.extras() {
         let v: serde_json::Value = serde_json::from_str(extras.get())?;
+        slot = v["mc3"]["slot"].as_str().map(str::to_owned);
         if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "water") {
             layer = Layer::Water;
         } else if let Some(mc3) = v.get("mc3").filter(|mc3| mc3["kind"] == "rig") {
@@ -420,7 +426,7 @@ fn material(m: gltf::Material) -> Result<Material> {
             };
         }
     }
-    Ok(Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer, uv_scroll, slide_sine: None })
+    Ok(Material { name: m.name().unwrap_or_default().to_owned(), base, base_color: pbr.base_color_factor(), layer, uv_scroll, slide_sine: None, slot })
 }
 
 fn to_rgba(img: &gltf::image::Data) -> Result<TextureData> {

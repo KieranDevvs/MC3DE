@@ -73,7 +73,7 @@ impl VinylPacks {
     }
 
     /// The streamed resource of record `index` in the table at root `field` (None for an empty handle).
-    fn resource(&self, field: usize, index: usize) -> Result<Option<&[u8]>> {
+    pub(crate) fn resource(&self, field: usize, index: usize) -> Result<Option<&[u8]>> {
         let (data, count) = self.table(field)?;
         ensure!(index < count, "vinyl {index} out of range ({count})");
         let rec = (u32_at(&self.pck, data + index * 4)? - BASE) as usize;
@@ -85,6 +85,13 @@ impl VinylPacks {
         let slot = self.ppf.get(start..start + len).context("slot past the end")?;
         let size = u32_at(slot, off + 12)? as usize;
         slot.get(off..off + size).context("resource past the slot end").map(Some)
+    }
+
+    /// The `decal.ppf` slot of a stream handle (`pack << 23 | slot`, pack 1).
+    pub(crate) fn stream(&self, handle: u32) -> Result<&[u8]> {
+        ensure!(handle >> 23 == 1, "handle {handle:#x} is not in decal.ppf");
+        let &(start, len) = self.slots.get(handle as usize & 0x7F_FFFF).context("bad slot")?;
+        self.ppf.get(start..start + len).context("slot past the end")
     }
 
     /// The clean vinyl `index` (root +0x0C).
@@ -169,7 +176,7 @@ fn f32s(b: &[u8], o: usize) -> Result<[f32; 4]> {
     Ok(c)
 }
 
-fn cstr(b: &[u8], o: usize) -> Result<String> {
+pub(crate) fn cstr(b: &[u8], o: usize) -> Result<String> {
     let t = b.get(o..).context("string past the end")?;
     let end = t.iter().position(|&c| c == 0).context("unterminated string")?;
     Ok(String::from_utf8_lossy(&t[..end]).into_owned())

@@ -981,7 +981,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         128 × 64 with an all-0xFF palette, composed by FUN_002C8DF8: the background image chosen from the
         DAT_006160CC +0x1C table by FUN_002CA778 (clamped 0..0x5F; plate style table 0x70FC40, stride 0x4C:
         +0 x, +4 y, +8 glyph count) and 16 × 32 glyphs from the +0x20 font table for the text bytes at +0x1172
-        (`licenseplate` ×123). Not ported.
+        (`licenseplate` ×123). **Plate ported (2026-12-07):** `mc3_assets::plate` composes it exactly (customisation.md
+        "Licence plates"; the stock 350Z's California `4DJE542`), the export tags the template's material
+        `extras.mc3.slot = "__licenseplate__"` and the engine binds the car's plate (tests in `plate.rs`). The logo
+        slot is still the preview: stock configs choose logo 0 (`dcl_blank_lg`) everywhere, the composer is not read.
       - `__envmap__` (chrome / aa_chrome / exhaust_chrome / more_chrome_wheel_hi_lod): the 256 × 256 render target
         of FUN_00561540 (camera FOV 100° in the garage / 140°, near 0.25, far 1000, axes negated, over
         `fx_static_envmap_garage` / `_night` (+0x34) blended 0.374 at night or in the garage, else 0.15).

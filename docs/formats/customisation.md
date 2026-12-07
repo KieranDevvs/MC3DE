@@ -26,6 +26,31 @@ their readers are separate and not traced here.
 Fields on the car object: `m_hasLeftBrakeRotors_0/1` bool +0x12F4 / +0x12F5, `m_hasRightBrakeRotors_0/1` bool
 +0x12F6 / +0x12F7, `m_brakeRotorSizes_0/1` f32 +0x12F8 / +0x12FC, `m_hasXenonHeadlights` bool +0x11ED.
 
+## Licence plates (`__licenseplate__`, `mc3_assets::plate`)
+
+`customplates.txt` (FUN_002CA7F0) fills the plate style table at 0x70FC40 (0x4C bytes each, file order: +0x00
+`textoffset` x, +0x04 y, +0x08 `numletters`, +0x0C `background` name, +0x2C `font` name) and two name lists, the
+backgrounds (0x7118C0, count DAT_006160C0) and the fonts of styles with letters (0x711A40, DAT_006160C4), each name
+once in order of first use. decal.pck root +0x1C (80) and +0x20 (63) hold the matching images: stream records
+(vtable 0x7AA6F8) into `decal.ppf`, the resource object (+0x20) pointing (+4) at a texture object in the city
+layout (tag 0x7A27A8), PSMT8, linear rows stored bottom row first, CLUT in CSM1 order (+0x84 = 1).
+
+The car's `.carcfg` gives `LicenseBG` (the style index, → car +0x117C) and `letter1..7` (ASCII), each turned into a
+glyph by FUN_002C8DB8: its position in `ABCDEFGHIJKLMNOPQRSTUVWXYZ *@&+ 0123456789` (0x6483E0), else 26 (space); the
+font sheets are 256 × 128, 16 × 32 cells, glyph g at row g >> 4, column g & 15 counted from row 0.
+
+The customisation resource FUN_002C55A0 creates the plate (+0x1810) as a 128 × 64 PSMT8 image with an all-0xFF
+CLUT; FUN_002C8DF8 composes it in two steps (state +0x3215: 1, then 2): the background's indices and CLUT are
+copied in, then for letter i < `numletters` its 16 × 32 cell goes to x = `textoffset x` + 16·i (DAT_0064840C = 16),
+rows `textoffset y`.. counted from the plate's last row (the font's likewise from its last), each texel copied when
+its CLUT alpha is above 0x3F. The car fixup FUN_003073AC installs it as the texture library's +0xC
+(FUN_003B5EE8), which the `__licenseplate__` binding resolves to (FUN_003B5C50).
+
+The logo image (+0x180C, `__logo__`) is 8 × 8 and transparent unless the resource's +0x1220 flag is set; then 128
+or 256 square, drawn by FUN_002C966C from seven 64 × 16 strips of the `logoTextures` lists (decal.pck root +0x14
+`big` for strips 0–1, +0x10 `logos` otherwise, +0x18 the window fonts), not yet read. Every stock `.carcfg` has
+`Logos` 0, `dcl_blank_lg`.
+
 ## Garage
 
 - `tune/garage/<vp>.mcgarage` (`mcGarage`): per-car camera positions for each customisation view, pairs

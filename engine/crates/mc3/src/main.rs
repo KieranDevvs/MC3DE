@@ -461,7 +461,8 @@ fn overview(scene: &Scene) -> FlyCamera {
 
 /// Binds the car's paint to its carpaint materials: the paint map (`__metalflake__`) of the `.carcfg`'s paint job
 /// (customisation.md, `mc3_assets::paint`; without the reflected city lights) and the chosen vinyl, the clean vinyl
-/// from `resources/vehicle/decal.pck` + `.ppf` with its CLUT recoloured (FUN_002CA068), as `__decal__` (vinyl.md).
+/// from `resources/vehicle/decal.pck` + `.ppf` with its CLUT recoloured (FUN_002CA068), as `__decal__` (vinyl.md),
+/// and the licence plate (`__licenseplate__`, `mc3_assets::plate`).
 fn apply_car_paint(
     scene: &mut Scene,
     assets: &std::path::Path,
@@ -485,6 +486,14 @@ fn apply_car_paint(
         }
         log::info!("paint job {} (type {})", job.name, job.paint_type);
         paint_out = Some((job, map, t));
+        // The licence plate (`__licenseplate__`): the carcfg's `LicenseBG` style and letters (mc3_assets::plate).
+        let styles = mc3_assets::plate::parse_styles(&std::fs::read_to_string(assets.join("tune/vehicle/customdata/customplates.txt"))?);
+        let plate = mc3_assets::plate::car_plate(&packs, &styles, cfg)?;
+        scene.textures.push(mc3_assets::TextureData { width: plate.width as u32, height: plate.height as u32, rgba: plate.rgba() });
+        let t = scene.textures.len() - 1;
+        for m in scene.materials.iter_mut().filter(|m| m.slot.as_deref() == Some("__licenseplate__")) {
+            m.base = Some(t);
+        }
     }
     let Some(choice) = choice else { return Ok(paint_out) };
     let image = packs.clean(choice.index)?.context("no such vinyl")?;
