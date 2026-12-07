@@ -27,6 +27,7 @@
   through FUN_002674F0 with the gearbox +0x1C zeroed. Otherwise FUN_00417C10 brakes at the goal. A normal frame
   (FUN_003FA988) clears +0x134, +0x15C and +0x150.
 - In every other state, the racer update runs.
+- There is no finish test: a finished racer keeps driving. The opponents' lap handler FUN_003F3878 counts it (race +0x12C4) and calls race vt+0x70 (base FUN_005C7230 empty; the class slot FUN_003F5568 queries the route FUN_004089D0 without using it, shows the players the "finished" message FUN_003F4C20 and may end the race through vt+0x100).
 - The cursor +0xC cycles over the racers.
 
 ## Racer update FUN_00403450

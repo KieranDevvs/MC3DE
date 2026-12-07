@@ -2400,7 +2400,9 @@ impl Game {
                 // The AI's draws: the shared simulation stream DAT_006D5550 ((x >> 16) & 0x7FFF over 32768).
                 let mut sim_rand = engine_sound::Lcg::default();
                 let mut rand = || sim_rand.next01();
-                let ai = if kill || (!o.cop && o.progress.racer.finished.is_some()) {
+                // A finished racer keeps the normal update (FUN_00402248 has no finish test; the lap handler
+                // FUN_003F3878's race vt+0x70, base FUN_005C7230 empty, class FUN_003F5568, changes no AI state).
+                let ai = if kill {
                     None
                 } else if held && !o.cop {
                     // FUN_004031D0 → the race path's vt+0x18 FUN_00414B28 → FUN_003FA660 (the racer's current
@@ -2444,7 +2446,7 @@ impl Game {
                 }
                 let c = match ai {
                     Some(out) => Controls { ai: Some(out), ..Default::default() },
-                    // A held cop or a finished racer: the brakes on through the AI inputs (the player's brake input would
+                    // A held cop, or no goal: the brakes on through the AI inputs (the player's brake input would
                     // select reverse, FUN_0050EC10; GU-54).
                     None => Controls { ai: Some(ai_driver::Output { brake: 1.0, handbrake: 1.0, ..Default::default() }), ..Default::default() },
                 };
