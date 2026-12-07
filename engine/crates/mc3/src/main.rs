@@ -609,6 +609,8 @@ struct Game {
     /// The race's `ControlledTrain` records (position, speed) and the train each claimed with its direction
     /// (FUN_003EEA08), for kind-12 trigger events.
     race_trains: Vec<(Vec3, f32, Option<(usize, bool)>)>,
+    /// Each racer's position at the start of the latest physics step (player first, then the opponents): the
+    /// physics instance's car +0x68 → +0x44 (FUN_004DADB8 → FUN_004DB108), the trigger tests' "before" position.
     trigger_prev: Vec<Vec3>,
     /// A frenzy race's state (type 18, `frenzy`).
     frenzy: Option<frenzy::Frenzy>,
@@ -2145,9 +2147,10 @@ impl Game {
                 a.record_split(progress.racer.passed, progress.racer.last_pass, progress.racer.lap_start);
             }
             let mut events = progress.update(clock.time, p);
-            // The race update's trigger manager (FUN_003DD188 → FUN_005A5BD0): each racer's step since its last test.
+            // The race update's trigger manager (FUN_003DD188 → FUN_005A5BD0): each racer's latest physics step (from `trigger_prev`, set at each step's start, to now).
             if let Some(t) = &mut self.triggers {
                 let now: Vec<Vec3> = std::iter::once(p).chain(self.opponents.iter().map(|o| world.physics.bodies[o.car.chassis].translation())).collect();
+                // Before the first physics step (or with the racer list changed) the step is empty.
                 if self.trigger_prev.len() != now.len() {
                     self.trigger_prev = now.clone();
                 }
@@ -2156,7 +2159,6 @@ impl Game {
                 let pairs: Vec<(Vec3, Vec3, f32)> = self.trigger_prev.iter().copied().zip(now.iter().copied()).zip(speeds).map(|((a, b), v)| (a, b, v)).collect();
                 let mut out = Vec::new();
                 t.update(clock.time, &pairs[..1], &pairs[1..], &mut out);
-                self.trigger_prev = now;
                 for a in out {
                     match a {
                         triggers::Action::Other { kind, index } => log::debug!("race {:.2} s: trigger event {kind} ({index}) not ported", clock.time),
@@ -2406,6 +2408,7 @@ impl Game {
         while self.accumulator >= PHYSICS_DT {
             let body = &world.physics.bodies[car.chassis];
             self.prev_pose = Some((body.translation(), *body.rotation()));
+            self.trigger_prev = std::iter::once(body.translation()).chain(self.opponents.iter().map(|o| world.physics.bodies[o.car.chassis].translation())).collect();
             self.prev_cam = self.chase.as_ref().map(|c| (c.render_position, c.forward()));
             // The cars this one may draft (FUN_002E0B20): the others with a slipstream turbo tune whose arcade controller
             // is not leaning (+0x12 = 0); two-wheelers are excluded, and the port has none.

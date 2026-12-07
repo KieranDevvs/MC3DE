@@ -779,7 +779,7 @@ FUN_002DABC0) on the first frame with |steer| ≤ 0.05 and throttle ≥ 0.99, el
 (+0x130) on the first frame and drops it once the car is 150 m (22,500 m²) from there.
 
 Ported (`mc3::triggers`, 2026-12-07): the parse, the reset with the roll and the picks on the shared seed, the
-player's and the opponents' tests (each car's step since its previous test), the active list and the event timing;
+player's and the opponents' tests (each car's latest physics step: the position saved at the step's start, car +0x68 → +0x44, to now), the active list and the event timing;
 kind 10 removes, re-places and starts the records' cars (`CityTraffic::ambient_action`); kind 22 forces the signal
 controllers (`CityTraffic::force_signal`); kind 12 places the controlled trains (`CityTrains::claim` / `force`,
 main.rs `train_action`); kind 16 parks / patrols the cop racers (`CopAi::trigger_park` /
