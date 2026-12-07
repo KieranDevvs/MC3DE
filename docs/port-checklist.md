@@ -1726,9 +1726,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-23 PS2 look parity mode vs enhanced mode (filtering, resolution of effects) (partial 2026-12-07: `ps2_look`
       in settings.json / `--ps2-look` renders the 3D scene at the game's own 512 × 448 frame (FUN_004BF418 display
       mode 2, hud.md) and stretches it to the window as the HUD is, with MSAA / FXAA / render scale off
-      (`Settings::fixed_scene_size`, `Renderer::fixed_size`). Open: the per-texture GS filtering and mip use (each
-      texture's TEX1 MMAG / MMIN / L / K; the engine samples every texture trilinear in both modes), the frame
-      buffer's colour depth / dithering and the display's interlace filter, none traced)
+      (`Settings::fixed_scene_size`, `Renderer::fixed_size`). Texture filtering traced: every packed texture object's
+      TEX1 (+0x88 / +0x8C; Atlanta's 3,061, decal.pck's 265, the car packs') is MMAG 1, MMIN 4, L 0, K −4.0, LCM 0,
+      MXL = levels − 1, as FUN_002B7448 builds for run-time textures (MMIN 5 there when DAT_00615FE0): bilinear
+      within the nearest mip, so the PS2 look samples bilinear / nearest mip without anisotropy
+      (`Renderer::use_ps2_filtering`). Open: the GS's distance-based level choice (LOD = log2(1/Q) + K) and the
+      stored PS2 mips (F-05) instead of the GPU's derivative LOD over generated mips, the frame buffer's colour
+      depth / dithering and the display's interlace filter)
 - [ ] R-24 2D renderer for UI/HUD (sprites, text, vector shapes if the front end needs them) (partial: sprite layer
       `mc3-render/src/ui.rs` and the game fonts with the traced glyph layout (`font.rs`; `mc3de strings` exports
       `strings/fonts/<font>.json` + page PNGs). Outline pages (`_NNs`, black + alpha) drawn first over the same glyph

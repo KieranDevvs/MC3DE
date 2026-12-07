@@ -746,6 +746,20 @@ impl Renderer {
         }
     }
 
+    /// The PS2 look's texture sampling (R-23): every packed texture's TEX1 (texture object +0x88, FUN_002B7448 for
+    /// run-time ones) has MMAG 1 (bilinear) and MMIN 4 (bilinear within the nearest mip level), and the GS has no
+    /// anisotropic filtering. Call before uploading models (their bind groups take the sampler).
+    pub fn use_ps2_filtering(&mut self, device: &wgpu::Device) {
+        self.sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
+    }
+
     pub fn set_visible(&mut self, model: ModelId, visible: bool) {
         self.models[model.0].visible = visible;
     }

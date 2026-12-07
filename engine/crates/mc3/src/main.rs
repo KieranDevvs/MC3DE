@@ -3183,6 +3183,9 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     renderer.render_scale = args.settings.render_scale;
     renderer.fxaa = args.settings.post_fxaa();
     renderer.fixed_size = args.settings.fixed_scene_size();
+    if args.settings.ps2_look {
+        renderer.use_ps2_filtering(&device);
+    }
     game.upload(&mut renderer, &device, &queue);
     if let Some(chase) = &mut game.chase {
         chase.aspect = args.size.0 as f32 / args.size.1.max(1) as f32;
@@ -3898,6 +3901,9 @@ impl App {
         renderer.render_scale = self.args.settings.render_scale;
         renderer.fxaa = self.args.settings.post_fxaa();
         renderer.fixed_size = self.args.settings.fixed_scene_size();
+        if self.args.settings.ps2_look {
+            renderer.use_ps2_filtering(&device);
+        }
         self.game.upload(&mut renderer, &device, &queue);
         let targets = renderer.create_targets(&device, config.width, config.height);
         let mut ui = mc3_render::ui::UiLayer::with_white(&device, &queue, config.format);
