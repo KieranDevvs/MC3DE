@@ -20,7 +20,7 @@
 
 use anyhow::{Context, Result, bail, ensure};
 
-const BASE: u32 = 0x0680_0000 - 0x80;
+pub(crate) const BASE: u32 = 0x0680_0000 - 0x80;
 
 pub struct VinylPacks {
     pck: Vec<u8>,
@@ -57,7 +57,7 @@ impl VinylPacks {
         Ok(VinylPacks { pck, ppf, slots })
     }
 
-    fn table(&self, field: usize) -> Result<(usize, usize)> {
+    pub(crate) fn table(&self, field: usize) -> Result<(usize, usize)> {
         let arr = (u32_at(&self.pck, 0x80 + field)? - BASE) as usize;
         Ok(((u32_at(&self.pck, arr)? - BASE) as usize, u16_at(&self.pck, arr + 4)?))
     }

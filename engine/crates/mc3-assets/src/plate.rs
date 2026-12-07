@@ -133,6 +133,35 @@ pub fn texture(packs: &VinylPacks, field: usize, index: usize) -> Result<(String
 }
 
 pub const ROOT_BACKGROUNDS: usize = 0x1C;
+pub const ROOT_LOGOS: usize = 0x10;
+pub const ROOT_BIG_LOGOS: usize = 0x14;
+pub const ROOT_LOGO_FONTS: usize = 0x18;
+
+/// A `logoTextures` image (decal.pck root +0x10 `logos` 64 × 32, +0x14 `big` 128 × 64, +0x18 `fonts` 256 × 128):
+/// the list holds the texture objects themselves (tag 0x7A27A8, resident in decal.pck), whose level 0 (+0x4C
+/// offset, +0x50 handle) streams from `decal.ppf`; the CLUT is at the last level's data + 0x90 + u16 +0x80 × 16
+/// (FUN_002C966C's copy).
+pub fn logo_texture(packs: &VinylPacks, field: usize, index: usize) -> Result<(String, IndexedImage)> {
+    let pck = packs.pck();
+    let (data, count) = packs.table(field)?;
+    ensure!(index < count, "logo {index} out of range ({count})");
+    let t = (u32_at(pck, data + index * 4)?.checked_sub(crate::vinyl::BASE).context("bad logo pointer")?) as usize;
+    ensure!(u32_at(pck, t)? == 0x007A_27A8, "logo {index}: not a texture object");
+    let name = crate::vinyl::cstr(pck, (u32_at(pck, t + 0x78)? - crate::vinyl::BASE) as usize)?;
+    let tex0 = u64::from_le_bytes(pck.get(t + 0x10..t + 0x18).context("tex0")?.try_into()?);
+    ensure!((tex0 >> 20) & 0x3F == 0x13, "{name}: not PSMT8");
+    ensure!(pck.get(t + 0x84) == Some(&1), "{name}: CLUT not CSM1-ordered");
+    let (width, height) = (1usize << ((tex0 >> 26) & 15), 1usize << ((tex0 >> 30) & 15));
+    let levels = (*pck.get(t + 0x86).context("levels")? as usize).clamp(1, 7);
+    let level = |k: usize| -> Result<(usize, u32)> { Ok((u32_at(pck, t + 0x4C + 12 * k)? as usize, u32_at(pck, t + 0x50 + 12 * k)?)) };
+    let (off0, ref0) = level(0)?;
+    let indices = packs.stream(ref0)?.get(off0 + 0x90..off0 + 0x90 + width * height).context("indices past the slot")?.to_vec();
+    let (offl, refl) = level(levels - 1)?;
+    let at = offl + 0x90 + u16::from_le_bytes(pck.get(t + 0x80..t + 0x82).context("clut offset")?.try_into()?) as usize * 16;
+    let clut = packs.stream(refl)?.get(at..at + 0x400).context("CLUT past the slot")?;
+    let clut = clut.chunks_exact(4).map(|c| [c[0], c[1], c[2], c[3]]).collect();
+    Ok((name, IndexedImage { width, height, indices, clut }))
+}
 pub const ROOT_FONTS: usize = 0x20;
 
 /// FUN_002C8DF8 in the PSMT8 case (+0x1384 = 5): the plate takes the background's indices and CLUT; then for each of
@@ -185,14 +214,44 @@ pub fn car_plate(packs: &VinylPacks, styles: &[PlateStyle], cfg: &crate::tune::T
     Ok(compose(style, &background, font.as_ref(), &letters))
 }
 
-/// Whether the car's logo image (`__logo__`, customisation resource +0x180C) is fully transparent: every `Logos`
-/// entry (carcfg +0x74 → car +0x10F8) 0 and neither `UseCustomLogosFront` / `Rear` (+0x61 / +0x62 → +0x10B4 / 5)
-/// set. FUN_002C55A0 clears the image (index 0), and FUN_002C966C copies each strip's whole CLUT and indices from
-/// logo 0, `dcl_blank_lg` (root +0x14, strips 0–1) or `dcl_blank_sm` (+0x10): both use only index 126, and it and
-/// entry 0 have alpha 0 in their CLUTs, so every texel ends with alpha 0 (customisation.md "Licence plates").
-pub fn logos_blank(cfg: &crate::tune::Tune) -> bool {
-    let all_zero = |k: &str| cfg.get(k).is_none_or(|v| v.iter().all(|s| s.parse::<i32>().unwrap_or(0) == 0));
-    all_zero("Logos") && all_zero("UseCustomLogosFront") && all_zero("UseCustomLogosRear")
+/// Where FUN_002C966C puts the 14 logo strips (x, y) in the 128 × 128 logo image, counted from its last row; strips
+/// 0–1 are 128 × 16 from the `big` list, the rest 64 × 16 from `logos` (all doubled in game mode 5, decal_g.pck).
+pub const LOGO_STRIPS: [(usize, usize); 14] =
+    [(0, 0), (0, 16), (0, 32), (63, 32), (0, 48), (63, 48), (0, 64), (63, 64), (0, 80), (63, 80), (0, 96), (63, 96), (0, 111), (63, 111)];
+
+/// Whether the car's `.carcfg` asks for custom logo text (`UseCustomLogosFront` / `Rear`, carcfg +0x61 / +0x62 →
+/// car +0x10B4 / +0x10B5): FUN_002C966C then draws strips 0–1 from the window fonts (root +0x18) instead. No
+/// shipped carcfg sets either, and that path is not ported.
+pub fn custom_logo_text(cfg: &crate::tune::Tune) -> bool {
+    ["UseCustomLogosFront", "UseCustomLogosRear"].iter().any(|k| cfg.get(k).is_some_and(|v| v.iter().any(|s| s.parse::<i32>().unwrap_or(0) != 0)))
+}
+
+/// The car's logo image (`__logo__`, customisation resource +0x180C) when its resource is built with logos (+0x1220:
+/// the player's cars, not bikes (FUN_004B2188) nor the racers' vehicles, FUN_00416250), composed as FUN_002C966C does
+/// on its first run (the strip cache +0x1130 starts at −1, so every strip is drawn): a 128 × 128 PSMT8 image cleared
+/// to index 0; for strip i, logo `Logos[i]` (carcfg +0x74 → car +0x10F8) of `big` (i < 2) or `logos` gives its whole
+/// CLUT and its rows: texel (x, y) of the strip, y counted from the source's last row, goes to (x0 + x, y0 + y)
+/// counted from the image's last row. Every logo image shares one CLUT, whose entries 0 and 126 (`dcl_blank_*`)
+/// have alpha 0, so blank strips stay transparent.
+pub fn car_logos(packs: &VinylPacks, cfg: &crate::tune::Tune) -> Result<IndexedImage> {
+    const N: usize = 128;
+    let logos: Vec<i32> = cfg.get("Logos").map(|v| v.iter().map(|s| s.parse().unwrap_or(0)).collect()).unwrap_or_default();
+    let mut image = IndexedImage { width: N, height: N, indices: vec![0; N * N], clut: vec![[0; 4]; 256] };
+    for (i, &(x0, y0)) in LOGO_STRIPS.iter().enumerate() {
+        let logo = logos.get(i).copied().unwrap_or(0);
+        let field = if i < 2 { ROOT_BIG_LOGOS } else { ROOT_LOGOS };
+        let (_, src) = logo_texture(packs, field, usize::try_from(logo).context("negative logo")?)?;
+        image.clut.clone_from(&src.clut);
+        let w = if i < 2 { 128 } else { 64 };
+        for x in 0..w {
+            for y in 0..16 {
+                let (dx, dy) = (x0 + x, N - 1 - (y0 + y));
+                let sy = src.height - 1 - y;
+                image.indices[dy * N + dx] = *src.indices.get(sy * src.width + x).context("strip past the logo")?;
+            }
+        }
+    }
+    Ok(image)
 }
 
 fn u32_at(b: &[u8], o: usize) -> Result<u32> {
@@ -212,17 +271,26 @@ mod tests {
     }
 
     #[test]
-    fn stock_logos_are_blank() {
+    fn logo_strips_follow_the_carcfg() {
+        let Some((packs, _)) = data() else { return };
         let parse = |t: &str| crate::tune::Tune::parse(&format!("CarCfg {{
 {t}
 }}
 "));
-        assert!(logos_blank(&parse("UseCustomLogosFront 0
- UseCustomLogosRear 0
- Logos 0 0 0 0 0 0 0 0 0 0 0 0 0 0")));
-        assert!(!logos_blank(&parse("Logos 0 0 0 0 0 0 0 0 0 0 0 0 74 74")));
-        assert!(!logos_blank(&parse("UseCustomLogosFront 1
- Logos 0 0 0 0 0 0 0 0 0 0 0 0 0 0")));
+        assert!(!custom_logo_text(&parse("UseCustomLogosFront 0
+ UseCustomLogosRear 0")));
+        assert!(custom_logo_text(&parse("UseCustomLogosRear 1")));
+        assert_eq!(logo_texture(&packs, ROOT_BIG_LOGOS, 118).unwrap().0, "dcl_mftr_saleen_lg");
+        // Stock blank logos: every texel transparent.
+        let blank = car_logos(&packs, &parse("Logos 0 0 0 0 0 0 0 0 0 0 0 0 0 0")).unwrap();
+        assert_eq!((blank.width, blank.height), (128, 128));
+        assert!(blank.rgba().chunks_exact(4).all(|p| p[3] == 0));
+        // The Saleen's `Logos 118 …`: only strip 0 (rows 0..16 from the top, the whole width) shows anything.
+        let saleen = car_logos(&packs, &parse("Logos 118 0 0 0 0 0 0 0 0 0 0 0 0 0")).unwrap();
+        let rgba = saleen.rgba();
+        let opaque: Vec<usize> = (0..128 * 128).filter(|&p| rgba[p * 4 + 3] > 0).collect();
+        assert!(opaque.len() > 100, "{} opaque texels", opaque.len());
+        assert!(opaque.iter().all(|&p| p / 128 >= 128 - 16));
     }
 
     #[test]

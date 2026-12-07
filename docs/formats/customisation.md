@@ -46,14 +46,27 @@ rows `textoffset y`.. counted from the plate's last row (the font's likewise fro
 its CLUT alpha is above 0x3F. The car fixup FUN_003073AC installs it as the texture library's +0xC
 (FUN_003B5EE8), which the `__licenseplate__` binding resolves to (FUN_003B5C50).
 
-The logo image (+0x180C, `__logo__`) is 8 × 8 and transparent unless the resource's +0x1220 flag is set; then 128
-or 256 square, drawn by FUN_002C966C from seven 64 × 16 strips of the `logoTextures` lists (decal.pck root +0x14
-`big` for strips 0–1, +0x10 `logos` otherwise, +0x18 the window fonts) at 14 positions (x 0 / 63, y 0..111 in
-16s; doubled in game mode 5). The carcfg's `Logos` (s16 × 14, +0x74) → car +0x10F8, `UseCustomLogosFront` / `Rear`
-(+0x61 / +0x62) → +0x10B4 / +0x10B5 (custom text from the font table instead). Each strip copies the logo's whole
-CLUT (1 KiB) over the image's, then its indices. Every stock `.carcfg` has `Logos` 0: `dcl_blank_lg` / `_sm`, whose
-texels are all index 126, which like entry 0 (the cleared image) has alpha 0, so the image is fully transparent
-(`plate::logos_blank`). The strip layout for other logos is not ported.
+The logo image (+0x180C, `__logo__`) is 8 × 8 and transparent unless the resource's +0x1220 flag is set (the
+constructor's fourth argument: 1 for the player's vehicles FUN_0050B708 / 0x50B9A0 unless the vehicle class is a bike,
+FUN_004B2188 = classes 5, 6, 7, 10; 0 for the racers' vehicles FUN_00416250); then 128 or 256 square (game mode 5),
+drawn by FUN_002C966C (`mc3_assets::plate::car_logos`, ported 2026-12-07).
+
+The `logoTextures` lists are decal.pck root +0x14 `big` (134), +0x10 `logos` (89) and +0x18 the window fonts (13):
+arrays of texture objects resident in the pck (tag 0x7A27A8, name +0x78, TEX0 +0x10, level 0 at +0x4C offset / +0x50
+handle into `decal.ppf`, CSM1 CLUT at the last level's data + 0x90 + u16 +0x80 × 16). `big` images are 128 × 64,
+`logos` 64 × 32, the fonts 256 × 128; all 236 logo images share one CLUT (entries 0 and 126 have alpha 0).
+
+FUN_002C966C draws 14 strips. Strip i takes logo `Logos[i]` (carcfg s16 × 14 +0x74 → car +0x10F8, s32 each) from
+`big` for i < 2 (128 × 16) and from `logos` otherwise (64 × 16), copies the logo's whole CLUT over the image's and
+then the strip: source texel (x, H − 1 − y) → image (x0 + x, 127 − (y0 + y)), y < 16, with (x0, y0) = (0, 0),
+(0, 16), then (0 | 63, 32 + 16k) for k = 0..4 and (0 | 63, 111) (doubled in mode 5). A strip is redrawn only when its
+logo differs from the cache +0x1130 (initialised to −1 by FUN_002C55A0, so the first run draws all 14); a logo whose
+texture is not resident yet makes the function return 0 (retry). `UseCustomLogosFront` / `Rear` (+0x61 / +0x62 →
++0x10B4 / +0x10B5) replace strips 0–1 with text from the fonts (+0x10B8 + 32·i: eight glyph indices, ≥ 0x24 blank,
+centred by the per-font widths at 0x6199F8): not ported, since no shipped carcfg sets them.
+
+Stock carcfgs mostly have `Logos` 0 (`dcl_blank_lg` / `_sm`, all index 126: transparent); 14 choose logos (the 300C,
+Charger and Magnum DUB, Eclipse presets, SL55, `vp_ext_03`, the Saleen's `Logos 118` = `dcl_mftr_saleen_lg`, …).
 
 ## Garage
 

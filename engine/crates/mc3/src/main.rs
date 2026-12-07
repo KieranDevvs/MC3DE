@@ -510,16 +510,17 @@ fn apply_car_paint(
         for m in scene.materials.iter_mut().filter(|m| m.slot.as_deref() == Some("__licenseplate__")) {
             m.base = Some(t);
         }
-        // The logos (`__logo__`): fully transparent for the blank choice (every stock config); other choices keep the
-        // preview colour until the logo composer FUN_002C966C is ported.
-        if mc3_assets::plate::logos_blank(cfg) {
-            scene.textures.push(mc3_assets::TextureData { width: 1, height: 1, rgba: vec![0; 4] });
+        // The logos (`__logo__`): the carcfg's `Logos` strips composed as FUN_002C966C does (mc3_assets::plate);
+        // custom logo text (no shipped carcfg asks for it) keeps the preview colour.
+        if mc3_assets::plate::custom_logo_text(cfg) {
+            log::warn!("custom logo text: drawn as the preview colour (FUN_002C966C's font path not ported)");
+        } else {
+            let logos = mc3_assets::plate::car_logos(&packs, cfg)?;
+            scene.textures.push(mc3_assets::TextureData { width: logos.width as u32, height: logos.height as u32, rgba: logos.rgba() });
             let t = scene.textures.len() - 1;
             for m in scene.materials.iter_mut().filter(|m| m.slot.as_deref() == Some("__logo__")) {
                 m.base = Some(t);
             }
-        } else {
-            log::warn!("car logos chosen: drawn as their preview colour (FUN_002C966C not ported)");
         }
     }
     let Some(choice) = choice else { return Ok(paint_out) };
