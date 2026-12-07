@@ -488,7 +488,37 @@ fn race_world_scene(args: &Args) -> Option<String> {
     Some(variant_scene(&args.scene, &city, w.time.as_deref()?, w.weather.as_deref()?))
 }
 
-/// `race_start`: a race's rewrite of reset point 0 (FUN_003D49D0: `PlayerPosDir`).
+/// The lap counter's messages (FUN_0027C7A8 → draw FUN_0027B860, splash 15 `splash_hookman_wide`), only while it is
+/// shown (FUN_0027B5A8: not for race types 0..3, 10, 11, 15, 18 nor one-lap races; type 21 always) and from the
+/// second lap on: "Final Lap" (`LastLap`) when the shown lap reaches the race's laps; the best lap (`Best Lap:` +
+/// " %i:%02i:%02i") when it changes while the racer has not finished; neither for type 21. `lap_text`: the lap and
+/// best lap last shown.
+fn lap_messages(progress: &race::RaceProgress, lap_text: &mut (i32, f32), strings: &strings::Strings, clock: f32, splashes: &mut Vec<hud::SplashEvent>) {
+    let kind = progress.race_type;
+    let shown = kind == 21 || (!matches!(kind, 0..=3 | 10 | 11 | 15 | 18) && 1 < progress.laps);
+    if !shown {
+        return;
+    }
+    let laps = progress.laps;
+    let lap = if 0 < progress.racer.laps_left { laps - (progress.racer.laps_left - 1) } else { laps };
+    let (prev, prev_best) = *lap_text;
+    if 2 <= lap {
+        if lap == laps && lap != prev && kind != 21 {
+            splashes.push(hud::SplashEvent { index: 15, at: clock, text: strings.get("LastLap").to_owned() });
+        }
+        let best = progress.racer.best_lap;
+        if best != prev_best {
+            if progress.racer.finished.is_none() && kind != 21 {
+                let (m, s, h) = if 100.0 <= best / 60.0 { (99, 59, 99) } else { ((best / 60.0) as i32, best as i32 % 60, (best * 100.0) as i32 % 100) };
+                let text = format!("{} {}", strings.get("Best Lap:"), format!(" {m}:{s:02}:{h:02}"));
+                splashes.push(hud::SplashEvent { index: 15, at: clock, text });
+            }
+            lap_text.1 = best;
+        }
+        lap_text.0 = lap;
+    }
+}
+
 /// FUN_003F4D10's result splash for a local player's finish or time-out: (index, text), index 0 for none.
 fn finish_splash(strings: &strings::Strings, progress: &race::RaceProgress, won: bool, timeout: bool, place: i32) -> (u8, String) {
     if progress.race_type == 21 {
@@ -538,6 +568,7 @@ fn grid_offset(slot: usize, players: usize, heading: f32) -> Vec3 {
     Vec3::new(cos * across + sin * along, 0.0, -sin * across + cos * along)
 }
 
+/// `race_start`: a race's rewrite of reset point 0 (FUN_003D49D0: `PlayerPosDir`).
 /// `grid`: the player's (slot, local players) on FUN_003DC558's start grid around the point.
 #[allow(clippy::too_many_arguments)]
 fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: &str, shift: Option<f32>, index: usize, race_start: Option<&mc3_assets::reset::ResetPoint>, grid: (usize, usize)) -> Result<(f32, f32, f32, f32, Option<Vec3>)> {
@@ -707,6 +738,8 @@ struct Game {
     local_cam_index: Vec<usize>,
     /// Their HUDs' splash queues (each local player's HUD +0x50 splash manager, as `splashes`).
     local_splashes: Vec<Vec<hud::SplashEvent>>,
+    /// Their lap counters' last shown lap and best lap, as `lap_text`.
+    local_lap_text: Vec<(i32, f32)>,
     /// Their LOOKBACK state and the camera the reverse camera replaced, as `looking_back` / `saved_chase`.
     local_looking: Vec<(bool, Option<ChaseCamera>)>,
     looking_back: bool,
@@ -925,6 +958,7 @@ impl Game {
             local_cam_index: Vec::new(),
             local_looking: Vec::new(),
             local_splashes: Vec::new(),
+            local_lap_text: Vec::new(),
             looking_back: false,
             cam_index: 1,
             cam_blend: None,
@@ -1588,6 +1622,7 @@ impl Game {
             game.local_cam_index = vec![1; game.local_chase.len()];
             game.local_looking = (0..game.local_chase.len()).map(|_| (false, None)).collect();
             game.local_splashes = vec![Vec::new(); args.players.saturating_sub(1)];
+            game.local_lap_text = vec![(1, -1.0); args.players.saturating_sub(1)];
             // The race reset's kind-16 prepares, held until the racers exist.
             for a in std::mem::take(&mut game.racer_actions) {
                 racer_action(&mut game.opponents, a);
@@ -2596,30 +2631,14 @@ impl Game {
                     }
                 }
             }
-            // The lap counter's messages (FUN_0027C7A8 → draw FUN_0027B860, splash 15 `splash_hookman_wide`), only while
-            // it is shown (FUN_0027B5A8: not for race types 0..3, 10, 11, 15, 18 nor one-lap races; type 21 always) and
-            // from the second lap on: "Final Lap" (`LastLap`) when the shown lap reaches the race's laps; the best lap
-            // (`Best Lap:` + " %i:%02i:%02i") when it changes while the racer has not finished; neither for type 21.
-            let kind = progress.race_type;
-            let shown = kind == 21 || (!matches!(kind, 0..=3 | 10 | 11 | 15 | 18) && 1 < progress.laps);
-            if shown {
-                let laps = progress.laps;
-                let lap = if 0 < progress.racer.laps_left { laps - (progress.racer.laps_left - 1) } else { laps };
-                let (prev, prev_best) = self.lap_text;
-                if 2 <= lap {
-                    if lap == laps && lap != prev && kind != 21 {
-                        self.splashes.push(hud::SplashEvent { index: 15, at: self.clock, text: self.strings.get("LastLap").to_owned() });
-                    }
-                    let best = progress.racer.best_lap;
-                    if best != prev_best {
-                        if progress.racer.finished.is_none() && kind != 21 {
-                            let (m, s, h) = if 100.0 <= best / 60.0 { (99, 59, 99) } else { ((best / 60.0) as i32, best as i32 % 60, (best * 100.0) as i32 % 100) };
-                            let text = format!("{} {}", self.strings.get("Best Lap:"), format!(" {m}:{s:02}:{h:02}"));
-                            self.splashes.push(hud::SplashEvent { index: 15, at: self.clock, text });
-                        }
-                        self.lap_text.1 = best;
-                    }
-                    self.lap_text.0 = lap;
+            // The lap counter's messages (`lap_messages`).
+            lap_messages(progress, &mut self.lap_text, &self.strings, self.clock, &mut self.splashes);
+            // …and every other local player's lap counter on its own HUD (M-01).
+            for o in &self.opponents {
+                if let Some(slot) = o.local
+                    && let (Some(text), Some(q)) = (self.local_lap_text.get_mut(slot - 1), self.local_splashes.get_mut(slot - 1))
+                {
+                    lap_messages(&o.progress, text, &self.strings, self.clock, q);
                 }
             }
         }

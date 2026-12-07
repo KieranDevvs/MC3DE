@@ -2314,8 +2314,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       players (FUN_0027E7A8's other-player icons are not ported). Each local player's HUD has its own splash queue (FUN_003ED650
       queues the countdown on every local player's HUD +0x50; their time bonuses and result splashes go to their
       own), drawn in its viewport (hud.md "Splashes": centre at viewport x + w/2, y + h · Height, Height ≥ 0.272
-      with several players, images 50 lower with two). Open: the other players' lap-counter messages, splash
-      sounds and special ability, the
+      with several players, images 50 lower with two). Their lap-counter messages (Final Lap, Best Lap) too. Open:
+      the other players' splash sounds and special ability, the
       extra players' own cars from the front end (U-03); their abilities; the camera blend on their CAM_UP (2026-12-07: CAM_UP
       from their pad steps POV / chase1..4 as the player's does, but cuts; LOOKBACK looks back as the player's; their
       damage response, wreck and recovery run as the player's; each gets the finish mode on finishing or timing out
