@@ -158,7 +158,7 @@ car.SetAction(r =>
             var min = new System.Numerics.Vector3(float.MaxValue); var max = new System.Numerics.Vector3(float.MinValue);
             foreach (var v in m.Vertices) { min = System.Numerics.Vector3.Min(min, v.Position); max = System.Numerics.Vector3.Max(max, v.Position); }
             int lod = lods is null ? -1 : h < lods[1] ? 0 : h < lods[2] ? 1 : 2;
-            Console.WriteLine($"  0x{h:x5} lod{lod} mats {m.Materials.Count,2} verts {m.Vertices.Count,5}  min {min:F2}  max {max:F2}  {meshNames.GetValueOrDefault(h)}");
+            Console.WriteLine($"  0x{h:x5} lod{lod} mats {m.Materials.Count,2} verts {m.Vertices.Count,5}  min {min:F2}  max {max:F2}  {meshNames.GetValueOrDefault(h)}  shaders {string.Join(",", m.Materials.Select(x => x.ShaderIndex))}");
         }
     }
     if (pkg is not null) Console.WriteLine($"{pkg.Entries.Count(e => e.Name.EndsWith(".mesh.pck"))} part meshes");

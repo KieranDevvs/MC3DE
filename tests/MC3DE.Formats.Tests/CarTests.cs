@@ -66,6 +66,24 @@ public class CarTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// GU-12: `colored_glass` instances (shader class 0x0E) carry their own colour at +0x50..+0x5C, written as
+    /// `basecolor` by the class's draw setup FUN_003B73B8: the 350Z's taillight lens is translucent red, its other
+    /// glass dark.
+    /// </summary>
+    [GameFact]
+    public void Colored_glass_instances_carry_their_colour()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        var pkg = loader.Package("vp_350z_04.dat");
+        var data = pkg.Read(pkg.Entries.First(e => e.Name.EndsWith("/vp_350z_04.pck")));
+        var glass = CarDefinition.ReadGlassColours(data);
+        Assert.Equal([6, 23, 37], glass.Keys.Order());
+        Assert.Equal((127, 5, 5, 125, 0), glass[37]);
+        Assert.Equal((5, 5, 5, 100, 0), glass[23]);
+    }
+
+    /// <summary>
     /// GU-12: each car pack holds its own `vp_&lt;car&gt;_trim` texture (PSMT8, resident: the level slot's handle has
     /// no pack bits) plus `window` and `noalpha`, and every texture a shader binds is either one of these or a shared
     /// car texture on the disc.

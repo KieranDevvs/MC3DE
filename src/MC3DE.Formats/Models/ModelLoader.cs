@@ -435,10 +435,11 @@ public sealed class ModelLoader
         var shaders = CarDefinition.ReadShaders(data);
         var shaderTextures = CarDefinition.ReadShaderTableFull(data);
         var packTextures = CarDefinition.ReadPackTextures(data);
+        var glass = CarDefinition.ReadGlassColours(data);
         // A shader's named texture: the texture library's (the shared car textures such as taillights, grilles, fog
         // lights, carbon fibre: plain .tex files on the disc), else the car pack's own (`vp_<car>_trim`; FUN_002B6DC0),
         // else the template's preview colour: bindings naming `none`, only runtime slots, or the pack's flat white
-        // 8 × 8 masks `window` / `noalpha`, whose glass tint would come from the instance's mem 42 colour (GU-12).
+        // 8 × 8 masks `window` / `noalpha` outside `colored_glass` (whose instance colour tints the mask; GU-12).
         // Material key → the first passes of the templates that use it (RigLit).
         var keyPasses = new Dictionary<string, HashSet<(string? Program, string TexCombine, int R, int G, int B, int A)>>(StringComparer.OrdinalIgnoreCase);
         string? Note(string? key, MeshMaterial mat)
@@ -446,7 +447,10 @@ public sealed class ModelLoader
             if (key is null) return null;
             string template = mat.ShaderIndex < shaders.Count ? shaders[mat.ShaderIndex].Template : "unknown";
             if (!keyPasses.TryGetValue(key, out var set)) keyPasses[key] = set = [];
-            set.Add(TemplateFirstPass(template));
+            var first = TemplateFirstPass(template);
+            // colored_glass draws with its instance colour as `basecolor` (CarDefinition.ReadGlassColours).
+            if (key.Contains("#window@colored_glass#", StringComparison.Ordinal) && glass.TryGetValue(mat.ShaderIndex, out var gc)) (first.R, first.G, first.B, first.A) = (gc.R, gc.G, gc.B, gc.A);
+            set.Add(first);
             return key;
         }
         List<string?> Colours(Mesh m) => m.Materials.Select(mat => Note(ColourKey(mat), mat)).ToList();
@@ -457,7 +461,8 @@ public sealed class ModelLoader
             // key per template, so each keeps its own first pass (RigLit); the exporter writes the image once.
             string? PerTemplate(string key, Func<Texture?> load)
             {
-                string keyed = $"{key}@{template}";
+                // Glass instances differ by their own colour: one key per shader.
+                string keyed = glass.ContainsKey(mat.ShaderIndex) ? $"{key}@{template}#{mat.ShaderIndex}" : $"{key}@{template}";
                 if (!_slotTextures.ContainsKey(keyed))
                 {
                     if (!_slotTextures.TryGetValue(key, out var tex) && load() is { } loaded) _slotTextures[key] = tex = loaded;
@@ -471,7 +476,7 @@ public sealed class ModelLoader
                 && PerTemplate(texPath, () => LoadTexture(texPath)) is { } sharedKey)
                 return sharedKey;
             if (shaderTextures is not null && mat.ShaderIndex < shaderTextures.Count && shaderTextures[mat.ShaderIndex].Texture is { } own
-                && own is not ("window" or "noalpha") && packTextures.TryGetValue(own, out var pt))
+                && (own is not ("window" or "noalpha") || glass.ContainsKey(mat.ShaderIndex)) && packTextures.TryGetValue(own, out var pt))
                 return PerTemplate($"{definition.Name}#{own}", () => new Texture { Width = pt.Tex0.Width, Height = pt.Tex0.Height, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = CityTextures.DecodeRgba(data, pt) });
             var c = CarDefinition.PreviewColour(template);
             string key = $"colour:{template}";

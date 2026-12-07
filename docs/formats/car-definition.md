@@ -148,8 +148,11 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
   header the slot points at (indices swizzled as PSMCT32, CLUT after them). The binding fixup FUN_002B6DC0 asks the
   texture library for the name first (FUN_002B66F0), which only knows the shared car textures, so these resolve to
   the pack's own. `CarDefinition.ReadPackTextures`; `mc3de car <archive> <vp>.dat --textures <dir>` exports them.
-  The car loader binds the trim atlas; `window` (white, alpha 255) and `noalpha` (white, alpha 0) are flat masks
-  whose glass tint comes from an untraced instance colour, so they keep the preview colour. `none` makes the library
+  The car loader binds the trim atlas; `window` (white, alpha 255) and `noalpha` (white, alpha 0) are flat masks.
+  `colored_glass` instances (class 0x0E) tint `window` with their own colour, floats at +0x50..+0x5C written as
+  `basecolor` by FUN_003B73B8 (`CarDefinition.ReadGlassColours`; the 350Z's taillight lens is translucent red);
+  `car_window` (class 0x0D) takes `basecolor` from the registry's `tintR..A` (0.25, 0.285, 0.25, 0.5) over the
+  library's `none` texture. `none` makes the library
   return its texture DAT_0070E5FC (GU-12).
 - Player cars are mostly **colour-driven**: `carpaint` takes the paint colour and metal-flake/decal/env maps
   at runtime; the executable has colour parameters such as `trim_color_r/g/b/a`. The viewer colours each

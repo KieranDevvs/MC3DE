@@ -915,10 +915,20 @@ values below are interim placeholders that keep the engine runnable; each must b
       `vp_corvettez06_03`), `mc3de car … --textures <dir>` exports them, test `Car_packs_hold_their_trim_texture`.
       The shader table is now read for every car (its tag is matched in the pack's tag set: the `vp_d_*` cars and
       SL500/SL55 had fallen back to the by-order heuristic). A texture bound by several templates gets a material key
-      per template (so each keeps its first pass, R-13; the glTF writes the image once). Still a preview colour:
-      `window` and `noalpha` (flat white 8 × 8 PSMT4 masks, alpha 255 / 0, bound by `colored_glass` / `car_window`:
-      lit white × 2 by the traced first pass, so the lens tint must come from the shader instance's mem 42 colour,
-      which is not traced; binding them turned the 350Z's lamp lenses white), bindings naming `none` (the
+      per template (so each keeps its first pass, R-13; the glTF writes the image once). The glass colour is traced
+      (2026-12-07): `colored_glass` (shader class 0x0E, vtable 0x62F838) keeps its template call's colour as floats at
+      instance +0x50..+0x5C (argument / 2 / 255, FUN_003B7160), and its draw setup (vt+0x3C FUN_003B73B8) writes them
+      as state 8 (`basecolor`): r, g, b = (int)(f·255), a = ((int)(a·255) + 1) >> 1; its `window` texture is the
+      pack's flat white mask, so the lens is that colour × the rig (the 350Z's taillight lens (127, 5, 5, 125),
+      its headlight glass (5, 5, 5, 100)). `CarDefinition.ReadGlassColours`; the loader binds `window` for these
+      instances with a key per shader and their colour as the first pass's `basecolor` (test
+      `Colored_glass_instances_carry_their_colour`). The +0x40 light mode (1 headlight, 2 brakelight) raises the
+      rig ambient by the registry's `coloredglass_headlightval` / `_brakelightval` (default 0) when those lights
+      are on: not ported (the car light state is R-15 / V-xx). `car_window` (class 0x0D, vtable 0x62F7E0,
+      FUN_003C3DE8) sets `basecolor` from the car registry's `tintR..A` (class defaults 0.25, 0.285, 0.25, 0.5 in
+      every pack, FUN_003B7820 / FUN_003B7AE8) and binds the library's `none` texture (`car_window_blank_dmg` when
+      `WindowsBroken`), so it waits on `none`. Still a preview colour: `colored_glass` instances binding no named
+      texture, `car_window`, `noalpha`, bindings naming `none` (the
       library maps it to its texture DAT_0070E5FC, loaded by name through vt+0x0C FUN_003B5C50 → FUN_002B9B88 →
       FUN_002B7038; no `none.tex` is on the disc, so what that object holds is not traced) and materials whose only
       bindings are runtime slots other than the ported paint ones (`__envmap__`, `__static_envmap__` →

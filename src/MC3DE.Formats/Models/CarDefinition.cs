@@ -502,6 +502,42 @@ public static class CarDefinition
         return null;
     }
 
+    /// <summary>
+    /// The `colored_glass` instances' own colour, by shader-table index: shader class 0x0E (vtable 0x62F838) keeps
+    /// the template call's colour arguments as floats at +0x50..+0x5C (value / 2 / 255, FUN_003B7160) and its draw
+    /// setup (vt+0x3C, FUN_003B73B8) writes them as state 8 (`basecolor`, 0x70000080): r, g, b = (int)(f · 255),
+    /// alpha = ((int)(a · 255) + 1) &gt;&gt; 1. Returned as the template-style `basecolor` bytes (R, G, B, A = (int)(f · 255))
+    /// with the light mode at +0x40 (0 none, 1 headlight, 2 brakelight: the ambient is raised by
+    /// `coloredglass_headlightval` / `_brakelightval` while those lights are on). E.g. the 350Z's taillight lens
+    /// (shader 37) is (127, 5, 5, 125): translucent red.
+    /// </summary>
+    public static IReadOnlyDictionary<int, (int R, int G, int B, int A, int Mode)> ReadGlassColours(byte[] data)
+    {
+        var result = new Dictionary<int, (int, int, int, int, int)>();
+        if (data.Length < 0x100) return result;
+        uint baseAddr = U32(data, 0);
+        bool Valid(uint p) => p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length - 4;
+        int Reb(uint p) => (int)(p - baseAddr + 0x80);
+        for (int o = 0x80; o + 0x10 <= data.Length; o += 16)
+        {
+            if (!Vehicles.VehicleAudio.TagDeltas.Any(dl => U32(data, o) == ShaderTableVtable + dl) || !Valid(U32(data, o + 4))) continue;
+            int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(o + 8));
+            int table = Reb(U32(data, o + 4));
+            if (count is < 1 or > 256 || table + count * 4 > data.Length) continue;
+            for (int i = 0; i < count; i++)
+            {
+                uint p = U32(data, table + i * 4);
+                if (!Valid(p)) continue;
+                int obj = Reb(p);
+                if (obj + 0x60 > data.Length || data[obj + 4] != 0x0E) continue;
+                int B(int k) => (int)(BitConverter.ToSingle(data, obj + 0x50 + 4 * k) * 255f) & 0xFF;
+                result[i] = (B(0), B(1), B(2), B(3), (int)U32(data, obj + 0x40));
+            }
+            return result;
+        }
+        return result;
+    }
+
     /// <summary>Tag of the car pack's own texture objects (the city texture class, tag 0x007A2320 there).</summary>
     public const uint TextureObjectTag = 0x007A14A0;
 
