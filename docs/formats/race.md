@@ -657,7 +657,10 @@ heading and stores the tangent's rate). From then on FUN_0022E8F0 drives it as a
 +0x15A clear, else FUN_00226C28 holds it (speed 0); FUN_0022EA50 takes a car with +0xD0 ≠ 1 out once it is outside
 every view's circle 2 (circle 1 with +0x15A). The lane-change decision FUN_0021D268 also runs on them (FUN_0021C240's
 second call, over this list with its own round-robin cursor; only cars on a road edge, +0x108, qualify). Ported in
-`CityTraffic` (`Scripted`, `hand_over`, the first step's hold `LaneChange::hold`, `scripted_lane_decisions`, GU-72); the per-car speed offset +0xC8 is interim (GU-72).
+`CityTraffic` (`Scripted`, `hand_over`, the first step's hold `LaneChange::hold`, `scripted_lane_decisions`, GU-72); the per-car speed offset +0xC8 comes from the
+array's growth (FUN_00219A38 at the race start, FUN_0021A678: when full it is rebuilt 8 larger, each new slot's
+constructor FUN_002234A8 drawing +0xC8 from the shared seed, the old slots copied over by FUN_005BA658), with the
+seed's state interim (GU-72).
 
 ## Triggers (`NumTriggers` / `NumTimerTriggers`, traced 2026-12-07)
 

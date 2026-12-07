@@ -622,11 +622,27 @@ impl CityTraffic {
             .ok()
             .and_then(|b| mc3_assets::traffic::packed_pools(&b).ok())
             .unwrap_or_default();
-        for a in ambients {
+        // The registration draws come first (the game takes them at the race parse, FUN_0021B1C8), then the car
+        // array's growth draws at the race start (FUN_0021A678 → FUN_00219A38).
+        let registered: Vec<_> = ambients
+            .iter()
+            .map(|a| {
+                let mut a = a.clone();
+                a.vehicle = registered_vehicle(&self.density, &a.vehicle, a.register, &mut Lcg::default());
+                a
+            })
+            .collect();
+        // FUN_00219A38: when the array is full it is rebuilt 8 larger, every new slot from FUN_002234A8 (one draw each
+        // for +0xC8) and the old slots copied over theirs (FUN_005BA658 copies +0xC8).
+        let mut offsets: Vec<f32> = Vec::new();
+        for (added, a) in registered.iter().enumerate() {
+            if added == offsets.len() {
+                let mut grown: Vec<f32> = (0..offsets.len() + 8).map(|_| Lcg::default().next01()).collect();
+                grown[..added].copy_from_slice(&offsets);
+                offsets = grown;
+            }
+            let offset = offsets[added];
             self.ambient_slots.push(None);
-            let mut a = a.clone();
-            a.vehicle = registered_vehicle(&self.density, &a.vehicle, a.register, &mut Lcg::default());
-            let a = &a;
             let pool = match self.models.iter().position(|m| m.name.eq_ignore_ascii_case(&a.vehicle)) {
                 Some(p) => p,
                 None => {
@@ -637,10 +653,7 @@ impl CityTraffic {
                 }
             };
             let m = &mut self.models[pool];
-            // The second array's slots come from the same constructor (FUN_002234A8, grown 8 at a time by
-            // FUN_00219A38), which draws +0xC8 from the shared seed; the seed's state at the race start is not
-            // tracked, so the per-car speed offset is its mean 0.5 (± 0 m/s; GU-72).
-            let car = Car { active: true, pool, offset: 0.5, scripted: true, ..Default::default() };
+            let car = Car { active: true, pool, offset, scripted: true, ..Default::default() };
             m.scripted.push(self.scripted.len());
             let copy = m.template.clone();
             m.scene.instances.extend(copy);

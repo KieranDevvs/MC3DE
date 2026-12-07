@@ -761,9 +761,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_002261F0, the path speed FUN_002258F0 and the obstacle braking, at any level (FUN_0022E8F0). The hand-over to the road
       traffic at the path's end is ported too (state 7 → 8, FUN_002305A0 / FUN_002243A8 / FUN_0022A338, then the pool
       cars' road drive with the first update's hold, +0x100 = 0, FUN_00226C28's hold and FUN_0022EA50's removal;
-      2026-12-07). Interim: the handed-over car's
-      speed offset +0xC8 is 0.5 (the second array's constructor FUN_002234A8 draws it from the shared seed, whose state
-      at the race start is not tracked). The lane-change decision runs on the handed-over cars too (FUN_0021C240's
+      2026-12-07). The handed-over car's speed offset
+      +0xC8 is drawn as the game draws it (FUN_00219A38 rebuilds the array 8 larger when full, FUN_002234A8 drawing
+      once per new slot from the shared seed and FUN_005BA658 copying the old slots' values; 2026-12-07); interim: the
+      shared seed's state at the race start, and the draws other code takes between the race parse and the race start
+      (FUN_0021A510's pools, FUN_00224230), are not the game's. The lane-change decision runs on the handed-over cars too (FUN_0021C240's
       second call over the scripted list, its own cursor; `scripted_lane_decisions`, 2026-12-07). The two registration integers pick the vehicle from the
       density list's `Large` / `Small` ranges (FUN_0021B1C8, `traffic::registered_vehicle`, 2026-12-07; interim: the
       draws are taken when the engine adds the records, after the pool cars' constructor draws, where the game draws
