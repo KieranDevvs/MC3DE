@@ -190,6 +190,12 @@ impl MixEvent {
         }
     }
 
+    /// FUN_0020A1E0 (through FUN_00206910): off at once (state 2, +8 = 0).
+    pub fn reset(&mut self) {
+        self.state = 2;
+        self.time = 0.0;
+    }
+
     /// FUN_0020A200 (through FUN_002068D8, only in state 0): ramp out from time 0, the out curves' flags cleared.
     pub fn stop(&mut self) {
         if self.state == 0 {

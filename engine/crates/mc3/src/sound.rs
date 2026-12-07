@@ -966,12 +966,34 @@ fn step_index(index: i32, n: i32, forward: bool) -> i32 {
     }
 }
 
-/// Background-loaded music: the cruise playlist of the default music channel (5, "All_Cities", DAT_006144D0),
-/// `tune/audio/playlist/city/<city 0>/music/<city 0>.play` with city 0 = sd (FUN_001AC848); every city's folder
+/// The music channels (DAT_006144D8 table; `CM_Music_Channel_<name>`) and their list file prefixes under
+/// `tune/audio/playlist/city/sd/music/` (FUN_001AC848; channel 5 uses the city name, `sd`).
+pub const MUSIC_CHANNELS: [(&str, &str); 6] = [("Rap", "rap"), ("Pop", "pop"), ("Techno", "techno"), ("Drum", "drums_bass"), ("Dance", "dance_hall"), ("All_Cities", "sd")];
+
+/// FUN_001AC848's three lists of channel `ch`: race (+0x20), race over (+0x28), race over lost (+0x30).
+pub fn channel_lists(ch: usize) -> [String; 3] {
+    let p = MUSIC_CHANNELS[ch.min(5)].1;
+    if ch >= 5 {
+        [p.to_string(), format!("{p}_raceover_music"), format!("{p}_raceover_lose_music")]
+    } else {
+        [format!("{p}_race_music"), format!("{p}_raceover_music"), format!("{p}_raceover_lose_music")]
+    }
+}
+
+/// Background-loaded music: the race list of the selected music channel (DAT_006144D0, 5 "All_Cities" by default),
+/// `tune/audio/playlist/city/<city 0>/music/<list>.play` with city 0 = sd (FUN_001AC848); every city's folder
 /// holds the same lists. Songs are `music\<genre>\<name>` → `streams/music/<genre>/<name>.rstm`.
 struct Music {
     root: PathBuf,
+    /// The current list (+0x18).
     playlist: Playlist,
+    /// The channel's race list (+0x20[ch]), kept for the session reset FUN_001AD2A0.
+    race: Playlist,
+    /// The channel's race-over lists (+0x28[ch] won, +0x30[ch] lost) and `transitions` (+0x38).
+    over: [Playlist; 2],
+    transitions: Playlist,
+    /// +7: set by the race-over handler; song starts then show no title.
+    quiet: bool,
     rand: GameRand,
     current: Option<VoiceId>,
     loading: Option<Receiver<Result<Sound>>>,
@@ -1006,13 +1028,20 @@ pub fn title_id(song: Option<&str>) -> String {
 }
 
 impl Music {
-    fn new(root: &Path) -> Music {
-        let path = root.join("tune").join("playlist").join("city").join("sd").join("music").join("sd.play");
-        let playlist = std::fs::read_to_string(&path).map(|t| Playlist::parse(&t)).unwrap_or_else(|_| Playlist::parse(""));
-        log::info!("music: {} songs in {}", playlist.songs.len(), path.display());
+    fn new(root: &Path, channel: usize) -> Music {
+        let dir = root.join("tune").join("playlist").join("city").join("sd").join("music");
+        let read = |path: PathBuf| {
+            let l = std::fs::read_to_string(&path).map(|t| Playlist::parse(&t)).unwrap_or_else(|_| Playlist::parse(""));
+            log::info!("music: {} songs in {}", l.songs.len(), path.display());
+            l
+        };
+        let [race, won, lost] = channel_lists(channel).map(|n| read(dir.join(format!("{n}.play"))));
+        let playlist = race.clone();
+        let over = [won, lost];
+        let transitions = read(root.join("tune").join("playlist").join("transitions.play"));
         // GU-05: the game's rand() is shared by other systems; music draws from its own copy, seeded with the
         // value FUN_0041D5A4 resets the game's seed to.
-        Music { root: root.to_path_buf(), playlist, rand: GameRand::shared(), current: None, loading: None, enabled: true, title: String::new(), index: 0, guard: 0.0, titles: Vec::new() }
+        Music { root: root.to_path_buf(), playlist, race, over, transitions, quiet: false, rand: GameRand::shared(), current: None, loading: None, enabled: true, title: String::new(), index: 0, guard: 0.0, titles: Vec::new() }
     }
 
     fn song_path(&self, song: &str) -> PathBuf {
@@ -1045,9 +1074,31 @@ impl Music {
             }
         }
         let Some(path) = path else { return };
-        // FUN_001AD628 then FUN_001ADA78 (manager +7 clear: it is set only by the race-over handler FUN_001AD350).
-        self.titles.push(title_id(self.playlist.songs.get(self.index as usize).map(String::as_str)));
+        // FUN_001AD628 then FUN_001ADA78, unless +7 (set by the race-over handler FUN_001AD350).
+        if !self.quiet {
+            self.titles.push(title_id(self.playlist.songs.get(self.index as usize).map(String::as_str)));
+        }
         self.load(path);
+    }
+
+    /// FUN_001AD350 (audio event 10): unless +0x14 is −1, +0x10 = 1, +0xC = 0, +7 = 1 (no more titles), the list
+    /// becomes `transitions` (+0x38) and FUN_001AD628 plays a stinger from it at once; then the list becomes the
+    /// channel's race-over list, won (+0x28) when the local player's place (FUN_001A4DC8) is 1, else lost (+0x30),
+    /// which FUN_001AD628 picks from when the stinger ends.
+    fn race_over(&mut self, audio: &Audio, won: bool) {
+        if self.index == -1 {
+            return;
+        }
+        self.quiet = true;
+        let [w, l] = &self.over;
+        let next = if won { w.clone() } else { l.clone() };
+        self.playlist = self.transitions.clone();
+        // FUN_001AD628 plays only once the 0.33 s step guard has run out.
+        if self.guard <= 0.0 {
+            self.loading = None;
+            self.next(audio);
+        }
+        self.playlist = next;
     }
 
     /// MUSIC_UP (event 35, FUN_001AD438) / MUSIC_DOWN (event 34, FUN_001AD520), both with their third argument 1: unless
@@ -1310,7 +1361,7 @@ pub struct GameAudio {
     sst_last: f32,
     ability_on: bool,
     /// The sound manager's mix events +0x48 / +0x4C / +0x50 / +0x54 (`InTheZone`, `Agro`, `Roar` indexed by ability,
-    /// then `PreRace`).
+    /// then `PreRace`, `PostRace`).
     mix_events: Vec<crate::audio_mix::MixEvent>,
     /// The mix groups' last applied (volume, pitch).
     mix_state: [(f32, f32); 14],
@@ -1548,10 +1599,10 @@ impl GameAudio {
         // The siren (FUN_00209A80 / FUN_0044F0F0): starts off; volume +0x04, distances +0x18 / +0x1C.
         let siren = loaded.as_ref().and_then(|(_, va)| va.siren.clone()).map(|s| (s, banks.tones(engine_sound::SIREN_SAMPLE, "Sirens_Helicopt"), false));
         let engine = loaded.map(|(e, _)| e);
-        let music = Music::new(root);
+        let music = Music::new(root, 5);
         let speech = Speech::new(root, city);
         // The manager's events (FUN_00205EE0 → FUN_00209D30 → FUN_0020A618: `tune/audio/mix/<name>.audeventdata`).
-        let mix_events = ["InTheZone", "Agro", "Roar", "PreRace"]
+        let mix_events = ["InTheZone", "Agro", "Roar", "PreRace", "PostRace"]
             .iter()
             .map(|n| {
                 let path = root.join("tune").join("mix").join(format!("{}.audeventdata", n.to_lowercase()));
@@ -1571,6 +1622,43 @@ impl GameAudio {
     pub fn set_pre_race(&mut self, on: bool) {
         if let Some(e) = self.mix_events.get_mut(3) {
             if on { e.start() } else { e.stop() }
+        }
+    }
+
+    /// The music channel (DAT_006144D0, the options spinner FUN_001AD8E8; 5 `All_Cities` by default): the manager's
+    /// lists are reloaded for it and, as FUN_001AD8E8 does (FUN_00205A78(mgr, 0, 0)), the playing song stops; the
+    /// update then picks from the new race list.
+    pub fn set_music_channel(&mut self, channel: usize) {
+        let root = self.music.root.clone();
+        if let Some(v) = self.music.current.take() {
+            self.audio.stop(v);
+        }
+        let enabled = self.music.enabled;
+        self.music = Music::new(&root, channel);
+        self.music.enabled = enabled;
+    }
+
+    /// FUN_001A43E8 → FUN_001AD2A0, the music manager's session reset at a race (re)load: the song on channel 0
+    /// stops (FUN_00205A78), a running `PostRace` (event 4) goes off at once (FUN_00206940 / FUN_00206910), the
+    /// list is the channel's race list again and +0xC, +7, +8, +0x10 are cleared.
+    pub fn music_race_start(&mut self) {
+        if let Some(v) = self.music.current.take() {
+            self.audio.stop(v);
+        }
+        self.music.loading = None;
+        if let Some(e) = self.mix_events.get_mut(4).filter(|e| e.state <= 1) {
+            e.reset();
+        }
+        self.music.playlist = self.music.race.clone();
+        self.music.quiet = false;
+    }
+
+    /// Audio event 10 (FUN_004A7B60 → FUN_001AD350): the race-over stinger and list, and `PostRace` (event 4,
+    /// FUN_00206880) starts.
+    pub fn race_over(&mut self, won: bool) {
+        self.music.race_over(&self.audio, won);
+        if let Some(e) = self.mix_events.get_mut(4) {
+            e.start();
         }
     }
 
@@ -2100,6 +2188,13 @@ mod tests {
         // Forward slashes: the first becomes `_`, the text is cut at the second.
         assert_eq!(title_id(Some("music/Techno/AztecMystic_Aguila")), "music_Techno");
         assert_eq!(title_id(None), "music_Off");
+    }
+
+    #[test]
+    fn music_channels_name_their_lists() {
+        assert_eq!(channel_lists(5), ["sd".to_string(), "sd_raceover_music".into(), "sd_raceover_lose_music".into()]);
+        assert_eq!(channel_lists(3)[0], "drums_bass_race_music");
+        assert_eq!(channel_lists(4)[2], "dance_hall_raceover_lose_music");
     }
 
     #[test]

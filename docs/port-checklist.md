@@ -66,7 +66,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       (relative velocity before the Rapier step, impulses after it). The audImpact fade scale +0x34 is 0 (only the
       constructor writes it, 0x44E108), as ported. (4) The callback's other branches belong to their items: damage
       F-17 (ported in `Car::collide`), crew speech A-07, rumble I-04, sparks R-18.
-- [ ] GU-05 Music: songs now come from the default channel's cruise playlist (`sd.play`, 113 songs) with the game's
+- [x] GU-05 Music: songs now come from the default channel's cruise playlist (`sd.play`, 113 songs) with the game's
       pick rule and the Music group level from `volumegroup.mix` (0.64). The engine's mixer master is now 1.0 (GU-13: the SPU2 masters are
       at full scale). The game's options are SFX / Voice / Music / Player Vehicle floats 0..1 at
       SFX DAT_006E066C, Voice 0670, Music 0674, Player Vehicle 0678
@@ -76,10 +76,20 @@ values below are interim placeholders that keep the engine runnable; each must b
       overrides FUN_004B9820 / FUN_004B9918. Each sound's volume getter FUN_00208678 multiplies by
       option[category] (the copy at 0x6F2CC0 made by FUN_004BBE80); FUN_00205EE0 gives "Player Car" / "Player Car
       Impact" category 3, "Speech" 1, "Music" 2, and the rest 0. The engine applies the defaults: player-car sounds
-      × 0.6, music × 1.0. SFX has no engine consumer yet; music draws from the shared `rand()` seed, GU-35). Still interim: no
-      channel selection (the default channel 5 is used; its race list `<city>` is the one the port plays, audio.md
-      "Situations"), and no race-over switch (transitions stinger, then the won / lost race-over list, `PostRace`):
-      its audio event 10 comes from the results screen FUN_004A7B60, which is not ported
+      × 0.6, music × 1.0. SFX has no engine consumer yet; music draws from the shared `rand()` seed, GU-35). Resolved
+      2026-12-07: the channel DAT_006144D0 (static 5) is changed only by the options spinner FUN_001AD8E8 (from the
+      widget callback FUN_00384338, vtable 0x65B50C), which wraps it over the six channels, stops the song and takes
+      the channel's race list; DAT_006144CC is only ever written 0 (0x1AD928 / 0x1AD940), so the random pick always
+      applies. Ported as the `music_channel` setting (`--music-channel`; the menu itself is S-04). The race-over
+      switch: audio event 10 is sent by the race object's update FUN_004A7B60 (offline branch), once (+0xF0), when
+      the race state is 8 and the pause request flag +0x21E (FUN_003DE348; set by FUN_003458B0) is clear, so it
+      needs no results screen; FUN_001AD350 then plays a `transitions` stinger, takes the won / lost race-over list
+      by the place FUN_001A4DC8 (racers with time ≤ the player's, unfinished 999999; `race::finish_place`), sets +7
+      (no more titles) and starts `PostRace` (event 4); the session reset FUN_001A43E8 → FUN_001AD2A0 at each race
+      load stops the song, turns `PostRace` off at once (FUN_0020A1E0) and restores the race list. Ported
+      (`GameAudio::race_over`, `music_race_start`); checked live: the Rap channel loads its 29-song list and plays.
+      The race-over path is covered by unit tests only (no scripted race finish). The channel's persistence belongs
+      to the profile (S-01)
 - [x] GU-06 Vehicle handling: the game's car simulation (carsim) now drives cars that have a physics tune: input step,
       wheel probes, suspension, bristle tyres, drivetrain with limited slip, engine/clutch/shifts, automatic gearbox,
       aero, and the body's own velocity step (implicit suspension damping FUN_0057AA18 → FUN_00579E10 including
@@ -1607,7 +1617,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       factors are traced and ported, `mc3::audio_mix`, audio.md "Mix events"; the mixer now has the 14 groups and
       the ability events run (player car 2, impacts 11, HUD 6, music 0) and `PreRace` runs with the opponents
       (held before the start → on, racing → off); open: the other five events, whose
-      triggers are traced but live in unported systems (PostRace: the results screen; Frontend /
+      triggers are traced but live in unported systems (PostRace is now ported with the race-over music, GU-05; Frontend /
       Garage: the front end; Speech; Explosion: the wreck; audio.md "Event slots"), and the remaining groups' sounds)
 
 ## 7. Engine — input and controls (`I`)

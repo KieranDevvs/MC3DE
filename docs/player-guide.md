@@ -115,6 +115,7 @@ reset. Command-line options override it.
 | `pad_scheme` | `a` | PS2 control scheme for gamepads: `a`, `b` or `c` |
 | `steering_sensitivity` | 0 | The game's Steering Sensitivity option, −10 – 10 |
 | `language` | `en` | Text language: `en`, `es`, `fr`, `de` or `it` (`--language`) |
+| `music_channel` | `All_Cities` | Music channel: `Rap`, `Pop`, `Techno`, `Drum`, `Dance` or `All_Cities` (`--music-channel`) |
 | `hud_aspect` | `4:3` | HUD, pause and loading screens on wide or tall windows: `4:3` keeps their PS2 shape, centred; `stretch` fills the window like the PS2's 16:9 mode (`--hud-aspect`) |
 
 ## 4. Troubleshooting

@@ -59,6 +59,9 @@ pub struct Settings {
     /// table 0x616070 (FUN_002BDCB8) for slots 0..4. It picks the string tables, the movies' `lang` and the
     /// localised images. L-01.
     pub language: String,
+    /// The music channel (DAT_006144D0, the options spinner FUN_001AD8E8; `CM_Music_Channel_<name>`): "Rap", "Pop",
+    /// "Techno", "Drum", "Dance" or "All_Cities" (the game's default, 5). GU-05.
+    pub music_channel: String,
 }
 
 impl Default for Settings {
@@ -82,6 +85,7 @@ impl Default for Settings {
             key_bindings: Default::default(),
             hud_aspect: "4:3".into(),
             language: "en".into(),
+            music_channel: "All_Cities".into(),
         }
     }
 }
@@ -142,7 +146,6 @@ impl Settings {
         self
     }
 
-    /// The MSAA sample count to use: 4 for any value above 1, else 1.
     /// The language code, checked against the PAL game's five text languages (slots 0..4 of 0x616070; `pt` reads
     /// the Japanese block and Japanese has no font on the PAL disc, L-02); anything else is English.
     pub fn lang(&self) -> &'static str {
@@ -159,6 +162,16 @@ impl Settings {
         }
     }
 
+    /// The music channel's index in the DAT_006144D8 table (case ignored); anything else is 5, `All_Cities`.
+    pub fn music_channel_index(&self) -> usize {
+        let name = self.music_channel.to_ascii_lowercase();
+        crate::sound::MUSIC_CHANNELS.iter().position(|(n, _)| n.to_ascii_lowercase() == name).unwrap_or_else(|| {
+            log::warn!("settings: music_channel {:?} is not one of Rap, Pop, Techno, Drum, Dance, All_Cities; using All_Cities", self.music_channel);
+            5
+        })
+    }
+
+    /// The MSAA sample count to use: 4 for any value above 1, else 1.
     pub fn msaa_samples(&self) -> u32 {
         if self.msaa > 1 { 4 } else { 1 }
     }

@@ -557,11 +557,11 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
 - **Event slots and triggers** (FUN_00206880 start / FUN_002068D8 stop by index): 0 `InTheZone`, 1 `Agro`, 2 `Roar`
   (the ability meter); 3 `PreRace` (FUN_002D0170(x, on), which also sets DAT_0061624C: on from FUN_004031D0, off
   from FUN_00403450, both called per opponent racer by the opponent AI FUN_00402248); 4 `PostRace` (started by the
-  music manager's race-over handler FUN_001AD350 on audio event 10, sent from the results code FUN_004A7B60; it also
+  music manager's race-over handler FUN_001AD350 on audio event 10, sent from the race update FUN_004A7B60; it also
   switches to the race-over playlist, won +0x28 / lost +0x30, and nothing stops the event); 5 `Frontend` (0x1A6024,
   0x207928 / 0x2079D4); 6 `Garage` (0x207768 / 0x2078B8, 0x3256C0 / 0x325900); 7 `Speech` (the speech code 0x1B8974..
   0x1BAB98, stopped at 0x1B9BA0); 8 `Explosion` (0x5166C8 / 0x5166F0, player code). PreRace is ported with the
-  opponents; the rest wait on the results UI, the front end, speech and the wreck.
+  opponents, PostRace with the race-over music (GU-05); the rest wait on the front end, speech and the wreck.
 
 ## Music channels and playlists (F-105, FUN_001AC848 and neighbours)
 
@@ -581,7 +581,12 @@ lists):
 (all under `tune/audio/playlist/city/<city>/music/`); plus `transitions` (stingers), and single lists `garage`,
 `frontend` and `raceeditor` for the current city (FUN_001ADC58 / FUN_001ADD88). The selected channel is
 DAT_006144D0, **5 (`All_Cities`) by default**; its names in the string table are `CM_Music_Channel_<name>`;
-DAT_006144CC = 1 turns music off (`music_Off`).
+the options spinner FUN_001AD8E8 (widget callback FUN_00384338) adds ±1, wrapping over the six channels, stops the
+song (FUN_00205A78(mgr, 0, 0)) and takes the channel's race list. DAT_006144CC is only ever written 0 (0x1AD928 /
+0x1AD940): the manager update FUN_001ADEC8 would step in list order (FUN_001AD438) for values 1 / 2, so the random pick
+always applies. The session reset FUN_001A43E8 (clears manager +4 / +5 / +6) calls FUN_001AD2A0: the song stops,
+`PostRace` goes off at once if running (FUN_00206940 / FUN_00206910 → FUN_0020A1E0: state 2, time 0), +0x18 = the race
+list (+0x1C instead while +4 or +5), and +0xC, +7, +8, +0x10 = 0.
 
 Situations (the music manager's audio events, FUN_001A4AD8 jump table 0x6382B0, events 0..35): 0 → FUN_001ADC58 (the
 `garage` list, +5), 1 / 3 → FUN_001ADD38 / FUN_001ADE80 (music off the menu lists, +0x18 = 0), 2 → FUN_001ADD88(0)
@@ -595,10 +600,12 @@ FUN_001AD628 picks the next at random (the rule below) and stores its index, unl
 +0x18 = +0x20[channel], the race list: for the default channel 5 that is `<city>` (`sd.play`), which is what plays while
 cruising too. Race over (FUN_001AD350): +0x18 = +0x38 (`transitions.play`, 8 stingers) and FUN_001AD628 plays one of
 them at once; then +0x18 = +0x28[channel] when the local player's place from FUN_001A4DC8 is 1 (the racers ranked by
-finish time, unfinished or arrested 999999), else +0x30[channel]; and the `PostRace` mix event (4) starts. Event 10
-comes from the results screen FUN_004A7B60 (vtable entry 0x63390C), once (+0xF0), while the race state is 8 and its
-UI object (DAT_00617ADC +0xC → +0xC) +0x21E is clear (FUN_003DE348; set by the UI code 0x345DDC..), so it waits on
-the results UI.
+finish time, unfinished or arrested 999999), else +0x30[channel]; and the `PostRace` mix event (4) starts. FUN_001AD350 also sets +7, so later song starts show
+no title. Event 10 comes from the race object's update FUN_004A7B60 (vtable entry 0x63390C, offline branch), once
+(+0xF0), while the race state is 8 and the pause object's (DAT_00617ADC +0xC → +0xC) request flag +0x21E is clear
+(FUN_003DE348; FUN_003458B0, the pause request, sets it), together with the race-over panel. Place (FUN_001A4DC8):
+each racer's time is its finish time, or 999999 when unfinished or out (+1); its place is the count of racers, itself
+included, whose time is not above its own; the local players' best place counts. Ported (GU-05).
 
 Song pick (playlist object, vtable 0x6247B0; FUN_00209430 → FUN_00209270): with n songs and the last index at +0x08:
 n = 0 or 1 → 0; n = 2 → the other one; n < 32 → a random song whose bit is set in the unplayed mask (+0x0C, refilled

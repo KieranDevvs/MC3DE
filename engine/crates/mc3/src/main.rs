@@ -241,6 +241,7 @@ fn parse_args() -> Result<Args> {
             "--fxaa" => out.settings.fxaa = true,
             "--hud-aspect" => out.settings.hud_aspect = value()?,
             "--language" => out.settings.language = value()?,
+            "--music-channel" => out.settings.music_channel = value()?,
             "--overlay" => out.overlay = true,
             "--bench" => out.bench = value()?.parse()?,
             "--movie" => out.movies.extend(value()?.split(',').map(|m| m.trim().to_string()).filter(|m| !m.is_empty())),
@@ -553,6 +554,8 @@ struct Game {
     frenzy_prev: Option<Vec3>,
     /// The opponents' last `PreRace` call this frame (FUN_002D0170 from FUN_004031D0 / FUN_00403450), for the sound.
     pre_race_audio: Option<bool>,
+    /// The race object's +0xF0: audio event 10 (the race-over music) has been sent.
+    race_over_music: bool,
     /// The live places (racer +0x10, FUN_003DBD20): the player first, then the opponents.
     places: Vec<i32>,
     /// The HUD splashes queued this race (FUN_00296758 indices into the splash manager's list) and the game clock
@@ -727,6 +730,7 @@ impl Game {
             autocross: None,
             frenzy_prev: None,
             pre_race_audio: None,
+            race_over_music: false,
             places: Vec::new(),
             splashes: Vec::new(),
             lap_text: (1, -1.0),
@@ -3900,6 +3904,18 @@ impl App {
             if let Some(on) = self.game.pre_race_audio.take() {
                 sound.set_pre_race(on);
             }
+            // FUN_004A7B60 (offline): once the race state is 8 and the pause menu is not being opened (FUN_003DE348:
+            // its +0x21E, set by the pause request FUN_003458B0), audio event 10 goes out once (+0xF0). Won: the
+            // local player's place by finish time is 1 (FUN_001A4DC8).
+            if !self.game.race_over_music && self.pause.is_none() {
+                if let Some((p, c)) = &self.game.race {
+                    if c.state as i32 == 8 {
+                        self.game.race_over_music = true;
+                        let others: Vec<Option<f32>> = self.game.opponents.iter().filter(|o| !o.cop).map(|o| o.progress.racer.finished).collect();
+                        sound.race_over(race::finish_place(p.racer.finished, &others) == 1);
+                    }
+                }
+            }
             // The splash sounds: the HUD sound table DAT_006B50C0 entries 59 / 60 (`tune/audio/common.txt`
             // `kAudSfx_TimeCountdown` HUD_COUNTDOWN for 3 / 2 / 1, `kAudSfx_TimeGo` HUD_COUNTDOWN_GO for GO) in the HUD
             // bank, `Hud_MC3` (FUN_00207248; `Hud_MC3_LM` with DAT_00619B10 +0x108 set).
@@ -4063,6 +4079,10 @@ impl App {
                 if let Some(game) = self.loading.take().and_then(|l| l.loaded) {
                     log::info!("loading screen done: game starts");
                     self.game = game;
+                    // FUN_001A43E8: the audio session reset of the (re)loaded race.
+                    if let Some(s) = &mut self.sound {
+                        s.music_race_start();
+                    }
                     self.game.upload(&mut g.renderer, &g.device, &g.queue);
                     g.hud = load_hud(&mut g.ui, &g.device, &g.queue, &self.game, &self.args.settings);
                     self.last = Instant::now();
@@ -4802,6 +4822,8 @@ fn main() -> Result<()> {
         let audio = sound::GameAudio::new(&root, args.car.as_deref(), city.as_deref());
         let st = &args.settings;
         audio.set_user_volumes(st.volume_master, st.volume_music, st.volume_effects);
+        let mut audio = audio;
+        audio.set_music_channel(st.music_channel_index());
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(1);
         if args.movies.is_empty() {
             audio.play_loadscreen(&root, &mut sound::GameRand::new(seed));

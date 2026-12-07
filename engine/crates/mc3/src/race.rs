@@ -162,6 +162,14 @@ impl RankEntry {
     }
 }
 
+/// FUN_001A4DC8's place of a racer: its time is the finish time, or 999999 when unfinished (or out, +1); the place
+/// is the number of racers, itself included, whose time is not above its own.
+pub fn finish_place(me: Option<f32>, others: &[Option<f32>]) -> usize {
+    let t = |f: Option<f32>| f.unwrap_or(999999.0);
+    let mine = t(me);
+    1 + others.iter().filter(|&&o| t(o) <= mine).count()
+}
+
 /// FUN_003DBD20, the live place (racer +0x10) for the race types that are not team / score races (FUN_004B9F28:
 /// 10..15, 18, 20 compare the team score +0x40 instead, not ported): every racer starts at 1 and for each pair (a
 /// listed before b) the one behind gets +1. Behind: a racer out (+1) before anything else; then a timed-out racer
@@ -578,6 +586,10 @@ mod tests {
         assert_eq!(rank(&[e(2, 100.0), e(1, 900.0), e(2, 50.0)]), vec![3, 1, 2]);
         // A finished racer is ahead of an unfinished one on the same laps; two finished by time.
         let f = |t| RankEntry { finished: true, finish_time: t, ..Default::default() };
+        assert_eq!(finish_place(Some(10.0), &[Some(11.0), None]), 1);
+        assert_eq!(finish_place(Some(10.0), &[Some(10.0)]), 2);
+        assert_eq!(finish_place(None, &[]), 1);
+        assert_eq!(finish_place(None, &[None]), 2);
         assert_eq!(rank(&[e(0, 10.0), f(70.0), f(60.0)]), vec![3, 2, 1]);
         // A timed-out racer is behind everyone not timed out.
         let t = RankEntry { timed_out: true, laps_left: 0, ..Default::default() };
