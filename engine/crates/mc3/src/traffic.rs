@@ -1087,8 +1087,10 @@ impl CityTraffic {
     /// FUN_0021D268 on car `i`.
     fn lane_decision(&mut self, i: usize) {
         let c = &self.cars[i];
-        // A physical or stuck car is off the graph's driving (GU-80).
-        if !c.active || c.level >= 3 || c.lane.is_some() || c.body.is_some() || c.stuck || WRECKED <= c.damage {
+        // The gate is the car's edge (+0x108, which neither the activation FUN_00229C78 nor a stuck or wrecked return
+        // clears), its level (+0xBD < 3) and no lane change under way (+0x158 = 0): physical, stuck and wrecked cars
+        // decide too (their drive does not run, so a change they start only shows on their indicators).
+        if !c.active || c.level >= 3 || c.lane.is_some() {
             return;
         }
         let e = &self.graph.edges[c.edge as usize];
