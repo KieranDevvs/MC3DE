@@ -678,6 +678,8 @@ struct Game {
     /// `opponents` entries with `local` set.
     local_chase: Vec<ChaseCamera>,
     local_controls: Vec<Controls>,
+    /// Their camera indices (0 POV, 1..4 chase1..4), as `cam_index`.
+    local_cam_index: Vec<usize>,
     looking_back: bool,
     cam_index: usize,
     /// A camera transition in progress (FUN_0031F508): the previous camera (still updated), seconds left, total time.
@@ -891,6 +893,7 @@ impl Game {
             saved_chase: None,
             local_chase: Vec::new(),
             local_controls: Vec::new(),
+            local_cam_index: Vec::new(),
             looking_back: false,
             cam_index: 1,
             cam_blend: None,
@@ -1551,6 +1554,7 @@ impl Game {
                 game.opponents.push(OpponentCar { car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot) });
             }
             game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
+            game.local_cam_index = vec![1; game.local_chase.len()];
             // The race reset's kind-16 prepares, held until the racers exist.
             for a in std::mem::take(&mut game.racer_actions) {
                 racer_action(&mut game.opponents, a);
@@ -1896,6 +1900,34 @@ impl Game {
         log::info!("camera: {}", if index == 0 { "POV".to_owned() } else { format!("chase{index}") });
     }
 
+    /// CAM_UP for local player `slot` (1..3): the same order and skipping as [`Game::next_camera`], over the same car's
+    /// tunes. Interim (M-01): the new camera cuts in; the player's blend (FUN_0031F0D8) is not kept per player.
+    fn next_local_camera(&mut self, slot: usize) {
+        let Some(world) = &self.world else { return };
+        let Some(o) = self.opponents.iter().find(|o| o.local == Some(slot)) else { return };
+        let (Some(chase), Some(current)) = (self.local_chase.get_mut(slot - 1), self.local_cam_index.get_mut(slot - 1)) else { return };
+        let step = |i: usize| if i == 0 { 4 } else { (i - 1).min(4) };
+        let mut index = *current;
+        let mut next = loop {
+            index = step(index);
+            if index == *current {
+                return;
+            }
+            let cam = if index == 0 {
+                self.pov_tune.clone().map(|(t, p)| ChaseCamera::pov(t, p))
+            } else {
+                self.chase_tunes.get(index - 1).cloned().flatten().map(|t| ChaseCamera::new(t, o.car.heading(world)))
+            };
+            if let Some(cam) = cam {
+                break cam;
+            }
+        };
+        *current = index;
+        next.aspect = chase.aspect;
+        step_camera(&mut next, &o.car, world);
+        *chase = next;
+    }
+
     /// LOOKBACK held / released (FUN_00515900, for player cameras 0..4): the POV looks back (+0x144 = −1, ReverseOffset)
     /// or the view cuts (FUN_0031F088, no blend) to the reverse camera; on release the POV looks forward again or the
     /// view cuts back to the camera of slot 9 + index. A cut activates the new camera (a one-step snap).
@@ -2136,7 +2168,12 @@ impl Game {
             w.update(t, real_dt);
             self.time_scale = self.time_scale.min(w.scale);
         }
-        // The wreck's delay and recovery (FUN_002D4E40 / FUN_002C35F8).
+        // The wreck's delay and recovery (FUN_002D4E40 / FUN_002C35F8); the local players' too (M-01).
+        if let Some(world) = &mut self.world {
+            for o in self.opponents.iter_mut().filter(|o| o.local.is_some()) {
+                o.car.update_wreck(world, real_dt);
+            }
+        }
         if let (Some(world), Some(car)) = (&mut self.world, &mut self.car)
             && car.update_wreck(world, real_dt)
         {
@@ -2212,6 +2249,11 @@ impl Game {
             if let Some(e) = &mut fx.engine_smoke {
                 let damage = car.health.as_ref().map_or(0.0, |h| h.fraction());
                 e.update(car.pose(world), v, car.speed(world), damage, dt, &mut self.debris_rand);
+            }
+        }
+        for slot in 1..=self.local_controls.len() {
+            if self.local_controls[slot - 1].cam_up {
+                self.next_local_camera(slot);
             }
         }
         if controls.cam_up && !self.looking_back {
@@ -3009,6 +3051,11 @@ impl Game {
             for (o, v) in self.opponents.iter_mut().zip(opp_before) {
                 let hits = o.car.impacts(world, v);
                 o.impacts.extend(hits);
+                // A local player's contact callback (FUN_002D2CC8, owner +0x5E clear): its damage response and
+                // zones, as the player's (M-01).
+                if o.local.is_some() {
+                    o.car.collide(world, v);
+                }
             }
             car.collide(world, v_before);
             // The car's contact callback FUN_002C4720 (local player only: owner +0x5E clear) per touching object: props

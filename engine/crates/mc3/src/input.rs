@@ -4,7 +4,7 @@
 //! Keyboard: the game's PC keyboard map (`tune/controller/pc_controls_keyboard_only.map`, see controlmap.rs) when
 //! exported: Up gas, Down brake, Left/Right steer, Space handbrake. W/S/A/D and R (reset) stay as extras.
 //! Steering is smoothed per car by the traced controller logic in vehicle.rs (driver tune SteerRate etc.).
-//! gamepad   right trigger throttle, left trigger brake/reverse, left stick steer, A/South handbrake, Y/North reset
+//! gamepad   through the PS2 pad map (pad_scheme); triangle (North) is the map's CAM_UP
 
 use crate::controlmap::{KeyboardMap, MouseState, PadMap, PadState};
 use crate::vehicle::Controls;
@@ -28,6 +28,8 @@ pub struct Input {
     /// SHIFT_UP / SHIFT_DOWN held last frame, for the press edges.
     shift_held: (bool, bool),
     cam_held: bool,
+    /// CAM_UP held last frame on each extra player's pad (slots 1..3).
+    pad_cam_held: [bool; 4],
     zone_held: bool,
     music_held: (bool, bool),
     /// The first force-feedback gamepad's two motor effects (small / weak, large / strong), played continuously
@@ -50,7 +52,7 @@ impl Input {
                 None
             }
         };
-        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, zone_held: false, music_held: (false, false), ff: None, motors: [0, 0] }
+        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, pad_cam_held: [false; 4], zone_held: false, music_held: (false, false), ff: None, motors: [0, 0] }
     }
 
     /// Drives the first gamepad's motors with the game's act-direct bytes (rumble.rs): motor 0 (the small motor,
@@ -142,8 +144,8 @@ impl Input {
     }
 
     /// Local player `slot`'s (1..3) driving controls in split-screen: gamepad `slot` through the PS2 pad map, as
-    /// player 1's pad is read in [`Input::controls`] (no keyboard or mouse: those stay player 1's). The press-edge
-    /// actions (shifts, camera, IN_ZONE, music) are not read for these players.
+    /// player 1's pad is read in [`Input::controls`] (no keyboard or mouse: those stay player 1's). Of the press-edge
+    /// actions only CAM_UP is read for these players (shifts, IN_ZONE and music are player 1's).
     pub fn pad_controls(&mut self, slot: usize) -> Controls {
         let mut c = Controls { manual: self.manual, sensitivity: self.sensitivity, ..Default::default() };
         let (Some(pad), Some(m)) = (self.pad_state_of(slot), self.pad_map.clone()) else { return c };
@@ -160,6 +162,9 @@ impl Input {
         c.headlights = a("HEADLIGHTS") != 0.0;
         c.nitro = a("NITRO") != 0.0;
         c.hydraulics = a("HYDRAULICS") != 0.0;
+        let cam = a("CAM_UP") != 0.0;
+        c.cam_up = cam && !self.pad_cam_held[slot];
+        self.pad_cam_held[slot] = cam;
         c
     }
 
@@ -195,10 +200,9 @@ impl Input {
         c.shift_up = up && !self.shift_held.0;
         c.shift_down = dn && !self.shift_held.1;
         self.shift_held = (up, dn);
-        // CAM_UP press edge (FUN_0050B3A8(…, 11)), bound to the PC map's CAM_UP key.
-        let cam = action("CAM_UP", &[]);
-        c.cam_up = cam && !self.cam_held;
-        self.cam_held = cam;
+        // CAM_UP press edge (FUN_0050B3A8(…, 11)): the PC map's CAM_UP key or the pad map's (psx2 maps: button 16,
+        // triangle), edge taken below.
+        let mut cam = action("CAM_UP", &[]);
         // IN_ZONE press edge (keyboard map key 44 = Z; pad map below).
         let mut zone = action("IN_ZONE", &[]);
         let (mut mu, mut md) = (action("MUSIC_UP", &[]), action("MUSIC_DOWN", &[]));
@@ -210,7 +214,6 @@ impl Input {
 
         // The pad through the chosen PS2 map (settings `pad_scheme`, psx2_controls_automatic_<a|b|c>.map), as
         // FUN_0050CE60 reads it: x = GAS − BRAKE − REDUNDANT_GAS, steer = −STEER_AXIS (ours is +1 = left).
-        let reset_pad = self.gilrs.as_mut().and_then(|g| g.gamepads().next().map(|(_, p)| p.is_pressed(gilrs::Button::North))).unwrap_or(false);
         let mut devices = Vec::new();
         if let (Some(pad), Some(m)) = (self.pad_state(), self.pad_map.clone()) {
             devices.push((m, pad));
@@ -242,15 +245,16 @@ impl Input {
             md |= a("MUSIC_DOWN") != 0.0;
             c.nitro |= a("NITRO") != 0.0;
             c.hydraulics |= a("HYDRAULICS") != 0.0;
+            cam |= a("CAM_UP") != 0.0;
         }
+        c.cam_up = cam && !self.cam_held;
+        self.cam_held = cam;
         // MUSIC_UP / MUSIC_DOWN press edges (keyboard map keys 13 / 12, pad 8192 / 32768).
         c.music_up = mu && !self.music_held.0;
         c.music_down = md && !self.music_held.1;
         self.music_held = (mu, md);
         c.in_zone = zone && !self.zone_held;
         self.zone_held = zone;
-        // Engine debug: triangle (north) resets the car.
-        c.reset |= reset_pad;
         c
     }
 }

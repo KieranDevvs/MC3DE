@@ -1961,7 +1961,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] I-05 Two local players' input (split-screen) (2026-12-07: with `--players N` player k + 1 drives from gamepad k
       (gilrs order; player 1 keeps the keyboard and mouse too) through the same PS2 pad map, `Input::pad_controls`.
       Decision: the pad-to-player assignment follows the PS2's port order; the press-edge actions (shifts, camera,
-      IN_ZONE, music) stay player 1's. Rumble still drives only the first pad, I-04)
+      IN_ZONE, music) stay player 1's, CAM_UP excepted (the psx2 maps bind it to triangle, so the engine's old
+      triangle debug reset is gone; R still resets). Rumble still drives only the first pad, I-04)
 - [ ] I-06 Menu navigation by keyboard/mouse/pad with correct button prompts per device
 
 ## 8. Vehicles and physics (`V`)
@@ -2312,8 +2313,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       nitro, map position) and race record (checkpoints, laps, place); the map shows the AI racers, not the other
       players (FUN_0027E7A8's other-player icons are not ported). Open: the other players' splashes and special
       ability (their HUDs show none), the
-      extra players' own cars from the front end (U-03); their camera switching, look-back, abilities, wreck
-      recovery and finish handling; per-player engine sound (they sound as opponents); network-game placement)
+      extra players' own cars from the front end (U-03); their look-back, abilities and finish handling; the camera blend on
+      their CAM_UP (2026-12-07: CAM_UP from their pad steps POV / chase1..4 as the player's does, but cuts; their
+      damage response, wreck and recovery run as the player's); per-player engine sound (they sound as opponents); network-game placement)
 - [x] M-02 Decision on online play: **port as-is, revisit networking after the port is complete** (2026-12-01).
       Until then the network menu entries are hidden or show "not available".
 - [ ] M-03 Network menus hidden/disabled cleanly (no DNAS/GameSpy calls, no dead-ends in the front end)
