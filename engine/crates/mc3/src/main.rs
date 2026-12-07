@@ -2451,7 +2451,14 @@ impl Game {
             // The race update FUN_003F32C0 ranks the racers (FUN_003DBD20) after the race step.
             if let Some((p, _)) = &self.race {
                 self.places = if race::ranks_by_score(p.race_type) {
-                    vec![1; 1 + self.opponents.len()]
+                    // The score +0x40: the player's is frenzy's (vt+0xB8 FUN_003DD030, from the per-player pass
+                    // counter); nothing writes an AI racer's in the ported classes, so theirs stay 0.
+                    let mine = self.frenzy.as_ref().map_or(0, |f| f.score);
+                    let scores: Vec<i32> = std::iter::once(mine).chain(self.opponents.iter().filter(|o| !o.cop).map(|_| 0)).collect();
+                    let mut it = race::rank_by_score(&scores).into_iter();
+                    let mut places = vec![it.next().unwrap_or(1)];
+                    places.extend(self.opponents.iter().map(|o| if o.cop { 0 } else { it.next().unwrap_or(0) }));
+                    places
                 } else {
                     let entries: Vec<race::RankEntry> = std::iter::once(race::RankEntry::of(p)).chain(self.opponents.iter().filter(|o| !o.cop).map(|o| race::RankEntry::of(&o.progress))).collect();
                     // Cop records are not racers (FUN_003D8A88 leaves out the cop cars): they keep place 0.

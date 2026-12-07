@@ -147,7 +147,8 @@ car's matrix position (FUN_0051B808 → +0x34) and the racer records (race +0x98
   timed out: b behind when its +0x0C ≤ a's); else, both finished, the later finish time (a behind only when b's is
   smaller); else more laps remaining (+0x14); else, laps equal, the unfinished one; else the larger distance remaining
   (+0x38: a behind only when larger). A racer not in the race gets 10. With DAT_00619B10 +0x24 the three teams are
-  ranked by +0x5C4. Ported (`race::rank`, the player first, then the opponents).
+  ranked by +0x5C4. Ported (`race::rank`, the player first, then the opponents; the score types by
+  `race::rank_by_score`: a strictly smaller score +1, ties unchanged).
 - Circuit lap FUN_003F24C0(time, race, racer) (traced 2026-12-06): with laps remaining (+0x14) ≥ 1: lap time +0x20 =
   time − +0x18, best lap +0x24 = min (or the first). When the racer's split table (race +0x134C + racer · 0x50, one f32
   per checkpoint, written as checkpoints are passed) is set (entry 0 > 0) and its best lap beats the best splits'

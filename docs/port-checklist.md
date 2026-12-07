@@ -573,14 +573,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       (FUN_0052EBF0) with ATST 1 = ALWAYS (FUN_0052EEC0), so nothing is rejected, as the HUD sprites draw)
 - [x] GU-59 Lap counter placement (U-05): resolved: the text is right-aligned in the element's text box (flag 4,
       width +0x18 = 200, FUN_0027C9F8; hud.md "HUD text boxes"), so `LAP` ends at x 137
-- [ ] GU-60 Rank display and lap counter (`hud.rs` `RaceText`, `race::rank`, U-05): traced and ported (hud.md "Rank
-      display", "Lap counter"; race.md "Live place"). Interim: racer +1 (the arrested flag: the result splash FUN_003F4D10 shows `hud_arrested` for it; cleared at
+- [x] GU-60 Rank display and lap counter (`hud.rs` `RaceText`, `race::rank`, U-05): traced and ported (hud.md "Rank
+      display", "Lap counter"; race.md "Live place"). Closed 2026-12-07. Settled: racer +1 (the arrested flag: the result splash FUN_003F4D10 shows `hud_arrested` for it; cleared at
       creation 0x3D9E10; no writer in the race, path or racer code (searched 2026-12-06: 0x3C0000..0x420000 byte
       stores at +1 are waypoint / checkpoint records; widened 2026-12-06 to the whole exe: the only `sb` of a 1 to +1
       outside that range are 0x1FFB84 / 0x3AB900 / 0x4AD70C (constructors) and 0x5779D0 (a front-end state), and the
       cop path (FUN_00411570, FUN_00412310, FUN_004113C0, FUN_00412510, FUN_004124D0) sets nothing on the target, so
-      no single-player writer exists — the flag is likely the network modes') is taken as never set and every racer as in the race; the team / score types get place 1 for everyone; the
-      racer count is 1 + the opponents not of class 9 (`copcar`, FUN_003D8A88); the destroy (17) rank is not drawn (the
+      no single-player writer exists; any writer belongs to the network modes, X-23) is never set, so every racer is in
+      the race; the score types (FUN_004B9F28) rank by the strictly larger score +0x40 (`race::rank_by_score`,
+      ported 2026-12-07: the player's frenzy score, the AI racers' 0, which no ported class writes); the
+      racer count is 1 + the opponents not of class 9 (`copcar`, FUN_003D8A88); the destroy (17) rank, not drawn, and the three-team ranking (+0x5C4 with
+      DAT_00619B10 +0x24) go with those classes (G-02) (the
       autocross (21) lap list and its split flash are drawn since 2026-12-06, and the lap counter takes its scales from
       `lap_counter_views_1`, 0.455 / 1.005); the lap counter's "Final Lap" / "Best Lap:" messages (splash 15)
       are ported (2026-12-06); the labels and result messages come from the merged English `_pal` string
@@ -1371,7 +1374,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       blocks and the 0x1BC car records in detail, the 0xC0-byte race-editor body, and writing saves from the engine)
 - [ ] X-22 Replays and photo mode (if present), race editor (the HUD's splash draw flag: in the replay state, pause manager DAT_00619958 +4 = 3,
       FUN_00296390 draws only channel 2, the song title; hud.md "Splashes", GU-61)
-- [ ] X-23 Split-screen and network (DNAS online, LAN) code paths (autocross gives non-local racers the 599 / 600 finishes, GU-67)
+- [ ] X-23 Split-screen and network (DNAS online, LAN) code paths (autocross gives non-local racers the 599 / 600 finishes, GU-67) (racer +1, the out / arrested flag: no single-player writer, GU-60)
 - [x] X-24 Random number generation and other determinism-relevant details: one MSVC LCG on two seed words
       (0x6D5550 simulation/sound, 0x6D5558 rand()), reset to 1 at 0x41D5A4, random races seeded from the frame
       counter; frame step FUN_00433440 capped at 1/60 s with replay record/playback (docs/engine/overview.md)

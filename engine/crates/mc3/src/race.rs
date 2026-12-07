@@ -171,7 +171,7 @@ pub fn finish_place(me: Option<f32>, others: &[Option<f32>]) -> usize {
 }
 
 /// FUN_003DBD20, the live place (racer +0x10) for the race types that are not team / score races (FUN_004B9F28:
-/// 10..15, 18, 20 compare the team score +0x40 instead, not ported): every racer starts at 1 and for each pair (a
+/// 10..15, 18, 20 compare the score +0x40 instead, `rank_by_score`): every racer starts at 1 and for each pair (a
 /// listed before b) the one behind gets +1. Behind: a racer out (+1) before anything else; then a timed-out racer
 /// (two timed-out racers: b is behind when its time ≤ a's); then two finished racers by finish time (a behind only
 /// when b's is smaller); then more laps remaining; then, with equal laps, the unfinished one; then the larger
@@ -201,6 +201,22 @@ pub fn rank(r: &[RankEntry]) -> Vec<i32> {
                 b.remaining < a.remaining
             };
             place[if a_behind { i } else { j }] += 1;
+        }
+    }
+    place
+}
+
+/// FUN_003DBD20 for the team / score types (FUN_004B9F28): every racer starts at 1 and for each pair the one with the
+/// strictly smaller score (racer +0x40) gets +1; equal scores change nothing.
+pub fn rank_by_score(scores: &[i32]) -> Vec<i32> {
+    let mut place = vec![1; scores.len()];
+    for i in 0..scores.len() {
+        for j in i + 1..scores.len() {
+            if scores[i] < scores[j] {
+                place[i] += 1;
+            } else if scores[j] < scores[i] {
+                place[j] += 1;
+            }
         }
     }
     place
@@ -534,6 +550,12 @@ mod tests {
             checkpoints: cps.iter().map(|p| [p[0], p[1], p[2], 7.0, 10.0, 500.0, 0.0]).collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn score_races_rank_by_strictly_larger_score() {
+        assert_eq!(rank_by_score(&[5, 0, 0]), [1, 2, 2]);
+        assert_eq!(rank_by_score(&[0, 0, 3]), [2, 2, 1]);
     }
 
     #[test]
