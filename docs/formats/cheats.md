@@ -41,15 +41,29 @@ applied:
 - `allin` / `dfens` / `Rjnr`: the ability is reloaded with the forced kind (`Kind::for_class`).
 - `hyperagro`: the ability is reloaded with the Force / PlayerAccel override.
 
-The others set their flag only: the career unlocks, money, the bike fire effect and the novelty heads wait on the
-career (G-04), the profile (S-01) and the riders (F-19).
+The others set their flag only: the arcade unlocks wait on the arcade setup (G-06), money on the profile (S-01),
+the bike fire effect and the novelty heads on the riders (F-19), and the code entry screen on the options menu
+(U-03, S-04).
 
 ## What the globals do
 
 - **DAT_00619B1C / DAT_00619B1D** (`roadtrip`, `crosscountry`, `urbansprawl`): FUN_004D43B0 returns "available" at
   once when 1C is set, and FUN_004D42A8 skips its FUN_004D7500(…, 5, …) check when 1D is set: the unlock tests of
-  the career items (FUN_004D43B0 compares the item's byte +0x11 with progress counters, e.g. +0xABD). Which items
-  they gate (cities, cars, parts) is not named yet.
+  the career items (FUN_004D43B0 compares the item's byte +0x11 with progress counters, e.g. +0xABD). The flags
+  are read nowhere else (the only loads are 0x4D42B0 and 0x4D43CC), and both tests serve the **arcade** city and
+  race choosers (resolved 2026-12-07):
+  - FUN_004D42A8(career, city) is "the city is unlocked": `IsUnlocked(5 = C, city, default 1)` (progress.md). Its
+    callers: the arcade setup's entry FUN_0033CB00 (`CM_Arcade`) and its resets FUN_001A6050 / FUN_00345090 (back
+    to city 0 when the chosen city is locked), the city cyclers FUN_0033D9E8 / FUN_0035C158 (step over locked cities
+    and cities with no races, of the first four), FUN_00380AC0 ("more than one city is unlocked") and FUN_0035BD80
+    (the `Continue` prompt). With 1D set every city counts as unlocked.
+  - FUN_004D43B0(career, city, race) is "this `.loc` race is available": the city test, then the race record's
+    career order (+0x11): below 10 (below 2 in city 3) it is available; otherwise FUN_004D4378 must pass, and then
+    order 0xFF, the career order (+0xABD ≥ order + 40, or ≥ 200; city 3 instead FUN_004C9648 ≥ 100) or the race
+    counts (FUN_004C7C88 + FUN_004C8220 < FUN_004C8988) make it available. Its callers are the arcade setup FUN_0033CB00 and the race chooser FUN_0033D6F8.
+    With 1C set every race is available.
+
+  So the three codes open every city and every race in arcade mode (G-06); they do not touch the career.
 - **DAT_0061B1B8** (`hyperagro`): FUN_0050FC20 (special-ability tune load) overrides `Force` = (800, 800, −6000) and
   `PlayerAccel` = 50 unless DAT_00619B00 = 2 (abilities.md).
 - **DAT_00619ACC** (`allin` 0, `dfens` 1, `Rjnr` 2; default −1): forces every car's special ability to Zone, Agro or

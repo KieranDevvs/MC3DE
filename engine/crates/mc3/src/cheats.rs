@@ -19,7 +19,8 @@ pub fn encode(text: &str) -> String {
 /// A recognised code's effect (FUN_0034A4B0's branches).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cheat {
-    /// `roadtrip` / `crosscountry` / `urbansprawl`: DAT_00619B1C = DAT_00619B1D = 1 (the career unlock tests pass).
+    /// `roadtrip` / `crosscountry` / `urbansprawl`: DAT_00619B1C = DAT_00619B1D = 1 (every city and race is open in
+    /// the arcade choosers: FUN_004D42A8 / FUN_004D43B0 pass).
     Unlock,
     /// `hyperagro`: DAT_0061B1B8 = 1 (the ability tune's Force and PlayerAccel overridden, FUN_0050FC20).
     HyperAgro,

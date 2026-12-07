@@ -1154,7 +1154,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (CaliperCustomX, CaliperCustomY, 1, 0) with alpha CaliperCustomA / 100; FUN_002F7A98 writes it into the brake
       shader's caliperR/G/B/A indices that FUN_00302960 found); export `ModelLoader.LoadBrake`, engine
       `Car::show_brakes` and the caliper material colour)
-- [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations)
+- [ ] F-19 Bikes and choppers (two-wheel assembly, `rider/` models and shared rider animations) (from G-12: the
+      novelty head `Cheats::head` → `shared_tex.ppf` slots 17..20, and the bike fire toggle `Cheats::bike_fire`, cheats.md)
 - [x] F-20 Traffic/special vehicles (`vehicle/va_*`: cops, buses, trucks, trains, trams) and `.vehicle` files:
       all 42 `va_*` `.type` models export (setup: `out/engine/<va>.glb` with bounds), and `mc3_assets::traffic` reads
       the 41 `.vehicle` tunes, 16 `.mcambientwindow` files and 12 city `.density` files (constructor defaults for the
@@ -2038,7 +2039,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the free-roam start from the saved `CruiseStartData` (career +0x20, serializers FUN_004C6A08 / FUN_004C7318;
       GU-19)
 - [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking
-- [ ] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks
+- [ ] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks (from G-12: the unlock cheats'
+      DAT_00619B1C / 1D, `Cheats::unlock`, bypass FUN_004D43B0 / FUN_004D42A8 in the city and race choosers, cheats.md)
       (from GU-54: the opponent parser FUN_003D6E88 drops cop-car records when the session's DAT_00619B10 +0x14 = 0;
       the field is 1 at the front end (observed live) and its writer is not found, so the port keeps every cop)
 - [ ] G-07 Race editor
@@ -2060,13 +2062,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       opponent-ai.md "Stuck reactions"; the ram reaction skips a player in Stealth; neither runs without powerups)
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the
       finish, unit-tested only so far, GU-67)
-- [ ] G-12 Cheat codes (partial: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the
-      globals they set and most consumers (cheats.md: unlock bypass, ability override and forced ability, bike fire,
-      rider head index, news preview URL); `ontheroad` identified (2026-12-07): no damage (the contact callback
-      FUN_002D2CC8 returns before the damage response); ported as `mc3::cheats` with the console's `cheat <code>`
-      (ontheroad, the forced abilities and hyperagro take effect); the head list (DAT_006160CC +0x3C) resolved
-      (2026-12-07): `shared_tex.ppf` slots 17..20 = happy face, pumpkin, bunny ears, snowman; open: the unlock
-      targets, the entry screen (front end, U-03) and the effects waiting on career / profile / riders)
+- [x] G-12 Cheat codes: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the
+      globals they set and their consumers (cheats.md): `roadtrip` / `crosscountry` / `urbansprawl` open every city
+      and race in the arcade choosers (resolved 2026-12-07), `hyperagro`, the forced abilities, `ontheroad` (no
+      damage), money, the bike fire, the novelty heads (`shared_tex.ppf` slots 17..20: happy face, pumpkin, bunny
+      ears, snowman) and the news preview URL. Ported as `mc3::cheats` with the console's `cheat <code>`; ontheroad,
+      the forced abilities and hyperagro take effect. The remaining effects moved to their systems: the arcade
+      unlocks to G-06, money to S-01, the heads and bike fire to F-19, the entry screen to U-03
 
 ## 12. Garage and customisation (`C`)
 
@@ -2102,7 +2104,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       screen)
 - [ ] U-03 Main menu: career, arcade, network (replace or hide), options, save/load (the pause menu's Go to Menus /
       Quit This Run land here: FUN_0033B480(0x16) / FUN_003582A0, frontend.md "Pause"); DAT_00617AE0, the front-end mode that the screens set to 1 / 2 and
-      that keeps frenzy / autocross out of Next Race, stays at its static 0 until those setters are ported (GU-68)
+      that keeps frenzy / autocross out of Next Race, stays at its static 0 until those setters are ported (GU-68);
+      from G-12: the options screen's `CM_Cheat_Codes` entry (the console's `cheat <code>` stands in)
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
 - [ ] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
       player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21;
@@ -2147,6 +2150,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 ## 15. Saves and options (`S`)
 
 - [ ] S-01 Save format for career/garage/options (new PC format, versioned) (the autocross personal best, 0 until a profile store exists, GU-67)
+      (from G-12: `rimbuk` / `kubmir` step the profile's money +0xAC0, `Cheat::Money`)
 - [ ] S-02 Optional import of a PS2 memory-card save (`.ps2`/`.max`/`.psu`) into the PC format
 - [ ] S-03 Autosave and multiple slots
 - [ ] S-04 Options: audio, controls, display, difficulty, units (mph/kmh), language
