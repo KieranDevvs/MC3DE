@@ -943,7 +943,72 @@ impl Renderer {
         frame: &Frame,
         frame_layer: impl FnOnce(&wgpu::TextureView, u32, u32),
     ) {
+        self.render_views(device, queue, output, targets, &[(*frame, None)], frame_layer);
+    }
+
+    /// `render_with` for several views, each in its own rectangle of the target (x, y, width, height as fractions
+    /// of it; None = the whole target), drawn in order: the split-screen layouts (R-21, `split_viewport`). The
+    /// first view's clear colour fills the whole target.
+    pub fn render_views(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        output: &wgpu::TextureView,
+        targets: &Targets,
+        views: &[(Frame, Option<[f32; 4]>)],
+        frame_layer: impl FnOnce(&wgpu::TextureView, u32, u32),
+    ) {
         let scene_out = targets.scene.as_ref().map_or(output, |(v, _)| v);
+        let mut drawn = 0;
+        for (i, (frame, rect)) in views.iter().enumerate() {
+            let viewport = rect.map(|[x, y, w, h]| {
+                let (tw, th) = (targets.size.0 as f32, targets.size.1 as f32);
+                [x * tw, y * th, w * tw, h * th]
+            });
+            drawn += self.draw_view(device, queue, scene_out, targets, frame, viewport, i == 0, i + 1 == views.len());
+        }
+        self.drawn.set(drawn);
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("post") });
+        if let Some((view, group)) = &targets.scene {
+            frame_layer(view, targets.size.0, targets.size.1);
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("post"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: output,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: self.gpu_timer.as_ref().map(|t| t.writes(2)),
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.post_pipeline);
+            pass.set_bind_group(0, group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        if let Some(t) = &self.gpu_timer {
+            t.post.set(targets.scene.is_some());
+            t.resolve(&mut encoder);
+        }
+        queue.submit([encoder.finish()]);
+    }
+
+    /// One view's scene and overlay passes into `scene_out`, submitted; returns the batches drawn. `first` clears the
+    /// colour target, `last` lets the multisampled buffer be discarded after its resolve.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_view(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        scene_out: &wgpu::TextureView,
+        targets: &Targets,
+        frame: &Frame,
+        viewport: Option<[f32; 4]>,
+        first: bool,
+        last: bool,
+    ) -> usize {
         let (color, resolve_target) = match &targets.msaa {
             Some(m) => (m, Some(scene_out)),
             None => (scene_out, None),
@@ -975,6 +1040,7 @@ impl Renderer {
         }
         let [cr, cg, cb] = frame.clear_color;
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
+        let total;
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("scene"),
@@ -983,9 +1049,10 @@ impl Renderer {
                     depth_slice: None,
                     resolve_target,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r: cr as f64, g: cg as f64, b: cb as f64, a: 1.0 }),
-                        // The multisampled buffer is only needed until it is resolved (or the overlay pass loads it).
-                        store: if resolve_target.is_some() && overlay.is_none() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store },
+                        load: if first { wgpu::LoadOp::Clear(wgpu::Color { r: cr as f64, g: cg as f64, b: cb as f64, a: 1.0 }) } else { wgpu::LoadOp::Load },
+                        // The multisampled buffer is only needed until it is resolved (or the overlay pass or the
+                        // next view loads it).
+                        store: if resolve_target.is_some() && overlay.is_none() && last { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store },
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -993,10 +1060,14 @@ impl Renderer {
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: self.gpu_timer.as_ref().map(|t| t.writes(0)),
+                timestamp_writes: self.gpu_timer.as_ref().filter(|_| first).map(|t| t.writes(0)),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            if let Some([x, y, w, h]) = viewport {
+                pass.set_viewport(x, y, w, h, 0.0, 1.0);
+                pass.set_scissor_rect(x as u32, y as u32, w as u32, h as u32);
+            }
             pass.set_bind_group(0, &self.camera_group, &[]);
             // The game's pass order: 0x2 opaque, 0x4 additive, 0x8 decal, 0x40 blend (FUN_0024A810); non-city
             // models (default state) after the opaque pass.
@@ -1048,7 +1119,7 @@ impl Renderer {
                     }
                 }
             }
-            self.drawn.set(drawn);
+            total = drawn;
             for layer in &self.dynamic {
                 let (Some(v), Some(i)) = (&layer.vertices, &layer.indices) else { continue };
                 if layer.index_count == 0 {
@@ -1087,7 +1158,7 @@ impl Renderer {
                     view: color,
                     depth_slice: None,
                     resolve_target,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: if resolve_target.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store } },
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: if resolve_target.is_some() && last { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store } },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: depth,
@@ -1098,6 +1169,10 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            if let Some([x, y, w, h]) = viewport {
+                pass.set_viewport(x, y, w, h, 0.0, 1.0);
+                pass.set_scissor_rect(x as u32, y as u32, w as u32, h as u32);
+            }
             pass.set_bind_group(0, &self.overlay_group, &[]);
             let p = &self.pipelines;
             for (step, pipeline) in [(Pass::Opaque, &p.opaque), (Pass::Default, &p.blend_pass), (Pass::Additive, &p.additive), (Pass::Translucent, &p.translucent)] {
@@ -1114,31 +1189,8 @@ impl Renderer {
                 }
             }
         }
-        if let Some((view, group)) = &targets.scene {
-            queue.submit([std::mem::replace(&mut encoder, device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("post") })).finish()]);
-            frame_layer(view, targets.size.0, targets.size.1);
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("post"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: output,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: self.gpu_timer.as_ref().map(|t| t.writes(2)),
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(&self.post_pipeline);
-            pass.set_bind_group(0, group, &[]);
-            pass.draw(0..3, 0..1);
-        }
-        if let Some(t) = &self.gpu_timer {
-            t.post.set(targets.scene.is_some());
-            t.resolve(&mut encoder);
-        }
         queue.submit([encoder.finish()]);
+        total
     }
 
     /// Model draw calls before culling (every batch of the visible models; a batch drawn in two steps counts once).
@@ -1270,7 +1322,23 @@ fn create_depth(device: &wgpu::Device, width: u32, height: u32, samples: u32) ->
 /// 2D layers drawn in order: sprites, triangles, sprites.
 pub type UiLayers<'a> = (&'a [ui::Sprite], &'a [ui::UiTriangles], &'a [ui::Sprite]);
 
-pub fn render_offscreen(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &Renderer, width: u32, height: u32, frame: &Frame, ui: Option<(&ui::UiLayer, UiLayers, UiLayers)>) -> Result<Vec<u8>> {
+/// Player `player`'s viewport in split-screen layout `mode` (the session's DAT_00619B10 +0x54), as fractions of the
+/// frame (x, y, width, height), from the player camera's setup FUN_00515408: 0 the whole frame (one player), 1 two
+/// halves side by side, 2 two halves one above the other, 3 four quarters (players 0..3 left to right, top to
+/// bottom). None for a player the layout has no viewport for (FUN_00515408 leaves its camera unbound). Each
+/// viewport's aspect is the display's scaled by its width / height (FUN_00530F30: DAT_0061C318 · w / h), so the
+/// vertical FOV is kept.
+pub fn split_viewport(mode: u32, player: u32) -> Option<[f32; 4]> {
+    match (mode, player) {
+        (0, 0) => Some([0.0, 0.0, 1.0, 1.0]),
+        (1, 0..=1) => Some([0.5 * player as f32, 0.0, 0.5, 1.0]),
+        (2, 0..=1) => Some([0.0, 0.5 * player as f32, 1.0, 0.5]),
+        (3, 0..=3) => Some([0.5 * (player & 1) as f32, 0.5 * (player >> 1) as f32, 0.5, 0.5]),
+        _ => None,
+    }
+}
+
+pub fn render_offscreen(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &Renderer, width: u32, height: u32, views: &[(Frame, Option<[f32; 4]>)], ui: Option<(&ui::UiLayer, UiLayers, UiLayers)>) -> Result<Vec<u8>> {
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("offscreen"),
         size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
@@ -1290,7 +1358,7 @@ pub fn render_offscreen(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &R
         layer.draw_triangles(device, queue, view, w, h, triangles);
         layer.draw(device, queue, view, w, h, over);
     };
-    renderer.render_with(device, queue, &output, &targets, frame, |view, w, h| {
+    renderer.render_views(device, queue, &output, &targets, views, |view, w, h| {
         if let Some((layer, in_frame, _)) = ui {
             draw(layer, view, w, h, in_frame);
         }
@@ -1398,5 +1466,21 @@ fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGrou
         visibility,
         ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
         count: None,
+    }
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::split_viewport;
+
+    #[test]
+    fn split_layouts_follow_the_player_camera_setup() {
+        assert_eq!(split_viewport(0, 0), Some([0.0, 0.0, 1.0, 1.0]));
+        assert_eq!(split_viewport(0, 1), None);
+        assert_eq!(split_viewport(1, 1), Some([0.5, 0.0, 0.5, 1.0]));
+        assert_eq!(split_viewport(2, 1), Some([0.0, 0.5, 1.0, 0.5]));
+        assert_eq!(split_viewport(3, 2), Some([0.0, 0.5, 0.5, 0.5]));
+        assert_eq!(split_viewport(3, 3), Some([0.5, 0.5, 0.5, 0.5]));
+        assert_eq!(split_viewport(2, 2), None);
     }
 }

@@ -168,6 +168,24 @@ the viewport's); FUN_0031EE38 passes them to FUN_005311F0 when the camera has a 
 constructor FUN_005917F8 sets CollideType 1, CollideFudge (+0x174) 0.1, CollideHeight 0.5. The collision radius is
 therefore `0.5 · |(tan(fov/2)·aspect, tan(fov/2))| + CollideFudge` (ported).
 
+## Split-screen viewports
+
+The player camera's setup FUN_00515408 creates its viewport (FUN_0052A358) and places it by the session's layout
+DAT_00619B10 +0x54 and the player's index (+0x14 of the player record), with FUN_00530F30(0, 1.0, viewport, x, y,
+w, h) in frame pixels (W × H = DAT_0070E510 / DAT_0070E514):
+
+| Layout | Player 0 | Player 1 | Player 2 | Player 3 |
+| --- | --- | --- | --- | --- |
+| 0 | (0, 0, W, H) | – | – | – |
+| 1 | (0, 0, W/2, H) | (W/2, 0, W/2, H) | – | – |
+| 2 | (0, 0, W, H/2) | (0, H/2, W, H/2) | – | – |
+| 3 | (0, 0, W/2, H/2) | (W/2, 0, W/2, H/2) | (0, H/2, W/2, H/2) | (W/2, H/2, W/2, H/2) |
+
+A player outside the layout gets no rectangle. FUN_00530F30 sets the viewport's aspect +0x134 to DAT_0061C318 · w / h
+(see "Projection"), so a half-width view keeps the vertical FOV. The setup also gives the viewport a far plane by
+layout (2000 for 0, 800 for 1 and 2, 500 for 3, near 0.25), but the camera's own near / far replace it whenever
+FUN_0031EE38 applies the camera's projection. Ported: `mc3_render::split_viewport`, `Renderer::render_views`.
+
 ## Other camera tunes (F-52)
 
 Registration chain of the camera classes: FUN_0031EE70 (all cameras: `BlendTime` +0x80, `BlendGoal` +0x84,

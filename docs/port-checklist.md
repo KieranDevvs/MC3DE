@@ -1831,7 +1831,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `engine_smk_0` bone is ported, particles.md "Damaged-engine smoke")
 - [ ] R-19 Skinned meshes (riders, peds, cutscene actors) and car skeleton animation (suspension, wheels spin/steer)
 - [ ] R-20 Damage deformation and detached parts
-- [ ] R-21 Rear-view mirror render, split-screen viewports (2 players)
+- [x] R-21 Rear-view mirror render, split-screen viewports (2 players) (closed 2026-12-07: the mirror is GU-62 /
+      hud.md "Rear-view mirror". The viewports are traced from the player camera's setup FUN_00515408: the session's
+      DAT_00619B10 +0x54 picks the layout (0 the whole frame, 1 halves side by side, 2 halves one above the other, 3
+      quarters), the player index (+0x14 of its record) the rectangle (FUN_00530F30(…, x, y, w, h)), and each
+      viewport's aspect is the display's × w / h, so the vertical FOV is kept (camera.md "Split-screen viewports").
+      `mc3_render::split_viewport`, `Renderer::render_views` (each view's scene and overlay passes in its rectangle;
+      the first view's clear colour fills the target), `--split MODE` draws a shot in a layout. The second player's
+      car, camera and input are M-01 / I-05, its HUD variants U-06)
 - [x] R-22 Render scale, MSAA/FXAA, widescreen FOV, uncapped frame rate, V-sync options (partial: v-sync on/off
       (off = uncapped frame rate), resolution, MSAA 1/4 (`msaa`, `--msaa`), render scale 0.25..2 (`render_scale`) and FXAA (`fxaa`) through
       a post pass (post.wgsl), all in settings.json (E-07); widescreen: the game keeps the vertical FOV and uses the

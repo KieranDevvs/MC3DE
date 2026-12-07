@@ -151,6 +151,9 @@ struct Args {
     flash_frames: u32,
     /// `--pause` (with --shot): the pause menu over the shot, its movie stepped --flash-frames times.
     pause: bool,
+    /// `--split MODE` (with --shot): the frame drawn in split-screen layout MODE (1..3, `split_viewport`), every
+    /// viewport from the player's camera (the other players' cars and cameras are M-01).
+    split: u32,
     /// `--cutscene NAME`: play `cutscene/NAME` (its `cast.ian` when it has one, as the game; otherwise the
     /// per-actor `.anim` curve path) through the cutscene camera.
     cutscene: Option<String>,
@@ -200,6 +203,7 @@ fn parse_args() -> Result<Args> {
         flash: None,
         flash_frames: 60,
         pause: false,
+        split: 0,
         cutscene: None,
         cutscene_at: None,
         race: None,
@@ -242,6 +246,7 @@ fn parse_args() -> Result<Args> {
             }
             "--shot" => out.shot = Some(value()?),
             "--pause" => out.pause = true,
+            "--split" => out.split = value()?.parse()?,
             "--simulate" => out.simulate = value()?.parse()?,
             "--drop" => out.drop = value()?.parse()?,
             "--script" => out.script = Some(value()?),
@@ -3637,7 +3642,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             (triangles, over) = (t, rows);
         }
     }
-    let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, &game.frame(w as f32 / h as f32), Some((&ui, (&frame_sprites, &frame_triangles, &frame_over), (&sprites, &triangles, &over))))?;
+    let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, &split_views(&mut game, args.split, w as f32 / h as f32), Some((&ui, (&frame_sprites, &frame_triangles, &frame_over), (&sprites, &triangles, &over))))?;
     let path = args.shot.as_deref().unwrap();
     image::save_buffer(path, &pixels, w, h, image::ColorType::Rgba8)?;
     println!("{} ({:?}): {} draw calls -> {path}", adapter.get_info().name, adapter.get_info().backend, renderer.draw_calls());
@@ -3645,6 +3650,21 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         bench(args, &mut game, &mut renderer, &device, &queue)?;
     }
     Ok(())
+}
+
+/// The frames of split-screen layout `mode` (`mc3_render::split_viewport`), each with its viewport's aspect (the
+/// display's × w / h, FUN_00530F30); mode 0 is the whole frame.
+fn split_views(game: &mut Game, mode: u32, aspect: f32) -> Vec<(mc3_render::Frame, Option<[f32; 4]>)> {
+    (0..4)
+        .map_while(|player| mc3_render::split_viewport(mode, player))
+        .map(|rect @ [_, _, w, h]| {
+            let a = aspect * w / h;
+            if let Some(chase) = &mut game.chase {
+                chase.aspect = a;
+            }
+            (game.frame(a), (mode != 0).then_some(rect))
+        })
+        .collect()
 }
 
 /// `--bench N` (T-09): N frames of simulation + sync + render into a reused offscreen target at the shot size, each
