@@ -132,6 +132,10 @@ struct Body {
     instances: Vec<usize>,
     /// Activated (dynamic, colliding with everything); it keeps its pose once it falls asleep again.
     moved: bool,
+    /// Active in the level (dynamic, or frozen by its sleep object); false while inactive (state 2).
+    active: bool,
+    /// The active record's sleep object (+0x270), while active.
+    sleep: Option<Sleep>,
     /// Trees: never activated.
     stays: bool,
     /// K · √mass, the pair impulse (N·s) that activates it.
@@ -142,6 +146,142 @@ struct Body {
     sound: Option<SoundDef>,
     /// The type's slot-1 sound, played on a hard contact once the type is armed.
     hit_sound: Option<SoundDef>,
+}
+
+/// The active record's sleep object (vtable 0x6348F0, FUN_004F27F0; constants DAT_00619EFC..DAT_00619F20).
+#[derive(Clone, Debug)]
+struct Sleep {
+    /// 1 awake, 0 frozen (not integrated), 2 asleep (to be deactivated).
+    state: u8,
+    /// +0x08 quiet awake steps, +0x0C quiet frozen steps.
+    quiet: u32,
+    frozen: u32,
+    /// +0x14 / +0x20: the linear and angular sums over consecutive moving steps.
+    lin_sum: Vec3,
+    ang_sum: Vec3,
+    /// +0x48: steps since the stored pose (+0x2C rotation, +0x3C position).
+    long: u32,
+    pose: (Quat, Vec3),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum SleepAction {
+    None,
+    Freeze,
+    Wake,
+    Deactivate,
+}
+
+/// DAT_00619EFC: the squared linear speed below which a step is quiet.
+const SLEEP_VEL2: f32 = 0.005;
+/// DAT_00619F00: the squared angular speed.
+const SLEEP_ANG2: f32 = 0.006;
+/// DAT_00619F04 quiet awake steps to freeze, DAT_00619F08 quiet frozen steps to sleep, DAT_00619F10 the long test's
+/// period (enabled by DAT_00619F0C = 1).
+const SLEEP_QUIET: u32 = 15;
+const SLEEP_FROZEN: u32 = 120;
+const SLEEP_LONG: u32 = 25;
+/// DAT_00619F14 / F1C: the long test's speed scales; DAT_00619F18 / F20 its per-step drift limits.
+const SLEEP_LONG_VEL: f32 = 10.0;
+const SLEEP_LONG_ANG: f32 = 17.5;
+const SLEEP_LONG_POS: f32 = 0.03;
+const SLEEP_LONG_ROT: f32 = 0.04;
+
+impl Sleep {
+    /// FUN_004F2748: awake, counters and sums cleared, the pose stored (FUN_00244508).
+    fn new(pose: (Quat, Vec3)) -> Sleep {
+        Sleep { state: 1, quiet: 0, frozen: 0, lin_sum: Vec3::ZERO, ang_sum: Vec3::ZERO, long: 0, pose }
+    }
+
+    /// The body matrix +0x60's rotation and its position +0x84 (the centre of mass).
+    fn pose(body: &RigidBody) -> (Quat, Vec3) {
+        (*body.rotation(), body.center_of_mass())
+    }
+
+    /// FUN_004F2C50: still over the last 25 steps (speeds within the scaled limits, the centre of mass moved less
+    /// than 0.03·√0.005 per step and the rotation 0.04·√0.006 rad per step).
+    fn long_still(&self, v: Vec3, w: Vec3, pose: (Quat, Vec3)) -> bool {
+        if SLEEP_LONG_ANG * SLEEP_LONG_ANG * SLEEP_ANG2 < w.length_squared() {
+            return false;
+        }
+        let lin = SLEEP_LONG_VEL * SLEEP_LONG_VEL * SLEEP_VEL2;
+        if lin < v.length_squared() {
+            return false;
+        }
+        let n = SLEEP_LONG as f32;
+        if SLEEP_LONG_POS * SLEEP_LONG_POS * SLEEP_VEL2 <= (self.pose.1 - pose.1).length_squared() / (n * n) {
+            return false;
+        }
+        let dot = self.pose.0.dot(pose.0);
+        let angle = if dot <= -1.0 || 1.0 <= dot { 0.0 } else { 2.0 * dot.abs().acos() };
+        (angle / n) * (angle / n) < SLEEP_LONG_ROT * SLEEP_LONG_ROT * SLEEP_ANG2
+    }
+
+    /// FUN_004F27F0 with the body's velocity `v` and spin `w`. The game's predicted velocity adds the push terms
+    /// (+0xC0 + +0xD8) / dt and its final test this step's force and impulse (FUN_0057C060) / mass; both are 0 in the
+    /// port (GU-78).
+    fn update(&mut self, v: Vec3, w: Vec3, pose: (Quat, Vec3)) -> SleepAction {
+        if self.state == 1 {
+            if self.long < SLEEP_LONG {
+                self.long += 1;
+            } else if self.long_still(v, w, pose) {
+                // FUN_004F27B8: frozen, the body stopped (vt+0x14 FUN_00578B50).
+                self.state = 0;
+                self.frozen = 0;
+                return SleepAction::Freeze;
+            } else {
+                self.long = 0;
+                self.pose = pose;
+            }
+        }
+        let quiet = 'q: {
+            if SLEEP_ANG2 < w.length_squared() {
+                self.ang_sum += w;
+                if SLEEP_ANG2 * 1.8 < self.ang_sum.length_squared() {
+                    self.ang_sum = w;
+                    break 'q false;
+                }
+            }
+            self.ang_sum = w;
+            if SLEEP_VEL2 < v.length_squared() {
+                self.lin_sum += v;
+                if SLEEP_VEL2 * 1.8 < self.lin_sum.length_squared() {
+                    self.lin_sum = v;
+                    break 'q false;
+                }
+            }
+            self.lin_sum = v;
+            true
+        };
+        match (quiet, self.state) {
+            (true, 1) => {
+                self.quiet += 1;
+                if SLEEP_QUIET <= self.quiet {
+                    self.state = 0;
+                    self.frozen = 0;
+                    return SleepAction::Freeze;
+                }
+                SleepAction::None
+            }
+            (true, _) => {
+                self.frozen += 1;
+                if SLEEP_FROZEN <= self.frozen {
+                    self.state = 2;
+                    return SleepAction::Deactivate;
+                }
+                SleepAction::None
+            }
+            (false, 1) => {
+                self.quiet = 0;
+                self.frozen = 0;
+                SleepAction::None
+            }
+            (false, _) => {
+                *self = Sleep::new(pose);
+                SleepAction::Wake
+            }
+        }
+    }
 }
 
 /// A body's summed contact impulse (the impulse on it) per other body, over its pairs with an active contact
@@ -317,7 +457,9 @@ impl Props {
             let (t, r) = pose_of(placement);
             let inertia = Vec3::from(arch.inertia);
             // Inactive: a static collider until activated.
+            // Rapier's own sleeping is off: the game's sleep objects decide (`pre_step`).
             let body = RigidBodyBuilder::fixed()
+                .can_sleep(false)
                 .pose(Pose::from_parts(t, r))
                 .gravity_scale(arch.gravity)
                 .additional_mass_properties(MassProperties::new(Vec3::from(arch.offset), arch.mass, inertia));
@@ -345,6 +487,8 @@ impl Props {
                 placement_inv: placement.inverse(),
                 instances: by_key.remove(&(b.class, b.index)).unwrap_or_default(),
                 moved: false,
+                active: false,
+                sleep: None,
                 // Classes 5 / 19 (the animated garage doors) / 20 register with the level as static objects (vt+0x5C
                 // FUN_00390A08 → level vt+0x84 FUN_004E3918, state 0), which FUN_004EB558 never activates.
                 stays: arch.fixed || matches!(b.class, 5 | 19 | 20) || b.stays,
@@ -373,17 +517,55 @@ impl Props {
         }
     }
 
+    /// Before a step (the world's pre-update FUN_004E9820, the sleep loop): each active prop's sleep object updates
+    /// (FUN_004F27F0). Freezing stops the body (FUN_00578B50) and leaves it out of the integration, here a fixed body;
+    /// a frozen body that is no longer quiet wakes (dynamic again); after 120 quiet frozen steps the level puts it
+    /// back to inactive (level vt+0xEC FUN_004E6CE0, deferred to FUN_004E7218; the prop's vt+0x54 is empty), so it
+    /// can be activated again. A frozen body's velocity is the last step's contact impulses on it / mass (GU-78).
+    pub fn pre_step(&mut self, world: &mut World) {
+        for b in self.bodies.iter_mut().filter(|b| b.active) {
+            let Some(sleep) = &mut b.sleep else { continue };
+            let Some(body) = world.physics.bodies.get(b.handle) else { continue };
+            let frozen = sleep.state == 0;
+            let (v, w) = if frozen {
+                let j: Vec3 = pair_impulses(world, body).iter().map(|(_, j)| *j).sum();
+                (j / body.mass().max(1e-6), Vec3::ZERO)
+            } else {
+                (body.linvel(), body.angvel())
+            };
+            let action = sleep.update(v, w, Sleep::pose(body));
+            let Some(body) = world.physics.bodies.get_mut(b.handle) else { continue };
+            match action {
+                SleepAction::None => {}
+                SleepAction::Freeze => {
+                    body.set_linvel(Vec3::ZERO, false);
+                    body.set_angvel(Vec3::ZERO, false);
+                    body.set_body_type(RigidBodyType::Fixed, true);
+                }
+                SleepAction::Wake => {
+                    body.set_body_type(RigidBodyType::Dynamic, true);
+                    body.set_linvel(v, true);
+                }
+                SleepAction::Deactivate => {
+                    b.active = false;
+                    b.sleep = None;
+                }
+            }
+        }
+    }
+
     /// After a step: activates every inactive prop whose summed contact impulse with one other body exceeds its
     /// threshold (FUN_004DF520 per contact list, i.e. per object pair). Returns true when one did, so the caller
     /// runs the step again from the saved states with it dynamic (the game's re-solve FUN_004EB360).
     pub fn activate(&mut self, world: &mut World) -> bool {
         let mut any = false;
-        for b in self.bodies.iter_mut().filter(|b| !b.moved && !b.stays) {
+        for b in self.bodies.iter_mut().filter(|b| !b.active && !b.stays) {
             let Some(body) = world.physics.bodies.get(b.handle) else { continue };
             let per_body = pair_impulses(world, body);
             let Some(j) = per_body.iter().map(|(_, j)| j.length()).find(|&j| b.threshold < j && 1e-3 < j) else { continue };
             log::debug!("prop {:?} activated: pair impulse {j:.0} > {:.0} N·s", b.handle, b.threshold);
             b.moved = true;
+            b.active = true;
             any = true;
             // FUN_00388FB0 → FUN_003887D8: the type's first sound record's voice plays at the prop (its matrix +0x24,
             // the placement still), in the sound manager's group +0x24 (5, `Impacts`).
@@ -392,6 +574,8 @@ impl Props {
                 self.armed.insert(b.ty);
             }
             let colliders: Vec<ColliderHandle> = body.colliders().to_vec();
+            // The new active record's sleep object starts awake with the body's pose (FUN_004F26F8 → FUN_004F2748).
+            b.sleep = Some(Sleep::new(Sleep::pose(body)));
             if let Some(body) = world.physics.bodies.get_mut(b.handle) {
                 body.set_body_type(RigidBodyType::Dynamic, true);
             }
@@ -408,16 +592,12 @@ impl Props {
     /// After a step (the contact lists' post-solve callback vt+0x4C, FUN_003889D0): for each prop whose type is armed
     /// and has a slot-1 sound, a contact pair whose summed impulse on the prop reaches the record's threshold +0x0C
     /// plays that sound, unless the other body is a car (archetype TypeFlags 8, the player set-up 0x50C06C, or 4, the
-    /// AI's 0x416798: `cars`). Pairs with no awake dynamic body are skipped (GU-78).
+    /// AI's 0x416798: `cars`).
     pub fn contact_sounds(&mut self, world: &World, cars: &[RigidBodyHandle]) {
         for b in &self.bodies {
             let Some(def) = b.hit_sound.as_ref().filter(|_| self.armed.contains(&b.ty)) else { continue };
             let Some(body) = world.physics.bodies.get(b.handle) else { continue };
-            let awake = |rb: &RigidBody| rb.is_dynamic() && !rb.is_sleeping();
-            let hit = pair_impulses(world, body).into_iter().any(|(other, j)| {
-                let other_body = other.and_then(|h| world.physics.bodies.get(h));
-                !other.is_some_and(|h| cars.contains(&h)) && (awake(body) || other_body.is_some_and(awake)) && def.threshold <= j.length()
-            });
+            let hit = pair_impulses(world, body).into_iter().any(|(other, j)| !other.is_some_and(|h| cars.contains(&h)) && def.threshold <= j.length());
             if hit {
                 self.sounds.push(SoundEvent { ty: b.ty, def: def.clone(), position: body.translation(), restart: false });
             }
@@ -652,5 +832,70 @@ mod tests {
                 assert!(0 < contact && slots.iter().all(|s| s.0 == 0 || !s.1));
             }
         }
+    }
+
+    #[test]
+    fn a_settled_prop_freezes_goes_inactive_and_can_be_hit_again() {
+        let mut world = World::flat();
+        let json = serde_json::json!({"archetypes":[{"name":"a_prop_planter_01x","kind":1,"mass":50,"inertia":[18.7,4.08,18.7],
+            "shapes":[{"type":2,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],
+                "vertices":[[-0.5,0,-0.5],[0.5,0,-0.5],[0.5,0,0.5],[-0.5,0,0.5],[-0.5,1,-0.5],[0.5,1,-0.5],[0.5,1,0.5],[-0.5,1,0.5]]}],
+            "sounds":[{"slot":0,"name":"Impacts_1:PLANTER_CRASH","volume":1.0,"threshold":1.0,"near":10.0,"far":40.0,"exponent":2.0}]}],
+            "bodies":[{"archetype":0,"class":9,"index":3,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,10,0,0,1]}]});
+        let mut props = Props::from_json(json, &mut world, &Scene::default()).unwrap();
+        let hit = |world: &mut World, x: f32| {
+            let ball = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(Vec3::new(x, 0.5, 0.0)).linvel(Vec3::new(6.0, 0.0, 0.0)));
+            world.physics.insert_collider(ColliderBuilder::ball(0.4).mass(400.0), Some(ball));
+            ball
+        };
+        let ball = hit(&mut world, 8.5);
+        let (mut froze, mut deactivated, mut plays) = (None, None, 0);
+        for step in 0..1200 {
+            props.pre_step(&mut world);
+            world.physics.step();
+            props.activate(&mut world);
+            plays += props.take_sounds().iter().filter(|e| e.def.slot == 0).count();
+            let b = &props.bodies[0];
+            if froze.is_none() && b.sleep.as_ref().is_some_and(|s| s.state == 0) {
+                froze = Some(step);
+            }
+            if b.moved && !b.active {
+                deactivated = Some(step);
+                break;
+            }
+            // Take the ball away once it has done its job.
+            if step == 60 {
+                world.physics.remove_body(ball);
+            }
+        }
+        assert_eq!(plays, 1);
+        let (froze, deactivated) = (froze.expect("it settles and freezes"), deactivated.expect("and goes inactive"));
+        assert!(deactivated - froze >= SLEEP_FROZEN as usize, "120 quiet frozen steps: {froze} → {deactivated}");
+        assert!(world.physics.bodies[props.bodies[0].handle].is_fixed());
+        // Inactive again: a second hit activates it and replays the crash.
+        let at = world.physics.bodies[props.bodies[0].handle].translation().x - 1.5;
+        hit(&mut world, at);
+        for _ in 0..60 {
+            props.pre_step(&mut world);
+            world.physics.step();
+            props.activate(&mut world);
+            plays += props.take_sounds().iter().filter(|e| e.def.slot == 0).count();
+        }
+        assert_eq!(plays, 2);
+    }
+
+    #[test]
+    fn the_sleep_object_freezes_after_fifteen_quiet_steps_and_wakes_on_motion() {
+        let pose = (Quat::IDENTITY, Vec3::ZERO);
+        let mut s = Sleep::new(pose);
+        for i in 0..14 {
+            assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, pose), SleepAction::None, "step {i}");
+        }
+        assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, pose), SleepAction::Freeze);
+        // A single slow step only adds to the sums; two in a row pass 1.8 × the limit and wake it.
+        let v = Vec3::new(0.08, 0.0, 0.0);
+        assert_eq!(s.update(v, Vec3::ZERO, pose), SleepAction::None);
+        assert_eq!(s.update(v, Vec3::ZERO, pose), SleepAction::Wake);
+        assert_eq!(s.state, 1);
     }
 }

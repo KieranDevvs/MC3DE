@@ -488,8 +488,36 @@ the prop (FUN_004A3B30 over FUN_004A2D60, N·s) reaches the record's threshold +
 ground and other props, not on cars. The +0x48 path needs +0x4C values 2..4, which nothing sets. Ported: `PropPhysics.ReadSounds` exports the bound records with the
 archetype (`sounds`), `Props` queues the activation sound (`take_sounds`) and `GameAudio::play_prop` plays it, one
 voice per type, at gain (1 − (d − near) / (far − near))^e × `Impacts.Volume` (0.69) × the SFX option, updated each
-frame from the nearest listener; `Props::contact_sounds` adds the second record's sound after each step (a pair
-with no awake dynamic body skipped, GU-78).
+frame from the nearest listener; `Props::contact_sounds` adds the second record's sound after each step.
+
+**Sleep (traced 2026-12-07).** Every active level record (0x2C0 bytes at level +0x40) holds a sleep object at
++0x270 (vtable 0x6348F0: update vt+0x0C FUN_004F27F0, reset vt+0x10 FUN_004F2748; bound to the body by FUN_004F26F8
+when the record is made, FUN_004E6DD8 / FUN_004E6F98). The world (DAT_0070E518, init 0x4E9670 sets +0x0C = 1)
+updates them in each substep's pre-update FUN_004E9820, before the collision phase; the integration FUN_004F24E8
+steps only bodies whose sleep state is 1. Body fields used: +0x00 mass, +0x04 1 / mass, +0x40 velocity, +0x4C spin,
++0x60 matrix (position +0x84), +0x90 force, +0xA8 linear impulse, +0xC0 / +0xD8 push terms, +0xF0 a second force.
+States 1 awake, 0 frozen, 2 asleep. Each update, with DAT_00619EFC = 0.005 (squared speed) and DAT_00619F00 = 0.006
+(squared spin):
+- awake, every 26th step (+0x48 counts to DAT_00619F10 = 25; DAT_00619F0C = 1 enables it): the stillness test
+  FUN_004F2C50 (|ω|² ≤ 17.5² · 0.006, |v + push / dt|² ≤ 10² · 0.005, the step's impulse adding at most that to |v|²,
+  the centre of mass moved less than 0.03 · √0.005 and the rotation 2 · acos|q·q₀| less than 0.04 · √0.006 per step
+  since the stored pose) freezes at once; otherwise the pose is stored again;
+- a step is moving when |ω|² > 0.006 and the running spin sum passes 1.8 · 0.006 (the sum restarts from ω), or
+  likewise the predicted velocity v + (push +0xC0 + +0xD8) · (1 / dt) against 0.005, or when this step's force and
+  impulse (FUN_0057C060: (force + +0xF0) · dt + impulse) would raise |v|² by more than 0.005; a step below a
+  threshold resets that sum to the current value;
+- a quiet awake step counts +0x08; at DAT_00619F04 = 15 the body freezes (FUN_004F27B8: state 0, +0x0C = 0, body
+  vt+0x14 FUN_00578B50 zeroes momentum, velocity and spin and clears the forces); a moving awake step clears both
+  counters;
+- a quiet frozen step clears the forces (FUN_00578BB0) and counts +0x0C; at DAT_00619F08 = 120 the state is 2; a
+  moving frozen step resets the object (awake, pose stored).
+State 2 makes the level put the record back to inactive (vt+0xEC FUN_004E6CE0, state 2 in the +0x50 records; inside
+the update, level +9 set by vt+0x40, it is deferred, +0x13, to the end of the integration's vt+0x44 FUN_004E7218)
+and call the object's vt+0x54 (empty for props, FUN_005E4FD8), unless the record's +0x12 is set: the prop
+activation FUN_004EACC0 → FUN_004EB558 passes 0 (FUN_004DF4A8 never writes it). So a knocked prop that settles
+freezes after 15 quiet steps, goes inactive 120 steps later, and the next hit past its threshold activates it again,
+replaying its activation sound. Ported: `props::Sleep`, `Props::pre_step` (frozen = a fixed Rapier body; interim
+inputs GU-78).
 
 Collision callbacks (prop instance sub-object at +0x20, vtables 0x62CAE8 class 9 / 0x62C9D8 class 10, and the same
 entries in 0x62C6A8 class 11, 0x62C8C8 class 23, 0x62C7B8 class 24; entries 18 – 20 call FUN_003888C0 / FUN_003889D0

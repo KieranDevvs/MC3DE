@@ -3423,6 +3423,10 @@ impl Game {
             step_controls.shift_down = false;
             let v_before = world.physics.bodies[car.chassis].linvel();
             let opp_before: Vec<Vec3> = self.opponents.iter().map(|o| world.physics.bodies[o.car.chassis].linvel()).collect();
+            // The world pre-update's sleep loop (FUN_004E9820) before the step.
+            for p in [&mut self.props, &mut self.race_props].into_iter().flatten() {
+                p.pre_step(world);
+            }
             world.snapshot();
             let before = props::saved(world);
             let mut hooks = props::ContactHooks {
