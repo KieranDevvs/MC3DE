@@ -479,13 +479,17 @@ text loader FUN_00396AE8 does the same for a type read from text. The slot-0 nam
 activates (FUN_00388FB0 → FUN_003887D8) the first record's voice is stopped if playing (vt+0x20), moved to the prop
 (its matrix +0x24, FUN_0044BD40), put in the sound manager's group +0x24, i.e. group 5 `Impacts` (FUN_0044A868),
 played (vt+0x10), and the type's +0x4C is set to 1 (it is 0 for every type on the disc and nothing else sets it).
-From then on FUN_003889D0 plays the second record's voice (+0x38, when not playing, at the prop; no stop) when a
-contact's relative speed reaches its threshold (+0x0C), only when neither contact body's archetype TypeFlags
-(FUN_004A1B28 / FUN_004A1B60 → phInst +4 → +0x10) is exactly 4 or 8 (props carry 0x402 / 0x2); the +0x48 path
-needs +0x4C values 2..4, which nothing sets. Ported: `PropPhysics.ReadSounds` exports the bound records with the
+From then on FUN_003889D0 (the contact list's post-solve callback vt+0x4C, after each step's contact resolution)
+plays the second record's voice (+0x38, when not playing, at the prop; no stop) when the list's summed impulse on
+the prop (FUN_004A3B30 over FUN_004A2D60, N·s) reaches the record's threshold +0x0C (300 or 1000 for most types,
+1 for six), only when neither contact body's archetype TypeFlags (FUN_004A1B28 / FUN_004A1B60 → phInst +4 →
++0x10) is exactly 4 or 8: 8 is the player car's (set-up 0x50C06C), 4 the AI cars' (0x416798; opponent-ai.md
+"Collision slide"); props carry 0x402 / 0x2 and the traffic `.phys` 641 / 4736. So a knocked prop sounds on the
+ground and other props, not on cars. The +0x48 path needs +0x4C values 2..4, which nothing sets. Ported: `PropPhysics.ReadSounds` exports the bound records with the
 archetype (`sounds`), `Props` queues the activation sound (`take_sounds`) and `GameAudio::play_prop` plays it, one
 voice per type, at gain (1 − (d − near) / (far − near))^e × `Impacts.Volume` (0.69) × the SFX option, updated each
-frame from the nearest listener; the second record's sound is not played (W-04).
+frame from the nearest listener; `Props::contact_sounds` adds the second record's sound after each step (a pair
+with no awake dynamic body skipped, GU-78).
 
 Collision callbacks (prop instance sub-object at +0x20, vtables 0x62CAE8 class 9 / 0x62C9D8 class 10, and the same
 entries in 0x62C6A8 class 11, 0x62C8C8 class 23, 0x62C7B8 class 24; entries 18 – 20 call FUN_003888C0 / FUN_003889D0

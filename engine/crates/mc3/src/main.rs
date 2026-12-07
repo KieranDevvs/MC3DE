@@ -3443,6 +3443,14 @@ impl Game {
                 hooks.ghosted.get_mut().unwrap().clear();
                 world.physics.step_with_events(&hooks, &());
             }
+            // The props' contact sounds (FUN_003889D0, after the solve), not against the cars (TypeFlags 8 / 4).
+            let cars: Vec<_> = std::iter::once(car.chassis).chain(self.opponents.iter().map(|o| o.car.chassis)).collect();
+            for (source, p) in [(0u8, &mut self.props), (1, &mut self.race_props)] {
+                if let Some(p) = p {
+                    p.contact_sounds(world, &cars);
+                    self.prop_sounds.extend(p.take_sounds().into_iter().map(|e| (source, e)));
+                }
+            }
             let ghosted = std::mem::take(hooks.ghosted.get_mut().unwrap());
             self.impacts.extend(car.impacts(world, v_before));
             for (o, v) in self.opponents.iter_mut().zip(opp_before) {

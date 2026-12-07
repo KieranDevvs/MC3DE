@@ -827,6 +827,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_004C96A8; 22000 on the disc), and its career reset FUN_004C6538 (also run for a new career by FUN_004BF768)
       copies +0xAC4 into +0xAC0. The engine, without a saved profile (S-01), shows that new profile's `$22,000`
       (`loadscreen::career_start_money`).
+- [ ] GU-78 Prop contact sounds at rest (`props.rs` `Props::contact_sounds`, W-04): FUN_003889D0 runs from each
+      contact list's post-solve callback (vt+0x4C) and plays the type's slot-1 voice when the list's summed impulse on
+      the prop reaches the record's threshold; which lists the game still processes for a prop that has come to rest
+      (its sleep / deactivation of active props) is not traced. Interim: the port skips a pair unless one of its two
+      bodies is dynamic and awake (a Rapier sleeping pair keeps its last impulses). Thresholds of 1 N·s (six record kinds,
+      e.g. Atlanta's `Impacts_1:METAL_FENCE_BRK`) are below a resting prop's weight per step, so they depend on this.
 - [ ] GU-77 Prop light glows' collection (`propglow.rs`, R-15): the cell walk, the cell lists (pre-built in the
       library's prop manager, `mc3_assets::prop::Library`) and the 512-prop cap are ported (2026-12-07, glow.md
       "Prop light glows"), and the glow queue's per-view caps (350 / the local player count entries, 500 far
@@ -2092,10 +2098,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       - the prop sounds (city.md "Prop sounds"): the activation sound is ported (2026-12-07: the record's +0x1C name
         is bound after the fixup by FUN_003971F8 → FUN_00390498 to the loaded bank sound, `Impacts_1` / `_2` loaded at
         boot; `PropPhysics.ReadSounds` → the archetype JSON's `sounds`, `Props::take_sounds`,
-        `GameAudio::play_prop`, one voice per type in group 5 `Impacts`). Open: the second record's sound past its
-        speed threshold, whose gate needs neither contact body's archetype TypeFlags (phInst +4 → +0x10) to be
-        exactly 4 or 8 (the props' are 0x402 / 0x2, the traffic `.phys` 641 / 4736; which bodies carry 4 / 8 is not
-        traced, so the port plays none); and the sub-part impulses for +0x4D in 9–12 / 23–26 (FUN_003889D0's first
+        `GameAudio::play_prop`, one voice per type in group 5 `Impacts`). The second record's contact sound is
+        ported too (`Props::contact_sounds`: the pair's summed impulse past the record's threshold, not against a car,
+        TypeFlags 8 the player / 4 the AI, opponent-ai.md; interim at rest GU-78). Open: the sub-part impulses for +0x4D in 9–12 / 23–26 (FUN_003889D0's first
         branch);
       - the race bangers from `.rac`: placed and drawn (race.md "Race props", `Game::load_bangers`, the tool's
         `props/<pack>.glb` exports), lit ones glow; the five names that are city library types (`d_prop_fwy_trailer_01x`, …) are placed from the

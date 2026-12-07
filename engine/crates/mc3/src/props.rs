@@ -68,21 +68,23 @@ pub struct SoundDef {
     /// `bank:sound`.
     pub name: String,
     pub volume: f32,
-    /// Record +0x0C: the slot-1 sound's contact speed.
-    #[allow(dead_code)]
+    /// Record +0x0C: the summed contact impulse (N·s) the slot-1 sound needs.
     pub threshold: f32,
     pub near: f32,
     pub far: f32,
     pub exponent: f32,
 }
 
-/// A prop's activation sound to play (FUN_003887D8): the type's slot-0 voice at the prop's matrix position.
+/// A prop sound to play at the prop's matrix position: the type's slot-0 voice on activation (FUN_003887D8) or its
+/// slot-1 voice on a hard contact (FUN_003889D0).
 #[derive(Clone, Debug, PartialEq)]
 pub struct SoundEvent {
-    /// The prop type (its archetype index): each type has one voice, so a new play stops the type's last one.
+    /// The prop type (its archetype index): each record has one voice per type.
     pub ty: usize,
     pub def: SoundDef,
     pub position: Vec3,
+    /// Slot 0 stops the voice if it is playing and starts it again; slot 1 starts it only when it is not playing.
+    pub restart: bool,
 }
 
 fn one() -> f32 {
@@ -138,6 +140,29 @@ struct Body {
     ty: usize,
     /// The type's slot-0 sound, played when it activates.
     sound: Option<SoundDef>,
+    /// The type's slot-1 sound, played on a hard contact once the type is armed.
+    hit_sound: Option<SoundDef>,
+}
+
+/// A body's summed contact impulse (the impulse on it) per other body, over its pairs with an active contact
+/// (FUN_004A3B30 over a contact list).
+fn pair_impulses(world: &World, body: &RigidBody) -> Vec<(Option<RigidBodyHandle>, Vec3)> {
+    let mut per_body: Vec<(Option<RigidBodyHandle>, Vec3)> = Vec::new();
+    for &h in body.colliders() {
+        for pair in world.physics.narrow_phase.contact_pairs_with(h) {
+            if !pair.has_any_active_contact() {
+                continue;
+            }
+            // The impulse on the prop: total_impulse pushes collider 2 along the normal.
+            let (other, j) = if pair.collider1 == h { (pair.collider2, -pair.total_impulse()) } else { (pair.collider1, pair.total_impulse()) };
+            let key = world.physics.colliders.get(other).and_then(|c| c.parent());
+            match per_body.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, sum)) => *sum += j,
+                None => per_body.push((key, j)),
+            }
+        }
+    }
+    per_body
 }
 
 /// The awake dynamic bodies' poses and velocities before a step, to run it again after an activation.
@@ -171,8 +196,10 @@ impl Saved {
 
 pub struct Props {
     bodies: Vec<Body>,
-    /// Activation sounds since the caller last took them (`take_sounds`).
+    /// Sounds since the caller last took them (`take_sounds`).
     sounds: Vec<SoundEvent>,
+    /// Types whose +0x4C is 1: set by an activation that played the slot-0 voice (FUN_003887D8).
+    armed: std::collections::HashSet<usize>,
     /// The city scene's instance transforms as loaded.
     rest: Vec<Mat4>,
 }
@@ -324,9 +351,10 @@ impl Props {
                 threshold: arch.activation * arch.mass.max(0.0).sqrt(),
                 ty: b.archetype,
                 sound: arch.sounds.iter().find(|s| s.slot == 0).cloned(),
+                hit_sound: arch.sounds.iter().find(|s| s.slot == 1).cloned(),
             });
         }
-        Props { bodies, sounds: Vec::new(), rest: city.instances.iter().map(|i| i.transform).collect() }
+        Props { bodies, sounds: Vec::new(), armed: Default::default(), rest: city.instances.iter().map(|i| i.transform).collect() }
     }
 
     /// Removes the bodies (and their colliders) from `world`.
@@ -352,21 +380,7 @@ impl Props {
         let mut any = false;
         for b in self.bodies.iter_mut().filter(|b| !b.moved && !b.stays) {
             let Some(body) = world.physics.bodies.get(b.handle) else { continue };
-            let mut per_body: Vec<(Option<RigidBodyHandle>, Vec3)> = Vec::new();
-            for &h in body.colliders() {
-                for pair in world.physics.narrow_phase.contact_pairs_with(h) {
-                    if !pair.has_any_active_contact() {
-                        continue;
-                    }
-                    // The impulse on the prop: total_impulse pushes collider 2 along the normal.
-                    let (other, j) = if pair.collider1 == h { (pair.collider2, -pair.total_impulse()) } else { (pair.collider1, pair.total_impulse()) };
-                    let key = world.physics.colliders.get(other).and_then(|c| c.parent());
-                    match per_body.iter_mut().find(|(k, _)| *k == key) {
-                        Some((_, sum)) => *sum += j,
-                        None => per_body.push((key, j)),
-                    }
-                }
-            }
+            let per_body = pair_impulses(world, body);
             let Some(j) = per_body.iter().map(|(_, j)| j.length()).find(|&j| b.threshold < j && 1e-3 < j) else { continue };
             log::debug!("prop {:?} activated: pair impulse {j:.0} > {:.0} N·s", b.handle, b.threshold);
             b.moved = true;
@@ -374,7 +388,8 @@ impl Props {
             // FUN_00388FB0 → FUN_003887D8: the type's first sound record's voice plays at the prop (its matrix +0x24,
             // the placement still), in the sound manager's group +0x24 (5, `Impacts`).
             if let Some(def) = &b.sound {
-                self.sounds.push(SoundEvent { ty: b.ty, def: def.clone(), position: body.translation() });
+                self.sounds.push(SoundEvent { ty: b.ty, def: def.clone(), position: body.translation(), restart: true });
+                self.armed.insert(b.ty);
             }
             let colliders: Vec<ColliderHandle> = body.colliders().to_vec();
             if let Some(body) = world.physics.bodies.get_mut(b.handle) {
@@ -390,7 +405,26 @@ impl Props {
         any
     }
 
-    /// The activation sounds since the last call.
+    /// After a step (the contact lists' post-solve callback vt+0x4C, FUN_003889D0): for each prop whose type is armed
+    /// and has a slot-1 sound, a contact pair whose summed impulse on the prop reaches the record's threshold +0x0C
+    /// plays that sound, unless the other body is a car (archetype TypeFlags 8, the player set-up 0x50C06C, or 4, the
+    /// AI's 0x416798: `cars`). Pairs with no awake dynamic body are skipped (GU-78).
+    pub fn contact_sounds(&mut self, world: &World, cars: &[RigidBodyHandle]) {
+        for b in &self.bodies {
+            let Some(def) = b.hit_sound.as_ref().filter(|_| self.armed.contains(&b.ty)) else { continue };
+            let Some(body) = world.physics.bodies.get(b.handle) else { continue };
+            let awake = |rb: &RigidBody| rb.is_dynamic() && !rb.is_sleeping();
+            let hit = pair_impulses(world, body).into_iter().any(|(other, j)| {
+                let other_body = other.and_then(|h| world.physics.bodies.get(h));
+                !other.is_some_and(|h| cars.contains(&h)) && (awake(body) || other_body.is_some_and(awake)) && def.threshold <= j.length()
+            });
+            if hit {
+                self.sounds.push(SoundEvent { ty: b.ty, def: def.clone(), position: body.translation(), restart: false });
+            }
+        }
+    }
+
+    /// The sounds since the last call.
     pub fn take_sounds(&mut self) -> Vec<SoundEvent> {
         std::mem::take(&mut self.sounds)
     }
@@ -587,5 +621,36 @@ mod tests {
         assert_eq!(sounds[0].ty, 0);
         assert_eq!(sounds[0].position, Vec3::new(10.0, 0.0, 0.0));
         assert!(props.take_sounds().is_empty());
+    }
+
+    #[test]
+    fn an_armed_type_plays_its_contact_sound_except_against_a_car() {
+        for car in [false, true] {
+            let mut world = World::flat();
+            let sound = |slot, thr| serde_json::json!({"slot":slot,"name":"Impacts_1:TRASH_CAN","volume":1.0,"threshold":thr,"near":10.0,"far":40.0,"exponent":2.0});
+            let json = serde_json::json!({"archetypes":[{"name":"a_prop_trashcan_01x","kind":1,"mass":50,"inertia":[18.7,4.08,18.7],
+                "shapes":[{"type":1,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0.5,0,1],"radius":0.35,"length":0.3}],
+                "sounds":[sound(0, 300.0), sound(1, 300.0)]}],
+                "bodies":[{"archetype":0,"class":9,"index":3,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,10,0,0,1]}]});
+            let mut props = Props::from_json(json, &mut world, &Scene::default()).unwrap();
+            let ball = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(Vec3::new(8.0, 0.5, 0.0)).linvel(Vec3::new(10.0, 0.0, 0.0)));
+            world.physics.insert_collider(ColliderBuilder::ball(0.5).mass(1000.0), Some(ball));
+            let cars = if car { vec![ball] } else { vec![] };
+            // As the game step: the activation, then the post-solve contact callbacks.
+            let mut slots = Vec::new();
+            for _ in 0..30 {
+                world.physics.step();
+                props.activate(&mut world);
+                props.contact_sounds(&world, &cars);
+                slots.extend(props.take_sounds().into_iter().map(|e| (e.def.slot, e.restart)));
+            }
+            assert_eq!(slots[0], (0, true), "the activation sound comes first");
+            let contact = slots.iter().filter(|s| s.0 == 1).count();
+            if car {
+                assert_eq!(contact, 0, "contacts with a car play no contact sound");
+            } else {
+                assert!(0 < contact && slots.iter().all(|s| s.0 == 0 || !s.1));
+            }
+        }
     }
 }

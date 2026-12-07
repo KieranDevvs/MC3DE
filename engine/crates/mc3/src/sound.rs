@@ -1353,8 +1353,8 @@ pub struct GameAudio {
     pre_race: bool,
     /// The opponents' car sounds (Opponent Car group), by opponent.
     opponent_engines: Vec<CarAudio>,
-    /// The prop types' activation voices (city.md "Prop sounds"), by (source, type, `bank:sound`).
-    prop_voices: HashMap<(u8, usize, String), PropVoice>,
+    /// The prop types' record voices (city.md "Prop sounds"), by (source, type, slot, `bank:sound`).
+    prop_voices: HashMap<(u8, usize, u8, String), PropVoice>,
     /// The `Impacts` mixer group's volume (volumegroup.mix `Impacts.Volume`) × the SFX option (category 0).
     impacts_volume: f32,
 }
@@ -1928,11 +1928,12 @@ impl GameAudio {
         GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume }
     }
 
-    /// A prop's activation sound (FUN_003887D8): the type's voice, stopped if still playing (vt+0x20), moved to the
-    /// prop (FUN_0044BD40), put in group 5 `Impacts` (FUN_0044A868) and played (vt+0x10). `source` keeps the city's
-    /// and the race's types apart. With no listener the voice still starts, silent.
+    /// A prop sound: the type's record voice moved to the prop (FUN_0044BD40), put in group 5 `Impacts`
+    /// (FUN_0044A868) and played (vt+0x10). The activation sound (FUN_003887D8, `restart`) first stops it if playing
+    /// (vt+0x20); the contact sound (FUN_003889D0) plays only when it is not. `source` keeps the city's and the race's
+    /// types apart. With no listener the voice still starts, silent.
     pub fn play_prop(&mut self, source: u8, ev: &crate::props::SoundEvent, listeners: &[(glam::Vec3, glam::Vec3, glam::Vec3)]) {
-        let key = (source, ev.ty, ev.def.name.clone());
+        let key = (source, ev.ty, ev.def.slot, ev.def.name.clone());
         if !self.prop_voices.contains_key(&key) {
             let mut set = self.banks.tones(&ev.def.name, "Impacts_1");
             set.mix = 5;
@@ -1940,6 +1941,9 @@ impl GameAudio {
             self.prop_voices.insert(key.clone(), PropVoice { set, position: ev.position, volume: d.volume, near: d.near, far: d.far, exponent: d.exponent });
         }
         let Some(v) = self.prop_voices.get_mut(&key) else { return };
+        if !ev.restart && v.set.playing(&self.audio) {
+            return;
+        }
         v.position = ev.position;
         let (distance, pan) = if listeners.is_empty() { (f32::INFINITY, 0.0) } else { nearest_listener(listeners, ev.position) };
         let gain = positional_gain(distance, v.near, v.far, v.exponent) * self.impacts_volume;
