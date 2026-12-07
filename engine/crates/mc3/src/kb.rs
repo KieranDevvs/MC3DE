@@ -606,6 +606,30 @@ impl Kb {
         self.open[i].opponent_configs_set = false;
     }
 
+    /// The offered records as the career walks them: the open list, then the put-aside list (index k − open count).
+    pub fn offered(&self) -> impl Iterator<Item = &OpenRace> {
+        self.open.iter().chain(self.put_aside.iter().map(|p| &p.o))
+    }
+
+    /// The k-th offered record.
+    pub fn offered_mut(&mut self, k: usize) -> &mut OpenRace {
+        let n = self.open.len();
+        if k < n { &mut self.open[k] } else { &mut self.put_aside[k - n].o }
+    }
+
+    /// FUN_004CA008 on the k-th offered record.
+    pub fn clear_offered_opponents(&mut self, k: usize) {
+        let o = *self.offered_mut(k);
+        self.free_opponents(&o);
+        let o = self.offered_mut(k);
+        for op in &mut o.opponents {
+            if 0 <= op[0] {
+                *op = [-1; 3];
+            }
+        }
+        o.opponent_configs_set = false;
+    }
+
     /// FUN_004C9618: the first free car config name slot.
     pub fn free_config_slot(&self) -> Option<usize> {
         self.car_configs.iter().position(String::is_empty)

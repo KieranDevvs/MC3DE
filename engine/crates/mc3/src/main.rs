@@ -59,6 +59,8 @@ mod settings;
 mod spline;
 #[allow(dead_code)] // Run by the career flow (X-13), which waits for the front end and the profile (X-15 / X-21).
 mod kb;
+#[allow(dead_code)] // Run by the career root (X-13), which waits for the front end and the profile (X-15 / X-21).
+mod flow;
 mod stats;
 #[allow(dead_code)] // The career flow that runs the tasks waits for the front end (X-13 / X-15).
 mod tasks;
