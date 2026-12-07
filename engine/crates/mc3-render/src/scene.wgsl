@@ -27,6 +27,8 @@ struct MaterialParams {
     alpha_ref: f32,  // GS alpha test reference (ATST GREATER), 0..1 where 1.0 = PS2 alpha 0x80
     uv_scroll: vec2<f32>,  // light cards: uv0 += fract(uv_scroll * time) (texture matrix, FUN_002AF440)
     slide: vec2<f32>,      // flags bit 4: u += fract(slide.x * sin(2π fract(uv_scroll.x * time)) + slide.y)
+    _pad2: vec2<f32>,
+    texgen: vec4<f32>,     // flags bit 5 (rig): mem 53.x, texture-matrix scale, slide, ambient lift (GU-12)
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -63,7 +65,8 @@ struct VertexOut {
     // normal through the clip matrix (x, y, w).
     @location(6) clip_xy: vec2<f32>,
     @location(7) clip_n: vec3<f32>,
-    // `lighting dir` (vu1.md "Lighting"): clamp(Σ max(0, −d_k · n) · colour_k + ambient, ≤ 1) per vertex.
+    // `lighting dir` (vu1.md "Lighting"): Σ max(0, −d_k · n) · colour_k + ambient per vertex, clamped ≤ 1 where used
+    // (after a material's ambient lift, `rig_lit`).
     @location(8) rig_color: vec3<f32>,
 };
 
@@ -102,7 +105,7 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
     for (var k = 0; k < 3; k++) {
         lit += max(-dot(camera.car_rig[k].xyz, n), 0.0) * camera.car_rig[3 + k].rgb;
     }
-    out.rig_color = min(lit, vec3<f32>(1.0));
+    out.rig_color = lit;
     // FUN_002AE4F8 / VU: F = clamp((d - end) * 255 / (start - end), (1 - fog_clamp) * 255, 255), fog = 1 - F / 255:
     // linear from start to end, capped at fog_clamp. d is the view depth: the city programs 0 / 14 take each
     // vertex's clip-space w (stored at VU mem 109+, 0x23D) through mem 32 (vu1.md "City fog").
@@ -305,6 +308,16 @@ fn water(in: VertexOut) -> vec4<f32> {
     return vec4<f32>(clamp(premul / a, vec3<f32>(0.0), vec3<f32>(1.0)), a);
 }
 
+// The rig colour clamped ≤ 1 (VU `miniw`), its ambient first raised to amb + (1 − amb) · lift for rig materials with
+// texgen (aa_trim's draw setup FUN_003BB620 re-uploads the colour matrix through FUN_002AE1D0 with that ambient).
+fn rig_lit(in: VertexOut) -> vec3<f32> {
+    var lift = 0.0;
+    if ((material.flags & 32u) != 0u) {
+        lift = material.texgen.w;
+    }
+    return min(in.rig_color + (vec3<f32>(1.0) - camera.car_rig[6].rgb) * lift, vec3<f32>(1.0));
+}
+
 fn shade(in: VertexOut) -> vec4<f32> {
     if (material.kind == 3u) {
         return water(in);
@@ -313,6 +326,11 @@ fn shade(in: VertexOut) -> vec4<f32> {
     if ((material.flags & 16u) != 0u) {
         let ph = fract(material.uv_scroll.x * camera.time.x);
         base_uv = in.uv0 + vec2<f32>(fract(material.slide.x * sin(6.2831853 * ph) + material.slide.y), 0.0);
+    }
+    if ((material.flags & 32u) != 0u) {
+        // VU program 6's texgen (batch loop 0x160..0x1AD, vu1.md): (u, v) = mem 53.x · clip.xy (before the divide) + the
+        // normal's clip xy, through the texture matrix (scale, slide), perspective-correct (STQ with Q = 1 / w).
+        base_uv = material.texgen.y * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
     }
     let base_sample = textureSample(base_tex, tex_sampler, base_uv);
     let window_sample = textureSample(layer_tex, tex_sampler, in.uv1);
@@ -343,7 +361,7 @@ fn shade(in: VertexOut) -> vec4<f32> {
         if (material.tint.x < 0.0) {
             rgb = base.rgb;
         } else {
-            rgb = base.rgb * in.rig_color * material.tint.rgb;
+            rgb = base.rgb * rig_lit(in) * material.tint.rgb;
         }
         alpha = base.a * material.tint.w;
     }
@@ -363,7 +381,7 @@ fn shade(in: VertexOut) -> vec4<f32> {
         // `texcombine modulate2x`: 0xFF = 255 / 128 in PS2 units); else the old stand-in (vertex colour × 2, GU-42).
         var lit = in.color.rgb * 2.0;
         if (camera.car_rig[7].x > 0.0) {
-            lit = in.rig_color * (255.0 / 128.0);
+            lit = min(in.rig_color, vec3<f32>(1.0)) * (255.0 / 128.0);
         }
         if ((material.flags & 2u) != 0u) {
             let uv = material.tint.x * in.clip_xy + in.clip_n.xy + 0.5;

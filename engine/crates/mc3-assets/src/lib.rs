@@ -75,7 +75,10 @@ pub enum Layer {
     /// A car part drawn by VU program 15 (`cpv_distort_vtx_dc`): one texture, coloured by the car's `lighting dir`
     /// rig × the material colour instead of a vertex colour (vu1.md program 15). `scale` = (rgb scale of the lit colour,
     /// alpha) from the template's first pass (`extras.mc3.litScale`; x < 0: `texcombine decal`, the texture alone).
-    Rig { scale: [f32; 4], morph: bool },
+    /// `texgen`: `aa_trim` / `carpaint_novinyl` (GU-12), which bind the paint map (`__metalflake__`) through VU program 6's
+    /// `texgen reflect` (extras.mc3.texgen = (mem 53.x, scale, slide, ambient lift)): (s, t) = scale · (mem 53.x · clip.xy
+    /// + the normal's clip xy) + slide, lit by the rig with its ambient raised to amb + (1 − amb) · lift.
+    Rig { scale: [f32; 4], morph: bool, texgen: Option<[f32; 4]> },
 }
 
 #[derive(Clone, Debug)]
@@ -398,7 +401,9 @@ fn material(m: gltf::Material) -> Result<Material> {
             // Older exports without litScale: modulate2x with a neutral basecolor (255 / 128, alpha 1).
             let scale = if s.len() == 4 { [s[0], s[1], s[2], s[3]] } else { [255.0 / 128.0, 255.0 / 128.0, 255.0 / 128.0, 1.0] };
             // `morph`: program 10 (`specular2_dc`) runs the carpaint morph stage (vu1.md).
-            layer = Layer::Rig { scale, morph: mc3["morph"].as_bool().unwrap_or(false) };
+            let t: Vec<f32> = mc3["texgen"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).map(|x| x as f32).collect()).unwrap_or_default();
+            let texgen = (t.len() == 4).then(|| [t[0], t[1], t[2], t[3]]);
+            layer = Layer::Rig { scale, morph: mc3["morph"].as_bool().unwrap_or(false), texgen };
         } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "slot") {
             // Only a runtime slot (`slot`), drawn with its preview colour unless the engine binds the car's image.
         } else if v.get("mc3").is_some_and(|mc3| mc3["kind"] == "carpaint") {

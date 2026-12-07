@@ -589,6 +589,36 @@ public static class CarDefinition
     }
 
     /// <summary>
+    /// GU-12: the `texgen reflect` of the two car shader classes that bind the paint map (`__metalflake__`,
+    /// DAT_00616220) outside carpaint, both drawn by VU program 6 (`noise_cn_lighttexgen_dc`), whose batch loop
+    /// 0x160..0x1AD (mem 34 bits 0x30) gives (u, v) = clip.xy × mem 53.x + the normal's clip-space xy, then the texture
+    /// matrix (vu1.md "Program 6"). Value: (mem 53.x, the template's scale, its slide, the ambient lift).
+    /// <list type="bullet">
+    /// <item>`aa_trim` (class 0x28, vtable 0x62F1F4, draw setup FUN_003BB620): mem 53 = (0.439, 1, 1, 1) (FUN_003B5FF0);
+    /// the template's scale 1 / slide 0.5; the rig ambient is lifted to amb + (1 − amb) × `trim_color_a` (FUN_002AE1D0).</item>
+    /// <item>`carpaint_novinyl` (class 0x3E, vtable 0x62E8FC, FUN_003B6FF0): mem 53 = the registry's (CarPaintEnvScale,
+    /// FresnelMin, FresnelMax, FresnelScale) (class defaults 0, 0.2, 0.9, 0.99, FUN_003B6EA8); scale 0.5 / slide 0.5;
+    /// no lift.</item>
+    /// </list>
+    /// </summary>
+    public static System.Numerics.Vector4? MetalflakeTexgen(byte[] data, string template) => template switch
+    {
+        "aa_trim" => new(0.439f, 1f, 0.5f, ReadRegistryValue(data, "trim_color_a") ?? 1f),
+        "carpaint_novinyl" => new(ReadRegistryValue(data, "CarPaintEnvScale") ?? 0f, 0.5f, 0.5f, 0f),
+        _ => null,
+    };
+
+    /// <summary>
+    /// `aa_trim`'s `basecolor`: its draw setup FUN_003BB620 writes the registry's `trim_color_r..b` (class defaults 1,
+    /// FUN_003BB414) as (int)(f · 255) with alpha 0x80, in place of a template basecolor.
+    /// </summary>
+    public static (int R, int G, int B, int A) ReadTrimTint(byte[] data)
+    {
+        int B(string n) => (int)((ReadRegistryValue(data, n) ?? 1f) * 255f) & 0xFF;
+        return (B("trim_color_r"), B("trim_color_g"), B("trim_color_b"), 255);
+    }
+
+    /// <summary>
     /// Each shader instance's first-pass state list (instance +8 → bytes `id value … FF`; an id with bit 6 or 7 set
     /// carries a 4-byte value, else 1 byte; replayed into the state block 0x70000060 + 4·(id &amp; 0x3F) by FUN_002B1F40),
     /// by shader-table index. State 8 is `basecolor` after the template's arguments are substituted (rgb as written,

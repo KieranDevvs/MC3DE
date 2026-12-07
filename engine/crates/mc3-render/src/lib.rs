@@ -86,6 +86,8 @@ struct MaterialParams {
     _pad0: f32,
     uv_scroll: [f32; 2],
     _pad: [f32; 4],
+    /// Rig `texgen` (flags bit 5): mem 53.x, scale, slide, ambient lift (Layer::Rig).
+    texgen: [f32; 4],
 }
 
 /// City GS alpha test reference: AREF 0x37 of 0x80 (TEST_1 set by the city draw, FUN_0024ABC0).
@@ -563,7 +565,7 @@ impl Renderer {
     /// 0x80 = 1) for [`DynKind::AlphaTest`].
     pub fn add_dynamic_layer(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, kind: DynKind, alpha_ref: f32, width: u32, height: u32, rgba: &[u8]) -> DynLayerId {
         let view = texture(device, queue, width, height, rgba).1;
-        let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref, _pad0: 0.0, uv_scroll: [0.0; 2], _pad: [0.0; 4] };
+        let params = MaterialParams { base_color: [1.0; 4], tint: [1.0; 4], scale: [1.0; 2], kind: 0, flags: 1, alpha_ref, _pad0: 0.0, uv_scroll: [0.0; 2], _pad: [0.0; 4], texgen: [0.0; 4] };
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("dynamic-material"),
             contents: bytemuck::bytes_of(&params),
@@ -666,8 +668,8 @@ impl Renderer {
                 // Car paint: bit 1 the paint map replaces the base texture, bit 2 a vinyl is bound.
                 let (base, paint_flags) = match m.layer {
                     Layer::CarPaint { paint, vinyl, .. } => (paint.or(m.base), (paint.is_some() as u32) << 1 | (vinyl.is_some() as u32) << 2),
-                    // Bit 3: lit by the car rig.
-                    Layer::Rig { .. } => (m.base, 8),
+                    // Bit 3: lit by the car rig; bit 5: the base texture through `texgen reflect`.
+                    Layer::Rig { texgen, .. } => (m.base, 8 | (texgen.is_some() as u32) << 5),
                     _ => (m.base, 0),
                 };
                 // Bit 4: a sine `slides` waveform (uv_scroll.x the frequency, _pad[0..2] amplitude and offset).
@@ -676,7 +678,10 @@ impl Renderer {
                     Some([a, f, c]) => ([f, 0.0], [a, c, 0.0, 0.0]),
                     None => (m.uv_scroll, [0.0; 4]),
                 };
-                let params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags, alpha_ref: CITY_ALPHA_REF, _pad0: 0.0, uv_scroll, _pad: pad };
+                let params = MaterialParams { base_color: m.base_color, tint, scale, kind, flags, alpha_ref: CITY_ALPHA_REF, _pad0: 0.0, uv_scroll, _pad: pad, texgen: match m.layer {
+                    Layer::Rig { texgen: Some(t), .. } => t,
+                    _ => [0.0; 4],
+                } };
                 let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: None,
                     contents: bytemuck::bytes_of(&params),

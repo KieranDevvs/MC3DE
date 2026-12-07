@@ -115,6 +115,39 @@ public class CarTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// GU-12: `aa_trim` and `carpaint_novinyl` bind only the paint map (`__metalflake__`) and draw it through VU program
+    /// 6's texgen (CarDefinition.MetalflakeTexgen). Every pack keeps the class defaults: `trim_color` (1, 1, 1, 1) and
+    /// `CarPaintEnvScale` 0; the export tags the slot key with the texgen and aa_trim's basecolor is the trim tint.
+    /// </summary>
+    [GameFact]
+    public void Metalflake_slots_carry_their_texgen()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        int trims = 0, novinyl = 0;
+        foreach (var pkgPath in loader.PackagePaths)
+        {
+            var pkg = loader.Package(pkgPath);
+            string name = Path.GetFileNameWithoutExtension(pkgPath);
+            var def = pkg.Entries.FirstOrDefault(e => e.Name.EndsWith($"/{name}.pck"));
+            if (def is null) continue;
+            var data = pkg.Read(def);
+            foreach (var b in CarDefinition.ReadShaderBindings(data) ?? [])
+            {
+                if (b.Template is not ("aa_trim" or "carpaint_novinyl")) continue;
+                Assert.Equal(["__metalflake__"], b.Bindings);
+                var tg = CarDefinition.MetalflakeTexgen(data, b.Template)!.Value;
+                if (b.Template == "aa_trim") { trims++; Assert.Equal(new System.Numerics.Vector4(0.439f, 1f, 0.5f, 1f), tg); Assert.Equal((255, 255, 255, 255), CarDefinition.ReadTrimTint(data)); }
+                else { novinyl++; Assert.Equal(new System.Numerics.Vector4(0f, 0.5f, 0.5f, 0f), tg); }
+            }
+        }
+        output.WriteLine($"aa_trim instances {trims}, carpaint_novinyl {novinyl}");
+        Assert.True(trims > 0 && novinyl > 0);
+        var model = loader.LoadCar("vp_350z_04.dat");
+        Assert.Equal(new System.Numerics.Vector4(0.439f, 1f, 0.5f, 1f), model.Texgen["colour:aa_trim#__metalflake__"]);
+    }
+
+    /// <summary>
     /// GU-12: each car pack holds its own `vp_&lt;car&gt;_trim` texture (PSMT8, resident: the level slot's handle has
     /// no pack bits) plus `window` and `noalpha`, and every texture a shader binds is either one of these or a shared
     /// car texture on the disc.

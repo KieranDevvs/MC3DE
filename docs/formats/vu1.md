@@ -192,6 +192,27 @@ texgen with mem 53) and colours the same way: clamp(Σ dots · mem 28..30 + mem 
 each clamps the rig sum with `miniw` and multiplies by (1, 1, 1, 1) (vf19 from `maxw vf19, vf0, vf0w`) and mem 42.
 So every named program 6–17 colours its vertices with the object rig × mem 42; none uses a vertex colour.
 
+**Program 6's batch entry (0x06 → 0x129, traced 2026-12-07, GU-12).** It runs the morph stage (0x13B..0x15A, as
+program 13), then branches on mem 34.x: bits 0x30 → the texgen loop 0x160..0x1AD; else bit 2 → 0x253 (stored UVs
++44, `itof12`, through the texture matrix, with the rig colour), bit 4 → 0x4AF (point-light falloff: distance² to
+mem 0..2, inverse square root by the 0x5F3759DF constant), bit 1 → 0x206 (stored UVs, no lighting), else 0x1BD. All
+end at the pass section 0x316. The texgen loop, per vertex: the normal (+2, `itof0`, × 1/128 with I) through the xy
+rows of mem 20..22 gives n.xy; the position (+86) through mem 20..23 to clip; (u, v) = clip.xy × mem 53.x (`mulax`
+before the `mulq`, so not divided by w) + n.xy (`maddw`); (u, v, 1) through the texture matrix mem 16..18 and × Q =
+1 / w (perspective-correct STQ). The colour is the rig (normal through mem 24..26, `maxx` 0, mem 28..31, `miniw`) ×
+mem 42. Unlike program 14 (clip.xy / w + n.xy) the clip term is scaled by mem 53.x, which the class's draw setup
+uploads (`UNPACK` 0x6C014035):
+
+| Class | Draw setup | mem 53 | Template texture matrix | Colour |
+|---|---|---|---|---|
+| `aa_trim` (0x28, vtable 0x62F1F4) | FUN_003BB620 | (0.439, 1, 1, 1) (FUN_003B5FF0) | scale 1, slide 0.5 | basecolor = `trim_color_r..b` × 255 (alpha 0x80); the ambient re-uploaded as amb + (1 − amb) × `trim_color_a` (FUN_002AE1D0) |
+| `aa_chrome` (0x29, vtable 0x62F19C) | FUN_003BBB88 | (0.2, 1, 1, 1) | (template) | basecolor = `chrome_color_r..b`, the same ambient lift by `chrome_color_a` |
+| `carpaint_novinyl` (0x3E, vtable 0x62E8FC) | FUN_003B6FF0 | the registry's (CarPaintEnvScale, FresnelMin, FresnelMax, FresnelScale), defaults (0, 0.2, 0.9, 0.99) (FUN_003B6EA8) | scale 0.5, slide 0.5 | template basecolor 255 |
+
+Every car pack keeps the defaults (`trim_color` (1, 1, 1, 1), `CarPaintEnvScale` 0), so `aa_trim` is the paint map ×
+255 / 128 unlit (the lift makes the rig 1) at (s, t) = 0.439 · clip.xy + n.xy + 0.5, and `carpaint_novinyl`'s first
+pass the paint map × the rig × 255 / 128 at 0.5 · n.xy + 0.5.
+
 ## `city_reflect_ci` (program 14): `texgen reflect`
 
 - The batch entry (0x06 → 0x104) branches on mem 34.x: bits 0x30 set run the reflect loop at 0x115..0x166; otherwise

@@ -493,6 +493,11 @@ fn apply_car_paint(
             if let mc3_assets::Layer::CarPaint { paint, .. } = &mut m.layer {
                 *paint = Some(t);
             }
+            // aa_trim / carpaint_novinyl bind the same map (FUN_003B5C50: `__metalflake__` → DAT_00616220) through
+            // texgen (GU-12; carpaint_novinyl's point-light pass 2 is not drawn).
+            if matches!(m.layer, mc3_assets::Layer::Rig { texgen: Some(_), .. }) && m.slot.as_deref() == Some("__metalflake__") {
+                m.base = Some(t);
+            }
         }
         log::info!("paint job {} (type {})", job.name, job.paint_type);
         paint_out = Some((job, map, t));

@@ -45,6 +45,10 @@ public sealed record Model(string TypePath, TypeFile Type, string Lod, IReadOnly
     /// `__licenseplate__`, `__envmap__`, …: resolved per car by FUN_003B5C50, GU-12), with those slot names in
     /// binding order; exported as `extras.mc3.slot` (the first) so the engine can bind the car's own image.</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<string>> Slots { get; init; } = new Dictionary<string, IReadOnlyList<string>>();
+    /// <summary>Cars: slot keys bound to the paint map (`__metalflake__`) by `aa_trim` / `carpaint_novinyl`, with their
+    /// `texgen reflect` (mem 53.x, scale, slide, ambient lift; CarDefinition.MetalflakeTexgen); exported as
+    /// `extras.mc3.texgen`.</summary>
+    public IReadOnlyDictionary<string, Vector4> Texgen { get; init; } = new Dictionary<string, Vector4>();
     /// <summary>Material keys drawn with the city water shader (`water.shadert`, city.md "Water").</summary>
     public IReadOnlySet<string> WaterMaterials { get; init; } = new HashSet<string>();
     /// <summary>Light-card UV scroll speeds (per second; CityMaterials.CardScroll), keyed by material texture key.</summary>
@@ -444,6 +448,7 @@ public sealed class ModelLoader
         var shaderTextures = CarDefinition.ReadShaderTableFull(data);
         var shaderBindings = CarDefinition.ReadShaderBindings(data);
         var slotKeys = new Dictionary<string, IReadOnlyList<string>>();
+        var texgenKeys = new Dictionary<string, Vector4>();
         var packTextures = CarDefinition.ReadPackTextures(data);
         var glass = CarDefinition.ReadGlassColours(data);
         var windowTint = CarDefinition.ReadWindowTint(data);
@@ -467,6 +472,8 @@ public sealed class ModelLoader
             if (key.Contains("@colored_glass#", StringComparison.Ordinal) && glass.TryGetValue(mat.ShaderIndex, out var gc)) (first.R, first.G, first.B, first.A) = (gc.R, gc.G, gc.B, gc.A);
             // car_window draws with the registry's window tint as `basecolor` (CarDefinition.ReadWindowTint).
             if (key == "none@car_window") (first.R, first.G, first.B, first.A) = windowTint;
+            // aa_trim draws with the registry's trim tint as `basecolor` (CarDefinition.ReadTrimTint).
+            if (template == "aa_trim") (first.R, first.G, first.B, first.A) = CarDefinition.ReadTrimTint(data);
             set.Add(first);
             return key;
         }
@@ -509,6 +516,7 @@ public sealed class ModelLoader
             {
                 key = $"colour:{template}#{string.Join('+', slotNames)}";
                 slotKeys[key] = slotNames;
+                if (slotNames[0] == "__metalflake__" && CarDefinition.MetalflakeTexgen(data, template) is { } tg) texgenKeys[key] = tg;
             }
             if (!_slotTextures.ContainsKey(key))
                 _slotTextures[key] = new Texture
@@ -700,6 +708,7 @@ public sealed class ModelLoader
             Morph = keyPasses.Where(kv => kv.Value.Count == 1 && kv.Value.First().Program == "specular2_dc").Select(kv => kv.Key)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase),
             Slots = slotKeys,
+            Texgen = texgenKeys,
             RigLit = keyPasses
                 .Where(kv => kv.Value.Count == 1 && RigPrograms.Contains(kv.Value.First().Program ?? ""))
                 .ToDictionary(kv => kv.Key, kv =>

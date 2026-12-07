@@ -752,7 +752,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       call site in the executable (it is reached through a virtual call not found statically), so the port runs it
       once per 60 Hz physics step while driving, after the car's events; the PS2 calls it once per game frame at an
       unknown point. The motors are switched off while the pause menu is up and in the fly camera; what the PS2 pad
-      does during its pause is not traced.
+      does during its pause is not traced. Searched (2026-12-07): the base constructor FUN_00560680 does not
+      register the object in a list; the indirect `jalr` sites through vt+0x2C at 0x2057F8 / 0x2059D8 / 0x206C44
+      (sound manager), FUN_002CE830 (paint renderer), 0x515D84, 0x3DECD8 / 0x3DED10, 0x4C4370 (passes f12, which the
+      update does not read) and 0x3C3824 belong to other classes; a live PCSX2 breakpoint on FUN_005A10F0 is the
+      remaining route.
 - [x] GU-48 Checkpoint marker colours (closed 2026-12-07; the arrow's strip winding moved to GU-69): the flares are traced: their templates (`cp_flarebg`, `cp_flaretop`) comment
       `basecolor` out, so mem 42 = state 8 (DAT_70000080 = `m_smoke1Color`) × state 0x0E (DAT_70000098, alpha = the
       part alpha), rgb × 255/256 × 128/255 (`modulate`), alpha a8·k8 >> 7 (`markers::mem42`); the default style's
@@ -1012,7 +1016,15 @@ values below are interim placeholders that keep the engine runnable; each must b
         target holds frame phase 4's draws from the main camera over the clear colour and sky, composited back
         onto the screen (vu1.md "Frame order"); the phase-4 renderer set and draws need a live GS capture.
       - `__metalflake__` outside carpaint (`aa_trim` ×257, `carpaint_novinyl`): DAT_00616220, with `aa_trim`'s
-        registry tint `trim_color_r..a` (default 1, FUN_003BB414 → instance +0x30..+0x33).
+        registry tint `trim_color_r..a` (default 1, FUN_003BB414 → instance +0x30..+0x33). **Ported (2026-12-07):**
+        both draw it through VU program 6's texgen loop (0x160..0x1AD), (s, t) = scale · (mem 53.x · clip.xy + the
+        normal's clip xy) + slide, mem 53 from the class's draw setup (`aa_trim` FUN_003BB620: 0.439 and the rig ambient
+        lifted by `trim_color_a`; `carpaint_novinyl` FUN_003B6FF0: CarPaintEnvScale), vu1.md "Program 6's batch entry".
+        `CarDefinition.MetalflakeTexgen` / `ReadTrimTint`, exported as `extras.mc3.texgen`; the engine binds the paint
+        map there (`Layer::Rig { texgen }`, scene.wgsl flags bit 5); test `Metalflake_slots_carry_their_texgen`.
+        `carpaint_novinyl`'s pass 2 (program 7 `lighting none`, `texture %1`, normal blend) is not drawn: its
+        instances bind only `__metalflake__`, so %1 is unbound, and what the class does with it is not traced; only the
+        bikes use it (Aprilia, Ducati, Ninja), which the engine does not drive yet.
       - `carpaint` itself: its passes are drawn by the engine (R-11); only the export's base colour is the preview.
       Bindings naming `none` and `wheel_inner`'s (base renderer, R-13) keep the white `none` / preview path.
 

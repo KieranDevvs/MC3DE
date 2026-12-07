@@ -123,6 +123,8 @@ public static class GltfExporter
             {
                 if (mat["extras"]?["mc3"] is not JsonObject slotMc3) mat["extras"] = new JsonObject { ["mc3"] = slotMc3 = new JsonObject { ["kind"] = "slot" } };
                 slotMc3["slot"] = slots[0];
+                // aa_trim / carpaint_novinyl: the paint map through `texgen reflect` (CarDefinition.MetalflakeTexgen).
+                if (model.Texgen.TryGetValue(key, out var tg)) slotMc3["texgen"] = new JsonArray(tg.X, tg.Y, tg.Z, tg.W);
             }
             // Car paint (carpaint.shadert): the engine lays the car's vinyl (`__decal__`, pass 2) over it.
             if (key == "colour:carpaint")
