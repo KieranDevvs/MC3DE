@@ -807,7 +807,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       only caller of FUN_005A6348, so the players' laps (FUN_003F3608) re-prepare nothing; traced 2026-12-07; the
       give-up's path +0x2C count has no reader and is not kept, race.md "Triggers"). Kinds 11, 41, 48 and 53 are used by no shipped race. The `va_cop` rule runs only in a network
       session (DAT_00619B10 +0x45 is 100 offline, FUN_004BDDE0; race.md "Triggers") and is not ported.
-- [ ] GU-74 Display dither matrix (`post.wgsl` `ps2_texel`, R-23): the present copies the 32-bit frame into the 16-bit
+- [x] GU-74 Display dither matrix (`post.wgsl` `ps2_texel`, R-23): the present copies the 32-bit frame into the 16-bit
       display buffer with DTHE 1, so the GS adds DIMX before truncating to 5 bits. The game never writes DIMX (GS
       register 0x44: no call of the register writer FUN_0052F238 with it, no static GIF packet), so its value is the
       one the BIOS / kernel leaves; PCSX2's GSDrawingEnvironment::Reset zeroes it, which the port follows (a plain
@@ -819,6 +819,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       and no static A+D packet addressing 0x44; their browser code (inside OSDSYS) is compressed and not searched. No
       public source gives the GS's power-on or reset DIMX. So nothing in software sets it; the value is the GS's
       reset state, which only a real-hardware capture can give (T-08). The port keeps 0 (no dither offset).
+      Closed 2026-12-07 by decision: no real PS2 is available, so PCSX2 is the reference (its GS reset zeroes DIMX);
+      the port's plain truncation matches it. Reopen only if a hardware capture shows a non-zero reset matrix.
 - [x] GU-76 Three-player fourth quarter (`split_views`, M-01): with three local players the layout is the quarters
       (3), and the port leaves the fourth to the first view's clear colour. What the game draws there is not traced.
       (closed 2026-12-07: nothing. Each player's render clears only its own viewport (FUN_005116C0 →

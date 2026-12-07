@@ -37,7 +37,7 @@ fn tap(uv: vec2<f32>) -> vec3<f32> {
 
 // The PS2 present (FUN_005282E0, R-23): the 512x448 PSMCT32 draw buffer is copied in 32-pixel strips into the
 // 16-bit display buffer with DTHE 1; DIMX (GS register 0x44) is never written by the game, so the dither add is 0
-// (GU-74) and each channel is truncated to 5 bits. The present then draws a black line over the top row and the
+// (PCSX2's reset value, GU-74 closed) and each channel is truncated to 5 bits. The present then draws a black line over the top row and the
 // left column (FUN_0052A6B8, colour 0x80000000).
 fn ps2_texel(p: vec2<i32>, size: vec2<i32>) -> vec3<f32> {
     let q = clamp(p, vec2<i32>(0), size - 1);
