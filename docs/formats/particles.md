@@ -164,8 +164,9 @@ Ported: the smoke (`exhaust::EngineSmoke`); not the fire, sparks or light.
 Small rigid pieces thrown by impacts. The manager (made by FUN_001BF740, 3 × 0x2FC0 + 0x10 bytes) holds three
 ring buffers at +0x10 + 0x2FC0·k (constructor FUN_001BFB00; vtable 0x623EF8 at buffer +0x2FB8: +8 update
 FUN_001C0020, +0xC draw FUN_001C0128). FUN_001BF7A8 loads one model per buffer, `model/chunk%d` (k = 0..2) through
-the `.mod` loader FUN_0031D490, into buffer +0. All three are tiny concrete bits (5 to 20 cm) textured with the
-city-resident `l_roads_fwy_wall04_x`.
+the `.mod` loader FUN_0031D490, into buffer +0 (from Level_Load via FUN_001C7CE8, after the city pack). All three
+are tiny bits (5 to 20 cm) naming the texture `l_roads_fwy_wall04_x`, which no archive holds and no city registers.
+The lookup misses and gives the solid white fallback, and the disc's `conditionlog.txt` logs it as not found.
 
 A buffer has 127 records in two arrays:
 - the draw array at +0x10 + 0x20·i: +0x10 the orientation quaternion, +0x20 the position;
@@ -214,7 +215,7 @@ other callers' remaining arguments are not traced.
 
 Ported (`chunks.rs`): emit, update (one 1/60 step per 1/60 s of real time, which is the game's step at 60 Hz),
 reset, the traffic hit, and the draw. The draw shows `chunk0..2.glb` instances posed by `chunks::transform` at
-colour 0.5 with the vertex colours replaced by 1. The texture is not bound (GU-81).
+colour 0.5 with the vertex colours replaced by 1, untextured (white), as the game's (GU-81).
 
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)
 

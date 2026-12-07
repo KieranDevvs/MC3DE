@@ -1293,7 +1293,7 @@ impl Game {
         }
         // The body chunks' models (FUN_001BF7A8: `model/chunk%d`, one per buffer): drawn by VU program 2 at the constant
         // colour of mem 42 (the vertices' own colours unused), 127 instances each, spent ones parked at y −1000 as the
-        // game's are. Their texture, the city-resident `l_roads_fwy_wall04_x`, is not bound (GU-81): white × 0.5.
+        // game's are. Their texture `l_roads_fwy_wall04_x` exists nowhere, so the game's lookup gives solid white (GU-81): white × 0.5.
         for k in 0..chunks::BUFFERS {
             match Scene::load(game.scene_dir.join(format!("chunk{k}.glb"))) {
                 Ok(mut scene) => {

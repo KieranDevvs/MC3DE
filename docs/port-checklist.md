@@ -883,10 +883,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       (paused, no race manager, a chosen race of another type) it calls FUN_0051A100 at 0x1A3884 with no physics, so
       the update also runs while paused (FUN_005A10F0 then switches the motors off through the player's pause byte).
       The port now runs it once a frame after the steps, on the frame's game step (`main.rs`).
-- [ ] GU-81 Body chunk texture (`chunks.rs`, R-18): the chunk models name the city-resident `l_roads_fwy_wall04_x`,
-      which the `.mod` export cannot resolve by name (the city packs are exported by material index), so the chunks
-      draw white × the game's constant 0.5. Where the game's `.mod` loader FUN_0031D490 finds the texture (the
-      dictionary it searches, and when FUN_001BF7A8 runs relative to the city load) is not traced.
+- [x] GU-81 Body chunk texture (`chunks.rs`, R-18; closed 2026-12-07): the chunk models name the city-resident-looking
+      `l_roads_fwy_wall04_x`. Level_Load (0x1A8E70) loads them (0x1A9088 FUN_001C7CE8 → FUN_001BF7A8) after the city
+      pack, but no archive holds that texture and the city packs register no texture names. So the dictionary lookup
+      FUN_002B9B88 misses, its load fails, and the object is the 8 × 8 solid white one (city.md "Texture names").
+      The disc's own `conditionlog.txt` logs "Texture 'l_roads_fwy_wall04_x' not found" right after
+      `::OPEN::(model/chunk0.mod)` on every level load. The chunks draw white × 0.5, as ported.
 - [ ] GU-80 Physical traffic interim choices (`traffic_body.rs`, `traffic.rs`, V-07): the wheels' push (body
       +0xC0, FUN_002450F0) is accumulated but never applied (the vehicle's vt+0x10 override FUN_002188B0 skips the
       base FUN_004DB030 that applies it) and nothing found zeroes it, so whether it feeds the sleep test's predicted
