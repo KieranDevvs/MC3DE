@@ -29,6 +29,9 @@ pub struct Settings {
     pub render_scale: f32,
     /// FXAA post filter.
     pub fxaa: bool,
+    /// PS2 look (R-23): the 3D scene drawn at the game's own 512 x 448 frame (`PS2_FRAME`) and stretched to the
+    /// window, as the HUD already is; MSAA, FXAA and the render scale are ignored.
+    pub ps2_look: bool,
     /// "auto", "vulkan", "dx12", "metal" or "gl".
     pub backend: String,
     /// User volume sliders 0..1, multiplied onto the game's own mixer levels.
@@ -68,6 +71,9 @@ pub struct Settings {
     pub rear_mirror: u8,
 }
 
+/// The PS2 game's frame size (FUN_004BF418 display mode 2, DAT_0070E510 / 514).
+pub const PS2_FRAME: (u32, u32) = (512, 448);
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
@@ -78,6 +84,7 @@ impl Default for Settings {
             msaa: 1,
             render_scale: 1.0,
             fxaa: false,
+            ps2_look: false,
             backend: "auto".into(),
             volume_master: 1.0,
             volume_music: 1.0,
@@ -178,7 +185,18 @@ impl Settings {
 
     /// The MSAA sample count to use: 4 for any value above 1, else 1.
     pub fn msaa_samples(&self) -> u32 {
-        if self.msaa > 1 { 4 } else { 1 }
+        if self.msaa > 1 && !self.ps2_look { 4 } else { 1 }
+    }
+
+    /// The fixed scene size in PS2-look mode: the game's frame, display mode 2 of FUN_004BF418 (512 x 448, set by
+    /// Game_Main through FUN_004B6AB0 / FUN_004BF408; hud.md).
+    pub fn fixed_scene_size(&self) -> Option<(u32, u32)> {
+        self.ps2_look.then_some(PS2_FRAME)
+    }
+
+    /// FXAA unless the PS2 look is on.
+    pub fn post_fxaa(&self) -> bool {
+        self.fxaa && !self.ps2_look
     }
 
     pub fn backends(&self) -> wgpu::Backends {
@@ -203,6 +221,14 @@ mod tests {
         assert_eq!((s.width, s.height, s.window_mode), (1920, 720, WindowMode::Borderless));
         assert_eq!(s.volume_music, 1.0);
         assert!(s.vsync);
+    }
+
+    #[test]
+    fn ps2_look_fixes_the_scene_to_the_game_frame() {
+        let s: Settings = serde_json::from_str(r#"{ "ps2_look": true, "msaa": 4, "fxaa": true }"#).unwrap();
+        assert_eq!((s.fixed_scene_size(), s.msaa_samples(), s.post_fxaa()), (Some((512, 448)), 1, false));
+        let d = Settings::default();
+        assert_eq!((d.fixed_scene_size(), d.msaa_samples()), (None, 1));
     }
 
     #[test]

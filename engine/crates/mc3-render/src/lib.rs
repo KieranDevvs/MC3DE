@@ -225,6 +225,9 @@ pub struct Renderer {
     pub samples: u32,
     /// Scene resolution relative to the output (R-22); != 1 renders offscreen and scales in the post pass.
     pub render_scale: f32,
+    /// A fixed scene size (the PS2 look, R-23: 512 x 448) stretched to the output in the post pass; overrides
+    /// `render_scale`.
+    pub fixed_size: Option<(u32, u32)>,
     /// FXAA in the post pass.
     pub fxaa: bool,
     post_pipeline: wgpu::RenderPipeline,
@@ -481,7 +484,7 @@ impl Renderer {
         });
         Self {
             pipelines, camera_buffer, camera_group, material_layout, sampler, white, models: Vec::new(), color_format, samples,
-            render_scale: 1.0, fxaa: false, post_pipeline, post_layout, post_sampler, dynamic: Vec::new(),
+            render_scale: 1.0, fixed_size: None, fxaa: false, post_pipeline, post_layout, post_sampler, dynamic: Vec::new(),
         }
     }
 
@@ -750,10 +753,12 @@ impl Renderer {
     /// Renders all visible models into `color` (format = `color_format`) with the given depth view.
     /// Render targets for a `width` x `height` output.
     pub fn create_targets(&self, device: &wgpu::Device, width: u32, height: u32) -> Targets {
-        let post = self.fxaa || (self.render_scale - 1.0).abs() > 1e-3;
+        let post = self.fxaa || (self.render_scale - 1.0).abs() > 1e-3 || self.fixed_size.is_some();
         let scale = if post { self.render_scale.clamp(0.25, 2.0) } else { 1.0 };
-        let width = ((width.max(1) as f32) * scale).round().max(1.0) as u32;
-        let height = ((height.max(1) as f32) * scale).round().max(1.0) as u32;
+        let (width, height) = match self.fixed_size {
+            Some((w, h)) => (w.max(1), h.max(1)),
+            None => (((width.max(1) as f32) * scale).round().max(1.0) as u32, ((height.max(1) as f32) * scale).round().max(1.0) as u32),
+        };
         let scene = post.then(|| {
             let view = device
                 .create_texture(&wgpu::TextureDescriptor {

@@ -253,6 +253,7 @@ fn parse_args() -> Result<Args> {
             "--msaa" => out.settings.msaa = value()?.parse()?,
             "--render-scale" => out.settings.render_scale = value()?.parse()?,
             "--fxaa" => out.settings.fxaa = true,
+            "--ps2-look" => out.settings.ps2_look = true,
             "--hud-aspect" => out.settings.hud_aspect = value()?,
             "--language" => out.settings.language = value()?,
             "--music-channel" => out.settings.music_channel = value()?,
@@ -3180,7 +3181,8 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     let (adapter, device, queue) = pollster::block_on(gpu(&instance, None))?;
     let mut renderer = Renderer::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, args.settings.msaa_samples());
     renderer.render_scale = args.settings.render_scale;
-    renderer.fxaa = args.settings.fxaa;
+    renderer.fxaa = args.settings.post_fxaa();
+    renderer.fixed_size = args.settings.fixed_scene_size();
     game.upload(&mut renderer, &device, &queue);
     if let Some(chase) = &mut game.chase {
         chase.aspect = args.size.0 as f32 / args.size.1.max(1) as f32;
@@ -3894,7 +3896,8 @@ impl App {
         surface.configure(&device, &config);
         let mut renderer = Renderer::new(&device, &queue, config.format, self.args.settings.msaa_samples());
         renderer.render_scale = self.args.settings.render_scale;
-        renderer.fxaa = self.args.settings.fxaa;
+        renderer.fxaa = self.args.settings.post_fxaa();
+        renderer.fixed_size = self.args.settings.fixed_scene_size();
         self.game.upload(&mut renderer, &device, &queue);
         let targets = renderer.create_targets(&device, config.width, config.height);
         let mut ui = mc3_render::ui::UiLayer::with_white(&device, &queue, config.format);

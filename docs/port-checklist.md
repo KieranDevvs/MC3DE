@@ -1723,7 +1723,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (off = uncapped frame rate), resolution, MSAA 1/4 (`msaa`, `--msaa`), render scale 0.25..2 (`render_scale`) and FXAA (`fxaa`) through
       a post pass (post.wgsl), all in settings.json (E-07); widescreen: the game keeps the vertical FOV and uses the
       display aspect (16:9 option, FUN_00527DE0), which the engine does with any window aspect)
-- [ ] R-23 PS2 look parity mode vs enhanced mode (filtering, resolution of effects)
+- [ ] R-23 PS2 look parity mode vs enhanced mode (filtering, resolution of effects) (partial 2026-12-07: `ps2_look`
+      in settings.json / `--ps2-look` renders the 3D scene at the game's own 512 × 448 frame (FUN_004BF418 display
+      mode 2, hud.md) and stretches it to the window as the HUD is, with MSAA / FXAA / render scale off
+      (`Settings::fixed_scene_size`, `Renderer::fixed_size`). Open: the per-texture GS filtering and mip use (each
+      texture's TEX1 MMAG / MMIN / L / K; the engine samples every texture trilinear in both modes), the frame
+      buffer's colour depth / dithering and the display's interlace filter, none traced)
 - [ ] R-24 2D renderer for UI/HUD (sprites, text, vector shapes if the front end needs them) (partial: sprite layer
       `mc3-render/src/ui.rs` and the game fonts with the traced glyph layout (`font.rs`; `mc3de strings` exports
       `strings/fonts/<font>.json` + page PNGs). Outline pages (`_NNs`, black + alpha) drawn first over the same glyph
