@@ -3218,7 +3218,7 @@ impl Game {
         if let Some(t) = &self.traffic {
             for (i, m) in t.models.iter().enumerate() {
                 if let Some(id) = m.id {
-                    renderer.set_instances(queue, id, &t.instance_transforms(i));
+                    renderer.set_instances(queue, id, &t.instance_transforms(i, &view));
                 }
             }
         }

@@ -262,7 +262,16 @@ plus +0x104); otherwise the car moves to the next edge (+0x10C; remainder × +0x
 (FUN_00224D70) and re-attaches (FUN_00223A90 / FUN_00224FC8); with no next edge it leaves the edge (FUN_002239F0) and
 is removed (FUN_0022A828). Then the point and tangent at t are re-evaluated, the heading (+0xE0) is normalise(new point − (old point + old heading · k)) with k = min(dist · old +0x100 ·
 (new unit tangent · old heading), L − 1) − L and L = 2 · pool +0x298 (once when towing, +0xF8): a trailing point (ported), and
-the turn angle (clamped to ±π/4) × 20.3718 & 0x7F is the wheel steer index +0x150. **Obstacle FUN_00225648:** keeps the previous obstacle (+0xC4) while FUN_002251B0 still accepts it
+the turn angle (clamped to ±π/4) × 20.3718 & 0x7F is the wheel steer index +0x150. The transition of a lane change is a cubic of the same kind, so its step takes the same trailing heading and
+steer index. **Car pose (FUN_0022AEC8's draw, param 0x20; traced 2026-12-07).** DAT_006B7790 holds 128 (sin, cos)
+pairs of i · π / 64 (FUN_002233A0). When the car's view depth +0x160 (|z| of FUN_0039C5C0) is below 75 m
+(DAT_006157D4) or it is towed (+0xF8): the root matrix leans by l = speed · sin(+0x150) clamped to ±3,
+i = (int)(1.25 l) & 0x7F, rows (C, −S, 0) (S, C, 0) (0, 0, 1) with S = 0.4 sin i, C = 1 − 0.4 (1 − cos i), before
+the car matrix (none while +0x150 = 0 or with a physics body +0x148); then the first +0x334 / 2 bones of the left
+(`whl_lK`, +0x338) and right (`whl_rK`, +0x34C) wheel lists (FUN_0021F988, K = 0..4) turn about x by the phase
++0x14C (rows (1, 0, 0) (0, c, −s) (0, s, c)), the first of each list also about y by +0x150 (rows (c, 0, −s)
+(0, 1, 0) (s, 0, c), FUN_0023E810 multiplying it after the spin), before the bone's matrix. Ported in
+`CityTraffic::instance_transforms`. **Obstacle FUN_00225648:** keeps the previous obstacle (+0xC4) while FUN_002251B0 still accepts it
 (and it is not type 4), else scans the 3 × 3 grid cells for the first object FUN_002251B0 accepts.
 
 **Limits.** DAT_00619B10 is the session: +0x50 the local player count, +0x108 the network-game flag

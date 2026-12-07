@@ -766,7 +766,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       the lane-change decision (FUN_0021D268) is not run on it. The two registration integers pick the vehicle from the
       density list's `Large` / `Small` ranges (FUN_0021B1C8, `traffic::registered_vehicle`, 2026-12-07; interim: the
       draws are taken when the engine adds the records, after the pool cars' constructor draws, where the game draws
-      during the race parse); `OnFire` has no effect beyond staying still. Not ported: the steer byte +0x150; of the triggers, the other event kinds
+      during the race parse); `OnFire` has no effect beyond staying still. The steer index +0x150 is ported with the traffic car pose (AI-02). Not ported, of the triggers: the other event kinds
       (11, 12, 16, 22, 41, 48, 53), the lap re-prepare and the `va_cop` rule (DAT_00619B10 +0x45 not identified).
 - [ ] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct
       call site in the executable (it is reached through a virtual call not found statically), so the port runs it
@@ -2002,7 +2002,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the area-weighted pool pick, edge placement (flags, kinds 4 / 5, 0.08 cars per metre, positions every 10 m,
       50 m clearance), the car start (2 mph, ±5 m/s per slot), the next edge by free capacity, cruise to the edge
       speed (6 / −4 mph/s, 100 mph cap), stops at held vertices, braking −v² / 2g with the 3 m margin, edge advance;
-      the signal cycle (FUN_005073F8) holds the stop vertices. lane changes ported (traffic.md "Lane changes": decision, clearance, transition curve); open: signals' reaction
+      the signal cycle (FUN_005073F8) holds the stop vertices; the car pose (2026-12-07, traffic.md "Car pose": the
+      wheel phase +0x14C, the steer index +0x150 from the drive steps, the body lean and the wheel spin / steer
+      within 75 m of view depth; the lane change's step takes the trailing heading too). lane changes ported (traffic.md "Lane changes": decision, clearance, transition curve); open: signals' reaction
       details (FUN_002297B8 / FUN_002251B0), update levels, the GU-38 interim values)
       (2026-12-07: the races' controlled ambients (16,660 scripted traffic cars: parked, wrecked with hazards, on fire,
       or driving node paths) are traced and parsed, race.md "Controlled ambients", `race::ControlledAmbient`; open:

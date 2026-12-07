@@ -93,6 +93,10 @@ pub struct TrafficModel {
     first_slot: usize,
     /// The model's instances once (the scene holds one copy per car).
     template: Vec<mc3_assets::Instance>,
+    /// Per template instance: a wheel the render poses (FUN_0022AEC8), Some(true) for the steered front one.
+    wheels: Vec<Option<bool>>,
+    /// Pool +0x278: wheel phase steps per metre.
+    wheel_phase: f32,
     /// The scripted cars drawn with this model (indices into `CityTraffic::scripted`), after the pool's slots.
     scripted: Vec<usize>,
 }
@@ -313,6 +317,7 @@ impl Scripted {
             unit.try_normalize()
         };
         self.car.heading = heading.unwrap_or(old_heading);
+        self.car.steer = steer_index(self.car.heading, if s < 1.0 { unit } else { old_heading });
         self.car.position = self.point - self.car.heading * axle;
         self.stopped = false;
     }
@@ -344,6 +349,9 @@ struct Car {
     tint: u8,
     /// +0xB4 set: a race's controlled ambient (its slot), which may take edges with flag 0x2 (FUN_00224D70).
     scripted: bool,
+    /// +0x14C the wheel phase and +0x150 the wheel steer index (128 steps a turn, DAT_006B7790).
+    phase: u16,
+    steer: u16,
 }
 
 /// FUN_0022A590's transition: a cubic from the car's point to the new edge's point at `target_t`
@@ -495,9 +503,15 @@ impl TrafficModel {
         let Some(speed_coeff) = speed_coeff else { anyhow::bail!("{name}: no packed pool and no tune") };
         let base: Vec<Mat4> = scene.instances.iter().map(|i| i.transform).collect();
         let template = std::mem::take(&mut scene.instances);
+        let type_text = mc3_assets::overlay::read_to_string(assets.join("vehicle").join(name).join(format!("{name}.type"))).unwrap_or_default();
+        let wheels = wheel_roles(&type_text, template.iter().map(|i| i.name.as_str()));
+        // +0x278 from the pack, else as the set-up FUN_0021F888 computes it: 128 / (2π · whl_l0's height).
+        let wheel_phase = packed_pool.map(|p| p.wheel_phase).unwrap_or_else(|| {
+            mc3_assets::overlay::read_to_string(&skel).ok().and_then(|t| bone_offset(&t, "whl_l0")).filter(|o| o.y > 0.0).map_or(0.0, |o| 128.0 / (std::f32::consts::TAU * o.y))
+        });
         let (half_length, half_width) = ((hi.z - lo.z) * 0.5, (hi.x - lo.x) * 0.5);
         let radius = (half_length * half_length + half_width * half_width).sqrt();
-        Ok(Some(TrafficModel { name: name.to_owned(), scene, base, template, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new() }))
+        Ok(Some(TrafficModel { name: name.to_owned(), scene, base, template, wheels, wheel_phase, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new() }))
     }
 }
 
@@ -816,6 +830,7 @@ impl CityTraffic {
                     let dir = Vec3::new(heading.x, 0.0, heading.z).try_normalize().unwrap_or(Vec3::Z);
                     let brake = self.obstacle_brake(pos, dir, v, pool, (true, k));
                     let axle = self.models[pool].axle;
+                    let per_metre = self.models[pool].wheel_phase;
                     let s = &mut self.scripted[k];
                     if let Some(a) = brake {
                         s.car.speed += a * dt;
@@ -823,6 +838,7 @@ impl CityTraffic {
                             s.car.speed = 0.0;
                         }
                     }
+                    s.car.phase = wheel_phase(s.car.phase, s.car.speed, dt, per_metre);
                     s.cruise(dt, brake.is_some());
                     s.drive(dt, axle);
                 }
@@ -1446,6 +1462,9 @@ impl CityTraffic {
                 c.speed = 0.0;
             }
         }
+        let per_metre = self.models[pool].wheel_phase;
+        let c = &mut self.cars[i];
+        c.phase = wheel_phase(c.phase, c.speed, dt, per_metre);
         if !braking {
             self.cruise(i, dt);
         }
@@ -1613,7 +1632,9 @@ impl CityTraffic {
         // the remainder scaled by L / the lane's length.
         if let Some(mut lc) = self.cars[i].lane {
             let dist = self.cars[i].speed * dt;
-            lc.s += dist / lc.tangent(lc.s).length().max(1e-3);
+            let (old_point, old_heading) = (lc.point(lc.s), self.cars[i].heading);
+            let old_inv = 1.0 / lc.tangent(lc.s).length().max(1e-3);
+            lc.s += dist * old_inv;
             let pool = self.cars[i].pool;
             let axle = self.models[pool].axle;
             if lc.s >= 1.0 {
@@ -1623,11 +1644,17 @@ impl CityTraffic {
                 c.lane = None;
                 self.pose(i);
             } else {
+                // The same trailing heading as on an edge (FUN_00225C98 runs the transition's cubic +0x110 like
+                // an edge's).
                 let p = lc.point(lc.s);
-                let dir = lc.tangent(lc.s).try_normalize().unwrap_or(self.cars[i].heading);
+                let unit = lc.tangent(lc.s).try_normalize().unwrap_or(old_heading);
+                let l = 2.0 * axle;
+                let k = (dist * old_inv * unit.dot(old_heading)).min(l - 1.0) - l;
+                let dir = (p - (old_point + old_heading * k)).try_normalize().unwrap_or(unit);
                 let c = &mut self.cars[i];
                 c.lane = Some(lc);
                 c.heading = dir;
+                c.steer = steer_index(dir, unit);
                 c.position = p - dir * axle;
             }
             return;
@@ -1673,6 +1700,7 @@ impl CityTraffic {
         let heading = (point - (old_point + old_heading * k)).try_normalize().unwrap_or(unit);
         let c = &mut self.cars[i];
         c.heading = heading;
+        c.steer = steer_index(heading, unit);
         c.position = point - heading * axle;
     }
 
@@ -1698,14 +1726,39 @@ impl CityTraffic {
         self.cars.iter().enumerate().filter(|(_, c)| c.active).map(|(i, c)| (i, c.position)).collect()
     }
 
-    pub fn instance_transforms(&self, model: usize) -> Vec<Mat4> {
+    /// The cars' instance transforms (inactive slots collapse to zero), posed as FUN_0022AEC8's draw does when the
+    /// car's view depth (+0x160, |z| in `view`) is below 75 m (DAT_006157D4): the body leans by l = speed ·
+    /// sin(+0x150) clamped to ±3, i = (int)(1.25 l) & 0x7F, rows (C, −S, 0), (S, C, 0), (0, 0, 1) with S = 0.4 sin i
+    /// and C = 1 − 0.4 (1 − cos i), before the car matrix; each wheel of the first half of the left (`whl_lK`, +0x338)
+    /// and right (`whl_rK`, +0x34C) lists turns about x by the phase +0x14C (rows (1, 0, 0), (0, c, −s), (0, s, c)),
+    /// the first of each list also about y by +0x150 (rows (c, 0, −s), (0, 1, 0), (s, 0, c); FUN_0023E810 multiplies
+    /// it after the spin), before its bone. Farther cars keep the rest pose.
+    pub fn instance_transforms(&self, model: usize, view: &Mat4) -> Vec<Mat4> {
         let m = &self.models[model];
+        let rows = |r0: Vec3, r1: Vec3, r2: Vec3| Mat4::from_cols(r0.extend(0.0), r1.extend(0.0), r2.extend(0.0), Vec4::W);
         (m.first_slot..m.first_slot + m.size)
             .map(|i| &self.cars[i])
             .chain(m.scripted.iter().map(|&k| &self.scripted[k].car))
             .flat_map(|c| {
-                let world = if c.active { basis(c.heading, c.position) } else { Mat4::ZERO };
-                m.base.iter().map(move |b| if c.active { world * *b } else { Mat4::ZERO })
+                let near = c.active && view.transform_point3(c.position).z.abs() < 75.0;
+                let mut world = if c.active { basis(c.heading, c.position) } else { Mat4::ZERO };
+                let (mut spin, mut steer) = (Mat4::IDENTITY, Mat4::IDENTITY);
+                if near {
+                    let lean = (c.speed * sin_cos(c.steer).0).clamp(-3.0, 3.0);
+                    let (sn, cs) = sin_cos(((lean * 1.25) as i32 as u16) & 0x7F);
+                    let (s, k) = (sn * 0.4, 1.0 - (1.0 - cs) * 0.4);
+                    world = world * rows(Vec3::new(k, -s, 0.0), Vec3::new(s, k, 0.0), Vec3::Z);
+                    let (sn, cs) = sin_cos(c.phase);
+                    spin = rows(Vec3::X, Vec3::new(0.0, cs, -sn), Vec3::new(0.0, sn, cs));
+                    let (sn, cs) = sin_cos(c.steer);
+                    steer = rows(Vec3::new(cs, 0.0, -sn), Vec3::Y, Vec3::new(sn, 0.0, cs));
+                }
+                m.base.iter().zip(&m.wheels).map(move |(b, w)| match (c.active, near, w) {
+                    (false, ..) => Mat4::ZERO,
+                    (true, true, Some(true)) => world * *b * steer * spin,
+                    (true, true, Some(false)) => world * *b * spin,
+                    _ => world * *b,
+                })
             })
             .collect()
     }
@@ -1713,6 +1766,51 @@ impl CityTraffic {
     pub fn active_cars(&self) -> usize {
         self.active_count()
     }
+}
+
+/// The posed wheels of a traffic model (FUN_0021F988): the `.type` file's `bonetag` block names the bones `whl_lK` /
+/// `whl_rK` (K = 0..4, left list +0x338 and right list +0x34C in K order; +0x334 counts both), and its `lodgroup`
+/// lines (`high n mesh bone …`) bind each mesh to a bone. The draw (FUN_0022AEC8) poses the first +0x334 / 2 entries
+/// of each list, the first of each steered. Per instance name (the mesh file at the end of the path): Some(steered)
+/// for a posed wheel.
+fn wheel_roles<'a>(type_text: &str, names: impl Iterator<Item = &'a str>) -> Vec<Option<bool>> {
+    let mut mesh_bone: Vec<(String, i64)> = Vec::new();
+    let mut tags: Vec<(String, i64)> = Vec::new();
+    let mut in_tags = false;
+    for line in type_text.lines() {
+        let w: Vec<&str> = line.split_whitespace().collect();
+        match w.first().copied() {
+            Some("bonetag") => in_tags = true,
+            Some("}") => in_tags = false,
+            Some("high" | "med" | "low" | "vlow") => {
+                if let Some(n) = w.get(1).and_then(|n| n.parse::<usize>().ok()) {
+                    for k in 0..n {
+                        if let (Some(m), Some(b)) = (w.get(2 + 2 * k), w.get(3 + 2 * k).and_then(|b| b.parse().ok())) {
+                            mesh_bone.push((m.to_ascii_lowercase(), b));
+                        }
+                    }
+                }
+            }
+            Some(t) if in_tags => {
+                if let Some(b) = w.get(1).and_then(|b| b.parse().ok()) {
+                    tags.push((t.to_owned(), b));
+                }
+            }
+            _ => {}
+        }
+    }
+    let list = |side: char| -> Vec<i64> {
+        (0..5).filter_map(|k| tags.iter().find(|(t, _)| *t == format!("whl_{side}{k}")).map(|&(_, b)| b)).collect()
+    };
+    let (left, right) = (list('l'), list('r'));
+    let half = (left.len() + right.len()) / 2;
+    names
+        .map(|n| {
+            let file = n.rsplit('/').next().unwrap_or(n).to_ascii_lowercase();
+            let bone = mesh_bone.iter().find(|(m, _)| *m == file)?.1;
+            [&left, &right].iter().find_map(|l| l.iter().take(half).position(|&b| b == bone)).map(|i| i == 0)
+        })
+        .collect()
 }
 
 /// A bone's model-space position in a `.skel` file: the sum of the `offset` lines of the bone and its parents (the
@@ -1778,6 +1876,24 @@ pub fn boxes_overlap(pa: Vec3, fa: Vec3, la: f32, wa: f32, pb: Vec3, fb: Vec3, l
 }
 
 /// FUN_002410D8 (as the trains): z axis = −`dir`, x horizontal, y = z × x.
+/// DAT_006B7790 (FUN_002233A0): 128 (sin, cos) pairs of i · π / 64.
+fn sin_cos(i: u16) -> (f32, f32) {
+    (f32::from(i & 0x7F) * (std::f32::consts::PI / 64.0)).sin_cos()
+}
+
+/// The wheel steer index +0x150 (FUN_00225C98 / FUN_002261F0): the y of new heading × unit tangent (or old heading),
+/// clamped to ±π/4, × 20.371832 (128 / 2π), truncated, & 0x7F.
+fn steer_index(heading: Vec3, toward: Vec3) -> u16 {
+    let a = (heading.z * toward.x - heading.x * toward.z).clamp(-std::f32::consts::FRAC_PI_4, std::f32::consts::FRAC_PI_4);
+    ((a * 20.371832) as i32 as u16) & 0x7F
+}
+
+/// FUN_00226C80's wheel phase +0x14C: 0 at rest, else + (int)(speed · dt · pool +0x278), & 0x7F (flag 0x8 of +0x152,
+/// which also zeroes it, is always clear there: the step starts with +0x152 &= 1).
+fn wheel_phase(phase: u16, speed: f32, dt: f32, per_metre: f32) -> u16 {
+    if speed == 0.0 { 0 } else { phase.wrapping_add((speed * dt * per_metre) as i32 as u16) & 0x7F }
+}
+
 fn basis(dir: Vec3, origin: Vec3) -> Mat4 {
     let z = (-dir).try_normalize().unwrap_or(Vec3::Z);
     let x = Vec3::new(z.z, 0.0, -z.x).try_normalize().unwrap_or(Vec3::X);
@@ -1865,6 +1981,19 @@ va_odessey_sh	5	1").unwrap();
             let row = expect.next() as usize % (hi - lo) + lo;
             assert_eq!(registered_vehicle(&d, "va_civic_sh", flags, &mut r), d.vehicles[row].name);
         }
+    }
+
+    #[test]
+    fn wheel_roles_follow_the_bonetags_and_the_lod_bindings() {
+        let ty = "lodgroup {\n\tmesh {\n\t\thigh 6 whl0_H.mesh 3 whl1_H.mesh 4 whl2_H.mesh 5 whl3_H.mesh 6 shadow_L.mesh 7 body_H.mesh 0 9999.0\n\t}\n}\nbonetag {\n\twhl_l0\t3\n\twhl_r0\t4\n\twhl_l1\t5\n\twhl_r1\t6\n\tdrop_shadow\t7\n}\n";
+        let names = ["vehicle/x/whl0_H.mesh", "vehicle/x/whl1_H.mesh", "vehicle/x/whl2_H.mesh", "vehicle/x/whl3_H.mesh", "vehicle/x/shadow_L.mesh", "vehicle/x/body_H.mesh"];
+        assert_eq!(wheel_roles(ty, names.into_iter()), vec![Some(true), Some(true), Some(false), Some(false), None, None]);
+        assert_eq!(steer_index(Vec3::new(0.0, 0.0, -1.0), Vec3::new(0.0, 0.0, -1.0)), 0);
+        // heading.z · toward.x − heading.x · toward.z: (−1)(−0.1) = 0.1 → 2; the other way −0.1 → −2 & 0x7F = 126.
+        assert_eq!(steer_index(Vec3::new(0.0, 0.0, -1.0), Vec3::new(-0.1, 0.0, -1.0)), 2);
+        assert_eq!(steer_index(Vec3::new(0.0, 0.0, -1.0), Vec3::new(0.1, 0.0, -1.0)), 126);
+        assert_eq!(wheel_phase(120, 10.0, 0.05, 20.0), 2);
+        assert_eq!(wheel_phase(120, 0.0, 0.05, 20.0), 0);
     }
 
     #[test]
