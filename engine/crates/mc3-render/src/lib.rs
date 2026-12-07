@@ -319,6 +319,8 @@ pub struct Targets {
     depth: wgpu::TextureView,
     msaa: Option<wgpu::TextureView>,
     scene: Option<(wgpu::TextureView, wgpu::BindGroup)>,
+    /// The scene target's size.
+    size: (u32, u32),
 }
 
 #[repr(C)]
@@ -922,10 +924,25 @@ impl Renderer {
                 })
                 .create_view(&Default::default())
         });
-        Targets { depth: create_depth(device, width, height, self.samples), msaa, scene }
+        Targets { depth: create_depth(device, width, height, self.samples), msaa, scene, size: (width, height) }
     }
 
     pub fn render(&self, device: &wgpu::Device, queue: &wgpu::Queue, output: &wgpu::TextureView, targets: &Targets, frame: &Frame) {
+        self.render_with(device, queue, output, targets, frame, |_, _, _| {});
+    }
+
+    /// `render`, calling `frame_layer(view, width, height)` with the scene target between the scene pass and the
+    /// post pass (submitted in that order): the PS2 look draws the HUD into its 512 x 448 frame there, so the HUD goes
+    /// through the present's 16-bit copy as on the PS2 (R-23). Not called without a post pass.
+    pub fn render_with(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        output: &wgpu::TextureView,
+        targets: &Targets,
+        frame: &Frame,
+        frame_layer: impl FnOnce(&wgpu::TextureView, u32, u32),
+    ) {
         let scene_out = targets.scene.as_ref().map_or(output, |(v, _)| v);
         let (color, resolve_target) = match &targets.msaa {
             Some(m) => (m, Some(scene_out)),
@@ -1097,7 +1114,9 @@ impl Renderer {
                 }
             }
         }
-        if let Some((_, group)) = &targets.scene {
+        if let Some((view, group)) = &targets.scene {
+            queue.submit([std::mem::replace(&mut encoder, device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("post") })).finish()]);
+            frame_layer(view, targets.size.0, targets.size.1);
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("post"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1248,7 +1267,10 @@ fn create_depth(device: &wgpu::Device, width: u32, height: u32, samples: u32) ->
 
 /// Renders one frame offscreen and returns tightly packed RGBA8 pixels (for screenshots and tests).
 /// `ui`: an optional 2D layer and its sprites drawn over the frame.
-pub fn render_offscreen(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &Renderer, width: u32, height: u32, frame: &Frame, ui: Option<(&ui::UiLayer, &[ui::Sprite], &[ui::UiTriangles], &[ui::Sprite])>) -> Result<Vec<u8>> {
+/// 2D layers drawn in order: sprites, triangles, sprites.
+pub type UiLayers<'a> = (&'a [ui::Sprite], &'a [ui::UiTriangles], &'a [ui::Sprite]);
+
+pub fn render_offscreen(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &Renderer, width: u32, height: u32, frame: &Frame, ui: Option<(&ui::UiLayer, UiLayers, UiLayers)>) -> Result<Vec<u8>> {
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("offscreen"),
         size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
@@ -1261,11 +1283,20 @@ pub fn render_offscreen(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &R
     });
     let targets = renderer.create_targets(device, width, height);
     let output = target.create_view(&Default::default());
-    renderer.render(device, queue, &output, &targets, frame);
-    if let Some((layer, sprites, triangles, over)) = ui {
-        layer.draw(device, queue, &output, width, height, sprites);
-        layer.draw_triangles(device, queue, &output, width, height, triangles);
-        layer.draw(device, queue, &output, width, height, over);
+    // The first layers go into the scene target before the post pass (`Renderer::render_with`), the second over
+    // the output.
+    let draw = |layer: &ui::UiLayer, view: &wgpu::TextureView, w: u32, h: u32, (sprites, triangles, over): UiLayers| {
+        layer.draw(device, queue, view, w, h, sprites);
+        layer.draw_triangles(device, queue, view, w, h, triangles);
+        layer.draw(device, queue, view, w, h, over);
+    };
+    renderer.render_with(device, queue, &output, &targets, frame, |view, w, h| {
+        if let Some((layer, in_frame, _)) = ui {
+            draw(layer, view, w, h, in_frame);
+        }
+    });
+    if let Some((layer, _, over_output)) = ui {
+        draw(layer, &output, width, height, over_output);
     }
 
     let row = (width * 4).div_ceil(256) * 256;

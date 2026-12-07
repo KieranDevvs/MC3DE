@@ -1836,7 +1836,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (off = uncapped frame rate), resolution, MSAA 1/4 (`msaa`, `--msaa`), render scale 0.25..2 (`render_scale`) and FXAA (`fxaa`) through
       a post pass (post.wgsl), all in settings.json (E-07); widescreen: the game keeps the vertical FOV and uses the
       display aspect (16:9 option, FUN_00527DE0), which the engine does with any window aspect)
-- [ ] R-23 PS2 look parity mode vs enhanced mode (filtering, resolution of effects) (partial 2026-12-07: `ps2_look`
+- [x] R-23 PS2 look parity mode vs enhanced mode (filtering, resolution of effects) (closed 2026-12-07: `ps2_look`
       in settings.json / `--ps2-look` renders the 3D scene at the game's own 512 × 448 frame (FUN_004BF418 display
       mode 2, hud.md) and stretches it to the window as the HUD is, with MSAA / FXAA / render scale off
       (`Settings::fixed_scene_size`, `Renderer::fixed_size`). Texture filtering traced: every packed texture object's
@@ -1854,8 +1854,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       draw buffer); the present FUN_005282E0 copies it in 32-pixel strips into the 16-bit display buffer with DTHE 1
       (DIMX: GU-74), so each channel is truncated to 5 bits, then draws a black line over the top row and the left
       column (FUN_0052A6B8, 0x80000000). post.wgsl does both under the PS2 look (`PostUniform::ps2`). DAT_00715A01 is
-      0, so the display is frame mode at full height (FUN_00527e38) with no interlace filter to port. Open: the HUD,
-      which the port draws after the post pass, goes through the same truncation on the PS2)
+      0, so the display is frame mode at full height (FUN_00527e38) with no interlace filter to port. The HUD and the
+      pause screen are drawn into the same 512 x 448 frame before the post pass (`Renderer::render_with`), filling it
+      as on the PS2, so they go through the 16-bit copy too; the debug overlay and console stay over the window. The
+      dither matrix's value remains GU-74)
 - [ ] R-24 2D renderer for UI/HUD (sprites, text, vector shapes if the front end needs them) (partial: sprite layer
       `mc3-render/src/ui.rs` and the game fonts with the traced glyph layout (`font.rs`; `mc3de strings` exports
       `strings/fonts/<font>.json` + page PNGs). Outline pages (`_NNs`, black + alpha) drawn first over the same glyph

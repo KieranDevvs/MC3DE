@@ -3568,7 +3568,13 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     game.sync(&mut renderer, &device, &queue, w as f32 / h.max(1) as f32);
     // --overlay draws the debug overlay (E-09) into the screenshot.
     let mut ui = mc3_render::ui::UiLayer::with_white(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
-    let mut sprites = load_hud(&mut ui, &device, &queue, &game, &args.settings).map(|hd| hud_sprites(&hd, &game, w, h, args.settings.rear_mirror)).unwrap_or_default();
+    // The PS2 look draws the HUD (and --pause's screen) into its 512 x 448 frame, before the post pass (R-23).
+    let hud = load_hud(&mut ui, &device, &queue, &game, &args.settings);
+    // --pause hides the HUD elements as the live pause does (FUN_002721E8).
+    game.hud_paused = args.pause;
+    let (hw, hh) = args.settings.fixed_scene_size().unwrap_or((w, h));
+    let frame_sprites = hud.map(|hd| hud_sprites(&hd, &game, hw, hh, args.settings.rear_mirror)).unwrap_or_default();
+    let (frame_sprites, mut sprites) = if args.settings.ps2_look { (frame_sprites, Vec::new()) } else { (Vec::new(), frame_sprites) };
     if args.overlay {
         sprites.extend(load_overlay_font(&mut ui, &device, &queue, &game.scene_dir).map(|f| overlay_sprites(&f, 0.0, &game.status(), "")).unwrap_or_default());
     }
@@ -3613,6 +3619,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     }
     // --pause: the pause menu (G-09) opened on the shot's frame and stepped --flash-frames times at 60 Hz.
     let mut over = Vec::new();
+    let (mut frame_triangles, mut frame_over) = (Vec::new(), Vec::new());
     if args.pause {
         let mut paused = Paused::new(&game, args.settings.lang()).context("--pause needs the tune folder")?;
         let race_state = game.race.as_ref().map_or(0, |(_, c)| c.state as i32);
@@ -3620,13 +3627,17 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             paused.step(1.0 / 60.0, race_state);
         }
         println!("pause items: {:?}", paused.menu.items.iter().map(|i| game.strings.get(i.label)).collect::<Vec<_>>());
-        if let Some(player) = &paused.player {
-            triangles = flash_triangles(&mut ui, &device, &queue, player, &mut paused.textures, ui_rect(&args.settings, w as f32, h as f32));
-        }
         let font = font::Font::load(&mut ui, &device, &queue, &game.scene_dir.join("strings").join("fonts"), "smallspace")?;
-        over = pause_text(&font, &paused.menu, &game.strings, ui_rect(&args.settings, w as f32, h as f32));
+        // In the PS2 look the pause screen goes into the frame with the HUD.
+        let rect = if args.settings.ps2_look { (0.0, 0.0, hw as f32, hh as f32) } else { ui_rect(&args.settings, w as f32, h as f32) };
+        let (t, rows) = pause_layers(&mut ui, &device, &queue, &mut paused, Some(&font), &game.strings, rect, true);
+        if args.settings.ps2_look {
+            (frame_triangles, frame_over) = (t, rows);
+        } else {
+            (triangles, over) = (t, rows);
+        }
     }
-    let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, &game.frame(w as f32 / h as f32), Some((&ui, &sprites, &triangles, &over)))?;
+    let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, &game.frame(w as f32 / h as f32), Some((&ui, (&frame_sprites, &frame_triangles, &frame_over), (&sprites, &triangles, &over))))?;
     let path = args.shot.as_deref().unwrap();
     image::save_buffer(path, &pixels, w, h, image::ColorType::Rgba8)?;
     println!("{} ({:?}): {} draw calls -> {path}", adapter.get_info().name, adapter.get_info().backend, renderer.draw_calls());
@@ -3720,7 +3731,8 @@ fn load_hud(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgp
     game.car.as_ref()?;
     let tune = std::path::PathBuf::from(game.tune_dir.as_deref()?);
     let mut hud = hud::Hud::load(ui, device, queue, &tune, &game.scene_dir.join("hud"), &game.scene_dir.join("strings").join("fonts"), settings.lang());
-    hud.stretch = settings.hud_aspect.eq_ignore_ascii_case("stretch");
+    // In the PS2 look the HUD is drawn into the 512 x 448 frame, which it fills as on the PS2 (R-23).
+    hud.stretch = settings.ps2_look || settings.hud_aspect.eq_ignore_ascii_case("stretch");
     Some(hud)
 }
 
@@ -3860,6 +3872,26 @@ fn load_overlay_font(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, qu
 /// (FUN_001AAB40's wait).
 /// A Flash player's frame as UI triangles over a w x h target, the stage stretched to it (the movie draw's screen
 /// scale DAT_0070F1B0 / B4 is the frame size over the stage size, 0x20B5B4..). Textures are uploaded on first use.
+/// The pause screen's layers in `rect`: `pause.swf`'s triangles, then (while open, `rows`) the item rows.
+#[allow(clippy::too_many_arguments)]
+fn pause_layers(
+    ui: &mut mc3_render::ui::UiLayer,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    p: &mut Paused,
+    font: Option<&font::Font>,
+    strings: &strings::Strings,
+    rect: (f32, f32, f32, f32),
+    rows: bool,
+) -> (Vec<mc3_render::ui::UiTriangles>, Vec<mc3_render::ui::Sprite>) {
+    let triangles = p.player.as_ref().map(|player| flash_triangles(ui, device, queue, player, &mut p.textures, rect)).unwrap_or_default();
+    let text = match font {
+        Some(font) if rows => pause_text(font, &p.menu, strings, rect),
+        _ => Vec::new(),
+    };
+    (triangles, text)
+}
+
 fn flash_triangles(
     ui: &mut mc3_render::ui::UiLayer,
     device: &wgpu::Device,
@@ -4086,18 +4118,6 @@ impl App {
         }
     }
 
-    /// The pause screen over the frame: `pause.swf`, then the item rows (frame pixels scaled to the window).
-    fn draw_pause(&mut self, view: &wgpu::TextureView) {
-        let (Some(g), Some(p)) = (&mut self.gfx, &mut self.pause) else { return };
-        let (w, h) = (g.config.width as f32, g.config.height as f32);
-        if let Some(player) = &p.player {
-            let triangles = flash_triangles(&mut g.ui, &g.device, &g.queue, player, &mut p.textures, ui_rect(&self.args.settings, w, h));
-            g.ui.draw_triangles(&g.device, &g.queue, view, g.config.width, g.config.height, &triangles);
-        }
-        let Some(font) = &self.pause_font else { return };
-        let sprites = pause_text(font, &p.menu, &self.game.strings, ui_rect(&self.args.settings, w, h));
-        g.ui.draw(&g.device, &g.queue, view, g.config.width, g.config.height, &sprites);
-    }
 }
 
 impl Paused {
@@ -4638,10 +4658,33 @@ impl App {
         if let Some(chase) = &mut self.game.chase {
             chase.aspect = aspect;
         }
-        g.renderer.render(&g.device, &g.queue, &view, &g.targets, &self.game.frame(aspect));
         let mut sprites = Vec::new();
-        if let Some(hud) = &g.hud {
-            sprites.extend(hud_sprites(hud, &self.game, g.config.width, g.config.height, self.args.settings.rear_mirror));
+        // The PS2 look draws the HUD and the pause screen into its 512 x 448 frame, so they go through the present's
+        // 16-bit copy as on the PS2 (R-23); the debug overlay and console stay over the window.
+        let ps2_frame = self.args.settings.fixed_scene_size().filter(|_| self.args.settings.ps2_look);
+        let (lw, lh) = ps2_frame.unwrap_or((g.config.width, g.config.height));
+        let hud = g.hud.as_ref().map(|hud| hud_sprites(hud, &self.game, lw, lh, self.args.settings.rear_mirror)).unwrap_or_default();
+        let rect = match ps2_frame {
+            Some((w, h)) => (0.0, 0.0, w as f32, h as f32),
+            None => ui_rect(&self.args.settings, lw as f32, lh as f32),
+        };
+        let (pause_triangles, pause_rows) = match (&mut self.pause, &mut self.pause_closing) {
+            (Some(p), _) => pause_layers(&mut g.ui, &g.device, &g.queue, p, self.pause_font.as_ref(), &self.game.strings, rect, true),
+            (None, Some((p, _))) => pause_layers(&mut g.ui, &g.device, &g.queue, p, None, &self.game.strings, rect, false),
+            _ => Default::default(),
+        };
+        let draw_layers = |view: &wgpu::TextureView, w: u32, h: u32, hud: &[mc3_render::ui::Sprite]| {
+            g.ui.draw(&g.device, &g.queue, view, w, h, hud);
+            g.ui.draw_triangles(&g.device, &g.queue, view, w, h, &pause_triangles);
+            g.ui.draw(&g.device, &g.queue, view, w, h, &pause_rows);
+        };
+        g.renderer.render_with(&g.device, &g.queue, &view, &g.targets, &self.game.frame(aspect), |frame_view, w, h| {
+            if ps2_frame.is_some() {
+                draw_layers(frame_view, w, h, &hud);
+            }
+        });
+        if ps2_frame.is_none() {
+            draw_layers(&view, lw, lh, &hud);
         }
         if self.overlay {
             if let Some(font) = &g.font {
@@ -4658,15 +4701,6 @@ impl App {
             }
         }
         g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &sprites);
-        if self.pause.is_some() {
-            self.draw_pause(&view);
-        } else if let (Some(g), Some((p, _))) = (&mut self.gfx, &mut self.pause_closing) {
-            if let Some(player) = &p.player {
-                let (w, h) = (g.config.width as f32, g.config.height as f32);
-                let triangles = flash_triangles(&mut g.ui, &g.device, &g.queue, player, &mut p.textures, ui_rect(&self.args.settings, w, h));
-                g.ui.draw_triangles(&g.device, &g.queue, &view, g.config.width, g.config.height, &triangles);
-            }
-        }
         if let Some(g) = &self.gfx {
             g.queue.present(frame);
         }
