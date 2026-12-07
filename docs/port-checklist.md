@@ -2115,8 +2115,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         (their collision sub-object vtables 0x62C6A8 / 0x62C7B8 have 9 / 10 / 23's callbacks); the race props now have
         bodies (kinds 5 / 6 static through vt+0x5C FUN_00390A08, 9 / 10 inactive through FUN_00388230; race.md "Race
         props"); the library's classes 5 / 20 are static bodies like
-        19 (the same vt+0x5C FUN_00390A08); open: the class 5 / 6 / 19 / 20 contact effects (FUN_003911F0, driven
-        by the type +0x5C part object: sounds, particles, sub-part breaks FUN_00390AE8), resolved: the R* logos (kind 13) are disabled outside career (FUN_00397CB8, race.md "R* logos"), so the engine
+        19 (the same vt+0x5C FUN_00390A08); resolved 2026-12-07: the class 5 – 8 / 19 – 22 contact effects
+        (FUN_003911F0) do nothing on the disc, since no such instance's type has an effects object (+0x5C; city.md
+        "Prop effects"); open: the effects objects of the class 9 / 10 types (152 library types, the race flares and
+        snowman) at activation (FUN_00388FB0: camera shake, fragments FUN_001D5410, the slot-3 voice, the lit spray,
+        the entries' FUN_0038A0B8), which wait for the fragment / particle drawing (R-18), and the class 1 / 2 users
+        (FUN_0038D9C0 / FUN_0038E050, not traced); resolved: the R* logos (kind 13) are disabled outside career (FUN_00397CB8, race.md "R* logos"), so the engine
         does not place them; their collection (vt+0x74 FUN_00397EC8) is traced for G-05;
         resolved: class 15 has no bodies (its vt+0x5C, like 1 / 2 / 16's, is FUN_0038D8C0, which only clears the
         enabled bit and unfiles the prop (FUN_0038D040), no level object; and none of the 60,489 class 1 / 2 / 15 /

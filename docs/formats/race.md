@@ -837,8 +837,8 @@ FUN_00390A08 (level vt+0x84: a static object, as the library's class 19), and 9 
 (level vt+0x88(obj, 0, 0xF): inactive), which vt+0x50 FUN_00388318 then sets up as the library's are. Kinds 5 / 6's
 vt+0x50 is FUN_0038D608 alone. The bodies use the type's archetype (type +0xBC, as the library's): the tool writes
 `props/<pack>_physics.json` per race prop pack (`mc3de racepropphysics`, `PropPhysics.ReadPack`), and the engine makes
-one body per banger (`Game::load_race_props`, `Props::from_json`; kinds 5 / 6 never activate). Not ported: the class 5 / 6 contact
-effects (FUN_003911F0).
+one body per banger (`Game::load_race_props`, `Props::from_json`; kinds 5 / 6 never activate). Their contact
+effects (FUN_003911F0) do nothing on the disc: no kind 5 / 6 type has an effects object (city.md "Prop effects").
 
 **R* logos** (`a_prop_race_rstar`, kind 13, 12 per city in the three `*_cruise_easy_cruise_race01.rac`). Class 13
 (FUN_00397C10, 0x80 bytes, vtables 0x62DDE8 / 0x62DD48) numbers each logo from a running counter (+0x70, the bit).

@@ -520,10 +520,32 @@ freezes after 15 quiet steps, goes inactive 120 steps later, and the next hit pa
 replaying its activation sound. Ported: `props::Sleep`, `Props::pre_step` (frozen = a fixed Rapier body; interim
 inputs GU-78).
 
+**Prop effects (type +0x5C; traced 2026-12-07, not ported).** A prop type's +0x5C points to an effects object:
++0x64 + 4·i the effect entries (count +0x84), +0x88 the main entry, +0x8C flags. An entry (a particle emitter
+definition) holds +0x50 the sprite, +0x64 / +0x70 two vec3s (velocity and its variation), +0x163 a lit flag,
++0x164 "scale the count by the hit", +0x168 the impulse threshold, +0x16C a brightness floor, +0x170 a disabled flag,
++0x178 the local position, +0x188 the count (divided among the views by FUN_00397250 when above 2), and vt+0x48.
+- **Users.** The contact post callback FUN_003911F0 (through the thunk 0x5C3D00 in the sub-object vtables 0x62D450,
+  0x62D370, 0x62D0D0, 0x62CFC8, 0x62D290, 0x62D1B0, 0x62CEC0, 0x62CDB8: classes 5, 6, 7, 8, 19, 20, 21, 22, from the
+  factory FUN_00392D48's table at 0x65BE50) takes the contact list's impulse (FUN_004A3B30), h = min(|J|² / 100000,
+  1): with flag bit 0 it emits the main entry's count fragments (FUN_001D4ED0, the 512-record ring DAT_00694E58)
+  at its position through the prop's matrix and plays the type's slot-3 voice (+0x40, FUN_0038E968) when |J| passes
+  +0x168, and each other entry past its threshold runs FUN_00390AE8 (a shared-pool spray, FUN_001F4288, tinted by
+  the two strongest point lights when lit). **On the disc no class 5 – 8 / 19 – 22 instance has an effects object**
+  (every library and race pack; the objects are on class 1 / 2 / 9 / 10 types only: 152 library types, e.g.
+  `a_prop_phone_01x`, `a_prop_alpha_tree_02x`, and the race flares and `d_prop_race_snowman_01x`), so FUN_003911F0
+  never does anything and the port leaves it out.
+- **Where they are used**: the class 9 / 10 activation FUN_00388FB0 (and FUN_00387F18, FUN_0038A0B8 / FUN_0038A838,
+  FUN_0038AD30 / FUN_0038AD98; the class 1 / 2 users at FUN_0038D9C0 / FUN_0038E050 / FUN_0038E720 are not
+  traced): flag bit 1 a camera shake (FUN_001C2430(0.2, 4, 30000, the prop's matrix, 7, −1, 0)), bit 0 the main
+  entry's fragments (FUN_001D5410) and the slot-3 voice, bit 4 a spray lit by the object light rig (FUN_00258750 →
+  FUN_001F1780 with pool DAT_00614638 +0x38), then each entry through FUN_0038A0B8. Porting them needs the fragment
+  and particle drawing (R-18); W-04 tracks it.
+
 Collision callbacks (prop instance sub-object at +0x20, vtables 0x62CAE8 class 9 / 0x62C9D8 class 10, and the same
 entries in 0x62C6A8 class 11, 0x62C8C8 class 23, 0x62C7B8 class 24; entries 18 – 20 call FUN_003888C0 / FUN_003889D0
 / FUN_00389FD0 on the instance; classes 5 / 19 / 20, vtables 0x62D450 / 0x62D290 / 0x62D1B0, have no pre-process, a
-post callback FUN_003911F0 driven by the type's +0x5C part object, and no third):
+post callback FUN_003911F0 driven by the type's +0x5C part object, and no third; see "Prop effects" below):
 - FUN_003888C0 (contact pre-process): while the instance state +0x2F is 0 and the archetype is kind 3 with
   +0x94 ≥ 0, writes +0x94 into each contact of the list (count at list +0x00, 0x80-byte contacts from +0x0C, the
   value at contact +0x40, the contact's combined elasticity, see below). The contact list holds up to 0x40 contacts
