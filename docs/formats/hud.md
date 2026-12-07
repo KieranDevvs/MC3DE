@@ -285,7 +285,7 @@ stretched to the display.
   texture's CLUT with alpha (a + 1) >> 1. Each gets its own viewport (FUN_0052A358) with FUN_005311F0(40, 0, 0.5,
   10): vertical FOV 40°, the view's aspect, near 0.5, far 10.
 - When (the HUD manager draw FUN_002721E8, from the player update at 0x511F00): nothing in-race draws unless
-  manager +0x98; pause manager DAT_00619958 +4 = 6 with +9 clear draws only the +0x1C element; +4 = 3, the pause
+  manager +0x98; app state DAT_00619958 +4 = 6 with +9 clear draws only the +0x1C element; +4 = 3 (replay playback), the pause
   (+9) or race state DAT_00619DB8 +4 = 8, 10 or 11 draws only the splash/score parts (FUN_00296390(+0x50, 0), the
   +0x1C / +0x20 path when DAT_00619B00 = 2, the network +0x68 element and +0x70); networked with pause +8 likewise;
   states 7 / 9 only toggle +0x50 (and draw +0x68 when networked); states 1 / 2 only FUN_00296390(+0x50, 1). Every
@@ -300,7 +300,7 @@ stretched to the display.
   `Light1Dir` +0x450 (1), `GlowZoom` +0x45C (1), `GlowPos` +0x460 (0). Classic, one player: offsets (0.829, 0.125),
   scale 0.06175; Middle: (0, 0.625), 0.0717.
 - Draw FUN_0029C2D0 (when the tune is loaded, +0x0C, and the model is, +0x14): the race (DAT_00618AE0 +4) vt+0xF0
-  with the player (+0x10) gives the target, or nothing is drawn (in the pause manager's state 6 the target is the
+  with the player (+0x10) gives the target, or nothing is drawn (in the app state 6 the target is the
   camera position − (0, 0, 100)); race type 22 draws nothing. For the checkpoint classes vt+0xF0 is FUN_003F40C8
   (frenzy FUN_003F84F0 calls it): no point without checkpoints; else racer (+0x98 + 0xA4 · i) +0x30's checkpoint
   modulo the count, or the last when racer +0 is set or +0x30 < 0; the point is the checkpoint's +0x110.

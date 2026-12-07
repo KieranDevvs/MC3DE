@@ -1598,7 +1598,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       record classes; `file01` = the race editor's 75 user races; `icon.sys`; loading, the header check and the import
       of older 67,836-byte saves; the options structure's block map) are in savegame.md; open: the 0x140-byte control
       blocks and the 0x1BC car records in detail, the 0xC0-byte race-editor body, and writing saves from the engine)
-- [ ] X-22 Replays and photo mode (if present), race editor (the HUD's splash draw flag: in the replay state, pause manager DAT_00619958 +4 = 3,
+- [ ] X-22 Replays and photo mode (if present), race editor (the HUD's splash draw flag: in the replay state, app state DAT_00619958 +4 = 3,
       FUN_00296390 draws only channel 2, the song title; hud.md "Splashes", GU-61)
 - [ ] X-23 Split-screen and network (DNAS online, LAN) code paths (autocross gives non-local racers the 599 / 600 finishes, GU-67) (racer +1, the out / arrested flag: no single-player writer, GU-60)
 - [x] X-24 Random number generation and other determinism-relevant details: one MSVC LCG on two seed words
@@ -2121,7 +2121,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_00358BF0 with every entry's label and condition, the race-flags object, the list class and the action
       records. Ported (`mc3::pause`, GU-68): P / start opens the menu over the frozen race with the movie fed its
       `_global` values and the heading; Continue resumes (the panel stays 0.3 s); Restart and Race Over's Restart
-      reload the race behind the loading screen (pause manager state 6); Next Race walks the city's `.loc` list for
+      reload the race behind the loading screen (app state 6); Next Race walks the city's `.loc` list for
       the next race of the type (FUN_00358418 / FUN_0033D6F8) and reloads with its time / weather. The remaining
       entries open front-end screens and belong to those items: Go to Menus / Quit This Run → U-03, Options → S-04 /
       U-09, Change Vehicle → U-04, Garage → C-01, View Replay → X-22 / K-05, Exit to Race Editor → G-07, Look For
@@ -2178,14 +2178,16 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       that keeps frenzy / autocross out of Next Race, stays at its static 0 until those setters are ported (GU-68);
       from G-12: the options screen's `CM_Cheat_Codes` entry (the console's `cheat <code>` stands in)
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
-- [ ] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
+- [x] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
       player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21;
       the opponents' icons are drawn, GU-56; the checkpoint icons FUN_0027FED0 are drawn, GU-57; the location passes FUN_0027D768 draw nothing in a chosen race of the ported types, their list being filled only in free roam and find_hook races, G-01 / X-13; the other players' FUN_0027E7A8 is split-screen, U-06; the flags FUN_00282A10 belong to the unported types 10 / 11 / 15; hud.md, traced 2026-12-07), lap/position (the lap counter and rank display are drawn, GU-60), timers (the race timer and clock are drawn, GU-58),
       damage, rear-view mirror (drawn: the other racers' headlights, GU-62), splash texts (the countdown image splashes are drawn, GU-61), zone meter;
       the 3D arrow (hudArrow, manager +0x0C / +0x10 by the `CM_Arrow_*` option, default Classic) is drawn (hud.md "3D arrow", GU-73); `.hudturningindicator(shared)` is read by nothing (no turning indicators); every manager element is identified (hud.md "HUD manager and anchors", 2026-12-07): the
       powerup (+0x60, G-10), flag (+0x64, types 10 / 11 / 15), chat and network notifications (+0x68 / +0x70, M-03), the
-      career indicator (+0x38, X-13) and career map (+0x20) belong to unported modes; still to port here: the global map
-      (+0x1C, FUN_00287ED0, drawn alone in pause state 6); the slipstream turbo bar (hudSSTurbo, manager +0x40) is drawn (hud.md "Slipstream bar", with its charge / full sounds)
+      career indicator (+0x38, X-13) and career map (+0x20) belong to unported modes, and the global map (+0x1C,
+      FUN_00287ED0) is drawn only outside live play: alone in app state 6 (the world reload behind the loading
+      screen, U-08) and in career's results path (DAT_00619B00 = 2, X-13); closed 2026-12-07 with every in-race element
+      drawn (the arrow's lighting stays GU-73); the slipstream turbo bar (hudSSTurbo, manager +0x40) is drawn (hud.md "Slipstream bar", with its charge / full sounds)
 - [ ] U-06 Split-screen HUD variants
 - [ ] U-07 Reward/unlock screens, credits (`credits.csv`), knowledge base
 - [ ] U-08 Loading screens with tips (partial, 2026-12-06: the generic city loading screens play in the engine

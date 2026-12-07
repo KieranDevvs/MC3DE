@@ -3988,7 +3988,7 @@ impl App {
         let Some(p) = &self.pause else { return };
         match p.menu.action() {
             Some(pause::Action::Continue) => self.close_pause(),
-            // MenuPause FUN_00358088 (offline) → the pause manager's state 6 (FUN_001A6050): the session's states
+            // MenuPause FUN_00358088 (offline) → the app state 6 (FUN_001A6050): the session's states
             // are torn down and reloaded behind the loading screen (FUN_001AA9E8(0, 0, 1)), and the race state
             // starts again at 1. Here: the loading screen and a fresh Game::load from the same arguments.
             Some(pause::Action::Restart) => {

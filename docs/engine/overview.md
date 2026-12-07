@@ -31,8 +31,8 @@ stores the state:
 | State | Enter | Per frame in `Game_Loop` | Confirmed behaviour |
 |---|---|---|---|
 | 1 | FUN_001A56D0 | nothing | idle / between states |
-| 2 | FUN_001A5700 | `App_UpdateInput`, `App_UpdateStub`, `App_UpdateWorld`, `App_Draw`, `App_PostDraw`, catch-up steps (+10) | world, entered with FUN_001A3AA8(app, 0) (free driving) |
-| 3 | FUN_001A5918 | as 2, plus a frame-rate limit (sleeps the rest of the step) | world, entered with FUN_001A3AA8(app, 1) and the race session (DAT_00617ADC): the race |
+| 2 | FUN_001A5700 | `App_UpdateInput`, `App_UpdateStub`, `App_UpdateWorld`, `App_Draw`, `App_PostDraw`, catch-up steps (+10) | world, entered with FUN_001A3AA8(app, 0): live play, free roam and races alike; its enter starts the replay recorder (FUN_001BB188) |
+| 3 | FUN_001A5918 | as 2, plus a frame-rate limit (sleeps the rest of the step) | **replay playback** (corrected 2026-12-07): entered with FUN_001A3AA8(app, 1) and the race session (DAT_00617ADC); its enter FUN_001BB0B8 restores the recorded seed (FUN_001BECA0) and the players' recorded input; the HUD draws no elements in it (FUN_002721E8) |
 | 4 | FUN_001A5A28 | the movie object (FUN_00364748) plays; requests 0x11 when it reports done (+0x405) | PSS movie playback (`cdrom1:/video/%s`, `mpeg.Play()` logs) |
 | 5 | FUN_001A6470 | FUN_001A3148: world/cars/city update without input, then draw | **post-race / transition**: requested (0x12) by the race-end path ("Racers at end of race (ChooseGarage)", FUN_00353F38) and by the career code after a movie (0x4C0158); no input |
 | 6 | FUN_001A6050 | `App_UpdateInput` + FUN_001A3530: input, race manager (DAT_00618AE0), city, then draw | **world (re)load from the front end**: requested (0x15) by front-end code (0x358384, 0x35C138); its enter compares the requested city/time/weather with the loaded one |
