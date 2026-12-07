@@ -287,8 +287,8 @@ FUN_003F7F30, +0x140 won FUN_003F83C8, +0xF0 FUN_003F84F0 (the next checkpoint),
   0); +0x13E4 = session +0x2C (unless +0x13EE). The session value comes from FUN_0033EB28, the race set-up both the
   arcade (0x33E40C) and the career (0x34C720) menus call: +0x2C = 100 for frenzy (500 for tag, 60 for paint, else 3).
 - FUN_003F8510 → FUN_002F5C90(…, vehicle, 1): car +0x16C = 9 (the input overrides: bit 1 brake 0, bit 8 throttle 1;
-  vehicle-arcade.md) and, with DAT_0061624E (the unlimited-nitro flag) set, FUN_002DABC0(car +0x180): the nitro
-  fires when FUN_002DAB28 allows it (not firing; the flag or (car +0x14C bit 3 clear and a charge left); the car in
+  vehicle-arcade.md) and, with DAT_0061624E (the unlimited-nitro flag) set for the call (and cleared after it), FUN_002DABC0(car +0x180): the nitro
+  fires when FUN_002DAB28 allows it (not firing; the flag, so the frenzy's NITRO lock and an empty nitro do not stop it, or (car +0x14C bit 3 clear and a charge left); the car in
   free driving, vt+0x34; not stuck, FUN_002DA4C8), spending a charge even below 0 (FUN_002DA940).
 - Update FUN_003F78D0 (every frame, every state) → per player FUN_003F7A48 (unless finished): the 40 pass memories
   (timers +0x13F0 + 0xA0·i, ids +0x1530) count down by dt; over the car's grid window (FUN_004FF1D8: its cell, one

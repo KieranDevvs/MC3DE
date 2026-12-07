@@ -240,6 +240,23 @@ pub fn ground_aligned(heading: f32, up: Option<Vec3>) -> Quat {
 }
 
 
+/// The ability-lock bits of car +0x14C, set when the car is built (FUN_002DF9A0, which first runs FUN_002DFAE0 for
+/// bit 4): for the player from the career unlocks (`career::Profile::ability_locks`), and NITRO also always in frenzy
+/// (race type 18) and autocross (21); for an AI car (vehicle +0x5E) bits 0, 1 and 3 clear, bit 2 from `AI_BO` and
+/// bit 4 from `AI_SST`. A set bit blocks the ability.
+pub mod locks {
+    /// Reward 16 `IAC`: the arcade update's air control (0x2D7CEC); also read by FUN_002E5BC0 and FUN_00309070.
+    pub const IAC: u16 = 1;
+    /// Reward 15 `2WD`: the arcade update's two-wheel lean (0x2D630C).
+    pub const TWO_WD: u16 = 2;
+    /// Reward 14 `BO`: the start-line burnout (0x2DDD40 / 0x2DE7D8).
+    pub const BO: u16 = 4;
+    /// Reward 12 `NITRO`: the nitro's fire test FUN_002DAB28 and the HUD nitro bar FUN_0028B018.
+    pub const NITRO: u16 = 8;
+    /// Reward 13 `SST`: the slipstream turbo.
+    pub const SST: u16 = 0x10;
+}
+
 pub struct Car {
     pub chassis: RigidBodyHandle,
     /// The `ontheroad` cheat (cheats.rs): contacts do no damage.
@@ -314,6 +331,8 @@ pub struct Car {
     /// Set when the nitro (0) or the slipstream turbo (1) fired: the value its fire writes to vehAudio +0x44
     /// (FUN_002DA940 / FUN_002E12F0), taken by the sound update.
     pub boost_fired: Option<u8>,
+    /// The ability locks, car +0x14C (`locks`): set once when the car is built (FUN_002DF9A0 / FUN_002DFAE0).
+    pub locks: u16,
     /// Pad vibration effects this car's events asked for since the last take (bit = `rumble` effect id): the pad
     /// branch of the force-feedback calls in the damage response, the wreck and the boosts (rumble.rs).
     pub rumble: u16,
@@ -338,13 +357,13 @@ impl Car {
     /// handbrake; otherwise neutral (FUN_00267488) and full brake when the burnout (+0x150) is 0, the handbrake off
     /// or the clock ≤ −3, else first gear, no throttle and full brake. Steering is zeroed unless the car has two
     /// wheels (car +0x18). Then the burnout ramp: above OptRPM with the clock above −1, +0x150 grows by the tune's
-    /// +0xAC per second up to 1. Outside the mode the burnout is 0. The +0x14C bit 2 (the burnout-start ability `BO`
-    /// locked, FUN_002DF9A0) is taken as clear: abilities count as unlocked without a career.
-    fn start_line_inputs(start_line: Option<f32>, arcade: &mut Option<crate::carsim::arcade::Arcade>, burn_state: &mut i8, sim: &mut CarSim) {
+    /// +0xAC per second up to 1. Outside the mode the burnout is 0. With the `BO` lock (car +0x14C bit 2, tested at
+    /// 0x2DDD40) the first case is skipped.
+    fn start_line_inputs(start_line: Option<f32>, bo_locked: bool, arcade: &mut Option<crate::carsim::arcade::Arcade>, burn_state: &mut i8, sim: &mut CarSim) {
         let Some(clock) = start_line else { return };
         let burnout = arcade.as_ref().map_or(0.0, |a| a.burnout);
         let i = &mut sim.inputs;
-        if 0.0 < i.throttle && 0.0 < i.handbrake && -3.0 < clock {
+        if !bo_locked && 0.0 < i.throttle && 0.0 < i.handbrake && -3.0 < clock {
             if sim.trans.gear < 2 {
                 sim.trans.set_gear(2);
             }
@@ -385,7 +404,7 @@ impl Car {
     }
 
     /// The burnout (FUN_002DDBD8 0x2DE580..0x2DEEC8, after the mode overrides; vehicle-arcade.md "Burnout"), unless
-    /// the start line is ramping (+0x14E < 0); the `BO` unlock bit car +0x14C bit 2 is taken as unlocked.
+    /// the start line is ramping (+0x14E < 0). The `BO` lock (car +0x14C bit 2, 0x2DE7D8) fails the hold.
     /// Held — the arcade controller not leaning (+0x10 = +0x12 = 0), the race clock above −3, throttle > 0.1,
     /// handbrake > 0, the speed (+0xB0) below +0xA4 (reversing) / +0xA0, a wheel on the ground and not a two-wheeler
     /// in reverse: reverse (FUN_002674F0(trans, 0)) or first gear, the auto-shift block (trans +0x21), the hold
@@ -415,7 +434,7 @@ impl Car {
         let limit = if sign < 0.0 { sim.tune.wa4 } else { sim.tune.wa0 };
         let down = sim.wheels.iter().filter(|w| w.on_ground).count();
         let two = sim.wheels.len() == 2;
-        let idle = a.lean_state == 0 && race_clock.is_none_or(|c| -3.0 < c);
+        let idle = self.locks & locks::BO == 0 && a.lean_state == 0 && race_clock.is_none_or(|c| -3.0 < c);
         let i = sim.inputs;
         if idle && 0.1 < i.throttle && 0.0 < i.handbrake && speed < limit && 0 < down && (0.0 <= sign || !two) {
             sim.trans.set_gear(if sign < 0.0 { 0 } else { 2 });
@@ -607,6 +626,7 @@ impl Car {
                 hyd_flag: false,
                 hyd_held: false,
                 boost_fired: None,
+                locks: 0,
             rumble: 0,
                 shake: None,
                 zones: None,
@@ -678,6 +698,7 @@ impl Car {
             hyd_flag: false,
             hyd_held: false,
             boost_fired: None,
+            locks: 0,
             rumble: 0,
             shake: None,
         })
@@ -898,7 +919,7 @@ impl Car {
         } else if f & 0x40 != 0 {
             sim.inputs.steer = -sim.inputs.steer;
         }
-        Self::start_line_inputs(self.start_line, &mut self.arcade, &mut self.burn_state, sim);
+        Self::start_line_inputs(self.start_line, self.locks & locks::BO != 0, &mut self.arcade, &mut self.burn_state, sim);
         // The finish mode (FUN_002DDBD8, car +0x15C bit 2 for the player): full brake, no throttle, handbrake =
         // clamp(forward speed / speed (+0xB0), 0, 1), steering = +0x17C.
         if let Some(s) = self.finish_steer {
@@ -984,12 +1005,17 @@ impl Car {
             // FUN_002D53E0 order: A/C (drift), B (airtime), D (lean), F (turn).
             arcade.drift(sim, body);
             arcade.airtime(sim);
-            if let Some(com) = arcade.lean(sim, body) {
+            // The `2WD` lock (car +0x14C bit 1, 0x2D630C) skips D; the `IAC` lock (bit 0, 0x2D7CEC) skips H.
+            if self.locks & locks::TWO_WD == 0
+                && let Some(com) = arcade.lean(sim, body)
+            {
                 sim.cog = com;
             }
             arcade.turn(sim, body);
             arcade.wobble(sim, body);
-            arcade.air_control(sim, body);
+            if self.locks & locks::IAC == 0 {
+                arcade.air_control(sim, body);
+            }
         }
         // The body's own velocity step (implicit suspension damping, speed limits); Rapier then moves and collides.
         sim.integrate(body);
@@ -1340,8 +1366,8 @@ impl Car {
     /// FUN_002E1560), else the nitro when it can and the car has a slipstream turbo that is not firing (flag 0x8 →
     /// FUN_002DABC0 → FUN_002DA940); then both updates add their push to the body before the car step integrates the
     /// forces. Stuck (FUN_002DA4C8): no airtime (car vt+0x38) and the up row's y below 0.1. `leaders` are the other
-    /// cars this one may draft (FUN_002E0B20). The career unlock bit car +0x14C bit 4 (reward 13 `SST`) is taken as
-    /// unlocked, like every ability (vehicle-arcade.md, X-13).
+    /// cars this one may draft (FUN_002E0B20). The `SST` lock (car +0x14C bit 4) blocks the turbo's fire (FUN_002E14D0)
+    /// and its charge (FUN_002E0CA8 at 0x2E0F84); the `NITRO` lock (bit 3) the nitro's fire (FUN_002DAB28).
     /// Returns the leader drafted this step and the factor, which goes to that car's trail (+0x828 of its model's
     /// slipstream trail, FUN_002E0CA8).
     /// Per frame, the controller's hydraulics: FUN_0050CDB0 (a HYDRAULICS press toggles the flag when the car has no
@@ -1416,7 +1442,8 @@ impl Car {
         let mut slip_fired = false;
         let mut drafted = None;
         if let Some(s) = &mut self.slipstream {
-            if fire && s.can_fire(false, free) {
+            let sst_locked = self.locks & locks::SST != 0;
+            if fire && s.can_fire(sst_locked, free) {
                 s.fire();
                 slip_fired = true;
                 self.boost_fired = Some(1);
@@ -1438,7 +1465,7 @@ impl Car {
             s.leader = best.map(|b| b.0);
             drafted = best;
             let was = s.available;
-            let a = s.update(dt, draft, sim.speed, sim.inputs.throttle, ratio, rot.z_axis, false, true);
+            let a = s.update(dt, draft, sim.speed, sim.inputs.throttle, ratio, rot.z_axis, sst_locked, true);
             if s.available != was {
                 log::debug!("slipstream turbo: {}", if s.available { "available" } else { "lost" });
             }
@@ -1448,7 +1475,9 @@ impl Car {
         }
         let slip_idle = self.slipstream.as_ref().is_some_and(|s| !s.firing);
         let Some(n) = self.nitro.as_mut() else { return drafted };
-        if fire && !slip_fired && slip_idle && n.can_fire(stuck) {
+        // FUN_002DABC0's test FUN_002DAB28: not firing, the car's NITRO lock (+0x14C bit 3) clear and a charge left,
+        // the car in free driving (vt+0x34), not stuck.
+        if fire && !slip_fired && slip_idle && self.locks & locks::NITRO == 0 && free && n.can_fire(stuck) {
             n.fire();
             self.boost_fired = Some(0);
             self.rumble |= 1 << crate::rumble::BOOST;
@@ -1470,6 +1499,9 @@ impl Car {
     /// FUN_002DABC0 from the AI driver's flag 8 (FUN_00417300, with car +0x180, the nitro): it fires when
     /// FUN_002DAB28 allows it — not firing, the car in free driving (vt+0x34) and not stuck (FUN_002DA4C8).
     pub fn fire_nitro(&mut self, world: &World) -> bool {
+        if self.locks & locks::NITRO != 0 || self.nitro.as_ref().is_none_or(|n| n.charges <= 0) {
+            return false;
+        }
         let free = self.start_line.is_none() && self.finish_steer.is_none() && self.wreck.is_none();
         let (Some(sim), Some(n)) = (self.sim.as_ref(), self.nitro.as_mut()) else { return false };
         let Some(body) = world.physics.bodies.get(self.chassis) else { return false };

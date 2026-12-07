@@ -159,12 +159,23 @@ H. if (car+0x14C & 1)==0 && (V+0x14 & 0x40000)                -- AIR CONTROL (ya
 | 0x80000 | lean / two-wheel stunt (D) |
 | 0x100000 | wheelie (E) |
 
-`car+0x14C` (u16) bit 1 skips D (the jump goes straight to E). Bit 0 skips H. They are the "ability locked" bits
-the wrapper sets each frame (FUN_002DF9A0) from the career unlocks (`IsUnlocked` FUN_004D7500, progress.md; all
-unlocked when DAT_00619B20 is set): bit 0 = reward 16 `IAC` (in-air control) locked (FUN_004D4808), bit 1 = 15
-`2WD` (FUN_004D47C8), bit 2 = 14 `BO` (burnout start, FUN_004D4788), bit 3 = 12 `NITRO` (FUN_004D4708; always set
-for race types 18 and 21). AI cars (+0x5E) clear bit 2 unless FUN_004D4958 fails in a two-player game and clear
-bits 0, 1 and 3. The port treats every ability as unlocked (no career state yet, X-13).
+`car+0x14C` (u16) bit 1 skips D (the jump goes straight to E). Bit 0 skips H. They are the "ability locked" bits,
+set once when the car is built — the player's setup FUN_00511258 at 0x5114F4 (not in a network game, FUN_004B7218)
+and the racer set-up FUN_00402700 at 0x402A38 (also 0x3FE054 / 0x3FE3BC) call FUN_002DF9A0 — from the career
+unlocks (`IsUnlocked` FUN_004D7500, progress.md; all unlocked when DAT_00619B20 is set, which nothing writes):
+bit 0 = reward 16 `IAC` (in-air control) locked (FUN_004D4808), bit 1 = 15 `2WD` (FUN_004D47C8), bit 2 = 14 `BO`
+(burnout start, FUN_004D4788), bit 3 = 12 `NITRO` (FUN_004D4708; always set for race types 18 frenzy and 21
+autocross), bit 4 = 13 `SST` (FUN_002DFAE0 → FUN_004D4748). AI cars (vehicle +0x5E) clear bits 0, 1 and 3, set
+bit 2 only when `AI_BO` (0x13, FUN_004D4958) is locked with DAT_00619B00 = 2, and bit 4 from `AI_SST` (0x12,
+FUN_004D4930); a racer whose path object +8 is 1 (the cop path FUN_00411000) instead just gets bit 4. The shipped
+rules unlock `IAC` / `2WD` / `BO` / `NITRO` / `SST` at `CO_MIN 1`, which a fresh profile already has (its career
+order starts at the lowest `.loc` CareerOrder, 1; progress.md), and have no `AI_*` rows but `AI_NITRO` (unread by
+FUN_002DF9A0): so outside frenzy and autocross every bit is clear. Readers: bit 0 the air control (0x2D7CEC), the
+rider pose sampler FUN_002E5BC0 and FUN_00309070; bit 1 the lean (0x2D630C); bit 2 the start line (0x2DDD40) and
+the burnout (0x2DE7D8), the AI launch (0x417340); bit 3 the nitro fire test FUN_002DAB28, the HUD nitro bar
+FUN_0028B018 and the AI nitro (0x4175C0); bit 4 the slipstream turbo's update FUN_002E0CA8 (0x2E0F84) and fire
+test FUN_002E14D0, the AI's request (0x417500). Ported: `vehicle::locks`, `Car::locks` (frenzy / autocross NITRO,
+the cop's SST) and every reader but FUN_002E5BC0 / FUN_00309070 (rider poses, F-19).
 
 ## 2. Feature branches in detail
 
@@ -603,8 +614,8 @@ schema and is not read.)
   wipeout) zero it, along with +0x14E and +0x14F.
 - **Burnout** (FUN_002DDBD8 0x2DE580..0x2DEEC8, run in every mode after the mode overrides; traced 2026-12-06). The
   state byte car +0x14E: −1 while the start line ramps (set there when < 1), 1 / 2 held (ramping / full), 3 after the
-  release, 0 otherwise; +0x14F mirrors "a burnout happened" (1 with 1 / 2 / 3). Skipped while +0x14E < 0 or with the
-  `BO` unlock bit car +0x14C bit 2 set. Each frame first: when the arcade controller is idle (none, or V +0x10 =
+  release, 0 otherwise; +0x14F mirrors "a burnout happened" (1 with 1 / 2 / 3). Skipped while +0x14E < 0; the
+  `BO` lock (car +0x14C bit 2) fails the hold. Each frame first: when the arcade controller is idle (none, or V +0x10 =
   V +0x12 = 0) and not (+0x150 > 0 with the handbrake on), the centre of mass z goes back to the tune's (+0x20) and
   every wheel's vt+0x0C (FUN_00267B90: the static loads from that COM) runs; trans +0x21 (auto-shift block) = 0.
   **Held** when the arcade controller is idle, the race clock (DAT_00619DB8 +0xC) > −3, throttle +0x70 > 0.1, handbrake
@@ -624,7 +635,7 @@ schema and is not read.)
   the handbrake on, the COM y eases towards y + (+0xBC·y − y)·handbrake at 5·y per second (FUN_002DDB98 only).
   350Z: +0xA0 20, +0xA4 10, +0xA8 20, +0xAC 2.5, +0xB0 0.7, +0xB8 0.6, +0xBC 0.75. Ported (`Car::burnout_step`,
   `Car::go`, `CarSim::burnout_brakes`, `CarSim::set_com_and_loads`, `CarSim::set_drivetrain`, the boost refill in
-  `CarSim::step_inputs`), without the stats; the `BO` unlock is taken as unlocked (X-13).
+  `CarSim::step_inputs`), without the stats; the `BO` lock is honoured (`Car::locks`).
 - **Shift block and boost** (FUN_002DDBD8 0x2DE1DC..0x2DE284; the wrapper replaces the core input step 0x25FA68,
   whose rule — the boost cleared by brake, handbrake or no throttle — the port had used): with a shift request
   pending (trans +0x18) the boost ends (FUN_00262AE0: engine +0x1C = 0, engine +0x38 → +0x20 = 0) and upshifts are

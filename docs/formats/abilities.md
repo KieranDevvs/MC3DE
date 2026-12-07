@@ -77,7 +77,7 @@ The player-vehicle setup builds it at 0x50BF38: FUN_002DA4B0(obj, owner +0xE8 sh
 +0x80), stored at car +0x180. Fields: +0x04 tune, +0x08 owner, +0x0C id (short), +0x0E maximum charges, +0x10,
 +0x12 **charges** (s16), +0x14, +0x20 busy byte.
 
-- Can fire (FUN_002DA558): charges +0x12 > 0 or the flag DAT_0061624E (an unlimited-charges switch), FUN_002DA4C8 false
+- Can fire (FUN_002DA558): charges +0x12 > 0 or the flag DAT_0061624E (set only around frenzy's forced fire FUN_002F5C90, which sets it, calls FUN_002DABC0 and clears it; its reset path 0x2F5CD8 clears it too), FUN_002DA4C8 false
   and +0x20 clear. The NITRO action uses it as the second choice when the nitrous (car +0x184) cannot fire and the
   nitrous object's +0x28 is clear (controls.md §3: flag 0x8), whose consumer FUN_002DABC0 activates it with
   FUN_002DA940(obj, 1); activation spends one charge (0x2DA9B4).

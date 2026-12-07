@@ -1698,11 +1698,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       +0x3C dynamic scale and the AI cars' upgrades; FUN_003F6418's fail-safe fade; opponent-ai.md "Difficulty
       presets") (from V-06: Agro's `gAGH` hit statistic through the recorder
       DAT_00619DF8; from GU-80: the traffic contact callback's `gHTR` statistic, FUN_004BF040 key 0x640708, for an
-      Agro strike on an undamaged car; the ability-lock bits car +0x14C, FUN_002DF9A0 from
-      rewards 16 / 15 / 14 / 12 `IAC` / `2WD` / `BO` / `NITRO` and FUN_002DFAE0's bit 4 from 13 `SST`, all clear in the
-      port as with DAT_00619B20 set (from GU-45: bit 2 also gates the start-line burnout); Next Race's availability test FUN_004D43B0 — the `roadtrip` cheat, FUN_004D42A8's city
+      Agro strike on an undamaged car; Next Race's availability test FUN_004D43B0 — the `roadtrip` cheat, FUN_004D42A8's city
       test, the race's career order +0x11 against the progress — which the port takes as always true, GU-68); autocross slots from the career's slot records FUN_004CD2B0 (the
       port uses the arcade session's: car −1, skill flag clear; GU-67)
+      (2026-12-07: the ability-lock bits car +0x14C are traced and ported, `vehicle::locks` / `Car::locks`: set once
+      at car set-up by FUN_002DF9A0 / FUN_002DFAE0; the shipped rules unlock all five at `CO_MIN 1`, which a fresh
+      profile has, so the port sets only the frenzy / autocross NITRO lock and the cop path's SST lock; every reader
+      honours them but the rider-pose ones (F-19); vehicle-arcade.md)
 - [ ] X-14 Garage/customisation logic and pricing
 - [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted) (started 2026-12-06: the packs are loaded in place
       and fixed up by FUN_0020B840 / FUN_0020B860, the player's code at about 0x205000..0x214000; object model in

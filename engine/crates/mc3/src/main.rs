@@ -1700,7 +1700,7 @@ impl Game {
                                     log::warn!("opponent {vp} exhaust: {e:#}");
                                     None
                                 });
-                                game.opponents.push(OpponentCar { exhaust: exhaust.map(|f| (f, false)), car: c, start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
+                                game.opponents.push(OpponentCar { exhaust: exhaust.map(|f| (f, false)), car: cop_locks(c, cop), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
                                     // The race path reset FUN_003F9E78; the cop path reset FUN_004111B0 runs it, then FUN_003FA048 again.
                                     let mut r = || engine_sound::Lcg::default().next01();
                                     let mut h = prerace::Hold::reset(&mut r);
@@ -1779,11 +1779,13 @@ impl Game {
             }
             game.car_scene = Some(car_scene);
             game.world = Some(world);
-            // The player's slipstream turbo is not built in frenzy (18) and autocross (21) (0x511424).
+            // The player's slipstream turbo is not built in frenzy (18) and autocross (21) (0x511424), and its
+            // ability locks (FUN_002DF9A0 at 0x5114F4) lock the nitro there.
             if let Some(r) = &race
                 && matches!(race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)), Some(18 | 21))
             {
                 car.slipstream = None;
+                car.locks |= vehicle::locks::NITRO;
             }
             game.car = Some(car);
             game.use_chase = true;
@@ -4888,7 +4890,8 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, mirror_opti
         input.gear = s.trans.gear as i32;
     }
     input.damage = c.health.as_ref().map_or(0.0, |h| h.fraction());
-    if let Some(n) = &c.nitro {
+    // FUN_0028B018 draws the bar only with the NITRO lock (car +0x14C bit 3) clear.
+    if let Some(n) = c.nitro.as_ref().filter(|_| c.locks & vehicle::locks::NITRO == 0) {
         input.nitro = hud::NitroHud { max_held: n.max_held, charges: n.charges, burn: n.active.then_some(n.timer) };
     }
     input.turbo = turbo_hud(c);
@@ -6305,7 +6308,8 @@ impl OpponentCar {
     /// FUN_004031D0 for a racer the race clock has not reached: the hold FUN_003FA660 (`prerace.rs`), the goal the car
     /// itself (FUN_003FB670, the speed scale and floor 0, so speed 0; its direction field is a runtime constant the
     /// driver does not read within 1 m of the goal), then the driver's forced mode or FUN_00417C10. The launch's mode
-    /// test (DAT_00619B00 ≠ 2, or the unlock 0x13 / car +0x14C bit 2 in career) is taken as passed, like the `SST` unlock.
+    /// test (DAT_00619B00 ≠ 2, or car +0x14C bit 2 clear at 0x417340) passes: an AI car's bit 2 is set only in the
+    /// career (game mode 2) with `AI_BO` locked, and the shipped rules have no `AI_BO` row (unlocked).
     /// The owner's contact callback (FUN_002C5308) handing this step's contact with the player's car to the driver
     /// (vt+0x14 FUN_00416EB8, the slide). Positions and rows are the two bodies' matrices.
     fn slide_contact(&mut self, world: &vehicle::World, player: rapier3d::prelude::RigidBodyHandle, dt: f32) {
@@ -6853,7 +6857,7 @@ impl OpponentCar {
         if let Some(s) = &self.car.slipstream
             && !acted
             && !self.cop
-            && s.can_fire(false, free)
+            && s.can_fire(self.car.locks & vehicle::locks::SST != 0, free)
             && !self.sst_request
             && 26.8224 <= view.velocity.length()
             && 1.0 <= self.road.1
@@ -6874,18 +6878,18 @@ impl OpponentCar {
         let fire_request = std::mem::take(&mut self.sst_request);
         let out = self.driver.update(&view, &tune, dt);
         // FUN_00417300: the request (+0x119) sets the fire flag 4 when the steering (+0x18) is within ±0.01 and the
-        // throttle (+0x0C) at least 0.99, and is dropped either way; the flag fires the turbo (FUN_002E1560). The
-        // `SST` unlock (car +0x14C bit 4, checked only in game mode 2) is taken as unlocked.
+        // throttle (+0x0C) at least 0.99, and is dropped either way; the flag fires the turbo (FUN_002E1560, whose
+        // FUN_002E14D0 tests the `SST` lock, car +0x14C bit 4).
         if fire_request && out.steer.abs() <= 0.01 && 0.99 <= out.throttle {
             if let Some(s) = &mut self.car.slipstream {
-                if s.can_fire(false, free) {
+                if s.can_fire(self.car.locks & vehicle::locks::SST != 0, free) {
                     s.fire();
                     log::info!("opponent {} fires its slipstream turbo", self.id);
                 }
             }
         }
-        // FUN_00417300's nitro (+0x11A; the career lock car +0x14C bit 3, checked only in game mode 2, is taken as
-        // unlocked): |steer| ≤ 0.05 and throttle ≥ 0.99 set flag 8 and drop the request, flag 8 firing the nitro
+        // FUN_00417300's nitro (+0x11A; its car +0x14C bit 3 test at 0x4175C0 always passes, FUN_002DF9A0 clearing an
+        // AI car's bit 3): |steer| ≤ 0.05 and throttle ≥ 0.99 set flag 8 and drop the request, flag 8 firing the nitro
         // (FUN_002DABC0, with a nitro, car +0x180); otherwise the first such frame marks +0x12C = 0.33 and keeps the
         // car's position, and the request is dropped once the car is 150 m from there.
         if self.nitro_request != 0 {
@@ -6944,6 +6948,17 @@ fn train_action(trains: &mut Option<trains::CityTrains>, records: &[(Vec3, f32, 
     log::info!("race: controlled train {record} places train {k} at ({:.0}, {:.0}, {:.0}), forward {forward}, speed {:.0}; cars {}", position.x, position.y, position.z, if fire { speed } else { 0.0 }, cars.join(" "));
 }
 
+/// FUN_00402700 at 0x402A10: a car whose path object's +8 is 1 (only the cop path FUN_00411000 stores 1; the racer
+/// base 0, record type 1 2, race types 10 / 11 4, 15 5, 20 6, the session flag's path 7) takes the `SST` lock
+/// (car +0x14C bit 4); every other racer's locks come from FUN_002DF9A0's AI branch, all clear with the shipped
+/// rules (no `AI_SST` / `AI_BO` rows, default unlocked; `AI_BO` is also passed outside the career).
+fn cop_locks(mut c: vehicle::Car, cop: bool) -> vehicle::Car {
+    if cop {
+        c.locks |= vehicle::locks::SST;
+    }
+    c
+}
+
 /// The slipstream bar's inputs (FUN_0028C6C8): the slipstream charge, or with the burnout car +0x150 non-zero (or no
 /// slipstream turbo) the burnout while the state +0x14E > 0.
 fn turbo_hud(c: &vehicle::Car) -> hud::TurboHud {
@@ -6951,7 +6966,7 @@ fn turbo_hud(c: &vehicle::Car) -> hud::TurboHud {
     match &c.slipstream {
         Some(t) if burnout == 0.0 => {
             let free = c.start_line.is_none() && c.finish_steer.is_none() && c.wreck.is_none();
-            hud::TurboHud { value: t.charge, burnout: false, ready: t.can_fire(false, free) }
+            hud::TurboHud { value: t.charge, burnout: false, ready: t.can_fire(c.locks & vehicle::locks::SST != 0, free) }
         }
         _ => hud::TurboHud { value: if 0 < c.burn_state { burnout } else { 0.0 }, burnout: burnout != 0.0, ready: false },
     }
