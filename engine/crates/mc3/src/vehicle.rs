@@ -561,7 +561,9 @@ impl Car {
                 .restitution(sim.tune.bound_elasticity)
                 // The game multiplies a contact pair's materials (FUN_004DD248), car against car too.
                 .friction_combine_rule(CoefficientCombineRule::Multiply)
-                .restitution_combine_rule(CoefficientCombineRule::Multiply);
+                .restitution_combine_rule(CoefficientCombineRule::Multiply)
+                // The contact suppression of Agro's strikes (props::ContactHooks).
+                .active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS);
             world.physics.insert_collider(collider.collision_groups(groups(GROUP_CAR, Group::ALL)), Some(chassis));
             if !sim.tune.surfaces.list.is_empty() {
                 world.apply_surfaces(&sim.tune.surfaces);

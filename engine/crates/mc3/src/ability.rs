@@ -4,10 +4,12 @@
 //! +0x34, the `timeWarper` FUN_0051C150 / FUN_0051C190 / FUN_0051C208 / FUN_0051C278).
 //!
 //! Ported effects: Zone's time warp (the game step), Roar's activation pitch push (FUN_0057B018, `roar_push`), the
-//! contact callback's Zone drain and Agro strikes (FUN_002C4720, `Gauge::contact`). Not ported: Agro's strike mode
-//! FUN_002D2860 / FUN_005145B8 and strike forces FUN_002C4BE8, Roar's shockwave FUN_001C2430 (its traffic push), the
+//! contact callback's Zone drain and Agro strikes (FUN_002C4720, `Gauge::contact`), Agro's strike push on active
+//! bodies (FUN_002C4BE8, `Gauge::strike_push`). Not ported: Agro's strike mode FUN_002D2860 / FUN_005145B8, the
+//! traffic push (no traffic bodies), Roar's shockwave FUN_001C2430 (its traffic push), the
 //! charge-up object's vt+0x10 (component +0x5C) and the Flash HUD clips.
 
+use glam::{Mat3, Vec3};
 use mc3_assets::tune::Tune;
 
 /// Which ability (component +0x30; the vehicle setup at 0x51038C picks it from the car's vehicle class).
@@ -88,6 +90,25 @@ pub struct AbilityTune {
     /// +0x54 `PlayerAccel`: Roar's activation pitch acceleration (FUN_005110E0 → FUN_0057B018).
     pub player_accel: f32,
     pub decrease_when_slow: bool,
+    /// +0x28 `Force`, +0x34 `StrikeTorque`, +0x40 `StrikeTorqueVariant`: Agro's strike push (FUN_002C4BE8).
+    pub force: Vec3,
+    pub strike_torque: Vec3,
+    pub strike_torque_variant: Vec3,
+    /// +0x4C `ShakeTime`, +0x50 `ShakeScale`: the strike's camera shake.
+    pub shake_time: f32,
+    pub shake_scale: f32,
+    /// +0x58 `SpeedAndForceScale`: the push's `Force` z less (speed − ThresholdSpeed, at least 1) × this (the
+    /// traffic push only: active bodies get no z term).
+    #[allow(dead_code)] // ambient traffic has no bodies yet
+    pub speed_and_force_scale: f32,
+    /// +0x5C `DelayBetweenAgroStrikes`: how long one struck object is skipped (FUN_0050F948).
+    pub delay_between_strikes: f32,
+    /// +0x60 `ScaleAgroBasedOnSpeed`, +0x62 `ImpactAffectsPlayer`, +0x63 `RandomSide`, +0x64 `AgroFeedback`.
+    pub scale_by_speed: bool,
+    pub impact_affects_player: bool,
+    #[allow(dead_code)] // RandomSide flips the traffic push only
+    pub random_side: bool,
+    pub agro_feedback: bool,
     pub time_warp_start: f32,
     pub max_time_warp_duration: f32,
     pub prop_strike: f32,
@@ -135,6 +156,17 @@ impl AbilityTune {
             threshold_speed: t.f32("ThresholdSpeed", 0.0),
             player_accel: t.f32("PlayerAccel", 0.0),
             decrease_when_slow: b("DecreaseWhenSlow"),
+            force: t.vec3("Force", Vec3::ZERO),
+            strike_torque: t.vec3("StrikeTorque", Vec3::ZERO),
+            strike_torque_variant: t.vec3("StrikeTorqueVariant", Vec3::ZERO),
+            shake_time: t.f32("ShakeTime", 0.0),
+            shake_scale: t.f32("ShakeScale", 0.0),
+            speed_and_force_scale: t.f32("SpeedAndForceScale", 0.0),
+            delay_between_strikes: t.f32("DelayBetweenAgroStrikes", 0.0),
+            scale_by_speed: b("ScaleAgroBasedOnSpeed"),
+            impact_affects_player: b("ImpactAffectsPlayer"),
+            random_side: b("RandomSide"),
+            agro_feedback: b("AgroFeedback"),
             time_warp_start: t.f32("TimeWarpStart", 0.0),
             max_time_warp_duration: t.f32("MaxTimeWarpDuration", 0.0),
             prop_strike: t.f32("PropStrikeIncrease", 0.0),
@@ -287,6 +319,61 @@ pub struct Gauge {
     /// Set when Roar became active: FUN_005110E0's state 3 adds `PlayerAccel` × Ix about the body's x axis to the
     /// car body's torque once (FUN_0057B018 on car +0x68 → +0x0C, when the car has a body); taken by the game.
     pub roar_push: bool,
+    /// Player +0x14C: the objects Agro struck lately (FUN_0050F948).
+    pub struck: StrikeRing,
+}
+
+/// FUN_0050F948's ring (player +0x14C): 16 (object, time) slots and a cursor (+0x80). An object struck within
+/// `DelayBetweenAgroStrikes` is not pushed again.
+#[derive(Clone, Debug, Default)]
+pub struct StrikeRing {
+    slots: [Option<(u64, f64)>; 16],
+    cur: usize,
+}
+
+impl StrikeRing {
+    /// True when `key` was struck less than `delay` ago; otherwise records it at `now` and returns false. From the
+    /// cursor: an empty slot takes it; an expired slot (negative age or older than the delay) is cleared and the cursor
+    /// moves past it; a live slot holding `key` answers true. After 17 slots the cursor's slot is overwritten.
+    pub fn recent(&mut self, key: u64, now: f64, delay: f32) -> bool {
+        let mut i = self.cur;
+        for _ in 0..17 {
+            match self.slots[i] {
+                None => {
+                    self.slots[i] = Some((key, now));
+                    return false;
+                }
+                Some((k, t)) => {
+                    let age = now - t;
+                    if age < 0.0 || (delay as f64) < age {
+                        self.cur = (i + 1) % 16;
+                        self.slots[i] = None;
+                    } else if k == key {
+                        return true;
+                    }
+                }
+            }
+            i = (i + 1) % 16;
+        }
+        self.slots[self.cur] = Some((key, now));
+        self.cur = (i + 1) % 16;
+        false
+    }
+}
+
+/// Agro's strike push on one struck body (FUN_002C4BE8 for an active physics instance, argument 5 = 1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StrikePush {
+    /// The struck body's new velocity: the player's (FUN_0057C108) plus the impulse (FUN_0057AC80) / its mass.
+    pub velocity: Vec3,
+    /// The struck body's angular velocity change (FUN_0057AF60 adds I_world · this to its angular momentum).
+    pub spin: Vec3,
+    /// The impulse's size per kg (× the struck mass: the hit sound's force, FUN_002D1860).
+    pub impulse_per_kg: f32,
+    /// The camera shake (duration, scale) for FUN_005145E8.
+    pub shake: (f32, f32),
+    /// The player's own push, an acceleration (FUN_0057AFB0 with −PlayerAccel along the car's z row).
+    pub player_accel: Vec3,
 }
 
 impl Gauge {
@@ -308,6 +395,7 @@ impl Gauge {
             warper: TimeWarper::new(one_player),
             last_speed: 0.0,
             roar_push: false,
+            struck: StrikeRing::default(),
         }
     }
 
@@ -388,6 +476,46 @@ impl Gauge {
         if self.kind == Kind::Agro {
             self.strike(what, speed);
         }
+    }
+
+    /// Agro active (kind 1, state 3): the contact callback pushes traffic and active bodies (FUN_002C4BE8).
+    pub fn agro_active(&self) -> bool {
+        self.kind == Kind::Agro && self.state == 3
+    }
+
+    /// FUN_002C4BE8 for an active body (argument 5 = 1; traffic, argument 5 = 0, has no bodies in the port): unless
+    /// `key` was struck lately (FUN_0050F948), the struck body takes the player's velocity plus `Force` (x, y; the z
+    /// term is 0 for active bodies) along the player's axes / 30, and an angular velocity change of `StrikeTorque` ±
+    /// `StrikeTorqueVariant` (three draws on the simulation seed; the y term takes the sign of the struck body's
+    /// ω.y when that is negative), all × min(speed / ThresholdSpeed, 1) with `ScaleAgroBasedOnSpeed`, as is the shake
+    /// scale. `RandomSide` only flips the traffic push.
+    pub fn strike_push(&mut self, key: u64, now: f64, speed: f32, player_rot: Mat3, player_vel: Vec3, struck_wy: f32, rng: &mut crate::engine_sound::Lcg) -> Option<StrikePush> {
+        if self.struck.recent(key, now, self.tune.delay_between_strikes) {
+            return None;
+        }
+        let t = &self.tune;
+        let k = if speed <= 0.0 { 0.0 } else if t.threshold_speed <= speed { 1.0 } else { speed / t.threshold_speed };
+        let draw = |rng: &mut crate::engine_sound::Lcg, v: f32| rng.next01() * (v + v) - v;
+        let (v, st) = (t.strike_torque_variant, t.strike_torque);
+        let mut spin = Vec3::new(0.0, if struck_wy < 0.0 { -st.y } else { st.y }, 0.0);
+        spin.x = st.x + draw(rng, v.x);
+        spin.y += draw(rng, v.y);
+        spin.z = st.z + draw(rng, v.z);
+        let mut force = Vec3::new(t.force.x, t.force.y, 0.0);
+        let mut shake = (t.shake_time, t.shake_scale);
+        if t.scale_by_speed {
+            force *= k;
+            spin *= k;
+            shake.1 *= k;
+        }
+        let push = player_rot * force / 30.0;
+        Some(StrikePush {
+            velocity: player_vel + push,
+            spin,
+            impulse_per_kg: push.length(),
+            shake,
+            player_accel: player_rot.col(2) * -t.player_accel,
+        })
     }
 
     /// FUN_00510F80 (through FUN_00511F78 from the contact callback): outside the hold-off, below the charge cap and
@@ -650,5 +778,22 @@ mod tests {
         let mut g = Gauge::new(Kind::Agro, a.clone(), true);
         g.contact(Strike::Opponent, a.threshold_speed);
         assert!((g.value - a.opponent_strike).abs() < 1e-6);
+    }
+
+    #[test]
+    fn agro_push_and_its_hold_off() {
+        let Some(a) = tune("agro.specialability") else { return };
+        let mut g = Gauge::new(Kind::Agro, a.clone(), true);
+        let mut rng = crate::engine_sound::Lcg::new(1);
+        let p = g.strike_push(7, 10.0, 30.0, Mat3::IDENTITY, Vec3::new(0.0, 0.0, 20.0), -1.0, &mut rng).unwrap();
+        // Force (245.75, 100, −500): x and y along the player's axes / 30; no z term for an active body.
+        assert!((p.velocity - Vec3::new(a.force.x / 30.0, a.force.y / 30.0, 20.0)).length() < 1e-4);
+        // StrikeTorque y (70) follows the struck body's negative yaw rate; no variant.
+        assert_eq!(p.spin, Vec3::new(0.0, -a.strike_torque.y, 0.0));
+        assert_eq!(p.shake, (a.shake_time, a.shake_scale));
+        // The same object again within DelayBetweenAgroStrikes (3 s) is skipped; another one is not; later it is again.
+        assert!(g.strike_push(7, 11.0, 30.0, Mat3::IDENTITY, Vec3::ZERO, 0.0, &mut rng).is_none());
+        assert!(g.strike_push(8, 11.0, 30.0, Mat3::IDENTITY, Vec3::ZERO, 0.0, &mut rng).is_some());
+        assert!(g.strike_push(7, 13.5, 30.0, Mat3::IDENTITY, Vec3::ZERO, 0.0, &mut rng).is_some());
     }
 }

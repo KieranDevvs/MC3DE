@@ -178,7 +178,28 @@ the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle,
   forces FUN_002C4BE8 (`Force`, `StrikeTorque`, `StrikeTorqueVariant`, `RandomSide`, `ScaleAgroBasedOnSpeed`), and
   with `ImpactAffectsPlayer` (+0x232) clear FUN_004A3AC8(pair, 1). Then any Agro contact with an object strikes
   (FUN_00511F78 with its type). Ported: `Gauge::contact`, per physics step for the player's car against props (4)
-  and opponents (8); ambient traffic and peds have no bodies in the port, and the Agro strike forces are open.
+  and opponents (8); ambient traffic and peds have no bodies in the port.
+- **Strike push** FUN_002C4BE8(car, player body, struck body, contact, active, trailer) (traced 2026-12-07): skipped
+  when the struck object is in the player's ring +0x14C (FUN_0050F948: 16 (object, time) slots, cursor +0x80; an
+  entry older than `DelayBetweenAgroStrikes` (tune +0x5C) or from the future is cleared, a live one for the same
+  object skips, else the object is recorded at the clock DAT_0070E524). k = min(speed / ThresholdSpeed, 1)
+  (FUN_00510F28). For an active body (argument 5 = 1): spin = (StrikeTorque.x, ±StrikeTorque.y, StrikeTorque.z) +
+  three draws r·2V − V of `StrikeTorqueVariant` on the simulation seed DAT_006D5550, the y sign negated when the
+  struck body's ω.y (+0x50) is negative; the force (Force.x, Force.y, 0). For traffic (argument 5 = 0): no spin, the
+  force z = Force.z − max(speed − ThresholdSpeed, 1)·SpeedAndForceScale, and with `RandomSide` an odd draw flips
+  Force.x. With `ScaleAgroBasedOnSpeed` the force, spin and shake scale take × k. The struck body's
+  velocity becomes the player body's (FUN_0057C108), then the impulse m/30 · (the force along the player body's
+  rows) goes to its linear-impulse term +0xA8 (FUN_0057AC80; the step adds it to the momentum) and I_world · spin
+  (FUN_0057B448 builds Rᵀ·diag(I)·R) to the angular one +0xB4 (FUN_0057AF60): Δv = force/30, Δω = spin in world
+  axes, capped at the body's 4π (FUN_0057C2B8). The player's hit sound takes the impulse (FUN_002D1860(|J|, …)); a
+  trailer (traffic argument 6, not in the ring) gets the same velocity and impulse. Then the camera shake
+  FUN_005145E8(ShakeTime, ShakeScale), FUN_0057AFB0(player body, −PlayerAccel · its z row) (an acceleration),
+  with `AgroFeedback` for a local human player the rumble (FUN_0045AB80 255 on a force-feedback wheel, else the
+  vibration object's vt+0x24(3)), and the statistic `gAGH` (the recorder DAT_00619DF8, not ported). With
+  `ImpactAffectsPlayer` clear the callback then gives every contact of the pair a fixed zero impulse
+  (FUN_004A3AC8(pair, 1): +0x50 = 1, +0x54.. = DAT_006BBC20 = 0), so the player drives through the struck body.
+  Ported (`Gauge::strike_push`, main.rs; the suppression in `props::ContactHooks`): for dynamic bodies (props once
+  activated, opponents), applied after the step's solve rather than before it.
 - **Reset** (FUN_00510200; the player setup and the racer finish FUN_003F4D10): charges 0, state 0, the shown value,
   value, rate, hold-off, Agro timer, blend and FOV offset 0, distance scale 1, the warper re-initialised (FUN_0051C150),
   the +0xD8 table and +0xE0 cleared, the charge-up object stopped. Ported (`Gauge::reset`, called on the player's

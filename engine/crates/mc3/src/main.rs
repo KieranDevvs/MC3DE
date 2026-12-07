@@ -2641,12 +2641,18 @@ impl Game {
             let opp_before: Vec<Vec3> = self.opponents.iter().map(|o| world.physics.bodies[o.car.chassis].linvel()).collect();
             world.snapshot();
             let before = props::saved(world);
-            world.physics.step_with_events(&props::ContactHooks, &());
+            let mut hooks = props::ContactHooks {
+                ghost: self.ability.as_ref().filter(|g| g.agro_active() && !g.tune.impact_affects_player).map(|_| car.chassis),
+                ..Default::default()
+            };
+            world.physics.step_with_events(&hooks, &());
             // A prop past its activation impulse turns dynamic and the step is solved again (FUN_004EACC0).
             if self.props.as_mut().is_some_and(|p| p.activate(world)) {
                 before.restore(world);
-                world.physics.step_with_events(&props::ContactHooks, &());
+                hooks.ghosted.get_mut().unwrap().clear();
+                world.physics.step_with_events(&hooks, &());
             }
+            let ghosted = std::mem::take(hooks.ghosted.get_mut().unwrap());
             self.impacts.extend(car.impacts(world, v_before));
             for (o, v) in self.opponents.iter_mut().zip(opp_before) {
                 let hits = o.car.impacts(world, v);
@@ -2658,7 +2664,34 @@ impl Game {
             // strikes (ability.rs `Gauge::contact`).
             if let Some(g) = &mut self.ability {
                 let speed = car.speed(world);
-                for h in car.touching(world) {
+                let (player_rot, player_vel, player_mass) = {
+                    let b = &world.physics.bodies[car.chassis];
+                    (glam::Mat3::from_quat(*b.rotation()), b.linvel(), b.mass())
+                };
+                let mut touching = car.touching(world);
+                touching.extend(ghosted.iter().filter(|h| !touching.contains(h)).copied().collect::<Vec<_>>());
+                for h in touching {
+                    // Agro active against an active (dynamic) body: the strike push FUN_002C4BE8, the hit sound with
+                    // its impulse, the camera shake and, with AgroFeedback, rumble effect 3.
+                    if g.agro_active()
+                        && let Some(b) = world.physics.bodies.get(h).filter(|b| b.is_dynamic())
+                        && let Some(p) = g.strike_push(h.into_raw_parts().0 as u64 | (h.into_raw_parts().1 as u64) << 32, self.clock as f64, speed, player_rot, player_vel, b.angvel().y, &mut engine_sound::Lcg::default())
+                    {
+                        let b = &mut world.physics.bodies[h];
+                        b.set_linvel(p.velocity, true);
+                        // FUN_0057C2B8 caps the angular speed at the body's +0x24 (4π for every body, 0x5789CC).
+                        let w = b.angvel() + p.spin;
+                        b.set_angvel(if carsim::car::MAX_ANGULAR_SPEED < w.length() { w.normalize() * carsim::car::MAX_ANGULAR_SPEED } else { w }, true);
+                        self.impacts.push((p.impulse_per_kg * b.mass(), false));
+                        car.shake = Some(p.shake);
+                        if g.tune.agro_feedback {
+                            car.rumble |= 1 << rumble::BOOST;
+                        }
+                        if p.player_accel != Vec3::ZERO {
+                            world.physics.bodies[car.chassis].add_force(p.player_accel * player_mass, true);
+                        }
+                        log::info!("agro: pushed a body ({:.1} m/s)", p.velocity.length());
+                    }
                     let what = if self.props.as_ref().is_some_and(|p| p.contains(h)) {
                         ability::Strike::Prop
                     } else if self.opponents.iter().any(|o| o.car.chassis == h) {

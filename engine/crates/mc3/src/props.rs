@@ -177,10 +177,35 @@ fn elasticity_of(user_data: u128) -> Option<f32> {
 /// Physics hooks for the world step: the street lights' per-contact elasticity (FUN_003888C0). The game calls the
 /// pair's callbacks object 1 then object 2 (FUN_004F2318), so when both carry a value the second one's stands;
 /// here collider 2's.
-pub struct ContactHooks;
+///
+/// `ghost`: the player's chassis while Agro is active with `ImpactAffectsPlayer` clear. The car's contact callback
+/// (FUN_002C4720) then sets every contact of its pairs with active bodies to a fixed zero impulse (FUN_004A3AC8(pair,
+/// 1): contact +0x50 = 1, +0x54.. = DAT_006BBC20 = 0), so neither body gets a contact response; the bodies met that
+/// way are kept in `ghosted` (their pairs then hold no active contact).
+#[derive(Default)]
+pub struct ContactHooks {
+    pub ghost: Option<RigidBodyHandle>,
+    pub ghosted: std::sync::Mutex<Vec<RigidBodyHandle>>,
+}
 
 impl PhysicsHooks for ContactHooks {
     fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
+        if let Some(g) = self.ghost {
+            for (a, b) in [(context.rigid_body1, context.rigid_body2), (context.rigid_body2, context.rigid_body1)] {
+                if a == Some(g)
+                    && let Some(b) = b.filter(|&b| context.bodies.get(b).is_some_and(|b| b.is_dynamic()))
+                {
+                    if let Some(m) = context.rigid_mut() {
+                        m.solver_contacts.clear();
+                    }
+                    let mut list = self.ghosted.lock().unwrap();
+                    if !list.contains(&b) {
+                        list.push(b);
+                    }
+                    return;
+                }
+            }
+        }
         let e = [context.collider1, context.collider2]
             .into_iter()
             .filter_map(|h| context.colliders.get(h).and_then(|c| elasticity_of(c.user_data)))
@@ -366,7 +391,7 @@ mod tests {
             w.insert_collider(ColliderBuilder::ball(0.5).restitution(0.9), Some(ball));
             let mut up = 0.0f32;
             for _ in 0..240 {
-                w.step_with_events(&ContactHooks, &());
+                w.step_with_events(&ContactHooks::default(), &());
                 up = up.max(w.bodies[ball].linvel().y);
             }
             up
