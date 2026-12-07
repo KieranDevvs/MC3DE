@@ -128,6 +128,10 @@ struct Scripted {
     back: bool,
     done: bool,
     value: f32,
+    /// After the hand-over (FUN_002243A8): +0x108 set, the car drives the road graph as the pool cars do; `refused`
+    /// is +0x15A (FUN_0022A828: no next edge, speed 0).
+    road: bool,
+    refused: bool,
 }
 
 impl Scripted {
@@ -227,12 +231,13 @@ impl Scripted {
     }
 
     /// FUN_00230610 (slot vt+0x0C, every slot each manager update, FUN_0021C3B0): outside state 2, the path's end
-    /// (first time) → state 6; state 7 → 8 and the hand-over to a road within 10 m (FUN_002305A0 / FUN_002243A8, not
-    /// ported: the car stops); state 4 → the path start with the slot's value and state 5.
-    fn step(&mut self) {
+    /// (first time) → state 6; state 7 → 8, returning true for the hand-over to a road within 10 m
+    /// (`CityTraffic::hand_over`); state 4 → the path start with the slot's value and state 5.
+    fn step(&mut self) -> bool {
         if self.state == 2 {
-            return;
+            return false;
         }
+        let mut handover = false;
         if self.path_done() && !self.done {
             self.done = true;
             self.set_state(6);
@@ -240,6 +245,7 @@ impl Scripted {
         }
         if self.state == 7 {
             self.state = 8;
+            handover = true;
         }
         if self.state == 4 {
             self.start(self.value);
@@ -247,6 +253,7 @@ impl Scripted {
             self.set_state(5);
             log::debug!("{}: path started at {:.1?}, {:.1} m/s", self.rec.vehicle, self.point, self.car.speed);
         }
+        handover
     }
 
     /// FUN_002258F0: off its path the speed is 0; on it, unless braking (+0x159) or past the end, towards the node
@@ -335,6 +342,8 @@ struct Car {
     signal: u8,
     blink: u8,
     tint: u8,
+    /// +0xB4 set: a race's controlled ambient (its slot), which may take edges with flag 0x2 (FUN_00224D70).
+    scripted: bool,
 }
 
 /// FUN_0022A590's transition: a cubic from the car's point to the new edge's point at `target_t`
@@ -567,7 +576,7 @@ impl CityTraffic {
             self.spawn(view, focus, player);
             self.lane_decisions();
             self.update_cars(view, focus);
-            self.update_scripted(view);
+            self.update_scripted(view, focus);
         }
     }
 
@@ -575,8 +584,8 @@ impl CityTraffic {
     /// reset (FUN_00230440 → FUN_00223F08: the record's point and direction, the car at point − direction · pool
     /// +0x298, FUN_00224418). A car stands there until its slot starts it on its path (+0xB8 = 0: its first tick,
     /// FUN_00226C80 → FUN_002258F0, zeroes its speed and FUN_002261F0 does not move it); the start (slot states
-    /// 2 → 3 → 4 → 5 on a race trigger or at once) and the path / road driving are not ported (GU-72), so every
-    /// car stands. Call before the models are uploaded: each car adds one copy of its model's instances.
+    /// 2 → 3 → 4 → 5 on a race trigger or at once) drives it along its path, then onto the road graph
+    /// (`hand_over`). Call before the models are uploaded: each car adds one copy of its model's instances.
     pub fn add_scripted(&mut self, assets: &Path, data: &Path, ambients: &[mc3_assets::race::ControlledAmbient]) -> anyhow::Result<()> {
         let packed = mc3_assets::overlay::read(assets.join("resources").join("city").join(format!("{}_traffic.pck", self.city)))
             .ok()
@@ -594,7 +603,10 @@ impl CityTraffic {
                 }
             };
             let m = &mut self.models[pool];
-            let car = Car { active: true, pool, ..Default::default() };
+            // The second array's slots come from the same constructor (FUN_002234A8, grown 8 at a time by
+            // FUN_00219A38), which draws +0xC8 from the shared seed; the seed's state at the race start is not
+            // tracked, so the per-car speed offset is its mean 0.5 (± 0 m/s; GU-72).
+            let car = Car { active: true, pool, offset: 0.5, scripted: true, ..Default::default() };
             m.scripted.push(self.scripted.len());
             let copy = m.template.clone();
             m.scene.instances.extend(copy);
@@ -619,6 +631,8 @@ impl CityTraffic {
                 back: false,
                 done: false,
                 value: 0.0,
+                road: false,
+                refused: false,
             };
             sc.place(axle);
             self.scripted.push(sc);
@@ -675,13 +689,15 @@ impl CityTraffic {
     /// Each manager update: every slot's step (FUN_0021C3B0 → slot vt+0x0C FUN_00230610), then FUN_0022EBA0 over the
     /// scripted array: level 0–1 cars every frame, level 2 and levels 3–4 in round-robin groups of at most n and n / 2
     /// cars.
-    fn update_scripted(&mut self, view: Vec3) {
+    fn update_scripted(&mut self, view: Vec3, centre: Vec3) {
         let n = self.scripted.len();
         if n == 0 {
             return;
         }
-        for s in &mut self.scripted {
-            s.step();
+        for k in 0..n {
+            if self.scripted[k].step() {
+                self.hand_over(k);
+            }
         }
         let mut order: Vec<usize> = (0..n).filter(|&k| self.scripted[k].car.active && self.scripted[k].car.level < 2).collect();
         for (g, wanted, limit) in [(0usize, 2u8..=2u8, n), (1usize, 3u8..=4u8, n / 2)] {
@@ -700,8 +716,58 @@ impl CityTraffic {
             self.scripted_cursors[g] = (last + 1) % n;
         }
         for k in order {
-            self.tick_scripted(k, view);
+            self.tick_scripted(k, view, centre);
         }
+    }
+
+    /// FUN_00230610's state 7 → 8: FUN_002305A0 looks for the edge nearest the car within 10 m in its routing cell
+    /// (FUN_005053A0, the same search as FUN_005051A0) and FUN_002243A8 puts the car on it: +0x108 = the edge,
+    /// +0xF0 / +0xF4 = 0, then FUN_0022A338: the car's length off the edge (FUN_002239F0, on the new edge already,
+    /// clamped at 0) and, unless disabled, the next edge (FUN_00224D70 with +0xB4 set; none → FUN_0022A828: speed 0,
+    /// +0x15A = 1), else its length onto the edge (FUN_00223A90), the cubic FUN_0022A590 from the point / heading to
+    /// the edge's end vertex and its tangent (vertex +0x0C), speed = edge +0x04 × 0.1, +0x100 = 0, +0xFC = 0. The
+    /// cubic runs as the pool cars' lane transition landing at t = 1 of the edge (its first step uses the tangent's
+    /// rate, where the game's +0x100 = 0 holds the car for one update).
+    fn hand_over(&mut self, k: usize) {
+        if !self.scripted[k].car.active {
+            return;
+        }
+        let pos = self.scripted[k].car.position;
+        let Some(edge) = self.graph.nearest_edge_in_cell(pos, 10.0, ROAD_TOLERANCE) else {
+            log::debug!("{}: no road within 10 m of {:.1?}", self.scripted[k].rec.vehicle, pos);
+            return;
+        };
+        let len = 2.0 * self.models[self.scripted[k].car.pool].half_length;
+        let e = edge as usize;
+        let off = self.edge_occupied[e].wrapping_add((-len * 10.0) as i16);
+        self.edge_occupied[e] = off.max(0);
+        let road = self.graph.edges[e].road as usize;
+        self.road_occupied[road] -= len;
+        self.scripted[k].road = true;
+        self.scripted[k].car.edge = edge;
+        if self.scripted[k].wrecked {
+            return;
+        }
+        let Some(next) = self.next_edge(edge, true) else {
+            let s = &mut self.scripted[k];
+            s.car.speed = 0.0;
+            s.refused = true;
+            log::debug!("{}: road edge {edge} has no next edge", s.rec.vehicle);
+            return;
+        };
+        self.edge_occupied[e] = self.edge_occupied[e].wrapping_add((len * 10.0) as i16);
+        self.road_occupied[road] += len;
+        let v = &self.graph.vertices[self.graph.edges[e].to as usize];
+        let speed = self.graph.edges[e].unknown_04[0] as i16 as f32 * 0.1;
+        let s = &mut self.scripted[k];
+        let mut lc = LaneChange::hermite(s.point, s.car.heading, v.position, v.tangent);
+        lc.target_t = 1.0;
+        s.car.lane = Some(lc);
+        s.car.next = Some(next);
+        s.car.t = 1.0;
+        s.car.speed = speed;
+        s.refused = false;
+        log::debug!("{}: handed over to edge {edge} at {:.1?}, {:.1} m/s", s.rec.vehicle, pos, speed);
     }
 
     /// A scripted car's tick (FUN_0022E8F0) for a path car (+0xD0 = 1). Below 0.1 m/s FUN_00226EE0 marks it stopped
@@ -710,10 +776,12 @@ impl CityTraffic {
     /// each time the blink counter +0x153, advanced by (int)(dt · 750), wraps). From 0.1 m/s, or when not stopped,
     /// FUN_00226C80 runs at any level: +0x152 &= 1, then a wrecked car (+0x157 = 127) its hazards, any other the
     /// obstacle braking (FUN_00225450 / FUN_00225648 / FUN_00225750, +0x159), the path speed FUN_002258F0 and the path
-    /// drive FUN_002261F0. A car handed over from its path (+0xD0 = 0, state 8) takes FUN_00226C28 and the road
-    /// driving after FUN_002243A8; that hand-over is not ported, so it stands (GU-72). Then the level is re-measured
-    /// (FUN_00224358).
-    fn tick_scripted(&mut self, k: usize, view: Vec3) {
+    /// drive FUN_002261F0. A car past its path (+0xD0 = 0, state 8) on a road (+0x108, not refused) drives it as a pool car
+    /// does (`drive`: FUN_00226C80's road branch, FUN_00225A08 / FUN_00225C98, and FUN_0022EA50's removal outside
+    /// circle 2); with no road, or refused (+0x15A), FUN_00226C28 holds it (+0x152 &= 1, speed 0, stopped) and
+    /// FUN_0022EA50 takes it out once it is outside every view's circle 2 (circle 1 when refused). Then the level is
+    /// re-measured (FUN_00224358).
+    fn tick_scripted(&mut self, k: usize, view: Vec3, centre: Vec3) {
         let clock = self.clock;
         let dt = (clock - self.scripted[k].car.last).max(STEP);
         self.scripted[k].car.last = clock;
@@ -755,6 +823,36 @@ impl CityTraffic {
                     s.cruise(dt, brake.is_some());
                     s.drive(dt, axle);
                 }
+            }
+        } else if s.road && !s.refused && !s.wrecked {
+            // The pool cars' tick on this car: it borrows a slot past the pool cars while it drives.
+            let mut car = s.car.clone();
+            car.last = clock - dt;
+            s.car.active = false;
+            self.cars.push(car);
+            let i = self.cars.len() - 1;
+            self.cars[i].last = clock;
+            self.drive(i, dt, centre);
+            let car = self.cars.pop().unwrap();
+            let s = &mut self.scripted[k];
+            if !car.active {
+                log::debug!("{}: left the traffic area at {:.1?}", s.rec.vehicle, car.position);
+            }
+            s.point = car.position + car.heading * self.models[car.pool].axle;
+            s.car = car;
+        } else {
+            s.car.signal &= 1;
+            if s.wrecked {
+                hazards(s);
+            } else {
+                s.car.speed = 0.0;
+                s.stopped = true;
+            }
+            let p = s.car.position;
+            let r = if s.refused { SPAWN_RADIUS } else { DESPAWN_RADIUS };
+            if p.distance(centre) > r {
+                s.car.active = false;
+                log::debug!("{}: taken out at {:.1?}", s.rec.vehicle, p);
             }
         }
         let s = &mut self.scripted[k];
@@ -872,7 +970,7 @@ impl CityTraffic {
             return;
         }
         // FUN_0022A428: no next edge for the lane removes the car.
-        let lane_next = self.next_edge(lane);
+        let lane_next = self.next_edge(lane, false);
         if lane_next.is_none() {
             return;
         }
@@ -1228,7 +1326,7 @@ impl CityTraffic {
     fn start(&mut self, pool: usize, edge: u16, t: f32) -> bool {
         let m = &self.models[pool];
         let Some(slot) = (m.first_slot..m.first_slot + m.size).find(|&i| !self.cars[i].active) else { return false };
-        let Some(next) = self.next_edge(edge) else { return false };
+        let Some(next) = self.next_edge(edge, false) else { return false };
         // +0x17A: tint 0 with probability 0.6, else 1 + rand % 3 (both from the shared rand DAT_006D5558).
         let mut rand = crate::sound::GameRand::shared();
         let tint = if (rand.next() as f32) * 3.0517578e-05 < 0.6 { 0 } else { (rand.next() % 3) as u8 + 1 };
@@ -1249,23 +1347,40 @@ impl CityTraffic {
         true
     }
 
-    /// FUN_00224D70: the outgoing edge of the end vertex with the most free capacity.
-    fn next_edge(&self, edge: u16) -> Option<u16> {
+    /// FUN_00224D70 (traffic.md "Next edge"): none when the car's edge carries flag 0x20 (or 0x2 for a pool car,
+    /// `scripted` = car +0xB4 unset); a single outgoing edge of the end vertex is taken as is; else the usable one
+    /// (no flag 0x20, no 0x2 unless scripted) with the most free capacity. When none is usable the shared seed
+    /// DAT_006D5550 steps once and the first edge without 0x20 (and without 0x2 unless scripted) is taken, else the
+    /// last one tried.
+    fn next_edge(&self, edge: u16, scripted: bool) -> Option<u16> {
+        let refused = |k: u16| {
+            let f = self.graph.edges[k as usize].flags;
+            f & 0x20 != 0 || (!scripted && f & 0x02 != 0)
+        };
+        if refused(edge) {
+            return None;
+        }
         let e = &self.graph.edges[edge as usize];
         let v = &self.graph.vertices[e.to as usize];
         let range = v.first_edge..v.first_edge + v.edge_count as u16;
-        if v.edge_count == 1 {
-            return Some(v.first_edge);
+        match v.edge_count {
+            0 => return None,
+            1 => return Some(v.first_edge),
+            _ => {}
         }
-        let usable = |k: u16| self.graph.edges[k as usize].flags & 0x22 == 0;
-        range
-            .clone()
-            .filter(|&k| usable(k))
-            .max_by(|&a, &b| {
-                let free = |k: u16| self.graph.edges[k as usize].length() * self.road_density - self.edge_occupied[k as usize] as f32 * 0.1;
-                free(a).total_cmp(&free(b))
-            })
-            .or_else(|| range.clone().find(|&k| self.graph.edges[k as usize].flags & 0x20 == 0))
+        let free = |k: u16| self.graph.edges[k as usize].length() * self.road_density - self.edge_occupied[k as usize] as f32 * 0.1;
+        let mut best: Option<(u16, f32)> = None;
+        for k in range.clone().filter(|&k| !refused(k)) {
+            let f = free(k);
+            if best.is_none_or(|(_, b)| b < f) {
+                best = Some((k, f));
+            }
+        }
+        if let Some((k, _)) = best {
+            return Some(k);
+        }
+        Lcg::default().next01();
+        range.clone().find(|&k| !refused(k)).or(range.last())
     }
 
     fn tangent(&self, edge: u16, t: f32) -> Vec3 {
@@ -1532,7 +1647,7 @@ impl CityTraffic {
             self.detach(i, edge);
             self.attach(i, next);
             nt = rest / self.graph.edges[next as usize].length().max(1e-3);
-            let after = self.next_edge(next);
+            let after = self.next_edge(next, self.cars[i].scripted);
             let c = &mut self.cars[i];
             c.edge = next;
             c.next = after;
@@ -1661,7 +1776,7 @@ mod tests {
             nodes: nodes.iter().map(|&(position, direction, value)| AmbientPathNode { position, direction, value, height_offset: None }).collect(),
             ..Default::default()
         };
-        let mut s = Scripted { car: Car::default(), rec, wrecked: false, parked: false, point: Vec3::ZERO, rate: 1.0, t: 0.0, curve: None, driving: false, stopped: false, path_car: true, state: 0, cur: 0, next: 1, back: false, done: false, value: 0.0 };
+        let mut s = Scripted { car: Car::default(), rec, wrecked: false, parked: false, point: Vec3::ZERO, rate: 1.0, t: 0.0, curve: None, driving: false, stopped: false, path_car: true, state: 0, cur: 0, next: 1, back: false, done: false, value: 0.0, road: false, refused: false };
         s.place(2.0);
         s
     }

@@ -758,9 +758,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       game: car +0x68 → +0x44, before the physics step). The path drive is ported
       (2026-12-07, race.md "Controlled ambients"): slot states 1 → 9 (FUN_00230330 / FUN_00230610), the start
       FUN_00226AA8 with the trigger's value (the triggering car's speed), the Hermite cubics FUN_0022A590, the drive
-      FUN_002261F0, the path speed FUN_002258F0 and the obstacle braking, at any level (FUN_0022E8F0). Not ported: the
-      hand-over to the road traffic at the path's end (state 7 → 8, FUN_002305A0 / FUN_002243A8, then FUN_00226C28;
-      the car stands there instead), the steer byte +0x150, `OnFire`'s effect, FUN_0021B1C8's registration flags, and of the triggers the other event kinds
+      FUN_002261F0, the path speed FUN_002258F0 and the obstacle braking, at any level (FUN_0022E8F0). The hand-over to the road
+      traffic at the path's end is ported too (state 7 → 8, FUN_002305A0 / FUN_002243A8 / FUN_0022A338, then the pool
+      cars' road drive, FUN_00226C28's hold and FUN_0022EA50's removal; 2026-12-07). Interim: the handed-over car's
+      speed offset +0xC8 is 0.5 (the second array's constructor FUN_002234A8 draws it from the shared seed, whose state
+      at the race start is not tracked); its first cubic step does not take the game's one-update hold (+0x100 = 0);
+      the lane-change decision (FUN_0021D268) is not run on it. Not ported: the steer byte +0x150, `OnFire`'s effect, FUN_0021B1C8's registration flags, and of the triggers the other event kinds
       (11, 12, 16, 22, 41, 48, 53), the lap re-prepare and the `va_cop` rule (DAT_00619B10 +0x45 not identified).
 - [ ] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct
       call site in the executable (it is reached through a virtual call not found statically), so the port runs it

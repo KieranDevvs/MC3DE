@@ -638,9 +638,15 @@ advances (FUN_0022E620: `StartToEndPath` cur + 1, `LoopPath` wraps, `ToAndFroPat
 runs to the next node; under 1 m a step the heading trails the tangent (k = min(s · rate · (tangent · heading),
 2·axle − 1) − 2·axle), else it is the unit tangent; rate = 1 / |tangent|. When the path is done (`StartToEndPath`,
 cur ≥ count) +0xB8 = 0 and the slot step enters state 6 → 7 (or 9 when it stays still), car +0xD0 = 0, then 8 with
-the hand-over to the road traffic (FUN_002305A0: a road within 10 m, FUN_005053A0, then FUN_002243A8). Ported in
-`CityTraffic` (`Scripted`, GU-72) up to the hand-over: a car at the end of its path stands; its steer byte +0x150 is
-not kept.
+the hand-over to the road traffic: FUN_002305A0 takes the edge nearest the car within 10 m in its routing cell
+(FUN_005053A0, a copy of FUN_005051A0) and FUN_002243A8 puts the car on it (+0x108; FUN_0022A338: the car's length
+off and back onto the edge, the next edge FUN_00224D70 with +0xB4 set, so flag-0x2 edges are allowed, or, with
+none, FUN_0022A828: speed 0 and +0x15A = 1; a cubic from the point / heading to the edge's end vertex and its
+tangent; speed = edge +0x04 × 0.1; +0x100 = +0xFC = 0). From then on FUN_0022E8F0 drives it as a pool car
+(FUN_00226C80's road branch, speed coefficient pool +0x8C, FUN_00223D40) when it has an edge, a next edge and
++0x15A clear, else FUN_00226C28 holds it (speed 0); FUN_0022EA50 takes a car with +0xD0 ≠ 1 out once it is outside
+every view's circle 2 (circle 1 with +0x15A). Ported in `CityTraffic` (`Scripted`, `hand_over`, GU-72); the steer
+byte +0x150 is not kept, and the per-car speed offset +0xC8 is interim (GU-72).
 
 ## Triggers (`NumTriggers` / `NumTimerTriggers`, traced 2026-12-07)
 

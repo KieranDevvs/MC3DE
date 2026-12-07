@@ -214,8 +214,10 @@ the eight `BodyColorTune` colours), +0xC4 = 0, +0xEC = DAT_006B9EBC × 4, then F
 
 **Next edge FUN_00224D70:** among the end vertex's outgoing edges (FUN_00501840), skipping flag 0x20 (and flag 0x2
 unless car +0xB4 is set), the one with the highest **free capacity** length × 0.1 × road +0x20 (FUN_005041C8) −
-edge +0x06 × 0.1 (threshold −FLT_MAX); a single outgoing edge is taken as is; when all are skipped, the first
-usable one in order. A refused edge (flag 0x20, or 0x2 without +0xB4) cannot start a car.
+edge +0x06 × 0.1 (threshold −FLT_MAX, the first of equals); a single outgoing edge is taken as is; when all are
+skipped, the shared seed DAT_006D5550 steps once and the first usable one in order is taken, else the last one tried
+(traced 2026-12-07). A refused edge (flag 0x20, or 0x2 without +0xB4) as the car's own edge gives none, so it cannot
+start a car.
 
 **Per-frame update.** FUN_0021C240 (twice per frame, over the slot array and the +0x20 list) runs FUN_0021D268 on a
 round-robin share (+0xA8 × count) of the cars, FUN_0021C8E8 (Roar), and FUN_0022EBA0: cars with update level
