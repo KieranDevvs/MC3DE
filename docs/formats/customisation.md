@@ -295,8 +295,20 @@ renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `
   - FUN_004BE850 stores the entry's third byte at +0x29C, and FUN_004BE8E8 sets the flag +0x278.
   - FUN_004ACDA8 copies the entries between records.
   
-  The records belong to the custom / arcade race setup (G-06); the `_dub` and `hookman_*` configs' users are not
-  traced.
+  The records belong to the custom / arcade race setup (G-06).
+- **Hookman presets `hookman_<city>_<series>_<n>_part_<m>`:** they are named by the city locations file's Hookman
+  blocks (`CarConfig` → record +0x08, locations.md). The find_hook race class (type 1, FUN_003E8718, called per racer)
+  takes the session city's hookman record:
+  - the car index (+5) through FUN_004AF7B0;
+  - the `CarConfig` name (FUN_004BB5A8), loaded with FUN_004AFE60;
+  - the upgrade FUN_004ADD20(FUN_004B1FB0(car, session +0xABD, 1) · 100).
+
+  No shipped `.rac` is of type 1: the career builds these races (G-04).
+- **`_dub` configs:** five `definitions.rewards` vehicle rewards (`SubType vehicle`, `ConfigFile` +0x1C, progress.md)
+  name `<vp>_dub`. The other 24 vehicle rewards name the car's stock `<vp>` (G-05).
+- **Career garage:** the save reset FUN_004BD148 builds one carcfg per vehicle-list entry (DAT_006E0170, count
+  DAT_006E0174) from the stock `<vp>.carcfg` (FUN_004AFE60) into save +0x23E0 (0x104 each). The first 30 also get a
+  copy named 0x66BAFD at +0x568, the 30 configuration records of savegame.md.
 - **Engine:** the opponent spawn loads `<vp>.carcfg` outside race types 1..3 and applies it as the player's
   (`apply_car_paint`, `WheelSettings::from_carcfg`, the light kits), else `WheelSettings::opponent_default`.
 

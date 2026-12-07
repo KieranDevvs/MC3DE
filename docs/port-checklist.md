@@ -2031,8 +2031,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       "Opponent configs"): the `.rac` opponents load their stock `<vp>.carcfg` (FUN_003D7760, ported with paint, plate,
       vinyl, wheels and part kits). The numbered presets are named only by race-setup records (8 racers × (car, preset,
       …) at record +0x34; FUN_004CD2B0 → FUN_004C9F30 `"%s_%d"`(car, preset + 1) → racer setup +0x279), which the
-      custom / arcade race setup fills. Open: applying them waits on that setup (G-06); the `_dub` / `hookman_*` names'
-      users are not traced)
+      custom / arcade race setup fills. The `hookman_*` presets are the find_hook race's hookman car (FUN_003E8718,
+      from the city Hookman record's `CarConfig`), the `_dub` ones five vehicle rewards' `ConfigFile`; the career save
+      reset FUN_004BD148 fills the garage from the stock files. Open: applying them waits on the arcade setup (G-06),
+      the career's find_hook races (G-04) and the rewards (G-05))
 
 ## 13. Front end, UI and HUD (`U`)
 
