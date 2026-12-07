@@ -917,6 +917,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-83 Task conditions of the unlocker (`career::Unlocker`, X-13): a task condition (FUN_004D3C38) holds when the
+      task registry's list +0x68 has the condition's type (FUN_004D3C10 → FUN_004D3CB0) or the instance's task object
+      reports itself retired (vt+0x3C); the port keeps only a set of retired instance ids (`Profile::retired_tasks`,
+      empty without the task system) and has not traced who fills +0x68 nor the task classes' vt+0x3C.
 - [x] GU-82 Props' type-3 bounds (`props.rs` `collider`, W-04; closed 2026-12-07): the prop physics JSON
       (`mc3de propphysics` / `racepropphysics`) now carries each geometry shape's polygons, and type 3 uses
       `traffic_body::geometry`: the hull only for a closed convex polygon set (every edge shared by two polygons,
@@ -1704,7 +1708,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (2026-12-07: the ability-lock bits car +0x14C are traced and ported, `vehicle::locks` / `Car::locks`: set once
       at car set-up by FUN_002DF9A0 / FUN_002DFAE0; the shipped rules unlock all five at `CO_MIN 1`, which a fresh
       profile has, so the port sets only the frenzy / autocross NITRO lock and the cop path's SST lock; every reader
-      honours them but the rider-pose ones (F-19); vehicle-arcade.md)
+      honours them but the rider-pose ones (F-19); vehicle-arcade.md; the unlocker is ported, `career`: the CSV rows
+      (`mc3_assets::unlock`), the `.loc` hookmen and career order (`parse_loc_career`), every id converter, the
+      generic-rule and task registries, `IsUnlocked` and its condition tests over a fresh profile, and FUN_002DF9A0's
+      player / AI branches from it (`career::player_locks` / `ai_locks`); progress.md; task conditions GU-83)
 - [ ] X-14 Garage/customisation logic and pricing
 - [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted) (started 2026-12-06: the packs are loaded in place
       and fixed up by FUN_0020B840 / FUN_0020B860, the player's code at about 0x205000..0x214000; object model in

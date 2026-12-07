@@ -75,6 +75,46 @@ city (FUN_004C89B8) ≥ count; `TCPC_MIN` → (int) Tokyo percentage (DAT_00619E
 task, true when that task (type, instance) is retired (FUN_004D3AD0 / FUN_004D3C38).
 FUN_004D5378 also indexes every `CO_MIN` condition (rule index, id) into a sorted list at +0x18.
 
+**Id converters** (traced 2026-12-07). Rewards (FUN_004D49D0, jump table 0x66D2B0; a 0 result drops the row):
+`GENERIC` → the registered rule's id (FUN_004D5618, strcmp; 999999999 = not registered → dropped); `VP` /
+`VP_ARCADE` / `VAI` → the vehicle index in `vehicle.lst` order (FUN_004B2A90, −1 kept); `H` → the hookman (FUN_004B96A0:
+the first city record whose hookman list has the name) packed `city << 24 | hookman << 8 | 99` (FUN_004D52E0; unknown
+→ dropped); `C` → the city record (FUN_004B9320 over `sd`, `atlanta`, `detroit`, `tokyo`, `nocity`; an unknown name
+hangs); `RACE_C` → `city << 16 | race` (FUN_004B9548, unknown → dropped); `MONEY` → the `MoneyRewards` set index
+(FUN_004CEC20, strcmp, −1 kept); `SQ` and `ZONEAGROROAR` → the vehicle class (FUN_004B29B0, unknown → dropped);
+`PERF` / `VISUAL` → the id's two words (strtok " 	
+") as `group << 16 | atoi(level)` (groups `a`..`d`,
+FUN_004B2A20; a missing word or unknown group → 99); 12..21 → 0. Conditions (FUN_004D4CB0, jump table 0x66D310;
+nothing drops): `GENERIC` → the registered id, or 0 when not registered; `R` / `IR` → `city << 16 | race` (0 when
+unknown); `H` → `"name [n]"` as `city << 24 | hookman << 8 | n` (n default 99; an unknown hookman → 0); `C` → the
+city; `VP` / `VAI` → the vehicle index; `CO_MIN`, `CPC_MIN`, `LOGO`, `TCPC_MIN` → atoi; `SQ` → `"class [n]"` as
+`class << 16 | n` (n default 0; unknown class → 0); `FILLER` → `"city n"` as `city << 16 | n`. Any other type name is
+a task type (the registry's 12 classes, registered by FUN_004A6E68 in the order `CareerStart`, `CruiseInGivenCity`,
+`Tournament`, `TokyoTournament`, `Movie`, `MovieNitrous`, `MovieHydraulics`, `MovieMotorcycle`, `MovieFirstUnordered`,
+`MovieFirstOrdered`, `MovieInNewCity`, `GoToGarage`) with the `tasks.progress` instance as id (FUN_004D3A10 /
+FUN_004D3A30); a reward of an unknown type is dropped, a condition becomes (`GENERIC`, 0).
+
+**Generic rules**: FUN_004D4158 registers a name with the next id (+0x3C) in two sorted lists (+0x24 by name, +0x30 by
+id). The game start (0x1A1438) builds the career first (FUN_004BF538 → FUN_004BF5A0 → FUN_004CE000 → FUN_004CF338:
+`definitions.rewards`, each `IndividualRewards` item's `UnlockingId` at 0x4CFA30), then registers `TokyoRacesComplete`
+(FUN_004D4138), then reads this file (FUN_004D3FC8). So the 138 item ids come first, in file order, then
+`TokyoRacesComplete`; every `GENERIC` name in the shipped file is among them.
+
+**Profile values the tests read** (the knowledge base, career +0x0C): `H` reads the beaten flags +0xA94 (city · 10 +
+hookman; the reset FUN_004C8E30 clears the first four cities') and the progress list +0xA88 (16-byte entries: city
++0x00, hookman s16 +0x04, races beaten s8 +0x0C; FUN_004C8AC0 finds one, the reset empties it); `CO_MIN` the career
+order +0xABD, which the reset sets to the first entry of the career-order list +0x14 (FUN_004C8EE0: (order, city,
+race) for every race of cities 0..3, sorted by order; +0x18 the count, +0x1C the last index whose order is ≤ 200):
+the lowest `.loc` CareerOrder, 1 in the shipped data; `LOGO` the bit set +0xAD4 (FUN_004C9550 with −1 counts all
+four words); `FILLER` the s32 array +0xA74. A task condition holds when FUN_004D3C38 finds the type in the registry's
+list +0x68 or the instance's object (list +0x5C, 12-byte (type, instance, object) entries) reports itself retired
+(vt+0x3C).
+
+With these rules a fresh profile (career order 1) has every ability (`NITRO`, `SST`, `BO`, `2WD`, `IAC`: `CO_MIN 1`)
+and, with no rows, `AI_SST` and `AI_BO`; `AI_NITRO` waits for the `CareerStart` task. Ported: `mc3_assets::unlock`
+(the rows), `career::Unlocker` / `Tables` / `Profile` (converters, `IsUnlocked`, the condition tests),
+`career::player_locks` / `ai_locks` (FUN_002DF9A0), loaded at game start with a fresh profile.
+
 Rows by reward type in the shipped file: 141 GENERIC, 94 VP, 77 RACE_C, 53 Movie, 30 H, 11 TokyoTournament,
 11 PERF, 11 MONEY, 8 Tournament, 8 SQ, 7 ZONEAGROROAR, 6 VAI, 4 VISUAL, … one each of RAINY_C and CLOUDY_C.
 Conditions: 142 H, 124 CO_MIN, 91 SQ, 60 Tournament, 40 TokyoTournament, 20 C, 13 Movie, 12 FILLER, …

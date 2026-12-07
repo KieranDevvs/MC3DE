@@ -1124,6 +1124,56 @@ pub fn parse_loc(loc: &str, locinf: &str) -> Result<(String, Vec<LocRace>)> {
     Ok((city, races))
 }
 
+/// A `.loc` `Hookman` block (FUN_004B89C8 → FUN_004BB420): `name` → the city's name list +0x2C (count +0x30), and a
+/// 12-byte record at +0x34: `VehicleType` → +0x05 (car index), `CarConfig` → +0x08, `numRaces n` → +0x00, then
+/// `forcedRace i name` → race index at +0x01 + i. The reader expects the keys in that order, so a block whose count
+/// key is misspelt (Atlanta's `Culture_2_part_1` has `numRace`) keeps the count 0 and no forced races.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LocHookman {
+    pub name: String,
+    pub vehicle: Option<String>,
+    pub config: Option<String>,
+    pub num_races: u8,
+    /// (slot i, race name).
+    pub forced: Vec<(usize, String)>,
+}
+
+/// The career parts of a `.loc` (locations.md): the `Hookman` blocks in order and the `CareerOrder` block's
+/// (order, race name) pairs (FUN_004B8DB0; each name resolved to (city, race) by FUN_004B9548 over the city records,
+/// the order stored in that race record's +0x11).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LocCareer {
+    pub hookmen: Vec<LocHookman>,
+    pub career_order: Vec<(u32, String)>,
+}
+
+pub fn parse_loc_career(loc: &str) -> Result<LocCareer> {
+    let loc = parse_tree(loc)?;
+    let mut out = LocCareer::default();
+    for b in &loc {
+        if b.key.eq_ignore_ascii_case("Hookman") {
+            let word = |k: &str| b.child(k).and_then(|n| n.args.first().cloned());
+            let mut h = LocHookman { name: word("name").unwrap_or_default(), vehicle: word("VehicleType"), config: word("CarConfig"), ..Default::default() };
+            if let Some(n) = b.child("numRaces") {
+                h.num_races = n.args.first().and_then(|a| a.parse().ok()).unwrap_or(0);
+                for f in b.children.iter().filter(|n| n.key.eq_ignore_ascii_case("forcedRace")) {
+                    if let (Some(i), Some(name)) = (f.args.first().and_then(|a| a.parse().ok()), f.args.get(1)) {
+                        h.forced.push((i, name.clone()));
+                    }
+                }
+            }
+            out.hookmen.push(h);
+        } else if b.key.eq_ignore_ascii_case("CareerOrder") {
+            for n in &b.children {
+                if let (Ok(order), Some(name)) = (n.key.parse(), n.args.first()) {
+                    out.career_order.push((order, name.clone()));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod world_tests {
     #[test]
@@ -1139,6 +1189,35 @@ RaceType autocross
 
 #[cfg(test)]
 mod loc_tests {
+    #[test]
+    fn loc_career_reads_hookmen_and_the_career_order() {
+        let loc = r"City sd
+Hookman
+{
+	name	A_1
+	VehicleType	vp_x
+	numRaces 3
+	forcedRace	0	ordered\a
+}
+Hookman
+{
+	name B
+	numRace 2
+	forcedRace 0 c
+}
+CareerOrder
+{
+	1	drag\a	;note
+	13 b
+}
+";
+        let c = super::parse_loc_career(loc).unwrap();
+        assert_eq!(c.hookmen.len(), 2);
+        assert_eq!((c.hookmen[0].name.as_str(), c.hookmen[0].num_races, c.hookmen[0].forced.clone()), ("A_1", 3, vec![(0, r"ordered\a".to_string())]));
+        assert_eq!((c.hookmen[1].num_races, c.hookmen[1].forced.len()), (0, 0));
+        assert_eq!(c.career_order, vec![(1, r"drag\a".to_string()), (13, "b".to_string())]);
+    }
+
     #[test]
     fn loc_pairs_names_with_locinf_blocks() {
         let loc = "City sd\nRace\n{\n\tname\tordered/easy/a\n\tPurpose\tAll\n}\nRace\n{\n\tname\tcircuit/easy/b\n}\n";

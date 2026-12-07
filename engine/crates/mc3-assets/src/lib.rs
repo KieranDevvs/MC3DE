@@ -31,6 +31,7 @@ pub mod sidewalk;
 pub mod traffic;
 pub mod train;
 pub mod tune;
+pub mod unlock;
 
 /// One vertex as the renderer consumes it. `color` uses the PS2 scale (1.0 = neutral, may exceed 1).
 #[repr(C)]

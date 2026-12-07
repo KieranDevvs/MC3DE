@@ -24,6 +24,7 @@
 //! (arrows / Enter, pad d-pad / cross); `--pause` draws it into a --shot.
 
 mod ability;
+mod career;
 mod cheats;
 mod ai_driver;
 mod avoid;
@@ -831,6 +832,8 @@ struct Game {
     /// physics instance's car +0x68 → +0x44 (FUN_004DADB8 → FUN_004DB108), the trigger tests' "before" position.
     trigger_prev: Vec<Vec3>,
     /// A frenzy race's state (type 18, `frenzy`).
+    /// The career's name tables, unlocker and profile (a fresh one: the port keeps no career save yet).
+    career: Option<(career::Tables, career::Unlocker, career::Profile)>,
     frenzy: Option<frenzy::Frenzy>,
     /// An autocross race's state (type 21, `autocross`).
     autocross: Option<autocross::Autocross>,
@@ -1061,6 +1064,7 @@ impl Game {
             racer_actions: Vec::new(),
             race_trains: Vec::new(),
             trigger_prev: Vec::new(),
+            career: None,
             frenzy: None,
             autocross: None,
             pre_race_audio: None,
@@ -1341,6 +1345,13 @@ impl Game {
         game.hide_countdown = race.as_ref().is_some_and(|r| r.dont_show_countdown);
         if let Some(t) = &game.tune_dir {
             game.splash_anims = hud::load_splash_anims(std::path::Path::new(t));
+            game.career = career::load(std::path::Path::new(t))
+                .map(|(t, u)| {
+                    let p = career::Profile::new(&t);
+                    (t, u, p)
+                })
+                .map_err(|e| log::warn!("career: {e:#}"))
+                .ok();
         }
         game.strings = strings::Strings::load(&game.scene_dir.join("strings"), args.settings.lang());
         if let Some(name) = &args.cutscene {
@@ -1700,7 +1711,7 @@ impl Game {
                                     log::warn!("opponent {vp} exhaust: {e:#}");
                                     None
                                 });
-                                game.opponents.push(OpponentCar { exhaust: exhaust.map(|f| (f, false)), car: cop_locks(c, cop), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
+                                game.opponents.push(OpponentCar { exhaust: exhaust.map(|f| (f, false)), car: racer_locks(c, cop, game.career.as_ref()), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
                                     // The race path reset FUN_003F9E78; the cop path reset FUN_004111B0 runs it, then FUN_003FA048 again.
                                     let mut r = || engine_sound::Lcg::default().next01();
                                     let mut h = prerace::Hold::reset(&mut r);
@@ -1779,13 +1790,14 @@ impl Game {
             }
             game.car_scene = Some(car_scene);
             game.world = Some(world);
-            // The player's slipstream turbo is not built in frenzy (18) and autocross (21) (0x511424), and its
-            // ability locks (FUN_002DF9A0 at 0x5114F4) lock the nitro there.
-            if let Some(r) = &race
-                && matches!(race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)), Some(18 | 21))
-            {
+            // The player's slipstream turbo is not built in frenzy (18) and autocross (21) (0x511424). Its ability
+            // locks (FUN_002DF9A0 at 0x5114F4, not in a network game) come from the unlocker and the profile.
+            let race_kind = race.as_ref().and_then(|r| race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)));
+            if matches!(race_kind, Some(18 | 21)) {
                 car.slipstream = None;
-                car.locks |= vehicle::locks::NITRO;
+            }
+            if let Some((_, u, p)) = &game.career {
+                car.locks = career::player_locks(u, p, race_kind);
             }
             game.car = Some(car);
             game.use_chase = true;
@@ -6950,11 +6962,13 @@ fn train_action(trains: &mut Option<trains::CityTrains>, records: &[(Vec3, f32, 
 
 /// FUN_00402700 at 0x402A10: a car whose path object's +8 is 1 (only the cop path FUN_00411000 stores 1; the racer
 /// base 0, record type 1 2, race types 10 / 11 4, 15 5, 20 6, the session flag's path 7) takes the `SST` lock
-/// (car +0x14C bit 4); every other racer's locks come from FUN_002DF9A0's AI branch, all clear with the shipped
-/// rules (no `AI_SST` / `AI_BO` rows, default unlocked; `AI_BO` is also passed outside the career).
-fn cop_locks(mut c: vehicle::Car, cop: bool) -> vehicle::Car {
+/// (car +0x14C bit 4) alone; every other racer runs FUN_002DF9A0's AI branch (`career::ai_locks`; the port's session
+/// is single-player, DAT_00619B00 = 1).
+fn racer_locks(mut c: vehicle::Car, cop: bool, career: Option<&(career::Tables, career::Unlocker, career::Profile)>) -> vehicle::Car {
     if cop {
         c.locks |= vehicle::locks::SST;
+    } else if let Some((_, u, p)) = career {
+        c.locks = career::ai_locks(u, p, 1);
     }
     c
 }
