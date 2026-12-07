@@ -120,6 +120,18 @@ struct BodyDef {
     /// never activated.
     #[serde(default)]
     stays: bool,
+    /// The break parts (city.md "Break parts"; classes 9 / 10 / 11 / 23 / 24): drawn by the city instances
+    /// `…#prop<class>.<index>~<j>@…`.
+    #[serde(default)]
+    parts: Vec<PartDef>,
+}
+
+/// A break part: its archetype and its offset in the parent's frame (the type's *(+0x58)[j] +0x04).
+#[derive(Deserialize, Clone, Debug)]
+struct PartDef {
+    archetype: usize,
+    #[serde(default)]
+    offset: [f32; 3],
 }
 
 struct Body {
@@ -146,6 +158,12 @@ struct Body {
     sound: Option<SoundDef>,
     /// The type's slot-1 sound, played on a hard contact once the type is armed.
     hit_sound: Option<SoundDef>,
+    /// The break parts not yet made, with their city instances.
+    parts: Vec<(PartDef, Vec<usize>)>,
+    /// Broken into its parts: out of the world, not drawn.
+    broken: bool,
+    /// A break part made from a parent (keyed as the parent; no glows follow it).
+    part: bool,
 }
 
 /// The active record's sleep object (vtable 0x6348F0, FUN_004F27F0; constants DAT_00619EFC..DAT_00619F20).
@@ -305,6 +323,71 @@ fn pair_impulses(world: &World, body: &RigidBody) -> Vec<(Option<RigidBodyHandle
     per_body
 }
 
+/// Whether a city instance is a break part (`…#prop<class>.<index>~<j>@…`).
+fn is_part(name: &str) -> bool {
+    name.split("#prop").nth(1).is_some_and(|k| k.split('@').next().is_some_and(|k| k.contains('~')))
+}
+
+/// The city's instance transforms with its break parts at a zero matrix (not drawn), or None without parts.
+pub fn hidden_parts(city: &Scene) -> Option<Vec<Mat4>> {
+    city.instances.iter().any(|i| is_part(&i.name)).then(|| city.instances.iter().map(|i| if is_part(&i.name) { Mat4::ZERO } else { i.transform }).collect())
+}
+
+/// The first contact list's summed impulse on `body` and its torque about `com` (FUN_004A3B30 / FUN_004DEC28), or
+/// None without one: per contact point, the normal impulse on the prop at the point on the first collider.
+fn first_pair_impulse(world: &World, body: &RigidBody, com: Vec3) -> Option<(Vec3, Vec3)> {
+    for &h in body.colliders() {
+        for pair in world.physics.narrow_phase.contact_pairs_with(h) {
+            if !pair.has_any_active_contact() {
+                continue;
+            }
+            let sign = if pair.collider1 == h { -1.0 } else { 1.0 };
+            let Some(c1) = world.physics.colliders.get(pair.collider1) else { continue };
+            let (mut j, mut t) = (Vec3::ZERO, Vec3::ZERO);
+            for m in pair.solver_manifolds() {
+                for p in &m.points {
+                    let jk = m.data.normal * (p.data.impulse * sign);
+                    let at = c1.position().transform_point(p.local_p1);
+                    j += jk;
+                    t += (at - com).cross(jk);
+                }
+            }
+            return Some((j, t));
+        }
+    }
+    None
+}
+
+/// A prop body with its archetype's mass and colliders at `placement` (the game's phInst), of `kind`.
+/// Rapier's own sleeping is off: the game's sleep objects decide (`Props::pre_step`).
+fn insert_body(world: &mut World, arch: &Archetype, placement: Mat4, kind: RigidBodyType) -> RigidBodyHandle {
+    let (t, r) = pose_of(placement);
+    let body = RigidBodyBuilder::new(kind)
+        .can_sleep(false)
+        .pose(Pose::from_parts(t, r))
+        .gravity_scale(arch.gravity)
+        .additional_mass_properties(MassProperties::new(Vec3::from(arch.offset), arch.mass, Vec3::from(arch.inertia)));
+    let handle = world.physics.insert_body(body);
+    for shape in &arch.shapes {
+        let Some(c) = collider(shape) else { continue };
+        let surface = shape.surface.as_deref().map(|s| world.surface_index(s)).unwrap_or(0);
+        // Solid for everything, inactive (a static level object, state 2) or active.
+        let c = c
+            .density(0.0)
+            .friction(1.0)
+            .restitution(0.0)
+            .friction_combine_rule(CoefficientCombineRule::Multiply)
+            .restitution_combine_rule(CoefficientCombineRule::Multiply)
+            .collision_groups(crate::vehicle::groups(crate::vehicle::GROUP_PROP, Group::ALL));
+        let c = match arch.elasticity {
+            Some(e) => c.user_data(surface | elasticity_tag(e)).active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS),
+            None => c.user_data(surface),
+        };
+        world.physics.insert_collider(c, Some(handle));
+    }
+    handle
+}
+
 /// The awake dynamic bodies' poses and velocities before a step, to run it again after an activation.
 pub struct Saved(Vec<(RigidBodyHandle, Pose, Vec3, Vec3)>);
 
@@ -342,6 +425,12 @@ pub struct Props {
     armed: std::collections::HashSet<usize>,
     /// The city scene's instance transforms as loaded.
     rest: Vec<Mat4>,
+    /// The archetypes, to make break parts.
+    archetypes: Vec<Archetype>,
+    /// Break-part instances not drawn (their parents unbroken).
+    hidden: std::collections::HashSet<usize>,
+    /// The instance transforms need uploading (parts hidden, a prop broke).
+    dirty: bool,
 }
 
 /// A tooling matrix (row vectors, row-major) as a glam matrix.
@@ -441,46 +530,38 @@ impl Props {
 
     fn from_file(file: File, world: &mut World, city: &Scene) -> Props {
         let mut by_key: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
+        let mut by_part: HashMap<(u32, u32, usize), Vec<usize>> = HashMap::new();
         for (i, inst) in city.instances.iter().enumerate() {
             let Some(rest) = inst.name.split("#prop").nth(1) else { continue };
             let key = rest.split('@').next().unwrap_or("");
+            let (key, part) = match key.split_once('~') {
+                Some((k, j)) => (k, j.parse::<usize>().ok()),
+                None => (key, None),
+            };
             if let Some((c, n)) = key.split_once('.')
                 && let (Ok(c), Ok(n)) = (c.parse(), n.parse())
             {
-                by_key.entry((c, n)).or_default().push(i);
+                match part {
+                    Some(j) => by_part.entry((c, n, j)).or_default().push(i),
+                    None => by_key.entry((c, n)).or_default().push(i),
+                }
             }
         }
+        let mut hidden = std::collections::HashSet::new();
         let mut bodies = Vec::with_capacity(file.bodies.len());
         for b in &file.bodies {
             let Some(arch) = file.archetypes.get(b.archetype) else { continue };
             let placement = matrix(&b.matrix);
-            let (t, r) = pose_of(placement);
-            let inertia = Vec3::from(arch.inertia);
             // Inactive: a static collider until activated.
-            // Rapier's own sleeping is off: the game's sleep objects decide (`pre_step`).
-            let body = RigidBodyBuilder::fixed()
-                .can_sleep(false)
-                .pose(Pose::from_parts(t, r))
-                .gravity_scale(arch.gravity)
-                .additional_mass_properties(MassProperties::new(Vec3::from(arch.offset), arch.mass, inertia));
-            let handle = world.physics.insert_body(body);
-            for shape in &arch.shapes {
-                let Some(c) = collider(shape) else { continue };
-                let surface = shape.surface.as_deref().map(|s| world.surface_index(s)).unwrap_or(0);
-                // Inactive: a static level object (state 2), solid for everything (see `activate`).
-                let c = c
-                    .density(0.0)
-                    .friction(1.0)
-                    .restitution(0.0)
-                    .friction_combine_rule(CoefficientCombineRule::Multiply)
-                    .restitution_combine_rule(CoefficientCombineRule::Multiply)
-                    .collision_groups(crate::vehicle::groups(crate::vehicle::GROUP_PROP, Group::ALL));
-                let c = match arch.elasticity {
-                    Some(e) => c.user_data(surface | elasticity_tag(e)).active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS),
-                    None => c.user_data(surface),
-                };
-                world.physics.insert_collider(c, Some(handle));
-            }
+            let handle = insert_body(world, arch, placement, RigidBodyType::Fixed);
+            let parts: Vec<(PartDef, Vec<usize>)> = b
+                .parts
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.archetype < file.archetypes.len())
+                .map(|(j, p)| (p.clone(), by_part.remove(&(b.class, b.index, j)).unwrap_or_default()))
+                .collect();
+            hidden.extend(parts.iter().flat_map(|(_, i)| i.iter().copied()));
             bodies.push(Body {
                 handle,
                 key: (b.class, b.index),
@@ -496,9 +577,21 @@ impl Props {
                 ty: b.archetype,
                 sound: arch.sounds.iter().find(|s| s.slot == 0).cloned(),
                 hit_sound: arch.sounds.iter().find(|s| s.slot == 1).cloned(),
+                parts,
+                broken: false,
+                part: false,
             });
         }
-        Props { bodies, sounds: Vec::new(), armed: Default::default(), rest: city.instances.iter().map(|i| i.transform).collect() }
+        let dirty = !hidden.is_empty();
+        Props {
+            bodies,
+            sounds: Vec::new(),
+            armed: Default::default(),
+            rest: city.instances.iter().map(|i| i.transform).collect(),
+            archetypes: file.archetypes,
+            hidden,
+            dirty,
+        }
     }
 
     /// Removes the bodies (and their colliders) from `world`.
@@ -512,7 +605,7 @@ impl Props {
     }
 
     pub fn remove(self, world: &mut World) {
-        for b in self.bodies {
+        for b in self.bodies.into_iter().filter(|b| !b.broken) {
             world.physics.remove_body(b.handle);
         }
     }
@@ -559,7 +652,7 @@ impl Props {
     /// runs the step again from the saved states with it dynamic (the game's re-solve FUN_004EB360).
     pub fn activate(&mut self, world: &mut World) -> bool {
         let mut any = false;
-        for b in self.bodies.iter_mut().filter(|b| !b.active && !b.stays) {
+        for b in self.bodies.iter_mut().filter(|b| !b.active && !b.stays && !b.broken) {
             let Some(body) = world.physics.bodies.get(b.handle) else { continue };
             let per_body = pair_impulses(world, body);
             let Some(j) = per_body.iter().map(|(_, j)| j.length()).find(|&j| b.threshold < j && 1e-3 < j) else { continue };
@@ -615,7 +708,7 @@ impl Props {
     pub fn moved(&self, world: &World) -> std::collections::HashMap<(u32, u32), Mat4> {
         self.bodies
             .iter()
-            .filter(|b| b.moved)
+            .filter(|b| b.moved && !b.broken && !b.part)
             .map(|b| {
                 let body = &world.physics.bodies[b.handle];
                 (b.key, Mat4::from_rotation_translation(*body.rotation(), body.translation()) * b.placement_inv)
@@ -623,20 +716,112 @@ impl Props {
             .collect()
     }
 
+    /// Hidden break parts and broken parents are drawn at a zero matrix.
     pub fn update(&mut self, world: &mut World) -> Option<Vec<Mat4>> {
         let mut out: Option<Vec<Mat4>> = None;
+        if std::mem::take(&mut self.dirty) {
+            out = Some(self.base());
+        }
         for b in &mut self.bodies {
-            let body = &world.physics.bodies[b.handle];
+            if b.broken {
+                continue;
+            }
             if !b.moved {
                 continue;
             }
+            let body = &world.physics.bodies[b.handle];
             let pose = Mat4::from_rotation_translation(*body.rotation(), body.translation());
-            let list = out.get_or_insert_with(|| self.rest.clone());
+            let list = out.get_or_insert_with(|| {
+                let mut l = self.rest.clone();
+                for &i in &self.hidden {
+                    l[i] = Mat4::ZERO;
+                }
+                l
+            });
             for &i in &b.instances {
                 list[i] = pose * b.placement_inv * self.rest[i];
             }
         }
+        if let Some(list) = &mut out {
+            for b in self.bodies.iter().filter(|b| b.broken) {
+                for &i in &b.instances {
+                    list[i] = Mat4::ZERO;
+                }
+            }
+        }
         out
+    }
+
+    fn base(&self) -> Vec<Mat4> {
+        let mut l = self.rest.clone();
+        for &i in &self.hidden {
+            l[i] = Mat4::ZERO;
+        }
+        l
+    }
+
+    /// After the solve (the post-solve callback vt+0x4C, FUN_003889D0): an active prop with break parts (classes
+    /// 9 / 10 / 11 / 23 / 24, instance +0x2E ≠ 0) that has a contact list breaks. The list's summed impulse J on it
+    /// and its torque Σ (pₖ − centre of mass) × jₖ (FUN_004A3B30 / FUN_004DEC28) are added to its momenta and applied
+    /// at once (FUN_0057AC80 / FUN_0057AF60 → FUN_00579418); each part (FUN_0038B760) is placed at the parent's matrix
+    /// moved by its offset and added active (FUN_004DF788, level vt+0x78) with the parent's velocity at the part's
+    /// origin, v + ω × (origin − centre of mass), and its spin ω (FUN_004DFA48 / FUN_004DFB78); the parent leaves
+    /// the level (vt+0x1C). The parts are added straight to the active list, not through the activation callback, so
+    /// no activation sound plays. Returns whether one broke.
+    pub fn break_parts(&mut self, world: &mut World) -> bool {
+        let mut made = Vec::new();
+        for b in self.bodies.iter_mut().filter(|b| b.active && !b.broken && !b.parts.is_empty()) {
+            let Some(body) = world.physics.bodies.get(b.handle) else { continue };
+            let com = body.center_of_mass();
+            let Some((j, torque)) = first_pair_impulse(world, body, com) else { continue };
+            let Some(body) = world.physics.bodies.get_mut(b.handle) else { continue };
+            body.apply_impulse(j, true);
+            body.apply_torque_impulse(torque, true);
+            let (v, w) = (body.linvel(), body.angvel());
+            let pose = Mat4::from_rotation_translation(*body.rotation(), body.translation());
+            log::debug!("prop {:?} broke into {} parts", b.key, b.parts.len());
+            for (part, instances) in b.parts.drain(..) {
+                let arch = &self.archetypes[part.archetype];
+                let offset = Mat4::from_translation(Vec3::from(part.offset));
+                let placement = pose * offset;
+                let handle = insert_body(world, arch, placement, RigidBodyType::Dynamic);
+                let origin = placement.w_axis.truncate();
+                if let Some(pb) = world.physics.bodies.get_mut(handle) {
+                    pb.set_linvel(v + w.cross(origin - com), true);
+                    pb.set_angvel(w, true);
+                }
+                let pb = &world.physics.bodies[handle];
+                for i in &instances {
+                    self.hidden.remove(i);
+                }
+                made.push(Body {
+                    handle,
+                    key: b.key,
+                    // The part's rest placement: the parent's placement moved by the offset.
+                    placement_inv: offset.inverse() * b.placement_inv,
+                    instances,
+                    moved: true,
+                    active: true,
+                    sleep: Some(Sleep::new(Sleep::pose(pb))),
+                    stays: false,
+                    threshold: arch.activation * arch.mass.max(0.0).sqrt(),
+                    ty: part.archetype,
+                    sound: arch.sounds.iter().find(|s| s.slot == 0).cloned(),
+                    hit_sound: arch.sounds.iter().find(|s| s.slot == 1).cloned(),
+                    parts: Vec::new(),
+                    broken: false,
+                    part: true,
+                });
+            }
+            world.physics.remove_body(b.handle);
+            b.broken = true;
+            b.active = false;
+            b.sleep = None;
+        }
+        let any = !made.is_empty();
+        self.bodies.extend(made);
+        self.dirty |= any;
+        any
     }
 }
 
@@ -801,6 +986,47 @@ mod tests {
         assert_eq!(sounds[0].ty, 0);
         assert_eq!(sounds[0].position, Vec3::new(10.0, 0.0, 0.0));
         assert!(props.take_sounds().is_empty());
+    }
+
+    #[test]
+    fn an_active_prop_breaks_into_its_parts_with_its_motion() {
+        let mut world = World::flat();
+        let arch = |name: &str, mass: f32| serde_json::json!({"name":name,"kind":1,"mass":mass,"inertia":[2.0,1.0,2.0],
+            "shapes":[{"type":1,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0.5,0,1],"radius":0.3,"length":0.4}]});
+        let json = serde_json::json!({"archetypes":[arch("a_prop_bench_01x", 50.0), arch("a_prop_bench_01x_breakpart02", 20.0), arch("a_prop_bench_01x_breakpart01", 30.0)],
+            "bodies":[{"archetype":0,"class":9,"index":6,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,10,0,0,1],
+                "parts":[{"archetype":1,"offset":[0,0,0]},{"archetype":2,"offset":[0,0,0.5]}]}]});
+        let at = |x: f32| Mat4::from_translation(Vec3::new(x, 0.0, 0.0));
+        let inst = |name: &str| mc3_assets::Instance { pass: Default::default(), mesh: 0, transform: at(10.0), name: name.into(), lod: None };
+        let scene = Scene { instances: vec![inst("lib.pck#prop9.6@0x10"), inst("lib.pck#prop9.6~0@0x20"), inst("lib.pck#prop9.6~1@0x30")], ..Default::default() };
+        let mut props = Props::from_json(json, &mut world, &scene).unwrap();
+        // The parts are not drawn before the break.
+        let first = props.update(&mut world).expect("the hidden parts are uploaded");
+        assert_eq!(first[0], at(10.0));
+        assert_eq!((first[1], first[2]), (Mat4::ZERO, Mat4::ZERO));
+        assert!(props.update(&mut world).is_none());
+        let ball = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(Vec3::new(8.0, 0.5, 0.0)).linvel(Vec3::new(10.0, 0.0, 0.0)));
+        world.physics.insert_collider(ColliderBuilder::ball(0.5).mass(1000.0), Some(ball));
+        let mut broke = false;
+        for _ in 0..30 {
+            world.physics.step();
+            props.activate(&mut world);
+            broke |= props.break_parts(&mut world);
+            if broke {
+                break;
+            }
+        }
+        assert!(broke, "the active bench breaks at its first contact");
+        assert_eq!(props.len(), 3);
+        let parent = &props.bodies[0];
+        assert!(parent.broken && world.physics.bodies.get(parent.handle).is_none(), "the parent leaves the world");
+        let parts: Vec<&RigidBody> = props.bodies[1..].iter().map(|b| &world.physics.bodies[b.handle]).collect();
+        assert!(parts.iter().all(|b| b.is_dynamic() && 0.5 < b.linvel().x), "the parts fly on with the bench's velocity");
+        assert!((parts[1].translation().z - parts[0].translation().z - 0.5).abs() < 1e-4, "part 1 at its offset");
+        let drawn = props.update(&mut world).unwrap();
+        assert_eq!(drawn[0], Mat4::ZERO, "the parent is no longer drawn");
+        assert!(drawn[1] != Mat4::ZERO && drawn[2] != Mat4::ZERO);
+        assert!(props.moved(&world).is_empty(), "no glow follows the parts");
     }
 
     #[test]

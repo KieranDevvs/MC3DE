@@ -562,14 +562,16 @@ post callback FUN_003911F0 driven by the type's +0x5C part object, and no third)
   effects past the speed at (type +0x38 / +0x48) +0x0C. Finally a kind-3 archetype with +0x92 == 1 sets state 2
   and is handed back to the level as inactive (level vt+0x20): trees never get knocked over.
 
-**Break parts (traced 2026-12-07, not ported).** A class 9 / 10 / 11 / 23 / 24 instance holds its parts at +0x14
+**Break parts (traced and ported 2026-12-07).** A class 9 / 10 / 11 / 23 / 24 instance holds its parts at +0x14
 (0x10-byte entries, count byte +0x2E): +0x00 → a prop type of its own (`<type>_breakpart01`, …, with its model),
 +0x04 → that part's physics archetype (e.g. the planter's: mass 50), +0x08 the spawned instance (0 on the disc),
 +0x0C 0x7A7668. Over all 36 variants' packs: 0 parts on 23,634 class-9 instances, 1 on 39,708, 2 on 11,925, 3 on 2,304, 5 on
 531; classes 10 / 11 / 24 mostly 1 or 2 (the planter 1, the bench 2, the table 3).
-Part i's offset is the type's +0x58[i] → +0x04 (a vec3; vt+0x7C FUN_00389EB8 returns identity rotation with that
-translation), so it sits at the parent's matrix moved by the offset in the parent's frame (type +0x4F / +0x50 hold the part
-count; the planter's, bench's and table's offsets are 0, their part models being in the parent's frame). In the post-solve
+Part i's offset is *(type +0x58)[i] → +0x04: type +0x58 points at an array of pointers to { name pointer (the part
+type's name), vec3 offset } (vt+0x7C FUN_00389EB8 returns identity rotation with that translation), so it sits at the
+parent's matrix moved by the offset in the parent's frame (type +0x50 holds the part count, equal to +0x2E in every
+instance). All 2,340 part entries over the 36 libraries have offset 0 and name their entry's part type: the part
+models are in the parent's frame. In the post-solve
 callback FUN_003889D0, while the instance is active (FUN_004E0098 finds its record):
 - when the other object is a car (vt+0x0C 8) owned by a local player (+0x5E clear) and FUN_00513718 passes, the
   statistics `gHPR` and `nHPR` are recorded (DAT_00619DF8 vt+0x24; the recorder is not ported);
@@ -584,6 +586,11 @@ callback FUN_003889D0, while the instance is active (FUN_004E0098 finds its reco
   (p − centre of mass), and spin ω (FUN_004DFA48 / FUN_004DFB78), and the parent leaves the level (vt+0x1C).
 So a knocked bench, planter or table is replaced, in the step it is first hit while active, by its break parts
 flying with its velocity. The parts' types are ordinary prop types (sounds, archetypes), placed by the parent.
+The velocity point (FUN_004DFB78): r = the part phInst's matrix position (+0x34..) − the parent's centre of mass
+(FUN_0046BE30 into FUN_004DFA48), v = parent v (+0x40) + ω × r, set with FUN_0057C108, spin ω (+0x4C) with FUN_0057C1D8.
+The torque FUN_004DEC28 sums (contact point − body +0x84 (the centre of mass)) × the point's impulse over the list.
+Port: `PropPhysics.ReadLibrary` → each body's `parts`; `ModelLoader.LoadPropLibrary` draws part j as
+`…#prop<class>.<index>~<j>@…`; `mc3::props::Props::break_parts`.
 
 ### `tune/effects/<city>_<time>_<weather>.mccolorfilter`
 

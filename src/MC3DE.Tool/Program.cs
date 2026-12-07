@@ -1008,8 +1008,8 @@ return root.Parse(args).Invoke();
 
 // Prop physics JSON for the engine (mc3::props): { archetypes: [{ name, kind, mass, inertia[3], offset[3], shapes: [{ type,
 // matrix[16] (row vectors, prop frame), radius, length (capsules), vertices[[3]] (boxes / hulls), surface }] }],
-// bodies: [{ archetype, class, index, matrix[16] }] }; a body's render instance is the city
-// node named …#prop<class>.<index>@…. A polygon shape's surface is its most common polygon material.
+// bodies: [{ archetype, class, index, matrix[16], parts?: [{ archetype, offset[3] }] }] }; a body's render instance is the city
+// node named …#prop<class>.<index>@…, its break part j's …#prop<class>.<index>~<j>@…. A polygon shape's surface is its most common polygon material.
 static string WritePropPhysics(IGameArchive archive, string variant, string outPath)
 {
     string path = $"resources/prop/{variant}_props.pck";
@@ -1074,8 +1074,15 @@ static string PropPhysicsJson(IGameArchive archive, IReadOnlyList<MC3DE.Formats.
             }).ToArray()),
         });
     }
-    var body = new System.Text.Json.Nodes.JsonArray(bodies.Select(b => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
-        { ["archetype"] = b.Archetype, ["class"] = b.Class, ["index"] = b.Index, ["matrix"] = M(b.World) }).ToArray());
+    var body = new System.Text.Json.Nodes.JsonArray(bodies.Select(b =>
+    {
+        var o = new System.Text.Json.Nodes.JsonObject { ["archetype"] = b.Archetype, ["class"] = b.Class, ["index"] = b.Index, ["matrix"] = M(b.World) };
+        // Break parts (city.md "Break parts"): each part's archetype and offset in the parent's frame.
+        if (b.Parts is { Count: > 0 } parts)
+            o["parts"] = new System.Text.Json.Nodes.JsonArray(parts.Select(p => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+                { ["archetype"] = p.Archetype, ["offset"] = new System.Text.Json.Nodes.JsonArray(p.Offset.X, p.Offset.Y, p.Offset.Z) }).ToArray());
+        return (System.Text.Json.Nodes.JsonNode)o;
+    }).ToArray());
     return new System.Text.Json.Nodes.JsonObject { ["archetypes"] = arch, ["bodies"] = body }.ToJsonString();
 }
 

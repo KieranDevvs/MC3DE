@@ -1726,7 +1726,12 @@ impl Game {
     }
 
     fn upload(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) {
-        self.city_model = Some(renderer.add_model(device, queue, &self.city));
+        let city = renderer.add_model(device, queue, &self.city);
+        // The props' break parts are drawn only once their parent breaks (`Props::break_parts`).
+        if let Some(transforms) = props::hidden_parts(&self.city) {
+            renderer.set_instances(queue, city, &transforms);
+        }
+        self.city_model = Some(city);
         for o in &mut self.opponents {
             o.model = Some(renderer.add_model(device, queue, &o.scene));
         }
@@ -3460,6 +3465,8 @@ impl Game {
                 if let Some(p) = p {
                     p.contact_sounds(world, &cars);
                     self.prop_sounds.extend(p.take_sounds().into_iter().map(|e| (source, e)));
+                    // The same callback breaks an active prop with break parts into them (city.md "Break parts").
+                    p.break_parts(world);
                 }
             }
             let ghosted = std::mem::take(hooks.ghosted.get_mut().unwrap());

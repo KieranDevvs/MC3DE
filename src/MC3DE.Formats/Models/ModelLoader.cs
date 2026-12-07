@@ -420,6 +420,24 @@ public sealed class ModelLoader
                 var pass = cards.Contains(type) ? CityPass.Card : flagged ? CityPass.Prop : CityPass.PropDefault;
                 parts.Add(new ModelPart($"{path}#prop{k}.{i}@0x{mesh:x}", tm.Item1, world, tm.Item2, pass));
                 placed++;
+                // Break parts (city.md "Break parts"): instance +0x2E count, +0x14 entries (+0x00 the part's prop
+                // type), each at the parent's matrix moved by the type's *(+0x58)[j] +0x04 offset; drawn by the engine
+                // only once the parent breaks.
+                if (k is 9 or 10 or 11 or 23 or 24 && (int)data[e + 0x2E] is > 0 and int n)
+                {
+                    int list = Reb(BitConverter.ToUInt32(data, e + 0x14)), offsets = Reb(BitConverter.ToUInt32(data, type + 0x58));
+                    for (int j = 0; j < n; j++)
+                    {
+                        int pt = Reb(BitConverter.ToUInt32(data, list + 0x10 * j));
+                        if (pt < 0x80 || pt + 0xBC > data.Length || TypeMesh(pt) is not { } ptm) continue;
+                        int o = Reb(BitConverter.ToUInt32(data, offsets + 4 * j));
+                        var offset = o >= 0x80 && o + 0x10 <= data.Length ? new Vector3(BitConverter.ToSingle(data, o + 4), BitConverter.ToSingle(data, o + 8), BitConverter.ToSingle(data, o + 12)) : Vector3.Zero;
+                        int pmesh = Reb(BitConverter.ToUInt32(data, pt + 0xB4));
+                        bool pflagged = data[pt + 0x94] != 0 || data[pt + 0x95] != 0 || data[pt + 0x96] != 0;
+                        var ppass = cards.Contains(pt) ? CityPass.Card : pflagged ? CityPass.Prop : CityPass.PropDefault;
+                        parts.Add(new ModelPart($"{path}#prop{k}.{i}~{j}@0x{pmesh:x}", ptm.Item1, Matrix4x4.CreateTranslation(offset) * world, ptm.Item2, ppass));
+                    }
+                }
             }
         }
         warnings.Add($"{placed} props placed, {skipped} skipped (lights without meshes or undecoded classes).");

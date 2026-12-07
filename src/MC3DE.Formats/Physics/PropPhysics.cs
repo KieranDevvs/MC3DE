@@ -47,7 +47,14 @@ public sealed record PropSound(int Slot, string Name, float Volume, float Thresh
 /// <summary>A placed library instance with a physics archetype.</summary>
 /// <param name="Index">Position in its class list; with the class, the key of the city scene's render instance
 /// (<c>…#prop&lt;class&gt;.&lt;index&gt;@…</c>, ModelLoader.LoadPropLibrary).</param>
-public sealed record PropBody(int Archetype, int Class, int Index, Matrix4x4 World);
+public sealed record PropBody(int Archetype, int Class, int Index, Matrix4x4 World, IReadOnlyList<PropPart>? Parts = null);
+
+/// <summary>
+/// A break part of a placed instance (city.md "Break parts"): instance +0x14 entry j (+0x00 the part's prop type, +0x04
+/// its archetype) and the parent type's offset *(type +0x58)[j] → +0x04 (identity rotation, vt+0x7C FUN_00389EB8).
+/// Its render instance is the city node …#prop&lt;class&gt;.&lt;index&gt;~&lt;j&gt;@… (ModelLoader.LoadPropLibrary).
+/// </summary>
+public sealed record PropPart(int Archetype, Vector3 Offset);
 
 /// <summary>
 /// Prop collision and mass data (city.md "Prop physics").
@@ -75,9 +82,12 @@ public static class PropPhysics
     public const int DefaultActivationScale = 30;
 
     /// <summary>Reads a prop type's archetype, or null when it has none.</summary>
-    public static PropArchetype? ReadArchetype(byte[] data, int type, Func<uint, int> Reb, string name)
+    public static PropArchetype? ReadArchetype(byte[] data, int type, Func<uint, int> Reb, string name) =>
+        ReadArchetypeAt(data, U32(data, type + 0xBC), type, Reb, name);
+
+    /// <summary>The archetype at pointer <paramref name="w"/> (with the sounds of <paramref name="type"/>), or null.</summary>
+    public static PropArchetype? ReadArchetypeAt(byte[] data, uint w, int type, Func<uint, int> Reb, string name)
     {
-        uint w = U32(data, type + 0xBC);
         if (w == 0) return null;
         int a = Reb(w);
         if (a < 0x80 || a + 0x40 > data.Length) return null;
@@ -233,10 +243,40 @@ public static class PropPhysics
                 // FUN_00390A08, static; the engine keeps them put). Class 15's FUN_0038D8C0 makes no level object.
                 if (k is not (1 or 2 or 5 or 9 or 10 or 11 or 16 or 19 or 20 or 23 or 24)) continue;
                 if (index < 0 || InstanceWorld(data, e, k) is not { } world) continue;
-                bodies.Add(new PropBody(index, k, i, world));
+                bodies.Add(new PropBody(index, k, i, world, k is 9 or 10 or 11 or 23 or 24 ? ReadParts(e, type) : null));
             }
         }
         return (archetypes, bodies);
+
+        // Instance +0x2E part count, +0x14 → 0x10-byte entries (part type, part archetype); the parent type's
+        // *(+0x58)[j] → +0x04 the part's offset.
+        IReadOnlyList<PropPart>? ReadParts(int e, int type)
+        {
+            int n = data[e + 0x2E];
+            if (n == 0) return null;
+            int list = Reb(U32(data, e + 0x14)), offsets = Reb(U32(data, type + 0x58));
+            var parts = new List<PropPart>();
+            for (int j = 0; j < n; j++)
+            {
+                int pt = Reb(U32(data, list + 0x10 * j));
+                uint pa = U32(data, list + 0x10 * j + 4);
+                if (pt < 0x80 || pt + 0xC0 > data.Length || pa == 0) continue;
+                int o = Reb(U32(data, offsets + 4 * j));
+                Vector3 offset = o >= 0x80 && o + 0x10 <= data.Length ? V3(data, o + 4) : Vector3.Zero;
+                int key = -1 - (int)pa;
+                if (!byType.TryGetValue(key, out int index))
+                {
+                    int pn = Reb(U32(data, pt + 8));
+                    string name = pn >= 0x80 && pn < data.Length ? System.Text.Encoding.ASCII.GetString(data, pn, Array.IndexOf(data, (byte)0, pn) - pn) : $"0x{pt:x}";
+                    var arch = ReadArchetypeAt(data, pa, pt, Reb, name);
+                    index = arch is null ? -1 : archetypes.Count;
+                    if (arch is not null) archetypes.Add(arch);
+                    byType[key] = index;
+                }
+                if (index >= 0) parts.Add(new PropPart(index, offset));
+            }
+            return parts.Count > 0 ? parts : null;
+        }
     }
 
     private static uint U32(byte[] d, int o) => BinaryPrimitives.ReadUInt32LittleEndian(d.AsSpan(o));
