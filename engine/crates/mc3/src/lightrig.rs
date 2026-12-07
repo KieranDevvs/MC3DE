@@ -78,6 +78,13 @@ impl LightGrid {
         LightGrid { lights, cells }
     }
 
+    /// FUN_00259608 for a light made at run time (a race prop's, FUN_0038F510 → FUN_00259938): linked at the head
+    /// of its cell, so it is visited before the cell's older lights.
+    pub fn add(&mut self, light: PlacedLight) {
+        self.cells.entry(cell_of(light.position)).or_default().push(self.lights.len());
+        self.lights.push(light);
+    }
+
     /// FUN_00259B80: 0 beyond the squared range, else pow(1 − d / range, min(intensity, 50)) when above 0.001.
     fn strength(l: &PlacedLight, p: Vec3) -> f32 {
         let d2 = p.distance_squared(l.position);
@@ -255,5 +262,15 @@ mod tests {
         // Sun straight up from elevation 90: direction (0, −1, 0).
         assert!((rig.directions[2] - Vec3::new(0.0, -1.0, 0.0)).length() < 1e-6);
         assert_eq!(rig.colors[2], Vec3::new(0.8, 0.4, 0.2));
+    }
+
+    #[test]
+    fn an_added_light_is_visited_first_in_its_cell() {
+        let mut grid = LightGrid::new(vec![light(Vec3::new(10.0, 5.0, 0.0), 1.0)]);
+        grid.add(light(Vec3::new(2.0, 5.0, 0.0), 1.0));
+        let found = grid.strongest(Vec3::ZERO, 1);
+        // One slot: the first visited light (the added one) fills it, and the next one visited replaces it (the
+        // threshold is still 1e6), so the library's older light ends in the slot.
+        assert_eq!(found[0].position, Vec3::new(10.0, 5.0, 0.0));
     }
 }

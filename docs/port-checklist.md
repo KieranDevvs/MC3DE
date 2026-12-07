@@ -2095,7 +2095,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         (their collision sub-object vtables 0x62C6A8 / 0x62C7B8 have 9 / 10 / 23's callbacks); open: the race props'
         physics, and the bodies of classes 5 / 20 (19's callbacks: FUN_003911F0 instead of FUN_003889D0, driven by
         the type +0x5C part object; how 19 itself differs from the ported bodies is not traced) and 15 (16's base)
-        (vt+0x50 level entry as inactive objects), their lights in the light grid (FUN_00259608);
+        (the race props' level entry vt+0x50 as inactive objects); their lights now go into the light grid
+        (FUN_00259608 at the cell's head, `LightGrid::add`), so they light the cars' rig and paint;
       - the garage libraries (`_garage_props`: they load with `:props` (Atlanta: 12 class-1 parts, the garage
         interior beside the garage door); drawing them belongs with the garage scene, C-01);
       - resolved 2026-12-07: the single-prop packs without a mesh are the 9 variants of

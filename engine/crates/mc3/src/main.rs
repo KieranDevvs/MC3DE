@@ -1755,8 +1755,8 @@ impl Game {
     /// (`<scene>/props/<stem>_<pack>.glb`, part `<type>@…`), and, when lit, filed into the prop manager's cell lists
     /// (the level entry vt+0x50 → FUN_00388318 → FUN_0038D608: FUN_0038D0A8, enabled) for its glows. Types only in
     /// the city library (`d_prop_fwy_trailer_01x`, …; found by name among the loaded types, FUN_00392928) take the
-    /// meshes of the library's first instance of the type, moved to the banger's matrix. The props' physics are not
-    /// ported yet (W-04).
+    /// meshes of the library's first instance of the type, moved to the banger's matrix. Lit ones add their light
+    /// records to the light grid (FUN_00259608). The props' physics are not ported yet (W-04).
     fn load_bangers(&mut self, assets: &std::path::Path, stem: &str) {
         self.banger_models.clear();
         let mut packs: Vec<(String, Vec<usize>)> = Vec::new();
@@ -1782,10 +1782,14 @@ impl Game {
                 if n == from_library.len() {
                     log::warn!("race prop {}: library instance {key} has no mesh", b.name);
                 }
-                if let Some((pg, _)) = &mut self.prop_glows
-                    && !li.ty.lights.is_empty()
-                {
-                    pg.add(li.ty.placed(rows, u32::MAX, k as u32, || rand.next()), split);
+                if !li.ty.lights.is_empty() {
+                    let p = li.ty.placed(rows, u32::MAX, k as u32, || rand.next());
+                    if let Some(grid) = &mut self.light_grid {
+                        p.lights.iter().for_each(|l| grid.add(*l));
+                    }
+                    if let Some((pg, _)) = &mut self.prop_glows {
+                        pg.add(p, split);
+                    }
                 }
                 continue;
             };
@@ -1822,10 +1826,18 @@ impl Game {
                     log::warn!("race prop {}: no mesh in {file}", b.name);
                 }
                 placed.instances.extend(parts.into_iter().map(|i| mc3_assets::Instance { transform: m * i.transform, ..i.clone() }));
-                if let (Some(t), Some((pg, _))) = (types.iter().find(|t| t.name.eq_ignore_ascii_case(&b.name)), &mut self.prop_glows)
+                if let Some(t) = types.iter().find(|t| t.name.eq_ignore_ascii_case(&b.name))
                     && !t.lights.is_empty()
                 {
-                    pg.add(t.placed(rows, u32::MAX, k as u32, || rand.next()), split);
+                    // vt+0x64 FUN_0038F510: each light record goes into the light grid (FUN_00259608) and the prop
+                    // into the glow cells.
+                    let p = t.placed(rows, u32::MAX, k as u32, || rand.next());
+                    if let Some(grid) = &mut self.light_grid {
+                        p.lights.iter().for_each(|l| grid.add(*l));
+                    }
+                    if let Some((pg, _)) = &mut self.prop_glows {
+                        pg.add(p, split);
+                    }
                 }
             }
             if !placed.instances.is_empty() {

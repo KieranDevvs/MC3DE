@@ -830,6 +830,6 @@ library: FUN_00392928 → FUN_00392B18 → FUN_0024A588 walks the name list at (
 root), which holds the library's types; the engine places the meshes of the library's first instance of that type
 (`prop::library_instance`, the city scene's `#prop<class>.<index>@` nodes) through the race matrix (in the
 midnight-clear libraries the Detroit trailers are class 5, the San Diego fire class 2, its cone class 9, the
-barriers and sawhorses class 10). Not yet: the props' physics, their lights in the
-light grid.
+barriers and sawhorses class 10). Their light records also go into the
+light grid (FUN_00259608, linked at the head of the cell; `LightGrid::add`). Not yet: the props' physics.
 
