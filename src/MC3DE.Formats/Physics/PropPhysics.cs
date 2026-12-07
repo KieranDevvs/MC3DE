@@ -191,7 +191,7 @@ public static class PropPhysics
                 }
                 // Classes 11 / 24 share 9 / 10 / 23's contact callbacks (sub-object +0x20 vt entries 18 – 20 →
                 // FUN_003888C0 / FUN_003889D0 / FUN_00389FD0). Classes 5 / 20 share 19's level entry (vt+0x5C
-                // FUN_00390A08, static; the engine keeps them put). Class 15 (16's base) is not a body yet (W-04).
+                // FUN_00390A08, static; the engine keeps them put). Class 15's FUN_0038D8C0 makes no level object.
                 if (k is not (1 or 2 or 5 or 9 or 10 or 11 or 16 or 19 or 20 or 23 or 24)) continue;
                 if (index < 0 || InstanceWorld(data, e, k) is not { } world) continue;
                 bodies.Add(new PropBody(index, k, i, world));

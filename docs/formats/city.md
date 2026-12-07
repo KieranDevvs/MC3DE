@@ -456,6 +456,10 @@ can 50 (inertia 18.7, 4.08, 18.7), vending machine 100, bus stop 150, street lig
 holding one capsule or box. `mc3de propphysics` (and `mc3de world`, per variant) writes
 `<variant>_props_physics.json`; `mc3::props` turns it into bodies.
 
+Level entries (vt+0x5C, called by vt+0x38 FUN_0038D588): classes 9 / 10 / 11 / 23 / 24 FUN_00388230 (level
+vt+0x88(obj, 0, 0xF), inactive), 5 / 6 / 19 / 20 FUN_00390A08 (level vt+0x84, static), 1 / 2 / 15 / 16 FUN_0038D8C0
+(no level object: clears the enabled bit and unfiles the prop, FUN_0038D040; none of their types has an archetype).
+
 Collision callbacks (prop instance sub-object at +0x20, vtables 0x62CAE8 class 9 / 0x62C9D8 class 10, and the same
 entries in 0x62C6A8 class 11, 0x62C8C8 class 23, 0x62C7B8 class 24; entries 18 – 20 call FUN_003888C0 / FUN_003889D0
 / FUN_00389FD0 on the instance; classes 5 / 19 / 20, vtables 0x62D450 / 0x62D290 / 0x62D1B0, have no pre-process, a
