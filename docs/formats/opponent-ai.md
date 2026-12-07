@@ -498,9 +498,14 @@ Traced 2026-12-07; ported (`mc3::difficulty`, `mc3_assets::rubberbanding`).
 - The shipped `FillerRaces` has career orders 1 and 200 (throttle limit 0.75 → 0.95, min throttle 0.6, ahead window
   20..65 m, behind 5 → 0..15 m, min speed 60 → 80 mph), so every shipped checkpoint race outside career runs with a
   preset, which replaces the `.rac` record's rubber band.
-- The outside-traffic penalty the preset sets (+0x98 / +0x9C, FUN_003FB4B0: with the lead +0x1C above −(the traffic
-  bubble's +0x20) and the speed ≥ 0.44704 · the tune's top speed (mph) · +0x98, the cap +0x28 ·= +0x9C when the car
-  is in none of the players' traffic bubbles, vt+0x1C(2, (x, z))) is not ported yet.
+- **The outside-traffic penalty** FUN_003FB4B0 (FUN_003FA988 step 4, after the rubber band): with the lead +0x1C (d,
+  without the place offsets) above −(view 0's circle 2 radius: the traffic graph's view regions DAT_0061B170 +0x5C,
+  FUN_004FFFE0(0) +4 → +0x20; 350 m by default, traffic.md "Spawn road lists") and the car's speed (+0xB0) at least
+  0.44704 · the transmission's `High` (mph; car +0x14 → +4 → +0xC) · +0x98, the cap +0x28 ·= +0x9C when the car's
+  (x, z) (FUN_0051B808's matrix) is inside no local player's circle 2 (region vt+0x1C 0x501260: distance² ≤ r²).
+  The path's set-up stores +0x9C = 1 (0x3FA274), so a record without a value changes nothing. Ported
+  (`RubberBand::outside_traffic`, the player's view centred 1.5 s of travel ahead, `traffic::view_centre`; only the
+  player's view is tested, as the traffic port has one view).
 
 ## Behaviours and route following (FUN_003FA988, path vt+0x14)
 

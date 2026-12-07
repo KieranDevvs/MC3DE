@@ -360,6 +360,10 @@ pub struct RubberBand {
     pub behind_min_dist: f32,
     pub behind_max_dist: f32,
     pub behind_max_throttle: f32,
+    /// +0x98 `OutsideTrafficThresholdSpeed` (default 1) and +0x9C `OutsideTrafficPenalty` (1 from the path's set-up
+    /// at 0x3FA274, kept when the record's is negative).
+    pub outside_speed: f32,
+    pub outside_penalty: f32,
 }
 
 impl RubberBand {
@@ -374,6 +378,8 @@ impl RubberBand {
             behind_min_dist: or(r.behind_min_dist, 10000.0),
             behind_max_dist: or(r.behind_max_dist, 11000.0),
             behind_max_throttle: or(r.behind_max_throttle, 1.0),
+            outside_speed: or(r.outside_traffic_speed, 1.0),
+            outside_penalty: or(r.outside_traffic_penalty, 1.0),
         }
     }
 
@@ -390,7 +396,17 @@ impl RubberBand {
             behind_min_dist: or(p.behind_min_dist, 10000.0),
             behind_max_dist: or(p.behind_max_dist, 11000.0),
             behind_max_throttle: or(p.behind_max_throttle, 1.0),
+            outside_speed: or(p.outside_traffic_speed, 1.0),
+            outside_penalty: or(p.outside_traffic_penalty, 1.0),
         }
+    }
+
+    /// FUN_003FB4B0, the outside-traffic penalty on the cap (+0x28 ·= +0x9C): when the racer's lead d (path +0x1C,
+    /// without the place offsets) is above −(view 0's circle 2 radius, the traffic bubble), its car's speed (car +0xB0)
+    /// is at least 0.44704 · the transmission's `High` (mph) · +0x98, and its (x, z) is inside no local player's
+    /// circle 2 (region vt+0x1C 0x501260: distance² ≤ r²). Otherwise 1.
+    pub fn outside_traffic(&self, lead: f32, speed: f32, high_mph: f32, bubble_radius: f32, inside: bool) -> f32 {
+        if -bubble_radius < lead && 0.44704 * high_mph * self.outside_speed <= speed && !inside { self.outside_penalty } else { 1.0 }
     }
 
     /// FUN_003FA988's throttle cap (path +0x28) from the racer's speed (+0xE8) and its lead d (path +0x20, from
@@ -615,6 +631,21 @@ mod tests {
         assert!(!blocked(Vec3::ZERO, v, &[o(5.0, 4.0)]));
         assert!(!blocked(Vec3::ZERO, v, &[o(11.0, 0.5)]));
         assert!(!blocked(Vec3::ZERO, Vec3::new(19.0, 0.0, 0.0), &[o(5.0, 1.0)]));
+    }
+
+    #[test]
+    fn outside_traffic_penalty_applies_only_fast_and_outside_the_bubble() {
+        let p = mc3_assets::rubberbanding::Preset { outside_traffic_speed: 0.75, outside_traffic_penalty: 0.75, ..Default::default() };
+        let b = RubberBand::from_preset(&p);
+        // High 150 mph: the threshold is 0.44704 · 150 · 0.75 = 50.29 m/s.
+        assert_eq!(b.outside_traffic(0.0, 51.0, 150.0, 350.0, false), 0.75);
+        assert_eq!(b.outside_traffic(0.0, 51.0, 150.0, 350.0, true), 1.0);
+        assert_eq!(b.outside_traffic(0.0, 49.0, 150.0, 350.0, false), 1.0);
+        // Too far behind the player (d ≤ −350): no penalty.
+        assert_eq!(b.outside_traffic(-400.0, 51.0, 150.0, 350.0, false), 1.0);
+        // Without a value the path keeps 1.
+        let r = RubberBand::from_record(1.0, &Default::default());
+        assert_eq!(r.outside_traffic(0.0, 99.0, 150.0, 350.0, false), 1.0);
     }
 
     #[test]

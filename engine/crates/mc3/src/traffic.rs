@@ -55,12 +55,19 @@ const ROAD_DENSITY: f32 = 0.08;
 /// incremental scan, `scan_roads`; the first pass lists those overlapping circle 0), cars outside circle 2 of every
 /// view are removed (FUN_0022EA50).
 const SPAWN_RADIUS: f32 = 275.0;
-const DESPAWN_RADIUS: f32 = 350.0;
+pub const DESPAWN_RADIUS: f32 = 350.0;
 /// Circles 1 and 2 sit 1.5 (0x61B16C) × region +8 ahead of the view (FUN_00500EA8 / FUN_00501080). The player's update
 /// (0x512274..0x5122C0) sets view `player +116` from the player car's matrix (FUN_0051B808) with +8 = the car's speed
 /// (vehicle +0xB0, m/s), or 50 without a vehicle (as the update at 0x317EA4).
 const VIEW_AHEAD_TIME: f32 = 1.5;
 const VIEW_DEFAULT_SPEED: f32 = 50.0;
+
+/// A view's circles' centre (circles 1 / 2, FUN_00501080): `ahead` = VIEW_AHEAD_TIME × the car's speed along its
+/// forward (x, z).
+pub fn view_centre(position: Vec3, forward: Vec3, speed: Option<f32>) -> Vec3 {
+    let ahead = Vec3::new(forward.x, 0.0, forward.z).try_normalize().unwrap_or(Vec3::ZERO);
+    position + ahead * VIEW_AHEAD_TIME * speed.unwrap_or(VIEW_DEFAULT_SPEED)
+}
 
 /// The player car as a grid object (type 0, vt+0x14 = 0x51B8A8): its position, forward (+0x18), half width and half
 /// length (bound AABB max x / z) and bounding radius (bound +0x38); radius 1 without a vehicle.
@@ -599,11 +606,9 @@ impl CityTraffic {
     /// `others` are the non-traffic grid objects besides the player car (train carriages, opponent racers).
     pub fn tick(&mut self, dt: f32, focus: Vec3, forward: Vec3, player: Option<PlayerObstacle>, speed: Option<f32>, others: Vec<PlayerObstacle>) {
         self.others = others;
-        let ahead = Vec3::new(forward.x, 0.0, forward.z).try_normalize().unwrap_or(Vec3::ZERO);
-        let ahead = ahead * VIEW_AHEAD_TIME * speed.unwrap_or(VIEW_DEFAULT_SPEED);
         // The view's own position (FUN_0021B1E8's distances) and its circles' centre 75 m ahead.
         let view = focus;
-        let focus = focus + ahead;
+        let focus = view_centre(focus, forward, speed);
         self.accumulator = (self.accumulator + dt).min(0.25);
         while self.accumulator >= STEP {
             self.accumulator -= STEP;

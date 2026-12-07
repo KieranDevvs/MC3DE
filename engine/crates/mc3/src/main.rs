@@ -1658,7 +1658,7 @@ impl Game {
                                     log::warn!("opponent {vp} exhaust: {e:#}");
                                     None
                                 });
-                                game.opponents.push(OpponentCar { exhaust: exhaust.map(|f| (f, false)), car: c, start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
+                                game.opponents.push(OpponentCar { exhaust: exhaust.map(|f| (f, false)), car: c, start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
                                     // The race path reset FUN_003F9E78; the cop path reset FUN_004111B0 runs it, then FUN_003FA048 again.
                                     let mut r = || engine_sound::Lcg::default().next01();
                                     let mut h = prerace::Hold::reset(&mut r);
@@ -1702,7 +1702,7 @@ impl Game {
                 log::info!("player {} at grid slot {slot}", slot + 1);
                 let id = game.opponents.len();
                 // The player's car and carcfg: the player's effect.
-                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot) });
+                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot) });
             }
             game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
             game.local_cam_index = vec![1; game.local_chase.len()];
@@ -2929,6 +2929,8 @@ impl Game {
             };
             let time = self.race.as_ref().map_or(0.0, |(_, c)| c.time);
             let player_pos = world.physics.bodies[car.chassis].translation();
+            // The player's traffic view (the player update at 0x512274..0x5122C0): its circles' centre.
+            let bubble = traffic::view_centre(player_pos, *world.physics.bodies[car.chassis].rotation() * -Vec3::Z, Some(car.speed(world).abs()));
             // The object grid's members this step (DAT_0061B164): the player (type 0), the opponents (type 1, vtable
             // 0x630EE8), the traffic cars
             // (type 2) and the train carriages (type 5). The grid's origin comes
@@ -3086,6 +3088,16 @@ impl Game {
                 // Path +0x20: d plus the race's behind offset (+0x764) when the player's place is ahead of the racer's,
                 // else minus its ahead offset (+0x744), at n = clamp(|place difference|, 1, 8).
                 let lead = player_remaining.map_or(f32::MAX, |p| p - mine);
+                // FUN_003FB4B0 (after the rubber band): the penalty when outside the player's traffic bubble (view
+                // circle 2, around the point 1.5 s of travel ahead of the player's car).
+                o.traffic_penalty = match o.car.sim.as_ref() {
+                    Some(s) => {
+                        let (dx, dz) = (at.x - bubble.x, at.z - bubble.z);
+                        let inside = dx * dx + dz * dz <= traffic::DESPAWN_RADIUS * traffic::DESPAWN_RADIUS;
+                        o.rubber_band.outside_traffic(lead, o.car.speed(world), s.tune.trans.high, traffic::DESPAWN_RADIUS, inside)
+                    }
+                    None => 1.0,
+                };
                 let (mine_place, player_place) = (self.places.get(k + 1).copied().unwrap_or(1), self.places.first().copied().unwrap_or(1));
                 let n = (mine_place - player_place).abs().clamp(1, 8) as usize;
                 let lead = if player_place < mine_place { lead + self.lead_offsets.1[n - 1] } else { lead - self.lead_offsets.0[n - 1] };
@@ -6028,6 +6040,8 @@ struct OpponentCar {
     /// The racer's own checkpoint record (the AI tests, wide flag set) and rubber band.
     progress: race::RaceProgress,
     rubber_band: ai_driver::RubberBand,
+    /// This frame's outside-traffic penalty on the cap (FUN_003FB4B0, `RubberBand::outside_traffic`).
+    traffic_penalty: f32,
     /// The race route (`ai_route.rs`); None falls back to the checkpoints.
     route: Option<ai_route::AiRoute>,
     /// The navigator (FUN_00408FE0): the corridor built from the path's waypoint list, its current cell and frame
@@ -6167,7 +6181,7 @@ impl OpponentCar {
             speed: sim.speed,
             rear_wheel_z: sim.wheels.get(2).map_or(0.0, |w| w.mount.z),
         };
-        self.driver.set_cap(self.rubber_band.cap(view.velocity.length(), lead));
+        self.driver.set_cap(self.rubber_band.cap(view.velocity.length(), lead) * self.traffic_penalty);
         Some(self.driver.update(&view, &tune, dt))
     }
 
@@ -6468,7 +6482,7 @@ impl OpponentCar {
                     speed: sim.speed,
                     rear_wheel_z: sim.wheels.get(2).map_or(0.0, |w| w.mount.z),
                 };
-                self.driver.set_cap(self.rubber_band.cap(view.velocity.length(), lead));
+                self.driver.set_cap(self.rubber_band.cap(view.velocity.length(), lead) * self.traffic_penalty);
                 if self.launch {
                     return Some(self.driver.launch(self.launch_steer));
                 }
@@ -6660,7 +6674,7 @@ impl OpponentCar {
         let blocked = ai_driver::blocked(pos, body.linvel(), &neighbours);
         self.driver.goal = ai_driver::Goal { pos: at, dir, road_dir: self.road.0, road_len: self.road.1, blocked, ..Default::default() };
         self.driver.target_speed = speed;
-        self.driver.set_cap(self.rubber_band.cap(view.velocity.length(), lead));
+        self.driver.set_cap(self.rubber_band.cap(view.velocity.length(), lead) * self.traffic_penalty);
         // The racer's vt+0x44 → FUN_003FC940 → path vt+0x64 (FUN_00415C70, the race path 0x631470): with the slipstream
         // turbo able to fire and no request pending, FUN_003FD740 asks for one (+0x131) when the racer's speed (+0xE8)
         // is at least 26.8224 m/s, the road ahead at least 1 long, the car's heading within acos(0.98) of it

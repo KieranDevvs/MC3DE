@@ -2216,8 +2216,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       presets ported 2026-12-07, opponent-ai.md "Difficulty presets": the race start's checkpoint mediator applies
       `definitions.rubberbanding`'s `FillerRaces` preset, keyed by the player car's `AiCORangeStart`, over every AI
       racer's rubber band and the race's lead offset tables, `mc3::difficulty`; still open: the career keys and
-      flows and its dynamic difficulty (mediator vt+0x34, X-13), the custom race's upgrade level in the key (G-06),
-      and the outside-traffic penalty FUN_003FB4B0 the preset parameterises)
+      flows and its dynamic difficulty (mediator vt+0x34, X-13) and the custom race's upgrade level in the key
+      (G-06); the outside-traffic penalty FUN_003FB4B0 is ported 2026-12-07, `RubberBand::outside_traffic`)
 - [x] AI-04 Cops: pursuit, roadblocks, busted/escape logic (2026-12-06: the pursuit is ported, `mc3::cop`, GU-63;
       roadblocks do not exist in single player: the only trace is the speech event 0x2B (`cop_barricade`), and no
       FUN_001A4660 call in the exe raises it (every call's event id read, the three register cases are 0, 11 and 22);
