@@ -61,7 +61,39 @@ public class CarTests(ITestOutputHelper output)
             }
         }
         output.WriteLine($"{cars} cars, {quads} drop-shadow quads");
-        Assert.Equal((67, 57), (cars, quads));
+        // Every car since the shader table's tag is matched with the pack's tag set (the vp_d_* cars, SL500/SL55).
+        Assert.Equal((94, 83), (cars, quads));
+    }
+
+    /// <summary>
+    /// GU-12: each car pack holds its own `vp_&lt;car&gt;_trim` texture (PSMT8, resident: the level slot's handle has
+    /// no pack bits) plus `window` and `noalpha`, and every texture a shader binds is either one of these or a shared
+    /// car texture on the disc.
+    /// </summary>
+    [GameFact]
+    public void Car_packs_hold_their_trim_texture()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        int cars = 0;
+        foreach (var pkgPath in loader.PackagePaths)
+        {
+            var pkg = loader.Package(pkgPath);
+            string name = Path.GetFileNameWithoutExtension(pkgPath);
+            var def = pkg.Entries.FirstOrDefault(e => e.Name.EndsWith($"/{name}.pck"));
+            if (def is null) continue;
+            var data = pkg.Read(def);
+            var own = CarDefinition.ReadPackTextures(data);
+            // Usually `<car>_trim`; a few differ (`vp_corvettez06_03`, `vp_hummer_trim`, the G55's `vp_g500_03_trim`).
+            var trim = Assert.Single(own, t => t.Key is not ("window" or "noalpha")).Value;
+            Assert.Equal(MC3DE.Formats.Ps2.Psm.T8, trim.Tex0.Psm);
+            Assert.Equal(trim.Tex0.Width * trim.Tex0.Height * 4, MC3DE.Formats.Textures.CityTextures.DecodeRgba(data, trim).Length);
+            foreach (var (_, tex) in CarDefinition.ReadShaderTableFull(data)!)
+                if (tex is not null and not "none" && !own.ContainsKey(tex))
+                    Assert.True(assets.Entries.Any(e => e.Name.EndsWith($"vehicle/shared_texture/texture/{tex}.tex", StringComparison.OrdinalIgnoreCase)), $"{name}: {tex}");
+            cars++;
+        }
+        Assert.Equal(94, cars);
     }
 
     /// <summary>

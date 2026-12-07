@@ -902,19 +902,27 @@ values below are interim placeholders that keep the engine runnable; each must b
       per-contact value (+0x94: 0.2 for lights) is not applied, and box bounds (type 2) have no material list
 - [ ] GU-12 Car runtime textures shown as preview colours (template-name heuristics, `CarDefinition.PreviewColour`).
       The paint itself is ported (R-11: paint jobs, the `__metalflake__` map with its reflected lights, the vinyl
-      `__decal__`), and every lit template is now coloured by the rig (R-13). Still a preview colour: materials whose
-      first texture is the car's own `vp_<car>_trim` (rubber, the emissive lights, trim parts: an in-pack texture
-      object, vtable 0x7A14A0, whose TEX0 (e.g. 0x2000000621310000: 256 × 256 PSMT8) is set; its texels stream through a
-      record beside the name (vp_350z_04.pck 0x6A08: {ptr 0x068069B0, handle 0x8000030E}; `_o` 0x800004FC, `_g`
-      0x8000014D). A handle is pack << 23 | priority << 16 | slot (FUN_0042ABA0); pack 256 is not one of the
-      packs registered through FUN_0042E8D8 → FUN_0042CC80 (decal 1, exhaust 2, tire 3, brake 4, rim 5, rider 6,
-      shared_tex 7, 52, 123; those are the only calls). FUN_0042CA40 dereferences the pack without a null check, so 256
-      must be registered at run time by a path static search does not show (no other store to the pack table
-      0x714CC0, no handle rewrite in the streaming code 0x42A000..0x431000); the car .dat holds no extra data (its
-      size beyond the entries is the 2 KB alignment; its 109 entries are the two car packs and `*.mesh.pck` parts, no
-      `.ppf`); reading the slot as a local offset (0x30E · 256 into vp_350z_04.pck, with or without the 0x80 header) as
-      256 x 256 PSMT8 gives noise (2026-12-06), and no `vp_*` stream is in ASSETS.DAT or TEXTURE.DAT. Not traced) and those binding `none` / `window` or only runtime slots. `mc3de car <archive>
-      <vp>.dat` now lists each shader's template and first texture.
+      `__decal__`), and every lit template is now coloured by the rig (R-13). **Resolved 2026-12-07: the car's own
+      textures.** `vp_<car>_trim` (rubber, the emissive lights, trim parts), `window` and `noalpha` are resident in the
+      car pack: texture objects (tag 0x007A14A0 = the city class 0x007A2320 in the car tag set) laid out like the city
+      ones, name pointer +0x78; the image fixup FUN_002BA7E0 keeps a level slot's pointer when its handle (slot +8)
+      has no pack bits, which holds for all of them (handle 0), and the texels follow the 0x90-byte header the slot
+      points at (PSMT8 swizzled as PSMCT32, CLUT after the indices). The word 0x8000030E read earlier as a stream
+      handle is +0x7C, beside the name, not a level slot. A binding uses the pack's texture unless the texture library
+      holds the name (FUN_002B6DC0 → FUN_002B66F0: dictionaries 0x6BE790 / 0x6BE778, filled only with the shared car
+      textures by FUN_002CADB0 and the library's own runtime textures). `CarDefinition.ReadPackTextures`, the car
+      loader binds them (all 94 cars; names vary: `vp_hummer_trim`, the G55 uses `vp_g500_03_trim`, the Z06's is
+      `vp_corvettez06_03`), `mc3de car … --textures <dir>` exports them, test `Car_packs_hold_their_trim_texture`.
+      The shader table is now read for every car (its tag is matched in the pack's tag set: the `vp_d_*` cars and
+      SL500/SL55 had fallen back to the by-order heuristic). A texture bound by several templates gets a material key
+      per template (so each keeps its first pass, R-13; the glTF writes the image once). Still a preview colour:
+      `window` and `noalpha` (flat white 8 × 8 PSMT4 masks, alpha 255 / 0, bound by `colored_glass` / `car_window`:
+      lit white × 2 by the traced first pass, so the lens tint must come from the shader instance's mem 42 colour,
+      which is not traced; binding them turned the 350Z's lamp lenses white), bindings naming `none` (the
+      library maps it to its texture DAT_0070E5FC, loaded by name through vt+0x0C FUN_003B5C50 → FUN_002B9B88 →
+      FUN_002B7038; no `none.tex` is on the disc, so what that object holds is not traced) and materials whose only
+      bindings are runtime slots other than the ported paint ones (`__envmap__`, `__static_envmap__` →
+      `fx_static_envmap_{day,night}.tex`, `__logo__`, `__licenseplate__`, `__rider_skin_specular__`: FUN_003B5C50).
 
 ## Done: Hear the Game
 

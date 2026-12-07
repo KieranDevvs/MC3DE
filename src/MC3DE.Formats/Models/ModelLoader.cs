@@ -434,8 +434,11 @@ public sealed class ModelLoader
         var lods = CarDefinition.FindLodDescriptors(data);
         var shaders = CarDefinition.ReadShaders(data);
         var shaderTextures = CarDefinition.ReadShaderTableFull(data);
-        // A shader's named texture when it is a plain .tex on the disc (shared car textures such as taillights,
-        // grilles, fog lights, carbon fibre); otherwise the template's preview colour (GU-12).
+        var packTextures = CarDefinition.ReadPackTextures(data);
+        // A shader's named texture: the texture library's (the shared car textures such as taillights, grilles, fog
+        // lights, carbon fibre: plain .tex files on the disc), else the car pack's own (`vp_<car>_trim`; FUN_002B6DC0),
+        // else the template's preview colour: bindings naming `none`, only runtime slots, or the pack's flat white
+        // 8 × 8 masks `window` / `noalpha`, whose glass tint would come from the instance's mem 42 colour (GU-12).
         // Material key → the first passes of the templates that use it (RigLit).
         var keyPasses = new Dictionary<string, HashSet<(string? Program, string TexCombine, int R, int G, int B, int A)>>(StringComparer.OrdinalIgnoreCase);
         string? Note(string? key, MeshMaterial mat)
@@ -449,10 +452,27 @@ public sealed class ModelLoader
         List<string?> Colours(Mesh m) => m.Materials.Select(mat => Note(ColourKey(mat), mat)).ToList();
         string? ColourKey(MeshMaterial mat)
         {
-            if (shaderTextures is not null && mat.ShaderIndex < shaderTextures.Count && shaderTextures[mat.ShaderIndex].Texture is { } texName
-                && ResolveTexture("vehicle/shared_texture/", texName + ".tex") is { } texPath)
-                return (string?)texPath;
             string template = mat.ShaderIndex < shaders.Count ? shaders[mat.ShaderIndex].Template : "unknown";
+            // A texture bound by several templates (the trim atlas: rubber, lit_textured, the emissive lights) gets a
+            // key per template, so each keeps its own first pass (RigLit); the exporter writes the image once.
+            string? PerTemplate(string key, Func<Texture?> load)
+            {
+                string keyed = $"{key}@{template}";
+                if (!_slotTextures.ContainsKey(keyed))
+                {
+                    if (!_slotTextures.TryGetValue(key, out var tex) && load() is { } loaded) _slotTextures[key] = tex = loaded;
+                    if (tex is null) return null;
+                    _slotTextures[keyed] = tex;
+                }
+                return keyed;
+            }
+            if (shaderTextures is not null && mat.ShaderIndex < shaderTextures.Count && shaderTextures[mat.ShaderIndex].Texture is { } texName
+                && ResolveTexture("vehicle/shared_texture/", texName + ".tex") is { } texPath
+                && PerTemplate(texPath, () => LoadTexture(texPath)) is { } sharedKey)
+                return sharedKey;
+            if (shaderTextures is not null && mat.ShaderIndex < shaderTextures.Count && shaderTextures[mat.ShaderIndex].Texture is { } own
+                && own is not ("window" or "noalpha") && packTextures.TryGetValue(own, out var pt))
+                return PerTemplate($"{definition.Name}#{own}", () => new Texture { Width = pt.Tex0.Width, Height = pt.Tex0.Height, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = CityTextures.DecodeRgba(data, pt) });
             var c = CarDefinition.PreviewColour(template);
             string key = $"colour:{template}";
             if (!_slotTextures.ContainsKey(key))

@@ -120,7 +120,8 @@ models.SetAction(r =>
 
 // mc3de car <archive> <vp_x.dat>
 var packageArg = new Argument<string>("package") { Description = "Car package inside the archive, e.g. vp_corvette_68.dat." };
-var car = new Command("car", "Describe a car package: embedded meshes with LOD and bounds, and its parts.") { archiveArg, packageArg };
+var carTexOpt = new Option<DirectoryInfo?>("--textures") { Description = "Export the textures resident in the car packs (e.g. vp_<car>_trim) to PNG here." };
+var car = new Command("car", "Describe a car package: embedded meshes with LOD and bounds, and its parts.") { archiveArg, packageArg, carTexOpt };
 car.SetAction(r =>
 {
     using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
@@ -140,6 +141,16 @@ car.SetAction(r =>
         if (MC3DE.Formats.Models.CarDefinition.ReadShaderTableFull(data) is { } table)
             for (int k = 0; k < table.Count; k++)
                 Console.WriteLine($"  shader {k,2}: {table[k].Template,-28} {table[k].Texture ?? "-"}");
+        foreach (var (texName, t) in MC3DE.Formats.Models.CarDefinition.ReadPackTextures(data))
+        {
+            Console.WriteLine($"  texture {texName}: {t.Tex0.Psm} {t.Tex0.Width}x{t.Tex0.Height} at 0x{t.DataOffset:x}");
+            if (r.GetValue(carTexOpt) is { } texOut)
+            {
+                texOut.Create();
+                MC3DE.Formats.Imaging.PngWriter.Write(Path.Combine(texOut.FullName, $"{Path.GetFileNameWithoutExtension(fileName)}_{texName}.png"), t.Tex0.Width, t.Tex0.Height,
+                    MC3DE.Formats.Textures.CityTextures.DecodeRgba(data, t));
+            }
+        }
         var meshNames = MC3DE.Formats.Models.CarDefinition.MeshNames(data);
         foreach (int h in MC3DE.Formats.Models.PckMesh.FindEmbedded(data))
         {

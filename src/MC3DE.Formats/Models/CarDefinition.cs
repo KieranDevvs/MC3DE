@@ -474,7 +474,7 @@ public static class CarDefinition
 
         for (int o = 0x80; o + 0x10 <= data.Length; o += 16)
         {
-            if (U32(data, o) != ShaderTableVtable || !Valid(U32(data, o + 4))) continue;
+            if (!Vehicles.VehicleAudio.TagDeltas.Any(dl => U32(data, o) == ShaderTableVtable + dl) || !Valid(U32(data, o + 4))) continue;
             int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(o + 8));
             int table = Reb(U32(data, o + 4));
             if (count is < 1 or > 256 || table + count * 4 > data.Length) continue;
@@ -500,6 +500,39 @@ public static class CarDefinition
             return result;
         }
         return null;
+    }
+
+    /// <summary>Tag of the car pack's own texture objects (the city texture class, tag 0x007A2320 there).</summary>
+    public const uint TextureObjectTag = 0x007A14A0;
+
+    /// <summary>
+    /// The textures resident in a car pack, by name (e.g. "vp_350z_04_trim"): texture objects (tag 0x007A14A0,
+    /// shifted by the pack's tag set) laid out like the city ones (TEX0 +0x10, level slots +0x48, level count +0x86),
+    /// with the name pointer at +0x78. The image fixup FUN_002BA7E0 keeps a level slot's pointer only when its
+    /// stream handle (slot +8) has no pack bits, as here (handle 0): the texels follow the 0x90-byte header the
+    /// slot points at, PSMT8/PSMT4 swizzled as PSMCT32 with the CLUT after the indices. A binding naming such a
+    /// texture uses it unless the texture library holds the name (FUN_002B6DC0 → FUN_002B66F0); the library only
+    /// holds the shared car textures, so `vp_&lt;car&gt;_trim` is this one.
+    /// </summary>
+    public static IReadOnlyDictionary<string, Textures.CityTexture> ReadPackTextures(byte[] data)
+    {
+        var result = new Dictionary<string, Textures.CityTexture>(StringComparer.OrdinalIgnoreCase);
+        if (data.Length < 0x100) return result;
+        uint baseAddr = U32(data, 0);
+        foreach (uint dl in Vehicles.VehicleAudio.TagDeltas)
+        {
+            foreach (var t in Textures.CityTextures.Find(data, TextureObjectTag + dl - Textures.CityTextures.Tag))
+            {
+                if (t.Level != 0 || t.DataOffset < 0 || t.ObjectOffset + 0x7C > data.Length) continue;
+                uint p = U32(data, t.ObjectOffset + 0x78);
+                if (p < baseAddr || p - baseAddr + 0x80 >= (uint)data.Length) continue;
+                int s = (int)(p - baseAddr + 0x80), end = Array.IndexOf(data, (byte)0, s);
+                if (end <= s) continue;
+                result.TryAdd(System.Text.Encoding.ASCII.GetString(data, s, end - s), t);
+            }
+            if (result.Count > 0) break;
+        }
+        return result;
     }
 
     private static IReadOnlyList<(string Template, IReadOnlyList<string> Params)> ReadShadersByOrder(byte[] data)

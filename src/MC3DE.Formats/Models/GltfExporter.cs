@@ -61,17 +61,20 @@ public static class GltfExporter
 
         // Textures (deduplicated by key) and materials (one per distinct texture key, plus untextured).
         var textureIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var textureOf = new Dictionary<MC3DE.Formats.Textures.Texture, int>(ReferenceEqualityComparer.Instance);
         int? TextureFor(string? key)
         {
             if (key is null) return null;
             if (textureIndex.TryGetValue(key, out var existing)) return existing;
             var tex = loader.LoadTexture(key);
             if (tex is null) return null;
+            // Keys aliasing one texture object (per-template car keys, scrolling/tinted cards) share its image.
+            if (textureOf.TryGetValue(tex, out var same)) return textureIndex[key] = same;
             using var png = new MemoryStream();
             PngWriter.Write(png, tex.Width, tex.Height, tex.ToRgba());
             images.Add(new JsonObject { ["bufferView"] = View(png.ToArray()), ["mimeType"] = "image/png", ["name"] = key });
             textures.Add(new JsonObject { ["sampler"] = 0, ["source"] = images.Count - 1 });
-            return textureIndex[key] = textures.Count - 1;
+            return textureIndex[key] = textureOf[tex] = textures.Count - 1;
         }
 
         var materialIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);

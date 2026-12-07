@@ -140,8 +140,17 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
   `CarDefinition.ReadShaderTableFull` reads each shader's first named texture. The texture pointer is either a
   runtime address (0x016Dxxxx: the shared car textures, `vehicle/shared_texture/texture/<name>.tex` on the disc —
   taillight `tl1elgte_NN`, `grill_NN`, `fog_light_NN`, `suspension_00`, `fx_carbon_fiber`, `vp_shadow`; the export
-  binds these) or an in-pack object with vtable 0x007A14A0 that is empty on the disc (filled at runtime), e.g.
-  `vp_<car>_trim`, which therefore stays a preview colour. `none` and `window` name no texture.
+  binds these) or one of the car pack's own **texture objects** (tag 0x007A14A0, the city texture class 0x007A2320
+  in the car tag set): `vp_<car>_trim` (a 256 × 256 PSMT8 atlas of badges, lamps, grilles and the engine bay; 128 × 128
+  in the `_o` pack), `window` and `noalpha` (8 × 8 PSMT4). Layout as the city texture objects (TEX0 +0x10, level
+  slots `{ pointer, offset, handle }` at +0x48, level count +0x86) with the **name pointer at +0x78**; the handles
+  are 0, so the image fixup FUN_002BA7E0 keeps the pointers and the texels lie in the pack after the 0x90-byte
+  header the slot points at (indices swizzled as PSMCT32, CLUT after them). The binding fixup FUN_002B6DC0 asks the
+  texture library for the name first (FUN_002B66F0), which only knows the shared car textures, so these resolve to
+  the pack's own. `CarDefinition.ReadPackTextures`; `mc3de car <archive> <vp>.dat --textures <dir>` exports them.
+  The car loader binds the trim atlas; `window` (white, alpha 255) and `noalpha` (white, alpha 0) are flat masks
+  whose glass tint comes from an untraced instance colour, so they keep the preview colour. `none` makes the library
+  return its texture DAT_0070E5FC (GU-12).
 - Player cars are mostly **colour-driven**: `carpaint` takes the paint colour and metal-flake/decal/env maps
   at runtime; the executable has colour parameters such as `trim_color_r/g/b/a`. The viewer colours each
   material by template (`CarDefinition.PreviewColour`, default red paint).
