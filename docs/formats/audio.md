@@ -555,8 +555,15 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   local player count (DAT_00619B10 +0x50) is 1 — for the player and for every AI car alike; in split-screen no car has
   them. Always built: engine / exhaust +0x50 / +0x54, tyres +0x5C, impacts +0x60, horn +0x64 (record +0x1C), siren
   +0x78 (+0x24), +0x80 (+0x2C, FUN_00204930), the boost list +0x40 and the two ability voices +0x48 / +0x4C. Ported
-  for the players' cars and the AI cars' turbos (`CarAudio::split_screen`, `EngineSound::drop_turbo`); the AI cars'
-  other one-player parts are not built yet (A-05).
+  (`CarAudio::split_screen`, `EngineSound::drop_turbo`). Every AI car now has the player's vehAudio (`CarAudio` with
+  group 3, 2026-12-07): with one local player its wind, gear shift, backfire, suspension and turbo too, a cop's siren
+  set from its path, no horn (FUN_002D1A78's callers are the player and network control paths only).
+- **Voice groups and distances**: every vehAudio voice is given the setup's group (wind vt+0x20, gear shift FUN_002EC840,
+  backfire FUN_00308A68, horn, siren, suspension FUN_00307890: FUN_0044A868(voice, group)), so each plays at its car's
+  group volume (Player Car 0.87 / Opponent Car 0.78, × the option); the wind, gear-shift, backfire, horn and suspension
+  voices keep the voice defaults 10 / 100 m (no FUN_0044BC80 in their setups) and follow the car (FUN_0044BD40). The
+  gear shift's voice also has Doppler (flag 8, FUN_002EC840), not modelled. Until 2026-12-07 the port played the
+  player's wind / gear shift / backfire / horn / siren / suspension without the group volume.
 - **AI cars' vehAudio** (traced 2026-12-07): the AI setup (0x416940) calls FUN_002CF530(obj, 1, 1, 0), so +0x10 and
   +0x11 are set (a player's: +0x10 only for a network game's remote player; +0x11 with it or with several local players,
   four in a network game, 0x50C744..0x50C7A0). +0x10 makes FUN_002D0CF8 write the RPM +0x20 = 1.0 while DAT_0061624C

@@ -5037,7 +5037,7 @@ impl App {
                 (Some(w), Some(c)) => {
                     let car_pos = c.pose(w).w_axis.truncate();
                     let (listener_distance, listener_pan) = nearest_listener(&listeners, car_pos);
-                    Some(sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance, listener_pan, drive: c.sound_drive(), wheels: c.sound_wheels(), in_fluid: c.in_fluid, burnout: c.arcade.as_ref().map_or(0.0, |a| a.burnout), horn: self.last_controls.horn, hydraulics: c.hydraulics.as_ref().filter(|h| h.usable).map(|h| (h.active(), h.moving, h.dir)), air_ride: c.air_ride.as_ref().filter(|a| a.usable).map(|a| (a.on || a.moving.iter().any(|&m| m), a.moving, a.dir)), impacts: std::mem::take(&mut self.game.impacts), backfire_fired: self.game.exhaust.as_mut().is_some_and(|fx| std::mem::take(&mut fx.fired)), boost_fired: c.boost_fired.take(), ability: self.game.ability.as_ref().map(|g| (g.kind as u8, g.state == 3, 0.0 < g.value)) })
+                    Some(sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance, listener_pan, drive: c.sound_drive(), wheels: c.sound_wheels(), in_fluid: c.in_fluid, burnout: c.arcade.as_ref().map_or(0.0, |a| a.burnout), horn: self.last_controls.horn, hydraulics: c.hydraulics.as_ref().filter(|h| h.usable).map(|h| (h.active(), h.moving, h.dir)), air_ride: c.air_ride.as_ref().filter(|a| a.usable).map(|a| (a.on || a.moving.iter().any(|&m| m), a.moving, a.dir)), impacts: std::mem::take(&mut self.game.impacts), backfire_fired: self.game.exhaust.as_mut().is_some_and(|fx| std::mem::take(&mut fx.fired)), boost_fired: c.boost_fired.take(), ability: self.game.ability.as_ref().map(|g| (g.kind as u8, g.state == 3, 0.0 < g.value)), siren_on: None })
                 }
                 _ => None,
             };
@@ -5096,7 +5096,10 @@ impl App {
                 }
             }
             if let Some(w) = &self.game.world {
-                let states: Vec<sound::OpponentSoundState> = self
+                // The AI cars' vehAudio (FUN_002D0CF8 for every car): their path's throttle, no horn (only the player
+                // and network control paths call FUN_002D1A78), a cop's siren from its path (FUN_002D1AC8), their exhaust
+                // effect's flames and their nitro / slipstream fires.
+                let states: Vec<sound::CarSoundState> = self
                     .game
                     .opponents
                     .iter_mut()
@@ -5104,17 +5107,26 @@ impl App {
                     .map(|o| {
                         let p = o.car.pose(w).w_axis.truncate();
                         let (listener_distance, listener_pan) = nearest_listener(&listeners, p);
-                        sound::OpponentSoundState {
-                            speed: o.car.speed(w),
-                            throttle: o.car.sim.as_ref().map_or(0.0, |s| s.inputs.throttle),
+                        let c = &mut o.car;
+                        sound::CarSoundState {
+                            speed: c.speed(w),
+                            body_speed: w.physics.bodies[c.chassis].linvel().length(),
+                            lateral_speed: c.lateral_speed(w),
+                            throttle: c.sim.as_ref().map_or(0.0, |s| s.inputs.throttle),
                             listener_distance,
                             listener_pan,
-                            drive: o.car.sound_drive(),
-                            wheels: o.car.sound_wheels(),
-                            burnout: o.car.arcade.as_ref().map_or(0.0, |a| a.burnout),
-                            in_fluid: o.car.in_fluid,
+                            drive: c.sound_drive(),
+                            wheels: c.sound_wheels(),
+                            burnout: c.arcade.as_ref().map_or(0.0, |a| a.burnout),
+                            in_fluid: c.in_fluid,
+                            ability: None,
+                            backfire_fired: o.exhaust.as_mut().is_some_and(|(fx, _)| std::mem::take(&mut fx.fired)),
+                            boost_fired: c.boost_fired.take(),
+                            horn: false,
+                            hydraulics: c.hydraulics.as_ref().filter(|h| h.usable).map(|h| (h.active(), h.moving, h.dir)),
+                            air_ride: c.air_ride.as_ref().filter(|a| a.usable).map(|a| (a.on || a.moving.iter().any(|&m| m), a.moving, a.dir)),
                             impacts: std::mem::take(&mut o.impacts),
-                            siren: o.cop_ai.as_ref().is_some_and(|a| a.siren()),
+                            siren_on: Some(o.cop_ai.as_ref().is_some_and(|a| a.siren())),
                         }
                     })
                     .collect();
@@ -5129,7 +5141,7 @@ impl App {
                         let c = &mut o.car;
                         let p = c.pose(w).w_axis.truncate();
                         let (listener_distance, listener_pan) = nearest_listener(&listeners, p);
-                        Some((o.vp.clone(), sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: controls.throttle, listener_distance, listener_pan, drive: c.sound_drive(), wheels: c.sound_wheels(), in_fluid: c.in_fluid, burnout: c.arcade.as_ref().map_or(0.0, |a| a.burnout), horn: controls.horn, hydraulics: c.hydraulics.as_ref().filter(|h| h.usable).map(|h| (h.active(), h.moving, h.dir)), air_ride: c.air_ride.as_ref().filter(|a| a.usable).map(|a| (a.on || a.moving.iter().any(|&m| m), a.moving, a.dir)), impacts: std::mem::take(&mut o.impacts), backfire_fired: o.exhaust.as_mut().is_some_and(|(fx, _)| std::mem::take(&mut fx.fired)), boost_fired: c.boost_fired.take(), ability: None }))
+                        Some((o.vp.clone(), sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: controls.throttle, listener_distance, listener_pan, drive: c.sound_drive(), wheels: c.sound_wheels(), in_fluid: c.in_fluid, burnout: c.arcade.as_ref().map_or(0.0, |a| a.burnout), horn: controls.horn, hydraulics: c.hydraulics.as_ref().filter(|h| h.usable).map(|h| (h.active(), h.moving, h.dir)), air_ride: c.air_ride.as_ref().filter(|a| a.usable).map(|a| (a.on || a.moving.iter().any(|&m| m), a.moving, a.dir)), impacts: std::mem::take(&mut o.impacts), backfire_fired: o.exhaust.as_mut().is_some_and(|(fx, _)| std::mem::take(&mut fx.fired)), boost_fired: c.boost_fired.take(), ability: None, siren_on: None }))
                     })
                     .collect();
                 sound.update_locals(&locals, dt);
