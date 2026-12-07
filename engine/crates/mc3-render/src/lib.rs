@@ -287,6 +287,9 @@ pub struct Renderer {
     camera_group: wgpu::BindGroup,
     overlay_buffer: wgpu::Buffer,
     overlay_group: wgpu::BindGroup,
+    /// A split view's clear colour, drawn through the colour-filter pipeline into its rectangle.
+    clear_buffer: wgpu::Buffer,
+    clear_group: wgpu::BindGroup,
     material_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     /// The PS2 look's textures use the PS2's own stored mip levels where a texture has them (F-05, R-23).
@@ -519,6 +522,17 @@ impl Renderer {
             layout: &camera_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: overlay_buffer.as_entire_binding() }],
         });
+        let clear_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("view clear"),
+            size: std::mem::size_of::<FrameUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let clear_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("view clear"),
+            layout: &camera_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: clear_buffer.as_entire_binding() }],
+        });
         let white = texture(device, queue, 1, 1, &[255, 255, 255, 255]).1;
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -573,7 +587,7 @@ impl Renderer {
             ..Default::default()
         });
         Self {
-            pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, material_layout, sampler, ps2_mips: false, white, models: Vec::new(), color_format, samples,
+            pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, clear_buffer, clear_group, material_layout, sampler, ps2_mips: false, white, models: Vec::new(), color_format, samples,
             render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, dynamic: Vec::new(),
         }
     }
@@ -947,8 +961,8 @@ impl Renderer {
     }
 
     /// `render_with` for several views, each in its own rectangle of the target (x, y, width, height as fractions
-    /// of it; None = the whole target), drawn in order: the split-screen layouts (R-21, `split_viewport`). The
-    /// first view's clear colour fills the whole target.
+    /// of it; None = the whole target), drawn in order: the split-screen layouts (R-21, `split_viewport`). Each
+    /// view's clear colour fills its rectangle; the rest of the target is black (GU-76).
     pub fn render_views(
         &self,
         device: &wgpu::Device,
@@ -1038,7 +1052,16 @@ impl Renderer {
             let u = FrameUniform { view_proj: vp.to_cols_array(), fog: [0.0, 1.0, 0.0, 0.0], car_rig: [[0.0; 4]; 8], ..uniform };
             queue.write_buffer(&self.overlay_buffer, 0, bytemuck::bytes_of(&u));
         }
-        let [cr, cg, cb] = frame.clear_color;
+        // Split views: the game clears only each view's own rectangle with its clear colour (FUN_005116C0 →
+        // FUN_0052A3F8) and never the whole frame (FUN_0052D708(0)), so a part no view covers (three players'
+        // fourth quarter, GU-76) is never drawn: the first view clears the target black, each view then fills its
+        // rectangle.
+        let [cr, cg, cb] = if viewport.is_some() { [0.0; 3] } else { frame.clear_color };
+        if viewport.is_some() {
+            let [r, g, b] = frame.clear_color;
+            let u = FrameUniform { color_filter: [r, g, b, 1.0], ..uniform };
+            queue.write_buffer(&self.clear_buffer, 0, bytemuck::bytes_of(&u));
+        }
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         let total;
         {
@@ -1067,6 +1090,9 @@ impl Renderer {
             if let Some([x, y, w, h]) = viewport {
                 pass.set_viewport(x, y, w, h, 0.0, 1.0);
                 pass.set_scissor_rect(x as u32, y as u32, w as u32, h as u32);
+                pass.set_pipeline(&self.pipelines.color_filter);
+                pass.set_bind_group(0, &self.clear_group, &[]);
+                pass.draw(0..3, 0..1);
             }
             pass.set_bind_group(0, &self.camera_group, &[]);
             // The game's pass order: 0x2 opaque, 0x4 additive, 0x8 decal, 0x40 blend (FUN_0024A810); non-city

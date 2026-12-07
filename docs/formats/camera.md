@@ -186,6 +186,14 @@ A player outside the layout gets no rectangle. FUN_00530F30 sets the viewport's 
 layout (2000 for 0, 800 for 1 and 2, 500 for 3, near 0.25), but the camera's own near / far replace it whenever
 FUN_0031EE38 applies the camera's projection. Ported: `mc3_render::split_viewport`, `Renderer::render_views`.
 
+Clearing: each player's render (FUN_005116C0, 0x511890 / 0x5118B8) clears only its own viewport, FUN_0052A3F8(1.0,
+3, colour) on the current camera's rectangle (+0x16C..+0x178; the whole frame only with no camera), with the sky's
+clear colour (FUN_0025C0C0), or DAT_0061C4B0 when there is no sky (DAT_00615B40 null). The race frame's start,
+FUN_0052D708, clears the frame only for a non-zero argument, and all three main-loop calls (0x1A24C8, 0x1A2610,
+0x1A2738) pass 0. So with three players the fourth quarter is never cleared or drawn by the game: it keeps whatever
+the display buffer held. The port fills a split layout's target black first, then each view's rectangle with that
+view's clear colour.
+
 ## Other camera tunes (F-52)
 
 Registration chain of the camera classes: FUN_0031EE70 (all cameras: `BlendTime` +0x80, `BlendGoal` +0x84,

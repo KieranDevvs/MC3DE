@@ -814,8 +814,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       register 0x44: no call of the register writer FUN_0052F238 with it, no static GIF packet), so its value is the
       one the BIOS / kernel leaves; PCSX2's GSDrawingEnvironment::Reset zeroes it, which the port follows (a plain
       truncation). The real hardware's value after boot is not known.
-- [ ] GU-76 Three-player fourth quarter (`split_views`, M-01): with three local players the layout is the quarters
+- [x] GU-76 Three-player fourth quarter (`split_views`, M-01): with three local players the layout is the quarters
       (3), and the port leaves the fourth to the first view's clear colour. What the game draws there is not traced.
+      (closed 2026-12-07: nothing. Each player's render clears only its own viewport (FUN_005116C0 →
+      FUN_0052A3F8) and the race frame's start FUN_0052D708 is always called with 0 (no whole-frame clear), so the
+      game leaves the quarter as the display buffer held it. The port clears a split target black and fills each
+      view's rectangle with its own clear colour (`Renderer::render_views`); camera.md "Split-screen viewports")
 - [ ] GU-75 Loading screen `MyMoney` (`loadscreen.rs`, U-08): FUN_001AB138 formats the profile's money
       (DAT_00619E00 +0x0C → +0xAC0) with FUN_003240B0 (`$%d`, `$%d,%03d`, `$%d,%03d,%03d`), and every loading movie
       reads it. The engine has no profile yet (S-01), so it sets the formatting of 0, `$0`. A new profile's starting
@@ -1843,7 +1847,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       quarters), the player index (+0x14 of its record) the rectangle (FUN_00530F30(…, x, y, w, h)), and each
       viewport's aspect is the display's × w / h, so the vertical FOV is kept (camera.md "Split-screen viewports").
       `mc3_render::split_viewport`, `Renderer::render_views` (each view's scene and overlay passes in its rectangle;
-      the first view's clear colour fills the target), `--split MODE` draws a shot in a layout. The second player's
+      each view's clear colour fills its rectangle, the rest is black, GU-76), `--split MODE` draws a shot in a layout. The second player's
       car, camera and input are M-01 / I-05, its HUD variants U-06)
 - [x] R-22 Render scale, MSAA/FXAA, widescreen FOV, uncapped frame rate, V-sync options (partial: v-sync on/off
       (off = uncapped frame rate), resolution, MSAA 1/4 (`msaa`, `--msaa`), render scale 0.25..2 (`render_scale`) and FXAA (`fxaa`) through
