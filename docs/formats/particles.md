@@ -131,8 +131,11 @@ its velocity (+0x70) into the outlet's frame, calls the emitter's spawn vt+0x18(
   +0x8C = 1 and clears; while it is > 0, ⌊(puff·30)·dt·30⌋ particles per outlet, then puff −= 9·dt.
 
 The rest of FUN_002ED6C8 (FUN_002EF7C0 / FUN_002EEED0 when DAT_00614704 is set, FUN_002EE8B8, FUN_002EFD98,
-FUN_002F0880) is not traced. Ported for the player's car and each other local player's (`local_exhaust`, M-01); the AI racers' effects
-are not built yet. Every car-effect emitter uses `fx_carparticles_4x4` (4 × 4 tiles; FUN_002ED250 →
+FUN_002F0880) is not traced. The effect is built (FUN_002ECDE8) by the car setup FUN_002F6BF8 (0x2F6DC4), whose callers are the player
+setup (0x50C13C) and the AI racer setup (0x416838), and updated by each car's update FUN_002FC880 → FUN_002F8280: so the
+player, every local player and every AI racer / cop have one, traffic none. Ported (`build_exhaust`, `OpponentCar::exhaust`,
+each by its own carcfg); an AI car's flame trigger fires its vehAudio +0x16, whose backfire voices the opponents' sound
+(engine, tyres, impacts, siren) does not have yet (A-05). Every car-effect emitter uses `fx_carparticles_4x4` (4 × 4 tiles; FUN_002ED250 →
 FUN_001EFAB8(emitter, texture, 4, 4)); `exhaustNitro` has `BlendSet` 2 (FUN_0052ECB8(2): additive). The outlet
 tags are named node records `{ ptr name, bone + 1, ptr }` in the car's geometry pack (350Z: `b0_exhaust0/1` → bones
 114 / 115 `exst0/1` at (±0.40, 0.257, 2.098), turned π about y; the exporter writes every tag's rest frame to
