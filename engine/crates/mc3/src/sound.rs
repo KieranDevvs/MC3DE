@@ -756,9 +756,9 @@ impl TyreSound {
         }
     }
 
-    fn update(&mut self, audio: &Audio, wheels: &[WheelInput], speed: f32, x: f32, distance: f32) {
+    fn update(&mut self, audio: &Audio, wheels: &[WheelInput], speed: f32, x: f32, burnout: f32, in_fluid: bool, distance: f32) {
         let ready = (!self.soft.playing(audio), !self.hard.playing(audio));
-        let out = self.model.update(wheels, speed, x, 0.0, ready);
+        let out = self.model.update(wheels, speed, x, burnout, ready);
         let gain = engine_sound::attenuation(distance, DEFAULT_NEAR, DEFAULT_FAR) * self.group_volume;
         let doppler = engine_sound::doppler(distance, self.previous_distance.unwrap_or(distance), false);
         self.previous_distance = Some(distance);
@@ -798,7 +798,7 @@ impl TyreSound {
         }
         // Surface voices (vtable +0x3C, FUN_00570638), after the skid and suspension. The car's fluid state
         // (FUN_00263588) is not ported: taken as dry (GU-04).
-        let surface = self.model.update_surface(wheels, speed, false, &self.entries).clone();
+        let surface = self.model.update_surface(wheels, speed, in_fluid, &self.entries).clone();
         if surface.post_sample != self.layer_sample {
             if let Some(old) = self.layers.get_mut(&self.layer_sample) {
                 old.stop(audio);
@@ -1339,6 +1339,10 @@ pub struct OpponentSoundState {
     pub listener_pan: f32,
     pub drive: Option<DriveState>,
     pub wheels: Option<[WheelInput; 4]>,
+    /// The burnout amount (car +0x150, the arcade layer's; audWheel +0x50), as the player's.
+    pub burnout: f32,
+    /// The car's fluid flag (FUN_00263588), as the player's.
+    pub in_fluid: bool,
     /// Contact hits since the last update (force, scraping), as the player's.
     pub impacts: Vec<(f32, bool)>,
     /// The siren's on-flag (+0x78 → +0x0C): an AI cop sets it with FUN_002D1AC8 from its path update FUN_00412310,
@@ -1362,6 +1366,10 @@ pub struct CarSoundState {
     pub drive: Option<DriveState>,
     /// Per-wheel tyre inputs from the ported simulation (skid +0x168, suspension, contact +0x171).
     pub wheels: Option<[WheelInput; 4]>,
+    /// The burnout amount (car +0x150, the arcade layer's), read by the tyre model (audWheel +0x50, FUN_00570A88).
+    pub burnout: f32,
+    /// The car's fluid flag (buoyancy car +0x0C, FUN_00263588): the tyre surface sound forces id 6.
+    pub in_fluid: bool,
     /// The special ability: index (Zone 0 / Agro 1 / Roar 2) and whether it is in the meter's "on" state (player
     /// +0x118 == 3, and for Agro / Roar the value +0xFC > 0 to start).
     pub ability: Option<(u8, bool)>,
@@ -1720,7 +1728,7 @@ impl GameAudio {
                 o.step_accum -= crate::engine_sound::GAME_DT;
                 if let (Some(t), Some(wheels)) = (&mut o.tyres, &st.wheels) {
                     let x = o.engine.as_ref().map(|e| e.model.x).unwrap_or(0.0);
-                    t.update(&self.audio, wheels, st.speed.abs(), x, st.listener_distance);
+                    t.update(&self.audio, wheels, st.speed.abs(), x, st.burnout, st.in_fluid, st.listener_distance);
                 }
                 if let Some(c) = &mut o.collisions {
                     // The hits go to the first game frame, as the player's pending impacts.
@@ -1817,7 +1825,7 @@ impl GameAudio {
             let slip = car.lateral_speed.abs() / 8.0;
             let wheels = car.wheels.unwrap_or([WheelInput { slip, suspension: 0.0, contact: true, sound_id: -1, fx: 0 }; 4]);
             let x = self.engine.as_ref().map(|e| e.model.x).unwrap_or(0.0);
-            tyres.update(&self.audio, &wheels, car.speed.abs(), x, car.listener_distance);
+            tyres.update(&self.audio, &wheels, car.speed.abs(), x, car.burnout, car.in_fluid, car.listener_distance);
         }
         if let Some(c) = &mut self.collisions {
             // Hits from the car's contact pairs (FUN_002D2CC8 → audImpact Hit), then the update (FUN_002D1640).
@@ -2003,7 +2011,7 @@ impl GameAudio {
             speed = if t < 6.0 { (speed + 7.0 * dt).min(40.0) } else if t < 9.5 { speed - 3.0 * dt } else { 0.0 };
             // A scripted wall hit when the car stops at 9.5 s (impulse = 1400 kg × speed lost).
             let impacts = if 9.5 <= t && !hit { hit = true; vec![(1400.0 * before, false)] } else { Vec::new() };
-            game.update(Some(CarSoundState { speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, listener_pan: 0.0, backfire_fired: false, boost_fired: None, ability: None, horn: false, hydraulics: None, air_ride: None, drive: None, wheels: None, impacts }), dt);
+            game.update(Some(CarSoundState { burnout: 0.0, in_fluid: false, speed, body_speed: speed, lateral_speed: lateral, throttle, listener_distance: 6.0, listener_pan: 0.0, backfire_fired: false, boost_fired: None, ability: None, horn: false, hydraulics: None, air_ride: None, drive: None, wheels: None, impacts }), dt);
             pcm.extend(game.audio.render_offline(dt, rate));
         }
         let mut bytes = Vec::with_capacity(44 + pcm.len() * 2);

@@ -233,6 +233,11 @@ pub struct Car {
     /// The wreck (car mode bit 2, FUN_002DD890(car, 2) from FUN_002D49D8): set by a wrecking impact, holds the car
     /// braking until its delay runs out, then [`Car::update_wreck`] repairs and rights it.
     pub wreck: Option<Wreck>,
+    /// The buoyancy component's fluid flag (car +0x0C bit 0, FUN_00263588): set by the world's contact handler
+    /// FUN_001BB508 when the car touches a surface with `depth` ≥ 1 (FUN_001BBB20: only `death.physicst`), through
+    /// vt+0x18 with the level = the contacts' mean point; cleared by vt+0x10 in the wreck recovery (FUN_002C35F8,
+    /// 0x2C3B94). The tyre sound then forces the water surface (id 6, audWheel FUN_00570638).
+    pub in_fluid: bool,
     /// Car +0x14E, the burnout state: −1 while the start line ramps the burnout, 1 / 2 while a burnout is held
     /// (ramping / full), 3 after its release while the launch runs, 0 otherwise (FUN_002DDBD8).
     pub burn_state: i8,
@@ -528,6 +533,7 @@ impl Car {
                 input_off: false,
                 finish_steer: None,
                 wreck: None,
+                in_fluid: false,
                 burn_state: 0,
                 input_override: 0,
                 respawn: None,
@@ -599,6 +605,7 @@ impl Car {
             input_off: false,
             finish_steer: None,
             wreck: None,
+            in_fluid: false,
             burn_state: 0,
             input_override: 0,
             respawn: None,
@@ -1379,6 +1386,31 @@ impl Car {
     /// below 0.6 / 0.7), else 0. A dynamic other body scales the impact by its mass (FUN_002D4DF8).
     ///
     /// [`Health::respond`]: crate::carsim::damage::Health::respond
+    /// FUN_001BB508's fluid entry: a contact with a surface whose `depth` is at least 1 (FUN_001BBB20) sets the
+    /// fluid flag while it is clear. The handler's wreck, HUD message and sound are F-17 / GU-64 (damage.md).
+    pub fn fluid_contacts(&mut self, world: &World) {
+        if self.in_fluid {
+            return;
+        }
+        let Some(sim) = self.sim.as_ref() else { return };
+        let Some(body) = world.physics.bodies.get(self.chassis) else { return };
+        for &col in body.colliders() {
+            for pair in world.physics.contact_pairs_with(col) {
+                if !pair.has_any_active_contact() {
+                    continue;
+                }
+                let other = if pair.collider1 == col { pair.collider2 } else { pair.collider1 };
+                let Some(tag) = world.physics.colliders.get(other).map(|c| c.user_data as usize) else { continue };
+                let Some(name) = tag.checked_sub(1).and_then(|t| world.surface_names.get(t)) else { continue };
+                if sim.surfaces.index_of(name).is_some_and(|i| 1.0 <= sim.surfaces.list[i].depth) {
+                    log::info!("fluid: the car entered {name}");
+                    self.in_fluid = true;
+                    return;
+                }
+            }
+        }
+    }
+
     pub fn collide(&mut self, world: &World, v_car: Vec3) {
         let (Some(health), Some(zones)) = (self.health.as_mut(), self.zones.as_mut()) else { return };
         let bodies = &world.physics.bodies;
@@ -1466,6 +1498,8 @@ impl Car {
         }
         let dir = w.dir;
         self.wreck = None;
+        // The recovery's buoyancy reset (car +0x0C vt+0x10, 0x2C3B94).
+        self.in_fluid = false;
         if let Some(h) = &mut self.health {
             h.reset();
         }

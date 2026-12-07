@@ -47,30 +47,25 @@ values below are interim placeholders that keep the engine runnable; each must b
       sound reads its engine speed, load and gear directly. The interim road-speed coupling remains only as a fallback
       for a car without an exported tune. (Whether custom rims change the wheel radius at runtime belongs to the
       upgrades, GU-06.)
-- [ ] GU-04 Skid (audWheel), surface (drive loops, surface skid samples) and collision (audImpact) models traced and
+- [x] GU-04 Skid (audWheel), surface (drive loops, surface skid samples) and collision (audImpact) models traced and
       ported; with the car simulation the wheel inputs are the traced ones (skid +0x168, suspension velocity,
-      contact, surface sound id and SndFx). Still interim: no burnout (pre-race burnout mode not ported, GU-17); the
-      car's fluid state (splash id 6) is taken as dry (the flag is bit 0 of the car's buoyancy
-      component car +0x0C (FUN_00263378, a 3×3×3 sample grid with the fluid level at +0x320, vtable 0x625410; the
-      player wrapper's derived vtable 0x628188): set by vt+0x18 (0x263598; derived 0x30C668 only while +0x328 ≤ 0,
-      taking the level from the caller's +4 object's +0x10) and cleared by vt+0x1C (0x2635A8) or the reset 0x263468.
-      No caller of slot +0x18 / +0x1C on that object was found (the effects calls at 0x2EF3D4.. use the same slot
-      on an emitter), so deep water is not ported; shallow water already gives id 6 through physicslib
-      `water.physicst` (sound 6)). The audImpact fade scale +0x34 is traced as 0: its only writer is the
-      constructor (sw zero at 0x44E108) and the runtime vtable 0x632A80 has no setter, so the scrape fade plays
-      at volume 0 until it stops, as ported. Collision hits are now the
-      vehicle contact callback's (FUN_002D2CC8, audio.md "Collision sounds"): one Hit per contact pair with the
-      pair's summed impulse (Rapier's normal impulses stand in for the game's per-contact vectors, FUN_004A3B30 /
-      FUN_004A2D60, friction not included), > 30 N·s, relative speed > 5 m/s, impact vs scrape by the 0.6 / 0.7
-      cone; interim: the relative velocity is taken before the physics step. Evidence: the callback is slot +0x14 of the
-      vehicle's physics-instance class (vtable 0x6277C8), and contact resolution only accumulates impulses into the
-      bodies (FUN_0057A8F0 → +0xF0 / +0xFC from the resolver FUN_004F44C8) that the body step FUN_00579870 applies
-      later, so a callback between resolution and integration reads pre-impulse velocity; the world update that
-      orders the instance callbacks against the body step is not found yet (the step FUN_00579870 is reached only
-      through body vtable slot +0x10 (0x6352D0, 0x635328; FUN_0057D870 at 0x6353B0 wraps it), and the collision
-      module's +0x20C0 / +0x20C4 readers (0x4A1AF8.., 0x42AD24..0x42E9E0) lead to the manager at DAT_0070E574,
-      not to the dispatch), and the callback's other branches (damage, speech, rumble, sparks) are not
-      ported
+      contact, surface sound id and SndFx). Resolved 2026-12-07: (1) the burnout amount (car +0x150, the ported
+      start-line and burnout steps, GU-17) now reaches the tyre model (audWheel +0x50) for the player and the
+      opponents. (2) The fluid flag (buoyancy car +0x0C bit 0) is set by the world contact handler FUN_001BB508 (the
+      only caller of the buoyancy vt+0x18, at 0x1BB5AC): when the pair's first contact material has `depth` ≥ 1
+      (FUN_001BBB20; of the 29 physicslib surfaces only `death`, on 580 city polygons) and the car is not yet in
+      fluid, the level = the contacts' mean point (FUN_004A3168); it is cleared by the buoyancy vt+0x10 in the wreck
+      recovery (owner update FUN_002C35F8, 0x2C3B94). Ported: `Car::fluid_contacts` / `Car::in_fluid`, and the tyre
+      surface sound forces id 6 while it is set. The handler's other effects (the wreck it forces, the HUD message
+      and sound) are damage behaviour, moved to F-17. (3) The collision sound's velocities: the world step
+      FUN_004F2630 (world DAT_0070E518, class 0x6348C8) runs per substep FUN_004E9820 (instance pre-updates),
+      FUN_004E9B50 (collision: pairs built in its 0x2170-byte stack context, resolved by FUN_004EACC0, which
+      accumulates impulses and calls each side's handler vt+0x4C through FUN_004F2440; FUN_005BDCB8 forwards it to the
+      listener's +0x14, the car's FUN_0041C420 → FUN_002D2CC8) and only then FUN_004F24E8 (each instance's body step
+      +0x10, integration). So the callback reads the velocities before the step's integration, as the port does
+      (relative velocity before the Rapier step, impulses after it). The audImpact fade scale +0x34 is 0 (only the
+      constructor writes it, 0x44E108), as ported. (4) The callback's other branches belong to their items: damage
+      F-17 (ported in `Car::collide`), crew speech A-07, rumble I-04, sparks R-18.
 - [ ] GU-05 Music: songs now come from the default channel's cruise playlist (`sd.play`, 113 songs) with the game's
       pick rule and the Music group level from `volumegroup.mix` (0.64). The engine's mixer master is now 1.0 (GU-13: the SPU2 masters are
       at full scale). The game's options are SFX / Voice / Music / Player Vehicle floats 0..1 at
@@ -961,7 +956,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       (pack root +0xA0) are ported (`Health`, `Car::collide`, damage.md "Collision damage") and dent the player car's
       zones from its contacts (GU-51). The wreck is ported (`Car::wreck` / `Car::update_wreck`: entry past FatalBlow
       at MaxDamage, the forced brake and steering, DamageOutDelay in real time, then repair and righting in place;
-      the fluid check is skipped, the port has no fluid). Open: the zone texture copy (needs R-11), detachable
+      the fluid check is skipped, the port has no fluid). Open: the `death`-surface handler FUN_001BB508 beyond its
+      fluid flag (GU-04; damage.md "Death surfaces": the forced wreck through FUN_002D41E8 with (0, 1e8, 0), the
+      HUD splash 10 and sound, the in-fluid recovery path FUN_003460A0 / FUN_0025D978); the zone texture copy (needs R-11), detachable
       parts, the wreck's stat records (X-13) and its rider throw (bikes, F-19), the wipeout (two-wheelers) and explosion paths, dents for cars other than the player's (only the player car's model takes the dent
       table, an instance flag); the `huddamage` damage meter is ported, hud.md "Damage meter")
 - [ ] F-18 All aftermarket parts (`mscp_*` engine kits, bumpers, skirts, spoilers, hoods, exhausts, mirrors...)

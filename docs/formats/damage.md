@@ -37,6 +37,16 @@ taken into car space (the inverse of the car matrix, FUN_00240B20) and every zon
 The dent amount starts as `after − before`; for a zone whose dent is below `after` it becomes
 `(after − dent) × (after < 0.5 ? 0.5 : after)`, and that value carries over to the next zones and points.
 
+**Death surfaces** (FUN_001BB508, a world contact handler, vtable entry 0x623DEC): when the pair's first contact
+material (FUN_004DCD90(pair, 0, 1)) has `depth` +0x40 ≥ 1 (FUN_001BBB20; only `death.physicst`) and the other side is
+a vehicle (type 8) whose buoyancy (car +0x0C) is not in fluid: the level (+0x10) = the contacts' mean point
+(FUN_004A3168, its y), the buoyancy vt+0x18 sets the fluid flag; then, unless the car's player is a remote one, for
+one local offline player outside a pending race-over the HUD shows splash 10 with `Rust_Mod_Applied` (race types
+0 / 1 / 3) or `hud_you_lose` and a HUD sound plays; FUN_0025FA30(car, 1, 0); FUN_002D2888(damage, 0xFF); the damage
+object's vt+0x18(1e7) and FUN_002D41E8(damage, …, impulse (0, 1e8, 0), pair, 1, 1, −1), a wrecking blow; then,
+unless the app's +8 flag or the AI flag +0x5E is set, a rumble (FUN_0045AB80, 200) or the owner +0x14 vt+0x24(3).
+The wreck recovery skips the righting while in fluid (above). Only the fluid flag is ported (GU-04).
+
 **Collision damage** (FUN_002D41E8, the damage object's response; the car's object has vtable 0x631658 over the
 base 0x6277C8, slot +0x0C the contact callback FUN_002D2CC8). The limits are the pack's **vehDamage** tune (root
 +0xA0, tag 0x7A1AB8; registration 0x2D4FA8): +0x0C MaxDamage, +0x10 MedDamage, +0x14 ImpactThreshold, +0x18

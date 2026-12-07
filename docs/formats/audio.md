@@ -348,6 +348,9 @@ The player's voices use the "Player Car Impact" group (0.84). Runtime vtable 0x6
   - After scraping stops, the loop fades by 0.1 per frame (volume = fade × the +0x34 scale) and stops at ≤ 0.3.
     +0x34 is only written by the constructor (0 at 0x44E108; no vtable setter), so the fade is silent.
 - Explosion voice: 15 m / 50 m. Scrape voice: default distances. No Doppler on collision voices.
+- When it runs: inside the world step's collision phase, after the pair's resolution and before integration
+  (port-checklist GU-04: FUN_004F2630 → FUN_004E9B50 → FUN_004EACC0 → FUN_004F2440 → vt+0x4C → FUN_005BDCB8 →
+  listener +0x14).
 - Who calls Hit: the vehicle's contact callback FUN_002D2CC8 (vtable slot 0x6277DC; it returns at once when the
   damage +0x24 has reached its maximum) sums the contact vectors of the collision record (FUN_004A3B30 →
   FUN_004A2D60: each contact's stored impulse +0x54, or its value × dt when the contact's +0x50 flag is set, signed

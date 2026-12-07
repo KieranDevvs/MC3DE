@@ -2473,6 +2473,10 @@ impl Game {
                 o.impacts.extend(hits);
             }
             car.collide(world, v_before);
+            car.fluid_contacts(world);
+            for o in &mut self.opponents {
+                o.car.fluid_contacts(world);
+            }
             lap(2, &mut self.profile);
             self.accumulator -= PHYSICS_DT;
             if let Some(chase) = &mut self.chase {
@@ -3889,7 +3893,7 @@ impl App {
                     let right = forward.cross(Vec3::Y).normalize_or_zero();
                     let pan_origin = listener - forward * 2.0;
                     let listener = listener + forward;
-                    Some(sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance: listener.distance(car_pos), listener_pan: sound::listener_pan(pan_origin, listener, right, car_pos), drive: c.sound_drive(), wheels: c.sound_wheels(), horn: self.last_controls.horn, hydraulics: c.hydraulics.as_ref().filter(|h| h.usable).map(|h| (h.active(), h.moving, h.dir)), air_ride: c.air_ride.as_ref().filter(|a| a.usable).map(|a| (a.on || a.moving.iter().any(|&m| m), a.moving, a.dir)), impacts: std::mem::take(&mut self.game.impacts), backfire_fired: self.game.exhaust.as_mut().is_some_and(|fx| std::mem::take(&mut fx.fired)), boost_fired: c.boost_fired.take(), ability: self.game.ability.as_ref().map(|g| (g.kind as u8, g.state == 3 && (g.kind == ability::Kind::Zone || 0.0 < g.value))) })
+                    Some(sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance: listener.distance(car_pos), listener_pan: sound::listener_pan(pan_origin, listener, right, car_pos), drive: c.sound_drive(), wheels: c.sound_wheels(), in_fluid: c.in_fluid, burnout: c.arcade.as_ref().map_or(0.0, |a| a.burnout), horn: self.last_controls.horn, hydraulics: c.hydraulics.as_ref().filter(|h| h.usable).map(|h| (h.active(), h.moving, h.dir)), air_ride: c.air_ride.as_ref().filter(|a| a.usable).map(|a| (a.on || a.moving.iter().any(|&m| m), a.moving, a.dir)), impacts: std::mem::take(&mut self.game.impacts), backfire_fired: self.game.exhaust.as_mut().is_some_and(|fx| std::mem::take(&mut fx.fired)), boost_fired: c.boost_fired.take(), ability: self.game.ability.as_ref().map(|g| (g.kind as u8, g.state == 3 && (g.kind == ability::Kind::Zone || 0.0 < g.value))) })
                 }
                 _ => None,
             };
@@ -3944,6 +3948,8 @@ impl App {
                             listener_pan: sound::listener_pan(pan_origin, hear, right, p),
                             drive: o.car.sound_drive(),
                             wheels: o.car.sound_wheels(),
+                            burnout: o.car.arcade.as_ref().map_or(0.0, |a| a.burnout),
+                            in_fluid: o.car.in_fluid,
                             impacts: std::mem::take(&mut o.impacts),
                             siren: o.cop_ai.as_ref().is_some_and(|a| a.siren()),
                         }
