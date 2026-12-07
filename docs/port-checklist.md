@@ -830,8 +830,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       sprites; `glow::push`). The sources queue in the game's order (traffic latest
       started first, props, cars in their build order reversed, markers; glow.md "FUN_00251AA8 in detail").
       The view depth is |z| as the game's (FUN_0039C5C0's w row, made absolute); moved props follow their bodies and
-      are re-filed (FUN_0038CEF0 → FUN_0038EF00, `PropGlows::follow`). Interim: race props (`.rac` bangers through
-      FUN_0038D4E8; lit types: the flares, sawhorses, trailer ramps and flatbed) wait for W-04's bangers; the follow
+      are re-filed (FUN_0038CEF0 → FUN_0038EF00, `PropGlows::follow`). Race props are filed and collected like the library's
+      (`PropGlows::add`). Interim: the follow
       runs before the view's collection on the last one's props (FUN_0038CEF0's caller near 0x392188 not placed in the
       frame); a cell row past the library's last stored cell counts as outside the grid (city manager +0x270, the
       row count, not traced).
@@ -2088,7 +2088,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       instance follows the body. Open:
       - the break effects past a prop's speed threshold (FUN_003889D0: types with +0x4C play the break effects past
         (type +0x38 / +0x48) +0x0C; sub-part impulses for +0x4D in 9–12 / 23–26);
-      - the race bangers from `.rac`;
+      - the race bangers from `.rac`: placed and drawn (race.md "Race props", `Game::load_bangers`, the tool's
+        `props/<pack>.glb` exports), lit ones glow; open: the five names that are city library types, their physics
+        (vt+0x50 level entry as inactive objects), their lights in the light grid (FUN_00259608);
       - the garage libraries (`_garage_props`: they load with `:props` (Atlanta: 12 class-1 parts, the garage
         interior beside the garage door); drawing them belongs with the garage scene, C-01);
       - the 9 single-prop packs without a mesh (`a_prop_race_cone_01x` names `a_prop_cone`, which no other file

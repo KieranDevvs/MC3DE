@@ -897,6 +897,19 @@ setup.SetAction(r =>
     // Race markers (X-12): the models FUN_003C9758 loads for the checkpoints, the CTF flag and the opponent icon.
     foreach (var fx in new[] { "checkpoint_arrow", "ctf_flag", "fx_opponent_icon", "checkpoint_flare", "checkpoint_flaretop", "checkpoint_flare_short" })
         rc |= Gltf($"fx/{fx}/{fx}.type", Path.Combine(outDir.FullName, fx + ".glb"));
+    // Race props (W-04, race.md "Race props"): every non-library prop pack (`<city>_<time>_<weather>_<name>.pck`: the
+    // autocross layout packs and the single-prop packs the `.rac` bangers name) as props/<pack>.glb, each type a part
+    // named `<type>@0x<mesh>`. The few packs without a mesh are reported and skipped.
+    List<string> propPacks;
+    using (var assets = GameArchive.Open(assetsDat))
+        propPacks = assets.Entries.Select(e => e.Name)
+            .Where(n => n.StartsWith("resources/prop/", StringComparison.OrdinalIgnoreCase) && n.EndsWith(".pck", StringComparison.OrdinalIgnoreCase) && !n.EndsWith("_props.pck", StringComparison.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase).Order().ToList();
+    Directory.CreateDirectory(Path.Combine(outDir.FullName, "props"));
+    int propFailures = 0;
+    foreach (var pack in propPacks)
+        if (Gltf($"{pack}:prop", Path.Combine(outDir.FullName, "props", Path.GetFileNameWithoutExtension(pack).ToLowerInvariant() + ".glb")) != 0) propFailures++;
+    if (propFailures > 0) Console.WriteLine($"{propFailures} of {propPacks.Count} prop packs exported nothing (no mesh)");
     // The HUD's 3D arrows (hud.md "3D arrow", FUN_0029C040): the Middle and Classic models.
     foreach (var m in new[] { "hud_arrow_04x_h", "hud_arrow_classic_04x_h" })
         rc |= Gltf($"model/{m}.mod", Path.Combine(outDir.FullName, m + ".glb"));

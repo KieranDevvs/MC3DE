@@ -927,6 +927,9 @@ struct Game {
     marker_style: markers::Style,
     marker_parts: Vec<markers::Part>,
     marker_models: Vec<(Scene, Option<ModelId>)>,
+    /// The race's props (`numBangers`, W-04) and their models per pack (`<scene>/props/<stem>_<pack>.glb`), placed.
+    race_bangers: Vec<mc3_assets::race::Banger>,
+    banger_models: Vec<(Scene, Option<ModelId>)>,
     /// The HUD's 3D arrow (hud.md "3D arrow"): its tune, model and the model's matrix this frame (None: not drawn).
     hud_arrow: Option<(hud::ArrowTune, Scene, Option<ModelId>)>,
     hud_arrow_matrix: Option<glam::Mat4>,
@@ -1099,6 +1102,8 @@ impl Game {
             marker_style: markers::Style::default(),
             marker_parts: Vec::new(),
             marker_models: Vec::new(),
+            race_bangers: Vec::new(),
+            banger_models: Vec::new(),
             hud_arrow: None,
             hud_arrow_matrix: None,
             hud_paused: false,
@@ -1311,6 +1316,7 @@ impl Game {
             }
             game.traffic_lamps = game.traffic.iter().flat_map(|t| &t.models).map(|m| glow::TrafficLamps::new(&m.scene.exhaust)).collect();
             game.reflectors = game.load_reflectors(&city).map(|(f, s)| (f, s, None));
+            game.race_bangers = race.as_ref().map(|r| r.bangers.clone()).unwrap_or_default();
             game.load_debris(&city, &time, &weather);
         }
         // The play state's enter FUN_001A5700 first starts the replay recorder, which reseeds the simulation stream
@@ -1728,10 +1734,76 @@ impl Game {
         for (scene, id) in &mut self.marker_models {
             *id = Some(renderer.add_model(device, queue, scene));
         }
+        self.upload_bangers(renderer, device, queue);
         if let Some((_, scene, id)) = &mut self.hud_arrow {
             let m = renderer.add_model(device, queue, scene);
             renderer.set_overlay(m, true);
             *id = Some(m);
+        }
+    }
+
+    fn upload_bangers(&mut self, renderer: &mut Renderer, device: &wgpu::Device, queue: &wgpu::Queue) {
+        for (scene, id) in &mut self.banger_models {
+            if id.is_none() {
+                *id = Some(renderer.add_model(device, queue, scene));
+            }
+        }
+    }
+
+    /// The race props (FUN_003D6240 → FUN_00392068 → FUN_003939B0): each `.rac` banger's type from its pack (the
+    /// race's layout pack or its own; `Banger::pack`) at its matrix (`Banger::rows`), drawn from the pack's model
+    /// (`<scene>/props/<stem>_<pack>.glb`, part `<type>@…`), and, when lit, filed into the prop manager's cell lists
+    /// (the level entry vt+0x50 → FUN_00388318 → FUN_0038D608: FUN_0038D0A8, enabled) for its glows. Types only in
+    /// the city library (`d_prop_fwy_trailer_01x`, …) are not placed yet (W-04); nor are the props' physics.
+    fn load_bangers(&mut self, assets: &std::path::Path, stem: &str) {
+        self.banger_models.clear();
+        let mut packs: Vec<(String, Vec<usize>)> = Vec::new();
+        for (k, b) in self.race_bangers.iter().enumerate() {
+            let Some(pack) = b.pack() else {
+                log::warn!("race prop {}: a city library type, not placed (W-04)", b.name);
+                continue;
+            };
+            match packs.iter_mut().find(|(p, _)| p.eq_ignore_ascii_case(&pack)) {
+                Some((_, list)) => list.push(k),
+                None => packs.push((pack, vec![k])),
+            }
+        }
+        let split = !self.local_controls.is_empty();
+        let mut rand = crate::sound::GameRand::shared();
+        for (pack, list) in packs {
+            let file = format!("{stem}_{pack}").to_ascii_lowercase();
+            let scene = match Scene::load(self.scene_dir.join("props").join(format!("{file}.glb"))) {
+                Ok(s) => s,
+                Err(e) => {
+                    log::warn!("race props {file}: {e:#}");
+                    continue;
+                }
+            };
+            let types = mc3_assets::overlay::read(assets.join("resources").join("prop").join(format!("{file}.pck")))
+                .ok()
+                .and_then(|b| mc3_assets::prop::PropType::all(&b).map_err(|e| log::warn!("race props {file}: {e:#}")).ok())
+                .unwrap_or_default();
+            let mut placed = scene.clone();
+            placed.instances.clear();
+            for k in list {
+                let b = &self.race_bangers[k];
+                let rows = b.rows();
+                let m = glam::Mat4::from_cols(rows[0].extend(0.0), rows[1].extend(0.0), rows[2].extend(0.0), rows[3].extend(1.0));
+                let prefix = format!("{}@", b.name.to_ascii_lowercase());
+                let parts: Vec<_> = scene.instances.iter().filter(|i| i.name.to_ascii_lowercase().starts_with(&prefix)).collect();
+                if parts.is_empty() {
+                    log::warn!("race prop {}: no mesh in {file}", b.name);
+                }
+                placed.instances.extend(parts.into_iter().map(|i| mc3_assets::Instance { transform: m * i.transform, ..i.clone() }));
+                if let (Some(t), Some((pg, _))) = (types.iter().find(|t| t.name.eq_ignore_ascii_case(&b.name)), &mut self.prop_glows)
+                    && !t.lights.is_empty()
+                {
+                    pg.add(t.placed(rows, u32::MAX, k as u32, || rand.next()), split);
+                }
+            }
+            if !placed.instances.is_empty() {
+                self.banger_models.push((placed, None));
+            }
         }
     }
 
@@ -1792,6 +1864,7 @@ impl Game {
             .map(|par| propglow::Params { flare_size: par.f32("flare_size", 1.0), glow_size: par.f32("light_glow_size", 1.0) });
         let grid = propglow::Grid::of_city(city);
         self.prop_glows = lit.zip(glow_par).zip(grid).map(|((lib, par), grid)| (propglow::PropGlows::new(lib, grid), par));
+        self.load_bangers(&assets, &stem);
         self.rig_params = Tune::load(assets.join("tune").join(format!("{stem}.parfileio"))).ok().map(|par| {
             (
                 lightrig::RigParams {
@@ -1984,7 +2057,13 @@ impl Game {
             self.reflectors = self.load_reflectors(city).map(|(f, s)| (f, s, None));
             self.upload_reflectors(renderer, device, queue);
         }
+        for (_, id) in &self.banger_models {
+            if let Some(id) = id {
+                renderer.set_visible(*id, false);
+            }
+        }
         self.load_debris(city, time, weather);
+        self.upload_bangers(renderer, device, queue);
         self.load_props();
         log::info!("switched to {stem} ({:.1}s)", t.elapsed().as_secs_f32());
         Ok(())

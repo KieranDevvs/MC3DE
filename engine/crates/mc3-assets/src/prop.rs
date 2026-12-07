@@ -39,10 +39,37 @@ pub struct LightDef {
     pub flags: u8,
 }
 
+/// A prop type: its name (+0x08), its light definitions (count +0x97, array +0xB0), its bounding sphere (centre
+/// +0xA4, radius +0xA0), its draw distance (+0x9C) and its kind byte +0x4D (the instance class FUN_00392D48 builds
+/// for it at run time; FUN_0038CEF0 skips 15..29).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PropType {
     pub name: String,
     pub lights: Vec<LightDef>,
+    pub centre: Vec3,
+    pub radius: f32,
+    pub draw_distance: f32,
+    pub kind: u8,
+}
+
+impl PropType {
+    /// A run-time instance of this type at `rows` (x, y, z, origin), as the race props are made (FUN_00392D48, init
+    /// vt+0x34 → FUN_0038D4E8 → vt+0x64 FUN_0038F510): each light from its definition (FUN_00259938: flags 5, plus
+    /// bit 1 when the shared rand DAT_006D5558 % 50 is 0, `rand` called once per light; placed by FUN_00259A10), and
+    /// enabled (FUN_0038D608 from the level entry vt+0x50). Not in any cell yet (`cell` −1).
+    pub fn placed(&self, rows: [Vec3; 4], class: u32, index: u32, mut rand: impl FnMut() -> u32) -> LitProp {
+        let [x, y, z, o] = rows;
+        let lights = self
+            .lights
+            .iter()
+            .map(|d| {
+                let flags = if rand() % 50 == 0 { 7 } else { 5 };
+                let (p, v) = (d.position, d.direction);
+                PlacedLight { position: x * p.x + y * p.y + z * p.z + o, direction: x * v.x + y * v.y + z * v.z, cell: -1, flags, def: *d }
+            })
+            .collect();
+        LitProp { placement: Placement::Fixed(rows), class, index, kind: self.kind, cell: -1, centre: self.centre, radius: self.radius, draw_distance: self.draw_distance, enabled: true, lights }
+    }
 }
 
 struct Image<'a> {
@@ -78,10 +105,32 @@ impl Image<'_> {
 }
 
 impl PropType {
+    /// A single-prop pack (root word 0x80 → the type).
     pub fn parse(data: &[u8]) -> Result<PropType> {
         let base = u32::from_le_bytes(data.get(..4).context("pack too short")?.try_into().unwrap());
         let img = Image { data, base };
-        let t = img.at(img.u32(0x80)?)?;
+        prop_type(&img, img.at(img.u32(0x80)?)?)
+    }
+
+    /// Every type of a prop pack: a race layout pack (u16 count = capacity at 0x84, 0x80 → an array of type
+    /// pointers; ModelLoader.LoadProp) or a single-prop pack.
+    pub fn all(data: &[u8]) -> Result<Vec<PropType>> {
+        let base = u32::from_le_bytes(data.get(..4).context("pack too short")?.try_into().unwrap());
+        let img = Image { data, base };
+        let half = |o: usize| -> Result<u16> { Ok(u16::from_le_bytes(data.get(o..o + 2).context("pack too short")?.try_into().unwrap())) };
+        let (count, capacity) = (half(0x84)?, half(0x86)?);
+        if 0 < count && count == capacity && count < 256 {
+            let array = img.at(img.u32(0x80)?)?;
+            (0..count as usize).map(|i| prop_type(&img, img.at(img.u32(array + 4 * i)?)?)).collect()
+        } else {
+            Ok(vec![PropType::parse(data)?])
+        }
+    }
+}
+
+fn prop_type(img: &Image, t: usize) -> Result<PropType> {
+    let data = img.data;
+    {
         let name_at = img.at(img.u32(t + 0x08)?)?;
         let name: String = data[name_at..].iter().take_while(|&&c| c != 0).map(|&c| c as char).collect();
         let count = img.byte(t + 0x97)? as i8;
@@ -93,7 +142,7 @@ impl PropType {
                 lights.push(light_def(&img, d)?);
             }
         }
-        Ok(PropType { name, lights })
+        Ok(PropType { name, lights, centre: img.vec3(t + 0xA4)?, radius: img.f32(t + 0xA0)?, draw_distance: img.f32(t + 0x9C)?, kind: img.byte(t + 0x4D)? })
     }
 }
 
@@ -413,6 +462,25 @@ mod tests {
             }
         }
         assert!(seen.iter().all(|&n| n == 1), "{} props in no list or twice", seen.iter().filter(|&&n| n != 1).count());
+    }
+
+    /// Against the extracted data when present: a race layout pack's types (13 in the uptown autocross) and a lit
+    /// race prop (the flare, one light) placed through a matrix.
+    #[test]
+    fn race_prop_packs() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/prop");
+        let Ok(d) = crate::overlay::read(dir.join("atlanta_midnight_clear_a_prop_autox_easy_uptown_r01.pck")) else { return };
+        let types = PropType::all(&d).unwrap();
+        assert_eq!(types.len(), 13);
+        assert!(types.iter().any(|t| t.name == "a_prop_autox_easy_uptown_r01a_x"));
+        let flare = &PropType::all(&crate::overlay::read(dir.join("atlanta_midnight_clear_a_prop_race_flare_01x.pck")).unwrap()).unwrap()[0];
+        assert_eq!(flare.lights.len(), 1);
+        let rows = [Vec3::Z, Vec3::Y, -Vec3::X, Vec3::new(10.0, 0.0, 20.0)];
+        let p = flare.placed(rows, 0, 0, || 1);
+        let d = flare.lights[0];
+        assert_eq!(p.lights[0].flags, 5);
+        assert!(p.lights[0].position.distance(Vec3::new(10.0 - d.position.z, d.position.y, 20.0 + d.position.x)) < 1e-4);
+        assert!(p.enabled && p.cell == -1 && p.kind == flare.kind);
     }
 
     /// Against the extracted data when present (`out/assets`, git-ignored): every library reads without error.

@@ -62,6 +62,38 @@ fn parse_route(b: &Node) -> Route {
     route
 }
 
+/// A race prop ("banger"): its type name, position and direction (f1, f2 and the four strings are read and dropped).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Banger {
+    pub name: String,
+    pub position: Vec3,
+    pub direction: Vec3,
+}
+
+impl Banger {
+    /// FUN_003D6240's matrix: the identity turned by −atan2(dz, dx) about y (FUN_0023F0F8 → FUN_0023F7B8: x row
+    /// (cos a, 0, −sin a), z row (sin a, 0, cos a)), orthonormalised (FUN_002416B0), at the position. So the x row is
+    /// the horizontal direction.
+    pub fn rows(&self) -> [Vec3; 4] {
+        let a = -self.direction.z.atan2(self.direction.x);
+        let (s, c) = a.sin_cos();
+        [Vec3::new(c, 0.0, -s), Vec3::Y, Vec3::new(s, 0.0, c), self.position]
+    }
+
+    /// The pack holding the type (FUN_003939B0 / FUN_00393C80): a `prop_autox` name is in the race's layout pack,
+    /// the name less its last three characters (`…_r01a_x` → `…_r01`); a `prop_race` name not yet loaded is its own
+    /// pack; any other name must already be loaded (the city library's types; the game waits forever otherwise).
+    pub fn pack(&self) -> Option<String> {
+        if self.name.contains("prop_autox") {
+            Some(self.name[..self.name.len().saturating_sub(3)].to_string())
+        } else if self.name.contains("prop_race") {
+            Some(self.name.clone())
+        } else {
+            None
+        }
+    }
+}
+
 /// Reads the line / block structure (`;` starts a comment).
 pub fn parse_tree(text: &str) -> Result<Vec<Node>> {
     let mut stack: Vec<Vec<Node>> = vec![Vec::new()];
@@ -300,6 +332,8 @@ impl CameraNode {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Race {
+    /// `numBangers n` + n lines `<prop type> x y z dx dy dz f1 f2 "" "" "" ""` (FUN_003D6240, race +0x71C the count).
+    pub bangers: Vec<Banger>,
     pub race_type: String,
     pub laps: Option<i32>,
     /// `RaceStartTime` (race +0x668): each racer's starting time (+8) in timed races.
@@ -590,8 +624,17 @@ pub fn parse(text: &str) -> Result<Race> {
     let mut race = Race::default();
     // The trigger counts: the next n `Trigger` blocks go in that list (FUN_005A4790 reads exactly n).
     let mut pending: (bool, usize) = (false, 0);
+    let mut bangers = 0usize;
     for n in &tree {
+        if 0 < bangers {
+            bangers -= 1;
+            if let Some((position, direction)) = n.vec3s() {
+                race.bangers.push(Banger { name: n.key.clone(), position, direction });
+            }
+            continue;
+        }
         match n.key.to_ascii_lowercase().as_str() {
+            "numbangers" => bangers = n.floats().first().map_or(0, |&v| v.max(0.0) as usize),
             "numtriggers" | "numtimertriggers" => {
                 pending = (n.key.eq_ignore_ascii_case("NumTimerTriggers"), n.floats().first().map_or(0, |&v| v.max(0.0) as usize));
             }
@@ -855,6 +898,17 @@ Trigger
 
     #[test]
     fn controlled_trains() {
+        let r = parse("numBangers 2
+
+a_prop_autox_easy_uptown_r01a_x -416.014282	3.100362	-664.242432  1.000000	0.000000	0.000000  5.000000  0.000000  \"\" \"\" \"\" \"\" 
+t_prop_race_flare_01x 1 2 3  0 0 1  5 0 \"\" \"\" \"\" \"\"
+numOfLaps 2").unwrap();
+        assert_eq!(r.bangers.len(), 2);
+        assert_eq!(r.laps, Some(2));
+        assert_eq!(r.bangers[0].pack().as_deref(), Some("a_prop_autox_easy_uptown_r01"));
+        assert_eq!(r.bangers[1].pack().as_deref(), Some("t_prop_race_flare_01x"));
+        let [x, _, z, o] = r.bangers[1].rows();
+        assert!(x.distance(Vec3::Z) < 1e-6 && z.distance(-Vec3::X) < 1e-6 && o == Vec3::new(1.0, 2.0, 3.0));
         let r = parse("numControlledTrains 1 
 
 ControlledTrain 

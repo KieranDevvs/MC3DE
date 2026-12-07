@@ -187,6 +187,13 @@ impl PropGlows {
         list.insert(at, k);
     }
 
+    /// A prop made at run time (the race props): appended and filed (FUN_0038D608 → FUN_0038D0A8).
+    pub fn add(&mut self, p: LitProp, split: bool) {
+        self.rest.push(None);
+        self.lib.props.push(p);
+        self.refile(self.lib.props.len() - 1, split);
+    }
+
     /// FUN_0038CEF0: each prop collected last time, unless its type's +0x4D is 15..29, follows its current matrix
     /// (FUN_00387F18 → FUN_0038EF00: re-filed, then each light placed by FUN_00259A10). `moved` holds the physics
     /// props' transforms relative to their placements, by (class, index); props not in it keep their placement.

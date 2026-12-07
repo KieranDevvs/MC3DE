@@ -806,6 +806,25 @@ atl_ordered_easy_fourfifths_race01, 151 of the 184 records are in the world afte
 
 The names are prop types in the race's layout pack `resources/prop/<variant>_a_prop_autox_<…>_r01.pck`. Its root
 holds a u16 count / capacity at 0x84 and an array of type pointers at 0x80. Each type's mesh (type +0xB4) is local
-to the placement. `ModelLoader.LoadProp` exports the types; the meaning of f1 (5.0) and f2 (0) and of the strings
-is not traced.
+to the placement. `ModelLoader.LoadProp` exports the types.
+
+**Loading (FUN_003D6240, traced 2026-12-07).** The count goes to race +0x71C. The props are made only offline with
+the option byte DAT_00619D70 set (initialised data, 1) and no prop set yet (FUN_003928F8 +8; FUN_00392010 then makes
+one with room for the count), or in a network race of type 22. Per line: the name (64 bytes), the position, the
+direction; f1, f2 and the four strings are read and dropped. The matrix is the identity turned by −atan2(dz, dx)
+about y (FUN_0023F0F8 → FUN_0023F7B8: x row (cos a, 0, −sin a), y row (0, 1, 0), z row (sin a, 0, cos a)),
+orthonormalised (FUN_002416B0), at the position: the x row is the horizontal direction. A `prop_autox` name first
+loads the race's layout pack `$/resources/prop/<city>_<time>_<weather>_<name less its last 3 characters>`
+(FUN_00393C80). FUN_00392068 → FUN_003939B0 looks the type up among the loaded ones (FUN_00392928); a missing
+`prop_race` type loads its own pack `…_<name>` (FUN_00394788), any other missing name hangs (the five such names in
+the shipped races, `d_prop_fwy_trailer_01x`, `s_prop_fire_01x`, `s_prop_cone_01x`, `a_prop_flashing_barrier_01x`,
+`s_prop_flashing_sawhorse_01x`, are city library types). The instance's class is the type's +0x4D (FUN_00392D48's
+switch: 9 / 10 the inline-matrix props, …); vt+0x34 (FUN_00387A38 → FUN_0038D4E8: the type by name, +8 = flags,
+vt+0x64 FUN_0038F510 makes the light records from the type's definitions through the matrix (FUN_00259938: flags 5,
+| 2 when the shared rand % 50 is 0; FUN_00259608 adds each to the light grid), vt+0x54 the matrix); vt+0x38(0)
+(FUN_0038D588); then the parser calls vt+0x50 (FUN_00388318: FUN_0038D608 files it in the prop manager's cell lists
+and sets the enabled bit +8 bit 7, then the level entry as an inactive object, state 2). Ported
+(`mc3_assets::race::Banger`, `Game::load_bangers`): drawn from `<scene>/props/<stem>_<pack>.glb` (the tool exports
+every race prop pack) and, when lit, added to the prop glows; not yet: the library-type names, the props' physics,
+their lights in the light grid.
 
