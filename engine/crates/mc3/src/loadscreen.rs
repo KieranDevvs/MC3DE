@@ -86,9 +86,9 @@ pub struct RaceInfo<'a> {
 /// The string `_global` values FUN_001AB138 sets for mode `mode` in city `city` (the city record's +0 name), after
 /// `showMenus` 1 and before `system` / `lang` (set by the caller), in its order. The career values (`NameOfGarage`,
 /// `RewardType` …, `ClassClubName`) are the constructor's: empty, `RewardType` `none`, `CurrentEvent` /
-/// `NumberOfEvent` 1. `MyMoney` is the profile's money (FUN_003240B0's `$1,234,567`); the engine has no profile yet
-/// (S-01), so it is `money(0)` (GU-75).
-pub fn globals(strings: &Strings, mode: usize, city: &str, race: Option<&RaceInfo>) -> Vec<(&'static str, Global)> {
+/// `NumberOfEvent` 1. `MyMoney` is the profile's money +0xAC0 (FUN_003240B0's `$1,234,567`): the engine has no saved
+/// profile yet (S-01), so it is a new profile's, `start_money` (`career_start_money`).
+pub fn globals(strings: &Strings, mode: usize, city: &str, race: Option<&RaceInfo>, start_money: i32) -> Vec<(&'static str, Global)> {
     let text = |id: &str, size| Global::Str(field(strings.lookup(id).unwrap_or(""), size));
     let mut out = vec![
         ("City", text(city, 0x14)),
@@ -121,8 +121,16 @@ pub fn globals(strings: &Strings, mode: usize, city: &str, race: Option<&RaceInf
     for k in ["HookmanName", "TournamentName", "Class", "ClassClubName"] {
         out.push((k, Global::Str(String::new())));
     }
-    out.push(("MyMoney", Global::Str(money(0))));
+    out.push(("MyMoney", Global::Str(money(start_money))));
     out
+}
+
+/// A new profile's money: the profile constructor FUN_004C5B78 sets money +0xAC0 = 0 and `MoneyAtCareerStart` +0xAC4
+/// = 30000, loads `tune/progress/tune.knowledgebase` into it (FUN_0055F498 "tune" → FUN_004C96A8: `MoneyAtCareerStart`
+/// s32, 22000 on the disc), then the career reset FUN_004C6538 (also a new career, FUN_004BF768) copies +0xAC4 into
+/// +0xAC0.
+pub fn career_start_money(tune_dir: &std::path::Path) -> i32 {
+    mc3_assets::tune::Tune::load(tune_dir.join("progress").join("tune.knowledgebase")).map_or(30000, |t| t.i32("MoneyAtCareerStart", 30000))
 }
 
 /// FUN_003240B0: `$` and the amount with `,` between thousands. The middle group's padding tests the low group
@@ -169,6 +177,15 @@ mod tests {
         assert_eq!(racetype_key(7, 1), Some("HM_Ordered"));
         assert_eq!(racetype_key(7, 0), Some("HM_Circuit"));
         assert_eq!(racetype_key(2, 1), None);
+    }
+
+    #[test]
+    fn a_new_profile_starts_with_the_knowledgebase_money() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune");
+        if dir.join("progress").join("tune.knowledgebase").exists() {
+            assert_eq!(career_start_money(&dir), 22000);
+        }
+        assert_eq!(career_start_money(std::path::Path::new("no/such/dir")), 30000);
     }
 
     #[test]

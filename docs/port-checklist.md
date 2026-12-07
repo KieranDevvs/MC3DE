@@ -820,10 +820,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_0052A3F8) and the race frame's start FUN_0052D708 is always called with 0 (no whole-frame clear), so the
       game leaves the quarter as the display buffer held it. The port clears a split target black and fills each
       view's rectangle with its own clear colour (`Renderer::render_views`); camera.md "Split-screen viewports")
-- [ ] GU-75 Loading screen `MyMoney` (`loadscreen.rs`, U-08): FUN_001AB138 formats the profile's money
+- [x] GU-75 Loading screen `MyMoney` (`loadscreen.rs`, U-08): FUN_001AB138 formats the profile's money
       (DAT_00619E00 +0x0C → +0xAC0) with FUN_003240B0 (`$%d`, `$%d,%03d`, `$%d,%03d,%03d`), and every loading movie
-      reads it. The engine has no profile yet (S-01), so it sets the formatting of 0, `$0`. A new profile's starting
-      money is not traced. Replace this once the profile exists.
+      reads it. Resolved 2026-12-07: a new profile's money is traced. The constructor FUN_004C5B78 zeroes +0xAC0, sets
+      `MoneyAtCareerStart` +0xAC4 = 30000, loads `tune/progress/tune.knowledgebase` (FUN_0055F498 "tune" →
+      FUN_004C96A8; 22000 on the disc), and its career reset FUN_004C6538 (also run for a new career by FUN_004BF768)
+      copies +0xAC4 into +0xAC0. The engine, without a saved profile (S-01), shows that new profile's `$22,000`
+      (`loadscreen::career_start_money`).
 - [ ] GU-77 Prop light glows' collection (`propglow.rs`, R-15): the cell walk, the cell lists (pre-built in the
       library's prop manager, `mc3_assets::prop::Library`) and the 512-prop cap are ported (2026-12-07, glow.md
       "Prop light glows"), and the glow queue's per-view caps (350 / the local player count entries, 500 far

@@ -156,7 +156,8 @@ All `type: a` tunes (tune.md); fields with their registration function and offse
 - `tune.rewards` (`rewards`, FUN_004CFBF8): `DefaultRangeModifier` vec2 +0x40, `OneShotRangeModifier` vec2 +0x48,
   `ReductionPer100COLower` +0x160, `ReductionForHalvedDifficulty` +0x164, `ReductionCapForLowerDifficulty` +0x168,
   `MoneyMultiplierForRank_<n>` f32 per rank.
-- `tune.knowledgebase` (`knowledgebase`, FUN_004C96A8): `MoneyAtCareerStart` s32 +0xAC4 (22000), `NumTokyoRaces`
+- `tune.knowledgebase` (`knowledgebase`, FUN_004C96A8): `MoneyAtCareerStart` s32 +0xAC4 (22000; the profile object's own field, beside the money +0xAC0: the constructor
+  FUN_004C5B78 defaults it to 30000, loads this file, and its reset FUN_004C6538 copies it into the money), `NumTokyoRaces`
   s32 +0xC94 (34).
 
 ## Block files

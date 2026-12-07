@@ -124,7 +124,7 @@ Laps come from the `.loc` entry's `NumLaps` (+0x10). DAT_00619D84 overrides them
 state loads `mcloadstrings` alongside the usual tables. Its 600 ids shared with them read the same.
 
 The engine (`loadscreen.rs`, `Loading::start`) plays the arcade movie for a `--race` load and the generic one for
-Restart / Next Race. It sets every value above. `MyMoney` is `$0` for now: there is no profile yet (GU-75).
+Restart / Next Race. It sets every value above. `MyMoney` is a new profile's money for now, `$22,000` (`MoneyAtCareerStart`; no saved profile yet, S-01).
 
 ## Pause
 

@@ -79,6 +79,10 @@ impl Tune {
         self.get(key).and_then(|v| v.first()).and_then(|s| s.parse().ok()).unwrap_or(default)
     }
 
+    pub fn i32(&self, key: &str, default: i32) -> i32 {
+        self.get(key).and_then(|v| v.first()).and_then(|s| s.parse().ok()).unwrap_or(default)
+    }
+
     pub fn vec3(&self, key: &str, default: Vec3) -> Vec3 {
         match self.get(key) {
             Some([x, y, z, ..]) => Vec3::new(x.parse().unwrap_or(default.x), y.parse().unwrap_or(default.y), z.parse().unwrap_or(default.z)),

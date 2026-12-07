@@ -4826,7 +4826,7 @@ impl Loading {
             log::info!("loading screen {name}");
             p.set_global("showMenus", flash::Value::Int(1));
             if let Some(strings) = &strings {
-                for (k, v) in loadscreen::globals(strings, mode, &city, if mode == loadscreen::ARCADE { info.as_ref() } else { None }) {
+                for (k, v) in loadscreen::globals(strings, mode, &city, if mode == loadscreen::ARCADE { info.as_ref() } else { None }, loadscreen::career_start_money(&tune)) {
                     p.set_global(k, match v {
                         loadscreen::Global::Str(s) => flash::Value::Str(s.into()),
                         loadscreen::Global::Int(i) => flash::Value::Int(i),
