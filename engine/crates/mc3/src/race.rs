@@ -377,9 +377,37 @@ impl RaceProgress {
     /// event 0xD at every 5 s boundary (the countdown voice) is not modelled.
     /// FUN_003F5870 (race vtable slot, per racer): the distance left to the finish. Recomputed when the next
     /// checkpoint changed or the value is negative: ordered races sum the checkpoint legs from the next one to the
-    /// last (FUN_003F5AA8, x / z); unordered races use FUN_003F5B58 (not traced: 0, GU-54); others 0; plus
+    /// last (FUN_003F5AA8, x / z); unordered races FUN_003F5B58 (`unordered_tour`); others 0; plus
     /// max(laps left − 1, 0) · the lap length (race +0x12CC, `lap_length`). A finished racer with a next checkpoint
     /// reads 0. Then remaining = that + √(distance² to the next).
+    /// FUN_003F5B58, the unordered races' distance: the checkpoints not passed (bits +0x48; the second set +0x50 is
+    /// written only in network play, FUN_003F3CD0) among 0..=n−2 (0..=n−1 when the next is the last). None → 0; one,
+    /// when it is the last → 0. From the next checkpoint (taken out of the list) a greedy tour: n−1 times the nearest
+    /// remaining one by x / z distance² (strictly below, from FLT_MAX), summing the x / z leg lengths; then, unless
+    /// the next is the last, the leg from the tour's last point to the last checkpoint.
+    pub fn unordered_tour(&self) -> f32 {
+        match self.racer.next {
+            Some(next) => tour(&self.checkpoints, next, self.racer.bits),
+            None => 0.0,
+        }
+    }
+
+    /// The lap length (race +0x12CC), set by the checkpoint class's set-up FUN_003F3220 (which every class built on
+    /// it calls) for a fresh racer at checkpoint 0 (FUN_003D1690 / FUN_003D1720, next = 0): FUN_004B9ED0's types
+    /// (7, 8, 9, 19, 21, 22) the ordered leg sum FUN_003F5AA8 from checkpoint 0 to the last; FUN_004B9F08's (4..6) the
+    /// unordered tour FUN_003F5B58 with nothing passed; others 0.
+    pub fn lap_length(&self) -> f32 {
+        let c = &self.checkpoints;
+        let leg = |a: Vec3, b: Vec3| ((a.x - b.x).powi(2) + (a.z - b.z).powi(2)).sqrt();
+        if matches!(self.race_type, 7 | 8 | 9 | 19 | 21 | 22) {
+            c.windows(2).map(|w| leg(w[0].position, w[1].position)).sum()
+        } else if self.unordered() && !c.is_empty() {
+            tour(c, 0, 0)
+        } else {
+            0.0
+        }
+    }
+
     pub fn update_remaining(&mut self, lap_length: f32) -> f32 {
         if self.racer.finished.is_some() && self.racer.next.is_some() {
             self.to_finish = 0.0;
@@ -387,7 +415,9 @@ impl RaceProgress {
             return 0.0;
         }
         if self.remaining_for != Some(self.racer.next) || self.remaining < 0.0 {
-            let base = if self.ordered() {
+            let base = if self.unordered() {
+                self.unordered_tour()
+            } else if self.ordered() {
                 let n = self.checkpoints.len();
                 let from = self.racer.next.unwrap_or(n);
                 (from..n.saturating_sub(1))
@@ -539,6 +569,49 @@ impl RaceProgress {
     }
 }
 
+/// FUN_003F5B58's tour from checkpoint `next` with the passed `bits` (see `RaceProgress::unordered_tour`).
+fn tour(checkpoints: &[Checkpoint], next: usize, bits: u64) -> f32 {
+    let count = checkpoints.len();
+    if count == 0 {
+        return 0.0;
+    }
+    let last = count - 1;
+    let next_is_last = next == last;
+    let upto = if next_is_last { last as isize } else { last as isize - 1 };
+    let mut list: Vec<usize> = (0..=upto.max(-1)).filter_map(|k| usize::try_from(k).ok()).filter(|&k| bits & (1 << k) == 0).collect();
+    let n = list.len();
+    if n == 0 || (n == 1 && next_is_last) {
+        return 0.0;
+    }
+    let at = |k: usize| checkpoints[k].position;
+    let mut path = vec![at(next)];
+    if let Some(i) = list.iter().position(|&k| k == next) {
+        list.swap_remove(i);
+    }
+    for _ in 0..n - 1 {
+        let from = *path.last().expect("path starts with the next checkpoint");
+        let mut best = f32::MAX;
+        let mut pick = None;
+        for (i, &k) in list.iter().enumerate() {
+            let p = at(k);
+            let d = (from.x - p.x).powi(2) + (from.z - p.z).powi(2);
+            if d < best {
+                best = d;
+                pick = Some(i);
+            }
+        }
+        let Some(i) = pick else { break };
+        path.push(at(list.swap_remove(i)));
+    }
+    let leg = |a: Vec3, b: Vec3| ((a.x - b.x).powi(2) + (a.z - b.z).powi(2)).sqrt();
+    let mut total: f32 = path.windows(2).map(|w| leg(w[0], w[1])).sum();
+    if !next_is_last {
+        total += leg(path[n - 1], at(last));
+    }
+    total
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -550,6 +623,21 @@ mod tests {
             checkpoints: cps.iter().map(|p| [p[0], p[1], p[2], 7.0, 10.0, 500.0, 0.0]).collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn unordered_distance_is_a_greedy_tour_to_the_last() {
+        // Checkpoints 0..2 unordered, 3 the last; next = 1 at (10, 0).
+        let mut p = RaceProgress::new(&race("cp_unordered", 1, &[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [30.0, 0.0, 0.0], [30.0, 0.0, 40.0]]));
+        p.racer.next = Some(1);
+        // From 1: nearest 0 (10), then 2 (30), then to the last (40).
+        assert_eq!(p.unordered_tour(), 80.0);
+        p.racer.bits = 0b001;
+        // 0 passed: 1 → 2 (20), then 40.
+        assert_eq!(p.unordered_tour(), 60.0);
+        p.racer.bits = 0b111;
+        p.racer.next = Some(3);
+        assert_eq!(p.unordered_tour(), 0.0);
     }
 
     #[test]

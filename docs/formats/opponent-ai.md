@@ -805,9 +805,16 @@ So d > 0 means the racer leads.
 - A finished record (+0 set) with a next checkpoint gets 0.
 - Otherwise, when the next checkpoint changed or +0x38 < 0, +0x3C is recomputed as:
   - ordered races: the sum of the x / z checkpoint legs from the next checkpoint to the last (FUN_003F5AA8);
-  - unordered races: FUN_003F5B58;
+  - unordered races: FUN_003F5B58 (traced 2026-12-07): the checkpoints not passed (bits +0x48; the second set +0x50
+    is written only in network play, FUN_003F3CD0) among 0..n−2 (0..n−1 when the next is the last); none → 0, one
+    that is the last → 0; else a greedy tour from the next checkpoint (taken out of the list): n−1 times the nearest
+    remaining one (x / z distance², strictly below, from FLT_MAX; the picked entry swapped with the list's last),
+    summing the x / z legs, then, unless the next is the last, the leg to the last checkpoint;
   - otherwise 0;
-  - plus max(laps left − 1, 0) · race +0x12CC.
+  - plus max(laps left − 1, 0) · race +0x12CC, the lap length, set by the checkpoint class's set-up FUN_003F3220
+    (every class built on it calls it) for a fresh racer at checkpoint 0: FUN_004B9ED0's types (7, 8, 9, 19, 21,
+    22) FUN_003F5AA8 from checkpoint 0, FUN_004B9F08's (4..6) FUN_003F5B58 with nothing passed, others 0.
+  Ported (`RaceProgress::update_remaining`, `unordered_tour`, `lap_length`).
 - Then +0x38 = +0x3C + √(+0x34).
 
 **Throttle cap** (FUN_003FA988, path +0x28 → driver +0x114 through FUN_004032A8):

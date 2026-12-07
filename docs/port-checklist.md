@@ -609,7 +609,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       none (ported 2026-12-06, the pursuit icon too). Closed 2026-12-07: the team colours (TeamRed / TeamBlue +0x70
       / +0x80 by racer +0x40, with the session's team flag DAT_00619B10 +0x24) go with the team race modes (G-02)
 - [ ] GU-54 Opponent racers (`main.rs`, `ai_driver.rs`, AI-03): the `.rac` opponents spawn through the traced reset
-      placement; the AI driver (FUN_00417300 / FUN_00417C10), corner speed (FUN_00404778), curve (FUN_00418870),
+      placement (resolved 2026-12-07: the lap length +0x12CC from FUN_003F3220 and the unordered distance FUN_003F5B58,
+      `RaceProgress::lap_length` / `unordered_tour`); the AI driver (FUN_00417300 / FUN_00417C10), corner speed (FUN_00404778), curve (FUN_00418870),
       the AI checkpoint tests (wide flag), distance remaining (FUN_003F5870) and the rubber band (FUN_003DC158 lead,
       FUN_003FA988 throttle cap from the `.rac` `ThrottleLimit` / `RubberBand`) are ported (opponent-ai.md).
       An opponent's carcfg is a default-constructed one (0x3D701C: FUN_004ADBC0, then FUN_004AF7B0 writes only its
@@ -667,9 +668,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       ~9 s timeout, 0.09 s per metre), which the ported stall respawn (FUN_0040E2B8 /
       FUN_004193F0) resolves out of the player's sight (placed by FUN_002DD2B8, `Car::place_on_ground`, through FUN_003FC5B0, which
       also zeroes the velocity and leaves the AI driver as it is, 2026-12-06); the start time +0x7C is the go
-      (record `UseEarlyStart` not applied); the lap length race +0x12CC (writer not found) is the closed checkpoint
-      loop; the race's ahead / behind tables (+0x764 / +0x744) are 0 and the progress counts +0x10 not tracked;
-      unordered races' FUN_003F5B58 is 0; cop-car records (type 2) stay parked in their watch state (GU-63) and are
+      (record `UseEarlyStart` not applied); the race's ahead / behind tables (+0x764 / +0x744) are 0 and the
+      progress counts +0x10 not tracked; cop-car records (type 2) stay parked in their watch state (GU-63) and are
       always kept (the drop when DAT_00619B10 +0x14 = 0 is not applied: that session field's writer is not found); a held or finished racer brakes with the handbrake on; the `ModValue`
       tune blend is ported (no paint or other carcfg parts); no nitro / turbo use, slide value or forced modes.
 - [ ] GU-52 Ability gauge timing (`mc3::ability`, X-10): the update runs once per rendered frame before the frame's

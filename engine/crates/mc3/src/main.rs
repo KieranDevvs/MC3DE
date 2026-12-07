@@ -2201,7 +2201,7 @@ impl Game {
             // its own (the table terms race +0x744 / +0x764 are taken as 0, GU-54).
             let player_remaining = match &mut self.race {
                 Some((p, _)) if p.racer.finished.is_none() => {
-                    let l = lap_length(p);
+                    let l = p.lap_length();
                     Some(p.update_remaining(l))
                 }
                 _ => None,
@@ -2294,7 +2294,7 @@ impl Game {
                 // The AI checkpoint tests (FUN_003F4590 / FUN_003F47D8) at the car's matrix position.
                 let at = o.car.pose(world).w_axis.truncate();
                 o.progress.update(time, at);
-                let l = lap_length(&o.progress);
+                let l = o.progress.lap_length();
                 let mine = o.progress.update_remaining(l);
                 let lead = player_remaining.map_or(f32::MAX, |p| p - mine);
                 // FUN_00403450 step 1: below the kill height (the routing grid's min y, DAT_0061B170 +0x58 → +4, minus
@@ -4717,8 +4717,6 @@ impl OpponentCar {
     }
 }
 
-/// The lap length the remaining-distance metric adds per extra lap (race +0x12CC). Interim (GU-54): its writer is not
-/// found, so the closed checkpoint loop's length (x / z legs, last back to first) stands in.
 /// The slipstream bar's inputs (FUN_0028C6C8): the slipstream charge, or with the burnout car +0x150 non-zero (or no
 /// slipstream turbo) the burnout while the state +0x14E > 0.
 fn turbo_hud(c: &vehicle::Car) -> hud::TurboHud {
@@ -4730,16 +4728,6 @@ fn turbo_hud(c: &vehicle::Car) -> hud::TurboHud {
         }
         _ => hud::TurboHud { value: if 0 < c.burn_state { burnout } else { 0.0 }, burnout: burnout != 0.0, ready: false },
     }
-}
-
-fn lap_length(progress: &race::RaceProgress) -> f32 {
-    let c = &progress.checkpoints;
-    (0..c.len())
-        .map(|k| {
-            let (a, b) = (c[k].position, c[(k + 1) % c.len()].position);
-            ((a.x - b.x).powi(2) + (a.z - b.z).powi(2)).sqrt()
-        })
-        .sum()
 }
 
 fn load_car_tune(args: &Args) -> Option<crate::carsim::tune::CarTune> {
