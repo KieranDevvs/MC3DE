@@ -1,0 +1,196 @@
+//! The loading screen's movie and `_global` values (FUN_001AB138, the front end's loading-screen builder; object
+//! constructor FUN_001AB090). docs/engine/frontend.md "Loading screens".
+
+use crate::strings::Strings;
+
+/// The mode names (table 0x6390C8, indexed by the builder's +0x17): `ModeID`, and `ls_<mode>` for `Mode`.
+pub const MODES: [&str; 6] = ["garage", "career", "arcade", "network", "generic", "challenge"];
+/// Mode +0x17 of an offline race from the front end outside career mode.
+pub const ARCADE: usize = 2;
+/// Mode +0x17 of a restart / a city load (type 0 / 3).
+pub const GENERIC: usize = 4;
+
+/// The `RacetypeID` of race type `t` with `laps` laps: table 0x639140 (`None` for its null entry, type 3), or
+/// `circuit` for the ordered types 7..=9 over more than one lap.
+pub fn racetype_id(t: usize, laps: i32) -> Option<&'static str> {
+    const IDS: [Option<&str>; 23] = [
+        Some("cruise"),
+        Some("cruise"),
+        Some("cruise"),
+        None,
+        Some("unordered"),
+        Some("unordered"),
+        Some("unordered"),
+        Some("ordered"),
+        Some("ordered"),
+        Some("ordered"),
+        Some("capture the flag"),
+        Some(""),
+        Some(""),
+        Some("tag"),
+        Some(""),
+        Some("capture the flag"),
+        Some(""),
+        Some(""),
+        Some("frenzy"),
+        Some("last man out"),
+        Some("paint"),
+        Some("autocross"),
+        Some("track race"),
+    ];
+    if (7..=9).contains(&t) && 1 < laps {
+        return Some("circuit");
+    }
+    IDS.get(t).copied().flatten()
+}
+
+/// The string id of race type `t`'s name (FUN_0033EBD0): type 7 is `HM_Ordered` over one lap, `HM_Circuit` over more.
+pub fn racetype_key(t: usize, laps: i32) -> Option<&'static str> {
+    Some(match t {
+        0 | 1 => "HS_short_Cruise",
+        4 => "HM_Unordered",
+        7 if laps == 1 => "HM_Ordered",
+        7 => "HM_Circuit",
+        8 => "HM_Blitz_Local",
+        9 => "HM_Blitz",
+        10 | 15 => "CM_Battle_Mode_Capture_The_Flag",
+        13 => "CM_Battle_Mode_Tag",
+        16 => "HM_Lose_the_Cops",
+        17 => "HM_Destroy",
+        18 => "CM_Battle_Mode_Frenzy",
+        19 => "HM_Last_Man_Out",
+        20 => "CM_Battle_Mode_Paint",
+        21 => "HM_Autocross",
+        22 => "HM_Ordered_Track",
+        _ => return None,
+    })
+}
+
+/// A string the builder copies into a `size`-byte field (FUN_00432778's snprintf): at most size − 1 bytes, cut at a
+/// character boundary.
+fn field(s: &str, size: usize) -> String {
+    let mut end = s.len().min(size - 1);
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].to_string()
+}
+
+/// The race a loading screen describes: its type index (the session's +0x18), and its `.loc` entry (the race name
+/// as listed, its `NumLaps`) when the city's list has it.
+pub struct RaceInfo<'a> {
+    pub race_type: usize,
+    pub listed: Option<(&'a str, i32)>,
+}
+
+/// The string `_global` values FUN_001AB138 sets for mode `mode` in city `city` (the city record's +0 name), after
+/// `showMenus` 1 and before `system` / `lang` (set by the caller), in its order. The career values (`NameOfGarage`,
+/// `RewardType` …, `ClassClubName`) are the constructor's: empty, `RewardType` `none`, `CurrentEvent` /
+/// `NumberOfEvent` 1. `MyMoney` is the profile's money (FUN_003240B0's `$1,234,567`); the engine has no profile yet
+/// (S-01), so it is `money(0)` (GU-75).
+pub fn globals(strings: &Strings, mode: usize, city: &str, race: Option<&RaceInfo>) -> Vec<(&'static str, Global)> {
+    let text = |id: &str, size| Global::Str(field(strings.lookup(id).unwrap_or(""), size));
+    let mut out = vec![
+        ("City", text(city, 0x14)),
+        ("Mode", text(&format!("ls_{}", MODES[mode]), 0x40)),
+        ("ModeID", Global::Str(MODES[mode].into())),
+        // +0x18 is set only by the career branches (0x639080: filler, hookman, tournament, classrace, worldchamp).
+        ("Game", Global::Str("filler".into())),
+        ("GameID", Global::Str("filler".into())),
+    ];
+    let (mut racetype, mut id, mut name) = (Global::Str(String::new()), None, Global::Str(String::new()));
+    if let Some(r) = race {
+        // Laps: the `.loc` entry's (0 when the race is not listed; DAT_00619D84's override is 0 offline).
+        let laps = r.listed.map_or(0, |(_, l)| l);
+        if let Some((n, _)) = r.listed {
+            name = text(&format!("CM_{n}"), 0x80);
+        }
+        id = racetype_id(r.race_type, laps);
+        racetype = racetype_key(r.race_type, laps).map_or(Global::Str(String::new()), |k| text(k, 0x40));
+    }
+    out.push(("Racetype", racetype));
+    if let Some(id) = id {
+        out.push(("RacetypeID", Global::Str(id.into())));
+    }
+    out.push(("NameOfRace", name));
+    out.push(("NameOfGarage", Global::Str(String::new())));
+    out.push(("RewardType", Global::Str("none".into())));
+    out.push(("RewardValue", Global::Str(String::new())));
+    out.push(("CurrentEvent", Global::Int(1)));
+    out.push(("NumberOfEvent", Global::Int(1)));
+    for k in ["HookmanName", "TournamentName", "Class", "ClassClubName"] {
+        out.push((k, Global::Str(String::new())));
+    }
+    out.push(("MyMoney", Global::Str(money(0))));
+    out
+}
+
+/// FUN_003240B0: `$` and the amount with `,` between thousands. The middle group's padding tests the low group
+/// (`00` when the low group is under 10, else `0`, for a middle group under 100), as the game does.
+pub fn money(n: i32) -> String {
+    let (lo, mid) = (n % 1000, (n / 1000) % 1000);
+    let mid_text = if mid >= 100 {
+        mid.to_string()
+    } else if lo < 10 {
+        format!("00{mid}")
+    } else {
+        format!("0{mid}")
+    };
+    if n < 1000 {
+        format!("${n}")
+    } else if n < 1_000_000 {
+        format!("${mid},{lo:03}")
+    } else {
+        format!("${},{mid_text},{lo:03}", n / 1_000_000)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Global {
+    Str(String),
+    Int(i32),
+}
+
+/// The arcade pack's number: `rand() % 5 + 1` on the game's shared seed (DAT_006D5558).
+pub fn arcade_pack(letter: &str, rand: &mut crate::sound::GameRand) -> String {
+    format!("loadscreen_arcade_{letter}{:02}", rand.next() % 5 + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn racetype_tables() {
+        assert_eq!(racetype_id(21, 1), Some("autocross"));
+        assert_eq!(racetype_id(7, 1), Some("ordered"));
+        assert_eq!(racetype_id(8, 3), Some("circuit"));
+        assert_eq!(racetype_id(3, 1), None);
+        assert_eq!(racetype_key(7, 1), Some("HM_Ordered"));
+        assert_eq!(racetype_key(7, 0), Some("HM_Circuit"));
+        assert_eq!(racetype_key(2, 1), None);
+    }
+
+    #[test]
+    fn money_groups_thousands() {
+        assert_eq!(money(0), "$0");
+        assert_eq!(money(45_007), "$45,007");
+        assert_eq!(money(1_002_030), "$1,02,030");
+        assert_eq!(money(1_002_003), "$1,002,003");
+    }
+
+    #[test]
+    fn field_cuts_to_size() {
+        assert_eq!(field("San Diego", 0x14), "San Diego");
+        assert_eq!(field("abcdefghijklmnopqrstuvwxyz", 0x14).len(), 19);
+    }
+
+    #[test]
+    fn arcade_pick_is_one_to_five() {
+        let mut r = crate::sound::GameRand::new(1);
+        for _ in 0..50 {
+            let n: u32 = arcade_pack("a", &mut r)[19..].parse().unwrap();
+            assert!((1..=5).contains(&n));
+        }
+    }
+}

@@ -61,6 +61,7 @@ mod impact_sound;
 mod input;
 mod rumble;
 mod lightrig;
+mod loadscreen;
 mod movie;
 mod pause;
 mod sound;
@@ -412,6 +413,24 @@ fn garage_position(tune_dir: Option<&str>, city: &str) -> Option<Vec3> {
 /// there (GU-19). Without a reset file: the garage position of the career HUD map tune or the city centre, heading 0.
 /// When nothing is under the point, the nearest ground in a 64-point spiral out to 320 m is used.
 /// A `.rac` by path, or by file name (with or without `.rac`) anywhere under `<tune>/race`.
+/// A race file's city list: the `.loc` / `.locinf` beside its `race/<city>` folder (`race/<city>/<type>/<difficulty>/
+/// <name>.rac`), its `City` name, and the race's place in the list (FUN_004B95E0 by name; `None` when it is not
+/// listed).
+fn race_loc(path: &std::path::Path) -> Result<(String, Vec<mc3_assets::race::LocRace>, Option<usize>)> {
+    let parts: Vec<_> = path.components().collect();
+    let i = parts.iter().rposition(|c| c.as_os_str().eq_ignore_ascii_case("race")).context("not under a race folder")?;
+    let race_dir: std::path::PathBuf = parts[..=i].iter().collect();
+    let rel = parts[i + 1..].iter().collect::<std::path::PathBuf>().with_extension("");
+    let mut parts = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned());
+    let city_dir = parts.next().context("no city folder")?;
+    let key: Vec<String> = parts.collect();
+    let key = key.join("\\");
+    let read = |ext: &str| mc3_assets::overlay::read(race_dir.join(format!("{city_dir}.{ext}"))).map(|b| String::from_utf8_lossy(&b).into_owned());
+    let (city, list) = mc3_assets::race::parse_loc(&read("loc")?, &read("locinf")?)?;
+    let current = list.iter().position(|r| r.name.eq_ignore_ascii_case(&key));
+    Ok((city, list, current))
+}
+
 fn load_race(tune: &std::path::Path, name: &str) -> Result<(mc3_assets::race::Race, std::path::PathBuf)> {
     let direct = std::path::Path::new(name);
     let path = if direct.is_file() {
@@ -4046,10 +4065,15 @@ impl Title {
 }
 
 impl Loading {
-    /// `legal`: the legal screen instead of the city's (`legal_<lang>`, U-02).
-    fn start(args: &Args, legal: bool) -> Loading {
+    /// `legal`: the legal screen instead of the city's (`legal_<lang>`, U-02). `restart`: a pause-menu Restart /
+    /// Next Race (FUN_001A6050, type 0: the city's generic movie); otherwise a race from the front end (type 2,
+    /// FUN_001A6798) plays one of the city's arcade movies, `loadscreen_arcade_<letter><rand() % 5 + 1>`, falling
+    /// back to the generic one when the pack is missing (FUN_0042A2B8 on `$/flash`). With no `--race` the boot load
+    /// is a city load (type 3, generic).
+    fn start(args: &Args, legal: bool, restart: bool) -> Loading {
         let stem = std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
-        let letter = match stem.split('_').next().unwrap_or_default() {
+        let city = stem.split('_').next().unwrap_or_default().to_string();
+        let letter = match city.as_str() {
             "sd" => Some("s"),
             "atlanta" => Some("a"),
             "detroit" => Some("d"),
@@ -4057,12 +4081,47 @@ impl Loading {
             _ => None,
         };
         let tune = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
-        let pack_name = if legal { Some(format!("legal_{}", args.settings.lang())) } else { letter.map(|l| format!("loading_generic_{l}")) };
+        let flash_dir = tune.parent().unwrap_or(&tune).join("flash");
+        let race = (!legal && !restart).then(|| args.race.as_deref()).flatten().and_then(|name| {
+            let (r, path) = load_race(&tune, name).map_err(|e| log::warn!("loading screen: {e:#}")).ok()?;
+            let race_type = race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0);
+            let (_, list, current) = race_loc(&path).map_err(|e| log::warn!("loading screen: {e:#}")).ok()?;
+            Some((race_type, current.map(|i| (list[i].name.clone(), list[i].laps))))
+        });
+        let mut mode = loadscreen::GENERIC;
+        let pack_name = if legal {
+            Some(format!("legal_{}", args.settings.lang()))
+        } else {
+            letter.map(|l| {
+                let generic = format!("loading_generic_{l}");
+                if race.is_none() {
+                    return generic;
+                }
+                let name = loadscreen::arcade_pack(l, &mut sound::GameRand::shared());
+                if flash_dir.join(format!("{name}.pck")).is_file() {
+                    mode = loadscreen::ARCADE;
+                    name
+                } else {
+                    generic
+                }
+            })
+        };
+        let strings = (!legal).then(|| strings::Strings::load_tables(&std::path::Path::new(&args.scene).parent().unwrap_or(std::path::Path::new("")).join("strings"), args.settings.lang(), &["mcloadstrings"]));
+        let info = race.as_ref().map(|(t, listed)| loadscreen::RaceInfo { race_type: *t, listed: listed.as_ref().map(|(n, l)| (n.as_str(), *l)) });
         let player = pack_name.and_then(|name| {
-            let path = tune.parent().unwrap_or(&tune).join("flash").join(format!("{name}.pck"));
+            let path = flash_dir.join(format!("{name}.pck"));
             let pack = mc3_assets::overlay::read(&path).map_err(|e| log::warn!("loading screen {}: {e}", path.display())).ok()?;
             let mut p = mc3_assets::flash::FlashPack::parse(pack).and_then(flash::Player::new).map_err(|e| log::warn!("loading screen: {e:#}")).ok()?;
+            log::info!("loading screen {name}");
             p.set_global("showMenus", flash::Value::Int(1));
+            if let Some(strings) = &strings {
+                for (k, v) in loadscreen::globals(strings, mode, &city, if mode == loadscreen::ARCADE { info.as_ref() } else { None }) {
+                    p.set_global(k, match v {
+                        loadscreen::Global::Str(s) => flash::Value::Str(s.into()),
+                        loadscreen::Global::Int(i) => flash::Value::Int(i),
+                    });
+                }
+            }
             p.set_global("system", flash::Value::Str("ps2".into()));
             p.set_global("lang", flash::Value::Str(args.settings.lang().into()));
             Some(p)
@@ -4127,7 +4186,7 @@ impl App {
             Some(pause::Action::Restart) => {
                 self.pause = None;
                 log::info!("pause: restart");
-                let mut l = Loading::start(&self.args, false);
+                let mut l = Loading::start(&self.args, false, true);
                 l.restart = true;
                 self.loading = Some(l);
             }
@@ -4139,7 +4198,7 @@ impl App {
                     log::info!("pause: next race {race} ({scene})");
                     self.args.race = Some(race);
                     self.args.scene = scene;
-                    let mut l = Loading::start(&self.args, false);
+                    let mut l = Loading::start(&self.args, false, true);
                     l.restart = true;
                     self.loading = Some(l);
                 }
@@ -4157,18 +4216,8 @@ impl App {
         let tune = std::path::PathBuf::from(self.args.tune.as_deref().unwrap_or("../out/assets/tune"));
         let name = self.args.race.as_deref().context("no race")?;
         let (_, path) = load_race(&tune, name)?;
-        // The `race` folder the file is in (`race/<city>/<type>/<difficulty>/<name>.rac`).
-        let parts: Vec<_> = path.components().collect();
-        let i = parts.iter().rposition(|c| c.as_os_str().eq_ignore_ascii_case("race")).context("not under a race folder")?;
-        let race_dir: std::path::PathBuf = parts[..=i].iter().collect();
-        let rel = parts[i + 1..].iter().collect::<std::path::PathBuf>().with_extension("");
-        let mut parts = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned());
-        let city_dir = parts.next().context("no city folder")?;
-        let key: Vec<String> = parts.collect();
-        let key = key.join("\\");
-        let read = |ext: &str| mc3_assets::overlay::read(race_dir.join(format!("{city_dir}.{ext}"))).map(|b| String::from_utf8_lossy(&b).into_owned());
-        let (city, list) = mc3_assets::race::parse_loc(&read("loc")?, &read("locinf")?)?;
-        let current = list.iter().position(|r| r.name.eq_ignore_ascii_case(&key)).with_context(|| format!("{key} is not in {city_dir}.loc"))?;
+        let (city, list, current) = race_loc(&path)?;
+        let current = current.context("the race is not in its city's .loc")?;
         let types: Vec<(usize, i32)> = list
             .iter()
             .map(|r| (race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0), r.laps))
@@ -6011,7 +6060,7 @@ fn main() -> Result<()> {
     // Flash pack `legal_<lang>` on the PAL disc (FUN_001AB138). The engine has no front end yet (U-03), so after the
     // boot movies (`--intro`) the legal screen covers the first load.
     let legal = args.movies.last().is_some_and(|m| m == "mc3intro");
-    let loading = Loading::start(&args, legal);
+    let loading = Loading::start(&args, legal, false);
     let game = Game::base(&args, Scene::default());
     let keymap = {
         let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();

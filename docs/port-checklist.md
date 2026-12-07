@@ -814,6 +814,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       register 0x44: no call of the register writer FUN_0052F238 with it, no static GIF packet), so its value is the
       one the BIOS / kernel leaves; PCSX2's GSDrawingEnvironment::Reset zeroes it, which the port follows (a plain
       truncation). The real hardware's value after boot is not known.
+- [ ] GU-75 Loading screen `MyMoney` (`loadscreen.rs`, U-08): FUN_001AB138 formats the profile's money
+      (DAT_00619E00 +0x0C → +0xAC0) with FUN_003240B0 (`$%d`, `$%d,%03d`, `$%d,%03d,%03d`), and every loading movie
+      reads it. The engine has no profile yet (S-01), so it sets the formatting of 0, `$0`. A new profile's starting
+      money is not traced. Replace this once the profile exists.
 - [ ] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct
       call site in the executable (it is reached through a virtual call not found statically), so the port runs it
       once per 60 Hz physics step while driving, after the car's events; the PS2 calls it once per game frame at an
@@ -1634,8 +1638,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `loading_generic_<letter>` from the city table 0x66A458, `showMenus` / `system` / `lang` set as FUN_001AB138 /
       FUN_00320AE8 do, then the transition handshake FUN_001AC1E8 / FUN_001AAB40: `StartOfTransitionOut` = 1 once
       loaded, the game starting when the movie sets `EndOfTransitionOut` = 1; tested on `loading_generic_a`). Open:
-      the career / race values those screens show (Mode, Game, Racetype, NameOfRace, …: they need the front end and
-      career), the other loading-screen types (garage, career, tournament), and city streaming (W-02))
+      the career values those screens show (they need the front end and career; the arcade race values are set
+      since 2026-12-07, U-08), the other loading-screen types (garage, career, tournament), and city streaming (W-02))
       (Restart / Next Race, frontend.md "Pause": the game tears down game states 0..2 and reloads only 3 and 6 behind
       the loading screen, keeping the streamed city; the port reloads the whole `Game`, holds the old race still and
       keeps its sounds until the swap; not yet exercised in a window, GU-68)
@@ -2244,7 +2248,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the local split screen is two players (M-01). Each HUD's car data is the second player's once M-01 adds one)
 - [ ] U-07 Reward/unlock screens, credits (`credits.csv`), knowledge base
 - [ ] U-08 Loading screens with tips (partial, 2026-12-06: the generic city loading screens play in the engine
-      while the game loads, E-05; the career-specific screens and their values wait on the front end / career)
+      while the game loads, E-05; 2026-12-07: a `--race` load plays one of the city's arcade movies
+      `loadscreen_arcade_<letter><rand() % 5 + 1>` with FUN_001AB138's `_global` values (City, Mode, ModeID, Game,
+      GameID, Racetype, RacetypeID, NameOfRace and the career fields' constructor defaults; `loadscreen.rs`,
+      frontend.md "Loading screens"); Restart / Next Race keep the generic one (type 0). Open: the career, garage
+      and network screens (`loadscreen_career_*`, `loadscreen_garage_*`, `loading_network_*`), which wait on the
+      front end / career (U-03, X-13))
 - [ ] U-09 Mouse support in menus, PC-friendly options screens (graphics, controls)
 
 ## 14. Cameras, cutscenes and video (`K`)

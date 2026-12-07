@@ -86,6 +86,46 @@ there too.
 - The menu tune `menutitlescreen.ui` has per-city `…Lookat` / `…Target` points, but no such key name is in the
   executable: they are not read on the PS2.
 
+## Loading screens
+
+FUN_001AB138 (object constructor FUN_001AB090) picks the loading movie by the type FUN_001AA9E8 passes it:
+
+| Type | Caller | Movie | Mode (+0x17) |
+|---|---|---|---|
+| 0 | restart / next race (FUN_001A6050) | `loading_generic_<letter>` | 4 generic |
+| 1 | garage (FUN_001A6470) | `loadscreen_garage_<letter>` | 0 garage |
+| 2 | a race from the front end (FUN_001A6798), offline, not career | `loadscreen_arcade_<letter><NN>` | 2 arcade |
+| 2 | the same, network | `loading_network_<letter><NN>` | 3 network |
+| 3 | a city load | `loading_generic_<letter>` | 4 generic |
+| 4 | boot / intro replay | `legal_<lang>` (PAL) or `legal` | — |
+| 5 | — | `transition` | — |
+
+The letter is the city record's +4 (s, a, d, t). NN is `rand() % 5 + 1` for arcade and `rand() % 10 + 1` for network,
+drawn on the shared seed DAT_006D5558. Career races pick from the `loadscreen_career_*` set. If `$/flash/<name>` is
+missing (FUN_0042A2B8), the screen falls back to `loading_generic_<letter>`.
+
+It then sets these `_global` values, in order (all strings unless noted):
+
+| Global | Value |
+|---|---|
+| `showMenus` | 1 (integer) |
+| `City` | the city name (city record +0, e.g. `atlanta`) looked up in the string tables, cut to 19 bytes |
+| `Mode` | `ls_<mode>` looked up (`ls_arcade` is "Arcade") |
+| `ModeID` | the mode name (table 0x6390C8: garage, career, arcade, network, generic, challenge) |
+| `Game`, `GameID` | table 0x639080 by +0x18: filler, hookman, tournament, classrace, worldchamp (career only; filler otherwise) |
+| `Racetype` | FUN_0033EBD0(race type, laps) looked up, e.g. `HM_Autocross`; type 7 is `HM_Ordered` over one lap, else `HM_Circuit` |
+| `RacetypeID` | table 0x639140 by race type (cruise, unordered, ordered, …, autocross, track race); `circuit` for types 7..9 over more than one lap; not set for type 3, whose entry is null |
+| `NameOfRace` | `CM_<race name as listed in the city's .loc>` looked up; empty if the race is not listed |
+| `NameOfGarage`, `RewardType` (table 0x6391B8: none, cash, ability, vehicle), `RewardValue`, `CurrentEvent`, `NumberOfEvent` (integers), `HookmanName`, `TournamentName`, `Class`, `ClassClubName` | career values; the constructor's defaults are empty strings, `none` and 1 |
+| `MyMoney` | the profile's money as `$1,234,567` (FUN_003240B0). Groups after the first are padded to 3 digits, except that a middle group under 100 is padded by the low group's size (`00` if the low group is under 10, else `0`), so 1,002,030 reads `$1,02,030` |
+| `lang` | the language code |
+
+Laps come from the `.loc` entry's `NumLaps` (+0x10). DAT_00619D84 overrides them when it is non-zero. The loading
+state loads `mcloadstrings` alongside the usual tables. Its 600 ids shared with them read the same.
+
+The engine (`loadscreen.rs`, `Loading::start`) plays the arcade movie for a `--race` load and the generic one for
+Restart / Next Race. It sets every value above. `MyMoney` is `$0` for now: there is no profile yet (GU-75).
+
 ## Pause
 
 - `RacePauseMenu` (FUN_00338E58) owns a Flash movie wrapper (+0x1E4, FUN_00320458). Its update (vt+0x24,

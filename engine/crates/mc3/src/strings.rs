@@ -20,8 +20,16 @@ impl Strings {
     /// The tables of language `lang` (`en`, `es`, `fr`, `de`, `it`): the game loads only its language's slot, so a
     /// missing id shows the id itself, as FUN_002BE4C0's stand-in does.
     pub fn load(dir: &Path, lang: &str) -> Strings {
+        Strings::load_tables(dir, lang, &[])
+    }
+
+    /// As [`Strings::load`] with the tables `first` ahead of the usual ones: the loading screens' state loads
+    /// `mcloadstrings` (set 0xFFFF) beside them. Order does not change the text: the 600 ids it shares with the other
+    /// tables read the same.
+    pub fn load_tables(dir: &Path, lang: &str, first: &[&str]) -> Strings {
         let mut map = HashMap::new();
-        for table in ["mcstrings01_pal", "mcstrings02_pal", "mcstrings04_pal", "mcstrings08_pal", "mcstrings01", "mcstrings02", "mcstrings04", "mcstrings08"] {
+        let usual = ["mcstrings01_pal", "mcstrings02_pal", "mcstrings04_pal", "mcstrings08_pal", "mcstrings01", "mcstrings02", "mcstrings04", "mcstrings08"];
+        for table in first.iter().chain(usual.iter()) {
             let path = dir.join(format!("{table}.{lang}.json"));
             let Ok(bytes) = mc3_assets::overlay::read(&path) else { continue };
             let Ok(serde_json::Value::Object(o)) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
@@ -40,6 +48,11 @@ impl Strings {
     /// The string for `id`, or the id itself when the tables lack it.
     pub fn get<'a>(&'a self, id: &'a str) -> &'a str {
         self.map.get(id).map_or(id, String::as_str)
+    }
+
+    /// The string for `id` when the tables have it (FUN_002BE4C0's entry +8 non-null).
+    pub fn lookup(&self, id: &str) -> Option<&str> {
+        self.map.get(id).map(String::as_str)
     }
 }
 
