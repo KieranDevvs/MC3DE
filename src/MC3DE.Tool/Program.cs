@@ -334,7 +334,7 @@ banks.SetAction(r =>
 
 // mc3de citytex <archive> <path.pck> <out>
 var cityPathArg = new Argument<string>("pck") { Description = "Resident city file in the archive, e.g. resources/city/atlanta_midnight_clear.pck." };
-var allLevelsOpt = new Option<bool>("--all-levels") { Description = "Also export mip level 1 as <name>_L1.png." };
+var allLevelsOpt = new Option<bool>("--all-levels") { Description = "Also export every mip level k as <name>_L<k>.png." };
 var citytex = new Command("citytex", "Export resident city textures (level 0) to PNG.") { archiveArg, cityPathArg, outArg, limitOpt, allLevelsOpt };
 citytex.SetAction(r =>
 {

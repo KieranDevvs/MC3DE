@@ -1149,9 +1149,15 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       Tokyo 3,845, Detroit 3,157, San Diego 2,641; median mean difference 2.9/255). The outliers are either bright
       signs (content) or **level 1 of small PSMT4 textures (16×16, 32×32)**, which mis-decode because those mips share a
       GS upload block; that only affects exporting PS2 mips (F-05), since the engine uses level 0
-- [ ] F-05 Mipmaps exported for all textures (or generated) and used by the engine (partial: the engine generates
-      them (R-07); the PS2 mip levels and their LOD settings (TEX1 K/L) are not exported, so a parity mode cannot use them; small
-      PSMT4 mip levels (≤ 32 px) of city textures need GS local-memory addressing to decode, see F-04)
+- [x] F-05 Mipmaps exported for all textures (or generated) and used by the engine: the engine generates them (R-07),
+      and the PS2's own levels now decode exactly (closed 2026-12-07): the city upload FUN_002B7ED8 sends each level
+      to fresh GS blocks as the image its level word +0x08 names (log2 width, log2 height, format: PSMCT32 for most,
+      the texture's own PSMT4 / PSMT8 for the smallest, which are therefore linear), with buffer width ⌈w / 64⌉, and
+      samples it with the TEX0's TBW; `Gs.ReadT4AfterUpload` emulates that GS local memory (PSMCT32 block / column
+      tables, the PSMT4 page table derived from the level-0 unswizzle; test `GsMemoryTests`), and `CityTextures.Find`
+      returns every level (`mc3de citytex --all-levels`). Every level against its parent box-downscaled (Atlanta
+      midnight, 3,868 pairs): median 0.8..6.5 / 255 by size; the 16 × 16 PSMT4 levels that were scrambled (37.3) now
+      3.9. TEX1's L / K are traced (R-23). Using these levels in the PS2 look moves to R-23.
 - [x] F-06 `.fonttex` (24) font textures and glyph metrics decoded with the loader (FUN_002BC048) and
       draw semantics: header fields, glyph offsets and the `_NNs` outline pages (docs/formats/strings.md)
 - [x] F-07 `texture/` folder and `vehicle/shared_texture`, `shared_stripes` (vinyls, decals) decoded (partial: every `.tex`
@@ -1833,7 +1839,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       MXL = levels − 1, as FUN_002B7448 builds for run-time textures (MMIN 5 there when DAT_00615FE0): bilinear
       within the nearest mip, so the PS2 look samples bilinear / nearest mip without anisotropy
       (`Renderer::use_ps2_filtering`). Open: the GS's distance-based level choice (LOD = log2(1/Q) + K) and the
-      stored PS2 mips (F-05) instead of the GPU's derivative LOD over generated mips, the frame buffer's colour
+      stored PS2 mips (decoded, F-05; not yet carried into the engine's model files) instead of the GPU's derivative LOD over generated mips, the frame buffer's colour
       depth / dithering and the display's interlace filter)
 - [ ] R-24 2D renderer for UI/HUD (sprites, text, vector shapes if the front end needs them) (partial: sprite layer
       `mc3-render/src/ui.rs` and the game fonts with the traced glyph layout (`font.rs`; `mc3de strings` exports

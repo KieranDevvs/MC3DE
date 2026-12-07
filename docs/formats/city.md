@@ -64,8 +64,10 @@ Solved via the game's per-level texture accessor (`FUN_002b7cd0`), which reads a
   indices. The object's "total" covers the whole mip chain; level 0 needs only indices + CLUT.
 - Atlanta: 3,061 texture objects, **3,049 decode** (`mc3de citytex`). Level 0 decodes correctly for every texture
   (checked against level 1 with `mc3de citytex --all-levels` in all four cities). Only level ≥ 1 of small PSMT4
-  textures (16×16, 32×32) is scrambled, because those mips share one GS upload block and need GS local-memory
-  addressing (F-05).
+  textures was scrambled; every level decodes now (F-05, 2026-12-07): the level word +0x08 is the upload (bits
+  0..4 log2 width, 5..9 log2 height, 10..15 format), FUN_002B7ED8 writes each level at fresh blocks in that format
+  with buffer width ⌈w / 64⌉ and samples it with TEX0's TBW (`Gs.ReadT4AfterUpload`); the smallest levels are
+  uploaded in their own format, so their texels are linear.
 
 **Materials** (`CityMaterials.cs`):
 
@@ -102,16 +104,15 @@ values in Atlanta, mostly PSMT8/PSMT4 16-128 px):
 ```
 +0x00 type tag 0x007A2320
 +0x04 u8 ?, u8 ?, u16 (e.g. 0x0115)            candidate slot number
-+0x08 u32 level-0 id (e.g. 0xA6)               candidate GS block offset in the slot
++0x08 u32 level-0 upload word (e.g. 0xA6)       log2 w (bits 0..4), log2 h (5..9), format (10..15), FUN_002B7ED8
 +0x0C u16 index bytes/256, u16 total bytes/256
 +0x10 u64 TEX0 level 0 (TBP0 = 0, assigned at runtime)
 +0x18 u32 level-1 id, u16/u16 sizes, +0x20 u64 TEX0 level 1 (next mip)
 ```
 
-Reading the slot's bytes after the 0x90 header as individually swizzled textures, at offset 0 or at
-id x 256, gives noise: the slot is one GS upload, so textures must be read through a **GS local-memory
-emulation** (write the slot as PSMCT32 at a base block, read PSMT4/PSMT8 at TBP with TBW). That and the
-exact upload parameters (likely in the 0x90-byte slot header: bytes at +0x0D, +0x14) are the next step.
+Settled (2026-12-07, F-05): the "id" is each level's upload word (log2 width, log2 height, upload format), and
+each level is its own GS upload at fresh blocks (FUN_002B7ED8), read through a GS local-memory emulation
+(`Gs.ReadT4AfterUpload`); see "Texels" above.
 
 ## Type tags are not code addresses
 

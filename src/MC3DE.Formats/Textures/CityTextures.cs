@@ -12,6 +12,13 @@ public sealed record CityTexture(int ObjectOffset, int Level, Tex0 Tex0, int Ind
     /// <summary>Where the CLUT is: after the last mip level's indices (same encoding as a level location).</summary>
     public (int DataOffset, uint StreamRef, int StreamOffset) Clut { get; init; }
 
+    /// <summary>The level word +0x08 (FUN_002B7ED8's upload): bits 0..4 log2 of the upload width, 5..9 of its height,
+    /// 10..15 the upload format (PSMCT32, or the texture's own format for the smallest levels).</summary>
+    public uint Upload { get; init; }
+    public int UploadWidth => 1 << (int)(Upload & 31);
+    public int UploadHeight => 1 << (int)((Upload >> 5) & 31);
+    public Psm UploadPsm => (Psm)((Upload >> 10) & 0x3F);
+
     /// <summary>Slot index in the city's .ppf for streamed levels.</summary>
     public int Slot => (int)(StreamRef & 0x7FFFFF);
     public bool IsStreamed => StreamRef >> 23 != 0;
@@ -21,7 +28,7 @@ public sealed record CityTexture(int ObjectOffset, int Level, Tex0 Tex0, int Ind
 /// City texture objects. Layout (from the game's per-level accessor, FUN_002b7cd0):
 /// <code>
 /// +0x00 tag 0x007A2320
-/// +0x08 + 8*k  per level k: u32 id, u16 index bytes/256, u16 total bytes/256, then u64 TEX0 at +0x10 + 0x10*k
+/// +0x08 + 0x10*k per level k: u32 upload word (log2 w, log2 h, format), u16 index bytes/256, u16 total bytes/256, then u64 TEX0 at +0x10 + 0x10*k
 /// +0x48 + 12*k per level k: stream pointer { u32 resolved, u32 offset, u32 ref }  (ref pack bits 0 = resident)
 /// +0x86 u8 level count
 /// </code>
@@ -45,7 +52,7 @@ public static class CityTextures
         {
             if (BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(o)) != tag) continue;
             int allLevels = Math.Clamp((int)data[o + 0x86], 1, 7);
-            int levels = Math.Min(allLevels, 2);
+            int levels = allLevels;
             // The CLUT follows the LAST mip level's indices (verified: Atlanta object 0x60420, a brick wall,
             // only decodes with the palette after level 2, which lives in a different slot from level 0).
             var t0 = new Tex0(BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(o + 0x10)));
@@ -60,6 +67,7 @@ public static class CityTextures
             var clut = (lastResident, lastRef, lastOffset + lastIndexBytes);
             for (int k = 0; k < levels; k++)
             {
+                uint upload = BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(o + 0x08 + 0x10 * k));
                 ushort idx = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(o + 0x0C + 0x10 * k));
                 ushort total = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(o + 0x0E + 0x10 * k));
                 var tex0 = new Tex0(BinaryPrimitives.ReadUInt64LittleEndian(data.AsSpan(o + 0x10 + 0x10 * k)));
@@ -70,7 +78,7 @@ public static class CityTextures
                 int dataOffset = -1;
                 if (reference >> 23 == 0 && resolved >= baseAddr && resolved - baseAddr + 0x90 + total * 256 <= (uint)data.Length)
                     dataOffset = (int)(resolved - baseAddr) + 0x90;
-                result.Add(new CityTexture(o, k, tex0, idx * 256, total * 256, dataOffset, reference, streamOffset) { Clut = clut });
+                result.Add(new CityTexture(o, k, tex0, idx * 256, total * 256, dataOffset, reference, streamOffset) { Clut = clut, Upload = upload });
             }
         }
         return result;
@@ -112,7 +120,8 @@ public static class CityTextures
         {
             case Psm.T8:
             {
-                var idx = Gs.UnswizzleT8(s[..(w * h)], w, h);
+                // A level uploaded in its own format (the smallest) is in linear order.
+                var idx = t.UploadPsm == Psm.T8 ? s[..(w * h)].ToArray() : Gs.UnswizzleT8(s[..(w * h)], w, h);
                 var clut = clutData[..1024];
                 for (int i = 0; i < w * h; i++)
                 {
@@ -124,7 +133,11 @@ public static class CityTextures
             }
             case Psm.T4:
             {
-                var idx = Gs.UnswizzleT4(s[..(w * h / 2)], w, h);
+                // Read through GS local memory as FUN_002B7ED8 uploads it: the level at a fresh block, written as its
+                // upload image (buffer width ⌈w / 64⌉), sampled as PSMT4 with the TEX0's TBW.
+                var idx = t.Upload == 0
+                    ? Gs.UnswizzleT4(s[..(w * h / 2)], w, h)
+                    : Gs.ReadT4AfterUpload(s[..(w * h / 2)], t.UploadWidth, t.UploadHeight, t.UploadPsm, w, h, Math.Max(1, t.Tex0.Tbw));
                 var clut = clutData[..64];
                 for (int i = 0; i < w * h; i++)
                 {
