@@ -1310,35 +1310,13 @@ impl Speech {
 
 pub struct GameAudio {
     audio: Audio,
-    engine: Option<EngineSound>,
-    tyres: Option<TyreSound>,
-    collisions: Option<CollisionSound>,
-    /// Wind noise (audWind) and its loop.
-    wind: Option<(engine_sound::WindAudio, ToneSet)>,
-    /// Exhaust pop (audBackfire): model, pop voices, drone voices.
-    backfire: Option<(engine_sound::Backfire, ToneSet, ToneSet)>,
-    /// Gear-change sounds (audGearshift): model and one tone set per entry, sharing one voice (+0x1C).
-    gearshift: Option<(engine_sound::Gearshift, Vec<ToneSet>, Option<usize>)>,
-    /// Horn (audHorn, runtime vehAudio +0x64): volume and voice.
-    horn: Option<(f32, ToneSet)>,
-    /// The hydraulics' four wheel voices (vehAudio +0x70, FUN_00307890: +0x10..+0x1C), each with its rise / drop
-    /// tones and the one it plays.
-    hydraulic_voices: Vec<([ToneSet; 2], Option<usize>)>,
-    /// The air suspension's four voices (the same object type with the AirRise / AirDrop samples).
-    air_voices: Vec<([ToneSet; 2], Option<usize>)>,
-    /// Siren (runtime vehAudio +0x78): data, voice, on-flag (+0x0C), and the horn's held flag at the last frame.
-    siren: Option<(engine_sound::SirenAudio, ToneSet, bool)>,
-    horn_held: bool,
-    has_horn: bool,
+    /// The player's car sounds (player 0's vehAudio).
+    car: CarAudio,
+    /// The other local players' car sounds (M-01: each local player's vehAudio is built as the player's, 0x50C7E0).
+    local_cars: Vec<CarAudio>,
     /// The game's rand() for the effects (seed 0x6D5558 is shared by every caller; this one is the exhaust's own).
     music: Music,
     speech: Speech,
-    last_speed: f32,
-    /// Collision hits waiting for the next 1/60 s sound step.
-    pending_impacts: Vec<(f32, bool)>,
-    /// Unstepped time for the per-frame (1/60 s) tyre and impact logic, so it runs at the game's rate whatever the
-    /// render frame rate (PC-02).
-    step_accum: f32,
     /// Fraction of a SCREAM tick carried to the next update.
     scream_accum: f32,
     /// The banks, kept for sounds loaded later (the ability's HUD sounds).
@@ -1352,12 +1330,6 @@ pub struct GameAudio {
     splash_voices: HashMap<(usize, String), ToneSet>,
     /// The front-end voice's sound (`front_end`).
     front_end: Option<ToneSet>,
-    /// vehAudio +0x40: the boost sound list (FUN_0044FE78, sequential, built at 0x2D0034 from the HUD sound table
-    /// +0x18 `kAudSfx_CarNitro` HUD_NITRO and +0xE0 `kAudSfx_SSTEngaged` HUD_SST_ENGAGE), the one playing and +0x15
-    /// (the car has passed 1.34112 m/s since it started).
-    boost_sounds: Vec<ToneSet>,
-    boost_playing: Option<usize>,
-    boost_passed: bool,
     /// The slipstream bar's last value (+0x64), for its meter sound.
     sst_last: f32,
     ability_on: bool,
@@ -1514,6 +1486,279 @@ impl GameRand {
     }
 }
 
+/// One car's player vehicle sounds (vehAudio built for a player, FUN_002CFB40 with the Player Car group).
+struct CarAudio {
+    engine: Option<EngineSound>,
+    tyres: Option<TyreSound>,
+    collisions: Option<CollisionSound>,
+    /// Wind noise (audWind) and its loop.
+    wind: Option<(engine_sound::WindAudio, ToneSet)>,
+    /// Exhaust pop (audBackfire): model, pop voices, drone voices.
+    backfire: Option<(engine_sound::Backfire, ToneSet, ToneSet)>,
+    /// Gear-change sounds (audGearshift): model and one tone set per entry, sharing one voice (+0x1C).
+    gearshift: Option<(engine_sound::Gearshift, Vec<ToneSet>, Option<usize>)>,
+    /// Horn (audHorn, runtime vehAudio +0x64): volume and voice.
+    horn: Option<(f32, ToneSet)>,
+    /// The hydraulics' four wheel voices (vehAudio +0x70, FUN_00307890: +0x10..+0x1C), each with its rise / drop
+    /// tones and the one it plays.
+    hydraulic_voices: Vec<([ToneSet; 2], Option<usize>)>,
+    /// The air suspension's four voices (the same object type with the AirRise / AirDrop samples).
+    air_voices: Vec<([ToneSet; 2], Option<usize>)>,
+    /// Siren (runtime vehAudio +0x78): data, voice, on-flag (+0x0C), and the horn's held flag at the last frame.
+    siren: Option<(engine_sound::SirenAudio, ToneSet, bool)>,
+    horn_held: bool,
+    has_horn: bool,
+    last_speed: f32,
+    /// Collision hits waiting for the next 1/60 s sound step.
+    pending_impacts: Vec<(f32, bool)>,
+    /// Unstepped time for the per-frame (1/60 s) tyre and impact logic, so it runs at the game's rate whatever the
+    /// render frame rate (PC-02).
+    step_accum: f32,
+    /// vehAudio +0x40: the boost sound list (FUN_0044FE78, sequential, built at 0x2D0034 from the HUD sound table
+    /// +0x18 `kAudSfx_CarNitro` HUD_NITRO and +0xE0 `kAudSfx_SSTEngaged` HUD_SST_ENGAGE), the one playing and +0x15
+    /// (the car has passed 1.34112 m/s since it started).
+    boost_sounds: Vec<ToneSet>,
+    boost_playing: Option<usize>,
+    boost_passed: bool,
+}
+
+impl CarAudio {
+    fn load(banks: &mut Banks, root: &Path, car: Option<&str>) -> CarAudio {
+        let loaded = car.and_then(|c| {
+            let vp = vp_name(c);
+            EngineSound::load(banks, root, &vp, 0).map_err(|e| log::warn!("no engine sound: {e:#}")).ok()
+        });
+        // Tyre level 0 (vehAudio +0x30[min(cfg +0x5E, 2)]); upgrades are not wired yet.
+        let tyres = loaded.as_ref().and_then(|(_, va)| va.wheels.first().cloned()).map(|w| TyreSound::new(w, banks, root));
+        let collisions = loaded.as_ref().and_then(|(_, va)| va.impact.clone()).map(|i| CollisionSound::new(i, banks));
+        let wind = loaded.as_ref().and_then(|(_, va)| va.wind.clone()).map(|w| {
+            let tones = banks.tones(&w.sample, &w.bank_name);
+            (w, tones)
+        });
+        // Engine upgrade level 0 (vehAudio +0x54[min(carcfg +0x53, 2)], FUN_002D2448); upgrades are not wired yet.
+        let backfire = loaded.as_ref().and_then(|(_, va)| va.backfires.first().cloned()).map(|b| {
+            let pop = banks.tones(&b.upshift_sound_name, &b.bank_name);
+            // Every pack and tune file leaves BackfireSoundName empty, so this voice never starts.
+            let drone = banks.tones(&b.backfire_sound_name, &b.bank_name);
+            (engine_sound::Backfire::new(b), pop, drone)
+        });
+        // Transmission upgrade level 0 (vehAudio +0x48[min(carcfg +0x5A, 2)], FUN_002D2478).
+        let gearshift = loaded.as_ref().and_then(|(_, va)| va.gearshifts.first().cloned()).map(|g| {
+            let tones = g.shifts.iter().map(|s| if s.sample.is_empty() { ToneSet { tones: Vec::new(), seq: None, mix: 2 } } else { banks.tones(&s.sample, &g.bank_name) }).collect();
+            (engine_sound::Gearshift::new(g), tones, None)
+        });
+        // The horn voice (FUN_0056F8A8: Sample at Volume); an empty sample (90 of 94 packs) gives no sound.
+        let horn = loaded.as_ref().and_then(|(_, va)| va.horn.clone()).filter(|h| !h.sample.is_empty()).map(|h| (h.volume, banks.tones(&h.sample, &h.bank_name)));
+        // The hydraulics' suspension sounds (vehAudio +0x3C[2], the carcfg's HydraulicsState1 record; built for the
+        // player, FUN_00307890: four voices at volume 1, +0x68).
+        let hydraulic_voices = loaded
+            .as_ref()
+            .and_then(|(_, va)| if va.single_level { None } else { va.suspension.get(2).cloned().flatten() })
+            .map(|s| (0..4).map(|_| ([banks.tones(&s.hydraulic_rise_sound, &s.bank_name), banks.tones(&s.hydraulic_drop_sound, &s.bank_name)], None)).collect())
+            .unwrap_or_default();
+        // The air suspension's (vehAudio +0x3C[1], `HydraulicsState0`).
+        let air_voices = loaded
+            .as_ref()
+            .and_then(|(_, va)| if va.single_level { None } else { va.suspension.get(1).cloned().flatten() })
+            .map(|s| (0..4).map(|_| ([banks.tones(&s.air_rise_sound, &s.bank_name), banks.tones(&s.air_drop_sound, &s.bank_name)], None)).collect())
+            .unwrap_or_default();
+        // A horn object exists in every pack (+0x64 is built when +0x1C is set), even with an empty sample.
+        let has_horn = loaded.as_ref().is_some_and(|(_, va)| va.horn.is_some());
+        // The siren (FUN_00209A80 / FUN_0044F0F0): starts off; volume +0x04, distances +0x18 / +0x1C.
+        let siren = loaded.as_ref().and_then(|(_, va)| va.siren.clone()).map(|s| (s, banks.tones(engine_sound::SIREN_SAMPLE, "Sirens_Helicopt"), false));
+        let engine = loaded.map(|(e, _)| e);
+        CarAudio { engine, tyres, collisions, wind, backfire, gearshift, horn, hydraulic_voices, air_voices, siren, horn_held: false, has_horn, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, boost_sounds: Vec::new(), boost_playing: None, boost_passed: false }
+    }
+
+    /// Stops every voice of the car.
+    fn stop(&mut self, audio: &Audio) {
+        if let Some(e) = &mut self.engine {
+            e.stop(audio);
+        }
+        if let Some(t) = &mut self.tyres {
+            t.stop(audio);
+        }
+        if let Some(c) = &mut self.collisions {
+            c.stop(audio);
+        }
+        let mut sets: Vec<&mut ToneSet> = Vec::new();
+        if let Some((_, t)) = &mut self.wind {
+            sets.push(t);
+        }
+        if let Some((_, a, b)) = &mut self.backfire {
+            sets.push(a);
+            sets.push(b);
+        }
+        if let Some((_, t, _)) = &mut self.gearshift {
+            sets.extend(t.iter_mut());
+        }
+        if let Some((_, t)) = &mut self.horn {
+            sets.push(t);
+        }
+        if let Some((_, t, _)) = &mut self.siren {
+            sets.push(t);
+        }
+        for (pair, _) in self.hydraulic_voices.iter_mut().chain(self.air_voices.iter_mut()) {
+            sets.extend(pair.iter_mut());
+        }
+        sets.extend(self.boost_sounds.iter_mut());
+        for t in sets {
+            t.stop(audio);
+        }
+    }
+
+    /// The car's sound update: the engine each render frame, the rest once per 1/60 s game frame; returns the game
+    /// frames run.
+    fn update(&mut self, audio: &Audio, banks: &mut Banks, car: &CarSoundState, dt: f32) -> usize {
+        self.pending_impacts.extend(car.impacts.iter().copied());
+        if let Some(engine) = &mut self.engine {
+            engine.update(audio, car.speed, car.throttle, car.listener_distance, dt, car.drive);
+        }
+        // The tyre model (FUN_00570A88) and the impact update run once per game frame (1/60 s).
+        self.step_accum = (self.step_accum + dt).min(0.25);
+        let mut frames = 0;
+        while crate::engine_sound::GAME_DT <= self.step_accum {
+            self.step_accum -= crate::engine_sound::GAME_DT;
+            self.frame_step(audio, banks, car);
+            frames += 1;
+        }
+        frames
+    }
+
+    /// One 1/60 s game frame of the tyre sounds and the interim collision sounds.
+    fn frame_step(&mut self, audio: &Audio, banks: &mut Banks, car: &CarSoundState) {
+        if let Some(tyres) = &mut self.tyres {
+            // The carsim's wheel inputs; the fallback (slip from lateral speed, all wheels down) only serves a car
+            // without a car-sim tune, and all 94 game cars have one (GU-03).
+            let slip = car.lateral_speed.abs() / 8.0;
+            let wheels = car.wheels.unwrap_or([WheelInput { slip, suspension: 0.0, contact: true, sound_id: -1, fx: 0 }; 4]);
+            let x = self.engine.as_ref().map(|e| e.model.x).unwrap_or(0.0);
+            tyres.update(audio, &wheels, car.speed.abs(), x, car.burnout, car.in_fluid, car.listener_distance);
+        }
+        if let Some(c) = &mut self.collisions {
+            // Hits from the car's contact pairs (FUN_002D2CC8 → audImpact Hit), then the update (FUN_002D1640).
+            for (force, scraping) in self.pending_impacts.drain(..) {
+                c.model.hit(force, scraping);
+            }
+            c.update(audio, car.speed.abs(), car.listener_distance);
+        }
+        // Wind (FUN_00571298 via FUN_002D1450, once per frame).
+        if let Some((w, tones)) = &mut self.wind {
+            match w.volume(car.body_speed) {
+                Some(v) => tones.drive(audio, v, 1.0, 1.0),
+                None => tones.stop(audio),
+            }
+        }
+        // The boost sound (FUN_002D16B8, vehAudio +0x40): a fire writes +0x44 (nitro 0, slipstream 1), which plays list
+        // entry +0x44 (the sequential list advances from +0x44 − 1: HUD_NITRO / HUD_SST_ENGAGE) at the car, 5 / 50 m
+        // (DAT_00616244 / 48), volume 1, group 2; once the car has passed 1.34112 m/s (+0xB0) and dropped below it
+        // again, the sound stops.
+        {
+            let c = &car;
+            if self.boost_sounds.is_empty() {
+                for n in ["Hud_MC3:HUD_NITRO", "Hud_MC3:HUD_SST_ENGAGE"] {
+                    let mut set = banks.tones(n, "Hud_MC3");
+                    set.mix = 2;
+                    self.boost_sounds.push(set);
+                }
+            }
+            let gain = engine_sound::attenuation(c.listener_distance, 5.0, 50.0) * PLAYER_CAR_GROUP_VOLUME;
+            if let Some(k) = c.boost_fired {
+                if let Some(i) = self.boost_playing.take() {
+                    self.boost_sounds[i].stop(audio);
+                }
+                let i = k as usize;
+                self.boost_sounds[i].drive(audio, 1.0, gain, 1.0);
+                self.boost_playing = Some(i);
+                self.boost_passed = false;
+            } else if let Some(i) = self.boost_playing {
+                let s = &mut self.boost_sounds[i];
+                if s.playing(audio) {
+                    s.update(audio, 1.0, gain, 1.0);
+                    if !self.boost_passed && 1.34112 < c.body_speed {
+                        self.boost_passed = true;
+                    }
+                    if self.boost_passed && c.body_speed < 1.34112 {
+                        s.stop(audio);
+                        self.boost_playing = None;
+                    }
+                } else {
+                    self.boost_playing = None;
+                }
+            }
+        }
+        // Exhaust flame (FUN_002ED808; skipped for the viewed car while its body is hidden in the POV view,
+        // FUN_002ED6C8) and the backfire voices (FUN_002D0FE0 → FUN_00308B28).
+        if let (Some((b, pop, drone)), Some(d)) = (&mut self.backfire, car.drive) {
+            // The exhaust effect (`ExhaustFx`, FUN_002ED808) sets vehAudio +0x16 when its trigger fires a flame.
+            if car.backfire_fired {
+                b.pending = true;
+            }
+            let out = b.audio_step(d.throttle, d.rpm, drone.playing(audio));
+            if let Some(v) = out.pop {
+                pop.stop(audio);
+                pop.drive(audio, v, 1.0, 1.0);
+            }
+            match out.drone {
+                Some(true) => drone.drive(audio, 1.0, 1.0, 1.0),
+                Some(false) => drone.stop(audio),
+                None => {}
+            }
+        }
+        // Siren (FUN_002D1A78 toggle; FUN_00209C20 per frame from FUN_002D16B8): on → start when stopped, off → stop.
+        // Its per-frame reverb level (ReverbFurthest + (ReverbClosest − ReverbFurthest) · voice +0x60, capped at 1,
+        // sent to the sound manager's channel 4) is not modelled: the mixer has no reverb.
+        if let Some((s, tones, on)) = &mut self.siren {
+            *on = engine_sound::horn_siren(car.horn, self.horn_held, self.has_horn, *on);
+            if *on {
+                let gain = engine_sound::attenuation(car.listener_distance, s.near_dist, s.far_dist);
+                if tones.playing(audio) {
+                    tones.update(audio, s.volume, gain, 1.0);
+                } else {
+                    tones.drive(audio, s.volume, gain, 1.0);
+                }
+            } else if tones.playing(audio) {
+                tones.stop(audio);
+            }
+        }
+        self.horn_held = car.horn;
+        // The hydraulics' sounds (FUN_00307928 → FUN_00307B90, per frame while on or a wheel moves): a settled wheel's
+        // voice stops; a moving one plays HydraulicDropSound going down (−1) or HydraulicRiseSound going up (1),
+        // started when stopped (vt+0x28 then vt+0x10).
+        // The air suspension first (FUN_00307A20, while on or a wheel moves): AirRiseSound raising (−1), AirDropSound
+        // lowering (1).
+        if let Some((true, moving, dir)) = car.air_ride {
+            suspension_voices(audio, &mut self.air_voices, moving, dir, -1);
+        }
+        if let Some((true, moving, dir)) = car.hydraulics {
+            suspension_voices(audio, &mut self.hydraulic_voices, moving, dir, 1);
+        }
+        // Horn (FUN_002D1A78 sets +0x0C from the HORN bit; FUN_0056F938 via FUN_002D16B8): held → start when
+        // stopped, released → stop.
+        if let Some((volume, tones)) = &mut self.horn {
+            if car.horn {
+                if !tones.playing(audio) {
+                    tones.stop(audio);
+                    tones.drive(audio, *volume, 1.0, 1.0);
+                }
+            } else if tones.playing(audio) {
+                tones.stop(audio);
+            }
+        }
+        // Gear-change sound (FUN_002D1070, gated by DAT_00616234 = 1).
+        if let (Some((g, tones, current)), Some(d)) = (&mut self.gearshift, car.drive) {
+            if let Some((i, volume)) = g.step(d.gear, crate::engine_sound::GAME_DT) {
+                if let Some(c) = current.take() {
+                    tones[c].stop(audio);
+                }
+                tones[i].drive(audio, volume, 1.0, 1.0);
+                *current = Some(i);
+            }
+        }
+        self.last_speed = car.speed;
+    }
+}
+
 impl GameAudio {
     /// Plays a load-screen clip as the loader at 0x1AC3D0 does: `audio/loadscreen/<rand() % 18 + 1>.raw` at
     /// 24000 Hz. The volume comes from a sound-manager call (vt+0x28) not traced yet, so full volume is used.
@@ -1557,49 +1802,6 @@ impl GameAudio {
         }
         let mut banks = Banks::new(root);
         banks.city = city.and_then(|c| c.chars().next()).map(|c| c.to_ascii_lowercase().to_string());
-        let loaded = car.and_then(|c| {
-            let vp = vp_name(c);
-            EngineSound::load(&mut banks, root, &vp, 0).map_err(|e| log::warn!("no engine sound: {e:#}")).ok()
-        });
-        // Tyre level 0 (vehAudio +0x30[min(cfg +0x5E, 2)]); upgrades are not wired yet.
-        let tyres = loaded.as_ref().and_then(|(_, va)| va.wheels.first().cloned()).map(|w| TyreSound::new(w, &mut banks, root));
-        let collisions = loaded.as_ref().and_then(|(_, va)| va.impact.clone()).map(|i| CollisionSound::new(i, &mut banks));
-        let wind = loaded.as_ref().and_then(|(_, va)| va.wind.clone()).map(|w| {
-            let tones = banks.tones(&w.sample, &w.bank_name);
-            (w, tones)
-        });
-        // Engine upgrade level 0 (vehAudio +0x54[min(carcfg +0x53, 2)], FUN_002D2448); upgrades are not wired yet.
-        let backfire = loaded.as_ref().and_then(|(_, va)| va.backfires.first().cloned()).map(|b| {
-            let pop = banks.tones(&b.upshift_sound_name, &b.bank_name);
-            // Every pack and tune file leaves BackfireSoundName empty, so this voice never starts.
-            let drone = banks.tones(&b.backfire_sound_name, &b.bank_name);
-            (engine_sound::Backfire::new(b), pop, drone)
-        });
-        // Transmission upgrade level 0 (vehAudio +0x48[min(carcfg +0x5A, 2)], FUN_002D2478).
-        let gearshift = loaded.as_ref().and_then(|(_, va)| va.gearshifts.first().cloned()).map(|g| {
-            let tones = g.shifts.iter().map(|s| if s.sample.is_empty() { ToneSet { tones: Vec::new(), seq: None, mix: 2 } } else { banks.tones(&s.sample, &g.bank_name) }).collect();
-            (engine_sound::Gearshift::new(g), tones, None)
-        });
-        // The horn voice (FUN_0056F8A8: Sample at Volume); an empty sample (90 of 94 packs) gives no sound.
-        let horn = loaded.as_ref().and_then(|(_, va)| va.horn.clone()).filter(|h| !h.sample.is_empty()).map(|h| (h.volume, banks.tones(&h.sample, &h.bank_name)));
-        // The hydraulics' suspension sounds (vehAudio +0x3C[2], the carcfg's HydraulicsState1 record; built for the
-        // player, FUN_00307890: four voices at volume 1, +0x68).
-        let hydraulic_voices = loaded
-            .as_ref()
-            .and_then(|(_, va)| if va.single_level { None } else { va.suspension.get(2).cloned().flatten() })
-            .map(|s| (0..4).map(|_| ([banks.tones(&s.hydraulic_rise_sound, &s.bank_name), banks.tones(&s.hydraulic_drop_sound, &s.bank_name)], None)).collect())
-            .unwrap_or_default();
-        // The air suspension's (vehAudio +0x3C[1], `HydraulicsState0`).
-        let air_voices = loaded
-            .as_ref()
-            .and_then(|(_, va)| if va.single_level { None } else { va.suspension.get(1).cloned().flatten() })
-            .map(|s| (0..4).map(|_| ([banks.tones(&s.air_rise_sound, &s.bank_name), banks.tones(&s.air_drop_sound, &s.bank_name)], None)).collect())
-            .unwrap_or_default();
-        // A horn object exists in every pack (+0x64 is built when +0x1C is set), even with an empty sample.
-        let has_horn = loaded.as_ref().is_some_and(|(_, va)| va.horn.is_some());
-        // The siren (FUN_00209A80 / FUN_0044F0F0): starts off; volume +0x04, distances +0x18 / +0x1C.
-        let siren = loaded.as_ref().and_then(|(_, va)| va.siren.clone()).map(|s| (s, banks.tones(engine_sound::SIREN_SAMPLE, "Sirens_Helicopt"), false));
-        let engine = loaded.map(|(e, _)| e);
         let music = Music::new(root, 5);
         let speech = Speech::new(root, city);
         // The manager's events (FUN_00205EE0 → FUN_00209D30 → FUN_0020A618: `tune/audio/mix/<name>.audeventdata`).
@@ -1614,7 +1816,8 @@ impl GameAudio {
                 crate::audio_mix::MixEvent::new(n, data)
             })
             .collect();
-        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, hydraulic_voices, air_voices, siren, horn_held: false, has_horn, music, speech, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), front_end: None, boost_sounds: Vec::new(), boost_playing: None, boost_passed: false, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], opponent_engines: Vec::new() }
+        let car = CarAudio::load(&mut banks, root, car);
+        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], opponent_engines: Vec::new() }
     }
 
     /// The exhaust flame timer this frame's spawn loop starts from (FUN_002ED808 +0x78), for the flame particles.
@@ -1782,24 +1985,19 @@ impl GameAudio {
         self.opponent_engines.len()
     }
 
-    /// Loads an opponent's engine sound (`vehicles/<vp>.json`, stock tier) in the Opponent Car group, or, for another
-    /// local player's car (`player_car`), in the player's groups: 0x50C7E0 gives FUN_002CFB40 manager +0x18 (2 `Player
-    /// Car`) for every car not a network game's remote player.
-    pub fn add_opponent(&mut self, vp: &str, player_car: bool) {
+    /// Loads an opponent's engine sound (`vehicles/<vp>.json`, stock tier) in the Opponent Car group (FUN_002CFB40
+    /// with manager +0x1C; another local player's car is built as the player's, `update_locals`).
+    pub fn add_opponent(&mut self, vp: &str) {
         let root = self.banks.root.clone();
         let loaded = EngineSound::load(&mut self.banks, &root, vp, 0).map_err(|e| log::warn!("opponent {vp}: no engine sound: {e:#}")).ok();
         let tyres = loaded.as_ref().and_then(|(_, va)| va.wheels.first().cloned()).map(|w| {
             let mut t = TyreSound::new(w, &mut self.banks, &root);
-            if !player_car {
-                t.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
-            }
+            t.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
             t
         });
         let collisions = loaded.as_ref().and_then(|(_, va)| va.impact.clone()).map(|i| {
             let mut c = CollisionSound::new(i, &mut self.banks);
-            if !player_car {
-                c.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
-            }
+            c.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
             c
         });
         let siren = loaded.as_ref().and_then(|(_, va)| va.siren.clone()).map(|s| {
@@ -1808,9 +2006,7 @@ impl GameAudio {
             (s, t)
         });
         let engine = loaded.map(|(mut e, _)| {
-            if !player_car {
-                e.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
-            }
+            e.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
             e
         });
         self.opponent_engines.push(OpponentSound { engine, tyres, collisions, siren, step_accum: 0.0, pending: Vec::new() });
@@ -1882,6 +2078,23 @@ impl GameAudio {
         self.speech.event(id, arg);
     }
 
+    /// The other local players' car sounds (M-01), loaded on first use from each car's package (`vp`), updated as
+    /// the player's (each with its own listener-relative pan).
+    pub fn update_locals(&mut self, cars: &[(String, CarSoundState)], dt: f32) {
+        if self.local_cars.len() != cars.len() {
+            for c in &mut self.local_cars {
+                c.stop(&self.audio);
+            }
+            let root = self.banks.root.clone();
+            self.local_cars = cars.iter().map(|(vp, _)| CarAudio::load(&mut self.banks, &root, Some(vp))).collect();
+        }
+        for (c, (_, st)) in self.local_cars.iter_mut().zip(cars) {
+            PLAY_PAN.with(|p| p.set(play_pan_degrees(st.listener_pan)));
+            c.update(&self.audio, &mut self.banks, st, dt);
+        }
+        PLAY_PAN.with(|p| p.set(0));
+    }
+
     pub fn update(&mut self, car: Option<CarSoundState>, dt: f32) {
         // The car's sounds start with its listener-relative pan; everything else plays centred.
         PLAY_PAN.with(|c| c.set(car.as_ref().map_or(0, |c| play_pan_degrees(c.listener_pan))));
@@ -1921,42 +2134,14 @@ impl GameAudio {
         self.music.update(&self.audio, dt);
         self.speech.update(&self.audio, dt);
         let Some(car) = car else { return };
-        self.pending_impacts.extend(car.impacts.iter().copied());
-        if let Some(engine) = &mut self.engine {
-            engine.update(&self.audio, car.speed, car.throttle, car.listener_distance, dt, car.drive);
-        }
-        // The tyre model (FUN_00570A88) and the impact update run once per game frame (1/60 s).
-        self.step_accum = (self.step_accum + dt).min(0.25);
-        while crate::engine_sound::GAME_DT <= self.step_accum {
-            self.step_accum -= crate::engine_sound::GAME_DT;
-            self.frame_step(&car);
+        let frames = self.car.update(&self.audio, &mut self.banks, &car, dt);
+        for _ in 0..frames {
+            self.ability_step(&car);
         }
     }
 
-    /// One 1/60 s game frame of the tyre sounds and the interim collision sounds.
-    fn frame_step(&mut self, car: &CarSoundState) {
-        if let Some(tyres) = &mut self.tyres {
-            // The carsim's wheel inputs; the fallback (slip from lateral speed, all wheels down) only serves a car
-            // without a car-sim tune, and all 94 game cars have one (GU-03).
-            let slip = car.lateral_speed.abs() / 8.0;
-            let wheels = car.wheels.unwrap_or([WheelInput { slip, suspension: 0.0, contact: true, sound_id: -1, fx: 0 }; 4]);
-            let x = self.engine.as_ref().map(|e| e.model.x).unwrap_or(0.0);
-            tyres.update(&self.audio, &wheels, car.speed.abs(), x, car.burnout, car.in_fluid, car.listener_distance);
-        }
-        if let Some(c) = &mut self.collisions {
-            // Hits from the car's contact pairs (FUN_002D2CC8 → audImpact Hit), then the update (FUN_002D1640).
-            for (force, scraping) in self.pending_impacts.drain(..) {
-                c.model.hit(force, scraping);
-            }
-            c.update(&self.audio, car.speed.abs(), car.listener_distance);
-        }
-        // Wind (FUN_00571298 via FUN_002D1450, once per frame).
-        if let Some((w, tones)) = &mut self.wind {
-            match w.volume(car.body_speed) {
-                Some(v) => tones.drive(&self.audio, v, 1.0, 1.0),
-                None => tones.stop(&self.audio),
-            }
-        }
+    /// The ability's HUD sounds, once per game frame (player 0's).
+    fn ability_step(&mut self, car: &CarSoundState) {
         // The ability's HUD sounds: on entering the meter's "on" state START plays (+0x54) and LOOP starts (+0x58);
         // on leaving, LOOP stops and END plays. Bank `Hud_In_The_Zone` / `Hud_Agro` / `Hud_Roar`, sounds by
         // `tune/audio/common.txt` entries (DAT_006B50C0: Zone 63..65, Agro 0..2, Roar 35..37), with the ability's mix
@@ -2004,113 +2189,6 @@ impl GameAudio {
                 self.ability_on = false;
             }
         }
-        // The boost sound (FUN_002D16B8, vehAudio +0x40): a fire writes +0x44 (nitro 0, slipstream 1), which plays list
-        // entry +0x44 (the sequential list advances from +0x44 − 1: HUD_NITRO / HUD_SST_ENGAGE) at the car, 5 / 50 m
-        // (DAT_00616244 / 48), volume 1, group 2; once the car has passed 1.34112 m/s (+0xB0) and dropped below it
-        // again, the sound stops.
-        {
-            let c = &car;
-            if self.boost_sounds.is_empty() {
-                for n in ["Hud_MC3:HUD_NITRO", "Hud_MC3:HUD_SST_ENGAGE"] {
-                    let mut set = self.banks.tones(n, "Hud_MC3");
-                    set.mix = 2;
-                    self.boost_sounds.push(set);
-                }
-            }
-            let gain = engine_sound::attenuation(c.listener_distance, 5.0, 50.0) * PLAYER_CAR_GROUP_VOLUME;
-            if let Some(k) = c.boost_fired {
-                if let Some(i) = self.boost_playing.take() {
-                    self.boost_sounds[i].stop(&self.audio);
-                }
-                let i = k as usize;
-                self.boost_sounds[i].drive(&self.audio, 1.0, gain, 1.0);
-                self.boost_playing = Some(i);
-                self.boost_passed = false;
-            } else if let Some(i) = self.boost_playing {
-                let s = &mut self.boost_sounds[i];
-                if s.playing(&self.audio) {
-                    s.update(&self.audio, 1.0, gain, 1.0);
-                    if !self.boost_passed && 1.34112 < c.body_speed {
-                        self.boost_passed = true;
-                    }
-                    if self.boost_passed && c.body_speed < 1.34112 {
-                        s.stop(&self.audio);
-                        self.boost_playing = None;
-                    }
-                } else {
-                    self.boost_playing = None;
-                }
-            }
-        }
-        // Exhaust flame (FUN_002ED808; skipped for the viewed car while its body is hidden in the POV view,
-        // FUN_002ED6C8) and the backfire voices (FUN_002D0FE0 → FUN_00308B28).
-        if let (Some((b, pop, drone)), Some(d)) = (&mut self.backfire, car.drive) {
-            // The exhaust effect (`ExhaustFx`, FUN_002ED808) sets vehAudio +0x16 when its trigger fires a flame.
-            if car.backfire_fired {
-                b.pending = true;
-            }
-            let out = b.audio_step(d.throttle, d.rpm, drone.playing(&self.audio));
-            if let Some(v) = out.pop {
-                pop.stop(&self.audio);
-                pop.drive(&self.audio, v, 1.0, 1.0);
-            }
-            match out.drone {
-                Some(true) => drone.drive(&self.audio, 1.0, 1.0, 1.0),
-                Some(false) => drone.stop(&self.audio),
-                None => {}
-            }
-        }
-        // Siren (FUN_002D1A78 toggle; FUN_00209C20 per frame from FUN_002D16B8): on → start when stopped, off → stop.
-        // Its per-frame reverb level (ReverbFurthest + (ReverbClosest − ReverbFurthest) · voice +0x60, capped at 1,
-        // sent to the sound manager's channel 4) is not modelled: the mixer has no reverb.
-        if let Some((s, tones, on)) = &mut self.siren {
-            *on = engine_sound::horn_siren(car.horn, self.horn_held, self.has_horn, *on);
-            if *on {
-                let gain = engine_sound::attenuation(car.listener_distance, s.near_dist, s.far_dist);
-                if tones.playing(&self.audio) {
-                    tones.update(&self.audio, s.volume, gain, 1.0);
-                } else {
-                    tones.drive(&self.audio, s.volume, gain, 1.0);
-                }
-            } else if tones.playing(&self.audio) {
-                tones.stop(&self.audio);
-            }
-        }
-        self.horn_held = car.horn;
-        // The hydraulics' sounds (FUN_00307928 → FUN_00307B90, per frame while on or a wheel moves): a settled wheel's
-        // voice stops; a moving one plays HydraulicDropSound going down (−1) or HydraulicRiseSound going up (1),
-        // started when stopped (vt+0x28 then vt+0x10).
-        // The air suspension first (FUN_00307A20, while on or a wheel moves): AirRiseSound raising (−1), AirDropSound
-        // lowering (1).
-        if let Some((true, moving, dir)) = car.air_ride {
-            suspension_voices(&self.audio, &mut self.air_voices, moving, dir, -1);
-        }
-        if let Some((true, moving, dir)) = car.hydraulics {
-            suspension_voices(&self.audio, &mut self.hydraulic_voices, moving, dir, 1);
-        }
-        // Horn (FUN_002D1A78 sets +0x0C from the HORN bit; FUN_0056F938 via FUN_002D16B8): held → start when
-        // stopped, released → stop.
-        if let Some((volume, tones)) = &mut self.horn {
-            if car.horn {
-                if !tones.playing(&self.audio) {
-                    tones.stop(&self.audio);
-                    tones.drive(&self.audio, *volume, 1.0, 1.0);
-                }
-            } else if tones.playing(&self.audio) {
-                tones.stop(&self.audio);
-            }
-        }
-        // Gear-change sound (FUN_002D1070, gated by DAT_00616234 = 1).
-        if let (Some((g, tones, current)), Some(d)) = (&mut self.gearshift, car.drive) {
-            if let Some((i, volume)) = g.step(d.gear, crate::engine_sound::GAME_DT) {
-                if let Some(c) = current.take() {
-                    tones[c].stop(&self.audio);
-                }
-                tones[i].drive(&self.audio, volume, 1.0, 1.0);
-                *current = Some(i);
-            }
-        }
-        self.last_speed = car.speed;
     }
 
     /// Offline check: scripted run (full throttle 0 -> 40 m/s, lift off, slide, impact) mixed to a 16-bit WAV.
@@ -2180,7 +2258,7 @@ impl GameAudio {
     }
 
     pub fn status(&self) -> String {
-        let rpm = self.engine.as_ref().map(|e| format!("{:.0} rpm g{}", e.drivetrain.rpm, e.drivetrain.gear as i32 - 1)).unwrap_or_default();
+        let rpm = self.car.engine.as_ref().map(|e| format!("{:.0} rpm g{}", e.drivetrain.rpm, e.drivetrain.gear as i32 - 1)).unwrap_or_default();
         format!("{rpm}  ♪ {}", if self.music.enabled { self.music.title.as_str() } else { "off" })
     }
 }

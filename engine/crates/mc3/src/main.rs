@@ -5041,10 +5041,11 @@ impl App {
                 sound.play_hud("Hud_MC3:HUD_SPECIAL_ABILITY");
             }
             // The opponents' engine sounds (Opponent Car group), loaded on first sight of each opponent.
-            if sound.opponent_count() != self.game.opponents.len() {
+            // The other local players' cars have the player's sounds instead (below).
+            if sound.opponent_count() != self.game.opponents.iter().filter(|o| o.local.is_none()).count() {
                 sound.clear_opponents();
-                for o in &self.game.opponents {
-                    sound.add_opponent(&o.vp, o.local.is_some());
+                for o in self.game.opponents.iter().filter(|o| o.local.is_none()) {
+                    sound.add_opponent(&o.vp);
                 }
             }
             if let Some(w) = &self.game.world {
@@ -5052,6 +5053,7 @@ impl App {
                     .game
                     .opponents
                     .iter_mut()
+                    .filter(|o| o.local.is_none())
                     .map(|o| {
                         let p = o.car.pose(w).w_axis.truncate();
                         let (listener_distance, listener_pan) = nearest_listener(&listeners, p);
@@ -5070,6 +5072,20 @@ impl App {
                     })
                     .collect();
                 sound.update_opponents(&states, dt);
+                // The other local players' vehAudio, built and driven as the player's (0x50C7E0, M-01): their pad's
+                // throttle and HORN, their car's state. Their exhaust effect (the flames' vehAudio +0x16) and the
+                // ability (none with several players, 0x513BE8) are the player's alone.
+                let locals: Vec<(String, sound::CarSoundState)> = (1..=self.game.local_controls.len())
+                    .filter_map(|slot| {
+                        let controls = self.game.local_controls[slot - 1];
+                        let o = self.game.opponents.iter_mut().find(|o| o.local == Some(slot))?;
+                        let c = &mut o.car;
+                        let p = c.pose(w).w_axis.truncate();
+                        let (listener_distance, listener_pan) = nearest_listener(&listeners, p);
+                        Some((o.vp.clone(), sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: controls.throttle, listener_distance, listener_pan, drive: c.sound_drive(), wheels: c.sound_wheels(), in_fluid: c.in_fluid, burnout: c.arcade.as_ref().map_or(0.0, |a| a.burnout), horn: controls.horn, hydraulics: c.hydraulics.as_ref().filter(|h| h.usable).map(|h| (h.active(), h.moving, h.dir)), air_ride: c.air_ride.as_ref().filter(|a| a.usable).map(|a| (a.on || a.moving.iter().any(|&m| m), a.moving, a.dir)), impacts: std::mem::take(&mut o.impacts), backfire_fired: false, boost_fired: c.boost_fired.take(), ability: None }))
+                    })
+                    .collect();
+                sound.update_locals(&locals, dt);
             }
             // The slipstream bar's sounds (FUN_0028C6C8): with a slipstream turbo and no burnout.
             if let Some(c) = &self.game.car {

@@ -2325,9 +2325,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       damage response, wreck and recovery run as the player's; each gets the finish mode on finishing or timing out
       (its own timed-race clock, FUN_003DE380 per player), and the race goes to state 6 only once every local
       player is done, FUN_003F4D10); their cars' sounds in the player's groups (0x50C7E0: Player Car for every car not a network
-      game's remote player; vehAudio +0x11, set with several players, only skips the chopper turbo duck), engine,
-      tyres and impacts so far — their wind, backfire, gear-shift, horn, suspension and boost sounds are the player's
-      alone yet; each local player's camera a listener (FUN_0044BDE0 from each player update, voices on the nearest,
+      game's remote player; vehAudio +0x11, set with several players, only skips the chopper turbo duck), each
+      with the player's whole vehicle audio (`CarAudio`: engine, tyres, impacts, wind, gear shift, horn / siren,
+      suspension, boost) from its own pad and car; only the backfire's flame trigger is missing, the exhaust effect
+      (flames, vehAudio +0x16) being built for player 0 alone yet; each local player's camera a listener (FUN_0044BDE0 from each player update, voices on the nearest,
       FUN_0044B6E8); network-game placement)
 - [x] M-02 Decision on online play: **port as-is, revisit networking after the port is complete** (2026-12-01).
       Until then the network menu entries are hidden or show "not available".
