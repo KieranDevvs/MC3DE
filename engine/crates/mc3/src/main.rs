@@ -704,6 +704,8 @@ struct Game {
     /// The HUD's 3D arrow (hud.md "3D arrow"): its tune, model and the model's matrix this frame (None: not drawn).
     hud_arrow: Option<(hud::ArrowTune, Scene, Option<ModelId>)>,
     hud_arrow_matrix: Option<glam::Mat4>,
+    /// The in-race pause menu is up (DAT_00619958 +9): the HUD manager draw then skips the arrow and elements.
+    pub hud_paused: bool,
     /// The player car's neon underglow (R-12) and its two textures (`fx_car_neon_glow`, `vp_shadow`) and layers.
     neon: Option<neon::Neon>,
     neon_textures: Vec<(u32, u32, Vec<u8>)>,
@@ -861,6 +863,7 @@ impl Game {
             marker_models: Vec::new(),
             hud_arrow: None,
             hud_arrow_matrix: None,
+            hud_paused: false,
             neon: None,
             neon_textures: Vec::new(),
             neon_layers: None,
@@ -3348,7 +3351,10 @@ impl Game {
         self.hud_arrow_matrix = None;
         if let (Some((tune, _, Some(id))), Some((p, _))) = (&self.hud_arrow, &self.race) {
             let cps: Vec<(f32, f32, f32)> = p.checkpoints.iter().map(|c| (c.position.x, c.position.y, c.position.z)).collect();
-            let target = hud::arrow_target(p.race_type, &cps, p.racer.next, p.racer.finished.is_some());
+            // FUN_002721E8 draws it only unpaused and outside race states 1, 2 (intro) and 7..11 (finish / results).
+            let state = self.race.as_ref().map_or(0, |(_, c)| c.state);
+            let shown = !self.hud_paused && !matches!(state, 1 | 2 | 7..=11);
+            let target = hud::arrow_target(p.race_type, &cps, p.racer.next, p.racer.finished.is_some()).filter(|_| shown);
             if let Some((tx, ty, tz)) = target {
                 let (_, view, _) = self.camera_matrices(aspect);
                 let c = view.inverse();
@@ -4616,6 +4622,7 @@ impl App {
             return;
         }
         let aspect = g.config.width as f32 / g.config.height.max(1) as f32;
+        self.game.hud_paused = self.pause.is_some();
         self.game.sync(&mut g.renderer, &g.device, &g.queue, aspect);
         let view = frame.texture.create_view(&Default::default());
         if let Some(chase) = &mut self.game.chase {

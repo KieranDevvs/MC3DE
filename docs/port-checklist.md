@@ -762,8 +762,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       identified statically (a live VU1 memory read would settle it). The glow
       quad is settled (2026-12-07): `hud_glow` is on no part of the disc (no `texture/hud_glow.tex` in ASSETS.DAT, no
       texture object of that name in any extracted pack), so FUN_00521ED0 returns the missing sentinel DAT_006F4864
-      and FUN_0029C2D0 skips the quad, as the port does. The arrow is drawn whenever the
-      race has a point, not gated by the HUD manager's own visibility; the other race classes' vt+0xF0 points
+      and FUN_0029C2D0 skips the quad, as the port does. The HUD visibility gate is settled
+      (2026-12-07, hud.md "Which one draws"): the arrow is drawn only when the race has a point, the pause menu is
+      down and the race state is none of 1, 2, 7..11, as the port now does (`Game::hud_paused`); the 2D elements'
+      own gate (the same states, `hud_sprites`) is not applied yet. The other race classes' vt+0xF0 points
       (find_hook, team types, tag, destroy, paint) are not ported, so those races show none.
 - [ ] GU-72 Race controlled ambients (`traffic.rs` `add_scripted`, AI-02): every record's car is placed at its slot
       reset's pose and stands (exact for the 4,761 that stay still, FUN_00230268, and for every car until its slot

@@ -263,6 +263,13 @@ stretched to the display.
   (FUN_001ED2F0(name, 0, 0x112), the model's +4 list) and load `hud_glow` (+0x28); the colour list +0x30 holds the
   texture's CLUT with alpha (a + 1) >> 1. Each gets its own viewport (FUN_0052A358) with FUN_005311F0(40, 0, 0.5,
   10): vertical FOV 40°, the view's aspect, near 0.5, far 10.
+- When (the HUD manager draw FUN_002721E8, from the player update at 0x511F00): nothing in-race draws unless
+  manager +0x98; pause manager DAT_00619958 +4 = 6 with +9 clear draws only the +0x1C element; +4 = 3, the pause
+  (+9) or race state DAT_00619DB8 +4 = 8, 10 or 11 draws only the splash/score parts (FUN_00296390(+0x50, 0), the
+  +0x1C / +0x20 path when DAT_00619B00 = 2, the network +0x68 element and +0x70); networked with pause +8 likewise;
+  states 7 / 9 only toggle +0x50 (and draw +0x68 when networked); states 1 / 2 only FUN_00296390(+0x50, 1). Every
+  other state resets the HUD state (FUN_0052F678), draws the arrow, then the elements +0x3C, +0x24, +0x40..+0x4C,
+  +0x54..+0x5C, +0x2C..+0x34, +0x28, +0x60, +0x64, +0x18, +0x38, +0x1C and +0x70 (vt+0x30 each).
 - Which one draws (0x272480, first in the HUD draw): manager +0x90 = 0 → +0x0C, 1 → +0x10, else none. The
   constructor sets 1; each player update FUN_00511FC0 stores the profile's option (options 0x6E0398 +0x2A0 + 4 ·
   profile +0x18, FUN_002721E0), reset to 1 by FUN_004BC790; the options screen (0x352620) names 0 `CM_Arrow_Middle`,
