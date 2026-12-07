@@ -209,6 +209,9 @@ impl Scripted {
         self.car.heading = heading;
         self.car.position = self.point - heading * axle;
         self.car.speed = STOP_SPEED * 4.0;
+        if !self.car.active {
+            self.car.added = list_stamp();
+        }
         self.car.active = true;
         self.rate = 1.0;
         self.stopped = false;
@@ -322,9 +325,18 @@ impl Scripted {
         self.stopped = false;
     }
 }
+/// The order cars join the traffic renderer's list (FUN_0024AFE0 adds at the head; only relative order matters).
+fn list_stamp() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 #[derive(Clone, Debug, Default)]
 struct Car {
     active: bool,
+    /// When the car joined the traffic renderer's list (`list_stamp`): FUN_0024A1F8(car +0x10, 1) adds it at the head
+    /// (FUN_0024AFE0) when it starts (FUN_00224748, the scripted cars at 0x231F38), unless it is already there.
+    added: u64,
     pool: usize,
     edge: u16,
     next: Option<u16>,
@@ -653,7 +665,7 @@ impl CityTraffic {
                 }
             };
             let m = &mut self.models[pool];
-            let car = Car { active: true, pool, offset, scripted: true, ..Default::default() };
+            let car = Car { active: true, added: list_stamp(), pool, offset, scripted: true, ..Default::default() };
             m.scripted.push(self.scripted.len());
             let copy = m.template.clone();
             m.scene.instances.extend(copy);
@@ -1463,6 +1475,7 @@ impl CityTraffic {
         let tint = if (rand.next() as f32) * 3.0517578e-05 < 0.6 { 0 } else { (rand.next() % 3) as u8 + 1 };
         let c = &mut self.cars[slot];
         c.active = true;
+        c.added = list_stamp();
         c.tint = tint;
         c.brake_frames = 0;
         c.signal = 0;
@@ -1659,13 +1672,15 @@ impl CityTraffic {
         }
     }
 
-    /// The active cars' lamps: (model, world matrix, +0x152 bits, +0x17A tint, tail lights drawn): the pooled cars,
-    /// then the scripted ones (a `Parked` record's car has no tail lights: FUN_0022AEC8's car +0xB4 → +4 → +0x82
+    /// The active cars' lamps: (model, world matrix, +0x152 bits, +0x17A tint, tail lights drawn) in the traffic
+    /// renderer's list order, the latest started first (the glow queue's order, glow.md); the pooled and scripted cars (a `Parked` record's car has no tail lights: FUN_0022AEC8's car +0xB4 → +4 → +0x82
     /// test; tint 0 from the slot constructor FUN_002234A8).
     pub fn lamp_cars(&self) -> Vec<(usize, Mat4, u8, u8, bool)> {
-        let pooled = self.cars.iter().filter(|c| c.active).map(|c| (c.pool, basis(c.heading, c.position), c.signal, c.tint, true));
-        let scripted = self.scripted.iter().filter(|s| s.car.active).map(|s| (s.car.pool, basis(s.car.heading, s.car.position), s.car.signal, s.car.tint, !s.parked));
-        pooled.chain(scripted).collect()
+        let pooled = self.cars.iter().filter(|c| c.active).map(|c| (c.pool, basis(c.heading, c.position), c.signal, c.tint, true, c.added));
+        let scripted = self.scripted.iter().filter(|s| s.car.active).map(|s| (s.car.pool, basis(s.car.heading, s.car.position), s.car.signal, s.car.tint, !s.parked, s.car.added));
+        let mut cars: Vec<_> = pooled.chain(scripted).collect();
+        cars.sort_by_key(|&(_, _, _, _, _, added)| std::cmp::Reverse(added));
+        cars.into_iter().map(|(p, m, s, t, l, _)| (p, m, s, t, l)).collect()
     }
 
     /// FUN_00226730: the look-ahead point s = max(5, 0.625 v) ahead. Within the edge it is the curve point plus s along

@@ -3668,24 +3668,30 @@ impl Game {
             };
             pg.queue(&v, par, glow_players, &mut glow_entries, &mut glow_far);
         }
-        // The car lamps (FUN_0030FE30 from the car draw, pass 0x400 of the car renderer, slot 10): the player's car's records, each faced with its cut and queued.
-        if let (Some(l), Some(lamp), Some(world), Some(car)) = (&self.car_lights, self.env.and_then(|e| e.lamps), &self.world, &self.car) {
-            let eye = view.inverse().w_axis.truncate();
-            for (mut rec, cut) in l.lamps(car.pose(world), self.head_color, &lamp, true) {
-                rec.distance = rec.position.distance(eye);
-                glow::face(&mut rec, eye, cut);
-                glow::push(&rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far);
-            }
-        }
-        // The opponents' lamps (not the local player's car: the `…Opponent` alphas and sizes, no flag 0x20).
+        // The car lamps (FUN_0030FE30 from the car draw, pass 0x400 of the car renderer, slot 10), each record faced
+        // with its cut and queued, in the renderer's list order: each car joins at the head when built (FUN_002F6BF8 →
+        // FUN_0024AFE0), the AI racers first (FUN_00401D70, racer order) and then the local players (FUN_00519888, slot
+        // order), so the last local player draws first and the first AI racer last. The opponents' records use the
+        // `…Opponent` alphas and sizes, no flag 0x20.
         if let (Some(lamp), Some(world)) = (self.env.and_then(|e| e.lamps), &self.world) {
             let eye = view.inverse().w_axis.truncate();
-            for o in &self.opponents {
-                for (mut rec, cut) in o.lights.lamps(o.car.pose(world), o.head_color, &lamp, false) {
+            let mut queue_car = |recs: Vec<(glow::Record, f32)>| {
+                for (mut rec, cut) in recs {
                     rec.distance = rec.position.distance(eye);
                     glow::face(&mut rec, eye, cut);
                     glow::push(&rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far);
                 }
+            };
+            let mut locals: Vec<&OpponentCar> = self.opponents.iter().filter(|o| o.local.is_some()).collect();
+            locals.sort_by_key(|o| std::cmp::Reverse(o.local));
+            for o in locals {
+                queue_car(o.lights.lamps(o.car.pose(world), o.head_color, &lamp, false));
+            }
+            if let (Some(l), Some(car)) = (&self.car_lights, &self.car) {
+                queue_car(l.lamps(car.pose(world), self.head_color, &lamp, true));
+            }
+            for o in self.opponents.iter().rev().filter(|o| o.local.is_none()) {
+                queue_car(o.lights.lamps(o.car.pose(world), o.head_color, &lamp, false));
             }
         }
         // The checkpoint markers' glows, queued after the pass loop (race vt+0x118 from the view draw, GU-77).

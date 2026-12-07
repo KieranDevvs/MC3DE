@@ -306,9 +306,16 @@ defaults 2 and 10), +0x9C intensity, +0x98 size scale, +0xA0 distance, +0xA4 dir
     FUN_0022AEC8 pass 1; its pass 4 queues the road reflections through FUN_00255EE0, R-16), prop lights (pass
     0x200; their pass 4 reflections FUN_0025A1A8, R-16), car lamps (the car renderer, slot 10, FUN_002FD818 pass
     0x400 → FUN_0030FE30), then the checkpoint glows. A renderer's objects are a list (renderer +0x18, links +0 /
-    +4) to which FUN_0024AFE0 adds at the head whenever an object becomes visible (FUN_0024A1F8), so the latest
-    to come into view draws first. Ported in this order; within the cars and the traffic the engine keeps its own
-    order (the player's car, then the opponents), GU-77.
+    +4) to which FUN_0024AFE0 adds at the head whenever FUN_0024A1F8(object, 1) adds an object not already
+    there, so the latest added draws first. Cars join once, when built (FUN_002F6BF8 at 0x2F6F14), and leave when destroyed
+    (FUN_002F67F0, FUN_002C5480); the AI players are built with their racers by FUN_00401D70 (FUN_00402700 →
+    FUN_004161F0, whose setup FUN_00416250 calls the player's vt+0x18 = FUN_004167C0, the car setup), in racer order,
+    and the local players after them by FUN_00519888 (FUN_00519900 → FUN_00511258 → FUN_0050B660, setup FUN_0050B920
+    → vt+0x18 = FUN_0050C098), both from FUN_001A9C38 (0x1AA000, 0x1AA008). So the last local player's lamps queue
+    first, then the other local players down to player 0, then the AI racers from last to first. Traffic cars join
+    when they start (FUN_00224748 at 0x2241B8 / 0x2249B8; scripted cars at 0x231F38) and leave when stopped
+    (FUN_00224A60, FUN_00223DA0), so the latest started queues first. Ported (`Traffic::lamp_cars`, the car lamp
+    queue in `main.rs`).
   - Flag 0x40 first runs FUN_002514F0: a second list (up to 128, mcGlow +0x2CC; colour 1 of the record, faded by
     d / DAT_00615B28) used only when city +0x1D0 holds a list with +0x48 set and record flag 0x20 is clear; likely the
     wet-road reflections (not traced further).
