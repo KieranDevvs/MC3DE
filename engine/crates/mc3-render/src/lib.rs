@@ -326,7 +326,7 @@ pub struct Targets {
 struct PostUniform {
     texel: [f32; 2],
     fxaa: u32,
-    _pad: u32,
+    ps2: u32,
 }
 
 impl Renderer {
@@ -891,7 +891,7 @@ impl Renderer {
                     view_formats: &[],
                 })
                 .create_view(&Default::default());
-            let uniform = PostUniform { texel: [1.0 / width as f32, 1.0 / height as f32], fxaa: self.fxaa as u32, _pad: 0 };
+            let uniform = PostUniform { texel: [1.0 / width as f32, 1.0 / height as f32], fxaa: self.fxaa as u32, ps2: self.ps2_mips as u32 };
             let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("post"),
                 contents: bytemuck::bytes_of(&uniform),

@@ -6,7 +6,7 @@
 struct Post {
     texel: vec2<f32>,   // 1 / scene size
     fxaa: u32,
-    _pad: u32,
+    ps2: u32,           // 1: the PS2 look's display-buffer copy (see `ps2_texel`)
 };
 
 @group(0) @binding(0) var src: texture_2d<f32>;
@@ -35,8 +35,31 @@ fn tap(uv: vec2<f32>) -> vec3<f32> {
     return textureSampleLevel(src, samp, uv, 0.0).rgb;
 }
 
+// The PS2 present (FUN_005282E0, R-23): the 512x448 PSMCT32 draw buffer is copied in 32-pixel strips into the
+// 16-bit display buffer with DTHE 1; DIMX (GS register 0x44) is never written by the game, so the dither add is 0
+// (GU-74) and each channel is truncated to 5 bits. The present then draws a black line over the top row and the
+// left column (FUN_0052A6B8, colour 0x80000000).
+fn ps2_texel(p: vec2<i32>, size: vec2<i32>) -> vec3<f32> {
+    let q = clamp(p, vec2<i32>(0), size - 1);
+    if (q.x == 0 || q.y == 0) {
+        return vec3<f32>(0.0);
+    }
+    let c = textureLoad(src, q, 0).rgb;
+    return floor(c * 255.0 / 8.0 + 1e-3) * 8.0 / 255.0;
+}
+
 @fragment
 fn fs_post(in: VOut) -> @location(0) vec4<f32> {
+    if (post.ps2 != 0u) {
+        // Quantise texels first, then the same bilinear stretch to the output as the other modes.
+        let size = vec2<i32>(textureDimensions(src));
+        let f = in.uv * vec2<f32>(size) - 0.5;
+        let b = vec2<i32>(floor(f));
+        let w = fract(f);
+        let top = mix(ps2_texel(b, size), ps2_texel(b + vec2<i32>(1, 0), size), w.x);
+        let bottom = mix(ps2_texel(b + vec2<i32>(0, 1), size), ps2_texel(b + vec2<i32>(1, 1), size), w.x);
+        return vec4<f32>(mix(top, bottom, w.y), 1.0);
+    }
     let centre = textureSampleLevel(src, samp, in.uv, 0.0);
     if (post.fxaa == 0u) {
         return centre;

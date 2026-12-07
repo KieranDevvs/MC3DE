@@ -809,6 +809,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       only caller of FUN_005A6348, so the players' laps (FUN_003F3608) re-prepare nothing; traced 2026-12-07; the
       give-up's path +0x2C count has no reader and is not kept, race.md "Triggers"). Kinds 11, 41, 48 and 53 are used by no shipped race. The `va_cop` rule runs only in a network
       session (DAT_00619B10 +0x45 is 100 offline, FUN_004BDDE0; race.md "Triggers") and is not ported.
+- [ ] GU-74 Display dither matrix (`post.wgsl` `ps2_texel`, R-23): the present copies the 32-bit frame into the 16-bit
+      display buffer with DTHE 1, so the GS adds DIMX before truncating to 5 bits. The game never writes DIMX (GS
+      register 0x44: no call of the register writer FUN_0052F238 with it, no static GIF packet), so its value is the
+      one the BIOS / kernel leaves; PCSX2's GSDrawingEnvironment::Reset zeroes it, which the port follows (a plain
+      truncation). The real hardware's value after boot is not known.
 - [ ] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct
       call site in the executable (it is reached through a virtual call not found statically), so the port runs it
       once per 60 Hz physics step while driving, after the car's events; the PS2 calls it once per game frame at an
@@ -1843,8 +1848,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       [0, MXL] (the reference: PCSX2's GSDrawScanline adds 0.5 and truncates); scene.wgsl samples the base texture at
       that level under the PS2 look (`camera.time.y`, the clip w as a varying). The stored PS2 mips (2026-12-07: the city exports carry them, texture `extras.mc3.mips` → `TextureData::mips`, and
       the PS2 look uploads exactly those levels, TEX1 MXL = levels − 1, in place of the generated chain; Atlanta
-      midnight: 976 of 1,112 textures). Open: the layer textures' GS level, the frame buffer's colour depth / dithering
-      and the display's interlace filter)
+      midnight: 976 of 1,112 textures). The layer textures take the same GS level (2026-12-07, every scene.wgsl sample
+      goes through `gs_sample`). The frame (traced 2026-12-07): FUN_00527c38(512, 448, 0x20, 0x10, 0) makes a
+      PSMCT32 draw buffer with a 16-bit Z, so drawing needs no dithering (FUN_005295E8 sets DTHE only for a 16-bit
+      draw buffer); the present FUN_005282E0 copies it in 32-pixel strips into the 16-bit display buffer with DTHE 1
+      (DIMX: GU-74), so each channel is truncated to 5 bits, then draws a black line over the top row and the left
+      column (FUN_0052A6B8, 0x80000000). post.wgsl does both under the PS2 look (`PostUniform::ps2`). DAT_00715A01 is
+      0, so the display is frame mode at full height (FUN_00527e38) with no interlace filter to port. Open: the HUD,
+      which the port draws after the post pass, goes through the same truncation on the PS2)
 - [ ] R-24 2D renderer for UI/HUD (sprites, text, vector shapes if the front end needs them) (partial: sprite layer
       `mc3-render/src/ui.rs` and the game fonts with the traced glyph layout (`font.rs`; `mc3de strings` exports
       `strings/fonts/<font>.json` + page PNGs). Outline pages (`_NNs`, black + alpha) drawn first over the same glyph

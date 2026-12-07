@@ -288,6 +288,15 @@ fn fs_city_blend_fail(in: VertexOut) -> @location(0) vec4<f32> {
     return fogged(in, c);
 }
 
+// The PS2 look (camera.time.y = 1): the GS picks the level from Q, not from screen derivatives: every texture's TEX1
+// is LCM 0, L 0, K −4 (tex.md), so LOD = log2(1 / Q) + K = log2(w) − 4 with Q = 1 / clip w (vu1.md; the texture
+// matrix does not enter it), and the nearest-mip filter MMIN 4 takes round(LOD) clamped to [0, MXL] (MXL = the
+// stored levels − 1; PCSX2's GSDrawScanline: + 0.5, truncate). Otherwise the GPU's own level.
+fn gs_sample(t: texture_2d<f32>, uv: vec2<f32>, depth: f32) -> vec4<f32> {
+    let level = clamp(floor(log2(max(depth, 1e-6)) - 4.0 + 0.5), 0.0, f32(textureNumLevels(t) - 1u));
+    return select(textureSample(t, tex_sampler, uv), textureSampleLevel(t, tex_sampler, uv, level), camera.time.y > 0.5);
+}
+
 // City water (water.shadert, city.md "Water"): passes 2 and 3 sample the base texture with the texture matrix
 // uv * 0.5 + (frac(slides), frac(slidet)), slides = ±frac(0.013 t) + 0.5 (sawtooth), slidet = frac(0.023 t) + 0.5,
 // each blended (Cs − Cd)·As + Cd with Cs = texture × vertex colour and As = texture alpha × vertex alpha × 100/128
@@ -298,8 +307,8 @@ fn water(in: VertexOut) -> vec4<f32> {
     let v = 0.5 + fract(0.023 * t);
     let uv2 = in.uv0 * 0.5 + fract(vec2<f32>(0.5 + fract(0.013 * t), v));
     let uv3 = in.uv0 * 0.5 + fract(vec2<f32>(0.5 - fract(0.013 * t), v));
-    let s2 = textureSample(base_tex, tex_sampler, uv2);
-    let s3 = textureSample(base_tex, tex_sampler, uv3);
+    let s2 = gs_sample(base_tex, uv2, in.depth);
+    let s3 = gs_sample(base_tex, uv3, in.depth);
     let a2 = clamp(s2.a * in.color.a * (100.0 / 128.0), 0.0, 1.0);
     let a3 = clamp(s3.a * in.color.a * (100.0 / 128.0), 0.0, 1.0);
     let c2 = s2.rgb * in.color.rgb;
@@ -336,13 +345,9 @@ fn shade(in: VertexOut) -> vec4<f32> {
         // normal's clip xy, through the texture matrix (scale, slide), perspective-correct (STQ with Q = 1 / w).
         base_uv = material.texgen.y * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
     }
-    // The PS2 look (camera.time.y = 1): the GS picks the level from Q, not from screen derivatives: TEX1 LCM 0, L 0,
-    // K −4 (every packed texture, tex.md), so LOD = log2(1 / Q) + K = log2(w) − 4, and the nearest-mip filter MMIN 4
-    // takes round(LOD) clamped to [0, MXL] (MXL = the stored levels − 1; PCSX2's GSDrawScanline: + 0.5, truncate).
-    let gs_level = clamp(floor(log2(max(in.depth, 1e-6)) - 4.0 + 0.5), 0.0, f32(textureNumLevels(base_tex) - 1u));
-    let base_sample = select(textureSample(base_tex, tex_sampler, base_uv), textureSampleLevel(base_tex, tex_sampler, base_uv, gs_level), camera.time.y > 0.5);
-    let window_sample = textureSample(layer_tex, tex_sampler, in.uv1);
-    let detail_sample = textureSample(layer_tex, tex_sampler, in.uv0 * material.scale);
+    let base_sample = gs_sample(base_tex, base_uv, in.depth);
+    let window_sample = gs_sample(layer_tex, in.uv1, in.depth);
+    let detail_sample = gs_sample(layer_tex, in.uv0 * material.scale, in.depth);
 
     var base = material.base_color;
     if ((material.flags & 1u) != 0u) {
@@ -376,7 +381,7 @@ fn shade(in: VertexOut) -> vec4<f32> {
     if (material.kind == 4u) {
         // city_specular: pass 1 base x vertex colour at basecolor 127 (tint.rgb = 127 / 255); pass 2 the reflection
         // texture x vertex colour, added (Cs − 0)·As + Cd with As = texture alpha x vertex alpha x 100 / 128 (tint.a).
-        let r = textureSample(layer_tex, tex_sampler, in.reflect_uv);
+        let r = gs_sample(layer_tex, in.reflect_uv, in.depth);
         rgb = rgb * material.tint.rgb;
         unfogged_add = r.rgb * in.color.rgb * clamp(r.a * in.color.a * material.tint.a, 0.0, 1.0);
     }
@@ -393,13 +398,13 @@ fn shade(in: VertexOut) -> vec4<f32> {
         }
         if ((material.flags & 2u) != 0u) {
             let uv = material.tint.x * in.clip_xy + in.clip_n.xy + 0.5;
-            let paint = textureSample(base_tex, tex_sampler, uv);
+            let paint = gs_sample(base_tex, uv, in.depth);
             rgb = clamp(paint.rgb * lit, vec3<f32>(0.0), vec3<f32>(1.0));
         }
         // Pass 2 (flags bit 2): the vinyl (`__decal__`) on the model UVs, modulate2x with the lit vertex colour,
         // blended (Cs − Cd)·As + Cd with As = vinyl alpha × vertex alpha.
         if ((material.flags & 4u) != 0u) {
-            let v = textureSample(layer_tex, tex_sampler, in.uv0);
+            let v = gs_sample(layer_tex, in.uv0, in.depth);
             let vinyl = clamp(v.rgb * lit, vec3<f32>(0.0), vec3<f32>(1.0));
             rgb = mix(rgb, vinyl, clamp(v.a * in.color.a, 0.0, 1.0));
         }
