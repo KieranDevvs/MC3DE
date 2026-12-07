@@ -139,13 +139,31 @@ its `specialAbility` tune at component +0xE4 (field +k at component +0xE4 + k) a
 player +0x11C); player +0x118 is its state +0x2C and +0xFC its value +0x10. Fields: +0x08 charges, +0x0C the shown
 value, +0x10 the value (fill towards the next charge), +0x14 hold-off, +0x18 Agro's timer, +0x1C rate, +0x20 / +0x24
 the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle, 1 filling, 2 draining, 3 active),
-+0x34 a `timeWarper`, +0x5C a charge-up object (vt+0x10 when a charge is gained).
++0x34 a `timeWarper`, +0x5C the charge sound (0x5102F0: FUN_00449AF8 on the `common.txt` entry at DAT_006B50C0 +
+0xD8 (FUN_00204878), bound with FUN_0044A868; its vt+0x10 plays it when a charge is gained).
 
 - **States** (FUN_005110E0): 1 rate = IncreaseRate, 2 = DecreaseRate, 3 = DecreaseRateWhenActive (Zone starts its
   time warper; Agro FUN_002D2860(…, 4) and FUN_005145B8(1, player +0x6C); Roar FUN_0057B018(PlayerAccel, car
   +0x68 → +0x0C) when the car has a body: `PlayerAccel` (30 in `roar.specialability`) × Ix about the body's x axis
   into the torque accumulator +0x9C, a one-step pitch kick that lifts the front (ported 2026-12-07, `roar_push`)); 0 rate 0 and the value back to the shown value (Zone stops the warper and calls FUN_0050E558;
   Agro FUN_002D2888(…, 4) and FUN_005145D8).
+- **Roar's push** FUN_0021C8E8 (traced 2026-12-07; the traffic update FUN_0021C240 calls it each frame): with Roar
+  active (player +0x11C = 2, +0x118 = 3), r = ThresholdDist (+0x1F4) × the active blend (+0x114); a sphere query of
+  r + 10 around the player car (FUN_0051B808: its matrix, z row +0x18, position +0x24). Each object of type 8 other
+  than the player's own vehicle, or type 6 (traffic), no more than 5 m behind (−z · the x-z offset > −5) and within r
+  (3-D): a vehicle not in the ring (FUN_0050F948, as Agro's) gets s = −1 when its body's ω.y (+0x50) is negative,
+  else 1, a mass-scaled force (FUN_0057AFB0) of s·Force.x along its x row + Force.z along its z row, FUN_0057B000
+  with Force.y (the world-y force), one draw u on DAT_006D5550 with k = 2u − 1, t = (StrikeTorque + k ·
+  StrikeTorqueVariant) × SpeedAndForceScale and the inertia-scaled torques FUN_0057B0E8(s·t.y),
+  FUN_0057B018(s·t.x), FUN_0057B080(−s·t.z) about its y / x / z rows. Traffic (type 6) instead goes through
+  FUN_0021C7A0 (it sets +0x15B and needs the car's physics form), then the same push with the car's side byte +0xBA
+  in place of s once its speed +0xEC is over 10. Any push with `AgroFeedback`, for a local human player, rumbles
+  (FUN_0045AB80 100 on a wheel, else vt+0x24(7)). Ported for the opponents (`Gauge::roar_push`, main.rs).
+- **Roar's shockwave** (FUN_00510B98 → FUN_001C2430(f12 0.4, f13 3.0, f14 0, car +0x14 → +0x18 + 0x10 the matrix,
+  8, −1, owner)): FUN_001C2430 takes a free object of the 8-slot explosion pool DAT_006145C8 (+0x48 busy), copies
+  the matrix, stores 0.4 / 3.0 / 8 / the owner (+0x38 / +0x34 / +0x3C / +0x30) and starts its sound emitter
+  DAT_006145F4; only a positive strength (f14) adds a physics force sphere (FUN_002BF9F0), so Roar's has none.
+  The explosion pool is F-17's.
 - **Agro's strike mode** (traced 2026-12-07): FUN_002D2860(damage, 4) sets bit 4 of the damage object's modes +0x4A
   (FUN_002D2888 clears it) and FUN_002D28B8 recomputes its impact scales +0x10 (static) / +0x14 (per kg, dynamic):
   1 each, 0 with bit 4, × 0 with bit 8, × 4.8 / × 10 with bit 1, × 0 with bit 2, × 16 with bit 0x10; the reset

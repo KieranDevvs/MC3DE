@@ -1114,7 +1114,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       the car (car-definition.md "LOD selection"); the med / low meshes are exported (`extras.mc3.lod`, rule in
       `extras.mc3.lodRule`) and the engine switches levels each frame by the traced rule (`vehicle::lod_level`))
 - [ ] F-17 Car damage model (`.damage`, 79 files; deformation, detachable parts, `huddamage`) (from GU-52: an explode result, damage object +0x46, starts the player's explosion
-      time warper +0x2C8 and its mix event 8, 0x5166C8; it needs a blast from the explosion pool) (partial: the `.damage`
+      time warper +0x2C8 and its mix event 8, 0x5166C8; it needs a blast from the explosion pool; from V-06: Roar's shockwave is an explosion-pool
+      object, FUN_001C2430(0.4, 3, 0, car matrix, 8, −1, owner), abilities.md) (partial: the `.damage`
       zone files are traced and parsed (damage.md, `mc3_assets::damage`: body zones with face-normal / UV sub-zones and
       bounds, window zones). The damage model is traced and ported (`mc3::carsim::damage`, damage.md "Damage model"):
       zone selection from collision contact points, the hit spread table, the 0.75 scratch draw threshold, window
@@ -1464,9 +1465,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       NitroFOV / Fov*Time, its tune source not found; +0x184 is the slipstream turbo) and the zone-meter HUD
       keys (player +0x118 / +0x11C / +0xFC, Flash clips) are traced, abilities.md; the gauge (player +0xEC: fill by speed /
       drift / strikes, charges, IN_ZONE activation, time warper, camera blend) is traced and ported (`mc3::ability`,
-      abilities.md "Gauge"; GU-52), with Zone's time warp slowing the game step ("Time scale"); open: the Agro strike
-      mode and Roar shockwave / push, strike sources (the ability bar is ported, hud.md "Ability bar"; its HUD loops
-      are sounds, not Flash),
+      abilities.md "Gauge"; GU-52), with Zone's time warp slowing the game step ("Time scale"); the abilities'
+      effects are V-06 (done) (the ability bar is ported, hud.md "Ability bar"; its HUD loops are sounds, not Flash);
+      open: the charge sound (component +0x5C, abilities.md),
       the HUD sounds;
       nitrous / slipstream: vehicle-physics.md "Nitrous"; two-wheel driving: the ported arcade lean)
 - [ ] X-11 AI: opponent driving (racing line, rubber-banding, catch-up), traffic, cops/pursuit, peds
@@ -1491,7 +1492,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       ported for the player: the finish mode (vehicle-arcade.md) and race state 6; closed 2026-12-06: the class lap
       overrides of the shipped race types are ported with their classes (frenzy GU-66, autocross GU-67), and
       last_man_out (FUN_003F8728) has no shipped race; the remaining race classes are tracked by G-02)
-- [ ] X-13 Career/progression state machine, unlock conditions, money/rewards (the ability-lock bits car +0x14C, FUN_002DF9A0 from
+- [ ] X-13 Career/progression state machine, unlock conditions, money/rewards (from V-06: Agro's `gAGH` hit statistic through the recorder
+      DAT_00619DF8; the ability-lock bits car +0x14C, FUN_002DF9A0 from
       rewards 16 / 15 / 14 / 12 `IAC` / `2WD` / `BO` / `NITRO` and FUN_002DFAE0's bit 4 from 13 `SST`, all clear in the
       port as with DAT_00619B20 set (from GU-45: bit 2 also gates the start-line burnout); Next Race's availability test FUN_004D43B0 — the `roadtrip` cheat, FUN_004D42A8's city
       test, the race's career order +0x11 against the progress — which the port takes as always true, GU-68); autocross slots from the career's slot records FUN_004CD2B0 (the
@@ -1875,18 +1877,21 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       launch; the start-line burnout carries into the race start) is ported with its all-wheel-drive switch,
       vehicle-arcade.md "Burnout"; the wrapper's shift block and boost refill replace the core's boost rule,
       vehicle-arcade.md "Shift block and boost")
-- [ ] V-06 Special abilities: Agro, Roar, Zone (time slow) (partial: the gauge, activation and Zone's time warp are
-      ported (`mc3::ability`, abilities.md); 2026-12-07 Roar's activation pitch push (FUN_005110E0 → FUN_0057B018:
-      `PlayerAccel` × Ix about the body x axis, once); 2026-12-07 Agro's strike mode (damage mode 4: no collision
-      damage, FUN_002D28B8; the camFX `Rumble` block while active). Open: Roar's
-      shockwave (FUN_001C2430, its push on traffic FUN_0021C8E8 and props); 2026-12-07 the contact callback
-      FUN_002C4720 (`Gauge::contact`: Zone's drain on props, Agro strikes from props and opponents, per physics
-      step; traffic and peds follow V-07's bodies); 2026-12-07 Agro's strike push on active bodies (FUN_002C4BE8:
-      the struck body takes the player's velocity + Force/30 along the player's axes and StrikeTorque as a world
-      spin, the per-object DelayBetweenAgroStrikes ring, shake, hit sound, rumble 3) and the ImpactAffectsPlayer
-      contact suppression (`props::ContactHooks`); the traffic push waits for traffic bodies, the `gAGH` statistic
-      for a statistics recorder)
-- [ ] V-07 Collisions with world, traffic, props, peds (no injuries), cops (partial: the car's hull bound against the
+- [x] V-06 Special abilities: Agro, Roar, Zone (time slow) (done 2026-12-07; `mc3::ability`, abilities.md): the gauge,
+      activation and Zone's time warp; Roar's activation pitch push (FUN_0057B018) and its per-frame push on the other
+      vehicles while active (FUN_0021C8E8: ThresholdDist × blend, ahead of −5 m, forces / torques along the struck
+      car's axes, the DelayBetweenAgroStrikes ring, rumble 7); Agro's strike mode (damage mode 4, FUN_002D28B8; the
+      camFX `Rumble` block); the contact callback FUN_002C4720 (Zone's drain, Agro strikes, per physics step);
+      Agro's strike push on active bodies (FUN_002C4BE8) and the ImpactAffectsPlayer contact suppression
+      (FUN_004A3AC8, `props::ContactHooks`). Re-homed: the traffic paths (Agro's traffic push with RandomSide /
+      SpeedAndForceScale, Roar's FUN_0021C7A0, Zone's AmbientStrikeIncrease drain, ambient strikes) → V-07's
+      traffic bodies; Roar's shockwave effect (FUN_001C2430(0.4, 3, strength 0, car matrix, type 8, −1, owner):
+      an explosion-pool object, DAT_006145C8, no force sphere since the strength is 0) → F-17's explosion pool;
+      the `gAGH` statistic → X-13)
+- [ ] V-07 Collisions with world, traffic, props, peds (no injuries), cops (from V-06: with traffic bodies, the
+      ability paths for traffic, types 6 / 7: Agro's traffic push FUN_002C4BE8 argument 5 = 0 (Force.z less
+      SpeedAndForceScale, RandomSide, the trailer), Roar's FUN_0021C7A0, Zone's AmbientStrikeIncrease drain and
+      Agro's ambient strikes, abilities.md) (partial: the car's hull bound against the
       city collision, and library props as bodies the car knocks over (W-04, GU-30); traffic, peds and cops open) (wreck recovery, GU-64: car +0x170..+0x178, fields not yet identified, and the wheel-probe query filter
       FUN_0025FA30(car, 1, 1), car +0xC0 |= 1)
 - [ ] V-08 Damage (visual and handling where applicable), resets (wreck recovery, GU-64: owner +0x24's position watch, class 0x628210, update

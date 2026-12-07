@@ -1837,6 +1837,37 @@ impl Game {
                 c.fov_offset = g.fov_offset;
             }
         }
+        // Roar active: the traffic update's push on the other vehicles (FUN_0021C8E8, once a frame), as forces and
+        // torques taken by their next body step; any push rumbles effect 7 with AgroFeedback.
+        if let (Some(g), Some(world), Some(car)) = (&mut self.ability, &mut self.world, &mut self.car)
+            && g.roar_active()
+        {
+            let (player_pos, player_rot) = {
+                let b = &world.physics.bodies[car.chassis];
+                (b.translation(), glam::Mat3::from_quat(*b.rotation()))
+            };
+            let mut pushed = false;
+            for o in &self.opponents {
+                let h = o.car.chassis;
+                let Some(b) = world.physics.bodies.get(h) else { continue };
+                let (pos, rot, wy) = (b.translation(), glam::Mat3::from_quat(*b.rotation()), b.angvel().y);
+                let key = h.into_raw_parts().0 as u64 | (h.into_raw_parts().1 as u64) << 32;
+                if let Some(p) = g.roar_push(key, self.clock as f64, player_pos, player_rot, pos, rot, wy, &mut engine_sound::Lcg::default()) {
+                    let (m, i) = match o.car.sim.as_ref() {
+                        Some(s) => (s.tune.mass, s.mass_properties().principal_inertia()),
+                        None => (b.mass(), b.mass_properties().local_mprops.principal_inertia()),
+                    };
+                    let b = &mut world.physics.bodies[h];
+                    b.add_force(p.accel * m, true);
+                    b.add_torque(rot.col(0) * (p.spin.x * i.x) + rot.col(1) * (p.spin.y * i.y) + rot.col(2) * (p.spin.z * i.z), true);
+                    pushed = true;
+                    log::info!("roar: pushed an opponent");
+                }
+            }
+            if pushed && g.tune.agro_feedback {
+                car.rumble |= 1 << rumble::WRECK;
+            }
+        }
         // Agro's strike mode (FUN_005110E0 states 3 / 0): the damage object's mode 4 (no collision damage) and the
         // camFX `Rumble` block, continuous at 1 while active.
         if let Some(on) = self.ability.as_mut().and_then(|g| g.agro_mode.take()) {

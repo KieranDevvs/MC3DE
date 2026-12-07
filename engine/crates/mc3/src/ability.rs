@@ -6,8 +6,9 @@
 //! Ported effects: Zone's time warp (the game step), Roar's activation pitch push (FUN_0057B018, `roar_push`), the
 //! contact callback's Zone drain and Agro strikes (FUN_002C4720, `Gauge::contact`), Agro's strike push on active
 //! bodies (FUN_002C4BE8, `Gauge::strike_push`), Agro's strike mode (FUN_002D2860 / FUN_005145B8, `agro_mode`).
-//! Not ported: the traffic push (no traffic bodies), Roar's shockwave FUN_001C2430 (its traffic push), the
-//! charge-up object's vt+0x10 (component +0x5C) and the Flash HUD clips.
+//! Roar's push on the other vehicles (FUN_0021C8E8, `Gauge::roar_push`). Not ported: the traffic paths (no traffic
+//! bodies, V-07), Roar's shockwave effect FUN_001C2430 (an explosion-pool object, F-17), the charge sound (component
+//! +0x5C, a sound emitter played by vt+0x10 when a charge is gained; X-10's HUD sounds).
 
 use glam::{Mat3, Vec3};
 use mc3_assets::tune::Tune;
@@ -87,6 +88,8 @@ pub struct AbilityTune {
     /// +0x1C: the hold-off after a strike or Roar's activation (FUN_005110D0).
     pub required_delay: f32,
     pub threshold_speed: f32,
+    /// +0x24 `ThresholdDist`: Roar's push radius at the full active blend (FUN_0021C8E8).
+    pub threshold_dist: f32,
     /// +0x54 `PlayerAccel`: Roar's activation pitch acceleration (FUN_005110E0 → FUN_0057B018).
     pub player_accel: f32,
     pub decrease_when_slow: bool,
@@ -99,7 +102,6 @@ pub struct AbilityTune {
     pub shake_scale: f32,
     /// +0x58 `SpeedAndForceScale`: the push's `Force` z less (speed − ThresholdSpeed, at least 1) × this (the
     /// traffic push only: active bodies get no z term).
-    #[allow(dead_code)] // ambient traffic has no bodies yet
     pub speed_and_force_scale: f32,
     /// +0x5C `DelayBetweenAgroStrikes`: how long one struck object is skipped (FUN_0050F948).
     pub delay_between_strikes: f32,
@@ -154,6 +156,7 @@ impl AbilityTune {
             decrease_rate_active: t.f32("SpecialAbilityDecreaseRateWhenActive", 0.0),
             required_delay: t.f32("RequiredDelayTime", 0.0),
             threshold_speed: t.f32("ThresholdSpeed", 0.0),
+            threshold_dist: t.f32("ThresholdDist", 0.0),
             player_accel: t.f32("PlayerAccel", 0.0),
             decrease_when_slow: b("DecreaseWhenSlow"),
             force: t.vec3("Force", Vec3::ZERO),
@@ -365,6 +368,14 @@ impl StrikeRing {
     }
 }
 
+/// Roar's push on one vehicle (FUN_0021C8E8): a linear acceleration (world) and angular accelerations about the
+/// struck body's own x / y / z axes (each × that axis's inertia as a torque).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoarPush {
+    pub accel: Vec3,
+    pub spin: Vec3,
+}
+
 /// Agro's strike push on one struck body (FUN_002C4BE8 for an active physics instance, argument 5 = 1).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StrikePush {
@@ -526,6 +537,41 @@ impl Gauge {
             impulse_per_kg: push.length(),
             shake,
             player_accel: player_rot.col(2) * -t.player_accel,
+        })
+    }
+
+    /// Roar active (kind 2, state 3): the traffic update's push FUN_0021C8E8 runs each frame.
+    pub fn roar_active(&self) -> bool {
+        self.kind == Kind::Roar && self.state == 3
+    }
+
+    /// FUN_0021C8E8 for one other vehicle (type 8; traffic, type 6, goes through FUN_0021C7A0 and needs traffic
+    /// bodies): within ThresholdDist × the active blend of the player car (3-D distance; the query reaches 10 m
+    /// further), no more than 5 m behind it (−z row · the x-z offset > −5), and not pushed within
+    /// `DelayBetweenAgroStrikes` (the ring FUN_0050F948): s = −1 when its yaw rate ω.y is negative, else 1; one draw
+    /// r = 2u − 1 on the simulation seed; the result's accelerations go to the struck body as mass-scaled forces
+    /// (FUN_0057AFB0 with s·Force.x along its x row + Force.z along its z row, FUN_0057B000 with Force.y up) and
+    /// inertia-scaled torques about its own axes (FUN_0057B018 x: s·tx, FUN_0057B0E8 y: s·ty, FUN_0057B080 z: −s·tz,
+    /// t = (StrikeTorque + r · StrikeTorqueVariant) × SpeedAndForceScale).
+    #[allow(clippy::too_many_arguments)]
+    pub fn roar_push(&mut self, key: u64, now: f64, player_pos: Vec3, player_rot: Mat3, pos: Vec3, rot: Mat3, wy: f32, rng: &mut crate::engine_sound::Lcg) -> Option<RoarPush> {
+        let r = self.tune.threshold_dist * self.blend;
+        let d = pos - player_pos;
+        let z = player_rot.col(2);
+        if !(-5.0 < -(z.x * d.x + z.z * d.z)) || r * r < d.length_squared() {
+            return None;
+        }
+        if self.struck.recent(key, now, self.tune.delay_between_strikes) {
+            return None;
+        }
+        let t = &self.tune;
+        let s = if wy < 0.0 { -1.0 } else { 1.0 };
+        let u = rng.next01();
+        let k = u + u - 1.0;
+        let tq = (t.strike_torque + t.strike_torque_variant * k) * t.speed_and_force_scale;
+        Some(RoarPush {
+            accel: rot.col(0) * (t.force.x * s) + rot.col(2) * t.force.z + Vec3::Y * t.force.y,
+            spin: Vec3::new(tq.x * s, tq.y * s, -tq.z * s),
         })
     }
 
@@ -806,6 +852,23 @@ mod tests {
         assert!(g.strike_push(7, 11.0, 30.0, Mat3::IDENTITY, Vec3::ZERO, 0.0, &mut rng).is_none());
         assert!(g.strike_push(8, 11.0, 30.0, Mat3::IDENTITY, Vec3::ZERO, 0.0, &mut rng).is_some());
         assert!(g.strike_push(7, 13.5, 30.0, Mat3::IDENTITY, Vec3::ZERO, 0.0, &mut rng).is_some());
+    }
+
+    #[test]
+    fn roar_pushes_vehicles_ahead_within_its_radius() {
+        let Some(t) = tune("roar.specialability") else { return };
+        let mut g = Gauge::new(Kind::Roar, t.clone(), true);
+        g.blend = 0.5;
+        let mut rng = crate::engine_sound::Lcg::new(1);
+        let id = Mat3::IDENTITY;
+        // The car faces −z: 40 m ahead is inside 100 × 0.5; 60 m ahead and 10 m behind are not.
+        assert!(g.roar_push(1, 0.0, Vec3::ZERO, id, Vec3::new(0.0, 0.0, -60.0), id, 0.0, &mut rng).is_none());
+        assert!(g.roar_push(2, 0.0, Vec3::ZERO, id, Vec3::new(0.0, 0.0, 10.0), id, 0.0, &mut rng).is_none());
+        let p = g.roar_push(3, 0.0, Vec3::ZERO, id, Vec3::new(0.0, 0.0, -40.0), id, -1.0, &mut rng).unwrap();
+        // Force (200, 20, 0) with s = −1; StrikeTorque (0, −30, −20) × 4.5 (the z variant 5 × r).
+        assert!((p.accel - Vec3::new(-t.force.x, t.force.y, 0.0)).length() < 1e-4);
+        assert!((p.spin.y - 30.0 * 4.5).abs() < 1e-3 && p.spin.x == 0.0);
+        assert!(g.roar_push(3, 1.0, Vec3::ZERO, id, Vec3::new(0.0, 0.0, -40.0), id, -1.0, &mut rng).is_none());
     }
 
     #[test]
