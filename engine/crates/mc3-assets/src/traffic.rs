@@ -312,6 +312,74 @@ pub struct PackedPool {
     pub wheel_phase: f32,
     /// The physical car's constants (traffic.md "Physical traffic cars").
     pub physics: PoolPhysics,
+    /// The traffic voices' data (traffic.md "Traffic sounds").
+    pub sounds: PoolSounds,
+}
+
+/// A packed sound curve (the `Volume` / `Pitch` object a curve holder FUN_00204930 points at): +0x08 / +0x10 the
+/// range the volume is rescaled by, +0x14 the segment count, +0x18 the segments (0x24 bytes: X0, Y0, X1, Y1, X2, Y2
+/// and the coefficients a, b, c of the quadratic through the three points, one per valid `SeriesK` of the tune).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PackedCurve {
+    pub lo: f32,
+    pub hi: f32,
+    pub segments: Vec<[f32; 9]>,
+}
+
+impl PackedCurve {
+    /// FUN_00204BE8: the first segment with t ≤ X2 (FUN_00204AA8) gives a t² + b t + c; past them all 1.
+    pub fn value(&self, t: f32) -> f32 {
+        match self.segments.iter().find(|s| t <= s[4]) {
+            Some(s) => s[6] * t * t + s[7] * t + s[8],
+            None => 1.0,
+        }
+    }
+
+    /// FUN_00204A40 → FUN_00204A80: (value · hi − lo) / (hi − lo), at most 1, at least 0.
+    pub fn volume(&self, t: f32) -> f32 {
+        ((self.value(t) * self.hi - self.lo) / (self.hi - self.lo)).min(1.0).max(0.0)
+    }
+}
+
+/// A looping traffic voice's block (`SoundDrive` +0x9C, `SoundWhoosh` +0xD8, `SoundMusic` +0x114, `SoundSqueal`
+/// +0x150): the inline name (0x20 bytes), then +0x20 `Flag`, +0x24 / +0x28 `MinVelocity` / `MaxVelocity`, +0x2C /
+/// +0x30 the inner / outer radius, +0x34 / +0x38 the `Volume` / `Pitch` curves.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PoolSoundBlock {
+    pub name: String,
+    pub flag: i32,
+    pub min_velocity: f32,
+    pub max_velocity: f32,
+    pub inner_radius: f32,
+    pub outer_radius: f32,
+    pub volume: PackedCurve,
+    pub pitch: PackedCurve,
+}
+
+/// A pool's traffic voices (traffic.md "Traffic sounds").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PoolSounds {
+    pub drive: PoolSoundBlock,
+    pub whoosh: PoolSoundBlock,
+    pub music: PoolSoundBlock,
+    pub squeal: PoolSoundBlock,
+    /// +0x18C `SoundMusicChance`.
+    pub music_chance: f32,
+    /// +0x190 `SoundHornLoop` (inline), +0x1B0 volume, +0x1B4 / +0x1B8 radii, +0x1BC rolloff.
+    pub horn: String,
+    pub horn_volume: f32,
+    pub horn_inner_radius: f32,
+    pub horn_outer_radius: f32,
+    pub horn_rolloff: f32,
+    /// +0x1C0 `SoundSkid` (inline, a full `bank:sound` name), +0x1E0.. `PitchScale`, `PitchMin`, `PitchMax`,
+    /// `VolumeScale`, `VolumeMin`, `VolumeMax`.
+    pub skid: String,
+    pub skid_pitch_scale: f32,
+    pub skid_pitch_min: f32,
+    pub skid_pitch_max: f32,
+    pub skid_volume_scale: f32,
+    pub skid_volume_min: f32,
+    pub skid_volume_max: f32,
 }
 
 /// A pool's physics constants, as the packer's FUN_00222498 left them (traffic.md "Physical traffic cars").
@@ -386,7 +454,61 @@ pub fn packed_pools(pck: &[u8]) -> anyhow::Result<Vec<PackedPool>> {
             inertia: [a(0x24)?, a(0x28)?, a(0x2C)?],
             gravity: a(0x3C)?,
         };
-        out.push(PackedPool { name, speed_coeff: f(0x8C)?, axle: f(0x298)?, wheel_phase: f(0x278)?, physics });
+        let inline = |o: usize| -> anyhow::Result<String> {
+            let t = pck.get(p + o..p + o + 0x20).context("name past the end")?;
+            Ok(String::from_utf8_lossy(&t[..t.iter().position(|&c| c == 0).unwrap_or(0x20)]).into_owned())
+        };
+        let curve = |o: usize| -> anyhow::Result<PackedCurve> {
+            let c = u32_at(p + o)?;
+            if c == 0 {
+                return Ok(PackedCurve::default());
+            }
+            let c = at(c)?;
+            let g = |o: usize| -> anyhow::Result<f32> { Ok(f32::from_bits(u32_at(c + o)?)) };
+            let n = u32_at(c + 0x14)? as usize;
+            anyhow::ensure!(n <= 8, "{name}: curve with {n} segments");
+            let segs = if n == 0 { 0 } else { at(u32_at(c + 0x18)?)? };
+            let segments = (0..n).map(|k| {
+                let mut s = [0.0; 9];
+                for (i, v) in s.iter_mut().enumerate() {
+                    *v = f32::from_bits(u32_at(segs + 0x24 * k + 4 * i)?);
+                }
+                Ok(s)
+            });
+            Ok(PackedCurve { lo: g(8)?, hi: g(0x10)?, segments: segments.collect::<anyhow::Result<_>>()? })
+        };
+        let block = |b: usize| -> anyhow::Result<PoolSoundBlock> {
+            Ok(PoolSoundBlock {
+                name: inline(b)?,
+                flag: u32_at(p + b + 0x20)? as i32,
+                min_velocity: f(b + 0x24)?,
+                max_velocity: f(b + 0x28)?,
+                inner_radius: f(b + 0x2C)?,
+                outer_radius: f(b + 0x30)?,
+                volume: curve(b + 0x34)?,
+                pitch: curve(b + 0x38)?,
+            })
+        };
+        let sounds = PoolSounds {
+            drive: block(0x9C)?,
+            whoosh: block(0xD8)?,
+            music: block(0x114)?,
+            squeal: block(0x150)?,
+            music_chance: f(0x18C)?,
+            horn: inline(0x190)?,
+            horn_volume: f(0x1B0)?,
+            horn_inner_radius: f(0x1B4)?,
+            horn_outer_radius: f(0x1B8)?,
+            horn_rolloff: f(0x1BC)?,
+            skid: inline(0x1C0)?,
+            skid_pitch_scale: f(0x1E0)?,
+            skid_pitch_min: f(0x1E4)?,
+            skid_pitch_max: f(0x1E8)?,
+            skid_volume_scale: f(0x1EC)?,
+            skid_volume_min: f(0x1F0)?,
+            skid_volume_max: f(0x1F4)?,
+        };
+        out.push(PackedPool { name, speed_coeff: f(0x8C)?, axle: f(0x298)?, wheel_phase: f(0x278)?, physics, sounds });
     }
     Ok(out)
 }
@@ -450,6 +572,15 @@ mcAmbientWindow {
         // The civic's axle offset: −z of its first wheel (+0x374 = −2.177 for the delivery truck, −1.362 here).
         assert!((pools[1].axle - 1.362).abs() < 1e-3, "{}", pools[1].axle);
         // The physics constants (traffic.md "Physical traffic cars"): W = mass · gravity · 9.8 and the springs from it.
+        // The civic's voices (traffic.md "Traffic sounds"): the drive volume through (0, 0.5), (0.45, 0.85), (1, 1).
+        let snd = &pools[1].sounds;
+        assert_eq!((snd.drive.name.as_str(), snd.drive.flag, snd.drive.outer_radius), ("A_VEH_IMPORT", 1, 55.0));
+        assert_eq!((snd.horn.as_str(), snd.skid.as_str(), snd.music.name.as_str()), ("A_VEH_IMPORT_HORN", "TireSkidsV3:HUD_SKID_CORNERING", ""));
+        assert!((snd.drive.volume.volume(0.45) - 0.85).abs() < 1e-3 && snd.drive.volume.value(2.0) == 1.0);
+        // The squeal's flat first segment, then the rise from 0.4.
+        assert_eq!((snd.squeal.volume.segments.len(), snd.squeal.volume.volume(0.2)), (2, 0.0));
+        assert!((snd.squeal.volume.volume(0.7) - 0.75).abs() < 1e-3);
+        assert!(pools[0].sounds.drive.name.is_empty());
         let ph = &pools[1].physics;
         assert_eq!((ph.mass.round(), ph.gravity, ph.impulse_sq, ph.wheels.len()), (897.0, 2.0, 4.0e6, 4));
         assert!((ph.weight - ph.mass * ph.gravity * 9.8).abs() < 1.0, "{}", ph.weight);

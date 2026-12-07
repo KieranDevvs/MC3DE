@@ -442,6 +442,81 @@ changes, signals, avoidance; DAT_006B9EBC; the slot state machine FUN_00230330: 
 6 → 7 / 9), the engine port of the spawner (AI-02) and the ped system (X-11); `va_bus_t`'s missing tune; the ambient shaders'
 rendering (R-13).
 
+## Traffic sounds (traced and ported 2026-12-07, `traffic_sound.rs`; A-05 / AI-02)
+
+The traffic's voices live in six slots of the sound manager DAT_006157C0 (0xA0 bytes, vtable 0x624CA8; made by
+FUN_00216678 → FUN_002166F0 at the traffic set-up, freed by FUN_002166B0): +4 the view count, +8 two view entries
+(0x28 bytes: +4 the listener (camera) position, +0x10 the player car's position, +0x1C its velocity; FUN_002169A0
+adds one per local player from the player update, 0x5122CC / 0x512A90), +0xC the six slots (0x54 bytes,
+FUN_00214C88, vtable 0x624CB8), +0x18 a separate voice for the nearest entry of the list +0x1C (+0x9C entries; not
+traced further).
+
+- **Per frame (FUN_00216DB8, from the traffic update 0x21C684).** Every slot with a car updates (FUN_00215070). Then,
+  per view, the object grid around the listener (FUN_004FEE28 / FUN_004FF758: the 3 × 3 cells about it) gives up to
+  32 traffic objects (type 2) not already in a slot (FUN_00216AA8), sorted by squared distance to the listener
+  (FUN_00431C70, comparator 0x216D60). The slots are then filled in order: a free slot takes the next candidate
+  (FUN_00215F40); a slot whose car is quiet (FUN_00216600: its horn and skid voices idle and no impact playing) gives
+  way to a candidate nearer than its car (FUN_00215E70 stops its voices, then FUN_00215F40). Each slot keeps the view
+  nearest its car (+8, FUN_002173E0). The loop ends after 6 slots or once 3 slots were filled or found quiet (s6 at
+  0x21720C / 0x21725C, the test at 0x217398): while the first three slots hold quiet cars the later ones are not
+  reached, so their views stay clear and the next update lets their cars go once their horn and drive are idle. The
+  grid window (FUN_004FF758) is the listener's cell ± 1, one more toward the view velocity's dominant axis (−x below
+  −0.7071, else +x above 0.7071, else −z below −0.7071, else +z, so +z at rest), the low ends clamped at 0 and, only
+  when the low end was not clamped, the high end at the grid's last column / row (not ported: no traffic there).
+  Out of the grid no candidates come, but a slot keeps its car object (a pooled car that leaves and is placed again
+  stays in its slot). The contact callback past 1000 N·s or struck (FUN_00216AD8) and the damage bits
+  (FUN_00229310 → FUN_00216BE0, +0x14 = 1, not read by the slot code) bind an unslotted car to the first free slot
+  with its nearest view.
+- **Binding a car (FUN_00215F40(slot, car)).** The old voices are freed. Outside game mode 3, from the car's pool
+  (`.vehicle`, the names prefixed with the city's sound bank, `%s:%s` at 0x63FFAE, FUN_00208448), each 3-D voice
+  (FUN_0044B008, 0x74 bytes) gets the block's inner / outer radius (FUN_0044BC80), volume (FUN_0044A638), position
+  (FUN_0044BD40), flags +0x70 |= 8 (the horn |= 0x108), the group DAT_00619318 +0x30 (FUN_0044A868) and a rolloff
+  (FUN_00215EF8 → FUN_0044BCD8; 1.0 in mode 3):
+  `SoundHornLoop` (+0x190) at slot +0x48: radii +0x1B4 / +0x1B8, volume +0x1B0, pitch 0.7 + 0.4 · rand (DAT_006D5558),
+  rolloff +0x1BC; `SoundDrive` (+0x9C) at +0x38: radii +0xC8 / +0xCC, volume 1, rolloff 2, its `Volume` / `Pitch`
+  curves (+0xD0 / +0xD4) into the slot's curve holders +0x1C / +0x18; `SoundSkid` (+0x1C0, no bank prefix) at +0x4C
+  with the drive's radii; `SoundWhoosh` (+0xD8) at +0x40: radii +0x104 / +0x108, rolloff 3.5, curves +0x10C / +0x110
+  → +0x24 / +0x20; `SoundMusic` (+0x114) at +0x3C only when rand ≤ `SoundMusicChance` (+0x18C): radii +0x140 /
+  +0x144, rolloff 2, curves +0x148 / +0x14C → +0x28 / +0x2C; `SoundSqueal` (+0x150) at +0x44: radii +0x17C / +0x180,
+  rolloff 4, curves +0x184 / +0x188 → +0x30 / +0x34. Each block's `Flag`, `MinVelocity`, `MaxVelocity` sit at its
+  start + 0x20 / +0x24 / +0x28 (drive +0xBC / +0xC0 / +0xC4).
+- **Curves** (FUN_00204930 holders over the packed curve blocks): each valid `SeriesK` is one quadratic through its
+  three points (segment 0x24 bytes: X0, Y0, X1, Y1, X2, Y2 and the coefficients a, b, c, e.g. `va_civic_sh`'s drive
+  volume −0.5051 / 1.0051 / 0.5 through (0, 0.5), (0.45, 0.85), (1, 1)); the value at t is the first segment with
+  t ≤ X2 (FUN_00204AA8), a t² + b t + c, or 1 past them all (FUN_00204BE8). Pitch is that value (FUN_00204A20);
+  volume is it rescaled by the block's Y range and clamped to 0..1 (FUN_00204A40 → FUN_00204A80); every shipped
+  block has MinX / MinY 0 and MaxX / MaxY 1.
+- **Slot update (FUN_00215070).** A slot whose car left (+8 cleared by the manager) stops once its horn and drive are
+  idle. Otherwise, in order:
+  - **Horn (FUN_00215798)**, not for a parked scripted car (FUN_002239C8: car +0xB4 → +4 → +0x82): when the view's
+    player car moves faster than 30 m/s, the car lies ahead along its z row (d = car − player in x / z, d · z > 0 and
+    (d · z)² > 0.9604 · |d|² · |z|²) and within the lateral reach |d × v̂| < |v̂ · z| · e.x + (1 − |v̂ · z|) · e.y + 20
+    (e the car's extents, instance vt+0x14), the horn timer +0xC is set to 2 s. While it runs it counts down by dt
+    with the voice at the car; at 0 the voice stops; when just set and the voice is idle it starts (radii, volume).
+  - **Skid (FUN_00215B70)**: a physical car with a skidding wheel (+0x10 of a wheel object) and body speed v > 1 m/s
+    plays it with volume `SoundSkidVolumeMin` + (`Max` − `Min`) · min(1, v · `SoundSkidVolumeScale`) and pitch
+    `SoundSkidPitchMin` + (`Max` − `Min`) · min(1, v · `SoundSkidPitchScale`) (+0x1E0..+0x1F4); otherwise it stops.
+  - **Drive, music, whoosh, squeal (FUN_00215138)**: at the car; a wrecked (+0x157 ≥ 0x7F) or stuck (+0x15A) car
+    stops its drive and skid and the slot's other voices (FUN_00214FC8). For drive, music and squeal, t =
+    (mph − `MinVelocity`) / (`MaxVelocity` − `MinVelocity`) clamped, with mph = 2.2369 × the car's speed +0xEC when
+    the block's `Flag` is set, else the view's player car speed; volume and pitch from the block's curves; drive and
+    music start (if idle) unless parked; squeal plays while its volume > 0.005 and stops otherwise. The whoosh's t =
+    1 − (250 − |2.2369 · |player velocity − car velocity||) / 250, clamped (the closing speed in mph over 250), sets
+    its volume (its pitch curve is not used) and starts it; without a view it stops.
+  - **Impact (FUN_00215D90)**: the slot's impact voice +0x50 (the pool's audImpact +0x6B0, struck by the contact
+    callback, hit(3 · j)) is placed at the car and updated (vt+0x10); once done (vt+0x1C false) the slot lets it go.
+- DAT_006157B8..BD (one byte per voice: drive, music, whoosh, squeal, skid, horn) disable a voice's start; nothing
+  sets them (debug).
+- **Port** (`traffic_sound.rs`, `GameAudio::update_traffic`): the slots, binding, the horn, skid, drive, music,
+  whoosh and squeal from the packed pools (`PoolSounds`; the tune files give the same curves, but Tokyo's `va_bus_t`
+  has no tune and no voice names), played in group 8 `Traffic` (`Traffic.Volume` × the SFX option) at the nearest
+  listener with each voice's radii and rolloff, Doppler (flag 8; the horn's 0x100 × 0.125) and the pan re-sent each
+  frame. A view per local player (at most two): the camera, the car's position and body velocity. Not ported: the
+  impact voice (the pool's audImpact +0x6B0 data is not parsed yet) and the manager's +0x18 voice: its list +0x1C
+  is filled by FUN_00216A40 (from 0x223978, a car's set-up) with a car that is not parked, whose pool +0x680 is set
+  and whose pool name (+8) is neither `va_flat` nor `va_life` (0x6406F4 / 0x6406FC); +0x680 is 0 in every packed
+  pool, so only pools built at run time (the race ambients' vehicles, GU-72) could join it.
+
 ## Physical traffic cars (traced 2026-12-07; V-07)
 
 A traffic car is a level instance (its +0x30 sub-object, vtable 0x624E78, which carries an offset word at +8, so its

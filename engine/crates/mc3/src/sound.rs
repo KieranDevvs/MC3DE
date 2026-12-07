@@ -432,6 +432,18 @@ impl ToneSet {
         }
     }
 
+    /// Re-sends the play pan (FUN_0044B270's flag 4 → FUN_0044A738) to the voices: the tones' pans from the current
+    /// play pan, a sequenced sound's pan base.
+    fn repan(&mut self) {
+        let p = play_pan();
+        for t in &mut self.tones {
+            t.pan = mc3_audio::pan_gains((t.pan_deg + p) as f32).map(|g| g * g.abs());
+        }
+        if let Some(s) = &mut self.seq {
+            s.pan_offset = p;
+        }
+    }
+
     /// Updates playing voices only (a sequenced sound keeps running its program).
     fn update(&mut self, audio: &Audio, volume: f32, gain: f32, pitch: f32) {
         if let Some(s) = &mut self.seq {
@@ -1357,6 +1369,11 @@ pub struct GameAudio {
     prop_voices: HashMap<(u8, usize, u8, String), PropVoice>,
     /// The `Impacts` mixer group's volume (volumegroup.mix `Impacts.Volume`) × the SFX option (category 0).
     impacts_volume: f32,
+    /// The traffic slots' voices (traffic.md "Traffic sounds"), by (slot, kind): the slot's binding generation, the
+    /// sound's name, its tones and its last listener distance (Doppler, flag 8).
+    traffic_voices: HashMap<(usize, crate::traffic_sound::Kind), (u32, String, ToneSet, Option<f32>)>,
+    /// The `Traffic` mixer group's volume (volumegroup.mix `Traffic.Volume`, group 8) × the SFX option.
+    traffic_volume: f32,
 }
 
 /// A prop type's positional voice (FUN_0044C388 embedded in its sound record) and where it last played.
@@ -1908,6 +1925,7 @@ impl GameAudio {
             }
         }
         let impacts_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Impacts.Volume", 1.0)) * OPTION_SFX;
+        let traffic_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Traffic.Volume", 1.0)) * OPTION_SFX;
         let mut banks = Banks::new(root);
         banks.city = city.and_then(|c| c.chars().next()).map(|c| c.to_ascii_lowercase().to_string());
         let music = Music::new(root, 5);
@@ -1925,7 +1943,7 @@ impl GameAudio {
             })
             .collect();
         let car = CarAudio::load(&mut banks, root, car, false);
-        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume }
+        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, traffic_voices: HashMap::new(), traffic_volume }
     }
 
     /// A prop sound: the type's record voice moved to the prop (FUN_0044BD40), put in group 5 `Impacts`
@@ -1962,6 +1980,46 @@ impl GameAudio {
         }
     }
 
+
+    /// Per frame: the traffic slots' voices (`traffic_sound`), each in group 8 `Traffic` (FUN_0044A868 with manager
+    /// +0x30) at its car: gain from the nearest listener with the voice's radii and rolloff (FUN_0044B270), Doppler
+    /// (flag 8), the pan re-sent. A slot bound to a new car frees its old voices (FUN_00215F40's destructors).
+    pub fn update_traffic(&mut self, ts: &crate::traffic_sound::TrafficSound, listeners: &[(glam::Vec3, glam::Vec3, glam::Vec3)]) {
+        let mut seen = std::collections::HashSet::new();
+        for (slot, generation, kind, v) in ts.voices() {
+            seen.insert((slot, kind));
+            let fresh = self.traffic_voices.get(&(slot, kind)).is_none_or(|(g, n, _, _)| *g != generation || *n != v.name);
+            if fresh {
+                if let Some((_, _, mut old, _)) = self.traffic_voices.remove(&(slot, kind)) {
+                    old.kill(&self.audio);
+                }
+                let mut set = self.banks.tones(&v.name, "Ambient_a");
+                set.mix = 8;
+                self.traffic_voices.insert((slot, kind), (generation, v.name.clone(), set, None));
+            }
+            let Some((_, _, set, last)) = self.traffic_voices.get_mut(&(slot, kind)) else { continue };
+            let (distance, pan) = if listeners.is_empty() { (f32::INFINITY, 0.0) } else { nearest_listener(listeners, v.position) };
+            // Flag 8's Doppler; the horn's 0x100 scales the distance change by 0.125 (FUN_0044B270 at 0x44B620).
+            let scale = if kind == crate::traffic_sound::Kind::Horn { 0.125 } else { 1.0 };
+            let doppler = if distance.is_finite() { (340.0 / ((distance - last.unwrap_or(distance)) * 60.0 * scale + 340.0)).clamp(0.125, 4.0) } else { 1.0 };
+            *last = distance.is_finite().then_some(distance);
+            if v.playing {
+                let gain = positional_gain(distance, v.near, v.far, v.rolloff) * self.traffic_volume;
+                PLAY_PAN.with(|c| c.set(play_pan_degrees(pan)));
+                set.repan();
+                set.drive(&self.audio, v.volume, gain, v.pitch * doppler);
+                PLAY_PAN.with(|c| c.set(0));
+            } else if set.playing(&self.audio) {
+                set.stop(&self.audio);
+            }
+        }
+        let gone: Vec<_> = self.traffic_voices.keys().filter(|k| !seen.contains(k)).copied().collect();
+        for k in gone {
+            if let Some((_, _, mut set, _)) = self.traffic_voices.remove(&k) {
+                set.kill(&self.audio);
+            }
+        }
+    }
 
     /// The exhaust flame timer this frame's spawn loop starts from (FUN_002ED808 +0x78), for the flame particles.
     /// FUN_002D0170(x, on): `PreRace` (event 3) starts (FUN_00206880, unless already in state 0 / 1) while an opponent
@@ -2365,6 +2423,37 @@ impl GameAudio {
 
 #[cfg(test)]
 mod tests {
+
+    /// Every packed pool's traffic voice names resolve in its city's `Ambient_<letter>` bank and in `Ambient_L` (the
+    /// split-screen bank), the skid in its own bank (traffic.md "Traffic sounds").
+    #[test]
+    fn traffic_voice_names_resolve() {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
+        let root = base.join("engine").join("audio");
+        if !root.join("banks").join("ambient_a.mc3bank").exists() {
+            return;
+        }
+        let mut banks = Banks::new(&root);
+        let mut n = 0;
+        for city in ["atlanta", "detroit", "sd", "tokyo"] {
+            let Ok(pck) = mc3_assets::overlay::read(base.join("assets").join("resources").join("city").join(format!("{city}_traffic.pck"))) else { continue };
+            for p in mc3_assets::traffic::packed_pools(&pck).unwrap() {
+                let s = &p.sounds;
+                for bank in [format!("Ambient_{}", &city[..1]), "Ambient_L".to_owned()] {
+                    for name in [&s.drive.name, &s.whoosh.name, &s.music.name, &s.squeal.name, &s.horn].into_iter().filter(|n| !n.is_empty()) {
+                        let set = banks.tones(&format!("{bank}:{name}"), "");
+                        assert!(!set.tones.is_empty() || set.seq.is_some(), "{city} {}: {bank}:{name}", p.name);
+                        n += 1;
+                    }
+                }
+                if !s.skid.is_empty() {
+                    let set = banks.tones(&s.skid, "");
+                    assert!(!set.tones.is_empty() || set.seq.is_some(), "{}: {}", p.name, s.skid);
+                }
+            }
+        }
+        assert!(100 < n, "{n}");
+    }
     #[test]
     fn cop_speech_gaps() {
         let one = |line: &str| Playlist::parse(&format!("num_songs: 1

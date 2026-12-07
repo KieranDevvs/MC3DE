@@ -109,6 +109,8 @@ pub struct TrafficModel {
     /// The packed pool's physics constants and the bound (`vehicle/<va>/bound/*.bnd`), for the physical car (V-07);
     /// None without a packed pool or a readable bound.
     pub physics: Option<(mc3_assets::traffic::PoolPhysics, mc3_assets::bnd::Bound)>,
+    /// The packed pool's voices (traffic.md "Traffic sounds"); None without a packed pool (no voices).
+    pub sounds: Option<mc3_assets::traffic::PoolSounds>,
 }
 
 /// A race's controlled ambient (race.md "Controlled ambients"): a car of the manager's second array (FUN_00219A38),
@@ -568,7 +570,7 @@ impl TrafficModel {
             }
             _ => None,
         };
-        Ok(Some(TrafficModel { name: name.to_owned(), scene, base, template, wheels, wheel_phase, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics }))
+        Ok(Some(TrafficModel { name: name.to_owned(), scene, base, template, wheels, wheel_phase, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics, sounds: packed_pool.map(|p| p.sounds.clone()) }))
     }
 }
 
@@ -2116,16 +2118,56 @@ impl CityTraffic {
     /// 1000 N·s (or Agro) the band's bits (FUN_00229310), else bit 0. Not ported (GU-80): the 18-wheeler's scaling
     /// against type-11 objects, the parts (> 3000 N·s, FUN_00228B90 / FUN_00228E00), the sparks and glass
     /// (> 10000 N·s), the impact voice (FUN_00216AD8 → pool +0x6B0 audImpact hit(3 · j)) and the player's hint.
-    pub fn contact(&mut self, slot: usize, j: f32, agro: bool) {
-        let Some(c) = self.cars.get_mut(slot).filter(|c| c.active) else { return };
+    /// Returns true when the hit reached the impact voice and the damage bands (past 1000 N·s or struck), which bind
+    /// the car to a sound slot (FUN_00216AD8 / FUN_00216BE0).
+    pub fn contact(&mut self, slot: usize, j: f32, agro: bool) -> bool {
+        let Some(c) = self.cars.get_mut(slot).filter(|c| c.active) else { return false };
         if c.body.is_none() && !agro {
-            return;
+            return false;
         }
         if 1000.0 < j || agro {
             c.damage = damage_bits(c.damage, damage_band(j, agro));
+            true
         } else {
             c.damage |= 1;
+            false
         }
+    }
+
+    /// The cars as the traffic sound slots see them (`traffic_sound`): the pool's cars by slot (inactive ones too: a
+    /// slot keeps the car object), then the scripted cars. `skid` is left for the caller (the bodies).
+    pub fn sound_cars(&self) -> Vec<crate::traffic_sound::CarIn> {
+        let n = self.cars.len();
+        let one = |key: usize, c: &Car, wrecked: bool, parked: bool| {
+            let m = self.models.get(c.pool);
+            let z = match c.body {
+                Some(r) => r * Vec3::Z,
+                None => basis(c.heading, c.position).z_axis.truncate(),
+            };
+            crate::traffic_sound::CarIn {
+                key,
+                pool: c.pool,
+                active: c.active,
+                position: c.position,
+                z_row: z,
+                speed: c.speed,
+                velocity: c.heading * c.speed,
+                half_width: m.map_or(0.0, |m| m.half_width),
+                half_length: m.map_or(0.0, |m| m.half_length),
+                wrecked: wrecked || WRECKED <= c.damage,
+                stuck: c.stuck,
+                parked,
+                skid: None,
+            }
+        };
+        let pooled = self.cars.iter().enumerate().map(|(i, c)| one(i, c, false, false));
+        let scripted = self.scripted.iter().enumerate().map(|(i, s)| one(n + i, &s.car, s.wrecked, s.parked));
+        pooled.chain(scripted).collect()
+    }
+
+    /// Each pool's voices, for `traffic_sound`.
+    pub fn sound_pools(&self) -> Vec<Option<mc3_assets::traffic::PoolSounds>> {
+        self.models.iter().map(|m| m.sounds.clone()).collect()
     }
 
     pub fn active_cars(&self) -> usize {

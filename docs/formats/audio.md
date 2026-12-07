@@ -160,7 +160,8 @@ camera in split-screen (ported: `Game::listeners`, `nearest_listener`). Within t
     - mode 2 halves it;
     - other modes use p = 2 − p when the voice is behind (u.z·x.x − u.x·x.z > 0).
   So p runs −1 (left) … 0 (ahead) … 1 (right) … 2 (behind) … 3.
-- Doppler (flags 0x08..0x100), as above.
+- Doppler (flag 0x08), as above: the distance change × 60 is doubled with flag 0x20, else × 0.125 with flag 0x100
+  (0x44B618..0x44B63C; the traffic horn's voice, flags 0x108).
 
 The caller stores the gain at +0x60 (flag 1). Unless the mono option DAT_00715504 is set, it clamps p to −1..3 and
 re-sends it (flag 4, FUN_0044A738) when it moves more than 0.02. The flush FUN_0044ACA0 then calls the playback

@@ -413,6 +413,15 @@ impl TrafficBodies {
             .collect()
     }
 
+    /// FUN_00215B70's input for the car in `slot`: None unless physical, else the body's speed when a wheel's skid flag
+    /// is set (wheel +0x10, the first found), 0 otherwise.
+    pub fn skid_speed(&self, world: &World, slot: usize) -> Option<f32> {
+        let b = self.bodies.get(&slot)?;
+        let (wheels, _) = b.physical.as_ref()?;
+        let body = world.physics.bodies.get(b.handle)?;
+        Some(if wheels.iter().any(|w| w.skid) { body.linvel().length() } else { 0.0 })
+    }
+
     /// FUN_00229FC8's release: the vehicle back to the pool, the car a static object again at its pose.
     pub fn release(&mut self, world: &mut World, slot: usize) {
         let Some(b) = self.bodies.get_mut(&slot) else { return };

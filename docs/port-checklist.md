@@ -1995,7 +1995,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       object has +0x10 set, FUN_002CF530(obj, 1, 1, 0), so FUN_002CFB40 gives its impact object the car's group),
       attenuated, Doppler-shifted and panned; AI cars never sound the horn, and an AI cop's siren follows its
       pursuit states 6 / 7 (FUN_00412310, audio.md "Siren"), which wait on the cop pursuit (GU-63), so the parked
-      cops are silent as in the game; powerups are open)
+      cops are silent as in the game; the traffic's six sound slots (drive, music, whoosh, squeal, horn, skid;
+      traffic.md "Traffic sounds", `traffic_sound.rs`, 2026-12-07; the traffic impact voice is open); powerups are
+      open)
 - [ ] A-06 Music: radio stations/playlists, track skipping, front-end music (partial: random in-game tracks; MUSIC_UP /
       MUSIC_DOWN step through the list in order with the 0.33 s guard and the silent −1 state, audio.md "Situations";
       open: channel selection, the race-over, garage and front-end lists)

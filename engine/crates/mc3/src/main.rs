@@ -73,6 +73,7 @@ mod props;
 mod reflectors;
 mod traffic;
 mod traffic_body;
+mod traffic_sound;
 mod triggers;
 mod trains;
 mod vehicle;
@@ -888,6 +889,10 @@ struct Game {
     traffic: Option<traffic::CityTraffic>,
     /// The traffic cars' bodies (V-07, `traffic_body`), made with the first physics step after the traffic loads.
     traffic_bodies: Option<traffic_body::TrafficBodies>,
+    /// The traffic's sound slots (DAT_006157C0, traffic.md "Traffic sounds") and the pool slots hit hard enough this
+    /// frame to take one (the contact callback's FUN_00216AD8).
+    traffic_sound: traffic_sound::TrafficSound,
+    traffic_hits: Vec<usize>,
     /// The city's road reflectors (F-44): studs, their model (one instance per stud slot) and its renderer id.
     reflectors: Option<(reflectors::ReflectorField, Scene, Option<ModelId>)>,
     /// The roadside debris (X-19) and its texture (`<c>_shared_particle`, uploaded once per city).
@@ -1088,6 +1093,8 @@ impl Game {
             trains: None,
             traffic: None,
             traffic_bodies: None,
+            traffic_sound: traffic_sound::TrafficSound::new(String::new()),
+            traffic_hits: Vec::new(),
             reflectors: None,
             debris: None,
             light_grid: None,
@@ -2159,6 +2166,8 @@ impl Game {
             b.remove_all(w);
         }
         self.traffic_bodies = None;
+        self.traffic_sound.reset();
+        self.traffic_hits.clear();
         self.traffic = self.load_traffic(city, time);
         if let (Some(f), Some(t)) = (&self.frenzy, &mut self.traffic) {
             t.road_density = f.road_density();
@@ -2860,6 +2869,50 @@ impl Game {
                 }));
             }
             t.tick(dt, focus, forward, player, car.map(|c| c.2.abs()), others);
+            // The sound slots (FUN_00216DB8, from the traffic update at 0x21C684), with a view per local player
+            // (FUN_002169A0: the camera, the car's position and velocity; at most two).
+            let mut views = Vec::new();
+            let camera = match (&self.chase, self.use_chase) {
+                (Some(c), true) => c.render_position,
+                _ => self.fly.position,
+            };
+            match (&self.world, &self.car) {
+                (Some(w), Some(c)) => {
+                    let b = &w.physics.bodies[c.chassis];
+                    views.push(traffic_sound::View { listener: camera, position: b.translation(), velocity: b.linvel() });
+                }
+                _ => views.push(traffic_sound::View { listener: camera, position: camera, velocity: Vec3::ZERO }),
+            }
+            if let Some(w) = &self.world {
+                for (i, chase) in self.local_chase.iter().enumerate().take(1) {
+                    if let Some(o) = self.opponents.iter().find(|o| o.local == Some(i + 1)) {
+                        let b = &w.physics.bodies[o.car.chassis];
+                        views.push(traffic_sound::View { listener: chase.render_position, position: b.translation(), velocity: b.linvel() });
+                    }
+                }
+            }
+            let mut cars = t.sound_cars();
+            if let (Some(b), Some(w)) = (&self.traffic_bodies, &self.world) {
+                for c in &mut cars {
+                    c.skid = b.skid_speed(w, c.key);
+                }
+            }
+            let pools = t.sound_pools();
+            // FUN_00208448: `Ambient_<city letter>`, or `Ambient_L` with several local players.
+            self.traffic_sound.bank = if self.local_chase.is_empty() {
+                format!("Ambient_{}", self.variant.as_ref().and_then(|v| v.0.chars().next()).unwrap_or('a').to_ascii_lowercase())
+            } else {
+                "Ambient_L".to_owned()
+            };
+            let mut rand = sound::GameRand::shared();
+            let mut draw = || rand.next();
+            for slot in std::mem::take(&mut self.traffic_hits) {
+                if let Some(c) = cars.iter().find(|c| c.key == slot) {
+                    self.traffic_sound.bind_contact(c, &views, &pools, &mut draw);
+                }
+            }
+            let grid = self.city.city_bounds.map_or((0.0, 0.0), avoid::grid_origin);
+            self.traffic_sound.update(&views, &cars, &pools, grid, dt, &mut draw);
         }
         if let Some(d) = &mut self.debris {
             // The player car drives the range test and kicks debris up; without one, the fly camera's position.
@@ -3428,7 +3481,9 @@ impl Game {
                         let (_, r, _) = c.matrix.to_scale_rotation_translation();
                         t.set_physical(slot, r);
                     }
-                    t.contact(slot, j, agro);
+                    if t.contact(slot, j, agro) {
+                        self.traffic_hits.push(slot);
+                    }
                 }
                 b.hold(world);
                 for r in b.reports(world) {
@@ -5423,6 +5478,7 @@ impl App {
                 sound.play_prop(source, &e, &listeners);
             }
             sound.update_props(&listeners);
+            sound.update_traffic(&self.game.traffic_sound, &listeners);
             let car = match (&self.game.world, &mut self.game.car) {
                 (Some(w), Some(c)) => {
                     let car_pos = c.pose(w).w_axis.truncate();
