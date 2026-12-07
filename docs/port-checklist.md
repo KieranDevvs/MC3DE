@@ -2089,8 +2089,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       is a static body until a contact pair's impulse passes K · √mass, then dynamic with the archetype's mass and
       inertia about its CG point and its capsule / box / hull / composite bound (GU-30, resolved), and its render
       instance follows the body. Open:
-      - the break effects past a prop's speed threshold (FUN_003889D0: types with +0x4C play the break effects past
-        (type +0x38 / +0x48) +0x0C; sub-part impulses for +0x4D in 9–12 / 23–26);
+      - the prop sounds (city.md "Prop sounds", traced 2026-12-07: the first record's voice on activation, group 5
+        `Impacts`, then the second record's past its speed threshold; the +0x4C "break effects" are these sounds, and
+        +0x4C is set only by an activation); open: how a voice's sound reference (+0x04 / +0x1C, 0 on the disc) is
+        resolved (the `bank:sound` string after it, e.g. `Impacts_1:PLANTER_CRASH`), then the port; and the sub-part
+        impulses for +0x4D in 9–12 / 23–26 (FUN_003889D0's first branch);
       - the race bangers from `.rac`: placed and drawn (race.md "Race props", `Game::load_bangers`, the tool's
         `props/<pack>.glb` exports), lit ones glow; the five names that are city library types (`d_prop_fwy_trailer_01x`, …) are placed from the
         library's first instance of the type (`prop::library_instance`; the export now also draws library classes 5 /

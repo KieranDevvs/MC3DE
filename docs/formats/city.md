@@ -460,6 +460,21 @@ Level entries (vt+0x5C, called by vt+0x38 FUN_0038D588): classes 9 / 10 / 11 / 2
 vt+0x88(obj, 0, 0xF), inactive), 5 / 6 / 19 / 20 FUN_00390A08 (level vt+0x84, static), 1 / 2 / 15 / 16 FUN_0038D8C0
 (no level object: clears the enabled bit and unfiles the prop, FUN_0038D040; none of their types has an archetype).
 
+**Prop sounds (traced 2026-12-07, not ported).** A prop type's six pointers +0x34..+0x48 lead to 0x20-byte records
+(tag 0x007A8240, fixup FUN_00390780: vtable 0x62CD28; +0x04 → an embedded voice, +0x0C a speed threshold, +0x1C
+fixed up too), and each record's voice is fixed up in place by FUN_0044C388 (vtable 0x632858, tag 0x007AEB30): volume
++0x24 (1.0), +0x28 (1.0), near +0x54 (10), far +0x58 (40), range² +0x5C (1600), exponent +0x64 (2, used when +0x6D
+is set), the positional-voice layout of audio.md. 2,232 of the 6,858 types on the disc have a voice in the first
+record, 981 in the second, 27 / 36 / 1,296 / 909 in the others; e.g. Atlanta's `a_prop_planter_01x` has
+`Impacts_1:PLANTER_CRASH` stored after its voice (+0x80; that string's link to the voice's sound reference +0x04 /
++0x1C, which the play FUN_0044B1B0 → FUN_0044A1E8 needs and which are 0 on the disc, is not traced). When a prop
+activates (FUN_00388FB0 → FUN_003887D8) the first record's voice is stopped if playing (vt+0x20), moved to the prop
+(FUN_0044BD40), put in the sound manager's group +0x24, i.e. group 5 `Impacts` (FUN_0044A868), played (vt+0x10), and
+the type's +0x4C is set to 1 (it is 0 for every type on the disc and nothing else sets it). From then on FUN_003889D0
+plays the second record's voice (+0x38) when a contact's relative speed reaches its threshold (+0x0C), only in
+contacts whose two objects are of neither level type 4 nor 8 (the car); the +0x48 path needs +0x4C values 2..4,
+which nothing sets.
+
 Collision callbacks (prop instance sub-object at +0x20, vtables 0x62CAE8 class 9 / 0x62C9D8 class 10, and the same
 entries in 0x62C6A8 class 11, 0x62C8C8 class 23, 0x62C7B8 class 24; entries 18 – 20 call FUN_003888C0 / FUN_003889D0
 / FUN_00389FD0 on the instance; classes 5 / 19 / 20, vtables 0x62D450 / 0x62D290 / 0x62D1B0, have no pre-process, a
