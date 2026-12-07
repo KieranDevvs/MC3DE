@@ -451,7 +451,8 @@ pub struct ControlledAmbient {
     pub direction: Vec3,
     /// `Properties <va vehicle>` (+0x18, 100 bytes).
     pub vehicle: String,
-    /// The next two integers (> 0), passed with the name to the traffic manager's model registration FUN_0021B1C8.
+    /// The next two integers (> 0): FUN_0021B1C8 replaces the name with a density row from the `Large` / `Small` ranges
+    /// (race.md "Controlled ambients", `traffic::registered_vehicle`).
     pub register: [bool; 2],
     /// The third and fourth integers (> 0): +0x7C (with `Wrecked` / `Parked` / `OnFire`, the car stays where it is,
     /// FUN_00230268) and +0x7D (the slot state machine FUN_00230330 holds the car in state 2 until it is started,

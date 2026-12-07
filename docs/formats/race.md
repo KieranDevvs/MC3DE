@@ -592,13 +592,22 @@ FUN_003D02C8); in a network session (DAT_00619B10 +0x108, FUN_004B7218) it skips
 
 | Token | Record | Use |
 |---|---|---|
-| `<va vehicle>` | +0x18 (100 bytes) | the traffic model; with the next two integers (> 0) registered by FUN_0021B1C8 |
+| `<va vehicle>` | +0x18 (100 bytes) | the traffic model; with the next two integers (> 0) FUN_0021B1C8 may replace it (below) |
 | integer 3 (> 0) | +0x7C (default 1) | the car stays where it is (FUN_00230268, with the flags below) |
 | integer 4 (> 0) | +0x7D (default 1) | the slot waits in state 2 until started (FUN_002304C8) |
 | float, float | +0x88, +0x8C | e.g. 20, 8.5 / 0 |
 | integer 5 (> 0) | +0x7E (default 1) | |
 | `MotionPathType` + `LoopPath` / `ToAndFroPath` / `StartToEndPath` | +0xB0 = 1 / 2 / 0 (FUN_003D0F38) | |
 | `Wrecked`, `Parked`, `OnFire`, `pedAvoidance` | +0x81, +0x82, +0x83, +0x84 | optional words |
+
+The two integers after the name pick the vehicle (FUN_0021B1C8 → FUN_00230C60, traced 2026-12-07) from the city's
+density list (traffic manager +0x38, `tune/traffic/<city>/<city>_<time>.density`: +0x18 / +0x1C = the rows before
+the `Large` / `Small` marker lines, FUN_00231688): neither set keeps the name (the row of that name, FUN_002309E0);
+the first alone draws a row from [Large, Small) (FUN_00230B10), the second alone from [Small, rows) (FUN_00230BC0),
+both from [Large, rows) (FUN_00230A70), each one step of the shared seed DAT_006D5550, ((x >> 16) & 0x7FFF) % the
+range size; the row's name is copied over the record's. The shipped races set the second on 12,224 records, the
+first on 820 and both on 47 (most of them `va_civic_sh`, so a random small car). `OnFire` is read only by
+FUN_00230268 (the car stays still); nothing else reads +0x83.
 
 then `NumAmbientPathNode m` (FUN_003D0868), optionally `HasPathHeightOffset`, and m lines `x y z dx dy dz f`
 (+0xA0 positions, +0xA8 directions, +0x98 the floats; `HeightOffset h` per line into +0x90 with the key). With one

@@ -593,6 +593,9 @@ impl CityTraffic {
             .unwrap_or_default();
         for a in ambients {
             self.ambient_slots.push(None);
+            let mut a = a.clone();
+            a.vehicle = registered_vehicle(&self.density, &a.vehicle, a.register, &mut Lcg::default());
+            let a = &a;
             let pool = match self.models.iter().position(|m| m.name.eq_ignore_ascii_case(&a.vehicle)) {
                 Some(p) => p,
                 None => {
@@ -1713,6 +1716,27 @@ impl CityTraffic {
 }
 
 /// A bone's model-space position in a `.skel` file: the sum of the `offset` lines of the bone and its parents (the
+/// FUN_0021B1C8 (from the record parse FUN_003D06B8) → FUN_00230C60 on the density list (manager +0x38, rows of
+/// 0x68: +0x00 the pool size, +0x04 the name; +0x18 / +0x1C the rows before the `Large` / `Small` markers,
+/// FUN_00231688): with neither integer set the row named exactly so (FUN_002309E0, strcmp); with the first a row
+/// drawn from [Large, Small) (FUN_00230B10; Small < 0 → the row count), with the second from [Small, count)
+/// (FUN_00230BC0), with both from [Large, count) (FUN_00230A70), each draw one step of the shared seed
+/// DAT_006D5550 ((x >> 16) & 0x7FFF) % the range's size; the chosen row's name replaces the record's (strcpy).
+/// No row (or an empty range, a division trap in the game) keeps the name.
+fn registered_vehicle(d: &Density, name: &str, register: [bool; 2], rand: &mut Lcg) -> String {
+    let n = d.vehicles.len() as i64;
+    let (large, small) = (d.large_start as i64, d.small_start as i64);
+    let mut draw = |lo: i64, hi: i64| (hi > lo).then(|| rand.next() as i64 % (hi - lo) + lo);
+    let row = match register {
+        [false, false] => d.vehicles.iter().position(|v| v.name == name).map(|i| i as i64),
+        [true, false] => draw(large, small),
+        [false, true] => draw(small, n),
+        [true, true] => draw(large, n),
+    };
+    row.filter(|&r| (0..n).contains(&r)).map_or_else(|| name.to_owned(), |r| d.vehicles[r as usize].name.clone())
+}
+
+
 /// traffic skeletons' eulers are 0 along these chains).
 fn bone_offset(text: &str, name: &str) -> Option<Vec3> {
     let mut stack: Vec<(String, Vec3)> = Vec::new();
@@ -1817,6 +1841,30 @@ mod tests {
         assert_eq!((s.state, s.driving), (2, false));
         let one = [(Vec3::ZERO, z, 5.0)];
         assert_eq!(scripted(&one, false, MotionPath::StartToEnd).state, 7);
+    }
+
+    #[test]
+    fn registration_flags_pick_from_the_density_marker_ranges() {
+        let d = Density::parse("City	atlanta
+Time	Midnight
+Pool_Size	a
+va_cop_a	0	0
+va_taxi_a	1	1
+Large
+va_citybus_a	3	1
+va_tow_a	1	1
+Small
+va_civic_sh	20	3
+va_tacoma_sh	5	1
+va_odessey_sh	5	1").unwrap();
+        let mut r = Lcg::new(7);
+        assert_eq!(registered_vehicle(&d, "va_taxi_a", [false, false], &mut r), "va_taxi_a");
+        assert_eq!(registered_vehicle(&d, "va_unknown", [false, false], &mut r), "va_unknown");
+        let mut expect = Lcg::new(7);
+        for (flags, lo, hi) in [([true, false], 2, 4), ([false, true], 4, 7), ([true, true], 2, 7)] {
+            let row = expect.next() as usize % (hi - lo) + lo;
+            assert_eq!(registered_vehicle(&d, "va_civic_sh", flags, &mut r), d.vehicles[row].name);
+        }
     }
 
     #[test]
