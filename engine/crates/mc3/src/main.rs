@@ -4002,7 +4002,8 @@ struct Loading {
 }
 
 impl Loading {
-    fn start(args: &Args) -> Loading {
+    /// `legal`: the legal screen instead of the city's (`legal_<lang>`, U-02).
+    fn start(args: &Args, legal: bool) -> Loading {
         let stem = std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
         let letter = match stem.split('_').next().unwrap_or_default() {
             "sd" => Some("s"),
@@ -4012,8 +4013,9 @@ impl Loading {
             _ => None,
         };
         let tune = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
-        let player = letter.and_then(|l| {
-            let path = tune.parent().unwrap_or(&tune).join("flash").join(format!("loading_generic_{l}.pck"));
+        let pack_name = if legal { Some(format!("legal_{}", args.settings.lang())) } else { letter.map(|l| format!("loading_generic_{l}")) };
+        let player = pack_name.and_then(|name| {
+            let path = tune.parent().unwrap_or(&tune).join("flash").join(format!("{name}.pck"));
             let pack = mc3_assets::overlay::read(&path).map_err(|e| log::warn!("loading screen {}: {e}", path.display())).ok()?;
             let mut p = mc3_assets::flash::FlashPack::parse(pack).and_then(flash::Player::new).map_err(|e| log::warn!("loading screen: {e:#}")).ok()?;
             p.set_global("showMenus", flash::Value::Int(1));
@@ -4081,7 +4083,7 @@ impl App {
             Some(pause::Action::Restart) => {
                 self.pause = None;
                 log::info!("pause: restart");
-                let mut l = Loading::start(&self.args);
+                let mut l = Loading::start(&self.args, false);
                 l.restart = true;
                 self.loading = Some(l);
             }
@@ -4093,7 +4095,7 @@ impl App {
                     log::info!("pause: next race {race} ({scene})");
                     self.args.race = Some(race);
                     self.args.scene = scene;
-                    let mut l = Loading::start(&self.args);
+                    let mut l = Loading::start(&self.args, false);
                     l.restart = true;
                     self.loading = Some(l);
                 }
@@ -5900,7 +5902,13 @@ fn main() -> Result<()> {
         audio
     });
     // The game loads on a worker thread behind the front end's loading screen (`Loading`).
-    let loading = Loading::start(&args);
+    // The legal screen (U-02): entering the front end (app state 7, FUN_001A5B08) with the boot flag 0x619B07 set
+    // (1 in the executable's data until the first front-end screen, FUN_00362F10, clears it) or 0x619B06 (set when
+    // the menus replay `mc3intro`, FUN_003632D0) shows loading screen 4 (FUN_001AA9E8(0, 4, 1) at 0x1A5E18), the
+    // Flash pack `legal_<lang>` on the PAL disc (FUN_001AB138). The engine has no front end yet (U-03), so after the
+    // boot movies (`--intro`) the legal screen covers the first load.
+    let legal = args.movies.last().is_some_and(|m| m == "mc3intro");
+    let loading = Loading::start(&args, legal);
     let game = Game::base(&args, Scene::default());
     let keymap = {
         let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();

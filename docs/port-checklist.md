@@ -2205,10 +2205,16 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       ROCKSTAR, SDLOGO, MC3INTRO in the boot order; 2026-12-06: the engine's Flash player draws them, `mc3 <scene>
       --flash legal_en --shot x.png` renders the legal screen in full. Traced: `legal_%s` (with the language code when
       the PAL byte DAT_0061C4A4 is set, else `legal`) is case 4 of the loading-screen builder FUN_001AB138, reached
-      only through FUN_001AA9E8's type argument; its eight call sites pass 0, 1, 2, 3 and 5, never 4, so no boot path
-      showing the legal movie is found yet (the loading screen's transition: FUN_001AC1E8 sets
+      only through FUN_001AA9E8's type argument (the loading screen's transition: FUN_001AC1E8 sets
       `_global.StartOfTransitionOut` = 1 once loading ends (+0x4004, FUN_001AADD8 / FUN_001AAE30) and waits for the
-      movie's `EndOfTransitionOut` = 1, FUN_001AAB40). Open: the boot order of the legal screens and the title
+      movie's `EndOfTransitionOut` = 1, FUN_001AAB40). **Boot order traced 2026-12-07:** the front end's enter
+      FUN_001A5B08 (app state 7, after the boot movies' request 0x16) calls FUN_001AA9E8(0, 4, 1) when the byte
+      0x619B07 (1 in the executable's data, cleared by the first front-end screen FUN_00362F10) or 0x619B06 (set by
+      FUN_003632D0 when the menus replay `mc3intro`) is set: the type 4 sits in the branch's delay slot at 0x1A5E1C,
+      which the earlier search missed. So the legal screen is the front end's first loading screen, after rockstar →
+      sdlogo → mc3intro; the PAL disc shows `legal_<lang>` (DAT_0061C4A4 set); the `_x` packs and plain `legal` /
+      `legal_x` are not named on this path. Ported: after `--intro` the first load shows `legal_<lang>` in place of
+      the city's loading screen (`Loading::start`), as the engine has no front end yet (U-03). Open: the title
       screen)
 - [ ] U-03 Main menu: career, arcade, network (replace or hide), options, save/load (the pause menu's Go to Menus /
       Quit This Run land here: FUN_0033B480(0x16) / FUN_003582A0, frontend.md "Pause"); DAT_00617AE0, the front-end mode that the screens set to 1 / 2 and
@@ -2296,7 +2302,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (language 6; strings.md), but the game draws it only from `fontsj` (0x4B7278), which the PAL disc does not
       contain, and the `fonts/*.fonttex` glyph sets stop at U+3007 (strings.md "Japanese text", F-95), so the PAL build
       cannot show Japanese and there is nothing to port. Closed 2026-12-07.
-- [ ] L-03 Localised legal screens and subtitles
+- [ ] L-03 Localised legal screens and subtitles (partial 2026-12-07: the legal screen is `legal_<lang>` by the
+      `language` setting (U-02); the movies have no subtitles (movies.md). Open: speech subtitles, A-07)
 
 ## 18. PC-specific improvements (`PC`)
 
