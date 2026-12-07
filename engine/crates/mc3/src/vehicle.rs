@@ -1155,7 +1155,13 @@ impl Car {
     /// view depth of the lodgroup centre minus its radius, the level rises from 0 while it is below 3 and d' is
     /// beyond its distance. Level 3 draws nothing (no `vlow` mesh). None without a rule (all parts drawn).
     pub fn lod_level(&self, chassis: Mat4, view: Mat4, eye: Vec3, slope_x: f32) -> Option<u8> {
-        Some(lod_level(&self.lod_rule?, chassis, view, eye, slope_x))
+        // Settings `lod_bias` scales the switch distances (PC-03; 1 = the traced ones).
+        let mut r = self.lod_rule?;
+        let bias = crate::settings::lod_bias();
+        for d in &mut r[..3] {
+            *d *= bias;
+        }
+        Some(lod_level(&r, chassis, view, eye, slope_x))
     }
 
     /// Collapses the instances not in `level` (parts of other LOD levels; every tagged part at level 3).

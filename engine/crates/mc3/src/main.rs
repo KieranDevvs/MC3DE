@@ -290,6 +290,7 @@ fn parse_args() -> Result<Args> {
     // Mod overrides (PC-06): files under the settings' `mods` folders replace the exported ones beside the scene.
     let base = std::path::Path::new(&out.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
     mc3_assets::overlay::set(&base, out.settings.mods.iter().map(std::path::PathBuf::from).collect());
+    settings::set_graphics(out.settings.lod_bias, out.settings.draw_distance);
     out.car = out.car.map(|c| data::resolve_glb(root.as_deref(), &c));
     out.collision = out.collision.map(|c| data::resolve_glb(root.as_deref(), &c));
     if out.car.is_some() && out.collision.is_none() {

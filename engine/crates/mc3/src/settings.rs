@@ -32,6 +32,10 @@ pub struct Settings {
     /// PS2 look (R-23): the 3D scene drawn at the game's own 512 x 448 frame (`PS2_FRAME`) and stretched to the
     /// window, as the HUD already is; MSAA, FXAA and the render scale are ignored.
     pub ps2_look: bool,
+    /// Car LOD distance scale (PC-03): the traced switch distances (30 / 50 / 100 m, F-16) × this; 1 = the PS2.
+    pub lod_bias: f32,
+    /// Draw distance scale (PC-03): the camera's far plane (the camera tunes' `CameraFar`, 1600 m) × this; 1 = the PS2.
+    pub draw_distance: f32,
     /// "auto", "vulkan", "dx12", "metal" or "gl".
     pub backend: String,
     /// User volume sliders 0..1, multiplied onto the game's own mixer levels.
@@ -79,6 +83,24 @@ pub struct Settings {
     pub mods: Vec<String>,
 }
 
+/// The graphics scales read where the camera and the car LOD are computed (PC-03), set once at start-up.
+static GRAPHICS: std::sync::OnceLock<(f32, f32)> = std::sync::OnceLock::new();
+
+/// Sets the LOD bias and draw distance scales (the first call wins).
+pub fn set_graphics(lod_bias: f32, draw_distance: f32) {
+    let _ = GRAPHICS.set((lod_bias, draw_distance));
+}
+
+/// The car LOD distance scale (1 unless set).
+pub fn lod_bias() -> f32 {
+    GRAPHICS.get().map_or(1.0, |g| g.0)
+}
+
+/// The far-plane scale (1 unless set).
+pub fn draw_distance() -> f32 {
+    GRAPHICS.get().map_or(1.0, |g| g.1)
+}
+
 /// The PS2 game's frame size (FUN_004BF418 display mode 2, DAT_0070E510 / 514).
 pub const PS2_FRAME: (u32, u32) = (512, 448);
 
@@ -93,6 +115,8 @@ impl Default for Settings {
             render_scale: 1.0,
             fxaa: false,
             ps2_look: false,
+            lod_bias: 1.0,
+            draw_distance: 1.0,
             backend: "auto".into(),
             volume_master: 1.0,
             volume_music: 1.0,
@@ -162,6 +186,8 @@ impl Settings {
         self.width = self.width.clamp(320, 16384);
         self.height = self.height.clamp(240, 16384);
         self.render_scale = if self.render_scale.is_finite() { self.render_scale.clamp(0.25, 2.0) } else { 1.0 };
+        self.lod_bias = if self.lod_bias.is_finite() { self.lod_bias.clamp(0.25, 8.0) } else { 1.0 };
+        self.draw_distance = if self.draw_distance.is_finite() { self.draw_distance.clamp(0.25, 8.0) } else { 1.0 };
         for v in [&mut self.volume_master, &mut self.volume_music, &mut self.volume_effects] {
             *v = if v.is_finite() { v.clamp(0.0, 1.0) } else { 1.0 };
         }
@@ -239,6 +265,15 @@ mod tests {
         assert_eq!((s.fixed_scene_size(), s.msaa_samples(), s.post_fxaa()), (Some((512, 448)), 1, false));
         let d = Settings::default();
         assert_eq!((d.fixed_scene_size(), d.msaa_samples()), (None, 1));
+    }
+
+    #[test]
+    fn graphics_scales_default_to_the_ps2_and_clamp() {
+        let d = Settings::default();
+        assert_eq!((d.lod_bias, d.draw_distance), (1.0, 1.0));
+        let s: Settings = serde_json::from_str(r#"{ "lod_bias": 100.0, "draw_distance": 0.0 }"#).unwrap();
+        let s = s.clamped();
+        assert_eq!((s.lod_bias, s.draw_distance), (8.0, 0.25));
     }
 
     #[test]

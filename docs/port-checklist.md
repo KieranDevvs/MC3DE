@@ -2132,8 +2132,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       and the HUD map's per-draw auto-zoom smoothing s becomes s^(60·dt), identical at 60 fps)
 - [ ] PC-03 Graphics options: draw distance, LOD bias, shadows, effects quality, PS2-faithful preset (partial:
       `settings.json` has `msaa` (1 = off, as on the PS2, or 4), `render_scale` 0.25 – 2, `fxaa`, `vsync`, window
-      mode and backend, so the defaults are the PS2-faithful look. Open: draw distance and LOD bias (car LODs, F-16),
-      shadows (R-17), effects quality)
+      mode and backend, so the defaults are the PS2-faithful look. 2026-12-07: `lod_bias` scales the traced car LOD
+      switch distances (F-16) and `draw_distance` the camera tunes' far plane (`CameraFar`, 1600 m), both 0.25 – 8 with
+      1 = the PS2 (`settings::set_graphics`). Open: shadows (R-17), effects quality)
 - [x] PC-04 Fast loading (no disc seek emulation) (the engine reads the exported glTF / JSON / WAV files directly,
       with no disc or seek emulation: a cold start with Atlanta, its collision, a car and 4,549 prop bodies to the
       first rendered frame takes 1.7 s on an RTX 4080 SUPER machine; a city/time/weather switch ~1.2 s (W-01))
