@@ -3547,7 +3547,8 @@ impl Paused {
                 p.set_global("highlightOff", flash::Value::Int(0));
                 p
             });
-        Some(Paused { menu, player, textures: std::collections::HashMap::new() })
+        let heading = game.strings.get(if race_over { "RaceOverScreen" } else { "PauseScreen" }).to_string();
+        Some(Paused { menu, heading, player, textures: std::collections::HashMap::new() })
     }
 
     /// One menu step: the clock, then the movie with the game's `_global` values.
@@ -3557,6 +3558,7 @@ impl Paused {
             for (k, v) in self.menu.globals(race_state) {
                 player.set_global(k, v);
             }
+            player.set_global("sectionName", flash::Value::Str(self.heading.clone()));
             if let Err(e) = player.update(dt) {
                 log::warn!("pause movie: {e:#}");
                 self.player = None;
@@ -3626,6 +3628,10 @@ struct App {
 /// The pause menu on screen: the item list and the `pause.swf` background.
 struct Paused {
     menu: pause::PauseMenu,
+    /// The heading MenuPause's draw (FUN_00357C90 → FUN_00346FD8) writes to the movie's `_global.sectionName` each
+    /// frame: `PauseScreen`, or `RaceOverScreen` once the race is over (front end +0xE9); `pause.swf` copies it into
+    /// `_root.box.slot.text`.
+    heading: String,
     player: Option<flash::Player>,
     textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
 }

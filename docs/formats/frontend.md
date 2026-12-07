@@ -102,6 +102,12 @@ there too.
   = 4, reloads states 3 and 6, resets the session's per-race fields (+0x108, +0x13A, +0x4C = 1, +0x54, +0x12C,
   +0x124), starts state 0 again (FUN_001A9400), resets the game loop (FUN_001A3AA8) and puts the race state back to
   1 (DAT_00619DB8 vt+0x0C(1)).
+- The heading: MenuPause's draw (vt+0x24, FUN_00357C90) calls FUN_00346FD8 with `RaceOverScreen` ("RACE OVER")
+  when the race is over (front end +0xE9), `Replay` in pause state 3, else `PauseScreen` ("PAUSE"); FUN_00346FD8
+  narrows the string (FUN_00435F88) into the front end's +0x60 buffer and sets the movie's `_global.sectionName`
+  (FUN_00320918; `title` on the network wrapper DAT_00617980 +0x6B4). `pause.swf`'s `box` clip copies it into
+  `_root.box.slot.text` each frame. FUN_00339020, which the item builder calls with `Pause Menu` / `Race Over`, is an
+  empty stub in this build, so the `MenuHeading` values of `racepausemenu.ui` are not used by the pause screen.
 
 ## The list class (FUN_0033F550 on FUN_005864B0)
 
@@ -147,5 +153,5 @@ there too.
 
 Ported (`mc3::pause`, 2026-12-07): the offline item list, the list layout, colours, pulse, zoom and wrap, the
 `pause.swf` globals, PAUSE / start to toggle, POPUP_UP / DOWN and POPUP_SELECT; Continue resumes; Restart reloads
-the race behind the loading screen (below); the other actions are not ported. Open: the heading widget (`MenuHeading`), the slide-in / out, the previous-row fade's
+the race behind the loading screen (below); the other actions are not ported; the heading is fed as `sectionName` (above). Open: the slide-in / out, the previous-row fade's
 argument, the other actions, the menuOn / showMenus close handshake, and the network variants.
