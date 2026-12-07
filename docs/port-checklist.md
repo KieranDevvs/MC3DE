@@ -462,18 +462,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       race splashes 5..7 (the translated-text class's only users), 22 and the result's elimination / arrested
       branches to G-02; the other feature splashes (hookman 14 / 16 / 17, flags 18..20 / 25 / 26, pickups 21,
       collectables 29, finished 11..13, target time 4, career 22 / 28) to G-02 / G-05 / G-10 / X-23.
-- [ ] GU-68 Pause menu (`mc3::pause`, G-09): traced and ported 2026-12-07 (frontend.md "Pause", "The list class":
-      the offline item list from the race-flags defaults, the `PauseMenuList` layout from `pausemenulist.ui` and
-      `menupause.ui`, the heading through `sectionName`, the close (no list slide; the panel stays 0.3 s), the Reg / Cursor colours with the pulse and the move fade, the selected row's zoom, wrap, the
-      squeeze to the column, and the `_global` values `pause.swf` is fed). Checked headless with `--pause` on
-      `atl_blitz_easy_thereandback_race01`. Interim: the per-row zoom step (0.01 a draw) runs at 60 steps a second;
-      the previous selection's fade-back is not drawn (its row argument is past the decompiled call's twelve);
-      Next Race takes every race as available (FUN_004D43B0's career unlock test needs the progress, X-13 / S-01)
-      and DAT_00617AE0 as its static 0 (its front-end setters are not ported); the actions that open front-end
-      screens log (G-09); free roam pauses as race type 0 with race state 0.
-      Restart is a whole `Game::load` behind the loading screen (the original reloads only the session's states 3
-      and 6; the streamed city is not known to stay); the old race is held still and its sounds keep playing until
-      the swap; not exercised in a window (the menu needs a key press), only built.
+- [x] GU-68 Pause menu (`mc3::pause`, G-09): closed 2026-12-07. Traced and ported (frontend.md "Pause", "The list
+      class"): the offline item list, the `PauseMenuList` / `menupause.ui` layout, the heading, the close, the Reg /
+      Cursor colours with the pulse and the move fade, the previous selection's fade-back (+0x300 per group, copied
+      from the selection by FUN_0058B370 before each move; FUN_003401A8 gives it 1 − move without the pulse), the
+      selected row's zoom (0.01 a draw: the game's fixed 1/60 s frame), wrap, squeeze and the `pause.swf` globals.
+      Moved to their items: Next Race's availability (FUN_004D43B0, the career progress) to X-13; DAT_00617AE0's
+      front-end setters to U-03; the actions that open screens to G-09's list; the port's no-race free roam (race
+      type 0, state 0; the game always runs a roam race) to G-01; Restart's reload scope (the game reloads only the
+      session's states 3 and 6 after tearing down 0..2; the port reloads the whole `Game` and keeps the old race's
+      sounds until the swap) to E-05.
 - [ ] GU-67 Autocross races (`mc3::autocross`, G-02): traced and ported 2026-12-06 (race.md "Autocross": no
       opponents, the `.autox` tables, six slots with random cars, the target from the player's car's rows and the
       weather, splits and deltas, the best splits, the won flag from the best lap, no result splash; the HUD's
@@ -1335,7 +1333,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       ported for the player: the finish mode (vehicle-arcade.md) and race state 6; closed 2026-12-06: the class lap
       overrides of the shipped race types are ported with their classes (frenzy GU-66, autocross GU-67), and
       last_man_out (FUN_003F8728) has no shipped race; the remaining race classes are tracked by G-02)
-- [ ] X-13 Career/progression state machine, unlock conditions, money/rewards
+- [ ] X-13 Career/progression state machine, unlock conditions, money/rewards (Next Race's availability test FUN_004D43B0 — the `roadtrip` cheat, FUN_004D42A8's city
+      test, the race's career order +0x11 against the progress — which the port takes as always true, GU-68)
 - [ ] X-14 Garage/customisation logic and pricing
 - [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted) (started 2026-12-06: the packs are loaded in place
       and fixed up by FUN_0020B840 / FUN_0020B860, the player's code at about 0x205000..0x214000; object model in
@@ -1389,6 +1388,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       loaded, the game starting when the movie sets `EndOfTransitionOut` = 1; tested on `loading_generic_a`). Open:
       the career / race values those screens show (Mode, Game, Racetype, NameOfRace, …: they need the front end and
       career), the other loading-screen types (garage, career, tournament), and city streaming (W-02))
+      (Restart / Next Race, frontend.md "Pause": the game tears down game states 0..2 and reloads only 3 and 6 behind
+      the loading screen, keeping the streamed city; the port reloads the whole `Game`, holds the old race still and
+      keeps its sounds until the swap; not yet exercised in a window, GU-68)
 - [x] E-06 Virtual file system over exported assets; configurable game-data path (`data.rs`: `--data`, `MC3_DATA` or
       the nearest `out/engine`; scene/car/collision by short name; tune folder beside it. Plain folders, no
       package format yet: P-07)
@@ -1786,7 +1788,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       target) it drives its lane at 45 mph, then takes the 90° turn at (632, 247) at that flat speed — the floor
       skips the corner speed — and runs wide into the kerb at (622, 217): driver / physics parity, AI-03). Open: the cruise race
       offers (`careercruise.race`, career X-13), the `FollowMaxDistance` / `FollowCountdown` follow races, peds
-      (AI-05), the roam race class's own vtable behaviour)
+      (AI-05), the roam race class's own vtable behaviour); the port's free roam without a `.rac` pauses as race type 0, state 0, a
+      port-only mode: the game always runs a roam race (GU-68)
 - [ ] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,
       side quests, capture the flag (the race splashes each type queues, hud.md "Splashes": cop race 5..7 with the
       translated-text class, 22 `hud_brought_cops_and_lost`, the result's elimination 27 / `hud_arrested` branches,
@@ -1851,7 +1854,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       movie's `EndOfTransitionOut` = 1, FUN_001AAB40). Open: the boot order of the legal screens and the title
       screen)
 - [ ] U-03 Main menu: career, arcade, network (replace or hide), options, save/load (the pause menu's Go to Menus /
-      Quit This Run land here: FUN_0033B480(0x16) / FUN_003582A0, frontend.md "Pause")
+      Quit This Run land here: FUN_0033B480(0x16) / FUN_003582A0, frontend.md "Pause"); DAT_00617AE0, the front-end mode that the screens set to 1 / 2 and
+      that keeps frenzy / autocross out of Next Race, stays at its static 0 until those setters are ported (GU-68)
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
 - [ ] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
       player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21;

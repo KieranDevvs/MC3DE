@@ -2,8 +2,7 @@
 //! `PauseMenuList` (list class FUN_0033F550, row draw FUN_00340A78) over the `pause.swf` background, which the game
 //! feeds through `_global` every frame (FUN_0033F6D8, FUN_00340A78).
 //!
-//! Interim (GU-68): the selection fade's previous row and the per-row zoom step's frame rate are not traced; Next
-//! Race takes every race as available.
+//! Interim (GU-68): Next Race takes every race as available.
 
 use crate::flash::Value;
 use mc3_assets::tune::Tune;
@@ -233,6 +232,9 @@ pub struct PauseMenu {
     pub style: Style,
     pub items: Vec<Item>,
     pub selected: usize,
+    /// The previous selection (+0x300 per group, copied from the selection +0x2D0 by FUN_0058B370 before each move;
+    /// 0 after the list reset).
+    previous: usize,
     /// Per-row zoom (+0x428): the selected row grows by 0.01 a frame up to 1.07 · zoom, the others shrink back.
     zoom: Vec<f32>,
     /// Seconds since the menu opened (the clock FUN_0041EBA8 for the pulse and the move animation).
@@ -244,12 +246,13 @@ pub struct PauseMenu {
 impl PauseMenu {
     pub fn new(style: Style, items: Vec<Item>) -> PauseMenu {
         let zoom = vec![style.zoom; items.len()];
-        PauseMenu { style, items, selected: 0, zoom, time: 0.0, move_start: None, frames: 0.0 }
+        PauseMenu { style, items, selected: 0, previous: 0, zoom, time: 0.0, move_start: None, frames: 0.0 }
     }
 
     /// POPUP_UP / POPUP_DOWN: the centred list wraps (+0x376).
     pub fn up(&mut self) {
         if self.items.len() > 1 {
+            self.previous = self.selected;
             self.selected = (self.selected + self.items.len() - 1) % self.items.len();
             self.move_start = Some(self.time);
         }
@@ -257,6 +260,7 @@ impl PauseMenu {
 
     pub fn down(&mut self) {
         if self.items.len() > 1 {
+            self.previous = self.selected;
             self.selected = (self.selected + 1) % self.items.len();
             self.move_start = Some(self.time);
         }
@@ -266,7 +270,7 @@ impl PauseMenu {
         self.items.get(self.selected).map(|i| i.action)
     }
 
-    /// The per-row zoom runs once per draw; the engine steps it at 60 frames a second (GU-68).
+    /// The per-row zoom runs once per draw, the game's fixed 1/60 s frame (DAT_00618E20).
     pub fn step(&mut self, dt: f32) {
         self.time += dt;
         self.frames += dt * 60.0;
@@ -285,16 +289,21 @@ impl PauseMenu {
     }
 
     /// The selected row's colour: Cursor Color + (Reg Color − Cursor Color) · move · pulse (FUN_003401A8), the pulse
-    /// min + (1 − min) · |sin(clock · speed)| (FUN_00587418); other rows take Cursor Color.
+    /// min + (1 − min) · |sin(clock · speed)| (FUN_00587418); the previous selection fades back by 1 − move (no
+    /// pulse; FUN_00587418 passes move and pulse as the row draw's f14 / f15, which FUN_00340A78 hands on as
+    /// FUN_003401A8's f12 / f13); other rows take Cursor Color.
     fn color(&self, i: usize) -> [f32; 4] {
         let s = &self.style;
-        if i != self.selected {
-            return s.cursor;
-        }
         let moved = match self.move_start {
             Some(t0) if s.move_len > 0.0 => ((self.time - t0) / s.move_len).clamp(0.0, 1.0),
             _ => 1.0,
         };
+        if i != self.selected {
+            if i == self.previous {
+                return std::array::from_fn(|k| s.cursor[k] + (s.reg[k] - s.cursor[k]) * (1.0 - moved));
+            }
+            return s.cursor;
+        }
         let pulse = s.pulse_min + (1.0 - s.pulse_min) * (self.time * s.pulse_speed).sin().abs();
         let t = moved * pulse;
         std::array::from_fn(|k| s.cursor[k] + (s.reg[k] - s.cursor[k]) * t)
@@ -394,6 +403,13 @@ mod tests {
         assert_eq!(m.selected, m.items.len() - 1);
         m.down();
         assert_eq!(m.action(), Some(Action::Continue));
+        // Just moved: the previous row (the last) still holds Reg Color and fades back to Cursor Color.
+        let n = m.items.len();
+        let rows = m.rows(|s| s.to_string(), |_, z| 100.0 * z);
+        assert_eq!(rows[n - 1].color, [0.5, 0.3, 0.0, 1.0]);
+        m.time += 0.13;
+        let rows = m.rows(|s| s.to_string(), |_, z| 100.0 * z);
+        assert_eq!(rows[n - 1].color, [0.9, 0.9, 0.9, 0.75]);
         // Settled at a sin peak: the full Reg Color; other rows Cursor Color.
         m.move_start = None;
         m.time = std::f32::consts::FRAC_PI_2 / 0.75;

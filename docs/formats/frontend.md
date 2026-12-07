@@ -166,7 +166,8 @@ there too.
   FUN_002BD9F0 measures it wider; image columns through FUN_0058A4E0. In centred mode the selected row's zoom grows
   0.01 a frame to 1.07 · TextZoom and the others shrink back, and unselected rows take alpha +0x42D / 10.
   The colour (vt+0xC4, FUN_003401A8 over FUN_005E89F8's slots 0 / 1): the selected row Cursor + (Reg − Cursor) ·
-  move · pulse, the previous selection the reverse fade by 1 − move, others Cursor; the row under the mouse
+  move · pulse (FUN_00587418 passes move and pulse as f14 / f15), the previous selection the reverse fade by
+  1 − move without the pulse, others Cursor; the row under the mouse
   (+0x3B8, FUN_0058A840; −1 without one) is brightened ×1.35. Alpha bytes are (a · 255 + 1) >> 1 (0x80 = 1).
   Rows step by +0x60 from the list y; (+0x5C + 6) / +0x60 rows are visible.
 - The movie (`pause.swf`, the RacePauseMenu wrapper +0x1E4): FUN_00340A78 sets `actualselection` (the selection),
@@ -180,5 +181,6 @@ there too.
 
 Ported (`mc3::pause`, 2026-12-07): the offline item list, the list layout, colours, pulse, zoom and wrap, the
 `pause.swf` globals, PAUSE / start to toggle, POPUP_UP / DOWN and POPUP_SELECT; Continue resumes; Restart reloads
-the race behind the loading screen (below); the other actions are not ported; the heading is fed as `sectionName` (above). On unpause the panel stays 0.3 s over the resumed race. Next Race walks the city's `.loc` / `.locinf` list (`pause::next_race`, every race taken as available) and reloads with the race's time / weather variant. Open: the previous-row fade's
-argument, the other actions, the menuOn / showMenus close handshake, and the network variants.
+the race behind the loading screen (below); the other actions are not ported; the heading is fed as `sectionName` (above). On unpause the panel stays 0.3 s over the resumed race. Next Race walks the city's `.loc` / `.locinf` list (`pause::next_race`, every race taken as available) and reloads with the race's time / weather variant. The previous selection (+0x300 per group, the row draw's
+stack arguments; FUN_0058B370 copies the selection +0x2D0 into it before each move, the reset zeroes both) fades back
+by 1 − move (ported 2026-12-07). Open: the other actions, the menuOn / showMenus close handshake, and the network variants.
