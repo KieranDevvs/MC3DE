@@ -472,18 +472,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       type 0, state 0; the game always runs a roam race) to G-01; Restart's reload scope (the game reloads only the
       session's states 3 and 6 after tearing down 0..2; the port reloads the whole `Game` and keeps the old race's
       sounds until the swap) to E-05.
-- [ ] GU-67 Autocross races (`mc3::autocross`, G-02): traced and ported 2026-12-06 (race.md "Autocross": no
-      opponents, the `.autox` tables, six slots with random cars, the target from the player's car's rows and the
-      weather, splits and deltas, the best splits, the won flag from the best lap, no result splash; the HUD's
-      `TARGET TIME` clock and `LAP TIMES` list with the split flash). Checked headless on
+- [x] GU-67 Autocross races (`mc3::autocross`, G-02): closed 2026-12-07. Traced and ported 2026-12-06 (race.md
+      "Autocross": no opponents, the `.autox` tables, six slots with random cars, the target from the player's car's
+      rows and the weather, splits and deltas, the best splits, the won flag from the best lap, no result splash; the
+      HUD's `TARGET TIME` clock and `LAP TIMES` list with the split flash). Checked headless on
       `atl_autox_easy_uptown_race01` (Lancer, midnight clear): no opponent, target 23.47 s (inside the Lancer's rows
-      22.13..24.63 × 1.05 ± the jitter), the list and the clock drawn; no lap was driven (the scripted runs hit walls), so
-      the splits, flash and finish are covered by unit tests only. Interim: the slots are the arcade session's (car
-      −1, skill flag clear; the career's slot records, FUN_004CD2B0, need the career, X-13); the personal best is 0
-      (no profile store, S-01); the simulation stream DAT_006D5550 is at the engine's state, not the game's, when the
-      slots are drawn; the results ranking of the slots (+0x15D0 places) and the results object (vt+0xF8) wait on the
-      results screen; the non-local racers' 599 / 600 finishes need several players
-- [ ] GU-66 Frenzy races (`mc3::frenzy`, G-02): traced and ported (race.md "Frenzy": the full-throttle override,
+      22.13..24.63 × 1.05 ± the jitter), the list and the clock drawn. Settled: the slot draws step the shared
+      stream DAT_006D5550, whose state differs only where unported systems would have drawn (GU-35). Moved to their
+      items: the career's slot records (FUN_004CD2B0) to X-13; the personal best (0 without a profile store) to
+      S-01; the slots' results ranking (+0x15D0 places) and the results object (vt+0xF8) to G-03; the non-local
+      racers' 599 / 600 finishes to X-23; a driven lap through the splits, flash and finish (unit-tested only) to
+      G-11.
+- [x] GU-66 Frenzy races (`mc3::frenzy`, G-02): traced and ported (race.md "Frenzy": the full-throttle override,
       the forced nitro every 15 s, the traffic passes in the grid window, the score / target 100, the timed end, the
       density ramp, the finish splash, the drop counter `Points` score/target). Checked headless on
       `atl_frenzy_easy_freeway_race01` (2026-12-06): no throttle input, the car floored by the override, a 6 s
@@ -491,8 +491,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       the warning sound a second before each nitro (+0x13EC / +0x13ED, HUD_NITRO_ALERT) and FUN_0021DD58(traffic, 10)'s
       road density cap 0.1 (DAT_0061B174 / 100, `frenzy::DENSITY_CAP`); FUN_003F73A0's 40 m list is always empty
       (FUN_003F74A0 allocates each player's 20-entry list and frees it again at once, counts 0; nothing adds to it),
-      so it does nothing (resolved 2026-12-06). Interim: the physics instance's position (car +0x68 → +0x44) taken as
-      the car's position one race update ago (the pass test needs the two positions to differ).
+      so it does nothing (resolved 2026-12-06). Closed 2026-12-07: the physics instance's position (car +0x68 →
+      +0x44) is the collider's last matrix, saved by FUN_004DB108 at the start of each physics step (collider update
+      FUN_004DADB8); the pass test now takes the body's position before the latest step (`prev_pose`).
 - [x] GU-65 Air-suspension pattern (`carsim::airride`, V-05): resolved 2026-12-06: DAT_006E08F6 is the options
       struct 0x6E0398 +0x55E, reset to 0 (`ab_same`) by FUN_004BC790 and set only by the garage's airbag menu
       (FUN_00330E90 → FUN_004BBD10); all patterns (0, 1..4 pair sequences, 255 none) are ported, the default 0 used
@@ -1334,7 +1335,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       overrides of the shipped race types are ported with their classes (frenzy GU-66, autocross GU-67), and
       last_man_out (FUN_003F8728) has no shipped race; the remaining race classes are tracked by G-02)
 - [ ] X-13 Career/progression state machine, unlock conditions, money/rewards (Next Race's availability test FUN_004D43B0 — the `roadtrip` cheat, FUN_004D42A8's city
-      test, the race's career order +0x11 against the progress — which the port takes as always true, GU-68)
+      test, the race's career order +0x11 against the progress — which the port takes as always true, GU-68); autocross slots from the career's slot records FUN_004CD2B0 (the
+      port uses the arcade session's: car −1, skill flag clear; GU-67)
 - [ ] X-14 Garage/customisation logic and pricing
 - [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted) (started 2026-12-06: the packs are loaded in place
       and fixed up by FUN_0020B840 / FUN_0020B860, the player's code at about 0x205000..0x214000; object model in
@@ -1363,7 +1365,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       blocks and the 0x1BC car records in detail, the 0xC0-byte race-editor body, and writing saves from the engine)
 - [ ] X-22 Replays and photo mode (if present), race editor (the HUD's splash draw flag: in the replay state, pause manager DAT_00619958 +4 = 3,
       FUN_00296390 draws only channel 2, the song title; hud.md "Splashes", GU-61)
-- [ ] X-23 Split-screen and network (DNAS online, LAN) code paths
+- [ ] X-23 Split-screen and network (DNAS online, LAN) code paths (autocross gives non-local racers the 599 / 600 finishes, GU-67)
 - [x] X-24 Random number generation and other determinism-relevant details: one MSVC LCG on two seed words
       (0x6D5550 simulation/sound, 0x6D5558 rand()), reset to 1 at 0x41D5A4, random races seeded from the frame
       counter; frame step FUN_00433440 capped at 1/60 s with replay record/playback (docs/engine/overview.md)
@@ -1802,7 +1804,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       vehicle-arcade.md §2.1 / §5); the arcade branches that read it are ported (A1 burnout yaw, G burnout wobble and
       the A2 / A3 / C / F burnout gates, `Arcade::burnout`), so only the mode and countdown that write car +0x150
       remain; E (wheelie) needs flag 0x100000, which the player flags 0xF0001 never set
-- [ ] G-03 Checkpoints (visual flares/arrows), lap counting, positions, finish screen
+- [ ] G-03 Checkpoints (visual flares/arrows), lap counting, positions, finish screen (autocross: the slots' results ranking, +0x15D0 places, and the results
+      object vt+0xF8, race.md "Autocross", GU-67)
 - [ ] G-04 Career mode: crews/clubs, rivals, city unlocks (Atlanta -> San Diego -> Detroit -> Tokyo), world champ;
       the free-roam start from the saved `CruiseStartData` (career +0x20, serializers FUN_004C6A08 / FUN_004C7318;
       GU-19)
@@ -1822,7 +1825,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       Other Races and Restart Tournament → G-04 (until then they log). "Retries" in the offline game are Restart;
       career retries are G-04.
 - [ ] G-10 Powerups (party/arcade modes: shield, icecube, etc.) if present in Remix single player
-- [ ] G-11 Gameplay parity tests: complete every race in career and arcade
+- [ ] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the
+      finish, unit-tested only so far, GU-67)
 - [ ] G-12 Cheat codes (partial: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the
       globals they set and most consumers (cheats.md: unlock bypass, ability override and forced ability, bike fire,
       rider head index, news preview URL); open: the unlock targets, `ontheroad`, the head list order (DAT_006160CC +0x3C), and porting the
@@ -1899,7 +1903,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 15. Saves and options (`S`)
 
-- [ ] S-01 Save format for career/garage/options (new PC format, versioned)
+- [ ] S-01 Save format for career/garage/options (new PC format, versioned) (the autocross personal best, 0 until a profile store exists, GU-67)
 - [ ] S-02 Optional import of a PS2 memory-card save (`.ps2`/`.max`/`.psu`) into the PC format
 - [ ] S-03 Autosave and multiple slots
 - [ ] S-04 Options: audio, controls, display, difficulty, units (mph/kmh), language

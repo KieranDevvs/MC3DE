@@ -292,8 +292,9 @@ FUN_003F7F30, +0x140 won FUN_003F83C8, +0xF0 FUN_003F84F0 (the next checkpoint),
 - Update FUN_003F78D0 (every frame, every state) → per player FUN_003F7A48 (unless finished): the 40 pass memories
   (timers +0x13F0 + 0xA0·i, ids +0x1530) count down by dt; over the car's grid window (FUN_004FF1D8: its cell, one
   further in x / z when the z row's component ≥ −0.1, one back when ≤ 0.1) each traffic car (grid type 2) is tested
-  with the car's z row against its matrix position (now) and its physics instance's (car +0x68 → +0x44, a step
-  behind): behind now and ahead before, not remembered → +1, remembered 2 s (slot 0 when free, else the first free);
+  with the car's z row against its matrix position (now) and its physics instance's (car +0x68 → +0x44: the
+  collider's last matrix, saved from the instance matrix by FUN_004DB108 at the start of each physics step in the
+  collider update FUN_004DADB8, vt+0xC, unless +0x8A is set; so the position before the latest step): behind now and ahead before, not remembered → +1, remembered 2 s (slot 0 when free, else the first free);
   ahead now and behind before, remembered → −1, forgotten. The net goes to the count +0x12F0 and through vt+0xB8
   (FUN_003DD030: racer +0x40 += net, not below 0; team score too) to the score; then FUN_003F7FC0: with time left,
   the score reaching a non-zero target finishes the racer (won by FUN_003F83C8); unless finished, the timer +0x12F4
@@ -310,8 +311,8 @@ FUN_003F7F30, +0x140 won FUN_003F83C8, +0xF0 FUN_003F84F0 (the next checkpoint),
 - Won FUN_003F83C8: one player: the target non-zero and reached; several: the highest score (ties cleared).
 - HUD: the drop counter (hud.md "Drop counter") shows `Points` and score / target.
 - Ported (`mc3::frenzy`, `Car::force_nitro`, `Car::input_override`, `CityTraffic::road_density`, the drop counter);
-  FUN_003F73A0's list is always empty (the constructor frees it again at once), so its 40 m prune does nothing;
-  interim (GU-66): the physics instance's position (car +0x68 → +0x44) taken as one race update behind.
+  FUN_003F73A0's list is always empty (the constructor frees it again at once), so its 40 m prune does nothing; the
+  pass test's earlier position is the body's at the start of the latest physics step (`prev_pose`).
 
 The roam / hookman_cruise / follow class (0x6303A0) overrides only +0x8, +0x30 (FUN_003EC9F8), +0x3C
 (FUN_003EC9D8) and +0xEC (FUN_003ECA18), and those three just call the base race's FUN_003DEAB8 / FUN_003DE5C8 /

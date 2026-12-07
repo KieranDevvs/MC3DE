@@ -544,12 +544,11 @@ struct Game {
     cop_wanted: cop::Wanted,
     /// The race's `CopImmune` circles (centre, radius).
     cop_immune: Vec<(Vec3, f32)>,
-    /// A frenzy race's state (type 18, `frenzy`) and the car's position one race update ago (its physics instance's,
-    /// car +0x68 → +0x44, for the pass test).
+    /// A frenzy race's state (type 18, `frenzy`).
     frenzy: Option<frenzy::Frenzy>,
     /// An autocross race's state (type 21, `autocross`).
     autocross: Option<autocross::Autocross>,
-    frenzy_prev: Option<Vec3>,
+
     /// The opponents' last `PreRace` call this frame (FUN_002D0170 from FUN_004031D0 / FUN_00403450), for the sound.
     pre_race_audio: Option<bool>,
     /// The race object's +0xF0: audio event 10 (the race-over music) has been sent.
@@ -725,7 +724,6 @@ impl Game {
             cop_immune: Vec::new(),
             frenzy: None,
             autocross: None,
-            frenzy_prev: None,
             pre_race_audio: None,
             race_over_music: false,
             places: Vec::new(),
@@ -1964,7 +1962,10 @@ impl Game {
                         .as_ref()
                         .map(|t| t.car_positions().into_iter().filter(|&(_, q)| frenzy::in_window(origin, p, z, q)).collect())
                         .unwrap_or_default();
-                    let before_pos = self.frenzy_prev.unwrap_or(p);
+                    // The physics instance's position (car +0x68 → +0x44): the collider's update FUN_004DADB8 saves
+                    // the matrix there (FUN_004DB108) at the start of each physics step, so it is the position before
+                    // the latest step, as `prev_pose` holds.
+                    let before_pos = self.prev_pose.map_or(p, |(t, _)| t);
                     let (count, score) = (f.count, f.score);
                     let step = f.update(dt.min(PHYSICS_DT), p, before_pos, z, &traffic, progress.racer.time_left);
                     if (count, score) != (f.count, f.score) {
@@ -1980,7 +1981,6 @@ impl Game {
                         events.push(progress.finish_now(clock.time, true));
                     }
                 }
-                self.frenzy_prev = Some(p);
             }
             // FUN_003DE380 after the race update: the timed races' clock.
             events.extend(progress.tick_time(clock.state, dt.min(PHYSICS_DT), clock.time));
