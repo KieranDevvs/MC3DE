@@ -216,9 +216,9 @@ struct Body {
 
 /// The active record's sleep object (vtable 0x6348F0, FUN_004F27F0; constants DAT_00619EFC..DAT_00619F20).
 #[derive(Clone, Debug)]
-struct Sleep {
+pub(crate) struct Sleep {
     /// 1 awake, 0 frozen (not integrated), 2 asleep (to be deactivated).
-    state: u8,
+    pub(crate) state: u8,
     /// +0x08 quiet awake steps, +0x0C quiet frozen steps.
     quiet: u32,
     frozen: u32,
@@ -231,7 +231,7 @@ struct Sleep {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum SleepAction {
+pub(crate) enum SleepAction {
     None,
     Freeze,
     Wake,
@@ -255,12 +255,12 @@ const SLEEP_LONG_ROT: f32 = 0.04;
 
 impl Sleep {
     /// FUN_004F2748: awake, counters and sums cleared, the pose stored (FUN_00244508).
-    fn new(pose: (Quat, Vec3)) -> Sleep {
+    pub(crate) fn new(pose: (Quat, Vec3)) -> Sleep {
         Sleep { state: 1, quiet: 0, frozen: 0, lin_sum: Vec3::ZERO, ang_sum: Vec3::ZERO, long: 0, pose }
     }
 
     /// The body matrix +0x60's rotation and its position +0x84 (the centre of mass).
-    fn pose(body: &RigidBody) -> (Quat, Vec3) {
+    pub(crate) fn pose(body: &RigidBody) -> (Quat, Vec3) {
         (*body.rotation(), body.center_of_mass())
     }
 
@@ -286,7 +286,7 @@ impl Sleep {
     /// FUN_004F27F0 with the body's velocity `v` (+0x40), spin `w` (+0x4C) and the velocity change `dv` its next
     /// integration would make, (force · dt + impulse) / mass (FUN_0057C060 × +0x04). The game's predicted velocity
     /// also adds the push terms (+0xC0 + +0xD8) / dt, which are always 0 (nothing writes a push; city.md "Sleep").
-    fn update(&mut self, v: Vec3, w: Vec3, dv: Vec3, pose: (Quat, Vec3)) -> SleepAction {
+    pub(crate) fn update(&mut self, v: Vec3, w: Vec3, dv: Vec3, pose: (Quat, Vec3)) -> SleepAction {
         if self.state == 1 {
             if self.long < SLEEP_LONG {
                 self.long += 1;
@@ -353,7 +353,7 @@ impl Sleep {
 
 /// A body's summed contact impulse (the impulse on it) per other body, over its pairs with an active contact
 /// (FUN_004A3B30 over a contact list).
-fn pair_impulses(world: &World, body: &RigidBody) -> Vec<(Option<RigidBodyHandle>, Vec3)> {
+pub(crate) fn pair_impulses(world: &World, body: &RigidBody) -> Vec<(Option<RigidBodyHandle>, Vec3)> {
     let mut per_body: Vec<(Option<RigidBodyHandle>, Vec3)> = Vec::new();
     for &h in body.colliders() {
         for pair in world.physics.narrow_phase.contact_pairs_with(h) {
@@ -373,13 +373,13 @@ fn pair_impulses(world: &World, body: &RigidBody) -> Vec<(Option<RigidBodyHandle
 }
 
 /// Inactive props (fixed level objects): `GROUP_PROP`, against everything.
-fn inactive_groups() -> InteractionGroups {
+pub(crate) fn inactive_groups() -> InteractionGroups {
     crate::vehicle::groups(crate::vehicle::GROUP_PROP, Group::ALL)
 }
 
 /// Awake active props: also in `GROUP_ACTIVE`, the movers a frozen prop meets.
 const GROUP_ACTIVE: Group = Group::GROUP_5;
-fn awake_groups() -> InteractionGroups {
+pub(crate) fn awake_groups() -> InteractionGroups {
     crate::vehicle::groups(crate::vehicle::GROUP_PROP | GROUP_ACTIVE, Group::ALL)
 }
 
@@ -400,7 +400,7 @@ fn frozen_groups(big: bool) -> InteractionGroups {
 }
 
 /// Sets every collider of `h` to `groups`.
-fn set_groups(world: &mut World, h: RigidBodyHandle, groups: InteractionGroups) {
+pub(crate) fn set_groups(world: &mut World, h: RigidBodyHandle, groups: InteractionGroups) {
     let colliders: Vec<ColliderHandle> = world.physics.bodies.get(h).map(|b| b.colliders().to_vec()).unwrap_or_default();
     for c in colliders {
         if let Some(c) = world.physics.colliders.get_mut(c) {
@@ -421,7 +421,7 @@ pub fn hidden_parts(city: &Scene) -> Option<Vec<Mat4>> {
 
 /// Every contact's impulse on `body` and their torque about `com` (the contact solver's FUN_0057ACD0 sums: +0xA8 and
 /// +0xB4).
-fn contact_impulse(world: &World, body: &RigidBody, com: Vec3) -> (Vec3, Vec3) {
+pub(crate) fn contact_impulse(world: &World, body: &RigidBody, com: Vec3) -> (Vec3, Vec3) {
     let (mut j, mut t) = (Vec3::ZERO, Vec3::ZERO);
     for &h in body.colliders() {
         for pair in world.physics.narrow_phase.contact_pairs_with(h) {

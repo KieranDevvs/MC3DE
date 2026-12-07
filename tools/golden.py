@@ -40,7 +40,7 @@ PIXEL_FRACTION = 0.01
 def render(name, args):
     os.makedirs(NEW, exist_ok=True)
     out = os.path.join(NEW, name + ".png")
-    subprocess.run([EXE, *args, "--shot", out], cwd=os.path.join(ROOT, "engine"), check=True,
+    subprocess.run([EXE, *args, "--mute", "--shot", out], cwd=os.path.join(ROOT, "engine"), check=True,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
     return out
 

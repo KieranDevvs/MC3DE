@@ -310,6 +310,36 @@ pub struct PackedPool {
     pub axle: f32,
     /// Pool +0x278: the wheel phase per metre.
     pub wheel_phase: f32,
+    /// The physical car's constants (traffic.md "Physical traffic cars").
+    pub physics: PoolPhysics,
+}
+
+/// A pool's physics constants, as the packer's FUN_00222498 left them (traffic.md "Physical traffic cars").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PoolPhysics {
+    /// +0x70 `TireGrip`, +0x7C `SuspensionTravel`, +0x88 `TireStretch`.
+    pub grip: f32,
+    pub travel: f32,
+    pub stretch: f32,
+    /// +0x27C: the static weight W = mass · gravity · 9.8 (N).
+    pub weight: f32,
+    /// +0x280 / +0x284: the suspension's spring and damper; +0x288 / +0x28C the tyre's.
+    pub spring: f32,
+    pub damper: f32,
+    pub tire_spring: f32,
+    pub tire_damper: f32,
+    /// +0x290: `ImpulseLimit`², the activation threshold's square.
+    pub impulse_sq: f32,
+    /// +0x29C: the centre of gravity's height (`CenterOfGravity` · the bound's centroid y); +0x2A0 the torque lever's
+    /// lift (`CenterOfSim` · the same).
+    pub cg_height: f32,
+    pub sim_height: f32,
+    /// +0x36C..: the wheels' model positions (+0x334 of them).
+    pub wheels: Vec<[f32; 3]>,
+    /// The model's archetype (+0x698 → +0): +0x1C mass, +0x24..+0x2C angular inertia, +0x3C gravity scale.
+    pub mass: f32,
+    pub inertia: [f32; 3],
+    pub gravity: f32,
 }
 
 /// The packed traffic manager (`resources/city/<city>_traffic.pck`, traffic.md "The manager is packed data"): the
@@ -334,7 +364,29 @@ pub fn packed_pools(pck: &[u8]) -> anyhow::Result<Vec<PackedPool>> {
         let t = pck.get(name_at..).context("name past the end")?;
         let name = String::from_utf8_lossy(&t[..t.iter().position(|&c| c == 0).context("unterminated name")?]).into_owned();
         let f = |o: usize| -> anyhow::Result<f32> { Ok(f32::from_bits(u32_at(p + o)?)) };
-        out.push(PackedPool { name, speed_coeff: f(0x8C)?, axle: f(0x298)?, wheel_phase: f(0x278)? });
+        let n = u32_at(p + 0x334)? as usize;
+        anyhow::ensure!(n <= 10, "{name}: {n} wheels");
+        let wheels = (0..n).map(|i| Ok([f(0x36C + 0xC * i)?, f(0x370 + 0xC * i)?, f(0x374 + 0xC * i)?])).collect::<anyhow::Result<Vec<_>>>()?;
+        let arch = at(u32_at(at(u32_at(p + 0x698)?)?)?)?;
+        let a = |o: usize| -> anyhow::Result<f32> { Ok(f32::from_bits(u32_at(arch + o)?)) };
+        let physics = PoolPhysics {
+            grip: f(0x70)?,
+            travel: f(0x7C)?,
+            stretch: f(0x88)?,
+            weight: f(0x27C)?,
+            spring: f(0x280)?,
+            damper: f(0x284)?,
+            tire_spring: f(0x288)?,
+            tire_damper: f(0x28C)?,
+            impulse_sq: f(0x290)?,
+            cg_height: f(0x29C)?,
+            sim_height: f(0x2A0)?,
+            wheels,
+            mass: a(0x1C)?,
+            inertia: [a(0x24)?, a(0x28)?, a(0x2C)?],
+            gravity: a(0x3C)?,
+        };
+        out.push(PackedPool { name, speed_coeff: f(0x8C)?, axle: f(0x298)?, wheel_phase: f(0x278)?, physics });
     }
     Ok(out)
 }
@@ -391,12 +443,28 @@ mcAmbientWindow {
     #[test]
     fn packed_pools_carry_speed_coeff() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/city/tokyo_traffic.pck");
-        let Ok(pck) = crate::overlay::read(path) else { return };
+        let Ok(pck) = crate::overlay::read(&path) else { return };
         let pools = packed_pools(&pck).unwrap();
         let names: Vec<_> = pools.iter().map(|p| (p.name.as_str(), p.speed_coeff)).collect();
         assert_eq!(names, [("va_bus_t", 1.0), ("va_civic_sh", 1.0), ("va_tacoma_sh", 1.0)]);
         // The civic's axle offset: −z of its first wheel (+0x374 = −2.177 for the delivery truck, −1.362 here).
         assert!((pools[1].axle - 1.362).abs() < 1e-3, "{}", pools[1].axle);
+        // The physics constants (traffic.md "Physical traffic cars"): W = mass · gravity · 9.8 and the springs from it.
+        let ph = &pools[1].physics;
+        assert_eq!((ph.mass.round(), ph.gravity, ph.impulse_sq, ph.wheels.len()), (897.0, 2.0, 4.0e6, 4));
+        assert!((ph.weight - ph.mass * ph.gravity * 9.8).abs() < 1.0, "{}", ph.weight);
+        let load = ph.weight / 4.0;
+        assert!((ph.spring - load / ph.travel).abs() / ph.spring < 1e-3);
+        assert!((ph.damper - 2.0 * 0.05 * (ph.spring * load).sqrt()).abs() / ph.damper < 1e-3);
+        assert!((ph.wheels[0][2] + 1.362).abs() < 1e-3 && (ph.cg_height - 0.9 * 0.87486).abs() < 1e-3);
+        // Every city's pools read, each with wheels and a positive mass.
+        for city in ["atlanta", "detroit", "sd"] {
+            let path = path.with_file_name(format!("{city}_traffic.pck"));
+            let pools = packed_pools(&crate::overlay::read(&path).unwrap()).unwrap();
+            for p in &pools {
+                assert!(!p.physics.wheels.is_empty() && p.physics.mass > 0.0 && p.physics.impulse_sq > 0.0, "{city} {}: {:?}", p.name, p.physics);
+            }
+        }
     }
 
     /// Every shipped `.vehicle` and `.density` file parses; every density row but Tokyo's va_bus_t names a vehicle with

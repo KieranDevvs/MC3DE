@@ -1,0 +1,554 @@
+//! Physical traffic cars (V-07, traffic.md "Physical traffic cars"): a traffic car is a static level object until a
+//! contact pair's summed impulse passes its pool's `ImpulseLimit` (√ pool +0x290, the instance's vt+0x78
+//! FUN_004DF520 as the props'); it then takes a pooled physics vehicle (FUN_00229C78 → FUN_00217BC8): a rigid body
+//! with the model archetype's mass, inertia and gravity, held up by one ray-cast spring per wheel (FUN_002188B0 /
+//! FUN_0022DD90) and put to sleep by the props' sleep object. The traffic tick (FUN_00226FD8) poses the car from the
+//! body and, once the body sleeps upright, returns the car to the road graph (FUN_00229FC8).
+
+use crate::props::{Sleep, SleepAction};
+use crate::vehicle::World;
+use glam::{Mat3, Mat4, Quat, Vec3};
+use mc3_assets::bnd::{Bound, Shape};
+use mc3_assets::traffic::PoolPhysics;
+use rapier3d::prelude::*;
+use std::collections::HashMap;
+
+/// A wheel object (0x14 bytes, FUN_0022DD70): +0x08 the compression, +0x0C the tyre stretch, +0x10 the skid flag.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Wheel {
+    pub compression: f32,
+    pub stretch: f32,
+    pub skid: bool,
+}
+
+/// A wheel ray's hit (FUN_002188B0's batch results at 0x6B7548: point, normal).
+#[derive(Clone, Copy, Debug)]
+pub struct Hit {
+    pub point: Vec3,
+    pub normal: Vec3,
+}
+
+/// The car's matrix rows (car +0x40 right, +0x4C up, +0x58 back) and position (+0x64, the model origin).
+#[derive(Clone, Copy, Debug)]
+pub struct Frame {
+    pub right: Vec3,
+    pub up: Vec3,
+    pub back: Vec3,
+    pub origin: Vec3,
+}
+
+impl Frame {
+    pub fn of(rotation: Quat, origin: Vec3) -> Frame {
+        let m = Mat3::from_quat(rotation);
+        Frame { right: m.x_axis, up: m.y_axis, back: m.z_axis, origin }
+    }
+}
+
+/// The body's accumulators the wheels add to: force (+0x90), torque (+0x9C) and push (+0xC0).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Accum {
+    pub force: Vec3,
+    pub torque: Vec3,
+    pub push: Vec3,
+}
+
+impl Accum {
+    /// FUN_0057A778: a force at a point, with its moment about the centre of mass.
+    fn at(&mut self, f: Vec3, point: Vec3, com: Vec3) {
+        self.force += f;
+        self.torque += (point - com).cross(f);
+    }
+
+    /// Body vt+0x34 FUN_0057B428 → FUN_002450F0: adds `d` to the push unless the push already covers it along `d`,
+    /// else the uncovered fraction.
+    fn push(&mut self, d: Vec3) {
+        let along = self.push.dot(d);
+        if along <= 0.0 {
+            self.push += d;
+        } else {
+            let dd = d.length_squared();
+            if along < dd {
+                self.push += d * (1.0 - along / dd);
+            }
+        }
+    }
+}
+
+/// FUN_00224BA8 (no trailer): the static load per wheel, W / n.
+fn static_load(p: &PoolPhysics) -> f32 {
+    p.weight / p.wheels.len().max(1) as f32
+}
+
+/// The wheel's base point (FUN_002188B0): the model wheel position's x / z on the car's axes (its y is ignored).
+pub fn wheel_point(frame: &Frame, wheel: [f32; 3]) -> Vec3 {
+    frame.right * wheel[0] + frame.back * wheel[2] + frame.origin
+}
+
+/// The wheel ray (FUN_002188B0): from p + up · 0.5 to p − up · (travel + 0.05).
+pub fn wheel_ray(frame: &Frame, p: Vec3, travel: f32) -> (Vec3, Vec3) {
+    (p + frame.up * 0.5, p - frame.up * (travel + 0.05))
+}
+
+/// The inputs of one wheel's update besides the wheel itself.
+pub struct WheelInput<'a> {
+    pub phys: &'a PoolPhysics,
+    pub frame: Frame,
+    /// The body's centre of mass, velocity and spin.
+    pub com: Vec3,
+    pub linvel: Vec3,
+    pub angvel: Vec3,
+    /// The wheel's base point and ray hit.
+    pub point: Vec3,
+    pub hit: Option<Hit>,
+    /// A front wheel (i < 2), rolling along the steer index +0x150's direction; a rear one along the car at +0xEC.
+    pub front: bool,
+    pub steer: u16,
+    pub speed: f32,
+    pub dt: f32,
+}
+
+/// FUN_0022DD90 (no trailer): one wheel's spring, damper and tyre forces into `acc`.
+pub fn wheel(w: &mut Wheel, i: &WheelInput, acc: &mut Accum) {
+    let (p, f) = (i.phys, &i.frame);
+    let travel = p.travel;
+    let Some(hit) = i.hit else {
+        if 0.0 < w.compression {
+            w.compression -= f.up.y * i.dt;
+        }
+        w.skid = false;
+        w.compression = w.compression.clamp(-travel, travel);
+        return;
+    };
+    // The body's velocity at the hit (vt+0x40 FUN_0057B868), less the wheel's rolling.
+    let mut v = i.linvel + i.angvel.cross(hit.point - i.com);
+    if i.front {
+        let (s, c) = (f32::from(i.steer & 0x7F) * (std::f32::consts::PI / 64.0)).sin_cos();
+        let roll = f.right * s + f.back * c;
+        v -= roll * v.dot(roll);
+    } else {
+        v += f.back * i.speed;
+    }
+    let n = hit.normal;
+    let u = v.cross(n).cross(n);
+    // The spring and damper along the normal, plus the static load on y.
+    let x0 = w.compression;
+    let x = f.up.dot(hit.point - i.point);
+    w.compression = x;
+    let xdot = if x0 == 0.0 { 0.0 } else { (x - x0) / i.dt };
+    let mut force = n * (f.up.dot(n) * (p.spring * x + p.damper * xdot));
+    force.y += static_load(p);
+    // Linear at the centre of mass; the moment about the car's origin lifted by up.y · +0x2A0.
+    acc.force += force;
+    let lever = hit.point - f.origin + f.up * (f.up.y * p.sim_height);
+    acc.torque += lever.cross(force);
+    if travel < x {
+        acc.push(n * (x - travel));
+    }
+    // The tyre: a spring on the stretch |u| · dt, held at grip · stretch past the stretch limit.
+    let s0 = w.stretch;
+    let mut s = u.length() * i.dt;
+    w.skid = false;
+    if p.stretch < s {
+        s = p.grip * p.stretch;
+        w.skid = true;
+    } else if s < -p.stretch {
+        s = -p.grip * p.stretch;
+        w.skid = true;
+    }
+    w.stretch = s;
+    let mag = f.up.y * (s * p.tire_spring - (s - s0) / i.dt * p.tire_damper);
+    let dir = u.try_normalize().unwrap_or(Vec3::ZERO);
+    acc.at(dir * mag, hit.point, i.com);
+    w.compression = w.compression.clamp(-travel, travel);
+}
+
+/// The traffic bound's colliders (bnd.rs): boxes as cuboids about their centroid, capsules along y, geometry as its
+/// vertices' hull, composites as their children placed by their matrices.
+pub fn colliders(bound: &Bound) -> Vec<ColliderBuilder> {
+    fn walk(b: &Bound, at: Pose, out: &mut Vec<ColliderBuilder>) {
+        let shape = match &b.shape {
+            Shape::Box { size } => Some(ColliderBuilder::cuboid(size.x * 0.5, size.y * 0.5, size.z * 0.5).position(at * Pose::from_parts(b.centroid, Quat::IDENTITY))),
+            Shape::Hotdog { length, radius } => Some(ColliderBuilder::capsule_y(length * 0.5, *radius).position(at * Pose::from_parts(b.centroid, Quat::IDENTITY))),
+            Shape::Geometry { vertices, .. } => ColliderBuilder::convex_hull(vertices).map(|c| c.position(at)),
+            Shape::Composite { children } => {
+                for (child, m) in children {
+                    let rot = Quat::from_mat3(&Mat3::from_cols(m[0], m[1], m[2]).transpose()).normalize();
+                    walk(child, at * Pose::from_parts(m[3], rot), out);
+                }
+                None
+            }
+        };
+        out.extend(shape);
+    }
+    let mut out = Vec::new();
+    walk(bound, Pose::IDENTITY, &mut out);
+    out
+}
+
+/// One traffic car's body.
+struct Body {
+    handle: RigidBodyHandle,
+    /// The car's spawn stamp, so a reused slot gets a new body.
+    stamp: u64,
+    pool: usize,
+    /// Physical (the pooled vehicle, +0x148 set) with its wheels and sleep object, else a moving static object.
+    physical: Option<(Vec<Wheel>, Sleep)>,
+    /// While frozen or asleep: the pose it is held at after each step.
+    held: Option<Pose>,
+    /// Vehicle +0x2B0 (0 at FUN_00217BC8).
+    time: f32,
+}
+
+/// A traffic car as the bodies see it (`CityTraffic::bodies`).
+pub struct CarPose {
+    pub slot: usize,
+    pub stamp: u64,
+    pub pool: usize,
+    pub matrix: Mat4,
+    pub velocity: Vec3,
+    pub physical: bool,
+    pub steer: u16,
+    pub speed: f32,
+}
+
+/// What a physical car's tick reports back to the traffic (FUN_00226FD8).
+pub struct Report {
+    pub slot: usize,
+    pub rotation: Quat,
+    pub origin: Vec3,
+    pub velocity: Vec3,
+    /// The body's sleep state is 2 (asleep).
+    pub asleep: bool,
+    /// Vehicle +0x2B0: seconds its wheels have run (FUN_002188B0 adds dt each awake step).
+    pub time: f32,
+}
+
+/// The traffic cars' bodies, per pool its physics constants and colliders.
+pub struct TrafficBodies {
+    pools: Vec<Option<(PoolPhysics, Bound)>>,
+    bodies: HashMap<usize, Body>,
+}
+
+fn kinematic_groups() -> InteractionGroups {
+    crate::props::inactive_groups()
+}
+
+impl TrafficBodies {
+    pub fn new(pools: Vec<Option<(PoolPhysics, Bound)>>) -> TrafficBodies {
+        TrafficBodies { pools, bodies: HashMap::new() }
+    }
+
+    pub fn remove_all(&mut self, world: &mut World) {
+        for (_, b) in self.bodies.drain() {
+            world.physics.remove_body(b.handle);
+        }
+    }
+
+    /// Before a step: a body for every car (removed with the car), the static ones moved to the car's pose (their
+    /// velocity is the car's, the instance's vt+0x20 FUN_0022A1F0); the physical ones' wheels (FUN_002188B0, after
+    /// the previous step's solve) and sleep objects (FUN_004E9820, which sees those forces and the contact impulses).
+    pub fn pre_step(&mut self, world: &mut World, cars: &[CarPose]) {
+        let live: HashMap<usize, &CarPose> = cars.iter().map(|c| (c.slot, c)).collect();
+        let gone: Vec<usize> = self.bodies.iter().filter(|(k, b)| live.get(k).is_none_or(|c| c.stamp != b.stamp)).map(|(&k, _)| k).collect();
+        for k in gone {
+            if let Some(b) = self.bodies.remove(&k) {
+                world.physics.remove_body(b.handle);
+            }
+        }
+        let dt = world.physics.integration_parameters.dt;
+        for c in cars {
+            let Some(Some((phys, bound))) = self.pools.get(c.pool) else { continue };
+            let (_, r, t) = c.matrix.to_scale_rotation_translation();
+            if !self.bodies.contains_key(&c.slot) {
+                let body = RigidBodyBuilder::kinematic_position_based()
+                    .can_sleep(false)
+                    .pose(Pose::from_parts(t, r))
+                    .gravity_scale(phys.gravity)
+                    .additional_mass_properties(MassProperties::new(Vec3::new(0.0, phys.cg_height, 0.0), phys.mass, Vec3::from(phys.inertia)));
+                let handle = world.physics.insert_body(body);
+                let friction = bound.materials.first().and_then(|m| m.friction).unwrap_or(0.5);
+                let elasticity = bound.materials.first().and_then(|m| m.elasticity).unwrap_or(0.0);
+                for col in colliders(bound) {
+                    let col = col
+                        .density(0.0)
+                        .friction(friction)
+                        .restitution(elasticity)
+                        .friction_combine_rule(CoefficientCombineRule::Multiply)
+                        .restitution_combine_rule(CoefficientCombineRule::Multiply)
+                        .collision_groups(kinematic_groups());
+                    world.physics.insert_collider(col, Some(handle));
+                }
+                self.bodies.insert(c.slot, Body { handle, stamp: c.stamp, pool: c.pool, physical: None, held: None, time: 0.0 });
+            }
+            let b = self.bodies.get_mut(&c.slot).expect("inserted");
+            let Some(body) = world.physics.bodies.get(b.handle) else { continue };
+            let (rot, origin, com, linvel, angvel) = (*body.rotation(), body.translation(), body.center_of_mass(), body.linvel(), body.angvel());
+            let pose = Sleep::pose(body);
+            let (j, jw) = crate::props::contact_impulse(world, body, com);
+            let handle = b.handle;
+            let Some((wheels, sleep)) = &mut b.physical else {
+                if let Some(body) = world.physics.bodies.get_mut(handle) {
+                    body.set_next_kinematic_position(Pose::from_parts(t, r));
+                }
+                continue;
+            };
+            let mass = phys.mass.max(1e-6);
+            if sleep.state != 1 {
+                // Frozen or asleep: no wheels (FUN_004F24E8 skips a record whose sleep object is not awake), no
+                // integration; the impulses alone can wake it.
+                let action = sleep.update(Vec3::ZERO, Vec3::ZERO, j / mass, pose);
+                apply_sleep(world, handle, &mut b.held, action, phys, rot, j / mass, jw);
+                continue;
+            }
+            // The wheels, from the body as the last step left it.
+            let frame = Frame::of(rot, origin);
+            let mut acc = Accum::default();
+            if 0.0 < frame.up.y {
+                let filter = QueryFilter::default().exclude_rigid_body(handle);
+                for (k, w) in wheels.iter_mut().enumerate() {
+                    let point = wheel_point(&frame, phys.wheels[k]);
+                    let (from, to) = wheel_ray(&frame, point, phys.travel);
+                    let len = (to - from).length();
+                    let dir = (to - from) / len;
+                    let hit = world.physics.cast_ray_and_get_normal(&Ray::new(from, dir), len, true, filter).map(|(_, h)| Hit { point: from + dir * h.time_of_impact, normal: h.normal });
+                    let input = WheelInput { phys, frame, com, linvel, angvel, point, hit, front: k < 2, steer: c.steer, speed: c.speed, dt };
+                    wheel(w, &input, &mut acc);
+                }
+            }
+            b.time += dt;
+            // The sleep test with this step's forces (the wheels and gravity) and the contact impulses (GU-80: the
+            // push the wheels accumulate is left out).
+            let gravity = world.physics.gravity * phys.gravity * phys.mass;
+            let dv = ((acc.force + gravity) * dt + j) / mass;
+            let action = sleep.update(linvel, angvel, dv, pose);
+            if let Some(body) = world.physics.bodies.get_mut(handle) {
+                body.reset_forces(false);
+                body.reset_torques(false);
+                body.add_force(acc.force, true);
+                body.add_torque(acc.torque, true);
+            }
+            apply_sleep(world, handle, &mut b.held, action, phys, rot, dv, jw);
+        }
+    }
+
+    /// After the step(s): frozen and sleeping cars back at their held poses and at rest.
+    pub fn hold(&self, world: &mut World) {
+        for b in self.bodies.values() {
+            let Some(pose) = b.held else { continue };
+            if let Some(body) = world.physics.bodies.get_mut(b.handle) {
+                body.set_position(pose, false);
+                body.set_linvel(Vec3::ZERO, false);
+                body.set_angvel(Vec3::ZERO, false);
+            }
+        }
+    }
+
+    /// After a step: every static car whose summed contact impulse with one other body passes √ pool +0x290 becomes
+    /// physical (FUN_00229988 → FUN_00229C78; +0x15B cleared, so FUN_00217A88 gives the body the car's velocity).
+    /// Returns the slots that did, so the caller solves the step again.
+    pub fn activate(&mut self, world: &mut World, cars: &[CarPose]) -> Vec<usize> {
+        let mut out = Vec::new();
+        for c in cars.iter().filter(|c| !c.physical) {
+            let Some(b) = self.bodies.get_mut(&c.slot).filter(|b| b.physical.is_none() && b.stamp == c.stamp) else { continue };
+            let Some(Some((phys, _))) = self.pools.get(b.pool) else { continue };
+            let Some(body) = world.physics.bodies.get(b.handle) else { continue };
+            let limit = phys.impulse_sq.max(0.0).sqrt();
+            let Some(j) = crate::props::pair_impulses(world, body).iter().map(|(_, j)| j.length()).find(|&j| limit < j) else { continue };
+            log::debug!("traffic car {} physical: pair impulse {j:.0} > {limit:.0} N·s", c.slot);
+            b.physical = Some((vec![Wheel::default(); phys.wheels.len()], Sleep::new(Sleep::pose(body))));
+            b.time = 0.0;
+            let handle = b.handle;
+            if let Some(body) = world.physics.bodies.get_mut(handle) {
+                body.set_body_type(RigidBodyType::Dynamic, true);
+                body.set_linvel(c.velocity, true);
+                body.set_angvel(Vec3::ZERO, true);
+            }
+            crate::props::set_groups(world, handle, crate::props::awake_groups());
+            out.push(c.slot);
+        }
+        out
+    }
+
+    /// After the step(s): the physical cars' poses, velocities and sleep states for the traffic tick.
+    pub fn reports(&self, world: &World) -> Vec<Report> {
+        self.bodies
+            .iter()
+            .filter_map(|(&slot, b)| {
+                let (_, sleep) = b.physical.as_ref()?;
+                let body = world.physics.bodies.get(b.handle)?;
+                Some(Report { slot, rotation: *body.rotation(), origin: body.translation(), velocity: body.linvel(), asleep: sleep.state == 2, time: b.time })
+            })
+            .collect()
+    }
+
+    /// FUN_00229FC8's release: the vehicle back to the pool, the car a static object again at its pose.
+    pub fn release(&mut self, world: &mut World, slot: usize) {
+        let Some(b) = self.bodies.get_mut(&slot) else { return };
+        b.physical = None;
+        b.held = None;
+        let handle = b.handle;
+        if let Some(body) = world.physics.bodies.get_mut(handle) {
+            body.set_body_type(RigidBodyType::KinematicPositionBased, true);
+            body.set_linvel(Vec3::ZERO, false);
+            body.set_angvel(Vec3::ZERO, false);
+            body.reset_forces(false);
+            body.reset_torques(false);
+        }
+        crate::props::set_groups(world, handle, kinematic_groups());
+    }
+}
+
+/// The sleep object's transitions on a physical car's body (as the props' `pre_step`): frozen or asleep stops it and
+/// holds it in place (gravity off); a wake integrates it again from rest with the impulses (momentum `dv` · mass,
+/// angular momentum `jw` through the archetype's body-frame inertia).
+#[allow(clippy::too_many_arguments)]
+fn apply_sleep(world: &mut World, h: RigidBodyHandle, held: &mut Option<Pose>, action: SleepAction, phys: &PoolPhysics, rot: Quat, dv: Vec3, jw: Vec3) {
+    let Some(body) = world.physics.bodies.get_mut(h) else { return };
+    match action {
+        SleepAction::None => {}
+        SleepAction::Freeze | SleepAction::Deactivate => {
+            body.set_linvel(Vec3::ZERO, false);
+            body.set_angvel(Vec3::ZERO, false);
+            body.set_gravity_scale(0.0, false);
+            body.reset_forces(false);
+            body.reset_torques(false);
+            *held = Some(*body.position());
+        }
+        SleepAction::Wake => {
+            let inertia = Vec3::from(phys.inertia).max(Vec3::splat(1e-6));
+            body.set_gravity_scale(phys.gravity, false);
+            body.set_linvel(dv, true);
+            body.set_angvel(rot * ((rot.inverse() * jw) / inertia), true);
+            *held = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn civic() -> PoolPhysics {
+        let load: f32 = 17583.236 / 4.0;
+        let spring = load / 0.1;
+        let tire_spring = 2.0 * load / 0.15;
+        PoolPhysics {
+            grip: 0.5,
+            travel: 0.1,
+            stretch: 0.15,
+            weight: 17583.236,
+            spring,
+            damper: 2.0 * 0.05 * (spring * load).sqrt(),
+            tire_spring,
+            tire_damper: 2.0 * 0.05 * (tire_spring * load).sqrt(),
+            impulse_sq: 4.0e6,
+            cg_height: 0.787,
+            sim_height: 0.2187,
+            wheels: vec![[-0.726, 0.307, -1.362], [0.726, 0.307, -1.362], [-0.73, 0.307, 1.368], [0.73, 0.307, 1.368]],
+            mass: 897.104,
+            inertia: [1501.2, 1624.7, 1195.7],
+            gravity: 2.0,
+        }
+    }
+
+    fn level() -> Frame {
+        Frame { right: Vec3::X, up: Vec3::Y, back: Vec3::Z, origin: Vec3::ZERO }
+    }
+
+    fn input<'a>(p: &'a PoolPhysics, k: usize, hit_y: Option<f32>) -> WheelInput<'a> {
+        let frame = level();
+        let point = wheel_point(&frame, p.wheels[k]);
+        WheelInput {
+            phys: p,
+            frame,
+            com: Vec3::new(0.0, p.cg_height, 0.0),
+            linvel: Vec3::ZERO,
+            angvel: Vec3::ZERO,
+            point,
+            hit: hit_y.map(|y| Hit { point: Vec3::new(point.x, y, point.z), normal: Vec3::Y }),
+            front: k < 2,
+            steer: 0,
+            speed: 0.0,
+            dt: 1.0 / 60.0,
+        }
+    }
+
+    /// At rest on flat ground with the wheels' base points on it, each wheel carries W / n: the four hold the body's
+    /// weight (mass · gravity · 9.8) with no net torque about the origin's vertical.
+    #[test]
+    fn the_wheels_carry_the_static_weight() {
+        let p = civic();
+        let mut acc = Accum::default();
+        for k in 0..4 {
+            let mut w = Wheel::default();
+            wheel(&mut w, &input(&p, k, Some(0.0)), &mut acc);
+            assert_eq!(w, Wheel::default());
+        }
+        assert!((acc.force.y - p.mass * p.gravity * 9.8).abs() < 1.0, "{:?}", acc.force);
+        assert!(acc.force.x.abs() < 1e-3 && acc.force.z.abs() < 1e-3);
+        assert!(acc.torque.y.abs() < 1e-2, "{:?}", acc.torque);
+    }
+
+    /// Compressed by h, a wheel adds k · h; past the travel it also pushes the body out; the compression is held at
+    /// ±travel.
+    #[test]
+    fn compression_springs_and_pushes() {
+        let p = civic();
+        let mut acc = Accum::default();
+        let mut w = Wheel::default();
+        wheel(&mut w, &input(&p, 0, Some(0.05)), &mut acc);
+        assert!((acc.force.y - (p.spring * 0.05 + p.weight / 4.0)).abs() < 1e-2);
+        assert_eq!(acc.push, Vec3::ZERO);
+        let mut acc = Accum::default();
+        let mut w = Wheel::default();
+        wheel(&mut w, &input(&p, 0, Some(0.3)), &mut acc);
+        assert!((acc.push.y - 0.2).abs() < 1e-5);
+        assert_eq!(w.compression, p.travel);
+        // A second push of the same depth is already covered.
+        acc.push(Vec3::new(0.0, 0.2, 0.0));
+        assert!((acc.push.y - 0.2).abs() < 1e-5);
+    }
+
+    /// A sideways slide stretches the tyre, which pulls against it; past `TireStretch` it holds at grip · stretch and
+    /// skids. Without a hit the compression relaxes at up.y per second.
+    #[test]
+    fn the_tyre_resists_sliding() {
+        let p = civic();
+        let mut acc = Accum::default();
+        let mut w = Wheel::default();
+        let mut i = input(&p, 2, Some(0.0));
+        i.linvel = Vec3::new(3.0, 0.0, 0.0);
+        wheel(&mut w, &i, &mut acc);
+        assert!((w.stretch - 3.0 / 60.0).abs() < 1e-5 && !w.skid);
+        // On the first step the damper term (−(s − s0) / dt · c_t) outweighs the spring; held at the same stretch the
+        // spring pulls against the slide.
+        let mut acc = Accum::default();
+        wheel(&mut w, &i, &mut acc);
+        assert!(acc.force.x < 0.0, "{:?}", acc.force);
+        let mut w = Wheel::default();
+        i.linvel = Vec3::new(30.0, 0.0, 0.0);
+        wheel(&mut w, &i, &mut acc);
+        assert!(w.skid && (w.stretch - p.grip * p.stretch).abs() < 1e-6);
+        // A rear wheel rolling at the car's speed has no slip.
+        let mut acc = Accum::default();
+        let mut w = Wheel::default();
+        i.linvel = Vec3::new(0.0, 0.0, -10.0);
+        i.speed = 10.0;
+        wheel(&mut w, &i, &mut acc);
+        assert_eq!(w.stretch, 0.0);
+        let mut w = Wheel { compression: 0.05, ..Wheel::default() };
+        wheel(&mut w, &input(&p, 0, None), &mut Accum::default());
+        assert!((w.compression - (0.05 - 1.0 / 60.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_box_bound_is_a_cuboid_about_its_centroid() {
+        let b = mc3_assets::bnd::parse("version: 1.10\ntype: box\nsize: 2 1 4\ncentroid: 0 0.5 0.1\nmaterials: 1\ntype: BASE\nmtl default {\n\telasticity: 0.1\n\tfriction: 0.5\n}\n").unwrap();
+        let c = colliders(&b);
+        assert_eq!(c.len(), 1);
+        let col = c[0].build();
+        assert_eq!(col.position().translation, Vec3::new(0.0, 0.5, 0.1));
+        let aabb = col.compute_aabb();
+        assert!((aabb.maxs - Vec3::new(1.0, 1.0, 2.1)).length() < 1e-5, "{aabb:?}");
+    }
+}

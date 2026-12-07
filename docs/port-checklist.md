@@ -883,6 +883,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       (paused, no race manager, a chosen race of another type) it calls FUN_0051A100 at 0x1A3884 with no physics, so
       the update also runs while paused (FUN_005A10F0 then switches the motors off through the player's pause byte).
       The port now runs it once a frame after the steps, on the frame's game step (`main.rs`).
+- [ ] GU-80 Physical traffic interim choices (`traffic_body.rs`, `traffic.rs`, V-07): the wheels' push (body
+      +0xC0, FUN_002450F0) is accumulated but never applied (the vehicle's vt+0x10 override FUN_002188B0 skips the
+      base FUN_004DB030 that applies it) and nothing found zeroes it, so whether it feeds the sleep test's predicted
+      velocity is unknown; the port leaves it out. A physical or stuck car makes no lane decisions (FUN_0021D268 not
+      checked for +0x148 / +0x15A). The graph's +0x24 is taken as 1 (its only store, 0x5015E4) for the steer sign.
+      Composite / geometry bounds (6 of 42) are hulls of their vertices, as the props'.
 - [x] GU-79 Player update order (`main.rs`, X-10; closed 2026-12-07): in the driving path the game's FUN_0051A100
       runs at 0x1A3900, after the physics world step (GU-71's call stack). Within it the players' updates
       (FUN_00511FC0 at 0x51A34C: the gauge FUN_00510500 at 0x511FA8, the warpers, the look-back FUN_00515C80 at
@@ -2088,8 +2094,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       SpeedAndForceScale, RandomSide, the trailer), Roar's FUN_0021C7A0, Zone's AmbientStrikeIncrease drain and
       Agro's ambient strikes, abilities.md) (partial: the car's hull bound against the
       city collision, and library props as bodies the car knocks over (W-04, GU-30); traffic, peds and cops open;
-      traffic: the cars pass through each other and the player in the port; the game makes a touched car physical,
-      traced in part 2026-12-07, traffic.md "Physical traffic cars") (wreck recovery, GU-64: car +0x170..+0x178, fields not yet identified, and the wheel-probe query filter
+      traffic: ported 2026-12-07 for the pool cars (`traffic_body`, traffic.md "Physical traffic cars"): each car is
+      a moving static body from its bound, physical past its pool's `ImpulseLimit` with the archetype's mass and the
+      ray-cast wheels, asleep and upright back on the graph; still open: the controlled ambients (scripted cars),
+      trailers, the contact callback FUN_00227FC8 (damage, parts, sounds), the player's type-6 contact paths, GU-80) (wreck recovery, GU-64: car +0x170..+0x178, fields not yet identified, and the wheel-probe query filter
       FUN_0025FA30(car, 1, 1), car +0xC0 |= 1)
 - [ ] V-08 Damage (visual and handling where applicable), resets (wreck recovery, GU-64: owner +0x24's position watch, class 0x628210, update
       FUN_0030DFE8, reset by its vt+0x14 FUN_0030DFB0; not ported)

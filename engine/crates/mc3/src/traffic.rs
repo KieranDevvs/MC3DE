@@ -3,7 +3,7 @@
 //! the executable does not give yet are listed under GU-38 in docs/port-checklist.md.
 
 use crate::engine_sound::Lcg;
-use glam::{Mat4, Vec3, Vec4};
+use glam::{Mat4, Quat, Vec3, Vec4};
 use mc3_assets::roadgraph::RoadGraph;
 use mc3_assets::traffic::{Density, VehicleTune};
 use std::path::Path;
@@ -106,6 +106,9 @@ pub struct TrafficModel {
     wheel_phase: f32,
     /// The scripted cars drawn with this model (indices into `CityTraffic::scripted`), after the pool's slots.
     scripted: Vec<usize>,
+    /// The packed pool's physics constants and the bound (`vehicle/<va>/bound/*.bnd`), for the physical car (V-07);
+    /// None without a packed pool or a readable bound.
+    pub physics: Option<(mc3_assets::traffic::PoolPhysics, mc3_assets::bnd::Bound)>,
 }
 
 /// A race's controlled ambient (race.md "Controlled ambients"): a car of the manager's second array (FUN_00219A38),
@@ -371,6 +374,12 @@ struct Car {
     /// +0x14C the wheel phase and +0x150 the wheel steer index (128 steps a turn, DAT_006B7790).
     phase: u16,
     steer: u16,
+    /// Set at each start: a new car in the slot (the physics bodies key on it).
+    stamp: u64,
+    /// Physical (+0x148, a pooled vehicle: `traffic_body`), with the body's rotation; the position is its origin.
+    body: Option<Quat>,
+    /// +0x15A (FUN_0022A828): no edge to go on; it stands, speed 0, until it is removed.
+    stuck: bool,
 }
 
 /// FUN_0022A590's transition: a cubic from the car's point to the new edge's point at `target_t`
@@ -547,7 +556,15 @@ impl TrafficModel {
         });
         let (half_length, half_width) = ((hi.z - lo.z) * 0.5, (hi.x - lo.x) * 0.5);
         let radius = (half_length * half_length + half_width * half_width).sqrt();
-        Ok(Some(TrafficModel { name: name.to_owned(), scene, base, template, wheels, wheel_phase, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new() }))
+        let physics = match (packed_pool, mc3_assets::bnd::parse(&text)) {
+            (Some(p), Ok(b)) => Some((p.physics.clone(), b)),
+            (_, Err(e)) => {
+                log::warn!("traffic: {name}'s bound: {e:#}");
+                None
+            }
+            _ => None,
+        };
+        Ok(Some(TrafficModel { name: name.to_owned(), scene, base, template, wheels, wheel_phase, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new(), physics }))
     }
 }
 
@@ -1064,7 +1081,8 @@ impl CityTraffic {
     /// FUN_0021D268 on car `i`.
     fn lane_decision(&mut self, i: usize) {
         let c = &self.cars[i];
-        if !c.active || c.level >= 3 || c.lane.is_some() {
+        // A physical or stuck car is off the graph's driving (GU-80).
+        if !c.active || c.level >= 3 || c.lane.is_some() || c.body.is_some() || c.stuck {
             return;
         }
         let e = &self.graph.edges[c.edge as usize];
@@ -1481,6 +1499,9 @@ impl CityTraffic {
         let c = &mut self.cars[slot];
         c.active = true;
         c.added = list_stamp();
+        c.stamp = list_stamp();
+        c.body = None;
+        c.stuck = false;
         c.tint = tint;
         c.brake_frames = 0;
         c.signal = 0;
@@ -1577,8 +1598,15 @@ impl CityTraffic {
     /// FUN_00226C80: braking behind the car ahead (FUN_00225750), cruise / stop lines (FUN_00225A08), advance
     /// (FUN_00225C98) and pose.
     fn drive(&mut self, i: usize, dt: f32, focus: Vec3) {
-        if self.cars[i].position.distance(focus) > DESPAWN_RADIUS {
+        // FUN_0022EA50: outside circle 2 (circle 1 when +0x15A) of the view.
+        let radius = if self.cars[i].stuck { SPAWN_RADIUS } else { DESPAWN_RADIUS };
+        if self.cars[i].position.distance(focus) > radius {
             self.remove(i);
+            return;
+        }
+        // FUN_0022E8F0: a physical car runs only its physical tick (`physical_tick`, from the physics step); one
+        // that cannot drive (+0x15A) stands.
+        if self.cars[i].body.is_some() || self.cars[i].stuck {
             return;
         }
         let (pool, pos, v) = (self.cars[i].pool, self.cars[i].position, self.cars[i].speed);
@@ -1873,7 +1901,11 @@ impl CityTraffic {
             .chain(m.scripted.iter().map(|&k| &self.scripted[k].car))
             .flat_map(|c| {
                 let near = c.active && view.transform_point3(c.position).z.abs() < 75.0;
-                let mut world = if c.active { basis(c.heading, c.position) } else { Mat4::ZERO };
+                let mut world = match (c.active, c.body) {
+                    (false, _) => Mat4::ZERO,
+                    (true, Some(r)) => Mat4::from_rotation_translation(r, c.position),
+                    (true, None) => basis(c.heading, c.position),
+                };
                 let (mut spin, mut steer) = (Mat4::IDENTITY, Mat4::IDENTITY);
                 if near {
                     let lean = (c.speed * sin_cos(c.steer).0).clamp(-3.0, 3.0);
@@ -1893,6 +1925,149 @@ impl CityTraffic {
                 })
             })
             .collect()
+    }
+
+    /// The pool cars as the physics bodies see them (`traffic_body`): the model matrix (the body's while physical),
+    /// the velocity heading · speed (the instance's vt+0x20 FUN_0022A1F0), the steer index and speed.
+    pub fn body_cars(&self) -> Vec<crate::traffic_body::CarPose> {
+        self.cars
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.active && self.models[c.pool].physics.is_some())
+            .map(|(slot, c)| crate::traffic_body::CarPose {
+                slot,
+                stamp: c.stamp,
+                pool: c.pool,
+                matrix: match c.body {
+                    Some(r) => Mat4::from_rotation_translation(r, c.position),
+                    None => basis(c.heading, c.position),
+                },
+                velocity: c.heading * c.speed,
+                physical: c.body.is_some(),
+                steer: c.steer,
+                speed: c.speed,
+            })
+            .collect()
+    }
+
+    /// Each pool's physics constants and bound, for `traffic_body::TrafficBodies`.
+    pub fn body_pools(&self) -> Vec<Option<(mc3_assets::traffic::PoolPhysics, mc3_assets::bnd::Bound)>> {
+        self.models.iter().map(|m| m.physics.clone()).collect()
+    }
+
+    /// FUN_00229C78 took a vehicle for the car in `slot`: it is physical from now on.
+    pub fn set_physical(&mut self, slot: usize, rotation: Quat) {
+        if let Some(c) = self.cars.get_mut(slot).filter(|c| c.active) {
+            c.body = Some(rotation);
+        }
+    }
+
+    /// FUN_00226FD8, a physical car's tick, with its body's pose and velocity and how long it has run its wheels
+    /// (vehicle +0x2B0). Returns true when the car went back to the graph (FUN_00229FC8): the caller releases the
+    /// body.
+    pub fn physical_tick(&mut self, r: &crate::traffic_body::Report, dt: f32) -> bool {
+        if !self.cars.get(r.slot).is_some_and(|c| c.active && c.body.is_some()) {
+            return false;
+        }
+        let up_y = (r.rotation * Vec3::Y).y;
+        // Asleep and upright: back to the graph (the damage byte and +0x15A only set the hazard flags first).
+        if r.asleep && 0.7 < up_y {
+            self.return_to_graph(r.slot, r.rotation, r.origin);
+            return true;
+        }
+        let c = &mut self.cars[r.slot];
+        c.body = Some(r.rotation);
+        c.position = r.origin;
+        // After 0.75 s of wheels: flag 0x8 (no wheel phase) and speed 0 (FUN_002293F8 / FUN_00229418).
+        if 0.75 < r.time {
+            c.speed = 0.0;
+        }
+        // The speed follows the body's at ±10 m/s² (0 below 1 m/s), while it is not 0.
+        if c.speed != 0.0 {
+            let v = r.velocity.length();
+            if v < 1.0 {
+                c.speed = 0.0;
+            } else if c.speed < v {
+                c.speed = (c.speed + dt * 10.0).min(v);
+            } else if v < c.speed {
+                c.speed = (c.speed - dt * 10.0).max(v);
+            }
+        }
+        let per_metre = self.models[c.pool].wheel_phase;
+        if c.speed == 0.0 || 0.75 < r.time {
+            c.phase = 0;
+        } else {
+            c.phase = c.phase.wrapping_add((c.speed * dt * per_metre) as i32 as u16) & 0x7F;
+            if up_y < 0.0 {
+                c.speed = (c.speed - dt * 0.3).max(0.0);
+            }
+        }
+        // The steer index from the time physical: t · 0.5235 to 0.75 s, then back at 0.43625 rad/s; with +0xBA clear
+        // (no Agro side), its sign from the graph's +0x24 bit 0 (1 at FUN_005015B0: negated), plus 0.75 · the turn
+        // from the heading the car had (+0xE0) to the body's −z; within ±π/4.
+        let t = r.time;
+        let base = if t <= 0.75 { t * 0.5235 } else { 0.5235 - (t - 0.75) * 0.43625 };
+        let z = r.rotation * Vec3::Z;
+        let angle = (-base + (c.heading.z * z.x - c.heading.x * z.z) * 0.75).clamp(-std::f32::consts::FRAC_PI_4, std::f32::consts::FRAC_PI_4);
+        c.steer = ((angle * 20.371832) as i32 as u16) & 0x7F;
+        false
+    }
+
+    /// FUN_00229FC8: the car leaves its vehicle at the body's pose, speed 0, heading −z, its curve point the origin +
+    /// heading · pool +0x298. Moved more than 6.5 m since the last tick, or turned round (new heading · old < −0.45):
+    /// it cannot drive (+0x15A, FUN_0022A828). Else FUN_0022A278: the edge nearest the point in its routing cell
+    /// (FUN_005053A0 = FUN_005051A0, radius DAT_00615824 = 6, height tolerance 1), joined by FUN_0022A338 as a
+    /// handed-over scripted car is (`hand_over`): off the old edge, onto the new one with a transition to its end
+    /// vertex at the edge's speed; no edge, or no next edge, and it cannot drive.
+    fn return_to_graph(&mut self, slot: usize, rotation: Quat, origin: Vec3) {
+        let pool = self.cars[slot].pool;
+        let axle = self.models[pool].axle;
+        let old = self.cars[slot].heading;
+        let moved = origin.distance_squared(self.cars[slot].position);
+        let heading = -(rotation * Vec3::Z);
+        let point = origin + heading * axle;
+        {
+            let c = &mut self.cars[slot];
+            c.body = None;
+            c.speed = 0.0;
+            c.heading = heading;
+            c.position = origin;
+            c.lane = None;
+        }
+        if 42.25 < moved {
+            self.cars[slot].stuck = true;
+        }
+        if 0.45 < (rotation * Vec3::Z).dot(old) {
+            self.cars[slot].stuck = true;
+            return;
+        }
+        let Some(edge) = self.graph.nearest_edge_in_cell(point, 6.0, 1.0) else {
+            self.cars[slot].stuck = true;
+            return;
+        };
+        let old_edge = self.cars[slot].edge;
+        self.detach(slot, old_edge);
+        self.cars[slot].edge = edge;
+        let Some(next) = self.next_edge(edge, false) else {
+            // FUN_0022A338 leaves the car on the new edge without attaching it (its removal detaches it once more,
+            // the edge's count clamped at 0, as the game's).
+            self.cars[slot].stuck = true;
+            return;
+        };
+        self.attach(slot, edge);
+        let e = edge as usize;
+        let v = &self.graph.vertices[self.graph.edges[e].to as usize];
+        let speed = self.graph.edges[e].unknown_04[0] as i16 as f32 * 0.1;
+        let mut lc = LaneChange::hermite(point, heading, v.position, v.tangent);
+        lc.target_t = 1.0;
+        lc.hold = true;
+        let c = &mut self.cars[slot];
+        c.lane = Some(lc);
+        c.next = Some(next);
+        c.t = 1.0;
+        c.speed = speed;
+        c.stuck = false;
+        log::debug!("traffic car {slot} back on edge {edge} at {:.1} m/s", speed);
     }
 
     pub fn active_cars(&self) -> usize {

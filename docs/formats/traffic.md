@@ -442,7 +442,7 @@ changes, signals, avoidance; DAT_006B9EBC; the slot state machine FUN_00230330: 
 6 → 7 / 9), the engine port of the spawner (AI-02) and the ped system (X-11); `va_bus_t`'s missing tune; the ambient shaders'
 rendering (R-13).
 
-## Physical traffic cars (traced in part 2026-12-07; not ported, V-07)
+## Physical traffic cars (traced 2026-12-07; V-07)
 
 A traffic car is a level instance (its +0x30 sub-object, vtable 0x624E78, which carries an offset word at +8, so its
 slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 the impulse-threshold test, +0x7C =
@@ -478,6 +478,56 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   velocity along its axis × pool +0x278; the steer index +0x150 from body +0x2B0 (≤ 0.75: × 0.5235, else 0.5235 −
   (x − 0.75) · 0.43625), clamped ±π/4, × 20.37 mod 128; the trailer hitch (FUN_002646B8); +0x156 → FUN_00229018,
   +0x155 → FUN_00228758; with DAT_00614704 set, the debug wheel lines.
-- Still to trace before porting: the pool and vehicle class (FUN_00219110, the +0x260 state object FUN_004F26F8 and
-  its states 0 / 1 / 2), the wheels FUN_0022DD70 / FUN_004528C8, FUN_002293F8, FUN_00229418, FUN_00229FC8 (return
-  to the graph), FUN_00227E70, and the level-side caller at 0x4E8970 / 0x4EB0D8 (when a body touching the car asks it).
+- **Wheels (FUN_002188B0, the vehicle's secondary vt+0x10 at +0x8C, once per physics step).** Only while the car's
+  up.y (+0x50) > 0 (or with a trailer). For each wheel i < n (model +0x334) whose wheel object's +0x11 is clear: the
+  point p = x·right + z·back + position from the model's wheel position (+0x36C + 0xC·i; its y is ignored); a ray from
+  p + up·0.5 to p − up·(travel + 0.05) (travel = pool +0x7C `SuspensionTravel`), all of them cast in one batch against
+  the level (DAT_00619EEC +0x18 vt+0x64, the car's instance excluded; results 0x2C bytes each at 0x6B7548: hit flag,
+  point, normal). Each wheel then runs FUN_0022DD90(wheel, result, p, front = i < 2, trailer side); the first four
+  wheels' skid trails FUN_004528E0 follow (rendering). Finally +0x2B0 += dt (the time physical, read by the tick).
+- **One wheel (FUN_0022DD90).** The wheel object (0x14 bytes, FUN_0022DD70): body, car, compression x (+0x08), tyre
+  stretch s (+0x0C), skid flag (+0x10). Without a hit: x −= up.y · dt while x > 0, skid 0. With a hit at point h,
+  normal n:
+  - v = the body's velocity at h (body vt+0x40 FUN_0057B868: linvel + ω × (h − com)); a front wheel removes v's
+    component along its rolling direction (DAT_006B7790[+0x150]: local (sin, 0, cos) to world), a rear wheel adds
+    back · speed (+0xEC); u = (v × n) × n = −(v's part along the ground).
+  - x' = up · (h − p); ẋ = (x' − x) / dt (0 when x was 0); F = (up · n) · (k · x' + c · ẋ) with k = pool +0x280,
+    c = +0x284; f = n · F, and f.y += W / n_wheels (FUN_00224BA8; pool +0x27C = W, the static weight).
+  - Without a trailer f goes to the body's force accumulator (FUN_0057A8A0, +0x90) and (h − origin + up · up.y ·
+    pool +0x2A0) × f to its torque accumulator (FUN_0057AC30, +0x9C); the origin is the car's matrix position, not
+    the centre of mass. A trailer side applies f at h + up · model +0x370 (FUN_0057A778).
+  - x' > travel: the body's push vector (+0xC0, vt+0x34 FUN_0057B428 → FUN_002450F0: adds d unless the push already
+    covers it, else its uncovered part) gets n · (x' − travel).
+  - s' = |u| · dt; past ±`TireStretch` (+0x88) it is held at ±`TireGrip` (+0x70) · stretch and the skid flag set;
+    the tyre force (up.y · (k_t · s' − (s' − s) / dt · c_t)) · û (k_t = +0x288, c_t = +0x28C) at h (FUN_0057A778).
+  - x is held to ±travel.
+- **The pool's derived constants** (FUN_00222498, in the packer's path only: the packed pools hold them):
+  W = +0x27C = mass · gravity · 9.8 from the model's archetype (model +0x698 → +0 → vt+0x24 / vt+0x38: the
+  packed archetype's +0x1C mass and +0x3C gravity, `va_civic_sh` 897.1 kg × 2.0); L = W / n_wheels; k = +0x280 =
+  `SuspensionTension` · L / travel; c = +0x284 = 2 · `SuspensionDamping` · √(k · L); k_t = +0x288 = 2 · `TireTension`
+  · L / `TireStretch`; c_t = +0x28C = 2 · `TireDamping` · √(k_t · L); **+0x290 = `ImpulseLimit`²** (the activation
+  threshold's square: the instance's vt+0x70 0x5BB0D8 reads it, so the threshold is `ImpulseLimit`, 2000 N·s on every
+  shipped tune); +0x29C = `CenterOfGravity` · h and +0x2A0 = `CenterOfSim` · h with h the bound's centroid y (bound
+  +0x24; the box bound `vehicle/<va>/bound/bound.bnd`, `va_civic_sh` 0.8749); the bound's centre of gravity is set to
+  (0, +0x29C, 0) (bound vt+0x28). The archetype's +0x24..+0x2C hold the angular inertia (civic 1501 / 1625 / 1196).
+- **Rigid body and gravity.** The vehicle is a level record (base FUN_004DA640; secondary vtable 0x624CD8 at +0x8C:
+  +0x10 the wheels above, +0x1C FUN_004DB7C8 the archetype's gravity, mass · gravity · −9.8 on the force y, as the
+  player's). Its body (+0xA0, vtable 0x6352A8) integrates the accumulated force, torque and push.
+- **Sleep and the return.** The state object +0x260 is the props' sleep object (vtable 0x6348F0; city.md "Sleep"):
+  1 awake, 0 frozen, 2 asleep. In the tick FUN_00226FD8, state 2 with up.y > 0.7 returns the car to the graph
+  (FUN_00229FC8; the damage byte +0x157 ≥ 0x7F or +0x15A only add the hazard flags |= 6 first); state 0 upright only
+  sets those flags. FUN_00229FC8: the vehicle goes back to the pool (FUN_00217E90; with a trailer FUN_00218310,
+  FUN_002187D8 and FUN_002644F8), speed +0xEC = 0, FUN_00227D60 / FUN_00227C50, the level re-sorts the instance
+  (level vt+0x54 with +0x38); the heading +0xE0 = −(matrix z row), the curve point +0xD4 = position + heading · pool
+  +0x298; when the point moved more than 6.5 m (42.25 squared) or the new heading · old heading > 0.45 the edge is
+  found again (+0x10C = 0, FUN_0022A828), else, with +0xD0 clear, FUN_0022A278. The second test is z · old heading
+  > 0.45, i.e. new heading · old heading < −0.45: a car turned round by more than about 117°.
+- **The pool of vehicles** (FUN_00219110): a free list (+4 head, +8 tail) and a used list (+0xC / +0x10) linked
+  through vehicle +0x2BC / +0x2C0 (free) and +0x2C4 / +0x2C8 (used); FUN_0021C160 takes one. Its size is the
+  manager's (not traced further; the port does not limit it).
+- **Destructor** (vt+8 FUN_002179B0): frees the four trails and the wheels, resets the sleep object's vtable, the body
+  (FUN_00578A70) and the record base.
+- Not traced: the level-side caller at 0x4E8970 / 0x4EB0D8 beyond the shared prop path (city.md "Activation"),
+  FUN_00227D60 / FUN_00227C50, FUN_0022A278, and `CollideFriction` / `CollideElasticity` (+0x94 / +0x98), which no
+  function on this path reads; the bound's own material (`va_civic_sh`: friction 0.5, elasticity 0.1) is the
+  contact's.

@@ -72,6 +72,7 @@ mod propglow;
 mod props;
 mod reflectors;
 mod traffic;
+mod traffic_body;
 mod triggers;
 mod trains;
 mod vehicle;
@@ -885,6 +886,8 @@ struct Game {
     trains: Option<trains::CityTrains>,
     /// The variant's ambient traffic (AI-02), when its density file and models are exported.
     traffic: Option<traffic::CityTraffic>,
+    /// The traffic cars' bodies (V-07, `traffic_body`), made with the first physics step after the traffic loads.
+    traffic_bodies: Option<traffic_body::TrafficBodies>,
     /// The city's road reflectors (F-44): studs, their model (one instance per stud slot) and its renderer id.
     reflectors: Option<(reflectors::ReflectorField, Scene, Option<ModelId>)>,
     /// The roadside debris (X-19) and its texture (`<c>_shared_particle`, uploaded once per city).
@@ -1084,6 +1087,7 @@ impl Game {
             car_tune: load_car_tune(args),
             trains: None,
             traffic: None,
+            traffic_bodies: None,
             reflectors: None,
             debris: None,
             light_grid: None,
@@ -2150,6 +2154,11 @@ impl Game {
                 renderer.set_visible(id, false);
             }
         }
+        // The old traffic's bodies leave the world (a new world drops them anyway).
+        if let (Some(b), Some(w)) = (&mut self.traffic_bodies, &mut self.world) {
+            b.remove_all(w);
+        }
+        self.traffic_bodies = None;
         self.traffic = self.load_traffic(city, time);
         if let (Some(f), Some(t)) = (&self.frenzy, &mut self.traffic) {
             t.road_density = f.road_density();
@@ -3360,6 +3369,16 @@ impl Game {
             for p in [&mut self.props, &mut self.race_props].into_iter().flatten() {
                 p.pre_step(world);
             }
+            // The traffic cars: static ones at their graph pose, physical ones with their wheels and sleep (V-07).
+            let traffic_cars = self.traffic.as_ref().map(|t| t.body_cars()).unwrap_or_default();
+            if let Some(t) = &self.traffic
+                && self.traffic_bodies.is_none()
+            {
+                self.traffic_bodies = Some(traffic_body::TrafficBodies::new(t.body_pools()));
+            }
+            if let Some(b) = &mut self.traffic_bodies {
+                b.pre_step(world, &traffic_cars);
+            }
             world.snapshot();
             let before = props::saved(world);
             let mut hooks = props::ContactHooks {
@@ -3375,7 +3394,17 @@ impl Game {
                     self.prop_sounds.extend(p.take_sounds().into_iter().map(|e| (source, e)));
                 }
             }
-            if race_props | city_props {
+            // A traffic car past its pool's `ImpulseLimit` becomes physical and the step is solved again, as a prop.
+            let physical = self.traffic_bodies.as_mut().map(|b| b.activate(world, &traffic_cars)).unwrap_or_default();
+            if let Some(t) = &mut self.traffic {
+                for &slot in &physical {
+                    if let Some(c) = traffic_cars.iter().find(|c| c.slot == slot) {
+                        let (_, r, _) = c.matrix.to_scale_rotation_translation();
+                        t.set_physical(slot, r);
+                    }
+                }
+            }
+            if race_props | city_props | !physical.is_empty() {
                 before.restore(world);
                 hooks.ghosted.get_mut().unwrap().clear();
                 world.physics.step_with_events(&hooks, &());
@@ -3383,6 +3412,16 @@ impl Game {
             // Frozen props are solved with their mass but not integrated: back to their frozen poses (GU-78).
             for p in [&self.props, &self.race_props].into_iter().flatten() {
                 p.hold(world);
+            }
+            // The physical traffic cars' tick (FUN_00226FD8): posed from their bodies; asleep and upright, back to the
+            // road graph (FUN_00229FC8).
+            if let (Some(b), Some(t)) = (&mut self.traffic_bodies, &mut self.traffic) {
+                b.hold(world);
+                for r in b.reports(world) {
+                    if t.physical_tick(&r, PHYSICS_DT) {
+                        b.release(world, r.slot);
+                    }
+                }
             }
             // The props' contact sounds (FUN_003889D0, after the solve), not against the cars (TypeFlags 8 / 4).
             let cars: Vec<_> = std::iter::once(car.chassis).chain(self.opponents.iter().map(|o| o.car.chassis)).collect();
