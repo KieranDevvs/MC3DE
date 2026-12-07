@@ -3377,8 +3377,8 @@ fn bench(args: &Args, game: &mut Game, renderer: &mut Renderer, device: &wgpu::D
         (v.iter().sum::<f64>() / v.len() as f64, v[(v.len() * 95 / 100).min(v.len() - 1)])
     };
     let ((sm, s95), (tm, t95)) = (stats(&mut sim), stats(&mut total));
-    println!("bench {} frames at {w}x{h}: frame {tm:.2} ms mean / {t95:.2} ms p95 ({:.0} fps), simulation {sm:.2} / {s95:.2} ms, {} draw calls",
-        args.bench, 1000.0 / tm, renderer.draw_calls());
+    println!("bench {} frames at {w}x{h}: frame {tm:.2} ms mean / {t95:.2} ms p95 ({:.0} fps), simulation {sm:.2} / {s95:.2} ms, {} draw calls drawn",
+        args.bench, 1000.0 / tm, format!("{} of {}", renderer.drawn(), renderer.draw_calls()));
     if let Some(w) = &game.world {
         let awake = w.physics.bodies.iter().filter(|(_, b)| b.is_dynamic() && !b.is_sleeping()).count();
         let dynamic = w.physics.bodies.iter().filter(|(_, b)| b.is_dynamic()).count();

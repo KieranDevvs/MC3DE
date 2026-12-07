@@ -1595,8 +1595,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] R-06 Frustum culling, LOD selection, PVS/occlusion (F-37), draw-call batching (partial: the run-time occluders
       are ported, `mc3::occlusion`: FUN_0039E818 / FUN_0039DC38 selection, up to 8 sets of up to 16 planes, and the
       sphere test FUN_0039E8E0, applied to the debris rails, the particle fog, the traffic lamps and the checkpoint
-      markers (occlusion.md). Open: the occluder primitives and the dynamic dataset, culling of the city / prop draw
-      itself (the engine draws everything; PS2 parity of the image does not need it), LOD selection, batching)
+      markers (occlusion.md). Batching: instances of one mesh in one pass are one instanced draw. Frustum culling
+      (2026-12-07): each batch keeps the world box of its instances (`mc3_render` `world_bounds`, updated by
+      `set_instances`, padded by the 0.5-unit carpaint dent reach) and is skipped when the box is outside the view
+      frustum; the sky is never culled. Goldens unchanged pixel for pixel. 4K bench (350Z, 200 frames): Atlanta
+      midnight 2,678 of 5,862 draws, frame 4.42 -> 2.68 ms; Tokyo 2,015 of 7,225, 2.33 ms. Open: occlusion culling of
+      the city draw with the occluders, the occluder primitives and the dynamic dataset, LOD selection)
 - [x] R-07 Texture mipmaps and anisotropic filtering (mip chain generated on upload, 2x2 box filter; trilinear,
       16x anisotropic sampler)
 - [ ] R-08 Alpha cutout and alpha-blended materials (foliage, fences, glass, decals) with correct sorting; the trains'

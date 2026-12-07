@@ -96,6 +96,8 @@ struct GpuPrimitive {
     indices: wgpu::Buffer,
     index_count: u32,
     material: usize,
+    /// Model-space bounding box (min, max) of the vertices.
+    bounds: (Vec3, Vec3),
 }
 
 /// Draw call: one primitive for a run of instances (instances of a mesh are contiguous in the instance buffer).
@@ -103,6 +105,51 @@ struct Batch {
     primitive: usize,
     pass: Pass,
     instances: std::ops::Range<u32>,
+    /// World bounding box of the batch's instances (min, max), for frustum culling (R-06); updated by
+    /// `set_instances`.
+    bounds: std::cell::Cell<(Vec3, Vec3)>,
+}
+
+/// The world box around `local` placed by each of `transforms` (min > max when empty).
+fn world_bounds<'a>(local: (Vec3, Vec3), transforms: impl Iterator<Item = &'a Mat4>) -> (Vec3, Vec3) {
+    let (mut lo, mut hi) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+    if local.0.cmpgt(local.1).any() {
+        return (lo, hi);
+    }
+    let (c, e) = ((local.0 + local.1) * 0.5, (local.1 - local.0) * 0.5);
+    for t in transforms {
+        // Arvo: the box of a transformed box is centre' ± |M3| · extent.
+        let wc = t.transform_point3(c);
+        let m = glam::Mat3::from_mat4(*t);
+        let we = Vec3::new(
+            m.row(0).abs().dot(e),
+            m.row(1).abs().dot(e),
+            m.row(2).abs().dot(e),
+        );
+        lo = lo.min(wc - we);
+        hi = hi.max(wc + we);
+    }
+    (lo, hi)
+}
+
+/// The six clip planes of `view_proj` (wgpu clip space: −w ≤ x, y ≤ w, 0 ≤ z ≤ w), as (n, d) with n · p + d ≥ 0
+/// inside.
+fn frustum_planes(view_proj: &Mat4) -> [glam::Vec4; 6] {
+    let (r0, r1, r2, r3) = (view_proj.row(0), view_proj.row(1), view_proj.row(2), view_proj.row(3));
+    [r3 + r0, r3 - r0, r3 + r1, r3 - r1, r2, r3 - r2]
+}
+
+/// False when the box lies wholly outside one of the planes.
+fn box_in_frustum(planes: &[glam::Vec4; 6], (lo, hi): (Vec3, Vec3)) -> bool {
+    if lo.cmpgt(hi).any() {
+        return false;
+    }
+    planes.iter().all(|p| {
+        let n = p.truncate();
+        // The box corner farthest along the plane normal.
+        let far = Vec3::select(n.cmpge(Vec3::ZERO), hi, lo);
+        n.dot(far) + p.w >= 0.0
+    })
 }
 
 struct GpuModel {
@@ -117,6 +164,21 @@ struct GpuModel {
     visible: bool,
     /// The player car: instances take the frame dent table.
     dent: bool,
+}
+
+impl GpuModel {
+    /// Recomputes the batches' world boxes from new instance transforms (indexed like the scene's instances).
+    fn update_bounds(&self, transforms: &[Mat4]) {
+        for b in &self.batches {
+            let slots = &self.order[b.instances.start as usize..b.instances.end as usize];
+            let mut bounds = world_bounds(self.primitives[b.primitive].bounds, slots.iter().map(|&i| &transforms[i]));
+            if self.dent {
+                // The carpaint morph moves a vertex by at most 127.5 / 255 per axis (dent table ≤ 1 / 255).
+                bounds = (bounds.0 - Vec3::splat(0.5), bounds.1 + Vec3::splat(0.5));
+            }
+            b.bounds.set(bounds);
+        }
+    }
 }
 
 /// Handle to a model added to the renderer.
@@ -230,6 +292,8 @@ pub struct Renderer {
     pub fixed_size: Option<(u32, u32)>,
     /// Per-pass GPU timestamps (T-09, `--bench`), when set.
     pub gpu_timer: Option<GpuTimer>,
+    /// Model draw calls of the last frame after culling.
+    drawn: std::cell::Cell<usize>,
     /// FXAA in the post pass.
     pub fxaa: bool,
     post_pipeline: wgpu::RenderPipeline,
@@ -486,7 +550,7 @@ impl Renderer {
         });
         Self {
             pipelines, camera_buffer, camera_group, material_layout, sampler, white, models: Vec::new(), color_format, samples,
-            render_scale: 1.0, fixed_size: None, gpu_timer: None, fxaa: false, post_pipeline, post_layout, post_sampler, dynamic: Vec::new(),
+            render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, dynamic: Vec::new(),
         }
     }
 
@@ -666,6 +730,10 @@ impl Renderer {
                     }),
                     index_count: p.indices.len() as u32,
                     material: p.material,
+                    bounds: p.vertices.iter().fold((Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)), |(lo, hi), v| {
+                        let q = Vec3::from(v.position);
+                        (lo.min(q), hi.max(q))
+                    }),
                 });
             }
             mesh_primitives.push(start..primitives.len());
@@ -682,7 +750,8 @@ impl Renderer {
                 j += 1;
             }
             for primitive in mesh_primitives[mesh].clone() {
-                batches.push(Batch { primitive, pass, instances: i as u32..j as u32 });
+                let bounds = world_bounds(primitives[primitive].bounds, order[i..j].iter().map(|&k| &scene.instances[k].transform));
+                batches.push(Batch { primitive, pass, instances: i as u32..j as u32, bounds: std::cell::Cell::new(bounds) });
             }
             i = j;
         }
@@ -709,6 +778,7 @@ impl Renderer {
         if !data.is_empty() {
             queue.write_buffer(&m.instance_buffer, 0, bytemuck::cast_slice(&data));
         }
+        m.update_bounds(transforms);
     }
 
     /// Replaces a model's instance transforms and colour multipliers (indexed like the scene's `instances`).
@@ -718,6 +788,7 @@ impl Renderer {
         if !data.is_empty() {
             queue.write_buffer(&m.instance_buffer, 0, bytemuck::cast_slice(&data));
         }
+        m.update_bounds(transforms);
     }
 
     /// Replaces a model's contents with another scene (e.g. switching city variant), keeping its id.
@@ -904,11 +975,16 @@ impl Renderer {
                 (Pass::TemplateBlend, &p.template_fail),
                 (Pass::Translucent, &p.translucent),
             ];
+            // Frustum culling (R-06): a batch whose instances' world box is outside the view is skipped. The sky hat
+            // is drawn with its own matrix and never culled.
+            let planes = frustum_planes(&frame.view_proj);
+            let mut drawn = 0;
             for (step, pipeline) in steps {
                 pass.set_pipeline(pipeline);
                 for model in self.models.iter().filter(|m| m.visible) {
                     pass.set_vertex_buffer(1, model.instance_buffer.slice(..));
-                    for batch in model.batches.iter().filter(|b| b.pass == step) {
+                    for batch in model.batches.iter().filter(|b| b.pass == step && (step == Pass::Sky || box_in_frustum(&planes, b.bounds.get()))) {
+                        drawn += 1;
                         let prim = &model.primitives[batch.primitive];
                         pass.set_bind_group(1, &model.material_groups[prim.material], &[]);
                         pass.set_vertex_buffer(0, prim.vertices.slice(..));
@@ -917,6 +993,7 @@ impl Renderer {
                     }
                 }
             }
+            self.drawn.set(drawn);
             for layer in &self.dynamic {
                 let (Some(v), Some(i)) = (&layer.vertices, &layer.indices) else { continue };
                 if layer.index_count == 0 {
@@ -973,8 +1050,14 @@ impl Renderer {
         queue.submit([encoder.finish()]);
     }
 
+    /// Model draw calls before culling (every batch of the visible models; a batch drawn in two steps counts once).
     pub fn draw_calls(&self) -> usize {
         self.models.iter().filter(|m| m.visible).map(|m| m.batches.len()).sum()
+    }
+
+    /// Model draw calls issued by the last `render` after frustum culling.
+    pub fn drawn(&self) -> usize {
+        self.drawn.get()
     }
 }
 
@@ -1026,6 +1109,30 @@ fn texture(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, 
         );
     let view = t.create_view(&Default::default());
     (t, view)
+}
+
+#[cfg(test)]
+mod cull_tests {
+    use super::*;
+
+    #[test]
+    fn boxes_outside_the_view_are_culled() {
+        let proj = Mat4::perspective_rh(1.0, 1.0, 1.0, 100.0);
+        let view = Mat4::look_at_rh(Vec3::ZERO, Vec3::NEG_Z, Vec3::Y);
+        let planes = frustum_planes(&(proj * view));
+        let unit = (Vec3::splat(-1.0), Vec3::splat(1.0));
+        let at = |p: Vec3| world_bounds(unit, [Mat4::from_translation(p)].iter());
+        assert!(box_in_frustum(&planes, at(Vec3::new(0.0, 0.0, -10.0))), "ahead");
+        assert!(!box_in_frustum(&planes, at(Vec3::new(0.0, 0.0, 10.0))), "behind");
+        assert!(!box_in_frustum(&planes, at(Vec3::new(0.0, 0.0, -200.0))), "past the far plane");
+        assert!(!box_in_frustum(&planes, at(Vec3::new(50.0, 0.0, -10.0))), "off to the side");
+        assert!(box_in_frustum(&planes, at(Vec3::new(5.5, 0.0, -10.0))), "straddling the side plane");
+        // A rotated instance: the world box covers the turned extent.
+        let turned = world_bounds((Vec3::new(-10.0, -1.0, -1.0), Vec3::new(10.0, 1.0, 1.0)), [Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)].iter());
+        assert!((turned.1 - Vec3::new(1.0, 1.0, 10.0)).abs().max_element() < 1e-4);
+        let empty = world_bounds(unit, std::iter::empty());
+        assert!(!box_in_frustum(&planes, empty), "no instances");
+    }
 }
 
 #[cfg(test)]
