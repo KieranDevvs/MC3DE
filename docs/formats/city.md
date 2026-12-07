@@ -484,7 +484,11 @@ call FUN_003888C0 / FUN_003889D0 / FUN_00389FD0 on the instance):
   returns the 0x2C0-byte record at level +0x40, body at +0x14), 2 inactive (+0x50 records; FUN_004EB558 activates
   only these, through the object's vt+0x60: FUN_004DF4A8 for classes 9 / 10, which returns the object only when
   its threshold is ~0, and FUN_004DF310 for class 19, the garage doors, which always does), 0 / 3 the +0x34 / +0x60
-  tables. Class 19 (vtable 0x62D290) has no vt+0x68..+0x70 and its vt+0x24 / vt+0x28 return 0.
+  tables. Classes 9 / 10 / 23 enter the level through FUN_00388318 → level vt+0x88 FUN_004E39C8 (state 2); class 19
+  (the garage doors; vtable 0x62D290, no vt+0x68..+0x70, vt+0x24 / vt+0x28 return 0) through vt+0x5C FUN_00390A08 →
+  level vt+0x84 FUN_004E3918 (state 0, static), so it is never activated. Level vtable 0x6274B8 (object at
+  DAT_00619EEC, built by FUN_002BFDE0 in FUN_002C25C4): vt+0x20 FUN_004E2288 remove (state 6), vt+0x28
+  FUN_004E4A18 reset, vt+0x84 / vt+0x88 add static / inactive.
 - FUN_003889D0 (after a hit): for prop types with +0x4D in 9 – 12 or 23 – 26 it applies the impulse to the
   instance's sub-parts (+0x14, count +0x2E) and accumulates it at +0x54; types with +0x4C set play the break
   effects past the speed at (type +0x38 / +0x48) +0x0C. Finally a kind-3 archetype with +0x92 == 1 sets state 2

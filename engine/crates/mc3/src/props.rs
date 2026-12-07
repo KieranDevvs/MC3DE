@@ -6,7 +6,8 @@
 //! K · √mass (FUN_004DF520 through the prop's vt+0x70 FUN_00388880; K from vt+0x68 FUN_00388F00, 30), when the pair
 //! handler FUN_004EACC0 activates it (FUN_004DE3A0) and solves the same step again with it dynamic (FUN_004EB360).
 //! Here an inactive prop is a fixed body; `activate` checks the threshold after a step and the caller re-runs the
-//! step from `saved` states. Trees (+0x92 = 1) are re-deactivated after every hit, so they stay fixed. Not reversed
+//! step from `saved` states. Trees (+0x92 = 1) are re-deactivated after every hit, and class-19 props (garage
+//! doors) are registered as static level objects, so both stay fixed. Not reversed
 //! yet (GU-30): the surface of box bounds. The centre of mass is the bound's CG point (mostly the prop's base).
 //!
 //! Contact materials: the game combines a pair's materials per contact (FUN_004DD248) as friction
@@ -221,14 +222,14 @@ impl Props {
             for shape in &arch.shapes {
                 let Some(c) = collider(shape) else { continue };
                 let surface = shape.surface.as_deref().map(|s| world.surface_index(s)).unwrap_or(0);
-                // Inactive: collides only with cars until woken (see `update`).
+                // Inactive: a static level object (state 2), solid for everything (see `activate`).
                 let c = c
                     .density(0.0)
                     .friction(1.0)
                     .restitution(0.0)
                     .friction_combine_rule(CoefficientCombineRule::Multiply)
                     .restitution_combine_rule(CoefficientCombineRule::Multiply)
-                    .collision_groups(crate::vehicle::groups(crate::vehicle::GROUP_PROP, crate::vehicle::GROUP_CAR));
+                    .collision_groups(crate::vehicle::groups(crate::vehicle::GROUP_PROP, Group::ALL));
                 let c = match arch.elasticity {
                     Some(e) => c.user_data(surface | elasticity_tag(e)).active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS),
                     None => c.user_data(surface),
@@ -240,9 +241,9 @@ impl Props {
                 placement_inv: placement.inverse(),
                 instances: by_key.remove(&(b.class, b.index)).unwrap_or_default(),
                 moved: false,
-                // Mass-0 archetypes (the animated garage doors) would activate on any touch (threshold 0) as a
-                // body without mass; kept static, as GU-51 counts them (GU-30).
-                stays: arch.fixed || arch.mass <= 0.0,
+                // Class 19 (the animated garage doors) registers with the level as a static object (vt+0x5C
+                // FUN_00390A08 → level vt+0x84 FUN_004E3918, state 0), which FUN_004EB558 never activates.
+                stays: arch.fixed || b.class == 19,
                 threshold: arch.activation * arch.mass.max(0.0).sqrt(),
             });
         }

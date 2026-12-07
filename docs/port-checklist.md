@@ -672,12 +672,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       props are not grid members in the game, so the avoidance cannot help. Traced further: at (−580, 363) the route
       runs along road 178 (4 edges, two lanes each way, straight from (−606, 337) to (−507, 437)); FUN_0041B760 averages
       the lanes of both directions, so the game's own waypoints follow the centre line, where the median trees stand
-      (`a_prop_alpha_tree_01x` at (−578.6, 364.6), 0.6 m off it; a 0.2 m trunk, fixed). The stalls therefore depend on
-      whether props collide with AI cars away from the player in the game, the inactive / active switch of GU-30 (not
-      traced); FUN_003889D0 hands a struck tree back to the physics level as inactive (level vt+0x20), i.e. it stays
-      in the level as a static collider, which suggests the trees are solid for the AI too and the racers' lateral
-      line (corridor / spline) is what differs (re-homed to GU-30 with the prop switch; the give-up recovery now
-      backs a stalled racer out and relaunches it) (the blocked test FUN_00403938 is ported, 2026-12-07); the +0xD4 / +0xD8 speed scale is 1 / 0 for the race route (its vt+0x1C FUN_0040E178 → FUN_0040CB68 writes 1.0; resolved 2026-12-07, the Disruptor ·0.75 re-homed to G-10); stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
+      (`a_prop_alpha_tree_01x` at (−578.6, 364.6), 0.6 m off it; a 0.2 m trunk, fixed). The stalls are not from the
+      props: inactive props are static level objects for every car (GU-30, resolved 2026-12-07), and a struck tree is
+      handed back inactive (FUN_003889D0), so the trees are solid for the AI in the game too and the racers' lateral
+      line (corridor / spline) is what differs (the give-up recovery backs a stalled racer out and relaunches it) (the blocked test FUN_00403938 is ported, 2026-12-07); the +0xD4 / +0xD8 speed scale is 1 / 0 for the race route (its vt+0x1C FUN_0040E178 → FUN_0040CB68 writes 1.0; resolved 2026-12-07, the Disruptor ·0.75 re-homed to G-10); stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
       first waypoint (−507, 437) from about 100 m away fail the turn near (−580, 365), spin at full lock and miss the
       ~9 s timeout, 0.09 s per metre), which the ported stall respawn (FUN_0040E2B8 /
       FUN_004193F0) resolves out of the player's sight (placed by FUN_002DD2B8, `Car::place_on_ground`, through FUN_003FC5B0, which
@@ -727,7 +725,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       port, resolved 2026-12-06, damage.md). The other side's scale (FUN_002D4DF8) is its mass × object +0x14 when
       its physics instance is active (flags +4 → +0x10 & 0xC), else object +0x10; the only non-fixed prop
       archetypes with mass 0 are the animated garage doors (`*_prop_anim_garagedoor_01x`, 27 variants), which the port
-      counts as static (scale 1); whether the game ever activates them is the prop activity switch, re-homed to GU-30.
+      counts as static (scale 1); the game never activates them: class 19 registers as a static level object
+      (state 0, FUN_004E3918; GU-30, resolved 2026-12-07).
       The window check runs after each contact instead of once per frame (the same result: the dents only grow
       and a window's break is flagged once, `Zones::check_windows`).
 - [x] GU-50 Neon underglow placement (`neon.rs`, R-12): resolved 2026-12-02. The routine's matrix +0xE0 and input
@@ -889,9 +888,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       replayed by FUN_002B1F40 after FUN_003B94E8's parameter-array write, so it always wins). Ported:
       `CityMaterials.StateBaseColor`, exported as the card material's colour factor (r / 255, g / 255, b / 255,
       A / 128)
-- [ ] GU-30 Prop physics (W-04): the archetypes, bounds and placements are read from the data. Ported (resolved
+- [x] GU-30 Prop physics (W-04): resolved 2026-12-07. The archetypes, bounds and placements are read from the data. Ported (resolved
       2026-12-07, city.md "Contact materials" / "Prop activation"):
-      - activation: an inactive prop is a static collider (a fixed body; while inactive it collides only with cars);
+      - activation: an inactive prop is a static level object (state 2), a fixed body solid for every object,
+        AI cars and debris included;
         FUN_004EACC0 asks each object of a contact pair (prop vt+0x70 FUN_00388880 → FUN_004DF520) and activates it
         when the pair's summed contact impulse exceeds K · √mass (K from vt+0x68 FUN_00388F00: archetype +0x90 on
         kind 3, 250 on the gas pumps, otherwise the constant DAT_006160A4 = 30), then solves the step again with it
@@ -921,12 +921,14 @@ values below are interim placeholders that keep the engine runnable; each must b
         T / |J| to both sides, then FUN_004EB360 solves the pair again with the prop active; the port re-runs the
         whole Rapier step with the prop dynamic, which ends in the same relative normal velocity for the props'
         inelastic contacts (kinematic trains get one zero-motion step then).
-      Still interim: the animated garage doors (class 19, vtable 0x62D290, `*_prop_anim_garagedoor_01x`) are kept
-      static. Their vt+0x60 (FUN_004DF310) returns the object unconditionally, so FUN_004EB558 would activate one
-      on any contact while it is in state 2. Their archetype has mass 0 (1.4e-6 in Atlanta) with 1 / mass 1
-      (704,635 in Atlanta) and inverse inertia FLT_MAX (≈ 10⁵), so an active door would be flung by any touch.
-      Whether they ever sit in state 2 is not traced (live check: the level state of a garage door instance).
-      GU-51 notes that an active door would scale a car's collision damage by 0 (FUN_002D4DF8).
+      - the garage doors (resolved 2026-12-07): classes 9, 10 and 23 register through their vt+0x5C / reset
+        FUN_00388318 → level vt+0x88 FUN_004E39C8 as state 2 (inactive), but class 19 (vtable 0x62D290 / 0x62D300,
+        only the `*_prop_anim_garagedoor_01x` doors) registers through vt+0x5C FUN_00390A08 → level vt+0x84
+        FUN_004E3918 as state 0, the static table, which its reset keeps and FUN_004EB558 never activates. So the
+        doors (mass 0, or 1.4e-6 with 1 / mass 704,635 in Atlanta) never move and count as static for the car's
+        collision damage (GU-51); the port keeps class-19 bodies fixed (`stays`; the earlier mass ≤ 0 test missed
+        Atlanta's doors).
+      Known divergence: the activation re-run moves kinematic trains zero distance for that one step.
 - [ ] GU-12 Car runtime textures shown as preview colours (template-name heuristics, `CarDefinition.PreviewColour`).
       The paint itself is ported (R-11: paint jobs, the `__metalflake__` map with its reflected lights, the vinyl
       `__decal__`), and every lit template is now coloured by the rig (R-13). **Resolved 2026-12-07: the car's own
@@ -1848,9 +1850,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] W-04 Props (race props, destructibles, garage props) placed and interactive (partial: city libraries placed
       and drawn (F-22). Prop physics read (city.md "Prop physics", `PropPhysics`, `mc3::props`): each library prop
       with an archetype (classes 9 / 10 / 19 / 23: furniture, lights, poles, trees, signs; 4,549 in Atlanta midnight)
-      is a sleeping Rapier body with the archetype's mass and inertia and its capsule / box / hull / composite bound;
-      a hit wakes it, and its render instance follows the body. Open:
-      - the game's activation and break rules (GU-30);
+      is a static body until a contact pair's impulse passes K · √mass, then dynamic with the archetype's mass and
+      inertia about its CG point and its capsule / box / hull / composite bound (GU-30, resolved), and its render
+      instance follows the body. Open:
+      - the break effects past a prop's speed threshold (FUN_003889D0: types with +0x4C play the break effects past
+        (type +0x38 / +0x48) +0x0C; sub-part impulses for +0x4D in 9–12 / 23–26);
       - the race bangers from `.rac`;
       - the garage libraries (`_garage_props`: they load with `:props` (Atlanta: 12 class-1 parts, the garage
         interior beside the garage door); drawing them belongs with the garage scene, C-01);
