@@ -224,6 +224,29 @@ stretched to the display.
   MapScreenSize) / zoom (+0x44). When dx² + (dz·W/D)² ≥ ρ² the point becomes car + d·ρ / √(dx² + (dz·W/D)²) (y = 0),
   i.e. on screen the circle of radius MapScreenSize · BorderRadius / Segment_Witdth (52.91 / 128 of the size).
 
+- The other icon passes (traced 2026-12-07; draw order in FUN_00286368: racers FUN_0027F208, locations 0 and 1,
+  other local players FUN_0027E7A8, locations 2, checkpoints FUN_0027FED0, locations 3, flags FUN_00282A10,
+  locations 4 and 5, then the player):
+  - Locations FUN_0027D768(map, category, …): the entries of category c in the player's location list (player
+    +0x70 HUD manager → +0x14; six vectors of record pointers, capacities 4, 8, 15, 4, 3, 2 from the table
+    0x644988, constructor FUN_0028A288, add FUN_0028A570 which picks the category by FUN_0028A800 from the record's
+    kind +0x0D and flags +0x10 when not given) whose record +0x0E matches the map's +0x94 view; the record's kind
+    selects the icon (0 FUN_0027DCE8, 1 FUN_0027E018, 2..4 in career a crew / club colour pair from DAT_00625DFC
+    +0x1B0..+0x240 by record +0x4C / +0x50, else FUN_0027E270 by the flag bits, 5 the +0x170 / +0x180 colours),
+    blinking (|sin(t · +0x14)| · 0.5 + 0.5) when the record's name matches the target (FUN_0028AAA8). Only two
+    writers fill the list: the career map element (vtable 0x625E18, constructor FUN_00288C78, its vt+0x38
+    FUN_00288EA0 adds its seven 0x54-byte records +0x190..+0x388, two gated by the unlock FUN_004D42E8(…, 1) and one
+    by (…, 2), only while FUN_001A3A50 is false: not paused, a race manager, and session DAT_00619D5C +0x10 < 0 (no
+    race chosen) or +0x24 = 7), and the find_hook (type 1) location objects (vtable 0x6338E8, constructor
+    FUN_004A7008, update FUN_004A7B60 adds record +0x78). So in a chosen race of any other type the list is empty
+    and these passes draw nothing; the icons belong with free roam / career (G-01, X-13).
+  - Other local players FUN_0027E7A8: every player of DAT_0061B1E0 but this one (split-screen, U-06), through
+    FUN_0027F708 in the racer colour (+0x40), or by team (+0x70 / +0x80) when FUN_004BE048 and session +0x24.
+  - Flags FUN_00282A10: race types 10, 11 and 15 only (capture the flag, trial, bomb tag; race class 0x62FFE8):
+    the flag icons at race +0x134C (one team, race +0x1398 < 2) or +0x1358 / +0x1364 (two teams, colours +0x70 /
+    +0x80), colour LastLap-row +0x3A0 with alpha × (|sin(DAT_0070E524 · +0x18)| · 0.4 + 0.6), background +0x3D0,
+    through FUN_00283048 like the checkpoints; then the bases (race +0x12D0..+0x12D2, FUN_00282828). Those race
+    types are not ported.
 - No GPS route: the local map's passes do not run the road-graph route planner (roadgraph.md "Route planning", whose
   callers are the AI). The only road-graph use in the HUD code (0x270000..0x29FFFF) is FUN_0027EAC0 (from 0x27EF04):
   markers for a list at DAT_006C2D20 (u8 count, then per entry a u8 position along an edge ×1/255 and a u16 edge,
