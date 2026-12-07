@@ -226,6 +226,32 @@ pass the paint map × the rig × 255 / 128 at 0.5 · n.xy + 0.5.
 - With `city_specular`'s `scales / scalet 0.75` and `slides / slidet 0.5` the matrix (FUN_002AF440) is
   s = 0.75 u + 0.5, t = 0.75 v + 0.5: a scale with its slide set skips the centring (+0.5 − 0.5 · scale).
 
+## Program 18: the immediate-mode overlay's mesh renderer (traced 2026-12-07)
+
+- **Upload.** FUN_00526D00(descriptor) makes a microcode resident (current at DAT_0070E5E8; the old one's +0xC hook
+  runs first): a DMA REF of [+0, +4) and, for the immediate-mode descriptor 0x61C2B8 (+0 0x612010, +4 0x613FB0),
+  a second REF of 0x610A60..0x612010. The first block is program 19 (32 `T nop` slots at 0..0x1F) and program 20,
+  whose MPGs load at **0x3E8**..0x7A2 (vudis numbers it from 0: its entries 0 / 2 / 4 / 6 are MSCAL 0x3E8 / 0x3EA /
+  0x3EC / 0x3EE); the second is program 18 at 0..0x2B1, over program 19. The sprite path (0x52CCEC) replaces 0..0x83
+  with program 21 and 0x52D350 puts program 18 back. Most of the 37 callers pass 0x61C2B8; the others (shader
+  programs, program 4) build their own.
+- **Traps.** Program 18's 0x0C..0x1F (and every program 19 / 21 slot that is no entry) are `nop`s with the T bit;
+  FUN_00529070 sets FBRST TE1 (`cfc2` vi28 | 0x800) and installs the VU1 interrupt handler FUN_00528C58, which reads
+  the TPC and prints "TRAP encountered in microcode at entry point %d [wrong ucode overlay?]". So an MSCAL into a
+  slot is an error, not a fall-through.
+- **Entries.** 0 → 0x5F (the mesh batch), 2 → 0x45 (matrix setup: vf1..vf4 = mem 12..15 × the rows at mem 4..7
+  via 0x20; mem 8 / 9 to vf5 / vf6, × 16 in z with mem 34.x bit 0x4000; with the lighting bit 4, 0x35: the three
+  light rows mem 24..26 through mem 12..14 to vf7..vf9 and the colours mem 28..31 to vf10..vf13), 4 → 0x207,
+  6 → 0x24C, 8 → 0x240, 0xA → 0x1F5.
+- **Batch (0x5F).** Optional matrix blending (header.x & 4, 0x93), the deform variants of mem 34.y bits 1..0x10
+  (0xDE, 0x154, 0x1A4, 0x173, 0xF0), then by header.x & 2 (normals) and mem 34.x & 4 (lighting, FUN_0052E8A0):
+  no normals → 0x213, normals unlit → 0x24D (colour = mem 42 × 128 per vertex), lit → **0x27D**: per vertex
+  colour = min(vf13 + Σ_k max(n · vf7..9 column k, 0) · vf10+k, 1) (`maxx`, `miniw`) × mem 42 × 128, `ftoi0`,
+  with the normal n = the vertex's +3 quad minus its `.w` (the ROW offset of the packed normal). The batch ends
+  through vi15 = 0x3EA (program 20's draw entry 2: fog, clip and kick).
+- The `.mod` chains (FUN_001EDB10) end with ITOP (the buffer) and MSCAL 0, or MSCAL 0x0E with FLUSH when the model
+  was loaded with flags bit 0x10 (a single buffer at 0xCD; under this overlay 0x0E traps).
+
 ## Program 20: the immediate-mode renderer's state word and fog
 
 GS TEST (FUN_0052F360, register 0x47 + context): ATE = DAT_0061C4C8 (FUN_0052EBF0), ATST = DAT_0070E5AC

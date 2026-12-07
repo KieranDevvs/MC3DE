@@ -323,9 +323,28 @@ stretched to the display.
   0x6BBBD0 with z test 1, no z write; then the arrow with z test 2 and z write, light 1 = type 3 with
   `Light1Diffuse` along the normalised `Light1Dir`, the colour FUN_0052F890(`AmbientLight` × 255, alpha 0x80), alpha
   test off, the model's materials' textures = +0x2C, FUN_001EB948.
+- **Lighting (traced 2026-12-07).** The model is loaded by FUN_0029C040 with FUN_001ED2F0(name, 0, 0x112) →
+  FUN_001ED248 → FUN_001EBB28(model, path, name, flags 0, 0x112): flags bit 0x10 is clear, so every packet's chain
+  (FUN_001EDB10) ends with MSCAL 0 (bit 0x10 would make it 0x0E, an entry the resident microcode traps on). The
+  HUD draws under the immediate-mode microcode (descriptor 0x61C2B8: program 18 at 0, program 20 at 0x3E8; vu1.md
+  "Program 18"); FUN_001EB948 uploads each material's texture state and its colour block to mem 42 / 43 (UNPACK
+  V4-32 at 0x2A) and kicks MSCAL 0x3E8 before the packet. The batches carry normals and FUN_0052E8A0(1) sets the
+  draw-state lighting bit 4, so program 18 takes its lit path (0x27D): per vertex, colour = min(mem 31 + Σ_k
+  max(n · L_k, 0) · mem 28+k, 1) × mem 42 × 128 (`miniw`), alpha the same with every `.w` = 1, so 128; the texture is
+  modulated by it. mem 42 is the material object FUN_00527960 fills, (1, 1, 1, 1): the `.mod`'s `ambient` /
+  `diffuse` / `specular` are read into locals and dropped. L_k are the uploaded (negated) light directions taken to
+  object space by the model matrix rows (mem 12..14), which carry `Scale`, so each dot is `Scale` × n_world ·
+  −dir_k with the unit `.mod` normals (packed as n × 0.992 bytes or n × 0.99997 shorts with a ROW offset the
+  program subtracts). The lights: the HUD manager draw resets the immediate state first (FUN_0052F678): ambient
+  0x3F3F3F, light 0 = 0x6F6120 (FUN_0052DF48 at boot: colour (1, 1, 1, 1)) along (0.49999, −0.70711, 0.49999),
+  lights 1 and 2 black along (0, −1, 0); the arrow then sets light 1 (FUN_0052E998(1): `Light1Diffuse` along the
+  normalised `Light1Dir`) and the ambient FUN_0052F890(`AmbientLight` × 255 truncated) = that / 255 at mem 31. The
+  one-player tunes have `AmbientLight` 1, so the sum is clamped to 1 everywhere and the arrow is its texture; the
+  2–4 player tunes have 0.5 (127 / 255) plus `Scale` (0.06..0.1) × the two lights' dots.
 - Port: `hud::ArrowTune`, `hud::arrow_target`, `hud::arrow_matrix`, drawn as a renderer overlay model with its own
   projection over the scene (cleared depth), before the 2D HUD; the `hud_arrow` setting is the option (default
-  Classic). Interim (GU-73): the lighting.
+  Classic). Its materials are rig-lit (`Layer::Rig`, scale 1) with `hud::arrow_rig` as the overlay pass's rig
+  (`Frame::overlay_rig`): the lights' colours pre-multiplied by `Scale`.
 
 ## HUD tune field reference (F-92)
 

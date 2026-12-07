@@ -29,6 +29,8 @@ mtxv n / mtxn n               (trailing counts)
 - The vertex format follows the counts: normals present → lit, more than one colour → per-vertex colours, tex1s /
   tex2s → one or two UV sets (flags 0x12 / 0x42 / 0x100 / 0x200).
 - Material attributes recognised by name: `draworder`, `shininess`.
+- The material's `ambient` / `diffuse` / `specular` are read and dropped: each material's colour block (VU mem 42 /
+  43 at draw, FUN_001EB948) is a fresh FUN_00527960 default, (1, 1, 1, 1) and 0 (hud.md "3D arrow" lighting).
 
 ## `.em` (5 files: `bound`, `bikeshadow(_x)`, `carshadow_x`, `ridershadow_x`; parser FUN_0031B4C8)
 

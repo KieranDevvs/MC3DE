@@ -1257,7 +1257,14 @@ impl Game {
             if !model.is_empty() {
                 let t = Tune::load(tune_root.join("hud").join("dynamic").join(format!("{tune}.hudarrow"))).map(|t| hud::ArrowTune::from_tune(&t));
                 match (t, Scene::load(game.scene_dir.join(format!("{model}.glb")))) {
-                    (Ok(t), Ok(scene)) => game.hud_arrow = Some((t, scene, None)),
+                    (Ok(t), Ok(mut scene)) => {
+                        // Lit by the HUD's lights through program 18 (hud::arrow_rig), × mem 42 = the default
+                        // material FUN_00527960 (1, 1, 1, 1): the `.mod`'s own ambient / diffuse are read and dropped.
+                        for m in &mut scene.materials {
+                            m.layer = mc3_assets::Layer::Rig { scale: [1.0; 4], morph: false, texgen: None };
+                        }
+                        game.hud_arrow = Some((t, scene, None));
+                    }
                     (t, m) => log::warn!("hud arrow {model}: {:?} {:?}", t.err(), m.err()),
                 }
             }
@@ -4127,6 +4134,7 @@ impl Game {
         frame.time = self.clock;
         if self.hud_arrow_matrix.is_some() {
             frame.overlay_view_proj = Some(camera::perspective_rh(hud::ARROW_FOV.to_radians(), aspect, hud::ARROW_NEAR, hud::ARROW_FAR) * view);
+            frame.overlay_rig = self.hud_arrow.as_ref().map(|(t, _, _)| hud::arrow_rig(t));
         }
         // The player car's light rig (FUN_0022AEC8 → FUN_00258750(mAmbientVehicleModifier, manager, rig, car, 3)),
         // uploaded for its `lighting dir` shaders (FUN_002AE2F8 / FUN_002ADC28).

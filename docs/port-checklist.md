@@ -747,19 +747,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       binds GAS / BRAKE / HANDBRAKE to bits 1 / 2 / 4 of the mouse button word 0x70F440 (DVC 3). The PS2 executable
       never writes the mouse block, but its control-name table at 0x66B3AC names them: `mouseLeft` kind 3 code 1,
       `mouseRight` 3 / 2, `mouseMiddle` 3 / 4 (controls.md 4.2), the order the engine uses.
-- [ ] GU-73 HUD 3D arrow (`hud.rs` `ArrowTune` / `arrow_matrix`, renderer overlay pass, U-05): placement, target,
-      tune, model, own projection and depth clear are traced (hud.md "3D arrow", 2026-12-07). Interim: the model is
-      drawn with the engine's material shading for its `hud_arrowcolor` texture; the game lights it through the
-      immediate renderer (light 1 type 3 = `Light1Diffuse` along `Light1Dir`, `AmbientLight`, the constant colour
-      FUN_0052F890(ambient × 255, alpha 0x80)). Narrowed 2026-12-07: FUN_0052E998 uploads each light's negated
-      direction into VU mem 24..26 and its colour (+0x10) to mem 28 + index, and FUN_0052F890 writes its colour / 255
-      to mem 31, the ambient slot of the `lighting dir` sum (vu1.md) — so the arrow's ambient is `AmbientLight` =
-      (1, 1, 1) and, if the `.mod` packets' program clamps the sum at 1 as programs 6..17 do, it is lit at exactly 1
-      everywhere, which is the port's unlit texture × vertex colour 1; which program the `.mod` DMA chains call
-      and its clamp / material multiplier are not traced: the chain builder FUN_001EDB10 ends each packet with MSCAL
-      0x0E (or 0 with its flag clear), which is no entry of program 20 (entries 0 / 2 / 4 / 6; 0x0E is inside entry
-      0's body) nor a branch in any other `.vutext` program at 0x0E, so the resident program at that point is not
-      identified statically (a live VU1 memory read would settle it). The glow
+- [x] GU-73 HUD 3D arrow (`hud.rs` `ArrowTune` / `arrow_matrix` / `arrow_rig`, renderer overlay pass, U-05): placement,
+      target, tune, model, own projection and depth clear are traced (hud.md "3D arrow", 2026-12-07). Closed
+      2026-12-07 with the lighting (hud.md "Lighting", vu1.md "Program 18"): the model loads with flags 0
+      (FUN_001ED2F0 → FUN_001ED248 → FUN_001EBB28(…, 0, 0x112)), so its packets end with MSCAL 0, not 0x0E (flag
+      bit 0x10; the resident immediate-mode overlay, descriptor 0x61C2B8 = program 18 at 0 + program 20 at 0x3E8,
+      traps there: T-bit stubs with TE1 set, "TRAP … wrong ucode overlay?"); program 18's lit path (0x27D) gives
+      colour = min(mem 31 + Σ max(n · −dir, 0) · mem 28..30, 1) × mem 42, mem 42 = the default material
+      FUN_00527960 (1, 1, 1, 1) (the `.mod`'s ambient / diffuse are read and dropped), each dot × the model matrix's
+      `Scale`; the lights are the HUD reset FUN_0052F678's (light 0 white along (0.5, −0.707, 0.5), light 2 black)
+      plus the arrow's light 1 and ambient. The port draws the arrow rig-lit with that rig (`hud::arrow_rig`,
+      `Frame::overlay_rig`): the one-player tunes (ambient 1) give the texture × 1 exactly. The glow
       quad is settled (2026-12-07): `hud_glow` is on no part of the disc (no `texture/hud_glow.tex` in ASSETS.DAT, no
       texture object of that name in any extracted pack), so FUN_00521ED0 returns the missing sentinel DAT_006F4864
       and FUN_0029C2D0 skips the quad, as the port does. The HUD visibility gate is settled

@@ -41,11 +41,14 @@ pub struct Frame {
     /// The overlay models' projection × view (a HUD element drawn over the frame with its own viewport, e.g. the
     /// 3D arrow, hud.md "3D arrow"): drawn after the scene into a cleared depth buffer. None: not drawn.
     pub overlay_view_proj: Option<Mat4>,
+    /// The overlay pass's light rig, in `car_rig`'s layout, for its rig-lit materials (the 3D arrow: the HUD's
+    /// immediate-mode lights through VU program 18, hud.md "3D arrow"). None: no rig.
+    pub overlay_rig: Option<([[f32; 3]; 3], [[f32; 3]; 3], [f32; 3])>,
 }
 
 impl Frame {
     pub fn new(view_proj: Mat4, sky_view_proj: Mat4, camera_pos: glam::Vec3) -> Frame {
-        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [0.0; 16], overlay_view_proj: None }
+        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [0.0; 16], overlay_view_proj: None, overlay_rig: None }
     }
 }
 
@@ -1036,20 +1039,14 @@ impl Renderer {
             fog: [frame.fog_start, frame.fog_end, frame.fog_max, (frame.fog_max > 0.0) as u32 as f32],
             color_filter: frame.color_filter,
             time: [frame.time, self.ps2_mips as u32 as f32, 0.0, 0.0],
-            car_rig: match frame.car_rig {
-                Some((d, c, a)) => {
-                    let v = |x: [f32; 3]| [x[0], x[1], x[2], 0.0];
-                    [v(d[0]), v(d[1]), v(d[2]), v(c[0]), v(c[1]), v(c[2]), v(a), [1.0, 0.0, 0.0, 0.0]]
-                }
-                None => [[0.0; 4]; 8],
-            },
+            car_rig: rig_rows(frame.car_rig),
             car_dent: [0, 1, 2, 3].map(|r| [frame.car_dent[r * 4], frame.car_dent[r * 4 + 1], frame.car_dent[r * 4 + 2], frame.car_dent[r * 4 + 3]]),
         };
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
         let overlay = frame.overlay_view_proj.filter(|_| self.models.iter().any(|m| m.visible && m.overlay));
         if let Some(vp) = overlay {
-            // No fog, no rig: the overlay models are drawn as their materials say.
-            let u = FrameUniform { view_proj: vp.to_cols_array(), fog: [0.0, 1.0, 0.0, 0.0], car_rig: [[0.0; 4]; 8], ..uniform };
+            // No fog; the overlay's own rig (or none): the overlay models are drawn as their materials say.
+            let u = FrameUniform { view_proj: vp.to_cols_array(), fog: [0.0, 1.0, 0.0, 0.0], car_rig: rig_rows(frame.overlay_rig), ..uniform };
             queue.write_buffer(&self.overlay_buffer, 0, bytemuck::bytes_of(&u));
         }
         // Split views: the game clears only each view's own rectangle with its clear colour (FUN_005116C0 →
@@ -1354,6 +1351,17 @@ pub type UiLayers<'a> = (&'a [ui::Sprite], &'a [ui::UiTriangles], &'a [ui::Sprit
 /// bottom). None for a player the layout has no viewport for (FUN_00515408 leaves its camera unbound). Each
 /// viewport's aspect is the display's scaled by its width / height (FUN_00530F30: DAT_0061C318 · w / h), so the
 /// vertical FOV is kept.
+/// A light rig as the frame uniform's rows: directions 0..2, colours 3..5, ambient 6, row 7.x = 1 when set.
+fn rig_rows(rig: Option<([[f32; 3]; 3], [[f32; 3]; 3], [f32; 3])>) -> [[f32; 4]; 8] {
+    match rig {
+        Some((d, c, a)) => {
+            let v = |x: [f32; 3]| [x[0], x[1], x[2], 0.0];
+            [v(d[0]), v(d[1]), v(d[2]), v(c[0]), v(c[1]), v(c[2]), v(a), [1.0, 0.0, 0.0, 0.0]]
+        }
+        None => [[0.0; 4]; 8],
+    }
+}
+
 pub fn split_viewport(mode: u32, player: u32) -> Option<[f32; 4]> {
     match (mode, player) {
         (0, 0) => Some([0.0, 0.0, 1.0, 1.0]),

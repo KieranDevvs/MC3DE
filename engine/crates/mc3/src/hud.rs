@@ -2268,9 +2268,45 @@ pub fn arrow_matrix(cam: (glam::Vec3, glam::Vec3, glam::Vec3, glam::Vec3), tune:
     glam::Mat4::from_cols((xr * tune.scale).extend(0.0), (yr * tune.scale).extend(0.0), (zr * tune.scale).extend(0.0), p.extend(1.0))
 }
 
+/// The arrow's lights (hud.md "3D arrow" lighting): its `.mod` packets run VU program 18's lit path (MSCAL 0, batch
+/// with normals and the draw-state lighting bit 4 → 0x27D): colour = min(mem 31 + Σ_k max(n · −dir_k, 0) · mem 28+k,
+/// 1) × mem 42 (the default material, 1), alpha 1, the texture modulated by it; the light directions reach object
+/// space through the model matrix (mem 12..14) with its `Scale`, so each dot carries the scale. The lights are the
+/// HUD's immediate state: the reset FUN_0052F678 (from the HUD manager draw) leaves light 0 white (the 0x6F6120
+/// default, FUN_0052DF48) along (0.49999, −0.70711, 0.49999) and light 2 black; the arrow sets light 1 to
+/// `Light1Diffuse` along the normalised `Light1Dir` and the ambient to FUN_0052F890(`AmbientLight` × 255 truncated) /
+/// 255. Returned as the renderer's rig (light → object directions, colours pre-multiplied by `Scale`, ambient).
+pub fn arrow_rig(tune: &ArrowTune) -> ([[f32; 3]; 3], [[f32; 3]; 3], [f32; 3]) {
+    let half = f32::from_bits(0x3EFF_FEBD);
+    let light0 = [half, f32::from_bits(0xBF35_0481), half];
+    let d = glam::Vec3::from(tune.light_dir);
+    let len2 = d.length_squared();
+    let light1 = if len2 > 0.0 { d * (1.0 / len2.sqrt()) } else { glam::Vec3::ZERO };
+    let s = tune.scale;
+    let [r, g, b, _] = tune.diffuse;
+    let ambient = tune.ambient.map(|a| ((a * 255.0) as i32 & 0xFF) as f32 * 0.003_921_569);
+    ([light0, light1.to_array(), [0.0, -1.0, 0.0]], [[s; 3], [r * s, g * s, b * s], [0.0; 3]], ambient)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_arrow_is_lit_by_the_hud_lights_through_its_scale() {
+        // arrow_classic_1_player_0: ambient 1 saturates the clamp (texture × 1).
+        let one = ArrowTune { offset: (0.829, 0.125), scale: 0.06175, ambient: [1.0; 3], diffuse: [1.0; 4], light_dir: [1.0; 3], glow_zoom: 1.0, glow_pos: (0.0, 0.0) };
+        let (d, c, a) = arrow_rig(&one);
+        assert_eq!(a, [1.0; 3]);
+        assert!((d[1][0] - 0.57735).abs() < 1e-5 && (d[0][1] + 0.7071).abs() < 1e-6);
+        assert_eq!(c[0], [0.06175; 3]);
+        assert_eq!(c[2], [0.0; 3]);
+        // The split-screen tunes: ambient 0.5 → 127 / 255, the lights only add Scale × the dots.
+        let two = ArrowTune { ambient: [0.5; 3], scale: 0.08, ..one };
+        let (_, c, a) = arrow_rig(&two);
+        assert!((a[0] - 127.0 / 255.0).abs() < 1e-6);
+        assert!((c[1][0] - 0.08).abs() < 1e-7);
+    }
 
     #[test]
     fn frame_rect_keeps_four_three() {
