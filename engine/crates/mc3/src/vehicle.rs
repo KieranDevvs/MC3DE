@@ -242,6 +242,8 @@ pub fn ground_aligned(heading: f32, up: Option<Vec3>) -> Quat {
 
 pub struct Car {
     pub chassis: RigidBodyHandle,
+    /// The `ontheroad` cheat (cheats.rs): contacts do no damage.
+    pub no_damage: bool,
     controller: DynamicRayCastVehicleController,
     wheels: Vec<WheelVisual>,
     /// Rest transforms of the car scene's instances (car space).
@@ -571,6 +573,7 @@ impl Car {
             let controller = DynamicRayCastVehicleController::new(chassis);
             return Ok(Car {
                 chassis,
+                no_damage: false,
                 controller,
                 wheels,
                 rest: scene.instances.iter().map(|i| i.transform).collect(),
@@ -642,6 +645,7 @@ impl Car {
 
         Ok(Car {
             chassis,
+            no_damage: false,
             controller,
             wheels,
             rest: scene.instances.iter().map(|i| i.transform).collect(),
@@ -1515,6 +1519,11 @@ impl Car {
     }
 
     pub fn collide(&mut self, world: &World, v_car: Vec3) {
+        // The `ontheroad` cheat (DAT_0061624D): the contact callback FUN_002D2CC8 returns before the damage response
+        // FUN_002D41E8 and the zone pass (outside network play).
+        if self.no_damage {
+            return;
+        }
         let (Some(health), Some(zones)) = (self.health.as_mut(), self.zones.as_mut()) else { return };
         let bodies = &world.physics.bodies;
         let Some(body) = bodies.get(self.chassis) else { return };

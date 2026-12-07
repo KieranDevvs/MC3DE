@@ -24,6 +24,7 @@
 //! (arrows / Enter, pad d-pad / cross); `--pause` draws it into a --shot.
 
 mod ability;
+mod cheats;
 mod ai_driver;
 mod avoid;
 mod ai_route;
@@ -645,6 +646,8 @@ struct Game {
     scene_dir: std::path::PathBuf,
     tune_dir: Option<String>,
     car_path: Option<String>,
+    /// The cheat globals (G-12, cheats.rs), entered with the console's `cheat <code>`.
+    cheats: cheats::Cheats,
     car_tune: Option<crate::carsim::tune::CarTune>,
     /// The city's trains (F-43), when it has any and their data is exported.
     trains: Option<trains::CityTrains>,
@@ -812,6 +815,7 @@ impl Game {
             scene_dir: std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default(),
             tune_dir: args.tune.clone(),
             car_path: args.car.clone(),
+            cheats: cheats::Cheats::default(),
             car_tune: load_car_tune(args),
             trains: None,
             traffic: None,
@@ -820,7 +824,7 @@ impl Game {
             light_grid: None,
             rig_params: None,
             car_dents: [args.dent.unwrap_or(0.0); 16],
-            ability: args.car.as_deref().and_then(|c| load_ability(args.tune.as_deref(), c)),
+            ability: args.car.as_deref().and_then(|c| load_ability(args.tune.as_deref(), c, &cheats::Cheats::default())),
             time_scale: 1.0,
             hud_color: [1.0; 4],
             car_paint: None,
@@ -4568,6 +4572,31 @@ impl App {
                 }
             }
             Command::Overlay => self.overlay = !self.overlay,
+            Command::Cheat(code) => {
+                let Some(c) = cheats::lookup(&code) else {
+                    self.console.print("no such code");
+                    return;
+                };
+                self.game.cheats.apply(c);
+                self.console.print(format!("cheat: {c:?}"));
+                match c {
+                    // FUN_002D2CC8 reads the flag on every contact.
+                    cheats::Cheat::OnTheRoad => {
+                        if let Some(car) = &mut self.game.car {
+                            car.no_damage = true;
+                        }
+                    }
+                    // The vehicle setup (0x51038C → FUN_0050FC20) picks and loads the ability; the console applies
+                    // it at once by loading it again.
+                    cheats::Cheat::ForceAbility(_) | cheats::Cheat::HyperAgro => {
+                        if let Some(path) = self.game.car_path.clone() {
+                            self.game.ability = load_ability(self.game.tune_dir.as_deref(), &path, &self.game.cheats);
+                        }
+                    }
+                    cheats::Cheat::Money(_) => self.console.print("no profile money yet (S-01)"),
+                    _ => self.console.print("no engine effect yet (cheats.md)"),
+                }
+            }
         }
     }
 }
@@ -4725,14 +4754,21 @@ impl ApplicationHandler for App {
 /// The car's physics tune (`<audio>/vehicles/<vp>.physics.json`, stock set), if exported.
 /// The player's special ability: the vehicle class from `tune/vehicle/vehicle.lst` picks Zone / Agro / Roar (0x51038C)
 /// and its `tune/vehicle/<ability>.specialability`.
-fn load_ability(tune_dir: Option<&str>, car_path: &str) -> Option<ability::Gauge> {
+/// The cheats (FUN_0050FC20): `allin` / `dfens` / `Rjnr` force the kind; `hyperagro` overrides `Force` = (800, 800,
+/// −6000) and `PlayerAccel` = 50 (outside network play, which the port does not have).
+fn load_ability(tune_dir: Option<&str>, car_path: &str, cheats: &cheats::Cheats) -> Option<ability::Gauge> {
     let dir = std::path::Path::new(tune_dir.unwrap_or("../out/assets/tune")).join("vehicle");
     let vp = sound::vp_name(car_path);
     let (class, itz) = ability::vehicle_entry(&mc3_assets::overlay::read_to_string(dir.join("vehicle.lst")).ok()?, &vp)?;
-    let kind = ability::Kind::for_class(class, itz)?;
+    let kind = ability::Kind::for_class(class, itz, cheats.force_ability)?;
     let tune = Tune::load(dir.join(kind.tune_name())).map_err(|e| log::warn!("{}: {e:#}", kind.tune_name())).ok()?;
     log::info!("special ability: {kind:?}");
-    Some(ability::Gauge::new(kind, ability::AbilityTune::from_tune(&tune), true))
+    let mut t = ability::AbilityTune::from_tune(&tune);
+    if cheats.hyper_agro {
+        t.force = Vec3::new(800.0, 800.0, -6000.0);
+        t.player_accel = 50.0;
+    }
+    Some(ability::Gauge::new(kind, t, true))
 }
 
 /// The car's body damage zones: `tune/vehicle/customdata/<vp>/<vp>.damage` (read by the car constructor FUN_002C55A0).

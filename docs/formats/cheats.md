@@ -32,6 +32,18 @@ the input character in that residue class (all codes decode to lower-case letter
 | `rqGvtquE` | `getheadm` | DAT_00619D68 = 3 |
 | `xpxHyH` | `mdktjr` | DAT_0061489E = 1 |
 
+## In the engine
+
+`mc3::cheats` holds the encoding, the sixteen stored strings and the globals. The debug console's `cheat <code>`
+stands in for the options screen; the case of the code counts. The effects the engine has the systems for are
+applied:
+- `ontheroad`: `Car::collide` returns at once.
+- `allin` / `dfens` / `Rjnr`: the ability is reloaded with the forced kind (`Kind::for_class`).
+- `hyperagro`: the ability is reloaded with the Force / PlayerAccel override.
+
+The others set their flag only: the career unlocks, money, the bike fire effect and the novelty heads wait on the
+career (G-04), the profile (S-01) and the riders (F-19).
+
 ## What the globals do
 
 - **DAT_00619B1C / DAT_00619B1D** (`roadtrip`, `crosscountry`, `urbansprawl`): FUN_004D43B0 returns "available" at
@@ -42,8 +54,13 @@ the input character in that residue class (all codes decode to lower-case letter
   `PlayerAccel` = 50 unless DAT_00619B00 = 2 (abilities.md).
 - **DAT_00619ACC** (`allin` 0, `dfens` 1, `Rjnr` 2; default −1): forces every car's special ability to Zone, Agro or
   Roar (abilities.md "Which ability a car gets").
-- **DAT_0061624D** (`ontheroad`): read once, in FUN_002D2CC8; when set (and not in DAT_00619B00 = 2 with a network
-  session) that function returns before the remainder that follows its force computation. Not identified further.
+- **DAT_0061624D** (`ontheroad`): **no damage** (identified 2026-12-07). It is read once, in FUN_002D2CC8, the
+  vehicle damage object's contact callback (vtable 0x631658 slot +0x0C, damage.md). When it is set (and not in
+  DAT_00619B00 = 2 with a network session, FUN_004B7218), the test at 0x2D3EF4 branches to the exit (0x2D3F2C →
+  0x2D41A0). That comes after the contact's particles (FUN_001D5410), impact / scrape sounds (FUN_002D1860) and pad
+  effects (FUN_0045A9D8 / FUN_0045AB80), but before the damage response
+  FUN_002D41E8 (the impact, wreck and their pad effects) and the zone pass at 0x2D3F38.. (dents, the paint scratches
+  FUN_002C7958 over customisation +0x1830). So the car still sparks and sounds on contact but takes no damage.
 - **+0xAC0** (`rimbuk` −1, `kubmir` +1, clamped 0..100000) on the profile object at DAT_00619E00 +0x0C: the
   player's money. The front-end info panel (0x1AC174) formats it (FUN_003240B0) into the `MyMoney` field right after
   `ClassClubName`; the garage/shop code (0x32D984.., 0x333C30..) reads and writes the same field.

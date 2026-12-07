@@ -125,6 +125,7 @@ shadow reads the pack registry's own values, which are (1, 0, 0, 1) with `isAddi
 white (0x80), that path gives an opaque red shadow under the normal blend, which the game does not show: the colour
 must change on the way (the drop_shadow template names no `ps2microcode`, so the base car renderer draws it, R-13,
 whose colour source is untraced), or the quad is not what that pass draws (F-15). Settling it needs a live read of
-the shadow draw's GS state (PCSX2); until then the engine keeps the quad hidden. (2026-12-06) The names `shadowR..isAdditive` occur twice in the executable (0x64B141.. and 0x65E1BB..,
+the shadow draw's GS state (PCSX2); until then the engine keeps the quad hidden. (A live read could not be made on 2026-12-07: reaching a race needs the
+emulator's menus driven by hand, and desktop control of the portable PCSX2 was not available.) (2026-12-06) The names `shadowR..isAdditive` occur twice in the executable (0x64B141.. and 0x65E1BB..,
 beside `BodyColorA` and the caliper names); only the class constructor FUN_003B8DC8 references them (0x3B8E78 /
 0x3B8EE8, the second copy), so no code sets these parameters by name: the writer goes by index.

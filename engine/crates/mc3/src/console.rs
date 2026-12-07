@@ -14,6 +14,8 @@ pub enum Command {
     MusicNext,
     MusicToggle,
     Overlay,
+    /// A cheat code as typed (case kept: FUN_0034A4B0 compares exactly).
+    Cheat(String),
 }
 
 pub const CITIES: &[&str] = &["atlanta", "detroit", "sd", "tokyo"];
@@ -21,7 +23,7 @@ pub const TIMES: &[&str] = &["dawn", "dusk", "midnight"];
 pub const WEATHERS: &[&str] = &["clear", "cloudy", "rainy"];
 
 pub const HELP: &str = "city <atlanta|detroit|sd|tokyo> [time] [weather]   time <dawn|dusk|midnight>   \
-weather <clear|cloudy|rainy>\ntp <x> <y> <z> [heading]   reset <n>   music next|toggle   overlay   help";
+weather <clear|cloudy|rainy>\ntp <x> <y> <z> [heading]   reset <n>   music next|toggle   overlay   cheat <code>   help";
 
 /// Parses one console line.
 pub fn parse(line: &str) -> Result<Command, String> {
@@ -58,6 +60,7 @@ pub fn parse(line: &str) -> Result<Command, String> {
             Some(other) => Err(format!("music {other}: use next or toggle")),
         },
         "overlay" => Ok(Command::Overlay),
+        "cheat" => line.split_whitespace().nth(1).map(|c| Command::Cheat(c.to_owned())).ok_or_else(|| "cheat needs a code".into()),
         other => Err(format!("unknown command {other} (help)")),
     }
 }
@@ -118,6 +121,7 @@ mod tests {
         assert!(parse("tp 1 2").is_err());
         assert!(parse("tp 1 nan 2").is_err());
         assert!(parse("fly").is_err());
+        assert_eq!(parse("cheat Rjnr"), Ok(Command::Cheat("Rjnr".into())));
     }
 
     #[test]

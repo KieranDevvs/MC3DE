@@ -2062,8 +2062,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       finish, unit-tested only so far, GU-67)
 - [ ] G-12 Cheat codes (partial: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the
       globals they set and most consumers (cheats.md: unlock bypass, ability override and forced ability, bike fire,
-      rider head index, news preview URL); open: the unlock targets, `ontheroad`, the head list order (DAT_006160CC +0x3C), and porting the
-      entry screen and effects)
+      rider head index, news preview URL); `ontheroad` identified (2026-12-07): no damage (the contact callback
+      FUN_002D2CC8 returns before the damage response); ported as `mc3::cheats` with the console's `cheat <code>`
+      (ontheroad, the forced abilities and hyperagro take effect); open: the unlock targets, the head list order
+      (DAT_006160CC +0x3C), the entry screen (front end, U-03) and the effects waiting on career / profile / riders)
 
 ## 12. Garage and customisation (`C`)
 

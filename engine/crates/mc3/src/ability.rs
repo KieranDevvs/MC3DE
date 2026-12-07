@@ -24,8 +24,12 @@ pub enum Kind {
 impl Kind {
     /// The predicates FUN_004B2030 / FUN_004B2080 / FUN_004B20D8 on the vehicle class (hud.md table 0x619A40) and the
     /// `ForceITZ` flag, tried in that order; None for dirtbike 7, atv 8 and copbike 10 without `ForceITZ`.
-    pub fn for_class(class: usize, force_itz: bool) -> Option<Kind> {
-        if force_itz || matches!(class, 0 | 2 | 6) {
+    /// `forced`: the cheat global DAT_00619ACC (`allin` / `dfens` / `Rjnr`), which makes only its own predicate hold, for
+    /// every car.
+    pub fn for_class(class: usize, force_itz: bool, forced: Option<Kind>) -> Option<Kind> {
+        if forced.is_some() {
+            forced
+        } else if force_itz || matches!(class, 0 | 2 | 6) {
             Some(Kind::Zone)
         } else if matches!(class, 1 | 3 | 9) {
             Some(Kind::Agro)
@@ -740,11 +744,14 @@ mod tests {
 
     #[test]
     fn ability_by_class() {
-        assert_eq!(Kind::for_class(2, false), Some(Kind::Zone));
-        assert_eq!(Kind::for_class(3, true), Some(Kind::Zone));
-        assert_eq!(Kind::for_class(3, false), Some(Kind::Agro));
-        assert_eq!(Kind::for_class(4, false), Some(Kind::Roar));
-        assert_eq!(Kind::for_class(7, false), None);
+        assert_eq!(Kind::for_class(2, false, None), Some(Kind::Zone));
+        assert_eq!(Kind::for_class(3, true, None), Some(Kind::Zone));
+        assert_eq!(Kind::for_class(3, false, None), Some(Kind::Agro));
+        assert_eq!(Kind::for_class(4, false, None), Some(Kind::Roar));
+        assert_eq!(Kind::for_class(7, false, None), None);
+        // The `dfens` cheat: Agro for every car, even a dirtbike or a ForceITZ car.
+        assert_eq!(Kind::for_class(7, false, Some(Kind::Agro)), Some(Kind::Agro));
+        assert_eq!(Kind::for_class(3, true, Some(Kind::Roar)), Some(Kind::Roar));
     }
 
     #[test]
