@@ -1712,7 +1712,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       generic-rule and task registries, `IsUnlocked` and its condition tests over a fresh profile, and FUN_002DF9A0's
       player / AI branches from it (`career::player_locks` / `ai_locks`); progress.md; task conditions GU-83; also
       ported: the cruise time-of-day / weather advance, `career::Conditions`, the prize money, `career::Rewards`, and
-      Next Race's availability FUN_004D43B0, `career::race_available`, over a fresh profile; the statistics recorder DAT_00619DF8, `stats`, with `gAGH` and `gHTR` recorded)
+      Next Race's availability FUN_004D43B0, `career::race_available`, over a fresh profile; the statistics recorder DAT_00619DF8, `stats`, with `gAGH` and `gHTR` recorded; the Tournament task's
+      scripts, sequence, scoring, win test, prize and events, `tasks` (progress.md "Tournament task"), not yet run
+      by a career flow)
 - [ ] X-14 Garage/customisation logic and pricing
 - [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted) (started 2026-12-06: the packs are loaded in place
       and fixed up by FUN_0020B840 / FUN_0020B860, the player's code at about 0x205000..0x214000; object model in

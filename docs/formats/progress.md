@@ -189,6 +189,43 @@ Files on the disc: 47 `movie.*` (unlock announcements, tutorials, side-quest ope
 `tokyotournament.*` files use the Tournament keys, and FUN_004A9A40 is the only code that reads them
 (`NameShort`, `PerformanceGroup`, `Points` are referenced nowhere else), so both task types go through it.
 
+## Tournament task (vtable 0x6338E8, constructor FUN_004A7008; ported, `tasks`)
+
+The `Tournament` and `TokyoTournament` tasks share one class. Methods: vt+0x14 FUN_004A7380 (open: the sequence's
+races registered with the knowledge base), vt+0x1C FUN_004A7400 (activate: in cruise, a start marker at the first
+race's start when the player's car matches `PerformanceGroup` / `VehicleClass` (4 / 11 = any); in the race, +0x45 =
+the racers past the player's, the opponents' names on their racers, their counted flags cleared), vt+0x24
+FUN_004A7B60 (update), vt+0x28 FUN_004A84D0 (draw the marker), vt+0x2C FUN_004A87E8 (next step), vt+0x30
+FUN_004A8948 (events), vt+0x38 FUN_004A8AC0 (movie done), vt+0x40 / +0x44 FUN_004A8BD8 / FUN_004A8C50 (profile
+load / save: `HasBeenAnnounced`, `AlreadyWon`), vt+0x48 FUN_004A9A40 (the script body).
+
+- **Sequence.** +0xE0 indexes `MovieRaceSequence`. FUN_004A8E60 steps past `Tutorial/Ttourna` while the knowledge
+  base's +0xC90 is set and `Tutorial/Tautocro` while +0xC8F is (strcmp); FUN_004A8AC0 sets the flag of the movie
+  just shown, steps on and skips again. FUN_004A8D70 resets: the index to the first race, the player's points +0xDC
+  and flag +0xD9, the prize-paid flag +0x38, every opponent's points and flag; FUN_004A8D30 reopens the races
+  (FUN_004A9348), resets, sets the index to 0, skips, and clears the started flag +0xE4.
+- **Scoring.** `Points[n]` is the score for place n + 1. During the race (FUN_004A9420, from vt+0x24) each racer
+  that has finished (racer +0) scores for its place (+0x10) once. When the race is over (FUN_004A9570) a player not
+  yet counted takes the next place to give (FUN_004A96C0: 1 + the racers counted) and each opponent not counted
+  scores `Points[p + (p < q) − 1]` for its race position p, q being the player's position, or 1 when the player
+  had finished: an unfinished opponent ahead of an unfinished player scores one place lower.
+- **Result.** FUN_004A97B0(strict) tests the index past (or at) the last race. Won (FUN_004A9710): past the last
+  race and no opponent with more points (a tie is the player's). The standing (FUN_004A9828) is 1 + the opponents
+  with more points. With `Prize` > 0, once past the last race, FUN_004A9908 pays FUN_004CE920(Prize, standing,
+  racers + 1) (`Rewards::for_rank`) truncated into the money +0xAC0, records `k$CE` (mode 0, the amount) and keeps
+  it for the results screen (FUN_004CF0C8 / D8 / A0). The results screen also records `kTOU` (mode 2: the count of
+  done `Tournament` plus `TokyoTournament` tasks, FUN_004D3E08).
+- **Next step** (FUN_004A87E8). Inactive or not started: reset. After a race (the entry before the index), the
+  rest is scored and the race's record reopened (FUN_004A9020). A remaining entry is run (a race: FUN_004C03B0 with
+  its record and the racer count DAT_00619B14 +0x40 = the opponent count; a movie: FUN_004C0540). Past the end:
+  won → `EndingMovieIfWon`, or with none FUN_004A8CC0 (the races closed, the task left and retired, FUN_004D16D0);
+  lost → `EndingMovieIfLost`, or with none FUN_004A8DF8 (the task left and reset).
+- **Events** (FUN_004A8948, only on the active task): 0 / 1 a step done (index + 1 and the tutorial skip; 1 also
+  sets the cruise conditions' trigger, FUN_004C14E8 on knowledge base +0x28); 3 retry (the series reset to its
+  first race and that step started, FUN_004AD098: state 4 with the race, or 5 with a movie); 4 quit
+  (FUN_004A8DF8); 5 the ending done (the task left; won → retired, else reset); 6 the task left and reset; 2 and
+  any other number hang the game.
+
 ## Career tunes (F-73)
 
 All `type: a` tunes (tune.md); fields with their registration function and offsets.
@@ -256,5 +293,5 @@ All `type: a` tunes (tune.md); fields with their registration function and offse
 
 ## Open
 
-The remaining files (career flow, tasks, rewards, rubber-banding, dynamic difficulty, side quests, unlock rules)
-and the event numbering of FUN_004A8948 (F-73, F-74, X-13).
+The career flow (the knowledge base's race records and flow states, the task scheduler FUN_004D3xxx and the other
+task classes' logic), dynamic difficulty and side quests (X-13).

@@ -56,6 +56,8 @@ mod debris;
 mod settings;
 mod spline;
 mod stats;
+#[allow(dead_code)] // The career flow that runs the tasks waits for the front end (X-13 / X-15).
+mod tasks;
 mod strings;
 mod controlmap;
 mod engine_sound;

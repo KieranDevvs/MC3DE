@@ -146,7 +146,7 @@ impl Tables {
 }
 
 /// `atoi` (FUN_004318C8): leading blanks, an optional sign, digits; 0 when none.
-fn atoi(s: &str) -> i32 {
+pub fn atoi(s: &str) -> i32 {
     let t = s.trim_start();
     let (neg, t) = match t.as_bytes().first() {
         Some(b'-') => (true, &t[1..]),
