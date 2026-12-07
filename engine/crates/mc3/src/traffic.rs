@@ -91,6 +91,23 @@ pub struct TrafficModel {
     /// Pool size (density column 1) and the first slot of the pool.
     size: usize,
     first_slot: usize,
+    /// The model's instances once (the scene holds one copy per car).
+    template: Vec<mc3_assets::Instance>,
+    /// The scripted cars drawn with this model (indices into `CityTraffic::scripted`), after the pool's slots.
+    scripted: Vec<usize>,
+}
+
+/// A race's controlled ambient that stays where it is (race.md "Controlled ambients"; slot state 9): a car of the
+/// manager's second array (FUN_00219A38), ticked by the same scheduler with its own cursors (FUN_0021C240's second
+/// call: manager +0x94 / +0x98).
+#[derive(Clone, Debug)]
+struct Scripted {
+    car: Car,
+    /// `Wrecked`: the slot reset disabled the car (FUN_0022A838: speed 0, +0x157 = 127), so its stopped update
+    /// FUN_00226EE0 runs the hazards (FUN_00226BD0).
+    wrecked: bool,
+    /// `Parked` (record +0x82): FUN_0022AEC8 skips its tail lights.
+    parked: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -218,13 +235,61 @@ pub struct CityTraffic {
     /// FUN_0021D268's cursor (manager +0xAC) and the lane-change count (+0x110).
     lane_cursor: usize,
     lane_changes: usize,
+    city: String,
+    /// The race's standing controlled ambients and the scheduler's cursors for them.
+    scripted: Vec<Scripted>,
+    scripted_cursors: [usize; 2],
+}
+
+impl TrafficModel {
+    /// `<data>/<va>.glb` with its bound (`vehicle/<va>/bound/*.bnd`), skeleton and `.vehicle` tune, sized as the pool
+    /// set-up FUN_0021F988 does; no instances yet. None when the model was not exported.
+    fn load(assets: &Path, data: &Path, name: &str, packed: &[mc3_assets::traffic::PackedPool]) -> anyhow::Result<Option<TrafficModel>> {
+        use anyhow::Context;
+        let glb = data.join(format!("{name}.glb"));
+        let Ok(mut scene) = mc3_assets::Scene::load(&glb) else {
+            log::warn!("traffic: no model {}", glb.display());
+            return Ok(None);
+        };
+        // The bound file is named by the model's `.type` (`bound.bnd`, `root_bound_bound.bnd`, …): the folder's
+        // first `.bnd`.
+        let dir = assets.join("vehicle").join(name).join("bound");
+        let bnd = std::fs::read_dir(&dir)
+            .with_context(|| format!("reading {}", dir.display()))?
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| p.extension().is_some_and(|x| x == "bnd"))
+            .with_context(|| format!("no .bnd in {}", dir.display()))?;
+        let text = mc3_assets::overlay::read_to_string(&bnd).with_context(|| format!("reading {}", bnd.display()))?;
+        let (lo, hi) = mc3_assets::train::bound_box(&text).context("bound without vertices")?;
+        // +0x298: the packed pool's (the run-time value, every pool has one); without the pack, −z of the skeleton's
+        // `whl_l0` as the set-up FUN_0021F888 computes it (0 when the model has no such bone; only the 18-wheelers
+        // and the cement truck have one, GU-38).
+        let skel = assets.join("vehicle").join(name).join(format!("{name}.skel"));
+        let packed_pool = packed.iter().find(|p| p.name.eq_ignore_ascii_case(name));
+        let axle = match packed_pool {
+            Some(p) => p.axle,
+            None => mc3_assets::overlay::read_to_string(&skel).ok().and_then(|t| bone_offset(&t, "whl_l0")).map_or(0.0, |o| -o.z),
+        };
+        // The packed pool's SpeedCoeff (+0x8C, the value the game runs with; Tokyo's va_bus_t has no .vehicle file
+        // but its pool holds 1.0), else the tune file's.
+        let tune = assets.join("tune").join("traffic").join(format!("{name}.vehicle"));
+        let speed_coeff = packed_pool.map(|p| p.speed_coeff).or_else(|| {
+            mc3_assets::overlay::read(&tune).ok().and_then(|t| VehicleTune::parse(&String::from_utf8_lossy(&t)).ok()).map(|t| t.speed_coeff)
+        });
+        let Some(speed_coeff) = speed_coeff else { anyhow::bail!("{name}: no packed pool and no tune") };
+        let base: Vec<Mat4> = scene.instances.iter().map(|i| i.transform).collect();
+        let template = std::mem::take(&mut scene.instances);
+        let (half_length, half_width) = ((hi.z - lo.z) * 0.5, (hi.x - lo.x) * 0.5);
+        let radius = (half_length * half_length + half_width * half_width).sqrt();
+        Ok(Some(TrafficModel { name: name.to_owned(), scene, base, template, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size: 0, first_slot: 0, scripted: Vec::new() }))
+    }
 }
 
 impl CityTraffic {
     /// Loads `<assets>/city/<city>/<city>_city.aib`, `<assets>/tune/traffic/<city>/<city>_<time>.density`, each
     /// pooled vehicle's `<data>/<va>.glb`, bound and `.vehicle` tune. None when the city has no density file.
     pub fn load(assets: &Path, data: &Path, city: &str, time: &str) -> anyhow::Result<Option<CityTraffic>> {
-        use anyhow::Context;
         let density_path = assets.join("tune").join("traffic").join(city).join(format!("{city}_{time}.density"));
         if !density_path.exists() {
             return Ok(None);
@@ -247,50 +312,15 @@ impl CityTraffic {
         let mut models = Vec::new();
         let mut cars = Vec::new();
         for row in density.vehicles.iter().filter(|v| v.pool_size > 0) {
-            let glb = data.join(format!("{}.glb", row.name));
-            let Ok(mut scene) = mc3_assets::Scene::load(&glb) else {
-                log::warn!("traffic: no model {}", glb.display());
-                continue;
-            };
-            // The bound file is named by the model's `.type` (`bound.bnd`, `root_bound_bound.bnd`, …): the folder's
-            // first `.bnd`.
-            let dir = assets.join("vehicle").join(&row.name).join("bound");
-            let bnd = std::fs::read_dir(&dir)
-                .with_context(|| format!("reading {}", dir.display()))?
-                .flatten()
-                .map(|e| e.path())
-                .find(|p| p.extension().is_some_and(|x| x == "bnd"))
-                .with_context(|| format!("no .bnd in {}", dir.display()))?;
-            let text = mc3_assets::overlay::read_to_string(&bnd).with_context(|| format!("reading {}", bnd.display()))?;
-            let (lo, hi) = mc3_assets::train::bound_box(&text).context("bound without vertices")?;
-            // +0x298: −z of the skeleton's `whl_l0` bone (FUN_0021F888 finds it by exact name; only the 18-wheelers
-            // and the cement truck have one, GU-38).
-            let skel = assets.join("vehicle").join(&row.name).join(format!("{}.skel", row.name));
-            // The packed pool's +0x298 (the run-time value, every pool has one); without the pack, −z of the skeleton's
-            // `whl_l0` as the set-up FUN_0021F888 computes it (0 when the model has no such bone).
-            let packed_pool = packed.iter().find(|p| p.name.eq_ignore_ascii_case(&row.name));
-            let axle = match packed_pool {
-                Some(p) => p.axle,
-                None => mc3_assets::overlay::read_to_string(&skel).ok().and_then(|t| bone_offset(&t, "whl_l0")).map_or(0.0, |o| -o.z),
-            };
-            // The packed pool's SpeedCoeff (+0x8C, the value the game runs with; Tokyo's va_bus_t has no .vehicle file
-            // but its pool holds 1.0), else the tune file's.
-            let tune = assets.join("tune").join("traffic").join(format!("{}.vehicle", row.name));
-            let speed_coeff = packed_pool.map(|p| p.speed_coeff).or_else(|| {
-                mc3_assets::overlay::read(&tune).ok().and_then(|t| VehicleTune::parse(&String::from_utf8_lossy(&t)).ok()).map(|t| t.speed_coeff)
-            });
-            let Some(speed_coeff) = speed_coeff else { anyhow::bail!("{}: no packed pool and no tune", row.name) };
+            let Some(mut m) = TrafficModel::load(assets, data, &row.name, &packed)? else { continue };
             let size = row.pool_size as usize;
-            let base: Vec<Mat4> = scene.instances.iter().map(|i| i.transform).collect();
-            let one = std::mem::take(&mut scene.instances);
-            scene.instances = (0..size).flat_map(|_| one.iter().cloned()).collect();
-            let first_slot = cars.len();
+            m.scene.instances = (0..size).flat_map(|_| m.template.iter().cloned()).collect();
+            m.size = size;
+            m.first_slot = cars.len();
             let pool = models.len();
             // The slot constructor (FUN_002234A8) draws +0xC8 once per slot.
             cars.extend((0..size).map(|_| Car { pool, offset: rand.next01(), ..Default::default() }));
-            let (half_length, half_width) = ((hi.z - lo.z) * 0.5, (hi.x - lo.x) * 0.5);
-            let radius = (half_length * half_length + half_width * half_width).sqrt();
-            models.push(TrafficModel { name: row.name.clone(), scene, base, id: None, front: -lo.z, radius, axle, half_width, half_length, speed_coeff, size, first_slot });
+            models.push(m);
         }
         let edge_occupied = vec![0; graph.edges.len()];
         let road_occupied = vec![0.0; graph.roads.len()];
@@ -302,7 +332,7 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, on_highway: false, list_accum: 0.0, walk_cursor: 0, walk_pass: 0 }))
+        Ok(Some(CityTraffic { road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, on_highway: false, list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], city: city.to_owned() }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
@@ -331,6 +361,85 @@ impl CityTraffic {
             self.spawn(view, focus, player);
             self.lane_decisions();
             self.update_cars(view, focus);
+            self.update_scripted(view);
+        }
+    }
+
+    /// Adds a race's controlled ambients (FUN_0021A678 at the race start). Only those that stay where they are
+    /// (FUN_00230268: `Parked`, `Wrecked`, `OnFire` or the hold flag; slot state 9) are placed, at the slot reset's
+    /// pose (FUN_00230440 → FUN_00223F08: the record's point and direction, the car at point − direction · pool
+    /// +0x298, FUN_00224418); the driving ones (state 7) wait on the scripted path driver (GU-72). Call before the
+    /// models are uploaded: each car adds one copy of its model's instances.
+    pub fn add_scripted(&mut self, assets: &Path, data: &Path, ambients: &[mc3_assets::race::ControlledAmbient]) -> anyhow::Result<()> {
+        let packed = mc3_assets::overlay::read(assets.join("resources").join("city").join(format!("{}_traffic.pck", self.city)))
+            .ok()
+            .and_then(|b| mc3_assets::traffic::packed_pools(&b).ok())
+            .unwrap_or_default();
+        for a in ambients.iter().filter(|a| a.stays_still()) {
+            let pool = match self.models.iter().position(|m| m.name.eq_ignore_ascii_case(&a.vehicle)) {
+                Some(p) => p,
+                None => {
+                    let Some(mut m) = TrafficModel::load(assets, data, &a.vehicle, &packed)? else { continue };
+                    m.first_slot = self.cars.len();
+                    self.models.push(m);
+                    self.models.len() - 1
+                }
+            };
+            let m = &mut self.models[pool];
+            let heading = a.direction.try_normalize().unwrap_or(Vec3::Z);
+            let car = Car { active: true, pool, position: a.position - heading * m.axle, heading, ..Default::default() };
+            m.scripted.push(self.scripted.len());
+            let copy = m.template.clone();
+            m.scene.instances.extend(copy);
+            self.scripted.push(Scripted { car, wrecked: a.wrecked, parked: a.parked });
+        }
+        log::info!("race: {} standing controlled ambients of {}", self.scripted.len(), ambients.len());
+        Ok(())
+    }
+
+    /// FUN_0022EBA0 over the scripted array: level 0–1 cars every frame, level 2 and levels 3–4 in round-robin groups
+    /// of at most n and n / 2 cars. A standing car's tick (FUN_0022E8F0 → FUN_00226EE0, speed below 0.1) keeps bit 0
+    /// of +0x152 and, when wrecked and its level is below 4, sets bits 1 and 2 and toggles bit 0 each time the blink
+    /// counter +0x153, advanced by (int)(dt · 750), wraps (FUN_00226BD0); then the level is re-measured (FUN_00224358).
+    fn update_scripted(&mut self, view: Vec3) {
+        let n = self.scripted.len();
+        if n == 0 {
+            return;
+        }
+        let clock = self.clock;
+        let tick = |s: &mut Scripted| {
+            let dt = (clock - s.car.last).max(STEP);
+            s.car.last = clock;
+            s.car.signal &= 1;
+            if s.wrecked && s.car.level < 4 {
+                s.car.signal |= 6;
+                let k = s.car.blink as i32 + (dt * 750.0) as i32;
+                s.car.blink = k as u8;
+                if 0xFF < k {
+                    s.car.signal ^= 1;
+                }
+            }
+            let p = s.car.position;
+            let d2 = (p.x - view.x).powi(2) + (p.z - view.z).powi(2);
+            s.car.level = LEVEL_BANDS.iter().take_while(|&&b| b <= d2).count() as u8;
+        };
+        for s in self.scripted.iter_mut().filter(|s| s.car.level < 2) {
+            tick(s);
+        }
+        for (g, wanted, limit) in [(0usize, 2u8..=2u8, n), (1usize, 3u8..=4u8, n / 2)] {
+            let (mut done, mut visited) = (0, 0);
+            let mut k = self.scripted_cursors[g] % n;
+            let mut last = k;
+            while visited < n && done < limit {
+                if wanted.contains(&self.scripted[k].car.level) {
+                    tick(&mut self.scripted[k]);
+                    done += 1;
+                    last = k;
+                }
+                k = (k + 1) % n;
+                visited += 1;
+            }
+            self.scripted_cursors[g] = (last + 1) % n;
         }
     }
 
@@ -976,9 +1085,13 @@ impl CityTraffic {
         }
     }
 
-    /// The active cars' lamps: (model, world matrix, +0x152 bits, +0x17A tint).
-    pub fn lamp_cars(&self) -> Vec<(usize, Mat4, u8, u8)> {
-        self.cars.iter().filter(|c| c.active).map(|c| (c.pool, basis(c.heading, c.position), c.signal, c.tint)).collect()
+    /// The active cars' lamps: (model, world matrix, +0x152 bits, +0x17A tint, tail lights drawn): the pooled cars,
+    /// then the scripted ones (a `Parked` record's car has no tail lights: FUN_0022AEC8's car +0xB4 → +4 → +0x82
+    /// test; tint 0 from the slot constructor FUN_002234A8).
+    pub fn lamp_cars(&self) -> Vec<(usize, Mat4, u8, u8, bool)> {
+        let pooled = self.cars.iter().filter(|c| c.active).map(|c| (c.pool, basis(c.heading, c.position), c.signal, c.tint, true));
+        let scripted = self.scripted.iter().map(|s| (s.car.pool, basis(s.car.heading, s.car.position), s.car.signal, s.car.tint, !s.parked));
+        pooled.chain(scripted).collect()
     }
 
     /// FUN_00226730: the look-ahead point s = max(5, 0.625 v) ahead. Within the edge it is the curve point plus s along
@@ -1128,6 +1241,7 @@ impl CityTraffic {
         self.cars
             .iter()
             .filter(|c| c.active)
+            .chain(self.scripted.iter().map(|s| &s.car))
             .map(|c| {
                 let m = &self.models[c.pool];
                 let ob = PlayerObstacle { position: c.position, forward: c.heading, half_width: m.half_width, half_length: m.half_length, radius: m.radius };
@@ -1144,8 +1258,9 @@ impl CityTraffic {
     pub fn instance_transforms(&self, model: usize) -> Vec<Mat4> {
         let m = &self.models[model];
         (m.first_slot..m.first_slot + m.size)
-            .flat_map(|i| {
-                let c = &self.cars[i];
+            .map(|i| &self.cars[i])
+            .chain(m.scripted.iter().map(|&k| &self.scripted[k].car))
+            .flat_map(|c| {
                 let world = if c.active { basis(c.heading, c.position) } else { Mat4::ZERO };
                 m.base.iter().map(move |b| if c.active { world * *b } else { Mat4::ZERO })
             })

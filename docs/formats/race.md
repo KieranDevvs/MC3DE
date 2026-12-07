@@ -611,8 +611,14 @@ name, FUN_00224230, car +0xB4 = the slot, +0xD0 = 1). The slot reset FUN_0023044
 the record), enters state 1 and, for `Wrecked`, disables it (FUN_0022A838: speed +0xEC = 0, +0x157 = 127, so
 FUN_00226BD0 turns its hazards on). The state machine FUN_00230330: 1 → 2 (wait, +0x7D) or 3; 3 → 4 (two or more
 nodes) or 6; 6 → 9 when the car stays still (FUN_00230268: +0x7C, `Wrecked`, `Parked` or `OnFire`), else car +0xD0
-= 0 and 7 (drive); 7 → 8 (FUN_00230570). Read by `mc3_assets::race::ControlledAmbient`; the engine does not spawn
-them yet (AI-02).
+= 0 and 7 (drive); 7 → 8 (FUN_00230570). Read by `mc3_assets::race::ControlledAmbient`.
+
+The scripted cars live in the manager's second car array and are ticked by the traffic scheduler FUN_0022EBA0 like
+the pooled ones (FUN_0021C240's second call, cursors manager +0x94 / +0x98): levels 0–1 every frame, level 2 and
+levels 3–4 in round-robin groups. A standing wrecked car's tick (FUN_0022E8F0 → FUN_00226EE0) runs the hazards
+FUN_00226BD0 while its level is below 4. The engine places the standing records (`CityTraffic::add_scripted`, GU-72):
+the car at the record's point − direction · pool +0x298 (FUN_00224418), drawn with its pool's model (a model that is
+not one of the variant's pools is loaded for it), with hazards for `Wrecked` and no tail lights for `Parked`.
 
 ## Race props ("bangers") in `.rac`
 

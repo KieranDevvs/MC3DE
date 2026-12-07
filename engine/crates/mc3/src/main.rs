@@ -599,6 +599,8 @@ struct Game {
     cop_wanted: cop::Wanted,
     /// The race's `CopImmune` circles (centre, radius).
     cop_immune: Vec<(Vec3, f32)>,
+    /// The race's controlled ambients (race.md), added to the traffic when it loads.
+    race_ambients: Vec<mc3_assets::race::ControlledAmbient>,
     /// A frenzy race's state (type 18, `frenzy`).
     frenzy: Option<frenzy::Frenzy>,
     /// An autocross race's state (type 21, `autocross`).
@@ -786,6 +788,7 @@ impl Game {
             ai_graph: None,
             cop_wanted: cop::Wanted::default(),
             cop_immune: Vec::new(),
+            race_ambients: Vec::new(),
             frenzy: None,
             autocross: None,
             pre_race_audio: None,
@@ -1018,6 +1021,7 @@ impl Game {
                 Err(e) => log::warn!("cutscene {name}: {e:#}"),
             }
         }
+        game.race_ambients = race.as_ref().map(|r| r.controlled_ambients.clone()).unwrap_or_default();
         if let Some((city, time, weather)) = game.variant.clone() {
             game.trains = game.load_trains(&city);
             game.traffic = game.load_traffic(&city, &time);
@@ -1560,7 +1564,13 @@ impl Game {
     fn load_traffic(&self, city: &str, time: &str) -> Option<traffic::CityTraffic> {
         let assets = std::path::Path::new(self.tune_dir.as_deref()?).parent()?;
         match traffic::CityTraffic::load(assets, &self.scene_dir, city, time) {
-            Ok(t) => t,
+            Ok(Some(mut t)) => {
+                if let Err(e) = t.add_scripted(assets, &self.scene_dir, &self.race_ambients) {
+                    log::warn!("{city}: race controlled ambients: {e:#}");
+                }
+                Some(t)
+            }
+            Ok(None) => None,
             Err(e) => {
                 log::warn!("{city}: no traffic: {e:#}");
                 None
@@ -3041,12 +3051,12 @@ impl Game {
         // occluded; the frustum half of the gate, FUN_0039C5C0, only drops lamps that are off screen anyway).
         if let (Some(lamp), Some(t)) = (self.env.and_then(|e| e.lamps), &self.traffic) {
             let eye = view.inverse().w_axis.truncate();
-            for (pool, world, signal, tint) in t.lamp_cars() {
+            for (pool, world, signal, tint, tail) in t.lamp_cars() {
                 if 500.0 <= world.w_axis.truncate().distance(eye) || t.models.get(pool).is_some_and(|m| self.occluder_view.occluded(world.w_axis.truncate(), m.radius)) {
                     continue;
                 }
                 let Some(lamps) = self.traffic_lamps.get(pool) else { continue };
-                for (mut rec, cut) in lamps.lamps(world, signal, tint, self.clock, &lamp) {
+                for (mut rec, cut) in lamps.lamps(world, signal, tint, self.clock, &lamp, tail) {
                     rec.distance = rec.position.distance(eye);
                     glow::face(&mut rec, eye, cut);
                     let (far, entry) = glow::queue(&rec, 300.0, tan_half);

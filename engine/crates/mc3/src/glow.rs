@@ -404,20 +404,20 @@ mod tests {
             ..Default::default()
         };
         // No flags: tail, head (tint 1) and the two beacons; no indicators.
-        let r = l.lamps(glam::Mat4::IDENTITY, 0, 1, 0.0, &lamp);
+        let r = l.lamps(glam::Mat4::IDENTITY, 0, 1, 0.0, &lamp, true);
         assert_eq!(r.len(), 4);
         let head = r.iter().find(|(x, _)| x.position.z < -2.0).unwrap();
         assert_eq!((head.0.colors[0], head.1), (Vec4::new(0.69, 0.69, 1.0, 1.0), 0.4));
         assert!((head.0.star_size - 0.95 * 0.75).abs() < 1e-6);
         // Braking (bit 3) swaps the tail for the brake values; the blink with bit 2 lights the right indicator.
-        let r = l.lamps(glam::Mat4::IDENTITY, 8 | 1 | 4, 0, 0.0, &lamp);
+        let r = l.lamps(glam::Mat4::IDENTITY, 8 | 1 | 4, 0, 0.0, &lamp, true);
         let tail = r.iter().find(|(x, _)| x.flags == 3 && x.position.z > 3.45).unwrap().0;
         assert_eq!((tail.colors[0], tail.star_size, tail.second), (lamp.amb_brake_star, 0.9, 0.02));
         let ind: Vec<_> = r.iter().filter(|(x, _)| (x.star_size - 0.35).abs() < 1e-6).collect();
         assert_eq!(ind.len(), 1);
         assert!(ind[0].0.position.x > 0.0);
         // The beacons turn by clock·15 plus their base k·π/2.
-        let r = l.lamps(glam::Mat4::IDENTITY, 0, 0, 0.1, &lamp);
+        let r = l.lamps(glam::Mat4::IDENTITY, 0, 0, 0.1, &lamp, true);
         let b1 = r.iter().filter(|(x, _)| x.colors[3] == Vec4::new(0.3, 0.3, 1.0, 1.0)).next().unwrap().0;
         assert!((b1.z_row.x - (std::f32::consts::FRAC_PI_2 + 1.5).sin()).abs() < 1e-5);
     }
@@ -570,8 +570,8 @@ impl TrafficLamps {
     /// - headlights (FUN_00255640): the tint (+0x190 + 16·tint), sizes the ambient head sizes × 0.75, +0xA8 0.04, flags
     ///   7, cut 0.4;
     /// - beacons (FUN_00255458(1.0, …, 1, 3, …)): the light turned by clock · 15 about its y, sizes 1, flags 3.
-    /// All directional.
-    pub fn lamps(&self, car: glam::Mat4, signal: u8, tint: u8, clock: f32, lamp: &LampTune) -> Vec<(Record, f32)> {
+    /// All directional. `tail` false skips the tail / brake lights (a parked controlled ambient).
+    pub fn lamps(&self, car: glam::Mat4, signal: u8, tint: u8, clock: f32, lamp: &LampTune, tail: bool) -> Vec<(Record, f32)> {
         let rec = |m: &[f32; 12], c0: Vec4, c1: Vec4, star: f32, soft: f32, second: f32, flags: u8| Record {
             colors: [c0, c1, Vec4::ONE, Vec4::ONE],
             position: car.transform_point3(Vec3::new(m[9], m[10], m[11])),
@@ -598,7 +598,9 @@ impl TrafficLamps {
         } else {
             (lamp.amb_tail_glow, lamp.amb_tail_star, lamp.amb_tail, 0.01)
         };
-        out.extend(self.tail.iter().map(|m| (rec(m, star, glow, ss, gs, second, 3), lamp.fov)));
+        if tail {
+            out.extend(self.tail.iter().map(|m| (rec(m, star, glow, ss, gs, second, 3), lamp.fov)));
+        }
         let c = TRAFFIC_TINTS[tint as usize % 4];
         out.extend(self.head.iter().map(|m| (rec(m, c, c, lamp.amb_head.0 * 0.75, lamp.amb_head.1 * 0.75, 0.04, 7), 0.4)));
         for (m, base, col) in &self.beacons {

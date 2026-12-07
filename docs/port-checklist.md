@@ -747,6 +747,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       binds GAS / BRAKE / HANDBRAKE to bits 1 / 2 / 4 of the mouse button word 0x70F440 (DVC 3). The PS2 executable
       never writes the mouse block, but its control-name table at 0x66B3AC names them: `mouseLeft` kind 3 code 1,
       `mouseRight` 3 / 2, `mouseMiddle` 3 / 4 (controls.md 4.2), the order the engine uses.
+- [ ] GU-72 Race controlled ambients (`traffic.rs` `add_scripted`, AI-02): only the records that stay where they
+      are (FUN_00230268: `Parked`, `Wrecked`, `OnFire` or the hold flag; 4,761 of 16,660) are placed, drawn static at
+      the slot reset's pose with their lamps (wrecked: hazards; parked: no tail lights). Not ported: the driving
+      records' slot states 2 / 3 / 4 / 5 / 7 / 8 (path following FUN_00230610, start FUN_002304C8, FUN_00226AA8),
+      the standing car's full tick FUN_0022E8F0 (the placement's speed DAT_006B9EBC × 4 and the driving update
+      FUN_00226C80 for a non-wrecked car, the +0xBE stop flag), `OnFire`'s effect and FUN_0021B1C8's registration flags.
 - [ ] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct
       call site in the executable (it is reached through a virtual call not found statically), so the port runs it
       once per 60 Hz physics step while driving, after the car's events; the PS2 calls it once per game frame at an
@@ -1679,8 +1685,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       lights (beacons by bone-name colour, flashing high-beam halves and flashers; HEADLIGHTS toggles them on a cop
       car; the AI cops switch them on in pursuit states 6 / 7 through FUN_00412310, ported 2026-12-06 with GU-63). The traffic cars' lamps are ported (traffic.md "Lamps": headlight tints,
       tail / brake, lane-change indicators, beacons; the `va_` models' bone tags exported). The opponents' part kits
-      come from the `.carcfg` they load (corrected 2026-12-07; 0 with the default carcfg, FUN_004AD6B8 / FUN_004AD688; GU-54). The traffic lamps' occluder gate is ported (occlusion.md). Open: the traffic lamps'
-      hazards (the `…Ambient` values) and headlight cones (no cone flag is set by these emitters);
+      come from the `.carcfg` they load (corrected 2026-12-07; 0 with the default carcfg, FUN_004AD6B8 / FUN_004AD688; GU-54). The traffic lamps' occluder gate is ported (occlusion.md). The hazards are ported for
+      the races' wrecked controlled ambients and parked ones drop their tail lights (2026-12-07, GU-72). Open: the
+      traffic lamps' headlight cones (no cone flag is set by these emitters);
       interim: the reverse level follows the transmission's reverse gear (the vehicle +0x14 → +0x14 = 0 test, its
       object not identified); the car skeleton is decoded, F-15)
 - [ ] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night (partial: the `lighting
@@ -1984,7 +1991,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       details (FUN_002297B8 / FUN_002251B0), update levels, the GU-38 interim values)
       (2026-12-07: the races' controlled ambients (16,660 scripted traffic cars: parked, wrecked with hazards, on fire,
       or driving node paths) are traced and parsed, race.md "Controlled ambients", `race::ControlledAmbient`; open:
-      spawning them through the traffic pools and their slot state machine FUN_00230330)
+      spawning them through the traffic pools and their slot state machine FUN_00230330; the standing ones are placed,
+      GU-72)
 - [ ] AI-03 Opponent racers: racing lines, checkpoints, shortcuts, rubber-banding, difficulty
       (progress: the race's `Opponent` entries spawn on the grid as car-sim cars with their own models and are
       driven by the ported AI driver toward the checkpoints, opponent-ai.md, GU-54; rubber band ported; the
