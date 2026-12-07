@@ -692,8 +692,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       build, opponent-ai.md "Boosts"), the forced modes are the pre-race hold above, and the collision slide (driver
       vt+0x14 FUN_00416EB8: only a side hit from the player's car ahead, type flag 8) is ported 2026-12-07.
 - [x] GU-52 Ability gauge timing (`mc3::ability`, X-10; closed 2026-12-07): the update runs once per rendered frame
-      before the frame's physics steps, the game's order (App_UpdateWorld calls FUN_0051A100 → each player's
-      FUN_00511FC0, which runs the gauge, at 0x1A3884, before the physics world step FUN_004F2630 at 0x1A38C8). The
+      (App_UpdateWorld calls FUN_0051A100 → each player's FUN_00511FC0, which runs the gauge. Corrected 2026-12-07:
+      0x1A3884 is the paused / no-physics path; while driving the call is at 0x1A3900, after the physics world step
+      FUN_004F2630 at 0x1A38C8, so the port's before-the-steps order is now GU-79). The
       catch-up pass without a draw (DAT_00619958 +10, Game_Loop 0x1A23A8) is never set in practice (only app request 5,
       FUN_001A5340 → FUN_001A76A0, sets it, and every constant post of 4 or 5 is a 4, the clear), so the game runs one
       world update per frame. The frame step is traced (resolved 2026-12-07): the race's app state 7 (FUN_001A5B08 →
@@ -853,7 +854,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       → FUN_0038CEF0 at 0x3924D4, after the physics world step 0x1A38C8 and before the draw's collection, the port's
       order); the grid (columns, rows +0x270, origin) is the city pck root's data (city.md "Object light rig"), read by
       `propglow::Grid::read` instead of the per-city table.
-- [ ] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct
+- [x] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct
       call site in the executable (it is reached through a virtual call not found statically), so the port runs it
       once per 60 Hz physics step while driving, after the car's events; the PS2 calls it once per game frame at an
       unknown point. The motors are switched off while the pause menu is up and in the fly camera; what the PS2 pad
@@ -862,6 +863,21 @@ values below are interim placeholders that keep the engine runnable; each must b
       (sound manager), FUN_002CE830 (paint renderer), 0x515D84, 0x3DECD8 / 0x3DED10, 0x4C4370 (passes f12, which the
       update does not read) and 0x3C3824 belong to other classes; a live PCSX2 breakpoint on FUN_005A10F0 is the
       remaining route.
+      Closed 2026-12-07 by a PCSX2 breakpoint on FUN_005A10F0 in an arcade San Diego cruise; its call stack is
+      App_UpdateWorld 0x1A3900 → FUN_0051A100 (its tail, 0x51A460: the object manager FUN_00560D80()'s vt+0x18) →
+      FUN_002DA1C0 (vtable 0x627880) → FUN_0059BE80 (each of the manager's object lists in turn; the vibration objects
+      are list +0x6C / +0x70, vt+0x2C at 0x59C2FC; object 0x01804670, vtable 0x635FE0). App_UpdateWorld takes that
+      path when FUN_001A3A50 is false (not paused, a race manager, no chosen race or race type 7): after the physics
+      world step (0x1A38C8), the AI (0x1A38D4), the props (0x1A38E4) and 0x2BF8E0 / 0x2BF8F0, once a frame. Otherwise
+      (paused, no race manager, a chosen race of another type) it calls FUN_0051A100 at 0x1A3884 with no physics, so
+      the update also runs while paused (FUN_005A10F0 then switches the motors off through the player's pause byte).
+      The port now runs it once a frame after the steps, on the frame's game step (`main.rs`).
+- [ ] GU-79 Player update order (`main.rs` ability / roar / look-back / wreck block, X-10): the port runs the
+      players' per-frame update before the frame's physics steps, as GU-52 had it. In the driving path the game's
+      FUN_0051A100 (the players' updates, FUN_00511FC0 with the gauge) runs at 0x1A3900, after the physics world
+      step (GU-71's call stack), so the gauge reads the car after this frame's steps. The time scale is unaffected (the
+      step uses last frame's either way); which of the block's other parts (roar's traffic push FUN_0021C8E8, the wreck
+      FUN_002D4E40) run where in the frame is not yet placed, so the block has not been moved.
 - [x] GU-48 Checkpoint marker colours (closed 2026-12-07; the arrow's strip winding moved to GU-69): the flares are traced: their templates (`cp_flarebg`, `cp_flaretop`) comment
       `basecolor` out, so mem 42 = state 8 (DAT_70000080 = `m_smoke1Color`) × state 0x0E (DAT_70000098, alpha = the
       part alpha), rgb × 255/256 × 128/255 (`modulate`), alpha a8·k8 >> 7 (`markers::mem42`); the default style's

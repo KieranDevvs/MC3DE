@@ -468,7 +468,10 @@ Traced 2026-12-07; ported as `engine/crates/mc3/src/rumble.rs` (all values and r
   +0x1C set a motor (FUN_00560850: value +0x20[m], time +0x18[m] = COP0 Count), +0x20 add a sequence to a motor
   (FUN_00560898, 8 slots per motor at +0x2C + m · 0x84: values, priorities +0x20, length +0x40, index +0x60; count
   +0xAC), +0x24 play an effect (FUN_005A0D90), +0x28 advance a motor (FUN_00560A40), +0x2C update (FUN_005A10F0 →
-  FUN_00560B60), +0x30 reset (FUN_00560988).
+  FUN_00560B60), +0x30 reset (FUN_00560988). The update runs once a frame from App_UpdateWorld's FUN_0051A100
+  (0x1A3900 while driving, after the physics world step; 0x1A3884 when paused): its tail calls the object manager
+  FUN_00560D80()'s vt+0x18 FUN_002DA1C0 → FUN_0059BE80, which updates each object list in turn, the vibration
+  objects (list +0x6C / +0x70) through vt+0x2C (0x59C2FC; PCSX2 call stack, port-checklist GU-71).
 - **Effects.** FUN_005A0F28 (jump table 0x676860) fills the two motor sequences of effects 0..10 from 0x6231D8..
   0x623460. Callers: the car class's own update (0 skid, 5 bump stop / suspension velocity / engine below idle, 8 / 9
   / 10 surface `effect:` 0 / 1 / 2 above 10 m/s, 8 in fluid) and the pad branch of every force-feedback call (1 the

@@ -3533,27 +3533,6 @@ impl Game {
             for o in &mut self.opponents {
                 o.car.fluid_contacts(world);
             }
-            // Pad vibration (rumble.rs): this frame's events from the player's car, then the vibration object's update.
-            self.rumble_clock += PHYSICS_DT as f64;
-            let finished = self.race.as_ref().is_some_and(|(p, _)| p.racer.finished.is_some());
-            let events = std::mem::take(&mut car.rumble);
-            for id in 0..rumble::EFFECTS.len() {
-                if events & 1 << id != 0 {
-                    self.rumble.play(id, finished, self.rumble_clock);
-                }
-            }
-            let sense = car.sim.as_ref().map(|s| rumble::CarSense {
-                wheels: s
-                    .wheels
-                    .iter()
-                    .map(|w| rumble::WheelSense { skid: w.skid, susp_vel: w.susp_vel, bump_stop: w.bump_stop, contact: w.on_ground, surface_effect: w.surface_effect })
-                    .collect(),
-                speed: s.speed,
-                engine_omega: s.engine.omega,
-                engine_idle: s.engine.omega_idle,
-                in_fluid: car.in_fluid,
-            });
-            self.rumble.update(sense.as_ref(), finished, self.rumble_clock);
             lap(2, &mut self.profile);
             self.accumulator -= PHYSICS_DT;
             if let Some(chase) = &mut self.chase {
@@ -3638,6 +3617,30 @@ impl Game {
             }
             lap(3, &mut self.profile);
         }
+        // Pad vibration (rumble.rs): once a frame after the physics steps, as the game's App_UpdateWorld runs it
+        // (0x1A3900 FUN_0051A100, after the world step 0x1A38C8 → object manager FUN_00560D80 vt+0x18 FUN_002DA1C0 →
+        // FUN_0059BE80's list +0x6C → vt+0x2C FUN_005A10F0; PCSX2 call stack, GU-71): the frame's events from the
+        // player's car, then the vibration object's update on the frame's game step.
+        self.rumble_clock += physics_dt as f64;
+        let finished = self.race.as_ref().is_some_and(|(p, _)| p.racer.finished.is_some());
+        let events = std::mem::take(&mut car.rumble);
+        for id in 0..rumble::EFFECTS.len() {
+            if events & 1 << id != 0 {
+                self.rumble.play(id, finished, self.rumble_clock);
+            }
+        }
+        let sense = car.sim.as_ref().map(|s| rumble::CarSense {
+            wheels: s
+                .wheels
+                .iter()
+                .map(|w| rumble::WheelSense { skid: w.skid, susp_vel: w.susp_vel, bump_stop: w.bump_stop, contact: w.on_ground, surface_effect: w.surface_effect })
+                .collect(),
+            speed: s.speed,
+            engine_omega: s.engine.omega,
+            engine_idle: s.engine.omega_idle,
+            in_fluid: car.in_fluid,
+        });
+        self.rumble.update(sense.as_ref(), finished, self.rumble_clock);
     }
 
     /// Fraction of a physics step since the last one (E-04).
