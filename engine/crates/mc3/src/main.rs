@@ -3354,6 +3354,10 @@ impl Game {
                 hooks.ghosted.get_mut().unwrap().clear();
                 world.physics.step_with_events(&hooks, &());
             }
+            // Frozen props are solved with their mass but not integrated: back to their frozen poses (GU-78).
+            for p in [&self.props, &self.race_props].into_iter().flatten() {
+                p.hold(world);
+            }
             // The props' contact sounds (FUN_003889D0, after the solve), not against the cars (TypeFlags 8 / 4).
             let cars: Vec<_> = std::iter::once(car.chassis).chain(self.opponents.iter().map(|o| o.car.chassis)).collect();
             for (source, p) in [(0u8, &mut self.props), (1, &mut self.race_props)] {

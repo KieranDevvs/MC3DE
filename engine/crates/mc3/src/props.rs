@@ -58,6 +58,9 @@ struct Archetype {
     /// The type's bound sound records (city.md "Prop sounds"; `PropPhysics.ReadSounds`).
     #[serde(default)]
     sounds: Vec<SoundDef>,
+    /// The bound is wider than 0.8 on every axis (FUN_00389F38): frozen, it still queries the active objects.
+    #[serde(default)]
+    queries_frozen: bool,
     /// Kind 2 / 3 archetypes' damping (`PropPhysics.ReadDamping`), when a term is present.
     #[serde(default)]
     damping: Option<Damping>,
@@ -191,6 +194,8 @@ struct Body {
     active: bool,
     /// The active record's sleep object (+0x270), while active.
     sleep: Option<Sleep>,
+    /// While frozen: the pose it is held at after each step (`Props::hold`).
+    held: Option<Pose>,
     /// Trees: never activated.
     stays: bool,
     /// K · √mass, the pair impulse (N·s) that activates it.
@@ -367,6 +372,43 @@ fn pair_impulses(world: &World, body: &RigidBody) -> Vec<(Option<RigidBodyHandle
     per_body
 }
 
+/// Inactive props (fixed level objects): `GROUP_PROP`, against everything.
+fn inactive_groups() -> InteractionGroups {
+    crate::vehicle::groups(crate::vehicle::GROUP_PROP, Group::ALL)
+}
+
+/// Awake active props: also in `GROUP_ACTIVE`, the movers a frozen prop meets.
+const GROUP_ACTIVE: Group = Group::GROUP_5;
+fn awake_groups() -> InteractionGroups {
+    crate::vehicle::groups(crate::vehicle::GROUP_PROP | GROUP_ACTIVE, Group::ALL)
+}
+
+/// Frozen props (`GROUP_4`): no collision query of their own (FUN_004E9B50 skips a frozen record whose sleep object's
+/// +0x10 is clear), so they meet only the movers that query them: cars and awake props, not the city, inactive props
+/// or other frozen ones. A big one (`queries_frozen`, +0x10 set by the prop's vt+0x50) still queries with mask 8, the
+/// level's active objects, keeping those whose matrix an instance drives (FUN_004DF048): also frozen props
+/// (`GROUP_6`).
+const GROUP_FROZEN: Group = Group::GROUP_4;
+const GROUP_FROZEN_BIG: Group = Group::GROUP_6;
+fn frozen_groups(big: bool) -> InteractionGroups {
+    let movers = crate::vehicle::GROUP_CAR | GROUP_ACTIVE;
+    if big {
+        crate::vehicle::groups(GROUP_FROZEN | GROUP_FROZEN_BIG, movers | GROUP_FROZEN)
+    } else {
+        crate::vehicle::groups(GROUP_FROZEN, movers | GROUP_FROZEN_BIG)
+    }
+}
+
+/// Sets every collider of `h` to `groups`.
+fn set_groups(world: &mut World, h: RigidBodyHandle, groups: InteractionGroups) {
+    let colliders: Vec<ColliderHandle> = world.physics.bodies.get(h).map(|b| b.colliders().to_vec()).unwrap_or_default();
+    for c in colliders {
+        if let Some(c) = world.physics.colliders.get_mut(c) {
+            c.set_collision_groups(groups);
+        }
+    }
+}
+
 /// Whether a city instance is a break part (`…#prop<class>.<index>~<j>@…`).
 fn is_part(name: &str) -> bool {
     name.split("#prop").nth(1).is_some_and(|k| k.split('@').next().is_some_and(|k| k.contains('~')))
@@ -445,7 +487,7 @@ fn insert_body(world: &mut World, arch: &Archetype, placement: Mat4, kind: Rigid
             .restitution(0.0)
             .friction_combine_rule(CoefficientCombineRule::Multiply)
             .restitution_combine_rule(CoefficientCombineRule::Multiply)
-            .collision_groups(crate::vehicle::groups(crate::vehicle::GROUP_PROP, Group::ALL));
+            .collision_groups(inactive_groups());
         let c = match arch.elasticity {
             Some(e) => c.user_data(surface | elasticity_tag(e)).active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS),
             None => c.user_data(surface),
@@ -637,6 +679,7 @@ impl Props {
                 moved: false,
                 active: false,
                 sleep: None,
+                held: None,
                 // Classes 5 / 19 (the animated garage doors) / 20 register with the level as static objects (vt+0x5C
                 // FUN_00390A08 → level vt+0x84 FUN_004E3918, state 0), which FUN_004EB558 never activates.
                 stays: arch.fixed || matches!(b.class, 5 | 19 | 20) || b.stays,
@@ -709,33 +752,68 @@ impl Props {
             };
             let action = sleep.update(v, w, dv, Sleep::pose(body));
             let r = *body.rotation();
+            let pose = *body.position();
+            let groups = match action {
+                SleepAction::None => None,
+                SleepAction::Freeze => Some(frozen_groups(arch.queries_frozen)),
+                SleepAction::Wake => Some(awake_groups()),
+                SleepAction::Deactivate => Some(inactive_groups()),
+            };
+            let awake = b.sleep.as_ref().is_some_and(|s| s.state == 1);
             let Some(body) = world.physics.bodies.get_mut(b.handle) else { continue };
             match action {
                 SleepAction::None => {}
                 SleepAction::Freeze => {
+                    // Stopped (FUN_00578B50) and no longer integrated or pre-updated (no gravity or damping), but
+                    // still in the contact solve with its mass (FUN_004DCFB8 → body vt+0x3C for any active record):
+                    // a dynamic body held at this pose after each step (`hold`).
                     body.set_linvel(Vec3::ZERO, false);
                     body.set_angvel(Vec3::ZERO, false);
-                    body.set_body_type(RigidBodyType::Fixed, true);
+                    body.set_gravity_scale(0.0, false);
+                    body.reset_forces(false);
+                    body.reset_torques(false);
+                    b.held = Some(pose);
                 }
                 SleepAction::Wake => {
                     // Integrated again from rest with the impulses: momentum j, angular momentum jw (world inertia
                     // from the archetype's body-frame diagonal).
                     let inertia = Vec3::from(arch.inertia).max(Vec3::splat(1e-6));
-                    body.set_body_type(RigidBodyType::Dynamic, true);
+                    body.set_gravity_scale(arch.gravity, false);
                     body.set_linvel(dv, true);
                     body.set_angvel(r * ((r.inverse() * jw) / inertia), true);
+                    b.held = None;
                 }
                 SleepAction::Deactivate => {
+                    // Back to an inactive level object: fixed where it froze.
+                    body.set_gravity_scale(arch.gravity, false);
+                    body.set_body_type(RigidBodyType::Fixed, true);
                     b.active = false;
                     b.sleep = None;
+                    b.held = None;
                 }
             }
-            if let Some(d) = arch.damping.as_ref().filter(|_| b.active && body.is_dynamic()) {
+            if let Some(d) = arch.damping.as_ref().filter(|_| awake) {
                 let (f, t) = d.forces(mass, Vec3::from(arch.inertia), r, body.linvel(), body.angvel(), dt);
                 body.reset_forces(false);
                 body.reset_torques(false);
                 body.add_force(f, true);
                 body.add_torque(t, true);
+            }
+            if let Some(g) = groups {
+                set_groups(world, b.handle, g);
+            }
+        }
+    }
+
+    /// After the step(s): every frozen prop back at its frozen pose and at rest (not integrated; its contact impulses
+    /// stay on the narrow phase for the next sleep test).
+    pub fn hold(&self, world: &mut World) {
+        for b in &self.bodies {
+            let Some(pose) = b.held else { continue };
+            if let Some(body) = world.physics.bodies.get_mut(b.handle) {
+                body.set_position(pose, false);
+                body.set_linvel(Vec3::ZERO, false);
+                body.set_angvel(Vec3::ZERO, false);
             }
         }
     }
@@ -759,18 +837,13 @@ impl Props {
                 self.sounds.push(SoundEvent { ty: b.ty, def: def.clone(), position: body.translation(), restart: true });
                 self.armed.insert(b.ty);
             }
-            let colliders: Vec<ColliderHandle> = body.colliders().to_vec();
             // The new active record's sleep object starts awake with the body's pose (FUN_004F26F8 → FUN_004F2748).
             b.sleep = Some(Sleep::new(Sleep::pose(body)));
             if let Some(body) = world.physics.bodies.get_mut(b.handle) {
                 body.set_body_type(RigidBodyType::Dynamic, true);
             }
             // Active: it collides with the world and other props too.
-            for h in colliders {
-                if let Some(c) = world.physics.colliders.get_mut(h) {
-                    c.set_collision_groups(crate::vehicle::groups(crate::vehicle::GROUP_PROP, Group::ALL));
-                }
-            }
+            set_groups(world, b.handle, awake_groups());
         }
         any
     }
@@ -878,6 +951,7 @@ impl Props {
                 let offset = Mat4::from_translation(Vec3::from(part.offset));
                 let placement = pose * offset;
                 let handle = insert_body(world, arch, placement, RigidBodyType::Dynamic);
+                set_groups(world, handle, awake_groups());
                 let origin = placement.w_axis.truncate();
                 if let Some(pb) = world.physics.bodies.get_mut(handle) {
                     pb.set_linvel(v + w.cross(origin - com), true);
@@ -896,6 +970,7 @@ impl Props {
                     moved: true,
                     active: true,
                     sleep: Some(Sleep::new(Sleep::pose(pb))),
+                    held: None,
                     stays: false,
                     threshold: arch.activation * arch.mass.max(0.0).sqrt(),
                     ty: part.archetype,
@@ -1173,6 +1248,7 @@ mod tests {
             props.pre_step(&mut world);
             world.physics.step();
             props.activate(&mut world);
+            props.hold(&mut world);
             plays += props.take_sounds().iter().filter(|e| e.def.slot == 0).count();
             let b = &props.bodies[0];
             if froze.is_none() && b.sleep.as_ref().is_some_and(|s| s.state == 0) {
@@ -1198,9 +1274,54 @@ mod tests {
             props.pre_step(&mut world);
             world.physics.step();
             props.activate(&mut world);
+            props.hold(&mut world);
             plays += props.take_sounds().iter().filter(|e| e.def.slot == 0).count();
         }
         assert_eq!(plays, 2);
+    }
+
+    #[test]
+    fn a_frozen_prop_is_solved_with_its_mass_held_and_woken_by_the_hit() {
+        let mut world = World::flat();
+        let json = serde_json::json!({"archetypes":[{"name":"a_prop_planter_01x","kind":1,"mass":50,"inertia":[18.7,4.08,18.7],
+            "shapes":[{"type":2,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],
+                "vertices":[[-0.5,0,-0.5],[0.5,0,-0.5],[0.5,0,0.5],[-0.5,0,0.5],[-0.5,1,-0.5],[0.5,1,-0.5],[0.5,1,0.5],[-0.5,1,0.5]]}]}],
+            "bodies":[{"archetype":0,"class":9,"index":3,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,10,0,0,1]}]});
+        let mut props = Props::from_json(json, &mut world, &Scene::default()).unwrap();
+        // Active and settled on the ground, then frozen.
+        props.bodies[0].active = true;
+        props.bodies[0].moved = true;
+        let h = props.bodies[0].handle;
+        props.bodies[0].sleep = Some(Sleep::new(Sleep::pose(&world.physics.bodies[h])));
+        world.physics.bodies[h].set_body_type(RigidBodyType::Dynamic, true);
+        set_groups(&mut world, h, awake_groups());
+        for _ in 0..200 {
+            props.pre_step(&mut world);
+            world.physics.step();
+            props.hold(&mut world);
+            if props.bodies[0].held.is_some() {
+                break;
+            }
+        }
+        let at = props.bodies[0].held.expect("it freezes").translation;
+        // A 400 kg ball at 6 m/s: against a fixed body it would stop or bounce; against the 50 kg prop it carries on.
+        let ball = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(Vec3::new(at.x - 1.0, 0.5, 0.0)).linvel(Vec3::new(6.0, 0.0, 0.0)));
+        world.physics.insert_collider(ColliderBuilder::ball(0.4).mass(400.0), Some(ball));
+        let mut hit = false;
+        for _ in 0..30 {
+            props.pre_step(&mut world);
+            if props.bodies[0].held.is_none() {
+                hit = true;
+                break;
+            }
+            world.physics.step();
+            props.hold(&mut world);
+            // Held: not integrated while frozen.
+            assert!((world.physics.bodies[h].translation() - at).length() < 1e-5);
+        }
+        assert!(hit, "the contact impulse wakes it");
+        assert!(0.0 < world.physics.bodies[ball].linvel().x, "solved with the prop's mass, not as a wall");
+        assert!(0.5 < world.physics.bodies[h].linvel().x, "it leaves with the impulse / mass");
     }
 
     #[test]
@@ -1224,6 +1345,19 @@ mod tests {
         assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, pose), SleepAction::None);
         assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, Vec3::new(0.08, 0.0, 0.0), pose), SleepAction::Wake);
         assert_eq!(s.state, 1);
+    }
+
+    #[test]
+    fn frozen_props_meet_only_the_movers_and_big_frozen_ones() {
+        let city = crate::vehicle::groups(crate::vehicle::GROUP_CITY, Group::ALL);
+        let car = crate::vehicle::groups(crate::vehicle::GROUP_CAR, Group::ALL);
+        let (frozen, big) = (frozen_groups(false), frozen_groups(true));
+        let meet = |a: InteractionGroups, b: InteractionGroups| a.test(b) && b.test(a);
+        assert!(meet(frozen, car) && meet(frozen, awake_groups()) && meet(big, car));
+        assert!(!meet(frozen, city) && !meet(frozen, inactive_groups()) && !meet(big, city) && !meet(big, inactive_groups()));
+        // Nobody queries for a pair of ordinary frozen props; a big one queries the active objects, frozen ones too.
+        assert!(!meet(frozen, frozen) && meet(big, frozen) && meet(big, big));
+        assert!(meet(awake_groups(), inactive_groups()) && meet(awake_groups(), city));
     }
 
     #[test]

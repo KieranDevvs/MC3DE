@@ -835,19 +835,25 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_004C96A8; 22000 on the disc), and its career reset FUN_004C6538 (also run for a new career by FUN_004BF768)
       copies +0xAC4 into +0xAC0. The engine, without a saved profile (S-01), shows that new profile's `$22,000`
       (`loadscreen::career_start_money`).
-- [ ] GU-78 Active props' sleep inputs (`props.rs` `Sleep` / `Props::pre_step`, W-04): the game's sleep object
-      (record +0x270, FUN_004F27F0; city.md "Sleep") is ported: 15 quiet steps (or the 25-step stillness test) freeze
-      the body, 120 quiet frozen steps put it back to inactive, motion wakes it. Traced 2026-12-07:
+- [x] GU-78 Active props' sleep inputs (`props.rs` `Sleep` / `Props::pre_step` / `Props::hold`, W-04; closed
+      2026-12-07): the game's sleep object (record +0x270, FUN_004F27F0; city.md "Sleep") is ported: 15 quiet steps
+      (or the 25-step stillness test) freeze the body, 120 quiet frozen steps put it back to inactive, motion wakes it.
+      Traced:
       - the push terms are always 0;
       - the sleep test runs before each substep's integration, so its velocity change is the forces since the last
         integration (gravity and damping, which are added after it) × dt plus the last collision phase's contact
         impulses, / mass;
-      - a frozen body's velocity and spin stay 0 and its change is the impulses alone.
+      - a frozen body's velocity and spin stay 0 and its change is the impulses alone;
+      - a frozen record stays active in the level, so the contact solver weighs it with its own mass and inertia
+        (FUN_004DCFB8 → body vt+0x3C; only a record-less object gets the zero matrix, FUN_004DF318). It has no
+        collision query of its own unless its bound is wider than 0.8 on every axis (FUN_00389F38 via the prop's
+        vt+0x50; then mask 8, the active objects).
 
       Ported: the test's change, prop damping (FUN_004DB818, city.md "Prop damping"; most break parts and a few
-      props), and the waking body's spin. Interim: the impulses are the last Rapier step's on the body (the game's
-      come from the collision at the integrated pose, the step after), and a frozen prop is a fixed Rapier body, so
-      it takes contacts with infinite mass; how the game's contact solver weighs a frozen body is not traced.
+      props), and the waking body's spin. A frozen prop is a dynamic body with no gravity, held at its frozen pose
+      after each step (`Props::hold`), in its own collision groups (`frozen_groups`). As in GU-51, the impulses are
+      the Rapier step's (V-01: Rapier solves contacts inside its step, where the game collides at the integrated
+      pose).
 - [x] GU-77 Prop light glows' collection (`propglow.rs`, R-15): the cell walk, the cell lists (pre-built in the
       library's prop manager, `mc3_assets::prop::Library`) and the 512-prop cap are ported (2026-12-07, glow.md
       "Prop light glows"), and the glow queue's per-view caps (350 / the local player count entries, 500 far
@@ -2135,7 +2141,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         `GameAudio::play_prop`, one voice per type in group 5 `Impacts`). The second record's contact sound is
         ported too (`Props::contact_sounds`: the pair's summed impulse past the record's threshold, not against a car,
         TypeFlags 8 the player / 4 the AI, opponent-ai.md). Settled props freeze and go back to inactive as the game's
-        sleep objects do (`Props::pre_step`, interim inputs GU-78), so a second hit activates them again. The break parts are ported (2026-12-07, city.md "Break parts"): the tool exports each body's parts
+        sleep objects do (`Props::pre_step`, GU-78), so a second hit activates them again. The break parts are ported (2026-12-07, city.md "Break parts"): the tool exports each body's parts
         (`PropPart`: the part's archetype from instance +0x14 entry +0x04 and the offset *(type +0x58)[j] +0x04, zero
         in all 2,340 part entries of the 36 libraries) and draws each as the city instance `#prop<c>.<i>~<j>@`, and
         `Props::break_parts` (after the post-solve contact sounds) replaces an active prop with a contact list by its

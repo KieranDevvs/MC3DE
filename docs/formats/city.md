@@ -526,10 +526,29 @@ the update, level +9 set by vt+0x40, it is deferred, +0x13, to the end of the in
 and call the object's vt+0x54 (empty for props, FUN_005E4FD8), unless the record's +0x12 is set: the prop
 activation FUN_004EACC0 → FUN_004EB558 passes 0 (FUN_004DF4A8 never writes it). So a knocked prop that settles
 freezes after 15 quiet steps, goes inactive 120 steps later, and the next hit past its threshold activates it again,
-replaying its activation sound. Ported: `props::Sleep`, `Props::pre_step`. A frozen body is a fixed Rapier body
-whose velocity and spin are 0 and whose change is the contact impulses on it / mass; an awake body's change is
-(mass · gravity scale · g + damping) · dt plus its contact impulses, / mass. The impulses are the last Rapier step's
-(interim GU-78). On waking, a body takes those impulses as its velocity and spin.
+replaying its activation sound.
+
+A frozen record stays active (state 1) in the level, so FUN_004E0098 still returns its body. The contact solver's
+effective mass (FUN_004DD080 → FUN_004DCFB8 → FUN_004ED790) then uses its body vt+0x3C (FUN_0057B5A0: 1 / mass
+plus the inverse inertia about the contact point); only an object without a record gets the zero matrix
+(FUN_004DF318). A frozen prop is solved like a resting body: its impulses pile up in +0xA8 / +0xB4, it is not
+moved, and the next sleep test wakes it with them. It runs no collision query of its own (FUN_004E9B50 skips it)
+unless its sleep object's +0x10 is set. The prop's level-object vt+0x50 (FUN_00389FD0 / FUN_0038B658, called when
+the record is made, FUN_004E6DD8 / FUN_004E6F98, after the bind cleared it) sets it when the bound's AABB
+(+0x08..+0x20) is wider than 0.8 on every axis (FUN_00389F38). Then it queries with mask 8. The query's mask bits
+pick the level's cell lists: 1 statics (→ FUN_004EA9F8), 2 active records, 4 inactive (→ FUN_004EA4D8), 8 active
+objects (→ FUN_004EA768); the usual mask is 0xFD. It keeps only partners whose matrix an instance drives
+(FUN_004DF048). So ordinary frozen props meet only the movers that query them (cars, awake props). Big ones also
+meet frozen props, never the city or inactive props.
+
+Ported: `props::Sleep`, `Props::pre_step`, `Props::hold`.
+- A frozen prop is a dynamic Rapier body with gravity scale 0 and no forces. `hold` puts it back at its frozen pose
+  at rest after each step. Its collision groups (`frozen_groups`, `queries_frozen` from the export) let it meet
+  only cars and awake props, plus frozen ones when it is big.
+- The sleep test uses velocity and spin 0 for a frozen prop, with a change of its contact impulses / mass. An awake
+  prop's change is (mass · gravity scale · g + damping) · dt plus its contact impulses, / mass.
+- The impulses are the Rapier step's (V-01, as in GU-51).
+- On waking, a body takes those impulses as its velocity and spin.
 
 **Prop damping (traced 2026-12-07).** The pack loader makes an archetype by its kind (+0x00; FUN_002BF490): 3 → the
 prop class (vtable 0x6273B8, FUN_002BF4D0, derived from `DAMP`), else FUN_004D98A0: 1 → `PHYS` (0x6343E8), 2 → `DAMP`

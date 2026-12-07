@@ -160,6 +160,10 @@ public class PropLoadTests
         // Activation scale K (threshold K · √mass): +0x90 on kind 3 (250 on the gas pump), DAT_006160A4 = 30 otherwise.
         Assert.Equal(250, archetypes.Single(x => x.Name == "a_prop_gaspump_01x").ActivationScale);
         Assert.All(archetypes.Where(x => x.Name != "a_prop_gaspump_01x"), x => Assert.Equal(30, x.ActivationScale));
+        // Big props (bound wider than 0.8 on every axis, FUN_00389F38) query the active objects while frozen.
+        Assert.True(archetypes.Single(x => x.Name == "a_prop_dumpster_01x").QueriesWhileFrozen);
+        Assert.False(pole.QueriesWhileFrozen);
+        Assert.Equal(43, archetypes.Count(x => x.QueriesWhileFrozen));
         // Damping: kind 1 has none (PHYS); Atlanta's damped archetypes are 13 kind-2 break parts (linearC 0.2,
         // angularC 0.1, angularV2 ~0.5).
         Assert.All(archetypes.Where(x => x.Kind == 1), x => Assert.Null(x.Damping));
