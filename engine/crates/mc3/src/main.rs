@@ -2414,113 +2414,6 @@ impl Game {
         if controls.lookback != self.looking_back {
             self.look_back(controls.lookback);
         }
-        // DAT_00614434 is recomputed each frame from the warpers (FUN_00511FC0); the step above used last frame's.
-        self.time_scale = 1.0;
-        // The special ability (FUN_00510500 once a frame; IN_ZONE toggles it, 0x513C30, only with one local player:
-        // 0x513BE8 skips the press when DAT_00619B10 +0x50 ≠ 1, so no player activates one in split-screen).
-        let one_player = self.local_controls.is_empty();
-        if let (Some(g), Some(world), Some(car)) = (&mut self.ability, &self.world, &self.car) {
-            if controls.in_zone && one_player {
-                g.toggle();
-                log::info!("ability {:?}: state {}, charges {}", g.kind, g.state, g.charges);
-            }
-            let body = &world.physics.bodies[car.chassis];
-            let rot = glam::Mat3::from_quat(*body.rotation());
-            let v = body.linvel();
-            let (down, total) = car.sim.as_ref().map_or((0, 1), |s| (s.wheels.iter().filter(|w| w.on_ground).count(), s.wheels.len().max(1)));
-            let state = ability::CarState {
-                speed: car.speed(world),
-                lateral_velocity: v.dot(rot.x_axis),
-                velocity_along_z: v.dot(rot.z_axis),
-                ground_ratio: down as f32 / total as f32,
-                burnout: car.arcade.as_ref().is_some_and(|a| 0.0 < a.burnout) && car.sim.as_ref().is_some_and(|s| 0.0 < s.inputs.handbrake),
-            };
-            g.update(&state, dt, real_dt);
-            // FUN_00511FC0: DAT_00614434 = min(ability warper +0x134, warpers +0x298 / +0x2DC); the explosion warper
-            // (+0x2C8, started when the damage object's +0x46 wreck state is set, not ported) stays at 1.
-            self.time_scale = g.warper.scale.min(1.0);
-            // 0x516584: with camera index 0 (the POV) current, its +0x154 / +0x158 = the ability's +0x20 / +0x24; the
-            // POV update reads only +0x154 (FUN_0051AFD8).
-            if let Some(c) = self.chase.as_mut().filter(|c| c.pov.is_some()) {
-                c.fov_offset = g.fov_offset;
-            }
-        }
-        // Roar active: the traffic update's push on the other vehicles (FUN_0021C8E8, once a frame), as forces and
-        // torques taken by their next body step; any push rumbles effect 7 with AgroFeedback.
-        if let (Some(g), Some(world), Some(car)) = (&mut self.ability, &mut self.world, &mut self.car)
-            && g.roar_active()
-        {
-            let (player_pos, player_rot) = {
-                let b = &world.physics.bodies[car.chassis];
-                (b.translation(), glam::Mat3::from_quat(*b.rotation()))
-            };
-            let mut pushed = false;
-            for o in &self.opponents {
-                let h = o.car.chassis;
-                let Some(b) = world.physics.bodies.get(h) else { continue };
-                let (pos, rot, wy) = (b.translation(), glam::Mat3::from_quat(*b.rotation()), b.angvel().y);
-                let key = h.into_raw_parts().0 as u64 | (h.into_raw_parts().1 as u64) << 32;
-                if let Some(p) = g.roar_push(key, self.clock as f64, player_pos, player_rot, pos, rot, wy, &mut engine_sound::Lcg::default()) {
-                    let (m, i) = match o.car.sim.as_ref() {
-                        Some(s) => (s.tune.mass, s.mass_properties().principal_inertia()),
-                        None => (b.mass(), b.mass_properties().local_mprops.principal_inertia()),
-                    };
-                    let b = &mut world.physics.bodies[h];
-                    b.add_force(p.accel * m, true);
-                    b.add_torque(rot.col(0) * (p.spin.x * i.x) + rot.col(1) * (p.spin.y * i.y) + rot.col(2) * (p.spin.z * i.z), true);
-                    pushed = true;
-                    log::info!("roar: pushed an opponent");
-                }
-            }
-            if pushed && g.tune.agro_feedback {
-                car.rumble |= 1 << rumble::WRECK;
-            }
-        }
-        // Agro's strike mode (FUN_005110E0 states 3 / 0): the damage object's mode 4 (no collision damage) and the
-        // camFX `Rumble` block, continuous at 1 while active.
-        if let Some(on) = self.ability.as_mut().and_then(|g| g.agro_mode.take()) {
-            if let Some(h) = self.car.as_mut().and_then(|c| c.health.as_mut()) {
-                h.set_mode(4, on);
-            }
-            if let Some(fx) = &mut self.camfx {
-                let b = &mut fx.blocks[camfx::RUMBLE];
-                if on {
-                    b.set_continuous(1.0);
-                } else {
-                    b.state = 0;
-                }
-            }
-        }
-        // Roar's activation (FUN_005110E0 state 3 → FUN_0057B018): a pitch acceleration PlayerAccel about the body's
-        // x axis (× Ix) into the torque accumulator, integrated by the next body step (`CarSim::integrate`).
-        if let (Some(g), Some(world), Some(car)) = (&mut self.ability, &mut self.world, &self.car)
-            && std::mem::take(&mut g.roar_push)
-            && let (Some(sim), Some(body)) = (car.sim.as_ref(), world.physics.bodies.get_mut(car.chassis))
-        {
-            let ix = sim.mass_properties().principal_inertia().x;
-            let r0 = glam::Mat3::from_quat(*body.rotation()).col(0);
-            body.add_torque(r0 * (g.tune.player_accel * ix), true);
-            log::info!("roar: pitch push {}", g.tune.player_accel);
-        }
-        // The look-back slow motion (FUN_00515C80, the reverse camera current, one local player): airborne over 0.25 s
-        // with the reverse camera's yaw (+0x1DC → +0x14) or pitch (+0x18, from CAM_PAN_UP / DOWN; not bound on the
-        // keyboard, 0) set starts it (FUN_0051C190); on the ground (airtime ≤ 0) it stops (FUN_0051C208). The player
-        // update then steps it (FUN_00511FC0) and the time scale takes the smaller warp.
-        if let Some((w, t)) = &mut self.lookback_warp {
-            let reverse = self.looking_back && self.saved_chase.is_some();
-            if let (true, Some(world), Some(car), Some(chase)) = (reverse, &self.world, &self.car, &self.chase) {
-                let airtime = car.camera_input(world).airtime;
-                if 0.25 < airtime {
-                    if chase.manual_yaw != 0.0 {
-                        w.start(t);
-                    }
-                } else if airtime <= 0.0 {
-                    w.stop(t);
-                }
-            }
-            w.update(t, real_dt);
-            self.time_scale = self.time_scale.min(w.scale);
-        }
         // The wreck's delay and recovery (FUN_002D4E40 / FUN_002C35F8); the local players' too (M-01).
         if let Some(world) = &mut self.world {
             for o in self.opponents.iter_mut().filter(|o| o.local.is_some()) {
@@ -3641,6 +3534,116 @@ impl Game {
             in_fluid: car.in_fluid,
         });
         self.rumble.update(sense.as_ref(), finished, self.rumble_clock);
+        // The players' update (App_UpdateWorld 0x1A3900 FUN_0051A100 → FUN_00511FC0: the gauge, the warpers, the
+        // look-back) runs after the frame's physics steps, and the traffic update's Roar push (0x1A3994 FUN_0021C4A0)
+        // after it (GU-79); the forces they leave are taken by the next frame's steps, and the time scale by its step.
+        // DAT_00614434 is recomputed each frame from the warpers (FUN_00511FC0); the step above used last frame's.
+        self.time_scale = 1.0;
+        // The special ability (FUN_00510500 once a frame; IN_ZONE toggles it, 0x513C30, only with one local player:
+        // 0x513BE8 skips the press when DAT_00619B10 +0x50 ≠ 1, so no player activates one in split-screen).
+        let one_player = self.local_controls.is_empty();
+        if let (Some(g), Some(world), Some(car)) = (&mut self.ability, &self.world, &self.car) {
+            if controls.in_zone && one_player {
+                g.toggle();
+                log::info!("ability {:?}: state {}, charges {}", g.kind, g.state, g.charges);
+            }
+            let body = &world.physics.bodies[car.chassis];
+            let rot = glam::Mat3::from_quat(*body.rotation());
+            let v = body.linvel();
+            let (down, total) = car.sim.as_ref().map_or((0, 1), |s| (s.wheels.iter().filter(|w| w.on_ground).count(), s.wheels.len().max(1)));
+            let state = ability::CarState {
+                speed: car.speed(world),
+                lateral_velocity: v.dot(rot.x_axis),
+                velocity_along_z: v.dot(rot.z_axis),
+                ground_ratio: down as f32 / total as f32,
+                burnout: car.arcade.as_ref().is_some_and(|a| 0.0 < a.burnout) && car.sim.as_ref().is_some_and(|s| 0.0 < s.inputs.handbrake),
+            };
+            g.update(&state, dt, real_dt);
+            // FUN_00511FC0: DAT_00614434 = min(ability warper +0x134, warpers +0x298 / +0x2DC); the explosion warper
+            // (+0x2C8, started when the damage object's +0x46 wreck state is set, not ported) stays at 1.
+            self.time_scale = g.warper.scale.min(1.0);
+            // 0x516584: with camera index 0 (the POV) current, its +0x154 / +0x158 = the ability's +0x20 / +0x24; the
+            // POV update reads only +0x154 (FUN_0051AFD8).
+            if let Some(c) = self.chase.as_mut().filter(|c| c.pov.is_some()) {
+                c.fov_offset = g.fov_offset;
+            }
+        }
+        // Roar active: the traffic update's push on the other vehicles (FUN_0021C8E8, once a frame), as forces and
+        // torques taken by their next body step; any push rumbles effect 7 with AgroFeedback.
+        if let (Some(g), Some(world), Some(car)) = (&mut self.ability, &mut self.world, &mut self.car)
+            && g.roar_active()
+        {
+            let (player_pos, player_rot) = {
+                let b = &world.physics.bodies[car.chassis];
+                (b.translation(), glam::Mat3::from_quat(*b.rotation()))
+            };
+            let mut pushed = false;
+            for o in &self.opponents {
+                let h = o.car.chassis;
+                let Some(b) = world.physics.bodies.get(h) else { continue };
+                let (pos, rot, wy) = (b.translation(), glam::Mat3::from_quat(*b.rotation()), b.angvel().y);
+                let key = h.into_raw_parts().0 as u64 | (h.into_raw_parts().1 as u64) << 32;
+                if let Some(p) = g.roar_push(key, self.clock as f64, player_pos, player_rot, pos, rot, wy, &mut engine_sound::Lcg::default()) {
+                    let (m, i) = match o.car.sim.as_ref() {
+                        Some(s) => (s.tune.mass, s.mass_properties().principal_inertia()),
+                        None => (b.mass(), b.mass_properties().local_mprops.principal_inertia()),
+                    };
+                    let b = &mut world.physics.bodies[h];
+                    b.add_force(p.accel * m, true);
+                    b.add_torque(rot.col(0) * (p.spin.x * i.x) + rot.col(1) * (p.spin.y * i.y) + rot.col(2) * (p.spin.z * i.z), true);
+                    pushed = true;
+                    log::info!("roar: pushed an opponent");
+                }
+            }
+            if pushed && g.tune.agro_feedback {
+                car.rumble |= 1 << rumble::WRECK;
+            }
+        }
+        // Agro's strike mode (FUN_005110E0 states 3 / 0): the damage object's mode 4 (no collision damage) and the
+        // camFX `Rumble` block, continuous at 1 while active.
+        if let Some(on) = self.ability.as_mut().and_then(|g| g.agro_mode.take()) {
+            if let Some(h) = self.car.as_mut().and_then(|c| c.health.as_mut()) {
+                h.set_mode(4, on);
+            }
+            if let Some(fx) = &mut self.camfx {
+                let b = &mut fx.blocks[camfx::RUMBLE];
+                if on {
+                    b.set_continuous(1.0);
+                } else {
+                    b.state = 0;
+                }
+            }
+        }
+        // Roar's activation (FUN_005110E0 state 3 → FUN_0057B018): a pitch acceleration PlayerAccel about the body's
+        // x axis (× Ix) into the torque accumulator, integrated by the next body step (`CarSim::integrate`).
+        if let (Some(g), Some(world), Some(car)) = (&mut self.ability, &mut self.world, &self.car)
+            && std::mem::take(&mut g.roar_push)
+            && let (Some(sim), Some(body)) = (car.sim.as_ref(), world.physics.bodies.get_mut(car.chassis))
+        {
+            let ix = sim.mass_properties().principal_inertia().x;
+            let r0 = glam::Mat3::from_quat(*body.rotation()).col(0);
+            body.add_torque(r0 * (g.tune.player_accel * ix), true);
+            log::info!("roar: pitch push {}", g.tune.player_accel);
+        }
+        // The look-back slow motion (FUN_00515C80, the reverse camera current, one local player): airborne over 0.25 s
+        // with the reverse camera's yaw (+0x1DC → +0x14) or pitch (+0x18, from CAM_PAN_UP / DOWN; not bound on the
+        // keyboard, 0) set starts it (FUN_0051C190); on the ground (airtime ≤ 0) it stops (FUN_0051C208). The player
+        // update then steps it (FUN_00511FC0) and the time scale takes the smaller warp.
+        if let Some((w, t)) = &mut self.lookback_warp {
+            let reverse = self.looking_back && self.saved_chase.is_some();
+            if let (true, Some(world), Some(car), Some(chase)) = (reverse, &self.world, &self.car, &self.chase) {
+                let airtime = car.camera_input(world).airtime;
+                if 0.25 < airtime {
+                    if chase.manual_yaw != 0.0 {
+                        w.start(t);
+                    }
+                } else if airtime <= 0.0 {
+                    w.stop(t);
+                }
+            }
+            w.update(t, real_dt);
+            self.time_scale = self.time_scale.min(w.scale);
+        }
     }
 
     /// Fraction of a physics step since the last one (E-04).

@@ -872,12 +872,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       (paused, no race manager, a chosen race of another type) it calls FUN_0051A100 at 0x1A3884 with no physics, so
       the update also runs while paused (FUN_005A10F0 then switches the motors off through the player's pause byte).
       The port now runs it once a frame after the steps, on the frame's game step (`main.rs`).
-- [ ] GU-79 Player update order (`main.rs` ability / roar / look-back / wreck block, X-10): the port runs the
-      players' per-frame update before the frame's physics steps, as GU-52 had it. In the driving path the game's
-      FUN_0051A100 (the players' updates, FUN_00511FC0 with the gauge) runs at 0x1A3900, after the physics world
-      step (GU-71's call stack), so the gauge reads the car after this frame's steps. The time scale is unaffected (the
-      step uses last frame's either way); which of the block's other parts (roar's traffic push FUN_0021C8E8, the wreck
-      FUN_002D4E40) run where in the frame is not yet placed, so the block has not been moved.
+- [ ] GU-79 Player update order (`main.rs`, X-10): in the driving path the game's FUN_0051A100 (the players'
+      updates, FUN_00511FC0) runs at 0x1A3900, after the physics world step (GU-71's call stack). Ported 2026-12-07:
+      the gauge (FUN_00510500, called at 0x511FA8), the warpers and the look-back (FUN_00515C80, called at 0x512058
+      inside FUN_00511FC0) now run once a frame after the steps, then the traffic update's Roar push (FUN_0021C8E8 from
+      FUN_0021C240, called by FUN_0021C4A0 at 0x1A3994, later in App_UpdateWorld); their forces and the time scale are
+      taken by the next frame. Open: the wreck delay / recovery (`update_wreck`, FUN_002D4E40 through the damage
+      object's vtable 0x6277D8 / 0x631668, FUN_002C35F8 the owner update in FUN_002C3338's per-vehicle order) still
+      runs before the steps on the real frame time: FUN_002C3338's in-race caller is not placed (its direct callers
+      0x1A3DD0 / 0x1A3E1C are in FUN_001A3D50, run from the state-enter FUN_001A3AA8, and the others are front-end
+      paths); the in-race caller is the next trace.
 - [x] GU-48 Checkpoint marker colours (closed 2026-12-07; the arrow's strip winding moved to GU-69): the flares are traced: their templates (`cp_flarebg`, `cp_flaretop`) comment
       `basecolor` out, so mem 42 = state 8 (DAT_70000080 = `m_smoke1Color`) × state 0x0E (DAT_70000098, alpha = the
       part alpha), rgb × 255/256 × 128/255 (`modulate`), alpha a8·k8 >> 7 (`markers::mem42`); the default style's
