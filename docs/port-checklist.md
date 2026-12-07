@@ -756,7 +756,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       to mem 31, the ambient slot of the `lighting dir` sum (vu1.md) — so the arrow's ambient is `AmbientLight` =
       (1, 1, 1) and, if the `.mod` packets' program clamps the sum at 1 as programs 6..17 do, it is lit at exactly 1
       everywhere, which is the port's unlit texture × vertex colour 1; which program the `.mod` DMA chains call
-      (their builder after the parser FUN_001EEC00) and its clamp / material multiplier are not traced. The glow
+      and its clamp / material multiplier are not traced: the chain builder FUN_001EDB10 ends each packet with MSCAL
+      0x0E (or 0 with its flag clear), which is no entry of program 20 (entries 0 / 2 / 4 / 6; 0x0E is inside entry
+      0's body) nor a branch in any other `.vutext` program at 0x0E, so the resident program at that point is not
+      identified statically (a live VU1 memory read would settle it). The glow
       quad is settled (2026-12-07): `hud_glow` is on no part of the disc (no `texture/hud_glow.tex` in ASSETS.DAT, no
       texture object of that name in any extracted pack), so FUN_00521ED0 returns the missing sentinel DAT_006F4864
       and FUN_0029C2D0 skips the quad, as the port does. The arrow is drawn whenever the
