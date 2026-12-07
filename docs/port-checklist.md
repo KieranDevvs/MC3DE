@@ -558,13 +558,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       2026-12-06). Closed 2026-12-07; moved to their items: the powerups (Stealth / Disruptor) to G-10, the arrest
       that sets racer +1 (`hud_arrested`) to GU-60, the unported race classes' vt+0xF0 points (find_hook,
       capture_the_flag / trial / bomb_tag, tag, paint) and destroy's eliminations (+0x1300) to G-02.
-- [ ] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the
+- [x] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the
       AI racers and cops: kind 0, or for a cop in pursuit (FUN_002933F0: path vt+0x30 = FUN_00412510, the target in
       states 4..7) 1 / 2 by its light object's left / right flash level (car +8 → +0x29C +0x38 / +0x3C, `CarLights::flash`,
-      ported 2026-12-06), + 3 for a two-wheeler. Interim: the mirror option is taken at its reset value 2 (no options UI); the hidden test (path vt+0x34: the racer
+      ported 2026-12-06), + 3 for a two-wheeler. Closed 2026-12-07: the mirror option (0 always, 1 never, 2 the default rule) is the
+      `rear_mirror` setting at its reset value 2 (the options screen that sets it is S-04); the hidden test (path vt+0x34: the racer
       path's byte +0x1C4, 0x5C8170, set by vt+0x4C FUN_00414C40 from every racer update once the racer's record +0
       (finished) is set; 0 for the cop path, 0x5C7BF8) is ported as "finished racers are not drawn"; the car state 4
-      test (FUN_002DB4A0 = 4: the Stealth powerup, abilities.md) never holds without powerups, as ported; the two-wheeler test (FUN_002C31D8: the model's wheel count M+0x3814 = 2,
+      test (FUN_002DB4A0 = 4: the Stealth powerup, abilities.md) never holds without powerups (G-10); the two-wheeler test (FUN_002C31D8: the model's wheel count M+0x3814 = 2,
       car-definition.md "Bikes") is the car's wheel count (`Car::wheel_count`, resolved 2026-12-06); a quad with any corner outside the mirror's frustum
       is dropped whole, as the immediate VU program 2 does (resolved 2026-12-06: `clipw` on every vertex, the flags ORed
       into vi9, which moves the xgkick off the strip's GIF tag); the light pass's GS states need no modelling (resolved 2026-12-06: FUN_00292E30 sets ZTST 1 = ALWAYS
@@ -1920,7 +1921,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] S-04 Options: audio, controls, display, difficulty, units (mph/kmh), language
 
 ## 16. Multiplayer (`M`)
-
+ (the rear-view mirror option +0x298, the `rear_mirror` setting, GU-62)
 - [ ] M-01 Local split-screen (2 players), all supported modes
 - [x] M-02 Decision on online play: **port as-is, revisit networking after the port is complete** (2026-12-01).
       Until then the network menu entries are hidden or show "not available".

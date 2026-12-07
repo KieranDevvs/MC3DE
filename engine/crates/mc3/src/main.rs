@@ -242,6 +242,7 @@ fn parse_args() -> Result<Args> {
             "--hud-aspect" => out.settings.hud_aspect = value()?,
             "--language" => out.settings.language = value()?,
             "--music-channel" => out.settings.music_channel = value()?,
+            "--rear-mirror" => out.settings.rear_mirror = value()?.parse().map_err(|e| anyhow::anyhow!("--rear-mirror: {e}"))?,
             "--overlay" => out.overlay = true,
             "--bench" => out.bench = value()?.parse()?,
             "--movie" => out.movies.extend(value()?.split(',').map(|m| m.trim().to_string()).filter(|m| !m.is_empty())),
@@ -3092,7 +3093,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     game.sync(&mut renderer, &device, &queue, w as f32 / h.max(1) as f32);
     // --overlay draws the debug overlay (E-09) into the screenshot.
     let mut ui = mc3_render::ui::UiLayer::with_white(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
-    let mut sprites = load_hud(&mut ui, &device, &queue, &game, &args.settings).map(|hd| hud_sprites(&hd, &game, w, h)).unwrap_or_default();
+    let mut sprites = load_hud(&mut ui, &device, &queue, &game, &args.settings).map(|hd| hud_sprites(&hd, &game, w, h, args.settings.rear_mirror)).unwrap_or_default();
     if args.overlay {
         sprites.extend(load_overlay_font(&mut ui, &device, &queue, &game.scene_dir).map(|f| overlay_sprites(&f, 0.0, &game.status(), "")).unwrap_or_default());
     }
@@ -3233,7 +3234,7 @@ fn load_hud(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgp
 }
 
 /// HUD sprites for the current car: speed (car +0xB0, m/s) and the transmission's High design speed.
-fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_render::ui::Sprite> {
+fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, mirror_option: u8) -> Vec<mc3_render::ui::Sprite> {
     let (Some(w), Some(c)) = (&game.world, &game.car) else { return Vec::new() };
     let body = &w.physics.bodies[c.chassis];
     let p = body.translation();
@@ -3290,9 +3291,15 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32) -> Vec<mc3_
     input.splashes = game.splashes.clone();
     // The rear-view mirror (FUN_00292E30): shown unless the player's mirror option (options +0x298, reset to 2 by
     // FUN_004BC790) is 1, and with 2 only when +0x51 is set: one player, opponents, and the session's race type not
-    // 0 or 1 (FUN_00292CA0). The cars are the AI racers (DAT_00618B68), each with headlights (kind 0).
+    // 0 or 1 (FUN_00292CA0); 0 shows it always (`rear_mirror` setting). The cars are the AI racers (DAT_00618B68),
+    // each with headlights (kind 0).
     let race_type = game.race.as_ref().map_or(0, |(p, _)| p.race_type);
-    if !game.opponents.is_empty() && race_type > 1 {
+    let shown = match mirror_option {
+        1 => false,
+        2 => !game.opponents.is_empty() && race_type > 1,
+        _ => true,
+    };
+    if shown {
         let rows = |m: glam::Mat4| [m.x_axis.truncate().to_array(), m.y_axis.truncate().to_array(), m.z_axis.truncate().to_array(), m.w_axis.truncate().to_array()];
         input.mirror = Some(hud::MirrorInput {
             player: rows(c.pose(w)),
@@ -4123,7 +4130,7 @@ impl App {
         g.renderer.render(&g.device, &g.queue, &view, &g.targets, &self.game.frame(aspect));
         let mut sprites = Vec::new();
         if let Some(hud) = &g.hud {
-            sprites.extend(hud_sprites(hud, &self.game, g.config.width, g.config.height));
+            sprites.extend(hud_sprites(hud, &self.game, g.config.width, g.config.height, self.args.settings.rear_mirror));
         }
         if self.overlay {
             if let Some(font) = &g.font {

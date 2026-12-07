@@ -62,6 +62,10 @@ pub struct Settings {
     /// The music channel (DAT_006144D0, the options spinner FUN_001AD8E8; `CM_Music_Channel_<name>`): "Rap", "Pop",
     /// "Techno", "Drum", "Dance" or "All_Cities" (the game's default, 5). GU-05.
     pub music_channel: String,
+    /// The rear-view mirror option (options 0x6E0398 +0x298 per player, FUN_004BD9E0; reset to 2 by FUN_004BC790):
+    /// 0 always shown, 1 never, 2 (the game's default) only in a one-player race with AI racers whose type is not
+    /// roam / find_hook (FUN_00292E30's +0x51). GU-62.
+    pub rear_mirror: u8,
 }
 
 impl Default for Settings {
@@ -86,6 +90,7 @@ impl Default for Settings {
             hud_aspect: "4:3".into(),
             language: "en".into(),
             music_channel: "All_Cities".into(),
+            rear_mirror: 2,
         }
     }
 }
