@@ -479,7 +479,12 @@ call FUN_003888C0 / FUN_003889D0 / FUN_00389FD0 on the instance):
   DAT_006160A4 (30, never written), and the mass from the archetype class vt+0x24 (`lwc1 $f0,0x1C(a0)`). It sums the
   pair's contact impulses (FUN_004A3B30 over FUN_004A2D60) and, past T, returns true with T / |J|. FUN_004EACC0 then
   drops the activated side from the pair (list +0x20C0 / +0x20B8 or +0x20C4 / +0x20BC), activates it and solves the
-  pair again (FUN_004EAFA0 → FUN_004EB360).
+  pair again (FUN_004EAFA0 → FUN_004DE3A0, which applies the pair's stored contact impulses × T / |J| to both
+  sides, → FUN_004EB360). Level states (DAT_00619EEC +0x20, a byte per instance id): 1 / 5 active (FUN_004E0098
+  returns the 0x2C0-byte record at level +0x40, body at +0x14), 2 inactive (+0x50 records; FUN_004EB558 activates
+  only these, through the object's vt+0x60: FUN_004DF4A8 for classes 9 / 10, which returns the object only when
+  its threshold is ~0, and FUN_004DF310 for class 19, the garage doors, which always does), 0 / 3 the +0x34 / +0x60
+  tables. Class 19 (vtable 0x62D290) has no vt+0x68..+0x70 and its vt+0x24 / vt+0x28 return 0.
 - FUN_003889D0 (after a hit): for prop types with +0x4D in 9 – 12 or 23 – 26 it applies the impulse to the
   instance's sub-parts (+0x14, count +0x2E) and accumulates it at +0x54; types with +0x4C set play the break
   effects past the speed at (type +0x38 / +0x48) +0x0C. Finally a kind-3 archetype with +0x92 == 1 sets state 2

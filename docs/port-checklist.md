@@ -913,12 +913,20 @@ values below are interim placeholders that keep the engine runnable; each must b
         gravity (×2) acts there; the port had used the +0x20 centroid.
       - box bounds (type 2) carry one material id at +0x1A0 (vt+0x44 / vt+0x4C → vt+0x30 0x5CDA90 →
         FUN_003A3FD8; resolved 2026-12-07): `prop` on every shipped box, exported as the shape's `surface`.
-      Still interim: objects whose
-      level state is 1 or 5 use vt+0x6C (FUN_00388FA0, 0: any impulse activates) and which props reach those states
-      is not traced; the game's re-solve applies the activating impulse scaled to the threshold (FUN_004EAFA0,
-      K√m / |J|), the port simply re-runs the whole step (kinematic trains get one zero-motion step then); the
-      mass-0 garage doors (GU-51: an active one would scale a car's collision damage by 0, FUN_002D4DF8) would
-      activate on any touch and are kept static.
+      - level states (resolved 2026-12-07): the level's per-object state byte (DAT_00619EEC +0x20, by instance id)
+        is 1 or 5 for active objects (FUN_004E0098 returns their 0x2C0-byte record at level +0x40, body at +0x14), 2
+        for inactive ones (+0x50 records; FUN_004EB558 activates only state 2), 0 / 3 for the +0x34 / +0x60 tables;
+        so the zero threshold of vt+0x6C (states 1 / 5) only meets props that are already active;
+      - the re-solve (resolved 2026-12-07): FUN_004DE3A0 applies each of the pair's stored contact impulses scaled by
+        T / |J| to both sides, then FUN_004EB360 solves the pair again with the prop active; the port re-runs the
+        whole Rapier step with the prop dynamic, which ends in the same relative normal velocity for the props'
+        inelastic contacts (kinematic trains get one zero-motion step then).
+      Still interim: the animated garage doors (class 19, vtable 0x62D290, `*_prop_anim_garagedoor_01x`) are kept
+      static. Their vt+0x60 (FUN_004DF310) returns the object unconditionally, so FUN_004EB558 would activate one
+      on any contact while it is in state 2. Their archetype has mass 0 (1.4e-6 in Atlanta) with 1 / mass 1
+      (704,635 in Atlanta) and inverse inertia FLT_MAX (≈ 10⁵), so an active door would be flung by any touch.
+      Whether they ever sit in state 2 is not traced (live check: the level state of a garage door instance).
+      GU-51 notes that an active door would scale a car's collision damage by 0 (FUN_002D4DF8).
 - [ ] GU-12 Car runtime textures shown as preview colours (template-name heuristics, `CarDefinition.PreviewColour`).
       The paint itself is ported (R-11: paint jobs, the `__metalflake__` map with its reflected lights, the vinyl
       `__decal__`), and every lit template is now coloured by the rig (R-13). **Resolved 2026-12-07: the car's own
