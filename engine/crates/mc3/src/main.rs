@@ -3434,6 +3434,7 @@ impl App {
     /// `highlightOff` 0.
     fn open_pause(&mut self) {
         let Some(paused) = Paused::new(&self.game) else { return };
+        self.pause_closing = None;
         if self.pause_font.is_none() {
             if let Some(g) = &mut self.gfx {
                 let fonts = self.game.scene_dir.join("strings").join("fonts");
@@ -3445,8 +3446,16 @@ impl App {
         self.last = Instant::now();
     }
 
+    /// Unpausing: MenuSimple's deactivation hides the list at once (FUN_00380250 → list vt+0xA8(1), state 6) and
+    /// the race resumes; RacePauseMenu's update (FUN_0033A7E8) then sets the movie's `showMenus` 0 and keeps the
+    /// screen, and so `pause.swf`, up until its guard (DAT_00617ACC, the clock + 0.3 s while a menu was up) runs out.
     fn close_pause(&mut self) {
-        self.pause = None;
+        if let Some(mut p) = self.pause.take() {
+            if let Some(player) = &mut p.player {
+                player.set_global("showMenus", flash::Value::Int(0));
+                self.pause_closing = Some((p, 0.3));
+            }
+        }
         self.last = Instant::now();
         log::info!("unpaused");
     }
@@ -3621,6 +3630,8 @@ struct App {
     movie_keys: movie::SkipInput,
     /// The in-race pause menu while paused (G-09), its font (`smallspace`) and last update's pad word.
     pause: Option<Paused>,
+    /// After unpausing, the pause screen's movie and the time left before the screen deactivates.
+    pause_closing: Option<(Paused, f32)>,
     pause_font: Option<font::Font>,
     menu_prev_pad: u32,
 }
@@ -3743,6 +3754,17 @@ impl App {
         }
         if self.loading.as_ref().is_some_and(|l| l.restart) {
             return;
+        }
+        if let Some((p, left)) = &mut self.pause_closing {
+            *left -= dt;
+            if *left <= 0.0 {
+                self.pause_closing = None;
+            } else if let Some(player) = &mut p.player {
+                if let Err(e) = player.update(dt) {
+                    log::warn!("pause movie: {e:#}");
+                    self.pause_closing = None;
+                }
+            }
         }
         let pad = self.input.pad_buttons();
         let pressed = (pad ^ self.menu_prev_pad) & pad;
@@ -4031,6 +4053,12 @@ impl App {
         g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &sprites);
         if self.pause.is_some() {
             self.draw_pause(&view);
+        } else if let (Some(g), Some((p, _))) = (&mut self.gfx, &mut self.pause_closing) {
+            if let Some(player) = &p.player {
+                let (w, h) = (g.config.width as f32, g.config.height as f32);
+                let triangles = flash_triangles(&mut g.ui, &g.device, &g.queue, player, &mut p.textures, w, h);
+                g.ui.draw_triangles(&g.device, &g.queue, &view, g.config.width, g.config.height, &triangles);
+            }
         }
         if let Some(g) = &self.gfx {
             g.queue.present(frame);
@@ -4732,7 +4760,7 @@ fn main() -> Result<()> {
         let path = root.join("tune").join("controller").join(format!("psx2_controls_automatic_{scheme}.map"));
         controlmap::PadMap::load(&path).map_err(|e| log::warn!("pad map: {e:#}")).ok()
     };
-    let mut app = App { input: input::Input::new(keymap, pad_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), pause: None, pause_font: None, menu_prev_pad: 0, loading: Some(loading), args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, menu_prev_pad: 0, loading: Some(loading), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

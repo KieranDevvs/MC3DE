@@ -108,6 +108,16 @@ there too.
   (FUN_00320918; `title` on the network wrapper DAT_00617980 +0x6B4). `pause.swf`'s `box` clip copies it into
   `_root.box.slot.text` each frame. FUN_00339020, which the item builder calls with `Pause Menu` / `Race Over`, is an
   empty stub in this build, so the `MenuHeading` values of `racepausemenu.ui` are not used by the pause screen.
+- Opening and closing: MenuSimple's activation shows the list at once (FUN_00380018 → list vt+0xA4(1), FUN_00587A80:
+  state 5, no slide-in; with 0 it would be state 3, the `SlideIn*` slide from `SlideInOffScreenPos`), and its
+  deactivation FUN_00380250 hides it at once (vt+0xA8(1), FUN_00587B88: state 6; 0 would slide out to
+  `SlideOutOffScreenPos`), so the pause list never slides. The panel's entrance is `pause.swf`'s own: the `box` clip
+  eases from its start toward `offSetX`. RacePauseMenu's update (FUN_0033A7E8) hides the movie (FUN_003211B8(0))
+  while both `menuOn` and `showMenus` are 0, steps it (FUN_00320AE8, dt −1); while a menu is up it sets the guard
+  DAT_00617ACC = clock + 0.3 and, on a pending close (+0xDC = 1), sets `showMenus` 1 and closes (FUN_004210F0) once
+  `menuOn` is set; with no menu up it sets `showMenus` 0 and deactivates itself (vt+0x6C(0)) once the clock passes the
+  guard. `pause.swf`'s scripts only initialise `showMenus` / `menuOn` (both 1), so the panel simply stays 0.3 s after
+  the list goes, over the resumed race.
 
 ## The list class (FUN_0033F550 on FUN_005864B0)
 
@@ -153,5 +163,5 @@ there too.
 
 Ported (`mc3::pause`, 2026-12-07): the offline item list, the list layout, colours, pulse, zoom and wrap, the
 `pause.swf` globals, PAUSE / start to toggle, POPUP_UP / DOWN and POPUP_SELECT; Continue resumes; Restart reloads
-the race behind the loading screen (below); the other actions are not ported; the heading is fed as `sectionName` (above). Open: the slide-in / out, the previous-row fade's
+the race behind the loading screen (below); the other actions are not ported; the heading is fed as `sectionName` (above). On unpause the panel stays 0.3 s over the resumed race. Open: the previous-row fade's
 argument, the other actions, the menuOn / showMenus close handshake, and the network variants.
