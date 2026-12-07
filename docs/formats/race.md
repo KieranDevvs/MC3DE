@@ -728,7 +728,9 @@ type (vt+0x2C: kind 10 → 0, 22 → 2, 16 → 3, 12 → 6) is 3 and its mode (+
 nitro (vacuously true with none chosen). The shipped `ResetProp` is −2 everywhere (11,757 triggers, nearly all with
 `OpponentTriggered` 0..7), so each opponent's nitro triggers re-arm every lap. The give-up reset FUN_00403118 (with the
 car's racer number +0x5D) re-prepares the same way without the `ResetProp` test (FUN_005A63F8 → FUN_005A4520) and stores
-the car's nitro charges (+0x180 → +0x12) minus that count in path +0x2C, whose reader is not traced. Ported
+the car's nitro charges (+0x180 → +0x12) minus that count in path +0x2C. Nothing reads it (2026-12-07): the path reset FUN_003FA048 (vt+0x20, run just before
+the store) zeroes it; no slot of the base or racer path vtables (0x630DB0 / 0x631470) nor any of their direct callees
+loads +0x2C from the path, and the store at 0x4031A4 is the only access through a racer's +0x78 in the executable. Ported
 (`Triggers::lap` / `give_up`, for the opponents' laps and give-ups). Before the race, unless DAT_00619B10
 +0x45 is set, FUN_005A6480 (0x3D3600) sets `Randomness` 0 on a trigger with two or more kind-10 events whose record's
 vehicle name contains `va_cop` (vt+0x1C FUN_005A6B68). The session constructor FUN_004BDDE0 sets +0x45 to 100 (next

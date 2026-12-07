@@ -189,8 +189,11 @@ value `(seed >> 16) & 0x7FFF`, inlined everywhere, on two independent seed words
 
 Both start at 0 (BSS) and FUN at 0x41D5A4 resets both to 1. The random-race generator seeds DAT_006D5558 with the
 frame counter DAT_00618E3C (0x316DC4), so a generated race follows from the frame it was made on; nothing seeds
-from a clock. The replay recorder replaces DAT_006D5550: FUN_001BED30 stores rand() & 0x7FFF (on that seed) as the
-replay's seed and FUN_001BECA0 restores it for playback. The engine keeps the two streams separate, each one global
+from a clock. The replay recorder replaces DAT_006D5550: FUN_001BED30 sets it to one of its own steps, `(step >> 16) & 0x7FFF`,
+and stores that as the replay's seed; FUN_001BECA0 restores it for playback (from FUN_001BB0B8, the play state 3
+enter FUN_001A5918). Every race load creates the recorder (FUN_001A9C38 at 0x1AA270 → FUN_001BAE50 → DAT_00614514),
+and the play state 2 enter FUN_001A5700 starts it (FUN_001BB188) before the session start FUN_001A3AA8, so each race
+starts from a 15-bit reseed (ported: `engine_sound::replay_reseed`). The engine keeps the two streams separate, each one global
 as in the game and starting at 1 (`engine_sound::Lcg::default()` for the simulation stream, `sound::GameRand::shared()`
 for `rand()`); private seeds (`Lcg::new`, `GameRand::new`) are for tests and the load-screen pick.
 

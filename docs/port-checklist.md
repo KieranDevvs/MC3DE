@@ -769,7 +769,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       7..11, `splashes_hidden`, taking the session as single-player DAT_00619B00 = 1 for states 7 / 9; pause states
       3 / 6's music-channel and global-map paths are not ported). The other race classes' vt+0xF0 points
       (find_hook, team types, tag, destroy, paint) are not ported, so those races show none.
-- [ ] GU-72 Race controlled ambients (`traffic.rs` `add_scripted`, AI-02): every record's car is placed at its slot
+- [x] GU-72 Race controlled ambients (`traffic.rs` `add_scripted`, AI-02): every record's car is placed at its slot
       reset's pose and stands (exact for the 4,761 that stay still, FUN_00230268, and for every car until its slot
       starts it: +0xB8 = 0 zeroes the speed, FUN_002258F0, and FUN_002261F0 does not move it; traced 2026-12-07),
       with its lamps (wrecked: hazards below level 4; parked: no tail lights; no brake lights, FUN_00227E70 is empty).
@@ -786,13 +786,16 @@ values below are interim placeholders that keep the engine runnable; each must b
       cars' road drive with the first update's hold, +0x100 = 0, FUN_00226C28's hold and FUN_0022EA50's removal;
       2026-12-07). The handed-over car's speed offset
       +0xC8 is drawn as the game draws it (FUN_00219A38 rebuilds the array 8 larger when full, FUN_002234A8 drawing
-      once per new slot from the shared seed and FUN_005BA658 copying the old slots' values; 2026-12-07); interim: the
-      shared seed's state at the race start, and the draws other code takes between the race parse and the race start
-      (FUN_0021A510's pools, FUN_00224230), are not the game's. The lane-change decision runs on the handed-over cars too (FUN_0021C240's
+      once per new slot from the shared seed and FUN_005BA658 copying the old slots' values; 2026-12-07). The race
+      start reseeds the simulation stream (closed 2026-12-07): the play state's enter FUN_001A5700 starts the replay
+      recorder (FUN_001BB188 → FUN_001BED30, seed = `(step >> 16) & 0x7FFF`), which every race load creates
+      (FUN_001A9C38 → FUN_001BAE50), before the session start and the trigger reset (`engine_sound::replay_reseed`).
+      The 15-bit value it steps from is the stream after every draw since boot (front end, load, the pools'
+      FUN_00224230), which differs wherever an unported system would have drawn, the category GU-35 accepts. The lane-change decision runs on the handed-over cars too (FUN_0021C240's
       second call over the scripted list, its own cursor; `scripted_lane_decisions`, 2026-12-07). The two registration integers pick the vehicle from the
-      density list's `Large` / `Small` ranges (FUN_0021B1C8, `traffic::registered_vehicle`, 2026-12-07; interim: the
-      draws are taken when the engine adds the records, after the pool cars' constructor draws, where the game draws
-      during the race parse); `OnFire` has no effect beyond staying still. The steer index +0x150 is ported with the traffic car pose (AI-02). Kind 22 (the signal controllers) is ported (2026-12-07, race.md "Signal events"), and kind 16 (race.md
+      density list's `Large` / `Small` ranges (FUN_0021B1C8, `traffic::registered_vehicle`, 2026-12-07; the draws are taken when the engine adds the
+      records, after its pool cars' constructor draws, where the game draws during the race parse: both before the
+      race start's reseed, so only the pre-reseed stream, already history-dependent, differs); `OnFire` has no effect beyond staying still. The steer index +0x150 is ported with the traffic car pose (AI-02). Kind 22 (the signal controllers) is ported (2026-12-07, race.md "Signal events"), and kind 16 (race.md
       "Racer events": cop park / patrol, the opponents' nitro request and its FUN_00417300 firing; a race path's other modes re-enter
       the route, behaviour 1 (FUN_003FC3D8, leaving the ram's behaviour 6); mode 3, FUN_00411498, is in no shipped
       event; the nitro request's gate (FUN_003FD9D8: only in career, DAT_00619B00 = 2, the unlock FUN_004D4908) passes
@@ -803,8 +806,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_00231948) and then FUN_001A3E70 the race's vt+0x34 → vt+0x9C trigger reset, after every race load, so the
       parse always claims with none outstanding and the engine's fresh trains before its race reset are the same; traced 2026-12-07). The lap and give-up re-prepares
       are ported (`Triggers::lap` / `give_up`: FUN_003F3878 is the AI racers' lap handler, indexed by AI racer, and the
-      only caller of FUN_005A6348, so the players' laps (FUN_003F3608) re-prepare nothing; traced 2026-12-07; interim:
-      the give-up's path +0x2C count is not stored, its reader untraced). Kinds 11, 41, 48 and 53 are used by no shipped race. The `va_cop` rule runs only in a network
+      only caller of FUN_005A6348, so the players' laps (FUN_003F3608) re-prepare nothing; traced 2026-12-07; the
+      give-up's path +0x2C count has no reader and is not kept, race.md "Triggers"). Kinds 11, 41, 48 and 53 are used by no shipped race. The `va_cop` rule runs only in a network
       session (DAT_00619B10 +0x45 is 100 offline, FUN_004BDDE0; race.md "Triggers") and is not ported.
 - [ ] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct
       call site in the executable (it is reached through a virtual call not found statically), so the port runs it

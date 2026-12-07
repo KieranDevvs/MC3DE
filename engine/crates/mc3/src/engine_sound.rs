@@ -445,9 +445,20 @@ pub struct DriveState {
 }
 
 /// The simulation/sound seed DAT_006D5550: one global for every car. Its static initialiser (0x41D598) sets it to 1;
-/// only the replay recorder replaces it (FUN_001BED30 stores rand() & 0x7FFF as the replay's seed, FUN_001BECA0
-/// restores it for playback). All other stores are inlined LCG steps.
+/// only the replay recorder replaces it (FUN_001BED30 sets it to one of its own steps, `(step >> 16) & 0x7FFF`, and
+/// keeps that as the replay's seed; FUN_001BECA0 restores it for playback). All other stores are inlined LCG steps.
 static SIM_SEED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
+/// The race start's reseed: the play state's enter FUN_001A5700 calls the replay recorder's start FUN_001BB188 →
+/// FUN_001BED30 whenever the recorder DAT_00614514 exists, which every race load (FUN_001A9C38 at 0x1AA270,
+/// FUN_001BAE50) creates; it runs before the session start FUN_001A3AA8 and the race's trigger reset. Returns the
+/// new seed (the replay's).
+pub fn replay_reseed() -> u32 {
+    use std::sync::atomic::Ordering::Relaxed;
+    let s = (SIM_SEED.load(Relaxed).wrapping_mul(0x343FD).wrapping_add(0x269EC3) >> 16) & 0x7FFF;
+    SIM_SEED.store(s, Relaxed);
+    s
+}
 
 /// The game's LCG (MSVC rand formula) on the simulation/sound seed DAT_006D5550: warble jitter, engine vibration,
 /// wheel surface bumps. `sound::GameRand` is the same formula on the `rand()` seed DAT_006D5558 (overview.md).

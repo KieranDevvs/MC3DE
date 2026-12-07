@@ -1074,6 +1074,9 @@ impl Game {
             game.reflectors = game.load_reflectors(&city).map(|(f, s)| (f, s, None));
             game.load_debris(&city, &time, &weather);
         }
+        // The play state's enter FUN_001A5700 first starts the replay recorder, which reseeds the simulation stream
+        // (`engine_sound::replay_reseed`); the race parse's draws (the registration picks) came before it.
+        engine_sound::replay_reseed();
         // The session start FUN_001A3AA8 resets the traffic (trains back at their `.train` positions, claims cleared;
         // here the freshly loaded trains), then FUN_001A3E70 runs the race's vt+0x34 → vt+0x9C reset below.
         // The race reset (race vt+0x9C FUN_003DEEE8 → FUN_005A5960): every trigger is prepared and the timer
@@ -2692,8 +2695,8 @@ impl Game {
                     None
                 } else if gave_up {
                     o.give_up(world, self.ai_graph.as_ref(), &mut rand);
-                    // FUN_00403118 → FUN_005A63F8 (its count goes to path +0x2C = charges − count, whose reader is not
-                    // traced).
+                    // FUN_00403118 → FUN_005A63F8 (its count goes to path +0x2C = charges − count, which nothing reads:
+                    // race.md "Triggers", so it is not kept).
                     if let Some(t) = &mut self.triggers {
                         t.give_up(k as i32, &mut engine_sound::Lcg::default(), &mut rearmed);
                     }
