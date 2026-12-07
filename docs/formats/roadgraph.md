@@ -18,7 +18,7 @@ dispatches tags 0x4100..0x410D through the jump table at 0x66DFC0; other tags (t
 |---|---|---|
 | 0x410C | bounds: min vec3, max vec3 (24 bytes) | stack (not kept) |
 | 0x4100 | five s16 counts: vertices, edges, roads, 0x24-byte records, 0x38-byte records; allocates the arrays | +0x30, +0x38, +0x28, +0x40, +0x48 |
-| 0x4108 | name (32 bytes, e.g. `detroit`) and a u32 | +0x04, +0x24 |
+| 0x4108 | name (32 bytes, e.g. `detroit`) and a u32 flags word (the constructor's default 1; 1 in Atlanta, Detroit and San Diego, 0 in Tokyo; bit 0 sets the physical traffic cars' steer sign, traffic.md) | +0x04, +0x24 |
 | 0x4101 | vertices, 28 bytes each (below) | array +0x34 |
 | 0x4109 | edges, 19 bytes + 1 pad byte each (below) | array +0x3C (0x14 each) |
 | 0x4103 / 0x4107 | one road each (version 1 / 2, read alike, FUN_005042F8) | array +0x2C (0x34 each) |

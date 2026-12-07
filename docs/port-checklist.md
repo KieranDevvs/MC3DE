@@ -892,7 +892,7 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-80 Physical traffic interim choices (`traffic_body.rs`, `traffic.rs`, V-07): the wheels' push (body
       +0xC0, FUN_002450F0) is accumulated but never applied (the vehicle's vt+0x10 override FUN_002188B0 skips the
       base FUN_004DB030 that applies it) and nothing found zeroes it, so whether it feeds the sleep test's predicted
-      velocity is unknown; the port leaves it out. The graph's +0x24 is taken as 1 (its only store, 0x5015E4) for the steer sign.
+      velocity is unknown; the port leaves it out. (Resolved 2026-12-07: the graph's +0x24 is chunk 0x4108's flags word, 0 in Tokyo, and the steer sign follows it.)
       Composite / geometry bounds (6 of 42) are hulls of their vertices, as the props'.
       The contact callback (FUN_00227FC8) is ported for the damage byte only: the 18-wheeler's type-11 scaling, the
       parts, glass, the smoke (+0x156) and the Agro hint are not (the impact voice and the body chunks are, traffic.md "Traffic

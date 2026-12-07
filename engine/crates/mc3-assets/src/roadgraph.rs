@@ -216,6 +216,10 @@ pub fn segment_distance(a: Vec3, b: Vec3, p: Vec3, tol: f32) -> f32 {
 #[derive(Clone, Debug, Default)]
 pub struct RoadGraph {
     pub name: String,
+    /// Chunk 0x4108's u32 after the name (graph +0x24; the constructor FUN_005015B0 sets 1). Bit 0 is set in Atlanta,
+    /// Detroit and San Diego and clear in Tokyo (left-hand traffic): the physical traffic car's steer sign
+    /// (traffic.md "Physical tick").
+    pub flags: u32,
     /// Chunk 0x410C: min and max corners.
     pub bounds: (Vec3, Vec3),
     pub vertices: Vec<GraphVertex>,
@@ -507,7 +511,7 @@ impl RoadGraph {
 
     pub fn parse(data: &[u8]) -> Result<RoadGraph> {
         ensure!(data.len() >= 4 && &data[..4] == b"TSV1", "not a TSV1 file");
-        let mut g = RoadGraph::default();
+        let mut g = RoadGraph { flags: 1, ..RoadGraph::default() };
         let mut counts: Option<[i16; 5]> = None;
         let mut p = 4;
         // Chunks: u16 tag, u32 payload size, payload (FUN_005B86F8).
@@ -560,6 +564,10 @@ impl RoadGraph {
                 0x4108 => {
                     let end = b.iter().take(32).position(|&c| c == 0).unwrap_or(b.len().min(32));
                     g.name = String::from_utf8_lossy(&b[..end]).into_owned();
+                    // FUN_00503790 case 0x4108 (0x503AE4): 32 bytes to +0x04, then 4 to +0x24.
+                    if b.len() >= 36 {
+                        g.flags = u32::from_le_bytes([b[32], b[33], b[34], b[35]]);
+                    }
                 }
                 0x410C => {
                     ensure!(b.len() >= 24, "short bounds chunk");
@@ -927,6 +935,7 @@ mod tests {
             let path = root.join(city).join(format!("{city}_city.aib"));
             let Ok(g) = RoadGraph::load(&path) else { return };
             assert_eq!((g.signals.len(), g.controllers.len(), g.routing.intersections), (signals, controllers, n), "{city}");
+            assert_eq!(g.flags, u32::from(city != "tokyo"), "{city}");
             assert!(g.other.iter().all(|(t, _)| *t != 0x410D && *t != 0x4105), "{city}");
             for c in &g.controllers {
                 let road = g.signals[c.signals[0] as usize].road;

@@ -2055,12 +2055,13 @@ impl CityTraffic {
             }
         }
         // The steer index from the time physical: t · 0.5235 to 0.75 s, then back at 0.43625 rad/s; with +0xBA clear
-        // (no Agro side), its sign from the graph's +0x24 bit 0 (1 at FUN_005015B0: negated), plus 0.75 · the turn
-        // from the heading the car had (+0xE0) to the body's −z; within ±π/4.
+        // (no Agro side), negated when the graph's +0x24 (chunk 0x4108) has bit 0 set (Atlanta, Detroit, San Diego;
+        // Tokyo's is clear), plus 0.75 · the turn from the heading the car had (+0xE0) to the body's −z; within ±π/4.
         let t = r.time;
         let base = if t <= 0.75 { t * 0.5235 } else { 0.5235 - (t - 0.75) * 0.43625 };
+        let base = if self.graph.flags & 1 != 0 { -base } else { base };
         let z = r.rotation * Vec3::Z;
-        let angle = (-base + (c.heading.z * z.x - c.heading.x * z.z) * 0.75).clamp(-std::f32::consts::FRAC_PI_4, std::f32::consts::FRAC_PI_4);
+        let angle = (base + (c.heading.z * z.x - c.heading.x * z.z) * 0.75).clamp(-std::f32::consts::FRAC_PI_4, std::f32::consts::FRAC_PI_4);
         c.steer = ((angle * 20.371832) as i32 as u16) & 0x7F;
         false
     }

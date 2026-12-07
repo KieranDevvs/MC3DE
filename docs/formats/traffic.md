@@ -566,7 +566,9 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   body +0x2B0 > 0.75 FUN_002293F8(car, 1) and FUN_00229418(0, car); the speed +0xEC follows the body speed at
   ±10 m/s² (0 below 1 m/s; −0.3 m/s² more when upside down); the wheel phase +0x14C and spin +0x14E from the body's
   velocity along its axis × pool +0x278; the steer index +0x150 from body +0x2B0 (≤ 0.75: × 0.5235, else 0.5235 −
-  (x − 0.75) · 0.43625), clamped ±π/4, × 20.37 mod 128; the trailer hitch (FUN_002646B8); +0x156 → FUN_00229018,
+  (x − 0.75) · 0.43625); with the Agro side +0xBA set, × that side and nothing more, else negated when the road
+  graph's flags (DAT_0061B170 +0x24, chunk 0x4108) have bit 0 (Atlanta, Detroit, San Diego; not Tokyo) and
+  then plus 0.75 · the turn from +0xE0 to the body's −z (0x227434..0x2274AC); clamped ±π/4, × 20.37 mod 128; the trailer hitch (FUN_002646B8); +0x156 → FUN_00229018,
   +0x155 → FUN_00228758; with DAT_00614704 set, the debug wheel lines.
 - **Wheels (FUN_002188B0, the vehicle's secondary vt+0x10 at +0x8C, once per physics step).** Only while the car's
   up.y (+0x50) > 0 (or with a trailer). For each wheel i < n (model +0x334) whose wheel object's +0x11 is clear: the
