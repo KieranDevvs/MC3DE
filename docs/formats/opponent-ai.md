@@ -202,7 +202,8 @@ object +0x78 by the race type (DAT_00618AE0 +4 → +0x10) and the record's type 
 The opponent parser FUN_003D6E88 sets the type byte to 0, or 2 when the car is a cop car (and, in a session with
 DAT_00619B10 +0x14 = 0, drops such records; observed live (PCSX2 over PINE, `tools/pine.py`): both session objects
 hold +0x14 = 1 at the front end, so cops are on by default). Record type 0 racers also take their start time +0x7C from the
-record's `UseEarlyStart` (+0x64). FUN_004B2178 is true for vehicle classes 9 and 10 (the vehicle table DAT_006E0170,
+record's `UseEarlyStart` (+0x64; the record constructor 0x3D11B4 sets 0, the parser stores the key's float at
+0x3D7E10, the path set-up copies it at 0x4028F8; ported, `Opponent::early_start`). FUN_004B2178 is true for vehicle classes 9 and 10 (the vehicle table DAT_006E0170,
 0x1C-byte entries, class at +8).
 
 **Cop path** (FUN_00411000, vtable 0x6312E0): the reset FUN_004111B0 sets +0x24 / +0x88 / +0x94 = 1, the state
@@ -421,7 +422,8 @@ negative, which is its reset value, FUN_003D1148):
 
 The `RubberBand` block is read only when `NumUsedRubberBand` is non-zero. A difficulty preset (FUN_003F6018, through
 FUN_004CFE50 when one is found) can rewrite these and the race's ahead / behind tables (+0x764 / +0x744, eight
-floats each, FUN_003DC390 / FUN_003DC378).
+floats each, FUN_003DC390 / FUN_003DC378). The base race constructor zeroes both tables (0x3D2140), and those two
+setters have no other caller, so they are 0 without a preset.
 
 ## Behaviours and route following (FUN_003FA988, path vt+0x14)
 

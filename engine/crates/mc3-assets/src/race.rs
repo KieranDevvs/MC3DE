@@ -122,6 +122,9 @@ pub struct Opponent {
     /// The cop keys (record bytes, each the key's integer ≠ 0, 0 without it; read only when the session's +0x108
     /// network flag is clear, so always offline), handed to the cop path FUN_00411000.
     pub cop: CopKeys,
+    /// `UseEarlyStart` (record +0x64, 0 from the record constructor 0x3D11B4; the parser 0x3D7DE4): the racer's start
+    /// time +0x7C (copied at 0x4028F8): it is released once the race clock passes it, so −2 starts 2 s before the go.
+    pub early_start: f32,
 }
 
 /// A `.rac` opponent's cop keys (FUN_003D6E88 → FUN_00411000 at 0x4029D4).
@@ -397,8 +400,9 @@ pub fn parse(text: &str) -> Result<Race> {
                     players_only: on("AttackPlayersOnly"),
                     tactics: [on("CopBehaveAlongside"), on("CopBehaveBlock"), on("CopBehaveNudge"), on("CopBehaveRam")],
                 };
+                let early_start = n.child("UseEarlyStart").and_then(num).unwrap_or(0.0);
                 let enabled_at_start = n.child("DisabledAtStart").and_then(num).is_none_or(|v| (v as i32) < 1);
-                race.opponents.push(Opponent { car, position, direction, throttle_limit, upgrade, rubber_band, route, cop, enabled_at_start });
+                race.opponents.push(Opponent { car, position, direction, throttle_limit, upgrade, rubber_band, route, cop, enabled_at_start, early_start });
             }
             "shortcut" => {
                 let int = |k: &str| n.child(k).and_then(|c| c.args.first()).and_then(|v| v.parse::<f32>().ok()).map_or(-1, |v| v as i32);
@@ -499,6 +503,7 @@ Opponent
 ").unwrap();
         assert_eq!(r.opponents[0].cop, CopKeys { respawn: false, players_only: true, tactics: [false, true, false, true] });
         assert!(r.opponents[0].enabled_at_start);
+        assert_eq!(r.opponents[0].early_start, 0.0);
         let d = parse("numOpponents 1
 Opponent
 {

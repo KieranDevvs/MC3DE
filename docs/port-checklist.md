@@ -610,7 +610,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       / +0x80 by racer +0x40, with the session's team flag DAT_00619B10 +0x24) go with the team race modes (G-02)
 - [ ] GU-54 Opponent racers (`main.rs`, `ai_driver.rs`, AI-03): the `.rac` opponents spawn through the traced reset
       placement (resolved 2026-12-07: the lap length +0x12CC from FUN_003F3220 and the unordered distance FUN_003F5B58,
-      `RaceProgress::lap_length` / `unordered_tour`); the AI driver (FUN_00417300 / FUN_00417C10), corner speed (FUN_00404778), curve (FUN_00418870),
+      `RaceProgress::lap_length` / `unordered_tour`; the lead tables race +0x744 / +0x764 are zeroed by the base race
+      constructor at 0x3D2140 and written only by the difficulty preset FUN_003F6018 through FUN_003DC378 /
+      FUN_003DC390, so 0 until the difficulty system is ported, AI-03; their index, the live place +0x10, is
+      tracked); the AI driver (FUN_00417300 / FUN_00417C10), corner speed (FUN_00404778), curve (FUN_00418870),
       the AI checkpoint tests (wide flag), distance remaining (FUN_003F5870) and the rubber band (FUN_003DC158 lead,
       FUN_003FA988 throttle cap from the `.rac` `ThrottleLimit` / `RubberBand`) are ported (opponent-ai.md).
       An opponent's carcfg is a default-constructed one (0x3D701C: FUN_004ADBC0, then FUN_004AF7B0 writes only its
@@ -667,9 +670,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       first waypoint (−507, 437) from about 100 m away fail the turn near (−580, 365), spin at full lock and miss the
       ~9 s timeout, 0.09 s per metre), which the ported stall respawn (FUN_0040E2B8 /
       FUN_004193F0) resolves out of the player's sight (placed by FUN_002DD2B8, `Car::place_on_ground`, through FUN_003FC5B0, which
-      also zeroes the velocity and leaves the AI driver as it is, 2026-12-06); the start time +0x7C is the go
-      (record `UseEarlyStart` not applied); the race's ahead / behind tables (+0x764 / +0x744) are 0 and the
-      progress counts +0x10 not tracked; cop-car records (type 2) stay parked in their watch state (GU-63) and are
+      also zeroes the velocity and leaves the AI driver as it is, 2026-12-06); the start time +0x7C is the record's
+      `UseEarlyStart` (+0x64, default 0; ported 2026-12-07, one shipped race uses −2); cop-car records (type 2) stay parked in their watch state (GU-63) and are
       always kept (the drop when DAT_00619B10 +0x14 = 0 is not applied: that session field's writer is not found); a held or finished racer brakes with the handbrake on; the `ModValue`
       tune blend is ported (no paint or other carcfg parts); no nitro / turbo use, slide value or forced modes.
 - [ ] GU-52 Ability gauge timing (`mc3::ability`, X-10): the update runs once per rendered frame before the frame's
@@ -1776,7 +1778,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       behaviours, waypoint window and navigator are traced in outline (opponent-ai.md); the route walk, planner and
       window are ported; the corridor (FUN_004097B8 cells, FUN_005A9260 / FUN_005A93F8 / FUN_005A8F70 lookups) is
       ported in `corridor.rs` but not yet driving; next: the spline FUN_005B55F8; intersection waypoints take the
-      direction (1, 0) because road +0x10 / +0x14 (FUN_00419DC8's template) has no traced writer)
+      direction (1, 0) because road +0x10 / +0x14 (FUN_00419DC8's template) has no traced writer) (difficulty presets: FUN_003F6018, from the mediator code at 0x3F6BF8 /
+      0x3F6D4C, looks a record up with FUN_004CFE50 in the session object DAT_00619E00 +0x18 and rewrites every AI
+      racer's rubber band (+0x7C..+0x9C, defaults DAT_00662828..) and the race's lead tables +0x744 / +0x764; not
+      ported, GU-54)
 - [x] AI-04 Cops: pursuit, roadblocks, busted/escape logic (2026-12-06: the pursuit is ported, `mc3::cop`, GU-63;
       roadblocks do not exist in single player: the only trace is the speech event 0x2B (`cop_barricade`), and no
       FUN_001A4660 call in the exe raises it (every call's event id read, the three register cases are 0, 11 and 22);

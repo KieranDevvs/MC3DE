@@ -1247,7 +1247,7 @@ impl Game {
                                 let head_color = glow::headlight_color(
                                     Tune::load(tune_dir.join("vehicle").join("customdata").join(&vp).join("default.mccarcustom")).ok().is_some_and(|c| c.f32("m_hasXenonHeadlights", 0.0) != 0.0),
                                 );
-                                game.opponents.push(OpponentCar { car: c, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, lights, head_color });
+                                game.opponents.push(OpponentCar { car: c, start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, lights, head_color });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -2192,13 +2192,15 @@ impl Game {
             }
             car.update(world, step_controls, PHYSICS_DT);
             // The opponents (FUN_00402248): held (FUN_004031D0) while the race is in its pre-race / countdown states
-            // (2 / 3) before the racer's start time (+0x7C, taken as the go time 0, GU-54), driven by the AI after.
-            let held = self.race.as_ref().is_some_and(|(_, c)| (c.state == 2 || c.state == 3) && c.time <= 0.0);
+            // (2 / 3) until the race clock passes the racer's start time (+0x7C: the record's `UseEarlyStart`, 0 = the
+            // go), driven by the AI after.
+            let hold_clock = self.race.as_ref().and_then(|(_, c)| (c.state == 2 || c.state == 3).then_some(c.time));
             if !self.opponents.is_empty() {
-                self.pre_race_audio = Some(held);
+                self.pre_race_audio = Some(self.opponents.iter().any(|o| hold_clock.is_some_and(|t| t <= o.start_time)));
             }
             // FUN_003DC158: each racer's lead = the nearest unfinished player's distance remaining (FUN_003F5870) minus
-            // its own (the table terms race +0x744 / +0x764 are taken as 0, GU-54).
+            // its own (the table terms race +0x744 / +0x764 are 0: the constructor zeroes them and only the unported difficulty preset
+            // FUN_003F6018 writes them, AI-03).
             let player_remaining = match &mut self.race {
                 Some((p, _)) if p.racer.finished.is_none() => {
                     let l = p.lap_length();
@@ -2291,6 +2293,7 @@ impl Game {
             for k in 0..self.opponents.len() {
                 let (before, rest) = self.opponents.split_at_mut(k);
                 let (o, after) = rest.split_first_mut().expect("k < len");
+                let held = hold_clock.is_some_and(|t| t <= o.start_time);
                 // The AI checkpoint tests (FUN_003F4590 / FUN_003F47D8) at the car's matrix position.
                 let at = o.car.pose(world).w_axis.truncate();
                 o.progress.update(time, at);
@@ -4399,6 +4402,8 @@ fn car_zones(tune_dir: Option<&str>, car_path: &str) -> Option<crate::carsim::da
 /// A race opponent: its car, model and AI driver (`ai_driver.rs`), and the checkpoint it heads for.
 struct OpponentCar {
     car: Car,
+    /// The racer's start time +0x7C (the record's `UseEarlyStart`; cop records keep 0).
+    start_time: f32,
     scene: Scene,
     model: Option<ModelId>,
     driver: ai_driver::Driver,
