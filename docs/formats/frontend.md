@@ -1,4 +1,4 @@
-# Front-end menus (U-01, G-09; traced 2026-12-06, in progress)
+# Front-end menus (U-01, G-09; traced 2026-12-06..07, in progress)
 
 The menus are game code drawing over Flash backgrounds: each screen is a menu class (base FUN_00581110 / FUN_005810F0
 for the per-frame update, events through vt+0x10) that lays out its text from a `.ui` tune and drives a Flash movie
@@ -81,6 +81,63 @@ there too.
   FUN_0033BA88 (no: back) / FUN_0033BAF0 (yes: runs the pending action +0xFC — 1..3 save / quit, 5 restart, 6 / 7
   …, 0x14 / 0x15 the lobby / replay, 0x24 / 0x25 / 0x26 …).
 
-Open: the list class FUN_0033F550 (layout, highlight, colours), the action records' dispatch (FUN_0042A618 /
-FUN_0042A5E0 bind a handler and an action code), who sets the race-flags bytes (DAT_00617ADC +0x98), the event
-codes' pad mapping, the text draw from the `.ui` layout, and the `_global` values the game sets for `pause.swf`.
+- The item records (FUN_0042A5E0 / FUN_0042A618): {object, a member-function pointer (8 bytes: 0xFFFF0000, the
+  function), an argument, a kind (1 none, 2 with the argument, 4 …)}. Continue → FUN_0033B2A8 (the pause toggle);
+  Restart → MenuPause FUN_00358088 (offline: the pause hooks, FUN_004B6FF0, FUN_00343F88, close, race-over cleared,
+  pause manager state 6; in career FUN_003DFFF8 …); QuitThisRun → FUN_003582A0; NextRace → FUN_00358418(1);
+  RestartTournament / LookForOtherRaces / InstantReplay / Garage / RaceEditor / Go to Menus → FUN_0033B480 with 7 /
+  0x14 / 0x15 / 0x0C / 9 / 0x16; Options and Change Vehicle → the screen switch FUN_00339D58 with 7 / 0x0B.
+- The race-flags object (DAT_00617ADC +0x98): constructor FUN_0037DF28 sets +4 = 1, +5 = 1, +6 = 0, +7 = 0, +8 = 1,
+  +9 = 1, +0x0A = 0, +0x0B = 1, +0x0C = 1, +0x0D = 1 (and +0 a string); setters FUN_0037DFD0 (+4), FUN_0037DFD8 (+5),
+  FUN_0037DFE0 (+0), FUN_0037DFE8 (+6), FUN_0037DFF0 (+7), FUN_0037DFF8 (+8), FUN_0037E000 (+9), FUN_0037E008 (+0x0D),
+  FUN_0037E010 (+0x0B), FUN_0037E018 (+0x0C); +0x0A has none. The race-state-4 enter FUN_003EDF18 sets +0x0D;
+  tournament / career code (FUN_004A7400, FUN_004A7B60, FUN_0035A9C0, FUN_004AB348) changes the others. So for an
+  offline single race the list is Continue, Restart, Next Race (type ≠ 0), View Replay (racing), Options, Change
+  Vehicle, Go to Menus. FUN_004B7218 is the session's +0x108 (online).
+
+## The list class (FUN_0033F550 on FUN_005864B0)
+
+- Base constructor FUN_005864B0(this, name, columns, rows, …, multi-page, font, …): column layouts at +0x58 (0x18
+  each: width, alignment (0 centre, 1 left, 2 right), OffsetY, image scale, shrink-to-fit byte +0x10 = 1, vtable),
+  column kinds at +0x2A8 (0xC each: u16 text flag, u8, u32 text length; FUN_00587DD0 image, FUN_00587DF8 text),
+  cells +0x2B0, items +0x2AC (0x10 each: id, cell pointer, flags (bit 0 not selectable)), per page the count +0x29C
+  and the selection +0x2D0; +0x375 (centred) and +0x376 (wrap) = 1 unless a list clears them (the list at front end
+  +0xFC does). `PauseMenuList` (+0xF0) has 4 columns (0, 1, 3 images; 2 text, 64 characters) and 16 rows.
+- The tune (FUN_0058ADA0, from `pausemenulist.ui`): `BoundingBoxHeight` +0x5C, `RowHeight` +0x60, `TextZoom` +0x64,
+  `CursorPulseSpeed` +0x68, `CursorMinPulseValue` +0x6C, `CrossFadeAnimLength` +0x70, `UpDownAnimLengthMin` / `Max`
+  +0x74 / +0x78, `NumLinesToMaxUpDownSpeed` +0x7C, the slide timings +0x80..+0x90, `Column_<n>.Width` /
+  `.AlignmentH` / `.OffsetY` / `.ImageScale`, the arrow offsets +0x384..; FUN_0033FD70 adds `Reg Color` +0x3E0,
+  `Cursor Color` +0x3F0, `Img Color` +0x400, `Alt Color` +0x410 (constructor defaults (0.8, 0.5, 0.12, 1),
+  (0.8, 0.8, 0.8, 1), (0.8, 0.8, 0.8, 1), (0.8, 0.8, 0.8, 1)).
+- MenuSimple's activation FUN_00380018 then moves the list to its `.ui` (`menupause.ui`: `ScreenX` / `ScreenY`
+  +0x60 / +0x62 → list x / y, `RowHeight` +0x64 → list +0x60, `VertOffset` +0x68 → the text columns' OffsetY
+  (FUN_0033FCD8), `TextZoom` +0x6C → +0x64 and every row's zoom (FUN_0033FD30), `HilightYOffset` +0xFA → +0x42E;
+  the `Secondary*` and keyboard values follow at +0x70.., whose defaults (125, 145, 60, 90) match the file's order).
+- Per frame (vt+0x24 FUN_0033FE60): the colour slots +0x330 + n·0x10 (FUN_00588190) get slot 0 = Reg, slot 1 =
+  Cursor (or (0.8, 0.3, 0.3, 0.9) while +0x42C counts down), slot 2 = Img; then the base update FUN_00587108. Pad
+  moves (FUN_00588828 → FUN_005889C8): up / down step over unselectable items, wrapping when +0x376; the move
+  animation's length is Min + (Max − Min) · (1 − clamp(+0x3BC / `NumLinesToMaxUpDownSpeed`)), +0x3BC being 10 for a
+  press (so the minimum).
+- The draw (FUN_00587418): pulse = min + (1 − min) · |sin(clock · speed)| (FUN_0041C8B0 sin, FUN_0041EBA8 seconds),
+  move = (clock − start) / length clamped, then the row draw (vt+0xC8; the pause list's FUN_00340A78 over the base
+  FUN_00589858). Per row and column: text columns through FUN_002BC8A0 at (column x, row y + OffsetY), alignment
+  flag 1 centre / 2 left / 4 right in the summed column width, zoom = the row's zoom, x-squeezed to the column when
+  FUN_002BD9F0 measures it wider; image columns through FUN_0058A4E0. In centred mode the selected row's zoom grows
+  0.01 a frame to 1.07 · TextZoom and the others shrink back, and unselected rows take alpha +0x42D / 10.
+  The colour (vt+0xC4, FUN_003401A8 over FUN_005E89F8's slots 0 / 1): the selected row Cursor + (Reg − Cursor) ·
+  move · pulse, the previous selection the reverse fade by 1 − move, others Cursor; the row under the mouse
+  (+0x3B8, FUN_0058A840; −1 without one) is brightened ×1.35. Alpha bytes are (a · 255 + 1) >> 1 (0x80 = 1).
+  Rows step by +0x60 from the list y; (+0x5C + 6) / +0x60 rows are visible.
+- The movie (`pause.swf`, the RacePauseMenu wrapper +0x1E4): FUN_00340A78 sets `actualselection` (the selection),
+  `showArrows` (the item kind == 2, a slider) and `curSelection` (selection − first shown row, one less when the
+  list is scrolled); FUN_0033F6D8 sets `colorBase` 0x801E4680, `colorRim` 0x80E4E4E4, `colorMenuHighlight` and
+  `colorTitle` 0x80FFB000 and, unless race state 9, the floats `menuLineHeight` = RowHeight · 480 / 448,
+  `highlightOffsetY` = (+0x42E + 6) · 480 / 448 + 1, `offSetX` = x − 20, `targetMenuWidth` 640, `offSetY` =
+  y · 480 / 448, `targetMenuHeight` = min(rows · RowHeight, BoundingBoxHeight) (extents merged across lists drawn
+  at the same clock); MenuPause's activation sets `highlightOff` 0. The movie's stage is stretched to the frame
+  (the draw's scale DAT_0070F1B0 / B4 = frame size / stage size, 0x20B5B4).
+
+Ported (`mc3::pause`, 2026-12-07): the offline item list, the list layout, colours, pulse, zoom and wrap, the
+`pause.swf` globals, PAUSE / start to toggle, POPUP_UP / DOWN and POPUP_SELECT; Continue resumes, the other
+actions are not ported. Open: the heading widget (`MenuHeading`), the slide-in / out, the previous-row fade's
+argument, the other actions, the menuOn / showMenus close handshake, and the network variants.

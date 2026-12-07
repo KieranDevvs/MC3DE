@@ -87,6 +87,11 @@ impl Input {
         }
     }
 
+    /// Whether the keyboard map binds `code` to `action` (pc_controls_keyboard_only.map: PAUSE, POPUP_UP, ...).
+    pub fn bound(&self, action: &str, code: KeyCode) -> bool {
+        self.map.keys(action).contains(&code)
+    }
+
     pub fn controls(&mut self, keys: &HashSet<KeyCode>, dt: f32) -> Controls {
         let down = |k: &[KeyCode]| k.iter().any(|k| keys.contains(k));
         let map = &self.map;

@@ -20,7 +20,8 @@
 //! F3 toggles the debug overlay (fps, car, audio; `--overlay` puts it in a --shot). Backquote opens the debug
 //! console (console.rs: city / time / weather, tp, reset, music, overlay, help).
 //! Fly controls: WASD move, Q/E down/up, hold right mouse to look, Shift fast, P prints the camera.
-//! Drive controls: see `input.rs`; C toggles chase/fly camera; Esc quits.
+//! Drive controls: see `input.rs`; C toggles chase/fly camera; Esc quits. PAUSE (P, pad start) opens the pause menu
+//! (arrows / Enter, pad d-pad / cross); `--pause` draws it into a --shot.
 
 mod ability;
 mod ai_driver;
@@ -57,6 +58,7 @@ mod impact_sound;
 mod input;
 mod lightrig;
 mod movie;
+mod pause;
 mod sound;
 mod particlefog;
 mod particles;
@@ -130,6 +132,8 @@ struct Args {
     /// `--flash NAME` / `--flash-frames N` (with --shot): a front-end Flash movie played N steps (default 60).
     flash: Option<String>,
     flash_frames: u32,
+    /// `--pause` (with --shot): the pause menu over the shot, its movie stepped --flash-frames times.
+    pause: bool,
     /// `--cutscene NAME`: play `cutscene/NAME` (its `cast.ian` when it has one, as the game; otherwise the
     /// per-actor `.anim` curve path) through the cutscene camera.
     cutscene: Option<String>,
@@ -178,6 +182,7 @@ fn parse_args() -> Result<Args> {
         movies: Vec::new(),
         flash: None,
         flash_frames: 60,
+        pause: false,
         cutscene: None,
         cutscene_at: None,
         race: None,
@@ -219,6 +224,7 @@ fn parse_args() -> Result<Args> {
                 out.spawn = Some((v[0], v[1], v.get(2).copied().unwrap_or(0.0)));
             }
             "--shot" => out.shot = Some(value()?),
+            "--pause" => out.pause = true,
             "--simulate" => out.simulate = value()?.parse()?,
             "--drop" => out.drop = value()?.parse()?,
             "--script" => out.script = Some(value()?),
@@ -3121,7 +3127,22 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             triangles.push(mc3_render::ui::UiTriangles { texture, vertices });
         }
     }
-    let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, &game.frame(w as f32 / h as f32), Some((&ui, &sprites, &triangles)))?;
+    // --pause: the pause menu (G-09) opened on the shot's frame and stepped --flash-frames times at 60 Hz.
+    let mut over = Vec::new();
+    if args.pause {
+        let mut paused = Paused::new(&game).context("--pause needs the tune folder")?;
+        let race_state = game.race.as_ref().map_or(0, |(_, c)| c.state as i32);
+        for _ in 0..args.flash_frames {
+            paused.step(1.0 / 60.0, race_state);
+        }
+        println!("pause items: {:?}", paused.menu.items.iter().map(|i| game.strings.get(i.label)).collect::<Vec<_>>());
+        if let Some(player) = &paused.player {
+            triangles = flash_triangles(&mut ui, &device, &queue, player, &mut paused.textures, w as f32, h as f32);
+        }
+        let font = font::Font::load(&mut ui, &device, &queue, &game.scene_dir.join("strings").join("fonts"), "smallspace")?;
+        over = pause_text(&font, &paused.menu, &game.strings, w as f32, h as f32);
+    }
+    let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, &game.frame(w as f32 / h as f32), Some((&ui, &sprites, &triangles, &over)))?;
     let path = args.shot.as_deref().unwrap();
     image::save_buffer(path, &pixels, w, h, image::ColorType::Rgba8)?;
     println!("{} ({:?}): {} draw calls -> {path}", adapter.get_info().name, adapter.get_info().backend, renderer.draw_calls());
@@ -3322,6 +3343,53 @@ fn load_overlay_font(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, qu
 /// FUN_002BDCB8; the career / race values are left unset). When the load ends the movie gets
 /// `_global.StartOfTransitionOut` = 1 (FUN_001AC1E8) and the game starts once it sets `EndOfTransitionOut` to 1
 /// (FUN_001AAB40's wait).
+/// A Flash player's frame as UI triangles over a w x h target, the stage stretched to it (the movie draw's screen
+/// scale DAT_0070F1B0 / B4 is the frame size over the stage size, 0x20B5B4..). Textures are uploaded on first use.
+fn flash_triangles(
+    ui: &mut mc3_render::ui::UiLayer,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    p: &flash::Player,
+    textures: &mut std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
+    w: f32,
+    h: f32,
+) -> Vec<mc3_render::ui::UiTriangles> {
+    let stage = p.pack.stage;
+    let (sx, sy) = (w / (stage[1] - stage[0]).max(1.0), h / (stage[3] - stage[2]).max(1.0));
+    let batches = match p.draw() {
+        Ok(b) => b,
+        Err(e) => {
+            log::warn!("flash draw: {e:#}");
+            return Vec::new();
+        }
+    };
+    let mut triangles = Vec::new();
+    for b in batches {
+        let texture = match b.texture {
+            flash::TextureKey::White => ui.white(),
+            key => match textures.get(&key) {
+                Some(&t) => t,
+                None => {
+                    let tex = match key {
+                        flash::TextureKey::Bitmap(a) => p.pack.character_at(a).map(|c| p.pack.bitmap(c)),
+                        flash::TextureKey::Object(a) => Some(p.pack.texture(a, None)),
+                        flash::TextureKey::White => None,
+                    };
+                    let t = match tex {
+                        Some(Ok(t)) => ui.add_texture(device, queue, t.width, t.height, &t.rgba),
+                        _ => ui.white(),
+                    };
+                    textures.insert(key, t);
+                    t
+                }
+            },
+        };
+        let vertices = b.vertices.iter().map(|v| mc3_render::ui::UiVertex { pos: [(v.pos[0] - stage[0]) * sx, (v.pos[1] - stage[2]) * sy], uv: v.uv, color: v.color }).collect();
+        triangles.push(mc3_render::ui::UiTriangles { texture, vertices });
+    }
+    triangles
+}
+
 struct Loading {
     player: Option<flash::Player>,
     textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
@@ -3359,6 +3427,161 @@ impl Loading {
     }
 }
 
+impl App {
+    /// MenuPause's activation (FUN_00357858): the list from the race's state, the layout tunes, `pause.swf` with
+    /// `highlightOff` 0.
+    fn open_pause(&mut self) {
+        let Some(paused) = Paused::new(&self.game) else { return };
+        if self.pause_font.is_none() {
+            if let Some(g) = &mut self.gfx {
+                let fonts = self.game.scene_dir.join("strings").join("fonts");
+                self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map_err(|e| log::warn!("pause font: {e:#}")).ok();
+            }
+        }
+        log::info!("paused: {:?}", paused.menu.items.iter().map(|i| i.label).collect::<Vec<_>>());
+        self.pause = Some(paused);
+        self.last = Instant::now();
+    }
+
+    fn close_pause(&mut self) {
+        self.pause = None;
+        self.last = Instant::now();
+        log::info!("unpaused");
+    }
+
+    /// The pause toggle (PAUSE / start; FUN_0033B2A8).
+    fn toggle_pause(&mut self) {
+        if self.pause.is_some() {
+            self.close_pause();
+        } else if self.game.chase.is_some() {
+            self.open_pause();
+        }
+    }
+
+    /// POPUP_SELECT on an item: Continue closes the menu; the other actions are not ported yet.
+    fn pause_select(&mut self) {
+        let Some(p) = &self.pause else { return };
+        match p.menu.action() {
+            Some(pause::Action::Continue) => self.close_pause(),
+            Some(a) => log::info!("pause: {a:?} is not ported yet"),
+            None => {}
+        }
+    }
+
+    /// One paused update: the pad's start / up / down / cross edges, the menu clock and the movie with the game's
+    /// `_global` values.
+    fn update_pause(&mut self, dt: f32) {
+        let pad = self.input.pad_buttons();
+        let pressed = (pad ^ self.menu_prev_pad) & pad;
+        self.menu_prev_pad = pad;
+        if pressed & 0x800 != 0 {
+            self.toggle_pause();
+            return;
+        }
+        if let Some(p) = &mut self.pause {
+            if pressed & 0x1000 != 0 {
+                p.menu.up();
+            }
+            if pressed & 0x4000 != 0 {
+                p.menu.down();
+            }
+        }
+        if pressed & 0x40 != 0 {
+            self.pause_select();
+        }
+        let race_state = self.game.race.as_ref().map_or(0, |(_, c)| c.state as i32);
+        if let Some(p) = &mut self.pause {
+            p.step(dt, race_state);
+        }
+    }
+
+    /// The pause screen over the frame: `pause.swf`, then the item rows (frame pixels scaled to the window).
+    fn draw_pause(&mut self, view: &wgpu::TextureView) {
+        let (Some(g), Some(p)) = (&mut self.gfx, &mut self.pause) else { return };
+        let (w, h) = (g.config.width as f32, g.config.height as f32);
+        if let Some(player) = &p.player {
+            let triangles = flash_triangles(&mut g.ui, &g.device, &g.queue, player, &mut p.textures, w, h);
+            g.ui.draw_triangles(&g.device, &g.queue, view, g.config.width, g.config.height, &triangles);
+        }
+        let Some(font) = &self.pause_font else { return };
+        let sprites = pause_text(font, &p.menu, &self.game.strings, w, h);
+        g.ui.draw(&g.device, &g.queue, view, g.config.width, g.config.height, &sprites);
+    }
+}
+
+impl Paused {
+    /// MenuPause's activation (FUN_00357858): the list from the race's state, the layout tunes (`ui/ingame/en`),
+    /// `pause.swf` with `highlightOff` 0. None without a tune folder.
+    fn new(game: &Game) -> Option<Paused> {
+        let tune = std::path::PathBuf::from(game.tune_dir.as_deref()?);
+        let ui = tune.join("ui").join("ingame").join("en");
+        let load = |name: &str| mc3_assets::tune::Tune::load(ui.join(name)).map_err(|e| log::warn!("pause: {e:#}")).unwrap_or_default();
+        let style = pause::Style::from_tunes(&load("pausemenulist.ui"), &load("menupause.ui"));
+        let (race_type, race_state, race_over) = match &game.race {
+            Some((progress, clock)) => (clock.race_type, clock.state as i32, progress.racer.finished.is_some()),
+            None => (0, 0, false),
+        };
+        let context = pause::Context { race_type, race_state, race_over, ..Default::default() };
+        let menu = pause::PauseMenu::new(style, pause::items(&context));
+        let path = tune.parent().unwrap_or(&tune).join("flash").join("pause.pck");
+        let player = std::fs::read(&path)
+            .map_err(|e| log::warn!("pause {}: {e}", path.display()))
+            .ok()
+            .and_then(|pack| mc3_assets::flash::FlashPack::parse(pack).and_then(flash::Player::new).map_err(|e| log::warn!("pause: {e:#}")).ok())
+            .map(|mut p| {
+                p.set_global("showMenus", flash::Value::Int(1));
+                p.set_global("system", flash::Value::Str("ps2".into()));
+                p.set_global("lang", flash::Value::Str("en".into()));
+                p.set_global("highlightOff", flash::Value::Int(0));
+                p
+            });
+        Some(Paused { menu, player, textures: std::collections::HashMap::new() })
+    }
+
+    /// One menu step: the clock, then the movie with the game's `_global` values.
+    fn step(&mut self, dt: f32, race_state: i32) {
+        self.menu.step(dt);
+        if let Some(player) = &mut self.player {
+            for (k, v) in self.menu.globals(race_state) {
+                player.set_global(k, v);
+            }
+            if let Err(e) = player.update(dt) {
+                log::warn!("pause movie: {e:#}");
+                self.player = None;
+            }
+        }
+    }
+}
+
+/// The pause rows as sprites over a w x h target: FUN_002BC8A0 per row in the text column (frame pixels, 512x448,
+/// scaled to the target), a squeezed row left-aligned at the column (its width is the column's).
+fn pause_text(font: &font::Font, menu: &pause::PauseMenu, strings: &strings::Strings, w: f32, h: f32) -> Vec<mc3_render::ui::Sprite> {
+    let (fx, fy) = (w / hud::FRAME_W, h / hud::FRAME_H);
+    let style = menu.style;
+    let mut sprites = Vec::new();
+    for r in menu.rows(|id| strings.get(id).to_string(), |t, z| font.line_width(t, z)) {
+        let start = sprites.len();
+        let squeeze = r.zoom_x / r.zoom_y;
+        let align = if squeeze < 1.0 {
+            font::Align::Left
+        } else {
+            match style.align {
+                0 => font::Align::Centre(style.width),
+                2 => font::Align::Right(style.width),
+                _ => font::Align::Left,
+            }
+        };
+        font.layout_box(&r.text, 0.0, r.y, r.zoom_y, r.color, align, Some(&mut sprites));
+        for s in &mut sprites[start..] {
+            s.dst[0] = (r.x + s.dst[0] * squeeze) * fx;
+            s.dst[2] *= squeeze * fx;
+            s.dst[1] *= fy;
+            s.dst[3] *= fy;
+        }
+    }
+    sprites
+}
+
 struct App {
     args: Args,
     game: Game,
@@ -3382,6 +3605,17 @@ struct App {
     /// Pad word last update and the keyboard's share of the skip input (FUN_00364A90).
     movie_prev_pad: u32,
     movie_keys: movie::SkipInput,
+    /// The in-race pause menu while paused (G-09), its font (`smallspace`) and last update's pad word.
+    pause: Option<Paused>,
+    pause_font: Option<font::Font>,
+    menu_prev_pad: u32,
+}
+
+/// The pause menu on screen: the item list and the `pause.swf` background.
+struct Paused {
+    menu: pause::PauseMenu,
+    player: Option<flash::Player>,
+    textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
 }
 
 /// The movie on screen: its frames, the texture they are uploaded to, the clock and the soundtrack voice.
@@ -3484,6 +3718,20 @@ impl App {
         let now = Instant::now();
         let dt = (now - self.last).as_secs_f32().min(0.1);
         self.last = now;
+        // The pause (G-09): while the menu is up the race does not update.
+        if self.pause.is_some() {
+            self.update_pause(dt);
+            return;
+        }
+        let pad = self.input.pad_buttons();
+        let pressed = (pad ^ self.menu_prev_pad) & pad;
+        self.menu_prev_pad = pad;
+        if pressed & 0x800 != 0 && self.loading.is_none() {
+            self.toggle_pause();
+            if self.pause.is_some() {
+                return;
+            }
+        }
         let controls = self.input.controls(&self.keys, dt);
         self.last_controls = controls;
         // MUSIC_UP / MUSIC_DOWN (0x50E37C..: events 35 / 34 unless DAT_00619958 +8, the pause).
@@ -3673,36 +3921,7 @@ impl App {
             }
         }
         if let Some(p) = &l.player {
-            let stage = p.pack.stage;
-            let (sx, sy) = (w / (stage[1] - stage[0]).max(1.0), h / (stage[3] - stage[2]).max(1.0));
-            match p.draw() {
-                Ok(batches) => {
-                    for b in batches {
-                        let texture = match b.texture {
-                            flash::TextureKey::White => g.ui.white(),
-                            key => match l.textures.get(&key) {
-                                Some(&t) => t,
-                                None => {
-                                    let tex = match key {
-                                        flash::TextureKey::Bitmap(a) => p.pack.character_at(a).map(|c| p.pack.bitmap(c)),
-                                        flash::TextureKey::Object(a) => Some(p.pack.texture(a, None)),
-                                        flash::TextureKey::White => None,
-                                    };
-                                    let t = match tex {
-                                        Some(Ok(t)) => g.ui.add_texture(&g.device, &g.queue, t.width, t.height, &t.rgba),
-                                        _ => g.ui.white(),
-                                    };
-                                    l.textures.insert(key, t);
-                                    t
-                                }
-                            },
-                        };
-                        let vertices = b.vertices.iter().map(|v| mc3_render::ui::UiVertex { pos: [(v.pos[0] - stage[0]) * sx, (v.pos[1] - stage[2]) * sy], uv: v.uv, color: v.color }).collect();
-                        triangles.push(mc3_render::ui::UiTriangles { texture, vertices });
-                    }
-                }
-                Err(e) => log::warn!("loading screen: {e:#}"),
-            }
+            triangles = flash_triangles(&mut g.ui, &g.device, &g.queue, p, &mut l.textures, w, h);
         }
         let view = frame.texture.create_view(&Default::default());
         let black = [mc3_render::ui::Sprite::new(g.ui.white(), [0.0, 0.0, w, h], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0])];
@@ -3789,7 +4008,12 @@ impl App {
             }
         }
         g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &sprites);
-        g.queue.present(frame);
+        if self.pause.is_some() {
+            self.draw_pause(&view);
+        }
+        if let Some(g) = &self.gfx {
+            g.queue.present(frame);
+        }
     }
 }
 
@@ -3907,6 +4131,20 @@ impl ApplicationHandler for App {
                             }
                         }
                         ElementState::Pressed => {
+                            // PAUSE toggles the pause menu; POPUP_UP / POPUP_DOWN / POPUP_SELECT drive it.
+                            if !event.repeat && self.loading.is_none() {
+                                if self.input.bound("PAUSE", code) {
+                                    self.toggle_pause();
+                                } else if let Some(p) = &mut self.pause {
+                                    if self.input.bound("POPUP_UP", code) {
+                                        p.menu.up();
+                                    } else if self.input.bound("POPUP_DOWN", code) {
+                                        p.menu.down();
+                                    } else if self.input.bound("POPUP_SELECT", code) {
+                                        self.pause_select();
+                                    }
+                                }
+                            }
                             match code {
                                 KeyCode::Escape => event_loop.exit(),
                                 KeyCode::F3 if !event.repeat => self.overlay = !self.overlay,
@@ -4473,7 +4711,7 @@ fn main() -> Result<()> {
         let path = root.join("tune").join("controller").join(format!("psx2_controls_automatic_{scheme}.map"));
         controlmap::PadMap::load(&path).map_err(|e| log::warn!("pad map: {e:#}")).ok()
     };
-    let mut app = App { input: input::Input::new(keymap, pad_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), loading: Some(loading), args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), pause: None, pause_font: None, menu_prev_pad: 0, loading: Some(loading), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

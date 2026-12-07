@@ -448,6 +448,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       All 30 splashes are mapped with their queuers; the other text splashes wait on features not ported (cop race
       type 16 for 5..7, elimination 27, career race challenges 22 / 28, hookman 14 / 16 / 17, flags 18..20 / 25 / 26,
       pickups 21, collectables 29, finished 11..13, target time 4) and the translated-text class is not drawn
+- [ ] GU-68 Pause menu (`mc3::pause`, G-09): traced and ported 2026-12-07 (frontend.md "Pause", "The list class":
+      the offline item list from the race-flags defaults, the `PauseMenuList` layout from `pausemenulist.ui` and
+      `menupause.ui`, the Reg / Cursor colours with the pulse and the move fade, the selected row's zoom, wrap, the
+      squeeze to the column, and the `_global` values `pause.swf` is fed). Checked headless with `--pause` on
+      `atl_blitz_easy_thereandback_race01`. Interim: the per-row zoom step (0.01 a draw) runs at 60 steps a second;
+      the previous selection's fade-back is not drawn (its row argument is past the decompiled call's twelve);
+      the heading widget, the slide-in / out, the close handshake (`showMenus` / `menuOn`) and every action but
+      Continue are not ported (the others log); free roam pauses as race type 0 with race state 0.
 - [ ] GU-67 Autocross races (`mc3::autocross`, G-02): traced and ported 2026-12-06 (race.md "Autocross": no
       opponents, the `.autox` tables, six slots with random cars, the target from the player's car's rows and the
       weather, splits and deltas, the best splits, the won flag from the best lap, no result splash; the HUD's
@@ -1777,8 +1785,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] G-09 Pause menu, restart, quit, retries (started 2026-12-06: the menu framework and the pause screens are
       mapped, docs/formats/frontend.md: RacePauseMenu FUN_00338E58 with its `pause.swf` handshake (`menuOn` /
       `showMenus`), MenuPause's pad events FUN_00357960 and headings, and the item list FUN_00358BF0 with every
-      entry's label and condition (Continue, Restart, Next Race, View Replay, Options, Change Vehicle, Go to Menus,
-      …); open: the list class FUN_0033F550, the action dispatch, the race-flags bytes and the text draw)
+      entry's label and condition; 2026-12-07: the list class (layout, colours, pulse, zoom, wrap, row draw
+      FUN_00340A78), the action records and their handlers, the race-flags object (FUN_0037DF28 and its setters)
+      and the movie's `_global` feed traced; the pause menu is ported (`mc3::pause`, GU-68: P / start opens it over
+      the frozen race, Continue resumes). Open: Restart, Next Race, Options and the other actions, the heading,
+      the slide animations, quit and retries)
 - [ ] G-10 Powerups (party/arcade modes: shield, icecube, etc.) if present in Remix single player
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade
 - [ ] G-12 Cheat codes (partial: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the

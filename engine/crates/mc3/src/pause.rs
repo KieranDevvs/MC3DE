@@ -1,0 +1,371 @@
+//! The in-race pause menu (G-09, docs/formats/frontend.md "Pause"): MenuPause's item list (FUN_00358BF0) in the
+//! `PauseMenuList` (list class FUN_0033F550, row draw FUN_00340A78) over the `pause.swf` background, which the game
+//! feeds through `_global` every frame (FUN_0033F6D8, FUN_00340A78).
+//!
+//! Interim (GU-68): the selection fade's previous row, the per-row zoom step's frame rate and the slide-in / out
+//! animations are not traced; the heading widget (`MenuHeading`, racepausemenu.ui) is not drawn.
+
+use crate::flash::Value;
+use mc3_assets::tune::Tune;
+
+/// What an item does (the action record FUN_0042A5E0 / FUN_0042A618 binds: a member function and an argument).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// FUN_0033B2A8, the pause toggle.
+    Continue,
+    /// MenuPause FUN_00358088.
+    Restart,
+    /// MenuPause FUN_003582A0.
+    QuitRun,
+    /// FUN_0033B480(7).
+    RestartTournament,
+    /// MenuPause FUN_00358418 (argument 1).
+    NextRace,
+    /// FUN_0033B480(0x15).
+    Replay,
+    /// FUN_0033B480(0x14).
+    LookForRacers,
+    /// FUN_00339D58(7), the options screen.
+    Options,
+    /// FUN_00339D58(0x0B).
+    ChangeVehicle,
+    /// FUN_0033B480(0x0C).
+    Garage,
+    /// FUN_0033B480(9).
+    RaceEditor,
+    /// FUN_0033B480(0x16).
+    Menus,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Item {
+    /// The string id (FUN_002BE4C0 on the table 0x6BE860).
+    pub label: &'static str,
+    pub action: Action,
+}
+
+/// The race-flags object DAT_00617ADC +0x98: the constructor FUN_0037DF28's defaults, changed through the setters
+/// FUN_0037DFD0 (+4), FUN_0037DFD8 (+5), FUN_0037DFF0 (+7), FUN_0037E000 (+9), FUN_0037E008 (+0x0D), FUN_0037E010
+/// (+0x0B) and FUN_0037E018 (+0x0C); +0x0A has no setter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RaceFlags {
+    pub look_for_racers: bool,
+    pub restart: bool,
+    pub restart_tournament: bool,
+    pub replay: bool,
+    pub quit_run: bool,
+    pub garage: bool,
+    pub menus: bool,
+    pub replay_ready: bool,
+}
+
+impl Default for RaceFlags {
+    fn default() -> Self {
+        RaceFlags { look_for_racers: true, restart: true, restart_tournament: false, replay: true, quit_run: false, garage: true, menus: true, replay_ready: true }
+    }
+}
+
+/// What FUN_00358BF0 tests, for one offline player with the pause state 2.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Context {
+    /// The session's race type (DAT_00619B10 +0x18, `race::RACE_TYPES`).
+    pub race_type: usize,
+    /// Career (DAT_00619B00 == 2).
+    pub career: bool,
+    /// Started from the race editor (DAT_00616467).
+    pub editor: bool,
+    /// An editor session (session +0x48 with +0x50 < 2).
+    pub editor_session: bool,
+    /// The race is over (front end +0xE9).
+    pub race_over: bool,
+    /// The race state DAT_00619DB8 +4.
+    pub race_state: i32,
+    pub flags: RaceFlags,
+}
+
+/// FUN_00358BF0's list for one offline player while paused (state 2).
+pub fn items(c: &Context) -> Vec<Item> {
+    let cruise = matches!(c.race_type, 0 | 1 | 3);
+    let mut v = Vec::new();
+    let mut push = |label, action| v.push(Item { label, action });
+    if !c.race_over {
+        push(if cruise { "ContinueCruise" } else { "ContinueRace" }, Action::Continue);
+    }
+    if c.flags.quit_run {
+        push("QuitThisRun", Action::QuitRun);
+    } else if c.flags.restart {
+        push(if cruise { "RestartCruise" } else { "RestartRace" }, Action::Restart);
+    }
+    if c.flags.restart_tournament {
+        push("RestartTournament", Action::RestartTournament);
+    }
+    if !c.career && !c.editor && c.race_type != 0 {
+        push("NextRace", Action::NextRace);
+    }
+    if c.flags.replay && c.flags.replay_ready && !c.editor && c.race_state > 3 {
+        push("InstantReplay", Action::Replay);
+    }
+    if c.career && !matches!(c.race_type, 1 | 3) && c.flags.look_for_racers {
+        push("LookForOtherRaces", Action::LookForRacers);
+    }
+    push("CM_Options", Action::Options);
+    if !c.career {
+        push("CM_ChangeVehicle", Action::ChangeVehicle);
+    } else if c.flags.garage {
+        push("SD_Garage", Action::Garage);
+    }
+    if c.editor_session {
+        push("GE_EXIT_TO_RE", Action::RaceEditor);
+    }
+    if !c.editor && c.flags.menus {
+        push("GE_EXIT_TO_MC3FE", Action::Menus);
+    }
+    v
+}
+
+/// The list's layout and colours: `pausemenulist.ui` (the list tune FUN_0058ADA0 + FUN_0033FD70), with MenuSimple's
+/// `menupause.ui` position, zoom, row height and vertical offset applied on activation (FUN_00380018).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Style {
+    /// Frame pixels (512x448).
+    pub x: f32,
+    pub y: f32,
+    pub zoom: f32,
+    pub row: f32,
+    /// `VertOffset`: the text columns' OffsetY (FUN_0033FCD8).
+    pub vert_offset: f32,
+    /// `HilightYOffset` (+0x42E).
+    pub highlight_y: f32,
+    /// `BoundingBoxHeight` (+0x5C).
+    pub bbox: f32,
+    /// The text column: column 2 (`Column_2.Width`; columns 0, 1 are images of width 0, so it starts at x).
+    pub width: f32,
+    /// `Column_2.AlignmentH` (0 centre, 1 left, 2 right).
+    pub align: i32,
+    /// `Reg Color` (+0x3E0, the list colour slot 0) and `Cursor Color` (+0x3F0, slot 1).
+    pub reg: [f32; 4],
+    pub cursor: [f32; 4],
+    pub pulse_speed: f32,
+    pub pulse_min: f32,
+    /// `UpDownAnimLengthMin`: a single press counts 10 lines (+0x3BC), past `NumLinesToMaxUpDownSpeed`, so the
+    /// move takes the minimum length (FUN_005889C8).
+    pub move_len: f32,
+}
+
+fn vec4(t: &Tune, key: &str, default: [f32; 4]) -> [f32; 4] {
+    match t.get(key) {
+        Some([a, b, c, d, ..]) => [a.parse().unwrap_or(default[0]), b.parse().unwrap_or(default[1]), c.parse().unwrap_or(default[2]), d.parse().unwrap_or(default[3])],
+        _ => default,
+    }
+}
+
+impl Style {
+    pub fn from_tunes(list: &Tune, menu: &Tune) -> Style {
+        // The constructor defaults (FUN_0033F550 / FUN_0037F5A8) stand where a tune lacks a value.
+        Style {
+            x: menu.f32("ScreenX", 0.0),
+            y: menu.f32("ScreenY", 0.0),
+            zoom: menu.f32("TextZoom", 1.0),
+            row: menu.f32("RowHeight", 22.0),
+            vert_offset: menu.f32("VertOffset", 0.0),
+            highlight_y: menu.f32("HilightYOffset", 0.0),
+            bbox: list.f32("BoundingBoxHeight", 0.0),
+            width: list.f32("Column_2.Width", 0.0),
+            align: list.f32("Column_2.AlignmentH", 1.0) as i32,
+            reg: vec4(list, "RegColor", [0.8, 0.5, 0.12, 1.0]),
+            cursor: vec4(list, "CursorColor", [0.8, 0.8, 0.8, 1.0]),
+            pulse_speed: list.f32("CursorPulseSpeed", 0.0),
+            pulse_min: list.f32("CursorMinPulseValue", 0.0),
+            move_len: list.f32("UpDownAnimLengthMin", 0.0),
+        }
+    }
+}
+
+/// One item's text as FUN_00340A78 draws it (FUN_002BC8A0): the box origin, the x / y zoom and the colour.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Row {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub zoom_x: f32,
+    pub zoom_y: f32,
+    pub color: [f32; 4],
+}
+
+/// The flash screen's height over the frame's (FUN_0033F6D8: 480 / DAT_0070E514).
+const SCREEN_RATIO: f32 = 480.0 / crate::hud::FRAME_H;
+
+pub struct PauseMenu {
+    pub style: Style,
+    pub items: Vec<Item>,
+    pub selected: usize,
+    /// Per-row zoom (+0x428): the selected row grows by 0.01 a frame up to 1.07 · zoom, the others shrink back.
+    zoom: Vec<f32>,
+    /// Seconds since the menu opened (the clock FUN_0041EBA8 for the pulse and the move animation).
+    time: f32,
+    move_start: Option<f32>,
+    frames: f32,
+}
+
+impl PauseMenu {
+    pub fn new(style: Style, items: Vec<Item>) -> PauseMenu {
+        let zoom = vec![style.zoom; items.len()];
+        PauseMenu { style, items, selected: 0, zoom, time: 0.0, move_start: None, frames: 0.0 }
+    }
+
+    /// POPUP_UP / POPUP_DOWN: the centred list wraps (+0x376).
+    pub fn up(&mut self) {
+        if self.items.len() > 1 {
+            self.selected = (self.selected + self.items.len() - 1) % self.items.len();
+            self.move_start = Some(self.time);
+        }
+    }
+
+    pub fn down(&mut self) {
+        if self.items.len() > 1 {
+            self.selected = (self.selected + 1) % self.items.len();
+            self.move_start = Some(self.time);
+        }
+    }
+
+    pub fn action(&self) -> Option<Action> {
+        self.items.get(self.selected).map(|i| i.action)
+    }
+
+    /// The per-row zoom runs once per draw; the engine steps it at 60 frames a second (GU-68).
+    pub fn step(&mut self, dt: f32) {
+        self.time += dt;
+        self.frames += dt * 60.0;
+        while self.frames >= 1.0 {
+            self.frames -= 1.0;
+            for (i, z) in self.zoom.iter_mut().enumerate() {
+                if i == self.selected {
+                    if *z < self.style.zoom * 1.07 {
+                        *z += 0.01;
+                    }
+                } else if self.style.zoom < *z {
+                    *z -= 0.01;
+                }
+            }
+        }
+    }
+
+    /// The selected row's colour: Cursor Color + (Reg Color − Cursor Color) · move · pulse (FUN_003401A8), the pulse
+    /// min + (1 − min) · |sin(clock · speed)| (FUN_00587418); other rows take Cursor Color.
+    fn color(&self, i: usize) -> [f32; 4] {
+        let s = &self.style;
+        if i != self.selected {
+            return s.cursor;
+        }
+        let moved = match self.move_start {
+            Some(t0) if s.move_len > 0.0 => ((self.time - t0) / s.move_len).clamp(0.0, 1.0),
+            _ => 1.0,
+        };
+        let pulse = s.pulse_min + (1.0 - s.pulse_min) * (self.time * s.pulse_speed).sin().abs();
+        let t = moved * pulse;
+        std::array::from_fn(|k| s.cursor[k] + (s.reg[k] - s.cursor[k]) * t)
+    }
+
+    /// The rows, top-down from the list's y, each in the text column; a label wider than the column is squeezed to it
+    /// (column byte +0x10, FUN_002BD9F0's measure). `measure` gives a label's width at a zoom.
+    pub fn rows(&self, label: impl Fn(&str) -> String, measure: impl Fn(&str, f32) -> f32) -> Vec<Row> {
+        let s = &self.style;
+        self.items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| {
+                let text = label(item.label);
+                let zoom = self.zoom[i];
+                let w = measure(&text, zoom);
+                let zoom_x = if w > s.width && s.width > 0.0 { zoom * (s.width / w) } else { zoom };
+                Row { text, x: s.x, y: s.y + i as f32 * s.row + s.vert_offset, zoom_x, zoom_y: zoom, color: self.color(i) }
+            })
+            .collect()
+    }
+
+    /// The `_global` values the game sets on `pause.swf` each frame: FUN_0033F6D8 (colours, line height, highlight
+    /// offset, the menu box) and FUN_00340A78 (the selection); `race_state` 9 skips the geometry.
+    pub fn globals(&self, race_state: i32) -> Vec<(&'static str, Value)> {
+        let s = &self.style;
+        let n = self.items.len() as f32;
+        let mut g = vec![
+            ("colorBase", Value::Int(0x801E_4680u32 as i32)),
+            ("colorRim", Value::Int(0x80E4_E4E4u32 as i32)),
+            ("colorMenuHighlight", Value::Int(0x80FF_B000u32 as i32)),
+            ("colorTitle", Value::Int(0x80FF_B000u32 as i32)),
+        ];
+        if race_state != 9 {
+            g.push(("menuLineHeight", Value::Float(s.row * SCREEN_RATIO)));
+            g.push(("highlightOffsetY", Value::Float((s.highlight_y + 6.0) * SCREEN_RATIO + 1.0)));
+            g.push(("offSetX", Value::Float(s.x - 20.0)));
+            g.push(("targetMenuWidth", Value::Float(640.0)));
+            g.push(("offSetY", Value::Float(s.y * SCREEN_RATIO)));
+            g.push(("targetMenuHeight", Value::Float((n * s.row).min(s.bbox))));
+        }
+        // Every row is visible, so the first shown is 0 and curSelection is the selection itself.
+        g.push(("actualselection", Value::Int(self.selected as i32)));
+        g.push(("showArrows", Value::Int(0)));
+        g.push(("curSelection", Value::Int(self.selected as i32)));
+        g
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn labels(c: &Context) -> Vec<&'static str> {
+        items(c).iter().map(|i| i.label).collect()
+    }
+
+    #[test]
+    fn single_race_items_follow_the_flags() {
+        let c = Context { race_type: 2, race_state: 4, ..Default::default() };
+        assert_eq!(labels(&c), ["ContinueRace", "RestartRace", "NextRace", "InstantReplay", "CM_Options", "CM_ChangeVehicle", "GE_EXIT_TO_MC3FE"]);
+        // Before the start (state 3) there is no replay; a cruise (type 0) has no next race.
+        let c = Context { race_type: 0, race_state: 3, ..Default::default() };
+        assert_eq!(labels(&c), ["ContinueCruise", "RestartCruise", "CM_Options", "CM_ChangeVehicle", "GE_EXIT_TO_MC3FE"]);
+        // Career: the garage instead of the vehicle change, other racers for race types other than 1 / 3.
+        let c = Context { race_type: 2, career: true, race_over: true, race_state: 5, flags: RaceFlags { quit_run: true, ..Default::default() }, ..Default::default() };
+        assert_eq!(labels(&c), ["QuitThisRun", "InstantReplay", "LookForOtherRaces", "CM_Options", "SD_Garage", "GE_EXIT_TO_MC3FE"]);
+    }
+
+    fn style() -> Style {
+        let list = Tune::parse("type: a\nui {\n  BoundingBoxHeight 280\n  Column_2.Width 253\n  Column_2.AlignmentH 0\n  RegColor 0.5 0.3 0.0 1.0\n  CursorColor 0.9 0.9 0.9 0.75\n  CursorPulseSpeed 0.75\n  CursorMinPulseValue 0.5\n  UpDownAnimLengthMin 0.13\n}\n");
+        let menu = Tune::parse("type: a\nui {\n  ScreenX 210\n  ScreenY 130\n  TextZoom 0.72\n  RowHeight 23\n  VertOffset 0\n  HilightYOffset 0\n}\n");
+        Style::from_tunes(&list, &menu)
+    }
+
+    #[test]
+    fn rows_wrap_pulse_and_squeeze() {
+        let c = Context { race_type: 2, race_state: 4, ..Default::default() };
+        let mut m = PauseMenu::new(style(), items(&c));
+        m.up();
+        assert_eq!(m.selected, m.items.len() - 1);
+        m.down();
+        assert_eq!(m.action(), Some(Action::Continue));
+        // Settled at a sin peak: the full Reg Color; other rows Cursor Color.
+        m.move_start = None;
+        m.time = std::f32::consts::FRAC_PI_2 / 0.75;
+        let rows = m.rows(|s| s.to_string(), |s, z| if s == "GE_EXIT_TO_MC3FE" { 400.0 * z } else { 100.0 * z });
+        assert_eq!(rows[0].color, [0.5, 0.3, 0.0, 1.0]);
+        assert_eq!(rows[1].color, [0.9, 0.9, 0.9, 0.75]);
+        assert_eq!((rows[1].x, rows[1].y), (210.0, 153.0));
+        let last = rows.last().unwrap();
+        assert!((last.zoom_x - 0.72 * 253.0 / 288.0).abs() < 1e-5 && last.zoom_y == 0.72);
+        // The selected row's zoom grows a hundredth a frame to 1.07 · zoom.
+        m.step(1.0);
+        assert!(m.zoom[0] >= 0.72 * 1.07 && m.zoom[0] < 0.72 * 1.07 + 0.01 && m.zoom[1] == 0.72);
+    }
+
+    #[test]
+    fn globals_feed_the_movie() {
+        let c = Context { race_type: 2, race_state: 4, ..Default::default() };
+        let m = PauseMenu::new(style(), items(&c));
+        let g: std::collections::HashMap<_, _> = m.globals(4).into_iter().collect();
+        assert!(matches!(g["offSetX"], Value::Float(x) if x == 190.0));
+        assert!(matches!(g["targetMenuHeight"], Value::Float(h) if h == 7.0 * 23.0));
+        assert!(matches!(g["colorBase"], Value::Int(v) if v as u32 == 0x801E_4680));
+        assert!(!m.globals(9).iter().any(|(k, _)| *k == "offSetY"));
+    }
+}
