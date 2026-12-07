@@ -489,6 +489,31 @@ fn race_world_scene(args: &Args) -> Option<String> {
 }
 
 /// `race_start`: a race's rewrite of reset point 0 (FUN_003D49D0: `PlayerPosDir`).
+/// FUN_003F4D10's result splash for a local player's finish or time-out: (index, text), index 0 for none.
+fn finish_splash(strings: &strings::Strings, progress: &race::RaceProgress, won: bool, timeout: bool, place: i32) -> (u8, String) {
+    if progress.race_type == 21 {
+        (0, String::new())
+    } else if progress.race_type == 18 {
+        if progress.racer.time_left <= 0.0 {
+            (10, strings.get("hud_time_up").to_owned())
+        } else if won {
+            (9, strings.get("hud_you_win").to_owned())
+        } else {
+            (10, strings.get("hud_you_lose").to_owned())
+        }
+    } else if won {
+        (9, strings.get("rw_1_pl").to_owned())
+    } else if timeout {
+        (10, strings.get("hud_time_up").to_owned())
+    } else {
+        match place {
+            2 => (10, strings.get("rw_2_pl").to_owned()),
+            3 => (10, strings.get("rw_3_pl").to_owned()),
+            n => (10, strings::format_int(strings.get("rw_gre4_pl"), n)),
+        }
+    }
+}
+
 /// The split-screen layout (session +0x54, `mc3_render::split_viewport`) for `players` local players.
 fn split_layout(players: usize) -> u32 {
     match players {
@@ -680,6 +705,8 @@ struct Game {
     local_controls: Vec<Controls>,
     /// Their camera indices (0 POV, 1..4 chase1..4), as `cam_index`.
     local_cam_index: Vec<usize>,
+    /// Their HUDs' splash queues (each local player's HUD +0x50 splash manager, as `splashes`).
+    local_splashes: Vec<Vec<hud::SplashEvent>>,
     /// Their LOOKBACK state and the camera the reverse camera replaced, as `looking_back` / `saved_chase`.
     local_looking: Vec<(bool, Option<ChaseCamera>)>,
     looking_back: bool,
@@ -897,6 +924,7 @@ impl Game {
             local_controls: Vec::new(),
             local_cam_index: Vec::new(),
             local_looking: Vec::new(),
+            local_splashes: Vec::new(),
             looking_back: false,
             cam_index: 1,
             cam_blend: None,
@@ -1559,6 +1587,7 @@ impl Game {
             game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
             game.local_cam_index = vec![1; game.local_chase.len()];
             game.local_looking = (0..game.local_chase.len()).map(|_| (false, None)).collect();
+            game.local_splashes = vec![Vec::new(); args.players.saturating_sub(1)];
             // The race reset's kind-16 prepares, held until the racers exist.
             for a in std::mem::take(&mut game.racer_actions) {
                 racer_action(&mut game.opponents, a);
@@ -2326,7 +2355,10 @@ impl Game {
             if state == 3 && !self.hide_countdown {
                 for (k, index) in [(-3.0, 2u8), (-2.0, 1), (-1.0, 0)] {
                     if before <= k && k < clock.time {
-                        self.splashes.push(hud::SplashEvent { index, at: self.clock, text: String::new() });
+                        // For every local player's HUD (FUN_003ED650 loops over DAT_00619B10 +0x4C players).
+                        for q in std::iter::once(&mut self.splashes).chain(self.local_splashes.iter_mut()) {
+                            q.push(hud::SplashEvent { index, at: self.clock, text: String::new() });
+                        }
                     }
                 }
             }
@@ -2335,7 +2367,9 @@ impl Game {
                 // FUN_003EDF18: splash 3 (`msg_go`) unless the session's race type is 0 (roam) or 16 (lose the cops:
                 // splash 5, the `hud_lose_cops` text, not ported, GU-61).
                 if clock.race_type != 0 && clock.race_type != 16 {
-                    self.splashes.push(hud::SplashEvent { index: 3, at: self.clock, text: String::new() });
+                    for q in std::iter::once(&mut self.splashes).chain(self.local_splashes.iter_mut()) {
+                        q.push(hud::SplashEvent { index: 3, at: self.clock, text: String::new() });
+                    }
                 }
             }
             // The pre-race camera is the players' view from the pre-race start (FUN_003DF0F0 → FUN_003DF1E0 →
@@ -2470,8 +2504,13 @@ impl Game {
             events.extend(progress.tick_time(clock.state, dt, clock.time));
             // …for every local player (M-01): a time-out puts its car in the finish mode, as FUN_003F4D10.
             let mut timed_out = false;
-            for o in self.opponents.iter_mut().filter(|o| o.local.is_some()) {
+            for (i, o) in self.opponents.iter_mut().enumerate().filter(|(_, o)| o.local.is_some()) {
                 if o.progress.tick_time(clock.state, dt, clock.time).is_some() {
+                    let place = self.places.get(i + 1).copied().unwrap_or(1);
+                    let (index, text) = finish_splash(&self.strings, &o.progress, false, true, place);
+                    if let (true, Some(q)) = (index != 0, o.local.and_then(|s| self.local_splashes.get_mut(s - 1))) {
+                        q.push(hud::SplashEvent { index, at: self.clock, text });
+                    }
                     let steer = o.car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
                     o.car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
                     timed_out = true;
@@ -2541,27 +2580,7 @@ impl Game {
                     // players); else 10 `hud_you_lose`.
                     // Autocross: its loader FUN_003F1CC0 sets race +0x12D1 (FUN_003F5808), which skips both the won and
                     // the place splashes (the time-up, elimination and arrested ones cannot occur there).
-                    let (index, text) = if progress.race_type == 21 {
-                        (0, String::new())
-                    } else if progress.race_type == 18 {
-                        if progress.racer.time_left <= 0.0 {
-                            (10, self.strings.get("hud_time_up").to_owned())
-                        } else if won {
-                            (9, self.strings.get("hud_you_win").to_owned())
-                        } else {
-                            (10, self.strings.get("hud_you_lose").to_owned())
-                        }
-                    } else if won {
-                        (9, self.strings.get("rw_1_pl").to_owned())
-                    } else if matches!(e, race::Event::TimeOut) {
-                        (10, self.strings.get("hud_time_up").to_owned())
-                    } else {
-                        match self.places.first().copied().unwrap_or(1) {
-                            2 => (10, self.strings.get("rw_2_pl").to_owned()),
-                            3 => (10, self.strings.get("rw_3_pl").to_owned()),
-                            n => (10, strings::format_int(self.strings.get("rw_gre4_pl"), n)),
-                        }
-                    };
+                    let (index, text) = finish_splash(&self.strings, progress, won, matches!(e, race::Event::TimeOut), self.places.first().copied().unwrap_or(1));
                     if index != 0 {
                         self.splashes.push(hud::SplashEvent { index, at: self.clock, text });
                     }
@@ -2818,8 +2837,24 @@ impl Game {
                             t.lap(k as i32, o.progress.racer.laps_left, &mut engine_sound::Lcg::default(), &mut rearmed);
                         }
                     }
-                    // FUN_003F4D10 for this player: its car's finish mode (+0x17C = the steering's sign).
-                    if passed.iter().any(|e| matches!(e, race::Event::Finished(_) | race::Event::TimeOut)) {
+                    // FUN_003F4B40: its time bonuses queue splash 8 on its HUD.
+                    for e in &passed {
+                        if let (race::Event::TimeBonus { seconds, global }, Some(q)) = (e, self.local_splashes.get_mut(slot - 1)) {
+                            let text = if *global { format!("+{seconds}") } else { format!("{seconds}") };
+                            q.push(hud::SplashEvent { index: 8, at: self.clock, text });
+                        }
+                    }
+                    // FUN_003F4D10 for this player: its result splash (won: no other racer finished first), and its
+                    // car's finish mode (+0x17C = the steering's sign).
+                    if let Some(e) = passed.iter().find(|e| matches!(e, race::Event::Finished(_) | race::Event::TimeOut)) {
+                        let others = before.iter().chain(after.iter()).filter(|r| r.progress.racer.finished.is_some()).count()
+                            + usize::from(self.race.as_ref().is_some_and(|(p, _)| p.racer.finished.is_some()));
+                        let won = o.progress.won.unwrap_or_else(|| matches!(e, race::Event::Finished(_)) && o.progress.base_won(others));
+                        let place = self.places.get(k + 1).copied().unwrap_or(1);
+                        let (index, text) = finish_splash(&self.strings, &o.progress, won, matches!(e, race::Event::TimeOut), place);
+                        if let (true, Some(q)) = (index != 0, self.local_splashes.get_mut(slot - 1)) {
+                            q.push(hud::SplashEvent { index, at: self.clock, text });
+                        }
                         let steer = o.car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
                         o.car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
                         local_done = true;
@@ -4130,10 +4165,11 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, mirror_opti
         autocross: game.autocross.as_ref().map(|a| hud::AutocrossTimes { target: a.target, personal_best: a.personal_best, delta: a.delta }),
         labels: ["TARGET TIME", "PERSONAL BEST", "LAP TIMES"].map(|id| game.strings.get(id).to_owned()),
     });
-    // The splashes are the player's (the other players' splash managers are not ported, M-01).
-    if player == 0 {
-        input.splashes = game.splashes.clone();
-    }
+    // Each local player's HUD has its own splash queue (M-01).
+    input.splashes = match player {
+        0 => game.splashes.clone(),
+        k => game.local_splashes.get(k - 1).cloned().unwrap_or_default(),
+    };
     // FUN_002721E8's gate. States 7 / 9 clear the splash draw flag in modes 1 / 2 and race types 10, 11, 15, else
     // set it; the port's session is single-player (DAT_00619B00 = 1, as the autocross best and the pause take it),
     // so they hide the splashes too. Pause state 3 / 6's extra paths (the music channel, the global map) are not

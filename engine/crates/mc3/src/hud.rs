@@ -94,6 +94,17 @@ fn safe_area(slot: Slot) -> (i32, i32, i32, i32) {
     (left, right, top, bottom)
 }
 
+/// The player's viewport in frame units (x, y, w, h): the whole frame for one player, the halves one above the other
+/// for two, quarters for three or four (the layouts of camera.md "Split-screen viewports").
+fn slot_viewport(slot: Slot) -> (f32, f32, f32, f32) {
+    let (w, h) = (FRAME_W, FRAME_H);
+    match (slot.players, slot.slot) {
+        (0 | 1, _) => (0.0, 0.0, w, h),
+        (2, p) => (0.0, p as f32 * h * 0.5, w, h * 0.5),
+        (_, p) => ((p & 1) as f32 * w * 0.5, (p >> 1) as f32 * h * 0.5, w * 0.5, h * 0.5),
+    }
+}
+
 /// The resolved anchor point of a named hudHud record.
 fn anchor(hud: &Tune, name: &str, slot: Slot) -> (f32, f32) {
     let (l, r, t, b) = safe_area(slot);
@@ -1456,23 +1467,28 @@ impl Splashes {
         Splashes { anims, images, font }
     }
 
-    /// Draws, channel by channel, the splash whose span (`splash_spans`) holds `now`.
-    fn draw(&self, sx: f32, sy: f32, events: &[SplashEvent], now: f32, out: &mut Vec<Sprite>) {
+    /// Draws, channel by channel, the splash whose span (`splash_spans`) holds `now`, in `slot`'s viewport.
+    fn draw(&self, sx: f32, sy: f32, events: &[SplashEvent], now: f32, slot: Slot, out: &mut Vec<Sprite>) {
         for (i, start, _) in splash_spans(events, &self.anims).into_iter().filter(|s| s.1 <= now && now < s.2) {
-            self.draw_one(sx, sy, &events[i], now - start, out);
+            self.draw_one(sx, sy, &events[i], now - start, slot, out);
         }
     }
 
-    /// One splash `t` seconds into its span.
-    fn draw_one(&self, sx: f32, sy: f32, e: &SplashEvent, t: f32, out: &mut Vec<Sprite>) {
+    /// One splash `t` seconds into its span. The centre is (viewport x + w / 2, viewport y + h · Height), Height at
+    /// least 0.272 with more than one player; the image draw FUN_00297260 adds the manager's y offset +0x88 to
+    /// both corners, 50 with two local players off the network (0x29634C), else 0 (the text draw ignores it).
+    fn draw_one(&self, sx: f32, sy: f32, e: &SplashEvent, t: f32, slot: Slot, out: &mut Vec<Sprite>) {
         let k = e.index as usize;
         let Some(Some(anim)) = self.anims.get(k) else { return };
         let Some((alpha, scale)) = anim.at(t) else { return };
         let (ox, oy) = anim.mover.map_or((0.0, 0.0), |m| m.offset(t, anim.length));
-        let (cx, cy) = (FRAME_W * 0.5 + ox, FRAME_H * anim.height + oy);
+        let (vx, vy, vw, vh) = slot_viewport(slot);
+        let height = if 1 < slot.players && anim.height < 0.272 { 0.272 } else { anim.height };
+        let (cx, cy) = (vx + vw * 0.5 + ox, vy + vh * height + oy);
         if let Some(Some(img)) = self.images.get(k) {
             let (hw, hh) = (scale * img.size.0 * 0.5, scale * img.size.1 * 0.5);
-            let (x0, y0, x1, y1) = ((cx - hw) as i32 as f32, (cy - hh) as i32 as f32, (cx + hw) as i32 as f32, (cy + hh) as i32 as f32);
+            let dy = if slot.players == 2 { 50.0 } else { 0.0 };
+            let (x0, y0, x1, y1) = ((cx - hw) as i32 as f32, (cy - hh) as i32 as f32 + dy, (cx + hw) as i32 as f32, (cy + hh) as i32 as f32 + dy);
             let a = ((((alpha * 255.0) as i32 & 0xFF) + 1) >> 1) as f32 / 128.0;
             out.push(Sprite { texture: img.texture, dst: [x0 * sx, y0 * sy, (x1 - x0) * sx, (y1 - y0) * sy], uv: [0.0, 1.0, 1.0, 0.0], color: [1.0, 1.0, 1.0, a], corners: None, mask: None });
         } else if let Some(font) = &self.font {
@@ -2104,7 +2120,7 @@ impl Hud {
         }
         // +0x50: the splash manager.
         if !car.splashes_hidden {
-            self.splashes.draw(sx, sy, &car.splashes, car.clock, &mut out);
+            self.splashes.draw(sx, sy, &car.splashes, car.clock, self.slot, &mut out);
         }
         if ox != 0.0 || oy != 0.0 {
             for s in &mut out {
