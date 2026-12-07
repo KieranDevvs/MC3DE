@@ -455,7 +455,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       `atl_blitz_easy_thereandback_race01`. Interim: the per-row zoom step (0.01 a draw) runs at 60 steps a second;
       the previous selection's fade-back is not drawn (its row argument is past the decompiled call's twelve);
       the heading widget, the slide-in / out, the close handshake (`showMenus` / `menuOn`) and every action but
-      Continue are not ported (the others log); free roam pauses as race type 0 with race state 0.
+      Continue and Restart are not ported (the others log); free roam pauses as race type 0 with race state 0.
+      Restart is a whole `Game::load` behind the loading screen (the original reloads only the session's states 3
+      and 6; the streamed city is not known to stay); the old race is held still and its sounds keep playing until
+      the swap; not exercised in a window (the menu needs a key press), only built.
 - [ ] GU-67 Autocross races (`mc3::autocross`, G-02): traced and ported 2026-12-06 (race.md "Autocross": no
       opponents, the `.autox` tables, six slots with random cars, the target from the player's car's rows and the
       weather, splits and deltas, the best splits, the won flag from the best lap, no result splash; the HUD's
@@ -1788,8 +1791,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       entry's label and condition; 2026-12-07: the list class (layout, colours, pulse, zoom, wrap, row draw
       FUN_00340A78), the action records and their handlers, the race-flags object (FUN_0037DF28 and its setters)
       and the movie's `_global` feed traced; the pause menu is ported (`mc3::pause`, GU-68: P / start opens it over
-      the frozen race, Continue resumes). Open: Restart, Next Race, Options and the other actions, the heading,
-      the slide animations, quit and retries)
+      the frozen race, Continue resumes; Restart reloads the race behind the loading screen like the pause manager's
+      state 6, FUN_001A6050). Open: Next Race, Options and the other actions, the heading, the slide animations,
+      quit and retries)
 - [ ] G-10 Powerups (party/arcade modes: shield, icecube, etc.) if present in Remix single player
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade
 - [ ] G-12 Cheat codes (partial: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the

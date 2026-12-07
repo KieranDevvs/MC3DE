@@ -94,6 +94,14 @@ there too.
   tournament / career code (FUN_004A7400, FUN_004A7B60, FUN_0035A9C0, FUN_004AB348) changes the others. So for an
   offline single race the list is Continue, Restart, Next Race (type ≠ 0), View Replay (racing), Options, Change
   Vehicle, Go to Menus. FUN_004B7218 is the session's +0x108 (online).
+- Restart (offline) ends in the pause manager's state 6, FUN_001A6050 (the manager DAT_00619958, constructor
+  FUN_001A5180, vtable 0x623808; the state setter FUN_001A55D0 runs states 1..8's enter functions FUN_001A56D0,
+  FUN_001A5700, FUN_001A5918, FUN_001A5A28, FUN_001A6470, FUN_001A6050, FUN_001A5B08, FUN_001A6760 and clears
+  +8..+0x0A): it re-picks the session from DAT_00619B14, tears down the game states 0..2 (FUN_001A9780 /
+  vt+0x10 / FUN_001A97D8 on FUN_001A9770(n)), shows the loading screen (FUN_001AA9E8(0, 0, 1)), sets DAT_00619B00
+  = 4, reloads states 3 and 6, resets the session's per-race fields (+0x108, +0x13A, +0x4C = 1, +0x54, +0x12C,
+  +0x124), starts state 0 again (FUN_001A9400), resets the game loop (FUN_001A3AA8) and puts the race state back to
+  1 (DAT_00619DB8 vt+0x0C(1)).
 
 ## The list class (FUN_0033F550 on FUN_005864B0)
 
@@ -138,6 +146,6 @@ there too.
   (the draw's scale DAT_0070F1B0 / B4 = frame size / stage size, 0x20B5B4).
 
 Ported (`mc3::pause`, 2026-12-07): the offline item list, the list layout, colours, pulse, zoom and wrap, the
-`pause.swf` globals, PAUSE / start to toggle, POPUP_UP / DOWN and POPUP_SELECT; Continue resumes, the other
-actions are not ported. Open: the heading widget (`MenuHeading`), the slide-in / out, the previous-row fade's
+`pause.swf` globals, PAUSE / start to toggle, POPUP_UP / DOWN and POPUP_SELECT; Continue resumes; Restart reloads
+the race behind the loading screen (below); the other actions are not ported. Open: the heading widget (`MenuHeading`), the slide-in / out, the previous-row fade's
 argument, the other actions, the menuOn / showMenus close handshake, and the network variants.

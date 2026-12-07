@@ -3396,6 +3396,8 @@ struct Loading {
     rx: std::sync::mpsc::Receiver<Result<Game>>,
     loaded: Option<Game>,
     last: Instant,
+    /// A restart from the pause menu: the old race stays still until the new one is up.
+    restart: bool,
 }
 
 impl Loading {
@@ -3423,7 +3425,7 @@ impl Loading {
         std::thread::spawn(move || {
             let _ = tx.send(Game::load(&a));
         });
-        Loading { player, textures: std::collections::HashMap::new(), rx, loaded: None, last: Instant::now() }
+        Loading { player, textures: std::collections::HashMap::new(), rx, loaded: None, last: Instant::now(), restart: false }
     }
 }
 
@@ -3463,6 +3465,16 @@ impl App {
         let Some(p) = &self.pause else { return };
         match p.menu.action() {
             Some(pause::Action::Continue) => self.close_pause(),
+            // MenuPause FUN_00358088 (offline) → the pause manager's state 6 (FUN_001A6050): the session's states
+            // are torn down and reloaded behind the loading screen (FUN_001AA9E8(0, 0, 1)), and the race state
+            // starts again at 1. Here: the loading screen and a fresh Game::load from the same arguments.
+            Some(pause::Action::Restart) => {
+                self.pause = None;
+                log::info!("pause: restart");
+                let mut l = Loading::start(&self.args);
+                l.restart = true;
+                self.loading = Some(l);
+            }
             Some(a) => log::info!("pause: {a:?} is not ported yet"),
             None => {}
         }
@@ -3721,6 +3733,9 @@ impl App {
         // The pause (G-09): while the menu is up the race does not update.
         if self.pause.is_some() {
             self.update_pause(dt);
+            return;
+        }
+        if self.loading.as_ref().is_some_and(|l| l.restart) {
             return;
         }
         let pad = self.input.pad_buttons();
