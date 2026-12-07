@@ -590,14 +590,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       tables (`strings.rs`: the states load sets 01 / 02 / 04 / 08 into 0x6BE860 per language, strings.md; the
       lookup order across sets does not matter: one hash container per language, and the 1,365 ids shared
       between sets have identical text, resolved 2026-12-06)
-- [ ] GU-57 Local map checkpoint icons (`hud.rs`, U-05): FUN_0027FED0 / FUN_00283048 are traced and ported (hud.md
-      "Checkpoint icons"). Interim: racer +0 (no icons when set) is the
+- [x] GU-57 Local map checkpoint icons (`hud.rs`, U-05): FUN_0027FED0 / FUN_00283048 are traced and ported (hud.md
+      "Checkpoint icons"). Closed 2026-12-07. Settled: racer +0 (no icons when set) is the
       racer's finished flag (resolved 2026-12-06: set with the finish time +0x0C at 0x3F38F4 / 0x3D1A20 and by the
-      time-out FUN_003DE548, as `Racer::finished`); type 13 (tag, drawn only while race +0x12C4 is −1) and type 20 (paint,
-      FUN_00282610) draw none; the pulse uses the system clock +0x160 as real seconds since the engine started (ported 2026-12-06:
+      time-out FUN_003DE548, as `Racer::finished`); the icons of type 13 (tag, drawn only while race +0x12C4 is −1)
+      and type 20 (paint, FUN_00282610) go with those classes (G-02); the pulse uses the system clock +0x160 as real seconds since the engine started (ported 2026-12-06:
       `HudInput::system_clock`, the game's ms counter / 1000 summed from boot, so it runs through pauses and the Zone's
-      time warp; only the phase from boot differs)
-- [ ] GU-56 Local map racer icons (`hud.rs`, U-05): the racer pass FUN_0027F208 → FUN_0027F708(…, 0, 1, 0) is traced
+      time warp; the phase from boot depends on how long the PS2 ran before the race, so it cannot be matched)
+- [x] GU-56 Local map racer icons (`hud.rs`, U-05): the racer pass FUN_0027F208 → FUN_0027F708(…, 0, 1, 0) is traced
       (TriangleZoom vt+0x84, the RacerOutlineColor outline × RacerIconBkgZoomMultiplier, then OpponentColor, the
       triangle in the racer's frame). A racer or checkpoint outside the map is moved onto FUN_00286B48's edge, on screen the circle of radius
       MapScreenSize · BorderRadius / TexData.Segment_Witdth around the car (resolved 2026-12-06: map +0x40 / +0x44 are
@@ -606,8 +606,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       columns by (W·k, 0, D·k), FUN_00240970, which the view's size/W and size/D undo: k·size on both axes); cop opponents (path type 3) are drawn only in pursuit (path vt+0x30 = 0x412510, the target +0x218 in states
       4..7; then FUN_00283148 straight from the car's matrix at TriangleZoom (vt+0x84) in CopColor2 +0x60: no outline and
       not moved onto the map's edge, unlike the racers' FUN_0027F708(…, 0, 1, 0) clamped path), so watching cops draw
-      none (ported 2026-12-06, the pursuit icon too); teams (TeamRed / TeamBlue colours +0x70 / +0x80 by racer +0x40 with DAT_00619B10 +0x24) are not
-      distinguished
+      none (ported 2026-12-06, the pursuit icon too). Closed 2026-12-07: the team colours (TeamRed / TeamBlue +0x70
+      / +0x80 by racer +0x40, with the session's team flag DAT_00619B10 +0x24) go with the team race modes (G-02)
 - [ ] GU-54 Opponent racers (`main.rs`, `ai_driver.rs`, AI-03): the `.rac` opponents spawn through the traced reset
       placement; the AI driver (FUN_00417300 / FUN_00417C10), corner speed (FUN_00404778), curve (FUN_00418870),
       the AI checkpoint tests (wide flag), distance remaining (FUN_003F5870) and the rubber band (FUN_003DC158 lead,
@@ -1817,7 +1817,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the A2 / A3 / C / F burnout gates, `Arcade::burnout`), so only the mode and countdown that write car +0x150
       remain; E (wheelie) needs flag 0x100000, which the player flags 0xF0001 never set (cops, GU-63: the cop relocation point vt+0xF0 of find_hook FUN_003E8050,
       capture_the_flag / trial / bomb_tag FUN_003E43D0, tag FUN_003CFFF0 and paint FUN_003EC7F0, untraced; destroy's
-      eliminations, race +0x1300, which FUN_003E0808 skips)
+      eliminations, race +0x1300, which FUN_003E0808 skips) (the local map's checkpoint icons for tag, while race +0x12C4 is −1, and paint,
+      FUN_00282610, GU-57); team sessions (DAT_00619B10 +0x24: the local map's TeamRed / TeamBlue racer icons,
+      the three-team ranking +0x5C4; GU-56, GU-60)
 - [ ] G-03 Checkpoints (visual flares/arrows), lap counting, positions, finish screen (autocross: the slots' results ranking, +0x15D0 places, and the results
       object vt+0xF8, race.md "Autocross", GU-67)
 - [ ] G-04 Career mode: crews/clubs, rivals, city unlocks (Atlanta -> San Diego -> Detroit -> Tokyo), world champ;
