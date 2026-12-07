@@ -538,6 +538,88 @@ public static class CarDefinition
         return result;
     }
 
+    /// <summary>
+    /// A float from the car's shader parameter registry: nodes { next, ptr name, f32 value } (FUN_002B3290 registers
+    /// a class default when the name is missing; FUN_002B31E8 finds a node by name). Null when the pack has no node
+    /// of that name.
+    /// </summary>
+    public static float? ReadRegistryValue(byte[] data, string name)
+    {
+        if (data.Length < 0x100) return null;
+        uint baseAddr = U32(data, 0);
+        var needle = System.Text.Encoding.ASCII.GetBytes(name + "\0");
+        for (int s = data.AsSpan(0x80).IndexOf(needle) + 0x80; s >= 0x80; )
+        {
+            // The node points at the name exactly, so a match ending another string is never referenced.
+            var ptr = BitConverter.GetBytes((uint)(s - 0x80 + baseAddr));
+            for (int r = data.AsSpan().IndexOf(ptr); r >= 0; )
+            {
+                if (r % 4 == 0 && r >= 4 && r + 8 <= data.Length) return BitConverter.ToSingle(data, r + 4);
+                int next = data.AsSpan(r + 1).IndexOf(ptr);
+                r = next < 0 ? -1 : r + 1 + next;
+            }
+            int more = data.AsSpan(s + 1).IndexOf(needle);
+            s = more < 0 ? -1 : s + 1 + more;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// `car_window` (shader class 0x0D, vtable 0x62F7E0) draws with `basecolor` = the registry's `tintR..A`
+    /// (FUN_003B7AE8; class defaults 0.25, 0.285, 0.25, 0.5 registered by FUN_003B7820), as template-style bytes
+    /// (int)(f · 255); its texture is the library's `none` (opaque white), or `car_window_blank_dmg` when broken.
+    /// </summary>
+    public static (int R, int G, int B, int A) ReadWindowTint(byte[] data)
+    {
+        int B(string n, float def) => (int)((ReadRegistryValue(data, n) ?? def) * 255f) & 0xFF;
+        return (B("tintR", 0.25f), B("tintG", 0.285f), B("tintB", 0.25f), B("tintA", 0.5f));
+    }
+
+    /// <summary>
+    /// Each shader instance's first-pass state list (instance +8 → bytes `id value … FF`; an id with bit 6 or 7 set
+    /// carries a 4-byte value, else 1 byte; replayed into the state block 0x70000060 + 4·(id &amp; 0x3F) by FUN_002B1F40),
+    /// by shader-table index. State 8 is `basecolor` after the template's arguments are substituted (rgb as written,
+    /// alpha halved: `basecolor 255 255 255 255` → 0x80FFFFFF; the 350Z's `black_matte` with `tint` 0 → 0).
+    /// </summary>
+    public static IReadOnlyDictionary<int, IReadOnlyDictionary<int, uint>> ReadShaderStates(byte[] data)
+    {
+        var result = new Dictionary<int, IReadOnlyDictionary<int, uint>>();
+        if (data.Length < 0x100) return result;
+        uint baseAddr = U32(data, 0);
+        bool Valid(uint p) => p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length - 4;
+        int Reb(uint p) => (int)(p - baseAddr + 0x80);
+        for (int o = 0x80; o + 0x10 <= data.Length; o += 16)
+        {
+            if (!Vehicles.VehicleAudio.TagDeltas.Any(dl => U32(data, o) == ShaderTableVtable + dl) || !Valid(U32(data, o + 4))) continue;
+            int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(o + 8));
+            int table = Reb(U32(data, o + 4));
+            if (count is < 1 or > 256 || table + count * 4 > data.Length) continue;
+            for (int i = 0; i < count; i++)
+            {
+                uint p = U32(data, table + i * 4);
+                if (!Valid(p) || Reb(p) + 0x2C > data.Length) continue;
+                int obj = Reb(p);
+                // Only instances that name their template (+0x28 → "*.shadert"): containers hold other data here.
+                uint t = U32(data, obj + 0x28);
+                if (!Valid(t)) continue;
+                int te = Array.IndexOf(data, (byte)0, Reb(t));
+                if (te < 0 || !System.Text.Encoding.ASCII.GetString(data, Reb(t), te - Reb(t)).EndsWith(".shadert", StringComparison.Ordinal)) continue;
+                uint list = U32(data, obj + 8);
+                if (!Valid(list)) continue;
+                var states = new Dictionary<int, uint>();
+                for (int at = Reb(list), n = 0; at < data.Length && data[at] != 0xFF && n < 64; n++)
+                {
+                    int id = data[at];
+                    if ((id & 0xC0) != 0) { if (at + 5 > data.Length) break; states[id & 0x3F] = U32(data, at + 1); at += 5; }
+                    else { if (at + 2 > data.Length) break; states[id & 0x3F] = data[at + 1]; at += 2; }
+                }
+                result[i] = states;
+            }
+            return result;
+        }
+        return result;
+    }
+
     /// <summary>Tag of the car pack's own texture objects (the city texture class, tag 0x007A2320 there).</summary>
     public const uint TextureObjectTag = 0x007A14A0;
 

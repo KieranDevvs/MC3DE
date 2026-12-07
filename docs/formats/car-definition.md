@@ -152,7 +152,11 @@ slot when it streams in (the executable lists the extensions `pck ppf ppmap ptag
   `colored_glass` instances (class 0x0E) tint `window` with their own colour, floats at +0x50..+0x5C written as
   `basecolor` by FUN_003B73B8 (`CarDefinition.ReadGlassColours`; the 350Z's taillight lens is translucent red);
   `car_window` (class 0x0D) takes `basecolor` from the registry's `tintR..A` (0.25, 0.285, 0.25, 0.5) over the
-  library's `none` texture. `none` makes the library
+  library's `none` texture, which FUN_002B7038 builds as an opaque white 8 × 8 PSMT4 image (all 16 palette entries
+  (255, 255, 255, 0x80); `nonresident` is black). Registry values: nodes `{ next, ptr name, f32 value }`
+  (`CarDefinition.ReadRegistryValue`). Each shader instance's first-pass state list is at +8 (bytes `id value … FF`,
+  4-byte values when `id & 0xC0`; state 8 = `basecolor` with the template arguments substituted, alpha halved;
+  `CarDefinition.ReadShaderStates`). `none` makes the library
   return its texture DAT_0070E5FC (GU-12).
 - Player cars are mostly **colour-driven**: `carpaint` takes the paint colour and metal-flake/decal/env maps
   at runtime; the executable has colour parameters such as `trim_color_r/g/b/a`. The viewer colours each

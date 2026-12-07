@@ -66,6 +66,37 @@ public class CarTests(ITestOutputHelper output)
     }
 
     /// <summary>
+    /// GU-12: every car with a `car_window` holds its class defaults for `tintR..A` (0.25, 0.285, 0.25, 0.5), and
+    /// the shader instances' state lists parse: the 350Z's `black_matte` sets `basecolor` (state 8) to 0, its
+    /// `carbon_fiber` to 0x80FFFFFF (`basecolor 255 255 255 255`, alpha halved).
+    /// </summary>
+    [GameFact]
+    public void Window_tint_and_instance_states()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var loader = new ModelLoader(assets);
+        int cars = 0;
+        foreach (var pkgPath in loader.PackagePaths)
+        {
+            var pkg = loader.Package(pkgPath);
+            string name = Path.GetFileNameWithoutExtension(pkgPath);
+            var def = pkg.Entries.FirstOrDefault(e => e.Name.EndsWith($"/{name}.pck"));
+            if (def is null) continue;
+            var data = pkg.Read(def);
+            // Only packs with a car_window instance register its parameters (the bikes have none).
+            if (!CarDefinition.ReadShaderTableFull(data)!.Any(t => t.Template == "car_window")) { Assert.Null(CarDefinition.ReadRegistryValue(data, "tintG")); continue; }
+            Assert.True(CarDefinition.ReadRegistryValue(data, "tintG") == 0.285f, $"{name}: tintG {CarDefinition.ReadRegistryValue(data, "tintG")}");
+            Assert.Equal((63, 72, 63, 127), CarDefinition.ReadWindowTint(data));
+            cars++;
+        }
+        Assert.InRange(cars, 60, 94);
+        var p350 = loader.Package("vp_350z_04.dat");
+        var states = CarDefinition.ReadShaderStates(p350.Read(p350.Entries.First(e => e.Name.EndsWith("/vp_350z_04.pck"))));
+        Assert.Equal(0u, states[1][8]);
+        Assert.Equal(0x80FFFFFFu, states[11][8]);
+    }
+
+    /// <summary>
     /// GU-12: `colored_glass` instances (shader class 0x0E) carry their own colour at +0x50..+0x5C, written as
     /// `basecolor` by the class's draw setup FUN_003B73B8: the 350Z's taillight lens is translucent red, its other
     /// glass dark.

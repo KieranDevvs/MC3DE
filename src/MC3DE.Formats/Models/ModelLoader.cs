@@ -422,6 +422,10 @@ public sealed class ModelLoader
         };
     }
 
+    /// <summary>The named VU programs 6–17 that colour with the object rig × mem 42 (vu1.md; R-13).</summary>
+    private static readonly HashSet<string> RigPrograms = ["cpv_distort_vtx_dc", "noise_cn_lighttexgen_dc", "noise_cn_pointlight_dc",
+        "noise_pointlight_dc", "specular2_dc", "carbon_fiber_dc", "distort_dc", "skinned_fresnel", "texgen_fresnel_dc", "light_texgen_dc"];
+
     public Model LoadCar(string packagePath)
     {
         var pkg = Package(packagePath);
@@ -436,6 +440,8 @@ public sealed class ModelLoader
         var shaderTextures = CarDefinition.ReadShaderTableFull(data);
         var packTextures = CarDefinition.ReadPackTextures(data);
         var glass = CarDefinition.ReadGlassColours(data);
+        var windowTint = CarDefinition.ReadWindowTint(data);
+        var states = CarDefinition.ReadShaderStates(data);
         // A shader's named texture: the texture library's (the shared car textures such as taillights, grilles, fog
         // lights, carbon fibre: plain .tex files on the disc), else the car pack's own (`vp_<car>_trim`; FUN_002B6DC0),
         // else the template's preview colour: bindings naming `none`, only runtime slots, or the pack's flat white
@@ -448,8 +454,13 @@ public sealed class ModelLoader
             string template = mat.ShaderIndex < shaders.Count ? shaders[mat.ShaderIndex].Template : "unknown";
             if (!keyPasses.TryGetValue(key, out var set)) keyPasses[key] = set = [];
             var first = TemplateFirstPass(template);
+            // The instance's own `basecolor` (state 8, its template arguments substituted: black_matte's `tint`).
+            if (states.TryGetValue(mat.ShaderIndex, out var st) && st.TryGetValue(8, out uint bc))
+                (first.R, first.G, first.B, first.A) = ((int)(bc & 0xFF), (int)(bc >> 8 & 0xFF), (int)(bc >> 16 & 0xFF), (int)(bc >> 24) * 2);
             // colored_glass draws with its instance colour as `basecolor` (CarDefinition.ReadGlassColours).
-            if (key.Contains("#window@colored_glass#", StringComparison.Ordinal) && glass.TryGetValue(mat.ShaderIndex, out var gc)) (first.R, first.G, first.B, first.A) = (gc.R, gc.G, gc.B, gc.A);
+            if (key.Contains("@colored_glass#", StringComparison.Ordinal) && glass.TryGetValue(mat.ShaderIndex, out var gc)) (first.R, first.G, first.B, first.A) = (gc.R, gc.G, gc.B, gc.A);
+            // car_window draws with the registry's window tint as `basecolor` (CarDefinition.ReadWindowTint).
+            if (key == "none@car_window") (first.R, first.G, first.B, first.A) = windowTint;
             set.Add(first);
             return key;
         }
@@ -475,6 +486,12 @@ public sealed class ModelLoader
                 && ResolveTexture("vehicle/shared_texture/", texName + ".tex") is { } texPath
                 && PerTemplate(texPath, () => LoadTexture(texPath)) is { } sharedKey)
                 return sharedKey;
+            // `none`: the library's texture of that name, built by FUN_002B7038 as an 8 × 8 PSMT4 image whose 16
+            // palette entries are (255, 255, 255, 0x80): opaque white. Bound for the rig-lit templates only (the base
+            // renderers' lighting is not ported, R-13), so the colour is the rig × the pass's basecolor.
+            if (shaderTextures is not null && mat.ShaderIndex < shaderTextures.Count && shaderTextures[mat.ShaderIndex].Texture is "none"
+                && RigPrograms.Contains(TemplateFirstPass(template).Program ?? ""))
+                return PerTemplate("none", () => new Texture { Width = 1, Height = 1, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = [255, 255, 255, 255] });
             if (shaderTextures is not null && mat.ShaderIndex < shaderTextures.Count && shaderTextures[mat.ShaderIndex].Texture is { } own
                 && (own is not ("window" or "noalpha") || glass.ContainsKey(mat.ShaderIndex)) && packTextures.TryGetValue(own, out var pt))
                 return PerTemplate($"{definition.Name}#{own}", () => new Texture { Width = pt.Tex0.Width, Height = pt.Tex0.Height, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = CityTextures.DecodeRgba(data, pt) });
@@ -670,9 +687,7 @@ public sealed class ModelLoader
             Morph = keyPasses.Where(kv => kv.Value.Count == 1 && kv.Value.First().Program == "specular2_dc").Select(kv => kv.Key)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase),
             RigLit = keyPasses
-                .Where(kv => kv.Value.Count == 1 && kv.Value.First().Program is "cpv_distort_vtx_dc" or "noise_cn_lighttexgen_dc" or "noise_cn_pointlight_dc"
-                    or "noise_pointlight_dc" or "specular2_dc" or "carbon_fiber_dc" or "distort_dc" or "skinned_fresnel" or "texgen_fresnel_dc"
-                    or "light_texgen_dc")
+                .Where(kv => kv.Value.Count == 1 && RigPrograms.Contains(kv.Value.First().Program ?? ""))
                 .ToDictionary(kv => kv.Key, kv =>
                 {
                     var p = kv.Value.First();

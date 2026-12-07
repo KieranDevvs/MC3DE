@@ -926,9 +926,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       rig ambient by the registry's `coloredglass_headlightval` / `_brakelightval` (default 0) when those lights
       are on: not ported (the car light state is R-15 / V-xx). `car_window` (class 0x0D, vtable 0x62F7E0,
       FUN_003C3DE8) sets `basecolor` from the car registry's `tintR..A` (class defaults 0.25, 0.285, 0.25, 0.5 in
-      every pack, FUN_003B7820 / FUN_003B7AE8) and binds the library's `none` texture (`car_window_blank_dmg` when
-      `WindowsBroken`), so it waits on `none`. Still a preview colour: `colored_glass` instances binding no named
-      texture, `car_window`, `noalpha`, bindings naming `none` (the
+      every pack with a car_window, FUN_003B7820 / FUN_003B7AE8) and binds the library's `none` texture
+      (`car_window_blank_dmg` when `WindowsBroken`). **`none` traced (2026-12-07):** FUN_002B9B88 → FUN_002B7038 builds
+      the library's texture of that name (and of any name that fails to load) as an 8 × 8 PSMT4 image with index 0
+      everywhere and all 16 palette entries (255, 255, 255, 0x80): opaque white (`nonresident` gets black). The
+      loader binds it white for the rig-lit templates (`car_window`: rig × the registry tint
+      (`CarDefinition.ReadWindowTint` / `ReadRegistryValue`), 50 % alpha; `black_matte`), and every instance's
+      first-pass state list (instance +8, FUN_002B1F40 format) now supplies its own `basecolor` (state 8, the
+      template arguments substituted: `black_matte`'s `tint` 0 → black; `CarDefinition.ReadShaderStates`; test
+      `Window_tint_and_instance_states`). The windows' pass-2 Fresnel env map (`WinFresnel*`) is not drawn (R-13
+      extra passes). Still a preview colour: `colored_glass` instances binding no named texture, `noalpha`,
+      `none` on templates drawn by the base renderers (programs 0–5, R-13), bindings naming `none` (the
       library maps it to its texture DAT_0070E5FC, loaded by name through vt+0x0C FUN_003B5C50 → FUN_002B9B88 →
       FUN_002B7038; no `none.tex` is on the disc, so what that object holds is not traced) and materials whose only
       bindings are runtime slots other than the ported paint ones (`__envmap__`, `__static_envmap__` →
