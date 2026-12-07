@@ -13,7 +13,7 @@ its expected size exactly.
 0x06 u16 mipCount     >= 1
 0x08 u16 flags        unknown; 1 for most, 0 for fonts
 0x0A u32 flags2       unknown; 0, or 0x00010001 (fonts, a few effects)
-0x0E palette          16 or 256 entries x RGBA8
+0x0E palette          16 or 256 entries x BGRA8 (blue first)
      mip levels       largest first, each max(1, w>>i) x max(1, h>>i) indices
 ```
 
@@ -25,7 +25,10 @@ its expected size exactly.
 | 16 | PA4 | 4-bit | 16  | used | 896 |
 
 - 4-bit indices: low nibble is the first (left) pixel.
-- Palette is plain RGBA, alpha 0-255. **No PS2 GS swizzling**: no CLUT (CSM1) reordering and no
+- Palette entries are **B, G, R, A** (alpha 0-255); corrected 2026-12-07 (GU-39): the PS2 copies of the 27
+  `vehicle/shared_texture` images in `shared_tex.ppf` (GS CLUTs, R first) equal these files exactly once red and
+  blue are exchanged (alpha × 2 within 1), and `bluespot`, `orangespot` and `navsys_yellowgradient` only have
+  their named colours read this way. `Texture.ToRgba` exchanges them. **No PS2 GS swizzling**: no CLUT (CSM1) reordering and no
   pixel block swizzle. The data looks platform-neutral (the archive also contains Xbox files), which
   is convenient for a PC port: textures can be uploaded almost as-is.
 - Most textures have a `<name>_proxy.tex` twin: a 16x16 low-detail stand-in, presumably shown while the

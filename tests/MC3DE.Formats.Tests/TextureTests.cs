@@ -17,8 +17,9 @@ public class TextureTests
         return [.. header, .. palette, .. levels.SelectMany(l => l)];
     }
 
+    // .tex palettes are stored BGRA.
     private static byte[] Palette(int entries, Func<int, (byte R, byte G, byte B, byte A)> colour) =>
-        [.. Enumerable.Range(0, entries).SelectMany(i => { var c = colour(i); return new[] { c.R, c.G, c.B, c.A }; })];
+        [.. Enumerable.Range(0, entries).SelectMany(i => { var c = colour(i); return new[] { c.B, c.G, c.R, c.A }; })];
 
     [Fact]
     public void P4_reads_low_nibble_first()

@@ -24,7 +24,9 @@ public enum TexFormat : ushort
 /// 0x06 u16 mipCount     (>= 1)
 /// 0x08 u16 flags        (unknown; usually 1)
 /// 0x0A u32 flags2       (unknown; 0 or 0x00010001, e.g. fonts)
-/// 0x0E palette          16 or 256 x RGBA8 (alpha 0-255, no PS2 CLUT swizzle)
+/// 0x0E palette          16 or 256 x BGRA8 (blue first; alpha 0-255, no PS2 CLUT swizzle). Shown by the 27
+///                       `vehicle/shared_texture` images, whose PS2 copies in `shared_tex.ppf` (RGBA CLUTs) equal
+///                       them with red and blue exchanged, and by `bluespot` / `orangespot` / `navsys_yellowgradient`
 ///      mip levels       linear indices, row-major, largest first; 4-bit packs low nibble first
 /// </code>
 /// The data is stored platform-neutral: no PS2 GS swizzling of pixels or palette.
@@ -39,7 +41,7 @@ public sealed class Texture
     public required ushort Flags { get; init; }
     public required uint Flags2 { get; init; }
 
-    /// <summary>Palette as RGBA8, 4 bytes per entry.</summary>
+    /// <summary>Palette as stored: BGRA8, 4 bytes per entry.</summary>
     public required byte[] Palette { get; init; }
 
     /// <summary>Raw index data per mip level.</summary>
@@ -102,7 +104,11 @@ public sealed class Texture
         for (int i = 0; i < w * h; i++)
         {
             int index = BitsPerIndex == 4 ? (indices[i >> 1] >> ((i & 1) * 4)) & 0xF : indices[i];
-            Buffer.BlockCopy(Palette, index * 4, rgba, i * 4, 4);
+            // The palette is BGRA: red and blue are exchanged on the way out.
+            rgba[i * 4] = Palette[index * 4 + 2];
+            rgba[i * 4 + 1] = Palette[index * 4 + 1];
+            rgba[i * 4 + 2] = Palette[index * 4];
+            rgba[i * 4 + 3] = Palette[index * 4 + 3];
             if (!HasAlpha) rgba[i * 4 + 3] = 255;
         }
         return rgba;

@@ -46,6 +46,27 @@ public sealed class PpfPack
     public ReadOnlySpan<byte> Slot(int index) => _data.AsSpan(Slots[index].Offset, Slots[index].Length);
 
     /// <summary>
+    /// The image blocks of a slot without an object area (`shared_tex.ppf` slots 0-16): each is a 0x90-byte header
+    /// (+0x0C u32 the block's length, header included, a multiple of 256 except at a slot's end; +0x10 0xCDCDCDCD
+    /// fill) followed by the texels (indices, then the CLUT). Returns (block offset, block length) until a header
+    /// without the fill or with length 0. The images' descriptors are the decal pack's registered texture objects.
+    /// </summary>
+    public IReadOnlyList<(int Offset, int Length)> Blocks(int slot)
+    {
+        var s = Slot(slot);
+        var result = new List<(int, int)>();
+        int p = 0;
+        while (p + SlotHeader <= s.Length && BinaryPrimitives.ReadUInt32LittleEndian(s[(p + 0x10)..]) == 0xCDCDCDCD)
+        {
+            int len = (int)BinaryPrimitives.ReadUInt32LittleEndian(s[(p + 0x0C)..]);
+            if (len <= 0) break;
+            result.Add((p, len));
+            p += len;
+        }
+        return result;
+    }
+
+    /// <summary>
     /// Texture objects in a slot, in order. Texel data is laid out consecutively from the end of the slot
     /// header in the same order (verified on tire.ppf slot 0: a 128x128 PSMT8 tyre texture).
     /// </summary>

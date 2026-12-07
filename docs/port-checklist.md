@@ -397,16 +397,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       the view test (FUN_0021BC88); update levels (50 / 100 / 200 / 225 m) and the round-robin groups. The
       pedestrians, the grid's other members, come with AI-05. Checked: the goldens' Atlanta drive shows traffic on
       the road ahead with the traced list
-- [ ] GU-39 Shared car textures (F-07): the cars draw the images the game streams from `shared_tex.ppf` slots 0-16
-      (laid out by `psx2icon/shared_tex.xbpmap`, described by the named-texture records in `resources/vehicle/decal.pck`);
-      the port binds the same-named plain `.tex` files from `vehicle/shared_texture/texture/` instead. 4 of the 27 slot
-      images match their `.tex` texels byte for byte; the other 23 are not yet shown to be the same image (slot sizes such
-      as 8,448 for a 128x128 P8 `.tex` mean the slot copy is stored differently: the decal.pck texture objects' GS
-      fields are needed to decode it and compare). 2026-12-06: the car packs reference the slot images by runtime
-      address (no TEX0); the sizes fit PSMT4 + a 256-byte CLUT block (ppf.md "Vehicle pack slots"), but no PSMT4 layout tried
-      reproduces the twins; the decal pack's registered list (root +0x24, 29 texture objects, FUN_002CADB0) describes
-      them as PSMT8 at about twice the slot sizes, so the slot images are compressed (the stream loader's
-      decompression is next); the plain `.tex` twins remain in use.
+- [x] GU-39 Shared car textures (F-07), closed 2026-12-07: the cars draw the images the game streams from
+      `shared_tex.ppf` slots 0-16; the port binds the same-named plain `.tex` files from
+      `vehicle/shared_texture/texture/`. The slot images are not compressed: each slot holds image blocks (0x90-byte
+      header with the block length at +0x0C, then indices and CLUT), described by the decal pack's 29 registered
+      texture objects (which the car packs point at), placed by a first-fit packing of the registry order; the
+      `psx2icon/shared_tex.xbpmap` sizes that suggested compression are the Xbox layout (DXT1 + 256) (ppf.md "Vehicle
+      pack slots"). All 27 `.tex` twins equal their slot images pixel for pixel once read as BGRA, which they are
+      (tex.md): the C# `Texture.ToRgba` had read every `.tex` palette as RGBA, so every exported `.tex` image had red
+      and blue exchanged (e.g. the tl1elgte tail lights rendered blue). Fixed in `ToRgba` and re-exported; test
+      `Shared_texture_slots_hold_the_tex_twins`. The two images without a twin (`wingswest_logo_00`,
+      `sinal_light_00`) are used by no model
 - [x] GU-40 Car paint shader parameters: traced. The car packs serialise the carpaint parameter registry as nodes
       {next, name pointer, value} (FUN_002B3290 builds them, 12 bytes; FUN_002B31E8 finds a name's slot); in every one
       of the 94 car packs the four nodes hold CarPaintEnvScale 0, FresnelMin 0.2, FresnelMax 0.9, FresnelScale 0.99,
@@ -443,12 +444,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       record (FUN_0044BDE0, from the player update FUN_00511FC0) is the camera object's matrix: x row = the camera's
       right, pan origin = position + 2·z (2 m behind), distance origin = position − z (1 m ahead); ported for the
       chase / fly camera. The stream-handle pan path (FUN_003C9280) waits on positioned streams
-- [ ] GU-58 Race timer and clock (`hud.rs` `RaceTimers`, U-05): traced and ported (hud.md "Race timer and clock").
+- [x] GU-58 Race timer and clock (`hud.rs` `RaceTimers`, U-05): traced and ported (hud.md "Race timer and clock").
       Resolved 2026-12-06: racer +4 (the time-bonus flag the timer's flash reads) is cleared at the start of each race
       update (FUN_003F4AC0 → FUN_003DD108), a one-frame pulse, which `Racer::bonuses` (each bonus restarts the flash
       once) reproduces. The autocross (21) clock is drawn (2026-12-06: `TARGET TIME`, the target and, with a personal
-      best, `PERSONAL BEST`; the class is ported, GU-67). Interim: the clock's tag (13) value is not drawn (tag needs
-      race +0x12DC / +0x12C4 from the unported tag class) (the flash clock adds the race state's step +0x10, FUN_003ECB40: the clock's dt, 0 when
+      best, `PERSONAL BEST`; the class is ported, GU-67). Closed 2026-12-07: the one piece left, the clock's value in tag
+      races (type 13: race +0x12DC / +0x12C4), comes with the tag race class, which is G-02's (the flash clock adds the race state's step +0x10, FUN_003ECB40: the clock's dt, 0 when
       paused, as ported 2026-12-06)
 - [ ] GU-61 HUD splashes (`hud.rs` `Splashes`, U-05): the splash manager, animation and image draw are traced (hud.md
       "Splashes") and the countdown images (3 / 2 / 1 / GO) ported. Interim: the channel is replayed from the
@@ -1794,7 +1795,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       offers (`careercruise.race`, career X-13), the `FollowMaxDistance` / `FollowCountdown` follow races, peds
       (AI-05), the roam race class's own vtable behaviour)
 - [ ] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,
-      side quests, capture the flag (and any others found in F-70; the race classes by type are mapped, race.md
+      side quests, capture the flag, tag (type 13, 91 shipped races: its class's race +0x12DC / +0x12C4 also feed
+      the HUD clock's value, hud.md "Race timer and clock", and the map's checkpoint icons, which it hides while
+      +0x12C4 is not −1) (and any others found in F-70; the race classes by type are mapped, race.md
       "Race classes"; frenzy is traced and ported, race.md "Frenzy", `mc3::frenzy`, 2026-12-06, GU-66; autocross too,
       race.md "Autocross", `mc3::autocross`, 2026-12-06, GU-67); includes the start countdown with the cars'
       race starts rewriting reset point 0 (FUN_003D3A68 / FUN_003D49D0 / FUN_003DFA68, GU-19); the pre-race burnout mode (car +0x15C bit 0, FUN_002DDBD8 ramping car +0x150 by car-tune +0xAC · dt;
