@@ -2415,10 +2415,33 @@ impl Game {
                 } else if held && (!o.cop || o.cop_ai.as_ref().is_some_and(|a| a.state < 2)) {
                     // FUN_004031D0 → the race path's vt+0x18 FUN_00414B28 → FUN_003FA660 (the racer's current
                     // behaviour is not the pre-race path, +0x184: path +0x14 is 0, GU-54); a cop path's vt+0x18
-                    // FUN_004112F8 runs the same hold in states 0 / 1 (states 3 / 8 run FUN_003FA988 and 9 the pre-race
-                    // path, not ported: those still brake).
+                    // FUN_004112F8 runs the same hold in states 0 / 1 (3 / 8 below).
                     o.hold_step(world, hold_clock.unwrap_or(time), PHYSICS_DT, &self.prerace_curves, &mut self.prerace_shared, &mut rand)
+                } else if held && o.cop_ai.as_ref().is_some_and(|a| a.state == 3 || a.state == 8) {
+                    let pose = o.car.pose(world);
+                    let body = &world.physics.bodies[o.car.chassis];
+                    let (half_width, half_length, _) = o.car.bound_extents().unwrap_or((0.0, 0.0, 1.0));
+                    let me = cop::CopCar {
+                        pos: at,
+                        rot: glam::Mat3::from_mat4(pose),
+                        vel: body.linvel(),
+                        speed: body.linvel().length(),
+                        steer: o.car.sim.as_ref().map_or(0.0, |s| s.inputs.steer),
+                        width: half_width,
+                        length: half_length,
+                    };
+                    let near: Vec<cop::Neighbour> = avoid_grid
+                        .objects
+                        .iter()
+                        .filter(|(id, _)| *id != Some(o.id))
+                        .map(|(_, ob)| cop::Neighbour { pos: ob.pos, z_row: ob.z_row, extents: (ob.radius, ob.half_width), vel: ob.vel })
+                        .collect();
+                    let next = || engine_sound::Lcg::default().next();
+                    let ai = o.cop_ai.as_mut().expect("checked");
+                    let d = ai.held_step(self.ai_graph.as_ref(), &me, &near, &mut || next(), &mut || next() as f32 * (1.0 / 32768.0));
+                    o.held_cop_step(world, d, lead, PHYSICS_DT)
                 } else if held {
+                    // A held cop in state 9 (the pre-race path, behaviour 2) is not ported: it brakes.
                     None
                 } else {
                     match cop_drive {
@@ -4528,6 +4551,36 @@ impl OpponentCar {
             rear_wheel_z: 0.0,
         };
         self.driver.collide(&view, p.translation(), j, dt);
+    }
+
+    /// FUN_004031D0 for a held cop in states 3 / 8: the path frame's goal (cop path vt+0x18 → FUN_003FA988) is copied
+    /// to the racer (FUN_003FDB20) and the target speed is FUN_00403450's scaling of the transmission tune's `High`
+    /// (car +0xB4 → +0x60 → +0x0C, the raw mph value) by the goal's scale +0xE4 and floor +0xE8; FUN_004032A8 hands
+    /// it to the driver with the frame's throttle cap. No avoidance, corner speed or blocked test (those are the racer
+    /// update's).
+    fn held_cop_step(&mut self, world: &vehicle::World, drive: cop::CopDrive, lead: f32, dt: f32) -> Option<ai_driver::Output> {
+        let sim = self.car.sim.as_ref()?;
+        let tune = sim.tune.ai.unwrap_or_default();
+        let pose = self.car.pose(world);
+        let pos = pose.w_axis.truncate();
+        let (goal, speed) = match drive {
+            cop::CopDrive::Goal(g) => (ai_driver::Goal { pos: g.point, dir: g.dir, ..Default::default() }, ai_driver::scaled_speed(sim.tune.trans.high, g.speed, g.floor)),
+            // FUN_003FB670: the car itself, scale and floor 0.
+            _ => (ai_driver::Goal { pos, ..Default::default() }, 0.0),
+        };
+        self.driver.goal = goal;
+        self.driver.target_speed = speed;
+        let body = &world.physics.bodies[self.car.chassis];
+        let view = ai_driver::CarView {
+            pos,
+            x_row: pose.x_axis.truncate().normalize_or_zero(),
+            z_row: pose.z_axis.truncate().normalize_or_zero(),
+            velocity: body.linvel(),
+            speed: sim.speed,
+            rear_wheel_z: sim.wheels.get(2).map_or(0.0, |w| w.mount.z),
+        };
+        self.driver.set_cap(self.rubber_band.cap(view.velocity.length(), lead));
+        Some(self.driver.update(&view, &tune, dt))
     }
 
     fn hold_step(&mut self, world: &vehicle::World, clock: f32, dt: f32, curves: &[audio_mix::MixCurve], shared: &mut prerace::Shared, rand: &mut dyn FnMut() -> f32) -> Option<ai_driver::Output> {

@@ -1070,6 +1070,38 @@ impl CopAi {
     /// out with `backup_targets`.
     /// `world` feeds state 2's relocation (FUN_00412CA0, with `RespawnCop`) and its reset.
     #[allow(clippy::too_many_arguments)]
+    /// Behaviours 3 / 4 (the cruise and the patrol): their goal for this frame, or the stop.
+    fn cruise_drive(&mut self, g: Option<&RoadGraph>, me: &CopCar, neighbours: &[Neighbour], draw: &mut dyn FnMut() -> u32) -> CopDrive {
+        let z_row = me.rot.z_axis;
+        let Some(g) = g else { return CopDrive::Stop };
+        let advanced = if self.behaviour == 4 {
+            let heading = crate::avoid::racer_heading(z_row, me.steer, me.vel);
+            let point = route_point(g, self.state, self.walk.as_ref());
+            cruise4_advance(g, &mut self.lane, me.pos, heading, point)
+        } else {
+            cruise_advance(g, &mut self.lane, me.pos, me.speed, draw)
+        };
+        if !advanced {
+            return CopDrive::Stop;
+        }
+        let c = cruise_goal(g, self.lane.unwrap(), me.pos, z_row, me.width, me.length, neighbours);
+        CopDrive::Goal(Goal { point: c.point, dir: c.dir, speed: 0.0, floor: c.speed })
+    }
+
+    /// The held cop's frame in states 3 / 8 (cop path vt+0x18 FUN_004112F8 → FUN_003FA988): the current behaviour's
+    /// goal only — the pursuit step vt+0x44 (FUN_00411570) belongs to the racer update FUN_00403450, which a held
+    /// racer skips. Behaviours other than 3 / 4 have no goal without a target here (the stop, FUN_003FB670).
+    pub fn held_step(&mut self, g: Option<&RoadGraph>, me: &CopCar, neighbours: &[Neighbour], draw: &mut dyn FnMut() -> u32, rand01: &mut dyn FnMut() -> f32) -> CopDrive {
+        if let Some(b) = self.pending.take() {
+            self.behaviour = u8::MAX;
+            self.select(b, 0, g, me.pos, rand01);
+        }
+        match self.behaviour {
+            3 | 4 => self.cruise_drive(g, me, neighbours, draw),
+            _ => CopDrive::Stop,
+        }
+    }
+
     pub fn step(
         &mut self,
         g: Option<&RoadGraph>,
@@ -1198,26 +1230,7 @@ impl CopAi {
         let target = self.target.and_then(|t| cars.iter().find(|c| c.id == t).copied());
         let z_row = me.rot.z_axis;
         let drive = match (self.behaviour, target) {
-            (4, _) => match g {
-                Some(g) => {
-                    let heading = crate::avoid::racer_heading(z_row, me.steer, me.vel);
-                    let point = route_point(g, self.state, self.walk.as_ref());
-                    if cruise4_advance(g, &mut self.lane, me.pos, heading, point) {
-                        let c = cruise_goal(g, self.lane.unwrap(), me.pos, z_row, me.width, me.length, neighbours);
-                        CopDrive::Goal(Goal { point: c.point, dir: c.dir, speed: 0.0, floor: c.speed })
-                    } else {
-                        CopDrive::Stop
-                    }
-                }
-                None => CopDrive::Stop,
-            },
-            (3, _) => match g {
-                Some(g) if cruise_advance(g, &mut self.lane, me.pos, me.speed, draw) => {
-                    let c = cruise_goal(g, self.lane.unwrap(), me.pos, z_row, me.width, me.length, neighbours);
-                    CopDrive::Goal(Goal { point: c.point, dir: c.dir, speed: 0.0, floor: c.speed })
-                }
-                _ => CopDrive::Stop,
-            },
+            (3 | 4, _) => self.cruise_drive(g, me, neighbours, draw),
             (5, Some(t)) => {
                 // FUN_0040BA58: waypoints only beyond 1 + 79 · clamp((v · 2.2369 − 10) / 90, 0, 1) m.
                 let k = ((me.speed * 2.2369 - 10.0) / 90.0).clamp(0.0, 1.0);

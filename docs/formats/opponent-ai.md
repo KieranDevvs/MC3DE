@@ -6,6 +6,11 @@
 
 - In race states 2 and 3 (pre-race and countdown; DAT_00619DB8 +4), a racer whose start time (+0x7C) is below the race clock (+0xC) is released: FUN_002DD890(car, 0) clears car +0x15C, and the racer update FUN_00403450 runs.
 - A racer that is not yet due runs the hold FUN_004031D0 instead. It copies the path goal and takes the driver's target speed from the path's +0xE4 / +0xE8.
+  The speed is FUN_00403450's scaling (`scaled_speed`) applied to the transmission tune's `High` (FUN_002DCE90(car)
+  = car +0xB4, the car-sim tune; +0x60 the transmission data, +0x0C High, the raw mph value), by the path's scale
+  +0xE4 and floor +0xE8. A cop path's vt+0x18 FUN_004112F8 runs FUN_003FA660 (the hold below) in states 0 / 1, the
+  full path frame FUN_003FA988 (the behaviour's goal, no pursuit step) in states 3 / 8, and in state 9 FUN_003FA988
+  then FUN_00411418 (to state 1) once the behaviour is done or the clock passes −0.1.
   The race path's vt+0x18 FUN_00414B28 runs, unless the current behaviour is the pre-race path (+0x184, chosen by the
   path reset FUN_004149D0 when path +0x14 ≠ 0), the hold FUN_003FA660 (ported, `prerace.rs`):
   1. FUN_003FB670: the goal is the car itself, scale and floor 0 (target speed 0).
