@@ -751,9 +751,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       tune, model, own projection and depth clear are traced (hud.md "3D arrow", 2026-12-07). Interim: the model is
       drawn with the engine's material shading for its `hud_arrowcolor` texture; the game lights it through the
       immediate renderer (light 1 type 3 = `Light1Diffuse` along `Light1Dir`, `AmbientLight`, the constant colour
-      FUN_0052F890(ambient × 255, alpha 0x80)), whose lighting sum and clamp in program 20 are not traced; the glow
-      quad (`hud_glow` at `GlowPos` ± `GlowZoom`, z −10 in the identity view 0x6BBBD0, before the arrow) is not drawn
-      (its blend state, FUN_00530200(4, 4) and the draw-state calls, is not traced); the arrow is drawn whenever the
+      FUN_0052F890(ambient × 255, alpha 0x80)), whose lighting sum and clamp in program 20 are not traced. The glow
+      quad is settled (2026-12-07): `hud_glow` is on no part of the disc (no `texture/hud_glow.tex` in ASSETS.DAT, no
+      texture object of that name in any extracted pack), so FUN_00521ED0 returns the missing sentinel DAT_006F4864
+      and FUN_0029C2D0 skips the quad, as the port does. The arrow is drawn whenever the
       race has a point, not gated by the HUD manager's own visibility; the other race classes' vt+0xF0 points
       (find_hook, team types, tag, destroy, paint) are not ported, so those races show none.
 - [ ] GU-72 Race controlled ambients (`traffic.rs` `add_scripted`, AI-02): every record's car is placed at its slot

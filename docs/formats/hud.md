@@ -281,13 +281,14 @@ stretched to the display.
   p − `OffsetX`·x: rows from FUN_002410D8(target − point) (z = −normalised, x = normalise(z.z, 0, −z.x), y = z × x),
   scaled by `Scale` (FUN_002408F8). The viewport takes the main view's rectangle and the main camera matrix
   (FUN_00530F30, FUN_0052E160 with the copied rows); depth is cleared (FUN_0052A3F8(1.0, 2, …)), the glow (if
-  `hud_glow` loaded) is drawn first as a quad (GlowPos.x ± GlowZoom, GlowPos.y ± GlowZoom, −10) in the identity view
+  `hud_glow` loaded; it never is: the name is on no part of the disc, so FUN_00521ED0 returns the sentinel
+  DAT_006F4864) is drawn first as a quad (GlowPos.x ± GlowZoom, GlowPos.y ± GlowZoom, −10) in the identity view
   0x6BBBD0 with z test 1, no z write; then the arrow with z test 2 and z write, light 1 = type 3 with
   `Light1Diffuse` along the normalised `Light1Dir`, the colour FUN_0052F890(`AmbientLight` × 255, alpha 0x80), alpha
   test off, the model's materials' textures = +0x2C, FUN_001EB948.
 - Port: `hud::ArrowTune`, `hud::arrow_target`, `hud::arrow_matrix`, drawn as a renderer overlay model with its own
   projection over the scene (cleared depth), before the 2D HUD; the `hud_arrow` setting is the option (default
-  Classic). Interim (GU-73): the lighting and the glow quad.
+  Classic). Interim (GU-73): the lighting.
 
 ## HUD tune field reference (F-92)
 
