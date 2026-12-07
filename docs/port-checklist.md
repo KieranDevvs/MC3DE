@@ -1886,7 +1886,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 ## 17. Localisation (`L`)
 
 - [ ] L-01 English, French, German, Spanish, Italian text and UI
-- [ ] L-02 Japanese (fonts, text) if present on the PAL disc
+- [x] L-02 Japanese (fonts, text) if present on the PAL disc: not present. The string tables carry a Japanese block
+      (language 6; strings.md), but the game draws it only from `fontsj` (0x4B7278), which the PAL disc does not
+      contain, and the `fonts/*.fonttex` glyph sets stop at U+3007 (strings.md "Japanese text", F-95), so the PAL build
+      cannot show Japanese and there is nothing to port. Closed 2026-12-07.
 - [ ] L-03 Localised legal screens and subtitles
 
 ## 18. PC-specific improvements (`PC`)
@@ -1948,7 +1951,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 20. Packaging, distribution and legal (`D`)
 
-- [ ] D-01 Distribution model: source + build of the engine/tools; users supply their own disc (no game data shipped)
+- [x] D-01 Distribution model: source + build of the engine/tools; users supply their own disc (no game data shipped).
+      Decided and in place (README "Legal", P-06): the repository and its builds hold no game code or data; `mc3de
+      setup <iso>` checks the user's PAL disc (SLES-53717) and extracts / exports into the git-ignored `game/` and
+      `out/engine/`, which the engine finds by itself. The installer and release builds are D-02 / D-03.
 - [ ] D-02 Installer/launcher that runs the one-step setup (P-06) and launches the game
 - [ ] D-03 Release builds for Windows (and Linux), versioning, changelog
 - [ ] D-04 License for the project's own code; third-party license notices (Rust crates, .NET packages) (partial:
