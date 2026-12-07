@@ -58,6 +58,7 @@ mod font;
 mod hud;
 mod impact_sound;
 mod input;
+mod rumble;
 mod lightrig;
 mod movie;
 mod pause;
@@ -570,6 +571,9 @@ struct Game {
     trail_texture: Option<(u32, u32, Vec<u8>)>,
     /// The player's camera effects (`tune/camera/default.camfx`, K-02).
     camfx: Option<camfx::CamFx>,
+    /// The player's pad vibration object (veh +0x14, rumble.rs) and its clock (seconds of game frames).
+    rumble: rumble::Rumble,
+    rumble_clock: f64,
     saved_chase: Option<ChaseCamera>,
     looking_back: bool,
     cam_index: usize,
@@ -760,6 +764,8 @@ impl Game {
             trail_layer: None,
             trail_texture: None,
             camfx: None,
+            rumble: rumble::Rumble::default(),
+            rumble_clock: 0.0,
             saved_chase: None,
             looking_back: false,
             cam_index: 1,
@@ -2643,6 +2649,27 @@ impl Game {
             for o in &mut self.opponents {
                 o.car.fluid_contacts(world);
             }
+            // Pad vibration (rumble.rs): this frame's events from the player's car, then the vibration object's update.
+            self.rumble_clock += PHYSICS_DT as f64;
+            let finished = self.race.as_ref().is_some_and(|(p, _)| p.racer.finished.is_some());
+            let events = std::mem::take(&mut car.rumble);
+            for id in 0..rumble::EFFECTS.len() {
+                if events & 1 << id != 0 {
+                    self.rumble.play(id, finished, self.rumble_clock);
+                }
+            }
+            let sense = car.sim.as_ref().map(|s| rumble::CarSense {
+                wheels: s
+                    .wheels
+                    .iter()
+                    .map(|w| rumble::WheelSense { skid: w.skid, susp_vel: w.susp_vel, bump_stop: w.bump_stop, contact: w.on_ground, surface_effect: w.surface_effect })
+                    .collect(),
+                speed: s.speed,
+                engine_omega: s.engine.omega,
+                engine_idle: s.engine.omega_idle,
+                in_fluid: car.in_fluid,
+            });
+            self.rumble.update(sense.as_ref(), finished, self.rumble_clock);
             lap(2, &mut self.profile);
             self.accumulator -= PHYSICS_DT;
             if let Some(chase) = &mut self.chase {
@@ -4016,6 +4043,8 @@ impl App {
         self.last = now;
         // The pause (G-09): while the menu is up the race does not update.
         if self.pause.is_some() {
+            // Motors stop while the menu is up (GU-71).
+            self.input.set_motors([0, 0]);
             self.update_pause(dt);
             return;
         }
@@ -4055,7 +4084,10 @@ impl App {
         }
         if self.game.use_chase {
             self.game.tick(controls, dt);
+            self.game.rumble.enabled = self.args.settings.vibration;
+            self.input.set_motors(self.game.rumble.motors());
         } else {
+            self.input.set_motors([0, 0]);
             self.game.tick(Controls::default(), dt);
             let cam = &mut self.game.fly;
             let speed = if self.keys.contains(&KeyCode::ShiftLeft) { 400.0 } else { 60.0 } * dt;

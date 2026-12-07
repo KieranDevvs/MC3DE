@@ -6,6 +6,9 @@ it. A release needs its section here. Progress is tracked item by item in `docs/
 
 ## [Unreleased]
 
+- Gamepad vibration from the game's own effects (skids, bumps, surfaces, impacts, wrecks, boosts); setting
+  `vibration`.
+
 ## [0.1.0] - unreleased
 
 First packaged build: a work-in-progress port, not a complete game.

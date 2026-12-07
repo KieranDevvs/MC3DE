@@ -748,6 +748,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       with (its list press test at 0x58A9C0 on the bit-1 press edge), so left; right = 2 and middle = 4 are the usual
       PC order, unconfirmed: the PS2 executable never writes the mouse block (no stores to 0x70F440..0x70F45C or to
       its source 0x70F8B0), so the device driver's bit order is not in this binary.
+- [ ] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct
+      call site in the executable (it is reached through a virtual call not found statically), so the port runs it
+      once per 60 Hz physics step while driving, after the car's events; the PS2 calls it once per game frame at an
+      unknown point. The motors are switched off while the pause menu is up and in the fly camera; what the PS2 pad
+      does during its pause is not traced.
 - [x] GU-48 Checkpoint marker colours (closed 2026-12-07; the arrow's strip winding moved to GU-69): the flares are traced: their templates (`cp_flarebg`, `cp_flaretop`) comment
       `basecolor` out, so mem 42 = state 8 (DAT_70000080 = `m_smoke1Color`) × state 0x0E (DAT_70000098, alpha = the
       part alpha), rgb × 255/256 × 128/255 (`modulate`), alpha a8·k8 >> 7 (`markers::mem42`); the default style's
@@ -1829,8 +1834,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] I-04 Rebinding UI, dead zones, sensitivity, force feedback/rumble (partial: dead zones and sensitivity follow the
       traced controller code: analog bindings dz 0.1 (FUN_0050B2A0), pedals dz 0.4, steering dz min(0.2, 0.2 − 0.15 g)
       and |s|^(2 − g) with the `steering_sensitivity` setting g, stick Y dz 0.4 (vehicle.rs, controls.md); the pad
-      scheme is a setting. Open: rebinding UI (needs R-24 menus), force feedback / rumble (the FF gain path
-      FUN_0045D8B0 is noted in controls.md but its triggers are not traced))
+      scheme is a setting. Pad vibration (2026-12-07, controls.md 6.1, `rumble.rs`): the game's vibration object and
+      its eleven effect sequences are traced and ported (car triggers: skids, bump stop / suspension, surfaces, engine
+      below idle, fluid; events: damage impacts, wreck, nitro and slipstream turbo), output to the first gilrs gamepad
+      with force feedback (small motor on the weak motor, large on the strong), setting `vibration` (the game's
+      `CM_Feedback`, on by default). Open: rebinding UI (needs R-24 menus); the contact callback's impact / scrape
+      effects 1 / 2 (FUN_002D2CC8's thresholds, the impact shake path), Roar's push (7) and the death surface (3)
+      are not wired because those code paths are not ported; the FF wheel path (FUN_0045D8B0 / FUN_0045AB80, wheels
+      through gilrs have no wheel force model); GU-71)
 - [ ] I-05 Two local players' input (split-screen)
 - [ ] I-06 Menu navigation by keyboard/mouse/pad with correct button prompts per device
 

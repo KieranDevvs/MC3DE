@@ -443,9 +443,36 @@ With pad = `DAT_006F2CDC[p*3]` ≠ −1, wheel manager `W = DAT_00619408`, and
   546/547/544/545 with |(b−127.5)·0.007843138| > 0.5, constant 0x3F000000), switch to the pad. If ffmode ≠ 1, a
   present wheel is released (FUN_0045DC30, byte cleared), and ffmode = 1.
 - Then, if ffmode == 2: `*(u8*)ff = (DAT_006E0618[p] ≠ 0)`. If ffmode == 1: veh+0x14 vtable +0xC(DAT_006E0618[p] ≠ 0).
-  **(inference)** DAT_006E0618 is the per-player vibration option.
+  DAT_006E0618 is the per-player vibration option `CM_Feedback` ("Vibration On" / "Vibration Off"): options struct
+  0x6E0398 +0x280[p], set to 1 by the options reset FUN_004BC790.
 
 For a pad-only port: wheelActive = false and ffmode ≠ 2, so the pad shaping and the smoothing apply.
+
+### 6.1 Pad vibration (veh +0x14)
+
+Traced 2026-12-07; ported as `engine/crates/mc3/src/rumble.rs` (all values and rules are listed there).
+
+- **Pad side.** The pad array is 0x6BB400 + pad · 0x1C0 (init FUN_00237E08, update FUN_00238318). +0x22 / +0x23 are
+  the act-direct bytes: FUN_00238818(v, pad, motor) writes motor 0 = int(clamp01(v)) and motor 1 =
+  int(clamp01(v) · 255) and sets the dirty byte +0x28; the update sends them with FUN_00544488 (scePadSetActDirect)
+  while the vibration flag +0x2C is set (FUN_00237FB8 sets it, and zeroes both bytes when clearing it). +0x18 is the
+  actuator count.
+- **Object.** The player setup FUN_0050C4C0 allocates 0x15C bytes, builds the car class (FUN_005A0CC8, vtable
+  0x635FE0 over the base 0x634E68), points +0x10 at the player's pad, switches it on unless a force-feedback wheel
+  is present, sets +0x04 = veh and stores it at veh +0x14. Base defaults: +0x14 = 3.0 (period cap), +0x28 = 0.1;
+  the car class sets the period to 1/30 s (FUN_00560808). Methods: +0x0C on / off (FUN_005607C8), +0x10 is-on,
+  +0x1C set a motor (FUN_00560850: value +0x20[m], time +0x18[m] = COP0 Count), +0x20 add a sequence to a motor
+  (FUN_00560898, 8 slots per motor at +0x2C + m · 0x84: values, priorities +0x20, length +0x40, index +0x60; count
+  +0xAC), +0x24 play an effect (FUN_005A0D90), +0x28 advance a motor (FUN_00560A40), +0x2C update (FUN_005A10F0 →
+  FUN_00560B60), +0x30 reset (FUN_00560988).
+- **Effects.** FUN_005A0F28 (jump table 0x676860) fills the two motor sequences of effects 0..10 from 0x6231D8..
+  0x623460. Callers: the car class's own update (0 skid, 5 bump stop / suspension velocity / engine below idle, 8 / 9
+  / 10 surface `effect:` 0 / 1 / 2 above 10 m/s, 8 in fluid) and the pad branch of every force-feedback call (1 the
+  damage response FUN_002D41E8 above ImpactThreshold, 1 / 2 the contact callback FUN_002D2CC8's impact and scrape
+  branches, 3 the nitro FUN_002DA940, the slipstream turbo FUN_002E12EC, the death surface FUN_001BB508 and
+  FUN_002C4BE4, 7 the wreck FUN_002D49D8 and Roar's traffic push FUN_0021C8E8).
+- **Finished racers.** Both `play` and the update test the player's racer record byte +0 (race +0x98 + slot · 0xA4,
+  set by the racer finish FUN_003F4D10) and reset the object (FUN_00560988(this, 1): motors 0) once it is set.
 
 ## 7. Not driving, network and replay
 

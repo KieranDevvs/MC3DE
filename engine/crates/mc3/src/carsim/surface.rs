@@ -25,6 +25,9 @@ pub struct Surface {
     pub depth: f32,
     /// `sound:` (+0x32, the tyre-sound surface id: 0..12 index the .sndsurfacesoundlistentry table).
     pub sound: i32,
+    /// `effect:` (+0x30, s16, −1 by the base constructor FUN_003A37B0): the pad vibration's surface rumble
+    /// (rumble.rs: 0 snow, 1 the gravel / grass / dirt group, 2 wood).
+    pub effect: i16,
     /// `SndFx:` (+0x50; its low byte is the tyre-sound effect value).
     pub sndfx: i32,
     /// `ptxindex:` (+0x44 / +0x46): the wheel particle birth rules for slip and suspension (−1 none).
@@ -41,7 +44,7 @@ impl Surface {
     /// The default surface (FUN_003A8FB0, created with the material manager: DAT_00618878 / DAT_0070FA60):
     /// friction 1, elasticity 0.1, drag 0, width 1, height 0, depth 0.
     pub fn default_surface() -> Surface {
-        Surface { name: "default".into(), friction: 1.0, elasticity: 0.1, drag: 0.0, width: 1.0, height: 0.0, depth: 0.0, sound: -1, sndfx: 0, ptx_index: [-1, -1], ptx_threshold: [0.25, 0.5], kind: 2 }
+        Surface { name: "default".into(), friction: 1.0, elasticity: 0.1, drag: 0.0, width: 1.0, height: 0.0, depth: 0.0, sound: -1, effect: -1, sndfx: 0, ptx_index: [-1, -1], ptx_threshold: [0.25, 0.5], kind: 2 }
     }
 
     pub fn parse(name: &str, text: &str) -> Surface {
@@ -60,6 +63,7 @@ impl Surface {
                 "height:" => s.height = f,
                 "depth:" => s.depth = f,
                 "sound:" => s.sound = value.parse().unwrap_or(-1),
+                "effect:" => s.effect = value.parse().unwrap_or(-1),
                 "SndFx:" => s.sndfx = value.parse().unwrap_or(0),
                 "ptxindex:" => s.ptx_index = [value.parse().unwrap_or(-1), it.next().and_then(|v| v.parse().ok()).unwrap_or(-1)],
                 "ptxthreshold:" => s.ptx_threshold = [f, it.next().and_then(|v| v.parse().ok()).unwrap_or(0.0)],

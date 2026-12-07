@@ -312,6 +312,9 @@ pub struct Car {
     /// Set when the nitro (0) or the slipstream turbo (1) fired: the value its fire writes to vehAudio +0x44
     /// (FUN_002DA940 / FUN_002E12F0), taken by the sound update.
     pub boost_fired: Option<u8>,
+    /// Pad vibration effects this car's events asked for since the last take (bit = `rumble` effect id): the pad
+    /// branch of the force-feedback calls in the damage response, the wreck and the boosts (rumble.rs).
+    pub rumble: u16,
     /// A camera shake the slipstream fire asked for (duration, scale), taken by the camera update.
     pub shake: Option<(f32, f32)>,
 }
@@ -599,6 +602,7 @@ impl Car {
                 hyd_flag: false,
                 hyd_held: false,
                 boost_fired: None,
+            rumble: 0,
                 shake: None,
                 zones: None,
                 sim: Some(sim),
@@ -668,6 +672,7 @@ impl Car {
             hyd_flag: false,
             hyd_held: false,
             boost_fired: None,
+            rumble: 0,
             shake: None,
         })
     }
@@ -1387,6 +1392,7 @@ impl Car {
                 s.fire();
                 slip_fired = true;
                 self.boost_fired = Some(1);
+                self.rumble |= 1 << crate::rumble::BOOST;
                 self.shake = Some(crate::carsim::slipstream::FIRE_SHAKE);
                 log::info!("slipstream turbo: fired");
             }
@@ -1417,6 +1423,7 @@ impl Car {
         if fire && !slip_fired && slip_idle && n.can_fire(stuck) {
             n.fire();
             self.boost_fired = Some(0);
+            self.rumble |= 1 << crate::rumble::BOOST;
             log::info!("nitro: fired, {} left", n.charges);
         }
         // FUN_0025FA00: transmission gear > 1 → 1, 1 (neutral) → 0, 0 (reverse) → −1.
@@ -1446,6 +1453,7 @@ impl Car {
         if !n.active && free && !stuck {
             n.fire();
             self.boost_fired = Some(0);
+            self.rumble |= 1 << crate::rumble::BOOST;
             log::info!("nitro: forced, {} left", n.charges);
         }
     }
@@ -1535,11 +1543,15 @@ impl Car {
                     let steer = self.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
                     self.wreck = Some(Wreck { steer: if steer < 0.0 { -1.0 } else { 1.0 }, dir, delay: health.tune.damage_out_delay });
                     log::info!("damage: wrecked, held {:.1} s", health.tune.damage_out_delay);
+                    // FUN_002D49D8's pad branch: effect 7.
+                    self.rumble |= 1 << crate::rumble::WRECK;
                 }
                 if end_lean && let Some(a) = self.arcade.as_mut() {
                     a.lean_state = 99;
                 }
                 if 0.0 < impact {
+                    // FUN_002D41E8's pad branch for an impact above ImpactThreshold: effect 1.
+                    self.rumble |= 1 << crate::rumble::IMPACT;
                     log::info!("damage: impact {impact:.0}, fraction {before:.3} -> {:.3}", health.fraction());
                 }
                 if flipped {

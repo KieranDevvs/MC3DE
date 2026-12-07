@@ -114,6 +114,7 @@ reset. Command-line options override it.
 | `manual_transmission` | false | Manual gearbox (the PS2 is always automatic) |
 | `pad_scheme` | `a` | PS2 control scheme for gamepads: `a`, `b` or `c` |
 | `mouse_steering` | `false` | Drive with the mouse, as the game's unreleased PC mouse scheme does: the cursor's position across the window steers; left button gas, right brake, middle handbrake |
+| `vibration` | `true` | Gamepad vibration (the game's Vibration On / Off option): the game's effects for skids, bumps, rough surfaces, impacts, wrecks and boosts |
 | `lod_bias` | `1.0` | Car detail distance scale (0.25 – 8): cars switch to their simpler models this many times farther than on the PS2 |
 | `draw_distance` | `1.0` | Far clipping distance scale (0.25 – 8) over the game's 1600 m |
 | `mods` | `[]` | Mod folders, laid out like the exported data folder (`out/engine`): a file there replaces the exported file at the same path (earlier folders win) |

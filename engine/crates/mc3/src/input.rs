@@ -30,6 +30,10 @@ pub struct Input {
     cam_held: bool,
     zone_held: bool,
     music_held: (bool, bool),
+    /// The first force-feedback gamepad's two motor effects (small / weak, large / strong), played continuously
+    /// and scaled by gain; the motor bytes last applied.
+    ff: Option<(gilrs::GamepadId, gilrs::ff::Effect, gilrs::ff::Effect)>,
+    motors: [u8; 2],
 }
 
 impl Input {
@@ -46,7 +50,42 @@ impl Input {
                 None
             }
         };
-        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, zone_held: false, music_held: (false, false) }
+        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, zone_held: false, music_held: (false, false), ff: None, motors: [0, 0] }
+    }
+
+    /// Drives the first gamepad's motors with the game's act-direct bytes (rumble.rs): motor 0 (the small motor,
+    /// 0 / 1) on the weak motor, motor 1 (the large one, 0..255) on the strong motor.
+    pub fn set_motors(&mut self, motors: [u8; 2]) {
+        if motors == self.motors {
+            return;
+        }
+        let Some(g) = self.gilrs.as_mut() else { return };
+        let first = g.gamepads().find(|(_, p)| p.is_ff_supported()).map(|(id, _)| id);
+        if self.ff.as_ref().map(|f| f.0) != first {
+            self.ff = first.and_then(|id| {
+                use gilrs::ff::{BaseEffect, BaseEffectType, EffectBuilder, Replay, Ticks};
+                let mut make = |kind| {
+                    let e = EffectBuilder::new()
+                        .add_effect(BaseEffect { kind, scheduling: Replay { play_for: Ticks::from_ms(50), ..Default::default() }, envelope: Default::default() })
+                        .gamepads(&[id])
+                        .gain(0.0)
+                        .finish(g)
+                        .map_err(|e| log::warn!("rumble: {e}"))
+                        .ok()?;
+                    e.play().ok()?;
+                    Some(e)
+                };
+                let weak = make(BaseEffectType::Weak { magnitude: u16::MAX })?;
+                let strong = make(BaseEffectType::Strong { magnitude: u16::MAX })?;
+                log::info!("rumble: gamepad force feedback on");
+                Some((id, weak, strong))
+            });
+        }
+        if let Some((_, weak, strong)) = &self.ff {
+            let _ = weak.set_gain(motors[0].min(1) as f32);
+            let _ = strong.set_gain(motors[1] as f32 / 255.0);
+        }
+        self.motors = motors;
     }
 
     /// The first gamepad's buttons as the game's pad word (DAT_006BB57C): ~(data[2] << 8 | data[3]) of the libpad

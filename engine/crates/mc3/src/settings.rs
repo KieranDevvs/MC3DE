@@ -53,6 +53,9 @@ pub struct Settings {
     /// window steers (DVC 1 KEY 0), mouse buttons are GAS 1, BRAKE 2, HANDBRAKE 4 (DVC 3). The PS2 game never loads
     /// the PC maps, so the default is off.
     pub mouse_steering: bool,
+    /// Pad vibration: the game's per-player `CM_Feedback` option (options +0x280, reset to on by FUN_004BC790;
+    /// rumble.rs).
+    pub vibration: bool,
     /// The game's Steering Sensitivity option, −10..10 as its menu shows it (g = n / 10; FUN_0034FD70 steps g by
     /// 0.1 within −1..1; the options reset FUN_004BC790 sets 0).
     pub steering_sensitivity: i32,
@@ -125,6 +128,7 @@ impl Default for Settings {
             manual_transmission: false,
             pad_scheme: "a".into(),
             mouse_steering: false,
+            vibration: true,
             steering_sensitivity: 0,
             key_bindings: Default::default(),
             hud_aspect: "4:3".into(),
