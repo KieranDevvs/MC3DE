@@ -43,6 +43,11 @@ pending advance:
 
 The race info for the cruise then takes this time of day and weather (FUN_004C0270 → +0x04 / +0x08).
 
+Details (FUN_004C14F8, traced 2026-12-07): the allocation is a byte, `(u8)(u32)(r · (Max − Min) + Min)`; the weather
+loop adds (1 − cloudy − rainy), cloudy, rainy until the sum exceeds r (so with all three summing to 1 the last is
+taken when nothing exceeds); rainy without `RAINY_C` unlocked, or after rainy, becomes clear; a cloudy draw becomes
+`CLOUDY_C`'s unlock (1 / 0). The unlocker asked is the knowledge base's +0x0C. Ported: `career::Conditions`.
+
 ## `unlockingrules.csv` (FUN_004D3FC8 → FUN_004D7158)
 
 Read with the generic CSV reader (FUN_0055EC78): the first 23 lines are skipped (the file's comment block, which
@@ -118,6 +123,30 @@ and, with no rows, `AI_SST` and `AI_BO`; `AI_NITRO` waits for the `CareerStart` 
 Rows by reward type in the shipped file: 141 GENERIC, 94 VP, 77 RACE_C, 53 Movie, 30 H, 11 TokyoTournament,
 11 PERF, 11 MONEY, 8 Tournament, 8 SQ, 7 ZONEAGROROAR, 6 VAI, 4 VISUAL, … one each of RAINY_C and CLOUDY_C.
 Conditions: 142 H, 124 CO_MIN, 91 SQ, 60 Tournament, 40 TokyoTournament, 20 C, 13 Movie, 12 FILLER, …
+
+## Prize money (`rewards`, FUN_004CE000.. / FUN_004CF338)
+
+Each offered race (the knowledge base's lists +0xA58, 0x4C-byte entries, and +0xA64, 0x50 bytes; FUN_004CE620 walks
+both) gets its prize once (+0x28 < 0 = not set yet; FUN_004CE6F8):
+
+1. Base (FUN_004CE7C8): the last `MoneyRewards` set whose `MONEY` reward is unlocked (FUN_004CEBB0, from the last
+   set down, FUN_004D46A8 = `IsUnlocked(7, set, 1)`; none → 100000). Its (low, high) at the profile's career order
+   (FUN_004CEA50: lower_bound on the rows' order, linear between the row below and the row found; the first row's
+   values below it, the last row's above). The range d = high − low widens by `DefaultRangeModifier` (x, y), or
+   `OneShotRangeModifier` for a one-shot race (entry +0x24 bit 2): low + d · x, high + d · y; the low end is the
+   smaller (min.s). Then r from the knowledge base's seed +0xAE4 (the MSVC LCG) and the prize r · (high − low) + low,
+   rounded.
+2. Reductions when FUN_004C9D40 holds (entry +0x06 bit 7 set — no side-quest class —, +0x05 = −1 — no hookman — and
+   the u16 +0x1E is 0): × (1 − (1 − `ReductionPer100COLower`) · (profile order − race order) / 200) (FUN_004CF2C0; the
+   race order is entry +0x25, or the profile's when −1) × max(1 − (1 − `ReductionForHalvedDifficulty`) · (1 −
+   difficulty +0x2C) / 0.1, `ReductionCapForLowerDifficulty`) (FUN_004CF2F8; the constant is 0x3DCCCCD0), rounded.
+
+Rounding (FUN_004CE970): the `Rounding` rows (amount, step) by lower_bound on the amount: an exact row start takes
+its step, a value inside a range the step of the row before (the first row's below it, the last row's past it); the
+value goes to the nearer multiple, ties up. At the race's end FUN_004CED58 (career only, DAT_00619B00 = 2) pays the
+current entry's prize by rank (FUN_004CE920: rank 1 all of it, the last rank nothing, else ×
+`MoneyMultiplierForRank_<rank>`, rounded) into the rewards object +0xAC (non-zero sets DAT_00619E00 +0x20) and keeps
+the rank at +0x15C. Ported: `career::Rewards` (`base`, `race_prize`, `for_rank`, `round`).
 
 ## `tune.sidequests` (fields FUN_004D1418)
 

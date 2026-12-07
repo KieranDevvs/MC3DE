@@ -318,6 +318,239 @@ pub fn ai_locks(u: &Unlocker, p: &Profile, game_mode: i32) -> u16 {
     bo | if u.reward(p, reward::AI_SST) { 0 } else { locks::SST }
 }
 
+/// The MSVC `rand` step on a seed the game keeps itself (× 0x343FD + 0x269EC3), and the draw r =
+/// ((seed >> 16) & 0x7FFF) / 32768 (× 3.0517578e-05, f32).
+pub fn draw(seed: &mut i32) -> f32 {
+    *seed = seed.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
+    ((*seed >> 16) & 0x7FFF) as f32 * 3.051_757_8e-5
+}
+
+/// Times of day in `tune.conditions` order (0 dawn, 1 midnight, 2 dusk) and weathers (0 clear, 1 cloudy, 2 rainy).
+pub const TIMES: [&str; 3] = ["dawn", "midnight", "dusk"];
+pub const WEATHERS: [&str; 3] = ["clear", "cloudy", "rainy"];
+
+/// One time of day's record (0x18 bytes at +0x0C + t · 0x18; FUN_004C17A8's fields).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TodDef {
+    pub min: f32,
+    pub max: f32,
+    pub next: u8,
+    /// Clear, cloudy, rainy (the clear value is read but not used).
+    pub probability: [f32; 3],
+}
+
+/// The cruise conditions (`conditions`, vtable 0x633E30, `tune/progress/tune.conditions`; progress.md
+/// "`tune.conditions`") with their saved state.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Conditions {
+    pub defs: [TodDef; 3],
+    /// `TimeOfDay` +0x54, `Weather` +0x58, `TODTimeSpend` +0x5C, `TODTimeAllocated` +0x5D, `AdvanceTriggered` +0x5E.
+    pub time: u32,
+    pub weather: u32,
+    pub spent: u8,
+    pub allocated: u8,
+    pub advance: bool,
+}
+
+impl Conditions {
+    /// The tune's fields (defaults min 1, max 2, next 1, each probability 0.1) and the reset FUN_004C13A8: midnight,
+    /// clear, 3 events allocated, none spent, no advance.
+    pub fn new(tune: Option<&mc3_assets::tune::Tune>) -> Conditions {
+        let def = |t: &str| {
+            let f = |k: String, d: f32| tune.map_or(d, |tu| tu.f32(&k, d));
+            TodDef {
+                min: f(format!("TODDef_MinDuration_{t}"), 1.0),
+                max: f(format!("TODDef_MaxDuration_{t}"), 2.0),
+                next: tune.map_or(1, |tu| tu.i32(&format!("TODDef_NextTOD_{t}"), 1) as u8),
+                probability: WEATHERS.map(|w| f(format!("TODDef_{t}_{w}_Probability"), 0.1)),
+            }
+        };
+        Conditions { defs: TIMES.map(def), time: 1, weather: 0, spent: 0, allocated: 3, advance: false }
+    }
+
+    /// FUN_004C14E8: the career event handler's event 1 asks for an advance.
+    pub fn trigger(&mut self) {
+        self.advance = true;
+    }
+
+    /// FUN_004C14F8, when cruise starts in a city (FUN_004C0270): a pending advance spends one event of the time of
+    /// day; when the allocation is used up the next time of day comes with a new allocation (r · (max − min) + min,
+    /// truncated to a byte, drawn again while 0). Then the weather: r against the cumulative (1 − cloudy − rainy,
+    /// cloudy, rainy); rainy becomes clear unless `RAINY_C` is unlocked and the weather was not already rainy, and
+    /// cloudy stays only with `CLOUDY_C` unlocked. `seed` is the knowledge base's +0xAE4.
+    pub fn apply(&mut self, u: &Unlocker, p: &Profile, seed: &mut i32) {
+        if !self.advance {
+            return;
+        }
+        self.spent = self.spent.wrapping_add(1);
+        if self.allocated <= self.spent {
+            loop {
+                self.time = self.defs[self.time as usize].next as u32;
+                let d = self.defs[self.time as usize];
+                let r = draw(seed);
+                self.allocated = (r * (d.max - d.min) + d.min) as u32 as u8;
+                if self.allocated != 0 {
+                    break;
+                }
+            }
+            self.spent = 0;
+        }
+        let pr = self.defs[self.time as usize].probability;
+        let rest = pr[1] + pr[2];
+        let r = draw(seed);
+        let (mut i, mut sum) = (0, 0.0f32);
+        while i < 3 {
+            sum += if i == 0 { 1.0 - rest } else { pr[i] };
+            i += 1;
+            if r < sum {
+                break;
+            }
+        }
+        let mut w = i as u32 - 1;
+        if w == 2 && (!u.reward(p, reward::RAINY_C) || self.weather == 2) {
+            w = 0;
+        }
+        self.weather = if w == 1 { u.reward(p, reward::CLOUDY_C) as u32 } else { w };
+        self.advance = false;
+    }
+}
+
+/// The prize money (`rewards`, `tune/progress/tune.rewards` FUN_004CFBF8, with `definitions.rewards`' money sets
+/// and rounding, FUN_004CF338; progress.md "Prize money").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rewards {
+    /// `MoneyRewards` sets (+0x0C, 16 bytes each): rows (career order, low, high) sorted by order.
+    pub sets: Vec<(String, Vec<(u8, f32, f32)>)>,
+    /// `Rounding` (+0x18): (dollar amount, round to multiple of), ascending.
+    pub rounding: Vec<(f32, f32)>,
+    /// `DefaultRangeModifier` +0x40 and `OneShotRangeModifier` +0x48 (x moves the low end, y the high end, by the
+    /// range).
+    pub default_range: [f32; 2],
+    pub one_shot_range: [f32; 2],
+    /// `ReductionPer100COLower` +0x160, `ReductionForHalvedDifficulty` +0x164, `ReductionCapForLowerDifficulty` +0x168.
+    pub reduction_co: f32,
+    pub reduction_difficulty: f32,
+    pub reduction_cap: f32,
+    /// `MoneyMultiplierForRank_2` .. `_8` (+0x50..).
+    pub rank_multiplier: [f32; 7],
+}
+
+impl Rewards {
+    /// The two files' values (a missing tune key reads 0: the shipped file sets every one).
+    pub fn load(tune: &mc3_assets::tune::Tune, definitions: &str) -> anyhow::Result<Rewards> {
+        let tree = mc3_assets::race::parse_tree(definitions)?;
+        let mut r = Rewards::default();
+        for b in &tree {
+            if b.key.eq_ignore_ascii_case("MoneyRewards") {
+                for set in b.children.iter().filter(|n| n.key.eq_ignore_ascii_case("Set")) {
+                    let mut rows: Vec<(u8, f32, f32)> = set
+                        .children
+                        .iter()
+                        .filter_map(|n| Some((n.key.parse::<u32>().ok()? as u8, n.args.first()?.parse().ok()?, n.args.get(1)?.parse().ok()?)))
+                        .collect();
+                    rows.sort_by_key(|e| e.0);
+                    r.sets.push((set.args.first().cloned().unwrap_or_default(), rows));
+                }
+            } else if b.key.eq_ignore_ascii_case("Rounding") {
+                r.rounding = b.children.iter().filter_map(|n| Some((n.key.parse().ok()?, n.args.first()?.parse().ok()?))).collect();
+                r.rounding.sort_by(|a, b| a.0.total_cmp(&b.0));
+            }
+        }
+        let v2 = |k: &str| tune.get(k).map_or([0.0; 2], |v| [0, 1].map(|i| v.get(i).and_then(|s| s.parse().ok()).unwrap_or(0.0)));
+        r.default_range = v2("DefaultRangeModifier");
+        r.one_shot_range = v2("OneShotRangeModifier");
+        r.reduction_co = tune.f32("ReductionPer100COLower", 0.0);
+        r.reduction_difficulty = tune.f32("ReductionForHalvedDifficulty", 0.0);
+        r.reduction_cap = tune.f32("ReductionCapForLowerDifficulty", 0.0);
+        for (i, m) in r.rank_multiplier.iter_mut().enumerate() {
+            *m = tune.f32(&format!("MoneyMultiplierForRank_{}", i + 2), 0.0);
+        }
+        Ok(r)
+    }
+
+    /// FUN_004CE970: to the nearest multiple of the step of the `Rounding` range the amount falls in (lower_bound
+    /// on the amount: an exact range start takes that range's step, past the last the last step, below the first
+    /// the first), ties up.
+    pub fn round(&self, v: f32) -> f32 {
+        if self.rounding.is_empty() {
+            return v;
+        }
+        let i = self.rounding.partition_point(|e| e.0 < v);
+        let step = if i == self.rounding.len() {
+            self.rounding[i - 1].1
+        } else if v < self.rounding[i].0 {
+            if i == 0 { self.rounding[i].1 } else { self.rounding[i - 1].1 }
+        } else {
+            self.rounding[i].1
+        };
+        let down = step * (v / step) as i32 as f32;
+        if (down + step) - v <= v - down { down + step } else { down }
+    }
+
+    /// FUN_004CEA50: a set's (low, high) at career order `co`, interpolated between the rows around it (the first
+    /// row below the first order, the last above the last).
+    fn range(rows: &[(u8, f32, f32)], co: u8) -> (f32, f32) {
+        if rows.is_empty() {
+            return (0.0, 0.0);
+        }
+        let i = rows.partition_point(|e| e.0 < co);
+        if i == rows.len() {
+            let l = rows[i - 1];
+            return (l.1, l.2);
+        }
+        if i == 0 {
+            return (rows[0].1, rows[0].2);
+        }
+        let (a, b) = (rows[i - 1], rows[i]);
+        let t = (co as i32 - a.0 as i32) as f32 / (b.0 as i32 - a.0 as i32) as f32;
+        (a.1 + (b.1 - a.1) * t, a.2 + (b.2 - a.2) * t)
+    }
+
+    /// FUN_004CE7C8: the base prize: the last money set whose `MONEY` reward is unlocked (FUN_004CEBB0; none →
+    /// 100000), its range at the career order widened by the default or one-shot modifier (low + range · x, high +
+    /// range · y, the low end the smaller), a draw within it (the knowledge base's seed), rounded.
+    pub fn base(&self, u: &Unlocker, p: &Profile, one_shot: bool, seed: &mut i32) -> f32 {
+        let Some(set) = (0..self.sets.len()).rev().find(|&i| u.is_unlocked(p, Kind::Builtin(reward::MONEY), i as i32, true)) else {
+            return 100_000.0;
+        };
+        let (lo, hi) = Self::range(&self.sets[set].1, p.career_order);
+        let m = if one_shot { self.one_shot_range } else { self.default_range };
+        let d = hi - lo;
+        let (lo, hi) = (lo + d * m[0], hi + d * m[1]);
+        let lo = lo.min(hi);
+        let r = draw(seed);
+        self.round(r * (hi - lo) + lo)
+    }
+
+    /// FUN_004CE6F8's prize for an offered race whose prize is not set yet: the base prize, and for a race that is
+    /// neither a hookman's nor a side quest's with its +0x1E counter 0 (FUN_004C9D40) reduced by the career orders
+    /// (FUN_004CF2C0: 1 − (1 − `ReductionPer100COLower`) · (profile order − race order) / 200) and the difficulty
+    /// (FUN_004CF2F8: max(1 − (1 − `ReductionForHalvedDifficulty`) · (1 − difficulty) / 0.1, the cap)), rounded.
+    #[allow(clippy::too_many_arguments)]
+    pub fn race_prize(&self, u: &Unlocker, p: &Profile, one_shot: bool, reduced: bool, race_order: Option<u8>, difficulty: f32, seed: &mut i32) -> f32 {
+        let base = self.base(u, p, one_shot, seed);
+        if !reduced {
+            return base;
+        }
+        let order = race_order.unwrap_or(p.career_order);
+        let co = 1.0 - (1.0 - self.reduction_co) * (p.career_order as i32 - order as i32) as f32 / 200.0;
+        let diff = (1.0 - (1.0 - self.reduction_difficulty) * (1.0 - difficulty) / f32::from_bits(0x3DCC_CCD0)).max(self.reduction_cap);
+        self.round(base * co * diff)
+    }
+
+    /// FUN_004CE920: the prize for finishing `rank` of `last`: all of it for the winner, nothing for the last, else
+    /// × `MoneyMultiplierForRank_<rank>`, rounded.
+    pub fn for_rank(&self, prize: f32, rank: i32, last: i32) -> f32 {
+        if rank == 1 {
+            prize
+        } else if rank == last {
+            0.0
+        } else {
+            self.round(prize * self.rank_multiplier.get((rank - 2) as usize).copied().unwrap_or(0.0))
+        }
+    }
+}
+
 /// FUN_004D49D0 (jump table 0x66D2B0): None drops the row.
 fn convert_reward(t: &Tables, ty: &str, id: &str) -> Option<(Kind, i32)> {
     let Some(k) = reward::NAMES.iter().position(|n| n.eq_ignore_ascii_case(ty)) else {
@@ -575,6 +808,13 @@ mod tests {
         assert_eq!(ai_nitro.conditions, vec![(Kind::Task(1), 0)], "AI_NITRO waits for CareerStart");
         assert!(!u.reward(&p, 17));
         assert_eq!((player_locks(&u, &p, None), player_locks(&u, &p, Some(18)), ai_locks(&u, &p, 2)), (0, crate::vehicle::locks::NITRO, 0));
+        let tune = mc3_assets::tune::Tune::load(root.join("progress/tune.rewards")).unwrap();
+        let r = Rewards::load(&tune, &mc3_assets::overlay::read_to_string(root.join("progress/definitions.rewards")).unwrap()).unwrap();
+        assert_eq!((r.sets.len(), r.rounding.len(), r.rank_multiplier[0], r.one_shot_range), (5, 10, 0.299996, [0.500973, 0.0]));
+        // A fresh profile earns from the first set (`CareerStart` has no rows: unlocked) at order 1: 500..750.
+        let mut seed = 7;
+        let prize = r.base(&u, &p, false, &mut seed);
+        assert!((500.0..=750.0).contains(&prize) && prize % 10.0 == 0.0, "{prize}");
         // Every name the rows use resolves (no row leans on a converter's fallback).
         let csv = mc3_assets::unlock::decode(&std::fs::read(root.join("progress/unlockingrules.csv")).unwrap());
         for row in mc3_assets::unlock::parse(&csv) {
@@ -594,5 +834,41 @@ mod tests {
                 assert!(ok, "{ty} {id}");
             }
         }
+    }
+
+    #[test]
+    fn an_advance_spends_the_allocation_and_rolls_the_weather() {
+        let t = tables();
+        let u = Unlocker::load(&[row(("RAINY_C", "0"), &[("CO_MIN", "5")])], &t);
+        let p = Profile::new(&t);
+        let mut c = Conditions::new(None);
+        c.defs[1] = TodDef { min: 4.75, max: 7.375, next: 0, probability: [0.1, 0.0, 1.0] };
+        let mut seed = 1;
+        c.apply(&u, &p, &mut seed);
+        assert_eq!((c.spent, seed), (0, 1), "nothing without a trigger");
+        c.trigger();
+        c.apply(&u, &p, &mut seed);
+        // Rainy is drawn (clear 0, cloudy 0, rainy 1) but RAINY_C is locked at career order 1.
+        assert_eq!((c.time, c.spent, c.weather, c.advance), (1, 1, 0, false));
+        c.spent = 2;
+        c.trigger();
+        let mut s2 = seed;
+        c.apply(&u, &p, &mut seed);
+        // The allocation is used: dawn (next of midnight) with min 1, max 2 → 1 event.
+        let r = draw(&mut s2);
+        assert_eq!((c.time, c.spent, c.allocated), (0, 0, (r * 1.0 + 1.0) as u8));
+    }
+
+    #[test]
+    fn prizes_round_to_their_range_step_and_scale_by_rank() {
+        let r = Rewards {
+            rounding: vec![(0.0, 10.0), (80.0, 20.0), (200.0, 50.0), (2600.0, 200.0)],
+            rank_multiplier: [0.3, 0.125, 0.0, 0.0, 0.0, 0.0, 0.0],
+            ..Default::default()
+        };
+        assert_eq!((r.round(74.0), r.round(75.0), r.round(80.0), r.round(90.0), r.round(3000.0)), (70.0, 80.0, 80.0, 100.0, 3000.0));
+        assert_eq!((r.for_rank(1000.0, 1, 6), r.for_rank(1000.0, 2, 6), r.for_rank(1000.0, 6, 6)), (1000.0, 300.0, 0.0));
+        assert_eq!(Rewards::range(&[(1, 500.0, 750.0), (35, 1000.0, 1500.0)], 18), (750.0, 1125.0));
+        assert_eq!(Rewards::range(&[(1, 500.0, 750.0), (35, 1000.0, 1500.0)], 99), (1000.0, 1500.0));
     }
 }

@@ -1711,7 +1711,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       honours them but the rider-pose ones (F-19); vehicle-arcade.md; the unlocker is ported, `career`: the CSV rows
       (`mc3_assets::unlock`), the `.loc` hookmen and career order (`parse_loc_career`), every id converter, the
       generic-rule and task registries, `IsUnlocked` and its condition tests over a fresh profile, and FUN_002DF9A0's
-      player / AI branches from it (`career::player_locks` / `ai_locks`); progress.md; task conditions GU-83)
+      player / AI branches from it (`career::player_locks` / `ai_locks`); progress.md; task conditions GU-83; also
+      ported: the cruise time-of-day / weather advance, `career::Conditions`, and the prize money, `career::Rewards`)
 - [ ] X-14 Garage/customisation logic and pricing
 - [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted) (started 2026-12-06: the packs are loaded in place
       and fixed up by FUN_0020B840 / FUN_0020B860, the player's code at about 0x205000..0x214000; object model in
