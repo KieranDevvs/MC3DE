@@ -368,6 +368,8 @@ struct LaneChange {
     s: f32,
     /// +0x158 = 2 (left) rather than 3 (right).
     left: bool,
+    /// +0x100 = 0 (FUN_0022A338's attach): the next step moves 0 m and keeps the heading, then takes the tangent's rate.
+    hold: bool,
 }
 
 impl LaneChange {
@@ -389,7 +391,7 @@ impl LaneChange {
         let t1 = t1 * len;
         let a = (p0 + p0 - (p1 + p1)) + t0 + t1;
         let b = (p0 * -3.0 + p1 * 3.0 - (t0 + t0)) - t1;
-        LaneChange { p0, a, b, c: t0, len, target_t: 0.0, s: 0.0, left: false }
+        LaneChange { p0, a, b, c: t0, len, target_t: 0.0, s: 0.0, left: false, hold: false }
     }
 
     fn point(&self, s: f32) -> Vec3 {
@@ -468,6 +470,8 @@ pub struct CityTraffic {
     walk_pass: u32,
     /// FUN_0021D268's cursor (manager +0xAC) and the lane-change count (+0x110).
     lane_cursor: usize,
+    /// The scripted list's FUN_0021D268 cursor.
+    scripted_lane_cursor: usize,
     lane_changes: usize,
     city: String,
     /// The race's controlled ambients and the scheduler's cursors for them.
@@ -574,7 +578,7 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, on_highway: false, list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), city: city.to_owned() }))
+        Ok(Some(CityTraffic { road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, scripted_lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, on_highway: false, list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), city: city.to_owned() }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
@@ -775,6 +779,7 @@ impl CityTraffic {
                 self.hand_over(k);
             }
         }
+        self.scripted_lane_decisions();
         let mut order: Vec<usize> = (0..n).filter(|&k| self.scripted[k].car.active && self.scripted[k].car.level < 2).collect();
         for (g, wanted, limit) in [(0usize, 2u8..=2u8, n), (1usize, 3u8..=4u8, n / 2)] {
             let (mut done, mut visited) = (0, 0);
@@ -802,8 +807,8 @@ impl CityTraffic {
     /// clamped at 0) and, unless disabled, the next edge (FUN_00224D70 with +0xB4 set; none → FUN_0022A828: speed 0,
     /// +0x15A = 1), else its length onto the edge (FUN_00223A90), the cubic FUN_0022A590 from the point / heading to
     /// the edge's end vertex and its tangent (vertex +0x0C), speed = edge +0x04 × 0.1, +0x100 = 0, +0xFC = 0. The
-    /// cubic runs as the pool cars' lane transition landing at t = 1 of the edge (its first step uses the tangent's
-    /// rate, where the game's +0x100 = 0 holds the car for one update).
+    /// cubic runs as the pool cars' lane transition landing at t = 1 of the edge; +0x100 = 0 holds the car for its
+    /// first update (FUN_00225C98 moves it 0 m, keeps the heading and stores the tangent's rate; `LaneChange::hold`).
     fn hand_over(&mut self, k: usize) {
         if !self.scripted[k].car.active {
             return;
@@ -838,6 +843,7 @@ impl CityTraffic {
         let s = &mut self.scripted[k];
         let mut lc = LaneChange::hermite(s.point, s.car.heading, v.position, v.tangent);
         lc.target_t = 1.0;
+        lc.hold = true;
         s.car.lane = Some(lc);
         s.car.next = Some(next);
         s.car.t = 1.0;
@@ -991,41 +997,75 @@ impl CityTraffic {
         let share = ((LANE_SHARE * n as f32) as usize).max(1);
         for _ in 0..share {
             self.lane_cursor = (self.lane_cursor + 1) % n;
-            let i = self.lane_cursor;
-            let c = &self.cars[i];
-            if !c.active || c.level >= 3 || c.lane.is_some() {
+            self.lane_decision(self.lane_cursor);
+        }
+    }
+
+    /// FUN_0021C240's second call runs FUN_0021D268 over the race's scripted cars (the +0x20 list, its own cursor):
+    /// only those on a road edge (+0x108) qualify, i.e. the cars handed over to the traffic. Each borrows a slot past
+    /// the pool cars, as in its road tick.
+    fn scripted_lane_decisions(&mut self) {
+        let n = self.scripted.len();
+        if n == 0 {
+            return;
+        }
+        let share = ((LANE_SHARE * n as f32) as usize).max(1);
+        for _ in 0..share {
+            self.scripted_lane_cursor = (self.scripted_lane_cursor + 1) % n;
+            let k = self.scripted_lane_cursor;
+            let s = &mut self.scripted[k];
+            if !s.road || s.refused || s.wrecked || !s.car.active {
                 continue;
             }
-            let e = &self.graph.edges[c.edge as usize];
-            if e.flags & 0x10 != 0 || (e.left_lane().is_none() && e.right_lane().is_none()) {
-                continue;
+            let car = s.car.clone();
+            let changing = car.lane.is_some();
+            s.car.active = false;
+            self.cars.push(car);
+            let i = self.cars.len() - 1;
+            self.lane_decision(i);
+            let car = self.cars.pop().unwrap();
+            if !changing && car.lane.is_some() {
+                log::debug!("{}: changes lane at {:.1?}", self.scripted[k].rec.vehicle, car.position);
             }
-            let road = &self.graph.roads[e.road as usize];
-            let merge = (road.kind == 4 || road.kind == 5) && e.right_lane().is_none() && e.left_lane().is_some();
-            let here = self.graph.edge_point(c.edge, c.t);
-            let probe = here + c.heading * 40.0;
-            let blocker = self.blocker(i, 80.0 * 80.0, probe, c.edge, c.next);
-            if !merge && blocker.is_none() {
-                continue;
+            self.scripted[k].car = car;
+        }
+    }
+
+    /// FUN_0021D268 on car `i`.
+    fn lane_decision(&mut self, i: usize) {
+        let c = &self.cars[i];
+        if !c.active || c.level >= 3 || c.lane.is_some() {
+            return;
+        }
+        let e = &self.graph.edges[c.edge as usize];
+        if e.flags & 0x10 != 0 || (e.left_lane().is_none() && e.right_lane().is_none()) {
+            return;
+        }
+        let road = &self.graph.roads[e.road as usize];
+        let merge = (road.kind == 4 || road.kind == 5) && e.right_lane().is_none() && e.left_lane().is_some();
+        let here = self.graph.edge_point(c.edge, c.t);
+        let probe = here + c.heading * 40.0;
+        let blocker = self.blocker(i, 80.0 * 80.0, probe, c.edge, c.next);
+        if !merge && blocker.is_none() {
+            return;
+        }
+        let extra = 30.0 + 20.0 * self.rand.next01() + self.models[c.pool].speed_coeff * c.speed * LANE_SPEED_TIME;
+        let target = c.t + extra / self.tangent(c.edge, c.t).length().max(1e-3);
+        if target >= 1.0 {
+            return;
+        }
+        if let Some(b) = blocker
+            && c.speed * c.speed - self.cars[b].speed * self.cars[b].speed < 100.0
+        {
+            return;
+        }
+        let (left, right) = (e.left_lane(), e.right_lane());
+        for (angle, lane) in [(std::f32::consts::FRAC_PI_2, left), (-std::f32::consts::FRAC_PI_2, right)] {
+            if self.cars[i].lane.is_some() {
+                break;
             }
-            let extra = 30.0 + 20.0 * self.rand.next01() + self.models[c.pool].speed_coeff * c.speed * LANE_SPEED_TIME;
-            let target = c.t + extra / self.tangent(c.edge, c.t).length().max(1e-3);
-            if target >= 1.0 {
-                continue;
-            }
-            if let Some(b) = blocker
-                && c.speed * c.speed - self.cars[b].speed * self.cars[b].speed < 100.0
-            {
-                continue;
-            }
-            let (left, right) = (e.left_lane(), e.right_lane());
-            for (angle, lane) in [(std::f32::consts::FRAC_PI_2, left), (-std::f32::consts::FRAC_PI_2, right)] {
-                if self.cars[i].lane.is_some() {
-                    break;
-                }
-                if let Some(lane) = lane {
-                    self.try_lane(i, angle, lane, target);
-                }
+            if let Some(lane) = lane {
+                self.try_lane(i, angle, lane, target);
             }
         }
     }
@@ -1048,7 +1088,7 @@ impl CityTraffic {
             return;
         }
         // FUN_0022A428: no next edge for the lane removes the car.
-        let lane_next = self.next_edge(lane, false);
+        let lane_next = self.next_edge(lane, self.cars[i].scripted);
         if lane_next.is_none() {
             return;
         }
@@ -1692,7 +1732,7 @@ impl CityTraffic {
         if let Some(mut lc) = self.cars[i].lane {
             let dist = self.cars[i].speed * dt;
             let (old_point, old_heading) = (lc.point(lc.s), self.cars[i].heading);
-            let old_inv = 1.0 / lc.tangent(lc.s).length().max(1e-3);
+            let old_inv = if std::mem::take(&mut lc.hold) { 0.0 } else { 1.0 / lc.tangent(lc.s).length().max(1e-3) };
             lc.s += dist * old_inv;
             let pool = self.cars[i].pool;
             let axle = self.models[pool].axle;

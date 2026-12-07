@@ -760,10 +760,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_00226AA8 with the trigger's value (the triggering car's speed), the Hermite cubics FUN_0022A590, the drive
       FUN_002261F0, the path speed FUN_002258F0 and the obstacle braking, at any level (FUN_0022E8F0). The hand-over to the road
       traffic at the path's end is ported too (state 7 → 8, FUN_002305A0 / FUN_002243A8 / FUN_0022A338, then the pool
-      cars' road drive, FUN_00226C28's hold and FUN_0022EA50's removal; 2026-12-07). Interim: the handed-over car's
+      cars' road drive with the first update's hold, +0x100 = 0, FUN_00226C28's hold and FUN_0022EA50's removal;
+      2026-12-07). Interim: the handed-over car's
       speed offset +0xC8 is 0.5 (the second array's constructor FUN_002234A8 draws it from the shared seed, whose state
-      at the race start is not tracked); its first cubic step does not take the game's one-update hold (+0x100 = 0);
-      the lane-change decision (FUN_0021D268) is not run on it. The two registration integers pick the vehicle from the
+      at the race start is not tracked). The lane-change decision runs on the handed-over cars too (FUN_0021C240's
+      second call over the scripted list, its own cursor; `scripted_lane_decisions`, 2026-12-07). The two registration integers pick the vehicle from the
       density list's `Large` / `Small` ranges (FUN_0021B1C8, `traffic::registered_vehicle`, 2026-12-07; interim: the
       draws are taken when the engine adds the records, after the pool cars' constructor draws, where the game draws
       during the race parse); `OnFire` has no effect beyond staying still. The steer index +0x150 is ported with the traffic car pose (AI-02). Kind 22 (the signal controllers) is ported (2026-12-07, race.md "Signal events"), and kind 16 (race.md
