@@ -437,29 +437,41 @@ public static class CarDefinition
     /// name pointer at +8. Runtime slots ("__envmap__", "__decal__", …) are skipped. E.g. the 350Z's lit_textured
     /// shaders bind "tl1elgte_01", "grill_00"; its carbon_fiber "fx_carbon_fiber".
     /// </summary>
-    public static IReadOnlyList<(string Template, string? Texture)>? ReadShaderTableFull(byte[] data)
+    public static IReadOnlyList<(string Template, string? Texture)>? ReadShaderTableFull(byte[] data) =>
+        ReadShaderBindings(data)?.Select(s => (s.Template, s.Bindings.FirstOrDefault(n => !n.StartsWith("__", StringComparison.Ordinal)))).ToList();
+
+    /// <summary>
+    /// The shader table with every texture binding's name in order, runtime slots ("__envmap__", "__decal__", …)
+    /// included: the leading entries of a shader instance's +0x10 texture array, each a by-name binding (vtable
+    /// 0x007A1260, name +8) or one of the pack's resident texture objects (tag 0x007A14A0, name +0x78: e.g. the
+    /// H2's rubber points at `vp_h2_03_trim` itself, the cars' `colored_glass` at `window`).
+    /// </summary>
+    public static IReadOnlyList<(string Template, IReadOnlyList<string> Bindings)>? ReadShaderBindings(byte[] data)
     {
         if (data.Length < 0x100) return null;
         uint baseAddr = U32(data, 0);
         bool Valid(uint p) => p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length - 4;
         int Reb(uint p) => (int)(p - baseAddr + 0x80);
-        string? TextureOf(int obj)
+        List<string> TexturesOf(int obj)
         {
-            if (obj + 0x14 > data.Length || !Valid(U32(data, obj + 0x10))) return null;
+            var names = new List<string>();
+            if (obj + 0x14 > data.Length || !Valid(U32(data, obj + 0x10))) return names;
             int arr = Reb(U32(data, obj + 0x10));
             for (int i = 0; i < 8 && arr + 4 * i + 4 <= data.Length; i++)
             {
                 uint p = U32(data, arr + 4 * i);
                 if (!Valid(p)) break;
                 int b = Reb(p);
-                if (b + 12 > data.Length || !Vehicles.VehicleAudio.TagDeltas.Any(dl => U32(data, b) == TextureBindingVtable + dl)) break;
-                if (!Valid(U32(data, b + 8))) break;
-                int s = Reb(U32(data, b + 8)), end = Array.IndexOf(data, (byte)0, s);
+                if (b + 0x7C > data.Length) break;
+                // A by-name binding (name +8), or the pack's resident texture object itself (name +0x78).
+                int nameAt = Vehicles.VehicleAudio.TagDeltas.Any(dl => U32(data, b) == TextureBindingVtable + dl) ? b + 8
+                    : Vehicles.VehicleAudio.TagDeltas.Any(dl => U32(data, b) == TextureObjectTag + dl) ? b + 0x78 : -1;
+                if (nameAt < 0 || !Valid(U32(data, nameAt))) break;
+                int s = Reb(U32(data, nameAt)), end = Array.IndexOf(data, (byte)0, s);
                 if (end <= s) break;
-                string name = System.Text.Encoding.ASCII.GetString(data, s, end - s);
-                if (!name.StartsWith("__", StringComparison.Ordinal)) return name;
+                names.Add(System.Text.Encoding.ASCII.GetString(data, s, end - s));
             }
-            return null;
+            return names;
         }
         string? TemplateOf(int obj)
         {
@@ -478,11 +490,12 @@ public static class CarDefinition
             int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(o + 8));
             int table = Reb(U32(data, o + 4));
             if (count is < 1 or > 256 || table + count * 4 > data.Length) continue;
-            var result = new List<(string, string?)>(count);
+            var result = new List<(string, IReadOnlyList<string>)>(count);
             for (int i = 0; i < count; i++)
             {
                 uint p = U32(data, table + i * 4);
-                string? t = null, tex = null;
+                string? t = null;
+                IReadOnlyList<string> tex = [];
                 if (Valid(p))
                 {
                     int obj = Reb(p);
@@ -493,7 +506,7 @@ public static class CarDefinition
                         t = TemplateOf(k);
                         found = k;
                     }
-                    if (t is not null) tex = TextureOf(found);
+                    if (t is not null) tex = TexturesOf(found);
                 }
                 result.Add((t ?? "unknown", tex));
             }

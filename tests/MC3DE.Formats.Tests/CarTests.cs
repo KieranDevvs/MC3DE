@@ -140,6 +140,14 @@ public class CarTests(ITestOutputHelper output)
             foreach (var (_, tex) in CarDefinition.ReadShaderTableFull(data)!)
                 if (tex is not null and not "none" && !own.ContainsKey(tex))
                     Assert.True(assets.Entries.Any(e => e.Name.EndsWith($"vehicle/shared_texture/texture/{tex}.tex", StringComparison.OrdinalIgnoreCase)), $"{name}: {tex}");
+            // Some shaders point at the pack's texture object itself rather than a by-name binding: the H2's rubber
+            // at `vp_h2_03_trim`, the glass at `window`.
+            if (name == "vp_h2_03")
+            {
+                var bindings = CarDefinition.ReadShaderBindings(data)!;
+                Assert.Contains(bindings, b => b.Template == "rubber" && b.Bindings.SequenceEqual(["vp_h2_03_trim"]));
+                Assert.Contains(bindings, b => b.Template == "colored_glass" && b.Bindings.SequenceEqual(["window"]));
+            }
             cars++;
         }
         Assert.Equal(94, cars);

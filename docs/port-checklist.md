@@ -964,16 +964,34 @@ values below are interim placeholders that keep the engine runnable; each must b
       first-pass state list (instance +8, FUN_002B1F40 format) now supplies its own `basecolor` (state 8, the
       template arguments substituted: `black_matte`'s `tint` 0 → black; `CarDefinition.ReadShaderStates`; test
       `Window_tint_and_instance_states`). The windows' pass-2 Fresnel env map (`WinFresnel*`) is not drawn (R-13
-      extra passes). Still a preview colour: `colored_glass` instances binding no named texture, `noalpha`,
-      `none` on templates drawn by the base renderers (programs 0–5, R-13), bindings naming `none` (the
-      library maps it to its texture DAT_0070E5FC, loaded by name through vt+0x0C FUN_003B5C50 → FUN_002B9B88 →
-      FUN_002B7038; no `none.tex` is on the disc, so what that object holds is not traced) and materials whose only
-      bindings are runtime slots other than the ported paint ones (`__envmap__`: a 256 × 256 render target the
-      car env-map renderer FUN_00561540 creates through the library (vt+0x14, 32-bit), registers under that name
-      (FUN_002B66A0) and redraws each frame with its own camera (FOV 100° in the garage / 140°, near 0.25, far 1000,
-      axes negated) over `fx_static_envmap_garage` / `_night` (+0x34, blend 0.374 at night or in the garage, else
-      0.15); drawing it is its own render feature (R-13 extra passes), `__static_envmap__` →
-      `fx_static_envmap_{day,night}.tex`, `__logo__`, `__licenseplate__`, `__rider_skin_specular__`: FUN_003B5C50).
+      extra passes). **Texture objects in the arrays (2026-12-07):** a shader instance's texture array (+0x10) holds
+      by-name bindings (0x007A1260) or the pack's resident texture objects themselves (tag 0x007A14A0, name +0x78):
+      the H2's rubber points at `vp_h2_03_trim`, most `colored_glass` at `window`, `distort` at `noalpha`;
+      `CarDefinition.ReadShaderBindings` reads both, which textured every rubber / default_shiny / lit_textured /
+      colored_glass / emissive instance that had fallen back (test extended). **Still a preview colour (all 94 cars
+      probed): only instances whose bindings are all runtime slots**, resolved by the library lookup FUN_003B5C50
+      (`__static_envmap__` → `fx_static_envmap_{day,night}.tex` by DAT_00619B10 +4; `__rider_skin_specular__` →
+      library +0x1C; `__metalflake__` → DAT_00616220; `__decal__` / `__logo__` / `__licenseplate__` → library +0x10
+      / +8 / +0xC; any other name by FUN_002B9B88):
+      - `__decal__`, `__logo__`, `__licenseplate__`: per-car images the customisation resource FUN_002C55A0 creates
+        (+0x1808 / +0x180C / +0x1810, PSMT8) and the car fixup FUN_003073AC installs through FUN_003B5E28 /
+        FUN_003B5E88 / FUN_003B5EE8 (cleared by FUN_00302264). The logo is 8 × 8 all-zero (transparent) unless
+        resource +0x1220 is set (then 128 or 256 square, drawn by FUN_002C966C, not yet read): `masked_chrome` /
+        `car_decal` instances with only `__logo__` (car_decal ×177, masked_chrome ×223 material uses). The plate is
+        128 × 64 with an all-0xFF palette, composed by FUN_002C8DF8: the background image chosen from the
+        DAT_006160CC +0x1C table by FUN_002CA778 (clamped 0..0x5F; plate style table 0x70FC40, stride 0x4C:
+        +0 x, +4 y, +8 glyph count) and 16 × 32 glyphs from the +0x20 font table for the text bytes at +0x1172
+        (`licenseplate` ×123). Not ported.
+      - `__envmap__` (chrome / aa_chrome / exhaust_chrome / more_chrome_wheel_hi_lod): the 256 × 256 render target
+        of FUN_00561540 (camera FOV 100° in the garage / 140°, near 0.25, far 1000, axes negated, over
+        `fx_static_envmap_garage` / `_night` (+0x34) blended 0.374 at night or in the garage, else 0.15).
+      - `__specular__` (chrome / aa_chrome / exhaust_chrome ×85): a 64 × 64 32-bit target `specular` (FUN_003B5214)
+        redrawn by FUN_003B5394 (orthographic −1..1, view negated, blend preset 0xE) from the texture at
+        DAT_00615B40 +0x1D0 → +0x28 (not identified).
+      - `__metalflake__` outside carpaint (`aa_trim` ×257, `carpaint_novinyl`): DAT_00616220, with `aa_trim`'s
+        registry tint `trim_color_r..a` (default 1, FUN_003BB414 → instance +0x30..+0x33).
+      - `carpaint` itself: its passes are drawn by the engine (R-11); only the export's base colour is the preview.
+      Bindings naming `none` and `wheel_inner`'s (base renderer, R-13) keep the white `none` / preview path.
 
 ## Done: Hear the Game
 
