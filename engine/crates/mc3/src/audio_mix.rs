@@ -119,6 +119,24 @@ impl MixEventData {
     }
 }
 
+/// FUN_00206380's file: `NumCurves n`, then n `Curve { … }` blocks.
+pub fn parse_curves(text: &str) -> Vec<MixCurve> {
+    let t: Vec<&str> = text.split_whitespace().collect();
+    let n: usize = t.iter().position(|k| *k == "NumCurves").and_then(|i| t.get(i + 1)).and_then(|v| v.parse().ok()).unwrap_or(0);
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < t.len() && out.len() < n {
+        if t[i] == "Curve" {
+            let (c, next) = parse_curve(&t, i + 1);
+            out.push(c);
+            i = next;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
 /// A curve block starting at `t[i]` = "{": `MinX`/`MaxX`/`MinY`/`MaxY` and `Series0..7 { X0 … Y2 }`; returns the
 /// fitted curve and the index after its closing brace.
 fn parse_curve(t: &[&str], mut i: usize) -> (MixCurve, usize) {

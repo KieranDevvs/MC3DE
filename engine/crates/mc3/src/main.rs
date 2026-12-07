@@ -42,6 +42,7 @@ mod occlusion;
 mod exhaust;
 mod glow;
 mod wheel_fx;
+mod prerace;
 mod race;
 mod console;
 mod carsim;
@@ -552,6 +553,9 @@ struct Game {
 
     /// The opponents' last `PreRace` call this frame (FUN_002D0170 from FUN_004031D0 / FUN_00403450), for the sound.
     pre_race_audio: Option<bool>,
+    /// The pre-race rev curves (`tune/audio/prerace/prerace.data`, FUN_00206380) and the racers' shared hold state.
+    prerace_curves: Vec<audio_mix::MixCurve>,
+    prerace_shared: prerace::Shared,
     /// The race object's +0xF0: audio event 10 (the race-over music) has been sent.
     race_over_music: bool,
     /// The live places (racer +0x10, FUN_003DBD20): the player first, then the opponents.
@@ -726,6 +730,8 @@ impl Game {
             frenzy: None,
             autocross: None,
             pre_race_audio: None,
+            prerace_curves: Vec::new(),
+            prerace_shared: prerace::Shared::default(),
             race_over_music: false,
             places: Vec::new(),
             splashes: Vec::new(),
@@ -1190,8 +1196,8 @@ impl Game {
                 Err(e) => log::warn!("{}: {e}", png.display()),
             }
             // The race's opponents (`.rac` `Opponent { CarType, PosDir … }`), placed like the player through the reset
-            // placement (FUN_0051B618 / FUN_0051B718, race.md): their own models and car sims. Their driving AI (AI-03) is
-            // not ported, so they hold the brake (GU-54).
+            // placement (FUN_0051B618 / FUN_0051B718, race.md): their own models and car sims, driven by the
+            // ported AI (AI-03, GU-54).
             // FUN_003D6E88: the race's opponent count (+0x18) is 0 for autocross (type 0x15), so none of its
             // `Opponent` records spawns.
             if let Some(r) = race.as_ref().filter(|r| !r.race_type.eq_ignore_ascii_case("autocross")) {
@@ -1205,6 +1211,11 @@ impl Game {
                 let scene_dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
                 let audio_root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| scene_dir.join("audio"));
                 let classes = std::fs::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
+                // FUN_00206380: the pre-race rev curves.
+                match std::fs::read_to_string(tune_root.join("audio").join("prerace").join("prerace.data")) {
+                    Ok(t) => game.prerace_curves = audio_mix::parse_curves(&t),
+                    Err(e) => log::warn!("prerace.data: {e}"),
+                }
                 for o in &r.opponents {
                     let vp = o.car.to_ascii_lowercase();
                     let glb = std::path::Path::new(car_path).with_file_name(format!("{vp}.glb"));
@@ -1247,7 +1258,7 @@ impl Game {
                                 let head_color = glow::headlight_color(
                                     Tune::load(tune_dir.join("vehicle").join("customdata").join(&vp).join("default.mccarcustom")).ok().is_some_and(|c| c.f32("m_hasXenonHeadlights", 0.0) != 0.0),
                                 );
-                                game.opponents.push(OpponentCar { car: c, start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, lights, head_color });
+                                game.opponents.push(OpponentCar { car: c, start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, lights, head_color, hold: prerace::Hold::reset(&mut || engine_sound::Lcg::default().next01()) });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -2389,7 +2400,13 @@ impl Game {
                 // The AI's draws: the shared simulation stream DAT_006D5550 ((x >> 16) & 0x7FFF over 32768).
                 let mut sim_rand = engine_sound::Lcg::default();
                 let mut rand = || sim_rand.next01();
-                let ai = if held || kill || (!o.cop && o.progress.racer.finished.is_some()) {
+                let ai = if kill || (!o.cop && o.progress.racer.finished.is_some()) {
+                    None
+                } else if held && !o.cop {
+                    // FUN_004031D0 → the race path's vt+0x18 FUN_00414B28 → FUN_003FA660 (the racer's current
+                    // behaviour is not the pre-race path, +0x184: path +0x14 is 0, GU-54).
+                    o.hold_step(world, hold_clock.unwrap_or(time), PHYSICS_DT, &self.prerace_curves, &mut self.prerace_shared, &mut rand)
+                } else if held {
                     None
                 } else {
                     match cop_drive {
@@ -2427,8 +2444,8 @@ impl Game {
                 }
                 let c = match ai {
                     Some(out) => Controls { ai: Some(out), ..Default::default() },
-                    // Held (FUN_004031D0) or finished: the brakes on through the AI inputs (the player's brake input would
-                    // select reverse, FUN_0050EC10).
+                    // A held cop or a finished racer: the brakes on through the AI inputs (the player's brake input would
+                    // select reverse, FUN_0050EC10; GU-54).
                     None => Controls { ai: Some(ai_driver::Output { brake: 1.0, handbrake: 1.0, ..Default::default() }), ..Default::default() },
                 };
                 // The slipstream turbo's update (FUN_002E0CA8; the opponent fires it from its AI step above).
@@ -4437,6 +4454,8 @@ struct OpponentCar {
     /// The car's light groups (FUN_0030EF58, no part kits) and headlight colour (its `default.mccarcustom`).
     lights: glow::CarLights,
     head_color: glam::Vec4,
+    /// The race path's pre-race hold (FUN_003FA660; reset by the path reset FUN_003F9E78).
+    hold: prerace::Hold,
 }
 
 /// The object grid's members for the opponents' avoidance: (opponent id, object), and the grid origin (x, z).
@@ -4474,6 +4493,35 @@ struct SecondSpline {
 }
 
 impl OpponentCar {
+    /// FUN_004031D0 for a racer the race clock has not reached: the hold FUN_003FA660 (`prerace.rs`), the goal the car
+    /// itself (FUN_003FB670, the speed scale and floor 0, so speed 0; its direction field is a runtime constant the
+    /// driver does not read within 1 m of the goal), then the driver's forced mode or FUN_00417C10. The launch's mode
+    /// test (DAT_00619B00 ≠ 2, or the unlock 0x13 / car +0x14C bit 2 in career) is taken as passed, like the `SST` unlock.
+    fn hold_step(&mut self, world: &vehicle::World, clock: f32, dt: f32, curves: &[audio_mix::MixCurve], shared: &mut prerace::Shared, rand: &mut dyn FnMut() -> f32) -> Option<ai_driver::Output> {
+        let sim = self.car.sim.as_ref()?;
+        let tune = sim.tune.ai.unwrap_or_default();
+        self.hold.update(clock, self.start_time, dt, curves, shared, true, rand);
+        let pose = self.car.pose(world);
+        let pos = pose.w_axis.truncate();
+        self.driver.goal = ai_driver::Goal { pos, ..Default::default() };
+        self.driver.target_speed = 0.0;
+        let mode = self.hold.mode(true);
+        log::debug!("opponent {} held at clock {clock:.2}: {mode:?} (wiggle {})", self.id, self.hold.wiggle);
+        if let Some(out) = self.driver.forced(mode) {
+            return Some(out);
+        }
+        let body = &world.physics.bodies[self.car.chassis];
+        let view = ai_driver::CarView {
+            pos,
+            x_row: pose.x_axis.truncate().normalize_or_zero(),
+            z_row: pose.z_axis.truncate().normalize_or_zero(),
+            velocity: body.linvel(),
+            speed: sim.speed,
+            rear_wheel_z: sim.wheels.get(2).map_or(0.0, |w| w.mount.z),
+        };
+        Some(self.driver.update(&view, &tune, dt))
+    }
+
     /// One AI step. Interim (GU-54): the racer's goal (the path object +0x78's point, FUN_004033E0) is the next
     /// checkpoint of its own record (the AI checkpoint tests with the wide flag), passed toward the one after. The
     /// target speed is the racer's corner speed (FUN_00404778) for the curve's start direction (FUN_00418870),

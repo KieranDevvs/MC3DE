@@ -6,6 +6,26 @@
 
 - In race states 2 and 3 (pre-race and countdown; DAT_00619DB8 +4), a racer whose start time (+0x7C) is below the race clock (+0xC) is released: FUN_002DD890(car, 0) clears car +0x15C, and the racer update FUN_00403450 runs.
 - A racer that is not yet due runs the hold FUN_004031D0 instead. It copies the path goal and takes the driver's target speed from the path's +0xE4 / +0xE8.
+  The race path's vt+0x18 FUN_00414B28 runs, unless the current behaviour is the pre-race path (+0x184, chosen by the
+  path reset FUN_004149D0 when path +0x14 ≠ 0), the hold FUN_003FA660 (ported, `prerace.rs`):
+  1. FUN_003FB670: the goal is the car itself, scale and floor 0 (target speed 0).
+  2. FUN_003FA3E8, the wiggle +0x15D (to the driver's +0x11D, the driver figure's animation FUN_00417218): after
+     clock −2.5 it is −1; before, the wait +0x148 (FUN_003F9688: 0.5 + 9.5r, +10 when a second draw < 0.6) runs
+     out into a wiggle of +0x144 = 0.8 + 2.2r seconds (FUN_003F9768) with the value r mod 3 (FUN_003F97F0).
+  3. FUN_003FA318, the launch +0x134: set while the clock is past +0x168 (−2.6 + 0.8r, drawn by the path reset
+     FUN_003F9E78 after FUN_003FA048), outside career (DAT_00619B00 ≠ 2) or with the unlock 0x13 (FUN_004D4958);
+     DAT_006D4F20 is only ever cleared.
+  4. FUN_003FA4E8, the revs (until clock −1): after the wait +0x154 (FUN_003F9858: 0.25 + 0.25r), and only when no
+     other racer is revving (DAT_00618AF8), a curve of `tune/audio/prerace/prerace.data` (FUN_003F9928: random the
+     first time, then the next, DAT_00618B10) plays for its length (its last piece's end x, FUN_002049C0); the
+     throttle +0x150 is the curve at the elapsed time.
+  5. Stop +0x15C: cleared by the launch (which also zeroes +0x150); set with throttle 1 within 1.25 s of the racer's
+     start time +0x7C, else while revving. A wiggle (+0x15D ≠ −1) clears the stop, the launch and the throttle.
+  FUN_004032A8 hands launch / stop / throttle to the driver (+0x11C / +0x11E / +0x124). FUN_00417300's forced modes:
+  launch (outside career or with the car's +0x14C bit 2) throttle 1, handbrake 1, brake 0, steer +0x128 (path +0x138,
+  0 from the reset), gear 2 (first); stop: brake 1, handbrake 0, steer 0, throttle +0x124, gear 1 (neutral), both
+  through FUN_002674F0 with the gearbox +0x1C zeroed. Otherwise FUN_00417C10 brakes at the goal. A normal frame
+  (FUN_003FA988) clears +0x134, +0x15C and +0x150.
 - In every other state, the racer update runs.
 - The cursor +0xC cycles over the racers.
 

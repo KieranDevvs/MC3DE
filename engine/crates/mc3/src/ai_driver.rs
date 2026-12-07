@@ -4,8 +4,8 @@
 //! gear choice (FUN_0025F998). The racer side (goal choice, FUN_00403450) and its target speed (FUN_00404778,
 //! FUN_00418870) are here too.
 //!
-//! Not ported: bikes (FUN_002C31D8 true), the collision slide value +0x110 (raised by FUN_00416EB8), the forced
-//! modes of FUN_00417300 (+0x11C launch, +0x11E stop, +0x13C override) and the arcade outputs +0x20 / +0x24 /
+//! Not ported: bikes (FUN_002C31D8 true), the collision slide value +0x110 (raised by FUN_00416EB8), the +0x13C
+//! override (FUN_003FCF28's timed launch) and the arcade outputs +0x20 / +0x24 /
 //! +0x28. The slipstream turbo use (+0x119) is in the opponent's step (main.rs); the nitro use (+0x11A) never
 //! happens in this build (its only setters, path vt+0x68 FUN_003FD850 and action 5, have no caller).
 
@@ -97,6 +97,8 @@ pub struct Output {
     pub handbrake: f32,
     /// FUN_0025F998(car, state − 1) on a state change: −1 reverse (FUN_00267468), 1 forward (FUN_002674A8).
     pub gear: i8,
+    /// The forced modes' FUN_002674F0(gearbox, n) (0 reverse, 1 neutral, 2 first) with the gearbox +0x1C zeroed.
+    pub force_gear: Option<i32>,
 }
 
 #[derive(Clone, Debug)]
@@ -172,12 +174,30 @@ impl Driver {
         }
     }
 
+    /// FUN_00417300's forced modes (the pre-race hold, `prerace.rs`): launch (+0x11C) and stop (+0x11E) write the car
+    /// inputs directly and skip FUN_00417C10 and the slide decay; None runs [`Driver::update`].
+    pub fn forced(&mut self, mode: crate::prerace::Mode) -> Option<Output> {
+        match mode {
+            crate::prerace::Mode::Launch => {
+                self.steer = 0.0;
+                self.state = 2;
+                Some(Output { steer: 0.0, throttle: 1.0, brake: 0.0, handbrake: 1.0, gear: 0, force_gear: Some(2) })
+            }
+            crate::prerace::Mode::Stop(t) => {
+                self.throttle = t;
+                self.state = 1;
+                Some(Output { steer: 0.0, throttle: t, brake: 1.0, handbrake: 0.0, gear: 0, force_gear: Some(1) })
+            }
+            crate::prerace::Mode::Drive => None,
+        }
+    }
+
     /// FUN_00417300 (car part) with FUN_00417C10, once a frame.
     pub fn update(&mut self, car: &CarView, tune: &AiTune, dt: f32) -> Output {
         let old_state = self.state;
         self.steer_and_pedals(car, tune, dt);
         let gear = if self.state != old_state { (self.state - 1).signum() as i8 } else { 0 };
-        let mut out = Output { steer: self.steer, throttle: self.throttle.min(self.cap), brake: self.brake, handbrake: self.handbrake, gear };
+        let mut out = Output { steer: self.steer, throttle: self.throttle.min(self.cap), brake: self.brake, handbrake: self.handbrake, gear, force_gear: None };
         if self.goal.blocked {
             out.throttle = 0.0;
             out.brake = 0.5;

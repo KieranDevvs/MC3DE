@@ -641,6 +641,10 @@ impl Car {
                 } else if 0 < ai.gear && sim.trans.gear < 2 {
                     sim.trans.set_gear(2);
                 }
+                if let Some(g) = ai.force_gear {
+                    sim.trans.set_gear(g);
+                    sim.trans.timer = 0.0;
+                }
                 sim.inputs = Inputs { steer: ai.steer, throttle: ai.throttle, brake: ai.brake, handbrake: ai.handbrake };
                 break 'controller;
             }

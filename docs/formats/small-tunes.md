@@ -71,4 +71,4 @@ Opened once (folder `tune/audio/prerace`, name `prerace`, extension `data`; coun
 n`, then n × `Curve` objects of the sound-curve class (`MinX MaxX MinY MaxY Series0..3 { X0 Y0 X1 Y1 X2 Y2 }`, the
 same class as the vehicle sound Volume / Pitch blocks, traffic.md), each built by FUN_00204D28 into
 DAT_0070F118[i] with a wrapper (FUN_00204950) in DAT_0070F158[i]. The shipped file has 3 curves (e.g. curve 0
-rises 0 → 0.35 → 1 over x 0..0.4, then falls 1 → 0.9 → 0 over 0.4..1). Their use (the pre-race stream fade) is X-18.
+rises 0 → 0.35 → 1 over x 0..0.4, then falls 1 → 0.9 → 0 over 0.4..1). They are the held AI racers' pre-race revs (the throttle over time, FUN_003FA4E8; opponent-ai.md).

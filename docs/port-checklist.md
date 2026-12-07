@@ -672,7 +672,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_004193F0) resolves out of the player's sight (placed by FUN_002DD2B8, `Car::place_on_ground`, through FUN_003FC5B0, which
       also zeroes the velocity and leaves the AI driver as it is, 2026-12-06); the start time +0x7C is the record's
       `UseEarlyStart` (+0x64, default 0; ported 2026-12-07, one shipped race uses −2); cop-car records (type 2) stay parked in their watch state (GU-63) and are
-      always kept (the drop when DAT_00619B10 +0x14 = 0 is not applied: that session field's writer is not found); a held or finished racer brakes with the handbrake on; the `ModValue`
+      always kept (the drop when DAT_00619B10 +0x14 = 0 is not applied: that session field's writer is not found); a held racer runs the pre-race hold (FUN_003FA660: wiggle, revs from `prerace.data`, launch, stop; ported 2026-12-07, `prerace.rs`, with the launch's career test taken as passed like the `SST` unlock), but its pre-race path behaviour (+0x184, when path +0x14 ≠ 0) and the wiggle's driver animation (FUN_00417218) are not ported, and a held cop or finished racer still brakes with the handbrake on; the `ModValue`
       tune blend is ported (no paint or other carcfg parts); no nitro / turbo use, slide value or forced modes.
 - [ ] GU-52 Ability gauge timing (`mc3::ability`, X-10): the update runs once per rendered frame before the frame's
       physics steps; the order is the game's (traced 2026-12-06: App_UpdateWorld calls FUN_0051A100 → each player's
