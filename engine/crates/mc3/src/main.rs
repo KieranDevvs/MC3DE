@@ -3556,6 +3556,9 @@ impl Game {
         let glow_players = self.local_controls.len() + 1;
         let (mut glow_entries, mut glow_far) = (Vec::new(), Vec::new());
         let tan_half = 1.0 / proj.y_axis.y;
+        // The view draw's order (FUN_005116C0): the pass loop FUN_0024A810 (passes 1 .. 0x800, renderer slots 0 .. 17 in
+        // each), so traffic (pass 1), props (0x200), cars (0x400); then the race's markers (vt+0x118).
+        let mut marker_glows = Vec::new();
         // Checkpoint markers (FUN_003CB6E8): hidden markers get a zero matrix; the colours follow mem 42 (markers::mem42).
         if let Some((progress, _)) = &self.race {
             let camera = view.inverse().w_axis.truncate();
@@ -3618,7 +3621,7 @@ impl Game {
                 let col = (self.marker_style.inner_disc1 * 3.0).min(glam::Vec4::ONE).truncate().extend(1.0);
                 let mut rec = glow::Record { colors: [col; 4], position: pos, star_size: size, soft_size: size, star_raise: 0.0, soft_raise: 0.0, intensity: 1.0, distance: pos.distance(camera), fixed: false, flags: 3, second: 0.02, ..Default::default() };
                 glow::face(&mut rec, camera, 0.4);
-                glow::push(&rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far);
+                marker_glows.push(rec);
             }
             for (slot, (scene, id)) in self.marker_models.iter().enumerate() {
                 let Some(id) = id else { continue };
@@ -3632,16 +3635,7 @@ impl Game {
                 renderer.set_dynamic_triangles(device, layer, &discs);
             }
         }
-        // The car lamps (FUN_0030FE30 from the car draw): the player's car's records, each faced with its cut and queued.
-        if let (Some(l), Some(lamp), Some(world), Some(car)) = (&self.car_lights, self.env.and_then(|e| e.lamps), &self.world, &self.car) {
-            let eye = view.inverse().w_axis.truncate();
-            for (mut rec, cut) in l.lamps(car.pose(world), self.head_color, &lamp, true) {
-                rec.distance = rec.position.distance(eye);
-                glow::face(&mut rec, eye, cut);
-                glow::push(&rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far);
-            }
-        }
-        // The traffic cars' lamps (FUN_0022AEC8, within 500 m, unless the car's sphere (position, pool +0x270) is
+        // The traffic cars' lamps (FUN_0022AEC8, pass 1 of the traffic renderer, slot 6, within 500 m, unless the car's sphere (position, pool +0x270) is
         // occluded; the frustum half of the gate, FUN_0039C5C0, only drops lamps that are off screen anyway).
         if let (Some(lamp), Some(t)) = (self.env.and_then(|e| e.lamps), &self.traffic) {
             let eye = view.inverse().w_axis.truncate();
@@ -3651,17 +3645,6 @@ impl Game {
                 }
                 let Some(lamps) = self.traffic_lamps.get(pool) else { continue };
                 for (mut rec, cut) in lamps.lamps(world, signal, tint, self.clock, &lamp, tail) {
-                    rec.distance = rec.position.distance(eye);
-                    glow::face(&mut rec, eye, cut);
-                    glow::push(&rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far);
-                }
-            }
-        }
-        // The opponents' lamps (not the local player's car: the `…Opponent` alphas and sizes, no flag 0x20).
-        if let (Some(lamp), Some(world)) = (self.env.and_then(|e| e.lamps), &self.world) {
-            let eye = view.inverse().w_axis.truncate();
-            for o in &self.opponents {
-                for (mut rec, cut) in o.lights.lamps(o.car.pose(world), o.head_color, &lamp, false) {
                     rec.distance = rec.position.distance(eye);
                     glow::face(&mut rec, eye, cut);
                     glow::push(&rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far);
@@ -3684,6 +3667,30 @@ impl Game {
                 tan_half,
             };
             pg.queue(&v, par, glow_players, &mut glow_entries, &mut glow_far);
+        }
+        // The car lamps (FUN_0030FE30 from the car draw, pass 0x400 of the car renderer, slot 10): the player's car's records, each faced with its cut and queued.
+        if let (Some(l), Some(lamp), Some(world), Some(car)) = (&self.car_lights, self.env.and_then(|e| e.lamps), &self.world, &self.car) {
+            let eye = view.inverse().w_axis.truncate();
+            for (mut rec, cut) in l.lamps(car.pose(world), self.head_color, &lamp, true) {
+                rec.distance = rec.position.distance(eye);
+                glow::face(&mut rec, eye, cut);
+                glow::push(&rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far);
+            }
+        }
+        // The opponents' lamps (not the local player's car: the `…Opponent` alphas and sizes, no flag 0x20).
+        if let (Some(lamp), Some(world)) = (self.env.and_then(|e| e.lamps), &self.world) {
+            let eye = view.inverse().w_axis.truncate();
+            for o in &self.opponents {
+                for (mut rec, cut) in o.lights.lamps(o.car.pose(world), o.head_color, &lamp, false) {
+                    rec.distance = rec.position.distance(eye);
+                    glow::face(&mut rec, eye, cut);
+                    glow::push(&rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far);
+                }
+            }
+        }
+        // The checkpoint markers' glows, queued after the pass loop (race vt+0x118 from the view draw, GU-77).
+        for rec in &marker_glows {
+            glow::push(rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far);
         }
         if let Some((star3, cone4)) = self.prop_glow_layers {
             let inv = view.inverse();

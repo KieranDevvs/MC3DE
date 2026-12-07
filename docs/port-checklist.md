@@ -827,9 +827,10 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-77 Prop light glows' collection (`propglow.rs`, R-15): the cell walk, the cell lists (pre-built in the
       library's prop manager, `mc3_assets::prop::Library`) and the 512-prop cap are ported (2026-12-07, glow.md
       "Prop light glows"), and the glow queue's per-view caps (350 / the local player count entries, 500 far
-      sprites; `glow::push`). Interim: the glow sources queue in the engine's order (markers, the player's car,
-      traffic, opponents, props); the frame's order of these draws, which decides what the cap drops, is not
-      traced; props added at run time
+      sprites; `glow::push`). The sources queue in the game's order (traffic, props,
+      cars, markers; glow.md "FUN_00251AA8 in detail"). Interim: within the cars (and the traffic) the order is
+      the engine's (the player's car, then the opponents), not the game's newest-visible-first list
+      (FUN_0024AFE0); props added at run time
       (race props through FUN_0038D4E8, moved props through vt+0x54) are not inserted into the lists; the view depth
       is |z| of the sphere centre in the view, as for the traffic cars (traffic.md).
 - [ ] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct

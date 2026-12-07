@@ -217,7 +217,7 @@ waits on). Car +0x108 is the y of the car draw object's ground frame (FUN_002F7F
 ±(+0x18) along its up, turned by +0x1C = −π/2: so each light casts a streak s tall and w wide centred s below the road
 height, i.e. hanging down from the road surface under the car. Not ported yet.
 **The lamp glows (FUN_0030FE30, traced 2026-12-06).** The car draw calls FUN_0030FE30(fadeA +0x1C4, fadeB +0x148,
-reverse +0x14C, high beam +0x144, lights +0x29C, car) at 0x2FDBBC, just before FUN_00310BE8; it emits glow records
+reverse +0x14C, high beam +0x144, lights +0x29C, car) at 0x2FDBBC, in its pass 0x400 (FUN_00310BE8, the lamp meshes, is pass 4); it emits glow records
 (FUN_00250770 defaults: colours 2 / 3 white) through per-group emitters, each record faced (FUN_002541B0) and queued
 (FUN_00251AA8(manager, record, 0xC0, 1)); `local` = the car is the local player's (owner +0x5E clear and +0x5D the
 player index):
@@ -298,6 +298,17 @@ defaults 2 and 10), +0x9C intensity, +0x98 size scale, +0xA0 distance, +0xA4 dir
     The buffer count is 2 at construction (0x24CFCC) and then the session's local player count (DAT_00619B10 +0x50,
     0x24D5A8 / 0x24D600); +0x200 is the current view's buffer. The far-sprite list stops at 500 per view (+0x5C[view],
     checked against 500, not 500 / buffers). Ported: `glow::push`.
+  - What the caps drop follows the queue order within a view (traced 2026-12-07). The view draw FUN_005116C0 runs
+    FUN_00257A78 → the pass loop FUN_0024A810 (passes 1, 2, 4 .. 0x800; in each, the 18 renderer slots
+    DAT_00615B08 in order, each whose pass mask +0 has the bit, through vt+0xC / +0x14 / +0x10), then the race's
+    marker draw (race vt+0x118 = FUN_003DB608 → FUN_003CB6E8 per marker, at 0x511BF0), then the glow lists'
+    draw FUN_00252520. So the queue fills in this order: traffic lamps (the traffic renderer, slot 6, its draw
+    FUN_0022AEC8 pass 1; its pass 4 queues the road reflections through FUN_00255EE0, R-16), prop lights (pass
+    0x200; their pass 4 reflections FUN_0025A1A8, R-16), car lamps (the car renderer, slot 10, FUN_002FD818 pass
+    0x400 → FUN_0030FE30), then the checkpoint glows. A renderer's objects are a list (renderer +0x18, links +0 /
+    +4) to which FUN_0024AFE0 adds at the head whenever an object becomes visible (FUN_0024A1F8), so the latest
+    to come into view draws first. Ported in this order; within the cars and the traffic the engine keeps its own
+    order (the player's car, then the opponents), GU-77.
   - Flag 0x40 first runs FUN_002514F0: a second list (up to 128, mcGlow +0x2CC; colour 1 of the record, faded by
     d / DAT_00615B28) used only when city +0x1D0 holds a list with +0x48 set and record flag 0x20 is clear; likely the
     wet-road reflections (not traced further).
