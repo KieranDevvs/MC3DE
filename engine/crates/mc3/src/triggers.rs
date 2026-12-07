@@ -128,6 +128,32 @@ impl Triggers {
         }
     }
 
+    /// FUN_005A6348 (the race's lap handler FUN_003F3878, for each racer's lap and its finish, with the laps left
+    /// after it): every positional trigger's vt+0x1C (FUN_005A4480 → FUN_005A44D0) prepares it again (vt+0x30) when
+    /// its opponent (+0x14) is `racer`, its `ResetProp` is −2 or `laps_left` + 1, and it re-arms (FUN_005A4570).
+    pub fn lap(&mut self, racer: i32, laps_left: i32, rand: &mut impl Draw, out: &mut Vec<Action>) {
+        for s in &mut self.positional {
+            let prop = s.def.reset_prop;
+            if s.def.opponent == racer && prop != -1 && (prop == -2 || prop == laps_left + 1) && rearms(s) {
+                prepare(s, rand, out);
+            }
+        }
+    }
+
+    /// FUN_005A63F8 (the give-up reset FUN_00403118, with the car's racer number +0x5D): every positional trigger
+    /// whose opponent is `racer` and that re-arms (FUN_005A4520, no `ResetProp` test) is prepared again; returns how
+    /// many were.
+    pub fn give_up(&mut self, racer: i32, rand: &mut impl Draw, out: &mut Vec<Action>) -> usize {
+        let mut n = 0;
+        for s in &mut self.positional {
+            if s.def.opponent == racer && rearms(s) {
+                prepare(s, rand, out);
+                n += 1;
+            }
+        }
+        n
+    }
+
     /// FUN_005A5BD0 (from the race update FUN_003DD188, every frame): each local player's car (FUN_005A5E68: armed
     /// triggers with `PlayerTriggered`), then each opponent (FUN_005A5D80: armed triggers whose opponent is −1 or
     /// this one) is tested against the shapes, a hit firing the trigger with the clock added and adding it to the
@@ -169,6 +195,12 @@ impl Triggers {
 }
 
 /// FUN_005A3DB8 then the chosen events' vt+0x28 (FUN_005A4368).
+/// FUN_005A4570: every chosen event's type (vt+0x2C: kind 10 → 0, 22 → 2, 16 → 3, 12 → 6) is 3 and its mode
+/// (+0x00) is 4, i.e. only kind-16 nitro requests (true with none chosen).
+fn rearms(s: &Slot) -> bool {
+    s.chosen.iter().all(|&k| s.events[k].def.kind == 16 && s.events[k].def.mode == 4)
+}
+
 fn prepare(s: &mut Slot, rand: &mut impl Draw, out: &mut Vec<Action>) {
     let n = s.events.len();
     let disarm_all = |s: &Slot, out: &mut Vec<Action>| {
@@ -402,6 +434,32 @@ mod tests {
         assert_eq!(out, vec![]);
         t.update(10.1, &[(Vec3::new(7.0, 0.0, 0.0), Vec3::new(6.0, 0.0, 0.0), 11.0)], &[], &mut out);
         assert_eq!(out, vec![Action::Start(2, Racer::Player(0), 12.0), Action::Start(0, Racer::Player(0), 12.0)]);
+    }
+
+    #[test]
+    fn a_lap_prepares_its_racers_nitro_triggers_again() {
+        let nitro = |racer: i32, prop: i32, kind: i32| {
+            let mut e = ev(kind, racer, 0.0);
+            e.mode = 4;
+            let mut t = trig(TriggerShape::Circle { centre: Vec3::ZERO, radius: 8.0 }, 1.0, -1, -1, vec![e]);
+            (t.player, t.opponent, t.reset_prop) = (false, racer, prop);
+            t
+        };
+        let mut t = Triggers::new(&[nitro(0, -2, 16), nitro(1, -2, 16), nitro(0, 2, 16), nitro(0, -2, 10)], &[]);
+        let mut out = Vec::new();
+        t.reset(&mut Seq(vec![0; 4]), &mut out);
+        // Opponent 0 drives through the circle: its three triggers fire and run.
+        t.update(1.0, &[], &[(Vec3::new(9.0, 0.0, 0.0), Vec3::new(1.0, 0.0, 0.0), 20.0)], &mut out);
+        t.update(1.1, &[], &[], &mut out);
+        assert!(t.positional.iter().map(|s| s.state).eq([3, 1, 3, 3]));
+        // Its lap with 2 laps left: trigger 0 (any lap) re-arms, trigger 2 waits for 1 lap left, the kind-10 one never.
+        out.clear();
+        t.lap(0, 2, &mut Seq(vec![0]), &mut out);
+        assert!(t.positional.iter().map(|s| s.state).eq([1, 1, 3, 3]));
+        t.lap(0, 1, &mut Seq(vec![0, 0]), &mut out);
+        assert!(t.positional.iter().map(|s| s.state).eq([1, 1, 1, 3]));
+        // The give-up reset ignores ResetProp.
+        assert_eq!(t.give_up(0, &mut Seq(vec![0, 0]), &mut out), 2);
     }
 
     #[test]

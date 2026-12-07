@@ -715,11 +715,19 @@ the radius now and outside it before. A hit fires the trigger (vt+0x28 FUN_005A3
 event activated with the racer and +0x08 = delay + clock) and adds it to the active list. FUN_005A5C78 then runs
 each active trigger (vt+0x24 FUN_005A3C10): in state 2 each chosen event not done ticks; once all are done (at once
 when not in state 2) it goes to state 3 (vt+0x38; +0x10, which would send it back to 1 through vt+0x3C, is only ever
-cleared) and leaves the list. A racer's lap (FUN_003F3878 → FUN_005A6348, and FUN_00403118 → FUN_005A63F8) can
-prepare a trigger again (vt+0x1C FUN_005A4480 → FUN_005A44D0: +0x14 is the racer and `ResetProp` is −2 or the laps
-left + 1, and FUN_005A4570: every chosen event's vt+0x2C is 3 and its +0x00 is 4). Before the race, unless DAT_00619B10
+cleared) and leaves the list. A racer's lap (FUN_003F3878 → FUN_005A6348, at each lap and the finish, with the laps
+left after it) prepares a positional trigger again (vt+0x1C FUN_005A4480 → FUN_005A44D0, then vt+0x30) when its
++0x14 is the racer, `ResetProp` is −2 or the laps left + 1 (−1: never), and FUN_005A4570 holds: every chosen event's
+type (vt+0x2C: kind 10 → 0, 22 → 2, 16 → 3, 12 → 6) is 3 and its mode (+0x00) is 4, i.e. the trigger only asks for
+nitro (vacuously true with none chosen). The shipped `ResetProp` is −2 everywhere (11,757 triggers, nearly all with
+`OpponentTriggered` 0..7), so each opponent's nitro triggers re-arm every lap. The give-up reset FUN_00403118 (with the
+car's racer number +0x5D) re-prepares the same way without the `ResetProp` test (FUN_005A63F8 → FUN_005A4520) and stores
+the car's nitro charges (+0x180 → +0x12) minus that count in path +0x2C, whose reader is not traced. Ported
+(`Triggers::lap` / `give_up`, for the opponents' laps and give-ups). Before the race, unless DAT_00619B10
 +0x45 is set, FUN_005A6480 (0x3D3600) sets `Randomness` 0 on a trigger with two or more kind-10 events whose record's
-vehicle name contains `va_cop` (vt+0x1C FUN_005A6B68).
+vehicle name contains `va_cop` (vt+0x1C FUN_005A6B68). The session constructor FUN_004BDDE0 sets +0x45 to 100 (next
+to +0x44 = 100); the only other writer of the session's byte is the network session setup FUN_004CD2B0 (0, or 1 / 2
+from its racer bits; FUN_004BDB00 copies it), so offline the rule never runs (traced 2026-12-07).
 
 **Signal events (kind 22, traced 2026-12-07).** The fire FUN_005A6FE8: with the event's mode (+0x00) 0 and a
 controller whose +0x26 is not −1 (a group controller of 2..4 signals, as it stands before the reset) FUN_00507328,
@@ -765,8 +773,10 @@ kind 10 removes, re-places and starts the records' cars (`CityTraffic::ambient_a
 controllers (`CityTraffic::force_signal`); kind 12 places the controlled trains (`CityTrains::claim` / `force`,
 main.rs `train_action`); kind 16 parks / patrols the cop racers (`CopAi::trigger_park` /
 `trigger_patrol`) and asks the race paths for the nitro (`OpponentCar::path_nitro`, main.rs `racer_action`; mode 3's
-FUN_00411498 is taken as FUN_00411458 and a race path's behaviour 1 is not modelled). Not ported: kinds 11, 41, 48 and 53, the lap re-prepare, the `va_cop` rule (DAT_00619B10 +0x45 not identified) and kind 10's
-prepare with state 0 (car vt+0x88 and FUN_00223810, reached only on a lap re-prepare). In
+FUN_00411498 is taken as FUN_00411458 and a race path's behaviour 1 is not modelled). Kinds 11, 41, 48 and 53 are used by no shipped race (the
+events are kinds 10, 12, 16 and 22 only) and are not ported. Kind 10's prepare with state 0 (car vt+0x88 and FUN_00223810) would be
+reached only on a lap re-prepare, which needs every chosen event to be kind 16, so it never runs. The `va_cop`
+rule runs only in a network session (above) and is not ported. In
 atl_ordered_easy_fourfifths_race01, 151 of the 184 records are in the world after the reset (one run).
 
 ## Race props ("bangers") in `.rac`

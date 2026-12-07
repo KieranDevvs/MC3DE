@@ -2534,13 +2534,21 @@ impl Game {
                 let m = car.pose(world);
                 (Some(cop::Target { pos: m.w_axis.truncate(), vel: world.physics.bodies[car.chassis].linvel(), z_row: m.z_axis.truncate() }), self.last_ram)
             };
+            // The triggers the opponents' laps and give-up resets prepare again (FUN_005A6348 / FUN_005A63F8).
+            let mut rearmed = Vec::new();
             for k in 0..self.opponents.len() {
                 let (before, rest) = self.opponents.split_at_mut(k);
                 let (o, after) = rest.split_first_mut().expect("k < len");
                 let held = hold_clock.is_some_and(|t| t <= o.start_time);
                 // The AI checkpoint tests (FUN_003F4590 / FUN_003F47D8) at the car's matrix position.
                 let at = o.car.pose(world).w_axis.truncate();
-                o.progress.update(time, at);
+                let passed = o.progress.update(time, at);
+                // FUN_003F3878 (each lap and the finish) → FUN_005A6348 with the laps left after it.
+                if passed.iter().any(|e| matches!(e, race::Event::Lap(_) | race::Event::Finished(_))) {
+                    if let Some(t) = &mut self.triggers {
+                        t.lap(k as i32, o.progress.racer.laps_left, &mut engine_sound::Lcg::default(), &mut rearmed);
+                    }
+                }
                 let l = o.progress.lap_length();
                 let mine = o.progress.update_remaining(l);
                 let lead = player_remaining.map_or(f32::MAX, |p| p - mine);
@@ -2649,6 +2657,11 @@ impl Game {
                     None
                 } else if gave_up {
                     o.give_up(world, self.ai_graph.as_ref(), &mut rand);
+                    // FUN_00403118 → FUN_005A63F8 (its count goes to path +0x2C = charges − count, whose reader is not
+                    // traced).
+                    if let Some(t) = &mut self.triggers {
+                        t.give_up(k as i32, &mut engine_sound::Lcg::default(), &mut rearmed);
+                    }
                     // FUN_00403118 returns before FUN_004032A8: the car keeps the reset's cleared inputs.
                     Some(ai_driver::Output::default())
                 } else if recovering {
@@ -2736,6 +2749,17 @@ impl Game {
                     trail_hits.push((draftable.iter().filter(|(id, ..)| *id != Some(o.id)).nth(i).and_then(|d| d.0), f));
                 }
                 o.car.update(world, c, PHYSICS_DT);
+            }
+            for a in rearmed {
+                match a {
+                    triggers::Action::Racer { .. } | triggers::Action::RacerPrepare(_) => racer_action(&mut self.opponents, a),
+                    triggers::Action::Train { record, fire } => train_action(&mut self.trains, &self.race_trains, record, fire),
+                    _ => {
+                        if let Some(traffic) = &mut self.traffic {
+                            traffic.ambient_action(a);
+                        }
+                    }
+                }
             }
             self.last_ram = ram.1;
             for (id, f) in trail_hits {

@@ -772,8 +772,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       0x11 is taken as unlocked, and AI racer i is taken as the engine's opponent i), and kind 12 (race.md "Controlled
       trains": record k claims train k and is placed stopped at the reset, at its speed when fired; interim: the claims
       are made when the race loads with no earlier claims, and the traffic reset's return of the trains to their
-      `.train` positions, FUN_00231948, is covered only by the engine loading the trains with the city). Not ported, of the
-      triggers: the event kinds (11, 41, 48, 53), the lap re-prepare and the `va_cop` rule (DAT_00619B10 +0x45 not identified).
+      `.train` positions, FUN_00231948, is covered only by the engine loading the trains with the city). The lap and give-up re-prepares
+      are ported (`Triggers::lap` / `give_up`; interim: the lap's racer number is taken as the opponent index, like
+      kind 16's, and only the opponents' laps call it, and the give-up's path +0x2C count is not stored, its reader
+      untraced). Kinds 11, 41, 48 and 53 are used by no shipped race. The `va_cop` rule runs only in a network
+      session (DAT_00619B10 +0x45 is 100 offline, FUN_004BDDE0; race.md "Triggers") and is not ported.
 - [ ] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct
       call site in the executable (it is reached through a virtual call not found statically), so the port runs it
       once per 60 Hz physics step while driving, after the car's events; the PS2 calls it once per game frame at an
