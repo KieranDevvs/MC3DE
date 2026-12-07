@@ -25,6 +25,7 @@ pub mod prop;
 pub mod reflector;
 pub mod race;
 pub mod reset;
+pub mod rubberbanding;
 pub mod roadgraph;
 pub mod sidewalk;
 pub mod traffic;

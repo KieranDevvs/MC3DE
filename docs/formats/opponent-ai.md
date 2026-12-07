@@ -454,9 +454,53 @@ negative, which is its reset value, FUN_003D1148):
 | +0x9C | +0x34 `OutsideTrafficPenalty` | (kept) |
 
 The `RubberBand` block is read only when `NumUsedRubberBand` is non-zero. A difficulty preset (FUN_003F6018, through
-FUN_004CFE50 when one is found) can rewrite these and the race's ahead / behind tables (+0x764 / +0x744, eight
-floats each, FUN_003DC390 / FUN_003DC378). The base race constructor zeroes both tables (0x3D2140), and those two
-setters have no other caller, so they are 0 without a preset.
+FUN_004CFE50 when one is found) can rewrite these and the race's ahead / behind tables (+0x744 / +0x764, eight
+floats each, FUN_003DC378 / FUN_003DC390). The base race constructor zeroes both tables (0x3D2140), and those two
+setters have no other caller, so they are 0 without a preset (below).
+
+## Difficulty presets
+
+Traced 2026-12-07; ported (`mc3::difficulty`, `mc3_assets::rubberbanding`).
+
+- **The mediator.** The race set-up (0x3D32D8, outside network play) stores race vt+0xF8's object at race +0x12B0
+  and runs its vt+0x28 (the tune load); in career (DAT_00619B00 = 2) it then runs FUN_004C01F8 and the mediator's
+  vt+0x34 (the dynamic difficulty). The race start FUN_003DEAB8 (0x3DEC78, outside network play) runs its vt+0x30,
+  the apply. By race class (vt+0xF8):
+  - the checkpoint classes (0x630770, 0x630B20, 0x630C68, 0x62FEA0, 0x6309D8: types 4..9, 16, 17, 18, 22):
+    FUN_003F33A8 → FUN_003F6CA8, `checkpoint` (vtable 0x630900, tune `checkpoint.mediator`); vt+0x30 FUN_003F6D40 =
+    FUN_003F6018(this, +0x40, +0x44). Its key +0x40 = FUN_003F68A0 and flow +0x44 = 2 outside career; in career the
+    key is the current career race's +0x25 and the flow FUN_004CFDF8's (0 / 1 / 2 by the race's kind).
+  - find_hook (0x630120, type 1): FUN_003E5F78 → FUN_003F6B88, `hookmen` (vtable 0x630948); vt+0x30 FUN_003F6BD0 =
+    FUN_003F6018(this, the profile's career order +0xABD (vt+0x3C), flow 3). No shipped race has type 1.
+  - autocross (0x630628): FUN_003F29A0 → FUN_003F70A8, `autocross` (vtable 0x6308B8), whose vt+0x30 FUN_003F7138
+    returns.
+  - every other class: FUN_003D3640, a bare 16-byte tune object, whose vt+0x30 does nothing.
+- **The key outside career** (FUN_003F68A0 → FUN_004C3330(career +0x24, session +0x120, the player's car config)):
+  the config's vehicle-list entry (FUN_004AF820; none → the profile's +0xABD) with `AiCORangeStart` s (+0x10, s16,
+  default 0) and `AiCORangeEnd` e (+0x0F, u8, default 0xFF), and the config's upgrade u = max(+0xDC, 0) / 100 (s8,
+  set with +0xDD by FUN_004ADD20; the config reset stores −1, 0x4ADCB8): s < e → min(floor(s + (e − s + 1)·u), e),
+  else max(ceil(s + (e − s − 1)·u), e); then at least 0. A stock car (upgrade unset) keys at max(s, 0).
+- **The lookup** FUN_004CFE50(table session +0x18, key, flow): the flow's records (+0x0C + flow × 0x0C, 0x6C bytes,
+  sorted by their u8 career order); none → nothing applied. The lower bound b (first record whose key is not below
+  the key, comparator FUN_004D09B0) past the end gives the last record, at the start the first; otherwise each of the
+  26 floats is blended from the previous record a by (key − a) / (b − a).
+- **FUN_003F6308** scales `ThrottleLimit`, `MinThrottle` and `BehindMaxThrottle` by 2 × mediator +0x3C, clamped to
+  0..1. +0x3C is 0.5 from the base constructor FUN_003F5F50 and is rewritten only by FUN_003F68F8 (from FUN_003F65B8,
+  the career's vt+0x34 paths FUN_003F6D60 / FUN_003F6C10), so outside career it is a clamp. In career FUN_003F6418
+  then fades the three toward × `LowestAheadMultiplier` / `LowestBehindMultiplier` / `LowestMaxThrottleMultiplier`
+  by the profile's retries (FUN_004C9998, `FailSafeFadeIn*`).
+- **FUN_003F6018** writes, for each AI racer (FUN_003D9FE0 of them, racer list DAT_00618B68 → +0x78 the path):
+  `ThrottleLimit` → path +0x24 (FUN_003FA2D8) as it is; `MinSpeed` +0x7C, `MinDist` +0x80, `MaxDist` +0x84,
+  `MinThrottle` +0x88, `BehindMinDist` +0x8C, `BehindMaxDist` +0x90, `BehindMaxThrottle` +0x94,
+  `OutsideTrafficThresholdSpeed` +0x98, each its default (DAT_00662828..) when negative; `OutsideTrafficPenalty`
+  +0x9C only when not negative; the racer's race record +0x0C..+0x34 gets the same values. Then the race's +0x744[i]
+  = `AheadDistOffsets`[i] and +0x764[i] = `BehindDistOffsets`[i].
+- The shipped `FillerRaces` has career orders 1 and 200 (throttle limit 0.75 → 0.95, min throttle 0.6, ahead window
+  20..65 m, behind 5 → 0..15 m, min speed 60 → 80 mph), so every shipped checkpoint race outside career runs with a
+  preset, which replaces the `.rac` record's rubber band.
+- The outside-traffic penalty the preset sets (+0x98 / +0x9C, FUN_003FB4B0: with the lead +0x1C above −(the traffic
+  bubble's +0x20) and the speed ≥ 0.44704 · the tune's top speed (mph) · +0x98, the cap +0x28 ·= +0x9C when the car
+  is in none of the players' traffic bubbles, vt+0x1C(2, (x, z))) is not ported yet.
 
 ## Behaviours and route following (FUN_003FA988, path vt+0x14)
 

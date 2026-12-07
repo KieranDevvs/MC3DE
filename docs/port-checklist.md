@@ -2210,11 +2210,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       driven by the ported AI driver toward the checkpoints, opponent-ai.md, GU-54; rubber band ported; the
       behaviours, waypoint window and navigator are traced in outline (opponent-ai.md); the route walk, planner and
       window are ported; the corridor (FUN_004097B8 cells, FUN_005A9260 / FUN_005A93F8 / FUN_005A8F70 lookups) is
-      ported in `corridor.rs` but not yet driving; next: the spline FUN_005B55F8; intersection waypoints take the
-      direction (1, 0) because road +0x10 / +0x14 (FUN_00419DC8's template) has no traced writer) (difficulty presets: FUN_003F6018, from the mediator code at 0x3F6BF8 /
-      0x3F6D4C, looks a record up with FUN_004CFE50 in the session object DAT_00619E00 +0x18 and rewrites every AI
-      racer's rubber band (+0x7C..+0x9C, defaults DAT_00662828..) and the race's lead tables +0x744 / +0x764; not
-      ported, GU-54)
+      ported in `corridor.rs` and drives through the spline plan FUN_005B55F8 (`spline.rs`, see the opponents item
+      above); intersection waypoints take the
+      direction (1, 0) because road +0x10 / +0x14 (FUN_00419DC8's template) has no traced writer) (difficulty
+      presets ported 2026-12-07, opponent-ai.md "Difficulty presets": the race start's checkpoint mediator applies
+      `definitions.rubberbanding`'s `FillerRaces` preset, keyed by the player car's `AiCORangeStart`, over every AI
+      racer's rubber band and the race's lead offset tables, `mc3::difficulty`; still open: the career keys and
+      flows and its dynamic difficulty (mediator vt+0x34, X-13), the custom race's upgrade level in the key (G-06),
+      and the outside-traffic penalty FUN_003FB4B0 the preset parameterises)
 - [x] AI-04 Cops: pursuit, roadblocks, busted/escape logic (2026-12-06: the pursuit is ported, `mc3::cop`, GU-63;
       roadblocks do not exist in single player: the only trace is the speech event 0x2B (`cop_barricade`), and no
       FUN_001A4660 call in the exe raises it (every call's event id read, the three register cases are 0, 11 and 22);

@@ -377,6 +377,22 @@ impl RubberBand {
         }
     }
 
+    /// FUN_003F6018's rewrite from a difficulty preset (`difficulty::race_preset`): `ThrottleLimit` as it is
+    /// (FUN_003FA2D8), every other value falling back to its default (DAT_00662828..) when negative.
+    pub fn from_preset(p: &mc3_assets::rubberbanding::Preset) -> RubberBand {
+        let or = |v: f32, d: f32| if v < 0.0 { d } else { v };
+        RubberBand {
+            throttle_limit: p.throttle_limit,
+            min_speed: or(p.min_speed, 223.69),
+            min_dist: or(p.min_dist, 10000.0),
+            max_dist: or(p.max_dist, 11000.0),
+            min_throttle: or(p.min_throttle, 0.7),
+            behind_min_dist: or(p.behind_min_dist, 10000.0),
+            behind_max_dist: or(p.behind_max_dist, 11000.0),
+            behind_max_throttle: or(p.behind_max_throttle, 1.0),
+        }
+    }
+
     /// FUN_003FA988's throttle cap (path +0x28) from the racer's speed (+0xE8) and its lead d (path +0x20, from
     /// FUN_003DC158: the nearest unfinished player's distance remaining minus the racer's; > 0 = the racer leads).
     /// At or below the minimum speed the cap is 1. Leading: min(T, T + (MinThrottle − T)·u), u = clamp((d − MinDist) /

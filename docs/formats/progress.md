@@ -181,7 +181,9 @@ All `type: a` tunes (tune.md); fields with their registration function and offse
   `ThrottleLimit`, `MinDist`, `MaxDist`, `MinThrottle`, `BehindMaxThrottle`, `MinSpeed`, `BehindMinDist`,
   `BehindMaxDist`, `AheadDistOffsets { ≤ 8 values }`, `BehindDistOffsets { ≤ 8 values }`,
   `OutsideTrafficThresholdSpeed`, `OutsideTrafficPenalty` (the file's comment block explains each). Each set is a
-  0x6C-byte record (career order u8 first), appended per flow and then sorted.
+  0x6C-byte record (career order u8 first; defaults FUN_004D0900; `MinSpeed` read in mph and stored × 0.44704),
+  appended per flow and then sorted. The race mediators apply them (opponent-ai.md "Difficulty presets";
+  `mc3_assets::rubberbanding`).
 
 ## Open
 

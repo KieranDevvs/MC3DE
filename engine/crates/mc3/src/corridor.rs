@@ -4,7 +4,7 @@
 //! spline uses: the nearest midline segment (FUN_005A9260), the position along it (FUN_005A93F8) and the point in a
 //! cell (FUN_005A8F70 / FUN_005B13D0).
 //!
-//! Not yet used for driving: the spline (FUN_005B55F8) that turns it into the goal is still to port (GU-54).
+//! The spline's plan (FUN_005B55F8, `spline.rs`) turns it into the goal.
 #![allow(dead_code)]
 
 use crate::ai_route::Waypoint;

@@ -28,6 +28,7 @@ mod cheats;
 mod ai_driver;
 mod avoid;
 mod ai_route;
+mod difficulty;
 mod cop;
 mod frenzy;
 mod flash;
@@ -842,6 +843,9 @@ struct Game {
     race_over_music: bool,
     /// The live places (racer +0x10, FUN_003DBD20): the player first, then the opponents.
     places: Vec<i32>,
+    /// The race's lead offset tables (+0x744 ahead, +0x764 behind; FUN_003DC378 / FUN_003DC390): zero from the race
+    /// constructor (0x3D2140) unless the race start's difficulty preset writes them (`difficulty`, AI-03).
+    lead_offsets: ([f32; 8], [f32; 8]),
     /// The HUD splashes queued this race (FUN_00296758 indices into the splash manager's list) and the game clock
     /// when each was queued, in order.
     splashes: Vec<hud::SplashEvent>,
@@ -1053,6 +1057,7 @@ impl Game {
             last_ram: 0.0,
             race_over_music: false,
             places: Vec::new(),
+            lead_offsets: ([0.0; 8], [0.0; 8]),
             splashes: Vec::new(),
             lap_text: (1, -1.0),
             strings: strings::Strings::default(),
@@ -1567,6 +1572,25 @@ impl Game {
                     Ok(t) => game.prerace_curves = audio_mix::parse_curves(&t),
                     Err(e) => log::warn!("prerace.data: {e}"),
                 }
+                // The race start's difficulty preset (FUN_003DEAB8 → mediator vt+0x30 → FUN_003F6018): outside career the
+                // checkpoint classes look `FillerRaces` up by the player's car (FUN_004C3330 on its `vehicle.lst`
+                // AiCORange; the port's player car is the stock config, upgrade 0) and write it over every AI racer's
+                // rubber band and the race's lead tables.
+                let race_kind = race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0);
+                let preset = mc3_assets::overlay::read_to_string(tune_root.join("progress").join("definitions.rubberbanding")).ok().and_then(|t| {
+                    let table = mc3_assets::rubberbanding::RubberBanding::parse(&t);
+                    let ranges = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| difficulty::vehicle_co_ranges(&t)).unwrap_or_default();
+                    let (start, end) = ranges.get(&sound::vp_name(car_path).to_ascii_lowercase()).copied().unwrap_or((0, 0xFF));
+                    let key = difficulty::arcade_key(start, end, -1);
+                    let p = difficulty::race_preset(&table, race_kind, key);
+                    if p.is_some() {
+                        log::info!("difficulty preset: FillerRaces at career order {key}");
+                    }
+                    p
+                });
+                if let Some(p) = &preset {
+                    game.lead_offsets = (p.ahead, p.behind);
+                }
                 for o in &r.opponents {
                     let vp = o.car.to_ascii_lowercase();
                     let glb = std::path::Path::new(car_path).with_file_name(format!("{vp}.glb"));
@@ -1609,7 +1633,10 @@ impl Game {
                                 }
                                 let mut progress = race::RaceProgress::new(r);
                                 progress.wide = true;
-                                let rubber_band = ai_driver::RubberBand::from_record(o.throttle_limit, &o.rubber_band);
+                                let rubber_band = match &preset {
+                                    Some(p) => ai_driver::RubberBand::from_preset(p),
+                                    None => ai_driver::RubberBand::from_record(o.throttle_limit, &o.rubber_band),
+                                };
                                 // The race's laps replace the route's (race +0x664).
                                 let laps = r.laps.unwrap_or(1);
                                 // FUN_003D6E88: a car of vehicle class 9 / 10 (FUN_004B2178) makes a cop record (type
@@ -2891,8 +2918,8 @@ impl Game {
                 self.pre_race_audio = Some(self.opponents.iter().any(|o| hold_clock.is_some_and(|t| t <= o.start_time)));
             }
             // FUN_003DC158: each racer's lead = the nearest unfinished player's distance remaining (FUN_003F5870) minus
-            // its own (the table terms race +0x744 / +0x764 are 0: the constructor zeroes them and only the unported difficulty preset
-            // FUN_003F6018 writes them, AI-03).
+            // its own, then the race's place offsets (+0x744 / +0x764: zero unless the difficulty preset FUN_003F6018 wrote
+            // them, `difficulty`).
             let player_remaining = match &mut self.race {
                 Some((p, _)) if p.racer.finished.is_none() => {
                     let l = p.lap_length();
@@ -3056,7 +3083,12 @@ impl Game {
                 }
                 let l = o.progress.lap_length();
                 let mine = o.progress.update_remaining(l);
+                // Path +0x20: d plus the race's behind offset (+0x764) when the player's place is ahead of the racer's,
+                // else minus its ahead offset (+0x744), at n = clamp(|place difference|, 1, 8).
                 let lead = player_remaining.map_or(f32::MAX, |p| p - mine);
+                let (mine_place, player_place) = (self.places.get(k + 1).copied().unwrap_or(1), self.places.first().copied().unwrap_or(1));
+                let n = (mine_place - player_place).abs().clamp(1, 8) as usize;
+                let lead = if player_place < mine_place { lead + self.lead_offsets.1[n - 1] } else { lead - self.lead_offsets.0[n - 1] };
                 // FUN_00403450 step 1: below the kill height (the routing grid's min y, DAT_0061B170 +0x58 → +4, minus
                 // 10) the path's vt+0x40 (the respawn) runs instead of the update (the car gets the held inputs here).
                 let kill = self.ai_graph.as_ref().is_some_and(|g| at.y < g.routing.min.y - 10.0);
