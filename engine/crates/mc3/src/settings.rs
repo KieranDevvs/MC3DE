@@ -45,6 +45,10 @@ pub struct Settings {
     /// PS2 pad scheme for gamepads: "a", "b" or "c" (`psx2_controls_automatic_<x>.map`; A is the first entry in
     /// psx2_controls.maps).
     pub pad_scheme: String,
+    /// Mouse driving through the game's PC mouse map (`pc_controls_mouse.map`, I-02): the cursor's x across the
+    /// window steers (DVC 1 KEY 0), mouse buttons are GAS 1, BRAKE 2, HANDBRAKE 4 (DVC 3). The PS2 game never loads
+    /// the PC maps, so the default is off.
+    pub mouse_steering: bool,
     /// The game's Steering Sensitivity option, −10..10 as its menu shows it (g = n / 10; FUN_0034FD70 steps g by
     /// 0.1 within −1..1; the options reset FUN_004BC790 sets 0).
     pub steering_sensitivity: i32,
@@ -92,6 +96,7 @@ impl Default for Settings {
             mute: false,
             manual_transmission: false,
             pad_scheme: "a".into(),
+            mouse_steering: false,
             steering_sensitivity: 0,
             key_bindings: Default::default(),
             hud_aspect: "4:3".into(),

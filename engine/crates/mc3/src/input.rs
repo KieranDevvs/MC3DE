@@ -1,11 +1,12 @@
-//! Driving input: keyboard and gamepads (gilrs: XInput and others). Keyboard and pad are combined.
+//! Driving input: keyboard, gamepads (gilrs: XInput and others) and, with settings `mouse_steering`, the mouse
+//! through the PC mouse map. All are combined.
 //!
 //! Keyboard: the game's PC keyboard map (`tune/controller/pc_controls_keyboard_only.map`, see controlmap.rs) when
 //! exported: Up gas, Down brake, Left/Right steer, Space handbrake. W/S/A/D and R (reset) stay as extras.
 //! Steering is smoothed per car by the traced controller logic in vehicle.rs (driver tune SteerRate etc.).
 //! gamepad   right trigger throttle, left trigger brake/reverse, left stick steer, A/South handbrake, Y/North reset
 
-use crate::controlmap::{KeyboardMap, PadMap, PadState};
+use crate::controlmap::{KeyboardMap, MouseState, PadMap, PadState};
 use crate::vehicle::Controls;
 use std::collections::HashSet;
 use winit::keyboard::KeyCode;
@@ -16,6 +17,10 @@ pub struct Input {
     map: KeyboardMap,
     /// The PS2 pad map the gamepad goes through (None: the map file was not found).
     pad_map: Option<PadMap>,
+    /// The PC mouse map (`pc_controls_mouse.map`) when settings `mouse_steering` is on.
+    mouse_map: Option<PadMap>,
+    /// The mouse in the poll's terms, kept up to date by the window events.
+    pub mouse: MouseState,
     /// Settings `manual_transmission` (controller flag 0x4).
     manual: bool,
     /// Steering Sensitivity g.
@@ -28,7 +33,7 @@ pub struct Input {
 }
 
 impl Input {
-    pub fn new(map: Option<KeyboardMap>, pad_map: Option<PadMap>, manual: bool, sensitivity: f32) -> Self {
+    pub fn new(map: Option<KeyboardMap>, pad_map: Option<PadMap>, mouse_map: Option<PadMap>, manual: bool, sensitivity: f32) -> Self {
         let gilrs = match gilrs::Gilrs::new() {
             Ok(g) => {
                 for (_, pad) in g.gamepads() {
@@ -41,7 +46,7 @@ impl Input {
                 None
             }
         };
-        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, manual, sensitivity, shift_held: (false, false), cam_held: false, zone_held: false, music_held: (false, false) }
+        Input { gilrs, keyboard_steer: 0.0, map: map.unwrap_or_default(), pad_map, mouse_map, mouse: MouseState { x: 0.5, y: 0.5, buttons: 0 }, manual, sensitivity, shift_held: (false, false), cam_held: false, zone_held: false, music_held: (false, false) }
     }
 
     /// The first gamepad's buttons as the game's pad word (DAT_006BB57C): ~(data[2] << 8 | data[3]) of the libpad
@@ -70,7 +75,7 @@ impl Input {
         // gilrs axes are −1..1 with up positive; PS2 stick bytes are 0..255 with up = 0.
         let x = |a: Axis| ((pad.value(a) + 1.0) * 127.5).round().clamp(0.0, 255.0) as u8;
         let y = |a: Axis| ((1.0 - pad.value(a)) * 127.5).round().clamp(0.0, 255.0) as u8;
-        Some(PadState { buttons, sticks: [x(Axis::LeftStickX), y(Axis::LeftStickY), x(Axis::RightStickX), y(Axis::RightStickY)] })
+        Some(PadState { buttons, sticks: [x(Axis::LeftStickX), y(Axis::LeftStickY), x(Axis::RightStickX), y(Axis::RightStickY)], mouse: MouseState::default() })
     }
 
     /// A key's share of the pad word for the movie skip test, from the game's PC keyboard map: PAUSE keys stand
@@ -140,7 +145,15 @@ impl Input {
         // The pad through the chosen PS2 map (settings `pad_scheme`, psx2_controls_automatic_<a|b|c>.map), as
         // FUN_0050CE60 reads it: x = GAS − BRAKE − REDUNDANT_GAS, steer = −STEER_AXIS (ours is +1 = left).
         let reset_pad = self.gilrs.as_mut().and_then(|g| g.gamepads().next().map(|(_, p)| p.is_pressed(gilrs::Button::North))).unwrap_or(false);
+        let mut devices = Vec::new();
         if let (Some(pad), Some(m)) = (self.pad_state(), self.pad_map.clone()) {
+            devices.push((m, pad));
+        }
+        // The PC mouse map (settings `mouse_steering`) through the same poll: cursor x steers, buttons drive.
+        if let Some(m) = self.mouse_map.clone() {
+            devices.push((m, PadState { mouse: self.mouse, ..PadState::default() }));
+        }
+        for (m, pad) in devices {
             let a = |n: &str| m.value(n, &pad);
             let x = a("GAS") - a("BRAKE") - a("REDUNDANT_FUCKING_GAS_FOR_DESIGNERS");
             c.throttle = c.throttle.max(x.max(0.0));
@@ -149,7 +162,10 @@ impl Input {
             if s != 0.0 {
                 c.steer = -s;
             }
-            c.stick_y = a("STEER_AXIS_UP_DN");
+            let y = a("STEER_AXIS_UP_DN");
+            if y != 0.0 {
+                c.stick_y = y;
+            }
             c.handbrake |= a("HANDBRAKE") != 0.0;
             c.stunt |= a("WEIGHT_XFER") != 0.0;
             c.lookback |= a("LOOKBACK") != 0.0;

@@ -740,6 +740,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       offsets of each VU batch (converting when needed), while the VU's cull parity runs from the batch start
       (vu1.md "Back-face cull"). So `TRISTRIP2` is a strip whose first triangle has the opposite winding, as `Mesh.cs`
       expands it, and the checkpoint arrow's stripe pass (`cull back`, GU-48) culls the right side.
+- [ ] GU-70 PC mouse map button bits (`input.rs` window events, I-02): `pc_controls_mouse.map` binds GAS / BRAKE /
+      HANDBRAKE to bits 1 / 2 / 4 of the mouse button word 0x70F440 (DVC 3). Bit 1 is the button the front end clicks
+      with (its list press test at 0x58A9C0 on the bit-1 press edge), so left; right = 2 and middle = 4 are the usual
+      PC order, unconfirmed: the PS2 executable never writes the mouse block (no stores to 0x70F440..0x70F45C or to
+      its source 0x70F8B0), so the device driver's bit order is not in this binary.
 - [x] GU-48 Checkpoint marker colours (closed 2026-12-07; the arrow's strip winding moved to GU-69): the flares are traced: their templates (`cp_flarebg`, `cp_flaretop`) comment
       `basecolor` out, so mem 42 = state 8 (DAT_70000080 = `m_smoke1Color`) × state 0x0E (DAT_70000098, alpha = the
       part alpha), rgb × 255/256 × 128/255 (`modulate`), alpha a8·k8 >> 7 (`markers::mem42`); the default style's
@@ -1791,10 +1796,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 - [ ] I-01 Keyboard, mouse, gamepad (XInput/SDL-style), steering wheel input (partial: keyboard + gilrs gamepads
       for driving; no wheel/force feedback; menus not yet)
-- [ ] I-02 Control maps from the game's own files (incl. unused `pc_controls_*.map`: keyboard, mouse, pad, wheel)
-      (partial: the PC keyboard map drives gas/brake/steer/handbrake/shifts via DirectInput scan codes; gamepads use
-      the PS2 pad maps A/B/C (I-03); the PC pad/mouse/wheel maps,
-      shift/nitro/horn/lookback actions and the controller → car mapping (being traced) not yet)
+- [x] I-02 Control maps from the game's own files (incl. unused `pc_controls_*.map`: keyboard, mouse, pad, wheel)
+      (2026-12-07; controls.md 4.2.2): the keyboard map drives every driving action, camera, music, pause and the
+      movie skip; gamepads use the PS2 pad maps A/B/C (I-03); `pc_controls_mouse.map` is evaluated through the poll's
+      DVC 1 / 3 cases (cursor x × 1/frame width steers, mouse buttons GAS / BRAKE / HANDBRAKE) with settings
+      `mouse_steering` (off by default: the PS2 game names only `psx2_controls`, never the PC maps). Decision: the PC
+      pad and wheel maps (`pc_controls_pad` / `_wheel`) stay unused. They bind DVC 10, 11 and 12, which have no case in
+      the PS2 poll FUN_00234D08 (it reads 0 for them), so their meaning is not in this executable; gamepads and wheels
+      that gilrs reports go through the PS2 pad maps instead. Mouse button bits 2 / 4: GU-70.
 - [x] I-03 Automatic/manual transmission control schemes (A/B/C/manual from `psx2_controls_*`):
       - Gamepads go through the chosen PS2 map (settings `pad_scheme` a/b/c, default A, the first entry in
         psx2_controls.maps). `controlmap::PadMap` evaluates DVC 6/7/9 as the poll FUN_00234D08 and A(i)

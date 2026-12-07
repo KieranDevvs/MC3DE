@@ -4483,7 +4483,30 @@ impl ApplicationHandler for App {
                     }
                 }
             }
-            WindowEvent::MouseInput { button: MouseButton::Right, state, .. } => self.looking = state == ElementState::Pressed,
+            WindowEvent::MouseInput { button, state, .. } => {
+                if button == MouseButton::Right {
+                    self.looking = state == ElementState::Pressed;
+                }
+                // The mouse button word for the PC mouse map: left 1, right 2, middle 4 (GU-70).
+                let bit = match button {
+                    MouseButton::Left => 1,
+                    MouseButton::Right => 2,
+                    MouseButton::Middle => 4,
+                    _ => 0,
+                };
+                if state == ElementState::Pressed {
+                    self.input.mouse.buttons |= bit;
+                } else {
+                    self.input.mouse.buttons &= !bit;
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                // Position × 1 / size, as the game scales its cursor by the frame (FUN_00527C38).
+                if let Some(size) = self.gfx.as_ref().map(|g| g.window.inner_size()) {
+                    self.input.mouse.x = (position.x as f32 / size.width.max(1) as f32).clamp(0.0, 1.0);
+                    self.input.mouse.y = (position.y as f32 / size.height.max(1) as f32).clamp(0.0, 1.0);
+                }
+            }
             WindowEvent::RedrawRequested => {
                 self.update();
                 self.draw();
@@ -5351,7 +5374,12 @@ fn main() -> Result<()> {
         let path = root.join("tune").join("controller").join(format!("psx2_controls_automatic_{scheme}.map"));
         controlmap::PadMap::load(&path).map_err(|e| log::warn!("pad map: {e:#}")).ok()
     };
-    let mut app = App { input: input::Input::new(keymap, pad_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, menu_prev_pad: 0, loading: Some(loading), args };
+    let mouse_map = args.settings.mouse_steering.then(|| {
+        let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+        let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
+        controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
+    }).flatten();
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, menu_prev_pad: 0, loading: Some(loading), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

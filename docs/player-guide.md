@@ -113,6 +113,7 @@ reset. Command-line options override it.
 | `mute` | false | No audio |
 | `manual_transmission` | false | Manual gearbox (the PS2 is always automatic) |
 | `pad_scheme` | `a` | PS2 control scheme for gamepads: `a`, `b` or `c` |
+| `mouse_steering` | `false` | Drive with the mouse, as the game's unreleased PC mouse scheme does: the cursor's position across the window steers; left button gas, right brake, middle handbrake |
 | `steering_sensitivity` | 0 | The game's Steering Sensitivity option, −10 – 10 |
 | `language` | `en` | Text language: `en`, `es`, `fr`, `de` or `it` (`--language`) |
 | `music_channel` | `All_Cities` | Music channel: `Rap`, `Pop`, `Techno`, `Drum`, `Dance` or `All_Cities` (`--music-channel`) |

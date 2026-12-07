@@ -378,6 +378,31 @@ idle. No shipped PS2 map does that.
 thresholds. `Input::pad_state` builds the button word in the traced layout from gilrs, plus the stick bytes:
 0..255, with 0 = left / up. The pad map is `psx2_controls_automatic_<settings.pad_scheme>.map`.
 
+### 4.2.2 The mouse (DVC 1..5) and the PC maps
+
+The poll reads a mouse block at 0x70F440: +0 button word (copied from 0x70F8B0 by 0x237D90, the previous word kept
+at 0x70F8B4), +4 a byte flag and +8 an int (the wheel, DVC 5), +0xC / +0x14 the cursor x / y (ints) and +0x10 /
++0x18 their scales, 1 / width and 1 / height of the display mode, set by FUN_00527C38 (0x527DCC). Nothing in the
+PS2 executable stores to the block or to 0x70F8B0, so on the PS2 these devices read 0 (the code is left from the PC
+build). The cases:
+
+| DVC | u |
+|---|---|
+| 1 | KEY 0: `(int)(x · 1/width · 255) & 0xFF`; KEY 1 the same for y (analog in A(i)) |
+| 2 | KEY 0 / 1: `0x70F438 / 0x70F43C − 0x80` |
+| 3 / 4 | the button word, all KEY bits / any bit |
+| 5 | if byte +4: KEY 0 `0xFF` when the int +8 ≥ 1, KEY 1 when it is < 0 |
+| 0xA..0xC | no case: 0 |
+
+The executable names only `psx2_controls` (0x66B8D7); `pc_controls.maps` (Automatic/Manual × Pad, Wheel, Mouse,
+Keyboard_Only) is never loaded. `pc_controls_mouse.map` binds STEER_AXIS 1/0, GAS 3/1, BRAKE 3/2, HANDBRAKE 3/4 and
+the keyboard for the rest; `pc_controls_pad` and `_wheel` bind DVC 10 (buttons), 11 (axes) and 12, which this
+poll does not handle. The front end's list click tests the bit-1 press edge (0x58A9C0), so bit 1 is the primary
+button.
+
+In the engine, settings `mouse_steering` loads the mouse map as a `PadMap`: `MouseState` holds the cursor position
+over the window (0..1) and the buttons (left 1, right 2, middle 4; the order of 2 and 4 is GU-70).
+
 ### 4.3 Lookback filter (in FUN_0050B088, after the poll)
 
 If `A(10)` (LOOKBACK) ≠ 0: for every action i outside 22..25 whose (DVC, KEY) equals the binding of CAM_PAN_LEFT,

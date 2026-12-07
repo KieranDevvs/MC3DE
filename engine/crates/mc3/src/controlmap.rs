@@ -170,12 +170,24 @@ pub const ACTIONS: &[&str] = &[
 pub struct PadState {
     pub buttons: u32,
     pub sticks: [u8; 4],
+    /// The mouse block the poll reads for DVC 1..4 (controls.md 4.2.2).
+    pub mouse: MouseState,
 }
 
 impl Default for PadState {
     fn default() -> Self {
-        PadState { buttons: 0, sticks: [128; 4] }
+        PadState { buttons: 0, sticks: [128; 4], mouse: MouseState::default() }
     }
+}
+
+/// The mouse as the poll FUN_00234D08 reads it (block 0x70F440, controls.md 4.2.2): the cursor position times
+/// 1 / frame width and 1 / frame height (0x70F44C × 0x70F450, 0x70F454 × 0x70F458; the scales are set by
+/// FUN_00527C38 from the display mode's width and height), so 0..1 across the frame, and the button word 0x70F440.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MouseState {
+    pub x: f32,
+    pub y: f32,
+    pub buttons: u32,
 }
 
 /// A PS2 pad map (`psx2_controls_automatic_<a|b|c>.map`, map0): action → (DVC, KEY), evaluated as the poll
@@ -203,7 +215,7 @@ impl PadMap {
     }
 
     /// The poll's byte u for one binding (FUN_00234D08): DVC 6 all KEY bits held, 7 any bit, 9 stick bytes and
-    /// the ±0.8 stick thresholds.
+    /// the ±0.8 stick thresholds; DVC 1 the mouse position, 3 / 4 the mouse buttons (all / any KEY bits).
     pub fn byte(&self, action: &str, pad: &PadState) -> u8 {
         let Some(&(dvc, key)) = self.bindings.get(action) else { return 0 };
         let stick = |i: usize| (pad.sticks[i] as f32 - 127.5) * 0.007843138;
@@ -220,6 +232,12 @@ impl PadMap {
             (9, 9) => flag(stick(3) > 0.8),
             (9, 10) => flag(stick(2) < -0.8),
             (9, 11) => flag(stick(2) > 0.8),
+            // DVC 1: (int)(pos · 1/size · 255) & 0xFF (cvt.w.s truncates); KEY 0 x, 1 y.
+            (1, 0) => (((pad.mouse.x * 255.0) as i32) & 0xFF) as u8,
+            (1, 1) => (((pad.mouse.y * 255.0) as i32) & 0xFF) as u8,
+            // DVC 3 / 4: the mouse button word, all KEY bits / any bit.
+            (3, k) => flag(pad.mouse.buttons & k as u32 == k as u32),
+            (4, k) => flag(pad.mouse.buttons & k as u32 != 0),
             _ => 0,
         }
     }
@@ -296,5 +314,30 @@ mapping {
         assert_eq!(m.value("STEER_AXIS", &idle), 0.0);
         assert_eq!(m.value("STEER_AXIS", &PadState { sticks: [255, 128, 128, 128], ..idle }), 1.0);
         assert!((m.value("REDUNDANT_FUCKING_GAS_FOR_DESIGNERS", &PadState { sticks: [128, 128, 128, 0], ..idle }) + 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn pc_mouse_map_steers_by_cursor_x_and_buttons() {
+        // pc_controls_mouse.map's driving bindings.
+        let t = Tune::parse("type: a
+mapping {
+  map0 {
+    STEER_AXIS_DVC 1
+    STEER_AXIS_KEY 0
+    GAS_DVC 3
+    GAS_KEY 1
+    BRAKE_DVC 3
+    BRAKE_KEY 2
+    HANDBRAKE_DVC 3
+    HANDBRAKE_KEY 4
+  }
+}
+");
+        let m = PadMap::from_tune(&t);
+        let at = |x: f32, buttons: u32| PadState { mouse: MouseState { x, y: 0.5, buttons }, ..PadState::default() };
+        assert_eq!(m.value("STEER_AXIS", &at(0.5, 0)), 0.0, "centre is inside the 0.1 dead zone");
+        assert_eq!(m.value("STEER_AXIS", &at(1.0, 0)), 1.0);
+        assert_eq!(m.value("STEER_AXIS", &at(0.0, 0)), -1.0);
+        assert_eq!((m.value("GAS", &at(0.5, 1)), m.value("BRAKE", &at(0.5, 1)), m.value("HANDBRAKE", &at(0.5, 6))), (1.0, 0.0, 1.0));
     }
 }
