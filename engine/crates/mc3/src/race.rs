@@ -333,6 +333,20 @@ impl RaceProgress {
         matches!(self.race_type, 6 | 9 | 17 | 18)
     }
 
+    /// The base won test FUN_003F3440 (race vtable +0x140 of the checkpoint classes 0x630770, destroy 0x62FEA0 and
+    /// lose-the-cops 0x630C68), run by the lap handler FUN_003F3608 as the racer finishes. Per racer slot (+0x98,
+    /// 0xA4 each): +3 (set to 1 by the racer init FUN_003D1508 and not written again) must be set; +0x5D already
+    /// set wins; +1 (out of the race) loses; a timed race (FUN_003F33D0 / vt+0x134) needs time left +8 ≠ 0; no
+    /// other local player (DAT_0061B1E0 +0x28) may have won; and on one machine (FUN_004B7218 = 0) race +0x12C4
+    /// must be 0: the opponents' lap handler FUN_003F3878 counts each opponent that finishes there. Lose-the-cops
+    /// (type 16) returns +0x5D as it stands. One player: won when no opponent finished first.
+    pub fn base_won(&self, opponents_finished: usize) -> bool {
+        if (self.time_local() || self.time_global()) && self.racer.time_left == 0.0 {
+            return false;
+        }
+        opponents_finished == 0
+    }
+
     /// A race class's own finish (frenzy's FUN_003F7FC0 → vt+0x6C FUN_003F8118): finished at `time`, `won` its
     /// won flag (+0x5D), not timed out.
     pub fn finish_now(&mut self, time: f32, won: bool) -> Event {
@@ -520,6 +534,19 @@ mod tests {
             checkpoints: cps.iter().map(|p| [p[0], p[1], p[2], 7.0, 10.0, 500.0, 0.0]).collect(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn base_won_needs_no_opponent_finished_and_time_left() {
+        let mut p = RaceProgress::new(&race("cp_unordered", 1, &[[100.0, 0.0, 0.0]]));
+        p.race_type = 4;
+        assert!(p.base_won(0));
+        assert!(!p.base_won(1));
+        p.race_type = 5;
+        p.racer.time_left = 0.0;
+        assert!(!p.base_won(0));
+        p.racer.time_left = 3.0;
+        assert!(p.base_won(0));
     }
 
     #[test]

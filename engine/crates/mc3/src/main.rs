@@ -2035,11 +2035,11 @@ impl Game {
                 // FUN_003F4D10: the finished player's car enters the finish mode (FUN_002DD890(car, 4): +0x17C =
                 // the steering's sign), and the race state goes to 6 once every local player has finished.
                 if let race::Event::Finished(_) | race::Event::TimeOut = e {
-                    // FUN_003F4D10 (one machine, FUN_004B7218 = 0): the result splash. Won (race vtable +0x140: the
-                    // first racer to finish, not timed out) → 9 with `rw_1_pl`; otherwise 10 with `hud_time_up` when
+                    // FUN_003F4D10 (one machine, FUN_004B7218 = 0): the result splash. Won (race vtable +0x140, base
+                    // FUN_003F3440: no opponent finished first, time left in a timed race) → 9 with `rw_1_pl`; otherwise 10 with `hud_time_up` when
                     // the racer's time is out, else the place (racer +0x10): `rw_2_pl`, `rw_3_pl` or `rw_gre4_pl`
                     // formatted with it. The elimination / cops / arrested messages are not ported (GU-61).
-                    let won = progress.won.unwrap_or_else(|| matches!(e, race::Event::Finished(_)) && self.opponents.iter().all(|o| o.progress.racer.finished.is_none()));
+                    let won = progress.won.unwrap_or_else(|| matches!(e, race::Event::Finished(_)) && progress.base_won(self.opponents.iter().filter(|o| o.progress.racer.finished.is_some()).count()));
                     // Frenzy's finish (FUN_003F8118, also from the time-out FUN_003DE548) shows FUN_003F8200 instead:
                     // time left ≤ 0 → 10 `hud_time_up`; won → 9 `hud_you_win` (a tie, 9 `hud_tie`, needs several
                     // players); else 10 `hud_you_lose`.

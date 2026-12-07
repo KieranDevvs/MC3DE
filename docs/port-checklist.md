@@ -451,25 +451,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       best, `PERSONAL BEST`; the class is ported, GU-67). Closed 2026-12-07: the one piece left, the clock's value in tag
       races (type 13: race +0x12DC / +0x12C4), comes with the tag race class, which is G-02's (the flash clock adds the race state's step +0x10, FUN_003ECB40: the clock's dt, 0 when
       paused, as ported 2026-12-06)
-- [ ] GU-61 HUD splashes (`hud.rs` `Splashes`, U-05): the splash manager, animation and image draw are traced (hud.md
-      "Splashes") and the countdown images (3 / 2 / 1 / GO) ported. Interim: the channel is replayed from the
-      queue times on the game clock (the game advances each animation by the race state's step, not while paused), and the
-      ring is replayed by `splash_spans` (repeats added again, the oldest of a full ring dropped, FUN_00296758 /
-      FUN_00296A20 traced 2026-12-06; the simultaneous flag is not modelled);
-      the splash sounds (HUD sound table DAT_006B50C0 entries 59 / 60 = `Hud_MC3:HUD_COUNTDOWN` / `_GO`, group 6)
-      play 0.1 s into each splash on the same replayed spans; English `msg_go` only; the result splashes 9 / 10
-      (FUN_003F4D10: `rw_1_pl` / `hud_time_up` / `rw_2_pl` / `rw_3_pl` / `rw_gre4_pl`, sounds HUD_YOU_WIN /
-      HUD_YOU_LOSE) are drawn, "won" taken as no opponent finished before the player (race vtable +0x140) and the
-      place as the last ranking; the time-bonus splash 8 (`splash_time_changed`, the mover animation FUN_00298210) and the lap counter's splash 15 are
-      ported (2026-12-06); the channels and the song title are ported too (2026-12-06, hud.md "Splashes": channels 0..2
-      replayed apart, FUN_00296968's channel clear, splash 24 `splash_music` with the song's `music_<genre>_<name>`
-      string on each song start and `music_Off` past the list's end, `sound::title_id`; checked on screen with an
-      injected title: two centred lines in the tune's orange beside the countdown). Still interim there: the HUD's
-      draw flag by its state (channel 2 also drawn in state 3) is not modelled (every channel draws while the HUD
-      does), and the race-over handler's +7 (no title for the race-over songs) has no port yet (no race-over music).
-      All 30 splashes are mapped with their queuers; the other text splashes wait on features not ported (cop race
-      type 16 for 5..7, elimination 27, career race challenges 22 / 28, hookman 14 / 16 / 17, flags 18..20 / 25 / 26,
-      pickups 21, collectables 29, finished 11..13, target time 4) and the translated-text class is not drawn
+- [x] GU-61 HUD splashes (`hud.rs` `Splashes`, U-05): closed 2026-12-07. The splash manager, animation, image and
+      text draws, channels 0..2, the ring (`splash_spans`), the splash sounds, the countdown images (`msg_go_<lang>`),
+      splashes 8, 15, 24 and the result splashes 9 / 10 are ported (hud.md "Splashes"). Settled: the animation step
+      (the race state's step DAT_00618E20, 0 while paused) is the port's game clock; all 42 queue calls
+      (FUN_00296758) pass simultaneous = 0; the race-over songs show no title (GU-05's `quiet`); won is the base test
+      FUN_003F3440 (race.md "Racer won flag": one player wins when no opponent finished first, the opponents' lap
+      handler FUN_003F3878 counting them at race +0x12C4, and a timed race needs time left; `RaceProgress::base_won`).
+      Moved to their items: the HUD's draw flag (pause state 3, the replay, draws channel 2 only) to X-22; the cop
+      race splashes 5..7 (the translated-text class's only users), 22 and the result's elimination / arrested
+      branches to G-02; the other feature splashes (hookman 14 / 16 / 17, flags 18..20 / 25 / 26, pickups 21,
+      collectables 29, finished 11..13, target time 4, career 22 / 28) to G-02 / G-05 / G-10 / X-23.
 - [ ] GU-68 Pause menu (`mc3::pause`, G-09): traced and ported 2026-12-07 (frontend.md "Pause", "The list class":
       the offline item list from the race-flags defaults, the `PauseMenuList` layout from `pausemenulist.ui` and
       `menupause.ui`, the heading through `sectionName`, the close (no list slide; the panel stays 0.3 s), the Reg / Cursor colours with the pulse and the move fade, the selected row's zoom, wrap, the
@@ -1370,7 +1362,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       record classes; `file01` = the race editor's 75 user races; `icon.sys`; loading, the header check and the import
       of older 67,836-byte saves; the options structure's block map) are in savegame.md; open: the 0x140-byte control
       blocks and the 0x1BC car records in detail, the 0xC0-byte race-editor body, and writing saves from the engine)
-- [ ] X-22 Replays and photo mode (if present), race editor
+- [ ] X-22 Replays and photo mode (if present), race editor (the HUD's splash draw flag: in the replay state, pause manager DAT_00619958 +4 = 3,
+      FUN_00296390 draws only channel 2, the song title; hud.md "Splashes", GU-61)
 - [ ] X-23 Split-screen and network (DNAS online, LAN) code paths
 - [x] X-24 Random number generation and other determinism-relevant details: one MSVC LCG on two seed words
       (0x6D5550 simulation/sound, 0x6D5558 rand()), reset to 1 at 0x41D5A4, random races seeded from the frame
@@ -1795,7 +1788,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       offers (`careercruise.race`, career X-13), the `FollowMaxDistance` / `FollowCountdown` follow races, peds
       (AI-05), the roam race class's own vtable behaviour)
 - [ ] G-02 Race types: ordered, unordered, circuit, autocross, frenzy, tournaments, club races, track races,
-      side quests, capture the flag, tag (type 13, 91 shipped races: its class's race +0x12DC / +0x12C4 also feed
+      side quests, capture the flag (the race splashes each type queues, hud.md "Splashes": cop race 5..7 with the
+      translated-text class, 22 `hud_brought_cops_and_lost`, the result's elimination 27 / `hud_arrested` branches,
+      flags 18..20 / 25 / 26, hookman 14 / 16 / 17, target time 4; GU-61), tag (type 13, 91 shipped races: its class's race +0x12DC / +0x12C4 also feed
       the HUD clock's value, hud.md "Race timer and clock", and the map's checkpoint icons, which it hides while
       +0x12C4 is not −1) (and any others found in F-70; the race classes by type are mapped, race.md
       "Race classes"; frenzy is traced and ported, race.md "Frenzy", `mc3::frenzy`, 2026-12-06, GU-66; autocross too,

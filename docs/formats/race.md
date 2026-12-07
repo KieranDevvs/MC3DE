@@ -126,10 +126,14 @@ car's matrix position (FUN_0051B808 → +0x34) and the racer records (race +0x98
   player reset FUN_00513758 (player vtable 0x634AC8 slot +0x24; no static call site found, so it is reached
   indirectly) and FUN_0051B618 / FUN_0051B718 (the reset-point placement, also used by the opponents' reset
   FUN_0051B790 → FUN_00402F08). FUN_003DC558 lays out the multi-player start grid (2.5 m across, 6 m back per row).
-- Racer won flag +0x5D (race vtable +0x140; base FUN_003F3440, circuit FUN_003F29D0): set by the lap handler when the
-  racer finishes. For the base class it is true only when no other racer already has it, in races that count it
-  (+0x9B set, not timed out +0x99; timed races FUN_003F33D0 / vt+0x134 also need time left +0xA0), with
-  DAT_00619B10 +0x108 or race +0x12C4 = 0; race type 16 returns +0xF5. It is not a place number.
+- Racer won flag +0x5D (race vtable +0x140; base FUN_003F3440 for the checkpoint classes 0x630770 / destroy 0x62FEA0 /
+  cops 0x630C68, circuit FUN_003F29D0, frenzy FUN_003F83C8): set by the lap handler FUN_003F3608 when the racer
+  finishes. Base, per racer slot (race +0x98 + slot · 0xA4): race type 16 returns +0x5D as it is; otherwise +3 clear
+  (set to 1 by the racer init FUN_003D1508; cleared by elimination) loses, +0x5D already set wins, +1 set (out of the
+  race) loses, a timed race (FUN_003F33D0 / vt+0x134) with time left +8 = 0 loses; then any other local player
+  (DAT_0061B1E0 +0x28 slots) with +0x5D loses; then on one machine (FUN_004B7218 = 0) it wins only when race +0x12C4
+  = 0, the count of finished opponents (the opponents' lap handler FUN_003F3878 adds 1 as each finishes, then
+  vtable +0x70). It is not a place number. Ported (`RaceProgress::base_won`, traced 2026-12-07).
 - Results ranking FUN_003F26C8 (race end): racers without a finish time get 599 (+0x24, also +0x0C) and the finish
   mode (FUN_002DD890(car, 4)). Each racer in the list +0x15D0 then gets place +0x10 = 1 + the number of racers with
   a smaller +0x24. An equal time counts as ahead only for a racer earlier in the list whose entry is not the same
