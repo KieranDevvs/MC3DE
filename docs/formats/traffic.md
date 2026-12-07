@@ -540,7 +540,9 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
 
 - **Becoming physical.** The level's contact code (0x4E8970, 0x4EB0D8) asks an inactive object for its bodies
   through vt+0x7C (the prop class's vt+0x74; base 0x4DF698 → FUN_004DF6C8, which hands back the instance itself).
-  The traffic car's 0x5BB120 → FUN_00229988: FUN_004DFC80, +0x15B = 0, then FUN_00229C78; on success it returns
+  The traffic car's 0x5BB120 → FUN_00229988: FUN_004DFC80, +0x15B = 0 (the velocity getter FUN_00217A88's
+  Roar flag: when set, below 4.47 m/s the velocity becomes forward × −4.47 with FUN_00229418(11.175), below 22.35 m/s
+  FUN_00229418(speed + 11.175); its only setter is Roar's traffic push, 0x21CBAC), then FUN_00229C78; on success it returns
   its +0x30 (and the trailer's +0x150 when +0xF8 is set). FUN_00229C78 (nothing when +0x148 is set already): a
   physics vehicle from the pool DAT_006157C4 +8 (FUN_0021C160 → FUN_00219110 on +0x128; none free → stays
   kinematic), set up by FUN_00217BC8 and stored at +0x148; with a trailer (+0xF8) a second one (FUN_00217F00 /
@@ -589,7 +591,10 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
     pool +0x2A0) × f to its torque accumulator (FUN_0057AC30, +0x9C); the origin is the car's matrix position, not
     the centre of mass. A trailer side applies f at h + up · model +0x370 (FUN_0057A778).
   - x' > travel: the body's push vector (+0xC0, vt+0x34 FUN_0057B428 → FUN_002450F0: adds d unless the push already
-    covers it, else its uncovered part) gets n · (x' − travel).
+    covers it, else its uncovered part) gets n · (x' − travel). The override never calls the base FUN_004DB030,
+    but the body's own integration (FUN_005792E0 → FUN_00579870 / FUN_0057C610, each substep's pre-update) moves
+    the position by the push and clears it, and the sleep test before it counts push / 60 in its predicted velocity
+    (city.md "Sleep"). Ported: `traffic_body` translates the body by the push and passes it to the sleep test.
   - s' = |u| · dt; past ±`TireStretch` (+0x88) it is held at ±`TireGrip` (+0x70) · stretch and the skid flag set;
     the tyre force (up.y · (k_t · s' − (s' − s) / dt · c_t)) · û (k_t = +0x288, c_t = +0x28C) at h (FUN_0057A778).
   - x is held to ±travel.

@@ -889,15 +889,24 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_002B9B88 misses, its load fails, and the object is the 8 × 8 solid white one (city.md "Texture names").
       The disc's own `conditionlog.txt` logs "Texture 'l_roads_fwy_wall04_x' not found" right after
       `::OPEN::(model/chunk0.mod)` on every level load. The chunks draw white × 0.5, as ported.
-- [ ] GU-80 Physical traffic interim choices (`traffic_body.rs`, `traffic.rs`, V-07): the wheels' push (body
-      +0xC0, FUN_002450F0) is accumulated but never applied (the vehicle's vt+0x10 override FUN_002188B0 skips the
-      base FUN_004DB030 that applies it) and nothing found zeroes it, so whether it feeds the sleep test's predicted
-      velocity is unknown; the port leaves it out. (Resolved 2026-12-07: the graph's +0x24 is chunk 0x4108's flags word, 0 in Tokyo, and the steer sign follows it.)
-      Composite / geometry bounds (6 of 42) are hulls of their vertices, as the props'.
-      The contact callback (FUN_00227FC8) is ported for the damage byte only: the 18-wheeler's type-11 scaling, the
-      parts, glass, the smoke (+0x156) and the Agro hint are not (the impact voice and the body chunks are, traffic.md "Traffic
-      sounds"); an Agro strike's
-      activation uses the car's velocity (+0x15B taken as clear).
+- [ ] GU-80 Physical traffic interim choices (`traffic_body.rs`, `traffic.rs`, V-07).
+      Resolved 2026-12-07:
+      - The wheels' push (body +0xC0, FUN_002450F0) is applied by the body's own integration (FUN_005792E0 →
+        FUN_00579870 adds it to the position; FUN_0057C610 clears it). The sleep test counts it as push × 1/60
+        (DAT_00618E28) in its predicted velocity. Both are ported, as is the long test's impulse check.
+      - The graph's +0x24 is chunk 0x4108's flags word, 0 in Tokyo, and the steer sign follows it.
+      - An Agro strike's activation uses the car's velocity, as the game's. The velocity getter FUN_00217A88 lifts it
+        only with +0x15B set, and the only store of 1 is Roar's traffic push (0x21CBAC in FUN_0021C8E8). That push
+        takes player 0's ability (FUN_00514528(0)), which is one kind for the session (vehicle setup FUN_005102C8),
+        and nobody activates an ability in split-screen. Clears: the car start FUN_00224748, the next-edge pick
+        FUN_00224D70 (also on rejoining, through FUN_0022A338), FUN_00229988, FUN_002297B8, FUN_002235C0 and
+        FUN_00223F08.
+      - The impact voice and the body chunks of the contact callback are ported (traffic.md "Traffic sounds",
+        particles.md "Body chunks").
+      Still open:
+      - Composite / geometry bounds (6 of 42) are hulls of their vertices, as the props'.
+      - The contact callback (FUN_00227FC8) beyond the damage byte, the voice and the chunks: the 18-wheeler's type-11
+        scaling (blast objects, not in the port), the parts, the glass, the smoke (+0x156) and the Agro hint.
 - [x] GU-79 Player update order (`main.rs`, X-10; closed 2026-12-07): in the driving path the game's FUN_0051A100
       runs at 0x1A3900, after the physics world step (GU-71's call stack). Within it the players' updates
       (FUN_00511FC0 at 0x51A34C: the gauge FUN_00510500 at 0x511FA8, the warpers, the look-back FUN_00515C80 at

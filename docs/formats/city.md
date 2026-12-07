@@ -503,17 +503,21 @@ body vt+0x30 FUN_0057ACD0: +0xA8 / +0xB4); vt+0x18 FUN_004F24E8 applies the push
 syncs the matrices. So the sleep test sees the velocity after the last integration plus the forces and contact
 impulses the next one would add; a frozen body gets neither integration nor pre-update. Body fields used: +0x00
 mass, +0x04 1 / mass, +0x08 inertia, +0x40 velocity, +0x4C spin, +0x60 matrix (position +0x84), +0x90 force, +0xA8
-linear impulse, +0xC0 / +0xD8 push terms, +0xF0 a second force. Nothing writes a push: every store to +0xC0 zeroes it
-or copies a whole body, so the push terms are 0. The multi-pass branch of FUN_004E9820 (DAT_00619F28) never runs: its
+linear impulse, +0xC0 / +0xD8 push terms, +0xF0 a second force. The push (+0xC0) is a position shift: the integration
+FUN_00579870 adds it to the position +0x84, and its tail FUN_0057C610 adds it to +0xD8 and zeroes it; FUN_005792E0
+then copies +0xD8 to +0xE4 and zeroes it, so at the sleep test +0xD8 is 0. For props nothing writes a push (every
+other store to +0xC0 zeroes it or copies a whole body), so the push terms are 0. The traffic cars' wheels do
+(traffic.md "Wheels"). The multi-pass branch of FUN_004E9820 (DAT_00619F28) never runs: its
 only writer, 0x4F405C, stores 0.
 States 1 awake, 0 frozen, 2 asleep. Each update, with DAT_00619EFC = 0.005 (squared speed) and DAT_00619F00 = 0.006
 (squared spin):
 - awake, every 26th step (+0x48 counts to DAT_00619F10 = 25; DAT_00619F0C = 1 enables it): the stillness test
-  FUN_004F2C50 (|ω|² ≤ 17.5² · 0.006, |v + push / dt|² ≤ 10² · 0.005, the step's impulse adding at most that to |v|²,
+  FUN_004F2C50 (|ω|² ≤ 17.5² · 0.006, |v + push · DAT_00618E28|² ≤ 10² · 0.005 (DAT_00618E28 = 1/60, a factor), the
+  step's impulse alone (+0xA8 / mass) adding at most that to |v|²,
   the centre of mass moved less than 0.03 · √0.005 and the rotation 2 · acos|q·q₀| less than 0.04 · √0.006 per step
   since the stored pose) freezes at once; otherwise the pose is stored again;
 - a step is moving when |ω|² > 0.006 and the running spin sum passes 1.8 · 0.006 (the sum restarts from ω), or
-  likewise the predicted velocity v + (push +0xC0 + +0xD8) · (1 / dt) against 0.005, or when this step's force and
+  likewise the predicted velocity v + (push +0xC0 + +0xD8) · DAT_00618E28 (1/60) against 0.005 (the running sum too), or when this step's force and
   impulse (FUN_0057C060: (force + +0xF0) · dt + impulse) would raise |v|² by more than 0.005; a step below a
   threshold resets that sum to the current value;
 - a quiet awake step counts +0x08; at DAT_00619F04 = 15 the body freezes (FUN_004F27B8: state 0, +0x0C = 0, body

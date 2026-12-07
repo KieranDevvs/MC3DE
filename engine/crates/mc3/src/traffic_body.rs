@@ -297,7 +297,7 @@ impl TrafficBodies {
             if sleep.state != 1 {
                 // Frozen or asleep: no wheels (FUN_004F24E8 skips a record whose sleep object is not awake), no
                 // integration; the impulses alone can wake it.
-                let action = sleep.update(Vec3::ZERO, Vec3::ZERO, j / mass, pose);
+                let action = sleep.update(Vec3::ZERO, Vec3::ZERO, j / mass, j / mass, Vec3::ZERO, pose);
                 apply_sleep(world, handle, &mut b.held, action, phys, rot, j / mass, jw);
                 continue;
             }
@@ -317,16 +317,22 @@ impl TrafficBodies {
                 }
             }
             b.time += dt;
-            // The sleep test with this step's forces (the wheels and gravity) and the contact impulses (GU-80: the
-            // push the wheels accumulate is left out).
+            // The sleep test with this step's forces (the wheels and gravity), the contact impulses and the wheels'
+            // push (+0xC0; +0xD8 is 0 there, FUN_005792E0 clears it after each integration).
             let gravity = world.physics.gravity * phys.gravity * phys.mass;
             let dv = ((acc.force + gravity) * dt + j) / mass;
-            let action = sleep.update(linvel, angvel, dv, pose);
+            let action = sleep.update(linvel, angvel, dv, j / mass, acc.push, pose);
             if let Some(body) = world.physics.bodies.get_mut(handle) {
                 body.reset_forces(false);
                 body.reset_torques(false);
                 body.add_force(acc.force, true);
                 body.add_torque(acc.torque, true);
+                // The integration (FUN_00579870 → FUN_0057C610) moves the body by the push and clears it: a position
+                // shift, not a velocity.
+                if acc.push != Vec3::ZERO {
+                    let t = body.translation() + acc.push;
+                    body.set_translation(t, true);
+                }
             }
             apply_sleep(world, handle, &mut b.held, action, phys, rot, dv, jw);
         }
@@ -345,7 +351,8 @@ impl TrafficBodies {
     }
 
     /// After a step: every static car whose summed contact impulse with one other body passes √ pool +0x290 becomes
-    /// physical (FUN_00229988 → FUN_00229C78; +0x15B cleared, so FUN_00217A88 gives the body the car's velocity).
+    /// physical (FUN_00229988 → FUN_00229C78; +0x15B clear, so FUN_00217A88 gives the body the car's velocity: its only setter
+    /// is Roar's traffic push, never in the same session as Agro, checklist GU-80).
     /// Returns the slots that did, so the caller solves the step again.
     pub fn activate(&mut self, world: &mut World, cars: &[CarPose]) -> Vec<usize> {
         let mut out = Vec::new();

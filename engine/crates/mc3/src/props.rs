@@ -264,14 +264,15 @@ impl Sleep {
         (*body.rotation(), body.center_of_mass())
     }
 
-    /// FUN_004F2C50: still over the last 25 steps (speeds within the scaled limits, the centre of mass moved less
+    /// FUN_004F2C50: still over the last 25 steps (spin and the predicted velocity `p` within the scaled limits, the
+    /// impulse alone (`jdv` = +0xA8 / mass) raising |v|² by at most the same limit, the centre of mass moved less
     /// than 0.03·√0.005 per step and the rotation 0.04·√0.006 rad per step).
-    fn long_still(&self, v: Vec3, w: Vec3, pose: (Quat, Vec3)) -> bool {
+    fn long_still(&self, p: Vec3, v: Vec3, w: Vec3, jdv: Vec3, pose: (Quat, Vec3)) -> bool {
         if SLEEP_LONG_ANG * SLEEP_LONG_ANG * SLEEP_ANG2 < w.length_squared() {
             return false;
         }
         let lin = SLEEP_LONG_VEL * SLEEP_LONG_VEL * SLEEP_VEL2;
-        if lin < v.length_squared() {
+        if lin < p.length_squared() || lin < (v + jdv).length_squared() - v.length_squared() {
             return false;
         }
         let n = SLEEP_LONG as f32;
@@ -283,14 +284,16 @@ impl Sleep {
         (angle / n) * (angle / n) < SLEEP_LONG_ROT * SLEEP_LONG_ROT * SLEEP_ANG2
     }
 
-    /// FUN_004F27F0 with the body's velocity `v` (+0x40), spin `w` (+0x4C) and the velocity change `dv` its next
-    /// integration would make, (force · dt + impulse) / mass (FUN_0057C060 × +0x04). The game's predicted velocity
-    /// also adds the push terms (+0xC0 + +0xD8) / dt, which are always 0 (nothing writes a push; city.md "Sleep").
-    pub(crate) fn update(&mut self, v: Vec3, w: Vec3, dv: Vec3, pose: (Quat, Vec3)) -> SleepAction {
+    /// FUN_004F27F0 with the body's velocity `v` (+0x40), spin `w` (+0x4C), the velocity change `dv` its next
+    /// integration would make, (force · dt + impulse) / mass (FUN_0057C060 × +0x04), the impulse's share `jdv`
+    /// (+0xA8 / mass) and the pending push (+0xC0 + +0xD8, metres). The linear tests use the predicted velocity
+    /// p = v + push · DAT_00618E28 (1/60, a factor, not a divisor); only the traffic wheels push (props pass 0).
+    pub(crate) fn update(&mut self, v: Vec3, w: Vec3, dv: Vec3, jdv: Vec3, push: Vec3, pose: (Quat, Vec3)) -> SleepAction {
+        let p = v + push * (1.0 / 60.0);
         if self.state == 1 {
             if self.long < SLEEP_LONG {
                 self.long += 1;
-            } else if self.long_still(v, w, pose) {
+            } else if self.long_still(p, v, w, jdv, pose) {
                 // FUN_004F27B8: frozen, the body stopped (vt+0x14 FUN_00578B50).
                 self.state = 0;
                 self.frozen = 0;
@@ -309,14 +312,14 @@ impl Sleep {
                 }
             }
             self.ang_sum = w;
-            if SLEEP_VEL2 < v.length_squared() {
-                self.lin_sum += v;
+            if SLEEP_VEL2 < p.length_squared() {
+                self.lin_sum += p;
                 if SLEEP_VEL2 * 1.8 < self.lin_sum.length_squared() {
-                    self.lin_sum = v;
+                    self.lin_sum = p;
                     break 'q false;
                 }
             }
-            self.lin_sum = v;
+            self.lin_sum = p;
             // The step's force and impulse: quiet unless they would raise the squared speed past the limit.
             (v + dv).length_squared() - v.length_squared() <= SLEEP_VEL2
         };
@@ -782,7 +785,7 @@ impl Props {
                 let drag = arch.damping.as_ref().map_or(Vec3::ZERO, |d| d.forces(mass, Vec3::from(arch.inertia), *body.rotation(), v, w, dt).0);
                 (v, w, ((g * arch.gravity * mass + drag) * dt + j) / mass)
             };
-            let action = sleep.update(v, w, dv, Sleep::pose(body));
+            let action = sleep.update(v, w, dv, j / mass, Vec3::ZERO, Sleep::pose(body));
             let r = *body.rotation();
             let pose = *body.position();
             let groups = match action {
@@ -1361,22 +1364,40 @@ mod tests {
         let pose = (Quat::IDENTITY, Vec3::ZERO);
         let mut s = Sleep::new(pose);
         for i in 0..14 {
-            assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, pose), SleepAction::None, "step {i}");
+            assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, pose), SleepAction::None, "step {i}");
         }
         // At the top of a bounce the next step's gravity alone (g · dt) passes the limit: not quiet, the count restarts.
         let fall = Vec3::new(0.0, -9.8 / 60.0, 0.0);
-        assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, fall, pose), SleepAction::None);
+        assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, fall, Vec3::ZERO, Vec3::ZERO, pose), SleepAction::None);
         assert_eq!(s.quiet, 0);
         // (Restart the 25-step stillness test too, so the quiet count alone freezes it.)
         s.long = 0;
         for i in 0..14 {
-            assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, pose), SleepAction::None, "step {i}");
+            assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, pose), SleepAction::None, "step {i}");
         }
-        assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, pose), SleepAction::Freeze);
+        assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, pose), SleepAction::Freeze);
         // Frozen: velocity and spin stay 0; a contact impulse of 0.08 m/s · mass wakes it at once.
-        assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, pose), SleepAction::None);
-        assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, Vec3::new(0.08, 0.0, 0.0), pose), SleepAction::Wake);
+        assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, pose), SleepAction::None);
+        assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, Vec3::new(0.08, 0.0, 0.0), Vec3::ZERO, Vec3::ZERO, pose), SleepAction::Wake);
         assert_eq!(s.state, 1);
+    }
+
+    #[test]
+    fn a_pending_push_counts_as_velocity_times_a_sixtieth() {
+        // The traffic wheels' push (+0xC0) enters the predicted velocity v + push / 60: a 0.3 m push is 0.005 m/s,
+        // |p|² = 2.5e-5, quiet; a 6 m push (0.1 m/s, |p|² 0.01 > 0.005) twice in a row passes the 1.8 sum: moving.
+        let pose = (Quat::IDENTITY, Vec3::ZERO);
+        let mut s = Sleep::new(pose);
+        s.update(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::new(0.0, 0.3, 0.0), pose);
+        assert_eq!(s.quiet, 1);
+        let push = Vec3::new(0.0, 6.0, 0.0);
+        s.update(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, push, pose);
+        s.update(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, push, pose);
+        assert_eq!(s.quiet, 0);
+        // The long test refuses an impulse alone that would raise |v|² past 10² · 0.005.
+        let s = Sleep::new(pose);
+        assert!(s.long_still(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, pose));
+        assert!(!s.long_still(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec3::new(0.8, 0.0, 0.0), pose));
     }
 
     #[test]
