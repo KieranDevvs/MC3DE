@@ -684,9 +684,9 @@ hold 16,972 `Line`, 54 `Circle` and 2,302 `Timer` triggers (every timer one in a
 index): kind 10 (vtable 0x6363B0; 12,766 shipped) the controlled ambient slot index + +0x18 (+0x18 = the count of
 scripted cars before this race's records, FUN_005A43E8 via race vt+0x98 FUN_003DEF78 when it is above 0, from
 FUN_0021A678; 0 for one race), 11 (0x636110), 12 (0x6364C8, 184), 16 (0x6363E8, 10,263; racer `index` mapped like
-`OpponentTriggered`, 999 when absent: the fire FUN_005A6C58 acts on that racer's path), 22 (0x636490, 2,436; the road
-FUN_00501818(index), +0x18 = (int)f2, +0x1C = f3; skipped in a network session: the fire FUN_005A6FE8 changes the
-road's traffic, FUN_005072A0 / FUN_00507328), 41 (FUN_005A6E18), 48 (0x636378) and 53 (0x636458). An event's
+`OpponentTriggered`, 999 when absent: the fire FUN_005A6C58 acts on that racer's path), 22 (0x636490, 2,436; the signal
+controller FUN_00501818(index) (graph +0x4C, 0x38 each), +0x18 = (int)f2, +0x1C = f3; skipped in a network session:
+the fire FUN_005A6FE8 forces the controller, see "Signal events"), 41 (FUN_005A6E18), 48 (0x636378) and 53 (0x636458). An event's
 methods: vt+0x0C fire, +0x10 tick(clock), +0x14 arm, +0x18 disarm, +0x24 activate(racer, add clock), +0x28
 prepare(state). For kind 10: arm FUN_005A6A98 runs the slot reset FUN_00230440 (the car placed again); disarm
 FUN_005A6B00 → FUN_00230498 takes a car in the world (+0xB9) out (FUN_00223DA0); activate FUN_005A6A60 keeps the
@@ -721,10 +721,22 @@ left + 1, and FUN_005A4570: every chosen event's vt+0x2C is 3 and its +0x00 is 4
 +0x45 is set, FUN_005A6480 (0x3D3600) sets `Randomness` 0 on a trigger with two or more kind-10 events whose record's
 vehicle name contains `va_cop` (vt+0x1C FUN_005A6B68).
 
+**Signal events (kind 22, traced 2026-12-07).** The fire FUN_005A6FE8: with the event's mode (+0x00) 0 and a
+controller whose +0x26 is not −1 (a group controller of 2..4 signals, as it stands before the reset) FUN_00507328,
+with mode 0 on a single controller or mode 1 FUN_005072A0, other modes nothing. Both reset the controller
+(FUN_005071B0: +0x10 = 1, timer −1000, green / amber +0x14 / +0x18 from +0x1C / +0x20, +0x08 = 0, +0x26 = 1 for 2..4
+signals else −1, every signal green, FUN_00507D58) and store the third float as the timer +0x0C, a negative one
+also setting the green time +0x14 to −1, which FUN_005073F8 treats as held. FUN_005072A0 sets +0x08 to f2 (an index),
++0x26 to 0 unless −1 (FUN_00506FE8; the update's single-approach branch runs for +0x26 < 1) and the signal at that
+index green, the others red (FUN_00507950). FUN_00507328 finds signal number f2 in the group list (+0x28; the count
+when absent) and sets +0x26 = 1 for positions 0..1, else 2, with the group update's green / red (FUN_00507790).
+The shipped events: 2,402 with mode 0 (f2 a signal number), 13 with mode 1, 21 with −1; f3 = −1 (held) in 2,359.
+The update's hold FUN_00507AF8 (objects of the controller's +0x30 list near it) is not modelled.
+
 Ported (`mc3::triggers`, 2026-12-07): the parse, the reset with the roll and the picks on the shared seed, the
 player's and the opponents' tests (each car's step since its previous test), the active list and the event timing;
-kind 10 removes, re-places and marks started the records' cars (`CityTraffic::ambient_action`). Not ported: the
-other kinds' effects, the lap re-prepare, the `va_cop` rule (DAT_00619B10 +0x45 not identified) and kind 10's
+kind 10 removes, re-places and starts the records' cars (`CityTraffic::ambient_action`); kind 22 forces the signal
+controllers (`CityTraffic::force_signal`). Not ported: kinds 11, 12, 16, 41, 48 and 53, the lap re-prepare, the `va_cop` rule (DAT_00619B10 +0x45 not identified) and kind 10's
 prepare with state 0 (car vt+0x88 and FUN_00223810, reached only on a lap re-prepare). In
 atl_ordered_easy_fourfifths_race01, 151 of the 184 records are in the world after the reset (one run).
 

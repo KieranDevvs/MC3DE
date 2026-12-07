@@ -409,8 +409,21 @@ struct Controller {
     green_ends: bool,
     /// +0x08: the current approach (single mode).
     current: usize,
-    /// +0x26: −1 one approach at a time (1 or 5 signals), else 1 / 2 (which group is green).
+    /// +0x26: below 1 one approach at a time (−1 unless 2..4 signals, FUN_00507000 / FUN_00507A18; 0 after a race's
+    /// forced approach, FUN_00506FE8), else 1 / 2 (which group is green).
     mode: i8,
+    /// +0x14 / +0x18: the run-time green and amber times (the reset copies +0x1C / +0x20); green −1 holds the
+    /// controller (FUN_005073F8 returns).
+    green: f32,
+    amber: f32,
+}
+
+impl Controller {
+    /// FUN_005071B0 without the signal writes: +0x10 = 1, timer −1000, the times copied, current 0, mode 1 for
+    /// 2..4 signals else −1.
+    fn reset(ctl: &mc3_assets::roadgraph::SignalController) -> Controller {
+        Controller { timer: -1000.0, green_ends: true, current: 0, mode: if (2..=4).contains(&ctl.signals.len()) { 1 } else { -1 }, green: ctl.green, amber: ctl.amber }
+    }
 }
 
 pub struct CityTraffic {
@@ -557,7 +570,7 @@ impl CityTraffic {
         let controllers = graph
             .controllers
             .iter()
-            .map(|c| Controller { timer: -1000.0, green_ends: true, current: 0, mode: if matches!(c.signals.len(), 1 | 5) { -1 } else { 1 } })
+            .map(Controller::reset)
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
@@ -694,8 +707,54 @@ impl CityTraffic {
                     }
                 }
             }
+            Action::Signal { controller, approach, time, mode } => self.force_signal(controller, approach, time, mode),
             Action::Other { .. } => {}
         }
+    }
+
+    /// Kind 22's fire FUN_005A6FE8 on controller `k`: with event mode 0 and a group controller (+0x26 ≠ −1)
+    /// FUN_00507328, else (mode 0 single, or mode 1) FUN_005072A0; other modes do nothing. Both reset the controller
+    /// (FUN_005071B0: every signal green, FUN_00507D58) and set the timer to `time`, a negative time also setting the
+    /// green time to −1 (held). FUN_005072A0: current = `approach` (an index), mode 0 when not −1 (FUN_00506FE8),
+    /// the signal at that index green and the others red (FUN_00507950, comparing signal numbers). FUN_00507328: the
+    /// position of signal number `approach` in the list (the count when absent) picks the group, mode 1 for
+    /// positions 0..1 else 2, set as FUN_00507790 (the group update's green / red).
+    pub fn force_signal(&mut self, k: usize, approach: i32, time: f32, mode: i32) {
+        use mc3_assets::roadgraph::signal_state::{GREEN, RED};
+        let Some(ctl) = self.graph.controllers.get(k) else { return };
+        let group = self.controllers[k].mode != -1;
+        if mode != 0 && mode != 1 {
+            return;
+        }
+        let mut c = Controller::reset(ctl);
+        let n = ctl.signals.len();
+        let sig: Vec<usize> = ctl.signals.iter().map(|&s| s as usize).collect();
+        for &s in &sig {
+            self.signal_state[s] = GREEN;
+        }
+        if mode == 0 && group {
+            let pos = sig.iter().position(|&s| s as i32 == approach).unwrap_or(n);
+            c.mode = if 1 < pos { 2 } else { 1 };
+            let in_first = |i: usize| if n == 2 { i == 0 } else { i < 2 };
+            for (i, &s) in sig.iter().enumerate() {
+                self.signal_state[s] = if in_first(i) == (c.mode == 1) { GREEN } else { RED };
+            }
+        } else {
+            c.current = approach.max(0) as usize;
+            if c.mode != -1 {
+                c.mode = 0;
+            }
+            let chosen = sig.get(c.current).copied();
+            for &s in &sig {
+                self.signal_state[s] = if Some(s) == chosen { GREEN } else { RED };
+            }
+        }
+        if time < 0.0 {
+            c.green = -1.0;
+        }
+        c.timer = time;
+        log::debug!("race: signal controller {k} forced to {approach} for {time:.1} s (mode {mode}, controller mode {})", c.mode);
+        self.controllers[k] = c;
     }
 
     /// The race records' cars in the world (for the logs and tests).
@@ -1038,23 +1097,23 @@ impl CityTraffic {
         use mc3_assets::roadgraph::signal_state::{AMBER, GREEN, RED, RED_HOLD};
         for (c, ctl) in self.controllers.iter_mut().zip(&self.graph.controllers) {
             c.timer -= dt;
-            if c.timer > 0.0 || ctl.green < 0.0 || ctl.signals.is_empty() {
+            if c.timer > 0.0 || c.green == -1.0 || ctl.signals.is_empty() {
                 continue;
             }
             let sig = |k: usize| ctl.signals[k] as usize;
             let n = ctl.signals.len();
-            if c.mode < 0 {
+            if c.mode < 1 {
                 if c.green_ends {
                     for k in 0..n {
                         self.signal_state[sig(k)] = if k == c.current { AMBER } else { RED_HOLD };
                     }
-                    c.timer = ctl.amber;
+                    c.timer = c.amber;
                 } else {
                     c.current = (c.current + 1) % n;
                     for k in 0..n {
                         self.signal_state[sig(k)] = if k == c.current { GREEN } else { RED };
                     }
-                    c.timer = ctl.green;
+                    c.timer = c.green;
                 }
             } else {
                 // Groups: signals 0 and 1 against the rest (2 signals: 0 against 1); mode 1 = the first group green.
@@ -1064,13 +1123,13 @@ impl CityTraffic {
                     for k in 0..n {
                         self.signal_state[sig(k)] = if in_first(k) == first_green { AMBER } else { RED_HOLD };
                     }
-                    c.timer = ctl.amber;
+                    c.timer = c.amber;
                 } else {
                     c.mode = if first_green { 2 } else { 1 };
                     for k in 0..n {
                         self.signal_state[sig(k)] = if in_first(k) == !first_green { GREEN } else { RED };
                     }
-                    c.timer = ctl.green;
+                    c.timer = c.green;
                 }
             }
             c.green_ends = !c.green_ends;
@@ -2027,6 +2086,29 @@ va_odessey_sh	5	1").unwrap();
         let skel = "NumBones 3\nbone0 vroot {\n\toffset 0 1 0\n\tbone1 wheels {\n\t\toffset 0 0 0\n\t\tbone2 whl_l0 {\n\t\t\toffset -0.9 0.5 -5.2\n\t\t}\n\t}\n}\n";
         assert_eq!(bone_offset(skel, "whl_l0"), Some(Vec3::new(-0.9, 1.5, -5.2)));
         assert_eq!(bone_offset(skel, "whl_0"), None);
+    }
+
+    #[test]
+    fn a_forced_signal_holds_its_group_green() {
+        use mc3_assets::roadgraph::signal_state::{GREEN, RED};
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
+        let Ok(Some(mut t)) = CityTraffic::load(&root.join("assets"), &root.join("engine"), "atlanta", "midnight") else { panic!("no atlanta traffic") };
+        // A group controller (2..4 signals) forced to its third signal (position 2 → mode 2) and held (time −1).
+        let k = t.graph.controllers.iter().position(|c| c.signals.len() == 4).expect("a 4-signal controller");
+        let sig = t.graph.controllers[k].signals.clone();
+        t.force_signal(k, sig[2] as i32, -1.0, 0);
+        let states = |t: &CityTraffic| sig.iter().map(|&s| t.signal_state[s as usize]).collect::<Vec<_>>();
+        assert_eq!(states(&t), vec![RED, RED, GREEN, GREEN]);
+        for _ in 0..600 {
+            t.update_signals(STEP);
+        }
+        assert_eq!(states(&t), vec![RED, RED, GREEN, GREEN], "held");
+        // Mode 1 (single): the index's signal green, held; a number that is no index leaves every signal red.
+        t.force_signal(k, 1, 5.0, 1);
+        assert_eq!(states(&t), vec![RED, GREEN, RED, RED]);
+        assert_eq!(t.controllers[k].mode, 0);
+        t.force_signal(k, 250, -1.0, 1);
+        assert_eq!(states(&t), vec![RED; 4]);
     }
 
     #[test]

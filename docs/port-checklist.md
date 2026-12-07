@@ -766,8 +766,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       the lane-change decision (FUN_0021D268) is not run on it. The two registration integers pick the vehicle from the
       density list's `Large` / `Small` ranges (FUN_0021B1C8, `traffic::registered_vehicle`, 2026-12-07; interim: the
       draws are taken when the engine adds the records, after the pool cars' constructor draws, where the game draws
-      during the race parse); `OnFire` has no effect beyond staying still. The steer index +0x150 is ported with the traffic car pose (AI-02). Not ported, of the triggers: the other event kinds
-      (11, 12, 16, 22, 41, 48, 53), the lap re-prepare and the `va_cop` rule (DAT_00619B10 +0x45 not identified).
+      during the race parse); `OnFire` has no effect beyond staying still. The steer index +0x150 is ported with the traffic car pose (AI-02). Kind 22 (the signal controllers) is ported (2026-12-07, race.md "Signal events"). Not ported, of the
+      triggers: the event kinds (11, 12, 16, 41, 48, 53), the lap re-prepare and the `va_cop` rule (DAT_00619B10 +0x45 not identified).
 - [ ] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct
       call site in the executable (it is reached through a virtual call not found statically), so the port runs it
       once per 60 Hz physics step while driving, after the car's events; the PS2 calls it once per game frame at an

@@ -31,6 +31,10 @@ pub enum Action {
     /// with the fire's float (kept by the event at +0x1C and by the slot at +0x28): the triggering car's speed
     /// (vehicle +0x14 → +4 → +0xB0, the Line / Circle tests' $f12), 0 for the reset's timer triggers.
     Start(usize, Racer, f32),
+    /// Kind 22's fire (FUN_005A6FE8; skipped in a network session): signal controller `controller` (event +0x14,
+    /// FUN_00501818) is forced to approach `approach` ((int) of the second float, +0x18) for `time` (the third float,
+    /// +0x1C; negative holds it); `mode` is the event's +0x00 (`CityTraffic::force_signal`).
+    Signal { controller: usize, approach: i32, time: f32, mode: i32 },
     /// Another kind's fire (not ported; race.md lists them).
     Other { kind: i32, index: i32 },
 }
@@ -250,6 +254,7 @@ fn run(s: &mut Slot, now: f32, out: &mut Vec<Action>) {
                     e.done = true;
                     out.push(match e.def.kind {
                         10 => Action::Start(e.def.index as usize, s.by, s.value),
+                        22 => Action::Signal { controller: e.def.index as usize, approach: e.def.f2 as i32, time: e.def.f3, mode: e.def.mode },
                         kind => Action::Other { kind, index: e.def.index },
                     });
                 }
