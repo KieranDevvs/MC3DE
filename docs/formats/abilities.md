@@ -223,7 +223,7 @@ the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle,
   trailer (traffic argument 6, not in the ring) gets the same velocity and impulse. Then the camera shake
   FUN_005145E8(ShakeTime, ShakeScale), FUN_0057AFB0(player body, −PlayerAccel · its z row) (an acceleration),
   with `AgroFeedback` for a local human player the rumble (FUN_0045AB80 255 on a force-feedback wheel, else the
-  vibration object's vt+0x24(3)), and the statistic `gAGH` (the recorder DAT_00619DF8, not ported). With
+  vibration object's vt+0x24(3)), and the statistic `gAGH` (the recorder DAT_00619DF8; ported, `stats`). With
   `ImpactAffectsPlayer` clear the callback then gives every contact of the pair a fixed zero impulse
   (FUN_004A3AC8(pair, 1): +0x50 = 1, +0x54.. = DAT_006BBC20 = 0), so the player drives through the struck body.
   Ported (`Gauge::strike_push`, main.rs; the suppression in `props::ContactHooks`): for dynamic bodies (props once

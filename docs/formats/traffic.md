@@ -622,7 +622,8 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
 - **Contact callback (instance vt+0x54 FUN_00227FC8, per contact pair after the solve).** An 18-wheeler (category
   6) scales the pair's impulses by 0.45 against a type-11 object. With the damage byte +0x157 not negative: against
   a player car (type 8, owner +0x5E clear) in Agro's active state (player +0x11C = 1, +0x118 = 3) the strike flag is
-  set (and with +0x157 = 0, after FUN_00513718, the statistic `gHTR` is recorded: FUN_004BF040 with the key at 0x640708); against another traffic
+  set; against any local player car (type 8, +0x5E clear) with +0x157 = 0, Agro or not, FUN_00513718 passing, the
+  statistic `gHTR` is recorded (FUN_004BF040 with the key at 0x640708, mode 0, 1; ported, `stats`); against another traffic
   car (type 6) whose damage byte is negative (an Agro'd car) the "knock parts" flag. A static car returns unless
   struck by Agro, which first makes it physical (FUN_0021DC08: level state 2 → FUN_00229C78). Upside down (up.y < 0)
   FUN_00228730. j = |the pair's summed impulse| (FUN_004A3B30): past 10000 N·s 25 body chunks (FUN_001BF9F8, particles.md "Body chunks"; ported) and the

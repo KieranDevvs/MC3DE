@@ -2209,6 +2209,12 @@ impl CityTraffic {
         self.cars.get(slot).is_some_and(|c| c.active && c.damage < 0x80)
     }
 
+    /// Whether the car in `slot` is undamaged (+0x157 == 0): FUN_00227FC8 counts the statistic `gHTR` for a local
+    /// player's contact with such a car (0x228110).
+    pub fn untouched(&self, slot: usize) -> bool {
+        self.cars.get(slot).is_some_and(|c| c.active && c.damage == 0)
+    }
+
     /// The bursts the struck cars threw this tick (FUN_00228758), for the body chunks.
     pub fn take_bursts(&mut self) -> Vec<Burst> {
         std::mem::take(&mut self.bursts)

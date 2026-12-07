@@ -1701,8 +1701,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (FUN_003F6D60 / FUN_003F6C10 → FUN_003F65B8 / FUN_003F68F8, `checkpoint.mediator` / `hookmen.mediator`) sets its
       +0x3C dynamic scale and the AI cars' upgrades; FUN_003F6418's fail-safe fade; opponent-ai.md "Difficulty
       presets") (from V-06: Agro's `gAGH` hit statistic through the recorder
-      DAT_00619DF8; from GU-80: the traffic contact callback's `gHTR` statistic, FUN_004BF040 key 0x640708, for an
-      Agro strike on an undamaged car; autocross slots from the career's slot records FUN_004CD2B0 (the
+      DAT_00619DF8; from GU-80: the traffic contact callback's `gHTR` statistic, FUN_004BF040 key 0x640708, for a
+      local player's contact with an undamaged car; autocross slots from the career's slot records FUN_004CD2B0 (the
       port uses the arcade session's: car −1, skill flag clear; GU-67)
       (2026-12-07: the ability-lock bits car +0x14C are traced and ported, `vehicle::locks` / `Car::locks`: set once
       at car set-up by FUN_002DF9A0 / FUN_002DFAE0; the shipped rules unlock all five at `CO_MIN 1`, which a fresh
@@ -1712,7 +1712,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       generic-rule and task registries, `IsUnlocked` and its condition tests over a fresh profile, and FUN_002DF9A0's
       player / AI branches from it (`career::player_locks` / `ai_locks`); progress.md; task conditions GU-83; also
       ported: the cruise time-of-day / weather advance, `career::Conditions`, the prize money, `career::Rewards`, and
-      Next Race's availability FUN_004D43B0, `career::race_available`, over a fresh profile)
+      Next Race's availability FUN_004D43B0, `career::race_available`, over a fresh profile; the statistics recorder DAT_00619DF8, `stats`, with `gAGH` and `gHTR` recorded)
 - [ ] X-14 Garage/customisation logic and pricing
 - [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted) (started 2026-12-06: the packs are loaded in place
       and fixed up by FUN_0020B840 / FUN_0020B860, the player's code at about 0x205000..0x214000; object model in

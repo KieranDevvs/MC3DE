@@ -647,7 +647,7 @@ instance). All 2,340 part entries over the 36 libraries have offset 0 and name t
 models are in the parent's frame. In the post-solve
 callback FUN_003889D0, while the instance is active (FUN_004E0098 finds its record):
 - when the other object is a car (vt+0x0C 8) owned by a local player (+0x5E clear) and FUN_00513718 passes, the
-  statistics `gHPR` and `nHPR` are recorded (DAT_00619DF8 vt+0x24; the recorder is not ported);
+  statistics `gHPR` and `nHPR` are recorded (DAT_00619DF8 vt+0x24; the recorder is ported, `stats`, these two records are not yet);
 - with parts (+0x2E ≠ 0): the list's summed impulse on the prop (FUN_004A3B30) and its torque about the body's
   centre of mass (FUN_004DEC28) go to the body's linear / angular impulse (FUN_0057AC80 / FUN_0057AF60) and are
   applied at once (FUN_00579418: momentum += impulse, velocity = momentum / mass, the spin likewise); the impulse

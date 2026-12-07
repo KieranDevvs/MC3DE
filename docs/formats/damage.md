@@ -98,7 +98,11 @@ game modes 3..5 (or when FUN_004BEC38 matches 0x6387BF), `o` keys only online, a
 (bits 3..5): 0 adds (FUN_004BF228), 1 keeps the smaller and 2 the larger (FUN_004BF188; a key missing from the
 table at DAT_00619E00 +0xC +0xAC8, FUN_001A7E20, is simply stored), 3 replaces and 4 stores only a missing key
 (FUN_004BF1E8). The wreck records use mode 0 with the integer value 1, so they count wrecks. The two-wheel distance (`gm2W` / `nm2W`,
-vehicle-arcade.md) uses the same recorder. The port keeps no statistics yet (X-13 / S-01). The per-frame FUN_002D4E40 applies a pending forced wreck (+0x45: a result with
+vehicle-arcade.md) uses the same recorder. The recorder is ported (`stats::Stats`: the sorted table, the
+key packing, the filters for an offline single-player session and the five modes); FUN_00513718 is true offline. It
+records `gAGH` (Agro's strike push, 0x2C52B8) and `gHTR` (a player contact with an undamaged traffic car, 0x228150);
+the other record sites (wrecks, wipeouts, hops, nitro, burnouts, slipstream, prop hits, two-wheel distance and the
+float stats) are recorded once their results are read by the career (X-13). The per-frame FUN_002D4E40 applies a pending forced wreck (+0x45: a result with
 +8 / +9 set), counts +0x1C and the delay +0x2C down by the real frame time (DAT_00618E54) and, when the delay runs out,
 clears +0x46; it then runs the window check FUN_002C7648. What the modes do (FUN_002DDBD8, after the controller's inputs; vehicle-arcade.md
 "Inputs traced later"): mode 2 (wreck) forces brake +0x74 = 1, throttle +0x70 = 0, handbrake +0x78 = 0 and steer

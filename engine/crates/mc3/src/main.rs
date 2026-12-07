@@ -55,6 +55,7 @@ mod chunks;
 mod debris;
 mod settings;
 mod spline;
+mod stats;
 mod strings;
 mod controlmap;
 mod engine_sound;
@@ -834,6 +835,8 @@ struct Game {
     /// A frenzy race's state (type 18, `frenzy`).
     /// The career's name tables, unlocker and profile (a fresh one: the port keeps no career save yet).
     career: Option<(career::Tables, career::Unlocker, career::Profile)>,
+    /// The statistics recorder DAT_00619DF8 (offline single-player).
+    stats: stats::Stats,
     frenzy: Option<frenzy::Frenzy>,
     /// An autocross race's state (type 21, `autocross`).
     autocross: Option<autocross::Autocross>,
@@ -1065,6 +1068,7 @@ impl Game {
             race_trains: Vec::new(),
             trigger_prev: Vec::new(),
             career: None,
+            stats: stats::Stats::new(),
             frenzy: None,
             autocross: None,
             pre_race_audio: None,
@@ -3522,6 +3526,10 @@ impl Game {
                 // static car physical first (FUN_0021DC08).
                 let agro = self.ability.as_ref().is_some_and(|g| g.agro_active());
                 for (slot, j, is_player, point) in b.contacts(world, Some(car.chassis)) {
+                    // A local player touching an undamaged car: the statistic gHTR (0x228110; offline, FUN_00513718).
+                    if is_player && t.untouched(slot) {
+                        self.stats.count("gHTR");
+                    }
                     // A strike needs the car's damage byte not negative (FUN_00227FC8).
                     let agro = agro && is_player && t.strikable(slot);
                     if agro
@@ -3605,6 +3613,8 @@ impl Game {
                         if p.player_accel != Vec3::ZERO {
                             world.physics.bodies[car.chassis].add_force(p.player_accel * player_mass, true);
                         }
+                        // The statistic gAGH (0x2C52B8; offline, FUN_00513718).
+                        self.stats.count("gAGH");
                         log::info!("agro: pushed a body ({:.1} m/s)", p.velocity.length());
                     }
                     let what = if self.props.as_ref().is_some_and(|p| p.contains(h)) || self.race_props.as_ref().is_some_and(|p| p.contains(h)) {
