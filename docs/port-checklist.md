@@ -751,7 +751,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       tune, model, own projection and depth clear are traced (hud.md "3D arrow", 2026-12-07). Interim: the model is
       drawn with the engine's material shading for its `hud_arrowcolor` texture; the game lights it through the
       immediate renderer (light 1 type 3 = `Light1Diffuse` along `Light1Dir`, `AmbientLight`, the constant colour
-      FUN_0052F890(ambient × 255, alpha 0x80)), whose lighting sum and clamp in program 20 are not traced. The glow
+      FUN_0052F890(ambient × 255, alpha 0x80)). Narrowed 2026-12-07: FUN_0052E998 uploads each light's negated
+      direction into VU mem 24..26 and its colour (+0x10) to mem 28 + index, and FUN_0052F890 writes its colour / 255
+      to mem 31, the ambient slot of the `lighting dir` sum (vu1.md) — so the arrow's ambient is `AmbientLight` =
+      (1, 1, 1) and, if the `.mod` packets' program clamps the sum at 1 as programs 6..17 do, it is lit at exactly 1
+      everywhere, which is the port's unlit texture × vertex colour 1; which program the `.mod` DMA chains call
+      (their builder after the parser FUN_001EEC00) and its clamp / material multiplier are not traced. The glow
       quad is settled (2026-12-07): `hud_glow` is on no part of the disc (no `texture/hud_glow.tex` in ASSETS.DAT, no
       texture object of that name in any extracted pack), so FUN_00521ED0 returns the missing sentinel DAT_006F4864
       and FUN_0029C2D0 skips the quad, as the port does. The arrow is drawn whenever the
