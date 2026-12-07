@@ -367,9 +367,21 @@ The only glow records with the cone bit (+0xA7 & 8) are the prop lights'. Per vi
 FUN_0038C520(manager, 1) walks the light-grid cells in a spiral out from the camera's cell (FUN_00257C10), as far as
 the largest type draw distance (+0x303C), testing each cell's sphere (centre, radius 40 · 1.4142 / 2, or 40 · 1.4142
 for the 3 × 3 around the camera) against the frustum (FUN_0039C5C0), the draw distance of the cell list's first prop
-and the occluders (FUN_0039E8E0). FUN_0038CB68 then collects the cell's props, up to 0x200 per view:
+and the occluders (FUN_0039E8E0). The manager is part of the props library (root +8, fixup FUN_0038F3A8, which sets
+DAT_006237B0), so its cell lists come pre-built: head array +0x28 (one pointer per light-grid cell, city manager
++0x268 of them), each instance linked prev +0x00 / next +0x04 with its cell at +0x0A, and the walk radius +0x303C
+stored (Atlanta midnight clear 1887.6, San Diego dusk clear 800). The insert FUN_0038D0A8 (also run when a prop moves,
+vt+0x54) puts a prop whose radius (type vt+0x1C) exceeds half a cell into cell 0 at the head, and any other into the
+cell of its origin, before the first prop whose draw distance is not above its own; every Atlanta midnight clear prop
+is in exactly one list, sorted that way. Cell 0 is collected first with cell depth 0 and never walked; the spiral runs
+4n² + 1 steps, n = (int)((+0x303C (halved in split screen) + 20) / 40 + 0.5), from the camera's cell (FUN_00257C10:
+⌊x / 40⌋ − origin), z first, the arms growing by one each half turn; a walked cell must have index > 0 (FUN_0038D2E8:
+−1 outside the grid) and a list, its sphere is the cell centre (FUN_00257D20: ((col + origin) · 40 + 20, 0, …)) with
+radius 40 · 1.4142 / 2 (40 · 1.4142 within one cell of the camera's), and its depth is max(0, |view depth| − 40).
+FUN_0038CB68(cell depth, list) then collects the list's props in order while fewer than 0x200 are collected:
 
-- the instance's +8 bit 7 must be set;
+- the instance's +8 bit 7 must be set (FUN_0038D604 sets it when the prop enters the level);
+- a prop whose draw distance D (below) is at most the cell depth − its radius is skipped;
 - d = max(0, |view depth of the sphere centre| − radius), the sphere being the type's centre +0xA4 through the
   instance's matrix (FUN_0038EDE0, row vectors) and radius +0xA0; D = type +0x9C (the template loader
   FUN_00395410 sets it to radius · 25 clamped to 100..800) × DAT_00617F58 (1.0), halved with more than one local

@@ -213,15 +213,46 @@ fn euler_rows(a: Vec3) -> [Vec3; 3] {
 /// class lists (count +0x10 + 4k, pointer array +0x84 + 4k) of placed instances, each pointing to its prop type
 /// at +0x0C. Only the pre-built lights are read.
 pub fn library_lights(data: &[u8]) -> Result<Vec<PlacedLight>> {
-    Ok(library_lit_props(data)?.into_iter().flat_map(|p| p.lights).collect())
+    Ok(library(data)?.props.into_iter().flat_map(|p| p.lights).collect())
 }
 
-/// The library's lit props (see `library_lights`), with their placement, sphere and draw distance.
-pub fn library_lit_props(data: &[u8]) -> Result<Vec<LitProp>> {
+/// A props library with the prop manager it carries (root +8, fixup FUN_0038F3A8, which also sets DAT_006237B0):
+/// every placed prop, the manager's light-grid cell lists (head array +0x28, one per cell; each instance links
+/// prev +0x00 / next +0x04 and keeps its cell at +0x0A; the lists are sorted by draw distance, largest first, by the
+/// insert FUN_0038D0A8, and cell 0 holds the props whose radius exceeds half a cell) and the walk radius +0x303C
+/// (the largest type draw distance, kept by the template loader).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Library {
+    pub props: Vec<LitProp>,
+    /// Per cell, the indices into `props` in list order.
+    pub cells: Vec<Vec<usize>>,
+    pub walk_radius: f32,
+}
+
+/// The class's world matrix (vt+0x24): classes 1 / 2 / 15 / 16 FUN_003977C0 (Euler angles +0x20, position +0x14);
+/// 5 / 19 / 20 FUN_005C4300 and 9 / 10 / 11 / 23 / 24 0x5C32C0 (a 4 × 3 matrix inline at +0x30); class 0
+/// FUN_00391A70 (from its lights).
+fn placement(img: &Image, class: usize, inst: usize) -> Result<Option<Placement>> {
+    Ok(Some(match class {
+        0 => Placement::FirstLight,
+        1 | 2 | 15 | 16 => {
+            let [x, y, z] = euler_rows(img.vec3(inst + 0x20)?);
+            Placement::Fixed([x, y, z, img.vec3(inst + 0x14)?])
+        }
+        5 | 9 | 10 | 11 | 19 | 20 | 23 | 24 => Placement::Fixed([img.vec3(inst + 0x30)?, img.vec3(inst + 0x3C)?, img.vec3(inst + 0x48)?, img.vec3(inst + 0x54)?]),
+        _ => return Ok(None),
+    }))
+}
+
+/// Reads a props library (see `Library`).
+pub fn library(data: &[u8]) -> Result<Library> {
     let base = u32::from_le_bytes(data.get(..4).context("pack too short")?.try_into().unwrap());
     let img = Image { data, base };
     let root = 0x80;
     let mut props = Vec::new();
+    // Instance address → prop index, for the cell lists.
+    let mut index = std::collections::HashMap::new();
+    let mut max_cell = -1i32;
     for class in 0..29 {
         let count = img.u32(root + 0x10 + 4 * class)? as i32;
         let array = img.u32(root + 0x84 + 4 * class)?;
@@ -230,43 +261,41 @@ pub fn library_lit_props(data: &[u8]) -> Result<Vec<LitProp>> {
         }
         let array = img.at(array)?;
         for i in 0..count as usize {
-            let inst = img.at(img.u32(array + 4 * i)?)?;
+            let addr = img.u32(array + 4 * i)?;
+            let inst = img.at(addr)?;
             let ty = img.u32(inst + 0x0C)?;
             if ty == 0 {
                 continue;
             }
-            let n = img.byte(img.at(ty)? + 0x97)? as i8;
-            if n <= 0 {
-                continue;
-            }
-            let Some(off) = light_array_offset(class) else { bail!("lit prop in class {class} without a known light array") };
-            let records = img.u32(inst + off)?;
-            if records == 0 {
-                continue;
-            }
-            let records = img.at(records)?;
-            let mut lights = Vec::new();
-            for j in 0..n as usize {
-                let rec = records + j * 0x24;
-                let def = light_def(&img, img.at(img.u32(rec + 0x1C)?)?)?;
-                lights.push(PlacedLight {
-                    position: img.vec3(rec)?,
-                    direction: img.vec3(rec + 0x10)?,
-                    cell: img.u32(rec + 0x20)? as u16 as i16,
-                    flags: img.byte(rec + 0x22)?,
-                    def,
-                });
-            }
-            let placement = match class {
-                0 => Placement::FirstLight,
-                2 | 16 => {
-                    let [x, y, z] = euler_rows(img.vec3(inst + 0x20)?);
-                    Placement::Fixed([x, y, z, img.vec3(inst + 0x14)?])
-                }
-                9 | 10 | 20 | 23 | 24 => Placement::Fixed([img.vec3(inst + 0x30)?, img.vec3(inst + 0x3C)?, img.vec3(inst + 0x48)?, img.vec3(inst + 0x54)?]),
-                _ => bail!("lit prop in class {class} without a known matrix"),
-            };
             let t = img.at(ty)?;
+            let n = img.byte(t + 0x97)? as i8;
+            let mut lights = Vec::new();
+            if 0 < n {
+                let Some(off) = light_array_offset(class) else { bail!("lit prop in class {class} without a known light array") };
+                let records = img.u32(inst + off)?;
+                if records != 0 {
+                    let records = img.at(records)?;
+                    for j in 0..n as usize {
+                        let rec = records + j * 0x24;
+                        let def = light_def(&img, img.at(img.u32(rec + 0x1C)?)?)?;
+                        lights.push(PlacedLight {
+                            position: img.vec3(rec)?,
+                            direction: img.vec3(rec + 0x10)?,
+                            cell: img.u32(rec + 0x20)? as u16 as i16,
+                            flags: img.byte(rec + 0x22)?,
+                            def,
+                        });
+                    }
+                }
+            }
+            let Some(placement) = placement(&img, class, inst)? else {
+                if lights.is_empty() {
+                    continue;
+                }
+                bail!("lit prop in class {class} without a known matrix")
+            };
+            max_cell = max_cell.max(i32::from(i16::from_le_bytes([img.byte(inst + 0x0A)?, img.byte(inst + 0x0B)?])));
+            index.insert(addr, props.len());
             props.push(LitProp {
                 placement,
                 centre: img.vec3(t + 0xA4)?,
@@ -277,7 +306,31 @@ pub fn library_lit_props(data: &[u8]) -> Result<Vec<LitProp>> {
             });
         }
     }
-    Ok(props)
+    let mut cells = Vec::new();
+    let mut walk_radius = 0.0;
+    let manager = img.u32(root + 8)?;
+    if manager != 0 && 0 <= max_cell {
+        let m = img.at(manager)?;
+        walk_radius = img.f32(m + 0x303C)?;
+        let heads = img.u32(m + 0x28)?;
+        if heads != 0 {
+            let heads = img.at(heads)?;
+            for c in 0..=max_cell as usize {
+                let mut list = Vec::new();
+                let mut p = img.u32(heads + 4 * c)?;
+                while p != 0 {
+                    let Some(&k) = index.get(&p) else { break };
+                    if list.len() > props.len() {
+                        bail!("cell {c}: the list loops");
+                    }
+                    list.push(k);
+                    p = img.u32(img.at(p)? + 4)?;
+                }
+                cells.push(list);
+            }
+        }
+    }
+    Ok(Library { props, cells, walk_radius })
 }
 
 #[cfg(test)]
@@ -330,6 +383,26 @@ mod tests {
         assert_eq!(l.len(), 1);
         assert_eq!((l[0].position.x, l[0].position.y, l[0].cell, l[0].flags), (-643.5, 10.0, 225, 5));
         assert_eq!(l[0].def.intensity, 2.0);
+    }
+
+    /// Against the extracted data when present: the manager's cell lists hold every prop once, sorted by draw
+    /// distance, largest first (FUN_0038D0A8's insert; cell 0 is filled at the head unsorted).
+    #[test]
+    fn library_cell_lists_are_sorted() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/prop");
+        let Ok(d) = crate::overlay::read(dir.join("atlanta_midnight_clear_props.pck")) else { return };
+        let lib = library(&d).unwrap();
+        assert!(1000.0 < lib.walk_radius);
+        let mut seen = vec![0; lib.props.len()];
+        for (c, list) in lib.cells.iter().enumerate() {
+            for &k in list {
+                seen[k] += 1;
+            }
+            if c != 0 {
+                assert!(list.windows(2).all(|w| lib.props[w[1]].draw_distance <= lib.props[w[0]].draw_distance), "cell {c}");
+            }
+        }
+        assert!(seen.iter().all(|&n| n == 1), "{} props in no list or twice", seen.iter().filter(|&&n| n != 1).count());
     }
 
     /// Against the extracted data when present (`out/assets`, git-ignored): every library reads without error.

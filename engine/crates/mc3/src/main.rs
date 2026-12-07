@@ -1785,12 +1785,13 @@ impl Game {
         let stem = format!("{city}_{time}_{weather}");
         let lit = mc3_assets::overlay::read(assets.join("resources").join("prop").join(format!("{stem}_props.pck")))
             .ok()
-            .and_then(|b| mc3_assets::prop::library_lit_props(&b).map_err(|e| log::warn!("{stem} props: {e:#}")).ok());
-        self.light_grid = lit.as_ref().map(|props| lightrig::LightGrid::new(props.iter().flat_map(|p| p.lights.iter().copied()).collect()));
+            .and_then(|b| mc3_assets::prop::library(&b).map_err(|e| log::warn!("{stem} props: {e:#}")).ok());
+        self.light_grid = lit.as_ref().map(|lib| lightrig::LightGrid::new(lib.props.iter().flat_map(|p| p.lights.iter().copied()).collect()));
         let glow_par = Tune::load(assets.join("tune").join(format!("{stem}.parfileio")))
             .ok()
             .map(|par| propglow::Params { flare_size: par.f32("flare_size", 1.0), glow_size: par.f32("light_glow_size", 1.0) });
-        self.prop_glows = lit.zip(glow_par).map(|(props, par)| (propglow::PropGlows { props }, par));
+        let grid = propglow::Grid::of_city(city);
+        self.prop_glows = lit.zip(glow_par).zip(grid).map(|((lib, par), grid)| (propglow::PropGlows { lib, grid }, par));
         self.rig_params = Tune::load(assets.join("tune").join(format!("{stem}.parfileio"))).ok().map(|par| {
             (
                 lightrig::RigParams {
