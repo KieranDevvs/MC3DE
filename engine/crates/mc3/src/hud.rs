@@ -2055,6 +2055,8 @@ pub struct Hud {
     zone_bar: Option<ZoneBar>,
     /// Spread the frame over the whole window instead of keeping its 4:3 proportions (`hud_aspect` "stretch").
     pub stretch: bool,
+    /// The player and viewport this HUD belongs to.
+    pub slot: Slot,
 }
 
 /// Where the 512 x 448 HUD frame goes in a `width` x `height` window: (x, y, w, h). Stretched it fills the window
@@ -2088,7 +2090,7 @@ impl Hud {
         let nitro_bar = NitroBar::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("nitro bar: {e:#}")).ok();
         let turbo_bar = TurboBar::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("slipstream bar: {e:#}")).ok();
         let zone_bar = ZoneBar::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("zone bar: {e:#}")).ok();
-        Hud { speedometer, tachometer, gear, local_map, race_text, mirror, splashes, classes, damage_ring, nitro_bar, turbo_bar, zone_bar, stretch: false }
+        Hud { speedometer, tachometer, gear, local_map, race_text, mirror, splashes, classes, damage_ring, nitro_bar, turbo_bar, zone_bar, stretch: false, slot }
     }
 
     /// Sprites for a `width` x `height` window, in the HUD manager's per-frame draw order (each element's vt+0x30,

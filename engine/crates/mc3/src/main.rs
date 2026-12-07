@@ -3947,7 +3947,17 @@ fn load_hud(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgp
 
 /// HUD sprites for the current car: speed (car +0xB0, m/s) and the transmission's High design speed.
 fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, mirror_option: u8) -> Vec<mc3_render::ui::Sprite> {
-    let (Some(w), Some(c)) = (&game.world, &game.car) else { return Vec::new() };
+    let Some(w) = &game.world else { return Vec::new() };
+    // The HUD's player (M-01): slot 0 is the player's car and race record; slot k is local player k + 1, a racer
+    // in `opponents` (its place is its entry in `places`, after the player's).
+    let player = hud.slot.slot as usize;
+    let (c, own_progress, place) = if player == 0 {
+        let Some(c) = &game.car else { return Vec::new() };
+        (c, game.race.as_ref().map(|(p, _)| p), game.places.first().copied().unwrap_or(1))
+    } else {
+        let Some((i, o)) = game.opponents.iter().enumerate().find(|(_, o)| o.local == Some(player)) else { return Vec::new() };
+        (&o.car, game.race.as_ref().map(|_| &o.progress), game.places.get(i + 1).copied().unwrap_or(1))
+    };
     let body = &w.physics.bodies[c.chassis];
     let p = body.translation();
     // FUN_002868C8 normalises the car's forward row in the XZ plane.
@@ -3962,6 +3972,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, mirror_opti
     input.opponents = game
         .opponents
         .iter()
+        .filter(|o| o.local.is_none())
         .filter_map(|o| {
             let pursuit = o.cop_ai.as_ref().is_some_and(|a| (4..=7).contains(&a.state) && a.target.is_some());
             if o.cop && !pursuit {
@@ -3972,7 +3983,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, mirror_opti
             Some(((q.x, q.z), (z.x, z.z), o.cop))
         })
         .collect();
-    input.checkpoints = game.race.as_ref().map(|(p, _)| hud::MapCheckpoints {
+    input.checkpoints = own_progress.map(|p| hud::MapCheckpoints {
         race_type: p.race_type,
         positions: p.checkpoints.iter().map(|c| (c.position.x, c.position.z)).collect(),
         different: p.different.clone(),
@@ -3981,7 +3992,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, mirror_opti
         passed: p.passed_bits(),
         finished: p.racer.finished.is_some(),
     });
-    input.race_times = game.race.as_ref().map(|(p, clock)| hud::RaceTimes {
+    input.race_times = own_progress.zip(game.race.as_ref().map(|(_, c)| c)).map(|(p, clock)| hud::RaceTimes {
         race_type: p.race_type,
         timed: p.timed,
         time_left: p.racer.time_left,
@@ -3989,7 +4000,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, mirror_opti
         step: clock.step,
         clock: clock.time,
         finished: p.racer.finished,
-        place: game.places.first().copied().unwrap_or(1),
+        place,
         // FUN_003D8A88 counts no class 9 (`copcar`) cars.
         racers: 1 + game.opponents.iter().filter(|o| o.class != Some(9)).count() as i32,
         laps: p.laps,
@@ -4000,7 +4011,10 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, mirror_opti
         autocross: game.autocross.as_ref().map(|a| hud::AutocrossTimes { target: a.target, personal_best: a.personal_best, delta: a.delta }),
         labels: ["TARGET TIME", "PERSONAL BEST", "LAP TIMES"].map(|id| game.strings.get(id).to_owned()),
     });
-    input.splashes = game.splashes.clone();
+    // The splashes are the player's (the other players' splash managers are not ported, M-01).
+    if player == 0 {
+        input.splashes = game.splashes.clone();
+    }
     // FUN_002721E8's gate. States 7 / 9 clear the splash draw flag in modes 1 / 2 and race types 10, 11, 15, else
     // set it; the port's session is single-player (DAT_00619B00 = 1, as the autocross best and the pause take it),
     // so they hide the splashes too. Pause state 3 / 6's extra paths (the music channel, the global map) are not
@@ -4052,7 +4066,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, mirror_opti
     }
     input.turbo = turbo_hud(c);
     input.hud_color = game.hud_color;
-    if let Some(g) = &game.ability {
+    if let Some(g) = game.ability.as_ref().filter(|_| player == 0) {
         input.ability = hud::AbilityHud { index: g.kind as i32, state: g.state, shown: g.shown, value: g.value, charges: g.charges, max_charges: g.tune.max_charges };
     }
     input.clock = game.clock;

@@ -2308,7 +2308,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (two players stacked, layout 2; three or four in quarters), each with its slot's HUD, in the window and in
       `--shot`. The rear-view mirror is off with more than one player, as FUN_00292CA0's +0x51 requires one. The
       layout's writer was not found in the executable; the 2-player choice follows the HUD's per-player tunes,
-      whose player 0 / 1 anchors are stacked. Open: each HUD shows player 1's values (speed, race state, map); the
+      whose player 0 / 1 anchors are stacked. Each HUD shows its own player's car (speed, revs, gear, damage,
+      nitro, map position) and race record (checkpoints, laps, place); the map shows the AI racers, not the other
+      players (FUN_0027E7A8's other-player icons are not ported). Open: the other players' splashes and special
+      ability (their HUDs show none), the
       extra players' own cars from the front end (U-03); their camera switching, look-back, abilities, wreck
       recovery and finish handling; per-player engine sound (they sound as opponents); network-game placement)
 - [x] M-02 Decision on online play: **port as-is, revisit networking after the port is complete** (2026-12-01).
