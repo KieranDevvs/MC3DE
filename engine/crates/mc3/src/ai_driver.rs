@@ -4,7 +4,7 @@
 //! gear choice (FUN_0025F998). The racer side (goal choice, FUN_00403450) and its target speed (FUN_00404778,
 //! FUN_00418870) are here too.
 //!
-//! Not ported: bikes (FUN_002C31D8 true), the collision slide value +0x110 (raised by FUN_00416EB8), the +0x13C
+//! Not ported: bikes (FUN_002C31D8 true; their slide also crashes the rider above 0.5), the +0x13C
 //! override (FUN_003FCF28's timed launch) and the arcade outputs +0x20 / +0x24 /
 //! +0x28. The slipstream turbo use (+0x119) is in the opponent's step (main.rs); the nitro use (+0x11A) never
 //! happens in this build (its only setters, path vt+0x68 FUN_003FD850 and action 5, have no caller).
@@ -45,6 +45,8 @@ pub struct AiTune {
 
 /// The driver globals (DAT_00618C04..C50; only read, never written).
 const SLIDE_DECAY: f32 = 2.0; // DAT_00618C08
+const SLIDE_RISE: f32 = 10.0; // DAT_00618C04
+const SLIDE_IMPULSE: f32 = 1300.0; // DAT_00618C10
 const TURN_BASE: f32 = 3.0; // DAT_00618C14
 const TURN_PER_SPEED: f32 = 0.1; // DAT_00618C18
 const TURN_SCALE_REVERSE: f32 = 1.1; // DAT_00618C1C
@@ -190,6 +192,31 @@ impl Driver {
             }
             crate::prerace::Mode::Drive => None,
         }
+    }
+
+    /// The driver's contact handler vt+0x14 FUN_00416EB8, called by the owner's contact callback FUN_002C5308 for each
+    /// contact (cars): only a contact with the player's car counts (the other archetype's type flag 8, set only by the
+    /// player-car set-up at 0x50C06C; the AI's sets 4 at 0x416798). Above 25 m/s, with the player more than 1 m ahead
+    /// along the racer's z row (x / z) and the summed contact impulse's part along the racer's x row (x / z) above
+    /// DAT_00618C10 = 1300 (and above 3000, unless the slide is already above 0.05), the slide rises toward 1 at
+    /// (clamp((speed − 40.2336) / 40.2336, 0, 1) + 1) · DAT_00618C04 = 10 per second.
+    pub fn collide(&mut self, car: &CarView, other_pos: Vec3, impulse: Vec3, dt: f32) {
+        if car.speed <= 25.0 {
+            return;
+        }
+        let ahead = (other_pos.x - car.pos.x) * car.z_row.x + (other_pos.z - car.pos.z) * car.z_row.z;
+        let side = (impulse.x * car.x_row.x + impulse.z * car.x_row.z).abs();
+        if !(3000.0 < side || 0.05 < self.slide) || ahead <= 1.0 || side <= SLIDE_IMPULSE {
+            return;
+        }
+        let f = ((car.speed - 40.2336) / 40.2336).clamp(0.0, 1.0);
+        let rate = (f + 1.0) * SLIDE_RISE;
+        self.slide = (self.slide + rate * dt).min(1.0);
+    }
+
+    /// The slide value +0x110.
+    pub fn slide(&self) -> f32 {
+        self.slide
     }
 
     /// FUN_00417300 (car part) with FUN_00417C10, once a frame.
@@ -527,6 +554,27 @@ mod tests {
 
     fn tune() -> AiTune {
         AiTune { a04: 16.0, a0c: 1.0, a10: 15.0, a14: 15.5, a18: 1.0, a1c: 0.7, a20: 1.1, a24: 0.85, a28: 0.5, ..Default::default() }
+    }
+
+    #[test]
+    fn a_side_hit_from_the_player_ahead_raises_the_slide() {
+        let dt = 1.0 / 60.0;
+        let mut d = Driver::new();
+        // Too slow, the player behind, or too small a side impulse: nothing.
+        d.collide(&view(20.0), Vec3::new(0.0, 0.0, 3.0), Vec3::new(4000.0, 0.0, 0.0), dt);
+        d.collide(&view(30.0), Vec3::new(0.0, 0.0, -3.0), Vec3::new(4000.0, 0.0, 0.0), dt);
+        d.collide(&view(30.0), Vec3::new(0.0, 0.0, 3.0), Vec3::new(2000.0, 0.0, 4000.0), dt);
+        assert_eq!(d.slide(), 0.0);
+        // Above 3000 sideways: (0 + 1) · 10 per second.
+        d.collide(&view(30.0), Vec3::new(0.0, 0.0, 3.0), Vec3::new(-4000.0, 0.0, 0.0), dt);
+        assert!((d.slide() - 10.0 * dt).abs() < 1e-6);
+        // Already sliding, 1300 < side ≤ 3000 keeps it rising, twice as fast at 80.4672 m/s; capped at 1.
+        d.collide(&view(80.4672), Vec3::new(0.0, 0.0, 3.0), Vec3::new(1500.0, 0.0, 0.0), dt);
+        assert!((d.slide() - 30.0 * dt).abs() < 1e-5);
+        for _ in 0..20 {
+            d.collide(&view(80.0), Vec3::new(0.0, 0.0, 3.0), Vec3::new(1500.0, 0.0, 0.0), dt);
+        }
+        assert_eq!(d.slide(), 1.0);
     }
 
     fn view(speed: f32) -> CarView {

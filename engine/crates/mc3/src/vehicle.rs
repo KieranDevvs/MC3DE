@@ -1197,6 +1197,25 @@ impl Car {
     /// with relative speed s = |v_car − v_other| > 5 m/s the hit is an impact when |cos(v_rel, n)| ≥ 0.6 (0.7 when
     /// the contact normal's y > 0.5) and a scrape otherwise. n is the impulse direction (pushing the car).
     /// `v_car` is the car's velocity before the physics step (interim ordering, GU-04).
+    /// The summed contact impulse between this car and the body `other` this physics step (FUN_004A3B30 over the
+    /// pair's contacts, signed onto this car), None without an active contact.
+    pub fn impulse_with(&self, world: &World, other: RigidBodyHandle) -> Option<Vec3> {
+        let body = world.physics.bodies.get(self.chassis)?;
+        let mut sum = None;
+        for &col in body.colliders() {
+            for pair in world.physics.contact_pairs_with(col) {
+                let o = if pair.collider1 == col { pair.collider2 } else { pair.collider1 };
+                if !pair.has_any_active_contact() || world.physics.colliders.get(o).and_then(|c| c.parent()) != Some(other) {
+                    continue;
+                }
+                let sign = if pair.collider1 == col { 1.0 } else { -1.0 };
+                let j: Vec3 = pair.total_impulse() * sign;
+                *sum.get_or_insert(Vec3::ZERO) += j;
+            }
+        }
+        sum
+    }
+
     pub fn impacts(&self, world: &World, v_car: Vec3) -> Vec<(f32, bool)> {
         let mut out = Vec::new();
         let bodies = &world.physics.bodies;

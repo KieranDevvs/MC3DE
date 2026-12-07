@@ -2504,6 +2504,9 @@ impl Game {
                 o.impacts.extend(hits);
             }
             car.collide(world, v_before);
+            for o in &mut self.opponents {
+                o.slide_contact(world, car.chassis, PHYSICS_DT);
+            }
             car.fluid_contacts(world);
             for o in &mut self.opponents {
                 o.car.fluid_contacts(world);
@@ -4499,6 +4502,24 @@ impl OpponentCar {
     /// itself (FUN_003FB670, the speed scale and floor 0, so speed 0; its direction field is a runtime constant the
     /// driver does not read within 1 m of the goal), then the driver's forced mode or FUN_00417C10. The launch's mode
     /// test (DAT_00619B00 ≠ 2, or the unlock 0x13 / car +0x14C bit 2 in career) is taken as passed, like the `SST` unlock.
+    /// The owner's contact callback (FUN_002C5308) handing this step's contact with the player's car to the driver
+    /// (vt+0x14 FUN_00416EB8, the slide). Positions and rows are the two bodies' matrices.
+    fn slide_contact(&mut self, world: &vehicle::World, player: rapier3d::prelude::RigidBodyHandle, dt: f32) {
+        let Some(sim) = self.car.sim.as_ref() else { return };
+        let Some(j) = self.car.impulse_with(world, player) else { return };
+        let (Some(b), Some(p)) = (world.physics.bodies.get(self.car.chassis), world.physics.bodies.get(player)) else { return };
+        let rot = *b.rotation();
+        let view = ai_driver::CarView {
+            pos: b.translation(),
+            x_row: rot * Vec3::X,
+            z_row: rot * Vec3::Z,
+            velocity: Vec3::from(b.linvel()),
+            speed: sim.speed,
+            rear_wheel_z: 0.0,
+        };
+        self.driver.collide(&view, p.translation(), j, dt);
+    }
+
     fn hold_step(&mut self, world: &vehicle::World, clock: f32, dt: f32, curves: &[audio_mix::MixCurve], shared: &mut prerace::Shared, rand: &mut dyn FnMut() -> f32) -> Option<ai_driver::Output> {
         let sim = self.car.sim.as_ref()?;
         let tune = sim.tune.ai.unwrap_or_default();

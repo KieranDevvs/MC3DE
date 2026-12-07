@@ -907,6 +907,19 @@ The reset FUN_00416DC8 sets:
 6. The nitro / turbo flags fire FUN_002E1560 / FUN_002DABC0 at full throttle, when steering is ≤ 0.01 (0.05 for the second).
 7. For cars (not bikes), the slide +0x110 decays toward 0 at DAT_00618C08 = 2 per second.
 
+**Collision slide** (driver vt+0x14 FUN_00416EB8, traced 2026-12-07): the owner's contact callback (owner vtable
+0x6276A0 slot +0x14, FUN_002C5308) calls the driver (owner +0) for every contact with the other instance; its early
+exit (the other bound's vt+0x58 nonzero and the car's +0x44 above 10) never fires, as every bound type's vt+0x58 is
+FUN_005CD9A0 (returns 0). The handler needs the car's speed (+0xB0) above 25 and the other archetype's type flag 8
+(+0x10; set only by the player-car set-up at 0x50C06C through FUN_004D8EC8, while the AI's set-up sets 4 at
+0x416798), so only the player's car counts. With the summed contact impulse (FUN_004A3B30(contacts, other, 0, 0, −1),
+contacts flagged as forces scaled by the frame step) and s = |impulse · the racer's x row| (x / z): it goes on when
+s > 3000 or the slide is already above 0.05; for cars the player's position must lie more than 1 m ahead along the
+racer's z row (x / z), and s must exceed DAT_00618C10 = 1300. The slide then rises toward 1 at (clamp((speed −
+40.2336) / 40.2336, 0, 1) + 1) · DAT_00618C04 = 10 per second (× 5 for bikes, whose rider is thrown above 0.5 by
+FUN_002DD890(·, 8), not ported). Ported: `Driver::collide`, called after each physics step from the contact
+impulse with the player's chassis (`OpponentCar::slide_contact`).
+
 **FUN_00417C10** uses these inputs:
 - speed = |position change| · DAT_00618E28;
 - vz = velocity · z row;
