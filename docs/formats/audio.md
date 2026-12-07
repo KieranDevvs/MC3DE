@@ -562,7 +562,7 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   backfire FUN_00308A68, horn, siren, suspension FUN_00307890: FUN_0044A868(voice, group)), so each plays at its car's
   group volume (Player Car 0.87 / Opponent Car 0.78, × the option); the wind, gear-shift, backfire, horn and suspension
   voices keep the voice defaults 10 / 100 m (no FUN_0044BC80 in their setups) and follow the car (FUN_0044BD40). The
-  gear shift's voice also has Doppler (flag 8, FUN_002EC840), not modelled. Until 2026-12-07 the port played the
+  gear shift's voice also has Doppler (flag 8, FUN_002EC840, without the doubling; ported). Until 2026-12-07 the port played the
   player's wind / gear shift / backfire / horn / siren / suspension without the group volume.
 - **AI cars' vehAudio** (traced 2026-12-07): the AI setup (0x416940) calls FUN_002CF530(obj, 1, 1, 0), so +0x10 and
   +0x11 are set (a player's: +0x10 only for a network game's remote player; +0x11 with it or with several local players,

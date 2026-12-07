@@ -1508,6 +1508,9 @@ struct CarAudio {
     /// 3 `Opponent Car` for an AI car) and that group's volume × the option.
     mix: u8,
     group_volume: f32,
+    /// The gear-shift voice's volume and its listener distance at the last game frame (its Doppler, flag 8).
+    shift_volume: f32,
+    shift_distance: Option<f32>,
 }
 
 impl CarAudio {
@@ -1556,7 +1559,7 @@ impl CarAudio {
         // The siren (FUN_00209A80 / FUN_0044F0F0): starts off; volume +0x04, distances +0x18 / +0x1C.
         let siren = loaded.as_ref().and_then(|(_, va)| va.siren.clone()).map(|s| (s, banks.tones(engine_sound::SIREN_SAMPLE, "Sirens_Helicopt"), false));
         let engine = loaded.map(|(e, _)| e);
-        let mut c = CarAudio { engine, tyres, collisions, wind, backfire, gearshift, horn, hydraulic_voices, air_voices, siren, horn_held: false, has_horn, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, boost_sounds: Vec::new(), boost_playing: None, boost_passed: false, mix: 2, group_volume: PLAYER_CAR_GROUP_VOLUME };
+        let mut c = CarAudio { engine, tyres, collisions, wind, backfire, gearshift, horn, hydraulic_voices, air_voices, siren, horn_held: false, has_horn, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, boost_sounds: Vec::new(), boost_playing: None, boost_passed: false, mix: 2, group_volume: PLAYER_CAR_GROUP_VOLUME, shift_volume: 0.0, shift_distance: None };
         if ai {
             c.mix = 3;
             c.group_volume = OPPONENT_CAR_GROUP_VOLUME;
@@ -1803,14 +1806,22 @@ impl CarAudio {
                 tones.stop(audio);
             }
         }
-        // Gear-change sound (FUN_002D1070, gated by DAT_00616234 = 1).
+        // Gear-change sound (FUN_002D1070, gated by DAT_00616234 = 1). Its voice has Doppler without the doubling
+        // (FUN_002EC840 sets flag 8; FUN_0044B270 recomputes it each frame from the distance change).
+        let doppler = engine_sound::doppler(car.listener_distance, self.shift_distance.unwrap_or(car.listener_distance), false);
+        self.shift_distance = Some(car.listener_distance);
         if let (Some((g, tones, current)), Some(d)) = (&mut self.gearshift, car.drive) {
             if let Some((i, volume)) = g.step(d.gear, crate::engine_sound::GAME_DT) {
                 if let Some(c) = current.take() {
                     tones[c].stop(audio);
                 }
-                tones[i].drive(audio, volume, near, 1.0);
+                tones[i].drive(audio, volume, near, doppler);
+                self.shift_volume = volume;
                 *current = Some(i);
+            } else if let Some(c) = *current {
+                if tones[c].playing(audio) {
+                    tones[c].update(audio, self.shift_volume, near, doppler);
+                }
             }
         }
         self.last_speed = car.speed;
