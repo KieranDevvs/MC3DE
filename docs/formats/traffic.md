@@ -618,7 +618,7 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   set (and with +0x157 = 0 the player's hint FUN_00513718 / FUN_004BF040 0x640708 is shown); against another traffic
   car (type 6) whose damage byte is negative (an Agro'd car) the "knock parts" flag. A static car returns unless
   struck by Agro, which first makes it physical (FUN_0021DC08: level state 2 → FUN_00229C78). Upside down (up.y < 0)
-  FUN_00228730. j = |the pair's summed impulse| (FUN_004A3B30): past 10000 N·s sparks (FUN_001BF9F8, 25) and the
+  FUN_00228730. j = |the pair's summed impulse| (FUN_004A3B30): past 10000 N·s 25 body chunks (FUN_001BF9F8, particles.md "Body chunks"; ported) and the
   glass effect DAT_00615838 in the body colour (pool +0x1FC + 0xC · +0x178, or +0x310 with +0x304 set) at the
   contact. Unless the other body is the car's own trailer: past 1000 N·s or struck, (past 3000 N·s the first
   attached part comes off, FUN_00228B90, and a knocked car with its parts on loses them all, FUN_00228E00) the

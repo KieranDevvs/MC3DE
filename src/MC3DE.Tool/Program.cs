@@ -924,6 +924,9 @@ setup.SetAction(r =>
     // The HUD's 3D arrows (hud.md "3D arrow", FUN_0029C040): the Middle and Classic models.
     foreach (var m in new[] { "hud_arrow_04x_h", "hud_arrow_classic_04x_h" })
         rc |= Gltf($"model/{m}.mod", Path.Combine(outDir.FullName, m + ".glb"));
+    // The body chunks (particles.md "Body chunks", FUN_001BF7A8): `model/chunk0..2`, one per chunk buffer.
+    foreach (var m in new[] { "chunk0", "chunk1", "chunk2" })
+        rc |= Gltf($"model/{m}.mod", Path.Combine(outDir.FullName, m + ".glb"));
     List<string> trainTypes;
     using (var assets = GameArchive.Open(assetsDat))
         trainTypes = assets.Entries.Where(e => e.Name.StartsWith("tune/city/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".traintype", StringComparison.OrdinalIgnoreCase))

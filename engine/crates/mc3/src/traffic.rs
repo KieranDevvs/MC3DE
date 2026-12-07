@@ -2158,6 +2158,13 @@ impl CityTraffic {
         }
     }
 
+    /// The velocity a hit's body chunks start from (FUN_0022AAE0: heading +0xE0 × speed +0xEC), for a car the contact
+    /// callback handles (active, and physical or struck by Agro); None otherwise.
+    pub fn hit_velocity(&self, slot: usize, agro: bool) -> Option<Vec3> {
+        let c = self.cars.get(slot).filter(|c| c.active)?;
+        (c.body.is_some() || agro).then(|| c.heading * c.speed)
+    }
+
     /// The cars as the traffic sound slots see them (`traffic_sound`): the pool's cars by slot (inactive ones too: a
     /// slot keeps the car object), then the scripted cars. `skid` is left for the caller (the bodies).
     pub fn sound_cars(&self) -> Vec<crate::traffic_sound::CarIn> {

@@ -50,6 +50,7 @@ mod race;
 mod console;
 mod carsim;
 mod data;
+mod chunks;
 mod debris;
 mod settings;
 mod spline;
@@ -893,6 +894,9 @@ struct Game {
     /// frame to take one (the contact callback's FUN_00216AD8).
     traffic_sound: traffic_sound::TrafficSound,
     traffic_hits: Vec<(usize, f32)>,
+    /// The body chunks (DAT_0061458C, chunks.rs) and their three models.
+    chunks: chunks::Chunks,
+    chunk_models: Vec<(Scene, Option<ModelId>)>,
     /// The city's road reflectors (F-44): studs, their model (one instance per stud slot) and its renderer id.
     reflectors: Option<(reflectors::ReflectorField, Scene, Option<ModelId>)>,
     /// The roadside debris (X-19) and its texture (`<c>_shared_particle`, uploaded once per city).
@@ -1095,6 +1099,8 @@ impl Game {
             traffic_bodies: None,
             traffic_sound: traffic_sound::TrafficSound::new(String::new()),
             traffic_hits: Vec::new(),
+            chunks: chunks::Chunks::default(),
+            chunk_models: Vec::new(),
             reflectors: None,
             debris: None,
             light_grid: None,
@@ -1283,6 +1289,31 @@ impl Game {
                     }
                     (t, m) => log::warn!("hud arrow {model}: {:?} {:?}", t.err(), m.err()),
                 }
+            }
+        }
+        // The body chunks' models (FUN_001BF7A8: `model/chunk%d`, one per buffer): drawn by VU program 2 at the constant
+        // colour of mem 42 (the vertices' own colours unused), 127 instances each, spent ones parked at y −1000 as the
+        // game's are. Their texture, the city-resident `l_roads_fwy_wall04_x`, is not bound (GU-81): white × 0.5.
+        for k in 0..chunks::BUFFERS {
+            match Scene::load(game.scene_dir.join(format!("chunk{k}.glb"))) {
+                Ok(mut scene) => {
+                    for mesh in &mut scene.meshes {
+                        for p in &mut mesh.primitives {
+                            for v in &mut p.vertices {
+                                v.color = [1.0; 4];
+                            }
+                        }
+                    }
+                    for m in &mut scene.materials {
+                        m.base = None;
+                        m.base_color = [1.0; 4];
+                        m.layer = mc3_assets::Layer::None;
+                    }
+                    let one = std::mem::take(&mut scene.instances);
+                    scene.instances = (0..chunks::RING).flat_map(|_| one.iter().cloned()).collect();
+                    game.chunk_models.push((scene, None));
+                }
+                Err(e) => log::warn!("chunk{k}: {e:#}"),
             }
         }
         game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, camera_length, intro_length)));
@@ -1784,6 +1815,9 @@ impl Game {
         for (scene, id) in &mut self.marker_models {
             *id = Some(renderer.add_model(device, queue, scene));
         }
+        for (scene, id) in &mut self.chunk_models {
+            *id = Some(renderer.add_model(device, queue, scene));
+        }
         self.upload_bangers(renderer, device, queue);
         if let Some((_, scene, id)) = &mut self.hud_arrow {
             let m = renderer.add_model(device, queue, scene);
@@ -2168,6 +2202,7 @@ impl Game {
         self.traffic_bodies = None;
         self.traffic_sound.reset();
         self.traffic_hits.clear();
+        self.chunks.reset();
         self.traffic = self.load_traffic(city, time);
         if let (Some(f), Some(t)) = (&self.frenzy, &mut self.traffic) {
             t.road_density = f.road_density();
@@ -3472,7 +3507,7 @@ impl Game {
                 // The cars' contact callback (FUN_00227FC8): damage per pair; a player in Agro's active state makes a
                 // static car physical first (FUN_0021DC08).
                 let agro = self.ability.as_ref().is_some_and(|g| g.agro_active());
-                for (slot, j, is_player) in b.contacts(world, Some(car.chassis)) {
+                for (slot, j, is_player, point) in b.contacts(world, Some(car.chassis)) {
                     let agro = agro && is_player;
                     if agro
                         && let Some(c) = traffic_cars.iter().find(|c| c.slot == slot)
@@ -3480,6 +3515,12 @@ impl Game {
                     {
                         let (_, r, _) = c.matrix.to_scale_rotation_translation();
                         t.set_physical(slot, r);
+                    }
+                    // Past 10000 N·s: 25 body chunks (0x2282D8).
+                    if 10000.0 < j
+                        && let Some(v) = t.hit_velocity(slot, agro)
+                    {
+                        self.chunks.traffic_hit(point, v, &mut sound::GameRand::shared());
                     }
                     if t.contact(slot, j, agro) {
                         self.traffic_hits.push((slot, j));
@@ -3774,6 +3815,8 @@ impl Game {
                 g.reset();
             }
         }
+        // The body chunks (0x1A390C FUN_001BF8B0, right after FUN_0051A100): one fixed 1/60 step a (60 Hz) frame.
+        self.chunks.update(real_dt);
         // Roar active: the traffic update's push on the other vehicles (FUN_0021C8E8, once a frame), as forces and
         // torques taken by their next body step; any push rumbles effect 7 with AgroFeedback.
         if let (Some(g), Some(world), Some(car)) = (&mut self.ability, &mut self.world, &mut self.car)
@@ -4015,6 +4058,18 @@ impl Game {
             if let Some(layer) = self.marker_layer {
                 renderer.set_dynamic_triangles(device, layer, &discs);
             }
+        }
+        // The body chunks (FUN_001BF960 → vt+0xC FUN_001C0128 per buffer, skipped with no live chunk).
+        for (k, (scene, id)) in self.chunk_models.iter().enumerate() {
+            let (Some(id), Some(b)) = (id, self.chunks.buffers.get(k)) else { continue };
+            let per = scene.instances.len() / chunks::RING;
+            let base: Vec<glam::Mat4> = scene.instances[..per].iter().map(|i| i.transform).collect();
+            let hidden = glam::Mat4::from_scale(Vec3::ZERO);
+            let m: Vec<glam::Mat4> = b.chunks.iter().flat_map(|c| {
+                let t = if b.live == 0 { hidden } else { chunks::transform(c) };
+                base.iter().map(move |x| t * *x)
+            }).collect();
+            renderer.set_instances_colored(queue, *id, &m, &vec![chunks::COLOR; m.len()]);
         }
         // The traffic cars' lamps (FUN_0022AEC8, pass 1 of the traffic renderer, slot 6, within 500 m, unless the car's sphere (position, pool +0x270) is
         // occluded; the frustum half of the gate, FUN_0039C5C0, only drops lamps that are off screen anyway).

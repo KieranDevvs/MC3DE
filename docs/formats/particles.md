@@ -159,6 +159,63 @@ tune's Velocity gets the body velocity added; the particles spawn at the engine 
 The fire / sparks branch (car +0x18 = 2, the wreck) also drives an engine light (library instance +0x160..+0x178).
 Ported: the smoke (`exhaust::EngineSmoke`); not the fire, sparks or light.
 
+## Body chunks (manager DAT_0061458C; traced 2026-12-07)
+
+Small rigid pieces thrown by impacts. The manager (made by FUN_001BF740, 3 × 0x2FC0 + 0x10 bytes) holds three
+ring buffers at +0x10 + 0x2FC0·k (constructor FUN_001BFB00; vtable 0x623EF8 at buffer +0x2FB8: +8 update
+FUN_001C0020, +0xC draw FUN_001C0128). FUN_001BF7A8 loads one model per buffer, `model/chunk%d` (k = 0..2) through
+the `.mod` loader FUN_0031D490, into buffer +0. All three are tiny concrete bits (5 to 20 cm) textured with the
+city-resident `l_roads_fwy_wall04_x`.
+
+A buffer has 127 records in two arrays:
+- the draw array at +0x10 + 0x20·i: +0x10 the orientation quaternion, +0x20 the position;
+- the state array at +0x1000 + 0x40·i: +0 the velocity, +0x10 the spin quaternion, +0x20 a float no reader uses,
+  +0x24 the seconds left.
+
++0x2FB0 is the write index (wraps at 127) and +0x2FB4 the count alive after the last update. The constructor sets
+the orientation and spin to (1, 0, 0, 0) and the rest to 0.
+
+- **Emit** FUN_001BF9F8(manager, count, position, velocity, spread, mask, life, a, b) splits `count` by integer
+  division over the buffers whose bit is set in `mask` (bits 0..2). Then FUN_001BFC30 runs per chunk:
+  - three rand() draws (DAT_006D5558, each (r >> 16 & 0x7FFF) / 32768) give an axis in the positive octant,
+    normalised by VU0 (VRSQRT);
+  - spin = orientation = (0.14 · axis, 0.99);
+  - the record gets the position, and velocity + spread · (2r − 1) per axis (three more draws: x, y, z);
+  - +0x20 = a + b and +0x24 = life.
+- **Update** FUN_001C0020(dt), once per buffer from FUN_001BF8B0 with the constant 1/60 (DAT_00618E20). App_Update
+  calls it at 0x1A390C, right after FUN_0051A100, and at 0x1A31C8 on another path. For every record, life −= dt:
+  - at or below 0, the position becomes (0, −1000, 0);
+  - otherwise velocity.y += −9.8 · dt, then position += velocity · dt, and the orientation becomes the Hamilton
+    product orientation · spin, once per call and not normalised (|q|² shrinks by about 0.03 % a step). VU0 does
+    this with VMUL / VOPMULA / VMADDA / VOPMSUB.
+- **Reset** FUN_001BF920 (from 0x1A3CBC): every life 0 (FUN_001BFC00).
+- **Draw** FUN_001BF960 sets its render state and the colour FUN_0052F5A8(0x80404040). That uploads VU mem 42 =
+  bytes / 255 with alpha / 128, i.e. 0x40 0x40 0x40 0x80 on the GS: the texture × 0.5 under modulate. Then each
+  buffer's FUN_001C0128, skipped while +0x2FB4 is 0:
+  - binds the model's texture, uploads its vertex list to VU mem 110 and all 127 draw records to mem 0x300;
+  - runs VU1 program 2 (va 0x5EF9B4, `tools/vu/vudis.py dis … 2`). Per record it builds the quaternion's matrix
+    from √2·q: row 0 = (1 − 2(y² + z²), 2(xy − wz), 2(xz + wy)), row 1 = (2(xy + wz), 1 − 2(x² + z²), 2(yz − wx)),
+    row 2 = (2(xz − wy), 2(yz + wx), 1 − 2(x² + y²));
+  - maps model axis i to row i (world = Rᵀ · v + position), projects, and writes every vertex with the constant
+    colour. There is no lighting, and the `.mod`'s own vertex colours (0.5 / 0.25) are unused;
+  - spent records are drawn too, at y −1000.
+
+Callers:
+
+| Caller | Count | Mask | Velocity | Spread | Life | a + b |
+|---|---|---|---|---|---|---|
+| Traffic contact callback FUN_00227FC8, 0x2282D8, j > 10000 N·s | 25 | 7 | car graph velocity (FUN_0022AAE0: heading +0xE0 × speed +0xEC) + (0, 9, 0) | (7, 7, 7) | 1.5 | 2 |
+| FUN_00228730 (traffic, upside down or smoking), 0x2288B0 | | 7 | | | | |
+| 0x1C1AD8 and 0x1C1C48 (the explosion code) | 64 | 7 | | | | |
+| The car damage code, 0x2D34BC | | 7 | | | 2 | |
+
+The traffic hit's position is the contacts' mean point FUN_004A3168, the mean of each contact's two points. The
+other callers' remaining arguments are not traced.
+
+Ported (`chunks.rs`): emit, update (one 1/60 step per 1/60 s of real time, which is the game's step at 60 Hz),
+reset, the traffic hit, and the draw. The draw shows `chunk0..2.glb` instances posed by `chunks::transform` at
+colour 0.5 with the vertex colours replaced by 1. The texture is not bound (GU-81).
+
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)
 
 A per-city manager (FUN_001CE108, created by FUN_001CE4D8 into DAT_00614638) kicks up paper / leaf quads along

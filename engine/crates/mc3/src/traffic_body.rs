@@ -372,12 +372,12 @@ impl TrafficBodies {
 
     /// The contact callback's input (the instance's vt+0x54 FUN_00227FC8, per contact pair after the solve): each
     /// car's summed impulse with each other body (FUN_004A3B30), and whether that body is `player`.
-    pub fn contacts(&self, world: &World, player: Option<RigidBodyHandle>) -> Vec<(usize, f32, bool)> {
+    pub fn contacts(&self, world: &World, player: Option<RigidBodyHandle>) -> Vec<(usize, f32, bool, Vec3)> {
         let mut out = Vec::new();
         for (&slot, b) in &self.bodies {
             let Some(body) = world.physics.bodies.get(b.handle) else { continue };
-            for (other, j) in crate::props::pair_impulses(world, body) {
-                out.push((slot, j.length(), other.is_some() && other == player));
+            for (other, j, point) in crate::props::pair_contacts(world, body) {
+                out.push((slot, j.length(), other.is_some() && other == player, point));
             }
         }
         out

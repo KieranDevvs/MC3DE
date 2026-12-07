@@ -883,13 +883,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       (paused, no race manager, a chosen race of another type) it calls FUN_0051A100 at 0x1A3884 with no physics, so
       the update also runs while paused (FUN_005A10F0 then switches the motors off through the player's pause byte).
       The port now runs it once a frame after the steps, on the frame's game step (`main.rs`).
+- [ ] GU-81 Body chunk texture (`chunks.rs`, R-18): the chunk models name the city-resident `l_roads_fwy_wall04_x`,
+      which the `.mod` export cannot resolve by name (the city packs are exported by material index), so the chunks
+      draw white × the game's constant 0.5. Where the game's `.mod` loader FUN_0031D490 finds the texture (the
+      dictionary it searches, and when FUN_001BF7A8 runs relative to the city load) is not traced.
 - [ ] GU-80 Physical traffic interim choices (`traffic_body.rs`, `traffic.rs`, V-07): the wheels' push (body
       +0xC0, FUN_002450F0) is accumulated but never applied (the vehicle's vt+0x10 override FUN_002188B0 skips the
       base FUN_004DB030 that applies it) and nothing found zeroes it, so whether it feeds the sleep test's predicted
       velocity is unknown; the port leaves it out. The graph's +0x24 is taken as 1 (its only store, 0x5015E4) for the steer sign.
       Composite / geometry bounds (6 of 42) are hulls of their vertices, as the props'.
       The contact callback (FUN_00227FC8) is ported for the damage byte only: the 18-wheeler's type-11 scaling, the
-      parts, sparks, glass, the smoke (+0x156) and the Agro hint are not (the impact voice is, traffic.md "Traffic
+      parts, glass, the smoke (+0x156) and the Agro hint are not (the impact voice and the body chunks are, traffic.md "Traffic
       sounds"); an Agro strike's
       activation uses the car's velocity (+0x15B taken as clear).
 - [x] GU-79 Player update order (`main.rs`, X-10; closed 2026-12-07): in the driving path the game's FUN_0051A100
@@ -1916,7 +1920,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       opaque red shadow; the base renderer's colour (R-13) or the node binding must differ: a live GS read decides,
       shadows.md. The quad stays hidden meanwhile.) The neon underglow (FUN_002FFD08) is traced separately (R-12).
       FUN_00566EC8 is a 32-segment trail effect, not the shadow)
-- [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water) (started: the car exhaust effect is traced, particles.md
+- [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water) (started: the body chunks thrown by traffic hits are ported, particles.md "Body chunks", `chunks.rs`; the car exhaust effect is traced, particles.md
       "Car exhaust effect", and its smoke, backfire-flame, nitro and nitro-puff emitters are drawn as additive sprites at the exhaust outlets
       exported from the bone tags, `exhaust.rs`, GU-53; the tyre surface particles (`ptxindex` birth rules) are
       ported and drawn on the city's shared particle sheet, `wheel_fx.rs`; the damaged-engine smoke at the

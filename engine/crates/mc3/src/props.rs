@@ -372,6 +372,38 @@ pub(crate) fn pair_impulses(world: &World, body: &RigidBody) -> Vec<(Option<Rigi
     per_body
 }
 
+/// [`pair_impulses`] with each other body's mean contact point (FUN_004A3168: the mean of the contacts' two points),
+/// for the effects placed at a hit.
+pub(crate) fn pair_contacts(world: &World, body: &RigidBody) -> Vec<(Option<RigidBodyHandle>, Vec3, Vec3)> {
+    let mut per_body: Vec<(Option<RigidBodyHandle>, Vec3, Vec3, u32)> = Vec::new();
+    for &h in body.colliders() {
+        for pair in world.physics.narrow_phase.contact_pairs_with(h) {
+            if !pair.has_any_active_contact() {
+                continue;
+            }
+            let (other, j) = if pair.collider1 == h { (pair.collider2, -pair.total_impulse()) } else { (pair.collider1, pair.total_impulse()) };
+            let key = world.physics.colliders.get(other).and_then(|c| c.parent());
+            let (Some(c1), Some(c2)) = (world.physics.colliders.get(pair.collider1), world.physics.colliders.get(pair.collider2)) else { continue };
+            let (mut sum, mut n) = (Vec3::ZERO, 0);
+            for m in pair.manifolds() {
+                for p in &m.points {
+                    sum += (c1.position().transform_point(p.local_p1) + c2.position().transform_point(p.local_p2)) * 0.5;
+                    n += 1;
+                }
+            }
+            match per_body.iter_mut().find(|(k, ..)| *k == key) {
+                Some((_, js, ps, pn)) => {
+                    *js += j;
+                    *ps += sum;
+                    *pn += n;
+                }
+                None => per_body.push((key, j, sum, n)),
+            }
+        }
+    }
+    per_body.into_iter().map(|(k, j, p, n)| (k, j, if n == 0 { Vec3::ZERO } else { p / n as f32 })).collect()
+}
+
 /// Inactive props (fixed level objects): `GROUP_PROP`, against everything.
 pub(crate) fn inactive_groups() -> InteractionGroups {
     crate::vehicle::groups(crate::vehicle::GROUP_PROP, Group::ALL)
