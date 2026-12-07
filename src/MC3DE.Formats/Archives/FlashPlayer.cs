@@ -7,7 +7,11 @@ namespace MC3DE.Formats.Archives;
 public class FlashObject
 {
     public readonly Dictionary<string, object?> Members = new();
-    public virtual object? Get(string name) => Members.GetValueOrDefault(name);
+    /// <summary>The player whose table and `_global` a missing name falls back to (FUN_0020C540); none for the
+    /// player's own `_global` and `Math`.</summary>
+    public FlashPlayer? Owner;
+    public virtual object? Get(string name) => name == "this" ? this
+        : Members.TryGetValue(name, out var v) ? v : Owner?.Fallback(name);
     public virtual void Set(string name, object? value) => Members[name] = value;
 }
 
@@ -32,8 +36,6 @@ public sealed class FlashClip : FlashObject
     /// already run in this parent; bit 5 placed (cleared for every child when the timeline wraps).</summary>
     public bool Playing = true, PlayRequest, StopRequest, Loaded, Placed = true;
     public readonly SortedDictionary<int, FlashClip> Children = new();
-    /// <summary>Place-record clip events: (event bits, script).</summary>
-    public List<(uint Bits, uint Code)> Events = new();
 
     public int FrameCount => Character.Kind == 2 || Character.Kind == 0 ? Player.Pack.U16(Character.Address + 8) : 1;
 
@@ -50,8 +52,8 @@ public sealed class FlashClip : FlashObject
         "_yscale" => YScale,
         "_alpha" => Alpha * 100f / 255f,
         "_rotation" => (float)Rotation,
-        // Then the clip's variables, then (taken: the fallback order is not traced) the top-level table FUN_0020DA88.
-        _ => Members.TryGetValue(name, out var v) ? v : name == "Math" ? Player.MathObject : null,
+        // Then the clip's variable object (+0x64, FUN_0020C540): its members, then the player's fallback.
+        _ => Members.TryGetValue(name, out var v) ? v : Player.Fallback(name),
     };
 
     public override void Set(string name, object? value)
@@ -74,9 +76,8 @@ public sealed class FlashClip : FlashObject
 /// <summary>
 /// A preview player for a Flash pack: clips, timelines and the ActionScript VM FUN_00211720 (docs/formats/flash.md).
 /// Traced: the opcodes and value rules, the clip properties and methods, the movie step (FUN_0020D210 /
-/// FUN_0020F9C8 / FUN_0020D358 / FUN_0020C140) and the frame records' execute / goto / stopped handlers. Not traced:
-/// the order of a clip's children (taken by depth) and whether placing the same character at an occupied depth
-/// keeps the clip (taken as kept); the `Sound` / `Color` / `Math` / `Array` objects are not provided.
+/// FUN_0020F9C8 / FUN_0020D358 / FUN_0020C140), the frame records' execute / goto / stopped handlers, the children in
+/// ascending depth (FUN_0020C900 / FUN_0020C8C8) and the variable lookup (FUN_0020C540).
 /// </summary>
 public sealed class FlashPlayer
 {
@@ -120,7 +121,7 @@ public sealed class FlashPlayer
             {
                 if (c.Playing) Execute(c, r, actions: true);
                 else if (r.Kind == 1 && c.Children.TryGetValue(Pack.U16(r.Address + 0x0C), out var child) && (Pack.U32(r.Address + 0x18) & 2) != 0)
-                    ClipEvents(child, 2);
+                    ClipEvents(r, child, 2);
             }
         if (c.StopRequest) { c.Playing = false; c.StopRequest = false; }
         if (c.PlayRequest) { c.PlayRequest = false; c.Playing = true; }
@@ -147,17 +148,25 @@ public sealed class FlashPlayer
         }
     }
 
-    private void ClipEvents(FlashClip clip, uint bit)
+    /// <summary>FUN_00212C80: the place record's events (+0x1C count, +0x20 12-byte entries {bits, script}) whose bits
+    /// meet `bit`, run on `clip`.</summary>
+    private void ClipEvents(FlashRecord r, FlashClip clip, uint bit)
     {
-        foreach (var (bits, code) in clip.Events)
-            if ((bits & bit) != 0) Run(clip, code);
+        uint events = Pack.U32(r.Address + 0x20);
+        for (int i = 0; i < (int)Pack.U32(r.Address + 0x1C) && events != 0; i++)
+        {
+            uint e = events + (uint)(12 * i);
+            if ((Pack.U32(e) & bit) != 0 && Pack.U32(e + 4) != 0) Run(clip, Pack.U32(e + 4));
+        }
     }
 
     /// <summary>A frame record's execute (vt+0x0C; with `actions` false, vt+0x10, which skips do-action records).
-    /// Place (FUN_00212D20): an id of 0xFFFF modifies the clip at the depth; otherwise the character is placed there
-    /// (the same character keeps its clip — not traced, vt+0x24), and the clip is marked placed. Place with events
-    /// (FUN_00212F10): the instance name becomes a variable of the parent; CLIP_LOAD runs once per parent (its flag
-    /// bit 4), CLIP_FRAME each time. Remove (FUN_002131A0) and do action (FUN_002130B0) as named.</summary>
+    /// Place (FUN_00212D20): an id of 0xFFFF modifies the clip at the depth; otherwise the sprite's vt+0x24
+    /// FUN_0020C900 keeps the clip already at the depth or inserts a new one in depth order, and FUN_0020C0E8 sets its
+    /// character (rewinding a sprite whose frame count is not above the clip's frame); the clip is marked placed.
+    /// Place with events (FUN_00212F10, also its vt+0x10, so frame jumps run it): a new-character place names the
+    /// clip in the parent; CLIP_LOAD runs once per parent (its flag bit 4), CLIP_FRAME each time, both from the
+    /// record and also for a modify. Remove (FUN_002131A0) and do action (FUN_002130B0) as named.</summary>
     private void Execute(FlashClip c, FlashRecord r, bool actions)
     {
         switch (r.Kind)
@@ -169,35 +178,25 @@ public sealed class FlashPlayer
                 if (p.CharacterId < 0) c.Children.TryGetValue(p.Depth, out clip);
                 else if (_byId.TryGetValue(p.CharacterId, out var ch))
                 {
-                    if (!c.Children.TryGetValue(p.Depth, out clip) || clip.Character.Id != ch.Id)
+                    if (!c.Children.TryGetValue(p.Depth, out clip))
                     {
                         clip = new FlashClip { Player = this, Character = ch, Parent = c };
                         c.Children[p.Depth] = clip;
                     }
+                    clip.Character = ch;
+                    if (ch.Kind is 0 or 2 && clip.FrameCount != 0 && clip.FrameCount <= clip.Frame) clip.Frame = 0;
                 }
                 if (clip is null) break;
                 clip.Placed = true;
                 if (p.Matrix is not null) clip.Place = p.Matrix;
                 if (p.ColorTransform is not null) clip.PlaceCx = p.ColorTransform;
-                if (r.Kind == 1 && p.CharacterId >= 0)
+                if (r.Kind == 1)
                 {
-                    uint name = Pack.U32(r.Address + 0x24);
+                    uint name = p.CharacterId >= 0 ? Pack.U32(r.Address + 0x24) : 0;
                     if (name != 0) { clip.Name = CString(name); c.Set(clip.Name, clip); }
-                    if (clip.Events.Count == 0)
-                    {
-                        uint events = Pack.U32(r.Address + 0x20);
-                        for (int i = 0; i < (int)Pack.U32(r.Address + 0x1C) && events != 0; i++)
-                        {
-                            uint e = events + (uint)(12 * i);
-                            if (Pack.U32(e + 4) != 0) clip.Events.Add((Pack.U32(e), Pack.U32(e + 4)));
-                        }
-                    }
                     uint bits = Pack.U32(r.Address + 0x18);
-                    if (actions)
-                    {
-                        if ((bits & 1) != 0 && !c.Loaded) { c.Loaded = true; ClipEvents(clip, 1); }
-                        if ((bits & 2) != 0) ClipEvents(clip, 2);
-                    }
+                    if ((bits & 1) != 0 && !c.Loaded) { c.Loaded = true; ClipEvents(r, clip, 1); }
+                    if ((bits & 2) != 0) ClipEvents(r, clip, 2);
                 }
                 break;
             }
@@ -247,9 +246,18 @@ public sealed class FlashPlayer
 
     /// <summary>NewObject with a top-level constructor: `Array` (FUN_0020D6F8), `Sound` (FUN_0020D8E0: `attachSound`,
     /// `start`, `stop`; front-end sound is not played), `Color` (FUN_0020DA10: `setRGB` and `_target`).</summary>
+    /// <summary>FUN_0020C540 past an object's own members: the top-level table DAT_0070F1A0 (`Math`, `_global`; the
+    /// constructors are reached through NewObject), then `_global`'s members.</summary>
+    public object? Fallback(string name) => name switch
+    {
+        "Math" => MathObject,
+        "_global" => Global,
+        _ => Global.Members.GetValueOrDefault(name),
+    };
+
     private FlashObject Construct(string name, List<object?> args)
     {
-        var o = new FlashObject();
+        var o = new FlashObject { Owner = this };
         switch (name)
         {
             case "Array":

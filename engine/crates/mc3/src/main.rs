@@ -4572,8 +4572,8 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         sprites.extend(load_overlay_font(&mut ui, &device, &queue, &game.scene_dir).map(|f| overlay_sprites(&f, 0.0, &game.status(), "")).unwrap_or_default());
     }
     // --flash NAME: a front-end movie (`<assets>/flash/NAME.pck`) played for --flash-frames steps by the engine's
-    // Flash player over a black screen, its stage scaled to the shot (the game's screen scale DAT_0070F1B0 / B4 is
-    // not traced).
+    // Flash player over a black screen, its stage scaled to the shot (the game's screen scale DAT_0070F1B0 / B4: the
+    // viewport size over the stage's 640 × 480, flash.md "Screen scale").
     let mut triangles = Vec::new();
     if let Some(name) = &args.flash {
         let tune = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));

@@ -4,9 +4,9 @@
 //! the movie step FUN_0020AC80 (one step per 256 / frame-rate seconds) → FUN_0020D210 (every clip in pre-order runs
 //! its sprite per-frame FUN_0020F9C8), the frame jump FUN_0020C140, the place / remove / action records, the clip
 //! properties FUN_0020C2A8 / FUN_0020C618 and methods FUN_0020DBC8, the world / colour update FUN_0020D3D0, the shape
-//! draw FUN_0020F1B8, static text FUN_00210820 and edit text FUN_00210D80. Not traced (taken): the children's order
-//! (by depth), a place of the same character at an occupied depth keeping its clip, and the `Sound` / `Color` /
-//! `Math` / `Array` objects (absent).
+//! draw FUN_0020F1B8, static text FUN_00210820 and edit text FUN_00210D80. The children are kept in ascending depth
+//! (the insert FUN_0020C900 and the lookup FUN_0020C8C8), and a place at an occupied depth keeps the clip there,
+//! swapping in the new character (FUN_0020C0E8).
 
 use anyhow::Result;
 use mc3_assets::flash::{Character, FlashPack, Record};
@@ -112,7 +112,6 @@ pub struct Clip {
     pub loaded: bool,
     pub placed: bool,
     pub children: BTreeMap<u16, usize>,
-    pub events: Vec<(u32, u32)>,
     pub vars: HashMap<String, Value>,
 }
 
@@ -141,7 +140,6 @@ impl Clip {
             loaded: false,
             placed: true,
             children: BTreeMap::new(),
-            events: Vec::new(),
             vars: HashMap::new(),
         }
     }
@@ -252,8 +250,9 @@ impl Player {
             if self.clips[c].playing {
                 self.execute(c, r, true)?;
             } else if r.kind == 1 && self.pack.u32(r.address + 0x18)? & 2 != 0 {
+                // vt+0x14 FUN_00213008: the record's CLIP_FRAME events on the clip at its depth.
                 if let Some(&child) = self.clips[c].children.get(&self.pack.u16(r.address + 0x0C)?) {
-                    self.clip_events(child, 2)?;
+                    self.clip_events(r, child, 2)?;
                 }
             }
         }
@@ -299,10 +298,17 @@ impl Player {
         Ok(())
     }
 
-    fn clip_events(&mut self, clip: usize, bit: u32) -> Result<()> {
-        let events = self.clips[clip].events.clone();
-        for (bits, code) in events {
-            if bits & bit != 0 {
+    /// FUN_00212C80: the place record's events (+0x1C count, +0x20 12-byte entries {bits, script}) whose bits meet
+    /// `bit`, run on `clip`.
+    fn clip_events(&mut self, r: Record, clip: usize, bit: u32) -> Result<()> {
+        let events = self.pack.u32(r.address + 0x20)?;
+        for i in 0..self.pack.u32(r.address + 0x1C)? {
+            if events == 0 {
+                break;
+            }
+            let e = events + 12 * i;
+            let code = self.pack.u32(e + 4)?;
+            if self.pack.u32(e)? & bit != 0 && code != 0 {
                 self.run(clip, code)?;
             }
         }
@@ -316,14 +322,27 @@ impl Player {
                 let clip = match p.character {
                     None => self.clips[c].children.get(&p.depth).copied(),
                     Some(id) => match self.pack.character(id) {
+                        // The sprite's vt+0x24 FUN_0020C900: the clip at the depth, else a new one (FUN_0020BFA8:
+                        // playing) inserted in depth order; then FUN_0020C0E8 sets its character, rewinding a sprite
+                        // whose frame count is not above the clip's frame.
                         Some(ch) => {
-                            let existing = self.clips[c].children.get(&p.depth).copied().filter(|&e| self.clips[e].character.id == id);
-                            Some(existing.unwrap_or_else(|| {
-                                self.clips.push(Clip::new(ch, Some(c)));
-                                let n = self.clips.len() - 1;
-                                self.clips[c].children.insert(p.depth, n);
-                                n
-                            }))
+                            let n = match self.clips[c].children.get(&p.depth).copied() {
+                                Some(e) => e,
+                                None => {
+                                    self.clips.push(Clip::new(ch, Some(c)));
+                                    let n = self.clips.len() - 1;
+                                    self.clips[c].children.insert(p.depth, n);
+                                    n
+                                }
+                            };
+                            self.clips[n].character = ch;
+                            if matches!(ch.kind, 0 | 2) {
+                                let count = self.pack.frame_count(ch.address).unwrap_or(0);
+                                if count != 0 && count <= self.clips[n].frame {
+                                    self.clips[n].frame = 0;
+                                }
+                            }
+                            Some(n)
                         }
                         None => None,
                     },
@@ -336,35 +355,24 @@ impl Player {
                 if let Some(cx) = p.color {
                     self.clips[clip].place_cx = cx;
                 }
-                if r.kind == 1 && p.character.is_some() {
-                    let name = self.pack.u32(r.address + 0x24)?;
-                    if name != 0 {
-                        let n = self.pack.cstr(name)?;
-                        self.clips[c].vars.insert(n, Value::Object(Obj::Clip(clip)));
-                    }
-                    if self.clips[clip].events.is_empty() {
-                        let events = self.pack.u32(r.address + 0x20)?;
-                        for i in 0..self.pack.u32(r.address + 0x1C)? {
-                            if events == 0 {
-                                break;
-                            }
-                            let e = events + 12 * i;
-                            let code = self.pack.u32(e + 4)?;
-                            if code != 0 {
-                                let bits = self.pack.u32(e)?;
-                                self.clips[clip].events.push((bits, code));
-                            }
+                // FUN_00212F10 (also the record's vt+0x10, so frame jumps run it too): a new-character place
+                // names the clip in the parent; then CLIP_LOAD once per parent (its flag bit 4) and CLIP_FRAME,
+                // both from this record, also for a modify (id 0xFFFF).
+                if r.kind == 1 {
+                    if p.character.is_some() {
+                        let name = self.pack.u32(r.address + 0x24)?;
+                        if name != 0 {
+                            let n = self.pack.cstr(name)?;
+                            self.clips[c].vars.insert(n, Value::Object(Obj::Clip(clip)));
                         }
                     }
                     let bits = self.pack.u32(r.address + 0x18)?;
-                    if actions {
-                        if bits & 1 != 0 && !self.clips[c].loaded {
-                            self.clips[c].loaded = true;
-                            self.clip_events(clip, 1)?;
-                        }
-                        if bits & 2 != 0 {
-                            self.clip_events(clip, 2)?;
-                        }
+                    if bits & 1 != 0 && !self.clips[c].loaded {
+                        self.clips[c].loaded = true;
+                        self.clip_events(r, clip, 1)?;
+                    }
+                    if bits & 2 != 0 {
+                        self.clip_events(r, clip, 2)?;
                     }
                 }
             }
@@ -383,10 +391,25 @@ impl Player {
         Ok(())
     }
 
-    /// FUN_0020C2A8 (clips) or a plain object's member.
+    /// The variable object's lookup (vtable 0x6248B8 vt+0x28, FUN_0020C540) past its own members: the movie's
+    /// top-level table DAT_0070F1A0 (FUN_0020DA88: `Math`, `_global`; the `Array` / `Sound` / `Color` constructors
+    /// are reached through NewObject), then `_global`'s members.
+    fn fallback(&self, name: &str) -> Value {
+        match name {
+            "Math" => Value::Object(Obj::Plain(1)),
+            "_global" => Value::Object(self.global),
+            _ => match self.global {
+                Obj::Plain(g) => self.objects[g].get(name).cloned().unwrap_or(Value::Undefined),
+                Obj::Clip(_) => Value::Undefined,
+            },
+        }
+    }
+
+    /// FUN_0020C2A8 (clips) or a plain object's member (FUN_0020C540: `this`, its members, then `fallback`).
     pub fn get(&self, obj: Obj, name: &str) -> Value {
         match obj {
-            Obj::Plain(i) => self.objects[i].get(name).cloned().unwrap_or(Value::Undefined),
+            Obj::Plain(_) if name == "this" => Value::Object(obj),
+            Obj::Plain(i) => self.objects[i].get(name).cloned().unwrap_or_else(|| self.fallback(name)),
             Obj::Clip(i) => {
                 let c = &self.clips[i];
                 match name {
@@ -401,13 +424,8 @@ impl Player {
                     "_yscale" => Value::Float(c.yscale),
                     "_alpha" => Value::Float(c.alpha as f32 * 100.0 / 255.0),
                     "_rotation" => Value::Float(c.rotation as f32),
-                    // Then the clip's variables, then (taken: the fallback order is not traced) the movie's top-level
-                    // table DAT_0070F1A0 (FUN_0020DA88: `Math`, `_global`, the `Array` / `Sound` / `Color`
-                    // constructors).
-                    _ => c.vars.get(name).cloned().unwrap_or_else(|| match name {
-                        "Math" => Value::Object(Obj::Plain(1)),
-                        _ => Value::Undefined,
-                    }),
+                    // Then the clip's variable object (+0x64, FUN_0020C540): its members, then `fallback`.
+                    _ => c.vars.get(name).cloned().unwrap_or_else(|| self.fallback(name)),
                 }
             }
         }
@@ -1278,5 +1296,23 @@ mod tests {
         p.call_method(&sound, "start", &[]).unwrap();
         p.call_method(&sound, "stop", &[]).unwrap();
         assert_eq!(p.sounds, vec![Some("BODY".to_string()), None]);
+    }
+
+    /// FUN_0020C540: a name a clip or object lacks is looked up in the top-level table, then in `_global`.
+    #[test]
+    fn unknown_names_fall_back_to_the_table_then_global() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/legal_en.pck");
+        let Ok(data) = mc3_assets::overlay::read(path) else { return };
+        let mut p = Player::new(FlashPack::parse(data).unwrap()).unwrap();
+        p.set_global("lang", Value::Str("en".into()));
+        assert_eq!(p.get(Obj::Clip(0), "lang"), Value::Str("en".into()));
+        assert_eq!(p.get(Obj::Clip(0), "_global"), Value::Object(p.global));
+        let Value::Object(arr) = p.construct("Array", Vec::new()) else { panic!() };
+        assert_eq!(p.get(arr, "lang"), Value::Str("en".into()));
+        assert_eq!(p.get(arr, "this"), Value::Object(arr));
+        // The clip's own variable wins.
+        p.set(Obj::Clip(0), "lang", Value::Int(3));
+        assert_eq!(p.get(Obj::Clip(0), "lang"), Value::Int(3));
+        assert_eq!(p.get(Obj::Clip(0), "nothing"), Value::Undefined);
     }
 }

@@ -183,7 +183,11 @@ logo.
 - Properties (string-compared): `this`, `_root` (DAT_0070F1AC), `_global` (DAT_0070F19C), `textColor` (0xRRGGBB),
   `_parent`, `_x`, `_y`, `_xscale`, `_yscale`, `_alpha` (byte · 100 / 255 read; percent · 255 / 100 written),
   `_rotation`, `text` (write); other names go to the character's own handler (vt+0x18 / +0x1C), then the variable
-  object. Methods: `gotoAndPlay(n)` (frame n − 1 then play; ignored with flag bit 0), `gotoAndStop(n)`, `play`,
+  object. Only edit text has a handler (FUN_00211190 / FUN_00211240): `_width` / `_height` are the character's +0x1C
+  / +0x20 in em units × height (+0x1A) / 20480, and writing them changes the character (shared by its instances); no
+  shipped movie names either. The variable object (vtable 0x6248B8, also every NewObject; vt+0x28 FUN_0020C540)
+  answers `this` with itself, then its own members, then the movie's top-level table DAT_0070F1A0, then `_global`'s
+  members, so an unqualified name a clip lacks reads the `_global` value (both players). Methods: `gotoAndPlay(n)` (frame n − 1 then play; ignored with flag bit 0), `gotoAndStop(n)`, `play`,
   `stop`, `nextFrame`, `prevFrame`, else FUN_0020DDE0 (the `Sound`, `Color.setRGB`, `Math.sin`, `Array` objects
   named in the string table at 0x63F8F0..).
 - World update (FUN_0020D3D0, for placed clips, recursively over the children): world = S · R · T · place · parent's
@@ -215,8 +219,20 @@ does anything: the CLIP_FRAME events of the clip at its depth, FUN_00213008). Th
 playing clip steps to the next frame. Frame jumps (FUN_0020C140: next / previous / goto) step forward one frame at a
 time, wrapping at the end, where every child's placed bit (+0x6C bit 5, which the draw tests) is cleared; each frame
 passed applies its records' vt+0x10 (place and remove executed, do-action skipped). CLIP_LOAD runs once per parent
-(its flag bit 4). Still taken, not traced: the children's order (by depth) and whether a place of the same character
-at an occupied depth keeps the clip (kept); the helper objects are absent. With it,
+(its flag bit 4).
+
+The display list (traced 2026-12-07): a clip's children are a list sorted by ascending depth (+0x6A); the lookup
+FUN_0020C8C8 stops at the first deeper child, and the place vt+0x24 FUN_0020C900 (clip vtable 0x624878) returns the
+clip already at the depth or allocates one (FUN_0020BFA8: flags +0x6C = 1, playing; frame +0x68 0; no variables) and
+links it before the first child whose depth is at or past its own. Either way FUN_0020C0E8 then sets its character
+(+0x04), so a place at an occupied depth keeps the clip, its properties and variables, whatever the character; a
+sprite (kind 0 / 2) whose frame count is not above the clip's frame is rewound to frame 0. The place-with-events
+record (FUN_00212F10) runs its events from the record itself (FUN_00212C80: +0x1C count, +0x20 12-byte entries),
+also for a modify (id 0xFFFF), which does not name the clip; the instance name is set on the parent only for a
+new-character place (through the parent's vt+0x2C, a tag-5 value; the clip keeps the name pointer at +0x7C). Its
+vt+0x10 (0x5BA410) forwards to vt+0x0C, so a frame jump runs these events too; only do-action's vt+0x10 (0x5BA3D8)
+does nothing. Remove (FUN_0020C9B8) unlinks the clip at the depth, clearing the focus first when it is the focused
+clip. With it,
 `legal_en` settles on the stage: the `legal` clip sets `_x` −700 against its +700 placement and fades in. The edit text
 fixup FUN_002114F0: when u16 +0x10 is 0 the text pointer is the packing tool's empty string (outside the pack), which
 the game replaces by its own (0x63FB23).
@@ -231,8 +247,8 @@ first argument). Natives are values with tag 6. `setRGB` writes the target clip'
 value's low / middle / high bytes, the reverse of the `textColor` property's order, so (with the draw scaling red by
 +0x4E) `setRGB` tints in RGB order while the property's value acts as BGR. A method a clip does not handle is looked up
 in this table (FUN_0020DDE0). Across the packs the movies call only the clip methods, `start` / `stop` /
-`attachSound` (Sound), `sin` (Math, 1,411 calls) and `setRGB` (34). Both players provide them (the order of the
-variable fallback to the table is taken, not traced).
+`attachSound` (Sound), `sin` (Math, 1,411 calls) and `setRGB` (34). Both players provide them, and a variable lookup reaches
+the table after the object's own members and before `_global`'s (FUN_0020C540, "Clip instances").
 
 Sound (traced 2026-12-06): `attachSound(name)` sets the object's `soundName`; `start` hands it to the game's callback
 PTR_00615794 = FUN_00207590, which formats `<bank>:<name>` (`%s:%s`, the bank DAT_006B5178) and plays it at volume 1
@@ -260,7 +276,13 @@ innermost first, buttons in their up state, edit text with its initial text only
 outlines. The static text matrix is composed before the instance's (FUN_0020E180's operand order there puts the
 instance's first; every shipped static-text matrix checked so far is a translation, not confirmed).
 
+## Screen scale
+
+The movie draw (0x20B570) sets DAT_0070F1B0 / B4 to the current camera's viewport width / height (DAT_0070E50C +0x174 /
++0x178, the rectangle +0x16C..+0x178) over the stage's x max / y max (root +0x1C / +0x24), updates the world
+(FUN_0020D3D0) and draws, then zeroes both. Every one of the 756 packs has the stage (0, 640, 0, 480), so the port's
+stage-to-target stretch (`main.rs`, `flash_triangles`) is the same scale.
+
 ## Not yet traced
 
-The sprite instance's run-time display list and timeline, the clip properties and object methods the VM reaches,
-the engine's `_global` reads and writes, and the screen scale DAT_0070F1B0 / B4.
+The engine's `_global` reads and writes per screen (frontend.md covers the pause menu and the loading screens).

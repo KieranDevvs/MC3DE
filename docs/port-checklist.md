@@ -1702,7 +1702,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] X-14 Garage/customisation logic and pricing
 - [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted) (started 2026-12-06: the packs are loaded in place
       and fixed up by FUN_0020B840 / FUN_0020B860, the player's code at about 0x205000..0x214000; object model in
-      docs/formats/flash.md)
+      docs/formats/flash.md; 2026-12-07: the player's last taken rules traced and fixed in both players (`flash.rs`,
+      `FlashPlayer`): children in ascending depth (FUN_0020C900 / FUN_0020C8C8), a place at an occupied depth keeps
+      the clip and swaps its character (FUN_0020C0E8, rewinding a sprite past its frame count), clip events run from
+      the place record, also for a modify and during frame jumps (FUN_00212F10 is its record's vt+0x10 too), the
+      variable lookup's own members → top-level table → `_global` order (FUN_0020C540), edit text's `_width` /
+      `_height` (unused by the packs), and the screen scale DAT_0070F1B0 / B4 = viewport size / stage max, equal to
+      the port's stretch for every pack's 640 × 480 stage. Open: the per-screen `_global` traffic of the menus (U-03))
 - [ ] X-16 HUD drawing and mini-map/GPS route planning (started: the road-graph route planner FUN_00505B48 is traced
       and ported (`RoadGraph::plan_route`, roadgraph.md "Route planning"), but its callers are the AI (opponent
       routes, a player-chasing route) and the world load, not the HUD; the PS2 HUD draws no GPS route at all, only
