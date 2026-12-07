@@ -2096,7 +2096,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         bodies (kinds 5 / 6 static through vt+0x5C FUN_00390A08, 9 / 10 inactive through FUN_00388230; race.md "Race
         props"); the library's classes 5 / 20 are static bodies like
         19 (the same vt+0x5C FUN_00390A08); open: the class 5 / 6 / 19 / 20 contact effects (FUN_003911F0, driven
-        by the type +0x5C part object: sounds, particles, sub-part breaks FUN_00390AE8), the R* logos (kind 13);
+        by the type +0x5C part object: sounds, particles, sub-part breaks FUN_00390AE8), resolved: the R* logos (kind 13) are disabled outside career (FUN_00397CB8, race.md "R* logos"), so the engine
+        does not place them; their collection (vt+0x74 FUN_00397EC8) is traced for G-05;
         resolved: class 15 has no bodies (its vt+0x5C, like 1 / 2 / 16's, is FUN_0038D8C0, which only clears the
         enabled bit and unfiles the prop (FUN_0038D040), no level object; and none of the 60,489 class 1 / 2 / 15 /
         16 library instances has an archetype); the race props' lights now go into the light grid
@@ -2196,7 +2197,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] G-04 Career mode: crews/clubs, rivals, city unlocks (Atlanta -> San Diego -> Detroit -> Tokyo), world champ;
       the free-roam start from the saved `CruiseStartData` (career +0x20, serializers FUN_004C6A08 / FUN_004C7318;
       GU-19)
-- [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking
+- [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (the logos'
+      placement, spin, activation and collection are traced: race.md "R* logos"; they need the career mode and profile)
 - [ ] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks (from G-12: the unlock cheats'
       DAT_00619B1C / 1D, `Cheats::unlock`, bypass FUN_004D43B0 / FUN_004D42A8 in the city and race choosers, cheats.md)
       (from GU-54: the opponent parser FUN_003D6E88 drops cop-car records when the session's DAT_00619B10 +0x14 = 0;

@@ -837,6 +837,20 @@ FUN_00390A08 (level vt+0x84: a static object, as the library's class 19), and 9 
 (level vt+0x88(obj, 0, 0xF): inactive), which vt+0x50 FUN_00388318 then sets up as the library's are. Kinds 5 / 6's
 vt+0x50 is FUN_0038D608 alone. The bodies use the type's archetype (type +0xBC, as the library's): the tool writes
 `props/<pack>_physics.json` per race prop pack (`mc3de racepropphysics`, `PropPhysics.ReadPack`), and the engine makes
-one body per banger (`Game::load_race_props`, `Props::from_json`; kinds 5 / 6 never activate). Not ported: the
-kind 13 R* logos (`a_prop_race_rstar`, class 13 FUN_00397C10), and the class 5 / 6 contact effects (FUN_003911F0).
+one body per banger (`Game::load_race_props`, `Props::from_json`; kinds 5 / 6 never activate). Not ported: the class 5 / 6 contact
+effects (FUN_003911F0).
+
+**R* logos** (`a_prop_race_rstar`, kind 13, 12 per city in the three `*_cruise_easy_cruise_race01.rac`). Class 13
+(FUN_00397C10, 0x80 bytes, vtables 0x62DDE8 / 0x62DD48) numbers each logo from a running counter (+0x70, the bit).
+vt+0x50 FUN_00397CB8 runs FUN_00388318 and then disables the logo (+8 bit 7 cleared, vt+0x60(1)) outside career
+(DAT_00619B00 ≠ 2) or when its bit is set in the profile's city word (DAT_00619E00 +0x0C → +0xAD4 + 4 · city,
+DAT_00619B10 +0). vt+0x44 FUN_003980C0 turns its matrix about y by the frame step (FUN_0023F0F8(DAT_00618E20): one
+radian a second) before the moved-prop follow. The archetype is kind 3 with mass 0.001 (activation 30 · √0.001 ≈
+0.95 N·s). When the level activates it (FUN_004EAFA0 after FUN_004DE3A0 calls the sub-object's vt+0x74), its
+vt+0x74 FUN_00397EC8 collects it: FUN_004C9468 sets the bit and records `cCOL` (city, count) and `gCOL` (total;
+FUN_004C9550 counts the bits), FUN_00397D58 plays the effect (FUN_001D5410) and a sound (`%s:%s` on the sound
+bank, DAT_006B50C0 +0x98), and the player's HUD shows message 0x1D: `Flag_Vinyls_Unlocked` at 12 logos,
+`Rockstar_Plates_Unlocked` at 24, `More_Riders_Unlocked` at 36 (cities 0–2 summed), else `splash_collected %d of
+%d` (the city's count of 12); then the base FUN_00388FB0. The engine runs outside career, so it does not place them
+(`Game::load_bangers`); collecting belongs with the career (G-04 / G-05).
 

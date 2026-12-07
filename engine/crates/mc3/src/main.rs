@@ -1850,6 +1850,11 @@ impl Game {
             placed.instances.clear();
             for k in list {
                 let b = &self.race_bangers[k];
+                // The R* logos (kind 13, class 13 FUN_00397C10): vt+0x50 FUN_00397CB8 disables them (+8 bit 7 cleared,
+                // vt+0x60(1)) outside career (DAT_00619B00 ≠ 2) or once collected; the engine runs outside career.
+                if types.iter().any(|t| t.name.eq_ignore_ascii_case(&b.name) && t.kind == 13) {
+                    continue;
+                }
                 let rows = b.rows();
                 let m = mat(rows);
                 let prefix = format!("{}@", b.name.to_ascii_lowercase());
