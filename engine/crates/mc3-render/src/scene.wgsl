@@ -68,6 +68,8 @@ struct VertexOut {
     // `lighting dir` (vu1.md "Lighting"): Σ max(0, −d_k · n) · colour_k + ambient per vertex, clamped ≤ 1 where used
     // (after a material's ambient lift, `rig_lit`).
     @location(8) rig_color: vec3<f32>,
+    // clip w (the view depth): the GS's Q = 1 / w for the PS2 look's mip level.
+    @location(9) depth: f32,
 };
 
 // The unfogged part of the colour (specular's reflection pass has fogblend 0); `fogged` adds it after the fog.
@@ -88,6 +90,7 @@ fn scene_vertex(v: VertexIn) -> VertexOut {
         position += v.dent.xyz * camera.car_dent[zone / 4u][zone % 4u];
     }
     out.clip = camera.view_proj * model * vec4<f32>(position, 1.0);
+    out.depth = out.clip.w;
     out.color = v.color * v.tint;
     out.uv0 = v.uv0;
     out.uv1 = v.uv1;
@@ -127,6 +130,7 @@ fn vs_sky(v: VertexIn) -> VertexOut {
     let model = mat4x4<f32>(v.m0, v.m1, v.m2, v.m3);
     var out: VertexOut;
     out.clip = camera.sky_view_proj * model * vec4<f32>(v.position, 1.0);
+    out.depth = out.clip.w;
     out.clip.z = out.clip.w * 0.99999; // at the far plane: behind everything
     out.color = v.color;
     out.uv0 = v.uv0;
@@ -332,7 +336,11 @@ fn shade(in: VertexOut) -> vec4<f32> {
         // normal's clip xy, through the texture matrix (scale, slide), perspective-correct (STQ with Q = 1 / w).
         base_uv = material.texgen.y * (material.texgen.x * in.clip_xy + in.clip_n.xy) + material.texgen.z;
     }
-    let base_sample = textureSample(base_tex, tex_sampler, base_uv);
+    // The PS2 look (camera.time.y = 1): the GS picks the level from Q, not from screen derivatives: TEX1 LCM 0, L 0,
+    // K −4 (every packed texture, tex.md), so LOD = log2(1 / Q) + K = log2(w) − 4, and the nearest-mip filter MMIN 4
+    // takes round(LOD) clamped to [0, MXL] (MXL = the stored levels − 1; PCSX2's GSDrawScanline: + 0.5, truncate).
+    let gs_level = clamp(floor(log2(max(in.depth, 1e-6)) - 4.0 + 0.5), 0.0, f32(textureNumLevels(base_tex) - 1u));
+    let base_sample = select(textureSample(base_tex, tex_sampler, base_uv), textureSampleLevel(base_tex, tex_sampler, base_uv, gs_level), camera.time.y > 0.5);
     let window_sample = textureSample(layer_tex, tex_sampler, in.uv1);
     let detail_sample = textureSample(layer_tex, tex_sampler, in.uv0 * material.scale);
 

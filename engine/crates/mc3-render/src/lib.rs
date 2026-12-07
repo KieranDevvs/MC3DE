@@ -939,7 +939,7 @@ impl Renderer {
             fog_color: [frame.fog_color[0], frame.fog_color[1], frame.fog_color[2], 1.0],
             fog: [frame.fog_start, frame.fog_end, frame.fog_max, (frame.fog_max > 0.0) as u32 as f32],
             color_filter: frame.color_filter,
-            time: [frame.time, 0.0, 0.0, 0.0],
+            time: [frame.time, self.ps2_mips as u32 as f32, 0.0, 0.0],
             car_rig: match frame.car_rig {
                 Some((d, c, a)) => {
                     let v = |x: [f32; 3]| [x[0], x[1], x[2], 0.0];

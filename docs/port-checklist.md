@@ -1838,11 +1838,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       TEX1 (+0x88 / +0x8C; Atlanta's 3,061, decal.pck's 265, the car packs') is MMAG 1, MMIN 4, L 0, K −4.0, LCM 0,
       MXL = levels − 1, as FUN_002B7448 builds for run-time textures (MMIN 5 there when DAT_00615FE0): bilinear
       within the nearest mip, so the PS2 look samples bilinear / nearest mip without anisotropy
-      (`Renderer::use_ps2_filtering`). Open: the GS's distance-based level choice (LOD = log2(1/Q) + K) and the
-      stored PS2 mips (2026-12-07: the city exports carry them, texture `extras.mc3.mips` → `TextureData::mips`, and
+      (`Renderer::use_ps2_filtering`). The GS's level choice is ported (2026-12-07): Q = 1 / clip w (vu1.md), so
+      with LCM 0, L 0, K −4 the LOD is log2(view depth) − 4, and the nearest-mip filter takes round(LOD) clamped to
+      [0, MXL] (the reference: PCSX2's GSDrawScanline adds 0.5 and truncates); scene.wgsl samples the base texture at
+      that level under the PS2 look (`camera.time.y`, the clip w as a varying). The stored PS2 mips (2026-12-07: the city exports carry them, texture `extras.mc3.mips` → `TextureData::mips`, and
       the PS2 look uploads exactly those levels, TEX1 MXL = levels − 1, in place of the generated chain; Atlanta
-      midnight: 976 of 1,112 textures) instead of the GPU's derivative LOD over generated mips, the frame buffer's colour
-      depth / dithering and the display's interlace filter)
+      midnight: 976 of 1,112 textures). Open: the layer textures' GS level, the frame buffer's colour depth / dithering
+      and the display's interlace filter)
 - [ ] R-24 2D renderer for UI/HUD (sprites, text, vector shapes if the front end needs them) (partial: sprite layer
       `mc3-render/src/ui.rs` and the game fonts with the traced glyph layout (`font.rs`; `mc3de strings` exports
       `strings/fonts/<font>.json` + page PNGs). Outline pages (`_NNs`, black + alpha) drawn first over the same glyph
