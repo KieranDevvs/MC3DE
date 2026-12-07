@@ -11,31 +11,35 @@
 //!
 //! Each frame the props collected last time (manager +0x3C lists) follow their current matrix (FUN_0038CEF0 → vt+0x44
 //! FUN_00387F18 → FUN_0038EF00): a knocked-over lit prop's lights move with it and it is re-filed in the cell lists
-//! (FUN_0038D0A8). Interim (GU-77): race props (FUN_0038D4E8) are not placed; this runs before the collection.
+//! (FUN_0038D0A8). The game runs it in the update (App_UpdateWorld 0x1A38E4 → FUN_00392190 → FUN_0038CEF0), after the
+//! physics world step and before the frame's draw collects again; the port runs it in the frame build, after the
+//! steps and before `queue`.
 
 use crate::glow::{self, Entry, Far, Record};
 use glam::{Mat4, Vec3, Vec4};
 use mc3_assets::prop::{Library, LitProp};
 
-/// The light grid (city manager DAT_00615B40 +0x26C width, +0x274 / +0x278 origin in cells; cell size DAT_00615B44 =
-/// 40): writer not traced, fixed by the libraries' stored cells (city.md "Object light rig").
+/// The light grid: city manager DAT_00615B40 +0x26C columns, +0x270 rows, +0x274 / +0x278 origin in cells (cell size
+/// DAT_00615B44 = 40). The manager is the root of the variant's `resources/city/<city>_<time>_<weather>.pck` (Level_Load
+/// 0x1A8FD0, type 0x43), so these are stored there, after the cell count +0x268 = columns × rows (city.md "Object
+/// light rig").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Grid {
     pub width: i32,
+    pub rows: i32,
     pub origin: (i32, i32),
 }
 
 impl Grid {
-    /// The grid of a city by its name's prefix (`sd`, `atlanta`, `detroit`, `tokyo`).
-    pub fn of_city(city: &str) -> Option<Grid> {
-        let (width, origin) = match city {
-            c if c.starts_with("sd") => (71, (-29, -30)),
-            c if c.starts_with("atlanta") => (64, (-33, -34)),
-            c if c.starts_with("detroit") => (96, (-58, -35)),
-            c if c.starts_with("tokyo") => (90, (-48, -34)),
-            _ => return None,
-        };
-        Some(Grid { width, origin })
+    /// The grid of a city pck (root 0x80).
+    pub fn read(data: &[u8]) -> Option<Grid> {
+        let at = |o: usize| data.get(0x80 + o..0x84 + o).map(|b| i32::from_le_bytes(b.try_into().unwrap()));
+        Some(Grid { width: at(0x26C)?, rows: at(0x270)?, origin: (at(0x274)?, at(0x278)?) })
+    }
+
+    /// FUN_00257B98 / FUN_0038D2E8: the cell index of (column, row), −1 outside.
+    pub fn index(&self, col: i32, row: i32) -> i32 {
+        if (0..self.width).contains(&col) && (0..self.rows).contains(&row) { row * self.width + col } else { -1 }
     }
 }
 
@@ -146,7 +150,12 @@ fn place_light(l: &mut mc3_assets::prop::PlacedLight, [x, y, z, o]: [Vec3; 4]) {
 }
 
 impl PropGlows {
-    pub fn new(lib: Library, grid: Grid) -> PropGlows {
+    pub fn new(mut lib: Library, grid: Grid) -> PropGlows {
+        // The manager's head array has one list per grid cell (+0x268); the library stores them up to its last used one.
+        let cells = (grid.width.max(0) * grid.rows.max(0)) as usize;
+        if lib.cells.len() < cells {
+            lib.cells.resize(cells, Vec::new());
+        }
         let rest = lib.props.iter().map(|p| match p.placement {
             mc3_assets::prop::Placement::Fixed(m) => Some(m),
             mc3_assets::prop::Placement::FirstLight => None,
@@ -154,12 +163,9 @@ impl PropGlows {
         PropGlows { rest: rest.collect(), last: Vec::new(), lib, grid }
     }
 
-    /// FUN_00257B98 for a position: the light-grid cell index, −1 outside. The grid's row count (city manager +0x270)
-    /// is not known (GU-77): a row past the library's last stored cell counts as outside.
+    /// FUN_00257B98 for a position: the light-grid cell index, −1 outside.
     fn cell_of(&self, at: Vec3) -> i32 {
-        let (col, row) = ((at.x / CELL).floor() as i32 - self.grid.origin.0, (at.z / CELL).floor() as i32 - self.grid.origin.1);
-        let idx = row * self.grid.width + col;
-        if (0..self.grid.width).contains(&col) && 0 <= row && (idx as usize) < self.lib.cells.len() { idx } else { -1 }
+        self.grid.index((at.x / CELL).floor() as i32 - self.grid.origin.0, (at.z / CELL).floor() as i32 - self.grid.origin.1)
     }
 
     /// FUN_0038D0A8: file prop k by its matrix. A prop whose radius exceeds half a cell goes at the head of cell 0;
@@ -260,7 +266,7 @@ impl PropGlows {
         for _ in 0..(4 * n * n + 1).max(0) {
             let (col, row) = (cam.0 + x, cam.1 + z);
             // FUN_0038D2E8: −1 outside the grid; cell 0 is not walked.
-            let idx = if 0 <= col && col < self.grid.width && 0 <= row { row * self.grid.width + col } else { -1 };
+            let idx = self.grid.index(col, row);
             if let Some(list) = (0 < idx).then(|| self.lib.cells.get(idx as usize)).flatten().filter(|l| !l.is_empty()) {
                 let centre = Vec3::new(((col + ox) as f32) * CELL + CELL * 0.5, 0.0, ((row + oz) as f32) * CELL + CELL * 0.5);
                 let near = (x.abs() <= 1) && (z.abs() <= 1);
@@ -335,6 +341,20 @@ mod tests {
     }
 
     #[test]
+    fn the_grid_is_read_from_the_city_root_and_bounds_rows() {
+        let mut data = vec![0u8; 0x80 + 0x27C];
+        for (o, v) in [(0x268, 64 * 62), (0x26C, 64), (0x270, 62), (0x274, -33), (0x278, -34)] {
+            data[0x80 + o..0x84 + o].copy_from_slice(&(v as i32).to_le_bytes());
+        }
+        let g = Grid::read(&data).unwrap();
+        assert_eq!(g, Grid { width: 64, rows: 62, origin: (-33, -34) });
+        assert_eq!(g.index(63, 61), 61 * 64 + 63);
+        assert_eq!(g.index(0, 62), -1);
+        assert_eq!(g.index(64, 0), -1);
+        assert!(Grid::read(&data[..0x80 + 0x270]).is_none());
+    }
+
+    #[test]
     fn props_fade_over_the_last_quarter() {
         let p = prop(100.0, 2.0);
         assert_eq!(fade(&p, -50.0, false), Some(255));
@@ -352,7 +372,7 @@ mod tests {
 
     #[test]
     fn the_walk_visits_cell_zero_then_nearby_cells_and_caps_at_512() {
-        let grid = Grid { width: 4, origin: (0, 0) };
+        let grid = Grid { width: 4, rows: 4, origin: (0, 0) };
         let at = |x: f32, z: f32| LitProp { placement: Placement::Fixed([Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(x, 0.0, z)]), ..prop(100.0, 1.0) };
         // Cell 0: one big prop; cell 5 (col 1, row 1): one prop; cell 15 (col 3, row 3) is 2 cells away.
         let mut props = vec![at(500.0, 500.0), at(60.0, 60.0), at(140.0, 140.0)];
@@ -378,7 +398,7 @@ mod tests {
 
     #[test]
     fn a_moved_prop_is_refiled_and_its_lights_follow() {
-        let grid = Grid { width: 4, origin: (0, 0) };
+        let grid = Grid { width: 4, rows: 4, origin: (0, 0) };
         let at = |x: f32, draw: f32, cell: i16, index: u32| LitProp { placement: Placement::Fixed([Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(x, 0.0, 60.0)]), cell, index, ..prop(draw, 1.0) };
         // Prop 0 in cell 4 (col 0, row 1); cell 5 holds props 1 (draw 300) and 2 (draw 100).
         let mut props = vec![at(20.0, 200.0, 4, 0), at(60.0, 300.0, 5, 1), at(60.0, 100.0, 5, 2)];

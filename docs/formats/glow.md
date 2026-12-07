@@ -390,7 +390,7 @@ the largest type draw distance (+0x303C), testing each cell's sphere (centre, ra
 for the 3 × 3 around the camera) against the frustum (FUN_0039C5C0), the draw distance of the cell list's first prop
 and the occluders (FUN_0039E8E0). The manager is part of the props library (root +8, fixup FUN_0038F3A8, which sets
 DAT_006237B0), so its cell lists come pre-built: head array +0x28 (one pointer per light-grid cell, city manager
-+0x268 of them), each instance linked prev +0x00 / next +0x04 with its cell at +0x0A, and the walk radius +0x303C
++0x268 of them; the grid fields are city pck data, city.md "Object light rig"), each instance linked prev +0x00 / next +0x04 with its cell at +0x0A, and the walk radius +0x303C
 stored (Atlanta midnight clear 1887.6, San Diego dusk clear 800). The insert FUN_0038D0A8 (also run when a prop moves,
 vt+0x54) puts a prop whose radius (type vt+0x1C) exceeds half a cell into cell 0 at the head, and any other into the
 cell of its origin, before the first prop whose draw distance is not above its own; every Atlanta midnight clear prop

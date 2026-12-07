@@ -1967,7 +1967,9 @@ impl Game {
         let glow_par = Tune::load(assets.join("tune").join(format!("{stem}.parfileio")))
             .ok()
             .map(|par| propglow::Params { flare_size: par.f32("flare_size", 1.0), glow_size: par.f32("light_glow_size", 1.0) });
-        let grid = propglow::Grid::of_city(city);
+        let grid = mc3_assets::overlay::read(assets.join("resources").join("city").join(format!("{stem}.pck")))
+            .ok()
+            .and_then(|b| propglow::Grid::read(&b));
         self.prop_glows = lit.zip(glow_par).zip(grid).map(|((lib, par), grid)| (propglow::PropGlows::new(lib, grid), par));
         self.load_bangers(&assets, &stem);
         self.rig_params = Tune::load(assets.join("tune").join(format!("{stem}.parfileio"))).ok().map(|par| {
@@ -3915,7 +3917,7 @@ impl Game {
                 queue_car(o.lights.lamps(o.car.pose(world), o.head_color, &lamp, false));
             }
         }
-        // The checkpoint markers' glows, queued after the pass loop (race vt+0x118 from the view draw, GU-77).
+        // The checkpoint markers' glows, queued after the pass loop (race vt+0x118 from the view draw; glow.md "FUN_00251AA8 in detail").
         for rec in &marker_glows {
             glow::push(rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far);
         }

@@ -291,10 +291,11 @@ lights:
 - **Slots 0 and 1, point lights**: the light grid (DAT_0070FA4C, created by FUN_00259460 with `fx_glowstar` /
   `fx_glowcone` / `fxltglow` sprites; cells manager +0x26C × +0x270, origin +0x274 / +0x278; a position's cell is (floor(x / 40) − +0x274,
   floor(z / 40) − +0x278), index row × +0x26C + column, −1 outside (FUN_00257C78 / FUN_00257B98; cell size
-  DAT_00615B44 = 40.0, initialised data). The grid size and origin are manager fields whose writer is not
-  traced, but they are fixed by the placed lights' stored cells: San Diego width 71, origin (−29, −30) cells;
-  Atlanta 64, (−33, −34); Detroit 96, (−58, −35); Tokyo 90, (−48, −34) (every light of the dusk/clear libraries
-  fits). The 3 × 3 search only needs cell columns / rows, so `mc3::lightrig` buckets lights by ⌊x/40⌋, ⌊z/40⌋.) is searched in the
+  DAT_00615B44 = 40.0, initialised data). No code writes the grid fields: the manager is the root (0x80) of the
+  variant's `resources/city/<city>_<time>_<weather>.pck` (Level_Load 0x1A8FD0, FUN_0042E7C0 type 0x43, stored to
+  DAT_00615B40 at 0x1A8FE0), so they are file data, the same in every variant of a city: +0x268 cells = columns ×
+  rows, +0x26C columns, +0x270 rows, +0x274 / +0x278 origin. San Diego 71 × 63, origin (−29, −30) cells; Atlanta
+  64 × 62, (−33, −34); Detroit 96 × 75, (−58, −35); Tokyo 90 × 69, (−48, −34) (`mc3::propglow::Grid::read`). The 3 × 3 search only needs cell columns / rows, so `mc3::lightrig` buckets lights by ⌊x/40⌋, ⌊z/40⌋.) is searched in the
   3 × 3 cells around the position (FUN_00258B90 → FUN_00259668) for the n (≥ 2) strongest active lights (flag
   +0x22 bit 0), strength = FUN_00259B80: 0 beyond the light's squared range (def +0xAC), else
   pow(1 − d / range (def +0x14), min(def +0x10, 50)) when that is above 0.001; then two selection-sort passes

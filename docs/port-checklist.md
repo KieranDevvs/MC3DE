@@ -833,17 +833,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       in the collision phase, so both are usually 0 at the pre-update, but the push terms are not traced), and a frozen
       body (a fixed Rapier body) takes its velocity as the last step's contact impulses on it / mass, with no spin
       (the game's solver changes a frozen body's velocity and spin directly).
-- [ ] GU-77 Prop light glows' collection (`propglow.rs`, R-15): the cell walk, the cell lists (pre-built in the
+- [x] GU-77 Prop light glows' collection (`propglow.rs`, R-15): the cell walk, the cell lists (pre-built in the
       library's prop manager, `mc3_assets::prop::Library`) and the 512-prop cap are ported (2026-12-07, glow.md
       "Prop light glows"), and the glow queue's per-view caps (350 / the local player count entries, 500 far
       sprites; `glow::push`). The sources queue in the game's order (traffic latest
       started first, props, cars in their build order reversed, markers; glow.md "FUN_00251AA8 in detail").
       The view depth is |z| as the game's (FUN_0039C5C0's w row, made absolute); moved props follow their bodies and
       are re-filed (FUN_0038CEF0 → FUN_0038EF00, `PropGlows::follow`). Race props are filed and collected like the library's
-      (`PropGlows::add`). Interim: the follow
-      runs before the view's collection on the last one's props (FUN_0038CEF0's caller near 0x392188 not placed in the
-      frame); a cell row past the library's last stored cell counts as outside the grid (city manager +0x270, the
-      row count, not traced).
+      (`PropGlows::add`). Closed 2026-12-07: the follow's caller is placed (App_UpdateWorld 0x1A38E4 → FUN_00392190
+      → FUN_0038CEF0 at 0x3924D4, after the physics world step 0x1A38C8 and before the draw's collection, the port's
+      order); the grid (columns, rows +0x270, origin) is the city pck root's data (city.md "Object light rig"), read by
+      `propglow::Grid::read` instead of the per-city table.
 - [ ] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct
       call site in the executable (it is reached through a virtual call not found statically), so the port runs it
       once per 60 Hz physics step while driving, after the car's events; the PS2 calls it once per game frame at an
@@ -1831,7 +1831,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (partial: `.mcfbglowparams` fields and blur kernel traced, pass chain outlined in docs/formats/glow.md)
       (2026-12-07: the prop light glows are ported, `mc3::propglow`, glow.md "Prop light glows": the prop
       collection's fade and culling, FUN_00259FA0 / FUN_00252300 per light with flashing, and passes 3 (`fx_glowstar`)
-      and 4 (`fx_glowcone`); interim GU-77; their road reflections (FUN_0025A1A8) wait with the car lights' on R-16)
+      and 4 (`fx_glowcone`); GU-77 closed; their road reflections (FUN_0025A1A8) wait with the car lights' on R-16)
 - [ ] R-16 Rain, wet roads, snow, particle fog; motion blur / sense-of-speed effect (`.mcsenseofspeed`)
       (lead 2026-12-06 for the reflective roads: the car lights' road reflections (glow.md) and the mirrored skyline
       (F-32) both sit below the road and are depth-tested, so the game must show the space under the road through a
