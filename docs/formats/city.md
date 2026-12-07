@@ -445,7 +445,8 @@ bound     +0x04 u8 type (switch FUN_0046CB28), +0x07 CG flag, +0x08 AABB min, +0
           +0x38 radius
   type 1  capsule (FUN_0047AA98): +0x4C radius, +0x50 cylinder length along Y, +0x54 material (global id)
   type 2  box (FUN_0046D808): the polygon layout with 8 vertices and 6 quads inline (+0x80 / +0xE0); +0x70 = size
-  type 3  convex hull (FUN_004789B8): the polygon layout of the city bounds (tag 0x7AF330)
+  type 3  polygon geometry (FUN_004789B8; text GEOMETRY → FUN_00478790, vtable 0x633010): the polygon layout of the
+          city bounds (tag 0x7AF330), collided polygon by polygon (vt+0x6C FUN_00491AD0, vt+0x68 FUN_00492230)
   type 16 composite (FUN_004785F8): +0x4C u16 count, +0x50 flags (bit 2: fix up the children), +0x54 -> bound*[n],
           +0x5C -> 4 x 3 row-vector matrices (48 bytes) placing each child; +0x60 / +0x64 point to the same array
 ```

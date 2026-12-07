@@ -162,14 +162,51 @@ pub fn wheel(w: &mut Wheel, i: &WheelInput, acc: &mut Accum) {
     w.compression = w.compression.clamp(-travel, travel);
 }
 
+/// A `type: geometry` bound's collider. The reader (GEOMETRY → FUN_00478790) builds the type-3 polygon bound
+/// (vtable 0x633010), whose tests walk its polygons one by one (vt+0x6C FUN_00491AD0, vt+0x68 FUN_00492230), so its
+/// surface is the polygon set. When every vertex lies on or behind every polygon's plane that set bounds a convex
+/// solid and its hull is the same surface (the train and tram: open boxes whose hull adds only the missing bottom).
+/// Otherwise (the flatbed and snowplow are concave by up to 0.53 m) the polygons themselves, fan-split into
+/// triangles in a compound, as Rapier collides no moving trimesh with the city's.
+fn geometry(vertices: &[Vec3], polygons: &[mc3_assets::bnd::Polygon]) -> Option<ColliderBuilder> {
+    let corners = |p: &mc3_assets::bnd::Polygon| p.vertices.iter().map(|&i| vertices[i as usize]).collect::<Vec<_>>();
+    // Newell normals; the reader drops polygons whose normal is not unit (|n|² < 0.9), i.e. the degenerate ones.
+    let planes: Vec<(Vec3, Vec3)> = polygons
+        .iter()
+        .filter_map(|p| {
+            let c = corners(p);
+            let n = (0..c.len()).fold(Vec3::ZERO, |n, i| n + c[i].cross(c[(i + 1) % c.len()]));
+            n.try_normalize().map(|n| (n, c[0]))
+        })
+        .collect();
+    let convex = planes.iter().all(|&(n, o)| {
+        let side = vertices.iter().map(|v| n.dot(*v - o));
+        let (lo, hi) = side.fold((0.0f32, 0.0f32), |(lo, hi), d| (lo.min(d), hi.max(d)));
+        lo > -1e-3 || hi < 1e-3
+    });
+    if convex {
+        return ColliderBuilder::convex_hull(vertices);
+    }
+    let mut parts = Vec::new();
+    for p in polygons {
+        let c = corners(p);
+        for k in 1..c.len() - 1 {
+            if (c[k] - c[0]).cross(c[k + 1] - c[0]).length_squared() > 1e-12 {
+                parts.push((Pose::IDENTITY, SharedShape::triangle(c[0], c[k], c[k + 1])));
+            }
+        }
+    }
+    (!parts.is_empty()).then(|| ColliderBuilder::compound(parts))
+}
+
 /// The traffic bound's colliders (bnd.rs): boxes as cuboids about their centroid, capsules along y, geometry as its
-/// vertices' hull, composites as their children placed by their matrices.
+/// polygons (`geometry`), composites as their children placed by their matrices.
 pub fn colliders(bound: &Bound) -> Vec<ColliderBuilder> {
     fn walk(b: &Bound, at: Pose, out: &mut Vec<ColliderBuilder>) {
         let shape = match &b.shape {
             Shape::Box { size } => Some(ColliderBuilder::cuboid(size.x * 0.5, size.y * 0.5, size.z * 0.5).position(at * Pose::from_parts(b.centroid, Quat::IDENTITY))),
             Shape::Hotdog { length, radius } => Some(ColliderBuilder::capsule_y(length * 0.5, *radius).position(at * Pose::from_parts(b.centroid, Quat::IDENTITY))),
-            Shape::Geometry { vertices, .. } => ColliderBuilder::convex_hull(vertices).map(|c| c.position(at)),
+            Shape::Geometry { vertices, polygons } => geometry(vertices, polygons).map(|c| c.position(at)),
             Shape::Composite { children } => {
                 for (child, m) in children {
                     let rot = Quat::from_mat3(&Mat3::from_cols(m[0], m[1], m[2]).transpose()).normalize();
@@ -587,6 +624,21 @@ mod tests {
         let mut w = Wheel { compression: 0.05, ..Wheel::default() };
         wheel(&mut w, &input(&p, 0, None), &mut Accum::default());
         assert!((w.compression - (0.05 - 1.0 / 60.0)).abs() < 1e-6);
+    }
+
+    #[test]
+    fn geometry_is_its_hull_only_when_convex() {
+        use mc3_assets::bnd::Polygon;
+        let poly = |v: &[u32]| Polygon { vertices: v.to_vec(), material: 0, edges: vec![0; v.len()] };
+        let v = vec![Vec3::ZERO, Vec3::new(2.0, 0.0, 0.0), Vec3::new(2.0, 0.0, 2.0), Vec3::new(0.0, 0.0, 2.0), Vec3::new(1.0, 1.0, 1.0), Vec3::new(1.0, -1.0, 1.0)];
+        // A pyramid: the floor quad and four sides, every vertex behind every plane.
+        let pyramid = [poly(&[0, 1, 2, 3]), poly(&[0, 4, 1]), poly(&[1, 4, 2]), poly(&[2, 4, 3]), poly(&[3, 4, 0])];
+        let c = geometry(&v[..5], &pyramid).unwrap().build();
+        assert!(c.shape().as_convex_polyhedron().is_some());
+        // The floor with a spike above and one below: vertices on both sides of the floor's plane.
+        let spikes = [poly(&[0, 1, 2, 3]), poly(&[0, 4, 1]), poly(&[0, 1, 5])];
+        let c = geometry(&v, &spikes).unwrap().build();
+        assert_eq!(c.shape().as_compound().unwrap().shapes().len(), 4);
     }
 
     #[test]

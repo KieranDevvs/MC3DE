@@ -11,7 +11,7 @@ The game's readers switch on `type:` with one keyword table per type (strings at
 |---|---|---|
 | `box` | `size`, `centroid`, `cg`, `materials` | FUN_0046D8A0 → FUN_0046DB00: the 8 corners are centroid + (±0.5, ±0.5, ±0.5) × size, in the order +++, −++, −−+, +−+, ++−, −+−, −−−, +−− (table 0x6D9138) |
 | `hotdog` | `length`, `radius`, `centroid`, `cg`, `materials` | a capsule |
-| `geometry` | `verts`, `centroid`, `cg`, `materials`, `edges`, `polys`, `readedgenormals`, `v`, `vertexmaterial`, `vertedgematerial`, `edge`, `quad`, `tri` | FUN_00479BD0: `tri a b c m e0 e1 e2`, `quad a b c d m e0 e1 e2 e3` (vertex indices, material, one edge value per side); any other polygon keyword is fatal |
+| `geometry` | `verts`, `centroid`, `cg`, `materials`, `edges`, `polys`, `readedgenormals`, `v`, `vertexmaterial`, `vertedgematerial`, `edge`, `quad`, `tri` | FUN_00479BD0: `tri a b c m e0 e1 e2`, `quad a b c d m e0 e1 e2 e3` (vertex indices, material, one edge value per side); any other polygon keyword is fatal. The object is the type-3 polygon bound (GEOMETRY → FUN_00478790, vtable 0x633010), collided polygon by polygon |
 | `composite` | `numBounds`, `centroid`, `cg`, `materials`, `bound`, `name`, `matrix`, `position` | each `bound: n` is followed by a full nested bound and its `matrix:` (three rotation rows and a position row) |
 
 Materials are `materials: n` followed by n blocks `type: BASE` / `mtl <name> { elasticity: … friction: … }` (the

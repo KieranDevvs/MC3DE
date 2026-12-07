@@ -889,7 +889,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_002B9B88 misses, its load fails, and the object is the 8 × 8 solid white one (city.md "Texture names").
       The disc's own `conditionlog.txt` logs "Texture 'l_roads_fwy_wall04_x' not found" right after
       `::OPEN::(model/chunk0.mod)` on every level load. The chunks draw white × 0.5, as ported.
-- [ ] GU-80 Physical traffic interim choices (`traffic_body.rs`, `traffic.rs`, V-07).
+- [x] GU-80 Physical traffic interim choices (`traffic_body.rs`, `traffic.rs`, V-07; closed 2026-12-07, the unported
+      parts of the contact callback re-homed to F-17, R-18 and R-20, and the props' type-3 hulls split off as GU-82).
       Resolved 2026-12-07:
       - The wheels' push (body +0xC0, FUN_002450F0) is applied by the body's own integration (FUN_005792E0 →
         FUN_00579870 adds it to the position; FUN_0057C610 clears it). The sleep test counts it as push × 1/60
@@ -906,11 +907,20 @@ values below are interim placeholders that keep the engine runnable; each must b
         +0x156 / +0x155 with their decay, and the struck car's chunk burst (FUN_00228758).
       - The "Agro hint" is the statistic `gHTR` (FUN_004BF040 with the key at 0x640708, after FUN_00513718), not a HUD
         hint; it moves to X-13 with the other statistics.
-      Still open:
-      - Composite / geometry bounds (6 of 42) are hulls of their vertices, as the props'.
-      - The contact callback (FUN_00227FC8) beyond the damage byte, the voice and the chunks: the 18-wheeler's type-11
-        scaling (blast objects, not in the port), the parts, the glass, the smoke emitter (FUN_00229018 → DAT_00615834) and
-        the strike burst's fragments (FUN_001D4ED0, the fragment ring).
+      - Bounds (6 of 42 not boxes): the two 18-wheeler composites hold boxes only, placed as cuboids (exact). A
+        `type: geometry` file builds the type-3 polygon bound (GEOMETRY → FUN_00478790, type byte 3, vtable 0x633010),
+        whose tests walk its polygons one by one (vt+0x6C FUN_00491AD0, vt+0x68 FUN_00492230); city.md's "convex
+        hull" name for type 3 was wrong. The train and tram polygon sets are convex (open boxes), so their hull is
+        the same surface plus the missing bottom; the flatbed and snowplow are concave (by up to 0.53 m) and are now
+        their polygons as triangles in a compound (`traffic_body::geometry`; Rapier collides no moving trimesh with
+        the city's).
+      Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
+      (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
+      and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-82 Props' type-3 bounds (`props.rs` `collider`, W-04): 9 prop shapes over the four cities (Atlanta 1,
+      Detroit 3, San Diego 1, Tokyo 4) are type-3 polygon bounds, built as their vertices' hull. The game collides
+      their polygons (GU-80); `mc3de propphysics` exports only the vertices, so their convexity is unchecked. Export
+      the polygons and use `traffic_body::geometry`'s rule (hull when convex, else the triangles).
 - [x] GU-79 Player update order (`main.rs`, X-10; closed 2026-12-07): in the driving path the game's FUN_0051A100
       runs at 0x1A3900, after the physics world step (GU-71's call stack). Within it the players' updates
       (FUN_00511FC0 at 0x51A34C: the gauge FUN_00510500 at 0x511FA8, the warpers, the look-back FUN_00515C80 at
@@ -1299,7 +1309,9 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       30 / 50 / 100 / 110 (all 94 cars), scaled by FOV and a view-angle factor 1..3, and level 3 (no `vlow`) hides
       the car (car-definition.md "LOD selection"); the med / low meshes are exported (`extras.mc3.lod`, rule in
       `extras.mc3.lodRule`) and the engine switches levels each frame by the traced rule (`vehicle::lod_level`))
-- [ ] F-17 Car damage model (`.damage`, 79 files; deformation, detachable parts, `huddamage`) (from GU-52: an explode result, damage object +0x46, starts the player's explosion
+- [ ] F-17 Car damage model (`.damage`, 79 files; deformation, detachable parts, `huddamage`) (from GU-80: a traffic
+      18-wheeler's contact callback scales the pair's impulses by 0.45 against a type-11 (blast) object, traffic.md
+      "Contact callback"; from GU-52: an explode result, damage object +0x46, starts the player's explosion
       time warper +0x2C8 and its mix event 8, 0x5166C8; it needs a blast from the explosion pool; from V-06: Roar's shockwave is an explosion-pool
       object, FUN_001C2430(0.4, 3, 0, car matrix, 8, −1, owner), abilities.md) (partial: the `.damage`
       zone files are traced and parsed (damage.md, `mc3_assets::damage`: body zones with face-normal / UV sub-zones and
@@ -1936,13 +1948,16 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       opaque red shadow; the base renderer's colour (R-13) or the node binding must differ: a live GS read decides,
       shadows.md. The quad stays hidden meanwhile.) The neon underglow (FUN_002FFD08) is traced separately (R-12).
       FUN_00566EC8 is a 32-segment trail effect, not the shadow)
-- [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water) (started: the body chunks thrown by traffic hits are ported, particles.md "Body chunks", `chunks.rs`; the car exhaust effect is traced, particles.md
+- [ ] R-18 Particles (smoke, tyre smoke, sparks, glass, nitrous, backfire, water) (from GU-80: a traffic car's
+      contact glass DAT_00615838 in its body colour, its damage smoke FUN_00229018 → emitter DAT_00615834 and the strike
+      burst's fragments FUN_001D4ED0, traffic.md "Contact callback") (started: the body chunks thrown by traffic hits are ported, particles.md "Body chunks", `chunks.rs`; the car exhaust effect is traced, particles.md
       "Car exhaust effect", and its smoke, backfire-flame, nitro and nitro-puff emitters are drawn as additive sprites at the exhaust outlets
       exported from the bone tags, `exhaust.rs`, GU-53; the tyre surface particles (`ptxindex` birth rules) are
       ported and drawn on the city's shared particle sheet, `wheel_fx.rs`; the damaged-engine smoke at the
       `engine_smk_0` bone is ported, particles.md "Damaged-engine smoke")
 - [ ] R-19 Skinned meshes (riders, peds, cutscene actors) and car skeleton animation (suspension, wheels spin/steer)
-- [ ] R-20 Damage deformation and detached parts
+- [ ] R-20 Damage deformation and detached parts (from GU-80: a traffic car's parts, the first off past 3000 N·s
+      FUN_00228B90 and all of them when knocked or struck FUN_00228E00, traffic.md "Contact callback")
 - [x] R-21 Rear-view mirror render, split-screen viewports (2 players) (closed 2026-12-07: the mirror is GU-62 /
       hud.md "Rear-view mirror". The viewports are traced from the player camera's setup FUN_00515408: the session's
       DAT_00619B10 +0x54 picks the layout (0 the whole frame, 1 halves side by side, 2 halves one above the other, 3
