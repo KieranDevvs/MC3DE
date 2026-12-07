@@ -824,6 +824,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       (DAT_00619E00 +0x0C → +0xAC0) with FUN_003240B0 (`$%d`, `$%d,%03d`, `$%d,%03d,%03d`), and every loading movie
       reads it. The engine has no profile yet (S-01), so it sets the formatting of 0, `$0`. A new profile's starting
       money is not traced. Replace this once the profile exists.
+- [ ] GU-77 Prop light glows' collection (`propglow.rs`, R-15): every lit prop is tested on its own sphere
+      (enabled bit, draw distance and fade, frustum or nearer than 45 m, occluders). The game's cell walk
+      (FUN_0038C520: the spiral of 40 m light-grid cells, each cell sphere's frustum, occluder and first-prop
+      draw-distance tests) and its cap of 512 collected props per view are not modelled: the order of the props in a
+      cell's list (built at load, manager +0x28) is not traced, and it decides both the cell test and which props the
+      cap drops. The view depth is |z| of the sphere centre in the view, as for the traffic cars (traffic.md).
 - [ ] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct
       call site in the executable (it is reached through a virtual call not found statically), so the port runs it
       once per 60 Hz physics step while driving, after the car's events; the PS2 calls it once per game frame at an
@@ -1809,8 +1815,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       2026-12-06) but sit below the road and stay hidden until the reflective road pass is ported; headlights wait on
       the lights colour +0xC0)
       (partial: `.mcfbglowparams` fields and blur kernel traced, pass chain outlined in docs/formats/glow.md)
-      (open: the prop light glows, FUN_00259F98 → FUN_00252300 per placed prop light: glow / cone / flare bits from
-      the light definition's `draw_flare` +0x83 / `draw_glow` +0x81 / `draw_cone` +0x82, city.md "prop_template")
+      (2026-12-07: the prop light glows are ported, `mc3::propglow`, glow.md "Prop light glows": the prop
+      collection's fade and culling, FUN_00259FA0 / FUN_00252300 per light with flashing, and passes 3 (`fx_glowstar`)
+      and 4 (`fx_glowcone`); interim GU-77; their road reflections (FUN_0025A1A8) wait with the car lights' on R-16)
 - [ ] R-16 Rain, wet roads, snow, particle fog; motion blur / sense-of-speed effect (`.mcsenseofspeed`)
       (lead 2026-12-06 for the reflective roads: the car lights' road reflections (glow.md) and the mirrored skyline
       (F-32) both sit below the road and are depth-tested, so the game must show the space under the road through a

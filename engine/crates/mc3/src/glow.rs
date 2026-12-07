@@ -1,7 +1,8 @@
 //! The glow-object system (glow.md "Glow record", R-15): a glow record is faced (FUN_002541B0), queued with its
 //! distance-scaled sizes (FUN_00251AA8) and drawn by the manager's passes (FUN_00252520) with the frame's
 //! `glowCondition` blend. Ported for the checkpoint markers' glow (FUN_00255458 from FUN_003CB6E8): the soft glow
-//! (pass 1, `fx_hlight_glow`), the star (pass 2, `fx_starpattern`) and the far sprite (pass 5).
+//! (pass 1, `fx_hlight_glow`), the star (pass 2, `fx_starpattern`) and the far sprite (pass 5); the prop lights
+//! (`propglow`) add the fixed-size star (pass 3, `fx_glowstar`) and the cone (pass 4, `fx_glowcone`).
 //!
 //! Interim (GU-48): the point-sprite batches (passes 1 and 5, FUN_0052D098 / FUN_0052CD60) are drawn as camera-facing
 //! quads of ± the size in world units, as the tyre particles (GU-53); the star axes are turned about the view axis
@@ -83,6 +84,9 @@ pub struct Record {
     /// +0x8C / +0x90: the star's and the soft glow's y raise.
     pub star_raise: f32,
     pub soft_raise: f32,
+    /// +0x7C / +0x94: the cone's size and y raise.
+    pub cone_size: f32,
+    pub cone_raise: f32,
     /// +0x9C.
     pub intensity: f32,
     /// +0xA0: the distance to the glow manager's eye.
@@ -109,6 +113,9 @@ pub struct Entry {
     pub soft: f32,
     pub star_raise: f32,
     pub soft_raise: f32,
+    /// +0x34C / +0x364: the cone's size and y raise.
+    pub cone: f32,
+    pub cone_raise: f32,
     pub intensity: f32,
     pub fixed: bool,
     pub flags: u8,
@@ -185,6 +192,8 @@ pub fn queue(r: &Record, range: f32, k: f32) -> (Option<Far>, Option<Entry>) {
         soft: r.soft_size,
         star_raise: r.star_raise,
         soft_raise: r.soft_raise,
+        cone: r.cone_size,
+        cone_raise: r.cone_raise,
         intensity: r.intensity,
         fixed: r.fixed,
         flags: r.flags,
@@ -243,6 +252,29 @@ pub fn star(entries: &[Entry], cond: &Condition, right: Vec3, up: Vec3) -> Vec<D
                 out.push(DynTri { corners: [centre, rim[k], rim[k + 1]], uv: [[0.0, 0.5], uv[k], uv[k + 1]], colors: [centre_c, rim_c, rim_c] });
             }
         }
+    }
+    out
+}
+
+/// Pass 3 (flag 1, +0x376 set): point sprites with `fx_glowstar`, at the position raised by +0x35C, size +0x340 ×
+/// `starScale`, colour 0 × `starMultiply` × intensity.
+pub fn glowstar(entries: &[Entry], cond: &Condition, right: Vec3, up: Vec3) -> Vec<DynTri> {
+    let mut out = Vec::new();
+    for e in entries.iter().filter(|e| e.flags & 1 != 0 && e.fixed) {
+        let c = e.colors[0] * cond.star_mul * e.intensity;
+        quad(e.position + Vec3::Y * e.star_raise, right, up, e.star * cond.star_scale, gs(c), &mut out);
+    }
+    out
+}
+
+/// Pass 4 (flag 8): point sprites with `fx_glowcone`, size +0x34C × `coneScale`, colour 2 × `coneMultiply` ×
+/// intensity. The pass first adds +0x364 to the entry's y and then raises the sprite by +0x364 again, so the cone
+/// sits at y + 2 · +0x364.
+pub fn cone(entries: &[Entry], cond: &Condition, right: Vec3, up: Vec3) -> Vec<DynTri> {
+    let mut out = Vec::new();
+    for e in entries.iter().filter(|e| e.flags & 8 != 0) {
+        let c = e.colors[2] * cond.cone_mul * e.intensity;
+        quad(e.position + Vec3::Y * (2.0 * e.cone_raise), right, up, e.cone * cond.cone_scale, gs(c), &mut out);
     }
     out
 }

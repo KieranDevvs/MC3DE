@@ -67,6 +67,7 @@ mod pause;
 mod sound;
 mod particlefog;
 mod particles;
+mod propglow;
 mod props;
 mod reflectors;
 mod traffic;
@@ -896,6 +897,8 @@ struct Game {
     debris: Option<debris::RoadsideDebris>,
     /// The variant's placed city lights (`resources/prop/<stem>_props.pck`), for the car paint's reflected lights.
     light_grid: Option<lightrig::LightGrid>,
+    /// The props library's lit props and the parFileIO sizes their glows use (R-15, `propglow`).
+    prop_glows: Option<(propglow::PropGlows, propglow::Params)>,
     /// The variant's rig parameters and `mAmbientVehicleModifier` (parFileIO +0x50, the car rig's intensity).
     rig_params: Option<(lightrig::RigParams, f32)>,
     /// The player car's zone dents (FUN_002C7730 per zone), for the carpaint deformation.
@@ -959,6 +962,8 @@ struct Game {
     /// additive layers.
     glow_textures: Vec<(u32, u32, Vec<u8>)>,
     glow_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
+    /// Passes 3 and 4 (`fx_glowstar` +0x13C, `fx_glowcone` +0x138), for the prop lights.
+    prop_glow_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
     /// The player car's light groups for their road reflections (FUN_00310BE8 → FUN_00255CD8), the
     /// `fxltglow_dry_weather` texture and its additive layer.
     car_lights: Option<glow::CarLights>,
@@ -1078,6 +1083,7 @@ impl Game {
             reflectors: None,
             debris: None,
             light_grid: None,
+            prop_glows: None,
             rig_params: None,
             car_dents: [args.dent.unwrap_or(0.0); 16],
             ability: args.car.as_deref().and_then(|c| load_ability(args.tune.as_deref(), c, &cheats::Cheats::default(), args.players == 1)),
@@ -1116,6 +1122,7 @@ impl Game {
             marker_layer: None,
             glow_textures: Vec::new(),
             glow_layers: None,
+            prop_glow_layers: None,
             car_lights: None,
             head_color: glow::headlight_color(false),
             traffic_lamps: Vec::new(),
@@ -1184,7 +1191,7 @@ impl Game {
         // The glow manager's textures (`fx_hlight_glow` +0x128, `fx_starpattern` +0x12C), for the checkpoint glows and
         // the car lamps.
         let png = game.scene_dir.parent().map(|p| p.join("png").join("texture")).unwrap_or_default();
-        game.glow_textures = ["fx_hlight_glow", "fx_starpattern"]
+        game.glow_textures = ["fx_hlight_glow", "fx_starpattern", "fx_glowstar", "fx_glowcone"]
             .iter()
             .filter_map(|n| image::open(mc3_assets::overlay::resolve(png.join(format!("{n}.png")))).map_err(|e| log::warn!("glow texture {n}: {e}")).ok())
             .map(|i| {
@@ -1776,10 +1783,14 @@ impl Game {
         let Some(assets) = self.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent().map(|p| p.to_path_buf())) else { return };
         let c = city.chars().next().unwrap_or('s');
         let stem = format!("{city}_{time}_{weather}");
-        self.light_grid = mc3_assets::overlay::read(assets.join("resources").join("prop").join(format!("{stem}_props.pck")))
+        let lit = mc3_assets::overlay::read(assets.join("resources").join("prop").join(format!("{stem}_props.pck")))
             .ok()
-            .and_then(|b| mc3_assets::prop::library_lights(&b).ok())
-            .map(lightrig::LightGrid::new);
+            .and_then(|b| mc3_assets::prop::library_lit_props(&b).map_err(|e| log::warn!("{stem} props: {e:#}")).ok());
+        self.light_grid = lit.as_ref().map(|props| lightrig::LightGrid::new(props.iter().flat_map(|p| p.lights.iter().copied()).collect()));
+        let glow_par = Tune::load(assets.join("tune").join(format!("{stem}.parfileio")))
+            .ok()
+            .map(|par| propglow::Params { flare_size: par.f32("flare_size", 1.0), glow_size: par.f32("light_glow_size", 1.0) });
+        self.prop_glows = lit.zip(glow_par).map(|(props, par)| (propglow::PropGlows { props }, par));
         self.rig_params = Tune::load(assets.join("tune").join(format!("{stem}.parfileio"))).ok().map(|par| {
             (
                 lightrig::RigParams {
@@ -3465,7 +3476,12 @@ impl Game {
             // FUN_00253F48: FUN_0052ECB8(2, 0x80), Cs·As + Cd.
             self.reflection_layer = self.reflection_texture.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, *w, *h, rgba));
             // FUN_00252520's sprite state FUN_0052ECB8(2, 0x80): Cs·As + Cd.
-            self.glow_layers = (self.glow_textures.len() == 2).then(|| {
+            self.prop_glow_layers = (self.glow_textures.len() == 4).then(|| {
+                let mut l = |t: &(u32, u32, Vec<u8>)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, t.0, t.1, &t.2);
+                let a = l(&self.glow_textures[2]);
+                (a, l(&self.glow_textures[3]))
+            });
+            self.glow_layers = (self.glow_textures.len() == 4).then(|| {
                 let mut l = |t: &(u32, u32, Vec<u8>)| renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Additive, 0.0, t.0, t.1, &t.2);
                 let a = l(&self.glow_textures[0]);
                 (a, l(&self.glow_textures[1]))
@@ -3656,6 +3672,30 @@ impl Game {
                     glow_entries.extend(entry);
                 }
             }
+        }
+        // The prop lights (FUN_0038C520 pass 0x200 → FUN_00259FA0 per light).
+        if let Some((pg, par)) = &mut self.prop_glows {
+            let vp = proj * view;
+            let occ = &self.occluder_view;
+            let v = propglow::View {
+                eye: view.inverse().w_axis.truncate(),
+                view,
+                in_frustum: &|c, r| sphere_in_frustum(&vp, c, r),
+                occluded: &|c, r| occ.occluded(c, r),
+                split: !self.local_controls.is_empty(),
+                clock: self.clock,
+                cut: self.env.and_then(|e| e.lamps).map_or(0.4, |l| l.fov),
+                range: 300.0,
+                tan_half,
+            };
+            pg.queue(&v, par, &mut glow_entries, &mut glow_far);
+        }
+        if let Some((star3, cone4)) = self.prop_glow_layers {
+            let inv = view.inverse();
+            let (right, up) = (inv.x_axis.truncate(), inv.y_axis.truncate());
+            let cond = self.env.map(|e| e.glow).unwrap_or_default();
+            renderer.set_dynamic_triangles(device, star3, &glow::glowstar(&glow_entries, &cond, right, up));
+            renderer.set_dynamic_triangles(device, cone4, &glow::cone(&glow_entries, &cond, right, up));
         }
         if let Some((soft_layer, star_layer)) = self.glow_layers {
             let inv = view.inverse();

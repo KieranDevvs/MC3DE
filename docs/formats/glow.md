@@ -349,13 +349,64 @@ defaults 2 and 10), +0x9C intensity, +0x98 size scale, +0xA0 distance, +0xA4 dir
   −0.609 rad (never written; the first strip uses the first angle, the second the second). The centre vertex has the
   colour with its alpha, the outer five the same RGB with alpha 0 (GS colours halved), so each star fades from its
   centre.
-  - Pass 3, entries with flag 1 clear and +0x376 set: point sprites with `fx_glowstar` (+0x13C): colour 0 ×
+  - Pass 3, entries with flag 1 and +0x376 set: point sprites with `fx_glowstar` (+0x13C): colour 0 ×
     `starMultiply` × intensity, size +0x340 × `starScale`, position raised by +0x35C.
   - Pass 4, entries with flag 8: point sprites with `fx_glowcone` (+0x138): colour 2 (+0x2F0) × `coneMultiply` ×
-    intensity, size +0x34C × `coneScale`, position raised by +0x364 (which the pass also adds to the entry's y).
+    intensity, size +0x34C × `coneScale`, position raised by +0x364 (which the pass also adds to the entry's y
+    first, so the sprite sits at y + 2 · +0x364).
   - Pass 5: the far points queued by FUN_00251AA8 (positions +0xFB80, colours +0xF380, flags +0x11AC0) in one point
     batch (FUN_0052CD60) with `fx_hlight_glow`.
   Then the frame's counters reset and the blend state is restored. No pass binds `fxltglow_dry_weather` (+0x140) or
   the stripe values here.
 The lights object's groups and fades are traced above (Car light flares, the lamp glows); the size scale +0x368
 (record +0x98) is written at 0x2521D4 and read by none of FUN_00252520's passes.
+
+## Prop light glows (traced 2026-12-07; ported as `mc3::propglow`)
+
+The only glow records with the cone bit (+0xA7 & 8) are the prop lights'. Per view, the prop manager's collection
+FUN_0038C520(manager, 1) walks the light-grid cells in a spiral out from the camera's cell (FUN_00257C10), as far as
+the largest type draw distance (+0x303C), testing each cell's sphere (centre, radius 40 · 1.4142 / 2, or 40 · 1.4142
+for the 3 × 3 around the camera) against the frustum (FUN_0039C5C0), the draw distance of the cell list's first prop
+and the occluders (FUN_0039E8E0). FUN_0038CB68 then collects the cell's props, up to 0x200 per view:
+
+- the instance's +8 bit 7 must be set;
+- d = max(0, |view depth of the sphere centre| − radius), the sphere being the type's centre +0xA4 through the
+  instance's matrix (FUN_0038EDE0, row vectors) and radius +0xA0; D = type +0x9C (the template loader
+  FUN_00395410 sets it to radius · 25 clamped to 100..800) × DAT_00617F58 (1.0), halved with more than one local
+  player (DAT_00617F64 = session +0x50 ≠ 1); the prop is skipped unless d < D;
+- off screen it is still collected when d < DAT_00617F60 (45) and its type has lights (FUN_0038EDA0 = type +0x97);
+- the occluder test on its sphere must fail;
+- the fade byte +0x283C is 255 up to DAT_00617F54 · D (0.75 D), else ~(byte)((d − 0.75 D) / (0.25 D) · 255). (The
+  byte +0x203C is the mesh passes' fade, 255 up to 0.375 D falling to 0 at 0.75 D.) The three constants are
+  initialised data, never written.
+
+Pass 0x200 (FUN_0038C520(manager, 0x200)) goes through the collected props last to first: mcGlow +0xA8 = fade / 256,
+then for a type with lights the class draw (vt+0x18 = FUN_0038EC00 for every prop class) → FUN_00396DA8, which calls
+FUN_00259FA0 for each light record (class vt+0x2C). The matrix (class vt+0x24): classes 2 / 16 Euler angles +0x20 and
+position +0x14 (FUN_003977C0); 9 / 10 / 23 / 24 and 20 a 4 × 3 matrix inline at +0x30 (0x5C32C0, FUN_005C4300);
+class 0 (FUN_00391A70) identity x / y rows with the z row (+0x10) and position of the first light whose +0x22 has
+bits 3 and 0, else of light 0.
+
+FUN_00259FA0(light record: position +0x00, direction +0x10, definition +0x1C, flags +0x22): only with flags bit 2.
+A definition with +0x80 bit 0 (flashing) takes f = cos(DAT_0070E524 · (direction.z + 12) + (x + z) · π · 2.4333334)
+(FUN_0041C790 = cos) and draws nothing while f < 0; f scales the definition's `glow_color` +0x40 and `flare_color`
++0x60 (all four components) for the call. FUN_00252300(mcGlow, axes (1, 0, 0), (0, 1, 0), the direction, the position,
+definition) fills the record:
+
+| Record | Value |
+| --- | --- |
+| colour 0 / 1 / 2 | `flare_color` / `glow_color` / `cone_color`, each alpha × mcGlow +0xA8; colour 3 white |
+| +0x70 / +0x74 | parFileIO `flare_size` (city manager +0xC8) / `light_glow_size` (+0xBC), each × `flare_size` +0xA4 |
+| +0x78 / +0x7C | `cone_size` +0x94 |
+| +0x8C / +0x90 / +0x94 | `flare_offset` +0xA0 / `glow_offset` +0x90 / `cone_offset` +0x9C |
+| +0x98 / +0x9C | 1 / 1 |
+| +0xA0 | the distance to the glow manager's eye (+0xD4) |
+| +0xA4 | definition +0x80 bit 1 (directional) |
+| +0xA5 / +0xA6 | 0 / 1 (fixed sizes) |
+| +0xA7 | 1 `draw_flare` +0x83, 2 `draw_glow` +0x81, 8 `draw_cone` +0x82 |
+
+then FUN_002541B0 and FUN_00251AA8(mcGlow, record, 0xC0, 1); the light's flags bit 3 is set when the entry was
+queued (FUN_00251AA8 returns 1), else cleared. Pass 4 of the same draw (FUN_0025A1A8) emits each light's
+`reflection_color` +0x70 through FUN_00255EE0 (sizes 2 / 10), the road-reflection path still to port with the car
+lights' reflections (R-16).
+

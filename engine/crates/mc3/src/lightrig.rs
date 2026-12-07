@@ -199,6 +199,7 @@ mod tests {
     fn light(pos: Vec3, intensity: f32) -> PlacedLight {
         PlacedLight {
             position: pos,
+            direction: Vec3::ZERO,
             cell: 0,
             flags: 5,
             def: LightDef {
@@ -224,6 +225,7 @@ mod tests {
                 cone_offset: 0.0,
                 flare_offset: 0.0,
                 flare_size: 1.0,
+                flags: 0,
             },
         }
     }

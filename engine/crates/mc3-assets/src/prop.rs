@@ -34,6 +34,9 @@ pub struct LightDef {
     pub cone_offset: f32,
     pub flare_offset: f32,
     pub flare_size: f32,
+    /// +0x80: bit 0 flashing (the glow and flare colours × a cosine, FUN_00259FA0), bit 1 directional (the glow
+    /// record's facing test, FUN_00252300).
+    pub flags: u8,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -119,14 +122,17 @@ fn light_def(img: &Image, d: usize) -> Result<LightDef> {
         cone_offset: img.f32(d + 0x9C)?,
         flare_offset: img.f32(d + 0xA0)?,
         flare_size: img.f32(d + 0xA4)?,
+        flags: img.byte(d + 0x80)?,
     })
 }
 
-/// A light already placed in the city (the 0x24-byte instance, FUN_0025A368): world position +0x00, definition
-/// +0x1C, light-grid cell +0x20, flags +0x22 (bit 0 active).
+/// A light already placed in the city (the 0x24-byte instance, FUN_0025A368): world position +0x00, direction
+/// +0x10 (the glow record's z row), definition +0x1C, light-grid cell +0x20, flags +0x22 (bit 0 active, bit 2 glow
+/// drawn, bit 3 the glow queued last frame).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlacedLight {
     pub position: Vec3,
+    pub direction: Vec3,
     pub cell: i16,
     pub flags: u8,
     pub def: LightDef,
@@ -147,14 +153,75 @@ fn light_array_offset(class: usize) -> Option<usize> {
     }
 }
 
+/// Where a lit prop's world matrix comes from (its class vt+0x24).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Placement {
+    /// Row-vector rows x, y, z and the origin: classes 2 / 16 (FUN_003977C0: the XYZ Euler angles at +0x20 and the
+    /// position at +0x14), 9 / 10 / 23 / 24 (0x5C32C0) and 20 (FUN_005C4300): a 4 × 3 matrix inline at +0x30.
+    Fixed([Vec3; 4]),
+    /// Class 0 (FUN_00391A70): identity x / y rows, the z row and origin of the first light whose flags +0x22 have
+    /// bits 3 (queued last frame) and 0 (active), else of light 0.
+    FirstLight,
+}
+
+/// A placed prop with lights (the props the prop manager collects, FUN_0038CB68): its placement, its type's
+/// bounding sphere (centre +0xA4, radius +0xA0) and draw distance (+0x9C: radius · 25 clamped to 100..800 by the
+/// template loader FUN_00395410), its enabled bit (instance +8 bit 7) and its light instances.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LitProp {
+    pub placement: Placement,
+    pub centre: Vec3,
+    pub radius: f32,
+    pub draw_distance: f32,
+    pub enabled: bool,
+    pub lights: Vec<PlacedLight>,
+}
+
+impl LitProp {
+    /// The world matrix rows (x, y, z, origin) for this frame.
+    pub fn rows(&self) -> [Vec3; 4] {
+        match self.placement {
+            Placement::Fixed(m) => m,
+            Placement::FirstLight => {
+                let l = self.lights.iter().find(|l| l.flags & 8 != 0 && l.flags & 1 != 0).or(self.lights.first());
+                let (z, o) = l.map_or((Vec3::Z, Vec3::ZERO), |l| (l.direction, l.position));
+                [Vec3::X, Vec3::Y, z, o]
+            }
+        }
+    }
+
+    /// FUN_0038EDE0: the type's sphere centre through the rows.
+    pub fn world_centre(&self) -> Vec3 {
+        let [x, y, z, o] = self.rows();
+        x * self.centre.x + y * self.centre.y + z * self.centre.z + o
+    }
+}
+
+/// FUN_00240040's rotation rows from XYZ Euler angles (city.md "Prop passes").
+fn euler_rows(a: Vec3) -> [Vec3; 3] {
+    let (sx, cx) = a.x.sin_cos();
+    let (sy, cy) = a.y.sin_cos();
+    let (sz, cz) = a.z.sin_cos();
+    [
+        Vec3::new(cy * cz, cy * sz, -sy),
+        Vec3::new(sx * sy * cz - cx * sz, sx * sy * sz + cx * cz, sx * cy),
+        Vec3::new(cx * sy * cz + sx * sz, cx * sy * sz - sx * cz, cx * cy),
+    ]
+}
+
 /// A city props library `resources/prop/<city>_<time>_<weather>[_garage]_props.pck` (fixup FUN_00394240): 29
 /// class lists (count +0x10 + 4k, pointer array +0x84 + 4k) of placed instances, each pointing to its prop type
 /// at +0x0C. Only the pre-built lights are read.
 pub fn library_lights(data: &[u8]) -> Result<Vec<PlacedLight>> {
+    Ok(library_lit_props(data)?.into_iter().flat_map(|p| p.lights).collect())
+}
+
+/// The library's lit props (see `library_lights`), with their placement, sphere and draw distance.
+pub fn library_lit_props(data: &[u8]) -> Result<Vec<LitProp>> {
     let base = u32::from_le_bytes(data.get(..4).context("pack too short")?.try_into().unwrap());
     let img = Image { data, base };
     let root = 0x80;
-    let mut lights = Vec::new();
+    let mut props = Vec::new();
     for class in 0..29 {
         let count = img.u32(root + 0x10 + 4 * class)? as i32;
         let array = img.u32(root + 0x84 + 4 * class)?;
@@ -178,19 +245,39 @@ pub fn library_lights(data: &[u8]) -> Result<Vec<PlacedLight>> {
                 continue;
             }
             let records = img.at(records)?;
+            let mut lights = Vec::new();
             for j in 0..n as usize {
                 let rec = records + j * 0x24;
                 let def = light_def(&img, img.at(img.u32(rec + 0x1C)?)?)?;
                 lights.push(PlacedLight {
                     position: img.vec3(rec)?,
+                    direction: img.vec3(rec + 0x10)?,
                     cell: img.u32(rec + 0x20)? as u16 as i16,
                     flags: img.byte(rec + 0x22)?,
                     def,
                 });
             }
+            let placement = match class {
+                0 => Placement::FirstLight,
+                2 | 16 => {
+                    let [x, y, z] = euler_rows(img.vec3(inst + 0x20)?);
+                    Placement::Fixed([x, y, z, img.vec3(inst + 0x14)?])
+                }
+                9 | 10 | 20 | 23 | 24 => Placement::Fixed([img.vec3(inst + 0x30)?, img.vec3(inst + 0x3C)?, img.vec3(inst + 0x48)?, img.vec3(inst + 0x54)?]),
+                _ => bail!("lit prop in class {class} without a known matrix"),
+            };
+            let t = img.at(ty)?;
+            props.push(LitProp {
+                placement,
+                centre: img.vec3(t + 0xA4)?,
+                radius: img.f32(t + 0xA0)?,
+                draw_distance: img.f32(t + 0x9C)?,
+                enabled: img.byte(inst + 8)? & 0x80 != 0,
+                lights,
+            });
         }
     }
-    Ok(lights)
+    Ok(props)
 }
 
 #[cfg(test)]
