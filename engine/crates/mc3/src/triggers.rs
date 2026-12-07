@@ -11,7 +11,7 @@
 use glam::{Vec2, Vec3};
 use mc3_assets::race::{Trigger, TriggerEvent, TriggerShape};
 
-/// Who fired a trigger (the fire's first argument, kept by kind 10 as the slot's +0x28 for its path start).
+/// Who fired a trigger.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Racer {
     /// The reset's timer triggers (FUN_005A6040 passes 0).
@@ -27,8 +27,10 @@ pub enum Action {
     Place(usize),
     /// Kind 10 disarm (vt+0x18 FUN_005A6B00 → FUN_00230498): a car in the world (+0xB9) is taken out (FUN_00223DA0).
     Remove(usize),
-    /// Kind 10 fire (FUN_005A68C0 → FUN_002304C8): the slot is started, when the session's +0x0C and +0x10B are set.
-    Start(usize, Racer),
+    /// Kind 10 fire (FUN_005A68C0 → FUN_002304C8): the slot is started, when the session's +0x0C and +0x10B are set,
+    /// with the fire's float (kept by the event at +0x1C and by the slot at +0x28): the triggering car's speed
+    /// (vehicle +0x14 → +4 → +0xB0, the Line / Circle tests' $f12), 0 for the reset's timer triggers.
+    Start(usize, Racer, f32),
     /// Another kind's fire (not ported; race.md lists them).
     Other { kind: i32, index: i32 },
 }
@@ -50,8 +52,9 @@ struct Slot {
     state: u8,
     /// +0x28: the chosen events (indices into `events`).
     chosen: Vec<usize>,
-    /// The racer of the last fire (each chosen kind-10 event's +0x1C).
+    /// The racer and the value of the last fire (each chosen kind-10 event's +0x1C).
     by: Racer,
+    value: f32,
 }
 
 /// The game's `rand()`-style draw on the shared simulation seed DAT_006D5550 ((x >> 16) & 0x7FFF).
@@ -82,6 +85,7 @@ impl Triggers {
             state: 1,
             chosen: Vec::new(),
             by: Racer::Reset,
+            value: 0.0,
         };
         Triggers { positional: positional.iter().map(slot).collect(), timer: timer.iter().map(slot).collect(), active: Vec::new() }
     }
@@ -103,7 +107,7 @@ impl Triggers {
         self.active.clear();
         for k in 0..self.timer.len() {
             if !self.active.contains(&(true, k)) {
-                fire(&mut self.timer[k], 0.0, false, Racer::Reset);
+                fire(&mut self.timer[k], 0.0, false, Racer::Reset, 0.0);
                 self.active.push((true, k));
             }
         }
@@ -113,22 +117,22 @@ impl Triggers {
     /// triggers with `PlayerTriggered`), then each opponent (FUN_005A5D80: armed triggers whose opponent is −1 or
     /// this one) is tested against the shapes, a hit firing the trigger with the clock added and adding it to the
     /// active list; then the active list runs (FUN_005A5C78). `players` / `opponents` are each car's position
-    /// before the frame's physics (car +0x68 → +0x44) and now (+0x18 → +0x34).
-    pub fn update(&mut self, now: f32, players: &[(Vec3, Vec3)], opponents: &[(Vec3, Vec3)], out: &mut Vec<Action>) {
-        for (i, &(before, after)) in players.iter().enumerate() {
+    /// before the frame's physics (car +0x68 → +0x44), now (+0x18 → +0x34) and its speed (m/s, the fire's value).
+    pub fn update(&mut self, now: f32, players: &[(Vec3, Vec3, f32)], opponents: &[(Vec3, Vec3, f32)], out: &mut Vec<Action>) {
+        for (i, &(before, after, speed)) in players.iter().enumerate() {
             for k in 0..self.positional.len() {
                 let s = &mut self.positional[k];
                 if s.def.player && s.state == 1 && hit(&s.def.shape, before, after) {
-                    fire(s, now, true, Racer::Player(i));
+                    fire(s, now, true, Racer::Player(i), speed);
                     self.active.push((false, k));
                 }
             }
         }
-        for (i, &(before, after)) in opponents.iter().enumerate() {
+        for (i, &(before, after, speed)) in opponents.iter().enumerate() {
             for k in 0..self.positional.len() {
                 let s = &mut self.positional[k];
                 if s.state == 1 && (s.def.opponent == -1 || s.def.opponent == i as i32) && hit(&s.def.shape, before, after) {
-                    fire(s, now, true, Racer::Opponent(i));
+                    fire(s, now, true, Racer::Opponent(i), speed);
                     self.active.push((false, k));
                 }
             }
@@ -212,7 +216,7 @@ fn prepare(s: &mut Slot, rand: &mut impl Draw, out: &mut Vec<Action>) {
 
 /// FUN_005A3D18: an armed trigger goes to state 2 and each chosen event's vt+0x24 (FUN_005A5030; kind 10's
 /// FUN_005A6A60 also keeps the racer) clears its done flag and sets +0x08 = delay (+ the clock when `add_now`).
-fn fire(s: &mut Slot, now: f32, add_now: bool, by: Racer) {
+fn fire(s: &mut Slot, now: f32, add_now: bool, by: Racer, value: f32) {
     if s.state != 1 {
         return;
     }
@@ -222,7 +226,7 @@ fn fire(s: &mut Slot, now: f32, add_now: bool, by: Racer) {
         e.done = false;
         e.at = e.def.delay + if add_now { now } else { 0.0 };
     }
-    s.by = by;
+    (s.by, s.value) = (by, value);
 }
 
 /// FUN_005A3C10: in state 2 each chosen event not yet done ticks with the clock (FUN_005A6948 and kin: fire once
@@ -245,7 +249,7 @@ fn run(s: &mut Slot, now: f32, out: &mut Vec<Action>) {
                 if due {
                     e.done = true;
                     out.push(match e.def.kind {
-                        10 => Action::Start(e.def.index as usize, s.by),
+                        10 => Action::Start(e.def.index as usize, s.by, s.value),
                         kind => Action::Other { kind, index: e.def.index },
                     });
                 }
@@ -354,7 +358,7 @@ mod tests {
         t.update(-3.5, &[], &[], &mut out);
         assert!(out.is_empty());
         t.update(-2.9, &[], &[], &mut out);
-        assert_eq!(out, vec![Action::Start(0, Racer::Reset)]);
+        assert_eq!(out, vec![Action::Start(0, Racer::Reset, 0.0)]);
         // Both leave the active list in state 3 (FUN_005A3C10 calls vt+0x38 for the unrolled one at once).
         assert!(t.active.is_empty() && t.timer[0].state == 3 && t.timer[1].state == 3);
     }
@@ -370,9 +374,9 @@ mod tests {
         assert_eq!(&out[4..], &[Action::Place(2), Action::Place(0)]);
         // Driving into the circle fires it with the clock added: the events run on the next update past it.
         out.clear();
-        t.update(10.0, &[(Vec3::new(9.0, 0.0, 0.0), Vec3::new(7.0, 0.0, 0.0))], &[], &mut out);
+        t.update(10.0, &[(Vec3::new(9.0, 0.0, 0.0), Vec3::new(7.0, 0.0, 0.0), 12.0)], &[], &mut out);
         assert_eq!(out, vec![]);
-        t.update(10.1, &[(Vec3::new(7.0, 0.0, 0.0), Vec3::new(6.0, 0.0, 0.0))], &[], &mut out);
-        assert_eq!(out, vec![Action::Start(2, Racer::Player(0)), Action::Start(0, Racer::Player(0))]);
+        t.update(10.1, &[(Vec3::new(7.0, 0.0, 0.0), Vec3::new(6.0, 0.0, 0.0), 11.0)], &[], &mut out);
+        assert_eq!(out, vec![Action::Start(2, Racer::Player(0), 12.0), Action::Start(0, Racer::Player(0), 12.0)]);
     }
 }

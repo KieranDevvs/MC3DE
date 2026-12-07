@@ -755,10 +755,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       `Min/MaxTriggered` picks take records out and put the chosen ones back (FUN_005A3DB8), and the timer / Line /
       Circle triggers start them (FUN_002304C8) after their event delays; interim: the session guards +0x0C / +0x10B
       of the kind-10 fire are taken as set, each racer's test step runs from its position at the previous test (the
-      game: car +0x68 → +0x44, before the physics step). Not ported: what a start leads to (the 208 moving records
-      that start at once, slot states 3 → 4 → 5 / 6 → 7, and the 11,691 waiting for a trigger), the path drive (FUN_00226AA8, FUN_002261F0 along FUN_0022A590
-      cubics at the node speeds, FUN_00230610) and the hand-over to the road traffic (state 7, FUN_002305A0 /
-      FUN_002243A8), `OnFire`'s effect, FUN_0021B1C8's registration flags, and of the triggers the other event kinds
+      game: car +0x68 → +0x44, before the physics step). The path drive is ported
+      (2026-12-07, race.md "Controlled ambients"): slot states 1 → 9 (FUN_00230330 / FUN_00230610), the start
+      FUN_00226AA8 with the trigger's value (the triggering car's speed), the Hermite cubics FUN_0022A590, the drive
+      FUN_002261F0, the path speed FUN_002258F0 and the obstacle braking, at any level (FUN_0022E8F0). Not ported: the
+      hand-over to the road traffic at the path's end (state 7 → 8, FUN_002305A0 / FUN_002243A8, then FUN_00226C28;
+      the car stands there instead), the steer byte +0x150, `OnFire`'s effect, FUN_0021B1C8's registration flags, and of the triggers the other event kinds
       (11, 12, 16, 22, 41, 48, 53), the lap re-prepare and the `va_cop` rule (DAT_00619B10 +0x45 not identified).
 - [ ] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct
       call site in the executable (it is reached through a virtual call not found statically), so the port runs it

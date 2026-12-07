@@ -97,23 +97,219 @@ pub struct TrafficModel {
     scripted: Vec<usize>,
 }
 
-/// A race's controlled ambient (race.md "Controlled ambients"), standing at its slot reset's pose: a car of the
-/// manager's second array (FUN_00219A38), ticked by the same scheduler with its own cursors (FUN_0021C240's second
-/// call: manager +0x94 / +0x98).
+/// A race's controlled ambient (race.md "Controlled ambients"): a car of the manager's second array (FUN_00219A38),
+/// ticked by the same scheduler with its own cursors (FUN_0021C240's second call: manager +0x94 / +0x98), with its
+/// 0x30-byte slot (state +0x08, the path cursor +0x0C, the done flag +0x24, the start value +0x28).
 #[derive(Clone, Debug)]
 struct Scripted {
     car: Car,
+    /// The record (its node lists and flags; FUN_00226AA8 may rewrite +0x7E / +0x88).
+    rec: mc3_assets::race::ControlledAmbient,
     /// `Wrecked`: the slot reset disabled the car (FUN_0022A838: speed 0, +0x157 = 127), so its stopped update
-    /// FUN_00226EE0 runs the hazards (FUN_00226BD0).
+    /// FUN_00226EE0 runs the hazards (FUN_00226BD0) and it never drives.
     wrecked: bool,
     /// `Parked` (record +0x82): FUN_0022AEC8 skips its tail lights.
     parked: bool,
-    /// The slot reset's pose (FUN_00230440 → FUN_00223F08), for a trigger's re-arm.
-    home: Vec3,
-    /// Started by a trigger (FUN_002304C8; the path drive that would follow is not ported, GU-72).
-    started: bool,
+    /// The curve point +0xD4 (the car is drawn at point − heading · pool +0x298), +0x100 = 1 / |tangent|, the curve
+    /// parameter +0xFC and the cubic +0x110.. (FUN_0022A590).
+    point: Vec3,
+    rate: f32,
+    t: f32,
+    curve: Option<LaneChange>,
+    /// +0xB8: on its path (FUN_00226AA8 sets it; the path's end clears it). +0xBE: stopped (speed 0 in the drive).
+    driving: bool,
+    stopped: bool,
+    /// +0xD0 = 1: a path car (the state 6 → 7 hand-over clears it).
+    path_car: bool,
+    /// The slot: state +0x08, the cursor +0x0C (+0x04 current, +0x08 next, +0x0C going back), +0x24, +0x28.
+    state: u8,
+    cur: i32,
+    next: i32,
+    back: bool,
+    done: bool,
+    value: f32,
 }
 
+impl Scripted {
+    /// FUN_0022E770: a `StartToEndPath` cursor past the last node.
+    fn path_done(&self) -> bool {
+        self.rec.motion_path == mc3_assets::race::MotionPath::StartToEnd && self.cur >= self.rec.nodes.len() as i32
+    }
+
+    /// FUN_0022E7C0 → FUN_003D0FA8: the record's +0x88 when +0x7E is set, else node `cur`'s value.
+    fn node_value(&self) -> f32 {
+        if self.rec.flag_7e { self.rec.f88 } else { self.rec.nodes.get(self.cur.max(0) as usize).map_or(0.0, |n| n.value) }
+    }
+
+    fn node(&self) -> (Vec3, Vec3) {
+        self.rec.nodes.get(self.cur.max(0) as usize).map_or((self.point, self.car.heading), |n| (n.position, n.direction))
+    }
+
+    /// FUN_0022E620: the cursor's step. `StartToEndPath` moves on one node; `LoopPath` takes the next and wraps it
+    /// after the last; `ToAndFroPath` turns at either end.
+    fn advance(&mut self) {
+        let last = self.rec.nodes.len() as i32 - 1;
+        match self.rec.motion_path {
+            mc3_assets::race::MotionPath::StartToEnd => self.cur += 1,
+            mc3_assets::race::MotionPath::Loop => {
+                let n = self.next;
+                self.cur = n;
+                self.next = if last <= n { 0 } else { n + 1 };
+            }
+            mc3_assets::race::MotionPath::ToAndFro => {
+                let n = self.next;
+                self.cur = n;
+                if n >= last {
+                    (self.next, self.back, self.cur) = (last, true, last);
+                } else if n == 0 {
+                    (self.next, self.back) = (0, false);
+                }
+                self.next += if self.back { -1 } else { 1 };
+            }
+        }
+    }
+
+    /// FUN_00230330: the slot's state change.
+    fn set_state(&mut self, state: u8) {
+        self.state = state;
+        match state {
+            1 => {
+                if self.rec.wait_for_start {
+                    self.state = 2;
+                } else {
+                    self.set_state(3);
+                }
+            }
+            3 => self.set_state(if self.rec.nodes.len() < 2 { 6 } else { 4 }),
+            6 => {
+                if self.rec.stays_still() {
+                    self.set_state(9);
+                } else {
+                    self.path_car = false;
+                    self.set_state(7);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// FUN_00230440 → FUN_00223F08: the car at the record's point and direction (+0xD4, +0xE0), speed DAT_006B9EBC × 4,
+    /// +0x100 = 1 / |heading|, then state 1; `Wrecked` disables it (FUN_0022A838: speed 0).
+    fn place(&mut self, axle: f32) {
+        let heading = self.rec.direction.try_normalize().unwrap_or(Vec3::Z);
+        self.point = self.rec.position;
+        self.car.heading = heading;
+        self.car.position = self.point - heading * axle;
+        self.car.speed = STOP_SPEED * 4.0;
+        self.car.active = true;
+        self.rate = 1.0;
+        self.stopped = false;
+        self.set_state(1);
+        if self.wrecked {
+            self.car.speed = 0.0;
+        }
+    }
+
+    /// FUN_00226AA8(value): the cursor reset (current 0, next 1), +0xFC = 0, the cubic from the point along the
+    /// heading to the point + heading with node 0's direction as its end tangent; +0xB8 = 1; a record with +0x8C ≠ 0
+    /// gets +0x7E = 1 and +0x88 = value · +0x8C; speed = the node value; +0x100 × DAT_00618E28 / 30 (60 / 30).
+    fn start(&mut self, value: f32) {
+        (self.cur, self.next, self.back, self.t) = (0, 1, false, 0.0);
+        let (_, d1) = self.node();
+        self.curve = Some(LaneChange::hermite(self.point, self.car.heading, self.point + self.car.heading, d1));
+        self.driving = true;
+        if self.rec.f8c != 0.0 {
+            self.rec.flag_7e = true;
+            self.rec.f88 = value * self.rec.f8c;
+        }
+        self.car.speed = self.node_value();
+        self.rate *= 60.0 / 30.0;
+    }
+
+    /// FUN_00230610 (slot vt+0x0C, every slot each manager update, FUN_0021C3B0): outside state 2, the path's end
+    /// (first time) → state 6; state 7 → 8 and the hand-over to a road within 10 m (FUN_002305A0 / FUN_002243A8, not
+    /// ported: the car stops); state 4 → the path start with the slot's value and state 5.
+    fn step(&mut self) {
+        if self.state == 2 {
+            return;
+        }
+        if self.path_done() && !self.done {
+            self.done = true;
+            self.set_state(6);
+            log::debug!("{}: path ended at {:.1?} (slot state {})", self.rec.vehicle, self.point, self.state);
+        }
+        if self.state == 7 {
+            self.state = 8;
+        }
+        if self.state == 4 {
+            self.start(self.value);
+            self.done = false;
+            self.set_state(5);
+            log::debug!("{}: path started at {:.1?}, {:.1} m/s", self.rec.vehicle, self.point, self.car.speed);
+        }
+    }
+
+    /// FUN_002258F0: off its path the speed is 0; on it, unless braking (+0x159) or past the end, towards the node
+    /// value × FUN_00223D40 (1 for a path car, +0xD0 = 1): +6 mph/s below target − 1 mph (≤ 100 mph), −4 mph/s above
+    /// (≥ 0).
+    fn cruise(&mut self, dt: f32, braking: bool) {
+        if !self.driving {
+            self.car.speed = 0.0;
+        } else if !braking && !self.path_done() {
+            let target = self.node_value();
+            let c = &mut self.car;
+            if c.speed < target - 0.44704 {
+                c.speed = (c.speed + ACCEL * dt).min(MAX_SPEED);
+            } else if c.speed > target {
+                c.speed = (c.speed + BRAKE_THRESHOLD * dt).max(0.0);
+            }
+        }
+    }
+
+    /// FUN_002261F0: on its path, s = speed · dt and +0xFC += s · +0x100; at 1 the cursor steps (at the path's end
+    /// +0xB8 = 0) and a new cubic runs from the point and heading to the node's point and direction. Below s = 1 the
+    /// point moves along the cubic and the heading trails (as FUN_00225C98: k = min(s · old +0x100 · (unit tangent ·
+    /// heading), 2 · pool +0x298 − 1) − 2 · +0x298, heading = normalise(point − (old point + heading · k))); from
+    /// s = 1 the heading is the unit tangent. Speed 0 sets +0xBE.
+    fn drive(&mut self, dt: f32, axle: f32) {
+        if !self.driving {
+            return;
+        }
+        if self.car.speed == 0.0 {
+            self.stopped = true;
+            return;
+        }
+        let s = self.car.speed * dt;
+        self.t += s * self.rate;
+        if 1.0 <= self.t {
+            self.t = 0.0;
+            self.advance();
+            if self.path_done() {
+                self.driving = false;
+                return;
+            }
+            let (p1, d1) = self.node();
+            self.curve = Some(LaneChange::hermite(self.point, self.car.heading, p1, d1));
+        }
+        let Some(curve) = self.curve else { return };
+        let (old_point, old_heading, old_rate) = (self.point, self.car.heading, self.rate);
+        self.point = curve.point(self.t);
+        let tangent = curve.tangent(self.t);
+        let len = tangent.length();
+        self.rate = if 0.0 < len { 1.0 / len } else { 0.0 };
+        let unit = tangent * self.rate;
+        let heading = if s < 1.0 {
+            let l = 2.0 * axle;
+            let k = (s * old_rate * unit.dot(old_heading)).min(l - 1.0) - l;
+            (self.point - (old_point + old_heading * k)).try_normalize()
+        } else {
+            unit.try_normalize()
+        };
+        self.car.heading = heading.unwrap_or(old_heading);
+        self.car.position = self.point - self.car.heading * axle;
+        self.stopped = false;
+    }
+}
 #[derive(Clone, Debug, Default)]
 struct Car {
     active: bool,
@@ -161,8 +357,12 @@ impl LaneChange {
     /// FUN_0022A590: start tangent = heading × 0.5 L, or (when heading · new tangent < −0.7071) the new tangent rotated
     /// by 2.356 rad about y × 0.707 L; end tangent = the new tangent × L.
     fn new(p0: Vec3, heading: Vec3, p1: Vec3, tangent1: Vec3) -> LaneChange {
+        LaneChange::hermite(p0, heading, p1, tangent1.try_normalize().unwrap_or(heading))
+    }
+
+    /// FUN_0022A590 as written: the end direction `t1` is used as given (a race path node's direction).
+    fn hermite(p0: Vec3, heading: Vec3, p1: Vec3, t1: Vec3) -> LaneChange {
         let len = p0.distance(p1);
-        let t1 = tangent1.try_normalize().unwrap_or(heading);
         let t0 = if heading.dot(t1) < -0.7071 {
             let (sn, cs) = 2.356_194_5_f32.sin_cos();
             Vec3::new(t1.x * cs + t1.z * sn, t1.y, -t1.x * sn + t1.z * cs) * (0.707 * len)
@@ -394,13 +594,34 @@ impl CityTraffic {
                 }
             };
             let m = &mut self.models[pool];
-            let heading = a.direction.try_normalize().unwrap_or(Vec3::Z);
-            let car = Car { active: true, pool, position: a.position - heading * m.axle, heading, ..Default::default() };
+            let car = Car { active: true, pool, ..Default::default() };
             m.scripted.push(self.scripted.len());
             let copy = m.template.clone();
             m.scene.instances.extend(copy);
+            let axle = m.axle;
             *self.ambient_slots.last_mut().unwrap() = Some(self.scripted.len());
-            self.scripted.push(Scripted { home: car.position, car, wrecked: a.wrecked, parked: a.parked, started: false });
+            // FUN_002306D8: slot state 0, +0xD0 = 1, +0xB8 = 0, then the reset FUN_00230440.
+            let mut sc = Scripted {
+                car,
+                rec: a.clone(),
+                wrecked: a.wrecked,
+                parked: a.parked,
+                point: a.position,
+                rate: 1.0,
+                t: 0.0,
+                curve: None,
+                driving: false,
+                stopped: false,
+                path_car: true,
+                state: 0,
+                cur: 0,
+                next: 1,
+                back: false,
+                done: false,
+                value: 0.0,
+            };
+            sc.place(axle);
+            self.scripted.push(sc);
         }
         if !ambients.is_empty() {
             log::info!("race: {} controlled ambients placed", self.scripted.len());
@@ -409,9 +630,9 @@ impl CityTraffic {
     }
 
     /// A trigger event's action on record `index` (kind 10, race.md "Triggers"): `Remove` takes a car in the world
-    /// out (FUN_00223DA0: +0xB9 = 0), `Place` puts it back at its slot reset's pose (FUN_00230440; the wrecked hazards
-    /// come back with the tick), `Start` marks it started (FUN_002304C8: slot states 2 → 3 → 4 → 5 and the path start
-    /// FUN_00226AA8, whose driving is not ported, GU-72).
+    /// out (FUN_00223DA0: +0xB9 = 0), `Place` is the slot reset (FUN_00230440: placed again, state 1), `Start` is
+    /// FUN_002304C8: the value goes to the slot's +0x28 and a slot in state 2 goes to 3; reaching 4 it starts the path
+    /// (FUN_00226AA8) and state 5.
     pub fn ambient_action(&mut self, action: crate::triggers::Action) {
         use crate::triggers::Action;
         let slot = |i: usize| self.ambient_slots.get(i).copied().flatten();
@@ -423,17 +644,23 @@ impl CityTraffic {
             }
             Action::Place(i) => {
                 if let Some(k) = slot(i) {
-                    let s = &mut self.scripted[k];
-                    (s.car.position, s.car.active, s.car.speed) = (s.home, true, 0.0);
+                    let axle = self.models[self.scripted[k].car.pool].axle;
+                    self.scripted[k].place(axle);
                 }
             }
-            Action::Start(i, by) => {
+            Action::Start(i, by, value) => {
                 if let Some(k) = slot(i) {
                     let s = &mut self.scripted[k];
-                    if !s.started {
-                        log::info!("race: controlled ambient {i} started by {by:?} (its path drive is not ported)");
+                    s.value = value;
+                    if s.state == 2 {
+                        s.set_state(3);
+                        if s.state == 4 {
+                            s.start(value);
+                            s.done = false;
+                            s.set_state(5);
+                        }
+                        log::info!("race: controlled ambient {i} started by {by:?} at {value:.1} m/s (slot state {})", s.state);
                     }
-                    s.started = true;
                 }
             }
             Action::Other { .. } => {}
@@ -445,46 +672,25 @@ impl CityTraffic {
         self.scripted.iter().filter(|s| s.car.active).count()
     }
 
-    /// FUN_0022EBA0 over the scripted array: level 0–1 cars every frame, level 2 and levels 3–4 in round-robin groups
-    /// of at most n and n / 2 cars. A standing car's tick (FUN_0022E8F0 → FUN_00226EE0, speed below 0.1; the first
-    /// tick's FUN_00226C80 does the same) acts only while its level is below 4: +0x152 keeps bit 0 (FUN_00227E70 is
-    /// empty, so no brake lights) and, when wrecked, bits 1 and 2 are set and bit 0 toggles each time the blink
-    /// counter +0x153, advanced by (int)(dt · 750), wraps (FUN_00226BD0); then the level is re-measured
-    /// (FUN_00224358).
+    /// Each manager update: every slot's step (FUN_0021C3B0 → slot vt+0x0C FUN_00230610), then FUN_0022EBA0 over the
+    /// scripted array: level 0–1 cars every frame, level 2 and levels 3–4 in round-robin groups of at most n and n / 2
+    /// cars.
     fn update_scripted(&mut self, view: Vec3) {
         let n = self.scripted.len();
         if n == 0 {
             return;
         }
-        let clock = self.clock;
-        let tick = |s: &mut Scripted| {
-            let dt = (clock - s.car.last).max(STEP);
-            s.car.last = clock;
-            if s.car.level < 4 {
-                s.car.signal &= 1;
-            }
-            if s.wrecked && s.car.level < 4 {
-                s.car.signal |= 6;
-                let k = s.car.blink as i32 + (dt * 750.0) as i32;
-                s.car.blink = k as u8;
-                if 0xFF < k {
-                    s.car.signal ^= 1;
-                }
-            }
-            let p = s.car.position;
-            let d2 = (p.x - view.x).powi(2) + (p.z - view.z).powi(2);
-            s.car.level = LEVEL_BANDS.iter().take_while(|&&b| b <= d2).count() as u8;
-        };
-        for s in self.scripted.iter_mut().filter(|s| s.car.active && s.car.level < 2) {
-            tick(s);
+        for s in &mut self.scripted {
+            s.step();
         }
+        let mut order: Vec<usize> = (0..n).filter(|&k| self.scripted[k].car.active && self.scripted[k].car.level < 2).collect();
         for (g, wanted, limit) in [(0usize, 2u8..=2u8, n), (1usize, 3u8..=4u8, n / 2)] {
             let (mut done, mut visited) = (0, 0);
             let mut k = self.scripted_cursors[g] % n;
             let mut last = k;
             while visited < n && done < limit {
                 if self.scripted[k].car.active && wanted.contains(&self.scripted[k].car.level) {
-                    tick(&mut self.scripted[k]);
+                    order.push(k);
                     done += 1;
                     last = k;
                 }
@@ -493,6 +699,68 @@ impl CityTraffic {
             }
             self.scripted_cursors[g] = (last + 1) % n;
         }
+        for k in order {
+            self.tick_scripted(k, view);
+        }
+    }
+
+    /// A scripted car's tick (FUN_0022E8F0) for a path car (+0xD0 = 1). Below 0.1 m/s FUN_00226EE0 marks it stopped
+    /// (+0xBE = 1, cleared again while it is on its path, +0xB8) and, below level 4, keeps +0x152 bit 0 (FUN_00227E70
+    /// is empty, so no brake lights) and runs a wrecked car's hazards (FUN_00226BD0: bits 1 and 2 set, bit 0 toggling
+    /// each time the blink counter +0x153, advanced by (int)(dt · 750), wraps). From 0.1 m/s, or when not stopped,
+    /// FUN_00226C80 runs at any level: +0x152 &= 1, then a wrecked car (+0x157 = 127) its hazards, any other the
+    /// obstacle braking (FUN_00225450 / FUN_00225648 / FUN_00225750, +0x159), the path speed FUN_002258F0 and the path
+    /// drive FUN_002261F0. A car handed over from its path (+0xD0 = 0, state 8) takes FUN_00226C28 and the road
+    /// driving after FUN_002243A8; that hand-over is not ported, so it stands (GU-72). Then the level is re-measured
+    /// (FUN_00224358).
+    fn tick_scripted(&mut self, k: usize, view: Vec3) {
+        let clock = self.clock;
+        let dt = (clock - self.scripted[k].car.last).max(STEP);
+        self.scripted[k].car.last = clock;
+        let hazards = |s: &mut Scripted| {
+            s.car.signal |= 6;
+            let b = s.car.blink as i32 + (dt * 750.0) as i32;
+            s.car.blink = b as u8;
+            if 0xFF < b {
+                s.car.signal ^= 1;
+            }
+        };
+        let s = &mut self.scripted[k];
+        if s.path_car {
+            if s.car.speed < 0.1 {
+                s.stopped = !s.driving;
+                if s.stopped && s.car.level < 4 {
+                    s.car.signal &= 1;
+                    if s.wrecked {
+                        hazards(s);
+                    }
+                }
+            }
+            if 0.1 <= s.car.speed || !s.stopped {
+                s.car.signal &= 1;
+                if s.wrecked {
+                    hazards(s);
+                } else {
+                    let (pool, pos, heading, v) = (s.car.pool, s.car.position, s.car.heading, s.car.speed);
+                    let dir = Vec3::new(heading.x, 0.0, heading.z).try_normalize().unwrap_or(Vec3::Z);
+                    let brake = self.obstacle_brake(pos, dir, v, pool, (true, k));
+                    let axle = self.models[pool].axle;
+                    let s = &mut self.scripted[k];
+                    if let Some(a) = brake {
+                        s.car.speed += a * dt;
+                        if s.car.speed < STOP_SPEED {
+                            s.car.speed = 0.0;
+                        }
+                    }
+                    s.cruise(dt, brake.is_some());
+                    s.drive(dt, axle);
+                }
+            }
+        }
+        let s = &mut self.scripted[k];
+        let p = s.car.position;
+        let d2 = (p.x - view.x).powi(2) + (p.z - view.z).powi(2);
+        s.car.level = LEVEL_BANDS.iter().take_while(|&&b| b <= d2).count() as u8;
     }
 
     /// FUN_0022EBA0: cars of level 0–1 tick every frame; level 2 and levels 3–4 tick in two round-robin groups of at
@@ -1049,17 +1317,33 @@ impl CityTraffic {
             self.remove(i);
             return;
         }
-        let pool = self.cars[i].pool;
-        let radius = self.models[pool].radius;
+        let (pool, pos, v) = (self.cars[i].pool, self.cars[i].position, self.cars[i].speed);
+        let dir = self.look_direction(i);
         let mut braking = false;
+        if let Some(a) = self.obstacle_brake(pos, dir, v, pool, (false, i)) {
+            braking = true;
+            let c = &mut self.cars[i];
+            c.speed += a * dt;
+            if c.speed < STOP_SPEED {
+                c.speed = 0.0;
+            }
+        }
+        if !braking {
+            self.cruise(i, dt);
+        }
+        self.advance(i, dt);
+        self.lamp_state(i, braking, dt);
+    }
+
+    /// FUN_00225450 / FUN_00225648 / FUN_00225750 for a car at `pos` looking along `dir` at speed `v`: the
+    /// deceleration when it brakes behind an obstacle (+0x159 = 1), else None. `me` is the car itself (scripted, index).
+    fn obstacle_brake(&self, pos: Vec3, dir: Vec3, v: f32, pool: usize, me: (bool, usize)) -> Option<f32> {
+        let radius = self.models[pool].radius;
         // FUN_00225450: corridor half-width w = pool +0x264 + 0.2, range L = 3 + pool +0x260 + v² / (2 · 35.7632) + 5
         // (at most 40 m); the direction is towards FUN_00226730's look-ahead point (GU-38: the car's heading here).
         // FUN_00225648 / FUN_002251B0: the nearest object within 5 m in height whose forward distance f along the
         // direction is below L and whose lateral offset is below w + its oriented half extents across the direction;
         // the braking distance is f.
-        let pos = self.cars[i].position;
-        let dir = self.look_direction(i);
-        let v = self.cars[i].speed;
         let m = &self.models[pool];
         let w = m.half_width + CORRIDOR_MARGIN;
         let range = (GAP_MARGIN + m.front + v * v * -0.5 / MAX_DECEL + 5.0).min(40.0);
@@ -1079,8 +1363,11 @@ impl CityTraffic {
                 obstacle = Some((best, q.radius));
             }
         }
-        for (j, c) in self.cars.iter().enumerate() {
-            if j == i || !c.active || (c.position.y - pos.y).abs() >= 5.0 {
+        // The other traffic cars, pooled and scripted (both are type-2 grid objects).
+        let pooled = self.cars.iter().enumerate().filter(|&(j, c)| c.active && (me.0 || j != me.1));
+        let scripted = self.scripted.iter().enumerate().filter(|&(j, s)| s.car.active && (!me.0 || j != me.1));
+        for c in pooled.map(|(_, c)| c).chain(scripted.map(|(_, s)| &s.car)) {
+            if (c.position.y - pos.y).abs() >= 5.0 {
                 continue;
             }
             let (dx, dz) = (c.position.x - pos.x, c.position.z - pos.z);
@@ -1097,27 +1384,13 @@ impl CityTraffic {
                 obstacle = Some((best, om.radius));
             }
         }
-        if let Some((d2, r)) = obstacle {
-            let v = self.cars[i].speed;
-            if v > 0.0 {
-                let g = d2.sqrt() - radius - r - GAP_MARGIN;
-                let mut a = if g > 1.0 { -0.5 * v * v / g } else { MAX_DECEL };
-                if a < BRAKE_THRESHOLD {
-                    a = a.max(MAX_DECEL);
-                    braking = true;
-                    let c = &mut self.cars[i];
-                    c.speed += a * dt;
-                    if c.speed < STOP_SPEED {
-                        c.speed = 0.0;
-                    }
-                }
-            }
+        let (d2, r) = obstacle?;
+        if v <= 0.0 {
+            return None;
         }
-        if !braking {
-            self.cruise(i, dt);
-        }
-        self.advance(i, dt);
-        self.lamp_state(i, braking, dt);
+        let g = d2.sqrt() - radius - r - GAP_MARGIN;
+        let a = if g > 1.0 { -0.5 * v * v / g } else { MAX_DECEL };
+        (a < BRAKE_THRESHOLD).then_some(a.max(MAX_DECEL))
     }
 
     /// FUN_00226650(car, braking): +0x154 counts the frames braking in a row up to 8 (0 when not braking) and bit 3 of
@@ -1376,6 +1649,75 @@ fn basis(dir: Vec3, origin: Vec3) -> Mat4 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn scripted(nodes: &[(Vec3, Vec3, f32)], wait: bool, motion: mc3_assets::race::MotionPath) -> Scripted {
+        use mc3_assets::race::{AmbientPathNode, ControlledAmbient};
+        let rec = ControlledAmbient {
+            position: nodes[0].0,
+            direction: nodes[0].1,
+            vehicle: "va_test".into(),
+            wait_for_start: wait,
+            motion_path: motion,
+            nodes: nodes.iter().map(|&(position, direction, value)| AmbientPathNode { position, direction, value, height_offset: None }).collect(),
+            ..Default::default()
+        };
+        let mut s = Scripted { car: Car::default(), rec, wrecked: false, parked: false, point: Vec3::ZERO, rate: 1.0, t: 0.0, curve: None, driving: false, stopped: false, path_car: true, state: 0, cur: 0, next: 1, back: false, done: false, value: 0.0 };
+        s.place(2.0);
+        s
+    }
+
+    #[test]
+    fn a_scripted_car_drives_its_path_and_stops_at_the_end() {
+        use mc3_assets::race::MotionPath;
+        let z = Vec3::new(0.0, 0.0, -1.0);
+        let nodes = [(Vec3::ZERO, z, 10.0), (Vec3::new(0.0, 0.0, -20.0), z, 10.0), (Vec3::new(0.0, 0.0, -40.0), z, 10.0)];
+        // Two or more nodes and no wait: states 1 → 3 → 4, and the slot step starts the path (state 5).
+        let mut s = scripted(&nodes, false, MotionPath::StartToEnd);
+        assert_eq!(s.state, 4);
+        s.step();
+        assert!(s.state == 5 && s.driving && s.car.speed == 10.0 && s.rate == 2.0);
+        let mut steps = 0;
+        while s.driving && steps < 2000 {
+            s.cruise(STEP, false);
+            s.drive(STEP, 2.0);
+            s.step();
+            steps += 1;
+        }
+        // Past the last node's segment the path ends (+0xB8 = 0) on the line, heading along it; the record does not
+        // stay still, so the slot goes 6 → 7 → 8 (the road hand-over, not ported).
+        assert!(!s.driving && steps < 2000, "{steps}");
+        assert!(s.point.x.abs() < 1e-3 && (s.point.z + 40.0).abs() < 0.5, "{:?}", s.point);
+        assert!(s.car.heading.dot(z) > 0.999 && s.state == 8 && !s.path_car);
+        s.cruise(STEP, false);
+        assert_eq!(s.car.speed, 0.0);
+    }
+
+    #[test]
+    fn a_waiting_record_holds_in_state_2_and_one_node_goes_to_the_road() {
+        use mc3_assets::race::MotionPath;
+        let z = Vec3::new(0.0, 0.0, -1.0);
+        let two = [(Vec3::ZERO, z, 5.0), (Vec3::new(0.0, 0.0, -20.0), z, 5.0)];
+        let mut s = scripted(&two, true, MotionPath::StartToEnd);
+        s.step();
+        assert_eq!((s.state, s.driving), (2, false));
+        let one = [(Vec3::ZERO, z, 5.0)];
+        assert_eq!(scripted(&one, false, MotionPath::StartToEnd).state, 7);
+    }
+
+    #[test]
+    fn path_cursors_follow_fun_0022e620() {
+        use mc3_assets::race::MotionPath;
+        let z = Vec3::new(0.0, 0.0, -1.0);
+        let nodes: Vec<_> = (0..3).map(|i| (Vec3::new(0.0, 0.0, -10.0 * i as f32), z, 1.0)).collect();
+        let walk = |m| {
+            let mut s = scripted(&nodes, false, m);
+            (s.cur, s.next) = (0, 1);
+            (0..6).map(|_| { s.advance(); s.cur }).collect::<Vec<_>>()
+        };
+        assert_eq!(walk(MotionPath::StartToEnd), vec![1, 2, 3, 4, 5, 6]);
+        assert_eq!(walk(MotionPath::Loop), vec![1, 2, 0, 1, 2, 0]);
+        assert_eq!(walk(MotionPath::ToAndFro), vec![1, 2, 1, 0, 1, 2]);
+    }
 
     /// Atlanta midnight: traffic spawns around a road position and keeps to the road graph.
     #[test]

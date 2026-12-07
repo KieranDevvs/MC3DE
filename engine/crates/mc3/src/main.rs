@@ -2132,7 +2132,9 @@ impl Game {
                 if self.trigger_prev.len() != now.len() {
                     self.trigger_prev = now.clone();
                 }
-                let pairs: Vec<(Vec3, Vec3)> = self.trigger_prev.iter().copied().zip(now.iter().copied()).collect();
+                // The fire's value: each car's speed |v| (vehicle +0xB0, FUN_00561070).
+                let speeds: Vec<f32> = std::iter::once(car.chassis).chain(self.opponents.iter().map(|o| o.car.chassis)).map(|h| world.physics.bodies[h].linvel().length()).collect();
+                let pairs: Vec<(Vec3, Vec3, f32)> = self.trigger_prev.iter().copied().zip(now.iter().copied()).zip(speeds).map(|((a, b), v)| (a, b, v)).collect();
                 let mut out = Vec::new();
                 t.update(clock.time, &pairs[..1], &pairs[1..], &mut out);
                 self.trigger_prev = now;

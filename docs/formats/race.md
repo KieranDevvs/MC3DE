@@ -622,7 +622,25 @@ speed (DAT_006B9EBC × 4) and FUN_002261F0 moves nothing; later ticks take FUN_0
 every record (`CityTraffic::add_scripted`, GU-72): the car at the record's point − direction · pool +0x298
 (FUN_00224418), drawn with its pool's model (a model that is not one of the variant's pools is loaded for it), with
 hazards for `Wrecked` and no tail lights for `Parked`. The race triggers (below) take records out, put them back and
-start them; the path drive a start leads to is not ported, so a started car still stands (GU-72).
+start them.
+
+A start (FUN_002304C8, or the slot step FUN_00230610 in state 4, which every slot runs each manager update from
+FUN_0021C3B0) stores the trigger's value (the triggering car's speed |v|, FUN_00561070; 0 from the reset's timers) in
+slot +0x28 and calls FUN_00226AA8(value, car): path cursor reset (FUN_0022E608: cur 0, next 1), +0xFC = 0, a cubic
+FUN_0022A590 from the point +0xD4 / heading +0xE0 to node 0, +0xB8 = 1, with record +0x8C ≠ 0 the record speed +0x88
+= value × +0x8C (+0x7E = 1), speed +0xEC = the node speed (FUN_003D0FA8: +0x88 when +0x7E, else +0x98[cur]) and the
+rate +0x100 ×= 60 / 30; then slot state 5. FUN_0022A590 is a Hermite cubic: L = |p0 − p1|, tangent T0 = d0 · 0.5L,
+or, when d0 · d1 < −0.7071, d1 turned by 2.356 rad and scaled 0.707L; T1 = d1 · L (d1 not normalised). The path car's
+tick (FUN_0022E8F0 → FUN_00226C80, at any level) brakes for obstacles (FUN_00225450 / 648 / 750, +0x159), sets the
+speed (FUN_002258F0: towards the node speed at +2.68224 m/s² below it − 0.44704, capped at 44.704, or −1.78816 m/s²
+above it; FUN_00223D40 = 1 for a path car) and drives (FUN_002261F0): t += speed · dt · rate; at t ≥ 1 the cursor
+advances (FUN_0022E620: `StartToEndPath` cur + 1, `LoopPath` wraps, `ToAndFroPath` turns at the ends) and a new cubic
+runs to the next node; under 1 m a step the heading trails the tangent (k = min(s · rate · (tangent · heading),
+2·axle − 1) − 2·axle), else it is the unit tangent; rate = 1 / |tangent|. When the path is done (`StartToEndPath`,
+cur ≥ count) +0xB8 = 0 and the slot step enters state 6 → 7 (or 9 when it stays still), car +0xD0 = 0, then 8 with
+the hand-over to the road traffic (FUN_002305A0: a road within 10 m, FUN_005053A0, then FUN_002243A8). Ported in
+`CityTraffic` (`Scripted`, GU-72) up to the hand-over: a car at the end of its path stands; its steer byte +0x150 is
+not kept.
 
 ## Triggers (`NumTriggers` / `NumTimerTriggers`, traced 2026-12-07)
 
