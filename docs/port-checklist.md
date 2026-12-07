@@ -2313,9 +2313,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       nitro, map position) and race record (checkpoints, laps, place); the map shows the AI racers, not the other
       players (FUN_0027E7A8's other-player icons are not ported). Open: the other players' splashes and special
       ability (their HUDs show none), the
-      extra players' own cars from the front end (U-03); their look-back, abilities and finish handling; the camera blend on
-      their CAM_UP (2026-12-07: CAM_UP from their pad steps POV / chase1..4 as the player's does, but cuts; their
-      damage response, wreck and recovery run as the player's); per-player engine sound (they sound as opponents); network-game placement)
+      extra players' own cars from the front end (U-03); their abilities; the camera blend on their CAM_UP (2026-12-07: CAM_UP
+      from their pad steps POV / chase1..4 as the player's does, but cuts; LOOKBACK looks back as the player's; their
+      damage response, wreck and recovery run as the player's; each gets the finish mode on finishing or timing out
+      (its own timed-race clock, FUN_003DE380 per player), and the race goes to state 6 only once every local
+      player is done, FUN_003F4D10); per-player engine sound (they sound as opponents); network-game placement)
 - [x] M-02 Decision on online play: **port as-is, revisit networking after the port is complete** (2026-12-01).
       Until then the network menu entries are hidden or show "not available".
 - [ ] M-03 Network menus hidden/disabled cleanly (no DNAS/GameSpy calls, no dead-ends in the front end)

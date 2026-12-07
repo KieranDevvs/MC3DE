@@ -680,6 +680,8 @@ struct Game {
     local_controls: Vec<Controls>,
     /// Their camera indices (0 POV, 1..4 chase1..4), as `cam_index`.
     local_cam_index: Vec<usize>,
+    /// Their LOOKBACK state and the camera the reverse camera replaced, as `looking_back` / `saved_chase`.
+    local_looking: Vec<(bool, Option<ChaseCamera>)>,
     looking_back: bool,
     cam_index: usize,
     /// A camera transition in progress (FUN_0031F508): the previous camera (still updated), seconds left, total time.
@@ -894,6 +896,7 @@ impl Game {
             local_chase: Vec::new(),
             local_controls: Vec::new(),
             local_cam_index: Vec::new(),
+            local_looking: Vec::new(),
             looking_back: false,
             cam_index: 1,
             cam_blend: None,
@@ -1555,6 +1558,7 @@ impl Game {
             }
             game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
             game.local_cam_index = vec![1; game.local_chase.len()];
+            game.local_looking = (0..game.local_chase.len()).map(|_| (false, None)).collect();
             // The race reset's kind-16 prepares, held until the racers exist.
             for a in std::mem::take(&mut game.racer_actions) {
                 racer_action(&mut game.opponents, a);
@@ -1928,6 +1932,39 @@ impl Game {
         *chase = next;
     }
 
+    /// LOOKBACK for local player `slot` (1..3): [`Game::look_back`] on its camera — the POV looks back, a chase
+    /// camera cuts to the reverse camera (with the airborne random yaw; options +0x288 is 1 for every player) and
+    /// back. The look-back time warper is the player's alone (one local player), so it is not involved.
+    fn local_look_back(&mut self, slot: usize, held: bool) {
+        let Some(world) = &self.world else { return };
+        let Some(o) = self.opponents.iter().find(|o| o.local == Some(slot)) else { return };
+        let (Some(chase), Some(state)) = (self.local_chase.get_mut(slot - 1), self.local_looking.get_mut(slot - 1)) else { return };
+        state.0 = held;
+        if chase.pov.is_some() {
+            chase.look_back = held;
+            chase.activate();
+            return;
+        }
+        if held {
+            let Some(tune) = self.reverse_tune.clone() else { return };
+            let mut rev = ChaseCamera::new(tune, 0.0);
+            rev.aspect = chase.aspect;
+            if 0.0 < o.car.camera_input(world).airtime {
+                let a = self.debris_rand.next() as f32 * 3.0517578e-05;
+                let b = self.debris_rand.next() as f32 * 3.0517578e-05;
+                let yaw = a * 0.7853981 + 0.3926991;
+                rev.manual_yaw = if b + b - 1.0 < 0.0 { -yaw } else { yaw };
+            }
+            step_camera(&mut rev, &o.car, world);
+            state.1 = Some(std::mem::replace(chase, rev));
+        } else if let Some(mut saved) = state.1.take() {
+            saved.aspect = chase.aspect;
+            saved.activate();
+            step_camera(&mut saved, &o.car, world);
+            *chase = saved;
+        }
+    }
+
     /// LOOKBACK held / released (FUN_00515900, for player cameras 0..4): the POV looks back (+0x144 = −1, ReverseOffset)
     /// or the view cuts (FUN_0031F088, no blend) to the reverse camera; on release the POV looks forward again or the
     /// view cuts back to the camera of slot 9 + index. A cut activates the new camera (a one-step snap).
@@ -2252,7 +2289,11 @@ impl Game {
             }
         }
         for slot in 1..=self.local_controls.len() {
-            if self.local_controls[slot - 1].cam_up {
+            let c = self.local_controls[slot - 1];
+            if self.local_looking.get(slot - 1).is_some_and(|l| l.0 != c.lookback) {
+                self.local_look_back(slot, c.lookback);
+            }
+            if c.cam_up && !self.local_looking.get(slot - 1).is_some_and(|l| l.0) {
                 self.next_local_camera(slot);
             }
         }
@@ -2427,6 +2468,18 @@ impl Game {
             }
             // FUN_003DE380 after the race update: the timed races' clock.
             events.extend(progress.tick_time(clock.state, dt, clock.time));
+            // …for every local player (M-01): a time-out puts its car in the finish mode, as FUN_003F4D10.
+            let mut timed_out = false;
+            for o in self.opponents.iter_mut().filter(|o| o.local.is_some()) {
+                if o.progress.tick_time(clock.state, dt, clock.time).is_some() {
+                    let steer = o.car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
+                    o.car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
+                    timed_out = true;
+                }
+            }
+            if timed_out && clock.state < 6 && progress.racer.finished.is_some() && self.opponents.iter().filter(|o| o.local.is_some()).all(|o| o.progress.racer.finished.is_some()) {
+                clock.finish();
+            }
             // The marker states: the racer's next checkpoint fades in while laps remain (FUN_003CB6E8), a passed one
             // fades out (FUN_003F3DC8), and every part ramps (FUN_003C9D80).
             let n = progress.checkpoints.len();
@@ -2514,7 +2567,10 @@ impl Game {
                     }
                     let steer = car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
                     car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
-                    clock.finish();
+                    // State 6 once every local player is done (M-01: the others are `local` racers).
+                    if self.opponents.iter().filter(|o| o.local.is_some()).all(|o| o.progress.racer.finished.is_some() || o.progress.racer.timed_out) {
+                        clock.finish();
+                    }
                     // …and resets the player's ability component (player +0xEC, FUN_00510200).
                     if let (race::Event::Finished(_), Some(g)) = (&e, &mut self.ability) {
                         g.reset();
@@ -2743,6 +2799,7 @@ impl Game {
             };
             // The triggers the opponents' laps and give-up resets prepare again (FUN_005A6348 / FUN_005A63F8).
             let mut rearmed = Vec::new();
+            let mut local_done = false;
             for k in 0..self.opponents.len() {
                 let (before, rest) = self.opponents.split_at_mut(k);
                 let (o, after) = rest.split_first_mut().expect("k < len");
@@ -2760,6 +2817,12 @@ impl Game {
                         if let Some(t) = &mut self.triggers {
                             t.lap(k as i32, o.progress.racer.laps_left, &mut engine_sound::Lcg::default(), &mut rearmed);
                         }
+                    }
+                    // FUN_003F4D10 for this player: its car's finish mode (+0x17C = the steering's sign).
+                    if passed.iter().any(|e| matches!(e, race::Event::Finished(_) | race::Event::TimeOut)) {
+                        let steer = o.car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
+                        o.car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
+                        local_done = true;
                     }
                     o.car.hydraulics_controls(c.hydraulics);
                     o.car.hydraulics_step(PHYSICS_DT);
@@ -2997,6 +3060,15 @@ impl Game {
                 }
             }
             self.last_ram = ram.1;
+            // A local player finishing last ends the race (state 6) when the player has finished too.
+            if local_done
+                && let Some((p, clock)) = &mut self.race
+                && clock.state < 6
+                && (p.racer.finished.is_some() || p.racer.timed_out)
+                && self.opponents.iter().filter(|o| o.local.is_some()).all(|o| o.progress.racer.finished.is_some() || o.progress.racer.timed_out)
+            {
+                clock.finish();
+            }
             for (id, f) in trail_hits {
                 let target = match id {
                     None => car.slipstream.as_mut(),
