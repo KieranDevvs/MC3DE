@@ -917,6 +917,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-84 Race vehicle demand without the key (`career::race_rec`, X-13): a `.loc` race that leaves out
+      `VehicleDemand` keeps the three demand bytes (+0x24..+0x26) of its record's allocation, which the constructor
+      does not set; the port uses 0. Read them from a PCSX2 memory dump of the loaded city records.
 - [ ] GU-83 Task conditions of the unlocker (`career::Unlocker`, X-13): a task condition (FUN_004D3C38) holds when the
       task registry's list +0x68 has the condition's type (FUN_004D3C10 → FUN_004D3CB0) or the instance's task object
       reports itself retired (vt+0x3C); the port keeps only a set of retired instance ids (`Profile::retired_tasks`,

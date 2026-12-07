@@ -1091,8 +1091,10 @@ pub fn parse_world(rinf: &str) -> RaceWorld {
 
 /// One race of a city's list: the `.loc` `Race { name … }` block (FUN_004B7BE8: city +0x18 names, +0x20 records) with
 /// the fields its `.locinf` block (FUN_004B8148, read in the same order) puts in the record: `RaceType` +0x00,
-/// `Weather` +0x0C, `Time` +0x0D and `NumLaps` +0x10 (default 1). locations.md.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// `Weather` +0x0C, `Time` +0x0D, `OpponentCount` +0x0F (default 0), `NumLaps` +0x10 (default 1) and
+/// `StartBeaconPosition` +0x14 (default (50, 0, 0)); and the `.loc` block's `DifficultyModifier` +0x20 (default 1),
+/// `VehicleDemand` +0x24.. and `Purpose` +0x2C. locations.md.
+#[derive(Clone, Debug, PartialEq)]
 pub struct LocRace {
     /// As written in the `.loc`, relative to `tune/race/<city>/` with `\` separators.
     pub name: String,
@@ -1100,6 +1102,48 @@ pub struct LocRace {
     pub time: Option<String>,
     pub weather: Option<String>,
     pub laps: i32,
+    pub opponents: i32,
+    pub start: [f32; 3],
+    pub difficulty_modifier: f32,
+    /// (acceleration, top speed, handling) from a preset name or a block; None when the race has no key (the record's
+    /// bytes are then whatever the allocation held).
+    pub vehicle_demand: Option<[f32; 3]>,
+    /// (Hookman, SideQuest, Filler) weights; (1, 1, 1) from the record constructor FUN_004B9A08.
+    pub purpose: [f32; 3],
+}
+
+/// The `VehicleDemand` presets (FUN_004B8E98): (acceleration, top speed, handling).
+pub fn vehicle_demand_preset(name: &str) -> Option<[f32; 3]> {
+    Some(match name.to_ascii_lowercase().as_str() {
+        "handling" => [0.5, 0.7, 1.0],
+        "speed_handling" => [0.5, 1.0, 1.0],
+        "accel_handling" => [1.0, 0.7, 1.0],
+        "accel_speed_handling" => [1.0, 1.0, 1.0],
+        "accel" => [1.0, 0.7, 0.6],
+        "accel_speed" => [1.0, 1.0, 0.6],
+        "speed" => [0.5, 1.0, 0.6],
+        _ => return None,
+    })
+}
+
+/// The `Purpose` presets: (Hookman, SideQuest, Filler).
+pub fn purpose_preset(name: &str) -> Option<[f32; 3]> {
+    Some(match name.to_ascii_lowercase().as_str() {
+        "all" => [1.0, 1.0, 1.0],
+        "hookman_only" => [1.0, 0.0, 0.0],
+        "hookman" => [1.0, 0.3, 0.3],
+        "sidequest" => [0.3, 1.0, 0.3],
+        "filler_only" => [0.0, 0.0, 1.0],
+        "filler" => [0.3, 0.3, 1.0],
+        "hookman_sidequest" => [1.0, 1.0, 0.3],
+        "sidequest_filler" => [0.3, 1.0, 1.0],
+        _ => return None,
+    })
+}
+
+fn triple(n: &Node, keys: [&str; 3]) -> Option<[f32; 3]> {
+    let f = |k: &str| n.child(k).and_then(|c| c.args.first()).and_then(|a| a.parse::<f32>().ok());
+    Some([f(keys[0])?, f(keys[1])?, f(keys[2])?])
 }
 
 /// A city's race list: the `.loc`'s `City` name and its races in order.
@@ -1113,12 +1157,30 @@ pub fn parse_loc(loc: &str, locinf: &str) -> Result<(String, Vec<LocRace>)> {
         let name = r.child("name").and_then(|n| n.args.first().cloned()).unwrap_or_default();
         let b = info.next();
         let word = |k: &str| b.and_then(|b| b.child(k)).and_then(|n| n.args.first().cloned());
+        let start = b.and_then(|b| b.child("StartBeaconPosition")).map(|n| n.floats()).filter(|v| v.len() >= 3);
+        // A preset name keeps the record's values when unknown; a block reads its three keys.
+        let demand = r.child("VehicleDemand").and_then(|n| match n.args.first() {
+            Some(a) => vehicle_demand_preset(a),
+            None => triple(n, ["Acceleration", "TopSpeed", "Handling"]),
+        });
+        let purpose = r
+            .child("Purpose")
+            .and_then(|n| match n.args.first() {
+                Some(a) => purpose_preset(a),
+                None => triple(n, ["Hookman", "SideQuest", "Filler"]),
+            })
+            .unwrap_or([1.0; 3]);
         races.push(LocRace {
             name,
             race_type: word("RaceType").unwrap_or_default(),
             time: word("Time"),
             weather: word("Weather"),
             laps: word("NumLaps").and_then(|s| s.parse().ok()).unwrap_or(1),
+            opponents: word("OpponentCount").and_then(|s| s.parse().ok()).unwrap_or(0),
+            start: start.map_or([50.0, 0.0, 0.0], |v| [v[0], v[1], v[2]]),
+            difficulty_modifier: r.child("DifficultyModifier").and_then(|n| n.args.first()).and_then(|a| a.parse().ok()).unwrap_or(1.0),
+            vehicle_demand: demand,
+            purpose,
         });
     }
     Ok((city, races))
@@ -1126,8 +1188,9 @@ pub fn parse_loc(loc: &str, locinf: &str) -> Result<(String, Vec<LocRace>)> {
 
 /// A `.loc` `Hookman` block (FUN_004B89C8 → FUN_004BB420): `name` → the city's name list +0x2C (count +0x30), and a
 /// 12-byte record at +0x34: `VehicleType` → +0x05 (car index), `CarConfig` → +0x08, `numRaces n` → +0x00, then
-/// `forcedRace i name` → race index at +0x01 + i. The reader expects the keys in that order, so a block whose count
-/// key is misspelt (Atlanta's `Culture_2_part_1` has `numRace`) keeps the count 0 and no forced races.
+/// `forcedRace i name` → race index at +0x01 + i. The record constructor FUN_004BB3D8 sets the count 3, the car −1 and
+/// the four forced races −1, and the reader expects the keys in that order, so a block whose count key is misspelt
+/// (Atlanta's `Culture_2_part_1` has `numRace`) keeps the count 3 and no forced races.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LocHookman {
     pub name: String,
@@ -1145,6 +1208,8 @@ pub struct LocHookman {
 pub struct LocCareer {
     pub hookmen: Vec<LocHookman>,
     pub career_order: Vec<(u32, String)>,
+    /// The `RaceLinkage` blocks' race names (FUN_004B8520).
+    pub linkage: Vec<Vec<String>>,
 }
 
 pub fn parse_loc_career(loc: &str) -> Result<LocCareer> {
@@ -1153,7 +1218,7 @@ pub fn parse_loc_career(loc: &str) -> Result<LocCareer> {
     for b in &loc {
         if b.key.eq_ignore_ascii_case("Hookman") {
             let word = |k: &str| b.child(k).and_then(|n| n.args.first().cloned());
-            let mut h = LocHookman { name: word("name").unwrap_or_default(), vehicle: word("VehicleType"), config: word("CarConfig"), ..Default::default() };
+            let mut h = LocHookman { name: word("name").unwrap_or_default(), vehicle: word("VehicleType"), config: word("CarConfig"), num_races: 3, ..Default::default() };
             if let Some(n) = b.child("numRaces") {
                 h.num_races = n.args.first().and_then(|a| a.parse().ok()).unwrap_or(0);
                 for f in b.children.iter().filter(|n| n.key.eq_ignore_ascii_case("forcedRace")) {
@@ -1163,6 +1228,8 @@ pub fn parse_loc_career(loc: &str) -> Result<LocCareer> {
                 }
             }
             out.hookmen.push(h);
+        } else if b.key.eq_ignore_ascii_case("RaceLinkage") {
+            out.linkage.push(b.children.iter().map(|n| n.key.clone()).collect());
         } else if b.key.eq_ignore_ascii_case("CareerOrder") {
             for n in &b.children {
                 if let (Ok(order), Some(name)) = (n.key.parse(), n.args.first()) {
@@ -1205,6 +1272,12 @@ Hookman
 	numRace 2
 	forcedRace 0 c
 }
+RaceLinkage
+{
+	p
+	f
+	r
+}
 CareerOrder
 {
 	1	drag\a	;note
@@ -1214,18 +1287,21 @@ CareerOrder
         let c = super::parse_loc_career(loc).unwrap();
         assert_eq!(c.hookmen.len(), 2);
         assert_eq!((c.hookmen[0].name.as_str(), c.hookmen[0].num_races, c.hookmen[0].forced.clone()), ("A_1", 3, vec![(0, r"ordered\a".to_string())]));
-        assert_eq!((c.hookmen[1].num_races, c.hookmen[1].forced.len()), (0, 0));
+        assert_eq!((c.hookmen[1].num_races, c.hookmen[1].forced.len()), (3, 0));
+        assert_eq!(c.linkage, vec![vec!["p".to_string(), "f".to_string(), "r".to_string()]]);
         assert_eq!(c.career_order, vec![(1, r"drag\a".to_string()), (13, "b".to_string())]);
     }
 
     #[test]
     fn loc_pairs_names_with_locinf_blocks() {
-        let loc = "City sd\nRace\n{\n\tname\tordered/easy/a\n\tPurpose\tAll\n}\nRace\n{\n\tname\tcircuit/easy/b\n}\n";
+        let loc = "City sd\nRace\n{\n\tname\tordered/easy/a\n\tPurpose\tHookman_Only\n\tVehicleDemand\taccel\n}\nRace\n{\n\tname\tcircuit/easy/b\n\tDifficultyModifier 1.5\n\tPurpose\n\t{\n\t\tHookman 0.5\n\t\tSideQuest 0\n\t\tFiller 1\n\t}\n}\n";
         let info = "ordered/easy/a\n{\n\tTime\tdawn\n\tWeather\tclear\n\tRaceType\tcp_ordered\n\tNonCopetitorCarTypes 0\n\t{\n\t}\n}\nx\n{\n\tRaceType\ttag\n\tNumLaps\t3\n}\n";
         let (city, r) = super::parse_loc(loc, info).unwrap();
         assert_eq!(city, "sd");
         assert_eq!(r.len(), 2);
         assert_eq!((r[0].name.as_str(), r[0].race_type.as_str(), r[0].laps, r[0].time.as_deref()), ("ordered/easy/a", "cp_ordered", 1, Some("dawn")));
         assert_eq!((r[1].name.as_str(), r[1].race_type.as_str(), r[1].laps, r[1].time.as_deref()), ("circuit/easy/b", "tag", 3, None));
+        assert_eq!((r[0].purpose, r[0].vehicle_demand, r[0].start, r[0].difficulty_modifier), ([1.0, 0.0, 0.0], Some([1.0, 0.7, 0.6]), [50.0, 0.0, 0.0], 1.0));
+        assert_eq!((r[1].purpose, r[1].vehicle_demand, r[1].difficulty_modifier, r[1].opponents), ([0.5, 0.0, 1.0], None, 1.5, 0));
     }
 }

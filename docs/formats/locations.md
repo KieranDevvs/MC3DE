@@ -48,8 +48,9 @@ name pointer at +0x00); then, in order:
 
 3. **Hookman** blocks (FUN_004B89C8 → FUN_004BB420): `name` → name list +0x2C (count +0x30), and a 12-byte record
    at +0x34 (count +0x38): `VehicleType` car index → +0x05, `CarConfig` name → +0x08, `numRaces n` → +0x00, then
-   `forcedRace i name` → race index at +0x01 + i. (Atlanta's `Culture_2_part_1` spells it `numRace`, so its count
-   and forced races are not read.)
+   `forcedRace i name` → race index at +0x01 + i. The record's constructor (FUN_004BB3D8) sets the count to 3 and
+   the forced races to 0xFF (none); race indices are stored as unsigned bytes (San Diego has 172 races). (Atlanta's
+   `Culture_2_part_1` spells it `numRace`, so its count stays 3 and its forced races are not read.)
 
 4. **Movies** (FUN_004B8D60): the block is skipped.
 

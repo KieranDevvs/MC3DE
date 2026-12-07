@@ -2,7 +2,7 @@
 //! the knowledge base's sorted list +0xAC8 (16-byte records, at most 0x200).
 //!
 //! A record (FUN_004BEBD8 → FUN_004BECC0) is a four-character key packed big-endian into a u32 (`eId`), a u16
-//! (`sId`, 0 from both makers), the value type (bits 0..2 of +8: 0 float, from FUN_004BEFD0; 1 int, from
+//! (`sId`: 0 from FUN_004BEFD0 / FUN_004BF040, given to FUN_004BEEF0), the value type (bits 0..2 of +8: 0 float, from FUN_004BEFD0; 1 int, from
 //! FUN_004BF040), the combine mode (bits 3..5) and the value +0x0C.
 
 /// A recorded value: FUN_004BEFD0 makes floats, FUN_004BF040 ints (type 1); type 2 (unsigned) compares unsigned.
@@ -34,10 +34,11 @@ pub fn key(name: &str) -> u32 {
     c(0) << 24 | c(1) << 16 | c(2) << 8 | c(3)
 }
 
-/// The statistics table: (key, value, mode) sorted by key.
+/// The statistics table: (key, value, mode) sorted by key, the key being (`eId` << 16) | `sId` (the comparator
+/// FUN_004BEC70 orders by `eId`, then `sId`).
 #[derive(Clone, Debug, Default)]
 pub struct Stats {
-    pub records: Vec<(u32, Value, Mode)>,
+    pub records: Vec<(u64, Value, Mode)>,
     /// The session: network play (FUN_004B7218 or DAT_00619B00 = 3) and the game mode DAT_00619B00. The port's is
     /// offline single-player (mode 1).
     pub networked: bool,
@@ -53,7 +54,12 @@ impl Stats {
     }
 
     pub fn get(&self, name: &str) -> Option<Value> {
-        let k = key(name);
+        self.get_id(name, 0)
+    }
+
+    /// The record of (`eId`, `sId`).
+    pub fn get_id(&self, name: &str, sid: u16) -> Option<Value> {
+        let k = (key(name) as u64) << 16 | sid as u64;
         self.records.binary_search_by_key(&k, |r| r.0).ok().map(|i| self.records[i].1)
     }
 
@@ -64,6 +70,11 @@ impl Stats {
     /// stored value (a missing key is first inserted with value 0, FUN_004BF280); 3 replaces. A full table drops a new
     /// key.
     pub fn record(&mut self, name: &str, mode: Mode, value: Value) {
+        self.record_id(name, 0, mode, value);
+    }
+
+    /// FUN_001A8190 for a record made by FUN_004BEEF0 (an `sId`).
+    pub fn record_id(&mut self, name: &str, sid: u16, mode: Mode, value: Value) {
         let keep = match name.as_bytes().first() {
             Some(b'n') => self.networked || self.game_mode == 3,
             Some(b'g') => !(3..=5).contains(&self.game_mode),
@@ -73,7 +84,7 @@ impl Stats {
         if !keep {
             return;
         }
-        let k = key(name);
+        let k = (key(name) as u64) << 16 | sid as u64;
         let found = self.records.binary_search_by_key(&k, |r| r.0);
         if mode == Mode::SetOnce && found.is_ok() {
             return;
@@ -145,5 +156,8 @@ mod tests {
         assert_eq!((s.get("gTOP"), s.get("gLOW"), s.get("gONE")), (Some(Value::Float(30.0)), Some(Value::Float(20.0)), Some(Value::Int(5))));
         assert_eq!(key("gAGH"), 0x6741_4748);
         assert!(s.records.windows(2).all(|w| w[0].0 < w[1].0));
+        s.record_id("cCOL", 1, Mode::Max, Value::Int(3));
+        s.record_id("cCOL", 0, Mode::Max, Value::Int(2));
+        assert_eq!((s.get_id("cCOL", 0), s.get_id("cCOL", 1), s.get("cCOL")), (Some(Value::Int(2)), Some(Value::Int(3)), Some(Value::Int(2))));
     }
 }

@@ -74,6 +74,140 @@ pub struct Tables {
     /// order (FUN_004D2B10: instance ids count up from 0 at +0x52).
     pub task_types: Vec<String>,
     pub tasks: Vec<(u16, String)>,
+    /// Per city record: the race records' career fields (+0x20, 0x30 bytes each), the hookman records (+0x34, 12
+    /// bytes each), the `RaceLinkage` slots (+0x3C, 3 bytes each) and the sorted (race, slot) pairs (+0x44).
+    pub recs: Vec<Vec<RaceRec>>,
+    pub hook_recs: Vec<Vec<HookRec>>,
+    pub linkage: Vec<Vec<[u8; 3]>>,
+    pub linkage_index: Vec<Vec<(u8, u8)>>,
+    /// The vehicle table's career fields, in `vehicle.lst` order.
+    pub vehicle_recs: Vec<VehicleRec>,
+}
+
+/// A city race record's fields the career reads (FUN_004B9A08 / FUN_004B7BE8 / FUN_004B8148; locations.md).
+#[derive(Clone, Debug, PartialEq)]
+pub struct RaceRec {
+    /// +0x00: the race type (`race::RACE_TYPES` index; −1 unknown).
+    pub race_type: i32,
+    /// +0x0F `OpponentCount`.
+    pub opponents: i8,
+    /// +0x14 `StartBeaconPosition`.
+    pub start: [f32; 3],
+    /// +0x20 `DifficultyModifier`.
+    pub difficulty_modifier: f32,
+    /// +0x24..+0x26 `VehicleDemand` (value × 255, truncated; FUN_004B9CE8..). Races without the key keep the record
+    /// array's allocation bytes (GU-84; 0 here).
+    pub demand: [u8; 3],
+    /// +0x2C `Purpose`: Hookman 3 bits at 0, SideQuest 3 bits at 3, Filler 2 bits at 6 (FUN_005D2ED8); 0xFF from the
+    /// constructor (all 1).
+    pub purpose: u8,
+}
+
+impl RaceRec {
+    /// FUN_004B9D08 / D48 / D88.
+    pub fn demand(&self, i: usize) -> f32 {
+        self.demand[i] as f32 / 255.0
+    }
+
+    /// FUN_004B9DA8 / DF8 / E48 → FUN_005D2EA0: the purpose weights (0 hookman, 1 side quest, 2 filler).
+    pub fn purpose(&self, i: usize) -> f32 {
+        let (bits, shift) = [(3, 0), (3, 3), (2, 6)][i];
+        let max = (1u32 << bits) - 1;
+        ((self.purpose as u32 >> shift) & max) as f32 / max as f32
+    }
+}
+
+/// FUN_005D2ED8: a weight stored in a bit field.
+pub fn pack_bits(byte: u8, v: f32, bits: u32, shift: u32) -> u8 {
+    let max = ((1u32 << bits) - 1) & 0xFF;
+    let q = ((v * max as f32 + 0.5) as i32 as u32) & 0xFF;
+    (byte & !((max << shift) as u8)) | ((q << shift) as u8)
+}
+
+/// A hookman record (FUN_004BB3D8 / FUN_004BB420): +0x00 races to beat (3), +0x01.. the forced race of each race
+/// slot (−1), +0x05 the car (−1), +0x08 the car config name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HookRec {
+    pub num_races: i8,
+    pub forced: [u8; 4],
+    pub vehicle: i32,
+    pub config: String,
+}
+
+impl HookRec {
+    /// FUN_004BB588: the forced race of race slot i (−1 none).
+    pub fn forced(&self, i: i32) -> i32 {
+        match self.forced.get(i as usize) {
+            Some(&r) if r != 0xFF => r as i32,
+            _ => -1,
+        }
+    }
+}
+
+/// A `vehicle.lst` record's career fields (FUN_004B22C8): `AiCORangeStart` +0x10 (s16, 0), `AiCORangeEnd` +0x0F
+/// (u8, 0xFF), `PerformanceBase` +0x15 and `PerformanceFull` +0x18 (acceleration, top speed, handling; value × 255).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VehicleRec {
+    pub co_start: i16,
+    pub co_end: u8,
+    pub base: [u8; 3],
+    pub full: [u8; 3],
+}
+
+impl VehicleRec {
+    /// FUN_004B1FB0: where an order lies in the car's AI range (clamped to 0..1 when asked).
+    pub fn co_fraction(&self, co: u8, clamp: bool) -> f32 {
+        let (s, e) = (self.co_start as i32, self.co_end as i32);
+        if clamp {
+            if co as i32 <= s {
+                return 0.0;
+            }
+            if e <= co as i32 {
+                return 1.0;
+            }
+        }
+        (co as i32 - s) as f32 / (e - s) as f32 + 0.0
+    }
+
+    /// FUN_004B2228 / 2260 / 2298: a performance value of the base (false) or full (true) set.
+    pub fn performance(&self, full: bool, i: usize) -> f32 {
+        (if full { self.full } else { self.base })[i] as f32 / 255.0
+    }
+}
+
+/// `vehicle.lst`'s `Vehicle` blocks' career fields, in order.
+pub fn vehicle_recs(text: &str) -> Vec<VehicleRec> {
+    let mut out: Vec<VehicleRec> = Vec::new();
+    let (mut in_vehicle, mut block) = (false, None::<bool>);
+    for line in text.lines() {
+        let line = line.split(';').next().unwrap_or("");
+        let mut parts = line.split_whitespace();
+        match (parts.next(), parts.next()) {
+            (Some("Vehicle"), None) => {
+                in_vehicle = true;
+                out.push(VehicleRec { co_end: 0xFF, ..Default::default() });
+            }
+            (Some("Manufacturer"), None) => in_vehicle = false,
+            (Some("PerformanceBase"), None) if in_vehicle => block = Some(false),
+            (Some("PerformanceFull"), None) if in_vehicle => block = Some(true),
+            (Some("}"), None) => block = None,
+            (Some(k), Some(v)) if in_vehicle => {
+                let Some(r) = out.last_mut() else { continue };
+                match (k, block) {
+                    ("AiCORangeStart", _) => r.co_start = atoi(v) as i16,
+                    ("AiCORangeEnd", _) => r.co_end = atoi(v) as u8,
+                    ("Acceleration" | "TopSpeed" | "Handling", Some(full)) => {
+                        let i = ["Acceleration", "TopSpeed", "Handling"].iter().position(|x| *x == k).unwrap_or(0);
+                        let q = (v.parse::<f32>().unwrap_or(0.0) * 255.0) as i32 as u8;
+                        if full { r.full[i] = q } else { r.base[i] = q }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 /// The task classes the registry knows, in the order FUN_004A6E68 registers them (names at 0x667FD4..0x668086).
@@ -132,6 +266,20 @@ impl Tables {
     /// FUN_004D3A30: the task instance's id (`tasks.progress` order; strcmp).
     fn task(&self, name: &str) -> Option<u16> {
         self.tasks.iter().position(|(_, n)| n == name).map(|i| i as u16)
+    }
+
+    /// FUN_004B8928: a race's `RaceLinkage` slot (hookman cruise, follow, other), by lower bound on the sorted pairs.
+    /// Bytes, 0xFF = none (the open record's cruise race takes a byte sign-extended, FUN_004C9E40).
+    pub fn linkage_of(&self, city: usize, race: usize) -> Option<[u8; 3]> {
+        let pairs = self.linkage_index.get(city)?;
+        let i = pairs.partition_point(|p| (p.0 as usize) < race);
+        let p = pairs.get(i).filter(|p| p.0 as usize == race)?;
+        self.linkage[city].get(p.1 as usize).copied()
+    }
+
+    /// FUN_004C5270: the city's lowest career order, at most 200.
+    pub fn min_order(&self, city: usize) -> u8 {
+        self.race_order.get(city).map_or(200, |l| l.iter().fold(200u8, |m, &o| m.min(o)))
     }
 
     /// The career-order list FUN_004C8EE0 builds at the knowledge base's +0x14: (order, city, race) for every race of
@@ -601,6 +749,22 @@ pub fn race_available(u: &Unlocker, p: &Profile, t: &Tables, city: usize, race: 
     here(&p.open_races) + here(&p.put_aside_races) < limit
 }
 
+/// A `.loc` race's record fields.
+fn race_rec(r: &mc3_assets::race::LocRace) -> RaceRec {
+    let mut purpose = 0xFF;
+    for (i, (bits, shift)) in [(3, 0), (3, 3), (2, 6)].into_iter().enumerate() {
+        purpose = pack_bits(purpose, r.purpose[i], bits, shift);
+    }
+    RaceRec {
+        race_type: crate::race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).map_or(-1, |i| i as i32),
+        opponents: r.opponents as i8,
+        start: r.start,
+        difficulty_modifier: r.difficulty_modifier,
+        demand: r.vehicle_demand.map_or([0; 3], |d| d.map(|v| (v * 255.0) as i32 as u8)),
+        purpose,
+    }
+}
+
 /// FUN_004D49D0 (jump table 0x66D2B0): None drops the row.
 fn convert_reward(t: &Tables, ty: &str, id: &str) -> Option<(Kind, i32)> {
     let Some(k) = reward::NAMES.iter().position(|n| n.eq_ignore_ascii_case(ty)) else {
@@ -724,17 +888,72 @@ pub fn parse_tasks(text: &str, types: &[String]) -> Vec<(u16, String)> {
 /// list, `definitions.rewards`, `tasks.progress` and `unlockingrules.csv`.
 pub fn load(tune_dir: &std::path::Path) -> anyhow::Result<(Tables, Unlocker)> {
     let read = |p: std::path::PathBuf| mc3_assets::overlay::read_to_string(&p).map_err(|e| anyhow::anyhow!("{}: {e}", p.display()));
-    let mut t = Tables { races: vec![Vec::new(); 6], race_order: vec![Vec::new(); 6], hookmen: vec![Vec::new(); 6], ..Default::default() };
+    let mut t = Tables {
+        races: vec![Vec::new(); 6],
+        race_order: vec![Vec::new(); 6],
+        hookmen: vec![Vec::new(); 6],
+        recs: vec![Vec::new(); 6],
+        hook_recs: vec![Vec::new(); 6],
+        linkage: vec![Vec::new(); 6],
+        linkage_index: vec![Vec::new(); 6],
+        ..Default::default()
+    };
     let mut orders = Vec::new();
+    let mut loaded = Vec::new();
     for city in &CITIES[..4] {
         let dir = tune_dir.join("race");
         let loc = read(dir.join(format!("{city}.loc")))?;
         let locinf = read(dir.join(format!("{city}.locinf")))?;
         let (name, races) = mc3_assets::race::parse_loc(&loc, &locinf)?;
         let c = t.city(&name).ok_or_else(|| anyhow::anyhow!("{city}.loc: unknown city {name}"))?;
-        t.race_order[c] = vec![0xFF; races.len()];
-        t.races[c] = races.into_iter().map(|r| r.name).collect();
         let career = mc3_assets::race::parse_loc_career(&loc)?;
+        loaded.push((c, races, career));
+    }
+    t.vehicles = crate::hud::vehicle_names(&read(tune_dir.join("vehicle").join("vehicle.lst"))?);
+    t.vehicle_recs = vehicle_recs(&read(tune_dir.join("vehicle").join("vehicle.lst"))?);
+    for (c, races, career) in loaded {
+        t.race_order[c] = vec![0xFF; races.len()];
+        t.races[c] = races.iter().map(|r| r.name.clone()).collect();
+        t.recs[c] = races.iter().map(race_rec).collect();
+        let find = |name: &str| t.races[c].iter().position(|r| r.eq_ignore_ascii_case(name));
+        t.hook_recs[c] = career
+            .hookmen
+            .iter()
+            .map(|h| {
+                let mut forced = [0xFFu8; 4];
+                for (i, name) in &h.forced {
+                    if let (Some(slot), Some(r)) = (forced.get_mut(*i), find(name)) {
+                        *slot = r as u8;
+                    }
+                }
+                HookRec {
+                    num_races: h.num_races as i8,
+                    forced,
+                    vehicle: h.vehicle.as_deref().map_or(-1, |v| t.vehicle(v) as i8 as i32),
+                    config: h.config.clone().unwrap_or_default(),
+                }
+            })
+            .collect();
+        // FUN_004B8520: each found name in the slot of its race type (2 hookman cruise, 3 follow, else the third).
+        for names in &career.linkage {
+            let mut slot = [0xFFu8; 3];
+            for r in names.iter().filter_map(|n| find(n)) {
+                let i = match t.recs[c][r].race_type {
+                    2 => 0,
+                    3 => 1,
+                    _ => 2,
+                };
+                slot[i] = r as u8;
+            }
+            t.linkage[c].push(slot);
+        }
+        let mut pairs: Vec<(u8, u8)> = t.linkage[c]
+            .iter()
+            .enumerate()
+            .flat_map(|(i, s)| s.iter().filter(|&&r| r != 0xFF).map(move |&r| (r, i as u8)))
+            .collect();
+        pairs.sort_by_key(|p| p.0);
+        t.linkage_index[c] = pairs;
         t.hookmen[c] = career.hookmen.into_iter().map(|h| h.name).collect();
         orders.push(career.career_order);
     }
@@ -744,7 +963,6 @@ pub fn load(tune_dir: &std::path::Path) -> anyhow::Result<(Tables, Unlocker)> {
             t.race_order[c][r] = order as u8;
         }
     }
-    t.vehicles = crate::hud::vehicle_names(&read(tune_dir.join("vehicle").join("vehicle.lst"))?);
     let (sets, ids) = parse_reward_names(&read(tune_dir.join("progress").join("definitions.rewards"))?)?;
     t.money_sets = sets;
     t.generic = ids;
@@ -770,6 +988,7 @@ mod tests {
             generic: vec!["vp_is300_04".into(), "TokyoRacesComplete".into()],
             task_types: TASK_TYPES.iter().map(|s| s.to_string()).collect(),
             tasks: vec![(1, "CareerStart".into()), (3, "SDAutoX".into())],
+            ..Default::default()
         }
     }
 
@@ -851,6 +1070,22 @@ mod tests {
         assert_eq!(t.generic.len(), 139);
         // 483 rows: none dropped (every reward converts), and every condition converts to a real id.
         assert_eq!(u.rules.len(), 483);
+        // The city records: no race is in two linkages (the pair sort's order between equal races never matters),
+        // the hookman counts, and the vehicle table lines up with the names.
+        for c in 0..4 {
+            assert!(t.linkage_index[c].windows(2).all(|w| w[0].0 < w[1].0), "city {c}");
+            assert_eq!(t.recs[c].len(), t.races[c].len());
+            assert!(t.recs[c].iter().all(|r| 0 <= r.race_type));
+        }
+        assert_eq!(t.vehicle_recs.len(), t.vehicles.len());
+        let ecl = &t.vehicle_recs[t.vehicle("vp_eclipse_04") as usize];
+        assert_eq!((ecl.co_start, ecl.co_end, ecl.base[1], ecl.full[0]), (1, 94, (0.593f32 * 255.0) as u8, (0.362f32 * 255.0) as u8));
+        let (c, h) = t.hookman("Culture_2_part_1").unwrap();
+        assert_eq!((c, t.hook_recs[c][h].num_races), (1, 3), "numRace misspelt: the constructor's 3");
+        let (c, r) = t.race(r"ordered\hard\sd_ordered_hard_curbdogs_race02").unwrap();
+        let slot = t.linkage_of(c, r).unwrap();
+        assert!(slot[0] != 0xFF && slot[1] != 0xFF && slot[2] == r as u8, "{slot:?}");
+        assert_eq!((t.recs[c][slot[0] as usize].race_type, t.recs[c][slot[1] as usize].race_type), (2, 3));
         for r in [reward::NITRO, reward::SST, reward::BO, reward::TWO_WD, reward::IAC, reward::AI_SST, reward::AI_BO] {
             assert!(u.reward(&p, r), "{}", reward::NAMES[r as usize]);
         }
