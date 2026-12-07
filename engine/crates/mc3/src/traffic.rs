@@ -386,6 +386,20 @@ struct Car {
     /// by impulse band, 0x80 an Agro strike; 0x10 is added from 0x10 up (FUN_00228730). From 0x7F the car is
     /// wrecked: it no longer drives or rejoins the graph.
     damage: u8,
+    /// +0x156, the smoke level (0xFF when the damage first reaches 0x10, FUN_00228730; −25 a tick in FUN_00229018,
+    /// whose emitter DAT_00615834 is not ported).
+    smoke: u8,
+    /// +0x155, the burst level (0xFF on an Agro strike, FUN_00229310 bits 0x80; −7 a tick in FUN_00228758). Like
+    /// +0x156 it is cleared only by the constructor and the manager reset (FUN_002235C0), not by a car start.
+    burst: u8,
+}
+
+/// A chunk burst a struck car throws in its physical tick (FUN_00228758 → FUN_001BF9F8).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Burst {
+    pub position: Vec3,
+    pub velocity: Vec3,
+    pub count: usize,
 }
 
 /// FUN_0022A590's transition: a cubic from the car's point to the new edge's point at `target_t`
@@ -465,6 +479,8 @@ impl Controller {
 }
 
 pub struct CityTraffic {
+    /// The chunk bursts of this tick (`take_bursts`).
+    bursts: Vec<Burst>,
     /// Every road's +0x20 (cars per metre; FUN_005041F0 → FUN_00504288 recomputes its capacity +0x28): 0.08 at load,
     /// set by a race's density apply (race vt+0xC4 FUN_003D8678: race +0x66C, e.g. frenzy's 0.015 + 0.01 per lap).
     pub road_density: f32,
@@ -622,7 +638,7 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, scripted_lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, on_highway: false, list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), city: city.to_owned() }))
+        Ok(Some(CityTraffic { bursts: Vec::new(), road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, scripted_lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, on_highway: false, list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), city: city.to_owned() }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
@@ -2063,6 +2079,23 @@ impl CityTraffic {
         let z = r.rotation * Vec3::Z;
         let angle = (base + (c.heading.z * z.x - c.heading.x * z.z) * 0.75).clamp(-std::f32::consts::FRAC_PI_4, std::f32::consts::FRAC_PI_4);
         c.steer = ((angle * 20.371832) as i32 as u16) & 0x7F;
+        // +0x156 → FUN_00229018: the smoke (emitter DAT_00615834, not ported) falls by int(DAT_00618E20 · 50 · 30) = 25.
+        if c.smoke != 0 {
+            c.smoke = c.smoke.saturating_sub(25);
+        }
+        // +0x155 → FUN_00228758: int(+0x155 / 255 · 25 · DAT_00618E20 · 30) chunks (mask 7, life 1.5) from the
+        // matrix position + up × 0.75 at the graph velocity (FUN_0022AAE0) × 1.5 + 6 up, spread (8, 6, 8); the
+        // fragment burst FUN_001D4ED0 beside it is not ported; then −int(DAT_00618E20 · 15 · 30) = 7.
+        if c.burst != 0 {
+            let count = (f32::from(c.burst) / 255.0 * 25.0 * (1.0 / 60.0 * 30.0)) as i32;
+            let up = r.rotation * Vec3::Y;
+            self.bursts.push(Burst {
+                position: r.origin + up * 0.75,
+                velocity: c.heading * c.speed * 1.5 + Vec3::new(0.0, 6.0, 0.0),
+                count: count.max(0) as usize,
+            });
+            c.burst = c.burst.saturating_sub(7);
+        }
         false
     }
 
@@ -2139,24 +2172,46 @@ impl CityTraffic {
 
     /// The contact callback FUN_00227FC8 for a pair of the car in `slot` with summed impulse `j` (N·s); `agro` when
     /// the other body is a player in Agro's active state (player +0x11C = 1, +0x118 = 3), which also makes a static
-    /// car physical first (the caller, FUN_0021DC08). Only a physical car (or an Agro strike) takes damage: past
-    /// 1000 N·s (or Agro) the band's bits (FUN_00229310), else bit 0. Not ported (GU-80): the 18-wheeler's scaling
-    /// against type-11 objects, the parts (> 3000 N·s, FUN_00228B90 / FUN_00228E00), the sparks and glass
-    /// (> 10000 N·s), the impact voice (FUN_00216AD8 → pool +0x6B0 audImpact hit(3 · j)) and the player's hint.
+    /// car physical first (the caller, FUN_0021DC08). A strike needs the damage byte not negative (`strikable`).
+    /// Only a physical car (or a struck one) takes damage: past 1000 N·s (or struck) the band's bits (FUN_00229310),
+    /// else bit 0. Not ported (GU-80): the 18-wheeler's scaling against type-11 objects, the parts (> 3000 N·s,
+    /// FUN_00228B90 / FUN_00228E00) and the glass (> 10000 N·s); the impact voice and the chunks are the caller's.
     /// Returns true when the hit reached the impact voice and the damage bands (past 1000 N·s or struck), which bind
     /// the car to a sound slot (FUN_00216AD8 / FUN_00216BE0).
     pub fn contact(&mut self, slot: usize, j: f32, agro: bool) -> bool {
         let Some(c) = self.cars.get_mut(slot).filter(|c| c.active) else { return false };
+        let agro = agro && c.damage < 0x80;
         if c.body.is_none() && !agro {
             return false;
         }
         if 1000.0 < j || agro {
-            c.damage = damage_bits(c.damage, damage_band(j, agro));
+            let bits = damage_band(j, agro);
+            let before = c.damage;
+            c.damage = damage_bits(c.damage, bits);
+            // FUN_00228730: the first time bit 0x10 is set, the smoke starts.
+            if before & 0x10 == 0 && c.damage & 0x10 != 0 {
+                c.smoke = 0xFF;
+            }
+            // An Agro strike (bits exactly 0x80): the parts drop (not ported) and the burst starts.
+            if bits == 0x80 {
+                c.burst = 0xFF;
+            }
             true
         } else {
             c.damage |= 1;
             false
         }
+    }
+
+    /// Whether an Agro player's contact strikes the car in `slot`: FUN_00227FC8 sets the strike flag only while the
+    /// damage byte +0x157 is not negative (an earlier strike leaves it at 0x90).
+    pub fn strikable(&self, slot: usize) -> bool {
+        self.cars.get(slot).is_some_and(|c| c.active && c.damage < 0x80)
+    }
+
+    /// The bursts the struck cars threw this tick (FUN_00228758), for the body chunks.
+    pub fn take_bursts(&mut self) -> Vec<Burst> {
+        std::mem::take(&mut self.bursts)
     }
 
     /// The velocity a hit's body chunks start from (FUN_0022AAE0: heading +0xE0 × speed +0xEC), for a car the contact
@@ -2515,6 +2570,31 @@ va_odessey_sh	5	1").unwrap();
         let skel = "NumBones 3\nbone0 vroot {\n\toffset 0 1 0\n\tbone1 wheels {\n\t\toffset 0 0 0\n\t\tbone2 whl_l0 {\n\t\t\toffset -0.9 0.5 -5.2\n\t\t}\n\t}\n}\n";
         assert_eq!(bone_offset(skel, "whl_l0"), Some(Vec3::new(-0.9, 1.5, -5.2)));
         assert_eq!(bone_offset(skel, "whl_0"), None);
+    }
+
+    #[test]
+    fn an_agro_strike_starts_the_burst_once_and_the_smoke() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out");
+        let Ok(Some(mut t)) = CityTraffic::load(&root.join("assets"), &root.join("engine"), "atlanta", "midnight") else { return };
+        let c = &mut t.cars[0];
+        c.active = true;
+        c.body = Some(Quat::IDENTITY);
+        c.pool = 0;
+        assert!(t.strikable(0));
+        assert!(t.contact(0, 0.0, true));
+        // 0x80 | 0x10 (FUN_00228730): no longer strikable; burst and smoke at 0xFF.
+        assert_eq!((t.cars[0].damage, t.cars[0].burst, t.cars[0].smoke), (0x90, 0xFF, 0xFF));
+        assert!(!t.strikable(0));
+        // A later contact with the Agro player is an ordinary hit: no new burst.
+        t.cars[0].burst = 3;
+        t.contact(0, 500.0, true);
+        assert_eq!(t.cars[0].burst, 3);
+        t.cars[0].burst = 0xFF;
+        let r = crate::traffic_body::Report { slot: 0, rotation: Quat::IDENTITY, origin: Vec3::new(1.0, 2.0, 3.0), velocity: Vec3::ZERO, asleep: false, still: false, time: 0.0 };
+        assert!(!t.physical_tick(&r, STEP));
+        let b = t.take_bursts();
+        assert_eq!(b, vec![Burst { position: Vec3::new(1.0, 2.75, 3.0), velocity: Vec3::new(0.0, 6.0, 0.0), count: 12 }]);
+        assert_eq!((t.cars[0].burst, t.cars[0].smoke), (0xF8, 0xE6));
     }
 
     #[test]

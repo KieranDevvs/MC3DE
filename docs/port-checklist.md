@@ -902,11 +902,15 @@ values below are interim placeholders that keep the engine runnable; each must b
         FUN_00224D70 (also on rejoining, through FUN_0022A338), FUN_00229988, FUN_002297B8, FUN_002235C0 and
         FUN_00223F08.
       - The impact voice and the body chunks of the contact callback are ported (traffic.md "Traffic sounds",
-        particles.md "Body chunks").
+        particles.md "Body chunks"), as are the strike gate (damage byte not negative), the smoke / burst bytes
+        +0x156 / +0x155 with their decay, and the struck car's chunk burst (FUN_00228758).
+      - The "Agro hint" is the statistic `gHTR` (FUN_004BF040 with the key at 0x640708, after FUN_00513718), not a HUD
+        hint; it moves to X-13 with the other statistics.
       Still open:
       - Composite / geometry bounds (6 of 42) are hulls of their vertices, as the props'.
       - The contact callback (FUN_00227FC8) beyond the damage byte, the voice and the chunks: the 18-wheeler's type-11
-        scaling (blast objects, not in the port), the parts, the glass, the smoke (+0x156) and the Agro hint.
+        scaling (blast objects, not in the port), the parts, the glass, the smoke emitter (FUN_00229018 → DAT_00615834) and
+        the strike burst's fragments (FUN_001D4ED0, the fragment ring).
 - [x] GU-79 Player update order (`main.rs`, X-10; closed 2026-12-07): in the driving path the game's FUN_0051A100
       runs at 0x1A3900, after the physics world step (GU-71's call stack). Within it the players' updates
       (FUN_00511FC0 at 0x51A34C: the gauge FUN_00510500 at 0x511FA8, the warpers, the look-back FUN_00515C80 at
@@ -1677,7 +1681,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (FUN_003F6D60 / FUN_003F6C10 → FUN_003F65B8 / FUN_003F68F8, `checkpoint.mediator` / `hookmen.mediator`) sets its
       +0x3C dynamic scale and the AI cars' upgrades; FUN_003F6418's fail-safe fade; opponent-ai.md "Difficulty
       presets") (from V-06: Agro's `gAGH` hit statistic through the recorder
-      DAT_00619DF8; the ability-lock bits car +0x14C, FUN_002DF9A0 from
+      DAT_00619DF8; from GU-80: the traffic contact callback's `gHTR` statistic, FUN_004BF040 key 0x640708, for an
+      Agro strike on an undamaged car; the ability-lock bits car +0x14C, FUN_002DF9A0 from
       rewards 16 / 15 / 14 / 12 `IAC` / `2WD` / `BO` / `NITRO` and FUN_002DFAE0's bit 4 from 13 `SST`, all clear in the
       port as with DAT_00619B20 set (from GU-45: bit 2 also gates the start-line burnout); Next Race's availability test FUN_004D43B0 — the `roadtrip` cheat, FUN_004D42A8's city
       test, the race's career order +0x11 against the progress — which the port takes as always true, GU-68); autocross slots from the career's slot records FUN_004CD2B0 (the

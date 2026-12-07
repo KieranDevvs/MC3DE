@@ -622,7 +622,7 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
 - **Contact callback (instance vt+0x54 FUN_00227FC8, per contact pair after the solve).** An 18-wheeler (category
   6) scales the pair's impulses by 0.45 against a type-11 object. With the damage byte +0x157 not negative: against
   a player car (type 8, owner +0x5E clear) in Agro's active state (player +0x11C = 1, +0x118 = 3) the strike flag is
-  set (and with +0x157 = 0 the player's hint FUN_00513718 / FUN_004BF040 0x640708 is shown); against another traffic
+  set (and with +0x157 = 0, after FUN_00513718, the statistic `gHTR` is recorded: FUN_004BF040 with the key at 0x640708); against another traffic
   car (type 6) whose damage byte is negative (an Agro'd car) the "knock parts" flag. A static car returns unless
   struck by Agro, which first makes it physical (FUN_0021DC08: level state 2 → FUN_00229C78). Upside down (up.y < 0)
   FUN_00228730. j = |the pair's summed impulse| (FUN_004A3B30): past 10000 N·s 25 body chunks (FUN_001BF9F8, particles.md "Body chunks"; ported) and the
@@ -633,7 +633,16 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   audImpact +0x6B0, vtable 0x632A80, hit(3 · j)) and the damage bits FUN_00229310(car, bits): 0x80 struck, else
   0x7F past 40000, 0x40 past 30000, 0x20 past 20000, 0x10 past 10000, 8 past 5000, 2 past 3000, else 4; at or
   below 1000 N·s only bit 0. FUN_00229310 ors them in, holds the byte at 0x80 when the sum passes it and from 0x10 up
-  sets 0x10 with +0x156 = 0xFF (FUN_00228730, the smoke); 0x80 also drops every part and sets +0x155 = 0xFF. Then
+  sets 0x10 with +0x156 = 0xFF (FUN_00228730, the smoke); 0x80 also drops every part and sets +0x155 = 0xFF.
+  (Its first test, byte < 0x10 and > 0x7E, can never pass.) The strike flag needs +0x157 not negative, so a car is
+  struck once (it is left at 0x90). Only the constructor and the manager reset (FUN_00219D38 → FUN_00223810 →
+  FUN_002235C0) clear +0x155 / +0x156, not a car start. In the physical tick:
+  - FUN_00229018 (+0x156 ≠ 0) emits from each smoke point of the pool (+0x2FC, 0x60 each, count +0x324) into the
+    emitter DAT_00615834, clamp(int(point +0 · +4 · DAT_00615858 · DAT_0061585C · +0x156 / 255), 1, 50) particles,
+    then lowers +0x156 by 25;
+  - FUN_00228758 (+0x155 ≠ 0) throws int(+0x155 / 255 · 12.5) body chunks (particles.md "Body chunks") and as many
+    fragments (FUN_001D4ED0), then lowers +0x155 by 7.
+  Ported: the bytes, the decay and the chunk burst; not the smoke emitter or the fragments. Then
   FUN_001D4628 (−100000, the pair, …). A car at +0x157 ≥ 0x7F no longer drives (FUN_0022E8F0) nor rejoins the graph
   (FUN_0022A278); one rejoining with any damage does so at speed 0 (FUN_0022A338).
 - **Lamps.** The physical tick keeps a lane change's indicator bit (+0x158 2 / 3 → +0x152 bit 1 / 2), toggles bit 0

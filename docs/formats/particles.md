@@ -206,15 +206,16 @@ Callers:
 | Caller | Count | Mask | Velocity | Spread | Life | a + b |
 |---|---|---|---|---|---|---|
 | Traffic contact callback FUN_00227FC8, 0x2282D8, j > 10000 N·s | 25 | 7 | car graph velocity (FUN_0022AAE0: heading +0xE0 × speed +0xEC) + (0, 9, 0) | (7, 7, 7) | 1.5 | 2 |
-| FUN_00228730 (traffic, upside down or smoking), 0x2288B0 | | 7 | | | | |
+| Traffic strike burst FUN_00228758 (physical tick while +0x155 ≠ 0), 0x2288B0 | int(+0x155 / 255 · 12.5) | 7 | car graph velocity × 1.5 + (0, 6, 0) | (8, 6, 8) | 1.5 | 2 |
 | 0x1C1AD8 and 0x1C1C48 (the explosion code) | 64 | 7 | | | | |
 | The car damage code, 0x2D34BC | | 7 | | | 2 | |
 
 The traffic hit's position is the contacts' mean point FUN_004A3168, the mean of each contact's two points. The
+strike burst's is the car's matrix position + up × 0.75. The
 other callers' remaining arguments are not traced.
 
 Ported (`chunks.rs`): emit, update (one 1/60 step per 1/60 s of real time, which is the game's step at 60 Hz),
-reset, the traffic hit, and the draw. The draw shows `chunk0..2.glb` instances posed by `chunks::transform` at
+reset, the traffic hit, the strike burst, and the draw. The draw shows `chunk0..2.glb` instances posed by `chunks::transform` at
 colour 0.5 with the vertex colours replaced by 1, untextured (white), as the game's (GU-81).
 
 ## Roadside debris: blowing trash and leaves (`<city>_trash.ait`)

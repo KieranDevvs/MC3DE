@@ -3508,7 +3508,8 @@ impl Game {
                 // static car physical first (FUN_0021DC08).
                 let agro = self.ability.as_ref().is_some_and(|g| g.agro_active());
                 for (slot, j, is_player, point) in b.contacts(world, Some(car.chassis)) {
-                    let agro = agro && is_player;
+                    // A strike needs the car's damage byte not negative (FUN_00227FC8).
+                    let agro = agro && is_player && t.strikable(slot);
                     if agro
                         && let Some(c) = traffic_cars.iter().find(|c| c.slot == slot)
                         && b.force(world, c)
@@ -3531,6 +3532,10 @@ impl Game {
                     if t.physical_tick(&r, PHYSICS_DT) {
                         b.release(world, r.slot);
                     }
+                }
+                // A struck car's chunk bursts (FUN_00228758 → FUN_001BF9F8: life 1.5, a = b = 1, spread (8, 6, 8)).
+                for burst in t.take_bursts() {
+                    self.chunks.emit(1.5, 2.0, burst.position, burst.velocity, Vec3::new(8.0, 6.0, 8.0), burst.count, 7, &mut sound::GameRand::shared());
                 }
             }
             // The props' contact sounds (FUN_003889D0, after the solve), not against the cars (TypeFlags 8 / 4).
