@@ -511,8 +511,16 @@ traced further).
   whoosh and squeal from the packed pools (`PoolSounds`; the tune files give the same curves, but Tokyo's `va_bus_t`
   has no tune and no voice names), played in group 8 `Traffic` (`Traffic.Volume` × the SFX option) at the nearest
   listener with each voice's radii and rolloff, Doppler (flag 8; the horn's 0x100 × 0.125) and the pan re-sent each
-  frame. A view per local player (at most two): the camera, the car's position and body velocity. Not ported: the
-  impact voice (the pool's audImpact +0x6B0 data is not parsed yet) and the manager's +0x18 voice: its list +0x1C
+  frame. A view per local player (at most two): the camera, the car's position and body velocity. The impact: the
+  pool's audImpact (+0x6B0, pack tag 0x7AED60; its data +0x04 as the car packs': `ExplodeSound` +0x04, `ScrapeSound`
+  +0x24, three 0x34-byte tiers via +0x44, the tune's `ImpactSound` block) is one runtime per pool shared by its cars
+  (`impact_sound::ImpactSound`); FUN_00214F48 stores it in the slot (+0x50, kept when the slot binds another car) and
+  strikes it with 3 · j, not scraping (vt+0x18 FUN_0044E628(force, obj, scraping)); its still-playing test (vt+0x1C
+  FUN_0044EA90) is "a tier voice has a sound", which the port reads back from the audio (so with the audio off a
+  slot lets its impact go the frame after it played). Its voices were fixed up by FUN_0044AFC0 into the default group
+  DAT_0061932C, the `Default` group FUN_002064F8 makes (category 0, SFX; not one of the mix-event groups), so they play
+  at `Default.Volume` × the SFX option with the tier's near / far and the default rolloff 2. Not ported: the
+  manager's +0x18 voice: its list +0x1C
   is filled by FUN_00216A40 (from 0x223978, a car's set-up) with a car that is not parked, whose pool +0x680 is set
   and whose pool name (+8) is neither `va_flat` nor `va_life` (0x6406F4 / 0x6406FC); +0x680 is 0 in every packed
   pool, so only pools built at run time (the race ambients' vehicles, GU-72) could join it.

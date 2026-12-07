@@ -892,7 +892,7 @@ struct Game {
     /// The traffic's sound slots (DAT_006157C0, traffic.md "Traffic sounds") and the pool slots hit hard enough this
     /// frame to take one (the contact callback's FUN_00216AD8).
     traffic_sound: traffic_sound::TrafficSound,
-    traffic_hits: Vec<usize>,
+    traffic_hits: Vec<(usize, f32)>,
     /// The city's road reflectors (F-44): studs, their model (one instance per stud slot) and its renderer id.
     reflectors: Option<(reflectors::ReflectorField, Scene, Option<ModelId>)>,
     /// The roadside debris (X-19) and its texture (`<c>_shared_particle`, uploaded once per city).
@@ -2906,9 +2906,9 @@ impl Game {
             };
             let mut rand = sound::GameRand::shared();
             let mut draw = || rand.next();
-            for slot in std::mem::take(&mut self.traffic_hits) {
+            for (slot, j) in std::mem::take(&mut self.traffic_hits) {
                 if let Some(c) = cars.iter().find(|c| c.key == slot) {
-                    self.traffic_sound.bind_contact(c, &views, &pools, &mut draw);
+                    self.traffic_sound.bind_contact(c, j, &views, &pools, &mut draw);
                 }
             }
             let grid = self.city.city_bounds.map_or((0.0, 0.0), avoid::grid_origin);
@@ -3482,7 +3482,7 @@ impl Game {
                         t.set_physical(slot, r);
                     }
                     if t.contact(slot, j, agro) {
-                        self.traffic_hits.push(slot);
+                        self.traffic_hits.push((slot, j));
                     }
                 }
                 b.hold(world);
@@ -5478,7 +5478,7 @@ impl App {
                 sound.play_prop(source, &e, &listeners);
             }
             sound.update_props(&listeners);
-            sound.update_traffic(&self.game.traffic_sound, &listeners);
+            sound.update_traffic(&mut self.game.traffic_sound, &listeners);
             let car = match (&self.game.world, &mut self.game.car) {
                 (Some(w), Some(c)) => {
                     let car_pos = c.pose(w).w_axis.truncate();

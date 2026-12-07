@@ -3,6 +3,7 @@
 //! decides which car each slot holds and what its voices do; `sound::GameAudio::update_traffic` plays them.
 
 use glam::Vec3;
+use crate::impact_sound::{ImpactAudio, ImpactSound, ImpactTier};
 use mc3_assets::traffic::{PoolSoundBlock, PoolSounds};
 
 pub const SLOTS: usize = 6;
@@ -107,6 +108,8 @@ pub struct Slot {
     pub generation: u32,
     /// +0x38 drive, +0x3C music, +0x40 whoosh, +0x44 squeal, +0x48 horn, +0x4C skid.
     pub voices: [Option<Voice>; 6],
+    /// +0x50: the audImpact it holds (a pool's, by pool index) while that plays; binding another car keeps it.
+    impact: Option<usize>,
 }
 
 impl Slot {
@@ -124,9 +127,9 @@ impl Slot {
         }
     }
 
-    /// FUN_00216600: a slot is busy while its skid or horn plays (or its impact voice, not ported).
+    /// FUN_00216600: a slot is busy while its skid or horn plays or it holds a playing impact.
     fn busy(&self) -> bool {
-        self.playing(Kind::Skid) || self.playing(Kind::Horn)
+        self.playing(Kind::Skid) || self.playing(Kind::Horn) || self.impact.is_some()
     }
 
     /// FUN_00214FC8: stops the music, whoosh and squeal.
@@ -152,6 +155,25 @@ pub struct TrafficSound {
     /// FUN_00208448: the sound bank the names are prefixed with (`Ambient_<city letter>`, `Ambient_L` with several local
     /// players).
     pub bank: String,
+    /// Each pool's audImpact runtime (+0x6B0, one per pool, shared by its cars), made on first use.
+    impacts: Vec<Option<ImpactSound>>,
+    /// Set by the audio each frame: whether a pool's impact still plays (vt+0x1C FUN_0044EA90: a tier voice has a
+    /// sound). Without audio nothing plays.
+    pub impact_playing: Vec<bool>,
+    /// The tier plays this frame (FUN_0044E908), for the audio.
+    pub impact_events: Vec<ImpactEvent>,
+}
+
+/// A traffic impact tier to play (FUN_0044E908): the pool's tier voice restarted at the car.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImpactEvent {
+    pub pool: usize,
+    pub tier: usize,
+    pub name: String,
+    pub volume: f32,
+    pub near: f32,
+    pub far: f32,
+    pub position: Vec3,
 }
 
 fn speed_t(b: &PoolSoundBlock, car: &CarIn, view: Option<&View>) -> f32 {
@@ -165,7 +187,20 @@ fn speed_t(b: &PoolSoundBlock, car: &CarIn, view: Option<&View>) -> f32 {
 
 impl TrafficSound {
     pub fn new(bank: String) -> TrafficSound {
-        TrafficSound { slots: Default::default(), bank }
+        TrafficSound { slots: Default::default(), bank, impacts: Vec::new(), impact_playing: Vec::new(), impact_events: Vec::new() }
+    }
+
+    /// The pool's audImpact runtime (made from its packed data on first use).
+    fn impact(&mut self, pool: usize, pools: &[Option<PoolSounds>]) -> Option<&mut ImpactSound> {
+        if self.impacts.len() <= pool {
+            self.impacts.resize_with(pool + 1, || None);
+        }
+        if self.impacts[pool].is_none() {
+            let data = pools.get(pool)?.as_ref()?.impact.as_ref()?;
+            let tiers = data.tiers.iter().map(|t| ImpactTier { sound_name: t.name.clone(), min_volume: t.min_volume, max_volume: t.max_volume, max_force: t.max_force, near_distance: t.near, far_distance: t.far }).collect();
+            self.impacts[pool] = Some(ImpactSound::new(ImpactAudio { explode_sound: data.explode.clone(), scrape_sound: data.scrape.clone(), tiers }));
+        }
+        self.impacts[pool].as_mut()
     }
 
     /// FUN_00215F40(slot, car): frees the old voices and makes the car's (outside game mode 3), with the shared rand
@@ -221,7 +256,10 @@ impl TrafficSound {
             s.horn_timer = 0.0;
             s.generation = s.generation.wrapping_add(1);
             s.voices = Default::default();
+            s.impact = None;
         }
+        self.impacts.clear();
+        self.impact_events.clear();
     }
 
     /// FUN_002173E0: the view whose listener is nearest `p` (none without views).
@@ -238,15 +276,26 @@ impl TrafficSound {
         best
     }
 
-    /// FUN_00216AD8 / FUN_00216BE0 (the contact callback past 1000 N·s or struck, FUN_00229310): a car not in a slot
-    /// takes the first free one, with its nearest view.
-    pub fn bind_contact(&mut self, car: &CarIn, views: &[View], pools: &[Option<PoolSounds>], rand: &mut impl FnMut() -> u32) {
-        if self.slots.iter().any(|s| s.car == Some(car.key)) {
-            return;
-        }
-        if let Some(i) = self.slots.iter().position(|s| s.car.is_none()) {
-            self.bind(i, car, pools, rand);
-            self.slots[i].view = Self::nearest_view(views, car.position);
+    /// FUN_00216AD8 (the contact callback past 1000 N·s or struck, then FUN_00229310's FUN_00216BE0 likewise): a car
+    /// not in a slot takes the first free one with its nearest view; with a slot, FUN_00214F48 hands it the pool's
+    /// audImpact and strikes it with 3 · j (vt+0x18 FUN_0044E628, not scraping).
+    pub fn bind_contact(&mut self, car: &CarIn, j: f32, views: &[View], pools: &[Option<PoolSounds>], rand: &mut impl FnMut() -> u32) {
+        let slot = match self.slots.iter().position(|s| s.car == Some(car.key)) {
+            Some(i) => Some(i),
+            None => {
+                let free = self.slots.iter().position(|s| s.car.is_none());
+                if let Some(i) = free {
+                    self.bind(i, car, pools, rand);
+                    self.slots[i].view = Self::nearest_view(views, car.position);
+                }
+                free
+            }
+        };
+        let Some(i) = slot else { return };
+        self.slots[i].impact = None;
+        if let Some(model) = self.impact(car.pool, pools) {
+            model.hit(j * 3.0, false);
+            self.slots[i].impact = Some(car.pool);
         }
     }
 
@@ -255,10 +304,14 @@ impl TrafficSound {
     /// nearer. `grid` is the object grid's minimum corner (x, z).
     pub fn update(&mut self, views: &[View], cars: &[CarIn], pools: &[Option<PoolSounds>], grid: (f32, f32), dt: f32, rand: &mut impl FnMut() -> u32) {
         let find = |key: usize| cars.iter().find(|c| c.key == key);
-        for s in &mut self.slots {
+        self.impact_events.clear();
+        for i in 0..SLOTS {
+            let s = &mut self.slots[i];
             if let Some(car) = s.car.and_then(find) {
                 let pool = pools.get(car.pool).and_then(Option::as_ref);
-                Self::update_slot(s, car, pool, views, dt);
+                if Self::update_slot(s, car, pool, views, dt) {
+                    self.update_impact(i, car);
+                }
             } else if s.car.is_some() {
                 // The car object is gone (the traffic was reloaded): its voices stop.
                 s.unbind();
@@ -319,13 +372,14 @@ impl TrafficSound {
 
     /// FUN_00215070: a slot without a view lets its car go once its horn and drive are quiet; otherwise its voices
     /// update and the view is cleared for the manager to set again.
-    fn update_slot(s: &mut Slot, car: &CarIn, pool: Option<&PoolSounds>, views: &[View], dt: f32) {
+    /// Returns true when the voices updated (the impact update FUN_00215D90 follows).
+    fn update_slot(s: &mut Slot, car: &CarIn, pool: Option<&PoolSounds>, views: &[View], dt: f32) -> bool {
         let view = s.view.and_then(|i| views.get(i)).copied();
         if view.is_none() && !s.playing(Kind::Horn) && !s.playing(Kind::Drive) {
             s.car = None;
             s.stop(Kind::Skid);
             s.stop_extras();
-            return;
+            return false;
         }
         if let Some(p) = pool {
             Self::horn(s, car, p, view.as_ref(), dt);
@@ -333,6 +387,24 @@ impl TrafficSound {
             Self::drive(s, car, p, view.as_ref());
         }
         s.view = None;
+        true
+    }
+
+    /// FUN_00215D90: the held audImpact takes the car's velocity (FUN_0044E640) and position (FUN_0044EA38) and
+    /// updates (vt+0x10 FUN_0044E660); once none of its tier voices plays (vt+0x1C) the slot lets it go.
+    fn update_impact(&mut self, i: usize, car: &CarIn) {
+        let Some(pool) = self.slots[i].impact else { return };
+        let Some(model) = self.impacts.get_mut(pool).and_then(Option::as_mut) else { return };
+        let out = model.update(car.velocity.length());
+        let mut playing = self.impact_playing.get(pool).copied().unwrap_or(false);
+        if let Some((tier, volume)) = out.impact {
+            let t = &model.data.tiers[tier];
+            self.impact_events.push(ImpactEvent { pool, tier, name: t.sound_name.clone(), volume, near: t.near_distance, far: t.far_distance, position: car.position });
+            playing = true;
+        }
+        if !playing {
+            self.slots[i].impact = None;
+        }
     }
 
     /// FUN_00215798: a view's car moving faster than 30 m/s in a narrow cone behind this car's z row and within its
@@ -566,6 +638,31 @@ mod tests {
         ts.update(&[gone], &[c], &pools, (0.0, 0.0), 0.1, &mut r);
         ts.update(&[gone], &[c], &pools, (0.0, 0.0), 0.1, &mut r);
         assert!(!ts.slots[0].playing(Kind::Horn));
+    }
+
+    #[test]
+    fn a_hard_hit_binds_the_car_and_plays_its_pools_impact_tier() {
+        use mc3_assets::traffic::{PoolImpact, PoolImpactTier};
+        let mut ts = TrafficSound::new("Ambient_a".into());
+        let tier = |n: &str, f: f32| PoolImpactTier { name: n.into(), min_volume: 0.7, max_volume: 0.8, max_force: f, near: 8.0, far: 30.0 };
+        let mut p = pool();
+        p.impact = Some(PoolImpact { explode: "Hud_MC3:EXPLOSION".into(), scrape: "Hud_MC3:HUD_SCRAPE".into(), tiers: vec![tier("IMPACT_SMALL", 8000.0), tier("IMPACT_MEDIUM", 18000.0), tier("IMPACT_MEDIUM", 30000.0)] });
+        let pools = [Some(p)];
+        let view = View { listener: Vec3::new(0.0, 0.0, 100.0), position: Vec3::new(0.0, 0.0, 100.0), velocity: Vec3::ZERO };
+        let c = car(4, 0.0);
+        let mut r = rand();
+        // 2000 N·s → force 6000: the first tier, volume 0.7 + 0.1 · (8000 − 6000) / 8000.
+        ts.bind_contact(&c, 2000.0, &[view], &pools, &mut r);
+        assert_eq!(ts.slots[0].car, Some(4));
+        assert!(ts.slots[0].busy());
+        ts.update(&[view], &[c], &pools, (0.0, 0.0), 0.1, &mut r);
+        let e = &ts.impact_events[0];
+        assert_eq!((e.tier, e.name.as_str(), e.near, e.far), (0, "IMPACT_SMALL", 8.0, 30.0));
+        assert!((e.volume - 0.725).abs() < 1e-6);
+        // Still held the frame it played; with nothing playing afterwards the slot lets it go.
+        assert!(ts.slots[0].busy());
+        ts.update(&[view], &[c], &pools, (0.0, 0.0), 0.1, &mut r);
+        assert!(ts.impact_events.is_empty() && !ts.slots[0].busy());
     }
 
     #[test]

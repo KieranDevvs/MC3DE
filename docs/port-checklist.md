@@ -890,7 +890,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       checked for +0x148 / +0x15A). The graph's +0x24 is taken as 1 (its only store, 0x5015E4) for the steer sign.
       Composite / geometry bounds (6 of 42) are hulls of their vertices, as the props'.
       The contact callback (FUN_00227FC8) is ported for the damage byte only: the 18-wheeler's type-11 scaling, the
-      parts, sparks, glass, the impact voice, the smoke (+0x156) and the Agro hint are not; an Agro strike's
+      parts, sparks, glass, the smoke (+0x156) and the Agro hint are not (the impact voice is, traffic.md "Traffic
+      sounds"); an Agro strike's
       activation uses the car's velocity (+0x15B taken as clear).
 - [x] GU-79 Player update order (`main.rs`, X-10; closed 2026-12-07): in the driving path the game's FUN_0051A100
       runs at 0x1A3900, after the physics world step (GU-71's call stack). Within it the players' updates
@@ -1996,7 +1997,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       attenuated, Doppler-shifted and panned; AI cars never sound the horn, and an AI cop's siren follows its
       pursuit states 6 / 7 (FUN_00412310, audio.md "Siren"), which wait on the cop pursuit (GU-63), so the parked
       cops are silent as in the game; the traffic's six sound slots (drive, music, whoosh, squeal, horn, skid;
-      traffic.md "Traffic sounds", `traffic_sound.rs`, 2026-12-07; the traffic impact voice is open); powerups are
+      traffic.md "Traffic sounds", `traffic_sound.rs`, 2026-12-07) and their pools' impact voices; powerups are
       open)
 - [ ] A-06 Music: radio stations/playlists, track skipping, front-end music (partial: random in-game tracks; MUSIC_UP /
       MUSIC_DOWN step through the list in order with the 0.33 s guard and the silent −1 state, audio.md "Situations";

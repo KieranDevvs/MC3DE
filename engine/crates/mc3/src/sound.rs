@@ -1374,6 +1374,11 @@ pub struct GameAudio {
     traffic_voices: HashMap<(usize, crate::traffic_sound::Kind), (u32, String, ToneSet, Option<f32>)>,
     /// The `Traffic` mixer group's volume (volumegroup.mix `Traffic.Volume`, group 8) × the SFX option.
     traffic_volume: f32,
+    /// The traffic pools' impact tier voices, by (pool, tier): in the pack's default group `Default` (the voice fixup
+    /// FUN_0044AFC0 takes DAT_0061932C, made by FUN_002064F8; not a mix-event group), `Default.Volume` × the SFX
+    /// option.
+    traffic_impacts: HashMap<(usize, usize), ToneSet>,
+    default_volume: f32,
 }
 
 /// A prop type's positional voice (FUN_0044C388 embedded in its sound record) and where it last played.
@@ -1926,6 +1931,7 @@ impl GameAudio {
         }
         let impacts_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Impacts.Volume", 1.0)) * OPTION_SFX;
         let traffic_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Traffic.Volume", 1.0)) * OPTION_SFX;
+        let default_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Default.Volume", 1.0)) * OPTION_SFX;
         let mut banks = Banks::new(root);
         banks.city = city.and_then(|c| c.chars().next()).map(|c| c.to_ascii_lowercase().to_string());
         let music = Music::new(root, 5);
@@ -1943,7 +1949,7 @@ impl GameAudio {
             })
             .collect();
         let car = CarAudio::load(&mut banks, root, car, false);
-        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, traffic_voices: HashMap::new(), traffic_volume }
+        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, traffic_voices: HashMap::new(), traffic_volume, traffic_impacts: HashMap::new(), default_volume }
     }
 
     /// A prop sound: the type's record voice moved to the prop (FUN_0044BD40), put in group 5 `Impacts`
@@ -1984,7 +1990,28 @@ impl GameAudio {
     /// Per frame: the traffic slots' voices (`traffic_sound`), each in group 8 `Traffic` (FUN_0044A868 with manager
     /// +0x30) at its car: gain from the nearest listener with the voice's radii and rolloff (FUN_0044B270), Doppler
     /// (flag 8), the pan re-sent. A slot bound to a new car frees its old voices (FUN_00215F40's destructors).
-    pub fn update_traffic(&mut self, ts: &crate::traffic_sound::TrafficSound, listeners: &[(glam::Vec3, glam::Vec3, glam::Vec3)]) {
+    pub fn update_traffic(&mut self, ts: &mut crate::traffic_sound::TrafficSound, listeners: &[(glam::Vec3, glam::Vec3, glam::Vec3)]) {
+        // The impacts (FUN_0044E908): the tier voice restarted at the car (names without a bank in `Impacts_1`).
+        for e in std::mem::take(&mut ts.impact_events) {
+            let set = self.traffic_impacts.entry((e.pool, e.tier)).or_insert_with(|| {
+                let mut t = self.banks.tones(&e.name, "Impacts_1");
+                t.mix = u8::MAX;
+                t
+            });
+            let (distance, pan) = if listeners.is_empty() { (f32::INFINITY, 0.0) } else { nearest_listener(listeners, e.position) };
+            let gain = positional_gain(distance, e.near, e.far, 2.0) * self.default_volume;
+            set.stop(&self.audio);
+            PLAY_PAN.with(|c| c.set(play_pan_degrees(pan)));
+            set.drive(&self.audio, e.volume, gain, 1.0);
+            PLAY_PAN.with(|c| c.set(0));
+        }
+        ts.impact_playing.clear();
+        for (&(pool, _), set) in &self.traffic_impacts {
+            if ts.impact_playing.len() <= pool {
+                ts.impact_playing.resize(pool + 1, false);
+            }
+            ts.impact_playing[pool] |= set.playing(&self.audio);
+        }
         let mut seen = std::collections::HashSet::new();
         for (slot, generation, kind, v) in ts.voices() {
             seen.insert((slot, kind));
@@ -2445,6 +2472,10 @@ mod tests {
                         assert!(!set.tones.is_empty() || set.seq.is_some(), "{city} {}: {bank}:{name}", p.name);
                         n += 1;
                     }
+                }
+                for t in s.impact.iter().flat_map(|i| &i.tiers).filter(|t| !t.name.is_empty()) {
+                    let set = banks.tones(&t.name, "Impacts_1");
+                    assert!(!set.tones.is_empty() || set.seq.is_some(), "{}: impact {}", p.name, t.name);
                 }
                 if !s.skid.is_empty() {
                     let set = banks.tones(&s.skid, "");

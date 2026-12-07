@@ -80,6 +80,27 @@ pub struct VehicleTune {
     pub skid_volume_max: f32,
 }
 
+/// An audImpact's data (its +0x04, as the car packs' and `impact.audimpact`; audio.md "Collision sounds"): +0x04
+/// `ExplodeSound`, +0x24 `ScrapeSound` (inline, 0x20 bytes), +0x44 → three 0x34-byte tiers.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PoolImpact {
+    pub explode: String,
+    pub scrape: String,
+    pub tiers: Vec<PoolImpactTier>,
+}
+
+/// A tier: +0x00 `MinVolume`, +0x04 `MaxVolume`, +0x08 `MaxForce`, +0x0C / +0x10 `NearDistance` / `FarDistance`,
+/// +0x14 `SoundName` (inline).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PoolImpactTier {
+    pub name: String,
+    pub min_volume: f32,
+    pub max_volume: f32,
+    pub max_force: f32,
+    pub near: f32,
+    pub far: f32,
+}
+
 fn num(t: &Tune, key: &str) -> Result<f32> {
     t.get(key).and_then(|v| v.first()).and_then(|s| s.trim_end_matches('f').parse().ok()).with_context(|| format!("missing or bad {key}"))
 }
@@ -380,6 +401,8 @@ pub struct PoolSounds {
     pub skid_volume_scale: f32,
     pub skid_volume_min: f32,
     pub skid_volume_max: f32,
+    /// +0x6B0: the pool's audImpact (runtime vtable 0x632A80, pack tag 0x7AED60), shared by its cars.
+    pub impact: Option<PoolImpact>,
 }
 
 /// A pool's physics constants, as the packer's FUN_00222498 left them (traffic.md "Physical traffic cars").
@@ -454,9 +477,25 @@ pub fn packed_pools(pck: &[u8]) -> anyhow::Result<Vec<PackedPool>> {
             inertia: [a(0x24)?, a(0x28)?, a(0x2C)?],
             gravity: a(0x3C)?,
         };
-        let inline = |o: usize| -> anyhow::Result<String> {
-            let t = pck.get(p + o..p + o + 0x20).context("name past the end")?;
+        let text_at = |o: usize| -> anyhow::Result<String> {
+            let t = pck.get(o..o + 0x20).context("name past the end")?;
             Ok(String::from_utf8_lossy(&t[..t.iter().position(|&c| c == 0).unwrap_or(0x20)]).into_owned())
+        };
+        let inline = |o: usize| text_at(p + o);
+        let impact = match u32_at(p + 0x6B0)? {
+            0 => None,
+            a => {
+                let data = at(u32_at(at(a)? + 4)?)?;
+                let tiers = at(u32_at(data + 0x44)?)?;
+                let g = |o: usize| -> anyhow::Result<f32> { Ok(f32::from_bits(u32_at(o)?)) };
+                let tiers = (0..3)
+                    .map(|k| {
+                        let t = tiers + 0x34 * k;
+                        Ok(PoolImpactTier { name: text_at(t + 0x14)?, min_volume: g(t)?, max_volume: g(t + 4)?, max_force: g(t + 8)?, near: g(t + 0xC)?, far: g(t + 0x10)? })
+                    })
+                    .collect::<anyhow::Result<_>>()?;
+                Some(PoolImpact { explode: text_at(data + 4)?, scrape: text_at(data + 0x24)?, tiers })
+            }
         };
         let curve = |o: usize| -> anyhow::Result<PackedCurve> {
             let c = u32_at(p + o)?;
@@ -507,6 +546,7 @@ pub fn packed_pools(pck: &[u8]) -> anyhow::Result<Vec<PackedPool>> {
             skid_volume_scale: f(0x1EC)?,
             skid_volume_min: f(0x1F0)?,
             skid_volume_max: f(0x1F4)?,
+            impact,
         };
         out.push(PackedPool { name, speed_coeff: f(0x8C)?, axle: f(0x298)?, wheel_phase: f(0x278)?, physics, sounds });
     }
@@ -581,6 +621,11 @@ mcAmbientWindow {
         assert_eq!((snd.squeal.volume.segments.len(), snd.squeal.volume.volume(0.2)), (2, 0.0));
         assert!((snd.squeal.volume.volume(0.7) - 0.75).abs() < 1e-3);
         assert!(pools[0].sounds.drive.name.is_empty());
+        // The civic's audImpact: the tune's `ImpactSound` block (Small 8000 N·s at 0.7..0.8, 8 / 30 m).
+        let imp = snd.impact.as_ref().unwrap();
+        assert_eq!((imp.explode.as_str(), imp.scrape.as_str(), imp.tiers.len()), ("Hud_MC3:EXPLOSION", "Hud_MC3:HUD_SCRAPE", 3));
+        let t = &imp.tiers[0];
+        assert_eq!((t.name.as_str(), t.max_force, t.min_volume, t.max_volume, t.near, t.far), ("IMPACT_SMALL", 8000.0, 0.7, 0.8, 8.0, 30.0));
         let ph = &pools[1].physics;
         assert_eq!((ph.mass.round(), ph.gravity, ph.impulse_sq, ph.wheels.len()), (897.0, 2.0, 4.0e6, 4));
         assert!((ph.weight - ph.mass * ph.gravity * 9.8).abs() < 1.0, "{}", ph.weight);

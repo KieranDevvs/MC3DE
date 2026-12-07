@@ -44,6 +44,7 @@ pub struct ImpactOutput {
     pub explode: bool,
 }
 
+#[derive(Clone, Debug)]
 pub struct ImpactSound {
     pub data: ImpactAudio,
     /// +0x0C force, +0x28 scraping, +0x29 impact pending, +0x2A explosion pending.
