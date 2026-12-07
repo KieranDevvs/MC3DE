@@ -889,26 +889,31 @@ values below are interim placeholders that keep the engine runnable; each must b
       replayed by FUN_002B1F40 after FUN_003B94E8's parameter-array write, so it always wins). Ported:
       `CityMaterials.StateBaseColor`, exported as the card material's colour factor (r / 255, g / 255, b / 255,
       A / 128)
-- [ ] GU-30 Prop physics (W-04): the archetypes, bounds and placements are read from the data, but the engine's
-      behaviour is interim. Props are plain Rapier bodies that sleep until touched and, while inactive, collide only
-      with cars (collision groups; woken props collide with everything); the general inactive / active
-      switch and break thresholds are not traced (it decides whether the AI racers strike the median trees on their
-      route centre lines, GU-54). (From GU-51: the animated garage doors, `*_prop_anim_garagedoor_01x`, are non-fixed
-      archetypes of mass 0; an active one would scale a car's collision damage by 0, FUN_002D4DF8, and the port counts
-      them as static, scale 1, until their activity is traced.) Traced: the collision callback FUN_003889D0 re-deactivates
-      kind-3 archetypes whose s16 +0x92 is 1 (trees, `breakwin`), so those are fixed bodies; friction 1.0 and
-      elasticity 0 match `physicslib/prop.physicst`; gravity is the archetype's +0x3C scale (2.0, FUN_004DB7C8). The contact materials are ported (resolved
-      2026-12-07, city.md "Contact materials"): FUN_004DD248 combines a pair as friction max(0, μA · μB) and
-      elasticity min(1, eA · eB) (contact +0x3C / +0x40), so prop colliders use Rapier's multiply rule with
-      `prop.physicst` (1, 0), and FUN_003888C0's +0x94 (0.2 on lights, `elasticity` in the export) replaces the
-      elasticity of their contacts through a solver-contact hook (`props::ContactHooks`). Still interim: the centre of
-      mass is the bound's centroid offset (+0x20; the +0x2C CG offset is 0 on composites), box bounds (type 2) have
-      no material list (friction 1, elasticity 0 as `prop`), The car–city and car–car contacts use the same
-      product (resolved 2026-12-07, `World::apply_surfaces`): each surface-tagged city collider takes its
-      `.physicst` friction / elasticity (wall 0.5 / 0.2, grass 0.9, death 0.1, …) and the chassis multiplies, so a
-      350Z (BoundFriction 0.15) slides on walls at μ 0.075 where the averaged interim gave 0.575 (observed: after a
-      192 km/h head-on hit at full throttle the nose now rides up the wall and rests pitched ~33°; not compared
-      with the game yet)
+- [ ] GU-30 Prop physics (W-04): the archetypes, bounds and placements are read from the data. Ported (resolved
+      2026-12-07, city.md "Contact materials" / "Prop activation"):
+      - activation: an inactive prop is a static collider (a fixed body; while inactive it collides only with cars);
+        FUN_004EACC0 asks each object of a contact pair (prop vt+0x70 FUN_00388880 → FUN_004DF520) and activates it
+        when the pair's summed contact impulse exceeds K · √mass (K from vt+0x68 FUN_00388F00: archetype +0x90 on
+        kind 3, 250 on the gas pumps, otherwise the constant DAT_006160A4 = 30), then solves the step again with it
+        dynamic (FUN_004EB360); the port re-runs the Rapier step from the saved dynamic bodies (`props::saved`,
+        `Props::activate`). Trees and `breakwin` (+0x92 = 1) are handed back inactive after every hit (FUN_003889D0),
+        so they stay fixed. The online-session flag DAT_00617F50 (network object DAT_00619D5C +0x10 ≥ 0, the local
+        slot) that freezes props against non-type-4 objects never applies offline;
+      - contact materials: FUN_004DD248 combines a pair as friction max(0, μA · μB) and elasticity min(1, eA · eB)
+        (contact +0x3C / +0x40); every material collider multiplies (props with `prop.physicst` 1 / 0, the city
+        surfaces through `World::apply_surfaces`, wall 0.5 / 0.2, the car chassis with its bound material), and
+        FUN_003888C0's +0x94 (0.2 on lights) replaces the elasticity of their contacts (`props::ContactHooks`). A
+        350Z (BoundFriction 0.15) now slides on walls at μ 0.075 where the averaged interim gave 0.575 (observed: after
+        a 192 km/h head-on hit at full throttle the nose rides up the wall and rests pitched ~33°; not compared with
+        the game yet);
+      - gravity is the archetype's +0x3C scale (2.0, FUN_004DB7C8).
+      Still interim: the centre of mass is the bound's centroid offset (+0x20; the +0x2C CG offset is 0 on
+      composites); box bounds (type 2) have no material list (friction 1, elasticity 0 as `prop`); objects whose
+      level state is 1 or 5 use vt+0x6C (FUN_00388FA0, 0: any impulse activates) and which props reach those states
+      is not traced; the game's re-solve applies the activating impulse scaled to the threshold (FUN_004EAFA0,
+      K√m / |J|), the port simply re-runs the whole step (kinematic trains get one zero-motion step then); the
+      mass-0 garage doors (GU-51: an active one would scale a car's collision damage by 0, FUN_002D4DF8) would
+      activate on any touch and are kept static.
 - [ ] GU-12 Car runtime textures shown as preview colours (template-name heuristics, `CarDefinition.PreviewColour`).
       The paint itself is ported (R-11: paint jobs, the `__metalflake__` map with its reflected lights, the vinyl
       `__decal__`), and every lit template is now coloured by the rig (R-13). **Resolved 2026-12-07: the car's own
@@ -2105,7 +2110,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       step cost 6.1 ms mean / 12.1 p95 in Atlanta: the bench's breakdown (trains + debris, car, physics step, chase
       camera) put it all in the Rapier step, because ~830 of the 3,809 "sleeping" prop bodies woke on their ground
       contact and kept settling. Fixed with collision groups (inactive props collide only with cars until woken,
-      like the game's inactive prop instances): step 0.06 ms, Atlanta 3.99 ms / 251 fps at 1080p (Tokyo 3.43 ms /
+      like the game's inactive prop instances; since 2026-12-07 inactive props are fixed bodies, GU-30): step 0.06 ms, Atlanta 3.99 ms / 251 fps at 1080p (Tokyo 3.43 ms /
       291 fps). Budget at 60 fps (16.7 ms): simulation < 1 ms, render < 8 ms, leaving the rest for audio and
       streaming. Also seen: a building-like block on the road near the Atlanta garage: a hole in the road surface
       showing the mirrored reflection geometry beneath (F-32). Open: profiling on a mid-range GPU (R-26) and per-pass GPU timings)

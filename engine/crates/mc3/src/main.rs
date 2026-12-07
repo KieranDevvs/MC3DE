@@ -2576,7 +2576,13 @@ impl Game {
             let v_before = world.physics.bodies[car.chassis].linvel();
             let opp_before: Vec<Vec3> = self.opponents.iter().map(|o| world.physics.bodies[o.car.chassis].linvel()).collect();
             world.snapshot();
+            let before = props::saved(world);
             world.physics.step_with_events(&props::ContactHooks, &());
+            // A prop past its activation impulse turns dynamic and the step is solved again (FUN_004EACC0).
+            if self.props.as_mut().is_some_and(|p| p.activate(world)) {
+                before.restore(world);
+                world.physics.step_with_events(&props::ContactHooks, &());
+            }
             self.impacts.extend(car.impacts(world, v_before));
             for (o, v) in self.opponents.iter_mut().zip(opp_before) {
                 let hits = o.car.impacts(world, v);

@@ -22,7 +22,10 @@ public sealed record PropShape(int Type, Matrix4x4 Local, BoundGeometry? Geometr
 /// <param name="ContactElasticity">Kind-3 archetypes' +0x94 when ≥ 0 (0.2 for street lights; −1, none, for trees): the
 /// collision pre-process FUN_003888C0 writes it into contact +0x40, the pair's combined elasticity (FUN_004DD248:
 /// min(1, eA · eB) of the two materials' +0x2C), so it replaces the material restitution of every contact.</param>
-public sealed record PropArchetype(string Name, int Kind, float Mass, Vector3 Inertia, Vector3 Offset, IReadOnlyList<PropShape> Shapes, bool StaysPut = false, float GravityScale = 1f, float? ContactElasticity = null);
+/// <param name="ActivationScale">The inactive → active threshold scale K (FUN_00388F00, prop vt+0x68): kind 3 reads
+/// the archetype's s16 +0x90 (30), other kinds the constant DAT_006160A4 (30). FUN_004DF520 activates the prop when the
+/// summed contact impulse of a pair exceeds K · √mass (archetype vt+0x24 = +0x1C).</param>
+public sealed record PropArchetype(string Name, int Kind, float Mass, Vector3 Inertia, Vector3 Offset, IReadOnlyList<PropShape> Shapes, bool StaysPut = false, float GravityScale = 1f, float? ContactElasticity = null, int ActivationScale = PropPhysics.DefaultActivationScale);
 
 /// <summary>A placed library instance with a physics archetype.</summary>
 /// <param name="Index">Position in its class list; with the class, the key of the city scene's render instance
@@ -50,6 +53,9 @@ public sealed record PropBody(int Archetype, int Class, int Index, Matrix4x4 Wor
 /// </summary>
 public static class PropPhysics
 {
+    /// <summary>DAT_006160A4 (s16, never written): the activation scale of non-kind-3 archetypes.</summary>
+    public const int DefaultActivationScale = 30;
+
     /// <summary>Reads a prop type's archetype, or null when it has none.</summary>
     public static PropArchetype? ReadArchetype(byte[] data, int type, Func<uint, int> Reb, string name)
     {
@@ -64,7 +70,8 @@ public static class PropPhysics
         int kind = (int)U32(data, a);
         bool staysPut = kind == 3 && a + 0x94 <= data.Length && BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(a + 0x92)) == 1;
         float? elasticity = kind == 3 && a + 0x98 <= data.Length && F(data, a + 0x94) >= 0 ? F(data, a + 0x94) : null;
-        return new PropArchetype(name, kind, F(data, a + 0x1C), V3(data, a + 0x24), V3(data, bound + 0x20), shapes, staysPut, F(data, a + 0x3C), elasticity);
+        int activation = kind == 3 && a + 0x92 <= data.Length ? BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(a + 0x90)) : DefaultActivationScale;
+        return new PropArchetype(name, kind, F(data, a + 0x1C), V3(data, a + 0x24), V3(data, bound + 0x20), shapes, staysPut, F(data, a + 0x3C), elasticity, activation);
     }
 
     private static void AddShapes(byte[] data, int bound, Matrix4x4 local, Func<uint, int> Reb, List<PropShape> shapes, int depth)

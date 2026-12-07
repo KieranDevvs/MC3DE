@@ -469,6 +469,15 @@ call FUN_003888C0 / FUN_003889D0 / FUN_00389FD0 on the instance):
   `prop.physicst`'s (0) elasticity, and the trees' −1 leaves it. Afterwards vt+0x0C FUN_004F2440 calls the objects'
   vt+0x4C (FUN_003889D0 below). The port: every material collider multiplies (props `props.rs`, `ContactHooks`;
   city surfaces `World::apply_surfaces`; the car chassis with its bound material).
+- Prop activation (the prop vtable 0x62CAE8: vt+0x68 FUN_00388F00, vt+0x6C FUN_00388FA0 = 0, vt+0x70
+  FUN_00388880, vt+0x8C returns 0): an inactive object is a static collider in the level. FUN_00388880 calls
+  FUN_004DF520 unless the online-session flag DAT_00617F50 is set (FUN_001A3AA0: the network object DAT_00619D5C
+  +0x10 ≥ 0, its local slot, −1 offline). FUN_004DF520 takes the threshold T from vt+0x68 (vt+0x6C when the
+  object's level state is 1 or 5): K · √mass with K = archetype s16 +0x90 for kind 3 (30; 250 on the gas pumps) or
+  DAT_006160A4 (30, never written), and the mass from the archetype class vt+0x24 (`lwc1 $f0,0x1C(a0)`). It sums the
+  pair's contact impulses (FUN_004A3B30 over FUN_004A2D60) and, past T, returns true with T / |J|. FUN_004EACC0 then
+  drops the activated side from the pair (list +0x20C0 / +0x20B8 or +0x20C4 / +0x20BC), activates it and solves the
+  pair again (FUN_004EAFA0 → FUN_004EB360).
 - FUN_003889D0 (after a hit): for prop types with +0x4D in 9 – 12 or 23 – 26 it applies the impulse to the
   instance's sub-parts (+0x14, count +0x2E) and accumulates it at +0x54; types with +0x4C set play the break
   effects past the speed at (type +0x38 / +0x48) +0x0C. Finally a kind-3 archetype with +0x92 == 1 sets state 2

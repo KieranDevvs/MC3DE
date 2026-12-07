@@ -1,10 +1,13 @@
 //! Placed city props with physics (city.md "Prop physics"): street furniture, lights, poles, trees and signs from
 //! the variant's prop library, exported by `mc3de propphysics` / `mc3de world` as `<variant>_props_physics.json`.
 //!
-//! Each body is a Rapier dynamic body with the archetype's mass and angular inertia and its capsule / box / hull
-//! shapes. Bodies start asleep, so they hold their placement until something hits them. The game's own activation
-//! rules (when an inactive prop becomes active, break thresholds) are not reversed yet (GU-30); neither is the
-//! surface of box bounds or the centre of mass (the bound's centroid offset +0x20 is used).
+//! Each body carries the archetype's mass and angular inertia and its capsule / box / hull shapes. A prop starts
+//! inactive: in the game it sits in the level as a static collider until a contact pair's summed impulse exceeds
+//! K · √mass (FUN_004DF520 through the prop's vt+0x70 FUN_00388880; K from vt+0x68 FUN_00388F00, 30), when the pair
+//! handler FUN_004EACC0 activates it (FUN_004DE3A0) and solves the same step again with it dynamic (FUN_004EB360).
+//! Here an inactive prop is a fixed body; `activate` checks the threshold after a step and the caller re-runs the
+//! step from `saved` states. Trees (+0x92 = 1) are re-deactivated after every hit, so they stay fixed. Not reversed
+//! yet (GU-30): the surface of box bounds and the centre of mass (the bound's centroid offset +0x20 is used).
 //!
 //! Contact materials: the game combines a pair's materials per contact (FUN_004DD248) as friction
 //! max(0, μA · μB) and elasticity min(1, eA · eB), so prop colliders use Rapier's multiply rule (it outranks the
@@ -44,11 +47,18 @@ struct Archetype {
     /// Archetype +0x94 when ≥ 0: replaces the combined elasticity of every contact (FUN_003888C0).
     #[serde(default)]
     elasticity: Option<f32>,
+    /// The activation scale K (kind 3: +0x90; otherwise DAT_006160A4): active past a pair impulse of K · √mass.
+    #[serde(default = "thirty")]
+    activation: f32,
     shapes: Vec<Shape>,
 }
 
 fn one() -> f32 {
     1.0
+}
+
+fn thirty() -> f32 {
+    30.0
 }
 
 #[derive(Deserialize)]
@@ -80,7 +90,41 @@ struct Body {
     placement_inv: Mat4,
     /// City scene instances drawn for this body.
     instances: Vec<usize>,
+    /// Activated (dynamic, colliding with everything); it keeps its pose once it falls asleep again.
     moved: bool,
+    /// Trees: never activated.
+    stays: bool,
+    /// K · √mass, the pair impulse (N·s) that activates it.
+    threshold: f32,
+}
+
+/// The awake dynamic bodies' poses and velocities before a step, to run it again after an activation.
+pub struct Saved(Vec<(RigidBodyHandle, Pose, Vec3, Vec3)>);
+
+/// Records every awake dynamic body (see `Props::activate`).
+pub fn saved(world: &World) -> Saved {
+    Saved(
+        world
+            .physics
+            .bodies
+            .iter()
+            .filter(|(_, b)| b.is_dynamic() && !b.is_sleeping())
+            .map(|(h, b)| (h, *b.position(), b.linvel(), b.angvel()))
+            .collect(),
+    )
+}
+
+impl Saved {
+    /// Puts the recorded bodies back.
+    pub fn restore(&self, world: &mut World) {
+        for &(h, pose, v, w) in &self.0 {
+            if let Some(b) = world.physics.bodies.get_mut(h) {
+                b.set_position(pose, false);
+                b.set_linvel(v, false);
+                b.set_angvel(w, false);
+            }
+        }
+    }
 }
 
 pub struct Props {
@@ -165,11 +209,11 @@ impl Props {
             let placement = matrix(&b.matrix);
             let (t, r) = pose_of(placement);
             let inertia = Vec3::from(arch.inertia);
-            let body = if arch.fixed { RigidBodyBuilder::fixed() } else { RigidBodyBuilder::dynamic() }
+            // Inactive: a static collider until activated.
+            let body = RigidBodyBuilder::fixed()
                 .pose(Pose::from_parts(t, r))
                 .gravity_scale(arch.gravity)
-                .additional_mass_properties(MassProperties::new(Vec3::from(arch.offset), arch.mass, inertia))
-                .sleeping(true);
+                .additional_mass_properties(MassProperties::new(Vec3::from(arch.offset), arch.mass, inertia));
             let handle = world.physics.insert_body(body);
             for shape in &arch.shapes {
                 let Some(c) = collider(shape) else { continue };
@@ -188,7 +232,16 @@ impl Props {
                 };
                 world.physics.insert_collider(c, Some(handle));
             }
-            bodies.push(Body { handle, placement_inv: placement.inverse(), instances: by_key.remove(&(b.class, b.index)).unwrap_or_default(), moved: false });
+            bodies.push(Body {
+                handle,
+                placement_inv: placement.inverse(),
+                instances: by_key.remove(&(b.class, b.index)).unwrap_or_default(),
+                moved: false,
+                // Mass-0 archetypes (the animated garage doors) would activate on any touch (threshold 0) as a
+                // body without mass; kept static, as GU-51 counts them (GU-30).
+                stays: arch.fixed || arch.mass <= 0.0,
+                threshold: arch.activation * arch.mass.max(0.0).sqrt(),
+            });
         }
         log::info!("{}: {} prop bodies ({} drawn)", path.display(), bodies.len(), bodies.iter().filter(|b| !b.instances.is_empty()).count());
         Ok(Props { bodies, rest: city.instances.iter().map(|i| i.transform).collect() })
@@ -201,22 +254,51 @@ impl Props {
         }
     }
 
+    /// After a step: activates every inactive prop whose summed contact impulse with one other body exceeds its
+    /// threshold (FUN_004DF520 per contact list, i.e. per object pair). Returns true when one did, so the caller
+    /// runs the step again from the saved states with it dynamic (the game's re-solve FUN_004EB360).
+    pub fn activate(&mut self, world: &mut World) -> bool {
+        let mut any = false;
+        for b in self.bodies.iter_mut().filter(|b| !b.moved && !b.stays) {
+            let Some(body) = world.physics.bodies.get(b.handle) else { continue };
+            let mut per_body: Vec<(Option<RigidBodyHandle>, Vec3)> = Vec::new();
+            for &h in body.colliders() {
+                for pair in world.physics.narrow_phase.contact_pairs_with(h) {
+                    if !pair.has_any_active_contact() {
+                        continue;
+                    }
+                    // The impulse on the prop: total_impulse pushes collider 2 along the normal.
+                    let (other, j) = if pair.collider1 == h { (pair.collider2, -pair.total_impulse()) } else { (pair.collider1, pair.total_impulse()) };
+                    let key = world.physics.colliders.get(other).and_then(|c| c.parent());
+                    match per_body.iter_mut().find(|(k, _)| *k == key) {
+                        Some((_, sum)) => *sum += j,
+                        None => per_body.push((key, j)),
+                    }
+                }
+            }
+            let Some(j) = per_body.iter().map(|(_, j)| j.length()).find(|&j| b.threshold < j && 1e-3 < j) else { continue };
+            log::debug!("prop {:?} activated: pair impulse {j:.0} > {:.0} N·s", b.handle, b.threshold);
+            b.moved = true;
+            any = true;
+            let colliders: Vec<ColliderHandle> = body.colliders().to_vec();
+            if let Some(body) = world.physics.bodies.get_mut(b.handle) {
+                body.set_body_type(RigidBodyType::Dynamic, true);
+            }
+            // Active: it collides with the world and other props too.
+            for h in colliders {
+                if let Some(c) = world.physics.colliders.get_mut(h) {
+                    c.set_collision_groups(crate::vehicle::groups(crate::vehicle::GROUP_PROP, Group::ALL));
+                }
+            }
+        }
+        any
+    }
+
     /// The city's instance transforms with every prop that has moved at its body's pose, or None while none has.
     /// A prop that was knocked over keeps its pose after it falls asleep again.
     pub fn update(&mut self, world: &mut World) -> Option<Vec<Mat4>> {
         let mut out: Option<Vec<Mat4>> = None;
         for b in &mut self.bodies {
-            let body = &world.physics.bodies[b.handle];
-            if !b.moved && !body.is_sleeping() {
-                // First wake-up (the car hit it): from now on it collides with the world and other props too.
-                b.moved = true;
-                let colliders: Vec<ColliderHandle> = body.colliders().to_vec();
-                for h in colliders {
-                    if let Some(c) = world.physics.colliders.get_mut(h) {
-                        c.set_collision_groups(crate::vehicle::groups(crate::vehicle::GROUP_PROP, Group::ALL));
-                    }
-                }
-            }
             let body = &world.physics.bodies[b.handle];
             if !b.moved {
                 continue;
@@ -294,7 +376,7 @@ mod tests {
     }
 
     #[test]
-    fn a_sleeping_prop_wakes_when_hit_and_its_instance_follows() {
+    fn a_prop_activates_past_its_impulse_threshold_and_its_instance_follows() {
         let mut world = World::flat();
         let json = r#"{"archetypes":[{"name":"can","kind":1,"mass":50,"inertia":[18.7,4.08,18.7],"offset":[0,0.5,0],
             "shapes":[{"type":1,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0.5,0,1],"radius":0.35,"length":0.3}]}],
@@ -321,12 +403,31 @@ mod tests {
         };
         let mut props = Props::load(&path, &mut world, &city).unwrap();
         assert!(props.update(&mut world).is_none(), "untouched props keep their placement");
-        // A 1,000 kg ball rolling into it at 10 m/s.
+        let step = |world: &mut World, props: &mut Props| {
+            let before = saved(world);
+            world.physics.step();
+            if props.activate(world) {
+                before.restore(world);
+                world.physics.step();
+            }
+        };
+        // A 1,000 kg ball pushing at 0.15 m/s: the contact impulse stays under 30 · √50 ≈ 212 N·s, so the
+        // inactive prop holds like a wall.
+        let slow = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(Vec3::new(9.0, 0.5, 0.0)).linvel(Vec3::new(0.15, 0.0, 0.0)));
+        world.physics.insert_collider(ColliderBuilder::ball(0.5).mass(1000.0), Some(slow));
+        for _ in 0..60 {
+            step(&mut world, &mut props);
+        }
+        assert!(props.update(&mut world).is_none(), "a gentle push does not activate it");
+        world.physics.remove_body(slow);
+        // A 1,000 kg ball rolling into it at 10 m/s activates it, and the step is solved again with the prop
+        // dynamic, so the ball keeps most of its speed.
         let ball = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(Vec3::new(8.0, 0.5, 0.0)).linvel(Vec3::new(10.0, 0.0, 0.0)));
         world.physics.insert_collider(ColliderBuilder::ball(0.5).mass(1000.0), Some(ball));
         for _ in 0..30 {
-            world.physics.step();
+            step(&mut world, &mut props);
         }
+        assert!(world.physics.bodies[ball].linvel().x > 5.0, "ball speed (rolling keeps 5/7 of 10 m/s, a fixed prop would stop it) {:?}", world.physics.bodies[ball].linvel());
         let moved = props.update(&mut world).expect("the hit prop moves");
         assert!(moved[0].w_axis.x > 10.5, "instance followed the body: {:?}", moved[0].w_axis);
         props.remove(&mut world);

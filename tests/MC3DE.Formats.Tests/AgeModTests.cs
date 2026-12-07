@@ -151,5 +151,8 @@ public class PropLoadTests
         Assert.Equal(0.2f, pole.ContactElasticity!.Value, 0.0001f);
         Assert.Null(archetypes.Single(x => x.Name == "a_prop_alpha_tree_01x").ContactElasticity);
         Assert.Null(trash.ContactElasticity);
+        // Activation scale K (threshold K · √mass): +0x90 on kind 3 (250 on the gas pump), DAT_006160A4 = 30 otherwise.
+        Assert.Equal(250, archetypes.Single(x => x.Name == "a_prop_gaspump_01x").ActivationScale);
+        Assert.All(archetypes.Where(x => x.Name != "a_prop_gaspump_01x"), x => Assert.Equal(30, x.ActivationScale));
     }
 }
