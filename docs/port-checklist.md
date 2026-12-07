@@ -2089,11 +2089,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       is a static body until a contact pair's impulse passes K · √mass, then dynamic with the archetype's mass and
       inertia about its CG point and its capsule / box / hull / composite bound (GU-30, resolved), and its render
       instance follows the body. Open:
-      - the prop sounds (city.md "Prop sounds", traced 2026-12-07: the first record's voice on activation, group 5
-        `Impacts`, then the second record's past its speed threshold; the +0x4C "break effects" are these sounds, and
-        +0x4C is set only by an activation); open: how a voice's sound reference (+0x04 / +0x1C, 0 on the disc) is
-        resolved (the `bank:sound` string after it, e.g. `Impacts_1:PLANTER_CRASH`), then the port; and the sub-part
-        impulses for +0x4D in 9–12 / 23–26 (FUN_003889D0's first branch);
+      - the prop sounds (city.md "Prop sounds"): the activation sound is ported (2026-12-07: the record's +0x1C name
+        is bound after the fixup by FUN_003971F8 → FUN_00390498 to the loaded bank sound, `Impacts_1` / `_2` loaded at
+        boot; `PropPhysics.ReadSounds` → the archetype JSON's `sounds`, `Props::take_sounds`,
+        `GameAudio::play_prop`, one voice per type in group 5 `Impacts`). Open: the second record's sound past its
+        speed threshold, whose gate needs neither contact body's archetype TypeFlags (phInst +4 → +0x10) to be
+        exactly 4 or 8 (the props' are 0x402 / 0x2, the traffic `.phys` 641 / 4736; which bodies carry 4 / 8 is not
+        traced, so the port plays none); and the sub-part impulses for +0x4D in 9–12 / 23–26 (FUN_003889D0's first
+        branch);
       - the race bangers from `.rac`: placed and drawn (race.md "Race props", `Game::load_bangers`, the tool's
         `props/<pack>.glb` exports), lit ones glow; the five names that are city library types (`d_prop_fwy_trailer_01x`, …) are placed from the
         library's first instance of the type (`prop::library_instance`; the export now also draws library classes 5 /

@@ -591,17 +591,7 @@ fn exhaust_texture(assets: &std::path::Path) -> Result<(u32, u32, Vec<u8>)> {
     Ok((img.width(), img.height(), img.into_raw()))
 }
 
-/// FUN_0044B6E8: a positional voice at `p` takes the listener whose distance origin is nearest (the first on a tie),
-/// and its distance and pan from that one.
-fn nearest_listener(listeners: &[(Vec3, Vec3, Vec3)], p: Vec3) -> (f32, f32) {
-    let mut best = listeners[0];
-    for l in &listeners[1..] {
-        if l.1.distance_squared(p) < best.1.distance_squared(p) {
-            best = *l;
-        }
-    }
-    (best.1.distance(p), sound::listener_pan(best.0, best.1, best.2, p))
-}
+use sound::nearest_listener;
 
 /// The split-screen layout (session +0x54, `mc3_render::split_viewport`) for `players` local players.
 fn split_layout(players: usize) -> u32 {
@@ -934,6 +924,8 @@ struct Game {
     /// render instances are the banger model's `…#prop<u32::MAX>.<k>@…` parts.
     race_body_json: Option<serde_json::Value>,
     race_props: Option<props::Props>,
+    /// The props' activation sounds since the last sound update (source 0 the city's, 1 the race's).
+    prop_sounds: Vec<(u8, props::SoundEvent)>,
     /// The HUD's 3D arrow (hud.md "3D arrow"): its tune, model and the model's matrix this frame (None: not drawn).
     hud_arrow: Option<(hud::ArrowTune, Scene, Option<ModelId>)>,
     hud_arrow_matrix: Option<glam::Mat4>,
@@ -1110,6 +1102,7 @@ impl Game {
             banger_models: Vec::new(),
             race_body_json: None,
             race_props: None,
+            prop_sounds: Vec::new(),
             hud_arrow: None,
             hud_arrow_matrix: None,
             hud_paused: false,
@@ -3439,7 +3432,13 @@ impl Game {
             world.physics.step_with_events(&hooks, &());
             // A prop past its activation impulse turns dynamic and the step is solved again (FUN_004EACC0).
             let city_props = self.props.as_mut().is_some_and(|p| p.activate(world));
-            if self.race_props.as_mut().is_some_and(|p| p.activate(world)) | city_props {
+            let race_props = self.race_props.as_mut().is_some_and(|p| p.activate(world));
+            for (source, p) in [(0u8, &mut self.props), (1, &mut self.race_props)] {
+                if let Some(p) = p {
+                    self.prop_sounds.extend(p.take_sounds().into_iter().map(|e| (source, e)));
+                }
+            }
+            if race_props | city_props {
                 before.restore(world);
                 hooks.ghosted.get_mut().unwrap().clear();
                 world.physics.step_with_events(&hooks, &());
@@ -5275,8 +5274,14 @@ impl App {
             }
             cam.position += v.normalize_or_zero() * speed;
         }
+        // Taken every frame, so they do not pile up without audio.
+        let prop_sounds = std::mem::take(&mut self.game.prop_sounds);
         if let Some(sound) = &mut self.sound {
             let listeners = self.game.listeners();
+            for (source, e) in prop_sounds {
+                sound.play_prop(source, &e, &listeners);
+            }
+            sound.update_props(&listeners);
             let car = match (&self.game.world, &mut self.game.car) {
                 (Some(w), Some(c)) => {
                     let car_pos = c.pose(w).w_axis.truncate();

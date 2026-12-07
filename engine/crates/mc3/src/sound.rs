@@ -1353,6 +1353,44 @@ pub struct GameAudio {
     pre_race: bool,
     /// The opponents' car sounds (Opponent Car group), by opponent.
     opponent_engines: Vec<CarAudio>,
+    /// The prop types' activation voices (city.md "Prop sounds"), by (source, type, `bank:sound`).
+    prop_voices: HashMap<(u8, usize, String), PropVoice>,
+    /// The `Impacts` mixer group's volume (volumegroup.mix `Impacts.Volume`) × the SFX option (category 0).
+    impacts_volume: f32,
+}
+
+/// A prop type's positional voice (FUN_0044C388 embedded in its sound record) and where it last played.
+struct PropVoice {
+    set: ToneSet,
+    position: glam::Vec3,
+    volume: f32,
+    near: f32,
+    far: f32,
+    exponent: f32,
+}
+
+/// FUN_0044B270's gain for a positional voice: 1 within `near`, 0 from `far` on (also outside the range, +0x5C =
+/// far²), else (1 − (d − near) / (far − near))^e.
+pub fn positional_gain(distance: f32, near: f32, far: f32, exponent: f32) -> f32 {
+    if distance <= near {
+        1.0
+    } else if far <= distance {
+        0.0
+    } else {
+        (1.0 - (distance - near) / (far - near)).powf(exponent).clamp(0.0, 1.0)
+    }
+}
+
+/// FUN_0044B6E8: a positional voice at `p` takes the listener (pan origin, distance origin, right) whose distance
+/// origin is nearest (the first on a tie), and its distance and pan from that one.
+pub fn nearest_listener(listeners: &[(glam::Vec3, glam::Vec3, glam::Vec3)], p: glam::Vec3) -> (f32, f32) {
+    let mut best = listeners[0];
+    for l in &listeners[1..] {
+        if l.1.distance_squared(p) < best.1.distance_squared(p) {
+            best = *l;
+        }
+    }
+    (best.1.distance(p), listener_pan(best.0, best.1, best.2, p))
 }
 
 /// Per-frame car state the sounds follow.
@@ -1869,6 +1907,7 @@ impl GameAudio {
                 audio.set_group_volume(Group::Music, mix.f32("Music.Volume", 1.0) * OPTION_MUSIC);
             }
         }
+        let impacts_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Impacts.Volume", 1.0)) * OPTION_SFX;
         let mut banks = Banks::new(root);
         banks.city = city.and_then(|c| c.chars().next()).map(|c| c.to_ascii_lowercase().to_string());
         let music = Music::new(root, 5);
@@ -1886,8 +1925,39 @@ impl GameAudio {
             })
             .collect();
         let car = CarAudio::load(&mut banks, root, car, false);
-        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], pre_race: false, opponent_engines: Vec::new() }
+        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume }
     }
+
+    /// A prop's activation sound (FUN_003887D8): the type's voice, stopped if still playing (vt+0x20), moved to the
+    /// prop (FUN_0044BD40), put in group 5 `Impacts` (FUN_0044A868) and played (vt+0x10). `source` keeps the city's
+    /// and the race's types apart. With no listener the voice still starts, silent.
+    pub fn play_prop(&mut self, source: u8, ev: &crate::props::SoundEvent, listeners: &[(glam::Vec3, glam::Vec3, glam::Vec3)]) {
+        let key = (source, ev.ty, ev.def.name.clone());
+        if !self.prop_voices.contains_key(&key) {
+            let mut set = self.banks.tones(&ev.def.name, "Impacts_1");
+            set.mix = 5;
+            let d = &ev.def;
+            self.prop_voices.insert(key.clone(), PropVoice { set, position: ev.position, volume: d.volume, near: d.near, far: d.far, exponent: d.exponent });
+        }
+        let Some(v) = self.prop_voices.get_mut(&key) else { return };
+        v.position = ev.position;
+        let (distance, pan) = if listeners.is_empty() { (f32::INFINITY, 0.0) } else { nearest_listener(listeners, ev.position) };
+        let gain = positional_gain(distance, v.near, v.far, v.exponent) * self.impacts_volume;
+        v.set.stop(&self.audio);
+        PLAY_PAN.with(|c| c.set(play_pan_degrees(pan)));
+        v.set.drive(&self.audio, v.volume, gain, 1.0);
+        PLAY_PAN.with(|c| c.set(0));
+    }
+
+    /// Per frame: the playing prop voices' gain from the nearest listener (FUN_0044B6E8 → FUN_0044B270).
+    pub fn update_props(&mut self, listeners: &[(glam::Vec3, glam::Vec3, glam::Vec3)]) {
+        for v in self.prop_voices.values_mut() {
+            let distance = if listeners.is_empty() { f32::INFINITY } else { nearest_listener(listeners, v.position).0 };
+            let gain = positional_gain(distance, v.near, v.far, v.exponent) * self.impacts_volume;
+            v.set.update(&self.audio, v.volume, gain, 1.0);
+        }
+    }
+
 
     /// The exhaust flame timer this frame's spawn loop starts from (FUN_002ED808 +0x78), for the flame particles.
     /// FUN_002D0170(x, on): `PreRace` (event 3) starts (FUN_00206880, unless already in state 0 / 1) while an opponent
@@ -2378,6 +2448,15 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_prop_voice_fades_from_near_to_far() {
+        // The planter's record: near 10, far 40, exponent 2.
+        assert_eq!(positional_gain(5.0, 10.0, 40.0, 2.0), 1.0);
+        assert!((positional_gain(25.0, 10.0, 40.0, 2.0) - 0.25).abs() < 1e-6);
+        assert_eq!(positional_gain(40.0, 10.0, 40.0, 2.0), 0.0);
+        assert_eq!(positional_gain(f32::INFINITY, 10.0, 40.0, 2.0), 0.0);
+    }
 
     #[test]
     fn vp_names() {

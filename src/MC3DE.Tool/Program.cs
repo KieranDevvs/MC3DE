@@ -1068,6 +1068,10 @@ static string PropPhysicsJson(IGameArchive archive, IReadOnlyList<MC3DE.Formats.
             ["name"] = a.Name, ["kind"] = a.Kind, ["mass"] = a.Mass, ["fixed"] = a.StaysPut, ["gravity"] = a.GravityScale, ["elasticity"] = a.ContactElasticity, ["activation"] = a.ActivationScale,
             ["inertia"] = new System.Text.Json.Nodes.JsonArray(a.Inertia.X, a.Inertia.Y, a.Inertia.Z),
             ["offset"] = new System.Text.Json.Nodes.JsonArray(a.Offset.X, a.Offset.Y, a.Offset.Z), ["shapes"] = shapes,
+            ["sounds"] = new System.Text.Json.Nodes.JsonArray((a.Sounds ?? []).Select(x => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+            {
+                ["slot"] = x.Slot, ["name"] = x.Name, ["volume"] = x.Volume, ["threshold"] = x.Threshold, ["near"] = x.Near, ["far"] = x.Far, ["exponent"] = x.Exponent,
+            }).ToArray()),
         });
     }
     var body = new System.Text.Json.Nodes.JsonArray(bodies.Select(b => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject

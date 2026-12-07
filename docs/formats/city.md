@@ -460,20 +460,32 @@ Level entries (vt+0x5C, called by vt+0x38 FUN_0038D588): classes 9 / 10 / 11 / 2
 vt+0x88(obj, 0, 0xF), inactive), 5 / 6 / 19 / 20 FUN_00390A08 (level vt+0x84, static), 1 / 2 / 15 / 16 FUN_0038D8C0
 (no level object: clears the enabled bit and unfiles the prop, FUN_0038D040; none of their types has an archetype).
 
-**Prop sounds (traced 2026-12-07, not ported).** A prop type's six pointers +0x34..+0x48 lead to 0x20-byte records
-(tag 0x007A8240, fixup FUN_00390780: vtable 0x62CD28; +0x04 → an embedded voice, +0x0C a speed threshold, +0x1C
-fixed up too), and each record's voice is fixed up in place by FUN_0044C388 (vtable 0x632858, tag 0x007AEB30): volume
-+0x24 (1.0), +0x28 (1.0), near +0x54 (10), far +0x58 (40), range² +0x5C (1600), exponent +0x64 (2, used when +0x6D
-is set), the positional-voice layout of audio.md. 2,232 of the 6,858 types on the disc have a voice in the first
-record, 981 in the second, 27 / 36 / 1,296 / 909 in the others; e.g. Atlanta's `a_prop_planter_01x` has
-`Impacts_1:PLANTER_CRASH` stored after its voice (+0x80; that string's link to the voice's sound reference +0x04 /
-+0x1C, which the play FUN_0044B1B0 → FUN_0044A1E8 needs and which are 0 on the disc, is not traced). When a prop
+**Prop sounds (traced 2026-12-07; the activation sound ported).** A prop type's six pointers +0x34..+0x48 lead to
+0x20-byte records (tag 0x007A8240, fixup FUN_00390780: vtable 0x62CD28; +0x04 → an embedded voice, +0x08 volume,
++0x0C a speed threshold, +0x10 / +0x14 near / far, +0x18 exponent, +0x1C → the `bank:sound` name, e.g.
+`Impacts_1:PLANTER_CRASH` for Atlanta's `a_prop_planter_01x`, stored after its voice), and each record's voice is
+fixed up in place by FUN_0044C388 (vtable 0x632858, tag 0x007AEB30; FUN_0044AFC0 clears its sound +0x04, and its
+pending name +0x1C is 0 on the disc; FUN_0044C388 clears +0x6D). The type fixup FUN_003972E0 then runs FUN_003971F8,
+which for every record with a voice and a name calls FUN_00390498 (when the bank registry DAT_0070E588 exists): the
+voice's sound becomes FUN_00449A48(registry, name), the `bank:sound` lookup over the loaded banks' tables (vt+0x2C;
+0 when not loaded, which leaves the voice silent), then FUN_0044BC80(near, far) (near max(near, 0.25) and far, or
+when far < near only far = 8 · near), FUN_0044A638(volume) (clamped to 0..1, kept when within 0.005),
+FUN_0044BCD8(exponent) (used, +0x6D = 1, only when it differs from the voice's +0x64 by more than 0.005, else the
+default exponent DAT_00619348 = 2; on the disc every record matches its voice, so all use 2) and pitch 1. The
+text loader FUN_00396AE8 does the same for a type read from text. The slot-0 names on the disc are all in
+`Impacts_1` / `Impacts_2`, which the sound manager loads at boot (FUN_002064F8 → FUN_00207D40: `Impacts_1`,
+`Impacts_2`), so they resolve; 2,232 of the 6,858 types have a voice in the first record, 981 in the second,
+27 / 36 / 1,296 / 909 in the others (`PROP_<city>` names, e.g. `PROP_A:FOUNTAIN`, sit in slot 3). When a prop
 activates (FUN_00388FB0 → FUN_003887D8) the first record's voice is stopped if playing (vt+0x20), moved to the prop
-(FUN_0044BD40), put in the sound manager's group +0x24, i.e. group 5 `Impacts` (FUN_0044A868), played (vt+0x10), and
-the type's +0x4C is set to 1 (it is 0 for every type on the disc and nothing else sets it). From then on FUN_003889D0
-plays the second record's voice (+0x38) when a contact's relative speed reaches its threshold (+0x0C), only in
-contacts whose two objects are of neither level type 4 nor 8 (the car); the +0x48 path needs +0x4C values 2..4,
-which nothing sets.
+(its matrix +0x24, FUN_0044BD40), put in the sound manager's group +0x24, i.e. group 5 `Impacts` (FUN_0044A868),
+played (vt+0x10), and the type's +0x4C is set to 1 (it is 0 for every type on the disc and nothing else sets it).
+From then on FUN_003889D0 plays the second record's voice (+0x38, when not playing, at the prop; no stop) when a
+contact's relative speed reaches its threshold (+0x0C), only when neither contact body's archetype TypeFlags
+(FUN_004A1B28 / FUN_004A1B60 → phInst +4 → +0x10) is exactly 4 or 8 (props carry 0x402 / 0x2); the +0x48 path
+needs +0x4C values 2..4, which nothing sets. Ported: `PropPhysics.ReadSounds` exports the bound records with the
+archetype (`sounds`), `Props` queues the activation sound (`take_sounds`) and `GameAudio::play_prop` plays it, one
+voice per type, at gain (1 − (d − near) / (far − near))^e × `Impacts.Volume` (0.69) × the SFX option, updated each
+frame from the nearest listener; the second record's sound is not played (W-04).
 
 Collision callbacks (prop instance sub-object at +0x20, vtables 0x62CAE8 class 9 / 0x62C9D8 class 10, and the same
 entries in 0x62C6A8 class 11, 0x62C8C8 class 23, 0x62C7B8 class 24; entries 18 – 20 call FUN_003888C0 / FUN_003889D0

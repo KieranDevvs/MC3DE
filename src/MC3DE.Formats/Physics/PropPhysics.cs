@@ -29,7 +29,20 @@ public sealed record PropShape(int Type, Matrix4x4 Local, BoundGeometry? Geometr
 /// <param name="ActivationScale">The inactive → active threshold scale K (FUN_00388F00, prop vt+0x68): kind 3 reads
 /// the archetype's s16 +0x90 (30), other kinds the constant DAT_006160A4 (30). FUN_004DF520 activates the prop when the
 /// summed contact impulse of a pair exceeds K · √mass (archetype vt+0x24 = +0x1C).</param>
-public sealed record PropArchetype(string Name, int Kind, float Mass, Vector3 Inertia, Vector3 Offset, IReadOnlyList<PropShape> Shapes, bool StaysPut = false, float GravityScale = 1f, float? ContactElasticity = null, int ActivationScale = PropPhysics.DefaultActivationScale);
+public sealed record PropArchetype(string Name, int Kind, float Mass, Vector3 Inertia, Vector3 Offset, IReadOnlyList<PropShape> Shapes, bool StaysPut = false, float GravityScale = 1f, float? ContactElasticity = null, int ActivationScale = PropPhysics.DefaultActivationScale, IReadOnlyList<PropSound>? Sounds = null);
+
+/// <summary>
+/// One of a prop type's six sound records (type +0x34 + 4 · Slot, tag 0x7A8240, city.md "Prop sounds") whose voice
+/// FUN_00390498 binds after the fixup (a voice +0x04 and a name +0x1C): the voice's sound is the loaded bank sound
+/// `Name` (FUN_00449A48 over DAT_0070E588), its settings the record's as that function applies them to the voice.
+/// </summary>
+/// <param name="Threshold">Record +0x0C, the contact speed the slot-1 sound needs (FUN_003889D0).</param>
+/// <param name="Volume">FUN_0044A638(record +0x08): clamped to 0..1, unless within 0.005 of the voice's +0x24.</param>
+/// <param name="Near">FUN_0044BC80(record +0x10, +0x14): near max(+0x10, 0.25) and far +0x14, or, when far &lt; near,
+/// the voice's own near +0x54 and far 8 · +0x10.</param>
+/// <param name="Exponent">FUN_0044BCD8(record +0x18): the record's exponent when it differs from the voice's +0x64 by
+/// more than 0.005 (voice +0x6D set), else DAT_00619348 = 2 (FUN_0044C388 clears +0x6D).</param>
+public sealed record PropSound(int Slot, string Name, float Volume, float Threshold, float Near, float Far, float Exponent);
 
 /// <summary>A placed library instance with a physics archetype.</summary>
 /// <param name="Index">Position in its class list; with the class, the key of the city scene's render instance
@@ -76,7 +89,33 @@ public static class PropPhysics
         bool staysPut = kind == 3 && a + 0x94 <= data.Length && BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(a + 0x92)) == 1;
         float? elasticity = kind == 3 && a + 0x98 <= data.Length && F(data, a + 0x94) >= 0 ? F(data, a + 0x94) : null;
         int activation = kind == 3 && a + 0x92 <= data.Length ? BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(a + 0x90)) : DefaultActivationScale;
-        return new PropArchetype(name, kind, F(data, a + 0x1C), V3(data, a + 0x24), data[bound + 7] != 0 ? V3(data, bound + 0x2C) : Vector3.Zero, shapes, staysPut, F(data, a + 0x3C), elasticity, activation);
+        return new PropArchetype(name, kind, F(data, a + 0x1C), V3(data, a + 0x24), data[bound + 7] != 0 ? V3(data, bound + 0x2C) : Vector3.Zero, shapes, staysPut, F(data, a + 0x3C), elasticity, activation, ReadSounds(data, type, Reb));
+    }
+
+    /// <summary>The type's sound records that FUN_00390498 binds (a voice and a name), as <see cref="PropSound"/>.</summary>
+    public static IReadOnlyList<PropSound> ReadSounds(byte[] data, int type, Func<uint, int> Reb)
+    {
+        var list = new List<PropSound>();
+        for (int slot = 0; slot < 6; slot++)
+        {
+            uint p = U32(data, type + 0x34 + 4 * slot);
+            if (p == 0) continue;
+            int r = Reb(p);
+            if (r < 0x80 || r + 0x20 > data.Length) continue;
+            uint vp = U32(data, r + 4), np = U32(data, r + 0x1C);
+            if (vp == 0 || np == 0) continue;
+            int v = Reb(vp), n = Reb(np);
+            if (v < 0x80 || v + 0x74 > data.Length || n < 0x80 || n >= data.Length) continue;
+            string name = System.Text.Encoding.ASCII.GetString(data, n, Array.IndexOf(data, (byte)0, n) - n);
+            float near = F(data, r + 0x10), far = F(data, r + 0x14);
+            (near, far) = far < near ? (F(data, v + 0x54), near * 8f) : (MathF.Max(near, 0.25f), far);
+            float volume = F(data, r + 8), current = F(data, v + 0x24);
+            volume = MathF.Abs(volume - current) >= 0.005f ? Math.Clamp(volume, 0f, 1f) : current;
+            float exponent = F(data, r + 0x18);
+            exponent = MathF.Abs(exponent - F(data, v + 0x64)) > 0.005f ? exponent : 2f;
+            list.Add(new PropSound(slot, name, volume, F(data, r + 0x0C), near, far, exponent));
+        }
+        return list;
     }
 
     private static void AddShapes(byte[] data, int bound, Matrix4x4 local, Func<uint, int> Reb, List<PropShape> shapes, int depth)

@@ -55,6 +55,34 @@ struct Archetype {
     #[serde(default = "thirty")]
     activation: f32,
     shapes: Vec<Shape>,
+    /// The type's bound sound records (city.md "Prop sounds"; `PropPhysics.ReadSounds`).
+    #[serde(default)]
+    sounds: Vec<SoundDef>,
+}
+
+/// A prop type's sound record as FUN_00390498 binds it to the record's voice (bank sound `name`, settings applied).
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct SoundDef {
+    /// The record's slot (type +0x34 + 4 · slot).
+    pub slot: u8,
+    /// `bank:sound`.
+    pub name: String,
+    pub volume: f32,
+    /// Record +0x0C: the slot-1 sound's contact speed.
+    #[allow(dead_code)]
+    pub threshold: f32,
+    pub near: f32,
+    pub far: f32,
+    pub exponent: f32,
+}
+
+/// A prop's activation sound to play (FUN_003887D8): the type's slot-0 voice at the prop's matrix position.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SoundEvent {
+    /// The prop type (its archetype index): each type has one voice, so a new play stops the type's last one.
+    pub ty: usize,
+    pub def: SoundDef,
+    pub position: Vec3,
 }
 
 fn one() -> f32 {
@@ -106,6 +134,10 @@ struct Body {
     stays: bool,
     /// K · √mass, the pair impulse (N·s) that activates it.
     threshold: f32,
+    /// The archetype (prop type) index.
+    ty: usize,
+    /// The type's slot-0 sound, played when it activates.
+    sound: Option<SoundDef>,
 }
 
 /// The awake dynamic bodies' poses and velocities before a step, to run it again after an activation.
@@ -139,6 +171,8 @@ impl Saved {
 
 pub struct Props {
     bodies: Vec<Body>,
+    /// Activation sounds since the caller last took them (`take_sounds`).
+    sounds: Vec<SoundEvent>,
     /// The city scene's instance transforms as loaded.
     rest: Vec<Mat4>,
 }
@@ -288,9 +322,11 @@ impl Props {
                 // FUN_00390A08 → level vt+0x84 FUN_004E3918, state 0), which FUN_004EB558 never activates.
                 stays: arch.fixed || matches!(b.class, 5 | 19 | 20) || b.stays,
                 threshold: arch.activation * arch.mass.max(0.0).sqrt(),
+                ty: b.archetype,
+                sound: arch.sounds.iter().find(|s| s.slot == 0).cloned(),
             });
         }
-        Props { bodies, rest: city.instances.iter().map(|i| i.transform).collect() }
+        Props { bodies, sounds: Vec::new(), rest: city.instances.iter().map(|i| i.transform).collect() }
     }
 
     /// Removes the bodies (and their colliders) from `world`.
@@ -335,6 +371,11 @@ impl Props {
             log::debug!("prop {:?} activated: pair impulse {j:.0} > {:.0} N·s", b.handle, b.threshold);
             b.moved = true;
             any = true;
+            // FUN_00388FB0 → FUN_003887D8: the type's first sound record's voice plays at the prop (its matrix +0x24,
+            // the placement still), in the sound manager's group +0x24 (5, `Impacts`).
+            if let Some(def) = &b.sound {
+                self.sounds.push(SoundEvent { ty: b.ty, def: def.clone(), position: body.translation() });
+            }
             let colliders: Vec<ColliderHandle> = body.colliders().to_vec();
             if let Some(body) = world.physics.bodies.get_mut(b.handle) {
                 body.set_body_type(RigidBodyType::Dynamic, true);
@@ -347,6 +388,11 @@ impl Props {
             }
         }
         any
+    }
+
+    /// The activation sounds since the last call.
+    pub fn take_sounds(&mut self) -> Vec<SoundEvent> {
+        std::mem::take(&mut self.sounds)
     }
 
     /// The city's instance transforms with every prop that has moved at its body's pose, or None while none has.
@@ -516,5 +562,30 @@ mod tests {
         }
         assert!(props.moved(&world).is_empty());
         assert!(world.physics.bodies[ball].linvel().x < 5.0, "the ball is stopped by it");
+    }
+
+    #[test]
+    fn an_activated_prop_plays_its_first_sound_at_its_placement() {
+        let mut world = World::flat();
+        let sound = |slot| serde_json::json!({"slot":slot,"name":"Impacts_1:PLANTER_CRASH","volume":1.0,"threshold":2.0,"near":10.0,"far":40.0,"exponent":2.0});
+        let json = serde_json::json!({"archetypes":[{"name":"a_prop_planter_01x","kind":1,"mass":50,"inertia":[18.7,4.08,18.7],
+            "shapes":[{"type":1,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0.5,0,1],"radius":0.35,"length":0.3}],
+            "sounds":[sound(1), sound(0)]}],
+            "bodies":[{"archetype":0,"class":9,"index":3,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,10,0,0,1]}]});
+        let mut props = Props::from_json(json, &mut world, &Scene::default()).unwrap();
+        let ball = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(Vec3::new(8.0, 0.5, 0.0)).linvel(Vec3::new(10.0, 0.0, 0.0)));
+        world.physics.insert_collider(ColliderBuilder::ball(0.5).mass(1000.0), Some(ball));
+        let mut activated = false;
+        for _ in 0..30 {
+            world.physics.step();
+            activated |= props.activate(&mut world);
+        }
+        assert!(activated);
+        let sounds = props.take_sounds();
+        assert_eq!(sounds.len(), 1, "one play per activation");
+        assert_eq!(sounds[0].def.slot, 0);
+        assert_eq!(sounds[0].ty, 0);
+        assert_eq!(sounds[0].position, Vec3::new(10.0, 0.0, 0.0));
+        assert!(props.take_sounds().is_empty());
     }
 }
