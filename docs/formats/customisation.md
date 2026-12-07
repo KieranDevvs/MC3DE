@@ -268,3 +268,35 @@ So the paint is a reflection map of a base sprite plus reflected city lights, re
 renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `m_startPos%d`) is the next step
 (R-11, GU-12).
 
+## Opponent configs (FUN_003D6E88 → FUN_003D7760) and presets
+
+- **Default first:** the `.rac` opponent parser FUN_003D6E88 gives each `Opponent` a default carcfg (0x3D701C:
+  FUN_004ADBC0, TypeName from `CarType` through FUN_004AF7B0). `ModValue` sets its upgrade blend +0xDD
+  (FUN_004ADD20).
+- **Then the file:** unless the race type (+0x10) is 1 find_hook, 2 hookman_cruise or 3 follow, it calls
+  FUN_003D7760. For each racer (0x90 bytes at race +0x2C) that function loads a carcfg onto the object with
+  FUN_004AFE60(cfg, name), which reads `tune/vehicle/customdata/<name>.carcfg` (FUN_004AFEC0) and is non-zero when
+  the file loads. The name is chosen in this order:
+  1. When the session's racer setup has a name (DAT_00619B10 +0x274 + i·0x2C: flag +0x278, name +0x279, FUN_004BE900
+     / FUN_004BE8D0), that name (for a competitor, +9).
+  2. Otherwise `"%s/%02d_%s"`: the race's tune name after its last `\`, the racer's number from 1, and the
+     TypeName.
+  3. Otherwise the TypeName alone, `<vp>.carcfg`.
+
+  A failed load keeps the default. For competitors with a setup name, FUN_004ADD20 then applies the setup's byte
+  +0x29C. The shipped carcfgs all sit directly in `customdata` (1,086 files), so step 2 never matches. Every opponent
+  whose car has a stock `<vp>.carcfg` (50 cars, the cop Impalas included) drives with that file's paint, plate,
+  vinyl, wheels and part kits; +0xDD is not a file field, so `ModValue` survives the load.
+- **Presets `<vp>_<n>`:** they are named only through racer setup +0x279. FUN_004CD2B0 copies a race-setup
+  record into the session:
+  - +0x26 holds the racer count, capped at 5 in mode 2; +0x34 holds 8 entries of 3 bytes (car index, preset, …).
+  - For each used entry it sets the car (+0x274, FUN_004BE7F0) and the name FUN_004C9F30 builds:
+    `"%s_%d"`(vehicle list name, preset + 1), or `"%s"` of a saved custom car for a negative index (FUN_004C9E78).
+  - FUN_004BE850 stores the entry's third byte at +0x29C, and FUN_004BE8E8 sets the flag +0x278.
+  - FUN_004ACDA8 copies the entries between records.
+  
+  The records belong to the custom / arcade race setup (G-06); the `_dub` and `hookman_*` configs' users are not
+  traced.
+- **Engine:** the opponent spawn loads `<vp>.carcfg` outside race types 1..3 and applies it as the player's
+  (`apply_car_paint`, `WheelSettings::from_carcfg`, the light kits), else `WheelSettings::opponent_default`.
+

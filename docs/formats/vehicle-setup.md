@@ -247,7 +247,8 @@ matrix (+0x10 / +0x28); the anti-roll torque reads the wheel tunes. So it has no
 
 Ported for the player (`carsim::carcfg::WheelSettings`, applied by `CarSim::new` with the port's wheel mounts as the
 bones): radius, width, offset, the COM drop and the hull bottom (`carcfg::adjust_hull`); likewise for the `.rac`
-opponents with their default carcfg (0x3D701C: a new FUN_004ADBC0 carcfg, FUN_004AD620's wheel block: RimSize 16 / 16,
+opponents with their carcfg: the stock `<vp>.carcfg` in most race types (customisation.md "Opponent configs"), else the
+default one (0x3D701C: a new FUN_004ADBC0 carcfg, FUN_004AD620's wheel block: RimSize 16 / 16,
 TireProfile 0xFF / 0xFF, TireWidth and RideHeight 0; FUN_004ADA88 clears the upgrade states; FUN_004AF7B0 sets only
 the TypeName `%s` from the vehicle list; `WheelSettings::opponent_default`).
 

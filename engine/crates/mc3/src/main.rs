@@ -1260,26 +1260,42 @@ impl Game {
                 for o in &r.opponents {
                     let vp = o.car.to_ascii_lowercase();
                     let glb = std::path::Path::new(car_path).with_file_name(format!("{vp}.glb"));
-                    let Ok(scene) = Scene::load(&glb) else {
+                    let Ok(mut scene) = Scene::load(&glb) else {
                         log::warn!("opponent {vp}: no model at {}", glb.display());
                         continue;
                     };
                     let heading = (-o.direction.x).atan2(-o.direction.z);
                     let start = mc3_assets::reset::ResetPoint { position: o.position, heading, name: String::new() };
                     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
-                    // The opponent's carcfg is a default one (0x3D701C, `WheelSettings::opponent_default`).
+                    // The opponent's carcfg (customisation.md "Opponent configs"): a default one (0x3D701C), then,
+                    // for every race type but 1..3 (find_hook, hookman_cruise, follow), FUN_003D7760 loads
+                    // `<race>/<NN>_<vp>.carcfg` (no shipped file has that form) or else the stock `<vp>.carcfg` onto it
+                    // (FUN_004AFE60). Without a file the default stays (`WheelSettings::opponent_default`).
+                    let loads = !matches!(r.race_type.to_ascii_lowercase().as_str(), "find_hook" | "hookman_cruise" | "follow");
+                    let cfg = loads.then(|| Tune::load(tune_root.join("vehicle").join("customdata").join(format!("{vp}.carcfg"))).ok()).flatten();
+                    let wheels = cfg.as_ref().map_or_else(carsim::carcfg::WheelSettings::opponent_default, carsim::carcfg::WheelSettings::from_carcfg);
+                    if let Some(cfg) = &cfg {
+                        // Its paint job, plate and vinyl, as the player's (apply_car_paint).
+                        let choice = mc3_assets::vinyl::CarVinyl::from_carcfg(cfg);
+                        let assets = tune_root.parent().unwrap_or(&tune_root);
+                        if let Err(e) = apply_car_paint(&mut scene, assets, Some(cfg), Some(&choice).filter(|c| c.index > 0)) {
+                            log::warn!("opponent {vp} paint: {e:#}");
+                        }
+                    }
                     let tune = car_tune_upgraded(&audio_root, &vp, o.upgrade).map(|mut t| {
-                        t.carcfg_wheels = Some(carsim::carcfg::WheelSettings::opponent_default());
+                        t.carcfg_wheels = Some(wheels.clone());
                         t
                     });
                     match spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, scene.spawn_shift, 0, Some(&start)) {
                         Ok((x, y, z, h, up)) => match Car::new(&mut world, &scene, Vec3::new(x, y, z), h, up, tune) {
                             Ok(mut c) => {
                                 log::info!("opponent {vp} at ({x:.0}, {y:.1}, {z:.0})");
-                                // The export sized the tyres for the stock `<vp>.carcfg`; the game draws the default
-                                // carcfg's (`WheelSettings::opponent_default`).
-                                if let Ok(stock) = Tune::load(tune_root.join("vehicle").join("customdata").join(format!("{vp}.carcfg"))) {
-                                    c.rescale_wheels(&carsim::carcfg::WheelSettings::from_carcfg(&stock), &carsim::carcfg::WheelSettings::opponent_default());
+                                // The export sized the tyres for the stock `<vp>.carcfg`; with the default carcfg the
+                                // game draws the default's sizes.
+                                if cfg.is_none() {
+                                    if let Ok(stock) = Tune::load(tune_root.join("vehicle").join("customdata").join(format!("{vp}.carcfg"))) {
+                                        c.rescale_wheels(&carsim::carcfg::WheelSettings::from_carcfg(&stock), &wheels);
+                                    }
                                 }
                                 let mut progress = race::RaceProgress::new(r);
                                 progress.wide = true;
@@ -1295,7 +1311,9 @@ impl Game {
                                 if route.is_none() && !cop {
                                     log::warn!("opponent {vp}: no route; heading for the checkpoints");
                                 }
-                                let lights = glow::CarLights::new(&scene.exhaust, glow::Kits::default());
+                                // The light groups with its carcfg's part kits (0 with the default carcfg).
+                                let kit = |k: &str| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32);
+                                let lights = glow::CarLights::new(&scene.exhaust, glow::Kits { front: kit("FrontBumperIdx"), rear: kit("RearBumperIdx"), brush: kit("BrushGuardIdx"), tail: kit("TaillightGeomIdx") });
                                 let head_color = glow::headlight_color(
                                     Tune::load(tune_dir.join("vehicle").join("customdata").join(&vp).join("default.mccarcustom")).ok().is_some_and(|c| c.f32("m_hasXenonHeadlights", 0.0) != 0.0),
                                 );

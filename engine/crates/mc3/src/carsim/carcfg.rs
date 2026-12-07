@@ -65,7 +65,8 @@ impl WheelSettings {
         s
     }
 
-    /// The carcfg a `.rac` opponent gets (0x3D701C: a new 0x104-byte carcfg, constructor FUN_004ADBC0 with the wheel
+    /// The carcfg a `.rac` opponent starts with, and keeps in race types 1..3 or without a `<vp>.carcfg` (customisation.md
+    /// "Opponent configs"; 0x3D701C: a new 0x104-byte carcfg, constructor FUN_004ADBC0 with the wheel
     /// block FUN_004AD620 and the upgrade states FUN_004ADA88, then FUN_004AF7B0 writes only its TypeName): RimSize 16 on
     /// both axles, TireProfile −1 (0xFF), TireWidth 0, RideHeight 0, no hydraulics or air suspension.
     pub fn opponent_default() -> WheelSettings {

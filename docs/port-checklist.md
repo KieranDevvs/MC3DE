@@ -618,10 +618,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       tracked); the AI driver (FUN_00417300 / FUN_00417C10), corner speed (FUN_00404778), curve (FUN_00418870),
       the AI checkpoint tests (wide flag), distance remaining (FUN_003F5870) and the rubber band (FUN_003DC158 lead,
       FUN_003FA988 throttle cap from the `.rac` `ThrottleLimit` / `RubberBand`) are ported (opponent-ai.md).
-      An opponent's carcfg is a default-constructed one (0x3D701C: FUN_004ADBC0, then FUN_004AF7B0 writes only its
+      An opponent's carcfg starts default-constructed (0x3D701C: FUN_004ADBC0, then FUN_004AF7B0 writes only its
       TypeName; RimSize 16, TireProfile −1 → the profile nearest the model's wheel, TireWidth 0, RideHeight 0, no
-      upgrades), applied to the simulation (`WheelSettings::opponent_default`: tyre size, COM drop, hull bottom) and to their
-      drawn tyres and rims (`Car::rescale_wheels`, from the export's stock-carcfg sizing). No brakes are drawn on opponents, as in the game:
+      upgrades). Corrected 2026-12-07 (customisation.md "Opponent configs"): for every race type but find_hook,
+      hookman_cruise and follow, FUN_003D7760 then loads the stock `<vp>.carcfg` onto it, so most opponents drive their
+      stock wheels, paint, plate, vinyl and part kits (ported); the default (`WheelSettings::opponent_default`, with
+      `Car::rescale_wheels` from the export's stock-carcfg sizing) stays only in those three types or for a car without
+      a `.carcfg`. No brakes are drawn on opponents, as in the game:
       FUN_00304278 draws model +0xD0 only for the viewing local player's car (F-18).
       The route walk, route planner (intersections, linking roads lane by lane, shortcuts) and the route behaviour's
       waypoint window are ported (`ai_route.rs`). The navigator's spline plan (FUN_005B55F8 and its corridor tests and
@@ -685,7 +688,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       always kept (the drop when DAT_00619B10 +0x14 = 0 is not applied: the session field is 1 at the front end, observed
       live; its writer is not found, re-homed to G-06 with the race setup); a held racer runs the pre-race hold (FUN_003FA660: wiggle, revs from `prerace.data`, launch, stop; ported 2026-12-07, `prerace.rs`, with the launch's career test taken as passed like the `SST` unlock), its pre-race path behaviour (+0x184, when path +0x14 ≠ 0) never applies (no shipped `PreRacePath`), and the wiggle's hydraulics bounce (driver +0x11D → FUN_00417218 on car +0x18C, the hydraulics object the AI
       setup also builds at 0x416660) is re-homed to V-05; a held cop runs the same hold in its states 0 / 1 (the cop path's vt+0x18 FUN_004112F8; its reset FUN_004111B0 runs FUN_003F9E78 and then FUN_003FA048 again; ported 2026-12-07), in states 3 / 8 it drives its behaviour's goal (FUN_003FA988 runs the path frame; FUN_004031D0 copies the goal and scales the transmission tune's `High` by the goal's +0xE4 / +0xE8; no pursuit step, avoidance or corner speed; ported 2026-12-07, `CopAi::held_step`); state 9 needs a `PreRacePath` (none shipped); a finished racer keeps driving (FUN_00402248 has no finish test and the lap handler's race vt+0x70 changes no AI state, ported 2026-12-07; past its route's end it brakes, the route-less fallback below); the `ModValue`
-      tune blend is ported (the default carcfg has no paint or parts; preset carcfgs re-homed to C-06); the slipstream turbo use is ported (the nitro never fires in this
+      tune blend is ported (the stock carcfg the opponent loads keeps it: +0xDD is not a file field; preset carcfgs re-homed to C-06); the slipstream turbo use is ported (the nitro never fires in this
       build, opponent-ai.md "Boosts"), the forced modes are the pre-race hold above, and the collision slide (driver
       vt+0x14 FUN_00416EB8: only a side hit from the player's car ahead, type flag 8) is ported 2026-12-07.
 - [x] GU-52 Ability gauge timing (`mc3::ability`, X-10; closed 2026-12-07): the update runs once per rendered frame
@@ -1653,7 +1656,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       lights (beacons by bone-name colour, flashing high-beam halves and flashers; HEADLIGHTS toggles them on a cop
       car; the AI cops switch them on in pursuit states 6 / 7 through FUN_00412310, ported 2026-12-06 with GU-63). The traffic cars' lamps are ported (traffic.md "Lamps": headlight tints,
       tail / brake, lane-change indicators, beacons; the `va_` models' bone tags exported). The opponents' part kits
-      are 0, as their default carcfg zeroes +0x1C..+0x2E (FUN_004AD6B8 / FUN_004AD688; GU-54). The traffic lamps' occluder gate is ported (occlusion.md). Open: the traffic lamps'
+      come from the `.carcfg` they load (corrected 2026-12-07; 0 with the default carcfg, FUN_004AD6B8 / FUN_004AD688; GU-54). The traffic lamps' occluder gate is ported (occlusion.md). Open: the traffic lamps'
       hazards (the `…Ambient` values) and headlight cones (no cone flag is set by these emitters);
       interim: the reverse level follows the transmission's reverse gear (the vehicle +0x14 → +0x14 = 0 test, its
       object not identified); the car skeleton is decoded, F-15)
@@ -2024,9 +2027,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       window tint, license plate, interior, hydraulics, audio systems (DUB)
 - [ ] C-04 Performance upgrades and tuning
 - [ ] C-05 Applying customisation to rendering and physics; saving per-car configs
-- [ ] C-06 Preset configs (`.carcfg _1.._20`, `_dub`) for arcade/AI cars
-      (from GU-54: the shipped `.rac` opponents use a default-constructed carcfg, ported; any preset carcfgs for AI
-      cars, with their paint and parts, belong here)
+- [ ] C-06 Preset configs (`.carcfg _1.._20`, `_dub`) for arcade/AI cars (partial 2026-12-07, customisation.md
+      "Opponent configs"): the `.rac` opponents load their stock `<vp>.carcfg` (FUN_003D7760, ported with paint, plate,
+      vinyl, wheels and part kits). The numbered presets are named only by race-setup records (8 racers × (car, preset,
+      …) at record +0x34; FUN_004CD2B0 → FUN_004C9F30 `"%s_%d"`(car, preset + 1) → racer setup +0x279), which the
+      custom / arcade race setup fills. Open: applying them waits on that setup (G-06); the `_dub` / `hookman_*` names'
+      users are not traced)
 
 ## 13. Front end, UI and HUD (`U`)
 
