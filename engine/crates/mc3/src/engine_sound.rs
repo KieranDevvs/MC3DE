@@ -716,6 +716,16 @@ pub struct VehicleEngineSound {
     /// vehAudio +0x58 turbo (FUN_002EB580), created when its object has samples; +0x1C its smoothed input.
     pub turbo: Option<EngineVoiceSet>,
     turbo_x: f32,
+    /// vehAudio +0x10 (FUN_002CF530's second argument): set for an AI car (0x416974) and a network game's remote
+    /// player. It holds the engine and exhaust gains at 1 (FUN_002D0838 / FUN_002D0B20 return 1 before the shift
+    /// states and the load), drops the two-wheeler pitch boost (FUN_002D06A0) and, with `hold`, sets the RPM +0x20 to 1.
+    pub ai: bool,
+    /// DAT_0061624C: set by FUN_002D0170 while an opponent is held before its start (on from FUN_004031D0, off from
+    /// FUN_00403450).
+    pub hold: bool,
+    /// vehAudio +0x11: +0x10, or several local players (4 in a network game; 0x50C784..0x50C7A0); no turbo duck then
+    /// (the setup sets +0x13 only with +0x11 clear, 0x2CFF38).
+    pub no_duck: bool,
 }
 
 impl VehicleEngineSound {
@@ -739,6 +749,9 @@ impl VehicleEngineSound {
             rng: Lcg::default(),
             turbo,
             turbo_x: 0.0,
+            ai: false,
+            hold: false,
+            no_duck: false,
         }
     }
 
@@ -765,7 +778,7 @@ impl VehicleEngineSound {
             2 => drive.opt_rpm,
             _ => drive.max_rpm,
         };
-        if drive.wheelie {
+        if drive.wheelie && !self.ai {
             self.engine_rpm *= p.wheelie_pitch_boost;
         }
         ((self.engine_rpm - lo) / (hi - lo)).clamp(0.0, 1.0)
@@ -775,6 +788,9 @@ impl VehicleEngineSound {
     fn engine_gain(&mut self, drive: &DriveState, dt: f32) -> f32 {
         let p = self.params().clone();
         Self::approach(&mut self.throttle, drive.throttle, p.throttle_approach, dt);
+        if self.ai {
+            return 1.0;
+        }
         let gear = drive.gear;
         if gear != self.last_gear && self.last_gear >= 2 && gear != 1 {
             self.shift_state = if self.last_gear < gear { 1 } else { 2 };
@@ -823,6 +839,9 @@ impl VehicleEngineSound {
     /// FUN_002d0b20: exhaust gain from engine load.
     fn exhaust_gain(&self, drive: &DriveState) -> f32 {
         let p = self.params();
+        if self.ai {
+            return 1.0;
+        }
         if self.engine_rpm < drive.idle_rpm + p.exhaust_idle_cutoff {
             return p.engine_max_gain;
         }
@@ -837,7 +856,7 @@ impl VehicleEngineSound {
 
     /// FUN_002d0cf8 for the Engine/Exhaust pair (turbo, backfire, wind etc. are separate components).
     pub fn update(&mut self, drive: &DriveState, dt: f32) {
-        self.engine_rpm = drive.rpm;
+        self.engine_rpm = if self.ai && self.hold { 1.0 } else { drive.rpm };
         let target = self.target(drive);
         let rate = self.params().normalized_rpm_approach;
         Self::approach(&mut self.x, target, rate, dt);
@@ -878,7 +897,7 @@ impl VehicleEngineSound {
             turbo.update(drive, &mut rng, dt);
             // FUN_002D0C98: 1 − level · smoothed throttle · TurboAttenuationPct, where the level (FUN_0056EE88 =
             // set +0x10) is the summed volume of its playing samples (FUN_0056ED58: those above 0.005).
-            if self.audio.kind == 5 {
+            if self.audio.kind == 5 && !self.no_duck {
                 let level: f32 = turbo.mix.iter().map(|m| m.volume).filter(|&v| 0.005 < v).sum();
                 duck = 1.0 - level * self.throttle * p.turbo_attenuation_pct;
             }
@@ -988,6 +1007,33 @@ mod tests {
             v.update(&d, GAME_DT);
         }
         assert_eq!(v.shift_state, 3);
+    }
+
+    #[test]
+    fn ai_cars_keep_unit_gains_through_a_shift() {
+        let level = VehicleAudioLevel {
+            engine: engine(),
+            exhaust: engine(),
+            params: VehicleAudioParams {
+                exhaust_mix_boost: 0.15, exhaust_mix_boost_one: 0.9, engine_vol_default: 0.7, engine_max_gain: 0.93,
+                engine_post_up_shift_max_gain: 0.85, engine_post_down_shift_max_gain: 0.93, turbo_approach_rate: 0.65,
+                rev_time_min: 0.4, rev_time_max: 1.0, ideal_rpm_blend: 0.095, shift_mix_duration: 0.1,
+                post_up_shift_mix_duration: 0.8, post_down_shift_mix_duration: 0.8, exhaust_idle_cutoff: 1000.0,
+                throttle_approach: 2.0, normalized_rpm_approach: 15.0, turbo_attenuation_pct: 0.92, turbo_vol_default: 0.4,
+                turbo_max_gain: 0.9, wheelie_pitch_boost: 1.75, idle_rpm_mode: 0, max_rpm_mode: 0, last_gear_rpm_mode: 1,
+            },
+        };
+        let mut v = VehicleEngineSound::new(VehicleAudio { single_level: true, rev_curve: None, levels: vec![level], wheels: Vec::new(), impact: None, wind: None, backfires: Vec::new(), gearshifts: Vec::new(), turbos: Vec::new(), kind: 0, horn: None, siren: None, suspension: Vec::new() }, 0);
+        v.ai = true;
+        let mut d = drive();
+        v.update(&d, GAME_DT);
+        d.gear = 3;
+        v.update(&d, GAME_DT);
+        assert_eq!((v.engine_gain, v.exhaust_gain, v.shift_state), (1.0, 1.0, 0));
+        // Held before its start, the RPM input is 1.
+        v.hold = true;
+        v.update(&d, GAME_DT);
+        assert_eq!(v.engine_rpm, 1.0);
     }
 
     #[test]

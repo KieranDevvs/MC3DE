@@ -1338,6 +1338,8 @@ pub struct GameAudio {
     mix_events: Vec<crate::audio_mix::MixEvent>,
     /// The mix groups' last applied (volume, pitch).
     mix_state: [(f32, f32); 14],
+    /// DAT_0061624C, the opponents' pre-race hold (`set_pre_race`).
+    pre_race: bool,
     /// The opponents' car sounds (Opponent Car group), by opponent.
     opponent_engines: Vec<OpponentSound>,
 }
@@ -1817,13 +1819,14 @@ impl GameAudio {
             })
             .collect();
         let car = CarAudio::load(&mut banks, root, car);
-        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], opponent_engines: Vec::new() }
+        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], pre_race: false, opponent_engines: Vec::new() }
     }
 
     /// The exhaust flame timer this frame's spawn loop starts from (FUN_002ED808 +0x78), for the flame particles.
     /// FUN_002D0170(x, on): `PreRace` (event 3) starts (FUN_00206880, unless already in state 0 / 1) while an opponent
     /// is held before its start (FUN_004031D0) and stops (FUN_002068D8, from state 0) once it races (FUN_00403450).
     pub fn set_pre_race(&mut self, on: bool) {
+        self.pre_race = on;
         if let Some(e) = self.mix_events.get_mut(3) {
             if on { e.start() } else { e.stop() }
         }
@@ -2007,6 +2010,9 @@ impl GameAudio {
         });
         let engine = loaded.map(|(mut e, _)| {
             e.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
+            // FUN_002CF530(…, 1, 1, 0) from the AI setup (0x416974): +0x10 and +0x11 set.
+            e.model.ai = true;
+            e.model.no_duck = true;
             e
         });
         self.opponent_engines.push(OpponentSound { engine, tyres, collisions, siren, step_accum: 0.0, pending: Vec::new() });
@@ -2018,6 +2024,7 @@ impl GameAudio {
         for (o, st) in self.opponent_engines.iter_mut().zip(states) {
             PLAY_PAN.with(|c| c.set(play_pan_degrees(st.listener_pan)));
             if let Some(e) = &mut o.engine {
+                e.model.hold = self.pre_race;
                 e.update(&self.audio, st.speed, st.throttle, st.listener_distance, dt, st.drive);
             }
             // The siren as the player's (FUN_00209C20): off stops it, on starts it when stopped, distance attenuated.
@@ -2087,6 +2094,13 @@ impl GameAudio {
             }
             let root = self.banks.root.clone();
             self.local_cars = cars.iter().map(|(vp, _)| CarAudio::load(&mut self.banks, &root, Some(vp))).collect();
+        }
+        // vehAudio +0x11 for every local player's car once there are several (0x50C79C: players ≥ 2).
+        let several = !cars.is_empty();
+        for c in std::iter::once(&mut self.car).chain(self.local_cars.iter_mut()) {
+            if let Some(e) = &mut c.engine {
+                e.model.no_duck = several;
+            }
         }
         for (c, (_, st)) in self.local_cars.iter_mut().zip(cars) {
             PLAY_PAN.with(|p| p.set(play_pan_degrees(st.listener_pan)));

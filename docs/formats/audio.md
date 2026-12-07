@@ -391,7 +391,7 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
     flame timer +0x78 is ≤ 0: meter = 0, timer = 1 and vehAudio +0x16 = 1. While the timer is non-zero each exhaust
     outlet draws a flame and takes 9·dt off it. One rand() for the smoke puff precedes the draw every frame.
   - FUN_002D0FE0 (gated by DAT_0061623D = 1) passes FUN_00308B28 the throttle (sim +0x70), vehAudio +0x20 (engine
-    RPM, FUN_002628F8; 1.0 only when +0x10 and DAT_0061624C, which is 0), the +0x16 flag (then cleared) and
+    RPM, FUN_002628F8; 1.0 only when +0x10 and DAT_0061624C, the pre-race hold flag), the +0x16 flag (then cleared) and
     FUN_002D1830 (+0x13 set and the smoothed throttle +0x3C > DAT_00616240 = 1.0: never). With the flag it sets the
     pop voice to `UpshiftSoundName` at `UpshiftVolumeRatio` · `UpshiftVolumeBase` and plays it. Below
     `BackfireThrottle` and above `BackfireTriggerRPM` it starts `BackfireSoundName` on +0x10 when that voice is
@@ -550,6 +550,12 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   x1)), b = (y2 − y0)/(x2 − x0) − a(x2 + x0), c = y0 − a·x0² − b·x0, ending at x2; evaluation (FUN_00204C60) takes the
   first piece ending at or after x and, past the last, clamps x to its end and flags the curve finished; no pieces →
   1.0.
+- **AI cars' vehAudio** (traced 2026-12-07): the AI setup (0x416940) calls FUN_002CF530(obj, 1, 1, 0), so +0x10 and
+  +0x11 are set (a player's: +0x10 only for a network game's remote player; +0x11 with it or with several local players,
+  four in a network game, 0x50C744..0x50C7A0). +0x10 makes FUN_002D0CF8 write the RPM +0x20 = 1.0 while DAT_0061624C
+  (the pre-race hold) is set, FUN_002D06A0 skip the two-wheeler pitch boost, FUN_002D0B20 (exhaust gain +0x38) return
+  1.0, and FUN_002D0838 (engine gain +0x34) return 1.0 after the throttle smoothing (no gear-shift states); +0x11 keeps
+  the setup from setting the turbo duck +0x13 (0x2CFF38). Ported (`VehicleEngineSound::ai` / `hold` / `no_duck`).
 - **Which group a sound plays in:** the setup passes the group object: the vehicle audio setup FUN_002CFB40 gets
   manager +0x18 (2 `Player Car`) for every player's car (ported per local player as `CarAudio`), each local split-screen player's included (0x50C7E0: +0x1C only
   for a network game's remote player, FUN_004B7218 with its id ≠ the local id) and +0x1C (3 `Opponent Car`) otherwise, and its impact
