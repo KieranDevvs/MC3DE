@@ -1380,7 +1380,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       batches for the 2D layer, `UiLayer::draw_triangles`; the top-level helpers Math / Array / Color / Sound
       traced and provided, FUN_0020DA88; Sound's start / stop drive the game's single front-end voice, ported).
       Open: the engine-side `_global` values, and the front end itself (U-01))
-- [ ] F-91 `.ui` (1,116) screen definitions
+- [x] F-91 `.ui` (1,116) screen definitions (2026-12-07, frontend.md "`.ui` files"): all are `type: a` layout tunes
+      (root `ui`, 169 key names), read by the menu container `raceMenuBase` from `tune/ui[/ingame]/<lang>/<name>.ui`
+      with an English fallback (FUN_0041E240); the front end ships English layouts only, the in-race folders six
+      languages; `xbox/`, `xboxws/` are unused on the PS2. Engine: `tune::ui_path`. What each screen does with its
+      keys is the front-end work (X-15, U-01..U-09)
 - [x] F-92 HUD component tunes (`.hud*`, `.mchud*`: speedometer, map, lap counter, rank, nitro, gear, damage,
       rear-view mirror, splash texts) incl. split-screen `*sharednumviewports` variants: every type's registration
       mapped (hud.md); speedometer, tachometer, gear and local map drawn (hud.rs); `.hudturningindicator*` and the

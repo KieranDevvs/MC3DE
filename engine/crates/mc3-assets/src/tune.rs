@@ -14,6 +14,20 @@ use glam::Vec3;
 use std::collections::HashMap;
 use std::path::Path;
 
+/// The path of a `.ui` layout tune as the front end's menu container finds it (F-91, frontend.md "`.ui` files"):
+/// `tune/ui/<lang>/<name>.ui` (`tune/ui/ingame/<lang>/…` in a race, FUN_00344B98), the folder of the current
+/// language (container +0xAC + lang·0x10, FUN_0041E228), or the English folder (slot 0) when the file is not there
+/// (FUN_0041E240, fallback flag +0xA4 set by the container's setup).
+pub fn ui_path(tune_dir: &Path, ingame: bool, lang: &str, name: &str) -> std::path::PathBuf {
+    let mut dir = tune_dir.join("ui");
+    if ingame {
+        dir.push("ingame");
+    }
+    let file = format!("{}.ui", name.trim_end_matches(".ui"));
+    let own = dir.join(lang).join(&file);
+    if crate::overlay::resolve(&own).is_file() { own } else { dir.join("en").join(file) }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Tune {
     /// The block name, e.g. "camTrackCS".
@@ -89,5 +103,19 @@ mod tests {
         assert!((t.vec3("TrackTo", Vec3::ZERO).y - 1.51).abs() < 1e-3);
         assert!(t.bool("ApproachOn", false));
         assert_eq!(t.f32("Missing", 7.0), 7.0);
+    }
+
+    #[test]
+    fn ui_files_fall_back_to_english() {
+        let root = std::env::temp_dir().join(format!("mc3_ui_{}", std::process::id()));
+        for (l, f) in [("en", "a.ui"), ("en", "b.ui"), ("fr", "a.ui")] {
+            std::fs::create_dir_all(root.join("ui").join("ingame").join(l)).unwrap();
+            std::fs::write(root.join("ui").join("ingame").join(l).join(f), "type: a").unwrap();
+        }
+        let ig = root.join("ui").join("ingame");
+        assert_eq!(ui_path(&root, true, "fr", "a"), ig.join("fr").join("a.ui"));
+        assert_eq!(ui_path(&root, true, "fr", "b.ui"), ig.join("en").join("b.ui"));
+        assert_eq!(ui_path(&root, false, "de", "c"), root.join("ui").join("en").join("c.ui"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

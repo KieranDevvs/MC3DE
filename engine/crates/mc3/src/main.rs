@@ -3753,9 +3753,8 @@ impl Paused {
     /// `pause.swf` with `highlightOff` 0. None without a tune folder.
     fn new(game: &Game, lang: &'static str) -> Option<Paused> {
         let tune = std::path::PathBuf::from(game.tune_dir.as_deref()?);
-        // The language's folder (the pause screen's two files are the same in all five).
-        let ui = tune.join("ui").join("ingame").join(lang);
-        let load = |name: &str| mc3_assets::tune::Tune::load(ui.join(name)).map_err(|e| log::warn!("pause: {e:#}")).unwrap_or_default();
+        // The language's folder, else English (FUN_0041E240; the pause screen's two files are the same in all five).
+        let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(&tune, true, lang, name)).map_err(|e| log::warn!("pause: {e:#}")).unwrap_or_default();
         let style = pause::Style::from_tunes(&load("pausemenulist.ui"), &load("menupause.ui"));
         let (race_type, race_state, race_over) = match &game.race {
             Some((progress, clock)) => (clock.race_type, clock.state as i32, progress.racer.finished.is_some()),

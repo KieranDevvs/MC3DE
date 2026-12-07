@@ -7,6 +7,38 @@ through `_global` variables (docs/formats/flash.md). The `.ui` files (`tune/ui/<
 `RowHeight` 23, the keyboard positions, and per-city camera look-at / target points; `racepausemenu.ui`: the
 `MenuHeading` text colour, shadow, motion blur and slide-in / slide-out timings.
 
+## `.ui` files (F-91)
+
+- **Format:** all 1,116 are `type: a` tunes (the engine's `mc3_assets::tune::Tune`), with balanced blocks and the root
+  block `ui`. The two lobby files use `LobbySubMenusShared` / `LobbySubMenusShared_x` as their root instead. They hold
+  45,370 keys under 169 distinct names. The most common names are `OffsetY`, `Width`, `AlignmentH`, `ImageScale`
+  (list columns, `Column_<n>.*`), `RowHeight`, `TextZoom`, `PosX` / `PosY`, `ScreenX` / `ScreenY`, `VertOffset`,
+  the `Secondary*` and `Keyboard*` layout values, `HilightYOffset`, `BlendColor`, and per-city camera points
+  (`atlantaLookat` / `Target`, `sd…`, `detroit…`, `dlc1..3…`).
+- **Key lookup:** most keys are read through the screens' member tables, not by literal name: `ScreenX` and
+  `sdLookat` do not occur as strings in the executable. Each screen class reads its own keys; the pause screens'
+  keys are traced above.
+- **Folders:** FUN_00344B98 creates the menu container `raceMenuBase` (FUN_0041D950, vtable 0x631680) on the
+  front-end manager and sets its folder with FUN_0041E138:
+  - `tune/ui` for the front end, `tune/ui/ingame` in a race (third argument 0).
+  - FUN_0041E138 builds ten folders `"%s%s%s"(dir, "/", code)`, one per code in table 0x616070: en, es, fr, de, it,
+    pt, jp, ch, ko, no. They sit at container +0xAC + i·0x10.
+  - The container's vt+0xA0 (FUN_0041E470 → FUN_0041E530) stores the current language DAT_00619AF8 at +0x9C and the
+    fallback flag 1 at +0xA4.
+- **Lookup:** a screen's tune `<name>.ui` (FUN_00428848; the class's vt+0x24 returns the extension `ui`, 0x664534)
+  is found by FUN_0041E240:
+  - The folder of the current language (FUN_0041E228) is tried first.
+  - When the flag is set and the file is not there (FUN_0042A2B8 on the file system DAT_006D557C), the English
+    folder (slot 0) is used.
+- **Shipped folders:**
+  - The front-end folders exist only for `en` (90 files, plus `feview.mc3feview` and `mcgarage.mcgarage`); the
+    de / es / fr / it folders are empty, so every language uses the English layouts.
+  - `ingame/{en,de,es,fr,it,jp}` hold the same 76 names each, with per-language layout differences in 113 file
+    pairs (e.g. `menuracename.ui`, `memcardlist.ui`).
+  - `xbox/` and `xboxws/` (285 files each) are the Xbox build's and never named by the PS2 executable.
+- **Engine:** `mc3_assets::tune::ui_path(tune_dir, ingame, lang, name)` applies the same lookup; the pause screen
+  loads its two files through it.
+
 ## The menu set (FUN_00341DA8)
 
 FUN_00341DA8 builds the front end's objects on the front-end manager (DAT_00617ADC +0x0C): menu lists of the list class
