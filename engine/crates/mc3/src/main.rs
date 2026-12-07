@@ -250,6 +250,10 @@ fn parse_args() -> Result<Args> {
             "--mute" => out.mute = true,
             "--sound-check" => out.sound_check = Some(value()?),
             "--data" => out.data = Some(value()?),
+            "--version" => {
+                println!("mc3 {}", env!("CARGO_PKG_VERSION"));
+                std::process::exit(0);
+            }
             "--msaa" => out.settings.msaa = value()?.parse()?,
             "--render-scale" => out.settings.render_scale = value()?.parse()?,
             "--fxaa" => out.settings.fxaa = true,

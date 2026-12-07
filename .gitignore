@@ -37,3 +37,6 @@ __pycache__/
 
 # Rust engine build output
 engine/target/
+
+# Release builds (tools/release.py)
+/dist/

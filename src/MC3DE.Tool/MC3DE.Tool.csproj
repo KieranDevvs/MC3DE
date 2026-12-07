@@ -11,6 +11,8 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <AssemblyName>mc3de</AssemblyName>
+    <!-- Kept equal to the engine version (engine/crates/mc3/Cargo.toml); tools/release.py checks it. -->
+    <Version>0.1.0</Version>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>

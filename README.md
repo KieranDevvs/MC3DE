@@ -25,6 +25,11 @@ cargo run --release -- --intro                        # boot movies first (needs
 Movies need ffmpeg on the PATH and are not part of setup (several GB):
 `dotnet run --project src/MC3DE.Tool -- movies game/VIDEO out/engine/movies --engine`.
 
+From a release archive (`python tools/release.py` builds one into `dist/`, see `CHANGELOG.md`): unzip it and run
+`play --iso "<your image>.iso"` once (setup into `game/` and `out/engine/` beside it, then the game starts); after
+that `play` alone starts the game, with engine options after `--` (`play -- tokyo_dusk_rainy --car vp_350z_04`).
+`mc3 --version` and `mc3de --version` print the version.
+
 A rerun of setup keeps files already extracted. To only extract: `python tools/iso/ps2iso.py extract "<your image>.iso" game`.
 
 `game/`, `out/` and `ghidra/` are git-ignored because they hold material from the disc.

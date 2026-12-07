@@ -1,0 +1,18 @@
+# Changelog
+
+Versions follow [Semantic Versioning](https://semver.org/); the engine (`engine/crates/mc3/Cargo.toml`) and the
+setup tool (`src/MC3DE.Tool/MC3DE.Tool.csproj`) share one version, and `python tools/release.py` packs a build for
+it. A release needs its section here. Progress is tracked item by item in `docs/port-checklist.md`.
+
+## [Unreleased]
+
+## [0.1.0] - unreleased
+
+First packaged build: a work-in-progress port, not a complete game.
+
+- Setup: `mc3de setup <iso>` / `mc3de play --iso <iso>` checks the PAL disc (SLES-53717), extracts it and exports
+  every city, car, sound, tune and string the engine loads. No game data ships with the release.
+- Engine: the four cities in every time of day and weather, free roam and races in them with the player's car,
+  opponents, traffic, cops and trains; the PS2 car physics, abilities, damage, HUD, pause menu, music and sound.
+- PC: settings file (resolution, window mode, MSAA, render scale, FXAA, PS2 look, draw distance, LOD bias),
+  keyboard, mouse and gamepad maps, mod folders, frustum culling.

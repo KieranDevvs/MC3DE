@@ -1,4 +1,4 @@
-using MC3DE.Tool;
+﻿using MC3DE.Tool;
 using MC3DE.Formats.Models;
 using System.CommandLine;
 using MC3DE.Formats.Archives;
@@ -936,7 +936,46 @@ setup.SetAction(r =>
     return rc;
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, collision, propPhysics, world, audio, strings, setup, inventory, hud, screens, movies };
+// mc3de play [--iso iso] [--game game] [--out out/engine] [-- engine args]   the launcher (D-02): runs the one-step setup
+// when the engine data is missing (or the disc changed since the last export), then starts the engine on that data.
+var playIsoOpt = new Option<FileInfo?>("--iso") { Description = "Disc image to set up from when the engine data is missing." };
+var playGameOpt = new Option<DirectoryInfo>("--game") { Description = "Where the disc is (or will be) extracted.", DefaultValueFactory = _ => new DirectoryInfo("game") };
+var playOutOpt = new Option<DirectoryInfo>("--out") { Description = "The engine data folder.", DefaultValueFactory = _ => new DirectoryInfo(Path.Combine("out", "engine")) };
+var engineArgs = new Argument<string[]>("engine-args") { Description = "Arguments passed to the engine (after --).", Arity = ArgumentArity.ZeroOrMore };
+var play = new Command("play", "Launcher: set up the engine data from the disc if needed, then start the engine.") { playIsoOpt, playGameOpt, playOutOpt, engineArgs };
+play.SetAction(r =>
+{
+    var outDir = r.GetValue(playOutOpt)!;
+    // The file the engine recognises its data folder by (engine/crates/mc3/src/data.rs MARKER).
+    bool ready = File.Exists(Path.Combine(outDir.FullName, "atlanta_collision.glb"));
+    if (r.GetValue(playIsoOpt) is { } iso)
+    {
+        // With a disc given, setup always runs: it resumes extraction and skips exports that are up to date (P-08).
+        int code = rootRef!.Parse(["setup", iso.FullName, "--game", r.GetValue(playGameOpt)!.FullName, "--out", outDir.FullName]).Invoke();
+        if (code != 0) return code;
+    }
+    else if (!ready)
+    {
+        Console.Error.WriteLine($"No engine data in {outDir.FullName}: run `mc3de play --iso <your SLES-53717 disc image>` once to set it up.");
+        return 1;
+    }
+    string? engine = Launcher.FindEngine();
+    if (engine is null)
+    {
+        Console.Error.WriteLine("The engine (mc3) was not found next to mc3de, in engine/target/release or on PATH.");
+        return 1;
+    }
+    var psi = new System.Diagnostics.ProcessStartInfo(engine) { UseShellExecute = false };
+    psi.ArgumentList.Add("--data");
+    psi.ArgumentList.Add(outDir.FullName);
+    foreach (var a in r.GetValue(engineArgs) ?? []) psi.ArgumentList.Add(a);
+    Console.WriteLine($"> {engine} {string.Join(' ', psi.ArgumentList)}");
+    using var p = System.Diagnostics.Process.Start(psi)!;
+    p.WaitForExit();
+    return p.ExitCode;
+});
+
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, collision, propPhysics, world, audio, strings, setup, inventory, hud, screens, movies, play };
 rootRef = root;
 return root.Parse(args).Invoke();
 
@@ -1008,4 +1047,28 @@ static List<ModelPart> CollisionParts(IGameArchive archive, string path, IReadOn
             parts.Add(new ModelPart($"{path}#type{b.Type}#surface={surface}", mesh, System.Numerics.Matrix4x4.Identity, [null]));
         }
     return parts;
+}
+
+static class Launcher
+{
+    /// The engine executable: beside this tool (a release folder), in a development tree's engine/target/release
+    /// (searched up from this tool and the working directory), else `mc3` on PATH.
+    public static string? FindEngine()
+    {
+        string name = OperatingSystem.IsWindows() ? "mc3.exe" : "mc3";
+        string beside = Path.Combine(AppContext.BaseDirectory, name);
+        if (File.Exists(beside)) return beside;
+        foreach (var start in new[] { AppContext.BaseDirectory, Environment.CurrentDirectory })
+            for (var d = new DirectoryInfo(start); d is not null; d = d.Parent)
+            {
+                string dev = Path.Combine(d.FullName, "engine", "target", "release", name);
+                if (File.Exists(dev)) return dev;
+            }
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string onPath = Path.Combine(dir, name);
+            if (File.Exists(onPath)) return onPath;
+        }
+        return null;
+    }
 }
