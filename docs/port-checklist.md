@@ -795,14 +795,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       do not cut the running blend: the manager's current camera is then the transition camera, so FUN_0031F0D8
       calls FUN_00320050, which only records the same target as pending (+0xA8); the blend lerps FOV, near and far
       from (40, 0.5, 600) by the eased t (FUN_0031F508). All ported
-- [ ] GU-45 Race clock: the pre-race / countdown / racing clock is traced and ported (`race::RaceClock`, race.md
+- [x] GU-45 Race clock (closed 2026-12-07; the two dependent pieces re-homed to A-07 and X-13): the pre-race / countdown / racing clock is traced and ported (`race::RaceClock`, race.md
       "Race clock"), including the pre-race camera's length (the `CameraNode` entry for the racer count,
-      `anim/<name>.anim` frames / 30, used when there is no intro cutscene; its playback is ported, GU-46). Still
-      interim: `AudioDelayCountdown`'s speech-length countdown is ignored (only
+      `anim/<name>.anim` frames / 30, used when there is no intro cutscene; its playback is ported, GU-46). `AudioDelayCountdown`'s speech-length countdown waits on the race speech (only
       `dt_ordered_easy_downtown_race01` sets the flag; its other effect, a countdown of at least 0.5 s, cannot change that
-      race's 3.0 s; the speech length needs the race speech, A-07), and the start-line mode's
-      +0x14C bit 2 (the burnout-start ability locked) is taken as clear, like the other ability bits, until the
-      career's unlocks are ported (X-13). Also ported: the player's input-off flag (FUN_0051A700 → FUN_00514240:
+      race's 3.0 s; re-homed to A-07), and the start-line mode's +0x14C bit 2 (`BO`, the burnout start locked) comes
+      from the career unlocks (FUN_002DF9A0 → FUN_004D4788), clear like the other ability bits until the career is
+      ported (re-homed to X-13). Also ported: the player's input-off flag (FUN_0051A700 → FUN_00514240:
       player +0x78; while set FUN_00513B58 skips the control update FUN_00517638, so the pad writes nothing; set in
       the pre-race, cleared once the countdown's timer passes 0.5 s; `Car::input_off`). Ported: the start-line mode (car +0x15C bit 0, `Car::start_line`,
       vehicle-arcade.md "Start-line mode": neutral and full brake, or first gear with the handbrake for a launch, the
@@ -1388,7 +1387,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       ported for the player: the finish mode (vehicle-arcade.md) and race state 6; closed 2026-12-06: the class lap
       overrides of the shipped race types are ported with their classes (frenzy GU-66, autocross GU-67), and
       last_man_out (FUN_003F8728) has no shipped race; the remaining race classes are tracked by G-02)
-- [ ] X-13 Career/progression state machine, unlock conditions, money/rewards (Next Race's availability test FUN_004D43B0 — the `roadtrip` cheat, FUN_004D42A8's city
+- [ ] X-13 Career/progression state machine, unlock conditions, money/rewards (the ability-lock bits car +0x14C, FUN_002DF9A0 from
+      rewards 16 / 15 / 14 / 12 `IAC` / `2WD` / `BO` / `NITRO` and FUN_002DFAE0's bit 4 from 13 `SST`, all clear in the
+      port as with DAT_00619B20 set (from GU-45: bit 2 also gates the start-line burnout); Next Race's availability test FUN_004D43B0 — the `roadtrip` cheat, FUN_004D42A8's city
       test, the race's career order +0x11 against the progress — which the port takes as always true, GU-68); autocross slots from the career's slot records FUN_004CD2B0 (the
       port uses the arcade session's: car −1, skill flag clear; GU-67)
 - [ ] X-14 Garage/customisation logic and pricing
@@ -1676,7 +1677,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] A-06 Music: radio stations/playlists, track skipping, front-end music (partial: random in-game tracks; MUSIC_UP /
       MUSIC_DOWN step through the list in order with the 0.33 s guard and the silent −1 state, audio.md "Situations";
       open: channel selection, the race-over, garage and front-end lists)
-- [ ] A-07 Speech: crew/opponents/cops/tutorial voice-overs with subtitles (partial, 2026-12-06: the cop radio —
+- [ ] A-07 Speech: crew/opponents/cops/tutorial voice-overs with subtitles (from GU-45: the race's `AudioDelayCountdown` holds the
+      countdown for the start speech's length, ignored until the race speech is ported; partial, 2026-12-06: the cop radio —
       the speech manager's cop pools, FUN_001BABF8's gaps and FUN_001B9B34's busy / timers / pending lines, raised by
       the cop pursuit, `sound::Speech`; audio.md "Speech triggers"; and the pre-race chatter, event 7; interim: the
       session mode DAT_00619E00 +0x24 ≠ 3 is taken as true and the Speech group's mix switch to 13 is not modelled)
