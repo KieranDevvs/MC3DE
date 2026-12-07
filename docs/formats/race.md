@@ -422,8 +422,14 @@ FUN_003F24C0, +0x140 the won flag FUN_003F29D0.
 A count, then `x y z heading name` per point (heading in degrees, reduced by 360 while above 360, stored in
 radians; name up to 31 characters): positions/headings at world +0x784 (16 bytes each), names +0x788, count
 +0x78C. Without a file: two zeroed points. Point 0 ("Garage") is where FUN_003D2CF0 → FUN_003DC558 places the
-player's car when the world starts (several players are spread in a grid around it: rows 6 m apart, columns 2.5-3 m
-apart, per player count); race setup code rewrites point 0 (FUN_003D3A68, FUN_003D49D0, FUN_003DFA68).
+player's car when the world starts. With several local players (the player list DAT_0061B1E0, entries whose +0x26 is
+clear, counted first), offline and outside the race editor, player k (in list order) starts at the point moved by
+`((k & 1) − 0.5) · 2.5` m along (cos h, 0, −sin h) and `(k >> 1) · 6` m along (sin h, 0, cos h). That gives two
+columns, with rows going back from the point (the car faces (−sin h, 0, −cos h)). A single player stays on the
+point. The race editor (session +0x48) uses fixed layouts for 2..8 players instead: 3 m columns, 6 m rows, and
+three-wide rows from 5 players. In a network game (+0x108) with enough opponents, players after the first take the
+first opponent's `PosDir`, and the opponents' places shift down one. No shipped `.rac` has a `MultiPlayer` block. Engine: `grid_offset`,
+`--players N`. race setup code rewrites point 0 (FUN_003D3A68, FUN_003D49D0, FUN_003DFA68).
 FUN_0051B618 places a car at (position, heading): it shifts it along the rotated local z by
 `bound+0x1C × 0.5 - bound+0x28` and sets the yaw. FUN_0051B718 then writes the car's position (+0x80) and Euler
 angles (0, heading, 0) (+0x8C) and calls FUN_002DCFD8. That function casts a ray (mask 0x800) from y + 1 down to

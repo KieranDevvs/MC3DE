@@ -814,6 +814,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       register 0x44: no call of the register writer FUN_0052F238 with it, no static GIF packet), so its value is the
       one the BIOS / kernel leaves; PCSX2's GSDrawingEnvironment::Reset zeroes it, which the port follows (a plain
       truncation). The real hardware's value after boot is not known.
+- [ ] GU-76 Three-player fourth quarter (`split_views`, M-01): with three local players the layout is the quarters
+      (3), and the port leaves the fourth to the first view's clear colour. What the game draws there is not traced.
 - [ ] GU-75 Loading screen `MyMoney` (`loadscreen.rs`, U-08): FUN_001AB138 formats the profile's money
       (DAT_00619E00 +0x0C → +0xAC0) with FUN_003240B0 (`$%d`, `$%d,%03d`, `$%d,%03d,%03d`), and every loading movie
       reads it. The engine has no profile yet (S-01), so it sets the formatting of 0, `$0`. A new profile's starting
@@ -1956,7 +1958,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       effects 1 / 2 (FUN_002D2CC8's thresholds, the impact shake path), Roar's push (7) and the death surface (3)
       are not wired because those code paths are not ported; the FF wheel path (FUN_0045D8B0 / FUN_0045AB80, wheels
       through gilrs have no wheel force model); GU-71)
-- [ ] I-05 Two local players' input (split-screen)
+- [x] I-05 Two local players' input (split-screen) (2026-12-07: with `--players N` player k + 1 drives from gamepad k
+      (gilrs order; player 1 keeps the keyboard and mouse too) through the same PS2 pad map, `Input::pad_controls`.
+      Decision: the pad-to-player assignment follows the PS2's port order; the press-edge actions (shifts, camera,
+      IN_ZONE, music) stay player 1's. Rumble still drives only the first pad, I-04)
 - [ ] I-06 Menu navigation by keyboard/mouse/pad with correct button prompts per device
 
 ## 8. Vehicles and physics (`V`)
@@ -2295,7 +2300,17 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 16. Multiplayer (`M`)
  (the rear-view mirror option +0x298, the `rear_mirror` setting, GU-62)
-- [ ] M-01 Local split-screen (2 players), all supported modes
+- [ ] M-01 Local split-screen (2 players), all supported modes (partial 2026-12-07: `--players N` (session +0x50)
+      starts players 2..N on FUN_003DC558's start grid (race.md "Reset points": two columns 2.5 m apart, rows 6 m
+      back, player 1 moved too). Each extra player is a racer in the race (`OpponentCar::local`): the player's car
+      model, paint and tune, its pad's controls through the player's car path (start line, checkpoints, hydraulics,
+      nitro / slipstream), and a chase camera with the player's tune. Each view is drawn in the session's layout
+      (two players stacked, layout 2; three or four in quarters), each with its slot's HUD, in the window and in
+      `--shot`. The rear-view mirror is off with more than one player, as FUN_00292CA0's +0x51 requires one. The
+      layout's writer was not found in the executable; the 2-player choice follows the HUD's per-player tunes,
+      whose player 0 / 1 anchors are stacked. Open: each HUD shows player 1's values (speed, race state, map); the
+      extra players' own cars from the front end (U-03); their camera switching, look-back, abilities, wreck
+      recovery and finish handling; per-player engine sound (they sound as opponents); network-game placement)
 - [x] M-02 Decision on online play: **port as-is, revisit networking after the port is complete** (2026-12-01).
       Until then the network menu entries are hidden or show "not available".
 - [ ] M-03 Network menus hidden/disabled cleanly (no DNAS/GameSpy calls, no dead-ends in the front end)

@@ -157,6 +157,9 @@ struct Args {
     /// `--split MODE` (with --shot): the frame drawn in split-screen layout MODE (1..3, `split_viewport`), every
     /// viewport from the player's camera (the other players' cars and cameras are M-01).
     split: u32,
+    /// `--players N` (1..4): the session's local player count (DAT_00619B10 +0x50). Players 2..N drive copies of the
+    /// player's car from gamepads 2..N, spread on the start grid (FUN_003DC558), each in its own viewport (M-01).
+    players: usize,
     /// `--cutscene NAME`: play `cutscene/NAME` (its `cast.ian` when it has one, as the game; otherwise the
     /// per-actor `.anim` curve path) through the cutscene camera.
     cutscene: Option<String>,
@@ -208,6 +211,7 @@ fn parse_args() -> Result<Args> {
         pause: false,
         flash_globals: Vec::new(),
         split: 0,
+        players: 1,
         cutscene: None,
         cutscene_at: None,
         race: None,
@@ -251,6 +255,7 @@ fn parse_args() -> Result<Args> {
             "--shot" => out.shot = Some(value()?),
             "--pause" => out.pause = true,
             "--split" => out.split = value()?.parse()?,
+            "--players" => out.players = value()?.parse::<usize>()?.clamp(1, 4),
             "--simulate" => out.simulate = value()?.parse()?,
             "--drop" => out.drop = value()?.parse()?,
             "--script" => out.script = Some(value()?),
@@ -484,7 +489,33 @@ fn race_world_scene(args: &Args) -> Option<String> {
 }
 
 /// `race_start`: a race's rewrite of reset point 0 (FUN_003D49D0: `PlayerPosDir`).
-fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: &str, shift: Option<f32>, index: usize, race_start: Option<&mc3_assets::reset::ResetPoint>) -> Result<(f32, f32, f32, f32, Option<Vec3>)> {
+/// The split-screen layout (session +0x54, `mc3_render::split_viewport`) for `players` local players.
+fn split_layout(players: usize) -> u32 {
+    match players {
+        0 | 1 => 0,
+        2 => 2,
+        _ => 3,
+    }
+}
+
+/// FUN_003DC558 (the world start's player placement, offline and outside the race editor): local player `slot` of
+/// `players` starts at reset point 0 moved by `((slot & 1) − 0.5) · 2.5` m across and `(slot >> 1) · 6` m along
+/// (cos h, 0, −sin h) and (sin h, 0, cos h) — two columns, rows going back from the point (the car faces
+/// (−sin h, −cos h)); one player stays on the point. The race editor's layouts (session +0x48) and the network
+/// game's use of the opponents' places (+0x108) are not ported.
+fn grid_offset(slot: usize, players: usize, heading: f32) -> Vec3 {
+    if !(2..=8).contains(&players) {
+        return Vec3::ZERO;
+    }
+    let along = (slot >> 1) as f32 * 6.0;
+    let across = ((slot & 1) as f32 - 0.5) * 2.5;
+    let (sin, cos) = heading.sin_cos();
+    Vec3::new(cos * across + sin * along, 0.0, -sin * across + cos * along)
+}
+
+/// `grid`: the player's (slot, local players) on FUN_003DC558's start grid around the point.
+#[allow(clippy::too_many_arguments)]
+fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: &str, shift: Option<f32>, index: usize, race_start: Option<&mc3_assets::reset::ResetPoint>, grid: (usize, usize)) -> Result<(f32, f32, f32, f32, Option<Vec3>)> {
     let (lo, hi) = city_scene.bounds();
     let points = tune_dir
         .and_then(|d| mc3_assets::overlay::read_to_string(std::path::Path::new(d).join("city").join(format!("{city}.reset"))).ok())
@@ -503,7 +534,7 @@ fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: 
         // FUN_0051B618 first moves the point along the car's local z rotated by the heading (FUN_00244F20):
         // (0, 0, shift) → (shift·sin h, 0, shift·cos h).
         let s = shift.unwrap_or(0.0);
-        let p = r.position + Vec3::new(s * r.heading.sin(), 0.0, s * r.heading.cos());
+        let p = r.position + grid_offset(grid.0, grid.1, r.heading) + Vec3::new(s * r.heading.sin(), 0.0, s * r.heading.cos());
         // On a hit the car is also aligned to the ground normal (ground_aligned).
         return Ok(match world.ground_hit(p.x, p.z, p.y + 1.0).filter(|(g, _)| *g >= p.y - 3.0) {
             Some((y, n)) => (p.x, y, p.z, r.heading, Some(n)),
@@ -643,6 +674,10 @@ struct Game {
     rumble: rumble::Rumble,
     rumble_clock: f64,
     saved_chase: Option<ChaseCamera>,
+    /// Local players 2..N (M-01): their chase cameras and this frame's controls, by slot − 1. Their cars are
+    /// `opponents` entries with `local` set.
+    local_chase: Vec<ChaseCamera>,
+    local_controls: Vec<Controls>,
     looking_back: bool,
     cam_index: usize,
     /// A camera transition in progress (FUN_0031F508): the previous camera (still updated), seconds left, total time.
@@ -854,6 +889,8 @@ impl Game {
             rumble: rumble::Rumble::default(),
             rumble_clock: 0.0,
             saved_chase: None,
+            local_chase: Vec::new(),
+            local_controls: Vec::new(),
             looking_back: false,
             cam_index: 1,
             cam_blend: None,
@@ -1173,7 +1210,7 @@ impl Game {
                 Some((x, z, heading)) => (x, world.ground_height(x, z, 300.0).context("no ground at the spawn point")?, z, heading, None),
                 None => {
                     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
-                    spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, shift, args.reset_point, race_start.as_ref())?
+                    spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, shift, args.reset_point, race_start.as_ref(), (0, args.players))?
                 }
             };
             let mut car = Car::new(&mut world, &car_scene, Vec3::new(x, ground + args.drop, z), heading, up, game.car_tune.clone())?;
@@ -1437,7 +1474,7 @@ impl Game {
                         t.carcfg_wheels = Some(wheels.clone());
                         t
                     });
-                    match spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, scene.spawn_shift, 0, Some(&start)) {
+                    match spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, scene.spawn_shift, 0, Some(&start), (0, 1)) {
                         Ok((x, y, z, h, up)) => match Car::new(&mut world, &scene, Vec3::new(x, y, z), h, up, tune) {
                             Ok(mut c) => {
                                 log::info!("opponent {vp} at ({x:.0}, {y:.1}, {z:.0})");
@@ -1476,7 +1513,7 @@ impl Game {
                                         h.rearm(&mut r);
                                     }
                                     h
-                                }, recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: o.rams_player, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24] });
+                                }, recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: o.rams_player, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: None });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -1484,6 +1521,36 @@ impl Game {
                     }
                 }
             }
+            // Local players 2..N (M-01): the player's car (scene, paint, tune) again on FUN_003DC558's grid, each a
+            // racer of the race with its own chase camera. The game's other players pick their own cars in the
+            // front end (U-03); here they share the player's.
+            for slot in 1..args.players {
+                let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
+                let scene = car_scene.clone();
+                let placed = spawn_point(&world, &game.city, game.tune_dir.as_deref(), &city, scene.spawn_shift, args.reset_point, race_start.as_ref(), (slot, args.players))
+                    .and_then(|(x, y, z, h, up)| Ok((Car::new(&mut world, &scene, Vec3::new(x, y + args.drop, z), h, up, game.car_tune.clone())?, h)));
+                let (mut c, h) = match placed {
+                    Ok(p) => p,
+                    Err(e) => {
+                        log::warn!("player {}: {e:#}", slot + 1);
+                        continue;
+                    }
+                };
+                c.zones = car.zones.clone();
+                let kit = |k: &str| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32);
+                let lights = glow::CarLights::new(&scene.exhaust, glow::Kits { front: kit("FrontBumperIdx"), rear: kit("RearBumperIdx"), brush: kit("BrushGuardIdx"), tail: kit("TaillightGeomIdx") });
+                if let Some(player_chase) = &game.chase {
+                    let mut chase = ChaseCamera::new(player_chase.tune.clone(), h);
+                    step_camera(&mut chase, &c, &world);
+                    game.local_chase.push(chase);
+                }
+                let empty = mc3_assets::race::Race::default();
+                let progress = race::RaceProgress::new(race.as_ref().unwrap_or(&empty));
+                log::info!("player {} at grid slot {slot}", slot + 1);
+                let id = game.opponents.len();
+                game.opponents.push(OpponentCar { car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot) });
+            }
+            game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
             // The race reset's kind-16 prepares, held until the racers exist.
             for a in std::mem::take(&mut game.racer_actions) {
                 racer_action(&mut game.opponents, a);
@@ -1499,7 +1566,7 @@ impl Game {
                 // DAT_0070E584: class 5 chopper, 4 muscle; bit 0 / 1 of the argument), when there are AI cars
                 // (FUN_003D9FE0: vehicles − players > 0). Interim: the session mode DAT_00619E00 +0x24 ≠ 3 is taken
                 // as true (0 at the front end, read live over PINE).
-                if game.cutscene.is_none() && game.pre_race_cam.is_some() && !game.opponents.is_empty() {
+                if game.cutscene.is_none() && game.pre_race_cam.is_some() && game.opponents.iter().any(|o| o.local.is_none()) {
                     let classes = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
                     let player = sound::vp_name(car_path);
                     let all: Vec<Option<usize>> = std::iter::once(classes.get(&player).copied()).chain(game.opponents.iter().map(|o| o.class)).collect();
@@ -1760,7 +1827,7 @@ impl Game {
             self.props = None;
             let mut world = World::new(&Scene::load(self.scene_dir.join(format!("{city}_collision.glb")))?)?;
             let car_scene = Scene::load(self.car_path.as_deref().context("no car")?)?;
-            let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city, car_scene.spawn_shift, 0, None)?;
+            let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city, car_scene.spawn_shift, 0, None, (0, 1))?;
             let mut car = Car::new(&mut world, &car_scene, Vec3::new(spot.0, spot.1, spot.2), spot.3, spot.4, self.car_tune.clone())?;
             car.zones = self.car_path.as_deref().and_then(|p| car_zones(self.tune_dir.as_deref(), p));
             if let Some(chase) = &mut self.chase {
@@ -2637,6 +2704,34 @@ impl Game {
             for k in 0..self.opponents.len() {
                 let (before, rest) = self.opponents.split_at_mut(k);
                 let (o, after) = rest.split_first_mut().expect("k < len");
+                // A local player (M-01): its pad's controls through the player's own path — the start line while
+                // the race clock is before the go (as the player's car +0x15C), the checkpoint tests, hydraulics,
+                // nitro / slipstream and the car update — instead of the AI.
+                if let Some(slot) = o.local {
+                    let c = self.local_controls.get(slot - 1).copied().unwrap_or_default();
+                    if let Some((_, clock)) = &self.race {
+                        o.car.start_line = (clock.state < 4).then_some(clock.time);
+                    }
+                    let at = o.car.pose(world).w_axis.truncate();
+                    let passed = o.progress.update(time, at);
+                    if passed.iter().any(|e| matches!(e, race::Event::Lap(_) | race::Event::Finished(_))) {
+                        if let Some(t) = &mut self.triggers {
+                            t.lap(k as i32, o.progress.racer.laps_left, &mut engine_sound::Lcg::default(), &mut rearmed);
+                        }
+                    }
+                    o.car.hydraulics_controls(c.hydraulics);
+                    o.car.hydraulics_step(PHYSICS_DT);
+                    let leaders: Vec<carsim::slipstream::Leader> = draftable
+                        .iter()
+                        .filter(|(id, ..)| *id != Some(o.id))
+                        .map(|(_, p, r, v, t)| carsim::slipstream::Leader { position: *p, rotation: *r, speed: *v, tune: t })
+                        .collect();
+                    if let Some((i, f)) = o.car.nitro_step(world, c.nitro, PHYSICS_DT, &leaders) {
+                        trail_hits.push((draftable.iter().filter(|(id, ..)| *id != Some(o.id)).nth(i).and_then(|d| d.0), f));
+                    }
+                    o.car.update(world, c, PHYSICS_DT);
+                    continue;
+                }
                 let held = hold_clock.is_some_and(|t| t <= o.start_time);
                 // The AI checkpoint tests (FUN_003F4590 / FUN_003F47D8) at the car's matrix position.
                 let at = o.car.pose(world).w_axis.truncate();
@@ -2991,6 +3086,11 @@ impl Game {
             self.accumulator -= PHYSICS_DT;
             if let Some(chase) = &mut self.chase {
                 step_camera(chase, car, world);
+            }
+            for o in &self.opponents {
+                if let Some(cam) = o.local.and_then(|slot| self.local_chase.get_mut(slot - 1)) {
+                    step_camera(cam, &o.car, world);
+                }
             }
             // The transition keeps updating the old camera and counts its time down (FUN_0031F508).
             if let Some((old, left, _)) = &mut self.cam_blend {
@@ -3429,8 +3529,19 @@ impl Game {
         }
     }
 
+    /// Local player `player`'s view (0: the player's camera, else that local player's chase camera, M-01).
+    fn player_frame(&self, player: usize, aspect: f32) -> mc3_render::Frame {
+        match player.checked_sub(1).and_then(|i| self.local_chase.get(i)) {
+            Some(chase) => self.frame_from(aspect, chase.matrices(aspect)),
+            None => self.frame(aspect),
+        }
+    }
+
     fn frame(&self, aspect: f32) -> mc3_render::Frame {
-        let (proj, view, eye) = self.camera_matrices(aspect);
+        self.frame_from(aspect, self.camera_matrices(aspect))
+    }
+
+    fn frame_from(&self, aspect: f32, (proj, view, eye): (glam::Mat4, glam::Mat4, Vec3)) -> mc3_render::Frame {
         let mut sky_view = view;
         sky_view.w_axis = glam::Vec4::W;
         let mut frame = mc3_render::Frame::new(proj * view, proj * sky_view, eye);
@@ -3444,7 +3555,6 @@ impl Game {
         }
         frame.time = self.clock;
         if self.hud_arrow_matrix.is_some() {
-            let (_, view, _) = self.camera_matrices(aspect);
             frame.overlay_view_proj = Some(camera::perspective_rh(hud::ARROW_FOV.to_radians(), aspect, hud::ARROW_NEAR, hud::ARROW_FAR) * view);
         }
         // The player car's light rig (FUN_0022AEC8 → FUN_00258750(mAmbientVehicleModifier, manager, rig, car, 3)),
@@ -3632,6 +3742,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     // --split draws one HUD per viewport, each from its slot's tunes (U-06; the player count is the layout's view
     // count: two players, layouts 1 / 2, three or four, layout 3).
     let players = match args.split {
+        _ if args.players > 1 => args.players as u32,
         0 => 1,
         1 | 2 => 2,
         _ => 4,
@@ -3719,15 +3830,21 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
 
 /// The frames of split-screen layout `mode` (`mc3_render::split_viewport`), each with its viewport's aspect (the
 /// display's × w / h, FUN_00530F30); mode 0 is the whole frame.
+/// With more than one local player only their viewports are drawn (a three-player session leaves the fourth
+/// quarter to the clear colour, GU-76); `--split` alone draws the player's view in every viewport.
 fn split_views(game: &mut Game, mode: u32, aspect: f32) -> Vec<(mc3_render::Frame, Option<[f32; 4]>)> {
-    (0..4)
-        .map_while(|player| mc3_render::split_viewport(mode, player))
-        .map(|rect @ [_, _, w, h]| {
+    let players = game.local_controls.len() as u32 + 1;
+    (0..if players > 1 { players } else { 4 })
+        .map_while(|player| mc3_render::split_viewport(mode, player).map(|r| (player, r)))
+        .map(|(player, rect @ [_, _, w, h])| {
             let a = aspect * w / h;
             if let Some(chase) = &mut game.chase {
                 chase.aspect = a;
             }
-            (game.frame(a), (mode != 0).then_some(rect))
+            for c in &mut game.local_chase {
+                c.aspect = a;
+            }
+            (game.player_frame(player as usize, a), (mode != 0).then_some(rect))
         })
         .collect()
 }
@@ -3808,10 +3925,17 @@ struct Gfx {
     /// The debug overlay font (E-09), when the exported fonts are present.
     font: Option<font::Font>,
     /// The in-race HUD (F-92), when driving.
-    hud: Option<hud::Hud>,
+    /// One HUD per local player, each from its slot's tunes (U-06).
+    huds: Vec<hud::Hud>,
 }
 
 /// The HUD when driving: needs the tune folder and the exported HUD textures (`<data>/hud`).
+/// The HUDs of `players` local players (`hud::Slot` 0..players).
+fn load_huds(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, game: &Game, settings: &settings::Settings, players: usize) -> Vec<hud::Hud> {
+    let players = players as u32;
+    (0..players).filter_map(|slot| load_hud(ui, device, queue, game, settings, hud::Slot { players, slot })).collect()
+}
+
 fn load_hud(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, game: &Game, settings: &settings::Settings, slot: hud::Slot) -> Option<hud::Hud> {
     game.car.as_ref()?;
     let tune = std::path::PathBuf::from(game.tune_dir.as_deref()?);
@@ -3891,7 +4015,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, mirror_opti
     let race_type = game.race.as_ref().map_or(0, |(p, _)| p.race_type);
     let shown = match mirror_option {
         1 => false,
-        2 => !game.opponents.is_empty() && race_type > 1,
+        2 => game.local_controls.is_empty() && game.opponents.iter().any(|o| o.local.is_none()) && race_type > 1,
         _ => true,
     };
     if shown {
@@ -3906,6 +4030,7 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, mirror_opti
             cars: game
                 .opponents
                 .iter()
+                .filter(|o| o.local.is_none())
                 .filter(|o| o.cop || o.progress.racer.finished.is_none())
                 .map(|o| {
                     let pursuit = o.cop_ai.as_ref().is_some_and(|a| (4..=7).contains(&a.state) && a.target.is_some());
@@ -4426,8 +4551,8 @@ impl App {
         let targets = renderer.create_targets(&device, config.width, config.height);
         let mut ui = mc3_render::ui::UiLayer::with_white(&device, &queue, config.format);
         let font = load_overlay_font(&mut ui, &device, &queue, &self.game.scene_dir);
-        let hud = load_hud(&mut ui, &device, &queue, &self.game, &self.args.settings, hud::Slot::SINGLE);
-        self.gfx = Some(Gfx { window, surface, device, queue, config, targets, renderer, ui, font, hud });
+        let huds = load_huds(&mut ui, &device, &queue, &self.game, &self.args.settings, self.args.players);
+        self.gfx = Some(Gfx { window, surface, device, queue, config, targets, renderer, ui, font, huds });
         Ok(())
     }
 
@@ -4525,6 +4650,10 @@ impl App {
         }
         let controls = self.input.controls(&self.keys, dt);
         self.last_controls = controls;
+        // Players 2..N: gamepads 2..N (M-01, I-05).
+        for (i, c) in self.game.local_controls.iter_mut().enumerate() {
+            *c = self.input.pad_controls(i + 1);
+        }
         // MUSIC_UP / MUSIC_DOWN (0x50E37C..: events 35 / 34 unless DAT_00619958 +8, the pause).
         if let Some(s) = &mut self.sound {
             if controls.music_up {
@@ -4815,7 +4944,7 @@ impl App {
                         s.music_race_start();
                     }
                     self.game.upload(&mut g.renderer, &g.device, &g.queue);
-                    g.hud = load_hud(&mut g.ui, &g.device, &g.queue, &self.game, &self.args.settings, hud::Slot::SINGLE);
+                    g.huds = load_huds(&mut g.ui, &g.device, &g.queue, &self.game, &self.args.settings, self.args.players);
                     self.last = Instant::now();
                 }
             }
@@ -4864,7 +4993,7 @@ impl App {
         // 16-bit copy as on the PS2 (R-23); the debug overlay and console stay over the window.
         let ps2_frame = self.args.settings.fixed_scene_size().filter(|_| self.args.settings.ps2_look);
         let (lw, lh) = ps2_frame.unwrap_or((g.config.width, g.config.height));
-        let hud = g.hud.as_ref().map(|hud| hud_sprites(hud, &self.game, lw, lh, self.args.settings.rear_mirror)).unwrap_or_default();
+        let hud: Vec<_> = g.huds.iter().flat_map(|hud| hud_sprites(hud, &self.game, lw, lh, self.args.settings.rear_mirror)).collect();
         let rect = match ps2_frame {
             Some((w, h)) => (0.0, 0.0, w as f32, h as f32),
             None => ui_rect(&self.args.settings, lw as f32, lh as f32),
@@ -4879,7 +5008,9 @@ impl App {
             g.ui.draw_triangles(&g.device, &g.queue, view, w, h, &pause_triangles);
             g.ui.draw(&g.device, &g.queue, view, w, h, &pause_rows);
         };
-        g.renderer.render_with(&g.device, &g.queue, &view, &g.targets, &self.game.frame(aspect), |frame_view, w, h| {
+        // One view per local player in the session's layout (M-01); the whole frame with one player.
+        let views = if self.args.split == 0 { vec![(self.game.frame(aspect), None)] } else { split_views(&mut self.game, self.args.split, aspect) };
+        g.renderer.render_views(&g.device, &g.queue, &view, &g.targets, &views, |frame_view, w, h| {
             if ps2_frame.is_some() {
                 draw_layers(frame_view, w, h, &hud);
             }
@@ -5258,6 +5389,8 @@ struct OpponentCar {
     wall: f32,
     /// Racer +0x288: the avoidance's time slots (`avoid::collect`).
     avoid_times: [f32; 24],
+    /// A local player's slot (1..3, M-01): driven by its gamepad instead of the AI.
+    local: Option<usize>,
 }
 
 /// The object grid's members for the opponents' avoidance: (opponent id, object), and the grid origin (x, z).
@@ -6023,6 +6156,11 @@ fn main() -> Result<()> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,wgpu_core=warn,wgpu_hal=warn")).init();
     install_panic_hook();
     let mut args = parse_args()?;
+    // The players' layout (session +0x54) when --split does not pick one: two players stacked (layout 2), three or
+    // four in quarters (3), as the HUD's per-player tunes place them (hud.md "Frame and placement").
+    if args.split == 0 {
+        args.split = split_layout(args.players);
+    }
     if let Some(scene) = race_world_scene(&args).filter(|s| *s != args.scene) {
         log::info!("race world: {scene} (the race's .rinf)");
         args.scene = scene;
@@ -6096,6 +6234,18 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod frustum_tests {
     use super::*;
+
+    #[test]
+    fn start_grid_two_columns_back_from_the_point() {
+        assert_eq!(grid_offset(0, 1, 0.3), Vec3::ZERO);
+        // Heading 0 faces −z: columns along x, rows back along +z.
+        assert_eq!(grid_offset(0, 2, 0.0), Vec3::new(-1.25, 0.0, 0.0));
+        assert_eq!(grid_offset(1, 2, 0.0), Vec3::new(1.25, 0.0, 0.0));
+        assert_eq!(grid_offset(2, 3, 0.0), Vec3::new(-1.25, 0.0, 6.0));
+        assert_eq!(split_layout(1), 0);
+        assert_eq!(split_layout(2), 2);
+        assert_eq!(split_layout(3), 3);
+    }
 
     #[test]
     fn game_step_clamps_to_a_twenty_fifth_and_quantises() {

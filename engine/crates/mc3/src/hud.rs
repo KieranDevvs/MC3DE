@@ -58,6 +58,7 @@ pub struct Slot {
 }
 
 impl Slot {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub const SINGLE: Slot = Slot { players: 1, slot: 0 };
 
     fn hud(&self) -> String {

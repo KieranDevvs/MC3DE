@@ -98,9 +98,14 @@ impl Input {
 
     /// The first gamepad as the game sees a pad: button word and stick bytes (0 = left / up, 255 = right / down).
     pub fn pad_state(&mut self) -> Option<PadState> {
+        self.pad_state_of(0)
+    }
+
+    /// Gamepad `n` (gilrs order) as a PS2 pad: player n + 1's controller port in split-screen.
+    pub fn pad_state_of(&mut self, n: usize) -> Option<PadState> {
         let g = self.gilrs.as_mut()?;
         while g.next_event().is_some() {}
-        let (_, pad) = g.gamepads().next()?;
+        let (_, pad) = g.gamepads().nth(n)?;
         use gilrs::Axis;
         use gilrs::Button::*;
         let buttons = [
@@ -134,6 +139,28 @@ impl Input {
     /// Whether the keyboard map binds `code` to `action` (pc_controls_keyboard_only.map: PAUSE, POPUP_UP, ...).
     pub fn bound(&self, action: &str, code: KeyCode) -> bool {
         self.map.keys(action).contains(&code)
+    }
+
+    /// Local player `slot`'s (1..3) driving controls in split-screen: gamepad `slot` through the PS2 pad map, as
+    /// player 1's pad is read in [`Input::controls`] (no keyboard or mouse: those stay player 1's). The press-edge
+    /// actions (shifts, camera, IN_ZONE, music) are not read for these players.
+    pub fn pad_controls(&mut self, slot: usize) -> Controls {
+        let mut c = Controls { manual: self.manual, sensitivity: self.sensitivity, ..Default::default() };
+        let (Some(pad), Some(m)) = (self.pad_state_of(slot), self.pad_map.clone()) else { return c };
+        let a = |n: &str| m.value(n, &pad);
+        let x = a("GAS") - a("BRAKE") - a("REDUNDANT_FUCKING_GAS_FOR_DESIGNERS");
+        c.throttle = x.max(0.0);
+        c.brake = (-x).max(0.0);
+        c.steer = -a("STEER_AXIS");
+        c.stick_y = a("STEER_AXIS_UP_DN");
+        c.handbrake = a("HANDBRAKE") != 0.0;
+        c.stunt = a("WEIGHT_XFER") != 0.0;
+        c.lookback = a("LOOKBACK") != 0.0;
+        c.horn = a("HORN") != 0.0;
+        c.headlights = a("HEADLIGHTS") != 0.0;
+        c.nitro = a("NITRO") != 0.0;
+        c.hydraulics = a("HYDRAULICS") != 0.0;
+        c
     }
 
     pub fn controls(&mut self, keys: &HashSet<KeyCode>, dt: f32) -> Controls {
