@@ -362,8 +362,9 @@ table 0x6D4F50, count DAT_00618B58):
   the race's vt+0xF0(race, player, &point) gives a point (checkpoint races FUN_003F40C8 / frenzy FUN_003F84F0: the
   player's next checkpoint (+0x110 of the 0x140-byte checkpoint, index +0x30 mod the count), the last one once its
   racer has finished; autocross FUN_003F2B50 and the roam / hookman_cruise / follow class FUN_003DEF50: none, so
-  cops never relocate in free roam; the destroy class FUN_003E0808: the nearest unfinished racer not in Stealth to
-  player 0; find_hook FUN_003E8050, capture_the_flag / trial / bomb_tag FUN_003E43D0, tag FUN_003CFFF0, paint
+  cops never relocate in free roam; the destroy class FUN_003E0808: the nearest racer (squared 3-D distance below FLT_MAX)
+  whose race +0x1300 byte is clear and not in Stealth (powerup 4) to player 0, over the racer list DAT_00618B68 +8
+  (stride 0x470) whose entry 0 is player 0 itself, so one player gets their own position; find_hook FUN_003E8050, capture_the_flag / trial / bomb_tag FUN_003E43D0, tag FUN_003CFFF0, paint
   FUN_003EC7F0 not traced; race.md "Race classes"), FUN_00506BE8 routes from the player's road to that point's road (FUN_00505750 with
   DAT_0066E07C = FLT_MAX, FUN_00505B48 with the player's position and forward −z, 20, then FUN_005060A8's full road
   list). From the second road on, each road that is not an intersection (kind 1 / 5): its edges in order, the first

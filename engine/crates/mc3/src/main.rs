@@ -2266,9 +2266,16 @@ impl Game {
             let cop_players = [(player_pos, car.pose(world).z_axis.truncate())];
             // The race class (FUN_003E9E30) decides vt+0xF0: the checkpoint classes (types 4..9, 16, 18, 22;
             // FUN_003F40C8, frenzy through FUN_003F84F0) give the next checkpoint; roam / hookman_cruise / follow
-            // (FUN_003DEF50) and autocross (FUN_003F2B50) none. Interim: destroy's nearest racer (FUN_003E0808) and the
-            // unported classes' (find_hook, capture_the_flag / trial / bomb_tag, tag, paint) give none here.
+            // (FUN_003DEF50) and autocross (FUN_003F2B50) none. Destroy (17, FUN_003E0808): the nearest racer to player
+            // 0 by squared 3-D distance (below FLT_MAX, strictly) among those whose race +0x1300 byte is clear and not
+            // in Stealth (powerup 4), over the racer list DAT_00618B68 +8 whose entry 0 is player 0 itself, at
+            // distance 0: with one player the point is the player's own position (destroy's eliminations, which set
+            // +0x1300, are not ported, G-02). The unported classes' points (find_hook, capture_the_flag / trial /
+            // bomb_tag, tag, paint) go with those classes (G-02).
             let cop_destination = self.race.as_ref().and_then(|(p, c)| {
+                if c.race_type == 17 {
+                    return Some(player_pos);
+                }
                 let n = p.checkpoints.len();
                 if n == 0 || !matches!(c.race_type, 4..=9 | 16 | 18 | 22) {
                     return None;

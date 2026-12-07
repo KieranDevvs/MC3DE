@@ -517,7 +517,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       the player's FUN_005173C0 (player +0x6C, the camera controller: +0x78 = 5, the camera choice +0x48 from the
       session, FUN_00517490(−1, 4) re-selection) and FUN_001C6C08 (player +0x90) → X-17; car +0x170..+0x178 and
       FUN_0025FA30(car, 1, 1) (car +0xC0 |= 1, a wheel-probe query filter; the port's probes have no filters) → V-07.
-- [ ] GU-63 Cop records in races (`main.rs` `OpponentCar.cop_ai`, `mc3::cop`, AI-03): a `.rac` opponent whose car
+- [x] GU-63 Cop records in races (`main.rs` `OpponentCar.cop_ai`, `mc3::cop`, AI-03): a `.rac` opponent whose car
       is of vehicle class 9 / 10 (FUN_004B2178) is a cop record (type 2, path class FUN_00411000, vtable 0x6312E0),
       left out of the live ranking (FUN_003D8A88). Ported and wired (`CopAi::step` per physics step, before the AI
       drive): the watch and offence test (FUN_00412538 / FUN_004010D8), the pursuit states (FUN_00411570, state 7's
@@ -539,7 +539,8 @@ values below are interim placeholders that keep the engine runnable; each must b
       500 m (FUN_00402F08 → FUN_004111B0, in place) and the `RespawnCop` relocation FUN_00412CA0 (the race's
       vt+0xF0 point: the next checkpoint, none in autocross; `CopImmune` circles; `cop::relocation_spot`). The race classes' vt+0xF0 is followed by
       type (race.md "Race classes": roam / hookman_cruise / follow and autocross give none, so no relocation in free
-      roam); interim: destroy's nearest racer and the unported classes' points give none;
+      roam); destroy's nearest racer (FUN_003E0808: entry 0 of the racer list is player 0 itself, so one player gets
+      their own position while their +0x1300 byte is clear) is ported 2026-12-07;
       the chase's goal beyond 80 m (FUN_0040BD20: the remembered goal, the window points, the edge under the cop with
       FUN_005051A0 / FUN_00506718 / FUN_00506458, `cop::chase_fallback`); the start state: the race start's racer
       reset FUN_00402038 → FUN_00402F08(…, 1) → FUN_004111B0(…, 1) starts a cop whose racer +0x72 (`.rac` record +1:
@@ -554,8 +555,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       vt+0x34 (0x5BE2E0, car +0x15C == 0: no car mode), as is the watch's live test (2026-12-06). The cop radio
       events 0x25..0x2A are raised and played (A-07), and behaviour 6 stops within √200 m of a target below 10 m/s
       (FUN_0040A5B0 returns no goal); the AI cops' siren plays in states 6 / 7 (FUN_002D1AC8, Opponent Car group,
-      2026-12-06). Interim: powerups (no Stealth / Disruptor) and the arrest that
-      sets racer +1 (`hud_arrested`, GU-60).
+      2026-12-06). Closed 2026-12-07; moved to their items: the powerups (Stealth / Disruptor) to G-10, the arrest
+      that sets racer +1 (`hud_arrested`) to GU-60, the unported race classes' vt+0xF0 points (find_hook,
+      capture_the_flag / trial / bomb_tag, tag, paint) and destroy's eliminations (+0x1300) to G-02.
 - [ ] GU-62 Rear-view mirror (`hud.rs` `Mirror`, U-05 / R-21): traced (hud.md "Rear-view mirror") and ported for the
       AI racers and cops: kind 0, or for a cop in pursuit (FUN_002933F0: path vt+0x30 = FUN_00412510, the target in
       states 4..7) 1 / 2 by its light object's left / right flash level (car +8 → +0x29C +0x38 / +0x3C, `CarLights::flash`,
@@ -1809,7 +1811,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       race starts rewriting reset point 0 (FUN_003D3A68 / FUN_003D49D0 / FUN_003DFA68, GU-19); the pre-race burnout mode (car +0x15C bit 0, FUN_002DDBD8 ramping car +0x150 by car-tune +0xAC · dt;
       vehicle-arcade.md §2.1 / §5); the arcade branches that read it are ported (A1 burnout yaw, G burnout wobble and
       the A2 / A3 / C / F burnout gates, `Arcade::burnout`), so only the mode and countdown that write car +0x150
-      remain; E (wheelie) needs flag 0x100000, which the player flags 0xF0001 never set
+      remain; E (wheelie) needs flag 0x100000, which the player flags 0xF0001 never set (cops, GU-63: the cop relocation point vt+0xF0 of find_hook FUN_003E8050,
+      capture_the_flag / trial / bomb_tag FUN_003E43D0, tag FUN_003CFFF0 and paint FUN_003EC7F0, untraced; destroy's
+      eliminations, race +0x1300, which FUN_003E0808 skips)
 - [ ] G-03 Checkpoints (visual flares/arrows), lap counting, positions, finish screen (autocross: the slots' results ranking, +0x15D0 places, and the results
       object vt+0xF8, race.md "Autocross", GU-67)
 - [ ] G-04 Career mode: crews/clubs, rivals, city unlocks (Atlanta -> San Diego -> Detroit -> Tokyo), world champ;
@@ -1831,7 +1835,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       Other Races and Restart Tournament → G-04 (until then they log). "Retries" in the offline game are Restart;
       career retries are G-04.
 - [ ] G-10 Powerups (party/arcade modes: shield, icecube, etc.) if present in Remix single player (wreck recovery, GU-64: owner +0x44's reset FUN_002DADE8 clears the held powerup,
-      +0x3C = 0x10)
+      +0x3C = 0x10) (cops, GU-63: the watch skips a target in Stealth, powerup 4, and the Disruptor, 5)
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the
       finish, unit-tested only so far, GU-67)
 - [ ] G-12 Cheat codes (partial: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the
