@@ -639,7 +639,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       nearby cars is ported (FUN_003FB968 / FUN_00409640 / FUN_004092B8 / FUN_005B3D50 / corridor vt+0x7C FUN_005B0900,
       `NavView::side_push`, 2026-12-06; FUN_0041D060 = logf: its range reduction uses ln 2, 0x3F317218) (+0x114, whether the last passed waypoint heads the list, is set with +0x118 = the
       dropped waypoint by each advance FUN_00419C30 and cleared by the reset 0x41913C, as ported, resolved 2026-12-06); the
-      planner keeps 32 waypoints queued instead of its three segment slots; `RedoStartCutOnLap`, the other
+      planner keeps three route steps planned in segments (the slots +0x140, shifted on entering an intersection
+      segment by FUN_0041A6C8 / FUN_0041A768 and replanned by the window's next take, planner vt+0x10 FUN_0040EF70;
+      ported 2026-12-07; over 3000 Bucktown frames 20 respawns against 24 with the old 32-waypoint queue, opponent 0
+      now stalls after a lap at (−130, 121), within 150 m of the idle player, the same class as below); `RedoStartCutOnLap`, the other
       behaviours (stop, pre-race path, personality, stuck) and the route-less fallback (the next checkpoint) are not
       the game's; obstacle avoidance ported 2026-12-06 (`avoid.rs`: FUN_00406028 / FUN_004FE270 / FUN_004FE670 /
       FUN_004076D8 / FUN_00404FE8 / FUN_00405888, opponent-ai.md "Obstacle avoidance"; Bucktown respawns 27 → 22 over

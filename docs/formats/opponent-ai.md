@@ -535,6 +535,16 @@ of 0x58 bytes):
   the previous intersection to this one when there is one; then the intersection itself.
 - The linking road is FUN_00506D00: the roads linked to the first intersection whose own links include the second
   (at most eight); the planner's vt+0x14 (0x5C8268) takes the first.
+- Segments (0x2C bytes at planner + i · 0x2C: +0x00 the ring start, +0x02 the count, +0x03 the cursor, +0x05 the
+  type, 1 road / 2 shortcut, +0x10 the road) run to +0x138; +0x134 is the current one. The slots +0x140 (three) hold
+  each planned step's intersection segment and +0x13C their count. FUN_0040F040 (planner vt+0x20) emits the current
+  node on its first call, then walks on (FUN_00408AE0) while slot +0x148 is −1 (FUN_0041A698) and the walk has more
+  (FUN_004089D0: a current node with edges, or laps left). The window's take FUN_00419368 reads the current
+  segment's waypoint at its cursor (FUN_0041A8E0), then calls planner vt+0x10 FUN_0040EF70: plan (vt+0x20 with 0),
+  then step the cursor (FUN_0041A948 → FUN_00419F78, moving through exhausted segments by FUN_0041A6C8). Entering a
+  road segment whose road is an intersection (kind 1 / 5) or missing shifts (FUN_0041A768): the segments before slot
+  1 go, the slots move down, the last becomes −1, so the next take plans one more step. A new step's segments are
+  emitted from the previous slot + 1 (its first flagged when following an intersection).
 - Each segment emits waypoints into a 200-entry ring (+0x154) through FUN_0041A9C8. A waypoint within 8 m of the
   previous one is dropped. One more than 1000 m away first gets a midpoint, with radius the smaller of the two, the
   previous one's scale and speed, and the new one's kind.

@@ -1,10 +1,12 @@
 //! An opponent's race route (AI-03, opponent-ai.md "Behaviours and route following"): the `.rac` `Route` walk
 //! (FUN_00407D80 reset, FUN_00408AE0 next), the route planner that turns intersections, connecting roads and
-//! shortcuts into a ring of waypoints (FUN_0040F040 → FUN_0041A258 → FUN_0041B3F0, appended by FUN_0041A9C8), and the
+//! shortcuts into segments of waypoints three route steps ahead (FUN_0040F040 → FUN_0041A258 → FUN_0041B3F0,
+//! appended by FUN_0041A9C8; the slots +0x140 shifted by FUN_0041A768), and the
 //! race-route behaviour's rolling window of seven waypoints (FUN_004198F0 / FUN_00419C30 / FUN_00419368).
 //!
 //! Not ported: the navigator's corridor and spline (FUN_00408FE0) that turn the window into the racer's goal; the
-//! `RedoStartCutOnLap` handling; the planner's segment slots (+0x140) beyond the order they produce.
+//! `RedoStartCutOnLap` handling; the roadless first segment's extra step at two planned steps (FUN_0041A258's
+//! +0x13C = 2 case; the race route's nodes all have roads).
 
 use glam::Vec3;
 use mc3_assets::race::{Route, Shortcut};
@@ -62,6 +64,14 @@ impl RouteWalk {
         RouteWalk { route, current, laps_left: laps - 1 }
     }
 
+    /// FUN_004089D0: no walk, or a current node without edges with no laps left.
+    pub fn ended(&self) -> bool {
+        match self.current {
+            None => true,
+            Some(k) => self.route.nodes.get(k).is_none_or(|n| n.edges.is_empty()) && self.laps_left == 0,
+        }
+    }
+
     /// The current node (FUN_00408A00: none past the end).
     pub fn current(&self) -> Option<usize> {
         self.current.filter(|&k| k < self.route.start())
@@ -113,10 +123,23 @@ impl RouteWalk {
     }
 }
 
-/// The route planner's output ring (+0x154, 200 waypoints) and the last intersection it emitted.
+/// A planner segment (0x2C bytes at planner + i · 0x2C): its waypoints (a range of the ring +0x154, +0x00 start,
+/// +0x02 count) and cursor (+0x03, None = −1); `junction` marks a road segment (+0x05 = 1) whose road is an
+/// intersection (kind 1 / 5) or missing, which FUN_0041A6C8 shifts the steps on entering.
+#[derive(Clone, Debug, Default)]
+pub struct Segment {
+    pub waypoints: Vec<Waypoint>,
+    cursor: Option<usize>,
+    junction: bool,
+}
+
+/// The route planner: its segments, the current one (+0x134, None = −1), the planned steps (+0x13C) with each one's
+/// intersection segment (the slots +0x140, three), and the last intersection and waypoint it emitted.
 #[derive(Clone, Debug, Default)]
 pub struct Planner {
-    pub ring: VecDeque<Waypoint>,
+    pub segments: VecDeque<Segment>,
+    current: Option<usize>,
+    slots: Vec<usize>,
     last: Option<u16>,
     last_wp: Option<Waypoint>,
 }
@@ -124,7 +147,9 @@ pub struct Planner {
 impl Planner {
     /// FUN_0041A9C8: append, skipping one within 8 m of the last; one more than 1000 m away gets a midpoint first
     /// (radius the smaller, the last one's scale / speed, the new one's kind).
+    /// Into the last segment (the ring of 200 never fills with three steps planned).
     fn push(&mut self, w: Waypoint) {
+        let Some(seg) = self.segments.back_mut() else { return };
         if let Some(p) = self.last_wp {
             let d2 = (p.x - w.x).powi(2) + (p.z - w.z).powi(2);
             if d2 < 64.0 {
@@ -132,33 +157,106 @@ impl Planner {
             }
             if 1e6 < d2 {
                 let m = Waypoint::at((p.x + w.x) * 0.5, (p.z + w.z) * 0.5, p.radius.min(w.radius), p.scale, p.speed, false, w.kind);
-                self.ring.push_back(m);
+                seg.waypoints.push(m);
             }
         }
-        if self.ring.len() < 200 {
-            self.ring.push_back(w);
-        }
+        seg.waypoints.push(w);
         self.last_wp = Some(w);
+    }
+
+    /// The planned steps (+0x13C); FUN_0041A698 plans more while it is below three (slot +0x148 = −1).
+    pub fn steps(&self) -> usize {
+        self.slots.len()
+    }
+
+    /// All the waypoints from the current one on.
+    #[cfg(test)]
+    pub fn queued(&self) -> Vec<Waypoint> {
+        let Some(c) = self.current else { return Vec::new() };
+        self.segments.iter().skip(c).enumerate().flat_map(|(i, s)| s.waypoints.iter().skip(if i == 0 { s.cursor.unwrap_or(0) } else { 0 }).copied()).collect()
+    }
+
+    /// FUN_0041A8E0: the current segment's waypoint at its cursor.
+    pub fn take(&self) -> Option<Waypoint> {
+        let s = self.segments.get(self.current?)?;
+        s.waypoints.get(s.cursor?).copied()
+    }
+
+    /// FUN_0041A948: step the cursor, moving through the segments (FUN_00419F78 / FUN_0041A6C8); false at the end.
+    pub fn advance(&mut self) -> bool {
+        loop {
+            let Some(c) = self.current else { return false };
+            if Self::next_waypoint(&mut self.segments[c]) {
+                return true;
+            }
+            self.next_segment();
+        }
+    }
+
+    /// FUN_00419F78: the cursor to 0 from −1 when there are waypoints, else up one while not at the last.
+    fn next_waypoint(s: &mut Segment) -> bool {
+        match s.cursor {
+            None if !s.waypoints.is_empty() => s.cursor = Some(0),
+            Some(k) if k + 1 < s.waypoints.len() => s.cursor = Some(k + 1),
+            _ => return false,
+        }
+        true
+    }
+
+    /// FUN_0041A6C8: on to the next segment (−1 past the last); entering a junction shifts the steps (FUN_0041A768).
+    fn next_segment(&mut self) {
+        let Some(c) = self.current else { return };
+        if c + 1 < self.segments.len() {
+            self.current = Some(c + 1);
+            if self.segments[c + 1].junction {
+                self.shift();
+            }
+        } else {
+            self.current = None;
+        }
+    }
+
+    /// FUN_0041A768: drop the segments before the second step's intersection and move the slots down.
+    fn shift(&mut self) {
+        let Some(&k) = self.slots.get(1) else { return };
+        self.segments.drain(..k);
+        self.current = self.current.map(|c| c - k);
+        self.slots.remove(0);
+        for s in &mut self.slots {
+            *s -= k;
+        }
     }
 
     /// One route step to intersection `to` (FUN_0041A258 / FUN_0041B3F0): a shortcut's nodes after the first
     /// (FUN_0041B648, kind 2), or the road linking the last intersection to this one (FUN_00506D00's first match)
     /// walked lane by lane (FUN_0041B760), then the intersection itself (FUN_0041B5A8: its centre +0x08, radius
     /// +0x18).
+    /// Each part is a segment; the intersection's is the step's slot. The first step's waypoint gets the cursor
+    /// (FUN_00419F78 on segment 0).
     pub fn step(&mut self, graph: &RoadGraph, to: u16, shortcut: Option<&Shortcut>, scale: f32, speed: f32) {
         if let Some(sc) = shortcut {
+            self.segments.push_back(Segment::default());
             for n in sc.nodes.iter().skip(1) {
                 self.push(Waypoint::at(n.x, n.z, n.width, n.scale, 0.0, n.flag, 2));
             }
         } else if let Some(from) = self.last {
             if let Some(road) = linking_road(graph, from, to) {
+                self.segments.push_back(Segment::default());
                 for w in lane_waypoints(graph, from, road, to, scale, speed) {
                     self.push(w);
                 }
             }
         }
-        if let Some(r) = graph.roads.get(to as usize) {
+        let road = graph.roads.get(to as usize);
+        self.segments.push_back(Segment { junction: road.is_none_or(|r| r.kind == 1 || r.kind == 5), ..Default::default() });
+        if let Some(r) = road {
             self.push(Waypoint::at(r.unknown_08[0], r.unknown_08[1], r.unknown_18, scale, speed, false, 1));
+        }
+        self.slots.push(self.segments.len() - 1);
+        if self.slots.len() == 1 {
+            self.current = Some(self.segments.len() - 1);
+            let s = self.segments.back_mut().expect("pushed");
+            Self::next_waypoint(s);
         }
         self.last = Some(to);
     }
@@ -285,13 +383,6 @@ pub struct Window {
 }
 
 impl Window {
-    /// FUN_00419368: refill from the planner's ring up to seven.
-    pub fn fill(&mut self, planner: &mut Planner) {
-        while self.waypoints.len() < 7 {
-            let Some(w) = planner.ring.pop_front() else { break };
-            self.waypoints.push_back(w);
-        }
-    }
 
     /// FUN_004198F0: drop the reached waypoints from the front. The first counts as reached within its radius of the
     /// car (measured to the segment from it to the second unless it has the stop flag); otherwise the first later one
@@ -364,22 +455,37 @@ impl AiRoute {
         let walk = RouteWalk::new(route, laps);
         walk.current()?;
         let mut r = AiRoute { walk, planner: Planner::default(), window: Window::default(), shortcuts, last_advance: -1.0, timeout: -1.0, respawns: 0 };
-        r.plan(graph, &mut || 0.5);
+        r.plan(graph, true, &mut || 0.5);
         Some(r)
     }
 
-    /// FUN_0040F040: emit the current node, then keep walking while the ring is short (the game plans until its
-    /// three segment slots are used; here until 32 waypoints are queued).
-    fn plan(&mut self, graph: &RoadGraph, rand: &mut dyn FnMut() -> f32) {
-        let mut shortcut: Option<i16> = None;
-        let mut guard = 0;
-        while self.planner.ring.len() < 32 && guard < 64 {
-            guard += 1;
+    /// FUN_0040F040 (planner vt+0x20): with `first`, emit the current node; then, while fewer than three steps are
+    /// planned (FUN_0041A698) and the walk has more (FUN_004089D0: not a node without edges on the last lap), walk on
+    /// (FUN_00408AE0) and emit the new node with the taken edge's shortcut.
+    fn plan(&mut self, graph: &RoadGraph, first: bool, rand: &mut dyn FnMut() -> f32) {
+        if first && let Some(k) = self.walk.current() {
+            let node = &self.walk.route.nodes[k];
+            let (road, scale, speed) = (node.road, node.scale, node.speed);
+            self.planner.step(graph, road, None, scale, speed);
+        }
+        while self.planner.steps() < 3 && !self.walk.ended() {
+            let flag = self.walk.advance(rand());
             let Some(k) = self.walk.current() else { break };
-            let node = self.walk.route.nodes[k].clone();
-            let sc = shortcut.filter(|&f| 0 <= f).and_then(|f| self.shortcuts.get(f as usize)).cloned();
-            self.planner.step(graph, node.road, sc.as_ref(), node.scale, node.speed);
-            shortcut = self.walk.advance(rand());
+            let node = &self.walk.route.nodes[k];
+            let (road, scale, speed) = (node.road, node.scale, node.speed);
+            let sc = flag.filter(|&f| 0 <= f).and_then(|f| self.shortcuts.get(f as usize)).cloned();
+            self.planner.step(graph, road, sc.as_ref(), scale, speed);
+        }
+    }
+
+    /// FUN_00419368, repeated up to seven: the planner's current waypoint into the window, then the planner's vt+0x10
+    /// (FUN_0040EF70): plan (vt+0x20 without `first`) and step its cursor (FUN_0041A948).
+    fn fill(&mut self, graph: &RoadGraph, rand: &mut dyn FnMut() -> f32) {
+        while self.window.waypoints.len() < 7 {
+            let Some(w) = self.planner.take() else { break };
+            self.window.waypoints.push_back(w);
+            self.plan(graph, false, rand);
+            self.planner.advance();
         }
     }
 
@@ -395,10 +501,7 @@ impl AiRoute {
             // FUN_00419C30 stamps +0x13C with the race clock.
             self.last_advance = clock;
         }
-        if self.planner.ring.len() < 8 {
-            self.plan(graph, rand);
-        }
-        self.window.fill(&mut self.planner);
+        self.fill(graph, rand);
         // FUN_0040E1B8: on an advance (or while unset) the timeout = clamp(0.09 · the distance to the first waypoint,
         // 8, 35) s (DAT_00618BB4), or 100000 with no waypoint.
         if advanced || self.timeout < 0.0 {
@@ -517,12 +620,24 @@ mod tests {
         let (w0, _) = r.update(&graph, Vec3::ZERO, 0.0, &mut || 0.5).unwrap();
         assert!(w0.radius > 0.0);
         // Consecutive waypoints stay within a sane step (the 1000 m midpoint rule bounds them).
-        let all: Vec<Waypoint> = r.window.waypoints.iter().chain(r.planner.ring.iter()).copied().collect();
+        let all: Vec<Waypoint> = r.window.waypoints.iter().chain(r.planner.queued().iter()).copied().collect();
         eprintln!("bucktown: {} waypoints, first {:?}", all.len(), all.first());
         assert!(all.len() > 10, "{}", all.len());
         for p in all.windows(2) {
             let d = ((p[0].x - p[1].x).powi(2) + (p[0].z - p[1].z).powi(2)).sqrt();
             assert!(d < 1001.0, "{d}");
         }
+        // Driving onto each window waypoint in turn: the planner stays within three steps and keeps the window full
+        // through the laps.
+        assert!(r.planner.steps() <= 3);
+        let mut taken = 0;
+        for _ in 0..300 {
+            let Some(w) = r.window.waypoints.front().copied() else { break };
+            r.update(&graph, Vec3::new(w.x, 0.0, w.z), 0.0, &mut || 0.5);
+            assert!(r.planner.steps() <= 3, "{}", r.planner.steps());
+            taken += 1;
+        }
+        eprintln!("bucktown: {taken} waypoints driven");
+        assert!(taken > 100, "{taken}");
     }
 }
