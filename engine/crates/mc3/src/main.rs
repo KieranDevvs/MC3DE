@@ -738,6 +738,8 @@ struct Game {
     local_cam_index: Vec<usize>,
     /// Their HUDs' splash queues (each local player's HUD +0x50 splash manager, as `splashes`).
     local_splashes: Vec<Vec<hud::SplashEvent>>,
+    /// Their camera transitions (the old camera, time left, total), as `cam_blend`.
+    local_blend: Vec<Option<(ChaseCamera, f32, f32)>>,
     /// Their lap counters' last shown lap and best lap, as `lap_text`.
     local_lap_text: Vec<(i32, f32)>,
     /// Their LOOKBACK state and the camera the reverse camera replaced, as `looking_back` / `saved_chase`.
@@ -959,6 +961,7 @@ impl Game {
             local_looking: Vec::new(),
             local_splashes: Vec::new(),
             local_lap_text: Vec::new(),
+            local_blend: Vec::new(),
             looking_back: false,
             cam_index: 1,
             cam_blend: None,
@@ -1623,6 +1626,7 @@ impl Game {
             game.local_looking = (0..game.local_chase.len()).map(|_| (false, None)).collect();
             game.local_splashes = vec![Vec::new(); args.players.saturating_sub(1)];
             game.local_lap_text = vec![(1, -1.0); args.players.saturating_sub(1)];
+            game.local_blend = (0..game.local_chase.len()).map(|_| None).collect();
             // The race reset's kind-16 prepares, held until the racers exist.
             for a in std::mem::take(&mut game.racer_actions) {
                 racer_action(&mut game.opponents, a);
@@ -1968,8 +1972,8 @@ impl Game {
         log::info!("camera: {}", if index == 0 { "POV".to_owned() } else { format!("chase{index}") });
     }
 
-    /// CAM_UP for local player `slot` (1..3): the same order and skipping as [`Game::next_camera`], over the same car's
-    /// tunes. Interim (M-01): the new camera cuts in; the player's blend (FUN_0031F0D8) is not kept per player.
+    /// CAM_UP for local player `slot` (1..3): the same order, skipping and transition (FUN_0031F0D8: a cut with no
+    /// BlendTime, else a blend from the old camera) as [`Game::next_camera`], over the same car's tunes.
     fn next_local_camera(&mut self, slot: usize) {
         let Some(world) = &self.world else { return };
         let Some(o) = self.opponents.iter().find(|o| o.local == Some(slot)) else { return };
@@ -1992,8 +1996,12 @@ impl Game {
         };
         *current = index;
         next.aspect = chase.aspect;
+        let time = next.tune.blend_time;
         step_camera(&mut next, &o.car, world);
-        *chase = next;
+        let old = std::mem::replace(chase, next);
+        if let Some(b) = self.local_blend.get_mut(slot - 1) {
+            *b = (0.0 < time).then_some((old, time, time));
+        }
     }
 
     /// LOOKBACK for local player `slot` (1..3): [`Game::look_back`] on its camera — the POV looks back, a chase
@@ -2026,6 +2034,9 @@ impl Game {
             saved.activate();
             step_camera(&mut saved, &o.car, world);
             *chase = saved;
+        }
+        if let Some(b) = self.local_blend.get_mut(slot - 1) {
+            *b = None;
         }
     }
 
@@ -3261,8 +3272,19 @@ impl Game {
                 step_camera(chase, car, world);
             }
             for o in &self.opponents {
-                if let Some(cam) = o.local.and_then(|slot| self.local_chase.get_mut(slot - 1)) {
+                let Some(slot) = o.local else { continue };
+                if let Some(cam) = self.local_chase.get_mut(slot - 1) {
                     step_camera(cam, &o.car, world);
+                }
+                // The transition keeps updating the old camera and counts its time down (FUN_0031F508).
+                if let Some(b) = self.local_blend.get_mut(slot - 1) {
+                    if let Some((old, left, _)) = b {
+                        step_camera(old, &o.car, world);
+                        *left -= PHYSICS_DT;
+                    }
+                    if b.as_ref().is_some_and(|b| b.1 <= 0.0) {
+                        *b = None;
+                    }
                 }
             }
             // The transition keeps updating the old camera and counts its time down (FUN_0031F508).
@@ -3704,10 +3726,20 @@ impl Game {
 
     /// Local player `player`'s view (0: the player's camera, else that local player's chase camera, M-01).
     fn player_frame(&self, player: usize, aspect: f32) -> mc3_render::Frame {
-        match player.checked_sub(1).and_then(|i| self.local_chase.get(i)) {
-            Some(chase) => self.frame_from(aspect, chase.matrices(aspect)),
-            None => self.frame(aspect),
-        }
+        let Some(i) = player.checked_sub(1) else { return self.frame(aspect) };
+        let Some(chase) = self.local_chase.get(i) else { return self.frame(aspect) };
+        // During a transition both cameras track the car's matrix position, as the player's (`camera_matrices`; the
+        // camera effects' blend view is the player's alone).
+        let matrices = match (self.local_blend.get(i).and_then(Option::as_ref), &self.world, self.opponents.iter().find(|o| o.local == Some(player))) {
+            (Some((old, left, time)), Some(w), Some(o)) => {
+                let t = 1.0 - left / time * old.tune.blend_goal;
+                let tracked = w.physics.bodies[o.car.chassis].translation();
+                let (p, f) = camera::blend_views((old.render_position, old.forward(), tracked), (chase.render_position, chase.forward(), tracked), t, 3);
+                chase.matrices_at(aspect, p, f)
+            }
+            _ => chase.matrices(aspect),
+        };
+        self.frame_from(aspect, matrices)
     }
 
     fn frame(&self, aspect: f32) -> mc3_render::Frame {

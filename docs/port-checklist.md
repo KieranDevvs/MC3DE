@@ -2316,8 +2316,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       own), drawn in its viewport (hud.md "Splashes": centre at viewport x + w/2, y + h · Height, Height ≥ 0.272
       with several players, images 50 lower with two). Their lap-counter messages (Final Lap, Best Lap) too. Open:
       the other players' splash sounds and special ability, the
-      extra players' own cars from the front end (U-03); their abilities; the camera blend on their CAM_UP (2026-12-07: CAM_UP
-      from their pad steps POV / chase1..4 as the player's does, but cuts; LOOKBACK looks back as the player's; their
+      extra players' own cars from the front end (U-03); their abilities; the camera effects (camfx) on their views (2026-12-07:
+      CAM_UP from their pad steps POV / chase1..4 with the player's cut / blend (FUN_0031F0D8, FUN_0031F508); LOOKBACK looks back as the player's; their
       damage response, wreck and recovery run as the player's; each gets the finish mode on finishing or timing out
       (its own timed-race clock, FUN_003DE380 per player), and the race goes to state 6 only once every local
       player is done, FUN_003F4D10); per-player engine sound (they sound as opponents); network-game placement)
