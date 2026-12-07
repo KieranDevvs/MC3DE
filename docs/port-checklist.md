@@ -1751,7 +1751,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       rectangles, as FUN_002BC8A0's two passes. Monospace mode (cell = widest w + b, glyphs centred) and the
       blank/backspace rules ported. Open: vector shapes / Flash front end (X-15))
 - [x] R-25 Video playback surface (F-110): `UiLayer::add_dynamic_texture` / `update_texture`; frames drawn 4:3 on black
-- [ ] R-26 Performance target: 60+ fps at 4K on mid-range GPUs; GPU memory budget
+- [ ] R-26 Performance target: 60+ fps at 4K on mid-range GPUs; GPU memory budget (finding 2026-12-07, T-09: on an
+      RTX 4080 SUPER the 4K scene pass takes 0.59 ms of GPU time in a 4.4 ms frame, so the frame cost is CPU-side draw
+      submission; open: a run on a mid-range GPU and the memory budget)
 
 ## 6. Engine — audio (`A`)
 
@@ -2184,7 +2186,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       evidence as read (tooling or engine code names it: 14,599), documented only (2,294) or unhandled (none);
       STREAMS.DAT, BANKS.DAT and VIDEO/ are read whole by `audio`, `banks` and `movies`)
 - [ ] T-08 Parity checklist vs. PS2 captures (PCSX2 recordings of key scenes) per area
-- [ ] T-09 Performance profiling and budgets (partial: `mc3 <scene> --shot x.png --bench N` renders N frames headless
+- [x] T-09 Performance profiling and budgets (closed 2026-12-07; `mc3 <scene> --shot x.png --bench N` renders N frames headless
       (simulation + sync + render, GPU-waited) and prints mean / p95 frame and simulation times. RTX 4080 SUPER,
       350Z at the garage, 300 frames: Atlanta midnight 10.2 ms mean / 16.6 p95 at 1080p, 10.7 / 16.5 at 4K; Tokyo
       midnight 7.4 / 16.1 at 1080p, 6.6 / 12.3 at 4K. The GPU is not the limit (4K ≈ 1080p); the 1/60 s simulation
@@ -2194,7 +2196,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       like the game's inactive prop instances; since 2026-12-07 inactive props are fixed bodies, GU-30): step 0.06 ms, Atlanta 3.99 ms / 251 fps at 1080p (Tokyo 3.43 ms /
       291 fps). Budget at 60 fps (16.7 ms): simulation < 1 ms, render < 8 ms, leaving the rest for audio and
       streaming. Also seen: a building-like block on the road near the Atlanta garage: a hole in the road surface
-      showing the mirrored reflection geometry beneath (F-32). Open: profiling on a mid-range GPU (R-26) and per-pass GPU timings)
+      showing the mirrored reflection geometry beneath (F-32). Per-pass GPU timings (2026-12-07): `--bench` writes
+      timestamp queries around the scene and post passes (`mc3_render::GpuTimer`, when the adapter has
+      `TIMESTAMP_QUERY`) and prints their means. Atlanta midnight, 350Z, 200 frames: scene pass 0.38 ms at 1080p,
+      0.59 ms at 4K (frame 4.24 / 4.42 ms), PS2 look at 4K 0.31 + post 0.035 ms. So the frame is CPU-bound (5,862 draw
+      calls and the per-frame sync), not GPU-bound. Profiling on a mid-range GPU is R-26)
 - [ ] T-10 Full playthrough QA (career 100%, arcade, split-screen) on Windows and Linux
 
 ## 20. Packaging, distribution and legal (`D`)

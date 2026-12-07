@@ -3194,7 +3194,9 @@ async fn gpu(instance: &wgpu::Instance, surface: Option<&wgpu::Surface<'_>>) -> 
         .context("no suitable GPU adapter")?;
     let info = adapter.get_info();
     log::info!("adapter: {} ({:?})", info.name, info.backend);
-    let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor::default()).await?;
+    // Timestamp queries when the adapter has them (T-09: `--bench` per-pass GPU timings).
+    let features = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
+    let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor { required_features: features, ..Default::default() }).await?;
     Ok((adapter, device, queue))
 }
 
@@ -3343,6 +3345,11 @@ fn bench(args: &Args, game: &mut Game, renderer: &mut Renderer, device: &wgpu::D
     let targets = renderer.create_targets(device, w, h);
     let controls = Controls { throttle: args.throttle.max(0.0), brake: (-args.throttle).max(0.0), steer: args.steer, ..Default::default() };
     let (mut sim, mut total) = (Vec::new(), Vec::new());
+    let (mut gpu_scene, mut gpu_post) = (Vec::new(), Vec::new());
+    renderer.gpu_timer = mc3_render::GpuTimer::new(device, queue);
+    if renderer.gpu_timer.is_none() {
+        println!("  (no timestamp queries on this adapter: no per-pass GPU times)");
+    }
     game.profile = Some([0.0; 4]);
     for _ in 0..args.bench {
         let t0 = Instant::now();
@@ -3353,7 +3360,18 @@ fn bench(args: &Args, game: &mut Game, renderer: &mut Renderer, device: &wgpu::D
         device.poll(wgpu::PollType::wait_indefinitely()).context("device poll")?;
         sim.push((t1 - t0).as_secs_f64() * 1000.0);
         total.push(t0.elapsed().as_secs_f64() * 1000.0);
+        if let Some(t) = &renderer.gpu_timer {
+            let (scene, post) = t.read(device)?;
+            gpu_scene.push(scene);
+            gpu_post.extend(post);
+        }
     }
+    if !gpu_scene.is_empty() {
+        let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
+        let post = if gpu_post.is_empty() { String::from("no post pass") } else { format!("post pass {:.3} ms", mean(&gpu_post)) };
+        println!("  GPU per frame: scene pass {:.3} ms, {post} (mean of {} frames)", mean(&gpu_scene), gpu_scene.len());
+    }
+    renderer.gpu_timer = None;
     let stats = |v: &mut Vec<f64>| {
         v.sort_by(f64::total_cmp);
         (v.iter().sum::<f64>() / v.len() as f64, v[(v.len() * 95 / 100).min(v.len() - 1)])

@@ -228,6 +228,8 @@ pub struct Renderer {
     /// A fixed scene size (the PS2 look, R-23: 512 x 448) stretched to the output in the post pass; overrides
     /// `render_scale`.
     pub fixed_size: Option<(u32, u32)>,
+    /// Per-pass GPU timestamps (T-09, `--bench`), when set.
+    pub gpu_timer: Option<GpuTimer>,
     /// FXAA in the post pass.
     pub fxaa: bool,
     post_pipeline: wgpu::RenderPipeline,
@@ -484,7 +486,7 @@ impl Renderer {
         });
         Self {
             pipelines, camera_buffer, camera_group, material_layout, sampler, white, models: Vec::new(), color_format, samples,
-            render_scale: 1.0, fixed_size: None, fxaa: false, post_pipeline, post_layout, post_sampler, dynamic: Vec::new(),
+            render_scale: 1.0, fixed_size: None, gpu_timer: None, fxaa: false, post_pipeline, post_layout, post_sampler, dynamic: Vec::new(),
         }
     }
 
@@ -865,7 +867,7 @@ impl Renderer {
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: self.gpu_timer.as_ref().map(|t| t.writes(0)),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -956,13 +958,17 @@ impl Renderer {
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: self.gpu_timer.as_ref().map(|t| t.writes(2)),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
             pass.set_pipeline(&self.post_pipeline);
             pass.set_bind_group(0, group, &[]);
             pass.draw(0..3, 0..1);
+        }
+        if let Some(t) = &self.gpu_timer {
+            t.post.set(targets.scene.is_some());
+            t.resolve(&mut encoder);
         }
         queue.submit([encoder.finish()]);
     }
@@ -1108,6 +1114,63 @@ pub fn render_offscreen(device: &wgpu::Device, queue: &wgpu::Queue, renderer: &R
         }
     }
     Ok(out)
+}
+
+/// Per-pass GPU timings (T-09): timestamps at the start and end of the scene pass (queries 0, 1) and the post pass
+/// (2, 3), resolved and copied to a readable buffer with each frame. Needs `Features::TIMESTAMP_QUERY`.
+pub struct GpuTimer {
+    set: wgpu::QuerySet,
+    resolve: wgpu::Buffer,
+    read: wgpu::Buffer,
+    period_ns: f32,
+    /// Whether the last frame had a post pass (queries 2, 3 written).
+    post: std::cell::Cell<bool>,
+}
+
+impl GpuTimer {
+    /// None when the device was created without timestamp queries.
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<GpuTimer> {
+        if !device.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
+            return None;
+        }
+        let set = device.create_query_set(&wgpu::QuerySetDescriptor { label: Some("gpu timer"), ty: wgpu::QueryType::Timestamp, count: 4 });
+        let buffer = |usage, label| device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: 4 * wgpu::QUERY_SIZE as u64, usage, mapped_at_creation: false });
+        Some(GpuTimer {
+            set,
+            resolve: buffer(wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC, "gpu timer resolve"),
+            read: buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, "gpu timer read"),
+            period_ns: queue.get_timestamp_period(),
+            post: std::cell::Cell::new(false),
+        })
+    }
+
+    fn writes(&self, first: u32) -> wgpu::RenderPassTimestampWrites<'_> {
+        wgpu::RenderPassTimestampWrites { query_set: &self.set, beginning_of_pass_write_index: Some(first), end_of_pass_write_index: Some(first + 1) }
+    }
+
+    fn resolve(&self, encoder: &mut wgpu::CommandEncoder) {
+        let n = if self.post.get() { 4 } else { 2 };
+        encoder.resolve_query_set(&self.set, 0..n, &self.resolve, 0);
+        encoder.copy_buffer_to_buffer(&self.resolve, 0, &self.read, 0, n as u64 * wgpu::QUERY_SIZE as u64);
+    }
+
+    /// The last submitted frame's scene and post pass times in milliseconds (waits for the GPU).
+    pub fn read(&self, device: &wgpu::Device) -> Result<(f64, Option<f64>)> {
+        let slice = self.read.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        device.poll(wgpu::PollType::wait_indefinitely()).context("device poll")?;
+        rx.recv()?.context("map timer")?;
+        let t: Vec<u64> = {
+            let data = slice.get_mapped_range().map_err(|e| anyhow::anyhow!("map range: {e:?}"))?;
+            data.chunks_exact(8).map(|c| u64::from_le_bytes(c.try_into().unwrap())).collect()
+        };
+        self.read.unmap();
+        let ms = |a: u64, b: u64| b.saturating_sub(a) as f64 * self.period_ns as f64 / 1e6;
+        Ok((ms(t[0], t[1]), self.post.get().then(|| ms(t[2], t[3]))))
+    }
 }
 
 fn uniform_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
