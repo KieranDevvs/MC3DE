@@ -39,6 +39,27 @@ via the table at 0x615BE8: 0 speedometer, 1 localMap, 2 globalMap, 3 rearviewMir
 | +0x58 | | 5 |
 | +0x20 / +0x38 / +0x68 / +0x70 | | 9 / 8 / 6 / 7 |
 
+Every element by its constructor (the manager constructor FUN_002710B0, traced 2026-12-07): +0x0C / +0x10 the arrows
+(FUN_0029BEC8), +0x14 FUN_0028A288 (the location list, 0x48 bytes), +0x18 local map, +0x1C global map (FUN_00287ED0),
++0x20 career map (only in career), +0x24 mirror, +0x28 speedometer, +0x2C tachometer, +0x30 ability bar, +0x34 gear,
++0x38 the indicator (FUN_0027A7D8, built only when the race type is not 0..2, FUN_00272F40), +0x3C damage meter
+(FUN_00275068), +0x40 slipstream bar (FUN_0028C1B0), +0x44 nitro bar (FUN_0028ACB0), +0x48 timer (FUN_0028E020), +0x4C
+clock (FUN_002742F8), +0x50 splash manager (FUN_002955D0), +0x54 rank (FUN_002919F0), +0x58 lap counter
+(FUN_0027B3E8), +0x5C drop counter (FUN_002780D8), +0x60 the powerup element (FUN_0028BB48, vtable 0x626290, shared
+tune `powerup` FUN_0028C0A8; G-10), +0x64 the flag element (FUN_002794A0, vtable 0x625B60, shared tune `flag`
+FUN_00279A68; the flag types 10 / 11 / 15), +0x68 chat (FUN_00272F68, network), +0x6C FUN_0028D270 (one byte, not
+drawn), +0x70 the network notifications (FUN_0028B678, vtable 0x626238: draw FUN_0028B980 only in pause state 2 with
+FUN_00346180, four icons `network_friendInvitation`, `network_gameinvitation`, `network_message`,
+`network_clubinvitation` faded in / out over 20 frames by the flags DAT_0061497C..F that the network code
+FUN_001E6434 sets; M-03).
+- The indicator (`hudIndicator`, vtable 0x625CB0; tune `indicator_<n>_player_game-player_<slot>.hudindicator`
+  FUN_0027B130: `sizeX/Y`, `ActivePosX/Y`, `ActiveSizeX/Y`, `transTimeLimit`, `startAlpha`, `endAlpha`, `timeLimit`,
+  `delayLimit`, `timeMultiplier`, the `selectOn` image box) slides the texture `hud_messageOn_<name>` (FUN_0027A9F8,
+  the name from FUN_002BDCB8) from its rest box (PosX −89) to the active box over `transTimeLimit`, holds it
+  `timeLimit`, and slides it back (update FUN_0027AF50, states 1..4 on the race step; draw FUN_0027AE98). Its only
+  starter FUN_0027AAF0 is a member-function pointer at 0x660D28 among the career challenge strings
+  (`CC_new_race_available`, `CC_RaceToRaceStart_*`): a career message (X-13).
+
 Per-frame draw (0x272478..0x27266C, each element's vt+0x30): after FUN_0052F678 and the +0x90 branch (FUN_0029C2D0
 on +0x0C / +0x10), the damage meter +0x3C, then +0x24, then +0x40, +0x44, +0x48, +0x4C, +0x54, +0x58, +0x5C,
 tachometer +0x2C, +0x30, gear +0x34, speedometer +0x28, +0x60, +0x64, local map +0x18, then +0x50 (FUN_00296390),
