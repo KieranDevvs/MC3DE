@@ -79,12 +79,25 @@ impl Hold {
     /// FUN_003F9E78's part: FUN_003FA048 (+0x15D = −1, +0x140 FUN_003F95A0, +0x144 = 0, +0x148 FUN_003F9688,
     /// +0x15C / +0x14C = 0, +0x154 FUN_003F9858, +0x150 / +0x158 = 0, +0x160 = 100·r), then +0x168 = −2.6 + 0.8·r.
     pub fn reset(r: &mut dyn FnMut() -> f32) -> Hold {
+        let mut h = Hold::reset_fields(r);
+        h.launch_at = r() * 0.8 - 2.6;
+        h
+    }
+
+    /// FUN_003FA048 alone (the cop path reset FUN_004111B0 runs it again after FUN_003F9E78): the wiggle, rev and stop
+    /// fields and their waits drawn afresh; the launch time +0x168 is kept.
+    pub fn rearm(&mut self, r: &mut dyn FnMut() -> f32) {
+        let launch_at = self.launch_at;
+        *self = Hold::reset_fields(r);
+        self.launch_at = launch_at;
+    }
+
+    fn reset_fields(r: &mut dyn FnMut() -> f32) -> Hold {
         let _t140 = wait_a(r);
         let wiggle_wait = wiggle_wait(r);
         let rev_wait = rev_wait(r);
         let _t160 = r() * 100.0;
-        let launch_at = r() * 0.8 - 2.6;
-        Hold { wiggle: -1, wiggle_left: 0.0, wiggle_wait, launch: false, rev_left: 0.0, rev_throttle: 0.0, rev_wait, rev_curve: None, stop: false, launch_at }
+        Hold { wiggle: -1, wiggle_left: 0.0, wiggle_wait, launch: false, rev_left: 0.0, rev_throttle: 0.0, rev_wait, rev_curve: None, stop: false, launch_at: 0.0 }
     }
 
     /// FUN_003FA660 for one frame of `dt` at race clock `clock`, the racer's start time `start`; `launch_ok` is

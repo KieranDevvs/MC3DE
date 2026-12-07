@@ -215,6 +215,7 @@ impl Driver {
     }
 
     /// The slide value +0x110.
+    #[cfg(test)]
     pub fn slide(&self) -> f32 {
         self.slide
     }

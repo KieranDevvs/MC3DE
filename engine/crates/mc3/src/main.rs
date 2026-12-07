@@ -1258,7 +1258,15 @@ impl Game {
                                 let head_color = glow::headlight_color(
                                     Tune::load(tune_dir.join("vehicle").join("customdata").join(&vp).join("default.mccarcustom")).ok().is_some_and(|c| c.f32("m_hasXenonHeadlights", 0.0) != 0.0),
                                 );
-                                game.opponents.push(OpponentCar { car: c, start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, lights, head_color, hold: prerace::Hold::reset(&mut || engine_sound::Lcg::default().next01()) });
+                                game.opponents.push(OpponentCar { car: c, start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, lights, head_color, hold: {
+                                    // The race path reset FUN_003F9E78; the cop path reset FUN_004111B0 runs it, then FUN_003FA048 again.
+                                    let mut r = || engine_sound::Lcg::default().next01();
+                                    let mut h = prerace::Hold::reset(&mut r);
+                                    if cop {
+                                        h.rearm(&mut r);
+                                    }
+                                    h
+                                } });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -2404,9 +2412,11 @@ impl Game {
                 // FUN_003F3878's race vt+0x70, base FUN_005C7230 empty, class FUN_003F5568, changes no AI state).
                 let ai = if kill {
                     None
-                } else if held && !o.cop {
+                } else if held && (!o.cop || o.cop_ai.as_ref().is_some_and(|a| a.state < 2)) {
                     // FUN_004031D0 → the race path's vt+0x18 FUN_00414B28 → FUN_003FA660 (the racer's current
-                    // behaviour is not the pre-race path, +0x184: path +0x14 is 0, GU-54).
+                    // behaviour is not the pre-race path, +0x184: path +0x14 is 0, GU-54); a cop path's vt+0x18
+                    // FUN_004112F8 runs the same hold in states 0 / 1 (states 3 / 8 run FUN_003FA988 and 9 the pre-race
+                    // path, not ported: those still brake).
                     o.hold_step(world, hold_clock.unwrap_or(time), PHYSICS_DT, &self.prerace_curves, &mut self.prerace_shared, &mut rand)
                 } else if held {
                     None

@@ -249,7 +249,8 @@ navigator flag cleared and the hold flags +0x15C / +0x150 only, no route or plan
 state 9 FUN_003FA988 then FUN_00411418 once the behaviour reports done or the race clock passes −0.1. FUN_00412538
 sets the watch radius (+0x224 / +0x228: DAT_00618BC8 in states 0 / 1, DAT_00618BD0 in 2 / 3, 0 / DAT_00618BCC in
 4..6) and FUN_00411570 moves a cop with a target into pursuit (state 4 beyond 0.75·DAT_00618BD4, else 6). Ported:
-states 0 / 1 as a parked car (GU-63).
+states 0 / 1 as a parked car (GU-63), held before its start time by the pre-race hold (`prerace.rs`; the reset's
+second FUN_003FA048 redraws the hold's waits, keeping the launch time).
 
 **Cop pursuit states** (FUN_00411570, the cop's vt+0x44 per frame, nothing in states 8 / 9; constants DAT_00618BD4..
 BF8 = 300, 30, 1, 1000, 20, 500, 1.3, 2.0, 0.075, 30): FUN_00412538 (the watch, below) first. Without a target (+0x218)
