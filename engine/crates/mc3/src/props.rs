@@ -7,7 +7,7 @@
 //! handler FUN_004EACC0 activates it (FUN_004DE3A0) and solves the same step again with it dynamic (FUN_004EB360).
 //! Here an inactive prop is a fixed body; `activate` checks the threshold after a step and the caller re-runs the
 //! step from `saved` states. Trees (+0x92 = 1) are re-deactivated after every hit, so they stay fixed. Not reversed
-//! yet (GU-30): the surface of box bounds and the centre of mass (the bound's centroid offset +0x20 is used).
+//! yet (GU-30): the surface of box bounds. The centre of mass is the bound's CG point (mostly the prop's base).
 //!
 //! Contact materials: the game combines a pair's materials per contact (FUN_004DD248) as friction
 //! max(0, μA · μB) and elasticity min(1, eA · eB), so prop colliders use Rapier's multiply rule (it outranks the
@@ -41,7 +41,10 @@ struct Archetype {
     /// Archetype +0x3C: the collider's gravity force is mass · scale · −9.8 (FUN_004DB7C8).
     #[serde(default = "one")]
     gravity: f32,
+    /// Angular inertia about the body point `offset`.
     inertia: [f32; 3],
+    /// The body point (centre of mass) in the prop frame: the bound's CG offset +0x2C when its flag +7 is set,
+    /// else the placement origin (FUN_004DAE98).
     #[serde(default)]
     offset: [f32; 3],
     /// Archetype +0x94 when ≥ 0: replaces the combined elasticity of every contact (FUN_003888C0).
@@ -378,7 +381,7 @@ mod tests {
     #[test]
     fn a_prop_activates_past_its_impulse_threshold_and_its_instance_follows() {
         let mut world = World::flat();
-        let json = r#"{"archetypes":[{"name":"can","kind":1,"mass":50,"inertia":[18.7,4.08,18.7],"offset":[0,0.5,0],
+        let json = r#"{"archetypes":[{"name":"can","kind":1,"mass":50,"inertia":[18.7,4.08,18.7],"offset":[0,0,0],
             "shapes":[{"type":1,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0.5,0,1],"radius":0.35,"length":0.3}]}],
             "bodies":[{"archetype":0,"class":9,"index":0,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,10,0,0,1]}]}"#;
         let path = std::env::temp_dir().join("mc3_props_test.json");

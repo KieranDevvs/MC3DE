@@ -435,7 +435,9 @@ archetype +0x00 u32 kind (1; 3 for street lights, poles, trees), +0x04 tag 0x7B0
           +0x10 type flags 0x402, +0x14 include flags 0xFFFFFFFF, +0x1C mass, +0x20 1 / mass,
           +0x24 angular inertia (vec3), +0x30 its inverse, +0x3C gravity scale 2.0 (FUN_004DB7C8)
           kind 3 also: +0x90 s16 30, +0x92 s16 (1: trees and `breakwin`), +0x94 f32 (0.2 lights, -1 trees)
-bound     +0x04 u8 type (switch FUN_0046CB28), +0x08 AABB min, +0x14 max, +0x20 centroid offset, +0x2C CG offset,
+bound     +0x04 u8 type (switch FUN_0046CB28), +0x07 CG flag, +0x08 AABB min, +0x14 max, +0x20 centroid offset,
+          +0x2C CG offset (the body point when +0x07 is set, else the origin: FUN_004DAE98; the archetype inertia is
+          about it, e.g. the trash can's box about its base; non-zero on 10 of Atlanta's 69 archetypes),
           +0x38 radius
   type 1  capsule (FUN_0047AA98): +0x4C radius, +0x50 cylinder length along Y, +0x54 material (global id)
   type 2  box (FUN_0046D808): the polygon layout with 8 vertices and 6 quads inline (+0x80 / +0xE0); +0x70 = size

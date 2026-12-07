@@ -14,8 +14,10 @@ namespace MC3DE.Formats.Physics;
 public sealed record PropShape(int Type, Matrix4x4 Local, BoundGeometry? Geometry, float Radius, float Length, uint? Material);
 
 /// <summary>A prop type's physics archetype (type +0xBC): mass, inertia and its shapes.</summary>
-/// <param name="Offset">The top bound's +0x20 vector (the AABB-centre-like offset; the engine uses it as the centre of
-/// mass, GU-30).</param>
+/// <param name="Offset">The rigid body's point in the prop frame (its centre of mass, the pivot and where gravity
+/// acts): the top bound's CG offset +0x2C when its flag byte +7 is set, else the origin. The collider places the
+/// instance at body − R · that offset (FUN_004DAE98), and the archetype's inertia is about it (the trash can's
+/// 18.7 / 4.08 / 18.7 is its 50 kg box about the base). Most props have the flag clear, so they pivot at their base.</param>
 /// <param name="StaysPut">Kind-3 archetypes whose s16 at +0x92 is 1 (trees): the collision callback FUN_003889D0 sets
 /// the instance's state +0x2F to 2 and hands it back to the level as inactive (level vt+0x20), so they are never
 /// knocked over.</param>
@@ -41,7 +43,7 @@ public sealed record PropBody(int Archetype, int Class, int Index, Matrix4x4 Wor
 ///   setter vt+0x44, applied by the collider's vt+0x1C FUN_004DB7C8 as force y += mass · scale · −9.8); kind 3 also +0x90 s16 30, +0x92 s16 (1 = trees:
 ///   re-deactivated when hit, FUN_003889D0), +0x94 f32 (0.2 lights, −1 trees; FUN_003888C0 writes it into each
 ///   contact while the instance state +0x2F is 0: the contact's combined elasticity, see ContactElasticity)
-/// bound (switch FUN_0046CB28 on the byte at +0x04): +0x08 AABB min, +0x14 max, +0x20 centroid offset, +0x38 radius
+/// bound (switch FUN_0046CB28 on the byte at +0x04): +0x08 AABB min, +0x14 max, +0x07 CG flag, +0x20 centroid offset, +0x2C CG offset (used when +0x07 is set), +0x38 radius
 ///   type 1 capsule (FUN_0047AA98): +0x4C radius, +0x50 cylinder length along Y, +0x54 material id
 ///   type 2 box (FUN_0046D808): polygon layout (8 vertices, 6 quads inline at +0x80 / +0xE0); +0x70 the box size
 ///   type 3 convex hull (FUN_004789B8): polygon layout as the city bounds (CityBounds.ReadGeometry)
@@ -71,7 +73,7 @@ public static class PropPhysics
         bool staysPut = kind == 3 && a + 0x94 <= data.Length && BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(a + 0x92)) == 1;
         float? elasticity = kind == 3 && a + 0x98 <= data.Length && F(data, a + 0x94) >= 0 ? F(data, a + 0x94) : null;
         int activation = kind == 3 && a + 0x92 <= data.Length ? BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(a + 0x90)) : DefaultActivationScale;
-        return new PropArchetype(name, kind, F(data, a + 0x1C), V3(data, a + 0x24), V3(data, bound + 0x20), shapes, staysPut, F(data, a + 0x3C), elasticity, activation);
+        return new PropArchetype(name, kind, F(data, a + 0x1C), V3(data, a + 0x24), data[bound + 7] != 0 ? V3(data, bound + 0x2C) : Vector3.Zero, shapes, staysPut, F(data, a + 0x3C), elasticity, activation);
     }
 
     private static void AddShapes(byte[] data, int bound, Matrix4x4 local, Func<uint, int> Reb, List<PropShape> shapes, int depth)

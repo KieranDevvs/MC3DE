@@ -147,6 +147,10 @@ public class PropLoadTests
         Assert.False(pole.StaysPut);
         Assert.False(trash.StaysPut);
         Assert.Equal(2f, trash.GravityScale);
+        // Body point: the trash can's bound has no CG flag, so it pivots at its base (its inertia 18.7 is about the
+        // base); the table's flagged CG is at 0.6 m.
+        Assert.Equal(System.Numerics.Vector3.Zero, trash.Offset);
+        Assert.Equal(0.6f, archetypes.Single(x => x.Name == "a_prop_table_01x").Offset.Y, 0.001f);
         // Contact elasticity override (+0x94): 0.2 on street lights, none on trees (−1) and kind-1 props.
         Assert.Equal(0.2f, pole.ContactElasticity!.Value, 0.0001f);
         Assert.Null(archetypes.Single(x => x.Name == "a_prop_alpha_tree_01x").ContactElasticity);
