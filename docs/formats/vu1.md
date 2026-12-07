@@ -134,9 +134,24 @@ drawers: for example the sprite drawers FUN_0052D098 / FUN_0052CD60 start MSCAL 
     - the city's sky hat (city manager +400 → FUN_0025C1E8, the sky draw) at the camera 0x70000030 with colour
       (1, 1, 1, 1).
 
-    So the environment map is the clear colour plus the sky dome seen through the wide-FOV camera. FUN_00561F18 then
-    uses the target as a texture (blend raw 0x58, colour mask 7) with FUN_002AE670. Whether more than the sky is
-    drawn into it is not traced;
+    So the environment map starts as the clear colour plus the sky dome. **Frame order (traced 2026-12-07):** the
+    manager is DAT_00615B40 +0x1D0 (built at 0x257990: FUN_00561378, 0x28F0 bytes, then FUN_00561540). The frame
+    renderer FUN_0024A80C walks the render phases (bits 1..0x800 of DAT_00615B0C); for each it calls the
+    begin / draw / end methods (vt+0xC / +0x14 / +0x10) of the 18 registered renderers (DAT_00615B08, FUN_0024A770;
+    +0x00 the phase mask, +0x18 vtable, +0x20 index) whose mask has the bit. Phase 4 is bracketed by the env map:
+    before it FUN_00562318 copies the current camera (DAT_0070E50C, 0x1A0 bytes, and the view matrix 0x70000030..)
+    into the manager's camera +0x3C / +0x50, binds the 256 × 256 colour / depth targets (+0x28 / +0x2C, texture
+    library vt+0x18) and draws the clear and the sky (FUN_00561A50); after it FUN_00562420 restores the frame buffer
+    (library vt+0x1C) and FUN_00561F18 draws the target over the whole screen twice (FUN_002AE670, screen size
+    DAT_0070E510 / 514): RGB (colour mask 7) with blend 0x58 (Cs · Ad + Cd), then alpha (mask 8) with blend preset 2.
+    So `__envmap__` holds the phase-4 draws, seen from the main camera, over the clear colour and sky; the cars use it
+    from the next frame on. Phase 8 runs FUN_00562730, FUN_00562F68, FUN_005641E8 and FUN_00563990; phase 0x100
+    FUN_00562D60 (not read). Renderers registered by the exe with bit 4: index 10 (vtable 0x627FB0, the car
+    renderer, mask 0x594, begin FUN_003071F8 / end FUN_003072A0 swap in the car draw lists of DAT_00618938) and
+    index 4 (vtable 0x62CCE8, the props, mask 0x66; FUN_0038BE98 sets alpha test 6 / ref 0x2D and z test for phase
+    4). The pack-loaded renderers (vtables 0x624DA8, 0x624F78, 0x6250F0, 0x6251E8, 0x625268, 0x632CC8, index and
+    mask from their pack data) are not resolved, nor what each draws in phase 4. `__specular__` (FUN_003B5214, a
+    64 × 64 target) is redrawn each frame by FUN_003B5394 from the manager's +0x28: a reduced copy of `__envmap__`;
   - the exact second texgen set;
   - (resolved) the mem 792 table: 16 quads uploaded by `UNPACK` 0x6C104318 (absolute address 0x318) before a
     model draw, indexed per vertex by input +128.w & 0xF (the damage zone, damage.md). `.w` scales the vertex's

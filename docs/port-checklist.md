@@ -994,8 +994,10 @@ values below are interim placeholders that keep the engine runnable; each must b
         of FUN_00561540 (camera FOV 100° in the garage / 140°, near 0.25, far 1000, axes negated, over
         `fx_static_envmap_garage` / `_night` (+0x34) blended 0.374 at night or in the garage, else 0.15).
       - `__specular__` (chrome / aa_chrome / exhaust_chrome ×85): a 64 × 64 32-bit target `specular` (FUN_003B5214)
-        redrawn by FUN_003B5394 (orthographic −1..1, view negated, blend preset 0xE) from the texture at
-        DAT_00615B40 +0x1D0 → +0x28 (not identified).
+        redrawn by FUN_003B5394 (orthographic −1..1, view negated, blend preset 0xE) from DAT_00615B40 +0x1D0 → +0x28,
+        the env-map manager's colour target: a reduced copy of `__envmap__`. Both wait on the env-map pass: the
+        target holds frame phase 4's draws from the main camera over the clear colour and sky, composited back
+        onto the screen (vu1.md "Frame order"); the phase-4 renderer set and draws need a live GS capture.
       - `__metalflake__` outside carpaint (`aa_trim` ×257, `carpaint_novinyl`): DAT_00616220, with `aa_trim`'s
         registry tint `trim_color_r..a` (default 1, FUN_003BB414 → instance +0x30..+0x33).
       - `carpaint` itself: its passes are drawn by the engine (R-11); only the export's base colour is the preview.
