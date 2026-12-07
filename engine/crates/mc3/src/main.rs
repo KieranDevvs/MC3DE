@@ -5599,7 +5599,7 @@ impl OpponentCar {
 
 /// Race trigger kind 16 on AI racer i (DAT_00618B68; FUN_005A6C40: none past the racer count): the cop path's park /
 /// patrol (`cop::CopAi`), or for a race path (types 2 / 3) with mode 4 the nitro request (+0x132 = 2). A race path's
-/// other modes force behaviour 1 (FUN_003FC3D8(path, 1, 0)), which the port's racers do not model.
+/// other modes force behaviour 1, the race route (FUN_003FC3D8(path, 1, 0)).
 fn racer_action(opponents: &mut [OpponentCar], a: triggers::Action) {
     match a {
         triggers::Action::RacerPrepare(i) => {
@@ -5612,7 +5612,13 @@ fn racer_action(opponents: &mut [OpponentCar], a: triggers::Action) {
             match &mut o.cop_ai {
                 Some(ai) => ai.trigger_patrol(),
                 None if mode == 4 => o.path_nitro = 2,
-                None => log::debug!("opponent {racer}: trigger behaviour 1 (mode {mode}) not modelled"),
+                // FUN_003FC3D8(path, 1, 0): the current behaviour (the ram's behaviour 6, if any) is left and the race
+                // route entered (FUN_0040CB40 clears its +4); a running action keeps its timer (+0x1AC / +0x1B0
+                // untouched), and the route's vt+0x2C never reports done, so only the timer ends it.
+                None => {
+                    o.ramming = false;
+                    log::debug!("opponent {racer}: race trigger re-enters the route (mode {mode})");
+                }
             }
         }
         _ => {}

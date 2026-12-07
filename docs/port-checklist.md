@@ -770,15 +770,17 @@ values below are interim placeholders that keep the engine runnable; each must b
       density list's `Large` / `Small` ranges (FUN_0021B1C8, `traffic::registered_vehicle`, 2026-12-07; interim: the
       draws are taken when the engine adds the records, after the pool cars' constructor draws, where the game draws
       during the race parse); `OnFire` has no effect beyond staying still. The steer index +0x150 is ported with the traffic car pose (AI-02). Kind 22 (the signal controllers) is ported (2026-12-07, race.md "Signal events"), and kind 16 (race.md
-      "Racer events": cop park / patrol, the opponents' nitro request and its FUN_00417300 firing; interim: mode 3's
-      FUN_00411498 is taken as FUN_00411458, a race path's forced behaviour 1 is not modelled, the game-mode-2 unlock
-      0x11 is taken as unlocked, and AI racer i is taken as the engine's opponent i), and kind 12 (race.md "Controlled
+      "Racer events": cop park / patrol, the opponents' nitro request and its FUN_00417300 firing; a race path's other modes re-enter
+      the route, behaviour 1 (FUN_003FC3D8, leaving the ram's behaviour 6); mode 3, FUN_00411498, is in no shipped
+      event; the nitro request's gate (FUN_003FD9D8: only in career, DAT_00619B00 = 2, the unlock FUN_004D4908) passes
+      outside career, where the engine's races run; AI racer i is the race's `Opponent` record i, FUN_003DCD98, which is the engine's
+      opponent i, the engine skipping a record only when its car model is missing), and kind 12 (race.md "Controlled
       trains": record k claims train k and is placed stopped at the reset, at its speed when fired; interim: the claims
       are made when the race loads with no earlier claims, and the traffic reset's return of the trains to their
       `.train` positions, FUN_00231948, is covered only by the engine loading the trains with the city). The lap and give-up re-prepares
-      are ported (`Triggers::lap` / `give_up`; interim: the lap's racer number is taken as the opponent index, like
-      kind 16's, and only the opponents' laps call it, and the give-up's path +0x2C count is not stored, its reader
-      untraced). Kinds 11, 41, 48 and 53 are used by no shipped race. The `va_cop` rule runs only in a network
+      are ported (`Triggers::lap` / `give_up`: FUN_003F3878 is the AI racers' lap handler, indexed by AI racer, and the
+      only caller of FUN_005A6348, so the players' laps (FUN_003F3608) re-prepare nothing; traced 2026-12-07; interim:
+      the give-up's path +0x2C count is not stored, its reader untraced). Kinds 11, 41, 48 and 53 are used by no shipped race. The `va_cop` rule runs only in a network
       session (DAT_00619B10 +0x45 is 100 offline, FUN_004BDDE0; race.md "Triggers") and is not ported.
 - [ ] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct
       call site in the executable (it is reached through a virtual call not found statically), so the port runs it

@@ -720,8 +720,8 @@ the radius now and outside it before. A hit fires the trigger (vt+0x28 FUN_005A3
 event activated with the racer and +0x08 = delay + clock) and adds it to the active list. FUN_005A5C78 then runs
 each active trigger (vt+0x24 FUN_005A3C10): in state 2 each chosen event not done ticks; once all are done (at once
 when not in state 2) it goes to state 3 (vt+0x38; +0x10, which would send it back to 1 through vt+0x3C, is only ever
-cleared) and leaves the list. A racer's lap (FUN_003F3878 → FUN_005A6348, at each lap and the finish, with the laps
-left after it) prepares a positional trigger again (vt+0x1C FUN_005A4480 → FUN_005A44D0, then vt+0x30) when its
+cleared) and leaves the list. An AI racer's lap (its lap handler FUN_003F3878, indexed by AI racer, → FUN_005A6348, at each lap and
+the finish, with the laps left after it; the players' lap handler FUN_003F3608 does not call it) prepares a positional trigger again (vt+0x1C FUN_005A4480 → FUN_005A44D0, then vt+0x30) when its
 +0x14 is the racer, `ResetProp` is −2 or the laps left + 1 (−1: never), and FUN_005A4570 holds: every chosen event's
 type (vt+0x2C: kind 10 → 0, 22 → 2, 16 → 3, 12 → 6) is 3 and its mode (+0x00) is 4, i.e. the trigger only asks for
 nitro (vacuously true with none chosen). The shipped `ResetProp` is −2 everywhere (11,757 triggers, nearly all with
@@ -762,11 +762,14 @@ again (FUN_002138C8) and follower +0x08 / +0x0C = speed. So a prepared train wai
 event fires, and then runs at once at the record's speed.
 
 **Racer events (kind 16, traced 2026-12-07).** 10,263 shipped (mode 4 in 10,182, −1 in 81; indices 0..7). The
-fire FUN_005A6C58 takes AI racer `index` (DAT_00618B68, 0x470 each; FUN_005A6C40 gives none past the racer count)
+fire FUN_005A6C58 takes AI racer `index` (DAT_00618B68, 0x470 each; racer i is `Opponent` record i, FUN_003DCD98
+placing racer i at record i's `PosDir`; the trigger tests FUN_005A5D80 walk the same list; FUN_005A6C40 gives none past the racer count)
 and its path (+0x78), by the path's type (+0x08): a cop path (FUN_00411000, type 1) with mode 3 runs FUN_00411498,
 else FUN_00411458 (state 3, forced behaviour 4); a race path (types 2 / 3: a record's path 2, the race path 0x631470
-3) with mode 4 calls FUN_003FB8C0 → FUN_003FD9D8(path, 2), path +0x132 = 2 (the nitro request; in game mode 2 only
-with unlock 0x11), else forced behaviour 1 (FUN_003FC3D8(path, 1, 0)); other types behaviour 0. The prepare
+3) with mode 4 calls FUN_003FB8C0 → FUN_003FD9D8(path, 2), path +0x132 = 2 (the nitro request; FUN_003FD9D8 sets it
+outside career, DAT_00619B00 ≠ 2, or with the career unlock FUN_004D4908), else forced behaviour 1 (FUN_003FC3D8(path, 1, 0): the current behaviour's leave, the route entered, FUN_0040CB40
+clearing its +4; 15 shipped events, mode −1, on race paths in San Diego races); other types behaviour 0. The shipped
+modes are 4 (10,182) and −1 (81, 66 of them on cops). The prepare
 FUN_005A6D98 parks a cop path (FUN_004113E0: state 0, behaviour 0). The request reaches the driver through
 FUN_004032A8 (driver +0x11A = max(+0x11A, +0x132), +0x132 cleared), and FUN_00417300 fires it (flag 8 →
 FUN_002DABC0) on the first frame with |steer| ≤ 0.05 and throttle ≥ 0.99, else marks +0x12C = 0.33 with the position
@@ -777,8 +780,9 @@ player's and the opponents' tests (each car's step since its previous test), the
 kind 10 removes, re-places and starts the records' cars (`CityTraffic::ambient_action`); kind 22 forces the signal
 controllers (`CityTraffic::force_signal`); kind 12 places the controlled trains (`CityTrains::claim` / `force`,
 main.rs `train_action`); kind 16 parks / patrols the cop racers (`CopAi::trigger_park` /
-`trigger_patrol`) and asks the race paths for the nitro (`OpponentCar::path_nitro`, main.rs `racer_action`; mode 3's
-FUN_00411498 is taken as FUN_00411458 and a race path's behaviour 1 is not modelled). Kinds 11, 41, 48 and 53 are used by no shipped race (the
+`trigger_patrol`) and asks the race paths for the nitro (`OpponentCar::path_nitro`, main.rs `racer_action`; a race
+path's other modes re-enter the route, behaviour 1, leaving the ram's behaviour 6; no shipped event has mode 3,
+so FUN_00411498 (a cop's state 6 / 8 by its +0x1D0) is not ported). Kinds 11, 41, 48 and 53 are used by no shipped race (the
 events are kinds 10, 12, 16 and 22 only) and are not ported. Kind 10's prepare with state 0 (car vt+0x88 and FUN_00223810) would be
 reached only on a lap re-prepare, which needs every chosen event to be kind 16, so it never runs. The `va_cop`
 rule runs only in a network session (above) and is not ported. In
