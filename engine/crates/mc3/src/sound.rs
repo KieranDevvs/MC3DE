@@ -660,6 +660,17 @@ impl EngineSound {
             }
         }
     }
+
+    /// No turbo (vehAudio +0x58): the setup FUN_002CFB40 builds it only with one local player (session +0x50 = 1).
+    fn drop_turbo(&mut self, audio: &Audio) {
+        if let Some(v) = &mut self.turbo_voices {
+            for t in &mut v.samples {
+                t.stop(audio);
+            }
+        }
+        self.turbo_voices = None;
+        self.model.turbo = None;
+    }
 }
 /// Tyre voices (audWheel, FUN_0056fe18): skid (+0x80), post-burnout layer (+0x90), chirp (+0x7C) and the
 /// soft/hard suspension one-shots (+0x88/+0x8C). They use the default distances (DAT_00619340 = 10 m,
@@ -1572,6 +1583,31 @@ impl CarAudio {
         CarAudio { engine, tyres, collisions, wind, backfire, gearshift, horn, hydraulic_voices, air_voices, siren, horn_held: false, has_horn, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, boost_sounds: Vec::new(), boost_playing: None, boost_passed: false }
     }
 
+    /// The parts FUN_002CFB40 builds only with one local player (session +0x50 = 1): the turbo +0x58, gear shift
+    /// +0x68, backfire +0x6C, suspension +0x70 and wind +0x74 — none for any car in split-screen.
+    fn split_screen(&mut self, audio: &Audio) {
+        if let Some(e) = &mut self.engine {
+            e.drop_turbo(audio);
+        }
+        if let Some((_, mut t)) = self.wind.take() {
+            t.stop(audio);
+        }
+        if let Some((_, mut a, mut b)) = self.backfire.take() {
+            a.stop(audio);
+            b.stop(audio);
+        }
+        if let Some((_, mut t, _)) = self.gearshift.take() {
+            for x in &mut t {
+                x.stop(audio);
+            }
+        }
+        for (mut pair, _) in self.hydraulic_voices.drain(..).chain(self.air_voices.drain(..)) {
+            for x in &mut pair {
+                x.stop(audio);
+            }
+        }
+    }
+
     /// Stops every voice of the car.
     fn stop(&mut self, audio: &Audio) {
         if let Some(e) = &mut self.engine {
@@ -2095,11 +2131,22 @@ impl GameAudio {
             let root = self.banks.root.clone();
             self.local_cars = cars.iter().map(|(vp, _)| CarAudio::load(&mut self.banks, &root, Some(vp))).collect();
         }
-        // vehAudio +0x11 for every local player's car once there are several (0x50C79C: players ≥ 2).
+        // vehAudio +0x11 for every local player's car once there are several (0x50C79C: players ≥ 2), and none of
+        // the one-player parts on any car (FUN_002CFB40's session +0x50 = 1 tests).
         let several = !cars.is_empty();
         for c in std::iter::once(&mut self.car).chain(self.local_cars.iter_mut()) {
             if let Some(e) = &mut c.engine {
                 e.model.no_duck = several;
+            }
+            if several {
+                c.split_screen(&self.audio);
+            }
+        }
+        if several {
+            for o in &mut self.opponent_engines {
+                if let Some(e) = &mut o.engine {
+                    e.drop_turbo(&self.audio);
+                }
             }
         }
         for (c, (_, st)) in self.local_cars.iter_mut().zip(cars) {

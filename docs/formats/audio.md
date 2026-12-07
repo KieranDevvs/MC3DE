@@ -550,6 +550,13 @@ traced). `mc3de audio` copies them to `loadscreen/`; the engine plays one while 
   x1)), b = (y2 − y0)/(x2 − x0) − a(x2 + x0), c = y0 − a·x0² − b·x0, ending at x2; evaluation (FUN_00204C60) takes the
   first piece ending at or after x and, past the last, clamps x to its end and flags the curve finished; no pieces →
   1.0.
+- **One-player parts** (FUN_002CFB40, traced 2026-12-07): the turbo +0x58, gear shift +0x68, backfire +0x6C,
+  suspension +0x70, wind +0x74 and the cheat bike loop +0x7C (also not networked) are built only when the session's
+  local player count (DAT_00619B10 +0x50) is 1 — for the player and for every AI car alike; in split-screen no car has
+  them. Always built: engine / exhaust +0x50 / +0x54, tyres +0x5C, impacts +0x60, horn +0x64 (record +0x1C), siren
+  +0x78 (+0x24), +0x80 (+0x2C, FUN_00204930), the boost list +0x40 and the two ability voices +0x48 / +0x4C. Ported
+  for the players' cars and the AI cars' turbos (`CarAudio::split_screen`, `EngineSound::drop_turbo`); the AI cars'
+  other one-player parts are not built yet (A-05).
 - **AI cars' vehAudio** (traced 2026-12-07): the AI setup (0x416940) calls FUN_002CF530(obj, 1, 1, 0), so +0x10 and
   +0x11 are set (a player's: +0x10 only for a network game's remote player; +0x11 with it or with several local players,
   four in a network game, 0x50C744..0x50C7A0). +0x10 makes FUN_002D0CF8 write the RPM +0x20 = 1.0 while DAT_0061624C
