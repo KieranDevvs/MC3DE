@@ -1467,6 +1467,22 @@ impl Car {
         drafted
     }
 
+    /// FUN_002DABC0 from the AI driver's flag 8 (FUN_00417300, with car +0x180, the nitro): it fires when
+    /// FUN_002DAB28 allows it — not firing, the car in free driving (vt+0x34) and not stuck (FUN_002DA4C8).
+    pub fn fire_nitro(&mut self, world: &World) -> bool {
+        let free = self.start_line.is_none() && self.finish_steer.is_none() && self.wreck.is_none();
+        let (Some(sim), Some(n)) = (self.sim.as_ref(), self.nitro.as_mut()) else { return false };
+        let Some(body) = world.physics.bodies.get(self.chassis) else { return false };
+        let up = glam::Mat3::from_quat(*body.rotation()).y_axis;
+        let stuck = sim.airtime <= 0.0 && up.y < 0.1;
+        if n.active || !free || stuck {
+            return false;
+        }
+        n.fire();
+        self.boost_fired = Some(0);
+        true
+    }
+
     /// FUN_003F8510 → FUN_002F5C90: the override flags +0x16C = 9 (full throttle, no brake) and, with the unlimited
     /// flag DAT_0061624E set, FUN_002DABC0: the nitro fires when FUN_002DAB28 allows it — not firing, the car in free
     /// driving (vt+0x34) and not stuck (FUN_002DA4C8) — whatever its charges (it still spends one, so they may go

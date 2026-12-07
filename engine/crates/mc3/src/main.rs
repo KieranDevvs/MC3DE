@@ -604,6 +604,8 @@ struct Game {
     race_ambients: Vec<mc3_assets::race::ControlledAmbient>,
     /// The race's trigger manager (race +0x5C) and each racer's position at its last test (player, then opponents).
     triggers: Option<triggers::Triggers>,
+    /// The race reset's kind-16 prepares, applied once the racers exist.
+    racer_actions: Vec<triggers::Action>,
     trigger_prev: Vec<Vec3>,
     /// A frenzy race's state (type 18, `frenzy`).
     frenzy: Option<frenzy::Frenzy>,
@@ -794,6 +796,7 @@ impl Game {
             cop_immune: Vec::new(),
             race_ambients: Vec::new(),
             triggers: None,
+            racer_actions: Vec::new(),
             trigger_prev: Vec::new(),
             frenzy: None,
             autocross: None,
@@ -1049,7 +1052,10 @@ impl Game {
                 t.reset(&mut engine_sound::Lcg::default(), &mut out);
                 if let Some(traffic) = &mut game.traffic {
                     for a in out {
-                        traffic.ambient_action(a);
+                        match a {
+                            triggers::Action::Racer { .. } | triggers::Action::RacerPrepare(_) => game.racer_actions.push(a),
+                            _ => traffic.ambient_action(a),
+                        }
                     }
                     log::info!("race: {} triggers, {} timer triggers; {} of {} controlled ambients in the world", r.triggers.len(), r.timer_triggers.len(), traffic.ambients_present(), r.controlled_ambients.len());
                 }
@@ -1363,7 +1369,7 @@ impl Game {
                                 let head_color = glow::headlight_color(
                                     Tune::load(tune_dir.join("vehicle").join("customdata").join(&vp).join("default.mccarcustom")).ok().is_some_and(|c| c.f32("m_hasXenonHeadlights", 0.0) != 0.0),
                                 );
-                                game.opponents.push(OpponentCar { car: c, start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, lights, head_color, hold: {
+                                game.opponents.push(OpponentCar { car: c, start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
                                     // The race path reset FUN_003F9E78; the cop path reset FUN_004111B0 runs it, then FUN_003FA048 again.
                                     let mut r = || engine_sound::Lcg::default().next01();
                                     let mut h = prerace::Hold::reset(&mut r);
@@ -1378,6 +1384,10 @@ impl Game {
                         Err(e) => log::warn!("opponent {vp}: {e:#}"),
                     }
                 }
+            }
+            // The race reset's kind-16 prepares, held until the racers exist.
+            for a in std::mem::take(&mut game.racer_actions) {
+                racer_action(&mut game.opponents, a);
             }
             // FUN_003F7640: every player's car +0x16C = 9 (full throttle, no brake) for the whole frenzy race.
             if game.frenzy.is_some() {
@@ -2139,8 +2149,13 @@ impl Game {
                 t.update(clock.time, &pairs[..1], &pairs[1..], &mut out);
                 self.trigger_prev = now;
                 for a in out {
-                    if let triggers::Action::Other { kind, index } = a {
-                        log::debug!("race {:.2} s: trigger event {kind} ({index}) not ported", clock.time);
+                    match a {
+                        triggers::Action::Other { kind, index } => log::debug!("race {:.2} s: trigger event {kind} ({index}) not ported", clock.time),
+                        triggers::Action::Racer { .. } | triggers::Action::RacerPrepare(_) => {
+                            racer_action(&mut self.opponents, a);
+                            continue;
+                        }
+                        _ => {}
                     }
                     if let Some(traffic) = &mut self.traffic {
                         traffic.ambient_action(a);
@@ -4874,6 +4889,13 @@ struct OpponentCar {
     road: (Vec3, f32),
     /// Path +0x131: the slipstream turbo request (FUN_00415C70), handed to the driver by FUN_004032A8.
     sst_request: bool,
+    /// Path +0x132: the nitro request (race trigger kind 16, FUN_003FD9D8(path, 2)); FUN_004032A8 raises the driver's
+    /// +0x11A to it (kept as the maximum) and clears it. Driver +0x12C (non-zero while waiting) and +0x130: where the
+    /// wait began.
+    path_nitro: u8,
+    nitro_request: u8,
+    nitro_wait: f32,
+    nitro_from: Vec3,
     /// The car's light groups (FUN_0030EF58, no part kits) and headlight colour (its `default.mccarcustom`).
     lights: glow::CarLights,
     head_color: glam::Vec4,
@@ -5496,6 +5518,11 @@ impl OpponentCar {
         {
             self.sst_request = true;
         }
+        // FUN_004032A8 (before the driver): path +0x132 → driver +0x11A, kept as the maximum.
+        let p = std::mem::take(&mut self.path_nitro);
+        if p != 0 && self.nitro_request < p {
+            self.nitro_request = p;
+        }
         // FUN_00417300's launch (+0x11C) returns before the request (+0x119) is looked at, so it waits for a driven frame.
         if self.launch {
             return Some(self.driver.launch(self.launch_steer));
@@ -5513,9 +5540,47 @@ impl OpponentCar {
                 }
             }
         }
+        // FUN_00417300's nitro (+0x11A; the career lock car +0x14C bit 3, checked only in game mode 2, is taken as
+        // unlocked): |steer| ≤ 0.05 and throttle ≥ 0.99 set flag 8 and drop the request, flag 8 firing the nitro
+        // (FUN_002DABC0, with a nitro, car +0x180); otherwise the first such frame marks +0x12C = 0.33 and keeps the
+        // car's position, and the request is dropped once the car is 150 m from there.
+        if self.nitro_request != 0 {
+            if out.steer.abs() <= 0.05 && 0.99 <= out.throttle {
+                (self.nitro_request, self.nitro_wait, self.nitro_from) = (0, 0.0, Vec3::ZERO);
+                if self.car.fire_nitro(world) {
+                    log::info!("opponent {} fires its nitro (race trigger)", self.id);
+                }
+            } else if self.nitro_wait == 0.0 {
+                (self.nitro_wait, self.nitro_from) = (0.33, pos);
+            } else if 22500.0 <= self.nitro_from.distance_squared(pos) {
+                (self.nitro_request, self.nitro_wait) = (0, 0.0);
+            }
+        }
         let wn = self.route.as_ref().map_or(0, |r| r.window.waypoints.len());
         log::debug!("opponent {} at ({:.0}, {:.0}) v {:.1} -> cp {k} goal ({:.0}, {:.0}) window {wn} target {:.1} lead {lead:.0}: {out:?}", self.id, pos.x, pos.z, view.velocity.length(), at.x, at.z, self.driver.target_speed);
         Some(out)
+    }
+}
+
+/// Race trigger kind 16 on AI racer i (DAT_00618B68; FUN_005A6C40: none past the racer count): the cop path's park /
+/// patrol (`cop::CopAi`), or for a race path (types 2 / 3) with mode 4 the nitro request (+0x132 = 2). A race path's
+/// other modes force behaviour 1 (FUN_003FC3D8(path, 1, 0)), which the port's racers do not model.
+fn racer_action(opponents: &mut [OpponentCar], a: triggers::Action) {
+    match a {
+        triggers::Action::RacerPrepare(i) => {
+            if let Some(ai) = opponents.get_mut(i).and_then(|o| o.cop_ai.as_mut()) {
+                ai.trigger_park();
+            }
+        }
+        triggers::Action::Racer { racer, mode } => {
+            let Some(o) = opponents.get_mut(racer) else { return };
+            match &mut o.cop_ai {
+                Some(ai) => ai.trigger_patrol(),
+                None if mode == 4 => o.path_nitro = 2,
+                None => log::debug!("opponent {racer}: trigger behaviour 1 (mode {mode}) not modelled"),
+            }
+        }
+        _ => {}
     }
 }
 

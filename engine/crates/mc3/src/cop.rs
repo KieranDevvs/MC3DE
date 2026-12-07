@@ -1036,6 +1036,25 @@ impl CopAi {
         }
     }
 
+    /// Race trigger kind 16's prepare FUN_004113E0: state 0, behaviour 0 (a forced switch, FUN_003FC3D8; behaviour 0
+    /// has no enter), the route walk pointer +0x10 back to the route +0x1D0 (the walk itself is not reset).
+    pub fn trigger_park(&mut self) {
+        self.state = 0;
+        self.behaviour = 0;
+        self.flags = 0;
+        self.pending = None;
+    }
+
+    /// Race trigger kind 16's fire on a cop: FUN_00411458 (every mode but 3; the shipped events use 4 and −1):
+    /// state 3 and behaviour 4 forced (FUN_003FC3D8, its enter FUN_0040DCE0 on the next step), +0x10 = +0x1D0.
+    /// Mode 3 (FUN_00411498: state 8 with behaviour 1 and the walk reset, or without a route state 6 with behaviour
+    /// 5) does not occur in the shipped races and is taken as FUN_00411458 here.
+    pub fn trigger_patrol(&mut self) {
+        self.state = 3;
+        self.behaviour = u8::MAX;
+        self.pending = Some(4);
+    }
+
     /// FUN_00411520: no target or level, state 2, the watch reset (FUN_0040FC30), behaviour 3 (a forced switch,
     /// FUN_003FC3D8).
     fn give_up(&mut self, g: Option<&RoadGraph>, pos: Vec3, rand01: &mut dyn FnMut() -> f32) {

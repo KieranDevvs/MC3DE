@@ -708,7 +708,7 @@ impl CityTraffic {
                 }
             }
             Action::Signal { controller, approach, time, mode } => self.force_signal(controller, approach, time, mode),
-            Action::Other { .. } => {}
+            Action::Other { .. } | Action::Racer { .. } | Action::RacerPrepare(_) => {}
         }
     }
 

@@ -118,10 +118,10 @@ the goal's road length (+0xE0 = goal +0x38) at least 1, the car's z row against 
 the driver (+0x119 = 1, path +0x131 = 0); the driver (FUN_00417300, 0x4174DC) sets flag 4 when |steer +0x18| ≤ 0.01
 and throttle +0x0C ≥ 0.99 (the `SST` unlock checked only in game mode 2) and clears +0x119 either way; flag 4 fires
 FUN_002E1560. The nitro has the same chain through path +0x132 → driver +0x11A (a count, kept as the maximum) with
-|steer| ≤ 0.05, a 150 m distance check (+0x12C / +0x130) and flag 8 → FUN_002DABC0, but its setters are the path's
-vt+0x68 (FUN_003FD850, which also uses FUN_003FD740) and action 5 of FUN_003FD030, and neither has a caller (no
-vtable call through +0x68, no FUN_003FD030 call with 5), so opponents never fire nitro (the record's `UseNitro` is
-read and dropped, race.md). The path reset FUN_003FA048 clears +0x131 / +0x132. The opponents' slipstream turbos
+|steer| ≤ 0.05, a 150 m distance check (+0x12C / +0x130) and flag 8 → FUN_002DABC0, and its one live setter is the race
+trigger kind 16 with mode 4 (FUN_005A6C58 → FUN_003FB8C0 → FUN_003FD9D8(path, 2), race.md "Racer events"); the path's
+vt+0x68 (FUN_003FD850) and action 5 of FUN_003FD030 have no caller, and the record's `UseNitro` is read and dropped
+(race.md). So opponents fire nitro only where a race trigger asks (2026-12-07; this corrects the earlier "never"). The path reset FUN_003FA048 clears +0x131 / +0x132. The opponents' slipstream turbos
 charge by drafting like the player's (FUN_002E0CA8 per vehicle). Ported (main.rs `OpponentCar::drive`, the
 opponents' `Car::nitro_step`).
 

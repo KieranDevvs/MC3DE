@@ -733,10 +733,23 @@ when absent) and sets +0x26 = 1 for positions 0..1, else 2, with the group updat
 The shipped events: 2,402 with mode 0 (f2 a signal number), 13 with mode 1, 21 with −1; f3 = −1 (held) in 2,359.
 The update's hold FUN_00507AF8 (objects of the controller's +0x30 list near it) is not modelled.
 
+**Racer events (kind 16, traced 2026-12-07).** 10,263 shipped (mode 4 in 10,182, −1 in 81; indices 0..7). The
+fire FUN_005A6C58 takes AI racer `index` (DAT_00618B68, 0x470 each; FUN_005A6C40 gives none past the racer count)
+and its path (+0x78), by the path's type (+0x08): a cop path (FUN_00411000, type 1) with mode 3 runs FUN_00411498,
+else FUN_00411458 (state 3, forced behaviour 4); a race path (types 2 / 3: a record's path 2, the race path 0x631470
+3) with mode 4 calls FUN_003FB8C0 → FUN_003FD9D8(path, 2), path +0x132 = 2 (the nitro request; in game mode 2 only
+with unlock 0x11), else forced behaviour 1 (FUN_003FC3D8(path, 1, 0)); other types behaviour 0. The prepare
+FUN_005A6D98 parks a cop path (FUN_004113E0: state 0, behaviour 0). The request reaches the driver through
+FUN_004032A8 (driver +0x11A = max(+0x11A, +0x132), +0x132 cleared), and FUN_00417300 fires it (flag 8 →
+FUN_002DABC0) on the first frame with |steer| ≤ 0.05 and throttle ≥ 0.99, else marks +0x12C = 0.33 with the position
+(+0x130) on the first frame and drops it once the car is 150 m (22,500 m²) from there.
+
 Ported (`mc3::triggers`, 2026-12-07): the parse, the reset with the roll and the picks on the shared seed, the
 player's and the opponents' tests (each car's step since its previous test), the active list and the event timing;
 kind 10 removes, re-places and starts the records' cars (`CityTraffic::ambient_action`); kind 22 forces the signal
-controllers (`CityTraffic::force_signal`). Not ported: kinds 11, 12, 16, 41, 48 and 53, the lap re-prepare, the `va_cop` rule (DAT_00619B10 +0x45 not identified) and kind 10's
+controllers (`CityTraffic::force_signal`); kind 16 parks / patrols the cop racers (`CopAi::trigger_park` /
+`trigger_patrol`) and asks the race paths for the nitro (`OpponentCar::path_nitro`, main.rs `racer_action`; mode 3's
+FUN_00411498 is taken as FUN_00411458 and a race path's behaviour 1 is not modelled). Not ported: kinds 11, 12, 41, 48 and 53, the lap re-prepare, the `va_cop` rule (DAT_00619B10 +0x45 not identified) and kind 10's
 prepare with state 0 (car vt+0x88 and FUN_00223810, reached only on a lap re-prepare). In
 atl_ordered_easy_fourfifths_race01, 151 of the 184 records are in the world after the reset (one run).
 
