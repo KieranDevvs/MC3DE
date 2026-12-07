@@ -3777,6 +3777,13 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, mirror_opti
         labels: ["TARGET TIME", "PERSONAL BEST", "LAP TIMES"].map(|id| game.strings.get(id).to_owned()),
     });
     input.splashes = game.splashes.clone();
+    // FUN_002721E8's gate. States 7 / 9 clear the splash draw flag in modes 1 / 2 and race types 10, 11, 15, else
+    // set it; the port's session is single-player (DAT_00619B00 = 1, as the autocross best and the pause take it),
+    // so they hide the splashes too. Pause state 3 / 6's extra paths (the music channel, the global map) are not
+    // ported.
+    let state = game.race.as_ref().map_or(0, |(_, c)| c.state);
+    input.elements_hidden = game.hud_paused || matches!(state, 1 | 2 | 7..=11);
+    input.splashes_hidden = game.hud_paused || matches!(state, 7..=11);
     // The rear-view mirror (FUN_00292E30): shown unless the player's mirror option (options +0x298, reset to 2 by
     // FUN_004BC790) is 1, and with 2 only when +0x51 is set: one player, opponents, and the session's race type not
     // 0 or 1 (FUN_00292CA0); 0 shows it always (`rear_mirror` setting). The cars are the AI racers (DAT_00618B68),

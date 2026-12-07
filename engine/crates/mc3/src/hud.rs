@@ -1949,6 +1949,10 @@ pub fn vehicle_classes(text: &str) -> std::collections::HashMap<String, usize> {
 
 #[derive(Clone, Debug, Default)]
 pub struct HudInput {
+    /// The HUD manager draw's gate (FUN_002721E8, hud.md "When"): `elements_hidden` skips the arrow and every element
+    /// (paused, or race state 1, 2, 7..11); `splashes_hidden` is FUN_00296390's draw flag clear (paused, states 7..11).
+    pub elements_hidden: bool,
+    pub splashes_hidden: bool,
     /// car +0xB0 (m/s).
     pub speed: f32,
     /// The transmission's High design speed (mph): picks the speedometer dial.
@@ -2049,51 +2053,13 @@ impl Hud {
         let mut out = Vec::new();
         let (ox, oy, fw, fh) = frame_rect(width, height, self.stretch);
         let (sx, sy) = (fw / FRAME_W, fh / FRAME_H);
-        // The per-frame draw starts with the damage meter (+0x3C at 0x2724AC), before +0x24 and the +0x40.. list.
-        if let Some(r) = &self.damage_ring {
-            r.draw(sx, sy, car.damage, car.clock, &mut out);
-        }
-        // +0x24 (not ported), the slipstream bar +0x40, then the nitro bar +0x44.
-        if let Some(t) = &self.turbo_bar {
-            t.draw(sx, sy, &car.turbo, car.hud_color, car.clock, &mut out);
-        }
-        if let Some(n) = &self.nitro_bar {
-            n.draw(sx, sy, &car.nitro, car.hud_color, &mut out);
-        }
-        if let Some(g) = &self.tachometer {
-            // FUN_00298A78: dial by max RPM ≤ 7000 → hud_tac_1, ≤ 9000 → _2, ≤ 10000 → _4, else _3 (vehicle class 6,
-            // `sportbike`, forces 12000: FUN_004B21C0 on the vehicle.lst table DAT_006E0170). The needle fraction is ω/ωmax (FUN_002628F8 / FUN_00262830), unclamped.
-            let sportbike = self.classes.get(&car.vehicle.to_ascii_lowercase()) == Some(&6);
-            let max_rpm = if sportbike { 12000.0 } else { car.omega_max * 9.549296 };
-            let i = if max_rpm <= 7000.0 { 0 } else if max_rpm <= 9000.0 { 1 } else if max_rpm <= 10000.0 { 3 } else { 2 };
-            let f = if car.omega_max > 0.0 { car.omega / car.omega_max } else { 0.0 };
-            g.draw(sx, sy, i, f, &mut out);
-        }
-        // +0x48 / +0x4C / +0x54 / +0x58: the race timer, clock, rank display and lap counter.
-        if let (Some(t), Some(r)) = (&self.race_text, &car.race_times) {
-            t.draw(sx, sy, r, car.hud_color, car.dt, &mut out);
-        }
-        // +0x30: the ability bar.
-        if let Some(z) = &self.zone_bar {
-            z.draw(sx, sy, &car.ability, car.hud_color, car.clock, &mut out);
-        }
-        if let Some(g) = &self.gear {
-            g.draw(sx, sy, car.gear, &mut out);
-        }
-        if let Some(g) = &self.speedometer {
-            // FUN_00294448: dial by High ≤ 175 / ≤ 200 / else, k = 1/175, 1/200, 1/250; f = min(speed·2.237·k, 1).
-            let (i, k) = if car.trans_high <= 175.0 { (0, 1.0 / 175.0) } else if car.trans_high <= 200.0 { (1, 1.0 / 200.0) } else { (2, 1.0 / 250.0) };
-            g.draw(sx, sy, i, (car.speed * 2.237 * k).min(1.0), &mut out);
-        }
-        if let Some(m) = &self.local_map {
-            m.draw(sx, sy, &car, &mut out);
-        }
-        // +0x24 (anchor 3): the rear-view mirror.
-        if let (Some(mr), Some(mi)) = (&self.mirror, &car.mirror) {
-            mr.draw(sx, sy, mi, &mut out);
+        if !car.elements_hidden {
+            self.element_sprites(sx, sy, &car, &mut out);
         }
         // +0x50: the splash manager.
-        self.splashes.draw(sx, sy, &car.splashes, car.clock, &mut out);
+        if !car.splashes_hidden {
+            self.splashes.draw(sx, sy, &car.splashes, car.clock, &mut out);
+        }
         if ox != 0.0 || oy != 0.0 {
             for s in &mut out {
                 s.dst[0] += ox;
@@ -2107,6 +2073,53 @@ impl Hud {
             }
         }
         out
+    }
+
+    /// The elements before the splashes, in draw order (0x2724AC..0x2725E4).
+    fn element_sprites(&self, sx: f32, sy: f32, car: &HudInput, out: &mut Vec<Sprite>) {
+        // The per-frame draw starts with the damage meter (+0x3C at 0x2724AC), before +0x24 and the +0x40.. list.
+        if let Some(r) = &self.damage_ring {
+            r.draw(sx, sy, car.damage, car.clock, out);
+        }
+        // +0x24 (not ported), the slipstream bar +0x40, then the nitro bar +0x44.
+        if let Some(t) = &self.turbo_bar {
+            t.draw(sx, sy, &car.turbo, car.hud_color, car.clock, out);
+        }
+        if let Some(n) = &self.nitro_bar {
+            n.draw(sx, sy, &car.nitro, car.hud_color, out);
+        }
+        if let Some(g) = &self.tachometer {
+            // FUN_00298A78: dial by max RPM ≤ 7000 → hud_tac_1, ≤ 9000 → _2, ≤ 10000 → _4, else _3 (vehicle class 6,
+            // `sportbike`, forces 12000: FUN_004B21C0 on the vehicle.lst table DAT_006E0170). The needle fraction is ω/ωmax (FUN_002628F8 / FUN_00262830), unclamped.
+            let sportbike = self.classes.get(&car.vehicle.to_ascii_lowercase()) == Some(&6);
+            let max_rpm = if sportbike { 12000.0 } else { car.omega_max * 9.549296 };
+            let i = if max_rpm <= 7000.0 { 0 } else if max_rpm <= 9000.0 { 1 } else if max_rpm <= 10000.0 { 3 } else { 2 };
+            let f = if car.omega_max > 0.0 { car.omega / car.omega_max } else { 0.0 };
+            g.draw(sx, sy, i, f, out);
+        }
+        // +0x48 / +0x4C / +0x54 / +0x58: the race timer, clock, rank display and lap counter.
+        if let (Some(t), Some(r)) = (&self.race_text, &car.race_times) {
+            t.draw(sx, sy, r, car.hud_color, car.dt, out);
+        }
+        // +0x30: the ability bar.
+        if let Some(z) = &self.zone_bar {
+            z.draw(sx, sy, &car.ability, car.hud_color, car.clock, out);
+        }
+        if let Some(g) = &self.gear {
+            g.draw(sx, sy, car.gear, out);
+        }
+        if let Some(g) = &self.speedometer {
+            // FUN_00294448: dial by High ≤ 175 / ≤ 200 / else, k = 1/175, 1/200, 1/250; f = min(speed·2.237·k, 1).
+            let (i, k) = if car.trans_high <= 175.0 { (0, 1.0 / 175.0) } else if car.trans_high <= 200.0 { (1, 1.0 / 200.0) } else { (2, 1.0 / 250.0) };
+            g.draw(sx, sy, i, (car.speed * 2.237 * k).min(1.0), out);
+        }
+        if let Some(m) = &self.local_map {
+            m.draw(sx, sy, car, out);
+        }
+        // +0x24 (anchor 3): the rear-view mirror.
+        if let (Some(mr), Some(mi)) = (&self.mirror, &car.mirror) {
+            mr.draw(sx, sy, mi, out);
+        }
     }
 }
 

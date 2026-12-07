@@ -764,8 +764,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       texture object of that name in any extracted pack), so FUN_00521ED0 returns the missing sentinel DAT_006F4864
       and FUN_0029C2D0 skips the quad, as the port does. The HUD visibility gate is settled
       (2026-12-07, hud.md "Which one draws"): the arrow is drawn only when the race has a point, the pause menu is
-      down and the race state is none of 1, 2, 7..11, as the port now does (`Game::hud_paused`); the 2D elements'
-      own gate (the same states, `hud_sprites`) is not applied yet. The other race classes' vt+0xF0 points
+      down and the race state is none of 1, 2, 7..11, as the port now does (`Game::hud_paused`), and the 2D
+      elements follow the same gate (`HudInput::elements_hidden`; the splashes hidden while paused and in states
+      7..11, `splashes_hidden`, taking the session as single-player DAT_00619B00 = 1 for states 7 / 9; pause states
+      3 / 6's music-channel and global-map paths are not ported). The other race classes' vt+0xF0 points
       (find_hook, team types, tag, destroy, paint) are not ported, so those races show none.
 - [ ] GU-72 Race controlled ambients (`traffic.rs` `add_scripted`, AI-02): every record's car is placed at its slot
       reset's pose and stands (exact for the 4,761 that stay still, FUN_00230268, and for every car until its slot
