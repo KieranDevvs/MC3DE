@@ -2087,7 +2087,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       ability paths for traffic, types 6 / 7: Agro's traffic push FUN_002C4BE8 argument 5 = 0 (Force.z less
       SpeedAndForceScale, RandomSide, the trailer), Roar's FUN_0021C7A0, Zone's AmbientStrikeIncrease drain and
       Agro's ambient strikes, abilities.md) (partial: the car's hull bound against the
-      city collision, and library props as bodies the car knocks over (W-04, GU-30); traffic, peds and cops open) (wreck recovery, GU-64: car +0x170..+0x178, fields not yet identified, and the wheel-probe query filter
+      city collision, and library props as bodies the car knocks over (W-04, GU-30); traffic, peds and cops open;
+      traffic: the cars pass through each other and the player in the port; the game makes a touched car physical,
+      traced in part 2026-12-07, traffic.md "Physical traffic cars") (wreck recovery, GU-64: car +0x170..+0x178, fields not yet identified, and the wheel-probe query filter
       FUN_0025FA30(car, 1, 1), car +0xC0 |= 1)
 - [ ] V-08 Damage (visual and handling where applicable), resets (wreck recovery, GU-64: owner +0x24's position watch, class 0x628210, update
       FUN_0030DFE8, reset by its vt+0x14 FUN_0030DFB0; not ported)

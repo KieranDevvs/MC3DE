@@ -441,3 +441,43 @@ Session +0x08, how the race density option / `AmbientDensity` scale the spawner,
 changes, signals, avoidance; DAT_006B9EBC; the slot state machine FUN_00230330: states 1 → 2 / 3, 3 → 4 / 6,
 6 → 7 / 9), the engine port of the spawner (AI-02) and the ped system (X-11); `va_bus_t`'s missing tune; the ambient shaders'
 rendering (R-13).
+
+## Physical traffic cars (traced in part 2026-12-07; not ported, V-07)
+
+A traffic car is a level instance (its +0x30 sub-object, vtable 0x624E78, which carries an offset word at +8, so its
+slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 the impulse-threshold test, +0x7C =
+0x5BB120). While it drives on the graph it has no body (+0x148 = 0) and the car's matrix is set from the graph.
+
+- **Becoming physical.** The level's contact code (0x4E8970, 0x4EB0D8) asks an inactive object for its bodies
+  through vt+0x7C (the prop class's vt+0x74; base 0x4DF698 → FUN_004DF6C8, which hands back the instance itself).
+  The traffic car's 0x5BB120 → FUN_00229988: FUN_004DFC80, +0x15B = 0, then FUN_00229C78; on success it returns
+  its +0x30 (and the trailer's +0x150 when +0xF8 is set). FUN_00229C78 (nothing when +0x148 is set already): a
+  physics vehicle from the pool DAT_006157C4 +8 (FUN_0021C160 → FUN_00219110 on +0x128; none free → stays
+  kinematic), set up by FUN_00217BC8 and stored at +0x148; with a trailer (+0xF8) a second one (FUN_00217F00 /
+  FUN_00218380, the hitch through FUN_002642C8 at the two models' hitch points, the trailer's +0x90..+0x98 from its
+  bones' mean, +0xD8.. / +0x118.. from the model's +0x698 → +0x10..+0x18). A pool exhausted on the trailer returns
+  the first vehicle (FUN_0021C180).
+- **Traffic against traffic** (FUN_00225750, the braking step): a near car (level ≤ 1) within (pool +0x270 + r)² of
+  its obstacle first runs FUN_002297B8: only for a type-2 obstacle (another traffic car) without a body or with
+  body state +0x260 of 0 / 2, on the graph (+0x38 ≠ −1); the two cars' bounds are tested as a pair (FUN_004DC6F0 /
+  FUN_004DD178 into 0x6B7C20); when they touch, the car whose vt+0x90 value is smaller (or the obstacle) is made
+  physical (FUN_00229C78), the pair is given to the physics world (DAT_0070E518 +0x30 vt+0x1C) and the braking is
+  skipped. FUN_00214900 does the same for objects of type 6 around another object (FUN_00213CE0, 10 m grid query).
+- **Set-up FUN_00217BC8(vehicle, car):** +0x90 = the car; FUN_002293F8(car, 0); the rigid body at +0xA0
+  (FUN_00578AA0) with mass and inertia from the car model's physics interface (+0x34 → +4: vt+0x24 / +0x28 / +0x2C
+  / +0x30, FUN_00579208); its pose from the car (FUN_00217A88 → FUN_0057C108); +0x260 the vehicle state object
+  (FUN_004F26F8); +0x2B0 = 0; one wheel per model wheel (model +0x144 → +0x334; FUN_0022DD70 into +0x94, 0x14 each)
+  and, for the first four, a suspension record (FUN_004528C8, +0x2B8, 0x54 each); the instance bound to the body
+  (FUN_004DA6A0); the matrix +0x20..+0x4C from the instance; a car not in the level (+0x38 = −1) is added
+  (level vt+0x88, mask 0xF), and one not active (level state 1 / 5) is activated (level vt+0xD0).
+- **Physical tick FUN_00226FD8(dt, car)** (FUN_0022E8F0 while +0x148 is set): FUN_00227E70; the lane-change flags;
+  with body state 2 and the car upright (+0x50, the matrix's up.y, > 0.7), when not +0x15A and +0x157 > 0x7E, flags
+  |= 6 and FUN_00229FC8 (back to the graph); the car matrix +0x80..+0xAC = the body's; +0xD4.. the position; when
+  body +0x2B0 > 0.75 FUN_002293F8(car, 1) and FUN_00229418(0, car); the speed +0xEC follows the body speed at
+  ±10 m/s² (0 below 1 m/s; −0.3 m/s² more when upside down); the wheel phase +0x14C and spin +0x14E from the body's
+  velocity along its axis × pool +0x278; the steer index +0x150 from body +0x2B0 (≤ 0.75: × 0.5235, else 0.5235 −
+  (x − 0.75) · 0.43625), clamped ±π/4, × 20.37 mod 128; the trailer hitch (FUN_002646B8); +0x156 → FUN_00229018,
+  +0x155 → FUN_00228758; with DAT_00614704 set, the debug wheel lines.
+- Still to trace before porting: the pool and vehicle class (FUN_00219110, the +0x260 state object FUN_004F26F8 and
+  its states 0 / 1 / 2), the wheels FUN_0022DD70 / FUN_004528C8, FUN_002293F8, FUN_00229418, FUN_00229FC8 (return
+  to the graph), FUN_00227E70, and the level-side caller at 0x4E8970 / 0x4EB0D8 (when a body touching the car asks it).
