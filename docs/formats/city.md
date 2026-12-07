@@ -456,8 +456,10 @@ can 50 (inertia 18.7, 4.08, 18.7), vending machine 100, bus stop 150, street lig
 holding one capsule or box. `mc3de propphysics` (and `mc3de world`, per variant) writes
 `<variant>_props_physics.json`; `mc3::props` turns it into bodies.
 
-Collision callbacks (prop instance sub-object at +0x20, vtables 0x62CAE8 class 9 / 0x62C9D8 class 10; entries 18 – 20
-call FUN_003888C0 / FUN_003889D0 / FUN_00389FD0 on the instance):
+Collision callbacks (prop instance sub-object at +0x20, vtables 0x62CAE8 class 9 / 0x62C9D8 class 10, and the same
+entries in 0x62C6A8 class 11, 0x62C8C8 class 23, 0x62C7B8 class 24; entries 18 – 20 call FUN_003888C0 / FUN_003889D0
+/ FUN_00389FD0 on the instance; classes 5 / 19 / 20, vtables 0x62D450 / 0x62D290 / 0x62D1B0, have no pre-process, a
+post callback FUN_003911F0 driven by the type's +0x5C part object, and no third):
 - FUN_003888C0 (contact pre-process): while the instance state +0x2F is 0 and the archetype is kind 3 with
   +0x94 ≥ 0, writes +0x94 into each contact of the list (count at list +0x00, 0x80-byte contacts from +0x0C, the
   value at contact +0x40, the contact's combined elasticity, see below). The contact list holds up to 0x40 contacts

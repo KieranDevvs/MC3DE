@@ -163,8 +163,10 @@ public static class PropPhysics
                     if (arch is not null) archetypes.Add(arch);
                     byType[type] = index;
                 }
-                // The bodies keep to the classes checked so far (W-04: 5 / 11 / 15 / 20 / 24 not yet).
-                if (k is not (1 or 2 or 16 or 9 or 10 or 19 or 23)) continue;
+                // Classes 11 / 24 share 9 / 10 / 23's contact callbacks (sub-object +0x20 vt entries 18 – 20 →
+                // FUN_003888C0 / FUN_003889D0 / FUN_00389FD0). Classes 5 / 20 share 19's (FUN_003911F0, the type +0x5C
+                // part object) and 15 is 16's base: not bodies yet (W-04).
+                if (k is not (1 or 2 or 16 or 9 or 10 or 11 or 19 or 23 or 24)) continue;
                 if (index < 0 || InstanceWorld(data, e, k) is not { } world) continue;
                 bodies.Add(new PropBody(index, k, i, world));
             }
