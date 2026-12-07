@@ -897,6 +897,9 @@ setup.SetAction(r =>
     // Race markers (X-12): the models FUN_003C9758 loads for the checkpoints, the CTF flag and the opponent icon.
     foreach (var fx in new[] { "checkpoint_arrow", "ctf_flag", "fx_opponent_icon", "checkpoint_flare", "checkpoint_flaretop", "checkpoint_flare_short" })
         rc |= Gltf($"fx/{fx}/{fx}.type", Path.Combine(outDir.FullName, fx + ".glb"));
+    // The HUD's 3D arrows (hud.md "3D arrow", FUN_0029C040): the Middle and Classic models.
+    foreach (var m in new[] { "hud_arrow_04x_h", "hud_arrow_classic_04x_h" })
+        rc |= Gltf($"model/{m}.mod", Path.Combine(outDir.FullName, m + ".glb"));
     List<string> trainTypes;
     using (var assets = GameArchive.Open(assetsDat))
         trainTypes = assets.Entries.Where(e => e.Name.StartsWith("tune/city/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".traintype", StringComparison.OrdinalIgnoreCase))

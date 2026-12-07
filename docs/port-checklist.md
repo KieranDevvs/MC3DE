@@ -747,6 +747,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       binds GAS / BRAKE / HANDBRAKE to bits 1 / 2 / 4 of the mouse button word 0x70F440 (DVC 3). The PS2 executable
       never writes the mouse block, but its control-name table at 0x66B3AC names them: `mouseLeft` kind 3 code 1,
       `mouseRight` 3 / 2, `mouseMiddle` 3 / 4 (controls.md 4.2), the order the engine uses.
+- [ ] GU-73 HUD 3D arrow (`hud.rs` `ArrowTune` / `arrow_matrix`, renderer overlay pass, U-05): placement, target,
+      tune, model, own projection and depth clear are traced (hud.md "3D arrow", 2026-12-07). Interim: the model is
+      drawn with the engine's material shading for its `hud_arrowcolor` texture; the game lights it through the
+      immediate renderer (light 1 type 3 = `Light1Diffuse` along `Light1Dir`, `AmbientLight`, the constant colour
+      FUN_0052F890(ambient × 255, alpha 0x80)), whose lighting sum and clamp in program 20 are not traced; the glow
+      quad (`hud_glow` at `GlowPos` ± `GlowZoom`, z −10 in the identity view 0x6BBBD0, before the arrow) is not drawn
+      (its blend state, FUN_00530200(4, 4) and the draw-state calls, is not traced); the arrow is drawn whenever the
+      race has a point, not gated by the HUD manager's own visibility; the other race classes' vt+0xF0 points
+      (find_hook, team types, tag, destroy, paint) are not ported, so those races show none.
 - [ ] GU-72 Race controlled ambients (`traffic.rs` `add_scripted`, AI-02): every record's car is placed at its slot
       reset's pose and stands (exact for the 4,761 that stay still, FUN_00230268, and for every car until its slot
       starts it: +0xB8 = 0 zeroes the speed, FUN_002258F0, and FUN_002261F0 does not move it; traced 2026-12-07),
@@ -2156,8 +2165,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
       player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21;
       the opponents' icons are drawn, GU-56; the checkpoint icons FUN_0027FED0 are drawn, GU-57; the location passes FUN_0027D768 draw nothing in a chosen race of the ported types, their list being filled only in free roam and find_hook races, G-01 / X-13; the other players' FUN_0027E7A8 is split-screen, U-06; the flags FUN_00282A10 belong to the unported types 10 / 11 / 15; hud.md, traced 2026-12-07), lap/position (the lap counter and rank display are drawn, GU-60), timers (the race timer and clock are drawn, GU-58),
-      damage, rear-view mirror (drawn: the other racers' headlights, GU-62), splash texts (the countdown image splashes are drawn, GU-61), turning indicators, zone meter;
-      the slipstream turbo bar (hudSSTurbo, manager +0x40) is drawn (hud.md "Slipstream bar", with its charge / full sounds)
+      damage, rear-view mirror (drawn: the other racers' headlights, GU-62), splash texts (the countdown image splashes are drawn, GU-61), zone meter;
+      the 3D arrow (hudArrow, manager +0x0C / +0x10 by the `CM_Arrow_*` option, default Classic) is drawn (hud.md "3D arrow", GU-73); `.hudturningindicator(shared)` is read by nothing (no turning indicators); the slipstream turbo bar (hudSSTurbo, manager +0x40) is drawn (hud.md "Slipstream bar", with its charge / full sounds)
 - [ ] U-06 Split-screen HUD variants
 - [ ] U-07 Reward/unlock screens, credits (`credits.csv`), knowledge base
 - [ ] U-08 Loading screens with tips (partial, 2026-12-06: the generic city loading screens play in the engine

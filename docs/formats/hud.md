@@ -254,6 +254,41 @@ stretched to the display.
   and first entries (switched by DAT_006C2DE2 ≥ 2): the race's checkpoint list (race.md "Random races", generator
   FUN_003167B0), not a computed route.
 
+## 3D arrow (hudArrow, vtable 0x626B10; constructor FUN_0029BEC8, setup FUN_0029C040, draw FUN_0029C2D0)
+
+- The HUD manager constructor (0x2710B0) builds two: +0x0C and +0x10; the setup FUN_00271988 runs FUN_0029C040(arrow,
+  player, 0) on +0x0C (model `hud_arrow_04x_h`, tune `arrow_<players>_player_<slot>`) and (…, 1) on +0x10
+  (`hud_arrow_classic_04x_h`, `arrow_classic_<players>_player_<slot>`; players = session +0x50, slot = session
+  +0x128 + player · 0x2C). Both bind the library texture `hud_arrowcolor` to every texture slot of the model
+  (FUN_001ED2F0(name, 0, 0x112), the model's +4 list) and load `hud_glow` (+0x28); the colour list +0x30 holds the
+  texture's CLUT with alpha (a + 1) >> 1. Each gets its own viewport (FUN_0052A358) with FUN_005311F0(40, 0, 0.5,
+  10): vertical FOV 40°, the view's aspect, near 0.5, far 10.
+- Which one draws (0x272480, first in the HUD draw): manager +0x90 = 0 → +0x0C, 1 → +0x10, else none. The
+  constructor sets 1; each player update FUN_00511FC0 stores the profile's option (options 0x6E0398 +0x2A0 + 4 ·
+  profile +0x18, FUN_002721E0), reset to 1 by FUN_004BC790; the options screen (0x352620) names 0 `CM_Arrow_Middle`,
+  1 `CM_Arrow_Classic`, other `CM_Arrow_Off`.
+- Tune (FUN_0029CB10; names registered with spaces, which registration drops): `Offset Scaling X` +0x18, `Offset
+  Scaling Y` +0x1C, `Scale` +0x20 (defaults 1.0), `AmbientLight` +0x430 (0.5), `Light1Diffuse` +0x440 (1),
+  `Light1Dir` +0x450 (1), `GlowZoom` +0x45C (1), `GlowPos` +0x460 (0). Classic, one player: offsets (0.829, 0.125),
+  scale 0.06175; Middle: (0, 0.625), 0.0717.
+- Draw FUN_0029C2D0 (when the tune is loaded, +0x0C, and the model is, +0x14): the race (DAT_00618AE0 +4) vt+0xF0
+  with the player (+0x10) gives the target, or nothing is drawn (in the pause manager's state 6 the target is the
+  camera position − (0, 0, 100)); race type 22 draws nothing. For the checkpoint classes vt+0xF0 is FUN_003F40C8
+  (frenzy FUN_003F84F0 calls it): no point without checkpoints; else racer (+0x98 + 0xA4 · i) +0x30's checkpoint
+  modulo the count, or the last when racer +0 is set or +0x30 < 0; the point is the checkpoint's +0x110.
+  The camera rows (scratchpad 0x70000610 x, 0x620 y, 0x630 z backward, 0x640 position) give
+  p = pos − 2.4·z + `OffsetY`·y; a matrix at p + `OffsetX`·x is built and discarded, the drawn one is at
+  p − `OffsetX`·x: rows from FUN_002410D8(target − point) (z = −normalised, x = normalise(z.z, 0, −z.x), y = z × x),
+  scaled by `Scale` (FUN_002408F8). The viewport takes the main view's rectangle and the main camera matrix
+  (FUN_00530F30, FUN_0052E160 with the copied rows); depth is cleared (FUN_0052A3F8(1.0, 2, …)), the glow (if
+  `hud_glow` loaded) is drawn first as a quad (GlowPos.x ± GlowZoom, GlowPos.y ± GlowZoom, −10) in the identity view
+  0x6BBBD0 with z test 1, no z write; then the arrow with z test 2 and z write, light 1 = type 3 with
+  `Light1Diffuse` along the normalised `Light1Dir`, the colour FUN_0052F890(`AmbientLight` × 255, alpha 0x80), alpha
+  test off, the model's materials' textures = +0x2C, FUN_001EB948.
+- Port: `hud::ArrowTune`, `hud::arrow_target`, `hud::arrow_matrix`, drawn as a renderer overlay model with its own
+  projection over the scene (cleared depth), before the 2D HUD; the `hud_arrow` setting is the option (default
+  Classic). Interim (GU-73): the lighting and the glow quad.
+
 ## HUD tune field reference (F-92)
 
 Every component registers `PosX` s32 +0x20 / `PosY` s32 +0x24 through the shared base FUN_00279410, then its own

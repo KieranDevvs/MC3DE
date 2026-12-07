@@ -80,6 +80,9 @@ pub struct Settings {
     /// 0 always shown, 1 never, 2 (the game's default) only in a one-player race with AI racers whose type is not
     /// roam / find_hook (FUN_00292E30's +0x51). GU-62.
     pub rear_mirror: u8,
+    /// The HUD's 3D arrow option (options 0x6E0398 +0x2A0 per profile, `CM_Arrow_Middle` / `CM_Arrow_Classic` /
+    /// `CM_Arrow_Off`; reset to 1, Classic, by FUN_004BC790): "Middle", "Classic" or "Off" (hud.md "3D arrow").
+    pub hud_arrow: String,
     /// Mod folders (PC-06), laid out like the exported data folder (`out/engine`): a file there replaces the
     /// exported file at the same relative path; earlier folders win. Only files the engine opens by name are
     /// replaced, not folder listings. Empty by default.
@@ -135,6 +138,7 @@ impl Default for Settings {
             language: "en".into(),
             music_channel: "All_Cities".into(),
             rear_mirror: 2,
+            hud_arrow: "Classic".into(),
             mods: Vec::new(),
         }
     }

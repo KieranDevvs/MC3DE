@@ -38,11 +38,14 @@ pub struct Frame {
     /// The player car's damage zone table (VU mem 792..807 `.w`, FUN_002FD2E8): min(dent_k · 1.25, 1) / 255 for zone
     /// k. Scales each carpaint vertex's dent vector (damage.md "Deformation"). Zeros: no deformation.
     pub car_dent: [f32; 16],
+    /// The overlay models' projection × view (a HUD element drawn over the frame with its own viewport, e.g. the
+    /// 3D arrow, hud.md "3D arrow"): drawn after the scene into a cleared depth buffer. None: not drawn.
+    pub overlay_view_proj: Option<Mat4>,
 }
 
 impl Frame {
     pub fn new(view_proj: Mat4, sky_view_proj: Mat4, camera_pos: glam::Vec3) -> Frame {
-        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [0.0; 16] }
+        Frame { view_proj, sky_view_proj, camera_pos, fog_color: [0.0; 3], fog_start: 0.0, fog_end: 1.0, fog_max: 0.0, clear_color: [0.02, 0.03, 0.06], color_filter: [0.0; 4], time: 0.0, car_rig: None, car_dent: [0.0; 16], overlay_view_proj: None }
     }
 }
 
@@ -166,6 +169,8 @@ struct GpuModel {
     visible: bool,
     /// The player car: instances take the frame dent table.
     dent: bool,
+    /// Drawn in the overlay pass with `Frame::overlay_view_proj`, not with the scene.
+    overlay: bool,
 }
 
 impl GpuModel {
@@ -280,6 +285,8 @@ pub struct Renderer {
     pipelines: Pipelines,
     camera_buffer: wgpu::Buffer,
     camera_group: wgpu::BindGroup,
+    overlay_buffer: wgpu::Buffer,
+    overlay_group: wgpu::BindGroup,
     material_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     white: wgpu::TextureView,
@@ -497,6 +504,17 @@ impl Renderer {
             layout: &camera_layout,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: camera_buffer.as_entire_binding() }],
         });
+        let overlay_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("overlay camera"),
+            size: std::mem::size_of::<FrameUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let overlay_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("overlay camera"),
+            layout: &camera_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 0, resource: overlay_buffer.as_entire_binding() }],
+        });
         let white = texture(device, queue, 1, 1, &[255, 255, 255, 255]).1;
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             address_mode_u: wgpu::AddressMode::Repeat,
@@ -551,7 +569,7 @@ impl Renderer {
             ..Default::default()
         });
         Self {
-            pipelines, camera_buffer, camera_group, material_layout, sampler, white, models: Vec::new(), color_format, samples,
+            pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, material_layout, sampler, white, models: Vec::new(), color_format, samples,
             render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, dynamic: Vec::new(),
         }
     }
@@ -766,7 +784,7 @@ impl Renderer {
             contents: if matrices.is_empty() { &[0u8; INSTANCE_STRIDE as usize] } else { bytemuck::cast_slice(&matrices) },
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
-        self.models.push(GpuModel { material_groups, textures, primitives, instance_buffer, order, batches, visible: true, dent: false });
+        self.models.push(GpuModel { material_groups, textures, primitives, instance_buffer, order, batches, visible: true, dent: false, overlay: false });
         ModelId(self.models.len() - 1)
     }
 
@@ -840,6 +858,11 @@ impl Renderer {
 
     pub fn set_visible(&mut self, model: ModelId, visible: bool) {
         self.models[model.0].visible = visible;
+    }
+
+    /// Moves `model` to the overlay pass (drawn with `Frame::overlay_view_proj` over the finished scene).
+    pub fn set_overlay(&mut self, model: ModelId, on: bool) {
+        self.models[model.0].overlay = on;
     }
 
     /// Renders all visible models into `color` (format = `color_format`) with the given depth view.
@@ -923,6 +946,12 @@ impl Renderer {
             car_dent: [0, 1, 2, 3].map(|r| [frame.car_dent[r * 4], frame.car_dent[r * 4 + 1], frame.car_dent[r * 4 + 2], frame.car_dent[r * 4 + 3]]),
         };
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::bytes_of(&uniform));
+        let overlay = frame.overlay_view_proj.filter(|_| self.models.iter().any(|m| m.visible && m.overlay));
+        if let Some(vp) = overlay {
+            // No fog, no rig: the overlay models are drawn as their materials say.
+            let u = FrameUniform { view_proj: vp.to_cols_array(), fog: [0.0, 1.0, 0.0, 0.0], car_rig: [[0.0; 4]; 8], ..uniform };
+            queue.write_buffer(&self.overlay_buffer, 0, bytemuck::bytes_of(&u));
+        }
         let [cr, cg, cb] = frame.clear_color;
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         {
@@ -934,8 +963,8 @@ impl Renderer {
                     resolve_target,
                     ops: wgpu::Operations {
                         load: wgpu::LoadOp::Clear(wgpu::Color { r: cr as f64, g: cg as f64, b: cb as f64, a: 1.0 }),
-                        // The multisampled buffer is only needed until it is resolved.
-                        store: if resolve_target.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store },
+                        // The multisampled buffer is only needed until it is resolved (or the overlay pass loads it).
+                        store: if resolve_target.is_some() && overlay.is_none() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store },
                     },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -986,7 +1015,7 @@ impl Renderer {
             let mut drawn = 0;
             for (step, pipeline) in steps {
                 pass.set_pipeline(pipeline);
-                for model in self.models.iter().filter(|m| m.visible) {
+                for model in self.models.iter().filter(|m| m.visible && !m.overlay) {
                     pass.set_vertex_buffer(1, model.instance_buffer.slice(..));
                     for batch in model.batches.iter().filter(|b| b.pass == step && (step == Pass::Sky || box_in_frustum(&planes, b.bounds.get()))) {
                         drawn += 1;
@@ -1028,6 +1057,40 @@ impl Renderer {
             if frame.color_filter[3] > 0.0 {
                 pass.set_pipeline(&p.color_filter);
                 pass.draw(0..3, 0..1);
+            }
+        }
+        if overlay.is_some() {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("overlay"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: color,
+                    depth_slice: None,
+                    resolve_target,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: if resolve_target.is_some() { wgpu::StoreOp::Discard } else { wgpu::StoreOp::Store } },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: depth,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &self.overlay_group, &[]);
+            let p = &self.pipelines;
+            for (step, pipeline) in [(Pass::Opaque, &p.opaque), (Pass::Default, &p.blend_pass), (Pass::Additive, &p.additive), (Pass::Translucent, &p.translucent)] {
+                pass.set_pipeline(pipeline);
+                for model in self.models.iter().filter(|m| m.visible && m.overlay) {
+                    pass.set_vertex_buffer(1, model.instance_buffer.slice(..));
+                    for batch in model.batches.iter().filter(|b| b.pass == step) {
+                        let prim = &model.primitives[batch.primitive];
+                        pass.set_bind_group(1, &model.material_groups[prim.material], &[]);
+                        pass.set_vertex_buffer(0, prim.vertices.slice(..));
+                        pass.set_index_buffer(prim.indices.slice(..), wgpu::IndexFormat::Uint32);
+                        pass.draw_indexed(0..prim.index_count, 0, batch.instances.clone());
+                    }
+                }
             }
         }
         if let Some((_, group)) = &targets.scene {

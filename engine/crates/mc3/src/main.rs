@@ -701,6 +701,9 @@ struct Game {
     marker_style: markers::Style,
     marker_parts: Vec<markers::Part>,
     marker_models: Vec<(Scene, Option<ModelId>)>,
+    /// The HUD's 3D arrow (hud.md "3D arrow"): its tune, model and the model's matrix this frame (None: not drawn).
+    hud_arrow: Option<(hud::ArrowTune, Scene, Option<ModelId>)>,
+    hud_arrow_matrix: Option<glam::Mat4>,
     /// The player car's neon underglow (R-12) and its two textures (`fx_car_neon_glow`, `vp_shadow`) and layers.
     neon: Option<neon::Neon>,
     neon_textures: Vec<(u32, u32, Vec<u8>)>,
@@ -856,6 +859,8 @@ impl Game {
             marker_style: markers::Style::default(),
             marker_parts: Vec::new(),
             marker_models: Vec::new(),
+            hud_arrow: None,
+            hud_arrow_matrix: None,
             neon: None,
             neon_textures: Vec::new(),
             neon_layers: None,
@@ -992,6 +997,23 @@ impl Game {
                     game.marker_models.push((scene, None));
                 }
                 _ => log::warn!("race marker: no arrow stripe pass"),
+            }
+        }
+        // The HUD's 3D arrow (FUN_0029C040): `hud_arrow_04x_h` (Middle) or `hud_arrow_classic_04x_h` (Classic) with
+        // the tune `arrow[_classic]_<players>_player_<slot>` (one player, slot 0), every texture slot bound to
+        // `hud_arrowcolor` (as the model's own material is).
+        if race.is_some() {
+            let (model, tune) = match args.settings.hud_arrow.to_ascii_lowercase().as_str() {
+                "middle" => ("hud_arrow_04x_h", "arrow_1_player_0"),
+                "classic" => ("hud_arrow_classic_04x_h", "arrow_classic_1_player_0"),
+                _ => ("", ""),
+            };
+            if !model.is_empty() {
+                let t = Tune::load(tune_root.join("hud").join("dynamic").join(format!("{tune}.hudarrow"))).map(|t| hud::ArrowTune::from_tune(&t));
+                match (t, Scene::load(game.scene_dir.join(format!("{model}.glb")))) {
+                    (Ok(t), Ok(scene)) => game.hud_arrow = Some((t, scene, None)),
+                    (t, m) => log::warn!("hud arrow {model}: {:?} {:?}", t.err(), m.err()),
+                }
             }
         }
         game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, camera_length, intro_length)));
@@ -1450,6 +1472,11 @@ impl Game {
         self.upload_reflectors(renderer, device, queue);
         for (scene, id) in &mut self.marker_models {
             *id = Some(renderer.add_model(device, queue, scene));
+        }
+        if let Some((_, scene, id)) = &mut self.hud_arrow {
+            let m = renderer.add_model(device, queue, scene);
+            renderer.set_overlay(m, true);
+            *id = Some(m);
         }
     }
 
@@ -3317,6 +3344,20 @@ impl Game {
                 renderer.update_texture(queue, model, *index, &rgba);
             }
         }
+        // The HUD's 3D arrow (FUN_0029C2D0, each HUD draw): toward the race's point for the player (race vt+0xF0).
+        self.hud_arrow_matrix = None;
+        if let (Some((tune, _, Some(id))), Some((p, _))) = (&self.hud_arrow, &self.race) {
+            let cps: Vec<(f32, f32, f32)> = p.checkpoints.iter().map(|c| (c.position.x, c.position.y, c.position.z)).collect();
+            let target = hud::arrow_target(p.race_type, &cps, p.racer.next, p.racer.finished.is_some());
+            if let Some((tx, ty, tz)) = target {
+                let (_, view, _) = self.camera_matrices(aspect);
+                let c = view.inverse();
+                let m = hud::arrow_matrix((c.x_axis.truncate(), c.y_axis.truncate(), c.z_axis.truncate(), c.w_axis.truncate()), tune, Vec3::new(tx, ty, tz));
+                renderer.set_instances(queue, *id, &[m]);
+                self.hud_arrow_matrix = Some(m);
+            }
+            renderer.set_visible(*id, target.is_some());
+        }
     }
 
     fn frame(&self, aspect: f32) -> mc3_render::Frame {
@@ -3333,6 +3374,10 @@ impl Game {
             frame.color_filter = env.color_filter;
         }
         frame.time = self.clock;
+        if self.hud_arrow_matrix.is_some() {
+            let (_, view, _) = self.camera_matrices(aspect);
+            frame.overlay_view_proj = Some(camera::perspective_rh(hud::ARROW_FOV.to_radians(), aspect, hud::ARROW_NEAR, hud::ARROW_FAR) * view);
+        }
         // The player car's light rig (FUN_0022AEC8 → FUN_00258750(mAmbientVehicleModifier, manager, rig, car, 3)),
         // uploaded for its `lighting dir` shaders (FUN_002AE2F8 / FUN_002ADC28).
         if let (Some(world), Some(car), Some(grid), Some((params, modifier))) = (&self.world, &self.car, &self.light_grid, &self.rig_params) {

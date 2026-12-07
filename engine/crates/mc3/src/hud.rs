@@ -2110,6 +2110,89 @@ impl Hud {
     }
 }
 
+/// The HUD's 3D arrow (`hudArrow`, vtable 0x626B10, constructor FUN_0029BEC8; hud.md "3D arrow"). The HUD manager
+/// owns two (+0x0C `hud_arrow_04x_h`, +0x10 `hud_arrow_classic_04x_h`, set up by FUN_0029C040 from FUN_00271988) and
+/// draws one by its +0x90, the player's options value (0x6E0398 +0x2A0 per profile, FUN_00511FC0 → FUN_002721E0): 0
+/// `CM_Arrow_Middle`, 1 `CM_Arrow_Classic` (the reset's default, FUN_004BC790), else `CM_Arrow_Off`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ArrowTune {
+    /// `Offset Scaling X` / `Y` (+0x18 / +0x1C, spaces dropped at registration), `Scale` (+0x20); defaults 1.0.
+    pub offset: (f32, f32),
+    pub scale: f32,
+    /// `AmbientLight` (+0x430), `Light1Diffuse` (+0x440), `Light1Dir` (+0x450); `GlowZoom` (+0x45C), `GlowPos` (+0x460).
+    pub ambient: [f32; 3],
+    pub diffuse: [f32; 4],
+    pub light_dir: [f32; 3],
+    pub glow_zoom: f32,
+    pub glow_pos: (f32, f32),
+}
+
+impl ArrowTune {
+    /// FUN_0029CB10's fields with the constructor's defaults (offsets and scale 1.0, ambient 0.5, diffuse and
+    /// direction 1.0).
+    pub fn from_tune(t: &Tune) -> ArrowTune {
+        let v = |k: &str| t.get(k).map(|v| v.iter().filter_map(|s| s.parse::<f32>().ok()).collect::<Vec<f32>>()).unwrap_or_default();
+        let v3 = |k: &str, d: [f32; 3]| match v(k).as_slice() {
+            [a, b, c, ..] => [*a, *b, *c],
+            _ => d,
+        };
+        let diffuse = match v("Light1Diffuse").as_slice() {
+            [a, b, c, d, ..] => [*a, *b, *c, *d],
+            _ => [1.0; 4],
+        };
+        let glow_pos = match v("GlowPos").as_slice() {
+            [a, b, ..] => (*a, *b),
+            _ => (0.0, 0.0),
+        };
+        ArrowTune {
+            offset: (t.f32("OffsetScalingX", 1.0), t.f32("OffsetScalingY", 1.0)),
+            scale: t.f32("Scale", 1.0),
+            ambient: v3("AmbientLight", [0.5; 3]),
+            diffuse,
+            light_dir: v3("Light1Dir", [1.0; 3]),
+            glow_zoom: t.f32("GlowZoom", 1.0),
+            glow_pos,
+        }
+    }
+}
+
+/// The arrow's own viewport (FUN_0029C040: FUN_0052A358, then FUN_005311F0(40, 0, 0.5, 10)): vertical FOV 40°, the
+/// main view's aspect, near 0.5, far 10; the draw clears its depth (FUN_0052A3F8 flag 2) and tests / writes z.
+pub const ARROW_FOV: f32 = 40.0;
+pub const ARROW_NEAR: f32 = 0.5;
+pub const ARROW_FAR: f32 = 10.0;
+
+/// The race's point for the arrow (race vt+0xF0 with the player's racer): the checkpoint classes' FUN_003F40C8 (types
+/// 4..9, 16, 18 through FUN_003F84F0, and 7) give the racer's next checkpoint (+0x30 modulo the count), or the last
+/// one when the racer is finished (+0) or has none; no point with no checkpoints. Type 22 draws no arrow
+/// (FUN_0029C2D0 tests race +0x10 ≠ 0x16); the roam / follow class (0, 2, 3) and autocross (21) return none. The
+/// other classes' points (find_hook, the team types, tag, destroy, paint) are not ported: no arrow.
+pub fn arrow_target(race_type: usize, checkpoints: &[(f32, f32, f32)], next: Option<usize>, finished: bool) -> Option<(f32, f32, f32)> {
+    if !matches!(race_type, 4..=9 | 16 | 18) || checkpoints.is_empty() {
+        return None;
+    }
+    let k = match next {
+        Some(n) if !finished => n % checkpoints.len(),
+        _ => checkpoints.len() - 1,
+    };
+    Some(checkpoints[k])
+}
+
+/// The arrow's model matrix (FUN_0029C2D0) from the camera frame (scratchpad 0x70000610.. rows: x right, y up, z
+/// back, position): the point 2.4 in front, `offset.1` up and `offset.0` left, its rows the look-at FUN_002410D8
+/// toward `target` (z = −normalize(target − p), x = normalize(z.z, 0, −z.x), y = z × x), each scaled by `scale`
+/// (FUN_002408F8). Column-major (glam): the columns are the game's rows. The same build with the point to the right
+/// is made first and not drawn.
+pub fn arrow_matrix(cam: (glam::Vec3, glam::Vec3, glam::Vec3, glam::Vec3), tune: &ArrowTune, target: glam::Vec3) -> glam::Mat4 {
+    let (x, y, z, pos) = cam;
+    let p = pos - z * 2.4 + y * tune.offset.1 - x * tune.offset.0;
+    let d = target - p;
+    let zr = -d.normalize_or_zero();
+    let xr = glam::Vec3::new(zr.z, 0.0, -zr.x).normalize_or_zero();
+    let yr = zr.cross(xr);
+    glam::Mat4::from_cols((xr * tune.scale).extend(0.0), (yr * tune.scale).extend(0.0), (zr * tune.scale).extend(0.0), p.extend(1.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2253,6 +2336,31 @@ Vehicle
         assert_eq!(c.get("vp_ducati_999r_04"), Some(&6));
         assert_eq!(c.get("vp_350z_04"), Some(&0));
         assert!(!c.contains_key("ducati"));
+    }
+    #[test]
+    fn arrow_points_at_the_next_checkpoint_from_in_front_of_the_camera() {
+        let t = ArrowTune::from_tune(&Tune::parse("type: a
+hudArrow {
+  OffsetScalingX 0.828997 
+  OffsetScalingY 0.124998 
+  Scale 0.061750 
+}
+"));
+        assert!((t.offset.0 - 0.829).abs() < 1e-3 && (t.offset.1 - 0.125).abs() < 1e-3 && (t.scale - 0.06175).abs() < 1e-5);
+        assert_eq!(t.ambient, [0.5; 3]);
+        let cps = [(0.0, 0.0, -10.0), (5.0, 0.0, 0.0), (9.0, 0.0, 9.0)];
+        assert_eq!(arrow_target(7, &cps, Some(4), false), Some(cps[1]));
+        assert_eq!(arrow_target(7, &cps, Some(0), true), Some(cps[2]));
+        assert_eq!(arrow_target(7, &cps, None, false), Some(cps[2]));
+        assert_eq!(arrow_target(22, &cps, Some(0), false), None);
+        assert_eq!(arrow_target(21, &cps, Some(0), false), None);
+        // Camera at the origin looking down −z: the arrow sits 2.4 ahead, left and up by the offsets.
+        let cam = (glam::Vec3::X, glam::Vec3::Y, glam::Vec3::Z, glam::Vec3::ZERO);
+        let m = arrow_matrix(cam, &t, glam::Vec3::new(-0.829, 0.125, -100.0));
+        assert!((m.w_axis.truncate() - glam::Vec3::new(-0.829, 0.125, -2.4)).length() < 1e-4);
+        // Its z row points away from the target (the model's −z toward it).
+        assert!((m.z_axis.truncate().normalize() - glam::Vec3::Z).length() < 1e-4);
+        assert!((m.x_axis.truncate().length() - t.scale).abs() < 1e-5);
     }
 }
 
