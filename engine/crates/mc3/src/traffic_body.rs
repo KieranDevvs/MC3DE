@@ -217,8 +217,9 @@ pub struct Report {
     pub rotation: Quat,
     pub origin: Vec3,
     pub velocity: Vec3,
-    /// The body's sleep state is 2 (asleep).
+    /// The body's sleep state is 2 (asleep); `still` when it is 0 or 2 (frozen or asleep).
     pub asleep: bool,
+    pub still: bool,
     /// Vehicle +0x2B0: seconds its wheels have run (FUN_002188B0 adds dt each awake step).
     pub time: f32,
 }
@@ -407,7 +408,7 @@ impl TrafficBodies {
             .filter_map(|(&slot, b)| {
                 let (_, sleep) = b.physical.as_ref()?;
                 let body = world.physics.bodies.get(b.handle)?;
-                Some(Report { slot, rotation: *body.rotation(), origin: body.translation(), velocity: body.linvel(), asleep: sleep.state == 2, time: b.time })
+                Some(Report { slot, rotation: *body.rotation(), origin: body.translation(), velocity: body.linvel(), asleep: sleep.state == 2, still: sleep.state != 1, time: b.time })
             })
             .collect()
     }

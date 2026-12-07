@@ -890,8 +890,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       checked for +0x148 / +0x15A). The graph's +0x24 is taken as 1 (its only store, 0x5015E4) for the steer sign.
       Composite / geometry bounds (6 of 42) are hulls of their vertices, as the props'.
       The contact callback (FUN_00227FC8) is ported for the damage byte only: the 18-wheeler's type-11 scaling, the
-      parts, sparks, glass, the impact voice, the smoke (+0x156) and the Agro hint are not; a wrecked pool car
-      stands without hazards (the scripted cars' FUN_00226BD0 hazards are not run for it); an Agro strike's
+      parts, sparks, glass, the impact voice, the smoke (+0x156) and the Agro hint are not; an Agro strike's
       activation uses the car's velocity (+0x15B taken as clear).
 - [x] GU-79 Player update order (`main.rs`, X-10; closed 2026-12-07): in the driving path the game's FUN_0051A100
       runs at 0x1A3900, after the physics world step (GU-71's call stack). Within it the players' updates

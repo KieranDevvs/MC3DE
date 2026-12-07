@@ -1611,7 +1611,14 @@ impl CityTraffic {
         }
         // FUN_0022E8F0: a physical car runs only its physical tick (`physical_tick`, from the physics step); one
         // that cannot drive (+0x15A) stands.
-        if self.cars[i].body.is_some() || self.cars[i].stuck || WRECKED <= self.cars[i].damage {
+        if self.cars[i].body.is_some() {
+            return;
+        }
+        if self.cars[i].stuck || WRECKED <= self.cars[i].damage {
+            // FUN_00226C28: +0x152 &= 1, speed 0.
+            let c = &mut self.cars[i];
+            c.signal &= 1;
+            c.speed = 0.0;
             return;
         }
         let (pool, pos, v) = (self.cars[i].pool, self.cars[i].position, self.cars[i].speed);
@@ -1714,7 +1721,13 @@ impl CityTraffic {
     /// renderer's list order, the latest started first (the glow queue's order, glow.md); the pooled and scripted cars (a `Parked` record's car has no tail lights: FUN_0022AEC8's car +0xB4 → +4 → +0x82
     /// test; tint 0 from the slot constructor FUN_002234A8).
     pub fn lamp_cars(&self) -> Vec<(usize, Mat4, u8, u8, bool)> {
-        let pooled = self.cars.iter().filter(|c| c.active).map(|c| (c.pool, basis(c.heading, c.position), c.signal, c.tint, true, c.added));
+        let pooled = self.cars.iter().filter(|c| c.active).map(|c| {
+            let m = match c.body {
+                Some(r) => Mat4::from_rotation_translation(r, c.position),
+                None => basis(c.heading, c.position),
+            };
+            (c.pool, m, c.signal, c.tint, true, c.added)
+        });
         let scripted = self.scripted.iter().filter(|s| s.car.active).map(|s| (s.car.pool, basis(s.car.heading, s.car.position), s.car.signal, s.car.tint, !s.parked, s.car.added));
         let mut cars: Vec<_> = pooled.chain(scripted).collect();
         cars.sort_by_key(|&(_, _, _, _, _, added)| std::cmp::Reverse(added));
@@ -1975,7 +1988,24 @@ impl CityTraffic {
             return false;
         }
         let up_y = (r.rotation * Vec3::Y).y;
-        // Asleep and upright: back to the graph (the damage byte and +0x15A only set the hazard flags first).
+        // The lamps: a car mid lane change keeps its indicator (+0x158 2 / 3: bits 1 / 2), the blink counter +0x153
+        // toggles bit 0 when it wraps (FUN_0021DBC8), and a frozen or asleep car upright that cannot drive (+0x15A,
+        // or +0x157 ≥ 0x7F) shows its hazards (|= 6).
+        {
+            let c = &mut self.cars[r.slot];
+            if let Some(l) = c.lane {
+                c.signal |= if l.left { 2 } else { 4 };
+            }
+            let n = c.blink as i32 + (dt * 750.0) as i32;
+            c.blink = n as u8;
+            if 0xFF < n {
+                c.signal ^= 1;
+            }
+            if r.still && 0.7 < up_y && (c.stuck || WRECKED <= c.damage) {
+                c.signal |= 6;
+            }
+        }
+        // Asleep and upright: back to the graph.
         if r.asleep && 0.7 < up_y {
             self.return_to_graph(r.slot, r.rotation, r.origin);
             return true;

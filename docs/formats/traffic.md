@@ -539,6 +539,11 @@ slots sit 8 above the prop class's: +0x68 = FUN_004DF4A8, +0x78 = FUN_004DF520 t
   sets 0x10 with +0x156 = 0xFF (FUN_00228730, the smoke); 0x80 also drops every part and sets +0x155 = 0xFF. Then
   FUN_001D4628 (−100000, the pair, …). A car at +0x157 ≥ 0x7F no longer drives (FUN_0022E8F0) nor rejoins the graph
   (FUN_0022A278); one rejoining with any damage does so at speed 0 (FUN_0022A338).
+- **Lamps.** The physical tick keeps a lane change's indicator bit (+0x158 2 / 3 → +0x152 bit 1 / 2), toggles bit 0
+  when the blink counter +0x153 wraps (FUN_0021DBC8), and sets the hazards (|= 6) on a frozen or asleep car upright
+  that cannot drive (+0x15A or +0x157 ≥ 0x7F); it never clears +0x152. Back on the graph such a car goes through
+  FUN_00226C28 each tick (+0x152 &= 1, speed 0), so it shows only the blink bit there (ported: `physical_tick`,
+  `drive`).
 - **The pool of vehicles** (FUN_00219110): a free list (+4 head, +8 tail) and a used list (+0xC / +0x10) linked
   through vehicle +0x2BC / +0x2C0 (free) and +0x2C4 / +0x2C8 (used); FUN_0021C160 takes one. Its size is the
   manager's (not traced further; the port does not limit it).
