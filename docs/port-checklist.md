@@ -2218,7 +2218,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_00287ED0) is drawn only outside live play: alone in app state 6 (the world reload behind the loading
       screen, U-08) and in career's results path (DAT_00619B00 = 2, X-13); closed 2026-12-07 with every in-race element
       drawn (the arrow's lighting stays GU-73); the slipstream turbo bar (hudSSTurbo, manager +0x40) is drawn (hud.md "Slipstream bar", with its charge / full sounds)
-- [ ] U-06 Split-screen HUD variants
+- [x] U-06 Split-screen HUD variants (closed 2026-12-07: every HUD tune is named by the local player count and the
+      player's viewport slot (`<name>_<players>_player_game-player_<slot>`, the anchors `hud_<players>_…`), the
+      views tunes by the count (3 reads `_4`), the nitro / slipstream / mirror shared blocks are `SinglePlayer` for
+      one player else `MultiPlayer`, and the anchors resolve in the slot's safe area (FUN_00272880: two players
+      stacked, three or four in quarters); hud.md "Frame and placement", `hud::Slot`, test in
+      `speedometer_anchor_resolves_like_fun_00272d20`. `--split MODE` draws a HUD per viewport from its slot's tunes.
+      The disc has anchor files for one and two players only, so a 3- or 4-player HUD loads no anchored elements;
+      the local split screen is two players (M-01). Each HUD's car data is the second player's once M-01 adds one)
 - [ ] U-07 Reward/unlock screens, credits (`credits.csv`), knowledge base
 - [ ] U-08 Loading screens with tips (partial, 2026-12-06: the generic city loading screens play in the engine
       while the game loads, E-05; the career-specific screens and their values wait on the front end / career)

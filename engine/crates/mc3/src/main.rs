@@ -3574,11 +3574,18 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     // --overlay draws the debug overlay (E-09) into the screenshot.
     let mut ui = mc3_render::ui::UiLayer::with_white(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
     // The PS2 look draws the HUD (and --pause's screen) into its 512 x 448 frame, before the post pass (R-23).
-    let hud = load_hud(&mut ui, &device, &queue, &game, &args.settings);
+    // --split draws one HUD per viewport, each from its slot's tunes (U-06; the player count is the layout's view
+    // count: two players, layouts 1 / 2, three or four, layout 3).
+    let players = match args.split {
+        0 => 1,
+        1 | 2 => 2,
+        _ => 4,
+    };
+    let huds: Vec<_> = (0..players).filter_map(|slot| load_hud(&mut ui, &device, &queue, &game, &args.settings, hud::Slot { players, slot })).collect();
     // --pause hides the HUD elements as the live pause does (FUN_002721E8).
     game.hud_paused = args.pause;
     let (hw, hh) = args.settings.fixed_scene_size().unwrap_or((w, h));
-    let frame_sprites = hud.map(|hd| hud_sprites(&hd, &game, hw, hh, args.settings.rear_mirror)).unwrap_or_default();
+    let frame_sprites: Vec<_> = huds.iter().flat_map(|hd| hud_sprites(hd, &game, hw, hh, args.settings.rear_mirror)).collect();
     let (frame_sprites, mut sprites) = if args.settings.ps2_look { (frame_sprites, Vec::new()) } else { (Vec::new(), frame_sprites) };
     if args.overlay {
         sprites.extend(load_overlay_font(&mut ui, &device, &queue, &game.scene_dir).map(|f| overlay_sprites(&f, 0.0, &game.status(), "")).unwrap_or_default());
@@ -3747,10 +3754,10 @@ struct Gfx {
 }
 
 /// The HUD when driving: needs the tune folder and the exported HUD textures (`<data>/hud`).
-fn load_hud(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, game: &Game, settings: &settings::Settings) -> Option<hud::Hud> {
+fn load_hud(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, game: &Game, settings: &settings::Settings, slot: hud::Slot) -> Option<hud::Hud> {
     game.car.as_ref()?;
     let tune = std::path::PathBuf::from(game.tune_dir.as_deref()?);
-    let mut hud = hud::Hud::load(ui, device, queue, &tune, &game.scene_dir.join("hud"), &game.scene_dir.join("strings").join("fonts"), settings.lang());
+    let mut hud = hud::Hud::load(ui, device, queue, &tune, &game.scene_dir.join("hud"), &game.scene_dir.join("strings").join("fonts"), settings.lang(), slot);
     // In the PS2 look the HUD is drawn into the 512 x 448 frame, which it fills as on the PS2 (R-23).
     hud.stretch = settings.ps2_look || settings.hud_aspect.eq_ignore_ascii_case("stretch");
     Some(hud)
@@ -4303,7 +4310,7 @@ impl App {
         let targets = renderer.create_targets(&device, config.width, config.height);
         let mut ui = mc3_render::ui::UiLayer::with_white(&device, &queue, config.format);
         let font = load_overlay_font(&mut ui, &device, &queue, &self.game.scene_dir);
-        let hud = load_hud(&mut ui, &device, &queue, &self.game, &self.args.settings);
+        let hud = load_hud(&mut ui, &device, &queue, &self.game, &self.args.settings, hud::Slot::SINGLE);
         self.gfx = Some(Gfx { window, surface, device, queue, config, targets, renderer, ui, font, hud });
         Ok(())
     }
@@ -4638,7 +4645,7 @@ impl App {
                         s.music_race_start();
                     }
                     self.game.upload(&mut g.renderer, &g.device, &g.queue);
-                    g.hud = load_hud(&mut g.ui, &g.device, &g.queue, &self.game, &self.args.settings);
+                    g.hud = load_hud(&mut g.ui, &g.device, &g.queue, &self.game, &self.args.settings, hud::Slot::SINGLE);
                     self.last = Instant::now();
                 }
             }

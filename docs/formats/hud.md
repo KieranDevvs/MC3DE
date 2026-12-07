@@ -10,8 +10,15 @@
 - Each element's tune is `<name>_<players>_player_game-player_<n>.<class>` (FUN_00278FE8, `"%s_%d_player_game-
   player_%d"`), registering `PosX` (+0x20) and `PosY` (+0x24) (FUN_00279410).
 - Position (FUN_00279378): anchor + (PosX, PosY). The anchor (FUN_00272880) is resolved inside the viewport's safe
-  area, 1/20 of the frame in from each side for one player (other layouts use half the frame for split screen),
-  from the record `anchor.<name>..X/Y` in `hud_<players>_player_game-player_<n>.hudhud`:
+  area, from the record `anchor.<name>..X/Y` in `hud_<players>_player_game-player_<n>.hudhud` (0x2719BC: players =
+  DAT_00619B10 +0x50, n = the player's viewport slot, record +0x128 + i · 0x2C). The safe area is 1/20 of the frame
+  in from the frame's edges and the frame's middle where the slot borders another view: one player the whole frame;
+  two players stacked (slot 0 top half, 1 bottom); three or four in quarters (slots 0..3 left to right, top to
+  bottom). The disc has anchor files for one and two players only (`hud_1_…_0`, `hud_2_…_0`, `hud_2_…_1`), though
+  the element tunes exist for 3 and 4.
+- Every element keeps the player count at +0x2C: its views tune is `<name>_views_<count>` (3 reads `_4`), and the
+  nitro, slipstream and mirror constructors take the shared tune's `SinglePlayer.` block for a count of 1, else
+  `MultiPlayer.` (0x28AD50, 0x28C254, 0x292B20). Ported: `hud::Slot`.
 
   ```
   FUN_00272D20(rec{frac, min, max}, lo, hi):

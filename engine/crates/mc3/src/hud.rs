@@ -47,15 +47,55 @@ impl AnchorAxis {
     }
 }
 
-/// Single-player viewport safe area (FUN_00272880 with one player, viewport 0): x 1/20..19/20, y 1/20..19/20.
-fn safe_area() -> (i32, i32, i32, i32) {
+/// Which HUD: the session's local player count (DAT_00619B10 +0x50) and this player's viewport slot (+0x128 of its
+/// 0x2C-byte record). The tunes are `<name>_<players>_player_game-player_<slot>` (FUN_00278FE8; the anchors
+/// `hud_<players>_player_game-player_<slot>.hudhud`, 0x2719BC) and `<name>_views_<n>` with n the player count, 3
+/// reading the 4-player file (the setups, e.g. FUN_00294448: `movn` 4 when the count is 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Slot {
+    pub players: u32,
+    pub slot: u32,
+}
+
+impl Slot {
+    pub const SINGLE: Slot = Slot { players: 1, slot: 0 };
+
+    fn hud(&self) -> String {
+        format!("hud_{}_player_game-player_{}.hudhud", self.players, self.slot)
+    }
+
+    fn inst(&self, name: &str, ext: &str) -> String {
+        format!("{name}_{}_player_game-player_{}.{ext}", self.players, self.slot)
+    }
+
+    /// The shared tunes' segment: `SinglePlayer` for one player, else `MultiPlayer` (the nitro, slipstream and
+    /// mirror constructors: element +0x2C = 1 picks the first block, 0x28AD50 / 0x28C254 / 0x292B20).
+    fn block(&self) -> &'static str {
+        if self.players == 1 { "SinglePlayer" } else { "MultiPlayer" }
+    }
+
+    fn views(&self, name: &str, ext: &str) -> String {
+        format!("{name}_views_{}.{ext}", if self.players == 3 { 4 } else { self.players })
+    }
+}
+
+/// The viewport safe area (left, right, top, bottom) in frame pixels (FUN_00272880): 1/20 of the frame in from the
+/// frame's edges, and the frame's middle where the slot borders another player's view. Two players are stacked
+/// (slot 0 the top half, 1 the bottom); three or four take quarters (slots 0..3 left to right, top to bottom).
+fn safe_area(slot: Slot) -> (i32, i32, i32, i32) {
     let (w, h) = (FRAME_W as i32, FRAME_H as i32);
-    (w / 20, w - w / 20, h / 20, h - h / 20)
+    let (mw, mh) = (w / 20, h / 20);
+    let (n, p) = (slot.players as i32, slot.slot as i32);
+    let top = if p == 0 || (p == 1 && n >= 3) { mh } else { h / 2 };
+    let bottom = if (p == 0 && n == 1) || (p == 1 && n == 2) || p == 2 || p == 3 { h - mh } else { h / 2 };
+    let left = if p == 0 || (p == 1 && n == 2) || p == 2 { mw } else { w / 2 };
+    let right = if (p == 0 && (1..=2).contains(&n)) || p == 1 || p == 3 { w - mw } else { w / 2 };
+    (left, right, top, bottom)
 }
 
 /// The resolved anchor point of a named hudHud record.
-fn anchor(hud: &Tune, name: &str) -> (f32, f32) {
-    let (l, r, t, b) = safe_area();
+fn anchor(hud: &Tune, name: &str, slot: Slot) -> (f32, f32) {
+    let (l, r, t, b) = safe_area(slot);
     (AnchorAxis::load(hud, name, "X").resolve(l, r) as f32, AnchorAxis::load(hud, name, "Y").resolve(t, b) as f32)
 }
 
@@ -95,18 +135,18 @@ struct DamageRing {
 }
 
 impl DamageRing {
-    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Result<DamageRing> {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, slot: Slot) -> Result<DamageRing> {
         let dir = tune_dir.join("hud").join("dynamic");
         let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
-        let hud = tune("hud_1_player_game-player_0.hudhud")?;
-        let inst = tune("damagemeter_1_player_game-player_0.huddamage")?;
+        let hud = tune(&slot.hud())?;
+        let inst = tune(&slot.inst("damagemeter", "huddamage"))?;
         let shared = tune("damagemeter.huddamageshared")?;
         // `damagemeter_views_1` does not exist: the views object keeps its constructor scale 1.0 (FUN_00276010).
-        let scale = Tune::load(dir.join("damagemeter_views_1.huddamagesharednumviewports")).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
+        let scale = Tune::load(dir.join(slot.views("damagemeter", "huddamagesharednumviewports"))).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
         let png = hud_dir.join("hud_damage_ring.png");
         let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
         let (w, h) = img.dimensions();
-        let (ax, ay) = anchor(&hud, "speedometer");
+        let (ax, ay) = anchor(&hud, "speedometer", slot);
         let c: Vec<f32> = shared.get("RegularColor").map(|v| v.iter().map(|x| x.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
         let td = |k: &str| shared.f32(&format!("DialTexture.{k}"), 0.0);
         Ok(DamageRing {
@@ -172,18 +212,18 @@ struct NitroBar {
 }
 
 impl NitroBar {
-    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Result<NitroBar> {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, slot: Slot) -> Result<NitroBar> {
         let dir = tune_dir.join("hud").join("dynamic");
         let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
-        let hud = tune("hud_1_player_game-player_0.hudhud")?;
-        let inst = tune("nitro_1_player_game-player_0.hudnitro")?;
+        let hud = tune(&slot.hud())?;
+        let inst = tune(&slot.inst("nitro", "hudnitro"))?;
         let shared = tune("nitro.hudnitroshared")?;
-        let scale = Tune::load(dir.join("nitro_views_1.hudnitrosharednumviewports")).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
+        let scale = Tune::load(dir.join(slot.views("nitro", "hudnitrosharednumviewports"))).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
         let png = hud_dir.join("hud_turbo_nitrobars.png");
         let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
         let (w, h) = img.dimensions();
-        let (ax, ay) = anchor(&hud, "speedometer");
-        let k = |n: &str| shared.f32(&format!("SinglePlayer.{n}"), 0.0);
+        let (ax, ay) = anchor(&hud, "speedometer", slot);
+        let k = |n: &str| shared.f32(&format!("{}.{n}", slot.block()), 0.0);
         Ok(NitroBar {
             texture: ui.add_texture(device, queue, w, h, &img),
             size: (w as f32, h as f32),
@@ -237,18 +277,18 @@ struct ZoneBar {
 }
 
 impl ZoneBar {
-    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Result<ZoneBar> {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, slot: Slot) -> Result<ZoneBar> {
         let dir = tune_dir.join("hud").join("dynamic");
         let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
-        let hud = tune("hud_1_player_game-player_0.hudhud")?;
-        let inst = tune("zonebar_1_player_game-player_0.hudzonemeter")?;
+        let hud = tune(&slot.hud())?;
+        let inst = tune(&slot.inst("zonebar", "hudzonemeter"))?;
         // FUN_0029AC80 loads the shared object by the name `slipstreamturbo` (0x646931).
         let shared = tune("slipstreamturbo.hudzonemetershared")?;
-        let scale = Tune::load(dir.join("zonebar_views_1.hudzonemetersharednumviewports")).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
+        let scale = Tune::load(dir.join(slot.views("zonebar", "hudzonemetersharednumviewports"))).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
         let png = hud_dir.join("hud_turbo_nitrobars.png");
         let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
         let (w, h) = img.dimensions();
-        let (ax, ay) = anchor(&hud, "localMap");
+        let (ax, ay) = anchor(&hud, "localMap", slot);
         let c: Vec<f32> = shared.get("ZoneBarColorActive").map(|v| v.iter().map(|x| x.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
         let k = |n: &str| shared.f32(&format!("ZoneBarTexData.{n}"), 0.0);
         Ok(ZoneBar {
@@ -346,22 +386,22 @@ struct TurboBar {
 }
 
 impl TurboBar {
-    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Result<TurboBar> {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, slot: Slot) -> Result<TurboBar> {
         let dir = tune_dir.join("hud").join("dynamic");
         let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
-        let hud = tune("hud_1_player_game-player_0.hudhud")?;
-        let inst = tune("slipstreamturbo_1_player_game-player_0.hudssturbo")?;
+        let hud = tune(&slot.hud())?;
+        let inst = tune(&slot.inst("slipstreamturbo", "hudssturbo"))?;
         let shared = tune("slipstreamturbo.hudssturboshared")?;
-        let scale = Tune::load(dir.join("slipstreamturbo_views_1.hudssturbosharednumviewports")).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
+        let scale = Tune::load(dir.join(slot.views("slipstreamturbo", "hudssturbosharednumviewports"))).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
         let png = hud_dir.join("hud_turbo_nitrobars.png");
         let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
         let (w, h) = img.dimensions();
-        let (ax, ay) = anchor(&hud, "speedometer");
+        let (ax, ay) = anchor(&hud, "speedometer", slot);
         let color = |n: &str| {
             let c: Vec<f32> = shared.get(n).map(|v| v.iter().map(|x| x.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
             [c.first().copied().unwrap_or(1.0), c.get(1).copied().unwrap_or(1.0), c.get(2).copied().unwrap_or(1.0), c.get(3).copied().unwrap_or(1.0)]
         };
-        let k = |n: &str| shared.f32(&format!("SinglePlayer.{n}"), 0.0);
+        let k = |n: &str| shared.f32(&format!("{}.{n}", slot.block()), 0.0);
         Ok(TurboBar {
             texture: ui.add_texture(device, queue, w, h, &img),
             size: (w as f32, h as f32),
@@ -432,9 +472,10 @@ pub struct NitroHud {
 
 /// Field names of one gauge class.
 struct GaugeKeys {
-    inst: &'static str,
+    /// The instance and views tunes' name and extension (`Slot::inst` / `Slot::views`).
+    inst: (&'static str, &'static str),
     shared: &'static str,
-    views: &'static str,
+    views: (&'static str, &'static str),
     anchor: &'static str,
     center: &'static str,
     zero: &'static str,
@@ -445,9 +486,9 @@ struct GaugeKeys {
 }
 
 const SPEEDOMETER: GaugeKeys = GaugeKeys {
-    inst: "speedometer_1_player_game-player_0.hudspeedometer",
+    inst: ("speedometer", "hudspeedometer"),
     shared: "speedometer.huddamageshared",
-    views: "speedometer_views_1.hudspeedometersharednumviewports",
+    views: ("speedometer", "hudspeedometersharednumviewports"),
     anchor: "speedometer",
     center: "Speed_Center",
     zero: "ZeroSpeedAngle",
@@ -459,9 +500,9 @@ const SPEEDOMETER: GaugeKeys = GaugeKeys {
 
 /// The tachometer (setup FUN_00298A78, shared object "tachometer" built by FUN_002996E0, anchor 0).
 const TACHOMETER: GaugeKeys = GaugeKeys {
-    inst: "tachometer_1_player_game-player_0.huddamage",
+    inst: ("tachometer", "huddamage"),
     shared: "tachometer.huddamageshared",
-    views: "tachometer_views_1.huddamagesharednumviewports",
+    views: ("tachometer", "huddamagesharednumviewports"),
     anchor: "speedometer",
     center: "Tach_Center",
     zero: "ZeroRpmAngle",
@@ -472,14 +513,14 @@ const TACHOMETER: GaugeKeys = GaugeKeys {
 };
 
 impl Gauge {
-    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, keys: &GaugeKeys) -> Result<Gauge> {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, slot: Slot, keys: &GaugeKeys) -> Result<Gauge> {
         let dir = tune_dir.join("hud").join("dynamic");
         let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
-        let hud = tune("hud_1_player_game-player_0.hudhud")?;
-        let inst = tune(keys.inst)?;
+        let hud = tune(&slot.hud())?;
+        let inst = tune(&slot.inst(keys.inst.0, keys.inst.1))?;
         let shared = tune(keys.shared)?;
-        let views = tune(keys.views)?;
-        let (ax, ay) = anchor(&hud, keys.anchor);
+        let views = tune(&slot.views(keys.views.0, keys.views.1))?;
+        let (ax, ay) = anchor(&hud, keys.anchor, slot);
         let mut dials = Vec::new();
         for name in keys.textures {
             let png = hud_dir.join(format!("{name}.png"));
@@ -546,14 +587,14 @@ struct Gear {
 }
 
 impl Gear {
-    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Result<Gear> {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, slot: Slot) -> Result<Gear> {
         let dir = tune_dir.join("hud").join("dynamic");
         let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
-        let hud = tune("hud_1_player_game-player_0.hudhud")?;
-        let inst = tune("gear_1_player_game-player_0.hudgear")?;
+        let hud = tune(&slot.hud())?;
+        let inst = tune(&slot.inst("gear", "hudgear"))?;
         let shared = tune("gear.hudgearshared")?;
-        let views = tune("gear_views_1.hudgearsharednumviewports")?;
-        let (ax, ay) = anchor(&hud, "speedometer");
+        let views = tune(&slot.views("gear", "hudgearsharednumviewports"))?;
+        let (ax, ay) = anchor(&hud, "speedometer", slot);
         let png = hud_dir.join("hud_tac_1.png");
         let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
         let (w, h) = img.dimensions();
@@ -808,22 +849,22 @@ const RANK_BOX: crate::font::Align = crate::font::Align::Right(140.0);
 const LAP_BOX: crate::font::Align = crate::font::Align::Right(200.0);
 
 impl RaceText {
-    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, fonts_dir: &Path) -> Result<RaceText> {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, fonts_dir: &Path, slot: Slot) -> Result<RaceText> {
         let dir = tune_dir.join("hud").join("dynamic");
         let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
-        let hud = tune("hud_1_player_game-player_0.hudhud")?;
-        let (ax, ay) = anchor(&hud, "leftStatsGrp");
-        let (bx, by) = anchor(&hud, "rightStatsGrp");
+        let hud = tune(&slot.hud())?;
+        let (ax, ay) = anchor(&hud, "leftStatsGrp", slot);
+        let (bx, by) = anchor(&hud, "rightStatsGrp", slot);
         let pos = |t: &Tune, (x, y): (f32, f32)| (x + t.f32("PosX", 0.0), y + t.f32("PosY", 0.0));
-        let timer = tune("timer_1_player_game-player_0.mchudtimer")?;
-        let clock = tune("timer_1_player_game-player_0.mchudclock")?;
-        let rank = tune("rank_display_1_player_game-player_0.hudrankdisplay")?;
-        let lap = tune("lap_counter_1_player_game-player_0.hudlapcounter")?;
-        let drop = tune("drop_counter_1_player_game-player_0.huddropcounter")?;
+        let timer = tune(&slot.inst("timer", "mchudtimer"))?;
+        let clock = tune(&slot.inst("timer", "mchudclock"))?;
+        let rank = tune(&slot.inst("rank_display", "hudrankdisplay"))?;
+        let lap = tune(&slot.inst("lap_counter", "hudlapcounter"))?;
+        let drop = tune(&slot.inst("drop_counter", "huddropcounter"))?;
         let shared = tune("timer.mchudtimershared")?;
         let rank_shared = tune("rankdisplay.hudrankdisplayshared")?;
         let lap_shared = tune("lapcounter.hudlapcountershared")?;
-        let lap_views = Tune::load(dir.join("lap_counter_views_1.hudlapcountersharednumviewports")).ok();
+        let lap_views = Tune::load(dir.join(slot.views("lap_counter", "hudlapcountersharednumviewports"))).ok();
         let clock_shared = Tune::load(dir.join("clock.mchudclockshared")).ok();
         let c4 = |t: &Tune, k: &str| {
             let v: Vec<f32> = t.get(k).map(|x| x.iter().map(|y| y.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
@@ -1487,20 +1528,20 @@ struct Mirror {
 }
 
 impl Mirror {
-    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Result<Mirror> {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, slot: Slot) -> Result<Mirror> {
         let dir = tune_dir.join("hud").join("dynamic");
         let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
-        let hud = tune("hud_1_player_game-player_0.hudhud")?;
-        let inst = tune("mirror_1_player_game-player_0.hudrearviewmirror")?;
+        let hud = tune(&slot.hud())?;
+        let inst = tune(&slot.inst("mirror", "hudrearviewmirror"))?;
         let shared = tune("mirror.hudrearviewmirrorshared")?;
-        let (ax, ay) = anchor(&hud, "rearviewMirror");
+        let (ax, ay) = anchor(&hud, "rearviewMirror", slot);
         let read = |png: &str| -> Result<image::RgbaImage> {
             let path = hud_dir.join(format!("{png}.png"));
             Ok(image::open(mc3_assets::overlay::resolve(&path)).with_context(|| format!("reading {}", path.display()))?.to_rgba8())
         };
         let frames = read("hud_rvmirrors")?;
         let (tw, th) = frames.dimensions();
-        let k = |n: &str| shared.f32(&format!("SinglePlayer.{n}"), 0.0);
+        let k = |n: &str| shared.f32(&format!("{}.{n}", slot.block()), 0.0);
         let (w, h) = (k("Segment_Witdth"), k("Segment_Height"));
         // The mask strip as a texture of its own: outside it the mask is 0, as outside the written frame alpha.
         let (mx, my) = (k("Segment_Mask_X") as u32, k("Segment_Mask_Y") as u32);
@@ -1662,13 +1703,13 @@ pub fn checkpoint_icons(m: &MapCheckpoints) -> Vec<(usize, CheckpointColor, bool
 }
 
 impl LocalMap {
-    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path) -> Result<LocalMap> {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, slot: Slot) -> Result<LocalMap> {
         let dir = tune_dir.join("hud").join("dynamic");
         let tune = |f: &str| Tune::load(dir.join(f)).with_context(|| format!("hud tune {f}"));
-        let hud = tune("hud_1_player_game-player_0.hudhud")?;
-        let inst = tune("map_1_player_game-player_0.hudmaplocal")?;
+        let hud = tune(&slot.hud())?;
+        let inst = tune(&slot.inst("map", "hudmaplocal"))?;
         let shared = tune("map.hudmaplocalshared")?;
-        let (ax, ay) = anchor(&hud, "localMap");
+        let (ax, ay) = anchor(&hud, "localMap", slot);
         let v = |t: &Tune, k: &str, n: usize, d: f32| -> Vec<f32> {
             let mut v: Vec<f32> = t.get(k).map(|x| x.iter().map(|y| y.parse().unwrap_or(d)).collect()).unwrap_or_default();
             v.resize(n, d);
@@ -2027,23 +2068,25 @@ pub fn frame_rect(width: f32, height: f32, stretch: bool) -> (f32, f32, f32, f32
 
 impl Hud {
     /// `tune_dir`: the extracted tune folder; `hud_dir`: the exported HUD textures (`mc3de hud`).
-    pub fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, fonts_dir: &Path, lang: &str) -> Hud {
-        let mirror = Mirror::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("mirror: {e:#}")).ok();
+    /// `slot`: the local player count and this HUD's viewport (`Slot::SINGLE` for one player).
+    #[allow(clippy::too_many_arguments)]
+    pub fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, fonts_dir: &Path, lang: &str, slot: Slot) -> Hud {
+        let mirror = Mirror::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("mirror: {e:#}")).ok();
         let splashes = Splashes::load(ui, device, queue, tune_dir, hud_dir, fonts_dir, lang);
-        let race_text = RaceText::load(ui, device, queue, tune_dir, fonts_dir).map_err(|e| log::warn!("race text: {e:#}")).ok();
-        let mut load = |k: &GaugeKeys| Gauge::load(ui, device, queue, tune_dir, hud_dir, k).map_err(|e| log::warn!("{}: {e:#}", k.anchor)).ok();
+        let race_text = RaceText::load(ui, device, queue, tune_dir, fonts_dir, slot).map_err(|e| log::warn!("race text: {e:#}")).ok();
+        let mut load = |k: &GaugeKeys| Gauge::load(ui, device, queue, tune_dir, hud_dir, slot, k).map_err(|e| log::warn!("{}: {e:#}", k.anchor)).ok();
         let tachometer = load(&TACHOMETER);
         let speedometer = load(&SPEEDOMETER);
-        let gear = Gear::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("gear: {e:#}")).ok();
-        let local_map = LocalMap::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("local map: {e:#}")).ok();
+        let gear = Gear::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("gear: {e:#}")).ok();
+        let local_map = LocalMap::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("local map: {e:#}")).ok();
         let classes = mc3_assets::overlay::read_to_string(tune_dir.join("vehicle").join("vehicle.lst"))
             .map(|t| vehicle_classes(&t))
             .map_err(|e| log::warn!("vehicle.lst: {e}"))
             .unwrap_or_default();
-        let damage_ring = DamageRing::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("damage meter: {e:#}")).ok();
-        let nitro_bar = NitroBar::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("nitro bar: {e:#}")).ok();
-        let turbo_bar = TurboBar::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("slipstream bar: {e:#}")).ok();
-        let zone_bar = ZoneBar::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("zone bar: {e:#}")).ok();
+        let damage_ring = DamageRing::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("damage meter: {e:#}")).ok();
+        let nitro_bar = NitroBar::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("nitro bar: {e:#}")).ok();
+        let turbo_bar = TurboBar::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("slipstream bar: {e:#}")).ok();
+        let zone_bar = ZoneBar::load(ui, device, queue, tune_dir, hud_dir, slot).map_err(|e| log::warn!("zone bar: {e:#}")).ok();
         Hud { speedometer, tachometer, gear, local_map, race_text, mirror, splashes, classes, damage_ring, nitro_bar, turbo_bar, zone_bar, stretch: false }
     }
 
@@ -2220,8 +2263,14 @@ mod tests {
     #[test]
     fn speedometer_anchor_resolves_like_fun_00272d20() {
         // 1 player: X 0.83 / 0 / 105 over 25..487, Y 1.0 / 150 / 150 over 22..426.
-        let (l, r, t, b) = safe_area();
+        let (l, r, t, b) = safe_area(Slot::SINGLE);
         assert_eq!((l, r, t, b), (25, 487, 22, 426));
+        // Two players stacked, four in quarters (FUN_00272880).
+        assert_eq!(safe_area(Slot { players: 2, slot: 0 }), (25, 487, 22, 224));
+        assert_eq!(safe_area(Slot { players: 2, slot: 1 }), (25, 487, 224, 426));
+        assert_eq!(safe_area(Slot { players: 4, slot: 1 }), (256, 487, 22, 224));
+        assert_eq!(safe_area(Slot { players: 3, slot: 2 }), (25, 256, 224, 426));
+        assert_eq!(Slot { players: 3, slot: 2 }.views("gear", "hudgearsharednumviewports"), "gear_views_4.hudgearsharednumviewports");
         assert_eq!(AnchorAxis { frac: 0.829996, min: 0.0, max: 105.0 }.resolve(l, r), 25 + 383);
         assert_eq!(AnchorAxis { frac: 1.0, min: 150.0, max: 150.0 }.resolve(t, b), 22 + 254);
     }
