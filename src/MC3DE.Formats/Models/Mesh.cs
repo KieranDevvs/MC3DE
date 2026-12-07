@@ -175,8 +175,9 @@ public sealed class Mesh
         {
             case "TRISTRIP":
             case "TRISTRIP2":
-                // TRISTRIP2 is assumed to be a strip whose first triangle has the opposite winding
-                // (exporters choose the start orientation that gives the shorter strip).
+                // TRISTRIP2 is a strip whose first triangle has the opposite winding (traced, models.md: the
+                // packer FUN_00558DC0 places type 3 at even and type 4 at odd vertex offsets of a VU batch, whose
+                // cull parity runs from the batch start; FUN_00558280 converts [a, b, c, ...] <-> [a, a, b, c, ...]).
                 int flip = type == "TRISTRIP2" ? 1 : 0;
                 for (int i = 2; i < idx.Length; i++)
                 {

@@ -735,12 +735,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       − 3.0, up = the hit normal, at the hit point + 0.05, +0x110 = the hit fraction (miss: hidden, 1.0); the port
       casts the same ray (the car skipped). The blend FUN_0052ECB8(2, 0x80) is preset 2, additive (the port had
       normal blend); FUN_0052EF40(1, 1) is the frame-buffer write mask (RGB and alpha written), not a depth state
-- [ ] GU-69 Text-mesh strip winding (`Mesh.cs`, models.md): `.mesh` primitives are `TRISTRIP` or `TRISTRIP2`, and
-      `TRISTRIP2` is taken as a strip whose first triangle has the opposite winding (an assumption, about a third of
-      primitives). The engine draws these models double-sided except the checkpoint arrow's stripe pass (`cull back`,
-      GU-48), where the winding decides which side shows. Open: how the game turns a `.mesh` primitive list into VU
-      batches (the run-time packetiser, and whether a strip may start at an odd vertex of a batch, where the VU's
-      batch-wide cull parity, vu1.md "Back-face cull", would invert it) and what `TRISTRIP2` changes there.
+- [x] GU-69 Text-mesh strip winding (`Mesh.cs`, models.md; resolved 2026-12-07): `.mesh` primitives are `TRISTRIP`
+      (type 3) or `TRISTRIP2` (type 4, table 0x622FE8). FUN_00558280 converts between them by adding or dropping a
+      leading duplicate index, and the strip packer FUN_00558DC0 places type 3 at even and type 4 at odd vertex
+      offsets of each VU batch (converting when needed), while the VU's cull parity runs from the batch start
+      (vu1.md "Back-face cull"). So `TRISTRIP2` is a strip whose first triangle has the opposite winding, as `Mesh.cs`
+      expands it, and the checkpoint arrow's stripe pass (`cull back`, GU-48) culls the right side.
 - [x] GU-48 Checkpoint marker colours (closed 2026-12-07; the arrow's strip winding moved to GU-69): the flares are traced: their templates (`cp_flarebg`, `cp_flaretop`) comment
       `basecolor` out, so mem 42 = state 8 (DAT_70000080 = `m_smoke1Color`) × state 0x0E (DAT_70000098, alpha = the
       part alpha), rgb × 255/256 × 128/255 (`modulate`), alpha a8·k8 >> 7 (`markers::mem42`); the default style's

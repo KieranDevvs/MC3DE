@@ -47,9 +47,15 @@ bonetag { <tag> <boneIndex> ... }  (attachment points: wheels, light glows, shad
 ```
 
 - Primitives are triangle strips over `Adj` vertices. Repeated indices join strips (degenerates).
-- `TRISTRIP2` (about a third of primitives) is **assumed** to be a strip that starts with the opposite
-  winding. The viewer draws double-sided so this cannot hide geometry; confirm against the renderer
-  code before relying on it for culling (GU-69; the VU's cull test is in vu1.md "Back-face cull").
+- `TRISTRIP2` (about a third of primitives) is a strip that starts with the opposite winding (traced
+  2026-12-07, GU-69). The type names are the table 0x622FE8 (POINTS, LINES, TRIANGLES, TRISTRIP = 3, TRISTRIP2 = 4,
+  QUADS, POLYGON; FUN_0055B9D0). FUN_00558280 converts one into the other without changing the triangles: TRISTRIP
+  `[a, b, c, …]` becomes TRISTRIP2 `[a, a, b, c, …]`, and a TRISTRIP2 whose first two indices repeat loses one.
+  The strip packer FUN_00558DC0 (strips only; it splits long strips with FUN_00558658, which flips the type when a
+  piece takes an odd count) fills each VU batch with a running vertex count and wants type 3 at an even count and
+  type 4 at an odd one, converting a strip of the other type with FUN_00558280 when none fits. The VU's back-face
+  parity runs from the batch start (vu1.md "Back-face cull"), so a TRISTRIP's first triangle is on the even parity
+  and a TRISTRIP2's on the odd one, as `Mesh.cs` expands them.
 - No skinned meshes exist on the disc (`Skinned` is always 0); vehicles move parts by bones.
 
 ## `.skel` — skeleton
