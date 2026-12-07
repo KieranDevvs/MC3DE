@@ -2064,8 +2064,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       globals they set and most consumers (cheats.md: unlock bypass, ability override and forced ability, bike fire,
       rider head index, news preview URL); `ontheroad` identified (2026-12-07): no damage (the contact callback
       FUN_002D2CC8 returns before the damage response); ported as `mc3::cheats` with the console's `cheat <code>`
-      (ontheroad, the forced abilities and hyperagro take effect); open: the unlock targets, the head list order
-      (DAT_006160CC +0x3C), the entry screen (front end, U-03) and the effects waiting on career / profile / riders)
+      (ontheroad, the forced abilities and hyperagro take effect); the head list (DAT_006160CC +0x3C) resolved
+      (2026-12-07): `shared_tex.ppf` slots 17..20 = happy face, pumpkin, bunny ears, snowman; open: the unlock
+      targets, the entry screen (front end, U-03) and the effects waiting on career / profile / riders)
 
 ## 12. Garage and customisation (`C`)
 

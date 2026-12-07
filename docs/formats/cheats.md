@@ -69,8 +69,19 @@ career (G-04), the profile (S-01) and the riders (F-19).
   `$/rider/%s` paths. FUN_002E53E8 then uses +0xD4 (when not −1) to pick +0xD0 = entry +0xD4 of the list at
   (DAT_006160CC +0x3C) → +0x00, beside +0xCC = the rider record (0xC0 bytes each, list +0x40, index from the profile
   +0x1214). The archive has six head props (`fx/head_bunnyears`, `head_happy_face`, `head_pumpkin`, `head_skull`,
-  `head_snowman`, `head_space_helmet`; `shared_tex.ppf` carries pumpkin, bunnyears and snowman textures), so the
-  four codes put a novelty head on the rider/driver; which list entry is which head is not resolved.
+  `head_snowman`, `head_space_helmet`). The list at root +0x3C has four 0x10-byte stream records (vtable 0x7A2CA8,
+  offset 0) whose handles 0x3800011..0x3800014 are pack 7 slots 17..20. FUN_002CADB0 numbers the shared vehicle
+  packs as it loads them: decal 1, exhaust 2, tire 3, brake 4, rim 5, rider 6, shared_tex 7, so these are
+  `shared_tex.ppf` slots 17..20, each a one-mesh resource that names its head:
+
+  | Code | DAT_00619D68 | Slot | Resource names |
+  |---|---|---|---|
+  | `getheadj` | 0 | 17 | `fx_happyface` (with `__envmap__`) |
+  | `getheadk` | 1 | 18 | `head_pumpkin` |
+  | `getheadl` | 2 | 19 | `head_bunnyears` |
+  | `getheadm` | 3 | 20 | `head_snowman` |
+
+  The skull and space helmet props are not reachable by a code.
 - **DAT_0061489E** (`mdktjr`): FUN_003750A8 builds the online news URL
   `http://online.rockstargames.com/mc3/<x>/news[_preview].txt`; the flag adds `_preview`. Online services are out
   of scope for the PC port.

@@ -31,7 +31,8 @@ pub enum Cheat {
     Money(i32),
     /// `trythisathome`: toggles DAT_00619D64 (the two-wheeler fire effect and its sound).
     BikeFire,
-    /// `getheadj..m`: DAT_00619D68 = 0..3 (the rider's novelty head).
+    /// `getheadj..m`: DAT_00619D68 = 0..3 (the rider's novelty head: `shared_tex.ppf` slots 17..20, happy face,
+    /// pumpkin, bunny ears, snowman; cheats.md).
     Head(u8),
     /// `mdktjr`: DAT_0061489E = 1 (the online news preview URL; online services are out of scope).
     NewsPreview,
