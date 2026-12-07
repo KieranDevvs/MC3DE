@@ -443,3 +443,16 @@ queued (FUN_00251AA8 returns 1), else cleared. Pass 4 of the same draw (FUN_0025
 `reflection_color` +0x70 through FUN_00255EE0 (sizes 2 / 10), the road-reflection path still to port with the car
 lights' reflections (R-16).
 
+**Moving props (traced 2026-12-07).** The view depth FUN_0039C5C0 returns is the w row of the view's plane set
+(0x700002A0, copied by FUN_0039C71C from the per-view sets 0x700003A0 + 0x80·k that FUN_00531A18 builds: A₀'s w row
+is (0, 0, −1, 0) times the view matrix, so w = −z in the view), and both FUN_0038CB68 and the cell walk take its
+absolute value: d = |z| − radius, as ported. Each frame FUN_0038CEF0 goes through the props collected for each view
+(manager +0x2C counts, +0x3C lists of 0x200) and, for each whose type +0x4D is not 15..29, calls vt+0x44
+(FUN_00387F18 for the classes with an inline matrix, vtables 0x62C3A0..): FUN_0038EF00(prop, vt+0x24 matrix) files
+it again (FUN_0038D0A8: cell 0 at the head when the type radius vt+0x1C exceeds half a cell, else the cell of the
+matrix origin by FUN_00257B98, before the first prop whose draw distance (+0x9C, halved when DAT_00617F64) is not
+above its own; −1 outside the grid takes it out of the lists; the unlink is FUN_0038D040) and then places each light
+(FUN_00259A10: position = the rows times the definition's +0x18 plus the origin, direction = the rows times +0x24;
+the light's cell +0x20 is kept). The move vt+0x54 (FUN_005C3220: copy the 4 × 3 matrix to +0x30) ends in the same
+FUN_0038EF00. So a knocked-over street light's glows follow it. Ported (`PropGlows::follow`, from the physics
+bodies' poses, `mc3::props::Props::moved`), before the view's collection, on the props the last one collected.

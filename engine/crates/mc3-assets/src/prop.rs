@@ -166,10 +166,15 @@ pub enum Placement {
 
 /// A placed prop with lights (the props the prop manager collects, FUN_0038CB68): its placement, its type's
 /// bounding sphere (centre +0xA4, radius +0xA0) and draw distance (+0x9C: radius · 25 clamped to 100..800 by the
-/// template loader FUN_00395410), its enabled bit (instance +8 bit 7) and its light instances.
+/// template loader FUN_00395410), its enabled bit (instance +8 bit 7) and its light instances; its class and index in
+/// the class list (the physics bodies' key), its type's +0x4D and its light-grid cell (instance +0x0A, −1 in none).
 #[derive(Clone, Debug, PartialEq)]
 pub struct LitProp {
     pub placement: Placement,
+    pub class: u32,
+    pub index: u32,
+    pub kind: u8,
+    pub cell: i16,
     pub centre: Vec3,
     pub radius: f32,
     pub draw_distance: f32,
@@ -294,10 +299,15 @@ pub fn library(data: &[u8]) -> Result<Library> {
                 }
                 bail!("lit prop in class {class} without a known matrix")
             };
-            max_cell = max_cell.max(i32::from(i16::from_le_bytes([img.byte(inst + 0x0A)?, img.byte(inst + 0x0B)?])));
+            let cell = i16::from_le_bytes([img.byte(inst + 0x0A)?, img.byte(inst + 0x0B)?]);
+            max_cell = max_cell.max(i32::from(cell));
             index.insert(addr, props.len());
             props.push(LitProp {
                 placement,
+                class: class as u32,
+                index: i as u32,
+                kind: img.byte(t + 0x4D)?,
+                cell,
                 centre: img.vec3(t + 0xA4)?,
                 radius: img.f32(t + 0xA0)?,
                 draw_distance: img.f32(t + 0x9C)?,

@@ -1791,7 +1791,7 @@ impl Game {
             .ok()
             .map(|par| propglow::Params { flare_size: par.f32("flare_size", 1.0), glow_size: par.f32("light_glow_size", 1.0) });
         let grid = propglow::Grid::of_city(city);
-        self.prop_glows = lit.zip(glow_par).zip(grid).map(|((lib, par), grid)| (propglow::PropGlows { lib, grid }, par));
+        self.prop_glows = lit.zip(glow_par).zip(grid).map(|((lib, par), grid)| (propglow::PropGlows::new(lib, grid), par));
         self.rig_params = Tune::load(assets.join("tune").join(format!("{stem}.parfileio"))).ok().map(|par| {
             (
                 lightrig::RigParams {
@@ -3653,6 +3653,12 @@ impl Game {
         }
         // The prop lights (FUN_0038C520 pass 0x200 → FUN_00259FA0 per light).
         if let Some((pg, par)) = &mut self.prop_glows {
+            // FUN_0038CEF0: last frame's collected props follow their physics bodies.
+            let moved = match (&self.props, &self.world) {
+                (Some(p), Some(w)) => p.moved(w),
+                _ => Default::default(),
+            };
+            pg.follow(&moved, !self.local_controls.is_empty());
             let vp = proj * view;
             let occ = &self.occluder_view;
             let v = propglow::View {

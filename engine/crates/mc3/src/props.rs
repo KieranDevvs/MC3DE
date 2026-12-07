@@ -90,6 +90,8 @@ struct BodyDef {
 
 struct Body {
     handle: RigidBodyHandle,
+    /// The library instance's class and index in its class list.
+    key: (u32, u32),
     /// The placement's inverse, so a render instance follows the body as `pose · placement⁻¹ · instance`.
     placement_inv: Mat4,
     /// City scene instances drawn for this body.
@@ -263,6 +265,7 @@ impl Props {
             }
             bodies.push(Body {
                 handle,
+                key: (b.class, b.index),
                 placement_inv: placement.inverse(),
                 instances: by_key.remove(&(b.class, b.index)).unwrap_or_default(),
                 moved: false,
@@ -330,6 +333,18 @@ impl Props {
 
     /// The city's instance transforms with every prop that has moved at its body's pose, or None while none has.
     /// A prop that was knocked over keeps its pose after it falls asleep again.
+    /// The moved props' world transforms relative to their placements (`pose · placement⁻¹`), by (class, index).
+    pub fn moved(&self, world: &World) -> std::collections::HashMap<(u32, u32), Mat4> {
+        self.bodies
+            .iter()
+            .filter(|b| b.moved)
+            .map(|b| {
+                let body = &world.physics.bodies[b.handle];
+                (b.key, Mat4::from_rotation_translation(*body.rotation(), body.translation()) * b.placement_inv)
+            })
+            .collect()
+    }
+
     pub fn update(&mut self, world: &mut World) -> Option<Vec<Mat4>> {
         let mut out: Option<Vec<Mat4>> = None;
         for b in &mut self.bodies {

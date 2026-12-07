@@ -9,9 +9,9 @@
 //! cell's sphere tested against the frustum, the occluders and the draw distance of its list's first prop, up to 512
 //! props per view.
 //!
-//! Interim (GU-77): the glow sources queue in the engine's order (markers, cars, traffic, opponents, props), which
-//! decides what the per-view cap (`glow::push`) drops; props added at run time (race props, FUN_0038D4E8) are not
-//! in the cell lists.
+//! Each frame the props collected last time (manager +0x3C lists) follow their current matrix (FUN_0038CEF0 → vt+0x44
+//! FUN_00387F18 → FUN_0038EF00): a knocked-over lit prop's lights move with it and it is re-filed in the cell lists
+//! (FUN_0038D0A8). Interim (GU-77): race props (FUN_0038D4E8) are not placed; this runs before the collection.
 
 use crate::glow::{self, Entry, Far, Record};
 use glam::{Mat4, Vec3, Vec4};
@@ -128,13 +128,85 @@ pub struct View<'a> {
     pub tan_half: f32,
 }
 
-/// The library's props, cell lists and walk radius, and the city's light grid.
+/// The library's props, cell lists and walk radius, and the city's light grid; each prop's placement as loaded and
+/// the props collected by the last view.
 pub struct PropGlows {
     pub lib: Library,
     pub grid: Grid,
+    rest: Vec<Option<[Vec3; 4]>>,
+    last: Vec<usize>,
+}
+
+/// FUN_00259A10: a light instance from its definition's local position (+0x18) and direction (+0x24) through the
+/// prop's rows.
+fn place_light(l: &mut mc3_assets::prop::PlacedLight, [x, y, z, o]: [Vec3; 4]) {
+    let (p, d) = (l.def.position, l.def.direction);
+    l.position = x * p.x + y * p.y + z * p.z + o;
+    l.direction = x * d.x + y * d.y + z * d.z;
 }
 
 impl PropGlows {
+    pub fn new(lib: Library, grid: Grid) -> PropGlows {
+        let rest = lib.props.iter().map(|p| match p.placement {
+            mc3_assets::prop::Placement::Fixed(m) => Some(m),
+            mc3_assets::prop::Placement::FirstLight => None,
+        });
+        PropGlows { rest: rest.collect(), last: Vec::new(), lib, grid }
+    }
+
+    /// FUN_00257B98 for a position: the light-grid cell index, −1 outside. The grid's row count (city manager +0x270)
+    /// is not known (GU-77): a row past the library's last stored cell counts as outside.
+    fn cell_of(&self, at: Vec3) -> i32 {
+        let (col, row) = ((at.x / CELL).floor() as i32 - self.grid.origin.0, (at.z / CELL).floor() as i32 - self.grid.origin.1);
+        let idx = row * self.grid.width + col;
+        if (0..self.grid.width).contains(&col) && 0 <= row && (idx as usize) < self.lib.cells.len() { idx } else { -1 }
+    }
+
+    /// FUN_0038D0A8: file prop k by its matrix. A prop whose radius exceeds half a cell goes at the head of cell 0;
+    /// any other into its origin's cell before the first prop whose draw distance (halved in split screen) is not
+    /// above its own, or at the end; outside the grid it leaves the lists. Unchanged cells keep their place.
+    fn refile(&mut self, k: usize, split: bool) {
+        let p = &self.lib.props[k];
+        let cell = if CELL * 0.5 < p.radius { 0 } else { self.cell_of(p.rows()[3]) };
+        if i32::from(p.cell) == cell {
+            return;
+        }
+        if 0 <= p.cell
+            && let Some(list) = self.lib.cells.get_mut(p.cell as usize)
+        {
+            list.retain(|&j| j != k);
+        }
+        self.lib.props[k].cell = cell as i16;
+        if cell < 0 {
+            return;
+        }
+        let own = draw_distance(&self.lib.props[k], split);
+        let props = &self.lib.props;
+        let list = &mut self.lib.cells[cell as usize];
+        let at = if cell == 0 { 0 } else { list.iter().position(|&j| draw_distance(&props[j], split) <= own).unwrap_or(list.len()) };
+        list.insert(at, k);
+    }
+
+    /// FUN_0038CEF0: each prop collected last time, unless its type's +0x4D is 15..29, follows its current matrix
+    /// (FUN_00387F18 → FUN_0038EF00: re-filed, then each light placed by FUN_00259A10). `moved` holds the physics
+    /// props' transforms relative to their placements, by (class, index); props not in it keep their placement.
+    pub fn follow(&mut self, moved: &std::collections::HashMap<(u32, u32), Mat4>, split: bool) {
+        for k in std::mem::take(&mut self.last) {
+            let p = &self.lib.props[k];
+            if (15..30).contains(&p.kind) {
+                continue;
+            }
+            let (Some(rest), Some(m)) = (self.rest[k], moved.get(&(p.class, p.index))) else { continue };
+            let w = *m * Mat4::from_cols(rest[0].extend(0.0), rest[1].extend(0.0), rest[2].extend(0.0), rest[3].extend(1.0));
+            let rows = [w.x_axis.truncate(), w.y_axis.truncate(), w.z_axis.truncate(), w.w_axis.truncate()];
+            self.lib.props[k].placement = mc3_assets::prop::Placement::Fixed(rows);
+            self.refile(k, split);
+            for l in &mut self.lib.props[k].lights {
+                place_light(l, rows);
+            }
+        }
+    }
+
     /// FUN_0038CB68 for one cell list: props in list order while fewer than 512 are collected; each must be enabled,
     /// not beyond its draw distance D from the cell (D ≤ `cell_depth` − radius skips it), have d = max(0, |view
     /// depth| − radius) < D, be on screen or a lit prop nearer than 45 m, and not be occluded.
@@ -230,6 +302,7 @@ impl PropGlows {
     /// (the class-0 placement reads it next frame).
     pub fn queue(&mut self, v: &View, par: &Params, players: usize, entries: &mut Vec<Entry>, far: &mut Vec<Far>) {
         let collected = self.collected(v);
+        self.last = collected.iter().map(|&(k, _)| k).collect();
         for &(k, fade) in collected.iter().rev() {
             let alpha = fade as f32 * 0.003_906_25;
             for l in &mut self.lib.props[k].lights {
@@ -251,7 +324,7 @@ mod tests {
     use mc3_assets::prop::{LightDef, Placement, PlacedLight};
 
     fn prop(draw: f32, radius: f32) -> LitProp {
-        LitProp { placement: Placement::Fixed([Vec3::X, Vec3::Y, Vec3::Z, Vec3::ZERO]), centre: Vec3::ZERO, radius, draw_distance: draw, enabled: true, lights: Vec::new() }
+        LitProp { placement: Placement::Fixed([Vec3::X, Vec3::Y, Vec3::Z, Vec3::ZERO]), class: 9, index: 0, kind: 0, cell: -1, centre: Vec3::ZERO, radius, draw_distance: draw, enabled: true, lights: Vec::new() }
     }
 
     #[test]
@@ -267,7 +340,7 @@ mod tests {
     }
 
     fn view<'a>(eye: Vec3, inf: &'a dyn Fn(Vec3, f32) -> bool, occ: &'a dyn Fn(Vec3, f32) -> bool) -> View<'a> {
-        View { eye, view: Mat4::look_to_rh(eye, Vec3::NEG_Z, Vec3::Y), in_frustum: inf, occluded: occ, split: false, clock: 0.0, cut: 0.4, range: 300.0, tan_half: 1.0 }
+        View { eye, view: crate::camera::look_to_rh(eye, Vec3::NEG_Z, Vec3::Y), in_frustum: inf, occluded: occ, split: false, clock: 0.0, cut: 0.4, range: 300.0, tan_half: 1.0 }
     }
 
     #[test]
@@ -281,7 +354,7 @@ mod tests {
         cells[5] = vec![1];
         cells[15] = vec![2];
         let lib = Library { props: props.clone(), cells: cells.clone(), walk_radius: 100.0 };
-        let pg = PropGlows { lib, grid };
+        let pg = PropGlows::new(lib, grid);
         let (yes, no) = (|_: Vec3, _: f32| true, |_: Vec3, _: f32| false);
         let v = view(Vec3::new(60.0, 1.0, 60.0), &yes, &no);
         let got: Vec<usize> = pg.collected(&v).iter().map(|c| c.0).collect();
@@ -292,13 +365,41 @@ mod tests {
         // 600 props in cell 5: the cap keeps 512.
         props.extend(std::iter::repeat_n(at(60.0, 60.0), 600));
         cells[5] = (3..603).collect();
-        let pg = PropGlows { lib: Library { props, cells, walk_radius: 100.0 }, grid };
+        let pg = PropGlows::new(Library { props, cells, walk_radius: 100.0 }, grid);
         assert_eq!(pg.collected(&v).len(), 512);
     }
 
     #[test]
-    fn flashing_lights_skip_their_dark_half() {
-        let def = LightDef {
+    fn a_moved_prop_is_refiled_and_its_lights_follow() {
+        let grid = Grid { width: 4, origin: (0, 0) };
+        let at = |x: f32, draw: f32, cell: i16, index: u32| LitProp { placement: Placement::Fixed([Vec3::X, Vec3::Y, Vec3::Z, Vec3::new(x, 0.0, 60.0)]), cell, index, ..prop(draw, 1.0) };
+        // Prop 0 in cell 4 (col 0, row 1); cell 5 holds props 1 (draw 300) and 2 (draw 100).
+        let mut props = vec![at(20.0, 200.0, 4, 0), at(60.0, 300.0, 5, 1), at(60.0, 100.0, 5, 2)];
+        let light = mc3_assets::prop::PlacedLight { position: Vec3::new(20.0, 3.0, 60.0), direction: Vec3::Z, cell: 4, flags: 1, def: LightDef { position: Vec3::new(0.0, 3.0, 0.0), direction: Vec3::Z, ..flashing_def() } };
+        props[0].lights.push(light);
+        let mut cells = vec![Vec::new(); 16];
+        cells[4] = vec![0];
+        cells[5] = vec![1, 2];
+        let mut pg = PropGlows::new(Library { props, cells, walk_radius: 100.0 }, grid);
+        // Knocked 40 m along x and turned a quarter about y; only props collected last time follow.
+        let m = Mat4::from_translation(Vec3::new(20.0, 0.0, 60.0)) * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2) * Mat4::from_translation(Vec3::new(-20.0, 0.0, -60.0));
+        let m = Mat4::from_translation(Vec3::new(40.0, 0.0, 0.0)) * m;
+        let moved = std::collections::HashMap::from([((9, 0), m)]);
+        pg.follow(&moved, false);
+        assert_eq!(pg.lib.cells[4], vec![0]);
+        pg.last = vec![0];
+        pg.follow(&moved, false);
+        // Now at (60, 0, 60): cell 5, before the first prop whose draw distance is not above 200.
+        assert_eq!(pg.lib.cells[4], Vec::<usize>::new());
+        assert_eq!(pg.lib.cells[5], vec![1, 0, 2]);
+        assert_eq!(pg.lib.props[0].cell, 5);
+        let l = pg.lib.props[0].lights[0];
+        assert!(l.position.distance(Vec3::new(60.0, 3.0, 60.0)) < 1e-4);
+        assert!(l.direction.distance(Vec3::X) < 1e-5);
+    }
+
+    fn flashing_def() -> LightDef {
+        LightDef {
             kind: 1,
             intensity: 50.0,
             range: 20.0,
@@ -322,7 +423,12 @@ mod tests {
             flare_offset: 0.0,
             flare_size: 2.0,
             flags: 1,
-        };
+        }
+    }
+
+    #[test]
+    fn flashing_lights_skip_their_dark_half() {
+        let def = flashing_def();
         let l = PlacedLight { position: Vec3::ZERO, direction: Vec3::ZERO, cell: 0, flags: 5, def };
         let par = Params { flare_size: 0.5, glow_size: 3.0 };
         // cos(12 · t) at t = 0 is 1; at t = π / 12 it is −1.

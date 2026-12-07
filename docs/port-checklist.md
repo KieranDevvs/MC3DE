@@ -829,9 +829,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       "Prop light glows"), and the glow queue's per-view caps (350 / the local player count entries, 500 far
       sprites; `glow::push`). The sources queue in the game's order (traffic latest
       started first, props, cars in their build order reversed, markers; glow.md "FUN_00251AA8 in detail").
-      Interim: props added at run time
-      (race props through FUN_0038D4E8, moved props through vt+0x54) are not inserted into the lists; the view depth
-      is |z| of the sphere centre in the view, as for the traffic cars (traffic.md).
+      The view depth is |z| as the game's (FUN_0039C5C0's w row, made absolute); moved props follow their bodies and
+      are re-filed (FUN_0038CEF0 → FUN_0038EF00, `PropGlows::follow`). Interim: race props (`.rac` bangers through
+      FUN_0038D4E8; lit types: the flares, sawhorses, trailer ramps and flatbed) wait for W-04's bangers; the follow
+      runs before the view's collection on the last one's props (FUN_0038CEF0's caller near 0x392188 not placed in the
+      frame); a cell row past the library's last stored cell counts as outside the grid (city manager +0x270, the
+      row count, not traced).
 - [ ] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct
       call site in the executable (it is reached through a virtual call not found statically), so the port runs it
       once per 60 Hz physics step while driving, after the car's events; the PS2 calls it once per game frame at an
