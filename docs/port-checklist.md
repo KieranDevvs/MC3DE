@@ -1157,7 +1157,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       tables, the PSMT4 page table derived from the level-0 unswizzle; test `GsMemoryTests`), and `CityTextures.Find`
       returns every level (`mc3de citytex --all-levels`). Every level against its parent box-downscaled (Atlanta
       midnight, 3,868 pairs): median 0.8..6.5 / 255 by size; the 16 × 16 PSMT4 levels that were scrambled (37.3) now
-      3.9. TEX1's L / K are traced (R-23). Using these levels in the PS2 look moves to R-23.
+      3.9. TEX1's L / K are traced (R-23). The city exports carry them and the PS2 look uses them (R-23).
 - [x] F-06 `.fonttex` (24) font textures and glyph metrics decoded with the loader (FUN_002BC048) and
       draw semantics: header fields, glyph offsets and the `_NNs` outline pages (docs/formats/strings.md)
 - [x] F-07 `texture/` folder and `vehicle/shared_texture`, `shared_stripes` (vinyls, decals) decoded (partial: every `.tex`
@@ -1839,7 +1839,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       MXL = levels − 1, as FUN_002B7448 builds for run-time textures (MMIN 5 there when DAT_00615FE0): bilinear
       within the nearest mip, so the PS2 look samples bilinear / nearest mip without anisotropy
       (`Renderer::use_ps2_filtering`). Open: the GS's distance-based level choice (LOD = log2(1/Q) + K) and the
-      stored PS2 mips (decoded, F-05; not yet carried into the engine's model files) instead of the GPU's derivative LOD over generated mips, the frame buffer's colour
+      stored PS2 mips (2026-12-07: the city exports carry them, texture `extras.mc3.mips` → `TextureData::mips`, and
+      the PS2 look uploads exactly those levels, TEX1 MXL = levels − 1, in place of the generated chain; Atlanta
+      midnight: 976 of 1,112 textures) instead of the GPU's derivative LOD over generated mips, the frame buffer's colour
       depth / dithering and the display's interlace filter)
 - [ ] R-24 2D renderer for UI/HUD (sprites, text, vector shapes if the front end needs them) (partial: sprite layer
       `mc3-render/src/ui.rs` and the game fonts with the traced glyph layout (`font.rs`; `mc3de strings` exports

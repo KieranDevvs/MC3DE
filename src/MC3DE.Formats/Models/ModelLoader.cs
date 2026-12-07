@@ -785,7 +785,9 @@ public sealed class ModelLoader
 
         // Textures: material IDs -> texture objects -> level-0 RGBA (resident, or streamed from the city .ppf).
         var materials = new CityMaterials(data);
-        var cityTextures = CityTextures.Find(data).Where(t => t.Level == 0).ToDictionary(t => t.ObjectOffset);
+        var allCityLevels = CityTextures.Find(data);
+        var cityTextures = allCityLevels.Where(t => t.Level == 0).ToDictionary(t => t.ObjectOffset);
+        var cityLevels = allCityLevels.ToLookup(t => t.ObjectOffset);
         PpfPack? pack = null;
         if (TextureArchive is not null)
         {
@@ -818,7 +820,8 @@ public sealed class ModelLoader
             if (_slotTextures.ContainsKey(key)) return key;
             if (Decode(obj) is not { } rgba) return null;
             var (tw, th) = obj == CityMaterials.NoneTexture ? (1, 1) : (cityTextures[obj].Tex0.Width, cityTextures[obj].Tex0.Height);
-            _slotTextures[key] = new Texture { Width = tw, Height = th, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = rgba };
+            var lower = obj == CityMaterials.NoneTexture ? [] : CityTextures.DecodeLowerLevels(data, cityLevels[obj], pack);
+            _slotTextures[key] = new Texture { Width = tw, Height = th, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = rgba, RgbaLevels = lower };
             return key;
         }
         string? TextureFor(int materialId)

@@ -289,6 +289,8 @@ pub struct Renderer {
     overlay_group: wgpu::BindGroup,
     material_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    /// The PS2 look's textures use the PS2's own stored mip levels where a texture has them (F-05, R-23).
+    ps2_mips: bool,
     white: wgpu::TextureView,
     models: Vec<GpuModel>,
     pub color_format: wgpu::TextureFormat,
@@ -569,7 +571,7 @@ impl Renderer {
             ..Default::default()
         });
         Self {
-            pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, material_layout, sampler, white, models: Vec::new(), color_format, samples,
+            pipelines, camera_buffer, camera_group, overlay_buffer, overlay_group, material_layout, sampler, ps2_mips: false, white, models: Vec::new(), color_format, samples,
             render_scale: 1.0, fixed_size: None, gpu_timer: None, drawn: std::cell::Cell::new(0), fxaa: false, post_pipeline, post_layout, post_sampler, dynamic: Vec::new(),
         }
     }
@@ -667,7 +669,7 @@ impl Renderer {
     /// Uploads a scene. Its instance transforms start as the scene's and can be replaced with [`Self::set_instances`].
     pub fn add_model(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) -> ModelId {
         let (textures, views): (Vec<wgpu::Texture>, Vec<wgpu::TextureView>) =
-            scene.textures.iter().map(|t| texture(device, queue, t.width, t.height, &t.rgba)).unzip();
+            scene.textures.iter().map(|t| texture_with_levels(device, queue, t.width, t.height, &t.rgba, if self.ps2_mips { &t.mips } else { &[] })).unzip();
 
         let material_groups = scene
             .materials
@@ -846,6 +848,8 @@ impl Renderer {
     /// run-time ones) has MMAG 1 (bilinear) and MMIN 4 (bilinear within the nearest mip level), and the GS has no
     /// anisotropic filtering. Call before uploading models (their bind groups take the sampler).
     pub fn use_ps2_filtering(&mut self, device: &wgpu::Device) {
+        // TEX1 MXL = levels − 1: only the stored levels exist (the GS clamps the LOD at MXL).
+        self.ps2_mips = true;
         self.sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             address_mode_u: wgpu::AddressMode::Repeat,
             address_mode_v: wgpu::AddressMode::Repeat,
@@ -1157,8 +1161,17 @@ fn mip_chain(width: u32, height: u32, rgba: &[u8]) -> (u32, Vec<u8>) {
 }
 
 fn texture(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8]) -> (wgpu::Texture, wgpu::TextureView) {
+    texture_with_levels(device, queue, width, height, rgba, &[])
+}
+
+/// A texture with the given lower mip levels (level 1 first), or a generated chain when there are none.
+fn texture_with_levels(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32, rgba: &[u8], levels: &[Vec<u8>]) -> (wgpu::Texture, wgpu::TextureView) {
     // Rgba8Unorm: no sRGB conversion (the PS2 output is not gamma-managed either).
-    let (mip_level_count, data) = mip_chain(width, height, rgba);
+    let (mip_level_count, data) = if levels.is_empty() {
+        mip_chain(width, height, rgba)
+    } else {
+        (1 + levels.len() as u32, [rgba].into_iter().chain(levels.iter().map(Vec::as_slice)).flatten().copied().collect())
+    };
     let t = device
         .create_texture_with_data(
             queue,

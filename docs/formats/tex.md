@@ -46,4 +46,4 @@ Texture objects keep their TEX1 at +0x88 (low word) / +0x8C (high word). Every p
 city pack, `decal.pck`, the car packs) has the same values: LCM 0, MXL = levels − 1, MMAG 1 (bilinear), MMIN 4
 (bilinear within the nearest mip level), L 0, K = 0xFC0 (−4.0 in the 1/16 fixed point). FUN_002B7448 builds the
 same for run-time textures, MMIN 5 (trilinear) when DAT_00615FE0 is set. With LCM 0 the GS picks the level from
-the distance: LOD = log2(1/Q) + K. The engine's PS2 look (R-23) samples bilinear / nearest mip.
+the distance: LOD = log2(1/Q) + K. The engine's PS2 look (R-23) samples bilinear / nearest mip over the stored levels (city textures carry them in the glTF as `extras.mc3.mips`, F-05).

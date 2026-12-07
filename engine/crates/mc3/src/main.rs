@@ -489,7 +489,7 @@ fn apply_car_paint(
         let job = mc3_assets::paint::PaintJob::from_carcfg(cfg, &mc3_assets::paint::PaintJob::groups(&packs)?)?;
         let map = mc3_assets::paint::paint_map(&job);
         let n = mc3_assets::paint::MAP_SIZE as u32;
-        scene.textures.push(mc3_assets::TextureData { width: n, height: n, rgba: map.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2], 255]).collect() });
+        scene.textures.push(mc3_assets::TextureData { width: n, height: n, rgba: map.chunks_exact(4).flat_map(|c| [c[0], c[1], c[2], 255]).collect(), mips: Vec::new() });
         let t = scene.textures.len() - 1;
         for m in &mut scene.materials {
             if let mc3_assets::Layer::CarPaint { paint, .. } = &mut m.layer {
@@ -506,7 +506,7 @@ fn apply_car_paint(
         // The licence plate (`__licenseplate__`): the carcfg's `LicenseBG` style and letters (mc3_assets::plate).
         let styles = mc3_assets::plate::parse_styles(&mc3_assets::overlay::read_to_string(assets.join("tune/vehicle/customdata/customplates.txt"))?);
         let plate = mc3_assets::plate::car_plate(&packs, &styles, cfg)?;
-        scene.textures.push(mc3_assets::TextureData { width: plate.width as u32, height: plate.height as u32, rgba: plate.rgba() });
+        scene.textures.push(mc3_assets::TextureData { width: plate.width as u32, height: plate.height as u32, rgba: plate.rgba(), mips: Vec::new() });
         let t = scene.textures.len() - 1;
         for m in scene.materials.iter_mut().filter(|m| m.slot.as_deref() == Some("__licenseplate__")) {
             m.base = Some(t);
@@ -517,7 +517,7 @@ fn apply_car_paint(
             log::warn!("custom logo text: drawn as the preview colour (FUN_002C966C's font path not ported)");
         } else {
             let logos = mc3_assets::plate::car_logos(&packs, cfg)?;
-            scene.textures.push(mc3_assets::TextureData { width: logos.width as u32, height: logos.height as u32, rgba: logos.rgba() });
+            scene.textures.push(mc3_assets::TextureData { width: logos.width as u32, height: logos.height as u32, rgba: logos.rgba(), mips: Vec::new() });
             let t = scene.textures.len() - 1;
             for m in scene.materials.iter_mut().filter(|m| m.slot.as_deref() == Some("__logo__")) {
                 m.base = Some(t);
@@ -530,7 +530,7 @@ fn apply_car_paint(
     anyhow::ensure!(image.width > 0, "empty vinyl");
     let (a, b) = choice.colors(&packs, &info)?;
     let image = vinyl::VinylImage { palette: vinyl::recolour(&image.palette, info.keep_palette, a, b), ..image };
-    scene.textures.push(mc3_assets::TextureData { width: image.width as u32, height: image.height as u32, rgba: image.rgba() });
+    scene.textures.push(mc3_assets::TextureData { width: image.width as u32, height: image.height as u32, rgba: image.rgba(), mips: Vec::new() });
     let t = scene.textures.len() - 1;
     let mut bound = 0;
     for m in &mut scene.materials {
@@ -986,7 +986,7 @@ impl Game {
             match (Scene::load(game.scene_dir.join("checkpoint_arrow.glb")), stripe.map(image::open)) {
                 (Ok(mut scene), Some(Ok(img))) => {
                     let img = img.to_rgba8();
-                    scene.textures = vec![mc3_assets::TextureData { width: img.width(), height: img.height(), rgba: img.into_raw() }];
+                    scene.textures = vec![mc3_assets::TextureData { width: img.width(), height: img.height(), rgba: img.into_raw(), mips: Vec::new() }];
                     for m in &mut scene.materials {
                         m.base = Some(0);
                         m.base_color = [1.0; 4];

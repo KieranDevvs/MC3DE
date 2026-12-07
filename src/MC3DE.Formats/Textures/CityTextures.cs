@@ -97,6 +97,20 @@ public static class CityTextures
         return Decode(indices, clut, t);
     }
 
+    /// <summary>The object's levels 1.. decoded in order, stopping at the first that does not decode (the PS2's own
+    /// mips, F-05); empty when it has one level.</summary>
+    public static List<byte[]> DecodeLowerLevels(byte[] data, IEnumerable<CityTexture> objectLevels, Archives.PpfPack? pack = null)
+    {
+        var result = new List<byte[]>();
+        foreach (var t in objectLevels.Where(t => t.Level > 0).OrderBy(t => t.Level))
+        {
+            if (t.Level != result.Count + 1) break;
+            try { result.Add(DecodeRgba(data, t, pack)); }
+            catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or NotSupportedException) { break; }
+        }
+        return result;
+    }
+
     private static ReadOnlySpan<byte> Locate(byte[] data, Archives.PpfPack? pack, int residentOffset, uint reference, int slotOffset, int length)
     {
         if (residentOffset >= 0)

@@ -73,7 +73,23 @@ public static class GltfExporter
             using var png = new MemoryStream();
             PngWriter.Write(png, tex.Width, tex.Height, tex.ToRgba());
             images.Add(new JsonObject { ["bufferView"] = View(png.ToArray()), ["mimeType"] = "image/png", ["name"] = key });
-            textures.Add(new JsonObject { ["sampler"] = 0, ["source"] = images.Count - 1 });
+            var texture = new JsonObject { ["sampler"] = 0, ["source"] = images.Count - 1 };
+            // The PS2's own lower mip levels (F-05), as further images listed in `extras.mc3.mips`.
+            if (tex.RgbaLevels is { Count: > 0 } levels)
+            {
+                var mips = new JsonArray();
+                for (int k = 0; k < levels.Count; k++)
+                {
+                    var (lw, lh) = tex.MipSize(k + 1);
+                    if (levels[k].Length != lw * lh * 4) break;
+                    using var lp = new MemoryStream();
+                    PngWriter.Write(lp, lw, lh, levels[k]);
+                    images.Add(new JsonObject { ["bufferView"] = View(lp.ToArray()), ["mimeType"] = "image/png", ["name"] = $"{key}#L{k + 1}" });
+                    mips.Add(images.Count - 1);
+                }
+                texture["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["mips"] = mips } };
+            }
+            textures.Add(texture);
             return textureIndex[key] = textureOf[tex] = textures.Count - 1;
         }
 

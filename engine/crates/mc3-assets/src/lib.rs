@@ -51,6 +51,9 @@ pub struct TextureData {
     pub height: u32,
     /// RGBA8, rows top to bottom.
     pub rgba: Vec<u8>,
+    /// The PS2's own lower mip levels (level 1 first, each half the last), from the texture's `extras.mc3.mips`
+    /// (F-05); empty when only level 0 was exported.
+    pub mips: Vec<Vec<u8>>,
 }
 
 /// How a material's optional second layer combines with the base (from shaderlib/city/*.shadert).
@@ -206,7 +209,22 @@ impl Scene {
 
         let textures = doc
             .textures()
-            .map(|t| to_rgba(&images[t.source().index()]))
+            .map(|t| {
+                let mut data = to_rgba(&images[t.source().index()])?;
+                if let Some(extras) = t.extras() {
+                    let v: serde_json::Value = serde_json::from_str(extras.get())?;
+                    let (mut w, mut h) = (data.width, data.height);
+                    for i in v["mc3"]["mips"].as_array().into_iter().flatten().filter_map(|i| i.as_u64()) {
+                        let level = to_rgba(images.get(i as usize).context("mip image index")?)?;
+                        (w, h) = ((w / 2).max(1), (h / 2).max(1));
+                        if (level.width, level.height) != (w, h) {
+                            break;
+                        }
+                        data.mips.push(level.rgba);
+                    }
+                }
+                Ok(data)
+            })
             .collect::<Result<Vec<_>>>()?;
 
         let materials = doc.materials().map(material).collect::<Result<Vec<_>>>()?;
@@ -448,7 +466,7 @@ fn to_rgba(img: &gltf::image::Data) -> Result<TextureData> {
         other => bail!("unsupported image format {other:?}"),
     };
     debug_assert_eq!(rgba.len(), px * 4);
-    Ok(TextureData { width: img.width, height: img.height, rgba })
+    Ok(TextureData { width: img.width, height: img.height, rgba, mips: Vec::new() })
 }
 
 #[cfg(test)]

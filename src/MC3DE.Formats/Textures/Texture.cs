@@ -50,6 +50,9 @@ public sealed class Texture
     /// <summary>Already-decoded RGBA8 for level 0 (textures from other sources, e.g. pf05 slots).</summary>
     public byte[]? Rgba { get; init; }
 
+    /// <summary>The PS2's own lower mip levels as RGBA8 (level 1 first), when decoded (city textures, F-05).</summary>
+    public IReadOnlyList<byte[]>? RgbaLevels { get; init; }
+
     public int BitsPerIndex => Format is TexFormat.P4 or TexFormat.PA4 ? 4 : 8;
     public bool HasAlpha => Format is TexFormat.PA8 or TexFormat.PA4;
 
