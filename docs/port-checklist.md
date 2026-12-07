@@ -715,13 +715,21 @@ values below are interim placeholders that keep the engine runnable; each must b
       value +0xFC above 0, and stop them only on leaving it (corrected 2026-12-07: the port stopped Agro / Roar when
       the value reached 0); Agro's timer and Roar's drift test use the engine body's velocity and the ported wheel
       contacts.
-- [ ] GU-51 Collision damage inputs (`Car::collide`, F-17): the summed impulse is Rapier's pair impulse after the
-      step (the game's FUN_004A3B30 runs inside its contact callback); the upward-part exclusion follows the owner +0x28 record, the arcade
-      controller (+0x12 the lean state, ported with its WeightxferThreshold end; +0x10 never written but by its
-      reset, so 0, resolved 2026-12-06) (argument 7 is set only for blast objects, type 11, which need the
-      unported explosions and powerups: always clear in the port, resolved 2026-12-06, damage.md); a dynamic other body with zero mass in the engine
-      (props without a physics archetype) counts as static (scale 1); the scratch uses the contact point speeds after
-      the step; the window check runs after each contact instead of once per frame (same result).
+- [x] GU-51 Collision damage inputs (`Car::collide`, F-17; closed 2026-12-07): the game's callback (FUN_004EACC0 →
+      vt+0x4C, inside the world step's contact resolution FUN_004E9B50, before the integration FUN_004F24E8; GU-07)
+      reads the impulse the resolution accumulated and the velocities from before integration. With Rapier as the solver
+      (V-01) the port reads the pair impulse after the step and, since 2026-12-07, every velocity from before it
+      (`World::snapshot` / `linvel_before` / `point_velocity_before`: the relative velocity and the scratch's
+      contact-point speeds, also for the collision sound; they had read the other body's velocity after the step).
+      The upward-part exclusion follows the owner +0x28 record, the arcade controller (+0x12 the lean state, ported
+      with its WeightxferThreshold end; +0x10 never written but by its reset, so 0, resolved 2026-12-06) (argument 7
+      is set only for blast objects, type 11, which need the unported explosions and powerups: always clear in the
+      port, resolved 2026-12-06, damage.md). The other side's scale (FUN_002D4DF8) is its mass × object +0x14 when
+      its physics instance is active (flags +4 → +0x10 & 0xC), else object +0x10; the only non-fixed prop
+      archetypes with mass 0 are the animated garage doors (`*_prop_anim_garagedoor_01x`, 27 variants), which the port
+      counts as static (scale 1); whether the game ever activates them is the prop activity switch, re-homed to GU-30.
+      The window check runs after each contact instead of once per frame (the same result: the dents only grow
+      and a window's break is flagged once, `Zones::check_windows`).
 - [x] GU-50 Neon underglow placement (`neon.rs`, R-12): resolved 2026-12-02. The routine's matrix +0xE0 and input
       +0x110 are the car draw object's ground frame (FUN_002F7F80): a probe from the car's position + 0.5 down to
       − 3.0, up = the hit normal, at the hit point + 0.05, +0x110 = the hit fraction (miss: hidden, 1.0); the port
@@ -874,7 +882,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       behaviour is interim. Props are plain Rapier bodies that sleep until touched and, while inactive, collide only
       with cars (collision groups; woken props collide with everything); the general inactive / active
       switch and break thresholds are not traced (it decides whether the AI racers strike the median trees on their
-      route centre lines, GU-54). Traced: the collision callback FUN_003889D0 re-deactivates
+      route centre lines, GU-54). (From GU-51: the animated garage doors, `*_prop_anim_garagedoor_01x`, are non-fixed
+      archetypes of mass 0; an active one would scale a car's collision damage by 0, FUN_002D4DF8, and the port counts
+      them as static, scale 1, until their activity is traced.) Traced: the collision callback FUN_003889D0 re-deactivates
       kind-3 archetypes whose s16 +0x92 is 1 (trees, `breakwin`), so those are fixed bodies; friction 1.0 and
       elasticity 0 match `physicslib/prop.physicst`; gravity is the archetype's +0x3C scale (2.0, FUN_004DB7C8). Still interim: the centre of mass is the bound's centroid
       offset (+0x20; the +0x2C CG offset is 0 on composites), Rapier's contact combine rules, FUN_003888C0's

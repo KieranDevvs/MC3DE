@@ -67,9 +67,36 @@ pub struct World {
     /// Surface names of the city colliders: a collider's `user_data` indexes this list (from the collision mesh
     /// names, `…#surface=<name>`, exported by `mc3de collision`).
     pub surface_names: Vec<String>,
+    /// The awake dynamic bodies' velocities before the last step (linear, angular, centre of mass), taken by
+    /// [`World::snapshot`]: the game's collision callback (FUN_004EACC0 → vt+0x4C) runs inside the step's contact
+    /// resolution, before integration (FUN_004F24E8), so it sees these.
+    pub before: std::collections::HashMap<RigidBodyHandle, (Vec3, Vec3, Vec3)>,
 }
 
 impl World {
+    /// Records the awake dynamic bodies' velocities; call right before `physics.step()`.
+    pub fn snapshot(&mut self) {
+        self.before.clear();
+        for (h, b) in self.physics.bodies.iter() {
+            if b.is_dynamic() && !b.is_sleeping() {
+                self.before.insert(h, (b.linvel(), b.angvel(), b.center_of_mass()));
+            }
+        }
+    }
+
+    /// A body's linear velocity before the last step (a body that was asleep or not dynamic: its current one).
+    pub fn linvel_before(&self, h: RigidBodyHandle) -> Vec3 {
+        self.before.get(&h).map(|v| v.0).or_else(|| self.physics.bodies.get(h).map(|b| b.linvel())).unwrap_or(Vec3::ZERO)
+    }
+
+    /// A body's velocity at the world point `p` before the last step.
+    pub fn point_velocity_before(&self, h: RigidBodyHandle, p: Vec3) -> Vec3 {
+        match self.before.get(&h) {
+            Some(&(v, w, c)) => v + w.cross(p - c),
+            None => self.physics.bodies.get(h).map_or(Vec3::ZERO, |b| b.velocity_at_point(p)),
+        }
+    }
+
     /// Builds static colliders from every instance of a collision scene (exported by `mc3de collision`).
     pub fn new(collision: &Scene) -> Result<World> {
         let mut physics = PhysicsWorld::new();
@@ -109,7 +136,7 @@ impl World {
         }
         // The broad-phase BVH used by scene queries is built during a step.
         physics.step();
-        Ok(World { physics, surface_names })
+        Ok(World { physics, surface_names, before: Default::default() })
     }
 
     /// A collider `user_data` for a surface name (1 + its index in `surface_names`, added when new).
@@ -157,7 +184,7 @@ impl World {
             None,
         );
         physics.step();
-        World { physics, surface_names: Vec::new() }
+        World { physics, surface_names: Vec::new(), before: Default::default() }
     }
 
     /// Height of the ground below (x, z), casting down from `from_y`.
@@ -1232,14 +1259,7 @@ impl Car {
                     continue;
                 }
                 let other = if pair.collider1 == col { pair.collider2 } else { pair.collider1 };
-                let v_other = world
-                    .physics
-                    .colliders
-                    .get(other)
-                    .and_then(|c| c.parent())
-                    .and_then(|h| bodies.get(h))
-                    .map(|b| b.linvel())
-                    .unwrap_or(Vec3::ZERO);
+                let v_other = world.physics.colliders.get(other).and_then(|c| c.parent()).map_or(Vec3::ZERO, |h| world.linvel_before(h));
                 let rel = v_car - v_other;
                 let s = rel.length();
                 if s <= 5.0 {
@@ -1448,7 +1468,8 @@ impl Car {
                 let first = pair.collider1 == col;
                 let j: Vec3 = pair.total_impulse() * if first { 1.0 } else { -1.0 };
                 let other = if first { pair.collider2 } else { pair.collider1 };
-                let other_body = world.physics.colliders.get(other).and_then(|c| c.parent()).and_then(|h| bodies.get(h));
+                let other_handle = world.physics.colliders.get(other).and_then(|c| c.parent());
+                let other_body = other_handle.and_then(|h| bodies.get(h));
                 let scale = other_body.filter(|b| b.is_dynamic() && 0.0 < b.mass()).map_or(1.0, |b| b.mass());
                 let Some(co) = world.physics.colliders.get(col) else { continue };
                 let points: Vec<Vec3> = pair
@@ -1460,7 +1481,7 @@ impl Car {
                 if points.is_empty() {
                     continue;
                 }
-                let v_other = other_body.map(|b| b.linvel()).unwrap_or(Vec3::ZERO);
+                let v_other = other_handle.map_or(Vec3::ZERO, |h| world.linvel_before(h));
                 let rel = v_car - v_other;
                 let mut scratch = 0.0;
                 let f = j.length();
@@ -1470,8 +1491,8 @@ impl Car {
                     let c = rel.dot(n) / rel.length();
                     if !(thr <= c || c <= -thr) {
                         let world_p = pose.transform_point(points[0]);
-                        let s_car = body.velocity_at_point(world_p).length_squared();
-                        let s_other = other_body.map_or(0.0, |b| b.velocity_at_point(world_p).length_squared());
+                        let s_car = world.point_velocity_before(self.chassis, world_p).length_squared();
+                        let s_other = other_handle.map_or(0.0, |h| world.point_velocity_before(h, world_p).length_squared());
                         scratch = (s_car - s_other).abs() / 10000.0;
                     }
                 }

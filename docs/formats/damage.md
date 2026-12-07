@@ -32,7 +32,8 @@ Car state: bounds record (0x40 bytes from +0x2300) +0x18 **dent** and +0x1C **sc
 
 **Zone selection** (collision response FUN_002D2CC8, 0x2D3F38..0x2D4190). With `before` = object +0x28 / its type
 +0x0C read before the response FUN_002D41E8 and `after` the same ratio after it, and `scratch` = |Δ(v²)| / 10000 of
-the impact (0x2D39F4; 0 when that branch is not taken), each contact point (contact list +0x20, stride 0x80) is
+the impact (0x2D39F4; 0 when that branch is not taken; the callback runs before the step's integration, so the
+port takes these speeds and the relative velocity from before the Rapier step, `World::snapshot`), each contact point (contact list +0x20, stride 0x80) is
 taken into car space (the inverse of the car matrix, FUN_00240B20) and every zone whose sphere holds it is hit.
 The dent amount starts as `after − before`; for a zone whose dent is below `after` it becomes
 `(after − dent) × (after < 0.5 ? 0.5 : after)`, and that value carries over to the next zones and points.
