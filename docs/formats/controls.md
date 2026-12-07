@@ -3,7 +3,7 @@
      ghidra/out/ctrl_maps.c. Every float constant below was checked in the EE disassembly (scratch/eedis.py). -->
 # Player controller → car driving inputs (FUN_0050CE60)
 
-All statements come from the code unless they are marked **(inference)**. `dt` = DAT_00618E54 = 0x3C888889 = 1/60.
+All statements come from the code unless they are marked **(inference)**. `dt` = DAT_00618E54, whose data default is 0x3C888889 = 1/60; in a race it is the real frame time clamped to [1e−4, 1/25] (abilities.md "Time scale").
 This is a different global from DAT_00618E20, but it holds the same value.
 
 ## 0. Objects and helpers

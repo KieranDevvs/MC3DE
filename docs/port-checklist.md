@@ -690,26 +690,31 @@ values below are interim placeholders that keep the engine runnable; each must b
       tune blend is ported (the default carcfg has no paint or parts; preset carcfgs re-homed to C-06); the slipstream turbo use is ported (the nitro never fires in this
       build, opponent-ai.md "Boosts"), the forced modes are the pre-race hold above, and the collision slide (driver
       vt+0x14 FUN_00416EB8: only a side hit from the player's car ahead, type flag 8) is ported 2026-12-07.
-- [ ] GU-52 Ability gauge timing (`mc3::ability`, X-10): the update runs once per rendered frame before the frame's
-      physics steps; the order is the game's (traced 2026-12-06: App_UpdateWorld calls FUN_0051A100 → each player's
-      FUN_00511FC0, which runs the gauge, at 0x1A3884, before the physics world step FUN_004F2630 at 0x1A38C8), but the
-      game's catch-up is one extra complete App_UpdateInput / App_UpdateWorld pass without a draw when the byte
-      DAT_00619958 +10 is set (Game_Loop 0x1A23A8, states 2 / 3), which measures its own frame step again (FUN_00433440),
-      and that flag is never set in practice (traced 2026-12-06: only app request 5, FUN_001A5340 → FUN_001A76A0,
-      sets it, in state 3; the requests are posted through the app vt+0x0C (FUN_001A5278), and every constant post of 4 or
-      5 is a 4, the clear), so the game runs one world update per frame and the gauge once per frame, as the engine does;
-      the engine's accumulator still catches the physics up on slow frames where the game's step (capped at 1/60 s)
-      would run slow (E-04); the warp scale now slows the
-      engine's clock and physics as App_UpdateWorld does, but the game's 1/60 s cap and catch-up sub-steps are the
-      engine's fixed-step accumulator instead; the look-back warper (+0x284, `lookback.timewarper`) is ported (2026-12-06: FUN_00515C80 starts it while the
-      reverse camera is current, the car airborne over 0.25 s and the reverse yaw / pitch set, stops it on landing and on
-      release; CAM_PAN_UP / DOWN, which would set the pitch, are not bound on the keyboard); the explosion warper
-      (+0x2C8: started when the damage object's +0x46 state is set) cannot start in the port: +0x46 is set only by an
-      explode result, which needs a blast object (the explosion pool, damage.md), not ported;
-      the camera values go to the POV camera only (0x51656C: its +0x154 FOV offset, ported 2026-12-06; its +0x158 is
-      never read, and the chase cameras do not get them); the HUD sounds' mix events
-      (`InTheZone` / `Agro` / `Roar`) are ported (A-08), and Agro / Roar start their
-      sounds on the active state with a value > 0 (the meter's own test) but stop on leaving it; Agro's timer and Roar's drift test use the engine body's velocity and the ported wheel contacts.
+- [x] GU-52 Ability gauge timing (`mc3::ability`, X-10; closed 2026-12-07): the update runs once per rendered frame
+      before the frame's physics steps, the game's order (App_UpdateWorld calls FUN_0051A100 → each player's
+      FUN_00511FC0, which runs the gauge, at 0x1A3884, before the physics world step FUN_004F2630 at 0x1A38C8). The
+      catch-up pass without a draw (DAT_00619958 +10, Game_Loop 0x1A23A8) is never set in practice (only app request 5,
+      FUN_001A5340 → FUN_001A76A0, sets it, and every constant post of 4 or 5 is a 4, the clear), so the game runs one
+      world update per frame. The frame step is traced (resolved 2026-12-07): the race's app state 7 (FUN_001A5B08 →
+      FUN_001A71C8 → app vt+0x1C FUN_001A7288 → FUN_001A7000) selects the variable step: no fixed step (DAT_00618E30 =
+      0 through FUN_004339B8(0)), the real frame time DAT_00618E54 clamped to [1e−4, 1/25] (1/20 with
+      DAT_00619B14 +0x50 ≥ 2) and quantised to 1/65535 s (the replay-recorded u16), and the world step DAT_00618E20 =
+      that × the warp DAT_00618E50, clamped the same; read live over PINE at the front end (E30 0, E34 0.04, E38 1e−4).
+      The 1/60 s the port used was the data default of DAT_00618E30, which this mode replaces. Ported (`game_step`): the
+      clock, the gauge and the per-frame logic run on it, so a frame over 1/25 s runs slow as in the game; the physics
+      keeps its fixed 1/60 s steps (E-04) on the unquantised step. The look-back warper (+0x284,
+      `lookback.timewarper`) is ported (2026-12-06: FUN_00515C80 starts it while the reverse camera is current, the
+      car airborne over 0.25 s and the reverse yaw / pitch set, stops it on landing and on release; CAM_PAN_UP / DOWN,
+      which would set the pitch, are not bound on the keyboard); the explosion warper (+0x2C8, and with it the
+      warper's mix event 8 at 0x5166C8) starts when the damage object's +0x46 state is set, only by an explode
+      result from a blast object (the explosion pool, damage.md), re-homed to F-17; the camera values go to the POV
+      camera only (0x51656C: its +0x154 FOV offset, ported 2026-12-06; its +0x158 is never read, and the chase cameras
+      do not get them); the HUD sounds and their mix events (`InTheZone` / `Agro` / `Roar`, FUN_00206880 /
+      FUN_002068D8 = `MixEvent::start` / `stop`) are ported (A-08): FUN_0029A018 / FUN_0029A1C8 / FUN_0029A398
+      start them on entering the active state (player +0x118 = 3 with +0x11C the kind), Agro and Roar only with the
+      value +0xFC above 0, and stop them only on leaving it (corrected 2026-12-07: the port stopped Agro / Roar when
+      the value reached 0); Agro's timer and Roar's drift test use the engine body's velocity and the ported wheel
+      contacts.
 - [ ] GU-51 Collision damage inputs (`Car::collide`, F-17): the summed impulse is Rapier's pair impulse after the
       step (the game's FUN_004A3B30 runs inside its contact callback); the upward-part exclusion follows the owner +0x28 record, the arcade
       controller (+0x12 the lean state, ported with its WeightxferThreshold end; +0x10 never written but by its
@@ -987,7 +992,8 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       30 / 50 / 100 / 110 (all 94 cars), scaled by FOV and a view-angle factor 1..3, and level 3 (no `vlow`) hides
       the car (car-definition.md "LOD selection"); the med / low meshes are exported (`extras.mc3.lod`, rule in
       `extras.mc3.lodRule`) and the engine switches levels each frame by the traced rule (`vehicle::lod_level`))
-- [ ] F-17 Car damage model (`.damage`, 79 files; deformation, detachable parts, `huddamage`) (partial: the `.damage`
+- [ ] F-17 Car damage model (`.damage`, 79 files; deformation, detachable parts, `huddamage`) (from GU-52: an explode result, damage object +0x46, starts the player's explosion
+      time warper +0x2C8 and its mix event 8, 0x5166C8; it needs a blast from the explosion pool) (partial: the `.damage`
       zone files are traced and parsed (damage.md, `mc3_assets::damage`: body zones with face-normal / UV sub-zones and
       bounds, window zones). The damage model is traced and ported (`mc3::carsim::damage`, damage.md "Damage model"):
       zone selection from collision contact points, the hit spread table, the 0.75 scratch draw threshold, window

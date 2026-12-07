@@ -91,6 +91,18 @@ use winit::window::{Window, WindowId};
 
 const PHYSICS_DT: f32 = 1.0 / 60.0;
 
+/// The frame step in a race (FUN_00433440 in the mode the app's vt+0x1C FUN_001A7288 sets for the game states, app
+/// state 7 → FUN_001A71C8; DAT_00618E30 = 0, so no fixed step): the real frame time DAT_00618E54 clamped to
+/// [DAT_00618E38, DAT_00618E34] = [1e−4, 1/25] (1/20 with two players, DAT_00619B14 +0x50 ≥ 2; read live at the front
+/// end over PINE: 0 / 0.04 / 1e−4) and quantised to 1/65535 s (the replay-recorded u16, DAT_00618E4D set), then the
+/// world step DAT_00618E20 = it × the time warp DAT_00618E50, clamped the same. Returns (real, world).
+fn game_step(frame: f32, warp: f32) -> (f32, f32) {
+    const MIN: f32 = 1e-4;
+    const MAX: f32 = 1.0 / 25.0;
+    let real = ((frame.clamp(MIN, MAX) * 65535.0) as u32 & 0xFFFF) as f32 / 65535.0;
+    (real, (real * warp).clamp(MIN, MAX))
+}
+
 #[derive(Clone)]
 struct Args {
     scene: String,
@@ -1733,10 +1745,12 @@ impl Game {
     fn tick(&mut self, controls: Controls, dt: f32) {
         self.frame_dt = dt;
         // App_UpdateWorld: the step is the real frame time (DAT_00618E54) × DAT_00618E50 = clamp(DAT_00614434, 0, 1)
-        // in 1/65535 steps, the time warp the player update left last frame (FUN_00511FC0); the game clock and the
-        // simulation run on the scaled step (DAT_00618E20).
-        let real_dt = dt;
-        let dt = dt * ((self.time_scale.clamp(0.0, 1.0) * 65535.0) as u32 as f32 / 65535.0);
+        // in 1/65535 steps, the time warp the player update left last frame (FUN_00511FC0); the game clock, the
+        // per-frame logic and the simulation run on the scaled step (DAT_00618E20, `game_step`), so a frame longer
+        // than 1/25 s runs slow as in the game.
+        let warp = (self.time_scale.clamp(0.0, 1.0) * 65535.0) as u32 as f32 / 65535.0;
+        let physics_dt = (dt.clamp(1e-4, 1.0 / 25.0) * warp).clamp(1e-4, 1.0 / 25.0);
+        let (real_dt, dt) = game_step(dt, warp);
         self.clock += dt;
         if controls.lookback != self.looking_back {
             self.look_back(controls.lookback);
@@ -1879,7 +1893,7 @@ impl Game {
         };
         // The cutscene scene (FUN_003122B0) with the game's step DAT_00618E20 (the frame time capped at 1/60 s).
         if let Some(cs) = &mut self.cutscene {
-            cs.update(dt.min(PHYSICS_DT));
+            cs.update(dt);
             for m in cs.messages.drain(..) {
                 log::info!("cutscene {}: {m}", cs.name);
             }
@@ -1890,7 +1904,7 @@ impl Game {
         }
         if let (Some((progress, clock)), Some(world), Some(car)) = (&mut self.race, &self.world, &mut self.car) {
             let (before, state) = (clock.time, clock.state);
-            let go = clock.update(dt.min(PHYSICS_DT));
+            let go = clock.update(dt);
             // FUN_003ED650 (state 3): the clock crossing −3 / −2 / −1 queues splash 2 / 1 / 0 (`msg_3` / `msg_2` /
             // `msg_1`) when race state +0x24 is set (no `DontShowCountdown`).
             if state == 3 && !self.hide_countdown {
@@ -1912,7 +1926,7 @@ impl Game {
             // FUN_00518830) and plays during the pre-race (FUN_003DF068). It stays the view until the
             // `CameraTransition` point — its end (0, the state 2 update), the countdown start (1, FUN_003EDD08) or
             // "go" (2, FUN_003EDF18) — where FUN_00517490(2.0, view, 3) blends back to the player's camera over 2 s.
-            let step = dt.min(PHYSICS_DT);
+            let step = dt;
             if let Some(cam) = &mut self.pre_race_cam {
                 let playing = clock.state == 2 && !cam.done();
                 if playing {
@@ -1991,7 +2005,7 @@ impl Game {
                     // the latest step, as `prev_pose` holds.
                     let before_pos = self.prev_pose.map_or(p, |(t, _)| t);
                     let (count, score) = (f.count, f.score);
-                    let step = f.update(dt.min(PHYSICS_DT), p, before_pos, z, &traffic, progress.racer.time_left);
+                    let step = f.update(dt, p, before_pos, z, &traffic, progress.racer.time_left);
                     if (count, score) != (f.count, f.score) {
                         log::info!("frenzy {:.1} s: passes {} (score {})", clock.time, f.count, f.score);
                     }
@@ -2007,7 +2021,7 @@ impl Game {
                 }
             }
             // FUN_003DE380 after the race update: the timed races' clock.
-            events.extend(progress.tick_time(clock.state, dt.min(PHYSICS_DT), clock.time));
+            events.extend(progress.tick_time(clock.state, dt, clock.time));
             // The marker states: the racer's next checkpoint fades in while laps remain (FUN_003CB6E8), a passed one
             // fades out (FUN_003F3DC8), and every part ramps (FUN_003C9D80).
             let n = progress.checkpoints.len();
@@ -2031,7 +2045,7 @@ impl Game {
                 }
             }
             for part in &mut self.marker_parts {
-                part.update(dt.min(PHYSICS_DT));
+                part.update(dt);
             }
             for e in events {
                 log::info!("race {:.2} s: {e:?}", clock.time);
@@ -2174,7 +2188,9 @@ impl Game {
         }
         lap(0, &mut self.profile);
         let (Some(world), Some(car)) = (&mut self.world, &mut self.car) else { return };
-        self.accumulator = (self.accumulator + dt).min(0.25);
+        // The fixed-step physics (E-04) takes the step before the 1/65535 quantisation, so a 60 Hz frame (1092/65535 s
+        // quantised, a hair under the step) still gives one physics step.
+        self.accumulator = (self.accumulator + physics_dt).min(0.25);
         // Shift presses wait for the next simulation step, so none is lost on frames without one.
         self.pending_shift.0 |= controls.shift_up;
         self.pending_shift.1 |= controls.shift_down;
@@ -3995,7 +4011,7 @@ impl App {
                     let right = forward.cross(Vec3::Y).normalize_or_zero();
                     let pan_origin = listener - forward * 2.0;
                     let listener = listener + forward;
-                    Some(sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance: listener.distance(car_pos), listener_pan: sound::listener_pan(pan_origin, listener, right, car_pos), drive: c.sound_drive(), wheels: c.sound_wheels(), in_fluid: c.in_fluid, burnout: c.arcade.as_ref().map_or(0.0, |a| a.burnout), horn: self.last_controls.horn, hydraulics: c.hydraulics.as_ref().filter(|h| h.usable).map(|h| (h.active(), h.moving, h.dir)), air_ride: c.air_ride.as_ref().filter(|a| a.usable).map(|a| (a.on || a.moving.iter().any(|&m| m), a.moving, a.dir)), impacts: std::mem::take(&mut self.game.impacts), backfire_fired: self.game.exhaust.as_mut().is_some_and(|fx| std::mem::take(&mut fx.fired)), boost_fired: c.boost_fired.take(), ability: self.game.ability.as_ref().map(|g| (g.kind as u8, g.state == 3 && (g.kind == ability::Kind::Zone || 0.0 < g.value))) })
+                    Some(sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: self.last_controls.throttle, listener_distance: listener.distance(car_pos), listener_pan: sound::listener_pan(pan_origin, listener, right, car_pos), drive: c.sound_drive(), wheels: c.sound_wheels(), in_fluid: c.in_fluid, burnout: c.arcade.as_ref().map_or(0.0, |a| a.burnout), horn: self.last_controls.horn, hydraulics: c.hydraulics.as_ref().filter(|h| h.usable).map(|h| (h.active(), h.moving, h.dir)), air_ride: c.air_ride.as_ref().filter(|a| a.usable).map(|a| (a.on || a.moving.iter().any(|&m| m), a.moving, a.dir)), impacts: std::mem::take(&mut self.game.impacts), backfire_fired: self.game.exhaust.as_mut().is_some_and(|fx| std::mem::take(&mut fx.fired)), boost_fired: c.boost_fired.take(), ability: self.game.ability.as_ref().map(|g| (g.kind as u8, g.state == 3, 0.0 < g.value)) })
                 }
                 _ => None,
             };
@@ -5307,6 +5323,17 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod frustum_tests {
     use super::*;
+
+    #[test]
+    fn game_step_clamps_to_a_twenty_fifth_and_quantises() {
+        let (r, w) = game_step(1.0 / 60.0, 1.0);
+        assert_eq!(r, 1092.0 / 65535.0);
+        assert_eq!(w, r);
+        assert_eq!(game_step(0.2, 1.0).0, 2621.0 / 65535.0);
+        assert_eq!(game_step(0.0, 1.0).1, 1e-4);
+        let (r, w) = game_step(1.0 / 30.0, 0.239);
+        assert!((w - r * 0.239).abs() < 1e-9);
+    }
 
     #[test]
     #[allow(deprecated)]

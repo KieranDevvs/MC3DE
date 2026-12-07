@@ -1420,9 +1420,9 @@ pub struct CarSoundState {
     pub burnout: f32,
     /// The car's fluid flag (buoyancy car +0x0C, FUN_00263588): the tyre surface sound forces id 6.
     pub in_fluid: bool,
-    /// The special ability: index (Zone 0 / Agro 1 / Roar 2) and whether it is in the meter's "on" state (player
-    /// +0x118 == 3, and for Agro / Roar the value +0xFC > 0 to start).
-    pub ability: Option<(u8, bool)>,
+    /// The ability (0 Zone, 1 Agro, 2 Roar), whether the meter is active (owner +0x118 = 3 with +0x11C the kind) and
+    /// whether its value +0xFC is positive.
+    pub ability: Option<(u8, bool, bool)>,
     /// The exhaust effect fired a flame since the last audio update (vehAudio +0x16).
     pub backfire_fired: bool,
     /// The nitro (0) or slipstream turbo (1) fired this frame (vehAudio +0x44).
@@ -1930,9 +1930,11 @@ impl GameAudio {
         }
         // The ability's HUD sounds: on entering the meter's "on" state START plays (+0x54) and LOOP starts (+0x58);
         // on leaving, LOOP stops and END plays. Bank `Hud_In_The_Zone` / `Hud_Agro` / `Hud_Roar`, sounds by
-        // `tune/audio/common.txt` entries (DAT_006B50C0: Zone 63..65, Agro 0..2, Roar 35..37). The manager channel
-        // pause FUN_00206880 / FUN_002068D8 (channel = the ability index) is not ported (GU-52).
-        if let Some((kind, on)) = car.ability {
+        // `tune/audio/common.txt` entries (DAT_006B50C0: Zone 63..65, Agro 0..2, Roar 35..37), with the ability's mix
+        // event (FUN_00206880 / FUN_002068D8, index = the kind). FUN_0029A018 / FUN_0029A1C8 / FUN_0029A398: Agro
+        // and Roar start only with the value +0xFC above 0 (Zone has no such test); all stop only on leaving the
+        // active state.
+        if let Some((kind, active, positive)) = car.ability {
             if self.ability.as_ref().map(|a| a.0) != Some(kind) {
                 let (bank, tag) = match kind {
                     0 => ("Hud_In_The_Zone", "ZONE"),
@@ -1950,7 +1952,7 @@ impl GameAudio {
                 self.ability_on = false;
             }
             if let Some((_, start, lp, end)) = &mut self.ability {
-                if on && !self.ability_on {
+                if active && !self.ability_on && (kind == 0 || positive) {
                     // FUN_00206880(manager, index): the ability's mix event ramps in.
                     if let Some(e) = self.mix_events.get_mut(kind as usize) {
                         e.start();
@@ -1958,7 +1960,7 @@ impl GameAudio {
                     start.stop(&self.audio);
                     start.drive(&self.audio, 1.0, 1.0, 1.0);
                     lp.drive(&self.audio, 1.0, 1.0, 1.0);
-                } else if !on && self.ability_on {
+                } else if !active && self.ability_on {
                     if let Some(e) = self.mix_events.get_mut(kind as usize) {
                         e.stop();
                     }
@@ -1967,7 +1969,11 @@ impl GameAudio {
                     end.drive(&self.audio, 1.0, 1.0, 1.0);
                 }
             }
-            self.ability_on = on;
+            if active && (kind == 0 || positive) {
+                self.ability_on = true;
+            } else if !active {
+                self.ability_on = false;
+            }
         }
         // The boost sound (FUN_002D16B8, vehAudio +0x40): a fire writes +0x44 (nitro 0, slipstream 1), which plays list
         // entry +0x44 (the sequential list advances from +0x44 − 1: HUD_NITRO / HUD_SST_ENGAGE) at the car, 5 / 50 m

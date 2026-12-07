@@ -185,7 +185,14 @@ clamp(DAT_00614434, 0, 1) in 1/65535 steps (recorded for replays by FUN_00430318
 makes DAT_00618E54 the real frame time and DAT_00618E20 / the game clock DAT_0070E524 advance by DAT_00618E54 ×
 DAT_00618E50. So an active Zone slows the whole game to `m_rSlowMotionTimeWarp` (0.239) while its gauge, draining by
 the slowed step, lasts about four times longer in real time. Ported: the engine scales its step (clock and physics)
-the same way; the other two warpers are not ported (scale 1).
+the same way; the look-back warper is ported, the explosion warper waits on blasts (F-17).
+
+In a race the step mode is FUN_001A7288 (app vt+0x1C, through FUN_001A71C8 from app state 7) → FUN_001A7000: no
+fixed step (DAT_00618E30 = 0), the real frame time clamped to [1e−4, 1/25 s] (1/20 with DAT_00619B14 +0x50 ≥ 2) and
+quantised to 1/65535 s (recorded for replays), the world step that × the warp, clamped the same (`game_step`; read
+live over PINE: E30 0, E34 0.04, E38 1e−4). The sounds (FUN_0029A018 Zone, FUN_0029A1C8 Agro, FUN_0029A398 Roar)
+start START + LOOP and the mix event on entering the active state (+0x118 = 3, +0x11C the kind; Agro / Roar only
+with +0xFC > 0) and stop LOOP, play END and release the mix event only on leaving it.
 
 ## Which ability a car gets
 
