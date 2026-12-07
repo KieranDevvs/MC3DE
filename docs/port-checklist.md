@@ -1765,8 +1765,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       come from the `.carcfg` they load (corrected 2026-12-07; 0 with the default carcfg, FUN_004AD6B8 / FUN_004AD688; GU-54). The traffic lamps' occluder gate is ported (occlusion.md). The hazards are ported for
       the races' wrecked controlled ambients and parked ones drop their tail lights (2026-12-07, GU-72). Open: the
       traffic lamps' headlight cones (no cone flag is set by these emitters);
-      interim: the reverse level follows the transmission's reverse gear (the vehicle +0x14 → +0x14 = 0 test, its
-      object not identified); the car skeleton is decoded, F-15)
+      the reverse level follows the transmission's reverse gear (the vehicle's transmission +0x14 → gear +0x14 = 0,
+      settled 2026-12-07 from the HUD gear digit and FUN_002ECA08, which read the same field); the car skeleton is decoded, F-15)
 - [ ] R-13 Dynamic lighting: vertex lighting for cars/peds, light-texgen, point lights at night (partial: the `lighting
       dir` upload is traced and the player car's carpaint is lit by its rig, GU-42; program 15 `cpv_distort_vtx_dc`, the
       `lit_textured` / chrome / trim program, is two-bone skinned with the same rig lighting and no vertex colour (its

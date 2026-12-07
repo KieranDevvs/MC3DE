@@ -190,9 +190,10 @@ Groups are drawn only above 0.01. The groups are filled at setup by FUN_0030EF58
   (target − fadeA) · 10.5 · dt (dt = DAT_00618E20, 1/60). The flag is set to 1 at construction (0x2F66C8); its other
   writers (0x3321BC, 0x415D70.., game modes) are not traced.
 - fadeB = +0x148, the brake light level (FUN_002F82D8): while the car's input +0x74 (brake) is above 0.001 it rises
-  by (1 − fadeB) · 0.3 per frame (+0x150 = 0.3, set at construction; ≥ 0.99 snaps to 1), otherwise it decays by
+  by (1 − fadeB) · 0.3 per frame (+0x150 = 0.3, set at construction; > 0.99 snaps to 1), otherwise it decays by
   fadeB · 0.3 (< 0.01 snaps to 0). +0x14C is the reverse-light level, rising the same way while the vehicle's
-  (+0x14) → +0x14 is 0 (the object is not identified; reverse gear is the likely meaning). So the brake flares' alpha (fadeA + fadeB) / 2 is half with the lights on and full when braking.
+  transmission (+0x14) is in gear +0x14 = 0, reverse (the same gear field as the HUD's gear digit, 0 R / 1 N / 2..
+  first.., and the gear-shift sound, FUN_002ECA08). So the brake flares' alpha (fadeA + fadeB) / 2 is half with the lights on and full when braking.
 
 FUN_00255CD8(a1, a2, car +0x108, 0, mcGlow DAT_00615B10, count, matrices, colours,
 1) emits one record per light: the bone matrix, the colour with alpha × (city +0x148 + (1 − city +0x148) · 0) (the

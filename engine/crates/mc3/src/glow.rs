@@ -880,15 +880,15 @@ impl CarLights {
     }
 
     /// One frame: fadeA moves towards 1 by (1 − fadeA)·10.5·dt (0x2FCC8C); fadeB (FUN_002F82D8) rises by
-    /// (1 − fadeB)·0.3 while braking (≥ 0.99 snaps to 1), else decays by fadeB·0.3 (< 0.01 snaps to 0).
+    /// (1 − fadeB)·0.3 while braking (> 0.99 snaps to 1), else decays by fadeB·0.3 (< 0.01 snaps to 0).
     /// The reverse level +0x14C rises the same way while the transmission is in reverse (`reversing`, the vehicle's
-    /// +0x14 → +0x14 = 0) and the high-beam level +0x144 while HEADLIGHTS is held (+0x13E, FUN_002F7608).
+    /// transmission +0x14 → gear +0x14 = 0, R) and the high-beam level +0x144 while HEADLIGHTS is held (+0x13E, FUN_002F7608).
     pub fn update(&mut self, braking: bool, reversing: bool, hibeam: bool, dt: f32) {
         self.fade_a += (1.0 - self.fade_a) * 10.5 * dt;
         let step = |f: &mut f32, on: bool| {
             if on {
                 *f += (1.0 - *f) * 0.3;
-                if 0.99 <= *f {
+                if 0.99 < *f {
                     *f = 1.0;
                 }
             } else {
