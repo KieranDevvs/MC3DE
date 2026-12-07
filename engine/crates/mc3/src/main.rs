@@ -1754,13 +1754,39 @@ impl Game {
     /// race's layout pack or its own; `Banger::pack`) at its matrix (`Banger::rows`), drawn from the pack's model
     /// (`<scene>/props/<stem>_<pack>.glb`, part `<type>@…`), and, when lit, filed into the prop manager's cell lists
     /// (the level entry vt+0x50 → FUN_00388318 → FUN_0038D608: FUN_0038D0A8, enabled) for its glows. Types only in
-    /// the city library (`d_prop_fwy_trailer_01x`, …) are not placed yet (W-04); nor are the props' physics.
+    /// the city library (`d_prop_fwy_trailer_01x`, …; found by name among the loaded types, FUN_00392928) take the
+    /// meshes of the library's first instance of the type, moved to the banger's matrix. The props' physics are not
+    /// ported yet (W-04).
     fn load_bangers(&mut self, assets: &std::path::Path, stem: &str) {
         self.banger_models.clear();
         let mut packs: Vec<(String, Vec<usize>)> = Vec::new();
+        let split = !self.local_controls.is_empty();
+        let mut rand = crate::sound::GameRand::shared();
+        let mat = |rows: [glam::Vec3; 4]| glam::Mat4::from_cols(rows[0].extend(0.0), rows[1].extend(0.0), rows[2].extend(0.0), rows[3].extend(1.0));
+        let mut library: Option<Option<Vec<u8>>> = None;
+        let mut from_library: Vec<mc3_assets::Instance> = Vec::new();
         for (k, b) in self.race_bangers.iter().enumerate() {
             let Some(pack) = b.pack() else {
-                log::warn!("race prop {}: a city library type, not placed (W-04)", b.name);
+                // Any other name must already be a loaded type (FUN_003939B0 hangs otherwise): the city library's.
+                let lib = library.get_or_insert_with(|| mc3_assets::overlay::read(assets.join("resources").join("prop").join(format!("{stem}_props.pck"))).ok());
+                let found = lib.as_deref().map(|d| mc3_assets::prop::library_instance(d, &b.name));
+                let Some(Ok(Some(li))) = found else {
+                    log::warn!("race prop {}: no placed instance of the type in the {stem} library", b.name);
+                    continue;
+                };
+                let rows = b.rows();
+                let to = mat(rows) * mat(li.rows).inverse();
+                let key = format!("#prop{}.{}@", li.class, li.index);
+                let n = from_library.len();
+                from_library.extend(self.city.instances.iter().filter(|i| i.name.contains(&key)).map(|i| mc3_assets::Instance { transform: to * i.transform, ..i.clone() }));
+                if n == from_library.len() {
+                    log::warn!("race prop {}: library instance {key} has no mesh", b.name);
+                }
+                if let Some((pg, _)) = &mut self.prop_glows
+                    && !li.ty.lights.is_empty()
+                {
+                    pg.add(li.ty.placed(rows, u32::MAX, k as u32, || rand.next()), split);
+                }
                 continue;
             };
             match packs.iter_mut().find(|(p, _)| p.eq_ignore_ascii_case(&pack)) {
@@ -1768,8 +1794,9 @@ impl Game {
                 None => packs.push((pack, vec![k])),
             }
         }
-        let split = !self.local_controls.is_empty();
-        let mut rand = crate::sound::GameRand::shared();
+        if !from_library.is_empty() {
+            self.banger_models.push((self.city.subset(from_library), None));
+        }
         for (pack, list) in packs {
             let file = format!("{stem}_{pack}").to_ascii_lowercase();
             let scene = match Scene::load(self.scene_dir.join("props").join(format!("{file}.glb"))) {
@@ -1788,7 +1815,7 @@ impl Game {
             for k in list {
                 let b = &self.race_bangers[k];
                 let rows = b.rows();
-                let m = glam::Mat4::from_cols(rows[0].extend(0.0), rows[1].extend(0.0), rows[2].extend(0.0), rows[3].extend(1.0));
+                let m = mat(rows);
                 let prefix = format!("{}@", b.name.to_ascii_lowercase());
                 let parts: Vec<_> = scene.instances.iter().filter(|i| i.name.to_ascii_lowercase().starts_with(&prefix)).collect();
                 if parts.is_empty() {

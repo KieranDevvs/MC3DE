@@ -2089,7 +2089,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       - the break effects past a prop's speed threshold (FUN_003889D0: types with +0x4C play the break effects past
         (type +0x38 / +0x48) +0x0C; sub-part impulses for +0x4D in 9–12 / 23–26);
       - the race bangers from `.rac`: placed and drawn (race.md "Race props", `Game::load_bangers`, the tool's
-        `props/<pack>.glb` exports), lit ones glow; open: the five names that are city library types, their physics
+        `props/<pack>.glb` exports), lit ones glow; the five names that are city library types (`d_prop_fwy_trailer_01x`, …) are placed from the
+        library's first instance of the type (`prop::library_instance`; the export now also draws library classes 5 /
+        11 / 15 / 20 / 24, whose matrices FUN_00392D48's vtables give); open: their physics (and the library bodies
+        of classes 5 / 11 / 15 / 20 / 24, not exported yet)
         (vt+0x50 level entry as inactive objects), their lights in the light grid (FUN_00259608);
       - the garage libraries (`_garage_props`: they load with `:props` (Atlanta: 12 class-1 parts, the garage
         interior beside the garage door); drawing them belongs with the garage scene, C-01);

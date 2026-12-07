@@ -110,19 +110,20 @@ public static class PropPhysics
     }
 
     /// <summary>
-    /// World matrix of a placed library instance (class vt+0x24): classes 9 / 10 / 23 (0x5C32C0) and 19 (0x5C4300)
-    /// a 4 × 3 matrix inline at +0x30; classes 1 / 2 / 16 (FUN_003977C0) the XYZ Euler angles at +0x20
-    /// (FUN_00240040, row vectors) and the position at +0x14. Null for other classes.
+    /// World matrix of a placed library instance (class vt+0x24, the vtables FUN_00392D48 installs): classes 9 / 10 /
+    /// 11 / 23 / 24 (0x5C32C0) and 5 / 19 / 20 (0x5C4300) a 4 × 3 matrix inline at +0x30; classes 1 / 2 / 15 / 16
+    /// (FUN_003977C0) the XYZ Euler angles at +0x20 (FUN_00240040, row vectors) and the position at +0x14. Null for
+    /// other classes.
     /// </summary>
     public static Matrix4x4? InstanceWorld(byte[] data, int e, int cls)
     {
-        if (cls is 9 or 10 or 19 or 23)
+        if (cls is 5 or 9 or 10 or 11 or 19 or 20 or 23 or 24)
         {
             int o = e + 0x30;
             return new Matrix4x4(F(data, o), F(data, o + 4), F(data, o + 8), 0, F(data, o + 12), F(data, o + 16), F(data, o + 20), 0,
                 F(data, o + 24), F(data, o + 28), F(data, o + 32), 0, F(data, o + 36), F(data, o + 40), F(data, o + 44), 1);
         }
-        if (cls is 1 or 2 or 16)
+        if (cls is 1 or 2 or 15 or 16)
         {
             float cx = MathF.Cos(F(data, e + 0x20)), sx = MathF.Sin(F(data, e + 0x20));
             float cy = MathF.Cos(F(data, e + 0x24)), sy = MathF.Sin(F(data, e + 0x24));
@@ -162,6 +163,8 @@ public static class PropPhysics
                     if (arch is not null) archetypes.Add(arch);
                     byType[type] = index;
                 }
+                // The bodies keep to the classes checked so far (W-04: 5 / 11 / 15 / 20 / 24 not yet).
+                if (k is not (1 or 2 or 16 or 9 or 10 or 19 or 23)) continue;
                 if (index < 0 || InstanceWorld(data, e, k) is not { } world) continue;
                 bodies.Add(new PropBody(index, k, i, world));
             }

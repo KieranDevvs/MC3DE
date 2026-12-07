@@ -339,9 +339,9 @@ public sealed class ModelLoader
     /// A city prop library (`resources/prop/<city>_<time>_<weather>[_garage]_props.pck`, city.md): 29 class lists
     /// of placed instances (count +0x10 + 4k, pointer array +0x84 + 4k from the root at 0x80). Each instance is
     /// { next, prev, flags, prop type +0x0C, … }, and its world matrix comes from the class's vt+0x24:
-    /// classes 9 / 10 / 23 (0x5C32C0) and 19 (0x5C4300) a 4 × 3 matrix inline at +0x30; classes 1 / 2 / 16
-    /// (FUN_003977C0) the XYZ Euler angles at +0x20 (FUN_00240040) and the position at +0x14. Class 0 types are
-    /// lights without a mesh.
+    /// classes 9 / 10 / 11 / 23 / 24 (0x5C32C0) and 5 / 19 / 20 (0x5C4300) a 4 × 3 matrix inline at +0x30; classes
+    /// 1 / 2 / 15 / 16 (FUN_003977C0) the XYZ Euler angles at +0x20 (FUN_00240040) and the position at +0x14; all
+    /// draw through FUN_0038EC00 (vt+0x18). Class 0 types are lights without a mesh.
     /// </summary>
     /// <param name="colourTable">The city's colour table: the prop draw (0x38BEE0) uploads the city object's
     /// (DAT_00615B40) table, so prop vertices with a +2 light index use it; null leaves them white.</param>
@@ -405,7 +405,7 @@ public sealed class ModelLoader
         {
             int count = BitConverter.ToInt32(data, 0x80 + 0x10 + 4 * k);
             if (count <= 0) continue;
-            if (k is not (1 or 2 or 16 or 9 or 10 or 19 or 23)) { if (k != 0) warnings.Add($"class {k}: {count} instances not decoded"); skipped += count; continue; }
+            if (k is not (1 or 2 or 5 or 9 or 10 or 11 or 15 or 16 or 19 or 20 or 23 or 24)) { if (k != 0) warnings.Add($"class {k}: {count} instances not decoded"); skipped += count; continue; }
             int array = Reb(BitConverter.ToUInt32(data, 0x80 + 0x84 + 4 * k));
             for (int i = 0; i < count; i++)
             {

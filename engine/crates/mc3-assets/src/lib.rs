@@ -202,6 +202,45 @@ pub struct Scene {
 }
 
 impl Scene {
+    /// A scene holding only `instances` (indexing this scene's meshes) and the meshes, materials and textures they
+    /// use, re-indexed.
+    pub fn subset(&self, instances: Vec<Instance>) -> Scene {
+        fn map(used: &mut Vec<usize>, i: usize) -> usize {
+            used.iter().position(|&u| u == i).unwrap_or_else(|| {
+                used.push(i);
+                used.len() - 1
+            })
+        }
+        let (mut meshes, mut materials, mut textures) = (Vec::new(), Vec::new(), Vec::new());
+        let instances: Vec<Instance> = instances.into_iter().map(|i| Instance { mesh: map(&mut meshes, i.mesh), ..i }).collect();
+        let meshes: Vec<Mesh> = meshes
+            .iter()
+            .map(|&m| {
+                let mut mesh = self.meshes[m].clone();
+                for p in &mut mesh.primitives {
+                    p.material = map(&mut materials, p.material);
+                }
+                mesh
+            })
+            .collect();
+        let materials: Vec<Material> = materials
+            .iter()
+            .map(|&m| {
+                let mut mat = self.materials[m].clone();
+                mat.base = mat.base.map(|t| map(&mut textures, t));
+                mat.layer = match mat.layer {
+                    Layer::Window { texture, tint } => Layer::Window { texture: map(&mut textures, texture), tint },
+                    Layer::Detail { texture, scale } => Layer::Detail { texture: map(&mut textures, texture), scale },
+                    Layer::Specular { texture, tint } => Layer::Specular { texture: map(&mut textures, texture), tint },
+                    Layer::CarPaint { paint, vinyl, params } => Layer::CarPaint { paint: paint.map(|t| map(&mut textures, t)), vinyl: vinyl.map(|t| map(&mut textures, t)), params },
+                    other => other,
+                };
+                mat
+            })
+            .collect();
+        Scene { meshes, materials, textures: textures.iter().map(|&t| self.textures[t].clone()).collect(), instances, ..Default::default() }
+    }
+
     pub fn load(path: impl AsRef<Path>) -> Result<Scene> {
         let path = path.as_ref();
         let (doc, buffers, images) =

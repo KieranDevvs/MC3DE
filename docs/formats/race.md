@@ -825,6 +825,11 @@ vt+0x64 FUN_0038F510 makes the light records from the type's definitions through
 (FUN_0038D588); then the parser calls vt+0x50 (FUN_00388318: FUN_0038D608 files it in the prop manager's cell lists
 and sets the enabled bit +8 bit 7, then the level entry as an inactive object, state 2). Ported
 (`mc3_assets::race::Banger`, `Game::load_bangers`): drawn from `<scene>/props/<stem>_<pack>.glb` (the tool exports
-every race prop pack) and, when lit, added to the prop glows; not yet: the library-type names, the props' physics,
-their lights in the light grid.
+every race prop pack) and, when lit, added to the prop glows. The library-type names resolve in the variant's city
+library: FUN_00392928 → FUN_00392B18 → FUN_0024A588 walks the name list at (manager +4) +8 (DAT_00617F68, the library
+root), which holds the library's types; the engine places the meshes of the library's first instance of that type
+(`prop::library_instance`, the city scene's `#prop<class>.<index>@` nodes) through the race matrix (in the
+midnight-clear libraries the Detroit trailers are class 5, the San Diego fire class 2, its cone class 9, the
+barriers and sawhorses class 10). Not yet: the props' physics, their lights in the
+light grid.
 

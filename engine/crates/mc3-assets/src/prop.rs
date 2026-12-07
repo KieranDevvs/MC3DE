@@ -298,6 +298,48 @@ fn placement(img: &Image, class: usize, inst: usize) -> Result<Option<Placement>
     }))
 }
 
+/// A placed library instance of a named type (a race prop that names a city library type resolves among the loaded
+/// types, FUN_003939B0 → FUN_00392928 → FUN_0024A588's name list, and the city library's types are in it).
+pub struct LibraryInstance {
+    pub class: u32,
+    pub index: u32,
+    pub rows: [Vec3; 4],
+    pub ty: PropType,
+}
+
+/// The first instance in class order whose type (inst +0x0C, name at type +0x08) is `name`, case ignored, with a
+/// fixed matrix; None when the library places none.
+pub fn library_instance(data: &[u8], name: &str) -> Result<Option<LibraryInstance>> {
+    let base = u32::from_le_bytes(data.get(..4).context("pack too short")?.try_into().unwrap());
+    let img = Image { data, base };
+    let root = 0x80;
+    for class in 0..29 {
+        let count = img.u32(root + 0x10 + 4 * class)? as i32;
+        let array = img.u32(root + 0x84 + 4 * class)?;
+        if count <= 0 || array == 0 {
+            continue;
+        }
+        let array = img.at(array)?;
+        for i in 0..count as usize {
+            let inst = img.at(img.u32(array + 4 * i)?)?;
+            let ty = img.u32(inst + 0x0C)?;
+            if ty == 0 {
+                continue;
+            }
+            let t = img.at(ty)?;
+            let name_at = img.at(img.u32(t + 0x08)?)?;
+            let n: String = data[name_at..].iter().take_while(|&&c| c != 0).map(|&c| c as char).collect();
+            if !n.eq_ignore_ascii_case(name) {
+                continue;
+            }
+            if let Some(Placement::Fixed(rows)) = placement(&img, class, inst)? {
+                return Ok(Some(LibraryInstance { class: class as u32, index: i as u32, rows, ty: prop_type(&img, t)? }));
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// Reads a props library (see `Library`).
 pub fn library(data: &[u8]) -> Result<Library> {
     let base = u32::from_le_bytes(data.get(..4).context("pack too short")?.try_into().unwrap());
@@ -481,6 +523,19 @@ mod tests {
         assert_eq!(p.lights[0].flags, 5);
         assert!(p.lights[0].position.distance(Vec3::new(10.0 - d.position.z, d.position.y, 20.0 + d.position.x)) < 1e-4);
         assert!(p.enabled && p.cell == -1 && p.kind == flare.kind);
+    }
+
+    /// Against the extracted data: the race props that name city library types find a placed instance.
+    #[test]
+    fn library_types_for_race_props() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/prop");
+        let Ok(d) = crate::overlay::read(dir.join("detroit_midnight_clear_props.pck")) else { return };
+        let t = library_instance(&d, "D_PROP_FWY_TRAILER_01X").unwrap().unwrap();
+        assert_eq!((t.class, t.index), (5, 2));
+        assert_eq!(t.ty.name.to_ascii_lowercase(), "d_prop_fwy_trailer_01x");
+        assert!(library_instance(&d, "no_such_prop").unwrap().is_none());
+        let sd = crate::overlay::read(dir.join("sd_midnight_clear_props.pck")).unwrap();
+        assert_eq!(library_instance(&sd, "s_prop_fire_01x").unwrap().map(|t| t.class), Some(2));
     }
 
     /// Against the extracted data when present (`out/assets`, git-ignored): every library reads without error.

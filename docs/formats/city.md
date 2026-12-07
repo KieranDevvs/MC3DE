@@ -404,10 +404,12 @@ library with the single-pack layout (`proptype_index` +0x00, name +0x08, light c
 
 The per-class fixups are the jump table at 0x65BA70 (FUN_0038F118). Each class's vt+0x24 returns its world matrix:
 
-- classes 1, 2 and 16 (FUN_003977C0): the rotation from the XYZ Euler angles at +0x20 (FUN_00240040, row vectors
+- classes 1, 2, 15 and 16 (FUN_003977C0): the rotation from the XYZ Euler angles at +0x20 (FUN_00240040, row vectors
   (cy·cz, cy·sz, −sy), (sx·sy·cz − cx·sz, sx·sy·sz + cx·cz, sx·cy), (cx·sy·cz + sx·sz, cx·sy·sz − sx·cz, cx·cy); the
   sin/cos helper FUN_0041C688 returns the cosines first), plus the position at +0x14;
-- classes 9, 10, 23 (0x5C32C0) and 19 (0x5C4300): a 4 × 3 matrix inline at +0x30;
+- classes 9, 10, 11, 23, 24 (0x5C32C0) and 5, 19, 20 (0x5C4300): a 4 × 3 matrix inline at +0x30 (the vtables
+  FUN_00392D48 installs at +0x10: class 5 0x62D4C0, 11 0x62C748, 20 0x62D220, 24 0x62C858; class 15's 0x62DBA0 uses
+  FUN_003977C0 like 1 / 2 / 16); every placed class with a mesh draws through FUN_0038EC00 (vt+0x18);
 - class 0 (FUN_00391A70): built from its first active light record. Its types have no mesh.
 
 **Prop passes.** The prop template parser FUN_00395410 (keys `lod`, `alpha`, `reflect`, `ground`) stores three
