@@ -1016,7 +1016,7 @@ impl Game {
             light_grid: None,
             rig_params: None,
             car_dents: [args.dent.unwrap_or(0.0); 16],
-            ability: args.car.as_deref().and_then(|c| load_ability(args.tune.as_deref(), c, &cheats::Cheats::default())),
+            ability: args.car.as_deref().and_then(|c| load_ability(args.tune.as_deref(), c, &cheats::Cheats::default(), args.players == 1)),
             time_scale: 1.0,
             hud_color: [1.0; 4],
             car_paint: None,
@@ -1477,7 +1477,7 @@ impl Game {
             // Player +0x284 (FUN_0051C100 → FUN_0051C430): the look-back slow motion's tune.
             game.lookback_warp = Tune::load(tune_dir.join("vehicle").join("lookback.timewarper"))
                 .ok()
-                .map(|t| (ability::TimeWarper::new(true), ability::WarpTune::from_tune(&t)));
+                .map(|t| (ability::TimeWarper::new(args.players == 1), ability::WarpTune::from_tune(&t)));
             // The light groups (FUN_0030EF58) with the carcfg's part kits (0 without one).
             let kit = |k: &str| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32);
             let kits = glow::Kits { front: kit("FrontBumperIdx"), rear: kit("RearBumperIdx"), brush: kit("BrushGuardIdx"), tail: kit("TaillightGeomIdx") };
@@ -2177,9 +2177,11 @@ impl Game {
         }
         // DAT_00614434 is recomputed each frame from the warpers (FUN_00511FC0); the step above used last frame's.
         self.time_scale = 1.0;
-        // The special ability (FUN_00510500 once a frame; IN_ZONE toggles it, 0x513C30, one local player).
+        // The special ability (FUN_00510500 once a frame; IN_ZONE toggles it, 0x513C30, only with one local player:
+        // 0x513BE8 skips the press when DAT_00619B10 +0x50 ≠ 1, so no player activates one in split-screen).
+        let one_player = self.local_controls.is_empty();
         if let (Some(g), Some(world), Some(car)) = (&mut self.ability, &self.world, &self.car) {
-            if controls.in_zone {
+            if controls.in_zone && one_player {
                 g.toggle();
                 log::info!("ability {:?}: state {}, charges {}", g.kind, g.state, g.charges);
             }
@@ -5347,7 +5349,7 @@ impl App {
                     // it at once by loading it again.
                     cheats::Cheat::ForceAbility(_) | cheats::Cheat::HyperAgro => {
                         if let Some(path) = self.game.car_path.clone() {
-                            self.game.ability = load_ability(self.game.tune_dir.as_deref(), &path, &self.game.cheats);
+                            self.game.ability = load_ability(self.game.tune_dir.as_deref(), &path, &self.game.cheats, self.game.local_controls.is_empty());
                         }
                     }
                     cheats::Cheat::Money(_) => self.console.print("no profile money yet (S-01)"),
@@ -5513,7 +5515,8 @@ impl ApplicationHandler for App {
 /// and its `tune/vehicle/<ability>.specialability`.
 /// The cheats (FUN_0050FC20): `allin` / `dfens` / `Rjnr` force the kind; `hyperagro` overrides `Force` = (800, 800,
 /// −6000) and `PlayerAccel` = 50 (outside network play, which the port does not have).
-fn load_ability(tune_dir: Option<&str>, car_path: &str, cheats: &cheats::Cheats) -> Option<ability::Gauge> {
+/// `one_player`: the session has one local player (DAT_00619B10 +0x50 == 1), which enables its time warper.
+fn load_ability(tune_dir: Option<&str>, car_path: &str, cheats: &cheats::Cheats, one_player: bool) -> Option<ability::Gauge> {
     let dir = std::path::Path::new(tune_dir.unwrap_or("../out/assets/tune")).join("vehicle");
     let vp = sound::vp_name(car_path);
     let (class, itz) = ability::vehicle_entry(&mc3_assets::overlay::read_to_string(dir.join("vehicle.lst")).ok()?, &vp)?;
@@ -5525,7 +5528,7 @@ fn load_ability(tune_dir: Option<&str>, car_path: &str, cheats: &cheats::Cheats)
         t.force = Vec3::new(800.0, 800.0, -6000.0);
         t.player_accel = 50.0;
     }
-    Some(ability::Gauge::new(kind, t, true))
+    Some(ability::Gauge::new(kind, t, one_player))
 }
 
 /// The car's body damage zones: `tune/vehicle/customdata/<vp>/<vp>.damage` (read by the car constructor FUN_002C55A0).

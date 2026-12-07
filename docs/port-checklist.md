@@ -2315,8 +2315,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       queues the countdown on every local player's HUD +0x50; their time bonuses and result splashes go to their
       own), drawn in its viewport (hud.md "Splashes": centre at viewport x + w/2, y + h · Height, Height ≥ 0.272
       with several players, images 50 lower with two). Their lap-counter messages (Final Lap, Best Lap) too. Open:
-      the other players' splash sounds and special ability, the
-      extra players' own cars from the front end (U-03); their abilities; the camera effects (camfx) on their views (2026-12-07:
+      the other players' splash sounds, the
+      extra players' own cars from the front end (U-03); the camera effects (camfx) on their views (2026-12-07: no player activates a special ability in
+      split-screen — 0x513BE8 takes the IN_ZONE press only when DAT_00619B10 +0x50 is 1 — and the look-back and
+      ability time warpers are disabled with several players (FUN_0051C150's enabled flag), as now ported;
       CAM_UP from their pad steps POV / chase1..4 with the player's cut / blend (FUN_0031F0D8, FUN_0031F508); LOOKBACK looks back as the player's; their
       damage response, wreck and recovery run as the player's; each gets the finish mode on finishing or timing out
       (its own timed-race clock, FUN_003DE380 per player), and the race goes to state 6 only once every local

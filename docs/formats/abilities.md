@@ -188,7 +188,8 @@ the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle,
   camera values are FovOffset·(1 − cos(blend·π))/2 and (DistScale − 1)·(1 − cos(blend·π))/2 + 1. The player's
   camera update (0x51656C) copies them into the POV camera's +0x154 / +0x158 while it is current; only the FOV
   offset is used (camera.md).
-- **Activation** (IN_ZONE press, 0x513BF0 → FUN_00510D10; one player, not FUN_004B7218): active → state 0 (value back
+- **Activation** (IN_ZONE press, 0x513BF0 → FUN_00510D10; only with one local player — 0x513BE8 branches past it
+  when DAT_00619B10 +0x50 ≠ 1 — and not in a network game, FUN_004B7218): active → state 0 (value back
   to shown); else, when the camera blend is 0, FUN_00510B98: with a charge, spend it, value 1, state 3 (speech
   events by ability); Roar also flags the effect (+0x214 +0x90), spawns the shockwave (FUN_001C2430(0.4, 3, …)) and
   sets the hold-off (FUN_005110D0: +0x14 = RequiredDelayTime).
