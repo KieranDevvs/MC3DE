@@ -30,6 +30,8 @@ mod ai_driver;
 mod avoid;
 mod ai_route;
 mod difficulty;
+#[allow(dead_code)] // Run by the career race set-up (mediator vt+0x34), which waits for the career flow (X-13).
+mod dyndiff;
 mod cop;
 mod frenzy;
 mod flash;

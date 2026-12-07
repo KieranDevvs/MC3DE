@@ -226,6 +226,38 @@ load / save: `HasBeenAnnounced`, `AlreadyWon`), vt+0x48 FUN_004A9A40 (the script
   (FUN_004A8DF8); 5 the ending done (the task left; won → retired, else reset); 6 the task left and reset; 2 and
   any other number hang the game.
 
+## Dynamic difficulty (ported, `dyndiff`)
+
+In career the race set-up runs the mediator's vt+0x34 after its tune load: `hookmen` FUN_003F6C10, `checkpoint`
+FUN_003F6D60 (the other mediators have none). Both pass a ratio to FUN_003F65B8.
+
+- **The order's difficulty** FUN_004C2258(co): `LowestCareerDifficulty` + (`Highest…` − `Lowest…`) · (co − first) /
+  (last − first), the first and last career orders from the knowledge base's order table (+0x14).
+- **A race's skill** FUN_004C1F20(record, paced): the record's evaluation (+0x18 vt+0x10) × the retry factor: r =
+  min(retries +0x0C, `SkillMultiplierRetryCap` · target +0x08); r < target → (`SkillMultiplierAtZeroRetries` − 1)(1 −
+  r/target) + 1, else max(1 − (1 − `SkillMultiplierAtTwiceTheRetries`)(r − target)/target, 0). Paced, with p = +0x14 /
+  the city race's +0x20 / (order difficulty · 0.85) below 1, the evaluation is divided by p.
+- **The estimate** FUN_004C1BF8: over the history ring (knowledge base +0x55C, 30 × 0x20, oldest at +0x920 + 1,
+  count +0x924) the entries with +0x1C set, weighted (1 − cos(π (i + 1)/n)) / 2 (FUN_004C2438; paced when +6 bit 7 is
+  set and +5 = 0xFF): e = Σ w·skill / Σ w; no history → −1. Then the open races (+0xA58, 0x4C each) at or past
+  their target retries, not aside (+0x1E) and with skill ≤ e add unweighted: the result is min(e, (Σ w·skill + Σ
+  s) / (Σ w + n)).
+- **The difficulty** FUN_004C2368(flow): base = `SkillMultiplierAtCareerStart` · the order's difficulty; with an
+  estimate, a = min(FUN_004C2078: the history count from `SkillFadeInStart` to `…End`, FUN_004C20F0: m + (1 − m) ·
+  the same ramp with the career's (`CareerMaxSkillApplicabilityAtStart`, `CareerSkillFadeIn…`, count +0x9A8) or
+  Tokyo's (+0xA54) values, 1 for flow 2) and the difficulty is estimate · a + base · (1 − a). FUN_004C21E8 scales the
+  estimate by the order's difficulty over itself (1).
+- **Hookmen** (FUN_003F6C10): ratio = FUN_004C2368(city = Tokyo) / the order's difficulty. **Checkpoint**
+  (FUN_003F6D60): ratio = the current career race's +0x10 / +0x14; the result × +0x14 goes to its +0x18 vt+0x0C once
+  (+7 set).
+- **FUN_003F65B8**: FUN_003F6628 gives each AI car an upgrade level: r = `SpeedToDifficultyFudgeFactor` · (top speed
+  of the car's full-upgrade config − of its base, +0x38 / +0x34 → +0x60 +0x0C) / 150, u0 = FUN_004B1FB0(the vehicle
+  entry, the mediator's key) = (key − `AiCORangeStart`) / (`AiCORangeEnd` − start); with r > 0 the level is
+  clamp(round((ratio − 1) · 100 / r) + ⌊100 u0⌋, 0, 100) (FUN_004ADD20 on the racer's config) and realises (level −
+  ⌊100 u0⌋) · r / 100; f = 1 + the mean. The rest x = ratio − f + 1 goes to FUN_003F68F8: with AI cars, the
+  rubber-band scale +0x3C = clamp(((x − 1) k + 1) / 2, `LowestAllowedRubberBanding`, `Highest…`) with k the
+  `…IncreaseMapping` for x ≥ 1 else the `…DecreaseMapping`, realising (2·scale − 1)/k + 1.
+
 ## Career tunes (F-73)
 
 All `type: a` tunes (tune.md); fields with their registration function and offsets.
@@ -294,4 +326,4 @@ All `type: a` tunes (tune.md); fields with their registration function and offse
 ## Open
 
 The career flow (the knowledge base's race records and flow states, the task scheduler FUN_004D3xxx and the other
-task classes' logic), dynamic difficulty and side quests (X-13).
+task classes' logic) and side quests (X-13).

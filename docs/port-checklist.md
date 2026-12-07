@@ -1714,7 +1714,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       ported: the cruise time-of-day / weather advance, `career::Conditions`, the prize money, `career::Rewards`, and
       Next Race's availability FUN_004D43B0, `career::race_available`, over a fresh profile; the statistics recorder DAT_00619DF8, `stats`, with `gAGH` and `gHTR` recorded; the Tournament task's
       scripts, sequence, scoring, win test, prize and events, `tasks` (progress.md "Tournament task"), not yet run
-      by a career flow)
+      by a career flow; the dynamic difficulty, `dyndiff` (progress.md "Dynamic difficulty"), waiting for the
+      knowledge base's race records to feed it)
 - [ ] X-14 Garage/customisation logic and pricing
 - [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted) (started 2026-12-06: the packs are loaded in place
       and fixed up by FUN_0020B840 / FUN_0020B860, the player's code at about 0x205000..0x214000; object model in
