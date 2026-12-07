@@ -336,6 +336,99 @@ pub struct Race {
     /// +0x724; skipped in a network session, FUN_004B7218). The traffic manager adds each as a scripted car
     /// (FUN_0021A678 → FUN_00219A38).
     pub controlled_ambients: Vec<ControlledAmbient>,
+    /// `NumTriggers n` + n `Trigger { … }` (FUN_005A59B8 → FUN_005A4790 into the trigger manager's list +0x08, race
+    /// +0x5C): tested against the racers each frame.
+    pub triggers: Vec<Trigger>,
+    /// `NumTimerTriggers n` + n `Trigger { … }` (FUN_005A5AF8, list +0x10): fired when the race resets.
+    pub timer_triggers: Vec<Trigger>,
+}
+
+/// A trigger's shape (FUN_005A4790: `Line` FUN_005A48B8, `Circle` FUN_005A4928, `Timer` FUN_005A49B0).
+#[derive(Clone, Debug, PartialEq)]
+pub enum TriggerShape {
+    /// `Line ax ay az bx by bz flag` (FUN_005A5118: +0x38, +0x44, +0x50 = flag ≠ 0, the one-way test).
+    Line { a: Vec3, b: Vec3, one_way: bool },
+    /// `Circle x y z r` (FUN_005A6570: centre +0x3C, radius +0x38).
+    Circle { centre: Vec3, radius: f32 },
+    /// `Timer t` (FUN_005A67A0: +0x38, read by nothing else).
+    Timer(f32),
+}
+
+/// One `Event kind index mode delay f2 f3` (FUN_005A4E28 → the event object FUN_005A4B18; race.md "Triggers").
+#[derive(Clone, Debug, PartialEq)]
+pub struct TriggerEvent {
+    pub kind: i32,
+    /// The second integer: for kind 10 the controlled ambient's index.
+    pub index: i32,
+    /// The third integer (event +0x00).
+    pub mode: i32,
+    /// The first float (event +0x04): the time after the trigger fires (after the race clock for a timer trigger).
+    pub delay: f32,
+    pub f2: f32,
+    pub f3: f32,
+}
+
+/// One `Trigger { … }` (the trigger base FUN_005A34C0; its parse vt+0x2C FUN_005A3740).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Trigger {
+    pub shape: TriggerShape,
+    /// `TriggerBy { PlayerTriggered p OpponentTriggered o [ResetProp r] }` (FUN_005A37E0): +0x11 = p > 0 (default
+    /// true), +0x14 = o as written (default −2: no opponent; −1 any; the session maps o ≥ 0 to its racer index, or −2
+    /// when that opponent is absent), +0x18 = r (−1 without it).
+    pub player: bool,
+    pub opponent: i32,
+    pub reset_prop: i32,
+    /// `Randomness f MinTriggered a MaxTriggered b` (FUN_005A3AF8): +0x1C (default 1), +0x20 / +0x24 (default −1).
+    pub randomness: f32,
+    pub min: i32,
+    pub max: i32,
+    pub events: Vec<TriggerEvent>,
+    /// `LapsActive { n l… }` (FUN_005A3908, +0x30 bytes): parsed, read by nothing else.
+    pub laps_active: Vec<u8>,
+}
+
+fn trigger(n: &Node) -> Option<Trigger> {
+    let mut t = Trigger { shape: TriggerShape::Timer(0.0), player: true, opponent: -2, reset_prop: -1, randomness: 1.0, min: -1, max: -1, events: Vec::new(), laps_active: Vec::new() };
+    let mut shape = None;
+    let int = |w: &[String], k: &str| w.iter().position(|x| x.eq_ignore_ascii_case(k)).and_then(|i| w.get(i + 1)).and_then(|v| v.parse::<f32>().ok()).map(|v| v as i32);
+    for c in &n.children {
+        let f = c.floats();
+        match c.key.as_str() {
+            "Line" if f.len() >= 7 => shape = Some(TriggerShape::Line { a: Vec3::new(f[0], f[1], f[2]), b: Vec3::new(f[3], f[4], f[5]), one_way: f[6] as i32 != 0 }),
+            "Circle" if f.len() >= 4 => shape = Some(TriggerShape::Circle { centre: Vec3::new(f[0], f[1], f[2]), radius: f[3] }),
+            "Timer" if !f.is_empty() => shape = Some(TriggerShape::Timer(f[0])),
+            "TriggerBy" => {
+                for l in &c.children {
+                    let mut w = vec![l.key.clone()];
+                    w.extend(l.args.iter().cloned());
+                    if let Some(p) = int(&w, "PlayerTriggered") {
+                        t.player = p > 0;
+                    }
+                    if let Some(o) = int(&w, "OpponentTriggered") {
+                        t.opponent = o;
+                    }
+                    if let Some(r) = int(&w, "ResetProp") {
+                        t.reset_prop = r;
+                    }
+                }
+            }
+            "Randomness" => {
+                let mut w = vec![c.key.clone()];
+                w.extend(c.args.iter().cloned());
+                t.randomness = f.first().copied().unwrap_or(1.0);
+                t.min = int(&w, "MinTriggered").unwrap_or(-1);
+                t.max = int(&w, "MaxTriggered").unwrap_or(-1);
+            }
+            "Event" if f.len() >= 6 => t.events.push(TriggerEvent { kind: f[0] as i32, index: f[1] as i32, mode: f[2] as i32, delay: f[3], f2: f[4], f3: f[5] }),
+            "LapsActive" => {
+                let v: Vec<u8> = c.children.iter().flat_map(|l| std::iter::once(&l.key).chain(&l.args)).filter_map(|x| x.parse::<f32>().ok()).map(|x| x as i32 as u8).collect();
+                t.laps_active = v.get(1..).unwrap_or_default().iter().take(v.first().copied().unwrap_or(0) as usize).copied().collect();
+            }
+            _ => {}
+        }
+    }
+    t.shape = shape?;
+    Some(t)
 }
 
 /// How a controlled ambient follows its nodes (`MotionPathType`, FUN_003D0F38 → record +0xB0).
@@ -470,8 +563,19 @@ fn cutscene_node(n: &Node) -> CutSceneNode {
 pub fn parse(text: &str) -> Result<Race> {
     let tree = parse_tree(text)?;
     let mut race = Race::default();
+    // The trigger counts: the next n `Trigger` blocks go in that list (FUN_005A4790 reads exactly n).
+    let mut pending: (bool, usize) = (false, 0);
     for n in &tree {
         match n.key.to_ascii_lowercase().as_str() {
+            "numtriggers" | "numtimertriggers" => {
+                pending = (n.key.eq_ignore_ascii_case("NumTimerTriggers"), n.floats().first().map_or(0, |&v| v.max(0.0) as usize));
+            }
+            "trigger" if pending.1 > 0 => {
+                pending.1 -= 1;
+                if let Some(t) = trigger(n) {
+                    if pending.0 { race.timer_triggers.push(t) } else { race.triggers.push(t) }
+                }
+            }
             "racetype" => race.race_type = n.args.first().cloned().unwrap_or_default(),
             "racestarttime" => race.start_time = n.args.first().and_then(|a| a.parse().ok()).unwrap_or(0.0),
             "numoflaps" => race.laps = n.args.first().and_then(|a| a.parse().ok()),
@@ -673,6 +777,57 @@ ControlledAmbient
     }
 
     #[test]
+    fn triggers() {
+        let r = parse("NumTimerTriggers 1
+Trigger
+{
+	Timer 0.000000
+	Randomness 0.400000 MinTriggered -1 MaxTriggered -1
+	NumTriggerEvent 1
+	Event 10 0 -1 -3.000000 -111 -222
+	LapsActive
+	{
+		1  1
+	}
+}
+NumTriggers 2
+Trigger
+{
+	Line 556.104187	0.000000	-67.714439  556.104187	0.000000	-138.479858  1
+	TriggerBy
+	{
+		PlayerTriggered 0  OpponentTriggered  3  ResetProp -2
+	}
+	Randomness 1.000000 MinTriggered 1 MaxTriggered 2
+	NumTriggerEvent 2
+	Event 16  0  4  0.000000  -111  -222
+	Event 22  77  0  -3.000000  260  -1
+	LapsActive
+	{
+		2  1 2
+	}
+}
+Trigger
+{
+	Circle 743.285706	0.149414	-749.911865  8.000000
+	TriggerBy
+	{
+		PlayerTriggered 1  OpponentTriggered  -2
+	}
+	Randomness 0.5 MinTriggered -1 MaxTriggered -1
+	NumTriggerEvent 0
+}
+").unwrap();
+        let [t] = &r.timer_triggers[..] else { panic!("{:?}", r.timer_triggers) };
+        assert_eq!((&t.shape, t.player, t.opponent, t.reset_prop, t.randomness, t.laps_active.as_slice()), (&TriggerShape::Timer(0.0), true, -2, -1, 0.4, &[1u8][..]));
+        assert_eq!(t.events, vec![TriggerEvent { kind: 10, index: 0, mode: -1, delay: -3.0, f2: -111.0, f3: -222.0 }]);
+        let [l, c] = &r.triggers[..] else { panic!("{:?}", r.triggers) };
+        assert!(matches!(l.shape, TriggerShape::Line { one_way: true, .. }));
+        assert_eq!((l.player, l.opponent, l.reset_prop, l.min, l.max, l.events.len(), l.laps_active.as_slice()), (false, 3, -2, 1, 2, 2, &[1u8, 2][..]));
+        assert_eq!((&c.shape, c.player, c.opponent, c.randomness), (&TriggerShape::Circle { centre: Vec3::new(743.285706, 0.149414, -749.911865), radius: 8.0 }, true, -2, 0.5));
+    }
+
+    #[test]
     fn cop_immune() {
         let r = parse("numAutoCopNodes 1 
 
@@ -772,6 +927,7 @@ Opponent
         let mut stack = vec![root];
         let (mut n, mut with_start, mut with_camera) = (0, 0, 0);
         let mut ambients = [0usize; 5];
+        let (mut shapes, mut lists, mut kinds, mut bad_index) = ([0usize; 3], [0usize; 2], std::collections::BTreeMap::new(), 0);
         while let Some(d) = stack.pop() {
             for e in std::fs::read_dir(&d).unwrap().flatten() {
                 let p = e.path();
@@ -783,6 +939,17 @@ Opponent
                     n += 1;
                     with_start += r.player.is_some() as usize;
                     with_camera += r.pre_race_camera.as_ref().is_some_and(|c| c.pick(1).is_some()) as usize;
+                    for t in r.triggers.iter().chain(&r.timer_triggers) {
+                        shapes[match t.shape { TriggerShape::Line { .. } => 0, TriggerShape::Circle { .. } => 1, TriggerShape::Timer(_) => 2 }] += 1;
+                        for e in &t.events {
+                            *kinds.entry(e.kind).or_insert(0usize) += 1;
+                            if e.kind == 10 && !(0..r.controlled_ambients.len() as i32).contains(&e.index) {
+                                bad_index += 1;
+                            }
+                        }
+                    }
+                    lists[0] += r.triggers.len();
+                    lists[1] += r.timer_triggers.len();
                     for a in &r.controlled_ambients {
                         ambients[0] += 1;
                         ambients[1] += a.wrecked as usize;
@@ -796,6 +963,8 @@ Opponent
         assert_eq!(n, 925);
         // All, Wrecked, Parked, OnFire, staying still (FUN_00230268).
         assert_eq!(ambients, [16660, 60, 3315, 4, 4761]);
+        // Line / Circle / Timer, the two lists, the event kinds, and kind-10 events naming no record.
+        assert_eq!((shapes, lists, kinds.into_iter().collect::<Vec<_>>(), bad_index), ([16972, 54, 2302], [17026, 2302], vec![(10, 12766), (12, 184), (16, 10263), (22, 2436)], 0));
         assert!(with_camera >= 261, "{with_camera}");
         assert!(with_start > 900, "{with_start}");
     }

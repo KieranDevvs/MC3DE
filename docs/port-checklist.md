@@ -751,10 +751,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       reset's pose and stands (exact for the 4,761 that stay still, FUN_00230268, and for every car until its slot
       starts it: +0xB8 = 0 zeroes the speed, FUN_002258F0, and FUN_002261F0 does not move it; traced 2026-12-07),
       with its lamps (wrecked: hazards below level 4; parked: no tail lights; no brake lights, FUN_00227E70 is empty).
-      Not ported: starting the moving ones (208 at once, slot states 3 → 4 → 5 / 6 → 7; 11,691 on a race trigger,
-      state 2 → FUN_002304C8, `NumTriggers` events), the path drive (FUN_00226AA8, FUN_002261F0 along FUN_0022A590
+      The race triggers are ported (`triggers.rs`, race.md "Triggers", 2026-12-07): the reset's `Randomness` roll and
+      `Min/MaxTriggered` picks take records out and put the chosen ones back (FUN_005A3DB8), and the timer / Line /
+      Circle triggers start them (FUN_002304C8) after their event delays; interim: the session guards +0x0C / +0x10B
+      of the kind-10 fire are taken as set, each racer's test step runs from its position at the previous test (the
+      game: car +0x68 → +0x44, before the physics step). Not ported: what a start leads to (the 208 moving records
+      that start at once, slot states 3 → 4 → 5 / 6 → 7, and the 11,691 waiting for a trigger), the path drive (FUN_00226AA8, FUN_002261F0 along FUN_0022A590
       cubics at the node speeds, FUN_00230610) and the hand-over to the road traffic (state 7, FUN_002305A0 /
-      FUN_002243A8), `OnFire`'s effect and FUN_0021B1C8's registration flags.
+      FUN_002243A8), `OnFire`'s effect, FUN_0021B1C8's registration flags, and of the triggers the other event kinds
+      (11, 12, 16, 22, 41, 48, 53), the lap re-prepare and the `va_cop` rule (DAT_00619B10 +0x45 not identified).
 - [ ] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct
       call site in the executable (it is reached through a virtual call not found statically), so the port runs it
       once per 60 Hz physics step while driving, after the car's events; the PS2 calls it once per game frame at an

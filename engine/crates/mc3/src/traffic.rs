@@ -108,6 +108,10 @@ struct Scripted {
     wrecked: bool,
     /// `Parked` (record +0x82): FUN_0022AEC8 skips its tail lights.
     parked: bool,
+    /// The slot reset's pose (FUN_00230440 → FUN_00223F08), for a trigger's re-arm.
+    home: Vec3,
+    /// Started by a trigger (FUN_002304C8; the path drive that would follow is not ported, GU-72).
+    started: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -239,6 +243,8 @@ pub struct CityTraffic {
     /// The race's controlled ambients and the scheduler's cursors for them.
     scripted: Vec<Scripted>,
     scripted_cursors: [usize; 2],
+    /// Each race record's scripted car (None when its model did not load).
+    ambient_slots: Vec<Option<usize>>,
 }
 
 impl TrafficModel {
@@ -332,7 +338,7 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, on_highway: false, list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], city: city.to_owned() }))
+        Ok(Some(CityTraffic { road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, on_highway: false, list_accum: 0.0, walk_cursor: 0, walk_pass: 0, scripted: Vec::new(), scripted_cursors: [0, 0], ambient_slots: Vec::new(), city: city.to_owned() }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
@@ -377,6 +383,7 @@ impl CityTraffic {
             .and_then(|b| mc3_assets::traffic::packed_pools(&b).ok())
             .unwrap_or_default();
         for a in ambients {
+            self.ambient_slots.push(None);
             let pool = match self.models.iter().position(|m| m.name.eq_ignore_ascii_case(&a.vehicle)) {
                 Some(p) => p,
                 None => {
@@ -392,12 +399,50 @@ impl CityTraffic {
             m.scripted.push(self.scripted.len());
             let copy = m.template.clone();
             m.scene.instances.extend(copy);
-            self.scripted.push(Scripted { car, wrecked: a.wrecked, parked: a.parked });
+            *self.ambient_slots.last_mut().unwrap() = Some(self.scripted.len());
+            self.scripted.push(Scripted { home: car.position, car, wrecked: a.wrecked, parked: a.parked, started: false });
         }
         if !ambients.is_empty() {
             log::info!("race: {} controlled ambients placed", self.scripted.len());
         }
         Ok(())
+    }
+
+    /// A trigger event's action on record `index` (kind 10, race.md "Triggers"): `Remove` takes a car in the world
+    /// out (FUN_00223DA0: +0xB9 = 0), `Place` puts it back at its slot reset's pose (FUN_00230440; the wrecked hazards
+    /// come back with the tick), `Start` marks it started (FUN_002304C8: slot states 2 → 3 → 4 → 5 and the path start
+    /// FUN_00226AA8, whose driving is not ported, GU-72).
+    pub fn ambient_action(&mut self, action: crate::triggers::Action) {
+        use crate::triggers::Action;
+        let slot = |i: usize| self.ambient_slots.get(i).copied().flatten();
+        match action {
+            Action::Remove(i) => {
+                if let Some(k) = slot(i) {
+                    self.scripted[k].car.active = false;
+                }
+            }
+            Action::Place(i) => {
+                if let Some(k) = slot(i) {
+                    let s = &mut self.scripted[k];
+                    (s.car.position, s.car.active, s.car.speed) = (s.home, true, 0.0);
+                }
+            }
+            Action::Start(i, by) => {
+                if let Some(k) = slot(i) {
+                    let s = &mut self.scripted[k];
+                    if !s.started {
+                        log::info!("race: controlled ambient {i} started by {by:?} (its path drive is not ported)");
+                    }
+                    s.started = true;
+                }
+            }
+            Action::Other { .. } => {}
+        }
+    }
+
+    /// The race records' cars in the world (for the logs and tests).
+    pub fn ambients_present(&self) -> usize {
+        self.scripted.iter().filter(|s| s.car.active).count()
     }
 
     /// FUN_0022EBA0 over the scripted array: level 0–1 cars every frame, level 2 and levels 3–4 in round-robin groups
@@ -430,7 +475,7 @@ impl CityTraffic {
             let d2 = (p.x - view.x).powi(2) + (p.z - view.z).powi(2);
             s.car.level = LEVEL_BANDS.iter().take_while(|&&b| b <= d2).count() as u8;
         };
-        for s in self.scripted.iter_mut().filter(|s| s.car.level < 2) {
+        for s in self.scripted.iter_mut().filter(|s| s.car.active && s.car.level < 2) {
             tick(s);
         }
         for (g, wanted, limit) in [(0usize, 2u8..=2u8, n), (1usize, 3u8..=4u8, n / 2)] {
@@ -438,7 +483,7 @@ impl CityTraffic {
             let mut k = self.scripted_cursors[g] % n;
             let mut last = k;
             while visited < n && done < limit {
-                if wanted.contains(&self.scripted[k].car.level) {
+                if self.scripted[k].car.active && wanted.contains(&self.scripted[k].car.level) {
                     tick(&mut self.scripted[k]);
                     done += 1;
                     last = k;
@@ -1097,7 +1142,7 @@ impl CityTraffic {
     /// test; tint 0 from the slot constructor FUN_002234A8).
     pub fn lamp_cars(&self) -> Vec<(usize, Mat4, u8, u8, bool)> {
         let pooled = self.cars.iter().filter(|c| c.active).map(|c| (c.pool, basis(c.heading, c.position), c.signal, c.tint, true));
-        let scripted = self.scripted.iter().map(|s| (s.car.pool, basis(s.car.heading, s.car.position), s.car.signal, s.car.tint, !s.parked));
+        let scripted = self.scripted.iter().filter(|s| s.car.active).map(|s| (s.car.pool, basis(s.car.heading, s.car.position), s.car.signal, s.car.tint, !s.parked));
         pooled.chain(scripted).collect()
     }
 
@@ -1248,7 +1293,7 @@ impl CityTraffic {
         self.cars
             .iter()
             .filter(|c| c.active)
-            .chain(self.scripted.iter().map(|s| &s.car))
+            .chain(self.scripted.iter().map(|s| &s.car).filter(|c| c.active))
             .map(|c| {
                 let m = &self.models[c.pool];
                 let ob = PlayerObstacle { position: c.position, forward: c.heading, half_width: m.half_width, half_length: m.half_length, radius: m.radius };

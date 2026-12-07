@@ -69,6 +69,7 @@ mod particles;
 mod props;
 mod reflectors;
 mod traffic;
+mod triggers;
 mod trains;
 mod vehicle;
 mod wheel_sound;
@@ -601,6 +602,9 @@ struct Game {
     cop_immune: Vec<(Vec3, f32)>,
     /// The race's controlled ambients (race.md), added to the traffic when it loads.
     race_ambients: Vec<mc3_assets::race::ControlledAmbient>,
+    /// The race's trigger manager (race +0x5C) and each racer's position at its last test (player, then opponents).
+    triggers: Option<triggers::Triggers>,
+    trigger_prev: Vec<Vec3>,
     /// A frenzy race's state (type 18, `frenzy`).
     frenzy: Option<frenzy::Frenzy>,
     /// An autocross race's state (type 21, `autocross`).
@@ -789,6 +793,8 @@ impl Game {
             cop_wanted: cop::Wanted::default(),
             cop_immune: Vec::new(),
             race_ambients: Vec::new(),
+            triggers: None,
+            trigger_prev: Vec::new(),
             frenzy: None,
             autocross: None,
             pre_race_audio: None,
@@ -1033,6 +1039,22 @@ impl Game {
             game.traffic_lamps = game.traffic.iter().flat_map(|t| &t.models).map(|m| glow::TrafficLamps::new(&m.scene.exhaust)).collect();
             game.reflectors = game.load_reflectors(&city).map(|(f, s)| (f, s, None));
             game.load_debris(&city, &time, &weather);
+        }
+        // The race reset (race vt+0x9C FUN_003DEEE8 → FUN_005A5960): every trigger is prepared and the timer
+        // triggers fired; kind-10 events remove, re-place or start the controlled ambients.
+        if let Some(r) = &race {
+            let mut t = triggers::Triggers::new(&r.triggers, &r.timer_triggers);
+            if !t.is_empty() {
+                let mut out = Vec::new();
+                t.reset(&mut engine_sound::Lcg::default(), &mut out);
+                if let Some(traffic) = &mut game.traffic {
+                    for a in out {
+                        traffic.ambient_action(a);
+                    }
+                    log::info!("race: {} triggers, {} timer triggers; {} of {} controlled ambients in the world", r.triggers.len(), r.timer_triggers.len(), traffic.ambients_present(), r.controlled_ambients.len());
+                }
+                game.triggers = Some(t);
+            }
         }
         if let Some(env) = &game.env {
             log::info!("environment: fog {:?} {:.0}..{:.0} m (max {:.2}), sky {:?}, colour filter {:?}", env.fog_color, env.fog_start, env.fog_end, env.fog_max, env.clear_color, env.color_filter);
@@ -2104,6 +2126,25 @@ impl Game {
                 a.record_split(progress.racer.passed, progress.racer.last_pass, progress.racer.lap_start);
             }
             let mut events = progress.update(clock.time, p);
+            // The race update's trigger manager (FUN_003DD188 → FUN_005A5BD0): each racer's step since its last test.
+            if let Some(t) = &mut self.triggers {
+                let now: Vec<Vec3> = std::iter::once(p).chain(self.opponents.iter().map(|o| world.physics.bodies[o.car.chassis].translation())).collect();
+                if self.trigger_prev.len() != now.len() {
+                    self.trigger_prev = now.clone();
+                }
+                let pairs: Vec<(Vec3, Vec3)> = self.trigger_prev.iter().copied().zip(now.iter().copied()).collect();
+                let mut out = Vec::new();
+                t.update(clock.time, &pairs[..1], &pairs[1..], &mut out);
+                self.trigger_prev = now;
+                for a in out {
+                    if let triggers::Action::Other { kind, index } = a {
+                        log::debug!("race {:.2} s: trigger event {kind} ({index}) not ported", clock.time);
+                    }
+                    if let Some(traffic) = &mut self.traffic {
+                        traffic.ambient_action(a);
+                    }
+                }
+            }
             // Its lap handler FUN_003F24C0 (the best splits) and, at the finish, vt+0x140 FUN_003F29D0: won when no
             // slot's last split beats the best lap, and the finish time (+0x0C) becomes the best lap.
             if let Some(a) = &mut self.autocross {

@@ -565,8 +565,8 @@ as they appear; their meaning is with the race logic (X-12) unless a key names t
 | `numBangers n` (109) | FUN_003D6240 | n lines `<prop model> x y z dx dy dz f f "s" "s" "s" "s"` (race props, e.g. autocross cones `a_prop_autox_…`) |
 | `numControlledAmbients n` (239) | FUN_003D65D8 | `ControlledAmbient { PosDir p d  Properties <va vehicle> i i i i f f i MotionPathType <StartToEndPath>  NumAmbientPathNode m  m × (x y z dx dy dz f) }`: see "Controlled ambients" |
 | `numControlledTrains n` (101) | FUN_003D6970 | `ControlledTrain { PosDir p d  Properties <speed> }` |
-| `NumTriggers n` (280) | inline | `Trigger { Line x0 y0 z0 x1 y1 z1 i  TriggerBy { PlayerTriggered i OpponentTriggered i ResetProp i }  Randomness f MinTriggered i MaxTriggered i  NumTriggerEvent k  k × Event i i i f i i  LapsActive { from to } }` |
-| `NumTimerTriggers n` (245) | inline | as `Trigger` with `Timer t` in place of `Line` / `TriggerBy` |
+| `NumTriggers n` (280) | FUN_005A59B8 | `Trigger { Line x0 y0 z0 x1 y1 z1 i \| Circle x y z r  TriggerBy { PlayerTriggered i OpponentTriggered i [ResetProp i] }  Randomness f MinTriggered i MaxTriggered i  NumTriggerEvent k  k × Event i i i f f f  LapsActive { n l… } }`: see "Triggers" |
+| `NumTimerTriggers n` (245) | FUN_005A5AF8 | as `Trigger` with `Timer t` in place of the shape and without `TriggerBy`: see "Triggers" |
 | `numWeatherNodes` (0) | FUN_003D5C88 | `Weather` / `Properties` with `Fog` / `Rain` areas, `Circle` / `Ellipse` shapes (unused by the shipped races) |
 | `NumAmbientRoads n` (309) | FUN_003D87D0 | `AmbientRoads { n × (road f) }` (per-road traffic density) |
 | `NumPedestrianRoads` (0) | — | hangs the parser (debug trap) |
@@ -621,7 +621,79 @@ by the reset FUN_002306D8) stands: its first tick (FUN_00226C80 with +0xD0 = 1 �
 speed (DAT_006B9EBC × 4) and FUN_002261F0 moves nothing; later ticks take FUN_00226EE0 (stopped). The engine places
 every record (`CityTraffic::add_scripted`, GU-72): the car at the record's point − direction · pool +0x298
 (FUN_00224418), drawn with its pool's model (a model that is not one of the variant's pools is loaded for it), with
-hazards for `Wrecked` and no tail lights for `Parked`; starting them (at once or on a race trigger) is not ported.
+hazards for `Wrecked` and no tail lights for `Parked`. The race triggers (below) take records out, put them back and
+start them; the path drive a start leads to is not ported, so a started car still stands (GU-72).
+
+## Triggers (`NumTriggers` / `NumTimerTriggers`, traced 2026-12-07)
+
+The race's trigger manager is embedded at race +0x5C (vtable 0x636288, constructor FUN_005A56B0): the positional
+triggers at +0x08 (`NumTriggers`, the parser FUN_003D49D0 at 0x3D5208 → FUN_005A59B8), the timer triggers at +0x10
+(`NumTimerTriggers`, 0x3D5230 → FUN_005A5AF8) and the active list at +0x18. Both read n blocks through FUN_005A4790:
+`Trigger {` then `Line` (FUN_005A48B8: 0x54-byte object, vtable 0x636228), `Circle` (FUN_005A4928: 0x48, vtable
+0x6362B8) or `Timer` (FUN_005A49B0: 0x3C, vtable 0x636318); the object's parse (vt+0x2C FUN_005A3740) reads the shape
+(vt+0x48), `TriggerBy` (vt+0x4C FUN_005A37E0), `Randomness` (vt+0x50 FUN_005A3AF8), the events (vt+0x44 FUN_005A3BB8
+→ FUN_005A4E28) and `LapsActive` (vt+0x54 FUN_005A3908). Read by `mc3_assets::race::Trigger`; the shipped races
+hold 16,972 `Line`, 54 `Circle` and 2,302 `Timer` triggers (every timer one in a `NumTimerTriggers` list).
+
+| Part | Fields | Notes |
+|---|---|---|
+| `Line a b flag` | +0x38, +0x44, +0x50 = flag ≠ 0 (FUN_005A5118) | |
+| `Circle c r` | +0x3C centre, +0x38 radius (FUN_005A6570) | |
+| `Timer t` | +0x38 (FUN_005A67A0) | read by nothing else; the timer test (vt+0x18 FUN_005A67D8) returns 1 |
+| `PlayerTriggered p` | +0x11 = p > 0 | default 1 (FUN_005A34C0) |
+| `OpponentTriggered o` | +0x14 | default −2 (none); −1 any opponent; o ≥ 0 is mapped to the session's racer index (FUN_004BE780: the set bits of DAT_00619B10 +0x3D4 below o), or −2 when bit o is clear |
+| `ResetProp r` | +0x18 | −1 without it |
+| `Randomness f` / `MinTriggered a` / `MaxTriggered b` | +0x1C / +0x20 / +0x24 | defaults 1, −1, −1 |
+| `NumTriggerEvent k` + k `Event kind index mode delay f2 f3` | the event list +0x04 | FUN_005A4E28 reads three integers and three floats, FUN_005A4B18 builds the event, FUN_005A4B00 sets its +0x00 = mode and +0x04 = delay |
+| `LapsActive { n l… }` | n bytes at +0x30 | read by nothing else in the trigger code |
+
+**Events** (0x18 bytes, 0x20 for kinds 10 and 22; +0x08 the time, +0x0C done, +0x10 the kind's vtable, +0x14 the
+index): kind 10 (vtable 0x6363B0; 12,766 shipped) the controlled ambient slot index + +0x18 (+0x18 = the count of
+scripted cars before this race's records, FUN_005A43E8 via race vt+0x98 FUN_003DEF78 when it is above 0, from
+FUN_0021A678; 0 for one race), 11 (0x636110), 12 (0x6364C8, 184), 16 (0x6363E8, 10,263; racer `index` mapped like
+`OpponentTriggered`, 999 when absent: the fire FUN_005A6C58 acts on that racer's path), 22 (0x636490, 2,436; the road
+FUN_00501818(index), +0x18 = (int)f2, +0x1C = f3; skipped in a network session: the fire FUN_005A6FE8 changes the
+road's traffic, FUN_005072A0 / FUN_00507328), 41 (FUN_005A6E18), 48 (0x636378) and 53 (0x636458). An event's
+methods: vt+0x0C fire, +0x10 tick(clock), +0x14 arm, +0x18 disarm, +0x24 activate(racer, add clock), +0x28
+prepare(state). For kind 10: arm FUN_005A6A98 runs the slot reset FUN_00230440 (the car placed again); disarm
+FUN_005A6B00 → FUN_00230498 takes a car in the world (+0xB9) out (FUN_00223DA0); activate FUN_005A6A60 keeps the
+racer at +0x1C; the fire FUN_005A68C0, when the session's +0x0C and +0x10B are set (FUN_001A5B08, the setup that sets DAT_00619B00 = 3,
+stores +0x10B = 1; the engine takes both as set), starts the slot: FUN_002304C8(racer, slot) stores the racer in the slot's +0x28 and from state 2
+goes to 3 and, on reaching 4, starts the path (FUN_00226AA8(racer, car)) and state 5. The tick: kinds 10, 12, 22,
+41 and 48 fire once +0x08 < the clock; kinds 11, 16 and 53 (FUN_005A3430 / FUN_005A6D40 / FUN_005A6F30) subtract
+the clock (DAT_00619DB8 +0x0C, the value FUN_005A3C10 passes) from +0x08 each tick and fire at ≤ 0.
+
+**Reset** (race vt+0x9C FUN_003DEEE8 → FUN_005A5960): each trigger of both lists is prepared (vt+0x30 FUN_005A4368):
+FUN_005A3DB8 draws r from the simulation seed DAT_006D5550; when `Randomness` ≤ r every event is disarmed and the
+trigger is off (state 0); otherwise it is armed (state 1), every event disarmed, and the chosen list (+0x28) built:
+with `MinTriggered` and `MaxTriggered` both negative all events, else (a negative or too large min becomes 0, a
+negative or too large max becomes k − 1, both stored) count = rand % (max − min + 1) + min events — all when
+count = k, else distinct picks, the first rand % k and each next (last + rand % (k − 1) + 1) % k, skipping repeats.
+The chosen events are armed, then each gets vt+0x28 with the state (kind 10's FUN_005A6998: done, +0x08 = +0x04).
+Then the active list is emptied and every timer trigger not in it is fired with racer 0 and the clock not added
+(FUN_005A6040) and added. So a record named by a trigger appears only when its trigger passes the roll and picks it.
+
+**Update** (FUN_003DD188 → FUN_005A5BD0, the race's per-frame update): for each local player's car (FUN_005A5E68)
+the armed triggers with +0x11 are tested, then for each opponent i (FUN_005A5D80) the armed ones whose +0x14 is −1
+or i; the tests (vt+0x18) use the car's position before the physics step (car +0x68 → +0x44) and now (+0x18 →
++0x34): `Line` FUN_005A5188 — the step's (x, z) segment crosses the line's (FUN_0023D688: FUN_0023D720's parameters
+both in [0, 1]; the cross product below 1e-5 with the flag, or within ±1e-5, misses), `Circle` FUN_005A6600 — inside
+the radius now and outside it before. A hit fires the trigger (vt+0x28 FUN_005A3D18: state 1 → 2, each chosen
+event activated with the racer and +0x08 = delay + clock) and adds it to the active list. FUN_005A5C78 then runs
+each active trigger (vt+0x24 FUN_005A3C10): in state 2 each chosen event not done ticks; once all are done (at once
+when not in state 2) it goes to state 3 (vt+0x38; +0x10, which would send it back to 1 through vt+0x3C, is only ever
+cleared) and leaves the list. A racer's lap (FUN_003F3878 → FUN_005A6348, and FUN_00403118 → FUN_005A63F8) can
+prepare a trigger again (vt+0x1C FUN_005A4480 → FUN_005A44D0: +0x14 is the racer and `ResetProp` is −2 or the laps
+left + 1, and FUN_005A4570: every chosen event's vt+0x2C is 3 and its +0x00 is 4). Before the race, unless DAT_00619B10
++0x45 is set, FUN_005A6480 (0x3D3600) sets `Randomness` 0 on a trigger with two or more kind-10 events whose record's
+vehicle name contains `va_cop` (vt+0x1C FUN_005A6B68).
+
+Ported (`mc3::triggers`, 2026-12-07): the parse, the reset with the roll and the picks on the shared seed, the
+player's and the opponents' tests (each car's step since its previous test), the active list and the event timing;
+kind 10 removes, re-places and marks started the records' cars (`CityTraffic::ambient_action`). Not ported: the
+other kinds' effects, the lap re-prepare, the `va_cop` rule (DAT_00619B10 +0x45 not identified) and kind 10's
+prepare with state 0 (car vt+0x88 and FUN_00223810, reached only on a lap re-prepare). In
+atl_ordered_easy_fourfifths_race01, 151 of the 184 records are in the world after the reset (one run).
 
 ## Race props ("bangers") in `.rac`
 
