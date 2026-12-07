@@ -467,7 +467,8 @@ call FUN_003888C0 / FUN_003889D0 / FUN_00389FD0 on the instance):
   anchors (0xB0 bytes, FUN_004F4070) copy +0x3C to anchor +0x48, the μ of the friction clamp |tangent| ≤ μ · normal
   in FUN_004F44C8, and +0x40 to anchor +0x4C. So a street light's +0x94 (0.2) replaces the product of the car's and
   `prop.physicst`'s (0) elasticity, and the trees' −1 leaves it. Afterwards vt+0x0C FUN_004F2440 calls the objects'
-  vt+0x4C (FUN_003889D0 below). The port: prop colliders multiply (`props.rs`, `ContactHooks`).
+  vt+0x4C (FUN_003889D0 below). The port: every material collider multiplies (props `props.rs`, `ContactHooks`;
+  city surfaces `World::apply_surfaces`; the car chassis with its bound material).
 - FUN_003889D0 (after a hit): for prop types with +0x4D in 9 – 12 or 23 – 26 it applies the impulse to the
   instance's sub-parts (+0x14, count +0x2E) and accumulates it at +0x54; types with +0x4C set play the break
   effects past the speed at (type +0x38 / +0x48) +0x0C. Finally a kind-3 archetype with +0x92 == 1 sets state 2

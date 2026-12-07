@@ -139,6 +139,22 @@ impl World {
         Ok(World { physics, surface_names, before: Default::default() })
     }
 
+    /// Gives every surface-tagged collider its `.physicst` friction (+0x28) and elasticity (+0x2C) with Rapier's
+    /// multiply rule: the game combines a contact pair's materials as max(0, μA · μB) and min(1, eA · eB)
+    /// (FUN_004DD248, city.md "Contact materials"). Untagged colliders keep friction 1 / elasticity 0.
+    pub fn apply_surfaces(&mut self, surfaces: &crate::carsim::surface::Surfaces) {
+        for (_, c) in self.physics.colliders.iter_mut() {
+            let tag = c.user_data as u64 as usize;
+            let Some(name) = tag.checked_sub(1).and_then(|i| self.surface_names.get(i)) else { continue };
+            let Some(i) = surfaces.index_of(name) else { continue };
+            let m = &surfaces.list[i];
+            c.set_friction(m.friction);
+            c.set_restitution(m.elasticity);
+            c.set_friction_combine_rule(CoefficientCombineRule::Multiply);
+            c.set_restitution_combine_rule(CoefficientCombineRule::Multiply);
+        }
+    }
+
     /// A collider `user_data` for a surface name (1 + its index in `surface_names`, added when new).
     pub fn surface_index(&mut self, name: &str) -> u128 {
         let i = self.surface_names.iter().position(|n| n == name).unwrap_or_else(|| {
@@ -539,8 +555,14 @@ impl Car {
                 .unwrap_or_else(|| ColliderBuilder::cuboid(size.x, size.y, size.z).translation((body_hi + box_lo) * 0.5))
                 .density(0.0)
                 .friction(sim.tune.bound_friction)
-                .restitution(sim.tune.bound_elasticity);
+                .restitution(sim.tune.bound_elasticity)
+                // The game multiplies a contact pair's materials (FUN_004DD248), car against car too.
+                .friction_combine_rule(CoefficientCombineRule::Multiply)
+                .restitution_combine_rule(CoefficientCombineRule::Multiply);
             world.physics.insert_collider(collider.collision_groups(groups(GROUP_CAR, Group::ALL)), Some(chassis));
+            if !sim.tune.surfaces.list.is_empty() {
+                world.apply_surfaces(&sim.tune.surfaces);
+            }
             let controller = DynamicRayCastVehicleController::new(chassis);
             return Ok(Car {
                 chassis,
@@ -1659,6 +1681,28 @@ pub fn lod_level(r: &[f32; 8], chassis: Mat4, view: Mat4, eye: Vec3, slope_x: f3
         level += 1;
     }
     level as u8
+}
+
+#[cfg(test)]
+mod surface_material_tests {
+    use super::*;
+    use crate::carsim::surface::{Surface, Surfaces};
+
+    #[test]
+    fn tagged_colliders_take_their_surface_material_and_multiply() {
+        let mut world = World::flat();
+        let tag = world.surface_index("wall");
+        let wall = world.physics.insert_collider(ColliderBuilder::cuboid(1.0, 1.0, 1.0).user_data(tag), None);
+        let plain = world.physics.insert_collider(ColliderBuilder::cuboid(1.0, 1.0, 1.0), None);
+        let wall_mtl = Surface { name: "wall".into(), friction: 0.5, elasticity: 0.2, ..Surface::default_surface() };
+        world.apply_surfaces(&Surfaces { list: vec![Surface::default_surface(), wall_mtl] });
+        let c = &world.physics.colliders[wall];
+        assert_eq!((c.friction(), c.restitution()), (0.5, 0.2));
+        assert_eq!(c.friction_combine_rule(), CoefficientCombineRule::Multiply);
+        let c = &world.physics.colliders[plain];
+        assert_eq!((c.friction(), c.restitution()), (0.5, 0.0), "untagged colliders are left alone");
+        assert_eq!(c.friction_combine_rule(), CoefficientCombineRule::Average);
+    }
 }
 
 #[cfg(test)]

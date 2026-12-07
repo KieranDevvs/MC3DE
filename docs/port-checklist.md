@@ -903,8 +903,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       `prop.physicst` (1, 0), and FUN_003888C0's +0x94 (0.2 on lights, `elasticity` in the export) replaces the
       elasticity of their contacts through a solver-contact hook (`props::ContactHooks`). Still interim: the centre of
       mass is the bound's centroid offset (+0x20; the +0x2C CG offset is 0 on composites), box bounds (type 2) have
-      no material list (friction 1, elasticity 0 as `prop`), and car–city contacts keep Rapier's average with the
-      city trimesh at friction 1 / elasticity 0 rather than the product with the polygon's surface
+      no material list (friction 1, elasticity 0 as `prop`), The car–city and car–car contacts use the same
+      product (resolved 2026-12-07, `World::apply_surfaces`): each surface-tagged city collider takes its
+      `.physicst` friction / elasticity (wall 0.5 / 0.2, grass 0.9, death 0.1, …) and the chassis multiplies, so a
+      350Z (BoundFriction 0.15) slides on walls at μ 0.075 where the averaged interim gave 0.575 (observed: after a
+      192 km/h head-on hit at full throttle the nose now rides up the wall and rests pitched ~33°; not compared
+      with the game yet)
 - [ ] GU-12 Car runtime textures shown as preview colours (template-name heuristics, `CarDefinition.PreviewColour`).
       The paint itself is ported (R-11: paint jobs, the `__metalflake__` map with its reflected lights, the vinyl
       `__decal__`), and every lit template is now coloured by the rig (R-13). **Resolved 2026-12-07: the car's own
