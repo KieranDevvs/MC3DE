@@ -9,8 +9,9 @@
 //! cell's sphere tested against the frustum, the occluders and the draw distance of its list's first prop, up to 512
 //! props per view.
 //!
-//! Interim (GU-77): the glow queue's per-frame cap (350 / buffers, FUN_00251AA8) is not applied, and props added at
-//! run time (race props, FUN_0038D4E8) are not in the cell lists.
+//! Interim (GU-77): the glow sources queue in the engine's order (markers, cars, traffic, opponents, props), which
+//! decides what the per-view cap (`glow::push`) drops; props added at run time (race props, FUN_0038D4E8) are not
+//! in the cell lists.
 
 use crate::glow::{self, Entry, Far, Record};
 use glam::{Mat4, Vec3, Vec4};
@@ -227,21 +228,18 @@ impl PropGlows {
     /// Pass 0x200: the collected props last to first, each lit one's lights queued (face FUN_002541B0, queue
     /// FUN_00251AA8 0xC0) at mcGlow +0xA8 = fade / 256. Each light's flag bit 3 records whether its entry was queued
     /// (the class-0 placement reads it next frame).
-    pub fn queue(&mut self, v: &View, par: &Params, entries: &mut Vec<Entry>, far: &mut Vec<Far>) {
+    pub fn queue(&mut self, v: &View, par: &Params, players: usize, entries: &mut Vec<Entry>, far: &mut Vec<Far>) {
         let collected = self.collected(v);
         for &(k, fade) in collected.iter().rev() {
             let alpha = fade as f32 * 0.003_906_25;
             for l in &mut self.lib.props[k].lights {
                 let Some(mut rec) = record(l, par, alpha, v.clock, v.eye) else { continue };
                 glow::face(&mut rec, v.eye, v.cut);
-                let (f, e) = glow::queue(&rec, v.range, v.tan_half);
-                far.extend(f);
-                if e.is_some() {
+                if glow::push(&rec, v.range, v.tan_half, players, entries, far) {
                     l.flags |= 8;
                 } else {
                     l.flags &= !8;
                 }
-                entries.extend(e);
             }
         }
     }

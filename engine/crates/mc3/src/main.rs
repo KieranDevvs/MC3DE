@@ -3552,6 +3552,8 @@ impl Game {
             renderer.set_instances(queue, id, &transforms);
         }
         // The glow manager's queue for this frame (FUN_00251AA8 entries and far sprites).
+        // mcGlow +0x1FC: one buffer per local player.
+        let glow_players = self.local_controls.len() + 1;
         let (mut glow_entries, mut glow_far) = (Vec::new(), Vec::new());
         let tan_half = 1.0 / proj.y_axis.y;
         // Checkpoint markers (FUN_003CB6E8): hidden markers get a zero matrix; the colours follow mem 42 (markers::mem42).
@@ -3616,9 +3618,7 @@ impl Game {
                 let col = (self.marker_style.inner_disc1 * 3.0).min(glam::Vec4::ONE).truncate().extend(1.0);
                 let mut rec = glow::Record { colors: [col; 4], position: pos, star_size: size, soft_size: size, star_raise: 0.0, soft_raise: 0.0, intensity: 1.0, distance: pos.distance(camera), fixed: false, flags: 3, second: 0.02, ..Default::default() };
                 glow::face(&mut rec, camera, 0.4);
-                let (far, entry) = glow::queue(&rec, 300.0, tan_half);
-                glow_far.extend(far);
-                glow_entries.extend(entry);
+                glow::push(&rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far);
             }
             for (slot, (scene, id)) in self.marker_models.iter().enumerate() {
                 let Some(id) = id else { continue };
@@ -3638,9 +3638,7 @@ impl Game {
             for (mut rec, cut) in l.lamps(car.pose(world), self.head_color, &lamp, true) {
                 rec.distance = rec.position.distance(eye);
                 glow::face(&mut rec, eye, cut);
-                let (far, entry) = glow::queue(&rec, 300.0, tan_half);
-                glow_far.extend(far);
-                glow_entries.extend(entry);
+                glow::push(&rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far);
             }
         }
         // The traffic cars' lamps (FUN_0022AEC8, within 500 m, unless the car's sphere (position, pool +0x270) is
@@ -3655,9 +3653,7 @@ impl Game {
                 for (mut rec, cut) in lamps.lamps(world, signal, tint, self.clock, &lamp, tail) {
                     rec.distance = rec.position.distance(eye);
                     glow::face(&mut rec, eye, cut);
-                    let (far, entry) = glow::queue(&rec, 300.0, tan_half);
-                    glow_far.extend(far);
-                    glow_entries.extend(entry);
+                    glow::push(&rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far);
                 }
             }
         }
@@ -3668,9 +3664,7 @@ impl Game {
                 for (mut rec, cut) in o.lights.lamps(o.car.pose(world), o.head_color, &lamp, false) {
                     rec.distance = rec.position.distance(eye);
                     glow::face(&mut rec, eye, cut);
-                    let (far, entry) = glow::queue(&rec, 300.0, tan_half);
-                    glow_far.extend(far);
-                    glow_entries.extend(entry);
+                    glow::push(&rec, 300.0, tan_half, glow_players, &mut glow_entries, &mut glow_far);
                 }
             }
         }
@@ -3689,7 +3683,7 @@ impl Game {
                 range: 300.0,
                 tan_half,
             };
-            pg.queue(&v, par, &mut glow_entries, &mut glow_far);
+            pg.queue(&v, par, glow_players, &mut glow_entries, &mut glow_far);
         }
         if let Some((star3, cone4)) = self.prop_glow_layers {
             let inv = view.inverse();

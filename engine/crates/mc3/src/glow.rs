@@ -201,6 +201,23 @@ pub fn queue(r: &Record, range: f32, k: f32) -> (Option<Far>, Option<Entry>) {
     (far, Some(e))
 }
 
+/// FUN_00251AA8's caps around `queue`: nothing is queued once this view's entry count (mcGlow +0x4C[view]) reached
+/// 350 / the buffer count (mcGlow +0x1FC = the local player count, session +0x50; +0x200 is the view's buffer), and a
+/// far sprite only while the view's far count (+0x5C[view]) is below 500. Returns whether an entry was queued (the
+/// function's 1).
+pub fn push(r: &Record, range: f32, k: f32, players: usize, entries: &mut Vec<Entry>, far: &mut Vec<Far>) -> bool {
+    if 350 / players.max(1) <= entries.len() {
+        return false;
+    }
+    let (f, e) = queue(r, range, k);
+    if far.len() < 500 {
+        far.extend(f);
+    }
+    let queued = e.is_some();
+    entries.extend(e);
+    queued
+}
+
 /// The star axis angles DAT_00615B2C / DAT_00615B30 (static).
 const STAR_ANGLES: [f32; 2] = [0.1, 0.648];
 
@@ -298,6 +315,17 @@ mod tests {
             second: 0.02,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn push_caps_entries_per_view_by_the_player_count() {
+        let (mut e, mut f) = (Vec::new(), Vec::new());
+        for _ in 0..400 {
+            push(&rec(50.0), 300.0, 1.0, 2, &mut e, &mut f);
+        }
+        assert_eq!(e.len(), 175);
+        // A full list drops the far sprite too (FUN_00251AA8 returns before it).
+        assert!(!push(&rec(200.0), 300.0, 1.0, 2, &mut e, &mut f) && f.is_empty());
     }
 
     #[test]
