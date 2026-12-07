@@ -125,7 +125,10 @@ models' tags are their `bonetag` block (bone index into the `.skel`); the export
 `CityTraffic::lamp_cars`, `traffic.rs` lamp state) with the occluder half of the gate: the car's sphere is its
 position (vt+0x10 of the car's +0x10 object, vtable 0x624F20 → 0x5BB170 = car +0x64, the translation of the 3×4 matrix
 at +0x40) with the pool's radius +0x270 (vt+0x14, 0x5BB178); the frustum half FUN_0039C5C0 only removes lamps that are
-off screen anyway, and the mirror view's flag 0x40 is not used. Not ported: the hazards (the traffic damage +0x157 is not ported) and the +0xB4 → +4 → +0x82 skip.
+off screen anyway, and the mirror view's flag 0x40 is not used. Not ported: the hazards (the traffic damage +0x157 is not ported) and the +0xB4 → +4 → +0x82 skip. Both come from
+the race's controlled ambients (race.md "Controlled ambients"): car +0xB4 is the scripted slot, its +4 the record,
+whose +0x82 is `Parked` (a parked car shows no tail lights), and a `Wrecked` record's slot reset sets +0x157 = 127
+(FUN_0022A838), which turns the hazards on.
 
 ## Traffic manager set-up (traced 2026-12-02)
 

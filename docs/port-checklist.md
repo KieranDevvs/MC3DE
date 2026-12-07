@@ -1982,6 +1982,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       speed (6 / −4 mph/s, 100 mph cap), stops at held vertices, braking −v² / 2g with the 3 m margin, edge advance;
       the signal cycle (FUN_005073F8) holds the stop vertices. lane changes ported (traffic.md "Lane changes": decision, clearance, transition curve); open: signals' reaction
       details (FUN_002297B8 / FUN_002251B0), update levels, the GU-38 interim values)
+      (2026-12-07: the races' controlled ambients (16,660 scripted traffic cars: parked, wrecked with hazards, on fire,
+      or driving node paths) are traced and parsed, race.md "Controlled ambients", `race::ControlledAmbient`; open:
+      spawning them through the traffic pools and their slot state machine FUN_00230330)
 - [ ] AI-03 Opponent racers: racing lines, checkpoints, shortcuts, rubber-banding, difficulty
       (progress: the race's `Opponent` entries spawn on the grid as car-sim cars with their own models and are
       driven by the ported AI driver toward the checkpoints, opponent-ai.md, GU-54; rubber band ported; the

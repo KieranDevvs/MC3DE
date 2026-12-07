@@ -332,6 +332,113 @@ pub struct Race {
     /// `numAutoCopNodes` + `CopImmune x y z radius` (FUN_003D9E78; race +0x44 / +0x48, registered by FUN_004019F8 in
     /// the list DAT_00714240): circles where FUN_00401A38 refuses to place a relocated cop (centre, radius).
     pub cop_immune: Vec<(Vec3, f32)>,
+    /// `numControlledAmbients` + `ControlledAmbient { … }` (FUN_003D65D8; race +0x720, 0xB8-byte records, count
+    /// +0x724; skipped in a network session, FUN_004B7218). The traffic manager adds each as a scripted car
+    /// (FUN_0021A678 → FUN_00219A38).
+    pub controlled_ambients: Vec<ControlledAmbient>,
+}
+
+/// How a controlled ambient follows its nodes (`MotionPathType`, FUN_003D0F38 → record +0xB0).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MotionPath {
+    /// `StartToEndPath` (0; every shipped record).
+    #[default]
+    StartToEnd,
+    /// `LoopPath` (1).
+    Loop,
+    /// `ToAndFroPath` (2).
+    ToAndFro,
+}
+
+/// One `ControlledAmbient` (reader FUN_003D04F0, `Properties` FUN_003D06B8, nodes FUN_003D0868; race.md).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ControlledAmbient {
+    /// `PosDir` (record +0x00 / +0x0C).
+    pub position: Vec3,
+    pub direction: Vec3,
+    /// `Properties <va vehicle>` (+0x18, 100 bytes).
+    pub vehicle: String,
+    /// The next two integers (> 0), passed with the name to the traffic manager's model registration FUN_0021B1C8.
+    pub register: [bool; 2],
+    /// The third and fourth integers (> 0): +0x7C (with `Wrecked` / `Parked` / `OnFire`, the car stays where it is,
+    /// FUN_00230268) and +0x7D (the slot state machine FUN_00230330 holds the car in state 2 until it is started,
+    /// FUN_002304C8, instead of going on to state 3).
+    pub hold_still: bool,
+    pub wait_for_start: bool,
+    /// The two floats (+0x88 / +0x8C).
+    pub f88: f32,
+    pub f8c: f32,
+    /// The fifth integer (> 0, +0x7E; the constructor's default is 1).
+    pub flag_7e: bool,
+    pub motion_path: MotionPath,
+    /// `Wrecked` (+0x81: the scripted slot's reset FUN_00230440 disables the car, FUN_0022A838: +0x157 = 127, which
+    /// turns its hazards on, FUN_00226BD0), `Parked` (+0x82), `OnFire` (+0x83), `pedAvoidance` (+0x84).
+    pub wrecked: bool,
+    pub parked: bool,
+    pub on_fire: bool,
+    pub ped_avoidance: bool,
+    /// `NumAmbientPathNode n` + n lines `x y z dx dy dz f` (+0xA0 positions, +0xA8 directions, +0x98 the floats);
+    /// with `HasPathHeightOffset` each line also carries `HeightOffset h` (+0x90). A single node takes `PosDir`.
+    pub nodes: Vec<AmbientPathNode>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AmbientPathNode {
+    pub position: Vec3,
+    pub direction: Vec3,
+    pub value: f32,
+    pub height_offset: Option<f32>,
+}
+
+impl ControlledAmbient {
+    /// FUN_00230268: the car does not drive its path (state 6 → 9 instead of 7).
+    pub fn stays_still(&self) -> bool {
+        self.hold_still || self.parked || self.on_fire || self.wrecked
+    }
+}
+
+fn controlled_ambient(n: &Node) -> ControlledAmbient {
+    let mut a = ControlledAmbient { flag_7e: true, ..Default::default() };
+    for c in &n.children {
+        match c.key.as_str() {
+            "PosDir" => (a.position, a.direction) = c.vec3s().unwrap_or_default(),
+            "Properties" => {
+                let w = &c.args;
+                a.vehicle = w.first().cloned().unwrap_or_default();
+                let int = |i: usize| w.get(i).and_then(|v| v.parse::<f32>().ok()).is_some_and(|v| v as i32 > 0);
+                let float = |i: usize| w.get(i).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
+                a.register = [int(1), int(2)];
+                a.hold_still = int(3);
+                a.wait_for_start = int(4);
+                a.f88 = float(5);
+                a.f8c = float(6);
+                a.flag_7e = int(7);
+                let rest = w.get(8..).unwrap_or_default();
+                let has = |k: &str| rest.iter().any(|t| t.eq_ignore_ascii_case(k));
+                if rest.first().is_some_and(|t| t.eq_ignore_ascii_case("MotionPathType")) {
+                    a.motion_path = match rest.get(1).map(String::as_str) {
+                        Some("LoopPath") => MotionPath::Loop,
+                        Some("ToAndFroPath") => MotionPath::ToAndFro,
+                        _ => MotionPath::StartToEnd,
+                    };
+                }
+                (a.wrecked, a.parked, a.on_fire, a.ped_avoidance) = (has("Wrecked"), has("Parked"), has("OnFire"), has("pedAvoidance"));
+            }
+            k if k.parse::<f32>().is_ok() => {
+                let mut f = vec![k.parse::<f32>().unwrap_or(0.0)];
+                f.extend(c.args.iter().take(6).filter_map(|v| v.parse::<f32>().ok()));
+                let g = |i: usize| f.get(i).copied().unwrap_or(0.0);
+                let height_offset = c.args.iter().position(|t| t == "HeightOffset").and_then(|i| c.args.get(i + 1)).and_then(|v| v.parse().ok());
+                a.nodes.push(AmbientPathNode { position: Vec3::new(g(0), g(1), g(2)), direction: Vec3::new(g(3), g(4), g(5)), value: g(6), height_offset });
+            }
+            _ => {}
+        }
+    }
+    // FUN_003D04F0: with exactly one node, PosDir replaces it.
+    if let [node] = &mut a.nodes[..] {
+        (node.position, node.direction) = (a.position, a.direction);
+    }
+    a
 }
 
 impl Race {
@@ -379,6 +486,7 @@ pub fn parse(text: &str) -> Result<Race> {
                 }
             }
             "playerposdir" => race.player = n.vec3s(),
+            "controlledambient" => race.controlled_ambients.push(controlled_ambient(n)),
             "copimmune" => {
                 let f = n.floats();
                 if f.len() >= 4 {
@@ -538,6 +646,33 @@ mod tests {
     }
 
     #[test]
+    fn controlled_ambients() {
+        let r = parse("numControlledAmbients 2
+ControlledAmbient
+{
+	PosDir 60.8 4.45 -535.0  0.14 0 0.99
+	Properties va_civic_sh 0  1  1  0  0.000000  0.000000  1  MotionPathType  StartToEndPath Wrecked
+	NumAmbientPathNode 1
+	60.0 4.0 -535.0  0 0 1  1.000000
+}
+ControlledAmbient
+{
+	PosDir -394.8 7 512.2  0.707107 0 -0.707107
+	Properties va_civic_sh 0  1  0  1  8.500000  0.000000  1  MotionPathType  LoopPath  Parked pedAvoidance
+	NumAmbientPathNode 2
+	-394.8 7 512.2  0.707107 0 -0.707107  1.0
+	-380.0 7 500.0  0 0 1  2.0
+}
+").unwrap();
+        let [a, b] = &r.controlled_ambients[..] else { panic!("{:?}", r.controlled_ambients) };
+        assert_eq!((a.vehicle.as_str(), a.register, a.hold_still, a.wait_for_start, a.wrecked, a.parked), ("va_civic_sh", [false, true], true, false, true, false));
+        assert_eq!((a.nodes.len(), a.nodes[0].position, a.nodes[0].direction), (1, Vec3::new(60.8, 4.45, -535.0), Vec3::new(0.14, 0.0, 0.99)));
+        assert!(a.stays_still());
+        assert_eq!((b.wait_for_start, b.f88, b.motion_path, b.parked, b.ped_avoidance, b.wrecked), (true, 8.5, MotionPath::Loop, true, true, false));
+        assert_eq!((b.nodes.len(), b.nodes[1].position, b.nodes[1].value), (2, Vec3::new(-380.0, 7.0, 500.0), 2.0));
+    }
+
+    #[test]
     fn cop_immune() {
         let r = parse("numAutoCopNodes 1 
 
@@ -636,6 +771,7 @@ Opponent
         }
         let mut stack = vec![root];
         let (mut n, mut with_start, mut with_camera) = (0, 0, 0);
+        let mut ambients = [0usize; 5];
         while let Some(d) = stack.pop() {
             for e in std::fs::read_dir(&d).unwrap().flatten() {
                 let p = e.path();
@@ -647,10 +783,19 @@ Opponent
                     n += 1;
                     with_start += r.player.is_some() as usize;
                     with_camera += r.pre_race_camera.as_ref().is_some_and(|c| c.pick(1).is_some()) as usize;
+                    for a in &r.controlled_ambients {
+                        ambients[0] += 1;
+                        ambients[1] += a.wrecked as usize;
+                        ambients[2] += a.parked as usize;
+                        ambients[3] += a.on_fire as usize;
+                        ambients[4] += a.stays_still() as usize;
+                    }
                 }
             }
         }
         assert_eq!(n, 925);
+        // All, Wrecked, Parked, OnFire, staying still (FUN_00230268).
+        assert_eq!(ambients, [16660, 60, 3315, 4, 4761]);
         assert!(with_camera >= 261, "{with_camera}");
         assert!(with_start > 900, "{with_start}");
     }

@@ -563,7 +563,7 @@ as they appear; their meaning is with the race logic (X-12) unless a key names t
 |---|---|---|
 | `numHelicopters` (0) | FUN_003D6D18 | unused by the shipped races |
 | `numBangers n` (109) | FUN_003D6240 | n lines `<prop model> x y z dx dy dz f f "s" "s" "s" "s"` (race props, e.g. autocross cones `a_prop_autox_…`) |
-| `numControlledAmbients n` (239) | FUN_003D65D8 | `ControlledAmbient { PosDir p d  Properties <va vehicle> i i i i f f i MotionPathType <StartToEndPath>  NumAmbientPathNode m  m × (x y z dx dy dz f) }` |
+| `numControlledAmbients n` (239) | FUN_003D65D8 | `ControlledAmbient { PosDir p d  Properties <va vehicle> i i i i f f i MotionPathType <StartToEndPath>  NumAmbientPathNode m  m × (x y z dx dy dz f) }`: see "Controlled ambients" |
 | `numControlledTrains n` (101) | FUN_003D6970 | `ControlledTrain { PosDir p d  Properties <speed> }` |
 | `NumTriggers n` (280) | inline | `Trigger { Line x0 y0 z0 x1 y1 z1 i  TriggerBy { PlayerTriggered i OpponentTriggered i ResetProp i }  Randomness f MinTriggered i MaxTriggered i  NumTriggerEvent k  k × Event i i i f i i  LapsActive { from to } }` |
 | `NumTimerTriggers n` (245) | inline | as `Trigger` with `Timer t` in place of `Line` / `TriggerBy` |
@@ -582,6 +582,37 @@ as they appear; their meaning is with the race logic (X-12) unless a key names t
 
 What the road numbers in `AmbientRoads` / `ClosedRoads` index (road-graph roads, roadgraph.md, are the likely
 target) is not traced; the descriptions in brackets above come from the key names, not from traced code.
+
+## Controlled ambients (`numControlledAmbients`, traced 2026-12-07)
+
+FUN_003D65D8 reads n records into race +0x720 (0xB8 bytes each, count +0x724, vtable 0x62FCC8, constructor
+FUN_003D02C8); in a network session (DAT_00619B10 +0x108, FUN_004B7218) it skips the blocks. A record
+(FUN_003D04F0): `ControlledAmbient {`, `PosDir` position (+0x00) and direction (+0x0C), then `Properties`
+(FUN_003D06B8):
+
+| Token | Record | Use |
+|---|---|---|
+| `<va vehicle>` | +0x18 (100 bytes) | the traffic model; with the next two integers (> 0) registered by FUN_0021B1C8 |
+| integer 3 (> 0) | +0x7C (default 1) | the car stays where it is (FUN_00230268, with the flags below) |
+| integer 4 (> 0) | +0x7D (default 1) | the slot waits in state 2 until started (FUN_002304C8) |
+| float, float | +0x88, +0x8C | e.g. 20, 8.5 / 0 |
+| integer 5 (> 0) | +0x7E (default 1) | |
+| `MotionPathType` + `LoopPath` / `ToAndFroPath` / `StartToEndPath` | +0xB0 = 1 / 2 / 0 (FUN_003D0F38) | |
+| `Wrecked`, `Parked`, `OnFire`, `pedAvoidance` | +0x81, +0x82, +0x83, +0x84 | optional words |
+
+then `NumAmbientPathNode m` (FUN_003D0868), optionally `HasPathHeightOffset`, and m lines `x y z dx dy dz f`
+(+0xA0 positions, +0xA8 directions, +0x98 the floats; `HeightOffset h` per line into +0x90 with the key). With one
+node, `PosDir` replaces it. The shipped races hold 16,660 records (all `StartToEndPath`, none with height offsets):
+3,315 `Parked`, 60 `Wrecked`, 4 `OnFire`; 4,761 stay still.
+
+The race start hands them to the traffic manager (FUN_0021A678, from 0x3D36A8 / 0x3E5AB8 / 0x3E5B08): each gets a
+0x30-byte slot (+0x00 the traffic car, +0x04 the record, +0x08 the state) and a pooled car (FUN_00219A38: model by
+name, FUN_00224230, car +0xB4 = the slot, +0xD0 = 1). The slot reset FUN_00230440 places the car (FUN_00223F08 from
+the record), enters state 1 and, for `Wrecked`, disables it (FUN_0022A838: speed +0xEC = 0, +0x157 = 127, so
+FUN_00226BD0 turns its hazards on). The state machine FUN_00230330: 1 → 2 (wait, +0x7D) or 3; 3 → 4 (two or more
+nodes) or 6; 6 → 9 when the car stays still (FUN_00230268: +0x7C, `Wrecked`, `Parked` or `OnFire`), else car +0xD0
+= 0 and 7 (drive); 7 → 8 (FUN_00230570). Read by `mc3_assets::race::ControlledAmbient`; the engine does not spawn
+them yet (AI-02).
 
 ## Race props ("bangers") in `.rac`
 
