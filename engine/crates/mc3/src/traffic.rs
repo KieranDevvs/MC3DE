@@ -97,7 +97,7 @@ pub struct TrafficModel {
     scripted: Vec<usize>,
 }
 
-/// A race's controlled ambient that stays where it is (race.md "Controlled ambients"; slot state 9): a car of the
+/// A race's controlled ambient (race.md "Controlled ambients"), standing at its slot reset's pose: a car of the
 /// manager's second array (FUN_00219A38), ticked by the same scheduler with its own cursors (FUN_0021C240's second
 /// call: manager +0x94 / +0x98).
 #[derive(Clone, Debug)]
@@ -236,7 +236,7 @@ pub struct CityTraffic {
     lane_cursor: usize,
     lane_changes: usize,
     city: String,
-    /// The race's standing controlled ambients and the scheduler's cursors for them.
+    /// The race's controlled ambients and the scheduler's cursors for them.
     scripted: Vec<Scripted>,
     scripted_cursors: [usize; 2],
 }
@@ -365,17 +365,18 @@ impl CityTraffic {
         }
     }
 
-    /// Adds a race's controlled ambients (FUN_0021A678 at the race start). Only those that stay where they are
-    /// (FUN_00230268: `Parked`, `Wrecked`, `OnFire` or the hold flag; slot state 9) are placed, at the slot reset's
-    /// pose (FUN_00230440 → FUN_00223F08: the record's point and direction, the car at point − direction · pool
-    /// +0x298, FUN_00224418); the driving ones (state 7) wait on the scripted path driver (GU-72). Call before the
-    /// models are uploaded: each car adds one copy of its model's instances.
+    /// Adds a race's controlled ambients (FUN_0021A678 at the race start): every record's car is placed by its slot
+    /// reset (FUN_00230440 → FUN_00223F08: the record's point and direction, the car at point − direction · pool
+    /// +0x298, FUN_00224418). A car stands there until its slot starts it on its path (+0xB8 = 0: its first tick,
+    /// FUN_00226C80 → FUN_002258F0, zeroes its speed and FUN_002261F0 does not move it); the start (slot states
+    /// 2 → 3 → 4 → 5 on a race trigger or at once) and the path / road driving are not ported (GU-72), so every
+    /// car stands. Call before the models are uploaded: each car adds one copy of its model's instances.
     pub fn add_scripted(&mut self, assets: &Path, data: &Path, ambients: &[mc3_assets::race::ControlledAmbient]) -> anyhow::Result<()> {
         let packed = mc3_assets::overlay::read(assets.join("resources").join("city").join(format!("{}_traffic.pck", self.city)))
             .ok()
             .and_then(|b| mc3_assets::traffic::packed_pools(&b).ok())
             .unwrap_or_default();
-        for a in ambients.iter().filter(|a| a.stays_still()) {
+        for a in ambients {
             let pool = match self.models.iter().position(|m| m.name.eq_ignore_ascii_case(&a.vehicle)) {
                 Some(p) => p,
                 None => {
@@ -393,14 +394,18 @@ impl CityTraffic {
             m.scene.instances.extend(copy);
             self.scripted.push(Scripted { car, wrecked: a.wrecked, parked: a.parked });
         }
-        log::info!("race: {} standing controlled ambients of {}", self.scripted.len(), ambients.len());
+        if !ambients.is_empty() {
+            log::info!("race: {} controlled ambients placed", self.scripted.len());
+        }
         Ok(())
     }
 
     /// FUN_0022EBA0 over the scripted array: level 0–1 cars every frame, level 2 and levels 3–4 in round-robin groups
-    /// of at most n and n / 2 cars. A standing car's tick (FUN_0022E8F0 → FUN_00226EE0, speed below 0.1) keeps bit 0
-    /// of +0x152 and, when wrecked and its level is below 4, sets bits 1 and 2 and toggles bit 0 each time the blink
-    /// counter +0x153, advanced by (int)(dt · 750), wraps (FUN_00226BD0); then the level is re-measured (FUN_00224358).
+    /// of at most n and n / 2 cars. A standing car's tick (FUN_0022E8F0 → FUN_00226EE0, speed below 0.1; the first
+    /// tick's FUN_00226C80 does the same) acts only while its level is below 4: +0x152 keeps bit 0 (FUN_00227E70 is
+    /// empty, so no brake lights) and, when wrecked, bits 1 and 2 are set and bit 0 toggles each time the blink
+    /// counter +0x153, advanced by (int)(dt · 750), wraps (FUN_00226BD0); then the level is re-measured
+    /// (FUN_00224358).
     fn update_scripted(&mut self, view: Vec3) {
         let n = self.scripted.len();
         if n == 0 {
@@ -410,7 +415,9 @@ impl CityTraffic {
         let tick = |s: &mut Scripted| {
             let dt = (clock - s.car.last).max(STEP);
             s.car.last = clock;
-            s.car.signal &= 1;
+            if s.car.level < 4 {
+                s.car.signal &= 1;
+            }
             if s.wrecked && s.car.level < 4 {
                 s.car.signal |= 6;
                 let k = s.car.blink as i32 + (dt * 750.0) as i32;

@@ -616,9 +616,12 @@ nodes) or 6; 6 → 9 when the car stays still (FUN_00230268: +0x7C, `Wrecked`, `
 The scripted cars live in the manager's second car array and are ticked by the traffic scheduler FUN_0022EBA0 like
 the pooled ones (FUN_0021C240's second call, cursors manager +0x94 / +0x98): levels 0–1 every frame, level 2 and
 levels 3–4 in round-robin groups. A standing wrecked car's tick (FUN_0022E8F0 → FUN_00226EE0) runs the hazards
-FUN_00226BD0 while its level is below 4. The engine places the standing records (`CityTraffic::add_scripted`, GU-72):
-the car at the record's point − direction · pool +0x298 (FUN_00224418), drawn with its pool's model (a model that is
-not one of the variant's pools is loaded for it), with hazards for `Wrecked` and no tail lights for `Parked`.
+FUN_00226BD0 while its level is below 4. A car whose slot has not started it (+0xB8 = 0, set
+by the reset FUN_002306D8) stands: its first tick (FUN_00226C80 with +0xD0 = 1 → FUN_002258F0) zeroes the placement's
+speed (DAT_006B9EBC × 4) and FUN_002261F0 moves nothing; later ticks take FUN_00226EE0 (stopped). The engine places
+every record (`CityTraffic::add_scripted`, GU-72): the car at the record's point − direction · pool +0x298
+(FUN_00224418), drawn with its pool's model (a model that is not one of the variant's pools is loaded for it), with
+hazards for `Wrecked` and no tail lights for `Parked`; starting them (at once or on a race trigger) is not ported.
 
 ## Race props ("bangers") in `.rac`
 

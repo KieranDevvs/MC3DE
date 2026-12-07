@@ -747,12 +747,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       binds GAS / BRAKE / HANDBRAKE to bits 1 / 2 / 4 of the mouse button word 0x70F440 (DVC 3). The PS2 executable
       never writes the mouse block, but its control-name table at 0x66B3AC names them: `mouseLeft` kind 3 code 1,
       `mouseRight` 3 / 2, `mouseMiddle` 3 / 4 (controls.md 4.2), the order the engine uses.
-- [ ] GU-72 Race controlled ambients (`traffic.rs` `add_scripted`, AI-02): only the records that stay where they
-      are (FUN_00230268: `Parked`, `Wrecked`, `OnFire` or the hold flag; 4,761 of 16,660) are placed, drawn static at
-      the slot reset's pose with their lamps (wrecked: hazards; parked: no tail lights). Not ported: the driving
-      records' slot states 2 / 3 / 4 / 5 / 7 / 8 (path following FUN_00230610, start FUN_002304C8, FUN_00226AA8),
-      the standing car's full tick FUN_0022E8F0 (the placement's speed DAT_006B9EBC × 4 and the driving update
-      FUN_00226C80 for a non-wrecked car, the +0xBE stop flag), `OnFire`'s effect and FUN_0021B1C8's registration flags.
+- [ ] GU-72 Race controlled ambients (`traffic.rs` `add_scripted`, AI-02): every record's car is placed at its slot
+      reset's pose and stands (exact for the 4,761 that stay still, FUN_00230268, and for every car until its slot
+      starts it: +0xB8 = 0 zeroes the speed, FUN_002258F0, and FUN_002261F0 does not move it; traced 2026-12-07),
+      with its lamps (wrecked: hazards below level 4; parked: no tail lights; no brake lights, FUN_00227E70 is empty).
+      Not ported: starting the moving ones (208 at once, slot states 3 → 4 → 5 / 6 → 7; 11,691 on a race trigger,
+      state 2 → FUN_002304C8, `NumTriggers` events), the path drive (FUN_00226AA8, FUN_002261F0 along FUN_0022A590
+      cubics at the node speeds, FUN_00230610) and the hand-over to the road traffic (state 7, FUN_002305A0 /
+      FUN_002243A8), `OnFire`'s effect and FUN_0021B1C8's registration flags.
 - [ ] GU-71 Pad vibration timing (`rumble.rs`, I-04): the object's update (vt+0x2C, FUN_005A10F0) has no direct
       call site in the executable (it is reached through a virtual call not found statically), so the port runs it
       once per 60 Hz physics step while driving, after the car's events; the PS2 calls it once per game frame at an
