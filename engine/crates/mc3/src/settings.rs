@@ -55,6 +55,10 @@ pub struct Settings {
     /// option does (FUN_00527DE0 only changes the 3D aspect; the HUD keeps its frame coordinates, and only
     /// FUN_0028B7D0 divides an icon width by the aspect factor DAT_0061C318). PC-01.
     pub hud_aspect: String,
+    /// The game's language (DAT_00619AF8, its options +0x560): "en", "es", "fr", "de" or "it", the codes of the
+    /// table 0x616070 (FUN_002BDCB8) for slots 0..4. It picks the string tables, the movies' `lang` and the
+    /// localised images. L-01.
+    pub language: String,
 }
 
 impl Default for Settings {
@@ -77,6 +81,7 @@ impl Default for Settings {
             steering_sensitivity: 0,
             key_bindings: Default::default(),
             hud_aspect: "4:3".into(),
+            language: "en".into(),
         }
     }
 }
@@ -138,6 +143,22 @@ impl Settings {
     }
 
     /// The MSAA sample count to use: 4 for any value above 1, else 1.
+    /// The language code, checked against the PAL game's five text languages (slots 0..4 of 0x616070; `pt` reads
+    /// the Japanese block and Japanese has no font on the PAL disc, L-02); anything else is English.
+    pub fn lang(&self) -> &'static str {
+        match self.language.to_ascii_lowercase().as_str() {
+            "es" => "es",
+            "fr" => "fr",
+            "de" => "de",
+            "it" => "it",
+            "en" => "en",
+            other => {
+                log::warn!("settings: language {other:?} is not one of en, es, fr, de, it; using en");
+                "en"
+            }
+        }
+    }
+
     pub fn msaa_samples(&self) -> u32 {
         if self.msaa > 1 { 4 } else { 1 }
     }

@@ -17,10 +17,12 @@ pub struct Strings {
 }
 
 impl Strings {
-    pub fn load(dir: &Path) -> Strings {
+    /// The tables of language `lang` (`en`, `es`, `fr`, `de`, `it`): the game loads only its language's slot, so a
+    /// missing id shows the id itself, as FUN_002BE4C0's stand-in does.
+    pub fn load(dir: &Path, lang: &str) -> Strings {
         let mut map = HashMap::new();
         for table in ["mcstrings01_pal", "mcstrings02_pal", "mcstrings04_pal", "mcstrings08_pal", "mcstrings01", "mcstrings02", "mcstrings04", "mcstrings08"] {
-            let path = dir.join(format!("{table}.en.json"));
+            let path = dir.join(format!("{table}.{lang}.json"));
             let Ok(bytes) = std::fs::read(&path) else { continue };
             let Ok(serde_json::Value::Object(o)) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
                 log::warn!("strings: {} is not a JSON object", path.display());

@@ -240,6 +240,7 @@ fn parse_args() -> Result<Args> {
             "--render-scale" => out.settings.render_scale = value()?.parse()?,
             "--fxaa" => out.settings.fxaa = true,
             "--hud-aspect" => out.settings.hud_aspect = value()?,
+            "--language" => out.settings.language = value()?,
             "--overlay" => out.overlay = true,
             "--bench" => out.bench = value()?.parse()?,
             "--movie" => out.movies.extend(value()?.split(',').map(|m| m.trim().to_string()).filter(|m| !m.is_empty())),
@@ -934,7 +935,7 @@ impl Game {
         if let Some(t) = &game.tune_dir {
             game.splash_anims = hud::load_splash_anims(std::path::Path::new(t));
         }
-        game.strings = strings::Strings::load(&game.scene_dir.join("strings"));
+        game.strings = strings::Strings::load(&game.scene_dir.join("strings"), args.settings.lang());
         if let Some(name) = &args.cutscene {
             let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
             let dir = tune_dir.parent().unwrap_or(tune_dir).join("cutscene").join(name);
@@ -3132,7 +3133,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     // --pause: the pause menu (G-09) opened on the shot's frame and stepped --flash-frames times at 60 Hz.
     let mut over = Vec::new();
     if args.pause {
-        let mut paused = Paused::new(&game).context("--pause needs the tune folder")?;
+        let mut paused = Paused::new(&game, args.settings.lang()).context("--pause needs the tune folder")?;
         let race_state = game.race.as_ref().map_or(0, |(_, c)| c.state as i32);
         for _ in 0..args.flash_frames {
             paused.step(1.0 / 60.0, race_state);
@@ -3221,7 +3222,7 @@ struct Gfx {
 fn load_hud(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, game: &Game, settings: &settings::Settings) -> Option<hud::Hud> {
     game.car.as_ref()?;
     let tune = std::path::PathBuf::from(game.tune_dir.as_deref()?);
-    let mut hud = hud::Hud::load(ui, device, queue, &tune, &game.scene_dir.join("hud"), &game.scene_dir.join("strings").join("fonts"));
+    let mut hud = hud::Hud::load(ui, device, queue, &tune, &game.scene_dir.join("hud"), &game.scene_dir.join("strings").join("fonts"), settings.lang());
     hud.stretch = settings.hud_aspect.eq_ignore_ascii_case("stretch");
     Some(hud)
 }
@@ -3420,7 +3421,7 @@ impl Loading {
             let mut p = mc3_assets::flash::FlashPack::parse(pack).and_then(flash::Player::new).map_err(|e| log::warn!("loading screen: {e:#}")).ok()?;
             p.set_global("showMenus", flash::Value::Int(1));
             p.set_global("system", flash::Value::Str("ps2".into()));
-            p.set_global("lang", flash::Value::Str("en".into()));
+            p.set_global("lang", flash::Value::Str(args.settings.lang().into()));
             Some(p)
         });
         let (tx, rx) = std::sync::mpsc::channel();
@@ -3436,7 +3437,7 @@ impl App {
     /// MenuPause's activation (FUN_00357858): the list from the race's state, the layout tunes, `pause.swf` with
     /// `highlightOff` 0.
     fn open_pause(&mut self) {
-        let Some(paused) = Paused::new(&self.game) else { return };
+        let Some(paused) = Paused::new(&self.game, self.args.settings.lang()) else { return };
         self.pause_closing = None;
         if self.pause_font.is_none() {
             if let Some(g) = &mut self.gfx {
@@ -3592,9 +3593,10 @@ impl App {
 impl Paused {
     /// MenuPause's activation (FUN_00357858): the list from the race's state, the layout tunes (`ui/ingame/en`),
     /// `pause.swf` with `highlightOff` 0. None without a tune folder.
-    fn new(game: &Game) -> Option<Paused> {
+    fn new(game: &Game, lang: &'static str) -> Option<Paused> {
         let tune = std::path::PathBuf::from(game.tune_dir.as_deref()?);
-        let ui = tune.join("ui").join("ingame").join("en");
+        // The language's folder (the pause screen's two files are the same in all five).
+        let ui = tune.join("ui").join("ingame").join(lang);
         let load = |name: &str| mc3_assets::tune::Tune::load(ui.join(name)).map_err(|e| log::warn!("pause: {e:#}")).unwrap_or_default();
         let style = pause::Style::from_tunes(&load("pausemenulist.ui"), &load("menupause.ui"));
         let (race_type, race_state, race_over) = match &game.race {
@@ -3611,7 +3613,7 @@ impl Paused {
             .map(|mut p| {
                 p.set_global("showMenus", flash::Value::Int(1));
                 p.set_global("system", flash::Value::Str("ps2".into()));
-                p.set_global("lang", flash::Value::Str("en".into()));
+                p.set_global("lang", flash::Value::Str(lang.into()));
                 p.set_global("highlightOff", flash::Value::Int(0));
                 p
             });

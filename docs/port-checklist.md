@@ -1889,7 +1889,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 17. Localisation (`L`)
 
-- [ ] L-01 English, French, German, Spanish, Italian text and UI
+- [x] L-01 English, French, German, Spanish, Italian text and UI: closed 2026-12-07. The `language` setting
+      (`--language`; en / es / fr / de / it, the game's slots 0..4 and the codes of 0x616070, strings.md) picks the
+      string tables (`<table>.<lang>.json`, only that slot, as the game loads it), the Flash `lang` global of the
+      loading and pause movies (0x1AC190: FUN_002BDCB8(DAT_00619AF8)), the `ui/ingame/<lang>` tunes and the HUD's
+      `msg_go_<lang>` splash (FUN_00295830). Checked headless with `--language de --pause` (heading "SPIEL
+      PAUSIERT", the German items). Screens not ported yet take the same tables when they come (U-03 …); the
+      localised legal screens and subtitles are L-03; the `reward01_<lang>` packs U-07.
 - [x] L-02 Japanese (fonts, text) if present on the PAL disc: not present. The string tables carry a Japanese block
       (language 6; strings.md), but the game draws it only from `fontsj` (0x4B7278), which the PAL disc does not
       contain, and the `fonts/*.fonttex` glyph sets stop at U+3007 (strings.md "Japanese text", F-95), so the PAL build

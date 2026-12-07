@@ -34,6 +34,11 @@ set. FUN_002BE100 unloads; FUN_002BE4C0(table, id) looks an id up: every set loa
 id itself. The order across sets cannot matter for the shipped tables: of the 8,993 English (`_pal`) ids, 1,365 are
 in more than one of sets 01 / 02 / 04 / 08 and every such id has the same text in each (2026-12-06).
 
+The language codes are the table 0x616070 (FUN_002BDCB8(slot)): `en`, `es`, `fr`, `de`, `it`, `pt`, `jp`, `ch`,
+`ko`, `no`; the front end sets the Flash `_global.lang` to the code of DAT_00619AF8 (0x1AC190), and the HUD's GO
+splash loads `msg_go_<code>` for slots other than 0. `hud_messageon_<lang>`, `navsys_title0N_<lang>` and
+`navtitle*_<lang>.txt` are on the disc but no name in the executable refers to them.
+
 ## Other text files
 
 - `tune/navtitle{ps2,xbx}[_<lang>].txt`: a UI layout (not strings): `image_list n` image names, then a tree of

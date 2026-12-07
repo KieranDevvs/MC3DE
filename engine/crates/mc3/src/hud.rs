@@ -1398,11 +1398,13 @@ struct Splashes {
 }
 
 impl Splashes {
-    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, fonts_dir: &Path) -> Splashes {
+    fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, fonts_dir: &Path, lang: &str) -> Splashes {
         let anims = load_splash_anims(tune_dir);
         let images = SPLASH_IMAGES
             .iter()
             .map(|(tex, _)| {
+                // FUN_00295830: `msg_go_<lang>` for the languages other than English.
+                let tex = if *tex == "msg_go" && lang != "en" { format!("{tex}_{lang}") } else { tex.to_string() };
                 let img = image::open(hud_dir.join(format!("{tex}.png"))).map_err(|e| log::warn!("splash {tex}: {e}")).ok()?.to_rgba8();
                 let (w, h) = img.dimensions();
                 Some(SplashImage { texture: ui.add_texture(device, queue, w, h, &img), size: (w as f32, h as f32) })
@@ -2021,9 +2023,9 @@ pub fn frame_rect(width: f32, height: f32, stretch: bool) -> (f32, f32, f32, f32
 
 impl Hud {
     /// `tune_dir`: the extracted tune folder; `hud_dir`: the exported HUD textures (`mc3de hud`).
-    pub fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, fonts_dir: &Path) -> Hud {
+    pub fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, tune_dir: &Path, hud_dir: &Path, fonts_dir: &Path, lang: &str) -> Hud {
         let mirror = Mirror::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("mirror: {e:#}")).ok();
-        let splashes = Splashes::load(ui, device, queue, tune_dir, hud_dir, fonts_dir);
+        let splashes = Splashes::load(ui, device, queue, tune_dir, hud_dir, fonts_dir, lang);
         let race_text = RaceText::load(ui, device, queue, tune_dir, fonts_dir).map_err(|e| log::warn!("race text: {e:#}")).ok();
         let mut load = |k: &GaugeKeys| Gauge::load(ui, device, queue, tune_dir, hud_dir, k).map_err(|e| log::warn!("{}: {e:#}", k.anchor)).ok();
         let tachometer = load(&TACHOMETER);
