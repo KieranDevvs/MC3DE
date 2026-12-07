@@ -831,5 +831,12 @@ root), which holds the library's types; the engine places the meshes of the libr
 (`prop::library_instance`, the city scene's `#prop<class>.<index>@` nodes) through the race matrix (in the
 midnight-clear libraries the Detroit trailers are class 5, the San Diego fire class 2, its cone class 9, the
 barriers and sawhorses class 10). Their light records also go into the
-light grid (FUN_00259608, linked at the head of the cell; `LightGrid::add`). Not yet: the props' physics.
+light grid (FUN_00259608, linked at the head of the cell; `LightGrid::add`). **Bodies.** vt+0x38 (FUN_0038D588) first calls vt+0x5C, the
+level entry: the kinds 5 / 6 (most layout props, barriers, arches, ramps, trailers; vtables 0x62D4C0 / 0x62D3E0) have
+FUN_00390A08 (level vt+0x84: a static object, as the library's class 19), and 9 / 10 (cones, sawhorses) FUN_00388230
+(level vt+0x88(obj, 0, 0xF): inactive), which vt+0x50 FUN_00388318 then sets up as the library's are. Kinds 5 / 6's
+vt+0x50 is FUN_0038D608 alone. The bodies use the type's archetype (type +0xBC, as the library's): the tool writes
+`props/<pack>_physics.json` per race prop pack (`mc3de racepropphysics`, `PropPhysics.ReadPack`), and the engine makes
+one body per banger (`Game::load_race_props`, `Props::from_json`; kinds 5 / 6 never activate). Not ported: the
+kind 13 R* logos (`a_prop_race_rstar`, class 13 FUN_00397C10), and the class 5 / 6 contact effects (FUN_003911F0).
 

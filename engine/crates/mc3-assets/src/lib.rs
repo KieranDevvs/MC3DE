@@ -241,6 +241,28 @@ impl Scene {
         Scene { meshes, materials, textures: textures.iter().map(|&t| self.textures[t].clone()).collect(), instances, ..Default::default() }
     }
 
+    /// Adds `other`'s meshes, materials, textures and instances, re-indexed past this scene's.
+    pub fn append(&mut self, other: Scene) {
+        let (m, mt, t) = (self.meshes.len(), self.materials.len(), self.textures.len());
+        self.textures.extend(other.textures);
+        self.materials.extend(other.materials.into_iter().map(|mut mat| {
+            mat.base = mat.base.map(|i| i + t);
+            mat.layer = match mat.layer {
+                Layer::Window { texture, tint } => Layer::Window { texture: texture + t, tint },
+                Layer::Detail { texture, scale } => Layer::Detail { texture: texture + t, scale },
+                Layer::Specular { texture, tint } => Layer::Specular { texture: texture + t, tint },
+                Layer::CarPaint { paint, vinyl, params } => Layer::CarPaint { paint: paint.map(|i| i + t), vinyl: vinyl.map(|i| i + t), params },
+                other => other,
+            };
+            mat
+        }));
+        self.meshes.extend(other.meshes.into_iter().map(|mut mesh| {
+            mesh.primitives.iter_mut().for_each(|p| p.material += mt);
+            mesh
+        }));
+        self.instances.extend(other.instances.into_iter().map(|i| Instance { mesh: i.mesh + m, ..i }));
+    }
+
     pub fn load(path: impl AsRef<Path>) -> Result<Scene> {
         let path = path.as_ref();
         let (doc, buffers, images) =

@@ -86,6 +86,10 @@ struct BodyDef {
     class: u32,
     index: u32,
     matrix: [f32; 16],
+    /// Registered with the level as a static object (vt+0x5C FUN_00390A08, the prop classes 5 / 6 / 19 / 20):
+    /// never activated.
+    #[serde(default)]
+    stays: bool,
 }
 
 struct Body {
@@ -224,6 +228,17 @@ impl Props {
     pub fn load(path: &Path, world: &mut World, city: &Scene) -> Result<Props> {
         let file: File = serde_json::from_slice(&mc3_assets::overlay::read(path).with_context(|| path.display().to_string())?)
             .with_context(|| format!("parsing {}", path.display()))?;
+        let props = Self::from_file(file, world, city);
+        log::info!("{}: {} prop bodies ({} drawn)", path.display(), props.bodies.len(), props.bodies.iter().filter(|b| !b.instances.is_empty()).count());
+        Ok(props)
+    }
+
+    /// The same from a JSON value of the file's layout (`{ archetypes, bodies }`; the race props', built by the game).
+    pub fn from_json(value: serde_json::Value, world: &mut World, scene: &Scene) -> Result<Props> {
+        Ok(Self::from_file(serde_json::from_value(value)?, world, scene))
+    }
+
+    fn from_file(file: File, world: &mut World, city: &Scene) -> Props {
         let mut by_key: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
         for (i, inst) in city.instances.iter().enumerate() {
             let Some(rest) = inst.name.split("#prop").nth(1) else { continue };
@@ -269,18 +284,21 @@ impl Props {
                 placement_inv: placement.inverse(),
                 instances: by_key.remove(&(b.class, b.index)).unwrap_or_default(),
                 moved: false,
-                // Class 19 (the animated garage doors) registers with the level as a static object (vt+0x5C
+                // Classes 5 / 19 (the animated garage doors) / 20 register with the level as static objects (vt+0x5C
                 // FUN_00390A08 → level vt+0x84 FUN_004E3918, state 0), which FUN_004EB558 never activates.
-                stays: arch.fixed || b.class == 19,
+                stays: arch.fixed || matches!(b.class, 5 | 19 | 20) || b.stays,
                 threshold: arch.activation * arch.mass.max(0.0).sqrt(),
             });
         }
-        log::info!("{}: {} prop bodies ({} drawn)", path.display(), bodies.len(), bodies.iter().filter(|b| !b.instances.is_empty()).count());
-        Ok(Props { bodies, rest: city.instances.iter().map(|i| i.transform).collect() })
+        Props { bodies, rest: city.instances.iter().map(|i| i.transform).collect() }
     }
 
     /// Removes the bodies (and their colliders) from `world`.
     /// Whether `h` is one of the prop bodies (object type 4 for the contact callbacks).
+    pub fn len(&self) -> usize {
+        self.bodies.len()
+    }
+
     pub fn contains(&self, h: RigidBodyHandle) -> bool {
         self.bodies.iter().any(|b| b.handle == h)
     }
@@ -480,5 +498,23 @@ mod tests {
         let moved = props.update(&mut world).expect("the hit prop moves");
         assert!(moved[0].w_axis.x > 10.5, "instance followed the body: {:?}", moved[0].w_axis);
         props.remove(&mut world);
+    }
+
+    #[test]
+    fn a_static_race_prop_never_activates() {
+        let mut world = World::flat();
+        let json = serde_json::json!({"archetypes":[{"name":"a_prop_race_barrier_01x","kind":1,"mass":50,"inertia":[18.7,4.08,18.7],
+            "shapes":[{"type":1,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0.5,0,1],"radius":0.35,"length":0.3}]}],
+            "bodies":[{"archetype":0,"class":u32::MAX,"index":3,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,10,0,0,1],"stays":true}]});
+        let mut props = Props::from_json(json, &mut world, &Scene::default()).unwrap();
+        assert_eq!(props.len(), 1);
+        let ball = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(Vec3::new(8.0, 0.5, 0.0)).linvel(Vec3::new(10.0, 0.0, 0.0)));
+        world.physics.insert_collider(ColliderBuilder::ball(0.5).mass(1000.0), Some(ball));
+        for _ in 0..30 {
+            world.physics.step();
+            assert!(!props.activate(&mut world), "a kind 5 / 6 race prop is a static level object");
+        }
+        assert!(props.moved(&world).is_empty());
+        assert!(world.physics.bodies[ball].linvel().x < 5.0, "the ball is stopped by it");
     }
 }

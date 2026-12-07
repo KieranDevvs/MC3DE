@@ -2092,10 +2092,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         `props/<pack>.glb` exports), lit ones glow; the five names that are city library types (`d_prop_fwy_trailer_01x`, …) are placed from the
         library's first instance of the type (`prop::library_instance`; the export now also draws library classes 5 /
         11 / 15 / 20 / 24, whose matrices FUN_00392D48's vtables give); the library bodies now include classes 11 / 24
-        (their collision sub-object vtables 0x62C6A8 / 0x62C7B8 have 9 / 10 / 23's callbacks); open: the race props'
-        physics, and the bodies of classes 5 / 20 (19's callbacks: FUN_003911F0 instead of FUN_003889D0, driven by
-        the type +0x5C part object; how 19 itself differs from the ported bodies is not traced) and 15 (16's base)
-        (the race props' level entry vt+0x50 as inactive objects); their lights now go into the light grid
+        (their collision sub-object vtables 0x62C6A8 / 0x62C7B8 have 9 / 10 / 23's callbacks); the race props now have
+        bodies (kinds 5 / 6 static through vt+0x5C FUN_00390A08, 9 / 10 inactive through FUN_00388230; race.md "Race
+        props"); the library's classes 5 / 20 are static bodies like
+        19 (the same vt+0x5C FUN_00390A08); open: the class 5 / 6 / 19 / 20 contact effects (FUN_003911F0, driven
+        by the type +0x5C part object: sounds, particles, sub-part breaks FUN_00390AE8), the R* logos (kind 13),
+        and class 15's bodies (16's base); the race props' lights now go into the light grid
         (FUN_00259608 at the cell's head, `LightGrid::add`), so they light the cars' rig and paint;
       - the garage libraries (`_garage_props`: they load with `:props` (Atlanta: 12 class-1 parts, the garage
         interior beside the garage door); drawing them belongs with the garage scene, C-01);

@@ -442,6 +442,14 @@ propPhysics.SetAction(r =>
     Console.WriteLine(WritePropPhysics(archive, r.GetValue(variantArg)!, output.FullName));
 });
 
+var racePropDir = new Argument<DirectoryInfo>("out") { Description = "Output directory (e.g. out/engine/props)." };
+var racePropPhysics = new Command("racepropphysics", "Export every race prop pack's physics archetypes as <pack>_physics.json (race.md \"Race props\").") { archiveArg, racePropDir };
+racePropPhysics.SetAction(r =>
+{
+    using var archive = GameArchive.Open(r.GetValue(archiveArg)!.FullName);
+    Console.WriteLine(WriteRacePropPhysics(archive, r.GetValue(racePropDir)!.FullName));
+});
+
 // mc3de world <ASSETS.DAT> <out>   every city x time x weather (+ collision) as engine glTF
 var worldOut = new Argument<DirectoryInfo>("out") { Description = "Output directory for the engine assets." };
 var forceOpt = new Option<bool>("--force") { Description = "Re-export everything, ignoring the up-to-date stamps." };
@@ -909,6 +917,9 @@ setup.SetAction(r =>
     int propFailures = 0;
     foreach (var pack in propPacks)
         if (Gltf($"{pack}:prop", Path.Combine(outDir.FullName, "props", Path.GetFileNameWithoutExtension(pack).ToLowerInvariant() + ".glb")) != 0) propFailures++;
+    // Their physics archetypes (props/<pack>_physics.json, no bodies): the engine makes a body per banger.
+    using (var assets = GameArchive.Open(assetsDat))
+        Console.WriteLine(WriteRacePropPhysics(assets, Path.Combine(outDir.FullName, "props")));
     if (propFailures > 0) Console.WriteLine($"{propFailures} of {propPacks.Count} prop packs exported nothing (no mesh)");
     // The HUD's 3D arrows (hud.md "3D arrow", FUN_0029C040): the Middle and Classic models.
     foreach (var m in new[] { "hud_arrow_04x_h", "hud_arrow_classic_04x_h" })
@@ -991,7 +1002,7 @@ play.SetAction(r =>
     return p.ExitCode;
 });
 
-var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, collision, propPhysics, world, audio, strings, setup, inventory, hud, screens, movies, play };
+var root = new RootCommand("MC3DE tools for Midnight Club 3: DUB Edition Remix data.") { list, extract, textures, models, car, ppf, flash, slots, streams, banks, citytex, gltf, collision, propPhysics, racePropPhysics, world, audio, strings, setup, inventory, hud, screens, movies, play };
 rootRef = root;
 return root.Parse(args).Invoke();
 
@@ -1004,11 +1015,35 @@ static string WritePropPhysics(IGameArchive archive, string variant, string outP
     string path = $"resources/prop/{variant}_props.pck";
     var entry = archive.Entries.FirstOrDefault(e => e.Name.Equals(path, StringComparison.OrdinalIgnoreCase));
     if (entry is null) return $"{variant}: no prop library";
+    var (archetypes, bodies) = MC3DE.Formats.Physics.PropPhysics.ReadLibrary(archive.Read(entry));
+    File.WriteAllText(outPath, PropPhysicsJson(archive, archetypes, bodies));
+    return $"{variant}: {archetypes.Count} archetypes, {bodies.Count} bodies -> {outPath}";
+}
+
+// Every race prop pack's archetypes (PropPhysics.ReadPack) as <dir>/<pack lowercase>_physics.json.
+static string WriteRacePropPhysics(IGameArchive archive, string dir)
+{
+    Directory.CreateDirectory(dir);
+    int packs = 0, archetypes = 0;
+    foreach (var e in archive.Entries.Where(n => n.Name.StartsWith("resources/prop/", StringComparison.OrdinalIgnoreCase) && n.Name.EndsWith(".pck", StringComparison.OrdinalIgnoreCase) && !n.Name.EndsWith("_props.pck", StringComparison.OrdinalIgnoreCase))
+        .DistinctBy(e => e.Name.ToLowerInvariant()))
+    {
+        var list = MC3DE.Formats.Physics.PropPhysics.ReadPack(archive.Read(e));
+        File.WriteAllText(Path.Combine(dir, Path.GetFileNameWithoutExtension(e.Name).ToLowerInvariant() + "_physics.json"), PropPhysicsJson(archive, list, []));
+        packs++;
+        archetypes += list.Count;
+    }
+    return $"{packs} race prop packs, {archetypes} archetypes -> {dir}";
+}
+
+// The prop physics JSON: { archetypes: [...], bodies: [...] } (see WritePropPhysics); a race prop pack's file has no
+// bodies, its archetypes named as their types.
+static string PropPhysicsJson(IGameArchive archive, IReadOnlyList<MC3DE.Formats.Physics.PropArchetype> archetypes, IReadOnlyList<MC3DE.Formats.Physics.PropBody> bodies)
+{
     var list = archive.Entries.FirstOrDefault(e => e.Name.Equals("physicslib/physicslist.txt", StringComparison.OrdinalIgnoreCase));
     string[] names = list is null ? [] : System.Text.Encoding.ASCII.GetString(archive.Read(list))
         .Split((char)10).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
     string? Surface(uint? id) => id is uint i && i < names.Length ? names[i] : null;
-    var (archetypes, bodies) = MC3DE.Formats.Physics.PropPhysics.ReadLibrary(archive.Read(entry));
     static System.Text.Json.Nodes.JsonArray M(System.Numerics.Matrix4x4 m) => new(
         m.M11, m.M12, m.M13, m.M14, m.M21, m.M22, m.M23, m.M24, m.M31, m.M32, m.M33, m.M34, m.M41, m.M42, m.M43, m.M44);
     var arch = new System.Text.Json.Nodes.JsonArray();
@@ -1037,8 +1072,7 @@ static string WritePropPhysics(IGameArchive archive, string variant, string outP
     }
     var body = new System.Text.Json.Nodes.JsonArray(bodies.Select(b => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
         { ["archetype"] = b.Archetype, ["class"] = b.Class, ["index"] = b.Index, ["matrix"] = M(b.World) }).ToArray());
-    File.WriteAllText(outPath, new System.Text.Json.Nodes.JsonObject { ["archetypes"] = arch, ["bodies"] = body }.ToJsonString());
-    return $"{variant}: {archetypes.Count} archetypes, {bodies.Count} bodies -> {outPath}";
+    return new System.Text.Json.Nodes.JsonObject { ["archetypes"] = arch, ["bodies"] = body }.ToJsonString();
 }
 
 // Collision glTF parts: one flat-shaded mesh per (bound, surface), named "<bnd>#type<T>#surface=<name>" with the

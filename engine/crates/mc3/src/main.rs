@@ -930,6 +930,10 @@ struct Game {
     /// The race's props (`numBangers`, W-04) and their models per pack (`<scene>/props/<stem>_<pack>.glb`), placed.
     race_bangers: Vec<mc3_assets::race::Banger>,
     banger_models: Vec<(Scene, Option<ModelId>)>,
+    /// The race props' bodies (`props::Props` JSON layout) for `load_race_props`, and the bodies once made: their
+    /// render instances are the banger model's `…#prop<u32::MAX>.<k>@…` parts.
+    race_body_json: Option<serde_json::Value>,
+    race_props: Option<props::Props>,
     /// The HUD's 3D arrow (hud.md "3D arrow"): its tune, model and the model's matrix this frame (None: not drawn).
     hud_arrow: Option<(hud::ArrowTune, Scene, Option<ModelId>)>,
     hud_arrow_matrix: Option<glam::Mat4>,
@@ -1104,6 +1108,8 @@ impl Game {
             marker_models: Vec::new(),
             race_bangers: Vec::new(),
             banger_models: Vec::new(),
+            race_body_json: None,
+            race_props: None,
             hud_arrow: None,
             hud_arrow_matrix: None,
             hud_paused: false,
@@ -1713,6 +1719,7 @@ impl Game {
             game.car = Some(car);
             game.use_chase = true;
             game.load_props();
+            game.load_race_props();
             log::info!("driving: spawn ({x:.0}, {ground:.1}, {z:.0})");
         }
         Ok(game)
@@ -1756,9 +1763,31 @@ impl Game {
     /// (the level entry vt+0x50 → FUN_00388318 → FUN_0038D608: FUN_0038D0A8, enabled) for its glows. Types only in
     /// the city library (`d_prop_fwy_trailer_01x`, …; found by name among the loaded types, FUN_00392928) take the
     /// meshes of the library's first instance of the type, moved to the banger's matrix. Lit ones add their light
-    /// records to the light grid (FUN_00259608). The props' physics are not ported yet (W-04).
+    /// records to the light grid (FUN_00259608). Their bodies (`load_race_props`): the type's archetype
+    /// (`props/<pack>_physics.json`, or the library's) at the banger's matrix.
     fn load_bangers(&mut self, assets: &std::path::Path, stem: &str) {
         self.banger_models.clear();
+        self.race_body_json = None;
+        // The bodies: kinds 5 / 6 enter the level static (vt+0x38 FUN_0038D588 → vt+0x5C FUN_00390A08 → level
+        // vt+0x84), kinds 9 / 10 inactive (FUN_00388230 → level vt+0x88, then vt+0x50 FUN_00388318), activating like
+        // the library's; other kinds (the R* logo 13) are not made here.
+        let mut archetypes: Vec<serde_json::Value> = Vec::new();
+        let mut bodies: Vec<serde_json::Value> = Vec::new();
+        let mut add_body = |archetypes: &mut Vec<serde_json::Value>, list: Option<&serde_json::Value>, name: &str, kind: u8, k: usize, rows: [glam::Vec3; 4]| {
+            if !matches!(kind, 5 | 6 | 9 | 10) {
+                return;
+            }
+            let Some(a) = list.and_then(|l| l.as_array()).and_then(|l| l.iter().find(|a| a["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name)))) else { return };
+            let index = archetypes.iter().position(|x| x["name"] == a["name"]).unwrap_or_else(|| {
+                archetypes.push(a.clone());
+                archetypes.len() - 1
+            });
+            let m = glam::Mat4::from_cols(rows[0].extend(0.0), rows[1].extend(0.0), rows[2].extend(0.0), rows[3].extend(1.0));
+            bodies.push(serde_json::json!({ "archetype": index, "class": u32::MAX, "index": k, "matrix": m.to_cols_array(), "stays": matches!(kind, 5 | 6) }));
+        };
+        let read_json = |path: std::path::PathBuf| -> Option<serde_json::Value> { serde_json::from_slice(&mc3_assets::overlay::read(path).ok()?).ok() };
+        let library_physics = read_json(self.scene_dir.join(format!("{stem}_props_physics.json")));
+        let race_name = |k: usize, name: &str| format!("race#prop{}.{k}@{name}", u32::MAX);
         let mut packs: Vec<(String, Vec<usize>)> = Vec::new();
         let split = !self.local_controls.is_empty();
         let mut rand = crate::sound::GameRand::shared();
@@ -1778,7 +1807,8 @@ impl Game {
                 let to = mat(rows) * mat(li.rows).inverse();
                 let key = format!("#prop{}.{}@", li.class, li.index);
                 let n = from_library.len();
-                from_library.extend(self.city.instances.iter().filter(|i| i.name.contains(&key)).map(|i| mc3_assets::Instance { transform: to * i.transform, ..i.clone() }));
+                from_library.extend(self.city.instances.iter().filter(|i| i.name.contains(&key)).map(|i| mc3_assets::Instance { transform: to * i.transform, name: race_name(k, &i.name), ..i.clone() }));
+                add_body(&mut archetypes, library_physics.as_ref().map(|j| &j["archetypes"]), &b.name, li.ty.kind, k, rows);
                 if n == from_library.len() {
                     log::warn!("race prop {}: library instance {key} has no mesh", b.name);
                 }
@@ -1798,8 +1828,9 @@ impl Game {
                 None => packs.push((pack, vec![k])),
             }
         }
+        let mut merged = Scene::default();
         if !from_library.is_empty() {
-            self.banger_models.push((self.city.subset(from_library), None));
+            merged.append(self.city.subset(from_library));
         }
         for (pack, list) in packs {
             let file = format!("{stem}_{pack}").to_ascii_lowercase();
@@ -1814,6 +1845,7 @@ impl Game {
                 .ok()
                 .and_then(|b| mc3_assets::prop::PropType::all(&b).map_err(|e| log::warn!("race props {file}: {e:#}")).ok())
                 .unwrap_or_default();
+            let physics = read_json(self.scene_dir.join("props").join(format!("{file}_physics.json")));
             let mut placed = scene.clone();
             placed.instances.clear();
             for k in list {
@@ -1825,7 +1857,10 @@ impl Game {
                 if parts.is_empty() {
                     log::warn!("race prop {}: no mesh in {file}", b.name);
                 }
-                placed.instances.extend(parts.into_iter().map(|i| mc3_assets::Instance { transform: m * i.transform, ..i.clone() }));
+                placed.instances.extend(parts.into_iter().map(|i| mc3_assets::Instance { transform: m * i.transform, name: race_name(k, &i.name), ..i.clone() }));
+                if let Some(t) = types.iter().find(|t| t.name.eq_ignore_ascii_case(&b.name)) {
+                    add_body(&mut archetypes, physics.as_ref().map(|j| &j["archetypes"]), &b.name, t.kind, k, rows);
+                }
                 if let Some(t) = types.iter().find(|t| t.name.eq_ignore_ascii_case(&b.name))
                     && !t.lights.is_empty()
                 {
@@ -1841,8 +1876,29 @@ impl Game {
                 }
             }
             if !placed.instances.is_empty() {
-                self.banger_models.push((placed, None));
+                merged.append(placed);
             }
+        }
+        if !merged.instances.is_empty() {
+            self.banger_models.push((merged, None));
+        }
+        if !bodies.is_empty() {
+            self.race_body_json = Some(serde_json::json!({ "archetypes": archetypes, "bodies": bodies }));
+        }
+    }
+
+    /// The race props' bodies in the current world (after `load_bangers` and the world).
+    fn load_race_props(&mut self) {
+        if let (Some(old), Some(world)) = (self.race_props.take(), &mut self.world) {
+            old.remove(world);
+        }
+        let (Some(json), Some(world), Some((scene, _))) = (self.race_body_json.clone(), &mut self.world, self.banger_models.first()) else { return };
+        match props::Props::from_json(json, world, scene) {
+            Ok(p) => {
+                log::info!("race props: {} bodies", p.len());
+                self.race_props = Some(p);
+            }
+            Err(e) => log::warn!("race prop bodies: {e:#}"),
         }
     }
 
@@ -2064,6 +2120,7 @@ impl Game {
         if city_changed && self.world.is_some() {
             // The bodies go with the old world.
             self.props = None;
+            self.race_props = None;
             let mut world = World::new(&Scene::load(self.scene_dir.join(format!("{city}_collision.glb")))?)?;
             let car_scene = Scene::load(self.car_path.as_deref().context("no car")?)?;
             let spot = spawn_point(&world, &self.city, self.tune_dir.as_deref(), city, car_scene.spawn_shift, 0, None, (0, 1))?;
@@ -2104,6 +2161,7 @@ impl Game {
         self.load_debris(city, time, weather);
         self.upload_bangers(renderer, device, queue);
         self.load_props();
+        self.load_race_props();
         log::info!("switched to {stem} ({:.1}s)", t.elapsed().as_secs_f32());
         Ok(())
     }
@@ -3375,7 +3433,8 @@ impl Game {
             };
             world.physics.step_with_events(&hooks, &());
             // A prop past its activation impulse turns dynamic and the step is solved again (FUN_004EACC0).
-            if self.props.as_mut().is_some_and(|p| p.activate(world)) {
+            let city_props = self.props.as_mut().is_some_and(|p| p.activate(world));
+            if self.race_props.as_mut().is_some_and(|p| p.activate(world)) | city_props {
                 before.restore(world);
                 hooks.ghosted.get_mut().unwrap().clear();
                 world.physics.step_with_events(&hooks, &());
@@ -3425,7 +3484,7 @@ impl Game {
                         }
                         log::info!("agro: pushed a body ({:.1} m/s)", p.velocity.length());
                     }
-                    let what = if self.props.as_ref().is_some_and(|p| p.contains(h)) {
+                    let what = if self.props.as_ref().is_some_and(|p| p.contains(h)) || self.race_props.as_ref().is_some_and(|p| p.contains(h)) {
                         ability::Strike::Prop
                     } else if self.opponents.iter().any(|o| o.car.chassis == h) {
                         ability::Strike::Opponent
@@ -3669,6 +3728,11 @@ impl Game {
         {
             renderer.set_instances(queue, id, &transforms);
         }
+        if let (Some(props), Some(world), Some((_, Some(id)))) = (&mut self.race_props, &mut self.world, self.banger_models.first())
+            && let Some(transforms) = props.update(world)
+        {
+            renderer.set_instances(queue, *id, &transforms);
+        }
         // The glow manager's queue for this frame (FUN_00251AA8 entries and far sprites).
         // mcGlow +0x1FC: one buffer per local player.
         let glow_players = self.local_controls.len() + 1;
@@ -3772,10 +3836,13 @@ impl Game {
         // The prop lights (FUN_0038C520 pass 0x200 → FUN_00259FA0 per light).
         if let Some((pg, par)) = &mut self.prop_glows {
             // FUN_0038CEF0: last frame's collected props follow their physics bodies.
-            let moved = match (&self.props, &self.world) {
+            let mut moved = match (&self.props, &self.world) {
                 (Some(p), Some(w)) => p.moved(w),
                 _ => Default::default(),
             };
+            if let (Some(p), Some(w)) = (&self.race_props, &self.world) {
+                moved.extend(p.moved(w));
+            }
             pg.follow(&moved, !self.local_controls.is_empty());
             let vp = proj * view;
             let occ = &self.occluder_view;

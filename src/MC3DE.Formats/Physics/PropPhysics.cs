@@ -136,6 +136,32 @@ public static class PropPhysics
         return null;
     }
 
+    /// <summary>
+    /// The archetypes of a race prop pack's types (a layout pack: u16 count = capacity at 0x84, 0x80 → an array of type
+    /// pointers; else a single-prop pack, 0x80 → the type), each named as its type. A `.rac` banger of that type is a
+    /// body at its matrix (race.md "Race props").
+    /// </summary>
+    public static IReadOnlyList<PropArchetype> ReadPack(byte[] data)
+    {
+        uint baseAddr = U32(data, 0);
+        int Reb(uint p) => (int)(p - baseAddr + 0x80);
+        ushort count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(0x84)), capacity = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(0x86));
+        var types = new List<int>();
+        if (count > 0 && count == capacity && count < 256)
+            for (int i = 0; i < count; i++) types.Add(Reb(U32(data, Reb(U32(data, 0x80)) + 4 * i)));
+        else types.Add(Reb(U32(data, 0x80)));
+        var list = new List<PropArchetype>();
+        foreach (int t in types)
+        {
+            if (t < 0x80 || t + 0xC0 > data.Length) continue;
+            int n = Reb(U32(data, t + 8));
+            if (n < 0x80 || n >= data.Length) continue;
+            string name = System.Text.Encoding.ASCII.GetString(data, n, Array.IndexOf(data, (byte)0, n) - n);
+            if (ReadArchetype(data, t, Reb, name) is { } a) list.Add(a);
+        }
+        return list;
+    }
+
     /// <summary>Every placed library instance whose prop type has an archetype, with the archetypes they use.</summary>
     public static (IReadOnlyList<PropArchetype> Archetypes, IReadOnlyList<PropBody> Bodies) ReadLibrary(byte[] data)
     {
@@ -164,9 +190,9 @@ public static class PropPhysics
                     byType[type] = index;
                 }
                 // Classes 11 / 24 share 9 / 10 / 23's contact callbacks (sub-object +0x20 vt entries 18 – 20 →
-                // FUN_003888C0 / FUN_003889D0 / FUN_00389FD0). Classes 5 / 20 share 19's (FUN_003911F0, the type +0x5C
-                // part object) and 15 is 16's base: not bodies yet (W-04).
-                if (k is not (1 or 2 or 16 or 9 or 10 or 11 or 19 or 23 or 24)) continue;
+                // FUN_003888C0 / FUN_003889D0 / FUN_00389FD0). Classes 5 / 20 share 19's level entry (vt+0x5C
+                // FUN_00390A08, static; the engine keeps them put). Class 15 (16's base) is not a body yet (W-04).
+                if (k is not (1 or 2 or 5 or 9 or 10 or 11 or 16 or 19 or 20 or 23 or 24)) continue;
                 if (index < 0 || InstanceWorld(data, e, k) is not { } world) continue;
                 bodies.Add(new PropBody(index, k, i, world));
             }
