@@ -4190,6 +4190,17 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, mirror_opti
             Some(((q.x, q.z), (z.x, z.z), o.cop))
         })
         .collect();
+    // FUN_0027E7A8 (after the racers; the location passes between draw nothing in a chosen race): every other local
+    // player in player order (FUN_0051A060), through FUN_0027F708(…, 0, 1, 0) in the racers' colour (+0x40) as the
+    // racers' icons. Its skip of the Stealth powerup (FUN_002DB4A0 = 4) and its team colours (FUN_004BE048 with
+    // session +0x24) need powerups / team modes (G-10), not ported.
+    for k in (0..game.local_controls.len() + 1).filter(|&k| k != player) {
+        let car = if k == 0 { game.car.as_ref() } else { game.opponents.iter().find(|o| o.local == Some(k)).map(|o| &o.car) };
+        if let Some(car) = car {
+            let m = car.pose(w);
+            input.opponents.push(((m.w_axis.x, m.w_axis.z), (m.z_axis.x, m.z_axis.z), false));
+        }
+    }
     input.checkpoints = own_progress.map(|p| hud::MapCheckpoints {
         race_type: p.race_type,
         positions: p.checkpoints.iter().map(|c| (c.position.x, c.position.z)).collect(),

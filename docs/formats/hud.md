@@ -269,7 +269,9 @@ stretched to the display.
     FUN_004A7008, update FUN_004A7B60 adds record +0x78). So in a chosen race of any other type the list is empty
     and these passes draw nothing; the icons belong with free roam / career (G-01, X-13).
   - Other local players FUN_0027E7A8: every player of DAT_0061B1E0 but this one (split-screen, U-06), through
-    FUN_0027F708 in the racer colour (+0x40), or by team (+0x70 / +0x80) when FUN_004BE048 and session +0x24.
+    FUN_0027F708(…, 0, 1, 0) in the racer colour (+0x40), or by team (+0x70 / +0x80) when FUN_004BE048 and session
+    +0x24 — the racers' icon (outline, then the colour, moved onto the map's edge), in player order; a player whose
+    powerup is Stealth (FUN_002DB4A0 = 4) is skipped. Ported (`hud_sprites` appends them to the racers).
   - Flags FUN_00282A10: race types 10, 11 and 15 only (capture the flag, trial, bomb tag; race class 0x62FFE8):
     the flag icons at race +0x134C (one team, race +0x1398 < 2) or +0x1358 / +0x1364 (two teams, colours +0x70 /
     +0x80), colour LastLap-row +0x3A0 with alpha × (|sin(DAT_0070E524 · +0x18)| · 0.4 + 0.6), background +0x3D0,
