@@ -70,6 +70,22 @@ constructor:
 The keyboards (`Keyboard_Heading` FUN_00581348, `ChatKeyboard` FUN_00582468, `hudKeyboardInput` FUN_004208C8) are built
 there too.
 
+## Title screen
+
+- The front end's entry (FUN_00344CD8) switches by DAT_00617984 (6 in the executable's data; 4 when DAT_00617AE0 is
+  set): 0 → screen 0x14, background 0 `bg_main.swf`; 1 → 0x19, `bg_arcade`; 2 → 0x1C, `bg_career`; 4 → 0x20,
+  `bg_network`; 5 → 0x28 (the save game select, front end +0xB0, with its +0x128 = 1), `bg_savegame`; 7 → 0x3B,
+  `bg_options`; any other → 0x29, the title screen (front end +0xB4), background 6 = `bg_savegame.swf`. The
+  backgrounds are the table at 0x64CDF0 of FUN_00322350, loaded into the front-end movie wrapper DAT_00617980 +0x6B4.
+- MenuTitleScreen (FUN_00362F10, on MenuSimple, vtable 0x62AA68) clears the boot flags 0x619B06 / 0x619B07. Its
+  update (FUN_003632D0) sets the movie's `PressStart` to the `Press_Start` string ("Press START button"), counts
+  the frame time, and after 30 s (with the movie idle, FUN_003224A8) replays `mc3intro` (FUN_004BE918), sets
+  0x619B06 (so the legal screen shows when the front end is entered again) and requests app states 8 and 0x10. Its
+  events (FUN_00363060): start / cross (−0x3FFFF448 / −0x3FFFF434), when vt+0xB8 agrees, set the save game select's
+  +0x128 and switch to screen 0x28.
+- The menu tune `menutitlescreen.ui` has per-city `…Lookat` / `…Target` points, but no such key name is in the
+  executable: they are not read on the PS2.
+
 ## Pause
 
 - `RacePauseMenu` (FUN_00338E58) owns a Flash movie wrapper (+0x1E4, FUN_00320458). Its update (vt+0x24,

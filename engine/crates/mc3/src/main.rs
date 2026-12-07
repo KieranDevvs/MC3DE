@@ -151,6 +151,8 @@ struct Args {
     flash_frames: u32,
     /// `--pause` (with --shot): the pause menu over the shot, its movie stepped --flash-frames times.
     pause: bool,
+    /// `--flash-global NAME=VALUE` (repeatable, with --flash): a `_global` string set before the movie runs.
+    flash_globals: Vec<(String, String)>,
     /// `--split MODE` (with --shot): the frame drawn in split-screen layout MODE (1..3, `split_viewport`), every
     /// viewport from the player's camera (the other players' cars and cameras are M-01).
     split: u32,
@@ -203,6 +205,7 @@ fn parse_args() -> Result<Args> {
         flash: None,
         flash_frames: 60,
         pause: false,
+        flash_globals: Vec::new(),
         split: 0,
         cutscene: None,
         cutscene_at: None,
@@ -277,6 +280,11 @@ fn parse_args() -> Result<Args> {
             "--intro" => out.movies.extend(["rockstar", "sdlogo", "mc3intro"].map(String::from)),
             "--flash" => out.flash = Some(value()?),
             "--flash-frames" => out.flash_frames = value()?.parse()?,
+            "--flash-global" => {
+                let v = value()?;
+                let (k, val) = v.split_once('=').context("--flash-global needs NAME=VALUE")?;
+                out.flash_globals.push((k.to_string(), val.to_string()));
+            }
             "--size" => {
                 let s = value()?;
                 let (w, h) = s.split_once('x').context("--size WxH")?;
@@ -3627,6 +3635,9 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         let path = tune.parent().unwrap_or(&tune).join("flash").join(format!("{name}.pck"));
         let pack = mc3_assets::flash::FlashPack::parse(mc3_assets::overlay::read(&path).with_context(|| path.display().to_string())?)?;
         let mut player = flash::Player::new(pack)?;
+        for (k, v) in &args.flash_globals {
+            player.set_global(k, flash::Value::Str(v.clone()));
+        }
         for _ in 0..args.flash_frames {
             player.step()?;
         }
@@ -3999,6 +4010,39 @@ struct Loading {
     last: Instant,
     /// A restart from the pause menu: the old race stays still until the new one is up.
     restart: bool,
+    /// The boot load behind the legal screen: the title screen follows it (U-02).
+    legal: bool,
+}
+
+/// The title screen (MenuTitleScreen, constructor FUN_00362F10, front-end screen 0x29 at front end +0xB4): the
+/// front end's entry index DAT_00617984 is 6 at boot, so FUN_00344CD8 switches to screen 0x29 with background movie
+/// 6, `bg_savegame.swf` (FUN_00322350's table at 0x64CDF0). Its update FUN_003632D0 sets the movie's `PressStart`
+/// to the string `Press_Start`; start / cross (events −0x3FFFF448 / −0x3FFFF434, FUN_00363060) go on to the save
+/// game select (screen 0x28); after 30 s it replays `mc3intro` (FUN_004BE918) with the legal flag 0x619B06 set.
+struct Title {
+    player: Option<flash::Player>,
+    textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
+    idle: f32,
+    last: Instant,
+    prev_pad: u32,
+}
+
+impl Title {
+    fn new(args: &Args, press_start: &str) -> Title {
+        let tune = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
+        let path = tune.parent().unwrap_or(&tune).join("flash").join("bg_savegame.pck");
+        let player = mc3_assets::overlay::read(&path)
+            .map_err(|e| log::warn!("title screen {}: {e}", path.display()))
+            .ok()
+            .and_then(|pack| mc3_assets::flash::FlashPack::parse(pack).and_then(flash::Player::new).map_err(|e| log::warn!("title screen: {e:#}")).ok())
+            .map(|mut p| {
+                p.set_global("system", flash::Value::Str("ps2".into()));
+                p.set_global("lang", flash::Value::Str(args.settings.lang().into()));
+                p.set_global("PressStart", flash::Value::Str(press_start.into()));
+                p
+            });
+        Title { player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
+    }
 }
 
 impl Loading {
@@ -4028,7 +4072,7 @@ impl Loading {
         std::thread::spawn(move || {
             let _ = tx.send(Game::load(&a));
         });
-        Loading { player, textures: std::collections::HashMap::new(), rx, loaded: None, last: Instant::now(), restart: false }
+        Loading { player, textures: std::collections::HashMap::new(), rx, loaded: None, last: Instant::now(), restart: false, legal }
     }
 }
 
@@ -4268,6 +4312,7 @@ struct App {
     last_controls: Controls,
     /// Movies still to play, and the one playing (K-04).
     movie_queue: std::collections::VecDeque<String>,
+    title: Option<Title>,
     movie: Option<Playing>,
     /// Pad word last update and the keyboard's share of the skip input (FUN_00364A90).
     movie_prev_pad: u32,
@@ -4403,6 +4448,10 @@ impl App {
             return;
         }
         if self.loading.as_ref().is_some_and(|l| l.restart) {
+            return;
+        }
+        if self.title.is_some() {
+            self.update_title();
             return;
         }
         if let Some((p, left)) = &mut self.pause_closing {
@@ -4645,6 +4694,53 @@ impl App {
         l.loaded.is_some() && l.player.as_ref().is_none_or(|p| p.get_global("EndOfTransitionOut").int() == 1)
     }
 
+    /// The title screen's movie over black, as the loading screen is drawn.
+    fn draw_title(&mut self, frame: wgpu::SurfaceTexture) {
+        let (Some(g), Some(t)) = (&mut self.gfx, &mut self.title) else { return };
+        let (w, h) = (g.config.width as f32, g.config.height as f32);
+        let triangles = match &t.player {
+            Some(p) => flash_triangles(&mut g.ui, &g.device, &g.queue, p, &mut t.textures, ui_rect(&self.args.settings, w, h)),
+            None => Vec::new(),
+        };
+        let view = frame.texture.create_view(&Default::default());
+        let black = [mc3_render::ui::Sprite::new(g.ui.white(), [0.0, 0.0, w, h], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0])];
+        g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &black);
+        g.ui.draw_triangles(&g.device, &g.queue, &view, g.config.width, g.config.height, &triangles);
+        g.queue.present(frame);
+    }
+
+    /// One title-screen update: the movie, start / cross (the engine has no save game select yet, U-03 / S-01, so they
+    /// go straight into the loaded game), and the 30 s idle replay of `mc3intro` (the legal screen that follows it on
+    /// the PS2 is not shown again: the world is already loaded).
+    fn update_title(&mut self) {
+        let pad = self.input.pad_buttons();
+        let Some(t) = &mut self.title else { return };
+        let dt = t.last.elapsed().as_secs_f32().min(0.1);
+        t.last = Instant::now();
+        // A button held from the movies does not count until it is released (the first update only records it).
+        let pressed = if t.prev_pad == u32::MAX { 0 } else { (pad ^ t.prev_pad) & pad };
+        t.prev_pad = pad;
+        if let Some(p) = &mut t.player {
+            if let Err(e) = p.update(dt) {
+                log::warn!("title screen: {e:#}");
+                t.player = None;
+            }
+        }
+        if pressed & (0x800 | 0x40) != 0 {
+            log::info!("title screen: start");
+            self.title = None;
+            self.last = Instant::now();
+            return;
+        }
+        t.idle += dt;
+        if t.idle > 30.0 {
+            log::info!("title screen: idle, replaying mc3intro");
+            t.idle = 0.0;
+            t.prev_pad = u32::MAX;
+            self.movie_queue.push_back("mc3intro".into());
+        }
+    }
+
     fn draw(&mut self) {
         let Some(g) = &mut self.gfx else { return };
         let frame = match g.surface.get_current_texture() {
@@ -4659,9 +4755,12 @@ impl App {
             let done = self.draw_loading(frame);
             if done {
                 let Some(g) = &mut self.gfx else { return };
-                if let Some(game) = self.loading.take().and_then(|l| l.loaded) {
+                if let Some((game, legal)) = self.loading.take().and_then(|l| Some((l.loaded?, l.legal))) {
                     log::info!("loading screen done: game starts");
                     self.game = game;
+                    if legal {
+                        self.title = Some(Title::new(&self.args, self.game.strings.get("Press_Start")));
+                    }
                     // FUN_001A43E8: the audio session reset of the (re)loaded race.
                     if let Some(s) = &mut self.sound {
                         s.music_race_start();
@@ -4671,6 +4770,10 @@ impl App {
                     self.last = Instant::now();
                 }
             }
+            return;
+        }
+        if self.movie.is_none() && self.title.is_some() {
+            self.draw_title(frame);
             return;
         }
         let Some(g) = &mut self.gfx else { return };
@@ -5936,7 +6039,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, menu_prev_pad: 0, loading: Some(loading), args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, menu_prev_pad: 0, loading: Some(loading), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

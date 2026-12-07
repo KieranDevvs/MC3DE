@@ -2200,7 +2200,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] U-01 UI runtime able to show the original front-end packs (F-90) or a faithful reimplementation (partial,
       2026-12-06: the Flash packs play and draw in the engine, mc3::flash; the menu framework's classes are mapped,
       docs/formats/frontend.md, FUN_00341DA8; the menus themselves are not ported)
-- [ ] U-02 Boot flow: legal screens (per language), Rockstar/intro movies, title screen (partial: the legal screens are Flash packs `flash/legal_<lang>[_x].pck` (FUN_001AB138,
+- [x] U-02 Boot flow: legal screens (per language), Rockstar/intro movies, title screen (closed 2026-12-07: the legal screens are Flash packs `flash/legal_<lang>[_x].pck` (FUN_001AB138,
       `legal_%s`), so they wait for the Flash UI runtime U-01 / X-15; `--intro` plays
       ROCKSTAR, SDLOGO, MC3INTRO in the boot order; 2026-12-06: the engine's Flash player draws them, `mc3 <scene>
       --flash legal_en --shot x.png` renders the legal screen in full. Traced: `legal_%s` (with the language code when
@@ -2214,8 +2214,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       which the earlier search missed. So the legal screen is the front end's first loading screen, after rockstar →
       sdlogo → mc3intro; the PAL disc shows `legal_<lang>` (DAT_0061C4A4 set); the `_x` packs and plain `legal` /
       `legal_x` are not named on this path. Ported: after `--intro` the first load shows `legal_<lang>` in place of
-      the city's loading screen (`Loading::start`), as the engine has no front end yet (U-03). Open: the title
-      screen)
+      the city's loading screen (`Loading::start`), as the engine has no front end yet (U-03). **Title screen**
+      (frontend.md "Title screen"): MenuTitleScreen (screen 0x29) on `bg_savegame.swf` with `PressStart` = the
+      `Press_Start` string; ported as the screen after the legal load (`Title`): start / cross enter the game in
+      place of the save game select (screen 0x28, U-03 / S-01), 30 s idle replays `mc3intro`. `--flash bg_savegame
+      --flash-global PressStart=…` renders it headless)
 - [ ] U-03 Main menu: career, arcade, network (replace or hide), options, save/load (the pause menu's Go to Menus /
       Quit This Run land here: FUN_0033B480(0x16) / FUN_003582A0, frontend.md "Pause"); DAT_00617AE0, the front-end mode that the screens set to 1 / 2 and
       that keeps frenzy / autocross out of Next Race, stays at its static 0 until those setters are ported (GU-68);
