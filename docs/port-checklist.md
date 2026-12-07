@@ -911,7 +911,9 @@ values below are interim placeholders that keep the engine runnable; each must b
         is set, else 0) (FUN_004DAE98, as for the car's bound), and the archetype inertia is about that point (the
         trash can's 18.7 / 4.08 / 18.7 is its 50 kg box about the base), so most props pivot at their base and
         gravity (×2) acts there; the port had used the +0x20 centroid.
-      Still interim: box bounds (type 2) have no material list (friction 1, elasticity 0 as `prop`); objects whose
+      - box bounds (type 2) carry one material id at +0x1A0 (vt+0x44 / vt+0x4C → vt+0x30 0x5CDA90 →
+        FUN_003A3FD8; resolved 2026-12-07): `prop` on every shipped box, exported as the shape's `surface`.
+      Still interim: objects whose
       level state is 1 or 5 use vt+0x6C (FUN_00388FA0, 0: any impulse activates) and which props reach those states
       is not traced; the game's re-solve applies the activating impulse scaled to the threshold (FUN_004EAFA0,
       K√m / |J|), the port simply re-runs the whole step (kinematic trains get one zero-motion step then); the

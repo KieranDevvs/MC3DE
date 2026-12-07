@@ -966,6 +966,7 @@ static string WritePropPhysics(IGameArchive archive, string variant, string outP
             if (sh.Type == 1) { o["radius"] = sh.Radius; o["length"] = sh.Length; o["surface"] = Surface(sh.Material); }
             else if (sh.Geometry is { } g)
             {
+                if (sh.Material is uint) o["surface"] = Surface(sh.Material);
                 o["vertices"] = new System.Text.Json.Nodes.JsonArray(g.Vertices.Select(v => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonArray(v.X, v.Y, v.Z)).ToArray());
                 if (g.Materials.Length > 0 && g.Polygons.Length > 0)
                     o["surface"] = Surface(g.Polygons.GroupBy(g.MaterialOf).OrderByDescending(x => x.Count()).First().Key);

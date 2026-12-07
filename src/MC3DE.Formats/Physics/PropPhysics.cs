@@ -9,7 +9,9 @@ namespace MC3DE.Formats.Physics;
 /// <param name="Geometry">Polygon data for boxes and hulls.</param>
 /// <param name="Radius">Capsule radius (+0x4C).</param>
 /// <param name="Length">Capsule cylinder length along local Y (+0x50); the end caps add the radius on each side.</param>
-/// <param name="Material">Capsule material (+0x54, a global physicslist.txt id); null for polygon bounds, whose
+/// <param name="Material">Capsule material (+0x54) or box material (+0x1A0, after the six inline polygons: the box's
+/// vt+0x44 / vt+0x4C both return FUN_003A3FD8(manager, +0x1A0) through vt+0x30 0x5CDA90), a global physicslist.txt
+/// id; null for hulls, whose
 /// polygons carry their own (<see cref="BoundGeometry.MaterialOf"/>).</param>
 public sealed record PropShape(int Type, Matrix4x4 Local, BoundGeometry? Geometry, float Radius, float Length, uint? Material);
 
@@ -45,7 +47,8 @@ public sealed record PropBody(int Archetype, int Class, int Index, Matrix4x4 Wor
 ///   contact while the instance state +0x2F is 0: the contact's combined elasticity, see ContactElasticity)
 /// bound (switch FUN_0046CB28 on the byte at +0x04): +0x08 AABB min, +0x14 max, +0x07 CG flag, +0x20 centroid offset, +0x2C CG offset (used when +0x07 is set), +0x38 radius
 ///   type 1 capsule (FUN_0047AA98): +0x4C radius, +0x50 cylinder length along Y, +0x54 material id
-///   type 2 box (FUN_0046D808): polygon layout (8 vertices, 6 quads inline at +0x80 / +0xE0); +0x70 the box size
+///   type 2 box (FUN_0046D808, vtable 0x632E80): polygon layout (8 vertices, 6 quads inline at +0x80 / +0xE0); +0x70
+///          the box size; +0x1A0 its one material id
 ///   type 3 convex hull (FUN_004789B8): polygon layout as the city bounds (CityBounds.ReadGeometry)
 ///   type 16 composite (FUN_004785F8): +0x4C u16 count, +0x50 flags, +0x54 -> bound*[count],
 ///          +0x5C -> 4 × 3 matrices (48 bytes, row vectors) placing each child (+0x60 / +0x64 the same array here)
@@ -86,7 +89,9 @@ public static class PropPhysics
             case 2:
             case 3:
                 if (CityBounds.ReadGeometry(data, bound, Reb) is { } g)
-                    shapes.Add(new PropShape(g.Type, local, data[bound + 4] == 2 ? g with { Materials = [] } : g, 0, 0, null));
+                    shapes.Add(data[bound + 4] == 2
+                        ? new PropShape(g.Type, local, g with { Materials = [] }, 0, 0, U32(data, bound + 0x1A0))
+                        : new PropShape(g.Type, local, g, 0, 0, null));
                 break;
             case 16 when depth == 0:
                 int count = BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(bound + 0x4C));

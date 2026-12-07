@@ -150,6 +150,8 @@ public class PropLoadTests
         // Body point: the trash can's bound has no CG flag, so it pivots at its base (its inertia 18.7 is about the
         // base); the table's flagged CG is at 0.6 m.
         Assert.Equal(System.Numerics.Vector3.Zero, trash.Offset);
+        // Boxes carry one material id at +0x1A0: 14, `prop`, like the capsules.
+        Assert.All(archetypes.SelectMany(x => x.Shapes).Where(x => x.Type == 2), x => Assert.Equal(14u, x.Material));
         Assert.Equal(0.6f, archetypes.Single(x => x.Name == "a_prop_table_01x").Offset.Y, 0.001f);
         // Contact elasticity override (+0x94): 0.2 on street lights, none on trees (−1) and kind-1 props.
         Assert.Equal(0.2f, pole.ContactElasticity!.Value, 0.0001f);
