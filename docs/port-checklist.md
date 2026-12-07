@@ -379,15 +379,24 @@ values below are interim placeholders that keep the engine runnable; each must b
       how many frames the player spent in the front end (its per-frame draws), so the pick varies with the
       player's timing; the wall-clock seed gives the same per-launch variation. Each unported system that draws
       (front end, replay, random races) takes the shared seed as it is ported, under its own item
-- [ ] GU-38 Traffic port interim values (`mc3::traffic`): the pool sizes are traced (traffic.md "Pool sizes"), but the
-      pools' run-time fields come from the packed manager (`<city>_traffic.pck`, which the game loads without running
-      the density set-up: SpeedCoeff +0x8C, the axle offset +0x298 (e.g. civic 1.362), the wheel phase +0x278;
-      `traffic::packed_pools`); the 18-wheeler trailer scaling never applies to ambient traffic (pool 0); the near-view road list (graph +0x5C object: roads whose bounding
-      circle overlaps circle 1 of a view region, traffic.md "Spawn road lists"; the per-road point records' source is not found)
-      uses the traced default radii (FUN_00500E50: spawn circle 1 = 275 m, despawn outside circle 2 = 350 m, FUN_0022EA50) centred 1.5 × the player car's speed ahead of it (the player update 0x512274..0x5122C0: view = the car's matrix, region +8 = vehicle +0xB0 speed; 50 without a car; the fly camera stands in without a car); the frontend presets (FUN_00502D78 from the arcade / host-game menu 0x33CB00 and the career menu 0x348EA8, when DAT_00619968 +4 = 7) are not applied: the session start FUN_001A3AA8 → FUN_005026A0 resets the signals and every view to the defaults (FUN_004FFF90 → FUN_004FFE28), so the defaults are taken for free roam and takes the roads from the routing cells; obstacle search is ported (FUN_00225450 / FUN_002251B0, traffic.md "Obstacles") with the look-ahead point of FUN_00226730 (max(5, 0.625 v) ahead) at traffic cars and the player car (its bound extents and radius, vt+0x14 0x51B8A8; and train carriages (type 5: half extents from the type +0xF4 / +0xF0, radius = segment +0x3C; position / forward from the draw matrix, not checked against the grid object's own matrix); opponent racers (FUN_00403450, type 1) are entered as obstacles too (2026-12-06); pedestrians (FUN_0045F538 /
-      FUN_00460988) are the other grid members, to be added with AI-05); spawn clearance ported (FUN_0021B308 / FUN_0023D898, the player car with its bound radius) (the view test of FUN_0021BC88 is ported); Tokyo's tune-less va_bus_t takes its pool's SpeedCoeff 1.0;
-      update levels ported (manager +0x158..+0x164: 50 / 100 / 200 / 225 m, traffic.md "Update levels"; the two round-robin
-      groups' limits are traced: the pool total and half of it, +0x84 / +0x88)
+- [x] GU-38 Traffic port interim values (`mc3::traffic`), closed 2026-12-07. Traced and ported: the pool sizes
+      (traffic.md "Pool sizes"); the pools' run-time fields from the packed manager (`<city>_traffic.pck`, which the
+      game loads without running the density set-up: SpeedCoeff +0x8C, the axle offset +0x298, the wheel phase
+      +0x278; `traffic::packed_pools`; Tokyo's tune-less va_bus_t takes its pool's SpeedCoeff 1.0), so the
+      18-wheeler trailer scaling never applies to ambient traffic; the spawn road list (traffic.md "Spawn road
+      lists"): the per-road point records belong to the pedestrian manager's own packed instance (FUN_00469700), not
+      the traffic's; the traffic's list is the graph's +0x5C object's, rebuilt on the first pass from the roads
+      whose bounding circle overlaps view circle 0 (FUN_005004E0) and extended every other frame by the incremental
+      scan (FUN_005000D8: 14 roads a call, circle 1, the highway flag from the player's nearest road, the room test
+      FUN_00504150), walked by the spawner four roads a call from its cursor (FUN_0021B6C8) — replacing the routing
+      cells within 275 m and the random start road the port used; the default view radii (FUN_00500E50: 175 / 275 /
+      350 m; the session start FUN_001A3AA8 → FUN_005026A0 resets every view to them, so the front-end presets
+      FUN_00502D78 do not apply to a fresh session) with circles 1 / 2 centred 1.5 × the player car's speed ahead
+      (50 without a car; the fly camera stands in without a car); obstacle search (FUN_00225450 / FUN_002251B0) at
+      traffic, the player car, train carriages and opponent racers; spawn clearance (FUN_0021B308 / FUN_0023D898) and
+      the view test (FUN_0021BC88); update levels (50 / 100 / 200 / 225 m) and the round-robin groups. The
+      pedestrians, the grid's other members, come with AI-05. Checked: the goldens' Atlanta drive shows traffic on
+      the road ahead with the traced list
 - [ ] GU-39 Shared car textures (F-07): the cars draw the images the game streams from `shared_tex.ppf` slots 0-16
       (laid out by `psx2icon/shared_tex.xbpmap`, described by the named-texture records in `resources/vehicle/decal.pck`);
       the port binds the same-named plain `.tex` files from `vehicle/shared_texture/texture/` instead. 4 of the 27 slot

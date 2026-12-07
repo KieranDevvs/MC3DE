@@ -32,6 +32,14 @@ const ACTIVE_LIMIT_ONE_PLAYER: usize = 1000; // +0x68
 const SPAWN_ATTEMPTS: usize = 2; // +0x9C
 /// +0x64: the first pass's attempts (equal to +0xA0 = 25, which turns the view test off for it).
 const INITIAL_ATTEMPTS: usize = 25;
+/// +0xB0: the spawner's walk takes the listed roads from its cursor to cursor + 3 per call (FUN_0021B6C8).
+const WALK_WINDOW: usize = 3;
+/// The graph +0x5C object's +0x30: roads tested per incremental scan call (FUN_005000D8).
+const SCAN_BUDGET: usize = 14;
+/// FUN_00504150: the free capacity (road +0x28 − +0x24) a road needs to be listed (or the accumulator rule).
+const LIST_FREE: f32 = 2.75;
+/// DAT_0061B17C's static value (the road lookups' height tolerance).
+const ROAD_TOLERANCE: f32 = 10.0;
 /// +0x1A0: at most this many positions are tried along an edge (FUN_0021BC88).
 const MAX_POSITIONS: usize = 10;
 /// View circle 0 (FUN_00500E50 default): spawn samples must lie outside it.
@@ -42,10 +50,10 @@ const LEVEL_BANDS: [f32; 4] = [2500.0, 10000.0, 40000.0, 50625.0];
 /// Road +0x20 (FUN_005041F0): cars per metre of edge.
 const ROAD_DENSITY: f32 = 0.08;
 
-/// View-region circles (FUN_00500E50 defaults: 175 / 275 / 350 m): roads overlapping circle 1 spawn, cars outside circle 2
-/// of every view are removed (FUN_0022EA50). GU-38: the circles are centred on the focus (their look-ahead offset
-/// −1.5 × region +8 is not applied) and the roads are taken from the routing cells within that radius; formerly: the roads
-/// of the routing cells within this radius of the focus, and cars beyond the despawn radius are removed.
+/// View-region circles (FUN_00500E50 defaults: 175 / 275 / 350 m): circle 0 around the view, circles 1 / 2 around the
+/// point 1.5 s of travel ahead. Roads whose bounding circle overlaps circle 1 are listed for spawning (the graph's
+/// incremental scan, `scan_roads`; the first pass lists those overlapping circle 0), cars outside circle 2 of every
+/// view are removed (FUN_0022EA50).
 const SPAWN_RADIUS: f32 = 275.0;
 const DESPAWN_RADIUS: f32 = 350.0;
 /// Circles 1 and 2 sit 1.5 (0x61B16C) × region +8 ahead of the view (FUN_00500EA8 / FUN_00501080). The player's update
@@ -196,6 +204,17 @@ pub struct CityTraffic {
     /// carriages, type 5).
     player: Option<PlayerObstacle>,
     others: Vec<PlayerObstacle>,
+    /// The graph's +0x5C road list (+0x18, list 0), the incremental scan's road cursor (+0x28), the graph update's
+    /// frame counter (graph +0x60), the view's flag (+0x04: the player is on a road of kind 4 / 5) and FUN_00504150's
+    /// accumulator DAT_0061B190.
+    spawn_list: Vec<u16>,
+    scan_cursor: usize,
+    graph_frame: u32,
+    on_highway: bool,
+    list_accum: f32,
+    /// The spawner's walk over the list (manager +0xAC cursor, +0xB4 pass count).
+    walk_cursor: usize,
+    walk_pass: u32,
     /// FUN_0021D268's cursor (manager +0xAC) and the lane-change count (+0x110).
     lane_cursor: usize,
     lane_changes: usize,
@@ -283,7 +302,7 @@ impl CityTraffic {
             .collect();
         let held = vec![false; graph.vertices.len()];
         log::info!("{city}: traffic {} pools, {} cars", models.len(), cars.len());
-        Ok(Some(CityTraffic { road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new() }))
+        Ok(Some(CityTraffic { road_density: ROAD_DENSITY, graph, models, density, road_area, cars, edge_occupied, road_occupied, signal_state, controllers, held, rand, accumulator: 0.0, clock: 0.0, cursors: [0, 0], lane_cursor: 0, lane_changes: 0, attempts: INITIAL_ATTEMPTS, player: None, others: Vec::new(), spawn_list: Vec::new(), scan_cursor: 0, graph_frame: 0, on_highway: false, list_accum: 0.0, walk_cursor: 0, walk_pass: 0 }))
     }
 
     /// Runs the traffic at the game's frame rate around `focus` (the player car or camera); `player` is the player
@@ -303,6 +322,12 @@ impl CityTraffic {
             self.clock += STEP;
             self.update_signals(STEP);
             self.player = player;
+            // FUN_00502CD0 (the graph update, after the signals): the counter +0x60 counts up and on even counts the
+            // +0x5C object's vt+0x10 (FUN_005000B0 → vt+0x18) scans more roads.
+            self.graph_frame = self.graph_frame.wrapping_add(1);
+            if self.graph_frame & 1 == 0 {
+                self.scan_roads(focus);
+            }
             self.spawn(view, focus, player);
             self.lane_decisions();
             self.update_cars(view, focus);
@@ -520,50 +545,127 @@ impl CityTraffic {
         self.cars.iter().filter(|c| c.active).count()
     }
 
-    /// FUN_0021C4A0 / FUN_0021B6C8: while the active cars are under the limit, up to +0x9C roads near the focus are
-    /// tried, each with an area-weighted pool (FUN_0021AFE0) and a placement on the road (FUN_0021B980).
-    fn spawn(&mut self, view: Vec3, focus: Vec3, player: Option<PlayerObstacle>) {
-        // FUN_0021C4A0: the pass uses +100 attempts with the view test unless +100 = +0xA0; +100 = +0x9C afterwards.
+    /// A road's bounding circle (road +0x08 centre x / z, radius +0x18) overlaps the view circle of radius `r` at `c`:
+    /// not (r + R)² < d² (the region's vt+0x18, FUN_00501200).
+    fn road_overlaps(&self, road: usize, c: Vec3, r: f32) -> bool {
+        let rd = &self.graph.roads[road];
+        let (dx, dz) = (c.x - rd.unknown_08[0], c.z - rd.unknown_08[1]);
+        (r + rd.unknown_18).powi(2) >= dx * dx + dz * dz
+    }
+
+    /// The list filter FUN_00500070 for the graph's object (+0 = 0): road kinds 0, 4 and 5.
+    fn listable(&self, road: usize) -> bool {
+        matches!(self.graph.roads[road].kind, 0 | 4 | 5)
+    }
+
+    /// FUN_00504150: a road is listed when its free capacity (+0x28 − +0x24) is at least 2.75; an empty road (+0x24 = 0)
+    /// adds its capacity to DAT_0061B190 and is listed each time that reaches 2.75 (which takes 2.75 off).
+    fn has_room(&mut self, road: usize) -> bool {
+        let capacity: f32 = self.graph.roads[road].edges.iter().map(|&e| self.graph.edges[e as usize].length()).sum::<f32>() * self.road_density;
+        let used = self.road_occupied[road];
+        if LIST_FREE <= capacity - used {
+            return true;
+        }
+        if used == 0.0 {
+            self.list_accum += capacity;
+            if LIST_FREE <= self.list_accum {
+                self.list_accum -= LIST_FREE;
+                return true;
+            }
+        }
+        false
+    }
+
+    /// FUN_004FFF60: the scan starts again (+0x28 = 0, +0x2C + 1) with the list emptied (FUN_00500430).
+    fn restart_scan(&mut self) {
+        self.scan_cursor = 0;
+        self.spawn_list.clear();
+    }
+
+    /// The +0x5C object's vt+0xC, FUN_005004E0 (the first pass): the list is emptied, then every road of kind 0 / 4 / 5
+    /// whose bounding circle overlaps view circle 0 (175 m around the view) is listed, in road order.
+    fn rebuild_list(&mut self, view: Vec3) {
+        self.spawn_list.clear();
+        for road in 0..self.graph.roads.len() {
+            if self.listable(road) && self.road_overlaps(road, view, VIEW_NEAR) {
+                self.spawn_list.push(road as u16);
+            }
+        }
+    }
+
+    /// The +0x5C object's vt+0x18, FUN_005000D8, every other graph update. vt+0x14 (FUN_00500618) first sets the
+    /// view's flag: the player car's nearest road (FUN_00505750 over the routing grid, radius FLT_MAX DAT_0066DE88) is
+    /// of kind 4 / 5. Then, restarting the scan when it has passed the last road, up to 14 roads from the cursor
+    /// are tested (vt+0x1C, FUN_00500218): a road of kind 0 / 4 / 5 is tested against the view only when its kind
+    /// matches the flag (4 / 5 with the flag, the others without), and is listed when its bounding circle overlaps
+    /// circle 1 (275 m around the point ahead, the region's vt+8 → vt+0x10) and it has room (FUN_00504150).
+    fn scan_roads(&mut self, focus: Vec3) {
+        let n = self.graph.roads.len();
+        let r = &self.graph.routing;
+        self.on_highway = r.width as usize * r.height as usize > 0
+            && self.player.and_then(|p| self.graph.nearest_road(p.position, f32::MAX, false, ROAD_TOLERANCE)).is_some_and(|k| matches!(self.graph.roads[k as usize].kind, 4 | 5));
+        if self.scan_cursor >= n {
+            self.restart_scan();
+        }
+        let mut tested = 0;
+        while self.scan_cursor < n && tested < SCAN_BUDGET {
+            let road = self.scan_cursor;
+            if self.listable(road) {
+                let highway = matches!(self.graph.roads[road].kind, 4 | 5);
+                if highway == self.on_highway {
+                    tested += 1;
+                    if self.road_overlaps(road, focus, SPAWN_RADIUS) && self.has_room(road) {
+                        self.spawn_list.push(road as u16);
+                    }
+                }
+            }
+            self.scan_cursor += 1;
+        }
+    }
+
+    /// FUN_0021C4A0 / FUN_0021B6C8: while the active cars are under the limit, the spawner walks the graph's road list
+    /// from its cursor (manager +0xAC), at most to cursor + 3 (+0xB0), until it has placed the pass's count of cars
+    /// (+100): each road gets an area-weighted pool (FUN_0021AFE0) and a placement (FUN_0021B980). The first pass
+    /// (+100 = +0xA0 = 25) rebuilds the list first and places without the view test. Once the graph's scan has
+    /// passed every road (FUN_004FFF40) the walk starts over (FUN_00219710; its pass count +0xB4 is then > 0) and so
+    /// does the scan (FUN_004FFF60).
+    fn spawn(&mut self, view: Vec3, _focus: Vec3, player: Option<PlayerObstacle>) {
         let budget = self.attempts;
-        let view_test = budget != INITIAL_ATTEMPTS;
+        let first = budget == INITIAL_ATTEMPTS;
         self.attempts = SPAWN_ATTEMPTS;
         if self.active_count() >= ACTIVE_LIMIT_ONE_PLAYER || self.models.is_empty() {
             return;
         }
-        let roads = self.near_roads(focus);
-        if roads.is_empty() {
+        if first {
+            self.rebuild_list(view);
+        }
+        if self.spawn_list.is_empty() {
             return;
         }
-        let start = self.rand.next() as usize % roads.len();
-        let mut attempts = 0;
-        for k in 0..roads.len() {
-            if attempts >= budget {
-                break;
+        let end = self.spawn_list.len().min(self.walk_cursor + WALK_WINDOW + 1);
+        let mut i = self.walk_cursor;
+        let mut placed = 0;
+        while i < end && placed < budget {
+            let road = self.spawn_list[i];
+            if let Some(pool) = self.pick_pool(self.road_area[road as usize])
+                && self.place_on_road(pool, road, view, _focus, player, !first)
+            {
+                placed += 1;
             }
-            let road = roads[(start + k) % roads.len()];
-            let Some(pool) = self.pick_pool(self.road_area[road as usize]) else { return };
-            attempts += 1;
-            self.place_on_road(pool, road, view, focus, player, view_test);
+            i += 1;
         }
-    }
-
-    /// GU-38: the roads of the routing cells within SPAWN_RADIUS of the focus.
-    fn near_roads(&self, focus: Vec3) -> Vec<u16> {
-        let r = &self.graph.routing;
-        let step = r.cell_size.max(1) as f32;
-        let n = (SPAWN_RADIUS / step).ceil() as i32;
-        let mut roads: Vec<u16> = Vec::new();
-        for dz in -n..=n {
-            for dx in -n..=n {
-                let p = focus + Vec3::new(dx as f32 * step, 0.0, dz as f32 * step);
-                for &road in r.roads_near(p) {
-                    if !roads.contains(&road) && (road as usize) < self.graph.roads.len() && self.graph.roads[road as usize].kind != 3 {
-                        roads.push(road);
-                    }
-                }
+        self.walk_cursor = self.walk_cursor.max(i);
+        if self.scan_cursor >= self.graph.roads.len() {
+            if self.spawn_list.len() == self.walk_cursor {
+                self.walk_cursor = 0;
+                self.walk_pass += 1;
+            }
+            if self.walk_pass > 0 {
+                self.walk_cursor = 0;
+                self.walk_pass = 1;
+                self.restart_scan();
             }
         }
-        roads
     }
 
     /// FUN_0021B070 then FUN_0021AFE0's fallback.

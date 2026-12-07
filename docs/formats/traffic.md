@@ -361,10 +361,29 @@ against circle i shrunk by R, vt+0x1C (0x501260) a point inside circle i, and vt
 circle 1". The list is rebuilt incrementally: FUN_00500930 walks the roads from the cursor +4 to the count +6, at
 most +0x1C per call, and FUN_00500B10 adds a road when its **bounding circle** (FUN_005A0A68: the box of the road's
 points, centre (x, z), radius half the box diagonal) overlaps circle 1 of any view (FUN_00500A30 appends the road).
-The road shapes come from the object's +0 (null when the graph builds it, FUN_005015F4..0x501608; the setter is
-not found): a per-road array of 0x28-byte records at its +8 (up to 16 u16 point indices, the count at +0x20) into a vec3
-array (FUN_005A09C8: base + index × 0xC); no `.aib` chunk holds them (all the file's chunks are mapped). FUN_004FFF60 restarts the scan (+0x28 = 0, +0x2C + 1, the lists cleared by FUN_00500430); FUN_004FFF40 reports a
-pass complete once +0x28 reaches the graph's +0x28. The spawner (FUN_0021B6C8) walks these lists, and FUN_0021B1E8's
+That incremental walk (FUN_00500930 / FUN_00500B10) is **not the traffic's**: its only caller is the pedestrian
+manager (FUN_00469700, from FUN_0045E880), on its own instance of the class, which is packed data (the fixups
+FUN_00469450.. rebase its pointers), and its +0 holds the per-road shape records (0x28 bytes: up to 16 u16 point
+indices, the count at +0x20, into a vec3 array, FUN_005A09C8 / FUN_005A0A68). The graph's own instance
+(FUN_004FFB80(obj, 0) at 0x501600) has +0 = 0, which FUN_00500070 / FUN_00500218 read as a filter mode, and only one
+list (list 0, +0x18, grown by 8 when full, FUN_00500348). Its vtable 0x634930: vt+0xC FUN_005004E0, the **full
+rebuild** (the list emptied, then every road of kind 0 / 4 / 5 whose bounding circle, road +0x08 centre and +0x18
+radius, overlaps circle 0 of a view); vt+0x10 FUN_005000B0 → vt+0x18 FUN_005000D8, the **incremental scan**, run on
+even counts of the graph update's counter +0x60 (FUN_00502CD0, after the signals): vt+0x14 FUN_00500618 sets each
+view's flag +4+i (the player car's nearest road, FUN_00505750 with radius FLT_MAX DAT_0066DE88, is of kind 4 / 5; the
+grid's cell count +0x30 must be non-zero); the scan restarts when its cursor +0x28 has passed the last road; then up
+to +0x30 = 14 roads (tested ones) from the cursor: a road of kind 0 / 4 / 5 (FUN_00500070) is tested against a view
+only when its kind matches the view's flag (vt+0x1C FUN_00500218), the test being the region's vt+8 → vt+0x10: the
+road's bounding circle overlaps circle 1; a hit is listed when it has room (FUN_00504150: road +0x28 − +0x24 ≥ 2.75,
+or, with +0x24 = 0, the accumulator DAT_0061B190 gathers +0x28 and lists the road each time it reaches 2.75). FUN_004FFF60 restarts the scan (+0x28 = 0, +0x2C + 1, the lists cleared by FUN_00500430); FUN_004FFF40 reports a
+pass complete once +0x28 reaches the graph's +0x28. **The spawner FUN_0021B6C8(manager, count +100, +100 = +0xA0)**
+runs the full rebuild when its flag is set (the first pass), returns while the list is empty (FUN_00500030), then
+walks the list from its cursor (+0xAC) to at most cursor + +0xB0 (3) + 1, while it has placed fewer than the count
+(each road: FUN_0021AFE0's pool, FUN_0021B980's placement, the area's pool noted at +0xC8 + 4 · area; the per-call
+limit +0x108 = 60 against +0xB8, which is zeroed and never counted, never stops it; the step flags DAT_00640118 are
+all 1); the cursor becomes the furthest road reached. When the scan's pass is complete, a walk that has reached the
+list's end starts over (FUN_00219710: cursor 0, +0xB4 + 1), and with +0xB4 > 0 the walk starts over again (+0xB4 = 1)
+and so does the scan (FUN_004FFF60). Ported (`traffic::spawn`, `scan_roads`, `rebuild_list`). FUN_0021B1E8's
 update levels measure the distance to the views' positions. The radii come from FUN_00500E88(r0, r1, r2): defaults (FUN_00500E50) 175 / 275 / 350 m, an alternate preset (FUN_00500F18) 60 / 150 / 206.25 with circles 1 / 2 at z −56.25; FUN_00500FB0 stores region +8 and re-centres circles 1 / 2 at z = −1.5 × +8 (0x61B16C) (a look-ahead); the traffic manager zeroes a view's radii at 0x21DD38. **Despawn FUN_0022EA50:** a car (not +0xD0 = 1, FUN_0024A1B8 true) outside circle 2 (circle 1 when +0x15A) of every view is removed (FUN_0021DB68). Each circle's local (x, z) is placed by the view's 4 × 3 matrix (FUN_00501080: x · row 0 + z · row 2 +
 translation), so circles 1 / 2 are 1.5 · +8 ahead (local −z). The per-frame update FUN_00502D98 → FUN_004FFFF8 sets
 view 0 with +8 = 50 (0x317EA4, also 0x5122C0; 75 m ahead). FUN_00502D78 → FUN_004FFE88 sets every view's radii:
