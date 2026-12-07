@@ -1265,7 +1265,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       prop type, and type +0xB4 → its compiled mesh (object tag 0x007A1E18; 504 of the 630 single-prop packs).
       `ModelLoader.Load("resources/prop/<pack>.pck:prop")` / `mc3de gltf` export it (e.g. the race arch, 244
       vertices). The 126 autocross layout packs hold 13–26 meshes of placed props, and 9 packs have none
-      (`a_prop_race_cone_01x` names `a_prop_cone`). The six 0x007A8240 records per type are small parameter blocks
+      (the variants of `a_prop_race_med_twister_r02_x`, unused; W-04). The six 0x007A8240 records per type are small parameter blocks
       (1, 1, 10, 40, 2), not LODs. Materials resolve like the city's (mesh +0x0C → u16 material IDs at root +8; type
       +0xB8 → a 0x007A1FB8 material table of city-style shaders; textures resident), so props export textured. The 126 race layout
       packs (`*_a_prop_autox_*`) have root u16 count = capacity at 0x84 and 0x80 → an array of prop types. Each
@@ -2098,8 +2098,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         (vt+0x50 level entry as inactive objects), their lights in the light grid (FUN_00259608);
       - the garage libraries (`_garage_props`: they load with `:props` (Atlanta: 12 class-1 parts, the garage
         interior beside the garage door); drawing them belongs with the garage scene, C-01);
-      - the 9 single-prop packs without a mesh (`a_prop_race_cone_01x` names `a_prop_cone`, which no other file
-        contains))
+      - resolved 2026-12-07: the single-prop packs without a mesh are the 9 variants of
+        `a_prop_race_med_twister_r02_x` (type +0xB4 = 0, no lights), which no race places (`a_prop_race_cone_01x`'s
+        type is named as its pack, so the old note was wrong). Over all 238 banger names in the `.rac` files, every
+        one resolves to an exported part or a city library instance except `d_prop_race_fire_01x`
+        (`detroit_cruise_easy_cruise_accidentscene`) and `s_prop_race_easy_dt_r02_x` (`sd_circuit_easy_downtowncross_race02`),
+        whose packs are not in the data (the game's FUN_003939B0 would hang on them); neither race is named in any
+        string table (`mcloadstrings` lists the playable ones), so both are unused, and the engine warns and skips
+        them)
 - [x] W-05 Trains/trams moving on tracks (incl. render interpolation of the train cars between physics steps, GU-22):
       the trains run at the game's 60 Hz step (trains.md, `trains.rs`), and each car's draw matrix is now blended
       between its previous and current step by the step accumulator (position lerped, rotation slerped)
