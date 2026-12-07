@@ -292,7 +292,10 @@ impl Wheel {
         }
         if 0.0 < sf.height {
             let mut phase = self.bump_phase + v * DT * (rand.next01() + 0.618);
-            phase = if sf.width == 0.0 { 0.0 } else { phase - (phase / sf.width).trunc() * sf.width };
+            // phase − (int)(phase / width)·width: the PS2 FPU rounds toward zero, so the remainder never goes below 0;
+            // the exact remainder keeps that (round-to-nearest can round the quotient up and leave −ulp, whose 0.25th
+            // power is NaN).
+            phase = if sf.width == 0.0 { 0.0 } else { phase % sf.width };
             self.bump_phase = phase;
             let u = (phase / sf.width).powf(BUMP_POWER);
             self.bump = ((u * 21.99115).sin() + (u * std::f32::consts::TAU).sin()) * 0.5 * sf.height;

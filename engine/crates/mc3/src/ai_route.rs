@@ -4,9 +4,7 @@
 //! appended by FUN_0041A9C8; the slots +0x140 shifted by FUN_0041A768), and the
 //! race-route behaviour's rolling window of seven waypoints (FUN_004198F0 / FUN_00419C30 / FUN_00419368).
 //!
-//! Not ported: the navigator's corridor and spline (FUN_00408FE0) that turn the window into the racer's goal; the
-//! `RedoStartCutOnLap` handling; the roadless first segment's extra step at two planned steps (FUN_0041A258's
-//! +0x13C = 2 case; the race route's nodes all have roads).
+//! Not ported: the navigator's corridor and spline (FUN_00408FE0) that turn the window into the racer's goal.
 
 use glam::Vec3;
 use mc3_assets::race::{Route, Shortcut};
@@ -48,6 +46,8 @@ pub struct RouteWalk {
     pub route: Route,
     current: Option<usize>,
     laps_left: i32,
+    /// Route +0x08: the lap shortcut (FUN_004086A0) the walk takes on a lap change, −1 none.
+    pub lap_flag: i16,
 }
 
 impl RouteWalk {
@@ -61,7 +61,7 @@ impl RouteWalk {
         } else {
             Some(n)
         };
-        RouteWalk { route, current, laps_left: laps - 1 }
+        RouteWalk { route, current, laps_left: laps - 1, lap_flag: -1 }
     }
 
     /// FUN_004089D0: no walk, or a current node without edges with no laps left.
@@ -104,6 +104,9 @@ impl RouteWalk {
                 again = self.route.nodes[0].road == self.route.nodes[cur].road;
             }
             self.laps_left -= 1;
+            if 0 <= self.lap_flag {
+                flag = Some(self.lap_flag);
+            }
             if !again {
                 return flag;
             }
@@ -131,6 +134,8 @@ pub struct Segment {
     pub waypoints: Vec<Waypoint>,
     cursor: Option<usize>,
     junction: bool,
+    /// A road segment without a road (FUN_00419E98: the walk on a node without an intersection, the start node).
+    roadless: bool,
 }
 
 /// The route planner: its segments, the current one (+0x134, None = −1), the planned steps (+0x13C) with each one's
@@ -259,6 +264,33 @@ impl Planner {
             Self::next_waypoint(s);
         }
         self.last = Some(to);
+        self.skip_roadless_start();
+    }
+
+    /// FUN_0041A258 for a node without an intersection (FUN_00408AA0 null, the walk on the start node): an empty
+    /// roadless segment (FUN_00419E98) as the step's slot.
+    pub fn step_roadless(&mut self) {
+        self.segments.push_back(Segment { junction: true, roadless: true, ..Default::default() });
+        self.slots.push(self.segments.len() - 1);
+        if self.slots.len() == 1 {
+            self.current = Some(self.segments.len() - 1);
+        }
+        self.skip_roadless_start();
+    }
+
+    /// FUN_0041A258's end at two planned steps: a roadless segment 0 moves the current segment on (FUN_0041A6C8)
+    /// and starts its cursor (FUN_00419F78), once more when that finds no waypoint.
+    fn skip_roadless_start(&mut self) {
+        if self.slots.len() != 2 || !self.segments.front().is_some_and(|s| s.roadless) {
+            return;
+        }
+        for _ in 0..2 {
+            self.next_segment();
+            let Some(c) = self.current else { return };
+            if Self::next_waypoint(&mut self.segments[c]) {
+                return;
+            }
+        }
     }
 }
 
@@ -452,8 +484,22 @@ pub struct Respawn {
 
 impl AiRoute {
     pub fn new(route: Route, laps: i32, shortcuts: Vec<Shortcut>, graph: &RoadGraph) -> Option<AiRoute> {
-        let walk = RouteWalk::new(route, laps);
-        walk.current()?;
+        let mut walk = RouteWalk::new(route, laps);
+        if walk.ended() {
+            return None;
+        }
+        // FUN_004086A0 → FUN_003DB6B0: the lap shortcut, the two shortcuts' nodes joined.
+        let mut shortcuts = shortcuts;
+        if let Some((a, b, src, dst)) = walk.route.lap_cut(laps)
+            && let Some(first) = shortcuts.get(a as usize)
+        {
+            let mut nodes = first.nodes.clone();
+            if 0 <= b {
+                nodes.extend(shortcuts.get(b as usize).map(|s| s.nodes.clone()).unwrap_or_default());
+            }
+            shortcuts.push(Shortcut { source: src as i32, destination: dst as i32, nodes });
+            walk.lap_flag = (shortcuts.len() - 1) as i16;
+        }
         let mut r = AiRoute { walk, planner: Planner::default(), window: Window::default(), shortcuts, last_advance: -1.0, timeout: -1.0, respawns: 0 };
         r.plan(graph, true, &mut || 0.5);
         Some(r)
@@ -463,14 +509,22 @@ impl AiRoute {
     /// planned (FUN_0041A698) and the walk has more (FUN_004089D0: not a node without edges on the last lap), walk on
     /// (FUN_00408AE0) and emit the new node with the taken edge's shortcut.
     fn plan(&mut self, graph: &RoadGraph, first: bool, rand: &mut dyn FnMut() -> f32) {
-        if first && let Some(k) = self.walk.current() {
-            let node = &self.walk.route.nodes[k];
-            let (road, scale, speed) = (node.road, node.scale, node.speed);
-            self.planner.step(graph, road, None, scale, speed);
+        if first {
+            match self.walk.current() {
+                Some(k) => {
+                    let node = &self.walk.route.nodes[k];
+                    let (road, scale, speed) = (node.road, node.scale, node.speed);
+                    self.planner.step(graph, road, None, scale, speed);
+                }
+                None => self.planner.step_roadless(),
+            }
         }
         while self.planner.steps() < 3 && !self.walk.ended() {
             let flag = self.walk.advance(rand());
-            let Some(k) = self.walk.current() else { break };
+            let Some(k) = self.walk.current() else {
+                self.planner.step_roadless();
+                break;
+            };
             let node = &self.walk.route.nodes[k];
             let (road, scale, speed) = (node.road, node.scale, node.speed);
             let sc = flag.filter(|&f| 0 <= f).and_then(|f| self.shortcuts.get(f as usize)).cloned();
@@ -572,6 +626,24 @@ mod tests {
         w.advance(0.5);
         w.advance(0.5);
         assert_eq!(w.current(), None, "laps done");
+    }
+
+    #[test]
+    fn lap_change_takes_the_lap_shortcut() {
+        // Nodes 0 (A) → 1 (B) → end; with the start's edge to 0 the cut is B's end edge then the start edge.
+        let with_start = Route { laps: 2, redo_start_cut: true, nodes: vec![node(10, vec![(1.0, 3, 1)]), node(20, vec![(1.0, 4, 3)]), node(0, vec![(1.0, 2, 0)]), node(0, vec![])] };
+        assert_eq!(with_start.lap_cut(2), Some((4, 2, 20, 10)));
+        assert_eq!(with_start.lap_cut(1), None);
+        // Without a start edge: B's end edge alone; a new lap restarts at node 0 without choosing again (B is not
+        // A), so the walk reports the lap shortcut.
+        let route = Route { laps: 2, redo_start_cut: true, nodes: vec![node(10, vec![(1.0, 3, 1)]), node(20, vec![(1.0, 4, 3)]), node(0, vec![]), node(0, vec![])] };
+        assert_eq!(route.lap_cut(2), Some((4, -1, 20, 10)));
+        let mut w = RouteWalk::new(route, 2);
+        w.lap_flag = 9;
+        assert_eq!(w.current(), Some(0));
+        assert_eq!(w.advance(0.5), Some(3));
+        assert_eq!(w.advance(0.5), Some(9));
+        assert_eq!(w.current(), Some(0));
     }
 
     #[test]

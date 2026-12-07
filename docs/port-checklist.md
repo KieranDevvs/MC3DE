@@ -642,7 +642,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       planner keeps three route steps planned in segments (the slots +0x140, shifted on entering an intersection
       segment by FUN_0041A6C8 / FUN_0041A768 and replanned by the window's next take, planner vt+0x10 FUN_0040EF70;
       ported 2026-12-07; over 3000 Bucktown frames 20 respawns against 24 with the old 32-waypoint queue, opponent 0
-      now stalls after a lap at (−130, 121), within 150 m of the idle player, the same class as below); `RedoStartCutOnLap`, the other
+      now stalls after a lap at (−130, 121), within 150 m of the idle player, the same class as below); the lap shortcut (`RedoStartCutOnLap`,
+      FUN_004086A0 / FUN_003DB6B0, route +0x08) and the walk's start on an edged start node (a roadless step,
+      FUN_00419E98, skipped by FUN_0041A258) are ported 2026-12-07 (Detroit Brickyard's opponents had no route
+      before; the wheel bump's remainder is now exact, as the PS2's round-toward-zero never leaves it below 0); the other
       behaviours (stop, pre-race path, personality, stuck) and the route-less fallback (the next checkpoint) are not
       the game's; obstacle avoidance ported 2026-12-06 (`avoid.rs`: FUN_00406028 / FUN_004FE270 / FUN_004FE670 /
       FUN_004076D8 / FUN_00404FE8 / FUN_00405888, opponent-ai.md "Obstacle avoidance"; Bucktown respawns 27 → 22 over

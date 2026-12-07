@@ -131,6 +131,9 @@ impl Axle {
                 if next <= sat {
                     break;
                 }
+                if j == usize::MAX {
+                    break;
+                }
                 lin[j].omega_sat = 1e11;
                 (j, sat)
             } else {
@@ -138,12 +141,12 @@ impl Axle {
                 if sat <= next {
                     break;
                 }
+                if j == usize::MAX {
+                    break;
+                }
                 lin[j].omega_sat = -1e11;
                 (j, sat)
             };
-            if j == usize::MAX {
-                break;
-            }
             n_torque -= (sat - current) * k_sum;
             k_sum = k_sum - lin[j].k + lin[j].k_after;
             current = sat;

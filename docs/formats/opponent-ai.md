@@ -545,6 +545,20 @@ of 0x58 bytes):
   road segment whose road is an intersection (kind 1 / 5) or missing shifts (FUN_0041A768): the segments before slot
   1 go, the slots move down, the last becomes −1, so the next take plans one more step. A new step's segments are
   emitted from the previous slot + 1 (its first flagged when following an intersection).
+- The walk starts on the route's start node when it has edges (FUN_00407D80). A start / end node has road −1, so
+  FUN_00408A00 gives no road and the step is roadless (FUN_00419E98: a segment with no waypoints). With two slots
+  filled (+0x13C == 2), FUN_0041A258 skips a roadless segment 0 (FUN_0041A6C8 + FUN_00419F78, twice when needed), so
+  the cursor starts on the next step's first waypoint. Of the shipped races' 3801 routes, 780 start on an edged node.
+
+**Lap shortcut** (FUN_004086A0, from the race set-up 0x3D554C, laps > 1 only):
+- The lap's last node is the last of 0..n with no edges or whose first edge leads to the end node (n + 1); the lap's
+  first node is the start's first-edge target, else node 0.
+- With `RedoStartCutOnLap` and a start with edges: the last node's first-edge flag and the start's first-edge flag
+  when the last node leads to the end, else (the start's flag, −1). Otherwise (the last node's flag, −1) when it
+  leads to the end, else none.
+- FUN_003DB6B0 joins the two shortcuts' nodes into a new race shortcut (source the first's, destination the
+  second's) and stores its index at route +0x08; FUN_00408AE0 returns it as the edge flag on wrapping to the next lap.
+  The shipped races hold 159 such cuts, all on `RedoStartCutOnLap` routes, none with a −1 first shortcut.
 - Each segment emits waypoints into a 200-entry ring (+0x154) through FUN_0041A9C8. A waypoint within 8 m of the
   previous one is dropped. One more than 1000 m away first gets a midpoint, with radius the smaller of the two, the
   previous one's scale and speed, and the new one's kind.

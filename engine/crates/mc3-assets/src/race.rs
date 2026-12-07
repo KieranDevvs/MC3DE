@@ -192,6 +192,33 @@ impl Route {
     pub fn start(&self) -> usize {
         self.nodes.len().saturating_sub(2)
     }
+
+    /// FUN_004086A0 (race set-up, 0x3D554C), with more than one lap: the lap's last node is the last of nodes 0..n
+    /// with no edges or whose first edge goes to the end; the lap's first the start's first target (node 0 without
+    /// one). With `RedoStartCutOnLap` and a start with edges: the shortcuts are the last node's end edge flag then
+    /// the start edge's (when the last node ends at the end), else the start edge's alone; otherwise the last node's
+    /// end edge flag alone (none when it does not end at the end). Returns (first shortcut, second or −1, the last
+    /// node's intersection, the first node's), which FUN_003DB6B0 joins into a new race shortcut (source, destination,
+    /// the first's nodes then the second's) whose index the walk takes on a lap change (route +0x08).
+    pub fn lap_cut(&self, laps: i32) -> Option<(i16, i16, u16, u16)> {
+        if laps <= 1 {
+            return None;
+        }
+        let n = self.start();
+        let start = self.nodes.get(n)?;
+        let first = self.nodes.get(start.edges.first().map_or(0, |e| e.2 as usize))?;
+        let ends = |k: usize| self.nodes[k].edges.first().is_some_and(|e| e.2 as usize == n + 1);
+        let last = (0..n).rev().find(|&k| self.nodes[k].edges.is_empty() || ends(k))?;
+        let l = &self.nodes[last];
+        let (a, b) = if !start.edges.is_empty() && self.redo_start_cut {
+            if ends(last) { (l.edges[0].1, start.edges[0].1) } else { (start.edges[0].1, -1) }
+        } else if ends(last) {
+            (l.edges[0].1, -1)
+        } else {
+            return None;
+        };
+        Some((a, b, l.road, first.road))
+    }
 }
 
 /// `RubberBand { … }` (FUN_003D6E88; record offsets, −1 when absent).
@@ -472,6 +499,37 @@ pub fn racer_count(race: &Race, class_of: impl Fn(&str) -> Option<usize>) -> i32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lap_cuts_of_the_shipped_races() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/race");
+        let mut stack = vec![root];
+        let (mut cuts, mut negative, mut redo) = (0, 0, 0);
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                    continue;
+                }
+                if p.extension().is_none_or(|x| x != "rac") {
+                    continue;
+                }
+                let Ok(r) = parse(&std::fs::read_to_string(&p).unwrap_or_default()) else { continue };
+                for o in &r.opponents {
+                    if let Some((a, b, ..)) = o.route.lap_cut(r.laps.unwrap_or(1)) {
+                        cuts += 1;
+                        redo += o.route.redo_start_cut as usize;
+                        if a < 0 {
+                            negative += 1;
+                            eprintln!("{}: first shortcut −1 (b {b}, redo {})", p.display(), o.route.redo_start_cut);
+                        }
+                    }
+                }
+            }
+        }
+        eprintln!("lap cuts {cuts}, with redo {redo}, first shortcut −1: {negative}");
+    }
 
     #[test]
     fn cop_immune() {
