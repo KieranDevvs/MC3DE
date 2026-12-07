@@ -147,5 +147,9 @@ public class PropLoadTests
         Assert.False(pole.StaysPut);
         Assert.False(trash.StaysPut);
         Assert.Equal(2f, trash.GravityScale);
+        // Contact elasticity override (+0x94): 0.2 on street lights, none on trees (−1) and kind-1 props.
+        Assert.Equal(0.2f, pole.ContactElasticity!.Value, 0.0001f);
+        Assert.Null(archetypes.Single(x => x.Name == "a_prop_alpha_tree_01x").ContactElasticity);
+        Assert.Null(trash.ContactElasticity);
     }
 }

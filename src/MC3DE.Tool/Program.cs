@@ -974,7 +974,7 @@ static string WritePropPhysics(IGameArchive archive, string variant, string outP
         }
         arch.Add(new System.Text.Json.Nodes.JsonObject
         {
-            ["name"] = a.Name, ["kind"] = a.Kind, ["mass"] = a.Mass, ["fixed"] = a.StaysPut, ["gravity"] = a.GravityScale,
+            ["name"] = a.Name, ["kind"] = a.Kind, ["mass"] = a.Mass, ["fixed"] = a.StaysPut, ["gravity"] = a.GravityScale, ["elasticity"] = a.ContactElasticity,
             ["inertia"] = new System.Text.Json.Nodes.JsonArray(a.Inertia.X, a.Inertia.Y, a.Inertia.Z),
             ["offset"] = new System.Text.Json.Nodes.JsonArray(a.Offset.X, a.Offset.Y, a.Offset.Z), ["shapes"] = shapes,
         });

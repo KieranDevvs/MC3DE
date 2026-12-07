@@ -2576,7 +2576,7 @@ impl Game {
             let v_before = world.physics.bodies[car.chassis].linvel();
             let opp_before: Vec<Vec3> = self.opponents.iter().map(|o| world.physics.bodies[o.car.chassis].linvel()).collect();
             world.snapshot();
-            world.physics.step();
+            world.physics.step_with_events(&props::ContactHooks, &());
             self.impacts.extend(car.impacts(world, v_before));
             for (o, v) in self.opponents.iter_mut().zip(opp_before) {
                 let hits = o.car.impacts(world, v);

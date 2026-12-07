@@ -5,6 +5,12 @@
 //! shapes. Bodies start asleep, so they hold their placement until something hits them. The game's own activation
 //! rules (when an inactive prop becomes active, break thresholds) are not reversed yet (GU-30); neither is the
 //! surface of box bounds or the centre of mass (the bound's centroid offset +0x20 is used).
+//!
+//! Contact materials: the game combines a pair's materials per contact (FUN_004DD248) as friction
+//! max(0, μA · μB) and elasticity min(1, eA · eB), so prop colliders use Rapier's multiply rule (it outranks the
+//! default average) with `prop.physicst`'s friction 1 and elasticity 0. Kind-3 archetypes with +0x94 ≥ 0 (street
+//! lights, 0.2) then overwrite the elasticity of each contact in their pre-process callback FUN_003888C0, which runs
+//! between the combine and the solve; `ContactHooks` does the same.
 
 use crate::vehicle::World;
 use anyhow::{Context, Result};
@@ -35,6 +41,9 @@ struct Archetype {
     inertia: [f32; 3],
     #[serde(default)]
     offset: [f32; 3],
+    /// Archetype +0x94 when ≥ 0: replaces the combined elasticity of every contact (FUN_003888C0).
+    #[serde(default)]
+    elasticity: Option<f32>,
     shapes: Vec<Shape>,
 }
 
@@ -107,6 +116,33 @@ fn collider(shape: &Shape) -> Option<ColliderBuilder> {
     Some(builder.position(Pose::from_parts(t, r)))
 }
 
+/// The surface index lives in the low 64 bits of a collider's user data (readers take `as usize`); a prop's
+/// contact-elasticity override sits above it: bit 96 set, the f32 bits in 64..96.
+fn elasticity_tag(e: f32) -> u128 {
+    (1u128 << 96) | ((e.to_bits() as u128) << 64)
+}
+
+fn elasticity_of(user_data: u128) -> Option<f32> {
+    (user_data >> 96 & 1 == 1).then(|| f32::from_bits((user_data >> 64) as u32))
+}
+
+/// Physics hooks for the world step: the street lights' per-contact elasticity (FUN_003888C0). The game calls the
+/// pair's callbacks object 1 then object 2 (FUN_004F2318), so when both carry a value the second one's stands;
+/// here collider 2's.
+pub struct ContactHooks;
+
+impl PhysicsHooks for ContactHooks {
+    fn modify_solver_contacts(&self, context: &mut ContactModificationContext) {
+        let e = [context.collider1, context.collider2]
+            .into_iter()
+            .filter_map(|h| context.colliders.get(h).and_then(|c| elasticity_of(c.user_data)))
+            .last();
+        if let (Some(e), Some(m)) = (e, context.rigid_mut()) {
+            *m.restitution = e;
+        }
+    }
+}
+
 impl Props {
     /// Loads `path` and adds its bodies to `world`, linking each to the city instances named
     /// `…#prop<class>.<index>@…` (the tooling's library render parts).
@@ -139,7 +175,17 @@ impl Props {
                 let Some(c) = collider(shape) else { continue };
                 let surface = shape.surface.as_deref().map(|s| world.surface_index(s)).unwrap_or(0);
                 // Inactive: collides only with cars until woken (see `update`).
-                let c = c.density(0.0).friction(1.0).user_data(surface).collision_groups(crate::vehicle::groups(crate::vehicle::GROUP_PROP, crate::vehicle::GROUP_CAR));
+                let c = c
+                    .density(0.0)
+                    .friction(1.0)
+                    .restitution(0.0)
+                    .friction_combine_rule(CoefficientCombineRule::Multiply)
+                    .restitution_combine_rule(CoefficientCombineRule::Multiply)
+                    .collision_groups(crate::vehicle::groups(crate::vehicle::GROUP_PROP, crate::vehicle::GROUP_CAR));
+                let c = match arch.elasticity {
+                    Some(e) => c.user_data(surface | elasticity_tag(e)).active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS),
+                    None => c.user_data(surface),
+                };
                 world.physics.insert_collider(c, Some(handle));
             }
             bodies.push(Body { handle, placement_inv: placement.inverse(), instances: by_key.remove(&(b.class, b.index)).unwrap_or_default(), moved: false });
@@ -199,6 +245,43 @@ mod tests {
         let hull = Shape { kind: 3, matrix: id, radius: 0.0, length: 0.0, vertices: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], surface: None };
         assert!(collider(&hull).is_some());
         assert!(collider(&Shape { kind: 9, ..hull }).is_none());
+    }
+
+    #[test]
+    fn elasticity_tag_keeps_the_surface_index() {
+        let d = 3u128 | elasticity_tag(0.2);
+        assert_eq!(d as usize, 3);
+        assert_eq!(elasticity_of(d), Some(0.2));
+        assert_eq!(elasticity_of(3), None);
+        assert_eq!(elasticity_of(elasticity_tag(0.0)), Some(0.0));
+    }
+
+    /// A ball dropped on a fixed prop collider: multiply-combined with `prop.physicst`'s elasticity 0 it stops dead,
+    /// with a street light's +0x94 override it bounces.
+    #[test]
+    fn a_light_overrides_the_contact_elasticity() {
+        fn bounce(tag: Option<f32>) -> f32 {
+            let mut w = PhysicsWorld::new();
+            let floor = ColliderBuilder::cuboid(5.0, 0.5, 5.0)
+                .restitution(0.0)
+                .friction_combine_rule(CoefficientCombineRule::Multiply)
+                .restitution_combine_rule(CoefficientCombineRule::Multiply);
+            let floor = match tag {
+                Some(e) => floor.user_data(elasticity_tag(e)).active_hooks(ActiveHooks::MODIFY_SOLVER_CONTACTS),
+                None => floor,
+            };
+            w.insert_collider(floor, None);
+            let ball = w.insert_body(RigidBodyBuilder::dynamic().translation(Vec3::new(0.0, 3.0, 0.0)));
+            w.insert_collider(ColliderBuilder::ball(0.5).restitution(0.9), Some(ball));
+            let mut up = 0.0f32;
+            for _ in 0..240 {
+                w.step_with_events(&ContactHooks, &());
+                up = up.max(w.bodies[ball].linvel().y);
+            }
+            up
+        }
+        assert!(bounce(None) < 0.5, "prop elasticity 0 multiplies to no bounce");
+        assert!(bounce(Some(0.2)) > 0.5, "the 0.2 override bounces");
     }
 
     #[test]

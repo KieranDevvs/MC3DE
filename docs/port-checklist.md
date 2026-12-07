@@ -897,9 +897,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       archetypes of mass 0; an active one would scale a car's collision damage by 0, FUN_002D4DF8, and the port counts
       them as static, scale 1, until their activity is traced.) Traced: the collision callback FUN_003889D0 re-deactivates
       kind-3 archetypes whose s16 +0x92 is 1 (trees, `breakwin`), so those are fixed bodies; friction 1.0 and
-      elasticity 0 match `physicslib/prop.physicst`; gravity is the archetype's +0x3C scale (2.0, FUN_004DB7C8). Still interim: the centre of mass is the bound's centroid
-      offset (+0x20; the +0x2C CG offset is 0 on composites), Rapier's contact combine rules, FUN_003888C0's
-      per-contact value (+0x94: 0.2 for lights) is not applied, and box bounds (type 2) have no material list
+      elasticity 0 match `physicslib/prop.physicst`; gravity is the archetype's +0x3C scale (2.0, FUN_004DB7C8). The contact materials are ported (resolved
+      2026-12-07, city.md "Contact materials"): FUN_004DD248 combines a pair as friction max(0, μA · μB) and
+      elasticity min(1, eA · eB) (contact +0x3C / +0x40), so prop colliders use Rapier's multiply rule with
+      `prop.physicst` (1, 0), and FUN_003888C0's +0x94 (0.2 on lights, `elasticity` in the export) replaces the
+      elasticity of their contacts through a solver-contact hook (`props::ContactHooks`). Still interim: the centre of
+      mass is the bound's centroid offset (+0x20; the +0x2C CG offset is 0 on composites), box bounds (type 2) have
+      no material list (friction 1, elasticity 0 as `prop`), and car–city contacts keep Rapier's average with the
+      city trimesh at friction 1 / elasticity 0 rather than the product with the polygon's surface
 - [ ] GU-12 Car runtime textures shown as preview colours (template-name heuristics, `CarDefinition.PreviewColour`).
       The paint itself is ported (R-11: paint jobs, the `__metalflake__` map with its reflected lights, the vinyl
       `__decal__`), and every lit template is now coloured by the rig (R-13). **Resolved 2026-12-07: the car's own
