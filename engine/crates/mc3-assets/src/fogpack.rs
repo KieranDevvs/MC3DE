@@ -136,7 +136,7 @@ mod tests {
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             if name.ends_with("_fog.pck") {
-                let p = FogPack::parse(&std::fs::read(e.path()).unwrap()).unwrap_or_else(|err| panic!("{name}: {err:#}"));
+                let p = FogPack::parse(&crate::overlay::read(e.path()).unwrap()).unwrap_or_else(|err| panic!("{name}: {err:#}"));
                 assert!(p.volumes.iter().all(|v| v.particles.len() <= 1024), "{name}");
             }
         }

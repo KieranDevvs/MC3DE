@@ -11,6 +11,7 @@ use std::path::Path;
 pub mod anim1;
 pub mod cutscene;
 pub mod bnd;
+pub mod overlay;
 pub mod damage;
 pub mod fogpack;
 pub mod flash;
@@ -198,7 +199,7 @@ impl Scene {
     pub fn load(path: impl AsRef<Path>) -> Result<Scene> {
         let path = path.as_ref();
         let (doc, buffers, images) =
-            gltf::import(path).with_context(|| format!("loading {}", path.display()))?;
+            gltf::import(crate::overlay::resolve(path)).with_context(|| format!("loading {}", path.display()))?;
 
         let textures = doc
             .textures()

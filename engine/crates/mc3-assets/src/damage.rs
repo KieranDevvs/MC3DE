@@ -120,7 +120,7 @@ mod tests {
         for car in std::fs::read_dir(&dir).unwrap().flatten() {
             for f in std::fs::read_dir(car.path()).into_iter().flatten().flatten() {
                 if f.path().extension().is_some_and(|x| x == "damage") {
-                    parse(&std::fs::read_to_string(f.path()).unwrap()).unwrap_or_else(|e| panic!("{}: {e:#}", f.path().display()));
+                    parse(&crate::overlay::read_to_string(f.path()).unwrap()).unwrap_or_else(|e| panic!("{}: {e:#}", f.path().display()));
                     n += 1;
                 }
             }

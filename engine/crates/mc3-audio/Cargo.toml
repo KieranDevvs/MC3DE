@@ -8,3 +8,4 @@ license.workspace = true
 anyhow = "1.0.105"
 cpal = "0.18.2"
 log = "0.4.35"
+mc3-assets = { path = "../mc3-assets" }

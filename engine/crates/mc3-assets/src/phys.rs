@@ -207,7 +207,7 @@ mod tests {
         let mut files = Vec::new();
         walk(&root, &mut files);
         for f in &files {
-            parse(&std::fs::read_to_string(f).unwrap()).unwrap_or_else(|e| panic!("{}: {e:#}", f.display()));
+            parse(&crate::overlay::read_to_string(f).unwrap()).unwrap_or_else(|e| panic!("{}: {e:#}", f.display()));
         }
         assert!(files.len() >= 35, "{} .phys files", files.len());
     }

@@ -78,10 +78,10 @@ pub struct Surfaces {
 
 impl Surfaces {
     pub fn load(dir: &Path) -> anyhow::Result<Surfaces> {
-        let names = std::fs::read_to_string(dir.join("physicslist.txt"))?;
+        let names = mc3_assets::overlay::read_to_string(dir.join("physicslist.txt"))?;
         let mut list = Vec::new();
         for name in names.lines().map(str::trim).filter(|l| !l.is_empty()) {
-            let text = std::fs::read_to_string(dir.join(format!("{name}.physicst"))).unwrap_or_default();
+            let text = mc3_assets::overlay::read_to_string(dir.join(format!("{name}.physicst"))).unwrap_or_default();
             list.push(Surface::parse(name, &text));
         }
         Ok(Surfaces { list })

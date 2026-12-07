@@ -24,7 +24,7 @@ pub struct Tune {
 impl Tune {
     pub fn load(path: impl AsRef<Path>) -> Result<Tune> {
         let path = path.as_ref();
-        let text = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        let text = crate::overlay::read(path).with_context(|| format!("reading {}", path.display()))?;
         Ok(Tune::parse(&String::from_utf8_lossy(&text)))
     }
 

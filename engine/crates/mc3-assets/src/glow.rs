@@ -96,7 +96,7 @@ mod tests {
             for e in entries.flatten() {
                 let p = e.path();
                 if p.extension().is_some_and(|x| x == ext) {
-                    let g = GlowTune::parse(&String::from_utf8_lossy(&std::fs::read(&p).unwrap())).unwrap_or_else(|err| panic!("{}: {err:#}", p.display()));
+                    let g = GlowTune::parse(&String::from_utf8_lossy(&crate::overlay::read(&p).unwrap())).unwrap_or_else(|err| panic!("{}: {err:#}", p.display()));
                     if ext == "mcstarfield" {
                         counts.2 += 1;
                         assert!(g.f32("m_sizeMod").is_some(), "{}", p.display());

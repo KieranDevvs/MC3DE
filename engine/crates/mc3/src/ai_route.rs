@@ -721,7 +721,7 @@ mod tests {
     fn bucktown_route_follows_roads() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
         let Ok(graph) = RoadGraph::load(root.join("city/atlanta/atlanta_city.aib")) else { return };
-        let Ok(text) = std::fs::read_to_string(root.join("tune/race/atlanta/circuit/easy/atl_circuit_easy_bucktown_race01.rac")) else { return };
+        let Ok(text) = mc3_assets::overlay::read_to_string(root.join("tune/race/atlanta/circuit/easy/atl_circuit_easy_bucktown_race01.rac")) else { return };
         let race = mc3_assets::race::parse(&text).unwrap();
         assert_eq!(race.shortcuts.len(), 7);
         let o = &race.opponents[0];

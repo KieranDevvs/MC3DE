@@ -52,7 +52,7 @@ impl Font {
     /// Loads `<dir>/<name>.json` and its pages `<name>_NN.png` (and `_NNs.png` when the font is outlined).
     pub fn load(ui: &mut UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, dir: &Path, name: &str) -> Result<Font> {
         let path = dir.join(format!("{name}.json"));
-        let json: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).with_context(|| format!("reading {}", path.display()))?)?;
+        let json: serde_json::Value = serde_json::from_slice(&mc3_assets::overlay::read(&path).with_context(|| format!("reading {}", path.display()))?)?;
         let header: Vec<f32> = json["header"].as_array().context("header")?.iter().map(|v| v.as_f64().unwrap_or(0.0) as f32).collect();
         let glyphs: Vec<Glyph> = json["glyphs"]
             .as_array()
@@ -70,7 +70,7 @@ impl Font {
         let mut outline = Vec::new();
         let mut load_page = |file: String| -> Result<(UiTexture, (f32, f32))> {
             let png = dir.join(file);
-            let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+            let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
             let (w, h) = img.dimensions();
             Ok((ui.add_texture(device, queue, w, h, &img), (w as f32, h as f32)))
         };

@@ -254,7 +254,7 @@ mod tests {
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             if name.ends_with("_props.pck") {
-                let lights = library_lights(&std::fs::read(e.path()).unwrap()).unwrap_or_else(|err| panic!("{name}: {err:#}"));
+                let lights = library_lights(&crate::overlay::read(e.path()).unwrap()).unwrap_or_else(|err| panic!("{name}: {err:#}"));
                 assert!(lights.iter().all(|l| l.def.range == 20.0), "{name}");
                 total += lights.len();
             }

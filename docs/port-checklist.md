@@ -2138,7 +2138,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       with no disc or seek emulation: a cold start with Atlanta, its collision, a car and 4,549 prop bodies to the
       first rendered frame takes 1.7 s on an RTX 4080 SUPER machine; a city/time/weather switch ~1.2 s (W-01))
 - [ ] PC-05 Steam Deck / controller-only friendliness
-- [ ] PC-06 Mod-friendly asset overrides (optional)
+- [x] PC-06 Mod-friendly asset overrides (optional) (2026-12-07): settings `mods` lists folders laid out like the
+      exported data folder (`out/engine`); `mc3_assets::overlay` maps every engine file read (`overlay::read` /
+      `read_to_string` / `resolve`: scenes, cars, tunes, maps, sounds, strings, HUD images, movies) under the scene's
+      folder to the first mod folder holding the same relative path. Files are replaced, not added: folder listings
+      (car lists, sound banks) read the exported folder. Checked: a mod `atlanta_midnight_clear.glb` replaces the
+      exported scene
 
 ## 19. Tooling, testing and QA (`T`)
 

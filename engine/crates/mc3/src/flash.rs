@@ -1220,7 +1220,7 @@ mod tests {
     #[test]
     fn legal_screen_plays_onto_the_stage() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/legal_en.pck");
-        let Ok(data) = std::fs::read(path) else { return };
+        let Ok(data) = mc3_assets::overlay::read(path) else { return };
         let mut p = Player::new(FlashPack::parse(data).unwrap()).unwrap();
         assert_eq!(p.get_global("StartOfTransitionOut").float(), 0.0);
         for _ in 0..60 {
@@ -1240,7 +1240,7 @@ mod tests {
     #[test]
     fn loading_screen_transitions_out_on_request() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/loading_generic_a.pck");
-        let Ok(data) = std::fs::read(path) else { return };
+        let Ok(data) = mc3_assets::overlay::read(path) else { return };
         let mut p = Player::new(FlashPack::parse(data).unwrap()).unwrap();
         p.set_global("showMenus", Value::Int(1));
         p.set_global("system", Value::Str("ps2".into()));
@@ -1262,7 +1262,7 @@ mod tests {
     #[test]
     fn helpers_follow_the_natives() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/legal_en.pck");
-        let Ok(data) = std::fs::read(path) else { return };
+        let Ok(data) = mc3_assets::overlay::read(path) else { return };
         let mut p = Player::new(FlashPack::parse(data).unwrap()).unwrap();
         let Value::Object(math) = p.get(Obj::Clip(0), "Math") else { panic!("no Math") };
         assert_eq!(p.call_method(&Value::Object(math), "sin", &[Value::Float(std::f32::consts::FRAC_PI_2)]).unwrap(), Value::Float(1.0));

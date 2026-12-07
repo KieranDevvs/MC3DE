@@ -433,14 +433,14 @@ impl CityTrains {
         }
         let graph = RoadGraph::load(assets.join("city").join(city).join(format!("{city}_city.aib")))?;
         let tracks = build_tracks(&graph);
-        let names = mc3_assets::train::parse_train_types(&std::fs::read_to_string(&type_path)?)?;
+        let names = mc3_assets::train::parse_train_types(&mc3_assets::overlay::read_to_string(&type_path)?)?;
         let defs = mc3_assets::train::load_trains(&train_path)?;
         let mut half_lengths = Vec::new();
         let mut half_extents = Vec::new();
         let mut scenes = Vec::new();
         for name in &names {
             let bnd = assets.join("vehicle").join(name).join("bound").join("bound.bnd");
-            let text = std::fs::read_to_string(&bnd).with_context(|| format!("reading {}", bnd.display()))?;
+            let text = mc3_assets::overlay::read_to_string(&bnd).with_context(|| format!("reading {}", bnd.display()))?;
             let (lo, hi) = mc3_assets::train::bound_box(&text).context("bound without vertices")?;
             half_lengths.push((hi.z - lo.z) * 0.5);
             half_extents.push(((hi.x - lo.x) * 0.5, (hi.z - lo.z) * 0.5));

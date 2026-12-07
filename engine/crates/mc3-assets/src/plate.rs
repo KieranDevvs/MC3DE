@@ -206,8 +206,8 @@ mod tests {
     fn data() -> Option<(VinylPacks, Vec<PlateStyle>)> {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets");
         let dir = root.join("resources/vehicle");
-        let packs = VinylPacks::new(std::fs::read(dir.join("decal.pck")).ok()?, std::fs::read(dir.join("decal.ppf")).ok()?).ok()?;
-        let styles = parse_styles(&std::fs::read_to_string(root.join("tune/vehicle/customdata/customplates.txt")).ok()?);
+        let packs = VinylPacks::new(crate::overlay::read(dir.join("decal.pck")).ok()?, crate::overlay::read(dir.join("decal.ppf")).ok()?).ok()?;
+        let styles = parse_styles(&crate::overlay::read_to_string(root.join("tune/vehicle/customdata/customplates.txt")).ok()?);
         Some((packs, styles))
     }
 

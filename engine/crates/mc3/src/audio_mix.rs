@@ -115,7 +115,7 @@ impl MixEventData {
     }
 
     pub fn load(path: &Path) -> anyhow::Result<MixEventData> {
-        Ok(MixEventData::parse(&std::fs::read_to_string(path)?))
+        Ok(MixEventData::parse(&mc3_assets::overlay::read_to_string(path)?))
     }
 }
 

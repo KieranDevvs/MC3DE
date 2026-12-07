@@ -79,7 +79,7 @@ impl<'a> Tokens<'a> {
 impl Occluders {
     pub fn load(path: impl AsRef<Path>) -> Result<Occluders> {
         let path = path.as_ref();
-        let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let text = crate::overlay::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         Occluders::parse(&text).with_context(|| format!("parsing {}", path.display()))
     }
 

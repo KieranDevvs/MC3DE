@@ -195,7 +195,7 @@ impl Props {
     /// Loads `path` and adds its bodies to `world`, linking each to the city instances named
     /// `…#prop<class>.<index>@…` (the tooling's library render parts).
     pub fn load(path: &Path, world: &mut World, city: &Scene) -> Result<Props> {
-        let file: File = serde_json::from_slice(&std::fs::read(path).with_context(|| path.display().to_string())?)
+        let file: File = serde_json::from_slice(&mc3_assets::overlay::read(path).with_context(|| path.display().to_string())?)
             .with_context(|| format!("parsing {}", path.display()))?;
         let mut by_key: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
         for (i, inst) in city.instances.iter().enumerate() {

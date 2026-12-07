@@ -287,6 +287,9 @@ fn parse_args() -> Result<Args> {
         out.scene = "atlanta_midnight_clear".into();
     }
     out.scene = data::resolve_glb(root.as_deref(), &out.scene);
+    // Mod overrides (PC-06): files under the settings' `mods` folders replace the exported ones beside the scene.
+    let base = std::path::Path::new(&out.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    mc3_assets::overlay::set(&base, out.settings.mods.iter().map(std::path::PathBuf::from).collect());
     out.car = out.car.map(|c| data::resolve_glb(root.as_deref(), &c));
     out.collision = out.collision.map(|c| data::resolve_glb(root.as_deref(), &c));
     if out.car.is_some() && out.collision.is_none() {
@@ -408,7 +411,7 @@ fn load_race(tune: &std::path::Path, name: &str) -> Result<(mc3_assets::race::Ra
         }
         found.with_context(|| format!("race {name} not found under {}", tune.join("race").display()))?
     };
-    let text = String::from_utf8_lossy(&std::fs::read(&path)?).into_owned();
+    let text = String::from_utf8_lossy(&mc3_assets::overlay::read(&path)?).into_owned();
     Ok((mc3_assets::race::parse(&text).with_context(|| path.display().to_string())?, path))
 }
 
@@ -416,7 +419,7 @@ fn load_race(tune: &std::path::Path, name: &str) -> Result<(mc3_assets::race::Ra
 fn spawn_point(world: &World, city_scene: &Scene, tune_dir: Option<&str>, city: &str, shift: Option<f32>, index: usize, race_start: Option<&mc3_assets::reset::ResetPoint>) -> Result<(f32, f32, f32, f32, Option<Vec3>)> {
     let (lo, hi) = city_scene.bounds();
     let points = tune_dir
-        .and_then(|d| std::fs::read_to_string(std::path::Path::new(d).join("city").join(format!("{city}.reset"))).ok())
+        .and_then(|d| mc3_assets::overlay::read_to_string(std::path::Path::new(d).join("city").join(format!("{city}.reset"))).ok())
         .map(|t| mc3_assets::reset::parse(&t))
         .unwrap_or_default();
     if index > 0 && index >= points.len() {
@@ -472,7 +475,7 @@ fn apply_car_paint(
 ) -> Result<Option<(mc3_assets::paint::PaintJob, Vec<u8>, usize)>> {
     use mc3_assets::vinyl;
     let dir = assets.join("resources").join("vehicle");
-    let packs = vinyl::VinylPacks::new(std::fs::read(dir.join("decal.pck"))?, std::fs::read(dir.join("decal.ppf"))?)?;
+    let packs = vinyl::VinylPacks::new(mc3_assets::overlay::read(dir.join("decal.pck"))?, mc3_assets::overlay::read(dir.join("decal.ppf"))?)?;
     let mut paint_out = None;
     if let Some(cfg) = cfg {
         let job = mc3_assets::paint::PaintJob::from_carcfg(cfg, &mc3_assets::paint::PaintJob::groups(&packs)?)?;
@@ -488,7 +491,7 @@ fn apply_car_paint(
         log::info!("paint job {} (type {})", job.name, job.paint_type);
         paint_out = Some((job, map, t));
         // The licence plate (`__licenseplate__`): the carcfg's `LicenseBG` style and letters (mc3_assets::plate).
-        let styles = mc3_assets::plate::parse_styles(&std::fs::read_to_string(assets.join("tune/vehicle/customdata/customplates.txt"))?);
+        let styles = mc3_assets::plate::parse_styles(&mc3_assets::overlay::read_to_string(assets.join("tune/vehicle/customdata/customplates.txt"))?);
         let plate = mc3_assets::plate::car_plate(&packs, &styles, cfg)?;
         scene.textures.push(mc3_assets::TextureData { width: plate.width as u32, height: plate.height as u32, rgba: plate.rgba() });
         let t = scene.textures.len() - 1;
@@ -862,7 +865,7 @@ impl Game {
         if let (Some(race), None) = (&race, &args.cutscene) {
             // FUN_003DF450 → FUN_0026CC48: the intro picked for the racer count (FUN_003D8A88), loaded from its
             // `cast.ian` (the only path the game takes), placed by FUN_0026CD48.
-            let classes = std::fs::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
+            let classes = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
             let racers = mc3_assets::race::racer_count(race, |c| classes.get(c).copied());
             match race.intro.as_ref().and_then(|n| n.pick(racers)) {
                 Some((name, pos, dir)) => {
@@ -885,11 +888,11 @@ impl Game {
         // `CameraNode` entry for the racer count: `anim/<name>.anim`, its length = frames / 30 (FUN_003F1A38).
         game.pre_race_cam = match (&race, &game.cutscene) {
             (Some(r), None) => {
-                let classes = std::fs::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
+                let classes = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
                 let racers = mc3_assets::race::racer_count(r, |c| classes.get(c).copied());
                 r.pre_race_camera.as_ref().and_then(|n| {
                     let (name, _, transform) = n.pick(racers)?;
-                    let bytes = std::fs::read(tune_root.parent().unwrap_or(&tune_root).join("anim").join(format!("{}.anim", name.to_ascii_lowercase()))).ok()?;
+                    let bytes = mc3_assets::overlay::read(tune_root.parent().unwrap_or(&tune_root).join("anim").join(format!("{}.anim", name.to_ascii_lowercase()))).ok()?;
                     let anim = mc3_assets::anim1::parse(&bytes).ok()?;
                     log::info!("race: pre-race camera {name}");
                     Some(race::PreRaceCamera::new(anim, n.position, n.direction.normalize_or_zero(), *transform))
@@ -904,7 +907,7 @@ impl Game {
         let png = game.scene_dir.parent().map(|p| p.join("png").join("texture")).unwrap_or_default();
         game.glow_textures = ["fx_hlight_glow", "fx_starpattern"]
             .iter()
-            .filter_map(|n| image::open(png.join(format!("{n}.png"))).map_err(|e| log::warn!("glow texture {n}: {e}")).ok())
+            .filter_map(|n| image::open(mc3_assets::overlay::resolve(png.join(format!("{n}.png")))).map_err(|e| log::warn!("glow texture {n}: {e}")).ok())
             .map(|i| {
                 let i = i.to_rgba8();
                 (i.width(), i.height(), i.into_raw())
@@ -959,9 +962,9 @@ impl Game {
         // the player's car (the session car) and the weather (session +8, rain 2); the start vt+0x30 (FUN_003F23A8)
         // clears the splits.
         game.autocross = game.race.as_ref().filter(|(p, _)| p.race_type == 21).map(|(p, _)| {
-            let names = std::fs::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_names(&t)).unwrap_or_default();
+            let names = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_names(&t)).unwrap_or_default();
             let n = p.checkpoints.len();
-            let text = race_path.as_ref().and_then(|rp| std::fs::read_to_string(rp.with_extension("autox")).map_err(|e| log::warn!("autocross {}: {e}", rp.display())).ok()).unwrap_or_default();
+            let text = race_path.as_ref().and_then(|rp| mc3_assets::overlay::read_to_string(rp.with_extension("autox")).map_err(|e| log::warn!("autocross {}: {e}", rp.display())).ok()).unwrap_or_default();
             let rows = autocross::parse_autox(&text, &names, n);
             let mut rand = engine_sound::Lcg::default();
             let mut a = autocross::Autocross::new(n, names.len(), &mut rand);
@@ -1079,11 +1082,11 @@ impl Game {
             let load_neon = || -> Result<Option<(neon::Neon, Vec<(u32, u32, Vec<u8>)>)>> {
                 let Some(cfg) = cfg.as_ref() else { return Ok(None) };
                 let dir = assets.join("resources").join("vehicle");
-                let packs = mc3_assets::vinyl::VinylPacks::new(std::fs::read(dir.join("decal.pck"))?, std::fs::read(dir.join("decal.ppf"))?)?;
+                let packs = mc3_assets::vinyl::VinylPacks::new(mc3_assets::overlay::read(dir.join("decal.pck"))?, mc3_assets::overlay::read(dir.join("decal.ppf"))?)?;
                 let Some(n) = neon::Neon::from_carcfg(cfg, &packs.color_list(0x90)?) else { return Ok(None) };
                 let png = assets.parent().context("no out folder")?.join("png");
                 let read = |p: std::path::PathBuf| -> Result<(u32, u32, Vec<u8>)> {
-                    let img = image::open(&p).with_context(|| format!("reading {}", p.display()))?.to_rgba8();
+                    let img = image::open(mc3_assets::overlay::resolve(&p)).with_context(|| format!("reading {}", p.display()))?.to_rgba8();
                     Ok((img.width(), img.height(), img.into_raw()))
                 };
                 let glow = read(png.join("texture").join("fx_car_neon_glow.png"))?;
@@ -1100,7 +1103,7 @@ impl Game {
                     return Ok(Some([c[0], c[1], c[2], cfg.f32("HudCustomA", 100.0) / 100.0 * 0.5 + 0.5]));
                 }
                 let dir = assets.join("resources").join("vehicle");
-                let packs = mc3_assets::vinyl::VinylPacks::new(std::fs::read(dir.join("decal.pck"))?, std::fs::read(dir.join("decal.ppf"))?)?;
+                let packs = mc3_assets::vinyl::VinylPacks::new(mc3_assets::overlay::read(dir.join("decal.pck"))?, mc3_assets::overlay::read(dir.join("decal.ppf"))?)?;
                 Ok(packs.color_list(0x84)?.colors.get(idx as usize).map(|c| c.0))
             };
             match load_hud_color() {
@@ -1119,7 +1122,7 @@ impl Game {
                     return Ok(Some([c[0], c[1], c[2], cfg.f32("CaliperCustomA", 100.0) / 100.0]));
                 }
                 let dir = assets.join("resources").join("vehicle");
-                let packs = mc3_assets::vinyl::VinylPacks::new(std::fs::read(dir.join("decal.pck"))?, std::fs::read(dir.join("decal.ppf"))?)?;
+                let packs = mc3_assets::vinyl::VinylPacks::new(mc3_assets::overlay::read(dir.join("decal.pck"))?, mc3_assets::overlay::read(dir.join("decal.ppf"))?)?;
                 Ok(packs.color_list(0x84)?.colors.get(idx as usize).map(|c| c.0))
             };
             match caliper() {
@@ -1171,7 +1174,7 @@ impl Game {
                 }
                 let ptx = |n: &str| -> Result<particles::Ptx> { Ok(particles::Ptx::from_tune(&Tune::load(tune_dir.join("vehicle").join(n))?)) };
                 let png = assets.parent().context("no out folder")?.join("png").join("texture").join("fx_carparticles_4x4.png");
-                let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+                let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
                 let fx = exhaust::ExhaustFx::new(outlets, ptx("exhaustsmoke.ptx")?, ptx("exhaustbackfire.ptx")?, ptx("exhaustnitro.ptx")?, ptx("exhaustnitropuff.ptx")?);
                 Ok(Some((fx, (img.width(), img.height(), img.into_raw()))))
             };
@@ -1185,7 +1188,7 @@ impl Game {
                     return Ok(Some(mc3_assets::vinyl::color_wheel(cfg.f32("NitrousCustomX", 128.0), cfg.f32("NitrousCustomY", 128.0), 1.0, false)));
                 }
                 let dir = assets.join("resources").join("vehicle");
-                let packs = mc3_assets::vinyl::VinylPacks::new(std::fs::read(dir.join("decal.pck"))?, std::fs::read(dir.join("decal.ppf"))?)?;
+                let packs = mc3_assets::vinyl::VinylPacks::new(mc3_assets::overlay::read(dir.join("decal.pck"))?, mc3_assets::overlay::read(dir.join("decal.ppf"))?)?;
                 Ok(packs.color_list(0x80)?.colors.get(idx as usize).map(|c| [c.0[0], c.0[1], c.0[2]]))
             };
             game.wheel_fx = Some(wheel_fx::WheelFx::load(&assets.join("tune").join("effects")));
@@ -1223,7 +1226,7 @@ impl Game {
             game.head_color = glow::headlight_color(custom.is_some_and(|c| c.f32("m_hasXenonHeadlights", 0.0) != 0.0));
             log::info!("car lights: {} fog, {} brake, {} side (kits {kits:?})", lights.fog.len(), lights.brake.len(), lights.side.len());
             let png = tune_dir.parent().and_then(|a| a.parent()).map(|o| o.join("png").join("texture")).unwrap_or_default().join("fxltglow_dry_weather.png");
-            match image::open(&png) {
+            match image::open(mc3_assets::overlay::resolve(&png)) {
                 Ok(i) => {
                     let i = i.to_rgba8();
                     game.reflection_texture = Some((i.width(), i.height(), i.into_raw()));
@@ -1247,9 +1250,9 @@ impl Game {
                 }
                 let scene_dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
                 let audio_root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| scene_dir.join("audio"));
-                let classes = std::fs::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
+                let classes = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
                 // FUN_00206380: the pre-race rev curves.
-                match std::fs::read_to_string(tune_root.join("audio").join("prerace").join("prerace.data")) {
+                match mc3_assets::overlay::read_to_string(tune_root.join("audio").join("prerace").join("prerace.data")) {
                     Ok(t) => game.prerace_curves = audio_mix::parse_curves(&t),
                     Err(e) => log::warn!("prerace.data: {e}"),
                 }
@@ -1323,7 +1326,7 @@ impl Game {
                 // (FUN_003D9FE0: vehicles − players > 0). Interim: the session mode DAT_00619E00 +0x24 ≠ 3 is taken
                 // as true (0 at the front end, read live over PINE).
                 if game.cutscene.is_none() && game.pre_race_cam.is_some() && !game.opponents.is_empty() {
-                    let classes = std::fs::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
+                    let classes = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_classes(&t)).unwrap_or_default();
                     let player = sound::vp_name(car_path);
                     let all: Vec<Option<usize>> = std::iter::once(classes.get(&player).copied()).chain(game.opponents.iter().map(|o| o.class)).collect();
                     let bits = u32::from(all.contains(&Some(5))) | u32::from(all.contains(&Some(4))) << 1;
@@ -1412,7 +1415,7 @@ impl Game {
         let Some(assets) = self.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent().map(|p| p.to_path_buf())) else { return };
         let c = city.chars().next().unwrap_or('s');
         let stem = format!("{city}_{time}_{weather}");
-        self.light_grid = std::fs::read(assets.join("resources").join("prop").join(format!("{stem}_props.pck")))
+        self.light_grid = mc3_assets::overlay::read(assets.join("resources").join("prop").join(format!("{stem}_props.pck")))
             .ok()
             .and_then(|b| mc3_assets::prop::library_lights(&b).ok())
             .map(lightrig::LightGrid::new);
@@ -1446,10 +1449,10 @@ impl Game {
                 tweak_radius: par.f32("mAmbientTweakRadius", 1.0),
                 global_light_mod: par.f32("m_globalLightMod", 1.0),
             };
-            let lights = mc3_assets::prop::library_lights(&std::fs::read(assets.join("resources").join("prop").join(format!("{stem}_props.pck")))?)?;
+            let lights = mc3_assets::prop::library_lights(&mc3_assets::overlay::read(assets.join("resources").join("prop").join(format!("{stem}_props.pck")))?)?;
             d.light_nodes(&lightrig::LightGrid::new(lights), &params);
             let png = assets.parent().context("no out folder")?.join("png").join("city").join(city).join("texture").join(format!("{c}_shared_particle.png"));
-            let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+            let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
             Ok((d, (img.width(), img.height(), img.into_raw())))
         };
         match load() {
@@ -1482,9 +1485,9 @@ impl Game {
         self.fog_texture = None;
         let Some(assets) = self.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent().map(|p| p.to_path_buf())) else { return };
         let load = || -> Result<(mc3_assets::fogpack::FogPack, (u32, u32, Vec<u8>))> {
-            let pack = mc3_assets::fogpack::FogPack::parse(&std::fs::read(assets.join("resources").join("city").join(format!("{city}_{time}_{weather}_fog.pck")))?)?;
+            let pack = mc3_assets::fogpack::FogPack::parse(&mc3_assets::overlay::read(assets.join("resources").join("city").join(format!("{city}_{time}_{weather}_fog.pck")))?)?;
             let png = assets.parent().context("no out folder")?.join("png").join("texture").join("fx_particlefog_particle.png");
-            let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+            let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
             Ok((pack, (img.width(), img.height(), img.into_raw())))
         };
         match load() {
@@ -1694,7 +1697,7 @@ impl Game {
         let city = self.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
         self.tune_dir
             .as_deref()
-            .and_then(|d| std::fs::read_to_string(std::path::Path::new(d).join("city").join(format!("{city}.reset"))).ok())
+            .and_then(|d| mc3_assets::overlay::read_to_string(std::path::Path::new(d).join("city").join(format!("{city}.reset"))).ok())
             .map(|t| mc3_assets::reset::parse(&t))
             .unwrap_or_default()
     }
@@ -3246,7 +3249,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     if let Some(name) = &args.flash {
         let tune = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
         let path = tune.parent().unwrap_or(&tune).join("flash").join(format!("{name}.pck"));
-        let pack = mc3_assets::flash::FlashPack::parse(std::fs::read(&path).with_context(|| path.display().to_string())?)?;
+        let pack = mc3_assets::flash::FlashPack::parse(mc3_assets::overlay::read(&path).with_context(|| path.display().to_string())?)?;
         let mut player = flash::Player::new(pack)?;
         for _ in 0..args.flash_frames {
             player.step()?;
@@ -3571,7 +3574,7 @@ impl Loading {
         let tune = std::path::PathBuf::from(args.tune.as_deref().unwrap_or("../out/assets/tune"));
         let player = letter.and_then(|l| {
             let path = tune.parent().unwrap_or(&tune).join("flash").join(format!("loading_generic_{l}.pck"));
-            let pack = std::fs::read(&path).map_err(|e| log::warn!("loading screen {}: {e}", path.display())).ok()?;
+            let pack = mc3_assets::overlay::read(&path).map_err(|e| log::warn!("loading screen {}: {e}", path.display())).ok()?;
             let mut p = mc3_assets::flash::FlashPack::parse(pack).and_then(flash::Player::new).map_err(|e| log::warn!("loading screen: {e:#}")).ok()?;
             p.set_global("showMenus", flash::Value::Int(1));
             p.set_global("system", flash::Value::Str("ps2".into()));
@@ -3677,7 +3680,7 @@ impl App {
         let city_dir = parts.next().context("no city folder")?;
         let key: Vec<String> = parts.collect();
         let key = key.join("\\");
-        let read = |ext: &str| std::fs::read(race_dir.join(format!("{city_dir}.{ext}"))).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let read = |ext: &str| mc3_assets::overlay::read(race_dir.join(format!("{city_dir}.{ext}"))).map(|b| String::from_utf8_lossy(&b).into_owned());
         let (city, list) = mc3_assets::race::parse_loc(&read("loc")?, &read("locinf")?)?;
         let current = list.iter().position(|r| r.name.eq_ignore_ascii_case(&key)).with_context(|| format!("{key} is not in {city_dir}.loc"))?;
         let types: Vec<(usize, i32)> = list
@@ -3760,7 +3763,7 @@ impl Paused {
         let context = pause::Context { race_type, race_state, race_over, ..Default::default() };
         let menu = pause::PauseMenu::new(style, pause::items(&context));
         let path = tune.parent().unwrap_or(&tune).join("flash").join("pause.pck");
-        let player = std::fs::read(&path)
+        let player = mc3_assets::overlay::read(&path)
             .map_err(|e| log::warn!("pause {}: {e}", path.display()))
             .ok()
             .and_then(|pack| mc3_assets::flash::FlashPack::parse(pack).and_then(flash::Player::new).map_err(|e| log::warn!("pause: {e:#}")).ok())
@@ -4537,7 +4540,7 @@ impl ApplicationHandler for App {
 fn load_ability(tune_dir: Option<&str>, car_path: &str) -> Option<ability::Gauge> {
     let dir = std::path::Path::new(tune_dir.unwrap_or("../out/assets/tune")).join("vehicle");
     let vp = sound::vp_name(car_path);
-    let (class, itz) = ability::vehicle_entry(&std::fs::read_to_string(dir.join("vehicle.lst")).ok()?, &vp)?;
+    let (class, itz) = ability::vehicle_entry(&mc3_assets::overlay::read_to_string(dir.join("vehicle.lst")).ok()?, &vp)?;
     let kind = ability::Kind::for_class(class, itz)?;
     let tune = Tune::load(dir.join(kind.tune_name())).map_err(|e| log::warn!("{}: {e:#}", kind.tune_name())).ok()?;
     log::info!("special ability: {kind:?}");
@@ -4548,7 +4551,7 @@ fn load_ability(tune_dir: Option<&str>, car_path: &str) -> Option<ability::Gauge
 fn car_zones(tune_dir: Option<&str>, car_path: &str) -> Option<crate::carsim::damage::DamageState> {
     let vp = sound::vp_name(car_path);
     let path = std::path::Path::new(tune_dir.unwrap_or("../out/assets/tune")).join("vehicle").join("customdata").join(&vp).join(format!("{vp}.damage"));
-    let text = std::fs::read_to_string(&path).ok()?;
+    let text = mc3_assets::overlay::read_to_string(&path).ok()?;
     match mc3_assets::damage::parse(&text) {
         Ok(d) => Some(crate::carsim::damage::DamageState::new(&d)),
         Err(e) => {

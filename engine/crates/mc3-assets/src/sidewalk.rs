@@ -204,7 +204,7 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/city");
         let mut found = 0;
         for city in ["atlanta", "detroit", "sd", "tokyo"] {
-            let Ok(text) = std::fs::read_to_string(root.join(city).join(format!("{city}.graph"))) else { continue };
+            let Ok(text) = crate::overlay::read_to_string(root.join(city).join(format!("{city}.graph"))) else { continue };
             let f = SidewalkFile::parse(&text).unwrap_or_else(|e| panic!("{city}: {e:#}"));
             for g in &f.graphs {
                 assert_eq!(g.user_data.len(), g.nodes.len(), "{city}");

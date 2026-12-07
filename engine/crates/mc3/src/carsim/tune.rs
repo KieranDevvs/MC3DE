@@ -280,7 +280,7 @@ impl CarPhysics {
     /// carcfg +0xDD / 100), the upgrade fraction; see [`blend_tune`]).
     pub fn load_blended(path: impl AsRef<Path>, t: f32) -> Result<CarPhysics> {
         let path = path.as_ref();
-        let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let text = mc3_assets::overlay::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         let mut v: serde_json::Value = serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
         if 0.0 < t {
             if let (Some(stock), Some(max)) = (v.get("Stock").cloned(), v.get("Max").cloned()) {

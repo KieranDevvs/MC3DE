@@ -380,7 +380,7 @@ mcAmbientWindow {
         for e in entries.flatten() {
             let p = e.path();
             if p.extension().is_some_and(|x| x == "mcambientwindow") {
-                let w = AmbientWindows::parse(&String::from_utf8_lossy(&std::fs::read(&p).unwrap())).unwrap();
+                let w = AmbientWindows::parse(&String::from_utf8_lossy(&crate::overlay::read(&p).unwrap())).unwrap();
                 assert!(!w.windows.is_empty(), "{}", p.display());
                 n += 1;
             }
@@ -391,7 +391,7 @@ mcAmbientWindow {
     #[test]
     fn packed_pools_carry_speed_coeff() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/city/tokyo_traffic.pck");
-        let Ok(pck) = std::fs::read(path) else { return };
+        let Ok(pck) = crate::overlay::read(path) else { return };
         let pools = packed_pools(&pck).unwrap();
         let names: Vec<_> = pools.iter().map(|p| (p.name.as_str(), p.speed_coeff)).collect();
         assert_eq!(names, [("va_bus_t", 1.0), ("va_civic_sh", 1.0), ("va_tacoma_sh", 1.0)]);
@@ -409,7 +409,7 @@ mcAmbientWindow {
         for e in entries.flatten() {
             let p = e.path();
             if p.extension().is_some_and(|x| x == "vehicle") {
-                let t = VehicleTune::parse(&String::from_utf8_lossy(&std::fs::read(&p).unwrap())).unwrap_or_else(|err| panic!("{}: {err:#}", p.display()));
+                let t = VehicleTune::parse(&String::from_utf8_lossy(&crate::overlay::read(&p).unwrap())).unwrap_or_else(|err| panic!("{}: {err:#}", p.display()));
                 assert!(!t.sound_drive.name.is_empty() && !t.sound_drive.volume.series.is_empty(), "{}", p.display());
                 names.insert(p.file_stem().unwrap().to_string_lossy().to_lowercase());
             }
@@ -418,7 +418,7 @@ mcAmbientWindow {
         for city in ["atlanta", "detroit", "sd", "tokyo"] {
             for time in ["dawn", "dusk", "midnight"] {
                 let p = dir.join(city).join(format!("{city}_{time}.density"));
-                let d = Density::parse(&String::from_utf8_lossy(&std::fs::read(&p).unwrap())).unwrap_or_else(|err| panic!("{}: {err:#}", p.display()));
+                let d = Density::parse(&String::from_utf8_lossy(&crate::overlay::read(&p).unwrap())).unwrap_or_else(|err| panic!("{}: {err:#}", p.display()));
                 assert_eq!(d.city, city);
                 assert!(!d.areas.is_empty() && d.small_start >= d.large_start);
                 // Tokyo's va_bus_t is the one density vehicle without a tune file (traffic.md "Open").

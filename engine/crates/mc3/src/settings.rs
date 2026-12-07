@@ -73,6 +73,10 @@ pub struct Settings {
     /// 0 always shown, 1 never, 2 (the game's default) only in a one-player race with AI racers whose type is not
     /// roam / find_hook (FUN_00292E30's +0x51). GU-62.
     pub rear_mirror: u8,
+    /// Mod folders (PC-06), laid out like the exported data folder (`out/engine`): a file there replaces the
+    /// exported file at the same relative path; earlier folders win. Only files the engine opens by name are
+    /// replaced, not folder listings. Empty by default.
+    pub mods: Vec<String>,
 }
 
 /// The PS2 game's frame size (FUN_004BF418 display mode 2, DAT_0070E510 / 514).
@@ -103,6 +107,7 @@ impl Default for Settings {
             language: "en".into(),
             music_channel: "All_Cities".into(),
             rear_mirror: 2,
+            mods: Vec::new(),
         }
     }
 }
@@ -128,7 +133,7 @@ impl Settings {
     /// the defaults are used (the file is left as it is).
     pub fn load() -> Settings {
         let Some(path) = Self::path() else { return Settings::default() };
-        match std::fs::read_to_string(&path) {
+        match mc3_assets::overlay::read_to_string(&path) {
             Ok(text) => match serde_json::from_str::<Settings>(&text) {
                 Ok(s) => {
                     log::info!("settings: {}", path.display());

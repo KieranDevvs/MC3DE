@@ -307,7 +307,7 @@ mod tests {
 
     fn z350() -> Option<DamageState> {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/vehicle/customdata/vp_350z_04/vp_350z_04.damage");
-        let text = std::fs::read_to_string(p).ok()?;
+        let text = mc3_assets::overlay::read_to_string(p).ok()?;
         Some(DamageState::new(&mc3_assets::damage::parse(&text).unwrap()))
     }
 

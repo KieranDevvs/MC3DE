@@ -104,7 +104,7 @@ impl DamageRing {
         // `damagemeter_views_1` does not exist: the views object keeps its constructor scale 1.0 (FUN_00276010).
         let scale = Tune::load(dir.join("damagemeter_views_1.huddamagesharednumviewports")).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
         let png = hud_dir.join("hud_damage_ring.png");
-        let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
         let (w, h) = img.dimensions();
         let (ax, ay) = anchor(&hud, "speedometer");
         let c: Vec<f32> = shared.get("RegularColor").map(|v| v.iter().map(|x| x.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
@@ -180,7 +180,7 @@ impl NitroBar {
         let shared = tune("nitro.hudnitroshared")?;
         let scale = Tune::load(dir.join("nitro_views_1.hudnitrosharednumviewports")).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
         let png = hud_dir.join("hud_turbo_nitrobars.png");
-        let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
         let (w, h) = img.dimensions();
         let (ax, ay) = anchor(&hud, "speedometer");
         let k = |n: &str| shared.f32(&format!("SinglePlayer.{n}"), 0.0);
@@ -246,7 +246,7 @@ impl ZoneBar {
         let shared = tune("slipstreamturbo.hudzonemetershared")?;
         let scale = Tune::load(dir.join("zonebar_views_1.hudzonemetersharednumviewports")).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
         let png = hud_dir.join("hud_turbo_nitrobars.png");
-        let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
         let (w, h) = img.dimensions();
         let (ax, ay) = anchor(&hud, "localMap");
         let c: Vec<f32> = shared.get("ZoneBarColorActive").map(|v| v.iter().map(|x| x.parse().unwrap_or(1.0)).collect()).unwrap_or_default();
@@ -354,7 +354,7 @@ impl TurboBar {
         let shared = tune("slipstreamturbo.hudssturboshared")?;
         let scale = Tune::load(dir.join("slipstreamturbo_views_1.hudssturbosharednumviewports")).map(|t| t.f32("Scaling", 1.0)).unwrap_or(1.0);
         let png = hud_dir.join("hud_turbo_nitrobars.png");
-        let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
         let (w, h) = img.dimensions();
         let (ax, ay) = anchor(&hud, "speedometer");
         let color = |n: &str| {
@@ -483,7 +483,7 @@ impl Gauge {
         let mut dials = Vec::new();
         for name in keys.textures {
             let png = hud_dir.join(format!("{name}.png"));
-            let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+            let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
             let (w, h) = img.dimensions();
             dials.push((ui.add_texture(device, queue, w, h, &img), (w as f32, h as f32)));
         }
@@ -555,7 +555,7 @@ impl Gear {
         let views = tune("gear_views_1.hudgearsharednumviewports")?;
         let (ax, ay) = anchor(&hud, "speedometer");
         let png = hud_dir.join("hud_tac_1.png");
-        let img = image::open(&png).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
+        let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
         let (w, h) = img.dimensions();
         let seg = |s: &str| ["X", "Y", "Width", "Height"].map(|k| shared.f32(&format!("{s}.Segment_{k}"), 0.0));
         Ok(Gear {
@@ -1405,7 +1405,7 @@ impl Splashes {
             .map(|(tex, _)| {
                 // FUN_00295830: `msg_go_<lang>` for the languages other than English.
                 let tex = if *tex == "msg_go" && lang != "en" { format!("{tex}_{lang}") } else { tex.to_string() };
-                let img = image::open(hud_dir.join(format!("{tex}.png"))).map_err(|e| log::warn!("splash {tex}: {e}")).ok()?.to_rgba8();
+                let img = image::open(mc3_assets::overlay::resolve(hud_dir.join(format!("{tex}.png")))).map_err(|e| log::warn!("splash {tex}: {e}")).ok()?.to_rgba8();
                 let (w, h) = img.dimensions();
                 Some(SplashImage { texture: ui.add_texture(device, queue, w, h, &img), size: (w as f32, h as f32) })
             })
@@ -1496,7 +1496,7 @@ impl Mirror {
         let (ax, ay) = anchor(&hud, "rearviewMirror");
         let read = |png: &str| -> Result<image::RgbaImage> {
             let path = hud_dir.join(format!("{png}.png"));
-            Ok(image::open(&path).with_context(|| format!("reading {}", path.display()))?.to_rgba8())
+            Ok(image::open(mc3_assets::overlay::resolve(&path)).with_context(|| format!("reading {}", path.display()))?.to_rgba8())
         };
         let frames = read("hud_rvmirrors")?;
         let (tw, th) = frames.dimensions();
@@ -1676,7 +1676,7 @@ impl LocalMap {
         };
         let read = |png: &str| -> Result<image::RgbaImage> {
             let path = hud_dir.join(format!("{png}.png"));
-            Ok(image::open(&path).with_context(|| format!("reading {}", path.display()))?.to_rgba8())
+            Ok(image::open(mc3_assets::overlay::resolve(&path)).with_context(|| format!("reading {}", path.display()))?.to_rgba8())
         };
         let damage_img = read("hud_map_damage")?;
         let (dw, dh) = damage_img.dimensions();
@@ -2032,7 +2032,7 @@ impl Hud {
         let speedometer = load(&SPEEDOMETER);
         let gear = Gear::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("gear: {e:#}")).ok();
         let local_map = LocalMap::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("local map: {e:#}")).ok();
-        let classes = std::fs::read_to_string(tune_dir.join("vehicle").join("vehicle.lst"))
+        let classes = mc3_assets::overlay::read_to_string(tune_dir.join("vehicle").join("vehicle.lst"))
             .map(|t| vehicle_classes(&t))
             .map_err(|e| log::warn!("vehicle.lst: {e}"))
             .unwrap_or_default();

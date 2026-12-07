@@ -292,7 +292,7 @@ mod tests {
 
     fn legal() -> Option<FlashPack> {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/legal_en.pck");
-        std::fs::read(p).ok().map(|d| FlashPack::parse(d).unwrap())
+        crate::overlay::read(p).ok().map(|d| FlashPack::parse(d).unwrap())
     }
 
     #[test]

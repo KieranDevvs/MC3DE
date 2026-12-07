@@ -229,7 +229,7 @@ impl CityTraffic {
         if !density_path.exists() {
             return Ok(None);
         }
-        let density = Density::parse(&String::from_utf8_lossy(&std::fs::read(&density_path)?))?;
+        let density = Density::parse(&String::from_utf8_lossy(&mc3_assets::overlay::read(&density_path)?))?;
         let graph = RoadGraph::load(assets.join("city").join(city).join(format!("{city}_city.aib")))?;
         let road_area = graph
             .roads
@@ -239,7 +239,7 @@ impl CityTraffic {
                 density.areas.iter().position(|a| a.eq_ignore_ascii_case(&prefix)).unwrap_or(0)
             })
             .collect();
-        let packed = std::fs::read(assets.join("resources").join("city").join(format!("{city}_traffic.pck")))
+        let packed = mc3_assets::overlay::read(assets.join("resources").join("city").join(format!("{city}_traffic.pck")))
             .ok()
             .and_then(|b| mc3_assets::traffic::packed_pools(&b).ok())
             .unwrap_or_default();
@@ -261,7 +261,7 @@ impl CityTraffic {
                 .map(|e| e.path())
                 .find(|p| p.extension().is_some_and(|x| x == "bnd"))
                 .with_context(|| format!("no .bnd in {}", dir.display()))?;
-            let text = std::fs::read_to_string(&bnd).with_context(|| format!("reading {}", bnd.display()))?;
+            let text = mc3_assets::overlay::read_to_string(&bnd).with_context(|| format!("reading {}", bnd.display()))?;
             let (lo, hi) = mc3_assets::train::bound_box(&text).context("bound without vertices")?;
             // +0x298: −z of the skeleton's `whl_l0` bone (FUN_0021F888 finds it by exact name; only the 18-wheelers
             // and the cement truck have one, GU-38).
@@ -271,13 +271,13 @@ impl CityTraffic {
             let packed_pool = packed.iter().find(|p| p.name.eq_ignore_ascii_case(&row.name));
             let axle = match packed_pool {
                 Some(p) => p.axle,
-                None => std::fs::read_to_string(&skel).ok().and_then(|t| bone_offset(&t, "whl_l0")).map_or(0.0, |o| -o.z),
+                None => mc3_assets::overlay::read_to_string(&skel).ok().and_then(|t| bone_offset(&t, "whl_l0")).map_or(0.0, |o| -o.z),
             };
             // The packed pool's SpeedCoeff (+0x8C, the value the game runs with; Tokyo's va_bus_t has no .vehicle file
             // but its pool holds 1.0), else the tune file's.
             let tune = assets.join("tune").join("traffic").join(format!("{}.vehicle", row.name));
             let speed_coeff = packed_pool.map(|p| p.speed_coeff).or_else(|| {
-                std::fs::read(&tune).ok().and_then(|t| VehicleTune::parse(&String::from_utf8_lossy(&t)).ok()).map(|t| t.speed_coeff)
+                mc3_assets::overlay::read(&tune).ok().and_then(|t| VehicleTune::parse(&String::from_utf8_lossy(&t)).ok()).map(|t| t.speed_coeff)
             });
             let Some(speed_coeff) = speed_coeff else { anyhow::bail!("{}: no packed pool and no tune", row.name) };
             let size = row.pool_size as usize;

@@ -20,7 +20,7 @@ pub struct MovieFile {
 
 impl MovieFile {
     pub fn open(path: &Path) -> Result<MovieFile> {
-        let mut file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
+        let mut file = File::open(mc3_assets::overlay::resolve(path)).with_context(|| format!("opening {}", path.display()))?;
         let mut head = [0u8; 24];
         file.read_exact(&mut head)?;
         if &head[..4] != b"MJV1" {

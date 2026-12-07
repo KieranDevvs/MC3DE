@@ -74,7 +74,7 @@ impl<'a> Tokens<'a> {
 impl Reflectors {
     pub fn load(path: impl AsRef<Path>) -> Result<Reflectors> {
         let path = path.as_ref();
-        Reflectors::parse(&std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?)
+        Reflectors::parse(&crate::overlay::read_to_string(path).with_context(|| format!("reading {}", path.display()))?)
             .with_context(|| format!("parsing {}", path.display()))
     }
 

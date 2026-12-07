@@ -150,7 +150,7 @@ pub fn parse_trains(text: &str) -> Result<Vec<TrainDef>> {
 
 pub fn load_trains(path: impl AsRef<Path>) -> Result<Vec<TrainDef>> {
     let path = path.as_ref();
-    parse_trains(&std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?)
+    parse_trains(&crate::overlay::read_to_string(path).with_context(|| format!("reading {}", path.display()))?)
         .with_context(|| format!("parsing {}", path.display()))
 }
 

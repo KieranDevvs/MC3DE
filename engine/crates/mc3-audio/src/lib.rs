@@ -32,7 +32,7 @@ impl Sound {
 /// 24000 Hz by the loader at 0x1AC3D0 (FUN_003A15C0 rate argument).
 pub fn load_raw_pcm(path: impl AsRef<Path>, rate: u32) -> Result<Sound> {
     let path = path.as_ref();
-    let data = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    let data = mc3_assets::overlay::read(path).with_context(|| format!("reading {}", path.display()))?;
     let pcm: Vec<i16> = data.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
     Ok(Sound { pcm: pcm.into(), channels: 1, rate, loop_start: None })
 }
@@ -40,7 +40,7 @@ pub fn load_raw_pcm(path: impl AsRef<Path>, rate: u32) -> Result<Sound> {
 /// 16-bit PCM WAV (the movie soundtracks written by `mc3de movies`): walks the RIFF chunks for `fmt ` and `data`.
 pub fn load_wav(path: impl AsRef<Path>) -> Result<Sound> {
     let path = path.as_ref();
-    let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    let d = mc3_assets::overlay::read(path).with_context(|| format!("reading {}", path.display()))?;
     parse_wav(&d).with_context(|| format!("parsing {}", path.display()))
 }
 
@@ -110,7 +110,7 @@ pub fn decode_adpcm(data: &[u8]) -> (Vec<i16>, Option<usize>) {
 /// (16 bytes per channel), PS-ADPCM from 0x800.
 pub fn load_rstm(path: impl AsRef<Path>) -> Result<Sound> {
     let path = path.as_ref();
-    let data = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    let data = mc3_assets::overlay::read(path).with_context(|| format!("reading {}", path.display()))?;
     if data.len() < 0x800 || &data[..4] != b"RSTM" {
         bail!("{} is not an RSTM stream", path.display());
     }
@@ -177,7 +177,7 @@ pub struct Bank {
 impl Bank {
     pub fn load(path: impl AsRef<Path>) -> Result<Bank> {
         let path = path.as_ref();
-        let data = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        let data = mc3_assets::overlay::read(path).with_context(|| format!("reading {}", path.display()))?;
         if data.len() < 16 || &data[..4] != b"MC3B" {
             bail!("{} is not an .mc3bank", path.display());
         }

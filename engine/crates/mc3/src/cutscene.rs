@@ -92,21 +92,21 @@ impl Cutscene {
     /// `.anim` files; otherwise the cast-wide `cast.ian`, which the game's only caller FUN_0026CC48 always asks for),
     /// then `events.cs`. A failed animation load leaves the scene unplayable (+0x10C1C cleared): an error here.
     pub fn load(dir: &Path, curve_data: bool) -> Result<Cutscene> {
-        let read = |f: &str| std::fs::read_to_string(dir.join(f)).with_context(|| format!("{}/{f}", dir.display()));
+        let read = |f: &str| mc3_assets::overlay::read_to_string(dir.join(f)).with_context(|| format!("{}/{f}", dir.display()));
         let cast = parse_cast(&read("cast.cs")?)?;
         let events = parse_events(&read("events.cs")?)?;
         let mut anims: Vec<(String, Option<Frames>)> = cast.data.iter().map(|(_, n)| (n.clone(), None)).collect();
         if curve_data {
             for (name, frames) in &mut anims {
                 let file = dir.join(format!("{}.anim", name.to_ascii_lowercase()));
-                if let Ok(bytes) = std::fs::read(&file) {
+                if let Ok(bytes) = mc3_assets::overlay::read(&file) {
                     let a = anim1::parse(&bytes).with_context(|| file.display().to_string())?;
                     let q = a.quantized_frames();
                     *frames = Some(Frames::Curve(a, q));
                 }
             }
         } else {
-            let ian = std::fs::read(dir.join("cast.ian")).with_context(|| format!("{}: no cast.ian (the game's loader fails)", dir.display()))?;
+            let ian = mc3_assets::overlay::read(dir.join("cast.ian")).with_context(|| format!("{}: no cast.ian (the game's loader fails)", dir.display()))?;
             let ian = anim1::parse_ian(&ian)?;
             let mut first = 0;
             for (k, count) in ian.counts.iter().enumerate() {

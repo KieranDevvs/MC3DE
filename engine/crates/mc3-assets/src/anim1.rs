@@ -207,7 +207,7 @@ mod tests {
     #[test]
     fn cast_ian_decodes() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/cutscene/racestart_13l_puffy_2c_1/cast.ian");
-        let Ok(data) = std::fs::read(&p) else { return };
+        let Ok(data) = crate::overlay::read(&p) else { return };
         let a = parse_ian(&data).unwrap();
         assert_eq!(a.counts, vec![10, 105]);
         assert_eq!(a.frames.len(), 465);
@@ -228,7 +228,7 @@ mod tests {
                 if p.is_dir() {
                     walk(&p, n);
                 } else if p.extension().is_some_and(|x| x == "anim") {
-                    let data = std::fs::read(&p).unwrap();
+                    let data = crate::overlay::read(&p).unwrap();
                     let a = parse(&data).unwrap_or_else(|e| panic!("{}: {e:#}", p.display()));
                     let extra = if (a.flags as i32) < 0 { 3 } else { 0 };
                     assert_eq!(data.len(), 0x1C + a.frames.len() * (a.values_per_frame + extra) * 4, "{}", p.display());

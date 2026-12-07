@@ -54,7 +54,7 @@ fn scream_now() -> u64 {
 impl NamedBank {
     fn load(root: &Path, name: &str) -> Result<NamedBank> {
         let lower = name.to_lowercase();
-        let td = std::fs::read_to_string(root.join("engines").join(format!("{lower}.td"))).with_context(|| format!("{lower}.td"))?;
+        let td = mc3_assets::overlay::read_to_string(root.join("engines").join(format!("{lower}.td"))).with_context(|| format!("{lower}.td"))?;
         let bank = Bank::load(root.join("banks").join(format!("{lower}.mc3bank")))?;
         // TD_FILE 3.0 / NUMSOUNDS n / then per sound: NAME, sound index, flag (FUN_004481c0)
         let tokens: Vec<&str> = td.split_whitespace().collect();
@@ -82,7 +82,7 @@ struct Banks {
 
 impl Banks {
     fn new(root: &Path) -> Banks {
-        match std::fs::read(root.join("scream_rand.bin")) {
+        match mc3_assets::overlay::read(root.join("scream_rand.bin")) {
             Ok(table) => scream::set_rand_table(&table),
             Err(e) => log::warn!("scream_rand.bin: {e} (re-export with `mc3de audio`)"),
         }
@@ -606,7 +606,7 @@ impl EngineSound {
     /// Loads `vehicles/<vp>.json` (the car's vehAudio record) and the banks its samples name.
     fn load(banks: &mut Banks, root: &Path, vp: &str, upgrade: usize) -> Result<(EngineSound, VehicleAudio)> {
         let path = root.join("vehicles").join(format!("{vp}.json"));
-        let json = std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+        let json = mc3_assets::overlay::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
         let audio: VehicleAudio = serde_json::from_str(&json).with_context(|| format!("parsing {}", path.display()))?;
         anyhow::ensure!(!audio.levels.is_empty(), "{vp}: no vehAudio levels");
         let model = VehicleEngineSound::new(audio.clone(), upgrade);
@@ -1031,7 +1031,7 @@ impl Music {
     fn new(root: &Path, channel: usize) -> Music {
         let dir = root.join("tune").join("playlist").join("city").join("sd").join("music");
         let read = |path: PathBuf| {
-            let l = std::fs::read_to_string(&path).map(|t| Playlist::parse(&t)).unwrap_or_else(|_| Playlist::parse(""));
+            let l = mc3_assets::overlay::read_to_string(&path).map(|t| Playlist::parse(&t)).unwrap_or_else(|_| Playlist::parse(""));
             log::info!("music: {} songs in {}", l.songs.len(), path.display());
             l
         };
@@ -1196,12 +1196,12 @@ impl Speech {
             .flat_map(|who| COP_SPEECH.iter().map(move |line| (who, line)))
             .map(|(who, line)| {
                 let none = *who == "heli" && matches!(*line, "whacky" | "barricade" | "damage_out" | "detain");
-                let text = if none { String::new() } else { std::fs::read_to_string(dir.join(format!("{who}_{line}.play"))).unwrap_or_default() };
+                let text = if none { String::new() } else { mc3_assets::overlay::read_to_string(dir.join(format!("{who}_{line}.play"))).unwrap_or_default() };
                 Playlist::parse(&text)
             })
             .collect();
         log::info!("speech: {} cop lines ({})", pools.iter().take(9).map(|p| p.songs.len()).sum::<usize>(), dir.display());
-        let pre = |n: &str| Playlist::parse(&std::fs::read_to_string(root.join("tune").join("playlist").join("prerace").join(format!("{n}.play"))).unwrap_or_default());
+        let pre = |n: &str| Playlist::parse(&mc3_assets::overlay::read_to_string(root.join("tune").join("playlist").join("prerace").join(format!("{n}.play"))).unwrap_or_default());
         let prerace = [pre("chopper"), pre("muscle"), pre("generic")];
         Speech { root: root.to_path_buf(), pools, prerace, rand: GameRand::shared(), timers: [0.0; 2], busy: false, responding: false, backup: None, current: None, loading: None }
     }

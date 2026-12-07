@@ -1289,6 +1289,7 @@ dependencies = [
  "anyhow",
  "glam 0.33.12",
  "gltf",
+ "log",
  "serde_json",
 ]
 
@@ -1299,6 +1300,7 @@ dependencies = [
  "anyhow",
  "cpal",
  "log",
+ "mc3-assets",
 ]
 
 [[package]]

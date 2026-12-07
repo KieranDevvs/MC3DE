@@ -266,7 +266,7 @@ mod tests {
         let mut files = Vec::new();
         walk(&root, &mut files);
         for f in &files {
-            let text = std::fs::read_to_string(f).unwrap();
+            let text = crate::overlay::read_to_string(f).unwrap();
             parse(&text).unwrap_or_else(|e| panic!("{}: {e:#}", f.display()));
         }
         assert!(files.len() >= 46, "{} .bnd files", files.len());

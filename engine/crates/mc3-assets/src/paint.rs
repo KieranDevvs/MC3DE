@@ -308,7 +308,7 @@ mod tests {
 
     fn packs() -> Option<VinylPacks> {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/resources/vehicle");
-        Some(VinylPacks::new(std::fs::read(dir.join("decal.pck")).ok()?, std::fs::read(dir.join("decal.ppf")).ok()?).unwrap())
+        Some(VinylPacks::new(crate::overlay::read(dir.join("decal.pck")).ok()?, crate::overlay::read(dir.join("decal.ppf")).ok()?).unwrap())
     }
 
     #[test]

@@ -23,7 +23,7 @@ impl Strings {
         let mut map = HashMap::new();
         for table in ["mcstrings01_pal", "mcstrings02_pal", "mcstrings04_pal", "mcstrings08_pal", "mcstrings01", "mcstrings02", "mcstrings04", "mcstrings08"] {
             let path = dir.join(format!("{table}.{lang}.json"));
-            let Ok(bytes) = std::fs::read(&path) else { continue };
+            let Ok(bytes) = mc3_assets::overlay::read(&path) else { continue };
             let Ok(serde_json::Value::Object(o)) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
                 log::warn!("strings: {} is not a JSON object", path.display());
                 continue;

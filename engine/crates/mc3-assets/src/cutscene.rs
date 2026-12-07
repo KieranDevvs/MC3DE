@@ -120,11 +120,11 @@ mod tests {
         let Ok(dirs) = std::fs::read_dir(&root) else { return };
         let mut n = 0;
         for d in dirs.flatten() {
-            if let Ok(t) = std::fs::read_to_string(d.path().join("cast.cs")) {
+            if let Ok(t) = crate::overlay::read_to_string(d.path().join("cast.cs")) {
                 parse_cast(&t).unwrap_or_else(|e| panic!("{:?}: {e}", d.path()));
                 n += 1;
             }
-            if let Ok(t) = std::fs::read_to_string(d.path().join("events.cs")) {
+            if let Ok(t) = crate::overlay::read_to_string(d.path().join("events.cs")) {
                 parse_events(&t).unwrap_or_else(|e| panic!("{:?}: {e}", d.path()));
             }
         }

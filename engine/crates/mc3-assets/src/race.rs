@@ -521,7 +521,7 @@ mod tests {
                 if p.extension().is_none_or(|x| x != "rac") {
                     continue;
                 }
-                let Ok(r) = parse(&std::fs::read_to_string(&p).unwrap_or_default()) else { continue };
+                let Ok(r) = parse(&crate::overlay::read_to_string(&p).unwrap_or_default()) else { continue };
                 for o in &r.opponents {
                     if let Some((a, b, ..)) = o.route.lap_cut(r.laps.unwrap_or(1)) {
                         cuts += 1;
@@ -642,7 +642,7 @@ Opponent
                 if p.is_dir() {
                     stack.push(p);
                 } else if p.extension().is_some_and(|x| x == "rac") {
-                    let text = String::from_utf8_lossy(&std::fs::read(&p).unwrap()).into_owned();
+                    let text = String::from_utf8_lossy(&crate::overlay::read(&p).unwrap()).into_owned();
                     let r = parse(&text).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
                     n += 1;
                     with_start += r.player.is_some() as usize;

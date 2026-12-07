@@ -501,7 +501,7 @@ impl RoadGraph {
 
     pub fn load(path: impl AsRef<Path>) -> Result<RoadGraph> {
         let path = path.as_ref();
-        let data = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        let data = crate::overlay::read(path).with_context(|| format!("reading {}", path.display()))?;
         RoadGraph::parse(&data).with_context(|| format!("parsing {}", path.display()))
     }
 
