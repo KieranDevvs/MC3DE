@@ -2103,8 +2103,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         `GameAudio::play_prop`, one voice per type in group 5 `Impacts`). The second record's contact sound is
         ported too (`Props::contact_sounds`: the pair's summed impulse past the record's threshold, not against a car,
         TypeFlags 8 the player / 4 the AI, opponent-ai.md). Settled props freeze and go back to inactive as the game's
-        sleep objects do (`Props::pre_step`, interim inputs GU-78), so a second hit activates them again. Open: the sub-part impulses for +0x4D in 9–12 / 23–26 (FUN_003889D0's first
-        branch);
+        sleep objects do (`Props::pre_step`, interim inputs GU-78), so a second hit activates them again. Open: the break parts (city.md "Break parts", traced 2026-12-07): the tool exports each part type's model
+        and archetype and the type's part offsets (+0x58[i] +0x04), and the engine replaces an active prop at its
+        first post-solve contact by its parts, placed at the parent's matrix × offset with the parent's velocity at
+        their points and its spin (the `gHPR` / `nHPR` statistics wait for the recorder);
       - the race bangers from `.rac`: placed and drawn (race.md "Race props", `Game::load_bangers`, the tool's
         `props/<pack>.glb` exports), lit ones glow; the five names that are city library types (`d_prop_fwy_trailer_01x`, …) are placed from the
         library's first instance of the type (`prop::library_instance`; the export now also draws library classes 5 /
