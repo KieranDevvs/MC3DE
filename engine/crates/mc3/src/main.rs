@@ -5191,8 +5191,8 @@ impl App {
     }
 
     /// The race Next Race loads (`pause::next_race` over the city's `.loc` / `.locinf`) and the city variant of
-    /// its `Time` / `Weather` beside the current scene (kept when that file is missing). Every race counts as
-    /// available (FUN_004D43B0's unlock tests need the career progress, GU-68).
+    /// its `Time` / `Weather` beside the current scene (kept when that file is missing). Availability is
+    /// FUN_004D43B0 over the career's unlocker and (fresh) profile, the `roadtrip` cheat opening every race.
     fn next_race(&self) -> Result<(String, String)> {
         let tune = std::path::PathBuf::from(self.args.tune.as_deref().unwrap_or("../out/assets/tune"));
         let name = self.args.race.as_deref().context("no race")?;
@@ -5203,7 +5203,12 @@ impl App {
             .iter()
             .map(|r| (race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0), r.laps))
             .collect();
-        let next = &list[pause::next_race(&types, current, 1, |_| true).context("empty race list")?];
+        let city_index = career::CITIES.iter().position(|c| c.eq_ignore_ascii_case(&city));
+        let available = |r: usize| match (&self.game.career, city_index) {
+            (Some((t, u, p)), Some(c)) => career::race_available(u, p, t, c, r, self.game.cheats.unlock),
+            _ => true,
+        };
+        let next = &list[pause::next_race(&types, current, 1, available).context("empty race list")?];
         // The file is found by its name (`load_race`; the shipped race file names are unique), so the `.loc`'s case
         // need not match the folders'.
         let race = next.name.rsplit(['\\', '/']).next().unwrap_or(&next.name).to_string();

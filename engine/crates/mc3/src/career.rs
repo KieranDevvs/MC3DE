@@ -195,6 +195,14 @@ pub struct Profile {
     pub retired_tasks: HashSet<u16>,
     /// DAT_00619B1E: the `VP` condition passes without its rules (FUN_004D4548).
     pub all_vehicles: bool,
+    /// The open races (+0xA58, 0x4C-byte records) and put-aside races (+0xA64, 0x50 bytes): their (city +0x04, race
+    /// +0x02).
+    pub open_races: Vec<(u8, i16)>,
+    pub put_aside_races: Vec<(u8, i16)>,
+    /// The long-term race infos (+0x5A, 0x280 u16: city · 0xA0 + race).
+    pub long_term: Vec<u16>,
+    /// `NumTokyoRaces` (+0xC94; `tune.knowledgebase`, 34).
+    pub tokyo_races: i32,
 }
 
 impl Profile {
@@ -202,7 +210,7 @@ impl Profile {
     /// cleared (FUN_004C8E30), the career order the lowest of the career-order list (FUN_004C9268 → FUN_004C9238:
     /// its first entry, FUN_004C8EB0), filler wins and logos 0.
     pub fn new(tables: &Tables) -> Profile {
-        Profile { career_order: tables.career_orders().first().map_or(0, |e| e.0), ..Default::default() }
+        Profile { career_order: tables.career_orders().first().map_or(0, |e| e.0), long_term: vec![0; 0x280], tokyo_races: 34, ..Default::default() }
     }
 
     /// FUN_004C9550(kb, −1): the logos collected over all four words.
@@ -551,6 +559,48 @@ impl Rewards {
     }
 }
 
+/// FUN_004C9648: the Tokyo percentage, min(filler races won in Tokyo, `NumTokyoRaces`) · 100 / `NumTokyoRaces`.
+pub fn tokyo_progress(p: &Profile) -> i32 {
+    let n = p.tokyo_races;
+    if n == 0 {
+        return 0;
+    }
+    p.filler_wins[3].min(n) * 100 / n
+}
+
+/// FUN_004D43B0(city, race): whether a race of the city lists is available. The `roadtrip` cheat (DAT_00619B1C)
+/// passes all; else the city must be unlocked (FUN_004D42A8: DAT_00619B1D, or `C`). With the race record's career
+/// order o (+0x11): in Tokyo o < 2 passes, otherwise `RACE_C` must be unlocked (FUN_004D4378) and then o = 0xFF or
+/// a Tokyo percentage over 99 passes; elsewhere o < 10 passes, otherwise `RACE_C` unlocked and then o = 0xFF, the
+/// profile's order ≥ 200 or ≥ o + 40 pass. Failing those, the race's open plus put-aside records must be fewer than
+/// its long-term info (+0x5A).
+pub fn race_available(u: &Unlocker, p: &Profile, t: &Tables, city: usize, race: usize, roadtrip: bool) -> bool {
+    if roadtrip {
+        return true;
+    }
+    if !u.is_unlocked(p, Kind::Builtin(reward::C), city as i32, true) {
+        return false;
+    }
+    let o = t.race_order.get(city).and_then(|l| l.get(race)).copied().unwrap_or(0xFF) as i32;
+    let first = if city == 3 { 2 } else { 10 };
+    if o < first {
+        return true;
+    }
+    if !u.is_unlocked(p, Kind::Builtin(reward::RACE_C), ((city as i32) << 16) + race as i32, true) {
+        return false;
+    }
+    if o == 0xFF {
+        return true;
+    }
+    let co = p.career_order as i32;
+    if city == 3 && 99 < tokyo_progress(p) || city != 3 && (199 < co || o + 40 <= co) {
+        return true;
+    }
+    let here = |l: &[(u8, i16)]| l.iter().filter(|e| e.0 as usize == city && e.1 as usize == race).count() as i32;
+    let limit = p.long_term.get(city * 0xA0 + race).copied().unwrap_or(0) as i32;
+    here(&p.open_races) + here(&p.put_aside_races) < limit
+}
+
 /// FUN_004D49D0 (jump table 0x66D2B0): None drops the row.
 fn convert_reward(t: &Tables, ty: &str, id: &str) -> Option<(Kind, i32)> {
     let Some(k) = reward::NAMES.iter().position(|n| n.eq_ignore_ascii_case(ty)) else {
@@ -870,5 +920,26 @@ mod tests {
         assert_eq!((r.for_rank(1000.0, 1, 6), r.for_rank(1000.0, 2, 6), r.for_rank(1000.0, 6, 6)), (1000.0, 300.0, 0.0));
         assert_eq!(Rewards::range(&[(1, 500.0, 750.0), (35, 1000.0, 1500.0)], 18), (750.0, 1125.0));
         assert_eq!(Rewards::range(&[(1, 500.0, 750.0), (35, 1000.0, 1500.0)], 99), (1000.0, 1500.0));
+    }
+
+    #[test]
+    fn races_open_by_career_order_or_their_rules() {
+        let mut t = tables();
+        t.races[0] = vec!["a".into(), "b".into(), "c".into()];
+        t.race_order[0] = vec![3, 30, 0xFF];
+        let u = Unlocker::load(&[row(("RACE_C", "b"), &[("CO_MIN", "20")]), row(("C", "atlanta"), &[("CO_MIN", "50")])], &t);
+        let mut p = Profile::new(&t);
+        assert!(race_available(&u, &p, &t, 0, 0, false), "order below 10");
+        assert!(!race_available(&u, &p, &t, 0, 1, false), "RACE_C locked");
+        assert!(race_available(&u, &p, &t, 0, 2, false), "no career order");
+        assert!(!race_available(&u, &p, &t, 1, 0, false) && race_available(&u, &p, &t, 1, 0, true), "Atlanta locked but for the cheat");
+        p.career_order = 20;
+        assert!(!race_available(&u, &p, &t, 0, 1, false), "no long-term info");
+        p.long_term[1] = 1;
+        assert!(race_available(&u, &p, &t, 0, 1, false));
+        p.open_races.push((0, 1));
+        assert!(!race_available(&u, &p, &t, 0, 1, false), "already open");
+        p.career_order = 70;
+        assert!(race_available(&u, &p, &t, 0, 1, false), "40 orders past it");
     }
 }

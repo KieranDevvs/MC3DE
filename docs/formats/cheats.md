@@ -61,6 +61,11 @@ the bike fire effect and the novelty heads on the riders (F-19), and the code en
     career order (+0x11): below 10 (below 2 in city 3) it is available; otherwise FUN_004D4378 must pass, and then
     order 0xFF, the career order (+0xABD ≥ order + 40, or ≥ 200; city 3 instead FUN_004C9648 ≥ 100) or the race
     counts (FUN_004C7C88 + FUN_004C8220 < FUN_004C8988) make it available. Its callers are the arcade setup FUN_0033CB00 and the race chooser FUN_0033D6F8.
+    FUN_004D4378 is `IsUnlocked(RACE_C, city << 16 | race, 1)`; FUN_004C9648 is min(Tokyo filler wins +0xA74 + 12,
+    `NumTokyoRaces` +0xC94) · 100 / `NumTokyoRaces`; the counts are the open (+0xA58) and put-aside (+0xA64) records of
+    that (city, race) against the long-term race info u16 +0x5A + (city · 0xA0 + race) · 2. Ported:
+    `career::race_available`, which Next Race uses with a fresh profile (so Atlanta and Detroit, locked by their `C`
+    rows, and the career-ordered races from 10 up need the cheat).
     With 1C set every race is available.
 
   So the three codes open every city and every race in arcade mode (G-06); they do not touch the career.
