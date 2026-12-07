@@ -102,6 +102,23 @@ there too.
   = 4, reloads states 3 and 6, resets the session's per-race fields (+0x108, +0x13A, +0x4C = 1, +0x54, +0x12C,
   +0x124), starts state 0 again (FUN_001A9400), resets the game loop (FUN_001A3AA8) and puts the race state back to
   1 (DAT_00619DB8 vt+0x0C(1)).
+- Next Race (offline, not an editor session) is MenuPause FUN_00358418(…, 1): the pause hooks (DAT_00619318
+  vt+0x10), the race set-up DAT_00619B14's name cleared, then the race after the session's (DAT_00619B10) in its
+  city's `.loc` list (city record DAT_00619D4C + city · 0x4C: +0x14 count, +0x18 names, +0x20 the 0x30-byte records,
+  locations.md) is named and FUN_0033D6F8 walks on from it in steps of the argument, wrapping, until a record whose
+  type +0x00 equals the set-up's (a `bomb_tag` (15) session looks for `capture_the_flag` (10), restored to 15 after),
+  whose type FUN_0033D9A0 allows (not 1 `find_hook`, 2 `hookman_cruise`, 3 `follow` or 15; 18 `frenzy` and 21
+  `autocross` only while DAT_00617AE0, a front-end mode the front-end screens set to 1 / 2 (static 0), is 0), whose
+  laps +0x10 == 1 matches the session race's for type 7 (sprint vs circuit), and that FUN_004D43B0 finds available
+  (the career unlock test: always with the `roadtrip` cheat DAT_00619B1C, else FUN_004D42A8's city test and the
+  race's career order +0x11 against the progress, cheats.md). When the walk comes back to its start that first
+  candidate stays named (the result is not checked). FUN_004BE370 then loads the named record into the set-up (type,
+  time +0x0D, weather +0x0C, the 15 / 10 swap), FUN_004B6FF0 copies the session's options over, and the pause manager
+  goes to state 6, the same reload as Restart.
+- Quit, Options and the screens: FUN_0033B480(n) stores n at the front end's +0xFC (+0x100 = 0) and switches to
+  screen 6 (FUN_00339D58(6): the front end's +0xB8 menu), which acts on the stored choice; Options and Change Vehicle
+  switch straight to screens 7 (+0x20) and 0x0B (+0x30). QuitThisRun FUN_003582A0: the pause hooks, app request 2
+  (DAT_00619958 vt+0x0C), close, DAT_00618AE0 +4 vt+0x80(0). These all lead into front-end screens.
 - The heading: MenuPause's draw (vt+0x24, FUN_00357C90) calls FUN_00346FD8 with `RaceOverScreen` ("RACE OVER")
   when the race is over (front end +0xE9), `Replay` in pause state 3, else `PauseScreen` ("PAUSE"); FUN_00346FD8
   narrows the string (FUN_00435F88) into the front end's +0x60 buffer and sets the movie's `_global.sectionName`
@@ -163,5 +180,5 @@ there too.
 
 Ported (`mc3::pause`, 2026-12-07): the offline item list, the list layout, colours, pulse, zoom and wrap, the
 `pause.swf` globals, PAUSE / start to toggle, POPUP_UP / DOWN and POPUP_SELECT; Continue resumes; Restart reloads
-the race behind the loading screen (below); the other actions are not ported; the heading is fed as `sectionName` (above). On unpause the panel stays 0.3 s over the resumed race. Open: the previous-row fade's
+the race behind the loading screen (below); the other actions are not ported; the heading is fed as `sectionName` (above). On unpause the panel stays 0.3 s over the resumed race. Next Race walks the city's `.loc` / `.locinf` list (`pause::next_race`, every race taken as available) and reloads with the race's time / weather variant. Open: the previous-row fade's
 argument, the other actions, the menuOn / showMenus close handshake, and the network variants.

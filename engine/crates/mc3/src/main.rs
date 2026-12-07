@@ -3484,9 +3484,65 @@ impl App {
                 l.restart = true;
                 self.loading = Some(l);
             }
+            // MenuPause FUN_00358418(…, 1) offline: the next race of the session's type in the city's `.loc` list
+            // goes into the race set-up with its time and weather (FUN_004BE370), then the same state-6 reload.
+            Some(pause::Action::NextRace) => match self.next_race() {
+                Ok((race, scene)) => {
+                    self.pause = None;
+                    log::info!("pause: next race {race} ({scene})");
+                    self.args.race = Some(race);
+                    self.args.scene = scene;
+                    let mut l = Loading::start(&self.args);
+                    l.restart = true;
+                    self.loading = Some(l);
+                }
+                Err(e) => log::warn!("pause: next race: {e:#}"),
+            },
             Some(a) => log::info!("pause: {a:?} is not ported yet"),
             None => {}
         }
+    }
+
+    /// The race Next Race loads (`pause::next_race` over the city's `.loc` / `.locinf`) and the city variant of
+    /// its `Time` / `Weather` beside the current scene (kept when that file is missing). Every race counts as
+    /// available (FUN_004D43B0's unlock tests need the career progress, GU-68).
+    fn next_race(&self) -> Result<(String, String)> {
+        let tune = std::path::PathBuf::from(self.args.tune.as_deref().unwrap_or("../out/assets/tune"));
+        let name = self.args.race.as_deref().context("no race")?;
+        let (_, path) = load_race(&tune, name)?;
+        // The `race` folder the file is in (`race/<city>/<type>/<difficulty>/<name>.rac`).
+        let parts: Vec<_> = path.components().collect();
+        let i = parts.iter().rposition(|c| c.as_os_str().eq_ignore_ascii_case("race")).context("not under a race folder")?;
+        let race_dir: std::path::PathBuf = parts[..=i].iter().collect();
+        let rel = parts[i + 1..].iter().collect::<std::path::PathBuf>().with_extension("");
+        let mut parts = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned());
+        let city_dir = parts.next().context("no city folder")?;
+        let key: Vec<String> = parts.collect();
+        let key = key.join("\\");
+        let read = |ext: &str| std::fs::read(race_dir.join(format!("{city_dir}.{ext}"))).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let (city, list) = mc3_assets::race::parse_loc(&read("loc")?, &read("locinf")?)?;
+        let current = list.iter().position(|r| r.name.eq_ignore_ascii_case(&key)).with_context(|| format!("{key} is not in {city_dir}.loc"))?;
+        let types: Vec<(usize, i32)> = list
+            .iter()
+            .map(|r| (race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0), r.laps))
+            .collect();
+        let next = &list[pause::next_race(&types, current, 1, |_| true).context("empty race list")?];
+        // The file is found by its name (`load_race`; the shipped race file names are unique), so the `.loc`'s case
+        // need not match the folders'.
+        let race = next.name.rsplit(['\\', '/']).next().unwrap_or(&next.name).to_string();
+        let mut scene = self.args.scene.clone();
+        if let (Some(time), Some(weather)) = (&next.time, &next.weather) {
+            let stem = format!("{}_{}_{}", city.to_ascii_lowercase(), time.to_ascii_lowercase(), weather.to_ascii_lowercase());
+            let p = std::path::Path::new(&scene);
+            let candidate = match p.extension() {
+                Some(ext) => p.with_file_name(format!("{stem}.{}", ext.to_string_lossy())).to_string_lossy().into_owned(),
+                None => stem,
+            };
+            if p.extension().is_none() || std::path::Path::new(&candidate).is_file() {
+                scene = candidate;
+            }
+        }
+        Ok((race, scene))
     }
 
     /// One paused update: the pad's start / up / down / cross edges, the menu clock and the movie with the game's

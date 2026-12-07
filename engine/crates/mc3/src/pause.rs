@@ -2,8 +2,8 @@
 //! `PauseMenuList` (list class FUN_0033F550, row draw FUN_00340A78) over the `pause.swf` background, which the game
 //! feeds through `_global` every frame (FUN_0033F6D8, FUN_00340A78).
 //!
-//! Interim (GU-68): the selection fade's previous row, the per-row zoom step's frame rate and the slide-in / out
-//! animations are not traced; the heading widget (`MenuHeading`, racepausemenu.ui) is not drawn.
+//! Interim (GU-68): the selection fade's previous row and the per-row zoom step's frame rate are not traced; Next
+//! Race takes every race as available.
 
 use crate::flash::Value;
 use mc3_assets::tune::Tune;
@@ -121,6 +121,40 @@ pub fn items(c: &Context) -> Vec<Item> {
         push("GE_EXIT_TO_MC3FE", Action::Menus);
     }
     v
+}
+
+/// Next Race (MenuPause FUN_00358418 with argument 1, offline and not an editor session): the session's race list
+/// (the city's `.loc` order, `(race type, laps)` per race) is walked by FUN_0033D6F8 from the race after `current`
+/// in steps of `dir` for a race of the current type (`cp_ordered` (7) also keeps one lap or several, the record's
+/// +0x10 == 1), of a type FUN_0033D9A0 allows (not 1-3 or 15; 18 and 21 only while DAT_00617AE0 is 0) and
+/// available (FUN_004D43B0). A `bomb_tag` (15) race looks for `capture_the_flag` (10). When the walk comes back to
+/// its start the race after `current` is loaded whatever its type (the walk's result is not checked). `None` for
+/// an empty list.
+pub fn next_race(races: &[(usize, i32)], current: usize, dir: i32, available: impl Fn(usize) -> bool) -> Option<usize> {
+    let n = races.len() as i32;
+    let &(cur_type, cur_laps) = races.get(current)?;
+    let wrap = |i: i32| if n == 1 { 0 } else { i.rem_euclid(n) as usize };
+    let want = if cur_type == 15 { 10 } else { cur_type };
+    let one_lap = cur_laps == 1;
+    // DAT_00617AE0, a front-end mode the front-end screens set to 1 / 2: its initial 0 here (GU-68).
+    let front_end_mode = 0;
+    let allowed = |t: usize| match t {
+        1..=3 | 15 => false,
+        18 | 21 => front_end_mode == 0,
+        _ => true,
+    };
+    let start = wrap(current as i32 + dir);
+    let mut u = start;
+    loop {
+        let (t, laps) = races[u];
+        if allowed(t) && t == want && !(t == 7 && (laps == 1) != one_lap) && available(u) {
+            return Some(u);
+        }
+        u = wrap(u as i32 + dir);
+        if u == start {
+            return Some(start);
+        }
+    }
 }
 
 /// The list's layout and colours: `pausemenulist.ui` (the list tune FUN_0058ADA0 + FUN_0033FD70), with MenuSimple's
@@ -316,6 +350,22 @@ mod tests {
 
     fn labels(c: &Context) -> Vec<&'static str> {
         items(c).iter().map(|i| i.label).collect()
+    }
+
+    #[test]
+    fn next_race_keeps_the_type_and_lap_kind() {
+        // ordered 1 lap, tag, circuit 3 laps, ordered 1 lap, frenzy.
+        let r = [(7, 1), (13, 1), (7, 3), (7, 1), (18, 1)];
+        assert_eq!(next_race(&r, 0, 1, |_| true), Some(3));
+        assert_eq!(next_race(&r, 3, 1, |_| true), Some(0));
+        // Only one circuit: the walk comes back to itself.
+        assert_eq!(next_race(&r, 2, 1, |_| true), Some(2));
+        assert_eq!(next_race(&r, 4, 1, |_| true), Some(4));
+        // Nothing available: the race after the current one.
+        assert_eq!(next_race(&r, 0, 1, |_| false), Some(1));
+        // A cruise type is never matched.
+        assert_eq!(next_race(&[(2, 1), (2, 1)], 0, 1, |_| true), Some(1));
+        assert_eq!(next_race(&[], 0, 1, |_| true), None);
     }
 
     #[test]

@@ -454,8 +454,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       squeeze to the column, and the `_global` values `pause.swf` is fed). Checked headless with `--pause` on
       `atl_blitz_easy_thereandback_race01`. Interim: the per-row zoom step (0.01 a draw) runs at 60 steps a second;
       the previous selection's fade-back is not drawn (its row argument is past the decompiled call's twelve);
-      every action but
-      Continue and Restart are not ported (the others log); free roam pauses as race type 0 with race state 0.
+      Next Race takes every race as available (FUN_004D43B0's career unlock test needs the progress, X-13 / S-01)
+      and DAT_00617AE0 as its static 0 (its front-end setters are not ported); the actions that open front-end
+      screens log (G-09); free roam pauses as race type 0 with race state 0.
       Restart is a whole `Game::load` behind the loading screen (the original reloads only the session's states 3
       and 6; the streamed city is not known to stay); the old race is held still and its sounds keep playing until
       the swap; not exercised in a window (the menu needs a key press), only built.
@@ -1785,15 +1786,17 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks
 - [ ] G-07 Race editor
 - [ ] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
-- [ ] G-09 Pause menu, restart, quit, retries (started 2026-12-06: the menu framework and the pause screens are
-      mapped, docs/formats/frontend.md: RacePauseMenu FUN_00338E58 with its `pause.swf` handshake (`menuOn` /
-      `showMenus`), MenuPause's pad events FUN_00357960 and headings, and the item list FUN_00358BF0 with every
-      entry's label and condition; 2026-12-07: the list class (layout, colours, pulse, zoom, wrap, row draw
-      FUN_00340A78), the action records and their handlers, the race-flags object (FUN_0037DF28 and its setters)
-      and the movie's `_global` feed traced; the pause menu is ported (`mc3::pause`, GU-68: P / start opens it over
-      the frozen race, Continue resumes; Restart reloads the race behind the loading screen like the pause manager's
-      state 6, FUN_001A6050). The heading ("PAUSE" / "RACE OVER") is the movie's `sectionName`. The pause list never slides (shown and hidden at once); the panel stays 0.3 s after unpausing. Open: Next Race, Options and the other actions,
-      quit and retries)
+- [x] G-09 Pause menu, restart, quit, retries: closed 2026-12-07. Traced (frontend.md "Pause", "The list class"):
+      RacePauseMenu FUN_00338E58 with its `pause.swf` handshake, MenuPause's pad events FUN_00357960, the item list
+      FUN_00358BF0 with every entry's label and condition, the race-flags object, the list class and the action
+      records. Ported (`mc3::pause`, GU-68): P / start opens the menu over the frozen race with the movie fed its
+      `_global` values and the heading; Continue resumes (the panel stays 0.3 s); Restart and Race Over's Restart
+      reload the race behind the loading screen (pause manager state 6); Next Race walks the city's `.loc` list for
+      the next race of the type (FUN_00358418 / FUN_0033D6F8) and reloads with its time / weather. The remaining
+      entries open front-end screens and belong to those items: Go to Menus / Quit This Run → U-03, Options → S-04 /
+      U-09, Change Vehicle → U-04, Garage → C-01, View Replay → X-22 / K-05, Exit to Race Editor → G-07, Look For
+      Other Races and Restart Tournament → G-04 (until then they log). "Retries" in the offline game are Restart;
+      career retries are G-04.
 - [ ] G-10 Powerups (party/arcade modes: shield, icecube, etc.) if present in Remix single player
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade
 - [ ] G-12 Cheat codes (partial: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the
@@ -1826,7 +1829,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `_global.StartOfTransitionOut` = 1 once loading ends (+0x4004, FUN_001AADD8 / FUN_001AAE30) and waits for the
       movie's `EndOfTransitionOut` = 1, FUN_001AAB40). Open: the boot order of the legal screens and the title
       screen)
-- [ ] U-03 Main menu: career, arcade, network (replace or hide), options, save/load
+- [ ] U-03 Main menu: career, arcade, network (replace or hide), options, save/load (the pause menu's Go to Menus /
+      Quit This Run land here: FUN_0033B480(0x16) / FUN_003582A0, frontend.md "Pause")
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
 - [ ] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
       player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21;

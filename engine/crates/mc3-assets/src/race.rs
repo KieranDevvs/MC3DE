@@ -562,3 +562,52 @@ Opponent
         assert!(with_start > 900, "{with_start}");
     }
 }
+
+/// One race of a city's list: the `.loc` `Race { name … }` block (FUN_004B7BE8: city +0x18 names, +0x20 records) with
+/// the fields its `.locinf` block (FUN_004B8148, read in the same order) puts in the record: `RaceType` +0x00,
+/// `Weather` +0x0C, `Time` +0x0D and `NumLaps` +0x10 (default 1). locations.md.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocRace {
+    /// As written in the `.loc`, relative to `tune/race/<city>/` with `\` separators.
+    pub name: String,
+    pub race_type: String,
+    pub time: Option<String>,
+    pub weather: Option<String>,
+    pub laps: i32,
+}
+
+/// A city's race list: the `.loc`'s `City` name and its races in order.
+pub fn parse_loc(loc: &str, locinf: &str) -> Result<(String, Vec<LocRace>)> {
+    let loc = parse_tree(loc)?;
+    let info = parse_tree(locinf)?;
+    let city = loc.iter().find(|n| n.key.eq_ignore_ascii_case("City")).and_then(|n| n.args.first().cloned()).unwrap_or_default();
+    let mut info = info.iter();
+    let mut races = Vec::new();
+    for r in loc.iter().filter(|n| n.key.eq_ignore_ascii_case("Race")) {
+        let name = r.child("name").and_then(|n| n.args.first().cloned()).unwrap_or_default();
+        let b = info.next();
+        let word = |k: &str| b.and_then(|b| b.child(k)).and_then(|n| n.args.first().cloned());
+        races.push(LocRace {
+            name,
+            race_type: word("RaceType").unwrap_or_default(),
+            time: word("Time"),
+            weather: word("Weather"),
+            laps: word("NumLaps").and_then(|s| s.parse().ok()).unwrap_or(1),
+        });
+    }
+    Ok((city, races))
+}
+
+#[cfg(test)]
+mod loc_tests {
+    #[test]
+    fn loc_pairs_names_with_locinf_blocks() {
+        let loc = "City sd\nRace\n{\n\tname\tordered/easy/a\n\tPurpose\tAll\n}\nRace\n{\n\tname\tcircuit/easy/b\n}\n";
+        let info = "ordered/easy/a\n{\n\tTime\tdawn\n\tWeather\tclear\n\tRaceType\tcp_ordered\n\tNonCopetitorCarTypes 0\n\t{\n\t}\n}\nx\n{\n\tRaceType\ttag\n\tNumLaps\t3\n}\n";
+        let (city, r) = super::parse_loc(loc, info).unwrap();
+        assert_eq!(city, "sd");
+        assert_eq!(r.len(), 2);
+        assert_eq!((r[0].name.as_str(), r[0].race_type.as_str(), r[0].laps, r[0].time.as_deref()), ("ordered/easy/a", "cp_ordered", 1, Some("dawn")));
+        assert_eq!((r[1].name.as_str(), r[1].race_type.as_str(), r[1].laps, r[1].time.as_deref()), ("circuit/easy/b", "tag", 3, None));
+    }
+}
