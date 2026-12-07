@@ -252,6 +252,11 @@ impl Props {
     }
 
     /// Removes the bodies (and their colliders) from `world`.
+    /// Whether `h` is one of the prop bodies (object type 4 for the contact callbacks).
+    pub fn contains(&self, h: RigidBodyHandle) -> bool {
+        self.bodies.iter().any(|b| b.handle == h)
+    }
+
     pub fn remove(self, world: &mut World) {
         for b in self.bodies {
             world.physics.remove_body(b.handle);

@@ -1879,7 +1879,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       ported (`mc3::ability`, abilities.md); 2026-12-07 Roar's activation pitch push (FUN_005110E0 → FUN_0057B018:
       `PlayerAccel` × Ix about the body x axis, once). Open: Agro's strike mode (FUN_002D2860(damage, 4), the
       strike camera FUN_005145B8, the strike forces `Force` / `StrikeTorque` in the contact callback), Roar's
-      shockwave (FUN_001C2430, its push on traffic FUN_0021C8E8 and props), the strike sources that fill Agro)
+      shockwave (FUN_001C2430, its push on traffic FUN_0021C8E8 and props); 2026-12-07 the contact callback
+      FUN_002C4720 (`Gauge::contact`: Zone's drain on props, Agro strikes from props and opponents, per physics
+      step; traffic and peds follow V-07's bodies))
 - [ ] V-07 Collisions with world, traffic, props, peds (no injuries), cops (partial: the car's hull bound against the
       city collision, and library props as bodies the car knocks over (W-04, GU-30); traffic, peds and cops open) (wreck recovery, GU-64: car +0x170..+0x178, fields not yet identified, and the wheel-probe query filter
       FUN_0025FA30(car, 1, 1), car +0xC0 |= 1)

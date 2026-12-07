@@ -3,10 +3,10 @@
 //! strike increments FUN_00510F80) with its `specialAbility` tune (component +0xE4) and its time warper (component
 //! +0x34, the `timeWarper` FUN_0051C150 / FUN_0051C190 / FUN_0051C208 / FUN_0051C278).
 //!
-//! Ported effects: Zone's time warp (the game step), Roar's activation pitch push (FUN_0057B018, `roar_push`). Not
-//! ported: Agro's strike mode FUN_002D2860 / FUN_005145B8, Roar's shockwave FUN_001C2430 (its traffic push), the charge-up object's vt+0x10 (component
-//! +0x5C), the strike sources (the contact callback at 0x2C4BA8 passes the struck object's vt+0x0C type) and the
-//! Flash HUD clips.
+//! Ported effects: Zone's time warp (the game step), Roar's activation pitch push (FUN_0057B018, `roar_push`), the
+//! contact callback's Zone drain and Agro strikes (FUN_002C4720, `Gauge::contact`). Not ported: Agro's strike mode
+//! FUN_002D2860 / FUN_005145B8 and strike forces FUN_002C4BE8, Roar's shockwave FUN_001C2430 (its traffic push), the
+//! charge-up object's vt+0x10 (component +0x5C) and the Flash HUD clips.
 
 use mc3_assets::tune::Tune;
 
@@ -232,8 +232,9 @@ impl TimeWarper {
     }
 }
 
-/// What a strike hit (FUN_00510F80's type argument: 4 / 5 props, 6 / 7 ambient cars, 8 opponents, 10 peds).
-#[allow(dead_code)] // the strike sources (0x2C4BA8) are not wired yet
+/// What a strike hit (FUN_00510F80's type argument: 4 / 5 props, 6 / 7 ambient cars, 8 opponents, 10 peds). The city
+/// props are type 4 (vtables 0x62CAE8 / 0x62C9D8, vt+0x0C FUN_005C2B98).
+#[allow(dead_code)] // ambient traffic and peds have no physics bodies yet
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Strike {
     Prop,
@@ -368,9 +369,29 @@ impl Gauge {
         }
     }
 
+    /// The car's contact callback FUN_002C4720 (vt+0x48, run by the pair listener for every contact list before the
+    /// solve, so once per physics step while touching) for one touching object: Zone, while not active, loses
+    /// AmbientStrikeIncrease (traffic, types 6 / 7) or PropStrikeIncrease (type 4 props) from its value, clamped to
+    /// 0..1 and shown at once; Agro strikes (FUN_00511F78) on every contact.
+    pub fn contact(&mut self, what: Strike, speed: f32) {
+        if self.kind == Kind::Zone && self.state != 3 {
+            let dec = match what {
+                Strike::Ambient => Some(self.tune.ambient_strike),
+                Strike::Prop => Some(self.tune.prop_strike),
+                _ => None,
+            };
+            if let Some(dec) = dec {
+                self.value = (self.value - dec).clamp(0.0, 1.0);
+                self.shown = self.value;
+            }
+        }
+        if self.kind == Kind::Agro {
+            self.strike(what, speed);
+        }
+    }
+
     /// FUN_00510F80 (through FUN_00511F78 from the contact callback): outside the hold-off, below the charge cap and
     /// not active, a strike adds its increase × min(speed / ThresholdSpeed, 1) (FUN_00510F28) to the value.
-    #[allow(dead_code)]
     pub fn strike(&mut self, what: Strike, speed: f32) {
         if !(self.delay <= 1e-5 && self.charges < self.tune.max_charges && self.state != 3) {
             return;
@@ -610,5 +631,24 @@ mod tests {
         g.delay = 0.0;
         g.strike(Strike::Prop, t.threshold_speed * 0.5);
         assert!((g.value - t.ambient_strike - t.prop_strike * 0.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn contacts_drain_zone_and_strike_agro() {
+        let Some(t) = tune("zone.specialability") else { return };
+        let mut g = Gauge::new(Kind::Zone, t.clone(), true);
+        g.value = 0.5;
+        g.contact(Strike::Prop, 0.0);
+        assert!((g.value - (0.5 - t.prop_strike)).abs() < 1e-6 && g.shown == g.value);
+        // Opponents do not drain Zone; the value never goes below 0.
+        g.contact(Strike::Opponent, 0.0);
+        for _ in 0..20 {
+            g.contact(Strike::Ambient, 0.0);
+        }
+        assert_eq!(g.value, 0.0);
+        let Some(a) = tune("agro.specialability") else { return };
+        let mut g = Gauge::new(Kind::Agro, a.clone(), true);
+        g.contact(Strike::Opponent, a.threshold_speed);
+        assert!((g.value - a.opponent_strike).abs() < 1e-6);
     }
 }

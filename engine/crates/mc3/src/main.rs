@@ -2653,6 +2653,22 @@ impl Game {
                 o.impacts.extend(hits);
             }
             car.collide(world, v_before);
+            // The car's contact callback FUN_002C4720 (local player only: owner +0x5E clear) per touching object: props
+            // are type 4, opponents 8 (ambient traffic and peds have no bodies here). Zone loses value on props, Agro
+            // strikes (ability.rs `Gauge::contact`).
+            if let Some(g) = &mut self.ability {
+                let speed = car.speed(world);
+                for h in car.touching(world) {
+                    let what = if self.props.as_ref().is_some_and(|p| p.contains(h)) {
+                        ability::Strike::Prop
+                    } else if self.opponents.iter().any(|o| o.car.chassis == h) {
+                        ability::Strike::Opponent
+                    } else {
+                        continue;
+                    };
+                    g.contact(what, speed);
+                }
+            }
             for o in &mut self.opponents {
                 o.slide_contact(world, car.chassis, PHYSICS_DT);
             }

@@ -1276,6 +1276,28 @@ impl Car {
         sum
     }
 
+    /// The bodies the chassis touches after a step (each once): the objects the car's contact callback FUN_002C4720
+    /// sees through the pair listener (one call per contact list, deduplicated by body pair in FUN_004F2318).
+    pub fn touching(&self, world: &World) -> Vec<rapier3d::prelude::RigidBodyHandle> {
+        let mut out = Vec::new();
+        let Some(body) = world.physics.bodies.get(self.chassis) else { return out };
+        for &col in body.colliders() {
+            for pair in world.physics.contact_pairs_with(col) {
+                if !pair.has_any_active_contact() {
+                    continue;
+                }
+                let other = if pair.collider1 == col { pair.collider2 } else { pair.collider1 };
+                if let Some(h) = world.physics.colliders.get(other).and_then(|c| c.parent())
+                    && h != self.chassis
+                    && !out.contains(&h)
+                {
+                    out.push(h);
+                }
+            }
+        }
+        out
+    }
+
     pub fn impacts(&self, world: &World, v_car: Vec3) -> Vec<(f32, bool)> {
         let mut out = Vec::new();
         let bodies = &world.physics.bodies;

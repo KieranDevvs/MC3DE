@@ -169,6 +169,16 @@ the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle,
   cap and not active: hold-off = RequiredDelayTime, then value += increase × min(speed / ThresholdSpeed, 1) with the
   increase by the struck object's type (4 / 5 PropStrikeIncrease, 6 / 7 AmbientStrikeIncrease, 8
   OpponentStrikeIncrease, 10 PedStrikeIncrease); the shown value follows.
+- **Contact callback** FUN_002C4720 (the car's vt+0x48, slot 0x627678; the pair listener's vt+0x20 FUN_004F2318
+  calls it for both objects of every contact list before the solve, so once per physics step while touching; it
+  returns at once for an AI-owned car, owner +0x5E). The other object's type is its vt+0x0C (the city props: 4,
+  FUN_005C2B98 in vtables 0x62CAE8 / 0x62C9D8). Zone (kind 0) while not active: touching traffic (6 / 7) subtracts
+  AmbientStrikeIncrease (player +0x244), a type-4 prop PropStrikeIncrease (+0x240) from the value, clamped to 0..1,
+  and the shown value follows. Agro (kind 1) active against traffic or a body with flags +0x10 & 0xC: the strike
+  forces FUN_002C4BE8 (`Force`, `StrikeTorque`, `StrikeTorqueVariant`, `RandomSide`, `ScaleAgroBasedOnSpeed`), and
+  with `ImpactAffectsPlayer` (+0x232) clear FUN_004A3AC8(pair, 1). Then any Agro contact with an object strikes
+  (FUN_00511F78 with its type). Ported: `Gauge::contact`, per physics step for the player's car against props (4)
+  and opponents (8); ambient traffic and peds have no bodies in the port, and the Agro strike forces are open.
 - **Reset** (FUN_00510200; the player setup and the racer finish FUN_003F4D10): charges 0, state 0, the shown value,
   value, rate, hold-off, Agro timer, blend and FOV offset 0, distance scale 1, the warper re-initialised (FUN_0051C150),
   the +0xD8 table and +0xE0 cleared, the charge-up object stopped. Ported (`Gauge::reset`, called on the player's
