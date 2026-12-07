@@ -295,7 +295,11 @@ with the most free metres. Ported. On edges with flag 0x10 the look-ahead point 
 
 **Decision FUN_0021D268** (on the manager's round-robin share, +0xA8 = 0.1 of the cars per frame): a car on the
 graph (edge +0x108 set, or +0xD0 = 1, or +0xF8 set; checked 2026-12-07: the activation FUN_00229C78 never clears
-+0x108 and a stuck or wrecked return keeps it, so physical, stuck and wrecked cars qualify) with update level < 3, on an edge without flag 0x10 that has a left (+0x0C) or right (+0x0E) lane, probes
++0x108 and a stuck or wrecked return keeps it, so physical, stuck and wrecked cars qualify; a change a physical car
+starts survives its return, since FUN_00229FC8 / FUN_0022A338 leave +0x158 (written only by the spawns 0x224160 /
+0x2249A0, the change's start 0x21AF54 and its end 0x225D18): the attach curve's end then takes the advance's
+lane-change branch (FUN_00225C98: +0x158 = 0, t = +0x104 + the remainder · +0x140 / the edge's length) instead of
+moving on to the next edge, and its indicator stays lit meanwhile) with update level < 3, on an edge without flag 0x10 that has a left (+0x0C) or right (+0x0E) lane, probes
 40 m ahead along its heading; FUN_0021D878(80², …) returns an object blocking that point (or none). The car must
 change when it is blocked, or when the road is kind 4 / 5 and the edge has a left lane but no right one (a merge).
 Then the target parameter is t' = t + (30 + 20 · rand + SpeedFactor · v · manager +0x198 (0.333)) · +0x100 (rand from

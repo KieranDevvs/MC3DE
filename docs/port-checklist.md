@@ -886,11 +886,10 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-80 Physical traffic interim choices (`traffic_body.rs`, `traffic.rs`, V-07): the wheels' push (body
       +0xC0, FUN_002450F0) is accumulated but never applied (the vehicle's vt+0x10 override FUN_002188B0 skips the
       base FUN_004DB030 that applies it) and nothing found zeroes it, so whether it feeds the sleep test's predicted
-      velocity is unknown; the port leaves it out. A lane change a physical car started (its lane decision runs, FUN_0021D268's gate being
-      only the edge, the level and +0x158 = 0) is dropped when it returns to the graph; the game's return
-      (FUN_00229FC8 / FUN_0022A338) keeps +0x158 (its writers: the spawns 0x224160 / 0x2249A0, the change's start
-      0x21AF54 and end 0x225D18), so its advance would finish that change after the return's transition (not
-      traced). The graph's +0x24 is taken as 1 (its only store, 0x5015E4) for the steer sign.
+      velocity is unknown; the port leaves it out. The lane decision (FUN_0021D268, gate: the edge, the level and +0x158 = 0) is kept off a car
+      on an attach transition (FUN_0022A338's curve, a returned or handed-over car, +0x158 = 0 in the game): the port
+      holds that curve as a lane change landing at t = 1, so a change started on it would not begin at the curve's
+      point. The graph's +0x24 is taken as 1 (its only store, 0x5015E4) for the steer sign.
       Composite / geometry bounds (6 of 42) are hulls of their vertices, as the props'.
       The contact callback (FUN_00227FC8) is ported for the damage byte only: the 18-wheeler's type-11 scaling, the
       parts, sparks, glass, the smoke (+0x156) and the Agro hint are not (the impact voice is, traffic.md "Traffic

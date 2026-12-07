@@ -400,7 +400,9 @@ struct LaneChange {
     target_t: f32,
     /// Progress along the transition (+0xFC while changing).
     s: f32,
-    /// +0x158 = 2 (left) rather than 3 (right).
+    /// +0x158 = 2 / 3: a lane change (its indicator lit; the landing ends it), rather than an attach transition
+    /// (FUN_0022A338, +0x158 left as it was); `left` for 2 (left) rather than 3 (right).
+    changing: bool,
     left: bool,
     /// +0x100 = 0 (FUN_0022A338's attach): the next step moves 0 m and keeps the heading, then takes the tangent's rate.
     hold: bool,
@@ -425,7 +427,7 @@ impl LaneChange {
         let t1 = t1 * len;
         let a = (p0 + p0 - (p1 + p1)) + t0 + t1;
         let b = (p0 * -3.0 + p1 * 3.0 - (t0 + t0)) - t1;
-        LaneChange { p0, a, b, c: t0, len, target_t: 0.0, s: 0.0, left: false, hold: false }
+        LaneChange { p0, a, b, c: t0, len, target_t: 0.0, s: 0.0, changing: false, left: false, hold: false }
     }
 
     fn point(&self, s: f32) -> Vec3 {
@@ -1152,6 +1154,7 @@ impl CityTraffic {
         let mut change = LaneChange::new(here, h, p1, self.tangent(lane, target));
         change.target_t = target;
         change.left = 0.0 < angle;
+        change.changing = true;
         let old = c.edge as usize;
         self.detach(i, old as u16);
         self.attach(i, lane);
@@ -1710,7 +1713,7 @@ impl CityTraffic {
     fn lamp_state(&mut self, i: usize, braking: bool, dt: f32) {
         let c = &mut self.cars[i];
         c.brake_frames = if braking { (c.brake_frames + 1).min(8) } else { 0 };
-        let side = c.lane.map(|l| if l.left { 2u8 } else { 4 });
+        let side = c.lane.filter(|l| l.changing).map(|l| if l.left { 2u8 } else { 4 });
         c.signal = (c.signal & 1) | if c.brake_frames == 8 { 8 } else { 0 } | side.unwrap_or(0);
         if side.is_some() {
             let n = c.blink as i32 + (dt * 750.0) as i32;
@@ -1997,7 +2000,7 @@ impl CityTraffic {
         // or +0x157 ≥ 0x7F) shows its hazards (|= 6).
         {
             let c = &mut self.cars[r.slot];
-            if let Some(l) = c.lane {
+            if let Some(l) = c.lane.filter(|l| l.changing) {
                 c.signal |= if l.left { 2 } else { 4 };
             }
             let n = c.blink as i32 + (dt * 750.0) as i32;
@@ -2062,6 +2065,8 @@ impl CityTraffic {
         let pool = self.cars[slot].pool;
         let axle = self.models[pool].axle;
         let old = self.cars[slot].heading;
+        // A lane change it started while physical (+0x158 = 2 / 3, with its landing +0x104): the return keeps it.
+        let pending = self.cars[slot].lane.filter(|l| l.changing);
         let moved = origin.distance_squared(self.cars[slot].position);
         let heading = -(rotation * Vec3::Z);
         let point = origin + heading * axle;
@@ -2071,7 +2076,7 @@ impl CityTraffic {
             c.speed = 0.0;
             c.heading = heading;
             c.position = origin;
-            c.lane = None;
+            c.lane = pending;
         }
         if 42.25 < moved {
             self.cars[slot].stuck = true;
@@ -2105,6 +2110,13 @@ impl CityTraffic {
         let mut lc = LaneChange::hermite(point, heading, v.position, v.tangent);
         lc.target_t = 1.0;
         lc.hold = true;
+        // With a change pending, the advance's end of this curve is the change's landing (FUN_00225C98 with +0x158 =
+        // 2 / 3): onto the new edge at the change's +0x104 plus the remainder, not on to the next edge.
+        if let Some(p) = pending {
+            lc.changing = true;
+            lc.left = p.left;
+            lc.target_t = p.target_t;
+        }
         let c = &mut self.cars[slot];
         c.lane = Some(lc);
         c.next = Some(next);
@@ -2536,5 +2548,42 @@ va_odessey_sh	5	1").unwrap();
         }
         let moving = t.cars.iter().filter(|c| c.active && c.speed > 1.0).count();
         assert!(moving > 0, "traffic does not move");
+        // A car that started a lane change while physical keeps it through the return (FUN_0022A338 leaves +0x158):
+        // the attach curve lands at the change's +0x104 with the indicator lit; one without a change shows none.
+        let mut checked = 0;
+        for slot in 0..t.cars.len() {
+            let c = &t.cars[slot];
+            if !c.active || c.lane.is_some() || WRECKED <= c.damage {
+                continue;
+            }
+            let (_, r, p) = basis(c.heading, c.position).to_scale_rotation_translation();
+            for pending in [false, true] {
+                let c = &mut t.cars[slot];
+                let (edge, tt, heading, position, next) = (c.edge, c.t, c.heading, c.position, c.next);
+                c.body = Some(r);
+                c.lane = pending.then(|| {
+                    let mut l = LaneChange::new(p, heading, p + heading, heading);
+                    l.changing = true;
+                    l.left = true;
+                    l.target_t = 0.3;
+                    l
+                });
+                t.return_to_graph(slot, r, p);
+                let c = &t.cars[slot];
+                if c.stuck {
+                    break;
+                }
+                let l = c.lane.unwrap();
+                assert_eq!((l.changing, l.target_t), if pending { (true, 0.3) } else { (false, 1.0) });
+                checked += 1;
+                // Back as it was for the next round.
+                let c = &mut t.cars[slot];
+                (c.edge, c.t, c.heading, c.position, c.next, c.lane) = (edge, tt, heading, position, next, None);
+            }
+            if 4 <= checked {
+                break;
+            }
+        }
+        assert!(0 < checked);
     }
 }
