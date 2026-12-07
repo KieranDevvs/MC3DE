@@ -288,6 +288,7 @@ The change stays in the camera's matrix, so a chase camera smooths from it on th
   fire FUN_002E12F0 for the local player (0.5 s, 0.78; ported).
 - `Rumble`: FUN_00519488(camfx, 1, 1.0) from an event handler (0x511214, FUN_005145B8); not in free driving.
 
+Each local player has its own camFX, run by its own player update (split-screen: `local_camfx`, M-01).
 Ported as `camfx.rs` (`CamFx::apply`, `driving_rumble_scale`), `ChaseCamera::apply_fx` and, during a transition,
 on the blended view (main.rs); the car's rumble values
 are exported as `extras.mc3.drivingRumble` (`CarDefinition.ReadDrivingRumble`).

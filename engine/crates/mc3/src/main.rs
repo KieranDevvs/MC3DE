@@ -740,6 +740,10 @@ struct Game {
     local_splashes: Vec<Vec<hud::SplashEvent>>,
     /// Their camera transitions (the old camera, time left, total), as `cam_blend`.
     local_blend: Vec<Option<(ChaseCamera, f32, f32)>>,
+    /// Their camera effects (each player's own camFX, the player update 0x516460..0x516904) and, during a
+    /// transition, the view they produced, as `camfx` / `blend_view`.
+    local_camfx: Vec<Option<camfx::CamFx>>,
+    local_blend_view: Vec<Option<(Vec3, Vec3, Vec3)>>,
     /// Their lap counters' last shown lap and best lap, as `lap_text`.
     local_lap_text: Vec<(i32, f32)>,
     /// Their LOOKBACK state and the camera the reverse camera replaced, as `looking_back` / `saved_chase`.
@@ -962,6 +966,8 @@ impl Game {
             local_splashes: Vec::new(),
             local_lap_text: Vec::new(),
             local_blend: Vec::new(),
+            local_camfx: Vec::new(),
+            local_blend_view: Vec::new(),
             looking_back: false,
             cam_index: 1,
             cam_blend: None,
@@ -1627,6 +1633,8 @@ impl Game {
             game.local_splashes = vec![Vec::new(); args.players.saturating_sub(1)];
             game.local_lap_text = vec![(1, -1.0); args.players.saturating_sub(1)];
             game.local_blend = (0..game.local_chase.len()).map(|_| None).collect();
+            game.local_camfx = vec![game.camfx.clone(); game.local_chase.len()];
+            game.local_blend_view = vec![None; game.local_chase.len()];
             // The race reset's kind-16 prepares, held until the racers exist.
             for a in std::mem::take(&mut game.racer_actions) {
                 racer_action(&mut game.opponents, a);
@@ -3324,6 +3332,32 @@ impl Game {
                     None => chase.apply_fx(fx, car_pos, &mut self.debris_rand),
                 }
             }
+            // The other local players' own updates do the same on their cameras, in player order.
+            let rumble = self.car_scene.as_ref().and_then(|s| s.driving_rumble);
+            for slot in 1..=self.local_chase.len() {
+                let i = slot - 1;
+                self.local_blend_view[i] = None;
+                let Some(o) = self.opponents.iter_mut().find(|o| o.local == Some(slot)) else { continue };
+                let (Some(chase), Some(Some(fx)), Some(sim), Some(rumble)) = (self.local_chase.get_mut(i), self.local_camfx.get_mut(i), o.car.sim.as_ref(), rumble) else { continue };
+                let k = camfx::driving_rumble_scale(sim.speed, sim.tune.trans.high, rumble, sim.airtime);
+                fx.blocks[camfx::DRIVING_RUMBLE].set_continuous(k);
+                if let Some((d, k)) = o.car.shake.take() {
+                    fx.blocks[camfx::SHAKE].start_timed(d, k);
+                }
+                let car_pos = world.physics.bodies[o.car.chassis].translation();
+                match &self.local_blend[i] {
+                    Some((old, left, time)) => {
+                        let t = 1.0 - left / time * old.tune.blend_goal;
+                        let (p, f) = camera::blend_views((old.render_position, old.forward(), car_pos), (chase.render_position, chase.forward(), car_pos), t, 3);
+                        let z = -f;
+                        let x = Vec3::new(z.z, 0.0, -z.x).normalize_or_zero();
+                        let mut frame = camfx::Frame { x, y: z.cross(x), z, pos: p };
+                        fx.apply(&mut frame, car_pos, &mut self.debris_rand);
+                        self.local_blend_view[i] = Some((frame.pos, -frame.z, frame.y));
+                    }
+                    None => chase.apply_fx(fx, car_pos, &mut self.debris_rand),
+                }
+            }
             lap(3, &mut self.profile);
         }
     }
@@ -3730,8 +3764,11 @@ impl Game {
     fn player_frame(&self, player: usize, aspect: f32) -> mc3_render::Frame {
         let Some(i) = player.checked_sub(1) else { return self.frame(aspect) };
         let Some(chase) = self.local_chase.get(i) else { return self.frame(aspect) };
-        // During a transition both cameras track the car's matrix position, as the player's (`camera_matrices`; the
-        // camera effects' blend view is the player's alone).
+        // During a transition both cameras track the car's matrix position, as the player's (`camera_matrices`), and
+        // the camera effects' view replaces the blend.
+        if let (Some(_), Some(Some((p, f, up)))) = (self.local_blend.get(i).and_then(Option::as_ref), self.local_blend_view.get(i)) {
+            return self.frame_from(aspect, chase.matrices_with_up(aspect, *p, *f, *up));
+        }
         let matrices = match (self.local_blend.get(i).and_then(Option::as_ref), &self.world, self.opponents.iter().find(|o| o.local == Some(player))) {
             (Some((old, left, time)), Some(w), Some(o)) => {
                 let t = 1.0 - left / time * old.tune.blend_goal;
