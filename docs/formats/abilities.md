@@ -140,7 +140,9 @@ player +0x11C); player +0x118 is its state +0x2C and +0xFC its value +0x10. Fiel
 value, +0x10 the value (fill towards the next charge), +0x14 hold-off, +0x18 Agro's timer, +0x1C rate, +0x20 / +0x24
 the camera FOV offset / distance scale, +0x28 active blend, +0x2C state (0 idle, 1 filling, 2 draining, 3 active),
 +0x34 a `timeWarper`, +0x5C the charge sound (0x5102F0: FUN_00449AF8 on the `common.txt` entry at DAT_006B50C0 +
-0xD8 (FUN_00204878), bound with FUN_0044A868; its vt+0x10 plays it when a charge is gained).
+0xD8 (FUN_00204878), bound with FUN_0044A868; its vt+0x10 plays it when a charge is gained): entry 54,
+`kAudSfx_SpecialAbility` HUD_SPECIAL_ABILITY, as `Hud_MC3:HUD_SPECIAL_ABILITY` (the HUD bank DAT_006B5178 is
+`Hud_MC3`, or `Hud_MC3_LM` with several local players, FUN_00207248). Ported (`Gauge::charge_sound`).
 
 - **States** (FUN_005110E0): 1 rate = IncreaseRate, 2 = DecreaseRate, 3 = DecreaseRateWhenActive (Zone starts its
   time warper; Agro FUN_002D2860(…, 4) and FUN_005145B8(1, player +0x6C); Roar FUN_0057B018(PlayerAccel, car

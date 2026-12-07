@@ -4268,6 +4268,10 @@ impl App {
                 sound.play_hud(name);
             }
             self.game.splash_sound_clock = now;
+            // The ability's charge sound (component +0x5C vt+0x10) when a charge is gained.
+            if self.game.ability.as_mut().is_some_and(|g| std::mem::take(&mut g.charge_sound)) {
+                sound.play_hud("Hud_MC3:HUD_SPECIAL_ABILITY");
+            }
             // The opponents' engine sounds (Opponent Car group), loaded on first sight of each opponent.
             if sound.opponent_count() != self.game.opponents.len() {
                 sound.clear_opponents();

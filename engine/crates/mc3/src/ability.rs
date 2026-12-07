@@ -7,8 +7,8 @@
 //! contact callback's Zone drain and Agro strikes (FUN_002C4720, `Gauge::contact`), Agro's strike push on active
 //! bodies (FUN_002C4BE8, `Gauge::strike_push`), Agro's strike mode (FUN_002D2860 / FUN_005145B8, `agro_mode`).
 //! Roar's push on the other vehicles (FUN_0021C8E8, `Gauge::roar_push`). Not ported: the traffic paths (no traffic
-//! bodies, V-07), Roar's shockwave effect FUN_001C2430 (an explosion-pool object, F-17), the charge sound (component
-//! +0x5C, a sound emitter played by vt+0x10 when a charge is gained; X-10's HUD sounds).
+//! bodies, V-07), Roar's shockwave effect FUN_001C2430 (an explosion-pool object, F-17). The charge sound (component
+//! +0x5C) is `charge_sound`.
 
 use glam::{Mat3, Vec3};
 use mc3_assets::tune::Tune;
@@ -328,6 +328,10 @@ pub struct Gauge {
     /// (FUN_002D2860(damage, 4): no collision damage) and runs the camFX `Rumble` block continuously at 1
     /// (FUN_005145B8 → FUN_00519488(1.0, camfx, 1)); state 0 (Some(false)) clears both (FUN_002D2888, FUN_005145D8).
     pub agro_mode: Option<bool>,
+    /// A charge was gained: component +0x5C, the HUD sound `Hud_MC3:HUD_SPECIAL_ABILITY` (`common.txt` entry 54,
+    /// `kAudSfx_SpecialAbility`: DAT_006B50C0 + 0xD8 formatted "%s:%s" with the HUD bank DAT_006B5178, `Hud_MC3`
+    /// unless several local players, FUN_00207248), plays (vt+0x10); taken by the game.
+    pub charge_sound: bool,
 }
 
 /// FUN_0050F948's ring (player +0x14C): 16 (object, time) slots and a cursor (+0x80). An object struck within
@@ -412,6 +416,7 @@ impl Gauge {
             roar_push: false,
             struck: StrikeRing::default(),
             agro_mode: None,
+            charge_sound: false,
         }
     }
 
@@ -708,7 +713,8 @@ impl Gauge {
             self.value += self.rate * dt;
         }
         if 1.0 <= self.value {
-            // The charge-up object's vt+0x10 (component +0x5C) is not ported.
+            // The charge sound's vt+0x10 (component +0x5C).
+            self.charge_sound = true;
             self.value = 0.0;
             self.charges += 1;
         } else if self.value < 0.0 {
@@ -869,6 +875,18 @@ mod tests {
         assert!((p.accel - Vec3::new(-t.force.x, t.force.y, 0.0)).length() < 1e-4);
         assert!((p.spin.y - 30.0 * 4.5).abs() < 1e-3 && p.spin.x == 0.0);
         assert!(g.roar_push(3, 1.0, Vec3::ZERO, id, Vec3::new(0.0, 0.0, -40.0), id, -1.0, &mut rng).is_none());
+    }
+
+    #[test]
+    fn a_gained_charge_asks_for_its_sound() {
+        let Some(t) = tune("zone.specialability") else { return };
+        let mut g = Gauge::new(Kind::Zone, t.clone(), true);
+        g.value = 0.999;
+        g.rate = 1.0;
+        g.state = 1;
+        let car = CarState { speed: t.threshold_speed + 1.0, ..Default::default() };
+        g.update(&car, 0.1, 0.1);
+        assert_eq!((g.charges, g.charge_sound), (1, true));
     }
 
     #[test]

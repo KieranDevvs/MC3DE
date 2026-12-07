@@ -1458,18 +1458,15 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       microcode
 - [ ] X-08 Car physics: integration step, tyre model, suspension, drivetrain, gears, aero, nitrous, damage
 - [ ] X-09 Collision: world vs car, car vs car, car vs props/peds; response and damage
-- [ ] X-10 Special abilities (Agro, Roar, Zone), slipstream, hydraulics, burnouts, two-wheel driving (started:
-      the ability object car +0x180, its charges and NITRO activation path are mapped, abilities.md "Run-time object";
-      charges come only from powerup pickups (FUN_002DB538 type 0), so abilities wait on the pickups (F-63 placement);
-      the car +0x180 object (FUN_002DA5C0; identified as the nitro `vehZone`, tune keywords NitrosMax / NitroBoost* /
-      NitroFOV / Fov*Time, its tune source not found; +0x184 is the slipstream turbo) and the zone-meter HUD
-      keys (player +0x118 / +0x11C / +0xFC, Flash clips) are traced, abilities.md; the gauge (player +0xEC: fill by speed /
-      drift / strikes, charges, IN_ZONE activation, time warper, camera blend) is traced and ported (`mc3::ability`,
-      abilities.md "Gauge"; GU-52), with Zone's time warp slowing the game step ("Time scale"); the abilities'
-      effects are V-06 (done) (the ability bar is ported, hud.md "Ability bar"; its HUD loops are sounds, not Flash);
-      open: the charge sound (component +0x5C, abilities.md),
-      the HUD sounds;
-      nitrous / slipstream: vehicle-physics.md "Nitrous"; two-wheel driving: the ported arcade lean)
+- [x] X-10 Special abilities (Agro, Roar, Zone), slipstream, hydraulics, burnouts, two-wheel driving (done
+      2026-12-07): the gauge (player +0xEC: fill by speed / drift / strikes, charges, IN_ZONE activation, time warper,
+      camera blend; `mc3::ability`, abilities.md "Gauge", GU-52) with Zone's time warp on the game step, the
+      abilities' effects (V-06), the ability bar (hud.md) and its HUD sounds (START / LOOP / END, `GameAudio`; the
+      mix events, A-08) and the charge sound (component +0x5C: `Hud_MC3:HUD_SPECIAL_ABILITY`, `common.txt` entry
+      54, when a charge is gained); the nitro `vehZone` (car +0x180, `carsim::nitro`), the slipstream turbo (+0x184,
+      `carsim::slipstream`), hydraulics and air ride (`carsim::hydraulics` / `airride`), burnouts and two-wheel
+      driving (the arcade controller's lean; vehicle-arcade.md). Re-homed: the nitro's charges from powerup pickups
+      (FUN_002DB538 type 0) → G-10)
 - [ ] X-11 AI: opponent driving (racing line, rubber-banding, catch-up), traffic, cops/pursuit, peds
 - [x] X-12 Race logic: checkpoints, laps, positions, finish, resets, wrong-way, out-of-bounds (started: the random-race
       checkpoint generator FUN_003167B0 is traced and ported (`RoadGraph::random_race`, race.md "Random races"); every
@@ -2042,7 +2039,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       U-09, Change Vehicle → U-04, Garage → C-01, View Replay → X-22 / K-05, Exit to Race Editor → G-07, Look For
       Other Races and Restart Tournament → G-04 (until then they log). "Retries" in the offline game are Restart;
       career retries are G-04.
-- [ ] G-10 Powerups (party/arcade modes: shield, icecube, etc.) if present in Remix single player (wreck recovery, GU-64: owner +0x44's reset FUN_002DADE8 clears the held powerup,
+- [ ] G-10 Powerups (party/arcade modes: shield, icecube, etc.) if present in Remix single player (from X-10: the nitro's charges (car +0x180 +0x12) come from powerup pickups, FUN_002DB538 type 0,
+      abilities.md "Run-time object"; wreck recovery, GU-64: owner +0x44's reset FUN_002DADE8 clears the held powerup,
       +0x3C = 0x10) (cops, GU-63: the watch skips a target in Stealth, powerup 4, and the Disruptor, 5) (AI speed, GU-54: FUN_003FA988 scales a racer's target speed by 0.75 while it holds the Disruptor, holder +0x80 type 5) (AI use, from GU-54: the racers' stuck test FUN_003FD2A0 / FUN_003FD3F0 fires a held powerup as action 7 / 8,
       opponent-ai.md "Stuck reactions"; the ram reaction skips a player in Stealth; neither runs without powerups)
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the
