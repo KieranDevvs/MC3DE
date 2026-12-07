@@ -498,23 +498,25 @@ values below are interim placeholders that keep the engine runnable; each must b
       struct 0x6E0398 +0x55E, reset to 0 (`ab_same`) by FUN_004BC790 and set only by the garage's airbag menu
       (FUN_00330E90 → FUN_004BBD10); all patterns (0, 1..4 pair sequences, 255 none) are ported, the default 0 used
       (vehicle-setup.md "Air suspension").
-- [ ] GU-64 Wreck recovery resets (`Car::update_wreck`, F-17): mapped and ported: the engine reset (car +0x0C
+- [x] GU-64 Wreck recovery resets (`Car::update_wreck`, F-17): mapped and ported: the engine reset (car +0x0C
       vt+0x10 = FUN_00262740), the arcade reset (owner +0x28 vt+0x10 = FUN_002D5360), the nitro reset (charges kept)
       and from the car reset FUN_002DC140 the mode word, the airtime (+0x154), the COM back to the tune's
       (FUN_002DDB98(car, tune +0x18)) and the aero scale (car +8 → +4) = 1 (`CarSim::car_reset`), and (2026-12-06)
       the slipstream turbo (+0x184, FUN_002E0870, `Slipstream::reset`; its byte +0x20 has no ported field), the air
       suspension (+0x188, FUN_002CED28, `AirRide::reset`) and the hydraulics (+0x18C, FUN_002D8BF8,
-      `Hydraulics::reset`; +0x14 has no ported field). Not modelled: the
-      wheels' vt+0x0C (FUN_00267B90, the wheel setup: +0x108 = ±0.5·+0x110 when |+0xF0| > +0x110 else 0, +0x1B4 =
-      1 / data +0x64², the static load FUN_00267C90 / FUN_00267D60 from the restored COM, FUN_00268A68; the port
-      computes the static loads once, at the tune's COM; +0x108 (the bike extra probes' lateral offset, used when
-      wheel +0x170 is set) and FUN_00268A68 (the probe table from the radius +0x10C and probe count +0x194) are
-      recomputed from unchanged inputs, so they change nothing — checked 2026-12-06), car
-      +0x148 / +0x170..+0x178 (no ported counterparts; +0x14E / +0x150 / +0x158 are reset since 2026-12-06 and +0x160 /
-      +0x17C go with the wreck record), FUN_0025FA30(car, 1, 1) (car +0xC0 |= 1: a collision filter of the wheel probe query, car +0x12C / +0xBC / +0xC0
-      — the port's ground probes have no filters), the owner's +0x20 vt+0x0C,
-      +0x0C vt+0x0C and +0x24 vt+0x14, owner +0x48 (FUN_002E1A88) and +0x44 (FUN_002DADE8), and the player's
-      FUN_005173C0 (when player +0x6C is set and the car was righted). Replace as those objects are ported.
+      `Hydraulics::reset`; +0x14 has no ported field). Closed 2026-12-07: the rest
+      either changes nothing in the port or resets an object the port does not have, now noted with that object's
+      item. No change: the wheels' vt+0x0C (FUN_00267B90: +0x108, FUN_00268A68 and the static loads from the
+      restored COM, which is the tune's, as the port's once-computed loads; checked 2026-12-06) and car +0x148 (the
+      drive-wheel speed, rewritten each step). The recovery's notifications (owner update at 0x2C3CC8..0x2C3D2C,
+      offsets read from the code): owner +0x20 vt+0x0C (the bike rider FUN_002E4AE0, bikes only) → V-09; owner +0x24
+      vt+0x14 (class 0x628210 on base FUN_0059EF10: a position watch, update FUN_0030DFE8 with states 0..4 against
+      the body position +0x84 and its tune's radii / times, vt+0x14 FUN_0030DFB0 latching the position once,
+      +0x2C) → V-08; owner +0x48 FUN_002E1A88 (zeroes +4 / +8; its update FUN_002E1A98 is empty) → V-09; owner
+      +0x44 FUN_002DADE8 (the powerup holder: type +0x3C = 0x10 none, timers and the held effects cleared) → G-10;
+      the player's FUN_005173C0 (player +0x6C, the camera controller: +0x78 = 5, the camera choice +0x48 from the
+      session, FUN_00517490(−1, 4) re-selection) and FUN_001C6C08 (player +0x90) → X-17; car +0x170..+0x178 and
+      FUN_0025FA30(car, 1, 1) (car +0xC0 |= 1, a wheel-probe query filter; the port's probes have no filters) → V-07.
 - [ ] GU-63 Cop records in races (`main.rs` `OpponentCar.cop_ai`, `mc3::cop`, AI-03): a `.rac` opponent whose car
       is of vehicle class 9 / 10 (FUN_004B2178) is a cop record (type 2, path class FUN_00411000, vtable 0x6312E0),
       left out of the live ranking (FUN_003D8A88). Ported and wired (`CopAi::step` per physics step, before the AI
@@ -1346,7 +1348,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       routes, a player-chasing route) and the world load, not the HUD; the PS2 HUD draws no GPS route at all, only
       the race's checkpoint markers on the local map (FUN_0027EAC0 over the checkpoint list DAT_006C2D20, filled by
       the random-race generator FUN_003167B0; hud.md, race.md); open: the rest of the HUD drawing)
-- [ ] X-17 Cameras: chase/POV/replay/cutscene camera code
+- [ ] X-17 Cameras: chase/POV/replay/cutscene camera code (wreck recovery, GU-64: the player's camera reset FUN_005173C0 on player +0x6C when
+      the car was righted, and FUN_001C6C08 on player +0x90)
 - [ ] X-18 Audio engine: engine sound synthesis, 3D sound, music/radio, ducking
 - [ ] X-19 Particles (`.ptx` 40) and effects (smoke, sparks, glass, rain, nitrous flames) (partial: `ptx` fields
       traced (particles.md); the roadside debris system (`<city>_trash.ait` rails, paper quads: spawn, wind /
@@ -1688,8 +1691,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       vehicle-arcade.md "Shift block and boost")
 - [ ] V-06 Special abilities: Agro, Roar, Zone (time slow)
 - [ ] V-07 Collisions with world, traffic, props, peds (no injuries), cops (partial: the car's hull bound against the
-      city collision, and library props as bodies the car knocks over (W-04, GU-30); traffic, peds and cops open)
-- [ ] V-08 Damage (visual and handling where applicable), resets
+      city collision, and library props as bodies the car knocks over (W-04, GU-30); traffic, peds and cops open) (wreck recovery, GU-64: car +0x170..+0x178, fields not yet identified, and the wheel-probe query filter
+      FUN_0025FA30(car, 1, 1), car +0xC0 |= 1)
+- [ ] V-08 Damage (visual and handling where applicable), resets (wreck recovery, GU-64: owner +0x24's position watch, class 0x628210, update
+      FUN_0030DFE8, reset by its vt+0x14 FUN_0030DFB0; not ported)
 - [ ] V-09 Bikes/choppers physics and rider animation/ragdoll (started: the bike wheel's extra fore/aft probes
       along the round tyre profile are traced, vehicle-setup.md §2.8: the nearest of the five probes (remapped t)
       is the wheel's contact, the second contact is inert (DAT_00615BC0 = 0); the fall / recover state machine is
@@ -1697,7 +1702,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (car-definition.md "Bikes"); the export now places a bike's two wheels at its `whl_front` / `whl_rear` nodes
       with the `biketires` tyre (GU-33 for the size). Blocked: what keeps a two-wheeler upright on the ground is not
       found (car-definition.md "Bikes" lists what was ruled out), so bikes are not run in the engine yet; the
-      conservative choice is to leave them on the "car has 0 tyres" error rather than invent a balance controller at owner +0x15C (vehicle-physics.md), the bike arcade paths, the bike export)
+      conservative choice is to leave them on the "car has 0 tyres" error rather than invent a balance controller at owner +0x15C (vehicle-physics.md), the bike arcade paths, the bike export) (wreck recovery, GU-64: the rider's vt+0x0C reset and owner +0x48's
+      FUN_002E1A88, which zeroes its +4 / +8)
 - [ ] V-10 Performance upgrades affecting physics (engine, tyres, nitrous, suspension, etc.) (finding 2026-12-02:
       the stock / max tune blend t = max(0, (s8)carcfg +0xDD / 100) is not a carcfg key; +0xDD is written only by the
       carcfg reset FUN_004ADC38 (0xFF → t = 0), the carcfg copy FUN_004ADD90 and the setter FUN_004ADD20, whose five
@@ -1824,7 +1830,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       U-09, Change Vehicle → U-04, Garage → C-01, View Replay → X-22 / K-05, Exit to Race Editor → G-07, Look For
       Other Races and Restart Tournament → G-04 (until then they log). "Retries" in the offline game are Restart;
       career retries are G-04.
-- [ ] G-10 Powerups (party/arcade modes: shield, icecube, etc.) if present in Remix single player
+- [ ] G-10 Powerups (party/arcade modes: shield, icecube, etc.) if present in Remix single player (wreck recovery, GU-64: owner +0x44's reset FUN_002DADE8 clears the held powerup,
+      +0x3C = 0x10)
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the
       finish, unit-tested only so far, GU-67)
 - [ ] G-12 Cheat codes (partial: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the
