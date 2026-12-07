@@ -50,6 +50,11 @@ pub struct Settings {
     /// "KeyW", "ArrowUp", "Space", "ShiftLeft"). Each listed action's keys replace the ones from the game's PC map
     /// (`pc_controls_keyboard_only.map`); unlisted actions keep the map's keys. Empty by default.
     pub key_bindings: std::collections::BTreeMap<String, Vec<String>>,
+    /// The race HUD on windows wider (or narrower) than 4:3: "4:3" keeps the HUD frame's 4:3 proportions, centred
+    /// (round gauges stay round); "stretch" spreads the 512 x 448 frame over the whole window, as the PS2's 16:9
+    /// option does (FUN_00527DE0 only changes the 3D aspect; the HUD keeps its frame coordinates, and only
+    /// FUN_0028B7D0 divides an icon width by the aspect factor DAT_0061C318). PC-01.
+    pub hud_aspect: String,
 }
 
 impl Default for Settings {
@@ -71,6 +76,7 @@ impl Default for Settings {
             pad_scheme: "a".into(),
             steering_sensitivity: 0,
             key_bindings: Default::default(),
+            hud_aspect: "4:3".into(),
         }
     }
 }

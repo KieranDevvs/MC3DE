@@ -239,6 +239,7 @@ fn parse_args() -> Result<Args> {
             "--msaa" => out.settings.msaa = value()?.parse()?,
             "--render-scale" => out.settings.render_scale = value()?.parse()?,
             "--fxaa" => out.settings.fxaa = true,
+            "--hud-aspect" => out.settings.hud_aspect = value()?,
             "--overlay" => out.overlay = true,
             "--bench" => out.bench = value()?.parse()?,
             "--movie" => out.movies.extend(value()?.split(',').map(|m| m.trim().to_string()).filter(|m| !m.is_empty())),
@@ -3085,7 +3086,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     game.sync(&mut renderer, &device, &queue, w as f32 / h.max(1) as f32);
     // --overlay draws the debug overlay (E-09) into the screenshot.
     let mut ui = mc3_render::ui::UiLayer::with_white(&device, &queue, wgpu::TextureFormat::Rgba8Unorm);
-    let mut sprites = load_hud(&mut ui, &device, &queue, &game).map(|hd| hud_sprites(&hd, &game, w, h)).unwrap_or_default();
+    let mut sprites = load_hud(&mut ui, &device, &queue, &game, &args.settings).map(|hd| hud_sprites(&hd, &game, w, h)).unwrap_or_default();
     if args.overlay {
         sprites.extend(load_overlay_font(&mut ui, &device, &queue, &game.scene_dir).map(|f| overlay_sprites(&f, 0.0, &game.status(), "")).unwrap_or_default());
     }
@@ -3104,7 +3105,8 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         sprites.clear();
         sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
         let stage = player.pack.stage;
-        let (sx, sy) = (w as f32 / (stage[1] - stage[0]).max(1.0), h as f32 / (stage[3] - stage[2]).max(1.0));
+        let (x0, y0, fw, fh) = ui_rect(&args.settings, w as f32, h as f32);
+        let (sx, sy) = (fw / (stage[1] - stage[0]).max(1.0), fh / (stage[3] - stage[2]).max(1.0));
         let mut textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture> = std::collections::HashMap::new();
         for b in player.draw()? {
             let texture = match b.texture {
@@ -3123,7 +3125,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
                     }
                 },
             };
-            let vertices = b.vertices.iter().map(|v| mc3_render::ui::UiVertex { pos: [(v.pos[0] - stage[0]) * sx, (v.pos[1] - stage[2]) * sy], uv: v.uv, color: v.color }).collect();
+            let vertices = b.vertices.iter().map(|v| mc3_render::ui::UiVertex { pos: [x0 + (v.pos[0] - stage[0]) * sx, y0 + (v.pos[1] - stage[2]) * sy], uv: v.uv, color: v.color }).collect();
             triangles.push(mc3_render::ui::UiTriangles { texture, vertices });
         }
     }
@@ -3137,10 +3139,10 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         }
         println!("pause items: {:?}", paused.menu.items.iter().map(|i| game.strings.get(i.label)).collect::<Vec<_>>());
         if let Some(player) = &paused.player {
-            triangles = flash_triangles(&mut ui, &device, &queue, player, &mut paused.textures, w as f32, h as f32);
+            triangles = flash_triangles(&mut ui, &device, &queue, player, &mut paused.textures, ui_rect(&args.settings, w as f32, h as f32));
         }
         let font = font::Font::load(&mut ui, &device, &queue, &game.scene_dir.join("strings").join("fonts"), "smallspace")?;
-        over = pause_text(&font, &paused.menu, &game.strings, w as f32, h as f32);
+        over = pause_text(&font, &paused.menu, &game.strings, ui_rect(&args.settings, w as f32, h as f32));
     }
     let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, &game.frame(w as f32 / h as f32), Some((&ui, &sprites, &triangles, &over)))?;
     let path = args.shot.as_deref().unwrap();
@@ -3216,10 +3218,12 @@ struct Gfx {
 }
 
 /// The HUD when driving: needs the tune folder and the exported HUD textures (`<data>/hud`).
-fn load_hud(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, game: &Game) -> Option<hud::Hud> {
+fn load_hud(ui: &mut mc3_render::ui::UiLayer, device: &wgpu::Device, queue: &wgpu::Queue, game: &Game, settings: &settings::Settings) -> Option<hud::Hud> {
     game.car.as_ref()?;
     let tune = std::path::PathBuf::from(game.tune_dir.as_deref()?);
-    Some(hud::Hud::load(ui, device, queue, &tune, &game.scene_dir.join("hud"), &game.scene_dir.join("strings").join("fonts")))
+    let mut hud = hud::Hud::load(ui, device, queue, &tune, &game.scene_dir.join("hud"), &game.scene_dir.join("strings").join("fonts"));
+    hud.stretch = settings.hud_aspect.eq_ignore_ascii_case("stretch");
+    Some(hud)
 }
 
 /// HUD sprites for the current car: speed (car +0xB0, m/s) and the transmission's High design speed.
@@ -3351,8 +3355,7 @@ fn flash_triangles(
     queue: &wgpu::Queue,
     p: &flash::Player,
     textures: &mut std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
-    w: f32,
-    h: f32,
+    (x0, y0, w, h): (f32, f32, f32, f32),
 ) -> Vec<mc3_render::ui::UiTriangles> {
     let stage = p.pack.stage;
     let (sx, sy) = (w / (stage[1] - stage[0]).max(1.0), h / (stage[3] - stage[2]).max(1.0));
@@ -3384,7 +3387,7 @@ fn flash_triangles(
                 }
             },
         };
-        let vertices = b.vertices.iter().map(|v| mc3_render::ui::UiVertex { pos: [(v.pos[0] - stage[0]) * sx, (v.pos[1] - stage[2]) * sy], uv: v.uv, color: v.color }).collect();
+        let vertices = b.vertices.iter().map(|v| mc3_render::ui::UiVertex { pos: [x0 + (v.pos[0] - stage[0]) * sx, y0 + (v.pos[1] - stage[2]) * sy], uv: v.uv, color: v.color }).collect();
         triangles.push(mc3_render::ui::UiTriangles { texture, vertices });
     }
     triangles
@@ -3577,11 +3580,11 @@ impl App {
         let (Some(g), Some(p)) = (&mut self.gfx, &mut self.pause) else { return };
         let (w, h) = (g.config.width as f32, g.config.height as f32);
         if let Some(player) = &p.player {
-            let triangles = flash_triangles(&mut g.ui, &g.device, &g.queue, player, &mut p.textures, w, h);
+            let triangles = flash_triangles(&mut g.ui, &g.device, &g.queue, player, &mut p.textures, ui_rect(&self.args.settings, w, h));
             g.ui.draw_triangles(&g.device, &g.queue, view, g.config.width, g.config.height, &triangles);
         }
         let Some(font) = &self.pause_font else { return };
-        let sprites = pause_text(font, &p.menu, &self.game.strings, w, h);
+        let sprites = pause_text(font, &p.menu, &self.game.strings, ui_rect(&self.args.settings, w, h));
         g.ui.draw(&g.device, &g.queue, view, g.config.width, g.config.height, &sprites);
     }
 }
@@ -3634,7 +3637,12 @@ impl Paused {
 
 /// The pause rows as sprites over a w x h target: FUN_002BC8A0 per row in the text column (frame pixels, 512x448,
 /// scaled to the target), a squeezed row left-aligned at the column (its width is the column's).
-fn pause_text(font: &font::Font, menu: &pause::PauseMenu, strings: &strings::Strings, w: f32, h: f32) -> Vec<mc3_render::ui::Sprite> {
+/// Where a full-frame 2D layer (the HUD frame, the Flash movies) goes in a `w` x `h` window (`hud_aspect`, PC-01).
+fn ui_rect(settings: &settings::Settings, w: f32, h: f32) -> (f32, f32, f32, f32) {
+    hud::frame_rect(w, h, settings.hud_aspect.eq_ignore_ascii_case("stretch"))
+}
+
+fn pause_text(font: &font::Font, menu: &pause::PauseMenu, strings: &strings::Strings, (x0, y0, w, h): (f32, f32, f32, f32)) -> Vec<mc3_render::ui::Sprite> {
     let (fx, fy) = (w / hud::FRAME_W, h / hud::FRAME_H);
     let style = menu.style;
     let mut sprites = Vec::new();
@@ -3652,9 +3660,9 @@ fn pause_text(font: &font::Font, menu: &pause::PauseMenu, strings: &strings::Str
         };
         font.layout_box(&r.text, 0.0, r.y, r.zoom_y, r.color, align, Some(&mut sprites));
         for s in &mut sprites[start..] {
-            s.dst[0] = (r.x + s.dst[0] * squeeze) * fx;
+            s.dst[0] = x0 + (r.x + s.dst[0] * squeeze) * fx;
             s.dst[2] *= squeeze * fx;
-            s.dst[1] *= fy;
+            s.dst[1] = y0 + s.dst[1] * fy;
             s.dst[3] *= fy;
         }
     }
@@ -3740,7 +3748,7 @@ impl App {
         let targets = renderer.create_targets(&device, config.width, config.height);
         let mut ui = mc3_render::ui::UiLayer::with_white(&device, &queue, config.format);
         let font = load_overlay_font(&mut ui, &device, &queue, &self.game.scene_dir);
-        let hud = load_hud(&mut ui, &device, &queue, &self.game);
+        let hud = load_hud(&mut ui, &device, &queue, &self.game, &self.args.settings);
         self.gfx = Some(Gfx { window, surface, device, queue, config, targets, renderer, ui, font, hud });
         Ok(())
     }
@@ -4020,7 +4028,7 @@ impl App {
             }
         }
         if let Some(p) = &l.player {
-            triangles = flash_triangles(&mut g.ui, &g.device, &g.queue, p, &mut l.textures, w, h);
+            triangles = flash_triangles(&mut g.ui, &g.device, &g.queue, p, &mut l.textures, ui_rect(&self.args.settings, w, h));
         }
         let view = frame.texture.create_view(&Default::default());
         let black = [mc3_render::ui::Sprite::new(g.ui.white(), [0.0, 0.0, w, h], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0])];
@@ -4048,7 +4056,7 @@ impl App {
                     log::info!("loading screen done: game starts");
                     self.game = game;
                     self.game.upload(&mut g.renderer, &g.device, &g.queue);
-                    g.hud = load_hud(&mut g.ui, &g.device, &g.queue, &self.game);
+                    g.hud = load_hud(&mut g.ui, &g.device, &g.queue, &self.game, &self.args.settings);
                     self.last = Instant::now();
                 }
             }
@@ -4112,7 +4120,7 @@ impl App {
         } else if let (Some(g), Some((p, _))) = (&mut self.gfx, &mut self.pause_closing) {
             if let Some(player) = &p.player {
                 let (w, h) = (g.config.width as f32, g.config.height as f32);
-                let triangles = flash_triangles(&mut g.ui, &g.device, &g.queue, player, &mut p.textures, w, h);
+                let triangles = flash_triangles(&mut g.ui, &g.device, &g.queue, player, &mut p.textures, ui_rect(&self.args.settings, w, h));
                 g.ui.draw_triangles(&g.device, &g.queue, &view, g.config.width, g.config.height, &triangles);
             }
         }

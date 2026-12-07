@@ -2005,6 +2005,18 @@ pub struct Hud {
     nitro_bar: Option<NitroBar>,
     turbo_bar: Option<TurboBar>,
     zone_bar: Option<ZoneBar>,
+    /// Spread the frame over the whole window instead of keeping its 4:3 proportions (`hud_aspect` "stretch").
+    pub stretch: bool,
+}
+
+/// Where the 512 x 448 HUD frame goes in a `width` x `height` window: (x, y, w, h). Stretched it fills the window
+/// (the PS2's 16:9 mode); otherwise it keeps the 4:3 display shape the frame has on a 4:3 TV, centred.
+pub fn frame_rect(width: f32, height: f32, stretch: bool) -> (f32, f32, f32, f32) {
+    if stretch || width <= 0.0 || height <= 0.0 {
+        return (0.0, 0.0, width, height);
+    }
+    let (w, h) = if width * 3.0 > height * 4.0 { (height * 4.0 / 3.0, height) } else { (width, width * 3.0 / 4.0) };
+    ((width - w) * 0.5, (height - h) * 0.5, w, h)
 }
 
 impl Hud {
@@ -2026,14 +2038,15 @@ impl Hud {
         let nitro_bar = NitroBar::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("nitro bar: {e:#}")).ok();
         let turbo_bar = TurboBar::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("slipstream bar: {e:#}")).ok();
         let zone_bar = ZoneBar::load(ui, device, queue, tune_dir, hud_dir).map_err(|e| log::warn!("zone bar: {e:#}")).ok();
-        Hud { speedometer, tachometer, gear, local_map, race_text, mirror, splashes, classes, damage_ring, nitro_bar, turbo_bar, zone_bar }
+        Hud { speedometer, tachometer, gear, local_map, race_text, mirror, splashes, classes, damage_ring, nitro_bar, turbo_bar, zone_bar, stretch: false }
     }
 
     /// Sprites for a `width` x `height` window, in the HUD manager's per-frame draw order (each element's vt+0x30,
     /// called at 0x272560..0x2725E4): tachometer +0x2C, gear +0x34, speedometer +0x28, then the local map +0x18.
     pub fn sprites(&self, width: f32, height: f32, car: HudInput) -> Vec<Sprite> {
         let mut out = Vec::new();
-        let (sx, sy) = (width / FRAME_W, height / FRAME_H);
+        let (ox, oy, fw, fh) = frame_rect(width, height, self.stretch);
+        let (sx, sy) = (fw / FRAME_W, fh / FRAME_H);
         // The per-frame draw starts with the damage meter (+0x3C at 0x2724AC), before +0x24 and the +0x40.. list.
         if let Some(r) = &self.damage_ring {
             r.draw(sx, sy, car.damage, car.clock, &mut out);
@@ -2079,6 +2092,18 @@ impl Hud {
         }
         // +0x50: the splash manager.
         self.splashes.draw(sx, sy, &car.splashes, car.clock, &mut out);
+        if ox != 0.0 || oy != 0.0 {
+            for s in &mut out {
+                s.dst[0] += ox;
+                s.dst[1] += oy;
+                if let Some(c) = &mut s.corners {
+                    for p in c {
+                        p[0] += ox;
+                        p[1] += oy;
+                    }
+                }
+            }
+        }
         out
     }
 }
@@ -2086,6 +2111,13 @@ impl Hud {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_rect_keeps_four_three() {
+        assert_eq!(frame_rect(2560.0, 1080.0, false), (560.0, 0.0, 1440.0, 1080.0));
+        assert_eq!(frame_rect(1280.0, 1024.0, false), (0.0, 32.0, 1280.0, 960.0));
+        assert_eq!(frame_rect(2560.0, 1080.0, true), (0.0, 0.0, 2560.0, 1080.0));
+    }
 
     #[test]
     fn speedometer_anchor_resolves_like_fun_00272d20() {

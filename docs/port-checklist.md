@@ -1898,7 +1898,16 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 
 ## 18. PC-specific improvements (`PC`)
 
-- [ ] PC-01 Any resolution and aspect ratio (incl. ultrawide) with correct HUD layout
+- [x] PC-01 Any resolution and aspect ratio (incl. ultrawide) with correct HUD layout: closed 2026-12-07. The 3D view
+      takes any window size and keeps the vertical FOV, as the PS2's 16:9 option does (camera.md "Projection", R-22).
+      The 2D layers (HUD, pause menu and its movie, loading screens) draw the 512 x 448 frame into `hud::frame_rect`:
+      by default the frame's 4:3 display shape, centred (gauges stay round at 16:9 and 21:9; checked headless at
+      2560 x 1080 with and without the pause menu); `hud_aspect` "stretch" (`--hud-aspect stretch`) spreads it over the
+      window, which is what the PS2's 16:9 mode shows (FUN_00527DE0 changes only the 3D aspect factor DAT_0061C318;
+      the HUD keeps frame coordinates, the only reader being FUN_0028B7D0, an icon width / DAT_0061C318 in the
+      four-icon counter of vtable 0x626250's class, not ported). A PC design choice, since the PS2 had no ultrawide:
+      the 4:3 default and the stretch option are both kept. Movie parts placed past the stage (the pause header bar)
+      run on to the window edge.
 - [x] PC-02 Uncapped/high frame rate with simulation at a fixed rate (no speed-up bugs) (vsync off =
       `AutoNoVsync`, uncapped; the car, chase camera and props step at a fixed 1/60 s with render interpolation
       (E-04); trains step at 1/60 s; engine sound, debris and particles integrate the real frame time; the
