@@ -618,7 +618,9 @@ of 0x58 bytes):
   previous one is dropped. One more than 1000 m away first gets a midpoint, with radius the smaller of the two, the
   previous one's scale and speed, and the new one's kind.
 - Intersection (road kind 1 / 5, FUN_0041B5A8): one waypoint at the road's centre +0x08, with radius and half width
-  road +0x18 / +0x1C and direction road +0x10 / +0x14.
+  road +0x18 / +0x1C and direction road +0x10 / +0x14 (FUN_00419DC8 copies road +0x08..+0x1C into the slot, and
+  FUN_0040F210 copies those 24 bytes into the waypoint). The direction is always (1, 0): the road constructor
+  FUN_00504090 sets +0x10 = 1, +0x14 = 0 and the file record (FUN_005042F8) does not include it.
 - Road (kind 0 / 4, FUN_0041C098 → FUN_0041BC90 → FUN_0041B760):
   - The junction sets are the vertices shared by an edge of the previous road and an edge of this one, and likewise
     with the next road (FUN_0041B0D0: vertex 0 excluded, at most 12).

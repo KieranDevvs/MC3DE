@@ -4,7 +4,7 @@
 //! appended by FUN_0041A9C8; the slots +0x140 shifted by FUN_0041A768), and the
 //! race-route behaviour's rolling window of seven waypoints (FUN_004198F0 / FUN_00419C30 / FUN_00419368).
 //!
-//! Not ported: the navigator's corridor and spline (FUN_00408FE0) that turn the window into the racer's goal.
+//! The navigator's corridor and spline (FUN_00408FE0, `corridor.rs` / `spline.rs`) turn the window into the racer's goal.
 
 use glam::Vec3;
 use mc3_assets::race::{Route, Shortcut};
@@ -17,7 +17,8 @@ pub struct Waypoint {
     /// +0x00 / +0x04: x, z.
     pub x: f32,
     pub z: f32,
-    /// +0x08 / +0x0C: the direction (FUN_0040F258 writes (1, 0)).
+    /// +0x08 / +0x0C: the direction: (1, 0) from FUN_0040F258, and for an intersection road +0x10 / +0x14 (FUN_0040F210),
+    /// which the road constructor FUN_00504090 sets to (1, 0) and the file never overrides.
     pub dir: [f32; 2],
     /// +0x10: the reach radius; +0x14: the half width.
     pub radius: f32,

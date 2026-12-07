@@ -1648,7 +1648,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       ported for the player: the finish mode (vehicle-arcade.md) and race state 6; closed 2026-12-06: the class lap
       overrides of the shipped race types are ported with their classes (frenzy GU-66, autocross GU-67), and
       last_man_out (FUN_003F8728) has no shipped race; the remaining race classes are tracked by G-02)
-- [ ] X-13 Career/progression state machine, unlock conditions, money/rewards (from V-06: Agro's `gAGH` hit statistic through the recorder
+- [ ] X-13 Career/progression state machine, unlock conditions, money/rewards (from AI-03: in career the race
+      mediators key their difficulty preset by the career race's +0x25 and flow FUN_004CFDF8, and the mediator's vt+0x34
+      (FUN_003F6D60 / FUN_003F6C10 → FUN_003F65B8 / FUN_003F68F8, `checkpoint.mediator` / `hookmen.mediator`) sets its
+      +0x3C dynamic scale and the AI cars' upgrades; FUN_003F6418's fail-safe fade; opponent-ai.md "Difficulty
+      presets") (from V-06: Agro's `gAGH` hit statistic through the recorder
       DAT_00619DF8; the ability-lock bits car +0x14C, FUN_002DF9A0 from
       rewards 16 / 15 / 14 / 12 `IAC` / `2WD` / `BO` / `NITRO` and FUN_002DFAE0's bit 4 from 13 `SST`, all clear in the
       port as with DAT_00619B20 set (from GU-45: bit 2 also gates the start-line burnout); Next Race's availability test FUN_004D43B0 — the `roadtrip` cheat, FUN_004D42A8's city
@@ -2205,19 +2209,21 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       or driving node paths) are traced and parsed, race.md "Controlled ambients", `race::ControlledAmbient`; open:
       spawning them through the traffic pools and their slot state machine FUN_00230330; the standing ones are placed,
       GU-72)
-- [ ] AI-03 Opponent racers: racing lines, checkpoints, shortcuts, rubber-banding, difficulty
+- [x] AI-03 Opponent racers: racing lines, checkpoints, shortcuts, rubber-banding, difficulty (closed 2026-12-07;
+      the career and custom-race parts of the difficulty key are re-homed to X-13 and G-06)
       (progress: the race's `Opponent` entries spawn on the grid as car-sim cars with their own models and are
       driven by the ported AI driver toward the checkpoints, opponent-ai.md, GU-54; rubber band ported; the
       behaviours, waypoint window and navigator are traced in outline (opponent-ai.md); the route walk, planner and
       window are ported; the corridor (FUN_004097B8 cells, FUN_005A9260 / FUN_005A93F8 / FUN_005A8F70 lookups) is
       ported in `corridor.rs` and drives through the spline plan FUN_005B55F8 (`spline.rs`, see the opponents item
       above); intersection waypoints take the
-      direction (1, 0) because road +0x10 / +0x14 (FUN_00419DC8's template) has no traced writer) (difficulty
+      direction (1, 0): road +0x10 / +0x14, copied by FUN_00419DC8 / FUN_0040F210, is set to (1, 0) by the road
+      constructor FUN_00504090 and never read from the file (FUN_005042F8), resolved 2026-12-07) (difficulty
       presets ported 2026-12-07, opponent-ai.md "Difficulty presets": the race start's checkpoint mediator applies
       `definitions.rubberbanding`'s `FillerRaces` preset, keyed by the player car's `AiCORangeStart`, over every AI
-      racer's rubber band and the race's lead offset tables, `mc3::difficulty`; still open: the career keys and
-      flows and its dynamic difficulty (mediator vt+0x34, X-13) and the custom race's upgrade level in the key
-      (G-06); the outside-traffic penalty FUN_003FB4B0 is ported 2026-12-07, `RubberBand::outside_traffic`)
+      racer's rubber band and the race's lead offset tables, `mc3::difficulty`; the career keys and flows and its
+      dynamic difficulty (mediator vt+0x34) moved to X-13, the custom race's upgrade level in the key to G-06; the
+      outside-traffic penalty FUN_003FB4B0 is ported 2026-12-07, `RubberBand::outside_traffic`)
 - [x] AI-04 Cops: pursuit, roadblocks, busted/escape logic (2026-12-06: the pursuit is ported, `mc3::cop`, GU-63;
       roadblocks do not exist in single player: the only trace is the speech event 0x2B (`cop_barricade`), and no
       FUN_001A4660 call in the exe raises it (every call's event id read, the three register cases are 0, 11 and 22);
@@ -2268,7 +2274,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       GU-19)
 - [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (the logos'
       placement, spin, activation and collection are traced: race.md "R* logos"; they need the career mode and profile)
-- [ ] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks (from G-12: the unlock cheats'
+- [ ] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks (from AI-03: the difficulty
+      preset's key reads the player config's upgrade +0xDC (FUN_004C3330), −1 / 0 on the stock config the port uses) (from G-12: the unlock cheats'
       DAT_00619B1C / 1D, `Cheats::unlock`, bypass FUN_004D43B0 / FUN_004D42A8 in the city and race choosers, cheats.md)
       (from GU-54: the opponent parser FUN_003D6E88 drops cop-car records when the session's DAT_00619B10 +0x14 = 0;
       the field is 1 at the front end (observed live) and its writer is not found, so the port keeps every cop)
