@@ -363,7 +363,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       default carcfg every one of the 94 cars has at least one outlet (75 have 2, 19 have 1), and with n ≥ 1 the
       flame timer reaches 0 within 1/9 s while the emptied lift-off meter needs about 0.9 s to refill, so the
       engine's fixed 1 gives the game's pop timing for every car
-- [ ] GU-35 Shared rand(): the game draws from one seed (DAT_006D5558: the exhaust smoke puff and backfire draw in
+- [x] GU-35 Shared rand(): the game draws from one seed (DAT_006D5558: the exhaust smoke puff and backfire draw in
       FUN_002ED808, the music pick, the load-screen clip, …). Done: the engine's music, sound effects, debris and
       camera effects now draw from one global seed (`GameRand::shared()`), and the simulation / sound stream
       DAT_006D5550 (engine warble and vibration, surface bumps) is one global for all cars (`Lcg::default()`), both
@@ -371,7 +371,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       random-race generator's frame-counter seed and the replay recorder's save / restore, overview.md). Interim:
       the load-screen clip pick keeps a private seed from the wall clock, because the frontend's per-frame draws
       that advance the seed before the first load are not ported; drawn from the shared seed it would be the same
-      clip every launch. The sequence also differs wherever an unported system would have drawn
+      clip every launch. The sequence also differs wherever an unported system would have drawn. Closed 2026-12-07:
+      every non-test draw in the engine now goes through the shared seed (`GameRand::shared`: music, speech,
+      traffic, debris, camera effects, exhaust and wheel effects; `GameRand::new` remains only in unit tests and
+      the load-screen clip), and the opponent / cop AI's draws, which kept a private copy of the simulation stream
+      DAT_006D5550 starting at 0, now step the global one (`Lcg::default()`). The clip is a deliberate stand-in: on the PS2 the seed at the first load depends on
+      how many frames the player spent in the front end (its per-frame draws), so the pick varies with the
+      player's timing; the wall-clock seed gives the same per-launch variation. Each unported system that draws
+      (front end, replay, random races) takes the shared seed as it is ported, under its own item
 - [ ] GU-38 Traffic port interim values (`mc3::traffic`): the pool sizes are traced (traffic.md "Pool sizes"), but the
       pools' run-time fields come from the packed manager (`<city>_traffic.pck`, which the game loads without running
       the density set-up: SpeedCoeff +0x8C, the axle offset +0x298 (e.g. civic 1.362), the wheel phase +0x278;

@@ -1039,8 +1039,7 @@ impl Music {
         let playlist = race.clone();
         let over = [won, lost];
         let transitions = read(root.join("tune").join("playlist").join("transitions.play"));
-        // GU-05: the game's rand() is shared by other systems; music draws from its own copy, seeded with the
-        // value FUN_0041D5A4 resets the game's seed to.
+        // The song pick draws from the game's one rand() seed DAT_006D5558 (GU-35).
         Music { root: root.to_path_buf(), playlist, race, over, transitions, quiet: false, rand: GameRand::shared(), current: None, loading: None, enabled: true, title: String::new(), index: 0, guard: 0.0, titles: Vec::new() }
     }
 

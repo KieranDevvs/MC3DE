@@ -540,8 +540,6 @@ struct Game {
     opponents: Vec<OpponentCar>,
     /// The city road graph for the opponents' routes (`<assets>/city/<city>/<city>_city.aib`).
     ai_graph: Option<mc3_assets::roadgraph::RoadGraph>,
-    /// The AI's random draws (the shared LCG DAT_006D5550: x · 0x343FD + 0x269EC3, (x >> 16) & 0x7FFF).
-    ai_rand: u32,
     /// The cops' shared wanted table (0x6D4F50).
     cop_wanted: cop::Wanted,
     /// The race's `CopImmune` circles (centre, radius).
@@ -723,7 +721,6 @@ impl Game {
             car_model: None,
             opponents: Vec::new(),
             ai_graph: None,
-            ai_rand: 0,
             cop_wanted: cop::Wanted::default(),
             cop_immune: Vec::new(),
             frenzy: None,
@@ -2292,7 +2289,6 @@ impl Game {
                 let l = lap_length(&o.progress);
                 let mine = o.progress.update_remaining(l);
                 let lead = player_remaining.map_or(f32::MAX, |p| p - mine);
-                let seed = &mut self.ai_rand;
                 // FUN_00403450 step 1: below the kill height (the routing grid's min y, DAT_0061B170 +0x58 → +4, minus
                 // 10) the path's vt+0x40 (the respawn) runs instead of the update (the car gets the held inputs here).
                 let kill = self.ai_graph.as_ref().is_some_and(|g| at.y < g.routing.min.y - 10.0);
@@ -2319,15 +2315,10 @@ impl Game {
                         .filter(|(id, _)| *id != Some(o.id))
                         .map(|(_, ob)| cop::Neighbour { pos: ob.pos, z_row: ob.z_row, extents: (ob.radius, ob.half_width), vel: ob.vel })
                         .collect();
-                    let s = std::cell::Cell::new(*seed);
-                    let next = || {
-                        let v = s.get().wrapping_mul(0x343FD).wrapping_add(0x269EC3);
-                        s.set(v);
-                        (v >> 16) & 0x7FFF
-                    };
+                    // Both draw kinds step the shared simulation stream DAT_006D5550.
+                    let next = || engine_sound::Lcg::default().next();
                     let (state, behaviour) = (ai.state, ai.behaviour);
                     let cop::CopStep { drive: d, velocity: v, backup, place, speech } = ai.step(self.ai_graph.as_ref(), &me, &cop_cars, &near, 1, PHYSICS_DT, &mut || next(), &mut || next() as f32 * (1.0 / 32768.0), &mut self.cop_wanted, &cop_views, cop_index, &cop_world);
-                    *seed = s.get();
                     cop_views[cop_index] = view(ai, &o.car);
                     self.speech_events.extend(speech.into_iter().map(|e| (e, 0)));
                     // FUN_00412B78 → FUN_00400E80, inside this cop's step: the other listed cops in order, not in state 1
@@ -2384,10 +2375,9 @@ impl Game {
                 if o.cop_ai.is_some() {
                     cop_index += 1;
                 }
-                let mut rand = || {
-                    *seed = seed.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
-                    ((*seed >> 16) & 0x7FFF) as f32 * (1.0 / 32768.0)
-                };
+                // The AI's draws: the shared simulation stream DAT_006D5550 ((x >> 16) & 0x7FFF over 32768).
+                let mut sim_rand = engine_sound::Lcg::default();
+                let mut rand = || sim_rand.next01();
                 let ai = if held || kill || (!o.cop && o.progress.racer.finished.is_some()) {
                     None
                 } else {
