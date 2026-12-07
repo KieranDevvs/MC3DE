@@ -125,6 +125,9 @@ pub struct Opponent {
     /// `UseEarlyStart` (record +0x64, 0 from the record constructor 0x3D11B4; the parser 0x3D7DE4): the racer's start
     /// time +0x7C (copied at 0x4028F8): it is released once the race clock passes it, so −2 starts 2 s before the go.
     pub early_start: f32,
+    /// `RamsPlayer` in the `Personality` block (record +0x58 as a signed byte, −1 from the record constructor
+    /// FUN_003D1148; FUN_003FC768 copies +0x58.. to the path's +0x1A0..): −2 rams the players (path vt+0x50).
+    pub rams_player: i8,
 }
 
 /// A `.rac` opponent's cop keys (FUN_003D6E88 → FUN_00411000 at 0x4029D4).
@@ -427,9 +430,12 @@ pub fn parse(text: &str) -> Result<Race> {
                     players_only: on("AttackPlayersOnly"),
                     tactics: [on("CopBehaveAlongside"), on("CopBehaveBlock"), on("CopBehaveNudge"), on("CopBehaveRam")],
                 };
-                let early_start = n.child("UseEarlyStart").and_then(num).unwrap_or(0.0);
+                // The `Personality { … }` block (FUN_003D7B30) holds the personality bytes and `UseEarlyStart`.
+                let personality = |k: &str| n.child("Personality").and_then(|p| p.child(k)).and_then(num);
+                let early_start = personality("UseEarlyStart").unwrap_or(0.0);
+                let rams_player = personality("RamsPlayer").map_or(-1, |v| v as i32 as i8);
                 let enabled_at_start = n.child("DisabledAtStart").and_then(num).is_none_or(|v| (v as i32) < 1);
-                race.opponents.push(Opponent { car, position, direction, throttle_limit, upgrade, rubber_band, route, cop, enabled_at_start, early_start });
+                race.opponents.push(Opponent { car, position, direction, throttle_limit, upgrade, rubber_band, route, cop, enabled_at_start, early_start, rams_player });
             }
             "shortcut" => {
                 let int = |k: &str| n.child(k).and_then(|c| c.args.first()).and_then(|v| v.parse::<f32>().ok()).map_or(-1, |v| v as i32);
@@ -539,6 +545,30 @@ CopImmune 594.902344	0.000000	37.792969  128.311066
 NumPowerUps 0
 ").unwrap();
         assert_eq!(r.cop_immune, vec![(Vec3::new(594.902344, 0.0, 37.792969), 128.311066)]);
+    }
+
+    #[test]
+    fn personality_keys_are_read_from_their_block() {
+        let r = parse("numOpponents 1
+Opponent
+{
+	CarType vp_a
+	PosDir 0 0 0 0 0 1
+	numPersonality 3
+	Personality
+	{
+		RamsPlayer -2
+		UseBurnoutStart -1
+		UseEarlyStart -2.000000
+	}
+	Route
+	{
+		numWaypoints 0
+	}
+}
+").unwrap();
+        assert_eq!(r.opponents[0].rams_player, -2);
+        assert_eq!(r.opponents[0].early_start, -2.0);
     }
 
     #[test]

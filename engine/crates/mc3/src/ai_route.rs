@@ -48,6 +48,8 @@ pub struct RouteWalk {
     laps_left: i32,
     /// Route +0x08: the lap shortcut (FUN_004086A0) the walk takes on a lap change, −1 none.
     pub lap_flag: i16,
+    /// Route +0x18: the last ten nodes walked from (newest first, −1 none; FUN_00407E20 clears, FUN_00407E58 pushes).
+    history: [i16; 10],
 }
 
 impl RouteWalk {
@@ -61,7 +63,7 @@ impl RouteWalk {
         } else {
             Some(n)
         };
-        RouteWalk { route, current, laps_left: laps - 1, lap_flag: -1 }
+        RouteWalk { route, current, laps_left: laps - 1, lap_flag: -1, history: [-1; 10] }
     }
 
     /// FUN_004089D0: no walk, or a current node without edges with no laps left.
@@ -83,6 +85,11 @@ impl RouteWalk {
     /// intersection). Returns the taken edge's flag (a shortcut index, −1 none).
     pub fn advance(&mut self, r: f32) -> Option<i16> {
         let cur = self.current?;
+        // FUN_00407E58: the node walked from (none past the end) goes first in the history.
+        if let Some(k) = self.current() {
+            self.history.copy_within(0..9, 1);
+            self.history[0] = k as i16;
+        }
         let n = self.route.start();
         let mut node = cur;
         let edges = &self.route.nodes[node].edges;
@@ -123,6 +130,24 @@ impl RouteWalk {
             }
         }
         flag
+    }
+}
+
+impl RouteWalk {
+    /// FUN_00407EA8: back to the history's node whose intersection's centre (road +0x08, FUN_005017E8) is nearest
+    /// `p` (x / z), when there is one.
+    pub fn nearest_recent(&mut self, graph: &RoadGraph, p: Vec3) {
+        let mut best = (f32::MAX, None);
+        for &k in self.history.iter().filter(|&&k| 0 <= k) {
+            let Some(c) = self.route.nodes.get(k as usize).and_then(|n| graph.roads.get(n.road as usize)).map(|r| r.unknown_08) else { continue };
+            let d2 = (p.x - c[0]).powi(2) + (p.z - c[1]).powi(2);
+            if d2 < best.0 {
+                best = (d2, Some(k as usize));
+            }
+        }
+        if let (_, Some(k)) = best {
+            self.current = Some(k);
+        }
     }
 }
 
@@ -570,6 +595,19 @@ impl AiRoute {
 }
 
 impl AiRoute {
+    /// The race path's vt+0x20 FUN_00414A88 → FUN_0040CA58 (the racer giving up, FUN_00403118): the walk goes back to
+    /// the nearest recently walked node (FUN_0040EFA8 → FUN_00407EA8), the planner is cleared (FUN_0041A178) and plans
+    /// afresh from it (vt+0x20 FUN_0040F040 with the node itself), and the window restarts (FUN_004191B0(…, 0, 0):
+    /// FUN_004190F8 empties it, +0x13C = −1, then FUN_00419368 fills it).
+    pub fn restart(&mut self, graph: &RoadGraph, p: Vec3, rand: &mut dyn FnMut() -> f32) {
+        self.walk.nearest_recent(graph, p);
+        self.planner = Planner::default();
+        self.plan(graph, true, rand);
+        self.window = Window::default();
+        self.last_advance = -1.0;
+        self.fill(graph, rand);
+    }
+
     /// FUN_0040E2B8: after an advance, once more than the timeout has passed without another and with two or more
     /// waypoints in the window, the racer respawns unless a player is within 150 m (DAT_00618BC0 = 150²) of it or of
     /// the second waypoint. The respawn (path vt+0x40 → the behaviour's vt+0x20, FUN_004193F0) goes to the second

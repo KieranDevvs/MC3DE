@@ -141,8 +141,10 @@ pub fn blocker(w: f32, obstacles: &[(Obstacle, f32)], a: Vec3, b: Vec3, vel: Vec
 }
 
 /// FUN_00406028 after the grid query: the obstacles (with their times) from the candidates `nearby` (the 3 × 3 grid
-/// cells' objects other than the racer itself).
-pub fn collect(r: &Racer, nearby: &[Obstacle]) -> Vec<(Obstacle, f32)> {
+/// cells' objects other than the racer itself). `times` is the racer's slot array +0x288 (one per sorted candidate,
+/// written by FUN_004FE270 only when its sweep reaches the time, so a slot keeps its last value across frames; the
+/// racer constructor FUN_00402420 leaves it as the heap had it, 0 here).
+pub fn collect(r: &Racer, nearby: &[Obstacle], times: &mut [f32; 24]) -> Vec<(Obstacle, f32)> {
     let speed = r.vel.length();
     let sweep_v = r.dirs[0] * ((speed + 1.0) * 2.0);
     let len = sweep_v.length();
@@ -160,7 +162,7 @@ pub fn collect(r: &Racer, nearby: &[Obstacle]) -> Vec<(Obstacle, f32)> {
         cands.truncate(10);
     }
     let mut out = Vec::new();
-    for ob in cands {
+    for (i, ob) in cands.into_iter().enumerate() {
         if 8 < out.len() {
             break;
         }
@@ -172,8 +174,10 @@ pub fn collect(r: &Racer, nearby: &[Obstacle]) -> Vec<(Obstacle, f32)> {
             continue;
         }
         let (hit, t) = sweep(l, r.half_width + 0.4, &ob, front, s, r.vel);
-        // The time slot keeps its previous value when the test returns before writing it: 0 here.
-        let t = t.unwrap_or(0.0);
+        if let Some(t) = t {
+            times[i] = t;
+        }
+        let t = times[i];
         let keep = if r.nav_flag {
             curve_offset(r.pts, r.dirs, ob.pos + ob.vel * t).abs() <= ob.radius + 1.0
         } else {
@@ -509,14 +513,14 @@ mod tests {
             nav_flag: true,
             corridor: None,
         };
-        let obs = collect(&r, &[car(Vec3::new(0.0, 0.0, -25.0), Vec3::ZERO)]);
+        let obs = collect(&r, &[car(Vec3::new(0.0, 0.0, -25.0), Vec3::ZERO)], &mut [0.0; 24]);
         assert_eq!(obs.len(), 1);
         let (g, dir) = choose(&r, &obs).expect("a way round");
         // A corner beside the car, about 2.1 m to one side (0.9 + 0.3 + 0.9), on the near end.
         assert!((g.x.abs() - 2.1).abs() < 1e-4 && (g.z - -22.9).abs() < 0.2, "{g}");
         assert_eq!(dir, Vec3::new(0.0, 0.0, -1.0));
         // Nothing near: the goal stays.
-        assert!(collect(&r, &[car(Vec3::new(30.0, 0.0, -25.0), Vec3::ZERO)]).is_empty());
+        assert!(collect(&r, &[car(Vec3::new(30.0, 0.0, -25.0), Vec3::ZERO)], &mut [0.0; 24]).is_empty());
     }
 
     #[test]

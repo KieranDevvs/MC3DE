@@ -43,6 +43,7 @@ mod exhaust;
 mod glow;
 mod wheel_fx;
 mod prerace;
+mod recovery;
 mod race;
 mod console;
 mod carsim;
@@ -556,6 +557,8 @@ struct Game {
     /// The pre-race rev curves (`tune/audio/prerace/prerace.data`, FUN_00206380) and the racers' shared hold state.
     prerace_curves: Vec<audio_mix::MixCurve>,
     prerace_shared: prerace::Shared,
+    /// DAT_00618BFC: the race clock of the last ram (FUN_00415360; shared by all racers, 0 at load).
+    last_ram: f32,
     /// The race object's +0xF0: audio event 10 (the race-over music) has been sent.
     race_over_music: bool,
     /// The live places (racer +0x10, FUN_003DBD20): the player first, then the opponents.
@@ -732,6 +735,7 @@ impl Game {
             pre_race_audio: None,
             prerace_curves: Vec::new(),
             prerace_shared: prerace::Shared::default(),
+            last_ram: 0.0,
             race_over_music: false,
             places: Vec::new(),
             splashes: Vec::new(),
@@ -1266,7 +1270,7 @@ impl Game {
                                         h.rearm(&mut r);
                                     }
                                     h
-                                } });
+                                }, recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: o.rams_player, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24] });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -2309,6 +2313,12 @@ impl Game {
                 Some(p.checkpoints[k].position)
             });
             let cop_world = cop::CopWorld { players: &cop_players, destination: cop_destination, immune: &self.cop_immune };
+            // The racers' reactions see the local player (DAT_0061B1E0: its matrix and velocity) and share the last ram's
+            // clock (DAT_00618BFC).
+            let mut ram = {
+                let m = car.pose(world);
+                (Some(cop::Target { pos: m.w_axis.truncate(), vel: world.physics.bodies[car.chassis].linvel(), z_row: m.z_axis.truncate() }), self.last_ram)
+            };
             for k in 0..self.opponents.len() {
                 let (before, rest) = self.opponents.split_at_mut(k);
                 let (o, after) = rest.split_first_mut().expect("k < len");
@@ -2322,10 +2332,20 @@ impl Game {
                 // FUN_00403450 step 1: below the kill height (the routing grid's min y, DAT_0061B170 +0x58 → +4, minus
                 // 10) the path's vt+0x40 (the respawn) runs instead of the update (the car gets the held inputs here).
                 let kill = self.ai_graph.as_ref().is_some_and(|g| at.y < g.routing.min.y - 10.0);
+                // FUN_00403450: the recovery monitor (FUN_0040F3E8) runs each frame of the normal update; a race path
+                // (type 3; a cop path is type 1) that gave up is reset in place (FUN_0040F760 → FUN_00403118), and a
+                // running mode replaces the path frame (FUN_004033E0: the path's vt+0x44 / vt+0x14 / vt+0x48, the
+                // cop's step included) with FUN_00403FE0's goal at speed 0.
+                let (mut recovering, mut gave_up) = (false, false);
+                if !held && !kill {
+                    o.monitor(world, time, PHYSICS_DT);
+                    gave_up = !o.cop && o.recovery.take_give_up();
+                    recovering = !gave_up && o.recovery.mode != 0;
+                }
                 // A cop path's vt+0x44 (FUN_00411570) and its behaviour's goal; in state 7 it may set the body's
                 // velocity (FUN_0057C108).
                 let mut cop_drive = None;
-                if let (Some(ai), false, false) = (&mut o.cop_ai, held, kill) {
+                if let (Some(ai), false, false) = (&mut o.cop_ai, held || recovering, kill) {
                     let pose = o.car.pose(world);
                     let body = &world.physics.bodies[o.car.chassis];
                     let (half_width, half_length, _) = o.car.bound_extents().unwrap_or((0.0, 0.0, 1.0));
@@ -2412,6 +2432,12 @@ impl Game {
                 // FUN_003F3878's race vt+0x70, base FUN_005C7230 empty, class FUN_003F5568, changes no AI state).
                 let ai = if kill {
                     None
+                } else if gave_up {
+                    o.give_up(world, self.ai_graph.as_ref(), &mut rand);
+                    // FUN_00403118 returns before FUN_004032A8: the car keeps the reset's cleared inputs.
+                    Some(ai_driver::Output::default())
+                } else if recovering {
+                    o.recover(world, PHYSICS_DT)
                 } else if held && (!o.cop || o.cop_ai.as_ref().is_some_and(|a| a.state < 2)) {
                     // FUN_004031D0 → the race path's vt+0x18 FUN_00414B28 → FUN_003FA660 (the racer's current
                     // behaviour is not the pre-race path, +0x184: path +0x14 is 0, GU-54); a cop path's vt+0x18
@@ -2445,13 +2471,13 @@ impl Game {
                     None
                 } else {
                     match cop_drive {
-                        None if !o.cop => o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, None),
-                        Some(cop::CopDrive::Goal(g)) => o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, Some(g)),
+                        None if !o.cop => o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, None, &mut ram),
+                        Some(cop::CopDrive::Goal(g)) => o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, Some(g), &mut ram),
                         Some(cop::CopDrive::Route) => {
                             // Behaviour 5's waypoints come from the chase planner's route, driven like a race route.
                             let planned = o.cop_ai.as_mut().and_then(|a| a.planner.route.take());
                             o.route = planned;
-                            let out = o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, None);
+                            let out = o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, None, &mut ram);
                             if let Some(a) = &mut o.cop_ai {
                                 a.planner.route = o.route.take();
                             }
@@ -2464,7 +2490,9 @@ impl Game {
                 // FUN_0040E2B8 / FUN_004193F0: a stalled racer out of the players' sight respawns on its route, the
                 // ground found from 100 m down to −30 m and the car set 1 m above it, placed by FUN_002DD2B8
                 // (`Car::place_on_ground`).
-                if !held {
+                // The stall test runs in the race route's running test (vt+0x1C FUN_0040E178 → FUN_0040E2B8), part of the
+                // path frame a recovery skips.
+                if !held && !recovering && !gave_up && !o.ramming {
                     let sp = if kill { o.route.as_ref().and_then(|r| r.respawn_point()) } else { o.route.as_mut().and_then(|r| r.respawn_check(at, &[player_pos], time)) };
                     if let Some(sp) = sp {
                         // The waypoint's y is 0 when the ray from 100 m down to −30 m finds no ground. FUN_003FC5B0 places
@@ -2494,6 +2522,7 @@ impl Game {
                 }
                 o.car.update(world, c, PHYSICS_DT);
             }
+            self.last_ram = ram.1;
             for (id, f) in trail_hits {
                 let target = match id {
                     None => car.slipstream.as_mut(),
@@ -4494,6 +4523,26 @@ struct OpponentCar {
     head_color: glam::Vec4,
     /// The race path's pre-race hold (FUN_003FA660; reset by the path reset FUN_003F9E78).
     hold: prerace::Hold,
+    /// The racer's recovery monitor (+0x74, FUN_0040F3E8; `recovery.rs`).
+    recovery: recovery::Monitor,
+    /// Path +0x134 / +0x13C / +0x138: the timed launch (FUN_003FCF28) and its timer and steer.
+    launch: bool,
+    launch_timer: f32,
+    launch_steer: f32,
+    /// Path +0x1AC / +0x1B0: the running action's timer (FUN_003FD030; None = 11, none): action 0 (the ram, 0.3 s,
+    /// behaviour 6 with flags 2) or 9 (the burnout launch, 0 s, ended by the next frame's FUN_003FC940).
+    action: Option<f32>,
+    /// Behaviour 6 (engage, flags 2) is current (+0x170), entered by the ram; +0x10 its done byte (not alongside).
+    ramming: bool,
+    ram_done: bool,
+    /// Path +0x1A0 (`RamsPlayer`, the record's +0x58): −2 rams the players.
+    rams_player: i8,
+    /// The spline's planned flag (navigator +0xB00 → +0xF8: cleared by FUN_003FA988, set by FUN_00408FE0) and path
+    /// +0x30 (the corridor's wall distance at the car, corridor vt+0x18, when it is set; else −8), as last left.
+    nav_ran: bool,
+    wall: f32,
+    /// Racer +0x288: the avoidance's time slots (`avoid::collect`).
+    avoid_times: [f32; 24],
 }
 
 /// The object grid's members for the opponents' avoidance: (opponent id, object), and the grid origin (x, z).
@@ -4608,22 +4657,250 @@ impl OpponentCar {
         Some(self.driver.update(&view, &tune, dt))
     }
 
-    /// One AI step. Interim (GU-54): the racer's goal (the path object +0x78's point, FUN_004033E0) is the next
-    /// checkpoint of its own record (the AI checkpoint tests with the wide flag), passed toward the one after. The
+    /// FUN_0040F3E8 with its inputs from the car (the vehicle the monitor's +0 points at: the matrix, its velocity, car
+    /// +0x6C / +0x70 / +0x78 and the gearbox's gear) and the race clock.
+    fn monitor(&mut self, world: &vehicle::World, clock: f32, dt: f32) {
+        let Some(sim) = self.car.sim.as_ref() else { return };
+        let pose = self.car.pose(world);
+        let v = world.physics.bodies[self.car.chassis].linvel();
+        let car = recovery::CarState {
+            up_y: pose.y_axis.truncate().normalize_or_zero().y,
+            flat_speed: (v.x * v.x + v.z * v.z).sqrt(),
+            along_z: v.dot(pose.z_axis.truncate().normalize_or_zero()),
+            steer: sim.inputs.steer,
+            throttle: sim.inputs.throttle,
+            handbrake: sim.inputs.handbrake,
+            gear: sim.trans.gear,
+        };
+        let before = self.recovery.mode;
+        self.recovery.update(&car, clock, pose.w_axis.truncate(), dt);
+        if self.recovery.mode != before {
+            log::info!("opponent {} t {clock:.1}: recovery mode {before} -> {} (logged {})", self.id, self.recovery.mode, self.recovery.count);
+        }
+    }
+
+    /// A running recovery mode (FUN_00403450 with +0x74's mode set): FUN_00403FE0's goal, the car itself (FUN_0040FB90)
+    /// with direction 0 (DAT_006BBC20, the zero vector FUN_002451B0 fills), changed by the mode: 1 FUN_004042F8 (with
+    /// the spline's flag set, the corridor's nearest midline point (vt+0x24 FUN_005AB9D0) plus 4 m of the goal
+    /// record's road direction (+0xC4), direction 0.45 of it; then with |steer| below 0.05 and no flag, 5 m along +z,
+    /// i.e. behind; else the yaw nudge FUN_004044A0), 2 5 m along −z (ahead), 3 / 4 the car righted on its heading 0.3 m
+    /// up. Then FUN_004032A8 at speed 0 and the driver. The path frame does not run, so the throttle cap (+0x28),
+    /// the launch and the goal record's other fields (+0x29 blocked, the road +0x2C / +0x38) keep their last values.
+    /// The goal's height is the car's, as for the navigator's goals (the corridor is flat); when the current cell is
+    /// the corridor's last, FUN_005AB9D0 reads the slot past it (stale cell data the port does not keep), and the
+    /// goal stays the car (GU-54).
+    fn recover(&mut self, world: &mut vehicle::World, dt: f32) -> Option<ai_driver::Output> {
+        let sim = self.car.sim.as_ref()?;
+        let (steer, gear) = (sim.inputs.steer, sim.trans.gear);
+        let pose = self.car.pose(world);
+        let pos = pose.w_axis.truncate();
+        let z = pose.z_axis.truncate().normalize_or_zero();
+        let (mut at, mut dir) = (pos, Vec3::ZERO);
+        match self.recovery.mode {
+            1 => {
+                if self.nav_ran {
+                    let leg = self.nav.as_ref().and_then(|n| {
+                        let m0 = n.corridor.cells.get(n.current)?.mid();
+                        let m1 = n.corridor.cells.get(n.current + 1)?.mid();
+                        Some(recovery::nearest_on_leg((m0[0], m0[1]), (m1[0], m1[1]), (pos.x, pos.z)))
+                    });
+                    if let Some(p) = leg {
+                        at = Vec3::new(p.0 + self.road.0.x * 4.0, pos.y, p.1 + self.road.0.z * 4.0);
+                        dir = self.road.0 * 0.45;
+                    }
+                }
+                if steer.abs() < 0.05 {
+                    if !self.nav_ran {
+                        at = pos + z * 5.0;
+                    }
+                } else {
+                    let (angle, first) = recovery::yaw_nudge(steer, gear, dt);
+                    let body = &mut world.physics.bodies[self.car.chassis];
+                    let rot = *body.rotation();
+                    let t = body.translation();
+                    body.set_position(rapier3d::prelude::Pose::from_parts(t, glam::Quat::from_rotation_y(angle) * rot), true);
+                    if let (true, Some(sim)) = (first, &mut self.car.sim) {
+                        sim.trans.set_gear(2);
+                    }
+                }
+            }
+            2 => at = pos - z * 5.0,
+            3 | 4 => {
+                let body = &mut world.physics.bodies[self.car.chassis];
+                let t = body.translation();
+                body.set_position(rapier3d::prelude::Pose::from_parts(t + Vec3::Y * 0.3, recovery::upright(z)), true);
+            }
+            _ => {}
+        }
+        self.driver.goal.pos = at;
+        self.driver.goal.dir = dir;
+        self.driver.target_speed = 0.0;
+        if self.launch {
+            return Some(self.driver.launch(self.launch_steer));
+        }
+        let sim = self.car.sim.as_ref()?;
+        let tune = sim.tune.ai.unwrap_or_default();
+        let pose = self.car.pose(world);
+        let body = &world.physics.bodies[self.car.chassis];
+        let view = ai_driver::CarView {
+            pos: pose.w_axis.truncate(),
+            x_row: pose.x_axis.truncate().normalize_or_zero(),
+            z_row: pose.z_axis.truncate().normalize_or_zero(),
+            velocity: body.linvel(),
+            speed: sim.speed,
+            rear_wheel_z: sim.wheels.get(2).map_or(0.0, |w| w.mount.z),
+        };
+        Some(self.driver.update(&view, &tune, dt))
+    }
+
+    /// FUN_00403118 (a race path that gave up): FUN_0025D978 resets the car where it stands (inputs cleared,
+    /// velocities zero, the car-sim components' reset), the path's vt+0x20 (FUN_00414A88: the route restarted from the
+    /// nearest recently walked node, FUN_0040CA58; then FUN_003FA048's re-arm: the hold's fields, the navigator
+    /// FUN_00408F28, the turbo request, the launch) and a 4 s launch (FUN_003FCF28(4.0)) steering toward the goal
+    /// record's road (path +0xD4). Not ported: the nitro top-up at the current checkpoint (FUN_002DA470; the AI's
+    /// nitro never fires in this build) and path +0x2C (the checkpoint's +0x12 less FUN_005A63F8's count, cleared by
+    /// FUN_003FA048; nothing reads it through the racer's path).
+    fn give_up(&mut self, world: &mut vehicle::World, graph: Option<&mc3_assets::roadgraph::RoadGraph>, rand: &mut dyn FnMut() -> f32) {
+        let body = &mut world.physics.bodies[self.car.chassis];
+        body.set_linvel(Vec3::ZERO, true);
+        body.set_angvel(Vec3::ZERO, true);
+        if let Some(sim) = &mut self.car.sim {
+            sim.reset();
+            sim.inputs = Default::default();
+        }
+        let pose = self.car.pose(world);
+        let pos = pose.w_axis.truncate();
+        // FUN_00414A88 restarts the route only with it the current behaviour (+0x170 == +0x180).
+        if let (Some(route), Some(g), false) = (&mut self.route, graph, self.ramming) {
+            route.restart(g, pos, rand);
+        }
+        self.hold.rearm(rand);
+        self.nav = None;
+        self.nav_ran = false;
+        self.sst_request = false;
+        self.launch_timer = 4.0;
+        self.launch = true;
+        self.launch_steer = recovery::launch_steer(self.road.0, pose.z_axis.truncate().normalize_or_zero());
+        log::info!("opponent {} gave up at ({:.0}, {:.0}): reset in place, launch steer {:.2}", self.id, pos.x, pos.z, self.launch_steer);
+    }
+
+    /// One AI step: the racer's goal (the path object +0x78's point, FUN_004033E0) is the navigator's on the route
+    /// window, or the car itself at speed 0 once the window is done or empty (FUN_003FB670). The
     /// target speed is the racer's corner speed (FUN_00404778) for the curve's start direction (FUN_00418870),
     /// unscaled (the race route writes the +0xD4 / +0xD8 scale 1 and floor 0, FUN_0040CB68); the throttle cap is the rubber band (FUN_003FA988) for `lead`.
     /// `direct`: a behaviour's goal (vt+0x18: point, direction, the speed scale +0xE4 and floor +0xE8), used in place of
     /// the route and the navigator.
     #[allow(clippy::too_many_arguments)]
-    fn drive(&mut self, world: &vehicle::World, grid: &AvoidGrid, graph: Option<&mc3_assets::roadgraph::RoadGraph>, clock: f32, rand: &mut dyn FnMut() -> f32, lead: f32, dt: f32, direct: Option<cop::Goal>) -> Option<ai_driver::Output> {
+    fn drive(&mut self, world: &vehicle::World, grid: &AvoidGrid, graph: Option<&mc3_assets::roadgraph::RoadGraph>, clock: f32, rand: &mut dyn FnMut() -> f32, lead: f32, dt: f32, direct: Option<cop::Goal>, ram: &mut (Option<cop::Target>, f32)) -> Option<ai_driver::Output> {
         let sim = self.car.sim.as_ref()?;
         let tune = sim.tune.ai.unwrap_or_default();
         let pose = self.car.pose(world);
         let pos = pose.w_axis.truncate();
-        // The goal: the route window's first waypoint (at the car's height), passed toward the second; without a
-        // route, the next checkpoint toward the one after.
+        // FUN_003FC940 (a racer's vt+0x44 → FUN_00414BF0; a cop's step does not run it): +0x134 = the launch timer is
+        // set. A running action (+0x1AC ≠ 11) ends when the current behaviour's vt+0x2C reports done (the engage's
+        // byte +0x10, 0x5C7E20; the route's is 0, 0x5C8250), or when its timer +0x1B0 runs below 0, which also skips
+        // the rest of this frame's step (FUN_003FCEF0 re-enters the saved behaviour +0x174, the route, whose enter only
+        // clears its +4). Then, past 5 s of race clock, the reactions to each local player within 50 m (x / z) not in
+        // Stealth (powerup 4; no powerups are ported, G-10): `RamsPlayer` −2 → vt+0x50 FUN_00415360 (the others,
+        // −3 / −5 / an index for the racers and `FishtailPlayer` / `BlockPlayer` / `AvoidSST` / `AttackCops`, are
+        // in no shipped `.rac`); the turbo request (vt+0x64, below), the stuck test (FUN_003FD2A0: powerups, G-10) and
+        // last FUN_003FD8F8 (vt+0x6C): below 10 m/s (+0xE8), not in behaviour 3 / 4, with the burnout state +0x14E
+        // below 2 and amount +0x150 below 0.8, the spline's flag and the wall distance +0x30 above 0 (both as the last
+        // path frame left them), action 9 (FUN_003FD030(0, path, 9)) starts a 4 s launch (FUN_003FCF28(4.0)) steering
+        // toward the road.
+        let burnout = self.car.arcade.as_ref().map_or(0.0, |a| a.burnout);
+        let vel = world.physics.bodies[self.car.chassis].linvel();
+        let mut acted = false;
+        if !self.cop {
+            self.launch = self.launch_timer != 0.0;
+            // FUN_003FCEF0 ends an action: +0x1AC = 11 (the timer and target 0) and the saved behaviour, the route, current.
+            if let Some(t) = self.action {
+                if self.ramming && self.ram_done {
+                    (self.action, self.ramming) = (None, false);
+                } else if t - dt < 0.0 {
+                    (self.action, self.ramming) = (None, false);
+                    acted = true;
+                } else {
+                    self.action = Some(t - dt);
+                }
+            }
+            if !acted {
+                // FUN_00415360 → FUN_00414FC8(…, 0): at most one ram per 1.5 s of race clock among all racers, then a
+                // draw of the simulation LCG (its `1 < r` test never holds) and the side-swipe test (`cop::alongside`,
+                // wide); a ram stamps the clock and starts action 0 for 0.3 s at the player (FUN_003FD030(0.3, path,
+                // 0, player) → FUN_003FC420(path, 6, 2): behaviour 6 with flags 2; its lead 1).
+                if let (true, Some(p)) = (5.0 < clock && self.rams_player == -2, ram.0) {
+                    if (p.pos.x - pos.x).powi(2) + (p.pos.z - pos.z).powi(2) < 2500.0 && 1.5 <= clock - ram.1 {
+                        let _ = rand();
+                        if cop::alongside(pos, vel, p.pos, p.vel, true) {
+                            ram.1 = clock;
+                            self.action = Some(0.3);
+                            self.ramming = true;
+                            self.ram_done = false;
+                            log::info!("opponent {} t {clock:.1}: rams the player", self.id);
+                        }
+                    }
+                }
+                if vel.length() < 10.0 && self.car.burn_state < 2 && burnout < 0.8 && self.nav_ran && 0.0 < self.wall {
+                    if self.launch_timer == 0.0 {
+                        log::debug!("opponent {} t {clock:.1}: burnout launch", self.id);
+                    }
+                    self.action = Some(0.0);
+                    self.launch_timer = 4.0;
+                    self.launch = true;
+                    self.launch_steer = recovery::launch_steer(self.road.0, pose.z_axis.truncate().normalize_or_zero());
+                }
+            }
+        }
+        // FUN_003FA988: the launch timer runs down; at 0, or with the burnout amount at 1, the launch ends. The spline's
+        // flag clears (the navigator sets it again) and +0x30 = −8 until the corridor gives the wall distance.
+        if 0.0 < self.launch_timer {
+            self.launch_timer -= dt;
+            if 1.0 <= burnout || self.launch_timer <= 0.0 {
+                self.launch_timer = 0.0;
+                self.launch = false;
+            }
+        } else {
+            self.launch = false;
+        }
+        self.nav_ran = false;
+        self.wall = -8.0;
+        // Behaviour 6 with flags 2 (the ram; FUN_0040A5B0): its done byte +0x10 = not alongside the target
+        // (FUN_00414FC8(…, 1), `cop::alongside`, wide). With the race route's direct goal (behaviour 1 +0x180, vt+0x18
+        // FUN_0040CC98: its vt+0x34 FUN_0040E1B8 advances the window, then the window's first waypoint at y 0) and u =
+        // the x / z direction from the car to it, n = (−u.z, 0, u.x) turned toward the target, the goal is the target
+        // + 8u + 2n, its direction the unit vector from the car to it, speed scale 1 and floor 111.76 (250 mph). With no
+        // window waypoint (the port's window gives none; the game reads its stale first slot) there is no goal and
+        // FUN_003FB670 stops the car. The route's own running test (vt+0x1C, with the stall respawn) does not run.
+        let mut direct = direct;
+        if self.ramming {
+            if let Some(p) = ram.0 {
+                self.ram_done = !cop::alongside(pos, vel, p.pos, p.vel, true);
+            }
+            let first = match (&mut self.route, graph) {
+                (Some(route), Some(g)) => route.update(g, pos, clock, rand).map(|(w0, _)| w0),
+                _ => None,
+            };
+            direct = match (first, ram.0) {
+                (Some(w0), Some(p)) => {
+                    let to = Vec3::new(p.pos.x - pos.x, 0.0, p.pos.z - pos.z);
+                    let u = to / to.length();
+                    let r = Vec3::new(w0.x - pos.x, 0.0, w0.z - pos.z).normalize_or_zero();
+                    let mut n = Vec3::new(-r.z, 0.0, r.x);
+                    if n.x * u.x + n.z * u.z < 0.0 {
+                        n = -n;
+                    }
+                    let point = p.pos + r * 8.0 + n * 2.0;
+                    Some(cop::Goal { point, dir: (point - pos).normalize_or_zero(), speed: 1.0, floor: 111.76 })
+                }
+                _ => None,
+            };
+        }
+        // The goal: the route window's first waypoint (at the car's height), passed toward the second, until the
+        // navigator below replaces it.
         let routed = match (&mut self.route, graph) {
             _ if direct.is_some() => direct.map(|g| (g.point, g.dir)),
+            _ if self.ramming => None,
             (Some(route), Some(g)) => route.update(g, pos, clock, rand).map(|(w0, w1)| {
                 let at = w0.position(pos.y);
                 let dir = match w1 {
@@ -4637,14 +4914,26 @@ impl OpponentCar {
         let (at, dir) = match routed {
             Some(g) => g,
             None => {
-                let n = self.progress.checkpoints.len();
-                let k = self.progress.racer.next?;
-                if n == 0 {
-                    return None;
+                // FUN_003FA988: the race route's running test (vt+0x1C FUN_0040E178 → FUN_0040CB68) reports its window
+                // done and its direct goal (vt+0x18 FUN_0040CC98) gives none once done, or the window holds no waypoint
+                // (FUN_003FB968 returns 0), so FUN_003FB670 makes the goal the car itself with scale and floor 0: the
+                // racer brakes to a stop (also for a racer without a route, whose behaviour has nothing to walk).
+                self.driver.goal = ai_driver::Goal { pos, ..Default::default() };
+                self.driver.target_speed = 0.0;
+                let body = &world.physics.bodies[self.car.chassis];
+                let view = ai_driver::CarView {
+                    pos,
+                    x_row: pose.x_axis.truncate().normalize_or_zero(),
+                    z_row: pose.z_axis.truncate().normalize_or_zero(),
+                    velocity: body.linvel(),
+                    speed: sim.speed,
+                    rear_wheel_z: sim.wheels.get(2).map_or(0.0, |w| w.mount.z),
+                };
+                self.driver.set_cap(self.rubber_band.cap(view.velocity.length(), lead));
+                if self.launch {
+                    return Some(self.driver.launch(self.launch_steer));
                 }
-                let at = self.progress.checkpoints[k].position;
-                let after = self.progress.checkpoints[(k + 1) % n].position;
-                (at, Vec3::new(after.x - at.x, 0.0, after.z - at.z).normalize_or_zero())
+                return Some(self.driver.update(&view, &tune, dt));
             }
         };
         // The navigator (FUN_00408FE0 → the spline's plan FUN_005B55F8): on a new waypoint list the corridor is rebuilt
@@ -4664,6 +4953,8 @@ impl OpponentCar {
                     self.nav = Some(NavState { list, corridor, current, frame, turn: spline::TurnState::default(), pending: true, second, planned: false, second_radius });
                 }
                 if let Some(nav) = &mut self.nav {
+                    // FUN_00408FE0 sets the spline's flag after its plan (0x409148).
+                    self.nav_ran = true;
                     // FUN_00408FE0: while +0x384 holds, once the car is inside its current cell (FUN_005A8E78) the
                     // second spline starts at corridor vt+0x88's point (FUN_005AEA98) and +0x384 clears.
                     if nav.pending && nav.current + 1 < nav.corridor.cells.len() && spline::in_cell(&nav.corridor.cells, nav.current, (pos.x, pos.z)) {
@@ -4762,6 +5053,10 @@ impl OpponentCar {
                 }
             }
         }
+        // FUN_003FA988 after the navigator: +0x30 = corridor vt+0x18 (FUN_005AB230) at the car when the flag is set.
+        if let (true, Some(nav)) = (self.nav_ran, &self.nav) {
+            self.wall = spline::corridor_wall_distance(&nav.corridor.cells, nav.current, (pos.x, pos.z));
+        }
         let k = self.progress.racer.next.unwrap_or(0);
         let body = &world.physics.bodies[self.car.chassis];
         let view = ai_driver::CarView {
@@ -4787,7 +5082,7 @@ impl OpponentCar {
                     .map(|(_, ob)| *ob)
                     .collect();
                 let r = avoid::Racer { pos, z_row, vel: body.linvel(), heading, half_width, half_length, goal: at, pts, dirs, nav_flag: self.nav.is_some(), corridor: self.nav.as_ref().map(|n| (&n.corridor.cells[..], n.current)) };
-                let obs = avoid::collect(&r, &nearby);
+                let obs = avoid::collect(&r, &nearby, &mut self.avoid_times);
                 Some((obs, *pts, *dirs))
             }
             None => None,
@@ -4834,6 +5129,8 @@ impl OpponentCar {
         // over 200. FUN_004032A8 hands it to the driver (+0x119) and clears it.
         let free = self.car.start_line.is_none() && self.car.finish_steer.is_none() && self.car.wreck.is_none();
         if let Some(s) = &self.car.slipstream
+            && !acted
+            && !self.cop
             && s.can_fire(false, free)
             && !self.sst_request
             && 26.8224 <= view.velocity.length()
@@ -4842,6 +5139,10 @@ impl OpponentCar {
             && 200.0 < self.road.1 + brake.filter(|(d, _)| 0.0 <= *d).map_or(0.0, |(_, r)| r.abs() / 10.0)
         {
             self.sst_request = true;
+        }
+        // FUN_00417300's launch (+0x11C) returns before the request (+0x119) is looked at, so it waits for a driven frame.
+        if self.launch {
+            return Some(self.driver.launch(self.launch_steer));
         }
         let fire_request = std::mem::take(&mut self.sst_request);
         let out = self.driver.update(&view, &tune, dt);

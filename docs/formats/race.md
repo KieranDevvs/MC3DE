@@ -536,7 +536,8 @@ Records of 0x90 bytes (plus 0x60-byte AI state, FUN_003D1060 / FUN_003D1690). Pe
 - `numPersonality n` + `Personality { … }` (FUN_003D7B30), bytes on the opponent: `AvoidSST` +0x5B, `UseSST` +0x5C,
   `RamsPlayer` +0x58, `FishtailPlayer` +0x59, `BlockPlayer` +0x5A, `AttackCops` +0x5E; `UseBadPowerups`, `UseNitro`,
   `UseGoodPowerups` and `UseBurnoutStart` are read and dropped (the latter sets +0x61 = 0xFC); `UseEarlyStart` f32
-  +0x64.
+  +0x64. These keys are nested in the `Personality` block, and the port reads them there (`Opponent::early_start`,
+  `rams_player`; until 2026-12-07 it read them from the opponent block and always got 0).
 - `[NumCarAiInfo n]` + `CarAiInfo { … }` (FUN_003D7910), f32 on the record: `TurnConst` +0x70,
   `HandbrakeEarlyTime` +0x74, `HandbrakeSteerMultiplier` +0x78, `MaxBrakeDeceleration` +0x7C, `SteerScalar` +0x80,
   `CarFrictionHandling` +0x84, `FrictionMultiplier` +0x88, `SlidingFrictionFactor` +0x8C.

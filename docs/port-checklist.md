@@ -608,26 +608,28 @@ values below are interim placeholders that keep the engine runnable; each must b
       not moved onto the map's edge, unlike the racers' FUN_0027F708(…, 0, 1, 0) clamped path), so watching cops draw
       none (ported 2026-12-06, the pursuit icon too). Closed 2026-12-07: the team colours (TeamRed / TeamBlue +0x70
       / +0x80 by racer +0x40, with the session's team flag DAT_00619B10 +0x24) go with the team race modes (G-02)
-- [ ] GU-54 Opponent racers (`main.rs`, `ai_driver.rs`, AI-03): the `.rac` opponents spawn through the traced reset
+- [x] GU-54 Opponent racers (`main.rs`, `ai_driver.rs`, AI-03; closed 2026-12-07: every interim below is ported, resolved
+      as the game's behaviour, documented as a divergence, or re-homed to G-06, G-10, GU-30, AI-03 or C-06):
+      the `.rac` opponents spawn through the traced reset
       placement (resolved 2026-12-07: the lap length +0x12CC from FUN_003F3220 and the unordered distance FUN_003F5B58,
       `RaceProgress::lap_length` / `unordered_tour`; the lead tables race +0x744 / +0x764 are zeroed by the base race
       constructor at 0x3D2140 and written only by the difficulty preset FUN_003F6018 through FUN_003DC378 /
-      FUN_003DC390, so 0 until the difficulty system is ported, AI-03; their index, the live place +0x10, is
+      FUN_003DC390, so 0 until the difficulty system is ported, re-homed to AI-03; their index, the live place +0x10, is
       tracked); the AI driver (FUN_00417300 / FUN_00417C10), corner speed (FUN_00404778), curve (FUN_00418870),
       the AI checkpoint tests (wide flag), distance remaining (FUN_003F5870) and the rubber band (FUN_003DC158 lead,
       FUN_003FA988 throttle cap from the `.rac` `ThrottleLimit` / `RubberBand`) are ported (opponent-ai.md).
       An opponent's carcfg is a default-constructed one (0x3D701C: FUN_004ADBC0, then FUN_004AF7B0 writes only its
       TypeName; RimSize 16, TireProfile −1 → the profile nearest the model's wheel, TireWidth 0, RideHeight 0, no
       upgrades), applied to the simulation (`WheelSettings::opponent_default`: tyre size, COM drop, hull bottom) and to their
-      drawn tyres and rims (`Car::rescale_wheels`, from the export's stock-carcfg sizing). The brake discs (model +0xD0) are not drawn
-      by the port for any car (F-18).
+      drawn tyres and rims (`Car::rescale_wheels`, from the export's stock-carcfg sizing). No brakes are drawn on opponents, as in the game:
+      FUN_00304278 draws model +0xD0 only for the viewing local player's car (F-18).
       The route walk, route planner (intersections, linking roads lane by lane, shortcuts) and the route behaviour's
       waypoint window are ported (`ai_route.rs`). The navigator's spline plan (FUN_005B55F8 and its corridor tests and
       strategies, `spline.rs`) now gives the goal on its arc (2026-12-06), the corridor rebuilt per waypoint list;
-      interim: the window's first waypoint (at the car's height) remains the goal only without a corridor (fewer than
-      two waypoints) or a cell after the current one (the plan's own fallback, vt+0x90, is ported below), the
-      plan's look-ahead distances (+0x1C / +0x20, copied into the goal record +0x114 / +0x118 by FUN_0040A018) are not
-      ported (traced 2026-12-06: the corner speed discards their limit; the goal record's +0x20 / +0x24 braking
+      documented divergence: the window's first waypoint (at the car's height) is the goal without a corridor (fewer than
+      two waypoints) or a cell after the current one, where the game reads a stale slot (the plan's own fallback,
+      vt+0x90, is ported below); the plan's look-ahead distances (+0x1C / +0x20, copied into the goal record
+      +0x114 / +0x118 by FUN_0040A018) have no effect (traced 2026-12-06: the corner speed discards their limit; the goal record's +0x20 / +0x24 braking
       limit comes from the second spline instead, below — with it, opponent 0's Bucktown speeds fall from max 46.3 /
       p90 43.3 / median 36.3 m/s to 42.7 / 38.9 / 27.7 over the first ~320 s; it now stalls instead after hitting
       a sidewalk tree at 34 m/s at (−162, 402) on the start straight (a player car driven along x = −162 from z = 470
@@ -646,8 +648,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       FUN_004086A0 / FUN_003DB6B0, route +0x08) and the walk's start on an edged start node (a roadless step,
       FUN_00419E98, skipped by FUN_0041A258) are ported 2026-12-07 (Detroit Brickyard's opponents had no route
       before; the wheel bump's remainder is now exact, as the PS2's round-toward-zero never leaves it below 0); the other
-      behaviours (stop, personality, stuck; the pre-race path, behaviour 2 / cop state 9, needs a `PreRacePath` record (+0x68, handed to the path constructors as path +0x14), which no shipped `.rac` or `.srac` has, so it never runs, checked 2026-12-07) and the route-less fallback (the next checkpoint) are not
-      the game's; obstacle avoidance ported 2026-12-06 (`avoid.rs`: FUN_00406028 / FUN_004FE270 / FUN_004FE670 /
+      behaviours are ported 2026-12-07 (stop: FUN_003FB670, the car itself at speed 0, also past the route's end;
+      personality: the `RamsPlayer` ram, opponent-ai.md "Ram"; recovery and give-up: the mode object FUN_0040F3E8,
+      FUN_00403FE0 and FUN_00403118 with the route restart FUN_0040CA58 and the burnout launch, opponent-ai.md
+      "Recovery", `recovery.rs`; stuck: FUN_003FD2A0 fires a held powerup, re-homed to G-10; the pre-race path, behaviour 2 / cop state 9, needs a `PreRacePath` record (+0x68, handed to the path constructors as path +0x14), which no shipped `.rac` or `.srac` has, so it never runs, checked 2026-12-07); obstacle avoidance ported 2026-12-06 (`avoid.rs`: FUN_00406028 / FUN_004FE270 / FUN_004FE670 /
       FUN_004076D8 / FUN_00404FE8 / FUN_00405888, opponent-ai.md "Obstacle avoidance"; Bucktown respawns 27 → 22 over
       6200 frames) with interims: the grid's members are the player, the opponents, the traffic cars (type 2, velocity
       heading × speed as vt+0x10 FUN_0022AB50 gives (+0xE0 · +0xEC; a car with a physics body +0x148, not ported,
@@ -655,13 +659,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       2026-12-06); the
       opponents' grid objects are type 1 (racer +0x10, vtable 0x630EE8: vt+0x20 0x5C7D88 returns 1, the rest the player
       car's, resolved 2026-12-06), the grid origin follows FUN_004FEB48 (the union of the root's +0x250 box and its
-      bounds, i.e. the bounds, grown 20 m along the diagonal; `avoid::grid_origin`, resolved 2026-12-06), overlapping candidates are merged (FUN_00406E78, ported 2026-12-06, the candidates' stale
-      times taken as 0),
+      bounds, i.e. the bounds, grown 20 m along the diagonal; `avoid::grid_origin`, resolved 2026-12-06), overlapping candidates are merged (FUN_00406E78, ported 2026-12-06; the time slots +0x288 persist per
+      racer, 2026-12-07, starting at 0 where the game's are uninitialised heap memory, a documented divergence),
       the truck split (FUN_00407258) needs a towing car (+0xF8), which ambient traffic never is (GU-38), so it does not
       apply, the wall penalty is ported (corridor vt+0x18 FUN_005AB230 / FUN_005B14B8,
       `spline::corridor_wall_distance`, 2026-12-06), the racer heading
-      +0xEC is ported (`avoid::racer_heading`, 2026-12-06), and a time slot the sweep did not write is 0;
-      the stuck reaction FUN_003FD3F0 is the powerup use, idle without powerups; the remaining Bucktown stalls
+      +0xEC is ported (`avoid::racer_heading`, 2026-12-06), and a time slot the sweep did not write keeps its value;
+      the stuck reaction FUN_003FD3F0 is the powerup use, idle without powerups (G-10); the remaining Bucktown stalls
       (diagnosed 2026-12-06 over 11000 frames, 22 respawns) are racers hitting fixed sidewalk trees
       (`a_prop_alpha_tree_01x` / `_02x` 2–3 m from the stall points (−580, 363), (−468, 476), (−165, −38), (−614,
       −111)) and something solid on the straight at (−599, −479) (no prop within 9 m; street lights 9 / 13 m off):
@@ -672,14 +676,18 @@ values below are interim placeholders that keep the engine runnable; each must b
       whether props collide with AI cars away from the player in the game, the inactive / active switch of GU-30 (not
       traced); FUN_003889D0 hands a struck tree back to the physics level as inactive (level vt+0x20), i.e. it stays
       in the level as a static collider, which suggests the trees are solid for the AI too and the racers' lateral
-      line (corridor / spline) is what differs (the blocked test FUN_00403938 is ported, 2026-12-07); the +0xD4 / +0xD8 speed scale is 1 / 0 for the race route (its vt+0x1C FUN_0040E178 → FUN_0040CB68 writes 1.0; resolved 2026-12-07, the Disruptor ·0.75 to G-10); stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
+      line (corridor / spline) is what differs (re-homed to GU-30 with the prop switch; the give-up recovery now
+      backs a stalled racer out and relaunches it) (the blocked test FUN_00403938 is ported, 2026-12-07); the +0xD4 / +0xD8 speed scale is 1 / 0 for the race route (its vt+0x1C FUN_0040E178 → FUN_0040CB68 writes 1.0; resolved 2026-12-07, the Disruptor ·0.75 re-homed to G-10); stalls at a few Bucktown spots from the interim goal (diagnosed 2026-12-06: e.g. racers aiming at the window's
       first waypoint (−507, 437) from about 100 m away fail the turn near (−580, 365), spin at full lock and miss the
       ~9 s timeout, 0.09 s per metre), which the ported stall respawn (FUN_0040E2B8 /
       FUN_004193F0) resolves out of the player's sight (placed by FUN_002DD2B8, `Car::place_on_ground`, through FUN_003FC5B0, which
       also zeroes the velocity and leaves the AI driver as it is, 2026-12-06); the start time +0x7C is the record's
-      `UseEarlyStart` (+0x64, default 0; ported 2026-12-07, one shipped race uses −2); cop-car records (type 2) stay parked in their watch state (GU-63) and are
-      always kept (the drop when DAT_00619B10 +0x14 = 0 is not applied: that session field's writer is not found); a held racer runs the pre-race hold (FUN_003FA660: wiggle, revs from `prerace.data`, launch, stop; ported 2026-12-07, `prerace.rs`, with the launch's career test taken as passed like the `SST` unlock), its pre-race path behaviour (+0x184, when path +0x14 ≠ 0) never applies (no shipped `PreRacePath`), and the wiggle's driver animation (FUN_00417218) is not ported; a held cop runs the same hold in its states 0 / 1 (the cop path's vt+0x18 FUN_004112F8; its reset FUN_004111B0 runs FUN_003F9E78 and then FUN_003FA048 again; ported 2026-12-07), in states 3 / 8 it drives its behaviour's goal (FUN_003FA988 runs the path frame; FUN_004031D0 copies the goal and scales the transmission tune's `High` by the goal's +0xE4 / +0xE8; no pursuit step, avoidance or corner speed; ported 2026-12-07, `CopAi::held_step`); state 9 needs a `PreRacePath` (none shipped); a finished racer keeps driving (FUN_00402248 has no finish test and the lap handler's race vt+0x70 changes no AI state, ported 2026-12-07; past its route's end it brakes, the route-less fallback below); the `ModValue`
-      tune blend is ported (no paint or other carcfg parts); the slipstream turbo use is ported (the nitro never fires in this
+      `UseEarlyStart` (+0x64, default 0; ported 2026-12-07, one shipped race uses −2; read from the `Personality` block,
+      where the port had missed it until 2026-12-07); cop-car records (type 2) stay parked in their watch state (GU-63) and are
+      always kept (the drop when DAT_00619B10 +0x14 = 0 is not applied: the session field is 1 at the front end, observed
+      live; its writer is not found, re-homed to G-06 with the race setup); a held racer runs the pre-race hold (FUN_003FA660: wiggle, revs from `prerace.data`, launch, stop; ported 2026-12-07, `prerace.rs`, with the launch's career test taken as passed like the `SST` unlock), its pre-race path behaviour (+0x184, when path +0x14 ≠ 0) never applies (no shipped `PreRacePath`), and the wiggle's hydraulics bounce (driver +0x11D → FUN_00417218 on car +0x18C, the hydraulics object the AI
+      setup also builds at 0x416660) is re-homed to V-05; a held cop runs the same hold in its states 0 / 1 (the cop path's vt+0x18 FUN_004112F8; its reset FUN_004111B0 runs FUN_003F9E78 and then FUN_003FA048 again; ported 2026-12-07), in states 3 / 8 it drives its behaviour's goal (FUN_003FA988 runs the path frame; FUN_004031D0 copies the goal and scales the transmission tune's `High` by the goal's +0xE4 / +0xE8; no pursuit step, avoidance or corner speed; ported 2026-12-07, `CopAi::held_step`); state 9 needs a `PreRacePath` (none shipped); a finished racer keeps driving (FUN_00402248 has no finish test and the lap handler's race vt+0x70 changes no AI state, ported 2026-12-07; past its route's end it brakes, the route-less fallback below); the `ModValue`
+      tune blend is ported (the default carcfg has no paint or parts; preset carcfgs re-homed to C-06); the slipstream turbo use is ported (the nitro never fires in this
       build, opponent-ai.md "Boosts"), the forced modes are the pre-race hold above, and the collision slide (driver
       vt+0x14 FUN_00416EB8: only a side hit from the player's car ahead, type flag 8) is ported 2026-12-07.
 - [ ] GU-52 Ability gauge timing (`mc3::ability`, X-10): the update runs once per rendered frame before the frame's
@@ -1699,7 +1707,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       fire it; opponent-ai.md "Boosts") and its trail on the model (vehicle-physics.md "Nitrous");
       two-wheel driving is the ported arcade lean (GU-17); the hydraulics (car +0x18C) are ported (`carsim::hydraulics`: toggle, per-wheel
       raise / drop / latch, the on-state suspension and the RISE / DROP sounds; vehicle-setup.md §2.7.1 "Hydraulics",
-      audio.md "Suspension"; open: the demo modes, the HUD side), the air suspension (car +0x188: parked levelling,
+      audio.md "Suspension"; open: the demo modes (also the AI pre-race wiggle, from GU-54: FUN_00417218 sets demo
+      mode 0 / 1 / 2 by the driver's +0x11D when the hydraulics are usable, carcfg +0x60, which the default carcfg
+      constructor FUN_004ADBC0 does not write), the HUD side), the air suspension (car +0x188: parked levelling,
       its sounds, the 0.66 front steering limit and the airbag patterns; vehicle-setup.md "Air suspension"), with the carcfg wheel settings they sit on (ported for the player: tyre radius / width,
       ride height, the centre-of-mass drop); the burnout (hold throttle and handbrake, release to
       launch; the start-line burnout carries into the race start) is ported with its all-wheel-drive switch,
@@ -1840,6 +1850,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       GU-19)
 - [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking
 - [ ] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks
+      (from GU-54: the opponent parser FUN_003D6E88 drops cop-car records when the session's DAT_00619B10 +0x14 = 0;
+      the field is 1 at the front end (observed live) and its writer is not found, so the port keeps every cop)
 - [ ] G-07 Race editor
 - [ ] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
 - [x] G-09 Pause menu, restart, quit, retries: closed 2026-12-07. Traced (frontend.md "Pause", "The list class"):
@@ -1854,7 +1866,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       Other Races and Restart Tournament → G-04 (until then they log). "Retries" in the offline game are Restart;
       career retries are G-04.
 - [ ] G-10 Powerups (party/arcade modes: shield, icecube, etc.) if present in Remix single player (wreck recovery, GU-64: owner +0x44's reset FUN_002DADE8 clears the held powerup,
-      +0x3C = 0x10) (cops, GU-63: the watch skips a target in Stealth, powerup 4, and the Disruptor, 5) (AI speed, GU-54: FUN_003FA988 scales a racer's target speed by 0.75 while it holds the Disruptor, holder +0x80 type 5)
+      +0x3C = 0x10) (cops, GU-63: the watch skips a target in Stealth, powerup 4, and the Disruptor, 5) (AI speed, GU-54: FUN_003FA988 scales a racer's target speed by 0.75 while it holds the Disruptor, holder +0x80 type 5) (AI use, from GU-54: the racers' stuck test FUN_003FD2A0 / FUN_003FD3F0 fires a held powerup as action 7 / 8,
+      opponent-ai.md "Stuck reactions"; the ram reaction skips a player in Stealth; neither runs without powerups)
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the
       finish, unit-tested only so far, GU-67)
 - [ ] G-12 Cheat codes (partial: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the
@@ -1871,6 +1884,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] C-04 Performance upgrades and tuning
 - [ ] C-05 Applying customisation to rendering and physics; saving per-car configs
 - [ ] C-06 Preset configs (`.carcfg _1.._20`, `_dub`) for arcade/AI cars
+      (from GU-54: the shipped `.rac` opponents use a default-constructed carcfg, ported; any preset carcfgs for AI
+      cars, with their paint and parts, belong here)
 
 ## 13. Front end, UI and HUD (`U`)
 

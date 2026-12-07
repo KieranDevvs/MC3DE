@@ -140,7 +140,7 @@ Racer fields: +0x88 the car bound's radius, +0x8C its square, +0x90 half its wid
 bound's AABB, FUN_0025D950 at 0x402D14); +0x10 the racer's own grid object (vtable 0x630EE8 at +0x1C, set at 0x402694: type 1 (vt+0x20 0x5C7D88), the
 player car's matrix / velocity / bound slots 0x5E5C40 / 0x51B848 / 0x51B8A8 / 0x51B860; FUN_0051B790 builds it); +0xDC the velocity,
 +0xE8 its length, +0xEC the smoothed heading; +0x104 the curve's 12 points and +0x194 its 12 unit directions
-(FUN_00418870); +0x224 / +0x228 the candidates (≤ 24) and +0x288 their times; +0x2E8 / +0x2EC the obstacles (≤ 9)
+(FUN_00418870); +0x224 / +0x228 the candidates (≤ 24) and +0x288 their times (slot i is written only when FUN_004FE270's sweep reaches a time, so an unwritten slot keeps its last value; the constructor FUN_00402420 leaves it as heap memory, taken as 0 in the port, which persists the slots per racer); +0x2E8 / +0x2EC the obstacles (≤ 9)
 and +0x34C their times; +0x3AC / +0x3B0 / +0x410 a truck's two boxes. Grid objects (traffic.md "Other grid objects"):
 vt+0x0C the matrix (rows +0x18.. the z row, +0x24 the position), vt+0x10 the velocity, vt+0x14 the radius (writing
 half width, half length), vt+0x18 a radius, vt+0x20 the type (0 a player, 2 a traffic car, 4 skipped, 5 a train).
@@ -682,6 +682,60 @@ current reach and is what makes a racer brake for it:
   powerup, 16 = none; corrected 2026-12-06), so a stuck AI fires its powerup. Without powerups (+0x3C = 16) the
   timer never runs, and a stuck racer relies on the stall respawn, as ported.
 
+**Recovery** (the mode object, racer +0x74; ported 2026-12-07, `recovery.rs`):
+- FUN_0040F3E8 runs each frame. Fields: +4 candidate, +8 mode, +0xC mode time, +0x10 candidate time, +0x14 count,
+  +0x18 logged, +0x1C times[4], +0x2C positions[4], +0x5C gave up.
+- A running mode ends (FUN_0040F6E0) after 2 s for modes 1 / 2, or once the y row's y is at least 0.5 for modes
+  3 / 4. Otherwise the candidate (FUN_0040F428) is:
+  - 3, or 4 with the steer negative: flipped (y row's y < cos 75°) below 3 mph in x / z;
+  - 1: throttle above 0.1 in a forward gear, under 3 mph forward, handbrake below 0.95;
+  - 2: throttle above 0.1 in reverse, under 3 mph backward;
+  - else 0.
+- A candidate held for more than 1.5 s becomes the mode and is logged with its clock and position.
+- More than three logged modes set the give-up flag. FUN_0040F818 also has a 15 s window test, but its subtraction
+  is the wrong way round (0x40F8D4), so it never holds.
+- The racer update FUN_00403450 for path types 2 / 3 checks give-up first (FUN_0040F760). If it is set,
+  FUN_00403118 runs and the frame ends:
+  - the car reset FUN_0025D978;
+  - the path's vt+0x20, FUN_00414A88. While the route is the current behaviour, FUN_0040CA58 restarts it:
+    1. FUN_00407EA8 moves the walk to the nearest of the last 10 walked nodes (route +0x18, pushed by FUN_00407E58 in
+       each advance FUN_00408AE0).
+    2. FUN_0041A178 resets the planner, and planner vt+0x20 FUN_0040F040(1) replans.
+    3. FUN_004191B0 refills the window.
+  - FUN_003FA048 re-arms the racer;
+  - FUN_003FCF28(4.0) starts the burnout launch: +0x13C = 4, +0x134 = 1, +0x138 = |1 + r·z| ·
+    sign(z.z·r.x − z.x·r.z) · 10, with r the road direction and z the car's z row.
+- In a mode other than 0, FUN_00403FE0 builds the goal (default: the car's position with direction zero, speed 0):
+  - mode 1 (FUN_004042F8):
+    - with the spline flag set, the nearest midline point (corridor vt+0x24, FUN_005AB9D0) + road·4, direction
+      road·0.45;
+    - else with |steer| < 0.05, pos + z·5;
+    - else a yaw nudge (FUN_004044A0) of −steer·|steer|·1.5·dt, negated in reverse; a forward gear is set to 2.
+  - mode 2: pos − z·5;
+  - modes 3 / 4: the matrix rebuilt upright and raised 0.3 m.
+- The launch (driver flag +0x11C, FUN_00417300) gives throttle 1, handbrake 1, brake 0 and steer +0x128 (not
+  clamped). It sets state 2 and forces gear 2, and returns before the turbo request +0x119. FUN_003FA988 ticks
+  +0x13C and clears the launch when the burnout reaches 1 or the timer runs out.
+- vt+0x6C, FUN_003FD8F8, starts the same launch as action 9 when all of these hold: speed < 10, burnout state < 2,
+  burnout < 0.8, the spline flag set and the wall distance +0x30 > 0. FUN_003FA988 writes +0x30 as −8, then as the
+  corridor's vt+0x18 at the car when the flag is set. In the simulations this gives the AI's burnout start: about
+  0.3 s of retriggering until the burnout reaches 0.8.
+
+**Ram** (`RamsPlayer` −2, vt+0x50 FUN_00415360; ported 2026-12-07):
+- Runs from clock 5 when the player is within 50 m.
+- The gate FUN_00414FC8 needs:
+  - at least 1.5 s since the shared last-ram clock DAT_00618BFC (0 at load);
+  - one LCG draw, whose test never fails;
+  - `cop::alongside`, wide.
+- On success: action 0, timer 0.3, then FUN_003FC420(path, 6, 2), which is behaviour 6 with flags 2 (FUN_0040A5B0).
+  Its done byte +0x10 is !alongside, which behaviour 6's vt+0x2C (0x5C7E20) returns. The route's vt+0x2C (0x5C8250)
+  returns 0.
+- The goal is target + 8·u_r + 2·n, where u_r is the race route's direct goal direction (FUN_0040CC98, the window's
+  first waypoint; its vt+0x34 FUN_0040E1B8 advances the window) and n is the perpendicular turned toward the
+  target. Speed scale 1, floor 111.76.
+- The action ends when vt+0x2C reports done, or (action 11) when its timer runs out.
+- The target must be at least 17.88 m/s, so an idle player is never rammed.
+
 **Corridor and spline classes** (0x5AA938..0x5B6000: 81 functions; port pending, GU-54):
 - The navigator holds two corridors at +0x388 / +0x744 (FUN_005AA938; vtable 0x636518, secondary 0x636500). Each
   keeps 0x10-byte cells of two edge points (left x / z, right x / z, FUN_005A8CD0) from +0x10, the cell count at
@@ -772,8 +826,10 @@ by lerp(1.5 → 3 over 0 → −0.1, or 1.5 → 1 over 0 → 0.05 (f16 = 1.0 fro
 the distances to the O / S wall lines, vt+0x30 / 0x34 the heading away from the S / O wall, vt+0x38 the distance to
 S(current + 1), vt+0x3C half the next cell's width, vt+0x40 0.5, vt+0x44 ±1 by +0x388, vt+0x48 +0x388 ≠ +0x387.
 FUN_005AA570 (the plan's +0xD4 / +0xDC / +0xD8 / +0xE8 / +0xF4) is vt+0x78 unsnapped. Ported (`spline::both`,
-`second_choice`, `blend`, `NavView`, `Slots`); interim: +0xE8 is only written when the cross point is found, so the
-game may read a stale value on other frames, taken as none (0) here.
+`second_choice`, `blend`, `NavView`, `Slots`). +0xE8 is only written when the cross point is found, so other frames
+read the last one found; FUN_005B3F18 zeroes it at construction and at the spline's reset vt+0x0C (FUN_00409FE8),
+which the nav reset FUN_00408F28 runs on each new waypoint list (FUN_00408FE0) and on re-arming (FUN_003FA048); ported
+(`TurnState::cross_edge`, 2026-12-07).
 
 Plan FUN_005B55F8 as ported (`spline::plan`): vt+0x0C (the turn state), nothing unless three or more cells remain
 (vt+0x8C); the slots cleared (FUN_005B5538); the cross point (FUN_005AA570); the wall bounds (vt+0x54, k = 1/150);

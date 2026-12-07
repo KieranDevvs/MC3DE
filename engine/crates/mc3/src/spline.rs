@@ -923,6 +923,11 @@ pub fn beyond_next_corner(corridor: &crate::corridor::Corridor, p: V2) -> Option
 pub struct TurnState {
     pub seen: bool,
     pub turn: bool,
+    /// The spline's +0xE8 (x / z): the cross point's edge, written by FUN_005AA570 only when it finds one, so it
+    /// keeps the last found value; zeroed (FUN_005B3F18) by the spline's construction and its reset vt+0x0C, which
+    /// the nav reset FUN_00408F28 runs on each new waypoint list (FUN_00408FE0) and on re-arming (FUN_003FA048) —
+    /// the lifetime of this state.
+    pub cross_edge: V2,
 }
 
 impl TurnState {
@@ -1533,6 +1538,8 @@ pub struct Slots {
     pub arcs: bool,
     /// +0xD4: the beyond-corner point from the car (FUN_005AA570 → vt+0x78, unsnapped): +0xDC and its edge +0xE8.
     pub cross: Option<Beyond>,
+    /// +0xE8 as read by the blend: the cross edge, kept from the last frame that found it (`TurnState::cross_edge`).
+    pub cross_edge: V2,
 }
 
 fn capped(radius: f32) -> Choice {
@@ -1590,7 +1597,7 @@ pub fn blend(v: &NavView, k: &Slots) -> Choice {
         m = -m;
     }
     let m = m.min(1.0);
-    let dist = k.cross.map_or(0.0, |cr| ((cr.edge.0 - k.b_centre.0).powi(2) + (cr.edge.1 - k.b_centre.1).powi(2)).sqrt());
+    let dist = ((k.cross_edge.0 - k.b_centre.0).powi(2) + (k.cross_edge.1 - k.b_centre.1).powi(2)).sqrt();
     let f = lerp_clamped(dist - rb.abs(), 0.0, 1.5, 0.0, 1.0).min(m);
     let mut curv = 1.0 / r + (1.0 / h - 1.0 / r) * f;
     curv = if neg { curv.max(1.0 / ra) } else { curv.min(1.0 / ra) };
@@ -1791,7 +1798,11 @@ pub fn plan(v: &NavView, state: &mut TurnState) -> Option<Goal> {
     if cells.len() - v.current < 3 {
         return None;
     }
-    let mut k = Slots { cross: beyond_corner(v.corridor, v.pos, false), ..Default::default() };
+    let cross = beyond_corner(v.corridor, v.pos, false);
+    if let Some(cr) = cross {
+        state.cross_edge = cr.edge;
+    }
+    let mut k = Slots { cross, cross_edge: state.cross_edge, ..Default::default() };
     let (f, e) = wall_bounds(cells, v.current, v.frame, v.pos, v.dir, WALL_K);
     k.f = f;
     k.e = e;

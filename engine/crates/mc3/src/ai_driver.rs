@@ -180,11 +180,8 @@ impl Driver {
     /// inputs directly and skip FUN_00417C10 and the slide decay; None runs [`Driver::update`].
     pub fn forced(&mut self, mode: crate::prerace::Mode) -> Option<Output> {
         match mode {
-            crate::prerace::Mode::Launch => {
-                self.steer = 0.0;
-                self.state = 2;
-                Some(Output { steer: 0.0, throttle: 1.0, brake: 0.0, handbrake: 1.0, gear: 0, force_gear: Some(2) })
-            }
+            // The pre-race launch's steer +0x128 is path +0x138, 0 from the path reset.
+            crate::prerace::Mode::Launch => Some(self.launch(0.0)),
             crate::prerace::Mode::Stop(t) => {
                 self.throttle = t;
                 self.state = 1;
@@ -192,6 +189,15 @@ impl Driver {
             }
             crate::prerace::Mode::Drive => None,
         }
+    }
+
+    /// FUN_00417300's launch (+0x11C, from path +0x134): throttle 1, handbrake 1, brake 0, the steer +0x18 = car +0x6C =
+    /// +0x128 (path +0x138, unclamped here), state 2 and first gear (FUN_002674F0(gearbox, 2), the gearbox +0x1C
+    /// zeroed); FUN_00417C10 and the slide decay are skipped.
+    pub fn launch(&mut self, steer: f32) -> Output {
+        self.steer = steer;
+        self.state = 2;
+        Output { steer, throttle: 1.0, brake: 0.0, handbrake: 1.0, gear: 0, force_gear: Some(2) }
     }
 
     /// The driver's contact handler vt+0x14 FUN_00416EB8, called by the owner's contact callback FUN_002C5308 for each
