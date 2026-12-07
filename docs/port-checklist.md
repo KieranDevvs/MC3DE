@@ -753,8 +753,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       with its lamps (wrecked: hazards below level 4; parked: no tail lights; no brake lights, FUN_00227E70 is empty).
       The race triggers are ported (`triggers.rs`, race.md "Triggers", 2026-12-07): the reset's `Randomness` roll and
       `Min/MaxTriggered` picks take records out and put the chosen ones back (FUN_005A3DB8), and the timer / Line /
-      Circle triggers start them (FUN_002304C8) after their event delays; interim: the session guards +0x0C / +0x10B
-      of the kind-10 fire are taken as set, each racer's test step runs from its position at the previous test (the
+      Circle triggers start them (FUN_002304C8) after their event delays; the kind-10 fire's session guards +0x0C / +0x10B
+      hold with the session defaults (FUN_004BDDE0: 4 and DAT_00619D71 = 1; the front-end settings that may change
+      them are not ported); interim: each racer's test step runs from its position at the previous test (the
       game: car +0x68 → +0x44, before the physics step). The path drive is ported
       (2026-12-07, race.md "Controlled ambients"): slot states 1 → 9 (FUN_00230330 / FUN_00230610), the start
       FUN_00226AA8 with the trigger's value (the triggering car's speed), the Hermite cubics FUN_0022A590, the drive

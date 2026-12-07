@@ -695,8 +695,9 @@ the fire FUN_005A6FE8 forces the controller, see "Signal events"), 41 (FUN_005A6
 methods: vt+0x0C fire, +0x10 tick(clock), +0x14 arm, +0x18 disarm, +0x24 activate(racer, add clock), +0x28
 prepare(state). For kind 10: arm FUN_005A6A98 runs the slot reset FUN_00230440 (the car placed again); disarm
 FUN_005A6B00 → FUN_00230498 takes a car in the world (+0xB9) out (FUN_00223DA0); activate FUN_005A6A60 keeps the
-racer at +0x1C; the fire FUN_005A68C0, when the session's +0x0C and +0x10B are set (FUN_001A5B08, the setup that sets DAT_00619B00 = 3,
-stores +0x10B = 1; the engine takes both as set), starts the slot: FUN_002304C8(racer, slot) stores the racer in the slot's +0x28 and from state 2
+racer at +0x1C; the fire FUN_005A68C0, when the session's +0x0C and +0x10B are set (the session constructor FUN_004BDDE0 sets +0x0C = 4 and +0x10B
+= DAT_00619D71, 1 in the executable's data; FUN_001A5B08, the setup that sets DAT_00619B00 = 3, stores +0x10B = 1;
+the engine runs with these defaults, so both hold), starts the slot: FUN_002304C8(racer, slot) stores the racer in the slot's +0x28 and from state 2
 goes to 3 and, on reaching 4, starts the path (FUN_00226AA8(racer, car)) and state 5. The tick: kinds 10, 12, 22,
 41 and 48 fire once +0x08 < the clock; kinds 11, 16 and 53 (FUN_005A3430 / FUN_005A6D40 / FUN_005A6F30) subtract
 the clock (DAT_00619DB8 +0x0C, the value FUN_005A3C10 passes) from +0x08 each tick and fire at ≤ 0.
