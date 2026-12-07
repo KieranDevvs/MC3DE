@@ -2314,8 +2314,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       local players in player order (FUN_0027E7A8: the racers' icon and colour +0x40, moved onto the map's edge). Each local player's HUD has its own splash queue (FUN_003ED650
       queues the countdown on every local player's HUD +0x50; their time bonuses and result splashes go to their
       own), drawn in its viewport (hud.md "Splashes": centre at viewport x + w/2, y + h · Height, Height ≥ 0.272
-      with several players, images 50 lower with two). Their lap-counter messages (Final Lap, Best Lap) too. Open:
-      the other players' splash sounds, the
+      with several players, images 50 lower with two). Their lap-counter messages (Final Lap, Best Lap) too. Their splashes play their own sounds
+      (each HUD manager's splash has its own sound object, FUN_00449AF8 in place, played by FUN_00297090; the
+      countdown therefore plays once per HUD). Open: the
       extra players' own cars from the front end (U-03); the camera effects (camfx) on their views (2026-12-07: no player activates a special ability in
       split-screen — 0x513BE8 takes the IN_ZONE press only when DAT_00619B10 +0x50 is 1 — and the look-back and
       ability time warpers are disabled with several players (FUN_0051C150's enabled flag), as now ported;

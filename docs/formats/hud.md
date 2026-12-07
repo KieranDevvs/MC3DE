@@ -539,7 +539,9 @@ Tunes: `tune/hud/dynamic/lap_counter_<n>_player_game-player_<i>.hudlapcounter` (
 - The sound objects (FUN_00449AF8 on a DAT_006B50C0 entry, group = the sound manager's +0x28, FUN_0044A868): the
   table is `tune/audio/common.txt`'s `Name` lines in order (FUN_002044F8), so +0xEC / +0xF0 are entries 59 / 60,
   `kAudSfx_TimeCountdown` HUD_COUNTDOWN and `kAudSfx_TimeGo` HUD_COUNTDOWN_GO, in the HUD bank `Hud_MC3`
-  (FUN_00207248; `Hud_MC3_LM` when DAT_00619B10 +0x108 is set).
+  (FUN_00207248; `Hud_MC3_LM` when DAT_00619B10 +0x108 is set). FUN_00449AF8 constructs the object in place (the
+  splash's own +0x40 / +0x44), so each local player's HUD manager has its own voices: FUN_00297090 stops (vt+0x20)
+  and plays (vt+0x10) only that splash's, and a message queued on every HUD (the countdown) plays once per HUD.
 - Text splashes: the base FUN_002974C0 (vtable 0x626830, a text box at +0x50); the dynamic text class (vtable
   0x6267A0, FUN_002977C8: text buffer +0x90 of n characters, font +0x94 with FUN_002BDB20(font, 1), text set by
   FUN_00296B80 (bytes) / FUN_00296BA8 (wide)) and the translated text class (vtable 0x6267E8, FUN_00297658: a string

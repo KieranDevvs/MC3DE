@@ -4958,8 +4958,14 @@ impl App {
             // The splash sounds: the HUD sound table DAT_006B50C0 entries 59 / 60 (`tune/audio/common.txt`
             // `kAudSfx_TimeCountdown` HUD_COUNTDOWN for 3 / 2 / 1, `kAudSfx_TimeGo` HUD_COUNTDOWN_GO for GO) in the HUD
             // bank, `Hud_MC3` (FUN_00207248; `Hud_MC3_LM` with DAT_00619B10 +0x108 set).
+            // Every local player's HUD plays its own splashes' sounds (player 0's queue, then the others').
             let now = self.game.clock;
-            for k in hud::splash_sounds(&self.game.splashes, &self.game.splash_anims, self.game.splash_sound_clock, now) {
+            let queues = std::iter::once(&self.game.splashes).chain(self.game.local_splashes.iter());
+            let started: Vec<(usize, (usize, u8))> = queues
+                .enumerate()
+                .flat_map(|(p, q)| hud::splash_sounds(q, &self.game.splash_anims, self.game.splash_sound_clock, now).into_iter().map(move |k| (p, k)))
+                .collect();
+            for (player, k) in started {
                 // Splash 9 / 10: entries 33 / 32, `kAudSfx_MsgYouWin` HUD_YOU_WIN / `kAudSfx_MsgYouLose` HUD_YOU_LOSE.
                 // Splash 15 (`splash_hookman_wide`) has no sound object (FUN_00295830 passes 0).
                 // Splash 8 (the mover): entries 29 / 30, `kAudSfx_MsgTimeAdd` HUD_TIME_ADD_APPEAR / `kAudSfx_MsgTimeLost`
@@ -4973,7 +4979,7 @@ impl App {
                     (10, 0) => "Hud_MC3:HUD_YOU_LOSE",
                     _ => continue,
                 };
-                sound.play_hud(name);
+                sound.play_splash(player, name);
             }
             self.game.splash_sound_clock = now;
             // The ability's charge sound (component +0x5C vt+0x10) when a charge is gained.

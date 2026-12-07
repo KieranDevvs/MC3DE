@@ -1348,6 +1348,8 @@ pub struct GameAudio {
     ability: Option<(u8, ToneSet, ToneSet, ToneSet)>,
     /// One-shot HUD sounds by name (`Bank:SOUND`), loaded on first use.
     hud_sounds: HashMap<String, ToneSet>,
+    /// The other local players' HUD splash voices, by (player, `bank:name`).
+    splash_voices: HashMap<(usize, String), ToneSet>,
     /// The front-end voice's sound (`front_end`).
     front_end: Option<ToneSet>,
     /// vehAudio +0x40: the boost sound list (FUN_0044FE78, sequential, built at 0x2D0034 from the HUD sound table
@@ -1612,7 +1614,7 @@ impl GameAudio {
                 crate::audio_mix::MixEvent::new(n, data)
             })
             .collect();
-        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, hydraulic_voices, air_voices, siren, horn_held: false, has_horn, music, speech, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), front_end: None, boost_sounds: Vec::new(), boost_playing: None, boost_passed: false, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], opponent_engines: Vec::new() }
+        GameAudio { audio, engine, tyres, collisions, wind, backfire, gearshift, horn, hydraulic_voices, air_voices, siren, horn_held: false, has_horn, music, speech, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), front_end: None, boost_sounds: Vec::new(), boost_playing: None, boost_passed: false, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], opponent_engines: Vec::new() }
     }
 
     /// The exhaust flame timer this frame's spawn loop starts from (FUN_002ED808 +0x78), for the flame particles.
@@ -1671,6 +1673,25 @@ impl GameAudio {
             self.hud_sounds.insert(name.to_owned(), set);
         }
         if let Some(set) = self.hud_sounds.get_mut(name) {
+            set.stop(&self.audio);
+            set.drive(&self.audio, 1.0, 1.0, 1.0);
+        }
+    }
+
+    /// A splash sound of local player `player`'s HUD (FUN_00297090: the splash's own sound object, FUN_00449AF8 built
+    /// in each HUD manager's splash, stopped vt+0x20 and played vt+0x10). Player 0's are [`Self::play_hud`]'s voices;
+    /// every other player's HUD has its own, so the same message on two HUDs plays twice.
+    pub fn play_splash(&mut self, player: usize, name: &str) {
+        if player == 0 {
+            return self.play_hud(name);
+        }
+        let key = (player, name.to_owned());
+        if !self.splash_voices.contains_key(&key) {
+            let mut set = self.banks.tones(name, "Hud_MC3");
+            set.mix = 6;
+            self.splash_voices.insert(key.clone(), set);
+        }
+        if let Some(set) = self.splash_voices.get_mut(&key) {
             set.stop(&self.audio);
             set.drive(&self.audio, 1.0, 1.0, 1.0);
         }
