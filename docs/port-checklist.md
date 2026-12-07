@@ -812,6 +812,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       register 0x44: no call of the register writer FUN_0052F238 with it, no static GIF packet), so its value is the
       one the BIOS / kernel leaves; PCSX2's GSDrawingEnvironment::Reset zeroes it, which the port follows (a plain
       truncation). The real hardware's value after boot is not known.
+      Searched again 2026-12-07: no `li rX, 0x44` followed by an `sd` of it in the executable outside two VU1 packet
+      builders (0x3B88E8, 0x3C267C: VU tokens 10 / 68 / 88 / 66, not GS addresses), and the game never resets the GS
+      itself (no CSR bit-9 write; FUN_00537AF8 is the VIF1 / GIF path reset, VIF codes at 0x61F860; the display init
+      at 0x528D5C clears PMODE only). The PAL BIOS images 1.20 / 1.60 / 2.00 (KERNEL plain code) hold no such store
+      and no static A+D packet addressing 0x44; their browser code (inside OSDSYS) is compressed and not searched. No
+      public source gives the GS's power-on or reset DIMX. So nothing in software sets it; the value is the GS's
+      reset state, which only a real-hardware capture can give (T-08). The port keeps 0 (no dither offset).
 - [x] GU-76 Three-player fourth quarter (`split_views`, M-01): with three local players the layout is the quarters
       (3), and the port leaves the fourth to the first view's clear colour. What the game draws there is not traced.
       (closed 2026-12-07: nothing. Each player's render clears only its own viewport (FUN_005116C0 →
