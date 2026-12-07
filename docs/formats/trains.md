@@ -88,6 +88,9 @@ A cursor (0x24 bytes) is the curve parameter t, dt per metre = 1 / edge length (
 and the track point. Moving d metres adds `d / L` to t (FUN_00234118); past 1 (or below 0) it moves to the next
 (previous) point, carrying the remainder over in metres; at the end of the track it clamps and reports it.
 
+A race's `ControlledTrain` records claim the trains in order and its kind-12 trigger events place them again
+(FUN_00231E48: the same placement with a direction and a speed; race.md "Controlled trains"; `CityTrains::force`).
+
 ## Movement (FUN_00231F70 per frame → FUN_002333C0)
 
 Follower fields: speed +0x08, top speed +0x0C (20, then `Speed`), acceleration rate +0x10 (3 m/s²), current

@@ -564,7 +564,7 @@ as they appear; their meaning is with the race logic (X-12) unless a key names t
 | `numHelicopters` (0) | FUN_003D6D18 | unused by the shipped races |
 | `numBangers n` (109) | FUN_003D6240 | n lines `<prop model> x y z dx dy dz f f "s" "s" "s" "s"` (race props, e.g. autocross cones `a_prop_autox_…`) |
 | `numControlledAmbients n` (239) | FUN_003D65D8 | `ControlledAmbient { PosDir p d  Properties <va vehicle> i i i i f f i MotionPathType <StartToEndPath>  NumAmbientPathNode m  m × (x y z dx dy dz f) }`: see "Controlled ambients" |
-| `numControlledTrains n` (101) | FUN_003D6970 | `ControlledTrain { PosDir p d  Properties <speed> }` |
+| `numControlledTrains n` (101) | FUN_003D6970 | `ControlledTrain { PosDir p d  Properties <speed> }`: see "Controlled trains" |
 | `NumTriggers n` (280) | FUN_005A59B8 | `Trigger { Line x0 y0 z0 x1 y1 z1 i \| Circle x y z r  TriggerBy { PlayerTriggered i OpponentTriggered i [ResetProp i] }  Randomness f MinTriggered i MaxTriggered i  NumTriggerEvent k  k × Event i i i f f f  LapsActive { n l… } }`: see "Triggers" |
 | `NumTimerTriggers n` (245) | FUN_005A5AF8 | as `Trigger` with `Timer t` in place of the shape and without `TriggerBy`: see "Triggers" |
 | `numWeatherNodes` (0) | FUN_003D5C88 | `Weather` / `Properties` with `Fog` / `Rain` areas, `Circle` / `Ellipse` shapes (unused by the shipped races) |
@@ -733,6 +733,21 @@ when absent) and sets +0x26 = 1 for positions 0..1, else 2, with the group updat
 The shipped events: 2,402 with mode 0 (f2 a signal number), 13 with mode 1, 21 with −1; f3 = −1 (held) in 2,359.
 The update's hold FUN_00507AF8 (objects of the controller's +0x30 list near it) is not modelled.
 
+**Controlled trains (`numControlledTrains`, kind 12, traced 2026-12-07).** FUN_003D6970 reads n records into race
++0x728 (0x1C bytes, count +0x72C; constructor FUN_003EE880: train −1, speed 20). The reader FUN_003EE8F0 takes
+`PosDir` (+0x04 the position) and `Properties` (FUN_003EE9B8: +0x14 the speed), then FUN_003EEA08 claims a train of
+the traffic manager's list (+0x11C, trains.md): the first whose +0x2C is clear (FUN_0022F4B8, which sets it; the
+traffic reset FUN_00219D38 → FUN_0022F3A0 → FUN_00231948 clears it and puts every train back at its `.train`
+`Position`, direction 1, `Speed`), so record k takes train k. With a track, +0x10 = the record direction · (to − from
+of the nearest track edge, FUN_0022F8F0) ≥ 0; otherwise the record's train is −1. The shipped files have 1, 2 or 4
+records; Detroit has 1 train, San Diego 2, Tokyo 4, Atlanta none. Kind 12's index is the record (184 events, indices
+0..3); its fire FUN_005A70F0 and its prepare FUN_005A71D0 (on the reset's chosen events) call FUN_0022F410 →
+FUN_00231E48(speed, train, position, direction) with the record's speed (fire) or 0 (prepare): the train's top speed
+(+0x24, follower +0x0C) = speed, FUN_00231D98 places it at the position (FUN_00233BB0, trains.md "Placement", with the
+direction in follower +0x1C, speed 0, the acceleration back to its rate, running), its segments are registered
+again (FUN_002138C8) and follower +0x08 / +0x0C = speed. So a prepared train waits at the record, stopped, until the
+event fires, and then runs at once at the record's speed.
+
 **Racer events (kind 16, traced 2026-12-07).** 10,263 shipped (mode 4 in 10,182, −1 in 81; indices 0..7). The
 fire FUN_005A6C58 takes AI racer `index` (DAT_00618B68, 0x470 each; FUN_005A6C40 gives none past the racer count)
 and its path (+0x78), by the path's type (+0x08): a cop path (FUN_00411000, type 1) with mode 3 runs FUN_00411498,
@@ -747,9 +762,10 @@ FUN_002DABC0) on the first frame with |steer| ≤ 0.05 and throttle ≥ 0.99, el
 Ported (`mc3::triggers`, 2026-12-07): the parse, the reset with the roll and the picks on the shared seed, the
 player's and the opponents' tests (each car's step since its previous test), the active list and the event timing;
 kind 10 removes, re-places and starts the records' cars (`CityTraffic::ambient_action`); kind 22 forces the signal
-controllers (`CityTraffic::force_signal`); kind 16 parks / patrols the cop racers (`CopAi::trigger_park` /
+controllers (`CityTraffic::force_signal`); kind 12 places the controlled trains (`CityTrains::claim` / `force`,
+main.rs `train_action`); kind 16 parks / patrols the cop racers (`CopAi::trigger_park` /
 `trigger_patrol`) and asks the race paths for the nitro (`OpponentCar::path_nitro`, main.rs `racer_action`; mode 3's
-FUN_00411498 is taken as FUN_00411458 and a race path's behaviour 1 is not modelled). Not ported: kinds 11, 12, 41, 48 and 53, the lap re-prepare, the `va_cop` rule (DAT_00619B10 +0x45 not identified) and kind 10's
+FUN_00411498 is taken as FUN_00411458 and a race path's behaviour 1 is not modelled). Not ported: kinds 11, 41, 48 and 53, the lap re-prepare, the `va_cop` rule (DAT_00619B10 +0x45 not identified) and kind 10's
 prepare with state 0 (car vt+0x88 and FUN_00223810, reached only on a lap re-prepare). In
 atl_ordered_easy_fourfifths_race01, 151 of the 184 records are in the world after the reset (one run).
 

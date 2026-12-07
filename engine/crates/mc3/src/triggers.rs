@@ -42,6 +42,10 @@ pub enum Action {
     /// (mode 3: FUN_00411498, else FUN_00411458: state 3, behaviour 4); a race path (types 2 / 3) with mode 4 asks for
     /// the nitro (FUN_003FB8C0 → FUN_003FD9D8(path, 2): +0x132 = 2), with another mode forces behaviour 1.
     Racer { racer: usize, mode: i32 },
+    /// Kind 12 on the race's `ControlledTrain` record `record` (race +0x728; FUN_005A70F0 fire / FUN_005A71D0
+    /// prepare, through FUN_0022F410 → FUN_00231E48): the record's claimed train is placed at the record's position,
+    /// with the record's speed when fired and speed 0 when prepared.
+    Train { record: usize, fire: bool },
     /// Another kind's fire (not ported; race.md lists them).
     Other { kind: i32, index: i32 },
 }
@@ -216,6 +220,9 @@ fn prepare(s: &mut Slot, rand: &mut impl Draw, out: &mut Vec<Action>) {
         if e.def.kind == 10 {
             out.push(Action::Place(e.def.index as usize));
         }
+        if e.def.kind == 12 && 0 <= e.def.index {
+            out.push(Action::Train { record: e.def.index as usize, fire: false });
+        }
         if e.def.kind == 16 && 0 <= e.def.index {
             out.push(Action::RacerPrepare(e.def.index as usize));
         }
@@ -264,6 +271,7 @@ fn run(s: &mut Slot, now: f32, out: &mut Vec<Action>) {
                     e.done = true;
                     out.push(match e.def.kind {
                         10 => Action::Start(e.def.index as usize, s.by, s.value),
+                        12 if 0 <= e.def.index => Action::Train { record: e.def.index as usize, fire: true },
                         16 if 0 <= e.def.index => Action::Racer { racer: e.def.index as usize, mode: e.def.mode },
                         22 => Action::Signal { controller: e.def.index as usize, approach: e.def.f2 as i32, time: e.def.f3, mode: e.def.mode },
                         kind => Action::Other { kind, index: e.def.index },
@@ -397,17 +405,17 @@ mod tests {
     }
 
     #[test]
-    fn kind_16_prepares_and_fires_its_racer() {
+    fn kinds_12_and_16_prepare_and_fire() {
         let mut nitro = ev(16, 1, -3.0);
         nitro.mode = 4;
-        let timer = vec![trig(TriggerShape::Timer(0.0), 1.0, -1, -1, vec![nitro, ev(16, -1, -3.0)])];
+        let timer = vec![trig(TriggerShape::Timer(0.0), 1.0, -1, -1, vec![nitro, ev(16, -1, -3.0)]), trig(TriggerShape::Timer(0.0), 1.0, -1, -1, vec![ev(12, 0, -3.0)])];
         let mut t = Triggers::new(&[], &timer);
         let mut out = Vec::new();
         // The prepare names the racer (an index of −1 has none); the fire carries the event's mode.
-        t.reset(&mut Seq(vec![0]), &mut out);
-        assert_eq!(out, vec![Action::RacerPrepare(1)]);
+        t.reset(&mut Seq(vec![0, 0]), &mut out);
+        assert_eq!(out, vec![Action::RacerPrepare(1), Action::Train { record: 0, fire: false }]);
         out.clear();
         t.update(-2.9, &[], &[], &mut out);
-        assert_eq!(out, vec![Action::Racer { racer: 1, mode: 4 }, Action::Other { kind: 16, index: -1 }]);
+        assert_eq!(out, vec![Action::Racer { racer: 1, mode: 4 }, Action::Other { kind: 16, index: -1 }, Action::Train { record: 0, fire: true }]);
     }
 }

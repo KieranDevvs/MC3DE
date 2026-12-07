@@ -100,6 +100,22 @@ fn segment_distance(a: Vec3, b: Vec3, p: Vec3) -> f32 {
     f32::MAX
 }
 
+/// FUN_0022F8F0: the track point whose edge's straight segment is nearest `p` (ties go to the later point; none
+/// near gives the last) and that edge's to − from.
+pub fn nearest_point(g: &RoadGraph, track: &Track, p: Vec3) -> (usize, Vec3) {
+    let mut best = f32::MAX;
+    let (mut point, mut dir) = (track.edges.len() - 1, Vec3::X);
+    for (i, &e) in track.edges.iter().enumerate() {
+        let edge = &g.edges[e as usize];
+        let (a, b) = (g.vertices[edge.from as usize].position, g.vertices[edge.to as usize].position);
+        let d = segment_distance(a, b, p);
+        if d <= best {
+            (best, point, dir) = (d, i, b - a);
+        }
+    }
+    (point, dir)
+}
+
 /// A position along a track (0x24 bytes in the game: t, dt/dmetre, the curve's a and b, the track point).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cursor {
@@ -238,7 +254,7 @@ impl Train {
     /// Places a train (FUN_00231D98 → FUN_00233BB0): the first car at the track point nearest `def.position`,
     /// the others behind it towards the end of the track. `half_lengths[m]` is model m's half-length.
     pub fn new(g: &RoadGraph, tracks: &[Track], def: &TrainDef, models: &[String], half_lengths: &[f32], now: f32) -> Option<Train> {
-        let track = tracks.get(def.track)?;
+        tracks.get(def.track)?;
         let cars = def
             .segments
             .iter()
@@ -263,32 +279,38 @@ impl Train {
             cursors: Vec::new(),
             tail: Cursor { point: 0, t: 0.0, rate: 1.0 },
         };
-        // FUN_0022F8F0: nearest edge by straight-segment distance (ties go to the later edge; default the last).
-        let mut best = f32::MAX;
-        let mut point = track.edges.len() - 1;
-        for (i, &e) in track.edges.iter().enumerate() {
-            let edge = &g.edges[e as usize];
-            let d = segment_distance(g.vertices[edge.from as usize].position, g.vertices[edge.to as usize].position, def.position);
-            if d <= best {
-                best = d;
-                point = i;
-            }
-        }
-        let mut t = g.nearest_t(track.edges[point], def.position);
+        train.place(g, tracks, def.position, true, now);
+        Some(train)
+    }
+
+    /// FUN_00233BB0: speed 0, no wait, direction `forward` (+0x1C), the acceleration back to its rate, running; the
+    /// first car at the track point nearest `position` and the others behind it towards the end of the track (for
+    /// either direction), then a zero-length move (FUN_002335D0).
+    pub fn place(&mut self, g: &RoadGraph, tracks: &[Track], position: Vec3, forward: bool, now: f32) {
+        let track = &tracks[self.track];
+        self.speed = 0.0;
+        self.wait_until = 0.0;
+        self.forward = forward;
+        self.accel = self.accel_rate;
+        self.set_state(State::Running, now);
+        let (mut point, _) = nearest_point(g, track, position);
+        let mut t = g.nearest_t(track.edges[point], position);
         let mut dist = 0.0;
-        for car in &train.cars {
+        self.cursors.clear();
+        for car in &mut self.cars {
             let mut c = Cursor::new(g, track, point, t);
             c.advance(g, track, dist);
             dist = car.half_length * 2.0 + CAR_GAP;
             point = c.point;
             t = c.t;
-            train.cursors.push(c);
+            self.cursors.push(c);
+            // A placement is a jump: no previous pose to blend from.
+            car.prev_matrix = None;
         }
         let mut tail = Cursor::new(g, track, point, t);
         tail.advance(g, track, dist - CAR_GAP);
-        train.tail = tail;
-        train.move_by(g, tracks, 0.0, now);
-        Some(train)
+        self.tail = tail;
+        self.move_by(g, tracks, 0.0, now);
     }
 
     /// FUN_00233CE0
@@ -482,6 +504,32 @@ impl CityTrains {
         Ok(Some(CityTrains { graph, tracks, trains, models, half_extents, clock: 0.0, accumulator: 0.0 }))
     }
 
+    /// The race's `ControlledTrain` records claim the trains (FUN_003EEA08 at the race parse): record k takes the first
+    /// train not yet claimed (FUN_0022F4B8, train +0x2C; cleared by the traffic reset FUN_00231948), so the k-th
+    /// train, and runs towards the end of its track when the record's direction agrees with the nearest track edge
+    /// (FUN_0022F458 → FUN_0022F8F0, dot ≥ 0). None (index −1) past the city's trains.
+    pub fn claim(&self, records: &[mc3_assets::race::ControlledTrain]) -> Vec<Option<(usize, bool)>> {
+        records
+            .iter()
+            .enumerate()
+            .map(|(k, r)| {
+                let train = self.trains.get(k)?;
+                let (_, dir) = nearest_point(&self.graph, &self.tracks[train.track], r.position);
+                Some((k, 0.0 <= r.direction.dot(dir)))
+            })
+            .collect()
+    }
+
+    /// FUN_00231E48 (race trigger kind 12, through FUN_0022F410): train `k`'s top speed (+0x24, follower +0x0C) is
+    /// `speed`, it is placed again at `position` running in direction `forward` (FUN_00231D98 → FUN_00233BB0; its
+    /// segments re-registered, FUN_002138C8), and its speed and top speed are both `speed` (follower +0x08 / +0x0C).
+    pub fn force(&mut self, k: usize, position: Vec3, forward: bool, speed: f32) {
+        let Some(t) = self.trains.get_mut(k) else { return };
+        t.max_speed = speed;
+        t.place(&self.graph, &self.tracks, position, forward, self.clock);
+        (t.speed, t.max_speed) = (speed, speed);
+    }
+
     /// Runs the per-frame train update at the game's 60 Hz frame rate.
     pub fn tick(&mut self, dt: f32) {
         self.accumulator = (self.accumulator + dt).min(0.25);
@@ -615,6 +663,29 @@ mod tests {
             reverse_draw: rev,
         };
         TrainDef { track: 0, segments: vec![seg(true), seg(false)], position: Vec3::new(x, 0.0, 0.0), speed: 30.0 }
+    }
+
+    #[test]
+    fn a_controlled_train_is_placed_again_and_runs_its_way() {
+        let g = line();
+        let tracks = build_tracks(&g);
+        let train = Train::new(&g, &tracks, &def(50.0), &["va_train".into()], &[6.5], 0.0).unwrap();
+        let mut city = CityTrains { graph: g, tracks, trains: vec![train], models: Vec::new(), half_extents: Vec::new(), clock: 0.0, accumulator: 0.0 };
+        // A record facing -x against the +x track runs backwards; a second record has no train.
+        let rec = |x: f32, dx: f32| mc3_assets::race::ControlledTrain { position: Vec3::new(x, 0.0, 0.0), direction: Vec3::new(dx, 0.0, 0.0), speed: 25.0 };
+        assert_eq!(city.claim(&[rec(200.0, -1.0), rec(10.0, 1.0)]), vec![Some((0, false)), None]);
+        // Prepared: placed and stopped (speed and top speed 0).
+        city.force(0, Vec3::new(200.0, 0.0, 0.0), false, 0.0);
+        let t = &city.trains[0];
+        assert!((t.cars[0].position.x - 200.0).abs() < 0.2 && t.cars[1].position.x > 200.0 && !t.forward);
+        city.tick(1.0);
+        assert!((city.trains[0].cars[0].position.x - 200.0).abs() < 0.2);
+        // Fired: at once at the record's speed, towards -x.
+        city.force(0, Vec3::new(200.0, 0.0, 0.0), false, 25.0);
+        assert_eq!((city.trains[0].speed, city.trains[0].max_speed), (25.0, 25.0));
+        // 0.2 s at 25 m/s (tick catches up at most 0.25 s a call).
+        city.tick(0.2);
+        assert!((city.trains[0].cars[0].position.x - 195.0).abs() < 0.5, "{}", city.trains[0].cars[0].position.x);
     }
 
     #[test]

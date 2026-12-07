@@ -336,6 +336,9 @@ pub struct Race {
     /// +0x724; skipped in a network session, FUN_004B7218). The traffic manager adds each as a scripted car
     /// (FUN_0021A678 → FUN_00219A38).
     pub controlled_ambients: Vec<ControlledAmbient>,
+    /// `numControlledTrains` + `ControlledTrain { … }` (FUN_003D6970; race +0x728, 0x1C-byte records, count +0x72C):
+    /// city trains the race's kind-12 trigger events place (race.md "Controlled trains").
+    pub controlled_trains: Vec<ControlledTrain>,
     /// `NumTriggers n` + n `Trigger { … }` (FUN_005A59B8 → FUN_005A4790 into the trigger manager's list +0x08, race
     /// +0x5C): tested against the racers each frame.
     pub triggers: Vec<Trigger>,
@@ -441,6 +444,27 @@ pub enum MotionPath {
     Loop,
     /// `ToAndFroPath` (2).
     ToAndFro,
+}
+
+/// One `ControlledTrain` (constructor FUN_003EE880, reader FUN_003EE8F0, `Properties` FUN_003EE9B8): `PosDir` and the
+/// speed (+0x14, default 20).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ControlledTrain {
+    pub position: Vec3,
+    pub direction: Vec3,
+    pub speed: f32,
+}
+
+fn controlled_train(n: &Node) -> ControlledTrain {
+    let mut t = ControlledTrain { position: Vec3::ZERO, direction: Vec3::ZERO, speed: 20.0 };
+    for c in &n.children {
+        match c.key.as_str() {
+            "PosDir" => (t.position, t.direction) = c.vec3s().unwrap_or_default(),
+            "Properties" => t.speed = c.floats().first().copied().unwrap_or(t.speed),
+            _ => {}
+        }
+    }
+    t
 }
 
 /// One `ControlledAmbient` (reader FUN_003D04F0, `Properties` FUN_003D06B8, nodes FUN_003D0868; race.md).
@@ -592,6 +616,7 @@ pub fn parse(text: &str) -> Result<Race> {
             }
             "playerposdir" => race.player = n.vec3s(),
             "controlledambient" => race.controlled_ambients.push(controlled_ambient(n)),
+            "controlledtrain" => race.controlled_trains.push(controlled_train(n)),
             "copimmune" => {
                 let f = n.floats();
                 if f.len() >= 4 {
@@ -826,6 +851,19 @@ Trigger
         assert!(matches!(l.shape, TriggerShape::Line { one_way: true, .. }));
         assert_eq!((l.player, l.opponent, l.reset_prop, l.min, l.max, l.events.len(), l.laps_active.as_slice()), (false, 3, -2, 1, 2, 2, &[1u8, 2][..]));
         assert_eq!((&c.shape, c.player, c.opponent, c.randomness), (&TriggerShape::Circle { centre: Vec3::new(743.285706, 0.149414, -749.911865), radius: 8.0 }, true, -2, 0.5));
+    }
+
+    #[test]
+    fn controlled_trains() {
+        let r = parse("numControlledTrains 1 
+
+ControlledTrain 
+{
+	PosDir -410.602997	7.150000	319.283997  -0.944315	0.000000	0.329044 
+	Properties 35.000000  
+}
+").unwrap();
+        assert_eq!(r.controlled_trains, vec![ControlledTrain { position: Vec3::new(-410.602997, 7.15, 319.283997), direction: Vec3::new(-0.944315, 0.0, 0.329044), speed: 35.0 }]);
     }
 
     #[test]

@@ -606,6 +606,9 @@ struct Game {
     triggers: Option<triggers::Triggers>,
     /// The race reset's kind-16 prepares, applied once the racers exist.
     racer_actions: Vec<triggers::Action>,
+    /// The race's `ControlledTrain` records (position, speed) and the train each claimed with its direction
+    /// (FUN_003EEA08), for kind-12 trigger events.
+    race_trains: Vec<(Vec3, f32, Option<(usize, bool)>)>,
     trigger_prev: Vec<Vec3>,
     /// A frenzy race's state (type 18, `frenzy`).
     frenzy: Option<frenzy::Frenzy>,
@@ -797,6 +800,7 @@ impl Game {
             race_ambients: Vec::new(),
             triggers: None,
             racer_actions: Vec::new(),
+            race_trains: Vec::new(),
             trigger_prev: Vec::new(),
             frenzy: None,
             autocross: None,
@@ -1046,6 +1050,8 @@ impl Game {
         // The race reset (race vt+0x9C FUN_003DEEE8 → FUN_005A5960): every trigger is prepared and the timer
         // triggers fired; kind-10 events remove, re-place or start the controlled ambients.
         if let Some(r) = &race {
+            let claims = game.trains.as_ref().map(|t| t.claim(&r.controlled_trains)).unwrap_or_default();
+            game.race_trains = r.controlled_trains.iter().enumerate().map(|(k, c)| (c.position, c.speed, claims.get(k).copied().flatten())).collect();
             let mut t = triggers::Triggers::new(&r.triggers, &r.timer_triggers);
             if !t.is_empty() {
                 let mut out = Vec::new();
@@ -1054,6 +1060,7 @@ impl Game {
                     for a in out {
                         match a {
                             triggers::Action::Racer { .. } | triggers::Action::RacerPrepare(_) => game.racer_actions.push(a),
+                            triggers::Action::Train { record, fire } => train_action(&mut game.trains, &game.race_trains, record, fire),
                             _ => traffic.ambient_action(a),
                         }
                     }
@@ -2153,6 +2160,10 @@ impl Game {
                         triggers::Action::Other { kind, index } => log::debug!("race {:.2} s: trigger event {kind} ({index}) not ported", clock.time),
                         triggers::Action::Racer { .. } | triggers::Action::RacerPrepare(_) => {
                             racer_action(&mut self.opponents, a);
+                            continue;
+                        }
+                        triggers::Action::Train { record, fire } => {
+                            train_action(&mut self.trains, &self.race_trains, record, fire);
                             continue;
                         }
                         _ => {}
@@ -5582,6 +5593,16 @@ fn racer_action(opponents: &mut [OpponentCar], a: triggers::Action) {
         }
         _ => {}
     }
+}
+
+/// Race trigger kind 12 on `ControlledTrain` record `record` (FUN_005A70F0 / FUN_005A71D0): with the record in the
+/// list and its train claimed (index ≥ 0), FUN_00231E48 places the train at the record's position in the claimed
+/// direction, moving at the record's speed when fired and stopped (speed 0) when prepared.
+fn train_action(trains: &mut Option<trains::CityTrains>, records: &[(Vec3, f32, Option<(usize, bool)>)], record: usize, fire: bool) {
+    let (Some(t), Some(&(position, speed, Some((k, forward))))) = (trains.as_mut(), records.get(record)) else { return };
+    t.force(k, position, forward, if fire { speed } else { 0.0 });
+    let cars: Vec<String> = t.trains[k].cars.iter().map(|c| format!("({:.0}, {:.0}, {:.0})", c.position.x, c.position.y, c.position.z)).collect();
+    log::info!("race: controlled train {record} places train {k} at ({:.0}, {:.0}, {:.0}), forward {forward}, speed {:.0}; cars {}", position.x, position.y, position.z, if fire { speed } else { 0.0 }, cars.join(" "));
 }
 
 /// The slipstream bar's inputs (FUN_0028C6C8): the slipstream charge, or with the burnout car +0x150 non-zero (or no
