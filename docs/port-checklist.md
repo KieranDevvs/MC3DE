@@ -776,9 +776,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       event; the nitro request's gate (FUN_003FD9D8: only in career, DAT_00619B00 = 2, the unlock FUN_004D4908) passes
       outside career, where the engine's races run; AI racer i is the race's `Opponent` record i, FUN_003DCD98, which is the engine's
       opponent i, the engine skipping a record only when its car model is missing), and kind 12 (race.md "Controlled
-      trains": record k claims train k and is placed stopped at the reset, at its speed when fired; interim: the claims
-      are made when the race loads with no earlier claims, and the traffic reset's return of the trains to their
-      `.train` positions, FUN_00231948, is covered only by the engine loading the trains with the city). The lap and give-up re-prepares
+      trains": record k claims train k and is placed stopped at the reset, at its speed when fired; the session start
+      FUN_001A3AA8 runs the traffic reset FUN_00219D38 (claims cleared, every train back at its `.train` position,
+      FUN_00231948) and then FUN_001A3E70 the race's vt+0x34 → vt+0x9C trigger reset, after every race load, so the
+      parse always claims with none outstanding and the engine's fresh trains before its race reset are the same; traced 2026-12-07). The lap and give-up re-prepares
       are ported (`Triggers::lap` / `give_up`: FUN_003F3878 is the AI racers' lap handler, indexed by AI racer, and the
       only caller of FUN_005A6348, so the players' laps (FUN_003F3608) re-prepare nothing; traced 2026-12-07; interim:
       the give-up's path +0x2C count is not stored, its reader untraced). Kinds 11, 41, 48 and 53 are used by no shipped race. The `va_cop` rule runs only in a network

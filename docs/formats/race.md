@@ -751,7 +751,9 @@ The update's hold FUN_00507AF8 (objects of the controller's +0x30 list near it) 
 +0x728 (0x1C bytes, count +0x72C; constructor FUN_003EE880: train −1, speed 20). The reader FUN_003EE8F0 takes
 `PosDir` (+0x04 the position) and `Properties` (FUN_003EE9B8: +0x14 the speed), then FUN_003EEA08 claims a train of
 the traffic manager's list (+0x11C, trains.md): the first whose +0x2C is clear (FUN_0022F4B8, which sets it; the
-traffic reset FUN_00219D38 → FUN_0022F3A0 → FUN_00231948 clears it and puts every train back at its `.train`
+traffic reset FUN_00219D38 → FUN_0022F3A0 → FUN_00231948 (run by the session start FUN_001A3AA8, which every
+play state's enter calls after a race load, before FUN_001A3E70 runs the race's vt+0x34 FUN_003DEDF8 → vt+0x9C
+reset, so each parse claims with none outstanding and the reset places the trains after they went back) clears it and puts every train back at its `.train`
 `Position`, direction 1, `Speed`), so record k takes train k. With a track, +0x10 = the record direction · (to − from
 of the nearest track edge, FUN_0022F8F0) ≥ 0; otherwise the record's train is −1. The shipped files have 1, 2 or 4
 records; Detroit has 1 train, San Diego 2, Tokyo 4, Atlanta none. Kind 12's index is the record (184 events, indices

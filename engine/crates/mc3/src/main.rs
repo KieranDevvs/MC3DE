@@ -1047,6 +1047,8 @@ impl Game {
             game.reflectors = game.load_reflectors(&city).map(|(f, s)| (f, s, None));
             game.load_debris(&city, &time, &weather);
         }
+        // The session start FUN_001A3AA8 resets the traffic (trains back at their `.train` positions, claims cleared;
+        // here the freshly loaded trains), then FUN_001A3E70 runs the race's vt+0x34 → vt+0x9C reset below.
         // The race reset (race vt+0x9C FUN_003DEEE8 → FUN_005A5960): every trigger is prepared and the timer
         // triggers fired; kind-10 events remove, re-place or start the controlled ambients.
         if let Some(r) = &race {
