@@ -29,7 +29,15 @@ public sealed record PropShape(int Type, Matrix4x4 Local, BoundGeometry? Geometr
 /// <param name="ActivationScale">The inactive → active threshold scale K (FUN_00388F00, prop vt+0x68): kind 3 reads
 /// the archetype's s16 +0x90 (30), other kinds the constant DAT_006160A4 (30). FUN_004DF520 activates the prop when the
 /// summed contact impulse of a pair exceeds K · √mass (archetype vt+0x24 = +0x1C).</param>
-public sealed record PropArchetype(string Name, int Kind, float Mass, Vector3 Inertia, Vector3 Offset, IReadOnlyList<PropShape> Shapes, bool StaysPut = false, float GravityScale = 1f, float? ContactElasticity = null, int ActivationScale = PropPhysics.DefaultActivationScale, IReadOnlyList<PropSound>? Sounds = null);
+/// <param name="Damping">Kind 2 (`DAMP`, vtable 0x634398) and kind 3 (vtable 0x6273B8, derived from it) archetypes'
+/// damping (vt+0x48 returns 1; kind 1, `PHYS` 0x6343E8, returns 0): the six vectors +0x40..+0x7C present by the flags
+/// +0x88..+0x8D, applied by the collider's FUN_004DB818 after each integration (city.md "Prop damping"). Null when no
+/// flag is set.</param>
+public sealed record PropArchetype(string Name, int Kind, float Mass, Vector3 Inertia, Vector3 Offset, IReadOnlyList<PropShape> Shapes, bool StaysPut = false, float GravityScale = 1f, float? ContactElasticity = null, int ActivationScale = PropPhysics.DefaultActivationScale, IReadOnlyList<PropSound>? Sounds = null, PropDamping? Damping = null);
+
+/// <summary>A damping archetype's terms (the `.phys` `damping { linearC linearV linearV2 angularC angularV angularV2 }`),
+/// each null when its present flag is clear.</summary>
+public sealed record PropDamping(Vector3? LinearC, Vector3? LinearV, Vector3? LinearV2, Vector3? AngularC, Vector3? AngularV, Vector3? AngularV2);
 
 /// <summary>
 /// One of a prop type's six sound records (type +0x34 + 4 · Slot, tag 0x7A8240, city.md "Prop sounds") whose voice
@@ -99,7 +107,16 @@ public static class PropPhysics
         bool staysPut = kind == 3 && a + 0x94 <= data.Length && BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(a + 0x92)) == 1;
         float? elasticity = kind == 3 && a + 0x98 <= data.Length && F(data, a + 0x94) >= 0 ? F(data, a + 0x94) : null;
         int activation = kind == 3 && a + 0x92 <= data.Length ? BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(a + 0x90)) : DefaultActivationScale;
-        return new PropArchetype(name, kind, F(data, a + 0x1C), V3(data, a + 0x24), data[bound + 7] != 0 ? V3(data, bound + 0x2C) : Vector3.Zero, shapes, staysPut, F(data, a + 0x3C), elasticity, activation, ReadSounds(data, type, Reb));
+        return new PropArchetype(name, kind, F(data, a + 0x1C), V3(data, a + 0x24), data[bound + 7] != 0 ? V3(data, bound + 0x2C) : Vector3.Zero, shapes, staysPut, F(data, a + 0x3C), elasticity, activation, ReadSounds(data, type, Reb), ReadDamping(data, a, kind));
+    }
+
+    /// <summary>The damping of a kind 2 / 3 archetype at <paramref name="a"/> (FUN_004D95B8's layout), or null.</summary>
+    public static PropDamping? ReadDamping(byte[] data, int a, int kind)
+    {
+        if (kind is not (2 or 3) || a + 0x8E > data.Length) return null;
+        Vector3? Term(int i) => data[a + 0x88 + i] != 0 ? V3(data, a + 0x40 + 12 * i) : null;
+        var d = new PropDamping(Term(0), Term(1), Term(2), Term(3), Term(4), Term(5));
+        return d is { LinearC: null, LinearV: null, LinearV2: null, AngularC: null, AngularV: null, AngularV2: null } ? null : d;
     }
 
     /// <summary>The type's sound records that FUN_00390498 binds (a voice and a name), as <see cref="PropSound"/>.</summary>

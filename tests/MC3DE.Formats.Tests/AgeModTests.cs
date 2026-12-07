@@ -160,5 +160,22 @@ public class PropLoadTests
         // Activation scale K (threshold K · √mass): +0x90 on kind 3 (250 on the gas pump), DAT_006160A4 = 30 otherwise.
         Assert.Equal(250, archetypes.Single(x => x.Name == "a_prop_gaspump_01x").ActivationScale);
         Assert.All(archetypes.Where(x => x.Name != "a_prop_gaspump_01x"), x => Assert.Equal(30, x.ActivationScale));
+        // Damping: kind 1 has none (PHYS); Atlanta's damped archetypes are 13 kind-2 break parts (linearC 0.2,
+        // angularC 0.1, angularV2 ~0.5).
+        Assert.All(archetypes.Where(x => x.Kind == 1), x => Assert.Null(x.Damping));
+        var damped = archetypes.Where(x => x.Damping is not null).ToList();
+        Assert.Equal(13, damped.Count);
+        Assert.All(damped, x => { Assert.Equal(2, x.Kind); Assert.Equal(0.2f, x.Damping!.LinearC!.Value.X, 0.001f); Assert.Null(x.Damping.LinearV2); });
+        // San Diego's cone (kind 2, DAMP): linearC, linearV2, angularC and angularV2 present.
+        var sd = a.Read(a.Entries.First(e => e.Name.Equals("resources/prop/sd_dawn_clear_props.pck", StringComparison.OrdinalIgnoreCase)));
+        var cone = MC3DE.Formats.Physics.PropPhysics.ReadLibrary(sd).Archetypes.Single(x => x.Name == "s_prop_cone_01x");
+        Assert.Equal(2, cone.Kind);
+        var d = cone.Damping!;
+        Assert.Equal(0.3f, d.LinearC!.Value.X, 0.0001f);
+        Assert.Null(d.LinearV);
+        Assert.Equal(0.3f, d.LinearV2!.Value.X, 0.0001f);
+        Assert.Equal(0.3f, d.AngularC!.Value.X, 0.0001f);
+        Assert.Null(d.AngularV);
+        Assert.Equal(0.3f, d.AngularV2!.Value.X, 0.0001f);
     }
 }

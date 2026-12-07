@@ -494,9 +494,18 @@ frame from the nearest listener; `Props::contact_sounds` adds the second record'
 **Sleep (traced 2026-12-07).** Every active level record (0x2C0 bytes at level +0x40) holds a sleep object at
 +0x270 (vtable 0x6348F0: update vt+0x0C FUN_004F27F0, reset vt+0x10 FUN_004F2748; bound to the body by FUN_004F26F8
 when the record is made, FUN_004E6DD8 / FUN_004E6F98). The world (DAT_0070E518, init 0x4E9670 sets +0x0C = 1)
-updates them in each substep's pre-update FUN_004E9820, before the collision phase; the integration FUN_004F24E8
-steps only bodies whose sleep state is 1. Body fields used: +0x00 mass, +0x04 1 / mass, +0x40 velocity, +0x4C spin,
-+0x60 matrix (position +0x84), +0x90 force, +0xA8 linear impulse, +0xC0 / +0xD8 push terms, +0xF0 a second force.
+steps each substep (FUN_004F2630) through its vtable 0x6348C8: vt+0x10 FUN_004E9820 updates the sleep objects, then
+pre-updates every record without one or awake (instance vt+0x0C FUN_004DADB8: the integration, body vt+0x24
+FUN_005792E0 → vt+0x28 FUN_00579870, which adds force · dt + impulse to the momentum and clears both (FUN_0057C610);
+then gravity, FUN_004DB7C8, and damping, FUN_004DB818, add the next step's forces); vt+0x14 FUN_004E9B50 is the
+collision phase, whose contact solver adds each contact's impulse and its moment to the bodies (instance vt+0x24 →
+body vt+0x30 FUN_0057ACD0: +0xA8 / +0xB4); vt+0x18 FUN_004F24E8 applies the push (body vt+0x2C FUN_0057A4B8) and
+syncs the matrices. So the sleep test sees the velocity after the last integration plus the forces and contact
+impulses the next one would add; a frozen body gets neither integration nor pre-update. Body fields used: +0x00
+mass, +0x04 1 / mass, +0x08 inertia, +0x40 velocity, +0x4C spin, +0x60 matrix (position +0x84), +0x90 force, +0xA8
+linear impulse, +0xC0 / +0xD8 push terms, +0xF0 a second force. Nothing writes a push: every store to +0xC0 zeroes it
+or copies a whole body, so the push terms are 0. The multi-pass branch of FUN_004E9820 (DAT_00619F28) never runs: its
+only writer, 0x4F405C, stores 0.
 States 1 awake, 0 frozen, 2 asleep. Each update, with DAT_00619EFC = 0.005 (squared speed) and DAT_00619F00 = 0.006
 (squared spin):
 - awake, every 26th step (+0x48 counts to DAT_00619F10 = 25; DAT_00619F0C = 1 enables it): the stillness test
@@ -517,8 +526,24 @@ the update, level +9 set by vt+0x40, it is deferred, +0x13, to the end of the in
 and call the object's vt+0x54 (empty for props, FUN_005E4FD8), unless the record's +0x12 is set: the prop
 activation FUN_004EACC0 → FUN_004EB558 passes 0 (FUN_004DF4A8 never writes it). So a knocked prop that settles
 freezes after 15 quiet steps, goes inactive 120 steps later, and the next hit past its threshold activates it again,
-replaying its activation sound. Ported: `props::Sleep`, `Props::pre_step` (frozen = a fixed Rapier body; interim
-inputs GU-78).
+replaying its activation sound. Ported: `props::Sleep`, `Props::pre_step`. A frozen body is a fixed Rapier body
+whose velocity and spin are 0 and whose change is the contact impulses on it / mass; an awake body's change is
+(mass · gravity scale · g + damping) · dt plus its contact impulses, / mass. The impulses are the last Rapier step's
+(interim GU-78). On waking, a body takes those impulses as its velocity and spin.
+
+**Prop damping (traced 2026-12-07).** The pack loader makes an archetype by its kind (+0x00; FUN_002BF490): 3 → the
+prop class (vtable 0x6273B8, FUN_002BF4D0, derived from `DAMP`), else FUN_004D98A0: 1 → `PHYS` (0x6343E8), 2 → `DAMP`
+(0x634398). vt+0x48 is 0 for `PHYS` and 1 for the other two, and then the collider's FUN_004DB818 adds drag after
+each integration. It reads the `DAMP` terms (bounds-text.md: linearC, linearV, linearV2, angularC, angularV,
+angularV2 at +0x40..+0x7C, each present by its flag +0x88..+0x8D). The body's velocity (and then its spin) is turned
+into the body frame (x). The term starts at 0 (DAT_006BBC20) and adds |x|·x·V2, x·V and ±C (+C when x > 0, else
+−C), each when present. Where |x| < |term|·dt, that axis takes x / dt instead. The linear term × −mass is added as
+a force (FUN_0057A728), the angular term × −inertia (body +0x08) as a torque (FUN_0057AC30), both turned back into
+the world frame. On the disc most break-part archetypes (kind 2) set linearC 0.2, angularC 0.1 and angularV2 about
+0.5 (0.3..0.7 per axis on some). Some whole props are damped too: San Diego's cone (all four terms 0.3), Detroit's
+flashing barrel (C 0.4, V2 0.1, angular C 0.3, angular V2 0.4), linearC-only kind-2 types, and one Detroit kind-3
+type. Ported: `PropPhysics.ReadDamping` → the archetype's `damping`, `props::Damping`
+(set as the body's force and torque before each step).
 
 **Prop effects (type +0x5C; traced 2026-12-07, not ported).** A prop type's +0x5C points to an effects object:
 +0x64 + 4·i the effect entries (count +0x84), +0x88 the main entry, +0x8C flags. An entry (a particle emitter

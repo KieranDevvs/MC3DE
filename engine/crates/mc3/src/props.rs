@@ -58,6 +58,49 @@ struct Archetype {
     /// The type's bound sound records (city.md "Prop sounds"; `PropPhysics.ReadSounds`).
     #[serde(default)]
     sounds: Vec<SoundDef>,
+    /// Kind 2 / 3 archetypes' damping (`PropPhysics.ReadDamping`), when a term is present.
+    #[serde(default)]
+    damping: Option<Damping>,
+}
+
+/// A damping archetype's terms (+0x40..+0x7C, each present by its flag +0x88..+0x8D; city.md "Prop damping").
+#[derive(Deserialize, Clone, Debug, Default)]
+struct Damping {
+    linear_c: Option<[f32; 3]>,
+    linear_v: Option<[f32; 3]>,
+    linear_v2: Option<[f32; 3]>,
+    angular_c: Option<[f32; 3]>,
+    angular_v: Option<[f32; 3]>,
+    angular_v2: Option<[f32; 3]>,
+}
+
+impl Damping {
+    /// FUN_004DB818's per-axis term in the body frame for the local rate `x`: |x|·x·v2 + x·v + (x > 0 ? c : −c), each
+    /// when present, then limited to x / dt where |x| < |term|·dt (it would reverse the rate within the step).
+    fn term(x: Vec3, c: Option<[f32; 3]>, v: Option<[f32; 3]>, v2: Option<[f32; 3]>, dt: f32) -> Vec3 {
+        let mut f = Vec3::ZERO;
+        if let Some(v2) = v2 {
+            f = x.abs() * x * Vec3::from(v2);
+        }
+        if let Some(v) = v {
+            f += x * Vec3::from(v);
+        }
+        if let Some(c) = c {
+            let c = Vec3::from(c);
+            f += Vec3::select(x.cmpgt(Vec3::ZERO), c, -c);
+        }
+        Vec3::select(x.abs().cmplt(f.abs() * dt), x / dt, f)
+    }
+
+    /// The world force and torque FUN_004DB818 adds after an integration (FUN_0057A728 / FUN_0057AC30) for the
+    /// body's velocity `v` and spin `w` at rotation `r`: the linear term × −mass and the angular term × −inertia
+    /// (body +0x00 / +0x08), each turned back into the world frame.
+    fn forces(&self, mass: f32, inertia: Vec3, r: Quat, v: Vec3, w: Vec3, dt: f32) -> (Vec3, Vec3) {
+        let inv = r.inverse();
+        let f = Self::term(inv * v, self.linear_c, self.linear_v, self.linear_v2, dt) * -mass;
+        let t = -(Self::term(inv * w, self.angular_c, self.angular_v, self.angular_v2, dt) * inertia);
+        (r * f, r * t)
+    }
 }
 
 /// A prop type's sound record as FUN_00390498 binds it to the record's voice (bank sound `name`, settings applied).
@@ -235,10 +278,10 @@ impl Sleep {
         (angle / n) * (angle / n) < SLEEP_LONG_ROT * SLEEP_LONG_ROT * SLEEP_ANG2
     }
 
-    /// FUN_004F27F0 with the body's velocity `v` and spin `w`. The game's predicted velocity adds the push terms
-    /// (+0xC0 + +0xD8) / dt and its final test this step's force and impulse (FUN_0057C060) / mass; both are 0 in the
-    /// port (GU-78).
-    fn update(&mut self, v: Vec3, w: Vec3, pose: (Quat, Vec3)) -> SleepAction {
+    /// FUN_004F27F0 with the body's velocity `v` (+0x40), spin `w` (+0x4C) and the velocity change `dv` its next
+    /// integration would make, (force · dt + impulse) / mass (FUN_0057C060 × +0x04). The game's predicted velocity
+    /// also adds the push terms (+0xC0 + +0xD8) / dt, which are always 0 (nothing writes a push; city.md "Sleep").
+    fn update(&mut self, v: Vec3, w: Vec3, dv: Vec3, pose: (Quat, Vec3)) -> SleepAction {
         if self.state == 1 {
             if self.long < SLEEP_LONG {
                 self.long += 1;
@@ -269,7 +312,8 @@ impl Sleep {
                 }
             }
             self.lin_sum = v;
-            true
+            // The step's force and impulse: quiet unless they would raise the squared speed past the limit.
+            (v + dv).length_squared() - v.length_squared() <= SLEEP_VEL2
         };
         match (quiet, self.state) {
             (true, 1) => {
@@ -331,6 +375,29 @@ fn is_part(name: &str) -> bool {
 /// The city's instance transforms with its break parts at a zero matrix (not drawn), or None without parts.
 pub fn hidden_parts(city: &Scene) -> Option<Vec<Mat4>> {
     city.instances.iter().any(|i| is_part(&i.name)).then(|| city.instances.iter().map(|i| if is_part(&i.name) { Mat4::ZERO } else { i.transform }).collect())
+}
+
+/// Every contact's impulse on `body` and their torque about `com` (the contact solver's FUN_0057ACD0 sums: +0xA8 and
+/// +0xB4).
+fn contact_impulse(world: &World, body: &RigidBody, com: Vec3) -> (Vec3, Vec3) {
+    let (mut j, mut t) = (Vec3::ZERO, Vec3::ZERO);
+    for &h in body.colliders() {
+        for pair in world.physics.narrow_phase.contact_pairs_with(h) {
+            if !pair.has_any_active_contact() {
+                continue;
+            }
+            let sign = if pair.collider1 == h { -1.0 } else { 1.0 };
+            let Some(c1) = world.physics.colliders.get(pair.collider1) else { continue };
+            for m in pair.solver_manifolds() {
+                for p in &m.points {
+                    let jk = m.data.normal * (p.data.impulse * sign);
+                    j += jk;
+                    t += (c1.position().transform_point(p.local_p1) - com).cross(jk);
+                }
+            }
+        }
+    }
+    (j, t)
 }
 
 /// The first contact list's summed impulse on `body` and its torque about `com` (FUN_004A3B30 / FUN_004DEC28), or
@@ -614,19 +681,34 @@ impl Props {
     /// (FUN_004F27F0). Freezing stops the body (FUN_00578B50) and leaves it out of the integration, here a fixed body;
     /// a frozen body that is no longer quiet wakes (dynamic again); after 120 quiet frozen steps the level puts it
     /// back to inactive (level vt+0xEC FUN_004E6CE0, deferred to FUN_004E7218; the prop's vt+0x54 is empty), so it
-    /// can be activated again. A frozen body's velocity is the last step's contact impulses on it / mass (GU-78).
+    /// can be activated again.
+    ///
+    /// The sleep test's velocity change is what the game's next integration adds: the forces since the last one
+    /// (gravity, FUN_004DB7C8, and damping, FUN_004DB818, both added right after an integration) × dt plus the
+    /// contact impulses the collision phase accumulated (+0xA8, via the instance's vt+0x24 → body vt+0x30), / mass. A
+    /// frozen body is not integrated or pre-updated, so its velocity and spin stay 0 and its change is the contact
+    /// impulses alone. The impulses are the last Rapier step's on the body (GU-78: the game's are this step's
+    /// collision at the integrated pose; Rapier solves contacts inside its step). After the test each awake damping
+    /// body takes FUN_004DB818's force and torque for the coming step.
     pub fn pre_step(&mut self, world: &mut World) {
+        let dt = world.physics.integration_parameters.dt;
+        let g = world.physics.gravity;
         for b in self.bodies.iter_mut().filter(|b| b.active) {
             let Some(sleep) = &mut b.sleep else { continue };
+            let Some(arch) = self.archetypes.get(b.ty) else { continue };
             let Some(body) = world.physics.bodies.get(b.handle) else { continue };
+            let mass = arch.mass.max(1e-6);
+            let (j, jw) = contact_impulse(world, body, body.center_of_mass());
             let frozen = sleep.state == 0;
-            let (v, w) = if frozen {
-                let j: Vec3 = pair_impulses(world, body).iter().map(|(_, j)| *j).sum();
-                (j / body.mass().max(1e-6), Vec3::ZERO)
+            let (v, w, dv) = if frozen {
+                (Vec3::ZERO, Vec3::ZERO, j / mass)
             } else {
-                (body.linvel(), body.angvel())
+                let (v, w) = (body.linvel(), body.angvel());
+                let drag = arch.damping.as_ref().map_or(Vec3::ZERO, |d| d.forces(mass, Vec3::from(arch.inertia), *body.rotation(), v, w, dt).0);
+                (v, w, ((g * arch.gravity * mass + drag) * dt + j) / mass)
             };
-            let action = sleep.update(v, w, Sleep::pose(body));
+            let action = sleep.update(v, w, dv, Sleep::pose(body));
+            let r = *body.rotation();
             let Some(body) = world.physics.bodies.get_mut(b.handle) else { continue };
             match action {
                 SleepAction::None => {}
@@ -636,13 +718,24 @@ impl Props {
                     body.set_body_type(RigidBodyType::Fixed, true);
                 }
                 SleepAction::Wake => {
+                    // Integrated again from rest with the impulses: momentum j, angular momentum jw (world inertia
+                    // from the archetype's body-frame diagonal).
+                    let inertia = Vec3::from(arch.inertia).max(Vec3::splat(1e-6));
                     body.set_body_type(RigidBodyType::Dynamic, true);
-                    body.set_linvel(v, true);
+                    body.set_linvel(dv, true);
+                    body.set_angvel(r * ((r.inverse() * jw) / inertia), true);
                 }
                 SleepAction::Deactivate => {
                     b.active = false;
                     b.sleep = None;
                 }
+            }
+            if let Some(d) = arch.damping.as_ref().filter(|_| b.active && body.is_dynamic()) {
+                let (f, t) = d.forces(mass, Vec3::from(arch.inertia), r, body.linvel(), body.angvel(), dt);
+                body.reset_forces(false);
+                body.reset_torques(false);
+                body.add_force(f, true);
+                body.add_torque(t, true);
             }
         }
     }
@@ -1115,13 +1208,40 @@ mod tests {
         let pose = (Quat::IDENTITY, Vec3::ZERO);
         let mut s = Sleep::new(pose);
         for i in 0..14 {
-            assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, pose), SleepAction::None, "step {i}");
+            assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, pose), SleepAction::None, "step {i}");
         }
-        assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, pose), SleepAction::Freeze);
-        // A single slow step only adds to the sums; two in a row pass 1.8 × the limit and wake it.
-        let v = Vec3::new(0.08, 0.0, 0.0);
-        assert_eq!(s.update(v, Vec3::ZERO, pose), SleepAction::None);
-        assert_eq!(s.update(v, Vec3::ZERO, pose), SleepAction::Wake);
+        // At the top of a bounce the next step's gravity alone (g · dt) passes the limit: not quiet, the count restarts.
+        let fall = Vec3::new(0.0, -9.8 / 60.0, 0.0);
+        assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, fall, pose), SleepAction::None);
+        assert_eq!(s.quiet, 0);
+        // (Restart the 25-step stillness test too, so the quiet count alone freezes it.)
+        s.long = 0;
+        for i in 0..14 {
+            assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, pose), SleepAction::None, "step {i}");
+        }
+        assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, pose), SleepAction::Freeze);
+        // Frozen: velocity and spin stay 0; a contact impulse of 0.08 m/s · mass wakes it at once.
+        assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, pose), SleepAction::None);
+        assert_eq!(s.update(Vec3::ZERO, Vec3::ZERO, Vec3::new(0.08, 0.0, 0.0), pose), SleepAction::Wake);
         assert_eq!(s.state, 1);
+    }
+
+    #[test]
+    fn damping_opposes_the_body_rates_and_stops_them_within_a_step() {
+        // The cone's terms (s_prop_cone_01x): linearC, linearV2, angularC, angularV2 0.3.
+        let k = Some([0.3; 3]);
+        let d = Damping { linear_c: k, linear_v2: k, angular_c: k, angular_v2: k, ..Default::default() };
+        let dt = 1.0 / 60.0;
+        // 2 m/s along x: 0.3 · 4 + 0.3 = 1.5 m/s² per kg against it; at rest along y and z (−c, then limited to 0).
+        let (f, t) = d.forces(10.0, Vec3::ONE, Quat::IDENTITY, Vec3::new(2.0, 0.0, 0.0), Vec3::ZERO, dt);
+        assert!((f - Vec3::new(-15.0, 0.0, 0.0)).length() < 1e-4, "{f}");
+        assert_eq!(t, Vec3::ZERO);
+        // A slow rate whose term would reverse it within the step is stopped exactly: −mass · x / dt.
+        let (f, _) = d.forces(10.0, Vec3::ONE, Quat::IDENTITY, Vec3::new(0.001, 0.0, 0.0), Vec3::ZERO, dt);
+        assert!((f.x + 10.0 * 0.001 / dt).abs() < 1e-3, "{f}");
+        // In the body frame: a body turned 90° about y sees world x as its z.
+        let r = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        let (f, _) = d.forces(10.0, Vec3::ONE, r, Vec3::new(2.0, 0.0, 0.0), Vec3::ZERO, dt);
+        assert!((f - Vec3::new(-15.0, 0.0, 0.0)).length() < 1e-3, "{f}");
     }
 }

@@ -1073,6 +1073,15 @@ static string PropPhysicsJson(IGameArchive archive, IReadOnlyList<MC3DE.Formats.
                 ["slot"] = x.Slot, ["name"] = x.Name, ["volume"] = x.Volume, ["threshold"] = x.Threshold, ["near"] = x.Near, ["far"] = x.Far, ["exponent"] = x.Exponent,
             }).ToArray()),
         });
+        // Damping (FUN_004DB818): each present term as a vec3.
+        if (a.Damping is { } dmp)
+        {
+            var o = new System.Text.Json.Nodes.JsonObject();
+            void Put(string k, System.Numerics.Vector3? v) { if (v is { } x) o[k] = new System.Text.Json.Nodes.JsonArray(x.X, x.Y, x.Z); }
+            Put("linear_c", dmp.LinearC); Put("linear_v", dmp.LinearV); Put("linear_v2", dmp.LinearV2);
+            Put("angular_c", dmp.AngularC); Put("angular_v", dmp.AngularV); Put("angular_v2", dmp.AngularV2);
+            arch[^1]!["damping"] = o;
+        }
     }
     var body = new System.Text.Json.Nodes.JsonArray(bodies.Select(b =>
     {
