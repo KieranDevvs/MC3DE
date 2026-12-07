@@ -111,7 +111,7 @@ public sealed class CityMaterials
             // Card (0x7B2258) and named (0x7A1F58: water, road reflector, sign arrows) shaders keep the texture in the
             // +0x10 slot record (+0).
             if ((tag == CardTag || tag == NamedTag) && baseTex < 0 && Valid(U32(o + 0x10))) baseTex = Tex(Reb(U32(o + 0x10)));
-            if (baseTex < 0) continue;
+            if (baseTex == -1) continue;
             return tag switch
             {
                 WindowTag => new CityShader(CityShaderKind.Window, baseTex, Tex(o + 12), Rgba(o + 0x10), Vector2.One),
@@ -259,6 +259,13 @@ public sealed class CityMaterials
     private float F(int o) => BitConverter.Int32BitsToSingle((int)U32(o));
 
     /// <summary>A texture object reached from a pointer field: directly, or through a binding (+0x0C).</summary>
+    /// <summary>
+    /// A base texture bound by name to `none`: the texture library's texture of that name, which FUN_002B7038 builds
+    /// as an 8 × 8 PSMT4 image whose 16 palette entries are (255, 255, 255, 0x80): opaque white (FUN_002B66F0 maps the
+    /// name to DAT_0070E5FC, set from that lookup by FUN_002B5CF0). Tokyo material 257.
+    /// </summary>
+    public const int NoneTexture = -2;
+
     private int Tex(int field)
     {
         uint q = U32(field);
@@ -267,6 +274,9 @@ public sealed class CityMaterials
         if (U32(target) == CityTextures.Tag + _delta) return target;
         if (U32(target) == BindingTag + _delta && Valid(U32(target + 12)) && U32(Reb(U32(target + 12))) == CityTextures.Tag + _delta)
             return Reb(U32(target + 12));
+        if (U32(target) == BindingTag + _delta && Valid(U32(target + 8)) && Reb(U32(target + 8)) + 5 <= _data.Length
+            && _data.AsSpan(Reb(U32(target + 8)), 5).SequenceEqual("none\0"u8))
+            return NoneTexture;
         return -1;
     }
 

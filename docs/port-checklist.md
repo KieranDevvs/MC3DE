@@ -939,7 +939,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       `none` on templates drawn by the base renderers (programs 0–5, R-13), bindings naming `none` (the
       library maps it to its texture DAT_0070E5FC, loaded by name through vt+0x0C FUN_003B5C50 → FUN_002B9B88 →
       FUN_002B7038; no `none.tex` is on the disc, so what that object holds is not traced) and materials whose only
-      bindings are runtime slots other than the ported paint ones (`__envmap__`, `__static_envmap__` →
+      bindings are runtime slots other than the ported paint ones (`__envmap__`: a 256 × 256 render target the
+      car env-map renderer FUN_00561540 creates through the library (vt+0x14, 32-bit), registers under that name
+      (FUN_002B66A0) and redraws each frame with its own camera (FOV 100° in the garage / 140°, near 0.25, far 1000,
+      axes negated) over `fx_static_envmap_garage` / `_night` (+0x34, blend 0.374 at night or in the garage, else
+      0.15); drawing it is its own render feature (R-13 extra passes), `__static_envmap__` →
       `fx_static_envmap_{day,night}.tex`, `__logo__`, `__licenseplate__`, `__rider_skin_specular__`: FUN_003B5C50).
 
 ## Done: Hear the Game
@@ -1518,7 +1522,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] R-03 City road detail layer (tiled alpha grain) — exact
 - [x] R-04 Fly camera
 - [x] R-05 Render whole cities (all geometry from F-32), all four cities: Atlanta, Detroit, San Diego and Tokyo
-      export and render (Tokyo uses packer tags +0x488, handled by `CityTags.Delta`); water planes now textured through the named shader's +0x10 texture slot (their reflection and animation are R-09); untextured city materials: Atlanta / Detroit / San Diego 0, Tokyo 5. The Tokyo 5 are named bindings `none` (e.g. material 257): FUN_002B66F0 maps the name `none` to DAT_0070E5FC, which FUN_002B5CF0 sets from the texture library lookup of `none` (FUN_002B9B88 → FUN_002B7038 loads it by name); no `none` texture exists in ASSETS.DAT or TEXTURE.DAT, and what the failed load yields is not traced, so they keep the export's neutral untextured colour (interim)
+      export and render (Tokyo uses packer tags +0x488, handled by `CityTags.Delta`); water planes now textured through the named shader's +0x10 texture slot (their reflection and animation are R-09); untextured city materials: Atlanta / Detroit / San Diego 0, Tokyo 5. The Tokyo 5 are named bindings `none` (e.g. material 257): FUN_002B66F0 maps the name `none` to DAT_0070E5FC, which FUN_002B5CF0 sets from the texture library lookup of `none` (FUN_002B9B88 → FUN_002B7038 loads it by name); no `none` texture exists in ASSETS.DAT or TEXTURE.DAT; the load (FUN_002B7038) then builds an 8 × 8 PSMT4 image with an all-white palette (alpha 0x80), so `none` is opaque white (traced 2026-12-07, GU-12): `CityMaterials.NoneTexture`, and every Tokyo variant now exports 0 untextured materials
 - [ ] R-06 Frustum culling, LOD selection, PVS/occlusion (F-37), draw-call batching (partial: the run-time occluders
       are ported, `mc3::occlusion`: FUN_0039E818 / FUN_0039DC38 selection, up to 8 sets of up to 16 planes, and the
       sphere test FUN_0039E8E0, applied to the debris rails, the particle fog, the traffic lamps and the checkpoint

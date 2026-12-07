@@ -772,6 +772,7 @@ public sealed class ModelLoader
         int texturedMaterials = 0, untexturedMaterials = 0;
         byte[]? Decode(int obj)
         {
+            if (obj == CityMaterials.NoneTexture) return [255, 255, 255, 255];
             if (obj < 0 || !cityTextures.TryGetValue(obj, out var t)) return null;
             try { return CityTextures.DecodeRgba(data, t, pack); }
             catch (Exception ex) when (ex is InvalidDataException or InvalidOperationException or NotSupportedException) { return null; }
@@ -793,8 +794,8 @@ public sealed class ModelLoader
             string key = $"{path}#tex{obj:x}";
             if (_slotTextures.ContainsKey(key)) return key;
             if (Decode(obj) is not { } rgba) return null;
-            var t = cityTextures[obj].Tex0;
-            _slotTextures[key] = new Texture { Width = t.Width, Height = t.Height, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = rgba };
+            var (tw, th) = obj == CityMaterials.NoneTexture ? (1, 1) : (cityTextures[obj].Tex0.Width, cityTextures[obj].Tex0.Height);
+            _slotTextures[key] = new Texture { Width = tw, Height = th, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = rgba };
             return key;
         }
         string? TextureFor(int materialId)
@@ -821,8 +822,8 @@ public sealed class ModelLoader
             }
             var baseRgba = Decode(shader.BaseTexture);
             if (baseRgba is null) return null;
-            var bt = cityTextures[shader.BaseTexture].Tex0;
-            int w = bt.Width, h = bt.Height;
+            int w = 1, h = 1;
+            if (shader.BaseTexture != CityMaterials.NoneTexture) (w, h) = (cityTextures[shader.BaseTexture].Tex0.Width, cityTextures[shader.BaseTexture].Tex0.Height);
             var layer = Decode(shader.LayerTexture);
             if (layer is not null && shader.Kind == CityShaderKind.Detail)
             {
