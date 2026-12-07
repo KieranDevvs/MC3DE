@@ -894,6 +894,9 @@ struct Game {
     exhaust_layer: Option<mc3_render::DynLayerId>,
     exhaust_smoke_layer: Option<mc3_render::DynLayerId>,
     nitro_was_firing: bool,
+    /// The other local players' exhaust effects (each car's own, car +0x214) and their last frame's nitro, as
+    /// `exhaust` / `nitro_was_firing` (M-01).
+    local_exhaust: Vec<(exhaust::ExhaustFx, bool)>,
     /// The tyre surface particles (FUN_001F5E50) and their layer (the white fallback texture).
     wheel_fx: Option<wheel_fx::WheelFx>,
     wheel_fx_layer: Option<mc3_render::DynLayerId>,
@@ -1058,6 +1061,7 @@ impl Game {
             exhaust_layer: None,
             exhaust_smoke_layer: None,
             nitro_was_firing: false,
+            local_exhaust: Vec::new(),
             wheel_fx: None,
             wheel_fx_layer: None,
             debris_texture: None,
@@ -1647,6 +1651,8 @@ impl Game {
             game.local_blend = (0..game.local_chase.len()).map(|_| None).collect();
             game.local_camfx = vec![game.camfx.clone(); game.local_chase.len()];
             game.local_blend_view = vec![None; game.local_chase.len()];
+            // Their exhaust effects: the player's car and customisation, so the player's outlets and nitrous colour.
+            game.local_exhaust = game.exhaust.as_ref().map(|fx| vec![(fx.clone(), false); game.local_chase.len()]).unwrap_or_default();
             // The race reset's kind-16 prepares, held until the racers exist.
             for a in std::mem::take(&mut game.racer_actions) {
                 racer_action(&mut game.opponents, a);
@@ -2383,6 +2389,31 @@ impl Game {
             if let Some(e) = &mut fx.engine_smoke {
                 let damage = car.health.as_ref().map_or(0.0, |h| h.fraction());
                 e.update(car.pose(world), v, car.speed(world), damage, dt, &mut self.debris_rand);
+            }
+        }
+        // The other local players' cars run the same effect (FUN_002ED6C8, skipped while their own view is POV).
+        if let Some(world) = &self.world {
+            for (i, (fx, was)) in self.local_exhaust.iter_mut().enumerate() {
+                let Some(o) = self.opponents.iter().find(|o| o.local == Some(i + 1)) else { continue };
+                let car = &o.car;
+                let firing = car.nitro.as_ref().is_some_and(|n| n.active);
+                fx.firing = firing;
+                if firing != *was {
+                    fx.edge = true;
+                }
+                *was = firing;
+                let v = world.physics.bodies[car.chassis].linvel();
+                if let Some(d) = car.sound_drive() {
+                    fx.torque_ratio = d.torque_ratio;
+                    fx.flame_chance = d.backfire_chance;
+                }
+                if !self.local_chase.get(i).is_some_and(|ch| ch.pov.is_some()) {
+                    fx.update(car.pose(world), v, dt, &mut self.debris_rand);
+                }
+                if let Some(e) = &mut fx.engine_smoke {
+                    let damage = car.health.as_ref().map_or(0.0, |h| h.fraction());
+                    e.update(car.pose(world), v, car.speed(world), damage, dt, &mut self.debris_rand);
+                }
             }
         }
         for slot in 1..=self.local_controls.len() {
@@ -3641,10 +3672,12 @@ impl Game {
         // The exhaust nitro sprites, facing the camera (the view's right / up rows).
         if let (Some(fx), Some(layer)) = (&self.exhaust, self.exhaust_layer) {
             let inv = view.inverse();
-            let tris = fx.triangles(self.frame_dt, inv.x_axis.truncate(), inv.y_axis.truncate());
+            let (right, up) = (inv.x_axis.truncate(), inv.y_axis.truncate());
+            let all = || std::iter::once(fx).chain(self.local_exhaust.iter().map(|(f, _)| f));
+            let tris: Vec<_> = all().flat_map(|f| f.triangles(self.frame_dt, right, up)).collect();
             renderer.set_dynamic_triangles(device, layer, &tris);
             if let Some(smoke) = self.exhaust_smoke_layer {
-                let tris = fx.smoke_triangles(self.frame_dt, inv.x_axis.truncate(), inv.y_axis.truncate());
+                let tris: Vec<_> = all().flat_map(|f| f.smoke_triangles(self.frame_dt, right, up)).collect();
                 renderer.set_dynamic_triangles(device, smoke, &tris);
             }
         }
@@ -5073,8 +5106,8 @@ impl App {
                     .collect();
                 sound.update_opponents(&states, dt);
                 // The other local players' vehAudio, built and driven as the player's (0x50C7E0, M-01): their pad's
-                // throttle and HORN, their car's state. Their exhaust effect (the flames' vehAudio +0x16) and the
-                // ability (none with several players, 0x513BE8) are the player's alone.
+                // throttle and HORN, their car's state, their exhaust effect's flames (vehAudio +0x16). The ability
+                // (none with several players, 0x513BE8) is the player's alone.
                 let locals: Vec<(String, sound::CarSoundState)> = (1..=self.game.local_controls.len())
                     .filter_map(|slot| {
                         let controls = self.game.local_controls[slot - 1];
@@ -5082,7 +5115,7 @@ impl App {
                         let c = &mut o.car;
                         let p = c.pose(w).w_axis.truncate();
                         let (listener_distance, listener_pan) = nearest_listener(&listeners, p);
-                        Some((o.vp.clone(), sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: controls.throttle, listener_distance, listener_pan, drive: c.sound_drive(), wheels: c.sound_wheels(), in_fluid: c.in_fluid, burnout: c.arcade.as_ref().map_or(0.0, |a| a.burnout), horn: controls.horn, hydraulics: c.hydraulics.as_ref().filter(|h| h.usable).map(|h| (h.active(), h.moving, h.dir)), air_ride: c.air_ride.as_ref().filter(|a| a.usable).map(|a| (a.on || a.moving.iter().any(|&m| m), a.moving, a.dir)), impacts: std::mem::take(&mut o.impacts), backfire_fired: false, boost_fired: c.boost_fired.take(), ability: None }))
+                        Some((o.vp.clone(), sound::CarSoundState { speed: c.speed(w), body_speed: w.physics.bodies[c.chassis].linvel().length(), lateral_speed: c.lateral_speed(w), throttle: controls.throttle, listener_distance, listener_pan, drive: c.sound_drive(), wheels: c.sound_wheels(), in_fluid: c.in_fluid, burnout: c.arcade.as_ref().map_or(0.0, |a| a.burnout), horn: controls.horn, hydraulics: c.hydraulics.as_ref().filter(|h| h.usable).map(|h| (h.active(), h.moving, h.dir)), air_ride: c.air_ride.as_ref().filter(|a| a.usable).map(|a| (a.on || a.moving.iter().any(|&m| m), a.moving, a.dir)), impacts: std::mem::take(&mut o.impacts), backfire_fired: self.game.local_exhaust.get_mut(slot - 1).is_some_and(|(fx, _)| std::mem::take(&mut fx.fired)), boost_fired: c.boost_fired.take(), ability: None }))
                     })
                     .collect();
                 sound.update_locals(&locals, dt);

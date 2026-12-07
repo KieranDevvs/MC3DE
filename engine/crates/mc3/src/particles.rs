@@ -158,6 +158,7 @@ fn spread(rand: &mut GameRand, v: f32) -> f32 {
     rand.next() as f32 * (1.0 / 32768.0) * (v - -v) + -v
 }
 
+#[derive(Clone)]
 pub struct Emitter {
     pub ptx: Ptx,
     pub position: Vec3,

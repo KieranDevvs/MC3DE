@@ -27,6 +27,7 @@ pub struct Outlet {
 /// The damaged-engine smoke (FUN_002EFD98, per-car effect +0x20 = the library's `engineSmoke` instance): puffs at
 /// the `engine_smk_<k>` bone while the damage is above 7/11 of MaxDamage, 3 s on and 3.5 s off (DAT_006162C4 /
 /// DAT_006162C8).
+#[derive(Clone)]
 pub struct EngineSmoke {
     pub emitter: Emitter,
     /// The bone position in car space (model table +0x3154; effect byte +0x94 picks entry 0 / 1, taken as 0).
@@ -83,6 +84,7 @@ impl EngineSmoke {
     }
 }
 
+#[derive(Clone)]
 pub struct ExhaustFx {
     pub outlets: Vec<Outlet>,
     pub engine_smoke: Option<EngineSmoke>,
