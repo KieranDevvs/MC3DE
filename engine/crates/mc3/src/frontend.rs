@@ -195,6 +195,9 @@ pub fn options_items(pal: bool) -> Vec<Item> {
     v
 }
 
+/// The PC options screen's window sizes.
+pub const RESOLUTIONS: [(u32, u32); 6] = [(1280, 720), (1600, 900), (1920, 1080), (2560, 1440), (3200, 1800), (3840, 2160)];
+
 /// The PC options screen's number (none of the game's screens use 0xF0).
 pub const PC_OPTIONS_SCREEN: u8 = 0xF0;
 
@@ -204,6 +207,7 @@ pub const PC_OPTIONS_SCREEN: u8 = 0xF0;
 pub fn pc_options_items(s: &crate::settings::Settings) -> Vec<Item> {
     let on = |b: bool| if b { "On" } else { "Off" };
     let lines = [
+        format!("Resolution: {} x {}", s.width, s.height),
         format!("Window: {}", if s.window_mode == crate::settings::WindowMode::Borderless { "Borderless" } else { "Windowed" }),
         format!("V-Sync: {}", on(s.vsync)),
         format!("MSAA: {}", if s.msaa > 1 { "4x" } else { "Off" }),
@@ -228,17 +232,23 @@ pub fn pc_option_step(s: &mut crate::settings::Settings, line: u8, dir: i32) {
     use crate::settings::WindowMode;
     let scale = |v: f32, hi: f32| (v + 0.25 * dir as f32).clamp(0.25, hi);
     match line {
-        0 => s.window_mode = if s.window_mode == WindowMode::Borderless { WindowMode::Windowed } else { WindowMode::Borderless },
-        1 => s.vsync = !s.vsync,
-        2 => s.msaa = if s.msaa > 1 { 1 } else { 4 },
-        3 => s.fxaa = !s.fxaa,
-        4 => s.render_scale = scale(s.render_scale, 2.0),
-        5 => s.ps2_look = !s.ps2_look,
-        6 => s.draw_distance = scale(s.draw_distance, 8.0),
-        7 => s.lod_bias = scale(s.lod_bias, 8.0),
-        8 => s.hud_aspect = if s.hud_aspect == "stretch" { "4:3".into() } else { "stretch".into() },
-        9 => s.mouse_steering = !s.mouse_steering,
-        10 => s.manual_transmission = !s.manual_transmission,
+        // The window size steps through common 16:9 sizes (a size not in the list goes to the nearest above).
+        0 => {
+            let at = RESOLUTIONS.iter().position(|&(w, _)| w >= s.width).unwrap_or(RESOLUTIONS.len() - 1);
+            let at = if RESOLUTIONS[at].0 != s.width && dir < 0 { at } else { (at as i32 + dir).clamp(0, RESOLUTIONS.len() as i32 - 1) as usize };
+            (s.width, s.height) = RESOLUTIONS[at];
+        }
+        1 => s.window_mode = if s.window_mode == WindowMode::Borderless { WindowMode::Windowed } else { WindowMode::Borderless },
+        2 => s.vsync = !s.vsync,
+        3 => s.msaa = if s.msaa > 1 { 1 } else { 4 },
+        4 => s.fxaa = !s.fxaa,
+        5 => s.render_scale = scale(s.render_scale, 2.0),
+        6 => s.ps2_look = !s.ps2_look,
+        7 => s.draw_distance = scale(s.draw_distance, 8.0),
+        8 => s.lod_bias = scale(s.lod_bias, 8.0),
+        9 => s.hud_aspect = if s.hud_aspect == "stretch" { "4:3".into() } else { "stretch".into() },
+        10 => s.mouse_steering = !s.mouse_steering,
+        11 => s.manual_transmission = !s.manual_transmission,
         _ => {}
     }
 }
@@ -1604,17 +1614,27 @@ mod tests {
     fn pc_options() {
         let mut s = crate::settings::Settings::default();
         let items = pc_options_items(&s);
-        assert_eq!(items.len(), 12);
-        assert!(items[..11].iter().all(|i| i.value) && items[11].action == Action::Header);
-        pc_option_step(&mut s, 4, 1);
+        assert_eq!(items.len(), 13);
+        assert!(items[..12].iter().all(|i| i.value) && items[12].action == Action::Header);
+        pc_option_step(&mut s, 5, 1);
         assert_eq!(s.render_scale, 1.25);
         for _ in 0..10 {
-            pc_option_step(&mut s, 4, 1);
+            pc_option_step(&mut s, 5, 1);
         }
         assert_eq!(s.render_scale, 2.0);
-        pc_option_step(&mut s, 0, -1);
+        pc_option_step(&mut s, 1, -1);
         assert_eq!(s.window_mode, crate::settings::WindowMode::Borderless);
-        assert_eq!(pc_options_items(&s)[0].label, "Window: Borderless");
+        assert_eq!(pc_options_items(&s)[1].label, "Window: Borderless");
+        // 1366 is not listed: left goes to the size at or above it, right one past that.
+        (s.width, s.height) = (1366, 768);
+        pc_option_step(&mut s, 0, -1);
+        assert_eq!((s.width, s.height), (1600, 900));
+        pc_option_step(&mut s, 0, 1);
+        assert_eq!((s.width, s.height), (1920, 1080));
+        for _ in 0..9 {
+            pc_option_step(&mut s, 0, 1);
+        }
+        assert_eq!(s.width, 3840);
         assert_eq!(options_items(false).last().map(|i| i.action), Some(Action::Screen(PC_OPTIONS_SCREEN)));
     }
 

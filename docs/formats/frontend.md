@@ -1130,7 +1130,7 @@ The PS2 front end reads only the pad word. The port adds the keyboard and mouse:
     the right click and the value steps.
 - **PC options.** MenuGeneral's list ends with a port line, `PC Options` (screen 0xF0, unused by the game), opening
   a screen on MenuGameOptions' layout and movie with the `settings.json` options the game has no screen for:
-  window mode, v-sync, MSAA, FXAA, render scale, PS2 look, draw distance, car detail distance, HUD aspect, mouse
+  resolution (1280 x 720 .. 3840 x 2160, `frontend::RESOLUTIONS`), window mode, v-sync, MSAA, FXAA, render scale, PS2 look, draw distance, car detail distance, HUD aspect, mouse
   steering and manual gearbox (`frontend::pc_options_items` / `pc_option_step`, scales in 0.25 steps), then a note
   line. It shows eight rows at a time and scrolls. The values are saved on back and apply at the next start. The
   labels are English: the game's string tables have none for them, and its font has no `%`.

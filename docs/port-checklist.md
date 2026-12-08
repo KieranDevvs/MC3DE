@@ -1883,12 +1883,15 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [x] E-06 Virtual file system over exported assets; configurable game-data path (`data.rs`: `--data`, `MC3_DATA` or
       the nearest `out/engine`; scene/car/collision by short name; tune folder beside it. Plain folders, no
       package format yet: P-07)
-- [ ] E-07 Settings file (resolution, window mode, graphics, audio, controls) with in-game options (partial:
+- [x] E-07 Settings file (resolution, window mode, graphics, audio, controls) with in-game options (partial:
       `settings.json` in the user config folder (settings.rs): resolution, windowed/borderless, v-sync, backend,
       master/music/effects volume, mute, MSAA / render scale / FXAA, manual gearbox, pad scheme (a / b / c), steering
       sensitivity, and `key_bindings` (action → winit key names, replacing that action's keys from
       `pc_controls_keyboard_only.map`; unknown actions or keys are logged); written with defaults on first run.
-      Open: in-game options screen (needs R-24))
+      In-game: the game's own option screens (S-04) and the port's PC Options screen (2026-12-08, U-09: resolution,
+      window mode, v-sync, MSAA, FXAA, render scale, PS2 look, draw / car detail distance, HUD aspect, mouse steering,
+      manual gearbox; saved on back, applied at the next start). The backend, the user volume sliders and the
+      keyboard bindings stay file-only (the game's Audio Options set its own volumes))
 - [x] E-08 Logging, crash reports, panic handling (env_logger with `RUST_LOG`; panic hook logs and writes
       `mc3-crash.txt` with a backtrace beside the executable)
 - [x] E-09 Debug overlay/console (fps, stats, toggles, teleport, time/weather switch) (partial: F3 overlay with fps,
