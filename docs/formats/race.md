@@ -725,8 +725,10 @@ Ported (`mc3::cruise`, `App::cruise_offers`; live 2026-12-08: a flash in Tokyo p
 career loaded `ordered_easy04_chopsuey_race02`; with only purpose-4 races put aside the activations stop at the first
 draw, 13 s in). The one-shot run is ported (`Cruise::start_one_shot` / `tick` / `end_one_shot`, the HUD timer as
 race type 1; vt+0xF0 is 0 in the port, which has none of its points; event 0xD's countdown voice is not posted, as
-in the races). Not ported: the hookman cars (+0x1318 / +0x1330) and their chase and
-follow picks (traced below, "the hookman cars"), the
+in the races). The hookman cars load and patrol their cruise route (`cruise::hookman_cars`, `mc3::hookman`, state 0
+with behaviour 4 or the reset's behaviour 0; their preset is the mediator's flow 3 at the career order, GU-106; by
+unit test, not checked live). Not ported: their flash test, follow, race-to-start and pick states 1..6 and the class
+outcomes FUN_003E6F90 (traced below, "the hookman cars"), the
 cop check FUN_003E97A0, the markers' beacons and icons, and event 0x21.
 
 ### Career cruise: the hookman cars (traced 2026-12-08)

@@ -4,6 +4,7 @@
 
 use glam::Vec3;
 
+use crate::career::Tables;
 use crate::kb::{Kb, OpenRace, PutAside};
 use crate::race::{Checkpoint, hit};
 
@@ -275,6 +276,66 @@ impl Cruise {
     }
 }
 
+/// At most this many hookman cars load (FUN_003E83C8 tests vt+0x64, the car count +0x18, below 3).
+pub const MAX_HOOKMAN_CARS: usize = 3;
+
+/// A hookman car the cruise loads (race.md "Career cruise: the hookman cars").
+#[derive(Clone, Debug, PartialEq)]
+pub struct HookmanCar {
+    /// The race's uid and `HookmanIdx` (the triple at +0x1348).
+    pub uid: u16,
+    pub hookman: i8,
+    /// The `.rac` names of its hookman cruise race (the city's race names, +0x18, by `CruiseRaceName` +0x1C,
+    /// FUN_004C9E38) and, with flag bit 0, of its follow race (the race's linkage byte +1).
+    pub cruise: String,
+    pub follow: Option<String>,
+    /// FUN_003E8718: the hookman record's vehicle (+5, ≥ 0) and `CarConfig` name, and the upgrade
+    /// FUN_004B1FB0(vehicle, the career order, 1) · 100 (a byte, FUN_004ADD20) / 100.
+    pub vehicle: Option<String>,
+    pub config: Option<String>,
+    pub upgrade: f32,
+    /// FUN_003E8A64: the driver's mode +0x1E4 — 0 follow (flag bit 0), 1 race to the start (bit 1, with the race's
+    /// start beacon as the point), else 2.
+    pub mode: u8,
+    pub start: Option<Vec3>,
+}
+
+/// FUN_003E81F8's candidates in order: every open race, then every put-aside race of purpose 2, of the session's city
+/// `city` with a cruise race name (FUN_003E83C8). The loader keeps the first `MAX_HOOKMAN_CARS` whose races load.
+pub fn hookman_cars(t: &Tables, kb: &Kb, city: i8) -> Vec<HookmanCar> {
+    let order = kb.p.career_order;
+    let names = t.races.get(city.max(0) as usize);
+    let open = kb.open.iter();
+    let aside = kb.put_aside.iter().filter(|p| p.purpose == 2).map(|p| &p.o);
+    open.chain(aside)
+        .filter(|o| o.r.city == city && o.cruise_name != -1)
+        .filter_map(|o| {
+            let names = names?;
+            let cruise = names.get(o.cruise_name as u16 as usize)?.clone();
+            let follow = (o.flags & 1 != 0)
+                .then(|| t.linkage_of(city as usize, o.r.race as u16 as usize))
+                .flatten()
+                .and_then(|l| names.get(l[1] as usize).cloned());
+            let hook = t.hook_recs.get(city as usize).and_then(|l| l.get(o.r.hookman as u8 as usize));
+            let vehicle = hook.map(|h| h.vehicle as i8).filter(|&v| 0 <= v).map(|v| v as usize);
+            let upgrade = vehicle.and_then(|v| t.vehicle_recs.get(v)).map_or(0.0, |r| (r.co_fraction(order, true) * 100.0) as i32 as i8 as f32 / 100.0);
+            let mode = if o.flags & 1 != 0 { 0 } else if o.flags & 2 != 0 { 1 } else { 2 };
+            let start = (mode == 1).then(|| t.recs.get(city as usize).and_then(|l| l.get(o.r.race as u16 as usize)).map(|r| Vec3::from_array(r.start))).flatten();
+            Some(HookmanCar {
+                uid: o.r.uid,
+                hookman: o.r.hookman,
+                cruise,
+                follow,
+                vehicle: vehicle.and_then(|v| t.vehicles.get(v).cloned()),
+                config: hook.map(|h| h.config.clone()).filter(|c| !c.is_empty()),
+                upgrade,
+                mode,
+                start,
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -397,5 +458,43 @@ mod tests {
         assert!(c.start_one_shot(&mut kb, i, 0, false, Vec3::ZERO, Vec3::ZERO));
         assert!(!c.end_one_shot(&mut kb, true, false));
         assert_eq!((kb.open.len(), c.timed), (1, false));
+    }
+
+    #[test]
+    fn hookman_cars_are_the_citys_open_then_put_aside_races_with_a_cruise_name() {
+        use crate::career::{HookRec, RaceRec, VehicleRec};
+        let mut t = crate::career::Tables::default();
+        t.races = vec![(0..6).map(|i| format!("r{i}")).collect()];
+        t.vehicles = vec!["vp_a".into()];
+        t.vehicle_recs = vec![VehicleRec { co_start: 0, co_end: 100, ..Default::default() }];
+        t.hook_recs = vec![vec![HookRec { num_races: 3, forced: [0xFF; 4], vehicle: 0, config: "cfg".into() }]];
+        let rec = |start| RaceRec { race_type: 0, total: 2, opponents: 1, laps: 1, start, difficulty_modifier: 0.0, demand: [0; 3], cutscene_mask: 0, cars: [0xFF; 4], purpose: 0xFF };
+        t.recs = vec![vec![rec([0.0; 3]), rec([1.0, 2.0, 3.0])]];
+        t.linkage = vec![vec![[0, 5, 0]]];
+        t.linkage_index = vec![vec![(0, 0)]];
+        let mut kb = Kb::new(&t, 0, 34, 0);
+        kb.p.career_order = 50;
+        kb.open.clear();
+        kb.put_aside.clear();
+        let mut follow = race(1, 0, 0);
+        follow.cruise_name = 3;
+        follow.flags = 1;
+        follow.r.hookman = 0;
+        let mut other_city = race(2, 1, 0);
+        other_city.cruise_name = 3;
+        let no_name = race(3, 0, 0);
+        kb.open = vec![follow, other_city, no_name];
+        let mut to_start = aside(0, 1, 2, 1);
+        to_start.o.r.uid = 4;
+        to_start.o.cruise_name = 4;
+        to_start.o.flags = 2;
+        let mut purpose_3 = aside(0, 1, 3, 1);
+        purpose_3.o.cruise_name = 4;
+        kb.put_aside = vec![purpose_3, to_start];
+        let cars = hookman_cars(&t, &kb, 0);
+        assert_eq!(cars.iter().map(|c| c.uid).collect::<Vec<_>>(), vec![1, 4]);
+        assert_eq!((cars[0].cruise.as_str(), cars[0].follow.as_deref(), cars[0].mode, cars[0].start), ("r3", Some("r5"), 0, None));
+        assert_eq!((cars[0].vehicle.as_deref(), cars[0].config.as_deref(), cars[0].upgrade), (Some("vp_a"), Some("cfg"), 0.5));
+        assert_eq!((cars[1].cruise.as_str(), cars[1].follow.as_deref(), cars[1].mode, cars[1].start), ("r4", None, 1, Some(Vec3::new(1.0, 2.0, 3.0))));
     }
 }

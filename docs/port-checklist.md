@@ -918,6 +918,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-106 The career cruise's hookman cars (G-04; opened 2026-12-08): ported from the trace (race.md "Career
+      cruise: the hookman cars"): loaded from the open and purpose-2 put-aside races with a cruise race name (at
+      most 3, the follow race required with flag bit 0, exactly one opponent), with the hookman record's car,
+      config and upgrade; they patrol their cruise route as the hookman path's state 0. Not as the game: their
+      preset is the hookmen mediator FUN_003F6B88's vt+0x30 (flow 3 at the career order) scaled by the
+      constructor's 0.5 (`MEDIATOR_SCALE`); its career scale vt+0x34 FUN_003F6C10 and fail-safe are not ported;
+      the flash test, states 1..6 and FUN_003E6F90's outcomes (texts at 0x660C68) are open. Not checked live
+      (the ctest profile's career starts at its first race, not the cruise).
 - [ ] GU-105 The R* logos' interims (G-05; opened 2026-12-08): ported from the trace (race.md "R* logos"): placed
       in career when the city word's bit is clear, spinning, collected on activation with the splash and sound. Not
       as the game: a logo collects once per load (the game's vt+0x74 would run again if a logo put back to sleep
@@ -2603,7 +2611,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       GU-95; the career loading screen is ported, frontend.md "Loading screens"), the cruise's hookman
       cars (the `find_hook` class's offers, headlight pick, race activations with their announcements and the
       one-shot races' timed run with its miss and HUD timer are ported, race.md "Career cruise"; live, the one-shot
-      run by unit test only), the city menu (1) and garage (7) states (U-03 / C-01); the save is written back at
+      run by unit test only; the hookman cars load and patrol their cruise routes, their flash, follow,
+      race-to-start and pick states and the class outcomes FUN_003E6F90 are open, GU-106), the city menu (1) and garage (7) states (U-03 / C-01); the save is written back at
       the race-end save point with the career's changed flag (pc-save.md, `a_won_career_survives_the_save`); the
       race-end statistics FUN_003DDC70 and the trip meter are ported in every mode, race.md "Race-end statistics"; the
       score object root +0x1C is the race's mediator, whose vt+0x38 by the result goes to `RetryScore`,
