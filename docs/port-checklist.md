@@ -2467,8 +2467,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `frontend::CustomOptions`, its time / weather applied, cross loads the race; open: applying its traffic /
       pedestrian / opponent options; MenuCustomRaceType (0x1B) ported for regular races, `frontend::RaceTypeOptions`,
       its lap override applied, and its battle options (`frontend::BattleOptions`); open: Last Man Out and the
-      battle options in the race; MenuCareer (0x1C) ported, `CareerMenu`, its garage-dependent items waiting for the
-      save store (S-01) and its follow-on screens (dealership, garage, nickname, stats) not ported; the help box is ported, `frontend::HelpBox`; the arcade car select is ported, `frontend::CarLists`,
+      battle options in the race; MenuCareer (0x1C) ported, `CareerMenu`, its garage from the profile's save (S-01) and its follow-on screens (dealership, garage, nickname, stats) not ported; the help box is ported, `frontend::HelpBox`; the arcade car select is ported, `frontend::CarLists`,
       over the showroom: garage slots need the save game, S-01)
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
 - [x] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
@@ -2531,6 +2530,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 ## 15. Saves and options (`S`)
 
 - [ ] S-01 Save format for career/garage/options (new PC format, versioned) (the autocross personal best, 0 until a profile store exists, GU-67)
+      (started 2026-12-08: `saves/<profile>.json` in the per-user folder, version 1, docs/formats/pc-save.md,
+      `save.rs`: profile name, garage slots (car, profile name), current slot, money and the career stream's typed
+      fields; `--profile NAME` loads it (or writes a new one) and MenuCareer / the arcade car select read its
+      garage; open: the slots' configuration records, options, writing from the game's save points)
       (from G-12: `rimbuk` / `kubmir` step the profile's money +0xAC0, `Cheat::Money`)
 - [ ] S-02 Optional import of a PS2 memory-card save (`.ps2`/`.max`/`.psu`) into the PC format
 - [ ] S-03 Autosave and multiple slots

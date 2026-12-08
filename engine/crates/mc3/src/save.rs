@@ -1,0 +1,182 @@
+//! The engine's save files (S-01, docs/formats/pc-save.md): one JSON file per profile in the per-user folder's
+//! `saves` (beside `settings.json`), versioned. A save holds what the PS2's career file (savegame.md: the options
+//! structure + the `XJ97` career stream) keeps that the engine runs so far: the profile name (options +0x2E8), the
+//! garage's car slots (options +0x568, 30 × 0x104 configuration records, with their count DAT_006E08FC and the
+//! current slot DAT_006E08FD), the money (career +0xAC0, `Money`) and, once the career runs in the engine, its
+//! stream as the typed fields `CareerRoot::save` writes (FUN_004BFB10's order).
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
+
+use crate::garage::{Garage, Slot};
+use crate::taskmgr::{Field, Fields};
+
+/// The format version; a file with a newer one is refused.
+pub const VERSION: u32 = 1;
+
+/// One garage slot: the car (`vehicle.lst` name, the record's +0xDF) and its profile name (+0xF5).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedSlot {
+    pub car: String,
+    pub name: String,
+}
+
+/// A career field as stored (the stream's typed values).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "t", content = "v")]
+pub enum SavedField {
+    Int(i32),
+    Bool(bool),
+    Str(String),
+    Float(f32),
+    Bytes(Vec<u8>),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Save {
+    pub version: u32,
+    pub profile: String,
+    pub garage: Vec<SavedSlot>,
+    pub current: u8,
+    pub money: i32,
+    /// The career stream (label, value) in write order; empty until the career runs in the engine.
+    #[serde(default)]
+    pub career: Vec<(String, SavedField)>,
+}
+
+impl Save {
+    pub fn new(profile: &str) -> Save {
+        Save { version: VERSION, profile: profile.to_string(), garage: Vec::new(), current: 0, money: 0, career: Vec::new() }
+    }
+
+    /// The per-user saves folder: `saves` beside the settings file (`MC3_SAVES` overrides it).
+    pub fn dir() -> Option<PathBuf> {
+        if let Ok(p) = std::env::var("MC3_SAVES") {
+            if !p.is_empty() {
+                return Some(PathBuf::from(p));
+            }
+        }
+        Some(crate::settings::Settings::path()?.parent()?.join("saves"))
+    }
+
+    /// The file of a profile: its name with characters a file name cannot hold replaced by `_`.
+    pub fn file(dir: &Path, profile: &str) -> PathBuf {
+        let safe: String = profile.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' || c == ' ' { c } else { '_' }).collect();
+        dir.join(format!("{safe}.json"))
+    }
+
+    pub fn parse(text: &str) -> Result<Save> {
+        let s: Save = serde_json::from_str(text).context("save file")?;
+        if s.version > VERSION {
+            bail!("save version {} is newer than this engine's {VERSION}", s.version);
+        }
+        Ok(s)
+    }
+
+    pub fn load(path: &Path) -> Result<Save> {
+        let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        Save::parse(&text)
+    }
+
+    /// Written to a temporary file and renamed over the old one, so a failed write keeps the previous save.
+    pub fn store(&self, path: &Path) -> Result<()> {
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_string_pretty(self)?)?;
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    /// The garage as the engine models it (`garage::Garage`), the slot count capped at 30 (FUN_0032EE98's limit).
+    pub fn garage(&self) -> Garage {
+        let slots: Vec<Slot> = self.garage.iter().take(crate::garage::GARAGE_SLOTS).map(|s| Slot { car: s.car.clone(), name: s.name.clone() }).collect();
+        let current = if slots.is_empty() { 0 } else { self.current.min(slots.len() as u8 - 1) };
+        Garage { slots, current }
+    }
+
+    /// For the garage screens that change the slots (C-02 dealership / rename / delete, not wired yet).
+    #[allow(dead_code)]
+    pub fn set_garage(&mut self, g: &Garage) {
+        self.garage = g.slots.iter().map(|s| SavedSlot { car: s.car.clone(), name: s.name.clone() }).collect();
+        self.current = g.current;
+    }
+
+    /// For the career once it runs in the engine.
+    #[allow(dead_code)]
+    pub fn set_career(&mut self, f: &Fields) {
+        self.career = f
+            .items
+            .iter()
+            .map(|(k, v)| {
+                let v = match v {
+                    Field::Int(i) => SavedField::Int(*i),
+                    Field::Bool(b) => SavedField::Bool(*b),
+                    Field::Str(s) => SavedField::Str(s.clone()),
+                    Field::Float(x) => SavedField::Float(*x),
+                    Field::Bytes(b) => SavedField::Bytes(b.clone()),
+                };
+                (k.clone(), v)
+            })
+            .collect();
+    }
+
+    /// The career stream for `CareerRoot::load_save`; None when the save has none.
+    #[allow(dead_code)]
+    pub fn career(&self) -> Option<Fields> {
+        if self.career.is_empty() {
+            return None;
+        }
+        let mut f = Fields::default();
+        for (k, v) in &self.career {
+            f.put(
+                k,
+                match v {
+                    SavedField::Int(i) => Field::Int(*i),
+                    SavedField::Bool(b) => Field::Bool(*b),
+                    SavedField::Str(s) => Field::Str(s.clone()),
+                    SavedField::Float(x) => Field::Float(*x),
+                    SavedField::Bytes(b) => Field::Bytes(b.clone()),
+                },
+            );
+        }
+        Some(f)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip() {
+        let mut s = Save::new("Kid");
+        s.money = 1500;
+        s.set_garage(&Garage { slots: vec![Slot { car: "vp_350z_04".into(), name: "Mine".into() }, Slot { car: "vp_srt4_04".into(), name: "Two".into() }], current: 1 });
+        let mut f = Fields::default();
+        f.put("Money", Field::Int(1500));
+        f.put("CarConfig", Field::Str("x".into()));
+        s.set_career(&f);
+        let text = serde_json::to_string(&s).unwrap();
+        let back = Save::parse(&text).unwrap();
+        assert_eq!(back, s);
+        assert_eq!(back.garage().current, 1);
+        assert_eq!(back.career().unwrap().items, f.items);
+        let newer = text.replace("\"version\":1", "\"version\":2");
+        assert!(Save::parse(&newer).is_err());
+        assert_eq!(Save::file(Path::new("d"), "a/b:c"), Path::new("d").join("a_b_c.json"));
+    }
+
+    #[test]
+    fn store_and_load() {
+        let dir = std::env::temp_dir().join(format!("mc3save{}", std::process::id()));
+        let path = Save::file(&dir, "P1");
+        let s = Save::new("P1");
+        s.store(&path).unwrap();
+        assert_eq!(Save::load(&path).unwrap(), s);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

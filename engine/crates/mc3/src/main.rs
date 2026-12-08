@@ -71,6 +71,7 @@ mod taskmgr;
 mod career_root;
 #[allow(dead_code)]
 mod garage;
+mod save;
 #[allow(dead_code)]
 mod mediator;
 mod strings;
@@ -180,6 +181,9 @@ struct Args {
     /// times, `--menu-select N` moves the selection down N times first.
     main_menu: bool,
     menu_select: u32,
+    /// `--profile NAME`: the save of profile NAME (S-01, `saves/<NAME>.json` in the per-user folder; created empty
+    /// when missing).
+    profile: Option<String>,
     /// `--career` / `--tokyo` (with --shot): MenuCareer (screen 0x1C on `bg_career.swf`) for the career or Tokyo.
     career: Option<bool>,
     /// `--arcade` (with --shot): the arcade set-up screen (MenuArcade on `bg_arcade.swf`); `--arcade-steps a,b,…`
@@ -248,6 +252,7 @@ fn parse_args() -> Result<Args> {
         main_menu: false,
         menu_select: 0,
         career: None,
+        profile: None,
         arcade: false,
         arcade_steps: Vec::new(),
         flash_globals: Vec::new(),
@@ -299,6 +304,7 @@ fn parse_args() -> Result<Args> {
             "--pause" => out.pause = true,
             "--main-menu" => out.main_menu = true,
             "--career" => out.career = Some(false),
+            "--profile" => out.profile = Some(value()?),
             "--tokyo" => out.career = Some(true),
             "--arcade" => out.arcade = true,
             "--arcade-steps" => out.arcade_steps = value()?.split(',').map(|v| match v {
@@ -881,6 +887,8 @@ struct Game {
     /// A frenzy race's state (type 18, `frenzy`).
     /// The career's name tables, unlocker and profile (a fresh one: the port keeps no career save yet).
     career: Option<(career::Tables, career::Unlocker, career::Profile)>,
+    /// The profile's save (S-01, `--profile NAME`): its garage feeds the front end.
+    save: Option<save::Save>,
     /// The statistics recorder DAT_00619DF8 (offline single-player).
     stats: stats::Stats,
     frenzy: Option<frenzy::Frenzy>,
@@ -1114,6 +1122,7 @@ impl Game {
             race_trains: Vec::new(),
             trigger_prev: Vec::new(),
             career: None,
+            save: args.profile.as_deref().and_then(load_profile),
             stats: stats::Stats::new(),
             frenzy: None,
             autocross: None,
@@ -5195,6 +5204,24 @@ struct Arcade {
     car_unlocked: Vec<bool>,
 }
 
+/// `--profile NAME`'s save: loaded from the saves folder, or a new one written there (as the settings file is).
+fn load_profile(name: &str) -> Option<save::Save> {
+    let Some(dir) = save::Save::dir() else {
+        log::warn!("profile {name}: no per-user folder");
+        return None;
+    };
+    let path = save::Save::file(&dir, name);
+    if path.is_file() {
+        return save::Save::load(&path).map_err(|e| log::warn!("profile {name}: {e:#}")).ok();
+    }
+    let s = save::Save::new(name);
+    if let Err(e) = s.store(&path) {
+        log::warn!("profile {name}: {e:#}");
+    }
+    log::info!("profile {name}: new save {}", path.display());
+    Some(s)
+}
+
 /// MenuCareer (front-end screen 0x1C, frontend.md "Career menu") on `bg_career.swf`. The engine loads no save
 /// (S-01): the garage is empty and the career is new, so its items are `BuyACar` and `KB_EnterNickname` unless the
 /// profile's rules say otherwise.
@@ -5209,6 +5236,10 @@ impl CareerMenu {
     fn open(args: &Args, game: &Game, tokyo: bool) -> Result<CareerMenu> {
         let tune = std::path::PathBuf::from(game.tune_dir.as_deref().context("no tune folder")?);
         let mut ctx = frontend::CareerMenuContext { tokyo, ..Default::default() };
+        if let Some(g) = game.save.as_ref().map(|s| s.garage()) {
+            ctx.garage_cars = g.slots.len();
+            ctx.car_name = g.slots.get(g.current as usize).map(|s| s.name.clone()).unwrap_or_default();
+        }
         if let Some((t, u, p)) = &game.career {
             ctx.career_started = t.task_retired(p, "CareerStart", "CareerStart");
             ctx.tokyo_started = t.task_retired(p, "Movie", "TokyoNavIntro");
@@ -5302,11 +5333,18 @@ impl Arcade {
             ),
             None => (Vec::new(), Vec::new(), Vec::new()),
         };
-        // The engine has no garage slots (no save game, S-01): the command line's car stands for the player's,
-        // as its showroom car; without one the first unlocked showroom car.
+        // The profile's garage (S-01): player 1 starts on its current slot (DAT_006F2CF0 0, F2 the slot). Without
+        // one the command line's car stands for the player's as its showroom car, else the first unlocked one.
+        let g = game.save.as_ref().map(|s| s.garage()).unwrap_or_default();
         let current = args.car.as_deref().map(sound::vp_name).and_then(|vp| vehicles.iter().position(|v| v.eq_ignore_ascii_case(&vp)));
         let first = order.iter().copied().find(|&v| car_unlocked.get(v).copied().unwrap_or(false));
-        let cars = current.or(first).map(frontend::CarChoice::Showroom).into_iter().collect();
+        let cars = if g.slots.is_empty() {
+            current.or(first).map(frontend::CarChoice::Showroom).into_iter().collect()
+        } else {
+            vec![frontend::CarChoice::Garage(g.current as usize)]
+        };
+        let garage: Vec<String> = g.slots.iter().map(|s| s.car.clone()).collect();
+        let garage_names: Vec<String> = g.slots.iter().map(|s| s.name.clone()).collect();
         let mut a = Arcade {
             screen,
             setup,
@@ -5316,8 +5354,8 @@ impl Arcade {
             battle: frontend::BattleOptions::defaults(0),
             flag_transfer_off: false,
             cars,
-            garage: Vec::new(),
-            garage_names: Vec::new(),
+            garage,
+            garage_names,
             vehicles,
             order,
             car_unlocked,
@@ -5435,11 +5473,13 @@ impl Arcade {
         self.rebuild();
     }
 
-    /// Player 1's car model for the race (FUN_0033E298 copies the chosen record into the set-up): a showroom car's
-    /// `<vp>.glb` beside the scene.
+    /// Player 1's car model for the race (FUN_0033E298 copies the chosen record into the set-up): the showroom car's
+    /// or garage slot's `<vp>.glb` beside the scene (a slot's own configuration is not applied yet).
     fn car_path(&self, scene: &str) -> Option<String> {
-        let frontend::CarChoice::Showroom(v) = *self.cars.first()? else { return None };
-        let vp = self.vehicles.get(v)?;
+        let vp = match *self.cars.first()? {
+            frontend::CarChoice::Showroom(v) => self.vehicles.get(v)?,
+            frontend::CarChoice::Garage(i) => self.garage.get(i)?,
+        };
         let dir = std::path::Path::new(scene).parent()?;
         Some(data::resolve_glb(Some(dir), vp)).filter(|p| std::path::Path::new(p).is_file())
     }

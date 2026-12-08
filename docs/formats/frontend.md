@@ -182,8 +182,9 @@ Ported (`frontend::ArcadeSetup`, 2026-12-08): the set-up from the command line's
 activation checks, the city / type / race steps and the walk over the cities' `.loc` lists with the profile's
 unlocks, the items over `bg_arcade.swf` (the city a value item only with more than one city unlocked,
 FUN_00380AC0(this, 0)); cross goes on to MenuCustom; the car select (`frontend::CarLists`,
-2026-12-08) over the showroom with the profile's unlocks (the engine has no garage slots without a save game, S-01:
-the command line's car stands for player 1's as a showroom car, else the first unlocked one), the chosen car's
+2026-12-08) over the profile save's garage slots (pc-save.md; player 1 starts on the current slot) and the showroom with
+the profile's unlocks (without garage slots the command line's car stands for player 1's as a showroom car, else
+the first unlocked one), the chosen car's
 model loaded for the race; the help box (`frontend::HelpBox`, below). `mc3 <scene> --arcade [--arcade-steps 1,2] --shot x.png` renders it.
 
 ## Career menu
@@ -219,7 +220,8 @@ deactivation FUN_00349060 (hides the help box), items FUN_003499C8, update FUN_0
 
 Ported (`frontend::career_items`, `CareerMenu`, 2026-12-08; `--career` / `--tokyo` with --shot): the items from the
 profile's rules and tasks, the city step, triangle back to the main menu, Continue starting the engine's session.
-The engine loads no save (S-01): the garage is empty, so the list is `BuyACar`, `KB_EnterNickname`. Open: the
+The garage comes from the profile's save (`--profile`, pc-save.md); without one it is empty and the list is
+`BuyACar`, `KB_EnterNickname`. Open: the
 dealership / garage / nickname / stats screens, the career start paths, the cop-car help box.
 
 ## Help box
