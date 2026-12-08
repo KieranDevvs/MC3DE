@@ -5145,6 +5145,10 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     if args.pause {
         let mut paused = Paused::new(&game, args.settings.lang()).context("--pause needs the tune folder")?;
         let race_state = game.race.as_ref().map_or(0, |(_, c)| c.state as i32);
+        // --options: the pause's Options screen (MenuGeneral in a race).
+        if args.options {
+            paused.open_race_options(&game, args.settings.lang());
+        }
         // --confirm: Go to Menus' message box (FUN_0033B580, choice 0x16) over the list.
         if args.confirm {
             if let (Some(i), Some(tune)) = (paused.menu.items.iter().position(|it| it.action == pause::Action::Menus), game.tune_dir.as_deref()) {
@@ -6771,8 +6775,24 @@ impl App {
         if pressed & 0x4000 != 0 {
             p.menu.down();
         }
+        if pressed & 0x10 != 0
+            && let Some((menu, heading)) = p.back.pop()
+        {
+            p.menu = menu;
+            p.heading = heading;
+            return;
+        }
         if pressed & 0x40 != 0 {
             self.pause_select();
+        }
+    }
+
+    /// The pause's Options (FUN_00339D58(7)): MenuGeneral over the pause list, laid out by the ingame
+    /// `pausemenulist.ui` and `menugeneral.ui`, with its in-race items and the heading `OptionsScreen`.
+    fn open_race_options(&mut self) {
+        let lang = self.args.settings.lang();
+        if let Some(p) = &mut self.pause {
+            p.open_race_options(&self.game, lang);
         }
     }
 
@@ -6835,6 +6855,13 @@ impl App {
                 }
                 Err(e) => log::warn!("pause: next race: {e:#}"),
             },
+            Some(pause::Action::Options) => self.open_race_options(),
+            // FUN_0033B480(0x24): the tuning line's MenuConfirm (race flag +0x0D is set while racing).
+            Some(pause::Action::TuneVehicle) => {
+                if let (Some(tune), Some(p)) = (self.game.tune_dir.clone(), &mut self.pause) {
+                    p.open_confirm(std::path::Path::new(&tune), self.args.settings.lang(), pause::Action::TuneVehicle, "PM_NoReplayUntilRestart");
+                }
+            }
             // FUN_0033B480(0x16): MenuConfirm with FUN_0033B580's question for 0x16.
             Some(pause::Action::Menus) => {
                 let (race_type, race_state) = self.game.race.as_ref().map_or((0, 0), |(_, c)| (c.race_type, c.state as i32));
@@ -6888,8 +6915,9 @@ impl App {
         self.menu_prev_mouse = buttons;
         let moved = cursor != self.menu_cursor_at;
         self.menu_cursor_at = cursor;
-        // On the pause list only the left click (cross) and hover are used; a message box also takes triangle.
-        let boxed = self.pause.as_ref().is_some_and(|p| p.confirm.is_some());
+        // On the pause list only the left click (cross) and hover are used; a message box or a screen over the list
+        // (Options) also takes triangle.
+        let boxed = self.pause.as_ref().is_some_and(|p| p.confirm.is_some() || !p.back.is_empty());
         let list = self.pause.as_mut().map(|p| match &mut p.confirm {
             Some(c) => &mut c.menu,
             None => &mut p.menu,
@@ -6931,7 +6959,7 @@ impl Paused {
                 p
             });
         let heading = game.strings.get(if race_over { "RaceOverScreen" } else { "PauseScreen" }).to_string();
-        Some(Paused { menu, heading, player, textures: std::collections::HashMap::new(), front_end: false, option_screen: 0, help: None, confirm: None })
+        Some(Paused { menu, heading, player, textures: std::collections::HashMap::new(), front_end: false, option_screen: 0, help: None, confirm: None, back: Vec::new() })
     }
 
     /// The main menu (MenuModeSelect, front-end screen 0x14, frontend.md "Main menu"): its items (FUN_00353FC0) in
@@ -7107,10 +7135,26 @@ impl Paused {
                 }
                 p
             });
-        Paused { menu, heading: String::new(), player, textures: std::collections::HashMap::new(), front_end: true, option_screen, help: None, confirm: None }
+        Paused { menu, heading: String::new(), player, textures: std::collections::HashMap::new(), front_end: true, option_screen, help: None, confirm: None, back: Vec::new() }
     }
 
     /// One menu step: the clock, then the movie with the game's `_global` values.
+    /// The pause's Options (FUN_00339D58(7)) in a race: MenuGeneral over the pause list (kept for back), laid out by
+    /// the ingame `pausemenulist.ui` and `menugeneral.ui`, with its in-race items and the heading `OptionsScreen`.
+    fn open_race_options(&mut self, game: &Game, lang: &'static str) {
+        let Some(tune) = game.tune_dir.as_deref() else { return };
+        let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(std::path::Path::new(tune), true, lang, name)).map_err(|e| log::warn!("options: {e:#}")).unwrap_or_default();
+        let style = pause::Style::from_tunes(&load("pausemenulist.ui"), &load("menugeneral.ui"));
+        let (racing, over) = game.race.as_ref().map_or((false, false), |(p, c)| (c.state == 4, p.racer.finished.is_some()));
+        let hydraulics = game.car.as_ref().and_then(|c| c.hydraulics.as_ref()).is_some_and(|h| h.on);
+        let mut menu = pause::PauseMenu::new(style, frontend::race_options_items(racing && !over, !hydraulics));
+        menu.select_first();
+        let under = std::mem::replace(&mut self.menu, menu);
+        let under_heading = std::mem::replace(&mut self.heading, game.strings.get("OptionsScreen").to_string());
+        self.back.push((under, under_heading));
+        log::info!("pause: options {:?}", self.menu.items.iter().map(|i| i.label.to_string()).collect::<Vec<_>>());
+    }
+
     /// MenuConfirm's activation (FUN_0034AAF0 → FUN_0033B580): the message box opens with `question`.
     fn open_confirm(&mut self, tune: &std::path::Path, lang: &'static str, action: pause::Action, question: &'static str) {
         self.open_confirm_with(tune, lang, action, question, 0, frontend::confirm_items());
@@ -7439,6 +7483,9 @@ struct Paused {
     help: Option<(frontend::HelpBox, Option<String>)>,
     /// MenuConfirm's message box over the screen (screen 6), with the action that asked.
     confirm: Option<Confirm>,
+    /// The screens under this one in a race (the pause list under MenuGeneral): each list and heading, restored by
+    /// back (MenuSimple's triangle, FUN_003802C0 → FUN_0033A270(0)).
+    back: Vec<(pause::PauseMenu, String)>,
 }
 
 /// MenuConfirm (screen 6): the front end's message box with its question and Yes / No list (`frontend::ConfirmLook`).

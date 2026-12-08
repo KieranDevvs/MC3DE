@@ -52,6 +52,7 @@ pub fn confirm_prompt(action: Action) -> Option<&'static str> {
         Action::OverwriteSave(_) => Some("PM_Overwrite"),
         Action::RaceEditor => Some("PM_AreYouSureExitToEditor"),
         Action::Garage => Some("PM_AreYouSureExitToGarage"),
+        Action::TuneVehicle => Some("PM_NoReplayUntilRestart"),
         _ => None,
     }
 }
@@ -175,8 +176,7 @@ pub const OPTIONS_OPTION_SCREEN: i32 = 1;
 /// FUN_003506F8's items in the front end (pause state 7; each a link to a screen through FUN_00339D58):
 /// `CM_Controller_Config` 0x0C, `CM_GameOptions` 0x41, `CM_Hud_Options` 8, `CM_AudioOptions` 9,
 /// `CM_Camera_Options` 0x3C, `CM_Cheat_Codes` 0x32, `CM_LanguageSelect` 0x3B with the PAL byte DAT_0061C4A4, and
-/// `CM_Credits` 0x42. (In a race the controller entry needs the player's pad and a `CM_TuningOptions` 0x3A entry can
-/// lead, and the last three are front-end only.)
+/// `CM_Credits` 0x42. (In a race the items are [`race_options_items`].)
 pub fn options_items(pal: bool) -> Vec<Item> {
     let mut v = Vec::new();
     let mut push = |label: &'static str, screen| v.push(Item { label: label.into(), action: Action::Screen(screen), value: false });
@@ -190,6 +190,27 @@ pub fn options_items(pal: bool) -> Vec<Item> {
         push("CM_LanguageSelect", 0x3B);
     }
     push("CM_Credits", 0x42);
+    v
+}
+
+/// FUN_003506F8's items in a race (app state ≠ 7), under the heading `OptionsScreen` (FUN_003504B0 → FUN_00346FD8):
+/// - `CM_TuningOptions` while racing: the app state is not 3, the race state is 4, the session's +0x4C is 1 (app
+///   state 6 sets it on every reload), DAT_006F2CF0 is 0 and the race is not over (front end +0xE9);
+/// - `CM_Controller_Config` 0x0C unless the player's car has its hydraulics on (car +0x18C +0x10);
+/// - `CM_GameOptions` 0x41, `CM_Hud_Options` 8, `CM_AudioOptions` 9, `CM_Camera_Options` 0x3C.
+pub fn race_options_items(tuning: bool, controller: bool) -> Vec<Item> {
+    let mut v = Vec::new();
+    if tuning {
+        v.push(Item { label: "CM_TuningOptions".into(), action: Action::TuneVehicle, value: false });
+    }
+    let mut push = |label: &'static str, screen| v.push(Item { label: label.into(), action: Action::Screen(screen), value: false });
+    if controller {
+        push("CM_Controller_Config", 0x0C);
+    }
+    push("CM_GameOptions", 0x41);
+    push("CM_Hud_Options", 8);
+    push("CM_AudioOptions", 9);
+    push("CM_Camera_Options", 0x3C);
     v
 }
 
@@ -1442,6 +1463,13 @@ mod tests {
         let mut o = RaceTypeOptions { lap: 5, last_man_out: false };
         o.change(Action::RaceLaps, 1, 21);
         assert_eq!(o.lap, 0);
+    }
+
+    #[test]
+    fn race_options_follow_the_race() {
+        let l = |t, c| race_options_items(t, c).iter().map(|i| i.label.to_string()).collect::<Vec<_>>();
+        assert_eq!(l(true, true), ["CM_TuningOptions", "CM_Controller_Config", "CM_GameOptions", "CM_Hud_Options", "CM_AudioOptions", "CM_Camera_Options"]);
+        assert_eq!(l(false, false), ["CM_GameOptions", "CM_Hud_Options", "CM_AudioOptions", "CM_Camera_Options"]);
     }
 
     #[test]

@@ -2648,7 +2648,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (partial 2026-12-08: the options screen MenuGeneral (screen 7) is ported from the main menu (U-03); its
       `CM_AudioOptions` link opens MenuAudio (screen 9, `Paused::audio_options`): the SFX / Music / Voice / Player
       Vehicle volumes (tenths, wrapping 0..10, FUN_00384278 etc.) and the sound mode (GU-89), kept in the settings
-      file (`game_volumes`, `sound_mode`, saved on triangle) and used as the sounds' category multipliers the next
+      file (`game_volumes`, `sound_mode`, saved on triangle). In a race the pause's Options opens MenuGeneral with its
+      in-race items (`frontend::race_options_items`: the tuning line while racing, the controller line unless the
+      hydraulics are on; back to the pause list; frontend.md "Pause"); its sub-screens in a race are not ported. and used as the sounds' category multipliers the next
       time sounds are set up (the race's `GameAudio`); speech now takes the Voice option. In a race the screen's
       leading music channel line (FUN_00384338) is not ported (the in-race options are not). `CM_Hud_Options` opens
       MenuHud (screen 8, `Paused::hud_options`): the 3D arrow (`hud_arrow`, applied at the next game load), the

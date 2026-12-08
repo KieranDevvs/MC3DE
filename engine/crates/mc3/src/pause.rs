@@ -34,6 +34,9 @@ pub enum Action {
     LookForRacers,
     /// FUN_00339D58(7), the options screen.
     Options,
+    /// MenuGeneral's in-race `CM_TuningOptions` (FUN_003506F8): MenuConfirm 0x24 (`PM_NoReplayUntilRestart`) while
+    /// race flag +0x0D is set, then screen 0x3A (`menuigtune.ui`); with the flag clear screen 0x3A directly.
+    TuneVehicle,
     /// FUN_00339D58(0x0B).
     ChangeVehicle,
     /// FUN_0033B480(0x0C).

@@ -982,6 +982,20 @@ Restart / Next Race. It sets every value above. `MyMoney` is a new profile's mon
   loads through app state 6 (FUN_001A6050), which sets DAT_00619B00 = 4, so the front end enters at 0, the main
   menu (FUN_00344CD8). Ported (`frontend::menus_prompt`, `App::go_to_menus`; `mc3 <scene> --race <r> --pause
   --confirm --shot x.png`). Yes leaves the race frozen behind the title's main menu and starts the audio afresh.
+- Options in a race: FUN_00339D58(7) puts MenuGeneral over the pause, laid out by the ingame `pausemenulist.ui` and
+  `menugeneral.ui`. Its activation (FUN_003504B0) heads it `OptionsScreen` (FUN_00346FD8, `sectionName`) when the
+  front-end movie is absent. Its items (FUN_003506F8, app state ≠ 7):
+  - `CM_TuningOptions` while racing: the app state is not 3, the race state (DAT_00619DB8 +4) is 4, the session's
+    +0x4C (FUN_004B7138) is 1, DAT_006F2CF0 is 0 and the race is not over (+0xE9). With race flag +0x0D set (it
+    always is while racing) it asks MenuConfirm 0x24 `PM_NoReplayUntilRestart` (DAT_00654F60), and yes switches to
+    screen 0x3A (FUN_00339228; `menuigtune.ui`); with the flag clear it switches to 0x3A directly (DAT_00654F58).
+  - `CM_Controller_Config` (0x0C), unless the player's car has its hydraulics on (player → +0x14 → +4 → +0x18C
+    +0x10).
+  - `CM_GameOptions` 0x41, `CM_Hud_Options` 8, `CM_AudioOptions` 9, `CM_Camera_Options` 0x3C.
+  - No cheats, language or credits.
+  Back (MenuSimple's triangle) returns to the pause list. Ported (`frontend::race_options_items`,
+  `Paused::open_race_options`, `--pause --options`): the list, back and the tuning confirm. Not ported: the
+  sub-screens in a race and screen 0x3A.
 - The box in a race: the front end is built again on `tune/ui/ingame` (FUN_00344B98 from 0x1AA058), and no
   background switch runs there, so no FeView record applies. The ingame `reset_confirmation.ui` puts the description
   at 80, 152 (388 × 120, scale 0.69 × 0.71) and the list at 60, 227 (rows 30, zoom 0.81, column 418, OffsetY −11).
