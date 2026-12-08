@@ -920,18 +920,21 @@ public sealed class ModelLoader
             foreach (var (mesh, pass) in meshes) AddPart(mesh, Matrix4x4.CreateTranslation(centre), pass);
         }
 
-        // Placed instanced buildings: records { tag 0x7A00B8, +0x08 radius, +0x10 3x3 rotation (rows), +0x34
-        // translation, +0x40 world centre, +0x5C -> definition } whose definition holds a 0x7A0090 object
-        // { tag, local centre, radius, +0x14.. LOD meshes, +0x48 name }, normally at definition + 0x28.
+        // Placed instanced buildings: 0x60-byte records (FUN_002571D0) whose tag 0x7A00B8 is the run-time vtable at
+        // record +0x10, so relative to the tag: -4 (record +0x0C) -> definition (the draw FUN_00256E30 passes it to
+        // FUN_00256FB8), +0x08 radius, +0x10 3x3 rotation (rows) and +0x34 translation (the 4x3 matrix at record
+        // +0x20), +0x40 world centre (vt+0x10 returns record +0x50). Tag +0x5C is the next record's definition. The
+        // definition is an instance object whose vtable (0x7A0090 tag) sits at +0x28 (FUN_0024C138), followed by
+        // { local centre, radius, +0x14.. mesh slots, +0x48 name }; in all four cities every placement resolves so and
+        // the definition's local centre through the matrix lands on the record's world centre.
         int placements = 0;
-        for (int o = 0x80; o + 0x60 <= data.Length; o += 8)
+        for (int o = 0x88; o + 0x60 <= data.Length; o += 8)
         {
             if (BitConverter.ToUInt32(data, o) != CityPlacementTag + tagDelta) continue;
-            uint defPtr = BitConverter.ToUInt32(data, o + 0x5C);
-            if (defPtr < baseAddr + 0x80 || defPtr - baseAddr + 0x80 >= (uint)data.Length) continue;
-            int def = Reb(defPtr), obj = -1;
-            for (int k = 0; k <= 0x60 && def + k + 0x40 <= data.Length; k += 8)
-                if (BitConverter.ToUInt32(data, def + k) == CityInstanceDefTag + tagDelta) { obj = def + k; break; }
+            uint defPtr = BitConverter.ToUInt32(data, o - 4);
+            if (defPtr < baseAddr + 0x80 || defPtr - baseAddr + 0x80 + 0x28 + 0x40 > (uint)data.Length) continue;
+            int obj = Reb(defPtr) + 0x28;
+            if (BitConverter.ToUInt32(data, obj) != CityInstanceDefTag + tagDelta) obj = -1;
             if (obj < 0) continue;
             var defMeshes = MeshSlots(obj);
             if (defMeshes.Count == 0) continue;
@@ -942,10 +945,11 @@ public sealed class ModelLoader
                 F(0x28), F(0x2C), F(0x30), 0,
                 F(0x34), F(0x38), F(0x3C), 1);
             if (!float.IsFinite(transform.M41) || new Vector3(transform.M41, transform.M42, transform.M43).Length() > 20000) continue;
-            // Mesh vertices are relative to the definition's local centre (as for 0x79FF88 instances).
-            var localCentre = new Vector3(BitConverter.ToSingle(data, obj + 4), BitConverter.ToSingle(data, obj + 8), BitConverter.ToSingle(data, obj + 12));
+            // The draw uploads that matrix alone (FUN_002ADAF8: four V3-32 rows), and definition meshes are already in
+            // definition space around their local centre (bounding-box middle = local centre), unlike 0x79FF88
+            // instances, whose meshes are centre-relative and drawn translated by the centre (vt+0x18 -> +0x2C).
             placements++;
-            foreach (var (mesh, pass) in defMeshes) AddPart(mesh, Matrix4x4.CreateTranslation(localCentre) * transform, pass);
+            foreach (var (mesh, pass) in defMeshes) AddPart(mesh, transform, pass);
         }
 
         List<(int Mesh, CityPass Pass)> MeshSlots(int obj)
@@ -985,7 +989,7 @@ public sealed class ModelLoader
                             foreach (var w in li) lightHistogram[w]++;
                     m = pm.ToMesh(colourTable);
                 }
-                catch (InvalidDataException) { m = null; }
+                catch (InvalidDataException ex) { m = null; warnings.Add($"mesh 0x{mesh:x} not decoded: {ex.Message}"); }
                 cache[mesh] = m;
             }
             if (m is null) return;
@@ -1030,6 +1034,7 @@ public sealed class ModelLoader
             }
             parts.Add(new ModelPart($"0x{mesh:x}", m, transform, texList, pass));
         }
+        warnings.Insert(0, $"{cache.Values.Count(v => v is null)} meshes not decoded, {cache.Values.Count(v => v is not null && v.Materials.Sum(x => x.Triangles.Length) == 0)} with no triangles");
         warnings.Add("named shader parts by pass: " + string.Join(", ", namedPasses.Select(kv => $"{kv.Key}: {kv.Value}")));
         warnings.Add("class-2 template materials by slot (per part): " + string.Join(", ", templateSlots.OrderBy(kv => kv.Key).Select(kv => $"{kv.Key} {kv.Value}")));
         warnings.Add("override passes: " + string.Join(", ", overrideCounts.Select(kv => $"{kv.Key} {kv.Value}")));

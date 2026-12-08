@@ -40,15 +40,26 @@ Besides the `0x79FF88` instances (world-space bounding centre, LOD meshes at `+0
 **placed instances** of shared definitions:
 
 ```
-placement (tag 0x7A00B8, 0x60 bytes; 3,608 in Atlanta)
+placement (0x60-byte record, FUN_002571D0; the tag 0x7A00B8 is its run-time vtable at record +0x10, so offsets
+           here are from the tag; 3,608 in Atlanta)
+  -0x04 -> definition (record +0x0C; the draw FUN_00256E30 passes it to FUN_00256FB8)
   +0x08 f32 radius   +0x0C u32 index of this placement for its definition
-  +0x10 3x3 rotation, rows (row-vector convention)   +0x34 translation
-  +0x40 world bounding centre (= local centre * R + T)   +0x50/+0x54 links   +0x5C -> definition
-definition: header, then (normally at +0x28) an object tag 0x7A0090:
+  +0x10 3x3 rotation, rows (row-vector convention)   +0x34 translation: the 4x3 matrix at record +0x20, uploaded
+        alone as four V3-32 rows (FUN_002ADAF8)
+  +0x40 world bounding centre (= local centre * R + T; vt+0x10 returns record +0x50)
+  +0x5C is the NEXT record's definition pointer, not this one's
+definition: an instance object whose vtable (tag 0x7A0090) is at +0x28 (FUN_0024C138), followed by
   +0x04 local bounding centre, +0x10 radius, +0x14.. LOD meshes, +0x48 name ("a_inst_low_60s_03x")
 ```
 
-231 definitions, 3,601 resolvable placements; mesh vertices are relative to the definition's local centre.
+231 definitions; all 3,608 placements resolve this way in all four cities (Detroit 5,156, San Diego 5,008, Tokyo
+7,688) and their local centre through the matrix lands on the record's world centre (error < 0.0002 m). Definition
+meshes are in definition space, already around the local centre (bounding-box middle = local centre), so a
+placement draws its meshes through the matrix alone; `0x79FF88` instance meshes are centre-relative and drawn
+translated by the centre (vt+0x18 returns +0x2C, FUN_0024BDA8). Until 2026-12-08 the exporter read the
+definition at +0x5C (1,953 of Atlanta's placements took their neighbour's definition, 7 none) and added the local
+centre a second time (a median 14.5 m shift): that, not missing data, was most of F-32's missing ground (the
+Atlanta footprint with collision but nothing drawn fell from 34 % to 21 %).
 Every one of the 1,353 mesh headers is referenced from one of these two instance types.
 
 ## Textures (decoded) and materials

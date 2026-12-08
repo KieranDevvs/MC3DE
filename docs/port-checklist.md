@@ -1610,7 +1610,14 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 ### City (four cities: Atlanta, Detroit, San Diego, Tokyo)
 - [x] F-30 City resident `.pck`: mesh headers, instance table (651 instances in Atlanta), material tables
 - [x] F-31 City shaders parsed per type: simple, window (UV2 layer), detail (tiled alpha grain)
-- [ ] F-32 City geometry not referenced by the instance table (partial: all five mesh slots of `0x79FF88`
+- [ ] F-32 City geometry not referenced by the instance table (partial; 2026-12-08: most of the missing ground was the
+      exporter's placement reading, not missing data: a 0x7A00B8 tag is the record's vtable at record +0x10, so the
+      definition is at tag −4 (tag +0x5C is the next record's), and definition meshes are already in definition space,
+      so the matrix alone places them (FUN_00256E30 / FUN_002ADAF8); the exporter took the neighbour's definition for
+      1,953 of Atlanta's 3,608 placements (7 unresolved) and added the local centre twice (median 14.5 m). Fixed (city.md
+      "Placed instances"): Atlanta's collision footprint with nothing drawn over it fell from 34 % to 21 %, the
+      Bucktown start straight from 23 % to 11 %, and the Bucktown roads and junctions are continuous. Open: the
+      rest (slivers along kerbs, some block-sized patches), checked as below. Earlier notes: all five mesh slots of `0x79FF88`
       instances and `0x7A0090` placement definitions are drawn (1,350 of 1,353 meshes; they are geometry layers per
       pass, not LODs); Atlanta shows ground, parks, markings, foliage and lights. Some block interiors still black. Example found by
       the golden drive: the road surface around (300..310, ·, 100..125) near the Atlanta garage is missing (collision
