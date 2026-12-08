@@ -239,6 +239,9 @@ struct Args {
     /// `--traffic N`: the session's traffic option +0x0C (0 none, 1 low, 2 medium, 3 high, 4 the race's own; the
     /// session reset FUN_004BDDE0 sets 4; MenuCustom's cross FUN_0034BAC0 stores a choice other than 4).
     traffic: Option<i32>,
+    /// `--opponents N,M`: the arcade set-up's opponent count +0x40 (N) and the race record's `OpponentCount` (M):
+    /// FUN_004CD2B0 clears the session mask's bits N..M, so the `.rac` `Opponent` blocks N..M do not spawn.
+    opponents: Option<(i32, i32)>,
 }
 
 fn floats(s: &str) -> Result<Vec<f32>> {
@@ -306,6 +309,7 @@ fn parse_args() -> Result<Args> {
         race: None,
         laps: None,
         traffic: None,
+        opponents: None,
     };
     while let Some(a) = args.next() {
         let mut value = || args.next().with_context(|| format!("{a} needs a value"));
@@ -331,6 +335,11 @@ fn parse_args() -> Result<Args> {
             "--race" => out.race = Some(value()?),
             "--laps" => out.laps = Some(value()?.parse()?),
             "--traffic" => out.traffic = Some(value()?.parse()?),
+            "--opponents" => {
+                let v = value()?;
+                let (n, m) = v.split_once(',').ok_or_else(|| anyhow::anyhow!("--opponents N,M"))?;
+                out.opponents = Some((n.trim().parse()?, m.trim().parse()?));
+            }
             "--cutscene-at" => {
                 let v = floats(&value()?)?;
                 if v.len() != 6 {
@@ -1339,6 +1348,14 @@ impl Game {
             Some((mut r, p)) => {
                 if let Some(n) = args.laps.filter(|&n| n > 0) {
                     r.laps = Some(n);
+                }
+                // FUN_003D6E88 keeps an `Opponent` block only when its bit of the session mask is set (+0x3D4,
+                // FUN_004CD2B0; the arcade's opponent count clears the competitors past it).
+                if let Some((n, m)) = args.opponents {
+                    let kept = race::opponent_mask(args.opponents);
+                    let total = r.opponents.len();
+                    r.opponents = std::mem::take(&mut r.opponents).into_iter().enumerate().filter(|&(i, _)| kept >> i.min(31) & 1 != 0).map(|(_, o)| o).collect();
+                    log::info!("opponents: {n} of {m} ({} of {total} blocks kept)", r.opponents.len());
                 }
                 (Some(r), Some(p))
             }
@@ -5934,6 +5951,14 @@ impl Arcade {
         self.race_type.map_or(0, |t| t.laps())
     }
 
+    /// The set-up's opponent count +0x40 with the race record's `OpponentCount` (FUN_0033E850 → FUN_004CD108 /
+    /// FUN_004CD2B0); none for roam (0) and tag (13), which skip it.
+    fn opponent_option(&self) -> Option<(i32, i32)> {
+        let o = self.custom?;
+        let r = self.world.lists[self.setup.city].get(self.setup.race)?;
+        (!matches!(self.setup.race_type, 0 | 13)).then_some((o.opponents, r.opponents))
+    }
+
     /// The set-up's traffic option +0x0C at the start (FUN_0034C870 → FUN_0033E630): MenuCustom's choice
     /// (FUN_0034BAC0), or with the menu's 4 the level FUN_004B98A0 of the race record's `AmbientDensity` (+0x04).
     fn traffic_option(&self) -> Option<i32> {
@@ -7524,6 +7549,7 @@ impl App {
             self.args.race = race;
             self.args.laps = Some(laps);
             self.args.traffic = a.traffic_option();
+            self.args.opponents = a.opponent_option();
             if let Some(car) = a.car_path(&scene) {
                 log::info!("arcade car {car}");
                 if self.args.collision.is_none() {

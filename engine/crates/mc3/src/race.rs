@@ -612,9 +612,26 @@ fn tour(checkpoints: &[Checkpoint], next: usize, bits: u64) -> f32 {
 }
 
 
+/// FUN_004CD2B0's session opponent mask (+0x3D4) for `(count, opponent_count)`: all ones with the bits from the
+/// descriptor's count up to the race record's `OpponentCount` cleared; the `.rac` parser FUN_003D6E88 keeps an
+/// `Opponent` block only when its bit is set. None (no arcade set-up) keeps every block.
+pub fn opponent_mask(opponents: Option<(i32, i32)>) -> u32 {
+    let Some((count, total)) = opponents else { return u32::MAX };
+    (count.max(0)..total.min(32)).fold(u32::MAX, |m, i| m & !(1 << i))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arcade_opponent_mask() {
+        assert_eq!(opponent_mask(None), u32::MAX);
+        // Two of five: blocks 2..5 cleared, later blocks (the record's non-competitors and cops) kept.
+        assert_eq!(opponent_mask(Some((2, 5))) & 0xFF, 0b1110_0011);
+        assert_eq!(opponent_mask(Some((5, 5))), u32::MAX);
+        assert_eq!(opponent_mask(Some((0, 3))) & 0xF, 0b1000);
+    }
 
     fn race(kind: &str, laps: i32, cps: &[[f32; 3]]) -> Race {
         Race {

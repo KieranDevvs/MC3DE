@@ -2486,12 +2486,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (started 2026-12-08: the main menu MenuModeSelect (screen 0x14) is traced and ported, `frontend`: its items,
       layout and `bg_main.swf` feed after the title screen; the network entry is hidden (M-03); Career / Tokyo
       open MenuCareer and Arcade MenuArcade, Options MenuGeneral (screen 7, `frontend::options_items`; its linked
-      screens — controller, game, HUD, audio, camera, cheats, language, credits — not ported); MenuConfirm
+      screens are S-04's, all ported 2026-12-08); MenuConfirm
       (screen 6) and its message box ported (Quit Game's yes returns to the title; GU-88); MenuArcade (0x19) traced and ported,
       `frontend::ArcadeSetup`: city / race type / race over the `.loc` lists; MenuCustom (0x1A) ported,
       `frontend::CustomOptions`, its time / weather and traffic applied (traffic.md "Race density": a race's roads
-      take its `RaceDensity` or the option, capped at 0.04), cross loads the race; open: applying its pedestrian /
-      opponent options; MenuCustomRaceType (0x1B) ported for regular races, `frontend::RaceTypeOptions`,
+      take its `RaceDensity` or the option, capped at 0.04), cross loads the race, its opponent count applied (the session
+      mask FUN_004CD2B0, `race::opponent_mask`: the `.rac` competitors past the count do not load); open: its
+      pedestrian option (no peds, F-21), the opponent car and FUN_004D5898's car picks; MenuCustomRaceType (0x1B) ported for regular races, `frontend::RaceTypeOptions`,
       its lap override applied, and its battle options (`frontend::BattleOptions`); open: Last Man Out and the
       battle options in the race; MenuCareer (0x1C) ported, `CareerMenu`, its garage from the profile's save (S-01) and its follow-on screens (dealership, garage, nickname, stats) not ported; the help box is ported, `frontend::HelpBox`; the arcade car select is ported, `frontend::CarLists`,
       over the showroom: garage slots need the save game, S-01; the menu lists' up / down sounds play (frontend.md "Menu
