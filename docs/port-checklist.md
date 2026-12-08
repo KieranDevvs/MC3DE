@@ -2722,7 +2722,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the presets (`MB_ConfirmResetMapping`, Accept / Cancel), the capture (`controlmap::capture`) and its rules
       (`controlmap::assign`, FUN_003834B0), square clearing an action, triangle saving `pad_bindings` (the pad map
       rebound; `MB_ConfirmUnmappedControls` first when a row is unmapped; the unmapped rows draw no marker, GU-90);
-      not ported: the capture's dimmed list, the scroll slide and a refused input's flash; frontend.md "Audio options (MenuAudio)" /
+      the capture's dimmed list, a refused input's flash and the lists' scroll slide (with the extra rows and the
+      scissor) are in too; frontend.md "Audio options (MenuAudio)" /
       "HUD options (MenuHud)" / "Game options (MenuGameOptions)" / "Camera options (MenuCamera)" / "Language select
       (MenuLanguage)" / "Cheat codes (MenuCheats)" / "Credits (MenuCredits)")
 

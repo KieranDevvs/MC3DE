@@ -382,12 +382,23 @@ pub struct PauseMenu {
     /// The first row shown while the mouse picked the selection (a port addition, U-09): the centred list would
     /// otherwise scroll the hovered row to the middle and move another row under the cursor. Cleared by the keys.
     pinned: Option<usize>,
+    /// The list's +0x420 / +0x424: while set, each update (FUN_0033FE60) puts this alpha into Cursor Color's
+    /// (+0x3FC). MenuCtrlConfig sets 0.3 while it waits for an input (`dim`).
+    dim: Option<f32>,
+    /// The list's +0x42C: FUN_0033F6C0 sets 20 and each update counts it down, drawing colour slot 1 (Cursor Color)
+    /// as (0.8, 0.3, 0.3, 0.9) meanwhile: a refused input's flash (`flash`).
+    flash: u8,
+    /// The last move's direction (+0x368: 1 up, 2 down), the sign of the scroll slide.
+    down_move: bool,
 }
+
+/// FUN_0033FE60's colour slot 1 while the list's +0x42C counts down.
+const FLASH_COLOR: [f32; 4] = [0.8, 0.3, 0.3, 0.9];
 
 impl PauseMenu {
     pub fn new(style: Style, items: Vec<Item>) -> PauseMenu {
         let zoom = vec![style.zoom; items.len()];
-        PauseMenu { style, items, selected: 0, previous: 0, zoom, time: 0.0, move_start: None, frames: 0.0, value_x: 0.0, columns: Vec::new(), message_box: false, pinned: None }
+        PauseMenu { style, items, selected: 0, previous: 0, zoom, time: 0.0, move_start: None, frames: 0.0, value_x: 0.0, columns: Vec::new(), message_box: false, pinned: None, dim: None, flash: 0, down_move: false }
     }
 
     /// The rows replaced in place (the list rebuilt, as FUN_00383140), the selection kept within them.
@@ -446,6 +457,7 @@ impl PauseMenu {
                 }
             }
             self.move_start = Some(self.time);
+            self.down_move = false;
         }
     }
 
@@ -515,6 +527,7 @@ impl PauseMenu {
                 }
             }
             self.move_start = Some(self.time);
+            self.down_move = true;
         }
     }
 
@@ -532,12 +545,40 @@ impl PauseMenu {
         self.items.get(self.selected).map(|i| i.action)
     }
 
-    /// The per-row zoom runs once per draw, the game's fixed 1/60 s frame (DAT_00618E20).
+    /// MenuCtrlConfig's capture (FUN_00381FC8 on cross): +0x420 set, Reg Color's and Cursor Color's alphas 1 and
+    /// +0x424 0.3, so the list draws at alpha 0.3 while it waits. `false` is FUN_003834B0's start (an input taken):
+    /// +0x420 clear and both alphas (and +0x424) 1.
+    pub fn dim(&mut self, on: bool) {
+        self.style.reg[3] = 1.0;
+        self.style.cursor[3] = 1.0;
+        self.dim = on.then_some(0.3);
+    }
+
+    /// FUN_0033F6C0: the list's error flash, 20 updates.
+    pub fn flash(&mut self) {
+        self.flash = 20;
+    }
+
+    /// Colour slot 1 as FUN_0033FE60 sets it: the flash colour while +0x42C runs, else Cursor Color with +0x424's
+    /// alpha while +0x420 is set.
+    fn slot1(&self) -> [f32; 4] {
+        if self.flash > 0 {
+            return FLASH_COLOR;
+        }
+        let mut c = self.style.cursor;
+        if let Some(a) = self.dim {
+            c[3] = a;
+        }
+        c
+    }
+
+    /// The per-row zoom runs once per draw, the game's fixed 1/60 s frame (DAT_00618E20); so does the flash count.
     pub fn step(&mut self, dt: f32) {
         self.time += dt;
         self.frames += dt * 60.0;
         while self.frames >= 1.0 {
             self.frames -= 1.0;
+            self.flash = self.flash.saturating_sub(1);
             for (i, z) in self.zoom.iter_mut().enumerate() {
                 if i == self.selected {
                     if *z < self.style.zoom * 1.07 {
@@ -556,26 +597,74 @@ impl PauseMenu {
     /// FUN_003401A8's f12 / f13); other rows take Cursor Color.
     fn color(&self, i: usize) -> [f32; 4] {
         let s = &self.style;
+        let cursor = self.slot1();
         let moved = match self.move_start {
             Some(t0) if s.move_len > 0.0 => ((self.time - t0) / s.move_len).clamp(0.0, 1.0),
             _ => 1.0,
         };
         if i != self.selected {
             if i == self.previous {
-                return std::array::from_fn(|k| s.cursor[k] + (s.reg[k] - s.cursor[k]) * (1.0 - moved));
+                return std::array::from_fn(|k| cursor[k] + (s.reg[k] - cursor[k]) * (1.0 - moved));
             }
-            return s.cursor;
+            return cursor;
         }
         let pulse = s.pulse_min + (1.0 - s.pulse_min) * (self.time * s.pulse_speed).sin().abs();
         let t = moved * pulse;
-        std::array::from_fn(|k| s.cursor[k] + (s.reg[k] - s.cursor[k]) * t)
+        std::array::from_fn(|k| cursor[k] + (s.reg[k] - cursor[k]) * t)
+    }
+
+    /// The rows the draw lays out (FUN_00589858 through FUN_0058A3B8 → FUN_0058A1B0) and the y of the first: the
+    /// window, one more row above it when the selection is not the first row and the window does not start at 0, one
+    /// more below when the selection is not the last row and the window does not reach the end (the scissor,
+    /// [`PauseMenu::clip`], hides them), and the top moved by the scroll slide +0x38C (FUN_00587418: RowHeight ·
+    /// (1 − move), up negative, down positive) while the window really moves: not when the selection's centring was
+    /// clamped, nor at the top with a downward (or no) slide or at the end with an upward one.
+    fn drawn(&self) -> (std::ops::Range<usize>, f32) {
+        let s = &self.style;
+        let shown = self.visible();
+        let count = self.items.len();
+        if s.bbox <= 0.0 || s.row <= 0.0 || shown.is_empty() {
+            return (shown, s.y);
+        }
+        let n = ((s.bbox as i32 + 6) / s.row as i32).max(0);
+        let (mut first, mut last) = (shown.start, shown.end - 1);
+        let mut y = s.y;
+        let moved = match self.move_start {
+            Some(t0) if s.move_len > 0.0 => ((self.time - t0) / s.move_len).clamp(0.0, 1.0),
+            _ => 1.0,
+        };
+        let slide = s.row * (1.0 - moved) * if self.down_move { 1.0 } else { -1.0 };
+        let centred = self.selected as i32 - n / 2;
+        if (count as i32) > n
+            && self.pinned.is_none()
+            && centred == first as i32
+            && !(first == 0 && slide >= 0.0)
+            && !(last == count - 1 && slide <= 0.0)
+        {
+            y += slide.trunc();
+        }
+        if self.selected != 0 && first > 0 {
+            first -= 1;
+            y -= s.row;
+        }
+        if self.selected != count - 1 && last < count - 1 {
+            last += 1;
+        }
+        (first..last + 1, y)
+    }
+
+    /// The draw's scissor (FUN_00589858 → FUN_00530F30): frame y from the list's y down BoundingBoxHeight; None
+    /// without a bounding box.
+    pub fn clip(&self) -> Option<(f32, f32)> {
+        let s = &self.style;
+        (s.bbox > 0.0).then_some((s.y, s.y + s.bbox))
     }
 
     /// The rows, top-down from the list's y, each in the text column; a label wider than the column is squeezed to it
     /// (column byte +0x10, FUN_002BD9F0's measure). `measure` gives a label's width at a zoom.
     pub fn rows(&self, label: impl Fn(&str) -> String, measure: impl Fn(&str, f32) -> f32) -> Vec<Row> {
         let s = &self.style;
-        let shown = self.visible();
+        let (shown, top) = self.drawn();
         let first = shown.start;
         self.items[shown.clone()]
             .iter()
@@ -586,7 +675,7 @@ impl PauseMenu {
                 // A two-column label is measured by its first column.
                 let w = measure(text.split(TAB).next().unwrap_or(""), zoom);
                 let zoom_x = if w > s.width && s.width > 0.0 { zoom * (s.width / w) } else { zoom };
-                Row { text, x: s.x, y: s.y + (i - first) as f32 * s.row + s.vert_offset, zoom_x, zoom_y: zoom, color: self.color(i) }
+                Row { text, x: s.x, y: top + (i - first) as f32 * s.row + s.vert_offset, zoom_x, zoom_y: zoom, color: self.color(i) }
             })
             .collect()
     }
@@ -721,6 +810,29 @@ mod tests {
         assert_eq!(m.selected, 2);
     }
 
+    /// The scrolled window draws a row past each end (hidden by the scissor) and slides one row over a move.
+    #[test]
+    fn scroll_slide_and_extra_rows() {
+        let blank = || Item { label: "x".into(), value: false, action: Action::Blank };
+        // BoundingBoxHeight 280, RowHeight 23: (280 + 6) / 23 = 12 rows from y 130; the scissor 130..410.
+        let mut m = PauseMenu::new(style(), (0..30).map(|_| blank()).collect());
+        assert_eq!(m.clip(), Some((130.0, 410.0)));
+        assert_eq!(m.drawn(), (0..13, 130.0));
+        for _ in 0..7 {
+            m.down();
+        }
+        // Selection 7: the window starts at 1 and has just moved, so its rows start a row lower (where they were),
+        // with row 0 above them.
+        assert_eq!(m.drawn(), (0..14, 130.0));
+        m.step(0.13);
+        assert_eq!(m.drawn(), (0..14, 107.0));
+        // Moving up at the top of the list (the window clamped at 0) does not slide.
+        for _ in 0..7 {
+            m.up();
+        }
+        assert_eq!(m.drawn(), (0..13, 130.0));
+    }
+
     /// A row the mouse picks keeps the centred list where it was, so the cursor stays over that row; the keys
     /// centre it again.
     #[test]
@@ -742,6 +854,25 @@ mod tests {
         let list = Tune::parse("type: a\nui {\n  BoundingBoxHeight 280\n  Column_2.Width 253\n  Column_2.AlignmentH 0\n  RegColor 0.5 0.3 0.0 1.0\n  CursorColor 0.9 0.9 0.9 0.75\n  CursorPulseSpeed 0.75\n  CursorMinPulseValue 0.5\n  UpDownAnimLengthMin 0.13\n}\n");
         let menu = Tune::parse("type: a\nui {\n  ScreenX 210\n  ScreenY 130\n  TextZoom 0.72\n  RowHeight 23\n  VertOffset 0\n  HilightYOffset 0\n}\n");
         Style::from_tunes(&list, &menu)
+    }
+
+    /// MenuCtrlConfig's capture dims colour slot 1 to alpha 0.3 (both alphas 1 after it); a refused input flashes
+    /// slot 1 red for 20 frames.
+    #[test]
+    fn capture_dim_and_flash() {
+        let blank = || Item { label: "x".into(), value: false, action: Action::Blank };
+        let mut m = PauseMenu::new(style(), vec![blank(), blank()]);
+        assert_eq!(m.color(1), [0.9, 0.9, 0.9, 0.75]);
+        m.dim(true);
+        assert_eq!(m.color(1), [0.9, 0.9, 0.9, 0.3]);
+        m.dim(false);
+        assert_eq!(m.color(1), [0.9, 0.9, 0.9, 1.0]);
+        m.flash();
+        assert_eq!(m.color(1), FLASH_COLOR);
+        m.step(19.5 / 60.0);
+        assert_eq!(m.color(1), FLASH_COLOR);
+        m.step(1.0 / 60.0);
+        assert_eq!(m.color(1), [0.9, 0.9, 0.9, 1.0]);
     }
 
     #[test]

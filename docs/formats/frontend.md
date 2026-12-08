@@ -718,14 +718,30 @@ FUN_00381D00, deactivation FUN_00383EA0.
   spells them without the space.
 - List window (FUN_0058A1B0, the centred list +0x375): (`BoundingBoxHeight` + 6) / `RowHeight` rows from
   clamp(selection − n / 2, 0, count − n); moves (FUN_005889C8) skip rows that are not selectable (the headers) and
-  wrap (+0x376).
+  wrap (+0x376). The draw (the list's vt+0xC8, FUN_00589858, through FUN_0058A3B8, which passes FUN_0058A1B0 dummy
+  flags) adds one row above (y − `RowHeight`) when the selection is not row 0 and the window does not start at 0,
+  and one below when the selection is not the last row and the window does not reach the end; a scissor
+  (FUN_00530F30) from the list's y (+0x50) `BoundingBoxHeight` (+0x5C) down hides what falls outside. The scroll
+  slide: the list draw FUN_00587418 sets the per-group +0x38C to `RowHeight` · (1 − move) each frame, negative
+  unless the last move was down (+0x368 = 2; FUN_005889C8 sets 1 up, 2 down), move the up / down animation's
+  progress; the window adds it to its top only when the list is longer than the window, the centring was not
+  clamped (selection − n / 2 is the window's start), and not at the top with a slide ≥ 0 or at the end with one
+  ≤ 0. So the rows start where they were and slide one row over the move.
+- List colours each update (FUN_0033FE60): slot 0 Reg Color, slot 1 Cursor Color (the unselected rows and the
+  selected row's blend base), slot 2 Img Color. While +0x420 is set Cursor Color's alpha (+0x3FC) becomes +0x424;
+  while the +0x42C counter runs (FUN_0033F6C0 sets 20; one per update) slot 1 is (0.8, 0.3, 0.3, 0.9) instead.
+  MenuCtrlConfig's cross on an action (FUN_00381FC8, entering the capture) sets +0x420, both alphas 1 and +0x424
+  0.3, so the list is dimmed while it waits; FUN_003834B0 (an input taken) clears +0x420 and puts the alphas and
+  +0x424 back to 1; a refused input calls the screen's vt+0xC8(0) (a log) and FUN_0033F6C0 on the list, the flash.
+  The 0.2 set with the message boxes (states 4 / 5) has no effect, +0x420 being clear then.
 
 Ported (2026-12-08): `controlmap` (`MAP_ACTIONS`, `bindings_from_tune`, `PAD_CONTROL_NAMES`, `config_hidden`,
 `config_binding`, `config_unmapped`, `config_clear`, `unbind_axis` (FUN_004BA550's jump table 0x66B820),
 `capture` (FUN_00382828), `assign` (FUN_003834B0)), the screen (`CtrlConfig`, `Paused::ctrl_config`,
 `frontend::ctrl_config_items`; `--ctrl-config` shows it) and the `pad_bindings` setting (the engine's pad map when
-set). Not ported: the list dimmed while capturing (+0x420, +0x424 alpha 0.3),
-the scroll slide (+0x38C) and a refused input's flash (vt+0xC8; FUN_0033F6C0 only logs).
+set). The capture's dimmed list and a refused input's flash (`PauseMenu::dim` / `flash`), the scroll slide, the
+extra rows and the scissor (`PauseMenu::drawn` / `clip`, `clip_sprites_y`; for every list with a bounding box) are
+ported too (2026-12-08); the slide takes `UpDownAnimLengthMin` as the move length, as the cursor animation does.
 
 ## Camera options (MenuCamera)
 

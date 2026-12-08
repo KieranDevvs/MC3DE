@@ -700,12 +700,16 @@ fn ctrl_config_step(c: &mut CtrlConfig, a: &mut Paused, pressed: u32, dt: f32, s
             let Some((dvc, key)) = controlmap::capture(row, pressed, sticks) else { return None };
             c.capture = None;
             c.wait = 0.7;
+            a.menu.dim(false);
             match controlmap::assign(&mut c.bindings, row, dvc, key) {
                 Some(true) => {
                     log::info!("controller config: {} = ({dvc}, {key:#x})", controlmap::MAP_ACTIONS[row]);
                     c.rebuild(a);
                 }
-                Some(false) => log::info!("controller config: ({dvc}, {key:#x}) refused for {}", controlmap::MAP_ACTIONS[row]),
+                Some(false) => {
+                    log::info!("controller config: ({dvc}, {key:#x}) refused for {}", controlmap::MAP_ACTIONS[row]);
+                    a.menu.flash();
+                }
                 None => {}
             }
             return None;
@@ -727,7 +731,10 @@ fn ctrl_config_step(c: &mut CtrlConfig, a: &mut Paused, pressed: u32, dt: f32, s
                     a.option_screen = 1;
                 }
             }
-            Some(pause::Action::CtrlAction(i)) if pressed & 0x40 != 0 => c.capture = Some(i as usize),
+            Some(pause::Action::CtrlAction(i)) if pressed & 0x40 != 0 => {
+                c.capture = Some(i as usize);
+                a.menu.dim(true);
+            }
             Some(pause::Action::CtrlAction(i)) if pressed & 0x80 != 0 => {
                 controlmap::config_clear(&mut c.bindings, i as usize);
                 c.rebuild(a);
@@ -7910,7 +7917,32 @@ fn pause_text(font: &font::Font, menu: &pause::PauseMenu, strings: &strings::Str
             s.dst[3] *= fy;
         }
     }
+    if let Some((c0, c1)) = menu.clip() {
+        clip_sprites_y(&mut sprites, y0 + c0 * fy, y0 + c1 * fy);
+    }
     sprites
+}
+
+/// Cuts axis-aligned sprites to the rows y0..y1 (the list draw's scissor, FUN_00530F30), their v range with them;
+/// sprites wholly outside are dropped.
+fn clip_sprites_y(sprites: &mut Vec<mc3_render::ui::Sprite>, y0: f32, y1: f32) {
+    sprites.retain_mut(|s| {
+        if s.corners.is_some() || s.dst[3] <= 0.0 {
+            return true;
+        }
+        let (top, bottom) = (s.dst[1], s.dst[1] + s.dst[3]);
+        let (a, b) = (top.max(y0), bottom.min(y1));
+        if b <= a {
+            return false;
+        }
+        let (v0, v1) = (s.uv[1], s.uv[3]);
+        let dv = (v1 - v0) / s.dst[3];
+        s.uv[1] = v0 + (a - top) * dv;
+        s.uv[3] = v0 + (b - top) * dv;
+        s.dst[1] = a;
+        s.dst[3] = b - a;
+        true
+    });
 }
 
 struct App {
