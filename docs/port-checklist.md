@@ -2608,7 +2608,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_004A1E78 +0x48, and the car bound's test; the contact handler's FUN_002DBAC0 is the tag / capture the flag bump
       transfer, moved to G-02, and `ActivateOnBump` (+4) has no reader in a scan of the type table's loads),
       the Disruptor's screen overlay and the draws (the Shield's bubble FUN_002F4788 with its deflection rings
-      FUN_002F3B38 / glow FUN_002F3E80, which are draw state only, Stealth's +0x281, the shot and effect draws); the
+      FUN_002F3B38 / glow FUN_002F3E80, which are draw state only, Stealth's +0x281, the cloaked draw, traced in abilities.md: a 256 × 256 frame-buffer copy drawn through the shared car data's shaders +0x386C / +0x3870, which are not identified yet; the shot and effect draws); the
       held powerup's restart on the finishing grid (from GU-98) is a no-op, closed 2026-12-08: that reset
       (FUN_0051B790) never reaches the holder reset FUN_002DADE8 (its only callers are the owner update's wreck
       recovery 0x2C3814, the set-up wrapper FUN_002DADB8 and Last Man Out's 0x3F8EB4), so FUN_002DB538(holder, +0x3C,
