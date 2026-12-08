@@ -210,8 +210,14 @@ The game loads `libsd`, `scream` (SCREAM.IRX, the 989snd library, 62 exports) an
   (s_sound · s_tone · √v · table)²: v · (s_sound · s_tone)² with pan gains cos² / sin² (0.5 each at centre).
   SNDSCRM's group volumes (groups 0 / 12 / 13) are set only by its command 0x100A ((x + 5000)·1024 / 5000), which
   the EE never sends, so they stay at unity.
-- Output mode: SNDSCRM command 0x1013 maps 24 → mode 1 (mono), 25 → mode 2, 27 → mode 0; the EE never sends it,
-  so the init's mode 0 stands. Rear half in mode 0: with the previous volumes (L, R) both ≥ 0 the smaller side
+- Output mode: the game runs AUDVAG (FUN_0056A440 is passed 4 by the sound manager, so `audvag`, RPC 0xBCFF; the
+  other commands here were read from SNDSCRM and are re-checked under GU-92). AUDVAG command 0x1012 (case 18,
+  0x12AC) maps 29 → mode 1 (mono), 30 → mode 2 with the cos / sin table (export 95(0)), 32 → mode 0 with the linear
+  table 0x114AC (export 95(1): (16383, 182·k) below 90°, (16383, 16383) at 90°, (182·(180 − k), 16383) above);
+  its init (0xF48) sets mode 0 and leaves the cos / sin table. The EE sends 0x1E / 0x20 / 0x1D for the options'
+  stereo / surround / mono (+0x2E4 0 / 1 / 2) when the value differs from the sound manager's +0x80 (0 at
+  construction, FUN_00206DB8), so an untouched stereo setting keeps the init's mode 0. (SNDSCRM's own command is
+  0x1013 with 24 / 25 / 27.) Ported: `mc3_audio::set_output_mode`, `settings::sync_sound_mode`. Rear half in mode 0: with the previous volumes (L, R) both ≥ 0 the smaller side
   is negated (L on a tie); L < 0 ≤ R keeps negating L; R < 0 ≤ L keeps negating R; both < 0 negates R if L < R,
   else L. A front pan after negative volumes takes a ratio path (0xE600..0xE6E8, not ported; needs moving pans).
   Shipped tone pans are 0–359°; three tones sit behind (180° ×2, 207°).

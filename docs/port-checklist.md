@@ -32,7 +32,7 @@ values below are interim placeholders that keep the engine runnable; each must b
       AVOL 0x7FFF, effect returns 0; SCREAM's group-16 master setter, export 13, is never called by SNDSCRM, which
       sets only groups 0 / 12 / 13), so the mixer master is 1.0 (was 0.8). SNDSCRM's group volumes stay at unity:
       only its command 0x100A sets them ((x + 5000)·1024 / 5000 for groups 0 / 12 / 13) and no EE code sends
-      0x100A. Output mode stays 0 (init; the mode command 0x1013 is never sent), whose rear half negates the
+      0x100A. Output mode is 0 at init (AUDVAG 0xF48; the sound mode option changes it, GU-89), whose rear half negates the
       smaller side on a new voice and keeps it negated (3 shipped tones pan behind: 180° ×2, 207°); ported in
       `pan_gains`. The sign smoothing for a voice whose pan moves between front and back (0xE600..0xE6E8) needs
       positional panning, which belongs to X-18
@@ -917,6 +917,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-92 The IOP sound server's command map (audio.md "SCREAM voice volume and pan"; opened 2026-12-08): the game
+      loads `audvag` (FUN_0056A440 with the sound manager's 4, FUN_002064F8 → FUN_004478D8 → FUN_003C7D80; RPC
+      0xBCFF, AUDVAG's id), not `sndscrm` (0xBCF1), but the commands in audio.md (0x100A group volumes, 0x4002 play,
+      0x4005 stop, 0x400C pan, the 0x4006 rescale) were read from SNDSCRM's dispatch. AUDVAG's ranges differ (0x1000:
+      25 cases against 23, so the output mode is 0x1012 there and 0x1013 in SNDSCRM; 0x2000: 24 against 18; 0x4002: 14
+      in both), so each of those commands is to be re-read in AUDVAG; the engine keeps what SNDSCRM gave.
 - [ ] GU-91 Last Man Out ghost contacts (`vehicle::ghost_groups`, U-03; opened 2026-12-08): an eliminated car's
       collision group and mask both become 0x800 (FUN_002F3860, car +0x18 → +4 +0x14 and car +4 +0xBC). Which game
       objects carry 0x800 in their own mask (the city's collision, props, traffic) is not traced, so the port lets a
@@ -928,10 +934,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       draw FUN_0058A4E0 (from the row draw FUN_00589858) skips a cell holding it: nothing is drawn, so the rows look
       like the others and only set the screen's +0x8C (the triangle's `MB_ConfirmUnmappedControls`). The list's
       `AltColor` (slot 3, +0x410, read as `Alt Color` by FUN_0033FCD8) is not used for them either. Closed as ported.
-- [ ] GU-89 Sound mode output (the `sound_mode` setting, S-04; opened 2026-12-08): MenuAudio's `CM_Stereo` /
-      `CM_Surround` / `CM_Mono` line stores options +0x2E4 (FUN_004BBEC8), and the sound manager update FUN_00206DB8
-      hands the IOP sound library 0x1E / 0x20 / 0x1D (FUN_00447DC8) when it changes. What the IOP library does with
-      each mode is not traced; the engine keeps and shows the setting and always outputs stereo.
+- [x] GU-89 Sound mode output (the `sound_mode` setting, S-04; opened 2026-12-08, closed 2026-12-08): MenuAudio's
+      `CM_Stereo` / `CM_Surround` / `CM_Mono` line stores options +0x2E4 (FUN_004BBEC8), and the sound manager update
+      FUN_00206DB8 sends 0x1E / 0x20 / 0x1D (0 / 1 / 2; 3 → 0x1F, else 0x1C, both refused) through FUN_00447DC8 →
+      command 0x1012 when it differs from its +0x80 (0 from the constructor FUN_00205EE0). AUDVAG's case 18 (0x12AC):
+      29 → SCREAM export 15 (output mode 0x1196C) = 1, mono, both sides the full volume; 30 → mode 2 and export 95(0)
+      (the cos / sin table 0x111DC, no rear inversion), stereo; 32 → mode 0 and export 95(1), the linear table 0x114AC
+      ((16383, 182·k) / (182·(180 − k), 16383)) with the rear inversion, surround (Pro Logic style). AUDVAG's init
+      (0xF48) sets mode 0 with the cos / sin table, which an untouched stereo setting keeps. Ported:
+      `mc3_audio::set_output_mode` / `pan_gains_in`, `settings::sync_sound_mode`; the PC output stays two channels.
 - [x] GU-88 MenuConfirm's message box description scale (`frontend::ConfirmLook`, U-03; closed 2026-12-08): the
       front-end background switch (FUN_00323908 → FUN_00366248) applies FeView's `MsgBox<Name>` record after the box's
       init (0.8) and tune (ScaleX): TextZoom sets the description's scale and the list's zoom, with PosY, RowHeight,

@@ -499,6 +499,7 @@ fn parse_args() -> Result<Args> {
     mc3_assets::overlay::set(&base, out.settings.mods.iter().map(std::path::PathBuf::from).collect());
     settings::set_graphics(out.settings.lod_bias, out.settings.draw_distance);
     settings::set_game_volumes(out.settings.game_volumes);
+    settings::sync_sound_mode(out.settings.sound_mode_index());
     out.car = out.car.map(|c| data::resolve_glb(root.as_deref(), &c));
     out.collision = out.collision.map(|c| data::resolve_glb(root.as_deref(), &c));
     if out.car.is_some() && out.collision.is_none() {
@@ -7802,7 +7803,10 @@ impl App {
                         *v = frontend::step_volume(*v, dir);
                         settings::set_game_volumes(s.game_volumes);
                     }
-                    Some(pause::Action::SoundMode) => s.sound_mode = settings::SOUND_MODES[frontend::step_sound_mode(s.sound_mode_index(), dir)].into(),
+                    Some(pause::Action::SoundMode) => {
+                        s.sound_mode = settings::SOUND_MODES[frontend::step_sound_mode(s.sound_mode_index(), dir)].into();
+                        settings::sync_sound_mode(s.sound_mode_index());
+                    }
                     Some(pause::Action::HudOption(0)) => s.hud_arrow = settings::HUD_ARROWS[frontend::step_three(s.hud_arrow_index(), dir)].into(),
                     Some(pause::Action::HudOption(1)) => s.rear_mirror = frontend::step_three(s.rear_mirror.min(2) as usize, dir) as u8,
                     Some(pause::Action::HudOption(2)) => s.minimap_rotation = !s.minimap_rotation,

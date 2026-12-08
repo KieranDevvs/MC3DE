@@ -140,6 +140,22 @@ pub fn set_game_volumes(v: [f32; 4]) {
     *AUDIO_OPTIONS.lock().unwrap() = v;
 }
 
+/// The sound mode last sent to the sound library (the sound manager's +0x80, 0 from its constructor FUN_00205EE0).
+static SENT_SOUND_MODE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// FUN_00206DB8: when the options' sound mode (+0x2E4: 0 stereo, 1 surround, 2 mono) differs from the last one sent,
+/// the sound library gets 0x1E / 0x20 / 0x1D (FUN_00447DC8 → command 0x1012, `mc3_audio::set_output_mode`). An
+/// unchanged stereo setting sends nothing, so the library keeps AUDVAG's start-up mode (the rear inversion).
+pub fn sync_sound_mode(mode: usize) {
+    if SENT_SOUND_MODE.swap(mode, std::sync::atomic::Ordering::Relaxed) != mode {
+        mc3_audio::set_output_mode(match mode {
+            1 => 0x20,
+            2 => 0x1D,
+            _ => 0x1E,
+        });
+    }
+}
+
 /// The game's audio option for a sound category (FUN_00205EE0: 0 SFX, 1 Voice, 2 Music, 3 Player Vehicle).
 pub fn game_volume(category: usize) -> f32 {
     AUDIO_OPTIONS.lock().unwrap().get(category).copied().unwrap_or(1.0)

@@ -583,7 +583,8 @@ FUN_00384810, deactivation vt+0xE0 FUN_003848D0 (MenuSimple's), items vt+0xE4 FU
   FUN_004BD288 and, when it changed, copies the options to the sound manager (FUN_004BBE80) and marks them dirty
   (FUN_004BBFE8); FUN_002087E8 refreshes every sound, and Voice / Player Vehicle replay a test sound when speech is on.
   The sound mode (FUN_003841E8) steps the same way over 0..2, stores through FUN_004BBEC8 and calls the sound
-  manager's vt+0x1C (FUN_00206DB8, which sends the IOP library 0x1E / 0x20 / 0x1D on a change; GU-89).
+  manager's vt+0x1C (FUN_00206DB8, which sends the IOP library 0x1E / 0x20 / 0x1D on a change: mono, stereo and surround pans, audio.md
+  "Output mode"; GU-89).
 - Triangle goes back (MenuSimple's FUN_003802C0).
 
 Ported (`frontend::audio_items`, `step_volume`, `step_sound_mode`, `Paused::audio_options`, 2026-12-08): cross on the

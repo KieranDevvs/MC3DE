@@ -362,22 +362,64 @@ impl Envelope {
 /// Unity gain on both channels: streams (music, movies, load screens) are stereo files played as they are.
 pub const CENTRE: [f32; 2] = [1.0, 1.0];
 
-/// SCREAM's pan law (SCREAM.IRX 0xE4A8): the angle a = (pan + 90) mod 360 in degrees (0 = centre, 90 = right)
-/// indexes a 180-entry table of 16383·(cos(k/2°), sin(k/2°)) (0x111DC), giving (left, right) =
-/// (cos(a/2), sin(a/2)) for a < 180 and (sin((a − 180)/2), cos((a − 180)/2)) behind (0.707 per side at centre).
-/// Behind, output mode 0 negates one side (0xE770..0xE7BC), chosen from the signs of the voice's previous
-/// volumes: with both previous volumes ≥ 0 (a new voice) the smaller side (left on a tie), and once negated the
-/// same side stays negated, so a fixed pan keeps its first choice. SNDSCRM sets mode 0 at init, and the EE never
-/// sends the mode command 0x1013 (24 → mono, 25 → stereo without the inversion, 27 → mode 0). SCREAM's register
-/// conversion squares these with the sign kept for bank sounds (callers square them: cos² / sin², 0.5 at centre).
+/// SCREAM's output mode (0x1196C, export 15): 1 mono, 2 stereo, 0 stereo with the rear phase inversion. AUDVAG's
+/// init (0xF48) sets 0.
+static OUTPUT_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// SCREAM's pan table (0x111D8, export 95): false 0x111DC (cos / sin), true 0x114AC (linear).
+static LINEAR_PAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// AUDVAG's output mode command (EE command 0x1012, AUDVAG case 18 → 0x12AC): 29 → SCREAM mode 1 (mono); 30 → mode 2
+/// and the cos / sin table (stereo); 32 → mode 0 and the linear table (surround); anything else is refused
+/// (`Invalid output mode!`).
+pub fn set_output_mode(command: u32) {
+    use std::sync::atomic::Ordering::Relaxed;
+    match command {
+        29 => OUTPUT_MODE.store(1, Relaxed),
+        30 => {
+            OUTPUT_MODE.store(2, Relaxed);
+            LINEAR_PAN.store(false, Relaxed);
+        }
+        32 => {
+            OUTPUT_MODE.store(0, Relaxed);
+            LINEAR_PAN.store(true, Relaxed);
+        }
+        _ => {}
+    }
+}
+
+/// SCREAM's pan law (SCREAM.IRX 0xE4A8) in the current output mode (see [`set_output_mode`]).
 pub fn pan_gains(degrees: f32) -> [f32; 2] {
+    use std::sync::atomic::Ordering::Relaxed;
+    pan_gains_in(OUTPUT_MODE.load(Relaxed), LINEAR_PAN.load(Relaxed), degrees)
+}
+
+/// SCREAM's pan law: mode 1 (mono) gives both sides the full volume (0xE520). Otherwise the angle
+/// a = (pan + 90) mod 360 in degrees (0 = centre, 90 = right) indexes a 180-entry table: 0x111DC holds
+/// 16383·(cos(k/2°), sin(k/2°)), giving (left, right) = (cos(a/2), sin(a/2)) for a < 180 and
+/// (sin((a − 180)/2), cos((a − 180)/2)) behind (0.707 per side at centre); 0x114AC holds (16383, 182·k) below 90,
+/// (16383, 16383) at 90 and (182·(180 − k), 16383) above. Behind, mode 0 negates one side (0xE770..0xE7BC), chosen
+/// from the signs of the voice's previous volumes: with both previous volumes ≥ 0 (a new voice) the smaller side
+/// (left on a tie), and once negated the same side stays negated, so a fixed pan keeps its first choice. SCREAM's
+/// register conversion squares these with the sign kept for bank sounds (callers square them).
+pub fn pan_gains_in(mode: u8, linear: bool, degrees: f32) -> [f32; 2] {
+    if mode == 1 {
+        return [1.0, 1.0];
+    }
     let a = (degrees + 90.0).rem_euclid(360.0);
     let (k, behind) = if a < 180.0 { (a, false) } else { (a - 180.0, true) };
-    let (c, s) = ((k * 0.5).to_radians().cos(), (k * 0.5).to_radians().sin());
+    let (c, s) = if linear {
+        let step = 182.0 / 16383.0;
+        if k < 90.0 { (1.0, k * step) } else if k == 90.0 { (1.0, 1.0) } else { ((180.0 - k) * step, 1.0) }
+    } else {
+        ((k * 0.5).to_radians().cos(), (k * 0.5).to_radians().sin())
+    };
     if !behind {
         return [c, s];
     }
     let [l, r] = [s, c];
+    if mode == 2 {
+        return [l, r];
+    }
     if r < l { [l, -r] } else { [-l, r] }
 }
 
@@ -608,6 +650,21 @@ mod tests {
         let g = pan_gains(207.0);
         assert!(g[0] > 0.0 && g[1] < 0.0 && g[1].abs() < g[0]);
         assert!(close(pan_gains(-5.0), pan_gains(355.0)));
+    }
+
+    /// The other output modes: mono (1) is full on both sides, stereo (2) keeps the rear unnegated, and the
+    /// surround table 0x114AC is linear (k = 45 → (16383, 8190), 89 → (16383, 16198), 91 → (16198, 16383)).
+    #[test]
+    fn output_modes_follow_scream() {
+        let close = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 1e-3 && (a[1] - b[1]).abs() < 1e-3;
+        assert_eq!(pan_gains_in(1, false, 37.0), [1.0, 1.0]);
+        assert!(close(pan_gains_in(2, false, 180.0), [11584.0 / 16383.0, 11584.0 / 16383.0]));
+        assert!(close(pan_gains_in(0, true, -45.0), [1.0, 8190.0 / 16383.0]));
+        assert!(close(pan_gains_in(0, true, -1.0), [1.0, 16198.0 / 16383.0]));
+        assert!(close(pan_gains_in(0, true, 0.0), [1.0, 1.0]));
+        assert!(close(pan_gains_in(0, true, 1.0), [16198.0 / 16383.0, 1.0]));
+        let g = pan_gains_in(0, true, 180.0);
+        assert!(g[0] < 0.0 && g[1] > 0.0);
     }
 
 
