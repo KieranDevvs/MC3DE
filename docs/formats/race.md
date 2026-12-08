@@ -1092,7 +1092,8 @@ atan2(m[6], m[8]) = atan2(−dx, −dz)), the controller's +0x34 = 1, vt+0x24(1)
 FUN_00402F08 → FUN_0051B790: FUN_0051B718 stores the point as the car's respawn +0x80 / +0x8C, FUN_002DCFD8 drops
 it onto the ground (ray y + 1 → y − 3, mask 0x800, ground-aligned), the controller's reset moves the car; then the
 driver state is cleared), with the nitro charges (car +0x180 +0x12) kept across the reset and the held powerup
-re-applied (FUN_002DB538(+0x44, its +0x3C, 0, 0)); the reset point is put back, car +8 +0x13C = 1, and the car goes
+"re-applied" (FUN_002DB538(+0x44, its +0x3C, 0, 0), a no-op: this reset leaves the holder alone, so it is
+full or holds 0x10, and an unforced give then returns 0; checked 2026-12-08); the reset point is put back, car +8 +0x13C = 1, and the car goes
 to special mode 4 (FUN_002DD890) unless already. Then 60 times: the world step FUN_004F2630(DAT_0070E518) and each
 car's FUN_002C3338 (vehicle-physics.md "Per-frame order"). The skip bit +0x15C bit 0 is the start-line mode.
 Ported (`Race::finish_spot`, `Game::place_on_finishing_grid`): the placement with the charges kept and the 60-step

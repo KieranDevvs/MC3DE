@@ -205,7 +205,12 @@ flag, detonate, paint and tag races.
   - Effects: Nitro +0x10 FUN_002F2DC8 adds a charge (unused, see +5); Ice FUN_002F2E58 / 2E70 override flags car
     +0x16C = 0x80 / 0 (the wheels' grip / 10, vehicle-physics.md "Grip scale"); Reverse Steering 0x40 (steer negated);
     Stop 2 (full brake); Go FUN_002F5C90: 9 and the nitro fired with the unlimited flag; Shield FUN_002F5A68 / 5AB0 the
-    damage object's mode 2 (× 0) and +400 = 1 (per frame FUN_002F3E80, draw FUN_002F4788, deflection FUN_002F3B38);
+    damage object's mode 2 (× 0) and +400 = 1 (per frame FUN_002F3E80, draw FUN_002F4788, deflection FUN_002F3B38;
+    traced 2026-12-08, draw state only: the deflection writes a ring record (8 slots +0xCC.., 0x18 bytes: the
+    direction from the car to the shot, y + 0.5, renormalised, into the car's frame, +0xDC = 2.5, +0xE0 = 1) and adds
+    2 to the glow +0x190; per frame the glow adds min(damage +0x34 / 10000, 1) (an impact ≥ 0.9 of that also
+    sprays FUN_001D5410 sparks at the damage object's contact point), a hit above 0.1 records a ring at most every
+    0.25 s, the glow decays by +0x19C · dt and is clamped to [0.1, 1], and each ring's age +0xD8 counts up);
     Quad mode 0x10 (× 16); Stealth FUN_002F3860 / 38C0 the ghost (race.md, Last Man Out) with +0x281 flickering
     while less than 1 s is left (FUN_002F37B0, rand < time left); Disruptor FUN_002F3950 / 3988 the player's
     FUN_00514528 object +0x80 = 1 / 0; Bouncy FUN_002F5BD0 / 5C18 vehicle +0x50 → +0x54 / +0x58 → +0x5C = 0.01 (the

@@ -2602,8 +2602,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       abilities.md: the growing sphere bound and its force law); open: Pulse (the solver's use of a force contact,
       FUN_004A1E78 +0x48, and the car bound's test; the contact handler's FUN_002DBAC0 is the tag / capture the flag bump
       transfer, moved to G-02, and `ActivateOnBump` (+4) has no reader in a scan of the type table's loads),
-      the Disruptor's screen overlay, the Shield's deflection, the draws, the held powerup's restart
-      on the finishing grid (from GU-98))
+      the Disruptor's screen overlay and the draws (the Shield's bubble FUN_002F4788 with its deflection rings
+      FUN_002F3B38 / glow FUN_002F3E80, which are draw state only, Stealth's +0x281, the shot and effect draws); the
+      held powerup's restart on the finishing grid (from GU-98) is a no-op, closed 2026-12-08: that reset
+      (FUN_0051B790) never reaches the holder reset FUN_002DADE8 (its only callers are the owner update's wreck
+      recovery 0x2C3814, the set-up wrapper FUN_002DADB8 and Last Man Out's 0x3F8EB4), so FUN_002DB538(holder, +0x3C,
+      0, 0) meets a holder that is full or holds 0x10 and returns 0, as the port, which keeps both)
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the
       finish, unit-tested only so far, GU-67)
 - [x] G-12 Cheat codes: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the
