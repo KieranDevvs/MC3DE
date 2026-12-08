@@ -246,6 +246,17 @@ impl Shop<'_> {
         }
     }
 
+    /// FUN_00327D08 in the performance menu: a single part the menu movie sold (it charged the money itself and
+    /// handed it back through [`update_money`]) and then flagged with `gotoinstallation` or `ColorpickerPurchased`.
+    /// The part is marked changed and its bit set at the car's current level, except that category 5 (air
+    /// suspension, hydraulics) uses the item where the level goes: bit 0x28 + 4 · item, not FUN_0032D920's
+    /// 0x28 + 3 · item + level. The other menus' records (visual parts, paint; sets 0 and 1) are C-03's.
+    pub fn installed(&mut self, cat: usize, item: usize) {
+        self.cfg.changed |= perf_change_bit(cat, item);
+        let level = if cat == 5 { item as u8 } else { self.cfg.level(cat, item) };
+        self.rec.own(cat, item, level);
+    }
+
     /// FUN_0032E510: one purchase in a category, the first item that has one: tires may go straight to level 3,
     /// anything to level 2 when the car's group allows it, else level 1. Category 5 is the nitrous (power item 6).
     fn buy_one(&mut self, cat: usize, max: u8, count: &mut i32, preview: bool) -> bool {
@@ -298,6 +309,63 @@ impl Shop<'_> {
     }
 }
 
+/// The shop movies' purchase hand-back (the garage update FUN_003375C0): the single-part, visual-part and paint
+/// prices are charged by the `ds_` / `ms_` / `ps_` / `vs_vp_<car>` movies' own ActionScript, which lowers its
+/// `Fortune` text and sets `updateMoney` to 1. The game then reads `Fortune` back with sscanf `"$%d"` (0 when the
+/// variable is missing or does not parse), adds the drop to the current car's spent money (FUN_00337328: the old
+/// money − the new) and takes the new money as the career's. The caller then clears the movie's `updatemoney`,
+/// shows the new `Fortune` on the HUD movie and sets its `updatemoney` to 1.
+pub fn update_money(fortune: Option<&str>, rec: &mut CarRecord, money: &mut i32) {
+    let new = fortune.map_or(0, dollars);
+    rec.spent = rec.spent.wrapping_add(money.wrapping_sub(new));
+    *money = new;
+}
+
+/// The garage's car slots (options +0x568: 30 configuration records of 0x104 bytes; the count DAT_006E08FC, the
+/// current slot DAT_006E08FD). A slot is known by the vehicle name at config +0xDF, which also picks the profile's
+/// car record (FUN_004AF820 → FUN_004B2A90).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Garage {
+    pub cars: Vec<String>,
+    pub current: u8,
+}
+
+/// FUN_0032EE98's limit: a 31st car is refused.
+pub const GARAGE_SLOTS: usize = 30;
+
+impl Garage {
+    /// FUN_0032EE98(car, price, colour): the dealership's purchase, after the movie took the money. A car already in
+    /// the garage, or a full garage, refunds the price and gives false. Otherwise the car's config is copied to the
+    /// next slot (its +0xDE set to 1; with a colour, its name set through FUN_004AF750) and its record's spent money
+    /// becomes the price (not added to); the profile is marked changed (DAT_006F2CBC).
+    pub fn add(&mut self, car: &str, price: i32, rec: &mut CarRecord, money: &mut i32) -> bool {
+        if self.cars.iter().any(|c| c == car) || self.cars.len() >= GARAGE_SLOTS {
+            *money = money.wrapping_add(price);
+            return false;
+        }
+        self.cars.push(car.to_string());
+        rec.spent = price;
+        true
+    }
+
+    /// The garage's `readytosell` action (FUN_00333D28, garage mode 5): the car's record is cleared (FUN_004AEF78
+    /// clears +8..+0x1BA, so every part bit), the money gains 80 % of its spent money (`(int)((float)spent · 0.8f)`,
+    /// truncated), spent becomes 0, every slot holding that car is removed from the last down (FUN_004BB6A0) and the
+    /// current slot becomes 0. Gives the new money.
+    pub fn sell(&mut self, car: &str, rec: &mut CarRecord, money: &mut i32) -> i32 {
+        let spent = rec.spent;
+        *rec = CarRecord::default();
+        *money = money.wrapping_add((spent as f32 * 0.8f32) as i32);
+        for i in (0..self.cars.len()).rev() {
+            if self.cars[i] == car {
+                self.cars.remove(i);
+            }
+        }
+        self.current = 0;
+        *money
+    }
+}
+
 /// The brake model a brake level shows (FUN_0032E710 / FUN_00330A70 for cars, model +0x3814 ≠ 2): slot 9.
 pub fn brake_model(level: u8) -> &'static str {
     match level {
@@ -343,6 +411,17 @@ mod tests {
     }
 
     #[test]
+    fn a_menu_install_records_the_current_level() {
+        let pr = Prices::default();
+        let (mut cfg, mut rec, mut money) = (Upgrades::default(), CarRecord::default(), 0);
+        cfg.set_level(2, 1, 2);
+        let mut s = Shop { cfg: &mut cfg, rec: &mut rec, prices: &pr, money: &mut money, perf_menu: true, airbag_pattern: None, dirty: false };
+        s.installed(2, 1);
+        s.installed(5, 1);
+        assert_eq!((s.rec.perf_owned, s.cfg.changed), (1 << (0x1B + 3 + 2) | 1 << (0x28 + 4), 0x8000_0000 | 0x2_0000));
+    }
+
+    #[test]
     fn auto_upgrade_buys_by_category_order_and_previews() {
         let pr = prices(&[(0, 6, &[0, 2520, 5292]), (0, 0, &[0, 480, 1008]), (4, 0, &[0, 1440, 3024, 4320]), (1, 0, &[0, 720, 1512])]);
         let (mut cfg, mut rec, mut money) = (Upgrades::default(), CarRecord::default(), 5000);
@@ -382,5 +461,33 @@ mod tests {
         let pr = Prices::from_player(&p);
         assert_eq!((pr.price(0, 0, 1), pr.price(0, 0, 2), pr.price(0, 6, 2), pr.price(4, 0, 3), pr.len(4, 0)), (480, 1008, 5292, 4320, 4));
         assert_eq!((pr.price(1, 1, 1), pr.price(2, 0, 2), pr.price(3, 0, 1)), (1260, 4032, 660));
+    }
+
+    #[test]
+    fn the_movie_hands_back_the_money() {
+        let (mut rec, mut money) = (CarRecord { spent: 100, ..Default::default() }, 5000);
+        update_money(Some("$4250"), &mut rec, &mut money);
+        assert_eq!((rec.spent, money), (850, 4250));
+        update_money(None, &mut rec, &mut money);
+        assert_eq!((rec.spent, money), (5100, 0));
+    }
+
+    #[test]
+    fn the_dealership_adds_refunds_and_sells() {
+        let mut g = Garage::default();
+        let (mut rec, mut money) = (CarRecord::default(), 1000);
+        assert!(g.add("350z_04", 999, &mut rec, &mut money));
+        assert_eq!((rec.spent, money, g.cars.len()), (999, 1000, 1));
+        assert!(!g.add("350z_04", 500, &mut rec, &mut money));
+        assert_eq!((rec.spent, money), (999, 1500));
+        for i in 1..GARAGE_SLOTS {
+            g.add(&format!("car{i}"), 0, &mut CarRecord::default(), &mut money);
+        }
+        assert!(!g.add("full", 7, &mut CarRecord::default(), &mut money));
+        assert_eq!((g.cars.len(), money), (GARAGE_SLOTS, 1507));
+        rec.perf_owned = 0b101;
+        g.current = 5;
+        assert_eq!(g.sell("350z_04", &mut rec, &mut money), 1507 + 799);
+        assert_eq!((rec, g.current, g.cars.len()), (CarRecord::default(), 0, GARAGE_SLOTS - 1));
     }
 }

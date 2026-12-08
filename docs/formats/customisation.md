@@ -121,8 +121,22 @@ money and the config (+4 = 0x81). A real run shows `AutoUpgradeDone` "%s $%d.00"
 for a car (model +0x3814 ≠ 2) sets the brake model slot 9 by the brake level: `brake_plain`, `brake_drilled`,
 `brake_slotdrill` (the menu's own level change does the same, FUN_00330A70 / FUN_00331EC8).
 
-Open (X-14): the menus' single-part flow (FUN_00330A70 browses levels through FUN_004AE470 and the menu state;
-where it charges is not traced), visual parts and paint prices, the dealership (C-02).
+**Single parts, visual parts and paint** are sold by the shop movies themselves (`ds_` / `ms_` / `ps_` /
+`vs_vp_<car>.pck`): their ActionScript charges the price, lowers its `Fortune` text and sets `updateMoney` = 1. The
+garage update (FUN_003375C0) then reads `Fortune` with `sscanf("$%d")` (0 when missing), adds the drop to the car
+record's spent money (FUN_00337328: old money − new) and takes the new money, clears the movie's `updatemoney` and
+shows `Fortune` on the HUD movie (`garage::update_money`). The menu browses levels through FUN_004AE470
+(FUN_00330A70); when the movie sets `gotoinstallation` (or `ColorpickerPurchased`) the part is recorded
+(FUN_00327D08): in the performance menu its change bit and its bit at base + 3 · item + the car's current level,
+category 5 using the item for the level (`Shop::installed`); the other menus set visual-part bits in sets 0 / 1 by
+the part's kind (C-03).
+
+**Dealership** (`garage::Garage`): the car slots are options +0x568 (30 × 0x104, count DAT_006E08FC, current
+DAT_006E08FD), known by the vehicle name at config +0xDF. Buying (FUN_0032EE98(car, price, colour), after the movie
+charged) refunds the price when the car is already in the garage or 30 slots are full; else it copies the config to
+the next slot (+0xDE = 1) and sets the car record's spent money to the price. Selling (`readytosell`, FUN_00333D28
+in garage mode 5) clears the record (FUN_004AEF78: +8..+0x1BA), pays `(int)((float)spent · 0.8f)`, zeroes spent,
+removes every slot of that car from the last down (FUN_004BB6A0) and selects slot 0.
 
 ## Not customisation
 
