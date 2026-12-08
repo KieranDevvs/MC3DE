@@ -211,14 +211,32 @@ pub enum Field {
 pub struct Fields {
     pub items: Vec<(String, Field)>,
     pos: usize,
+    /// A binary career stream the fields are read from as they are asked for (`from_stream`).
+    src: Option<crate::careerstream::Reader>,
 }
 
 impl Fields {
+    /// The fields of a career block's binary stream (`careerstream`), decoded as the loaders read them.
+    pub fn from_stream(bytes: &[u8]) -> anyhow::Result<Fields> {
+        Ok(Fields { src: Some(crate::careerstream::Reader::new(bytes)?), ..Default::default() })
+    }
+
+    /// Whether a stream's every byte was read (true without a stream).
+    pub fn stream_done(&self) -> bool {
+        self.src.as_ref().is_none_or(|r| r.done())
+    }
+
     pub fn put(&mut self, key: &str, v: Field) {
         self.items.push((key.to_string(), v));
     }
 
     fn next(&mut self, key: &str) -> Option<Field> {
+        if self.pos == self.items.len()
+            && let Some(r) = &mut self.src
+        {
+            let v = r.next(key)?;
+            self.items.push((key.to_string(), v));
+        }
         let (k, v) = self.items.get(self.pos)?;
         if !k.eq_ignore_ascii_case(key) {
             return None;

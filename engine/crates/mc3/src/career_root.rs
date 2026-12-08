@@ -798,6 +798,30 @@ mod tests {
         assert!(matches!(d.kb.stats.get("ghTP"), Some(crate::stats::Value::Float(h)) if h == 0.5));
     }
 
+    /// The career's stream through the PS2's binary block (X-21, `careerstream`): every field has a writer, the
+    /// block fits its 25,000 bytes and reading it back gives the same career and the same fields.
+    #[test]
+    fn a_career_survives_the_binary_stream() {
+        let Some(mut c) = career() else { return };
+        c.world.owned_cars = 1;
+        continue_in(&mut c, 0);
+        continue_in(&mut c, 0);
+        c.event(0, None);
+        let fields = c.save(0.5);
+        let bytes = crate::careerstream::encode(&fields).unwrap();
+        assert!(bytes.len() <= crate::careerstream::BLOCK);
+        let mut f = crate::taskmgr::Fields::from_stream(&bytes).unwrap();
+        let mut d = career().unwrap();
+        d.load_save(&mut f, false);
+        assert!(f.stream_done(), "every byte read");
+        assert_eq!(d.kb.won, c.kb.won);
+        assert_eq!(d.kb.money, c.kb.money);
+        assert_eq!(d.percent, c.percent);
+        let again = d.save(0.0);
+        let strip = |f: &crate::taskmgr::Fields| f.items.iter().filter(|(k, _)| k != "v" && k != "eId" && k != "sId").cloned().collect::<Vec<_>>();
+        assert_eq!(strip(&again), strip(&fields), "the reloaded career writes the same fields (stats aside: ghTP adds)");
+    }
+
     /// FUN_004CD108 for an arcade race: the mediator picks at most the asked count, all of a chosen car when one is.
     #[test]
     fn arcade_setup_fills_the_slots() {

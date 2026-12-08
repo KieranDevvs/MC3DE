@@ -1947,7 +1947,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       submissions, the libmc calls, the save directory names (`BESLES-53717<name>`), the files (`<dir>` = the
       101,076-byte career buffer: header, the options structure, the `XJ97` career stream with its field order and
       record classes; `file01` = the race editor's 75 user races; `icon.sys`; loading, the header check and the import
-      of older 67,836-byte saves; the options structure's block map) are in savegame.md; open: the 0x140-byte control
+      of older 67,836-byte saves; the options structure's block map) are in savegame.md; 2026-12-08: the career
+      stream's binary form is ported (`careerstream`: every writer's size and alignment, strings as C strings, the
+      hookmen's wider `City` / `HookmanIdx`; `encode` and `Fields::from_stream` round-trip a real career,
+      `a_career_survives_the_binary_stream`); open: the 0x140-byte control
       blocks and the 0x1BC car records in detail, the 0xC0-byte race-editor body, and writing saves from the engine)
 - [ ] X-22 Replays and photo mode (if present), race editor (the HUD's splash draw flag: in the replay state, app state DAT_00619958 +4 = 3,
       FUN_00296390 draws only channel 2, the song title; hud.md "Splashes", GU-61)

@@ -76,6 +76,7 @@ mod tasks;
 mod taskmgr;
 #[allow(dead_code)] // Driven by the front end (X-15) and the race session (G-04 / G-05).
 mod career_root;
+mod careerstream;
 #[allow(dead_code)]
 mod garage;
 mod save;

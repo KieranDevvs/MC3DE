@@ -113,9 +113,18 @@ source game is presumably the original Midnight Club 3, not checked.)
     FUN_004C1458(+0x28) = `TimeOfDay` (+0x54), `Weather` (+0x58), `TODTimeSpend` (byte +0x5C),
     `TODTimeAllocated` (byte +0x5D), `AdvanceTriggered` (byte +0x5E) (writers FUN_005D3970 / 0x5D3A60 / 0x5D3428
     / 0x5D0988, the time-of-day state of progress.md "tune.conditions").
-  Writer sizes (the value's bytes; cores 0x5D1B88.. advance by these): u32 = FUN_005D1C50 / 0x5D75E8 / 0x5D3250 /
-  0x5DE300, u16 = FUN_005D22D0 / 0x5D87D8, u8 = FUN_005D3428 / 0x5D0988 / 0x5D3CD0, string (20 bytes) = FUN_005D7610 /
-  0x5D7720. The order (names are labels only):
+  Writer sizes and alignment (traced 2026-12-08 from the cores; the engine's codec is `mc3::careerstream`):
+  u32 = FUN_005D1C50 / 0x5D75E8 / 0x5D3250 / 0x5DE300 / 0x5D3970 / 0x5D3A60 and the float FUN_005D8A00 (cores
+  0x5D1B88 / 0x5D7520 / 0x5D3188 / 0x5DE238 / 0x5D38A8 / 0x5D3998 / 0x5D8938), each first aligning the position to 4;
+  u16 = FUN_005D22D0 / 0x5D87D8 (cores 0x5D2208 / 0x5D8710), aligned to 2; u8 = FUN_005D3428 / 0x5D0988 / 0x5D3CD0 /
+  0x5D8D20 (`Flags`), packed; strings = FUN_005D7610 (core FUN_00590D60): the C string with its terminator,
+  unaligned (not a fixed 20 bytes); FUN_005D7720 (core 0x5D7638) = the 0x14-byte `CruiseStartData` block, aligned to
+  4; FUN_005D8E20 (core 0x5D8D48) = the 3-byte `OpponentConfig`, aligned to 2. The alignment is of the absolute
+  address (the block starts 4-aligned at file 0x1292C). The header's u32 at +8 is the bytes written, header included
+  (FUN_005909F0). A label's size depends on its writer, not its name: the hookman entries (FUN_004D7A80) write `City`
+  as a u32 and `HookmanIdx` as a u16, the race records (FUN_004C9A98, FUN_004C9788) both as bytes; the long-term race
+  infos are 0x280 unnamed u16 values; the statistics' `v` is a u32 (FUN_005D3250) and `eId` / `sId` u32 / u16
+  (FUN_004BED50). The order (names are labels only):
   - **FUN_004C7318(career +0x0C)**: `CurrentCareerCity` u32 (+0x50), `CurrentStrictlyCareerCity` u32 (+0x54),
     `NumOpenRaces` u32 + the open races, `NumPutAsideRaces` u32 + races, `NumHistoricRaces` u32 + races,
     `NumPreviousRacesCareer` u32 + {`City` u8, `RaceIdx` u16} per race (FUN_004C9788, ring of 30 at +0x928),
