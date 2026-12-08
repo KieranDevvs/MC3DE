@@ -362,7 +362,7 @@ renderer's texture (+0x14) gets the paint colours and gradients (`m_color%d` / `
   vinyl, wheels and part kits; +0xDD is not a file field, so `ModValue` survives the load.
 - **Presets `<vp>_<n>`:** they are named only through racer setup +0x279. FUN_004CD2B0 copies a race-setup
   record into the session:
-  - +0x26 holds the racer count, capped at 5 in mode 2; +0x34 holds 8 entries of 3 bytes (car index, preset, …).
+  - +0x26 holds the racer count, capped at 5 in rain (set-up +8 = 2); +0x34 holds 8 entries of 3 bytes (car index, preset, …).
   - For each used entry it sets the car (+0x274, FUN_004BE7F0) and the name FUN_004C9F30 builds:
     `"%s_%d"`(vehicle list name, preset + 1), or `"%s"` of a saved custom car for a negative index (FUN_004C9E78).
   - FUN_004BE850 stores the entry's third byte at +0x29C, and FUN_004BE8E8 sets the flag +0x278.

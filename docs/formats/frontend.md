@@ -423,18 +423,28 @@ below 0 → 4, then 0 / 1 / 2 / 3 from 0.009999 / 0.019999 / 0.039999), with the
 pedestrians +0x10 = FUN_004B9998(record +0x08; below 0 → 4, 0 → 0, then 1 / 2 / 3 from 0.010415 / 0.01389).
 `Arcade::traffic_option`. The session keeps the value for later (career, free roam) loads, and so does the engine's
 `--traffic`.
-- Opponents (traced 2026-12-08; the count ported, `race::opponent_mask`, `--opponents N,M`): FUN_0033E850 (a type other than roam 0 / tag 13) passes set-up +0x40
+- Opponents (traced and ported 2026-12-08: `Mediator::arcade_setup`, `Arcade::race_setup`; `race::opponent_mask`,
+  `--opponents N,M` for the count alone): FUN_0033E850 (a type other than roam 0 / tag 13) passes set-up +0x40
   to FUN_004CD108, which builds a race descriptor (FUN_004C9BE8; +0x02 race, +0x04 city), sets the count
   (FUN_004D6910) and runs the opponent set-up FUN_004CCC58 (`Setup basis`: FUN_004D5898 picks the cars and fills
   the descriptor's count +0x26); FUN_004CD2B0 then sets the session's opponent mask +0x3D4 to all ones and clears
-  the bits from the count (at most 5 in session mode 2) up to the record's `OpponentCount`, and sets or clears the
+  the bits from the count (at most 5 in rain: set-up +8 = 2) up to the record's `OpponentCount`, and sets or clears the
   record's cop / non-competitor bits (FUN_004B9C10) by descriptor bit 0x10; the `.rac` parser FUN_003D6E88 keeps an
   `Opponent` block only when its bit is set (race +0x18 = the set bits among the first n, FUN_004BE7B8). The
   shipped `.rac` files list the `OpponentCount` competitors first, then the record's non-competitors and cops
   (FUN_004B9C10's slots `OpponentCount` + k), so the engine drops blocks count..`OpponentCount` when the race loads;
-  the racer count (the intro and pre-race camera picks) follows. Open:
-  FUN_004D5898's picks (the cars replace the `.rac` `CarType`s, and the count +0x26 is what they fill), descriptor
-  bit 0x10 (the cop / non-competitor bits; the engine keeps them set), the power-ups, the opponent-car step and the
+  the racer count (the intro and pre-race camera picks) follows.
+  FUN_004CD108 (args: the mediator, the set-up, its +0x40 count and the preset count:
+  with MenuCustom's opponent car, FUN_0033E850 writes it into all eight slots (FUN_004BE808) and presets the whole
+  count, else none) builds the descriptor (city, the race's record index, career order +0x25 = the player car's
+  FUN_004C3330 + 15, at most 200; the preset slots' cars), resets the mediator (FUN_004CCC00), sets its order +0x74
+  to the same, its starter +0x7C to 1 (never) and +0x80 to 0, cops +0x78 1 (never) for a user race only, and the AI
+  set-up's forced count +0x34, presets +0x38 / +0x3C and side-quest flag +0x18; then FUN_004CCC58 (a filler's
+  basis: the cops drawn against `ProbabilityOfCops`, the cars FUN_004D5898) and FUN_004CD2B0 (the slots: car,
+  `<vehicle>_<n>` config, upgrade; the mask). The race load (FUN_003D7760, except find_hook / hookman_cruise /
+  follow) gives each kept competitor its slot's car (FUN_004BE838 ≠ −1 → FUN_004AF7B0), loads the slot's config
+  name before the stock `<vp>.carcfg`, and applies the slot's upgrade byte (FUN_004BE870 → FUN_004ADD20). Open:
+  the power-ups, the opponent-car step and the
   pedestrians (the race's ped density +0x670 goes to the peds, FUN_0045E180, which the port does not have, F-21).
 
 ## Options (MenuGeneral)

@@ -2491,8 +2491,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `frontend::ArcadeSetup`: city / race type / race over the `.loc` lists; MenuCustom (0x1A) ported,
       `frontend::CustomOptions`, its time / weather and traffic applied (traffic.md "Race density": a race's roads
       take its `RaceDensity` or the option, capped at 0.04), cross loads the race, its opponent count applied (the session
-      mask FUN_004CD2B0, `race::opponent_mask`: the `.rac` competitors past the count do not load); open: its
-      pedestrian option (no peds, F-21), the opponent car and FUN_004D5898's car picks; MenuCustomRaceType (0x1B) ported for regular races, `frontend::RaceTypeOptions`,
+      mask FUN_004CD2B0, `race::opponent_mask`: the `.rac` competitors past the count do not load) and its cars
+      (FUN_004CD108 through the career mediator, `Mediator::arcade_setup`: the picks or MenuCustom's opponent car,
+      their presets and upgrades, and the cops drawn; FUN_003D7760 swaps them in); open: its pedestrian option (no
+      peds, F-21); MenuCustomRaceType (0x1B) ported for regular races, `frontend::RaceTypeOptions`,
       its lap override applied, and its battle options (`frontend::BattleOptions`); open: Last Man Out and the
       battle options in the race; MenuCareer (0x1C) ported, `CareerMenu`, its garage from the profile's save (S-01) and its follow-on screens (dealership, garage, nickname, stats) not ported; the help box is ported, `frontend::HelpBox`; the arcade car select is ported, `frontend::CarLists`,
       over the showroom: garage slots need the save game, S-01; the menu lists' up / down sounds play (frontend.md "Menu

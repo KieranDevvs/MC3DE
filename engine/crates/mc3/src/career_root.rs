@@ -631,6 +631,25 @@ mod tests {
         assert!(c.out.contains(&Effect::Cruise(0)));
     }
 
+    /// FUN_004CD108 for an arcade race: the mediator picks at most the asked count, all of a chosen car when one is.
+    #[test]
+    fn arcade_setup_fills_the_slots() {
+        let Some(mut c) = career() else { return };
+        // A San Diego race with seven `OpponentCount`.
+        let Some(race) = c.t.recs[0].iter().position(|r| r.opponents == 7 && r.race_type != 21) else { return };
+        let mut e = Env { t: &c.t, u: &c.u, kb: &mut c.kb, sel_seed: &mut c.flow.sel_seed, players: 1, skill: 1.0 };
+        let (o, s) = c.mediator.arcade_setup(&mut e, 0, race as i32, 3, -1, 40, false, 0);
+        assert_eq!(o.career_order, 55);
+        assert!(s.slots.len() <= 3 && !s.slots.is_empty(), "{s:?}");
+        for k in s.slots.len()..7 {
+            assert_eq!(s.mask >> k & 1, 0, "{s:?}");
+        }
+        let car = s.slots[0].as_ref().unwrap().car;
+        let mut e = Env { t: &c.t, u: &c.u, kb: &mut c.kb, sel_seed: &mut c.flow.sel_seed, players: 1, skill: 1.0 };
+        let (_, s) = c.mediator.arcade_setup(&mut e, 0, race as i32, 2, car, 40, false, 0);
+        assert_eq!(s.slots.iter().flatten().map(|s| s.car).collect::<Vec<_>>(), [car, car], "{s:?}");
+    }
+
     /// The set-up block's opponents are real cars with their presets and upgrade levels.
     fn check_session(c: &Career) {
         let s = c.session.as_ref().expect("a race entry fills the set-up block");

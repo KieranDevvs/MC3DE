@@ -875,6 +875,38 @@ impl Mediator {
         out.nitros = self.nitros(o.career_order as i32);
         out
     }
+
+    /// FUN_0033E850 → FUN_004CD108 for an arcade race (any type but roam and tag): a descriptor for the city race
+    /// (FUN_004C9BE8 / FUN_004C9980) at the player car's career order + 15 (FUN_004C3330, at most 200), the set-up's
+    /// slot cars as its first `preset` opponents (FUN_004C9E48; MenuCustom's opponent car fills all `count` of them
+    /// through FUN_004BE808, else none), the mediator reset (FUN_004CCC00) with that order (+0x74), no starter
+    /// (+0x7C 1), cops never for a user race (+0x78 1), the AI set-up forced to `count` opponents (FUN_004D6910) with
+    /// `preset` set (FUN_004D6918) and the side-quest flag (FUN_004D68D8, no skill ratio); then "Setup basis" and the
+    /// set-up block (FUN_004CD2B0).
+    #[allow(clippy::too_many_arguments)]
+    pub fn arcade_setup(&mut self, e: &mut Env, city: i32, race: i32, count: i32, opponent_car: i32, car_order: i32, user_race: bool, weather: u32) -> (OpenRace, RaceSetup) {
+        let order = (car_order + 15).min(200);
+        let mut o = OpenRace::new(city as i8, race as i16);
+        o.career_order = order as u8;
+        let preset = if 0 <= opponent_car { count.clamp(0, 8) } else { 0 };
+        for slot in o.opponents.iter_mut().take(preset as usize) {
+            slot[0] = opponent_car as i8;
+        }
+        self.reset();
+        self.order = order;
+        self.starter = 1;
+        self.arcade = false;
+        self.setup.forced = count;
+        self.setup.preset = preset;
+        self.setup.fixed = 0;
+        self.setup.side_quest = true;
+        if user_race {
+            self.cops = 1;
+        }
+        self.setup_basis(e, &mut o);
+        let s = self.slots(e.t, e.kb, &o, weather);
+        (o, s)
+    }
 }
 
 #[cfg(test)]

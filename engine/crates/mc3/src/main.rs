@@ -242,6 +242,17 @@ struct Args {
     /// `--opponents N,M`: the arcade set-up's opponent count +0x40 (N) and the race record's `OpponentCount` (M):
     /// FUN_004CD2B0 clears the session mask's bits N..M, so the `.rac` `Opponent` blocks N..M do not spawn.
     opponents: Option<(i32, i32)>,
+    /// The arcade's race set-up block (FUN_0033E850 → FUN_004CD108 → FUN_004CD2B0; not a flag): its mask replaces
+    /// `opponents`', and each slot (vehicle, config name, upgrade blend) replaces the kept competitor's car
+    /// (FUN_003D7760).
+    race_setup: Option<ArcadeRaceSetup>,
+}
+
+/// The arcade race's set-up block as the race load reads it.
+#[derive(Clone, Debug, Default)]
+struct ArcadeRaceSetup {
+    mask: u32,
+    slots: Vec<Option<(String, String, f32)>>,
 }
 
 fn floats(s: &str) -> Result<Vec<f32>> {
@@ -310,6 +321,7 @@ fn parse_args() -> Result<Args> {
         laps: None,
         traffic: None,
         opponents: None,
+        race_setup: None,
     };
     while let Some(a) = args.next() {
         let mut value = || args.next().with_context(|| format!("{a} needs a value"));
@@ -1351,11 +1363,21 @@ impl Game {
                 }
                 // FUN_003D6E88 keeps an `Opponent` block only when its bit of the session mask is set (+0x3D4,
                 // FUN_004CD2B0; the arcade's opponent count clears the competitors past it).
-                if let Some((n, m)) = args.opponents {
-                    let kept = race::opponent_mask(args.opponents);
+                let kept = args.race_setup.as_ref().map_or_else(|| race::opponent_mask(args.opponents), |s| s.mask);
+                if kept != u32::MAX {
                     let total = r.opponents.len();
                     r.opponents = std::mem::take(&mut r.opponents).into_iter().enumerate().filter(|&(i, _)| kept >> i.min(31) & 1 != 0).map(|(_, o)| o).collect();
-                    log::info!("opponents: {n} of {m} ({} of {total} blocks kept)", r.opponents.len());
+                    log::info!("opponents: mask {kept:#x} ({} of {total} blocks kept)", r.opponents.len());
+                }
+                // FUN_003D7760 (unless find_hook / hookman_cruise / follow): a racer whose set-up slot names a car
+                // takes it, and the slot's config and upgrade.
+                if let Some(s) = &args.race_setup
+                    && !["find_hook", "hookman_cruise", "follow"].iter().any(|t| r.race_type.eq_ignore_ascii_case(t))
+                {
+                    for (o, (vp, _, upgrade)) in r.opponents.iter_mut().zip(&s.slots).filter_map(|(o, s)| Some((o, s.as_ref()?))) {
+                        o.car = vp.clone();
+                        o.upgrade = *upgrade;
+                    }
                 }
                 (Some(r), Some(p))
             }
@@ -1845,7 +1867,7 @@ impl Game {
                 if let Some(p) = &preset {
                     game.lead_offsets = (p.ahead, p.behind);
                 }
-                for o in &r.opponents {
+                for (slot, o) in r.opponents.iter().enumerate() {
                     let vp = o.car.to_ascii_lowercase();
                     let glb = std::path::Path::new(car_path).with_file_name(format!("{vp}.glb"));
                     let Ok(mut scene) = Scene::load(&glb) else {
@@ -1860,7 +1882,14 @@ impl Game {
                     // `<race>/<NN>_<vp>.carcfg` (no shipped file has that form) or else the stock `<vp>.carcfg` onto it
                     // (FUN_004AFE60). Without a file the default stays (`WheelSettings::opponent_default`).
                     let loads = !matches!(r.race_type.to_ascii_lowercase().as_str(), "find_hook" | "hookman_cruise" | "follow");
-                    let cfg = loads.then(|| Tune::load(tune_root.join("vehicle").join("customdata").join(format!("{vp}.carcfg"))).ok()).flatten();
+                    // A set-up slot's name (racer setup +0x279, the arcade's `<vehicle>_<n>` preset) comes first.
+                    let named = args.race_setup.as_ref().and_then(|s| s.slots.get(slot)?.as_ref()).map(|s| s.1.clone()).filter(|n| !n.is_empty());
+                    let cfg = loads
+                        .then(|| {
+                            let dir = tune_root.join("vehicle").join("customdata");
+                            named.and_then(|n| Tune::load(dir.join(format!("{n}.carcfg"))).ok()).or_else(|| Tune::load(dir.join(format!("{vp}.carcfg"))).ok())
+                        })
+                        .flatten();
                     let wheels = cfg.as_ref().map_or_else(carsim::carcfg::WheelSettings::opponent_default, carsim::carcfg::WheelSettings::from_carcfg);
                     // Its sound records' upgrade levels (the default carcfg's are 0).
                     let audio_levels = cfg.as_ref().map(|c| engine_sound::AudioLevels::from_levels(&crate::garage::Upgrades::from_carcfg(c).state)).unwrap_or_default();
@@ -4893,6 +4922,10 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             a.screen.step(1.0 / 60.0, 0);
         }
         println!("arcade items: {:?} -> {:?}, laps {}", a.screen.menu.items.iter().map(|i| game.strings.get(&i.label)).collect::<Vec<_>>(), a.race(&args.scene), a.laps());
+        if let (Some(t), Some((_, scene))) = (game.tune_dir.as_deref(), a.race(&args.scene)) {
+            let weather = if scene.contains("_rainy") { 2 } else { 0 };
+            println!("arcade race setup: {:?}", a.race_setup(&game, std::path::Path::new(t), weather));
+        }
         let font = font::Font::load(&mut ui, &device, &queue, &game.scene_dir.join("strings").join("fonts"), "smallspace")?;
         sprites.clear();
         sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
@@ -5957,6 +5990,36 @@ impl Arcade {
         let o = self.custom?;
         let r = self.world.lists[self.setup.city].get(self.setup.race)?;
         (!matches!(self.setup.race_type, 0 | 13)).then_some((o.opponents, r.opponents))
+    }
+
+    /// The race set-up block for the arcade race (FUN_0033E850 → FUN_004CD108, `Mediator::arcade_setup`): the
+    /// opponents the career mediator picks at the player car's career order (FUN_004C3330 on its `vehicle.lst`
+    /// AiCORange, stock upgrade), all of MenuCustom's opponent car when one is chosen. The knowledge base is the
+    /// loaded profile's; its `Seed` (and the selector's) start from the clock, as the career reset seeds it.
+    fn race_setup(&self, game: &Game, tune: &std::path::Path, weather: u32) -> Option<ArcadeRaceSetup> {
+        let o = self.custom?;
+        if matches!(self.setup.race_type, 0 | 13) {
+            return None;
+        }
+        let (t, u, p) = game.career.as_ref()?;
+        let progress = tune.join("progress");
+        let load = |n: &str| Tune::load(progress.join(n)).ok();
+        let mut m = mediator::Mediator::new(load("tune.racesetup").as_ref(), load("vehilcesetup.progress").as_ref());
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as i32).unwrap_or(1);
+        let mut kb = kb::Kb::new(t, 0, 34, seed);
+        kb.p = p.clone();
+        let mut sel_seed = kb.seed;
+        let vp = match *self.cars.first()? {
+            frontend::CarChoice::Showroom(v) => self.vehicles.get(v)?.clone(),
+            frontend::CarChoice::Garage(i) => self.garage.get(i)?.clone(),
+        };
+        let ranges = mc3_assets::overlay::read_to_string(tune.join("vehicle").join("vehicle.lst")).map(|t| difficulty::vehicle_co_ranges(&t)).unwrap_or_default();
+        let car_order = ranges.get(&vp.to_ascii_lowercase()).map_or(p.career_order as i32, |&(s, e)| difficulty::arcade_key(s, e, -1));
+        let mut e = mediator::Env { t, u, kb: &mut kb, sel_seed: &mut sel_seed, players: self.setup.players, skill: 1.0 };
+        let (_, s) = m.arcade_setup(&mut e, self.setup.city as i32, self.setup.race as i32, o.opponents, o.opponent_car, car_order, false, weather);
+        let slots: Vec<_> = s.slots.iter().map(|s| s.as_ref().and_then(|s| Some((t.vehicles.get(s.car as usize)?.clone(), s.config.clone(), (s.upgrade.max(0) as f32) / 100.0)))).collect();
+        log::info!("arcade opponents: {:?} (mask {:#x}, order {car_order})", slots, s.mask);
+        Some(ArcadeRaceSetup { mask: s.mask, slots })
     }
 
     /// The set-up's traffic option +0x0C at the start (FUN_0034C870 → FUN_0033E630): MenuCustom's choice
@@ -7550,6 +7613,8 @@ impl App {
             self.args.laps = Some(laps);
             self.args.traffic = a.traffic_option();
             self.args.opponents = a.opponent_option();
+            let weather = if scene.contains("_rainy") { 2 } else { 0 };
+            self.args.race_setup = self.game.tune_dir.as_deref().and_then(|t| a.race_setup(&self.game, std::path::Path::new(t), weather));
             if let Some(car) = a.car_path(&scene) {
                 log::info!("arcade car {car}");
                 if self.args.collision.is_none() {
