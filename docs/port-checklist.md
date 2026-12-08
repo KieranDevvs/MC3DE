@@ -933,6 +933,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       (the car's +0x4C → +0x38 / +0x34 → +0x60 → +0xC values' difference) / 150 and the vehicle's AiCO range
       position (FUN_004B1FB0). Those car values are not mapped, so career races keep the scale 0.5 and the
       opponents' upgrades as the mediator's slots set them. Replace by tracing car +0x4C's +0x34 / +0x38.
+- [ ] GU-96 The other local players' won flag at the race end (M-01; opened 2026-12-08): racer +0x5D is set by the
+      lap handler's vt+0x140 test per racer, but the port computes it for the player only (`Game::player_won`), so
+      the other local players' finish splash takes it as clear and FUN_003DDC70 records no `vWIN` / `gWIN` for them
+      (`Game::race_stats`). Replace by running the won test (race.md "Racer won flag") for each local racer.
 - [x] GU-93 The in-race message box's layout (`Paused::open_confirm` over the pause list, U-03; opened and closed
       2026-12-08). In a race the front end is built again on `tune/ui/ingame` (FUN_00344B98, called from 0x1AA058).
       The background switches that apply FeView records (FUN_00322350 / FUN_00322308) are all in front-end code, so
@@ -2487,13 +2491,14 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       race +0x0D; the career marked changed), the career pause list is the career's (`Context::career`), and its
       Restart (FUN_00358088) reports 3, updates, leaves and reloads the race (live). Open: the race-over flow after
       the result (race states 10 / 11: the save, then FUN_004BFB88 + FUN_004C00D0 for the cruise types 1 / 3; the
-      confirm's FUN_00357F08 event 3), FUN_003DDC70's statistics, the score object (root +0x1C), `teardown` after
+      confirm's FUN_00357F08 event 3), the score object (root +0x1C), `teardown` after
       races (the pause's Look For Other Races, event 4, and Go to Garage, event 6, are ported), the
       session's cops / starter / nitro / autocross
       fields (the career race's checkpoint preset is ported, opponent-ai.md "In career"; its dynamic scale is
       GU-95; the career loading screen is ported, frontend.md "Loading screens"), races picked while
       cruising (`race_picked`), the city menu (1) and garage (7) states (U-03 / C-01); the save is written back at
-      the race-end save point with the career's changed flag (pc-save.md, `a_won_career_survives_the_save`))
+      the race-end save point with the career's changed flag (pc-save.md, `a_won_career_survives_the_save`); the
+      race-end statistics FUN_003DDC70 and the trip meter are ported in every mode, race.md "Race-end statistics")
 - [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (the logos'
       placement, spin, activation and collection are traced: race.md "R* logos"; they need the career mode and profile)
 - [ ] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks (from AI-03: the difficulty

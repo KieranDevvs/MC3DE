@@ -967,8 +967,40 @@ FUN_0033B580's questions for these choices: 0x14 `StartCruise_Warn` before race 
 `PM_AreYouSureExitToGarage`; 0x15 `PM_ShowReplayConfirm`. FUN_00353F38 first puts the root in its garage state
 (FUN_004C05C8); outside career it switches the pause manager to 0x12, and FUN_00357D68 runs the arcade's roam restart.
 
-Ported (`App::career_report`, `career_leave_race`): the state-6 report with the player's won flag
-(`Game::player_won`, set at the finish from the won test), the career Restart, and the pause's Look For Other Races
-(event 4) and Go to Garage (event 6) behind their questions. Live: Look For Other Races in CareerStart's race gives
-the race again (the task asks for it). The statistics, the score object, the race-over states 10 / 11, the Change
-Vehicle return and the non-career branches are open (G-04).
+Ported (`App::race_result`, `career_leave_race`): the state-6 report with the player's won flag
+(`Game::player_won`, set at the finish from the won test) in every mode, the career Restart, and the pause's Look
+For Other Races (event 4) and Go to Garage (event 6) behind their questions. Live: Look For Other Races in
+CareerStart's race gives the race again (the task asks for it). The score object, the race-over states 10 / 11, the
+Change Vehicle return and the non-career branches are open (G-04).
+
+### Race-end statistics (FUN_003DDC70, traced 2026-12-08)
+
+FUN_003DDC70(race, e) returns in the replay or when race +0x0D is set (so only the first report records). In career
+(DAT_00619B00 = 2) with race type ≠ 1 (race +0x10): e 0 counts `kWIN`; e 1 `k2ND` / `k3RD` by the player slot's
+place (racer +0x10), then `kTRS`; e 3 `kTRS` (FUN_004BEEF0: Int 1, Add, sId 0). Then for each player slot of
+DAT_0061B1E0 (+0x28 slots) that is local (FUN_00513718: always offline): the network-only `nFIN` / vt+0x130 /
+`n2ND` / `n3RD` / `nWIN` / `o:TI`; a slot whose won flag (+0x5D) is set, outside race type 1 and the race editor
+(session +0x48), counts `vWIN` (sId the car's vehicle index, car +0x4C → +4) and `gWIN`; with the race id (+0x12B4)
+≥ 0, outside the editor, a type with times (FUN_004B9E98: 4..9, 19, 21, 22) and the slot finished (+0x00): `r:TI`
+(Min, sId the race id) = the time (autocross 21: the best lap +0x24, else the finish time +0x0C), and when the
+distance (autocross: the best lap's trip distance +0x28, else the trip meter's) is over 0.01, `rASP` (Max) =
+distance · 3600 / time; then FUN_00514358 flushes the slot's trip meter. Last, the career's changed byte (+0x20) is set.
+
+The race id (set at 0x3D5614): FUN_004BE668(session) gives the race's `.loc` index (−1 in a race-editor session);
+when ≥ 0 and the city < 4, −1 if the type checks laps (FUN_004B9ED0: 7, 8, 9, 19, 21, 22) and the `.loc` entry's laps
+(+0x10) differ from the race's (+0x664), else (city << 12) | index (FUN_001A8588; the stats screen's `race_of`).
+
+The trip meter (class 0x635F88, 0x30 bytes): FUN_0050C910 creates one for a player's car (car +0x2C); the car update
+FUN_002C35F8 ticks it (FUN_0059F9E0): +0x0C = |body velocity (+0x40..+0x48)| × 2.237 (mph), +0x14 += +0x0C · dt /
+3600 (miles), +0x24 = the top speed, plus the 0–60 / 0–120 timers (+0x18 / +0x1C, thresholds +0x28 = 60 / +0x2C =
+120) and a timer +0x20 while car +0x74 > 0 (none read by the port). The lap handler FUN_003F3608 keeps the trip
+distance at each lap start (racer +0x1C, init 0) and a new best lap's distance (+0x28 = trip − +0x1C, init −1).
+FUN_00514358 (a local player, car +0x5E clear) adds the distance to `ckDS` (sId the session's city), `vDST` (sId the
+vehicle), `gkDS` and `nkDS`, a top speed over 10 to `gvTS` (Max), the play time DAT_00614438 / 3600 to `ghTP` (then
+cleared), and clears the meter (FUN_0059F9B8: +0x08..+0x24). Besides the race end it runs from the player reset
+FUN_00513758 (vtable slot, no static caller) and the player's teardown FUN_00511588.
+
+Ported (`racestats`, `Game::race_stats` / `flush_trips`): the counts, the wins, the time records and the trip
+meter (the player's and the other local players'), flushed at the race end and when the next world replaces the
+game; the race id from the race's `.loc` entry (live: Atlanta's `atl_circuit_easy_bucktown_race01` is 0x100B). The
+other local players' won flag is not tracked (GU-96); the player reset's flush has no port caller.

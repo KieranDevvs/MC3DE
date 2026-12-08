@@ -53,6 +53,7 @@ mod wheel_fx;
 mod prerace;
 mod recovery;
 mod race;
+mod racestats;
 mod console;
 mod carsim;
 mod data;
@@ -1217,8 +1218,15 @@ struct Game {
     race_over_music: bool,
     /// A career session (DAT_00619B00 = 2): the race or cruise the career root asked for.
     career_session: bool,
-    /// Race +0x0D: the race's result went to the career (FUN_003DDBB8).
-    career_reported: bool,
+    /// Race +0x0D: the race's result was reported (FUN_003DDBB8: the career's event and the statistics).
+    race_reported: bool,
+    /// The player's trip meter (car +0x2C, `racestats::Trip`): a new player's car starts one (FUN_0050C910).
+    trip: racestats::Trip,
+    /// The race id (race +0x12B4, `racestats::race_id`; −1 = none), the session's city (DAT_00619B10 +0) and the
+    /// player car's vehicle index (car +0x4C → +4, `vehicle.lst` order; none for a car outside it).
+    race_id: i32,
+    city_id: u16,
+    vehicle_id: Option<u16>,
     /// The player's racer +0x5D (won) as the finish left it (the lap handler's vt+0x140 test).
     player_won: bool,
     /// The career's changed byte (+0x20), which FUN_001B1670 reads with the options' (App keeps it current).
@@ -1460,6 +1468,58 @@ impl Game {
         }
     }
 
+    /// A car's vehicle index (car +0x4C → +4: its `vehicle.lst` position).
+    fn vehicle_index(&self, vp: &str) -> Option<u16> {
+        let (t, ..) = self.career.as_ref()?;
+        t.vehicles.iter().position(|v| v.eq_ignore_ascii_case(vp)).map(|v| v as u16)
+    }
+
+    /// FUN_003DDC70 for result `e` (`racestats::record`): the career's counts, then per local player (the player, then
+    /// the other local players, M-01) the wins, the race's time records and the trip meter's flush (FUN_00514358). The
+    /// other local players' won flag (+0x5D) is not tracked by the port (their finish splash also takes it as clear,
+    /// GU-96), so they record no wins.
+    fn race_stats(&mut self, e: i32) {
+        let Some((p, _)) = &self.race else { return };
+        let kind = p.race_type;
+        let slot = |r: &race::Racer, won: bool, place: i32, vehicle: Option<u16>| racestats::Slot {
+            won,
+            finished: r.finished.is_some(),
+            time: r.finished.unwrap_or(0.0),
+            best_lap: r.best_lap,
+            best_lap_distance: r.best_lap_trip,
+            place,
+            vehicle,
+        };
+        let player = slot(&p.racer, self.player_won, self.places.first().copied().unwrap_or(1), self.vehicle_id);
+        racestats::record(&mut self.stats, e, self.career_session, kind, self.race_id, &player, &self.trip);
+        if self.car.is_some() {
+            self.trip.flush(&mut self.stats, self.city_id, self.vehicle_id, &mut self.play_time);
+        }
+        for i in 0..self.opponents.len() {
+            let Some(trip) = self.opponents[i].trip else { continue };
+            let vehicle = self.vehicle_index(&self.opponents[i].vp);
+            let place = self.places.get(i + 1).copied().unwrap_or(1);
+            let s = slot(&self.opponents[i].progress.racer, false, place, vehicle);
+            racestats::record(&mut self.stats, e, false, kind, self.race_id, &s, &trip);
+            let mut t = trip;
+            t.flush(&mut self.stats, self.city_id, vehicle, &mut self.play_time);
+            self.opponents[i].trip = Some(t);
+        }
+    }
+
+    /// The player's teardown FUN_00511588 flushes the trip meters (FUN_00514358) when a world is left.
+    fn flush_trips(&mut self) {
+        if self.car.is_some() {
+            self.trip.flush(&mut self.stats, self.city_id, self.vehicle_id, &mut self.play_time);
+        }
+        for i in 0..self.opponents.len() {
+            let Some(mut t) = self.opponents[i].trip else { continue };
+            let vehicle = self.vehicle_index(&self.opponents[i].vp);
+            t.flush(&mut self.stats, self.city_id, vehicle, &mut self.play_time);
+            self.opponents[i].trip = Some(t);
+        }
+    }
+
     /// FUN_003EE418, race state 10's enter: with one local player (session +0x50) outside a replay, offline
     /// (DAT_00619D5C +0x10 < 0), a save with changes (FUN_001B1670) and a save loaded (the save manager's name
     /// +0x293E0, set when a save is loaded or made) the profile is saved (FUN_001B0068(…, 1, 0, 0, 0, 0)); the
@@ -1569,7 +1629,11 @@ impl Game {
             last_ram: 0.0,
             race_over_music: false,
             career_session: false,
-            career_reported: false,
+            race_reported: false,
+            trip: racestats::Trip::default(),
+            race_id: -1,
+            city_id: 0,
+            vehicle_id: None,
             player_won: false,
             career_changed: false,
             career_save_due: false,
@@ -1717,6 +1781,20 @@ impl Game {
             }
             None => (None, None),
         };
+        // The session's city (the scene's city code) and the race id (race +0x12B4) from the race's `.loc` entry.
+        let scene_city = std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|s| s.split('_').next()).and_then(|c| career::CITIES.iter().position(|k| k.eq_ignore_ascii_case(c)));
+        game.city_id = scene_city.unwrap_or(0) as u16;
+        game.race_id = match (&race, &race_path) {
+            (Some(r), Some(p)) => race_loc(p).map_or(-1, |(city, list, current)| {
+                let kind = race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0);
+                let loc_laps = current.and_then(|i| list.get(i)).map_or(0, |e| e.laps);
+                racestats::race_id(career::CITIES.iter().position(|k| k.eq_ignore_ascii_case(&city)), current, kind, loc_laps, r.laps.unwrap_or(1))
+            }),
+            _ => -1,
+        };
+        if race.is_some() {
+            log::info!("race id {:#x} (city {})", game.race_id, game.city_id);
+        }
         let race_start = race.as_ref().and_then(|r| r.start()).map(|(position, heading)| mc3_assets::reset::ResetPoint { position, heading, name: String::new() });
         if let (Some(race), None) = (&race, &args.cutscene) {
             // FUN_003DF450 → FUN_0026CC48: the intro picked for the racer count (FUN_003D8A88), loaded from its
@@ -1918,6 +1996,10 @@ impl Game {
                 .map_err(|e| log::warn!("career: {e:#}"))
                 .ok();
         }
+        game.vehicle_id = game.career.as_ref().zip(args.car.as_deref()).and_then(|((t, ..), car)| {
+            let vp = sound::vp_name(car);
+            t.vehicles.iter().position(|v| v.eq_ignore_ascii_case(&vp)).map(|v| v as u16)
+        });
         game.strings = strings::Strings::load(&game.scene_dir.join("strings"), args.settings.lang());
         if let Some(name) = &args.cutscene {
             let tune_dir = std::path::Path::new(args.tune.as_deref().unwrap_or("../out/assets/tune"));
@@ -2338,7 +2420,7 @@ impl Game {
                                         h.rearm(&mut r);
                                     }
                                     h
-                                }, recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: o.rams_player, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: None });
+                                }, recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: o.rams_player, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: None, trip: None });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -2379,7 +2461,7 @@ impl Game {
                 // The player's car and carcfg: the player's effect.
                 let mut c = c;
                 c.hill_cam = Some(game.hill_cam);
-                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot) });
+                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()) });
             }
             game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
             game.local_cam_index = vec![game.cam_index; game.local_chase.len()];
@@ -3144,6 +3226,17 @@ impl Game {
         let physics_dt = (dt.clamp(1e-4, 1.0 / 25.0) * warp).clamp(1e-4, 1.0 / 25.0);
         let (real_dt, dt) = game_step(dt, warp);
         self.clock += dt;
+        // The players' trip meters (the car update FUN_002C35F8 → FUN_0059F9E0, on the game step DAT_00618E20).
+        if let Some(world) = &self.world {
+            if let Some(c) = &self.car {
+                self.trip.tick(world.physics.bodies[c.chassis].linvel().length(), dt);
+            }
+            for o in &mut self.opponents {
+                if let Some(t) = &mut o.trip {
+                    t.tick(world.physics.bodies[o.car.chassis].linvel().length(), dt);
+                }
+            }
+        }
         if controls.lookback != self.looking_back {
             self.look_back(controls.lookback);
         }
@@ -3347,6 +3440,7 @@ impl Game {
             if let Some(a) = &mut self.autocross {
                 a.record_split(progress.racer.passed, progress.racer.last_pass, progress.racer.lap_start);
             }
+            progress.racer.trip = self.trip.distance;
             let mut events = progress.update(clock.time, p);
             // The race update's trigger manager (FUN_003DD188 → FUN_005A5BD0): each racer's latest physics step (from `trigger_prev`, set at each step's start, to now).
             if let Some(t) = &mut self.triggers {
@@ -3793,6 +3887,7 @@ impl Game {
                         o.car.start_line = (clock.state < 4).then_some(clock.time);
                     }
                     let at = o.car.pose(world).w_axis.truncate();
+                    o.progress.racer.trip = o.trip.map_or(0.0, |t| t.distance);
                     let passed = o.progress.update(time, at);
                     if passed.iter().any(|e| matches!(e, race::Event::Lap(_) | race::Event::Finished(_))) {
                         if let Some(t) = &mut self.triggers {
@@ -7314,7 +7409,7 @@ impl App {
             Some(pause::Action::Restart) if self.game.career_session && self.career.is_some() => {
                 self.pause = None;
                 log::info!("pause: career restart");
-                self.career_report(3);
+                self.race_result(3);
                 self.career_call(|c| {
                     c.update();
                     c.leave();
@@ -8419,8 +8514,8 @@ impl App {
             // Race state 6's enter FUN_003EE308 (every local player done): with the pause manager outside the replay
             // (state 3), FUN_003DD8A8, then the result to the career (FUN_003DDBB8: 0 when the player's racer +0x5D
             // won is set, else 1).
-            if self.game.career_session && !self.game.career_reported && self.game.race.as_ref().is_some_and(|(_, c)| 6 <= c.state as i32) {
-                self.career_report(if self.game.player_won { 0 } else { 1 });
+            if !self.game.race_reported && self.game.race.as_ref().is_some_and(|(_, c)| 6 <= c.state as i32) {
+                self.race_result(if self.game.player_won { 0 } else { 1 });
             }
             if std::mem::take(&mut self.game.career_save_due) {
                 self.career_save();
@@ -9543,24 +9638,28 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.game.store_save("race end");
     }
 
-    /// FUN_003DDBB8's career part: a race's result `e` (0 won, 1 finished otherwise, 3 restarted) goes to the career
-    /// (FUN_004BFD60) the first time (race +0x0D clear) or when it is above 1; the first report marks the career
-    /// changed (+0x20). The race's score object (root +0x1C) and the statistics FUN_003DDC70 records are not passed.
-    fn career_report(&mut self, e: i32) {
-        if !self.game.career_session {
-            return;
+    /// FUN_003DDBB8 (outside the replay): a race's result `e` (0 won, 1 finished otherwise, 3 restarted) goes to
+    /// the career (FUN_004BFD60) in a career session the first time (race +0x0D clear) or when it is above 1; then
+    /// the statistics FUN_003DDC70, which run only the first time (`Game::race_stats`); the first report marks the
+    /// career changed (+0x20, also set by FUN_003DDC70). The race's score object (root +0x1C) is not passed.
+    fn race_result(&mut self, e: i32) {
+        let first = !self.game.race_reported;
+        log::info!("race result {e}");
+        if self.game.career_session && self.career.is_some() {
+            self.career_call(|c| {
+                if first || 1 < e {
+                    c.event(e, None);
+                }
+            });
         }
-        let first = !self.game.career_reported;
-        log::info!("career: race result {e}");
-        self.career_call(|c| {
-            if first || 1 < e {
-                c.event(e, None);
-            }
-            if first {
+        if first {
+            self.game.race_stats(e);
+            self.game.career_changed = true;
+            if let Some(c) = &mut self.career {
                 c.root.changed = true;
             }
-        });
-        self.game.career_reported = true;
+        }
+        self.game.race_reported = true;
     }
 
     /// One arcade update: up / down move, left / right change the selected value (MenuSimple's events
@@ -10333,6 +10432,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
                     log::info!("loading screen done: game starts");
                     // The statistics and the play time are the career's (+0xAC8, DAT_00614438), not the race's.
                     let mut game = game;
+                    self.game.flush_trips();
                     game.stats = std::mem::take(&mut self.game.stats);
                     game.play_time = self.game.play_time;
                     game.career_session = self.career_session;
@@ -10728,6 +10828,8 @@ struct OpponentCar {
     avoid_times: [f32; 24],
     /// A local player's slot (1..3, M-01): driven by its gamepad instead of the AI.
     local: Option<usize>,
+    /// A local player's trip meter (car +0x2C; the AI's cars have none).
+    trip: Option<racestats::Trip>,
 }
 
 /// The object grid's members for the opponents' avoidance: (opponent id, object), and the grid origin (x, z).

@@ -244,6 +244,12 @@ pub struct Racer {
     pub last_lap: f32,
     pub best_lap: f32,
     pub last_pass: f32,
+    /// The player's trip meter distance (car +0x2C → +0x14, miles), set by the caller each frame: the lap handler
+    /// reads it through FUN_00514528(slot).
+    pub trip: f32,
+    /// +0x1C: the trip distance at the lap start; +0x28: the best lap's distance (−1 = none; the autocross `rASP`).
+    pub lap_start_trip: f32,
+    pub best_lap_trip: f32,
     /// +0x0C: the finish time.
     pub finished: Option<f32>,
     /// +8: the time left in timed races (from `RaceStartTime`, FUN_003D1590).
@@ -314,6 +320,9 @@ impl RaceProgress {
                 last_lap: -1.0,
                 best_lap: -1.0,
                 last_pass: 0.0,
+                trip: 0.0,
+                lap_start_trip: 0.0,
+                best_lap_trip: -1.0,
                 finished: None,
                 time_left: race.start_time,
                 timed_out: false,
@@ -558,7 +567,7 @@ impl RaceProgress {
 
     /// FUN_003F3608 (the base lap handler): lap time = time − lap start, laps remaining − 1, best lap kept; with laps
     /// left the lap progress resets (FUN_003D15B0: next 0, counts and bits cleared), otherwise the racer finishes
-    /// (+0x0C = time).
+    /// (+0x0C = time). A new best lap also keeps its trip distance (+0x28 = trip − +0x1C), and +0x1C takes the trip.
     fn lap(&mut self, time: f32, events: &mut Vec<Event>) {
         let r = &mut self.racer;
         if r.laps_left < 1 {
@@ -570,7 +579,9 @@ impl RaceProgress {
         r.lap_start = time;
         if lap < r.best_lap || r.best_lap < 0.0 {
             r.best_lap = lap;
+            r.best_lap_trip = r.trip - r.lap_start_trip;
         }
+        r.lap_start_trip = r.trip;
         if r.laps_left != 0 {
             r.next = Some(0);
             r.passed = 0;
