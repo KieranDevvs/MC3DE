@@ -2480,6 +2480,15 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       the field is 1 at the front end (observed live) and its writer is not found, so the port keeps every cop)
 - [ ] G-07 Race editor
 - [ ] G-08 Tutorials and first-use prompts (nitro, hydraulics, motorcycle, burnout, customization, nav...)
+      (traced 2026-12-08: the Remix tutorials are movies, not in-race prompts. The executable's only `Tutorial`
+      strings are the task names (`OrderedTutorial`, `CustomizationTutorial`), the task flag `AnnounceTutorial`
+      (progress.md), the knowledge-base bytes `AutoXTutorialPlayed` +0xC8F / `TournamentTutorialPlayed` +0xC90 (the
+      `Tutorial/Tautocro` / `Tutorial/Ttourna` sequence entries skipped once seen, FUN_004A8E60) and the texture
+      `hud_tutorial_small` (a navsys map image the HUD set-up FUN_0026E3A0 binds outside Tokyo, not a prompt). The
+      tutorial movies are `video/TUTORIAL/*.pss` (K-04 plays them) with `tune/subtitle/tutorial/*.csv`, started by
+      the career's `Movie` tasks (`taskdata/movie.*tutorial`: burnout, customization, movers, usercam, sst,
+      moviefirstordered) through FUN_004C0540, `taskmgr::Root::movie` → `Effect::Movie`. Open: the game loop does
+      not run the career's task manager yet, so nothing consumes `Effect::Movie` (G-04); the subtitles are L-03.)
 - [x] G-09 Pause menu, restart, quit, retries: closed 2026-12-07. Traced (frontend.md "Pause", "The list class"):
       RacePauseMenu FUN_00338E58 with its `pause.swf` handshake, MenuPause's pad events FUN_00357960, the item list
       FUN_00358BF0 with every entry's label and condition, the race-flags object, the list class and the action
