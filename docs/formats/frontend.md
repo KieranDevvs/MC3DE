@@ -634,3 +634,27 @@ Ported (`mc3::pause`, 2026-12-07): the offline item list, the list layout, colou
 the race behind the loading screen (below); the other actions are not ported; the heading is fed as `sectionName` (above). On unpause the panel stays 0.3 s over the resumed race. Next Race walks the city's `.loc` / `.locinf` list (`pause::next_race`, every race taken as available) and reloads with the race's time / weather variant. The previous selection (+0x300 per group, the row draw's
 stack arguments; FUN_0058B370 copies the selection +0x2D0 into it before each move, the reset zeroes both) fades back
 by 1 − move (ported 2026-12-07). Open: the other actions, the menuOn / showMenus close handshake, and the network variants.
+
+## Menu sounds
+
+The front end's sounds are `tune/audio/common.txt` entries (the table DAT_006B50C0, `Name` lines in order;
+FUN_00204878 names them in the current HUD bank). Entering the front end (FUN_001BE628) switches the bank to
+`Hud_MC3_FE` (FUN_002078D8, which also starts the `Frontend` mix event 5); the garage uses `Hud_MC3_GARAGE`
+(FUN_00207700, event 6) and a race `Hud_MC3` / `Hud_MC3_LM` (FUN_00207248). Every menu sound object is bound to the
+sound manager's +0x38, mix group 10 `Pause` (FUN_0044A868).
+
+- **Menu lists** (FUN_00586E88, on the list class): +0x3A0 entry 52 `kAudSfx_SelectUp` UI_NAV1_UP, +0x3A4 entry 46
+  `kAudSfx_SelectDown` UI_NAV2_DOWN, +0x3A8 entry 43 `kAudSfx_ScreenAppear` UI_SCREEN_APPEAR, +0x3AC entry 44
+  `kAudSfx_ScreenDisappear` UI_SCREEN_DISAPPEAR, +0x3B0 entry 16 `kAudSfx_MsgError` ERROR. The move FUN_00589050
+  stops and replays the up / down object when the cursor moved (a wrapping list, +0x376, with one item counts);
+  otherwise it calls the error object's vt+0x50 (FUN_005CCE70, a query of +0xC), so nothing plays. The list update
+  FUN_00587418 plays the appear sound once its show (state 3) passes the delay +0x84, and the disappear sound when its
+  hide (state 4) starts, each only with items.
+- **MenuSimple** (FUN_0037F5A8) builds its own objects +0x104.. (entries 48 left, 50 right, 52 up, 46 down, 43, 44,
+  16); the keyboard plays entry 45 `kAudSfx_SelectAccept` on a cursor move (FUN_00583938) and 48 with the
+  duplicate-name warning.
+
+Ported (2026-12-08): the lists' up / down sounds (`pause::take_sounds`, `GameAudio::play_menu`; `Hud_MC3_FE` while
+the title / front end runs, else `Hud_MC3`), at the voice level as the HUD sounds are (the group's `Pause` volume and
+the event ramps are not applied). Open: the appear / disappear sounds (the engine's lists have no show / hide states
+yet), MenuSimple's and the keyboard's sounds, the other screens' own sounds.

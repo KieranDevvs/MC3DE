@@ -6187,6 +6187,15 @@ impl App {
         let now = Instant::now();
         let dt = (now - self.last).as_secs_f32().min(0.1);
         self.last = now;
+        // The menus' cursor sounds (taken every frame so they do not pile up without audio): the front end's bank
+        // `Hud_MC3_FE` (FUN_002078D8) while it runs, else the race's `Hud_MC3` (FUN_00207248).
+        let menu_sounds = pause::take_sounds();
+        if let Some(sound) = &mut self.sound {
+            let bank = if self.title.is_some() { "Hud_MC3_FE" } else { "Hud_MC3" };
+            for name in menu_sounds {
+                sound.play_menu(bank, name);
+            }
+        }
         // The pause (G-09): while the menu is up the race does not update.
         if self.pause.is_some() {
             // Motors stop while the menu is up (GU-71).

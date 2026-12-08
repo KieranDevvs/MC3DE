@@ -2113,6 +2113,22 @@ impl GameAudio {
         }
     }
 
+    /// A front-end sound (the menus' common.txt `UI_*` entries) in `bank`: the front end's `Hud_MC3_FE` (FUN_002078D8,
+    /// on entering the front end FUN_001BE628) or the race's HUD bank. The menus bind their sound objects to the
+    /// sound manager's +0x38, mix group 10 `Pause` (FUN_0044A868); like [`Self::play_hud`], played at the voice level.
+    pub fn play_menu(&mut self, bank: &str, name: &str) {
+        let key = format!("{bank}:{name}");
+        if !self.hud_sounds.contains_key(&key) {
+            let mut set = self.banks.tones(&key, bank);
+            set.mix = 10;
+            self.hud_sounds.insert(key.clone(), set);
+        }
+        if let Some(set) = self.hud_sounds.get_mut(&key) {
+            set.stop(&self.audio);
+            set.drive(&self.audio, 1.0, 1.0, 1.0);
+        }
+    }
+
     /// A splash sound of local player `player`'s HUD (FUN_00297090: the splash's own sound object, FUN_00449AF8 built
     /// in each HUD manager's splash, stopped vt+0x20 and played vt+0x10). Player 0's are [`Self::play_hud`]'s voices;
     /// every other player's HUD has its own, so the same message on two HUDs plays twice.

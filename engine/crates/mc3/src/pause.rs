@@ -277,6 +277,26 @@ pub struct Row {
 /// The flash screen's height over the frame's (FUN_0033F6D8: 480 / DAT_0070E514).
 const SCREEN_RATIO: f32 = 480.0 / crate::hud::FRAME_H;
 
+/// The list's cursor sounds, queued by [`PauseMenu::up`] / [`PauseMenu::down`] for the app to play (FUN_00589050: a
+/// move stops and replays list +0x3A0, common.txt entry 52 `kAudSfx_SelectUp` UI_NAV1_UP, or +0x3A4, entry 46
+/// `kAudSfx_SelectDown` UI_NAV2_DOWN; a move that goes nowhere only queries the error object +0x3B0, vt+0x50
+/// FUN_005CCE70, which plays nothing).
+static SOUNDS: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+
+pub const SOUND_UP: &str = "UI_NAV1_UP";
+pub const SOUND_DOWN: &str = "UI_NAV2_DOWN";
+
+/// The cursor sounds since the last call.
+pub fn take_sounds() -> Vec<&'static str> {
+    SOUNDS.lock().map(|mut s| std::mem::take(&mut *s)).unwrap_or_default()
+}
+
+fn queue_sound(name: &'static str) {
+    if let Ok(mut s) = SOUNDS.lock() {
+        s.push(name);
+    }
+}
+
 pub struct PauseMenu {
     pub style: Style,
     pub items: Vec<Item>,
@@ -298,8 +318,12 @@ impl PauseMenu {
         PauseMenu { style, items, selected: 0, previous: 0, zoom, time: 0.0, move_start: None, frames: 0.0 }
     }
 
-    /// POPUP_UP / POPUP_DOWN: the centred list wraps (+0x376).
+    /// POPUP_UP / POPUP_DOWN: the centred list wraps (+0x376), so any non-empty list plays the move sound (a single
+    /// item counts as moved, FUN_00589050).
     pub fn up(&mut self) {
+        if !self.items.is_empty() {
+            queue_sound(SOUND_UP);
+        }
         if self.items.len() > 1 {
             self.previous = self.selected;
             self.selected = (self.selected + self.items.len() - 1) % self.items.len();
@@ -308,6 +332,9 @@ impl PauseMenu {
     }
 
     pub fn down(&mut self) {
+        if !self.items.is_empty() {
+            queue_sound(SOUND_DOWN);
+        }
         if self.items.len() > 1 {
             self.previous = self.selected;
             self.selected = (self.selected + 1) % self.items.len();
@@ -461,6 +488,15 @@ mod tests {
         let list = Tune::parse("type: a\nui {\n  BoundingBoxHeight 280\n  Column_2.Width 253\n  Column_2.AlignmentH 0\n  RegColor 0.5 0.3 0.0 1.0\n  CursorColor 0.9 0.9 0.9 0.75\n  CursorPulseSpeed 0.75\n  CursorMinPulseValue 0.5\n  UpDownAnimLengthMin 0.13\n}\n");
         let menu = Tune::parse("type: a\nui {\n  ScreenX 210\n  ScreenY 130\n  TextZoom 0.72\n  RowHeight 23\n  VertOffset 0\n  HilightYOffset 0\n}\n");
         Style::from_tunes(&list, &menu)
+    }
+
+    #[test]
+    fn cursor_sounds() {
+        let mut m = PauseMenu::new(style(), vec![Item { label: "PM_Resume".into(), value: false, action: Action::Blank }]);
+        m.up();
+        m.down();
+        let s = take_sounds();
+        assert!(s.contains(&SOUND_UP) && s.contains(&SOUND_DOWN));
     }
 
     #[test]
