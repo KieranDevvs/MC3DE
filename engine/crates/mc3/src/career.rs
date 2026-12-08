@@ -406,6 +406,14 @@ impl Unlocker {
         any.unwrap_or(default)
     }
 
+    /// The task manager's reward-state keys (FUN_004D76A8 over the rules: the unique (type, id) pairs, sorted; only
+    /// the task rewards can start a task, FUN_004D38F8).
+    pub fn task_keys(&self) -> Vec<(u16, i32)> {
+        let mut k: Vec<(u16, i32)> = self.rules.iter().filter_map(|r| if let Kind::Task(t) = r.kind { Some((t, r.id)) } else { None }).collect();
+        k.dedup();
+        k
+    }
+
     /// A built-in reward with id 0 (the abilities, the weather): `IsUnlocked(type, 0, 1)`.
     pub fn reward(&self, p: &Profile, kind: u32) -> bool {
         self.is_unlocked(p, Kind::Builtin(kind), 0, true)

@@ -64,6 +64,8 @@ mod flow;
 mod stats;
 #[allow(dead_code)] // The career flow that runs the tasks waits for the front end (X-13 / X-15).
 mod tasks;
+#[allow(dead_code)] // Run by the career root (X-13), which waits for the front end and the profile (X-15 / X-21).
+mod taskmgr;
 mod strings;
 mod controlmap;
 mod engine_sound;

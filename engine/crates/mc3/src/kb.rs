@@ -502,6 +502,33 @@ impl Kb {
         self.find_open(uid).map(Found::Open).or_else(|| self.find_put_aside(uid).map(Found::PutAside))
     }
 
+    /// FUN_004C7CF8 / FUN_004C8290: the record a lookup found.
+    pub fn rec(&self, f: Found) -> &OpenRace {
+        match f {
+            Found::Open(i) => &self.open[i],
+            Found::PutAside(i) => &self.put_aside[i].o,
+        }
+    }
+
+    pub fn rec_mut(&mut self, f: Found) -> &mut OpenRace {
+        match f {
+            Found::Open(i) => &mut self.open[i],
+            Found::PutAside(i) => &mut self.put_aside[i].o,
+        }
+    }
+
+    /// FUN_004C9E90 on any record: the opponent's config kept by name (`set_opponent_config_name`).
+    pub fn set_config_name(&mut self, f: Found, slot: usize, name: &str) {
+        let b = match self.free_config_slot() {
+            Some(s) => {
+                self.car_configs[s] = name.chars().take(0x22).collect();
+                -(s as i8 + 2)
+            }
+            None => -1,
+        };
+        self.rec_mut(f).opponents[slot][1] = b;
+    }
+
     /// FUN_004C7BE8: open races in a city.
     pub fn open_in_city(&self, city: i8) -> usize {
         self.open.iter().filter(|o| o.r.city == city).count()

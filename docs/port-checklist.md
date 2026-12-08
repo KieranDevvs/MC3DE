@@ -920,10 +920,11 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-84 Race vehicle demand without the key (`career::race_rec`, X-13): a `.loc` race that leaves out
       `VehicleDemand` keeps the three demand bytes (+0x24..+0x26) of its record's allocation, which the constructor
       does not set; the port uses 0. Read them from a PCSX2 memory dump of the loaded city records.
-- [ ] GU-83 Task conditions of the unlocker (`career::Unlocker`, X-13): a task condition (FUN_004D3C38) holds when the
-      task registry's list +0x68 has the condition's type (FUN_004D3C10 → FUN_004D3CB0) or the instance's task object
-      reports itself retired (vt+0x3C); the port keeps only a set of retired instance ids (`Profile::retired_tasks`,
-      empty without the task system) and has not traced who fills +0x68 nor the task classes' vt+0x3C.
+- [x] GU-83 Task conditions of the unlocker (`career::Unlocker`, X-13; closed 2026-12-08): a task condition
+      (FUN_004D3C38) holds when the registry's retired list +0x68 has the (type, instance) — filled by FUN_004D3050
+      when a task retires and by the profile load — or the running task's vt+0x3C reports it done (CareerStart past
+      its last race, GoToGarage requested, a tournament won); `taskmgr::TaskMgr::condition`, synced into
+      `Profile::retired_tasks` after every task change (progress.md "Task manager").
 - [x] GU-82 Props' type-3 bounds (`props.rs` `collider`, W-04; closed 2026-12-07): the prop physics JSON
       (`mc3de propphysics` / `racepropphysics`) now carries each geometry shape's polygons, and type 3 uses
       `traffic_body::geometry`: the hull only for a closed convex polygon set (every edge shared by two polygons,
@@ -1718,7 +1719,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       Next Race's availability FUN_004D43B0, `career::race_available`, over a fresh profile; the statistics recorder DAT_00619DF8, `stats`, with `gAGH` and `gHTR` recorded; the Tournament task's
       scripts, sequence, scoring, win test, prize and events, `tasks` (progress.md "Tournament task"), not yet run
       by a career flow; the dynamic difficulty, `dyndiff` (progress.md "Dynamic difficulty"), waiting for the
-      knowledge base's race records to feed it)
+      knowledge base's race records to feed it; the knowledge base, `kb`, and the flow, `flow`; the task manager, its
+      scheduler, flow control, save / load and the task classes with the root's update, `taskmgr` (progress.md
+      "Task manager"; the mediator's race setups the tasks ask for are `taskmgr::Effect::SetupRaces`, still to
+      run))
 - [ ] X-14 Garage/customisation logic and pricing
 - [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted) (started 2026-12-06: the packs are loaded in place
       and fixed up by FUN_0020B840 / FUN_0020B860, the player's code at about 0x205000..0x214000; object model in

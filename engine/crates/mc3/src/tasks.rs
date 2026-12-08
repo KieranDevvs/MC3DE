@@ -5,23 +5,23 @@
 //! FUN_004A8948 / FUN_004A87E8.
 
 /// The script reader's words: whitespace separated, `;` to the end of the line a comment.
-struct Words<'a> {
+pub(crate) struct Words<'a> {
     words: std::iter::Peekable<std::vec::IntoIter<&'a str>>,
 }
 
 impl<'a> Words<'a> {
-    fn new(text: &'a str) -> Words<'a> {
+    pub(crate) fn new(text: &'a str) -> Words<'a> {
         let w: Vec<&str> = text.lines().map(|l| l.split(';').next().unwrap_or("")).flat_map(str::split_whitespace).collect();
         Words { words: w.into_iter().peekable() }
     }
 
     /// vt+0x0C: the next word ("" at the end).
-    fn word(&mut self) -> &'a str {
+    pub(crate) fn word(&mut self) -> &'a str {
         self.words.next().unwrap_or("")
     }
 
     /// FUN_00434160(key, 1): the next word when it is `key` (case ignored, FUN_00432850), consumed; else left.
-    fn optional(&mut self, key: &str) -> bool {
+    pub(crate) fn optional(&mut self, key: &str) -> bool {
         if self.words.peek().is_some_and(|w| w.eq_ignore_ascii_case(key)) {
             self.words.next();
             true
@@ -30,8 +30,13 @@ impl<'a> Words<'a> {
         }
     }
 
+    /// FUN_00434160(key, 0): whether the next word is `key`, left unread.
+    pub(crate) fn is(&mut self, key: &str) -> bool {
+        self.words.peek().is_some_and(|w| w.eq_ignore_ascii_case(key))
+    }
+
     /// vt+0x54(key): the key word, then its integer.
-    fn keyed_int(&mut self) -> i32 {
+    pub(crate) fn keyed_int(&mut self) -> i32 {
         self.word();
         crate::career::atoi(self.word())
     }
@@ -47,7 +52,7 @@ pub struct Entry {
 
 /// FUN_004AC9A0: `NumItems n`, then per entry `Movie <name>` or `Race <name>` (another word hangs the game, so the
 /// port stops reading there).
-fn sequence(w: &mut Words) -> Vec<Entry> {
+pub(crate) fn sequence(w: &mut Words) -> Vec<Entry> {
     let n = w.keyed_int().max(0);
     let mut out = Vec::new();
     for _ in 0..n {
@@ -114,7 +119,7 @@ impl TournamentDef {
         let name_long = if w.optional("NameLong") { w.word().to_string() } else { name_short.clone() };
         w.word(); // Description
         let description = w.word().to_string();
-        let mut opt = |w: &mut Words, key: &str| if w.optional(key) { Some(w.word().to_string()) } else { None };
+        let opt = |w: &mut Words, key: &str| if w.optional(key) { Some(w.word().to_string()) } else { None };
         let image = opt(&mut w, "Image");
         let audio = opt(&mut w, "AudioAnnounce");
         let prize = if w.optional("Prize") { w.word().parse::<f32>().unwrap_or(0.0) } else { 0.0 };

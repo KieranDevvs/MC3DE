@@ -226,6 +226,72 @@ load / save: `HasBeenAnnounced`, `AlreadyWon`), vt+0x48 FUN_004A9A40 (the script
   (FUN_004A8DF8); 5 the ending done (the task left; won → retired, else reset); 6 the task left and reset; 2 and
   any other number hang the game.
 
+## Task manager (FUN_004D18D0, vtable 0x634258; ported, `taskmgr`)
+
+The registry hangs off the knowledge base +0x10. Types (+0x08, 12-byte entries: id, name, factory; ids from 100 in
+the game, from 1 in the port) are the twelve classes FUN_004A6E68 registers; instances come from `tasks.progress`
+(+0x14, names ↔ ids +0x2C / +0x38). Lists: +0x5C the running tasks (type, instance name, object), +0x68 the retired
+ones (type, name), +0x74 the index of the task in flow control (−1 none).
+
+- **Scheduler** (FUN_004D2F38, each root update outside states 1 and 6). The two buffers +0x54 / +0x58 hold a state
+  per unique (reward type, id) of the unlocking rules (FUN_004D76A8); they swap and FUN_004D7860 refills the new one
+  with `IsUnlocked(type, id, 1)`. Every entry that turned on since the last update, whose type is a task type, whose
+  id names an instance, and which is neither retired nor running, is created and started (FUN_004D2E58: the
+  factory, pushed, vt+0x14(1)). After a reset or a load both buffers are zero, so every true reward fires once.
+- **Task conditions** (FUN_004D3C38): the instance is retired, or running and its vt+0x3C reports it done
+  (CareerStart past its last race, GoToGarage requested, a tournament won). FUN_004D3E08 counts them per type.
+- **Flow control.** FUN_004D3338: with no controlling task, the first running one whose vt+0x0C is true takes it
+  (vt+0x10(1)). FUN_004D3408 gives it up (vt+0x10(0)). The step FUN_004D35B8 runs the controlling task's vt+0x2C,
+  then, if it kept control or none had it, vt+0x2C of every task without control. FUN_004D3660 (event, vt+0x30),
+  FUN_004D3730 (race picked, vt+0x34) and FUN_004D3808 (movie done, vt+0x38) call the controlling task first, then
+  the others. The iterators walk the vector by pointer: a task retiring inside a walk makes it skip the next.
+- **Retire** (FUN_004D3050 via FUN_004D16D0): vt+0x18, pushed on the retired list, deleted, the flow index kept on
+  its task, root +0x20 = 1.
+- **Save / load** (FUN_004D2870 / FUN_004D2528): `FlowCtrlType`, `FlowCtrlName`, `NumRetiredTasks` × (`Type`,
+  `Name`), `NumRunningTasks` × (`Type`, `Name`, then the task's vt+0x44 / vt+0x40). A loaded task is created with
+  start flag 0; the one named by `FlowCtrl*` gets the flow index. With the old-save flag: `CareerStart` retired adds
+  `MovieFirstOrdered OrderedTutorial` retired, `Movie CareerIntro` retired adds `Movie CustomizationTutorial`.
+
+Classes (factories from FUN_004A6E68; the base FUN_004D16A8 has +4 type name, +8 instance name, +0xC `HasFlowCtrl`,
+saved by FUN_004D1760 / FUN_004D1790; its slots are no-ops returning 0):
+
+- **CareerStart** (0x28 bytes, vtable 0x633A10; script read in the constructor). Wants control outside Tokyo with a
+  sequence; taking it holds the root (+0x57). Start: each race put aside (FUN_004C8080, purpose 4, the task's
+  type and instance), the rewards walk (FUN_004CE620), then with `NumOpponents` the first race's opponents: their
+  count, every sequence race's career order (FUN_004ACFE8), each racer's vehicle and config name, the third
+  opponent byte from the vehicle's AI career-order range in percent (FUN_004D67C0) when the racers cover the
+  opponents, `OpponentConfigsSet`, copied to the other races (FUN_004ACDA8), and the mediator's setup. Step: in
+  Tokyo control is given up; in states 3..5 the entry runs (a race reopened if put aside, FUN_004C03B0, its career
+  order set, the racer count `NumOpponents`; a movie FUN_004C0540); state 7 the garage, 1 the city menu. Event 0
+  and movie done advance (FUN_004AB788): past the end the city is cruised, `AnnounceRace` set, control given up and
+  the task retired. Saved: `PosInMovieRaceSequence`, `NumRaces` × `UniqueId`.
+- **CruiseInGivenCity** (0x14, vtable 0x633A60; `City` read in the constructor). Always wants control; its step
+  cruises the city (FUN_004C0270), gives control up and retires.
+- **Movie** (0x30, vtable 0x633CE0; script read at the start). Wants control (FUN_004ABCB0) outside state 5, in
+  state 7 only with `PlayBeforeGarage`, with a sequence, in its mode (2 any, 1 outside Tokyo, 0 Tokyo). Taking
+  control holds the root and keeps its state, city (state 3) and uid (state 4). Step: in Tokyo-mode city the city is
+  made current first (`MovieInNewCity`); the mode matching, the movie runs (an entry that is not a movie hangs);
+  otherwise control is given up. Movie done: past the last entry the kept state comes back (4 with the uid, 3 with
+  the city, 7; another hangs), `AnnounceTutorial` sets `AnnounceRace`, control given up, retired. A loaded movie
+  gives up control. Subclasses replace vt+0x0C: `MovieNitrous` (the car has nitrous, or a grouped vehicle type that
+  is not a motorcycle), `MovieHydraulics` (hydraulics), `MovieMotorcycle` (a motorcycle class 5, 6, 7, 10), each
+  with a sequence; `MovieFirstUnordered` (the base test and the current race of type 4..6), `MovieFirstOrdered` (the
+  base test, and in Tokyo a race of type 7, 8, 9, 19, 21, 22), `MovieInNewCity` (0x34: the root's city is its
+  `City`).
+- **GoToGarage** (0x14, vtable 0x633AB0). Always wants control. Step with control: when the player owns a car
+  (DAT_006E08FC, the garage's car count) and the garage was asked for, control given up and retired; else the
+  garage (state 7) and `GarageRequested`. Event 5 gives control up and clears the request. vt+0x3C is the request.
+- **Tournament** (above): vt+0x0C the started flag +0xE4; vt+0x10 the base; vt+0x3C won (FUN_004A9710). Start puts
+  the races aside (purpose 4) with no prize (FUN_004A9870); FUN_004A9020 puts a race back, FUN_004A9348 all of
+  them; won with no ending movie, FUN_004A8CC0 runs every race out as lost (FUN_004A9270 → FUN_004C8498).
+
+The root (DAT_00619E00, FUN_004BF5A0): +0x2C state, +0x30 city (FUN_004C0940 clears the uid on a change), +0x34
+uid (FUN_004C0960: the city from its record, 5 for none), +0x36 movie name, +0x56 / +0x57 holds. The update
+FUN_004BFB88: state 0 cruises the current city (FUN_004C0830; city 5 → DAT_0066C5C8, 0, a constant), outside
+states 1 and 6 the scheduler and the flow take run, the state's request is made again unless held (1 city menu
+FUN_004C0200, 3 cruise FUN_004C0270, 4 race FUN_004C03B0, 5 movie FUN_004C0540, 6 the flow take, 7 garage
+FUN_004C05C8), the tasks step, and a change of control runs the update again.
+
 ## Dynamic difficulty (ported, `dyndiff`)
 
 In career the race set-up runs the mediator's vt+0x34 after its tune load: `hookmen` FUN_003F6C10, `checkpoint`
