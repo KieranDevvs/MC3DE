@@ -235,8 +235,20 @@ pass the paint map × the rig × 255 / 128 at 0.5 · n.xy + 0.5.
   (a third set) and its colour to mem 42 × (1, 1, 1, +44.w · +44.z) and goes to state 2, which kicks the batch and
   ends. So up to four draws of the same triangles: two with the distortion coordinates, one with the second set and
   one with the third and a flat colour; the EE-supplied GS registers decide each one's texture, blend and tests.
-- Not traced: the EE's uploads to mem 768..779 for the cloak (the distort shader class's draw setup) and the
-  texture the pass-0 draw binds (the template's `texture %0`, or the frame-buffer copy).
+- EE side: the `distort` class (ID 0x3D, vtable 0x62E588, `Shader_FixupLayered`). Its setup +0x24 FUN_003C3878
+  registers `DistortEnvScale` 0, `DistortFresnelMin` 0.2, `DistortFresnelMax` 0.9, `DistortFresnelScale` 0.99 (the
+  carpaint defaults); its draw setup +0x3C FUN_003C3A60 is carpaint's: per texture the TEX0 / TEX1 / CLAMP /
+  MIPTBP1 quads, twelve uploaded to mem 768..779. So the passes differ only in the texture; the blend and tests
+  are the shader's for all of them.
+- The car pack's instance (vehicle model object +0x386C, every car the same layout) has three textures: 0
+  `__metalflake__`, 1 an inline texture object of the pack, 2 `__envmap__`. The name resolver FUN_003B5C50 maps
+  `__metalflake__` to DAT_00616220, a 256 × 256 32-bit render texture the texture manager creates as `paint`
+  (FUN_002CD0E0). The cloak branch of the car draw brackets its viewport copy with that texture's vt+0x70 / +0x74,
+  so pass 0 and the 768..771 pass sample the screen copy at the distortion coordinates, the 772..775 pass the
+  pack texture at the second set and the 776..779 pass the city's environment map with the flat colour.
+- Not traced: the inline texture's contents, what vt+0x70 / +0x74 do (taken as binding the render target from
+  the bracketing) and the mem 53 values in the cloak (the branch sets 0.4, 0, 0.2, 1 on the stack before
+  FUN_003B5FF0).
 
 ## `city_reflect_ci` (program 14): `texgen reflect`
 
