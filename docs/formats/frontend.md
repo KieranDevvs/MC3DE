@@ -137,7 +137,10 @@ Screen 0x11 is no menu object: FUN_00339D58 shows the front end's keyboard (FUN_
   left, right, F1..F4) and an event (the getters 0x421354.. through the table 0x664300): cross −0x3FFFF448,
   triangle −0x3FFFF447, start −0x3FFFF434, select −0x3FFFF433, up / down / left / right −0x3FFFF446 / 445 / 444 /
   443, slot 8 −0x3FFFF416, slot 9 −0x3FFFF415, L2 −0x3FFFF414, R2 −0x3FFFF413. FUN_00341DA8 moves slots 8 / 9 to R1
-  (8) / L1 (4) (FUN_00421318); by default they are circle / square.
+  (8) / L1 (4) (FUN_00421318); by default they are circle / square. Each menu has its own reader (+0x50) and moves
+  slots the same way: MenuArcade (FUN_0033C918) slot 8 → select, so its −0x3FFFF416 help is on select; MenuSimple
+  (FUN_0037FD78) and MenuCtrlConfig (FUN_00381B48) slot 8 → circle; MenuSaveGameSelect (FUN_0037E188) slot 9 →
+  square; MenuPause (FUN_00357820) and FUN_003778A8 slot 0 → cross.
 - **Keys** (FUN_005829C0(rows, columns, buffer, text, flags); the front end's: 10 columns, buffer 0x78, flags 0x66;
   a key, FUN_00582920: +0 width in cells, +1 height, +2 kind, +8 / +0xC the unshifted / shifted label): flag 1 the
   digits `%d`, else 2 the digits with their shifted characters (`0!` `1?` `2@` `3.` `4_` `5:` `6-` `7(` `8)` `9,`),

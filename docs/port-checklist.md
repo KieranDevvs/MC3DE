@@ -917,10 +917,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
-- [ ] GU-87 Arcade help button (`update_arcade`, U-03): MenuArcade opens its help on event −0x3FFFF416
-      (frontend.md "Arcade"), which the engine reads as select (0x100); the keyboard's input object maps that event
-      to its slot 8, by default circle (0x20; frontend.md "Keyboard"). Which pad reader and table the menus use is not
-      traced, so select stays until it is
+- [x] GU-87 Arcade help button (`update_arcade`, U-03; closed 2026-12-08): each menu sets its own pad reader's
+      slots (FUN_00421318 on its hudKeyboardInput, menu +0x50); MenuArcade's (FUN_0033C918) puts slot 8 on select
+      (0x100) and registers −0x3FFFF416, so the help is on select as the engine has it (MenuSimple's FUN_0037FD78 and
+      MenuCtrlConfig's FUN_00381B48 put slot 8 on circle, MenuSaveGameSelect FUN_0037E188 slot 9 on square)
 - [ ] GU-86 Save slot city and percentage (`save::Save` `city` / `percent`, S-01): the save game select's slot text
       (FUN_00575F88, `%s ( %d%%-%s )`) reads the memory card entry's +0x38 percentage and +0x34 city (0 San Diego ..
       3 Tokyo), copied by FUN_001B19E8 from the card manager's list (+0x29430, filled by the worker thread's command
