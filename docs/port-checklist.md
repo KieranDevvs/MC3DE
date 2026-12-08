@@ -921,8 +921,12 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-104 The rewards screen's interims (G-04; opened 2026-12-08; the front-end flags resolved 2026-12-08: the
       manager's +0x44 is the MenuRewards object, which FUN_00341DA8 builds only in career, and +0x21E is the pause
       request FUN_003458B0, which the port's no-screen test covers as its pause opens at once): the race stays frozen under the screen as under the
-      results screen (the game keeps updating race state 9 behind it); its event −0x3FFFF448 (the results list's
-      selected action, FUN_0042A698) is dropped; the key table's focused-instance Enter (DAT_0070F1A8) and the
+      results screen (the game keeps updating race state 9 behind it); its cross (event −0x3FFFF448) is dropped:
+      FUN_0035E910 runs the ResultsList's selected action record (list + 0x100 + 0x14 · the selection +0x2D0), and
+      the results screen left its `Accept` there (FUN_0035E220: race state 8). The rewards activation points the list
+      at its own empty contents (FUN_00587D58: list +0xF8 = screen +0x50) but the action records live in the list
+      itself (FUN_005882C8 writes +0x100..), so whether the stale Accept still runs (state 8 again, then state 9's
+      enter goes to 10 with the screen up) needs PCSX2; the key table's focused-instance Enter (DAT_0070F1A8) and the
       pressure-byte slots (type 9) are not modelled. (The race pay's vehicle count is the vehicle list's, the local
       players and the competitor AI racers, FUN_0051B290; resolved 2026-12-08.) The career difficulty's levels
       (FUN_003F6628) go to the racer slots' configs (+0x2C + i · 0x90 + 0x6C) by the vehicle list's AI order, which

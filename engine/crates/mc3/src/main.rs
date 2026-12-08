@@ -7880,8 +7880,8 @@ impl App {
     /// work the list, or MenuConfirm's message box over it (FUN_00365AC0: cross sends the selected answer, triangle
     /// the first no / cancel, FUN_003663C0).
     fn pause_press(&mut self, pressed: u32) {
-        // MenuRewards' events (vt+0x1C FUN_0035E910) drop PAUSE and three others; −0x3FFFF448 runs the results list's
-        // selected action (not ported, GU-104) and the rest go to MenuSimple's. The movie takes the pad through the
+        // MenuRewards' events (vt+0x1C FUN_0035E910) drop triangle, up, down and select; cross runs the results
+        // list's selected action record (not ported, GU-104) and the rest go to MenuSimple's. The movie takes the pad through the
         // key table.
         if self.pause.as_ref().is_some_and(|p| p.rewards.is_some()) {
             return;

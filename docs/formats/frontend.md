@@ -1260,8 +1260,10 @@ FUN_0035E2A0 (vtable 0x62A738): the movie +0x120 (FUN_00320458), the appear soun
 - Pages FUN_0035F188: past the last FUN_0035F478 deactivates the screen and sets race state 10. Else `initGlobals` 0,
   the countdown 5, the message (the found item's +0x0C string, or when paid as money `$%d %s` with its cash +0x18 and
   `instead of vehicle`), the movie `reward_<item +0x10>` with `highlightOff` 1, and +0x13C + 1.
-- Events FUN_0035E910: PAUSE and three others are dropped, −0x3FFFF448 runs the results list's selected action, the
-  rest go to MenuSimple. The movies take cross through the key table (flash.md "Keys"): `reward01`'s button (key 13
+- Events FUN_0035E910 (gated by vt+0xB8 FUN_0035E450: +0xF8 clear and the list's +0x368 = 0): triangle
+  (−0x3FFFF447), up / down (−0x3FFFF446 / 445) and select (−0x3FFFF433) are dropped; cross (−0x3FFFF448) runs the
+  ResultsList's selected action record (FUN_005880C0 → FUN_0042A698; the results screen's rows leave their records
+  there, the last `Accept` FUN_0035E220); the rest go to MenuSimple. The movies take cross through the key table (flash.md "Keys"): `reward01`'s button (key 13
   and bit 4) sets `continueOn` once `tempo` is 2 (before that it jumps the panel to frame 70), and the panel's fade
   sets `_global.ready`.
 - Deactivation FUN_0035E828: `initGlobals` 0, the countdown 5 again, `transition` 1 on the front-end movie.
