@@ -221,8 +221,9 @@ flag, detonate, paint and tag races.
     light setup FUN_002FB1B8 is skipped and FUN_002FB3B0 zeroes the three light colours with ambient 0.5, the
     headlight / shadow draws FUN_002FD4A8 and FUN_002FC880's lit material are skipped (FUN_002F79E8(.., 0), colour
     0.25), and the body draw FUN_002FD818 copies the viewport (DAT_0070E50C +0x16C..+0x178) into a 256 × 256 area
-    (FUN_0052EF00 / FUN_0052AFB0, depth write off) and draws with the shared car data's shaders +0x386C / +0x3870
-    (pointers fixed up by FUN_003075xx's loader) in place of the normal ones; Disruptor FUN_002F3950 / 3988 the player's
+    (FUN_0052EF00 / FUN_0052AFB0, depth write off) and draws with the vehicle model object's shaders +0x386C
+    (`distort.shadert`, VU1 program 16 `distort_dc`, vu1.md: the screen position pushed along the normal) for the
+    body and +0x3870 (`rider_stealth.shadert`) for the rider, in place of the normal ones; Disruptor FUN_002F3950 / 3988 the player's
     FUN_00514528 object +0x80 = 1 / 0; Bouncy FUN_002F5BD0 / 5C18 vehicle +0x50 → +0x54 / +0x58 → +0x5C = 0.01 (the
     old values kept); Swap Position FUN_002F34C0 (at the end) trades the rigid body's orientation and position (+0x60..+0x8C),
     velocity (+0x40, FUN_0057C108 with the momentum) and spin (+0x4C, FUN_0057C1D8 with the angular momentum) with

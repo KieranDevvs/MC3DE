@@ -213,6 +213,20 @@ Every car pack keeps the defaults (`trim_color` (1, 1, 1, 1), `CarPaintEnvScale`
 255 / 128 unlit (the lift makes the rig 1) at (s, t) = 0.439 · clip.xy + n.xy + 0.5, and `carpaint_novinyl`'s first
 pass the paint map × the rig × 255 / 128 at 0.5 · n.xy + 0.5.
 
+## `distort_dc` (program 16, `distort.shadert`: Stealth's cloaked car body; traced 2026-12-08)
+
+- The batch entry (0x06 → 0x27) runs the morph stage (0x27..0x58, as program 13), then on mem 34.x bits 0x30 the
+  texgen loop 0x5E..0xCB (pipelined body 0x93..0xC1); otherwise 0xCC.
+- Per vertex: the position (+86) through mem 20..23 to clip; the normal (+2, `itof0`, × 1/128) through mem 24..26,
+  clamped at 0, then mem 28..31, `miniw`, × mem 42 for the colour (as every named program); the normal through the
+  xy / w rows of mem 20..22 gives n.xy.
+- The GIF packet's STQ: (u, v) = clip.xy / clip.w + mem 51.x · n.xy, then (4 u, −4 v, 1) through the texture
+  matrix mem 16..18 and × Q. So the texture is sampled at the vertex's own screen position pushed along its normal:
+  the refraction look over the frame-buffer copy the car draw makes (abilities.md, Stealth).
+- A second set, clip.xy · mem 53.x + n.xy through the same matrix and × Q, is written back to the batch's vertex
+  memory (+127 / +128) for the pass section (not traced), with a fog / alpha term from mem 53.y..w as program 13.
+- Not traced: the pass section, what the EE uploads to mem 51 and which texture each pass binds.
+
 ## `city_reflect_ci` (program 14): `texgen reflect`
 
 - The batch entry (0x06 → 0x104) branches on mem 34.x: bits 0x30 set run the reflect loop at 0x115..0x166; otherwise
