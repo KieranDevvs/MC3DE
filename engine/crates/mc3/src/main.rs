@@ -192,6 +192,8 @@ struct Args {
     hud_options: bool,
     /// `--game-options` (with --main-menu --options and --shot): MenuGameOptions (screen 0x41).
     game_options: bool,
+    /// `--camera-options` (with --main-menu --options and --shot): MenuCamera (screen 0x3C).
+    camera_options: bool,
     /// `--save-select` (with --shot): the save game select over the saves folder's profiles, as --main-menu.
     save_select: bool,
     /// `--name-keyboard TEXT` (with --shot): the save game select's name keyboard with TEXT typed (`_` stands for a
@@ -275,6 +277,7 @@ fn parse_args() -> Result<Args> {
         audio_options: false,
         hud_options: false,
         game_options: false,
+        camera_options: false,
         save_select: false,
         name_keyboard: None,
         menu_select: 0,
@@ -337,6 +340,7 @@ fn parse_args() -> Result<Args> {
             "--audio-options" => out.audio_options = true,
             "--hud-options" => out.hud_options = true,
             "--game-options" => out.game_options = true,
+            "--camera-options" => out.camera_options = true,
             "--save-select" => out.save_select = true,
             "--name-keyboard" => out.name_keyboard = Some(value()?),
             "--career" => out.career = Some(false),
@@ -894,6 +898,10 @@ struct Game {
     local_looking: Vec<(bool, Option<ChaseCamera>)>,
     looking_back: bool,
     cam_index: usize,
+    /// The camera options (settings `camera_shake` / `cinematic_camera`): player +0x51 gates the camFX (DrivingRumble
+    /// and the apply), +0x50 the look-back camera's random yaw in the air (and so its slow motion).
+    cam_shake: bool,
+    cinematic_cam: bool,
     /// A camera transition in progress (FUN_0031F508): the previous camera (still updated), seconds left, total time.
     cam_blend: Option<(ChaseCamera, f32, f32)>,
     /// The transition camera's view after this step's camera effects (position, forward, up).
@@ -1147,6 +1155,8 @@ impl Game {
             local_blend_view: Vec::new(),
             looking_back: false,
             cam_index: 1,
+            cam_shake: args.settings.camera_shake,
+            cinematic_cam: args.settings.cinematic_camera,
             cam_blend: None,
             blend_view: None,
             use_chase: false,
@@ -1573,6 +1583,19 @@ impl Game {
                 Tune::load(root.join("tune").join("camera").join("default.camfx")).ok().map(|t| camfx::CamFx::from_tune(&t))
             };
             let mut chase = ChaseCamera::new(tune, heading);
+            // The player starts on the profile's camera slot, the default camera option (FUN_00514A88: player +0x48
+            // from DAT_006F2CD8; 2, chase2, by default): slot 9 + index. --chase keeps its camera as chase1.
+            let start = args.settings.default_camera.min(4) as usize;
+            if args.chase.is_none() && start != 1 {
+                let cam = if start == 0 { game.pov_tune.clone().map(|(t, p)| ChaseCamera::pov(t, p)) } else { game.chase_tunes.get(start - 1).cloned().flatten().map(|t| ChaseCamera::new(t, heading)) };
+                match cam {
+                    Some(c) => {
+                        chase = c;
+                        game.cam_index = start;
+                    }
+                    None => log::warn!("default camera {start}: no tune; chase1"),
+                }
+            }
             step_camera(&mut chase, &car, &world);
             game.chase = Some(chase);
             let mut car_scene = car_scene;
@@ -1857,7 +1880,10 @@ impl Game {
                 let kit = |k: &str| cfg.as_ref().map_or(0, |c| c.f32(k, 0.0) as i32);
                 let lights = glow::CarLights::new(&scene.exhaust, glow::Kits { front: kit("FrontBumperIdx"), rear: kit("RearBumperIdx"), brush: kit("BrushGuardIdx"), tail: kit("TaillightGeomIdx") });
                 if let Some(player_chase) = &game.chase {
-                    let mut chase = ChaseCamera::new(player_chase.tune.clone(), h);
+                    let mut chase = match player_chase.pov.clone() {
+                        Some(pov) => ChaseCamera::pov(player_chase.tune.clone(), pov),
+                        None => ChaseCamera::new(player_chase.tune.clone(), h),
+                    };
                     step_camera(&mut chase, &c, &world);
                     game.local_chase.push(chase);
                 }
@@ -1869,7 +1895,7 @@ impl Game {
                 game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot) });
             }
             game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
-            game.local_cam_index = vec![1; game.local_chase.len()];
+            game.local_cam_index = vec![game.cam_index; game.local_chase.len()];
             game.local_looking = (0..game.local_chase.len()).map(|_| (false, None)).collect();
             game.local_splashes = vec![Vec::new(); args.players.saturating_sub(1)];
             game.local_lap_text = vec![(1, -1.0); args.players.saturating_sub(1)];
@@ -2509,7 +2535,7 @@ impl Game {
                 (Some(world), Some(car)) => 0.0 < car.camera_input(world).airtime,
                 _ => false,
             };
-            if airborne {
+            if airborne && self.cinematic_cam {
                 let a = self.debris_rand.next() as f32 * 3.0517578e-05;
                 let b = self.debris_rand.next() as f32 * 3.0517578e-05;
                 let yaw = a * 0.7853981 + 0.3926991;
@@ -3777,8 +3803,11 @@ impl Game {
             // active blocks on the camera manager's current camera: the chase / POV camera, or during a
             // transition the transition camera, whose matrix is rebuilt from the two cameras every frame.
             self.blend_view = None;
-            if let (Some(chase), Some(fx), Some(sim), Some(rumble)) =
-                (&mut self.chase, &mut self.camfx, car.sim.as_ref(), self.car_scene.as_ref().and_then(|s| s.driving_rumble))
+            if !self.cam_shake {
+                car.shake = None;
+            }
+            if let (true, Some(chase), Some(fx), Some(sim), Some(rumble)) =
+                (self.cam_shake, &mut self.chase, &mut self.camfx, car.sim.as_ref(), self.car_scene.as_ref().and_then(|s| s.driving_rumble))
             {
                 let k = camfx::driving_rumble_scale(sim.speed, sim.tune.trans.high, rumble, sim.airtime);
                 fx.blocks[camfx::DRIVING_RUMBLE].set_continuous(k);
@@ -3806,6 +3835,10 @@ impl Game {
                 let i = slot - 1;
                 self.local_blend_view[i] = None;
                 let Some(o) = self.opponents.iter_mut().find(|o| o.local == Some(slot)) else { continue };
+                if !self.cam_shake {
+                    o.car.shake = None;
+                    continue;
+                }
                 let (Some(chase), Some(Some(fx)), Some(sim), Some(rumble)) = (self.local_chase.get_mut(i), self.local_camfx.get_mut(i), o.car.sim.as_ref(), rumble) else { continue };
                 let k = camfx::driving_rumble_scale(sim.speed, sim.tune.trans.high, rumble, sim.airtime);
                 fx.blocks[camfx::DRIVING_RUMBLE].set_continuous(k);
@@ -4848,6 +4881,9 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             menu = Paused::options(std::path::Path::new(&tune), args.settings.lang(), &game.strings);
             if args.audio_options {
                 menu = Paused::audio_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
+            }
+            if args.camera_options {
+                menu = Paused::camera_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
             }
             if args.game_options {
                 menu = Paused::game_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
@@ -5990,6 +6026,17 @@ impl Paused {
         p
     }
 
+    /// MenuCamera (screen 0x3C, `MenuCamera`) in the front end: its lines (FUN_00348890) from the settings on
+    /// `bg_options` with `MenuOptionScreen` 4 and the heading `CameraScreen` (the activation FUN_00348398).
+    fn camera_options(tune: &std::path::Path, lang: &'static str, strings: &strings::Strings, s: &settings::Settings) -> Paused {
+        let items = frontend::camera_items(s.default_camera, s.cinematic_camera, s.hill_camera, s.camera_shake);
+        let mut p = Paused::front_end_screen(tune, lang, "menucamera.ui", "bg_options", items, frontend::CAMERA_OPTION_SCREEN, Some(strings.get("CameraScreen")));
+        if let Some(player) = &mut p.player {
+            player.set_global("Showcredits", flash::Value::Int(0));
+        }
+        p
+    }
+
     /// MenuGameOptions (screen 0x41, vtable 0x629418) in the front end: its lines (FUN_0034FF80) from the settings on
     /// `bg_options` with `MenuOptionScreen` 1 and the heading `CM_GameOptions` (the activation FUN_0034FBA8).
     fn game_options(tune: &std::path::Path, lang: &'static str, strings: &strings::Strings, s: &settings::Settings) -> Paused {
@@ -6775,6 +6822,10 @@ impl App {
                     Some(pause::Action::HudOption(1)) => s.rear_mirror = frontend::step_three(s.rear_mirror.min(2) as usize, dir) as u8,
                     Some(pause::Action::HudOption(2)) => s.minimap_rotation = !s.minimap_rotation,
                     Some(pause::Action::HudOption(3)) => s.icon_transparency = !s.icon_transparency,
+                    Some(pause::Action::CameraOption(0)) => s.default_camera = frontend::step_camera_option(s.default_camera.min(4), dir),
+                    Some(pause::Action::CameraOption(1)) => s.cinematic_camera = !s.cinematic_camera,
+                    Some(pause::Action::CameraOption(2)) => s.hill_camera = !s.hill_camera,
+                    Some(pause::Action::CameraOption(3)) => s.camera_shake = !s.camera_shake,
                     Some(pause::Action::GameOption(1)) => {
                         s.steering_sensitivity = frontend::step_sensitivity(s.steering_sensitivity.clamp(-10, 10), dir);
                         self.input.set_sensitivity(s.steering_sensitivity as f32 * 0.1);
@@ -6786,6 +6837,7 @@ impl App {
                 }
                 a.menu.items = match a.menu.action() {
                     Some(pause::Action::HudOption(_)) => frontend::hud_items(s.hud_arrow_index(), s.rear_mirror, s.minimap_rotation, s.icon_transparency),
+                    Some(pause::Action::CameraOption(_)) => frontend::camera_items(s.default_camera, s.cinematic_camera, s.hill_camera, s.camera_shake),
                     Some(pause::Action::GameOption(_)) => frontend::game_option_items(&self.game.strings, s.steering_sensitivity, s.subtitles(), s.vibration, false),
                     _ => frontend::audio_items(s.game_volumes, s.sound_mode_index()),
                 };
@@ -6823,6 +6875,13 @@ impl App {
                     let lang = self.args.settings.lang();
                     if let (Some(tune), Some(t)) = (self.game.tune_dir.clone(), &mut self.title) {
                         t.options_link = Some(Paused::audio_options(std::path::Path::new(&tune), lang, &self.game.strings, &self.args.settings));
+                    }
+                }
+                Some(pause::Action::Screen(0x3C)) => {
+                    log::info!("options: camera");
+                    let lang = self.args.settings.lang();
+                    if let (Some(tune), Some(t)) = (self.game.tune_dir.clone(), &mut self.title) {
+                        t.options_link = Some(Paused::camera_options(std::path::Path::new(&tune), lang, &self.game.strings, &self.args.settings));
                     }
                 }
                 Some(pause::Action::Screen(0x41)) => {

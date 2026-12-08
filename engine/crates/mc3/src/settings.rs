@@ -86,6 +86,19 @@ pub struct Settings {
     /// The mini map's rotation (options +0x2B0 per profile, FUN_004BDA08; reset to 0, `CM_Mini_Map_Rotation_On`):
     /// true turns the map with the car (FUN_002868C8 takes the car's heading), false keeps north up (0, 1).
     pub minimap_rotation: bool,
+    /// The default camera (options +0x2A8 per profile, DAT_006E0640; reset to 2): 0 POV, 1..4 chase1..4. Copied into
+    /// the player's camera slot DAT_006F2CD8 when a session starts (FUN_0033EA98 / FUN_003495E0), from which the
+    /// player's camera index (+0x48) is taken (FUN_00514A88, FUN_005173C0).
+    pub default_camera: u8,
+    /// The cinematic camera (options +0x288 per profile, 1 or 2 of its four values; reset 1, on): player +0x50, the
+    /// look-back camera's random yaw and slow motion in the air (FUN_00515900 / FUN_00515C80).
+    pub cinematic_camera: bool,
+    /// The camera shake (options +0x288, 1 or 3; reset 1, on): player +0x51, the DrivingRumble scale and the camFX
+    /// apply (camera.md "camFX").
+    pub camera_shake: bool,
+    /// The hill camera (options +0x290 per profile; reset 1, on): player +0x52, the chase cameras' +0x1B0 / +0x1B4
+    /// from the vehicle record (0x51656C; that term is not ported, camera.md).
+    pub hill_camera: bool,
     /// The movie subtitles option (options +0x2D2, FUN_004BBDE0; `CM_Movie_Subtitles_On` / `_Off`): reset by
     /// FUN_004BC790 to on only on the PAL disc (DAT_0061C4A4) with a language other than English (DAT_00619AF8 ≠ 0).
     /// `None` takes that default for the language. The PSS movies have none (movies.md); the in-engine cutscenes'
@@ -188,6 +201,10 @@ impl Default for Settings {
             rear_mirror: 2,
             hud_arrow: "Classic".into(),
             minimap_rotation: true,
+            default_camera: 2,
+            cinematic_camera: true,
+            camera_shake: true,
+            hill_camera: true,
             movie_subtitles: None,
             icon_transparency: false,
             game_volumes: GAME_VOLUMES,

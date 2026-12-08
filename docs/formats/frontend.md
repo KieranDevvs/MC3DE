@@ -452,8 +452,8 @@ activation vt+0xDC FUN_003504B0, deactivation vt+0xE0 FUN_00350620 (MenuSimple's
 - Triangle goes back (MenuSimple FUN_003802C0 → FUN_0033A270(0)).
 
 Ported (`frontend::options_items`, `Paused::options`, 2026-12-08): the front end's screen with the PAL disc's eight
-entries; triangle returns to the main menu; cross on `CM_AudioOptions` / `CM_Hud_Options` / `CM_GameOptions` opens
-MenuAudio / MenuHud / MenuGameOptions (below), the other linked screens are not ported (cross logs it). `mc3 <scene>
+entries; triangle returns to the main menu; cross on `CM_AudioOptions` / `CM_Hud_Options` / `CM_GameOptions` /
+`CM_Camera_Options` opens MenuAudio / MenuHud / MenuGameOptions / MenuCamera (below), the other linked screens are not ported (cross logs it). `mc3 <scene>
 --main-menu --options --shot x.png`.
 
 ## Audio options (MenuAudio)
@@ -482,6 +482,31 @@ Ported (`frontend::audio_items`, `step_volume`, `step_sound_mode`, `Paused::audi
 options screen's `CM_AudioOptions` opens it; the values live in the settings file (`game_volumes`, `sound_mode`),
 saved on triangle, and apply when sounds are next set up (not to sounds already playing; no test sound).
 `mc3 <scene> --main-menu --options --audio-options --shot x.png`.
+
+## Camera options (MenuCamera)
+
+Screen 0x3C (`MenuCamera` on MenuSimple): activation FUN_00348398, update FUN_003487B8 (`MenuOptionScreen` 4, the
+movie's `CameraScreen>>>` 1, the heading `CameraScreen`; the list hides when the screen is not 0x3C), items FUN_00348890
+(list title `Video Options`). All value lines, per the player's profile (front end +0x220 → FUN_004B7148 +0x18):
+
+- in the front end (app state 7) the default camera, byte DAT_006E0640 (options +0x2A8): `CM_Default_Camera_POV`,
+  `CM_Default_Camera_1`..`4`, else `no camera`; FUN_003486D0 steps it mod 5 (kept ≥ 0), writes the profile's camera
+  slot DAT_006F2CD8 + 12·n (FUN_004BEBB8) and the option (FUN_004BBB78);
+- options +0x288 (DAT_006E0620) holds two flags: 0 none, 1 both, 2 cinematic only, 3 shake only. `CM_CinematicCam_Off`
+  for 0 / 3, else `_On` (FUN_00348500: 0→2, 1→3, 2→0, 3→1); `CM_CamShake_Off` for 0 / 2, else `_On` (FUN_003485E8:
+  0→3, 1→2, 2→1, 3→0); both through FUN_004BBA98;
+- the hill camera +0x290 (DAT_006E0628): 0 `CM_HillCam_Off`, else `_On` (FUN_00348468 flips through FUN_004BBAD0).
+
+Defaults (FUN_004BC790): +0x2A8 = 2, +0x288 = 1, +0x290 = 1. Readers: the player constructor FUN_00514A88 and the race
+start reset 0x3DE988 / 0x3EE110 set player +0x50 = (v − 1) < 2 (cinematic), +0x51 = v is 1 or 3 (shake) through
+FUN_004BD9A0, +0x52 = (+0x290 == 1) through FUN_004BD9C0; the session starts (arcade FUN_0033EA98, career
+FUN_003495E0) copy +0x2A8 into the camera slot DAT_006F2CD8, and the player's camera index +0x48 is read from it
+(FUN_00514A88, FUN_005173C0); CAM_UP (FUN_00514608) writes it back.
+
+Ported (`frontend::camera_items`, `step_camera_option`, `Paused::camera_options`, 2026-12-08): the four lines over
+the settings, saved on triangle. A game load starts on `default_camera` (chase2 by default; `--chase` keeps chase1),
+`camera_shake` gates the camFX and `cinematic_camera` the look-back yaw; the hill camera's term is not ported
+(camera.md). `mc3 <scene> --main-menu --options --camera-options --shot x.png`.
 
 ## Game options (MenuGameOptions)
 

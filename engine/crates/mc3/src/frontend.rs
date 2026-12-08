@@ -193,6 +193,41 @@ pub fn step_sound_mode(mode: usize, dir: i32) -> usize {
     if n > 2 { 0 } else if n < 0 { 2 } else { n as usize }
 }
 
+/// MenuCamera's `MenuOptionScreen` (its activation FUN_00348398 and update FUN_003487B8).
+pub const CAMERA_OPTION_SCREEN: i32 = 4;
+
+/// MenuCamera's items (FUN_00348890, list title `Video Options`), all value lines: in the front end (app state 7) the
+/// default camera `CM_Default_Camera_POV` / `CM_Default_Camera_1`..`4` (else `no camera`); then
+/// `CM_CinematicCam_On` / `_Off`, `CM_HillCam_On` / `_Off` and `CM_CamShake_On` / `_Off`. Options +0x288 holds the
+/// cinematic camera and the shake together: 0 neither, 1 both, 2 cinematic only, 3 shake only.
+pub fn camera_items(default: u8, cinematic: bool, hill: bool, shake: bool) -> Vec<Item> {
+    let cam = ["CM_Default_Camera_POV", "CM_Default_Camera_1", "CM_Default_Camera_2", "CM_Default_Camera_3", "CM_Default_Camera_4"].get(default as usize).copied().unwrap_or("no camera");
+    let lines = [
+        cam,
+        if cinematic { "CM_CinematicCam_On" } else { "CM_CinematicCam_Off" },
+        if hill { "CM_HillCam_On" } else { "CM_HillCam_Off" },
+        if shake { "CM_CamShake_On" } else { "CM_CamShake_Off" },
+    ];
+    lines.into_iter().zip(0..).map(|(l, k)| Item { label: l.into(), action: Action::CameraOption(k), value: true }).collect()
+}
+
+/// The default camera step (FUN_003486D0): (v + dir) mod 5, kept non-negative.
+pub fn step_camera_option(v: u8, dir: i32) -> u8 {
+    (v as i32 + dir).rem_euclid(5) as u8
+}
+
+/// Options +0x288 from the cinematic and shake flags (FUN_00348500 / FUN_003485E8 flip one of them), and back
+/// (player +0x50 = (v − 1) < 2 unsigned, +0x51 = v is 1 or 3).
+#[cfg(test)]
+pub fn cam_flags_value(cinematic: bool, shake: bool) -> i32 {
+    match (cinematic, shake) {
+        (false, false) => 0,
+        (true, true) => 1,
+        (true, false) => 2,
+        (false, true) => 3,
+    }
+}
+
 /// MenuGameOptions' items in the front end (FUN_0034FF80): `CM_ManualSave` (only in the front end, app state 7; a
 /// plain line whose callback FUN_0034FDF0 sets DAT_006144F5 and the save select's +0x128 and switches to screen
 /// 0x28), then the value lines `RO_Wheel_Sensitivity` with round(g·10) (FUN_00435D68), `CM_Movie_Subtitles_On` /
@@ -1046,6 +1081,19 @@ mod tests {
         let v = options_items(true);
         assert_eq!(v.iter().map(|i| i.action).collect::<Vec<_>>(), [0x0C, 0x41, 8, 9, 0x3C, 0x32, 0x3B, 0x42].map(Action::Screen));
         assert_eq!(options_items(false).len(), 7);
+    }
+
+    #[test]
+    fn camera_lines() {
+        let s = crate::settings::Settings::default();
+        let v = camera_items(s.default_camera, s.cinematic_camera, s.hill_camera, s.camera_shake);
+        assert_eq!(v.iter().map(|i| i.label.as_ref()).collect::<Vec<_>>(), ["CM_Default_Camera_2", "CM_CinematicCam_On", "CM_HillCam_On", "CM_CamShake_On"]);
+        assert_eq!((step_camera_option(0, -1), step_camera_option(4, 1), step_camera_option(2, 1)), (4, 0, 3));
+        // The reset's +0x288 = 1 is both on; each flag is the decoded player byte.
+        for v in 0..4u32 {
+            let (cin, shake) = (v.wrapping_sub(1) < 2, v == 1 || v == 3);
+            assert_eq!(cam_flags_value(cin, shake), v as i32);
+        }
     }
 
     #[test]

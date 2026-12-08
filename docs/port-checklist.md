@@ -2575,9 +2575,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_002FF480, which are not ported); the in-race `CM_Hud_On` / `_Off` line is not. `CM_GameOptions` opens
       MenuGameOptions (screen 0x41, `Paused::game_options`): the steering sensitivity (`steering_sensitivity`, live),
       the movie subtitles (`movie_subtitles`, for the cutscenes, K-03), the vibration (`vibration`); its
-      `CM_ManualSave` (the save select in save mode) and autosave (S-03) lines are shown but do nothing yet. The
-      controller, camera, cheats, language and credits screens are open; frontend.md "Audio options (MenuAudio)" /
-      "HUD options (MenuHud)" / "Game options (MenuGameOptions)")
+      `CM_ManualSave` (the save select in save mode) and autosave (S-03) lines are shown but do nothing yet.
+      `CM_Camera_Options` opens MenuCamera (screen 0x3C, `Paused::camera_options`): the default camera
+      (`default_camera`, reset 2: the player now starts on chase2, as the game's camera slot DAT_006F2CD8 gives it;
+      the golden references were refreshed), the cinematic camera (`cinematic_camera`: the look-back's random yaw
+      in the air), the hill camera (`hill_camera`, kept; its +0x1B0 / +0x1B4 term is not ported) and the camera
+      shake (`camera_shake`: the camFX). The controller, cheats, language and credits screens are open; frontend.md "Audio options (MenuAudio)" /
+      "HUD options (MenuHud)" / "Game options (MenuGameOptions)" / "Camera options (MenuCamera)")
 
 ## 16. Multiplayer (`M`)
  (the rear-view mirror option +0x298, the `rear_mirror` setting, GU-62)

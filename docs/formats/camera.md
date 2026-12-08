@@ -345,7 +345,9 @@ AppRot 60, AppApp 0.7, AppRotMin 0.01, AppPosMin 0.25, LookAt 1, CollideType 1, 
 
 - **Cameras per player:** FUN_00514668 loads the player's cameras into slots 9..14 as `%s_POV`, `%s_chase1`..`4`,
   `%s_reverse` (strings at 0x66EF06..), then a few extras. The active camera is slot 9 + index (player +0x48;
-  FUN_00517490); index 0 (POV) also clears car model +0x13C.
+  FUN_00517490); index 0 (POV) also clears car model +0x13C. The index starts from the profile's camera slot
+  DAT_006F2CD8 (FUN_00514A88, FUN_005173C0), which the session start fills from the default camera option (options
+  +0x2A8, reset 2: chase2; frontend.md "Camera options (MenuCamera)").
 - **CAM_UP** (action 11, press edge FUN_0050B3A8) in FUN_00517638: index i → i − 1, 0 wrapping to 4, clamped to 0..4;
   FUN_00514608 stores it (and in the profile slot DAT_006F2CD8 + 12·n); then FUN_00517490(−1, player, 3).
 - **FUN_00517490 → FUN_0031F0D8(time, manager, camera, mode 3, 0x6D5588):** the camera manager stores the mode

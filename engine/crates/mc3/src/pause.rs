@@ -57,6 +57,9 @@ pub enum Action {
     /// sensitivity (FUN_0034FD70), 2 the movie subtitles (FUN_0034FE30), 3 the vibration (FUN_0034FE78), 4 the
     /// autosave (FUN_0034FF00).
     GameOption(u8),
+    /// MenuCamera's lines (frontend::camera_items): 0 the default camera (FUN_003486D0), 1 the cinematic camera
+    /// (FUN_00348500), 2 the hill camera (FUN_00348468), 3 the camera shake (FUN_003485E8).
+    CameraOption(u8),
     /// A message box answer (MenuConfirm's list, FUN_00365EC8): 4 yes, 8 no, 1 accept, 2 cancel.
     Answer(u8),
     /// FUN_0033B480(0x26): the confirm `PM_AreYouSureQuitGame`, whose yes (FUN_0033BAF0) goes back to the title.
