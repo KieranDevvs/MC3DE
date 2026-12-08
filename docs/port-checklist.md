@@ -2580,8 +2580,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (`default_camera`, reset 2: the player now starts on chase2, as the game's camera slot DAT_006F2CD8 gives it;
       the golden references were refreshed), the cinematic camera (`cinematic_camera`: the look-back's random yaw
       in the air), the hill camera (`hill_camera`, kept; its +0x1B0 / +0x1B4 term is not ported) and the camera
-      shake (`camera_shake`: the camFX). The controller, cheats, language and credits screens are open; frontend.md "Audio options (MenuAudio)" /
-      "HUD options (MenuHud)" / "Game options (MenuGameOptions)" / "Camera options (MenuCamera)")
+      shake (`camera_shake`: the camFX). `CM_LanguageSelect` opens MenuLanguage (screen 0x3B,
+      `Paused::language_select`): cross on a language saves `language`, reloads the strings and rebuilds the main
+      menu and options screens in it (the boot-time language select, DAT_00617BA8, is not ported). The controller,
+      cheats and credits screens are open; frontend.md "Audio options (MenuAudio)" /
+      "HUD options (MenuHud)" / "Game options (MenuGameOptions)" / "Camera options (MenuCamera)" / "Language select (MenuLanguage)")
 
 ## 16. Multiplayer (`M`)
  (the rear-view mirror option +0x298, the `rear_mirror` setting, GU-62)

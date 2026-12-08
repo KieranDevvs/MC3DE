@@ -193,6 +193,23 @@ pub fn step_sound_mode(mode: usize, dir: i32) -> usize {
     if n > 2 { 0 } else if n < 0 { 2 } else { n as usize }
 }
 
+/// MenuLanguage's `MenuOptionScreen` (its update FUN_003537E0 also sets `ShowPrompt` 1).
+pub const LANGUAGE_OPTION_SCREEN: i32 = 6;
+
+/// The language codes by slot (the table 0x616070, FUN_002BDCB8), the order of MenuLanguage's lines.
+pub const LANGUAGES: [&str; 5] = ["en", "es", "fr", "de", "it"];
+
+/// MenuLanguage's items (FUN_00353940): `PLAY_IN_ENGLISH`, `PLAY_IN_SPANISH`, `PLAY_IN_FRENCH`, `PLAY_IN_GERMAN`,
+/// `PLAY_IN_ITALIAN` as plain lines with ids 0..4 (FUN_005881A8), all calling FUN_00353700; outside the front end
+/// (app state ≠ 7) a sixth line `BackToPauseMenu` (FUN_0033A270 on the front end).
+pub fn language_items() -> Vec<Item> {
+    ["PLAY_IN_ENGLISH", "PLAY_IN_SPANISH", "PLAY_IN_FRENCH", "PLAY_IN_GERMAN", "PLAY_IN_ITALIAN"]
+        .into_iter()
+        .zip(0..)
+        .map(|(l, k)| Item { label: l.into(), action: Action::Language(k), value: false })
+        .collect()
+}
+
 /// MenuCamera's `MenuOptionScreen` (its activation FUN_00348398 and update FUN_003487B8).
 pub const CAMERA_OPTION_SCREEN: i32 = 4;
 
@@ -1081,6 +1098,14 @@ mod tests {
         let v = options_items(true);
         assert_eq!(v.iter().map(|i| i.action).collect::<Vec<_>>(), [0x0C, 0x41, 8, 9, 0x3C, 0x32, 0x3B, 0x42].map(Action::Screen));
         assert_eq!(options_items(false).len(), 7);
+    }
+
+    #[test]
+    fn language_lines() {
+        let v = language_items();
+        assert_eq!(v.len(), 5);
+        assert_eq!(v[3].action, Action::Language(3));
+        assert_eq!(LANGUAGES[3], "de");
     }
 
     #[test]

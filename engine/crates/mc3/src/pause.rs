@@ -60,6 +60,8 @@ pub enum Action {
     /// MenuCamera's lines (frontend::camera_items): 0 the default camera (FUN_003486D0), 1 the cinematic camera
     /// (FUN_00348500), 2 the hill camera (FUN_00348468), 3 the camera shake (FUN_003485E8).
     CameraOption(u8),
+    /// MenuLanguage's lines (frontend::language_items): the language slot 0..4 of the table 0x616070 (FUN_00353700).
+    Language(u8),
     /// A message box answer (MenuConfirm's list, FUN_00365EC8): 4 yes, 8 no, 1 accept, 2 cancel.
     Answer(u8),
     /// FUN_0033B480(0x26): the confirm `PM_AreYouSureQuitGame`, whose yes (FUN_0033BAF0) goes back to the title.

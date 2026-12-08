@@ -453,7 +453,8 @@ activation vt+0xDC FUN_003504B0, deactivation vt+0xE0 FUN_00350620 (MenuSimple's
 
 Ported (`frontend::options_items`, `Paused::options`, 2026-12-08): the front end's screen with the PAL disc's eight
 entries; triangle returns to the main menu; cross on `CM_AudioOptions` / `CM_Hud_Options` / `CM_GameOptions` /
-`CM_Camera_Options` opens MenuAudio / MenuHud / MenuGameOptions / MenuCamera (below), the other linked screens are not ported (cross logs it). `mc3 <scene>
+`CM_Camera_Options` / `CM_LanguageSelect` opens MenuAudio / MenuHud / MenuGameOptions / MenuCamera /
+MenuLanguage (below), the other linked screens are not ported (cross logs it). `mc3 <scene>
 --main-menu --options --shot x.png`.
 
 ## Audio options (MenuAudio)
@@ -482,6 +483,24 @@ Ported (`frontend::audio_items`, `step_volume`, `step_sound_mode`, `Paused::audi
 options screen's `CM_AudioOptions` opens it; the values live in the settings file (`game_volumes`, `sound_mode`),
 saved on triangle, and apply when sounds are next set up (not to sounds already playing; no test sound).
 `mc3 <scene> --main-menu --options --audio-options --shot x.png`.
+
+## Language select (MenuLanguage)
+
+Screen 0x3B (`MenuLanguage` on MenuSimple; background 7, `bg_options`): activation FUN_00353658 (the heading
+`LanguageScreen`), update FUN_003537E0 (`MenuOptionScreen` 6, `ShowPrompt` 1), items FUN_00353940.
+
+- Items: `PLAY_IN_ENGLISH`, `PLAY_IN_SPANISH`, `PLAY_IN_FRENCH`, `PLAY_IN_GERMAN`, `PLAY_IN_ITALIAN`, plain lines with
+  ids 0..4 (FUN_005881A8), the slots of the language table 0x616070; outside the front end a sixth line
+  `BackToPauseMenu` (FUN_0033A270 on the front end).
+- Cross (FUN_00353700): the line's id (list +0x2D0 + 16·selected) goes to the screen's +0x120; when it differs from
+  DAT_00619AF8 it is stored (FUN_004BBD40: options +0x560 and DAT_00619AF8, marked dirty), becomes the string table's
+  language DAT_006BE888 and the text system is refreshed (FUN_0041E460 vt+0x84(1)). Then the screen goes back
+  (FUN_0033A270(0)), or, during the boot-time language select (DAT_00617BA8 set), DAT_00617984 = 5 and the app gets
+  request 0x14; DAT_00617BA8 is cleared and FUN_00321CC0 sets the front-end movie's texts again.
+
+Ported (`frontend::language_items`, `Paused::language_select`, `choose_language`, 2026-12-08): cross saves the
+`language` setting, reloads the strings and rebuilds the main menu and options screens; the boot-time select is not
+ported. `mc3 <scene> --main-menu --options --language-select --shot x.png`.
 
 ## Camera options (MenuCamera)
 

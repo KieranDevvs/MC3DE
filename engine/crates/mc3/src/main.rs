@@ -194,6 +194,8 @@ struct Args {
     game_options: bool,
     /// `--camera-options` (with --main-menu --options and --shot): MenuCamera (screen 0x3C).
     camera_options: bool,
+    /// `--language-select` (with --main-menu --options and --shot): MenuLanguage (screen 0x3B).
+    language_select: bool,
     /// `--save-select` (with --shot): the save game select over the saves folder's profiles, as --main-menu.
     save_select: bool,
     /// `--name-keyboard TEXT` (with --shot): the save game select's name keyboard with TEXT typed (`_` stands for a
@@ -278,6 +280,7 @@ fn parse_args() -> Result<Args> {
         hud_options: false,
         game_options: false,
         camera_options: false,
+        language_select: false,
         save_select: false,
         name_keyboard: None,
         menu_select: 0,
@@ -341,6 +344,7 @@ fn parse_args() -> Result<Args> {
             "--hud-options" => out.hud_options = true,
             "--game-options" => out.game_options = true,
             "--camera-options" => out.camera_options = true,
+            "--language-select" => out.language_select = true,
             "--save-select" => out.save_select = true,
             "--name-keyboard" => out.name_keyboard = Some(value()?),
             "--career" => out.career = Some(false),
@@ -4882,6 +4886,9 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             if args.audio_options {
                 menu = Paused::audio_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
             }
+            if args.language_select {
+                menu = Paused::language_select(std::path::Path::new(&tune), args.settings.lang(), &game.strings);
+            }
             if args.camera_options {
                 menu = Paused::camera_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
             }
@@ -6026,6 +6033,18 @@ impl Paused {
         p
     }
 
+    /// MenuLanguage (screen 0x3B, `MenuLanguage`) in the front end: the five languages (FUN_00353940) on
+    /// `bg_options` with `MenuOptionScreen` 6, `ShowPrompt` 1 and the heading `LanguageScreen` (FUN_00353658 /
+    /// FUN_003537E0).
+    fn language_select(tune: &std::path::Path, lang: &'static str, strings: &strings::Strings) -> Paused {
+        let mut p = Paused::front_end_screen(tune, lang, "menulanguage.ui", "bg_options", frontend::language_items(), frontend::LANGUAGE_OPTION_SCREEN, Some(strings.get("LanguageScreen")));
+        if let Some(player) = &mut p.player {
+            player.set_global("Showcredits", flash::Value::Int(0));
+            player.set_global("ShowPrompt", flash::Value::Int(1));
+        }
+        p
+    }
+
     /// MenuCamera (screen 0x3C, `MenuCamera`) in the front end: its lines (FUN_00348890) from the settings on
     /// `bg_options` with `MenuOptionScreen` 4 and the heading `CameraScreen` (the activation FUN_00348398).
     fn camera_options(tune: &std::path::Path, lang: &'static str, strings: &strings::Strings, s: &settings::Settings) -> Paused {
@@ -6843,6 +6862,12 @@ impl App {
                 };
             }
             a.step(dt, 0);
+            if pressed & 0x40 != 0
+                && let Some(pause::Action::Language(k)) = a.menu.action()
+            {
+                self.choose_language(k);
+                return;
+            }
             if pressed & 0x40 != 0 && a.menu.action() == Some(pause::Action::GameOption(0)) {
                 log::info!("game options: the manual save (save game select 0x28 in save mode) is not ported yet");
             }
@@ -6875,6 +6900,13 @@ impl App {
                     let lang = self.args.settings.lang();
                     if let (Some(tune), Some(t)) = (self.game.tune_dir.clone(), &mut self.title) {
                         t.options_link = Some(Paused::audio_options(std::path::Path::new(&tune), lang, &self.game.strings, &self.args.settings));
+                    }
+                }
+                Some(pause::Action::Screen(0x3B)) => {
+                    log::info!("options: language");
+                    let lang = self.args.settings.lang();
+                    if let (Some(tune), Some(t)) = (self.game.tune_dir.clone(), &mut self.title) {
+                        t.options_link = Some(Paused::language_select(std::path::Path::new(&tune), lang, &self.game.strings));
                     }
                 }
                 Some(pause::Action::Screen(0x3C)) => {
@@ -7048,6 +7080,42 @@ impl App {
             t.prev_pad = u32::MAX;
         } else if yes {
             log::info!("message box: {:?} is not ported yet", c.action);
+        }
+    }
+
+    /// Cross on a MenuLanguage line (FUN_00353700): a language other than the current one (DAT_00619AF8) is stored
+    /// (FUN_004BBD40: options +0x560) and becomes the string table's (DAT_006BE888); the screen then goes back
+    /// (FUN_0033A270(0)) and the front-end movie's texts are set again (FUN_00321CC0). Here: the `language` setting is
+    /// saved, the strings reloaded and the main menu and options screens rebuilt in the new language.
+    fn choose_language(&mut self, slot: u8) {
+        let code = frontend::LANGUAGES[slot.min(4) as usize];
+        if self.args.settings.lang() != code {
+            log::info!("language: {code}");
+            self.args.settings.language = code.into();
+            self.args.settings.save();
+            self.game.strings = strings::Strings::load(&self.game.scene_dir.join("strings"), code);
+            let lang = self.args.settings.lang();
+            if let (Some(tune), Some(t)) = (self.game.tune_dir.clone(), &mut self.title) {
+                let tune = std::path::Path::new(&tune);
+                if let Some(m) = &mut t.menu {
+                    let selected = m.menu.selected;
+                    *m = Paused::main_menu(tune, lang, &frontend::MainMenuContext::default());
+                    for _ in 0..selected {
+                        m.menu.down();
+                    }
+                }
+                if let Some(o) = &mut t.options {
+                    let selected = o.menu.selected;
+                    *o = Paused::options(tune, lang, &self.game.strings);
+                    for _ in 0..selected {
+                        o.menu.down();
+                    }
+                }
+            }
+            self.load_pause_font();
+        }
+        if let Some(t) = &mut self.title {
+            t.options_link = None;
         }
     }
 
