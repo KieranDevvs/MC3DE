@@ -651,10 +651,17 @@ sound manager's +0x38, mix group 10 `Pause` (FUN_0044A868).
   FUN_00587418 plays the appear sound once its show (state 3) passes the delay +0x84, and the disappear sound when its
   hide (state 4) starts, each only with items.
 - **MenuSimple** (FUN_0037F5A8) builds its own objects +0x104.. (entries 48 left, 50 right, 52 up, 46 down, 43, 44,
-  16); the keyboard plays entry 45 `kAudSfx_SelectAccept` on a cursor move (FUN_00583938) and 48 with the
-  duplicate-name warning.
+  16).
+- **Keyboard** (ChatKeyboard, one voice +0x8D0 re-pointed with vt+0x28 before each play; FUN_00580D10 builds the
+  base's 45 / 53 / 16): a key press (FUN_00584668) plays entry 53 `kAudSfx_SelectXButton` UI_SEL_X_BUTTON for a
+  typed character, an allowed space, shift (allowed or not) and backspace (FUN_00584478); a character or space at the
+  limit plays nothing; an accepted text plays entry 45 `kAudSfx_SelectAccept` (also UI_SEL_X_BUTTON). The pad
+  (FUN_00583B10): triangle entry 16 ERROR, L2 / R2 entry 53 (then the shift / side-column toggles when allowed), the
+  grid moves nothing; the side column's moves and toggle (FUN_00583938 / FUN_00583A60) entry 45. Typed characters
+  press keys the same way (8 / 10 / 14 / 32 through FUN_00584668); character 27 cancels silently. The duplicate-name
+  warning plays entry 48 `kAudSfx_SelectLeft` UI_NAV3_LEFT.
 
-Ported (2026-12-08): the lists' up / down sounds (`pause::take_sounds`, `GameAudio::play_menu`; `Hud_MC3_FE` while
+Ported (2026-12-08): the keyboard's sounds (`keyboard::SOUND_*`) and the lists' up / down sounds (`pause::take_sounds`, `GameAudio::play_menu`; `Hud_MC3_FE` while
 the title / front end runs, else `Hud_MC3`), at the voice level as the HUD sounds are (the group's `Pause` volume and
 the event ramps are not applied). Open: the appear / disappear sounds (the engine's lists have no show / hide states
-yet), MenuSimple's and the keyboard's sounds, the other screens' own sounds.
+yet), MenuSimple's sounds, the other screens' own sounds.

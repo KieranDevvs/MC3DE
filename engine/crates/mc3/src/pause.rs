@@ -291,7 +291,7 @@ pub fn take_sounds() -> Vec<&'static str> {
     SOUNDS.lock().map(|mut s| std::mem::take(&mut *s)).unwrap_or_default()
 }
 
-fn queue_sound(name: &'static str) {
+pub fn queue_sound(name: &'static str) {
     if let Ok(mut s) = SOUNDS.lock() {
         s.push(name);
     }

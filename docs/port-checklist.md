@@ -2477,7 +2477,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       its lap override applied, and its battle options (`frontend::BattleOptions`); open: Last Man Out and the
       battle options in the race; MenuCareer (0x1C) ported, `CareerMenu`, its garage from the profile's save (S-01) and its follow-on screens (dealership, garage, nickname, stats) not ported; the help box is ported, `frontend::HelpBox`; the arcade car select is ported, `frontend::CarLists`,
       over the showroom: garage slots need the save game, S-01; the menu lists' up / down sounds play (frontend.md "Menu
-      sounds", bank `Hud_MC3_FE`); open: the lists' appear / disappear sounds, MenuSimple's and the keyboard's)
+      sounds", bank `Hud_MC3_FE`); the keyboard's sounds play; open: the lists' appear / disappear sounds,
+      MenuSimple's)
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
 - [x] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
       player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21;

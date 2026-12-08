@@ -11,6 +11,12 @@ pub const CHAR: u8 = 3;
 pub const SHIFT: u8 = 4;
 pub const PUNCT: u8 = 5;
 
+/// The keyboard's sound names (common.txt entries 53 / 45, 16 and 48, in the current HUD bank).
+pub const SOUND_KEY: &str = "UI_SEL_X_BUTTON";
+pub const SOUND_ACCEPT: &str = "UI_SEL_X_BUTTON";
+pub const SOUND_CANCEL: &str = "ERROR";
+pub const SOUND_DUPLICATE: &str = "UI_NAV3_LEFT";
+
 /// A key (FUN_00582920, 0x10 bytes): its two labels (+8 unshifted, +0xC shifted; string ids for the named keys),
 /// its width in cells (+0) and kind (+2).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -174,8 +180,9 @@ impl Keyboard {
 
     /// FUN_00584438: the text, cut to the limit.
     /// FUN_00586098: the duplicate-name warning for 1.5 s (with +0x56 set and the common sound entry 48,
-    /// `kAudSfx_SelectLeft` UI_NAV3_LEFT, which the engine's front end does not play yet).
+    /// `kAudSfx_SelectLeft` UI_NAV3_LEFT).
     pub fn warn_duplicate(&mut self) {
+        crate::pause::queue_sound(SOUND_DUPLICATE);
         self.duplicate = 1.5;
     }
 
@@ -266,18 +273,36 @@ impl Keyboard {
         self.press_kind(key.kind, if self.shift { &key.upper } else { &key.lower });
     }
 
+    /// The keys' sounds (the voice +0x8D0, re-pointed with vt+0x28 before each play): a typed key, backspace, an
+    /// allowed space and shift play common.txt entry 53 `kAudSfx_SelectXButton`; an accepted text entry 45
+    /// `kAudSfx_SelectAccept` (both UI_SEL_X_BUTTON); a key typed at the limit plays nothing.
     fn press_kind(&mut self, kind: u8, label: &str) {
         if self.text.chars().count() >= self.max_len && matches!(kind, PUNCT | CHAR | SPACE) {
             return;
         }
         match kind {
-            SPACE if self.space_types => self.text.push(' '),
+            SPACE if self.space_types => {
+                crate::pause::queue_sound(SOUND_KEY);
+                self.text.push(' ');
+            }
             BACKSPACE => {
+                crate::pause::queue_sound(SOUND_KEY);
                 self.text.pop();
             }
-            ACCEPT if !self.blank() || self.accept_blank => self.accepted = true,
-            CHAR | PUNCT => self.text.push_str(label),
-            SHIFT if self.shift_enabled => self.shift = !self.shift,
+            ACCEPT if !self.blank() || self.accept_blank => {
+                crate::pause::queue_sound(SOUND_ACCEPT);
+                self.accepted = true;
+            }
+            CHAR | PUNCT => {
+                crate::pause::queue_sound(SOUND_KEY);
+                self.text.push_str(label);
+            }
+            SHIFT => {
+                crate::pause::queue_sound(SOUND_KEY);
+                if self.shift_enabled {
+                    self.shift = !self.shift;
+                }
+            }
             _ => {}
         }
     }
@@ -292,6 +317,8 @@ impl Keyboard {
             }
         }
         if pressed & 0x10 != 0 {
+            // Entry 16 `kAudSfx_MsgError` ERROR (FUN_00583B10; Escape's cancel, FUN_00583F10's character 27, is silent).
+            crate::pause::queue_sound(SOUND_CANCEL);
             self.cancelled = true;
         }
         if pressed & 0x1000 != 0 {
@@ -317,8 +344,16 @@ impl Keyboard {
         if pressed & 0x4 != 0 {
             self.press(self.grid[self.backspace].unwrap_or(0));
         }
-        if pressed & 0x1 != 0 && self.shift_enabled {
-            self.shift = !self.shift;
+        // L2 (slot 10) plays entry 53 and toggles shift when allowed; R2 (slot 11) plays it and toggles the side column
+        // when +0x53 allows it (FUN_00583A60, not ported: no ported keyboard has the column on).
+        if pressed & 0x1 != 0 {
+            crate::pause::queue_sound(SOUND_KEY);
+            if self.shift_enabled {
+                self.shift = !self.shift;
+            }
+        }
+        if pressed & 0x2 != 0 {
+            crate::pause::queue_sound(SOUND_KEY);
         }
         // A blank text leaves no accept key to stand on (FUN_00583B10's tail).
         if self.current().is_some_and(|k| self.keys[k].kind == ACCEPT) && self.blank() && !self.accept_blank {
