@@ -1280,8 +1280,9 @@ impl Mover {
 
 /// The text splashes with the mover animation (FUN_00295830): 8 `splash_time_changed` (10 characters, sounds 29 / 30
 /// HUD_TIME_ADD_APPEAR / _DISAPPEAR) and 22 `splash_prepare` (manager +0x64, 100 characters, channel 0, sound +0x68 =
-/// entry 26 `kAudSfx_MsgPrepareToRace`, `no_sfx`; the career cruise's race picks).
-const SPLASH_MOVERS: [(usize, &str); 2] = [(8, "splash_time_changed"), (22, "splash_prepare")];
+/// entry 26 `kAudSfx_MsgPrepareToRace`, `no_sfx`; the career cruise's race picks) and 28 `splash_race_announcement`
+/// (manager +0x7C, 60 characters, channel 0, no sound; the cruise's race activations).
+const SPLASH_MOVERS: [(usize, &str); 3] = [(8, "splash_time_changed"), (22, "splash_prepare"), (28, "splash_race_announcement")];
 
 /// The splash tunes of the image splashes 0..3 (FUN_00295830).
 const SPLASH_IMAGES: [(&str, &str); 4] = [("msg_1", "splash_start_1"), ("msg_2", "splash_start_2"), ("msg_3", "splash_start_3"), ("msg_go", "splash_start_go")];

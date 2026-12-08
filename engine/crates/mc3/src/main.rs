@@ -7499,11 +7499,46 @@ impl App {
     /// their activation timers (FUN_003E6628 / FUN_003E6980, `CC_new_race_available`), the one-shot races (+0x1314),
     /// the hookman cars and their chase (+0x12C8 / +0x12CC, FUN_003E6F90), the markers' beacons and icons.
     fn cruise_offers(&mut self) {
-        let (Some(cr), Some(c), Some(world), Some(car)) = (&mut self.game.cruise, &self.career, &self.game.world, &mut self.game.car) else { return };
+        let (Some(cr), Some(c), Some(world), Some(car)) = (&mut self.game.cruise, &mut self.career, &self.game.world, &mut self.game.car) else { return };
         if !self.game.career_session || self.game.cruise_clock.is_some() {
             return;
         }
         let city = self.game.city_id as usize;
+        let now = self.game.clock;
+        if !std::mem::replace(&mut cr.scheduled, true) {
+            cr.schedule(&mut c.kb, city as i8, now, true);
+        }
+        // The update's first part: a put-aside race activated (FUN_003E67B0), announced (FUN_003E6980) and the next
+        // activation drawn (FUN_003E6628(race, 0)).
+        let activation = if cr.picked { None } else { cr.activate(&mut c.kb, city as i8, now) };
+        if cr.exhausted && cr.next.is_finite() {
+            cr.next = f32::INFINITY;
+            log::info!("career cruise: no put-aside race left to activate ({} put aside)", c.kb.put_aside.len());
+        }
+        if let Some(i) = activation {
+            let o = c.kb.open[i];
+            let strings = &self.game.strings;
+            // FUN_003E6980: a race without a hookman → `CC_new_race_available`; a hookman's (event 0x34 with its city
+            // and hookman) → `CC_looking_for_a_challenger` with the hookman's name (city record +0x2C), after
+            // `<city>_colon` and a line break (the format "%s\n%s" at 0x660CFA) for another city. Splash 28
+            // `splash_race_announcement` (FUN_003E6BF8; its extra argument from 0x660D24 and the HUD +0x38 is not
+            // ported, nor the race's `CM_<name>` line +0x13BC).
+            let text = if o.r.hookman == -1 {
+                strings.get("CC_new_race_available").to_owned()
+            } else {
+                let name = c.t.hookmen.get(o.r.city as usize).and_then(|l| l.get(o.r.hookman as usize)).map_or("", |n| strings.get(n));
+                let line = strings.get("CC_looking_for_a_challenger").replacen("%s", name, 1);
+                if o.r.city as usize == city {
+                    line
+                } else {
+                    let colon = career::CITIES.get(o.r.city as usize).map_or(String::new(), |n| strings.get(&format!("{n}_colon")).to_owned());
+                    format!("{colon}\n{line}")
+                }
+            };
+            log::info!("career cruise: race {:#x} (city {}, race {}) activated: {text:?}", o.r.uid, o.r.city, o.r.race);
+            self.game.splashes.push(hud::SplashEvent { index: 28, at: now, text });
+            cr.schedule(&mut c.kb, city as i8, now, false);
+        }
         let class = self.game.vehicle_id.and_then(|v| c.t.vehicle_recs.get(v as usize)).map_or(-1, |r| r.class);
         let starts: Vec<[f32; 3]> = c.t.recs.get(city).map(|l| l.iter().map(|r| r.start).collect()).unwrap_or_default();
         let offers = cruise::offers(&c.kb.open, city as i8, class, &starts);

@@ -633,10 +633,28 @@ with the race's uid), FUN_003DDC70(0) (type 1: only the trip meters' flush) and 
 flash, +0x12C0 is set (so a flash held at the load picks nothing). The remaining checkpoints are hidden
 (FUN_003E6560). Race state 6 then goes to 10 (the save) and 11 (the career's update and leave → the race).
 
+**Activations.** Before the markers, unless the race was picked or FUN_003E97A0 holds (a hookman chased, +0x12C8 /
++0x12CC, or a hookman car in one of its states), FUN_003E67B0: with no one-shot race running (+0x1314) and
++0x12DC clear, once the game time DAT_0070E524 passes +0x12D8, FUN_003E6848(2) picks the put-aside race (+0xA64,
+0x50 bytes) of purpose type 2 (+0x4C; the flow puts hookman races aside with priority 10, fillers 5, one-shot races
+1) with the highest priority (+0x4D, the last of equals; `top <= p`), Tokyo's in a Tokyo session and the other
+cities' elsewhere; none → +0x12DC = 1 (no more activations). FUN_004C7F50 reopens it (appended to the open list).
+A one-shot race (+0x24 bit 2) then runs FUN_003E5FA0 (its timed run to the start; on failure FUN_003E6160 puts it
+aside again with purpose 3 and `MinWonRaces` = the won count +0xA70 + `OneShotPutAsideDuration`); any other is
+announced (FUN_003E6980): without a hookman splash 28 `splash_race_announcement` (mover, 60 characters, channel 0,
+no sound) with `CC_new_race_available`; a hookman's raises event 0x34 (city, hookman) and shows
+`CC_looking_for_a_challenger` with the hookman's translated name (city record +0x2C), prefixed by `<city>_colon` and
+a line break (wide format "%s
+%s", 0x660CFA) when the race is in another city, and its `CM_<name>` line goes to
++0x13BC. Then FUN_003E6628(race, 0) draws the next activation: now + min + r · (max − min), r = the knowledge base's
+MSVC draw (seed +0xAE4) / 32768, with the one-shot range (+0x12F0 / +0x12F4) when the next candidate is a one-shot race
+of the session's city, else the activation range (+0x12E8 / +0x12EC); the set-up's call (param 1) uses the first
+range (+0x12E0 / +0x12E4). Constructor defaults: 8 / 12, 15 / 45, 180 / 240.
+
 Ported (`mc3::cruise`, `App::cruise_offers`; live 2026-12-08: a flash in Tokyo picked race 0x6, saved, and the
-career loaded `ordered_easy04_chopsuey_race02`). Not ported: the race announcements and activation timers
-(FUN_003E67B0 / FUN_003E6628 / FUN_003E6980: `CC_new_race_available`, the put-aside races moved to the open list by
-FUN_004C7F50), the one-shot races (+0x1314, FUN_003E60D0), the hookman cars (+0x1318 / +0x1330) and their chase and
+career loaded `ordered_easy04_chopsuey_race02`; with only purpose-4 races put aside the activations stop at the first
+draw, 13 s in). A one-shot candidate is not activated (the timer is drawn again: conservative, its run is not
+ported). Not ported: the one-shot races (+0x1314, FUN_003E60D0), the hookman cars (+0x1318 / +0x1330) and their chase and
 follow picks (FUN_003E6F90 → FUN_003E7950 / FUN_003E7C08 / FUN_003E7D40, `CC_RaceToRaceStart_won` / `_lost`), the
 cop check FUN_003E97A0, the markers' beacons and icons, and event 0x21.
 
