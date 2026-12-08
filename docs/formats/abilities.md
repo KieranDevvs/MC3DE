@@ -124,7 +124,7 @@ flag, detonate, paint and tag races.
   (the last one's: to the previous), record k at + (dz, −dx) · 6 · t, t from 0x6737E0 (n = 1: 0; 2: ±0.5; 3: 0, ±1;
   4: ±0.5, ±1.5; 5: 0, ±1, ±2). Unordered: + 6 · (x, z) from 0x673848 (1: 0; 2: (0.5, −0.5), (−0.5, 0.5); 3: (1, 0),
   (0.707, 0.707), (−0.707, 0.707); 4 and 5: the four diagonals at 1.1 / 1.4 and, for 5, the centre). The world's ray
-  query (DAT_00619EEC +0x18 vt+0x60) from 2 m above to 2 m below must hit; the record goes to the hit point (result
+  query (DAT_00619EEC +0x18 vt+0x60 FUN_004E76D0: the list mask 0xF takes all four object lists, FUN_004E4ED0 gets type and include masks −1 with nothing excluded, so any body, cars too) from 2 m above to 2 m below must hit; the record goes to the hit point (result
   +4..) with radius 3.5 (+0x34), second radius 4 (+0x2C), `Height` = c (+0x11C), `PickupType` 0, `ResetOnLap` 1,
   `SpawnInterval` 2, the types 0, 1, 2, 4..7, 9..11 and +5 set on the last checkpoint's. +5 makes a racer whose record
   (race +0x98 + slot · 0xA4 for a player, the AI racer's for an opponent) has laps left +0x14 < 2 and passed count

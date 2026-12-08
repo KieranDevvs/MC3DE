@@ -2595,14 +2595,12 @@ impl Game {
                     let cps: Vec<([f32; 7], f32)> = r.checkpoints.iter().copied().zip(r.checkpoint_arrow.iter().copied()).collect();
                     let ordered = matches!(race_kind, Some(7 | 8 | 9 | 19 | 21 | 22));
                     let physics = &game.world.as_ref().expect("the world is loaded").physics;
-                    // The world's ray query (DAT_00619EEC vt+0x60, mask 0xF) from 2 m above to 2 m below; the port
-                    // leaves the cars out (GU-100).
-                    let cars: Vec<rapier3d::prelude::RigidBodyHandle> = std::iter::once(car.chassis).chain(game.opponents.iter().map(|o| o.car.chassis)).collect();
+                    // The world's ray query (level vtable 0x6274B8 +0x60 FUN_004E76D0) from 2 m above to 2 m below:
+                    // the low byte 0xF takes all four object lists and the per-object test (+0x114 FUN_004E4ED0) gets
+                    // nothing excluded and the type / include masks −1, so every body counts, the cars too.
                     let probe = |q: Vec3| {
                         let ray = rapier3d::prelude::Ray::new(q + Vec3::Y * 2.0, -Vec3::Y);
-                        let not_a_car = |_, c: &rapier3d::prelude::Collider| c.parent().is_none_or(|b| !cars.contains(&b));
-                        let filter = rapier3d::prelude::QueryFilter::default().predicate(&not_a_car);
-                        physics.cast_ray(&ray, 4.0, true, filter).map(|(_, toi)| q + Vec3::Y * (2.0 - toi))
+                        physics.cast_ray(&ray, 4.0, true, rapier3d::prelude::QueryFilter::default()).map(|(_, toi)| q + Vec3::Y * (2.0 - toi))
                     };
                     pk = pickups::Pickups::along(&cps, ordered, pg.grid, nitro, &probe);
                 }

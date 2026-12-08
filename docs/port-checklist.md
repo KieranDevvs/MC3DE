@@ -934,11 +934,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       (the car's +0x4C → +0x38 / +0x34 → +0x60 → +0xC values' difference) / 150 and the vehicle's AiCO range
       position (FUN_004B1FB0). Those car values are not mapped, so career races keep the scale 0.5 and the
       opponents' upgrades as the mediator's slots set them. Replace by tracing car +0x4C's +0x34 / +0x38.
-- [ ] GU-100 The checkpoint pickups' ground probe filter (G-10; opened 2026-12-08): FUN_005527A0 keeps a record
-      only where the world's ray query (DAT_00619EEC +0x18 vt+0x60, arguments 0, −1, −1, 0xF) from 2 m above to 2 m
-      below hits. What the last argument 0xF selects is not traced (the type flags would not pass the city, 0x900):
-      the port casts against everything but the cars (`Pickups::along`'s probe in the race load). Replace once the
-      query's filter (FUN_004E4ED0) is traced.
+- [x] GU-100 The checkpoint pickups' ground probe filter (G-10; opened and closed 2026-12-08): FUN_005527A0 keeps a
+      record only where the world's ray query (level vtable 0x6274B8 +0x60 FUN_004E76D0, arguments 0, −1, −1, 0xF)
+      from 2 m above to 2 m below hits. The low byte of the last argument picks the object lists (FUN_004E03B8 bits; 0xF:
+      all four) and the broad phase FUN_004E5A58 passes the others to the per-object test (+0x114 FUN_004E4ED0):
+      nothing excluded (0), type mask −1, include mask −1. So every body counts, the cars too; the port's probe casts
+      against everything.
 - [x] GU-99 The power-ups option's value for the race types MenuArcade's defaults leave alone (G-10; opened and
       closed 2026-12-08): FUN_0033EB28 sets set-up +0x1C only for tag 13 / paint 20 (1) and frenzy 18 / autocross /
       track 21 / 22 (0); the `.rinf` reader FUN_004BE178 sets it to 1 for 10, 11, 15 and 20 on every race record it
@@ -2579,7 +2580,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       type; `--powerups on|off`, MenuCustom's toggle; live: the player takes pickup 112 of atl_tag_easy_long_map01,
       type 7; the holder is emptied by FUN_002DADE8 at the wreck recovery and a Last Man Out elimination;
       `ResetOnLap` (+4) has no reader; a race without records builds them along its checkpoints, FUN_005527A0,
-      `Pickups::along`, live on atl_ordered_easy_alf_race02, GU-100); open: the drawn pickups, the holder's notice,
+      `Pickups::along`, live on atl_ordered_easy_alf_race02; GU-100 closed); open: the drawn pickups, the holder's notice,
       the 13 powerup effects (and their restart on the
       finishing grid, from GU-98), the AI's use)
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the
