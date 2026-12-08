@@ -10,6 +10,10 @@ pub const ACCEPT: u8 = 2;
 pub const CHAR: u8 = 3;
 pub const SHIFT: u8 = 4;
 pub const PUNCT: u8 = 5;
+/// The side column's keys (flag 0x40): `KB_Set` (set mode), `Back` and the hotkey slots (`KB_Empty`).
+pub const SIDE_SET: u8 = 10;
+pub const SIDE_BACK: u8 = 11;
+pub const SIDE_SLOT: u8 = 12;
 
 /// The keyboard's sound names (common.txt entries 53 / 45, 16 and 48, in the current HUD bank).
 pub const SOUND_KEY: &str = "UI_SEL_X_BUTTON";
@@ -74,6 +78,18 @@ pub struct Keyboard {
     /// +0xA4: the duplicate-name warning's countdown in seconds (FUN_00586098 sets 1.5, the update FUN_00583F10
     /// takes the frame time off while it is above 0); the text field shows `KB_Duplicate_Name` meanwhile.
     pub duplicate: f32,
+    /// The side column's keys (+0x5C: the cells after the grid): rows − 1 hotkey slots, `Back`, `KB_Set`. Empty
+    /// without flag 0x40.
+    pub side: Vec<usize>,
+    /// +0x53: R2 may open the side column; +0x4D it is open; +0x4E set mode; +0x6C the side cursor (an index into
+    /// `side`).
+    pub side_enabled: bool,
+    pub side_open: bool,
+    pub side_set: bool,
+    pub side_cursor: usize,
+    /// A hotkey stored in set mode (FUN_00584380 → FUN_004BBEF8): the options slot (0..2 · (rows − 1)) and its text,
+    /// for the owner to save.
+    pub stored: Option<(usize, String)>,
 }
 
 impl Keyboard {
@@ -147,6 +163,19 @@ impl Keyboard {
         let space = add(&mut cells, "KB_Space", "KB_Space", 3, SPACE);
         let rows = cells.len().div_ceil(cols);
         cells.resize(rows * cols, None);
+        // The side column (flag 0x40): rows − 1 `KB_Empty` slots a row wide, then `Back` and `KB_Set` half a row each.
+        let mut side = Vec::new();
+        if flags & SIDE != 0 {
+            let mut push = |lower: &str, width: usize, kind: u8| {
+                keys.push(Key { lower: lower.into(), upper: lower.into(), width: width as u8, kind });
+                side.push(keys.len() - 1);
+            };
+            for _ in 0..rows.saturating_sub(1) {
+                push("KB_Empty", cols, SIDE_SLOT);
+            }
+            push("Back", cols / 2, SIDE_BACK);
+            push("KB_Set", cols / 2, SIDE_SET);
+        }
         Keyboard {
             keys,
             grid: cells,
@@ -170,6 +199,114 @@ impl Keyboard {
             cancelled: false,
             blink: 0,
             duplicate: 0.0,
+            side,
+            side_enabled: false,
+            side_open: false,
+            side_set: false,
+            side_cursor: 0,
+            stored: None,
+        }
+    }
+
+    /// FUN_00585DE0 (the keyboard's show, FUN_00585EB0): slot i's labels from the options' hotkey strings (+0x363 +
+    /// 0x28 · i unshifted, + 0x28 · (i + rows − 1) shifted).
+    pub fn set_hotkeys(&mut self, codes: &[String]) {
+        let n = self.rows.saturating_sub(1);
+        for i in 0..n.min(self.side.len()) {
+            let get = |j: usize| codes.get(j).cloned().unwrap_or_default();
+            let k = self.side[i];
+            self.keys[k].lower = get(i);
+            self.keys[k].upper = get(i + n);
+        }
+    }
+
+    /// The key under the cursor: the side column's while it is open.
+    pub fn cursor_key(&self) -> Option<usize> {
+        if self.side_open {
+            self.side.get(self.side_cursor).copied()
+        } else {
+            self.current()
+        }
+    }
+
+    /// FUN_00583A60 (R2 when +0x53): the side column opens on its first slot, or closes back to the grid's cursor
+    /// (set mode off); common entry 45.
+    fn toggle_side(&mut self) {
+        if self.side.is_empty() {
+            return;
+        }
+        self.side_open = !self.side_open;
+        crate::pause::queue_sound(SOUND_ACCEPT);
+        if self.side_open {
+            self.side_cursor = 0;
+        } else {
+            self.side_set = false;
+        }
+    }
+
+    /// FUN_00583938: the side cursor; up / down step through the slots and `Back`, wrapping (up from `KB_Set` goes by
+    /// `Back`), left / right swap `Back` and `KB_Set`; common entry 45.
+    fn side_move(&mut self, d: i32) {
+        crate::pause::queue_sound(SOUND_ACCEPT);
+        let rows = self.side.len() - 1; // +0x58: the slots, then `Back` at rows − 1 and `KB_Set` at rows
+        if d == 3 || d == 5 {
+            if self.side_cursor == rows - 1 {
+                self.side_cursor = rows;
+            } else if self.side_cursor == rows {
+                self.side_cursor = rows - 1;
+            }
+            return;
+        }
+        if d == -1 && self.side_cursor == rows {
+            self.side_cursor -= 1;
+        }
+        let c = self.side_cursor as i32 + d;
+        self.side_cursor = if c < 0 {
+            rows - 1
+        } else if c as usize > rows - 1 {
+            0
+        } else {
+            c as usize
+        };
+    }
+
+    /// FUN_00584508, a side key pressed (common entry 53): a slot types its code (shifted with shift) and puts the
+    /// cursor on `KB_Accept`, closing the column, or in set mode stores the text there when there is one (options
+    /// slot i, or i + rows − 1 with shift) and leaves set mode; `Back` closes the column (set mode off); `KB_Set`
+    /// toggles set mode.
+    fn press_side(&mut self, k: usize) {
+        crate::pause::queue_sound(SOUND_KEY);
+        match self.keys[k].kind {
+            SIDE_SLOT => {
+                let slot = self.side_cursor;
+                if !self.side_set {
+                    self.col = 4;
+                    self.row = self.rows.saturating_sub(1);
+                    self.cell = self.accept;
+                    self.side_open = false;
+                    let s = &self.keys[self.side[slot.min(self.side.len() - 1)]];
+                    let code = if self.shift { s.upper.clone() } else { s.lower.clone() };
+                    self.set_text(&code);
+                } else {
+                    if !self.text.is_empty() {
+                        let key = self.side[slot.min(self.side.len() - 1)];
+                        let n = self.rows - 1;
+                        let index = if self.shift { slot + n } else { slot };
+                        if self.shift {
+                            self.keys[key].upper = self.text.clone();
+                        } else {
+                            self.keys[key].lower = self.text.clone();
+                        }
+                        self.stored = Some((index, self.text.clone()));
+                    }
+                    self.side_set = false;
+                }
+            }
+            SIDE_BACK => {
+                self.side_open = false;
+                self.side_set = false;
+            }
+            _ => self.side_set = !self.side_set,
         }
     }
 
@@ -269,6 +406,10 @@ impl Keyboard {
 
     /// FUN_00584668 on key `k`.
     pub fn press(&mut self, k: usize) {
+        if self.keys[k].kind >= SIDE_SET {
+            self.press_side(k);
+            return;
+        }
         let key = self.keys[k].clone();
         self.press_kind(key.kind, if self.shift { &key.upper } else { &key.lower });
     }
@@ -312,40 +453,55 @@ impl Keyboard {
     /// move, R1 types a space, L1 deletes, L2 toggles shift (when allowed). Bits as `Input::pad_buttons`.
     pub fn pad(&mut self, pressed: u32) {
         if pressed & 0x40 != 0 {
-            if let Some(k) = self.current() {
+            if let Some(k) = self.cursor_key() {
                 self.press(k);
             }
         }
         if pressed & 0x10 != 0 {
-            // Entry 16 `kAudSfx_MsgError` ERROR (FUN_00583B10; Escape's cancel, FUN_00583F10's character 27, is silent).
+            // Entry 16 `kAudSfx_MsgError` ERROR (FUN_00583B10; Escape's cancel, FUN_00583F10's character 27, is silent);
+            // with the side column open triangle closes it instead.
             crate::pause::queue_sound(SOUND_CANCEL);
-            self.cancelled = true;
+            if self.side_open {
+                self.side_open = false;
+            } else {
+                self.cancelled = true;
+            }
         }
-        if pressed & 0x1000 != 0 {
-            self.step(true, false);
-        }
-        if pressed & 0x4000 != 0 {
-            self.step(true, true);
-        }
-        if pressed & 0x8000 != 0 {
-            self.step(false, false);
-        }
-        if pressed & 0x2000 != 0 {
-            self.step(false, true);
+        if self.side_open {
+            for (bit, d) in [(0x1000, -1), (0x4000, 1), (0x8000, 3), (0x2000, 5)] {
+                if pressed & bit != 0 {
+                    self.side_move(d);
+                }
+            }
+        } else {
+            if pressed & 0x1000 != 0 {
+                self.step(true, false);
+            }
+            if pressed & 0x4000 != 0 {
+                self.step(true, true);
+            }
+            if pressed & 0x8000 != 0 {
+                self.step(false, false);
+            }
+            if pressed & 0x2000 != 0 {
+                self.step(false, true);
+            }
         }
         if pressed & 0x800 != 0 && (!self.blank() || self.accept_blank) {
             self.col = 4;
             self.row = self.rows - 1;
             self.cell = self.accept;
+            self.side_open = false;
         }
-        if pressed & 0x8 != 0 {
+        // R1 / L1 type a space / delete only with the side column closed.
+        if pressed & 0x8 != 0 && !self.side_open {
             self.press(self.grid[self.space].unwrap_or(0));
         }
-        if pressed & 0x4 != 0 {
+        if pressed & 0x4 != 0 && !self.side_open {
             self.press(self.grid[self.backspace].unwrap_or(0));
         }
         // L2 (slot 10) plays entry 53 and toggles shift when allowed; R2 (slot 11) plays it and toggles the side column
-        // when +0x53 allows it (FUN_00583A60, not ported: no ported keyboard has the column on).
+        // when +0x53 allows it (FUN_00583A60).
         if pressed & 0x1 != 0 {
             crate::pause::queue_sound(SOUND_KEY);
             if self.shift_enabled {
@@ -354,9 +510,12 @@ impl Keyboard {
         }
         if pressed & 0x2 != 0 {
             crate::pause::queue_sound(SOUND_KEY);
+            if self.side_enabled {
+                self.toggle_side();
+            }
         }
         // A blank text leaves no accept key to stand on (FUN_00583B10's tail).
-        if self.current().is_some_and(|k| self.keys[k].kind == ACCEPT) && self.blank() && !self.accept_blank {
+        if self.cursor_key().is_some_and(|k| self.keys[k].kind == ACCEPT) && self.blank() && !self.accept_blank {
             self.cell = 0;
             self.row = 0;
             self.col = 0;
@@ -468,8 +627,9 @@ pub fn key_uv(width: u8, selected: bool) -> [f32; 4] {
 /// 0x808080; alpha the char colour's (the fade +0x94 at its end, 255).
 pub fn key_color(kb: &Keyboard, k: usize, look: &Look) -> [f32; 4] {
     let key = &kb.keys[k];
-    let lit = key.kind == SHIFT && kb.shift;
-    if kb.current() == Some(k) {
+    // FUN_00584970: `KB_Shift` with shift on, and `KB_Set` in set mode while the column is open, are lit.
+    let lit = (key.kind == SHIFT && kb.shift) || (key.kind == SIDE_SET && kb.side_set && kb.side_open);
+    if kb.cursor_key() == Some(k) {
         return if lit { [1.0, 22.0 / 255.0, 22.0 / 255.0, 1.0] } else { [200.0 / 255.0, 200.0 / 255.0, 200.0 / 255.0, 1.0] };
     }
     let grey = !lit && ((kb.blank() && !kb.accept_blank && key.kind == ACCEPT) || (!kb.shift_enabled && key.kind == SHIFT) || (kb.no_punct && key.kind == PUNCT));
@@ -509,6 +669,52 @@ mod tests {
         assert_eq!(k.keys[k.key_at(5, 9).unwrap()].lower, "KB_Space");
         assert_eq!((k.backspace, k.accept, k.space), (50, 53, 57));
         assert_eq!((k.row, k.col), (0, 0));
+    }
+
+    /// The cheat keyboard's R2 column: five slots a bank, `Back` and `KB_Set`; set mode stores the text in a slot
+    /// (the shifted bank with shift), a slot types its code onto `KB_Accept`.
+    #[test]
+    fn hotkey_column() {
+        let mut k = Keyboard::new(10, 0x78, DIGITS | LETTERS | PUNCT_C | SIDE);
+        k.set_max_len(24);
+        k.reset();
+        let names: Vec<&str> = k.side.iter().map(|&i| k.keys[i].lower.as_str()).collect();
+        assert_eq!(names, ["KB_Empty"; 5].into_iter().chain(["Back", "KB_Set"]).collect::<Vec<_>>());
+        k.set_hotkeys(&(0..10).map(|i| if i == 6 { "roadtrip".to_string() } else { String::new() }).collect::<Vec<_>>());
+        assert_eq!((k.keys[k.side[1]].lower.as_str(), k.keys[k.side[1]].upper.as_str()), ("", "roadtrip"));
+        k.pad(0x2); // R2: nothing without +0x53
+        assert!(!k.side_open);
+        k.side_enabled = true;
+        k.pad(0x2);
+        assert!(k.side_open && k.side_cursor == 0);
+        // Up from the first slot goes to Back; right to KB_Set; up from KB_Set by Back to the last slot.
+        k.pad(0x1000);
+        assert_eq!(k.side_cursor, 5);
+        k.pad(0x2000);
+        assert_eq!(k.side_cursor, 6);
+        k.pad(0x1000);
+        assert_eq!(k.side_cursor, 4);
+        k.pad(0x4000);
+        k.pad(0x4000);
+        assert_eq!(k.side_cursor, 0);
+        // Set mode: KB_Set, then a slot stores the text.
+        k.set_text("abc");
+        k.side_cursor = 6;
+        k.pad(0x40);
+        assert!(k.side_set);
+        k.side_cursor = 2;
+        k.pad(0x40);
+        assert_eq!(k.stored.take(), Some((2, "abc".to_string())));
+        assert!(!k.side_set && k.side_open && k.keys[k.side[2]].lower == "abc");
+        // A slot types its code (shift: the second bank) onto KB_Accept and closes the column.
+        k.shift = true;
+        k.side_cursor = 1;
+        k.pad(0x40);
+        assert_eq!((k.text.as_str(), k.side_open, k.cell), ("roadtrip", false, k.accept));
+        // Back closes the column; triangle with it open does not cancel.
+        k.pad(0x2);
+        k.pad(0x10);
+        assert!(!k.side_open && !k.cancelled);
     }
 
     #[test]

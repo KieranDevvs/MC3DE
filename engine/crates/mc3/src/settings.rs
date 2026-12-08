@@ -53,6 +53,9 @@ pub struct Settings {
     /// actions (`controlmap::MAP_ACTIONS`), the profile's map in the options (0x6E0398 + slot · 0x140). None uses
     /// the `pad_scheme` preset's file.
     pub pad_bindings: Option<Vec<[i32; 2]>>,
+    /// The cheat keyboard's hotkeys (options +0x363, ten 0x28-byte strings, FUN_004BBEF8): slots 0..4 unshifted, 5..9
+    /// shifted, set from the cheat screen's R2 column (frontend.md "Cheat codes"). Empty strings by default.
+    pub cheat_hotkeys: Vec<String>,
     /// Mouse driving through the game's PC mouse map (`pc_controls_mouse.map`, I-02): the cursor's x across the
     /// window steers (DVC 1 KEY 0), mouse buttons are GAS 1, BRAKE 2, HANDBRAKE 4 (DVC 3). The PS2 game never loads
     /// the PC maps, so the default is off.
@@ -212,6 +215,7 @@ impl Default for Settings {
             manual_transmission: false,
             pad_scheme: "a".into(),
             pad_bindings: None,
+            cheat_hotkeys: Vec::new(),
             mouse_steering: false,
             vibration: true,
             steering_sensitivity: 0,

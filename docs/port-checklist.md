@@ -2713,7 +2713,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       opens MenuCheats (screen 0x32, `Paused::cheat_codes` with `NameKeyboard::for_cheats`): the on-screen keyboard
       (24 characters, punctuation and shift on), an accepted text checked by FUN_0034A4B0 (`cheats::lookup`), a
       match applied (`Game::apply_cheat`; the money codes change the loaded profile's money) with `CC_OK` for 3 s,
-      no match `Sorry` for 1 s (the message box at 80, 165, scale 1.2, centred); the R2 hot-key column is not built.
+      no match `Sorry` for 1 s (the message box at 80, 165, scale 1.2, centred); the R2 hotkey column (five codes a bank, stored with `KB_Set` in the
+      `cheat_hotkeys` setting) is in too.
       `CM_Credits` opens MenuCredits (screen 0x42, `Paused::credits`: `MenuOptionScreen` 4, `video` `pal`,
       `Showcredits` 1; the credits roll once the Flash player's member names became case-insensitive, as
       FUN_0020BEC0's). The controller screen MenuCtrlConfig (screen 0x0C) is traced (frontend.md "Controller config

@@ -652,9 +652,28 @@ list title `Cheat Codes`).
 - Events: triangle (−0x3FFFF447) goes back (FUN_0033A270) unless the front end's screen is 0x13. The deactivation
   sets `KeyboardShown` 0, hides the box and the keyboard.
 
+- The R2 hotkey column (+0x53 = 1 here only): FUN_005829C0's flag 0x40 adds rows − 1 `KB_Empty` keys a row wide
+  (kind 0x0C; the cheat keyboard has 6 rows, so 5), then `Back` (0x0B) and `KB_Set` (0x0A) half a row each, in the
+  cells after the grid (+0x5C lists them, +0x68 is `KB_Set`'s). The keyboard's show (FUN_00585EB0 → FUN_00585DE0)
+  labels slot i with the options' hotkey strings (0x6E06FB = options +0x363, 0x28 bytes each): unshifted i,
+  shifted i + rows − 1; the options start zeroed, so empty. R2 (FUN_00583A60, entry 45 after the event's 53)
+  toggles the column (+0x4D): open puts the side cursor (+0x6C) on slot 0, closed clears set mode (+0x4E) and
+  returns to the grid's cell. While open (FUN_00583B10): the directions go to FUN_00583938 (entry 45; up / down step
+  over the slots and `Back`, wrapping, up from `KB_Set` by way of `Back`; left / right swap `Back` and `KB_Set`),
+  triangle closes the column (entry 16) instead of cancelling, R1 / L1 do nothing, start goes to `KB_Accept` and
+  closes it, L2 toggles shift (the shifted bank). Cross on a side key (FUN_00584668 → FUN_00584508, entry 53): a
+  slot outside set mode types its label (FUN_00584438, cut to the limit), puts the cursor on `KB_Accept` and
+  closes the column; in set mode it stores a non-empty text in the slot (FUN_00584380: FUN_004BBEF8 into the
+  options, the key's unshifted or shifted label) and leaves set mode; `Back` closes the column (set mode off);
+  `KB_Set` toggles set mode. Typed characters search all 100 cells, the column's too. The draw (FUN_00585290) puts
+  the column's keys in the grid's rows while it is open: row r's slot from column 0 (a label longer than 18
+  characters as its first 14 and `...`, others drawn as text), the last row `Back` then `KB_Set` (string ids);
+  `KB_Set` is lit (0x1616FF when selected) in set mode (FUN_00584970). MenuCheats' triangle (FUN_0034A738) goes back
+  whatever the keyboard does with it, so the column is left by `Back`, R2 or start.
+
 Ported (`Paused::cheat_codes`, `NameKeyboard::for_cheats`, `update_cheat_codes`, `Game::apply_cheat`, 2026-12-08):
-the keyboard's R2 side column is not built (frontend.md "Keyboard"); the box is drawn over the keyboard (their draw
-order is not traced). `mc3 <scene> --main-menu --options --cheat-codes roadtrip --shot x.png` types and accepts the
+the R2 column too (`Keyboard::side` etc., the `cheat_hotkeys` setting for the options strings; `--cheat-codes
+R2:TEXT` shows it open); the box is drawn over the keyboard (their draw order is not traced). `mc3 <scene> --main-menu --options --cheat-codes roadtrip --shot x.png` types and accepts the
 text.
 
 ## Credits (MenuCredits)

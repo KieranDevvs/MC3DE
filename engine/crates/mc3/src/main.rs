@@ -214,7 +214,7 @@ struct Args {
     /// space), as --save-select.
     name_keyboard: Option<String>,
     /// `--cheat-codes TEXT` (with --main-menu --options and --shot): MenuCheats (screen 0x32) with TEXT typed and,
-    /// when not empty, accepted (`_` types a space).
+    /// when not empty, accepted (`_` types a space). `R2:TEXT` types TEXT and opens the R2 hotkey column instead.
     cheat_codes: Option<String>,
     /// `--nickname TEXT` (with --career and --shot): MenuNickname (screen 0x3E) over the career menu, the keyboard
     /// holding the profile's nickname with TEXT typed after it (`_` types a space).
@@ -5526,11 +5526,17 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             if let Some(typed) = &args.cheat_codes {
                 let tune = std::path::Path::new(&tune);
                 menu = Paused::cheat_codes(tune, args.settings.lang(), &game.strings);
-                let mut nk = NameKeyboard::for_cheats(tune, args.settings.lang());
+                let mut nk = NameKeyboard::for_cheats(tune, args.settings.lang(), &args.settings.cheat_hotkeys);
+                let (side, typed) = match typed.strip_prefix("R2:") {
+                    Some(t) => (true, t),
+                    None => (false, typed.as_str()),
+                };
                 for c in typed.chars() {
                     nk.kb.typed(if c == '_' { ' ' } else { c });
                 }
-                if !typed.is_empty() {
+                if side {
+                    nk.kb.pad(0x2);
+                } else if !typed.is_empty() {
                     let found = cheats::lookup(nk.kb.text.trim_matches(' '));
                     println!("cheat codes: {:?} -> {found:?}", nk.kb.text);
                     if found.is_some() {
@@ -6057,8 +6063,8 @@ impl NameKeyboard {
     /// 24 characters (FUN_005861F8(0x18)), shift allowed (+0x52 = 1), the heading `KB_EnterCheat`, textLeft −12,
     /// textTop −15, keySpace 30, textScale 1.1, the character alpha 0.8 and the key colour 0.6 grey, at
     /// `menucheats.ui`'s `KeyboardPosX` / `Y` and `KeyboardTitlePosX` / `Y` (vt+0xEC, FUN_00380D18). +0x53 = 1 lets R2
-    /// open the side column (`KB_Set` etc.), which the engine's keyboard does not build.
-    fn for_cheats(tune: &std::path::Path, lang: &'static str) -> NameKeyboard {
+    /// open the side column (`KB_Set` etc.), its slots labelled with the saved hotkeys (FUN_00585DE0).
+    fn for_cheats(tune: &std::path::Path, lang: &'static str, hotkeys: &[String]) -> NameKeyboard {
         let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(tune, false, lang, name)).map_err(|e| log::warn!("keyboard: {e:#}")).unwrap_or_default();
         let menu = load("menucheats.ui");
         let mut kb = keyboard::Keyboard::new(10, 0x78, keyboard::DIGITS | keyboard::LETTERS | keyboard::PUNCT_C | keyboard::SIDE);
@@ -6067,6 +6073,8 @@ impl NameKeyboard {
         kb.set_max_len(24);
         kb.reset();
         kb.set_text("");
+        kb.side_enabled = true;
+        kb.set_hotkeys(hotkeys);
         let mut look = keyboard::Look::from_tune(&load("chatkeyboard.ui")).save_select((menu.f32("KeyboardPosX", 125.0), menu.f32("KeyboardPosY", 150.0)));
         look.text_left = -12.0;
         look.text_top = -15.0;
@@ -6199,18 +6207,34 @@ fn keyboard_sprites(
     let mut out = Vec::new();
     // +0x80: the height of `W` (FUN_002BD9F0) when unset (−1).
     let hw = font.layout_box("W", 0.0, 0.0, scale, [1.0; 4], font::Align::Left, None).1 as i32 as f32;
+    // Characters, punctuation and the hotkey slots draw their text (a slot's longer than 18 characters as its first
+    // 14 and `...`); the other keys their string.
     let label = |k: &keyboard::Key| {
         let t = if kb.shift { &k.upper } else { &k.lower };
-        if matches!(k.kind, keyboard::CHAR | keyboard::PUNCT) {
-            t.clone()
+        if matches!(k.kind, keyboard::CHAR | keyboard::PUNCT | keyboard::SIDE_SLOT) {
+            if k.kind == keyboard::SIDE_SLOT && t.chars().count() > 18 {
+                format!("{}...", t.chars().take(14).collect::<String>())
+            } else {
+                t.clone()
+            }
         } else {
             strings.get(t).to_string()
+        }
+    };
+    // With the side column open (+0x4D) its keys take the grid's rows (FUN_00585290): row r's slot from column 0,
+    // the last row `Back` then `KB_Set`.
+    let side_key = |r: usize, c: usize| {
+        if c == 0 {
+            kb.side.get(r).copied()
+        } else {
+            kb.side.last().copied()
         }
     };
     for r in 0..kb.rows {
         let mut c = 0;
         while c < kb.cols {
-            let Some(k) = kb.key_at(r, c) else {
+            let cell = if kb.side_open { side_key(r, c) } else { kb.key_at(r, c) };
+            let Some(k) = cell else {
                 c += 1;
                 continue;
             };
@@ -6220,7 +6244,7 @@ fn keyboard_sprites(
             let bx = look.left + ks * c as f32 - (bw / (kw * 2.0)).trunc();
             let by = look.top + ks * r as f32 - (bh / 2.0).trunc();
             let color = keyboard::key_color(kb, k, look);
-            let [u0, v0, u1, v1] = keyboard::key_uv(key.width, kb.current() == Some(k));
+            let [u0, v0, u1, v1] = keyboard::key_uv(key.width, kb.cursor_key() == Some(k));
             out.push(Sprite::new(*tex, [bx, by, bw, bh], [u0 / tw, v0 / th, u1 / tw, v1 / th], color));
             let text = label(key);
             let (mw, mh) = font.layout_box(&text, 0.0, 0.0, scale, color, font::Align::Left, None);
@@ -8876,7 +8900,7 @@ impl App {
             }
         }
         t.options_link = Some(Paused::cheat_codes(&tune, lang, &self.game.strings));
-        t.kb = Some(NameKeyboard::for_cheats(&tune, lang));
+        t.kb = Some(NameKeyboard::for_cheats(&tune, lang, &self.args.settings.cheat_hotkeys));
         t.cheat_timer = 0.0;
     }
 
@@ -8901,6 +8925,8 @@ impl App {
         for c in typed {
             nk.kb.typed(c);
         }
+        // A hotkey stored in set mode goes into the profile's options (FUN_004BBEF8), here the settings file.
+        let stored = nk.kb.stored.take();
         let mut entered = None;
         if nk.kb.accepted {
             nk.kb.accepted = false;
@@ -8925,6 +8951,15 @@ impl App {
                     log::info!("cheat codes: {note}");
                 }
             }
+        }
+        if let Some((i, code)) = stored {
+            log::info!("cheat codes: hotkey {i} = {code:?}");
+            let h = &mut self.args.settings.cheat_hotkeys;
+            if h.len() <= i {
+                h.resize(i + 1, String::new());
+            }
+            h[i] = code;
+            self.args.settings.save();
         }
         let Some(t) = &mut self.title else { return };
         let Some(a) = &mut t.options_link else { return };
