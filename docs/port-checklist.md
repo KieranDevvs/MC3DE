@@ -917,6 +917,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-85 Air suspension depths of an upgraded car (`carsim::upgrade`, V-10): FUN_002E2300 rebuilds the
+      air-ride tune's `R04` / `R0C` from the car part's geometry (car +8 → +0x314: +0x0C / +0x10, +0x24, +0x30) and
+      the tyre radius; the part's fields are not mapped, so the port keeps the stock values. Only matters with the
+      air suspension (`HydraulicsState0`)
 - [x] GU-84 Race vehicle demand without the key (`career::race_rec`, X-13; closed 2026-12-08): the record
       constructor FUN_004B9A08 never writes +0x24..+0x26 and the heap fills new blocks with DAT_00618D38 =
       0xCDCDCDCD (FUN_003AFDF0 → FUN_0042E6A0); a PCSX2 read of all four cities' records (DAT_00619D4C) gave CD CD CD
@@ -2202,17 +2206,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       found (car-definition.md "Bikes" lists what was ruled out), so bikes are not run in the engine yet; the
       conservative choice is to leave them on the "car has 0 tyres" error rather than invent a balance controller at owner +0x15C (vehicle-physics.md), the bike arcade paths, the bike export) (wreck recovery, GU-64: the rider's vt+0x0C reset and owner +0x48's
       FUN_002E1A88, which zeroes its +4 / +8)
-- [ ] V-10 Performance upgrades affecting physics (engine, tyres, nitrous, suspension, etc.) (finding 2026-12-02:
-      the stock / max tune blend t = max(0, (s8)carcfg +0xDD / 100) is not a carcfg key; +0xDD is written only by the
-      carcfg reset FUN_004ADC38 (0xFF → t = 0), the carcfg copy FUN_004ADD90 and the setter FUN_004ADD20, whose five
-      callers are the race opponent set-up (`ModValue`, 0x3D48D0 / 0x3D7330 / 0x3D78C0) and the AI scaling (0x3E87F8 /
-      0x3F67E4), so the player car always drives the stock tunes, as ported. The blend itself is traced and ported
-      (`carsim::tune::blend_tune`, vehicle-physics.md) and the opponents' `ModValue` uses it. The garage's part levels are the carcfg
-      bytes `EngineState0..6` (+0x52..+0x58), `TransState0..1` (+0x59..), `SuspensionState0..1`, `BrakeState0`,
-      `TireState0` (+0x5E) (registered at 0x4B0F80..); their only readers found are the audio lookups FUN_002D22F8..
-      FUN_002D2448 (e.g. min(EngineState0 + EngineState4, 4) indexes tables at +0x6C / +0x80 / +0x94; called from the
-      engine-sound set-up FUN_002CFB40 / FUN_002D06A0 / FUN_002D0838, audio.md), so no physics reader of the part
-      levels has been found)
+- [x] V-10 Performance upgrades affecting physics (engine, tyres, nitrous, suspension, etc.) (2026-12-08: a carcfg
+      whose blend level +0xDD stays −1 (the player's; every shipped opponent sets `ModValue`) is tuned per part by
+      FUN_002E2300: the pack's `vehMods` rows (root +0xC8, now exported as `Mods`) turn the levels +0x52..+0x5E into
+      per-stat percentages that lerp named stock / max tune fields (`carsim::upgrade`, `CarPhysics::load_upgraded`,
+      vehicle-physics.md "Performance upgrades"); the player car loads its carcfg's levels. The earlier finding that
+      the levels had no physics reader is superseded (FUN_002E2300 reads them as blocks from +0x52). Open: GU-85)
 - [ ] V-11 All ~90 player vehicles drivable (cars, SUVs, bikes, choppers) incl. DUB editions (partial: batch test
       (`scratch`-style run of every `vp_*.dat`: export, then 2 s full throttle from the Atlanta garage spawn):
       94 player vehicles; 79 drive with carsim (e.g. Viper 94 km/h, Zonda 116 km/h after 2 s); the 15 two-wheelers
@@ -2416,7 +2415,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] C-02 Dealerships: buy/sell cars, car classes
 - [ ] C-03 Body parts, rims (incl. spinners), tyres, paint (colours, metallic, pearl), vinyls, decals, neon,
       window tint, license plate, interior, hydraulics, audio systems (DUB)
-- [ ] C-04 Performance upgrades and tuning
+- [x] C-04 Performance upgrades and tuning (2026-12-08: buying and recording parts, prices and Auto Upgrade are X-14's
+      `garage`; their physics V-10's `carsim::upgrade`; the carcfg's wheel settings (camber, ride height, tyres) were
+      ported before, `carsim::carcfg`)
 - [ ] C-05 Applying customisation to rendering and physics; saving per-car configs
 - [ ] C-06 Preset configs (`.carcfg _1.._20`, `_dub`) for arcade/AI cars (partial 2026-12-07, customisation.md
       "Opponent configs"): the `.rac` opponents load their stock `<vp>.carcfg` (FUN_003D7760, ported with paint, plate,

@@ -12,7 +12,13 @@ namespace MC3DE.Formats.Vehicles;
 /// </summary>
 public static class VehiclePhysics
 {
-    public const uint CarSimTag = 0x007A1BB8, ArcadeTag = 0x007A1AF0, DriverTag = 0x007B0178, DamageTag = 0x007A1AB8;
+    public const uint CarSimTag = 0x007A1BB8, ArcadeTag = 0x007A1AF0, DriverTag = 0x007B0178, DamageTag = 0x007A1AB8,
+        ModsTag = 0x007A2590;
+
+    /// <summary>vehMods row lists: (name, pointer offset, rows, row bytes): power 7 × 0x1E (exhaust, headers, intake,
+    /// turbo, engine, computer, nitrous), transmission 2 × 0x14, chassis 2 × 0x20, brakes 1 × 0x10, tires 1 × 0x12.</summary>
+    private static readonly (string Name, int At, int Count, int Size)[] ModRows =
+        [("Power", 0x0C, 7, 0x1E), ("Trans", 0x10, 2, 0x14), ("Chassis", 0x14, 2, 0x20), ("Brakes", 0x18, 1, 0x10), ("Tires", 0x1C, 1, 0x12)];
 
     /// <summary>vehDamage (pack root +0xA0, tag 0x7A1AB8; registration 0x2D4FA8, keywords at 0x648DA9).</summary>
     private static readonly (string Name, int Offset, int Count)[] Damage =
@@ -190,6 +196,30 @@ public static class VehiclePhysics
         // vehDamage (pack root +0xA0): the collision damage accumulator's limits (damage.md "Collision damage").
         int dmg = Ptr(0xA0);
         if (IsTag(dmg, DamageTag)) result["Damage"] = Block(data, dmg, Damage);
+        // vehMods (pack root +0xC8, tag 0x7A2590): the performance upgrades' per-part rows (FUN_0030D5C8..FUN_0030D9C0),
+        // each a list of s16: +0x00 the category, +0x02 the level count, +0x04..+0x0A the percentage at levels 0..3
+        // (`L1Percentage` +0x06, `L2Percentage` +0x08; defaults 0 / 50 / 100 / 100, FUN_0030C980), then the stat
+        // weights from +0x0C (vehicle-physics.md "Performance upgrades").
+        int mods = Ptr(0xC8);
+        if (IsTag(mods, ModsTag))
+        {
+            var m = new Dictionary<string, object>();
+            foreach (var (name, at, count, size) in ModRows)
+            {
+                int rows = Ptr(mods + at);
+                if (rows < 0) continue;
+                var list = new List<int[]>();
+                for (int r = 0; r < count; r++)
+                {
+                    var row = new int[size / 2];
+                    for (int i = 0; i < row.Length; i++)
+                        row[i] = BinaryPrimitives.ReadInt16LittleEndian(data.AsSpan(rows + r * size + 2 * i));
+                    list.Add(row);
+                }
+                m[name] = list;
+            }
+            result["Mods"] = m;
+        }
         return result;
     }
 

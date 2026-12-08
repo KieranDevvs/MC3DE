@@ -7021,27 +7021,34 @@ fn load_car_tune(args: &Args) -> Option<crate::carsim::tune::CarTune> {
     let car = args.car.as_deref()?;
     let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
     let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
-    let mut tune = car_tune_at(&root, &sound::vp_name(car))?;
-    // The player's `.carcfg` wheel settings (FUN_002E01F8): `--carcfg`, else the car's stock preset.
+    // The player's `.carcfg` (`--carcfg`, else the car's stock preset): its blend level +0xDD is the reset's −1, so
+    // the car is tuned per part by its upgrade levels (FUN_002C2FF0 → FUN_002E2300), and its wheel settings apply
+    // (FUN_002E01F8).
     let cfg_name = args.carcfg.clone().unwrap_or_else(|| sound::vp_name(car));
     let tune_dir = args.tune.as_deref().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("../assets/tune"));
-    match Tune::load(tune_dir.join("vehicle").join("customdata").join(format!("{cfg_name}.carcfg"))) {
+    let cfg = Tune::load(tune_dir.join("vehicle").join("customdata").join(format!("{cfg_name}.carcfg")));
+    let levels = cfg.as_ref().map(|c| crate::garage::Upgrades::from_carcfg(c).state).unwrap_or_default();
+    // The bike branch (model +0x3814 = 2) differs only in which stat moves the arcade wobble, which bikes never use.
+    let mut tune = car_tune_with(&root, &sound::vp_name(car), |p| crate::carsim::tune::CarPhysics::load_upgraded(p, &levels, false))?;
+    match cfg {
         Ok(cfg) => tune.carcfg_wheels = Some(crate::carsim::carcfg::WheelSettings::from_carcfg(&cfg)),
-        Err(e) => log::warn!("{cfg_name}.carcfg: {e:#}; the wheels keep the tune's sizes"),
+        Err(e) => log::warn!("{cfg_name}.carcfg: {e:#}; the wheels keep the tune's sizes and the stock upgrades"),
     }
     Some(tune)
 }
 
-/// A vehicle's stock car-sim tune from `<audio>/vehicles/<vp>.physics.json` (with its driver, bound and damage
-/// tunes and the surface list).
-fn car_tune_at(root: &std::path::Path, vp: &str) -> Option<crate::carsim::tune::CarTune> {
-    car_tune_upgraded(root, vp, 0.0)
-}
-
 /// The tune blended toward the fully upgraded one at `t` (FUN_002E2290; carcfg +0xDD / 100).
 fn car_tune_upgraded(root: &std::path::Path, vp: &str, t: f32) -> Option<crate::carsim::tune::CarTune> {
+    car_tune_with(root, vp, |p| crate::carsim::tune::CarPhysics::load_blended(p, t))
+}
+
+fn car_tune_with(
+    root: &std::path::Path,
+    vp: &str,
+    load: impl FnOnce(&std::path::Path) -> anyhow::Result<crate::carsim::tune::CarPhysics>,
+) -> Option<crate::carsim::tune::CarTune> {
     let path = root.join("vehicles").join(format!("{vp}.physics.json"));
-    match crate::carsim::tune::CarPhysics::load_blended(&path, t) {
+    match load(&path) {
         Ok(p) => {
             log::info!("car physics: {}", path.display());
             let mut tune = p.stock;

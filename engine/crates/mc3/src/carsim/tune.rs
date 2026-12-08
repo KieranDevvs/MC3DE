@@ -289,6 +289,20 @@ impl CarPhysics {
         }
         serde_json::from_value(v).with_context(|| format!("parsing {}", path.display()))
     }
+
+    /// Loads the file with `stock` tuned per part by the carcfg's upgrade levels (+0x52..+0x5E), as the game does for
+    /// a carcfg whose blend level +0xDD is −1 (FUN_002C2FF0 → FUN_002E2300; [`super::upgrade::apply`]). A file
+    /// without the pack's `Mods` rows keeps the stock tune.
+    pub fn load_upgraded(path: impl AsRef<Path>, levels: &[u8], bike: bool) -> Result<CarPhysics> {
+        let path = path.as_ref();
+        let text = mc3_assets::overlay::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+        let mut v: serde_json::Value = serde_json::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+        if let (Some(stock), Some(max), Some(mods)) = (v.get("Stock").cloned(), v.get("Max").cloned(), v.get("Mods").cloned()) {
+            let mods: super::upgrade::Mods = serde_json::from_value(mods).with_context(|| format!("parsing {} Mods", path.display()))?;
+            v["Stock"] = super::upgrade::apply(&stock, &max, &mods, levels, bike, super::upgrade::GRIP);
+        }
+        serde_json::from_value(v).with_context(|| format!("parsing {}", path.display()))
+    }
 }
 
 /// a + (b − a)·t, as the blends compute it.

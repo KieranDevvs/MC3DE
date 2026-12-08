@@ -7,7 +7,7 @@ Decompile it all with `./tools/ghidra/run-headless.ps1 -Script DecompileRange.ja
 ## Tune data (car pack, registration FUN_00261628)
 
 The pack root has two car-sim tunes (+0xB4 stock, +0xB8 fully upgraded; tag 0x7A1BB8) and two arcade tunes
-(+0xBC / +0xC0; tag 0x7A1AF0). The game blends each pair with t = max(0, (s8)carcfg +0xDD / 100) (+0xDD is 0xFF after the carcfg reset FUN_004ADC38, so an un-upgraded car gets t = 0, the stock tunes; setter FUN_004ADD20, used by the race-opponent `ModValue` and the AI performance scaling) (FUN_002C2FF0 /
+(+0xBC / +0xC0; tag 0x7A1AF0). The game blends each pair with t = max(0, (s8)carcfg +0xDD / 100) (+0xDD is 0xFF after the carcfg reset FUN_004ADC38, so such a car gets t = 0, the stock tunes, and then the per-part pass of "Performance upgrades" below; setter FUN_004ADD20, used by the race-opponent `ModValue` and the AI performance scaling) (FUN_002C2FF0 /
 FUN_002C41EC → FUN_002E2290 → FUN_002E0308 and FUN_002D8200). The engine, transmission, drivetrain and axle blocks
 have no tag; the wheel and aero blocks start with one. mc3de audio exports both sets to ehicles/<vp>.physics.json
 (MC3DE.Formats VehiclePhysics).
@@ -45,6 +45,59 @@ Ported as `carsim::tune::blend_tune` (on the exported JSON). Opponents use their
 | +0x64 / +0x68 | Drivetrain / Freetrain → FUN_002624C0 (AngInertia, BrakeDynamicCoef, BrakeStaticCoef) | |
 | +0x54 / +0x58 | WheelFront / WheelBack → FUN_0026B078 (suspension, tyre, friction fields) | |
 | +0x6C / +0x70 | AxleFront / AxleBack → FUN_0026C4E0 | |
+
+
+## Performance upgrades (FUN_002E2300; `carsim::upgrade`)
+
+The owner's re-apply FUN_002C2FF0 blends the tunes at t = max(0, (s8)carcfg +0xDD / 100) and, when +0xDD is −1
+(every carcfg after the reset FUN_004ADC38, so the player's; every shipped `.rac` opponent sets `ModValue` 0, 50 or
+100), then calls FUN_002E2300(pack root +0x80, car, carcfg), which tunes the car per part from its upgrade levels
+(carcfg +0x52..+0x5E, customisation.md "Performance upgrades").
+
+**`vehMods`** (pack root +0xC8, tag 0x7A2590; every pack): pointers to row lists, power +0x0C (7 rows × 0x1E:
+exhaust, headers, intake, turbo, engine, computer, nitrous), transmission +0x10 (2 × 0x14: clutch, gear kits),
+chassis +0x14 (2 × 0x20: suspension, sway bars), brakes +0x18 (1 × 0x10), tires +0x1C (1 × 0x12). A row is s16s:
++0x00 the category, +0x02 the level count, +0x04..+0x0A the percentage at levels 0..3 (`L1Percentage` +0x06,
+`L2Percentage` +0x08; defaults 0 / 50 / 100 / 100, FUN_0030C980; the tires' row 0 / 33 / 67 / 100), then the stat
+weights (registrations FUN_0030CB80, FUN_0030CDE8, FUN_0030D148, FUN_0030CF88, FUN_0030D3D8):
+
+| Category | Stats from +0x0C |
+|---|---|
+| power | `EngineHP`, `EngineRPM`, `GearRatios`, `Drag`, `Wheelie`, `Burnout`, `Nitro`, `Wobble`, `Backfire` |
+| transmission | `ShiftTime`, `Boost`, `NumGears`, `GearRatios` |
+| chassis | `Spring`, `Shock`, `Drift`, `Turn`, `SSS`, `SimCG`, `Spin`, `Axle`, `Inertia`, `AngDamp` |
+| brakes | `BrakeCoef`, `HandbrakeCoef` |
+| tires | `Tread`, `Sidewall`, `Compound` |
+
+Each part adds `(short)(weight · pct[level] / 100)` to its category's stats (FUN_0030D5C8..FUN_0030D9C0 with
+FUN_0030C9F8 / FUN_0030C9B0; the 350Z's power weights sum to 100 per stat except `GearRatios` 70, which the gear
+kits' 30 complete). A stat moves its fields by k = sum / 100 as stock + (max − stock) · k (exported names):
+
+- `EngineHP`: Engine `MaxHorsePower`, `AngInertia`; `EngineRPM`: `IdleRPM`, `OptRPM`, `MaxRPM`; `Drag`: Aero
+  `Drag`; `Wheelie`: Arcade `WheelieAngle`, `WheelieRate`, `Wheelie`, `WheelieLimit`, `WheelieDamp`,
+  `WheelieBoostAcc`, `WheelieBoostDuration`; `Burnout`: `WA0`, `WA8`, `WB0` and Arcade `BurnoutRate` ..
+  `BurnoutGrip`; `Wobble` (cars, model +0x3814 ≠ 2): Arcade `WobbleAmplitude`, `WobbleFrequency`; `Nitro`: Nitro
+  `NitrosMax` (rounded half away from zero), `NitroBoostAmount`, `NitroBoostExp`, `NitroBoostTime`; `Backfire`:
+  `WC0`.
+- `ShiftTime`: Engine `GCL`, `GearChangeThrottle`, `EngageRPM`, Trans `GearChangeTime`; `Boost`: Engine `BoostHP`,
+  `BoostDuration`; `NumGears`: Trans `ManualNumGears` (rounded); `GearRatios` (power + transmission sums): Trans
+  `Low`, `High`, `Reverse`, `GearBias`.
+- `BrakeCoef`: both wheels' `BrakeCoef` (and, on bikes, the Arcade wobble pair, which a bike never reads);
+  `HandbrakeCoef`: both wheels' `HandbrakeCoef`.
+- `Spring`: both wheels' `SuspensionExtent`, `SuspensionLimit`, `SuspensionFactor`; `Shock`: `SuspensionDampCoef`,
+  `SuspensionDampFactor`; `Drift`: Arcade `DriftThrust`, `DriftDecay`, `Drift`; `Turn`: Arcade `Turn`, `TurnLimit`,
+  `TurnDamp`; `SSS`: `W94`, `W98`, `W9C`; `SimCG`: `CenterOfMass`, `WBC`; `Spin`: Arcade `Spin180`, `Reverse180`;
+  `Axle`: both axles' `TorqueCoef`; `Inertia`: `Size`, `InertiaBox`; `AngDamp`: Aero `AngCDamp`, `AngVelDamp`,
+  `AngVel2Damp`.
+- `Tread`: `WC8`; `Sidewall`: both wheels' `TireDispLimitLat`, `TireDispLimitLong`, `TireDampCoefLat`,
+  `TireDampCoefLong`; `Compound`: `StaticFric`, `SlidingFric`, `OptimumSlipPercent`.
+
+The hydraulics (`H04`..`H28`) and the air suspension's `R00`, `R08`, `R10`, `R14` take the upgraded tune whole;
+the air suspension's `R04` / `R0C` are rebuilt as min(part +0x0C / +0x10 − r, r − (part +0x24 + part +0x30)) + the
+wheel's `SuspensionOffset`, with r half the tyre diameter (model +0x12D8 front / +0x12D0 rear) and part = car +8 →
++0x314 (GU-85: the port keeps the stock values). Last, both wheels' `StaticFric` / `SlidingFric` are scaled by carcfg
++0xD4 (front) / +0xD3 (rear) / 100 and Aero `AngCDamp[1]` / `AngVel2Damp[1]` by +0xD5 / 100; only the reset (100)
+and the carcfg copy write those bytes, so the scale is 1.
 
 ## Engine
 
