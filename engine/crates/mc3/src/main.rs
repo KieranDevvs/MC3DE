@@ -181,7 +181,7 @@ struct Args {
     main_menu: bool,
     menu_select: u32,
     /// `--arcade` (with --shot): the arcade set-up screen (MenuArcade on `bg_arcade.swf`); `--arcade-steps a,b,…`
-    /// presses right on item a, then b, … first.
+    /// presses right on item a, then b, … first (`x`: cross, opening MenuCustom).
     arcade: bool,
     arcade_steps: Vec<usize>,
     /// `--flash-global NAME=VALUE` (repeatable, with --flash): a `_global` string set before the movie runs.
@@ -292,7 +292,7 @@ fn parse_args() -> Result<Args> {
             "--pause" => out.pause = true,
             "--main-menu" => out.main_menu = true,
             "--arcade" => out.arcade = true,
-            "--arcade-steps" => out.arcade_steps = value()?.split(',').map(|v| v.parse()).collect::<Result<_, _>>()?,
+            "--arcade-steps" => out.arcade_steps = value()?.split(',').map(|v| if v == "x" { Ok(usize::MAX) } else { v.parse() }).collect::<Result<_, _>>()?,
             "--menu-select" => out.menu_select = value()?.parse()?,
             "--split" => out.split = value()?.parse()?,
             "--players" => out.players = value()?.parse::<usize>()?.clamp(1, 4),
@@ -4695,6 +4695,10 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
     if args.arcade {
         let mut a = Arcade::open(args, &game)?;
         for &i in &args.arcade_steps {
+            if i == usize::MAX {
+                a.open_custom();
+                continue;
+            }
             a.screen.menu.selected = i.min(a.screen.menu.items.len().saturating_sub(1));
             a.change(1, &game.strings);
         }
@@ -5130,6 +5134,8 @@ struct Arcade {
     screen: Paused,
     setup: frontend::ArcadeSetup,
     world: ArcadeLists,
+    /// MenuCustom (screen 0x1A) after cross: the race options over the same background.
+    custom: Option<frontend::CustomOptions>,
 }
 
 /// The cities' `.loc` lists (game order: sd, atlanta, detroit, tokyo) with each race's (type, laps), and the
@@ -5192,7 +5198,7 @@ impl Arcade {
         setup.validate(&world);
         let title = game.strings.get("CM_Arcade").to_string();
         let screen = Paused::front_end_screen(&tune, args.settings.lang(), "menuarcade.ui", "bg_arcade", Vec::new(), 1, Some(&title));
-        let mut a = Arcade { screen, setup, world };
+        let mut a = Arcade { screen, setup, world, custom: None };
         a.rebuild();
         Ok(a)
     }
@@ -5201,7 +5207,10 @@ impl Arcade {
     fn rebuild(&mut self) {
         let s = &self.setup;
         let (name, laps) = self.world.lists[s.city].get(s.race).map_or((String::new(), 1), |r| (r.name.clone(), r.laps));
-        let items = s.items(career::CITIES[s.city], &name, laps);
+        let items = match &self.custom {
+            Some(o) => o.items(s.race_type, s.city, None),
+            None => s.items(career::CITIES[s.city], &name, laps),
+        };
         let selected = self.screen.menu.selected.min(items.len().saturating_sub(1));
         let style = self.screen.menu.style;
         self.screen.menu = pause::PauseMenu::new(style, items);
@@ -5216,18 +5225,35 @@ impl Arcade {
             pause::Action::ArcadeRace => self.setup.step_race(&self.world, dir),
             // FUN_0033DF48 offline: 1 .. min(2, the connected pads); one local player here (M-01).
             pause::Action::ArcadePlayers => self.setup.players = 1,
-            _ => {}
+            a => {
+                if let Some(o) = &mut self.custom {
+                    o.change(a, dir);
+                }
+            }
         }
         self.rebuild();
     }
 
-    /// The race file and the scene of its `Time` / `Weather` for the set-up's race.
+    /// MenuArcade's cross (FUN_0033E298): the race options reset (time / weather −1, traffic / pedestrians 4) with
+    /// the opponents at their maximum (FUN_0034B3A8), and MenuCustom follows.
+    fn open_custom(&mut self) {
+        let opponents = self.world.lists[self.setup.city].get(self.setup.race).map_or(0, |r| r.opponents);
+        self.custom = Some(frontend::CustomOptions::new(frontend::max_opponents(self.setup.race_type, opponents, self.setup.players)));
+        self.screen.menu.selected = 0;
+        self.rebuild();
+    }
+
+    /// The race file and the scene of its `Time` / `Weather` for the set-up's race, MenuCustom's time and weather
+    /// replacing the race's when set (FUN_0034BAC0: set-up +4 / +8 unless −1).
     fn race(&self, scene: &str) -> Option<(Option<String>, String)> {
         let r = self.world.lists[self.setup.city].get(self.setup.race)?;
         let city = career::CITIES[self.setup.city];
         let file = r.name.rsplit(['\\', '/']).next().unwrap_or(&r.name).to_string();
-        let scene = match (&r.time, &r.weather) {
-            (Some(t), Some(w)) => variant_scene(scene, city, t, w),
+        let pick = |v: i32, names: &[&'static str]| (0..3).contains(&v).then(|| names[v as usize].to_string());
+        let time = self.custom.and_then(|o| pick(o.time, &career::TIMES)).or_else(|| r.time.clone());
+        let weather = self.custom.and_then(|o| pick(o.weather, &career::WEATHERS)).or_else(|| r.weather.clone());
+        let scene = match (time, weather) {
+            (Some(t), Some(w)) => variant_scene(scene, city, &t, &w),
             // Without them the race's own world (`.rinf`, W-03) is taken when it loads.
             _ => scene.to_string(),
         };
@@ -5538,7 +5564,8 @@ fn pause_text(font: &font::Font, menu: &pause::PauseMenu, strings: &strings::Str
     let (fx, fy) = (w / hud::FRAME_W, h / hud::FRAME_H);
     let style = menu.style;
     let mut sprites = Vec::new();
-    for r in menu.rows(|id| strings.get(id).to_string(), |t, z| font.line_width(t, z)) {
+    // A `a|b` label is two strings joined by a space (`%s %s`, as FUN_0034BC10's opponent car).
+    for r in menu.rows(|id| id.split('|').map(|k| strings.get(k)).collect::<Vec<_>>().join(" "), |t, z| font.line_width(t, z)) {
         let start = sprites.len();
         let squeeze = r.zoom_x / r.zoom_y;
         let align = if squeeze < 1.0 {
@@ -6066,9 +6093,17 @@ impl App {
         }
         a.screen.step(dt, 0);
         if pressed & 0x10 != 0 {
-            if let Some(t) = &mut self.title {
+            // Back from MenuCustom to MenuArcade, or from MenuArcade to the main menu (FUN_0033A270(0)).
+            if a.custom.is_some() {
+                a.custom = None;
+                a.rebuild();
+            } else if let Some(t) = &mut self.title {
                 t.arcade = None;
             }
+            return;
+        }
+        if pressed & 0x40 != 0 && a.custom.is_none() {
+            a.open_custom();
             return;
         }
         if pressed & 0x40 != 0 {

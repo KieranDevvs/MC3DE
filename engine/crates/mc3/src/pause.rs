@@ -50,6 +50,14 @@ pub enum Action {
     ArcadeType,
     ArcadeRace,
     ArcadePlayers,
+    /// MenuCustom's value items (frontend::CustomOptions).
+    CustomTime,
+    CustomWeather,
+    CustomPedestrians,
+    CustomTraffic,
+    CustomPowerups,
+    CustomOpponents,
+    CustomOpponentCar,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

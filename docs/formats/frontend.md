@@ -170,6 +170,37 @@ activation checks, the city / type / race steps and the walk over the cities' `.
 unlocks, the items over `bg_arcade.swf`; cross loads the race behind the loading screen (MenuCustom, the car
 select and the help box are not ported). `mc3 <scene> --arcade [--arcade-steps 1,2] --shot x.png` renders it.
 
+## Race options (MenuCustom)
+
+- MenuCustom (FUN_0034B118(this, `MenuCustom`, 10, 0x1B), vtable 0x628EC8; front end +0x60) is screen 0x1A, after
+  MenuArcade's cross; the screen after it is 0x1B (MenuCustomRaceType, +0x64). Overrides: activation FUN_0034B708
+  (`ShowTxtPromptHelp` 0), items FUN_0034BC10, update FUN_0034B7C0, events FUN_0034BB60 (cross → FUN_0034BAC0).
+- The options: DAT_00619D7C time (−1 the race's, 0 dawn, 1 midnight, 2 dusk), D80 weather (−1, 0 clear, 1 cloudy,
+  2 rainy), D8C pedestrians, D88 traffic (4 the race's default), set-up +0x1C power-ups, +0x40 opponents, +0x120
+  the forced opponent car. MenuArcade's cross resets them (time / weather −1, traffic / pedestrians 4, D78 = 1,
+  D84 = 0) and sets +0x40 = FUN_0034B3A8 (autocross 6, else the race record's `OpponentCount` +0x0F capped at 5,
+  or 3 with two players; user races 3 / 4 / 5); FUN_0034B510 clears the eight opponent slots (car −1).
+- Items (FUN_0034BC10, all value items): time (`RO_Any_TOD` / `RO_Dawn` / `RO_Midnight` / `RO_Dusk`, FUN_0034B980;
+  action FUN_0034B2D8 wraps −1..=2), weather (`RO_Any_Weather` / `RO_Clear` / `RO_Fog` / `RO_Rain`, `RO_Snow` in
+  Detroit, FUN_0034B900; FUN_0034B340 wraps −1..=2); unless autocross / track (21 / 22) pedestrians
+  (`RO_Pedestrian_Density_*`, FUN_0034B9E0; FUN_0034B1D0 toggles 4 / 0), traffic (not for frenzy 18;
+  `RO_Traffic_Density_*`, FUN_0034BA50; FUN_0034B258 toggles 4 / 0 offline, cycles 0..=4 for a user race) and,
+  except cruise / frenzy / autocross, power-ups (`RO_PowerUpsAct_Player_Activated` / `RO_PowerUpsMode_None`,
+  FUN_0034B8E0; FUN_0034B218 toggles); for every type but cruise, tag, frenzy and autocross the opponents
+  `CM_<n>_Opponents` (FUN_0034B468: 0..=max wrapping) and, with any, the opponent car (`Opponent_Car` and
+  `DefaultOpponent` or `<car>_short` joined by `%s %s`; FUN_0034B598 steps through the vehicle table DAT_006E0170
+  over cars FUN_004D4678 allows).
+- Cross (FUN_0034BAC0): a time / weather other than −1 goes into the set-up (+4 / +8), pedestrians / traffic other
+  than 4 into +0x10 / +0x0C, then screen 0x1B.
+- Update (FUN_0034B7C0): while the selected row is a value row it sets `MenuArcadeSelected` = row +0x2D8 + 7,
+  `MenuOptionScreen` 1, `ShowTxtPromptHelp` 0 and the heading `CM_Arcade` (not fed yet: the row fields are not
+  traced).
+
+Ported (`frontend::CustomOptions`, 2026-12-08): the options, their items and steps; cross from MenuArcade opens it,
+triangle goes back, cross loads the race with the chosen time and weather (the scene variant). Open: pedestrians,
+traffic, power-ups and the opponent count / car are kept but not applied (the race's use of set-up +0x0C / +0x10 /
++0x40 for regular races is not traced), the opponent-car step, MenuCustomRaceType (0x1B).
+
 ## Loading screens
 
 FUN_001AB138 (object constructor FUN_001AB090) picks the loading movie by the type FUN_001AA9E8 passes it:

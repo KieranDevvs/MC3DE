@@ -2463,8 +2463,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       layout and `bg_main.swf` feed after the title screen; the network entry is hidden (M-03); Career / Tokyo /
       Arcade start the command line's session until MenuCareer (0x1C) and MenuArcade (0x19) are ported; MenuConfirm
       (screen 6) and its questions traced, the message box not yet; MenuArcade (0x19) traced and ported,
-      `frontend::ArcadeSetup`: city / race type / race over the `.loc` lists, cross loads the race; open: MenuCustom
-      (0x1A), the car select, the help box, MenuCareer)
+      `frontend::ArcadeSetup`: city / race type / race over the `.loc` lists; MenuCustom (0x1A) ported,
+      `frontend::CustomOptions`, its time / weather applied, cross loads the race; open: applying its traffic /
+      pedestrian / opponent options, MenuCustomRaceType (0x1B), the car select, the help box, MenuCareer)
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
 - [x] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
       player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21;

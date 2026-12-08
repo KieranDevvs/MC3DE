@@ -239,6 +239,131 @@ impl ArcadeSetup {
 
 }
 
+/// FUN_0034B3A8: the set-up's opponent maximum (+0x40 when MenuArcade's cross sets it): autocross (21) 6, else the
+/// race record's `OpponentCount` (+0x0F) capped at 5 (3 with two players or more); user races 4 / 5 (paint, 20) /
+/// 3 are not offered here.
+pub fn max_opponents(race_type: i32, opponent_count: i32, players: i32) -> i32 {
+    if race_type == 21 {
+        return 6;
+    }
+    opponent_count.min(if players >= 2 { 3 } else { 5 })
+}
+
+/// MenuCustom (screen 0x1A, FUN_0034B118(this, `MenuCustom`, 10, 0x1B), vtable 0x628EC8): the arcade race options
+/// (DAT_00619D7C time, D80 weather, D8C pedestrians, D88 traffic; set-up +0x1C power-ups, +0x40 opponents). MenuArcade's
+/// cross resets them (FUN_0033E298: time and weather −1, traffic and pedestrians 4) and sets the opponents to
+/// [`max_opponents`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CustomOptions {
+    /// −1 the race's own, 0 dawn, 1 midnight, 2 dusk (`career::TIMES`).
+    pub time: i32,
+    /// −1 the race's own, 0 clear, 1 cloudy, 2 rainy.
+    pub weather: i32,
+    /// 4 the race's default, 0 none.
+    pub pedestrians: i32,
+    /// 4 the race's default, 0..3 none / low / medium / high.
+    pub traffic: i32,
+    pub powerups: bool,
+    pub opponents: i32,
+    pub max_opponents: i32,
+    /// The forced opponent car (+0x120, FUN_004BE808), −1 for random.
+    pub opponent_car: i32,
+}
+
+impl CustomOptions {
+    pub fn new(max_opponents: i32) -> CustomOptions {
+        CustomOptions { time: -1, weather: -1, pedestrians: 4, traffic: 4, powerups: false, opponents: max_opponents, max_opponents, opponent_car: -1 }
+    }
+
+    /// FUN_0034BC10, the items for an offline arcade race of `race_type` in `city` (game order): time
+    /// (FUN_0034B2D8), weather (FUN_0034B340), and unless autocross (21) / track (22) pedestrians (FUN_0034B1D0),
+    /// traffic (FUN_0034B258, not for frenzy 18) and, except cruise / frenzy, power-ups (FUN_0034B218); then for
+    /// every type but cruise, tag (13), frenzy and autocross the opponents `CM_<n>_Opponents` (FUN_0034B468) and, with
+    /// any, the opponent car (FUN_0034B598, `Opponent_Car` with `DefaultOpponent` or the car's `<name>_short`).
+    pub fn items(&self, race_type: i32, city: usize, opponent_car_name: Option<&str>) -> Vec<Item> {
+        let item = |label: String, action| Item { label: label.into(), action, value: true };
+        let mut v = vec![item(time_label(self.time).into(), Action::CustomTime), item(weather_label(self.weather, city).into(), Action::CustomWeather)];
+        if race_type != 21 && race_type != 22 {
+            v.push(item(pedestrian_label(self.pedestrians).into(), Action::CustomPedestrians));
+            if race_type != 18 {
+                v.push(item(traffic_label(self.traffic).into(), Action::CustomTraffic));
+            }
+            if !matches!(race_type, 0 | 21 | 18) {
+                v.push(item(if self.powerups { "RO_PowerUpsAct_Player_Activated" } else { "RO_PowerUpsMode_None" }.into(), Action::CustomPowerups));
+            }
+        }
+        if !matches!(race_type, 0 | 13 | 18 | 21) {
+            v.push(item(format!("CM_{}_Opponents", self.opponents), Action::CustomOpponents));
+            if self.opponents > 0 {
+                let car = opponent_car_name.map_or("DefaultOpponent".to_string(), |n| format!("{n}_short"));
+                v.push(item(format!("Opponent_Car|{car}"), Action::CustomOpponentCar));
+            }
+        }
+        v
+    }
+
+    /// Left / right on an item: time and weather run −1..=2 wrapping (FUN_0034B2D8 / FUN_0034B340), pedestrians and
+    /// (offline) traffic toggle between 4 and 0 (FUN_0034B1D0 / FUN_0034B258), power-ups toggle, opponents run
+    /// 0..=max wrapping (FUN_0034B468).
+    pub fn change(&mut self, action: Action, dir: i32) {
+        let wrap = |v: i32| (v + dir + 1).rem_euclid(4) - 1;
+        match action {
+            Action::CustomTime => self.time = wrap(self.time),
+            Action::CustomWeather => self.weather = wrap(self.weather),
+            Action::CustomPedestrians => self.pedestrians = if self.pedestrians == 4 { 0 } else { 4 },
+            Action::CustomTraffic => self.traffic = if self.traffic == 4 { 0 } else { 4 },
+            Action::CustomPowerups => self.powerups = !self.powerups,
+            Action::CustomOpponents => {
+                self.opponents = if self.max_opponents == 0 { 0 } else { (self.opponents + dir).rem_euclid(self.max_opponents + 1) }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// FUN_0034B980.
+pub fn time_label(t: i32) -> &'static str {
+    match t {
+        -1 => "RO_Any_TOD",
+        0 => "RO_Dawn",
+        2 => "RO_Dusk",
+        _ => "RO_Midnight",
+    }
+}
+
+/// FUN_0034B900: weather 2 is snow in Detroit (city 2).
+pub fn weather_label(w: i32, city: usize) -> &'static str {
+    match w {
+        -1 => "RO_Any_Weather",
+        1 => "RO_Fog",
+        2 if city == 2 => "RO_Snow",
+        2 => "RO_Rain",
+        _ => "RO_Clear",
+    }
+}
+
+/// FUN_0034B9E0.
+pub fn pedestrian_label(v: i32) -> &'static str {
+    match v {
+        0 => "RO_Pedestrian_Density_None",
+        1 => "RO_Pedestrian_Density_Low",
+        2 => "RO_Pedestrian_Density_Medium",
+        3 => "RO_Pedestrian_Density_High",
+        _ => "RO_Pedestrian_Density_Default",
+    }
+}
+
+/// FUN_0034BA50.
+pub fn traffic_label(v: i32) -> &'static str {
+    match v {
+        0 => "RO_Traffic_Density_None",
+        1 => "RO_Traffic_Density_Low",
+        2 => "RO_Traffic_Density_Medium",
+        3 => "RO_Traffic_Density_High",
+        _ => "RO_Traffic_Density_Default",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -310,5 +435,24 @@ mod tests {
         assert_eq!(s.city, 0);
         let labels: Vec<String> = s.items("sd", "x", 1).iter().map(|i| i.label.to_string()).collect();
         assert_eq!(labels[0], "CM_sd");
+    }
+
+    #[test]
+    fn custom_options_cycle_and_list() {
+        let mut o = CustomOptions::new(max_opponents(7, 7, 1));
+        assert_eq!(o.opponents, 5);
+        o.change(Action::CustomTime, -1);
+        assert_eq!(o.time, 2);
+        o.change(Action::CustomTime, 1);
+        o.change(Action::CustomTime, 1);
+        assert_eq!(o.time, 0);
+        o.change(Action::CustomOpponents, 1);
+        assert_eq!(o.opponents, 0);
+        let labels: Vec<String> = o.items(7, 2, None).iter().map(|i| i.label.to_string()).collect();
+        assert_eq!(labels, ["RO_Dawn", "RO_Any_Weather", "RO_Pedestrian_Density_Default", "RO_Traffic_Density_Default", "RO_PowerUpsMode_None", "CM_0_Opponents"]);
+        o.change(Action::CustomWeather, -1);
+        assert_eq!(weather_label(o.weather, 2), "RO_Snow");
+        assert_eq!(o.items(21, 0, None).len(), 2);
+        assert_eq!(max_opponents(21, 0, 1), 6);
     }
 }
