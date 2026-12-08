@@ -89,6 +89,9 @@ public sealed class ModelLoader
     /// </summary>
     public bool BakeCityLayers { get; set; } = true;
 
+    /// <summary>The colour table of the last city loaded (`.pck:city`), for its garage prop library (city.md).</summary>
+    public IReadOnlyList<Vector4>? LastCityColours { get; private set; }
+
     /// <summary>TEXTURE.DAT, for streamed city textures (optional).</summary>
     public IGameArchive? TextureArchive { get; set; }
 
@@ -1035,6 +1038,7 @@ public sealed class ModelLoader
         warnings.Add($"{instances} instances, {placements} placements, {cache.Count} meshes, {texturedMaterials} textured / {untexturedMaterials} untextured materials, {bakedLayers} layers baked" +
                      (windowLayersOmitted > 0 ? $", {windowLayersOmitted} window layers omitted (need the second UV set; the engine draws them)" : "") +
                      (pack is null ? " (TEXTURE.DAT .ppf not loaded)" : ""));
+        LastCityColours = colourTable;
         // The variant's prop library (resources/prop/<variant>_props.pck: street lamps, poles, trees, benches…), placed
         // as the game does (LoadPropLibrary). Drawn in the default (alpha-tested) pass: the props' own render states
         // are not traced (GU-29).

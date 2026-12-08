@@ -2490,7 +2490,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         16 library instances has an archetype); the race props' lights now go into the light grid
         (FUN_00259608 at the cell's head, `LightGrid::add`), so they light the cars' rig and paint;
       - the garage libraries (`_garage_props`: they load with `:props` (Atlanta: 12 class-1 parts, the garage
-        interior beside the garage door); drawing them belongs with the garage scene, C-01);
+        interior beside the garage door); drawn in the garage in place of the street props, C-01);
       - resolved 2026-12-07: the single-prop packs without a mesh are the 9 variants of
         `a_prop_race_med_twister_r02_x` (type +0xB4 = 0, no lights), which no race places (`a_prop_race_cone_01x`'s
         type is named as its pack, so the old note was wrong). Over all 238 banger names in the `.rac` files, every
@@ -2711,8 +2711,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       runs"; `garage.garageshared` is ported, `garage::Shared` with the per-city turn FUN_00325B38; the car's place
       and the overview camera are ported, `--garage`, shot-checked in sd and atlanta, customisation.md "Car and
       camera". The `.mcgarage` views and the camera moves FUN_00326228 / FUN_00332B58 are ported, `garage::Views` /
-      `GarageCamera`, `--garage-view`. Open: the garage screens over it (they pick the views), the
-      `_garage_props` drawing, and the garage exit FUN_00332220)
+      `GarageCamera`, `--garage-view`. The `_garage_props` library replaces the street props in the garage
+      (FUN_00391DC0; exported per variant, `--garage`) and the race HUD is off there. Open: the garage screens over
+      it (they pick the views), the garage library's lights, and the garage exit FUN_00332220)
       (from S-03: leaving the garage is a save point, FUN_00332578: the current slot's config copied, the options
       marked changed, then the save with MenuSaveMessage; from A-06 / A-08: the garage music list and mix event are
       ported, `GameAudio::music_garage` / `garage_sounds`)

@@ -108,8 +108,14 @@ Charger and Magnum DUB, Eclipse presets, SL55, `vp_ext_03`, the Saleen's `Logos 
   0.03 s); the FOV goes from the camera's to `CameraFOV`. Ported: the overview (`mc3 <city> --car <vp> --garage`,
   the car settled on the garage floor; shot-checked in sd and atlanta), the views and the moves
   (`garage::GarageCamera`: the orbit kept as the target-to-eye heading and elevation, which interpolate as the
-  game's eulers do; `--garage-view N` ends a move to view N, shot-checked Rear Bumper and Front Wheels). Not
-  ported: the garage's front-end screens that drive the moves (the HUD still draws), `_garage_props` (C-01).
+  game's eulers do; `--garage-view N` ends a move to view N, shot-checked Rear Bumper and Front Wheels). The garage's props: FUN_00391DC0 loads
+  `<variant>_garage_props` in place of the street library when DAT_00619B00 = 5 (city.md); the tool's `world` export
+  writes it as `<variant>_garage_props.glb` with the city's colour table, and `--garage` drops the street props
+  (`…_props.pck#prop…`) and adds it (`garage_props`), with no race HUD (the garage is the front end's game state
+  4). Shot-checked in atlanta and sd (12 / 9 garage props for
+  10202 / 9627 street ones): the banners, rims, tool chests and the DUB shop's project car; the floor shows the
+  library's mirrored copy through it, as the props' render states are not traced (GU-29). Not ported: the garage's
+  front-end screens that drive the moves, the garage library's lights (C-01).
 
 ## Performance upgrades (`mc3::garage`)
 

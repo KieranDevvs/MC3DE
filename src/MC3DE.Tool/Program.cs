@@ -485,12 +485,22 @@ world.SetAction(r =>
                 string path = $"resources/city/{name}.pck";
                 if (!archive.Entries.Any(e => e.Name.Equals(path, StringComparison.OrdinalIgnoreCase))) { Console.WriteLine($"{name}: not on the disc"); done++; continue; }
                 string glb = Path.Combine(outDir.FullName, $"{name}.glb"), physics = Path.Combine(outDir.FullName, $"{name}_props_physics.json");
+                // The garage's prop library (FUN_00391DC0 loads it in place of the street one when DAT_00619B00 = 5),
+                // with the city's colour table.
+                string garageLib = $"resources/prop/{name}_garage_props.pck";
+                bool hasGarage = archive.Entries.Any(e => e.Name.Equals(garageLib, StringComparison.OrdinalIgnoreCase));
+                string garageGlb = Path.Combine(outDir.FullName, $"{name}_garage_props.glb");
                 done++;
-                if (stamps.UpToDate(glb) && stamps.UpToDate(physics)) { Console.WriteLine($"[{done}/{total}] {name}: up to date"); continue; }
+                if (stamps.UpToDate(glb) && stamps.UpToDate(physics) && (!hasGarage || stamps.UpToDate(garageGlb))) { Console.WriteLine($"[{done}/{total}] {name}: up to date"); continue; }
                 var loader = new ModelLoader(archive) { BakeCityLayers = false, TextureArchive = tex };
                 var model = loader.Load($"{path}:city");
                 GltfExporter.Export(model, loader, glb);
                 WritePropPhysics(archive, name, physics);
+                if (hasGarage)
+                {
+                    GltfExporter.Export(loader.LoadPropLibrary(garageLib, loader.LastCityColours), loader, garageGlb);
+                    stamps.Done(garageGlb);
+                }
                 stamps.Done(glb);
                 stamps.Done(physics);
                 Console.WriteLine($"[{done}/{total}] {name}: {model.Parts.Count} parts");

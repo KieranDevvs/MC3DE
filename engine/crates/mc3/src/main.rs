@@ -688,6 +688,22 @@ fn garage_view(tune_dir: Option<&str>, city: &str, vp: &str, view: Option<usize>
     Some((((spot.x, spot.y, spot.z), s.car_angle[i]), FlyCamera::looking(eye, cam.target, cam.fov)))
 }
 
+/// In the garage (DAT_00619B00 = 5) the variant's prop library is `<variant>_garage_props` in place of the street
+/// one (FUN_00391DC0): the scene's street props (`…_props.pck#prop…`) are dropped and the exported garage library
+/// (`<variant>_garage_props.glb` beside the scene) is added.
+fn garage_props(city: &mut Scene, scene: &str) {
+    let before = city.instances.len();
+    city.instances.retain(|i| !i.name.contains("_props.pck#prop"));
+    let path = std::path::Path::new(scene).with_extension("").to_string_lossy().into_owned() + "_garage_props.glb";
+    match Scene::load(&path) {
+        Ok(props) => {
+            log::info!("garage: {} street props out, {} garage props in ({path})", before - city.instances.len(), props.instances.len());
+            city.append(props);
+        }
+        Err(e) => log::warn!("garage: no garage props ({e:#})"),
+    }
+}
+
 /// The city's garage position from the PS2 career HUD map tune (`hud/dynamic/ps2map_1_player_game-player_0
 /// .hudmapglobalcareer`, `<city>_garagePos`; San Diego is "san_diego" there).
 fn garage_position(tune_dir: Option<&str>, city: &str) -> Option<Vec3> {
@@ -1671,7 +1687,10 @@ impl Game {
 
     fn load(args: &Args) -> Result<Game> {
         let t = Instant::now();
-        let city = Scene::load(&args.scene)?;
+        let mut city = Scene::load(&args.scene)?;
+        if args.garage {
+            garage_props(&mut city, &args.scene);
+        }
         log::info!(
             "{}: {} meshes, {} materials, {} textures, {} instances, {} triangles ({:.1}s)",
             args.scene,
@@ -2833,6 +2852,8 @@ impl Game {
             if let Some((_, cam)) = garage {
                 game.fly = cam;
                 game.use_chase = false;
+                // The garage is the front end (game state 4): no race HUD.
+                game.hud_on = false;
             }
             game.load_props();
             game.load_race_props();
