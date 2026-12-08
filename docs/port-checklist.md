@@ -2708,7 +2708,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       in the air), the hill camera (`hill_camera`, kept; its +0x1B0 / +0x1B4 term is not ported) and the camera
       shake (`camera_shake`: the camFX). `CM_LanguageSelect` opens MenuLanguage (screen 0x3B,
       `Paused::language_select`): cross on a language saves `language`, reloads the strings and rebuilds the main
-      menu and options screens in it (the boot-time language select, DAT_00617BA8, is not ported). `CM_Cheat_Codes`
+      menu and options screens in it (the boot-time language select, DAT_00617BA8, only follows an OSD language the
+      game lacks; the PC has no OSD language, so it is not entered: decision, frontend.md "Language select"). `CM_Cheat_Codes`
       opens MenuCheats (screen 0x32, `Paused::cheat_codes` with `NameKeyboard::for_cheats`): the on-screen keyboard
       (24 characters, punctuation and shift on), an accepted text checked by FUN_0034A4B0 (`cheats::lookup`), a
       match applied (`Game::apply_cheat`; the money codes change the loaded profile's money) with `CC_OK` for 3 s,

@@ -611,8 +611,20 @@ Screen 0x3B (`MenuLanguage` on MenuSimple; background 7, `bg_options`): activati
   request 0x14; DAT_00617BA8 is cleared and FUN_00321CC0 sets the front-end movie's texts again.
 
 Ported (`frontend::language_items`, `Paused::language_select`, `choose_language`, 2026-12-08): cross saves the
-`language` setting, reloads the strings and rebuilds the main menu and options screens; the boot-time select is not
-ported. `mc3 <scene> --main-menu --options --language-select --shot x.png`.
+`language` setting, reloads the strings and rebuilds the main menu and options screens. `mc3 <scene> --main-menu --options --language-select --shot x.png`.
+
+The boot-time select: the front end's first state (FUN_00322F88, while its +0x0C is clear) calls FUN_00345198,
+which asks FUN_004B6940 for the console's language. That is 0 unless the disc is the PAL one (DAT_0061C4A4); on PAL
+it maps the OSD language (FUN_00537C98: `GetOsdConfigParam`, or DAT_0061F894) 1 English → 0, 2 French → 2,
+3 Spanish → 1, 4 German → 3, 5 Italian → 4, and any other (Japanese, Dutch, Portuguese, …) → −1. Only on −1, and
+once (DAT_00619AFC), the game language and the string table's language (DAT_00619AF8, DAT_006BE888) become 0
+English, the texts are refreshed, DAT_00617BA8 is set and DAT_00617984 = 7, so the front end enters on MenuLanguage
+(screen 0x3B) instead of the title. During it, triangle does nothing (FUN_00353860 goes back only with DAT_00617BA8
+clear), and the cross goes on to the save game select (DAT_00617984 = 5, above).
+
+Not ported (decision, 2026-12-08): the PC has no OSD language. The port's language is the `language` setting,
+always one of the five codes (an unknown code falls back to `en`), so FUN_004B6940's −1 case cannot arise and the
+boot-time select is never entered. The screen itself is reachable from the options (`CM_LanguageSelect`).
 
 ## Cheat codes (MenuCheats)
 
