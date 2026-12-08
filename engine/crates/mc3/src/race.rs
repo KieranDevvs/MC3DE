@@ -655,6 +655,16 @@ pub fn name_hash(s: &str) -> i32 {
 /// `seed` % 61 (C remainder) and, while an earlier racer (the local players, then the opponents before it) has
 /// that text, k = (k + 1) % 61. `seed`: the car's index in the vehicle table (FUN_004AF820 → FUN_004B2A90, −1 when
 /// absent), or the hash of the set-up slot's name (FUN_004BE8D0) when it has one.
+/// A local player's racer name (FUN_003D1388, at GO before the opponents are named): the first player of a
+/// one-player session with a profile (DAT_006E0680 set) takes the nickname (DAT_006E088C), every other one `Player`
+/// formatted `%s %d` with its number (index + 1).
+pub fn local_player_name(strings: &crate::strings::Strings, index: usize, players: usize, nickname: Option<&str>) -> String {
+    match nickname {
+        Some(n) if index == 0 && players == 1 => n.to_owned(),
+        _ => format!("{} {}", strings.get("Player"), index + 1),
+    }
+}
+
 pub fn opponent_name(strings: &crate::strings::Strings, seed: i32, tokyo: bool, taken: &[String]) -> String {
     let mut k = seed % 61;
     loop {
@@ -698,6 +708,15 @@ mod tests {
         assert_eq!(opponent_name(&s, -1, false, &[]), "Opponent_-1");
         assert_eq!(opponent_name(&s, 31, true, &[]), "Opponent_01");
         assert_eq!(opponent_name(&s, 29, true, &[]), "OpponentTokyo_29");
+    }
+
+    #[test]
+    fn local_player_names() {
+        let s = crate::strings::Strings::default();
+        assert_eq!(local_player_name(&s, 0, 1, Some("KD")), "KD");
+        assert_eq!(local_player_name(&s, 0, 1, None), "Player 1");
+        assert_eq!(local_player_name(&s, 0, 2, Some("KD")), "Player 1");
+        assert_eq!(local_player_name(&s, 1, 2, Some("KD")), "Player 2");
     }
 
     #[test]

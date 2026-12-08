@@ -2505,7 +2505,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       race.md "Last Man Out": the racer count − 1 laps, the eliminations each lap, the ghosted cars, splash 27 and
       the opponents' names, `race::opponent_name`; the eliminated player's banner checked in a headless run, the
       ghosts' city contact GU-91); the limit +0x2C sets frenzy's target (`--point-limit`, checked on the HUD); open: the
-      other battle options in the race (the battle and paint classes, G-02); MenuCareer (0x1C) ported, `CareerMenu`, its garage from the profile's save (S-01) and its follow-on screens (dealership, garage, nickname, stats) not ported; the help box is ported, `frontend::HelpBox`; the arcade car select is ported, `frontend::CarLists`,
+      other battle options in the race (the battle and paint classes, G-02); MenuCareer (0x1C) ported, `CareerMenu`, its garage from the profile's save (S-01) and its follow-on screens: MenuNickname (0x3E) ported (`update_nickname`, the save's nickname, the player's racer name FUN_003D1388), the dealership, garage and stats not ported; the help box is ported, `frontend::HelpBox`; the arcade car select is ported, `frontend::CarLists`,
       over the showroom: garage slots need the save game, S-01; the menu lists' up / down sounds play (frontend.md "Menu
       sounds", bank `Hud_MC3_FE`); the keyboard's sounds and MenuSimple's value left / right play; the ported screens
       play no appear / disappear sounds: their lists show and hide instantly, and only network / stats screens call

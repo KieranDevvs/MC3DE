@@ -357,7 +357,36 @@ Ported (`frontend::career_items`, `CareerMenu`, 2026-12-08; `--career` / `--toky
 profile's rules and tasks, the city step, triangle back to the main menu, Continue starting the engine's session.
 The garage comes from the profile's save (`--profile`, pc-save.md); without one it is empty and the list is
 `BuyACar`, `KB_EnterNickname`. Open: the
-dealership / garage / nickname / stats screens, the career start paths, the cop-car help box.
+dealership / garage / stats screens, the career start paths, the cop-car help box.
+
+## Nickname (MenuNickname)
+
+Screen 0x3E (`MenuNickname`, constructor FUN_00357238, vtable 0x629EB8), linked from MenuCareer's
+`KB_EnterNickname` (FUN_00346A00, which keeps the career's `bg_career`). The constructor's keyboard positions are
+`KeyboardPosX` / `Y` 125 / 150 and `KeyboardTitlePosX` / `Y` 60 / 95; `menunickname.ui` sets 125 / 167 / 80 / 110.
+
+- Activation FUN_003572F8: the front end's keyboard (+0x128) takes the nickname (options +0x4F4, DAT_006E088C) as its
+  text and is shown; punctuation on (+0x54 = 0), textLeft −12, textTop −15, keySpace 30, textScale 1.1, the
+  character alpha 0.8, the key colour 0.6, at most 20 characters (FUN_005861F8(0x14)), shift allowed (+0x52 = 1),
+  the R2 side column off (+0x53 = 0, its open state +0x4D = 0); heading `KB_EnterNickname`, `MenuOptionScreen` 5,
+  the screen heading `CM_Nickname`, widget +0xFC hidden.
+- Update FUN_00357628: an accepted text (+0x4B) is trimmed (FUN_00586110) and, longer than one character, given to
+  FUN_004BB890, which, when it differs from the nickname, clears options +0x343, copies it and marks the options
+  changed; the screen stays. A cancel (+0x4C) clears the text.
+- Events FUN_003575B0: the keyboard's events, then triangle (−0x3FFFF447) goes back (FUN_0033A270) unless the screen
+  is 0x13. Deactivation FUN_00357550: the keyboard hidden, widget +0xFC shown.
+- The nickname's other writers: a new save sets both the profile name and the nickname to the typed name
+  (FUN_0037EBC8 / FUN_005771D0); the options reset clears it (0x4BC8DC). Readers: the racer names (below) and
+  MenuRacename (0x34EDF8).
+- Racer names: the race's GO (FUN_003EDF18) names the local players first (FUN_003D1388): player 0 of a one-player
+  session (session +0x50 = 1) with a profile (DAT_006E0680, options +0x2E8, not empty) takes the nickname, every
+  other `Player` formatted `%s %d` (0x65FAE8) with its number; then the opponents (FUN_003DD2D0), whose names skip
+  the players'. Online FUN_003D12E8 uses the nickname or the network names.
+
+Ported (`NameKeyboard::for_nickname`, `Paused::nickname`, `update_nickname`, `race::local_player_name`, 2026-12-08;
+`--career --profile NAME --nickname TEXT` with --shot): the save keeps the nickname (`save::Save::nickname`, pc-save.md;
+a save written before it keeps the profile name), an accepted change writes the save; without a profile it lives for
+the session. The player's racer name feeds the opponents' name list and Last Man Out's `%s Eliminated`.
 
 ## Help box
 

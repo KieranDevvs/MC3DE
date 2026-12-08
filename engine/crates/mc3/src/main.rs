@@ -209,6 +209,9 @@ struct Args {
     /// `--cheat-codes TEXT` (with --main-menu --options and --shot): MenuCheats (screen 0x32) with TEXT typed and,
     /// when not empty, accepted (`_` types a space).
     cheat_codes: Option<String>,
+    /// `--nickname TEXT` (with --career and --shot): MenuNickname (screen 0x3E) over the career menu, the keyboard
+    /// holding the profile's nickname with TEXT typed after it (`_` types a space).
+    nickname: Option<String>,
     menu_select: u32,
     /// `--profile NAME`: the save of profile NAME (S-01, `saves/<NAME>.json` in the per-user folder; created empty
     /// when missing).
@@ -315,6 +318,7 @@ fn parse_args() -> Result<Args> {
         save_select: false,
         name_keyboard: None,
         cheat_codes: None,
+        nickname: None,
         menu_select: 0,
         career: None,
         profile: None,
@@ -405,6 +409,7 @@ fn parse_args() -> Result<Args> {
             "--save-select" => out.save_select = true,
             "--name-keyboard" => out.name_keyboard = Some(value()?),
             "--cheat-codes" => out.cheat_codes = Some(value()?),
+            "--nickname" => out.nickname = Some(value()?),
             "--career" => out.career = Some(false),
             "--profile" => out.profile = Some(value()?),
             "--tokyo" => out.career = Some(true),
@@ -948,6 +953,10 @@ struct Game {
     local_cam_index: Vec<usize>,
     /// Their HUDs' splash queues (each local player's HUD +0x50 splash manager, as `splashes`).
     local_splashes: Vec<Vec<hud::SplashEvent>>,
+    /// The first player's racer name (`race::local_player_name`; the other local players' are their records' `name`).
+    player_name: String,
+    /// The nickname without a profile (the options' +0x4F4 lives for the session; the options reset clears it, 0x4BC8DC).
+    nickname: String,
     /// Their camera transitions (the old camera, time left, total), as `cam_blend`.
     local_blend: Vec<Option<(ChaseCamera, f32, f32)>>,
     /// Their camera effects (each player's own camFX, the player update 0x516460..0x516904) and, during a
@@ -1248,6 +1257,8 @@ impl Game {
             local_cam_index: Vec::new(),
             local_looking: Vec::new(),
             local_splashes: Vec::new(),
+            player_name: String::new(),
+            nickname: String::new(),
             local_lap_text: Vec::new(),
             local_blend: Vec::new(),
             local_camfx: Vec::new(),
@@ -1911,7 +1922,11 @@ impl Game {
                 // FUN_003DD2D0's names: the vehicle table's order and the city (Tokyo has its own list).
                 let vehicle_names = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| hud::vehicle_names(&t)).unwrap_or_default();
                 let tokyo = game.variant.as_ref().is_some_and(|v| v.0 == "tokyo");
-                let mut names: Vec<String> = Vec::new();
+                // The local players are named first (FUN_003EDF18 calls FUN_003D1388 before FUN_003DD2D0), so the
+                // opponents skip their names.
+                let nickname = game.save.as_ref().map(|s| s.nickname().to_string());
+                game.player_name = race::local_player_name(&game.strings, 0, args.players, nickname.as_deref());
+                let mut names: Vec<String> = (0..args.players).map(|i| race::local_player_name(&game.strings, i, args.players, nickname.as_deref())).collect();
                 for (slot, o) in r.opponents.iter().enumerate() {
                     let vp = o.car.to_ascii_lowercase();
                     let glb = std::path::Path::new(car_path).with_file_name(format!("{vp}.glb"));
@@ -1933,8 +1948,7 @@ impl Game {
                     let cfg_name = loads.then(|| named.clone().into_iter().chain(std::iter::once(vp.clone())).find(|n| dir.join(format!("{n}.carcfg")).is_file())).flatten();
                     let cfg = cfg_name.as_ref().and_then(|n| Tune::load(dir.join(format!("{n}.carcfg"))).ok());
                     // Its name: seeded by the set-up slot's name's hash when it has one, else the car's vehicle table
-                    // index; the earlier racers' names are skipped. (The local players' records, compared first in
-                    // the game, carry no name in the port.)
+                    // index; the local players' and earlier racers' names are skipped.
                     let seed = match &named {
                         Some(n) => race::name_hash(n),
                         None => vehicle_names.iter().position(|v| v.eq_ignore_ascii_case(&vp)).map_or(-1, |i| i as i32),
@@ -2042,7 +2056,7 @@ impl Game {
                 log::info!("player {} at grid slot {slot}", slot + 1);
                 let id = game.opponents.len();
                 // The player's car and carcfg: the player's effect.
-                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: String::new(), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot) });
+                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot) });
             }
             game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
             game.local_cam_index = vec![game.cam_index; game.local_chase.len()];
@@ -3760,12 +3774,11 @@ impl Game {
                 for i in out {
                     let id = ids[i];
                     let (name, local) = match id {
-                        None => (String::new(), Some(0)),
+                        None => (self.player_name.clone(), Some(0)),
                         Some(k) => (self.opponents[k].name.clone(), self.opponents[k].local),
                     };
                     // FUN_003F8BA0: every other local player gets splash 27 with `Opponent Eliminated` (`%s
-                    // Eliminated`) formatted with the racer's name (its record's vt+0x18; the port's local players have
-                    // none).
+                    // Eliminated`) formatted with the racer's name (its record's vt+0x18).
                     let text = self.strings.get("Opponent Eliminated").replacen("%s", &name, 1);
                     if local != Some(0) {
                         self.splashes.push(hud::SplashEvent { index: 27, at: self.clock, text: text.clone() });
@@ -5101,6 +5114,26 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         sprites.clear();
         sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
         (triangles, over) = pause_layers(&mut ui, &device, &queue, &mut c.screen, Some(&font), &game.strings, ui_rect(&args.settings, w as f32, h as f32), true);
+        if let Some(typed) = &args.nickname {
+            let tune = std::path::PathBuf::from(game.tune_dir.clone().context("--nickname needs the tune folder")?);
+            let mut menu = Paused::nickname(&tune, args.settings.lang(), &game.strings);
+            for _ in 0..args.flash_frames {
+                menu.step(1.0 / 60.0, 0);
+            }
+            let nickname = game.save.as_ref().map_or("", |s| s.nickname());
+            let mut nk = NameKeyboard::for_nickname(&tune, args.settings.lang(), nickname);
+            for c in typed.chars() {
+                nk.kb.typed(if c == '_' { ' ' } else { c });
+            }
+            println!("nickname keyboard: {:?}", nk.kb.text);
+            let rect = ui_rect(&args.settings, w as f32, h as f32);
+            sprites.truncate(1);
+            (triangles, over) = pause_layers(&mut ui, &device, &queue, &mut menu, Some(&font), &game.strings, rect, false);
+            let assets = keyboard_assets(&mut ui, &device, &queue, &game.scene_dir, &tune)?;
+            let mut s = keyboard_sprites(&nk, &assets, Some(&font), &game.strings, rect);
+            s.append(&mut over);
+            over = s;
+        }
     }
     if let Some(typed) = &args.name_keyboard {
         let tune = std::path::PathBuf::from(game.tune_dir.clone().context("--name-keyboard needs the tune folder")?);
@@ -5697,6 +5730,26 @@ impl NameKeyboard {
         look.text_left = -12.0;
         look.text_top = -15.0;
         NameKeyboard { kb, look, heading: "KB_EnterCheat".into(), heading_pos: (menu.f32("KeyboardTitlePosX", 60.0), menu.f32("KeyboardTitlePosY", 95.0)) }
+    }
+
+    /// The keyboard as MenuNickname's activation (FUN_003572F8) sets it: the text the current nickname
+    /// (DAT_006E088C), punctuation on (+0x54 = 0), at most 20 characters (FUN_005861F8(0x14)), shift allowed
+    /// (+0x52 = 1), R2's side column off (+0x53 = 0, +0x4D = 0), the heading `KB_EnterNickname` and the cheat screen's
+    /// look (textLeft −12, textTop −15, keySpace 30, textScale 1.1, alpha 0.8, key colour 0.6) at `menunickname.ui`'s
+    /// positions (the constructor FUN_00357238's defaults 125 / 150 / 60 / 95).
+    fn for_nickname(tune: &std::path::Path, lang: &'static str, nickname: &str) -> NameKeyboard {
+        let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(tune, false, lang, name)).map_err(|e| log::warn!("keyboard: {e:#}")).unwrap_or_default();
+        let menu = load("menunickname.ui");
+        let mut kb = keyboard::Keyboard::new(10, 0x78, keyboard::DIGITS | keyboard::LETTERS | keyboard::PUNCT_C | keyboard::SIDE);
+        kb.no_punct = false;
+        kb.shift_enabled = true;
+        kb.set_max_len(20);
+        kb.reset();
+        kb.set_text(nickname);
+        let mut look = keyboard::Look::from_tune(&load("chatkeyboard.ui")).save_select((menu.f32("KeyboardPosX", 125.0), menu.f32("KeyboardPosY", 150.0)));
+        look.text_left = -12.0;
+        look.text_top = -15.0;
+        NameKeyboard { kb, look, heading: "KB_EnterNickname".into(), heading_pos: (menu.f32("KeyboardTitlePosX", 60.0), menu.f32("KeyboardTitlePosY", 95.0)) }
     }
 }
 
@@ -6487,6 +6540,12 @@ impl Paused {
         p
     }
 
+    /// MenuNickname (screen 0x3E, from MenuCareer's `KB_EnterNickname`) on the career's `bg_career` (the link
+    /// FUN_00346A00 keeps it) with `MenuOptionScreen` 5 and the heading `CM_Nickname` (the activation FUN_003572F8).
+    fn nickname(tune: &std::path::Path, lang: &'static str, strings: &strings::Strings) -> Paused {
+        Paused::front_end_screen(tune, lang, "menunickname.ui", "bg_career", Vec::new(), frontend::NICKNAME_OPTION_SCREEN, Some(strings.get("CM_Nickname")))
+    }
+
     /// MenuCtrlConfig (screen 0x0C) on `bg_options`: its list is `ControllerConfigList` (`controllerconfiglist.ui`:
     /// column 1 the label from the list's x + `Column_0.Width`, column 3 the binding after `Column_1.Width` +
     /// `Column_2.Width`) placed by `menuctrlconfig.ui` (the tune FUN_00383C38), the
@@ -7246,7 +7305,7 @@ impl App {
                 let a = t.arcade.as_mut().unwrap();
                 pause_layers(&mut g.ui, &g.device, &g.queue, &mut a.screen, self.pause_font.as_ref(), &self.game.strings, rect, true)
             }
-            (_, _) if t.career.is_some() => {
+            (_, _) if t.career.is_some() && t.options_link.is_none() => {
                 let c = t.career.as_mut().unwrap();
                 pause_layers(&mut g.ui, &g.device, &g.queue, &mut c.screen, self.pause_font.as_ref(), &self.game.strings, rect, true)
             }
@@ -7673,11 +7732,80 @@ impl App {
         }
     }
 
+    /// MenuCareer's `KB_EnterNickname` (screen 0x3E): MenuNickname with the keyboard holding the nickname.
+    fn open_nickname(&mut self) {
+        let Some(tune) = self.game.tune_dir.clone() else { return };
+        let tune = std::path::PathBuf::from(tune);
+        let lang = self.args.settings.lang();
+        let nickname = self.game.save.as_ref().map_or(self.game.nickname.clone(), |s| s.nickname().to_string());
+        log::info!("career menu: nickname {nickname:?}");
+        let Some(t) = &mut self.title else { return };
+        if t.kb_assets.is_none() {
+            if let Some(g) = &mut self.gfx {
+                t.kb_assets = keyboard_assets(&mut g.ui, &g.device, &g.queue, &self.game.scene_dir, &tune).map_err(|e| log::warn!("keyboard: {e:#}")).ok();
+            }
+        }
+        t.options_link = Some(Paused::nickname(&tune, lang, &self.game.strings));
+        t.kb = Some(NameKeyboard::for_nickname(&tune, lang, &nickname));
+    }
+
+    /// One MenuNickname update (FUN_00357628, events FUN_003575B0): the keyboard takes the pad and typed characters;
+    /// an accepted text is trimmed (FUN_00586110) and, longer than one character, becomes the nickname
+    /// (FUN_004BB890: when it differs, options +0x343 = 0, the copy, the options marked changed; here the save is
+    /// written); the screen stays. The keyboard's cancel clears the text; triangle (−0x3FFFF447) goes back to the
+    /// career menu (FUN_0033A270; the deactivation FUN_00357550 hides the keyboard).
+    fn update_nickname(&mut self, pressed: u32, dt: f32) {
+        let typed: Vec<char> = std::mem::take(&mut self.typed);
+        let Some(t) = &mut self.title else { return };
+        let (Some(nk), Some(a)) = (&mut t.kb, &mut t.options_link) else { return };
+        a.step(dt, 0);
+        if pressed & 0x10 != 0 {
+            t.kb = None;
+            t.options_link = None;
+            return;
+        }
+        nk.kb.step_warning(dt);
+        nk.kb.pad(pressed);
+        for c in typed {
+            nk.kb.typed(c);
+        }
+        if nk.kb.cancelled {
+            nk.kb.set_text("");
+            nk.kb.cancelled = false;
+        }
+        if !nk.kb.accepted {
+            return;
+        }
+        nk.kb.accepted = false;
+        let text = nk.kb.text.trim_matches(' ').to_string();
+        if !frontend::nickname_accepted(&text) {
+            return;
+        }
+        match &mut self.game.save {
+            Some(s) if s.nickname() != text => {
+                s.nickname = Some(text.clone());
+                log::info!("nickname: {text:?}");
+                if let Some(dir) = save::Save::dir() {
+                    if let Err(e) = s.store(&save::Save::file(&dir, &s.profile)) {
+                        log::warn!("nickname: {e:#}");
+                    }
+                }
+            }
+            Some(_) => {}
+            // Without a profile the options keep it for the session.
+            None => self.game.nickname = text,
+        }
+    }
+
     /// One MenuCareer update (events FUN_003491C0 → MenuSimple's): up / down move, left / right step the city
     /// (the garage's car step needs garage slots, S-01), triangle goes back to the main menu, cross on Continue
     /// (FUN_003496C8) starts the career session (the engine's loaded game); the garage, nickname and dealership
     /// screens are not ported.
     fn update_career(&mut self, pressed: u32, dt: f32) {
+        if self.title.as_ref().is_some_and(|t| t.kb.is_some() && t.options_link.is_some()) {
+            self.update_nickname(pressed, dt);
+            return;
+        }
         let Some(c) = self.title.as_mut().and_then(|t| t.career.as_mut()) else { return };
         if pressed & 0x1000 != 0 {
             c.screen.menu.up();
@@ -7704,6 +7832,7 @@ impl App {
                     self.title = None;
                     self.last = Instant::now();
                 }
+                Some(pause::Action::EnterNickname) => self.open_nickname(),
                 a => log::info!("career menu: {a:?} is not ported yet"),
             }
         }
@@ -7775,6 +7904,9 @@ impl App {
             self.args.last_man_out = a.race_type.is_some_and(|t| t.last_man_out);
             // FUN_0034C870 copies the set-up (its limit +0x2C) to the session.
             self.args.point_limit = Some(a.battle.limit);
+            // The race reload builds the game from the arguments: the profile chosen in the front end goes with it
+            // (its racer name is the nickname).
+            self.args.profile = self.game.save.as_ref().map(|s| s.profile.clone());
             self.args.traffic = a.traffic_option();
             self.args.opponents = a.opponent_option();
             let weather = if scene.contains("_rainy") { 2 } else { 0 };

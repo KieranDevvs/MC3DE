@@ -52,6 +52,11 @@ pub struct Save {
     pub percent: i32,
     #[serde(default)]
     pub city: u32,
+    /// The nickname (options +0x4F4, DAT_006E088C, at most 20 characters): a new save's is its name (FUN_0037EBC8 /
+    /// FUN_005771D0 copy the typed name to both); MenuNickname changes it. A save written before the field keeps the
+    /// profile name.
+    #[serde(default)]
+    pub nickname: Option<String>,
 }
 
 /// A profile found in the saves folder (the save game select's card entries, FUN_001AFC68).
@@ -64,7 +69,11 @@ pub struct Listed {
 
 impl Save {
     pub fn new(profile: &str) -> Save {
-        Save { version: VERSION, profile: profile.to_string(), garage: Vec::new(), current: 0, money: 0, career: Vec::new(), percent: 0, city: 0 }
+        Save { version: VERSION, profile: profile.to_string(), garage: Vec::new(), current: 0, money: 0, career: Vec::new(), percent: 0, city: 0, nickname: Some(profile.to_string()) }
+    }
+
+    pub fn nickname(&self) -> &str {
+        self.nickname.as_deref().unwrap_or(&self.profile)
     }
 
     /// The per-user saves folder: `saves` beside the settings file (`MC3_SAVES` overrides it).

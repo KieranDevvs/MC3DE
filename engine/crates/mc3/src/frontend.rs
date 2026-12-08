@@ -198,6 +198,13 @@ pub const LANGUAGE_OPTION_SCREEN: i32 = 6;
 
 /// MenuCheats (screen 0x32) on `bg_options`: `MenuOptionScreen` 5 (the activation FUN_0034A130).
 pub const CHEATS_OPTION_SCREEN: i32 = 5;
+/// MenuNickname's `MenuOptionScreen` (FUN_003572F8).
+pub const NICKNAME_OPTION_SCREEN: i32 = 5;
+
+/// Whether MenuNickname takes an accepted (trimmed) text as the nickname (FUN_00357628: its length is above 1).
+pub fn nickname_accepted(text: &str) -> bool {
+    text.chars().count() > 1
+}
 
 /// MenuCredits (screen 0x42) on `bg_options`: `MenuOptionScreen` 4 (the activation FUN_0034AE98).
 pub const CREDITS_OPTION_SCREEN: i32 = 4;
@@ -1141,6 +1148,13 @@ pub fn traffic_label(v: i32) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn nickname_needs_two_characters() {
+        assert!(!super::nickname_accepted(""));
+        assert!(!super::nickname_accepted("K"));
+        assert!(super::nickname_accepted("KD"));
+    }
+
     use super::*;
 
     #[test]
