@@ -1,0 +1,345 @@
+//! The held powerups (G-10; abilities.md "Powerup holder"): each vehicle's holder (vehicle +0x44, FUN_002DBF10's
+//! sibling block) fires its held type (FUN_002DB6A0 → FUN_002DB190), self-applied or as a homing shot that searches a
+//! box ahead (FUN_002F11F0 → FUN_002DB758) and hits the first car it holds for 0.25 s (FUN_002F1288 → FUN_002DBCF8 →
+//! FUN_002DB6E0); the applied effect runs `ActiveTime` seconds (FUN_002DAEC8) and ends (FUN_002DB3F8). The per-type
+//! objects are DAT_00618ADC +0x0C (FUN_003CDEA0), tuned from `powerup/weapons.mcpowerupmgr` (FUN_003CE178 →
+//! FUN_002F2BB8). The effects themselves are applied by the caller from [`Fx`].
+
+use glam::{Mat4, Vec3};
+use mc3_assets::tune::Tune;
+
+use crate::pickups::{BLOCKS, NONE};
+
+/// Type 4, Stealth: a car in it is never a shot's target and is immune to hits (FUN_002DB8F8, FUN_002DB6E0).
+pub const STEALTH: u32 = 4;
+/// Type 6, Shield: a hit on it is turned back (FUN_002DB6E0 → FUN_002F3B38, not ported).
+pub const SHIELD: u32 = 6;
+
+/// A powerup object's tuned fields (FUN_002F2BB8; defaults from the base FUN_002F1060 and the constructors).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PowerupTune {
+    /// +0x08 `ActiveTime` (10).
+    pub active_time: f32,
+    /// +0x04 `ActivateOnBump` (0).
+    pub activate_on_bump: bool,
+    /// +0x0C `Shootable` (0; the Ice, Reverse Steering, Disruptor, Quad Damage, Bouncy, Go and Stop constructors set 1).
+    pub shootable: bool,
+    /// +0x10 `ShootTime` (5): how long a shot seeks.
+    pub shoot_time: f32,
+    /// +0x14 `ShootRange` (20): how far ahead a shot finds a target.
+    pub shoot_range: f32,
+    /// +0x18: the search box's half size across and up (1, set by FUN_002F1060 and no key).
+    pub shoot_box: f32,
+    /// +0x1C `DrawIcon` (1).
+    pub draw_icon: bool,
+    /// +0x1D.. `SoundEffects`: `PlayerStart`, `PlayerFiring`, `PlayerEnd`, `TargetHit`, `TargetEnd` (32 bytes each).
+    pub sounds: [String; 5],
+}
+
+impl PowerupTune {
+    fn base(kind: usize) -> PowerupTune {
+        PowerupTune {
+            active_time: 10.0,
+            activate_on_bump: false,
+            shootable: matches!(kind, 1 | 2 | 5 | 7 | 8 | 9 | 10),
+            shoot_time: 5.0,
+            shoot_range: 20.0,
+            shoot_box: 1.0,
+            draw_icon: true,
+            sounds: Default::default(),
+        }
+    }
+
+    /// Block `name` of a `mcPowerUpMgr` tune over the constructor's defaults for `kind`.
+    pub fn from_tune(t: &Tune, kind: usize, name: &str) -> PowerupTune {
+        let d = Self::base(kind);
+        let key = |k: &str| format!("{name}.{k}");
+        let sound = |k: &str| {
+            t.get(&key(&format!("SoundEffects.{k}"))).and_then(|v| v.first()).map(|s| s.trim_matches('"').to_owned()).unwrap_or_default()
+        };
+        PowerupTune {
+            active_time: t.f32(&key("ActiveTime"), d.active_time),
+            activate_on_bump: t.bool(&key("ActivateOnBump"), d.activate_on_bump),
+            shootable: t.bool(&key("Shootable"), d.shootable),
+            shoot_time: t.f32(&key("ShootTime"), d.shoot_time),
+            shoot_range: t.f32(&key("ShootRange"), d.shoot_range),
+            shoot_box: d.shoot_box,
+            draw_icon: t.bool(&key("DrawIcon"), d.draw_icon),
+            sounds: ["PlayerStart", "PlayerFiring", "PlayerEnd", "TargetHit", "TargetEnd"].map(sound),
+        }
+    }
+
+    /// The 15 types' tunes from `weapons.mcpowerupmgr` (blocks 0x622F28); constructor defaults without it.
+    pub fn load_all(t: Option<&Tune>) -> Vec<PowerupTune> {
+        BLOCKS.iter().enumerate().map(|(k, b)| t.map_or_else(|| Self::base(k), |t| Self::from_tune(t, k, b))).collect()
+    }
+}
+
+/// Indices into [`PowerupTune::sounds`].
+pub const PLAYER_START: usize = 0;
+pub const PLAYER_FIRING: usize = 1;
+pub const PLAYER_END: usize = 2;
+pub const TARGET_HIT: usize = 3;
+pub const TARGET_END: usize = 4;
+
+/// A shot seeking a target (holder +0x78 the object, +0x7C seeking, +0x14 the time left, +0x30 backwards, +0x28 the
+/// target, +0x2C the time held on it).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shot {
+    pub kind: u32,
+    pub timer: f32,
+    pub backward: bool,
+    pub target: Option<usize>,
+    pub held: f32,
+}
+
+/// An applied effect (holder +0x80 the object, +0x10 the time left).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Active {
+    pub kind: u32,
+    pub timer: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Holder {
+    pub shot: Option<Shot>,
+    pub active: Option<Active>,
+}
+
+impl Holder {
+    /// FUN_002DB4A0: the applied type, [`NONE`] without one.
+    pub fn active_kind(&self) -> u32 {
+        self.active.map_or(NONE, |a| a.kind)
+    }
+}
+
+/// What the holders ask of the game.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Fx {
+    /// A sound on car `car`'s powerup voice (vehAudio +0x48 = voice 0 through FUN_002D1AE0, +0x4C = voice 1 through
+    /// FUN_002D1B50, which stops voice 0 first).
+    Sound { car: usize, voice: u8, name: String },
+    /// The type's vt+0x14 on car `car` (the effect starts).
+    Start { car: usize, kind: u32 },
+    /// The type's vt+0x18 on car `car` (the effect ends).
+    End { car: usize, kind: u32 },
+    /// A hit on a car in Shield: FUN_002F3B38 (not ported).
+    Deflect { car: usize, from: usize, kind: u32 },
+}
+
+fn sound(out: &mut Vec<Fx>, car: usize, voice: u8, name: &str) {
+    if !name.is_empty() {
+        out.push(Fx::Sound { car, voice, name: name.to_owned() });
+    }
+}
+
+/// FUN_002DB4C0: a held type, no shot and no effect, and the car in free driving (vt+0x34).
+pub fn can_fire(held: u32, h: &Holder, free: bool) -> bool {
+    held != NONE && h.shot.is_none() && h.active.is_none() && free
+}
+
+/// FUN_002DB6A0 → FUN_002DB190 (the controller's flag 0x10, `backward` its 0x20 = LOOKBACK): a type that is not
+/// `Shootable` applies to the car itself (FUN_002DB250 → FUN_002DB2D0, offline); a shootable one starts a seeking
+/// shot for `ShootTime` (vt+0x1C is FUN_005BE440 = 1 for every type). Either way `PlayerFiring` plays on voice 0
+/// and the holder is emptied.
+pub fn fire(car: usize, held: &mut u32, h: &mut Holder, backward: bool, free: bool, tunes: &[PowerupTune], out: &mut Vec<Fx>) -> bool {
+    if !can_fire(*held, h, free) {
+        return false;
+    }
+    let kind = *held;
+    if let Some(t) = tunes.get(kind as usize) {
+        if t.shootable {
+            h.shot = Some(Shot { kind, timer: t.shoot_time, backward, target: None, held: 0.0 });
+        } else {
+            apply(car, kind, h, tunes, out);
+        }
+        sound(out, car, 0, &t.sounds[PLAYER_FIRING]);
+    }
+    *held = NONE;
+    true
+}
+
+/// FUN_002DB2D0: the type's vt+0x14 (1 for every type), then the effect runs `ActiveTime` and `TargetHit` plays on
+/// voice 0.
+fn apply(car: usize, kind: u32, h: &mut Holder, tunes: &[PowerupTune], out: &mut Vec<Fx>) {
+    let Some(t) = tunes.get(kind as usize) else { return };
+    out.push(Fx::Start { car, kind });
+    h.active = Some(Active { kind, timer: t.active_time });
+    sound(out, car, 0, &t.sounds[TARGET_HIT]);
+}
+
+/// FUN_002DB350 for a seeking shot: `PlayerEnd` on voice 1 and the shot gone (vt+0x20 is empty for every type).
+fn end_shot(car: usize, h: &mut Holder, tunes: &[PowerupTune], out: &mut Vec<Fx>) {
+    if let Some(s) = h.shot.take() {
+        if let Some(t) = tunes.get(s.kind as usize) {
+            sound(out, car, 1, &t.sounds[PLAYER_END]);
+        }
+    }
+}
+
+/// FUN_002DB3F8: the type's vt+0x18, `TargetEnd` on voice 1, the effect gone.
+pub fn end_active(car: usize, h: &mut Holder, tunes: &[PowerupTune], out: &mut Vec<Fx>) {
+    if let Some(a) = h.active.take() {
+        out.push(Fx::End { car, kind: a.kind });
+        if let Some(t) = tunes.get(a.kind as usize) {
+            sound(out, car, 1, &t.sounds[TARGET_END]);
+        }
+    }
+}
+
+/// FUN_002DADE8 (the wreck recovery, a Last Man Out elimination): the effect ends (FUN_002DB3F8), the shot ends
+/// (FUN_002DB350), the holder is emptied.
+pub fn reset(car: usize, held: &mut u32, h: &mut Holder, tunes: &[PowerupTune], out: &mut Vec<Fx>) {
+    end_active(car, h, tunes, out);
+    end_shot(car, h, tunes, out);
+    *held = NONE;
+}
+
+/// FUN_002DB8F8: target `p` in the shooter's frame `m`; inside the box (|x|, |y| ≤ `size`) the distance ahead (−z),
+/// else 1e6; a target in Stealth is never in it.
+fn ahead(size: f32, m: &Mat4, p: Vec3, stealth: bool) -> f32 {
+    if stealth {
+        return 1e6;
+    }
+    let l = m.inverse().transform_point3(p);
+    if l.x.abs() <= size && l.y.abs() <= size { -l.z } else { 1e6 }
+}
+
+/// FUN_002DB758: the nearest other car ahead (behind for a backwards shot) closer than `range` (the players, then
+/// the AI racers).
+fn search(shooter: usize, s: &Shot, t: &PowerupTune, poses: &[Mat4], stealth: &[bool]) -> Option<usize> {
+    let mut best = t.shoot_range;
+    let mut found = None;
+    for (i, m) in poses.iter().enumerate() {
+        if i == shooter {
+            continue;
+        }
+        let mut d = ahead(t.shoot_box, &poses[shooter], m.w_axis.truncate(), stealth.get(i).copied().unwrap_or(false));
+        if s.backward {
+            d = -d;
+        }
+        if d < best && 0.0 < d {
+            best = d;
+            found = Some(i);
+        }
+    }
+    found
+}
+
+/// FUN_002DBCF8 → FUN_002DB6E0: the shooter's shot ends; a target in Shield deflects it, one in Stealth ignores it,
+/// any other loses its effect and takes the type.
+fn hit(shooter: usize, target: usize, kind: u32, holders: &mut [Holder], tunes: &[PowerupTune], out: &mut Vec<Fx>) {
+    end_shot(shooter, &mut holders[shooter], tunes, out);
+    let h = &mut holders[target];
+    match h.active_kind() {
+        SHIELD => out.push(Fx::Deflect { car: target, from: shooter, kind }),
+        STEALTH => {}
+        _ => {
+            end_active(target, h, tunes, out);
+            apply(target, kind, h, tunes, out);
+        }
+    }
+}
+
+/// FUN_002DAEC8 for every car in turn (`dt` the game step DAT_00618E20): a shot counts down and ends, or seeks
+/// (vt+0x24 = FUN_002F11F0: without a target it searches; with one, 0.25 s later it hits); an effect counts down,
+/// running its per-frame slot (vt+0x28, `Fx` not needed for the ported types), and ends at 0.
+pub fn update(dt: f32, holders: &mut [Holder], poses: &[Mat4], tunes: &[PowerupTune], out: &mut Vec<Fx>) {
+    for car in 0..holders.len().min(poses.len()) {
+        if let Some(mut s) = holders[car].shot {
+            s.timer -= dt;
+            holders[car].shot = Some(s);
+            if s.timer <= 0.0 {
+                end_shot(car, &mut holders[car], tunes, out);
+            } else if let Some(t) = tunes.get(s.kind as usize) {
+                match s.target {
+                    None => {
+                        let stealth: Vec<bool> = holders.iter().map(|h| h.active_kind() == STEALTH).collect();
+                        if let Some(target) = search(car, &s, t, poses, &stealth) {
+                            holders[car].shot = Some(Shot { target: Some(target), held: 0.0, ..s });
+                        }
+                    }
+                    Some(target) => {
+                        let held = s.held + dt;
+                        holders[car].shot = Some(Shot { held, ..s });
+                        if 0.25 < held {
+                            hit(car, target, s.kind, holders, tunes, out);
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(mut a) = holders[car].active {
+            a.timer -= dt;
+            holders[car].active = Some(a);
+            if a.timer <= 0.0 {
+                end_active(car, &mut holders[car], tunes, out);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tunes() -> Vec<PowerupTune> {
+        let t = Tune::parse(
+            "type: a\nmcPowerUpMgr {\n  Ice {\n    ActiveTime 5.0\n    Shootable 1\n    ShootTime 5.0\n    ShootRange 20.0\n    SoundEffects {\n      PlayerFiring Powerups:PWRUP_DEPLY_STRT\n      PlayerEnd Powerups:PWRUP_DEPLY_END\n      TargetHit Powerups:PWRUP_FREEZE\n      TargetEnd Powerups:PWRUP_END\n    }\n  }\n  Shield {\n    ActiveTime 5.0\n    Shootable 0\n    SoundEffects {\n      PlayerFiring Powerups:PWRUP_SHIELD\n      PlayerEnd Powerups:PWRUP_DEPLY_END\n      TargetHit \"\"\n    }\n  }\n}\n",
+        );
+        PowerupTune::load_all(Some(&t))
+    }
+
+    fn at(z: f32) -> Mat4 {
+        Mat4::from_translation(Vec3::new(0.0, 0.0, z))
+    }
+
+    #[test]
+    fn self_applied_type_runs_its_time() {
+        let t = tunes();
+        let (mut held, mut h, mut out) = (SHIELD, Holder::default(), Vec::new());
+        assert!(fire(0, &mut held, &mut h, false, true, &t, &mut out));
+        assert_eq!(held, NONE);
+        assert_eq!(out, vec![Fx::Start { car: 0, kind: SHIELD }, Fx::Sound { car: 0, voice: 0, name: "Powerups:PWRUP_SHIELD".into() }]);
+        assert!(!can_fire(1, &h, true));
+        out.clear();
+        let mut hs = [h];
+        update(4.9, &mut hs, &[at(0.0)], &t, &mut out);
+        assert!(out.is_empty());
+        update(0.2, &mut hs, &[at(0.0)], &t, &mut out);
+        assert_eq!(out[0], Fx::End { car: 0, kind: SHIELD });
+        assert!(hs[0].active.is_none());
+    }
+
+    #[test]
+    fn shot_finds_the_car_ahead_and_hits_after_a_quarter_second() {
+        let t = tunes();
+        let mut hs = [Holder::default(), Holder::default(), Holder::default()];
+        let mut held = 1;
+        let mut out = Vec::new();
+        assert!(fire(0, &mut held, &mut hs[0], false, true, &t, &mut out));
+        assert!(hs[0].shot.is_some());
+        // Car 1 15 m ahead (−z), car 2 30 m ahead (out of range), both on the line.
+        let poses = [at(0.0), at(-15.0), at(-30.0)];
+        out.clear();
+        update(0.1, &mut hs, &poses, &t, &mut out);
+        assert_eq!(hs[0].shot.unwrap().target, Some(1));
+        update(0.2, &mut hs, &poses, &t, &mut out);
+        assert!(out.is_empty());
+        update(0.1, &mut hs, &poses, &t, &mut out);
+        assert!(out.contains(&Fx::Start { car: 1, kind: 1 }));
+        assert!(hs[0].shot.is_none());
+        assert_eq!(hs[1].active_kind(), 1);
+    }
+
+    #[test]
+    fn stealth_and_the_box_keep_a_car_out() {
+        let t = tunes();
+        let s = Shot { kind: 1, timer: 5.0, backward: false, target: None, held: 0.0 };
+        let poses = [at(0.0), Mat4::from_translation(Vec3::new(1.5, 0.0, -10.0)), at(-10.0)];
+        assert_eq!(search(0, &s, &t[1], &poses, &[false, false, true]), None);
+        assert_eq!(search(0, &s, &t[1], &poses, &[false, false, false]), Some(2));
+        let back = Shot { backward: true, ..s };
+        assert_eq!(search(0, &back, &t[1], &poses, &[false; 3]), None);
+    }
+}

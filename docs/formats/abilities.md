@@ -178,7 +178,42 @@ flag, detonate, paint and tag races.
   glb's material). The port's view range is ±4 with one local player and ±2 otherwise (FUN_00258088's byte is 0 in
   every shipped city pack).
 
-Behaviour (gauge fill, strikes, time warp, powerup effects) is X-10.
+- **Powerup holder** (traced 2026-12-08, G-10; `mc3::powerups`). The per-type objects DAT_00618ADC +0x0C (FUN_003CDEA0;
+  vtables 0x627EC0 Nitro .. 0x627BC0 Decoy, base 0x627F00) carry +0 the type, +4 `ActivateOnBump`, +5 (1 for Nitro
+  only: FUN_002DB538's immediate use, never reached since type 0 returns first), +8 `ActiveTime` (10), +0x0C
+  `Shootable` (constructors: Ice, Reverse Steering, Disruptor, Quad, Bouncy, Go, Stop), +0x10 `ShootTime` (5), +0x14
+  `ShootRange` (20), +0x18 the search box 1.0 (no key), +0x1C `DrawIcon`, +0x1D.. the five `SoundEffects` names (32
+  bytes each: `PlayerStart`, `PlayerFiring`, `PlayerEnd`, `TargetHit`, `TargetEnd`), loaded from
+  `weapons.mcpowerupmgr` block 0x622F28[type] by FUN_003CE178 → FUN_002F2BB8. Slots: vt+0x14 start (1 for all), +0x18
+  end, +0x1C shot start (1), +0x20 shot end (empty), +0x24 seek FUN_002F11F0, +0x28 per frame, +0x2C..+0x34 draws.
+  - Fire: the controller's FUN_0050E578 sets flag 0x10 on an IN_ZONE press when FUN_002DB4C0 holds (a held type, no
+    shot +0x78, no effect +0x80, car vt+0x34 free); FUN_0050CE60 calls FUN_002DB6A0(holder, flag 0x20 = LOOKBACK) →
+    FUN_002DB190: not shootable → FUN_002DB250 → FUN_002DB2D0 (offline): vt+0x14, effect +0x80 for `ActiveTime`
+    (+0x10), `TargetHit` on the vehicle's voice +0x48 (FUN_002D1BE8); shootable → vt+0x1C, shot +0x78 with +0x7C = 1,
+    +0x14 = `ShootTime`, +0x30 backwards; then `PlayerFiring` on voice +0x48 (FUN_002D1AE0) and +0x3C = 0x10.
+  - Update FUN_002DAEC8 (the vehicle update at 0x2C3734): a shot counts down and ends (FUN_002DB350: `PlayerEnd` on
+    voice +0x4C through FUN_002D1B50, which stops +0x48 unless its +0x6C byte is 1); while seeking vt+0x24 FUN_002F11F0
+    searches without a target (FUN_002DB758: the players, then the AI racers, other than the shooter, through
+    FUN_002DB8F8: a target not in Stealth whose position in the shooter's frame has |x|, |y| ≤ +0x18 gives −z, sign
+    flipped for a backwards shot; the smallest in (0, ShootRange)), and with one, after 0.25 s, hits (FUN_002F1288 →
+    FUN_002DBCF8: the shot ends; FUN_002DB6E0 on the target: Shield → FUN_002F3B38, Stealth → nothing, else its effect
+    ends and FUN_002DB2D0 applies the type). An effect counts down with vt+0x28 each frame and ends at 0 (FUN_002DB3F8:
+    vt+0x18, `TargetEnd` on +0x4C). The rest (+0x34, +0x4C, +0x60, +0x74) are timers of the draws.
+  - Reset FUN_002DADE8: the effect and the shot end, then every field is cleared.
+  - Effects: Nitro +0x10 FUN_002F2DC8 adds a charge (unused, see +5); Ice FUN_002F2E58 / 2E70 override flags car
+    +0x16C = 0x80 / 0 (the wheels' grip / 10, vehicle-physics.md "Grip scale"); Reverse Steering 0x40 (steer negated);
+    Stop 2 (full brake); Go FUN_002F5C90: 9 and the nitro fired with the unlimited flag; Shield FUN_002F5A68 / 5AB0 the
+    damage object's mode 2 (× 0) and +400 = 1 (per frame FUN_002F3E80, draw FUN_002F4788, deflection FUN_002F3B38);
+    Quad mode 0x10 (× 16); Stealth FUN_002F3860 / 38C0 the ghost (race.md, Last Man Out) with +0x281 flickering
+    while less than 1 s is left (FUN_002F37B0, rand < time left); Disruptor FUN_002F3950 / 3988 the player's
+    FUN_00514528 object +0x80 = 1 / 0; Bouncy FUN_002F5BD0 / 5C18 vehicle +0x50 → +0x54 / +0x58 → +0x5C = 0.01 (the
+    old values kept); Swap Position FUN_002F34C0 (at the end) swaps the rigid body states with DAT_0070E584's racer;
+    Pulse FUN_002F5DF8 a force sphere (FUN_002BF9F0) and an explosion (FUN_001C2430(0.4, 4)), moved each frame;
+    Decoy nothing. Ported: the holder, the sounds, Ice, Reverse Steering, Stop, Go, Shield's and Quad's damage modes,
+    Stealth's ghost. Not ported: Swap Position, Disruptor, Bouncy, Pulse, the Shield's deflection and draws, Stealth's
+    +0x281, the shot and effect draws, `ActivateOnBump` (FUN_002DBAC0 from the contact handler 0x2D3D7C), the AI's use.
+
+Behaviour (gauge fill, strikes, time warp) is X-10.
 
 ## Run-time object (car +0x180; X-10)
 

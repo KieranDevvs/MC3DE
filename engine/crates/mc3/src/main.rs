@@ -96,6 +96,7 @@ mod sound;
 mod particlefog;
 mod particles;
 mod pickups;
+mod powerups;
 mod propglow;
 mod props;
 mod reflectors;
@@ -1205,6 +1206,16 @@ struct Game {
     /// first, then the opponents).
     pickups: Option<pickups::Pickups>,
     held: Vec<u32>,
+    /// Each racer's powerup holder state (vehicle +0x44: the shot and the applied effect; `powerups`), and the types'
+    /// tunes (`weapons.mcpowerupmgr`).
+    holders: Vec<powerups::Holder>,
+    powerup_tunes: Vec<powerups::PowerupTune>,
+    /// The collision groups a car in Stealth had (FUN_002F3860 keeps them in holder +0x20 / +0x24).
+    stealth_groups: Vec<Option<rapier3d::prelude::InteractionGroups>>,
+    /// Powerup voice sounds for the audio side: (racer, voice, `bank:name`, position).
+    powerup_car_sounds: Vec<(usize, u8, String, Vec3)>,
+    /// Holder requests raised where the game's fields are borrowed (the elimination), run by the next `powerup_step`.
+    pending_powerup_fx: Vec<powerups::Fx>,
     /// A frenzy race's state (type 18, `frenzy`).
     /// The career's name tables, unlocker and profile (a fresh one: the port keeps no career save yet).
     career: Option<(career::Tables, career::Unlocker, career::Profile)>,
@@ -1659,6 +1670,11 @@ impl Game {
             trigger_prev: Vec::new(),
             pickups: None,
             held: Vec::new(),
+            holders: Vec::new(),
+            powerup_tunes: Vec::new(),
+            stealth_groups: Vec::new(),
+            powerup_car_sounds: Vec::new(),
+            pending_powerup_fx: Vec::new(),
             career: None,
             save: save.clone(),
             stats: match (&args.stats_record, &save) {
@@ -2626,6 +2642,8 @@ impl Game {
                     log::info!("pickups: {} records (power-ups {})", pk.list.len(), if on { "on" } else { "off" });
                     game.pickups = Some(pk);
                     game.held = vec![pickups::NONE; 1 + game.opponents.len()];
+                    game.holders = vec![powerups::Holder::default(); 1 + game.opponents.len()];
+                    game.stealth_groups = vec![None; 1 + game.opponents.len()];
                     game.load_pickup_art();
                 }
             }
@@ -2880,6 +2898,114 @@ impl Game {
         }
     }
 
+    /// FUN_002DADE8 on racer `i`'s holder: its effect and shot end, the held type is dropped.
+    fn reset_holder(&mut self, i: usize) {
+        let mut fx = Vec::new();
+        if let (Some(held), Some(h)) = (self.held.get_mut(i), self.holders.get_mut(i)) {
+            powerups::reset(i, held, h, &self.powerup_tunes, &mut fx);
+        }
+        self.powerup_fx(fx);
+    }
+
+    /// The holders once a frame (game step `dt`): the player's IN_ZONE press fires the held type when it can (the
+    /// controller's FUN_0050E578 sets flag 0x10, FUN_0050CE60 → FUN_002DB6A0 with LOOKBACK as the backwards flag),
+    /// then every racer's holder update FUN_002DAEC8 (the vehicle update FUN_002C35F8 at 0x2C3734). The AI's use is
+    /// not ported.
+    fn powerup_step(&mut self, controls: &Controls, dt: f32) {
+        if self.holders.is_empty() || self.world.is_none() {
+            return;
+        }
+        let mut fx = std::mem::take(&mut self.pending_powerup_fx);
+        if controls.in_zone {
+            let free = self.car.as_ref().is_some_and(|c| c.start_line.is_none() && c.finish_steer.is_none() && c.wreck.is_none());
+            if let (Some(held), Some(h)) = (self.held.get_mut(0), self.holders.get_mut(0)) {
+                let kind = *held;
+                if powerups::fire(0, held, h, controls.lookback, free, &self.powerup_tunes, &mut fx) {
+                    log::info!("powerup: the player fires type {kind}{}", if controls.lookback { " backwards" } else { "" });
+                }
+            }
+        }
+        let world = self.world.as_ref().unwrap();
+        let poses: Vec<glam::Mat4> = self.car.iter().map(|c| c.pose(world)).chain(self.opponents.iter().map(|o| o.car.pose(world))).collect();
+        powerups::update(dt, &mut self.holders, &poses, &self.powerup_tunes, &mut fx);
+        self.powerup_fx(fx);
+    }
+
+    /// The holders' requests: the sounds on the racers' powerup voices and the types' effects (vt+0x14 / vt+0x18).
+    fn powerup_fx(&mut self, fx: Vec<powerups::Fx>) {
+        use powerups::Fx;
+        for f in fx {
+            match f {
+                Fx::Sound { car, voice, name } => {
+                    let at = self.world.as_ref().and_then(|w| self.racer_car_ref(car).map(|c| c.pose(w).w_axis.truncate()));
+                    if let Some(at) = at {
+                        self.powerup_car_sounds.push((car, voice, name, at));
+                    }
+                }
+                Fx::Start { car, kind } => {
+                    log::info!("powerup: type {kind} starts on racer {car}");
+                    self.powerup_effect(car, kind, true);
+                }
+                Fx::End { car, kind } => {
+                    log::info!("powerup: type {kind} ends on racer {car}");
+                    self.powerup_effect(car, kind, false);
+                }
+                Fx::Deflect { car, from, kind } => log::info!("powerup: racer {car}'s Shield meets racer {from}'s type {kind} (FUN_002F3B38 not ported)"),
+            }
+        }
+    }
+
+    fn racer_car_ref(&self, i: usize) -> Option<&vehicle::Car> {
+        if i == 0 { self.car.as_ref() } else { self.opponents.get(i - 1).map(|o| &o.car) }
+    }
+
+    /// A type's vt+0x14 (`on`) / vt+0x18 on racer `i`'s car: Ice (FUN_002F2E58: override flags +0x16C = 0x80, the
+    /// wheels' grip / 10), Reverse Steering (0x40, the steer negated), Stop (2, full brake), Go (FUN_002F5C90: 9 and
+    /// the unlimited nitro fired), each cleared to 0 at the end; Shield (FUN_002F5A68: the damage object's mode 2, no
+    /// damage) and Quad Damage (mode 0x10, the impacts × 16); Stealth (FUN_002F3860: the car a ghost, groups 0x800,
+    /// the old ones restored by FUN_002F38C0); Decoy does nothing. Swap Position, Disruptor, Bouncy and Pulse are not
+    /// ported (G-10).
+    fn powerup_effect(&mut self, i: usize, kind: u32, on: bool) {
+        let Some(world) = self.world.as_mut() else { return };
+        let car = if i == 0 { self.car.as_mut() } else { self.opponents.get_mut(i - 1).map(|o| &mut o.car) };
+        let Some(car) = car else { return };
+        match kind {
+            1 => car.input_override = if on { 0x80 } else { 0 },
+            2 => car.input_override = if on { 0x40 } else { 0 },
+            10 => car.input_override = if on { 2 } else { 0 },
+            9 => {
+                if on {
+                    car.force_nitro(world);
+                } else {
+                    car.input_override = 0;
+                }
+            }
+            6 | 7 => {
+                if let Some(h) = car.health.as_mut() {
+                    h.set_mode(if kind == 6 { 2 } else { 0x10 }, on);
+                }
+            }
+            4 => {
+                let chassis = car.chassis;
+                if on {
+                    let old = world.physics.bodies.get(chassis).and_then(|b| b.colliders().first().copied()).and_then(|c| world.physics.colliders.get(c)).map(|c| c.collision_groups());
+                    if let Some(slot) = self.stealth_groups.get_mut(i) {
+                        *slot = old;
+                    }
+                    props::set_groups(world, chassis, vehicle::ghost_groups());
+                    car.ghost = true;
+                } else {
+                    if let Some(g) = self.stealth_groups.get_mut(i).and_then(Option::take) {
+                        props::set_groups(world, chassis, g);
+                    }
+                    car.ghost = false;
+                }
+            }
+            12 => {}
+            _ => log::info!("powerup: type {kind}'s effect is not ported (G-10)"),
+        }
+    }
+
     /// FUN_00553618 (the level load): per type the draw tune `tune/powerup/powerup_<name>.mcpowerup` (defaults when
     /// absent) and the icon `hud_pu_<icon>`, the textures `hud_pu_bkgrnd_glow` / `hud_pu_bubble` and the model
     /// `hud_powerup`.
@@ -2888,16 +3014,8 @@ impl Game {
         let png = tune.parent().and_then(|a| a.parent()).map(|o| o.join("png").join("texture")).unwrap_or_default();
         // FUN_003CE178 → FUN_002F2BB8 per object: `SoundEffects.PlayerStart` into +0x1D (an empty "" plays nothing).
         let mgr = Tune::load(tune.join("powerup").join("weapons.mcpowerupmgr")).map_err(|e| log::warn!("powerups: {e:#}")).ok();
-        self.pickup_start_sounds = pickups::BLOCKS
-            .iter()
-            .map(|b| {
-                mgr.as_ref()
-                    .and_then(|t| t.get(&format!("{b}.SoundEffects.PlayerStart")))
-                    .and_then(|v| v.first())
-                    .map(|v| v.trim_matches('"').to_owned())
-                    .unwrap_or_default()
-            })
-            .collect();
+        self.powerup_tunes = powerups::PowerupTune::load_all(mgr.as_ref());
+        self.pickup_start_sounds = self.powerup_tunes.iter().map(|t| t.sounds[powerups::PLAYER_START].clone()).collect();
         self.pickup_tunes = mc3_assets::race::POWERUP_NAMES
             .iter()
             .map(|n| Tune::load(tune.join("powerup").join(format!("powerup_{}.mcpowerup", n.to_lowercase()))).map(|t| pickups::DrawTune::from_tune(&t)).unwrap_or_default())
@@ -4537,8 +4655,20 @@ impl Game {
                     }
                     // FUN_003F8E98: the holder reset FUN_002DADE8 (car +0x44 set: every racer's) empties the held
                     // powerup, then the car becomes a ghost (FUN_002F3860, groups 0x800, +0x139 = 0); one racer fewer in.
-                    if let Some(h) = self.held.get_mut(id.map_or(0, |k| k + 1)) {
-                        *h = pickups::NONE;
+                    let k = id.map_or(0, |k| k + 1);
+                    if let (Some(held), Some(h)) = (self.held.get_mut(k), self.holders.get_mut(k)) {
+                        let mut fx = Vec::new();
+                        powerups::reset(k, held, h, &self.powerup_tunes, &mut fx);
+                        // A Stealth ending here leaves the car a ghost: FUN_002F3860 follows at once.
+                        for f in fx {
+                            if let powerups::Fx::End { kind: powerups::STEALTH, .. } = f {
+                                if let Some(g) = self.stealth_groups.get_mut(k) {
+                                    *g = None;
+                                }
+                            } else {
+                                self.pending_powerup_fx.push(f);
+                            }
+                        }
                     }
                     props::set_groups(world, chassis, vehicle::ghost_groups());
                     match id {
@@ -4844,6 +4974,7 @@ impl Game {
         // (GU-79); the forces they leave are taken by the next frame's steps, and the time scale by its step.
         // DAT_00614434 is recomputed each frame from the warpers (FUN_00511FC0); the step above used last frame's.
         self.time_scale = 1.0;
+        self.powerup_step(&controls, dt);
         // The special ability (FUN_00510500 once a frame; IN_ZONE toggles it, 0x513C30, only with one local player:
         // 0x513BE8 skips the press when DAT_00619B10 +0x50 ≠ 1, so no player activates one in split-screen).
         let one_player = self.local_controls.is_empty();
@@ -4947,22 +5078,22 @@ impl Game {
         // The wreck's delay and recovery: the vehicle manager's owner loop after the vibration list (FUN_0059BE80's last
         // loop over list +4 → owner +0x1C vt+0x10 FUN_002C35F8 → damage vt+0x10 FUN_002D4E40; GU-79); the local
         // players' too (M-01).
+        let mut recovered = Vec::new();
         if let Some(world) = &mut self.world {
             // The recovery's owner +0x44 → FUN_002DADE8 empties the powerup holder (+0x3C = 0x10).
             for (i, o) in self.opponents.iter_mut().enumerate().filter(|(_, o)| o.local.is_some()) {
                 if o.car.update_wreck(world, real_dt) {
-                    if let Some(h) = self.held.get_mut(i + 1) {
-                        *h = pickups::NONE;
-                    }
+                    recovered.push(i + 1);
                 }
             }
+        }
+        for i in recovered {
+            self.reset_holder(i);
         }
         if let (Some(world), Some(car)) = (&mut self.world, &mut self.car)
             && car.update_wreck(world, real_dt)
         {
-            if let Some(h) = self.held.first_mut() {
-                *h = pickups::NONE;
-            }
+            self.reset_holder(0);
             // For the player (+0x5E clear): the look-back warper (player +0x284) re-initialised (FUN_0051C150) and the
             // ability component (+0xEC) reset (FUN_00510200).
             if let Some((w, _)) = &mut self.lookback_warp {
@@ -9350,6 +9481,9 @@ impl App {
             }
             for name in std::mem::take(&mut self.game.powerup_sound_events) {
                 sound.play_powerup(&name);
+            }
+            for (car, voice, name, at) in std::mem::take(&mut self.game.powerup_car_sounds) {
+                sound.play_car_powerup(car, voice, &name, at, &listeners);
             }
             for (id, arg) in std::mem::take(&mut self.game.speech_events) {
                 sound.speech_event(id, arg);

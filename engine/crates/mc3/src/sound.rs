@@ -1414,6 +1414,8 @@ pub struct GameAudio {
     hud_sounds: HashMap<String, ToneSet>,
     /// The other local players' HUD splash voices, by (player, `bank:name`).
     splash_voices: HashMap<(usize, String), ToneSet>,
+    /// The racers' powerup voices by (racer, voice): the name loaded and its set.
+    powerup_voices: HashMap<(usize, u8), (String, ToneSet)>,
     /// The front-end voice's sound (`front_end`).
     front_end: Option<ToneSet>,
     /// The slipstream bar's last value (+0x64), for its meter sound.
@@ -2023,7 +2025,7 @@ impl GameAudio {
             })
             .collect();
         let car = CarAudio::load(&mut banks, root, car, false, levels);
-        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], fe_bank: false, garage_bank: false, pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, traffic_voices: HashMap::new(), traffic_volume, traffic_impacts: HashMap::new(), default_volume }
+        GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), powerup_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], fe_bank: false, garage_bank: false, pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, traffic_voices: HashMap::new(), traffic_volume, traffic_impacts: HashMap::new(), default_volume }
     }
 
     /// A prop sound: the type's record voice moved to the prop (FUN_0044BD40), put in group 5 `Impacts`
@@ -2319,6 +2321,34 @@ impl GameAudio {
             set.stop(&self.audio);
             set.drive(&self.audio, 1.0, 1.0, 1.0);
         }
+    }
+
+    /// A racer's powerup voice (vehAudio +0x48 = 0, +0x4C = 1; plain voices at the car, 5 / 40 m, in the sound
+    /// manager's +0x40 group, 12 `Powerups`, set up at the end of FUN_002CFB40): FUN_002D1AE0 moves voice 0 to the car
+    /// and plays `name` on it; FUN_002D1B50 stops voice 0 first (unless its +0x6C byte is 1, GU-102), then plays on
+    /// voice 1. The gain is taken from the nearest listener when played.
+    pub fn play_car_powerup(&mut self, car: usize, voice: u8, name: &str, at: glam::Vec3, listeners: &[(glam::Vec3, glam::Vec3, glam::Vec3)]) {
+        if voice == 1 {
+            if let Some((_, set)) = self.powerup_voices.get_mut(&(car, 0)) {
+                set.stop(&self.audio);
+            }
+        }
+        if self.powerup_voices.get(&(car, voice)).is_none_or(|(n, _)| n != name) {
+            let bank = name.split(':').next().unwrap_or("Powerups").to_owned();
+            let mut set = self.banks.tones(name, &bank);
+            set.mix = 12;
+            if let Some((_, old)) = self.powerup_voices.insert((car, voice), (name.to_owned(), set)) {
+                let mut old = old;
+                old.stop(&self.audio);
+            }
+        }
+        let (distance, pan) = if listeners.is_empty() { (f32::INFINITY, 0.0) } else { nearest_listener(listeners, at) };
+        let gain = engine_sound::attenuation(distance, 5.0, 40.0);
+        let set = &mut self.powerup_voices.get_mut(&(car, voice)).unwrap().1;
+        set.stop(&self.audio);
+        PLAY_PAN.with(|c| c.set(play_pan_degrees(pan)));
+        set.drive(&self.audio, 1.0, gain, 1.0);
+        PLAY_PAN.with(|c| c.set(0));
     }
 
     /// A splash sound of local player `player`'s HUD (FUN_00297090: the splash's own sound object, FUN_00449AF8 built
