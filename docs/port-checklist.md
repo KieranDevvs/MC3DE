@@ -2497,14 +2497,16 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (event 5, state 10 with +0x26, then FUN_003DDBB8(5) and MenuCareer; live). Open: state 9's enter (the outro
       FUN_003DF7B0 and the front end's screen 4 when FUN_0035E4C0 holds, race state +0x32), which `follow` passes
       through on its way to 10 (state 8 always goes on to 9: race state +0x30 has no non-zero writer); the
-      confirm's FUN_00357F08 event 3, the score object (root +0x1C), `teardown` after
+      confirm's FUN_00357F08 event 3, `teardown` after
       races (the pause's Look For Other Races, event 4, and Go to Garage, event 6, are ported), the
       session's cops / starter / nitro / autocross
       fields (the career race's checkpoint preset is ported, opponent-ai.md "In career"; its dynamic scale is
       GU-95; the career loading screen is ported, frontend.md "Loading screens"), races picked while
       cruising (`race_picked`), the city menu (1) and garage (7) states (U-03 / C-01); the save is written back at
       the race-end save point with the career's changed flag (pc-save.md, `a_won_career_survives_the_save`); the
-      race-end statistics FUN_003DDC70 and the trip meter are ported in every mode, race.md "Race-end statistics")
+      race-end statistics FUN_003DDC70 and the trip meter are ported in every mode, race.md "Race-end statistics"; the
+      score object root +0x1C is the race's mediator, whose vt+0x38 by the result goes to `RetryScore`,
+      opponent-ai.md "The score")
 - [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (the logos'
       placement, spin, activation and collection are traced: race.md "R* logos"; they need the career mode and profile)
 - [ ] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks (from AI-03: the difficulty

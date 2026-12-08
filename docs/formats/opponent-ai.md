@@ -494,6 +494,16 @@ Traced 2026-12-07; ported (`mc3::difficulty`, `mc3_assets::rubberbanding`).
   max(`TargetRetryScore` × +0x30, +0x38), t = clamp((`RetryScore` − lo) / (`TargetRetryScore` × +0x34), 0, 1);
   `MinThrottle` ← × (1 + (+0x24 − 1)·t), `BehindMaxThrottle` with +0x28, `ThrottleLimit` with +0x2C. Ported
   (`difficulty::career_preset`).
+- **The score** (traced 2026-12-08): the mediator is also the career's score object: the set-up (offline, career)
+  stores it at the root's +0x1C (FUN_004C01F8). The career's first event after a race (FUN_004BFD60: root state 4,
+  the last event −1) sets its +0x0C to the result (FUN_004CA9B8) and FUN_004C24D8 adds its vt+0x38 to the race's
+  `RetryScore`. vt+0x38: the base FUN_004CA940 (the bare object and autocross) 1 → 1, 3 → 0.8, else 0; hookmen
+  FUN_005C7AA0 = DAT_0066C9A8 = 0; checkpoint FUN_003F6DE0: a place factor f = 0.6 / 0.8 / 0.9 for the player's place
+  (racer +0x10) 1 / 2 / 3 unless it equals the racer count (DAT_0070E584 +0x28), else 1; e 1 → f (× DAT_0066C9AC =
+  1); e 0 → with +0x48 (`MinDistanceAheadForNoPenalty`, 250) > 0, 0.6 · (1 − clamp(n / +0x48, 0, 1)), n the smallest
+  |path +0x1C| over the AI racers (FUN_003F6FD8, from 1e8; FLT_MAX once no player races, so a finished win scores
+  0); e 3 → f · clamp((race clock + 5) / 25, 0, 1) · 0.9 when the clock (race state +0x0C) is ≥ 0, else 0; others 0.
+  Ported (`difficulty::Mediator::score`, `App::race_score`).
 - **The lookup** FUN_004CFE50(table session +0x18, key, flow): the flow's records (+0x0C + flow × 0x0C, 0x6C bytes,
   sorted by their u8 career order); none → nothing applied. The lower bound b (first record whose key is not below
   the key, comparator FUN_004D09B0) past the end gives the last record, at the start the first; otherwise each of the

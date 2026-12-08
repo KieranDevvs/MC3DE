@@ -970,7 +970,8 @@ FUN_0033B580's questions for these choices: 0x14 `StartCruise_Warn` before race 
 Ported (`App::race_result`, `career_leave_race`): the state-6 report with the player's won flag
 (`Game::player_won`, set at the finish from the won test) in every mode, the career Restart, and the pause's Look
 For Other Races (event 4) and Go to Garage (event 6) behind their questions. Live: Look For Other Races in
-CareerStart's race gives the race again (the task asks for it). The score object, the Change Vehicle return and the
+CareerStart's race gives the race again (the task asks for it). The score passed with the result is the race's
+mediator's (opponent-ai.md "The score"). The Change Vehicle return and the
 non-career branches are open (G-04).
 
 ### Race-over states 8..11 (FUN_003ECB40, traced 2026-12-08)

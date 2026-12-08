@@ -1222,6 +1222,8 @@ struct Game {
     to_menus: bool,
     /// Race state +0x38: state 11 ran the career's update and leave (here also: the menus exit ran).
     race_left: bool,
+    /// The checkpoint mediator's tune (`checkpoint.mediator`).
+    mediator_tune: difficulty::MediatorTune,
     /// Race +0x0D: the race's result was reported (FUN_003DDBB8: the career's event and the statistics).
     race_reported: bool,
     /// The player's trip meter (car +0x2C, `racestats::Trip`): a new player's car starts one (FUN_0050C910).
@@ -1632,6 +1634,7 @@ impl Game {
             race_over_music: false,
             career_session: false,
             race_reported: false,
+            mediator_tune: difficulty::MediatorTune::default(),
             to_menus: false,
             race_left: false,
             trip: racestats::Trip::default(),
@@ -2302,6 +2305,8 @@ impl Game {
                 // AiCORange; the port's player car is the stock config, upgrade 0) and write it over every AI racer's
                 // rubber band and the race's lead tables.
                 let race_kind = race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0);
+                // The checkpoint mediator's tune (vt+0x28 at the set-up; its +0x48 scores a career win).
+                game.mediator_tune = mc3_assets::overlay::read_to_string(tune_root.join("progress").join("checkpoint.mediator")).map(|t| difficulty::MediatorTune::parse(&t)).unwrap_or_default();
                 let preset = mc3_assets::overlay::read_to_string(tune_root.join("progress").join("definitions.rubberbanding")).ok().and_then(|t| {
                     let table = mc3_assets::rubberbanding::RubberBanding::parse(&t);
                     let ranges = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| difficulty::vehicle_co_ranges(&t)).unwrap_or_default();
@@ -2424,7 +2429,7 @@ impl Game {
                                         h.rearm(&mut r);
                                     }
                                     h
-                                }, recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: o.rams_player, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: None, trip: None, won: false });
+                                }, recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: o.rams_player, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: None, trip: None, won: false, lead: f32::MAX });
                             }
                             Err(e) => log::warn!("opponent {vp}: {e:#}"),
                         },
@@ -2465,7 +2470,7 @@ impl Game {
                 // The player's car and carcfg: the player's effect.
                 let mut c = c;
                 c.hill_cam = Some(game.hill_cam);
-                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false });
+                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX });
             }
             game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
             game.local_cam_index = vec![game.cam_index; game.local_chase.len()];
@@ -3959,6 +3964,7 @@ impl Game {
                 // Path +0x20: d plus the race's behind offset (+0x764) when the player's place is ahead of the racer's,
                 // else minus its ahead offset (+0x744), at n = clamp(|place difference|, 1, 8).
                 let lead = player_remaining.map_or(f32::MAX, |p| p - mine);
+                o.lead = lead;
                 // FUN_003FB4B0 (after the rubber band): the penalty when outside the player's traffic bubble (view
                 // circle 2, around the point 1.5 s of travel ahead of the player's car).
                 o.traffic_penalty = match o.car.sim.as_ref() {
@@ -7466,6 +7472,17 @@ impl App {
         }
     }
 
+    /// The career's score object (root +0x1C): the race's mediator (`difficulty::Mediator`) with the player's place,
+    /// the racer count (the player and every opponent record), the smallest |lead| over the AI racers and the race
+    /// clock. None without a race (the root's +0x1C stays unset).
+    fn race_score(&self, e: i32) -> Option<f32> {
+        let (p, clock) = self.game.race.as_ref()?;
+        let place = self.game.places.first().copied().unwrap_or(1);
+        let racers = 1 + self.game.opponents.len() as i32;
+        let nearest = self.game.opponents.iter().filter(|o| o.local.is_none()).map(|o| o.lead.abs()).fold(1e8_f32, f32::min);
+        Some(difficulty::Mediator::of(p.race_type).score(e, &self.game.mediator_tune, place, racers, nearest, clock.time))
+    }
+
     /// App state 0x16: the front end over the frozen race, the audio started afresh, at the main menu.
     fn front_end(&mut self) {
         self.input.set_motors([0, 0]);
@@ -9730,9 +9747,10 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         let first = !self.game.race_reported;
         log::info!("race result {e}");
         if self.game.career_session && self.career.is_some() {
+            let score = self.race_score(e);
             self.career_call(|c| {
                 if first || 1 < e {
-                    c.event(e, None);
+                    c.event(e, score);
                 }
             });
         }
@@ -10914,6 +10932,8 @@ struct OpponentCar {
     local: Option<usize>,
     /// A local player's trip meter (car +0x2C; the AI's cars have none).
     trip: Option<racestats::Trip>,
+    /// Path +0x1C: the lead d as FUN_003DC158 last wrote it (an AI racer's; FLT_MAX with no player racing).
+    lead: f32,
     /// A local player's racer +0x5D (won) as its finish left it (as `Game::player_won`).
     won: bool,
 }

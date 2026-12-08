@@ -97,11 +97,13 @@ pub struct MediatorTune {
     pub fade_start: f32,
     pub fade_duration: f32,
     pub fade_lower_cap: f32,
+    /// +0x48 `MinDistanceAheadForNoPenalty` (the checkpoint class's, FUN_003F7058; 250 from its constructor).
+    pub min_distance_ahead: f32,
 }
 
 impl Default for MediatorTune {
     fn default() -> MediatorTune {
-        MediatorTune { lowest_ahead: 0.9, lowest_behind: 0.85, lowest_max_throttle: 0.95, fade_start: 2.0, fade_duration: 2.0, fade_lower_cap: 3.0 }
+        MediatorTune { lowest_ahead: 0.9, lowest_behind: 0.85, lowest_max_throttle: 0.95, fade_start: 2.0, fade_duration: 2.0, fade_lower_cap: 3.0, min_distance_ahead: 250.0 }
     }
 }
 
@@ -118,10 +120,74 @@ impl MediatorTune {
                 "FailSafeFadeInStart" => m.fade_start = v,
                 "FailSafeFadeInDuration" => m.fade_duration = v,
                 "FailSafeFadeInStartLowerCap" => m.fade_lower_cap = v,
+                "MinDistanceAheadForNoPenalty" => m.min_distance_ahead = v,
                 _ => {}
             }
         }
         m
+    }
+}
+
+/// The race's mediator class (race vt+0xF8, opponent-ai.md "The mediator"), which is also the career's score object
+/// (root +0x1C, FUN_004C01F8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mediator {
+    /// FUN_003D3640: the bare tune object (vtable 0x6340B0).
+    Default,
+    /// find_hook (type 1): `hookmen` (vtable 0x630948).
+    Hookmen,
+    /// The checkpoint classes (types 4..9, 16, 17, 18, 22): `checkpoint` (vtable 0x630900).
+    Checkpoint,
+    /// autocross (type 21): `autocross` (vtable 0x6308B8).
+    Autocross,
+}
+
+impl Mediator {
+    pub fn of(race_type: usize) -> Mediator {
+        match race_type {
+            1 => Mediator::Hookmen,
+            4..=9 | 16..=18 | 22 => Mediator::Checkpoint,
+            21 => Mediator::Autocross,
+            _ => Mediator::Default,
+        }
+    }
+
+    /// The score object's vt+0x38 after the career's first event after a race set its +0x0C to the result `e`
+    /// (FUN_004BFD60 → FUN_004CA9B8; FUN_004C24D8 adds it to the race's `RetryScore`).
+    /// - The base FUN_004CA940 (also autocross): 1 → 1, 3 → 0.8, else 0.
+    /// - Hookmen FUN_005C7AA0: DAT_0066C9A8 = 0.
+    /// - Checkpoint FUN_003F6DE0: the place factor f = 0.6 / 0.8 / 0.9 for the player's place (racer +0x10) 1 / 2 / 3
+    ///   unless it equals the racer count (DAT_0070E584 +0x28), else 1. e 1 → f (× DAT_0066C9AC = 1); e 0 with
+    ///   +0x48 > 0 → 0.6 · (1 − clamp(the smallest |path +0x1C| over the AI racers (FUN_003F6FD8, from 1e8) / +0x48,
+    ///   0, 1)); e 3 → f · clamp((race clock (race state +0x0C) + 5) / 25, 0, 1) · 0.9 when the clock is ≥ 0, else 0;
+    ///   others 0.
+    pub fn score(self, e: i32, m: &MediatorTune, place: i32, racers: i32, nearest_lead: f32, clock: f32) -> f32 {
+        match self {
+            Mediator::Default | Mediator::Autocross => match e {
+                1 => 1.0,
+                3 => 0.8,
+                _ => 0.0,
+            },
+            Mediator::Hookmen => 0.0,
+            Mediator::Checkpoint => {
+                let f = if place == racers {
+                    1.0
+                } else {
+                    match place {
+                        1 => 0.6,
+                        2 => 0.8,
+                        3 => 0.9,
+                        _ => 1.0,
+                    }
+                };
+                match e {
+                    1 => f,
+                    0 if 0.0 < m.min_distance_ahead => 0.6 * (1.0 - (nearest_lead.min(1e8) / m.min_distance_ahead).clamp(0.0, 1.0)),
+                    3 if 0.0 <= clock => f * ((clock + 5.0) / 25.0).clamp(0.0, 1.0) * 0.9,
+                    _ => 0.0,
+                }
+            }
+        }
     }
 }
 
@@ -163,6 +229,25 @@ pub fn career_preset(table: &RubberBanding, race_type: usize, key: i32, flow: us
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mediator_scores() {
+        let m = MediatorTune::default();
+        assert_eq!(Mediator::of(7), Mediator::Checkpoint);
+        assert_eq!(Mediator::of(0).score(3, &m, 1, 4, 0.0, 10.0), 0.8);
+        assert_eq!(Mediator::of(21).score(1, &m, 2, 4, 0.0, 0.0), 1.0);
+        assert_eq!(Mediator::of(1).score(1, &m, 2, 4, 0.0, 0.0), 0.0);
+        let c = Mediator::Checkpoint;
+        // Lost in second of four; last place counts 1.
+        assert_eq!(c.score(1, &m, 2, 4, 0.0, 0.0), 0.8);
+        assert_eq!(c.score(1, &m, 4, 4, 0.0, 0.0), 1.0);
+        // Won with the nearest AI 125 m off: half the penalty; no AI near (FLT_MAX) none.
+        assert!((c.score(0, &m, 1, 4, 125.0, 0.0) - 0.3).abs() < 1e-6);
+        assert_eq!(c.score(0, &m, 1, 4, f32::MAX, 0.0), 0.0);
+        // Restarted 20 s in, in third.
+        assert!((c.score(3, &m, 3, 4, 0.0, 20.0) - 0.9 * 0.9).abs() < 1e-6);
+        assert_eq!(c.score(3, &m, 3, 4, 0.0, -1.0), 0.0);
+    }
 
     #[test]
     fn the_key_is_the_range_start_on_a_stock_config() {
