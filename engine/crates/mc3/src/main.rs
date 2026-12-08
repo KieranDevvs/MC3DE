@@ -7260,7 +7260,7 @@ impl App {
 
     /// The pause toggle (PAUSE / start; FUN_0033B2A8).
     fn toggle_pause(&mut self) {
-        // The results screen is not the pause: PAUSE leaves it up (GU-97).
+        // PAUSE (event −0x3FFFF447) goes to the screen up: MenuResults' events (vt+0x1C FUN_0035CFC8) drop it.
         if self.results_up() {
             return;
         }
@@ -7582,7 +7582,7 @@ impl App {
     /// is FUN_003DE270 offline (FUN_003F5810 calls it when offline or racer +0x98 is set): nothing for the session
     /// types 1, 3 and 16 (their state 7 moves on to 8 by itself after 3.1 s), else FUN_00345600 opens front-end screen
     /// 3, MenuResults (front end +0x40, FUN_0035CBC8), when no screen is up. Its activation (FUN_0035CD00 /
-    /// FUN_0035D208) sets the movie's `highlightOff` 1 and heading `ResultsScreen` and fills the pause list
+    /// FUN_0035D208) hides `PauseMenuList`, sets the movie's `highlightOff` 1 and heading `ResultsScreen` and fills `ResultsList`
     /// (FUN_0035D850): the finished racers (`race::results_order`) with their names (record vt+0x18) and
     /// `race::result_value`, then `Accept` (FUN_0035E220: race state 8).
     fn race_results(&mut self) {
@@ -7617,7 +7617,19 @@ impl App {
         let Some(mut paused) = Paused::new(&self.game, self.args.settings.lang()) else { return };
         if let Some(tune) = self.game.tune_dir.as_deref() {
             let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(std::path::Path::new(tune), true, self.args.settings.lang(), name)).map_err(|e| log::warn!("results: {e:#}")).unwrap_or_default();
-            paused.menu = pause::PauseMenu::new(pause::Style::from_tunes(&load("pausemenulist.ui"), &load("menuresults.ui")), items);
+            // The rows go to `ResultsList` (front end +0xEC, FUN_0033C3F8; 4 columns, FUN_00341DA8): the name in column 2
+            // (FUN_0033C458), the value in column 3 (FUN_0033C488), laid out by `resultslist.ui`.
+            let t = load("resultslist.ui");
+            let col = |n: u8, k: &str, d: f32| t.f32(&format!("Column_{n}.{k}"), d);
+            let mut style = pause::Style::from_tunes(&t, &t);
+            style.x = t.f32("ResultsList.PosX", 0.0);
+            style.y = t.f32("ResultsList.PosY", 0.0);
+            style.vert_offset = col(2, "OffsetY", 0.0);
+            style.width = col(2, "Width", 0.0);
+            style.align = col(2, "AlignmentH", 1.0) as i32;
+            paused.menu = pause::PauseMenu::new(style, items);
+            let x3 = col(0, "Width", 0.0) + col(1, "Width", 0.0) + col(2, "Width", 0.0);
+            paused.menu.columns = vec![(x3, col(3, "Width", 0.0), col(3, "AlignmentH", 1.0) as i32)];
         }
         paused.menu.selected = paused.menu.items.len() - 1;
         paused.heading = self.game.strings.get("ResultsScreen").to_string();

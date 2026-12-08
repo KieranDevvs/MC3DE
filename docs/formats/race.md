@@ -103,8 +103,10 @@ each state's enter function and zeroes +0x10.
   `hud_time_up` for a time ≤ 1 or timed out, else `hud_incomplete`. The team / score types list scores (`%5d`, by
   team with session +0x24). Last comes `Accept` (the pointer-to-member at 0x6572B8 → FUN_0035E220): the screen's
   vt+0xE0(1), the movie's `transition` 1 (FUN_003207F8) and race state 8. Ported (`App::race_results`,
-  `race::results_order` / `result_value`, `pause::Action::Accept`): the finish-order rows and Accept on the pause
-  list laid out by `pausemenulist.ui` and `menuresults.ui` (GU-97); not ported: the score lists, the +0xF5
+  `race::results_order` / `result_value`, `pause::Action::Accept`): the finish-order rows and Accept in
+  `ResultsList` (front end +0xEC: FUN_0033C3F8 adds a row, FUN_0033C458 / FUN_0033C488 set columns 2 / 3) laid
+  out by `resultslist.ui`, with `PauseMenuList` hidden; MenuResults' events (FUN_0035CFC8) drop PAUSE
+  (−0x3FFFF447); not ported: the score lists, the +0xF5
   highlights, the update FUN_0035D0B0's network branch and the racer-out flag (no busted racers in the port).
 - State 4 (racing) enter FUN_003EDF18: input on (FUN_0051A700(…, 1, 1)), car mode 0 (FUN_0051A7A8(…, 0) →
   FUN_002DD890), event 8, clock 0, race vtable +0x38, per-player start calls; update: clock += dt. Later states

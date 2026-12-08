@@ -934,11 +934,11 @@ values below are interim placeholders that keep the engine runnable; each must b
       (the car's +0x4C → +0x38 / +0x34 → +0x60 → +0xC values' difference) / 150 and the vehicle's AiCO range
       position (FUN_004B1FB0). Those car values are not mapped, so career races keep the scale 0.5 and the
       opponents' upgrades as the mediator's slots set them. Replace by tracing car +0x4C's +0x34 / +0x38.
-- [ ] GU-97 The results screen's look and pause key (G-04; opened 2026-12-08): MenuResults (front-end screen 3) is
-      drawn as the pause list on `pause.swf` laid out by `pausemenulist.ui` and `menuresults.ui`, and PAUSE leaves it
-      up. Which list object (front end +0xC vs the results list +0xEC with `resultslist.ui`) and movie the screen
-      really uses, and what FUN_0033B2A8 does while it is up, are not traced. Replace by tracing FUN_0035CD00's
-      lists and the pause toggle over a front-end screen.
+- [x] GU-97 The results screen's look and pause key (G-04; opened 2026-12-08, closed 2026-12-08): the rows go to
+      `ResultsList` (front end +0xEC, FUN_00341DA8: 4 columns, 14 rows; FUN_0033C3F8 adds them, FUN_0033C458 sets
+      column 2, FUN_0033C488 column 3), laid out by `resultslist.ui` (`ResultsList.PosX` 80, column 2 width 200
+      left, column 3 width 181 right), with `PauseMenuList` hidden; PAUSE (event −0x3FFFF447) is dropped by
+      MenuResults' event handler FUN_0035CFC8, so the screen stays up.
 - [x] GU-96 The other local players' won flag at the race end (M-01; opened 2026-12-08): racer +0x5D is set by the
       lap handler's vt+0x140 test per racer, but the port computes it for the player only (`Game::player_won`), so
       the other local players' finish splash takes it as clear and FUN_003DDC70 records no `vWIN` / `gWIN` for them
@@ -2503,7 +2503,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (event 5, state 10 with +0x26, then FUN_003DDBB8(5) and MenuCareer; live). State 9's enter is ported with the
       career's post-race rewards (FUN_003DD9B8: reward cars to the garage, `k$CE`; race.md "Race-over states"); its
       results screen (MenuResults, screen 3) opens at state 7 and its Accept moves checkpoint races on to state 8
-      (race.md "The results screen"; live with a forced finish; its look is GU-97). Open: state 9's outro
+      (race.md "The results screen"; live with a forced finish). Open: state 9's outro
       FUN_003DF7B0 (only checkpoint races have a `FinishingCutScene`) and screen 4 (MenuRewards), the
       confirm's FUN_00357F08 event 3 (the pause's Look For Other Races, event 4, and Go to Garage, event 6,
       are ported; the root's teardown FUN_001A9780 runs at every load that replaces the game), the
