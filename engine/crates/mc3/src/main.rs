@@ -5762,6 +5762,9 @@ struct Title {
     idle: f32,
     last: Instant,
     prev_pad: u32,
+    /// The mouse buttons and frame-pixel cursor at the last update (U-09's hover and click edges).
+    prev_mouse: u32,
+    cursor: Option<(f32, f32)>,
 }
 
 impl Title {
@@ -5778,7 +5781,7 @@ impl Title {
                 p.set_global("PressStart", flash::Value::Str(press_start.into()));
                 p
             });
-        Title { saves: None, save_mode: false, listed: Vec::new(), kb: None, kb_assets: None, cheat_timer: 0.0, ctrl: None, menu: None, arcade: None, career: None, options: None, options_link: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
+        Title { saves: None, save_mode: false, listed: Vec::new(), kb: None, kb_assets: None, cheat_timer: 0.0, ctrl: None, menu: None, arcade: None, career: None, options: None, options_link: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX, prev_mouse: 0, cursor: None }
     }
 }
 
@@ -6783,8 +6786,15 @@ impl App {
     /// `_global` values.
     fn update_pause(&mut self, dt: f32) {
         let pad = self.input.pad_buttons();
-        let pressed = (pad ^ self.menu_prev_pad) & pad;
+        let mut pressed = (pad ^ self.menu_prev_pad) & pad;
         self.menu_prev_pad = pad;
+        let (cursor, buttons) = self.menu_cursor();
+        let clicked = buttons & !self.menu_prev_mouse;
+        self.menu_prev_mouse = buttons;
+        let moved = cursor != self.menu_cursor_at;
+        self.menu_cursor_at = cursor;
+        // Triangle has no meaning on the pause list; only the left click (cross) and hover are used.
+        pressed |= mouse_menu(self.pause.as_mut().map(|p| &mut p.menu), cursor, moved, clicked) & 0x40;
         if pressed & 0x800 != 0 {
             self.toggle_pause();
             return;
@@ -7072,6 +7082,56 @@ impl Paused {
 /// The pause rows as sprites over a w x h target: FUN_002BC8A0 per row in the text column (frame pixels, 512x448,
 /// scaled to the target), a squeezed row left-aligned at the column (its width is the column's).
 /// Where a full-frame 2D layer (the HUD frame, the Flash movies) goes in a `w` x `h` window (`hud_aspect`, PC-01).
+/// The list the front end draws with its rows, in draw_title's order (a confirm's list over its screen): the one the
+/// mouse points into.
+fn title_menu(t: &mut Title) -> Option<&mut pause::PauseMenu> {
+    fn rows(p: &mut Paused, shown: bool) -> Option<&mut pause::PauseMenu> {
+        match (&mut p.confirm, &p.help) {
+            (Some(c), _) => Some(&mut c.menu),
+            (None, Some((_, Some(_)))) => None,
+            _ => shown.then_some(&mut p.menu),
+        }
+    }
+    let kb = t.kb.is_none();
+    if t.saves.is_some() && (t.menu.is_none() || t.save_mode) {
+        rows(t.saves.as_mut()?, kb)
+    } else if let Some(a) = &mut t.arcade {
+        rows(&mut a.screen, true)
+    } else if let Some(c) = &mut t.career {
+        match &mut c.stats {
+            Some(s) => {
+                let shown = s.state != 1;
+                rows(&mut s.screen, shown)
+            }
+            None if t.options_link.is_none() => rows(&mut c.screen, true),
+            None => rows(t.options_link.as_mut()?, kb),
+        }
+    } else if let Some(o) = &mut t.options_link {
+        rows(o, kb)
+    } else if let Some(o) = &mut t.options {
+        rows(o, true)
+    } else {
+        rows(t.menu.as_mut()?, true)
+    }
+}
+
+/// The mouse on a menu list (a port addition, U-09): moving over a row selects it; a left click on a row is cross
+/// (0x40) and a right click anywhere triangle (0x10). Returns the pad bits to add.
+fn mouse_menu(menu: Option<&mut pause::PauseMenu>, cursor: Option<(f32, f32)>, moved: bool, clicked: u32) -> u32 {
+    let mut bits = if clicked & 2 != 0 { 0x10 } else { 0 };
+    if let (Some((fx, fy)), Some(m)) = (cursor, menu) {
+        if let Some(i) = m.row_at(fx, fy) {
+            if moved || clicked & 1 != 0 {
+                m.select(i);
+            }
+            if clicked & 1 != 0 {
+                bits |= 0x40;
+            }
+        }
+    }
+    bits
+}
+
 fn ui_rect(settings: &settings::Settings, w: f32, h: f32) -> (f32, f32, f32, f32) {
     hud::frame_rect(w, h, settings.hud_aspect.eq_ignore_ascii_case("stretch"))
 }
@@ -7234,6 +7294,9 @@ struct App {
     /// Characters typed while the name keyboard is up (its typed-character path, keyboard::Keyboard::typed).
     typed: Vec<char>,
     menu_prev_pad: u32,
+    /// The mouse buttons and frame-pixel cursor at the last pause update (U-09).
+    menu_prev_mouse: u32,
+    menu_cursor_at: Option<(f32, f32)>,
 }
 
 /// The pause menu on screen: the item list and the `pause.swf` background.
@@ -8634,14 +8697,31 @@ impl App {
         self.open_main_menu();
     }
 
+    /// The cursor in 512 × 448 frame pixels (the UI rect the menus draw into) and the mouse button word.
+    fn menu_cursor(&self) -> (Option<(f32, f32)>, u32) {
+        let cursor = self.gfx.as_ref().map(|g| {
+            let (w, h) = (g.config.width as f32, g.config.height as f32);
+            let (x0, y0, rw, rh) = ui_rect(&self.args.settings, w, h);
+            ((self.input.mouse.x * w - x0) / rw * hud::FRAME_W, (self.input.mouse.y * h - y0) / rh * hud::FRAME_H)
+        });
+        (cursor, self.input.mouse.buttons)
+    }
+
     fn update_title(&mut self) {
-        let pad = self.input.pad_buttons();
+        // The pad word, with the keyboard's menu keys through the PC map (Input::menu_keys).
+        let pad = self.input.pad_buttons() | self.input.menu_keys(&self.keys);
+        let (cursor, buttons) = self.menu_cursor();
         let Some(t) = &mut self.title else { return };
         let dt = t.last.elapsed().as_secs_f32().min(0.1);
         t.last = Instant::now();
         // A button held from the movies does not count until it is released (the first update only records it).
-        let pressed = if t.prev_pad == u32::MAX { 0 } else { (pad ^ t.prev_pad) & pad };
+        let mut pressed = if t.prev_pad == u32::MAX { 0 } else { (pad ^ t.prev_pad) & pad };
         t.prev_pad = pad;
+        let clicked = buttons & !t.prev_mouse;
+        t.prev_mouse = buttons;
+        let moved = cursor != t.cursor;
+        t.cursor = cursor;
+        pressed |= mouse_menu(title_menu(t), cursor, moved, clicked);
         if let Some(p) = &mut t.player {
             if let Err(e) = p.update(dt) {
                 log::warn!("title screen: {e:#}");
@@ -9022,7 +9102,8 @@ impl ApplicationHandler for App {
                                 }
                             }
                             match code {
-                                KeyCode::Escape => event_loop.exit(),
+                                // On the front end Escape is a back key (Input::menu_keys).
+                                KeyCode::Escape if self.title.is_none() => event_loop.exit(),
                                 KeyCode::F3 if !event.repeat => self.overlay = !self.overlay,
                                 // Debug teleports (E-09): F5 cycles the car through the city's `.reset` points, F6 drops
                                 // it below the fly camera.
@@ -10101,7 +10182,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, loading: Some(loading), args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, loading: Some(loading), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

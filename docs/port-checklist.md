@@ -2200,6 +2200,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       IN_ZONE, music) stay player 1's, CAM_UP excepted (the psx2 maps bind it to triangle, so the engine's old
       triangle debug reset is gone; R still resets). Rumble still drives only the first pad, I-04)
 - [ ] I-06 Menu navigation by keyboard/mouse/pad with correct button prompts per device
+      - Pad: the traced pad word.
+      - Keyboard: the game's PC map POPUP / PAUSE keys (`Input::menu_keys`; frontend.md "PC keyboard and mouse").
+      - Mouse: hover, left click and right click on the front end and the pause list.
+      - Open: button prompts per device. The game's prompts are the PS2 glyphs only; no keyboard glyph set has
+        been found in the data yet.
 
 ## 8. Vehicles and physics (`V`)
 
@@ -2569,6 +2574,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       and network screens (`loadscreen_career_*`, `loadscreen_garage_*`, `loading_network_*`), which wait on the
       front end / career (U-03, X-13))
 - [ ] U-09 Mouse support in menus, PC-friendly options screens (graphics, controls)
+      - Mouse in menus: ported (2026-12-08; `mouse_menu`, `PauseMenu::row_at`; frontend.md "PC keyboard and mouse").
+        Hover selects, a left click is cross, a right click triangle. Not yet driven live.
+      - Open: value rows (left / right) by mouse, and the PC graphics / controls options screens.
 
 ## 14. Cameras, cutscenes and video (`K`)
 

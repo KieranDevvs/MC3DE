@@ -148,6 +148,22 @@ impl Input {
         }
     }
 
+    /// The held keys as menu pad bits through the game's PC keyboard map (pc_controls_keyboard_only.map): POPUP_UP
+    /// (up arrow) up 0x1000, POPUP_DOWN down 0x4000, POPUP_LEFT left 0x8000, POPUP_RIGHT right 0x2000, POPUP_SELECT
+    /// (Enter) cross 0x40, POPUP_BACK (B) triangle 0x10, PAUSE (P) start 0x800. Escape also stands for triangle on
+    /// the front end (a port choice: no map binds it).
+    pub fn menu_keys(&self, held: &HashSet<KeyCode>) -> u32 {
+        const BITS: [(&str, u32); 7] = [
+            ("POPUP_UP", 0x1000), ("POPUP_DOWN", 0x4000), ("POPUP_LEFT", 0x8000), ("POPUP_RIGHT", 0x2000),
+            ("POPUP_SELECT", 0x40), ("POPUP_BACK", 0x10), ("PAUSE", 0x800),
+        ];
+        let mut w = BITS.iter().filter(|(a, _)| self.map.keys(a).iter().any(|k| held.contains(k))).fold(0, |w, (_, b)| w | b);
+        if held.contains(&KeyCode::Escape) {
+            w |= 0x10;
+        }
+        w
+    }
+
     /// Whether the keyboard map binds `code` to `action` (pc_controls_keyboard_only.map: PAUSE, POPUP_UP, ...).
     pub fn bound(&self, action: &str, code: KeyCode) -> bool {
         self.map.keys(action).contains(&code)

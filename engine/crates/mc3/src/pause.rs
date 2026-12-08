@@ -428,6 +428,33 @@ impl PauseMenu {
         }
     }
 
+    /// The selectable row under the frame point (`fx`, `fy`) in 512 × 448 frame pixels, for the PC mouse (a port
+    /// addition, U-09): a row spans `row` down from its text top ([`PauseMenu::rows`]) and the list's column
+    /// [x, x + width] (any x when the width is untuned); headers do not count.
+    pub fn row_at(&self, fx: f32, fy: f32) -> Option<usize> {
+        let s = &self.style;
+        if s.row <= 0.0 || (s.width > 0.0 && !(s.x..s.x + s.width).contains(&fx)) {
+            return None;
+        }
+        let shown = self.visible();
+        let first = shown.start;
+        shown.into_iter().find(|&i| {
+            let y = s.y + (i - first) as f32 * s.row + s.vert_offset;
+            (y..y + s.row).contains(&fy) && self.items[i].action != Action::Header
+        })
+    }
+
+    /// Moves the selection to row `i` with the cursor sound and slide up / down give (the mouse's hover).
+    pub fn select(&mut self, i: usize) {
+        if i == self.selected || self.items.get(i).is_none_or(|it| it.action == Action::Header) {
+            return;
+        }
+        queue_sound(if i < self.selected { SOUND_UP } else { SOUND_DOWN });
+        self.previous = self.selected;
+        self.selected = i;
+        self.move_start = Some(self.time);
+    }
+
     pub fn down(&mut self) {
         if !self.items.is_empty() {
             queue_sound(SOUND_DOWN);
@@ -624,6 +651,23 @@ mod tests {
         assert_eq!(m.selected, 1);
         s.bbox = 0.0;
         assert_eq!(PauseMenu::new(s, vec![item(Action::Header); 3]).visible(), 0..3);
+    }
+
+    #[test]
+    fn mouse_rows() {
+        let item = |a| Item { label: "x".into(), value: false, action: a };
+        // ScreenX 210, ScreenY 130, RowHeight 23, Column_2.Width 253: row i spans y 130 + 23i .. + 23, x 210 .. 463.
+        let mut m = PauseMenu::new(style(), vec![item(Action::Header), item(Action::CtrlAction(0)), item(Action::CtrlAction(1))]);
+        m.select_first();
+        assert_eq!(m.row_at(300.0, 135.0), None); // the header
+        assert_eq!(m.row_at(300.0, 160.0), Some(1));
+        assert_eq!(m.row_at(462.0, 176.0), Some(2));
+        assert_eq!(m.row_at(470.0, 176.0), None);
+        assert_eq!(m.row_at(300.0, 199.5), None);
+        m.select(2);
+        assert_eq!((m.selected, m.previous), (2, 1));
+        m.select(0);
+        assert_eq!(m.selected, 2);
     }
 
     fn style() -> Style {

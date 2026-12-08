@@ -1034,6 +1034,26 @@ the race behind the loading screen (below); the other actions are not ported; th
 stack arguments; FUN_0058B370 copies the selection +0x2D0 into it before each move, the reset zeroes both) fades back
 by 1 − move (ported 2026-12-07). Open: the other actions, the menuOn / showMenus close handshake, and the network variants.
 
+## PC keyboard and mouse (port addition)
+
+The PS2 front end reads only the pad word. The port adds the keyboard and mouse:
+
+- **Keyboard.** Held keys become pad bits through the game's own PC map (`pc_controls_keyboard_only.map`, the
+  unreleased PC port's file on the disc). POPUP_UP / DOWN / LEFT / RIGHT (DIK 200 / 208 / 203 / 205, the arrows) are
+  up 0x1000 / down 0x4000 / left 0x8000 / right 0x2000. POPUP_SELECT (28, Enter) is cross 0x40, POPUP_BACK (48, B)
+  triangle 0x10 and PAUSE (25, P) start 0x800 (`Input::menu_keys`, OR-ed into the title's pad word). Escape is also
+  triangle on the front end, a port choice because no map binds it; outside the front end it still quits.
+- **Mouse.** No map binds a POPUP action to the mouse (`pc_controls_mouse.map` keeps the keyboard's keys), so the
+  mouse is a port choice (`mouse_menu`):
+  - Moving the cursor over a row selects it, with the up / down sound and slide.
+  - A left click on a row is cross.
+  - A right click anywhere is triangle.
+  - A row spans `RowHeight` down from its text top, and the list's column [ScreenX, ScreenX + Column width]
+    (`PauseMenu::row_at`); headers are skipped.
+  - The list is the one drawn on top (`title_menu`, draw_title's order): a confirm's Yes / No list over its
+    screen, nothing while a help box hides the list.
+  - The in-race pause list takes hover and the left click.
+
 ## Menu sounds
 
 The front end's sounds are `tune/audio/common.txt` entries (the table DAT_006B50C0, `Name` lines in order;
