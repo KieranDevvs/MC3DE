@@ -934,12 +934,13 @@ values below are interim placeholders that keep the engine runnable; each must b
       (the car's +0x4C → +0x38 / +0x34 → +0x60 → +0xC values' difference) / 150 and the vehicle's AiCO range
       position (FUN_004B1FB0). Those car values are not mapped, so career races keep the scale 0.5 and the
       opponents' upgrades as the mediator's slots set them. Replace by tracing car +0x4C's +0x34 / +0x38.
-- [ ] GU-98 The race end's finishing grid settle (G-04; opened 2026-12-08): FUN_003DD5F0 (race state 9) resets each
-      racer onto its `FinishingGrid` place (ported, `Game::place_on_finishing_grid`), then re-applies the vehicle's
-      held powerup (FUN_002DB538 with vehicle +0x44 +0x3C) and runs 60 world steps (FUN_004F2630 on DAT_0070E518 and
-      each car's FUN_002C3338) inside the same frame. The port skips the powerup (powerup pickups are not ported)
-      and lets the cars settle over the following frames. Replace by tracing FUN_004F2630 / FUN_002C3338's step
-      length and running the settle.
+- [ ] GU-98 The race end's finishing grid (G-04; opened 2026-12-08): FUN_003DD5F0 (race state 9) resets each racer
+      not in the start-line mode onto its `FinishingGrid` place and settles the cars with 60 world steps each
+      followed by the vehicles' FUN_002C3338 (ported, `Game::place_on_finishing_grid`; the port's steps run the
+      contact hooks alone, without the props' activation re-solve or the traffic bodies). Still interim: the held
+      powerup re-applied (FUN_002DB538 with vehicle +0x44 +0x3C; powerup pickups are not ported) and the finish
+      mode FUN_002DD890(car, 4) for a racer not yet in it (its steering +0x17C before any finish is not traced, so
+      such a car keeps its mode). Replace by tracing +0x17C's initial value and porting the powerup pickup.
 - [x] GU-97 The results screen's look and pause key (G-04; opened 2026-12-08, closed 2026-12-08): the rows go to
       `ResultsList` (front end +0xEC, FUN_00341DA8: 4 columns, 14 rows; FUN_0033C3F8 adds them, FUN_0033C458 sets
       column 2, FUN_0033C488 column 3), laid out by `resultslist.ui` (`ResultsList.PosX` 80, column 2 width 200

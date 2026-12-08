@@ -3213,20 +3213,24 @@ impl Game {
     }
 
     /// FUN_003DD5F0 (race state 9's enter): with a `FinishingGrid` every racer of the vehicle list (the player, then
-    /// the opponents that are not cops) up to the grid's count whose car is not in special mode 1 (car +0x15C bit 0,
-    /// never set in the port) gets the grid entry as its reset point (vehicle +0x20..+0x2C, heading from "zxy") and is
+    /// the opponents that are not cops) up to the grid's count whose car is not in the start-line mode (car +0x15C
+    /// bit 0) gets the grid entry as its reset point (vehicle +0x20..+0x2C, heading from "zxy") and is
     /// reset there (vt+0x24(1): FUN_0051B718 stores it as the car's respawn point +0x80 / +0x8C, FUN_002DCFD8 puts it
     /// on the ground, the car reset moves the car), its nitro charges (car +0x180 +0x12) kept across the reset's
-    /// refill. Not ported (GU-98): the held powerup re-applied (FUN_002DB538 with vehicle +0x44 +0x3C) and the 60
-    /// world steps (FUN_004F2630 and each car's FUN_002C3338) that settle the cars within the same frame.
+    /// refill; then 60 world steps (FUN_004F2630), each followed by the vehicles' frame updates (FUN_002C3338), settle them
+    /// within the frame (the port's step with its contact hooks alone, GU-98). Not ported (GU-98): the held powerup
+    /// re-applied (FUN_002DB538 with vehicle +0x44 +0x3C) and the finish mode set on a racer not yet in it.
     fn place_on_finishing_grid(&mut self) {
         let Some(world) = &mut self.world else { return };
         if self.finishing_grid.is_empty() {
             return;
         }
-        let cars = self.car.iter_mut().chain(self.opponents.iter_mut().filter(|o| !o.cop).map(|o| &mut o.car));
+        let n = self.finishing_grid.len();
         let mut placed = 0;
-        for (car, &spot) in cars.zip(&self.finishing_grid) {
+        for (car, &spot) in self.car.iter_mut().chain(self.opponents.iter_mut().filter(|o| !o.cop).map(|o| &mut o.car)).zip(&self.finishing_grid) {
+            if car.start_line.is_some() {
+                continue;
+            }
             let charges = car.nitro.as_ref().map(|n| n.charges);
             car.respawn = Some(spot);
             car.reset(world);
@@ -3234,6 +3238,14 @@ impl Game {
                 n.charges = c;
             }
             placed += 1;
+        }
+        // The settle: 60 times the world step, then each of those vehicles' frame update (FUN_002C3338), no input
+        // written (the finish mode's brakes act through `finish_steer`).
+        for _ in 0..60 {
+            world.physics.step_with_events(&props::ContactHooks::default(), &());
+            for car in self.car.iter_mut().chain(self.opponents.iter_mut().filter(|o| !o.cop).map(|o| &mut o.car)).take(n) {
+                car.update(world, Controls::default(), PHYSICS_DT);
+            }
         }
         self.prev_pose = None;
         self.accumulator = 0.0;
