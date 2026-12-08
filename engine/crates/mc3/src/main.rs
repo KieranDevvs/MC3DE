@@ -3219,7 +3219,7 @@ impl Game {
     /// on the ground, the car reset moves the car), its nitro charges (car +0x180 +0x12) kept across the reset's
     /// refill; then 60 world steps (FUN_004F2630), each followed by the vehicles' frame updates (FUN_002C3338), settle them
     /// within the frame (the port's step with its contact hooks alone, GU-98). Not ported (GU-98): the held powerup
-    /// re-applied (FUN_002DB538 with vehicle +0x44 +0x3C) and the finish mode set on a racer not yet in it.
+    /// re-applied (FUN_002DB538 with vehicle +0x44 +0x3C).
     fn place_on_finishing_grid(&mut self) {
         let Some(world) = &mut self.world else { return };
         if self.finishing_grid.is_empty() {
@@ -3237,6 +3237,11 @@ impl Game {
             if let (Some(n), Some(c)) = (&mut car.nitro, charges) {
                 n.charges = c;
             }
+            // The car reset's FUN_002DC140 clears the special modes (+0x15C) and +0x17C; FUN_002DD890(car, 4) then puts
+            // the car in the finish mode with +0x17C = the sign of its steering input (+0x6C, which the reset keeps).
+            car.wreck = None;
+            let steer = car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
+            car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
             placed += 1;
         }
         // The settle: 60 times the world step, then each of those vehicles' frame update (FUN_002C3338), no input

@@ -937,10 +937,10 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-98 The race end's finishing grid (G-04; opened 2026-12-08): FUN_003DD5F0 (race state 9) resets each racer
       not in the start-line mode onto its `FinishingGrid` place and settles the cars with 60 world steps each
       followed by the vehicles' FUN_002C3338 (ported, `Game::place_on_finishing_grid`; the port's steps run the
-      contact hooks alone, without the props' activation re-solve or the traffic bodies). Still interim: the held
-      powerup re-applied (FUN_002DB538 with vehicle +0x44 +0x3C; powerup pickups are not ported) and the finish
-      mode FUN_002DD890(car, 4) for a racer not yet in it (its steering +0x17C before any finish is not traced, so
-      such a car keeps its mode). Replace by tracing +0x17C's initial value and porting the powerup pickup.
+      contact hooks alone, without the props' activation re-solve or the traffic bodies). The car reset clears the
+      modes (FUN_002DC140: +0x15C, +0x17C = 0) and FUN_002DD890(car, 4) sets the finish mode with +0x17C = the sign
+      of the steering input +0x6C (ported). Still interim: the held powerup re-applied (FUN_002DB538 with vehicle
+      +0x44 +0x3C; powerup pickups are not ported). Replace when the powerup pickup is ported.
 - [x] GU-97 The results screen's look and pause key (G-04; opened 2026-12-08, closed 2026-12-08): the rows go to
       `ResultsList` (front end +0xEC, FUN_00341DA8: 4 columns, 14 rows; FUN_0033C3F8 adds them, FUN_0033C458 sets
       column 2, FUN_0033C488 column 3), laid out by `resultslist.ui` (`ResultsList.PosX` 80, column 2 width 200

@@ -1096,7 +1096,8 @@ re-applied (FUN_002DB538(+0x44, its +0x3C, 0, 0)); the reset point is put back, 
 to special mode 4 (FUN_002DD890) unless already. Then 60 times: the world step FUN_004F2630(DAT_0070E518) and each
 car's FUN_002C3338 (vehicle-physics.md "Per-frame order"). The skip bit +0x15C bit 0 is the start-line mode.
 Ported (`Race::finish_spot`, `Game::place_on_finishing_grid`): the placement with the charges kept and the 60-step
-settle; the powerup and the finish mode for a racer not in it are GU-98. The outro FUN_003DF7B0 (race +0x70C, the `FinishingCutScene`
+settle, and the finish mode (the car reset FUN_002DC140 clears +0x15C and +0x17C; FUN_002DD890(car, 4) sets +0x17C =
+−1 when the steering input +0x6C < 0, else 1); the powerup is GU-98. The outro FUN_003DF7B0 (race +0x70C, the `FinishingCutScene`
 picked for the racer count) plays nothing in the shipped data: no `*_eor_*` cutscene has a `cast.ian`, the only
 path FUN_0026CC48 loads (cutscenes.md).
 
