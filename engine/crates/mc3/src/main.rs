@@ -252,6 +252,8 @@ struct Args {
     grip: Option<[i8; 3]>,
     /// `--tuner` (with --pause and --shot): the in-race tuner MenuIGTune (screen 0x3A) over the pause.
     tuner: bool,
+    /// `--pc-options` (with --main-menu --options and --shot): the PC options screen (a port addition).
+    pc_options: bool,
     /// The front end's lap override DAT_00619D84 (MenuCustomRaceType's choice; 0 or none keeps `NumOfLaps`).
     laps: Option<i32>,
     /// `--last-man-out`: the set-up's Last Man Out (+0x46, MenuCustomRaceType's `RO_LastManOut`), copied to the
@@ -350,6 +352,7 @@ fn parse_args() -> Result<Args> {
         laps: None,
         grip: None,
         tuner: false,
+        pc_options: false,
         last_man_out: false,
         point_limit: None,
         traffic: None,
@@ -419,6 +422,7 @@ fn parse_args() -> Result<Args> {
             "--confirm" => out.confirm = true,
             "--options" => out.options = true,
             "--tuner" => out.tuner = true,
+            "--pc-options" => out.pc_options = true,
             "--audio-options" => out.audio_options = true,
             "--credits" => out.credits = true,
             "--ctrl-config" => out.ctrl_config = true,
@@ -619,6 +623,7 @@ fn option_items(game: &Game, s: &settings::Settings, action: pause::Action, race
     let mut v = match action {
         pause::Action::HudOption(_) => frontend::hud_items(s.hud_arrow_index(), s.rear_mirror, s.minimap_rotation, s.icon_transparency),
         pause::Action::CameraOption(_) => frontend::camera_items(s.default_camera, s.cinematic_camera, s.hill_camera, s.camera_shake),
+        pause::Action::PcOption(_) => frontend::pc_options_items(s),
         pause::Action::GameOption(_) => frontend::game_option_items(&game.strings, s.steering_sensitivity, s.subtitles(), s.vibration, game.autosave_on()),
         _ => frontend::audio_items(s.game_volumes, s.sound_mode_index()),
     };
@@ -5465,6 +5470,9 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             if args.audio_options {
                 menu = Paused::audio_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
             }
+            if args.pc_options {
+                menu = Paused::pc_options(std::path::Path::new(&tune), args.settings.lang(), &args.settings);
+            }
             if args.credits {
                 menu = Paused::credits(std::path::Path::new(&tune), args.settings.lang());
             }
@@ -7223,7 +7231,7 @@ impl App {
             Some(c) => &mut c.menu,
             None => &mut p.menu,
         });
-        pressed |= mouse_menu(list, cursor, moved, clicked) & if boxed { 0x50 } else { 0x40 };
+        pressed |= mouse_menu(list, cursor, moved, clicked) & if boxed { 0xA050 } else { 0x40 };
         if self.race_ctrl.is_some() {
             self.race_ctrl_press(pressed, dt);
         } else {
@@ -7397,6 +7405,19 @@ impl Paused {
     fn game_options(tune: &std::path::Path, lang: &'static str, strings: &strings::Strings, s: &settings::Settings, autosave: bool) -> Paused {
         let items = frontend::game_option_items(strings, s.steering_sensitivity.clamp(-10, 10), s.subtitles(), s.vibration, autosave);
         let mut p = Paused::front_end_screen(tune, lang, "menugameoptions.ui", "bg_options", items, frontend::GAME_OPTION_SCREEN, Some(strings.get("CM_GameOptions")));
+        if let Some(player) = &mut p.player {
+            player.set_global("Showcredits", flash::Value::Int(0));
+        }
+        p
+    }
+
+    /// The PC options screen (a port addition, frontend::pc_options_items): MenuGameOptions' layout and movie
+    /// (`menugameoptions.ui`, `bg_options`, `MenuOptionScreen` 1), heading `PC OPTIONS`.
+    fn pc_options(tune: &std::path::Path, lang: &'static str, s: &settings::Settings) -> Paused {
+        let mut p = Paused::front_end_screen(tune, lang, "menugameoptions.ui", "bg_options", frontend::pc_options_items(s), frontend::GAME_OPTION_SCREEN, Some("PC OPTIONS"));
+        // Eight rows at a time (the options screen's nine reach the button prompts), the list scrolling with the
+        // selection (`PauseMenu::visible`).
+        p.menu.style.bbox = p.menu.style.row * 8.0 - 6.0;
         if let Some(player) = &mut p.player {
             player.set_global("Showcredits", flash::Value::Int(0));
         }
@@ -7595,7 +7616,8 @@ fn title_menu(t: &mut Title) -> Option<&mut pause::PauseMenu> {
 }
 
 /// The mouse on a menu list (a port addition, U-09): moving over a row selects it; a left click on a row is cross
-/// (0x40) and a right click anywhere triangle (0x10). Returns the pad bits to add.
+/// (0x40), on a value row left / right (0x8000 / 0x2000) by the half clicked (`PauseMenu::click_side`), and a right
+/// click anywhere triangle (0x10). Returns the pad bits to add.
 fn mouse_menu(menu: Option<&mut pause::PauseMenu>, cursor: Option<(f32, f32)>, moved: bool, clicked: u32) -> u32 {
     let mut bits = if clicked & 2 != 0 { 0x10 } else { 0 };
     if let (Some((fx, fy)), Some(m)) = (cursor, menu) {
@@ -7604,7 +7626,11 @@ fn mouse_menu(menu: Option<&mut pause::PauseMenu>, cursor: Option<(f32, f32)>, m
                 m.select(i);
             }
             if clicked & 1 != 0 {
-                bits |= 0x40;
+                bits |= match m.click_side(i, fx) {
+                    -1 => 0x8000,
+                    1 => 0x2000,
+                    _ => 0x40,
+                };
             }
         }
     }
@@ -8442,6 +8468,7 @@ impl App {
             }
             // FUN_00352180: front end +0xEA + player flips and goes to the player's HUD (FUN_00272BF8).
             pause::Action::HudOption(4) => self.game.hud_on = !self.game.hud_on,
+            pause::Action::PcOption(n) => frontend::pc_option_step(s, n, dir),
             _ => {}
         }
     }
@@ -8494,6 +8521,13 @@ impl App {
                     let lang = self.args.settings.lang();
                     if let (Some(tune), Some(t)) = (self.game.tune_dir.clone(), &mut self.title) {
                         t.options_link = Some(Paused::game_options(std::path::Path::new(&tune), lang, &self.game.strings, &self.args.settings, self.game.autosave_on()));
+                    }
+                }
+                Some(pause::Action::Screen(frontend::PC_OPTIONS_SCREEN)) => {
+                    log::info!("options: PC options");
+                    let lang = self.args.settings.lang();
+                    if let (Some(tune), Some(t)) = (self.game.tune_dir.clone(), &mut self.title) {
+                        t.options_link = Some(Paused::pc_options(std::path::Path::new(&tune), lang, &self.args.settings));
                     }
                 }
                 Some(pause::Action::Screen(0x32)) => self.open_cheat_codes(),

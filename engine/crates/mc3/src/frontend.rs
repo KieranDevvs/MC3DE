@@ -190,7 +190,57 @@ pub fn options_items(pal: bool) -> Vec<Item> {
         push("CM_LanguageSelect", 0x3B);
     }
     push("CM_Credits", 0x42);
+    // A port addition after the game's lines (U-09 / PC-03): the PC options screen (`PC_OPTIONS_SCREEN`).
+    push("PC Options", PC_OPTIONS_SCREEN);
     v
+}
+
+/// The PC options screen's number (none of the game's screens use 0xF0).
+pub const PC_OPTIONS_SCREEN: u8 = 0xF0;
+
+/// The PC options screen (a port addition, U-09 / PC-03 / E-07): the `settings.json` options the game has no screen
+/// for, one value line each (left / right step it, `pc_option_step`), in English (the game's tables have no such
+/// strings), and a closing note line. They take effect at the next start; back saves them.
+pub fn pc_options_items(s: &crate::settings::Settings) -> Vec<Item> {
+    let on = |b: bool| if b { "On" } else { "Off" };
+    let lines = [
+        format!("Window: {}", if s.window_mode == crate::settings::WindowMode::Borderless { "Borderless" } else { "Windowed" }),
+        format!("V-Sync: {}", on(s.vsync)),
+        format!("MSAA: {}", if s.msaa > 1 { "4x" } else { "Off" }),
+        format!("FXAA: {}", on(s.fxaa)),
+        // The game's font has no `%`.
+        format!("Render Scale: {:.2}x", s.render_scale),
+        format!("PS2 Look: {}", on(s.ps2_look)),
+        format!("Draw Distance: {:.2}x", s.draw_distance),
+        format!("Car Detail Distance: {:.2}x", s.lod_bias),
+        format!("HUD Aspect: {}", if s.hud_aspect == "stretch" { "Stretch" } else { "4:3" }),
+        format!("Mouse Steering: {}", on(s.mouse_steering)),
+        format!("Manual Gearbox: {}", on(s.manual_transmission)),
+    ];
+    let mut v: Vec<Item> = lines.into_iter().enumerate().map(|(i, l)| Item { label: l.into(), action: Action::PcOption(i as u8), value: true }).collect();
+    v.push(Item { label: "Changes apply at the next start".into(), action: Action::Header, value: false });
+    v
+}
+
+/// One PC options line stepped by `dir` (−1 / 1): the toggles flip, the scales move by 0.25 within the ranges
+/// `Settings::validate` keeps (render scale 0.25..2, the distances 0.25..8).
+pub fn pc_option_step(s: &mut crate::settings::Settings, line: u8, dir: i32) {
+    use crate::settings::WindowMode;
+    let scale = |v: f32, hi: f32| (v + 0.25 * dir as f32).clamp(0.25, hi);
+    match line {
+        0 => s.window_mode = if s.window_mode == WindowMode::Borderless { WindowMode::Windowed } else { WindowMode::Borderless },
+        1 => s.vsync = !s.vsync,
+        2 => s.msaa = if s.msaa > 1 { 1 } else { 4 },
+        3 => s.fxaa = !s.fxaa,
+        4 => s.render_scale = scale(s.render_scale, 2.0),
+        5 => s.ps2_look = !s.ps2_look,
+        6 => s.draw_distance = scale(s.draw_distance, 8.0),
+        7 => s.lod_bias = scale(s.lod_bias, 8.0),
+        8 => s.hud_aspect = if s.hud_aspect == "stretch" { "4:3".into() } else { "stretch".into() },
+        9 => s.mouse_steering = !s.mouse_steering,
+        10 => s.manual_transmission = !s.manual_transmission,
+        _ => {}
+    }
 }
 
 /// MenuIGTune (screen 0x3A, constructor FUN_00352AE0, vtable 0x629968 on MenuSimple), the in-race tuner: three
@@ -1348,8 +1398,8 @@ mod tests {
     #[test]
     fn options_links() {
         let v = options_items(true);
-        assert_eq!(v.iter().map(|i| i.action).collect::<Vec<_>>(), [0x0C, 0x41, 8, 9, 0x3C, 0x32, 0x3B, 0x42].map(Action::Screen));
-        assert_eq!(options_items(false).len(), 7);
+        assert_eq!(v.iter().map(|i| i.action).collect::<Vec<_>>(), [0x0C, 0x41, 8, 9, 0x3C, 0x32, 0x3B, 0x42, PC_OPTIONS_SCREEN].map(Action::Screen));
+        assert_eq!(options_items(false).len(), 8);
     }
 
     #[test]
@@ -1548,6 +1598,24 @@ mod tests {
         let mut o = RaceTypeOptions { lap: 5, last_man_out: false };
         o.change(Action::RaceLaps, 1, 21);
         assert_eq!(o.lap, 0);
+    }
+
+    #[test]
+    fn pc_options() {
+        let mut s = crate::settings::Settings::default();
+        let items = pc_options_items(&s);
+        assert_eq!(items.len(), 12);
+        assert!(items[..11].iter().all(|i| i.value) && items[11].action == Action::Header);
+        pc_option_step(&mut s, 4, 1);
+        assert_eq!(s.render_scale, 1.25);
+        for _ in 0..10 {
+            pc_option_step(&mut s, 4, 1);
+        }
+        assert_eq!(s.render_scale, 2.0);
+        pc_option_step(&mut s, 0, -1);
+        assert_eq!(s.window_mode, crate::settings::WindowMode::Borderless);
+        assert_eq!(pc_options_items(&s)[0].label, "Window: Borderless");
+        assert_eq!(options_items(false).last().map(|i| i.action), Some(Action::Screen(PC_OPTIONS_SCREEN)));
     }
 
     #[test]

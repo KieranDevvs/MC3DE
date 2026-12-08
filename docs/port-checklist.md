@@ -2589,7 +2589,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] U-09 Mouse support in menus, PC-friendly options screens (graphics, controls)
       - Mouse in menus: ported (2026-12-08; `mouse_menu`, `PauseMenu::row_at`; frontend.md "PC keyboard and mouse").
         Hover selects, a left click is cross, a right click triangle. Not yet driven live.
-      - Open: value rows (left / right) by mouse, and the PC graphics / controls options screens.
+      - Value rows by mouse: a left click on a value row's left / right half steps it (`PauseMenu::click_side`).
+      - PC options screen (2026-12-08): MenuGeneral's port line `PC Options` (screen 0xF0) with the graphics,
+        HUD aspect, mouse steering and gearbox settings (frontend.md "PC keyboard and mouse"; applied at the next
+        start).
+      - Open: keyboard rebinding in the game (the keys are `settings.json`'s `key_bindings` only).
 
 ## 14. Cameras, cutscenes and video (`K`)
 

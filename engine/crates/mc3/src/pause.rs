@@ -63,6 +63,8 @@ pub enum Action {
     SoundMode,
     /// MenuAudio's in-race music channel line (FUN_00384338 → FUN_001AD8E8).
     MusicChannel,
+    /// The PC options screen's lines (a port addition, frontend::pc_options_items).
+    PcOption(u8),
     /// MenuIGTune's lines (frontend::ig_tune_items): 0..2 the sliders, 3 reset, 4 test, 5 exit.
     IgTune(u8),
     /// MenuHud's lines (frontend::hud_items): 0 the 3D arrow (FUN_003522E8), 1 the rear-view mirror
@@ -451,6 +453,17 @@ impl PauseMenu {
         })
     }
 
+    /// A left click's side on value row `i` (PC only; the PS2 has no pointer): −1 left of the text column's middle,
+    /// 1 right of it, as POPUP_LEFT / POPUP_RIGHT; 0 for a row that is not a value row or a list without a column
+    /// width.
+    pub fn click_side(&self, i: usize, fx: f32) -> i32 {
+        let s = &self.style;
+        match self.items.get(i) {
+            Some(it) if it.value && s.width > 0.0 => if fx < s.x + s.width * 0.5 { -1 } else { 1 },
+            _ => 0,
+        }
+    }
+
     /// Moves the selection to row `i` with the cursor sound and slide up / down give (the mouse's hover).
     pub fn select(&mut self, i: usize) {
         if i == self.selected || self.items.get(i).is_none_or(|it| it.action == Action::Header) {
@@ -671,6 +684,10 @@ mod tests {
         assert_eq!(m.row_at(462.0, 176.0), Some(2));
         assert_eq!(m.row_at(470.0, 176.0), None);
         assert_eq!(m.row_at(300.0, 199.5), None);
+        // A value row's halves step it (210 + 253 / 2 = 336.5).
+        assert_eq!(m.click_side(1, 300.0), 0);
+        m.items[1].value = true;
+        assert_eq!((m.click_side(1, 300.0), m.click_side(1, 337.0)), (-1, 1));
         m.select(2);
         assert_eq!((m.selected, m.previous), (2, 1));
         m.select(0);

@@ -1119,13 +1119,21 @@ The PS2 front end reads only the pad word. The port adds the keyboard and mouse:
 - **Mouse.** No map binds a POPUP action to the mouse (`pc_controls_mouse.map` keeps the keyboard's keys), so the
   mouse is a port choice (`mouse_menu`):
   - Moving the cursor over a row selects it, with the up / down sound and slide.
-  - A left click on a row is cross.
+  - A left click on a row is cross; on a value row it steps the value instead, left (0x8000) left of the text
+    column's middle and right (0x2000) right of it (`PauseMenu::click_side`).
   - A right click anywhere is triangle.
   - A row spans `RowHeight` down from its text top, and the list's column [ScreenX, ScreenX + Column width]
     (`PauseMenu::row_at`); headers are skipped.
   - The list is the one drawn on top (`title_menu`, draw_title's order): a confirm's Yes / No list over its
     screen, nothing while a help box hides the list.
-  - The in-race pause list takes hover and the left click.
+  - The in-race pause list takes hover and the left click; a screen over it (Options and its sub-screens) also
+    the right click and the value steps.
+- **PC options.** MenuGeneral's list ends with a port line, `PC Options` (screen 0xF0, unused by the game), opening
+  a screen on MenuGameOptions' layout and movie with the `settings.json` options the game has no screen for:
+  window mode, v-sync, MSAA, FXAA, render scale, PS2 look, draw distance, car detail distance, HUD aspect, mouse
+  steering and manual gearbox (`frontend::pc_options_items` / `pc_option_step`, scales in 0.25 steps), then a note
+  line. It shows eight rows at a time and scrolls. The values are saved on back and apply at the next start. The
+  labels are English: the game's string tables have none for them, and its font has no `%`.
 
 ## Menu sounds
 
