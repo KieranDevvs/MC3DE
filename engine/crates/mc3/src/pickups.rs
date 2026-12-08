@@ -40,6 +40,8 @@ pub struct Pickup {
     /// +0x05: built at the last checkpoint (FUN_005527A0); skipped by a racer on its last lap with a checkpoint
     /// passed.
     pub last: bool,
+    /// +0x40 / +0x41: the draw's one ground probe (FUN_00552258).
+    pub grounded: Option<bool>,
     /// +0x44: the next record in its grid cell.
     next: Option<usize>,
 }
@@ -118,6 +120,7 @@ impl Pickups {
                 state: 1,
                 timer: 0.0,
                 last: false,
+                grounded: None,
                 next: None,
             })
             .collect();
@@ -190,6 +193,7 @@ impl Pickups {
                     state: 1,
                     timer: 0.0,
                     last: i + 1 == n_cp,
+                    grounded: None,
                     next: None,
                 });
             }
@@ -311,6 +315,173 @@ fn give(r: &mut Racer, kind: u32) {
     }
 }
 
+/// The icon names of the 15 types (0x622F70): `hud_pu_<icon>`.
+pub const ICONS: [&str; 15] = ["Nitro", "Ice", "left", "Swap", "StealthMode", "Disrupter", "Shield", "Quad", "Bouncy", "Go", "Stop", "impulse", "Decoy", "machineGun", "Missle"];
+
+/// One type's draw tune (`tune/powerup/powerup_<name>.mcpowerup`, the 0xC0-byte object: defaults FUN_00553218, keys
+/// FUN_00553388). `m_rotRate` and the lightning colours are not used by the pickup draw.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DrawTune {
+    pub sphere_scale: f32,
+    pub glow_scale: f32,
+    pub icon_scale: f32,
+    pub powerup_scale: f32,
+    pub ground_glow_scale: f32,
+    pub powerup_width: f32,
+    pub sphere_height: f32,
+    pub glow_height: f32,
+    pub icon_height: f32,
+    pub glow_color: glam::Vec4,
+    pub sphere_color: glam::Vec4,
+    pub icon_color: glam::Vec4,
+    pub powerup_color: glam::Vec4,
+    pub ground_glow1: glam::Vec4,
+    pub ground_glow2: glam::Vec4,
+}
+
+impl Default for DrawTune {
+    fn default() -> DrawTune {
+        DrawTune {
+            sphere_scale: 1.0,
+            glow_scale: 1.0,
+            icon_scale: 1.0,
+            powerup_scale: 0.75,
+            ground_glow_scale: 1.0,
+            powerup_width: 1.0,
+            sphere_height: 2.0,
+            glow_height: 2.0,
+            icon_height: 2.0,
+            glow_color: glam::Vec4::ONE,
+            sphere_color: glam::Vec4::ONE,
+            icon_color: glam::Vec4::ONE,
+            powerup_color: glam::Vec4::ONE,
+            ground_glow1: glam::Vec4::new(0.0, 1.0, 1.0, 0.24),
+            ground_glow2: glam::Vec4::new(0.0, 1.0, 1.0, 0.0),
+        }
+    }
+}
+
+impl DrawTune {
+    pub fn from_tune(t: &mc3_assets::tune::Tune) -> DrawTune {
+        let d = DrawTune::default();
+        let c = |k: &str, v: glam::Vec4| match t.get(k) {
+            Some([x, y, z, w, ..]) => glam::Vec4::new(x.parse().unwrap_or(v.x), y.parse().unwrap_or(v.y), z.parse().unwrap_or(v.z), w.parse().unwrap_or(v.w)),
+            _ => v,
+        };
+        DrawTune {
+            sphere_scale: t.f32("m_sphereScale", d.sphere_scale),
+            glow_scale: t.f32("m_glowScale", d.glow_scale),
+            icon_scale: t.f32("m_iconScale", d.icon_scale),
+            powerup_scale: t.f32("m_powerupScale", d.powerup_scale),
+            ground_glow_scale: t.f32("m_groundGlowScale", d.ground_glow_scale),
+            powerup_width: t.f32("m_powerupWidth", d.powerup_width),
+            sphere_height: t.f32("m_sphereHeight", d.sphere_height),
+            glow_height: t.f32("m_glowHeight", d.glow_height),
+            icon_height: t.f32("m_iconHeight", d.icon_height),
+            glow_color: c("m_glowColor", d.glow_color),
+            sphere_color: c("m_sphereColor", d.sphere_color),
+            icon_color: c("m_iconColor", d.icon_color),
+            powerup_color: c("m_powerupColor", d.powerup_color),
+            ground_glow1: c("m_groundGlowColor1", d.ground_glow1),
+            ground_glow2: c("m_groundGlowColor2", d.ground_glow2),
+        }
+    }
+}
+
+/// One pickup's draw (FUN_00553A20): the glow (`hud_pu_bkgrnd_glow`), the icon quad (`hud_pu_<icon>`), the bubble
+/// (`hud_pu_bubble`), the untextured ground fan, and the `hud_powerup` model's matrix and tint.
+pub struct Draw {
+    pub glow: Vec<mc3_render::DynTri>,
+    pub icon: Vec<mc3_render::DynTri>,
+    pub bubble: Vec<mc3_render::DynTri>,
+    pub fan: Vec<mc3_render::DynTri>,
+    pub model: glam::Mat4,
+    pub tint: [f32; 4],
+}
+
+/// FUN_00553A20's fade: clamp(2 · (1 − d / 250), 0, 1).
+pub fn fade(d: f32) -> f32 {
+    (2.0 * (1.0 - d / 250.0)).clamp(0.0, 1.0)
+}
+
+/// A camera-facing quad (FUN_00554990 / FUN_00554450): corners c ∓ R ∓ U with R / U the view's right and up rows ×
+/// `size`, uv (0, 0), (0, 1), (1, 0), (1, 1) as a strip.
+fn billboard(c: Vec3, right: Vec3, up: Vec3, size: f32, col: [f32; 4]) -> Vec<mc3_render::DynTri> {
+    let (r, u) = (right * size, up * size);
+    let v = [(c - r - u, [0.0, 0.0]), (c - r + u, [0.0, 1.0]), (c + r - u, [1.0, 0.0]), (c + r + u, [1.0, 1.0])];
+    strip(&v, col)
+}
+
+fn strip(v: &[(Vec3, [f32; 2]); 4], col: [f32; 4]) -> Vec<mc3_render::DynTri> {
+    vec![
+        mc3_render::DynTri { corners: [v[0].0, v[1].0, v[2].0], uv: [v[0].1, v[1].1, v[2].1], colors: [col; 3] },
+        mc3_render::DynTri { corners: [v[1].0, v[2].0, v[3].0], uv: [v[1].1, v[2].1, v[3].1], colors: [col; 3] },
+    ]
+}
+
+/// FUN_00553A20(0, 1, identity at `pos`, type, `grounded`) seen from `camera` (view rows `right`, `up`). Colours on
+/// the PS2 scale (GS halves, `markers::gs_half`), alpha × the fade.
+pub fn draw(t: &DrawTune, pos: Vec3, grounded: bool, camera: Vec3, right: Vec3, up: Vec3) -> Draw {
+    use crate::markers::{circle, gs_half, look_rows, mem42};
+    let a = fade(pos.distance(camera));
+    let half = |c: glam::Vec4| gs_half(c, c.w * a);
+    let glow = billboard(pos + Vec3::Y * t.glow_height, right, up, t.glow_scale, half(t.glow_color));
+    // FUN_00553D70: rows facing the camera (FUN_002410D8 with camera − position) at + y `m_iconHeight`.
+    let at = pos + Vec3::Y * t.icon_height;
+    let [x, y, z] = look_rows(camera - at);
+    let model = glam::Mat4::from_cols((x * t.icon_scale).extend(0.0), (y * t.icon_scale).extend(0.0), (z * t.icon_scale).extend(0.0), at.extend(1.0));
+    // The model's colour FUN_0052F5A8: `m_iconColor` rgb with alpha = the fade.
+    let tint = mem42(glam::Vec4::new(t.icon_color.x, t.icon_color.y, t.icon_color.z, a), 1.0);
+    // The icon: the rows × `m_powerupScale`, moved `m_powerupWidth` along −z (towards the camera), the quad ±1.
+    let c = at - z * t.powerup_width;
+    let (xs, ys) = (x * t.powerup_scale, y * t.powerup_scale);
+    let v = [(c - xs - ys, [1.0, 0.0]), (c - xs + ys, [1.0, 1.0]), (c + xs - ys, [0.0, 0.0]), (c + xs + ys, [0.0, 1.0])];
+    let icon = strip(&v, half(t.powerup_color));
+    let bubble = billboard(pos + Vec3::Y * t.sphere_height, right, up, t.sphere_scale, half(t.sphere_color));
+    // FUN_00554F18 (grounded): a fan from (0, 0.1, 0) to the 32-point ring × `m_groundGlowScale` at y 0.1.
+    let mut fan = Vec::new();
+    if grounded {
+        let (c0, c1) = (half(t.ground_glow1), half(t.ground_glow2));
+        let lift = pos + Vec3::Y * 0.1;
+        let ring = circle();
+        for w in ring.windows(2) {
+            fan.push(mc3_render::DynTri { corners: [lift, lift + w[0] * t.ground_glow_scale, lift + w[1] * t.ground_glow_scale], uv: [[0.0; 2]; 3], colors: [c0, c1, c1] });
+        }
+    }
+    Draw { glow, icon, bubble, fan, model, tint }
+}
+
+impl Pickups {
+    /// FUN_00551970 for one view: the available records with a type below 15 in the blocks within ±`range` (2, or 4
+    /// with one local player and the city manager's +0x1C → +0x34 clear) of the block of the camera + (40, 0, 40),
+    /// skipping the `last` ones for a racer on its last lap; the list index 0 is never walked (index > 0). Each
+    /// record's ground probe (FUN_00552258: once, 1.3 × `Height` down) is cached.
+    pub fn visible(&mut self, camera: Vec3, range: i32, skip_last: bool, probe: &dyn Fn(Vec3, f32) -> bool) -> Vec<(usize, bool)> {
+        let (col, row) = cell(&self.grid, camera + Vec3::new(40.0, 0.0, 40.0));
+        let (col, row) = (col >> 1, row >> 1);
+        let mut out = Vec::new();
+        for z in row - range..=row + range {
+            for x in col - range..=col + range {
+                let b = z * self.width + x;
+                if b <= 0 {
+                    continue;
+                }
+                let mut at = usize::try_from(b).ok().and_then(|b| self.heads.get(b).copied().flatten());
+                while let Some(i) = at {
+                    at = self.list[i].next;
+                    let p = &mut self.list[i];
+                    if p.state != 1 || (skip_last && p.last) || TYPES <= p.kind {
+                        continue;
+                    }
+                    let grounded = *p.grounded.get_or_insert_with(|| probe(p.position, 1.3 * p.height));
+                    out.push((i, grounded));
+                }
+            }
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -386,7 +557,7 @@ mod tests {
 
     #[test]
     fn height_window() {
-        let p = Pickup { position: Vec3::new(0.0, 10.0, 0.0), height: 2.0, reach2: 4.0, interval: 0.0, bits: 1, kind: 0, state: 1, timer: 0.0, last: false, next: None };
+        let p = Pickup { position: Vec3::new(0.0, 10.0, 0.0), height: 2.0, reach2: 4.0, interval: 0.0, bits: 1, kind: 0, state: 1, timer: 0.0, last: false, grounded: None, next: None };
         let before = Vec3::new(5.0, 10.0, 0.0);
         assert!(p.reached(before, Vec3::new(0.0, 9.0, 0.0)));
         assert!(!p.reached(before, Vec3::new(0.0, 8.9, 0.0)));
@@ -409,5 +580,18 @@ mod tests {
         let cps = [([0.0, 0.0, 0.0, 0.0, 13.0, 1.0, 0.0], 4.0), ([0.0, 0.0, 9.0, 0.0, 3.0, 1.0, 0.0], 4.0)];
         assert_eq!(Pickups::along(&cps, true, grid(), true, &|q| Some(q)).list.len(), 1 + 1);
         assert_eq!(Pickups::along(&cps, false, grid(), true, &|q| Some(q)).list.len(), 2 + 1);
+    }
+
+    #[test]
+    fn draw_fades_and_fans() {
+        assert_eq!(fade(0.0), 1.0);
+        assert_eq!(fade(125.0), 1.0);
+        assert_eq!(fade(187.5), 0.5);
+        assert_eq!(fade(300.0), 0.0);
+        let t = DrawTune::default();
+        let (r, u) = (Vec3::X, Vec3::Y);
+        let d = draw(&t, Vec3::ZERO, true, Vec3::new(0.0, 2.0, 10.0), r, u);
+        assert_eq!((d.glow.len(), d.icon.len(), d.bubble.len(), d.fan.len()), (2, 2, 2, 31));
+        assert!(draw(&t, Vec3::ZERO, false, Vec3::new(0.0, 2.0, 10.0), r, u).fan.is_empty());
     }
 }

@@ -1418,6 +1418,12 @@ struct Game {
     fog_layers: Option<(mc3_render::DynLayerId, mc3_render::DynLayerId)>,
     /// The checkpoint markers' ground discs (untextured, normal blend).
     marker_layer: Option<mc3_render::DynLayerId>,
+    /// The pickups' draw (abilities.md "Draw", FUN_00553618): the 15 type tunes, the textures (glow, bubble, the 15
+    /// icons; `None` when missing), their layers (the same order, then the untextured fan) and `hud_powerup`.
+    pickup_tunes: Vec<pickups::DrawTune>,
+    pickup_textures: Vec<Option<(u32, u32, Vec<u8>)>>,
+    pickup_layers: Vec<Option<mc3_render::DynLayerId>>,
+    pickup_model: Option<(Scene, Option<ModelId>)>,
     /// The checkpoint markers' glows (FUN_00255458): the `fx_hlight_glow` and `fx_starpattern` textures and their
     /// additive layers.
     glow_textures: Vec<(u32, u32, Vec<u8>)>,
@@ -1770,6 +1776,10 @@ impl Game {
             debris_layer: None,
             fog_layers: None,
             marker_layer: None,
+            pickup_tunes: Vec::new(),
+            pickup_textures: Vec::new(),
+            pickup_layers: Vec::new(),
+            pickup_model: None,
             glow_textures: Vec::new(),
             glow_layers: None,
             prop_glow_layers: None,
@@ -2610,6 +2620,7 @@ impl Game {
                     log::info!("pickups: {} records (power-ups {})", pk.list.len(), if on { "on" } else { "off" });
                     game.pickups = Some(pk);
                     game.held = vec![pickups::NONE; 1 + game.opponents.len()];
+                    game.load_pickup_art();
                 }
             }
             game.car = Some(car);
@@ -2644,6 +2655,14 @@ impl Game {
         }
         for (scene, id) in &mut self.chunk_models {
             *id = Some(renderer.add_model(device, queue, scene));
+        }
+        // One `hud_powerup` slot per pickup record.
+        if let (Some((scene, id)), Some(pk)) = (&mut self.pickup_model, &self.pickups) {
+            let per = scene.instances.len();
+            let one: Vec<_> = scene.instances[..per].to_vec();
+            scene.instances = (0..pk.list.len().max(1)).flat_map(|_| one.iter().cloned()).collect();
+            *id = Some(renderer.add_model(device, queue, scene));
+            scene.instances.truncate(per);
         }
         // One icon slot per racer car (the opponents, AI and local players).
         if let Some((scene, id)) = &mut self.icon_model {
@@ -2853,6 +2872,34 @@ impl Game {
                 None
             }
         }
+    }
+
+    /// FUN_00553618 (the level load): per type the draw tune `tune/powerup/powerup_<name>.mcpowerup` (defaults when
+    /// absent) and the icon `hud_pu_<icon>`, the textures `hud_pu_bkgrnd_glow` / `hud_pu_bubble` and the model
+    /// `hud_powerup`.
+    fn load_pickup_art(&mut self) {
+        let Some(tune) = self.tune_dir.as_deref().map(std::path::PathBuf::from) else { return };
+        let png = tune.parent().and_then(|a| a.parent()).map(|o| o.join("png").join("texture")).unwrap_or_default();
+        self.pickup_tunes = mc3_assets::race::POWERUP_NAMES
+            .iter()
+            .map(|n| Tune::load(tune.join("powerup").join(format!("powerup_{}.mcpowerup", n.to_lowercase()))).map(|t| pickups::DrawTune::from_tune(&t)).unwrap_or_default())
+            .collect();
+        let load = |name: &str| match image::open(png.join(format!("{}.png", name.to_lowercase()))) {
+            Ok(img) => {
+                let img = img.to_rgba8();
+                Some((img.width(), img.height(), img.into_raw()))
+            }
+            Err(e) => {
+                log::warn!("pickup texture {name}: {e}");
+                None
+            }
+        };
+        self.pickup_textures = ["hud_pu_bkgrnd_glow", "hud_pu_bubble"].into_iter().map(|n| load(n)).chain(pickups::ICONS.iter().map(|i| load(&format!("hud_pu_{i}")))).collect();
+        match Scene::load(self.scene_dir.join("hud_powerup.glb")) {
+            Ok(scene) => self.pickup_model = Some((scene, None)),
+            Err(e) => log::warn!("hud_powerup: {e:#}"),
+        }
+        self.layers_dirty = true;
     }
 
     /// The roadside debris (FUN_001CE108): `city/<city>/<city>_trash.ait`, `tune/effects/ground_particle_{trash,
@@ -4984,6 +5031,20 @@ impl Game {
                 let a = l(&self.glow_textures[0]);
                 (a, l(&self.glow_textures[1]))
             });
+            // The pickups: the glow FUN_0052ECB8(2) additive; the icon, the bubble and the fan after FUN_00553D70's
+            // FUN_0052ECB8(0) normal blend.
+            self.pickup_layers = self
+                .pickup_textures
+                .iter()
+                .enumerate()
+                .map(|(k, t)| {
+                    let kind = if k == 0 { mc3_render::DynKind::Additive } else { mc3_render::DynKind::Blend };
+                    t.as_ref().map(|(w, h, rgba)| renderer.add_dynamic_layer(device, queue, kind, 0.0, *w, *h, rgba))
+                })
+                .collect();
+            if !self.pickup_textures.is_empty() {
+                self.pickup_layers.push(Some(renderer.add_dynamic_layer(device, queue, mc3_render::DynKind::Blend, 0.0, 1, 1, &[255, 255, 255, 255])));
+            }
             self.layers_dirty = false;
         }
         // FUN_001F2A90: one strip per paper, UVs of its tile in the 8 × 8 sheet, colour in the PS2 scale.
@@ -5135,6 +5196,56 @@ impl Game {
             }
             if let Some(layer) = self.marker_layer {
                 renderer.set_dynamic_triangles(device, layer, &discs);
+            }
+        }
+        // The pickups (manager vt FUN_00551970 → FUN_00552258 → FUN_00553A20): blocks within ±4 of the camera's with one
+        // local player (±2 in split screen; the city manager's +0x1C → +0x34 byte, which would force 2, is 0 in every
+        // shipped city pack).
+        if let Some(pk) = &mut self.pickups {
+            let inv = view.inverse();
+            let (camera, right, up) = (inv.w_axis.truncate(), inv.x_axis.truncate(), inv.y_axis.truncate());
+            let range = if glow_players == 1 { 4 } else { 2 };
+            let skip_last = self.race.as_ref().is_some_and(|(p, _)| p.racer.laps_left < 2 && p.racer.passed & 0xFF != 0);
+            let physics = self.world.as_ref().map(|w| &w.physics);
+            // FUN_00552258's probe: the world ray query (every body) from the position down by 1.3 × `Height`.
+            let probe = |q: Vec3, len: f32| {
+                physics.is_some_and(|ph| ph.cast_ray(&rapier3d::prelude::Ray::new(q, -Vec3::Y), len, true, rapier3d::prelude::QueryFilter::default()).is_some())
+            };
+            let shown = pk.visible(camera, range, skip_last, &probe);
+            let mut tris: Vec<Vec<mc3_render::DynTri>> = vec![Vec::new(); self.pickup_layers.len()];
+            let n = pk.list.len().max(1);
+            let mut mats = vec![glam::Mat4::ZERO; n];
+            let mut cols = vec![[0.0f32; 4]; n];
+            for (i, grounded) in shown {
+                let r = &pk.list[i];
+                let Some(t) = self.pickup_tunes.get(r.kind as usize) else { continue };
+                let d = pickups::draw(t, r.position, grounded, camera, right, up);
+                if let Some(v) = tris.get_mut(0) {
+                    v.extend(d.glow);
+                }
+                if let Some(v) = tris.get_mut(1) {
+                    v.extend(d.bubble);
+                }
+                if let Some(v) = tris.get_mut(2 + r.kind as usize) {
+                    v.extend(d.icon);
+                }
+                if let Some(v) = tris.last_mut() {
+                    v.extend(d.fan);
+                }
+                mats[i] = d.model;
+                cols[i] = d.tint;
+            }
+            for (layer, t) in self.pickup_layers.iter().zip(&tris) {
+                if let Some(layer) = layer {
+                    renderer.set_dynamic_triangles(device, *layer, t);
+                }
+            }
+            if let Some((scene, Some(id))) = &self.pickup_model {
+                let base: Vec<glam::Mat4> = scene.instances.iter().map(|i| i.transform).collect();
+                let per = base.len();
+                let m: Vec<glam::Mat4> = mats.iter().flat_map(|m| base.iter().map(move |b| *m * *b)).collect();
+                let c: Vec<[f32; 4]> = cols.iter().flat_map(|c| std::iter::repeat_n(*c, per)).collect();
+                renderer.set_instances_colored(queue, *id, &m, &c);
             }
         }
         // The racers' world icons (race slot +0x11C, FUN_003DB3E8, before the markers): unless paused (DAT_00616330,

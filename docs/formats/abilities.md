@@ -137,7 +137,7 @@ flag, detonate, paint and tag races.
   effect fields cleared) by the wreck recovery's flag-2 end (FUN_002C35F8) and a Last Man Out elimination
   (FUN_003F8E98); the port empties `Game::held` at both.
 
-- **Draw** (traced 2026-12-08, not ported, G-10). Resources (FUN_00553618 at the level load 0x1AA1B4, freed by
+- **Draw** (traced and ported 2026-12-08, G-10: `pickups::draw`, drawn per view after the markers). Resources (FUN_00553618 at the level load 0x1AA1B4, freed by
   FUN_005538D8 at 0x1AA36C): textures `hud_pu_bubble` (DAT_00622FCC), `hud_pu_bkgrnd_glow` (DAT_00622FD0), the model
   `hud_powerup` (DAT_00622FD4), the `fx/powerup_icecube` / `fx/powerup_shield` effects, and per type (15) a tune
   object (0xC0 bytes, FUN_00553218 defaults) loaded from `tune/powerup/powerup_<name>.mcpowerup` (names 0x622F28,
@@ -164,8 +164,11 @@ flag, detonate, paint and tag races.
   4. grounded only, FUN_00554F18: an untextured fan (33 vertices) at the position: centre (0, 0.1, 0) in
      `m_groundGlowColor1`, a ring of 32 points (DAT_00705698: the unit x axis turned about y by 2π·i/31) ×
      `m_groundGlowScale` at y 0.1 in `m_groundGlowColor2`, alpha × a.
-  Colours go to the GS halved (rgb / 2, (alpha · 255 + 1) / 2). The blend states (FUN_0052ECB8 / FUN_00530200) are
-  not traced.
+  Colours go to the GS halved (rgb / 2, (alpha · 255 + 1) / 2). Blend: FUN_0052ECB8(2) before the glow writes ALPHA
+  0x48 (additive); FUN_00553D70 sets FUN_0052ECB8(0) = 0x44 (normal blend), which stays for the icon, the bubble and
+  the fan. The model's draw is wrapped in FUN_0052EE80(1) / (0), not traced (GU-101; the port draws it with the
+  glb's material). The port's view range is ±4 with one local player and ±2 otherwise (FUN_00258088's byte is 0 in
+  every shipped city pack).
 
 Behaviour (gauge fill, strikes, time warp, powerup effects) is X-10.
 

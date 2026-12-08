@@ -927,6 +927,8 @@ setup.SetAction(r =>
     // The body chunks (particles.md "Body chunks", FUN_001BF7A8): `model/chunk0..2`, one per chunk buffer.
     foreach (var m in new[] { "chunk0", "chunk1", "chunk2" })
         rc |= Gltf($"model/{m}.mod", Path.Combine(outDir.FullName, m + ".glb"));
+    // The powerup pickups' model (abilities.md "Draw", FUN_00553618: `hud_powerup`).
+    rc |= Gltf("model/hud_powerup.mod", Path.Combine(outDir.FullName, "hud_powerup.glb"));
     List<string> trainTypes;
     using (var assets = GameArchive.Open(assetsDat))
         trainTypes = assets.Entries.Where(e => e.Name.StartsWith("tune/city/", StringComparison.OrdinalIgnoreCase) && e.Name.EndsWith(".traintype", StringComparison.OrdinalIgnoreCase))

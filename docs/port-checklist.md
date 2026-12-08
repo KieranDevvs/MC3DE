@@ -934,6 +934,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       (the car's +0x4C → +0x38 / +0x34 → +0x60 → +0xC values' difference) / 150 and the vehicle's AiCO range
       position (FUN_004B1FB0). Those car values are not mapped, so career races keep the scale 0.5 and the
       opponents' upgrades as the mediator's slots set them. Replace by tracing car +0x4C's +0x34 / +0x38.
+- [ ] GU-101 The pickup model's render state (G-10; opened 2026-12-08): FUN_00553D70 wraps the `hud_powerup` draw
+      in FUN_0052EE80(1) / FUN_0052EE80(0), not traced; the port draws the model with its glb material tinted by
+      mem 42 of `m_iconColor` (alpha = the fade). Replace by tracing FUN_0052EE80.
 - [x] GU-100 The checkpoint pickups' ground probe filter (G-10; opened and closed 2026-12-08): FUN_005527A0 keeps a
       record only where the world's ray query (level vtable 0x6274B8 +0x60 FUN_004E76D0, arguments 0, −1, −1, 0xF)
       from 2 m above to 2 m below hits. The low byte of the last argument picks the object lists (FUN_004E03B8 bits; 0xF:
@@ -2580,7 +2583,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       type; `--powerups on|off`, MenuCustom's toggle; live: the player takes pickup 112 of atl_tag_easy_long_map01,
       type 7; the holder is emptied by FUN_002DADE8 at the wreck recovery and a Last Man Out elimination;
       `ResetOnLap` (+4) has no reader; a race without records builds them along its checkpoints, FUN_005527A0,
-      `Pickups::along`, live on atl_ordered_easy_alf_race02; GU-100 closed); open: the drawn pickups (traced: abilities.md "Draw"), the holder's notice,
+      `Pickups::along`, live on atl_ordered_easy_alf_race02; GU-100 closed; the pickups are drawn, abilities.md "Draw", `pickups::draw`, the model exported as
+      `hud_powerup.glb`, checked in a --shot of atl_tag_easy_long_map01, GU-101); open: the holder's notice,
       the 13 powerup effects (and their restart on the
       finishing grid, from GU-98), the AI's use)
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the
