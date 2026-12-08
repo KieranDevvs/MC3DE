@@ -636,6 +636,96 @@ fn race_option_screen(screen: u8) -> (&'static str, pause::Action, &'static str)
     }
 }
 
+/// One MenuCtrlConfig update on its screen `a` (the front end's or the pause's); Some(map) when triangle leaves
+/// with the map to keep.
+fn ctrl_config_step(c: &mut CtrlConfig, a: &mut Paused, pressed: u32, dt: f32, sticks: [u8; 4], tune: Option<&std::path::Path>, lang: &'static str) -> Option<controlmap::Bindings> {
+        if let Some(conf) = &mut a.confirm {
+            if pressed & 0x1000 != 0 {
+                conf.menu.up();
+            }
+            if pressed & 0x4000 != 0 {
+                conf.menu.down();
+            }
+            let answer = if pressed & (0x40 | 0x800) != 0 {
+                match conf.menu.action() {
+                    Some(pause::Action::Answer(v)) => Some(v),
+                    _ => None,
+                }
+            } else if pressed & 0x10 != 0 {
+                frontend::confirm_cancel(&conf.menu.items)
+            } else {
+                None
+            };
+            let Some(v) = answer else { return None };
+            let asked = conf.action;
+            a.confirm = None;
+            a.option_screen = frontend::CTRL_CONFIG_OPTION_SCREEN;
+            c.wait = 0.7;
+            match (asked, v) {
+                (pause::Action::CtrlPreset(k), 1) => {
+                    if let Some(p) = c.presets.get(k as usize) {
+                        log::info!("controller config: preset {}", p.0);
+                        c.bindings = p.1;
+                        c.rebuild(a);
+                    }
+                }
+                (pause::Action::Header, 1) => return Some(c.bindings),
+                _ => {}
+            }
+            return None;
+        }
+        if let Some(row) = c.capture {
+            let Some((dvc, key)) = controlmap::capture(row, pressed, sticks) else { return None };
+            c.capture = None;
+            c.wait = 0.7;
+            match controlmap::assign(&mut c.bindings, row, dvc, key) {
+                Some(true) => {
+                    log::info!("controller config: {} = ({dvc}, {key:#x})", controlmap::MAP_ACTIONS[row]);
+                    c.rebuild(a);
+                }
+                Some(false) => log::info!("controller config: ({dvc}, {key:#x}) refused for {}", controlmap::MAP_ACTIONS[row]),
+                None => {}
+            }
+            return None;
+        }
+        if c.wait > 0.0 {
+            c.wait -= dt;
+            return None;
+        }
+        if pressed & 0x1000 != 0 {
+            a.menu.up();
+        }
+        if pressed & 0x4000 != 0 {
+            a.menu.down();
+        }
+        match a.menu.action() {
+            Some(pause::Action::CtrlPreset(k)) if pressed & 0x40 != 0 => {
+                if let Some(tune) = tune {
+                    a.open_confirm_with(tune, lang, pause::Action::CtrlPreset(k), "MB_ConfirmResetMapping", 7, frontend::confirm_items_mask(3, 2));
+                    a.option_screen = 1;
+                }
+            }
+            Some(pause::Action::CtrlAction(i)) if pressed & 0x40 != 0 => c.capture = Some(i as usize),
+            Some(pause::Action::CtrlAction(i)) if pressed & 0x80 != 0 => {
+                controlmap::config_clear(&mut c.bindings, i as usize);
+                c.rebuild(a);
+            }
+            _ => {}
+        }
+        if pressed & 0x10 != 0 {
+            if c.marked {
+                if let Some(tune) = tune {
+                    a.open_confirm_with(tune, lang, pause::Action::Header, "MB_ConfirmUnmappedControls", 7, frontend::confirm_items_mask(3, 2));
+                    a.option_screen = 1;
+                }
+            } else {
+                return Some(c.bindings);
+            }
+        }
+        None
+    }
+
+
 /// listed).
 fn race_loc(path: &std::path::Path) -> Result<(String, Vec<mc3_assets::race::LocRace>, Option<usize>)> {
     let parts: Vec<_> = path.components().collect();
@@ -5186,6 +5276,11 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         if args.options {
             paused.open_race_options(&game, args.settings.lang());
             // With --audio-options / --hud-options / --camera-options / --game-options: that screen over it.
+            if let (true, Some(tune)) = (args.ctrl_config, game.tune_dir.as_deref()) {
+                let tune = std::path::Path::new(tune);
+                paused.push_menu(Paused::ctrl_config_menu(tune, true, args.settings.lang()), game.strings.get("Configure").to_string());
+                CtrlConfig::new(tune, &args.settings, &mut paused);
+            }
             let screen = [(args.audio_options, 9), (args.hud_options, 8), (args.camera_options, 0x3C), (args.game_options, 0x41)].iter().find(|(on, _)| *on).map(|&(_, n)| n);
             if let (Some(n), Some(tune)) = (screen, game.tune_dir.as_deref()) {
                 let (ui, kind, heading) = race_option_screen(n);
@@ -5957,6 +6052,13 @@ impl CtrlConfig {
     /// The screen as FUN_00381978 opens it: the working map from the profile's (the saved `pad_bindings`, else the
     /// scheme's preset), the rows built and the first selectable row selected.
     fn open(tune: &std::path::Path, settings: &settings::Settings, strings: &strings::Strings) -> (Paused, CtrlConfig) {
+        let mut screen = Paused::ctrl_config(tune, settings.lang(), strings);
+        let c = CtrlConfig::new(tune, settings, &mut screen);
+        (screen, c)
+    }
+
+    /// The working map and rows on `screen`, the first selectable row selected.
+    fn new(tune: &std::path::Path, settings: &settings::Settings, screen: &mut Paused) -> CtrlConfig {
         let presets = CtrlConfig::presets(tune);
         let bindings = match settings.pad_bindings.as_deref() {
             Some(b) if b.len() == 40 => std::array::from_fn(|i| (b[i][0], b[i][1])),
@@ -5969,11 +6071,10 @@ impl CtrlConfig {
                 presets.get(k).map(|p| p.1).unwrap_or([(0, 0); 40])
             }
         };
-        let mut screen = Paused::ctrl_config(tune, settings.lang(), strings);
         let mut c = CtrlConfig { bindings, presets, capture: None, wait: 0.7, marked: false };
-        c.rebuild(&mut screen);
+        c.rebuild(screen);
         screen.menu.select_first();
-        (screen, c)
+        c
     }
 
     /// The presets (FUN_004BA958's `.maps` list: `Filename` and `Name` per `Map`, each loaded by FUN_004BA020).
@@ -6749,6 +6850,7 @@ impl App {
     fn open_pause(&mut self) {
         let Some(paused) = Paused::new(&self.game, self.args.settings.lang()) else { return };
         self.pause_closing = None;
+        self.race_ctrl = None;
         if self.pause_font.is_none() {
             if let Some(g) = &mut self.gfx {
                 let fonts = self.game.scene_dir.join("strings").join("fonts");
@@ -6787,6 +6889,11 @@ impl App {
     /// work the list, or MenuConfirm's message box over it (FUN_00365AC0: cross sends the selected answer, triangle
     /// the first no / cancel, FUN_003663C0).
     fn pause_press(&mut self, pressed: u32) {
+        if self.race_ctrl.is_some() {
+            // Key events between frames: no time passes.
+            self.race_ctrl_press(pressed, 0.0);
+            return;
+        }
         if pressed & 0x800 != 0 {
             self.toggle_pause();
             return;
@@ -6843,6 +6950,37 @@ impl App {
         }
         if pressed & 0x40 != 0 {
             self.pause_select();
+        }
+    }
+
+    /// MenuGeneral's `CM_Controller_Config` over the pause (FUN_00339D58(0x0C)): MenuCtrlConfig on the ingame
+    /// `controllerconfiglist.ui` / `menuctrlconfig.ui`, heading `Configure`, over the profile's map.
+    fn open_race_ctrl_config(&mut self) {
+        let Some(tune) = self.game.tune_dir.clone().map(std::path::PathBuf::from) else { return };
+        let lang = self.args.settings.lang();
+        let heading = self.game.strings.get("Configure").to_string();
+        let Some(p) = &mut self.pause else { return };
+        p.push_menu(Paused::ctrl_config_menu(&tune, true, lang), heading);
+        self.race_ctrl = Some(CtrlConfig::new(&tune, &self.args.settings, p));
+    }
+
+    /// The pad's bits while MenuCtrlConfig is over the pause (ctrl_config_step); triangle's leave keeps the map
+    /// (save_ctrl_config's) and returns to the Options list.
+    fn race_ctrl_press(&mut self, pressed: u32, dt: f32) {
+        let sticks = self.input.pad_state().map_or([128; 4], |p| p.sticks);
+        let tune = self.game.tune_dir.clone().map(std::path::PathBuf::from);
+        let lang = self.args.settings.lang();
+        let (Some(c), Some(p)) = (&mut self.race_ctrl, &mut self.pause) else { return };
+        let Some(b) = ctrl_config_step(c, p, pressed, dt, sticks, tune.as_deref(), lang) else { return };
+        self.args.settings.pad_bindings = Some(b.iter().map(|&(d, k)| [d, k]).collect());
+        self.args.settings.save();
+        self.input.set_pad_map(controlmap::PadMap::from_bindings(&b));
+        self.race_ctrl = None;
+        if let Some(p) = &mut self.pause
+            && let Some((menu, heading)) = p.back.pop()
+        {
+            p.menu = menu;
+            p.heading = heading;
         }
     }
 
@@ -6930,6 +7068,7 @@ impl App {
             },
             Some(pause::Action::Options) => self.open_race_options(),
             Some(pause::Action::Screen(n @ (8 | 9 | 0x3C | 0x41))) => self.open_race_option_screen(n),
+            Some(pause::Action::Screen(0x0C)) => self.open_race_ctrl_config(),
             // FUN_0033B480(0x24): the tuning line's MenuConfirm (race flag +0x0D is set while racing).
             Some(pause::Action::TuneVehicle) => {
                 if let (Some(tune), Some(p)) = (self.game.tune_dir.clone(), &mut self.pause) {
@@ -6997,7 +7136,11 @@ impl App {
             None => &mut p.menu,
         });
         pressed |= mouse_menu(list, cursor, moved, clicked) & if boxed { 0x50 } else { 0x40 };
-        self.pause_press(pressed);
+        if self.race_ctrl.is_some() {
+            self.race_ctrl_press(pressed, dt);
+        } else {
+            self.pause_press(pressed);
+        }
         let race_state = self.game.race.as_ref().map_or(0, |(_, c)| c.state as i32);
         if let Some(p) = &mut self.pause {
             p.step(dt, race_state);
@@ -7102,19 +7245,25 @@ impl Paused {
     /// heading `Configure`.
     fn ctrl_config(tune: &std::path::Path, lang: &'static str, strings: &strings::Strings) -> Paused {
         let mut p = Paused::front_end_screen(tune, lang, "menuctrlconfig.ui", "bg_options", Vec::new(), frontend::CTRL_CONFIG_OPTION_SCREEN, Some(strings.get("Configure")));
-        let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(tune, false, lang, name)).map_err(|e| log::warn!("controller config: {e:#}")).unwrap_or_default();
+        p.menu = Paused::ctrl_config_menu(tune, false, lang);
+        if let Some(player) = &mut p.player {
+            player.set_global("Showcredits", flash::Value::Int(0));
+        }
+        p
+    }
+
+    /// MenuCtrlConfig's list: `ControllerConfigList` placed by `menuctrlconfig.ui` (front end or ingame folder).
+    fn ctrl_config_menu(tune: &std::path::Path, in_race: bool, lang: &'static str) -> pause::PauseMenu {
+        let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(tune, in_race, lang, name)).map_err(|e| log::warn!("controller config: {e:#}")).unwrap_or_default();
         let list = load("controllerconfiglist.ui");
         let mut style = pause::Style::from_tunes(&list, &load("menuctrlconfig.ui"));
         let col = |n: u8| list.f32(&format!("Column_{n}.Width"), 0.0);
         style.x += col(0);
         style.width = col(1);
         style.align = list.f32("Column_1.AlignmentH", 1.0) as i32;
-        p.menu = pause::PauseMenu::new(style, Vec::new());
-        p.menu.value_x = col(1) + col(2);
-        if let Some(player) = &mut p.player {
-            player.set_global("Showcredits", flash::Value::Int(0));
-        }
-        p
+        let mut menu = pause::PauseMenu::new(style, Vec::new());
+        menu.value_x = col(1) + col(2);
+        menu
     }
 
     /// MenuCredits (screen 0x42, `mcMenuCredits`, vtable 0x628DB8 on MenuSimple) in the front end: no lines (the items
@@ -7550,6 +7699,8 @@ struct App {
     /// The mouse buttons and frame-pixel cursor at the last pause update (U-09).
     menu_prev_mouse: u32,
     menu_cursor_at: Option<(f32, f32)>,
+    /// MenuCtrlConfig over the pause (the in-race Options' `CM_Controller_Config`).
+    race_ctrl: Option<CtrlConfig>,
 }
 
 /// The pause menu on screen: the item list and the `pause.swf` background.
@@ -8290,92 +8441,8 @@ impl App {
         let Some(t) = &mut self.title else { return };
         let (Some(c), Some(a)) = (&mut t.ctrl, &mut t.options_link) else { return };
         a.step(dt, 0);
-        if let Some(conf) = &mut a.confirm {
-            if pressed & 0x1000 != 0 {
-                conf.menu.up();
-            }
-            if pressed & 0x4000 != 0 {
-                conf.menu.down();
-            }
-            let answer = if pressed & (0x40 | 0x800) != 0 {
-                match conf.menu.action() {
-                    Some(pause::Action::Answer(v)) => Some(v),
-                    _ => None,
-                }
-            } else if pressed & 0x10 != 0 {
-                frontend::confirm_cancel(&conf.menu.items)
-            } else {
-                None
-            };
-            let Some(v) = answer else { return };
-            let asked = conf.action;
-            a.confirm = None;
-            a.option_screen = frontend::CTRL_CONFIG_OPTION_SCREEN;
-            c.wait = 0.7;
-            match (asked, v) {
-                (pause::Action::CtrlPreset(k), 1) => {
-                    if let Some(p) = c.presets.get(k as usize) {
-                        log::info!("controller config: preset {}", p.0);
-                        c.bindings = p.1;
-                        c.rebuild(a);
-                    }
-                }
-                (pause::Action::Header, 1) => {
-                    let b = c.bindings;
-                    self.save_ctrl_config(b);
-                }
-                _ => {}
-            }
-            return;
-        }
-        if let Some(row) = c.capture {
-            let Some((dvc, key)) = controlmap::capture(row, pressed, sticks) else { return };
-            c.capture = None;
-            c.wait = 0.7;
-            match controlmap::assign(&mut c.bindings, row, dvc, key) {
-                Some(true) => {
-                    log::info!("controller config: {} = ({dvc}, {key:#x})", controlmap::MAP_ACTIONS[row]);
-                    c.rebuild(a);
-                }
-                Some(false) => log::info!("controller config: ({dvc}, {key:#x}) refused for {}", controlmap::MAP_ACTIONS[row]),
-                None => {}
-            }
-            return;
-        }
-        if c.wait > 0.0 {
-            c.wait -= dt;
-            return;
-        }
-        if pressed & 0x1000 != 0 {
-            a.menu.up();
-        }
-        if pressed & 0x4000 != 0 {
-            a.menu.down();
-        }
-        match a.menu.action() {
-            Some(pause::Action::CtrlPreset(k)) if pressed & 0x40 != 0 => {
-                if let Some(tune) = &tune {
-                    a.open_confirm_with(tune, lang, pause::Action::CtrlPreset(k), "MB_ConfirmResetMapping", 7, frontend::confirm_items_mask(3, 2));
-                    a.option_screen = 1;
-                }
-            }
-            Some(pause::Action::CtrlAction(i)) if pressed & 0x40 != 0 => c.capture = Some(i as usize),
-            Some(pause::Action::CtrlAction(i)) if pressed & 0x80 != 0 => {
-                controlmap::config_clear(&mut c.bindings, i as usize);
-                c.rebuild(a);
-            }
-            _ => {}
-        }
-        if pressed & 0x10 != 0 {
-            if c.marked {
-                if let Some(tune) = &tune {
-                    a.open_confirm_with(tune, lang, pause::Action::Header, "MB_ConfirmUnmappedControls", 7, frontend::confirm_items_mask(3, 2));
-                    a.option_screen = 1;
-                }
-            } else {
-                let b = c.bindings;
-                self.save_ctrl_config(b);
-            }
+        if let Some(b) = ctrl_config_step(c, a, pressed, dt, sticks, tune.as_deref(), lang) {
+            self.save_ctrl_config(b);
         }
     }
 
@@ -10447,7 +10514,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, loading: Some(loading), args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, loading: Some(loading), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }

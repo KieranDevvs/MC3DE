@@ -2655,8 +2655,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       its Audio / HUD / Camera / Game links open those screens over the pause with their in-race lines
       (`option_items`, `App::open_race_option_screen`, `--pause --options --audio-options` etc.): the leading music
       channel (FUN_00384338 → FUN_001AD8E8, `music_channel`, live), `CM_Hud_On` / `_Off` (`Game::hud_on`, reset each
-      load), no default camera, no manual save; left / right step the values and back saves them. The in-race
-      controller screen and the tuner (0x3A) are not ported. `CM_Hud_Options` opens
+      load), no default camera, no manual save; left / right step the values and back saves them. The controller
+      line opens MenuCtrlConfig over the pause on the ingame `controllerconfiglist.ui` / `menuctrlconfig.ui`
+      (`App::open_race_ctrl_config`, the front end's `ctrl_config_step`; leaving keeps the map and rebinds the pad,
+      `--pause --options --ctrl-config`). The tuner (0x3A) is not ported. `CM_Hud_Options` opens
       MenuHud (screen 8, `Paused::hud_options`): the 3D arrow (`hud_arrow`, applied at the next game load), the
       rear-view mirror (`rear_mirror`), the mini map rotation (`minimap_rotation`; off keeps north up, FUN_002868C8 /
       `HudInput::north_up`) and the icon transparency (`icon_transparency`, kept for the racers' world icons

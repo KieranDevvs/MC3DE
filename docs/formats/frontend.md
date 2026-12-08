@@ -995,7 +995,9 @@ Restart / Next Race. It sets every value above. `MyMoney` is a new profile's mon
   - No cheats, language or credits.
   Back (MenuSimple's triangle) returns to the pause list. Ported (`frontend::race_options_items`,
   `Paused::open_race_options`, `--pause --options`): the list, back and the tuning confirm. Not ported: the
-  in-race controller screen and screen 0x3A.
+  screen 0x3A. The controller line opens MenuCtrlConfig over the pause, its list on the ingame
+  `controllerconfiglist.ui` / `menuctrlconfig.ui` with the heading `Configure`; it works as in the front end and
+  triangle's leave returns to the Options list (`App::open_race_ctrl_config`).
 - The option screens in a race (MenuAudio 9, MenuHud 8, MenuCamera 0x3C, MenuGameOptions 0x41) go over the pause on
   the ingame `pausemenulist.ui` and their `.ui`, headed `AudioOptions`, `HudOptions`, `CameraScreen` and
   `OptionsScreen`. Their lines differ from the front end's:
