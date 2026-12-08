@@ -179,8 +179,8 @@ flag, detonate, paint and tag races.
   FUN_00551970 sets lighting off, alpha test on (FUN_0052EBF0(1)), z test 2 and no z write; FUN_00553A20 lighting
   off (FUN_0052E8A0(0)) and fog off (FUN_0052EE00(0)); FUN_001EB948 draws under that immediate-mode state. Ported as
   `Pass::Unfogged` (unfogged, normal blend, depth write). The alpha test's function and reference are not set on
-  this path: they are what the player draw (race vt+0xA8 from 0x511D64) left, after FUN_001C2D10 / FUN_001D5B08 /
-  FUN_001D0420 / FUN_0024FFB0 (GU-101). The port's view range is ±4 with one local player and ±2 otherwise (FUN_00258088's byte is 0 in
+  this path but inherited from the player draw: its reset at 0x511AE0 (FUN_0052F678) leaves ATST 7 NOTEQUAL / AREF 0
+  and FUN_001CCFE8 (via FUN_001CD4B0) ATST 5 GREATER / AREF 0; either way texels with alpha above 0 pass (GU-101). The port's view range is ±4 with one local player and ±2 otherwise (FUN_00258088's byte is 0 in
   every shipped city pack).
 
 - **Powerup holder** (traced 2026-12-08, G-10; `mc3::powerups`). The per-type objects DAT_00618ADC +0x0C (FUN_003CDEA0;

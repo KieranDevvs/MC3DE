@@ -173,8 +173,8 @@ pub enum Pass {
     /// As `Icon` with ZTST 1 (always): the icon transparency option on, the icons seen through the city.
     IconAlways,
     /// The race draw's immediate-mode models (the pickups' `hud_powerup`, FUN_00553D70): normal blend (ALPHA 0x44),
-    /// z write (FUN_0052EE80(1)), z test 2, no fog (FUN_0052EE00(0)), unlit (FUN_0052E8A0(0)); the alpha test is
-    /// GREATER 0x37 as the default pass (GU-101: the frame's inherited ATST / AREF).
+    /// z write (FUN_0052EE80(1)), z test 2, no fog (FUN_0052EE00(0)), unlit (FUN_0052E8A0(0)), alpha test on with the
+    /// player draw's ATST 7 / 5 and AREF 0 (GU-101): texels with alpha above 0 pass.
     Unfogged,
 }
 

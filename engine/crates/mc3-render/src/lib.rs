@@ -225,6 +225,8 @@ struct Pipelines {
     /// FB_ONLY, ZTST GEQUAL; ZBUF write on; ALPHA 0x44 (normal blend); frame alpha masked. Drawn as a passing
     /// pass (blend + depth) and a failing pass (blend only).
     dynamic: wgpu::RenderPipeline,
+    /// `Pass::Unfogged`: no fog, normal blend, alpha test GREATER 0, depth write.
+    unfogged: wgpu::RenderPipeline,
     dynamic_fail: wgpu::RenderPipeline,
     /// Dynamic sprites without alpha test and depth write (particle fog), normal / additive blend.
     sprite_blend: wgpu::RenderPipeline,
@@ -503,6 +505,7 @@ impl Renderer {
             // The debris draws with the VU fog bit clear (GU-26): pass 4 ends with FUN_00253F48 setting it off
             // and no pass-8 object before slot 0xB sets it, so these layers are unfogged.
             dynamic: make_with("dynamic", "vs_unfogged", "fs_blend_pass", Some(normal), true),
+            unfogged: make_with("unfogged", "vs_unfogged", "fs_translucent", Some(normal), true),
             dynamic_fail: make_with("dynamic-fail", "vs_unfogged", "fs_alpha_fail", Some(normal), false),
             sprite_blend: make("sprite-blend", "fs_translucent", Some(normal), false),
             sprite_additive: make("sprite-additive", "fs_additive", Some(additive), false),
@@ -1131,7 +1134,7 @@ impl Renderer {
                 (Pass::TemplateBlend, &p.template_fail),
                 (Pass::Translucent, &p.translucent),
                 // The race's draw (vt+0xA8 from the player draw): the pickups' model.
-                (Pass::Unfogged, &p.dynamic),
+                (Pass::Unfogged, &p.unfogged),
                 // The race's draw after the city (FUN_003DB608): the world icons (slot +0x11C).
                 (Pass::Icon, &p.icon),
                 (Pass::IconAlways, &p.icon_always),
