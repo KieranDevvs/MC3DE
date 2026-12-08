@@ -2589,6 +2589,23 @@ impl Game {
                 let swap = args.players == 2 && game.opponents.is_empty() && matches!(race_kind, Some(10 | 11));
                 let nitro = game.career.as_ref().is_none_or(|(_, u, p)| u.reward(p, career::reward::NITRO));
                 let mut pk = pickups::Pickups::new(&r.powerups, on, pg.grid, swap, nitro);
+                // No records of its own (race +0x88 = 0): the checkpoint classes (4..9, 16..18, 21, 22) and paint (20)
+                // build them along the checkpoints (slot +0xEC FUN_003F3308 / FUN_003EB558).
+                if on && pk.list.is_empty() && matches!(race_kind, Some(4..=9 | 16..=18 | 20..=22)) {
+                    let cps: Vec<([f32; 7], f32)> = r.checkpoints.iter().copied().zip(r.checkpoint_arrow.iter().copied()).collect();
+                    let ordered = matches!(race_kind, Some(7 | 8 | 9 | 19 | 21 | 22));
+                    let physics = &game.world.as_ref().expect("the world is loaded").physics;
+                    // The world's ray query (DAT_00619EEC vt+0x60, mask 0xF) from 2 m above to 2 m below; the port
+                    // leaves the cars out (GU-100).
+                    let cars: Vec<rapier3d::prelude::RigidBodyHandle> = std::iter::once(car.chassis).chain(game.opponents.iter().map(|o| o.car.chassis)).collect();
+                    let probe = |q: Vec3| {
+                        let ray = rapier3d::prelude::Ray::new(q + Vec3::Y * 2.0, -Vec3::Y);
+                        let not_a_car = |_, c: &rapier3d::prelude::Collider| c.parent().is_none_or(|b| !cars.contains(&b));
+                        let filter = rapier3d::prelude::QueryFilter::default().predicate(&not_a_car);
+                        physics.cast_ray(&ray, 4.0, true, filter).map(|(_, toi)| q + Vec3::Y * (2.0 - toi))
+                    };
+                    pk = pickups::Pickups::along(&cps, ordered, pg.grid, nitro, &probe);
+                }
                 // The race start FUN_003DEAB8 → race vt+0xA4 FUN_003DCFF0 → FUN_00550E90.
                 pk.reset(game.clock);
                 if !pk.list.is_empty() {
@@ -3628,9 +3645,10 @@ impl Game {
                         now: now[0],
                         nitro: car.nitro.as_mut().map(|n| (&mut n.charges, n.max_held)),
                         held: &mut held0[0],
+                        skip_last: progress.racer.laps_left < 2 && progress.racer.passed & 0xFF != 0,
                     }];
                     for ((o, h), (b, q)) in self.opponents.iter_mut().zip(held_rest.iter_mut()).zip(self.trigger_prev[1..].iter().zip(&now[1..])).rev() {
-                        racers.push(pickups::Racer { before: *b, now: *q, nitro: o.car.nitro.as_mut().map(|n| (&mut n.charges, n.max_held)), held: h });
+                        racers.push(pickups::Racer { before: *b, now: *q, nitro: o.car.nitro.as_mut().map(|n| (&mut n.charges, n.max_held)), held: h, skip_last: o.progress.racer.laps_left < 2 && o.progress.racer.passed & 0xFF != 0 });
                     }
                     let mut rand = || engine_sound::Lcg::default().next();
                     for t in pk.update(self.clock, &mut racers, &mut rand) {

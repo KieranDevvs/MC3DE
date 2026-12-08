@@ -5,8 +5,9 @@
 //! record (FUN_005512B0 / FUN_00551680 → FUN_00551500), then every record's timer runs (FUN_00551240 → vt+0x0C
 //! FUN_00551F58).
 //!
-//! Not ported: the records the race builds along its checkpoints when it has none of its own (FUN_00550F58 →
-//! FUN_005527A0, from FUN_003EB558 / FUN_003F3308), the drawn pickups (vt+0x28 FUN_00552258), the network path
+//! A race with the option on and no records of its own builds them along its checkpoints ([`Pickups::along`]).
+//!
+//! Not ported: the drawn pickups (vt+0x28 FUN_00552258), the network path
 //! (DAT_00619D5C +0x10 ≥ 0), `ResetOnLap` and the held powerup's effects and use (G-10).
 
 use crate::propglow::Grid;
@@ -36,6 +37,9 @@ pub struct Pickup {
     pub state: u32,
     /// +0x14: the clock time the wait ends.
     pub timer: f32,
+    /// +0x05: built at the last checkpoint (FUN_005527A0); skipped by a racer on its last lap with a checkpoint
+    /// passed.
+    pub last: bool,
     /// +0x44: the next record in its grid cell.
     next: Option<usize>,
 }
@@ -72,6 +76,9 @@ pub struct Racer<'a> {
     pub now: Vec3,
     pub nitro: Option<(&'a mut i32, i32)>,
     pub held: &'a mut u32,
+    /// Its racer record's laps remaining (+0x14) < 2 with the low byte of its passed count (+0x44) set: the records
+    /// marked `last` are skipped.
+    pub skip_last: bool,
 }
 
 /// What a pickup handed out, for the log.
@@ -98,7 +105,7 @@ impl Pickups {
     /// `SwapPosition` (3) unless `swap`, and always 12..14. Every record starts in state 1 with no type
     /// (FUN_00551D88 → FUN_00551D50 before the bits are read) until the race start's [`Pickups::reset`].
     pub fn new(records: &[PowerUp], powerups_on: bool, grid: Grid, swap: bool, nitro: bool) -> Pickups {
-        let mut list: Vec<Pickup> = records
+        let list: Vec<Pickup> = records
             .iter()
             .filter(|p| p.kind != 0 || powerups_on)
             .map(|p| Pickup {
@@ -110,9 +117,88 @@ impl Pickups {
                 kind: NONE,
                 state: 1,
                 timer: 0.0,
+                last: false,
                 next: None,
             })
             .collect();
+        Pickups::filed(list, grid, swap, nitro)
+    }
+
+    /// FUN_00550F58 → FUN_005527A0 (the load set-up slot +0xEC of the checkpoint classes, FUN_003F3308, and paint's,
+    /// FUN_003EB558, with the option on and no records, race +0x88 = 0): per checkpoint (`checkpoints`: x y z a b c d
+    /// and its `Arrow` value +0x128) n records, n = clamp(⌊w / 3⌋, 1, 5) with w = b − 3, less 3 more when w ≥ 3; an
+    /// even n of an ordered race (FUN_004B9ED0: types 7, 8, 9, 19, 21, 22) loses one when `Arrow` < 9.5. An ordered
+    /// race spreads them across the way to the next checkpoint (the last one's: from the previous), unit (dx, dz) in
+    /// the plane, record k at the checkpoint + (dz, −dx) · 6 · OFFSETS[n][k]; an unordered one at the checkpoint +
+    /// 6 · PATTERN[n][k]. Each is kept only where the world probe from 2 m above to 2 m below it hits (the world's
+    /// ray query, mask 0xF), at the hit point: radius 3.5, second radius 4, height c, `SpawnInterval` 2, every type
+    /// but 3, 8, 12..14, `last` on the last checkpoint's. Then FUN_00550FA0(manager, 0, nitro).
+    pub fn along(checkpoints: &[([f32; 7], f32)], ordered: bool, grid: Grid, nitro: bool, probe: &dyn Fn(Vec3) -> Option<Vec3>) -> Pickups {
+        // 0x6737E0 (5 per count) and 0x673848 (5 (x, z) pairs per count).
+        const OFFSETS: [[f32; 5]; 5] = [[0.0; 5], [0.5, -0.5, 0.0, 0.0, 0.0], [0.0, 1.0, -1.0, 0.0, 0.0], [0.5, -0.5, 1.5, -1.5, 0.0], [0.0, 1.0, -1.0, 2.0, -2.0]];
+        const S: f32 = 0.707;
+        const PATTERN: [[(f32, f32); 5]; 5] = [
+            [(0.0, 0.0); 5],
+            [(0.5, -0.5), (-0.5, 0.5), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0)],
+            [(1.0, 0.0), (S, S), (-S, S), (0.0, 0.0), (0.0, 0.0)],
+            [(1.1, 1.1), (1.1, -1.1), (-1.1, -1.1), (-1.1, 1.1), (0.0, 0.0)],
+            [(1.4, 1.4), (1.4, -1.4), (-1.4, -1.4), (-1.4, 1.4), (0.0, 0.0)],
+        ];
+        let bits = [0, 1, 2, 4, 5, 6, 7, 9, 10, 11].iter().fold(0u32, |b, t| b | 1 << t);
+        let mut list = Vec::new();
+        let n_cp = checkpoints.len();
+        for (i, (c, arrow)) in checkpoints.iter().enumerate() {
+            let at = Vec3::new(c[0], c[1], c[2]);
+            let mut w = c[4] - 3.0;
+            if 3.0 <= w {
+                w -= 3.0;
+            }
+            let mut n = ((w / 3.0) as i32).clamp(1, 5);
+            if n % 2 == 0 && ordered && *arrow < 9.5 {
+                n -= 1;
+            }
+            let (mut dx, mut dz) = (0.0, 0.0);
+            if ordered {
+                let other = if i + 1 == n_cp { i.wrapping_sub(1) } else { i + 1 };
+                // With one checkpoint the game reads the record before the array; the port keeps the zero direction.
+                if let Some((o, _)) = checkpoints.get(other) {
+                    (dx, dz) = (o[0] - c[0], o[2] - c[2]);
+                    let l2 = dz * dz + dx * dx + 0.0;
+                    let inv = if 0.0 < l2 { 1.0 / l2.sqrt() } else { 0.0 };
+                    (dx, dz) = (dx * inv, dz * inv);
+                }
+            }
+            for k in 0..n as usize {
+                let mut p = at;
+                if ordered {
+                    let off = OFFSETS[n as usize - 1][k];
+                    p.x += dz * off * 6.0;
+                    p.z -= dx * off * 6.0;
+                } else {
+                    let (ox, oz) = PATTERN[n as usize - 1][k];
+                    p.x += ox * 6.0;
+                    p.z += oz * 6.0;
+                }
+                let Some(hit) = probe(p) else { continue };
+                list.push(Pickup {
+                    position: hit,
+                    height: c[5],
+                    reach2: 16.0,
+                    interval: 2.0,
+                    bits,
+                    kind: NONE,
+                    state: 1,
+                    timer: 0.0,
+                    last: i + 1 == n_cp,
+                    next: None,
+                });
+            }
+        }
+        Pickups::filed(list, grid, false, nitro)
+    }
+
+    /// FUN_00550FA0: the grid lists and the type mask.
+    fn filed(mut list: Vec<Pickup>, grid: Grid, swap: bool, nitro: bool) -> Pickups {
         let width = (grid.width + 1) >> 1;
         let mut heads = vec![None; ((grid.width * grid.rows + 3) >> 2).max(0) as usize];
         for (i, p) in list.iter_mut().enumerate() {
@@ -185,7 +271,7 @@ impl Pickups {
                 while let Some(i) = at {
                     at = self.list[i].next;
                     let p = &self.list[i];
-                    if (!empty && p.kind != 0) || (full && p.kind == 0) {
+                    if (!empty && p.kind != 0) || (r.skip_last && p.last) || (full && p.kind == 0) {
                         continue;
                     }
                     if p.state == 1 && p.reached(r.before, r.now) {
@@ -263,7 +349,7 @@ mod tests {
             7
         };
         // Already inside before the step: no pickup.
-        let mut r = [Racer { before: Vec3::new(100.5, 0.0, 50.0), now: Vec3::new(100.0, 0.0, 50.0), nitro: Some((&mut charges, 3)), held: &mut held }];
+        let mut r = [Racer { before: Vec3::new(100.5, 0.0, 50.0), now: Vec3::new(100.0, 0.0, 50.0), nitro: Some((&mut charges, 3)), held: &mut held, skip_last: false }];
         assert!(p.update(1.0, &mut r, &mut rand).is_empty());
         r[0].before = Vec3::new(105.0, 0.0, 50.0);
         let t = p.update(1.0, &mut r, &mut rand);
@@ -288,23 +374,40 @@ mod tests {
         let mut rand = || 0;
         // Full nitro, empty holder: the nitro record is skipped and the shield (6) is held; with no interval both
         // records are gone once taken.
-        let mut r = [Racer { before: Vec3::new(0.5, 0.0, 10.0), now: Vec3::new(0.5, 0.0, 0.0), nitro: Some((&mut charges, 3)), held: &mut held }];
+        let mut r = [Racer { before: Vec3::new(0.5, 0.0, 10.0), now: Vec3::new(0.5, 0.0, 0.0), nitro: Some((&mut charges, 3)), held: &mut held, skip_last: false }];
         let t = p.update(0.0, &mut r, &mut rand);
         assert_eq!(t, vec![Taken { racer: 0, record: 1, kind: 6 }]);
         drop(r);
         assert_eq!((charges, held, p.list[1].state), (3, 6, 3));
         // Full and holding: nothing is tested.
-        let mut r = [Racer { before: Vec3::new(0.0, 0.0, 10.0), now: Vec3::ZERO, nitro: Some((&mut charges, 3)), held: &mut held }];
+        let mut r = [Racer { before: Vec3::new(0.0, 0.0, 10.0), now: Vec3::ZERO, nitro: Some((&mut charges, 3)), held: &mut held, skip_last: false }];
         assert!(p.update(0.0, &mut r, &mut rand).is_empty());
     }
 
     #[test]
     fn height_window() {
-        let p = Pickup { position: Vec3::new(0.0, 10.0, 0.0), height: 2.0, reach2: 4.0, interval: 0.0, bits: 1, kind: 0, state: 1, timer: 0.0, next: None };
+        let p = Pickup { position: Vec3::new(0.0, 10.0, 0.0), height: 2.0, reach2: 4.0, interval: 0.0, bits: 1, kind: 0, state: 1, timer: 0.0, last: false, next: None };
         let before = Vec3::new(5.0, 10.0, 0.0);
         assert!(p.reached(before, Vec3::new(0.0, 9.0, 0.0)));
         assert!(!p.reached(before, Vec3::new(0.0, 8.9, 0.0)));
         assert!(p.reached(before, Vec3::new(0.0, 12.0, 0.0)));
         assert!(!p.reached(before, Vec3::new(0.0, 12.1, 0.0)));
+    }
+
+    #[test]
+    fn along_the_checkpoints() {
+        // Ordered: b = 15.45 → w = 12.45 − 3 → n = 3 across the way to the next checkpoint (+z), so along x.
+        let cps = [([0.0, 0.0, 0.0, 7.0, 15.45, 500.0, 0.0], 10.0), ([0.0, 0.0, 50.0, 7.0, 9.0, 500.0, 0.0], 4.0)];
+        let p = Pickups::along(&cps, true, grid(), true, &|q| (q.x != 6.0).then_some(q + Vec3::Y));
+        // Checkpoint 0: offsets 0, 1, −1 → x 0, 6 (no ground), −6; checkpoint 1: b 9 → w 6 → 3 → n 1, from the
+        // previous one (−z) so x stays 0.
+        let xs: Vec<(f32, bool)> = p.list.iter().map(|r| (r.position.x, r.last)).collect();
+        assert_eq!(xs, vec![(0.0, false), (-6.0, false), (0.0, true)]);
+        assert!(p.list.iter().all(|r| r.reach2 == 16.0 && r.height == 500.0 && r.interval == 2.0 && r.position.y == 1.0));
+        assert_eq!(p.list[0].bits, 0b1110_1111_0111 & !(1 << 0) | 1);
+        // An even count of an ordered race loses one under `Arrow` 9.5; an unordered one keeps it.
+        let cps = [([0.0, 0.0, 0.0, 0.0, 13.0, 1.0, 0.0], 4.0), ([0.0, 0.0, 9.0, 0.0, 3.0, 1.0, 0.0], 4.0)];
+        assert_eq!(Pickups::along(&cps, true, grid(), true, &|q| Some(q)).list.len(), 1 + 1);
+        assert_eq!(Pickups::along(&cps, false, grid(), true, &|q| Some(q)).list.len(), 2 + 1);
     }
 }

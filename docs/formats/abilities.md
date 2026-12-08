@@ -115,10 +115,21 @@ flag, detonate, paint and tag races.
   (FUN_00551500) ends the car's turn. Its test FUN_00551FF8 (state vt+0x10): the car's position now (vehicle +0x18
   → +0x34..) has y within [record y − 1, record y + `Height`] and lies inside the second radius in (x, z) (squared,
   +0x30), and the position before the physics step (vehicle +4 → +0x68 → +0x44) lay outside it.
-- A race with the option on and no records of its own (+0x88 = 0) builds them along its checkpoints instead
-  (FUN_003EB558 / FUN_003F3308 → FUN_00550F58 → FUN_005527A0: per checkpoint (0x140 bytes) up to 5 records 6 m
-  apart across it, each kept where a downward probe finds ground; radius 3.5 / 4, `SpawnInterval` 2, every type but
-  3, 8, 12..14; +5 on the last checkpoint's). Not ported (G-10), nor the drawn pickup (vt+0x28 FUN_00552258, model
+- A race with the option on and no records of its own (+0x88 = 0) builds them along its checkpoints instead (ported,
+  `Pickups::along`): the load set-up slot +0xEC of the checkpoint classes (FUN_003F3308: types 4..9, 16, 17, 18, 22,
+  and autocross 21 through FUN_003F20F0) and of paint (FUN_003EB558) → FUN_00550F58 → FUN_005527A0, then
+  FUN_00550FA0(manager, 0, nitro). Per checkpoint (race +0x28, 0x140 bytes, count +0x24): n = clamp(⌊w / 3⌋, 1, 5)
+  with w = b (+0x124) − 3, less 3 more when w ≥ 3; an even n loses one in an ordered race (FUN_004B9ED0: types 7, 8,
+  9, 19, 21, 22) whose `Arrow` value (+0x128) is below 9.5. Ordered: (dx, dz) = the unit way to the next checkpoint
+  (the last one's: to the previous), record k at + (dz, −dx) · 6 · t, t from 0x6737E0 (n = 1: 0; 2: ±0.5; 3: 0, ±1;
+  4: ±0.5, ±1.5; 5: 0, ±1, ±2). Unordered: + 6 · (x, z) from 0x673848 (1: 0; 2: (0.5, −0.5), (−0.5, 0.5); 3: (1, 0),
+  (0.707, 0.707), (−0.707, 0.707); 4 and 5: the four diagonals at 1.1 / 1.4 and, for 5, the centre). The world's ray
+  query (DAT_00619EEC +0x18 vt+0x60) from 2 m above to 2 m below must hit; the record goes to the hit point (result
+  +4..) with radius 3.5 (+0x34), second radius 4 (+0x2C), `Height` = c (+0x11C), `PickupType` 0, `ResetOnLap` 1,
+  `SpawnInterval` 2, the types 0, 1, 2, 4..7, 9..11 and +5 set on the last checkpoint's. +5 makes a racer whose record
+  (race +0x98 + slot · 0xA4 for a player, the AI racer's for an opponent) has laps left +0x14 < 2 and passed count
+  byte +0x44 ≠ 0 skip the record. Live (atl_ordered_easy_alf_race02, `--powerups on`): 114 records, taken by the
+  player and the AI racers, back 2 s later. Not ported: the drawn pickup (vt+0x28 FUN_00552258, model
   FUN_00553A20 at 1.3 × `Height` probed once for ground), FUN_002DBE58 (the holder's notice) or the held types'
   effects. `ResetOnLap` (+4) is written (the reader, the defaults, FUN_005527A0) and never read: the manager's
   functions do not test it and the one outside user of the records, the flag set-up FUN_003E0EF0 (through

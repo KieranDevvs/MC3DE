@@ -421,6 +421,8 @@ pub struct Race {
     pub player: Option<(Vec3, Vec3)>,
     /// `Checkpoint x y z a b c d …`: the seven numbers.
     pub checkpoints: Vec<[f32; 7]>,
+    /// Each checkpoint's `Arrow e` value (+0x128; every shipped checkpoint has one, 0 for the port when absent).
+    pub checkpoint_arrow: Vec<f32>,
     /// Each checkpoint's `RespawnAllowed n` (+0x131, default 1; no shipped race sets it).
     pub checkpoint_respawn: Vec<bool>,
     /// Each checkpoint's `Type Normal|Different` (+0x130: 1 = Different; the map draws its icon on
@@ -758,6 +760,8 @@ pub fn parse(text: &str) -> Result<Race> {
                 let f = n.floats();
                 if f.len() >= 7 {
                     race.checkpoints.push(f[..7].try_into().unwrap());
+                    let arrow = n.args.iter().position(|w| w.eq_ignore_ascii_case("Arrow")).and_then(|k| n.args.get(k + 1)).and_then(|v| v.parse::<f32>().ok());
+                    race.checkpoint_arrow.push(arrow.unwrap_or(0.0));
                     let flag = n.args.iter().position(|w| w == "RespawnAllowed").and_then(|k| n.args.get(k + 1)).and_then(|v| v.parse::<i32>().ok());
                     race.checkpoint_respawn.push(flag.is_none_or(|v| v != 0));
                     let ty = n.args.iter().position(|w| w == "Type").and_then(|k| n.args.get(k + 1));
