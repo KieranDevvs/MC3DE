@@ -2580,7 +2580,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       type; `--powerups on|off`, MenuCustom's toggle; live: the player takes pickup 112 of atl_tag_easy_long_map01,
       type 7; the holder is emptied by FUN_002DADE8 at the wreck recovery and a Last Man Out elimination;
       `ResetOnLap` (+4) has no reader; a race without records builds them along its checkpoints, FUN_005527A0,
-      `Pickups::along`, live on atl_ordered_easy_alf_race02; GU-100 closed); open: the drawn pickups, the holder's notice,
+      `Pickups::along`, live on atl_ordered_easy_alf_race02; GU-100 closed); open: the drawn pickups (traced: abilities.md "Draw"), the holder's notice,
       the 13 powerup effects (and their restart on the
       finishing grid, from GU-98), the AI's use)
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the

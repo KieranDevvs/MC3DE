@@ -137,6 +137,36 @@ flag, detonate, paint and tag races.
   effect fields cleared) by the wreck recovery's flag-2 end (FUN_002C35F8) and a Last Man Out elimination
   (FUN_003F8E98); the port empties `Game::held` at both.
 
+- **Draw** (traced 2026-12-08, not ported, G-10). Resources (FUN_00553618 at the level load 0x1AA1B4, freed by
+  FUN_005538D8 at 0x1AA36C): textures `hud_pu_bubble` (DAT_00622FCC), `hud_pu_bkgrnd_glow` (DAT_00622FD0), the model
+  `hud_powerup` (DAT_00622FD4), the `fx/powerup_icecube` / `fx/powerup_shield` effects, and per type (15) a tune
+  object (0xC0 bytes, FUN_00553218 defaults) loaded from `tune/powerup/powerup_<name>.mcpowerup` (names 0x622F28,
+  parFileIO keys by FUN_00553388) and the icon texture `hud_pu_<icon>` (icons 0x622F70: `Nitro`, `Ice`, `left`,
+  `Swap`, `StealthMode`, `Disrupter`, `Shield`, `Quad`, `Bouncy`, `Go`, `Stop`, `impulse`, `Decoy`, `machineGun`,
+  `Missle`). Tune offsets: +0x0C `m_sphereScale`, +0x10 `m_glowScale`, +0x14 `m_iconScale`, +0x18 `m_powerupScale`,
+  +0x1C `m_groundGlowScale`, +0x20 `m_powerupWidth`, +0x24 `m_rotRate`, +0x28 `m_sphereHeight`, +0x2C
+  `m_glowHeight`, +0x30 `m_iconHeight`, +0x34 `m_powerupHeight`, colours (4 floats) +0x40 `m_glowColor`, +0x50
+  `m_sphereColor`, +0x60 `m_iconColor`, +0x70 `m_powerupColor`, +0x80 / +0x90 `m_groundGlowColor1` / `2`, +0xA0 /
+  +0xB0 `m_lightningColor1` / `2`.
+- Per view, FUN_00551970 (manager vt) walks the grid blocks within ±2 (±4 when session +0x50 = 1, back to 2 when
+  FUN_00258088 holds) of the block of the camera (city manager +0x19C → +0x24.. + (40, 0, 40)) and calls each state-1
+  record's vt+0x18 FUN_00552258 (skipping +5 records for a racer on its last lap, as the pickup does). A record with a
+  type below 15 probes once (+0x41) down from its position by 1.3 × `Height` (the world ray query, mask 0xF) and keeps
+  the hit as "grounded" (+0x40), then FUN_00553A20(0, 1, identity at the position, type, grounded): fade a =
+  clamp(2 · (1 − d / 250), 0, 1) with d the camera distance (DAT_70000640..), then
+  1. FUN_00554990: `hud_pu_bkgrnd_glow` on a camera-facing quad (the view's right DAT_70000610.. and up
+     DAT_70000620.. × `m_glowScale`), centre + y `m_glowHeight`, colour `m_glowColor` with alpha × a;
+  2. FUN_00553D70: at + y `m_iconHeight`, a matrix turned to face the camera (FUN_002410D8), the model `hud_powerup`
+     scaled by `m_iconScale` tinted `m_iconColor` (alpha × a); then scaled by `m_powerupScale`, moved `m_powerupWidth`
+     towards the camera, the icon `hud_pu_<icon>` on the quad (±1, ±1) in `m_powerupColor`;
+  3. FUN_00554450: `hud_pu_bubble` on a camera-facing quad × `m_sphereScale` at + y `m_sphereHeight`, colour
+     `m_sphereColor`;
+  4. grounded only, FUN_00554F18: an untextured fan (33 vertices) at the position: centre (0, 0.1, 0) in
+     `m_groundGlowColor1`, a ring of 32 points (DAT_00705698: the unit x axis turned about y by 2π·i/31) ×
+     `m_groundGlowScale` at y 0.1 in `m_groundGlowColor2`, alpha × a.
+  Colours go to the GS halved (rgb / 2, (alpha · 255 + 1) / 2). The blend states (FUN_0052ECB8 / FUN_00530200) are
+  not traced.
+
 Behaviour (gauge fill, strikes, time warp, powerup effects) is X-10.
 
 ## Run-time object (car +0x180; X-10)
