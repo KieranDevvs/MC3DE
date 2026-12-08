@@ -86,6 +86,11 @@ pub struct Settings {
     /// The mini map's rotation (options +0x2B0 per profile, FUN_004BDA08; reset to 0, `CM_Mini_Map_Rotation_On`):
     /// true turns the map with the car (FUN_002868C8 takes the car's heading), false keeps north up (0, 1).
     pub minimap_rotation: bool,
+    /// The movie subtitles option (options +0x2D2, FUN_004BBDE0; `CM_Movie_Subtitles_On` / `_Off`): reset by
+    /// FUN_004BC790 to on only on the PAL disc (DAT_0061C4A4) with a language other than English (DAT_00619AF8 ≠ 0).
+    /// `None` takes that default for the language. The PSS movies have none (movies.md); the in-engine cutscenes'
+    /// `tune/subtitle/story` tracks would read it (K-03, not ported).
+    pub movie_subtitles: Option<bool>,
     /// The icon mode's transparency (options +0x2B8 per profile, FUN_004BDA28; reset to 1,
     /// `CM_Icon_Mode_Transparency_Off`): true draws the racers' world icons with the depth test off (FUN_003E9620 /
     /// FUN_002FF480: ZTST 1, always) instead of 2. Those icons are not ported yet.
@@ -183,6 +188,7 @@ impl Default for Settings {
             rear_mirror: 2,
             hud_arrow: "Classic".into(),
             minimap_rotation: true,
+            movie_subtitles: None,
             icon_transparency: false,
             game_volumes: GAME_VOLUMES,
             sound_mode: "Stereo".into(),
@@ -251,6 +257,11 @@ impl Settings {
         }
         self.sound_mode = SOUND_MODES[self.sound_mode_index()].into();
         self
+    }
+
+    /// The movie subtitles option: the setting, else FUN_004BC790's PAL default (on unless the language is English).
+    pub fn subtitles(&self) -> bool {
+        self.movie_subtitles.unwrap_or_else(|| self.lang() != "en")
     }
 
     /// The 3D arrow option's value (`CM_Arrow_Middle` 0, `CM_Arrow_Classic` 1, `CM_Arrow_Off` 2; case ignored,

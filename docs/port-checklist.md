@@ -2572,9 +2572,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       MenuHud (screen 8, `Paused::hud_options`): the 3D arrow (`hud_arrow`, applied at the next game load), the
       rear-view mirror (`rear_mirror`), the mini map rotation (`minimap_rotation`; off keeps north up, FUN_002868C8 /
       `HudInput::north_up`) and the icon transparency (`icon_transparency`, kept for the racers' world icons
-      FUN_002FF480, which are not ported); the in-race `CM_Hud_On` / `_Off` line is not. The controller, game,
-      camera, cheats, language and credits screens are open; frontend.md "Audio options (MenuAudio)" / "HUD options
-      (MenuHud)")
+      FUN_002FF480, which are not ported); the in-race `CM_Hud_On` / `_Off` line is not. `CM_GameOptions` opens
+      MenuGameOptions (screen 0x41, `Paused::game_options`): the steering sensitivity (`steering_sensitivity`, live),
+      the movie subtitles (`movie_subtitles`, for the cutscenes, K-03), the vibration (`vibration`); its
+      `CM_ManualSave` (the save select in save mode) and autosave (S-03) lines are shown but do nothing yet. The
+      controller, camera, cheats, language and credits screens are open; frontend.md "Audio options (MenuAudio)" /
+      "HUD options (MenuHud)" / "Game options (MenuGameOptions)")
 
 ## 16. Multiplayer (`M`)
  (the rear-view mirror option +0x298, the `rear_mirror` setting, GU-62)

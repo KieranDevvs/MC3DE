@@ -39,6 +39,11 @@ pub struct Input {
 }
 
 impl Input {
+    /// Sets the Steering Sensitivity g (the options screen).
+    pub fn set_sensitivity(&mut self, g: f32) {
+        self.sensitivity = g;
+    }
+
     pub fn new(map: Option<KeyboardMap>, pad_map: Option<PadMap>, mouse_map: Option<PadMap>, manual: bool, sensitivity: f32) -> Self {
         let gilrs = match gilrs::Gilrs::new() {
             Ok(g) => {

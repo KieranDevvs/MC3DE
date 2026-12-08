@@ -190,6 +190,8 @@ struct Args {
     audio_options: bool,
     /// `--hud-options` (with --main-menu --options and --shot): the HUD options screen MenuHud (screen 8).
     hud_options: bool,
+    /// `--game-options` (with --main-menu --options and --shot): MenuGameOptions (screen 0x41).
+    game_options: bool,
     /// `--save-select` (with --shot): the save game select over the saves folder's profiles, as --main-menu.
     save_select: bool,
     /// `--name-keyboard TEXT` (with --shot): the save game select's name keyboard with TEXT typed (`_` stands for a
@@ -272,6 +274,7 @@ fn parse_args() -> Result<Args> {
         options: false,
         audio_options: false,
         hud_options: false,
+        game_options: false,
         save_select: false,
         name_keyboard: None,
         menu_select: 0,
@@ -333,6 +336,7 @@ fn parse_args() -> Result<Args> {
             "--options" => out.options = true,
             "--audio-options" => out.audio_options = true,
             "--hud-options" => out.hud_options = true,
+            "--game-options" => out.game_options = true,
             "--save-select" => out.save_select = true,
             "--name-keyboard" => out.name_keyboard = Some(value()?),
             "--career" => out.career = Some(false),
@@ -4845,6 +4849,9 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             if args.audio_options {
                 menu = Paused::audio_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
             }
+            if args.game_options {
+                menu = Paused::game_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
+            }
             if args.hud_options {
                 menu = Paused::hud_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
             }
@@ -5983,6 +5990,17 @@ impl Paused {
         p
     }
 
+    /// MenuGameOptions (screen 0x41, vtable 0x629418) in the front end: its lines (FUN_0034FF80) from the settings on
+    /// `bg_options` with `MenuOptionScreen` 1 and the heading `CM_GameOptions` (the activation FUN_0034FBA8).
+    fn game_options(tune: &std::path::Path, lang: &'static str, strings: &strings::Strings, s: &settings::Settings) -> Paused {
+        let items = frontend::game_option_items(strings, s.steering_sensitivity.clamp(-10, 10), s.subtitles(), s.vibration, false);
+        let mut p = Paused::front_end_screen(tune, lang, "menugameoptions.ui", "bg_options", items, frontend::GAME_OPTION_SCREEN, Some(strings.get("CM_GameOptions")));
+        if let Some(player) = &mut p.player {
+            player.set_global("Showcredits", flash::Value::Int(0));
+        }
+        p
+    }
+
     /// MenuHud (screen 8, `MenuHud`) in the front end: its arrow, mirror, mini map rotation and icon transparency
     /// lines (FUN_003524D8) from the settings on `bg_options` with `MenuOptionScreen` 4 and the heading `HudOptions`
     /// (the activation FUN_00352948).
@@ -6757,15 +6775,25 @@ impl App {
                     Some(pause::Action::HudOption(1)) => s.rear_mirror = frontend::step_three(s.rear_mirror.min(2) as usize, dir) as u8,
                     Some(pause::Action::HudOption(2)) => s.minimap_rotation = !s.minimap_rotation,
                     Some(pause::Action::HudOption(3)) => s.icon_transparency = !s.icon_transparency,
+                    Some(pause::Action::GameOption(1)) => {
+                        s.steering_sensitivity = frontend::step_sensitivity(s.steering_sensitivity.clamp(-10, 10), dir);
+                        self.input.set_sensitivity(s.steering_sensitivity as f32 * 0.1);
+                    }
+                    Some(pause::Action::GameOption(2)) => s.movie_subtitles = Some(!s.subtitles()),
+                    Some(pause::Action::GameOption(3)) => s.vibration = !s.vibration,
+                    Some(pause::Action::GameOption(4)) => log::info!("game options: autosave is not ported yet (S-03)"),
                     _ => {}
                 }
-                a.menu.items = if matches!(a.menu.action(), Some(pause::Action::HudOption(_))) {
-                    frontend::hud_items(s.hud_arrow_index(), s.rear_mirror, s.minimap_rotation, s.icon_transparency)
-                } else {
-                    frontend::audio_items(s.game_volumes, s.sound_mode_index())
+                a.menu.items = match a.menu.action() {
+                    Some(pause::Action::HudOption(_)) => frontend::hud_items(s.hud_arrow_index(), s.rear_mirror, s.minimap_rotation, s.icon_transparency),
+                    Some(pause::Action::GameOption(_)) => frontend::game_option_items(&self.game.strings, s.steering_sensitivity, s.subtitles(), s.vibration, false),
+                    _ => frontend::audio_items(s.game_volumes, s.sound_mode_index()),
                 };
             }
             a.step(dt, 0);
+            if pressed & 0x40 != 0 && a.menu.action() == Some(pause::Action::GameOption(0)) {
+                log::info!("game options: the manual save (save game select 0x28 in save mode) is not ported yet");
+            }
             if pressed & 0x10 != 0 {
                 self.args.settings.save();
                 if let Some(t) = &mut self.title {
@@ -6795,6 +6823,13 @@ impl App {
                     let lang = self.args.settings.lang();
                     if let (Some(tune), Some(t)) = (self.game.tune_dir.clone(), &mut self.title) {
                         t.options_link = Some(Paused::audio_options(std::path::Path::new(&tune), lang, &self.game.strings, &self.args.settings));
+                    }
+                }
+                Some(pause::Action::Screen(0x41)) => {
+                    log::info!("options: game options");
+                    let lang = self.args.settings.lang();
+                    if let (Some(tune), Some(t)) = (self.game.tune_dir.clone(), &mut self.title) {
+                        t.options_link = Some(Paused::game_options(std::path::Path::new(&tune), lang, &self.game.strings, &self.args.settings));
                     }
                 }
                 Some(pause::Action::Screen(8)) => {

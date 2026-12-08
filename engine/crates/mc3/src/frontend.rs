@@ -193,6 +193,31 @@ pub fn step_sound_mode(mode: usize, dir: i32) -> usize {
     if n > 2 { 0 } else if n < 0 { 2 } else { n as usize }
 }
 
+/// MenuGameOptions' items in the front end (FUN_0034FF80): `CM_ManualSave` (only in the front end, app state 7; a
+/// plain line whose callback FUN_0034FDF0 sets DAT_006144F5 and the save select's +0x128 and switches to screen
+/// 0x28), then the value lines `RO_Wheel_Sensitivity` with round(g·10) (FUN_00435D68), `CM_Movie_Subtitles_On` /
+/// `_Off` (options +0x2D2), `CM_Feedback_On` (the profile's +0x280 = 1) / `_Off`, and the autosave line:
+/// `autosave_off` (a value line; FUN_0034FF00 starts autosaving, FUN_001AFF48(…, `startsaving`)) or `autosave_on`
+/// (list kind 1, nothing to step) by the save manager DAT_006144F0 +0x293E0.
+pub fn game_option_items(strings: &crate::strings::Strings, sensitivity: i32, subtitles: bool, feedback: bool, autosave: bool) -> Vec<Item> {
+    let item = |label: std::borrow::Cow<'static, str>, k: u8, value: bool| Item { label, action: Action::GameOption(k), value };
+    vec![
+        item("CM_ManualSave".into(), 0, false),
+        item(crate::strings::format_int(strings.get("RO_Wheel_Sensitivity"), sensitivity).into(), 1, true),
+        item(if subtitles { "CM_Movie_Subtitles_On" } else { "CM_Movie_Subtitles_Off" }.into(), 2, true),
+        item(if feedback { "CM_Feedback_On" } else { "CM_Feedback_Off" }.into(), 3, true),
+        item(if autosave { "autosave_on" } else { "autosave_off" }.into(), 4, !autosave),
+    ]
+}
+
+/// The steering sensitivity step (FUN_0034FD70): g + dir·0.1 clamped to [−1, 1], kept here in tenths.
+pub fn step_sensitivity(n: i32, dir: i32) -> i32 {
+    (n + dir).clamp(-10, 10)
+}
+
+/// MenuGameOptions' `MenuOptionScreen` (its activation FUN_0034FBA8 and update FUN_0034FCA8 pass 1).
+pub const GAME_OPTION_SCREEN: i32 = 1;
+
 /// MenuHud's `MenuOptionScreen` (its activation FUN_00352948 and update FUN_00352A28).
 pub const HUD_OPTION_SCREEN: i32 = 4;
 
@@ -1021,6 +1046,15 @@ mod tests {
         let v = options_items(true);
         assert_eq!(v.iter().map(|i| i.action).collect::<Vec<_>>(), [0x0C, 0x41, 8, 9, 0x3C, 0x32, 0x3B, 0x42].map(Action::Screen));
         assert_eq!(options_items(false).len(), 7);
+    }
+
+    #[test]
+    fn game_option_lines() {
+        let s = crate::strings::Strings::default();
+        let v = game_option_items(&s, -3, false, true, false);
+        assert_eq!(v.iter().map(|i| i.label.as_ref()).collect::<Vec<_>>(), ["CM_ManualSave", "RO_Wheel_Sensitivity", "CM_Movie_Subtitles_Off", "CM_Feedback_On", "autosave_off"]);
+        assert_eq!(v.iter().map(|i| i.value).collect::<Vec<_>>(), [false, true, true, true, true]);
+        assert_eq!((step_sensitivity(10, 1), step_sensitivity(-10, -1), step_sensitivity(2, -1)), (10, -10, 1));
     }
 
     #[test]

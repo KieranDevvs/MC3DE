@@ -452,8 +452,8 @@ activation vt+0xDC FUN_003504B0, deactivation vt+0xE0 FUN_00350620 (MenuSimple's
 - Triangle goes back (MenuSimple FUN_003802C0 → FUN_0033A270(0)).
 
 Ported (`frontend::options_items`, `Paused::options`, 2026-12-08): the front end's screen with the PAL disc's eight
-entries; triangle returns to the main menu; cross on `CM_AudioOptions` / `CM_Hud_Options` opens MenuAudio / MenuHud
-(below), the other linked screens are not ported (cross logs it). `mc3 <scene>
+entries; triangle returns to the main menu; cross on `CM_AudioOptions` / `CM_Hud_Options` / `CM_GameOptions` opens
+MenuAudio / MenuHud / MenuGameOptions (below), the other linked screens are not ported (cross logs it). `mc3 <scene>
 --main-menu --options --shot x.png`.
 
 ## Audio options (MenuAudio)
@@ -482,6 +482,28 @@ Ported (`frontend::audio_items`, `step_volume`, `step_sound_mode`, `Paused::audi
 options screen's `CM_AudioOptions` opens it; the values live in the settings file (`game_volumes`, `sound_mode`),
 saved on triangle, and apply when sounds are next set up (not to sounds already playing; no test sound).
 `mc3 <scene> --main-menu --options --audio-options --shot x.png`.
+
+## Game options (MenuGameOptions)
+
+Screen 0x41 (vtable 0x629418 on MenuSimple). Overrides: destructor FUN_0034FB40, update vt+0x24 FUN_0034FCA8, tune
+FUN_003503D0 and init FUN_0034FB88 (MenuSimple's), activation vt+0xDC FUN_0034FBA8, deactivation FUN_0034FC88, items
+vt+0xE4 FUN_0034FF80.
+
+- Activation / update (while the screen is 0x41): with the front-end movie, the heading `CM_GameOptions` and
+  `MenuOptionScreen` 1, else the heading `OptionsScreen`.
+- Items: in the front end (app state 7) `CM_ManualSave` (a plain line: FUN_0034FDF0 sets DAT_006144F5 = 1 and the save
+  select's +0x128 = 1, then screen 0x28); `RO_Wheel_Sensitivity` with round(g·10) of DAT_006E0660 (options +0x2C8;
+  FUN_0034FD70: g + dir·0.1 clamped to [−1, 1], FUN_004BBDA8); the movie subtitles +0x2D2 (`CM_Movie_Subtitles_On` /
+  `_Off`, FUN_0034FE30 flips through FUN_004BBDE0); the profile's vibration +0x280 (`CM_Feedback_On` when 1, else
+  `_Off`; FUN_0034FE78 sets (v ≠ 1) through FUN_004BBA60); and the autosave line by the save manager DAT_006144F0
+  +0x293E0: `autosave_off` as a value line (FUN_0034FF00 starts autosaving, FUN_001AFF48(…, `startsaving`), and hides
+  the list) or `autosave_on` as a plain line.
+- Defaults (FUN_004BC790): sensitivity 0, vibration 1, subtitles 1 only on the PAL disc with a non-English language.
+
+Ported (`frontend::game_option_items`, `step_sensitivity`, `Paused::game_options`, 2026-12-08): the sensitivity (the
+input's g changes at once), subtitles and vibration lines over the settings, saved on triangle; the manual save and
+autosave lines are shown and log that they are not ported (S-01 / S-03). `mc3 <scene> --main-menu --options
+--game-options --shot x.png`.
 
 ## HUD options (MenuHud)
 

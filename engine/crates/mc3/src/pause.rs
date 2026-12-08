@@ -53,6 +53,10 @@ pub enum Action {
     /// MenuHud's lines (frontend::hud_items): 0 the 3D arrow (FUN_003522E8), 1 the rear-view mirror
     /// (FUN_00352228), 2 the mini map rotation (FUN_003523A8), 3 the icon transparency (FUN_00352440).
     HudOption(u8),
+    /// MenuGameOptions' lines (frontend::game_option_items): 0 `CM_ManualSave` (FUN_0034FDF0), 1 the steering
+    /// sensitivity (FUN_0034FD70), 2 the movie subtitles (FUN_0034FE30), 3 the vibration (FUN_0034FE78), 4 the
+    /// autosave (FUN_0034FF00).
+    GameOption(u8),
     /// A message box answer (MenuConfirm's list, FUN_00365EC8): 4 yes, 8 no, 1 accept, 2 cancel.
     Answer(u8),
     /// FUN_0033B480(0x26): the confirm `PM_AreYouSureQuitGame`, whose yes (FUN_0033BAF0) goes back to the title.
