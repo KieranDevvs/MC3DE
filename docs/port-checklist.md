@@ -2482,7 +2482,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       races (the pause's Look For Other Races, event 4, and Go to Garage, event 6, are ported), the
       session's cops / starter / nitro / autocross
       fields (the race still takes the arcade difficulty preset), the career loading screen, races picked while
-      cruising (`race_picked`), the city menu (1) and garage (7) states (U-03 / C-01), the save written back (S-01))
+      cruising (`race_picked`), the city menu (1) and garage (7) states (U-03 / C-01); the save is written back at
+      the race-end save point with the career's changed flag (pc-save.md, `a_won_career_survives_the_save`))
 - [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (the logos'
       placement, spin, activation and collection are traced: race.md "R* logos"; they need the career mode and profile)
 - [ ] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks (from AI-03: the difficulty

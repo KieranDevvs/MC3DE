@@ -674,6 +674,33 @@ mod tests {
         assert_eq!(configs, ["hookman_sd_Culture_1_part_1", "hookman_sd_Luxury_1_part_1", "hookman_sd_Muscle_1_part_1"]);
     }
 
+    /// The race-end save point's write (`App::career_save`): after CareerStart's race is won the career's stream goes
+    /// through the profile's JSON save, and a career loaded from it (FUN_004BF990) carries the win, the retired
+    /// CareerStart and the stocked races.
+    #[test]
+    fn a_won_career_survives_the_save() {
+        let Some(mut c) = career() else { return };
+        c.world.owned_cars = 1;
+        continue_in(&mut c, 0);
+        continue_in(&mut c, 0);
+        let uid = c.kb.current;
+        assert_ne!(uid, 0);
+        c.event(0, None);
+        let mut save = crate::save::Save::new("t");
+        save.set_career(&c.save(0.5));
+        let text = serde_json::to_string(&save).unwrap();
+        let back = crate::save::Save::parse(&text).unwrap();
+        let mut d = career().unwrap();
+        d.load_save(&mut back.career().unwrap(), false);
+        assert_eq!(d.kb.won, c.kb.won);
+        assert!(d.kb.find(uid).is_none());
+        let cs = d.tasks.type_id("CareerStart").unwrap();
+        assert!(d.tasks.is_retired(cs, d.tasks.instance(cs, "CareerStart").unwrap()));
+        assert_eq!(d.kb.offered().count(), c.kb.offered().count());
+        assert_eq!(d.percent, c.percent);
+        assert!(matches!(d.kb.stats.get("ghTP"), Some(crate::stats::Value::Float(h)) if h == 0.5));
+    }
+
     /// FUN_004CD108 for an arcade race: the mediator picks at most the asked count, all of a chosen car when one is.
     #[test]
     fn arcade_setup_fills_the_slots() {

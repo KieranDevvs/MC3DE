@@ -198,14 +198,12 @@ impl Save {
 
     /// The two slot bytes as the PS2's save writer stores them (FUN_004BC1B8's buffer +0x12928 / +0x12929): the
     /// overall percentage truncated to an integer and the city, each kept to a byte.
-    #[allow(dead_code)]
     pub fn set_slot(&mut self, overall_percent: f32, city: u32) {
         self.percent = (overall_percent as i32) as u8 as i32;
         self.city = city as u8 as u32;
     }
 
-    /// For the career once it runs in the engine.
-    #[allow(dead_code)]
+    /// The career's stream (`Career::save`, FUN_004BFB10).
     pub fn set_career(&mut self, f: &Fields) {
         self.career = f
             .items

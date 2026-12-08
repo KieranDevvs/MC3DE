@@ -1214,6 +1214,10 @@ struct Game {
     career_reported: bool,
     /// The player's racer +0x5D (won) as the finish left it (the lap handler's vt+0x140 test).
     player_won: bool,
+    /// The career's changed byte (+0x20), which FUN_001B1670 reads with the options' (App keeps it current).
+    career_changed: bool,
+    /// The race-end save point fell in a career session: the App writes the career's stream with the save.
+    career_save_due: bool,
     /// The live places (racer +0x10, FUN_003DBD20): the player first, then the opponents.
     places: Vec<i32>,
     /// The race's lead offset tables (+0x744 ahead, +0x764 behind; FUN_003DC378 / FUN_003DC390): zero from the race
@@ -1454,7 +1458,12 @@ impl Game {
     /// +0x293E0, set when a save is loaded or made) the profile is saved (FUN_001B0068(…, 1, 0, 0, 0, 0)); the
     /// front end's +0x21A records whether it was (the save message, not ported).
     fn race_save_point(&mut self) {
-        if !self.local_controls.is_empty() || !self.save_changed || !self.autosave_on() {
+        // FUN_001B1670: the options' changed byte DAT_006F2CBC or the career's +0x20.
+        if !self.local_controls.is_empty() || !(self.save_changed || self.career_changed) || !self.autosave_on() {
+            return;
+        }
+        if self.career_session && self.save.is_some() {
+            self.career_save_due = true;
             return;
         }
         if self.save.is_none() {
@@ -1555,6 +1564,8 @@ impl Game {
             career_session: false,
             career_reported: false,
             player_won: false,
+            career_changed: false,
+            career_save_due: false,
             places: Vec::new(),
             lead_offsets: ([0.0; 8], [0.0; 8]),
             splashes: Vec::new(),
@@ -7278,10 +7289,10 @@ impl App {
                 self.pause = None;
                 log::info!("pause: career restart");
                 self.career_report(3);
-                if let Some(c) = &mut self.career {
+                self.career_call(|c| {
                     c.update();
                     c.leave();
-                }
+                });
                 self.career_next();
             }
             Some(pause::Action::Restart) => {
@@ -7366,16 +7377,20 @@ impl App {
             log::info!("pause message box: {act:?} outside career is not ported yet");
             return;
         }
-        let Some(c) = &mut self.career else { return };
-        self.pause = None;
-        if act == pause::Action::Garage {
-            c.root.garage();
-            c.event(6, None);
-        } else {
-            c.event(4, None);
+        if self.career.is_none() {
+            return;
         }
-        c.update();
-        c.leave();
+        self.pause = None;
+        self.career_call(|c| {
+            if act == pause::Action::Garage {
+                c.root.garage();
+                c.event(6, None);
+            } else {
+                c.event(4, None);
+            }
+            c.update();
+            c.leave();
+        });
         self.career_next();
     }
 
@@ -8381,6 +8396,9 @@ impl App {
             if self.game.career_session && !self.game.career_reported && self.game.race.as_ref().is_some_and(|(_, c)| 6 <= c.state as i32) {
                 self.career_report(if self.game.player_won { 0 } else { 1 });
             }
+            if std::mem::take(&mut self.game.career_save_due) {
+                self.career_save();
+            }
             self.game.rumble.enabled = self.args.settings.vibration;
             self.input.set_motors(self.game.rumble.motors());
         } else {
@@ -9258,9 +9276,18 @@ impl App {
             let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as i32).unwrap_or(1);
             match self.game.tune_dir.as_deref().map(|t| career_root::Career::load(std::path::Path::new(t), seed)) {
                 Some(Ok(mut c)) => {
-                    // FUN_004BF990: the profile's career stream, when it has one.
+                    // FUN_004BF990: the profile's career stream, when it has one (its statistics become the game's).
+                    // Without one the career's reset seeds its records into the game's table where they are missing
+                    // (the profile's records stay: the PS2 resets the career when the profile is made, the port at
+                    // its first Continue).
                     if let Some(mut f) = self.game.save.as_ref().and_then(|s| s.career()) {
                         c.load_save(&mut f, false);
+                        self.game.stats = std::mem::take(&mut c.kb.stats);
+                    } else {
+                        for (k, v, _) in std::mem::take(&mut c.kb.stats.records) {
+                            let (name, sid) = stats::name_of(k);
+                            self.game.stats.record_id(&name, sid, stats::Mode::SetOnce, v);
+                        }
                     }
                     self.career = Some(c);
                 }
@@ -9269,13 +9296,17 @@ impl App {
             }
         }
         let cars = self.game.save.as_ref().map_or(0, |s| s.garage().slots.len());
-        let Some(c) = &mut self.career else { return };
-        c.world.owned_cars = cars.min(30) as u8;
-        c.root.reset();
-        let (kb, root) = (&mut c.kb, &mut c.root);
-        root.cruise(kb, city);
-        c.update();
-        c.leave();
+        let started = self.career_call(|c| {
+            c.world.owned_cars = cars.min(30) as u8;
+            c.root.reset();
+            let (kb, root) = (&mut c.kb, &mut c.root);
+            root.cruise(kb, city);
+            c.update();
+            c.leave();
+        });
+        if started.is_none() {
+            return;
+        }
         self.title = None;
         self.last = Instant::now();
         self.career_next();
@@ -9312,12 +9343,15 @@ impl App {
     /// FUN_001A9780's career part after a movie the root ran: the root torn down (`teardown`), the movie reported
     /// (FUN_004C0078), the career updated and left for its next state.
     fn career_movie_done(&mut self) {
-        let Some(c) = &mut self.career else { return };
-        c.teardown();
-        c.movie_done();
-        c.update();
-        c.leave();
-        self.career_next();
+        let done = self.career_call(|c| {
+            c.teardown();
+            c.movie_done();
+            c.update();
+            c.leave();
+        });
+        if done.is_some() {
+            self.career_next();
+        }
     }
 
     /// The scene of a city in the cruise conditions' time and weather (`career::TIMES` / `WEATHERS`).
@@ -9397,6 +9431,39 @@ impl App {
         self.loading = Some(l);
     }
 
+    /// A call into the career with the statistics table it shares with the game (career +0xAC8 is the recorder
+    /// DAT_00619DF8): the game's table is the career's for the call.
+    fn career_call<R>(&mut self, f: impl FnOnce(&mut career_root::Career) -> R) -> Option<R> {
+        let c = self.career.as_mut()?;
+        c.kb.stats = std::mem::take(&mut self.game.stats);
+        let r = f(c);
+        self.game.stats = std::mem::take(&mut c.kb.stats);
+        self.game.career_changed = c.root.changed;
+        Some(r)
+    }
+
+    /// The race-end save point in a career session (FUN_003EE418 → FUN_001B0068's `SaveCareerData`, FUN_001B0140):
+    /// the career's stream (FUN_004BFB10, the play time since the last save added to `ghTP` and cleared) and the
+    /// save game select's slot bytes (the overall percentage, `CurrentCareerCity`) go into the profile's save, which
+    /// is written; the career's changed byte is cleared (FUN_001B0140).
+    fn career_save(&mut self) {
+        let hours = self.game.play_time / 3600.0;
+        let Some((f, percent, city)) = self.career_call(|c| {
+            let f = c.save(hours);
+            c.root.changed = false;
+            (f, c.percent[2], c.kb.city)
+        }) else {
+            return;
+        };
+        self.game.play_time = 0.0;
+        self.game.career_changed = false;
+        if let Some(s) = &mut self.game.save {
+            s.set_career(&f);
+            s.set_slot(percent, city.max(0) as u32);
+        }
+        self.game.store_save("race end");
+    }
+
     /// FUN_003DDBB8's career part: a race's result `e` (0 won, 1 finished otherwise, 3 restarted) goes to the career
     /// (FUN_004BFD60) the first time (race +0x0D clear) or when it is above 1; the first report marks the career
     /// changed (+0x20). The race's score object (root +0x1C) and the statistics FUN_003DDC70 records are not passed.
@@ -9404,15 +9471,16 @@ impl App {
         if !self.game.career_session {
             return;
         }
-        let Some(c) = &mut self.career else { return };
         let first = !self.game.career_reported;
         log::info!("career: race result {e}");
-        if first || 1 < e {
-            c.event(e, None);
-        }
-        if first {
-            c.root.changed = true;
-        }
+        self.career_call(|c| {
+            if first || 1 < e {
+                c.event(e, None);
+            }
+            if first {
+                c.root.changed = true;
+            }
+        });
         self.game.career_reported = true;
     }
 
@@ -10187,6 +10255,7 @@ impl App {
                     game.stats = std::mem::take(&mut self.game.stats);
                     game.play_time = self.game.play_time;
                     game.career_session = self.career_session;
+                    game.career_changed = self.career.as_ref().is_some_and(|c| c.root.changed);
                     self.game = game;
                     if legal {
                         self.title = Some(Title::new(&self.args, self.game.strings.get("Press_Start")));
