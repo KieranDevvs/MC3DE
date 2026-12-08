@@ -650,8 +650,15 @@ sound manager's +0x38, mix group 10 `Pause` (FUN_0044A868).
   otherwise it calls the error object's vt+0x50 (FUN_005CCE70, a query of +0xC), so nothing plays. The list update
   FUN_00587418 plays the appear sound once its show (state 3) passes the delay +0x84, and the disappear sound when its
   hide (state 4) starts, each only with items.
-- **MenuSimple** (FUN_0037F5A8) builds its own objects +0x104.. (entries 48 left, 50 right, 52 up, 46 down, 43, 44,
-  16).
+- **MenuSimple** (FUN_0037F5A8) builds its own objects +0x104.. (entries 48 left, 50 right, 52 up, 46 down, 43
+  appear, 44 disappear, 16 error), played (stop, then play; vt+0x28 first when the argument is set) by the virtuals
+  vt+0xF4 left FUN_0037FA50, +0xF8 right, +0xFC up, +0x100 down, +0x104 appear, +0x108 disappear (the same slots in
+  every screen's vtable). Its event handler FUN_003802C0 (vt+0x1C) plays left / right on events −0x3FFFF444 /
+  −0x3FFFF443 when the selected item is a value item (flag 2), after setting its step −1 / 1; MenuArcade (outside
+  its help box, FUN_0033D2D0), MenuCareer (FUN_003491C0), MenuCustom (FUN_0034BB60), MenuCustomRaceType
+  (FUN_0034C600) and MenuSaveGameSelect (FUN_0037F380) pass these events to it; MenuPause (FUN_00357960) and
+  MenuModeSelect (FUN_00353860) do not. The appear / disappear calls come from the screens' own show / hide code
+  (FUN_003558F8, FUN_00378538, FUN_0037BD48, FUN_0037D750, FUN_0036C500, FUN_0033A7E8; not traced further).
 - **Keyboard** (ChatKeyboard, one voice +0x8D0 re-pointed with vt+0x28 before each play; FUN_00580D10 builds the
   base's 45 / 53 / 16): a key press (FUN_00584668) plays entry 53 `kAudSfx_SelectXButton` UI_SEL_X_BUTTON for a
   typed character, an allowed space, shift (allowed or not) and backspace (FUN_00584478); a character or space at the
@@ -661,7 +668,8 @@ sound manager's +0x38, mix group 10 `Pause` (FUN_0044A868).
   press keys the same way (8 / 10 / 14 / 32 through FUN_00584668); character 27 cancels silently. The duplicate-name
   warning plays entry 48 `kAudSfx_SelectLeft` UI_NAV3_LEFT.
 
-Ported (2026-12-08): the keyboard's sounds (`keyboard::SOUND_*`) and the lists' up / down sounds (`pause::take_sounds`, `GameAudio::play_menu`; `Hud_MC3_FE` while
+Ported (2026-12-08): the keyboard's sounds (`keyboard::SOUND_*`), MenuSimple's left / right on value items
+(`PauseMenu::side`, MenuCareer and MenuArcade / MenuCustom / MenuCustomRaceType) and the lists' up / down sounds (`pause::take_sounds`, `GameAudio::play_menu`; `Hud_MC3_FE` while
 the title / front end runs, else `Hud_MC3`), at the voice level as the HUD sounds are (the group's `Pause` volume and
 the event ramps are not applied). Open: the appear / disappear sounds (the engine's lists have no show / hide states
-yet), MenuSimple's sounds, the other screens' own sounds.
+yet), the screens' appear / disappear sounds, the other screens' own sounds.

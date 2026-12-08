@@ -6563,7 +6563,7 @@ impl App {
             c.screen.menu.down();
         }
         let dir = if pressed & 0x8000 != 0 { -1 } else if pressed & 0x2000 != 0 { 1 } else { 0 };
-        if dir != 0 && c.screen.menu.action() == Some(pause::Action::CareerCity) && c.screen.menu.items.get(c.screen.menu.selected).is_some_and(|i| i.value) {
+        if c.screen.menu.side(dir) && c.screen.menu.action() == Some(pause::Action::CareerCity) {
             c.ctx.city = frontend::step_career_city(c.ctx.city, dir, &c.ctx.city_rule);
             c.rebuild();
         }
@@ -6615,6 +6615,7 @@ impl App {
         }
         let dir = if pressed & 0x8000 != 0 { -1 } else if pressed & 0x2000 != 0 { 1 } else { 0 };
         if dir != 0 {
+            a.screen.menu.side(dir);
             a.change(dir, &self.game.strings);
         }
         a.screen.step(dt, 0);

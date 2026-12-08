@@ -285,6 +285,10 @@ static SOUNDS: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::
 
 pub const SOUND_UP: &str = "UI_NAV1_UP";
 pub const SOUND_DOWN: &str = "UI_NAV2_DOWN";
+/// MenuSimple's value sounds (+0x104 / +0x108, vt+0xF4 / vt+0xF8 FUN_0037FA50 / FUN_0037FAB0): entry 48
+/// `kAudSfx_SelectLeft` UI_NAV3_LEFT and entry 50 `kAudSfx_SelectRight` UI_NAV4_RIGHT.
+pub const SOUND_LEFT: &str = "UI_NAV3_LEFT";
+pub const SOUND_RIGHT: &str = "UI_NAV4_RIGHT";
 
 /// The cursor sounds since the last call.
 pub fn take_sounds() -> Vec<&'static str> {
@@ -340,6 +344,16 @@ impl PauseMenu {
             self.selected = (self.selected + 1) % self.items.len();
             self.move_start = Some(self.time);
         }
+    }
+
+    /// MenuSimple's left / right (FUN_003802C0, events −0x3FFFF444 / −0x3FFFF443): on a value item (flag 2) the
+    /// item's step runs and the left / right sound plays, whatever the step does; `true` when it is a value item.
+    pub fn side(&self, dir: i32) -> bool {
+        let value = dir != 0 && self.items.get(self.selected).is_some_and(|i| i.value);
+        if value {
+            queue_sound(if dir < 0 { SOUND_LEFT } else { SOUND_RIGHT });
+        }
+        value
     }
 
     pub fn action(&self) -> Option<Action> {
@@ -495,8 +509,11 @@ mod tests {
         let mut m = PauseMenu::new(style(), vec![Item { label: "PM_Resume".into(), value: false, action: Action::Blank }]);
         m.up();
         m.down();
+        assert!(!m.side(1));
+        m.items[0].value = true;
+        assert!(m.side(-1) && m.side(1) && !m.side(0));
         let s = take_sounds();
-        assert!(s.contains(&SOUND_UP) && s.contains(&SOUND_DOWN));
+        assert!(s.contains(&SOUND_UP) && s.contains(&SOUND_DOWN) && s.contains(&SOUND_LEFT) && s.contains(&SOUND_RIGHT));
     }
 
     #[test]
