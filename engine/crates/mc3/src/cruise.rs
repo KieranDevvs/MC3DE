@@ -24,11 +24,32 @@ pub struct Tune {
     pub first: (f32, f32),
     pub delay: (f32, f32),
     pub one_shot: (f32, f32),
+    /// `MinDelayForRaceActivationAfterOneShotRace` +0x12F8 (3): the next activation waits at least this past a
+    /// running one-shot race's time left.
+    pub after_one_shot: f32,
+    /// `OneShotMinSecondsPerKilometerCareerStart` / `…CareerComplete` +0x1300 / +0x1304 (35, 25): the one-shot race's
+    /// time per km at the first and the last career order.
+    pub per_km: (f32, f32),
+    /// `OneShotRoundUpTime` s32 +0x1308 (5), `OneShotMinTime` +0x130C (10), `OneShotPutAsideDuration` s32 +0x1310 (3).
+    pub round_up: i32,
+    pub min_time: f32,
+    pub put_aside_duration: i32,
 }
 
 impl Default for Tune {
+    /// FUN_003E5398's stores at 0x3E5438..0x3E547C.
     fn default() -> Tune {
-        Tune { activation_radius: 8.0, first: (8.0, 12.0), delay: (15.0, 45.0), one_shot: (180.0, 240.0) }
+        Tune {
+            activation_radius: 8.0,
+            first: (8.0, 12.0),
+            delay: (15.0, 45.0),
+            one_shot: (180.0, 240.0),
+            after_one_shot: 3.0,
+            per_km: (35.0, 25.0),
+            round_up: 5,
+            min_time: 10.0,
+            put_aside_duration: 3,
+        }
     }
 }
 
@@ -41,6 +62,14 @@ impl Tune {
             first: pair("FirstRaceActivation", d.first),
             delay: pair("RaceActivation", d.delay),
             one_shot: pair("OneShotRace", d.one_shot),
+            after_one_shot: t.f32("MinDelayForRaceActivationAfterOneShotRace", d.after_one_shot),
+            per_km: (
+                t.f32("OneShotMinSecondsPerKilometerCareerStart", d.per_km.0),
+                t.f32("OneShotMinSecondsPerKilometerCareerComplete", d.per_km.1),
+            ),
+            round_up: t.f32("OneShotRoundUpTime", d.round_up as f32) as i32,
+            min_time: t.f32("OneShotMinTime", d.min_time),
+            put_aside_duration: t.f32("OneShotPutAsideDuration", d.put_aside_duration as f32) as i32,
         }
     }
 }
@@ -105,42 +134,118 @@ pub struct Cruise {
     pub scheduled: bool,
     /// The port's log: the offer count last logged.
     pub shown: Option<usize>,
+    /// +0x1314: the running one-shot race's uid (0 none); +0x690: the race counts down (the base class's timed
+    /// flag, FUN_003DE380); +0xA0 (player 0's racer +8): its time left.
+    pub one_shot: u16,
+    pub timed: bool,
+    pub time_left: f32,
+}
+
+/// FUN_003E61E0: a one-shot race's time to its start from the car's position `car` (FUN_0051B808 +0x24) to the start
+/// beacon `start`: the seconds per km interpolated by the career order (knowledge base +0xABD) between the first and
+/// the last orders of the career-order table (FUN_004C9238 / FUN_004C9248: +0x14's first entry and the one at +0x1C)
+/// times the distance |dx| + |dy| (the first two components, as the original takes them) / 1000, in whole steps of
+/// `OneShotRoundUpTime` plus one more step, at least `OneShotMinTime`.
+pub fn time_limit(t: &Tune, car: Vec3, start: Vec3, order: u8, first: u8, last: u8) -> f32 {
+    let f = (order as i32 - first as i32) as f32 / (last as i32 - first as i32) as f32;
+    let per_km = t.per_km.0 + (t.per_km.1 - t.per_km.0) * f;
+    let d = (car.x - start.x).abs() + (car.y - start.y).abs();
+    let steps = (per_km * d / 1000.0 / t.round_up as f32) as i32;
+    t.min_time.max(steps.wrapping_mul(t.round_up).wrapping_add(t.round_up) as f32)
 }
 
 impl Cruise {
     pub fn new(tune: Tune) -> Cruise {
-        Cruise { tune, armed: false, picked: false, next: 0.0, exhausted: false, scheduled: false, shown: None }
+        Cruise { tune, armed: false, picked: false, next: 0.0, exhausted: false, scheduled: false, shown: None, one_shot: 0, timed: false, time_left: 0.0 }
     }
 
     /// FUN_003E6628(race, first): the next activation at `now` + a draw from the knowledge base's seed (+0xAE4, the
     /// MSVC step) in the delay range: the one-shot range when the next candidate is a one-shot race of the session's
-    /// city, else the first range at the set-up and the activation range after one. (A running one-shot race,
-    /// +0x1314, would hold it past its end: not ported.)
+    /// city, else the first range at the set-up and the activation range after one. While a one-shot race runs
+    /// (+0x1314) it is at least now + its time left + `MinDelayForRaceActivationAfterOneShotRace`.
     pub fn schedule(&mut self, kb: &mut Kb, city: i8, now: f32, first: bool) {
         let one = candidate(&kb.put_aside, city).is_some_and(|i| one_shot(&kb.put_aside[i].o) && kb.put_aside[i].o.r.city == city);
         let (lo, hi) = if one { self.tune.one_shot } else if first { self.tune.first } else { self.tune.delay };
         kb.seed = kb.seed.wrapping_mul(0x343FD).wrapping_add(0x269EC3);
         let r = ((kb.seed >> 16) & 0x7FFF) as f32 * 3.051_757_8e-5;
         self.next = now + lo + r * (hi - lo);
+        if self.one_shot != 0 {
+            self.next = self.next.max(now + self.time_left + self.tune.after_one_shot);
+        }
     }
 
     /// FUN_003E67B0 (with no one-shot race running, +0x1314, and FUN_003E97A0 clear: no hookman chased and no hookman
     /// car, which the port does not spawn) then FUN_004C7F50: once `now` passes the next activation the candidate is
-    /// reopened (its open index); with none left the activations stop (+0x12DC). A one-shot candidate is not
-    /// activated here (its timed run to the start, FUN_003E5FA0, is not ported): the schedule is drawn again.
+    /// reopened (its open index); with none left the activations stop (+0x12DC).
     pub fn activate(&mut self, kb: &mut Kb, city: i8, now: f32) -> Option<usize> {
-        if self.exhausted || self.next >= now {
+        if self.exhausted || self.one_shot != 0 || self.next >= now {
             return None;
         }
         let Some(i) = candidate(&kb.put_aside, city) else {
             self.exhausted = true;
             return None;
         };
-        if one_shot(&kb.put_aside[i].o) {
-            self.schedule(kb, city, now, false);
-            return None;
-        }
         Some(kb.reopen(i))
+    }
+
+    /// FUN_003E5FA0 for the reopened one-shot race `i`: it runs (+0x690 = 1, +0x1314 = its uid); when the race has
+    /// no point to go to yet (vt+0xF0 FUN_003E8050 = 0: no hookman chased or followed, no map waypoint DAT_00615C1C,
+    /// no named start +0x40) and is in the session's city, the time left is `time_limit` from the car `car` to its
+    /// start beacon `start` and the race start block is set to it (FUN_004C7A40): true, the race is announced. Else
+    /// it is put aside again (FUN_003E6160): false.
+    pub fn start_one_shot(&mut self, kb: &mut Kb, i: usize, city: i8, target: bool, car: Vec3, start: Vec3) -> bool {
+        self.timed = true;
+        self.one_shot = kb.open[i].r.uid;
+        if target || kb.open[i].r.city != city {
+            self.put_back(kb);
+            return false;
+        }
+        let last = kb.orders.get(kb.last_order.max(0) as usize).map_or(0, |o| o.0);
+        let first = kb.orders.first().map_or(0, |o| o.0);
+        self.time_left = time_limit(&self.tune, car, start, kb.p.career_order, first, last);
+        kb.set_start(Some(i));
+        true
+    }
+
+    /// FUN_003E6160: the running one-shot race put aside again (FUN_004C7CD8 → FUN_004C7E08) with purpose 3
+    /// (FUN_004CA640) and `MinWonRaces` (FUN_004CA660, a byte) = `NumberOfWonRaces` + `OneShotPutAsideDuration`;
+    /// +0x1314 and +0x690 cleared.
+    fn put_back(&mut self, kb: &mut Kb) {
+        if let Some(i) = kb.find_open(self.one_shot) {
+            let j = kb.put_aside_open(i);
+            kb.put_aside[j].purpose = 3;
+            kb.put_aside[j].min_won = (kb.won as i32).wrapping_add(self.tune.put_aside_duration) as u8;
+        }
+        self.one_shot = 0;
+        self.timed = false;
+    }
+
+    /// FUN_003E60D0(made, quiet): unless the race was made (picked) it is put aside again (FUN_003E6160), and unless
+    /// quiet `CC_one_shot_race_missed` is shown (splash 28; true here); +0x690 and +0x1314 cleared.
+    pub fn end_one_shot(&mut self, kb: &mut Kb, made: bool, quiet: bool) -> bool {
+        if !made {
+            self.put_back(kb);
+        }
+        self.timed = false;
+        self.one_shot = 0;
+        !made && !quiet
+    }
+
+    /// FUN_003DE380 for the cruise's player (race states 4 / 5, which the port's cruise is in until a pick): while
+    /// timed the time left drops by the step; at or below 0 race vt+0x12C (FUN_003E99C8) ends the one-shot race
+    /// missed (FUN_003E60D0(0, 0)) and zeroes the time: true, the miss message is due. (Event 0xD, the countdown
+    /// voice at each multiple of 5, is not posted, as in the races' `tick_time`.)
+    pub fn tick(&mut self, kb: &mut Kb, dt: f32) -> bool {
+        if !self.timed {
+            return false;
+        }
+        self.time_left -= dt;
+        if self.time_left > 0.0 {
+            return false;
+        }
+        let missed = self.end_one_shot(kb, false, false);
+        self.time_left = 0.0;
+        missed
     }
 
     /// One update (vt+0x3C) for the player's car at `car` with the headlights held (`flashing`, the car's +0x13E
@@ -240,5 +345,57 @@ mod tests {
         assert_eq!(c.update(&offers, Vec3::new(36.0, 0.0, 0.0), true), None);
         assert_eq!(c.update(&offers, inside, true), Some(7));
         assert_eq!(c.update(&offers, inside, true), None);
+    }
+
+    #[test]
+    fn one_shot_time_limits_round_up_by_the_career_order() {
+        let t = Tune { per_km: (80.0, 45.0), round_up: 5, min_time: 15.0, ..Tune::default() };
+        // Order at the start: 80 s/km over |dx| + |dy| = 1000 + 250 m → 100 s → 20 steps → 105 s.
+        assert_eq!(time_limit(&t, Vec3::new(1000.0, 250.0, 9999.0), Vec3::ZERO, 10, 10, 200), 105.0);
+        // At the last order 45 s/km: 56.25 s → 11 steps → 60 s.
+        assert_eq!(time_limit(&t, Vec3::new(-1000.0, -250.0, 0.0), Vec3::ZERO, 200, 10, 200), 60.0);
+        // Close by: one step, raised to the minimum.
+        assert_eq!(time_limit(&t, Vec3::new(10.0, 0.0, 0.0), Vec3::ZERO, 10, 10, 200), 15.0);
+    }
+
+    #[test]
+    fn a_one_shot_race_runs_until_picked_or_missed() {
+        let t = crate::career::Tables::default();
+        let mut kb = Kb::new(&t, 0, 34, 0);
+        kb.won = 4;
+        let mut one = aside(0, 7, 2, 1);
+        one.o.flags |= 4;
+        one.o.r.uid = 0x21;
+        kb.put_aside = vec![one];
+        let mut c = Cruise::new(Tune::default());
+        c.next = 0.0;
+        let i = c.activate(&mut kb, 0, 1.0).unwrap();
+        assert!(one_shot(&kb.open[i]));
+        assert!(c.start_one_shot(&mut kb, i, 0, false, Vec3::new(3000.0, 0.0, 0.0), Vec3::ZERO));
+        assert_eq!((c.one_shot, c.timed, kb.start_uid), (0x21, true, 0x21));
+        assert!(c.time_left >= 10.0);
+        // Nothing activates while it runs; the next activation waits past its time.
+        assert_eq!(c.activate(&mut kb, 0, 1000.0), None);
+        let left = c.time_left;
+        c.schedule(&mut kb, 0, 50.0, false);
+        assert!(c.next >= 50.0 + left + 3.0);
+        // Missed: put aside with purpose 3 until 4 + 3 races are won.
+        assert!(!c.tick(&mut kb, left - 0.5));
+        assert!(c.tick(&mut kb, 1.0));
+        assert_eq!((c.one_shot, c.timed, c.time_left), (0, false, 0.0));
+        assert_eq!((kb.open.len(), kb.put_aside[0].purpose, kb.put_aside[0].min_won), (0, 3, 7));
+        // Another city's one-shot race is put aside at once.
+        kb.put_aside[0].purpose = 2;
+        kb.put_aside[0].o.r.city = 1;
+        let i = c.activate(&mut kb, 0, 2000.0).unwrap();
+        assert!(!c.start_one_shot(&mut kb, i, 0, false, Vec3::ZERO, Vec3::ZERO));
+        assert_eq!((c.one_shot, kb.put_aside.len(), kb.put_aside[0].purpose), (0, 1, 3));
+        // Picked: made, it stays open.
+        kb.put_aside[0].purpose = 2;
+        kb.put_aside[0].o.r.city = 0;
+        let i = c.activate(&mut kb, 0, 3000.0).unwrap();
+        assert!(c.start_one_shot(&mut kb, i, 0, false, Vec3::ZERO, Vec3::ZERO));
+        assert!(!c.end_one_shot(&mut kb, true, false));
+        assert_eq!((kb.open.len(), c.timed), (1, false));
     }
 }

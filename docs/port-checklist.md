@@ -2601,9 +2601,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       cops byte, the starter, the traffic level and the autocross slots are ported, race.md "Career set-up fields")
       (the career race's checkpoint preset is ported, opponent-ai.md "In career"; its dynamic scale and the opponents' re-levelled upgrades are ported,
       GU-95; the career loading screen is ported, frontend.md "Loading screens"), the cruise's hookman
-      cars and one-shot races (the `find_hook` class's offers, headlight pick and race activations with their
-      announcements are ported, race.md "Career cruise"; live; one-shot candidates are not activated until their
-      timed run is ported), the city menu (1) and garage (7) states (U-03 / C-01); the save is written back at
+      cars (the `find_hook` class's offers, headlight pick, race activations with their announcements and the
+      one-shot races' timed run with its miss and HUD timer are ported, race.md "Career cruise"; live, the one-shot
+      run by unit test only), the city menu (1) and garage (7) states (U-03 / C-01); the save is written back at
       the race-end save point with the career's changed flag (pc-save.md, `a_won_career_survives_the_save`); the
       race-end statistics FUN_003DDC70 and the trip meter are ported in every mode, race.md "Race-end statistics"; the
       score object root +0x1C is the race's mediator, whose vt+0x38 by the result goes to `RetryScore`,

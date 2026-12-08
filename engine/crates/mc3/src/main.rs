@@ -1297,6 +1297,8 @@ struct Game {
     /// (race type 1: 6 → 10 → 11, FUN_003ECB40).
     cruise: Option<cruise::Cruise>,
     cruise_clock: Option<race::RaceClock>,
+    /// The game step of the last tick (DAT_00618E20, what the race state's step +0x10 takes).
+    step: f32,
     /// The player's trip meter (car +0x2C, `racestats::Trip`): a new player's car starts one (FUN_0050C910).
     trip: racestats::Trip,
     /// The race id (race +0x12B4, `racestats::race_id`; −1 = none), the session's city (DAT_00619B10 +0) and the
@@ -1733,6 +1735,7 @@ impl Game {
             results_shown: false,
             cruise: None,
             cruise_clock: None,
+            step: 0.0,
             mediator_tune: difficulty::MediatorTune::default(),
             to_menus: false,
             race_left: false,
@@ -3766,6 +3769,7 @@ impl Game {
         let warp = (self.time_scale.clamp(0.0, 1.0) * 65535.0) as u32 as f32 / 65535.0;
         let physics_dt = (dt.clamp(1e-4, 1.0 / 25.0) * warp).clamp(1e-4, 1.0 / 25.0);
         let (real_dt, dt) = game_step(dt, warp);
+        self.step = dt;
         self.clock += dt;
         // The players' trip meters (the car update FUN_002C35F8 → FUN_0059F9E0, on the game step DAT_00618E20).
         if let Some(world) = &self.world {
@@ -6689,6 +6693,30 @@ fn hud_sprites(hud: &hud::Hud, game: &Game, width: u32, height: u32, settings: &
         autocross: game.autocross.as_ref().map(|a| hud::AutocrossTimes { target: a.target, personal_best: a.personal_best, delta: a.delta }),
         labels: ["TARGET TIME", "PERSONAL BEST", "LAP TIMES"].map(|id| game.strings.get(id).to_owned()),
     });
+    // The career cruise (race type 1) is timed while a one-shot race runs (+0x690): the timer (FUN_0028E380) shows the
+    // time left; type 1 has no clock, rank or lap counter.
+    if input.race_times.is_none() && player == 0 {
+        if let Some(cr) = game.cruise.as_ref().filter(|c| c.timed && game.cruise_clock.is_none()) {
+            input.race_times = Some(hud::RaceTimes {
+                race_type: 1,
+                timed: true,
+                time_left: cr.time_left,
+                bonuses: 0,
+                step: game.step,
+                clock: 0.0,
+                finished: None,
+                place: 1,
+                racers: 1,
+                laps: 0,
+                laps_left: 0,
+                lap_start: 0.0,
+                last_lap: 0.0,
+                points: None,
+                autocross: None,
+                labels: ["TARGET TIME", "PERSONAL BEST", "LAP TIMES"].map(|id| game.strings.get(id).to_owned()),
+            });
+        }
+    }
     // Each local player's HUD has its own splash queue (M-01).
     input.splashes = match player {
         0 => game.splashes.clone(),
@@ -8273,9 +8301,8 @@ impl App {
     /// (`Cruise::update`). The pick (FUN_003E7EA8 with `Prepare_To_Race`): the player's car in the finish mode
     /// (FUN_0051A7A8(…, 4)), event 0x21, the racer's +0x5D (won) and +0x00 set (no result is reported: +0x0D is set below), splash 22 `splash_prepare` with the
     /// text (sound entry 26 `kAudSfx_MsgPrepareToRace`, `no_sfx`), race state 6; then FUN_004C0010 (`race_picked`),
-    /// FUN_003DDC70(0) (type 1: the trip meters' flush only) and race +0x0D. Not ported: the race announcements and
-    /// their activation timers (FUN_003E6628 / FUN_003E6980, `CC_new_race_available`), the one-shot races (+0x1314),
-    /// the hookman cars and their chase (+0x12C8 / +0x12CC, FUN_003E6F90), the markers' beacons and icons.
+    /// FUN_003DDC70(0) (type 1: the trip meters' flush only) and race +0x0D. The activations, their announcements
+    /// and the one-shot races' timed run are ported (`cruise`). Not ported: the hookman cars and their chase (+0x12C8 / +0x12CC, FUN_003E6F90), the markers' beacons and icons.
     fn cruise_offers(&mut self) {
         let (Some(cr), Some(c), Some(world), Some(car)) = (&mut self.game.cruise, &mut self.career, &self.game.world, &mut self.game.car) else { return };
         if !self.game.career_session || self.game.cruise_clock.is_some() {
@@ -8289,6 +8316,23 @@ impl App {
         // The update's first part: a put-aside race activated (FUN_003E67B0), announced (FUN_003E6980) and the next
         // activation drawn (FUN_003E6628(race, 0)).
         let activation = if cr.picked { None } else { cr.activate(&mut c.kb, city as i8, now) };
+        let at = world.physics.bodies[car.chassis].translation();
+        let starts: Vec<[f32; 3]> = c.t.recs.get(city).map(|l| l.iter().map(|r| r.start).collect()).unwrap_or_default();
+        // FUN_003E5B48: a reopened one-shot race (+0x24 bit 2) runs FUN_003E5FA0 (its timed run to the start, announced
+        // only when it starts); vt+0xF0 has no point for the port (no hookman chase, map waypoint or named start).
+        let activation = activation.filter(|&i| {
+            let o = c.kb.open[i];
+            if !cruise::one_shot(&o) {
+                return true;
+            }
+            let start = c.t.recs.get(o.r.city as usize).and_then(|l| l.get(o.r.race as usize)).map_or(Vec3::ZERO, |r| Vec3::from_array(r.start));
+            let run = cr.start_one_shot(&mut c.kb, i, city as i8, false, at, start);
+            log::info!("career cruise: one-shot race {:#x} (city {}, race {}) {}", o.r.uid, o.r.city, o.r.race, if run { format!("runs, {:.0} s to its start", cr.time_left) } else { "put aside again".into() });
+            if !run {
+                cr.schedule(&mut c.kb, city as i8, now, false);
+            }
+            run
+        });
         if cr.exhausted && cr.next.is_finite() {
             cr.next = f32::INFINITY;
             log::info!("career cruise: no put-aside race left to activate ({} put aside)", c.kb.put_aside.len());
@@ -8318,9 +8362,7 @@ impl App {
             cr.schedule(&mut c.kb, city as i8, now, false);
         }
         let class = self.game.vehicle_id.and_then(|v| c.t.vehicle_recs.get(v as usize)).map_or(-1, |r| r.class);
-        let starts: Vec<[f32; 3]> = c.t.recs.get(city).map(|l| l.iter().map(|r| r.start).collect()).unwrap_or_default();
         let offers = cruise::offers(&c.kb.open, city as i8, class, &starts);
-        let at = world.physics.bodies[car.chassis].translation();
         if cr.shown != Some(offers.len()) {
             cr.shown = Some(offers.len());
             let nearest = offers.iter().map(|o| (o.start - at).length()).fold(f32::MAX, f32::min);
@@ -8328,8 +8370,23 @@ impl App {
         }
         // Car +0x13E: HEADLIGHTS held, written outside the wreck / finish modes (FUN_002F7608).
         let flashing = self.last_controls.headlights && car.finish_steer.is_none() && car.wreck.is_none();
-        let Some(uid) = cr.update(&offers, at, flashing) else { return };
+        let Some(uid) = cr.update(&offers, at, flashing) else {
+            // FUN_003DE380 after the update: the one-shot race's time; at 0 FUN_003E99C8 → FUN_003E60D0(0, 0) puts it
+            // aside again with `CC_one_shot_race_missed` (splash 28, as the announcements).
+            if cr.tick(&mut c.kb, self.game.step) {
+                log::info!("career cruise: one-shot race missed");
+                let text = self.game.strings.get("CC_one_shot_race_missed").to_owned();
+                self.game.splashes.push(hud::SplashEvent { index: 28, at: now, text });
+            }
+            return;
+        };
         log::info!("career cruise: race {uid:#x} picked ({} offered)", offers.len());
+        // With a one-shot race running, the pick ends it: made (FUN_003E60D0(1, 0)) when it is the one picked, else put
+        // aside again without a message (FUN_003E60D0(0, 1)).
+        if cr.one_shot != 0 {
+            let made = cr.one_shot == uid;
+            cr.end_one_shot(&mut c.kb, made, true);
+        }
         let steer = car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
         car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
         self.game.player_won = true;

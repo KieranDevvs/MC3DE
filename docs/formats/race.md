@@ -700,10 +700,32 @@ MSVC draw (seed +0xAE4) / 32768, with the one-shot range (+0x12F0 / +0x12F4) whe
 of the session's city, else the activation range (+0x12E8 / +0x12EC); the set-up's call (param 1) uses the first
 range (+0x12E0 / +0x12E4). Constructor defaults: 8 / 12, 15 / 45, 180 / 240.
 
+**One-shot races** (traced 2026-12-08). FUN_003E5FA0(race, open index) sets the timed flag +0x690 = 1 and +0x1314 =
+the race's uid; when vt+0xF0 (FUN_003E8050: a point to go to — a hookman chased +0x12C8 or followed +0x12CC, the map
+waypoint DAT_00615C1C (FUN_00281200), or the knowledge base's named start +0x40 found by FUN_0028A718) is 0 and the
+race is in the session's city, player 0's racer time (+0xA0, the base class's per-player block +0x98 + p · 0xA4,
++8) = FUN_003E61E0(car position FUN_0051B808 +0x24, the start beacon), the start block is set (FUN_004C7A40) and it
+returns 1 (the race is announced as above); else FUN_003E6160 and 0 (no announcement). FUN_003E61E0: f =
+(order − first) / (last − first) with the knowledge base's career order +0xABD and the career-order table's first
+(FUN_004C9238, +0x14 → +0) and last (FUN_004C9248, the entry at +0x1C) orders; spk = `…CareerStart` + (`…Complete`
+− `…Start`) · f; t = (int)(spk · (|dx| + |dy|) / 1000 / `OneShotRoundUpTime`) · round + round (the first two
+components, as the code reads them), max(`OneShotMinTime`, t) (max.s). FUN_003E6160 puts the open race (by uid,
+FUN_004C7CD8 → FUN_004C7E08) aside with purpose 3 (FUN_004CA640, +0x4C) and `MinWonRaces` (FUN_004CA660, +0x4E, a
+byte) = `NumberOfWonRaces` + `OneShotPutAsideDuration`, and clears +0x1314 and +0x690. While one runs FUN_003E67B0
+activates nothing and FUN_003E6628 keeps the next activation at least now + the time left +
+`MinDelayForRaceActivationAfterOneShotRace`. The base countdown FUN_003DE380 (the time bonus notes above) takes the
+time down in race states 4 / 5; at ≤ 0 vt+0x12C = FUN_003E99C8 runs FUN_003E60D0(0, 0) and zeroes the time.
+FUN_003E60D0(made, quiet): unless made, `CC_one_shot_race_missed` (splash 28, unless quiet) and FUN_003E6160; then
++0x690 and +0x1314 cleared. A pick while one runs calls it after the marker loop with (1, 0) when the picked race
+is the one-shot race, else (0, 1). The HUD timer shows the time while +0x690 is set (hud.md "Race timer").
+Constructor defaults (0x3E5438..): `…AfterOneShotRace` 3, `…AfterFollow` 3, per km 35 / 25, round 5, min 10,
+put-aside 3; the shipped file has 5, 10.07, 80 / 45, 5, 15, 3.
+
 Ported (`mc3::cruise`, `App::cruise_offers`; live 2026-12-08: a flash in Tokyo picked race 0x6, saved, and the
 career loaded `ordered_easy04_chopsuey_race02`; with only purpose-4 races put aside the activations stop at the first
-draw, 13 s in). A one-shot candidate is not activated (the timer is drawn again: conservative, its run is not
-ported). Not ported: the one-shot races (+0x1314, FUN_003E60D0), the hookman cars (+0x1318 / +0x1330) and their chase and
+draw, 13 s in). The one-shot run is ported (`Cruise::start_one_shot` / `tick` / `end_one_shot`, the HUD timer as
+race type 1; vt+0xF0 is 0 in the port, which has none of its points; event 0xD's countdown voice is not posted, as
+in the races). Not ported: the hookman cars (+0x1318 / +0x1330) and their chase and
 follow picks (FUN_003E6F90 → FUN_003E7950 / FUN_003E7C08 / FUN_003E7D40, `CC_RaceToRaceStart_won` / `_lost`), the
 cop check FUN_003E97A0, the markers' beacons and icons, and event 0x21.
 
