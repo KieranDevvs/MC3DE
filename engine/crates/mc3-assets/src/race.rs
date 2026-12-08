@@ -403,6 +403,9 @@ fn powerup(n: &Node) -> Option<PowerUp> {
     Some(p)
 }
 
+/// The race reset's `FollowMaxDistance` (0x3D27D0: 200.0 into race +0x688; `FollowCountdown` +0x68C gets 5.0).
+pub const FOLLOW_MAX_DISTANCE: f32 = 200.0;
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Race {
     /// `numBangers n` + n lines `<prop type> x y z dx dy dz f1 f2 "" "" "" ""` (FUN_003D6240, race +0x71C the count).
@@ -411,6 +414,9 @@ pub struct Race {
     pub laps: Option<i32>,
     /// `RaceStartTime` (race +0x668): each racer's starting time (+8) in timed races.
     pub start_time: f32,
+    /// `FollowMaxDistance` (race +0x688; the race reset writes 200 at 0x3D27D0 / 0x3D3D14, `FOLLOW_MAX_DISTANCE`):
+    /// a follow race's range (the hookman driver's +0x1DC = its square, FUN_003E8A64).
+    pub follow_max_distance: Option<f32>,
     /// `RaceDensity a b` (FUN_003D49D0): a the traffic percent (race +0x66C = a / 100), b zero for no pedestrians
     /// (race +0x670); `mc3::traffic::race_density`.
     pub density: Option<[f32; 2]>,
@@ -739,6 +745,7 @@ pub fn parse(text: &str) -> Result<Race> {
                 let f = |i: usize| n.args.get(i).and_then(|a| a.parse().ok()).unwrap_or(0.0);
                 race.density = Some([f(0), f(1)]);
             }
+            "followmaxdistance" => race.follow_max_distance = n.args.first().and_then(|a| a.parse().ok()),
             "racestarttime" => race.start_time = n.args.first().and_then(|a| a.parse().ok()).unwrap_or(0.0),
             "numoflaps" => race.laps = n.args.first().and_then(|a| a.parse().ok()),
             "beforecountdownlength" => race.before_countdown = n.args.first().and_then(|a| a.parse().ok()),

@@ -340,7 +340,7 @@ The roam / hookman_cruise / follow class (0x6303A0) overrides only +0x8, +0x30 (
 (FUN_003EC9D8) and +0xEC (FUN_003ECA18), and those three just call the base race's FUN_003DEAB8 / FUN_003DE5C8 /
 FUN_003D2CF0 (the base vtable 0x62FCE8, FUN_003D1EB0); its slots past +0x13C are the race state's vtable 0x6304D8.
 So these three types have no race-class behaviour of their own (traced 2026-12-06). `FollowMaxDistance` is race
-+0x688 and `FollowCountdown` +0x68C (the parser at 0x3D4EF4 / 0x3D4F24; also set at 0x3D27D0 and 0x3D3D14). The only
++0x688 (200 by the race reset, 0x3D27D0; `Race::follow_max_distance`) and `FollowCountdown` +0x68C (5) (the parser at 0x3D4EF4 / 0x3D4F24; also set at 0x3D27D0 and 0x3D3D14). The only
 reader of either is FUN_003E8A64 in the find_hook class's range: per racer, when the race linked at +0x1330 + 4·i is
 of type 1, the racer's path gets +0x1DC = FollowMaxDistance² and +0x1E0 = 7.5, then a path mode (FUN_003FE710 0 /
 2, or with FUN_003FE728 a 5 m point from the session's table). `FollowCountdown` is never read. Following a car is
@@ -725,10 +725,13 @@ Ported (`mc3::cruise`, `App::cruise_offers`; live 2026-12-08: a flash in Tokyo p
 career loaded `ordered_easy04_chopsuey_race02`; with only purpose-4 races put aside the activations stop at the first
 draw, 13 s in). The one-shot run is ported (`Cruise::start_one_shot` / `tick` / `end_one_shot`, the HUD timer as
 race type 1; vt+0xF0 is 0 in the port, which has none of its points; event 0xD's countdown voice is not posted, as
-in the races). The hookman cars load and patrol their cruise route (`cruise::hookman_cars`, `mc3::hookman`, state 0
-with behaviour 4 or the reset's behaviour 0; their preset is the mediator's flow 3 at the career order, GU-106; by
-unit test, not checked live). Not ported: their flash test, follow, race-to-start and pick states 1..6 and the class
-outcomes FUN_003E6F90 (traced below, "the hookman cars"), the
+in the races). The hookman cars are ported (`cruise::hookman_cars`, `mc3::hookman`; traced below, "the hookman
+cars"): they load and patrol their cruise route; the update FUN_003FDDD8 (the 40 m sweep FUN_0040FBC8 and the 5 s
+contact time, the flash test, states 1..6, the follow countdown), the behaviours 5 (to a point) and 1 (the follow
+route), the class outcomes FUN_003E6F90 with their texts (splash 14 `splash_hookman`, 16 / 17
+`splash_hookman_timer`), the picks FUN_003E7C08 / FUN_003E7950 / FUN_003E7D40, the markers by FUN_003E8848 and the
+activations held while FUN_003E97A0 holds (GU-106 lists what is not as the game; by unit test, not checked live).
+Not ported: the
 cop check FUN_003E97A0, the markers' beacons and icons, and event 0x21.
 
 ### Career cruise: the hookman cars (traced 2026-12-08)

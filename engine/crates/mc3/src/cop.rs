@@ -125,6 +125,13 @@ impl Watch {
             }
             _ => return false,
         };
+        self.sweep_about(rot, centre, dt);
+        true
+    }
+
+    /// FUN_0040FC70 alone: the angle advances by 2·dt (wrapped at 2π) and the sight point is (r sin a, 0, −r |cos a|)
+    /// in the frame `rot` (every 128th frame (0, 0, r)) about `centre`.
+    pub fn sweep_about(&mut self, rot: Mat3, centre: Vec3, dt: f32) {
         self.angle += SWEEP_RATE * dt;
         if std::f32::consts::TAU < self.angle {
             self.angle -= std::f32::consts::TAU;
@@ -132,7 +139,6 @@ impl Watch {
         self.frames = self.frames.wrapping_add(1);
         let local = if self.frames & 0x7F == 0 { Vec3::new(0.0, 0.0, self.sweep) } else { Vec3::new(self.sweep * self.angle.sin(), 0.0, -self.sweep * self.angle.cos().abs()) };
         self.point = rot * local + centre;
-        true
     }
 
     /// FUN_0040FE70: a car is seen when it lies within the sight radius of the sight point in x / z.

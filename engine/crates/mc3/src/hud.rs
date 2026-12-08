@@ -1292,10 +1292,15 @@ const SPLASH_IMAGES: [(&str, &str); 4] = [("msg_1", "splash_start_1"), ("msg_2",
 /// 24 (+0x6C) is `splash_music`, the song title (channel 2, 100 characters, no sound). 21 (+0x60) is `splash_pickup`
 /// (channel 0, 50 characters, no sound of its own), the powerup notice FUN_002DBE58.
 /// 29 (+0x80) is `splash_collectable` (channel 0, 30 characters, no sound), the R* logo message (FUN_00397EC8).
-const SPLASH_TEXTS: [(usize, &str); 7] = [
+/// 14 (+0x44) is `splash_hookman` (channel 0, 60 characters, no sound) and 16 / 17 (+0x4C / +0x50)
+/// `splash_hookman_timer` (channels 1 / 0, 40 characters, no sound): the cruise's hookman texts (FUN_003E7610).
+const SPLASH_TEXTS: [(usize, &str); 10] = [
     (9, "splash_player_winlose"),
     (10, "splash_player_winlose"),
+    (14, "splash_hookman"),
     (15, "splash_hookman_wide"),
+    (16, "splash_hookman_timer"),
+    (17, "splash_hookman_timer"),
     (21, "splash_pickup"),
     (24, "splash_music"),
     (27, "splash_lastman_elimination"),

@@ -1301,6 +1301,8 @@ struct Game {
     /// (race type 1: 6 → 10 → 11, FUN_003ECB40).
     cruise: Option<cruise::Cruise>,
     cruise_clock: Option<race::RaceClock>,
+    /// The cruise class's hookman fields (+0x12C8.., the flash latch DAT_00618B1C; `hookman::Hookmen`).
+    hookmen: hookman::Hookmen,
     /// The game step of the last tick (DAT_00618E20, what the race state's step +0x10 takes).
     step: f32,
     /// The player's trip meter (car +0x2C, `racestats::Trip`): a new player's car starts one (FUN_0050C910).
@@ -1739,6 +1741,7 @@ impl Game {
             results_shown: false,
             cruise: None,
             cruise_clock: None,
+            hookmen: hookman::Hookmen::default(),
             step: 0.0,
             mediator_tune: difficulty::MediatorTune::default(),
             to_menus: false,
@@ -1909,11 +1912,15 @@ impl Game {
         if args.career_cruise && race.is_none() {
             let t = mc3_assets::tune::Tune::load(tune_root.join("race").join("careercruise.race")).map(|t| cruise::Tune::load(&t)).unwrap_or_default();
             game.cruise = Some(cruise::Cruise::new(t));
+            game.hookmen = hookman::Hookmen::default();
         }
         // FUN_003E81F8 → FUN_003E83C8 / FUN_003E5620: each hookman car is the first opponent of its hookman-cruise
         // `.rac` (when that race has exactly one), with the follow race loaded too when it has one (a failed load drops
         // the car); at most 3. The cars form the cruise's opponent list (race type 1, `find_hook`).
-        let mut hook_cars: Vec<(cruise::HookmanCar, i32)> = Vec::new();
+        // Each car keeps its cruise race's laps and, from a follow race of one opponent (FUN_003E5620 / FUN_003E8A64),
+        // the follow route with that race's laps and shortcuts and its `FollowMaxDistance`.
+        type Follow = (mc3_assets::race::Route, i32, Vec<mc3_assets::race::Shortcut>, f32);
+        let mut hook_cars: Vec<(cruise::HookmanCar, i32, Option<Follow>)> = Vec::new();
         let hook_race = (args.career_cruise && race.is_none()).then(|| args.hookman_cars.as_ref()).flatten().map(|(_, cars)| {
             let mut r = mc3_assets::race::Race { race_type: "find_hook".into(), ..Default::default() };
             for h in cars {
@@ -1927,12 +1934,14 @@ impl Game {
                         continue;
                     }
                 };
-                if let Some(f) = &h.follow {
-                    if let Err(e) = load_race(&tune_root, f) {
+                let follow = match h.follow.as_ref().map(|f| load_race(&tune_root, f)) {
+                    Some(Err(e)) => {
                         log::warn!("hookman car {:#x} follow race: {e:#}", h.uid);
                         continue;
                     }
-                }
+                    Some(Ok((f, _))) if f.opponents.len() == 1 => Some((f.opponents[0].route.clone(), f.laps.unwrap_or(1), f.shortcuts.clone(), f.follow_max_distance.unwrap_or(mc3_assets::race::FOLLOW_MAX_DISTANCE))),
+                    _ => None,
+                };
                 if cruise_race.opponents.len() != 1 {
                     log::warn!("hookman car {:#x}: {} has {} opponents, not one (not ported)", h.uid, h.cruise, cruise_race.opponents.len());
                     continue;
@@ -1944,7 +1953,7 @@ impl Game {
                 o.upgrade = h.upgrade;
                 log::info!("hookman car {:#x}: hookman {}, {} ({}), mode {}, cruise race {}", h.uid, h.hookman, o.car, h.config.as_deref().unwrap_or("stock"), h.mode, h.cruise);
                 r.opponents.push(o);
-                hook_cars.push((h.clone(), cruise_race.laps.unwrap_or(1)));
+                hook_cars.push((h.clone(), cruise_race.laps.unwrap_or(1), follow));
             }
             r
         });
@@ -2629,7 +2638,12 @@ impl Game {
                                 let cop = matches!(class, Some(9 | 10));
                                 let route = if cop || hook.is_some() { None } else { game.ai_graph.as_ref().and_then(|g| ai_route::AiRoute::new(o.route.clone(), laps, r.shortcuts.clone(), g)) };
                                 // A hookman car (record type 1): its driver on the cruise route, the race's laps its own.
-                                let hook_ai = hook.map(|(h, laps)| hookman::HookmanAi::new(Some((o.route.clone(), *laps)), h.mode, h.start));
+                                let hook_ai = hook.map(|(h, laps, f)| {
+                                    let follow = f.as_ref().map(|(r, l, sc, _)| (r.clone(), *l, sc.clone()));
+                                    let mut ai = hookman::HookmanAi::new(Some((o.route.clone(), *laps)), follow, h.mode, h.start, f.as_ref().map(|f| f.3));
+                                    (ai.uid, ai.hookman) = (h.uid, h.hookman);
+                                    ai
+                                });
                                 if route.is_none() && !cop && hook.is_none() {
                                     log::warn!("opponent {vp}: no route; heading for the checkpoints");
                                 }
@@ -4482,6 +4496,16 @@ impl Game {
             let view = |a: &cop::CopAi, c: &Car| cop::CopView { state: a.state, target: a.target, running: free(c) };
             let mut cop_views: Vec<cop::CopView> = self.opponents.iter().filter_map(|o| o.cop_ai.as_ref().map(|a| view(a, &o.car))).collect();
             let mut cop_index = 0;
+            // The hookman cars' update (path vt+0x44 FUN_003FDDD8) sees the player (car +0x15C held as any car mode,
+            // +0x13E the headlights as the light update writes them) and FUN_003E97A0, kept current as each car updates.
+            let hook_player = hookman::Player {
+                pos: player_pos,
+                held: !free(car),
+                done: self.player_won,
+                headlights: controls.headlights && car.finish_steer.is_none() && car.wreck.is_none(),
+            };
+            let hook_views: Vec<hookman::CarView> = self.opponents.iter().filter_map(|o| o.hook.as_ref().map(|h| hookman::CarView::of(h, false))).collect();
+            let mut hook_busy = self.hookmen.busy(&hook_views);
             // Each opponent's slot in the cop list (None for racers).
             let cop_slot: Vec<Option<usize>> = {
                 let mut n = 0;
@@ -4734,6 +4758,13 @@ impl Game {
                         .filter(|(id, _)| *id != Some(o.id))
                         .map(|(_, ob)| cop::Neighbour { pos: ob.pos, z_row: ob.z_row, extents: (ob.radius, ob.half_width), vel: ob.vel })
                         .collect();
+                    let (state, behaviour) = (h.state, h.behaviour);
+                    if h.update(self.ai_graph.as_ref(), at, me.rot, &[hook_player], hook_busy, &mut self.hookmen.latch, PHYSICS_DT) {
+                        hook_busy = true;
+                    }
+                    if (state, behaviour) != (h.state, h.behaviour) {
+                        log::info!("hookman car {} t {time:.1}: state {state} -> {}, behaviour {behaviour} -> {}", o.id, h.state, h.behaviour);
+                    }
                     let next = || engine_sound::Lcg::default().next();
                     cop_drive = Some(h.step(self.ai_graph.as_ref(), &me, &near, &mut || next() as f32 * (1.0 / 32768.0)));
                 }
@@ -4790,6 +4821,16 @@ impl Game {
                     match cop_drive {
                         None if !o.cop => o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, None, &mut ram),
                         Some(cop::CopDrive::Goal(g)) => o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, Some(g), &mut ram),
+                        Some(cop::CopDrive::Route) if o.hook.is_some() => {
+                            // A hookman car's follow route (behaviour 1) or its point drive's planned route (5).
+                            let planned = o.hook.as_mut().and_then(|h| h.route_mut().take());
+                            o.route = planned;
+                            let out = o.drive(world, &avoid_grid, self.ai_graph.as_ref(), time, &mut rand, lead, PHYSICS_DT, None, &mut ram);
+                            if let Some(h) = &mut o.hook {
+                                *h.route_mut() = o.route.take();
+                            }
+                            out
+                        }
                         Some(cop::CopDrive::Route) => {
                             // Behaviour 5's waypoints come from the chase planner's route, driven like a race route.
                             let planned = o.cop_ai.as_mut().and_then(|a| a.planner.route.take());
@@ -8382,8 +8423,16 @@ impl App {
     /// (FUN_0051A7A8(…, 4)), event 0x21, the racer's +0x5D (won) and +0x00 set (no result is reported: +0x0D is set below), splash 22 `splash_prepare` with the
     /// text (sound entry 26 `kAudSfx_MsgPrepareToRace`, `no_sfx`), race state 6; then FUN_004C0010 (`race_picked`),
     /// FUN_003DDC70(0) (type 1: the trip meters' flush only) and race +0x0D. The activations, their announcements
-    /// and the one-shot races' timed run are ported (`cruise`). Not ported: the hookman cars and their chase (+0x12C8 / +0x12CC, FUN_003E6F90), the markers' beacons and icons.
+    /// and the one-shot races' timed run are ported (`cruise`); with the hookman cars (`hookman`) the activations wait
+    /// while FUN_003E97A0 holds, the markers follow FUN_003E8848 and the raced car's marker ends its race to the
+    /// start on entry (FUN_003E7D40). Not ported: the markers' beacons and icons.
     fn cruise_offers(&mut self) {
+        let views = self.hook_views();
+        let busy = self.game.hookmen.busy(&views);
+        let carried: Vec<i8> = self.game.opponents.iter().filter_map(|o| o.hook.as_ref().map(|h| h.hookman)).collect();
+        let active = self.game.hookmen.followed.is_some() || self.game.hookmen.raced.is_some();
+        let raced = self.game.hookmen.raced;
+        let raced_done = raced.and_then(|k| self.game.opponents.iter().filter_map(|o| o.hook.as_ref()).nth(k)).is_some_and(|h| h.done());
         let (Some(cr), Some(c), Some(world), Some(car)) = (&mut self.game.cruise, &mut self.career, &self.game.world, &mut self.game.car) else { return };
         if !self.game.career_session || self.game.cruise_clock.is_some() {
             return;
@@ -8395,7 +8444,7 @@ impl App {
         }
         // The update's first part: a put-aside race activated (FUN_003E67B0), announced (FUN_003E6980) and the next
         // activation drawn (FUN_003E6628(race, 0)).
-        let activation = if cr.picked { None } else { cr.activate(&mut c.kb, city as i8, now) };
+        let activation = if cr.picked || busy { None } else { cr.activate(&mut c.kb, city as i8, now) };
         let at = world.physics.bodies[car.chassis].translation();
         let starts: Vec<[f32; 3]> = c.t.recs.get(city).map(|l| l.iter().map(|r| r.start).collect()).unwrap_or_default();
         // FUN_003E5B48: a reopened one-shot race (+0x24 bit 2) runs FUN_003E5FA0 (its timed run to the start, announced
@@ -8442,7 +8491,7 @@ impl App {
             cr.schedule(&mut c.kb, city as i8, now, false);
         }
         let class = self.game.vehicle_id.and_then(|v| c.t.vehicle_recs.get(v as usize)).map_or(-1, |r| r.class);
-        let offers = cruise::offers(&c.kb.open, city as i8, class, &starts);
+        let offers = cruise::offers(&c.kb.open, city as i8, class, &starts, &carried, active, raced);
         if cr.shown != Some(offers.len()) {
             cr.shown = Some(offers.len());
             let nearest = offers.iter().map(|o| (o.start - at).length()).fold(f32::MAX, f32::min);
@@ -8450,7 +8499,20 @@ impl App {
         }
         // Car +0x13E: HEADLIGHTS held, written outside the wreck / finish modes (FUN_002F7608).
         let flashing = self.last_controls.headlights && car.finish_steer.is_none() && car.wreck.is_none();
-        let Some(uid) = cr.update(&offers, at, flashing) else {
+        let picked = cr.update(&offers, at, flashing);
+        // The raced hookman car's marker entered (FUN_003DC3A8): FUN_003E7D40(uid, won = the hookman's race to the
+        // start not done): car mode 4, event 0x1C (not posted), racer +0 / +0x5D / +0xC, the race picked,
+        // `CC_RaceToRaceStart_won` / `_lost` (splash 22), race state 6.
+        if picked.is_none() && !cr.picked
+            && let Some(uid) = cruise::entered(cr, &offers, at)
+        {
+            cr.picked = true;
+            let won = !raced_done;
+            log::info!("career cruise: race to the start {uid:#x} entered ({})", if won { "won" } else { "lost" });
+            self.cruise_pick(uid, if won { "CC_RaceToRaceStart_won" } else { "CC_RaceToRaceStart_lost" }, true);
+            return;
+        }
+        let Some(uid) = picked else {
             // FUN_003DE380 after the update: the one-shot race's time; at 0 FUN_003E99C8 → FUN_003E60D0(0, 0) puts it
             // aside again with `CC_one_shot_race_missed` (splash 28, as the announcements).
             if cr.tick(&mut c.kb, self.game.step) {
@@ -8476,6 +8538,126 @@ impl App {
         self.career_call(|c| c.race_picked(uid));
         self.game.flush_trips();
         self.game.race_reported = true;
+    }
+
+    /// The hookman cars as FUN_003E6F90 reads them (racers 0..n of the cruise), `near` the player's car within 28 m
+    /// (x-z, `hookman::MADE_RANGE2`).
+    fn hook_views(&self) -> Vec<hookman::CarView> {
+        let (Some(world), Some(car)) = (&self.game.world, &self.game.car) else { return Vec::new() };
+        let p = world.physics.bodies[car.chassis].translation();
+        self.game
+            .opponents
+            .iter()
+            .filter_map(|o| {
+                let h = o.hook.as_ref()?;
+                let q = world.physics.bodies[o.car.chassis].translation();
+                Some(hookman::CarView::of(h, (p.x - q.x).powi(2) + (p.z - q.z).powi(2) < hookman::MADE_RANGE2))
+            })
+            .collect()
+    }
+
+    /// A hookman race picked (FUN_003E7C08 / FUN_003E7D40 with `finish` = the player's car in mode 4, FUN_0051A7A8,
+    /// and racer +0; FUN_003E7950 without): racer +0x5D and +0xC, the race picked (FUN_004C0010), race +0x0D, the
+    /// splash 22 `text`, race state 6. (Unlike the marker pick FUN_003E7EA8 no trip flush runs.)
+    fn cruise_pick(&mut self, uid: u16, text: &str, finish: bool) {
+        if finish && let Some(car) = &mut self.game.car {
+            let steer = car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
+            car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
+        }
+        self.game.player_won = true;
+        let text = self.game.strings.get(text).to_owned();
+        self.game.splashes.push(hud::SplashEvent { index: 22, at: self.game.clock, text });
+        self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0 });
+        if let Some(cr) = &mut self.game.cruise {
+            cr.picked = true;
+        }
+        self.career_call(|c| c.race_picked(uid));
+        self.game.race_reported = true;
+    }
+
+    /// The cruise class's hookman handling (vt+0x40 FUN_003E6F90, after the racers; `hookman::Hookmen::handle`) and
+    /// its outcomes: FUN_003E7770 / FUN_003E7860 (a running one-shot race ended quietly, FUN_003E60D0(0, 1); the car's
+    /// race reopened when put aside, FUN_003E7A98; `hud_follow` / `hud_race_to_race_start` with the hookman's name,
+    /// splash 14), the warnings (FUN_003E7610: `hud_catch_up`, the number, splash 16 / 17 by the warning's parity;
+    /// `hud_keep_up`, splash 14), FUN_003E7B08 (`hud_you_lost` with the name, the car's driver reset FUN_003FE4D0 with
+    /// the flash latch, the next activation at least `MinDelayForRaceActivationAfterFollow` away unless none is left)
+    /// and the picks. Not ported: the events (0x17..0x1E, 0x34), the lost player's car resets (FUN_002DA428,
+    /// FUN_002ED800, FUN_002DC110, FUN_00272690, FUN_00281578) and the lost hookman car's own reset (FUN_003FE500).
+    fn cruise_hookmen(&mut self) {
+        if !self.game.career_session || self.game.opponents.iter().all(|o| o.hook.is_none()) {
+            return;
+        }
+        let views = self.hook_views();
+        let picked = self.game.cruise.as_ref().is_some_and(|c| c.picked);
+        let state = self.game.cruise_clock.as_ref().map_or(4, |c| c.state);
+        let Some(out) = self.game.hookmen.handle(&views, picked, state) else { return };
+        let car = |g: &Game, k: usize| g.opponents.iter().enumerate().filter(|(_, o)| o.hook.is_some()).nth(k).map(|(i, _)| i);
+        let Some(i) = (match out {
+            hookman::Outcome::FollowMade(k) | hookman::Outcome::Lost(k) | hookman::Outcome::Follow(k) | hookman::Outcome::RaceToStart(k) | hookman::Outcome::HookmanThere(k) | hookman::Outcome::Pick(k) => car(&self.game, k),
+            _ => car(&self.game, self.game.hookmen.followed.unwrap_or(0)),
+        }) else {
+            return;
+        };
+        let (uid, hookman) = self.game.opponents[i].hook.as_ref().map_or((0, -1), |h| (h.uid, h.hookman));
+        let city = self.game.city_id as usize;
+        let name = self.career.as_ref().and_then(|c| c.t.hookmen.get(city).and_then(|l| l.get(hookman as usize)).cloned()).unwrap_or_default();
+        let name = self.game.strings.get(&name).to_owned();
+        log::info!("career cruise: hookman car {i} (race {uid:#x}): {out:?}");
+        // FUN_003E7A98 and the one-shot race's quiet end (FUN_003E60D0(0, 1)).
+        let reopen = |app: &mut App| {
+            if let (Some(cr), Some(c)) = (&mut app.game.cruise, &mut app.career) {
+                if cr.one_shot != 0 {
+                    cr.end_one_shot(&mut c.kb, false, true);
+                }
+                if c.kb.find_open(uid).is_none()
+                    && let Some(j) = c.kb.find_put_aside(uid)
+                {
+                    c.kb.reopen(j);
+                }
+            }
+        };
+        let now = self.game.clock;
+        let text = |app: &App, id: &str| app.game.strings.get(id).replacen("%s", &name, 1);
+        match out {
+            hookman::Outcome::FollowMade(_) => self.cruise_pick(uid, "Prepare_To_Race", true),
+            hookman::Outcome::Pick(_) => {
+                reopen(self);
+                self.cruise_pick(uid, "Prepare_To_Race", false);
+            }
+            hookman::Outcome::Follow(_) | hookman::Outcome::RaceToStart(_) => {
+                reopen(self);
+                let id = if matches!(out, hookman::Outcome::Follow(_)) { "hud_follow" } else { "hud_race_to_race_start" };
+                let t = text(self, id);
+                self.game.splashes.push(hud::SplashEvent { index: 14, at: now, text: t });
+            }
+            hookman::Outcome::Lost(_) => {
+                let t = text(self, "hud_you_lost");
+                self.game.splashes.push(hud::SplashEvent { index: 14, at: now, text: t });
+                if let Some(h) = &mut self.game.opponents[i].hook {
+                    h.reset();
+                }
+                self.game.hookmen.latch = true;
+                if let Some(cr) = &mut self.game.cruise
+                    && !cr.exhausted
+                {
+                    cr.next = cr.next.max(now + cr.tune.after_follow);
+                }
+            }
+            hookman::Outcome::KeepUp => {
+                let t = self.game.strings.get("hud_keep_up").to_owned();
+                self.game.splashes.push(hud::SplashEvent { index: 14, at: now, text: t });
+            }
+            hookman::Outcome::CatchUp(w) | hookman::Outcome::Warning(w) => {
+                let t = if matches!(out, hookman::Outcome::CatchUp(_)) { self.game.strings.get("hud_catch_up").to_owned() } else { w.to_string() };
+                self.game.splashes.push(hud::SplashEvent { index: if w & 1 != 0 { 16 } else { 17 }, at: now, text: t });
+            }
+            hookman::Outcome::HookmanThere(_) => {
+                // FUN_002DD890(the hookman's car, 4): the finish mode.
+                let c = &mut self.game.opponents[i].car;
+                let steer = c.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
+                c.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
+            }
+        }
     }
 
     /// Race state 7's enter FUN_003EE598 (race +0x31, only ever cleared): race vt+0x100(1), which for every race class
@@ -9930,6 +10112,7 @@ impl App {
                 self.race_result(if self.game.player_won { 0 } else { 1 });
             }
             self.cruise_offers();
+            self.cruise_hookmen();
             self.race_results();
             self.race_state_9();
             if std::mem::take(&mut self.game.career_save_due) {

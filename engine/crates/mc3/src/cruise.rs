@@ -28,6 +28,9 @@ pub struct Tune {
     /// `MinDelayForRaceActivationAfterOneShotRace` +0x12F8 (3): the next activation waits at least this past a
     /// running one-shot race's time left.
     pub after_one_shot: f32,
+    /// `MinDelayForRaceActivationAfterFollow` +0x12FC (3): a lost follow (FUN_003E7B08) puts the next activation at
+    /// least this far ahead.
+    pub after_follow: f32,
     /// `OneShotMinSecondsPerKilometerCareerStart` / `…CareerComplete` +0x1300 / +0x1304 (35, 25): the one-shot race's
     /// time per km at the first and the last career order.
     pub per_km: (f32, f32),
@@ -46,6 +49,7 @@ impl Default for Tune {
             delay: (15.0, 45.0),
             one_shot: (180.0, 240.0),
             after_one_shot: 3.0,
+            after_follow: 3.0,
             per_km: (35.0, 25.0),
             round_up: 5,
             min_time: 10.0,
@@ -64,6 +68,7 @@ impl Tune {
             delay: pair("RaceActivation", d.delay),
             one_shot: pair("OneShotRace", d.one_shot),
             after_one_shot: t.f32("MinDelayForRaceActivationAfterOneShotRace", d.after_one_shot),
+            after_follow: t.f32("MinDelayForRaceActivationAfterFollow", d.after_follow),
             per_km: (
                 t.f32("OneShotMinSecondsPerKilometerCareerStart", d.per_km.0),
                 t.f32("OneShotMinSecondsPerKilometerCareerComplete", d.per_km.1),
@@ -95,26 +100,34 @@ pub fn one_shot(o: &OpenRace) -> bool {
     o.flags & 4 != 0
 }
 
-/// A shown race offer: the open race's uid (record +0x00) and its marker position (the city's race record +0x14).
+/// A shown race offer: the open race's uid (record +0x00) and its marker position (the city's race record +0x14);
+/// `raced` marks the race of the hookman car raced to its start (+0x12CC), whose marker takes no flash.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Offer {
     pub uid: u16,
     pub start: Vec3,
+    pub raced: bool,
 }
 
-/// FUN_003E5B48's marker loop over the knowledge base's open races (+0xA58, FUN_004C7CF8) with no hookman chased
-/// (race +0x12C8 / +0x12CC = −1): a race of the session's city `city` (record +0x04) is shown when FUN_003E8848
-/// finds no hookman car for it and it is no side quest of another vehicle class (`SideQuestIdx` +0x06 < 0, or equal to the class of the
-/// player's car, DAT_006E0170 + vehicle · 0x1C + 8). The marker (FUN_003E62F0) sits at the start beacon of the
-/// race's `.loc` record (DAT_00619D4C + city · 0x4C, +0x20 records of 0x30 bytes, +0x14). More races than markers are
-/// not shown (the original writes past its 16 records; the knowledge base's limits keep it lower). FUN_003E8848 is −1
-/// for a race whose `HookmanIdx` +0x05 is −1 and also for a hookman race none of the race's hookman cars (+0x134C)
-/// carries; the port spawns no hookman cars, and keeps hookman races off the markers as the original does with its
-/// cars present (the conservative choice; their chase is open, G-04).
-pub fn offers(open: &[OpenRace], city: i8, class: i32, starts: &[[f32; 3]]) -> Vec<Offer> {
+/// FUN_003E5B48's marker loop over the knowledge base's open races (+0xA58, FUN_004C7CF8): a race of the session's
+/// city `city` (record +0x04) that FUN_003E8848 gives no hookman car (`HookmanIdx` +0x05 −1, or no loaded car,
+/// `carried` = the cars' +0x134C, has it) is shown when it is no side quest of another vehicle class (`SideQuestIdx`
+/// +0x06 < 0, or equal to the class of the player's car, DAT_006E0170 + vehicle · 0x1C + 8) and no hookman car is
+/// followed or raced (`active`: race +0x12C8 / +0x12CC ≥ 0); a race a car carries is shown only when that car is the
+/// one raced (`raced`, +0x12CC). The marker (FUN_003E62F0) sits at the start beacon of the race's `.loc` record
+/// (DAT_00619D4C + city · 0x4C, +0x20 records of 0x30 bytes, +0x14). More races than markers are not shown (the
+/// original writes past its 16 records; the knowledge base's limits keep it lower).
+pub fn offers(open: &[OpenRace], city: i8, class: i32, starts: &[[f32; 3]], carried: &[i8], active: bool, raced: Option<usize>) -> Vec<Offer> {
     open.iter()
-        .filter(|o| o.r.city == city && o.r.hookman == -1 && (o.r.side_quest < 0 || o.r.side_quest as i32 == class))
-        .filter_map(|o| starts.get(o.r.race as usize).map(|s| Offer { uid: o.r.uid, start: Vec3::from_array(*s) }))
+        .filter(|o| o.r.city == city)
+        .filter_map(|o| {
+            let car = if o.r.hookman == -1 { None } else { carried.iter().position(|&h| h == o.r.hookman) };
+            let shown = match car {
+                None => (o.r.side_quest < 0 || o.r.side_quest as i32 == class) && !active,
+                Some(m) => raced == Some(m),
+            };
+            shown.then(|| starts.get(o.r.race as usize).map(|s| Offer { uid: o.r.uid, start: Vec3::from_array(*s), raced: car.is_some() })).flatten()
+        })
         .take(MARKERS)
         .collect()
 }
@@ -175,8 +188,8 @@ impl Cruise {
         }
     }
 
-    /// FUN_003E67B0 (with no one-shot race running, +0x1314, and FUN_003E97A0 clear: no hookman chased and no hookman
-    /// car, which the port does not spawn) then FUN_004C7F50: once `now` passes the next activation the candidate is
+    /// FUN_003E67B0 (with no one-shot race running, +0x1314; the caller skips it while FUN_003E97A0 holds,
+    /// `hookman::Hookmen::busy`) then FUN_004C7F50: once `now` passes the next activation the candidate is
     /// reopened (its open index); with none left the activations stop (+0x12DC).
     pub fn activate(&mut self, kb: &mut Kb, city: i8, now: f32) -> Option<usize> {
         if self.exhausted || self.one_shot != 0 || self.next >= now {
@@ -257,7 +270,7 @@ impl Cruise {
         let mut inside = false;
         let mut picked = None;
         for (i, o) in offers.iter().enumerate() {
-            if self.picked || picked.is_some() || !flashing {
+            if self.picked || picked.is_some() || !flashing || o.raced {
                 continue;
             }
             let cp = Checkpoint { position: o.start, height: HEIGHT, radius: self.tune.activation_radius };
@@ -274,6 +287,13 @@ impl Cruise {
         }
         picked
     }
+}
+
+/// FUN_003DC3A8: the player's car `car` inside the raced hookman car's marker (the hit test without the flash).
+pub fn entered(c: &Cruise, offers: &[Offer], car: Vec3) -> Option<u16> {
+    let (i, o) = offers.iter().enumerate().find(|(_, o)| o.raced)?;
+    let cp = Checkpoint { position: o.start, height: HEIGHT, radius: c.tune.activation_radius };
+    hit(&cp, car, false, i == MARKERS - 1).0.then_some(o.uid)
 }
 
 /// At most this many hookman cars load (FUN_003E83C8 tests vt+0x64, the car count +0x18, below 3).
@@ -352,10 +372,19 @@ mod tests {
         list[2].r.hookman = 3;
         list[3].r.side_quest = 4;
         let starts = [[1.0, 0.0, 2.0], [3.0, 0.0, 4.0], [5.0, 0.0, 6.0]];
-        let uids = |class| offers(&list, 0, class, &starts).iter().map(|o| o.uid).collect::<Vec<_>>();
-        assert_eq!(uids(0), vec![1, 5]);
-        assert_eq!(uids(4), vec![1, 4, 5]);
-        assert_eq!(offers(&list, 0, 4, &starts)[1].start, Vec3::new(5.0, 0.0, 6.0));
+        let uids = |class, active, raced| offers(&list, 0, class, &starts, &[3], active, raced).iter().map(|o| o.uid).collect::<Vec<_>>();
+        assert_eq!(uids(0, false, None), vec![1, 5]);
+        assert_eq!(uids(4, false, None), vec![1, 4, 5]);
+        assert_eq!(offers(&list, 0, 4, &starts, &[3], false, None)[1].start, Vec3::new(5.0, 0.0, 6.0));
+        // A hookman race without a loaded car is offered; with one only while that car is raced, alone.
+        assert_eq!(offers(&list, 0, 0, &starts, &[], false, None).iter().map(|o| o.uid).collect::<Vec<_>>(), vec![1, 3, 5]);
+        assert_eq!(uids(0, true, None), Vec::<u16>::new());
+        assert_eq!(uids(0, true, Some(0)), vec![3]);
+        let raced = offers(&list, 0, 0, &starts, &[3], true, Some(0));
+        assert!(raced[0].raced);
+        let c = Cruise::new(Tune { activation_radius: 8.0, ..Tune::default() });
+        assert_eq!(entered(&c, &raced, Vec3::new(3.0, 0.5, 4.0)), Some(3));
+        assert_eq!(entered(&c, &raced, Vec3::new(30.0, 0.5, 4.0)), None);
     }
 
     fn aside(city: i8, race: i16, purpose: u8, priority: u8) -> PutAside {
@@ -394,7 +423,7 @@ mod tests {
 
     #[test]
     fn a_flash_inside_a_marker_picks_once_armed() {
-        let offers = [Offer { uid: 7, start: Vec3::ZERO }];
+        let offers = [Offer { uid: 7, start: Vec3::ZERO, raced: false }];
         let mut c = Cruise::new(Tune { activation_radius: 35.0, ..Tune::default() });
         let inside = Vec3::new(35.5, 0.0, 0.0);
         // Flashing inside at the first update: not armed yet.

@@ -921,11 +921,17 @@ values below are interim placeholders that keep the engine runnable; each must b
 - [ ] GU-106 The career cruise's hookman cars (G-04; opened 2026-12-08): ported from the trace (race.md "Career
       cruise: the hookman cars"): loaded from the open and purpose-2 put-aside races with a cruise race name (at
       most 3, the follow race required with flag bit 0, exactly one opponent), with the hookman record's car,
-      config and upgrade; they patrol their cruise route as the hookman path's state 0. Not as the game: their
-      preset is the hookmen mediator FUN_003F6B88's vt+0x30 (flow 3 at the career order) scaled by the
-      constructor's 0.5 (`MEDIATOR_SCALE`); its career scale vt+0x34 FUN_003F6C10 and fail-safe are not ported;
-      the flash test, states 1..6 and FUN_003E6F90's outcomes (texts at 0x660C68) are open. Not checked live
-      (the ctest profile's career starts at its first race, not the cruise).
+      config and upgrade; the driver's update, flash test, states 1..6 and behaviours 4 / 5 / 1, and the class's
+      outcomes, texts and picks. Not as the game: their preset is the hookmen mediator FUN_003F6B88's vt+0x30
+      (flow 3 at the career order) scaled by the constructor's 0.5 (`MEDIATOR_SCALE`); its career scale vt+0x34
+      FUN_003F6C10 and fail-safe are not ported; the point drive's planner flag +0x161 (FUN_0040B928: 1 racing to
+      the start, 0 to the follow route) is not modelled (the cop chase's replan is used); +0x1C0 (state 1's other
+      exit, and FUN_003FDD78's stop outside states 1 / 2) is never set in the traced code and is left out; the
+      player's car +0x15C bit 1 is taken as any car mode; FUN_002DF9A0 on the flashing / lost player's car, the
+      lost player's car resets (FUN_002DA428, FUN_002ED800, FUN_002DC110, FUN_00272690, FUN_00281578), the lost
+      hookman car's own reset FUN_003FE500 and the audio events 0x17..0x1E / 0x34 are not ported; behaviour 1
+      takes the follow race's own shortcuts. Not checked live (the ctest profile's career sends Look For Other
+      Races back to its first race, so the cruise is not reached without a later save).
 - [ ] GU-105 The R* logos' interims (G-05; opened 2026-12-08): ported from the trace (race.md "R* logos"): placed
       in career when the city word's bit is clear, spinning, collected on activation with the splash and sound. Not
       as the game: a logo collects once per load (the game's vt+0x74 would run again if a logo put back to sleep
@@ -2611,8 +2617,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       GU-95; the career loading screen is ported, frontend.md "Loading screens"), the cruise's hookman
       cars (the `find_hook` class's offers, headlight pick, race activations with their announcements and the
       one-shot races' timed run with its miss and HUD timer are ported, race.md "Career cruise"; live, the one-shot
-      run by unit test only; the hookman cars load and patrol their cruise routes, their flash, follow,
-      race-to-start and pick states and the class outcomes FUN_003E6F90 are open, GU-106), the city menu (1) and garage (7) states (U-03 / C-01); the save is written back at
+      run by unit test only; the hookman cars, their flash, follow, race-to-start and pick states and the class
+      outcomes FUN_003E6F90 are ported by unit test, GU-106), the city menu (1) and garage (7) states (U-03 / C-01); the save is written back at
       the race-end save point with the career's changed flag (pc-save.md, `a_won_career_survives_the_save`); the
       race-end statistics FUN_003DDC70 and the trip meter are ported in every mode, race.md "Race-end statistics"; the
       score object root +0x1C is the race's mediator, whose vt+0x38 by the result goes to `RetryScore`,
