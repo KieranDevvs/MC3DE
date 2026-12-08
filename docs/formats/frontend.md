@@ -533,6 +533,23 @@ the keyboard's R2 side column is not built (frontend.md "Keyboard"); the box is 
 order is not traced). `mc3 <scene> --main-menu --options --cheat-codes roadtrip --shot x.png` types and accepts the
 text.
 
+## Credits (MenuCredits)
+
+Screen 0x42 (`mcMenuCredits` on MenuSimple, vtable 0x628DB8; background 7, `bg_options`). Overrides: destructor
+FUN_0034AE30, update vt+0x24 FUN_0034AF58, tune FUN_0034B0C0 (MenuSimple's FUN_003810A0), init FUN_0034AE78,
+activation vt+0xDC FUN_0034AE98, deactivation vt+0xE0 FUN_0034AF20, items vt+0xE4 FUN_0034B0E0 (no lines; the list
++0xF0 to mode 1).
+
+- Activation: MenuSimple's activation, the items, the front end's screen hook (vt+0xD4) and `MenuOptionScreen` 4;
+  no heading.
+- Update (while shown): when the front end's screen is 0x42, the movie's `system` = `ps2`, `lang` = the language's
+  code (FUN_002BDCB8: the table 0x616070), `video` = `pal` with the PAL byte DAT_0061C4A4 (else `ntsc`), and while the
+  pause request flag front end +0x21E is clear `Showcredits` 1; then MenuSimple's update. Otherwise it hides itself
+  and sets `Showcredits` 0. The deactivation sets `Showcredits` 0. Triangle goes back (MenuSimple's events).
+- `bg_options` reads `ShowCredits` (Flash member names are case-insensitive, flash.md) and rolls `allcredits_PAL`.
+
+Ported (`Paused::credits`, 2026-12-08). `mc3 <scene> --main-menu --options --credits --flash-frames 1200 --shot x.png`.
+
 ## Camera options (MenuCamera)
 
 Screen 0x3C (`MenuCamera` on MenuSimple): activation FUN_00348398, update FUN_003487B8 (`MenuOptionScreen` 4, the

@@ -199,6 +199,9 @@ pub const LANGUAGE_OPTION_SCREEN: i32 = 6;
 /// MenuCheats (screen 0x32) on `bg_options`: `MenuOptionScreen` 5 (the activation FUN_0034A130).
 pub const CHEATS_OPTION_SCREEN: i32 = 5;
 
+/// MenuCredits (screen 0x42) on `bg_options`: `MenuOptionScreen` 4 (the activation FUN_0034AE98).
+pub const CREDITS_OPTION_SCREEN: i32 = 4;
+
 /// MenuCheats' message box (+0x120, the constructor FUN_00349F40): the text widget at (80, 165), 360 wide (the box's
 /// right edge 359), scale 1.2, alignment 0 (centred).
 pub const CHEATS_MESSAGE: HelpBox = HelpBox { x: 80.0, y: 165.0, right: 359.0, align: 0, scale: [1.2, 1.2] };

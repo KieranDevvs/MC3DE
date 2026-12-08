@@ -2588,9 +2588,11 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (24 characters, punctuation and shift on), an accepted text checked by FUN_0034A4B0 (`cheats::lookup`), a
       match applied (`Game::apply_cheat`; the money codes change the loaded profile's money) with `CC_OK` for 3 s,
       no match `Sorry` for 1 s (the message box at 80, 165, scale 1.2, centred); the R2 hot-key column is not built.
-      The controller and credits screens are open; frontend.md "Audio options (MenuAudio)" /
+      `CM_Credits` opens MenuCredits (screen 0x42, `Paused::credits`: `MenuOptionScreen` 4, `video` `pal`,
+      `Showcredits` 1; the credits roll once the Flash player's member names became case-insensitive, as
+      FUN_0020BEC0's). The controller screen is open; frontend.md "Audio options (MenuAudio)" /
       "HUD options (MenuHud)" / "Game options (MenuGameOptions)" / "Camera options (MenuCamera)" / "Language select
-      (MenuLanguage)" / "Cheat codes (MenuCheats)")
+      (MenuLanguage)" / "Cheat codes (MenuCheats)" / "Credits (MenuCredits)")
 
 ## 16. Multiplayer (`M`)
  (the rear-view mirror option +0x298, the `rear_mirror` setting, GU-62)

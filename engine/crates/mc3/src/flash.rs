@@ -195,6 +195,12 @@ pub fn transform(rgba: u32, cx: &[i8; 8]) -> u32 {
     o
 }
 
+/// A member table's key: FUN_0020BEC0 finds a member by FUN_00432850, which compares with `A`..`Z` folded to lower
+/// case, so `_global.Showcredits` (the game's spelling) is the movies' `ShowCredits`. The tables keep folded keys.
+fn key(name: &str) -> String {
+    name.to_ascii_lowercase()
+}
+
 impl Player {
     pub fn new(pack: FlashPack) -> Result<Player> {
         let root = Character { id: 0, kind: 0, address: pack.base };
@@ -363,7 +369,7 @@ impl Player {
                         let name = self.pack.u32(r.address + 0x24)?;
                         if name != 0 {
                             let n = self.pack.cstr(name)?;
-                            self.clips[c].vars.insert(n, Value::Object(Obj::Clip(clip)));
+                            self.clips[c].vars.insert(key(&n), Value::Object(Obj::Clip(clip)));
                         }
                     }
                     let bits = self.pack.u32(r.address + 0x18)?;
@@ -399,7 +405,7 @@ impl Player {
             "Math" => Value::Object(Obj::Plain(1)),
             "_global" => Value::Object(self.global),
             _ => match self.global {
-                Obj::Plain(g) => self.objects[g].get(name).cloned().unwrap_or(Value::Undefined),
+                Obj::Plain(g) => self.objects[g].get(&key(name)).cloned().unwrap_or(Value::Undefined),
                 Obj::Clip(_) => Value::Undefined,
             },
         }
@@ -409,7 +415,7 @@ impl Player {
     pub fn get(&self, obj: Obj, name: &str) -> Value {
         match obj {
             Obj::Plain(_) if name == "this" => Value::Object(obj),
-            Obj::Plain(i) => self.objects[i].get(name).cloned().unwrap_or_else(|| self.fallback(name)),
+            Obj::Plain(i) => self.objects[i].get(&key(name)).cloned().unwrap_or_else(|| self.fallback(name)),
             Obj::Clip(i) => {
                 let c = &self.clips[i];
                 match name {
@@ -425,7 +431,7 @@ impl Player {
                     "_alpha" => Value::Float(c.alpha as f32 * 100.0 / 255.0),
                     "_rotation" => Value::Float(c.rotation as f32),
                     // Then the clip's variable object (+0x64, FUN_0020C540): its members, then `fallback`.
-                    _ => c.vars.get(name).cloned().unwrap_or_else(|| self.fallback(name)),
+                    _ => c.vars.get(&key(name)).cloned().unwrap_or_else(|| self.fallback(name)),
                 }
             }
         }
@@ -435,7 +441,7 @@ impl Player {
     pub fn set(&mut self, obj: Obj, name: &str, v: Value) {
         match obj {
             Obj::Plain(i) => {
-                self.objects[i].insert(name.to_string(), v);
+                self.objects[i].insert(key(name), v);
             }
             Obj::Clip(i) => {
                 let c = &mut self.clips[i];
@@ -449,7 +455,7 @@ impl Player {
                     "textColor" => c.text_color = v.int() as u32 & 0xFFFFFF,
                     "_rotation" => c.rotation = (v.int() % 360) as u16,
                     _ => {
-                        c.vars.insert(name.to_string(), v);
+                        c.vars.insert(key(name), v);
                     }
                 }
             }
@@ -538,12 +544,12 @@ impl Player {
                 }
             }
             "Sound" => {
-                o.insert("attachSound".into(), Value::Native(Native::AttachSound));
+                o.insert("attachsound".into(), Value::Native(Native::AttachSound));
                 o.insert("start".into(), Value::Native(Native::SoundStart));
                 o.insert("stop".into(), Value::Native(Native::SoundStop));
             }
             "Color" => {
-                o.insert("setRGB".into(), Value::Native(Native::SetRgb));
+                o.insert("setrgb".into(), Value::Native(Native::SetRgb));
                 o.insert("_target".into(), args.into_iter().next().unwrap_or(Value::Undefined));
             }
             _ => {}
@@ -1224,6 +1230,13 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn member_names_fold_case() {
+        // FUN_00432850 folds only `A`..`Z`.
+        assert_eq!(key("Showcredits"), key("ShowCredits"));
+        assert_eq!(key("_X[1]"), "_x[1]");
+    }
 
     #[test]
     fn colour_transforms_concat_and_apply() {

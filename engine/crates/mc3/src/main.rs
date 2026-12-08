@@ -188,6 +188,8 @@ struct Args {
     options: bool,
     /// `--audio-options` (with --main-menu --options and --shot): the audio options screen MenuAudio (screen 9).
     audio_options: bool,
+    /// `--credits` (with --main-menu --options and --shot): MenuCredits (screen 0x42).
+    credits: bool,
     /// `--hud-options` (with --main-menu --options and --shot): the HUD options screen MenuHud (screen 8).
     hud_options: bool,
     /// `--game-options` (with --main-menu --options and --shot): MenuGameOptions (screen 0x41).
@@ -280,6 +282,7 @@ fn parse_args() -> Result<Args> {
         confirm: false,
         options: false,
         audio_options: false,
+        credits: false,
         hud_options: false,
         game_options: false,
         camera_options: false,
@@ -345,6 +348,7 @@ fn parse_args() -> Result<Args> {
             "--confirm" => out.confirm = true,
             "--options" => out.options = true,
             "--audio-options" => out.audio_options = true,
+            "--credits" => out.credits = true,
             "--hud-options" => out.hud_options = true,
             "--game-options" => out.game_options = true,
             "--camera-options" => out.camera_options = true,
@@ -4927,6 +4931,9 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             if args.audio_options {
                 menu = Paused::audio_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
             }
+            if args.credits {
+                menu = Paused::credits(std::path::Path::new(&tune), args.settings.lang());
+            }
             if args.language_select {
                 menu = Paused::language_select(std::path::Path::new(&tune), args.settings.lang(), &game.strings);
             }
@@ -6154,6 +6161,21 @@ impl Paused {
         p
     }
 
+    /// MenuCredits (screen 0x42, `mcMenuCredits`, vtable 0x628DB8 on MenuSimple) in the front end: no lines (the items
+    /// FUN_0034B0E0 only set the list's mode 1), `MenuOptionScreen` 4 (the activation FUN_0034AE98, no heading), and
+    /// each update while the screen is 0x42 (FUN_0034AF58) `system` `ps2`, `lang` (the language's code,
+    /// FUN_002BDCB8), `video` `pal` (the PAL byte DAT_0061C4A4, set on this disc; `ntsc` without) and, while the pause
+    /// request flag front end +0x21E is clear (always in the front end), `Showcredits` 1: `bg_options` rolls the
+    /// credits. The deactivation FUN_0034AF20 sets `Showcredits` 0; triangle goes back (MenuSimple's events).
+    fn credits(tune: &std::path::Path, lang: &'static str) -> Paused {
+        let mut p = Paused::front_end_screen(tune, lang, "menucredits.ui", "bg_options", Vec::new(), frontend::CREDITS_OPTION_SCREEN, None);
+        if let Some(player) = &mut p.player {
+            player.set_global("video", flash::Value::Str("pal".into()));
+            player.set_global("Showcredits", flash::Value::Int(1));
+        }
+        p
+    }
+
     /// MenuLanguage (screen 0x3B, `MenuLanguage`) in the front end: the five languages (FUN_00353940) on
     /// `bg_options` with `MenuOptionScreen` 6, `ShowPrompt` 1 and the heading `LanguageScreen` (FUN_00353658 /
     /// FUN_003537E0).
@@ -7059,6 +7081,13 @@ impl App {
                     }
                 }
                 Some(pause::Action::Screen(0x32)) => self.open_cheat_codes(),
+                Some(pause::Action::Screen(0x42)) => {
+                    log::info!("options: credits");
+                    let lang = self.args.settings.lang();
+                    if let (Some(tune), Some(t)) = (self.game.tune_dir.clone(), &mut self.title) {
+                        t.options_link = Some(Paused::credits(std::path::Path::new(&tune), lang));
+                    }
+                }
                 Some(pause::Action::Screen(8)) => {
                     log::info!("options: HUD");
                     let lang = self.args.settings.lang();

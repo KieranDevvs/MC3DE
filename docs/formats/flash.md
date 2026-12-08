@@ -186,8 +186,10 @@ logo.
   object. Only edit text has a handler (FUN_00211190 / FUN_00211240): `_width` / `_height` are the character's +0x1C
   / +0x20 in em units × height (+0x1A) / 20480, and writing them changes the character (shared by its instances); no
   shipped movie names either. The variable object (vtable 0x6248B8, also every NewObject; vt+0x28 FUN_0020C540)
-  answers `this` with itself, then its own members, then the movie's top-level table DAT_0070F1A0, then `_global`'s
-  members, so an unqualified name a clip lacks reads the `_global` value (both players). Methods: `gotoAndPlay(n)` (frame n − 1 then play; ignored with flag bit 0), `gotoAndStop(n)`, `play`,
+  answers `this` with itself (a case-sensitive compare, FUN_00432EC8), then its own members, then the movie's top-level table DAT_0070F1A0, then `_global`'s
+  members, so an unqualified name a clip lacks reads the `_global` value (both players). Member tables are searched
+  by FUN_0020BEC0 with FUN_00432850, which folds `A`..`Z` to lower case: member names are case-insensitive (the game
+  sets `Showcredits`, `bg_options` reads `ShowCredits`; the engine keys its tables by the folded name). Methods: `gotoAndPlay(n)` (frame n − 1 then play; ignored with flag bit 0), `gotoAndStop(n)`, `play`,
   `stop`, `nextFrame`, `prevFrame`, else FUN_0020DDE0 (the `Sound`, `Color.setRGB`, `Math.sin`, `Array` objects
   named in the string table at 0x63F8F0..).
 - World update (FUN_0020D3D0, for placed clips, recursively over the children): world = S · R · T · place · parent's
