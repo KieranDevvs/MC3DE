@@ -300,6 +300,9 @@ struct Args {
     /// A career race's difficulty inputs (DAT_00619B00 = 2): the current race record's `CareerOrder` (+0x25), its
     /// preset flow (FUN_004CFDF8), `RetryScore` (+0x0C) and `TargetRetryScore` (+0x08).
     career_difficulty: Option<(i32, usize, f32, f32, f32)>,
+    /// A career session's city (DAT_00619B10 +0) and its profile logo word (DAT_00619E00 +0x0C → +0xAD4 + 4 · city):
+    /// the R* logos placed (FUN_00397CB8). None outside career.
+    career_logos: Option<(usize, u32)>,
     /// A career race's current record for its loading screen (FUN_001AB138 in career).
     career_load: Option<(loadscreen::CareerRace, loadscreen::CareerTexts)>,
 }
@@ -395,6 +398,7 @@ fn parse_args() -> Result<Args> {
         opponents: None,
         race_setup: None,
         career_difficulty: None,
+        career_logos: None,
         career_load: None,
     };
     while let Some(a) = args.next() {
@@ -1257,6 +1261,10 @@ struct Game {
     race_over_music: bool,
     /// A career session (DAT_00619B00 = 2): the race or cruise the career root asked for.
     career_session: bool,
+    /// The career's city and logo word at the load (`Args::career_logos`): the R* logos left to collect.
+    career_logos: Option<(usize, u32)>,
+    /// The R* logos collected this session (city, bit), for the career's `collect` (FUN_004C9468).
+    logos_collected: Vec<(usize, u32)>,
     /// Race state +0x26: Go to Menus in career left the race through state 10 (the save, then the front end).
     to_menus: bool,
     /// Race state +0x38: state 11 ran the career's update and leave (here also: the menus exit ran).
@@ -1704,6 +1712,8 @@ impl Game {
             last_ram: 0.0,
             race_over_music: false,
             career_session: false,
+            career_logos: None,
+            logos_collected: Vec::new(),
             race_reported: false,
             rewards_done: false,
             career_realised: None,
@@ -2131,6 +2141,7 @@ impl Game {
             game.traffic_lamps = game.traffic.iter().flat_map(|t| &t.models).map(|m| glow::TrafficLamps::new(&m.scene.exhaust)).collect();
             game.reflectors = game.load_reflectors(&city).map(|(f, s)| (f, s, None));
             game.race_bangers = race.as_ref().map(|r| r.bangers.clone()).unwrap_or_default();
+            game.career_logos = args.career_logos;
             game.finishing_grid = race.as_ref().map(|r| (0..r.finishing_grid.len()).filter_map(|i| r.finish_spot(i)).collect()).unwrap_or_default();
             game.load_debris(&city, &time, &weather);
         }
@@ -2770,8 +2781,9 @@ impl Game {
         // the library's; other kinds (the R* logo 13) are not made here.
         let mut archetypes: Vec<serde_json::Value> = Vec::new();
         let mut bodies: Vec<serde_json::Value> = Vec::new();
-        let mut add_body = |archetypes: &mut Vec<serde_json::Value>, list: Option<&serde_json::Value>, name: &str, kind: u8, k: usize, rows: [glam::Vec3; 4]| {
-            if !matches!(kind, 5 | 6 | 9 | 10) {
+        // The R* logos enter like 9 / 10 (their vt+0x50 FUN_00397CB8 runs FUN_00388318 first).
+        let mut add_body = |archetypes: &mut Vec<serde_json::Value>, list: Option<&serde_json::Value>, name: &str, kind: u8, k: usize, rows: [glam::Vec3; 4], logo: Option<u32>| {
+            if !matches!(kind, 5 | 6 | 9 | 10 | 13) {
                 return;
             }
             let Some(a) = list.and_then(|l| l.as_array()).and_then(|l| l.iter().find(|a| a["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name)))) else { return };
@@ -2780,7 +2792,7 @@ impl Game {
                 archetypes.len() - 1
             });
             let m = glam::Mat4::from_cols(rows[0].extend(0.0), rows[1].extend(0.0), rows[2].extend(0.0), rows[3].extend(1.0));
-            bodies.push(serde_json::json!({ "archetype": index, "class": u32::MAX, "index": k, "matrix": m.to_cols_array(), "stays": matches!(kind, 5 | 6) }));
+            bodies.push(serde_json::json!({ "archetype": index, "class": u32::MAX, "index": k, "matrix": m.to_cols_array(), "stays": matches!(kind, 5 | 6), "logo": logo }));
         };
         let read_json = |path: std::path::PathBuf| -> Option<serde_json::Value> { serde_json::from_slice(&mc3_assets::overlay::read(path).ok()?).ok() };
         let library_physics = read_json(self.scene_dir.join(format!("{stem}_props_physics.json")));
@@ -2791,6 +2803,7 @@ impl Game {
         let mat = |rows: [glam::Vec3; 4]| glam::Mat4::from_cols(rows[0].extend(0.0), rows[1].extend(0.0), rows[2].extend(0.0), rows[3].extend(1.0));
         let mut library: Option<Option<Vec<u8>>> = None;
         let mut from_library: Vec<mc3_assets::Instance> = Vec::new();
+        let mut logo_count = 0u32;
         for (k, b) in self.race_bangers.iter().enumerate() {
             let Some(pack) = b.pack() else {
                 // Any other name must already be a loaded type (FUN_003939B0 hangs otherwise): the city library's.
@@ -2805,7 +2818,7 @@ impl Game {
                 let key = format!("#prop{}.{}@", li.class, li.index);
                 let n = from_library.len();
                 from_library.extend(self.city.instances.iter().filter(|i| i.name.contains(&key)).map(|i| mc3_assets::Instance { transform: to * i.transform, name: race_name(k, &i.name), ..i.clone() }));
-                add_body(&mut archetypes, library_physics.as_ref().map(|j| &j["archetypes"]), &b.name, li.ty.kind, k, rows);
+                add_body(&mut archetypes, library_physics.as_ref().map(|j| &j["archetypes"]), &b.name, li.ty.kind, k, rows, None);
                 if n == from_library.len() {
                     log::warn!("race prop {}: library instance {key} has no mesh", b.name);
                 }
@@ -2847,10 +2860,17 @@ impl Game {
             placed.instances.clear();
             for k in list {
                 let b = &self.race_bangers[k];
-                // The R* logos (kind 13, class 13 FUN_00397C10): vt+0x50 FUN_00397CB8 disables them (+8 bit 7 cleared,
-                // vt+0x60(1)) outside career (DAT_00619B00 ≠ 2) or once collected; the engine runs outside career.
+                // The R* logos (kind 13, class 13 FUN_00397C10): numbered by the prop factory's running kind-13 count
+                // (FUN_00392D48, instance +0x70); vt+0x50 FUN_00397CB8 disables them (+8 bit 7 cleared, vt+0x60(1))
+                // outside career (DAT_00619B00 ≠ 2) or once their bit is set in the city's profile word.
+                let mut logo = None;
                 if types.iter().any(|t| t.name.eq_ignore_ascii_case(&b.name) && t.kind == 13) {
-                    continue;
+                    let bit = logo_count;
+                    logo_count += 1;
+                    match self.career_logos {
+                        Some((_, word)) if word & (1u32 << (bit & 31)) == 0 => logo = Some(bit),
+                        _ => continue,
+                    }
                 }
                 let rows = b.rows();
                 let m = mat(rows);
@@ -2861,7 +2881,7 @@ impl Game {
                 }
                 placed.instances.extend(parts.into_iter().map(|i| mc3_assets::Instance { transform: m * i.transform, name: race_name(k, &i.name), ..i.clone() }));
                 if let Some(t) = types.iter().find(|t| t.name.eq_ignore_ascii_case(&b.name)) {
-                    add_body(&mut archetypes, physics.as_ref().map(|j| &j["archetypes"]), &b.name, t.kind, k, rows);
+                    add_body(&mut archetypes, physics.as_ref().map(|j| &j["archetypes"]), &b.name, t.kind, k, rows, logo);
                 }
                 if let Some(t) = types.iter().find(|t| t.name.eq_ignore_ascii_case(&b.name))
                     && !t.lights.is_empty()
@@ -4898,6 +4918,10 @@ impl Game {
             for p in [&mut self.props, &mut self.race_props].into_iter().flatten() {
                 p.pre_step(world);
             }
+            // The R* logos' frame update turns them (vt+0x44 FUN_003980C0, one radian a second).
+            if let Some(p) = &mut self.race_props {
+                p.spin_logos(world, PHYSICS_DT);
+            }
             // The traffic cars: static ones at their graph pose, physical ones with their wheels and sleep (V-07).
             let traffic_cars = self.traffic.as_ref().map(|t| t.body_cars()).unwrap_or_default();
             if let Some(t) = &self.traffic
@@ -4918,6 +4942,9 @@ impl Game {
             // A prop past its activation impulse turns dynamic and the step is solved again (FUN_004EACC0).
             let city_props = self.props.as_mut().is_some_and(|p| p.activate(world));
             let race_props = self.race_props.as_mut().is_some_and(|p| p.activate(world));
+            if let (Some(p), Some((city, _))) = (&mut self.race_props, self.career_logos) {
+                self.logos_collected.extend(p.take_logos().into_iter().map(|bit| (city, bit)));
+            }
             for (source, p) in [(0u8, &mut self.props), (1, &mut self.race_props)] {
                 if let Some(p) = p {
                     self.prop_sounds.extend(p.take_sounds().into_iter().map(|e| (source, e)));
@@ -9697,6 +9724,26 @@ impl App {
                     }
                 }
             }
+            // The R* logos collected (vt+0x74 FUN_00397EC8): the profile bit and statistics (FUN_004C9468), the
+            // sound (FUN_00397D58: `<bank>:<DAT_006B50C0 +0x98>`, common.txt entry 38 `kAudSfx_RockstarLogo`
+            // ROCKSTAR_ICON, on the sound manager's front-end voice FUN_00207610) and player 0's HUD splash 29
+            // (`splash_collectable`): `Flag_Vinyls_Unlocked` / `Rockstar_Plates_Unlocked` / `More_Riders_Unlocked`
+            // when cities 0..2 hold 12 / 24 / 36 in all, else `splash_collected %d of %d` (the city's count, 12).
+            // The effect (FUN_001D5410) waits for the particles (R-18).
+            for (city, bit) in std::mem::take(&mut self.game.logos_collected) {
+                let Some(c) = &mut self.career else { continue };
+                c.kb.collect(city, bit);
+                sound.front_end(Some("Hud_MC3:ROCKSTAR_ICON"));
+                let count = |k: usize| c.kb.p.logos[k].count_ones() as i32;
+                let s = &self.game.strings;
+                let text = match count(0) + count(1) + count(2) {
+                    12 => s.get("Flag_Vinyls_Unlocked").to_owned(),
+                    24 => s.get("Rockstar_Plates_Unlocked").to_owned(),
+                    36 => s.get("More_Riders_Unlocked").to_owned(),
+                    _ => strings::printf(s.get("splash_collected %d of %d"), &[strings::Arg::D(count(city)), strings::Arg::D(12)]),
+                };
+                self.game.splashes.push(hud::SplashEvent { index: 29, at: self.game.clock, text });
+            }
             // The splash sounds: the HUD sound table DAT_006B50C0 entries 59 / 60 (`tune/audio/common.txt`
             // `kAudSfx_TimeCountdown` HUD_COUNTDOWN for 3 / 2 / 1, `kAudSfx_TimeGo` HUD_COUNTDOWN_GO for GO) in the HUD
             // bank, `Hud_MC3` (FUN_00207248; `Hud_MC3_LM` with DAT_00619B10 +0x108 set).
@@ -10697,6 +10744,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             (o.career_order as i32, difficulty::career_flow(o.r.side_quest, o.task_type, o.r.hookman), o.r.retry_score, o.r.target_retry_score, o.r.difficulty / o.r.default_difficulty)
         });
         self.args.career_load = Some(Self::career_load_screen(c));
+        self.args.career_logos = Self::career_logos(c, s.city);
         self.args.race = Some(file);
         self.args.laps = None;
         self.args.last_man_out = false;
@@ -10716,12 +10764,19 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.loading = Some(l);
     }
 
+    /// The session city's logo word (FUN_00397CB8 reads the profile's +0xAD4 + 4 · city).
+    fn career_logos(c: &career_root::Career, city: i32) -> Option<(usize, u32)> {
+        let city = usize::try_from(city).ok().filter(|&k| k < c.kb.p.logos.len())?;
+        Some((city, c.kb.p.logos[city]))
+    }
+
     /// The career's cruise (state 3): the city's free roam (no race) in the conditions' time and weather.
     fn career_cruise(&mut self, city: i32) {
         let Some(c) = &self.career else { return };
         let scene = self.career_scene(city, c.conditions.time, c.conditions.weather);
         log::info!("career cruise in {scene}");
         self.args.career_difficulty = None;
+        self.args.career_logos = Self::career_logos(c, city);
         self.args.career_load = None;
         self.args.race = None;
         self.args.race_setup = None;
@@ -10910,6 +10965,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             self.title = None;
             self.career_session = false;
             self.args.career_difficulty = None;
+            self.args.career_logos = None;
             self.args.career_load = None;
             let mut l = Loading::start(&self.args, false, false);
             l.restart = true;

@@ -918,6 +918,14 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-105 The R* logos' interims (G-05; opened 2026-12-08): ported from the trace (race.md "R* logos"): placed
+      in career when the city word's bit is clear, spinning, collected on activation with the splash and sound. Not
+      as the game: a logo collects once per load (the game's vt+0x74 would run again if a logo put back to sleep
+      were activated again); the base activation's distance check (FUN_0038EFD0: no local player within the
+      DAT_00617F68 +0x90 radius disables the prop instead) is not modelled; the turn is applied about the logo's own
+      y (FUN_0023E810's product order not traced; the same for an upright logo); the effect FUN_001D5410 waits for
+      R-18; the career cruise runs without its roam race (GU-68 / G-01), so logos appear only when the cruise's
+      `*_cruise_easy_cruise_race01` is the loaded race. Not checked live.
 - [ ] GU-104 The rewards screen's interims (G-04; opened 2026-12-08; the front-end flags resolved 2026-12-08: the
       manager's +0x44 is the MenuRewards object, which FUN_00341DA8 builds only in career, and +0x21E is the pause
       request FUN_003458B0, which the port's no-screen test covers as its pause opens at once): the race stays frozen under the screen as under the
@@ -2445,8 +2453,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         "Prop effects"); open: the effects objects of the class 9 / 10 types (152 library types, the race flares and
         snowman) at activation (FUN_00388FB0: camera shake, fragments FUN_001D5410, the slot-3 voice, the lit spray,
         the entries' FUN_0038A0B8), which wait for the fragment / particle drawing (R-18), and the class 1 / 2 users
-        (FUN_0038D9C0 / FUN_0038E050, not traced); resolved: the R* logos (kind 13) are disabled outside career (FUN_00397CB8, race.md "R* logos"), so the engine
-        does not place them; their collection (vt+0x74 FUN_00397EC8) is traced for G-05;
+        (FUN_0038D9C0 / FUN_0038E050, not traced); resolved: the R* logos (kind 13) are disabled outside career (FUN_00397CB8, race.md "R* logos"); the engine
+        places them in career and collects them (G-05, GU-105);
         resolved: class 15 has no bodies (its vt+0x5C, like 1 / 2 / 16's, is FUN_0038D8C0, which only clears the
         enabled bit and unfiles the prop (FUN_0038D040), no level object; and none of the 60,489 class 1 / 2 / 15 /
         16 library instances has an archetype); the race props' lights now go into the light grid
@@ -2589,7 +2597,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (the logos'
       placement, spin, activation and collection are traced: race.md "R* logos"; they need the career mode and profile)
       (2026-12-08: the race prize by place is paid at race state 6 and the individual rewards found go to the garage
-      or money at state 9 and are shown on the rewards screen, G-04)
+      or money at state 9 and are shown on the rewards screen, G-04; the R* logos are placed in career
+      when their bit is clear, spin, and are collected on activation: `kb.collect`, ROCKSTAR_ICON and splash 29
+      `splash_collectable`, GU-105)
 - [ ] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks (from AI-03: the difficulty
       preset's key reads the player config's upgrade +0xDC (FUN_004C3330), −1 / 0 on the stock config the port uses) (from G-12: the unlock cheats'
       DAT_00619B1C / 1D, `Cheats::unlock`, bypass FUN_004D43B0 / FUN_004D42A8 in the city and race choosers, cheats.md)

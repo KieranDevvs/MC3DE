@@ -173,6 +173,10 @@ struct BodyDef {
     /// `…#prop<class>.<index>~<j>@…`.
     #[serde(default)]
     parts: Vec<PartDef>,
+    /// An R* logo (class 13, FUN_00397C10): its bit in the profile's city word (instance +0x70, the running kind-13
+    /// count of the prop factory, FUN_00392D48).
+    #[serde(default)]
+    logo: Option<u32>,
 }
 
 /// A break part: its archetype and its offset in the parent's frame (the type's *(+0x58)[j] +0x04).
@@ -215,6 +219,10 @@ struct Body {
     broken: bool,
     /// A break part made from a parent (keyed as the parent; no glows follow it).
     part: bool,
+    /// An R* logo's bit.
+    logo: Option<u32>,
+    /// The logo was collected (its first activation).
+    collected: bool,
 }
 
 /// The active record's sleep object (vtable 0x6348F0, FUN_004F27F0; constants DAT_00619EFC..DAT_00619F20).
@@ -578,6 +586,8 @@ pub struct Props {
     hidden: std::collections::HashSet<usize>,
     /// The instance transforms need uploading (parts hidden, a prop broke).
     dirty: bool,
+    /// The R* logo bits collected since the caller last took them (`take_logos`).
+    logos: Vec<u32>,
 }
 
 /// A tooling matrix (row vectors, row-major) as a glam matrix.
@@ -736,8 +746,10 @@ impl Props {
                 sleep: None,
                 held: None,
                 // Classes 5 / 19 (the animated garage doors) / 20 register with the level as static objects (vt+0x5C
-                // FUN_00390A08 → level vt+0x84 FUN_004E3918, state 0), which FUN_004EB558 never activates.
-                stays: arch.fixed || matches!(b.class, 5 | 19 | 20) || b.stays,
+                // FUN_00390A08 → level vt+0x84 FUN_004E3918, state 0), which FUN_004EB558 never activates. The R* logo's
+                // archetype has +0x92 = 1, but the post-solve FUN_003889D0 hands back only classes 9..12 / 23..26
+                // (type +0x4D), so the logo activates.
+                stays: (arch.fixed && b.logo.is_none()) || matches!(b.class, 5 | 19 | 20) || b.stays,
                 threshold: arch.activation * arch.mass.max(0.0).sqrt(),
                 ty: b.archetype,
                 sound: arch.sounds.iter().find(|s| s.slot == 0).cloned(),
@@ -745,7 +757,13 @@ impl Props {
                 parts,
                 broken: false,
                 part: false,
+                // The logo spins from the start (FUN_003980C0), so it is drawn at its body.
+                logo: b.logo,
+                collected: false,
             });
+            if b.logo.is_some() {
+                bodies.last_mut().unwrap().moved = true;
+            }
         }
         let dirty = !hidden.is_empty();
         Props {
@@ -756,6 +774,7 @@ impl Props {
             archetypes: file.archetypes,
             hidden,
             dirty,
+            logos: Vec::new(),
         }
     }
 
@@ -886,6 +905,12 @@ impl Props {
             b.moved = true;
             b.active = true;
             any = true;
+            // An R* logo's vt+0x74 FUN_00397EC8 collects it before the base activation FUN_00388FB0.
+            // Once here: a logo put back to sleep does not count again.
+            if let Some(bit) = b.logo.filter(|_| !b.collected) {
+                b.collected = true;
+                self.logos.push(bit);
+            }
             // FUN_00388FB0 → FUN_003887D8: the type's first sound record's voice plays at the prop (its matrix +0x24,
             // the placement still), in the sound manager's group +0x24 (5, `Impacts`).
             if let Some(def) = &b.sound {
@@ -916,6 +941,23 @@ impl Props {
                 self.sounds.push(SoundEvent { ty: b.ty, def: def.clone(), position: body.translation(), restart: false });
             }
         }
+    }
+
+    /// The R* logos' vt+0x44 FUN_003980C0: each frame the logo's matrix turns about y by the frame step
+    /// (FUN_0023F0F8(DAT_00618E20): rows (c, 0, −s), (0, 1, 0), (s, 0, c), one radian a second) and is set back
+    /// (vt+0x54), active or not.
+    pub fn spin_logos(&mut self, world: &mut World, dt: f32) {
+        let turn = Quat::from_rotation_y(dt);
+        for b in self.bodies.iter().filter(|b| b.logo.is_some()) {
+            let Some(body) = world.physics.bodies.get_mut(b.handle) else { continue };
+            let r = *body.rotation() * turn;
+            body.set_rotation(r, true);
+        }
+    }
+
+    /// The R* logo bits collected since the last call.
+    pub fn take_logos(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.logos)
     }
 
     /// The sounds since the last call.
@@ -1034,6 +1076,8 @@ impl Props {
                     parts: Vec::new(),
                     broken: false,
                     part: true,
+                    logo: None,
+                    collected: false,
                 });
             }
             world.physics.remove_body(b.handle);
@@ -1184,6 +1228,35 @@ mod tests {
         }
         assert!(props.moved(&world).is_empty());
         assert!(world.physics.bodies[ball].linvel().x < 5.0, "the ball is stopped by it");
+    }
+
+    #[test]
+    fn an_r_star_logo_spins_and_is_collected_once() {
+        let mut world = World::flat();
+        // The disc's `a_prop_race_rstar` archetype: kind 3, mass 0.001, +0x92 = 1 (`fixed`), a 4 m box.
+        let json = serde_json::json!({"archetypes":[{"name":"a_prop_race_rstar","kind":3,"mass":0.001,"fixed":true,"gravity":2,
+            "inertia":[0.0037,0.0027,0.0037],"shapes":[{"type":1,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,1,0,1],"radius":0.5,"length":0.3}]}],
+            "bodies":[{"archetype":0,"class":u32::MAX,"index":5,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,10,0,0,1],"logo":7}]});
+        let mut props = Props::from_json(json, &mut world, &Scene::default()).unwrap();
+        props.spin_logos(&mut world, 0.5);
+        let r = *world.physics.bodies[props.bodies[0].handle].rotation();
+        assert!((r.angle_between(Quat::IDENTITY) - 0.5).abs() < 1e-4, "one radian a second about y: {r:?}");
+        assert!(props.moved(&world).contains_key(&(u32::MAX, 5)), "drawn at its body from the start");
+        let ball = world.physics.insert_body(RigidBodyBuilder::dynamic().translation(Vec3::new(8.0, 1.0, 0.0)).linvel(Vec3::new(10.0, 0.0, 0.0)));
+        world.physics.insert_collider(ColliderBuilder::ball(0.5).mass(1000.0), Some(ball));
+        let mut activated = false;
+        for _ in 0..30 {
+            world.physics.step();
+            activated |= props.activate(&mut world);
+        }
+        assert!(activated, "the post-solve hand-back skips class 13, so +0x92 does not hold it");
+        assert_eq!(props.take_logos(), vec![7]);
+        props.bodies[0].active = false;
+        for _ in 0..5 {
+            world.physics.step();
+            props.activate(&mut world);
+        }
+        assert!(props.take_logos().is_empty(), "collected once");
     }
 
     #[test]

@@ -1291,7 +1291,16 @@ const SPLASH_IMAGES: [(&str, &str); 4] = [("msg_1", "splash_start_1"), ("msg_2",
 /// channel 0, the standard animation): 9 and 10 (manager +0x30 / +0x34) take `splash_player_winlose`.
 /// 24 (+0x6C) is `splash_music`, the song title (channel 2, 100 characters, no sound). 21 (+0x60) is `splash_pickup`
 /// (channel 0, 50 characters, no sound of its own), the powerup notice FUN_002DBE58.
-const SPLASH_TEXTS: [(usize, &str); 6] = [(9, "splash_player_winlose"), (10, "splash_player_winlose"), (15, "splash_hookman_wide"), (21, "splash_pickup"), (24, "splash_music"), (27, "splash_lastman_elimination")];
+/// 29 (+0x80) is `splash_collectable` (channel 0, 30 characters, no sound), the R* logo message (FUN_00397EC8).
+const SPLASH_TEXTS: [(usize, &str); 7] = [
+    (9, "splash_player_winlose"),
+    (10, "splash_player_winlose"),
+    (15, "splash_hookman_wide"),
+    (21, "splash_pickup"),
+    (24, "splash_music"),
+    (27, "splash_lastman_elimination"),
+    (29, "splash_collectable"),
+];
 
 /// Each splash's channel (splash +0x10, the third constructor argument in FUN_00295830): 4 `splash_target_time`, 11..13
 /// `splash_player_finished`, 16 `splash_hookman_timer` and 25 / 26 `splash_flagmsg_team` / `_blue` run on channel 1,

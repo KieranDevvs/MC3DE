@@ -1024,8 +1024,12 @@ vt+0x74 FUN_00397EC8 collects it: FUN_004C9468 sets the bit and records `cCOL` (
 FUN_004C9550 counts the bits), FUN_00397D58 plays the effect (FUN_001D5410) and a sound (`%s:%s` on the sound
 bank, DAT_006B50C0 +0x98), and the player's HUD shows message 0x1D: `Flag_Vinyls_Unlocked` at 12 logos,
 `Rockstar_Plates_Unlocked` at 24, `More_Riders_Unlocked` at 36 (cities 0–2 summed), else `splash_collected %d of
-%d` (the city's count of 12); then the base FUN_00388FB0. The engine runs outside career, so it does not place them
-(`Game::load_bangers`); collecting belongs with the career (G-04 / G-05).
+%d` (the city's count of 12); then the base FUN_00388FB0. Splash 29 is `splash_collectable` (FUN_00295830:
+channel 0, 30 characters, the standard animation, no sound); the sound is common.txt entry 38 `kAudSfx_RockstarLogo`
+(ROCKSTAR_ICON) on the sound manager's front-end voice (FUN_00207610). The archetype's +0x92 = 1 does not hold the
+logo: the post-solve FUN_003889D0 hands back only classes 9..12 / 23..26 (type +0x4D). The port places them in career
+when the bit is clear (`Game::load_bangers`, `Args::career_logos`), spins them (`Props::spin_logos`) and collects
+them on activation (`Props::take_logos` → `kb.collect`, the sound and the splash); interims in GU-105.
 
 
 ## Career results (FUN_003DDBB8, traced 2026-12-08)
