@@ -16,7 +16,7 @@ named after their PS2 sources:
 | `garage` | options +0x568 (30 × 0x104 configuration records), count DAT_006E08FC | the car slots in order: `car` (the vehicle name, record +0xDF) and `name` (the slot's profile name, +0xF5, at most 12 characters) |
 | `current` | DAT_006E08FD | the current slot |
 | `money` | career +0xAC0 (`Money`) | the money |
-| `percent`, `city` | the card entry's +0x38 / +0x34 (GU-86) | the save game select's slot text (`%s ( %d%%-%s )`, city 0 San Diego .. 3 Tokyo); 0 / 0, optional |
+| `percent`, `city` | save file bytes 0x12928 / 0x12929 (FUN_001AFC88 → card entry +0x38 / +0x34) | the save game select's slot text (`%s ( %d%%-%s )`): the career's overall percentage +0x60 truncated, and `CurrentCareerCity` (0 San Diego .. 3 Tokyo); 0 / 0 for a new career; optional |
 | `career` | the `XJ97` career stream (FUN_004BFB10) | the stream's typed fields in write order as `[label, {"t": Int/Bool/Str/Float/Bytes, "v": …}]`; empty until the career runs in the engine (`CareerRoot::save` / `load_save`) |
 
 Example:

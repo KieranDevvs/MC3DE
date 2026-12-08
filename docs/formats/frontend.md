@@ -122,7 +122,8 @@ Ported (`frontend::save_select_items`, `Paused::save_select`, 2026-12-08) over t
 (pc-save.md): the first five `saves/*.json` in file-name order, the newest (file time) selected; cross loads a
 profile or continues without one into the main menu, triangle goes back to the title. The PC folder has no size
 limit, so the free rows are always `SS_CreateNewSavegame`, which opens the name keyboard (below). The slot
-text's city and percentage come from the save's `city` / `percent` (GU-86). The screen loads its own
+text's city and percentage come from the save's `city` / `percent` (the PS2 reads them from the save file's bytes
+0x12928 / 0x12929, FUN_001AFC88). The screen loads its own
 `bg_savegame.swf` rather than keeping the title's (the PS2 has one movie for both). `mc3 <scene> --save-select
 --shot x.png` renders it.
 

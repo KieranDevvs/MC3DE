@@ -921,10 +921,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       slots (FUN_00421318 on its hudKeyboardInput, menu +0x50); MenuArcade's (FUN_0033C918) puts slot 8 on select
       (0x100) and registers −0x3FFFF416, so the help is on select as the engine has it (MenuSimple's FUN_0037FD78 and
       MenuCtrlConfig's FUN_00381B48 put slot 8 on circle, MenuSaveGameSelect FUN_0037E188 slot 9 on square)
-- [ ] GU-86 Save slot city and percentage (`save::Save` `city` / `percent`, S-01): the save game select's slot text
-      (FUN_00575F88, `%s ( %d%%-%s )`) reads the memory card entry's +0x38 percentage and +0x34 city (0 San Diego ..
-      3 Tokyo), copied by FUN_001B19E8 from the card manager's list (+0x29430, filled by the worker thread's command
-      0x14, FUN_001AF5F0); the thread's fill is not traced, so the engine writes 0 / 0 for both until it is
+- [x] GU-86 Save slot city and percentage (`save::Save` `city` / `percent`, S-01; closed 2026-12-08): the card scan's
+      entry writer FUN_001AFC88 copies the save file's byte 0x12929 (the career's `CurrentCareerCity`) to +0x34 and
+      byte 0x12928 (the career's overall percentage +0x60, truncated) to +0x38; a new career's are 0 / 0, which the
+      engine writes; `Save::set_slot` stores them the same way for the career's save points
 - [x] GU-85 Air suspension depths of an upgraded car (`carsim::upgrade`, V-10; closed 2026-12-08): the car part at
       car +8 → +0x314 is the pack root +0xA4 body geometry (tag 0x7A22F0, model constructor FUN_002F6BF8), now exported
       by offset as `Geometry`; `CarSim::new` rebuilds `R04` / `R0C` from it, the carcfg tyre diameters and the stock

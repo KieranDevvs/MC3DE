@@ -45,7 +45,9 @@ pub struct Save {
     #[serde(default)]
     pub career: Vec<(String, SavedField)>,
     /// The save game select's slot text (FUN_00575F88: `%s ( %d%%-%s )` with the card entry's +0x38 percentage and
-    /// +0x34 city 0..3); what the PS2 fills them from is not traced (GU-86), so the engine writes 0 for both.
+    /// +0x34 city 0..3). FUN_001AFC88 fills them from the save file's bytes 0x12928 (the career's overall percentage
+    /// +0x60 as an integer) and 0x12929 (the career's `CurrentCareerCity`, career +0x0C → +0x50): 0 / 0 for a new
+    /// career (FUN_004C3C60 zeroes the percentages; the city starts at 0).
     #[serde(default)]
     pub percent: i32,
     #[serde(default)]
@@ -139,6 +141,14 @@ impl Save {
         self.current = g.current;
     }
 
+    /// The two slot bytes as the PS2's save writer stores them (FUN_004BC1B8's buffer +0x12928 / +0x12929): the
+    /// overall percentage truncated to an integer and the city, each kept to a byte.
+    #[allow(dead_code)]
+    pub fn set_slot(&mut self, overall_percent: f32, city: u32) {
+        self.percent = (overall_percent as i32) as u8 as i32;
+        self.city = city as u8 as u32;
+    }
+
     /// For the career once it runs in the engine.
     #[allow(dead_code)]
     pub fn set_career(&mut self, f: &Fields) {
@@ -202,6 +212,15 @@ mod tests {
         let newer = text.replace("\"version\":1", "\"version\":2");
         assert!(Save::parse(&newer).is_err());
         assert_eq!(Save::file(Path::new("d"), "a/b:c"), Path::new("d").join("a_b_c.json"));
+    }
+
+    #[test]
+    fn slot_bytes() {
+        let mut s = Save::new("P");
+        s.set_slot(37.9, 2);
+        assert_eq!((s.percent, s.city), (37, 2));
+        s.set_slot(100.0, 3);
+        assert_eq!((s.percent, s.city), (100, 3));
     }
 
     #[test]
