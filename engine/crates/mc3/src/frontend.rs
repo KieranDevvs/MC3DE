@@ -58,7 +58,7 @@ pub fn confirm_prompt(action: Action) -> Option<&'static str> {
 /// (FUN_0033B580 → FUN_00365E68(box, question, 0x0C, 8) → FUN_00365EC8). In the front end the list sits under the
 /// description (FUN_003657D0: x its own, y the description's y + text height) and feeds the movie as a message-box
 /// list. Cross or start answers with the selected item (FUN_00365AC0); triangle answers with the first no / cancel
-/// item (FUN_003663C0). The description's colour, scale and the text height used are GU-88.
+/// item (FUN_003663C0). The description's text colour is its `BlendColor` (FUN_00424650); its scale is GU-88.
 pub struct ConfirmLook {
     pub desc: HelpBox,
     pub color: [f32; 4],

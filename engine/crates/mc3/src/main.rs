@@ -6022,7 +6022,7 @@ fn help_text(font: &font::Font, b: &frontend::HelpBox, text: &str, (x0, y0, w, h
 
 /// MenuConfirm's message box: the description (FUN_00424F88: the shadow first at its offset, then the text,
 /// wrapped in the box) and below it the Yes / No list (FUN_003657D0 moves the list to the description's y + its text
-/// height; GU-88), drawn as the menus' rows.
+/// height as FUN_0041F3F8 measures it, at the widget scale, GU-88), drawn as the menus' rows.
 fn confirm_sprites(font: &font::Font, c: &mut Confirm, strings: &strings::Strings, rect: (f32, f32, f32, f32)) -> Vec<mc3_render::ui::Sprite> {
     let (x0, y0, w, h) = rect;
     let (fx, fy) = (w / hud::FRAME_W, h / hud::FRAME_H);
