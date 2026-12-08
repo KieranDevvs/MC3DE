@@ -1436,7 +1436,7 @@ F-103, F-105 (partial where the game's own rules are not yet traced).
 
 All four cities (Atlanta, Detroit, San Diego, Tokyo) rendered completely, with sky, fog and the nine
 time-of-day/weather variants, switchable at runtime. Items: F-32, R-05, F-35, F-41, R-14, W-01. **Reached**;
-leftovers tracked in their items: water shader (R-09), colour filter and lighting (R-14), a few black blocks (F-32).
+leftovers tracked in their items: water shader (R-09), colour filter and lighting (R-14); the black blocks of F-32 were the exporter (closed).
 
 ## Done: Drive in Atlanta
 
@@ -1610,7 +1610,7 @@ The physics model starts simple (V-02 parity comes from X-08 later).
 ### City (four cities: Atlanta, Detroit, San Diego, Tokyo)
 - [x] F-30 City resident `.pck`: mesh headers, instance table (651 instances in Atlanta), material tables
 - [x] F-31 City shaders parsed per type: simple, window (UV2 layer), detail (tiled alpha grain)
-- [ ] F-32 City geometry not referenced by the instance table (partial; 2026-12-08: most of the missing ground was the
+- [x] F-32 City geometry not referenced by the instance table (2026-12-08: most of the missing ground was the
       exporter's placement reading, not missing data: a 0x7A00B8 tag is the record's vtable at record +0x10, so the
       definition is at tag −4 (tag +0x5C is the next record's), and definition meshes are already in definition space,
       so the matrix alone places them (FUN_00256E30 / FUN_002ADAF8); the exporter took the neighbour's definition for
@@ -1619,7 +1619,11 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       Bucktown start straight from 23 % to 11 %, and the Bucktown roads and junctions are continuous. Then the mesh
       reader: packet records are 8 bytes, not 16, so 27 % of the city's VU batches were never decoded (city.md
       "Mesh format differences from cars"); fixed, every batch of the four cities decodes and the footprint gap fell to 3.6 % (road 3 %,
-      freeway 10 %). Open: slivers along kerbs. What is left otherwise looked like water with no surface mesh (the area at
+      freeway 10 %). Closed 2026-12-08: the rest is data. Of the remaining gap 73 cells (of 91,115) are kerb slivers of one
+      or two 2 m cells; the larger patches (40..320 cells) are block interiors and courtyards enclosed by buildings,
+      seen only from above (top-down renders at x −823, −1078, −670, −559, 230, −112, −592, −466), and the only two
+      meshes no record draws are the reflection sky dome 0xFA3A0 and a 2 m object, so nothing in the pack would
+      cover them. What is left otherwise looked like water with no surface mesh (the area at
       x 473..749, z −895..−769 with only a collision floor at y 0, the strip east of the freeway), but it is not water (checked 2026-12-08). The "lake" at x 473..749 is the courtyard of an apartment block ringed by
       four- and five-storey placements, and east of the freeway lies off-limits ground behind the sound wall; no
       mesh in the pack covers either (every batch decodes, every record resolves), so they stay as the data has

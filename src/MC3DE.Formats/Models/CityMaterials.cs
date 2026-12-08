@@ -133,37 +133,34 @@ public sealed class CityMaterials
 
     private CityShader? ShaderIn(int entries, int count, int materialId)
     {
+        if (materialId >= count) return null;
+        uint p = U32(entries + 4 * materialId);
+        if (!Valid(p)) return null;
+        int o = Reb(p);
+        uint tag = U32(o) - _delta;
+        int baseTex = Tex(o + 8);
+        // Card (0x7B2258) and named (0x7A1F58: water, road reflector, sign arrows) shaders keep the texture in the
+        // +0x10 slot record (+0).
+        if ((tag == CardTag || tag == NamedTag) && baseTex < 0 && Valid(U32(o + 0x10))) baseTex = Tex(Reb(U32(o + 0x10)));
+        if (baseTex == -1) return null;
+        return tag switch
         {
-            if (materialId >= count) return null;
-            uint p = U32(entries + 4 * materialId);
-            if (!Valid(p)) return null;
-            int o = Reb(p);
-            uint tag = U32(o) - _delta;
-            int baseTex = Tex(o + 8);
-            // Card (0x7B2258) and named (0x7A1F58: water, road reflector, sign arrows) shaders keep the texture in the
-            // +0x10 slot record (+0).
-            if ((tag == CardTag || tag == NamedTag) && baseTex < 0 && Valid(U32(o + 0x10))) baseTex = Tex(Reb(U32(o + 0x10)));
-            if (baseTex == -1) return null;
-            return tag switch
-            {
-                WindowTag => new CityShader(CityShaderKind.Window, baseTex, Tex(o + 12), Rgba(o + 0x10), Vector2.One),
-                DetailTag => new CityShader(CityShaderKind.Detail, baseTex, Tex(o + 12), Vector4.One, new Vector2(F(o + 0x10), F(o + 0x14))),
-                CardTag => new CityShader(CityShaderKind.Card, baseTex, -1, StateBaseColor(U32(o + 8)) ?? Vector4.One, Vector2.One) { UvScroll = CardScroll(o).Scroll, UvScrollProblem = CardScroll(o).Problem },
-                TintTag => new CityShader(CityShaderKind.Simple, baseTex, -1, TemplateTint(o), Vector2.One) { Template = (int)(U32(o + 4) >> 15) & 0x7F },
-                NamedTag when TemplateName(o) == "water.shadert" => new CityShader(CityShaderKind.Water, baseTex, -1, Vector4.One, Vector2.One),
-                // city_specular (city.md "Specular"): pass 1 the base at basecolor 127, pass 2 the SpecularMap from the
-                // next pass record (+0x24 → texture slot +0x08) with `texgen reflect`, added at basecolor alpha
-                // (specularity 200 + 1) >> 1 = 100. Tint = (pass 1 colour scale 127 / 255, pass 2 alpha 100 / 128).
-                NamedTag when TemplateName(o) == "city_specular.shadert" =>
-                    new CityShader(CityShaderKind.Specular, baseTex, SpecularMap(o), new Vector4(127 / 255f, 127 / 255f, 127 / 255f, 100 / 128f), Vector2.One),
-                // city_texscroll_doublesided: `slides / slidet waveform %1 / %2 linear 1.0 time`, compiled into the
-                // same +0x1C texture-matrix container as the light cards (SD: slidet 1.5 per second).
-                NamedTag when TemplateName(o) == "city_texscroll_doublesided.shadert" =>
-                    new CityShader(CityShaderKind.Simple, baseTex, -1, Vector4.One, Vector2.One) { UvScroll = CardScroll(o).Scroll, UvScrollProblem = CardScroll(o).Problem },
-                _ => new CityShader(CityShaderKind.Simple, baseTex, -1, Vector4.One, Vector2.One),
-            };
-        }
-        return null;
+            WindowTag => new CityShader(CityShaderKind.Window, baseTex, Tex(o + 12), Rgba(o + 0x10), Vector2.One),
+            DetailTag => new CityShader(CityShaderKind.Detail, baseTex, Tex(o + 12), Vector4.One, new Vector2(F(o + 0x10), F(o + 0x14))),
+            CardTag => new CityShader(CityShaderKind.Card, baseTex, -1, StateBaseColor(U32(o + 8)) ?? Vector4.One, Vector2.One) { UvScroll = CardScroll(o).Scroll, UvScrollProblem = CardScroll(o).Problem },
+            TintTag => new CityShader(CityShaderKind.Simple, baseTex, -1, TemplateTint(o), Vector2.One) { Template = (int)(U32(o + 4) >> 15) & 0x7F },
+            NamedTag when TemplateName(o) == "water.shadert" => new CityShader(CityShaderKind.Water, baseTex, -1, Vector4.One, Vector2.One),
+            // city_specular (city.md "Specular"): pass 1 the base at basecolor 127, pass 2 the SpecularMap from the
+            // next pass record (+0x24 → texture slot +0x08) with `texgen reflect`, added at basecolor alpha
+            // (specularity 200 + 1) >> 1 = 100. Tint = (pass 1 colour scale 127 / 255, pass 2 alpha 100 / 128).
+            NamedTag when TemplateName(o) == "city_specular.shadert" =>
+                new CityShader(CityShaderKind.Specular, baseTex, SpecularMap(o), new Vector4(127 / 255f, 127 / 255f, 127 / 255f, 100 / 128f), Vector2.One),
+            // city_texscroll_doublesided: `slides / slidet waveform %1 / %2 linear 1.0 time`, compiled into the
+            // same +0x1C texture-matrix container as the light cards (SD: slidet 1.5 per second).
+            NamedTag when TemplateName(o) == "city_texscroll_doublesided.shadert" =>
+                new CityShader(CityShaderKind.Simple, baseTex, -1, Vector4.One, Vector2.One) { UvScroll = CardScroll(o).Scroll, UvScrollProblem = CardScroll(o).Problem },
+            _ => new CityShader(CityShaderKind.Simple, baseTex, -1, Vector4.One, Vector2.One),
+        };
     }
 
     /// <summary>
