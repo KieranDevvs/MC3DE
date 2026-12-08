@@ -1734,8 +1734,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `Career::save` / `load_save` as a field stream with a round-trip test; savegame.md's record fields completed.
       The career logic is engine code with tests; re-homed: driving it from the game (the race session reading the
       set-up block, results into `event`, the cruise / race entries; G-04 / G-05), the stream's bytes on a memory
-      card (X-21) and the career menus (X-15). The demand bytes of a race without `VehicleDemand` stay GU-84.
-- [ ] X-14 Garage/customisation logic and pricing
+      card (X-21) and the career menus (X-15). The demand bytes of a race without `VehicleDemand` were GU-84 (closed).
+- [ ] X-14 Garage/customisation logic and pricing (started 2026-12-08: the performance upgrades, `garage`
+      (customisation.md "Performance upgrades"): the carcfg level bytes and their setter, the pack's price arrays
+      (read by running the `ms_vp_<car>` movie's first frame), the profile car record's spent money and parts bits,
+      the purchase FUN_0032D920 and Auto Upgrade FUN_0032E710 with the group's unlocked level; the vehicle table's
+      `Group`. Open: the menus' single-part purchase (FUN_00330A70's state; where it charges), visual parts / paint
+      prices, the dealership (C-02), wiring to the garage UI (X-15))
 - [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted) (started 2026-12-06: the packs are loaded in place
       and fixed up by FUN_0020B840 / FUN_0020B860, the player's code at about 0x205000..0x214000; object model in
       docs/formats/flash.md; 2026-12-07: the player's last taken rules traced and fixed in both players (`flash.rs`,

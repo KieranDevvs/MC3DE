@@ -194,6 +194,8 @@ impl HookRec {
 pub struct VehicleRec {
     /// `Class` +0x08 (the 0x619A40 index, FUN_004B1430; −1 unknown).
     pub class: i32,
+    /// `Group` +0x04: A–D as 0..3 (FUN_004B21E0..FUN_004B2210 test it); missing or unknown 0.
+    pub group: i32,
     pub co_start: i16,
     pub co_end: u8,
     pub base: [u8; 3],
@@ -251,6 +253,7 @@ pub fn vehicle_recs(text: &str) -> Vec<VehicleRec> {
                 let Some(r) = out.last_mut() else { continue };
                 match (k, block) {
                     ("Class", None) => r.class = Tables::class(v),
+                    ("Group", None) => r.group = Tables::group(v).max(0),
                     ("AiCORangeStart", _) => r.co_start = atoi(v) as i16,
                     ("AiCORangeEnd", _) => r.co_end = atoi(v) as u8,
                     ("Acceleration" | "TopSpeed" | "Handling", Some(full)) => {

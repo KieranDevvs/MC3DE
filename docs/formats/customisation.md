@@ -79,12 +79,50 @@ Charger and Magnum DUB, Eclipse presets, SL55, `vp_ext_03`, the Saleen's `Logos 
   `Ambient Color` +0x8C, `Light Intensity` +0x90, `Light Color` +0x94, `Camera Transition Time` +0x64,
   `CameraFOV` +0x68 (f32; spaces in names are dropped by the registry).
 
-## Prices
+## Performance upgrades (`mc3::garage`)
 
-Performance-upgrade prices (`ExhaustUpgradePrice`, `HeadersUpgradePrice`, … `TiresUpgradePrice`) and part names
-(`NamesNitrous`, `NamesGearKits`, …) are keys in each car's front-end pack `flash/ms_vp_<car>.pck` (read by the
-garage UI, FUN_0032DD20 / FUN_0032E2C0): decoding them belongs to the Flash packs (F-90 / X-15). Reward cash values
-are in `definitions.rewards` (progress.md).
+**Levels.** A car config holds 15 level bytes +0x52..+0x60, the carcfg's `EngineState0..6`, `TransState0..1`,
+`SuspensionState0..1`, `BrakeState0`, `TireState0`, `HydraulicsState0..1`. The garage addresses them as (category,
+item): 0 power = exhaust, headers, intake, turbo, engine, computer, nitrous (+0x52); 1 transmission = clutch, gear
+kits (+0x59); 2 chassis = suspension, sway bars (+0x5B); 3 brakes (+0x5D); 4 tires (+0x5E); 5 air suspension,
+hydraulics (+0x5F). FUN_004AE568 reads one (200 past category 5); FUN_004AE470 writes one and sets config +4 bit 0x80
+(the car re-applies its config). Writing a non-zero air-suspension level also sets the profile's airbag pattern
+(options +0x55E, FUN_004BBD10).
+
+**Prices** are the car's front-end pack `flash/ms_vp_<car>.pck`: ActionScript arrays `ExhaustUpgradePrice`,
+`HeadersUpgradePrice`, `IntakeUpgradePrice`, `TurboUpgradePrice`, `EngineUpgradePrice`, `ComputerUpgradePrice`,
+`NitrousUpgradePrice`, `ClutchUpgradePrice`, `GearKitsUpgradePrice`, `SuspensionUpgradePrice`,
+`SwayBarsUpgradePrice`, `BrakesUpgradePrice`, `TiresUpgradePrice`, set by the movie's first frame, element *level*
+a string `"$<n>.00"` (the 350Z: exhaust $480 / $1008, nitrous $2520 / $5292, tires $1440 / $3024 / $4320). The game
+reads the length (FUN_00320940, `length`; no list → the part is `ST_Unavailable`) and an element (FUN_003209C0), and
+parses it with `sscanf("$%d.00")`. The price of taking an item to a level (FUN_0032E2C0) is that element when the
+list exists, the car is below the level and the money (knowledge base +0xAC0) covers it; else 0. The pack also
+holds `AirbagPrice` / `HydraulicsPrice` and the names / brands / status arrays its menus show.
+
+**The profile's car records** (options +0x845C, 69 × 0x1BC, FUN_004AEC58): +4 the money spent on the car; the
+performance parts bought are bit set 0x23 (FUN_004AF158 → +0x16F), bit = base + 3 · item + level with bases 0,
+0x15, 0x1B, 0x21, 0x24, 0x28 by category (FUN_00327950).
+
+**Purchase** (FUN_0032D920(category, item, level, price, preview)): the level is written; a part whose bit is clear
+costs its price; unless previewing, a new part marks the config's part-change word +0xD8 (FUN_00327B28: in the
+performance menu, garage +0x780 = 3, power item i → 0x200000 << i, clutch 0x20000000, gear kits 0x40000000,
+suspension 0x10000000, sway bars 0x80000000, brakes 0x4000, tires 0x2000, air suspension 0x10000, hydraulics
+0x20000; other menus by +0x46C), sets its bit, adds the price to the record's +4 and marks the profile changed
+(DAT_006F2CBC).
+
+**Auto Upgrade** (FUN_0032E710(preview, message), the Flash flag `autoupgrade`): the car's group (vehicle record +4,
+`vehicle.lst` `Group` A–D) gives the highest level: 3 / 2 / 1 as `PERF (group, level)` is unlocked (FUN_004D46D0,
+type 9, id (group << 16) + level; a group outside A–D 0; the unlock cheat DAT_00619B22 3). Then categories 5, 0, 2,
+4, 3, 1 each buy one part (FUN_0032E510: category 5 is the nitrous, power item 6; category 0 its items 0..5; for
+each item tires try level 3 when the maximum is 3, anything tries level 2 when the maximum is above 1, then level 1;
+the first price found is bought), repeated until a whole round buys nothing. A preview counts and prices it
+(`AutoUpgradeVerify`: "%s %d %s $%d.00?" with `partsFor`; `NoAutoUpgradeAvailable` when none) and restores the
+money and the config (+4 = 0x81). A real run shows `AutoUpgradeDone` "%s $%d.00" with the cost and `Fortune`, and
+for a car (model +0x3814 ≠ 2) sets the brake model slot 9 by the brake level: `brake_plain`, `brake_drilled`,
+`brake_slotdrill` (the menu's own level change does the same, FUN_00330A70 / FUN_00331EC8).
+
+Open (X-14): the menus' single-part flow (FUN_00330A70 browses levels through FUN_004AE470 and the menu state;
+where it charges is not traced), visual parts and paint prices, the dealership (C-02).
 
 ## Not customisation
 

@@ -1,0 +1,386 @@
+//! The garage's performance upgrades (X-14; customisation.md "Performance upgrades"): the levels a car config holds,
+//! the prices its front-end pack lists, the profile's record of the parts bought for the car, the purchase
+//! (FUN_0032D920) and Auto Upgrade (FUN_0032E710 / FUN_0032E510 / FUN_0032E2C0).
+//!
+//! Categories (the garage's indices, FUN_004AE568 / FUN_004AE470):
+//! 0 power: exhaust, headers, intake, turbo, engine, computer, nitrous (`EngineState0..6`, config +0x52..+0x58);
+//! 1 transmission: clutch, gear kits (`TransState0..1`, +0x59); 2 chassis: suspension, sway bars
+//! (`SuspensionState0..1`, +0x5B); 3 brakes (`BrakeState0`, +0x5D); 4 tires (`TireState0`, +0x5E); 5 hydraulics:
+//! air suspension, hydraulics (`HydraulicsState0..1`, +0x5F).
+
+use crate::flash::{Player, Value};
+use mc3_assets::tune::Tune;
+
+/// The carcfg keys of the 15 level bytes +0x52..+0x60, in order.
+pub const STATE_KEYS: [&str; 15] = [
+    "EngineState0", "EngineState1", "EngineState2", "EngineState3", "EngineState4", "EngineState5", "EngineState6", "TransState0",
+    "TransState1", "SuspensionState0", "SuspensionState1", "BrakeState0", "TireState0", "HydraulicsState0", "HydraulicsState1",
+];
+
+/// Each category's first byte (+0x52 + this).
+const FIRST: [usize; 6] = [0, 7, 9, 11, 12, 13];
+
+/// The pack's price lists by category and item (FUN_0032E2C0's names; category 5 has none).
+pub const PRICE_LISTS: [&[&str]; 5] = [
+    &[
+        "ExhaustUpgradePrice", "HeadersUpgradePrice", "IntakeUpgradePrice", "TurboUpgradePrice", "EngineUpgradePrice", "ComputerUpgradePrice",
+        "NitrousUpgradePrice",
+    ],
+    &["ClutchUpgradePrice", "GearKitsUpgradePrice"],
+    &["SuspensionUpgradePrice", "SwayBarsUpgradePrice"],
+    &["BrakesUpgradePrice"],
+    &["TiresUpgradePrice"],
+];
+
+/// The first ownership bit of each category (FUN_00327950: base + 3 · item, plus the level).
+const BIT_BASE: [u32; 6] = [0, 0x15, 0x1B, 0x21, 0x24, 0x28];
+
+/// A car config's upgrade levels and the bits the config changes set.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Upgrades {
+    pub state: [u8; 15],
+    /// Config +4: bit 0x80 set by every level write (the car re-applies its config, vehicle-setup.md).
+    pub flags: u32,
+    /// Config +0xD8: the garage's part-change bits (FUN_004AE308, set by FUN_00327B28).
+    pub changed: u32,
+}
+
+impl Upgrades {
+    pub fn from_carcfg(cfg: &Tune) -> Upgrades {
+        let mut u = Upgrades::default();
+        for (s, k) in u.state.iter_mut().zip(STATE_KEYS) {
+            *s = cfg.i32(k, 0) as u8;
+        }
+        u
+    }
+
+    /// FUN_004AE568: a level (200 for a category past 5).
+    pub fn level(&self, cat: usize, item: usize) -> u8 {
+        if cat < 6 { self.state.get(FIRST[cat] + item).copied().unwrap_or(0) } else { 200 }
+    }
+
+    /// FUN_004AE470: a level written, the config marked changed. Setting the air suspension (5, 0) to a non-zero
+    /// level also sets the profile's airbag pattern (options +0x55E, FUN_004BBD10) to it: returned.
+    pub fn set_level(&mut self, cat: usize, item: usize, level: u8) -> Option<u8> {
+        let mut pattern = None;
+        if cat < 6 {
+            if cat == 5 && item == 0 && level != 0 {
+                pattern = Some(level);
+            }
+            if let Some(s) = self.state.get_mut(FIRST[cat] + item) {
+                *s = level;
+            }
+            self.flags |= 0x80;
+        }
+        pattern
+    }
+}
+
+/// The pack's price lists (`<Part>UpgradePrice` arrays of `"$<n>.00"` strings, index = level; FUN_00320940 /
+/// FUN_003209C0). None where the pack has no list.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Prices {
+    pub lists: [Vec<Option<Vec<String>>>; 5],
+}
+
+impl Prices {
+    /// From a car's `ms_vp_<car>` movie after its first frame.
+    pub fn from_player(p: &Player) -> Prices {
+        let mut out = Prices::default();
+        for (cat, names) in PRICE_LISTS.iter().enumerate() {
+            out.lists[cat] = names
+                .iter()
+                .map(|n| match p.get_global(n) {
+                    Value::Object(o) => {
+                        let len = p.get(o, "length").int();
+                        Some((0..len.max(0)).map(|k| p.get(o, &k.to_string()).text()).collect())
+                    }
+                    _ => None,
+                })
+                .collect();
+        }
+        out
+    }
+
+    /// FUN_00320940: the list's length (−1 without one).
+    pub fn len(&self, cat: usize, item: usize) -> i32 {
+        match self.lists.get(cat).and_then(|l| l.get(item)) {
+            Some(Some(v)) => v.len() as i32,
+            _ => -1,
+        }
+    }
+
+    /// Element `level` parsed with "$%d.00" (FUN_0042FAE0; 0 when it does not parse).
+    pub fn price(&self, cat: usize, item: usize, level: usize) -> i32 {
+        let Some(Some(v)) = self.lists.get(cat).and_then(|l| l.get(item)) else { return 0 };
+        v.get(level).map_or(0, |s| dollars(s))
+    }
+}
+
+/// `sscanf(s, "$%d.00")`'s first conversion: blanks skipped, a `$`, then a decimal integer (0 when none).
+pub fn dollars(s: &str) -> i32 {
+    let s = s.trim_start();
+    let Some(rest) = s.strip_prefix('$') else { return 0 };
+    let rest = rest.trim_start();
+    let (neg, digits) = match rest.as_bytes().first() {
+        Some(b'-') => (true, &rest[1..]),
+        Some(b'+') => (false, &rest[1..]),
+        _ => (false, rest),
+    };
+    let n = digits.bytes().take_while(u8::is_ascii_digit).fold(0i32, |n, d| n.wrapping_mul(10).wrapping_add((d - b'0') as i32));
+    if neg { -n } else { n }
+}
+
+/// The profile's record of one vehicle (options +0x845C + vehicle · 0x1BC, FUN_004AEC58): what has been spent on it
+/// (+4) and its performance parts bought (set 0x23 of FUN_004AF158: the bits at +0x16F).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CarRecord {
+    pub spent: i32,
+    pub perf_owned: u64,
+}
+
+impl CarRecord {
+    fn bit(cat: usize, item: usize, level: u8) -> u32 {
+        BIT_BASE[cat] + 3 * item as u32 + level as u32
+    }
+
+    /// FUN_004AEF08(set 0x23).
+    pub fn owns(&self, cat: usize, item: usize, level: u8) -> bool {
+        self.perf_owned >> Self::bit(cat, item, level) & 1 != 0
+    }
+
+    /// FUN_004AEE60(set 0x23, bit, 0).
+    fn own(&mut self, cat: usize, item: usize, level: u8) {
+        self.perf_owned |= 1 << Self::bit(cat, item, level);
+    }
+}
+
+/// FUN_00327B28 in the performance menu (garage mode +0x780 = 3): the config's part-change bit. The other modes'
+/// bits follow the menu in +0x46C (U-xx, X-15).
+pub fn perf_change_bit(cat: usize, item: usize) -> u32 {
+    match (cat, item) {
+        (0, 0..=6) => 0x20_0000 << item,
+        (1, 0) => 0x2000_0000,
+        (1, 1) => 0x4000_0000,
+        (2, 0) => 0x1000_0000,
+        (2, 1) => 0x8000_0000,
+        (3, _) => 0x4000,
+        (4, _) => 0x2000,
+        (5, 0) => 0x1_0000,
+        (5, 1) => 0x2_0000,
+        _ => 0,
+    }
+}
+
+/// What the garage works on: the car's config, its profile record, the prices and the career's money (knowledge
+/// base +0xAC0).
+pub struct Shop<'a> {
+    pub cfg: &'a mut Upgrades,
+    pub rec: &'a mut CarRecord,
+    pub prices: &'a Prices,
+    pub money: &'a mut i32,
+    /// The garage mode +0x780 is the performance menu (3): the purchase marks the part changed.
+    pub perf_menu: bool,
+    /// The last airbag pattern a level write asked for (options +0x55E).
+    pub airbag_pattern: Option<u8>,
+    /// DAT_006F2CBC: the profile changed.
+    pub dirty: bool,
+}
+
+/// The upgrade levels the car's group has unlocked (FUN_0032E710's head): 3 / 2 / 1 by `PERF (group, level)`, 0 for
+/// a car outside groups A–D; the unlock cheat (DAT_00619B22) gives 3.
+pub fn max_level(unlocked: impl Fn(i32, i32) -> bool, group: i32, cheat: bool) -> u8 {
+    let mut m = 0;
+    if (0..4).contains(&group) {
+        m = if unlocked(group, 3) {
+            3
+        } else if unlocked(group, 2) {
+            2
+        } else {
+            unlocked(group, 1) as u8
+        };
+    }
+    if cheat { 3 } else { m }
+}
+
+/// What Auto Upgrade did: the parts bought and what they cost.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AutoUpgrade {
+    pub count: i32,
+    pub cost: i32,
+}
+
+impl Shop<'_> {
+    /// FUN_0032E2C0: the price of taking an item to `level` when the pack lists it, the car is below that level and
+    /// the money covers it; 0 otherwise.
+    pub fn price(&self, cat: usize, item: usize, level: u8) -> i32 {
+        if self.prices.len(cat, item) < 1 {
+            return 0;
+        }
+        if self.cfg.level(cat, item) < level {
+            let p = self.prices.price(cat, item, level as usize);
+            if p <= *self.money {
+                return p;
+            }
+        }
+        0
+    }
+
+    /// FUN_0032D920: the level set; a part not bought before for this car costs its price (a preview leaves the
+    /// record alone), and a real purchase records it.
+    pub fn buy(&mut self, cat: usize, item: usize, level: u8, price: i32, preview: bool) {
+        if let Some(p) = self.cfg.set_level(cat, item, level) {
+            self.airbag_pattern = Some(p);
+        }
+        let owned = self.rec.owns(cat, item, level);
+        if !owned {
+            *self.money -= price;
+        }
+        if !preview && !owned {
+            if self.perf_menu {
+                self.cfg.changed |= perf_change_bit(cat, item);
+            }
+            self.rec.own(cat, item, level);
+            self.rec.spent += price;
+            self.dirty = true;
+        }
+    }
+
+    /// FUN_0032E510: one purchase in a category, the first item that has one: tires may go straight to level 3,
+    /// anything to level 2 when the car's group allows it, else level 1. Category 5 is the nitrous (power item 6).
+    fn buy_one(&mut self, cat: usize, max: u8, count: &mut i32, preview: bool) -> bool {
+        let items = match cat {
+            0 => 6,
+            1 | 2 => 2,
+            3..=5 => 1,
+            _ => 0,
+        };
+        let (cat, first) = if cat == 5 { (0, 6) } else { (cat, 0) };
+        for item in first..first + items {
+            for level in [3u8, 2, 1] {
+                if level == 3 && !(cat == 4 && max == 3) || level == 2 && max < 2 {
+                    continue;
+                }
+                let p = self.price(cat, item, level);
+                if p != 0 {
+                    *count += 1;
+                    self.buy(cat, item, level, p, preview);
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// FUN_0032E710: buy what the money and the group's level allow, category by category (5, 0, 2, 4, 3, 1, one
+    /// part each) until nothing more is bought. A preview restores the money and the config afterwards; a real run
+    /// leaves the config changed (+4 = 0x81 after a preview).
+    pub fn auto_upgrade(&mut self, max: u8, preview: bool) -> AutoUpgrade {
+        let saved = self.cfg.clone();
+        let money = *self.money;
+        let mut count = 0;
+        loop {
+            let mut any = false;
+            for cat in [5, 0, 2, 4, 3, 1] {
+                any |= self.buy_one(cat, max, &mut count, preview);
+            }
+            if !any {
+                break;
+            }
+        }
+        let cost = money - *self.money;
+        if preview {
+            *self.money = money;
+            *self.cfg = saved;
+            self.cfg.flags = 0x81;
+        }
+        AutoUpgrade { count, cost }
+    }
+}
+
+/// The brake model a brake level shows (FUN_0032E710 / FUN_00330A70 for cars, model +0x3814 ≠ 2): slot 9.
+pub fn brake_model(level: u8) -> &'static str {
+    match level {
+        1 => "brake_drilled",
+        2 => "brake_slotdrill",
+        _ => "brake_plain",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn prices(list: &[(usize, usize, &[i32])]) -> Prices {
+        let mut p = Prices::default();
+        for (cat, names) in PRICE_LISTS.iter().enumerate() {
+            p.lists[cat] = vec![None; names.len()];
+        }
+        for &(c, i, v) in list {
+            p.lists[c][i] = Some(v.iter().map(|n| format!("${n}.00")).collect());
+        }
+        p
+    }
+
+    #[test]
+    fn prices_parse_like_sscanf() {
+        assert_eq!((dollars("$480.00"), dollars(" $1008.00"), dollars("480"), dollars("$x")), (480, 1008, 0, 0));
+    }
+
+    #[test]
+    fn a_bought_part_is_free_again_and_recorded_once() {
+        let pr = prices(&[(3, 0, &[0, 660, 1392])]);
+        let (mut cfg, mut rec, mut money) = (Upgrades::default(), CarRecord::default(), 1000);
+        let mut s = Shop { cfg: &mut cfg, rec: &mut rec, prices: &pr, money: &mut money, perf_menu: true, airbag_pattern: None, dirty: false };
+        assert_eq!(s.price(3, 0, 2), 0, "beyond the money");
+        let p = s.price(3, 0, 1);
+        s.buy(3, 0, 1, p, false);
+        assert_eq!((*s.money, s.rec.spent, s.rec.owns(3, 0, 1), s.cfg.level(3, 0), s.cfg.changed), (340, 660, true, 1, 0x4000));
+        s.cfg.set_level(3, 0, 0);
+        s.buy(3, 0, 1, 660, false);
+        assert_eq!((*s.money, s.rec.spent), (340, 660));
+        assert_eq!(s.price(3, 0, 1), 0, "already at the level");
+    }
+
+    #[test]
+    fn auto_upgrade_buys_by_category_order_and_previews() {
+        let pr = prices(&[(0, 6, &[0, 2520, 5292]), (0, 0, &[0, 480, 1008]), (4, 0, &[0, 1440, 3024, 4320]), (1, 0, &[0, 720, 1512])]);
+        let (mut cfg, mut rec, mut money) = (Upgrades::default(), CarRecord::default(), 5000);
+        let mut s = Shop { cfg: &mut cfg, rec: &mut rec, prices: &pr, money: &mut money, perf_menu: false, airbag_pattern: None, dirty: false };
+        // Level 1 only: nitrous 2520, exhaust 480, tires 1440 (= 4440), then the clutch (720) no longer fits.
+        let preview = s.auto_upgrade(1, true);
+        assert_eq!((preview, *s.money, s.cfg.state, s.cfg.flags), (AutoUpgrade { count: 3, cost: 4440 }, 5000, [0; 15], 0x81));
+        let done = s.auto_upgrade(1, false);
+        assert_eq!(done, preview);
+        assert_eq!((s.cfg.level(0, 6), s.cfg.level(0, 0), s.cfg.level(4, 0), s.cfg.level(1, 0), *s.money), (1, 1, 1, 0, 560));
+        // At level 3 the nitrous (5292) and the exhaust (1008) go first; the tires' level 3 (4320) no longer fits,
+        // so they take level 2 (3024), and 676 is left.
+        *s.money = 10_000;
+        let r = s.auto_upgrade(3, false);
+        assert_eq!((s.cfg.level(0, 6), s.cfg.level(0, 0), s.cfg.level(4, 0), r, *s.money), (2, 2, 2, AutoUpgrade { count: 3, cost: 9324 }, 676));
+        // With the money for it, the tires go straight to 3.
+        let tires = prices(&[(4, 0, &[0, 1440, 3024, 4320])]);
+        let (mut cfg, mut rec, mut money) = (Upgrades::default(), CarRecord::default(), 4320);
+        let mut s = Shop { cfg: &mut cfg, rec: &mut rec, prices: &tires, money: &mut money, perf_menu: false, airbag_pattern: None, dirty: false };
+        assert_eq!((s.auto_upgrade(3, false), s.cfg.level(4, 0)), (AutoUpgrade { count: 1, cost: 4320 }, 3));
+    }
+
+    #[test]
+    fn the_group_unlocks_the_levels() {
+        assert_eq!(max_level(|_, l| l <= 2, 1, false), 2);
+        assert_eq!(max_level(|_, _| false, 0, false), 0);
+        assert_eq!(max_level(|_, _| true, 5, false), 0);
+        assert_eq!(max_level(|_, _| false, 0, true), 3);
+    }
+
+    #[test]
+    fn the_350z_pack_lists_its_prices() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/ms_vp_350z_04.pck");
+        let Ok(data) = mc3_assets::overlay::read(path) else { return };
+        let mut p = Player::new(mc3_assets::flash::FlashPack::parse(data).unwrap()).unwrap();
+        p.step().unwrap();
+        let pr = Prices::from_player(&p);
+        assert_eq!((pr.price(0, 0, 1), pr.price(0, 0, 2), pr.price(0, 6, 2), pr.price(4, 0, 3), pr.len(4, 0)), (480, 1008, 5292, 4320, 4));
+        assert_eq!((pr.price(1, 1, 1), pr.price(2, 0, 2), pr.price(3, 0, 1)), (1260, 4032, 660));
+    }
+}
