@@ -457,6 +457,7 @@ impl CarSim {
                     // Wheel slot +0x18 (FUN_002687B0), called by FUN_00269148 after the contact velocities and before
                     // the suspension: the hit polygon's surface (FUN_004DEFE8), or the default surface.
                     w.update_surface(Some(surfaces.wheel_surface(wheel_surfaces.get(i).copied().flatten())), rand);
+                    w.scale_grip();
                     // FUN_00269148 (DAT_00615BA4 = 1): c = min(longitudinal axis · wheel z, lateral axis · wheel x);
                     // w = contact normal · body up.
                     let c = w.long_axis.dot(wheel_z).min(w.lat_axis.dot(axle));

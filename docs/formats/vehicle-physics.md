@@ -390,6 +390,17 @@ out of contact.
   5 m/s.
 - With no surface: grip 1 and everything else 0.
 
+### Grip scale (wheel +0x16C; traced 2026-12-08)
+
+FUN_00269148, right after the surface update (0x2695CC..0x26963C): a positive grip g (+0x124) becomes
+g + (1 − k)(1 − g) when the wheel's scale k (+0x16C) is below 1, else g / k; then g × DAT_00615BB0 is stored back.
+The wheel constructor (0x2679E8) sets k = 1. Every frame the car's FUN_002DDBD8 (0x2DEF24..0x2DEF94) writes k into
+every wheel through FUN_002DF958: car +0x140 (1.5, the wrapper constructor FUN_002DBF10) when the aero scale (car +8 →
++4) is below 1 or the car is in mode 8 (wipeout) or 2 (wreck), else 10.0 when the override flags +0x16C have bit
+0x80 (the Ice powerup, FUN_002F2E58), else car +0x144 (1.0). So a landing or a wreck costs a third of the grip and Ice
+nine tenths. Ported (`Wheel::grip_scale` / `scale_grip`, `Car` in vehicle.rs; mode 8 has no port, so only the aero
+scale and the wreck raise it).
+
 ### Tyre forces (FUN_00269E48, per wheel per frame)
 
 Contact-frame velocities (set in FUN_00269148): **v_lat** = +0xA4 along axis A (+0xC0); **v_long** = +0xA8 along axis B

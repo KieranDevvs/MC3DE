@@ -59,6 +59,9 @@ pub struct Wheel {
     pub stiff: f32,
     pub bump: f32,
     pub grip: f32,
+    /// +0x16C: the grip scale k (1.0 from the constructor 0x2679E8; written every frame by the car's FUN_002DF958,
+    /// vehicle-physics.md "Grip scale"), applied to the surface's grip after each surface update ([`Self::scale_grip`]).
+    pub grip_scale: f32,
     pub surface: f32,
     pub sink: f32,
     /// The surface's tyre-sound id (+0x32) and effect byte (+0x50), read by the tyre sounds (FUN_00570B88).
@@ -128,6 +131,7 @@ impl Wheel {
             stiff: 0.0,
             bump: 0.0,
             grip: 1.0,
+            grip_scale: 1.0,
             surface: 0.0,
             sink: 0.0,
             bump_amplitude: 0.0,
@@ -333,6 +337,15 @@ impl Wheel {
         self.v_long = -self.long_axis.dot(velocity);
         self.v_normal = self.normal.dot(velocity);
         self.v_slip = self.v_long + self.radius * self.spin;
+    }
+
+    /// FUN_00269148 after the surface update (0x2695CC..0x269618): a positive grip g becomes g + (1 − k)(1 − g) when
+    /// the scale k (+0x16C) is below 1, else g / k.
+    pub fn scale_grip(&mut self) {
+        let (g, k) = (self.grip, self.grip_scale);
+        if 0.0 < g {
+            self.grip = if k < 1.0 { (1.0 - k) * (1.0 - g) + g } else { g * (1.0 / k) };
+        }
     }
 
     /// Grip at this frame (FUN_00269148): zero on steep ground, scaled by StaticFric.
@@ -654,5 +667,21 @@ pub(crate) mod tests {
         assert!((skid - 0.5).abs() < 1e-6);
         assert!(w.friction(0.9).0 < peak);
         assert!(w.friction(1.0).0 >= 1.94 - 1e-4);
+    }
+
+    #[test]
+    fn grip_scale_divides_or_raises() {
+        let mut w = Wheel::new(tune(), true, Vec3::ZERO);
+        w.grip = 0.8;
+        w.grip_scale = 10.0;
+        w.scale_grip();
+        assert!((w.grip - 0.08).abs() < 1e-6);
+        w.grip = 0.8;
+        w.grip_scale = 0.5;
+        w.scale_grip();
+        assert!((w.grip - 0.9).abs() < 1e-6);
+        w.grip = 0.0;
+        w.scale_grip();
+        assert_eq!(w.grip, 0.0);
     }
 }

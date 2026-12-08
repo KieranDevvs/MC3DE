@@ -971,6 +971,13 @@ impl Car {
         if let Some(w) = self.wreck {
             sim.inputs = Inputs { steer: w.steer, throttle: 0.0, brake: 1.0, handbrake: 0.0 };
         }
+        // FUN_002DDBD8 0x2DEF24..0x2DEF94 → FUN_002DF958: every wheel's grip scale +0x16C = car +0x140 (1.5, the
+        // constructor FUN_002DBF10) with the aero scale below 1 or in mode 8 (wipeout) or 2 (wreck), else 10 with the
+        // override bit 0x80 (the Ice powerup), else car +0x144 (1.0).
+        let k = if sim.aero_scale < 1.0 || self.wreck.is_some() { 1.5 } else if self.input_override & 0x80 != 0 { 10.0 } else { 1.0 };
+        for w in &mut sim.wheels {
+            w.grip_scale = k;
+        }
         // In a mode other than the start line (car vt+0x34 false, +0x15C bit 0 clear): +0x150 = +0x14E = +0x14F = 0.
         if self.start_line.is_none() && (self.finish_steer.is_some() || self.wreck.is_some()) {
             if let Some(a) = &mut self.arcade {
