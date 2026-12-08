@@ -385,7 +385,7 @@ the leave FUN_004C00D0(…, 0) requests app states 8 and 0x16 (state 7, FUN_001A
 DAT_00617984, and every path to root state 1 sets it to 2 first (the garage's exit FUN_00332220 with career event 5;
 Go to Menus FUN_0033BF48, which leaves with 1 and makes its own requests), so screen 0x1C (`App::open_career_menu`).
 The garage (7) leaves through request 0x12 (app state 5, FUN_001A6470: DAT_00619B00 = 5, the game states 0..2 and 4
-reloaded) and brings the main menu back until the garage is ported (C-01). A new career with a car plays `Story/Sgameint`
+reloaded): the port loads the career city with `--garage` (customisation.md "Where the garage runs"). A new career with a car plays `Story/Sgameint`
 and `Tutorial/Tcustom`, then asks for the garage; the next Continue plays `Tutorial/Tordchek` and starts CareerStart's
 race, `sd_drag_easy_firstrace_race01` against three hookman cars. The garage comes from the profile's save
 (`--profile`, pc-save.md); without one it is empty and the list is `BuyACar`, `KB_EnterNickname`. Open: the

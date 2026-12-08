@@ -673,19 +673,28 @@ impl Environment {
 /// turned by FUN_00325B38 and added to the car spot), with `CameraFOV` (the camera's +0x88); `--garage-view` ends a
 /// move to another view of the car's `.mcgarage` (`garage::GarageCamera`). Spawn (x, z, heading)
 /// and camera; None outside the four cities or without the tune. The spot ((x, y, z), heading) and the camera.
-fn garage_view(tune_dir: Option<&str>, city: &str, vp: &str, view: Option<usize>) -> Option<(((f32, f32, f32), f32), FlyCamera)> {
+fn garage_view(tune_dir: Option<&str>, city: &str, vp: &str, view: Option<usize>) -> Option<(((f32, f32, f32), f32), FlyCamera, GarageLive)> {
     let i = garage::SHARED_CITIES.iter().position(|c| *c == city)?;
     let dir = std::path::Path::new(tune_dir?).join("garage");
     let s = garage::Shared::from_tune(&Tune::load(dir.join("garage.garageshared")).ok()?);
     let views = Tune::load(dir.join(format!("{vp}.mcgarage"))).map(|t| garage::Views::from_tune(&t, &s)).unwrap_or_else(|_| garage::Views::new(&s));
     let mut cam = garage::GarageCamera::new(&s, &views, i);
     if let Some(v) = view.filter(|&v| v < garage::VIEW_NAMES.len()) {
-        cam.move_to(&s, &views, i, v, 0.0, 0.0);
+        cam.move_to(&s, &views, i, v, 0.0, 0.0, true);
         cam.update(0.0);
     }
     let (eye, spot) = (cam.eye(), s.car_spot[i]);
     log::info!("garage: {city} car at ({:.1}, {:.1}, {:.1}) angle {:.3}, view {} `{}`, camera ({:.1}, {:.1}, {:.1})", spot.x, spot.y, spot.z, s.car_angle[i], cam.view, garage::VIEW_NAMES[cam.view], eye.x, eye.y, eye.z);
-    Some((((spot.x, spot.y, spot.z), s.car_angle[i]), FlyCamera::looking(eye, cam.target, cam.fov)))
+    let fly = FlyCamera::looking(eye, cam.target, cam.fov);
+    Some((((spot.x, spot.y, spot.z), s.car_angle[i]), fly, GarageLive { shared: s, views, city: i, cam }))
+}
+
+/// The garage's live camera (the front end's camera and its views), run each frame by `App::garage_camera`.
+struct GarageLive {
+    shared: garage::Shared,
+    views: garage::Views,
+    city: usize,
+    cam: garage::GarageCamera,
 }
 
 /// In the garage (DAT_00619B00 = 5) the variant's prop library is `<variant>_garage_props` in place of the street
@@ -1436,6 +1445,8 @@ struct Game {
     light_grid: Option<lightrig::LightGrid>,
     /// `--garage`: the garage (DAT_00619B00 = 5), whose prop library is `<stem>_garage_props` (FUN_00391DC0).
     garage: bool,
+    /// The garage's camera (`--garage`), run by `App::garage_camera`.
+    garage_cam: Option<GarageLive>,
     /// The props library's lit props and the parFileIO sizes their glows use (R-15, `propglow`).
     prop_glows: Option<(propglow::PropGlows, propglow::Params)>,
     /// The variant's rig parameters and `mAmbientVehicleModifier` (parFileIO +0x50, the car rig's intensity).
@@ -1713,6 +1724,7 @@ impl Game {
         Game {
             fly: args.camera.unwrap_or_else(|| overview(&city)),
             garage: args.garage,
+            garage_cam: None,
             city,
             car_scene: None,
             world: None,
@@ -2326,7 +2338,7 @@ impl Game {
             let garage = args.garage.then(|| garage_view(game.tune_dir.as_deref(), &game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default(), &sound::vp_name(car_path), args.garage_view)).flatten();
             let (x, ground, z, heading, up) = match args.spawn.filter(|_| garage.is_none()) {
                 // The garage floor is under the building's roof: probed from 2 m above the spot.
-                _ if let Some(((x, y, z), heading)) = garage.map(|g| g.0) => (x, world.ground_height(x, z, y + 2.0).unwrap_or(y), z, heading, None),
+                _ if let Some(((x, y, z), heading)) = garage.as_ref().map(|g| g.0) => (x, world.ground_height(x, z, y + 2.0).unwrap_or(y), z, heading, None),
                 Some((x, z, heading)) => (x, world.ground_height(x, z, 300.0).context("no ground at the spawn point")?, z, heading, None),
                 None => {
                     let city = game.variant.as_ref().map(|v| v.0.clone()).unwrap_or_default();
@@ -2853,8 +2865,9 @@ impl Game {
             }
             game.car = Some(car);
             game.use_chase = true;
-            if let Some((_, cam)) = garage {
+            if let Some((_, cam, live)) = garage {
                 game.fly = cam;
+                game.garage_cam = Some(live);
                 game.use_chase = false;
                 // The garage is the front end (game state 4): no race HUD.
                 game.hud_on = false;
@@ -8285,6 +8298,25 @@ impl App {
         }
     }
 
+    /// FUN_00337180's camera part each frame in the garage: the control FUN_00336690 over player 0's pad, then the
+    /// move's step FUN_00332B58 when one is on, the view taken by the free camera (the stick and L1 / R1 are the
+    /// garage's; Start leaves it, `toggle_pause`).
+    fn garage_camera(&mut self) {
+        let pad = self.input.pad_state().unwrap_or_default();
+        let gp = garage::GaragePad { rx: pad.sticks[2], ry: pad.sticks[3], l1: if pad.buttons & 4 != 0 { 255 } else { 0 }, r1: if pad.buttons & 8 != 0 { 255 } else { 0 }, buttons: pad.buttons };
+        let car = match (&self.game.world, &self.game.car) {
+            (Some(w), Some(c)) => garage::GarageCar { y: w.physics.bodies[c.chassis].translation().y, bike: c.wheel_count() == 2, hydraulics_on: c.hydraulics.as_ref().is_some_and(|h| h.on) },
+            _ => garage::GarageCar::default(),
+        };
+        let (dt, clock) = (self.game.step, self.game.clock);
+        let Some(g) = &mut self.game.garage_cam else { return };
+        g.cam.control(&g.shared, &g.views, g.city, gp, car, dt, clock);
+        if g.cam.moving() {
+            g.cam.update(clock);
+        }
+        self.game.fly = FlyCamera::looking(g.cam.eye(), g.cam.target, g.cam.fov);
+    }
+
     /// The garage's save point FUN_00332578 (MenuGarage's exits): with garage cars (DAT_006E08FC) the slot +0x731
     /// takes the front end's current config (FUN_004ADD90; the port keeps the config in the slot, so it is unchanged)
     /// and the options are marked changed (DAT_006F2CBC); then, with saving on (the save manager's name +0x293E0),
@@ -10332,6 +10364,7 @@ impl App {
                 }
             }
             cam.position += v.normalize_or_zero() * speed;
+            self.garage_camera();
         }
         // Taken every frame, so they do not pile up without audio.
         let prop_sounds = std::mem::take(&mut self.game.prop_sounds);

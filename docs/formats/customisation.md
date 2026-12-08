@@ -126,6 +126,26 @@ Charger and Magnum DUB, Eclipse presets, SL55, `vp_ext_03`, the Saleen's `Logos 
   the `world` export as the street library's are; in all 36 variants it has no archetypes and no bodies, the
   garage props being class 1 / 2 parts, which make none, city.md). Not ported: the garage's front-end screens that
   drive the moves (C-01).
+- **Camera control** (FUN_00337180 each frame unless the save message is up, +0x734: FUN_00336690, Start's app
+  event 0x23, then FUN_00332B58 while a move is on, +0x708, and the camera's vt+0x30). The camera's angles are the
+  eulers `zxy` (FUN_0023FB18) of the look-at matrix (FUN_002410D8, its z row the target-to-eye direction): +0xA8 =
+  atan2(d.x, d.z) and +0xAC = −asin(−d.y) = asin(d.y), the port's heading and elevation exactly. FUN_00336690 reads
+  player 0's pad: the right stick (+0x544 / +0x545 through the dead zone FUN_0058EF38(v, 0.35)), the L1 / R1
+  pressure (+0x550 / +0x551, z = R1 − L1, 0 while the movie's `boxisonscreen`) and the button word. L3 (0x200)
+  moves to the overview in 0.3 s (at the overview, FUN_0032D4B8 picks the menu's view). The zoom +0x938 −= 3z a
+  frame within [25, 65] (15 on a bike, FUN_002C31D8) and the camera's FOV is it plus 5 % of the way to +0x930. The
+  heading += x · dt · 3.5, wrapped to ±π at the overview, else within 1.1 of the view's heading +0x7B4
+  (FUN_00325FF0). The elevation += y · dt · 2.5, at most 0.44, within [−π/10 (0 at views 6 / 7 or in a move),
+  0.94], kept at its last value when the view's look-at y (+0x5F0, unplaced) + sin(elevation) · distance ≤ the car
+  body's y + 0.12, and −0.05 once under −0.03. Idle tour (+0xA09): 15 s without input (the timer DAT_006179C8 zeroed
+  by any) and the hydraulics off (car +4 → +0x18C → +0x10) start it with a 3 s move to the overview; then, with no
+  move on, the timer counts twice a frame and past 3.8 moves on to the next of views 0, 2, 4, 3, 13, 10 (0x651568,
+  DAT_006179CC) in 3 s; any input moves to the overview in 0.3 s with +0xA08 set, which keeps the angles during the
+  move (FUN_00332B58 then lerps only the target and the distance). A move resets the zoom to +0x930
+  (FUN_00326228) and FUN_00332B58 lerps the FOV from +0x934 to the live +0x938. Ported (`GarageCamera::control`,
+  `App::garage_camera`; unit test `garage_camera_control_like_fun_00336690`); the menu-picked views
+  (FUN_0032D4B8: the garage menu id on top of the stack +0x1B0 → a view) wait for the garage screens, and +0x780
+  stays the constructor's 5.
 
 ## Performance upgrades (`mc3::garage`)
 

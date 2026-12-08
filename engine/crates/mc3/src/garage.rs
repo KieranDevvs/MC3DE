@@ -600,6 +600,59 @@ pub struct GarageCamera {
     /// The view moved to last (+0x4D4).
     pub view: usize,
     moving: Option<Move>,
+    /// The zoom's FOV (+0x938): the garage's at each move, then L1 / R1.
+    pub fov_target: f32,
+    /// The garage's FOV (+0x930, `CameraFOV`).
+    pub garage_fov: f32,
+    /// The last move's heading (+0x7B4), which the stick keeps within 1.1 rad of outside the overview.
+    pub base_yaw: f32,
+    /// +0xA08: the move keeps the angles (only the target and distance move).
+    pub keep_angles: bool,
+    /// +0xA09: the idle tour is on.
+    pub tour: bool,
+    /// DAT_006179C8: the idle time, then the tour's time at a view.
+    pub idle: f32,
+    /// DAT_006179CC: the tour's next view (an index into `TOUR`).
+    pub tour_step: usize,
+}
+
+/// The idle tour's views (0x651568): Front Bumper, Rear Bumper, Hood, Spoiler, All Wheels, Car Overview.
+pub const TOUR: [usize; 6] = [0, 2, 4, 3, 13, 10];
+
+/// The pad as FUN_00336690 reads it (player 0's record, DAT_006BB540 + P · 0x1C0): the right stick's bytes
+/// (+4 / +5, 0..255, 0 left / up), the L1 and R1 pressure bytes (+0x10 / +0x11) and the button word (+0x3C, the
+/// `PadState` layout: 0x200 L3, 0x400 R3, 0x800 Start).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GaragePad {
+    pub rx: u8,
+    pub ry: u8,
+    pub l1: u8,
+    pub r1: u8,
+    pub buttons: u32,
+}
+
+/// What the car gives FUN_00336690: its body's height (+0x18 → +0x38), whether it is a bike (FUN_002C31D8) and
+/// whether its hydraulics are on (+4 → +0x18C → +0x10).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GarageCar {
+    pub y: f32,
+    pub bike: bool,
+    pub hydraulics_on: bool,
+}
+
+/// FUN_0058EF38: the dead zone `dz` taken off and the rest scaled back to 0..1.
+fn dead_zone(v: f32, dz: f32) -> f32 {
+    if dz < v {
+        (v - dz) / (1.0 - dz)
+    } else if -dz <= v {
+        0.0
+    } else {
+        (v + dz) / (1.0 - dz)
+    }
+}
+
+fn stick(b: u8) -> f32 {
+    dead_zone(((b as f32 - 127.5) * 0.007_843_138).clamp(-1.0, 1.0), 0.35)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -624,13 +677,17 @@ impl GarageCamera {
         let eye = shared.place(city, views.camera[OVERVIEW]);
         let target = shared.place(city, views.look[OVERVIEW]);
         let (distance, yaw, pitch) = orbit(eye, target);
-        GarageCamera { target, distance, yaw, pitch, fov: shared.fov, view: OVERVIEW, moving: None }
+        GarageCamera { target, distance, yaw, pitch, fov: shared.fov, view: OVERVIEW, moving: None, fov_target: shared.fov, garage_fov: shared.fov, base_yaw: yaw, keep_angles: false, tour: false, idle: 0.0, tour_step: 0 }
     }
 
     /// FUN_00326228(time, view, …): a move from the current orbit and FOV to the view's (its target, its points'
     /// distance, its angles with the heading taken within π of the current one by FUN_00325FF0, the garage's FOV
     /// +0x930) over `time` seconds from `clock` (DAT_0070E524).
-    pub fn move_to(&mut self, shared: &Shared, views: &Views, city: usize, view: usize, time: f32, clock: f32) {
+    /// Without `force` a move to the current view does nothing (the last argument).
+    pub fn move_to(&mut self, shared: &Shared, views: &Views, city: usize, view: usize, time: f32, clock: f32, force: bool) {
+        if self.view == view && !force {
+            return;
+        }
         let eye = shared.place(city, views.camera[view]);
         let target = shared.place(city, views.look[view]);
         let (distance, mut yaw, pitch) = orbit(eye, target);
@@ -638,6 +695,8 @@ impl GarageCamera {
             yaw += if yaw > 0.0 { -std::f32::consts::TAU } else { std::f32::consts::TAU };
         }
         self.view = view;
+        self.base_yaw = yaw;
+        self.fov_target = self.garage_fov;
         self.moving = Some(Move { start: clock, end: clock + time, from: (self.target, self.distance, self.yaw, self.pitch, self.fov), to: (target, distance, yaw, pitch, shared.fov) });
     }
 
@@ -655,22 +714,130 @@ impl GarageCamera {
         let ease = |t: f32| (1.0 - if t <= 0.0 { 1.0 } else if t < 1.0 { (t * std::f32::consts::PI).cos() } else { -1.0 }) * 0.5;
         let (from, to) = (m.from, m.to);
         if 1.0 < t {
-            (self.target, self.distance, self.yaw, self.pitch, self.fov) = to;
+            (self.target, self.distance) = (to.0, to.1);
+            if !self.keep_angles {
+                (self.yaw, self.pitch) = (to.2, to.3);
+            }
+            self.fov = self.fov_target;
             self.moving = None;
+            self.keep_angles = false;
             return;
         }
         let e = ease(t);
-        self.fov = from.4 + (to.4 - from.4) * e;
+        // +0x934 → +0x938: the zoom can change during the move.
+        self.fov = from.4 + (self.fov_target - from.4) * e;
         self.target = from.0 + (to.0 - from.0) * e;
-        self.distance = if (from.2 - to.2).abs() <= std::f32::consts::FRAC_PI_2 {
+        self.distance = if self.keep_angles || (from.2 - to.2).abs() <= std::f32::consts::FRAC_PI_2 {
             from.1 + (to.1 - from.1) * e
         } else if t < 0.5 {
             from.1 + (5.5 - from.1) * ease(t + t)
         } else {
             5.5 + (to.1 - 5.5) * ease((t - 0.5) * 2.0)
         };
-        self.yaw = from.2 + (to.2 - from.2) * e;
-        self.pitch = from.3 + (to.3 - from.3) * e;
+        if !self.keep_angles {
+            self.yaw = from.2 + (to.2 - from.2) * e;
+            self.pitch = from.3 + (to.3 - from.3) * e;
+        }
+    }
+
+    /// FUN_00336690, the garage's camera control each frame (FUN_00337180, before the move's step FUN_00332B58),
+    /// with no garage screen up (the menu stack +0x448 empty, so FUN_0032D4B8 picks no view, and +0x780 = 5, the
+    /// front-end constructor's): the right stick turns the camera (3.5 rad/s, within 1.1 rad of the view's heading
+    /// outside the overview, wrapped there) and raises it (2.5 rad/s, at most 0.44, not below the car's height
+    /// + 0.12 at the view's look-at height, and −0.05 once under −0.03); L1 / R1 zoom 3° a frame between 25° (15° on a
+    /// bike) and 65°, the camera's FOV 5 % of the way back to the garage's; L3 goes back to the overview in 0.3 s.
+    /// After 15 s without input (and the hydraulics off) the idle tour starts: the overview in 3 s, then every
+    /// 1.9 s of frames (the idle time counts twice) the next of `TOUR` in 3 s, until any input brings the overview
+    /// back in 0.3 s with the angles kept. `dt` is the frame time (DAT_00618E20), `clock` the game clock.
+    #[allow(clippy::too_many_arguments)]
+    pub fn control(&mut self, shared: &Shared, views: &Views, city: usize, pad: GaragePad, car: GarageCar, dt: f32, clock: f32) {
+        let mut x = stick(pad.rx);
+        let mut y = -stick(pad.ry);
+        // −(L1 − R1); 0 while the movie's `boxisonscreen` is set (no garage screens).
+        let mut z = -(pad.l1 as f32 / 255.0 - pad.r1 as f32 / 255.0);
+        let input = |x: f32, y: f32, z: f32| pad.buttons != 0 || x != 0.0 || y != 0.0 || z != 0.0;
+        let moving = self.moving.is_some();
+        let mut common = true;
+        if !moving {
+            if self.tour {
+                common = false;
+                if input(x, y, z) {
+                    self.move_to(shared, views, city, OVERVIEW, 0.3, clock, true);
+                    self.tour = false;
+                    self.keep_angles = true;
+                }
+                self.idle += dt;
+                if 0.0 <= self.idle {
+                    self.idle += dt;
+                    (x, y, z) = (0.0, 0.0, 0.0);
+                    if 3.8 < self.idle {
+                        self.move_to(shared, views, city, TOUR[self.tour_step], 3.0, clock, true);
+                        self.idle = 0.1;
+                        self.tour_step = (self.tour_step + 1) % TOUR.len();
+                    }
+                } else {
+                    (x, y, z) = (0.1, 0.0, 0.0);
+                }
+            }
+        } else if self.tour {
+            if !input(x, y, z) {
+                return;
+            }
+            // FUN_0032D4B8(…, 1) picks nothing with the tour on; +0x780 is 5.
+            self.move_to(shared, views, city, OVERVIEW, 0.3, clock, true);
+            self.tour = false;
+            self.keep_angles = true;
+            return;
+        }
+        if common {
+            if input(x, y, z) {
+                self.idle = 0.0;
+            }
+            self.idle += dt;
+            if 15.0 < self.idle && !car.hydraulics_on {
+                self.keep_angles = false;
+                self.tour = true;
+                self.move_to(shared, views, city, OVERVIEW, 3.0, clock, true);
+                self.idle = 0.1;
+            }
+        }
+        if pad.buttons & 0x200 != 0 && self.view != OVERVIEW {
+            // At the overview FUN_0032D4B8 would move to it again, which does nothing.
+            self.move_to(shared, views, city, OVERVIEW, 0.3, clock, true);
+        }
+        let min = if car.bike { 15.0 } else { 25.0 };
+        self.fov_target = (self.fov_target - z * 3.0).min(65.0).max(min);
+        self.fov = self.fov_target + (self.garage_fov - self.fov_target) * 0.05;
+        self.yaw += x * dt * 3.5;
+        use std::f32::consts::{PI, TAU};
+        if self.view == OVERVIEW {
+            if self.yaw < -PI {
+                self.yaw = PI - ((-PI - self.yaw) - ((-PI - self.yaw) / TAU).trunc() * TAU);
+            } else if PI < self.yaw {
+                self.yaw = ((self.yaw - PI) - ((self.yaw - PI) / TAU).trunc() * TAU) - PI;
+            }
+        } else {
+            if PI < self.base_yaw {
+                self.base_yaw -= TAU;
+            } else if self.base_yaw < -PI {
+                self.base_yaw += TAU;
+            }
+            self.yaw = self.yaw.min(self.base_yaw + 1.1).max(self.base_yaw - 1.1);
+        }
+        let before = self.pitch;
+        self.pitch += y * dt * 2.5;
+        if 0.44 < self.pitch {
+            self.pitch = 0.44;
+        }
+        let low = if self.view == 7 || self.view == 6 || self.moving.is_some() { 0.0 } else { -0.314_159_27 };
+        self.pitch = self.pitch.min(0.942_477_9).max(low);
+        // The view's look-at height as the tune gives it (+0x5F0 + 12 · view, not placed).
+        if views.look[self.view].y + self.pitch.sin() * self.distance <= car.y + 0.12 {
+            self.pitch = before;
+        }
+        if self.pitch < -0.03 {
+            self.pitch = -0.05;
+        }
     }
 
     pub fn eye(&self) -> glam::Vec3 {
@@ -685,6 +852,76 @@ mod tests {
     use super::*;
 
     #[test]
+    fn garage_camera_control_like_fun_00336690() {
+        let shared = Shared::from_tune(&Tune::parse("garageShared {
+  OverviewSpot -4.4 1.5 4.0
+  OverviewLookatSpot 0 1.1 0.1
+  CarSpotsd 10 0 20
+  CarAnglesd 3.1
+}
+"));
+        let views = Views::from_tune(&Tune::parse("mcGarage {
+  LookRearBumper 0.1 0.66 -1.9
+  RearBumperCamera 0.24 0.99 -5.37
+}
+"), &shared);
+        let car = GarageCar { y: 0.3, bike: false, hydraulics_on: false };
+        let still = GaragePad { rx: 128, ry: 128, ..GaragePad::default() };
+        let dt = 1.0 / 60.0;
+        let mut cam = GarageCamera::new(&shared, &views, 0);
+        // The dead zone: a stick byte of 128 is no input.
+        assert_eq!(stick(128), 0.0);
+        assert!((stick(255) - 1.0).abs() < 1e-3);
+        // R1 held zooms in 3° a frame down to 25°.
+        let mut clock = 0.0;
+        for _ in 0..30 {
+            clock += dt;
+            cam.control(&shared, &views, 0, GaragePad { r1: 255, buttons: 8, ..still }, car, dt, clock);
+        }
+        assert_eq!(cam.fov_target, 25.0);
+        assert!((cam.fov - (25.0 + (shared.fov - 25.0) * 0.05)).abs() < 1e-4);
+        // Stick right turns the overview at 3.5 rad/s.
+        let yaw = cam.yaw;
+        cam.control(&shared, &views, 0, GaragePad { rx: 255, ..still }, car, dt, clock);
+        assert!((cam.yaw - yaw - 3.5 * dt).abs() < 1e-3);
+        // Outside the overview the heading stays within 1.1 rad of the view's.
+        cam.move_to(&shared, &views, 0, 2, 0.0, clock, false);
+        cam.update(clock + 1.0);
+        for _ in 0..120 {
+            cam.control(&shared, &views, 0, GaragePad { rx: 255, ..still }, car, dt, clock);
+        }
+        assert!((cam.yaw - (cam.base_yaw + 1.1)).abs() < 1e-4);
+        // L3 goes back to the overview in 0.3 s.
+        cam.control(&shared, &views, 0, GaragePad { buttons: 0x200, ..still }, car, dt, clock);
+        assert_eq!(cam.view, OVERVIEW);
+        clock += 1.0;
+        cam.update(clock);
+        // 15 s without input start the tour: the overview in 3 s, then the tour's views.
+        let mut views_seen = vec![];
+        for _ in 0..(60 * 40) {
+            clock += dt;
+            cam.control(&shared, &views, 0, still, car, dt, clock);
+            if cam.moving() {
+                cam.update(clock);
+            }
+            if views_seen.last() != Some(&cam.view) {
+                views_seen.push(cam.view);
+            }
+        }
+        assert!(cam.tour);
+        assert_eq!(&views_seen[..4], &[OVERVIEW, 0, 2, 4], "{views_seen:?}");
+        // Any input ends it.
+        cam.control(&shared, &views, 0, GaragePad { buttons: 0x40, ..still }, car, dt, clock);
+        assert!(!cam.tour && cam.view == OVERVIEW && cam.keep_angles);
+        // With the hydraulics on the tour does not start.
+        let mut cam = GarageCamera::new(&shared, &views, 0);
+        for i in 0..(60 * 20) {
+            cam.control(&shared, &views, 0, still, GarageCar { hydraulics_on: true, ..car }, dt, i as f32 * dt);
+        }
+        assert!(!cam.tour);
+    }
+
+    #[test]
     fn garage_views_and_the_camera_move() {
         let shared = Shared::from_tune(&Tune::parse("garageShared {\n  OverviewSpot -4.4 1.5 4.0\n  OverviewLookatSpot 0 1.1 0.1\n  CarSpotsd 10 0 20\n  CarAnglesd 3.1\n}\n"));
         let views = Views::from_tune(&Tune::parse("mcGarage {\n  LookRearBumper 0.1 0.66 -1.9\n  RearBumperCamera 0.24 0.99 -5.37\n  LookCarOverview 9 9 9\n}\n"), &shared);
@@ -693,7 +930,7 @@ mod tests {
         assert_eq!(views.camera[0], glam::Vec3::new(-0.025_634, 3.032_985, -5.257_568));
         let mut cam = GarageCamera::new(&shared, &views, 0);
         assert!((cam.eye() - (shared.car_spot[0] + shared.overview)).length() < 1e-4);
-        cam.move_to(&shared, &views, 0, 2, 0.6, 1.0);
+        cam.move_to(&shared, &views, 0, 2, 0.6, 1.0, false);
         cam.update(1.3);
         // From the front-left round to the rear: the heading turns past π/2, so half way it is at 5.5 m.
         assert!((cam.distance - 5.5).abs() < 1e-4, "{}", cam.distance);
