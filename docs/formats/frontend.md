@@ -414,9 +414,11 @@ Ported (`frontend::HelpBox`, `Font::wrap`, 2026-12-08); `--arcade-steps …,s` o
   traced).
 
 Ported (`frontend::CustomOptions`, 2026-12-08): the options, their items and steps; cross from MenuArcade opens it,
-triangle goes back, cross loads the race with the chosen time and weather (the scene variant). Open: pedestrians,
-traffic, power-ups and the opponent count / car are kept but not applied (the race's use of set-up +0x0C / +0x10 /
-+0x40 for regular races is not traced), the opponent-car step.
+triangle goes back, cross loads the race with the chosen time and weather (the scene variant) and the traffic
+option (`--traffic`, the session +0x0C; a 4 keeps the last choice, as FUN_0034BAC0 stores only others; the session
+reset FUN_004BDDE0 starts it and +0x10 at 4), applied as traffic.md "Race density" says. Open: pedestrians (the
+race's ped density +0x670 goes to the peds, FUN_0045E180, which the port does not have, F-21), power-ups and the
+opponent count / car are kept but not applied, the opponent-car step.
 
 ## Race type (MenuCustomRaceType)
 

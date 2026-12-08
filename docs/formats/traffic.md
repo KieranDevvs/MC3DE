@@ -278,8 +278,24 @@ the car matrix (none while +0x150 = 0 or with a physics body +0x148); then the f
 (FUN_004B7218, audio.md / camera.md), +0x08 a mode (2 selects the +0x70 / +0x7C entries; not identified). So the
 active-car limit is 1000 with one player (in effect the pools, 33–51 cars) and 56 with two; 76 / 50 in mode 2;
 40 (30 in mode 2) in network games. The race-options density names (`RO_Traffic_Density_*`, FUN_0034BA50) map
-0 None, 1 Low, 2 Medium, 3 High, 4 Default; `.rinf` race files carry `AmbientDensity` (parsed at 0x4B8244); how
-they reach the spawner is not traced.
+0 None, 1 Low, 2 Medium, 3 High, 4 Default; `.rinf` race files carry `AmbientDensity` (parsed at 0x4B8244).
+
+**Race density (traced 2026-12-08).** The race load FUN_003E9FF0 first sets the cap DAT_0061B174 = 4 (5 in a network
+session; FUN_0021DD58 → FUN_00502C40, which also runs FUN_00502BB8); the static is 30, the front end's city camera
+FUN_00322618 sets 4 too, and frenzy's set-up 10. FUN_00502BB8 lowers each road's +0x20 to cap / 100 when it exceeds
+it by more than 0.001 (FUN_00504210). The race constructor FUN_003D1EB0 sets race +0x66C = 0.666 and +0x670 =
+FUN_004B9918(3); the `.rac` key `RaceDensity a b` (all 925 shipped races; 25 / 25 and 2 / 2 the most common) sets
++0x66C = FUN_004B97E0(a) (a / 100 for 0 <= a < 100, else 1) and +0x670 = 0 when b is 0, else FUN_004B9918(4).
+After the header keys the parser runs vt+0xC8 (FUN_003D8608: each road's edges lose flag 2 unless flag 0x20,
+FUN_00504528) and vt+0xC4 (FUN_003D8678): every road's +0x20 = +0x66C, or FUN_004B9820(session +0x0C) when that is
+not 4 and the race type is neither autocross 21 nor frenzy 18, then the cap; the peds (FUN_0045E180) get +0x670, or
+FUN_004B9918(session +0x10) when that is not 4 and the type is not autocross. FUN_004B9820: 0 → 0, 1 / 4 → 0.01,
+2 → 0.02, 3 → 0.04; FUN_004B9918: 0 → 0, 1 → 0.006945, 2 → 0.010415, 3 / 4 → 0.01389. So a regular race's roads
+end at min(level, 0.04): 25 % races at 0.04, 2 % races at 0.02. `AmbientRoads` (FUN_003D87D0, parsed later) then
+sets its roads to (value / 100) · [0, 0.5, 1, 1.5, 1][session +0x0C] (0x6601E0), capped at FUN_004B9820(option)
+unless the option is 4 (5.0), none for option 0; `ClosedRoads` (FUN_003D89A0) sets 0. Entering the front end
+(FUN_001BE628) sets every road to FUN_004B9820(3). Ported: `traffic::race_road_density` (`Game::road_density`); open:
+the `AmbientRoads` / `ClosedRoads` per-road values (the road numbering, race.md), the peds, the network cap 5.
 
 ## Occupancy (traced 2026-12-02)
 

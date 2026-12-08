@@ -50,6 +50,49 @@ const LEVEL_BANDS: [f32; 4] = [2500.0, 10000.0, 40000.0, 50625.0];
 /// Road +0x20 (FUN_005041F0): cars per metre of edge.
 const ROAD_DENSITY: f32 = 0.08;
 
+/// The race load FUN_003E9FF0 sets DAT_0061B174 = 4 (5 in a network session) through FUN_0021DD58 → FUN_00502C40
+/// before the race parse; FUN_00502BB8 then lowers every road above 4 / 100 to it (FUN_00504210: when the road's
+/// +0x20 exceeds it by more than 0.001).
+pub const RACE_CAP: f32 = 0.04;
+
+/// FUN_004B9820: a density level's cars per metre (0 none, 1 low, 2 medium, 3 high, 4 default = low).
+pub fn traffic_level(level: i32) -> f32 {
+    f32::from_bits(match level {
+        0 => 0,
+        2 => 0x3CA3_D70A,
+        3 => 0x3D23_D70A,
+        _ => 0x3C23_D70A,
+    })
+}
+
+/// FUN_004B9918: a pedestrian density level's value (0 none, 1 low 0.006945, 2 medium 0.010415, 3 / 4 high 0.01389).
+pub fn ped_level(level: i32) -> f32 {
+    f32::from_bits(match level {
+        0 => 0,
+        1 => 0x3BE3_92E2,
+        2 => 0x3C2A_A3AD,
+        _ => 0x3C63_92E2,
+    })
+}
+
+/// The race's own densities (FUN_003D49D0): race +0x66C traffic and +0x670 pedestrians. Without `RaceDensity` the
+/// constructor FUN_003D1EB0's 0.666 and FUN_004B9918(3); with it FUN_004B97E0(a) (a / 100 for 0 <= a < 100, else 1)
+/// and 0 when b is 0, else FUN_004B9918(4).
+pub fn race_density(raw: Option<[f32; 2]>) -> (f32, f32) {
+    match raw {
+        None => (f32::from_bits(0x3F2A_7EFA), ped_level(3)),
+        Some([a, b]) => (if (0.0..100.0).contains(&a) { a / 100.0 } else { 1.0 }, if b == 0.0 { 0.0 } else { ped_level(4) }),
+    }
+}
+
+/// Every road's +0x20 after a race's parse: the reset vt+0xC8, then the density apply vt+0xC4 (FUN_003D8678: race
+/// +0x66C, or FUN_004B9820 of the session's traffic option +0x0C when it is not 4 and the race type is neither
+/// autocross 21 nor frenzy 18), capped by FUN_00502BB8 at `RACE_CAP`.
+pub fn race_road_density(raw: Option<[f32; 2]>, traffic_option: i32, race_type: usize) -> f32 {
+    let d = if traffic_option != 4 && race_type != 21 && race_type != 18 { traffic_level(traffic_option) } else { race_density(raw).0 };
+    if d - RACE_CAP > 0.001 { RACE_CAP } else { d }
+}
+
 /// View-region circles (FUN_00500E50 defaults: 175 / 275 / 350 m): circle 0 around the view, circles 1 / 2 around the
 /// point 1.5 s of travel ahead. Roads whose bounding circle overlaps circle 1 are listed for spawning (the graph's
 /// incremental scan, `scan_roads`; the first pass lists those overlapping circle 0), cars outside circle 2 of every
@@ -2440,6 +2483,22 @@ fn basis(dir: Vec3, origin: Vec3) -> Mat4 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn race_densities() {
+        assert_eq!((traffic_level(0), traffic_level(1), traffic_level(4)), (0.0, 0.01, 0.01));
+        assert_eq!((traffic_level(2), traffic_level(3)), (0.02, 0.04));
+        assert_eq!((ped_level(0), ped_level(1), ped_level(2), ped_level(3), ped_level(4)), (0.0, 0.006945, 0.010415, 0.01389, 0.01389));
+        assert_eq!(race_density(Some([2.0, 0.0])), (0.02, 0.0));
+        assert_eq!(race_density(Some([100.0, 3.0])), (1.0, ped_level(4)));
+        assert!((race_density(None).0 - 0.666).abs() < 1e-6);
+        // The race's own 25 % is capped at 4 %; 2 % stays; the menu's option replaces it except in frenzy / autocross.
+        assert_eq!(race_road_density(Some([25.0, 25.0]), 4, 4), RACE_CAP);
+        assert_eq!(race_road_density(Some([2.0, 2.0]), 4, 4), 0.02);
+        assert_eq!(race_road_density(Some([2.0, 2.0]), 0, 4), 0.0);
+        assert_eq!(race_road_density(Some([2.0, 2.0]), 3, 18), 0.02);
+        assert_eq!(race_road_density(None, 2, 21), RACE_CAP);
+    }
 
     fn scripted(nodes: &[(Vec3, Vec3, f32)], wait: bool, motion: mc3_assets::race::MotionPath) -> Scripted {
         use mc3_assets::race::{AmbientPathNode, ControlledAmbient};

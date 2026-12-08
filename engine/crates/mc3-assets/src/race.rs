@@ -338,6 +338,9 @@ pub struct Race {
     pub laps: Option<i32>,
     /// `RaceStartTime` (race +0x668): each racer's starting time (+8) in timed races.
     pub start_time: f32,
+    /// `RaceDensity a b` (FUN_003D49D0): a the traffic percent (race +0x66C = a / 100), b zero for no pedestrians
+    /// (race +0x670); `mc3::traffic::race_density`.
+    pub density: Option<[f32; 2]>,
     /// `BeforeCountDownLength` / `CountDownLength` (race state +0x18 / +0x1C; FUN_003D3A68 defaults 0.5 / 3.0).
     pub before_countdown: Option<f32>,
     pub countdown: Option<f32>,
@@ -645,6 +648,10 @@ pub fn parse(text: &str) -> Result<Race> {
                 }
             }
             "racetype" => race.race_type = n.args.first().cloned().unwrap_or_default(),
+            "racedensity" => {
+                let f = |i: usize| n.args.get(i).and_then(|a| a.parse().ok()).unwrap_or(0.0);
+                race.density = Some([f(0), f(1)]);
+            }
             "racestarttime" => race.start_time = n.args.first().and_then(|a| a.parse().ok()).unwrap_or(0.0),
             "numoflaps" => race.laps = n.args.first().and_then(|a| a.parse().ok()),
             "beforecountdownlength" => race.before_countdown = n.args.first().and_then(|a| a.parse().ok()),

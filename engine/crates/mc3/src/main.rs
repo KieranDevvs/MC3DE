@@ -217,6 +217,9 @@ struct Args {
     race: Option<String>,
     /// The front end's lap override DAT_00619D84 (MenuCustomRaceType's choice; 0 or none keeps `NumOfLaps`).
     laps: Option<i32>,
+    /// `--traffic N`: the session's traffic option +0x0C (0 none, 1 low, 2 medium, 3 high, 4 the race's own; the
+    /// session reset FUN_004BDDE0 sets 4; MenuCustom's cross FUN_0034BAC0 stores a choice other than 4).
+    traffic: Option<i32>,
 }
 
 fn floats(s: &str) -> Result<Vec<f32>> {
@@ -274,6 +277,7 @@ fn parse_args() -> Result<Args> {
         cutscene_at: None,
         race: None,
         laps: None,
+        traffic: None,
     };
     while let Some(a) = args.next() {
         let mut value = || args.next().with_context(|| format!("{a} needs a value"));
@@ -298,6 +302,7 @@ fn parse_args() -> Result<Args> {
             "--cutscene" => out.cutscene = Some(value()?),
             "--race" => out.race = Some(value()?),
             "--laps" => out.laps = Some(value()?.parse()?),
+            "--traffic" => out.traffic = Some(value()?.parse()?),
             "--cutscene-at" => {
                 let v = floats(&value()?)?;
                 if v.len() != 6 {
@@ -907,6 +912,8 @@ struct Game {
     /// The statistics recorder DAT_00619DF8 (offline single-player).
     stats: stats::Stats,
     frenzy: Option<frenzy::Frenzy>,
+    /// The roads' +0x20 the race's parse leaves (`traffic::race_road_density`); none without a race (the load's 0.08).
+    road_density: Option<f32>,
     /// An autocross race's state (type 21, `autocross`).
     autocross: Option<autocross::Autocross>,
 
@@ -1140,6 +1147,7 @@ impl Game {
             save: args.profile.as_deref().and_then(load_profile),
             stats: stats::Stats::new(),
             frenzy: None,
+            road_density: None,
             autocross: None,
             pre_race_audio: None,
             prerace_curves: Vec::new(),
@@ -1402,6 +1410,7 @@ impl Game {
         }
         game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, camera_length, intro_length)));
         game.frenzy = game.race.as_ref().filter(|(p, _)| p.race_type == 18).map(|_| frenzy::Frenzy::new());
+        game.road_density = race.as_ref().zip(game.race.as_ref()).map(|(r, (p, _))| traffic::race_road_density(r.density, args.traffic.unwrap_or(4), p.race_type as usize));
         // Autocross (type 21): the loader FUN_003F1CC0 reads `<race>.autox` beside the `.rac` and draws the slots'
         // cars (FUN_003F2B88); the set-up vt+0xEC (FUN_003F20F0 → FUN_003F2D28) the slots' times and the target, from
         // the player's car (the session car) and the weather (session +8, rain 2); the start vt+0x30 (FUN_003F23A8)
@@ -1453,6 +1462,9 @@ impl Game {
         if let Some((city, time, weather)) = game.variant.clone() {
             game.trains = game.load_trains(&city);
             game.traffic = game.load_traffic(&city, &time);
+            if let (Some(d), Some(t)) = (game.road_density, &mut game.traffic) {
+                t.road_density = d;
+            }
             // A frenzy race (type 18): its class's set-up FUN_003F7640 (race vt+0x30) → the density apply (vt+0xC4,
             // FUN_003D8678): every road's +0x20 = race +0x66C = 0.015.
             if let (Some(f), Some(t)) = (&game.frenzy, &mut game.traffic) {
@@ -2300,6 +2312,9 @@ impl Game {
         self.traffic_hits.clear();
         self.chunks.reset();
         self.traffic = self.load_traffic(city, time);
+        if let (Some(d), Some(t)) = (self.road_density, &mut self.traffic) {
+            t.road_density = d;
+        }
         if let (Some(f), Some(t)) = (&self.frenzy, &mut self.traffic) {
             t.road_density = f.road_density();
         }
@@ -6730,6 +6745,10 @@ impl App {
             log::info!("arcade: {race:?} ({scene}), laps {laps}");
             self.args.race = race;
             self.args.laps = Some(laps);
+            // FUN_0034BAC0: a traffic choice other than 4 goes into the set-up +0x0C (a 4 keeps the last one).
+            if let Some(o) = a.custom.filter(|o| o.traffic != 4) {
+                self.args.traffic = Some(o.traffic);
+            }
             if let Some(car) = a.car_path(&scene) {
                 log::info!("arcade car {car}");
                 if self.args.collision.is_none() {
