@@ -61,6 +61,7 @@ mod spline;
 mod kb;
 #[allow(dead_code)] // Run by the career root (X-13), which waits for the front end and the profile (X-15 / X-21).
 mod flow;
+mod frontend;
 mod stats;
 #[allow(dead_code)] // The career flow that runs the tasks waits for the front end (X-13 / X-15).
 mod tasks;
@@ -175,6 +176,10 @@ struct Args {
     flash_frames: u32,
     /// `--pause` (with --shot): the pause menu over the shot, its movie stepped --flash-frames times.
     pause: bool,
+    /// `--main-menu` (with --shot): the front end's main menu (MenuModeSelect on `bg_main.swf`) stepped --flash-frames
+    /// times, `--menu-select N` moves the selection down N times first.
+    main_menu: bool,
+    menu_select: u32,
     /// `--flash-global NAME=VALUE` (repeatable, with --flash): a `_global` string set before the movie runs.
     flash_globals: Vec<(String, String)>,
     /// `--split MODE` (with --shot): the frame drawn in split-screen layout MODE (1..3, `split_viewport`), every
@@ -232,6 +237,8 @@ fn parse_args() -> Result<Args> {
         flash: None,
         flash_frames: 60,
         pause: false,
+        main_menu: false,
+        menu_select: 0,
         flash_globals: Vec::new(),
         split: 0,
         players: 1,
@@ -277,6 +284,8 @@ fn parse_args() -> Result<Args> {
             }
             "--shot" => out.shot = Some(value()?),
             "--pause" => out.pause = true,
+            "--main-menu" => out.main_menu = true,
+            "--menu-select" => out.menu_select = value()?.parse()?,
             "--split" => out.split = value()?.parse()?,
             "--players" => out.players = value()?.parse::<usize>()?.clamp(1, 4),
             "--simulate" => out.simulate = value()?.parse()?,
@@ -4675,6 +4684,21 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
             (triangles, over) = (t, rows);
         }
     }
+    if args.main_menu {
+        let tune = game.tune_dir.clone().context("--main-menu needs the tune folder")?;
+        let mut menu = Paused::main_menu(std::path::Path::new(&tune), args.settings.lang(), &frontend::MainMenuContext::default());
+        for _ in 0..args.menu_select {
+            menu.menu.down();
+        }
+        for _ in 0..args.flash_frames {
+            menu.step(1.0 / 60.0, 0);
+        }
+        println!("main menu items: {:?}", menu.menu.items.iter().map(|i| game.strings.get(i.label)).collect::<Vec<_>>());
+        let font = font::Font::load(&mut ui, &device, &queue, &game.scene_dir.join("strings").join("fonts"), "smallspace")?;
+        sprites.clear();
+        sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
+        (triangles, over) = pause_layers(&mut ui, &device, &queue, &mut menu, Some(&font), &game.strings, ui_rect(&args.settings, w as f32, h as f32), true);
+    }
     let pixels = mc3_render::render_offscreen(&device, &queue, &renderer, w, h, &split_views(&mut game, args.split, w as f32 / h as f32), Some((&ui, (&frame_sprites, &frame_triangles, &frame_over), (&sprites, &triangles, &over))))?;
     let path = args.shot.as_deref().unwrap();
     image::save_buffer(path, &pixels, w, h, image::ColorType::Rgba8)?;
@@ -5048,6 +5072,8 @@ struct Loading {
 /// to the string `Press_Start`; start / cross (events −0x3FFFF448 / −0x3FFFF434, FUN_00363060) go on to the save
 /// game select (screen 0x28); after 30 s it replays `mc3intro` (FUN_004BE918) with the legal flag 0x619B06 set.
 struct Title {
+    /// The main menu once start was pressed (the save game select, screen 0x28, is S-01's).
+    menu: Option<Paused>,
     player: Option<flash::Player>,
     textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
     idle: f32,
@@ -5069,7 +5095,7 @@ impl Title {
                 p.set_global("PressStart", flash::Value::Str(press_start.into()));
                 p
             });
-        Title { player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
+        Title { menu: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
     }
 }
 
@@ -5303,13 +5329,47 @@ impl Paused {
                 p
             });
         let heading = game.strings.get(if race_over { "RaceOverScreen" } else { "PauseScreen" }).to_string();
-        Some(Paused { menu, heading, player, textures: std::collections::HashMap::new() })
+        Some(Paused { menu, heading, player, textures: std::collections::HashMap::new(), front_end: false })
+    }
+
+    /// The main menu (MenuModeSelect, front-end screen 0x14, frontend.md "Main menu"): its items (FUN_00353FC0) in
+    /// the list laid out by the front end's `pausemenulist.ui` and `menumodeselect.ui` (`tune/ui/<lang>`, FUN_0041E240
+    /// falling back to English), over `bg_main.swf` (background 0 of FUN_00322350's table) with `MenuOptionScreen` 3.
+    fn main_menu(tune: &std::path::Path, lang: &'static str, context: &frontend::MainMenuContext) -> Paused {
+        let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(tune, false, lang, name)).map_err(|e| log::warn!("main menu: {e:#}")).unwrap_or_default();
+        let style = pause::Style::from_tunes(&load("pausemenulist.ui"), &load("menumodeselect.ui"));
+        let menu = pause::PauseMenu::new(style, frontend::main_menu_items(context));
+        let path = tune.parent().unwrap_or(tune).join("flash").join("bg_main.pck");
+        let player = mc3_assets::overlay::read(&path)
+            .map_err(|e| log::warn!("main menu {}: {e}", path.display()))
+            .ok()
+            .and_then(|pack| mc3_assets::flash::FlashPack::parse(pack).and_then(flash::Player::new).map_err(|e| log::warn!("main menu: {e:#}")).ok())
+            .map(|mut p| {
+                p.set_global("system", flash::Value::Str("ps2".into()));
+                p.set_global("lang", flash::Value::Str(lang.into()));
+                p.set_global("MenuOptionScreen", flash::Value::Int(frontend::MAIN_MENU_OPTION_SCREEN));
+                p
+            });
+        Paused { menu, heading: String::new(), player, textures: std::collections::HashMap::new(), front_end: true }
     }
 
     /// One menu step: the clock, then the movie with the game's `_global` values.
     fn step(&mut self, dt: f32, race_state: i32) {
         self.menu.step(dt);
         if let Some(player) = &mut self.player {
+            if self.front_end {
+                for (k, v) in self.menu.frontend_globals() {
+                    player.set_global(k, v);
+                }
+                if player.get_global("MenuOptionScreen").int() != frontend::MAIN_MENU_OPTION_SCREEN {
+                    player.set_global("MenuOptionScreen", flash::Value::Int(frontend::MAIN_MENU_OPTION_SCREEN));
+                }
+                if let Err(e) = player.update(dt) {
+                    log::warn!("front-end movie: {e:#}");
+                    self.player = None;
+                }
+                return;
+            }
             for (k, v) in self.menu.globals(race_state) {
                 player.set_global(k, v);
             }
@@ -5397,6 +5457,8 @@ struct Paused {
     heading: String,
     player: Option<flash::Player>,
     textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
+    /// A front-end screen (pause state 7): the list feeds the front-end movie (`PauseMenu::frontend_globals`).
+    front_end: bool,
 }
 
 /// The movie on screen: its frames, the texture they are uploaded to, the clock and the soundtrack voice.
@@ -5793,15 +5855,36 @@ impl App {
     fn draw_title(&mut self, frame: wgpu::SurfaceTexture) {
         let (Some(g), Some(t)) = (&mut self.gfx, &mut self.title) else { return };
         let (w, h) = (g.config.width as f32, g.config.height as f32);
-        let triangles = match &t.player {
-            Some(p) => flash_triangles(&mut g.ui, &g.device, &g.queue, p, &mut t.textures, ui_rect(&self.args.settings, w, h)),
-            None => Vec::new(),
+        let rect = ui_rect(&self.args.settings, w, h);
+        let (triangles, rows) = match (&mut t.menu, &t.player) {
+            (Some(m), _) => pause_layers(&mut g.ui, &g.device, &g.queue, m, self.pause_font.as_ref(), &self.game.strings, rect, true),
+            (None, Some(p)) => (flash_triangles(&mut g.ui, &g.device, &g.queue, p, &mut t.textures, rect), Vec::new()),
+            (None, None) => (Vec::new(), Vec::new()),
         };
         let view = frame.texture.create_view(&Default::default());
         let black = [mc3_render::ui::Sprite::new(g.ui.white(), [0.0, 0.0, w, h], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0])];
         g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &black);
         g.ui.draw_triangles(&g.device, &g.queue, &view, g.config.width, g.config.height, &triangles);
+        g.ui.draw(&g.device, &g.queue, &view, g.config.width, g.config.height, &rows);
         g.queue.present(frame);
+    }
+
+    /// Cross on a main-menu item. Career, Tokyo and Arcade lead into their screens (0x1C / 0x19), which are not
+    /// ported: until they are, they start the game the command line set up. The other entries' screens are not
+    /// ported either and do nothing yet.
+    fn main_menu_select(&mut self) {
+        let Some(action) = self.title.as_ref().and_then(|t| t.menu.as_ref()).and_then(|m| m.menu.action()) else { return };
+        match action {
+            pause::Action::Career | pause::Action::Tokyo | pause::Action::Arcade => {
+                log::info!("main menu: {action:?} (its screen is not ported: the session starts)");
+                self.title = None;
+                self.last = Instant::now();
+            }
+            a => match frontend::confirm_prompt(a) {
+                Some(q) => log::info!("main menu: {a:?} asks {q} (MenuConfirm is not ported yet)"),
+                None => log::info!("main menu: {a:?} is not ported yet"),
+            },
+        }
     }
 
     /// One title-screen update: the movie, start / cross (the engine has no save game select yet, U-03 / S-01, so they
@@ -5821,9 +5904,33 @@ impl App {
                 t.player = None;
             }
         }
+        if let Some(m) = &mut t.menu {
+            if pressed & 0x1000 != 0 {
+                m.menu.up();
+            }
+            if pressed & 0x4000 != 0 {
+                m.menu.down();
+            }
+            m.step(dt, 0);
+            if pressed & 0x40 != 0 {
+                self.main_menu_select();
+            }
+            return;
+        }
+        // Start / cross: the main menu (the PS2 goes through the save game select, screen 0x28, first: S-01).
         if pressed & (0x800 | 0x40) != 0 {
             log::info!("title screen: start");
-            self.title = None;
+            if let Some(tune) = self.game.tune_dir.clone() {
+                t.menu = Some(Paused::main_menu(std::path::Path::new(&tune), self.args.settings.lang(), &frontend::MainMenuContext::default()));
+                if self.pause_font.is_none() {
+                    if let Some(g) = &mut self.gfx {
+                        let fonts = self.game.scene_dir.join("strings").join("fonts");
+                        self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map_err(|e| log::warn!("menu font: {e:#}")).ok();
+                    }
+                }
+            } else {
+                self.title = None;
+            }
             self.last = Instant::now();
             return;
         }

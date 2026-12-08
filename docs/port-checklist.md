@@ -2459,6 +2459,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       Quit This Run land here: FUN_0033B480(0x16) / FUN_003582A0, frontend.md "Pause"); DAT_00617AE0, the front-end mode that the screens set to 1 / 2 and
       that keeps frenzy / autocross out of Next Race, stays at its static 0 until those setters are ported (GU-68);
       from G-12: the options screen's `CM_Cheat_Codes` entry (the console's `cheat <code>` stands in)
+      (started 2026-12-08: the main menu MenuModeSelect (screen 0x14) is traced and ported, `frontend`: its items,
+      layout and `bg_main.swf` feed after the title screen; the network entry is hidden (M-03); Career / Tokyo /
+      Arcade start the command line's session until MenuCareer (0x1C) and MenuArcade (0x19) are ported; MenuConfirm
+      (screen 6) and its questions traced, the message box not yet)
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
 - [x] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
       player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21;

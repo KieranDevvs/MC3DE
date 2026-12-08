@@ -34,6 +34,16 @@ pub enum Action {
     RaceEditor,
     /// FUN_0033B480(0x16).
     Menus,
+    /// The main menu's (frontend::main_menu_items) career entries: FUN_00353E98 / FUN_00353ED0 (DAT_00617AE0 = 0,
+    /// screen 0x1C, DAT_00617AEC 0 / 1 for Tokyo).
+    Career,
+    Tokyo,
+    /// FUN_00353E60: DAT_00617AE0 = 0, FUN_0033D4B8, FUN_0033EA98, screen 0x19 (MenuArcade).
+    Arcade,
+    /// FUN_00353F08: FUN_0033D4B8, screen 0x1E.
+    Network,
+    /// FUN_0033B480(0x26): the confirm `PM_AreYouSureQuitGame`, whose yes (FUN_0033BAF0) goes back to the title.
+    QuitGame,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -350,6 +360,25 @@ impl PauseMenu {
         g.push(("showArrows", Value::Int(0)));
         g.push(("curSelection", Value::Int(self.selected as i32)));
         g
+    }
+}
+
+impl PauseMenu {
+    /// The front end's share of FUN_0033F6D8 / FUN_00340A78 (the pause state is 7, so the values go to the front-end
+    /// movie DAT_00617980 +0x6B4, here `bg_main.swf`): `offSetX` the list x (+0x4C), `offSetY` y + `HilightYOffset`
+    /// − 20 (the list's +0x431 is 0: only the message box's lists set it, FUN_003657D0), `lineheight` RowHeight ·
+    /// 480 / 448, `scrollable` whether the selected item is a slider (kind 2), `currentselection` and
+    /// `actualselection` the selection (every row shown). The colours FUN_0033F6D8 also sets go to the pause wrapper.
+    pub fn frontend_globals(&self) -> Vec<(&'static str, Value)> {
+        let s = &self.style;
+        vec![
+            ("offSetX", Value::Int(s.x as i32)),
+            ("offSetY", Value::Int(s.y as i32 + s.highlight_y as i32 - 20)),
+            ("lineheight", Value::Float(s.row * SCREEN_RATIO)),
+            ("scrollable", Value::Int(0)),
+            ("currentselection", Value::Int(self.selected as i32)),
+            ("actualselection", Value::Int(self.selected as i32)),
+        ]
     }
 }
 

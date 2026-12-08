@@ -86,6 +86,43 @@ there too.
 - The menu tune `menutitlescreen.ui` has per-city `…Lookat` / `…Target` points, but no such key name is in the
   executable: they are not read on the PS2.
 
+## Main menu
+
+- MenuModeSelect (FUN_00353B90 on MenuSimple, vtable 0x629B88; front end +0x58) is screen 0x14, the entry for
+  DAT_00617984 = 0 (FUN_00344CD8: screens 0x29 and 0x28 stacked under it, background 0 `bg_main.swf`, front-end
+  movie mode 9). The overrides: activation FUN_00353C50, deactivation FUN_00353DC0 (FUN_00380250), items
+  FUN_00353FC0, update FUN_00353DE0, events the MenuSimple FUN_003802C0.
+- Activation: the list (`PauseMenuList`, +0xF0) is set to mode 0 (vt+0xB8), MenuSimple's activation lays it out
+  from `menumodeselect.ui` (`tune/ui/<lang>`: `ScreenX` 40, `ScreenY` 177, `TextZoom` 1.1, `RowHeight` 33,
+  `VertOffset` −9), the items are built, and the front-end movie DAT_00617980 +0x6B4 gets `MenuOptionScreen` = 3
+  (FUN_003207F8; the update puts 3 back whenever it differs). In the front end (pause state 7) FUN_00502D78 is called
+  with per-city values (city 0: 105, 155, 170; 1: 125, 175, 210; 3: 55, 85, 170; others 114, 155, 160) and
+  DAT_0061B170 (not traced yet).
+- Items (FUN_00353FC0): `CM_Career` (FUN_00353E98: DAT_00617AE0 = 0, screen 0x1C via FUN_00346A98, DAT_00617AEC = 0),
+  `CM_Tokyo` (FUN_00353ED0: the same with DAT_00617AEC = 1), `CM_Arcade` (FUN_00353E60: DAT_00617AE0 = 0, FUN_0033D4B8,
+  FUN_0033EA98, screen 0x19), `CM_Networking` when (DAT_006144F0 +0x293E0 or the PAL byte DAT_0061C4A4) and
+  DAT_00614430 +4 (FUN_00353F08: screen 0x1E), `GE_EXIT_TO_RE` (FUN_0033B480(9)), `SD_Garage` when the garage has
+  cars (DAT_006E08FC; FUN_0033B480(0x0C)), `CM_Options` (FUN_00339D58(7)) and `CM_QuitGame` (FUN_0033B480(0x26));
+  then FUN_00587FF8(list, 0, −1) selects the first.
+- Back (triangle, −0x3FFFF447) does nothing on screen 0x14 (FUN_003802C0).
+- The list's movie feed in the front end (FUN_0033F6D8 / FUN_00340A78 with the pause state 7) goes to the front-end
+  movie: `offSetX` = list x (+0x4C), `offSetY` = y + `HilightYOffset` − 20 (or (y + offset) · 480 / 448 when the
+  list's +0x431 is set, which only the message box's lists do, FUN_003657D0), `lineheight` = RowHeight · 480 / 448,
+  `scrollable` (the selected item is a slider), `currentselection` (the selection less the first shown, one less
+  when FUN_0058A478 says so) and `actualselection`.
+- MenuConfirm (FUN_0034AA68, vtable 0x628CA8, front end +0xB8) is screen 6: FUN_0033B480(n) stores n at front end
+  +0xFC and switches to it; its activation (FUN_0034AAF0) opens the message box +0x10C with the question
+  FUN_0033B580 picks for n (in the front end: 9 `PM_AreYouSureExitToEditor`, 0x0C `PM_AreYouSureExitToGarage`, 0x26
+  `PM_AreYouSureQuitGame`; the `_Warn` texts are for a race before its state 6); cross / circle answer through
+  FUN_0033BAF0 / FUN_0033BA88. Yes to 0x26 releases the save select's profile object (+0xB0 +0x12C, FUN_00577980),
+  clears DAT_006144F5 and goes back to the title (FUN_0033A270(0x29)); 9 runs MenuPause FUN_00358318, 0x0C
+  MenuModeSelect FUN_00353F38.
+
+Ported (`frontend`, 2026-12-08): the items (network hidden, the garage entry with garage cars), the layout, the
+`bg_main.swf` feed, and start on the title screen opening the main menu (skipping the save game select, S-01).
+Career, Tokyo and Arcade start the session from the command line until their screens are ported; the others log
+their confirm question. `mc3 <scene> --main-menu --shot x.png` renders it.
+
 ## Loading screens
 
 FUN_001AB138 (object constructor FUN_001AB090) picks the loading movie by the type FUN_001AA9E8 passes it:
