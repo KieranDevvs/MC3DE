@@ -328,6 +328,9 @@ pub fn update_money(fortune: Option<&str>, rec: &mut CarRecord, money: &mut i32)
 pub struct Slot {
     pub car: String,
     pub name: String,
+    /// The `.carcfg` the slot's configuration record was loaded from (a reward's `<name>.carcfg`, FUN_004AFE60), when
+    /// not the car's stock one.
+    pub config: Option<String>,
 }
 
 /// FUN_004AF750: the profile name as stored, cut to 12 characters.
@@ -358,7 +361,7 @@ impl Garage {
             *money = money.wrapping_add(value);
             return false;
         }
-        self.slots.push(Slot { car: car.to_string(), name: name.map(profile_name).unwrap_or_default() });
+        self.slots.push(Slot { car: car.to_string(), name: name.map(profile_name).unwrap_or_default(), config: None });
         rec.spent = value;
         true
     }
@@ -374,7 +377,7 @@ impl Garage {
         if let Some(s) = self.slots.get_mut(cur) {
             *s = shown.clone();
         }
-        self.slots.push(Slot { car: shown.car.clone(), name: profile_name(name) });
+        self.slots.push(Slot { car: shown.car.clone(), name: profile_name(name), config: shown.config.clone() });
         let n = self.slots.len() - 1;
         self.current = n as u8;
         n

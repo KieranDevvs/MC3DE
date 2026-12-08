@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::garage::{Garage, Slot};
+use crate::garage::{CarRecord, Garage, Slot};
 use crate::taskmgr::{Field, Fields};
 
 /// The format version; a file with a newer one is refused.
@@ -21,6 +21,19 @@ pub const VERSION: u32 = 1;
 pub struct SavedSlot {
     pub car: String,
     pub name: String,
+    /// The `.carcfg` the slot's configuration record came from (a reward car's config); absent for the stock one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<String>,
+}
+
+/// The profile's record of a vehicle (options +0x845C + vehicle · 0x1BC, FUN_004AEC58), by `vehicle.lst` name: the
+/// money spent on it (+4) and the performance parts bought (bit set 0x23 at +0x16F).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedCar {
+    pub car: String,
+    pub spent: i32,
+    #[serde(default)]
+    pub perf_owned: u64,
 }
 
 /// A statistics record (`stats::Stats`, the career's table +0xAC8): the key's four characters, its `sId`, the value
@@ -71,6 +84,9 @@ pub struct Save {
     /// runs in the engine).
     #[serde(default)]
     pub stats: Vec<SavedStat>,
+    /// The car records with anything in them (the PS2 keeps all 69; an absent car's is zero).
+    #[serde(default)]
+    pub cars: Vec<SavedCar>,
 }
 
 /// A profile found in the saves folder (the save game select's card entries, FUN_001AFC68).
@@ -83,7 +99,7 @@ pub struct Listed {
 
 impl Save {
     pub fn new(profile: &str) -> Save {
-        Save { version: VERSION, profile: profile.to_string(), garage: Vec::new(), current: 0, money: 0, career: Vec::new(), percent: 0, city: 0, nickname: Some(profile.to_string()), stats: Vec::new() }
+        Save { version: VERSION, profile: profile.to_string(), garage: Vec::new(), current: 0, money: 0, career: Vec::new(), percent: 0, city: 0, nickname: Some(profile.to_string()), stats: Vec::new(), cars: Vec::new() }
     }
 
     /// The statistics table as the engine holds it.
@@ -184,15 +200,28 @@ impl Save {
 
     /// The garage as the engine models it (`garage::Garage`), the slot count capped at 30 (FUN_0032EE98's limit).
     pub fn garage(&self) -> Garage {
-        let slots: Vec<Slot> = self.garage.iter().take(crate::garage::GARAGE_SLOTS).map(|s| Slot { car: s.car.clone(), name: s.name.clone() }).collect();
+        let slots: Vec<Slot> = self.garage.iter().take(crate::garage::GARAGE_SLOTS).map(|s| Slot { car: s.car.clone(), name: s.name.clone(), config: s.config.clone() }).collect();
         let current = if slots.is_empty() { 0 } else { self.current.min(slots.len() as u8 - 1) };
         Garage { slots, current }
     }
 
     /// The garage written back (the career's reward cars, `App::race_rewards`; the C-02 screens are not wired yet).
     pub fn set_garage(&mut self, g: &Garage) {
-        self.garage = g.slots.iter().map(|s| SavedSlot { car: s.car.clone(), name: s.name.clone() }).collect();
+        self.garage = g.slots.iter().map(|s| SavedSlot { car: s.car.clone(), name: s.name.clone(), config: s.config.clone() }).collect();
         self.current = g.current;
+    }
+
+    /// The profile's record of `car` (zero when it has none).
+    pub fn car_record(&self, car: &str) -> CarRecord {
+        self.cars.iter().find(|c| c.car.eq_ignore_ascii_case(car)).map(|c| CarRecord { spent: c.spent, perf_owned: c.perf_owned }).unwrap_or_default()
+    }
+
+    /// The record of `car` written back (a zero record is dropped).
+    pub fn set_car_record(&mut self, car: &str, r: &CarRecord) {
+        self.cars.retain(|c| !c.car.eq_ignore_ascii_case(car));
+        if *r != CarRecord::default() {
+            self.cars.push(SavedCar { car: car.to_string(), spent: r.spent, perf_owned: r.perf_owned });
+        }
     }
 
     /// The two slot bytes as the PS2's save writer stores them (FUN_004BC1B8's buffer +0x12928 / +0x12929): the
@@ -250,7 +279,7 @@ mod tests {
     fn round_trip() {
         let mut s = Save::new("Kid");
         s.money = 1500;
-        s.set_garage(&Garage { slots: vec![Slot { car: "vp_350z_04".into(), name: "Mine".into() }, Slot { car: "vp_srt4_04".into(), name: "Two".into() }], current: 1 });
+        s.set_garage(&Garage { slots: vec![Slot { car: "vp_350z_04".into(), name: "Mine".into(), config: None }, Slot { car: "vp_srt4_04".into(), name: "Two".into(), config: Some("vp_srt4_04_5".into()) }], current: 1 });
         let mut f = Fields::default();
         f.put("Money", Field::Int(1500));
         f.put("CarConfig", Field::Str("x".into()));
@@ -263,6 +292,29 @@ mod tests {
         let newer = text.replace("\"version\":1", "\"version\":2");
         assert!(Save::parse(&newer).is_err());
         assert_eq!(Save::file(Path::new("d"), "a/b:c"), Path::new("d").join("a_b_c.json"));
+    }
+
+    #[test]
+    fn car_records_and_slot_configs_round_trip() {
+        let mut s = Save::new("Kid");
+        let mut g = s.garage();
+        let mut rec = s.car_record("vp_350z_04");
+        let mut money = 0;
+        assert!(g.add("vp_350z_04", Some("Zed"), 12_000, &mut rec, &mut money));
+        g.slots[0].config = Some("vp_350z_04_reward".into());
+        s.set_garage(&g);
+        s.set_car_record("vp_350z_04", &rec);
+        let back = Save::parse(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(back.car_record("VP_350Z_04"), CarRecord { spent: 12_000, perf_owned: 0 }, "a reward car's spent money is its value");
+        assert_eq!(back.garage().slots[0].config.as_deref(), Some("vp_350z_04_reward"));
+        assert_eq!(back.car_record("vp_srt4_04"), CarRecord::default());
+        // A save from before the fields loads with none.
+        let old = r#"{"version":1,"profile":"Old","garage":[{"car":"vp_350z_04","name":"Zed"}],"current":0,"money":5}"#;
+        let o = Save::parse(old).unwrap();
+        assert!(o.cars.is_empty() && o.garage().slots[0].config.is_none());
+        let mut s = back;
+        s.set_car_record("vp_350z_04", &CarRecord::default());
+        assert!(s.cars.is_empty(), "a zero record is not kept");
     }
 
     #[test]

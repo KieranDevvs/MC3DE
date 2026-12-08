@@ -13,7 +13,8 @@ named after their PS2 sources:
 |---|---|---|
 | `version` | — | format version, 1; a newer file is refused |
 | `profile` | options +0x2E8 | the profile name |
-| `garage` | options +0x568 (30 × 0x104 configuration records), count DAT_006E08FC | the car slots in order: `car` (the vehicle name, record +0xDF) and `name` (the slot's profile name, +0xF5, at most 12 characters) |
+| `garage` | options +0x568 (30 × 0x104 configuration records), count DAT_006E08FC | the car slots in order: `car` (the vehicle name, record +0xDF), `name` (the slot's profile name, +0xF5, at most 12 characters) and, optional, `config`: the `.carcfg` the record was loaded from (a reward car's config, FUN_004AFE60); absent for the car's stock one. The career and arcade starts load the slot's car with it |
+| `cars` | options +0x845C (69 × 0x1BC car records, FUN_004AEC58) | `[{"car": "vp_350z_04", "spent": 12000, "perf_owned": 0}, …]`: per vehicle name, the money spent on it (+4; a reward car's is its value) and the performance parts bought (bit set 0x23 at +0x16F, customisation.md); only cars with a non-zero record; optional |
 | `current` | DAT_006E08FD | the current slot |
 | `money` | career +0xAC0 (`Money`) | the money |
 | `percent`, `city` | save file bytes 0x12928 / 0x12929 (FUN_001AFC88 → card entry +0x38 / +0x34) | the save game select's slot text (`%s ( %d%%-%s )`): the career's overall percentage +0x60 truncated, and `CurrentCareerCity` (0 San Diego .. 3 Tokyo); 0 / 0 for a new career; optional |
@@ -30,7 +31,7 @@ Example:
 Who reads it: the save game select (frontend.md "Save game select": the folder's first five files in name order,
 the newest by file time selected; choosing one loads it for the session), MenuCareer (the garage count and current slot's name, frontend.md "Career menu") and MenuArcade's car
 select (the garage slots before the showroom; a slot's car model is loaded for the race). Open: the slots' own
-configuration records (upgrades, paint, vinyls: the 0x104 `.carcfg` layout), the options (controls, audio, camera:
+configuration records beyond their source `.carcfg` (the garage's changes to upgrades, paint and vinyls, C-03 / C-05), the options (controls, audio, camera:
 settings.json holds the engine's), writing the file from the game (the dealership, rewards, the career's save
 points), and the race editor's `file01`. A new save is made by the save game select's name keyboard (frontend.md "Keyboard").
 

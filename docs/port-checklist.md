@@ -2841,6 +2841,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       garage; the save game select (screen 0x28) lists the profiles after the title and loads the chosen one, and its
       name keyboard (screen 0x11) makes a new one; open: the slots' configuration records, options, writing from the
       game's save points, a PCSX2 look check of the keyboard; 2026-12-08: a new save whose name has a file is refused
+      ; 2026-12-08: the slots keep the `.carcfg` their record came from (`config`, a reward car's) and the career and
+      arcade starts load it; the profile's car records (spent money, performance bits) are saved per vehicle (`cars`),
+      the reward handler filling the car's record
       with the keyboard's duplicate-name warning FUN_00586098, which the PS2 uses only for race editor names — its
       card slots need no save-name check — frontend.md "Keyboard"; the menus' `UI_*` sounds are not played, U-03;
       2026-12-08: the statistics table is in the save (`stats`, loaded with it, cleared for a new one) and the race's

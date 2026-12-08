@@ -6935,6 +6935,8 @@ struct Arcade {
     cars: Vec<frontend::CarChoice>,
     garage: Vec<String>,
     garage_names: Vec<String>,
+    /// The slots' configuration records (`garage::Slot::config`).
+    garage_configs: Vec<Option<String>>,
     vehicles: Vec<String>,
     order: Vec<usize>,
     car_unlocked: Vec<bool>,
@@ -7554,6 +7556,7 @@ impl Arcade {
         };
         let garage: Vec<String> = g.slots.iter().map(|s| s.car.clone()).collect();
         let garage_names: Vec<String> = g.slots.iter().map(|s| s.name.clone()).collect();
+        let garage_configs: Vec<Option<String>> = g.slots.iter().map(|s| s.config.clone()).collect();
         let mut a = Arcade {
             screen,
             setup,
@@ -7565,6 +7568,7 @@ impl Arcade {
             cars,
             garage,
             garage_names,
+            garage_configs,
             vehicles,
             order,
             car_unlocked,
@@ -7687,7 +7691,7 @@ impl Arcade {
     }
 
     /// Player 1's car model for the race (FUN_0033E298 copies the chosen record into the set-up): the showroom car's
-    /// or garage slot's `<vp>.glb` beside the scene (a slot's own configuration is not applied yet).
+    /// or garage slot's `<vp>.glb` beside the scene (its configuration: `car_config`).
     fn car_path(&self, scene: &str) -> Option<String> {
         let vp = match *self.cars.first()? {
             frontend::CarChoice::Showroom(v) => self.vehicles.get(v)?,
@@ -7695,6 +7699,15 @@ impl Arcade {
         };
         let dir = std::path::Path::new(scene).parent()?;
         Some(data::resolve_glb(Some(dir), vp)).filter(|p| std::path::Path::new(p).is_file())
+    }
+
+    /// Player 1's configuration record (FUN_0033E298 copies the chosen record): a garage slot's own `.carcfg`, else
+    /// (a showroom car, or a slot without one) the car's stock one (None).
+    fn car_config(&self) -> Option<String> {
+        match *self.cars.first()? {
+            frontend::CarChoice::Showroom(_) => None,
+            frontend::CarChoice::Garage(i) => self.garage_configs.get(i)?.clone(),
+        }
     }
 
     /// The lap override FUN_0034C870 puts in DAT_00619D84 (0 keeps the race's).
@@ -8389,8 +8402,14 @@ impl App {
             let added = match &mut self.game.save {
                 Some(s) => {
                     let mut g = s.garage();
-                    let added = g.add(&car, Some(&name), it.cash, &mut garage::CarRecord::default(), &mut c.kb.money);
+                    // The car's profile record (FUN_004AF820 → FUN_004B2A90 by the vehicle name).
+                    let mut rec = s.car_record(&car);
+                    let added = g.add(&car, Some(&name), it.cash, &mut rec, &mut c.kb.money);
+                    if added && let Some(slot) = g.slots.last_mut() {
+                        slot.config = Some(it.config.clone());
+                    }
                     s.set_garage(&g);
+                    s.set_car_record(&car, &rec);
                     added
                 }
                 None => false,
@@ -10706,11 +10725,15 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
 
     /// The player's car for a career load: the garage's current slot (DAT_006E08FD), else the one given.
     fn career_car(&mut self, scene: &str) {
-        let vp = self.game.save.as_ref().and_then(|s| {
+        let slot = self.game.save.as_ref().and_then(|s| {
             let g = s.garage();
-            g.slots.get(g.current as usize).map(|s| s.car.clone())
+            g.slots.get(g.current as usize).cloned()
         });
-        if let Some(vp) = vp {
+        // The slot's configuration record: the `.carcfg` it came from, else the car's stock one.
+        if let Some(s) = &slot {
+            self.args.carcfg = s.config.clone();
+        }
+        if let Some(vp) = slot.map(|s| s.car) {
             let dir = std::path::Path::new(scene).parent().unwrap_or(std::path::Path::new(""));
             let path = data::resolve_glb(Some(dir), &vp);
             if std::path::Path::new(&path).is_file() {
@@ -10956,6 +10979,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             self.args.race_setup = self.game.tune_dir.as_deref().and_then(|t| a.race_setup(&self.game, std::path::Path::new(t), weather));
             if let Some(car) = a.car_path(&scene) {
                 log::info!("arcade car {car}");
+                self.args.carcfg = a.car_config();
                 if self.args.collision.is_none() {
                     self.args.collision = data::collision_for(&scene).filter(|c| std::path::Path::new(c).is_file());
                 }
