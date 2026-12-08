@@ -1048,8 +1048,12 @@ which FUN_004BDB00 copies to the session DAT_00619B10: the slots (car, config, u
 cutscene +0x6CC the cutscene, else the pre-race camera +0x6AC; FUN_003D2CF0 also streams one more character slot
 with it); +0x45 clamps `maxRoadblockOpponentCops` (FUN_003D9788; no shipped race sets it) and gates the `va_cop`
 rule above; +0x40 is the autocross slot count (FUN_003F2B88); +0x0C / +0x10 the traffic and ped levels (traffic.md).
-No reader of +0x44 through DAT_00619B10 or a session method was found. Ported (`Args::starter`, `session_cops`,
-`autocross_cars`, `traffic`).
++0x44 is read by the racers' creation FUN_003D2CF0 (0x3D3028, the session pointer kept at sp+0xF0): for each
+racer of the list DAT_00618B68 (+8, 0x470-byte records, the car at +0x24) with a nitro (car +4 → +0x180) its cap
++0x10 = the level, and the race setup's car reset (FUN_002DA428) fills the charges to min(cap, NitrosMax); so in
+career the AI racers carry 1..3 nitros (or their own NitrosMax from the fourth limit, 100), outside career 100
+(found 2026-12-08 by a scan for byte loads at +0x44 in the functions loading DAT_00619B10). Ported
+(`Args::starter`, `session_cops`, `session_nitros`, `autocross_cars`, `traffic`).
 
 **Signal events (kind 22, traced 2026-12-07).** The fire FUN_005A6FE8: with the event's mode (+0x00) 0 and a
 controller whose +0x26 is not −1 (a group controller of 2..4 signals, as it stands before the reset) FUN_00507328,

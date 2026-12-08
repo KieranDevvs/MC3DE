@@ -299,6 +299,8 @@ struct Args {
     autocross_cars: Option<Vec<i32>>,
     /// +0x45: the cops (0 none, 1 one, 2 several; 100 from the session constructor outside career).
     session_cops: u8,
+    /// The session's AI nitro level +0x44 (FUN_004BDDE0: 100; a career race's FUN_004CDB58), the AI racers' nitro cap.
+    session_nitros: u8,
     /// The career's cruise (session race type 1, FUN_004C0270 sets DAT_00619B14 +0x18 = 1): the race class
     /// `find_hook` with its race offers (`cruise`).
     career_cruise: bool,
@@ -413,6 +415,7 @@ fn parse_args() -> Result<Args> {
         starter: true,
         autocross_cars: None,
         session_cops: 100,
+        session_nitros: 100,
         career_cruise: false,
         hookman_cars: None,
         opponents: None,
@@ -2699,6 +2702,13 @@ impl Game {
                                     if let Ok(stock) = Tune::load(tune_root.join("vehicle").join("customdata").join(format!("{vp}.carcfg"))) {
                                         c.rescale_wheels(&carsim::carcfg::WheelSettings::from_carcfg(&stock), &wheels);
                                     }
+                                }
+                                // FUN_003D2CF0 (0x3D3028): every racer of the list DAT_00618B68 takes the session's AI
+                                // nitro level +0x44 as its nitro's cap (+0x180 → +0x10); the race setup's car reset
+                                // (FUN_002DA428) then fills its charges to min(cap, NitrosMax).
+                                if let Some(n) = &mut c.nitro {
+                                    n.cap = args.session_nitros as i32;
+                                    n.reset();
                                 }
                                 let mut progress = race::RaceProgress::new(r);
                                 progress.wide = true;
@@ -11435,6 +11445,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.traffic = Some(s.f0c);
         self.args.starter = s.starter;
         self.args.session_cops = s.cops;
+        self.args.session_nitros = s.nitros;
         self.args.career_cruise = false;
         self.args.garage = false;
         self.args.hookman_cars = None;
@@ -11472,6 +11483,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.starter = true;
         self.args.autocross_cars = None;
         self.args.session_cops = 100;
+        self.args.session_nitros = 100;
         self.args.career_cruise = true;
         self.args.garage = false;
         self.args.hookman_cars = Some((c.kb.p.career_order, cruise::hookman_cars(&c.t, &c.kb, city as i8)));
@@ -11668,6 +11680,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             self.args.starter = true;
             self.args.autocross_cars = None;
             self.args.session_cops = 100;
+            self.args.session_nitros = 100;
             self.args.career_cruise = false;
             self.args.garage = false;
             self.args.hookman_cars = None;

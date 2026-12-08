@@ -2615,8 +2615,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       port counterpart yet and are left out). Open: (the pause's Look For Other Races, event 4, Go to Garage, event
       6, and Instant Replay's FUN_00357F08, event 3 with the replay itself on X-22, are ported, live; the root's
       teardown FUN_001A9780 runs at every load that replaces the game), the
-      session's nitro level +0x44 (FUN_004CDB58: no reader through DAT_00619B10 or a session method was found; the
-      cops byte, the starter, the traffic level and the autocross slots are ported, race.md "Career set-up fields")
+      session's nitro level +0x44 is ported (FUN_004CDB58, read by the racers' creation FUN_003D2CF0 as the AI
+      racers' nitro cap, `session_nitros`; the cops byte, the starter, the traffic level and the autocross slots are
+      ported too, race.md "Career set-up fields")
       (the career race's checkpoint preset is ported, opponent-ai.md "In career"; its dynamic scale and the opponents' re-levelled upgrades are ported,
       GU-95; the career loading screen is ported, frontend.md "Loading screens"), the cruise's hookman
       cars (the `find_hook` class's offers, headlight pick, race activations with their announcements and the
