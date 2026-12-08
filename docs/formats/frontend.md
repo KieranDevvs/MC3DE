@@ -86,6 +86,46 @@ there too.
 - The menu tune `menutitlescreen.ui` has per-city `…Lookat` / `…Target` points, but no such key name is in the
   executable: they are not read on the PS2.
 
+## Save game select
+
+MenuSaveGameSelect (FUN_0037E020 on MenuSimple, vtable 0x62BDE0, front end +0xB0) is screen 0x28, opened by the
+title's start / cross. It owns a `MemCard` object (+0x12C, constructor FUN_00574518, vtable 0x6351A0) whose state
+stack (+0x64..+0x6C, pushed by FUN_005756D8 / FUN_00575C20 / FUN_00577930, run by FUN_00574D78) drives the card:
+2/3 card check (FUN_001AEA48), 4..6 FUN_001AEE10, 0x14..0x17 the directory scans (FUN_001AF5F0 with DAT_006144F4 = 0,
+then 1; worker command 0x14), errors `SS_NotEnoughSpaceOnCard` / `SS_NoMemoryCardInserted` /
+`SS_NoValidMemoryCardInserted` (FUN_00576D90).
+
+- The overrides: +0x8 0x37E100, events +0x1C FUN_0037F380, update +0x24 FUN_0037EBC8, +0x88 0x37F520, +0x98
+  0x37E188, +0xB8 FUN_0037F2F8 (input allowed unless the MemCardList / the card object is animating), activation
+  +0xDC FUN_0037E808, deactivation +0xE0 FUN_0037EB98 (FUN_00380250), +0xE4 FUN_0037E480 (front end +0x21B = 0),
+  +0xE8 FUN_0037E498 (state 7).
+- The menu's state +0x120: 0 / 9 / 5 scan the card, 1 / 2 the list is up (the movie's `MenuOptionScreen` 1;
+  otherwise 4 and `showbar` 0), 3 a load (FUN_00577368 with the chosen row +0x130), 4 / 0x0B after the save name
+  keyboard, 8 a new save, 10 / 11 / 14 done: screen 0x14 (FUN_00339D58), or back (FUN_0033A270(0)) when
+  DAT_00617AE0 = 2; 0x0F back to the title (FUN_0033A270(0)).
+- The load list (FUN_00575F88, DAT_006144F5 = 0; into `PauseMenuList` +0xF0, laid out from `menusavegameselect.ui`:
+  `ScreenX` 60, `ScreenY` 140, `TextZoom` 0.83, `RowHeight` 30, `VertOffset` 36): rows 0..4 are the card's saves in
+  their order (FUN_001AFC68: the manager's list +0x29430, 0x40-byte entries, +0x21 the name, +0x2A the time, +0x34
+  the city, +0x38 the percentage, +0x3C used, +0x3D a classic (`SS_Classic`) save), each `%s ( %d%%-%s )` (name,
+  percentage, `San Diego` / `Atlanta` / `Detroit` / `Tokyo` from 0x675074.., not the string table) with the load
+  action FUN_0037E2D8; then while there is room (min(saves + free / 0x9B, 5)) `SS_CreateNewSavegame` (FUN_0037E4D8:
+  the keyboard, screen 0x11, heading `KB_EnterSaveName`), else `SS_NotEnoughSpaceForSavegame` without an action;
+  then two blank rows (flag 1, no action) and `IO_ContinueNoSave` (FUN_0037E230: no save, state 0x0E). The saving
+  variant (DAT_006144F5 set) uses `SS_Overwrite` / `SS_SaveAs` / `SS_SaveNewSavegame` and the overwrite confirm
+  (FUN_0037E3C8, MenuConfirm 2). The first selection is the newest save (FUN_001B1468, the greatest +0x2A), else 0
+  (FUN_00587FF8).
+- Events (FUN_0037F380) in states 1 / 2 / 8: back (triangle) → state 0x0F; others go to MenuSimple's FUN_003802C0
+  (cross runs the row's action). The list's movement (FUN_00589050) does not test the row flag, so the blank rows can
+  be selected and do nothing.
+
+Ported (`frontend::save_select_items`, `Paused::save_select`, 2026-12-08) over the engine's profiles
+(pc-save.md): the first five `saves/*.json` in file-name order, the newest (file time) selected; cross loads a
+profile or continues without one into the main menu, triangle goes back to the title. The PC folder has no size
+limit, so the free rows are always `SS_CreateNewSavegame`; its keyboard (screen 0x11) is not ported yet. The slot
+text's city and percentage come from the save's `city` / `percent` (GU-86). The screen loads its own
+`bg_savegame.swf` rather than keeping the title's (the PS2 has one movie for both). `mc3 <scene> --save-select
+--shot x.png` renders it.
+
 ## Main menu
 
 - MenuModeSelect (FUN_00353B90 on MenuSimple, vtable 0x629B88; front end +0x58) is screen 0x14, the entry for
@@ -119,7 +159,8 @@ there too.
   MenuModeSelect FUN_00353F38.
 
 Ported (`frontend`, 2026-12-08): the items (network hidden, the garage entry with garage cars), the layout, the
-`bg_main.swf` feed, and start on the title screen opening the main menu (skipping the save game select, S-01).
+`bg_main.swf` feed, and start on the title screen opening the save game select (below; straight to the main menu
+when `--profile` chose the save already).
 Career, Tokyo and Arcade start the session from the command line until their screens are ported; the others log
 their confirm question. `mc3 <scene> --main-menu --shot x.png` renders it.
 

@@ -44,11 +44,25 @@ pub struct Save {
     /// The career stream (label, value) in write order; empty until the career runs in the engine.
     #[serde(default)]
     pub career: Vec<(String, SavedField)>,
+    /// The save game select's slot text (FUN_00575F88: `%s ( %d%%-%s )` with the card entry's +0x38 percentage and
+    /// +0x34 city 0..3); what the PS2 fills them from is not traced (GU-86), so the engine writes 0 for both.
+    #[serde(default)]
+    pub percent: i32,
+    #[serde(default)]
+    pub city: u32,
+}
+
+/// A profile found in the saves folder (the save game select's card entries, FUN_001AFC68).
+#[derive(Clone, Debug)]
+pub struct Listed {
+    pub path: PathBuf,
+    pub save: Save,
+    pub modified: Option<std::time::SystemTime>,
 }
 
 impl Save {
     pub fn new(profile: &str) -> Save {
-        Save { version: VERSION, profile: profile.to_string(), garage: Vec::new(), current: 0, money: 0, career: Vec::new() }
+        Save { version: VERSION, profile: profile.to_string(), garage: Vec::new(), current: 0, money: 0, career: Vec::new(), percent: 0, city: 0 }
     }
 
     /// The per-user saves folder: `saves` beside the settings file (`MC3_SAVES` overrides it).
@@ -73,6 +87,26 @@ impl Save {
             bail!("save version {} is newer than this engine's {VERSION}", s.version);
         }
         Ok(s)
+    }
+
+    /// The profiles in `dir` (`*.json` that parse), in file-name order; unreadable files are skipped with a warning.
+    pub fn list(dir: &Path) -> Vec<Listed> {
+        let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+        let mut paths: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+        paths.sort();
+        paths
+            .into_iter()
+            .filter_map(|path| match Save::load(&path) {
+                Ok(save) => {
+                    let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+                    Some(Listed { path, save, modified })
+                }
+                Err(e) => {
+                    log::warn!("save {}: {e:#}", path.display());
+                    None
+                }
+            })
+            .collect()
     }
 
     pub fn load(path: &Path) -> Result<Save> {

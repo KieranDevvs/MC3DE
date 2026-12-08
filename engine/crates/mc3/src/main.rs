@@ -180,6 +180,8 @@ struct Args {
     /// `--main-menu` (with --shot): the front end's main menu (MenuModeSelect on `bg_main.swf`) stepped --flash-frames
     /// times, `--menu-select N` moves the selection down N times first.
     main_menu: bool,
+    /// `--save-select` (with --shot): the save game select over the saves folder's profiles, as --main-menu.
+    save_select: bool,
     menu_select: u32,
     /// `--profile NAME`: the save of profile NAME (S-01, `saves/<NAME>.json` in the per-user folder; created empty
     /// when missing).
@@ -250,6 +252,7 @@ fn parse_args() -> Result<Args> {
         flash_frames: 60,
         pause: false,
         main_menu: false,
+        save_select: false,
         menu_select: 0,
         career: None,
         profile: None,
@@ -303,6 +306,7 @@ fn parse_args() -> Result<Args> {
             "--shot" => out.shot = Some(value()?),
             "--pause" => out.pause = true,
             "--main-menu" => out.main_menu = true,
+            "--save-select" => out.save_select = true,
             "--career" => out.career = Some(false),
             "--profile" => out.profile = Some(value()?),
             "--tokyo" => out.career = Some(true),
@@ -4760,9 +4764,13 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
         (triangles, over) = pause_layers(&mut ui, &device, &queue, &mut c.screen, Some(&font), &game.strings, ui_rect(&args.settings, w as f32, h as f32), true);
     }
-    if args.main_menu {
+    if args.main_menu || args.save_select {
         let tune = game.tune_dir.clone().context("--main-menu needs the tune folder")?;
-        let mut menu = Paused::main_menu(std::path::Path::new(&tune), args.settings.lang(), &frontend::MainMenuContext::default());
+        let mut menu = if args.save_select {
+            Paused::save_select(std::path::Path::new(&tune), args.settings.lang(), &save::Save::dir().map(|d| save::Save::list(&d)).unwrap_or_default())
+        } else {
+            Paused::main_menu(std::path::Path::new(&tune), args.settings.lang(), &frontend::MainMenuContext::default())
+        };
         for _ in 0..args.menu_select {
             menu.menu.down();
         }
@@ -5149,7 +5157,10 @@ struct Loading {
 /// to the string `Press_Start`; start / cross (events −0x3FFFF448 / −0x3FFFF434, FUN_00363060) go on to the save
 /// game select (screen 0x28); after 30 s it replays `mc3intro` (FUN_004BE918) with the legal flag 0x619B06 set.
 struct Title {
-    /// The main menu once start was pressed (the save game select, screen 0x28, is S-01's).
+    /// The save game select (MenuSaveGameSelect, screen 0x28) once start was pressed, over the profiles it lists.
+    saves: Option<Paused>,
+    listed: Vec<save::Listed>,
+    /// The main menu once a save (or none) was chosen.
     menu: Option<Paused>,
     /// The arcade set-up screen over the main menu (MenuArcade, screen 0x19).
     arcade: Option<Arcade>,
@@ -5176,7 +5187,7 @@ impl Title {
                 p.set_global("PressStart", flash::Value::Str(press_start.into()));
                 p
             });
-        Title { menu: None, arcade: None, career: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
+        Title { saves: None, listed: Vec::new(), menu: None, arcade: None, career: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
     }
 }
 
@@ -5743,6 +5754,17 @@ impl Paused {
     /// The main menu (MenuModeSelect, front-end screen 0x14, frontend.md "Main menu"): its items (FUN_00353FC0) in
     /// the list laid out by the front end's `pausemenulist.ui` and `menumodeselect.ui` (`tune/ui/<lang>`, FUN_0041E240
     /// falling back to English), over `bg_main.swf` (background 0 of FUN_00322350's table) with `MenuOptionScreen` 3.
+    /// The save game select (MenuSaveGameSelect, screen 0x28, frontend.md "Save game select"): the load list
+    /// (FUN_00575F88) of the first five profiles in the list laid out by `pausemenulist.ui` and
+    /// `menusavegameselect.ui`, on `bg_savegame.swf` with `MenuOptionScreen` 1, the newest save selected.
+    fn save_select(tune: &std::path::Path, lang: &'static str, listed: &[save::Listed]) -> Paused {
+        let shown = &listed[..listed.len().min(frontend::SAVE_SLOTS)];
+        let infos: Vec<_> = shown.iter().map(|l| frontend::SaveSlotInfo { name: l.save.profile.clone(), percent: l.save.percent, city: l.save.city }).collect();
+        let mut p = Paused::front_end_screen(tune, lang, "menusavegameselect.ui", "bg_savegame", frontend::save_select_items(&infos), frontend::SAVE_SELECT_OPTION_SCREEN, None);
+        p.menu.selected = frontend::newest_save(&shown.iter().map(|l| l.modified).collect::<Vec<_>>());
+        p
+    }
+
     fn main_menu(tune: &std::path::Path, lang: &'static str, context: &frontend::MainMenuContext) -> Paused {
         Paused::front_end_screen(tune, lang, "menumodeselect.ui", "bg_main", frontend::main_menu_items(context), frontend::MAIN_MENU_OPTION_SCREEN, None)
     }
@@ -6322,6 +6344,10 @@ impl App {
                 let c = t.career.as_mut().unwrap();
                 pause_layers(&mut g.ui, &g.device, &g.queue, &mut c.screen, self.pause_font.as_ref(), &self.game.strings, rect, true)
             }
+            (None, _) if t.saves.is_some() => {
+                let s = t.saves.as_mut().unwrap();
+                pause_layers(&mut g.ui, &g.device, &g.queue, s, self.pause_font.as_ref(), &self.game.strings, rect, true)
+            }
             (Some(m), _) => pause_layers(&mut g.ui, &g.device, &g.queue, m, self.pause_font.as_ref(), &self.game.strings, rect, true),
             (None, Some(p)) => (flash_triangles(&mut g.ui, &g.device, &g.queue, p, &mut t.textures, rect), Vec::new()),
             (None, None) => (Vec::new(), Vec::new()),
@@ -6481,6 +6507,64 @@ impl App {
     /// One title-screen update: the movie, start / cross (the engine has no save game select yet, U-03 / S-01, so they
     /// go straight into the loaded game), and the 30 s idle replay of `mc3intro` (the legal screen that follows it on
     /// the PS2 is not shown again: the world is already loaded).
+    fn load_pause_font(&mut self) {
+        if self.pause_font.is_none() {
+            if let Some(g) = &mut self.gfx {
+                let fonts = self.game.scene_dir.join("strings").join("fonts");
+                self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map_err(|e| log::warn!("menu font: {e:#}")).ok();
+            }
+        }
+    }
+
+    /// The main menu (screen 0x14) over the title.
+    fn open_main_menu(&mut self) {
+        let Some(tune) = self.game.tune_dir.clone() else { return };
+        if let Some(t) = &mut self.title {
+            t.menu = Some(Paused::main_menu(std::path::Path::new(&tune), self.args.settings.lang(), &frontend::MainMenuContext::default()));
+        }
+        self.load_pause_font();
+    }
+
+    /// One MenuSaveGameSelect update (frontend.md "Save game select"): up / down move, triangle goes back to the
+    /// title (FUN_0037F380: state 0x0F, FUN_0033A270), cross runs the row's action: a save is loaded (FUN_0037E2D8,
+    /// then screen 0x14), `IO_ContinueNoSave` goes on without one (FUN_0037E230, state 0x0E, screen 0x14), and
+    /// `SS_CreateNewSavegame` opens the name keyboard (screen 0x11, not ported yet).
+    fn update_save_select(&mut self, pressed: u32, dt: f32) {
+        let Some(t) = &mut self.title else { return };
+        let Some(s) = &mut t.saves else { return };
+        if pressed & 0x1000 != 0 {
+            s.menu.up();
+        }
+        if pressed & 0x4000 != 0 {
+            s.menu.down();
+        }
+        s.step(dt, 0);
+        if pressed & 0x10 != 0 {
+            log::info!("save game select: back to the title");
+            t.saves = None;
+            t.prev_pad = u32::MAX;
+            return;
+        }
+        if pressed & 0x40 == 0 {
+            return;
+        }
+        match s.menu.action() {
+            Some(pause::Action::LoadSave(i)) => {
+                let Some(l) = t.listed.get(i) else { return };
+                log::info!("save game select: {} ({})", l.save.profile, l.path.display());
+                self.game.save = Some(l.save.clone());
+                self.open_main_menu();
+            }
+            Some(pause::Action::ContinueNoSave) => {
+                log::info!("save game select: continue without saving");
+                self.game.save = None;
+                self.open_main_menu();
+            }
+            Some(pause::Action::NewSave) => log::info!("save game select: the name keyboard (screen 0x11, KB_EnterSaveName) is not ported yet"),
+            _ => {}
+        }
+    }
+
     fn update_title(&mut self) {
         let pad = self.input.pad_buttons();
         let Some(t) = &mut self.title else { return };
@@ -6503,6 +6587,10 @@ impl App {
             self.update_career(pressed, dt);
             return;
         }
+        if t.menu.is_none() && t.saves.is_some() {
+            self.update_save_select(pressed, dt);
+            return;
+        }
         if let Some(m) = &mut t.menu {
             if pressed & 0x1000 != 0 {
                 m.menu.up();
@@ -6516,19 +6604,19 @@ impl App {
             }
             return;
         }
-        // Start / cross: the main menu (the PS2 goes through the save game select, screen 0x28, first: S-01).
+        // Start / cross (FUN_00363060): the save game select (screen 0x28); with `--profile` the save is chosen
+        // already and the main menu opens.
         if pressed & (0x800 | 0x40) != 0 {
             log::info!("title screen: start");
-            if let Some(tune) = self.game.tune_dir.clone() {
-                t.menu = Some(Paused::main_menu(std::path::Path::new(&tune), self.args.settings.lang(), &frontend::MainMenuContext::default()));
-                if self.pause_font.is_none() {
-                    if let Some(g) = &mut self.gfx {
-                        let fonts = self.game.scene_dir.join("strings").join("fonts");
-                        self.pause_font = font::Font::load(&mut g.ui, &g.device, &g.queue, &fonts, "smallspace").map_err(|e| log::warn!("menu font: {e:#}")).ok();
-                    }
+            match self.game.tune_dir.clone() {
+                Some(tune) if self.args.profile.is_none() => {
+                    let listed = save::Save::dir().map(|d| save::Save::list(&d)).unwrap_or_default();
+                    t.saves = Some(Paused::save_select(std::path::Path::new(&tune), self.args.settings.lang(), &listed));
+                    t.listed = listed;
+                    self.load_pause_font();
                 }
-            } else {
-                self.title = None;
+                Some(_) => self.open_main_menu(),
+                None => self.title = None,
             }
             self.last = Instant::now();
             return;

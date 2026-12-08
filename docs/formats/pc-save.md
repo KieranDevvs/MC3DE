@@ -16,6 +16,7 @@ named after their PS2 sources:
 | `garage` | options +0x568 (30 × 0x104 configuration records), count DAT_006E08FC | the car slots in order: `car` (the vehicle name, record +0xDF) and `name` (the slot's profile name, +0xF5, at most 12 characters) |
 | `current` | DAT_006E08FD | the current slot |
 | `money` | career +0xAC0 (`Money`) | the money |
+| `percent`, `city` | the card entry's +0x38 / +0x34 (GU-86) | the save game select's slot text (`%s ( %d%%-%s )`, city 0 San Diego .. 3 Tokyo); 0 / 0, optional |
 | `career` | the `XJ97` career stream (FUN_004BFB10) | the stream's typed fields in write order as `[label, {"t": Int/Bool/Str/Float/Bytes, "v": …}]`; empty until the career runs in the engine (`CareerRoot::save` / `load_save`) |
 
 Example:
@@ -24,8 +25,9 @@ Example:
 {"version": 1, "profile": "Test", "garage": [{"car": "vp_350z_04", "name": "Zed"}], "current": 0, "money": 5000, "career": []}
 ```
 
-Who reads it: MenuCareer (the garage count and current slot's name, frontend.md "Career menu") and MenuArcade's car
+Who reads it: the save game select (frontend.md "Save game select": the folder's first five files in name order,
+the newest by file time selected; choosing one loads it for the session), MenuCareer (the garage count and current slot's name, frontend.md "Career menu") and MenuArcade's car
 select (the garage slots before the showroom; a slot's car model is loaded for the race). Open: the slots' own
 configuration records (upgrades, paint, vinyls: the 0x104 `.carcfg` layout), the options (controls, audio, camera:
 settings.json holds the engine's), writing the file from the game (the dealership, rewards, the career's save
-points), the race editor's `file01`, and the save game select screen (0x28).
+points), the race editor's `file01`, and the save name keyboard (screen 0x11) of a new save.

@@ -715,6 +715,51 @@ pub fn career_items(c: &CareerMenuContext) -> Vec<Item> {
     v
 }
 
+/// MenuSaveGameSelect's `MenuOptionScreen` while its list is up (FUN_0037EBC8; 4 while the card is busy).
+pub const SAVE_SELECT_OPTION_SCREEN: i32 = 1;
+/// The save rows of the list (FUN_00575F88 adds rows 0..=4).
+pub const SAVE_SLOTS: usize = 5;
+/// The slot text's city names (0x675074.., not from the string table).
+pub const SAVE_CITIES: [&str; 4] = ["San Diego", "Atlanta", "Detroit", "Tokyo"];
+
+/// A save as the slot list shows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SaveSlotInfo {
+    pub name: String,
+    pub percent: i32,
+    pub city: u32,
+}
+
+/// The load list (FUN_00575F88 with DAT_006144F5 = 0): rows 0..=4 are the saves in card order (`%s ( %d%%-%s )`,
+/// FUN_0037E2D8) and then `SS_CreateNewSavegame` (FUN_0037E4D8) while there is room (the engine's folder has no
+/// limit), two blank rows and `IO_ContinueNoSave` (FUN_0037E230).
+pub fn save_select_items(saves: &[SaveSlotInfo]) -> Vec<Item> {
+    let item = |label: String, action| Item { label: label.into(), action, value: false };
+    let mut v: Vec<Item> = (0..SAVE_SLOTS)
+        .map(|i| match saves.get(i) {
+            Some(s) => item(format!("={} ( {}%-{} )", s.name, s.percent, SAVE_CITIES.get(s.city as usize).copied().unwrap_or("")), Action::LoadSave(i)),
+            None => item("SS_CreateNewSavegame".into(), Action::NewSave),
+        })
+        .collect();
+    v.push(item("=".into(), Action::Blank));
+    v.push(item("=".into(), Action::Blank));
+    v.push(item("IO_ContinueNoSave".into(), Action::ContinueNoSave));
+    v
+}
+
+/// FUN_001B1468: the first selection is the newest save (the greatest card timestamp, entry +0x2A), else row 0.
+pub fn newest_save(times: &[Option<std::time::SystemTime>]) -> usize {
+    let mut best: Option<(usize, std::time::SystemTime)> = None;
+    for (i, t) in times.iter().enumerate().take(SAVE_SLOTS) {
+        if let Some(t) = t {
+            if best.is_none_or(|(_, b)| *t > b) {
+                best = Some((i, *t));
+            }
+        }
+    }
+    best.map_or(0, |(i, _)| i)
+}
+
 /// FUN_00349370: the career city stepped in `dir` over sd, atlanta, detroit (mod 3) to one with races whose `C`
 /// rule holds. (It also sets the garage camera, career +0x20..+0x2C: sd (358, 0, −42, 334), atlanta (308.5, 0.2,
 /// 173.6, 358.6), detroit (−160.8, 0.1, −64.4, 325.7), others (0.8, 1.1, 0.4, 325.7).)
@@ -775,6 +820,20 @@ pub fn traffic_label(v: i32) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn save_select() {
+        let s = [SaveSlotInfo { name: "Kid".into(), percent: 12, city: 1 }];
+        let v = save_select_items(&s);
+        let l: Vec<_> = v.iter().map(|i| i.label.to_string()).collect();
+        assert_eq!(l, ["=Kid ( 12%-Atlanta )", "SS_CreateNewSavegame", "SS_CreateNewSavegame", "SS_CreateNewSavegame", "SS_CreateNewSavegame", "=", "=", "IO_ContinueNoSave"]);
+        assert_eq!(v[0].action, Action::LoadSave(0));
+        assert_eq!(v[7].action, Action::ContinueNoSave);
+        let t0 = std::time::SystemTime::UNIX_EPOCH;
+        let t1 = t0 + std::time::Duration::from_secs(5);
+        assert_eq!(newest_save(&[Some(t0), Some(t1), None]), 1);
+        assert_eq!(newest_save(&[]), 0);
+    }
 
     fn labels(c: &MainMenuContext) -> Vec<String> {
         main_menu_items(c).iter().map(|i| i.label.to_string()).collect()

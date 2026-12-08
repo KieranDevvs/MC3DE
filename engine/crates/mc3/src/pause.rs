@@ -74,6 +74,13 @@ pub enum Action {
     BattleFlag,
     BattleLimit,
     BattleTime,
+    /// The save game select's rows (FUN_00575F88): a save (FUN_0037E2D8, load), an empty slot
+    /// (`SS_CreateNewSavegame`, FUN_0037E4D8, the name keyboard), a blank row (no action) and `IO_ContinueNoSave`
+    /// (FUN_0037E230).
+    LoadSave(usize),
+    NewSave,
+    Blank,
+    ContinueNoSave,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
