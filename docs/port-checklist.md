@@ -2572,7 +2572,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       race.md "Last Man Out": the racer count − 1 laps, the eliminations each lap, the ghosted cars, splash 27 and
       the opponents' names, `race::opponent_name`; the eliminated player's banner checked in a headless run, the
       ghosts' contacts GU-91, closed); the limit +0x2C sets frenzy's target (`--point-limit`, checked on the HUD); open: the
-      other battle options in the race (the battle and paint classes, G-02); MenuCareer (0x1C) ported, `CareerMenu`, its garage from the profile's save (S-01) and its follow-on screens: MenuNickname (0x3E) ported (`update_nickname`, the save's nickname, the player's racer name FUN_003D1388), MenuStatsDisplay (0x39) ported (`statsscreen`, `StatsMenu`; the statistics are kept in the save, S-01), the dealership and garage not ported; the help box is ported, `frontend::HelpBox`; the arcade car select is ported, `frontend::CarLists`,
+      other battle options in the race (the battle and paint classes, G-02); MenuCareer (0x1C) ported, `CareerMenu`, its garage from the profile's save (S-01) and its follow-on screens: MenuNickname (0x3E) ported (`update_nickname`, the save's nickname, the player's racer name FUN_003D1388), MenuStatsDisplay (0x39) ported (`statsscreen`, `StatsMenu`; the statistics are kept in the save, S-01), the dealership and garage not ported; open: the front-end city camera behind the menus (the menus' per-city
+      `%s Look at` / `%s Target`, FUN_00322618, frontend.md "Front-end city camera"); the help box is ported, `frontend::HelpBox`; the arcade car select is ported, `frontend::CarLists`,
       over the showroom: garage slots need the save game, S-01; the menu lists' up / down sounds play (frontend.md "Menu
       sounds", bank `Hud_MC3_FE`); the keyboard's sounds and MenuSimple's value left / right play; the ported screens
       play no appear / disappear sounds: their lists show and hide instantly, and only network / stats screens call
@@ -2693,8 +2694,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `--pause --options --ctrl-config`). The tuning line opens MenuIGTune (screen 0x3A, frontend.md "In-race tuner"):
       the Drift Factor / Traction / Friction Bias sliders over carcfg +0xD5 / +0xD3 / +0xD4 (`frontend::IgTune`,
       `CarSim::set_grip` re-tunes the car live), reset, test (back to the race) and exit (kept for the next loads,
-      `Args::grip`; the port's save has no config bytes, so it lasts the session), `--pause --tuner`. Its car view
-      (front end +0x2C +0x120, list +0x58 +0x34 and the ui's per-city `Lookat` / `Target`) is not ported. `CM_Hud_Options` opens
+      `Args::grip`; the port's save has no config bytes, so it lasts the session), `--pause --tuner`. Its test drive
+      reopens it (front end +0x2C +0x120: the next pause opens the tuner unless the race is over, cleared by Exit;
+      `Game::tuning`) and its list is centred (column 2's AlignmentH, list +0x58 +0x34); the ui's per-city `Lookat` /
+      `Target` are the front-end city camera (U-03, frontend.md "Front-end city camera"). `CM_Hud_Options` opens
       MenuHud (screen 8, `Paused::hud_options`): the 3D arrow (`hud_arrow`, applied at the next game load), the
       rear-view mirror (`rear_mirror`), the mini map rotation (`minimap_rotation`; off keeps north up, FUN_002868C8 /
       `HudInput::north_up`) and the icon transparency (`icon_transparency`, kept for the racers' world icons

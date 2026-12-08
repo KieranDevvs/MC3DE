@@ -1261,6 +1261,10 @@ struct Game {
     hud_on: bool,
     /// The player's car config bytes (+0xD3 rear grip, +0xD4 front grip, +0xD5 aero damping; carsim::CarSim::set_grip).
     grip: [i8; 3],
+    /// MenuPause +0x120: set by the in-race tuner's activation (FUN_00352B90), cleared by its exit (FUN_00353218).
+    /// While set the pause (FUN_003460A0) opens on the tuner (screen 0x3A) rather than the pause list (2), unless the
+    /// race is over (front end +0xE9): the tuner's test drive. MenuPause is built per race, so each load clears it.
+    tuning: bool,
     /// Race flag +0x0D (FUN_0037E008): cleared by the in-race tuner, so the pause offers no replay until a restart.
     replay_ready: bool,
     traffic_hits: Vec<(usize, f32)>,
@@ -1569,6 +1573,7 @@ impl Game {
             traffic_sound: traffic_sound::TrafficSound::new(String::new()),
             hud_on: true,
             grip: args.grip.unwrap_or([100; 3]),
+            tuning: false,
             replay_ready: true,
             traffic_hits: Vec::new(),
             chunks: chunks::Chunks::default(),
@@ -6949,8 +6954,14 @@ impl App {
             }
         }
         log::info!("paused: {:?}", paused.menu.items.iter().map(|i| i.label.to_string()).collect::<Vec<_>>());
+        let race_over = self.game.race.as_ref().is_some_and(|(progress, _)| progress.racer.finished.is_some());
         self.pause = Some(paused);
         self.last = Instant::now();
+        // FUN_003460A0: with MenuPause +0x120 set and the race not over the pause opens on the tuner (0x3A). The port
+        // puts it over the pause list, so its back leads there (the PS2's screen stack under it is not traced).
+        if self.game.tuning && !race_over {
+            self.open_ig_tune();
+        }
     }
 
     /// Unpausing: MenuSimple's deactivation hides the list at once (FUN_00380250 → list vt+0xA8(1), state 6) and
@@ -7070,8 +7081,12 @@ impl App {
         self.game.replay_ready = false;
         let t = frontend::IgTune::from_cfg(self.game.grip);
         log::info!("tuner: {t:?}");
+        // FUN_00352B90: MenuPause +0x120 = 1, and PauseMenuList's column 2 (the text) `AlignmentH` (+0x58 +0x34) = 1,
+        // centred, until the test, exit or deactivation (FUN_00352D58 / FUN_00353218 / FUN_00352CA8) put back 0.
+        self.game.tuning = true;
         if let Some(p) = &mut self.pause {
             p.push_race_screen(std::path::Path::new(&tune), lang, "menuigtune.ui", frontend::ig_tune_items(), heading);
+            p.menu.style.align = 1;
             p.tuner = Some(t);
         }
     }
@@ -7222,6 +7237,7 @@ impl App {
             Some(pause::Action::IgTune(5)) => {
                 log::info!("tuner: exit with {:?}", self.game.grip);
                 self.args.grip = Some(self.game.grip);
+                self.game.tuning = false;
                 self.close_pause();
             }
             // FUN_0033B480(0x24): the tuning line's MenuConfirm (race flag +0x0D is set while racing).

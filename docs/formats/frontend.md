@@ -14,7 +14,8 @@ through `_global` variables (docs/formats/flash.md). The `.ui` files (`tune/ui/<
   45,370 keys under 169 distinct names. The most common names are `OffsetY`, `Width`, `AlignmentH`, `ImageScale`
   (list columns, `Column_<n>.*`), `RowHeight`, `TextZoom`, `PosX` / `PosY`, `ScreenX` / `ScreenY`, `VertOffset`,
   the `Secondary*` and `Keyboard*` layout values, `HilightYOffset`, `BlendColor`, and per-city camera points
-  (`atlantaLookat` / `Target`, `sd…`, `detroit…`, `dlc1..3…`).
+  (`atlantaLookat` / `Target`, `sd…`, `detroit…`, `dlc1..3…`; read as `%s Look at` / `%s Target`, see "Front-end
+  city camera").
 - **Key lookup:** most keys are read through the screens' member tables, not by literal name: `ScreenX` and
   `sdLookat` do not occur as strings in the executable. Each screen class reads its own keys; the pause screens'
   keys are traced above.
@@ -83,8 +84,8 @@ there too.
   0x619B06 (so the legal screen shows when the front end is entered again) and requests app states 8 and 0x10. Its
   events (FUN_00363060): start / cross (−0x3FFFF448 / −0x3FFFF434), when vt+0xB8 agrees, set the save game select's
   +0x128 and switch to screen 0x28.
-- The menu tune `menutitlescreen.ui` has per-city `…Lookat` / `…Target` points, but no such key name is in the
-  executable: they are not read on the PS2.
+- The menu tune `menutitlescreen.ui` has per-city `…Lookat` / `…Target` points. The executable builds the names
+  as `%s Look at` / `%s Target` (the tune drops the spaces), see "Front-end city camera".
 
 ## Save game select
 
@@ -1050,9 +1051,14 @@ Restart / Next Race. It sets every value above. `MyMoney` is a new profile's mon
   ingame `menuigtune.ui`. It works on the player's car config (DAT_00619B10 +0x120) bytes +0xD3 (rear grip), +0xD4
   (front grip) and +0xD5 (aero damping), keeping dampening (+0x120), grip (+0x124) and ratio (+0x128):
   - Activation: dampening = 100 − +0xD5; d = +0xD4 − +0xD3 (byte); grip = +0xD3 if d < 0 else +0xD4; ratio = 50 − d.
-    It sets `sliderOn` 1, front end +0x2C +0x120 = 1, the list's +0x58 +0x34 = 1 (the car view, not ported) and
+    It sets `sliderOn` 1, front end +0x2C +0x120 = 1, the list's +0x58 +0x34 = 1 and
     clears race flag +0x0D (FUN_0037E008: no replay until a restart; with the flag clear the Options' tuning line
     opens the screen without the question).
+  - Front end +0x2C +0x120 is MenuPause's "reopen in the tuner" flag: while it is set FUN_003460A0 opens the tuner
+    (screen 0x3A) in place of the pause menu (screen 2) unless the race is over; Exit (FUN_00353218) clears it, Test
+    (FUN_00352D58) keeps it, so a test drive's next pause comes back to the tuner. The list's +0x58 +0x34 is
+    PauseMenuList column 2's AlignmentH (FUN_0058B2E8), 1 (centred) while the tuner is up; Test, Exit and the
+    deactivation (FUN_00352CA8) put it back to 0. Ported: `Game::tuning`, `open_pause`, `open_ig_tune`.
   - `CM_Dampening` (FUN_00352FE0): ±10 in 0..100, +0xD5 = 100 − it. `CM_Grip` (FUN_00353078): ±1 in 90..100, then
     the ratio step with 0. `CM_GripRatio` (FUN_003530B8): ±5 in 10..90; e = 50 − ratio splits the grip (e = 0 both
     sides it; e < 0 rear it, front it + e; e > 0 front it, rear it − e). Each copies the config to the car's
@@ -1249,3 +1255,20 @@ Ported (2026-12-08): the keyboard's sounds (`keyboard::SOUND_*`), MenuSimple's l
 the title / front end runs, else `Hud_MC3`), at the voice level as the HUD sounds are (the group's `Pause` volume and
 the event ramps are not applied). The ported screens play no appear / disappear sounds (above). Open: the
 unported screens' own sounds.
+
+## Front-end city camera
+
+The menus' per-city points are the front end's 3D camera, not the race's:
+
+- MenuSimple's tune (FUN_003810A0) reads `%s Look at` / `%s Target` for each city into +0x98 / +0xC8
+  (MenuCtrlConfig's FUN_00383C38 into +0xA4 / +0xD4). FUN_00380DD0 copies the current city's pair to the front-end
+  movie wrapper DAT_00617980 +0x650 (look-at) / +0x65C (eye), and FUN_003806E8 calls FUN_003230A8 toward them. Both
+  run only in app state 7 (the front end), so they are unused in a race.
+- FUN_003230A8 (with no menu points): eye = viewport 0's camera position (+0x34), look-at = the first hit of a ray
+  from it 100 units back along its axis +0x28 (the world's ray query, vt+0x60, mask 0xF); the old look-at goes to
+  DAT_006C2E28.
+- FUN_00322E80 places viewport 0's camera at +0x65C looking at +0x650 (FUN_002410D8). FUN_00322618 is the
+  per-frame update: with no camera path (+0x680[+0x6B0] null) it places the camera; while +0x49 is set it eases
+  eye and look-at from the old values to the new over DAT_00617990 seconds by (1 − cos(πt)) / 2, hiding the movie
+  (FUN_003206C0) past 0.7; with a path (+0x6AC ≥ 0) it plays the path's keys (FUN_00457BE0) at 0.033 per frame.
+- Not ported: the port's front end draws the Flash backgrounds without the city behind them (U-03).
