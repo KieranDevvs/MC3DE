@@ -2503,8 +2503,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       session's nitro level +0x44 (FUN_004CDB58: no reader through DAT_00619B10 or a session method was found; the
       cops byte, the starter, the traffic level and the autocross slots are ported, race.md "Career set-up fields")
       (the career race's checkpoint preset is ported, opponent-ai.md "In career"; its dynamic scale is
-      GU-95; the career loading screen is ported, frontend.md "Loading screens"), races picked while
-      cruising (`race_picked`), the city menu (1) and garage (7) states (U-03 / C-01); the save is written back at
+      GU-95; the career loading screen is ported, frontend.md "Loading screens"), the cruise's hookman
+      cars, one-shot races and race announcements (the `find_hook` class's offers and headlight pick are ported,
+      race.md "Career cruise"; live), the city menu (1) and garage (7) states (U-03 / C-01); the save is written back at
       the race-end save point with the career's changed flag (pc-save.md, `a_won_career_survives_the_save`); the
       race-end statistics FUN_003DDC70 and the trip meter are ported in every mode, race.md "Race-end statistics"; the
       score object root +0x1C is the race's mediator, whose vt+0x38 by the result goes to `RetryScore`,

@@ -54,6 +54,7 @@ mod prerace;
 mod recovery;
 mod race;
 mod racestats;
+mod cruise;
 mod console;
 mod carsim;
 mod data;
@@ -278,6 +279,9 @@ struct Args {
     autocross_cars: Option<Vec<i32>>,
     /// +0x45: the cops (0 none, 1 one, 2 several; 100 from the session constructor outside career).
     session_cops: u8,
+    /// The career's cruise (session race type 1, FUN_004C0270 sets DAT_00619B14 +0x18 = 1): the race class
+    /// `find_hook` with its race offers (`cruise`).
+    career_cruise: bool,
     /// `--opponents N,M`: the arcade set-up's opponent count +0x40 (N) and the race record's `OpponentCount` (M):
     /// FUN_004CD2B0 clears the session mask's bits N..M, so the `.rac` `Opponent` blocks N..M do not spawn.
     opponents: Option<(i32, i32)>,
@@ -379,6 +383,7 @@ fn parse_args() -> Result<Args> {
         starter: true,
         autocross_cars: None,
         session_cops: 100,
+        career_cruise: false,
         opponents: None,
         race_setup: None,
         career_difficulty: None,
@@ -1235,6 +1240,10 @@ struct Game {
     mediator_tune: difficulty::MediatorTune,
     /// Race +0x0D: the race's result was reported (FUN_003DDBB8: the career's event and the statistics).
     race_reported: bool,
+    /// The career cruise's race offers (`cruise::Cruise`) and, once one is picked, its race clock from state 6
+    /// (race type 1: 6 → 10 → 11, FUN_003ECB40).
+    cruise: Option<cruise::Cruise>,
+    cruise_clock: Option<race::RaceClock>,
     /// The player's trip meter (car +0x2C, `racestats::Trip`): a new player's car starts one (FUN_0050C910).
     trip: racestats::Trip,
     /// The race id (race +0x12B4, `racestats::race_id`; −1 = none), the session's city (DAT_00619B10 +0) and the
@@ -1643,6 +1652,8 @@ impl Game {
             race_over_music: false,
             career_session: false,
             race_reported: false,
+            cruise: None,
+            cruise_clock: None,
             mediator_tune: difficulty::MediatorTune::default(),
             to_menus: false,
             race_left: false,
@@ -1800,6 +1811,12 @@ impl Game {
         // The session's city (the scene's city code) and the race id (race +0x12B4) from the race's `.loc` entry.
         let scene_city = std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|s| s.split('_').next()).and_then(|c| career::CITIES.iter().position(|k| k.eq_ignore_ascii_case(c)));
         game.city_id = scene_city.unwrap_or(0) as u16;
+        // The career cruise's race class (FUN_003E5398, `careercruise`) reads `tune/race/careercruise.race` (vt+0x14,
+        // FUN_003E9A18); its set-up (FUN_003E6D08) clears +0x12C0 (`Cruise::armed`).
+        if args.career_cruise && race.is_none() {
+            let t = mc3_assets::tune::Tune::load(tune_root.join("race").join("careercruise.race")).map(|t| cruise::Tune::load(&t)).unwrap_or_default();
+            game.cruise = Some(cruise::Cruise::new(t));
+        }
         game.race_id = match (&race, &race_path) {
             (Some(r), Some(p)) => race_loc(p).map_or(-1, |(city, list, current)| {
                 let kind = race::RACE_TYPES.iter().position(|t| t.eq_ignore_ascii_case(&r.race_type)).unwrap_or(0);
@@ -3395,6 +3412,14 @@ impl Game {
             if cs.ended {
                 log::info!("cutscene {} ended", cs.name);
                 self.cutscene = None;
+            }
+        }
+        // The career cruise's race state after a pick (state 6, race type 1: on to 10 after 3.1 s, the save point).
+        if let Some(clock) = &mut self.cruise_clock {
+            let state = clock.state;
+            clock.update(dt);
+            if state != 10 && clock.state == 10 {
+                self.save_point = true;
             }
         }
         if let (Some((progress, clock)), Some(world), Some(car)) = (&mut self.race, &self.world, &mut self.car) {
@@ -7465,6 +7490,44 @@ impl App {
         }
     }
 
+    /// The career cruise's update (race vt+0x3C FUN_003E5B48, every unpaused frame): the open races of the session's
+    /// city are offered at their start beacons (`cruise::offers`) and a headlight flash inside one picks it
+    /// (`Cruise::update`). The pick (FUN_003E7EA8 with `Prepare_To_Race`): the player's car in the finish mode
+    /// (FUN_0051A7A8(…, 4)), event 0x21, the racer's +0x5D (won) and +0x00 set (no result is reported: +0x0D is set below), splash 22 `splash_prepare` with the
+    /// text (sound entry 26 `kAudSfx_MsgPrepareToRace`, `no_sfx`), race state 6; then FUN_004C0010 (`race_picked`),
+    /// FUN_003DDC70(0) (type 1: the trip meters' flush only) and race +0x0D. Not ported: the race announcements and
+    /// their activation timers (FUN_003E6628 / FUN_003E6980, `CC_new_race_available`), the one-shot races (+0x1314),
+    /// the hookman cars and their chase (+0x12C8 / +0x12CC, FUN_003E6F90), the markers' beacons and icons.
+    fn cruise_offers(&mut self) {
+        let (Some(cr), Some(c), Some(world), Some(car)) = (&mut self.game.cruise, &self.career, &self.game.world, &mut self.game.car) else { return };
+        if !self.game.career_session || self.game.cruise_clock.is_some() {
+            return;
+        }
+        let city = self.game.city_id as usize;
+        let class = self.game.vehicle_id.and_then(|v| c.t.vehicle_recs.get(v as usize)).map_or(-1, |r| r.class);
+        let starts: Vec<[f32; 3]> = c.t.recs.get(city).map(|l| l.iter().map(|r| r.start).collect()).unwrap_or_default();
+        let offers = cruise::offers(&c.kb.open, city as i8, class, &starts);
+        let at = world.physics.bodies[car.chassis].translation();
+        if cr.shown != Some(offers.len()) {
+            cr.shown = Some(offers.len());
+            let nearest = offers.iter().map(|o| (o.start - at).length()).fold(f32::MAX, f32::min);
+            log::info!("career cruise: {} races offered in city {city} (nearest {nearest:.0} m)", offers.len());
+        }
+        // Car +0x13E: HEADLIGHTS held, written outside the wreck / finish modes (FUN_002F7608).
+        let flashing = self.last_controls.headlights && car.finish_steer.is_none() && car.wreck.is_none();
+        let Some(uid) = cr.update(&offers, at, flashing) else { return };
+        log::info!("career cruise: race {uid:#x} picked ({} offered)", offers.len());
+        let steer = car.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
+        car.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
+        self.game.player_won = true;
+        let text = self.game.strings.get("Prepare_To_Race").to_owned();
+        self.game.splashes.push(hud::SplashEvent { index: 22, at: self.game.clock, text });
+        self.game.cruise_clock = Some(race::RaceClock { state: 6, timer: 0.0, time: 0.0, pre_race: 0.0, countdown: 0.0, race_type: 1, step: 0.0 });
+        self.career_call(|c| c.race_picked(uid));
+        self.game.flush_trips();
+        self.game.race_reported = true;
+    }
+
     /// Race states 10 / 11's updates (FUN_003ECB40), offline: state 10, once the save its enter started is done (race
     /// state +0x14; the port saves at once) and with +0x26 clear, calls the front end's vt+0xD8(1) (not ported) and
     /// goes to 11; state 11 for the session's race types 1 / 3 (`find_hook`, `follow`) runs the career's update and
@@ -7481,7 +7544,10 @@ impl App {
             }
             return;
         }
-        let Some((_, clock)) = &mut self.game.race else { return };
+        let clock = match (&mut self.game.race, &mut self.game.cruise_clock) {
+            (Some((_, c)), _) | (None, Some(c)) => c,
+            _ => return,
+        };
         if clock.state == 10 {
             clock.state = 11;
             clock.timer = 0.0;
@@ -8643,6 +8709,7 @@ impl App {
             if !self.game.race_reported && self.game.race.as_ref().is_some_and(|(_, c)| c.state == 6) {
                 self.race_result(if self.game.player_won { 0 } else { 1 });
             }
+            self.cruise_offers();
             if std::mem::take(&mut self.game.career_save_due) {
                 self.career_save();
             }
@@ -9705,6 +9772,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.traffic = Some(s.f0c);
         self.args.starter = s.starter;
         self.args.session_cops = s.cops;
+        self.args.career_cruise = false;
         self.args.autocross_cars = (s.race_type == 21).then(|| (0..s.racers.clamp(0, 8) as usize).map(|j| s.slots.get(j).and_then(|x| x.as_ref()).map_or(-1, |x| x.car)).collect());
         self.args.opponents = None;
         self.career_car(&scene);
@@ -9731,6 +9799,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.starter = true;
         self.args.autocross_cars = None;
         self.args.session_cops = 100;
+        self.args.career_cruise = true;
         self.args.opponents = None;
         self.career_car(&scene);
         self.args.scene = scene;
@@ -9871,6 +9940,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             self.args.starter = true;
             self.args.autocross_cars = None;
             self.args.session_cops = 100;
+            self.args.career_cruise = false;
             self.args.opponents = a.opponent_option();
             let weather = if scene.contains("_rainy") { 2 } else { 0 };
             self.args.race_setup = self.game.tune_dir.as_deref().and_then(|t| a.race_setup(&self.game, std::path::Path::new(t), weather));

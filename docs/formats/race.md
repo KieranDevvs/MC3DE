@@ -610,6 +610,36 @@ over their own cars too).
 `OneShotMinSecondsPerKilometerCareerComplete` +0x1304, `OneShotRoundUpTime` s32 +0x1308, `OneShotMinTime` +0x130C,
 `OneShotPutAsideDuration` s32 +0x1310 (f32 unless noted).
 
+### Career cruise: the race offers and the pick (class 0x630120, traced 2026-12-08)
+
+The career's cruise entry FUN_004C0270 writes the set-up block DAT_00619B14 with +0x00 = the city and +0x18 = 1, so
+the cruise session builds the `find_hook` class (FUN_003E9E30 → constructor FUN_003E5398, named `careercruise`;
++0x1390 = the knowledge base, the career +0x0C). FUN_003E5620 allocates 16 checkpoints (+0x24 = 16, +0x28); the
+set-up FUN_003E6D08 clears +0x12C0 and FUN_003E6DE0 gives each a height +0x11C of 300 and the radius +0x124 =
+`RaceActivationRadius` (the beacon +0x44 = `BeaconGlowRadius`).
+
+The update vt+0x3C FUN_003E5B48 (every unpaused frame) walks the open races (+0xA58, FUN_004C7CF8, 0x4C bytes) of the
+session's city (record +0x04 = DAT_00619B10 +0): FUN_003E8848 looks the race's hookman (+0x05) up in the race's
+hookman cars (+0x134C, count +0x136C; −1 when the race has none or no car has it). Without one, a side quest of
+another vehicle class (+0x06 ≥ 0 and ≠ the player car's class, DAT_006E0170 + vehicle · 0x1C + 8) is skipped, and
+with no hookman chased (+0x12C8 / +0x12CC = −1) the race takes the next checkpoint (FUN_003E62F0: at the start
+beacon of its `.loc` record, DAT_00619D4C + city · 0x4C → +0x20 + race · 0x30 → +0x14; the marker kind +0x78 = 12,
+13 in Tokyo unless FUN_004C89C8, 10 for side quests, 7 for hookmen, each with its icon DAT_007141xx) and is shown
+(FUN_003E64A8). FUN_003DC418 tests it only while the player's car +0x13E (HEADLIGHTS held, FUN_002F7608) is set:
+FUN_003DC4A0 with the car's position (FUN_0051B808 +0x24), wide 0. The first hit, once +0x12C0 is set, picks the
+race: FUN_003E7EA8(`Prepare_To_Race`) (car mode 4, the finish mode, FUN_0051A7A8; event 0x21; racer +0x5D and +0x00
+= 1; splash 22 `splash_prepare` with the text; race state 6), FUN_004C0010 (the career's race picked: root state 4
+with the race's uid), FUN_003DDC70(0) (type 1: only the trip meters' flush) and race +0x0D. When no marker held a
+flash, +0x12C0 is set (so a flash held at the load picks nothing). The remaining checkpoints are hidden
+(FUN_003E6560). Race state 6 then goes to 10 (the save) and 11 (the career's update and leave → the race).
+
+Ported (`mc3::cruise`, `App::cruise_offers`; live 2026-12-08: a flash in Tokyo picked race 0x6, saved, and the
+career loaded `ordered_easy04_chopsuey_race02`). Not ported: the race announcements and activation timers
+(FUN_003E67B0 / FUN_003E6628 / FUN_003E6980: `CC_new_race_available`, the put-aside races moved to the open list by
+FUN_004C7F50), the one-shot races (+0x1314, FUN_003E60D0), the hookman cars (+0x1318 / +0x1330) and their chase and
+follow picks (FUN_003E6F90 → FUN_003E7950 / FUN_003E7C08 / FUN_003E7D40, `CC_RaceToRaceStart_won` / `_lost`), the
+cop check FUN_003E97A0, the markers' beacons and icons, and event 0x21.
+
 ## `.srac` (3 files, `tune/race/detroit/`)
 
 Each holds only `NumShortcut 0`: the shortcut section of the `.rac` format on its own.
