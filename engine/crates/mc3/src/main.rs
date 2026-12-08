@@ -1431,8 +1431,11 @@ struct Game {
     reflectors: Option<(reflectors::ReflectorField, Scene, Option<ModelId>)>,
     /// The roadside debris (X-19) and its texture (`<c>_shared_particle`, uploaded once per city).
     debris: Option<debris::RoadsideDebris>,
-    /// The variant's placed city lights (`resources/prop/<stem>_props.pck`), for the car paint's reflected lights.
+    /// The variant's placed city lights (`resources/prop/<stem>_props.pck`, `_garage_props` in the garage), for the
+    /// car paint's reflected lights.
     light_grid: Option<lightrig::LightGrid>,
+    /// `--garage`: the garage (DAT_00619B00 = 5), whose prop library is `<stem>_garage_props` (FUN_00391DC0).
+    garage: bool,
     /// The props library's lit props and the parFileIO sizes their glows use (R-15, `propglow`).
     prop_glows: Option<(propglow::PropGlows, propglow::Params)>,
     /// The variant's rig parameters and `mAmbientVehicleModifier` (parFileIO +0x50, the car rig's intensity).
@@ -1709,6 +1712,7 @@ impl Game {
         let save = args.profile.as_deref().and_then(load_profile);
         Game {
             fly: args.camera.unwrap_or_else(|| overview(&city)),
+            garage: args.garage,
             city,
             car_scene: None,
             world: None,
@@ -3397,7 +3401,8 @@ impl Game {
         let Some(assets) = self.tune_dir.as_deref().and_then(|t| std::path::Path::new(t).parent().map(|p| p.to_path_buf())) else { return };
         let c = city.chars().next().unwrap_or('s');
         let stem = format!("{city}_{time}_{weather}");
-        let lit = mc3_assets::overlay::read(assets.join("resources").join("prop").join(format!("{stem}_props.pck")))
+        let library = self.prop_library(&stem);
+        let lit = mc3_assets::overlay::read(assets.join("resources").join("prop").join(&library))
             .ok()
             .and_then(|b| mc3_assets::prop::library(&b).map_err(|e| log::warn!("{stem} props: {e:#}")).ok());
         self.light_grid = lit.as_ref().map(|lib| lightrig::LightGrid::new(lib.props.iter().flat_map(|p| p.lights.iter().copied()).collect()));
@@ -3439,7 +3444,7 @@ impl Game {
                 tweak_radius: par.f32("mAmbientTweakRadius", 1.0),
                 global_light_mod: par.f32("m_globalLightMod", 1.0),
             };
-            let lights = mc3_assets::prop::library_lights(&mc3_assets::overlay::read(assets.join("resources").join("prop").join(format!("{stem}_props.pck")))?)?;
+            let lights = mc3_assets::prop::library_lights(&mc3_assets::overlay::read(assets.join("resources").join("prop").join(&library))?)?;
             d.light_nodes(&lightrig::LightGrid::new(lights), &params);
             let png = assets.parent().context("no out folder")?.join("png").join("city").join(city).join("texture").join(format!("{c}_shared_particle.png"));
             let img = image::open(mc3_assets::overlay::resolve(&png)).with_context(|| format!("reading {}", png.display()))?.to_rgba8();
@@ -3887,9 +3892,20 @@ impl Game {
     }
 
     /// Replaces the prop bodies with the current variant's (`<variant>_props_physics.json`), when driving.
+    /// The variant's prop library pack (FUN_00391DC0): `<stem>_garage_props.pck` in the garage, else `<stem>_props.pck`.
+    fn prop_library(&self, stem: &str) -> String {
+        if self.garage { format!("{stem}_garage_props.pck") } else { format!("{stem}_props.pck") }
+    }
+
     fn load_props(&mut self) {
         if let (Some(old), Some(world)) = (self.props.take(), &mut self.world) {
             old.remove(world);
+        }
+        // The street library is not loaded in the garage (FUN_00391DC0); the garage library's bodies are not
+        // exported (C-01), so the garage has no prop bodies.
+        if self.garage {
+            log::info!("garage: no street prop bodies");
+            return;
         }
         let (Some(world), Some((c, t, w))) = (&mut self.world, &self.variant) else { return };
         let path = self.scene_dir.join(format!("{c}_{t}_{w}_props_physics.json"));

@@ -2712,8 +2712,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       and the overview camera are ported, `--garage`, shot-checked in sd and atlanta, customisation.md "Car and
       camera". The `.mcgarage` views and the camera moves FUN_00326228 / FUN_00332B58 are ported, `garage::Views` /
       `GarageCamera`, `--garage-view`. The `_garage_props` library replaces the street props in the garage
-      (FUN_00391DC0; exported per variant, `--garage`) and the race HUD is off there. Open: the garage screens over
-      it (they pick the views), the garage library's lights, and the garage exit FUN_00332220)
+      (FUN_00391DC0; exported per variant, `--garage`) and the race HUD is off there. Its lights and glows come from the garage library
+      there, and the street props have no bodies in the garage. Open: the garage screens over it (they pick the
+      views), the garage library's prop bodies, and the garage exit FUN_00332220)
       (from S-03: leaving the garage is a save point, FUN_00332578: the current slot's config copied, the options
       marked changed, then the save with MenuSaveMessage; from A-06 / A-08: the garage music list and mix event are
       ported, `GameAudio::music_garage` / `garage_sounds`)
