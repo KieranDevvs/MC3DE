@@ -1028,6 +1028,10 @@ struct Game {
     /// Whether the save has changes to write (FUN_001B1670: the options' changed byte +0x12924 = DAT_006F2CBC, set
     /// by every options setter through FUN_004BBFE8, or the career's +0x20).
     save_changed: bool,
+    /// The save manager's name is `startsaving` (+0x293E0, FUN_0034FF00): autosave was switched on in the game
+    /// options for a session without a save, which shows `autosave_on` until a save is made or the session goes on
+    /// without one.
+    start_saving: bool,
     /// Race state 10 was entered this frame (its enter FUN_003EE418 is the race's save point).
     save_point: bool,
     frenzy: Option<frenzy::Frenzy>,
@@ -1241,6 +1245,12 @@ impl Game {
 
     /// A save of the profile (FUN_001B0068's `SaveCareerData`): the engine writes the loaded save with the
     /// statistics table and clears the changed flag.
+    /// The save manager has a name (+0x293E0 non-empty): a loaded or made save, or `startsaving`; the game options
+    /// then show `autosave_on`.
+    fn autosave_on(&self) -> bool {
+        self.save.is_some() || self.start_saving
+    }
+
     fn store_save(&mut self, why: &str) {
         let Some(s) = &mut self.save else { return };
         s.set_stats(&self.stats);
@@ -1259,7 +1269,13 @@ impl Game {
     /// +0x293E0, set when a save is loaded or made) the profile is saved (FUN_001B0068(…, 1, 0, 0, 0, 0)); the
     /// front end's +0x21A records whether it was (the save message, not ported).
     fn race_save_point(&mut self) {
-        if !self.local_controls.is_empty() || !self.save_changed || self.save.is_none() {
+        if !self.local_controls.is_empty() || !self.save_changed || !self.autosave_on() {
+            return;
+        }
+        if self.save.is_none() {
+            // `startsaving` names no card directory: the write fails (-0x10) and the save message is
+            // `IO_JustActivatedSaving_Error` (FUN_00332780 / FUN_00577D20 test FUN_001AFF18).
+            log::info!("race end: {}", self.strings.get("IO_JustActivatedSaving_Error"));
             return;
         }
         self.store_save("race end");
@@ -1339,6 +1355,7 @@ impl Game {
             },
             play_time: 0.0,
             save_changed: false,
+            start_saving: false,
             save_point: false,
             frenzy: None,
             last_man: None,
@@ -5277,7 +5294,7 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
                 menu = Paused::camera_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
             }
             if args.game_options {
-                menu = Paused::game_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
+                menu = Paused::game_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings, game.autosave_on());
             }
             if args.manual_save {
                 let listed = save::Save::dir().map(|d| save::Save::list(&d)).unwrap_or_default();
@@ -6941,8 +6958,8 @@ impl Paused {
 
     /// MenuGameOptions (screen 0x41, vtable 0x629418) in the front end: its lines (FUN_0034FF80) from the settings on
     /// `bg_options` with `MenuOptionScreen` 1 and the heading `CM_GameOptions` (the activation FUN_0034FBA8).
-    fn game_options(tune: &std::path::Path, lang: &'static str, strings: &strings::Strings, s: &settings::Settings) -> Paused {
-        let items = frontend::game_option_items(strings, s.steering_sensitivity.clamp(-10, 10), s.subtitles(), s.vibration, false);
+    fn game_options(tune: &std::path::Path, lang: &'static str, strings: &strings::Strings, s: &settings::Settings, autosave: bool) -> Paused {
+        let items = frontend::game_option_items(strings, s.steering_sensitivity.clamp(-10, 10), s.subtitles(), s.vibration, autosave);
         let mut p = Paused::front_end_screen(tune, lang, "menugameoptions.ui", "bg_options", items, frontend::GAME_OPTION_SCREEN, Some(strings.get("CM_GameOptions")));
         if let Some(player) = &mut p.player {
             player.set_global("Showcredits", flash::Value::Int(0));
@@ -7800,13 +7817,17 @@ impl App {
                     }
                     Some(pause::Action::GameOption(2)) => s.movie_subtitles = Some(!s.subtitles()),
                     Some(pause::Action::GameOption(3)) => s.vibration = !s.vibration,
-                    Some(pause::Action::GameOption(4)) => log::info!("game options: autosave is not ported yet (S-03)"),
+                    // FUN_0034FF00: without a save name the save manager's becomes `startsaving` (FUN_001AFF48).
+                    Some(pause::Action::GameOption(4)) if !self.game.autosave_on() => {
+                        log::info!("game options: autosave on (startsaving)");
+                        self.game.start_saving = true;
+                    }
                     _ => {}
                 }
                 a.menu.items = match a.menu.action() {
                     Some(pause::Action::HudOption(_)) => frontend::hud_items(s.hud_arrow_index(), s.rear_mirror, s.minimap_rotation, s.icon_transparency),
                     Some(pause::Action::CameraOption(_)) => frontend::camera_items(s.default_camera, s.cinematic_camera, s.hill_camera, s.camera_shake),
-                    Some(pause::Action::GameOption(_)) => frontend::game_option_items(&self.game.strings, s.steering_sensitivity, s.subtitles(), s.vibration, false),
+                    Some(pause::Action::GameOption(_)) => frontend::game_option_items(&self.game.strings, s.steering_sensitivity, s.subtitles(), s.vibration, self.game.autosave_on()),
                     _ => frontend::audio_items(s.game_volumes, s.sound_mode_index()),
                 };
             }
@@ -7870,7 +7891,7 @@ impl App {
                     log::info!("options: game options");
                     let lang = self.args.settings.lang();
                     if let (Some(tune), Some(t)) = (self.game.tune_dir.clone(), &mut self.title) {
-                        t.options_link = Some(Paused::game_options(std::path::Path::new(&tune), lang, &self.game.strings, &self.args.settings));
+                        t.options_link = Some(Paused::game_options(std::path::Path::new(&tune), lang, &self.game.strings, &self.args.settings, self.game.autosave_on()));
                     }
                 }
                 Some(pause::Action::Screen(0x32)) => self.open_cheat_codes(),
@@ -8415,6 +8436,7 @@ impl App {
         }
         log::info!("save list: {name} written ({})", path.display());
         self.game.save = Some(s);
+        self.game.start_saving = false;
         self.game.save_changed = false;
         self.close_save_list();
         self.open_main_menu();
@@ -8509,6 +8531,7 @@ impl App {
                 let Some(l) = t.listed.get(i) else { return };
                 log::info!("save game select: {} ({})", l.save.profile, l.path.display());
                 self.game.save = Some(l.save.clone());
+                self.game.start_saving = false;
                 self.game.stats = l.save.stats();
                 self.game.save_changed = false;
                 self.open_main_menu();
@@ -8516,6 +8539,7 @@ impl App {
             Some(pause::Action::ContinueNoSave) => {
                 log::info!("save game select: continue without saving");
                 self.game.save = None;
+                self.game.start_saving = false;
                 if t.save_mode {
                     self.close_save_list();
                 }
@@ -8599,6 +8623,7 @@ impl App {
         log::info!("name keyboard: new save {name} ({})", path.display());
         t.kb = None;
         self.game.save = Some(s);
+        self.game.start_saving = false;
         // A new save starts a new career (FUN_004BF768): its statistics table is cleared.
         self.game.stats = stats::Stats::new();
         self.game.save_changed = false;

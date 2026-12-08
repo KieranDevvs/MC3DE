@@ -39,6 +39,11 @@ points), and the race editor's `file01`. A new save is made by the save game sel
 The PS2's save manager (DAT_006144F0) keeps the loaded or made save's card name at +0x293E0 (FUN_001AFF48: the save
 select's load FUN_005771D0 and FUN_001B1588; `startsaving` there, FUN_001AFF18, means a new save is due): with a name
 set, the game saves by itself (the game options' `autosave_off` line starts it for a session without one). The
+save game select's `IO_ContinueNoSave` clears the name (FUN_0037E230). `startsaving` names no card directory, so a
+save point's write then fails (-0x10 / -0x0F) and the garage's and the card's error boxes (FUN_00332780,
+FUN_00577D20) show `IO_JustActivatedSaving_Error` (return to the main menu and save the profile) instead of the
+card errors. Ported (2026-12-08, `Game::start_saving` / `autosave_on`): the line, the name's states and the race's
+save point, which logs that message without a save (the save message is not shown). The
 saves (FUN_001B0068, the request `SaveCareerData` 0x65) come from:
 
 - Race state 10's enter FUN_003EE418 (race.md "Race clock": after state 6's 3.1 s for race types 0..2, after the

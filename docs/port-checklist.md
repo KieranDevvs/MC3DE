@@ -2588,6 +2588,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       (from G-12: `rimbuk` / `kubmir` step the profile's money +0xAC0, `Cheat::Money`)
 - [ ] S-02 Optional import of a PS2 memory-card save (`.ps2`/`.max`/`.psu`) into the PC format
 - [ ] S-03 Autosave and multiple slots
+      (partial 2026-12-08: multiple slots are the save game select's profiles (S-01); the race's save point writes
+      the loaded save; the game options' `autosave_off` line sets the save manager's name to `startsaving`
+      (FUN_0034FF00), shown as `autosave_on`, and a save point without a save logs `IO_JustActivatedSaving_Error`
+      (pc-save.md "Save points"); open: the garage exit's save point and the save messages)
 - [ ] S-04 Options: audio, controls, display, difficulty, units (mph/kmh), language
       (partial 2026-12-08: the options screen MenuGeneral (screen 7) is ported from the main menu (U-03); its
       `CM_AudioOptions` link opens MenuAudio (screen 9, `Paused::audio_options`): the SFX / Music / Voice / Player
@@ -2601,7 +2605,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_002FF480, which are not ported); the in-race `CM_Hud_On` / `_Off` line is not. `CM_GameOptions` opens
       MenuGameOptions (screen 0x41, `Paused::game_options`): the steering sensitivity (`steering_sensitivity`, live),
       the movie subtitles (`movie_subtitles`, for the cutscenes, K-03), the vibration (`vibration`); its
-      `CM_ManualSave` opens the save list (S-01) and the autosave (S-03) line is shown but does nothing yet.
+      `CM_ManualSave` opens the save list (S-01) and the autosave line switches autosave on (S-03).
       `CM_Camera_Options` opens MenuCamera (screen 0x3C, `Paused::camera_options`): the default camera
       (`default_camera`, reset 2: the player now starts on chase2, as the game's camera slot DAT_006F2CD8 gives it;
       the golden references were refreshed), the cinematic camera (`cinematic_camera`: the look-back's random yaw

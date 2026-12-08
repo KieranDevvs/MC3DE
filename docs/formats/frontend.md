@@ -754,7 +754,8 @@ vt+0xE4 FUN_0034FF80.
 
 Ported (`frontend::game_option_items`, `step_sensitivity`, `Paused::game_options`, 2026-12-08): the sensitivity (the
 input's g changes at once), subtitles and vibration lines over the settings, saved on triangle; the manual save opens
-the save list ("Save game select"); the autosave line is shown and logs that it is not ported (S-03). `mc3 <scene> --main-menu --options
+the save list ("Save game select"); the autosave line's side step switches autosave on for a session without a save
+(`startsaving`, pc-save.md "Save points") and the line then reads `autosave_on`. `mc3 <scene> --main-menu --options
 --game-options --shot x.png`.
 
 ## HUD options (MenuHud)
