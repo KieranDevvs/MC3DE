@@ -2492,9 +2492,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `continue_plays_the_start_movies_then_the_first_race` and a live run to CareerStart's race. The results: race
       state 6's enter FUN_003EE308 reports the player's won flag (+0x5D: 0 won, else 1) through FUN_003DDBB8 (once,
       race +0x0D; the career marked changed), the career pause list is the career's (`Context::career`), and its
-      Restart (FUN_00358088) reports 3, updates, leaves and reloads the race (live). Open: the race-over flow after
-      the result (race states 10 / 11: the save, then FUN_004BFB88 + FUN_004C00D0 for the cruise types 1 / 3; the
-      confirm's FUN_00357F08 event 3), the score object (root +0x1C), `teardown` after
+      Restart (FUN_00358088) reports 3, updates, leaves and reloads the race (live). Race states 10 / 11 after the
+      save are ported (11 updates and leaves the career for `find_hook` / `follow`), and the career's Go to Menus
+      (event 5, state 10 with +0x26, then FUN_003DDBB8(5) and MenuCareer; live). Open: state 9's enter (the outro
+      FUN_003DF7B0 and the front end's screen 4 when FUN_0035E4C0 holds, race state +0x32), which `follow` passes
+      through on its way to 10 (state 8 always goes on to 9: race state +0x30 has no non-zero writer); the
+      confirm's FUN_00357F08 event 3, the score object (root +0x1C), `teardown` after
       races (the pause's Look For Other Races, event 4, and Go to Garage, event 6, are ported), the
       session's cops / starter / nitro / autocross
       fields (the career race's checkpoint preset is ported, opponent-ai.md "In career"; its dynamic scale is

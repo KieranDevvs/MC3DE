@@ -970,8 +970,33 @@ FUN_0033B580's questions for these choices: 0x14 `StartCruise_Warn` before race 
 Ported (`App::race_result`, `career_leave_race`): the state-6 report with the player's won flag
 (`Game::player_won`, set at the finish from the won test) in every mode, the career Restart, and the pause's Look
 For Other Races (event 4) and Go to Garage (event 6) behind their questions. Live: Look For Other Races in
-CareerStart's race gives the race again (the task asks for it). The score object, the race-over states 10 / 11, the
-Change Vehicle return and the non-career branches are open (G-04).
+CareerStart's race gives the race again (the task asks for it). The score object, the Change Vehicle return and the
+non-career branches are open (G-04).
+
+### Race-over states 8..11 (FUN_003ECB40, traced 2026-12-08)
+
+State 8 goes to 9 unless race state +0x30 is set (only ever cleared: the constructor 0x3ED278 and 0x3ECA70). State 9
+enter FUN_003EE668: FUN_003DD9B8; offline with fewer than 2 players FUN_003DD5F0, race vt+0xE0 and the outro
+FUN_003DF7B0; then, when the front end has +0x44 and FUN_0035E4C0 holds (no screen FUN_00338FF0, front end +0x21E
+clear, not the replay, race state +0x32 set, FUN_0035E488 clear, offline), FUN_003456B0 (front-end screen 4), else
+state 10 (11 online). State 10 enter FUN_003EE418 is the save point (pc-save.md); its update (+0x0C / +0x08 += dt,
+FUN_003ED608) waits while the save runs (+0x14, polled with FUN_001AE720, whose result sets the front end's
++0x21A message), then with +0x26 clear calls the front end's vt+0xD8(1) and goes to 11; with +0x26 set it reports
+FUN_003DDBB8(race, 5) offline (online: the network session's vt+0x1C(1 or 2)) and switches the pause manager to 8,
+then 0x16 (the front end). State 11 enter FUN_003EE760: input off, car mode 4, the `Race Over` / `Replay Over`
+message outside the session types 1 / 3. Its update for the session types 1 / 3 (`find_hook`, `follow`): with +0x26
+clear the career's update and leave (FUN_004BFB88, FUN_004C00D0(…, 0)) once (+0x38), with it set the pause manager's
+8 and 0x16; other types only count the clock.
+
+Race state +0x26 is cleared by state 4's enter and set by Go to Menus in career (FUN_0033BF48, offline): it sends the
+career event 5 and leaves (FUN_004C00D0(…, 1)), clears session +0x18 and resets the session's race name
+(FUN_004BE760 to the city list's first), sets +0x26 and race state 10, and DAT_00617984 = 2, so the front end enters
+at MenuCareer (screen 0x1C; the career or Tokyo heading by DAT_00617AEC). Online, or with DAT_00617AD0, the other
+branches set 10 / +0x26 with DAT_00617984 = 4.
+
+Ported (`App::race_over_states`, `go_to_menus`, `career_menus`): 10 → 11, state 11's career update and leave, and
+the career's Go to Menus (live: CareerStart's race → save, result 5, MenuCareer). State 9's enter (the outro and
+screen 4) is open (G-04); the front end's vt+0xD8 and the save message are not ported.
 
 ### Race-end statistics (FUN_003DDC70, traced 2026-12-08)
 

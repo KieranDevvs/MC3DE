@@ -1053,7 +1053,8 @@ Restart / Next Race. It sets every value above. `MyMoney` is a new profile's mon
   (DAT_00619DB8 +4) is below 6 and the session's race type (DAT_00619B10 +0x18) is neither 1 nor 3; otherwise it is
   `PM_AreYouSureExitToMenus`. The set-up records share one layout: FUN_001A6050 compares DAT_00619B10's first
   words with DAT_00619B14's, and in the arcade set-up DAT_00619B18 +0x18 is the race type (FUN_0033E850: 0 roam).
-  Yes (FUN_0033BAF0 case 0x16 → FUN_0033BF48(0)) runs the pause hooks. Then, with no network session and outside
+  Yes (FUN_0033BAF0 case 0x16 → FUN_0033BF48(0)) runs the pause hooks. In career it leaves through race state 10
+  (race.md "Race-over states 8..11") and the front end enters at MenuCareer. Then, with no network session and outside
   career, it sets DAT_00619B00 ≠ 4 into DAT_00617984 and requests app state 0x16. Every race the front end starts
   loads through app state 6 (FUN_001A6050), which sets DAT_00619B00 = 4, so the front end enters at 0, the main
   menu (FUN_00344CD8). Ported (`frontend::menus_prompt`, `App::go_to_menus`; `mc3 <scene> --race <r> --pause

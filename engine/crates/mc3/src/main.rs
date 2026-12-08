@@ -1218,6 +1218,10 @@ struct Game {
     race_over_music: bool,
     /// A career session (DAT_00619B00 = 2): the race or cruise the career root asked for.
     career_session: bool,
+    /// Race state +0x26: Go to Menus in career left the race through state 10 (the save, then the front end).
+    to_menus: bool,
+    /// Race state +0x38: state 11 ran the career's update and leave (here also: the menus exit ran).
+    race_left: bool,
     /// Race +0x0D: the race's result was reported (FUN_003DDBB8: the career's event and the statistics).
     race_reported: bool,
     /// The player's trip meter (car +0x2C, `racestats::Trip`): a new player's car starts one (FUN_0050C910).
@@ -1628,6 +1632,8 @@ impl Game {
             race_over_music: false,
             career_session: false,
             race_reported: false,
+            to_menus: false,
+            race_left: false,
             trip: racestats::Trip::default(),
             race_id: -1,
             city_id: 0,
@@ -7383,10 +7389,85 @@ impl App {
     /// front end starts loads through app state 6 (FUN_001A6050), which sets DAT_00619B00 = 4, so the front end
     /// enters at 0 (FUN_00344CD8): the main menu, screen 0x14. Here the race is left frozen behind the front end
     /// (the engine keeps one loaded scene; the next race reloads it) and the audio starts afresh.
+    ///
+    /// In career (offline) it first sends the career event 5 and leaves (FUN_004C00D0(…, 1)), clears the session's
+    /// +0x18 and names its race list's first race (FUN_004BE760; the port's next load sets its own race), sets race
+    /// state +0x26 and the race state 10 (the race-end save, `race_save_point`) with DAT_00617984 = 2: state 10's
+    /// update then (`career_menus`) reports 5 through FUN_003DDBB8 and enters the front end at MenuCareer.
     fn go_to_menus(&mut self) {
         log::info!("pause: go to menus");
         self.pause = None;
         self.pause_closing = None;
+        if self.game.career_session && self.career.is_some() {
+            self.career_call(|c| {
+                c.event(5, None);
+                c.leave();
+            });
+            self.game.to_menus = true;
+            if let Some((_, clock)) = &mut self.game.race {
+                clock.state = 10;
+                clock.timer = 0.0;
+            }
+            self.game.save_point = true;
+            return;
+        }
+        self.front_end();
+    }
+
+    /// Race state 10's update with +0x26 set, offline, once the save is done (FUN_003ECB40 case 10): FUN_003DDBB8(race,
+    /// 5), then the pause manager's states 8 and 0x16: the front end, entered at DAT_00617984 = 2, MenuCareer (screen
+    /// 0x1C) for the career or Tokyo as it was entered (DAT_00617AEC).
+    fn career_menus(&mut self) {
+        if self.game.race.is_some() {
+            self.race_result(5);
+        }
+        self.front_end();
+        match CareerMenu::open(&self.args, &self.game, self.career_tokyo) {
+            Ok(c) => {
+                if let Some(t) = &mut self.title {
+                    t.career = Some(c);
+                }
+            }
+            Err(e) => log::warn!("career menu: {e:#}"),
+        }
+    }
+
+    /// Race states 10 / 11's updates (FUN_003ECB40), offline: state 10, once the save its enter started is done (race
+    /// state +0x14; the port saves at once) and with +0x26 clear, calls the front end's vt+0xD8(1) (not ported) and
+    /// goes to 11; state 11 for the session's race types 1 / 3 (`find_hook`, `follow`) runs the career's update and
+    /// leave (FUN_004BFB88, FUN_004C00D0(…, 0)) once (+0x38), here followed by the state the career asked for.
+    fn race_over_states(&mut self) {
+        if self.game.save_point {
+            return;
+        }
+        if self.game.to_menus {
+            // +0x26 set: state 10 reports 5 and enters the front end (`career_menus`); state 11 would only switch
+            // to the front end again.
+            if !std::mem::replace(&mut self.game.race_left, true) {
+                self.career_menus();
+            }
+            return;
+        }
+        let Some((_, clock)) = &mut self.game.race else { return };
+        if clock.state == 10 {
+            clock.state = 11;
+            clock.timer = 0.0;
+        }
+        if clock.state == 11 && matches!(clock.race_type, 1 | 3) && !self.game.race_left {
+            self.game.race_left = true;
+            if self.game.career_session && self.career.is_some() {
+                log::info!("race over: the career's update and leave");
+                self.career_call(|c| {
+                    c.update();
+                    c.leave();
+                });
+                self.career_next();
+            }
+        }
+    }
+
+    /// App state 0x16: the front end over the frozen race, the audio started afresh, at the main menu.
+    fn front_end(&mut self) {
         self.input.set_motors([0, 0]);
         if self.sound.is_some() {
             self.sound = Some(game_audio(&self.args, false));
@@ -8295,6 +8376,8 @@ struct App {
     /// The career root DAT_00619E00 (G-04), kept across the reloads its races and cruises make.
     career: Option<career_root::Career>,
     /// A movie the career root asked for is queued or playing (its end goes to `Career::movie_done`).
+    /// DAT_00617AEC: the career was entered from MenuCareer's Tokyo branch (the menu's heading and city on return).
+    career_tokyo: bool,
     career_movie: bool,
     /// The next load is the career's (`Game::career_session`).
     career_session: bool,
@@ -8513,12 +8596,13 @@ impl App {
             // Race state 6's enter FUN_003EE308 (every local player done): with the pause manager outside the replay
             // (state 3), FUN_003DD8A8, then the result to the career (FUN_003DDBB8: 0 when the player's racer +0x5D
             // won is set, else 1).
-            if !self.game.race_reported && self.game.race.as_ref().is_some_and(|(_, c)| 6 <= c.state as i32) {
+            if !self.game.race_reported && self.game.race.as_ref().is_some_and(|(_, c)| c.state == 6) {
                 self.race_result(if self.game.player_won { 0 } else { 1 });
             }
             if std::mem::take(&mut self.game.career_save_due) {
                 self.career_save();
             }
+            self.race_over_states();
             self.game.rumble.enabled = self.args.settings.vibration;
             self.input.set_motors(self.game.rumble.motors());
         } else {
@@ -9373,6 +9457,7 @@ impl App {
                 Some(pause::Action::CareerContinue) => {
                     let city = if c.ctx.tokyo { 3 } else { c.ctx.city as i32 };
                     log::info!("career menu: continue in city {city}");
+                    self.career_tokyo = c.ctx.tokyo;
                     self.career_continue(city);
                 }
                 Some(pause::Action::EnterNickname) => self.open_nickname(),
@@ -11695,7 +11780,7 @@ fn main() -> Result<()> {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("audio"));
         controlmap::PadMap::load(&root.join("tune").join("controller").join("pc_controls_mouse.map")).map_err(|e| log::warn!("mouse map: {e:#}")).ok()
     }).flatten();
-    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, career: None, career_movie: false, career_session: false, loading: Some(loading), args };
+    let mut app = App { input: input::Input::new(keymap, pad_map, mouse_map, args.settings.manual_transmission, (args.settings.steering_sensitivity.clamp(-10, 10) as f32 * 0.1).clamp(-1.0, 1.0)), game, gfx: None, keys: HashSet::new(), looking: false, last: Instant::now(), title_timer: 0.0, overlay: false, fps: 0.0, console: Default::default(), sound, last_controls: Controls::default(), movie_queue: args.movies.iter().cloned().collect(), title: None, movie: None, movie_prev_pad: 0, fe_music: false, quit: false, wheel: 0.0, script_start: Instant::now(), movie_keys: movie::SkipInput::default(), pause: None, pause_closing: None, pause_font: None, typed: Vec::new(), menu_prev_pad: 0, menu_prev_mouse: 0, menu_cursor_at: None, race_ctrl: None, career: None, career_movie: false, career_session: false, career_tokyo: false, loading: Some(loading), args };
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }
