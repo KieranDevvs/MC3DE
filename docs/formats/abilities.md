@@ -215,7 +215,22 @@ flag, detonate, paint and tag races.
     DAT_0061B1E0 (+0x28 of them, 1 offline) and then the AI racers whose record +9 is set: no `NonCompetitorAI`, not a
     cop), so offline the first competitor racer; the two FUN_001C6A08 calls are empty. No pickup draws it (the key
     clears bit 3);
-    Pulse FUN_002F5DF8 a force sphere (FUN_002BF9F0) and an explosion (FUN_001C2430(0.4, 4)), moved each frame;
+    Pulse (vtable 0x627C00: vt+0x14 FUN_002F5DF8, vt+0x18 FUN_002F5FC8 empty, vt+0x28 FUN_002F5ED0; constructor
+    0x2F5D68: +0xCC 150000, +0xD0 0, +0xD4 40, +0xD8 50, +0xDC 80, +0xE0 −0.1, `ShootRange` 50, not shootable) starts
+    a blast at the car's position raised by +0xE0 (FUN_002BF9F0, kept in holder +0x20) and an explosion
+    (FUN_001C2430(0.4, 4, 0, the car's matrix, 8, −1, car), +0xE4); each frame both follow the car. The blast
+    (FUN_002BF9F0(strength S, m, r0, r1, rate)): a free slot of the 12-slot pool DAT_006160A8 (instance type 11,
+    vtable 0x627418, FUN_002BF510; +0x9C busy) is added to the physics world (DAT_00619EEC +0x18 vt+0x88, list mask
+    0xF), with a sphere bound at +0x50 (vtable 0x633750, type 0xE, FUN_0049F7A8): radius +0x38 = r0 (40), +0x5C = S,
+    +0x60 = r1 (50), +0x64 = rate (80 m/s), +0x68 = m when positive (else 1), +0x6C growing, +0x74 the time left
+    (r1 − r0) / rate = 0.125 s, +0x78 the strength's per-frame factor 1, +0x8C mode 0. The pool update FUN_002BF8F0
+    (once a frame) → FUN_0049F990: the time runs down, S ·= +0x78, and at < 0 (or S = 0) the blast leaves the world
+    (FUN_004E9718); while growing the radius += rate · dt up to r1. Against another bound the sphere records force
+    contacts (FUN_004A1E78, the force at contact +0x48): for a sphere of radius R at distance d from the centre
+    (FUN_004A00A8), and for each end of a capsule within r + R (FUN_004A0368), F = S·π·R² / max(d², R², m²) along the
+    line between the centres (mode 1: S·π·(R² − (d² − R² − r²)² / 4d²) outside, S·π·R²(1 − R²/d²) inside). How the
+    solver applies a contact's force (+0x48) and which test a car's bound takes are not traced, so Pulse is not
+    ported;
     Decoy nothing. Bouncy's fields: owner +0x50 is the car tune (FUN_002DFE50), +0x54 / +0x58 its WheelFront /
     WheelRear data, +0x5C SuspensionDampCoef, read only when the springs are rebuilt (FUN_00267D60's damper
     c = 2·D·√(k·p)). The Disruptor's player flag +0x80 is read by the player draw FUN_00511DC0.. (0x511E84): set, it
