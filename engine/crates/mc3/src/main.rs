@@ -4440,7 +4440,11 @@ impl Game {
                         let steer = c.sim.as_ref().map_or(0.0, |s| s.inputs.steer);
                         c.finish_steer = Some(if steer < 0.0 { -1.0 } else { 1.0 });
                     }
-                    // FUN_003F8E98: the car becomes a ghost (FUN_002F3860, groups 0x800, +0x139 = 0); one racer fewer in.
+                    // FUN_003F8E98: the holder reset FUN_002DADE8 (car +0x44 set: every racer's) empties the held
+                    // powerup, then the car becomes a ghost (FUN_002F3860, groups 0x800, +0x139 = 0); one racer fewer in.
+                    if let Some(h) = self.held.get_mut(id.map_or(0, |k| k + 1)) {
+                        *h = pickups::NONE;
+                    }
                     props::set_groups(world, chassis, vehicle::ghost_groups());
                     match id {
                         None => car.ghost = true,
@@ -4849,13 +4853,21 @@ impl Game {
         // loop over list +4 → owner +0x1C vt+0x10 FUN_002C35F8 → damage vt+0x10 FUN_002D4E40; GU-79); the local
         // players' too (M-01).
         if let Some(world) = &mut self.world {
-            for o in self.opponents.iter_mut().filter(|o| o.local.is_some()) {
-                o.car.update_wreck(world, real_dt);
+            // The recovery's owner +0x44 → FUN_002DADE8 empties the powerup holder (+0x3C = 0x10).
+            for (i, o) in self.opponents.iter_mut().enumerate().filter(|(_, o)| o.local.is_some()) {
+                if o.car.update_wreck(world, real_dt) {
+                    if let Some(h) = self.held.get_mut(i + 1) {
+                        *h = pickups::NONE;
+                    }
+                }
             }
         }
         if let (Some(world), Some(car)) = (&mut self.world, &mut self.car)
             && car.update_wreck(world, real_dt)
         {
+            if let Some(h) = self.held.first_mut() {
+                *h = pickups::NONE;
+            }
             // For the player (+0x5E clear): the look-back warper (player +0x284) re-initialised (FUN_0051C150) and the
             // ability component (+0xEC) reset (FUN_00510200).
             if let Some((w, _)) = &mut self.lookback_warp {

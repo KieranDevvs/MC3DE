@@ -2572,8 +2572,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `mc3_assets::race::PowerUp`; the pickup runtime is ported (`mc3::pickups`: the type mask, the grid, the race
       start's draw, the per-car pickup with its trigger test, the respawn timer, `+1 Nitro` charges and the holder's
       type; `--powerups on|off`, MenuCustom's toggle; live: the player takes pickup 112 of atl_tag_easy_long_map01,
-      type 7); open: the drawn pickups, the checkpoint-built records (FUN_005527A0), `ResetOnLap`, the holder's
-      notice, the wreck recovery's holder clear (FUN_002DADE8), the 13 powerup effects (and their restart on the
+      type 7; the holder is emptied by FUN_002DADE8 at the wreck recovery and a Last Man Out elimination;
+      `ResetOnLap` (+4) has no reader); open: the drawn pickups, the checkpoint-built records (FUN_005527A0), the
+      holder's notice, the 13 powerup effects (and their restart on the
       finishing grid, from GU-98), the AI's use)
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the
       finish, unit-tested only so far, GU-67)

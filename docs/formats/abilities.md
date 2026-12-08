@@ -119,8 +119,12 @@ flag, detonate, paint and tag races.
   (FUN_003EB558 / FUN_003F3308 → FUN_00550F58 → FUN_005527A0: per checkpoint (0x140 bytes) up to 5 records 6 m
   apart across it, each kept where a downward probe finds ground; radius 3.5 / 4, `SpawnInterval` 2, every type but
   3, 8, 12..14; +5 on the last checkpoint's). Not ported (G-10), nor the drawn pickup (vt+0x28 FUN_00552258, model
-  FUN_00553A20 at 1.3 × `Height` probed once for ground), `ResetOnLap`, FUN_002DBE58 (the holder's notice) or the
-  held types' effects.
+  FUN_00553A20 at 1.3 × `Height` probed once for ground), FUN_002DBE58 (the holder's notice) or the held types'
+  effects. `ResetOnLap` (+4) is written (the reader, the defaults, FUN_005527A0) and never read: the manager's
+  functions do not test it and the one outside user of the records, the flag set-up FUN_003E0EF0 (through
+  FUN_00551170), reads +0 and +7. The holder (vehicle +0x44) is emptied (FUN_002DADE8: +0x3C = 0x10, its timers and
+  effect fields cleared) by the wreck recovery's flag-2 end (FUN_002C35F8) and a Last Man Out elimination
+  (FUN_003F8E98); the port empties `Game::held` at both.
 
 Behaviour (gauge fill, strikes, time warp, powerup effects) is X-10.
 
