@@ -519,6 +519,34 @@ the tune registry removes (tune.md), so they match the file's keys: `Text Scale`
 (1, 0.788, 0.359, 1). User races are saved to and loaded from the memory card (`SaveRaceEditorData` /
 `LoadRaceEditorData`, X-21 / X-22).
 
+## User races (the race editor's records, `file01`)
+
+75 records of 0xDC bytes at 0x6BEC8E (after the 6-byte `file01` header: u16 5, u16 0xDC, u16 1; savegame.md), 15 per
+city page (record = page · 15 + slot, FUN_0031A978), and the editor's working copy at 0x6C2D08 (the 76th record, not
+saved). The editor edits the working copy; saving a slot copies all 0xDC bytes into it (FUN_0031A978) and writes the
+file; picking a race copies the slot back (FUN_003D3A68).
+
+| Offset | Size | Field |
+|---|---|---|
+| +0x00 | 18 | the name (C string) |
+| +0x12 | u8 | the city (DAT_00619B10's city: 0 SD, 1 ATL, 2 DET, 3 TOK) → setup [0] |
+| +0x13 | u8 | time of day 0..2 (FUN_0034F668 cycles mod 3; labels FUN_0034B980) → setup [1] |
+| +0x14 | u8 | weather 0..2 (FUN_0034F6C8 mod 3; 2 shows `RO_Snow` in Detroit, else `RO_Rain`; labels FUN_0034B900) → setup [2]; values above 2 are reset to 1 / 0 by the menu (FUN_0034F728) |
+| +0x15 | u8 | race type: 7 (ordered, or circuit with laps), 4 (unordered) or 0x14; FUN_0034F578 cycles 7 → 4 → 0x14, and 0x14 forces one lap; any other value becomes 7 → setup [6], race +0x10 (0 with fewer than two checkpoints) |
+| +0x16 | u8 | traffic 0..3 (FUN_0034F608 mod 4; labels FUN_0034BA50) → setup [3] (+0x0C, the traffic density choice) |
+| +0x17 | u8 | pedestrians (default 3, not edited by the editor menu) → setup [4] (+0x10, the pedestrian density choice) |
+| +0x18 | u8 | the checkpoint count (a checkpoint is added only while it is below 0x1F) |
+| +0x1A | 32 × 6 | checkpoints: u16 road edge (DAT_0061B170 +0x3C + 0x14 · edge), u8 position along the edge (/ 255, FUN_00501EB8), u8 a (the half-width: marker radius a + a/3, or a + 5 from 15), u8 c (the marker height), u8 unused |
+| +0xDA | u8 | laps (FUN_0034F478 steps through 1, 2, 3, 4, 5, 10, 15, 20, 30, 50, 75, 99, table 0x654A54) → race +0x664 `NumOfLaps` unless DAT_00619D84 overrides; 0 becomes 1 |
+
+The marker labels in the editor (FUN_00318B58) are `S` on the first checkpoint (`S-F` with more than one lap), `F` on
+the last of a one-lap race (not type 0x14), and the index (`%d`) otherwise. New checkpoints take a = 25, c = 150
+(FUN_003167B0); removing the last sets its edge to 10000, position 0x80. The defaults (FUN_00315D00): records
+0..59 are named `<city> <n>` (`SD `, `ATL `, `DET `, `TOK ` with n = 0..14, `%s%d`) with the city 0..3 by group of
+15, records 60..74 `N <n>` (n = 1..15) with city 0; every record has time 1, weather 0, type 7, traffic 2,
+pedestrians 3, no checkpoints and one lap. The working copy is named `0o0o0o0o0`. Clearing all (FUN_0031AEB8) zeroes
+each record except one lap. Ported as `userraces::UserRaces`.
+
 ## Checkpoint looks: `tune/checkpoint/*.mccp` (14 files, `mcCP`, fields FUN_003CDC28)
 
 `m_topHeight` +0x10, `m_cpScaleX` +0x14, `m_cpScaleY` +0x18, `m_lightGlowColor` vec4 +0x20, `m_smoke1Color` vec4

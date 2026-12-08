@@ -435,6 +435,18 @@ HANDBRAKE 64, WEIGHT_XFER 32, NITRO 128, LOOKBACK 16 and has no REDUNDANT_GAS. T
 of `DAT_006BB57C` is ~(data[2] << 8 | data[3]) of the libpad report (movies.md: start 0x800, cross 0x40, …),
 which fits these maps (GAS cross, BRAKE square, HANDBRAKE R1, HORN R3, IN_ZONE L3).
 
+### 4.5 The saved maps (options +p · 0x140)
+
+The profile (options structure 0x6E0398, savegame.md) begins with one 0x140-byte map per player, the same
+`{int DVC, KEY}` × 40 layout. FUN_0050AEC0(p) copies the profile's map to the live map 0x6F40D8 + p · 0x140 (eight
+words at a time). It runs when the first binding is constructed (FUN_0050AF78, guarded by DAT_0061B1B0), when a
+controller is reset (FUN_0050CB68, for its player's map), from FUN_0050AE5C (which also sets 0x6F2CD8 + 12p +4 / +8)
+and from the controls menu (FUN_00381B48, FUN_00381D00, FUN_00381FC8). FUN_0050AE88(p) stores the other way through
+FUN_004BBBE8(options, p, live): FUN_004BA2F8 compares the 40 pairs, and only when one differs is the live map copied
+into the profile and the options marked changed (FUN_004BBFE8(options, 1): +0x12924 = 1, so the profile is saved). The
+controls menu calls it (FUN_00381FC8). The `.maps` loader (FUN_004BA378 → FUN_004BA020) fills separate 0x14C-byte list
+entries (+0 the map; +0x140..+0x14B the entry's other fields, not traced), not the live table.
+
 ## 5. Summary: which actions feed which car value
 
 | Car / arcade value | Actions |
@@ -530,8 +542,9 @@ drift/Spin180/burnout yaw; +0x74 == 0 for brake-drift) fits a handbrake at +0x78
 4. Initial values of C+0x44 (drive state) and C+0x64 (ffmode) in the constructor FUN_0050C9E0 (not decompiled).
 5. ~~XOR mask byte [3]~~: zeroed with the rest of the 40×4 action array by the binding constructor FUN_0050AF78
    (allocates 160 bytes at 0x50AFC0); no other writer in the controller code, so it is 0.
-6. Whether the map table base passed to FUN_004BA020 is `0x6F40D8 + p*0x140`, and which code picks a map from the
-   `.maps` list for player p.
+6. ~~Whether the map table base is `0x6F40D8 + p*0x140`~~: it is the live map (§4.5: the profile's copy is loaded
+   there); FUN_004BA020 fills the `.maps` list entries instead. Which code copies a list entry to the live map for
+   player p was not traced.
 7. The bit layout of the pad button word DAT_006BB57C (physical button per KEY bit), and of the stick bytes
    0x6BB544..547 (RX, RY, LX, LY order inferred).
 8. The meaning of car+0x7C on the car side (written from STEER_AXIS_UP_DN).
