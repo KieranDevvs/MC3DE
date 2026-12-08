@@ -352,7 +352,7 @@ impl RaceTypeOptions {
         let start = Item { label: "StartRace".into(), action: Action::StartRace, value: false };
         let lmo = self.last_man_out;
         self.last_man_out = false;
-        if is_battle(race_type) || race_type == 20 || race_type == 18 {
+        if takes_battle_items(race_type) {
             return Vec::new();
         }
         if race_type == 21 {
@@ -394,6 +394,142 @@ impl RaceTypeOptions {
             }
             _ => {}
         }
+    }
+}
+
+/// FUN_0034C6D0: the battle types, paint (20) and frenzy (18) take FUN_0034D4D8's items ([`BattleOptions`]).
+pub fn takes_battle_items(race_type: i32) -> bool {
+    is_battle(race_type) || race_type == 20 || race_type == 18
+}
+
+/// DAT_00617B28 / B40 / B50 / B68: the limit choices (set-up +0x2C) of tag (13), paint (20), frenzy (18) and the
+/// other types.
+pub fn limit_choices(race_type: i32) -> &'static [i32] {
+    match race_type {
+        13 => &[0, 75, 150, 250, 500, 1000],
+        20 => &[0, 60, 80, 100],
+        18 => &[0, 100, 250, 500, 750, 1000],
+        _ => &[0, 1, 3, 5, 10],
+    }
+}
+
+/// DAT_00617B80: the time limit choices in minutes (set-up +0x30).
+pub const TIME_CHOICES: [i32; 8] = [0, 5, 10, 15, 20, 30, 45, 60];
+
+/// The battle set-up MenuCustomRaceType's FUN_0034D4D8 edits: team mode (+0x24: 0 none, 1 cooperative, 2 balanced,
+/// 3 unbalanced), capture-the-flag mode (+0x28: classic / split / basewar), the flag option (+0x34: handicap for
+/// tag, heavy flag otherwise), the limit (+0x2C) and the time limit (+0x30).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BattleOptions {
+    pub teams: i32,
+    pub ctf_mode: i32,
+    pub flag: bool,
+    pub limit: i32,
+    pub time: i32,
+}
+
+impl BattleOptions {
+    /// FUN_0033EB28 (MenuArcade's cross FUN_0033E298, and FUN_0034C6D0 for the other types): +0x34 = 1, +0x30 = 10,
+    /// +0x24 = +0x28 = 0; tag: +0x2C = 500, +0x34 = 0; paint: +0x34 = 0, +0x24 = 2, +0x2C = 60; frenzy: +0x2C = 100;
+    /// autocross / track keep +0x2C (0 here); others 3. (Its +0x1C power-up writes are MenuCustom's.)
+    pub fn defaults(race_type: i32) -> BattleOptions {
+        let mut b = BattleOptions { teams: 0, ctf_mode: 0, flag: true, limit: 3, time: 10 };
+        match race_type {
+            13 => (b.limit, b.flag) = (500, false),
+            20 => (b.flag, b.teams, b.limit) = (false, 2, 60),
+            18 => b.limit = 100,
+            21 | 22 => b.limit = 0,
+            _ => {}
+        }
+        b
+    }
+
+    /// FUN_0034D4D8 offline (heading `Race Type`): capture the flag (10, or 15 with flag transfer off) gets its mode
+    /// (FUN_0034D428) and `FLAGTRANSFER_ON` (10) / `_OFF` (15); battle and paint the teams (FUN_0034D3B8); battle the
+    /// flag option (FUN_0034D340); battle, paint and frenzy the limit (`RO_Point_Limit` for tag / frenzy,
+    /// `RO_Paint_Percentage` for paint, else `RO_Capture_Limit`; `GP_None` for 0); battle and paint but tag the
+    /// time limit (`%d RO_Minutes` in `RO_Time_Limit`, `GP_None` for 0).
+    pub fn items(&self, race_type: i32) -> Vec<Item> {
+        let item = |label: String, action| Item { label: label.into(), action, value: true };
+        let value = |v: i32| if v == 0 { "GP_None".to_string() } else { v.to_string() };
+        let mut v = Vec::new();
+        if race_type == 10 || race_type == 15 {
+            let mode = ["RO_Classic_CTF", "RO_Team_Mode_split", "RO_Team_Mode_basewar"][self.ctf_mode.clamp(0, 2) as usize];
+            v.push(item(mode.into(), Action::BattleCtfMode));
+            v.push(item(if race_type == 10 { "FLAGTRANSFER_ON" } else { "FLAGTRANSFER_OFF" }.into(), Action::BattleFlagTransfer));
+        }
+        let battle = is_battle(race_type);
+        if battle || race_type == 20 {
+            let teams = ["RO_Team_Mode_None", "RO_Team_Mode_Cooperative", "RO_Team_Mode_Balanced", "RO_Team_Mode_Unbalanced"][self.teams.clamp(0, 3) as usize];
+            v.push(item(teams.into(), Action::BattleTeams));
+        }
+        if battle {
+            let flag = match (race_type, self.flag) {
+                (13, false) => "RO_ITHandicap_Off",
+                (13, true) => "RO_ITHandicap_On",
+                (_, false) => "RO_HeavyFlag_Off",
+                (_, true) => "RO_HeavyFlag_On",
+            };
+            v.push(item(flag.into(), Action::BattleFlag));
+        }
+        if battle || race_type == 20 || race_type == 18 {
+            let key = match race_type {
+                13 | 18 => "RO_Point_Limit",
+                20 => "RO_Paint_Percentage",
+                _ => "RO_Capture_Limit",
+            };
+            v.push(item(format!("{key}%{}", value(self.limit)), Action::BattleLimit));
+        }
+        if (battle || race_type == 20) && race_type != 13 {
+            let t = if self.time == 0 { value(0) } else { format!("{}~RO_Minutes", self.time) };
+            v.push(item(format!("RO_Time_Limit%{t}"), Action::BattleTime));
+        }
+        v
+    }
+
+    /// Left / right. Mode (FUN_0034E2F0) wraps over 3 and, leaving classic with no teams, steps the teams up.
+    /// Flag transfer (FUN_0034D480) swaps type 10 and 15 (returned). Teams offline (FUN_0034E170) step over 0..=3
+    /// skipping unbalanced, none for paint or a non-classic mode, and cooperative with one racer or no opponents.
+    /// The flag option (FUN_0034E398) toggles. The limit (FUN_0034DFA0) and time (FUN_0034E0C0) step through their
+    /// tables from the first entry not below (limit) or equal to (time) the current value, wrapping.
+    pub fn change(&mut self, action: Action, dir: i32, race_type: i32, racers: i32, opponents: i32) -> i32 {
+        match action {
+            Action::BattleCtfMode => {
+                let m = (self.ctf_mode + dir).rem_euclid(3);
+                // The step runs before the mode is stored, so with the old (classic) mode.
+                if m != 0 && self.teams == 0 {
+                    self.step_teams(1, race_type, racers, opponents);
+                }
+                self.ctf_mode = m;
+            }
+            Action::BattleFlagTransfer => return if race_type == 10 { 15 } else { 10 },
+            Action::BattleTeams => self.step_teams(dir, race_type, racers, opponents),
+            Action::BattleFlag => self.flag = !self.flag,
+            Action::BattleLimit => {
+                let t = limit_choices(race_type);
+                let i = t.iter().position(|&v| v >= self.limit).unwrap_or(t.len()) as i32;
+                self.limit = t[(i + dir).rem_euclid(t.len() as i32) as usize];
+            }
+            Action::BattleTime => {
+                let i = TIME_CHOICES.iter().position(|&v| v == self.time).unwrap_or(8) as i32;
+                self.time = TIME_CHOICES[(i + dir).rem_euclid(8) as usize];
+            }
+            _ => {}
+        }
+        race_type
+    }
+
+    fn step_teams(&mut self, dir: i32, race_type: i32, racers: i32, opponents: i32) {
+        let no_none = race_type == 20 || self.ctf_mode != 0;
+        let allowed = |m: i32| m != 3 && !(no_none && m == 0) && !(m == 1 && (racers == 1 || opponents == 0));
+        let mut m = self.teams;
+        for _ in 0..4 {
+            m = (m + dir).rem_euclid(4);
+            if allowed(m) {
+                break;
+            }
+        }
+        self.teams = m;
     }
 }
 
@@ -446,6 +582,36 @@ mod tests {
 
     fn labels(c: &MainMenuContext) -> Vec<String> {
         main_menu_items(c).iter().map(|i| i.label.to_string()).collect()
+    }
+
+    #[test]
+    fn battle_items() {
+        let labels = |b: &BattleOptions, t| b.items(t).iter().map(|i| i.label.to_string()).collect::<Vec<_>>();
+        let mut b = BattleOptions::defaults(10);
+        assert_eq!(labels(&b, 10), ["RO_Classic_CTF", "FLAGTRANSFER_ON", "RO_Team_Mode_None", "RO_HeavyFlag_On", "RO_Capture_Limit%3", "RO_Time_Limit%10~RO_Minutes"]);
+        assert_eq!(b.change(Action::BattleFlagTransfer, 1, 10, 1, 7), 15);
+        // Leaving classic with no teams moves them on: one racer skips cooperative, unbalanced is never offered.
+        b.change(Action::BattleCtfMode, 1, 10, 1, 7);
+        assert_eq!((b.ctf_mode, b.teams), (1, 2));
+        b.change(Action::BattleTeams, 1, 10, 1, 7);
+        assert_eq!(b.teams, 2);
+        b.change(Action::BattleLimit, -1, 10, 1, 7);
+        assert_eq!(b.limit, 1);
+        b.limit = 4;
+        b.change(Action::BattleLimit, 1, 10, 1, 7);
+        assert_eq!(b.limit, 10);
+        b.change(Action::BattleTime, -1, 10, 1, 7);
+        assert_eq!(b.time, 5);
+        let t = BattleOptions::defaults(13);
+        assert_eq!(labels(&t, 13), ["RO_Team_Mode_None", "RO_ITHandicap_Off", "RO_Point_Limit%500"]);
+        let p = BattleOptions::defaults(20);
+        assert_eq!(labels(&p, 20), ["RO_Team_Mode_Balanced", "RO_Paint_Percentage%60", "RO_Time_Limit%10~RO_Minutes"]);
+        assert_eq!(labels(&BattleOptions::defaults(18), 18), ["RO_Point_Limit%100"]);
+        let mut n = BattleOptions::defaults(12);
+        n.change(Action::BattleTeams, 1, 12, 2, 3);
+        assert_eq!(n.teams, 1);
+        n.time = 0;
+        assert_eq!(labels(&n, 12)[3], "RO_Time_Limit%GP_None");
     }
 
     #[test]

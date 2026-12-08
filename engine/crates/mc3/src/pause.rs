@@ -61,6 +61,12 @@ pub enum Action {
     StartRace,
     RaceLaps,
     LastManOut,
+    BattleCtfMode,
+    BattleFlagTransfer,
+    BattleTeams,
+    BattleFlag,
+    BattleLimit,
+    BattleTime,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

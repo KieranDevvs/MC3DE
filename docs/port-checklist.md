@@ -2466,8 +2466,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       `frontend::ArcadeSetup`: city / race type / race over the `.loc` lists; MenuCustom (0x1A) ported,
       `frontend::CustomOptions`, its time / weather applied, cross loads the race; open: applying its traffic /
       pedestrian / opponent options; MenuCustomRaceType (0x1B) ported for regular races, `frontend::RaceTypeOptions`,
-      its lap override applied; open: its battle items (FUN_0034D4D8) and Last Man Out, the car select, the help
-      box, MenuCareer)
+      its lap override applied, and its battle options (`frontend::BattleOptions`); open: Last Man Out and the
+      battle options in the race, the car select, the help box, MenuCareer)
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
 - [x] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
       player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21;

@@ -5153,6 +5153,10 @@ struct Arcade {
     custom: Option<frontend::CustomOptions>,
     /// MenuCustomRaceType (screen 0x1B) after MenuCustom's cross: laps and Last Man Out.
     race_type: Option<frontend::RaceTypeOptions>,
+    /// The battle set-up (FUN_0033EB28's defaults at MenuArcade's cross, edited on MenuCustomRaceType).
+    battle: frontend::BattleOptions,
+    /// MenuCustomRaceType's byte +0x124: flag transfer off (capture the flag as type 15), kept across visits.
+    flag_transfer_off: bool,
 }
 
 /// The cities' `.loc` lists (game order: sd, atlanta, detroit, tokyo) with each race's (type, laps), and the
@@ -5215,7 +5219,7 @@ impl Arcade {
         setup.validate(&world);
         let title = game.strings.get("CM_Arcade").to_string();
         let screen = Paused::front_end_screen(&tune, args.settings.lang(), "menuarcade.ui", "bg_arcade", Vec::new(), 1, Some(&title));
-        let mut a = Arcade { screen, setup, world, custom: None, race_type: None };
+        let mut a = Arcade { screen, setup, world, custom: None, race_type: None, battle: frontend::BattleOptions::defaults(0), flag_transfer_off: false };
         a.rebuild();
         Ok(a)
     }
@@ -5225,6 +5229,7 @@ impl Arcade {
         let s = &self.setup;
         let (name, laps) = self.world.lists[s.city].get(s.race).map_or((String::new(), 1), |r| (r.name.clone(), r.laps));
         let items = match (&self.custom, &mut self.race_type) {
+            (Some(_), Some(_)) if frontend::takes_battle_items(s.race_type) => self.battle.items(s.race_type),
             (Some(o), Some(t)) => t.items(s.race_type, laps, o.opponents),
             (Some(o), None) => o.items(s.race_type, s.city, None),
             _ => s.items(career::CITIES[s.city], &name, laps),
@@ -5244,7 +5249,14 @@ impl Arcade {
             // FUN_0033DF48 offline: 1 .. min(2, the connected pads); one local player here (M-01).
             pause::Action::ArcadePlayers => self.setup.players = 1,
             a => {
-                if let Some(t) = &mut self.race_type {
+                if let (Some(_), true) = (&self.race_type, frontend::takes_battle_items(self.setup.race_type)) {
+                    let opponents = self.custom.map_or(0, |o| o.opponents);
+                    let t = self.battle.change(a, dir, self.setup.race_type, self.setup.players, opponents);
+                    if t != self.setup.race_type {
+                        self.flag_transfer_off = t == 15;
+                        self.setup.race_type = t;
+                    }
+                } else if let Some(t) = &mut self.race_type {
                     t.change(a, dir, self.setup.race_type);
                 } else if let Some(o) = &mut self.custom {
                     o.change(a, dir);
@@ -5259,14 +5271,23 @@ impl Arcade {
     fn open_custom(&mut self) {
         let opponents = self.world.lists[self.setup.city].get(self.setup.race).map_or(0, |r| r.opponents);
         self.custom = Some(frontend::CustomOptions::new(frontend::max_opponents(self.setup.race_type, opponents, self.setup.players)));
+        self.battle = frontend::BattleOptions::defaults(self.setup.race_type);
         self.screen.menu.selected = 0;
         self.rebuild();
     }
 
     /// MenuCustom's cross (FUN_0034B118's next screen 0x1B): MenuCustomRaceType, its activation (FUN_0034C2D0)
     /// clearing Last Man Out and the lap choice.
+    /// Type 10 becomes 15 with flag transfer off; two or more racers with no opponents get teams none (frenzy) or
+    /// balanced.
     fn open_race_type(&mut self) {
         self.race_type = Some(frontend::RaceTypeOptions::default());
+        if self.flag_transfer_off && self.setup.race_type == 10 {
+            self.setup.race_type = 15;
+        }
+        if self.setup.players >= 2 && self.custom.is_some_and(|o| o.opponents == 0) {
+            self.battle.teams = if self.setup.race_type == 18 { 0 } else { 2 };
+        }
         self.screen.menu.selected = 0;
         self.rebuild();
     }
@@ -5599,8 +5620,10 @@ fn pause_text(font: &font::Font, menu: &pause::PauseMenu, strings: &strings::Str
     let mut sprites = Vec::new();
     // A `a|b` label is two strings joined by a space (`%s %s`, as FUN_0034BC10's opponent car); a `key%v` part is
     // the string with `v` in its `%s` (as FUN_0034CD68's `RO_Lap_Limit`).
+    // `v` may be `a~b` parts, each a number or a string id, joined by a space (`%d %s`, as RO_Time_Limit's minutes).
+    let value = |v: &str| v.split('~').map(|p| if p.parse::<i32>().is_ok() { p.to_string() } else { strings.get(p).to_string() }).collect::<Vec<_>>().join(" ");
     let part = |k: &str| match k.split_once('%') {
-        Some((k, v)) => strings.get(k).replacen("%s", v, 1),
+        Some((k, v)) => strings.get(k).replacen("%s", &value(v), 1),
         None => strings.get(k).to_string(),
     };
     for r in menu.rows(|id| id.split('|').map(part).collect::<Vec<_>>().join(" "), |t, z| font.line_width(t, z)) {

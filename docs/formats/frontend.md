@@ -210,8 +210,8 @@ items FUN_0034C6D0.
 - Activation: set-up +0x46 (Last Man Out) = 0; unless the screen before was 0x26 (FUN_0033C6F0) the lap choice
   (screen byte +0x120) = 0 and +0x121 = its laps. A type 10 set-up with screen +0x124 set becomes 15. FUN_0034DEA0
   steps set-up +0x38 (mod 19) to a value FUN_00346218 accepts, both ways.
-- Items: battle types (FUN_004BDFD8: 10..15), 20 (0x14) and 18 (frenzy) go to FUN_0034D4D8 (not ported: kill /
-  time / point limits, power-ups, set-up +0x24 / +0x28 / +0x2C / +0x34); the rest run FUN_0033EB28 (per-type
+- Items: battle types (FUN_004BDFD8: 10..15), 20 (0x14, paint) and 18 (frenzy) go to FUN_0034D4D8 (below); the
+  rest run FUN_0033EB28 (also run by MenuArcade's cross FUN_0033E298; per-type
   set-up defaults: +0x34 = 1, +0x30 = 10, +0x24 = +0x28 = 0; tag 13: +0x1C = 1, +0x2C = 500, +0x34 = 0; 20: +0x34 = 0,
   +0x1C = 1, +0x24 = 2, +0x2C = 60; 18: +0x1C = 0, +0x2C = 100; 21 / 22: +0x1C = 0; others +0x2C = 3) then
   FUN_0034CD68. Offline, heading `Race Type`:
@@ -227,9 +227,28 @@ items FUN_0034C6D0.
   choice's laps (0 keeps `NumOfLaps`, race.md "Laps"), the rest of the set-up copied, FUN_004B6BD8(session, set-up)
   and the pause manager's state 6: the race loads.
 
-Ported (`frontend::RaceTypeOptions`, 2026-12-08): the regular items and steps; cross on MenuCustom opens it, triangle
-goes back, cross loads the race with the lap override (`--laps`, applied to race +0x664). Open: the battle items
-(FUN_0034D4D8), Last Man Out's effect on the race, the set-up defaults of FUN_0033EB28 and +0x38.
+- Battle items (FUN_0034D4D8, offline; the online FUN_0034CAB8 first adds its own), all value items:
+  - capture the flag (10, or 15 = flag transfer off): the mode +0x28 (FUN_0034D428: `RO_Classic_CTF`,
+    `RO_Team_Mode_split`, `RO_Team_Mode_basewar`; FUN_0034E2F0 wraps it over 3 and, leaving classic while +0x24 is 0,
+    first steps the teams +1 with the old mode) and `FLAGTRANSFER_ON` (type 10) / `_OFF` (15) (FUN_0034D480 swaps
+    the type and keeps the choice in screen byte +0x124, which the activation re-applies);
+  - battle and paint (FUN_004BE048): the teams +0x24 (FUN_0034D3B8: `RO_Team_Mode_None` / `_Cooperative` /
+    `_Balanced` / `_Unbalanced`). FUN_0034E170 offline (DAT_00619D5C +0x10 < 0) steps mod 4 skipping 3, skipping
+    0 for paint or a non-classic mode, and 1 with one racer (+0x4C) or no opponents (+0x40); online only 1 is
+    skipped. The activation sets +0x24 to 0 (frenzy) or 2 when there are 2+ racers and no opponents;
+  - battle: the flag option +0x34 (FUN_0034D340: `RO_ITHandicap_On` / `_Off` for tag 13, `RO_NeutralMode_*` for
+    20 (unreachable here), else `RO_HeavyFlag_*`; FUN_0034E398 toggles);
+  - battle, paint, frenzy: the limit +0x2C in `RO_Point_Limit` (tag, frenzy), `RO_Paint_Percentage` (paint) or
+    `RO_Capture_Limit`, `%d` or `GP_None` for 0. FUN_0034DFA0 finds the first table entry not below the value and
+    wraps: tag DAT_00617B28 (0, 75, 150, 250, 500, 1000), paint B40 (0, 60, 80, 100), frenzy B50 (0, 100, 250,
+    500, 750, 1000), others B68 (0, 1, 3, 5, 10);
+  - battle and paint but tag: the time limit +0x30 in `RO_Time_Limit` (`%d %s` with `RO_Minutes`, or `GP_None`).
+    FUN_0034E0C0 wraps over DAT_00617B80 (0, 5, 10, 15, 20, 30, 45, 60) from the equal entry.
+
+Ported (`frontend::RaceTypeOptions`, `frontend::BattleOptions`, 2026-12-08): the regular and battle items and steps
+(FUN_0033EB28's defaults at MenuArcade's cross); cross on MenuCustom opens it, triangle goes back, cross loads the
+race with the lap override (`--laps`, applied to race +0x664). Open: what Last Man Out and the battle options do in
+the race (the battle race classes are not ported), the type 10 / 15 swap's effect on the loaded race, +0x38.
 
 ## Loading screens
 
