@@ -1574,6 +1574,7 @@ impl Car {
                 if sim.surfaces.index_of(name).is_some_and(|i| 1.0 <= sim.surfaces.list[i].depth) {
                     log::info!("fluid: the car entered {name}");
                     self.in_fluid = true;
+                    self.rumble |= 1 << crate::rumble::FLUID;
                     return;
                 }
             }
@@ -1581,11 +1582,6 @@ impl Car {
     }
 
     pub fn collide(&mut self, world: &World, v_car: Vec3) {
-        // The `ontheroad` cheat (DAT_0061624D): the contact callback FUN_002D2CC8 returns before the damage response
-        // FUN_002D41E8 and the zone pass (outside network play).
-        if self.no_damage {
-            return;
-        }
         let (Some(health), Some(zones)) = (self.health.as_mut(), self.zones.as_mut()) else { return };
         let bodies = &world.physics.bodies;
         let Some(body) = bodies.get(self.chassis) else { return };
@@ -1626,7 +1622,15 @@ impl Car {
                         let s_car = world.point_velocity_before(self.chassis, world_p).length_squared();
                         let s_other = other_handle.map_or(0.0, |h| world.point_velocity_before(h, world_p).length_squared());
                         scratch = (s_car - s_other).abs() / 10000.0;
+                        // The scrape branch's pad call (the vt+0x24 call at 0x2D3C94, offline and for a local car, without a force
+                        // feedback wheel): effect 2.
+                        self.rumble |= 1 << crate::rumble::SCRAPE;
                     }
+                }
+                // The `ontheroad` cheat (DAT_0061624D): the contact callback FUN_002D2CC8 returns after the scrape
+                // and before the damage response FUN_002D41E8 and the zone pass (outside network play).
+                if self.no_damage {
+                    continue;
                 }
                 let before = health.fraction();
                 let lean = self.arcade.as_ref().map_or(0, |a| a.lean_state);

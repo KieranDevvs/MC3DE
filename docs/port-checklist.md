@@ -2197,17 +2197,19 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
         never bind them, so settings `manual_transmission` stands in, default automatic.
       - The keyboard map's E / Q press edges call FUN_00267128 / FUN_002671A8 after the car write, and are kept
         while automatic (controls.md 2.4).
-- [ ] I-04 Rebinding UI, dead zones, sensitivity, force feedback/rumble (partial: dead zones and sensitivity follow the
+- [x] I-04 Rebinding UI, dead zones, sensitivity, force feedback/rumble (partial: dead zones and sensitivity follow the
       traced controller code: analog bindings dz 0.1 (FUN_0050B2A0), pedals dz 0.4, steering dz min(0.2, 0.2 − 0.15 g)
       and |s|^(2 − g) with the `steering_sensitivity` setting g, stick Y dz 0.4 (vehicle.rs, controls.md); the pad
       scheme is a setting. Pad vibration (2026-12-07, controls.md 6.1, `rumble.rs`): the game's vibration object and
       its eleven effect sequences are traced and ported (car triggers: skids, bump stop / suspension, surfaces, engine
       below idle, fluid; events: damage impacts, wreck, nitro and slipstream turbo), output to the first gilrs gamepad
       with force feedback (small motor on the weak motor, large on the strong), setting `vibration` (the game's
-      `CM_Feedback`, on by default). Open: rebinding UI (needs R-24 menus); the contact callback's impact / scrape
-      effects 1 / 2 (FUN_002D2CC8's thresholds, the impact shake path), Roar's push (7) and the death surface (3)
-      are not wired because those code paths are not ported; the FF wheel path (FUN_0045D8B0 / FUN_0045AB80, wheels
-      through gilrs have no wheel force model); GU-71)
+      `CM_Feedback`, on by default). Closed 2026-12-08: the rebinding UIs are the game's controller screen (S-04,
+      front end and pause) and the port's Keyboard Config (U-09); every event effect is wired: the impact 1, the
+      contact scrape 2 (FUN_002D2CC8's scrape branch, the call at 0x2D3C94, before the `ontheroad` return), the
+      nitro / slipstream 3, the fluid entry 3 (FUN_001BB508), the wreck and Roar's push 7. Conservative choice: the
+      force-feedback wheel path (FUN_0045D8B0 / FUN_0045AB80 / FUN_0045A9D8, taken instead of the pad effects when
+      the player's controller is a Logitech wheel) is not ported, as gilrs gives wheels no force model; GU-71)
 - [x] I-05 Two local players' input (split-screen) (2026-12-07: with `--players N` player k + 1 drives from gamepad k
       (gilrs order; player 1 keeps the keyboard and mouse too) through the same PS2 pad map, `Input::pad_controls`.
       Decision: the pad-to-player assignment follows the PS2's port order; the press-edge actions (shifts, camera,

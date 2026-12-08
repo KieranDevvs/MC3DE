@@ -64,7 +64,11 @@ pub const EFFECTS: [Effect; 11] = [
 
 /// Event effects (see the module notes).
 pub const IMPACT: usize = 1;
+pub const SCRAPE: usize = 2;
 pub const BOOST: usize = 3;
+/// FUN_001BB508's fluid entry (the death surface) plays the same effect 3 (its vt+0x24 call at the end, offline and
+/// for a local car without a force-feedback wheel).
+pub const FLUID: usize = 3;
 pub const WRECK: usize = 7;
 
 /// Re-evaluation period: the car class constructor sets 1/30 s (0x3D088889) through FUN_00560808.
