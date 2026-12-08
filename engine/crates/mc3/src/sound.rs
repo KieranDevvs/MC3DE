@@ -20,21 +20,37 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 
-/// The game's audio options at their defaults (options reset FUN_004BC790, audio.md "Audio options"). A sound's
-/// volume getter FUN_00208678 multiplies by option[category] for its mixer group's category (< 4): 0 SFX, 1 Voice,
-/// 2 Music, 3 Player Vehicle. FUN_00205EE0 gives "Player Car" and "Player Car Impact" category 3, "Speech" 1,
-/// "Music" 2 and every other group 0.
-const OPTION_SFX: f32 = 0.8;
-const OPTION_MUSIC: f32 = 1.0;
-const OPTION_PLAYER_VEHICLE: f32 = 0.6;
+/// The game's audio options (options 0x6E0398 +0x2D4.., the `game_volumes` setting; defaults from the reset
+/// FUN_004BC790, audio.md "Audio options"), read when sounds are set up. A sound's volume getter FUN_00208678
+/// multiplies by option[category] for its mixer group's category (< 4): 0 SFX, 1 Voice, 2 Music, 3 Player Vehicle.
+/// FUN_00205EE0 gives "Player Car" and "Player Car Impact" category 3, "Speech" 1, "Music" 2 and every other group 0.
+fn option_sfx() -> f32 {
+    crate::settings::game_volume(0)
+}
+
+fn option_voice() -> f32 {
+    crate::settings::game_volume(1)
+}
+
+fn option_music() -> f32 {
+    crate::settings::game_volume(2)
+}
+
+fn option_player_vehicle() -> f32 {
+    crate::settings::game_volume(3)
+}
 
 /// "Player Car" mixer group volume (tune/audio/volumegroup.mix, FUN_00205ee0 slot +0x18) × the Player Vehicle
 /// option (category 3).
-const PLAYER_CAR_GROUP_VOLUME: f32 = 0.87 * OPTION_PLAYER_VEHICLE;
+fn player_car_group_volume() -> f32 {
+    0.87 * option_player_vehicle()
+}
 
 /// "Opponent Car" mixer group volume (`OpponentCar.Volume` 0.78, manager slot +0x1C, mix group 3) × the SFX option
 /// (category 0): the vehicle audio setup FUN_002CFB40 gets this group for every car but the player's (0x50C7E0).
-const OPPONENT_CAR_GROUP_VOLUME: f32 = 0.78 * OPTION_SFX;
+fn opponent_car_group_volume() -> f32 {
+    0.78 * option_sfx()
+}
 
 /// A bank plus its `.td` name table.
 struct NamedBank {
@@ -628,7 +644,7 @@ impl EngineSound {
         log::info!("engine sound {vp}: engine {} / exhaust {} samples", model.engine.data.samples.len(), model.exhaust.data.samples.len());
         let physics = CarPhysics::load(root.join("vehicles").join(format!("{vp}.physics.json")))?;
         let drivetrain = InterimDrivetrain::new(&physics.stock);
-        Ok((EngineSound { model, engine_voices, exhaust_voices, turbo_voices, drivetrain, previous_distance: None, group_volume: PLAYER_CAR_GROUP_VOLUME }, audio))
+        Ok((EngineSound { model, engine_voices, exhaust_voices, turbo_voices, drivetrain, previous_distance: None, group_volume: player_car_group_volume() }, audio))
     }
 
     /// `distance`: listener (camera) to car, for attenuation and Doppler.
@@ -759,7 +775,7 @@ impl TyreSound {
             skid,
             skid_sample: None,
             previous_distance: None,
-            group_volume: PLAYER_CAR_GROUP_VOLUME,
+            group_volume: player_car_group_volume(),
         }
     }
 
@@ -845,7 +861,9 @@ impl TyreSound {
 }
 
 /// "Player Car Impact" mixer group volume (volumegroup.mix; FUN_00205EE0 slot +0x3C, used by FUN_002CFB40).
-const PLAYER_CAR_IMPACT_GROUP_VOLUME: f32 = 0.84 * OPTION_PLAYER_VEHICLE;
+fn player_car_impact_group_volume() -> f32 {
+    0.84 * option_player_vehicle()
+}
 
 /// Collision voices (FUN_0044E1E8): one per tier (tier distances), explosion (15 m / 50 m) and scrape
 /// (default 10 m / 100 m). No Doppler on these voices.
@@ -868,7 +886,7 @@ impl CollisionSound {
             t
         };
         let tiers = data.tiers.iter().map(|t| mixed(banks.tones(&t.sound_name, "Impacts_1"))).collect();
-        CollisionSound { tiers, explode: mixed(banks.tones(&data.explode_sound, "Impacts_1")), scrape: mixed(banks.tones(&data.scrape_sound, "Impacts_1")), model: ImpactSound::new(data), group_volume: PLAYER_CAR_IMPACT_GROUP_VOLUME }
+        CollisionSound { tiers, explode: mixed(banks.tones(&data.explode_sound, "Impacts_1")), scrape: mixed(banks.tones(&data.scrape_sound, "Impacts_1")), model: ImpactSound::new(data), group_volume: player_car_impact_group_volume() }
     }
 
     /// FUN_002CFB40: with the audio object's +0x10 set (the AI's FUN_002CF530(obj, 1, 1, 0)) the impact object takes the
@@ -1307,7 +1325,8 @@ impl Speech {
         {
             self.loading = None;
             match result {
-                Ok(sound) => self.current = Some(audio.play_mixed(&sound, Group::Effects, 1, 1.0, 1.0, mc3_audio::CENTRE, None)),
+                // The "Speech" group's category 1, the Voice option.
+                Ok(sound) => self.current = Some(audio.play_mixed(&sound, Group::Effects, 1, option_voice(), 1.0, mc3_audio::CENTRE, None)),
                 Err(e) => log::warn!("speech: {e:#}"),
             }
         }
@@ -1621,21 +1640,21 @@ impl CarAudio {
         // The siren (FUN_00209A80 / FUN_0044F0F0): starts off; volume +0x04, distances +0x18 / +0x1C.
         let siren = loaded.as_ref().and_then(|(_, va)| va.siren.clone()).map(|s| (s, banks.tones(engine_sound::SIREN_SAMPLE, "Sirens_Helicopt"), false));
         let engine = loaded.map(|(e, _)| e);
-        let mut c = CarAudio { engine, tyres, collisions, wind, backfire, gearshift, horn, hydraulic_voices, air_voices, siren, horn_held: false, has_horn, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, boost_sounds: Vec::new(), boost_playing: None, boost_passed: false, mix: 2, group_volume: PLAYER_CAR_GROUP_VOLUME, shift_volume: 0.0, shift_distance: None };
+        let mut c = CarAudio { engine, tyres, collisions, wind, backfire, gearshift, horn, hydraulic_voices, air_voices, siren, horn_held: false, has_horn, last_speed: 0.0, pending_impacts: Vec::new(), step_accum: 0.0, boost_sounds: Vec::new(), boost_playing: None, boost_passed: false, mix: 2, group_volume: player_car_group_volume(), shift_volume: 0.0, shift_distance: None };
         if ai {
             c.mix = 3;
-            c.group_volume = OPPONENT_CAR_GROUP_VOLUME;
+            c.group_volume = opponent_car_group_volume();
             if let Some(e) = &mut c.engine {
-                e.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
+                e.set_group(3, opponent_car_group_volume());
                 // FUN_002CF530(…, 1, 1, 0) from the AI setup (0x416974): +0x10 and +0x11 set.
                 e.model.ai = true;
                 e.model.no_duck = true;
             }
             if let Some(t) = &mut c.tyres {
-                t.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
+                t.set_group(3, opponent_car_group_volume());
             }
             if let Some(x) = &mut c.collisions {
-                x.set_group(3, OPPONENT_CAR_GROUP_VOLUME);
+                x.set_group(3, opponent_car_group_volume());
             }
             let mut sets: Vec<&mut ToneSet> = Vec::new();
             if let Some((_, t)) = &mut c.wind {
@@ -1929,12 +1948,12 @@ impl GameAudio {
         // `volumegroup.xmix` is not read by the game.
         if let Ok(mix) = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")) {
             if mix.get("Music.Volume").is_some() {
-                audio.set_group_volume(Group::Music, mix.f32("Music.Volume", 1.0) * OPTION_MUSIC);
+                audio.set_group_volume(Group::Music, mix.f32("Music.Volume", 1.0) * option_music());
             }
         }
-        let impacts_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Impacts.Volume", 1.0)) * OPTION_SFX;
-        let traffic_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Traffic.Volume", 1.0)) * OPTION_SFX;
-        let default_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Default.Volume", 1.0)) * OPTION_SFX;
+        let impacts_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Impacts.Volume", 1.0)) * option_sfx();
+        let traffic_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Traffic.Volume", 1.0)) * option_sfx();
+        let default_volume = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")).map_or(1.0, |m| m.f32("Default.Volume", 1.0)) * option_sfx();
         let mut banks = Banks::new(root);
         banks.city = city.and_then(|c| c.chars().next()).map(|c| c.to_ascii_lowercase().to_string());
         let music = Music::new(root, 5);

@@ -45,6 +45,11 @@ pub enum Action {
     /// A screen link (FUN_0042A618 with the callback FUN_00339D58: the front end switches to screen n), MenuGeneral's
     /// entries.
     Screen(u8),
+    /// MenuAudio's volume lines (frontend::audio_items): the option category (0 SFX, 1 Voice, 2 Music, 3 Player
+    /// Vehicle) stepped by FUN_00384278 / FUN_00383FC8 / FUN_00383F08 / FUN_003840D8.
+    Volume(u8),
+    /// MenuAudio's sound mode line (FUN_003841E8).
+    SoundMode,
     /// A message box answer (MenuConfirm's list, FUN_00365EC8): 4 yes, 8 no, 1 accept, 2 cancel.
     Answer(u8),
     /// FUN_0033B480(0x26): the confirm `PM_AreYouSureQuitGame`, whose yes (FUN_0033BAF0) goes back to the title.

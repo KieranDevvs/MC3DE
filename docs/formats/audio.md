@@ -726,6 +726,8 @@ id belongs to the systems that own them (pursuit / AI X-11, race X-12, career X-
 | DAT_006E0678 | `CM_Player_Vehicle_Volume_%d` | 0.6 |
 
 - The defaults go through FUN_004BD288, which clamps to [0, 1] and rounds to tenths: (int)(v·10 + 0.5) · 0.1.
+- The options screen is MenuAudio (frontend.md "Audio options (MenuAudio)"); the engine keeps the values in the
+  settings file (`game_volumes`, SFX / Voice / Music / Player Vehicle) and reads them when sounds are set up.
 - The menu shows (int)(v·10 + 0.3).
 - FUN_003D8678 is **not** the audio options apply (corrected 2026-12-06): it is the race's vt+0xC4, the traffic and
   ped density apply. DAT_0061B170 is the road graph and FUN_005017E8 its road by index: race +0x66C goes to every

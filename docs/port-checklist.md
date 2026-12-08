@@ -917,6 +917,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-89 Sound mode output (the `sound_mode` setting, S-04; opened 2026-12-08): MenuAudio's `CM_Stereo` /
+      `CM_Surround` / `CM_Mono` line stores options +0x2E4 (FUN_004BBEC8), and the sound manager update FUN_00206DB8
+      hands the IOP sound library 0x1E / 0x20 / 0x1D (FUN_00447DC8) when it changes. What the IOP library does with
+      each mode is not traced; the engine keeps and shows the setting and always outputs stereo.
 - [x] GU-88 MenuConfirm's message box description scale (`frontend::ConfirmLook`, U-03; closed 2026-12-08): the
       front-end background switch (FUN_00323908 → FUN_00366248) applies FeView's `MsgBox<Name>` record after the box's
       init (0.8) and tune (ScaleX): TextZoom sets the description's scale and the list's zoom, with PosY, RowHeight,
@@ -2559,6 +2563,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 - [ ] S-02 Optional import of a PS2 memory-card save (`.ps2`/`.max`/`.psu`) into the PC format
 - [ ] S-03 Autosave and multiple slots
 - [ ] S-04 Options: audio, controls, display, difficulty, units (mph/kmh), language
+      (partial 2026-12-08: the options screen MenuGeneral (screen 7) is ported from the main menu (U-03); its
+      `CM_AudioOptions` link opens MenuAudio (screen 9, `Paused::audio_options`): the SFX / Music / Voice / Player
+      Vehicle volumes (tenths, wrapping 0..10, FUN_00384278 etc.) and the sound mode (GU-89), kept in the settings
+      file (`game_volumes`, `sound_mode`, saved on triangle) and used as the sounds' category multipliers the next
+      time sounds are set up (the race's `GameAudio`); speech now takes the Voice option. In a race the screen's
+      leading music channel line (FUN_00384338) is not ported (the in-race options are not). The controller, game,
+      HUD, camera, cheats, language and credits screens are open; frontend.md "Audio options (MenuAudio)")
 
 ## 16. Multiplayer (`M`)
  (the rear-view mirror option +0x298, the `rear_mirror` setting, GU-62)

@@ -452,8 +452,36 @@ activation vt+0xDC FUN_003504B0, deactivation vt+0xE0 FUN_00350620 (MenuSimple's
 - Triangle goes back (MenuSimple FUN_003802C0 → FUN_0033A270(0)).
 
 Ported (`frontend::options_items`, `Paused::options`, 2026-12-08): the front end's screen with the PAL disc's eight
-entries; triangle returns to the main menu; the linked screens are not ported (cross logs it). `mc3 <scene>
+entries; triangle returns to the main menu; cross on `CM_AudioOptions` opens MenuAudio (below), the other linked
+screens are not ported (cross logs it). `mc3 <scene>
 --main-menu --options --shot x.png`.
+
+## Audio options (MenuAudio)
+
+Screen 9 (constructor FUN_00383E68 on MenuSimple, vtable 0x62C0D8). Overrides: destructor vt+0x08 FUN_00383EA0, update
+vt+0x24 FUN_003848F0, tune vt+0x88 FUN_00384988 and init vt+0x98 FUN_00383EE8 (MenuSimple's), activation vt+0xDC
+FUN_00384810, deactivation vt+0xE0 FUN_003848D0 (MenuSimple's), items vt+0xE4 FUN_00384390.
+
+- Activation: list mode 0, MenuSimple's activation, the items, then `MenuOptionScreen` 4 on the front-end movie and
+  the heading `AudioOptions` (FUN_00346FD8); the update repeats both, and hides the list when the screen is not 9.
+- Items (list title `Audio Options`), all value lines (list kind 2, left / right call with −1 / 1): in a race, when the
+  music manager DAT_0061443C has a list (+0x0C) and the sound manager's +0x70 is clear (the front-end sound set-up
+  FUN_002078D8 sets it, the garage's FUN_00207700 clears it), the music channel `CM_Music_Channel_%s` (FUN_001AC698;
+  FUN_00384338 → FUN_001AD8E8); then `CM_SFX_Volume_%d`, `CM_Music_Volume_%d`, `CM_Voice_Volume_%d`,
+  `CM_Player_Vehicle_Volume_%d` with (int)(v·10 + 0.3) of options +0x2D4 / +0x2DC / +0x2D8 / +0x2E0, and the sound
+  mode +0x2E4: 0 `CM_Stereo`, 1 `CM_Surround`, 2 `CM_Mono`.
+- A volume step (FUN_00384278 SFX, FUN_00383F08 Music, FUN_00383FC8 Voice, FUN_003840D8 Player Vehicle): the shown
+  tenth capped at 10, plus the direction, past 10 to 0 and below 0 to 10; FUN_004BBE10 stores n·0.1 through
+  FUN_004BD288 and, when it changed, copies the options to the sound manager (FUN_004BBE80) and marks them dirty
+  (FUN_004BBFE8); FUN_002087E8 refreshes every sound, and Voice / Player Vehicle replay a test sound when speech is on.
+  The sound mode (FUN_003841E8) steps the same way over 0..2, stores through FUN_004BBEC8 and calls the sound
+  manager's vt+0x1C (FUN_00206DB8, which sends the IOP library 0x1E / 0x20 / 0x1D on a change; GU-89).
+- Triangle goes back (MenuSimple's FUN_003802C0).
+
+Ported (`frontend::audio_items`, `step_volume`, `step_sound_mode`, `Paused::audio_options`, 2026-12-08): cross on the
+options screen's `CM_AudioOptions` opens it; the values live in the settings file (`game_volumes`, `sound_mode`),
+saved on triangle, and apply when sounds are next set up (not to sounds already playing; no test sound).
+`mc3 <scene> --main-menu --options --audio-options --shot x.png`.
 
 ## Race type (MenuCustomRaceType)
 

@@ -83,6 +83,14 @@ pub struct Settings {
     /// The HUD's 3D arrow option (options 0x6E0398 +0x2A0 per profile, `CM_Arrow_Middle` / `CM_Arrow_Classic` /
     /// `CM_Arrow_Off`; reset to 1, Classic, by FUN_004BC790): "Middle", "Classic" or "Off" (hud.md "3D arrow").
     pub hud_arrow: String,
+    /// The game's audio options (options 0x6E0398 +0x2D4..+0x2E0, DAT_006E066C..678; reset by FUN_004BC790; the
+    /// options screen MenuAudio, S-04): SFX, Voice, Music and Player Vehicle, 0..1 in tenths (FUN_004BD288). Each
+    /// sound's volume is multiplied by its category's value (audio.md "Audio options").
+    pub game_volumes: [f32; 4],
+    /// The sound mode (options +0x2E4, DAT_006E067C; reset to 0): "Stereo", "Surround" or "Mono". The game hands it
+    /// to the IOP sound library as an output mode (the manager update FUN_00206DB8 → FUN_00447DC8 with 0x1E / 0x20 /
+    /// 0x1D); kept and shown, the PC output stays stereo (GU-89).
+    pub sound_mode: String,
     /// Mod folders (PC-06), laid out like the exported data folder (`out/engine`): a file there replaces the
     /// exported file at the same relative path; earlier folders win. Only files the engine opens by name are
     /// replaced, not folder listings. Empty by default.
@@ -91,6 +99,31 @@ pub struct Settings {
 
 /// The graphics scales read where the camera and the car LOD are computed (PC-03), set once at start-up.
 static GRAPHICS: std::sync::OnceLock<(f32, f32)> = std::sync::OnceLock::new();
+
+/// The game's audio option defaults (FUN_004BC790): SFX 0.8, Voice 1, Music 1, Player Vehicle 0.6.
+pub const GAME_VOLUMES: [f32; 4] = [0.8, 1.0, 1.0, 0.6];
+
+/// The game's audio options in use (the sounds' category multipliers), [`GAME_VOLUMES`] until set.
+static AUDIO_OPTIONS: std::sync::Mutex<[f32; 4]> = std::sync::Mutex::new(GAME_VOLUMES);
+
+/// Sets the game's audio options (SFX, Voice, Music, Player Vehicle), read when sounds are set up.
+pub fn set_game_volumes(v: [f32; 4]) {
+    *AUDIO_OPTIONS.lock().unwrap() = v;
+}
+
+/// The game's audio option for a sound category (FUN_00205EE0: 0 SFX, 1 Voice, 2 Music, 3 Player Vehicle).
+pub fn game_volume(category: usize) -> f32 {
+    AUDIO_OPTIONS.lock().unwrap().get(category).copied().unwrap_or(1.0)
+}
+
+/// FUN_004BD288: clamps to [0, 1] and rounds to tenths, (int)(v·10 + 0.5) · 0.1.
+pub fn round_tenth(v: f32) -> f32 {
+    let v = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
+    (v * 10.0 + 0.5) as i32 as f32 * 0.1
+}
+
+/// The sound modes in option order (FUN_00384390: `CM_Stereo`, `CM_Surround`, `CM_Mono`).
+pub const SOUND_MODES: [&str; 3] = ["Stereo", "Surround", "Mono"];
 
 /// Sets the LOD bias and draw distance scales (the first call wins).
 pub fn set_graphics(lod_bias: f32, draw_distance: f32) {
@@ -139,6 +172,8 @@ impl Default for Settings {
             music_channel: "All_Cities".into(),
             rear_mirror: 2,
             hud_arrow: "Classic".into(),
+            game_volumes: GAME_VOLUMES,
+            sound_mode: "Stereo".into(),
             mods: Vec::new(),
         }
     }
@@ -199,7 +234,28 @@ impl Settings {
         for v in [&mut self.volume_master, &mut self.volume_music, &mut self.volume_effects] {
             *v = if v.is_finite() { v.clamp(0.0, 1.0) } else { 1.0 };
         }
+        for (v, d) in self.game_volumes.iter_mut().zip(GAME_VOLUMES) {
+            *v = if v.is_finite() { round_tenth(*v) } else { d };
+        }
+        self.sound_mode = SOUND_MODES[self.sound_mode_index()].into();
         self
+    }
+
+    /// The sound mode's index in [`SOUND_MODES`] (case ignored); anything else is 0, Stereo.
+    pub fn sound_mode_index(&self) -> usize {
+        SOUND_MODES.iter().position(|m| m.eq_ignore_ascii_case(&self.sound_mode)).unwrap_or(0)
+    }
+
+    /// Writes the settings file (the options screens' changes).
+    pub fn save(&self) {
+        let Some(path) = Self::path() else { return };
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        match serde_json::to_string_pretty(self).map(|t| std::fs::write(&path, t)) {
+            Ok(Ok(())) => log::info!("settings: saved {}", path.display()),
+            _ => log::warn!("settings: could not write {}", path.display()),
+        }
     }
 
     /// The language code, checked against the PAL game's five text languages (slots 0..4 of 0x616070; `pt` reads

@@ -155,6 +155,44 @@ pub fn options_items(pal: bool) -> Vec<Item> {
     v
 }
 
+/// MenuAudio's `MenuOptionScreen` (its activation FUN_00384810 and update FUN_003848F0).
+pub const AUDIO_OPTION_SCREEN: i32 = 4;
+
+/// The shown tenth of a volume option, (int)(v·10 + 0.3) (FUN_00384390).
+pub fn volume_tenths(v: f32) -> i32 {
+    (v * 10.0 + 0.3) as i32
+}
+
+/// FUN_00384390's items in the front end: `CM_SFX_Volume_%d`, `CM_Music_Volume_%d`, `CM_Voice_Volume_%d`,
+/// `CM_Player_Vehicle_Volume_%d` with each option's tenth, then the sound mode `CM_Stereo` / `CM_Surround` /
+/// `CM_Mono`; all value lines (list kind 2). `volumes` in option order (SFX, Voice, Music, Player Vehicle). In a race
+/// a leading music channel line `CM_Music_Channel_%s` (FUN_001AC698, stepped by FUN_00384338 → FUN_001AD8E8) shows
+/// when the music manager has a list and the sound manager's +0x70 is clear; the front-end sound set-up FUN_002078D8
+/// sets +0x70, so the front end has no such line.
+pub fn audio_items(volumes: [f32; 4], sound_mode: usize) -> Vec<Item> {
+    let mut v: Vec<Item> = [("SFX", 0), ("Music", 2), ("Voice", 1), ("Player_Vehicle", 3)]
+        .into_iter()
+        .map(|(name, cat)| Item { label: format!("CM_{name}_Volume_{}", volume_tenths(volumes[cat as usize])).into(), action: Action::Volume(cat), value: true })
+        .collect();
+    let mode = ["CM_Stereo", "CM_Surround", "CM_Mono"][sound_mode.min(2)];
+    v.push(Item { label: mode.into(), action: Action::SoundMode, value: true });
+    v
+}
+
+/// A volume line's step (FUN_00384278 and its three twins): the shown tenth (at most 10) plus `dir`, past 10 to 0 and
+/// below 0 to 10, stored through FUN_004BBE10 (FUN_004BD288's rounding).
+pub fn step_volume(v: f32, dir: i32) -> f32 {
+    let n = volume_tenths(v).min(10) + dir;
+    let n = if n > 10 { 0 } else if n < 0 { 10 } else { n };
+    crate::settings::round_tenth(n as f32 * 0.1)
+}
+
+/// The sound mode line's step (FUN_003841E8): the mode (at most 2) plus `dir`, past 2 to 0 and below 0 to 2.
+pub fn step_sound_mode(mode: usize, dir: i32) -> usize {
+    let n = mode.min(2) as i32 + dir;
+    if n > 2 { 0 } else if n < 0 { 2 } else { n as usize }
+}
+
 /// The message box's items (FUN_00365EC8 with 0x0C): `Yes` (4) then `No` (8); the selection starts on 8.
 pub fn confirm_items() -> (Vec<Item>, usize) {
     (vec![Item { label: "Yes".into(), value: false, action: Action::Answer(4) }, Item { label: "No".into(), value: false, action: Action::Answer(8) }], 1)
@@ -954,6 +992,18 @@ mod tests {
         let v = options_items(true);
         assert_eq!(v.iter().map(|i| i.action).collect::<Vec<_>>(), [0x0C, 0x41, 8, 9, 0x3C, 0x32, 0x3B, 0x42].map(Action::Screen));
         assert_eq!(options_items(false).len(), 7);
+    }
+
+    #[test]
+    fn audio_lines() {
+        let v = audio_items(crate::settings::GAME_VOLUMES, 0);
+        assert_eq!(v.iter().map(|i| i.label.as_ref()).collect::<Vec<_>>(), ["CM_SFX_Volume_8", "CM_Music_Volume_10", "CM_Voice_Volume_10", "CM_Player_Vehicle_Volume_6", "CM_Stereo"]);
+        assert!(v.iter().all(|i| i.value));
+        assert_eq!(step_volume(0.8, 1), 0.90000004);
+        assert_eq!(step_volume(1.0, 1), 0.0);
+        assert_eq!(step_volume(0.0, -1), 1.0);
+        assert_eq!(volume_tenths(step_volume(0.6, -1)), 5);
+        assert_eq!((step_sound_mode(0, -1), step_sound_mode(2, 1), step_sound_mode(1, 1)), (2, 0, 2));
     }
 
     #[test]

@@ -186,6 +186,8 @@ struct Args {
     confirm: bool,
     /// `--options` (with --main-menu and --shot): the options screen MenuGeneral (screen 7) over the main menu.
     options: bool,
+    /// `--audio-options` (with --main-menu --options and --shot): the audio options screen MenuAudio (screen 9).
+    audio_options: bool,
     /// `--save-select` (with --shot): the save game select over the saves folder's profiles, as --main-menu.
     save_select: bool,
     /// `--name-keyboard TEXT` (with --shot): the save game select's name keyboard with TEXT typed (`_` stands for a
@@ -266,6 +268,7 @@ fn parse_args() -> Result<Args> {
         main_menu: false,
         confirm: false,
         options: false,
+        audio_options: false,
         save_select: false,
         name_keyboard: None,
         menu_select: 0,
@@ -325,6 +328,7 @@ fn parse_args() -> Result<Args> {
             "--main-menu" => out.main_menu = true,
             "--confirm" => out.confirm = true,
             "--options" => out.options = true,
+            "--audio-options" => out.audio_options = true,
             "--save-select" => out.save_select = true,
             "--name-keyboard" => out.name_keyboard = Some(value()?),
             "--career" => out.career = Some(false),
@@ -400,6 +404,7 @@ fn parse_args() -> Result<Args> {
     let base = std::path::Path::new(&out.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
     mc3_assets::overlay::set(&base, out.settings.mods.iter().map(std::path::PathBuf::from).collect());
     settings::set_graphics(out.settings.lod_bias, out.settings.draw_distance);
+    settings::set_game_volumes(out.settings.game_volumes);
     out.car = out.car.map(|c| data::resolve_glb(root.as_deref(), &c));
     out.collision = out.collision.map(|c| data::resolve_glb(root.as_deref(), &c));
     if out.car.is_some() && out.collision.is_none() {
@@ -4833,6 +4838,9 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         }
         if args.options {
             menu = Paused::options(std::path::Path::new(&tune), args.settings.lang(), &game.strings);
+            if args.audio_options {
+                menu = Paused::audio_options(std::path::Path::new(&tune), args.settings.lang(), &game.strings, &args.settings);
+            }
         }
         if args.confirm {
             match menu.menu.action().and_then(frontend::confirm_prompt) {
@@ -5239,6 +5247,8 @@ struct Title {
     career: Option<CareerMenu>,
     /// The options screen over the main menu (MenuGeneral, screen 7).
     options: Option<Paused>,
+    /// A screen linked from the options screen (MenuAudio, screen 9).
+    options_link: Option<Paused>,
     player: Option<flash::Player>,
     textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
     idle: f32,
@@ -5260,7 +5270,7 @@ impl Title {
                 p.set_global("PressStart", flash::Value::Str(press_start.into()));
                 p
             });
-        Title { saves: None, listed: Vec::new(), kb: None, kb_assets: None, menu: None, arcade: None, career: None, options: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
+        Title { saves: None, listed: Vec::new(), kb: None, kb_assets: None, menu: None, arcade: None, career: None, options: None, options_link: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
     }
 }
 
@@ -5965,6 +5975,17 @@ impl Paused {
         p
     }
 
+    /// MenuAudio (screen 9, constructor FUN_00383E68, vtable 0x62C0D8) in the front end: its volume and sound mode
+    /// lines (FUN_00384390) from the settings on `bg_options` with `MenuOptionScreen` 4 and the heading
+    /// `AudioOptions` (the activation FUN_00384810).
+    fn audio_options(tune: &std::path::Path, lang: &'static str, strings: &strings::Strings, settings: &settings::Settings) -> Paused {
+        let mut p = Paused::front_end_screen(tune, lang, "menuaudio.ui", "bg_options", frontend::audio_items(settings.game_volumes, settings.sound_mode_index()), frontend::AUDIO_OPTION_SCREEN, Some(strings.get("AudioOptions")));
+        if let Some(player) = &mut p.player {
+            player.set_global("Showcredits", flash::Value::Int(0));
+        }
+        p
+    }
+
     /// A front-end screen on the MenuSimple list: the items laid out by the front end's `pausemenulist.ui` and the
     /// screen's `.ui`, over a background movie with its `MenuOptionScreen` and heading (FUN_00346FD8's `title`).
     fn front_end_screen(tune: &std::path::Path, lang: &'static str, ui: &str, movie: &str, items: Vec<pause::Item>, option_screen: i32, title: Option<&str>) -> Paused {
@@ -6613,6 +6634,10 @@ impl App {
                 let c = t.career.as_mut().unwrap();
                 pause_layers(&mut g.ui, &g.device, &g.queue, &mut c.screen, self.pause_font.as_ref(), &self.game.strings, rect, true)
             }
+            (_, _) if t.options_link.is_some() => {
+                let o = t.options_link.as_mut().unwrap();
+                pause_layers(&mut g.ui, &g.device, &g.queue, o, self.pause_font.as_ref(), &self.game.strings, rect, true)
+            }
             (_, _) if t.options.is_some() => {
                 let o = t.options.as_mut().unwrap();
                 pause_layers(&mut g.ui, &g.device, &g.queue, o, self.pause_font.as_ref(), &self.game.strings, rect, true)
@@ -6688,6 +6713,38 @@ impl App {
     /// One MenuGeneral update (MenuSimple's events FUN_003802C0): up / down move, triangle goes back to the main menu
     /// (FUN_0033A270(0)), cross on an entry switches to its screen (FUN_00339D58), none of which is ported yet.
     fn update_options(&mut self, pressed: u32, dt: f32) {
+        if let Some(a) = self.title.as_mut().and_then(|t| t.options_link.as_mut()) {
+            // MenuAudio (MenuSimple's events): up / down move, left / right step the line's option (the callbacks
+            // FUN_00384278 etc.), triangle goes back to the options screen (the settings file keeps the values).
+            if pressed & 0x1000 != 0 {
+                a.menu.up();
+            }
+            if pressed & 0x4000 != 0 {
+                a.menu.down();
+            }
+            let dir = if pressed & 0x8000 != 0 { -1 } else if pressed & 0x2000 != 0 { 1 } else { 0 };
+            if a.menu.side(dir) {
+                let s = &mut self.args.settings;
+                match a.menu.action() {
+                    Some(pause::Action::Volume(c)) => {
+                        let v = &mut s.game_volumes[c as usize];
+                        *v = frontend::step_volume(*v, dir);
+                        settings::set_game_volumes(s.game_volumes);
+                    }
+                    Some(pause::Action::SoundMode) => s.sound_mode = settings::SOUND_MODES[frontend::step_sound_mode(s.sound_mode_index(), dir)].into(),
+                    _ => {}
+                }
+                a.menu.items = frontend::audio_items(s.game_volumes, s.sound_mode_index());
+            }
+            a.step(dt, 0);
+            if pressed & 0x10 != 0 {
+                self.args.settings.save();
+                if let Some(t) = &mut self.title {
+                    t.options_link = None;
+                }
+            }
+            return;
+        }
         let Some(o) = self.title.as_mut().and_then(|t| t.options.as_mut()) else { return };
         if pressed & 0x1000 != 0 {
             o.menu.up();
@@ -6703,7 +6760,16 @@ impl App {
             return;
         }
         if pressed & 0x40 != 0 {
-            log::info!("options: {:?} is not ported yet", o.menu.action());
+            match o.menu.action() {
+                Some(pause::Action::Screen(9)) => {
+                    log::info!("options: audio");
+                    let lang = self.args.settings.lang();
+                    if let (Some(tune), Some(t)) = (self.game.tune_dir.clone(), &mut self.title) {
+                        t.options_link = Some(Paused::audio_options(std::path::Path::new(&tune), lang, &self.game.strings, &self.args.settings));
+                    }
+                }
+                a => log::info!("options: {a:?} is not ported yet"),
+            }
         }
     }
 
