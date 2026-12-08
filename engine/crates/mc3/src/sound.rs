@@ -616,12 +616,12 @@ pub struct EngineSound {
 
 impl EngineSound {
     /// Loads `vehicles/<vp>.json` (the car's vehAudio record) and the banks its samples name.
-    fn load(banks: &mut Banks, root: &Path, vp: &str, upgrade: usize) -> Result<(EngineSound, VehicleAudio)> {
+    fn load(banks: &mut Banks, root: &Path, vp: &str, levels: engine_sound::AudioLevels) -> Result<(EngineSound, VehicleAudio)> {
         let path = root.join("vehicles").join(format!("{vp}.json"));
         let json = mc3_assets::overlay::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
         let audio: VehicleAudio = serde_json::from_str(&json).with_context(|| format!("parsing {}", path.display()))?;
         anyhow::ensure!(!audio.levels.is_empty(), "{vp}: no vehAudio levels");
-        let model = VehicleEngineSound::new(audio.clone(), upgrade);
+        let model = VehicleEngineSound::with_turbo(audio.clone(), levels.engine, levels.for_audio(&audio).turbo);
         let engine_voices = SetVoices::new(&model.engine, banks);
         let exhaust_voices = SetVoices::new(&model.exhaust, banks);
         let turbo_voices = model.turbo.as_ref().map(|t| SetVoices::new(t, banks));
@@ -1575,27 +1575,29 @@ struct CarAudio {
 
 impl CarAudio {
     /// The car's vehAudio: a player's (`ai` false) or an AI car's (0x416940: group 3, +0x10 / +0x11 set).
-    fn load(banks: &mut Banks, root: &Path, car: Option<&str>, ai: bool) -> CarAudio {
+    /// `levels` from the car's carcfg ([`engine_sound::AudioLevels`]).
+    fn load(banks: &mut Banks, root: &Path, car: Option<&str>, ai: bool, levels: engine_sound::AudioLevels) -> CarAudio {
         let loaded = car.and_then(|c| {
             let vp = vp_name(c);
-            EngineSound::load(banks, root, &vp, 0).map_err(|e| log::warn!("no engine sound: {e:#}")).ok()
+            EngineSound::load(banks, root, &vp, levels).map_err(|e| log::warn!("no engine sound: {e:#}")).ok()
         });
-        // Tyre level 0 (vehAudio +0x30[min(cfg +0x5E, 2)]); upgrades are not wired yet.
-        let tyres = loaded.as_ref().and_then(|(_, va)| va.wheels.first().cloned()).map(|w| TyreSound::new(w, banks, root));
+        let lv = loaded.as_ref().map_or(levels, |(_, va)| levels.for_audio(va));
+        // vehAudio +0x30[min(carcfg +0x5E, 2)] (FUN_002D2418).
+        let tyres = loaded.as_ref().and_then(|(_, va)| va.wheels.get(lv.tyres).cloned()).map(|w| TyreSound::new(w, banks, root));
         let collisions = loaded.as_ref().and_then(|(_, va)| va.impact.clone()).map(|i| CollisionSound::new(i, banks));
         let wind = loaded.as_ref().and_then(|(_, va)| va.wind.clone()).map(|w| {
             let tones = banks.tones(&w.sample, &w.bank_name);
             (w, tones)
         });
-        // Engine upgrade level 0 (vehAudio +0x54[min(carcfg +0x53, 2)], FUN_002D2448); upgrades are not wired yet.
-        let backfire = loaded.as_ref().and_then(|(_, va)| va.backfires.first().cloned()).map(|b| {
+        // vehAudio +0x54[min(carcfg +0x53, 2)] (FUN_002D2448).
+        let backfire = loaded.as_ref().and_then(|(_, va)| va.backfires.get(lv.backfire).cloned()).map(|b| {
             let pop = banks.tones(&b.upshift_sound_name, &b.bank_name);
             // Every pack and tune file leaves BackfireSoundName empty, so this voice never starts.
             let drone = banks.tones(&b.backfire_sound_name, &b.bank_name);
             (engine_sound::Backfire::new(b), pop, drone)
         });
-        // Transmission upgrade level 0 (vehAudio +0x48[min(carcfg +0x5A, 2)], FUN_002D2478).
-        let gearshift = loaded.as_ref().and_then(|(_, va)| va.gearshifts.first().cloned()).map(|g| {
+        // vehAudio +0x48[min(carcfg +0x5A, 2)] (FUN_002D2478).
+        let gearshift = loaded.as_ref().and_then(|(_, va)| va.gearshifts.get(lv.gearshift).cloned()).map(|g| {
             let tones = g.shifts.iter().map(|s| if s.sample.is_empty() { ToneSet { tones: Vec::new(), seq: None, mix: 2 } } else { banks.tones(&s.sample, &g.bank_name) }).collect();
             (engine_sound::Gearshift::new(g), tones, None)
         });
@@ -1916,12 +1918,13 @@ impl GameAudio {
         self.audio.set_user_volumes(master, music, effects);
     }
 
-    pub fn new(root: &Path, car: Option<&str>, city: Option<&str>) -> GameAudio {
-        Self::with(Audio::new(), root, car, city)
+    /// `levels`: the player's carcfg upgrade levels for the car's sound records ([`engine_sound::AudioLevels`]).
+    pub fn new(root: &Path, car: Option<&str>, city: Option<&str>, levels: engine_sound::AudioLevels) -> GameAudio {
+        Self::with(Audio::new(), root, car, city, levels)
     }
 
     /// `city`: the city file prefix ("atlanta", "detroit", "sd", "tokyo"), for the city's surface bank.
-    pub fn with(audio: Audio, root: &Path, car: Option<&str>, city: Option<&str>) -> GameAudio {
+    pub fn with(audio: Audio, root: &Path, car: Option<&str>, city: Option<&str>, levels: engine_sound::AudioLevels) -> GameAudio {
         // The Music mixer group's level from `tune/audio/volumegroup.mix` (class `mix`, FUN_004501F0: Volume +0x10);
         // `volumegroup.xmix` is not read by the game.
         if let Ok(mix) = mc3_assets::tune::Tune::load(root.join("tune").join("volumegroup.mix")) {
@@ -1948,7 +1951,7 @@ impl GameAudio {
                 crate::audio_mix::MixEvent::new(n, data)
             })
             .collect();
-        let car = CarAudio::load(&mut banks, root, car, false);
+        let car = CarAudio::load(&mut banks, root, car, false, levels);
         GameAudio { audio, car, local_cars: Vec::new(), music, speech, scream_accum: 0.0, banks, ability: None, hud_sounds: HashMap::new(), splash_voices: HashMap::new(), front_end: None, sst_last: 0.0, ability_on: false, mix_events, mix_state: [(1.0, 1.0); 14], pre_race: false, opponent_engines: Vec::new(), prop_voices: HashMap::new(), impacts_volume, traffic_voices: HashMap::new(), traffic_volume, traffic_impacts: HashMap::new(), default_volume }
     }
 
@@ -2216,9 +2219,9 @@ impl GameAudio {
 
     /// Loads an AI car's vehAudio (`vehicles/<vp>.json`, stock tier) in the Opponent Car group (FUN_002CFB40 from the AI
     /// setup 0x416940; another local player's car is built as the player's, `update_locals`).
-    pub fn add_opponent(&mut self, vp: &str) {
+    pub fn add_opponent(&mut self, vp: &str, levels: engine_sound::AudioLevels) {
         let root = self.banks.root.clone();
-        let c = CarAudio::load(&mut self.banks, &root, Some(vp), true);
+        let c = CarAudio::load(&mut self.banks, &root, Some(vp), true, levels);
         self.opponent_engines.push(c);
     }
 
@@ -2255,7 +2258,7 @@ impl GameAudio {
                 c.stop(&self.audio);
             }
             let root = self.banks.root.clone();
-            self.local_cars = cars.iter().map(|(vp, _)| CarAudio::load(&mut self.banks, &root, Some(vp), false)).collect();
+            self.local_cars = cars.iter().map(|(vp, _)| CarAudio::load(&mut self.banks, &root, Some(vp), false, engine_sound::AudioLevels::default())).collect();
         }
         // vehAudio +0x11 for every local player's car once there are several (0x50C79C: players ≥ 2), and none of
         // the one-player parts on any car (FUN_002CFB40's session +0x50 = 1 tests).
@@ -2378,7 +2381,7 @@ impl GameAudio {
 
     /// Offline check: scripted run (full throttle 0 -> 40 m/s, lift off, slide, impact) mixed to a 16-bit WAV.
     pub fn sound_check(root: &Path, car: &str, out: &Path) -> Result<()> {
-        let mut game = Self::with(Audio::offline(), root, Some(car), Some("atlanta"));
+        let mut game = Self::with(Audio::offline(), root, Some(car), Some("atlanta"), engine_sound::AudioLevels::default());
         game.music.enabled = false;
         let rate = 44100u32;
         let mut pcm: Vec<f32> = Vec::new();

@@ -728,11 +728,50 @@ pub struct VehicleEngineSound {
     pub no_duck: bool,
 }
 
+/// The vehAudio records' upgrade levels from the carcfg's level bytes +0x52..+0x60 (`garage::Upgrades::state`;
+/// 0 for every record when vehAudio +0x0C, single level, is set):
+/// - engine / exhaust mix (+0x6C / +0x80 / +0x94, FUN_002D22F8..FUN_002D23A8): min(4, exhaust +0x52 + engine +0x56);
+/// - turbo (+0x60, FUN_002D23E8): min(2, turbo +0x55); tyres (+0x30, FUN_002D2418): min(2, tires +0x5E);
+/// - backfire (+0x54, FUN_002D2448): min(2, headers +0x53); gear shift (+0x48, FUN_002D2478): min(2, gear kits +0x5A);
+/// - suspension sounds (+0x3C, FUN_002D24A8): 2 with `HydraulicsState1` (+0x60), else 1 with `HydraulicsState0`, else 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AudioLevels {
+    pub engine: usize,
+    pub turbo: usize,
+    pub tyres: usize,
+    pub backfire: usize,
+    pub gearshift: usize,
+    pub suspension: usize,
+}
+
+impl AudioLevels {
+    pub fn from_levels(s: &[u8; 15]) -> AudioLevels {
+        let two = |b: u8| (b as usize).min(2);
+        AudioLevels {
+            engine: (s[0] as usize + s[4] as usize).min(4),
+            turbo: two(s[3]),
+            tyres: two(s[12]),
+            backfire: two(s[1]),
+            gearshift: two(s[8]),
+            suspension: if s[14] != 0 { 2 } else { (s[13] != 0) as usize },
+        }
+    }
+
+    /// The levels a record uses: all 0 for a single-level vehAudio.
+    pub fn for_audio(self, audio: &VehicleAudio) -> AudioLevels {
+        if audio.single_level { AudioLevels::default() } else { self }
+    }
+}
+
 impl VehicleEngineSound {
     pub fn new(audio: VehicleAudio, upgrade: usize) -> Self {
+        Self::with_turbo(audio, upgrade, 0)
+    }
+
+    /// With the turbo record of `turbo_level` (FUN_002D23E8, [`AudioLevels`]).
+    pub fn with_turbo(audio: VehicleAudio, upgrade: usize, turbo_level: usize) -> Self {
         let level = audio.level(upgrade).clone();
-        // Turbo level 0 (FUN_002D23E8 with carcfg +0x55 = 0; upgrades are not wired yet).
-        let turbo = audio.turbos.first().filter(|t| !t.samples.is_empty()).cloned().map(EngineVoiceSet::new);
+        let turbo = audio.turbos.get(if audio.single_level { 0 } else { turbo_level }).filter(|t| !t.samples.is_empty()).cloned().map(EngineVoiceSet::new);
         VehicleEngineSound {
             engine: EngineVoiceSet::new(level.engine),
             exhaust: EngineVoiceSet::new(level.exhaust),
@@ -1157,5 +1196,15 @@ mod wind_tests {
         assert_eq!(w.volume(25.0), None);
         assert!((w.volume(107.5).unwrap() - 0.5).abs() < 1e-5);
         assert_eq!(w.volume(300.0), Some(1.0));
+    }
+
+    #[test]
+    fn audio_levels_follow_the_carcfg_bytes() {
+        let mut s = [0u8; 15];
+        (s[0], s[4], s[3], s[12], s[1], s[8], s[13]) = (2, 3, 2, 3, 1, 2, 1);
+        let l = AudioLevels::from_levels(&s);
+        assert_eq!(l, AudioLevels { engine: 4, turbo: 2, tyres: 2, backfire: 1, gearshift: 2, suspension: 1 });
+        s[14] = 1;
+        assert_eq!(AudioLevels::from_levels(&s).suspension, 2);
     }
 }

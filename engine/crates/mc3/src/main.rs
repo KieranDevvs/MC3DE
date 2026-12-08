@@ -1681,6 +1681,8 @@ impl Game {
                     let loads = !matches!(r.race_type.to_ascii_lowercase().as_str(), "find_hook" | "hookman_cruise" | "follow");
                     let cfg = loads.then(|| Tune::load(tune_root.join("vehicle").join("customdata").join(format!("{vp}.carcfg"))).ok()).flatten();
                     let wheels = cfg.as_ref().map_or_else(carsim::carcfg::WheelSettings::opponent_default, carsim::carcfg::WheelSettings::from_carcfg);
+                    // Its sound records' upgrade levels (the default carcfg's are 0).
+                    let audio_levels = cfg.as_ref().map(|c| engine_sound::AudioLevels::from_levels(&crate::garage::Upgrades::from_carcfg(c).state)).unwrap_or_default();
                     if let Some(cfg) = &cfg {
                         // Its paint job, plate and vinyl, as the player's (apply_car_paint).
                         let choice = mc3_assets::vinyl::CarVinyl::from_carcfg(cfg);
@@ -1731,7 +1733,7 @@ impl Game {
                                     log::warn!("opponent {vp} exhaust: {e:#}");
                                     None
                                 });
-                                game.opponents.push(OpponentCar { exhaust: exhaust.map(|f| (f, false)), car: racer_locks(c, cop, game.career.as_ref()), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
+                                game.opponents.push(OpponentCar { exhaust: exhaust.map(|f| (f, false)), car: racer_locks(c, cop, game.career.as_ref()), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), audio_levels, impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
                                     // The race path reset FUN_003F9E78; the cop path reset FUN_004111B0 runs it, then FUN_003FA048 again.
                                     let mut r = || engine_sound::Lcg::default().next01();
                                     let mut h = prerace::Hold::reset(&mut r);
@@ -1775,7 +1777,7 @@ impl Game {
                 log::info!("player {} at grid slot {slot}", slot + 1);
                 let id = game.opponents.len();
                 // The player's car and carcfg: the player's effect.
-                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot) });
+                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot) });
             }
             game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
             game.local_cam_index = vec![1; game.local_chase.len()];
@@ -5644,7 +5646,7 @@ impl App {
             if sound.opponent_count() != self.game.opponents.iter().filter(|o| o.local.is_none()).count() {
                 sound.clear_opponents();
                 for o in self.game.opponents.iter().filter(|o| o.local.is_none()) {
-                    sound.add_opponent(&o.vp);
+                    sound.add_opponent(&o.vp, o.audio_levels);
                 }
             }
             if let Some(w) = &self.game.world {
@@ -6240,6 +6242,8 @@ fn car_zones(tune_dir: Option<&str>, car_path: &str) -> Option<crate::carsim::da
 
 /// A race opponent: its car, model and AI driver (`ai_driver.rs`), and the checkpoint it heads for.
 struct OpponentCar {
+    /// Its carcfg's upgrade levels for its sound records (`engine_sound::AudioLevels`).
+    audio_levels: engine_sound::AudioLevels,
     /// Its exhaust effect (car +0x214, FUN_002ECDE8 from the car setup FUN_002F6BF8) and last frame's nitro.
     exhaust: Option<(exhaust::ExhaustFx, bool)>,
     car: Car,
@@ -7017,6 +7021,19 @@ fn turbo_hud(c: &vehicle::Car) -> hud::TurboHud {
     }
 }
 
+/// The player's `.carcfg`: `--carcfg NAME`, else the car's stock preset `<vp>.carcfg`.
+fn player_carcfg_result(args: &Args) -> Option<Result<Tune>> {
+    let car = args.car.as_deref()?;
+    let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+    let cfg_name = args.carcfg.clone().unwrap_or_else(|| sound::vp_name(car));
+    let tune_dir = args.tune.as_deref().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("../assets/tune"));
+    Some(Tune::load(tune_dir.join("vehicle").join("customdata").join(format!("{cfg_name}.carcfg"))))
+}
+
+fn player_carcfg(args: &Args) -> Option<Tune> {
+    player_carcfg_result(args)?.ok()
+}
+
 fn load_car_tune(args: &Args) -> Option<crate::carsim::tune::CarTune> {
     let car = args.car.as_deref()?;
     let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();
@@ -7025,8 +7042,7 @@ fn load_car_tune(args: &Args) -> Option<crate::carsim::tune::CarTune> {
     // the car is tuned per part by its upgrade levels (FUN_002C2FF0 → FUN_002E2300), and its wheel settings apply
     // (FUN_002E01F8).
     let cfg_name = args.carcfg.clone().unwrap_or_else(|| sound::vp_name(car));
-    let tune_dir = args.tune.as_deref().map(std::path::PathBuf::from).unwrap_or_else(|| dir.join("../assets/tune"));
-    let cfg = Tune::load(tune_dir.join("vehicle").join("customdata").join(format!("{cfg_name}.carcfg")));
+    let cfg = player_carcfg_result(args)?;
     let levels = cfg.as_ref().map(|c| crate::garage::Upgrades::from_carcfg(c).state).unwrap_or_default();
     // The bike branch (model +0x3814 = 2) differs only in which stat moves the arcade wobble, which bikes never use.
     let mut tune = car_tune_with(&root, &sound::vp_name(car), |p| crate::carsim::tune::CarPhysics::load_upgraded(p, &levels, false))?;
@@ -7121,7 +7137,8 @@ fn main() -> Result<()> {
     let sound = (!args.mute).then(|| {
         let root = args.audio.clone().map(std::path::PathBuf::from).unwrap_or_else(|| scene_dir.join("audio"));
         let city = std::path::Path::new(&args.scene).file_stem().and_then(|s| s.to_str()).and_then(|s| s.split('_').next()).map(str::to_string);
-        let audio = sound::GameAudio::new(&root, args.car.as_deref(), city.as_deref());
+        let levels = player_carcfg(&args).map(|c| crate::garage::Upgrades::from_carcfg(&c).state).unwrap_or_default();
+        let audio = sound::GameAudio::new(&root, args.car.as_deref(), city.as_deref(), engine_sound::AudioLevels::from_levels(&levels));
         let st = &args.settings;
         audio.set_user_volumes(st.volume_master, st.volume_music, st.volume_effects);
         let mut audio = audio;

@@ -96,7 +96,11 @@ Traced 2026-12-01. These are behaviours, not tuning. Addresses are code in the e
 
 ### Data (car pack, per upgrade level 0-4)
 The `vehAudio` record (car pack) has a flag at +0xC. When the flag is 0, the level is
-`min(4, cfg[+0x56] + cfg[+0x52])`; when it is set, the level is 0.
+`min(4, cfg[+0x56] + cfg[+0x52])` (exhaust + engine levels); when it is set, the level is 0. The other per-level
+records use, with the same flag rule: turbo +0x60[min(2, cfg +0x55)] (FUN_002D23E8), tyres +0x30[min(2, cfg +0x5E)]
+(FUN_002D2418), backfire +0x54[min(2, cfg +0x53)] (FUN_002D2448), gear shift +0x48[min(2, cfg +0x5A)] (FUN_002D2478)
+and the suspension sounds +0x3C[2 with cfg +0x60, else 1 with cfg +0x5F, else 0] (FUN_002D24A8). Ported as
+`engine_sound::AudioLevels` from the player's and each opponent's carcfg (every pack has 5 / 3 / 3 / 3 / 3 records).
 - +0x6C[5] **Engine** objects; +0x80[5] **Exhaust** objects (both use the engine-audio class); +0x94[5] params.
 - Engine-audio object: MinRPMRec +0x24, MaxRPMRec +0x28, NearDist +0x2C, FarDist +0x30,
   +0x34 sample count, +0x38 → 8 x {Sample[32], MinRPM +0x20, MaxRPM +0x24, MidRPM +0x28} (0x2C each),
