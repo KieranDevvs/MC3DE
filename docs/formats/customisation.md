@@ -77,7 +77,22 @@ Charger and Magnum DUB, Eclipse presets, SL55, `vp_ext_03`, the Saleen's `Logos 
 - `tune/garage/garage.garageshared` (`garageShared`, FUN_00338C48): `OverviewSpot` vec3 +0x4C, `OverviewLookatSpot`
   vec3 +0x58, `CarSpot<city>` vec3 and `CarAngle<city>` f32 per city (where the car stands in each city's garage),
   `Ambient Color` +0x8C, `Light Intensity` +0x90, `Light Color` +0x94, `Camera Transition Time` +0x64,
-  `CameraFOV` +0x68 (f32; spaces in names are dropped by the registry).
+  `CameraFOV` +0x68 (f32; spaces in names are dropped by the registry). The object is the front end's +0x8C8
+  (FUN_00324010 in the front-end constructor FUN_00324DC8: vtable 0x628650, +0x68 and +0x70 = 40, byte +0x98 = 0);
+  the keys `CarSpot%s` / `CarAngle%s` take the city records' names (DAT_00619D4C, 0x4C bytes each: sd, atlanta,
+  detroit, tokyo), the spots at +0x0C + 12 · city and the angles at +0x3C + 4 · city. FUN_00325B38 turns the car
+  (FUN_00244F20) by the session city's angle less the first city's. Ported (`garage::Shared`).
+- **Where the garage runs.** The career's garage (root state 7, from `SD_Garage` FUN_003498C8 or the pause's Go to
+  Garage) leaves through FUN_004C00D0's request 0x12: app state 5 (FUN_001A6470) sets DAT_00619B00 = 5, shows
+  loading screen 1, tears down and reloads game states 0..2 (only 1..2 when state 0 is still loaded, after
+  FUN_001A9898(…, 1, 9)) and then state 4, the front end (vtable 0x623E80: enter FUN_001BE2B0 loads the string set
+  8 `mcstrings08`, the music and sounds (`Garage`, FUN_00207700), the 0xC0-byte FUN_003B5108 object and the front
+  end FUN_003259A8 → FUN_00324DC8; leave FUN_001BE4C8). The front-end constructor loads the current garage car (the
+  garage slot DAT_006E08FD, or the showroom record when DAT_006179B5) into the player vehicle, places the camera
+  from `OverviewSpot` / `OverviewLookatSpot` and steps the car's physics 60 times to settle it (FUN_002C3338).
+  Leaving the garage (FUN_00332220): in career, with a car, DAT_00617984 = 2 and career event 5 → MenuCareer,
+  else the career's garage start (session race reset, the garage camera career +0x20..+0x2C per city); outside
+  career request 6 (back to the race) or 0x16. Not ported yet (C-01).
 
 ## Performance upgrades (`mc3::garage`)
 

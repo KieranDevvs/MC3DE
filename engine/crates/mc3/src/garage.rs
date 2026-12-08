@@ -470,9 +470,92 @@ pub fn brake_model(level: u8) -> &'static str {
     }
 }
 
+/// `tune/garage/garage.garageshared` (`garageShared`, the front end's +0x8C8, made by FUN_00324010 in the front
+/// end's constructor FUN_00324DC8 and registered by FUN_00338C48; customisation.md "Garage").
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shared {
+    /// Per city (DAT_00619D4C's order: sd, atlanta, detroit, tokyo) `CarSpot<city>` (+0x0C + 12 · city) and
+    /// `CarAngle<city>` (+0x3C + 4 · city).
+    pub car_spot: [glam::Vec3; 4],
+    pub car_angle: [f32; 4],
+    /// `OverviewSpot` (+0x4C) and `OverviewLookatSpot` (+0x58).
+    pub overview: glam::Vec3,
+    pub overview_lookat: glam::Vec3,
+    /// `AmbientColor` (+0x8C), `LightIntensity` (+0x90), `LightColor` (+0x94).
+    pub ambient: f32,
+    pub light_intensity: f32,
+    pub light_color: f32,
+    /// `CameraTransitionTime` (+0x64) and `CameraFOV` (+0x68, 40 from FUN_00324010).
+    pub transition_time: f32,
+    pub fov: f32,
+}
+
+/// The cities' names as FUN_00338C48 builds the keys (`CarSpot%s` / `CarAngle%s` with the city record's name).
+pub const SHARED_CITIES: [&str; 4] = ["sd", "atlanta", "detroit", "tokyo"];
+
+impl Default for Shared {
+    /// FUN_00324010: the FOV +0x68 (and +0x70) 40, the rest as the allocation left it (taken as 0 here; the
+    /// shipped file sets every key).
+    fn default() -> Shared {
+        Shared {
+            car_spot: [glam::Vec3::ZERO; 4],
+            car_angle: [0.0; 4],
+            overview: glam::Vec3::ZERO,
+            overview_lookat: glam::Vec3::ZERO,
+            ambient: 0.0,
+            light_intensity: 0.0,
+            light_color: 0.0,
+            transition_time: 0.0,
+            fov: 40.0,
+        }
+    }
+}
+
+impl Shared {
+    pub fn from_tune(t: &Tune) -> Shared {
+        let d = Shared::default();
+        Shared {
+            car_spot: std::array::from_fn(|i| t.vec3(&format!("CarSpot{}", SHARED_CITIES[i]), d.car_spot[i])),
+            car_angle: std::array::from_fn(|i| t.f32(&format!("CarAngle{}", SHARED_CITIES[i]), d.car_angle[i])),
+            overview: t.vec3("OverviewSpot", d.overview),
+            overview_lookat: t.vec3("OverviewLookatSpot", d.overview_lookat),
+            ambient: t.f32("AmbientColor", d.ambient),
+            light_intensity: t.f32("LightIntensity", d.light_intensity),
+            light_color: t.f32("LightColor", d.light_color),
+            transition_time: t.f32("CameraTransitionTime", d.transition_time),
+            fov: t.f32("CameraFOV", d.fov),
+        }
+    }
+
+    /// FUN_00325B38: the turn (about y, FUN_00244F20) from the first city's car angle to the session city's
+    /// (DAT_00619B10 +0).
+    pub fn turn(&self, city: usize) -> f32 {
+        self.car_angle.get(city).copied().unwrap_or(self.car_angle[0]) - self.car_angle[0]
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn garage_shared_from_the_tune() {
+        let t = Tune::parse("garageShared {
+  OverviewSpot -4.405394 1.487188 4.008463
+  CarSpotatlanta 318.587402 0.049989 145.357864
+  CarAnglesd 3.099997
+  CarAngleatlanta 1.234237
+  CameraTransitionTime 0.3
+}
+");
+        let s = Shared::from_tune(&t);
+        assert_eq!(s.overview, glam::Vec3::new(-4.405394, 1.487188, 4.008463));
+        assert_eq!(s.car_spot[1], glam::Vec3::new(318.587402, 0.049989, 145.357864));
+        assert_eq!(s.car_spot[0], glam::Vec3::ZERO);
+        assert_eq!((s.transition_time, s.fov), (0.3, 40.0));
+        assert!((s.turn(1) - (1.234237 - 3.099997)).abs() < 1e-6);
+        assert_eq!(s.turn(0), 0.0);
+    }
 
     #[test]
     fn car_record_bytes_follow_the_ps2_layout() {
