@@ -7,7 +7,8 @@
 use glam::Vec3;
 
 /// FUN_0033EB28 (the arcade and career race set-ups, 0x33E40C / 0x34C720): session +0x2C = 100 for a frenzy race; the
-/// frenzy set-up FUN_003F7640 copies it to the target +0x13E4.
+/// frenzy set-up FUN_003F7640 copies it to the target +0x13E4 (0 when byte +0x13EE is set). MenuCustomRaceType's
+/// `RO_Point_Limit` changes it (0, 100, 250, 500, 750, 1000); 0 (`GP_None`) leaves only the time (FUN_003F7FC0).
 pub const TARGET: i32 = 100;
 /// Race +0x12E0: the forced-nitro timer's restart value (FUN_003F74A0, 15.0).
 pub const NITRO_PERIOD: f32 = 15.0;

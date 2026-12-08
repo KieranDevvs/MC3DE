@@ -240,6 +240,9 @@ struct Args {
     /// `--last-man-out`: the set-up's Last Man Out (+0x46, MenuCustomRaceType's `RO_LastManOut`), copied to the
     /// session DAT_00619B10 +0x46 (`lastman`).
     last_man_out: bool,
+    /// `--point-limit N`: the set-up's limit +0x2C (session +0x2C; FUN_0033EB28's default, 100 for frenzy, when
+    /// absent), MenuCustomRaceType's `RO_Point_Limit` / `RO_Capture_Limit` / `RO_Paint_Percentage`. Frenzy's target.
+    point_limit: Option<i32>,
     /// `--traffic N`: the session's traffic option +0x0C (0 none, 1 low, 2 medium, 3 high, 4 the race's own; the
     /// session reset FUN_004BDDE0 sets 4; MenuCustom's cross FUN_0034BAC0 stores a choice other than 4).
     traffic: Option<i32>,
@@ -325,6 +328,7 @@ fn parse_args() -> Result<Args> {
         race: None,
         laps: None,
         last_man_out: false,
+        point_limit: None,
         traffic: None,
         opponents: None,
         race_setup: None,
@@ -353,6 +357,7 @@ fn parse_args() -> Result<Args> {
             "--race" => out.race = Some(value()?),
             "--laps" => out.laps = Some(value()?.parse()?),
             "--last-man-out" => out.last_man_out = true,
+            "--point-limit" => out.point_limit = Some(value()?.parse()?),
             "--traffic" => out.traffic = Some(value()?.parse()?),
             "--opponent-slots" => {
                 let v = value()?;
@@ -1558,7 +1563,12 @@ impl Game {
             }
         }
         game.race = race.as_ref().map(|r| (race::RaceProgress::new(r), race::RaceClock::new(r, camera_length, intro_length)));
-        game.frenzy = game.race.as_ref().filter(|(p, _)| p.race_type == 18).map(|_| frenzy::Frenzy::new());
+        // FUN_003F7640: the target +0x13E4 = session +0x2C (byte +0x13EE clear).
+        game.frenzy = game.race.as_ref().filter(|(p, _)| p.race_type == 18).map(|_| {
+            let mut f = frenzy::Frenzy::new();
+            f.target = args.point_limit.unwrap_or(frenzy::TARGET);
+            f
+        });
         game.road_density = race.as_ref().zip(game.race.as_ref()).map(|(r, (p, _))| traffic::race_road_density(r.density, args.traffic.unwrap_or(4), p.race_type as usize));
         // Autocross (type 21): the loader FUN_003F1CC0 reads `<race>.autox` beside the `.rac` and draws the slots'
         // cars (FUN_003F2B88); the set-up vt+0xEC (FUN_003F20F0 → FUN_003F2D28) the slots' times and the target, from
@@ -7763,6 +7773,8 @@ impl App {
             self.args.race = race;
             self.args.laps = Some(laps);
             self.args.last_man_out = a.race_type.is_some_and(|t| t.last_man_out);
+            // FUN_0034C870 copies the set-up (its limit +0x2C) to the session.
+            self.args.point_limit = Some(a.battle.limit);
             self.args.traffic = a.traffic_option();
             self.args.opponents = a.opponent_option();
             let weather = if scene.contains("_rainy") { 2 } else { 0 };
