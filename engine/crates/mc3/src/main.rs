@@ -242,7 +242,8 @@ struct Args {
     /// `--opponents N,M`: the arcade set-up's opponent count +0x40 (N) and the race record's `OpponentCount` (M):
     /// FUN_004CD2B0 clears the session mask's bits N..M, so the `.rac` `Opponent` blocks N..M do not spawn.
     opponents: Option<(i32, i32)>,
-    /// The arcade's race set-up block (FUN_0033E850 → FUN_004CD108 → FUN_004CD2B0; not a flag): its mask replaces
+    /// The arcade's race set-up block (FUN_0033E850 → FUN_004CD108 → FUN_004CD2B0; `--opponent-slots
+    /// MASK;vp:config:upgrade;…` sets it by hand, an empty entry leaving the racer's car): its mask replaces
     /// `opponents`', and each slot (vehicle, config name, upgrade blend) replaces the kept competitor's car
     /// (FUN_003D7760).
     race_setup: Option<ArcadeRaceSetup>,
@@ -347,6 +348,18 @@ fn parse_args() -> Result<Args> {
             "--race" => out.race = Some(value()?),
             "--laps" => out.laps = Some(value()?.parse()?),
             "--traffic" => out.traffic = Some(value()?.parse()?),
+            "--opponent-slots" => {
+                let v = value()?;
+                let mut parts = v.split(';');
+                let mask = u32::from_str_radix(parts.next().unwrap_or("").trim_start_matches("0x"), 16)?;
+                let slots = parts
+                    .map(|s| {
+                        let f: Vec<&str> = s.split(':').collect();
+                        (f.len() == 3).then(|| (f[0].to_string(), f[1].to_string(), f[2].parse().unwrap_or(0.0)))
+                    })
+                    .collect();
+                out.race_setup = Some(ArcadeRaceSetup { mask, slots });
+            }
             "--opponents" => {
                 let v = value()?;
                 let (n, m) = v.split_once(',').ok_or_else(|| anyhow::anyhow!("--opponents N,M"))?;
@@ -1884,12 +1897,10 @@ impl Game {
                     let loads = !matches!(r.race_type.to_ascii_lowercase().as_str(), "find_hook" | "hookman_cruise" | "follow");
                     // A set-up slot's name (racer setup +0x279, the arcade's `<vehicle>_<n>` preset) comes first.
                     let named = args.race_setup.as_ref().and_then(|s| s.slots.get(slot)?.as_ref()).map(|s| s.1.clone()).filter(|n| !n.is_empty());
-                    let cfg = loads
-                        .then(|| {
-                            let dir = tune_root.join("vehicle").join("customdata");
-                            named.and_then(|n| Tune::load(dir.join(format!("{n}.carcfg"))).ok()).or_else(|| Tune::load(dir.join(format!("{vp}.carcfg"))).ok())
-                        })
-                        .flatten();
+                    let dir = tune_root.join("vehicle").join("customdata");
+                    let cfg_name = loads.then(|| named.into_iter().chain(std::iter::once(vp.clone())).find(|n| dir.join(format!("{n}.carcfg")).is_file())).flatten();
+                    let cfg = cfg_name.as_ref().and_then(|n| Tune::load(dir.join(format!("{n}.carcfg"))).ok());
+                    log::info!("opponent {slot}: {vp}, carcfg {}, upgrade {}", cfg_name.as_deref().unwrap_or("(default)"), o.upgrade);
                     let wheels = cfg.as_ref().map_or_else(carsim::carcfg::WheelSettings::opponent_default, carsim::carcfg::WheelSettings::from_carcfg);
                     // Its sound records' upgrade levels (the default carcfg's are 0).
                     let audio_levels = cfg.as_ref().map(|c| engine_sound::AudioLevels::from_levels(&crate::garage::Upgrades::from_carcfg(c).state)).unwrap_or_default();
