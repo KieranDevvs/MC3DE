@@ -9,6 +9,51 @@ pub const MODES: [&str; 6] = ["garage", "career", "arcade", "network", "generic"
 pub const ARCADE: usize = 2;
 /// Mode +0x17 of a restart / a city load (type 0 / 3).
 pub const GENERIC: usize = 4;
+/// Modes 1 / 5: a career race (`career`), in Tokyo the challenge (`challenge`).
+pub const CAREER: usize = 1;
+pub const CHALLENGE: usize = 5;
+
+/// +0x18's names (0x639080), `Game` / `GameID`.
+pub const GAMES: [&str; 5] = ["filler", "hookman", "tournament", "classrace", "worldchamp"];
+
+/// What the current career race record is, for the career loading screen (FUN_001AB138 type 2 in career; the record
+/// FUN_004C7D28).
+#[derive(Clone, Debug, PartialEq)]
+pub enum CareerRace {
+    /// No current race, or a filler (FUN_004C9D40).
+    Filler,
+    /// A side quest (`SideQuestIdx` +0x06): its class index (0x639200: culture … sportbike).
+    Class(usize),
+    /// A task's race (`TaskType` +0x1E): the task's type and instance names (FUN_004D38D0, FUN_004C9E30).
+    Task(String, String),
+    /// A hookman's race: the city's hookman name (city record +0x2C).
+    Hookman(String),
+}
+
+/// The class names of the side-quest loading screens (0x639200).
+const CLASSES: [&str; 7] = ["culture", "suv", "performance", "luxury", "muscle", "chopper", "sportbike"];
+
+/// FUN_001AB138's career pack and +0x18 (`GAMES`): a filler (or none) `loadscreen_career_filler_<letter>NN` with NN
+/// `rand() % 10 + 1`; a side quest `loadscreen_career_class_<class>1` (3); a `TokyoTournament` task
+/// `loadscreen_career_tokyo_<instance>` and a `Tournament` one `loadscreen_career_tournament_<instance>` (2), another
+/// task's race the filler pack; a hookman's race `loadscreen_career_<hookman>` (1). The caller falls back to the
+/// generic pack when the file is missing (FUN_0042A2B8).
+pub fn career_pack(race: &CareerRace, letter: &str, rand: &mut crate::sound::GameRand) -> (String, usize) {
+    let mut filler = || format!("loadscreen_career_filler_{letter}{:02}", rand.next() % 10 + 1);
+    match race {
+        CareerRace::Filler => (filler(), 0),
+        CareerRace::Class(c) => match CLASSES.get(*c) {
+            Some(n) => (format!("loadscreen_career_class_{n}1"), 3),
+            None => (String::new(), 0),
+        },
+        CareerRace::Task(ty, inst) if ty.eq_ignore_ascii_case("TokyoTournament") => (format!("loadscreen_career_tokyo_{}", inst.to_ascii_lowercase()), 2),
+        CareerRace::Task(ty, inst) if ty.eq_ignore_ascii_case("Tournament") => (format!("loadscreen_career_tournament_{}", inst.to_ascii_lowercase()), 2),
+        CareerRace::Task(..) => (filler(), 0),
+        // The names keep their case (`Culture_1_part_1`); the disc's lookup ignores it, the exported files are
+        // lower case.
+        CareerRace::Hookman(h) => (format!("loadscreen_career_{}", h.to_ascii_lowercase()), 1),
+    }
+}
 
 /// The `RacetypeID` of race type `t` with `laps` laps: table 0x639140 (`None` for its null entry, type 3), or
 /// `circuit` for the ordered types 7..=9 over more than one lap.
@@ -88,15 +133,15 @@ pub struct RaceInfo<'a> {
 /// `RewardType` …, `ClassClubName`) are the constructor's: empty, `RewardType` `none`, `CurrentEvent` /
 /// `NumberOfEvent` 1. `MyMoney` is the profile's money +0xAC0 (FUN_003240B0's `$1,234,567`): the engine has no saved
 /// profile yet (S-01), so it is a new profile's, `start_money` (`career_start_money`).
-pub fn globals(strings: &Strings, mode: usize, city: &str, race: Option<&RaceInfo>, start_money: i32) -> Vec<(&'static str, Global)> {
+pub fn globals(strings: &Strings, mode: usize, game: usize, city: &str, race: Option<&RaceInfo>, start_money: i32) -> Vec<(&'static str, Global)> {
     let text = |id: &str, size| Global::Str(field(strings.lookup(id).unwrap_or(""), size));
     let mut out = vec![
         ("City", text(city, 0x14)),
         ("Mode", text(&format!("ls_{}", MODES[mode]), 0x40)),
         ("ModeID", Global::Str(MODES[mode].into())),
-        // +0x18 is set only by the career branches (0x639080: filler, hookman, tournament, classrace, worldchamp).
-        ("Game", Global::Str("filler".into())),
-        ("GameID", Global::Str("filler".into())),
+        // +0x18 is set only by the career branches (`GAMES`).
+        ("Game", Global::Str(GAMES[game].into())),
+        ("GameID", Global::Str(GAMES[game].into())),
     ];
     let (mut racetype, mut id, mut name) = (Global::Str(String::new()), None, Global::Str(String::new()));
     if let Some(r) = race {
@@ -209,5 +254,17 @@ mod tests {
             let n: u32 = arcade_pack("a", &mut r)[19..].parse().unwrap();
             assert!((1..=5).contains(&n));
         }
+    }
+
+    #[test]
+    fn career_packs() {
+        let mut r = crate::sound::GameRand::new(1);
+        let (f, g) = career_pack(&CareerRace::Filler, "s", &mut r);
+        assert!(f.starts_with("loadscreen_career_filler_s") && f.len() == "loadscreen_career_filler_s01".len() && g == 0, "{f}");
+        assert_eq!(career_pack(&CareerRace::Class(4), "a", &mut r), ("loadscreen_career_class_muscle1".into(), 3));
+        assert_eq!(career_pack(&CareerRace::Task("Tournament".into(), "sdbalboa".into()), "s", &mut r), ("loadscreen_career_tournament_sdbalboa".into(), 2));
+        assert_eq!(career_pack(&CareerRace::Task("TokyoTournament".into(), "tktunerclub".into()), "t", &mut r), ("loadscreen_career_tokyo_tktunerclub".into(), 2));
+        assert_eq!(career_pack(&CareerRace::Hookman("Culture_1_part_1".into()), "s", &mut r), ("loadscreen_career_culture_1_part_1".into(), 1));
+        assert_eq!(career_pack(&CareerRace::Task("CareerStart".into(), "CareerStart".into()), "s", &mut r).1, 0);
     }
 }

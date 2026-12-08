@@ -282,6 +282,8 @@ struct Args {
     /// A career race's difficulty inputs (DAT_00619B00 = 2): the current race record's `CareerOrder` (+0x25), its
     /// preset flow (FUN_004CFDF8), `RetryScore` (+0x0C) and `TargetRetryScore` (+0x08).
     career_difficulty: Option<(i32, usize, f32, f32)>,
+    /// A career race's current record for its loading screen (FUN_001AB138 in career).
+    career_load: Option<loadscreen::CareerRace>,
 }
 
 /// The arcade race's set-up block as the race load reads it.
@@ -370,6 +372,7 @@ fn parse_args() -> Result<Args> {
         opponents: None,
         race_setup: None,
         career_difficulty: None,
+        career_load: None,
     };
     while let Some(a) = args.next() {
         let mut value = || args.next().with_context(|| format!("{a} needs a value"));
@@ -6993,6 +6996,7 @@ impl Loading {
             Some((race_type, current.map(|i| (list[i].name.clone(), list[i].laps))))
         });
         let mut mode = loadscreen::GENERIC;
+        let mut game = 0;
         let pack_name = if legal {
             Some(format!("legal_{}", args.settings.lang()))
         } else {
@@ -7000,6 +7004,14 @@ impl Loading {
                 let generic = format!("loading_generic_{l}");
                 if race.is_none() {
                     return generic;
+                }
+                // In career the pack follows the current race record, the mode is career (challenge in Tokyo) and
+                // a missing pack falls back to the generic one with the mode kept.
+                if let Some(c) = &args.career_load {
+                    let (name, g) = loadscreen::career_pack(c, l, &mut sound::GameRand::shared());
+                    mode = if l == "t" { loadscreen::CHALLENGE } else { loadscreen::CAREER };
+                    game = g;
+                    return if !name.is_empty() && flash_dir.join(format!("{name}.pck")).is_file() { name } else { generic };
                 }
                 let name = loadscreen::arcade_pack(l, &mut sound::GameRand::shared());
                 if flash_dir.join(format!("{name}.pck")).is_file() {
@@ -7019,7 +7031,7 @@ impl Loading {
             log::info!("loading screen {name}");
             p.set_global("showMenus", flash::Value::Int(1));
             if let Some(strings) = &strings {
-                for (k, v) in loadscreen::globals(strings, mode, &city, if mode == loadscreen::ARCADE { info.as_ref() } else { None }, loadscreen::career_start_money(&tune)) {
+                for (k, v) in loadscreen::globals(strings, mode, game, &city, if matches!(mode, loadscreen::ARCADE | loadscreen::CAREER | loadscreen::CHALLENGE) { info.as_ref() } else { None }, loadscreen::career_start_money(&tune)) {
                     p.set_global(k, match v {
                         loadscreen::Global::Str(s) => flash::Value::Str(s.into()),
                         loadscreen::Global::Int(i) => flash::Value::Int(i),
@@ -9415,6 +9427,16 @@ impl App {
             let o = &c.kb.open[i];
             (o.career_order as i32, difficulty::career_flow(o.r.side_quest, o.task_type, o.r.hookman), o.r.retry_score, o.r.target_retry_score)
         });
+        self.args.career_load = Some(match c.kb.find_open(c.kb.current).map(|i| &c.kb.open[i]) {
+            None => loadscreen::CareerRace::Filler,
+            Some(o) if o.is_filler() => loadscreen::CareerRace::Filler,
+            Some(o) if 0 <= o.r.side_quest => loadscreen::CareerRace::Class(o.r.side_quest as usize),
+            Some(o) if o.r.hookman == -1 => {
+                let (ty, inst) = kb::TaskNames::names(&c.tasks, o.task_type, o.task);
+                loadscreen::CareerRace::Task(ty, inst)
+            }
+            Some(o) => loadscreen::CareerRace::Hookman(c.t.hookmen.get(o.r.city as usize).and_then(|h| h.get(o.r.hookman as usize)).cloned().unwrap_or_default()),
+        });
         self.args.race = Some(file);
         self.args.laps = None;
         self.args.last_man_out = false;
@@ -9435,6 +9457,7 @@ impl App {
         let scene = self.career_scene(city, c.conditions.time, c.conditions.weather);
         log::info!("career cruise in {scene}");
         self.args.career_difficulty = None;
+        self.args.career_load = None;
         self.args.race = None;
         self.args.race_setup = None;
         self.args.laps = None;
@@ -9587,6 +9610,7 @@ impl App {
             self.title = None;
             self.career_session = false;
             self.args.career_difficulty = None;
+            self.args.career_load = None;
             let mut l = Loading::start(&self.args, false, false);
             l.restart = true;
             self.loading = Some(l);

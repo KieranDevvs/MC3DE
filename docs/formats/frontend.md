@@ -921,8 +921,23 @@ FUN_001AB138 (object constructor FUN_001AB090) picks the loading movie by the ty
 | 5 | — | `transition` | — |
 
 The letter is the city record's +4 (s, a, d, t). NN is `rand() % 5 + 1` for arcade and `rand() % 10 + 1` for network,
-drawn on the shared seed DAT_006D5558. Career races pick from the `loadscreen_career_*` set. If `$/flash/<name>` is
-missing (FUN_0042A2B8), the screen falls back to `loading_generic_<letter>`.
+drawn on the shared seed DAT_006D5558. If `$/flash/<name>` is missing (FUN_0042A2B8), the screen falls back to
+`loading_generic_<letter>`.
+
+Career races (type 2 with DAT_00619B00 = 2, traced 2026-12-08) pick by the current race record (FUN_004C7D28) and set
+the mode +0x17 to 1 `career` (5 `challenge` in Tokyo) and +0x18 (`Game`):
+- no record, or a filler (FUN_004C9D40): `loadscreen_career_filler_<letter><NN>`, NN `rand() % 10 + 1` (+0x18 0, +0x5A 1);
+- a side quest (+0x06 set): `loadscreen_career_class_<class>1` with the class name table 0x639200 (culture, suv,
+  performance, luxury, muscle, chopper, sportbike); +0x85 the class name, +0x95 `ls_<class>` looked up, +99 the class's
+  progress + 1 (FUN_004D1160), +100 its total (FUN_004D1120); +0x18 3, +0x5A 3;
+- a hookman's race (+0x05 ≠ −1): `loadscreen_career_<hookman name>` (city record +0x2C); +0x65 the name looked up,
+  +99 the hookman's races beaten + 1, +100 its `NumRaces` (+0x34 entry +0); +0x18 1, +0x5A 1;
+- a task's race: by its type's name (FUN_004D38D0) `TokyoTournament` → `loadscreen_career_tokyo_<instance>`,
+  `Tournament` → `loadscreen_career_tournament_<instance>` (+0x75 the instance name looked up, +99 / +100 from
+  FUN_004AA9B8 / FUN_004AA998 of the tournament; +0x18 2, +0x5A 3); another type the filler pack;
+- the record's prize +0x28 above 1 is formatted as money into +0x5B (`RewardValue`), and FUN_0026D580 runs on it.
+Ported (`loadscreen::career_pack`, the mode and `Game`); the career texts (+0x5A..+0x95: the reward, event counts,
+hookman / tournament / class names) keep the constructor's defaults (G-04).
 
 It then sets these `_global` values, in order (all strings unless noted):
 
