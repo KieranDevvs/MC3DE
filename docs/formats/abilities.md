@@ -69,6 +69,32 @@ files' `m_rSlowMotionDuration`, `m_rSlowMotionTimeWarp`, `m_rRiseScaleTimeWarp`,
   `m_lightningColor2` +0xB0. (Four files, nitro, shield, stealthmode and teleport, head the block `parFileIO`; the reader skips the
   class-name token (tune.md), so they load the same; they have no lightning colours, which keep their defaults.)
 
+### Pickup records (traced 2026-12-08)
+
+The race's powerup list (race +0x80, loaded by FUN_005525C0 from `NumPowerUps n`; 0x4C-byte records, constructor
+FUN_00551CA8 / defaults FUN_00551D88; reader FUN_00552DF0 → FUN_00552EA0 + FUN_005530A8; `mc3_assets::race::PowerUp`):
++0 `PickupType` (0x622FB8: 0 `Powerup`, 1 `Flag`, 2 `FlagReturn`, 3 `Respawn`; another word loops forever), +4
+`ResetOnLap` (default 1), +6 `MysteryPowerUp`, +7 `DisableInAIGame` (both optional), +8 `SpawnInterval` (default −1),
++0x0C the current type (0x10 none), +0x10 the state, +0x14 a timer, +0x1C `Position`, +0x28 `Height`, `Radius a b`:
+a → +0x34 (default 1), b → +0x2C with b² at +0x30 (default 2), +0x38 the type bits (+0x3C one word, +0x3E 15 types),
++0x48 the state vtable (0x634D90). `NumPowerUpTypes k` lists k names of the table 0x622F28 (`Nitro`, `Ice`,
+`ReverseSteer`, `SwapPosition`, `StealthMode`, `Disrupter`, `Shield`, `Quad`, `Bouncy`, `Go`, `Stop`, `Teleport`,
+`Decoy`, `Guns`, `Missile`); each sets its index's bit except `Decoy` → bit 1, `Bouncy` → bit 11 and `SwapPosition`,
+which clears bit 3; a count that differs from the names found loops forever. A `Powerup` record is kept only when
+the session's power-ups option (+0x1C: the set-up default 1 for tag and paint, MenuCustom's toggle, frontend.md) is
+on. The shipped races hold 29,740 records (28,286 `Powerup`, 727 `Flag`, 727 `FlagReturn`) in the blitz, capture the
+flag, detonate, paint and tag races.
+
+- Pickup (FUN_00551500, offline): with the record in state 1 and its trigger test (state vt+0x10) passing for the
+  car, the LCG DAT_006D5550 (× 0x343FD + 0x269EC3) draws r = (seed >> 16) & 0x7FFF and FUN_005518C8 hands the record's
+  type (+0x0C) to the car's holder (FUN_002DB538, vehicle +0x14 +0x44, with the position +0x1C), then FUN_00552188
+  draws the next type: from r mod 15 the first set bit going round (0x10 with none); FUN_005520F8 restarts the
+  timer and sets state 0, or 3 (gone) with a negative `SpawnInterval`.
+- FUN_002DB538 (the holder): type 0 (`+1 Nitro`) adds a nitro charge (car +0x180 +0x12) below its cap +0x0E; another
+  type is taken only while the holder is empty (+0x3C = 0x10) unless forced (argument 3): the powerup object (list
+  DAT_00618ADC +0x0C) is offered the car (vt+0x10), and the holder keeps the type (+0x3C), the position (+0x40..) and
+  +0x4C = 1 (0 when the object is instant, +5 clear, or the holder's +0x78 is set).
+
 Behaviour (gauge fill, strikes, time warp, powerup effects) is X-10.
 
 ## Run-time object (car +0x180; X-10)

@@ -2561,6 +2561,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       abilities.md "Run-time object"; wreck recovery, GU-64: owner +0x44's reset FUN_002DADE8 clears the held powerup,
       +0x3C = 0x10) (cops, GU-63: the watch skips a target in Stealth, powerup 4, and the Disruptor, 5) (AI speed, GU-54: FUN_003FA988 scales a racer's target speed by 0.75 while it holds the Disruptor, holder +0x80 type 5) (AI use, from GU-54: the racers' stuck test FUN_003FD2A0 / FUN_003FD3F0 fires a held powerup as action 7 / 8,
       opponent-ai.md "Stuck reactions"; the ram reaction skips a player in Stealth; neither runs without powerups)
+      (started 2026-12-08: powerups exist offline, in arcade's tag / paint / capture the flag / blitz / detonate races
+      with the set-up's power-ups option, abilities.md "Pickup records"; the `.rac` `PowerUp` records are parsed,
+      `mc3_assets::race::PowerUp`; open: the pickup objects' runtime (states, spawn timer, triggers, draw), the
+      holder and the 13 powerup effects, the AI's use)
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the
       finish, unit-tested only so far, GU-67)
 - [x] G-12 Cheat codes: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the

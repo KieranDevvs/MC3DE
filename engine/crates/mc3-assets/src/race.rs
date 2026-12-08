@@ -330,6 +330,75 @@ impl CameraNode {
     }
 }
 
+/// The powerup names of `NumPowerUpTypes` (0x622F28, FUN_005530A8), in their bit order.
+pub const POWERUP_NAMES: [&str; 15] = [
+    "Nitro", "Ice", "ReverseSteer", "SwapPosition", "StealthMode", "Disrupter", "Shield", "Quad", "Bouncy", "Go", "Stop", "Teleport", "Decoy", "Guns", "Missile",
+];
+
+/// One `PowerUp` record (FUN_00552DF0 → FUN_00552EA0 / FUN_005530A8, 0x4C bytes in the race's powerup list +0x80;
+/// defaults FUN_00551D88).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PowerUp {
+    /// `Position` (+0x1C).
+    pub position: Vec3,
+    /// `Radius a b`: a → +0x34 (default 1), b → +0x2C with b² at +0x30 (default 2).
+    pub radius: f32,
+    pub radius2: f32,
+    /// `Height` (+0x28).
+    pub height: f32,
+    /// `PickupType` (+0): 0 `Powerup`, 1 `Flag`, 2 `FlagReturn`, 3 `Respawn` (0x622FB8; another word hangs the reader).
+    pub kind: u8,
+    /// `ResetOnLap` (+4, default 1), `MysteryPowerUp` (+6), `DisableInAIGame` (+7): > 0.
+    pub reset_on_lap: bool,
+    pub mystery: bool,
+    pub disable_in_ai: bool,
+    /// `SpawnInterval` (+8, default −1).
+    pub spawn_interval: f32,
+    /// `NumPowerUpTypes` names as bits of +0x38 (15 types, +0x3E): each name's index, except `Decoy` (12) → bit 1,
+    /// `Bouncy` (8) → bit 11 and `SwapPosition` (3), which clears bit 3.
+    pub types: u16,
+}
+
+impl Default for PowerUp {
+    fn default() -> PowerUp {
+        PowerUp { position: Vec3::ZERO, radius: 1.0, radius2: 2.0, height: 0.0, kind: 0, reset_on_lap: true, mystery: false, disable_in_ai: false, spawn_interval: -1.0, types: 0 }
+    }
+}
+
+fn powerup(n: &Node) -> Option<PowerUp> {
+    let mut p = PowerUp::default();
+    let num = |k: &str| n.child(k).and_then(|c| c.args.first()).and_then(|v| v.parse::<f32>().ok());
+    if let Some(c) = n.child("Position") {
+        if let [x, y, z, ..] = c.floats()[..] {
+            p.position = Vec3::new(x, y, z);
+        }
+    }
+    if let Some(c) = n.child("Radius") {
+        let f = c.floats();
+        p.radius = f.first().copied().unwrap_or(p.radius);
+        p.radius2 = f.get(1).copied().unwrap_or(p.radius2);
+    }
+    p.height = num("Height").unwrap_or(0.0);
+    let kind = n.child("PickupType").and_then(|c| c.args.first())?;
+    p.kind = ["Powerup", "Flag", "FlagReturn", "Respawn"].iter().position(|k| k.eq_ignore_ascii_case(kind))? as u8;
+    p.reset_on_lap = num("ResetOnLap").is_none_or(|v| v > 0.0);
+    p.mystery = num("MysteryPowerUp").is_some_and(|v| v > 0.0);
+    p.disable_in_ai = num("DisableInAIGame").is_some_and(|v| v > 0.0);
+    p.spawn_interval = num("SpawnInterval").unwrap_or(-1.0);
+    if let Some(t) = n.child("NumPowerUpTypes") {
+        for c in &t.children {
+            let Some(i) = POWERUP_NAMES.iter().position(|k| k.eq_ignore_ascii_case(&c.key)) else { continue };
+            match i {
+                12 => p.types |= 1 << 1,
+                8 => p.types |= 1 << 11,
+                3 => p.types &= !(1 << 3),
+                _ => p.types |= 1 << i,
+            }
+        }
+    }
+    Some(p)
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Race {
     /// `numBangers n` + n lines `<prop type> x y z dx dy dz f1 f2 "" "" "" ""` (FUN_003D6240, race +0x71C the count).
@@ -366,6 +435,9 @@ pub struct Race {
     /// `FinishingGrid n { RacerData x y z dx dy dz … }` (FUN_003D9220, race +0x714 count / +0x718 entries): the racers'
     /// places for the race end (FUN_003DD5F0), position and direction.
     pub finishing_grid: Vec<(Vec3, Vec3)>,
+    /// `NumPowerUps n` + n `PowerUp` records (FUN_005525C0). The game keeps a `Powerup` (kind 0) record only when the
+    /// session's power-ups option (+0x1C) is on; all are kept here.
+    pub powerups: Vec<PowerUp>,
     /// `NumPreRaceCameras`: the `CameraNode` (race +0x694) and `FinishingCameraNode` (+0x6D4, direction negated).
     pub pre_race_camera: Option<CameraNode>,
     pub finishing_camera: Option<CameraNode>,
@@ -773,6 +845,10 @@ pub fn parse(text: &str) -> Result<Race> {
                     race.finishing_camera = Some(node);
                 }
             }
+            "numpowerups" => {
+                let count: usize = n.args.first().and_then(|a| a.parse().ok()).unwrap_or(0);
+                race.powerups = tree.iter().filter(|c| c.key.eq_ignore_ascii_case("PowerUp")).take(count).filter_map(powerup).collect();
+            }
             "finishinggrid" => {
                 let count: usize = n.args.first().and_then(|a| a.parse().ok()).unwrap_or(0);
                 race.finishing_grid = n
@@ -844,6 +920,34 @@ mod tests {
             }
         }
         eprintln!("lap cuts {cuts}, with redo {redo}, first shortcut −1: {negative}");
+    }
+
+    #[test]
+    fn powerups_of_the_shipped_races() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/tune/race");
+        let mut stack = vec![root];
+        let (mut declared, mut parsed, mut kinds) = (0, 0, [0usize; 4]);
+        while let Some(d) = stack.pop() {
+            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                    continue;
+                }
+                if p.extension().is_none_or(|x| x != "rac") {
+                    continue;
+                }
+                let text = crate::overlay::read_to_string(&p).unwrap_or_default();
+                let Ok(r) = parse(&text) else { continue };
+                declared += text.lines().filter_map(|l| l.trim().strip_prefix("NumPowerUps ")).filter_map(|v| v.trim().parse::<usize>().ok()).sum::<usize>();
+                parsed += r.powerups.len();
+                for p in &r.powerups {
+                    kinds[p.kind as usize] += 1;
+                }
+            }
+        }
+        eprintln!("powerups: {parsed} of {declared} declared, kinds {kinds:?}");
+        assert_eq!(parsed, declared);
     }
 
     #[test]
@@ -1019,6 +1123,42 @@ Opponent
     }
 
     const SAMPLE: &str = "RaceType cp_ordered\nNumOfLaps 2 \nPlayerPosDir 1.0\t0.0\t2.0  -1.0\t0.0\t0.0 \nnumCheckpoints 1 \n\nCheckpoint 5 0 6  7.4  32.9  500.0  0.0  Arrow 4.0  0  Type Normal \nnumOpponents 1 \n\nOpponent\n{\n\tCarType vp_saleens7_04\n\tPosDir 3 0 4  0 0 1 \n\tRoute\n\t{\n\t\tnumWaypoints 0\n\t}\n}\nCutSceneList\n{\n\tnumCutSceneNodes 2\n\tCutScene 5\n\t{\n\t\tfilename 2 a_2c\n\t\tfilename 3 a_3c\n\t\tPos 10 0 0\n\t\tEndPos 5 0 0\n\t}\n\tFinishingCutScene 7\n\t{\n\t\tfilename 2 b\n\t\tPos 0 0 0\n\t\tEndPos 0 0 0\n\t}\n}\n";
+
+    #[test]
+    fn parses_the_powerups() {
+        let r = parse("RaceType tag
+NumPowerUps 1
+
+PowerUp
+{
+	Position 1 7 -2 
+	Radius 5.0  5.5 
+	Height 4.0 
+	PickupType Powerup
+	ResetOnLap 1 
+	MysteryPowerUp 0 
+	DisableInAIGame 0 
+	SpawnInterval 3.0 
+	NumPowerUpTypes 4 
+	{
+		Nitro
+		SwapPosition
+		Bouncy
+		Decoy
+	}
+}
+PowerUp
+{
+	PickupType Flag
+}
+").unwrap();
+        assert_eq!(r.powerups.len(), 1);
+        let p = &r.powerups[0];
+        assert_eq!((p.position, p.radius, p.radius2, p.height, p.kind), (Vec3::new(1.0, 7.0, -2.0), 5.0, 5.5, 4.0, 0));
+        assert!(p.reset_on_lap && !p.mystery && !p.disable_in_ai);
+        assert_eq!(p.spawn_interval, 3.0);
+        assert_eq!(p.types, 1 | 1 << 1 | 1 << 11);
+    }
 
     #[test]
     fn parses_the_finishing_grid() {
