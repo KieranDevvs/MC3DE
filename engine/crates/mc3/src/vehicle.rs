@@ -57,13 +57,19 @@ pub struct Controls {
 pub const GROUP_CITY: Group = Group::GROUP_1;
 pub const GROUP_CAR: Group = Group::GROUP_2;
 pub const GROUP_PROP: Group = Group::GROUP_3;
-/// A Last Man Out racer once eliminated (FUN_003F8E98 → FUN_002F3860: its collision group and mask both 0x800, the
-/// old ones kept): it meets the city and other ghosts only (whether the game's city meets group 0x800 is GU-91).
+/// A Last Man Out racer once eliminated (FUN_003F8E98 → FUN_002F3860: its archetype's IncludeFlags (+0x14) and the
+/// car's +0xBC become 0x800, the old ones kept). Pairs collide when each one's IncludeFlags meet the other's
+/// TypeFlags (+0x10; FUN_004E5118, and the ray filter FUN_004E4ED0), so a ghost meets only objects typed 0x800: the
+/// city's bounds (0x900, include all, in `<city>_bnd.pck`) and the static props (classes 5 / 6 / 19 / 20, typed
+/// 0x810 / 0x910 by their vt+0xA4 FUN_003908F8). Cars (player 8, AI 4), traffic (0x281 / 0x1280 / the default 1),
+/// movable props (0x402, 0x400) and other ghosts (a car's type is unchanged) pass through it.
 pub const GROUP_GHOST: Group = Group::GROUP_7;
+/// The static props (classes 5 / 6 / 19 / 20): typed 0x800 like the city.
+pub const GROUP_STATIC_PROP: Group = Group::GROUP_8;
 
 /// FUN_002F3860's groups for an eliminated car.
 pub fn ghost_groups() -> InteractionGroups {
-    groups(GROUP_GHOST, GROUP_CITY | GROUP_GHOST)
+    groups(GROUP_GHOST, GROUP_CITY | GROUP_STATIC_PROP)
 }
 
 pub fn groups(memberships: Group, filter: Group) -> InteractionGroups {

@@ -383,7 +383,7 @@ FUN_003F4D10), +0x138 FUN_003F8980, +0x13C FUN_003F8A00.
   (FUN_004AF820 → FUN_004B2A90 on the `.rac` record's car, −1 if absent) or, when the set-up slot has a name
   (FUN_004BE8D0), its hash FUN_00578818 (Jenkins' one-at-a-time, A..Z lowered, `\` as `/`). `race::opponent_name`,
   `race::name_hash`.
-- Port: an eliminated car gets `vehicle::ghost_groups` (meets the city and other ghosts; GU-91), finishes with the
+- Port: an eliminated car gets `vehicle::ghost_groups` (meets the city bounds and the static props, typed 0x800, and nothing else; GU-91), finishes with the
   finish steering, and is ranked as timed out at the elimination time.
 
 ## `.autox` (FUN_003F1CC0)

@@ -713,6 +713,11 @@ impl Props {
             let placement = matrix(&b.matrix);
             // Inactive: a static collider until activated.
             let handle = insert_body(world, arch, placement, RigidBodyType::Fixed);
+            // The level's static objects (vt+0x5C FUN_00390A08: classes 5 / 6 / 19 / 20, the race props' `stays`)
+            // are typed 0x800 by vt+0xA4 FUN_003908F8, which the Last Man Out ghosts meet.
+            if matches!(b.class, 5 | 6 | 19 | 20) || b.stays {
+                set_groups(world, handle, crate::vehicle::groups(crate::vehicle::GROUP_PROP | crate::vehicle::GROUP_STATIC_PROP, Group::ALL));
+            }
             let parts: Vec<(PartDef, Vec<usize>)> = b
                 .parts
                 .iter()

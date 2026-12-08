@@ -938,10 +938,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       per side (`mc3_audio::stream_gains`, for music and speech; the load-screen clips' and movies' audio paths are
       not traced, so they stay at `CENTRE`); a positioned stream's surround pan is not ported (the engine plays no
       positioned streams). Closed.
-- [ ] GU-91 Last Man Out ghost contacts (`vehicle::ghost_groups`, U-03; opened 2026-12-08): an eliminated car's
-      collision group and mask both become 0x800 (FUN_002F3860, car +0x18 → +4 +0x14 and car +4 +0xBC). Which game
-      objects carry 0x800 in their own mask (the city's collision, props, traffic) is not traced, so the port lets a
-      ghost meet the city and other ghosts and nothing else (other cars, props, traffic).
+- [x] GU-91 Last Man Out ghost contacts (`vehicle::ghost_groups`, U-03; opened and closed 2026-12-08): an eliminated
+      car's archetype IncludeFlags (+0x14; the archetype's TypeFlags is +0x10, both read by FUN_004D8B20 from
+      `TypeFlags:` / `IncludeFlags:`, defaults 1 / all from DAT_00619ED4 / DAT_00619ED8) and the car's +4 +0xBC become
+      0x800 (FUN_002F3860). A contact pair needs each side's include to meet the other's type (the broad phase
+      FUN_004E5118; the ray filter FUN_004E4ED0 tests type & mask and include & mask). Typed 0x800: the city bounds
+      (0x900, include all, all four `<city>_bnd.pck`) and the static props (classes 5 / 6 / 19 / 20: vt+0xA4
+      FUN_003908F8 sets type 0x10 | 0x800, | 0x100 when wider than 1 m). Not: cars (player 8, AI 4), traffic (the
+      `.phys` 0x281 / 0x1280, else 1), movable props (0x402, | 0x400) — so a ghost meets the city and the static props
+      only, other ghosts included out. Ported: `GROUP_STATIC_PROP`, `ghost_groups`.
 - [x] GU-90 Controller screen's unmapped-row marker (`CtrlConfig::rebuild`, S-04; closed 2026-12-08): FUN_00383140
       puts the front-end core's +0x14 (DAT_00617ADC, set by FUN_00341DA8 to DAT_006F4864, the renderer's default
       texture) in column 0 (the image column: width 1, `ImageScale` 1.01, `OffsetY` 5, `ImgColor` 0.5 0 0.01) of
@@ -2530,7 +2535,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       its lap override applied, and its battle options (`frontend::BattleOptions`); Last Man Out ported (`lastman`,
       race.md "Last Man Out": the racer count − 1 laps, the eliminations each lap, the ghosted cars, splash 27 and
       the opponents' names, `race::opponent_name`; the eliminated player's banner checked in a headless run, the
-      ghosts' city contact GU-91); the limit +0x2C sets frenzy's target (`--point-limit`, checked on the HUD); open: the
+      ghosts' contacts GU-91, closed); the limit +0x2C sets frenzy's target (`--point-limit`, checked on the HUD); open: the
       other battle options in the race (the battle and paint classes, G-02); MenuCareer (0x1C) ported, `CareerMenu`, its garage from the profile's save (S-01) and its follow-on screens: MenuNickname (0x3E) ported (`update_nickname`, the save's nickname, the player's racer name FUN_003D1388), MenuStatsDisplay (0x39) ported (`statsscreen`, `StatsMenu`; the statistics are kept in the save, S-01), the dealership and garage not ported; the help box is ported, `frontend::HelpBox`; the arcade car select is ported, `frontend::CarLists`,
       over the showroom: garage slots need the save game, S-01; the menu lists' up / down sounds play (frontend.md "Menu
       sounds", bank `Hud_MC3_FE`); the keyboard's sounds and MenuSimple's value left / right play; the ported screens
