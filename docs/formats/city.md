@@ -88,8 +88,15 @@ Solved via the game's per-level texture accessor (`FUN_002b7cd0`), which reads a
 **Materials** (`CityMaterials.cs`):
 
 - City header `+0x88` = 18 material tables, `+0x8C` -> first table header (tag `0x007A1FB8`:
-  `{ tag, ptr entries, u16 count = 1,329, u16 capacity }`). The 18 tables are parallel arrays indexed by
-  material ID; each material has entries in only some (variants/partitions, not passes).
+  `{ tag, ptr entries, u16 count = 1,329, u16 capacity }`). The 18 tables are **material variants**: every
+  instance and placement record chooses one with its byte +0x0A (tag −6 from the 0x79FFB0 / 0x7A00B8 tags); the
+  draws FUN_0024C330 / FUN_00256FB8 pass root +0x0C + byte × 0x10 to FUN_002A9A38, which takes
+  entries[material ID] with no fallback. They differ from table 0 in 250..520 of Atlanta's 1,329 entries (other
+  facade, sign and billboard textures) and all 18 are used (Atlanta instances 0..17, placements 0..17). City
+  root **+0x10** is a 19th table (12 entries in Atlanta), the sky hat's: FUN_0025C1E8 draws the sky with it
+  (FUN_002A98C8(mesh, root +0x10)). Until 2026-12-08 the exporter took every material from the first table that
+  had an entry, so the sky showed city textures (foliage, grass, a stone wall, water) and records drew table 0's
+  variant.
 - A city mesh's `+0x0C` points at **u16 material IDs** (global, 0..1,328) — unlike cars, no leading word.
 - Shader objects are small and **packed back to back** (an earlier reading of "texture pointers at a 12-byte
   stride" was neighbouring 12-byte shaders). Layouts by type tag, Atlanta counts over the 18 tables:

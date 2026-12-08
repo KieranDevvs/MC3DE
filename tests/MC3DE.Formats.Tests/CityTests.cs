@@ -20,7 +20,11 @@ public class CityTests
         Assert.True(headers.Count > 1300, $"only {headers.Count} city meshes");
 
         var materials = new CityMaterials(data);
-        Assert.Equal(18, materials.TableCount);
+        // The 18 per-record variant tables, then the sky hat's table (root +0x10).
+        Assert.Equal(19, materials.TableCount);
+        Assert.Equal(18, materials.SkyTable);
+        // Variants really differ: table 0 and the record-chosen tables point at other shader objects for some IDs.
+        Assert.Contains(Enumerable.Range(0, 1329), id => materials.ShaderObject(id, 0) != materials.ShaderObject(id, 10));
 
         var textures = CityTextures.Find(data).Where(t => t.Level == 0).ToList();
         Assert.Equal(3061, textures.Count);
@@ -43,7 +47,7 @@ public class CityTests
         Assert.True(resolved > ids * 0.8, $"{resolved}/{ids} materials resolved");
 
         // Two-layer shaders: windows (layer via the second UV set) and tiled alpha-only detail.
-        var shaders = Enumerable.Range(0, 1329).Select(materials.Shader).Where(s => s is not null).ToList();
+        var shaders = Enumerable.Range(0, 1329).Select(id => materials.Shader(id)).Where(s => s is not null).ToList();
         var detail = shaders.Where(s => s!.Kind == CityShaderKind.Detail).ToList();
         var windows = shaders.Where(s => s!.Kind == CityShaderKind.Window).ToList();
         Assert.True(detail.Count > 50 && windows.Count > 50, $"{detail.Count} detail, {windows.Count} window shaders");
@@ -69,7 +73,7 @@ public class CityTests
         {
             var data = assets.Read(assets.Entries.First(e => e.Name == $"resources/city/{city}_midnight_clear.pck"));
             var materials = new CityMaterials(data);
-            var specular = Enumerable.Range(0, 4096).Select(materials.Shader).Where(s => s?.Kind == CityShaderKind.Specular).Distinct().ToList();
+            var specular = Enumerable.Range(0, 4096).Select(id => materials.Shader(id)).Where(s => s?.Kind == CityShaderKind.Specular).Distinct().ToList();
             var s = Assert.Single(specular)!;
             Assert.True(s.LayerTexture >= 0 && s.LayerTexture != s.BaseTexture, city);
             Assert.Equal(100 / 128f, s.Tint.W);
@@ -86,7 +90,7 @@ public class CityTests
         var data = assets.Read(assets.Entries.First(e => e.Name == "resources/prop/atlanta_midnight_clear_props.pck"));
         uint baseAddr = BitConverter.ToUInt32(data, 0);
         var materials = new CityMaterials(data, (int)(BitConverter.ToUInt32(data, 0x8C) - baseAddr + 0x80));
-        var cards = Enumerable.Range(0, 4096).Select(materials.Shader).Where(s => s?.Kind == CityShaderKind.Card).ToList();
+        var cards = Enumerable.Range(0, 4096).Select(id => materials.Shader(id)).Where(s => s?.Kind == CityShaderKind.Card).ToList();
         Assert.NotEmpty(cards);
         var tints = cards.Select(s => s!.Tint).Distinct().ToList();
         // Atlanta's cards: (240, 240, 240, 0x36), (255, 255, 255, 0x4B) and (204, 63, 63, 0x66) among others.
@@ -106,5 +110,63 @@ public class CityTests
         Assert.Equal(0, rgba[0]);                           // tile 1, texel (0,0)
         Assert.Equal(0, rgba[(0 * 4 + 2) * 4]);             // tile 2 repeats it
         Assert.Equal(200, rgba[(0 * 4 + 1) * 4]);
+    }
+
+    /// <summary>
+    /// Packet records are 8 bytes (city.md "Mesh format differences from cars"): every VU batch of the city is
+    /// reached by some mesh. With the old 16-byte stride 2,948 of Atlanta's 10,893 batches were never decoded.
+    /// </summary>
+    [GameFact]
+    public void Every_city_batch_decodes()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var data = assets.Read(assets.Entries.First(e => e.Name == City + ".pck"));
+        int headers = 0;
+        for (int o = 0; o + 4 <= data.Length; o += 4)
+            if (PckMesh.IsBatchHeader(BitConverter.ToUInt32(data, o))) headers++;
+        int batches = PckMesh.FindEmbedded(data).Sum(h => PckMesh.ReadAt(data, h).Materials.Sum(m => m.Batches.Count));
+        Assert.Equal(10893, headers);
+        Assert.True(batches >= headers - 25, $"{batches} of {headers} batches decoded");   // 25 batches carry no positions
+    }
+
+    /// <summary>
+    /// Placements (city.md "Placed instances"): the definition is at tag −4 and the matrix alone places it, so the
+    /// definition's local centre through the matrix lands on the record's world centre for every placement.
+    /// </summary>
+    [GameFact]
+    public void Placements_land_on_their_world_centre()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var data = assets.Read(assets.Entries.First(e => e.Name == City + ".pck"));
+        uint b = BitConverter.ToUInt32(data, 0) - 0x80;
+        float F(int o) => BitConverter.ToSingle(data, o);
+        int placements = 0;
+        for (int o = 0x88; o + 0x60 <= data.Length; o += 8)
+        {
+            if (BitConverter.ToUInt32(data, o) != ModelLoader.CityPlacementTag) continue;
+            int def = (int)(BitConverter.ToUInt32(data, o - 4) - b) + 0x28;
+            Assert.Equal(ModelLoader.CityInstanceDefTag, BitConverter.ToUInt32(data, def));
+            var lc = new System.Numerics.Vector3(F(def + 4), F(def + 8), F(def + 12));
+            var m = new System.Numerics.Matrix4x4(F(o + 0x10), F(o + 0x14), F(o + 0x18), 0, F(o + 0x1C), F(o + 0x20), F(o + 0x24), 0,
+                F(o + 0x28), F(o + 0x2C), F(o + 0x30), 0, F(o + 0x34), F(o + 0x38), F(o + 0x3C), 1);
+            var world = System.Numerics.Vector3.Transform(lc, m);
+            Assert.True((world - new System.Numerics.Vector3(F(o + 0x40), F(o + 0x44), F(o + 0x48))).Length() < 0.01f);
+            placements++;
+        }
+        Assert.Equal(3608, placements);
+    }
+
+    /// <summary>The sky hat draws with root +0x10's table (FUN_0025C1E8): its materials are not city table 0's.</summary>
+    [GameFact]
+    public void Sky_uses_its_own_material_table()
+    {
+        using var assets = GameArchive.Open(GameData.PathOf("ASSETS.DAT"));
+        var data = assets.Read(assets.Entries.First(e => e.Name == City + ".pck"));
+        var materials = new CityMaterials(data);
+        Assert.True(materials.SkyTable >= 0);
+        var sky = Enumerable.Range(0, 6).Select(id => materials.Shader(id, materials.SkyTable)?.BaseTexture).ToList();
+        var city = Enumerable.Range(0, 6).Select(id => materials.Shader(id, 0)?.BaseTexture).ToList();
+        Assert.All(sky, t => Assert.NotNull(t));
+        Assert.Empty(sky.Intersect(city));
     }
 }

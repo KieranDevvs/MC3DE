@@ -62,6 +62,8 @@ public static class GltfExporter
         // Textures (deduplicated by key) and materials (one per distinct texture key, plus untextured).
         var textureIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var textureOf = new Dictionary<MC3DE.Formats.Textures.Texture, int>(ReferenceEqualityComparer.Instance);
+        var textureOfContent = new Dictionary<string, int>();
+        string contentKey = "";
         int? TextureFor(string? key)
         {
             if (key is null) return null;
@@ -70,8 +72,19 @@ public static class GltfExporter
             if (tex is null) return null;
             // Keys aliasing one texture object (per-template car keys, scrolling/tinted cards) share its image.
             if (textureOf.TryGetValue(tex, out var same)) return textureIndex[key] = same;
+            // Distinct texture objects with the same pixels (city material variant tables carry their own copies)
+            // share one image too.
+            var rgba = tex.ToRgba();
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            {
+                foreach (var level in tex.RgbaLevels ?? []) sha.TransformBlock(level, 0, level.Length, null, 0);
+                sha.TransformFinalBlock(rgba, 0, rgba.Length);
+                string content = $"{tex.Width}x{tex.Height}:{Convert.ToHexString(sha.Hash!)}";
+                if (textureOfContent.TryGetValue(content, out var twin)) return textureIndex[key] = textureOf[tex] = twin;
+                contentKey = content;
+            }
             using var png = new MemoryStream();
-            PngWriter.Write(png, tex.Width, tex.Height, tex.ToRgba());
+            PngWriter.Write(png, tex.Width, tex.Height, rgba);
             images.Add(new JsonObject { ["bufferView"] = View(png.ToArray()), ["mimeType"] = "image/png", ["name"] = key });
             var texture = new JsonObject { ["sampler"] = 0, ["source"] = images.Count - 1 };
             // The PS2's own lower mip levels (F-05), as further images listed in `extras.mc3.mips`.
@@ -90,6 +103,7 @@ public static class GltfExporter
                 texture["extras"] = new JsonObject { ["mc3"] = new JsonObject { ["mips"] = mips } };
             }
             textures.Add(texture);
+            textureOfContent[contentKey] = textures.Count - 1;
             return textureIndex[key] = textureOf[tex] = textures.Count - 1;
         }
 
@@ -151,13 +165,19 @@ public static class GltfExporter
 
         // Meshes: unique by (mesh instance, its material texture list).
         var meshIndex = new Dictionary<(Mesh, string), int>();
+        // Vertex and index accessors are per Mesh, shared by every glTF mesh drawing it with another texture list
+        // (city material variants, CityMaterials).
+        var attributeCache = new Dictionary<Mesh, JsonObject>(ReferenceEqualityComparer.Instance);
+        var indexCache = new Dictionary<(Mesh, int), int>();
         foreach (var part in model.Parts)
         {
             var key = (part.Mesh, string.Join("|", part.MaterialTextures));
             if (!meshIndex.TryGetValue(key, out int mi))
             {
                 var m = part.Mesh;
-                var attributes = new JsonObject
+                if (!attributeCache.TryGetValue(m, out var attributes))
+                {
+                attributes = new JsonObject
                 {
                     ["POSITION"] = Floats(m.Vertices.Select(v => v.Position).ToArray(), "VEC3", bounds: true),
                     ["NORMAL"] = Floats(m.Vertices.Select(v => SafeNormal(v.Normal)).ToArray(), "VEC3"),
@@ -168,17 +188,23 @@ public static class GltfExporter
                 // The car morph data (V4-8 at +128: dent vector bytes and the zone byte), damage.md "Deformation".
                 if (m.Vertices.Any(v => v.Dent != default))
                     attributes["_DENT"] = Floats(m.Vertices.Select(v => v.Dent).ToArray(), "VEC4");
+                attributeCache[m] = attributes;
+                }
                 var primitives = new JsonArray();
                 for (int k = 0; k < m.Materials.Count; k++)
                 {
                     var tris = m.Materials[k].Triangles;
                     if (tris.Length == 0) continue;
-                    var idx = new byte[tris.Length * 4];
-                    for (int i = 0; i < tris.Length; i++) BinaryPrimitives.WriteInt32LittleEndian(idx.AsSpan(i * 4), tris[i]);
+                    if (!indexCache.TryGetValue((m, k), out int indices))
+                    {
+                        var idx = new byte[tris.Length * 4];
+                        for (int i = 0; i < tris.Length; i++) BinaryPrimitives.WriteInt32LittleEndian(idx.AsSpan(i * 4), tris[i]);
+                        indices = indexCache[(m, k)] = Accessor(View(idx, 34963), 5125, tris.Length, "SCALAR");
+                    }
                     primitives.Add(new JsonObject
                     {
                         ["attributes"] = attributes.DeepClone(),
-                        ["indices"] = Accessor(View(idx, 34963), 5125, tris.Length, "SCALAR"),
+                        ["indices"] = indices,
                         ["material"] = MaterialFor(k < part.MaterialTextures.Count ? part.MaterialTextures[k] : null),
                     });
                 }

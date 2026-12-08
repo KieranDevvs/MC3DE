@@ -783,6 +783,7 @@ public sealed class ModelLoader
     public const uint CityPlacementTag = 0x007A00B8;   // placed instance of a shared (0x7A0090) definition
     public const uint CityInstanceDefTag = 0x007A0090;
     public const uint CitySkyTag = 0x007A0148;
+    public const uint CityInstanceRecordTag = 0x0079FFB0;   // grid record drawing one 0x79FF88 instance
 
     /// <summary>City files that can be loaded whole ("resources/city/x.pck:city").</summary>
     public IEnumerable<string> CityPaths => _byPath.Keys
@@ -834,7 +835,7 @@ public sealed class ModelLoader
         var templateSlots = new Dictionary<string, int>();
         var namedMeshes = new Dictionary<int, string>();
         var namedPasses = new Dictionary<string, int>();
-        var overrideSplits = new Dictionary<int, List<(CityPass? Pass, Mesh Mesh, List<string?> Textures)>>();
+        var overrideSplits = new Dictionary<(int Mesh, int Table), List<(CityPass? Pass, Mesh Mesh, List<string?> Textures)>>();
         string? RawTexture(int obj)
         {
             string key = $"{path}#tex{obj:x}";
@@ -845,10 +846,13 @@ public sealed class ModelLoader
             _slotTextures[key] = new Texture { Width = tw, Height = th, Format = TexFormat.PA8, Flags = 0, Flags2 = 0, Palette = [], Mips = [], Rgba = rgba, RgbaLevels = lower };
             return key;
         }
-        string? TextureFor(int materialId)
+        // Materials are resolved in the record's variant table (CityMaterials); a variant entry that is table 0's
+        // shader object keeps the plain key, so shared materials stay one material.
+        string? TextureFor(int materialId, int table)
         {
-            if (materials.Shader(materialId) is not { } shader) return null;
-            string key = $"{path}#mat{materialId}";
+            if (materials.Shader(materialId, table) is not { } shader) return null;
+            int obj = materials.ShaderObject(materialId, table);
+            string key = table <= 0 || obj == materials.ShaderObject(materialId, 0) ? $"{path}#mat{materialId}" : $"{path}#mat{materialId}@{obj:x}";
             if (_slotTextures.ContainsKey(key)) return key;
             if (!BakeCityLayers)
             {
@@ -862,7 +866,7 @@ public sealed class ModelLoader
                 // City road reflectors (shaderlib/city/road_reflector.shadert): their state mask +0x2C = 0x339 sets
                 // cull, blend (ps2blend 0 0 As Cs 0 = Cs: overwrite), alphafunc always, alpharef, basecolor (white) and
                 // colorwrite; depth write and fog stay the slot's (the additive slot: no z write, fog).
-                if (materials.NamedTemplate(materialId) == "road_reflector.shadert") overridePasses[key] = CityPass.Overwrite;
+                if (materials.NamedTemplate(materialId, table) == "road_reflector.shadert") overridePasses[key] = CityPass.Overwrite;
                 if (shader.Kind != CityShaderKind.Simple && RawTexture(shader.LayerTexture) is { } layerKey)
                     layers[key] = new LayeredMaterial(shader.Kind, layerKey, shader.Tint, shader.LayerScale);
                 return key;
@@ -890,7 +894,7 @@ public sealed class ModelLoader
             };
             return key;
         }
-        var meshTextures = new Dictionary<int, List<string?>>();
+        var meshTextures = new Dictionary<(int Mesh, int Table), List<string?>>();
         var lightHistogram = new long[256];
         // Vertex colours: the root's colour table recoloured by the variant's Hue / Saturation / Value (city.md
         // "Colour table"); the variant's lighting parFileIO is tune/<city>_<time>_<weather>.parfileio (FUN_00257898).
@@ -907,6 +911,18 @@ public sealed class ModelLoader
             }
         }
         uint tagDelta = CityTags.Delta(data);
+        // Each instance is drawn through one 0x1C-byte grid record (FUN_0024C548; tag 0x79FFB0 = its vtable at record
+        // +0x10, 4-aligned): tag -4 (record +0x0C) -> the instance object (its 0x79FF88 tag at +0x28), tag -6 (record
+        // +0x0A) = the material variant table (FUN_0024C330). One record per instance in all four cities.
+        var instanceTables = new Dictionary<int, int>();
+        for (int o = 0x84; o + 4 <= data.Length; o += 4)
+        {
+            if (BitConverter.ToUInt32(data, o) != CityInstanceRecordTag + tagDelta) continue;
+            uint ip = BitConverter.ToUInt32(data, o - 4);
+            if (ip < baseAddr + 0x80 || ip - baseAddr + 0x80 + 0x2C > (uint)data.Length) continue;
+            int tag = Reb(ip) + 0x28;
+            if (BitConverter.ToUInt32(data, tag) == CityInstanceVtable + tagDelta) instanceTables[tag] = data[o - 6];
+        }
         for (int o = 0x80; o + 0x40 <= data.Length; o += 8)
         {
             if (BitConverter.ToUInt32(data, o) != CityInstanceVtable + tagDelta) continue;
@@ -917,7 +933,8 @@ public sealed class ModelLoader
             var meshes = MeshSlots(o);
             if (meshes.Count == 0) continue;
             instances++;
-            foreach (var (mesh, pass) in meshes) AddPart(mesh, Matrix4x4.CreateTranslation(centre), pass);
+            int instanceTable = instanceTables.GetValueOrDefault(o, 0);
+            foreach (var (mesh, pass) in meshes) AddPart(mesh, Matrix4x4.CreateTranslation(centre), pass, instanceTable);
         }
 
         // Placed instanced buildings: 0x60-byte records (FUN_002571D0) whose tag 0x7A00B8 is the run-time vtable at
@@ -949,7 +966,8 @@ public sealed class ModelLoader
             // definition space around their local centre (bounding-box middle = local centre), unlike 0x79FF88
             // instances, whose meshes are centre-relative and drawn translated by the centre (vt+0x18 -> +0x2C).
             placements++;
-            foreach (var (mesh, pass) in defMeshes) AddPart(mesh, transform, pass);
+            int placementTable = data[o - 6];   // record +0x0A: the material variant table
+            foreach (var (mesh, pass) in defMeshes) AddPart(mesh, transform, pass, placementTable);
         }
 
         List<(int Mesh, CityPass Pass)> MeshSlots(int obj)
@@ -974,10 +992,10 @@ public sealed class ModelLoader
             // rotation (layer 0 angle, pack +0x30, speed `layer0`) and `offset` are 0 in every variant.
             uint p = BitConverter.ToUInt32(data, o + 0x10);
             if (BitConverter.ToUInt32(data, o + 0x0C) > 0 && p >= baseAddr && p - baseAddr + 0x80 < (uint)data.Length && headers.Contains(Reb(p)))
-                AddPart(Reb(p), Matrix4x4.Identity, CityPass.Sky);
+                AddPart(Reb(p), Matrix4x4.Identity, CityPass.Sky, materials.SkyTable);   // FUN_0025C1E8: root +0x10's table
         }
 
-        void AddPart(int mesh, Matrix4x4 transform, CityPass pass)
+        void AddPart(int mesh, Matrix4x4 transform, CityPass pass, int table)
         {
             if (!cache.TryGetValue(mesh, out var m))
             {
@@ -993,15 +1011,15 @@ public sealed class ModelLoader
                 cache[mesh] = m;
             }
             if (m is null) return;
-            if (!meshTextures.TryGetValue(mesh, out var texList))
+            if (!meshTextures.TryGetValue((mesh, table), out var texList))
             {
                 var ids = materials.MaterialIds(mesh);
-                texList = m.Materials.Select((_, k) => k < ids.Count ? TextureFor(ids[k]) : null).ToList();
+                texList = m.Materials.Select((_, k) => k < ids.Count ? TextureFor(ids[k], table) : null).ToList();
                 foreach (var id in ids)
-                    if (materials.NamedTemplate(id) is { } nt && nt != "water.shadert") namedMeshes[mesh] = nt;
+                    if (materials.NamedTemplate(id, table) is { } nt && nt != "water.shadert") namedMeshes[mesh] = nt;
                 texturedMaterials += texList.Count(t => t is not null);
                 untexturedMaterials += texList.Count(t => t is null);
-                meshTextures[mesh] = texList;
+                meshTextures[(mesh, table)] = texList;
             }
             // Materials whose own render states replace the slot's (city.md "Water", "Road reflectors") draw in their
             // own pass; a mesh mixing them with other materials is split by material.
@@ -1019,11 +1037,11 @@ public sealed class ModelLoader
             }
             else if (groups.Count > 1)
             {
-                if (!overrideSplits.TryGetValue(mesh, out var split))
+                if (!overrideSplits.TryGetValue((mesh, table), out var split))
                 {
                     split = groups.Select(g => (g.Key, new Mesh { Vertices = m.Vertices, Materials = g.Select(k => m.Materials[k]).ToList() },
                         g.Select(k => k < texList.Count ? texList[k] : null).ToList())).ToList();
-                    overrideSplits[mesh] = split;
+                    overrideSplits[(mesh, table)] = split;
                 }
                 foreach (var (op, sub, subTex) in split)
                 {

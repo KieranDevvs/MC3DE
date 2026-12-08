@@ -43,6 +43,9 @@ public sealed class PckMesh
 
     public required IReadOnlyList<PckMaterial> Materials { get; init; }
 
+    /// <summary>VU offset of the position stream from a city batch header (V3-16, or V3-8 deltas under STMOD 2).</summary>
+    private const int CityPositions = 98;
+
     /// <summary>Reads a standalone *.mesh.pck (mesh header at 0x80).</summary>
     public static PckMesh Read(byte[] data)
     {
@@ -117,6 +120,7 @@ public sealed class PckMesh
         byte[] light = [];            // city +2 W: colour table index
         Vector2[] uvs2 = [];          // V4-16 second pair (city)
         int headerAddr = 0;           // VU address of the batch header; per-vertex streams sit at fixed offsets from it
+        bool cityLayout = false;      // city batch (S-32 header at 0x9E / 0x1C5): +2 light, +50 UVs, +98 positions
         int mode = 0;              // STMOD: 0 normal, 1 offset, 2 difference (accumulate)
         Span<int> row = stackalloc int[4];
         int cl = 1, wl = 1;           // STCYCL: when WL > CL, only CL of every WL vectors come from data
@@ -172,6 +176,7 @@ public sealed class PckMesh
                     case 0x60 when n >= 1: // S-32 header (rims, city): [scale, ...]
                         scale = BitConverter.ToSingle(s);
                         headerAddr = (int)(w & 0x3FF);
+                        cityLayout = cmd == 0x60 && headerAddr is 0x9E or 0x1C5;
                         break;
                     case 0x69: // V3-16 positions
                         positions = new Vector3[n];
@@ -231,6 +236,20 @@ public sealed class PckMesh
                             flags[i] = s[i * 4 + 3];
                         }
                         break;
+                    case 0x6A when mode == 2 && cityLayout && ((int)(w & 0x3FF) - headerAddr) is >= CityPositions and < CityPositions + 48:
+                    {
+                        // City V3-8 positions, delta-coded: STROW holds the first vertex, STMOD 2 adds each signed
+                        // byte triple to the row and writes the row (VIF "difference" mode); possibly in several
+                        // chunks, each at its own VU address. Units as for V3-16 positions (× the header scale).
+                        int at = (int)(w & 0x3FF) - headerAddr - CityPositions;
+                        if (positions.Length < at + n) Array.Resize(ref positions, at + n);
+                        for (int i = 0; i < n; i++)
+                        {
+                            row[0] += (sbyte)s[i * 3]; row[1] += (sbyte)s[i * 3 + 1]; row[2] += (sbyte)s[i * 3 + 2];
+                            positions[at + i] = new Vector3(row[0], row[1], row[2]) * scale;
+                        }
+                        break;
+                    }
                     case 0x6A: // V3-8 normals; the low bit of X is the strip ADC flag (VU1 program: mtir/iand 1 -> W bit 15)
                         normals = new Vector3[n];
                         adc = new bool[n];

@@ -1619,9 +1619,13 @@ The physics model starts simple (V-02 parity comes from X-08 later).
       Bucktown start straight from 23 % to 11 %, and the Bucktown roads and junctions are continuous. Then the mesh
       reader: packet records are 8 bytes, not 16, so 27 % of the city's VU batches were never decoded (city.md
       "Mesh format differences from cars"); fixed, every batch of the four cities decodes and the footprint gap fell to 3.6 % (road 3 %,
-      freeway 10 %). Open: what is left is mostly water with no surface mesh (the Piedmont lake at x 473..749,
-      z −895..−769 with only the collision floor at y 0, the river strip east of the freeway, park ponds), likely
-      the mirrored reflection pass (0x561EDC) the engine does not draw; plus slivers along kerbs. Earlier notes: all five mesh slots of `0x79FF88`
+      freeway 10 %). Open: slivers along kerbs. What is left otherwise looked like water with no surface mesh (the area at
+      x 473..749, z −895..−769 with only a collision floor at y 0, the strip east of the freeway), but it is not water (checked 2026-12-08). The "lake" at x 473..749 is the courtyard of an apartment block ringed by
+      four- and five-storey placements, and east of the freeway lies off-limits ground behind the sound wall; no
+      mesh in the pack covers either (every batch decodes, every record resolves), so they stay as the data has
+      them. Found on the way and fixed: the 18 city material tables are per-record variants (byte +0x0A) and the sky
+      hat has its own table at root +0x10 (city.md "Materials"), so the sky now shows its own night sky and
+      skyline and buildings their variant textures; city V3-8 positions delta-coded under STMOD 2 decode. Earlier notes: all five mesh slots of `0x79FF88`
       instances and `0x7A0090` placement definitions are drawn (1,350 of 1,353 meshes; they are geometry layers per
       pass, not LODs); Atlanta shows ground, parks, markings, foliage and lights. Some block interiors still black. Example found by
       the golden drive: the road surface around (300..310, ·, 100..125) near the Atlanta garage is missing (collision

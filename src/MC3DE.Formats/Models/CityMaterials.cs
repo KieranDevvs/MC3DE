@@ -12,7 +12,10 @@ namespace MC3DE.Formats.Models;
 /// entries[materialId] -> shader object for that table's pass, or null
 /// mesh header +0x0C -> u16 material IDs (one per mesh material)
 /// </code>
-/// A material's shader is the entry in the first table that has one; see <see cref="Shader"/> for the per-tag layouts.
+/// The 18 tables are material variants: each instance / placement record picks one with its byte +10 (the draws
+/// FUN_0024C330 / FUN_00256FB8 pass root +0x0C + byte × 0x10 to FUN_002A9A38, which reads the entry with no
+/// fallback); they differ in 250..520 of Atlanta's 1,329 entries. Root +0x10 is a 19th table, the sky hat's
+/// (FUN_0025C1E8), appended here as <see cref="SkyTable"/>. See <see cref="Shader(int, int)"/> for the per-tag layouts.
 /// </summary>
 public enum CityShaderKind { Simple, Window, Detail, Card, Water, Specular }
 
@@ -51,7 +54,16 @@ public sealed class CityMaterials
             if (h + 12 > data.Length || U32(h) != TableTag + _delta || !Valid(U32(h + 4))) break;
             _tables.Add((Reb(U32(h + 4)), BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(h + 8))));
         }
+        if (_tables.Count == count && Valid(U32(0x90)) && U32(Reb(U32(0x90))) == TableTag + _delta && Valid(U32(Reb(U32(0x90)) + 4)))
+        {
+            int sky = Reb(U32(0x90));
+            SkyTable = _tables.Count;
+            _tables.Add((Reb(U32(sky + 4)), BinaryPrimitives.ReadUInt16LittleEndian(data.AsSpan(sky + 8))));
+        }
     }
+
+    /// <summary>Index of the sky hat's material table (city root +0x10), or -1.</summary>
+    public int SkyTable { get; } = -1;
 
     /// <summary>A single material table at <paramref name="tableHeader"/> (prop packs: the prop type's +0xB8; prop
     /// libraries: root +0x0C). The table's own tag gives the packer's tag offset (0, or Tokyo's 0x488).</summary>
@@ -101,17 +113,37 @@ public sealed class CityMaterials
     public CityShader? Shader(int materialId)
     {
         foreach (var (entries, count) in _tables)
+            if (ShaderIn(entries, count, materialId) is { } found) return found;
+        return null;
+    }
+
+    /// <summary>The material's shader in one table (a record's variant, or <see cref="SkyTable"/>), as the game reads
+    /// it; an out-of-range table falls back to <see cref="Shader(int)"/>.</summary>
+    public CityShader? Shader(int materialId, int table) =>
+        table >= 0 && table < _tables.Count ? ShaderIn(_tables[table].Entries, _tables[table].Count, materialId) : Shader(materialId);
+
+    /// <summary>File offset of the shader object a table holds for the material, or -1 (a variant that shares table 0's
+    /// object has the same offset).</summary>
+    public int ShaderObject(int materialId, int table)
+    {
+        if (table < 0 || table >= _tables.Count || materialId >= _tables[table].Count) return -1;
+        uint p = U32(_tables[table].Entries + 4 * materialId);
+        return Valid(p) ? Reb(p) : -1;
+    }
+
+    private CityShader? ShaderIn(int entries, int count, int materialId)
+    {
         {
-            if (materialId >= count) continue;
+            if (materialId >= count) return null;
             uint p = U32(entries + 4 * materialId);
-            if (!Valid(p)) continue;
+            if (!Valid(p)) return null;
             int o = Reb(p);
             uint tag = U32(o) - _delta;
             int baseTex = Tex(o + 8);
             // Card (0x7B2258) and named (0x7A1F58: water, road reflector, sign arrows) shaders keep the texture in the
             // +0x10 slot record (+0).
             if ((tag == CardTag || tag == NamedTag) && baseTex < 0 && Valid(U32(o + 0x10))) baseTex = Tex(Reb(U32(o + 0x10)));
-            if (baseTex == -1) continue;
+            if (baseTex == -1) return null;
             return tag switch
             {
                 WindowTag => new CityShader(CityShaderKind.Window, baseTex, Tex(o + 12), Rgba(o + 0x10), Vector2.One),
@@ -193,9 +225,9 @@ public sealed class CityMaterials
     }
 
     /// <summary>A named (class 1) shader's template file name (a string pointer at +0x28), or null.</summary>
-    public string? NamedTemplate(int materialId)
+    public string? NamedTemplate(int materialId, int table = -1)
     {
-        foreach (var (entries, count) in _tables)
+        foreach (var (entries, count) in table >= 0 && table < _tables.Count ? [_tables[table]] : _tables)
         {
             if (materialId >= count) continue;
             uint p = U32(entries + 4 * materialId);
