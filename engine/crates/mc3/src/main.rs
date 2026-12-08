@@ -1242,6 +1242,8 @@ struct Game {
     race_reported: bool,
     /// Race +0x0F: the career's post-race rewards were handled (FUN_003DD9B8, once per race).
     rewards_done: bool,
+    /// Race state 7's results screen was opened (FUN_003EE598 → race vt+0x100(1), once per state 7 entry).
+    results_shown: bool,
     /// The career cruise's race offers (`cruise::Cruise`) and, once one is picked, its race clock from state 6
     /// (race type 1: 6 → 10 → 11, FUN_003ECB40).
     cruise: Option<cruise::Cruise>,
@@ -1655,6 +1657,7 @@ impl Game {
             career_session: false,
             race_reported: false,
             rewards_done: false,
+            results_shown: false,
             cruise: None,
             cruise_clock: None,
             mediator_tune: difficulty::MediatorTune::default(),
@@ -7217,6 +7220,17 @@ impl App {
     /// `highlightOff` 0.
     fn open_pause(&mut self) {
         let Some(paused) = Paused::new(&self.game, self.args.settings.lang()) else { return };
+        self.open_pause_screen(paused);
+        let race_over = self.game.race.as_ref().is_some_and(|(progress, _)| progress.racer.finished.is_some());
+        // FUN_003460A0: with MenuPause +0x120 set and the race not over the pause opens on the tuner (0x3A). The port
+        // puts it over the pause list, so its back leads there (the PS2's screen stack under it is not traced).
+        if self.game.tuning && !race_over {
+            self.open_ig_tune();
+        }
+    }
+
+    /// A screen over the race (the pause list's font loaded once).
+    fn open_pause_screen(&mut self, paused: Paused) {
         self.pause_closing = None;
         self.race_ctrl = None;
         if self.pause_font.is_none() {
@@ -7226,14 +7240,8 @@ impl App {
             }
         }
         log::info!("paused: {:?}", paused.menu.items.iter().map(|i| i.label.to_string()).collect::<Vec<_>>());
-        let race_over = self.game.race.as_ref().is_some_and(|(progress, _)| progress.racer.finished.is_some());
         self.pause = Some(paused);
         self.last = Instant::now();
-        // FUN_003460A0: with MenuPause +0x120 set and the race not over the pause opens on the tuner (0x3A). The port
-        // puts it over the pause list, so its back leads there (the PS2's screen stack under it is not traced).
-        if self.game.tuning && !race_over {
-            self.open_ig_tune();
-        }
     }
 
     /// Unpausing: MenuSimple's deactivation hides the list at once (FUN_00380250 → list vt+0xA8(1), state 6) and
@@ -7252,6 +7260,10 @@ impl App {
 
     /// The pause toggle (PAUSE / start; FUN_0033B2A8).
     fn toggle_pause(&mut self) {
+        // The results screen is not the pause: PAUSE leaves it up (GU-97).
+        if self.results_up() {
+            return;
+        }
         if self.pause.is_some() {
             self.close_pause();
         } else if self.game.chase.is_some() {
@@ -7566,6 +7578,61 @@ impl App {
         self.game.race_reported = true;
     }
 
+    /// Race state 7's enter FUN_003EE598 (race +0x31, only ever cleared): race vt+0x100(1), which for every race class
+    /// is FUN_003DE270 offline (FUN_003F5810 calls it when offline or racer +0x98 is set): nothing for the session
+    /// types 1, 3 and 16 (their state 7 moves on to 8 by itself after 3.1 s), else FUN_00345600 opens front-end screen
+    /// 3, MenuResults (front end +0x40, FUN_0035CBC8), when no screen is up. Its activation (FUN_0035CD00 /
+    /// FUN_0035D208) sets the movie's `highlightOff` 1 and heading `ResultsScreen` and fills the pause list
+    /// (FUN_0035D850): the finished racers (`race::results_order`) with their names (record vt+0x18) and
+    /// `race::result_value`, then `Accept` (FUN_0035E220: race state 8).
+    fn race_results(&mut self) {
+        let Some((p, clock)) = &self.game.race else { return };
+        if clock.state != 7 {
+            self.game.results_shown = false;
+            return;
+        }
+        if std::mem::replace(&mut self.game.results_shown, true) || matches!(clock.race_type, 1 | 3 | 16) || self.pause.is_some() {
+            return;
+        }
+        // The team / score types (FUN_004B9F28: 10..15, 18, 20) list by score (`%5d`, by team with session +0x24):
+        // not ported, they get the Accept row alone.
+        let scored = race::ranks_by_score(p.race_type);
+        let entry = |r: &race::Racer| race::ResultEntry { finished: r.finished.is_some(), out: false, timed_out: r.timed_out, time: r.finished.unwrap_or(0.0) };
+        let racers: Vec<(String, race::ResultEntry)> = std::iter::once((self.game.player_name.clone(), entry(&p.racer)))
+            .chain(self.game.opponents.iter().filter(|o| !o.cop).map(|o| (o.name.clone(), entry(&o.progress.racer))))
+            .collect();
+        let entries: Vec<_> = racers.iter().map(|r| r.1).collect();
+        let mut items: Vec<pause::Item> = if scored { Vec::new() } else { race::results_order(&entries) }
+            .into_iter()
+            .map(|i| {
+                let (name, e) = &racers[i];
+                let value = match race::result_value(e, self.args.last_man_out) {
+                    Ok(t) => format!("={t}"),
+                    Err(id) => id.to_string(),
+                };
+                pause::Item { label: format!("={name}{}{value}", pause::TAB).into(), action: pause::Action::Header, value: false }
+            })
+            .collect();
+        items.push(pause::Item { label: "Accept".into(), action: pause::Action::Accept, value: false });
+        let Some(mut paused) = Paused::new(&self.game, self.args.settings.lang()) else { return };
+        if let Some(tune) = self.game.tune_dir.as_deref() {
+            let load = |name: &str| mc3_assets::tune::Tune::load(mc3_assets::tune::ui_path(std::path::Path::new(tune), true, self.args.settings.lang(), name)).map_err(|e| log::warn!("results: {e:#}")).unwrap_or_default();
+            paused.menu = pause::PauseMenu::new(pause::Style::from_tunes(&load("pausemenulist.ui"), &load("menuresults.ui")), items);
+        }
+        paused.menu.selected = paused.menu.items.len() - 1;
+        paused.heading = self.game.strings.get("ResultsScreen").to_string();
+        if let Some(player) = &mut paused.player {
+            player.set_global("highlightOff", flash::Value::Int(1));
+        }
+        log::info!("results: {:?}", paused.menu.items.iter().map(|i| i.label.to_string()).collect::<Vec<_>>());
+        self.open_pause_screen(paused);
+    }
+
+    /// The results screen is up (its list ends in `Accept`).
+    fn results_up(&self) -> bool {
+        self.pause.as_ref().is_some_and(|p| p.menu.items.iter().any(|i| i.action == pause::Action::Accept))
+    }
+
     /// Race state 9's enter FUN_003EE668: timer 0; FUN_003DD9B8 (the career's rewards, `race_rewards`); offline with
     /// one local player FUN_003DD5F0, race vt+0xE0 (FUN_003DF2B8 in every class) and the outro FUN_003DF7B0 (the
     /// race's `FinishingCutScene`: only checkpoint races have one, and they wait in state 7 for the results screen,
@@ -7693,6 +7760,17 @@ impl App {
         let Some(p) = &self.pause else { return };
         match p.menu.action() {
             Some(pause::Action::Continue) => self.close_pause(),
+            Some(pause::Action::Accept) => {
+                if let Some(player) = self.pause.as_mut().and_then(|p| p.player.as_mut()) {
+                    player.set_global("transition", flash::Value::Int(1));
+                }
+                self.close_pause();
+                if let Some((_, clock)) = &mut self.game.race {
+                    log::info!("results: accept, race state 8");
+                    clock.state = 8;
+                    clock.timer = 0.0;
+                }
+            }
             // MenuPause FUN_00358088 (offline) → the app state 6 (FUN_001A6050): the session's states
             // are torn down and reloaded behind the loading screen (FUN_001AA9E8(0, 0, 1)), and the race state
             // starts again at 1. Here: the loading screen and a fresh Game::load from the same arguments.
@@ -8812,6 +8890,7 @@ impl App {
                 self.race_result(if self.game.player_won { 0 } else { 1 });
             }
             self.cruise_offers();
+            self.race_results();
             self.race_state_9();
             if std::mem::take(&mut self.game.career_save_due) {
                 self.career_save();

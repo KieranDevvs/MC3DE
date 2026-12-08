@@ -174,6 +174,56 @@ impl RankEntry {
     }
 }
 
+/// A racer's record as the results screen (MenuResults, front-end screen 3) reads it: +0 finished, +1 out (busted),
+/// +2 timed out, +0x0C the finish time.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ResultEntry {
+    pub finished: bool,
+    pub out: bool,
+    pub timed_out: bool,
+    pub time: f32,
+}
+
+/// FUN_0035CB18: two times are the same when their shown minutes, seconds and hundredths are.
+pub fn same_shown_time(a: f32, b: f32) -> bool {
+    (a / 60.0) as i32 == (b / 60.0) as i32 && a as i32 % 60 == b as i32 % 60 && (a * 100.0) as i32 % 100 == (b * 100.0) as i32 % 100
+}
+
+/// The results screen's order (FUN_0035D530 / FUN_0035D270, offline): every finished racer, in the racer list's
+/// order, goes in before the first listed entry with a larger key that does not show the same time, else at the
+/// end; the key is the finish time, 1e6 − it for a timed-out racer.
+pub fn results_order(e: &[ResultEntry]) -> Vec<usize> {
+    let key = |r: &ResultEntry| if r.timed_out { 1e6 - r.time } else { r.time };
+    let mut order: Vec<usize> = Vec::new();
+    for (i, r) in e.iter().enumerate().filter(|(_, r)| r.finished) {
+        let k = key(r);
+        let at = order.iter().position(|&j| !same_shown_time(k, key(&e[j])) && k < key(&e[j]));
+        order.insert(at.unwrap_or(order.len()), i);
+    }
+    order
+}
+
+/// A results row's second column (FUN_0035D850): `hud_busted` for a racer out; a finished racer's time as
+/// `%i:%02i:%02i` (minutes capped at 99:59:99), or with a time ≤ 1 or timed out `hud_eliminated` in Last Man Out
+/// (session +0x46), else `hud_time_up`; `hud_incomplete` otherwise. Err is a string id, Ok the shown text.
+pub fn result_value(r: &ResultEntry, last_man_out: bool) -> Result<String, &'static str> {
+    if r.out {
+        return Err("hud_busted");
+    }
+    if !r.finished {
+        return Err("hud_incomplete");
+    }
+    let t = r.time;
+    if t <= 1.0 || r.timed_out {
+        return Err(if last_man_out { "hud_eliminated" } else { "hud_time_up" });
+    }
+    let (mut m, mut s, mut h) = ((t / 60.0) as i32, t as i32 % 60, (t * 100.0) as i32 % 100);
+    if m > 99 {
+        (m, s, h) = (99, 59, 99);
+    }
+    Ok(format!("{m}:{s:02}:{h:02}"))
+}
+
 /// FUN_001A4DC8's place of a racer: its time is the finish time, or 999999 when unfinished (or out, +1); the place
 /// is the number of racers, itself included, whose time is not above its own.
 pub fn finish_place(me: Option<f32>, others: &[Option<f32>]) -> usize {
@@ -731,6 +781,21 @@ mod tests {
         assert_eq!(opponent_name(&s, -1, false, &[]), "Opponent_-1");
         assert_eq!(opponent_name(&s, 31, true, &[]), "Opponent_01");
         assert_eq!(opponent_name(&s, 29, true, &[]), "OpponentTokyo_29");
+    }
+
+    #[test]
+    fn results_list_order_and_values() {
+        let f = |time: f32| ResultEntry { finished: true, time, ..Default::default() };
+        let e = [f(90.5), ResultEntry::default(), f(80.0), f(90.504), ResultEntry { timed_out: true, ..f(30.0) }];
+        // 90.504 shows as 90.50, the same as the first: it goes after it; the timed-out racer's key is 1e6 − 30.
+        assert_eq!(results_order(&e), vec![2, 0, 3, 4]);
+        assert_eq!(result_value(&e[0], false), Ok("1:30:50".into()));
+        assert_eq!(result_value(&e[1], false), Err("hud_incomplete"));
+        assert_eq!(result_value(&e[4], false), Err("hud_time_up"));
+        assert_eq!(result_value(&e[4], true), Err("hud_eliminated"));
+        assert_eq!(result_value(&f(0.5), false), Err("hud_time_up"));
+        assert_eq!(result_value(&f(7000.0), false), Ok("99:59:99".into()));
+        assert_eq!(result_value(&ResultEntry { out: true, ..f(50.0) }, false), Err("hud_busted"));
     }
 
     #[test]

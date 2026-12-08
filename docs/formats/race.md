@@ -86,7 +86,26 @@ each state's enter function and zeroes +0x10.
   the other races wait for the results screen to set the next state. State 8 goes to 9 unless +0x30; state 9 enter
   FUN_003EE668 (one local player): FUN_003DD5F0, race vtable +0xE0 and the outro cutscene FUN_003DF7B0 (the
   `FinishingCutScene` at +0x6F4 / +0x700, which also resets the traffic, peds and opponents), then state 10 / 11.
-  Ported: states 6 and 7 (`RaceClock`); the results UI and the outro trigger are open.
+  Ported: states 6 and 7 (`RaceClock`) and the results screen (below); the outro trigger is open.
+- The results screen (traced 2026-12-08): state 7's enter (FUN_003EE598) sets front end +0x21C from the player's
+  racer byte +0xF5 and, with race +0x31 clear (only ever cleared, 0x3ECA74 / 0x3ED288; set, state 8 at once), calls
+  race vt+0x100(1) outside the replay (app state 3). Every race class's is FUN_003DE270 offline (FUN_003F5810 calls
+  it when offline or racer +0x98 is set): nothing for the session types 1, 3, 16, else FUN_00345600, which with no
+  screen up (FUN_00338FF0) and the screen not 0x25 opens front-end screen 3 (FUN_0033A188; the menu at front end
+  +0x40, MenuResults FUN_0035CBC8, vtable 0x62A628; +0x44 is MenuRewards FUN_0035E2A0, built only in career, +0x48
+  MenuRaceOver FUN_0035A620), or calls its vt+0xE4 when it is already screen 3. The activation FUN_0035CD00 sets the
+  movie's `highlightOff` 1, the heading `ResultsScreen` (FUN_00346FD8) and FUN_0035D208 → FUN_0035D850 fills the
+  pause list: for the types that are not team / score types (FUN_004B9F28) the racers FUN_0035D530 / FUN_0035D270
+  put in order (offline every finished racer, +0; key the finish time +0x0C, 1e6 − it when timed out +2; each goes
+  before the first entry with a larger key that FUN_0035CB18 does not show as the same time, else at the end; the
+  first two also set the local players' +0xF5 highlight), one row each: the name (record +0x58 vt+0x18, FUN_0035D618)
+  and `hud_busted` (+1), the time `%i:%02i:%02i` (minutes capped: 99:59:99), `hud_eliminated` (session +0x46) /
+  `hud_time_up` for a time ≤ 1 or timed out, else `hud_incomplete`. The team / score types list scores (`%5d`, by
+  team with session +0x24). Last comes `Accept` (the pointer-to-member at 0x6572B8 → FUN_0035E220): the screen's
+  vt+0xE0(1), the movie's `transition` 1 (FUN_003207F8) and race state 8. Ported (`App::race_results`,
+  `race::results_order` / `result_value`, `pause::Action::Accept`): the finish-order rows and Accept on the pause
+  list laid out by `pausemenulist.ui` and `menuresults.ui` (GU-97); not ported: the score lists, the +0xF5
+  highlights, the update FUN_0035D0B0's network branch and the racer-out flag (no busted racers in the port).
 - State 4 (racing) enter FUN_003EDF18: input on (FUN_0051A700(…, 1, 1)), car mode 0 (FUN_0051A7A8(…, 0) →
   FUN_002DD890), event 8, clock 0, race vtable +0x38, per-player start calls; update: clock += dt. Later states
   5..11 handle the finish and results.
@@ -1078,7 +1097,7 @@ Ported (`App::race_over_states`, `go_to_menus`, `career_menus`, `race_state_9`, 
 `Career::snapshot_rewards` / `new_rewards`, `career::RewardItem`): states 8 → 9 → 10 → 11, state 9's rewards, state
 11's career update and leave, and the career's Go to Menus (live: CareerStart's race → save, result 5,
 MenuCareer). Not ported: FUN_003DD5F0 / vt+0xE0 (FUN_003DF2B8) and the outro FUN_003DF7B0 (only checkpoint races
-have a `FinishingCutScene`, and they wait in state 7 for the results screen), front-end screen 4 (unreachable for
+have a `FinishingCutScene`; checkpoint races reach state 9 through the results screen's Accept), front-end screen 4 (unreachable for
 the types that get here), the speech events (A-07), the front end's vt+0xD8 and the save message. The rewards are
 not seen live (no follow race reachable from the test profile).
 
