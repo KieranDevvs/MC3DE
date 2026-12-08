@@ -246,9 +246,16 @@ pass the paint map × the rig × 255 / 128 at 0.5 · n.xy + 0.5.
   (FUN_002CD0E0). The cloak branch of the car draw brackets its viewport copy with that texture's vt+0x70 / +0x74,
   so pass 0 and the 768..771 pass sample the screen copy at the distortion coordinates, the 772..775 pass the
   pack texture at the second set and the 776..779 pass the city's environment map with the flat colour.
-- Not traced: the inline texture's contents, what vt+0x70 / +0x74 do (taken as binding the render target from
-  the bracketing) and the mem 53 values in the cloak (the branch sets 0.4, 0, 0.2, 1 on the stack before
-  FUN_003B5FF0).
+- The texture class (vtable 0x6271F8, made by the texture manager's create FUN_002B9070; type 3 is a w × h
+  render texture) has vt+0x70 FUN_002B9670, which points the GS FRAME at the texture's own buffer (FUN_002B9580
+  with its TBP / width / PSM) and sizes the target (FUN_0052A7E8), and vt+0x74 FUN_002B9708, which restores the
+  back buffer. So the cloak's sprite (FUN_0052AFB0: the viewport DAT_0070E50C +0x16C..+0x178 as texture
+  coordinates of the frame bound by FUN_001C9230(DAT_0061462C), drawn over 0..256) lands in `__metalflake__`.
+- Mem 53 in the cloak: FUN_003B5FF0(sp + 144) with (0.4, 0, 0.2, 1) (0x2FE758..0x2FE794), in place of the
+  `Distort*` parameters: the second set's clip-space scale 0.4 and the Fresnel clamp [0, 0.2] with scale 1.
+- The pack's texture 1 is a layer entry with type byte 0 and no name or image of its own (`+0x48` points to a
+  small record, not a texture); which texture the draw setup's lookup returns for it (vt+0x3C, else the default
+  DAT_0070FBE0) is not traced.
 
 ## `city_reflect_ci` (program 14): `texgen reflect`
 
