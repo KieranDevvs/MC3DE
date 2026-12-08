@@ -180,10 +180,47 @@ their confirm question. `mc3 <scene> --main-menu --shot x.png` renders it.
 
 Ported (`frontend::ArcadeSetup`, 2026-12-08): the set-up from the command line's race (or the scene's city), the
 activation checks, the city / type / race steps and the walk over the cities' `.loc` lists with the profile's
-unlocks, the items over `bg_arcade.swf`; cross goes on to MenuCustom; the car select (`frontend::CarLists`,
+unlocks, the items over `bg_arcade.swf` (the city a value item only with more than one city unlocked,
+FUN_00380AC0(this, 0)); cross goes on to MenuCustom; the car select (`frontend::CarLists`,
 2026-12-08) over the showroom with the profile's unlocks (the engine has no garage slots without a save game, S-01:
 the command line's car stands for player 1's as a showroom car, else the first unlocked one), the chosen car's
 model loaded for the race; the help box (`frontend::HelpBox`, below). `mc3 <scene> --arcade [--arcade-steps 1,2] --shot x.png` renders it.
+
+## Career menu
+
+MenuCareer (FUN_00348CB8 on MenuSimple, vtable 0x628A88, front end +0x68) is screen 0x1C (background 2,
+`bg_career.swf`); the main menu's `CM_Career` (DAT_00617AEC = 0) and `CM_Tokyo` (1) open it. Its constructor makes a
+help box `MenuCareer_Help` (+0x120) at 80, 120, 360 × 600 with `NO_COP_FOR_YOU`. Overrides: activation FUN_00348EA8,
+deactivation FUN_00349060 (hides the help box), items FUN_003499C8, update FUN_00349280, events FUN_003491C0.
+
+- Activation: the city (screen +0x130 and the session's +0) is the career's `CurrentStrictlyCareerCity` (career +0x0C
+  → +0x54), or 3 for Tokyo; FUN_00349920 then keeps +0x54 when the current city +0x50 is Tokyo, else makes a city
+  whose `C` rule (FUN_004D42E8) fails 0. Heading `CM_Career` / `CM_Tokyo`, `MenuOptionScreen` 1 (the update repeats
+  it with `ShowPrompt` 1); in the front-end state FUN_00502D78 gets per-player-count values (not traced).
+- Items (FUN_003499C8): Continue (plain, FUN_003496C8): `BuyACar` with an empty garage (DAT_006E08FC = 0), else
+  `ContinueCareer` / `ContinueCareerStart` by whether the task `CareerStart` / `CareerStart` is retired
+  (FUN_004D3A10 + FUN_004D3C38; an unknown type counts as retired), or for Tokyo `ContinueTokyo` /
+  `ContinueTokyoStart` by `Movie` / `TokyoNavIntro`. With cars, outside Tokyo and Atlanta's `C` rule holding: the
+  city `CM_<city>` (FUN_00349370; a value item when FUN_00380AC0(this, 1) finds more than one city with races whose
+  rule holds, else plain). With more than one car: the current slot's profile name (+0xF5; FUN_00349320 =
+  FUN_00348018(front end, 1, dir, …): the garage only), the slot's config copied to the session's car first. With
+  cars and the career or Tokyo started: `SD_Garage` (FUN_003498C8). Then `KB_EnterNickname` (a link to screen 0x3E,
+  FUN_00346A00) and, with cars and FUN_00360DE0 (a stats query, not traced), `StatsDisplay` (screen 0x39). With none
+  of the optional items the movie's `showbar` is 0.
+- City (FUN_00349370): (city + dir) mod 3 until a city with races (+0x14 > 0) whose `C` rule holds; the career city
+  is set (FUN_004C7958) and the garage camera (career +0x20..+0x2C): sd (358, 0, −42, 334), atlanta (308.5, 0.2,
+  173.6, 358.6), detroit (−160.8, 0.1, −64.4, 325.7), else (0.8, 1.1, 0.4, 325.7).
+- Continue (FUN_003496C8): copies the race options DAT_00619D70..74 into the session (+0x10A..+0x10E); a cop car in
+  the current slot (FUN_004B2178) shows the help box instead (FUN_003490B0); else the career city is set (or 3); with
+  no cars and the task `GoToGarage` / `GarageAtCareerStart` retired, showroom record 0 becomes the session's car
+  (DAT_006F2CF0 = 1, DAT_006179B5 = 1) and FUN_003498C8 runs (the career starts in the garage: FUN_004C05C8); else the
+  career starts in the city (FUN_004C0270(career +0x50)), both through FUN_004C0898 / FUN_004BFB88 / FUN_004C00D0.
+- Events (FUN_003491C0): with the help box shown any event closes it (FUN_00349138), else MenuSimple's.
+
+Ported (`frontend::career_items`, `CareerMenu`, 2026-12-08; `--career` / `--tokyo` with --shot): the items from the
+profile's rules and tasks, the city step, triangle back to the main menu, Continue starting the engine's session.
+The engine loads no save (S-01): the garage is empty, so the list is `BuyACar`, `KB_EnterNickname`. Open: the
+dealership / garage / nickname / stats screens, the career start paths, the cop-car help box.
 
 ## Help box
 

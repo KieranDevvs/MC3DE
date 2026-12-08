@@ -50,6 +50,11 @@ pub enum Action {
     ArcadeType,
     ArcadeRace,
     ArcadePlayers,
+    CareerContinue,
+    CareerCity,
+    CareerCar,
+    CareerGarage,
+    EnterNickname,
     /// A player's car (FUN_0033E520).
     ArcadeCar(usize),
     /// MenuCustom's value items (frontend::CustomOptions).

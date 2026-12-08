@@ -180,6 +180,8 @@ struct Args {
     /// times, `--menu-select N` moves the selection down N times first.
     main_menu: bool,
     menu_select: u32,
+    /// `--career` / `--tokyo` (with --shot): MenuCareer (screen 0x1C on `bg_career.swf`) for the career or Tokyo.
+    career: Option<bool>,
     /// `--arcade` (with --shot): the arcade set-up screen (MenuArcade on `bg_arcade.swf`); `--arcade-steps a,b,…`
     /// presses right on item a, then b, … first (`x`: cross, opening MenuCustom).
     arcade: bool,
@@ -245,6 +247,7 @@ fn parse_args() -> Result<Args> {
         pause: false,
         main_menu: false,
         menu_select: 0,
+        career: None,
         arcade: false,
         arcade_steps: Vec::new(),
         flash_globals: Vec::new(),
@@ -295,6 +298,8 @@ fn parse_args() -> Result<Args> {
             "--shot" => out.shot = Some(value()?),
             "--pause" => out.pause = true,
             "--main-menu" => out.main_menu = true,
+            "--career" => out.career = Some(false),
+            "--tokyo" => out.career = Some(true),
             "--arcade" => out.arcade = true,
             "--arcade-steps" => out.arcade_steps = value()?.split(',').map(|v| match v {
                 "x" => Ok(usize::MAX),
@@ -4735,6 +4740,17 @@ fn screenshot(args: &Args, mut game: Game) -> Result<()> {
         sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
         (triangles, over) = pause_layers(&mut ui, &device, &queue, &mut a.screen, Some(&font), &game.strings, ui_rect(&args.settings, w as f32, h as f32), true);
     }
+    if let Some(tokyo) = args.career {
+        let mut c = CareerMenu::open(args, &game, tokyo)?;
+        for _ in 0..args.flash_frames {
+            c.screen.step(1.0 / 60.0, 0);
+        }
+        println!("career items: {:?}", c.screen.menu.items.iter().map(|i| game.strings.get(&i.label)).collect::<Vec<_>>());
+        let font = font::Font::load(&mut ui, &device, &queue, &game.scene_dir.join("strings").join("fonts"), "smallspace")?;
+        sprites.clear();
+        sprites.push(mc3_render::ui::Sprite::new(ui.white(), [0.0, 0.0, w as f32, h as f32], [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0]));
+        (triangles, over) = pause_layers(&mut ui, &device, &queue, &mut c.screen, Some(&font), &game.strings, ui_rect(&args.settings, w as f32, h as f32), true);
+    }
     if args.main_menu {
         let tune = game.tune_dir.clone().context("--main-menu needs the tune folder")?;
         let mut menu = Paused::main_menu(std::path::Path::new(&tune), args.settings.lang(), &frontend::MainMenuContext::default());
@@ -5128,6 +5144,8 @@ struct Title {
     menu: Option<Paused>,
     /// The arcade set-up screen over the main menu (MenuArcade, screen 0x19).
     arcade: Option<Arcade>,
+    /// The career menu over the main menu (MenuCareer, screen 0x1C).
+    career: Option<CareerMenu>,
     player: Option<flash::Player>,
     textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
     idle: f32,
@@ -5149,7 +5167,7 @@ impl Title {
                 p.set_global("PressStart", flash::Value::Str(press_start.into()));
                 p
             });
-        Title { menu: None, arcade: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
+        Title { menu: None, arcade: None, career: None, player, textures: std::collections::HashMap::new(), idle: 0.0, last: Instant::now(), prev_pad: u32::MAX }
     }
 }
 
@@ -5175,6 +5193,42 @@ struct Arcade {
     vehicles: Vec<String>,
     order: Vec<usize>,
     car_unlocked: Vec<bool>,
+}
+
+/// MenuCareer (front-end screen 0x1C, frontend.md "Career menu") on `bg_career.swf`. The engine loads no save
+/// (S-01): the garage is empty and the career is new, so its items are `BuyACar` and `KB_EnterNickname` unless the
+/// profile's rules say otherwise.
+struct CareerMenu {
+    screen: Paused,
+    ctx: frontend::CareerMenuContext,
+}
+
+impl CareerMenu {
+    /// The activation FUN_00348EA8: the city is the career's (+0x54; a new career's 0) or Tokyo (3), checked by
+    /// FUN_00349920 (a city whose `C` rule fails becomes 0); the heading `CM_Career` / `CM_Tokyo`.
+    fn open(args: &Args, game: &Game, tokyo: bool) -> Result<CareerMenu> {
+        let tune = std::path::PathBuf::from(game.tune_dir.as_deref().context("no tune folder")?);
+        let mut ctx = frontend::CareerMenuContext { tokyo, ..Default::default() };
+        if let Some((t, u, p)) = &game.career {
+            ctx.career_started = t.task_retired(p, "CareerStart", "CareerStart");
+            ctx.tokyo_started = t.task_retired(p, "Movie", "TokyoNavIntro");
+            for c in 0..4 {
+                ctx.city_rule[c] = career::city_rule(u, p, c);
+            }
+        }
+        ctx.city = if tokyo { 3 } else { 0 };
+        let title = game.strings.get(if tokyo { "CM_Tokyo" } else { "CM_Career" }).to_string();
+        let screen = Paused::front_end_screen(&tune, args.settings.lang(), "menucareer.ui", "bg_career", frontend::career_items(&ctx), frontend::CAREER_OPTION_SCREEN, Some(&title));
+        Ok(CareerMenu { screen, ctx })
+    }
+
+    fn rebuild(&mut self) {
+        let items = frontend::career_items(&self.ctx);
+        let selected = self.screen.menu.selected.min(items.len().saturating_sub(1));
+        let style = self.screen.menu.style;
+        self.screen.menu = pause::PauseMenu::new(style, items);
+        self.screen.menu.selected = selected;
+    }
 }
 
 /// The cities' `.loc` lists (game order: sd, atlanta, detroit, tokyo) with each race's (type, laps), and the
@@ -5285,6 +5339,12 @@ impl Arcade {
                 s.items(career::CITIES[s.city], &name, laps, &cars)
             }
         };
+        let mut items = items;
+        // FUN_0033ECC0's city item is a value item only when more than one city (with races) is unlocked
+        // (FUN_00380AC0(this, 0), FUN_004D42A8).
+        if let Some(i) = items.first_mut().filter(|i| i.action == pause::Action::ArcadeCity) {
+            i.value = self.world.unlocked.iter().enumerate().filter(|&(c, &u)| u && !self.world.pairs[c].is_empty()).count() > 1;
+        }
         let selected = self.screen.menu.selected.min(items.len().saturating_sub(1));
         let style = self.screen.menu.style;
         self.screen.menu = pause::PauseMenu::new(style, items);
@@ -5292,6 +5352,10 @@ impl Arcade {
     }
 
     fn change(&mut self, dir: i32, _strings: &strings::Strings) {
+        // Left / right reach only value items (list kind 2); a plain item has no step.
+        if !self.screen.menu.items.get(self.screen.menu.selected).is_some_and(|i| i.value) {
+            return;
+        }
         let Some(action) = self.screen.menu.action() else { return };
         match action {
             pause::Action::ArcadeCity => self.setup.step_city(&self.world, dir),
@@ -6214,6 +6278,10 @@ impl App {
                 let a = t.arcade.as_mut().unwrap();
                 pause_layers(&mut g.ui, &g.device, &g.queue, &mut a.screen, self.pause_font.as_ref(), &self.game.strings, rect, true)
             }
+            (_, _) if t.career.is_some() => {
+                let c = t.career.as_mut().unwrap();
+                pause_layers(&mut g.ui, &g.device, &g.queue, &mut c.screen, self.pause_font.as_ref(), &self.game.strings, rect, true)
+            }
             (Some(m), _) => pause_layers(&mut g.ui, &g.device, &g.queue, m, self.pause_font.as_ref(), &self.game.strings, rect, true),
             (None, Some(p)) => (flash_triangles(&mut g.ui, &g.device, &g.queue, p, &mut t.textures, rect), Vec::new()),
             (None, None) => (Vec::new(), Vec::new()),
@@ -6241,15 +6309,55 @@ impl App {
                 }
                 Err(e) => log::warn!("arcade: {e:#}"),
             },
-            pause::Action::Career | pause::Action::Tokyo => {
-                log::info!("main menu: {action:?} (its screen is not ported: the session starts)");
-                self.title = None;
-                self.last = Instant::now();
-            }
+            pause::Action::Career | pause::Action::Tokyo => match CareerMenu::open(&self.args, &self.game, action == pause::Action::Tokyo) {
+                Ok(c) => {
+                    log::info!("main menu: {action:?}");
+                    if let Some(t) = &mut self.title {
+                        t.career = Some(c);
+                    }
+                }
+                Err(e) => log::warn!("career menu: {e:#}"),
+            },
             a => match frontend::confirm_prompt(a) {
                 Some(q) => log::info!("main menu: {a:?} asks {q} (MenuConfirm is not ported yet)"),
                 None => log::info!("main menu: {a:?} is not ported yet"),
             },
+        }
+    }
+
+    /// One MenuCareer update (events FUN_003491C0 → MenuSimple's): up / down move, left / right step the city
+    /// (the garage's car step needs garage slots, S-01), triangle goes back to the main menu, cross on Continue
+    /// (FUN_003496C8) starts the career session (the engine's loaded game); the garage, nickname and dealership
+    /// screens are not ported.
+    fn update_career(&mut self, pressed: u32, dt: f32) {
+        let Some(c) = self.title.as_mut().and_then(|t| t.career.as_mut()) else { return };
+        if pressed & 0x1000 != 0 {
+            c.screen.menu.up();
+        }
+        if pressed & 0x4000 != 0 {
+            c.screen.menu.down();
+        }
+        let dir = if pressed & 0x8000 != 0 { -1 } else if pressed & 0x2000 != 0 { 1 } else { 0 };
+        if dir != 0 && c.screen.menu.action() == Some(pause::Action::CareerCity) && c.screen.menu.items.get(c.screen.menu.selected).is_some_and(|i| i.value) {
+            c.ctx.city = frontend::step_career_city(c.ctx.city, dir, &c.ctx.city_rule);
+            c.rebuild();
+        }
+        c.screen.step(dt, 0);
+        if pressed & 0x10 != 0 {
+            if let Some(t) = &mut self.title {
+                t.career = None;
+            }
+            return;
+        }
+        if pressed & 0x40 != 0 {
+            match c.screen.menu.action() {
+                Some(pause::Action::CareerContinue) => {
+                    log::info!("career menu: continue in city {} (the session starts)", c.ctx.city);
+                    self.title = None;
+                    self.last = Instant::now();
+                }
+                a => log::info!("career menu: {a:?} is not ported yet"),
+            }
         }
     }
 
@@ -6349,6 +6457,10 @@ impl App {
         }
         if t.arcade.is_some() {
             self.update_arcade(pressed, dt);
+            return;
+        }
+        if t.career.is_some() {
+            self.update_career(pressed, dt);
             return;
         }
         if let Some(m) = &mut t.menu {

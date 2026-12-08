@@ -327,6 +327,12 @@ impl Tables {
         self.task_types.iter().position(|t| t.eq_ignore_ascii_case(name)).map_or(0, |i| i as u16 + 1)
     }
 
+    /// FUN_004D3A10 then FUN_004D3C38 as MenuCareer asks it: an unknown task type counts as retired; else the
+    /// instance (by name) must be retired.
+    pub fn task_retired(&self, p: &Profile, type_name: &str, name: &str) -> bool {
+        self.task_type(type_name) == 0 || self.task(name).is_some_and(|i| p.retired_tasks.contains(&i))
+    }
+
     /// FUN_004D3A30: the task instance's id (`tasks.progress` order; strcmp).
     fn task(&self, name: &str) -> Option<u16> {
         self.tasks.iter().position(|(_, n)| n == name).map(|i| i as u16)
@@ -805,6 +811,11 @@ pub fn tokyo_progress(p: &Profile) -> i32 {
         return 0;
     }
     p.filler_wins[3].min(n) * 100 / n
+}
+
+/// FUN_004D42E8(city): the city's `C` rule alone (no cheat; default on).
+pub fn city_rule(u: &Unlocker, p: &Profile, city: usize) -> bool {
+    u.is_unlocked(p, Kind::Builtin(reward::C), city as i32, true)
 }
 
 /// FUN_004D4638 → FUN_004D45C8: whether a car (vehicle index; unknown −1 passes) may be picked: DAT_00619B1E, its

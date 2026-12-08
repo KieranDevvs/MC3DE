@@ -666,6 +666,69 @@ pub fn arcade_help(race_type: i32, last_man_out: bool) -> Option<&'static str> {
     })
 }
 
+/// What MenuCareer's items (FUN_003499C8) depend on: Tokyo (DAT_00617AEC, the main menu's `CM_Tokyo`), the garage's
+/// car count (DAT_006E08FC) and current slot's profile name, whether the task `CareerStart` / `CareerStart` and
+/// `Movie` / `TokyoNavIntro` are retired (FUN_004D3C38; an unknown type counts as retired), the `C` rule of each city
+/// (FUN_004D42E8, cities with races only) and the career city.
+#[derive(Clone, Debug, Default)]
+pub struct CareerMenuContext {
+    pub tokyo: bool,
+    pub garage_cars: usize,
+    pub car_name: String,
+    pub career_started: bool,
+    pub tokyo_started: bool,
+    pub city_rule: [bool; 4],
+    pub city: usize,
+}
+
+/// MenuCareer (front-end screen 0x1C, FUN_00348CB8, vtable 0x628A88) on `bg_career.swf`: `MenuOptionScreen` 1.
+pub const CAREER_OPTION_SCREEN: i32 = 1;
+
+/// FUN_003499C8, the items in order: `BuyACar` with an empty garage, else `ContinueCareer` (`ContinueCareerStart`
+/// before `CareerStart` is retired) or for Tokyo `ContinueTokyo` / `ContinueTokyoStart` (action FUN_003496C8); with
+/// cars, outside Tokyo and Atlanta's `C` rule holding, the city `CM_<city>` (FUN_00349370, a value item when more
+/// than one city's rule holds, FUN_00380AC0(this, 1)); with more than one car the current slot's profile name
+/// (FUN_00349320); with cars and the career or Tokyo started `SD_Garage` (FUN_003498C8); then `KB_EnterNickname`
+/// (screen 0x3E, FUN_00346A00) and, with cars and FUN_00360DE0 (not traced), `StatsDisplay` (screen 0x39).
+pub fn career_items(c: &CareerMenuContext) -> Vec<Item> {
+    let item = |label: String, action, value| Item { label: label.into(), action, value };
+    let mut v = Vec::new();
+    let cont = match (c.garage_cars, c.tokyo) {
+        (0, _) => "BuyACar",
+        (_, false) if c.career_started => "ContinueCareer",
+        (_, false) => "ContinueCareerStart",
+        (_, true) if c.tokyo_started => "ContinueTokyo",
+        (_, true) => "ContinueTokyoStart",
+    };
+    v.push(item(cont.into(), Action::CareerContinue, false));
+    if c.garage_cars != 0 && c.city_rule[1] && !c.tokyo {
+        let several = c.city_rule.iter().filter(|&&r| r).count() > 1;
+        v.push(item(format!("CM_{}", crate::career::CITIES[c.city.min(3)]), Action::CareerCity, several));
+    }
+    if c.garage_cars > 1 {
+        v.push(item(format!("={}", c.car_name), Action::CareerCar, true));
+    }
+    if c.garage_cars != 0 && (c.career_started || c.tokyo_started) {
+        v.push(item("SD_Garage".into(), Action::CareerGarage, false));
+    }
+    v.push(item("KB_EnterNickname".into(), Action::EnterNickname, false));
+    v
+}
+
+/// FUN_00349370: the career city stepped in `dir` over sd, atlanta, detroit (mod 3) to one with races whose `C`
+/// rule holds. (It also sets the garage camera, career +0x20..+0x2C: sd (358, 0, −42, 334), atlanta (308.5, 0.2,
+/// 173.6, 358.6), detroit (−160.8, 0.1, −64.4, 325.7), others (0.8, 1.1, 0.4, 325.7).)
+pub fn step_career_city(city: usize, dir: i32, rule: &[bool; 4]) -> usize {
+    let mut c = city as i32;
+    for _ in 0..3 {
+        c = (c + dir).rem_euclid(3);
+        if rule[c as usize] {
+            return c as usize;
+        }
+    }
+    city
+}
+
 /// FUN_0034B980.
 pub fn time_label(t: i32) -> &'static str {
     match t {
@@ -715,6 +778,23 @@ mod tests {
 
     fn labels(c: &MainMenuContext) -> Vec<String> {
         main_menu_items(c).iter().map(|i| i.label.to_string()).collect()
+    }
+
+    #[test]
+    fn career_menu() {
+        let labels = |c: &CareerMenuContext| career_items(c).iter().map(|i| i.label.to_string()).collect::<Vec<_>>();
+        let mut c = CareerMenuContext { city_rule: [true, false, false, false], ..Default::default() };
+        assert_eq!(labels(&c), ["BuyACar", "KB_EnterNickname"]);
+        c.garage_cars = 2;
+        c.car_name = "Mine".into();
+        c.career_started = true;
+        c.city_rule = [true, true, false, false];
+        assert_eq!(labels(&c), ["ContinueCareer", "CM_sd", "=Mine", "SD_Garage", "KB_EnterNickname"]);
+        c.tokyo = true;
+        c.career_started = false;
+        assert_eq!(labels(&c), ["ContinueTokyoStart", "=Mine", "KB_EnterNickname"]);
+        assert_eq!(step_career_city(0, 1, &[true, false, true, true]), 2);
+        assert_eq!(step_career_city(2, 1, &[true, false, true, true]), 0);
     }
 
     #[test]
