@@ -640,6 +640,16 @@ impl CarSim {
         }
     }
 
+    /// The wheel tunes' SuspensionDampCoef (front, rear), as the Bouncy powerup writes them (FUN_002F5BD0): the tune
+    /// data only; the dampers (+0x1B0) keep theirs until the springs are rebuilt (FUN_00267D60, [`Self::set_com_and_loads`]).
+    pub fn set_damp_coefs(&mut self, front: f32, rear: f32) {
+        self.tune.wheel_front.suspension_damp_coef = front;
+        self.tune.wheel_back.suspension_damp_coef = rear;
+        for w in &mut self.wheels {
+            w.tune.suspension_damp_coef = if w.front { front } else { rear };
+        }
+    }
+
     /// The re-apply after a hydraulics switch (the config bit 0x80, FUN_002C35F8 0x2C41F0..): the blended wheel
     /// tunes and centre of mass again (FUN_002E2290 / FUN_002E01F8), with the hydraulics on FUN_002D9A00 (front and
     /// rear: TravelExtent 0.8 · tune +0x1C, SuspensionExtent +0x1C, SuspensionDampCoef 0.1 · +0x20,

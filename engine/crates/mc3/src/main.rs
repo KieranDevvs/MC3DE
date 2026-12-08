@@ -1212,6 +1212,8 @@ struct Game {
     powerup_tunes: Vec<powerups::PowerupTune>,
     /// The collision groups a car in Stealth had (FUN_002F3860 keeps them in holder +0x20 / +0x24).
     stealth_groups: Vec<Option<rapier3d::prelude::InteractionGroups>>,
+    /// The SuspensionDampCoefs (front, rear) a car in Bouncy had (holder +0x18 / +0x1C).
+    bouncy_saved: Vec<Option<(f32, f32)>>,
     /// Powerup voice sounds for the audio side: (racer, voice, `bank:name`, position).
     powerup_car_sounds: Vec<(usize, u8, String, Vec3)>,
     /// Holder requests raised where the game's fields are borrowed (the elimination), run by the next `powerup_step`.
@@ -1673,6 +1675,7 @@ impl Game {
             holders: Vec::new(),
             powerup_tunes: Vec::new(),
             stealth_groups: Vec::new(),
+            bouncy_saved: Vec::new(),
             powerup_car_sounds: Vec::new(),
             pending_powerup_fx: Vec::new(),
             career: None,
@@ -2520,7 +2523,7 @@ impl Game {
                                     None
                                 });
                                 names.push(name.clone());
-                                game.opponents.push(OpponentCar { exhaust: exhaust.map(|f| (f, false)), car: racer_locks(c, cop, game.career.as_ref()), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), name, audio_levels, impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
+                                game.opponents.push(OpponentCar { exhaust: exhaust.map(|f| (f, false)), car: racer_locks(c, cop, game.career.as_ref()), start_time: if cop { 0.0 } else { o.early_start }, scene, model: None, driver: ai_driver::Driver::new(), vp: vp.clone(), name, audio_levels, impacts: Vec::new(), progress, rubber_band, traffic_penalty: 1.0, disrupted: false, route, nav: None, cop, cop_ai: cop.then(|| cop::CopAi::with_route(o.cop, o.enabled_at_start, Some((o.route.clone(), laps)))), class, id: game.opponents.len(), curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color, hold: {
                                     // The race path reset FUN_003F9E78; the cop path reset FUN_004111B0 runs it, then FUN_003FA048 again.
                                     let mut r = || engine_sound::Lcg::default().next01();
                                     let mut h = prerace::Hold::reset(&mut r);
@@ -2569,7 +2572,7 @@ impl Game {
                 // The player's car and carcfg: the player's effect.
                 let mut c = c;
                 c.hill_cam = Some(game.hill_cam);
-                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX });
+                game.opponents.push(OpponentCar { exhaust: game.exhaust.clone().map(|f| (f, false)), car: c, start_time: 0.0, scene, model: None, driver: ai_driver::Driver::new(), vp: sound::vp_name(car_path), name: race::local_player_name(&game.strings, slot, args.players, None), audio_levels: Default::default(), impacts: Vec::new(), progress, rubber_band: ai_driver::RubberBand::from_record(1.0, &Default::default()), traffic_penalty: 1.0, disrupted: false, route: None, nav: None, cop: false, cop_ai: None, class: None, id, curve: None, road: (Vec3::ZERO, 0.0), sst_request: false, path_nitro: 0, nitro_request: 0, nitro_wait: 0.0, nitro_from: Vec3::ZERO, lights, head_color: game.head_color, hold: prerace::Hold::reset(&mut || 0.0), recovery: recovery::Monitor::default(), launch: false, launch_timer: 0.0, launch_steer: 0.0, action: None, ramming: false, ram_done: false, rams_player: 0, nav_ran: false, wall: -8.0, avoid_times: [0.0; 24], local: Some(slot), trip: Some(racestats::Trip::default()), won: false, lead: f32::MAX });
             }
             game.local_controls = vec![Controls::default(); args.players.saturating_sub(1)];
             game.local_cam_index = vec![game.cam_index; game.local_chase.len()];
@@ -2644,6 +2647,7 @@ impl Game {
                     game.held = vec![pickups::NONE; 1 + game.opponents.len()];
                     game.holders = vec![powerups::Holder::default(); 1 + game.opponents.len()];
                     game.stealth_groups = vec![None; 1 + game.opponents.len()];
+                    game.bouncy_saved = vec![None; 1 + game.opponents.len()];
                     game.load_pickup_art();
                 }
             }
@@ -2963,8 +2967,8 @@ impl Game {
     /// wheels' grip / 10), Reverse Steering (0x40, the steer negated), Stop (2, full brake), Go (FUN_002F5C90: 9 and
     /// the unlimited nitro fired), each cleared to 0 at the end; Shield (FUN_002F5A68: the damage object's mode 2, no
     /// damage) and Quad Damage (mode 0x10, the impacts × 16); Stealth (FUN_002F3860: the car a ghost, groups 0x800,
-    /// the old ones restored by FUN_002F38C0); Decoy does nothing. Swap Position, Disruptor, Bouncy and Pulse are not
-    /// ported (G-10).
+    /// the old ones restored by FUN_002F38C0); Disruptor on an AI racer; Bouncy; Decoy does nothing. Swap Position,
+    /// Pulse and the Disruptor's player overlay are not ported (G-10).
     fn powerup_effect(&mut self, i: usize, kind: u32, on: bool) {
         let Some(world) = self.world.as_mut() else { return };
         let car = if i == 0 { self.car.as_mut() } else { self.opponents.get_mut(i - 1).map(|o| &mut o.car) };
@@ -2999,6 +3003,29 @@ impl Game {
                         props::set_groups(world, chassis, g);
                     }
                     car.ghost = false;
+                }
+            }
+            // Disruptor (FUN_002F3950 / 3988): for a player (+0x5E clear) the player object's +0x80, the screen
+            // overlay FUN_001C70A8 (not ported); the AI's speed reads the holder (FUN_003FA988).
+            5 => {
+                if let Some(o) = i.checked_sub(1).and_then(|k| self.opponents.get_mut(k)) {
+                    o.disrupted = on;
+                }
+            }
+            // Bouncy (FUN_002F5BD0 / 5C18): both wheel tunes' SuspensionDampCoef (owner +0x50 → +0x54 / +0x58 →
+            // +0x5C) = 0.01, the old ones kept in holder +0x18 / +0x1C and put back; the dampers take it when the
+            // springs are next rebuilt (FUN_00267D60).
+            8 => {
+                if let Some(sim) = car.sim.as_mut() {
+                    if on {
+                        let old = (sim.tune.wheel_front.suspension_damp_coef, sim.tune.wheel_back.suspension_damp_coef);
+                        if let Some(slot) = self.bouncy_saved.get_mut(i) {
+                            *slot = Some(old);
+                        }
+                        sim.set_damp_coefs(0.01, 0.01);
+                    } else if let Some((f, r)) = self.bouncy_saved.get_mut(i).and_then(Option::take) {
+                        sim.set_damp_coefs(f, r);
+                    }
                 }
             }
             12 => {}
@@ -11605,6 +11632,8 @@ struct OpponentCar {
     rubber_band: ai_driver::RubberBand,
     /// This frame's outside-traffic penalty on the cap (FUN_003FB4B0, `RubberBand::outside_traffic`).
     traffic_penalty: f32,
+    /// Its holder's effect is the Disruptor (FUN_002DB4A0 = 5): FUN_003FA988 scales the race route's speed by 0.75.
+    disrupted: bool,
     /// The race route (`ai_route.rs`); None falls back to the checkpoints.
     route: Option<ai_route::AiRoute>,
     /// The navigator (FUN_00408FE0): the corridor built from the path's waypoint list, its current cell and frame
@@ -12235,6 +12264,9 @@ impl OpponentCar {
         // below the speed and above the scaled speed (the route's waypoints: scale 1, floor 0).
         if let Some(g) = direct {
             speed = ai_driver::scaled_speed(speed, g.speed, g.floor);
+        } else if self.disrupted {
+            // FUN_003FA988: the route's scale 1 × 0.75 while the car's powerup is the Disruptor.
+            speed = ai_driver::scaled_speed(speed, 0.75, 0.0);
         }
         // FUN_00403938: the active players and the other racers (DAT_00618B68) in this step's grid.
         let neighbours: Vec<_> = grid.objects.iter()

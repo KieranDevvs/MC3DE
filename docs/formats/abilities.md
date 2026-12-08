@@ -192,7 +192,9 @@ flag, detonate, paint and tag races.
     (+0x10), `TargetHit` on the vehicle's voice +0x48 (FUN_002D1BE8); shootable → vt+0x1C, shot +0x78 with +0x7C = 1,
     +0x14 = `ShootTime`, +0x30 backwards; then `PlayerFiring` on voice +0x48 (FUN_002D1AE0) and +0x3C = 0x10.
   - Update FUN_002DAEC8 (the vehicle update at 0x2C3734): a shot counts down and ends (FUN_002DB350: `PlayerEnd` on
-    voice +0x4C through FUN_002D1B50, which stops +0x48 unless its +0x6C byte is 1); while seeking vt+0x24 FUN_002F11F0
+    voice +0x4C through FUN_002D1B50, which stops +0x48 unless its +0x6C byte is 1: the voice class FUN_0044B0C8
+    (vtable 0x632858) sets +0x6C when a sound has finished or been stopped (vt+0x20 FUN_0044BBE8 releases the voice and
+    sets it; FUN_0044B8D8 sets it as an unflagged sound falls silent), so only a playing voice is stopped); while seeking vt+0x24 FUN_002F11F0
     searches without a target (FUN_002DB758: the players, then the AI racers, other than the shooter, through
     FUN_002DB8F8: a target not in Stealth whose position in the shooter's frame has |x|, |y| ≤ +0x18 gives −z, sign
     flipped for a backwards shot; the smallest in (0, ShootRange)), and with one, after 0.25 s, hits (FUN_002F1288 →
@@ -209,9 +211,15 @@ flag, detonate, paint and tag races.
     FUN_00514528 object +0x80 = 1 / 0; Bouncy FUN_002F5BD0 / 5C18 vehicle +0x50 → +0x54 / +0x58 → +0x5C = 0.01 (the
     old values kept); Swap Position FUN_002F34C0 (at the end) swaps the rigid body states with DAT_0070E584's racer;
     Pulse FUN_002F5DF8 a force sphere (FUN_002BF9F0) and an explosion (FUN_001C2430(0.4, 4)), moved each frame;
-    Decoy nothing. Ported: the holder, the sounds, Ice, Reverse Steering, Stop, Go, Shield's and Quad's damage modes,
-    Stealth's ghost. Not ported: Swap Position, Disruptor, Bouncy, Pulse, the Shield's deflection and draws, Stealth's
-    +0x281, the shot and effect draws, `ActivateOnBump` (FUN_002DBAC0 from the contact handler 0x2D3D7C), the AI's use.
+    Decoy nothing. Bouncy's fields: owner +0x50 is the car tune (FUN_002DFE50), +0x54 / +0x58 its WheelFront /
+    WheelRear data, +0x5C SuspensionDampCoef, read only when the springs are rebuilt (FUN_00267D60's damper
+    c = 2·D·√(k·p)). The Disruptor's player flag +0x80 is read by the player draw FUN_00511DC0.. (0x511E84): set, it
+    draws the overlay object DAT_00614610 (FUN_001C70A8 → FUN_001C70E0, a textured screen quad built at 0x1C7058); an
+    AI racer's (+0x5E set) is left alone and its route speed is scaled by 0.75 (FUN_003FA988 reads the holder).
+    Ported: the holder, the sounds, Ice, Reverse Steering, Stop, Go, Shield's and Quad's damage modes, Stealth's
+    ghost, Bouncy, the Disruptor on the AI. Not ported: Swap Position, Pulse, the Disruptor's overlay, the Shield's
+    deflection and draws, Stealth's +0x281, the shot and effect draws, `ActivateOnBump` (FUN_002DBAC0 from the contact
+    handler 0x2D3D7C), the AI's use.
 
 Behaviour (gauge fill, strikes, time warp) is X-10.
 

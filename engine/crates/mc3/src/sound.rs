@@ -2325,7 +2325,7 @@ impl GameAudio {
 
     /// A racer's powerup voice (vehAudio +0x48 = 0, +0x4C = 1; plain voices at the car, 5 / 40 m, in the sound
     /// manager's +0x40 group, 12 `Powerups`, set up at the end of FUN_002CFB40): FUN_002D1AE0 moves voice 0 to the car
-    /// and plays `name` on it; FUN_002D1B50 stops voice 0 first (unless its +0x6C byte is 1, GU-102), then plays on
+    /// and plays `name` on it; FUN_002D1B50 stops voice 0 first (skipped when its +0x6C "finished" byte is 1, a silent voice), then plays on
     /// voice 1. The gain is taken from the nearest listener when played.
     pub fn play_car_powerup(&mut self, car: usize, voice: u8, name: &str, at: glam::Vec3, listeners: &[(glam::Vec3, glam::Vec3, glam::Vec3)]) {
         if voice == 1 {

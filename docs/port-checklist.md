@@ -934,9 +934,10 @@ values below are interim placeholders that keep the engine runnable; each must b
       (the car's +0x4C → +0x38 / +0x34 → +0x60 → +0xC values' difference) / 150 and the vehicle's AiCO range
       position (FUN_004B1FB0). Those car values are not mapped, so career races keep the scale 0.5 and the
       opponents' upgrades as the mediator's slots set them. Replace by tracing car +0x4C's +0x34 / +0x38.
-- [ ] GU-102 A powerup voice's +0x6C byte (G-10; opened 2026-12-08): FUN_002D1B50 stops the vehicle's voice +0x48
-      before playing on +0x4C unless that voice's +0x6C byte is 1; the port always stops it. Replace by tracing the
-      voice class FUN_0044B0C8's +0x6C.
+- [x] GU-102 A powerup voice's +0x6C byte (G-10; opened and closed 2026-12-08): FUN_002D1B50 stops the vehicle's
+      voice +0x48 before playing on +0x4C unless that voice's +0x6C byte is 1. The voice class FUN_0044B0C8 (vtable
+      0x632858) sets +0x6C when the sound has finished or been stopped (vt+0x20 FUN_0044BBE8, FUN_0044B8D8), so the
+      test only skips stopping a voice that is already silent; the port's unconditional stop is the same.
 - [ ] GU-101 The pickup model's render state (G-10; opened 2026-12-08): FUN_00553D70 wraps the `hud_powerup` draw
       in FUN_0052EE80(1) / FUN_0052EE80(0), not traced; the port draws the model with its glb material tinted by
       mem 42 of `m_iconColor` (alpha = the fade). Replace by tracing FUN_0052EE80.
@@ -2591,8 +2592,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       splash 21 with the powerup's string and its `PlayerStart` sound, abilities.md "Pickup records"; the holder,
       abilities.md "Powerup holder", `mc3::powerups`: IN_ZONE fires (LOOKBACK backwards), the seeking shot and its
       hit, the timed effect and its end, the five sounds, the reset; Ice (with the wheels' grip scale), Reverse
-      Steering, Stop, Go, Shield's and Quad's damage modes, Stealth's ghost; GU-102); open: Swap Position, Disruptor,
-      Bouncy, Pulse, the Shield's deflection, the draws, `ActivateOnBump`, the held powerup's restart on the
+      Steering, Stop, Go, Shield's and Quad's damage modes, Stealth's ghost, Bouncy, the Disruptor's AI slow-down;
+      GU-102 closed); open: Swap Position, Pulse, the Disruptor's screen overlay, the Shield's deflection, the draws, `ActivateOnBump`, the held powerup's restart on the
       finishing grid (from GU-98), the AI's use)
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the
       finish, unit-tested only so far, GU-67)
