@@ -1062,7 +1062,8 @@ non-career branches are open (G-04).
 
 State 8 goes to 9 unless race state +0x30 is set (only ever cleared: the constructor 0x3ED278 and 0x3ECA70). State 9
 enter FUN_003EE668: FUN_003DD9B8; offline with fewer than 2 players FUN_003DD5F0, race vt+0xE0 and the outro
-FUN_003DF7B0; then, when the front end has +0x44 and FUN_0035E4C0 holds (no screen FUN_00338FF0, front end +0x21E
+FUN_003DF7B0; then, when the front-end manager (DAT_00617ADC +0x0C) has its MenuRewards object +0x44 (FUN_00341DA8 builds it only
+in career) and FUN_0035E4C0 holds (no screen FUN_00338FF0, the pause request front end +0x21E (FUN_003458B0)
 clear, not the replay, race state +0x32 set, FUN_0035E488 clear, offline), FUN_003456B0 (front-end screen 4), else
 state 10 (11 online). State 10 enter FUN_003EE418 is the save point (pc-save.md); its update (+0x0C / +0x08 += dt,
 FUN_003ED608) waits while the save runs (+0x14, polled with FUN_001AE720, whose result sets the front end's

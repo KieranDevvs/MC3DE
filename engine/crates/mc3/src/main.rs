@@ -2422,15 +2422,23 @@ impl Game {
                 let career_levels = args.career_difficulty.filter(|_| difficulty::checkpoint_flow(race_kind).is_some()).map(|(key, _, _, _, ratio)| {
                     let m = mc3_assets::overlay::read_to_string(tune_root.join("progress").join("checkpoint.mediator")).map(|t| dyndiff::Mediator::load(&Tune::parse(&t))).unwrap_or_default();
                     let ranges = mc3_assets::overlay::read_to_string(tune_root.join("vehicle").join("vehicle.lst")).map(|t| difficulty::vehicle_co_ranges(&t)).unwrap_or_default();
-                    let cars: Vec<(f32, f32)> = r.opponents.iter().map(|o| {
+                    // The vehicle list's AI cars (FUN_0051B290): the competitor records (+9), not the cops.
+                    let ai: Vec<usize> = (0..r.opponents.len()).filter(|&i| r.opponents[i].competitor && !matches!(classes.get(&r.opponents[i].car.to_ascii_lowercase()), Some(9 | 10))).collect();
+                    let cars: Vec<(f32, f32)> = ai.iter().map(|&i| {
+                        let o = &r.opponents[i];
                         let vp = o.car.to_ascii_lowercase();
                         let speed = crate::carsim::tune::CarPhysics::load(audio_root.join("vehicles").join(format!("{vp}.physics.json"))).map_or(0.0, |p| p.max.trans.high - p.stock.trans.high);
                         let (start, end) = ranges.get(&vp).copied().unwrap_or((0, 0xFF));
                         (speed, (key - start) as f32 / (end - start) as f32)
                     }).collect();
-                    let d = m.apply(ratio, &cars);
-                    log::info!("career difficulty: ratio {ratio}, upgrades {:?}, rubber band {:?}, realised {}", d.0, d.1, d.2);
-                    d
+                    let (lv, scale, realised) = m.apply(ratio, &cars);
+                    log::info!("career difficulty: ratio {ratio}, upgrades {lv:?}, rubber band {scale:?}, realised {realised}");
+                    // Each level to the racer's record, in list order (GU-104).
+                    let mut by_slot = vec![None; r.opponents.len()];
+                    for (&i, l) in ai.iter().zip(lv) {
+                        by_slot[i] = l;
+                    }
+                    (by_slot, scale, realised)
                 });
                 let career_scale = career_levels.as_ref().and_then(|d| d.1);
                 // The checkpoint mediator's tune (vt+0x28 at the set-up; its +0x48 scores a career win).
@@ -8269,7 +8277,8 @@ impl App {
             self.game.place_on_finishing_grid();
         }
         // FUN_0035E4C0: no screen up, career (race state +0x32), FUN_0035E488 clear (not the session types 0..3 /
-        // 16), offline, not the replay (front end +0x44 and +0x21E taken as set / clear, GU-104).
+        // 16), offline, not the replay; the manager's MenuRewards object +0x44 exists in career only, and the pause
+        // request +0x21E is covered by the no-screen test (the port's pause opens at once).
         if self.game.career_session && self.pause.is_none() && !matches!(race_type, 0..=3 | 16) && self.open_rewards() {
             return;
         }
@@ -10779,7 +10788,10 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             return;
         }
         let rank = self.game.places.first().copied().unwrap_or(1) as i32;
-        let last = 1 + self.game.opponents.len() as i32 - self.args.players.max(1) as i32 + 1;
+        // FUN_003D9FE0 + 1: the vehicle list (the local players and the competitor AI racers, FUN_0051B290) less the
+        // players, plus 1.
+        let vehicles = 1 + self.game.opponents.iter().filter(|o| o.competitor).count() as i32;
+        let last = vehicles - self.args.players.max(1) as i32 + 1;
         let strings = &self.game.strings;
         let Some(c) = &mut self.career else { return };
         let prize = c.pay_race(rank, last, &|id: &str| strings.get(id).to_string());

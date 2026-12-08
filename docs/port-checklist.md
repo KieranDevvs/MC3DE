@@ -918,12 +918,15 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
-- [ ] GU-104 The rewards screen's interims (G-04; opened 2026-12-08): FUN_0035E4C0's front end +0x44 is taken as
-      set and +0x21E as clear (their writers are not traced); the race stays frozen under the screen as under the
+- [ ] GU-104 The rewards screen's interims (G-04; opened 2026-12-08; the front-end flags resolved 2026-12-08: the
+      manager's +0x44 is the MenuRewards object, which FUN_00341DA8 builds only in career, and +0x21E is the pause
+      request FUN_003458B0, which the port's no-screen test covers as its pause opens at once): the race stays frozen under the screen as under the
       results screen (the game keeps updating race state 9 behind it); its event −0x3FFFF448 (the results list's
       selected action, FUN_0042A698) is dropped; the key table's focused-instance Enter (DAT_0070F1A8) and the
-      pressure-byte slots (type 9) are not modelled; the race pay's vehicle count is the player plus the opponent
-      records (DAT_0070E584 +0x28).
+      pressure-byte slots (type 9) are not modelled. (The race pay's vehicle count is the vehicle list's, the local
+      players and the competitor AI racers, FUN_0051B290; resolved 2026-12-08.) The career difficulty's levels
+      (FUN_003F6628) go to the racer slots' configs (+0x2C + i · 0x90 + 0x6C) by the vehicle list's AI order, which
+      the port takes as each competitor's own record.
 - [ ] GU-103 Stealth's cloaked draw (G-10; opened 2026-12-08): ported from the trace (abilities.md, vu1.md
       `distort_dc`): `Renderer::set_cloak` ends the scene pass after the non-city models, copies the view into a
       256 × 256 texture and draws the cloaked model's batches with s = 2u + 0.5, t = −2v + 0.5 (u, v = clip.xy / w −
