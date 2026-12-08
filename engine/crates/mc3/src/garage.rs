@@ -321,12 +321,25 @@ pub fn update_money(fortune: Option<&str>, rec: &mut CarRecord, money: &mut i32)
     *money = new;
 }
 
-/// The garage's car slots (options +0x568: 30 configuration records of 0x104 bytes; the count DAT_006E08FC, the
-/// current slot DAT_006E08FD). A slot is known by the vehicle name at config +0xDF, which also picks the profile's
-/// car record (FUN_004AF820 → FUN_004B2A90).
+/// One garage slot: a car configuration (0x104 bytes) known by its vehicle (`TypeName`, config +0xDF, which also
+/// picks the profile's car record: FUN_004AF820 → FUN_004B2A90) and its profile name (`ProfileName1..13`, +0xF5,
+/// at most 12 characters: FUN_004AF750 copies 13 bytes and zeroes +0x101). An emptied slot is named `blank`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Slot {
+    pub car: String,
+    pub name: String,
+}
+
+/// FUN_004AF750: the profile name as stored, cut to 12 characters.
+pub fn profile_name(name: &str) -> String {
+    name.chars().take(12).collect()
+}
+
+/// The garage's car slots (options +0x568: 30 configuration records; the count DAT_006E08FC, the current slot
+/// DAT_006E08FD). Several slots may hold the same car: they are its saved configurations ("profiles").
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Garage {
-    pub cars: Vec<String>,
+    pub slots: Vec<Slot>,
     pub current: u8,
 }
 
@@ -334,18 +347,55 @@ pub struct Garage {
 pub const GARAGE_SLOTS: usize = 30;
 
 impl Garage {
-    /// FUN_0032EE98(car, price, colour): the dealership's purchase, after the movie took the money. A car already in
-    /// the garage, or a full garage, refunds the price and gives false. Otherwise the car's config is copied to the
-    /// next slot (its +0xDE set to 1; with a colour, its name set through FUN_004AF750) and its record's spent money
-    /// becomes the price (not added to); the profile is marked changed (DAT_006F2CBC).
-    pub fn add(&mut self, car: &str, price: i32, rec: &mut CarRecord, money: &mut i32) -> bool {
-        if self.cars.iter().any(|c| c == car) || self.cars.len() >= GARAGE_SLOTS {
-            *money = money.wrapping_add(price);
+    /// FUN_0032EE98(config, value, name) through FUN_0032EDE8(carcfg name, value, name): a car **reward** (the
+    /// post-race reward handler FUN_003DD9B8 gives every reward of type 1 its `<name>.carcfg` loaded onto a default
+    /// config, FUN_004AFE60; a missing file hangs the game). A car already in the garage, or a full garage, pays the
+    /// reward's value as money and gives false. Otherwise the config goes to the next slot (+0xDE = 1; with a name
+    /// string, its profile name), the car record's spent money becomes the value (not added to) and the profile is
+    /// marked changed (DAT_006F2CBC). The handler then posts the event `k$CE` with the value.
+    pub fn add(&mut self, car: &str, name: Option<&str>, value: i32, rec: &mut CarRecord, money: &mut i32) -> bool {
+        if self.slots.iter().any(|c| c.car == car) || self.slots.len() >= GARAGE_SLOTS {
+            *money = money.wrapping_add(value);
             return false;
         }
-        self.cars.push(car.to_string());
-        rec.spent = price;
+        self.slots.push(Slot { car: car.to_string(), name: name.map(profile_name).unwrap_or_default() });
+        rec.spent = value;
         true
+    }
+
+    /// The garage's `readytoduplicate` action (FUN_00333D28, garage mode 5, the showroom's purchase once the movie
+    /// charged the shown car's price through [`update_money`], which lands on that car's spent money): the shown
+    /// config is first saved back into its slot (garage +0x731, FUN_004ADD90), then copied to a new last slot (+0xDE =
+    /// 1) named from the movie's `selected1..12` letters (FUN_00334D00), whose performance rating +0xDC is set
+    /// ([`rating`], FUN_0032F578); the count grows and the new slot becomes the current one (DAT_006E08FD and
+    /// +0x731). The garage asks for it only below 31 cars (`choice1` 3, FUN_003375C0).
+    pub fn duplicate(&mut self, shown: &Slot, name: &str) -> usize {
+        let cur = self.current as usize;
+        if let Some(s) = self.slots.get_mut(cur) {
+            *s = shown.clone();
+        }
+        self.slots.push(Slot { car: shown.car.clone(), name: profile_name(name) });
+        let n = self.slots.len() - 1;
+        self.current = n as u8;
+        n
+    }
+
+    /// `readytorename` (FUN_00333D28): the movie's letters become the profile name of the listed slot (`Names`
+    /// index +0x490 − 1) and of the shown car.
+    pub fn rename(&mut self, slot: usize, name: &str) {
+        if let Some(s) = self.slots.get_mut(slot) {
+            s.name = profile_name(name);
+        }
+    }
+
+    /// FUN_004BB6A0(options, i): slot i is removed, the later ones moving down (each copy marks options +0x12924),
+    /// the freed last record is named `blank`, the count drops and the current slot becomes 0. `DeleteProfile`
+    /// (FUN_00333D28) removes the listed slot this way and shows slot 0.
+    pub fn remove(&mut self, i: usize) {
+        if i < self.slots.len() {
+            self.slots.remove(i);
+        }
+        self.current = 0;
     }
 
     /// The garage's `readytosell` action (FUN_00333D28, garage mode 5): the car's record is cleared (FUN_004AEF78
@@ -356,14 +406,27 @@ impl Garage {
         let spent = rec.spent;
         *rec = CarRecord::default();
         *money = money.wrapping_add((spent as f32 * 0.8f32) as i32);
-        for i in (0..self.cars.len()).rev() {
-            if self.cars[i] == car {
-                self.cars.remove(i);
+        for i in (0..self.slots.len()).rev() {
+            if self.slots[i].car == car {
+                self.remove(i);
             }
         }
         self.current = 0;
         *money
     }
+}
+
+/// FUN_0032F578: the config's performance rating +0xDC (FUN_004ADD60) from its `vehMods` stats
+/// (carsim::upgrade::stats) and levels: (6 · `EngineHP` + `AngDamp` + `ShiftTime` + 33 · tire level + 50 · gear-kit
+/// level + `BrakeCoef`) / 11, truncated, stored as a byte. Set when a car is duplicated, by the performance menu
+/// (FUN_00330A70) and by FUN_00334E80; nothing found reads it but the config copy.
+pub fn rating(mods: &crate::carsim::upgrade::Mods, state: &[u8; 15]) -> i8 {
+    use crate::carsim::upgrade::stats;
+    let p = stats(&mods.power, &state[0..7], 9);
+    let t = stats(&mods.trans, &state[7..9], 4);
+    let c = stats(&mods.chassis, &state[9..11], 10);
+    let b = stats(&mods.brakes, &state[11..12], 2);
+    ((p[0] * 6 + c[9] + t[0] + state[12] as i32 * 33 + state[8] as i32 * 50 + b[0]) / 11) as i8
 }
 
 /// The brake model a brake level shows (FUN_0032E710 / FUN_00330A70 for cars, model +0x3814 ≠ 2): slot 9.
@@ -473,21 +536,44 @@ mod tests {
     }
 
     #[test]
-    fn the_dealership_adds_refunds_and_sells() {
+    fn the_garage_adds_refunds_duplicates_and_sells() {
         let mut g = Garage::default();
         let (mut rec, mut money) = (CarRecord::default(), 1000);
-        assert!(g.add("350z_04", 999, &mut rec, &mut money));
-        assert_eq!((rec.spent, money, g.cars.len()), (999, 1000, 1));
-        assert!(!g.add("350z_04", 500, &mut rec, &mut money));
+        assert!(g.add("350z_04", Some("A long profile name"), 999, &mut rec, &mut money));
+        assert_eq!((rec.spent, money, g.slots[0].name.as_str()), (999, 1000, "A long profi"));
+        assert!(!g.add("350z_04", None, 500, &mut rec, &mut money));
         assert_eq!((rec.spent, money), (999, 1500));
-        for i in 1..GARAGE_SLOTS {
-            g.add(&format!("car{i}"), 0, &mut CarRecord::default(), &mut money);
+        let shown = g.slots[0].clone();
+        assert_eq!(g.duplicate(&shown, "Second"), 1);
+        assert_eq!((g.current, g.slots[1].car.as_str()), (1, "350z_04"));
+        for i in 2..GARAGE_SLOTS {
+            g.add(&format!("car{i}"), None, 0, &mut CarRecord::default(), &mut money);
         }
-        assert!(!g.add("full", 7, &mut CarRecord::default(), &mut money));
-        assert_eq!((g.cars.len(), money), (GARAGE_SLOTS, 1507));
+        assert!(!g.add("full", None, 7, &mut CarRecord::default(), &mut money));
+        assert_eq!((g.slots.len(), money), (GARAGE_SLOTS, 1507));
+        g.rename(5, "Renamed");
+        assert_eq!(g.slots[5].name, "Renamed");
         rec.perf_owned = 0b101;
         g.current = 5;
         assert_eq!(g.sell("350z_04", &mut rec, &mut money), 1507 + 799);
-        assert_eq!((rec, g.current, g.cars.len()), (CarRecord::default(), 0, GARAGE_SLOTS - 1));
+        assert_eq!((rec, g.current, g.slots.len()), (CarRecord::default(), 0, GARAGE_SLOTS - 2));
+        g.remove(0);
+        assert_eq!(g.slots.len(), GARAGE_SLOTS - 3);
+    }
+
+    #[test]
+    fn the_rating_weights_power_gears_and_tires() {
+        let row = |w: &[i32]| [vec![0, 2, 0, 50, 100, 100], w.to_vec()].concat();
+        let mods = crate::carsim::upgrade::Mods {
+            power: vec![row(&[100, 0, 0, 0, 0, 0, 0, 0, 0])],
+            trans: vec![row(&[40, 0, 0, 0])],
+            chassis: vec![row(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 20])],
+            brakes: vec![row(&[30, 0])],
+            tires: vec![],
+        };
+        let mut s = [0u8; 15];
+        (s[0], s[7], s[9], s[11], s[12], s[8]) = (2, 2, 2, 2, 3, 1);
+        // (600 + 20 + 40 + 99 + 50 + 30) / 11 = 76.
+        assert_eq!(rating(&mods, &s), 76);
     }
 }

@@ -131,12 +131,20 @@ shows `Fortune` on the HUD movie (`garage::update_money`). The menu browses leve
 category 5 using the item for the level (`Shop::installed`); the other menus set visual-part bits in sets 0 / 1 by
 the part's kind (C-03).
 
-**Dealership** (`garage::Garage`): the car slots are options +0x568 (30 × 0x104, count DAT_006E08FC, current
-DAT_006E08FD), known by the vehicle name at config +0xDF. Buying (FUN_0032EE98(car, price, colour), after the movie
-charged) refunds the price when the car is already in the garage or 30 slots are full; else it copies the config to
-the next slot (+0xDE = 1) and sets the car record's spent money to the price. Selling (`readytosell`, FUN_00333D28
-in garage mode 5) clears the record (FUN_004AEF78: +8..+0x1BA), pays `(int)((float)spent · 0.8f)`, zeroes spent,
-removes every slot of that car from the last down (FUN_004BB6A0) and selects slot 0.
+**Garage slots and dealership** (`garage::Garage`): the car slots are options +0x568 (30 × 0x104, count
+DAT_006E08FC, current DAT_006E08FD), each a car config known by its vehicle name (+0xDF, which also picks the car
+record) and its profile name (+0xF5, 12 characters, FUN_004AF750); several slots may hold the same car. The
+showroom's purchase is the garage's `readytoduplicate` action (FUN_00333D28, garage mode 5) after the movie charged
+the price (`updateMoney`): the shown config is saved to its slot (FUN_004ADD90), copied to a new last slot
+(+0xDE = 1) named from the movie's `selected1..12` letters (FUN_00334D00) and rated (+0xDC, FUN_0032F578:
+(6 · `EngineHP` + `AngDamp` + `ShiftTime` + 33 · tire level + 50 · gear-kit level + `BrakeCoef`) / 11 from the
+`vehMods` stats, `garage::rating`), and becomes current. `readytorename` renames the listed slot and the shown car;
+`DeleteProfile` removes a slot (FUN_004BB6A0: later slots move down, the last is named `blank`, current 0).
+Selling (`readytosell`) clears the record (FUN_004AEF78: +8..+0x1BA), pays `(int)((float)spent · 0.8f)`, zeroes
+spent, removes every slot of that car from the last down and selects slot 0. Race rewards of type 1 (FUN_003DD9B8)
+grant a car through FUN_0032EDE8 → FUN_0032EE98: `<name>.carcfg` on a default config; a car already owned or a
+full garage (30) pays the reward's value instead, else the next slot takes it and the record's spent money becomes
+the value. The car classes are `vehicle.lst`'s `Class` (`hud::vehicle_classes`, the name table 0x619A40).
 
 ## Not customisation
 

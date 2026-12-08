@@ -1745,7 +1745,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       FUN_0032E710 with the group's unlocked level; the vehicle table's `Group`. Single parts, visual parts and paint
       are priced and charged by the shop movies' ActionScript, which hand the money back through `Fortune` /
       `updateMoney` (FUN_003375C0 / FUN_00337328, `update_money`); a menu install records the part (FUN_00327D08,
-      `Shop::installed`); the dealership's buy / sell money (FUN_0032EE98, FUN_00333D28, `Garage`). Moved on: the
+      `Shop::installed`); the garage's sell money (FUN_00333D28, `Garage`). Moved on: the
       menus' screens and flags to X-15 / U-03, the visual-part records (sets 0 / 1) to C-03, the dealership's
       screens and car classes to C-02)
 - [ ] X-15 Front-end/UI engine (how `flash/*.pck` and `.ui` are interpreted) (started 2026-12-06: the packs are loaded in place
@@ -2412,7 +2412,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
 ## 12. Garage and customisation (`C`)
 
 - [ ] C-01 Garage scene (`<city>_garage.gma`) and showroom cameras (`.mcgarage` look/camera points)
-- [ ] C-02 Dealerships: buy/sell cars, car classes
+- [x] C-02 Dealerships: buy/sell cars, car classes (2026-12-08: `garage::Garage` slots with profile names; buying is
+      the movie's charge plus `readytoduplicate` (FUN_00333D28) with the rating FUN_0032F578 (`garage::rating`),
+      rename / `DeleteProfile` (FUN_004BB6A0), selling at 80 %; reward cars FUN_003DD9B8 → FUN_0032EE98 (`add`);
+      classes from `vehicle.lst` (`hud::vehicle_classes`). Moved on: the dealer and garage screens to X-15 / U-04)
 - [ ] C-03 Body parts, rims (incl. spinners), tyres, paint (colours, metallic, pearl), vinyls, decals, neon,
       window tint, license plate, interior, hydraulics, audio systems (DUB)
 - [x] C-04 Performance upgrades and tuning (2026-12-08: buying and recording parts, prices and Auto Upgrade are X-14's
