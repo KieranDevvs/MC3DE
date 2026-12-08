@@ -668,7 +668,12 @@ sound manager's +0x38, mix group 10 `Pause` (FUN_0044A868).
   stops and replays the up / down object when the cursor moved (a wrapping list, +0x376, with one item counts);
   otherwise it calls the error object's vt+0x50 (FUN_005CCE70, a query of +0xC), so nothing plays. The list update
   FUN_00587418 plays the appear sound once its show (state 3) passes the delay +0x84, and the disappear sound when its
-  hide (state 4) starts, each only with items.
+  hide (state 4) starts, each only with items. The show / hide are list vt+0xA4 FUN_00587A80 / vt+0xA8 FUN_00587B88
+  (vtable 0x635708): an argument of 0 animates (state 3 / 4, with the sounds), any other is instant (state 5 / 6,
+  silent). MenuSimple's activation FUN_00380018 shows its lists with 1 and its deactivation FUN_00380250 hides them
+  with 1; the message box shows with 1 (FUN_00365418) and every caller of its hide FUN_003654D8 passes 1
+  (MenuConfirm's FUN_0034ABD8 among them); the save game select's show (0x37E8B4) passes 1. So the ported screens'
+  lists never play the appear / disappear sounds.
 - **MenuSimple** (FUN_0037F5A8) builds its own objects +0x104.. (entries 48 left, 50 right, 52 up, 46 down, 43
   appear, 44 disappear, 16 error), played (stop, then play; vt+0x28 first when the argument is set) by the virtuals
   vt+0xF4 left FUN_0037FA50, +0xF8 right, +0xFC up, +0x100 down, +0x104 appear, +0x108 disappear (the same slots in
@@ -676,8 +681,11 @@ sound manager's +0x38, mix group 10 `Pause` (FUN_0044A868).
   −0x3FFFF443 when the selected item is a value item (flag 2), after setting its step −1 / 1; MenuArcade (outside
   its help box, FUN_0033D2D0), MenuCareer (FUN_003491C0), MenuCustom (FUN_0034BB60), MenuCustomRaceType
   (FUN_0034C600) and MenuSaveGameSelect (FUN_0037F380) pass these events to it; MenuPause (FUN_00357960) and
-  MenuModeSelect (FUN_00353860) do not. The appear / disappear calls come from the screens' own show / hide code
-  (FUN_003558F8, FUN_00378538, FUN_0037BD48, FUN_0037D750, FUN_0036C500, FUN_0033A7E8; not traced further).
+  MenuModeSelect (FUN_00353860) do not. The appear / disappear virtuals are called only by screens the port does
+  not have: the network screens' FUN_00378538 (the `raceDetails` toggle; vtable slot 0x62BB2C), FUN_0037D750
+  (vtable slot 0x62BC3C) and FUN_0037BD48 (both on the network session DAT_00619D5C, playing front end +0x90's),
+  FUN_0036C500 (from the 0x36B558..0x36D0F0 network screens) and FUN_003558F8 (the `ST_ColStat*` stats list,
+  from 0x354F0C); FUN_0033A7E8's +0x104 / +0x108 calls are on DAT_00619D5C, not sounds.
 - **Keyboard** (ChatKeyboard, one voice +0x8D0 re-pointed with vt+0x28 before each play; FUN_00580D10 builds the
   base's 45 / 53 / 16): a key press (FUN_00584668) plays entry 53 `kAudSfx_SelectXButton` UI_SEL_X_BUTTON for a
   typed character, an allowed space, shift (allowed or not) and backspace (FUN_00584478); a character or space at the
@@ -690,5 +698,5 @@ sound manager's +0x38, mix group 10 `Pause` (FUN_0044A868).
 Ported (2026-12-08): the keyboard's sounds (`keyboard::SOUND_*`), MenuSimple's left / right on value items
 (`PauseMenu::side`, MenuCareer and MenuArcade / MenuCustom / MenuCustomRaceType) and the lists' up / down sounds (`pause::take_sounds`, `GameAudio::play_menu`; `Hud_MC3_FE` while
 the title / front end runs, else `Hud_MC3`), at the voice level as the HUD sounds are (the group's `Pause` volume and
-the event ramps are not applied). Open: the appear / disappear sounds (the engine's lists have no show / hide states
-yet), the screens' appear / disappear sounds, the other screens' own sounds.
+the event ramps are not applied). The ported screens play no appear / disappear sounds (above). Open: the
+unported screens' own sounds.
