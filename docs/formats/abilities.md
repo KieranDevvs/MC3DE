@@ -95,6 +95,33 @@ flag, detonate, paint and tag races.
   DAT_00618ADC +0x0C) is offered the car (vt+0x10), and the holder keeps the type (+0x3C), the position (+0x40..) and
   +0x4C = 1 (0 when the object is instant, +5 clear, or the holder's +0x78 is set).
 
+- Run time (traced and ported 2026-12-08, `mc3::pickups`). The race load (FUN_003D49D0 → FUN_00550F00) reads the
+  records, then FUN_00550FA0(manager, swap, nitro) files each at the head of the list of its 2 × 2 block of 40 m cells
+  (FUN_00257C10 on the city manager DAT_00615B40: ⌊x / 40⌋ − +0x274, ⌊z / 40⌋ − +0x278; manager +0x10 = (cells
+  +0x268 + 3) >> 2 lists, +0x14 = (columns +0x26C + 1) >> 1 a row; the link is record +0x44) and clears type bits
+  12..14 always, 3 (`SwapPosition`) unless swap (two players, no opponents, race +0x18 = 0, offline, race type 10
+  or 11) and 0 (`+1 Nitro`) unless nitro (reward 12 `NITRO` unlocked, FUN_004D4708 with default 1, or online).
+  The defaults FUN_00551D88 leave every record in state 1 with no type (+0x0C = 0x10); the race start FUN_003DEAB8
+  → race vt+0xA4 FUN_003DCFF0 → FUN_00550E90 gives record i the type drawn from i (FUN_00551D50 → FUN_00552188),
+  state 1 and the timer +0x14 = clock DAT_0070E524 + interval +0x18 (FUN_00552230 sets +0x08 and +0x18).
+- The race update FUN_003DD188 (after the triggers FUN_005A5BD0) runs FUN_00551188 offline: each local player
+  (FUN_005512B0), then each opponent from the last (FUN_00551680; DAT_0070E584 +0x28 of them), then every record's
+  vt+0x0C FUN_00551F58 (FUN_00551240): state 0 → 1 when the timer is up (FUN_00551C60: timer ≤ clock), state 2 →
+  timer restarted and state 0. Per car: nothing when its nitro is full (car +0x180: +0x0E ≤ +0x12) and its holder
+  (vehicle +0x44) has a type; else the records in the blocks (row − 1..row) × (col − 1..col) around the block of
+  (x + 40, z + 40), each list from its head, skipping a record whose type is not 0 while the holder is full, of type
+  0 while the nitro is full, and with +5 set for a racer whose record (+0x14 < 2) has +0x44 set (+5 is set only on
+  the records a race builds along its checkpoints, FUN_005527A0, not on the `.rac` ones). The first record taken
+  (FUN_00551500) ends the car's turn. Its test FUN_00551FF8 (state vt+0x10): the car's position now (vehicle +0x18
+  → +0x34..) has y within [record y − 1, record y + `Height`] and lies inside the second radius in (x, z) (squared,
+  +0x30), and the position before the physics step (vehicle +4 → +0x68 → +0x44) lay outside it.
+- A race with the option on and no records of its own (+0x88 = 0) builds them along its checkpoints instead
+  (FUN_003EB558 / FUN_003F3308 → FUN_00550F58 → FUN_005527A0: per checkpoint (0x140 bytes) up to 5 records 6 m
+  apart across it, each kept where a downward probe finds ground; radius 3.5 / 4, `SpawnInterval` 2, every type but
+  3, 8, 12..14; +5 on the last checkpoint's). Not ported (G-10), nor the drawn pickup (vt+0x28 FUN_00552258, model
+  FUN_00553A20 at 1.3 × `Height` probed once for ground), `ResetOnLap`, FUN_002DBE58 (the holder's notice) or the
+  held types' effects.
+
 Behaviour (gauge fill, strikes, time warp, powerup effects) is X-10.
 
 ## Run-time object (car +0x180; X-10)

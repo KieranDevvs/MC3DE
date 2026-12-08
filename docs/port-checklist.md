@@ -934,13 +934,19 @@ values below are interim placeholders that keep the engine runnable; each must b
       (the car's +0x4C → +0x38 / +0x34 → +0x60 → +0xC values' difference) / 150 and the vehicle's AiCO range
       position (FUN_004B1FB0). Those car values are not mapped, so career races keep the scale 0.5 and the
       opponents' upgrades as the mediator's slots set them. Replace by tracing car +0x4C's +0x34 / +0x38.
-- [ ] GU-98 The race end's finishing grid (G-04; opened 2026-12-08): FUN_003DD5F0 (race state 9) resets each racer
+- [x] GU-99 The power-ups option's value for the race types MenuArcade's defaults leave alone (G-10; opened and
+      closed 2026-12-08): FUN_0033EB28 sets set-up +0x1C only for tag 13 / paint 20 (1) and frenzy 18 / autocross /
+      track 21 / 22 (0); the `.rinf` reader FUN_004BE178 sets it to 1 for 10, 11, 15 and 20 on every race record it
+      reads. The port takes that rule as the default for the other types (`--powerups` absent; MenuCustom's toggle
+      starts from it) — conservative: only the battle types have `.rac` pickups. Closed as the documented reading.
+- [x] GU-98 The race end's finishing grid (G-04; opened 2026-12-08, closed 2026-12-08): FUN_003DD5F0 (race state 9) resets each racer
       not in the start-line mode onto its `FinishingGrid` place and settles the cars with 60 world steps each
       followed by the vehicles' FUN_002C3338 (ported, `Game::place_on_finishing_grid`; the port's steps run the
       contact hooks alone, without the props' activation re-solve or the traffic bodies). The car reset clears the
       modes (FUN_002DC140: +0x15C, +0x17C = 0) and FUN_002DD890(car, 4) sets the finish mode with +0x17C = the sign
-      of the steering input +0x6C (ported). Still interim: the held powerup re-applied (FUN_002DB538 with vehicle
-      +0x44 +0x3C; powerup pickups are not ported). Replace when the powerup pickup is ported.
+      of the steering input +0x6C (ported). The held powerup re-applied (FUN_002DB538 with vehicle +0x44 +0x3C):
+      the holder is ported (`Game::held`, kept across the reset), and the re-apply only restarts the held type's
+      effect, which is G-10's (no effect is ported). Closed; the effect restart moved to G-10.
 - [x] GU-97 The results screen's look and pause key (G-04; opened 2026-12-08, closed 2026-12-08): the rows go to
       `ResultsList` (front end +0xEC, FUN_00341DA8: 4 columns, 14 rows; FUN_0033C3F8 adds them, FUN_0033C458 sets
       column 2, FUN_0033C488 column 3), laid out by `resultslist.ui` (`ResultsList.PosX` 80, column 2 width 200
@@ -2563,8 +2569,12 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       opponent-ai.md "Stuck reactions"; the ram reaction skips a player in Stealth; neither runs without powerups)
       (started 2026-12-08: powerups exist offline, in arcade's tag / paint / capture the flag / blitz / detonate races
       with the set-up's power-ups option, abilities.md "Pickup records"; the `.rac` `PowerUp` records are parsed,
-      `mc3_assets::race::PowerUp`; open: the pickup objects' runtime (states, spawn timer, triggers, draw), the
-      holder and the 13 powerup effects, the AI's use)
+      `mc3_assets::race::PowerUp`; the pickup runtime is ported (`mc3::pickups`: the type mask, the grid, the race
+      start's draw, the per-car pickup with its trigger test, the respawn timer, `+1 Nitro` charges and the holder's
+      type; `--powerups on|off`, MenuCustom's toggle; live: the player takes pickup 112 of atl_tag_easy_long_map01,
+      type 7); open: the drawn pickups, the checkpoint-built records (FUN_005527A0), `ResetOnLap`, the holder's
+      notice, the wreck recovery's holder clear (FUN_002DADE8), the 13 powerup effects (and their restart on the
+      finishing grid, from GU-98), the AI's use)
 - [ ] G-11 Gameplay parity tests: complete every race in career and arcade (autocross: drive a lap through the splits, the delta flash and the
       finish, unit-tested only so far, GU-67)
 - [x] G-12 Cheat codes: the `CM_Cheat_Codes` entry, the encoding and all sixteen codes are decoded with the

@@ -95,6 +95,7 @@ mod pause;
 mod sound;
 mod particlefog;
 mod particles;
+mod pickups;
 mod propglow;
 mod props;
 mod reflectors;
@@ -273,6 +274,10 @@ struct Args {
     /// `--traffic N`: the session's traffic option +0x0C (0 none, 1 low, 2 medium, 3 high, 4 the race's own; the
     /// session reset FUN_004BDDE0 sets 4; MenuCustom's cross FUN_0034BAC0 stores a choice other than 4).
     traffic: Option<i32>,
+    /// `--powerups on|off`: the session's power-ups option +0x1C (set-up +0x1C, MenuCustom's toggle). Absent: on for
+    /// the race types the `.rinf` reader FUN_004BE178 turns it on for (10, 11, 15, 20), plus tag (13, FUN_0033EB28's
+    /// default; GU-99).
+    powerups: Option<bool>,
     /// The career set-up's session fields (FUN_004CD2B0): +0x20 the race starter (FUN_004BDDE0's default 1) and, for
     /// autocross, +0x40 the slot count with the slots' cars (−1 = random).
     starter: bool,
@@ -380,6 +385,7 @@ fn parse_args() -> Result<Args> {
         last_man_out: false,
         point_limit: None,
         traffic: None,
+        powerups: None,
         starter: true,
         autocross_cars: None,
         session_cops: 100,
@@ -415,6 +421,7 @@ fn parse_args() -> Result<Args> {
             "--last-man-out" => out.last_man_out = true,
             "--point-limit" => out.point_limit = Some(value()?.parse()?),
             "--traffic" => out.traffic = Some(value()?.parse()?),
+            "--powerups" => out.powerups = Some(value()? == "on"),
             "--opponent-slots" => {
                 let v = value()?;
                 let mut parts = v.split(';');
@@ -1194,6 +1201,10 @@ struct Game {
     /// Each racer's position at the start of the latest physics step (player first, then the opponents): the
     /// physics instance's car +0x68 → +0x44 (FUN_004DADB8 → FUN_004DB108), the trigger tests' "before" position.
     trigger_prev: Vec<Vec3>,
+    /// The race's pickup records (race +0x80, `pickups`) and each racer's held powerup (vehicle +0x44 → +0x3C; player
+    /// first, then the opponents).
+    pickups: Option<pickups::Pickups>,
+    held: Vec<u32>,
     /// A frenzy race's state (type 18, `frenzy`).
     /// The career's name tables, unlocker and profile (a fresh one: the port keeps no career save yet).
     career: Option<(career::Tables, career::Unlocker, career::Profile)>,
@@ -1636,6 +1647,8 @@ impl Game {
             racer_actions: Vec::new(),
             race_trains: Vec::new(),
             trigger_prev: Vec::new(),
+            pickups: None,
+            held: Vec::new(),
             career: None,
             save: save.clone(),
             stats: match (&args.stats_record, &save) {
@@ -2567,6 +2580,22 @@ impl Game {
             }
             if let Some((_, u, p)) = &game.career {
                 car.locks = career::player_locks(u, p, race_kind);
+            }
+            // The race load's pickup set-up (FUN_003D49D0 → FUN_00550F00, offline): `SwapPosition` stays only with two
+            // players, no opponents (race +0x18) and capture the flag (10 / 11); `+1 Nitro` only with reward 12
+            // `NITRO` unlocked (FUN_004D4708, default unlocked). The grid is the city manager's (propglow::Grid).
+            if let (Some(r), Some((pg, _))) = (race.as_ref(), game.prop_glows.as_ref()) {
+                let on = args.powerups.unwrap_or(matches!(race_kind, Some(10 | 11 | 13 | 15 | 20)));
+                let swap = args.players == 2 && game.opponents.is_empty() && matches!(race_kind, Some(10 | 11));
+                let nitro = game.career.as_ref().is_none_or(|(_, u, p)| u.reward(p, career::reward::NITRO));
+                let mut pk = pickups::Pickups::new(&r.powerups, on, pg.grid, swap, nitro);
+                // The race start FUN_003DEAB8 → race vt+0xA4 FUN_003DCFF0 → FUN_00550E90.
+                pk.reset(game.clock);
+                if !pk.list.is_empty() {
+                    log::info!("pickups: {} records (power-ups {})", pk.list.len(), if on { "on" } else { "off" });
+                    game.pickups = Some(pk);
+                    game.held = vec![pickups::NONE; 1 + game.opponents.len()];
+                }
             }
             game.car = Some(car);
             game.use_chase = true;
@@ -3585,6 +3614,28 @@ impl Game {
                     }
                     if let Some(traffic) = &mut self.traffic {
                         traffic.ambient_action(a);
+                    }
+                }
+            }
+            // The pickup manager (FUN_003DD188 → FUN_00551188, after the triggers): the player, then the opponents
+            // from the last, over the latest physics step.
+            if let Some(pk) = &mut self.pickups {
+                let now: Vec<Vec3> = std::iter::once(p).chain(self.opponents.iter().map(|o| world.physics.bodies[o.car.chassis].translation())).collect();
+                if self.trigger_prev.len() == now.len() && self.held.len() == now.len() {
+                    let (held0, held_rest) = self.held.split_at_mut(1);
+                    let mut racers = vec![pickups::Racer {
+                        before: self.trigger_prev[0],
+                        now: now[0],
+                        nitro: car.nitro.as_mut().map(|n| (&mut n.charges, n.max_held)),
+                        held: &mut held0[0],
+                    }];
+                    for ((o, h), (b, q)) in self.opponents.iter_mut().zip(held_rest.iter_mut()).zip(self.trigger_prev[1..].iter().zip(&now[1..])).rev() {
+                        racers.push(pickups::Racer { before: *b, now: *q, nitro: o.car.nitro.as_mut().map(|n| (&mut n.charges, n.max_held)), held: h });
+                    }
+                    let mut rand = || engine_sound::Lcg::default().next();
+                    for t in pk.update(self.clock, &mut racers, &mut rand) {
+                        let who = if t.racer == 0 { 0 } else { now.len() - t.racer };
+                        log::info!("race {:.2} s: racer {who} takes pickup {} (type {})", clock.time, t.record, t.kind);
                     }
                 }
             }
@@ -7081,7 +7132,11 @@ impl Arcade {
     /// the opponents at their maximum (FUN_0034B3A8), and MenuCustom follows.
     fn open_custom(&mut self) {
         let opponents = self.world.lists[self.setup.city].get(self.setup.race).map_or(0, |r| r.opponents);
-        self.custom = Some(frontend::CustomOptions::new(frontend::max_opponents(self.setup.race_type, opponents, self.setup.players)));
+        let mut custom = frontend::CustomOptions::new(frontend::max_opponents(self.setup.race_type, opponents, self.setup.players));
+        // FUN_0033EB28's power-ups (set-up +0x1C): on for tag (13) and paint (20), off for frenzy (18) and autocross /
+        // track (21 / 22); other types keep the set-up's value, the `.rinf` reader's (on for 10, 11, 15; GU-99).
+        custom.powerups = matches!(self.setup.race_type, 10 | 11 | 13 | 15 | 20);
+        self.custom = Some(custom);
         self.battle = frontend::BattleOptions::defaults(self.setup.race_type);
         self.screen.menu.selected = 0;
         self.rebuild();
@@ -8438,7 +8493,8 @@ fn parse_input_script(text: &str) -> anyhow::Result<Vec<(f32, ScriptEvent)>> {
         let action = parts.next().unwrap_or("");
         let arg = parts.next().unwrap_or("");
         match action {
-            "key" => {
+            // `hold`: pressed and left down.
+            "key" | "hold" => {
                 let k = controlmap::key_by_name(arg).or_else(|| matches!(arg, "Escape" | "Delete" | "Enter").then(|| match arg {
                     "Escape" => KeyCode::Escape,
                     "Delete" => KeyCode::Delete,
@@ -8446,7 +8502,9 @@ fn parse_input_script(text: &str) -> anyhow::Result<Vec<(f32, ScriptEvent)>> {
                 }));
                 let k = k.ok_or_else(|| anyhow::anyhow!("input script: unknown key {arg:?}"))?;
                 out.push((t, ScriptEvent::Key(k, true)));
-                out.push((t + 0.1, ScriptEvent::Key(k, false)));
+                if action == "key" {
+                    out.push((t + 0.1, ScriptEvent::Key(k, false)));
+                }
             }
             "text" => out.push((t, ScriptEvent::Text(arg.to_string()))),
             "click" => {
@@ -10043,6 +10101,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
         self.args.last_man_out = false;
         self.args.point_limit = None;
         self.args.traffic = None;
+        self.args.powerups = None;
         self.args.starter = true;
         self.args.autocross_cars = None;
         self.args.session_cops = 100;
@@ -10184,6 +10243,7 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
             // (its racer name is the nickname).
             self.args.profile = self.game.save.as_ref().map(|s| s.profile.clone());
             self.args.traffic = a.traffic_option();
+            self.args.powerups = a.custom.map(|o| o.powerups);
             self.args.starter = true;
             self.args.autocross_cars = None;
             self.args.session_cops = 100;
