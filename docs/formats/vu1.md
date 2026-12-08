@@ -253,9 +253,9 @@ pass the paint map × the rig × 255 / 128 at 0.5 · n.xy + 0.5.
   coordinates of the frame bound by FUN_001C9230(DAT_0061462C), drawn over 0..256) lands in `__metalflake__`.
 - Mem 53 in the cloak: FUN_003B5FF0(sp + 144) with (0.4, 0, 0.2, 1) (0x2FE758..0x2FE794), in place of the
   `Distort*` parameters: the second set's clip-space scale 0.4 and the Fresnel clamp [0, 0.2] with scale 1.
-- The pack's texture 1 is a layer entry with type byte 0 and no name or image of its own (`+0x48` points to a
-  small record, not a texture); which texture the draw setup's lookup returns for it (vt+0x3C, else the default
-  DAT_0070FBE0) is not traced.
+- The pack's texture 1 is a texture reference of type 0, an image in the pack (manager 4: vtable 0x627280, name
+  pointer +0x78): `noalpha`, the 8 × 8 white mask with alpha 0 (car-definition.md), in every car pack. Under
+  modulate2x and the normal blend (Cs − Cd)·As + Cd its pass leaves the colour unchanged.
 
 ## `city_reflect_ci` (program 14): `texgen reflect`
 
