@@ -925,7 +925,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       DAT_00617F68 +0x90 radius disables the prop instead) is not modelled; the turn is applied about the logo's own
       y (FUN_0023E810's product order not traced; the same for an upright logo); the effect FUN_001D5410 waits for
       R-18; the career cruise runs without its roam race (GU-68 / G-01), so logos appear only when the cruise's
-      `*_cruise_easy_cruise_race01` is the loaded race. Not checked live.
+      `*_cruise_easy_cruise_race01` is the loaded race (the career's cruise entry FUN_004C0270 sets the set-up's race
+      name +0x68 to "" (FUN_004BE760); how the race component resolves an empty name is not traced; the free-roam
+      entry FUN_001A6050 instead names the city's first roam race, FUN_004B7A98). Not checked live.
 - [ ] GU-104 The rewards screen's interims (G-04; opened 2026-12-08; the front-end flags resolved 2026-12-08: the
       manager's +0x44 is the MenuRewards object, which FUN_00341DA8 builds only in career, and +0x21E is the pause
       request FUN_003458B0, which the port's no-screen test covers as its pause opens at once): the race stays frozen under the screen as under the
@@ -2594,7 +2596,10 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       race-end statistics FUN_003DDC70 and the trip meter are ported in every mode, race.md "Race-end statistics"; the
       score object root +0x1C is the race's mediator, whose vt+0x38 by the result goes to `RetryScore`,
       opponent-ai.md "The score")
-- [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (the logos'
+- [x] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (closed
+      2026-12-08: the prize and rewards below; the car unlocks are the unlocker's `VP` / `VP_ARCADE` rewards
+      (`career::Unlocker`, progress.md); the percentages FUN_004C0C80 (`k%AG` / `k%AF` / `k%AE`) feed the `PC` / `TP`
+      conditions that start the `100percentcareer` / `100percenttokyo` movie tasks; the logos' interims are GU-105) (the logos'
       placement, spin, activation and collection are traced: race.md "R* logos"; they need the career mode and profile)
       (2026-12-08: the race prize by place is paid at race state 6 and the individual rewards found go to the garage
       or money at state 9 and are shown on the rewards screen, G-04; the R* logos are placed in career
