@@ -1190,7 +1190,11 @@ FUN_0033B580's questions for these choices: 0x14 `StartCruise_Warn` before race 
 `PM_AreYouSureExitToGarage`; 0x15 `PM_ShowReplayConfirm`. FUN_00353F38 first puts the root in its garage state
 (FUN_004C05C8); outside career it switches the pause manager to 0x12, and FUN_00357D68 runs the arcade's roam restart.
 
-Ported (`App::race_result`, `career_leave_race`): the state-6 report with the player's won flag
+FUN_00357F08 (case 0x15, the pause's Instant Replay with `PM_ShowReplayConfirm`): in career the event 3 through
+FUN_004BFD60 alone (no statistics, race +0x0D untouched), the pause object's +0x21C cleared, then FUN_00357E70: the
+pause hooks, FUN_00207CE0, race vt+0xD8(1) and the pause manager's request 0xE (state 3, the replay; X-22).
+
+Ported (`App::race_result`, `career_leave_race`, `pause_replay`): the state-6 report with the player's won flag
 (`Game::player_won`, set at the finish from the won test) in every mode, the career Restart, and the pause's Look
 For Other Races (event 4) and Go to Garage (event 6) behind their questions. Live: Look For Other Races in
 CareerStart's race gives the race again (the task asks for it). The score passed with the result is the race's

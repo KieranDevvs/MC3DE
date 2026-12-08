@@ -1975,7 +1975,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       pc-save.md "PS2 export"; the region holds 94 configurations and car records (one per `vehicle.lst` entry), not
       69 (the old-save import's count). Loading an export in PCSX2 is not checked: the menus cannot be driven there
       (as S-02).)
-- [ ] X-22 Replays and photo mode (if present), race editor (the HUD's splash draw flag: in the replay state, app state DAT_00619958 +4 = 3,
+- [ ] X-22 Replays and photo mode (if present), race editor (Instant Replay's yes, FUN_00357E70, queues the pause
+      manager's request 0xE (FUN_001A5278; FUN_001A5340 → FUN_001A7868) for state 3, the replay; the port closes the
+      pause there and the race goes on, race.md "Career results"; the HUD's splash draw flag: in the replay state, app state DAT_00619958 +4 = 3,
       FUN_00296390 draws only channel 2, the song title; hud.md "Splashes", GU-61)
 - [ ] X-23 Split-screen and network (DNAS online, LAN) code paths (autocross gives non-local racers the 599 / 600 finishes, GU-67) (racer +1, the out / arrested flag: no single-player writer, GU-60)
 - [x] X-24 Random number generation and other determinism-relevant details: one MSVC LCG on two seed words
@@ -2608,9 +2610,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       both pages); state 6's enter pays the race's prize by place into the money with `k$CE` and writes the title
       (FUN_003DD8A8, `Career::pay_race`, race.md "Race-over states"). Open: state 9's outro
       FUN_003DF7B0 (the `FinishingCutScene`s ship no `cast.ian`, so the game's load fails as the intros' do; its
-      resets of the traffic, peds and cops are open), the
-      confirm's FUN_00357F08 event 3 (the pause's Look For Other Races, event 4, and Go to Garage, event 6,
-      are ported; the root's teardown FUN_001A9780 runs at every load that replaces the game), the
+      resets of the traffic, peds and cops are open) (the pause's Look For Other Races, event 4, Go to Garage, event
+      6, and Instant Replay's FUN_00357F08, event 3 with the replay itself on X-22, are ported, live; the root's
+      teardown FUN_001A9780 runs at every load that replaces the game), the
       session's nitro level +0x44 (FUN_004CDB58: no reader through DAT_00619B10 or a session method was found; the
       cops byte, the starter, the traffic level and the autocross slots are ported, race.md "Career set-up fields")
       (the career race's checkpoint preset is ported, opponent-ai.md "In career"; its dynamic scale and the opponents' re-levelled upgrades are ported,

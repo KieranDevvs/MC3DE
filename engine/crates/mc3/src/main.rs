@@ -8362,6 +8362,8 @@ impl App {
             self.go_to_menus();
         } else if yes && matches!(c.action, pause::Action::LookForRacers | pause::Action::Garage) {
             self.career_leave_race(c.action);
+        } else if yes && c.action == pause::Action::Replay {
+            self.pause_replay();
         } else if yes && c.action == pause::Action::TuneVehicle {
             self.open_ig_tune();
         } else if yes {
@@ -9013,9 +9015,30 @@ impl App {
                     p.open_confirm(std::path::Path::new(&tune), self.args.settings.lang(), act, question);
                 }
             }
+            // FUN_0033B480(0x15): MenuConfirm with FUN_0033B580's `PM_ShowReplayConfirm`.
+            Some(pause::Action::Replay) => {
+                if let (Some(tune), Some(p)) = (self.game.tune_dir.clone(), &mut self.pause) {
+                    p.open_confirm(std::path::Path::new(&tune), self.args.settings.lang(), pause::Action::Replay, "PM_ShowReplayConfirm");
+                }
+            }
             Some(a) => log::info!("pause: {a:?} is not ported yet"),
             None => {}
         }
+    }
+
+    /// FUN_0033BAF0 case 0x15 → MenuPause FUN_00357F08: in career the career's event 3 straight away
+    /// (FUN_004BFD60, not through FUN_003DDBB8: no statistics and race +0x0D untouched; the race's score object as
+    /// for any event), the pause object's +0x21C cleared, then FUN_00357E70: the pause hooks (DAT_00619318 vt+0x10),
+    /// FUN_00207CE0, race vt+0xD8(1) and the pause manager's request 0xE (FUN_001A5278 queues it, FUN_001A5340 →
+    /// FUN_001A7868 → state 3, the replay). The replay is X-22: here the pause closes and the race goes on.
+    fn pause_replay(&mut self) {
+        if self.game.career_session && self.career.is_some() {
+            let score = self.race_score(3);
+            log::info!("pause: replay (career event 3)");
+            self.career_call(|c| c.event(3, score));
+        }
+        log::info!("pause: the replay (pause manager state 3) is not ported (X-22)");
+        self.pause = None;
     }
 
     /// FUN_0033BAF0's career answers: 0x14 → FUN_00357D68 (the event 4, back to cruising), 0x0C → FUN_00353F38 (the
