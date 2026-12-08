@@ -225,7 +225,18 @@ pass the paint map × the rig × 255 / 128 at 0.5 · n.xy + 0.5.
   the refraction look over the frame-buffer copy the car draw makes (abilities.md, Stealth).
 - A second set, clip.xy · mem 53.x + n.xy through the same matrix and × Q, is written back to the batch's vertex
   memory (+127 / +128) for the pass section (not traced), with a fog / alpha term from mem 53.y..w as program 13.
-- Not traced: the pass section, what the EE uploads to mem 51 and which texture each pass binds.
+- Mem 51: the car draw FUN_002FD818's cloak branch uploads (DAT_00616320, 0, 0, 0) to it (`UNPACK` 0x6C014033);
+  DAT_00616320 is −0.045 in the image, with no writer found by an immediate-offset scan (its neighbours 0.35 and
+  the window colour cap 0x616324 = 0.61).
+- Passes (0x10E.., state mem 41.w, reset to 0 per batch at 0xDF): state 0 kicks the batch with the distortion STQ
+  under the EE's pass-0 GS state, then (0x387..0x3D2) a 2-quad A+D packet of mem 768..771, the batch again (same
+  STQ), the A+D packet of 772..775, copies the second coordinate set (+128) into the packet's STQ and goes to state
+  1; state 1 (0x3D4) kicks the batch, the A+D packet of 776..779, then rewrites each vertex's STQ from +44 / +128
+  (a third set) and its colour to mem 42 × (1, 1, 1, +44.w · +44.z) and goes to state 2, which kicks the batch and
+  ends. So up to four draws of the same triangles: two with the distortion coordinates, one with the second set and
+  one with the third and a flat colour; the EE-supplied GS registers decide each one's texture, blend and tests.
+- Not traced: the EE's uploads to mem 768..779 for the cloak (the distort shader class's draw setup) and the
+  texture the pass-0 draw binds (the template's `texture %0`, or the frame-buffer copy).
 
 ## `city_reflect_ci` (program 14): `texgen reflect`
 
