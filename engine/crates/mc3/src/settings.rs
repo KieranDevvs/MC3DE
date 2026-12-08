@@ -49,6 +49,10 @@ pub struct Settings {
     /// PS2 pad scheme for gamepads: "a", "b" or "c" (`psx2_controls_automatic_<x>.map`; A is the first entry in
     /// psx2_controls.maps).
     pub pad_scheme: String,
+    /// The pad map as the controller screen (MenuCtrlConfig, screen 0x0C) leaves it: (DVC, KEY) for each of the 40
+    /// actions (`controlmap::MAP_ACTIONS`), the profile's map in the options (0x6E0398 + slot · 0x140). None uses
+    /// the `pad_scheme` preset's file.
+    pub pad_bindings: Option<Vec<[i32; 2]>>,
     /// Mouse driving through the game's PC mouse map (`pc_controls_mouse.map`, I-02): the cursor's x across the
     /// window steers (DVC 1 KEY 0), mouse buttons are GAS 1, BRAKE 2, HANDBRAKE 4 (DVC 3). The PS2 game never loads
     /// the PC maps, so the default is off.
@@ -191,6 +195,7 @@ impl Default for Settings {
             mute: false,
             manual_transmission: false,
             pad_scheme: "a".into(),
+            pad_bindings: None,
             mouse_steering: false,
             vibration: true,
             steering_sensitivity: 0,

@@ -8929,7 +8929,10 @@ fn main() -> Result<()> {
         let scheme = args.settings.pad_scheme.to_ascii_lowercase();
         let scheme = if matches!(scheme.as_str(), "a" | "b" | "c") { scheme } else { "a".into() };
         let path = root.join("tune").join("controller").join(format!("psx2_controls_automatic_{scheme}.map"));
-        controlmap::PadMap::load(&path).map_err(|e| log::warn!("pad map: {e:#}")).ok()
+        match args.settings.pad_bindings.as_deref() {
+            Some(b) if b.len() == 40 => Some(controlmap::PadMap::from_bindings(&std::array::from_fn(|i| (b[i][0], b[i][1])))),
+            _ => controlmap::PadMap::load(&path).map_err(|e| log::warn!("pad map: {e:#}")).ok(),
+        }
     };
     let mouse_map = args.settings.mouse_steering.then(|| {
         let dir = std::path::Path::new(&args.scene).parent().map(|p| p.to_path_buf()).unwrap_or_default();

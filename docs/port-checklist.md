@@ -2590,7 +2590,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       no match `Sorry` for 1 s (the message box at 80, 165, scale 1.2, centred); the R2 hot-key column is not built.
       `CM_Credits` opens MenuCredits (screen 0x42, `Paused::credits`: `MenuOptionScreen` 4, `video` `pal`,
       `Showcredits` 1; the credits roll once the Flash player's member names became case-insensitive, as
-      FUN_0020BEC0's). The controller screen is open; frontend.md "Audio options (MenuAudio)" /
+      FUN_0020BEC0's). The controller screen MenuCtrlConfig (screen 0x0C) is traced (frontend.md "Controller config
+      (MenuCtrlConfig)"); its model is in `controlmap` (the rows, binding names, unmapped rule, clear) and the
+      `pad_bindings` setting feeds the pad map; its list, capture and rebinding rules are open; frontend.md "Audio options (MenuAudio)" /
       "HUD options (MenuHud)" / "Game options (MenuGameOptions)" / "Camera options (MenuCamera)" / "Language select
       (MenuLanguage)" / "Cheat codes (MenuCheats)" / "Credits (MenuCredits)")
 

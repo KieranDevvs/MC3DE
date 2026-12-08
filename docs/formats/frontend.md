@@ -550,6 +550,46 @@ activation vt+0xDC FUN_0034AE98, deactivation vt+0xE0 FUN_0034AF20, items vt+0xE
 
 Ported (`Paused::credits`, 2026-12-08). `mc3 <scene> --main-menu --options --credits --flash-frames 1200 --shot x.png`.
 
+## Controller config (MenuCtrlConfig)
+
+Screen 0x0C (`mcMenuControllerConfig`, constructor FUN_00381978, vtable 0x62C000; its list is the front end's +0xE8,
+`ControllerConfigList`, 4 columns: 0 image (width 1), 1 the label (187), 2 empty (0), 3 the binding (255);
+`controllerconfiglist.ui` PosX 51, PosY 130, BoundingBoxHeight 262, RowHeight 24, TextZoom 0.65, RegColor (0.5, 0.3,
+0, 1), CursorColor (0.9, 0.9, 0.9, 0.75), AltColor (0.3, 0.5, 0.7, 1)). Overrides: destructor FUN_00381B00, events
+vt+0x1C FUN_00381FC8, update vt+0x24 FUN_003824D8, tune FUN_00383C38 (`Screen X` / `Y`, `Text Zoom`, `Row Height`,
+`VertOffset`, `HighlightYOffset` and `%s Look at` / `Target` per city), init FUN_00381B48, activation vt+0xAC
+FUN_00381D00, deactivation FUN_00383EA0.
+
+- Init: the pad reader's events 0xC0000BEA / BEB, slot 8 to pad bit 0x20 (circle) and PC keys 0x13 / 0x2E;
+  the first time (DAT_0061B1B0) FUN_0050AEC0(0).
+- Activation: the player +0x104 (0 in the front end, app state 7; else front end +0x220), the list positioned and
+  sized from the screen's values, FUN_0050AEC0(profile slot) copies the profile's map from the options (0x6E0398 +
+  slot · 0x140) to the working map (0x6F40D8 + slot · 0x140), the items (FUN_00383140), the heading `Configure`
+  ("CONTROLLER"), state +0x60 = 0.
+- Items (FUN_00383140): a `Presets` header (kind 1, not selectable; id −count − 1), one row per preset of the
+  `.maps` list DAT_00619D58 (ids −1, −2, …; label the entry's `Name`, `Automatic_A` / `_B` / `_C` = "Load: Default" /
+  "Load: B" / "Load: C"), a `Controls` header, then each of the 40 actions (name table 0x66B698) except
+  STEER_AXIS_UP_DN and those FUN_00383018 hides (4, 12, 14, 15, 17, 18, 19, 22..25, 27..34, 36..39): label the
+  action's name as a string id ("Steering", "Gas", …), column 3 the binding's name (FUN_004BA1F8: the control-name
+  table 0x66AC50 entry's name, a string id such as `XButton` (a button glyph) or `L Analog Left`, or the text itself
+  when one character long; GAS shows BRAKE's binding when BRAKE is on a stick, DVC 9). A row left without a binding
+  is marked (the alt colour, FUN_005885D0, and +0x8C set) when FUN_00382F30 says so: with only one of SHIFT_UP /
+  SHIFT_DOWN bound every such row is, else all but actions 4, 5, 6, 20, 21 (the jump table 0x65B350).
+- Events (state 1, the list): up / down move (skipping the headers); cross on a preset asks
+  `MB_ConfirmResetMapping` (state 4; yes copies the preset into the profile's map in the options, FUN_004BBBE8 marks
+  them dirty when changed, and reloads the working map), cross on an action waits for a pad input (state 3 → 2;
+  FUN_00382828 reads a new button press (DVC 6) or a stick past ±0.5 (DVC 9 KEY 4..11, the axes 0..3 for analog
+  actions: STEER_AXIS, GAS, BRAKE, those FUN_0050ADD8 names) and FUN_003834B0 applies it under its conflict rules);
+  square (slot 9, −0x3FFFF415) clears the action's binding (and BRAKE's with GAS); triangle saves the working map into
+  the options (FUN_0050AE88), rebinds the player's controller (FUN_0050B428) and goes back, or first asks
+  `MB_ConfirmUnmappedControls` (state 5) when a row is marked.
+- Update: `MenuOptionScreen` 1 while a message box is up (states 4 / 5), else 2; the heading each frame.
+
+Started (2026-12-08): `controlmap::MAP_ACTIONS`, `bindings_from_tune`, `PAD_CONTROL_NAMES` / `control_name`,
+`config_hidden`, `config_binding`, `config_unmapped`, `config_clear`, the `pad_bindings` setting (the engine's pad
+map when set). Open: the screen's list (the base list's scrolling, FUN_005889C8, is not traced), the capture
+(FUN_00382828) and its rules (FUN_003834B0, with FUN_004BA550's jump table 0x66B820).
+
 ## Camera options (MenuCamera)
 
 Screen 0x3C (`MenuCamera` on MenuSimple): activation FUN_00348398, update FUN_003487B8 (`MenuOptionScreen` 4, the

@@ -202,6 +202,11 @@ impl PadMap {
         Ok(Self::from_tune(&Tune::load(path)?))
     }
 
+    /// A map from its 40 bindings (the profile's map, FUN_0050AEC0's working copy).
+    pub fn from_bindings(b: &Bindings) -> PadMap {
+        PadMap { bindings: MAP_ACTIONS.iter().zip(b).filter(|(_, b)| **b != (0, 0)).map(|(n, b)| (n.to_string(), *b)).collect() }
+    }
+
     pub fn from_tune(tune: &Tune) -> PadMap {
         let mut bindings = HashMap::new();
         for action in PAD_ACTIONS {
@@ -257,6 +262,120 @@ impl PadMap {
     }
 }
 
+/// The map's 40 actions in the name table's order (0x66B698, `{index, name}`, DAT_0066B7D8 = 40): a map holds
+/// (DVC, KEY) per action at `+ i·8` (controls.md 4.1).
+pub const MAP_ACTIONS: [&str; 40] = [
+    "STEER_AXIS", "STEER_AXIS_UP_DN", "GAS", "BRAKE", "REDUNDANT_FUCKING_GAS_FOR_DESIGNERS", "SHIFT_UP", "SHIFT_DOWN",
+    "HANDBRAKE", "WEIGHT_XFER", "NITRO", "LOOKBACK", "CAM_UP", "CAM_DOWN", "MAP", "CAM_ZOOM_IN", "CAM_ZOOM_OUT",
+    "HEADLIGHTS", "HORN", "PAUSE", "TALK", "MUSIC_UP", "MUSIC_DOWN", "CAM_PAN_LEFT", "CAM_PAN_RIGHT", "CAM_PAN_UP",
+    "CAM_PAN_DOWN", "HYDRAULICS", "POPUP_LEFT", "POPUP_RIGHT", "POPUP_UP", "POPUP_DOWN", "POPUP_ANALOG_LEFT_RIGHT",
+    "POPUP_ANALOG_UP_DOWN", "POPUP_SELECT", "POPUP_BACK", "IN_ZONE", "WHEEL_FRONT_LEFT", "WHEEL_FRONT_RIGHT",
+    "WHEEL_BACK_LEFT", "WHEEL_BACK_RIGHT",
+];
+
+/// One map (0x140 bytes): (DVC, KEY) per action of `MAP_ACTIONS`; (0, 0) is unbound.
+pub type Bindings = [(i32, i32); 40];
+
+/// A map file's `map0` as the loader FUN_004BA020 reads it (`<name>_DVC` / `<name>_KEY` for each of the 40 names).
+// The controller screen (MenuCtrlConfig, S-04) is the user; until its list is ported only the tests call it.
+#[allow(dead_code)]
+pub fn bindings_from_tune(tune: &Tune) -> Bindings {
+    std::array::from_fn(|i| {
+        let get = |s: &str| tune.get(&format!("map0.{}_{s}", MAP_ACTIONS[i])).and_then(|v| v.first()?.parse::<i32>().ok()).unwrap_or(0);
+        (get("DVC"), get("KEY"))
+    })
+}
+
+/// The pad's entries of the control-name table 0x66AC50 (12 bytes: kind = DVC, code = KEY, name), which
+/// FUN_004BA838 searches for a binding: the name is a string id (a button glyph or a description), or, when one
+/// character long, the text itself (FUN_004BA1F8). The table's keyboard, mouse and wheel entries are left out: the
+/// PS2 pad binds only these.
+// The controller screen (MenuCtrlConfig, S-04) is the user; until its list is ported only the tests call it.
+#[allow(dead_code)]
+pub const PAD_CONTROL_NAMES: &[(i32, i32, &str)] = &[
+    (6, 0x1, "L2"),
+    (6, 0x2, "R2"),
+    (6, 0x4, "L1"),
+    (6, 0x8, "R1"),
+    (6, 0x10, "Triangle"),
+    (6, 0x20, "Circle"),
+    (6, 0x40, "XButton"),
+    (6, 0x80, "Square"),
+    (6, 0x100, "Select"),
+    (6, 0x200, "L3"),
+    (6, 0x400, "R3"),
+    (6, 0x800, "START"),
+    (6, 0x1000, "DPad Up"),
+    (6, 0x2000, "DPad Right"),
+    (6, 0x4000, "DPad Down"),
+    (6, 0x8000, "DPad Left"),
+    (9, 0xC, "DPad Left/Right"),
+    (9, 0xD, "DPad Up/Down"),
+    (9, 0x0, "Left Analog X"),
+    (9, 0x1, "Left Analog Y"),
+    (9, 0x2, "Right Analog X"),
+    (9, 0x3, "Right Analog Y"),
+    (9, 0x6, "L Analog Left"),
+    (9, 0x7, "L Analog Right"),
+    (9, 0x4, "L Analog Up"),
+    (9, 0x5, "L Analog Down"),
+    (9, 0xA, "R Analog Left"),
+    (9, 0xB, "R Analog Right"),
+    (9, 0x8, "R Analog Up"),
+    (9, 0x9, "R Analog Down"),
+    (8, 0x8, "L1"),
+    (8, 0x9, "R1"),
+];
+
+/// FUN_004BA838: a binding's name in the control-name table, None when it has none (unbound or unknown).
+// The controller screen (MenuCtrlConfig, S-04) is the user; until its list is ported only the tests call it.
+#[allow(dead_code)]
+pub fn control_name(dvc: i32, key: i32) -> Option<&'static str> {
+    PAD_CONTROL_NAMES.iter().find(|&&(d, k, _)| (d, k) == (dvc, key)).map(|&(_, _, n)| n)
+}
+
+/// FUN_00383018: the actions the controller screen does not list (besides STEER_AXIS_UP_DN, which its loop skips):
+/// the redundant gas 4, CAM_DOWN 12, the camera zoom 14 / 15, HORN 17, PAUSE 18, TALK 19, the camera pans 22..25,
+/// the pop-up actions 27..34 and the wheel buttons 36..39.
+// The controller screen (MenuCtrlConfig, S-04) is the user; until its list is ported only the tests call it.
+#[allow(dead_code)]
+pub fn config_hidden(action: usize) -> bool {
+    matches!(action, 1 | 4 | 12 | 14 | 15 | 17 | 18 | 19 | 22..=25 | 27..=34 | 36..=39)
+}
+
+/// FUN_00383140's binding text for an action row (FUN_004BA1F8 on the map): GAS shows BRAKE's binding when BRAKE is
+/// on a stick (DVC 9: one axis for both pedals); None leaves the value column empty.
+// The controller screen (MenuCtrlConfig, S-04) is the user; until its list is ported only the tests call it.
+#[allow(dead_code)]
+pub fn config_binding(b: &Bindings, action: usize) -> Option<&'static str> {
+    let source = if action == 2 && b[3].0 == 9 { 3 } else { action };
+    control_name(b[source].0, b[source].1)
+}
+
+/// FUN_00382F30 for a row with no binding text: whether it is marked unmapped (the row in the alt colour, and
+/// leaving asks `MB_ConfirmUnmappedControls`). With exactly one of SHIFT_UP / SHIFT_DOWN bound, every such row is;
+/// otherwise all but the redundant gas, the shifts and the music tracks (4, 5, 6, 20, 21; the jump table 0x65B350).
+// The controller screen (MenuCtrlConfig, S-04) is the user; until its list is ported only the tests call it.
+#[allow(dead_code)]
+pub fn config_unmapped(b: &Bindings, action: usize) -> bool {
+    let bound = |i: usize| b[i] != (0, 0);
+    if bound(5) != bound(6) {
+        return true;
+    }
+    !matches!(action, 4..=6 | 20 | 21)
+}
+
+/// Square on an action row (the controller screen's event −0x3FFFF415): the action's binding cleared, and BRAKE's
+/// with GAS (FUN_00381FC8).
+// The controller screen (MenuCtrlConfig, S-04) is the user; until its list is ported only the tests call it.
+#[allow(dead_code)]
+pub fn config_clear(b: &mut Bindings, action: usize) {
+    b[action] = (0, 0);
+    if action == 2 {
+        b[3] = (0, 0);
+    }
+}
+
 /// The pad actions the engine reads (names as in the map files).
 pub const PAD_ACTIONS: &[&str] = &[
     "STEER_AXIS", "STEER_AXIS_UP_DN", "GAS", "BRAKE", "REDUNDANT_FUCKING_GAS_FOR_DESIGNERS", "SHIFT_UP", "SHIFT_DOWN",
@@ -291,6 +410,45 @@ mod tests {
         assert_eq!(m.keys("GAS"), &[KeyCode::ArrowUp]);
         assert_eq!(m.keys("HANDBRAKE"), &[KeyCode::Space]);
         assert!(m.keys("NITRO").is_empty(), "only keyboard (DVC 0) bindings");
+    }
+
+    #[test]
+    fn controller_screen_rows() {
+        let t = Tune::parse("type: a
+mapping {
+  map0 {
+    STEER_AXIS_DVC 9
+    STEER_AXIS_KEY 0
+    GAS_DVC 6
+    GAS_KEY 64
+    BRAKE_DVC 6
+    BRAKE_KEY 128
+    NITRO_DVC 6
+    NITRO_KEY 2
+  }
+}
+");
+        let mut b = bindings_from_tune(&t);
+        assert_eq!(b[2], (6, 64));
+        let shown: Vec<usize> = (0..40).filter(|&i| !config_hidden(i)).collect();
+        assert_eq!(shown, [0, 2, 3, 5, 6, 7, 8, 9, 10, 11, 13, 16, 20, 21, 26, 35]);
+        assert_eq!(config_binding(&b, 0), Some("Left Analog X"));
+        assert_eq!(config_binding(&b, 2), Some("XButton"));
+        assert_eq!(config_binding(&b, 7), None);
+        // HANDBRAKE unbound is marked, the optional shifts and music tracks are not.
+        assert!(config_unmapped(&b, 7));
+        assert!(!config_unmapped(&b, 5) && !config_unmapped(&b, 20));
+        // With BRAKE on a stick, GAS shows BRAKE's binding.
+        b[3] = (9, 3);
+        assert_eq!(config_binding(&b, 2), Some("Right Analog Y"));
+        // Half a shift pair marks every unbound row.
+        b[5] = (6, 0x4);
+        assert!(config_unmapped(&b, 20));
+        config_clear(&mut b, 2);
+        assert_eq!((b[2], b[3]), ((0, 0), (0, 0)));
+        let m = PadMap::from_bindings(&b);
+        assert_eq!(m.bindings.get("NITRO"), Some(&(6, 2)));
+        assert!(!m.bindings.contains_key("GAS"));
     }
 
     #[test]
