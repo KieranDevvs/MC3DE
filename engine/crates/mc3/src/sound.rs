@@ -2305,6 +2305,22 @@ impl GameAudio {
         }
     }
 
+    /// A powerup object's sound (`Powerups:<name>`, FUN_002F11A8: the object's emitter +0xC0, built in the base
+    /// FUN_002F1060 on the sound manager's +0x28 group, 6 `Hud And Checkpoints`, volume 1): one voice per name,
+    /// restarted.
+    pub fn play_powerup(&mut self, name: &str) {
+        if !self.hud_sounds.contains_key(name) {
+            let bank = name.split(':').next().unwrap_or("Powerups");
+            let mut set = self.banks.tones(name, bank);
+            set.mix = 6;
+            self.hud_sounds.insert(name.to_owned(), set);
+        }
+        if let Some(set) = self.hud_sounds.get_mut(name) {
+            set.stop(&self.audio);
+            set.drive(&self.audio, 1.0, 1.0, 1.0);
+        }
+    }
+
     /// A splash sound of local player `player`'s HUD (FUN_00297090: the splash's own sound object, FUN_00449AF8 built
     /// in each HUD manager's splash, stopped vt+0x20 and played vt+0x10). Player 0's are [`Self::play_hud`]'s voices;
     /// every other player's HUD has its own, so the same message on two HUDs plays twice.

@@ -129,9 +129,17 @@ flag, detonate, paint and tag races.
   `SpawnInterval` 2, the types 0, 1, 2, 4..7, 9..11 and +5 set on the last checkpoint's. +5 makes a racer whose record
   (race +0x98 + slot · 0xA4 for a player, the AI racer's for an opponent) has laps left +0x14 < 2 and passed count
   byte +0x44 ≠ 0 skip the record. Live (atl_ordered_easy_alf_race02, `--powerups on`): 114 records, taken by the
-  player and the AI racers, back 2 s later. Not ported: the drawn pickup (vt+0x28 FUN_00552258, model
-  FUN_00553A20 at 1.3 × `Height` probed once for ground), FUN_002DBE58 (the holder's notice) or the held types'
-  effects. `ResetOnLap` (+4) is written (the reader, the defaults, FUN_005527A0) and never read: the manager's
+  player and the AI racers, back 2 s later. The drawn pickup is under "Draw" below. The notice FUN_002DBE58(holder,
+  type), from FUN_002DB538 when a charge is added or a type taken (a car without nitro takes the record silently):
+  for a holder whose player index (+8) is one of DAT_0061B1E0's players with a HUD (+0x70 → +0x50), splash 21
+  `splash_pickup` (manager +0x60: dynamic text, channel 0, 50 characters, standard animation, no sound) gets the
+  powerup object's string (DAT_00618ADC +0x0C [type] +0xC4 → +8: FUN_002BE4C0 of the name the constructor passes,
+  `+1 Nitro`, `Ice`, `Reverse Steering`, `Swap Position`, `Stealth`, `Disruptor`, `Shield`, `Quad Damage`, `Bouncy`,
+  `Go`, `Stop`, `Pulse`, `Decoy`) and is queued, then the object's vt+0x38 FUN_002F11A8 plays its `PlayerStart`
+  sound (+0x1D, from `weapons.mcpowerupmgr` block 0x622F28[type], FUN_003CE178 → FUN_002F2BB8;
+  `Powerups:PWRUP_ACQUIRE` for every type) on its emitter (+0xC0, sound manager +0x28: group 6). Ported
+  (`pickups::NAMES` / `BLOCKS`, `Taken::notice`; live: "Quad Damage" on taking pickup 112 of
+  atl_tag_easy_long_map01). Not ported: the held types' effects. `ResetOnLap` (+4) is written (the reader, the defaults, FUN_005527A0) and never read: the manager's
   functions do not test it and the one outside user of the records, the flag set-up FUN_003E0EF0 (through
   FUN_00551170), reads +0 and +7. The holder (vehicle +0x44) is emptied (FUN_002DADE8: +0x3C = 0x10, its timers and
   effect fields cleared) by the wreck recovery's flag-2 end (FUN_002C35F8) and a Last Man Out elimination

@@ -83,12 +83,13 @@ pub struct Racer<'a> {
     pub skip_last: bool,
 }
 
-/// What a pickup handed out, for the log.
+/// What a pickup handed out. `notice`: the holder took it (FUN_002DB538 called FUN_002DBE58, the notice).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Taken {
     pub racer: usize,
     pub record: usize,
     pub kind: u32,
+    pub notice: bool,
 }
 
 pub struct Pickups {
@@ -285,9 +286,9 @@ impl Pickups {
                         let p = &mut self.list[i];
                         let kind = p.kind;
                         p.taken(now);
-                        give(r, kind);
+                        let notice = give(r, kind);
                         p.draw(draw);
-                        return Some(Taken { racer: 0, record: i, kind });
+                        return Some(Taken { racer: 0, record: i, kind, notice });
                     }
                 }
             }
@@ -302,18 +303,34 @@ fn cell(grid: &Grid, p: Vec3) -> (i32, i32) {
 }
 
 /// FUN_002DB538(holder, type, not forced): `+1 Nitro` (0) adds a charge below the cap; another type goes to an
-/// empty holder (its powerup's start, vt+0x10 of the list DAT_00618ADC +0x0C, and FUN_002DBE58 are G-10).
-fn give(r: &mut Racer, kind: u32) {
+/// empty holder (its powerup's vt+0x10 is the empty FUN_005BE428 for every type). True when the notice
+/// FUN_002DBE58 runs: a charge added, or a type taken (a car without nitro, car +0x180 = 0, takes the record with
+/// no notice).
+fn give(r: &mut Racer, kind: u32) -> bool {
     if kind == 0 {
         if let Some((c, cap)) = &mut r.nitro {
             if **c < *cap {
                 **c += 1;
+                return true;
             }
         }
+        false
     } else if *r.held == NONE && kind != NONE {
         *r.held = kind;
+        true
+    } else {
+        false
     }
 }
+
+/// The powerup objects' string ids (DAT_00618ADC +0x0C, built by FUN_003CDEA0; each constructor hands its name to
+/// the base FUN_002F1060, which keeps the string-table entry FUN_002BE4C0(0x6BE860, name) at +0xC4): the notice's
+/// text, types 0..12 (13 and 14 have no object).
+pub const NAMES: [&str; 13] = ["+1 Nitro", "Ice", "Reverse Steering", "Swap Position", "Stealth", "Disruptor", "Shield", "Quad Damage", "Bouncy", "Go", "Stop", "Pulse", "Decoy"];
+
+/// The `weapons.mcpowerupmgr` block of each type (0x622F28; FUN_003CE178 loads block i into object i with
+/// FUN_002F2BB8).
+pub const BLOCKS: [&str; 15] = ["Nitro", "Ice", "ReverseSteer", "SwapPosition", "StealthMode", "Disrupter", "Shield", "Quad", "Bouncy", "Go", "Stop", "Teleport", "Decoy", "Guns", "Missile"];
 
 /// The icon names of the 15 types (0x622F70): `hud_pu_<icon>`.
 pub const ICONS: [&str; 15] = ["Nitro", "Ice", "left", "Swap", "StealthMode", "Disrupter", "Shield", "Quad", "Bouncy", "Go", "Stop", "impulse", "Decoy", "machineGun", "Missle"];
@@ -524,7 +541,7 @@ mod tests {
         assert!(p.update(1.0, &mut r, &mut rand).is_empty());
         r[0].before = Vec3::new(105.0, 0.0, 50.0);
         let t = p.update(1.0, &mut r, &mut rand);
-        assert_eq!(t, vec![Taken { racer: 0, record: 0, kind: 0 }]);
+        assert_eq!(t, vec![Taken { racer: 0, record: 0, kind: 0, notice: true }]);
         drop(r);
         assert_eq!((charges, held, draws.get()), (2, NONE, 1));
         assert_eq!((p.list[0].state, p.list[0].timer, p.list[0].kind), (0, 5.0, 0));
@@ -547,7 +564,7 @@ mod tests {
         // records are gone once taken.
         let mut r = [Racer { before: Vec3::new(0.5, 0.0, 10.0), now: Vec3::new(0.5, 0.0, 0.0), nitro: Some((&mut charges, 3)), held: &mut held, skip_last: false }];
         let t = p.update(0.0, &mut r, &mut rand);
-        assert_eq!(t, vec![Taken { racer: 0, record: 1, kind: 6 }]);
+        assert_eq!(t, vec![Taken { racer: 0, record: 1, kind: 6, notice: true }]);
         drop(r);
         assert_eq!((charges, held, p.list[1].state), (3, 6, 3));
         // Full and holding: nothing is tested.

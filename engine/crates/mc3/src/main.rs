@@ -1421,6 +1421,10 @@ struct Game {
     /// The pickups' draw (abilities.md "Draw", FUN_00553618): the 15 type tunes, the textures (glow, bubble, the 15
     /// icons; `None` when missing), their layers (the same order, then the untextured fan) and `hud_powerup`.
     pickup_tunes: Vec<pickups::DrawTune>,
+    /// Each type's `SoundEffects.PlayerStart` from `powerup/weapons.mcpowerupmgr` (object +0x1D), played by the notice.
+    pickup_start_sounds: Vec<String>,
+    /// Powerup sounds queued by the race update for the audio side (`bank:name`).
+    powerup_sound_events: Vec<String>,
     pickup_textures: Vec<Option<(u32, u32, Vec<u8>)>>,
     pickup_layers: Vec<Option<mc3_render::DynLayerId>>,
     pickup_model: Option<(Scene, Option<ModelId>)>,
@@ -1777,6 +1781,8 @@ impl Game {
             fog_layers: None,
             marker_layer: None,
             pickup_tunes: Vec::new(),
+            pickup_start_sounds: Vec::new(),
+            powerup_sound_events: Vec::new(),
             pickup_textures: Vec::new(),
             pickup_layers: Vec::new(),
             pickup_model: None,
@@ -2880,6 +2886,18 @@ impl Game {
     fn load_pickup_art(&mut self) {
         let Some(tune) = self.tune_dir.as_deref().map(std::path::PathBuf::from) else { return };
         let png = tune.parent().and_then(|a| a.parent()).map(|o| o.join("png").join("texture")).unwrap_or_default();
+        // FUN_003CE178 → FUN_002F2BB8 per object: `SoundEffects.PlayerStart` into +0x1D (an empty "" plays nothing).
+        let mgr = Tune::load(tune.join("powerup").join("weapons.mcpowerupmgr")).map_err(|e| log::warn!("powerups: {e:#}")).ok();
+        self.pickup_start_sounds = pickups::BLOCKS
+            .iter()
+            .map(|b| {
+                mgr.as_ref()
+                    .and_then(|t| t.get(&format!("{b}.SoundEffects.PlayerStart")))
+                    .and_then(|v| v.first())
+                    .map(|v| v.trim_matches('"').to_owned())
+                    .unwrap_or_default()
+            })
+            .collect();
         self.pickup_tunes = mc3_assets::race::POWERUP_NAMES
             .iter()
             .map(|n| Tune::load(tune.join("powerup").join(format!("powerup_{}.mcpowerup", n.to_lowercase()))).map(|t| pickups::DrawTune::from_tune(&t)).unwrap_or_default())
@@ -3699,6 +3717,20 @@ impl Game {
                     for t in pk.update(self.clock, &mut racers, &mut rand) {
                         let who = if t.racer == 0 { 0 } else { now.len() - t.racer };
                         log::info!("race {:.2} s: racer {who} takes pickup {} (type {})", clock.time, t.record, t.kind);
+                        // FUN_002DBE58: for a holder of a local player with a HUD (DAT_0061B1E0's players), splash
+                        // 21 `splash_pickup` with the powerup's string (object +0xC4 → +8) on its HUD, then the
+                        // object's vt+0x38 FUN_002F11A8 plays its `PlayerStart` (+0x1D) on its emitter (+0xC0, the
+                        // sound manager's +0x28 group, 6 `Hud And Checkpoints`).
+                        if t.notice && who == 0 {
+                            if let Some(id) = pickups::NAMES.get(t.kind as usize) {
+                                let text = self.strings.get(id).to_owned();
+                                log::info!("pickup notice: splash 21 {text:?}, sound {:?}", self.pickup_start_sounds.get(t.kind as usize));
+                                self.splashes.push(hud::SplashEvent { index: 21, at: self.clock, text });
+                                if let Some(snd) = self.pickup_start_sounds.get(t.kind as usize).filter(|n| !n.is_empty()) {
+                                    self.powerup_sound_events.push(snd.clone());
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -9315,6 +9347,9 @@ impl App {
                 } else {
                     sound.stop_hud(name);
                 }
+            }
+            for name in std::mem::take(&mut self.game.powerup_sound_events) {
+                sound.play_powerup(&name);
             }
             for (id, arg) in std::mem::take(&mut self.game.speech_events) {
                 sound.speech_event(id, arg);
