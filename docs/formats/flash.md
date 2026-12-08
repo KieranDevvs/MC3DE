@@ -140,6 +140,27 @@ logo.
   (1, 2, 4, 8 by the state change, FUN_0020FCA8) with the key code in bits 9..15, +0x04 → the ActionScript run on that
   transition (FUN_00211720 `Action`)}; FUN_0020FDA0 fires the key conditions on key presses (DAT_0070F1D4).
 
+## Keys (traced 2026-12-08; ported, `Player::set_pad`)
+
+The key table DAT_0070F1D4 (FUN_0020BC78, built for the movie system with the local pad count and an any-pad flag
++0x12C, FUN_0020B920): 128 byte pairs {down this step, down the step before}, +0x100 → the pad map DAT_0063F410,
++0x104 the pad count, +0x108 the pads' objects, +0x118 their 16-slot button words. FUN_0020AC80 runs FUN_0020BA38
+before each step (FUN_0020B4E8): every pair rolls (before = now, now = 0), then each map entry (12 bytes {u8 key, s32
+pad, s32 slot}, ended by pad −1) whose key is still up is set when its pad (connected: DAT_006BB574 + pad · 0x1C0
+type 4) has the slot's sign bit (byte 0 ^ byte 3); with the any-pad flag a pad-0 entry tests pads 0..3. The slots
+are filled by FUN_0020BBF8 from DAT_0063F328's 16 {type, mask, slot} entries: type 6 a digital button (the libpad
+mask), type 9 a pressure byte. Pad 0's keys: d-pad up / right / down / left → 14 / 2 / 15 / 1, triangle → 8, cross
+→ 13 (Enter), L1 → 49, L2 → 50, start → 6, select → 5, square → 3, circle → 4 (51 / 52 have the empty slots 7 / 9);
+pads 1 and 2 map letters.
+
+After a step, FUN_0020D210 walks the instances in pre-order (the instance, then its children +0x74 / siblings +0x78)
+calling the character's vt+0x10: a sprite's frame, a button's FUN_0020FDA0, which for each condition whose key
+(bits 9..15) went down this step calls vt+0x14 FUN_0020FCA8(2, 3) — every condition with bit 4 runs, on the
+button's parent (instance +0x70) — and for one that went up (3, 2), bit 8. The key-only condition (no transition
+bits) itself never runs: the movies pair it with a bit-4 copy of the script (`reward01`: 0x1A00 and 0x0004). The
+focused instance DAT_0070F1A8 also fires (2, 3) / (3, 2) on key 13 (not ported: the port's movies set no focus).
+The key flag DAT_0061579C is 1 and never written.
+
 ## ActionScript (the VM FUN_00211720; disassembled by `FlashScript`, `mc3de flash` → `scripts.txt`)
 
 - Scripts: do-action records (frame record kind 3, +0x0C), clip events of place records (kind 1: +0x1C count, +0x20

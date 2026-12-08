@@ -1079,6 +1079,14 @@ career event 5 and leaves (FUN_004C00D0(…, 1)), clears session +0x18 and reset
 at MenuCareer (screen 0x1C; the career or Tokyo heading by DAT_00617AEC). Online, or with DAT_00617AD0, the other
 branches set 10 / +0x26 with DAT_00617984 = 4.
 
+**The race pay (FUN_003DD8A8, state 6's enter, traced 2026-12-08; ported, `Career::pay_race`).** Once (race +0x0E),
+in career, outside the replay: FUN_003DBD20 ranks the racers (+0x10 places), then FUN_004CED58(rewards, vehicles −
+players + 1, the player's place racer +0xA8): with a current race (FUN_004C7D28) whose `PrizeMoney` +0x28 is not
+negative the prize for the place (FUN_004CE920, truncated) goes to the rewards object +0xAC (non-zero sets the career's
+changed byte +0x20), and the place to +0x15C; FUN_004CEE10 writes the rewards screen's title +0xB0 (progress.md
+"Prize money"); the money +0xAC0 += the prize and `k$CE` records it (mode 0). The race set-up's FUN_004CECD0 clears
++0xAC, +0x15C (−1) and the found list.
+
 Race state +0x32 is set at the race state's construction and FUN_003ED278 when DAT_00619B00 = 2 (career), so
 FUN_0035E4C0 can only hold in career, and FUN_0035E488 (session race type 0..3 or 16) rules it out for the types
 that reach state 9 on their own (state 7 → 8 for 1, 3, 16).

@@ -65,9 +65,50 @@ pub fn format_int(fmt: &str, n: i32) -> String {
     }
 }
 
+/// A `printf` argument.
+#[derive(Clone, Debug)]
+pub enum Arg<'a> {
+    S(&'a str),
+    D(i32),
+}
+
+/// FUN_00432778 / FUN_00435D68 for the game's format strings: `%s` and `%d` / `%i` take the next argument in turn,
+/// `%%` is a percent sign; a missing argument leaves the field empty.
+pub fn printf(fmt: &str, args: &[Arg]) -> String {
+    let mut out = String::new();
+    let mut next = args.iter();
+    let mut chars = fmt.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '%' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('%') => out.push('%'),
+            Some('s') | Some('d') | Some('i') => match next.next() {
+                Some(Arg::S(s)) => out.push_str(s),
+                Some(Arg::D(n)) => out.push_str(&n.to_string()),
+                None => {}
+            },
+            Some(o) => {
+                out.push('%');
+                out.push(o);
+            }
+            None => out.push('%'),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn printf_fills_in_turn() {
+        assert_eq!(printf("$%d %s", &[Arg::D(500), Arg::S("Instead of vehicle")]), "$500 Instead of vehicle");
+        assert_eq!(printf("%s (Race %d of %d) 100%%", &[Arg::S("A"), Arg::D(2), Arg::D(5)]), "A (Race 2 of 5) 100%");
+    }
 
     #[test]
     fn format_int_fills_the_place() {

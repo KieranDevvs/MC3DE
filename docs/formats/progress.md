@@ -146,7 +146,13 @@ its step, a value inside a range the step of the row before (the first row's bel
 value goes to the nearer multiple, ties up. At the race's end FUN_004CED58 (career only, DAT_00619B00 = 2) pays the
 current entry's prize by rank (FUN_004CE920: rank 1 all of it, the last rank nothing, else ×
 `MoneyMultiplierForRank_<rank>`, rounded) into the rewards object +0xAC (non-zero sets DAT_00619E00 +0x20) and keeps
-the rank at +0x15C. Ported: `career::Rewards` (`base`, `race_prize`, `for_rank`, `round`).
+the rank at +0x15C (ported, `Career::pay_race`; race.md "Race-over states"). The title +0xB0 (FUN_004CEE10, 85
+bytes): outside a side quest (record +0x06 bit 7) the race's `CM_<name>` string without a hookman; with one,
+`RewardsBeatHookTitle` (`You Beat %s!`, the hookman's name +0x2C) when the place is 1 and the hookman's `NumRaces`
+(city +0x34 record byte 0) ≤ its open record's races beaten (+0x0C) + 1, else `RewardsHookRaceTitle` (name,
+beaten + 1, races); in a side quest of class k `RewardsSideQuestTitle` (`SQ_<class>`, the class's beaten counts
+FUN_004D1160 + 1, the `RacesTotal` over the first three cities FUN_004D1120). Ported: `career::Rewards` (`base`,
+`race_prize`, `for_rank`, `round`).
 
 ## `tune.sidequests` (fields FUN_004D1418)
 

@@ -918,6 +918,12 @@ values below are interim placeholders that keep the engine runnable; each must b
       Re-homed: the 18-wheeler's 0.45 impulse scale against type-11 objects (blast objects) → F-17; the parts
       (FUN_00228B90, FUN_00228E00) → R-20; the glass (DAT_00615838), the smoke emitter (FUN_00229018 → DAT_00615834)
       and the strike burst's fragments (FUN_001D4ED0) → R-18.
+- [ ] GU-104 The rewards screen's interims (G-04; opened 2026-12-08): FUN_0035E4C0's front end +0x44 is taken as
+      set and +0x21E as clear (their writers are not traced); the race stays frozen under the screen as under the
+      results screen (the game keeps updating race state 9 behind it); its event −0x3FFFF448 (the results list's
+      selected action, FUN_0042A698) is dropped; the key table's focused-instance Enter (DAT_0070F1A8) and the
+      pressure-byte slots (type 9) are not modelled; the race pay's vehicle count is the player plus the opponent
+      records (DAT_0070E584 +0x28).
 - [ ] GU-103 Stealth's cloaked draw (G-10; opened 2026-12-08): ported from the trace (abilities.md, vu1.md
       `distort_dc`): `Renderer::set_cloak` ends the scene pass after the non-city models, copies the view into a
       256 × 256 texture and draws the cloaked model's batches with s = 2u + 0.5, t = −2v + 0.5 (u, v = clip.xy / w −
@@ -2547,9 +2553,13 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       career's post-race rewards (FUN_003DD9B8: reward cars to the garage, `k$CE`; race.md "Race-over states"); its
       results screen (MenuResults, screen 3) opens at state 7 and its Accept moves checkpoint races on to state 8
       (race.md "The results screen"; live with a forced finish), and state 9 puts the racers on the `FinishingGrid`
-      (FUN_003DD5F0; live: 8 racers, the player at entry 0; GU-98). Open: state 9's outro
+      (FUN_003DD5F0; live: 8 racers, the player at entry 0; GU-98), then the rewards screen (MenuRewards, screen 4;
+      frontend.md "Rewards screen": the summary with the race's title, place, prize and money, a page per reward
+      found, each left with cross through the Flash key table, flash.md "Keys"; then state 10; GU-104; shot-checked
+      both pages); state 6's enter pays the race's prize by place into the money with `k$CE` and writes the title
+      (FUN_003DD8A8, `Career::pay_race`, race.md "Race-over states"). Open: state 9's outro
       FUN_003DF7B0 (the `FinishingCutScene`s ship no `cast.ian`, so the game's load fails as the intros' do; its
-      resets of the traffic, peds and cops are open) and screen 4 (MenuRewards), the
+      resets of the traffic, peds and cops are open), the
       confirm's FUN_00357F08 event 3 (the pause's Look For Other Races, event 4, and Go to Garage, event 6,
       are ported; the root's teardown FUN_001A9780 runs at every load that replaces the game), the
       session's nitro level +0x44 (FUN_004CDB58: no reader through DAT_00619B10 or a session method was found; the
@@ -2565,6 +2575,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       opponent-ai.md "The score")
 - [ ] G-05 Money, rewards (`.rewards`), car unlocks (group A-D), R* logo collectables, 100% tracking (the logos'
       placement, spin, activation and collection are traced: race.md "R* logos"; they need the career mode and profile)
+      (2026-12-08: the race prize by place is paid at race state 6 and the individual rewards found go to the garage
+      or money at state 9 and are shown on the rewards screen, G-04)
 - [ ] G-06 Arcade mode: quick race, custom race setup (`racesetup`), arcade unlocks (from AI-03: the difficulty
       preset's key reads the player config's upgrade +0xDC (FUN_004C3330), −1 / 0 on the stock config the port uses) (from G-12: the unlock cheats'
       DAT_00619B1C / 1D, `Cheats::unlock`, bypass FUN_004D43B0 / FUN_004D42A8 in the city and race choosers, cheats.md)

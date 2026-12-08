@@ -40,6 +40,10 @@ pub struct Career {
     /// The prize object's reward states (+0x6C / +0x70, FUN_004CECD0): the generic rewards with an unlocking rule
     /// (ascending id) and their state at the last race set-up.
     pub reward_states: Vec<(i32, bool)>,
+    /// The prize object's race result: the prize paid +0xAC, the title +0xB0 (85 bytes) and the rank +0x15C (−1).
+    pub race_prize: i32,
+    pub race_title: String,
+    pub race_rank: i32,
 }
 
 impl Career {
@@ -76,6 +80,9 @@ impl Career {
             session: None,
             out: Vec::new(),
             reward_states: Vec::new(),
+            race_prize: 0,
+            race_title: String::new(),
+            race_rank: -1,
         };
         c.reset(seed);
         Ok(c)
@@ -200,8 +207,65 @@ impl Career {
     /// FUN_004CECD0 (the race set-up FUN_003DEAB8, outside the replay): the generic rewards' states now (FUN_004D7860
     /// on +0x6C, `IsUnlocked(0, id, 1)`) copied to +0x70; the found list (+0xA8) and its paid flags emptied.
     pub fn snapshot_rewards(&mut self) {
+        self.race_prize = 0;
+        self.race_rank = -1;
         let keys = self.u.keys_of(career::Kind::Builtin(0));
         self.reward_states = keys.into_iter().map(|id| (id, self.u.is_unlocked(&self.kb.p, career::Kind::Builtin(0), id, true))).collect();
+    }
+
+    /// FUN_003DD8A8's career part (race state 6's enter, once per race, outside the replay): FUN_004CED58 pays the
+    /// current race's prize for `rank` of `last` (the vehicles less the players, plus 1) when its `PrizeMoney` is not
+    /// negative (FUN_004CE920, truncated; non-zero marks the career changed, root +0x20) and keeps the rank; then
+    /// FUN_004CEE10 writes the title. Returns the prize, which the caller adds to the money +0xAC0 and to `k$CE`.
+    pub fn pay_race(&mut self, rank: i32, last: i32, text: &dyn Fn(&str) -> String) -> i32 {
+        let Some(i) = self.kb.current_index() else {
+            self.race_rank = rank;
+            return self.race_prize;
+        };
+        let entry = self.kb.open[i];
+        if 0.0 <= entry.prize {
+            self.race_prize = self.rewards.for_rank(entry.prize, rank, last) as i32;
+            if self.race_prize != 0 {
+                self.root.changed = true;
+            }
+        }
+        self.race_rank = rank;
+        self.race_title(entry.r, rank, text);
+        self.race_prize
+    }
+
+    /// FUN_004CEE10: the rewards screen's title (+0xB0, at most 84 characters). Outside a side quest (+0x06 bit 7):
+    /// the race's `CM_<name>` without a hookman; with one (city +0x34 record, name +0x2C, the open hookman's races
+    /// beaten +0x0C) `RewardsBeatHookTitle` (name) when won and the hookman's `NumRaces` ≤ beaten + 1, else
+    /// `RewardsHookRaceTitle` (name, beaten + 1, races). In a side quest of class k `RewardsSideQuestTitle`
+    /// (`SQ_<class>`, beaten + 1 (FUN_004D1160: the class's three counts), total (FUN_004D1120: `RacesTotal` over
+    /// the first three cities)).
+    fn race_title(&mut self, r: crate::kb::Record, rank: i32, text: &dyn Fn(&str) -> String) {
+        use crate::strings::{printf, Arg};
+        let city = r.city as usize;
+        let title = if r.side_quest < 0 {
+            if r.hookman < 0 {
+                let race = self.t.races.get(city).and_then(|l| l.get(r.race as usize)).cloned().unwrap_or_default();
+                text(&format!("CM_{race}"))
+            } else {
+                let h = r.hookman as usize;
+                let count = self.t.hook_recs.get(city).and_then(|l| l.get(h)).map_or(0, |x| x.num_races as i32);
+                let name = text(self.t.hookmen.get(city).and_then(|l| l.get(h)).map_or("", String::as_str));
+                let beaten = self.kb.find_hookman(city as i32, r.hookman as i16).map_or(0, |k| self.kb.p.hookman_progress[k].2 as i32);
+                if rank == 1 && count <= beaten + 1 {
+                    printf(&text("RewardsBeatHookTitle"), &[Arg::S(&name)])
+                } else {
+                    printf(&text("RewardsHookRaceTitle"), &[Arg::S(&name), Arg::D(beaten + 1), Arg::D(count)])
+                }
+            }
+        } else {
+            let k = r.side_quest as usize;
+            let total: i32 = self.flow.side_quests.total.iter().map(|c| c.get(k).copied().unwrap_or(0) as i32).sum();
+            let beaten: i32 = self.kb.p.side_quest_wins.get(k).map_or(0, |w| w.iter().map(|&b| b as i32).sum());
+            let class = crate::hud::VEHICLE_CLASSES.get(k).copied().unwrap_or("");
+            printf(&text("RewardsSideQuestTitle"), &[Arg::S(&text(&format!("SQ_{class}"))), Arg::D(beaten + 1), Arg::D(total)])
+        };
+        self.race_title = title.chars().take(84).collect();
     }
 
     /// FUN_004CF118 → FUN_004CF148(+0x74, 10): the `IndividualRewards` items (indices) whose unlocking id's generic

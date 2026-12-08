@@ -1238,6 +1238,36 @@ The PS2 front end reads only the pad word. The port adds the keyboard and mouse:
     key; Escape or an unnamed key cancels. Square or Delete clears the action.
   - Triangle saves `key_bindings` to `settings.json`. The changes apply at once.
 
+## Rewards screen (MenuRewards, screen 4; traced and ported 2026-12-08)
+
+FUN_0035E2A0 (vtable 0x62A738): the movie +0x120 (FUN_00320458), the appear sound +0x124 (`common.txt` entry 43
+`kAudSfx_ScreenAppear`, `UI_SCREEN_APPEAR`), the layout FUN_0035F4D8 from `tune/menurewards.txt` (`posX` +0x12C 212,
+`posY` +0x130 140, `nextPosX` / `nextPosY` +0x134 / +0x138 234 / 140, `width` +0x128 512, `height n` +0x140 + 4n
+156 / 75 / 75; defaults 300 and 330 / 340 / 350), the countdown +0x150 = 5. Race state 9's enter opens it
+(FUN_003456B0) when FUN_0035E4C0 holds (race.md "Race-over states").
+
+- Activation FUN_0035E568: the movie `reward01_<lang>` (`highlightOff` 1), the front-end movie's `highlightOff` and
+  `transition` 1.
+- Update FUN_0035E9F8 (front end in state 4): `ready` 1 on the movie turns the page (FUN_0035F188); with the movie
+  loaded and the countdown above 0 it counts down, sets the items (vt+0xE4) and on the front-end movie the heading
+  `RewardsScreen`, `transition` 1, `targetMenuHeight` (height 0 on the summary, else the movie's `FlashHeight` or
+  height 1), `offSetX` / `offSetY` (`posX` / `posY`, else `nextPosX` / `nextPosY`), `targetMenuWidth` = (width + 30)
+  · 640 / DAT_0070E510 (512: 677), `showMenus` 1, `menuOn` 1; then once `initGlobals` 1 on the movie and the appear
+  sound. Then the movie steps.
+- Items FUN_0035ED88: on the summary (+0x13C = 0) `screenTitle` (the rewards object's title +0xB0), `finalPosition`
+  (+0x15C), `reward` (`rw_prz_mny` with the prize +0xAC), `total` (`rw_total_mny` with the money +0xAC0) and the
+  page count (+0x14C, the found list +0xA8); past it `message` (+0x26D).
+- Pages FUN_0035F188: past the last FUN_0035F478 deactivates the screen and sets race state 10. Else `initGlobals` 0,
+  the countdown 5, the message (the found item's +0x0C string, or when paid as money `$%d %s` with its cash +0x18 and
+  `instead of vehicle`), the movie `reward_<item +0x10>` with `highlightOff` 1, and +0x13C + 1.
+- Events FUN_0035E910: PAUSE and three others are dropped, −0x3FFFF448 runs the results list's selected action, the
+  rest go to MenuSimple. The movies take cross through the key table (flash.md "Keys"): `reward01`'s button (key 13
+  and bit 4) sets `continueOn` once `tempo` is 2 (before that it jumps the panel to frame 70), and the panel's fade
+  sets `_global.ready`.
+- Deactivation FUN_0035E828: `initGlobals` 0, the countdown 5 again, `transition` 1 on the front-end movie.
+
+Ported (`rewards_screen`, `App::open_rewards`), with GU-104.
+
 ## Menu sounds
 
 The front end's sounds are `tune/audio/common.txt` entries (the table DAT_006B50C0, `Name` lines in order;

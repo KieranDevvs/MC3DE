@@ -24,6 +24,7 @@
 //! (arrows / Enter, pad d-pad / cross); `--pause` draws it into a --shot.
 
 mod ability;
+mod rewards_screen;
 mod career;
 mod cheats;
 mod keyboard;
@@ -1266,6 +1267,8 @@ struct Game {
     race_reported: bool,
     /// Race +0x0F: the career's post-race rewards were handled (FUN_003DD9B8, once per race).
     rewards_done: bool,
+    /// The rewards object's found list (+0x74) and paid flags (+0x9C) from the last `race_rewards`.
+    reward_pages: Vec<(usize, bool)>,
     /// Race state 7's results screen was opened (FUN_003EE598 → race vt+0x100(1), once per state 7 entry).
     results_shown: bool,
     /// The career cruise's race offers (`cruise::Cruise`) and, once one is picked, its race clock from state 6
@@ -1701,6 +1704,7 @@ impl Game {
             career_session: false,
             race_reported: false,
             rewards_done: false,
+            reward_pages: Vec::new(),
             results_shown: false,
             cruise: None,
             cruise_clock: None,
@@ -6712,7 +6716,12 @@ fn pause_layers(
     rect: (f32, f32, f32, f32),
     rows: bool,
 ) -> (Vec<mc3_render::ui::UiTriangles>, Vec<mc3_render::ui::Sprite>) {
-    let triangles = p.player.as_ref().map(|player| flash_triangles(ui, device, queue, player, &mut p.textures, rect)).unwrap_or_default();
+    let mut triangles = p.player.as_ref().map(|player| flash_triangles(ui, device, queue, player, &mut p.textures, rect)).unwrap_or_default();
+    if let Some(r) = &mut p.rewards {
+        if let Some(m) = &r.movie {
+            triangles.extend(flash_triangles(ui, device, queue, m, &mut r.textures, rect));
+        }
+    }
     let text = match (font, &p.help) {
         (Some(font), _) if p.confirm.is_some() => confirm_sprites(font, p.confirm.as_mut().unwrap(), strings, rect),
         (Some(font), Some((b, Some(id)))) => help_text(font, b, strings.get(id), rect),
@@ -6720,6 +6729,14 @@ fn pause_layers(
         _ => Vec::new(),
     };
     (triangles, text)
+}
+
+/// A Flash movie from its pack (the overlay first), stepped once; None (logged) when it is missing or bad.
+fn load_flash(path: &std::path::Path) -> Option<flash::Player> {
+    mc3_assets::overlay::read(path)
+        .map_err(|e| log::warn!("flash {}: {e}", path.display()))
+        .ok()
+        .and_then(|pack| mc3_assets::flash::FlashPack::parse(pack).and_then(flash::Player::new).map_err(|e| log::warn!("flash {}: {e:#}", path.display())).ok())
 }
 
 fn flash_triangles(
@@ -7829,6 +7846,12 @@ impl App {
     /// work the list, or MenuConfirm's message box over it (FUN_00365AC0: cross sends the selected answer, triangle
     /// the first no / cancel, FUN_003663C0).
     fn pause_press(&mut self, pressed: u32) {
+        // MenuRewards' events (vt+0x1C FUN_0035E910) drop PAUSE and three others; −0x3FFFF448 runs the results list's
+        // selected action (not ported, GU-104) and the rest go to MenuSimple's. The movie takes the pad through the
+        // key table.
+        if self.pause.as_ref().is_some_and(|p| p.rewards.is_some()) {
+            return;
+        }
         if self.race_ctrl.is_some() {
             // Key events between frames: no time passes.
             self.race_ctrl_press(pressed, 0.0);
@@ -8196,7 +8219,7 @@ impl App {
 
     /// The results screen is up (its list ends in `Accept`).
     fn results_up(&self) -> bool {
-        self.pause.as_ref().is_some_and(|p| p.menu.items.iter().any(|i| i.action == pause::Action::Accept))
+        self.pause.as_ref().is_some_and(|p| p.rewards.is_some() || p.menu.items.iter().any(|i| i.action == pause::Action::Accept))
     }
 
     /// Race state 9's enter FUN_003EE668: timer 0; FUN_003DD9B8 (the career's rewards, `race_rewards`); offline with
@@ -8213,13 +8236,63 @@ impl App {
             return;
         }
         clock.timer = 0.0;
-        clock.state = 10;
-        self.game.save_point = true;
+        let race_type = clock.race_type;
         self.race_rewards();
         // Offline with fewer than two local players: FUN_003DD5F0, then race vt+0xE0 and the outro FUN_003DF7B0.
         if self.args.players < 2 {
             self.game.place_on_finishing_grid();
         }
+        // FUN_0035E4C0: no screen up, career (race state +0x32), FUN_0035E488 clear (not the session types 0..3 /
+        // 16), offline, not the replay (front end +0x44 and +0x21E taken as set / clear, GU-104).
+        if self.game.career_session && self.pause.is_none() && !matches!(race_type, 0..=3 | 16) && self.open_rewards() {
+            return;
+        }
+        self.race_state_10();
+    }
+
+    /// Race state 10's enter (FUN_003EE418): the save point.
+    fn race_state_10(&mut self) {
+        let clock = match (&mut self.game.race, &mut self.game.cruise_clock) {
+            (Some((_, c)), _) | (None, Some(c)) => c,
+            _ => return,
+        };
+        clock.timer = 0.0;
+        clock.state = 10;
+        self.game.save_point = true;
+    }
+
+    /// FUN_003456B0(screen 4): MenuRewards over the race (activation FUN_0035E568): `reward01_<lang>` with
+    /// `highlightOff` 1, the front-end movie's `highlightOff` / `transition` 1, the layout from `tune/menurewards.txt`,
+    /// the race result from the career (`Career::pay_race`) and a page per reward found (`race_rewards`).
+    fn open_rewards(&mut self) -> bool {
+        let Some(tune) = self.game.tune_dir.clone() else { return false };
+        let tune = std::path::PathBuf::from(tune);
+        let lang = self.args.settings.lang();
+        let Some(mut paused) = Paused::new(&self.game, lang) else { return false };
+        let look = mc3_assets::overlay::read(&tune.join("menurewards.txt")).map(|b| rewards_screen::Look::parse(&String::from_utf8_lossy(&b))).unwrap_or_default();
+        let Some(c) = &self.career else { return false };
+        let strings = &self.game.strings;
+        let text = |id: &str| strings.get(id).to_string();
+        let pages = self.game.reward_pages.iter().map(|(i, paid)| {
+            let it = &c.rewards.items[*i];
+            rewards_screen::Page::new(&it.name, &it.string_id, paid.then_some(it.cash), &text)
+        }).collect();
+        let screen = rewards_screen::Screen::new(look, c.race_title.clone(), c.race_rank, c.race_prize, c.kb.money, pages);
+        let flash = tune.parent().unwrap_or(&tune).join("flash");
+        let mut movie = load_flash(&flash.join(format!("{}.pck", rewards_screen::Screen::first_movie(lang))));
+        if let Some(m) = &mut movie {
+            m.set_global("highlightOff", flash::Value::Int(1));
+        }
+        paused.menu.items.clear();
+        paused.heading = self.game.strings.get("RewardsScreen").to_string();
+        if let Some(f) = &mut paused.player {
+            f.set_global("highlightOff", flash::Value::Int(1));
+            f.set_global("transition", flash::Value::Int(1));
+        }
+        log::info!("rewards: {:?}, place {}, prize {}, {} pages", screen.title, screen.rank, screen.prize, screen.pages.len());
+        paused.rewards = Some(Box::new(RewardsUp { screen, movie, textures: std::collections::HashMap::new() }));
+        self.open_pause_screen(paused);
+        true
     }
 
     /// FUN_003DD9B8 (career, outside the replay, once per race, +0x0F): the individual rewards unlocked since the
@@ -8233,6 +8306,7 @@ impl App {
         }
         let Some(c) = &mut self.career else { return };
         let found = c.new_rewards();
+        self.game.reward_pages = found.iter().map(|&i| (i, false)).collect();
         let mut kinds = [false; 5];
         for &i in &found {
             let it = c.rewards.items[i].clone();
@@ -8261,6 +8335,9 @@ impl App {
             };
             self.game.save_changed = true;
             log::info!("career reward {}: {}", it.name, if added { "added to the garage" } else { "paid as money" });
+            if let Some(p) = self.game.reward_pages.iter_mut().find(|p| p.0 == i) {
+                p.1 = !added;
+            }
             self.game.stats.record("k$CE", stats::Mode::Add, stats::Value::Int(it.cash));
         }
         let event = if kinds[4] { 0x2F } else if kinds[2] { 0x30 } else if kinds[3] { 0x31 } else { 0x32 };
@@ -8510,8 +8587,58 @@ impl App {
             self.pause_press(pressed);
         }
         let race_state = self.game.race.as_ref().map_or(0, |(_, c)| c.state as i32);
+        if self.pause.as_ref().is_some_and(|p| p.rewards.is_some()) {
+            self.rewards_step(dt, pad);
+            return;
+        }
         if let Some(p) = &mut self.pause {
             p.step(dt, race_state);
+        }
+    }
+
+    /// MenuRewards' update (FUN_0035E9F8) with pad 0's keys on its movie (the key table, `flash::PAD_KEYS`), then
+    /// both movies' steps; past the last page FUN_0035F478 closes it (the deactivation FUN_0035E828 sets the front-end
+    /// movie's `transition` 1) and race state 10 follows.
+    fn rewards_step(&mut self, dt: f32, pad: u32) {
+        let flash_dir = self.game.tune_dir.as_deref().map(|t| { let t = std::path::Path::new(t); t.parent().unwrap_or(t).join("flash") });
+        let strings = &self.game.strings;
+        let Some(p) = &mut self.pause else { return };
+        let Some(r) = &mut p.rewards else { return };
+        if let Some(m) = &mut r.movie {
+            m.set_pad(pad);
+        }
+        let text = |id: &str| strings.get(id).to_string();
+        let mut done = false;
+        match r.screen.update(r.movie.as_mut(), p.player.as_mut(), &text) {
+            rewards_screen::Ask::Load(name) => {
+                r.movie = flash_dir.as_deref().and_then(|d| load_flash(&d.join(format!("{name}.pck"))));
+                if let Some(m) = &mut r.movie {
+                    m.set_global("highlightOff", flash::Value::Int(1));
+                }
+                r.textures.clear();
+            }
+            rewards_screen::Ask::Appear => pause::queue_sound("UI_SCREEN_APPEAR"),
+            rewards_screen::Ask::Done => done = true,
+            rewards_screen::Ask::None => {}
+        }
+        if let Some(m) = &mut r.movie {
+            if let Err(e) = m.update(dt) {
+                log::warn!("rewards movie: {e:#}");
+                r.movie = None;
+            }
+        }
+        if let Some(f) = &mut p.player {
+            if let Err(e) = f.update(dt) {
+                log::warn!("rewards: front-end movie: {e:#}");
+                p.player = None;
+            }
+        }
+        if done {
+            if let Some(f) = &mut p.player {
+                f.set_global("transition", flash::Value::Int(1));
+            }
+            self.close_pause();
+            self.race_state_10();
         }
     }
 
@@ -8544,7 +8671,7 @@ impl Paused {
                 p
             });
         let heading = game.strings.get(if race_over { "RaceOverScreen" } else { "PauseScreen" }).to_string();
-        Some(Paused { menu, heading, player, textures: std::collections::HashMap::new(), front_end: false, option_screen: 0, help: None, confirm: None, back: Vec::new(), tuner: None })
+        Some(Paused { menu, heading, player, textures: std::collections::HashMap::new(), front_end: false, option_screen: 0, help: None, confirm: None, back: Vec::new(), tuner: None, rewards: None })
     }
 
     /// The main menu (MenuModeSelect, front-end screen 0x14, frontend.md "Main menu"): its items (FUN_00353FC0) in
@@ -8739,7 +8866,7 @@ impl Paused {
                 }
                 p
             });
-        Paused { menu, heading: String::new(), player, textures: std::collections::HashMap::new(), front_end: true, option_screen, help: None, confirm: None, back: Vec::new(), tuner: None }
+        Paused { menu, heading: String::new(), player, textures: std::collections::HashMap::new(), front_end: true, option_screen, help: None, confirm: None, back: Vec::new(), tuner: None, rewards: None }
     }
 
     /// One menu step: the clock, then the movie with the game's `_global` values.
@@ -9269,6 +9396,15 @@ struct Paused {
     back: Vec<(pause::PauseMenu, String)>,
     /// MenuIGTune's state while the tuner is the screen (its slider globals each update).
     tuner: Option<frontend::IgTune>,
+    /// MenuRewards (screen 4) is the screen: its state and movie (+0x120) over the front-end movie.
+    rewards: Option<Box<RewardsUp>>,
+}
+
+/// MenuRewards' state, its movie and the movie's textures.
+struct RewardsUp {
+    screen: rewards_screen::Screen,
+    movie: Option<flash::Player>,
+    textures: std::collections::HashMap<flash::TextureKey, mc3_render::ui::UiTexture>,
 }
 
 /// MenuConfirm (screen 6): the front end's message box with its question and Yes / No list (`frontend::ConfirmLook`).
@@ -9460,6 +9596,7 @@ impl App {
             // (state 3), FUN_003DD8A8, then the result to the career (FUN_003DDBB8: 0 when the player's racer +0x5D
             // won is set, else 1).
             if !self.game.race_reported && self.game.race.as_ref().is_some_and(|(_, c)| c.state == 6) {
+                self.race_pay();
                 self.race_result(if self.game.player_won { 0 } else { 1 });
             }
             self.cruise_offers();
@@ -10608,6 +10745,23 @@ fn career_load_screen(c: &career_root::Career) -> (loadscreen::CareerRace, loads
     /// the career (FUN_004BFD60) in a career session the first time (race +0x0D clear) or when it is above 1; then
     /// the statistics FUN_003DDC70, which run only the first time (`Game::race_stats`); the first report marks the
     /// career changed (+0x20, also set by FUN_003DDC70). The race's score object (root +0x1C) is not passed.
+    /// FUN_003DD8A8 (race state 6's enter, career, outside the replay, once: race +0x0E): the places
+    /// (FUN_003DBD20, the port's `places`), the prize for the player's place of the vehicles less the players plus 1
+    /// (`Career::pay_race`), added to the money +0xAC0 and recorded as `k$CE` (mode 0).
+    fn race_pay(&mut self) {
+        if !self.game.career_session {
+            return;
+        }
+        let rank = self.game.places.first().copied().unwrap_or(1) as i32;
+        let last = 1 + self.game.opponents.len() as i32 - self.args.players.max(1) as i32 + 1;
+        let strings = &self.game.strings;
+        let Some(c) = &mut self.career else { return };
+        let prize = c.pay_race(rank, last, &|id: &str| strings.get(id).to_string());
+        c.kb.money += prize;
+        log::info!("race pay: place {rank} of {last}, prize {prize}, money {}, title {:?}", c.kb.money, c.race_title);
+        self.game.stats.record("k$CE", stats::Mode::Add, stats::Value::Int(prize));
+    }
+
     fn race_result(&mut self, e: i32) {
         let first = !self.game.race_reported;
         log::info!("race result {e}");

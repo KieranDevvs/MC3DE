@@ -159,6 +159,11 @@ pub struct Player {
     pub sounds: Vec<Option<String>>,
     /// FUN_0020AC80's time accumulator.
     time: f32,
+    /// The key table DAT_0070F1D4 (FUN_0020BC78): per Flash key code a byte pair {down this step, down the step
+    /// before}. FUN_0020BA38 rolls it before each step and sets a key from the pad map DAT_0063F410; the port sets
+    /// the held keys with `set_key` (`held`) and rolls them the same way.
+    keys: [[bool; 2]; 128],
+    held: [bool; 128],
 }
 
 /// `a` then `b` (row vectors, FUN_0020E180's operand order): x' = a·x + c·y + tx, y' = b·x + d·y + ty.
@@ -201,12 +206,23 @@ fn key(name: &str) -> String {
     name.to_ascii_lowercase()
 }
 
+/// The key table's pad map for pad 0 (DAT_0063F410: 12-byte entries {key, pad, slot}, ended by slot −1; the slots
+/// filled by FUN_0020BBF8 from DAT_0063F328's 16 {type, mask, slot} entries, type 6 a digital button): Up / Right /
+/// Down / Left (14 / 2 / 15 / 1) from the d-pad, Backspace 8 from triangle, Enter 13 from cross, `1` / `2` (49 / 50)
+/// from L1 / L2, Delete 6 from start, Insert 5 from select, Home 3 from square, End 4 from circle. Keys `3` / `4`
+/// (51 / 52) have slots 7 / 9, which no entry fills; the type-9 entries (the d-pad's pressure bytes) fill the
+/// d-pad's slots again. Pads 1 and 2 map letters, which the port's single pad does not drive.
+pub const PAD_KEYS: &[(u8, u32)] = &[
+    (14, 0x1000), (2, 0x2000), (15, 0x4000), (1, 0x8000), (8, 0x10), (13, 0x40), (49, 0x4), (50, 0x1),
+    (6, 0x800), (5, 0x100), (3, 0x80), (4, 0x20),
+];
+
 impl Player {
     pub fn new(pack: FlashPack) -> Result<Player> {
         let root = Character { id: 0, kind: 0, address: pack.base };
         // Plain object 0 is `_global`, 1 `Math` (its `sin`).
         let math = HashMap::from([("sin".to_string(), Value::Native(Native::Sin))]);
-        let mut p = Player { pack, clips: vec![Clip::new(root, None)], objects: vec![HashMap::new(), math], global: Obj::Plain(0), rand: 0, sounds: Vec::new(), time: 0.0 };
+        let mut p = Player { pack, clips: vec![Clip::new(root, None)], objects: vec![HashMap::new(), math], global: Obj::Plain(0), rand: 0, sounds: Vec::new(), time: 0.0, keys: [[false; 2]; 128], held: [false; 128] };
         p.step()?;
         Ok(p)
     }
@@ -218,6 +234,10 @@ impl Player {
         self.time += dt;
         let mut guard = 0;
         while self.time >= period && guard < 8 {
+            // FUN_0020BA38 before each FUN_0020B4E8.
+            for (k, h) in self.keys.iter_mut().zip(self.held) {
+                *k = [h, k[0]];
+            }
             self.step()?;
             self.time -= period;
             guard += 1;
@@ -234,12 +254,57 @@ impl Player {
     }
 
     fn step_clip(&mut self, c: usize) -> Result<()> {
-        if matches!(self.clips[c].character.kind, 0 | 2) {
-            self.sprite_frame(c)?;
+        match self.clips[c].character.kind {
+            0 | 2 => self.sprite_frame(c)?,
+            3 => self.button_keys(c)?,
+            _ => {}
         }
         let children: Vec<usize> = self.clips[c].children.values().copied().collect();
         for ch in children {
             self.step_clip(ch)?;
+        }
+        Ok(())
+    }
+
+    /// Holds (or lets go of) Flash key `code` from the next step.
+    #[allow(dead_code)]
+    pub fn set_key(&mut self, code: u8, down: bool) {
+        self.held[code as usize & 0x7F] = down;
+    }
+
+    /// The keys pad 0 holds (`pad`: the libpad bits, cross 0x40), by the game's map ([`PAD_KEYS`]).
+    pub fn set_pad(&mut self, pad: u32) {
+        for &(code, mask) in PAD_KEYS {
+            self.set_key(code, pad & mask != 0);
+        }
+    }
+
+    /// The button's vt+0x10 FUN_0020FDA0: each condition (+0x0A count, +0x10 8-byte entries {u16 bits, u32 script
+    /// at +4}) whose key code (bits >> 9) went down this step runs vt+0x14 FUN_0020FCA8 (2, 3), which runs every
+    /// condition with bit 4 (over-up to over-down); one that went up runs (3, 2), bit 8. The scripts run on the
+    /// button's parent (instance +0x70). The game's key flag DAT_0061579C is 1 and never written.
+    fn button_keys(&mut self, c: usize) -> Result<()> {
+        let b = self.clips[c].character.address;
+        let n = self.pack.u8(b + 0x0A)? as u32;
+        let conds = self.pack.u32(b + 0x10)?;
+        let parent = self.clips[c].parent.unwrap_or(0);
+        for i in 0..n {
+            let code = (self.pack.u16(conds + 8 * i)? >> 9) as usize;
+            if code == 0 {
+                continue;
+            }
+            let [now, before] = self.keys[code];
+            let bit = match (now, before) {
+                (true, false) => 4,
+                (false, true) => 8,
+                _ => continue,
+            };
+            for j in 0..n {
+                if self.pack.u16(conds + 8 * j)? & bit != 0 {
+                    let script = self.pack.u32(conds + 8 * j + 4)?;
+                    self.run(parent, script)?;
+                }
+            }
         }
         Ok(())
     }
@@ -1333,5 +1398,29 @@ mod tests {
         p.set(Obj::Clip(0), "lang", Value::Int(3));
         assert_eq!(p.get(Obj::Clip(0), "lang"), Value::Int(3));
         assert_eq!(p.get(Obj::Clip(0), "nothing"), Value::Undefined);
+    }
+
+    /// The reward movie's button key condition (key 13, Enter): cross held after the panel's animation runs the
+    /// button's press actions, which set `_global.continueOn`; the panel then fades out and sets `_global.ready`.
+    #[test]
+    fn cross_continues_the_reward_movie() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/assets/flash/reward01_en.pck");
+        let Ok(data) = mc3_assets::overlay::read(path) else { return };
+        let mut p = Player::new(FlashPack::parse(data).unwrap()).unwrap();
+        p.set_global("initGlobals", Value::Int(1));
+        let dt = 1.0 / p.pack.frame_rate.max(1.0);
+        for _ in 0..600 {
+            p.update(dt).unwrap();
+        }
+        assert_ne!(p.get_global("continueOn").int(), 1);
+        p.set_pad(0x40);
+        p.update(dt).unwrap();
+        p.set_pad(0);
+        assert_eq!(p.get_global("continueOn").int(), 1);
+        let ready = (0..600).find(|_| {
+            p.update(dt).unwrap();
+            p.get_global("ready").int() == 1
+        });
+        assert!(ready.is_some(), "no ready");
     }
 }
