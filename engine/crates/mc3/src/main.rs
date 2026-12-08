@@ -8442,6 +8442,11 @@ impl App {
         if self.game.race.is_some() {
             self.race_result(5);
         }
+        self.open_career_menu();
+    }
+
+    /// The front end entered at DAT_00617984 = 2 (FUN_00344CD8): MenuCareer, screen 0x1C over `bg_career`.
+    fn open_career_menu(&mut self) {
         self.front_end();
         match CareerMenu::open(&self.args, &self.game, self.career_tokyo) {
             Ok(c) => {
@@ -11119,8 +11124,10 @@ impl App {
 
     /// The game state the career root left for (`Career::leave`, root +0x24; FUN_001A9780's switch): 5 its movie
     /// (queued; its end is `career_movie_done`), 4 its race (`career_race`), 3 the cruise of its city
-    /// (`career_cruise`). The city menu (1) and the garage (7) are front-end screens not ported here (U-03 / C-01):
-    /// the front end comes back.
+    /// (`career_cruise`), 1 the city menu: FUN_004C00D0's requests 8 and 0x16 (app state 7, FUN_001A5B08) enter the
+    /// front end at DAT_00617984, which every path to state 1 sets to 2 (the garage's exit FUN_00332220, Go to Menus
+    /// FUN_0033BF48): MenuCareer (screen 0x1C, `open_career_menu`). The garage (7, request 0x12: app state 5,
+    /// FUN_001A6470 with DAT_00619B00 = 5) is not ported (C-01): the front end comes back.
     fn career_next(&mut self) {
         let Some(c) = &mut self.career else { return };
         let out = std::mem::take(&mut c.out);
@@ -11137,8 +11144,9 @@ impl App {
                 let city = out.iter().rev().find_map(|e| if let taskmgr::Effect::Cruise(c) = e { Some(*c) } else { None }).unwrap_or(c.kb.city);
                 self.career_cruise(city);
             }
+            1 => self.open_career_menu(),
             s => {
-                log::info!("career: state {s} is a front-end screen not ported yet (U-03 / C-01)");
+                log::info!("career: state {s} is a front-end screen not ported yet (C-01)");
                 self.title = Some(Title::new(&self.args, self.game.strings.get("Press_Start")));
                 self.open_main_menu();
             }

@@ -380,8 +380,12 @@ starts the career root in the city (reset, `Root::cruise`, the update, `leave`; 
 from the profile's career stream when it has one) and takes the state it left: 5 plays its movie and reports its end
 (`teardown`, `movie_done`, update, `leave`, again), 4 loads its race from the set-up block (`Career::session`: the
 city's `.loc` race, the conditions' time and weather, the mediator's racer slots with their configs and upgrades), 3
-loads the city's cruise in the conditions' time and weather with the garage's current car; the city menu (1) and the
-garage (7) bring the main menu back until their screens are ported. A new career with a car plays `Story/Sgameint`
+loads the city's cruise in the conditions' time and weather with the garage's current car; the city menu (1) is MenuCareer:
+the leave FUN_004C00D0(…, 0) requests app states 8 and 0x16 (state 7, FUN_001A5B08, the front end), which enters at
+DAT_00617984, and every path to root state 1 sets it to 2 first (the garage's exit FUN_00332220 with career event 5;
+Go to Menus FUN_0033BF48, which leaves with 1 and makes its own requests), so screen 0x1C (`App::open_career_menu`).
+The garage (7) leaves through request 0x12 (app state 5, FUN_001A6470: DAT_00619B00 = 5, the game states 0..2 and 4
+reloaded) and brings the main menu back until the garage is ported (C-01). A new career with a car plays `Story/Sgameint`
 and `Tutorial/Tcustom`, then asks for the garage; the next Continue plays `Tutorial/Tordchek` and starts CareerStart's
 race, `sd_drag_easy_firstrace_race01` against three hookman cars. The garage comes from the profile's save
 (`--profile`, pc-save.md); without one it is empty and the list is `BuyACar`, `KB_EnterNickname`. Open: the

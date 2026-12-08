@@ -2622,7 +2622,7 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       cars (the `find_hook` class's offers, headlight pick, race activations with their announcements and the
       one-shot races' timed run with its miss and HUD timer are ported, race.md "Career cruise"; live, the one-shot
       run by unit test only; the hookman cars, their flash, follow, race-to-start and pick states and the class
-      outcomes FUN_003E6F90 are ported by unit test, GU-106), the city menu (1) and garage (7) states (U-03 / C-01); the save is written back at
+      outcomes FUN_003E6F90 are ported by unit test, GU-106), the garage (7) state (C-01; the city menu state 1 is MenuCareer, ported, frontend.md "Career menu"); the save is written back at
       the race-end save point with the career's changed flag (pc-save.md, `a_won_career_survives_the_save`); the
       race-end statistics FUN_003DDC70 and the trip meter are ported in every mode, race.md "Race-end statistics"; the
       score object root +0x1C is the race's mediator, whose vt+0x38 by the result goes to `RetryScore`,
