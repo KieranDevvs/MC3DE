@@ -5327,13 +5327,14 @@ fn keyboard_sprites(
         }
     }
     // The text field: the wide part across the columns below the rows, two `W` heights + 5 tall; red (225, 20, 20)
-    // once the text is at its limit, else the key colour.
+    // once the text is at its limit or flashing during the duplicate-name warning, else the key colour. The warning
+    // shows `KB_Duplicate_Name` in place of the text.
     let fx = look.left - (ks / 2.0).trunc();
     let fy = look.top + kb.rows as f32 * ks;
-    let full = kb.text.chars().count() == kb.max_len;
-    let fc = if full { [225.0 / 255.0, 20.0 / 255.0, 20.0 / 255.0, look.key_color[3]] } else { look.key_color };
+    let fc = if kb.field_red() { [225.0 / 255.0, 20.0 / 255.0, 20.0 / 255.0, look.key_color[3]] } else { look.key_color };
     out.push(Sprite::new(*tex, [fx, fy, ks * kb.cols as f32, 2.0 * hw + 5.0], [1.0 / tw, 48.0 / th, 160.0 / tw, 23.0 / th], fc));
-    font.layout_box(&kb.text, fx + 10.0, fy + 3.0, scale, look.select_color, font::Align::Left, Some(&mut out));
+    let field = if kb.duplicate > 0.0 { strings.get("KB_Duplicate_Name") } else { kb.text.as_str() };
+    font.layout_box(field, fx + 10.0, fy + 3.0, scale, look.select_color, font::Align::Left, Some(&mut out));
     if kb.blink < 30 {
         font.layout_box("|", fx + 10.0, fy + 3.0, scale, look.select_color, font::Align::Left, Some(&mut out));
     }
@@ -6491,7 +6492,7 @@ impl App {
                 let (tri, rows) = pause_layers(&mut g.ui, &g.device, &g.queue, s, self.pause_font.as_ref(), &self.game.strings, rect, t.kb.is_none());
                 match (&mut t.kb, &t.kb_assets) {
                     (Some(nk), Some(assets)) => {
-                        nk.kb.blink = (nk.kb.blink + 1) % 61;
+                        nk.kb.step_blink();
                         (tri, keyboard_sprites(nk, assets, self.pause_font.as_ref(), &self.game.strings, rect))
                     }
                     _ => (tri, rows),
@@ -6746,8 +6747,9 @@ impl App {
 
     /// One frame of the name keyboard: the pad (keyboard::Keyboard::pad) and typed characters; accept trims the name
     /// (FUN_00586110) and makes it the profile (FUN_004BB7C0 on the options' +0x2E8, the card write FUN_00575AB8,
-    /// then screen 0x14); cancel goes back to the list. A name whose file exists already is refused (the PS2's
-    /// duplicate check, `KB_Duplicate_Name`, is not traced: nothing is overwritten).
+    /// then screen 0x14); cancel goes back to the list. A name whose file exists already is refused with the
+    /// keyboard's duplicate-name warning (FUN_00586098, which the PS2 shows for the race editor's names, MenuRacename
+    /// FUN_0034F110; its save names go to separate card slots and have no such check): nothing is overwritten.
     fn update_name_keyboard(&mut self, pressed: u32, dt: f32) {
         let typed: Vec<char> = std::mem::take(&mut self.typed);
         let Some(t) = &mut self.title else { return };
@@ -6755,6 +6757,7 @@ impl App {
             s.step(dt, 0);
         }
         let Some(nk) = &mut t.kb else { return };
+        nk.kb.step_warning(dt);
         nk.kb.pad(pressed);
         for c in typed {
             nk.kb.typed(c);
@@ -6780,6 +6783,7 @@ impl App {
         let path = save::Save::file(&dir, &name);
         if path.exists() {
             log::warn!("name keyboard: a save named {name} exists already ({})", path.display());
+            nk.kb.warn_duplicate();
             return;
         }
         let s = save::Save::new(&name);

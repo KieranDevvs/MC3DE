@@ -65,6 +65,9 @@ pub struct Keyboard {
     pub cancelled: bool,
     /// The cursor's blink counter (DAT_00623144: one step a draw, 0..=60, the `|` shown below 30).
     pub blink: u32,
+    /// +0xA4: the duplicate-name warning's countdown in seconds (FUN_00586098 sets 1.5, the update FUN_00583F10
+    /// takes the frame time off while it is above 0); the text field shows `KB_Duplicate_Name` meanwhile.
+    pub duplicate: f32,
 }
 
 impl Keyboard {
@@ -160,6 +163,7 @@ impl Keyboard {
             accepted: false,
             cancelled: false,
             blink: 0,
+            duplicate: 0.0,
         }
     }
 
@@ -169,6 +173,41 @@ impl Keyboard {
     }
 
     /// FUN_00584438: the text, cut to the limit.
+    /// FUN_00586098: the duplicate-name warning for 1.5 s (with +0x56 set and the common sound entry 48,
+    /// `kAudSfx_SelectLeft` UI_NAV3_LEFT, which the engine's front end does not play yet).
+    pub fn warn_duplicate(&mut self) {
+        self.duplicate = 1.5;
+    }
+
+    /// The frame's part of FUN_00583F10 for the warning: its countdown.
+    pub fn step_warning(&mut self, dt: f32) {
+        if self.duplicate > 0.0 {
+            self.duplicate -= dt;
+        }
+    }
+
+    /// The draw's blink step (FUN_00585290 on DAT_00623144): one up a draw, back to 0 past 60, and held at 0 while
+    /// the text is at its limit with no warning showing (so the cursor stays lit).
+    pub fn step_blink(&mut self) {
+        self.blink += 1;
+        if self.blink > 60 {
+            self.blink = 0;
+        }
+        if self.duplicate <= 0.0 && self.text.chars().count() == self.max_len {
+            self.blink = 0;
+        }
+    }
+
+    /// Whether the text field draws red (225, 20, 20) rather than the key colour: during the warning when the blink is
+    /// in 0..=9, 21..=29 or 41..=49 (a flash), otherwise when the text is at its limit.
+    pub fn field_red(&self) -> bool {
+        if self.duplicate > 0.0 {
+            matches!(self.blink, 0..=9 | 21..=29 | 41..=49)
+        } else {
+            self.text.chars().count() == self.max_len
+        }
+    }
+
     pub fn set_text(&mut self, t: &str) {
         self.text = t.chars().take(self.max_len).collect();
     }
@@ -435,6 +474,27 @@ mod tests {
         assert_eq!(k.keys[k.key_at(5, 9).unwrap()].lower, "KB_Space");
         assert_eq!((k.backspace, k.accept, k.space), (50, 53, 57));
         assert_eq!((k.row, k.col), (0, 0));
+    }
+
+    #[test]
+    fn duplicate_warning() {
+        let mut k = Keyboard::new(10, 0x78, LETTERS);
+        k.set_max_len(8);
+        k.set_text("AB");
+        k.warn_duplicate();
+        k.blink = 15;
+        assert!(!k.field_red());
+        k.blink = 25;
+        assert!(k.field_red());
+        k.step_warning(1.0);
+        assert!(k.duplicate > 0.0);
+        k.step_warning(0.6);
+        assert!(k.duplicate <= 0.0 && !k.field_red());
+        k.set_text("ABCDEFGH");
+        k.blink = 40;
+        k.step_blink();
+        assert_eq!(k.blink, 0);
+        assert!(k.field_red());
     }
 
     #[test]

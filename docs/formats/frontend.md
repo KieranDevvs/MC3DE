@@ -174,9 +174,15 @@ Screen 0x11 is no menu object: FUN_00339D58 shows the front end's keyboard (FUN_
   box centre y − label height / 2) (integer halves). Key and label share the colour: the cursor's key 0xC8C8C8
   (0xFF1616 for `KB_Shift` with shift on), a key the cursor skips 0x808080, the others charColor (alpha: the fade
   +0x94). Below the rows the text field: (left − keySpace / 2, top + rows · keySpace), keySpace · columns wide, 2H + 5
-  high, atlas (1, 48)..(160, 23), keyColor (red (225, 20, 20) when the text is at its limit; `KB_Duplicate_Name`
-  while +0xA4 counts down), the text at (+10, +3) in selectColor and a `|` at the same place for 30 of every 61 draws
-  (DAT_00623144). The heading (FUN_00581550 at rest, state 0) draws its text at the menu's title position in
+  high, atlas (1, 48)..(160, 23), keyColor (red (225, 20, 20) when the text is at its limit, which also holds the
+  blink counter at 0), the text at (+10, +3) in selectColor and a `|` at the same place for 30 of every 61 draws
+  (DAT_00623144). The duplicate-name warning (FUN_00586098: +0xA4 = 1.5 s, +0x56 = 1, the common sound entry 48
+  `kAudSfx_SelectLeft` UI_NAV3_LEFT; the update FUN_00583F10 takes the frame time off +0xA4) shows the string
+  `KB_Duplicate_Name` in place of the text, the field red while the blink counter is in 0..9, 21..29 or 41..49.
+  Its only caller is MenuRacename's accept (FUN_0034F110, the race editor's name: trimmed, then FUN_00315F40
+  compares it with the profile's 15 race names at 0x6BEC8E + profile · 0xCE4, stride 0xDC, skipping the one being
+  renamed; no match → FUN_0033B480(0x0F)). The save name has no duplicate check on the PS2 (each card slot is its own
+  save). The heading (FUN_00581550 at rest, state 0) draws its text at the menu's title position in
   (0.55, 0.41, 0.22, 1) over a shadow 4 left and 5 up in (0, 0, 0, 0.22), `smallspace` scale 1; its show (FUN_00581EA8,
   state 5) holds 0.1 s in place.
 - **Save name** (MenuSaveGameSelect): the activation (FUN_0037E808, front-end pause state 7) sets textLeft −11, textTop
@@ -189,8 +195,9 @@ Screen 0x11 is no menu object: FUN_00339D58 shows the front end's keyboard (FUN_
 
 Ported (`keyboard`, `NameKeyboard`, 2026-12-08) for the save name: the layout, cursor, events, typing (PC: text
 input, Backspace 8, Enter 10, Escape 27, arrows), the draw and heading; accept writes `saves/<name>.json` and opens
-the main menu, cancel returns to the list. A name whose file exists is refused (the PS2's duplicate check behind
-`KB_Duplicate_Name` is not traced; nothing is overwritten). The key press animation (key +4) and the fades are not
+the main menu, cancel returns to the list. The engine's saves are files named by the profile, so a name whose file
+exists is refused with the duplicate-name warning above (the race editor's on the PS2; a PC deviation, nothing is
+overwritten). The front end's sounds (common.txt `UI_*` entries) are not played yet. The key press animation (key +4) and the fades are not
 ported. `mc3 <scene> --name-keyboard TEXT --shot x.png` renders it; the look has not been compared with PCSX2 yet
 (the traced label offset puts labels on the keys' top edges).
 

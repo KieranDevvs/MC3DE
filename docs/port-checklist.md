@@ -2476,7 +2476,8 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       pedestrian / opponent options; MenuCustomRaceType (0x1B) ported for regular races, `frontend::RaceTypeOptions`,
       its lap override applied, and its battle options (`frontend::BattleOptions`); open: Last Man Out and the
       battle options in the race; MenuCareer (0x1C) ported, `CareerMenu`, its garage from the profile's save (S-01) and its follow-on screens (dealership, garage, nickname, stats) not ported; the help box is ported, `frontend::HelpBox`; the arcade car select is ported, `frontend::CarLists`,
-      over the showroom: garage slots need the save game, S-01)
+      over the showroom: garage slots need the save game, S-01; open: the menus' sounds, the common.txt `UI_*` entries
+      such as 45 `kAudSfx_SelectAccept` / 48 `kAudSfx_SelectLeft` that the keyboard plays)
 - [ ] U-04 Car select cards (per-car `ds_/ms_/ps_/vs_` packs), garage UI, map screen
 - [x] U-05 In-race HUD: speedometer, tachometer, gear, nitro, special meter, mini-map (its icons other than the
       player arrow: checkpoints, garages, opponents, cops from the location list FUN_0028A7E0 and race state; GU-21;
@@ -2543,7 +2544,9 @@ Map behaviour well enough to reimplement it; names go in `docs/engine/symbols.cs
       fields; `--profile NAME` loads it (or writes a new one) and MenuCareer / the arcade car select read its
       garage; the save game select (screen 0x28) lists the profiles after the title and loads the chosen one, and its
       name keyboard (screen 0x11) makes a new one; open: the slots' configuration records, options, writing from the
-      game's save points, the duplicate-name check, a PCSX2 look check of the keyboard)
+      game's save points, a PCSX2 look check of the keyboard; 2026-12-08: a new save whose name has a file is refused
+      with the keyboard's duplicate-name warning FUN_00586098, which the PS2 uses only for race editor names — its
+      card slots need no save-name check — frontend.md "Keyboard"; the menus' `UI_*` sounds are not played, U-03)
       (from G-12: `rimbuk` / `kubmir` step the profile's money +0xAC0, `Cheat::Money`)
 - [ ] S-02 Optional import of a PS2 memory-card save (`.ps2`/`.max`/`.psu`) into the PC format
 - [ ] S-03 Autosave and multiple slots
