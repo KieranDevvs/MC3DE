@@ -233,7 +233,10 @@ pass the paint map × the rig × 255 / 128 at 0.5 · n.xy + 0.5.
   STQ), the A+D packet of 772..775, copies the second coordinate set (+128) into the packet's STQ and goes to state
   1; state 1 (0x3D4) kicks the batch, the A+D packet of 776..779, then rewrites each vertex's STQ from +44 / +128
   (a third set) and its colour to mem 42 × (1, 1, 1, +44.w · +44.z) and goes to state 2, which kicks the batch and
-  ends. So up to four draws of the same triangles: two with the distortion coordinates, one with the second set and
+  ends. As in program 13: the 772..775 pass takes the model UVs (+128.xy, `itof12` × Q from +44) and the
+  776..779 pass the second set (+128.zw: mem 53.x · clip.xy + n_c.xy through the texture matrix × Q) with alpha =
+  the Fresnel term +44.w = clamp((n_c.w + 1) · mem 53.w, mem 53.y, mem 53.z) × the mem 792 entry's `.z` (+44.z, 1 from
+  every writer). So up to four draws of the same triangles: two with the distortion coordinates, one with the second set and
   one with the third and a flat colour; the EE-supplied GS registers decide each one's texture, blend and tests.
 - EE side: the `distort` class (ID 0x3D, vtable 0x62E588, `Shader_FixupLayered`). Its setup +0x24 FUN_003C3878
   registers `DistortEnvScale` 0, `DistortFresnelMin` 0.2, `DistortFresnelMax` 0.9, `DistortFresnelScale` 0.99 (the

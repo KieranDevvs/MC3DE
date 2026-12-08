@@ -922,8 +922,9 @@ values below are interim placeholders that keep the engine runnable; each must b
       `distort_dc`): `Renderer::set_cloak` ends the scene pass after the non-city models, copies the view into a
       256 × 256 texture and draws the cloaked model's batches with s = 2u + 0.5, t = −2v + 0.5 (u, v = clip.xy / w −
       0.045 · n_c.xy), repeating and bilinear (`vs_cloak` / `fs_cloak`). Interim: the copy's alpha (the frame
-      buffer's) is taken as opaque; no fog on the draw; the third visible pass (`__envmap__` at the third coordinate
-      set with alpha ≤ 0.2, mem 44.z / .w) is not drawn; the whole car model is cloaked (the PS2 skips the lights and
+      buffer's) is taken as opaque; no fog on the draw; the env-map pass is not drawn (traced: `__envmap__` at
+      0.5 · (0.4 · clip.xy + n_c.xy) + 0.5 perspective-correct, colour (1, 1, 1, clamp(n_c.w + 1, 0, 0.2) × 1) × mem 42,
+      the mem 792 `.z` being 1 from every writer; it waits on the port's `__envmap__`, R-11's open pass-3 env map); the whole car model is cloaked (the PS2 skips the lights and
       shadow and draws the wheels through their own path, not traced); bikes' riders (`rider_stealth.shadert`) are
       not cloaked. Replace from PCSX2's GS state at a Stealth car's draw (FRAME alpha, FBA, the pass-3 STQ) and a
       capture to compare the ×4 tiling.
